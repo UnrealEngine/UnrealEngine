@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.3): PlatformCreateDynamicRHI for Wasm, as RHI/Private/Linux/LinuxDynamicRHI.cpp does for
+// PlatformCreateDynamicRHI for Wasm, as RHI/Private/Linux/LinuxDynamicRHI.cpp does for
 // Vulkan: one RHI (WebGPU) at one feature level (ES3_1).
 
 #include "DynamicRHI.h"

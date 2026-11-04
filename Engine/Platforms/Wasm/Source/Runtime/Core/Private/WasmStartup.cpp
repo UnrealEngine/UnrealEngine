@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.5, D9): WasmFS mounts for the Wasm build.
+// WasmFS mounts for the Wasm build.
 
 #include "WasmStartup.h"
 #include "Containers/StringConv.h"
@@ -164,7 +164,7 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 	const std::string Project = std::string("/") + ProjectName;
 	const std::string Saved = Project + "/Saved";
 
-	// The large-game web port E1 (F2f's find): the manifest first. A directory holding manifest files is a fetch directory, and a fetch directory
+	// The manifest first. A directory holding manifest files is a fetch directory, and a fetch directory
 	// must exist before anything is created below it. Before, /<Project> became a memory directory for Saved, so a file directly
 	// in /<Project> (<Game>.uproject) could not mount, and a directory's files had to come before its subdirectories.
 	// Now: fetch directories first (roots, then fallback directories shallowest first), then Saved, then the files.
@@ -174,13 +174,13 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 		std::string Path;
 		std::string Directory;
 		bool bRooted = false;
-		// The large-game web port E1 (E5, 2026-10-30): a manifest entry with "late": true (containers read mostly after interactive, pakchunk1+)
+		// A manifest entry with "late": true (containers read mostly after interactive, pakchunk1+)
 		// gets its own fetch backend with small chunks: with the root's 1 MiB chunks, boot reads of 0.46 MB in pakchunk1 fetched
 		// about 3 MB. One backend (one proxy Worker) per late file, so keep the late files few.
 		bool bLate = false;
 		std::string Url;
 	};
-	// The large-game web port E1 (F2f's find, 2026-10-29): each fetch backend starts its own ProxyWorker pthread, and one backend per manifest
+	// Each fetch backend starts its own ProxyWorker pthread, and one backend per manifest
 	// directory meant 2,672 Workers for a loose stage: Chrome stalled after about 76 and main() hung in ProxyWorker's
 	// constructor. A fetch directory gives its children <base URL>/<relative path> (emscripten's fetch_backend.cpp,
 	// FetchDirectory::insertDirectory/insertDataFile), so one backend per top-level directory (/Engine, /<Project>) serves
@@ -208,7 +208,7 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 				*Flags = 0;
 			}
 			const std::string Url = Tab + 1;
-			// UE59 web EngineTest: URL.href percent-encodes the path (a space is %20), so compare file and directory names
+			// URL.href percent-encodes the path (a space is %20), so compare file and directory names
 			// against the decoded URL; the URLs themselves stay encoded (the fetch backend joins raw child names to its base).
 			// A raw '#', '?' or '%' would change the meaning of that joined URL, so paths with them are still not mounted
 			const std::string DecodedUrl = PercentDecode(Url);
@@ -348,7 +348,7 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 		{
 			close(Fd);
 			++Mounted;
-			// UE59 xweb (Excavator w190 S5.1): the URL of each fetch-backed file, for IoStore range reads (GetFetchUrl)
+			// The URL of each fetch-backed file, for IoStore range reads (GetFetchUrl)
 			FetchUrls()[Lower(Entry.Path)] = Entry.Url;
 		}
 		else

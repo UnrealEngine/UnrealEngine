@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2): a fatal error prints the message and the call stack, then the harness marker
+// A fatal error prints the message and the call stack, then the harness marker
 // `HARNESS ABORT <message>` (plan Appendix F), then aborts.
 
 #include "WasmPlatformOutputDevices.h"

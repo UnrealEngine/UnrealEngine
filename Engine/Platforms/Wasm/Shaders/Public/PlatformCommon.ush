@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P4.2): common shader code for SF_WEBGPU_ES3_1 (HLSL -> DXC SPIR-V -> Tint WGSL).
+// Common shader code for SF_WEBGPU_ES3_1 (HLSL -> DXC SPIR-V -> Tint WGSL).
 // Platform.ush includes this file through OVERRIDE_PLATFORMCOMMON_USH, which ShaderFormatWGSL defines.
 
 #pragma once
@@ -9,7 +9,7 @@
 
 // WGSL has no 64-bit integers, no wave intrinsics, no subpass inputs and no rasterizer-ordered views
 // COMPILER_SUPPORTS_ULONG_TYPES stays undefined: Platform.ush tests it with #ifndef and then emulates UlongType as uint2
-// (w172: defined as 0 it skipped that fallback, and the 64-bit vis-buffer permutations of HZBBuildCS failed in DXC)
+// (defined as 0 it skipped that fallback, and the 64-bit vis-buffer permutations of HZBBuildCS failed in DXC)
 #define COMPILER_SUPPORTS_UINT64_IMAGE_ATOMICS 0
 #define COMPILER_SUPPORTS_WAVE_SIZE 0
 

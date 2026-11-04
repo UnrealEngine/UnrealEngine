@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P3.1, P5.6): application misc on Wasm. CreateApplication returns the canvas application
+// Application misc on Wasm. CreateApplication returns the canvas application
 // (FWasmApplication); PumpMessages, which the engine loop calls once a frame, hands it the browser's input events.
 
 #pragma once

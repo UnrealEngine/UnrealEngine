@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161: the generic mutex and condition variable event (no futex syscall in Emscripten).
+// The generic mutex and condition variable event (no futex syscall in Emscripten).
 
 #pragma once
 

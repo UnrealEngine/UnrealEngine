@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.3): the browser has no BSD sockets (PLATFORM_HAS_BSD_SOCKETS 0).
+// The browser has no BSD sockets (PLATFORM_HAS_BSD_SOCKETS 0).
 // UE 5.9: the web socket subsystem. With no subsystem registered, ISocketSubsystem::Get() returns null, and the default plugins
 // call it unchecked (OnlineSubsystemNull's identity and sessions, OnlineBase's LAN beacon, OnlineSubsystemUtils): a
 // content-only project trapped at start-up (memory access out of bounds).

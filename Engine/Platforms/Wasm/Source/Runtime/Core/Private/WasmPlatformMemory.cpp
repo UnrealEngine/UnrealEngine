@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2, D12): memory on Wasm.
+// Memory on Wasm.
 
 #include "WasmPlatformMemory.h"
 #include "HAL/MallocAnsi.h"
@@ -11,7 +11,7 @@
 #include <malloc.h>
 #include <stdlib.h>
 
-// w169 (browser-lanes.md B2): the link's malloc (-sMALLOC, WasmTargetRules.WasmMalloc), a string literal from the
+// The link's malloc (-sMALLOC, WasmTargetRules.WasmMalloc), a string literal from the
 // toolchain; FMallocAnsi wraps it, so the engine's own allocator name reads ANSI whichever it is
 #ifndef WASM_MALLOC_NAME
 #define WASM_MALLOC_NAME "unknown"

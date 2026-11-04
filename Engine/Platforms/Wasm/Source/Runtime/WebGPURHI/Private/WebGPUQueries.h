@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0: timestamp and occlusion queries (lane A2, Docs/Plans/browser-lanes.md 5). The lane declares its helpers here.
+// Timestamp and occlusion queries.
 
 #pragma once
 
@@ -8,7 +8,7 @@
 namespace UE::WebGPU
 {
 	/**
-	 * w167 (-WebGPUTimestamps=N, for A3): GPU time per pass from WebGPU's pass timestamp writes (the timestamp-query feature;
+	 * GPU time per pass from WebGPU's pass timestamp writes (the timestamp-query feature;
 	 * Chrome quantizes the values to 100 us unless its developer features are on). Each submission's passes get a slot pair in
 	 * a query set from a small pool; the resolved values are read back with an async map, and a WEBGPU_GPU line every N render
 	 * frames gives GPU ms per frame and the passes that cost most. A submission finding no free set goes untimed.
@@ -31,7 +31,7 @@ namespace UE::WebGPU
 	void OnTimestampsSubmitted();
 
 	/**
-	 * w167 (for w174's GPU-scaled resolution): -WebGPUGPUTime keeps the pass timestamps on without the WEBGPU_GPU line, and
+	 * -WebGPUGPUTime keeps the pass timestamps on without the WEBGPU_GPU line, and
 	 * LastGPUFrameMs gives the GPU time of the latest render frame whose submissions have all been read back: the sum of
 	 * its passes' durations (GPU busy time, not the span between them, so a CPU-bound frame's idle gaps do not count).
 	 * Any thread; negative until a frame has been timed or when timing is off. For RHISetGPUFrameCycles at the frame end.

@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0: texture copies and uploads (lane C1, Docs/Plans/browser-lanes.md 5). The lane declares its helpers here.
+// Texture copies and uploads: the helpers WebGPUCopies.cpp defines.
 
 #pragma once
 

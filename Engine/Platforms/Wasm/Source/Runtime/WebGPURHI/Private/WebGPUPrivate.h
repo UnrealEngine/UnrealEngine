@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md Appendix A): WebGPU RHI internals.
+// WebGPU RHI internals.
 //
 // Threading (A.1): every wgpu* call runs on one executor thread: natively a dedicated thread, in the browser the main thread
 // (WebGPU objects belong to the JavaScript realm that created them). RHI objects are created on any thread with empty handles
@@ -47,7 +47,7 @@ inline FString WebGPUToString(WGPUStringView View)
 // Executor
 
 /**
- * w167 (qarena, fill-35's profile): the executor's closures, stored in place in chunks: a closure was two heap allocations
+ * The executor's closures, stored in place in chunks: a closure was two heap allocations
  * (TUniqueFunction has no inline storage on this platform, and the queue's node) and two frees on the main thread, the largest
  * single submission cost on both threads. Producers (any thread) append under a short lock; the executor runs and destroys each
  * record where it lies, and returns a chunk to the free list once it has passed it.
@@ -97,7 +97,7 @@ public:
 	void Start();
 	void Stop();
 
-	/** Queues work for the executor (never blocks); w167: a closure is stored in place in the closure log (qarena) */
+	/** Queues work for the executor (never blocks); A closure is stored in place in the closure log (qarena) */
 	template <typename TWork>
 	void Enqueue(TWork&& Work)
 	{
@@ -179,24 +179,24 @@ private:
 
 extern FWebGPUExecutor GWebGPUExecutor;
 
-/** Where render-side threads block on the executor or the GPU (w161 M7: rendered S2 lost real time in waits outside UE) */
-// The large-game web port R2: InFlightGpu and InFlightPresent split FramesInFlight by the bound that held it (GPU-complete or presented)
+/** Where render-side threads block on the executor or the GPU */
+// InFlightGpu and InFlightPresent split FramesInFlight by the bound that held it (GPU-complete or presented)
 enum class EWebGPUWait : uint8 { AndWait, GpuIdle, BufferLock, StagingLock, ReadSurface, FramesInFlight, InFlightGpu, InFlightPresent, Num };
 struct FWebGPUWaitStats
 {
 	std::atomic<uint64> Count[uint8(EWebGPUWait::Num)] = {};
 	std::atomic<uint64> Micros[uint8(EWebGPUWait::Num)] = {};
-	/** A1: main-thread time in executor drains, and from a post-present yield to its animation frame */
+	/** main-thread time in executor drains, and from a post-present yield to its animation frame */
 	std::atomic<uint64> ExecutorBusyMicros{0}, ExecutorYieldMicros{0};
 	/** Wasm: event-loop drains held back because a present was waiting for its frame */
 	std::atomic<uint64> HeldDrains{0};
-	/** A1: presented minus GPU-completed frames at the last end of drawing */
+	/** presented minus GPU-completed frames at the last end of drawing */
 	std::atomic<uint64> GpuLag{0};
-	/** The large-game web port R2: per end of drawing, submitted minus presented and presented minus completed (sums and count); per frame, the
+	/** Per end of drawing, submitted minus presented and presented minus completed (sums and count); per frame, the
 	 *  time from its present to its queue work-done callback (sum, max, count) */
 	std::atomic<uint64> LagFrames{0}, LagUnpresented{0}, LagIncomplete{0};
 	std::atomic<uint64> DoneCount{0}, DoneSumMicros{0}, DoneMaxMicros{0};
-	/** The large-game web port R2: executor drain time since start (never reset), and its value at the last frame end */
+	/** Executor drain time since start (never reset), and its value at the last frame end */
 	std::atomic<uint64> ExecutorBusyTotalMicros{0};
 	uint64 ExecutorBusyAtLastPresent = 0;   // executor
 	double OuterDrainStart = 0.0;           // executor: the outermost open drain's start (or the last frame end inside it)
@@ -232,7 +232,7 @@ struct FWebGPUDeviceState
 	WGPUQueue Queue = nullptr;
 	WGPULimits Limits = {};
 	bool bBC = false;
-	bool bBCSliced3D = false;   // The large-game web port E2: BC formats in 3D textures
+	bool bBCSliced3D = false;   // BC formats in 3D textures
 	bool bASTC = false;   // texture-compression-astc: requested on an adapter without BC, or with -WebGPUASTC
 	bool bDepth32Stencil8 = false;
 	bool bRG11B10Renderable = false;
@@ -240,18 +240,18 @@ struct FWebGPUDeviceState
 	bool bUnorm16Formats = false;   // r16/rg16/rgba16 unorm and snorm (texture-formats-tier1, or Dawn's unorm16 feature)
 	bool bDepthClipControl = false;
 	bool bTier1Formats = false;   // texture-formats-tier1: storage for rg11b10ufloat, rg16float, r8/rg8/r16/rg16 (Firefox 158 lacks it)
-	bool bBGRA8Storage = false;   // w163: bgra8unorm-storage, so PF_B8G8R8A8 reports typed UAV stores (the proctex bake's noise masks)
-	// w177 draft: the desktop tier (SP_WEBGPU_SM5), asked for with -WebGPUSM5 and used only when the device has what it needs
+	bool bBGRA8Storage = false;   // Bgra8unorm-storage, so PF_B8G8R8A8 reports typed UAV stores (the proctex bake's noise masks)
+	// The desktop tier (SP_WEBGPU_SM5), asked for with -WebGPUSM5 and used only when the device has what it needs
 	bool bSM5 = false;
-	// ue59 web-4: the implementation tracks texture usage per aspect (Dawn: Chrome, Edge, native), so a pass that writes only
-	// stencil may sample its depth aspect; false for Firefox's wgpu, which keeps QA-0052's whole-texture rule
+	// the implementation tracks texture usage per aspect (Dawn: Chrome, Edge, native), so a pass that writes only
+	// stencil may sample its depth aspect; false for Firefox's wgpu, which keeps the whole-texture rule
 	bool bPerAspectUsage = true;
 	bool bSubgroups = false;
 	bool bClipDistances = false;
 	bool bTier2Formats = false;   // texture-formats-tier2: read-write storage in the tier-1 formats and rgba16float/rgba8...
 	uint32 SubgroupMinSize = 0;
 	uint32 SubgroupMaxSize = 0;
-	/** w163: uniform bindings of one stage that take dynamic offsets (WebGPUBindGroups.cpp), half the device's
+	/** Uniform bindings of one stage that take dynamic offsets (WebGPUBindGroups.cpp), half the device's
 	 *  maxDynamicUniformBuffersPerPipelineLayout: 4 at WebGPU's default of 8, 5 in Chrome (10), 7 in Firefox (15) */
 	int32 DynamicUniformsPerStage = 4;
 	FString AdapterName;
@@ -274,10 +274,10 @@ struct FWebGPUFormatInfo
 	bool bStencil = false;
 	bool bCompressed = false;
 	bool bUnorm16AsHalf = false;
-	/** w172: 16-bit unorm data stored as 32-bit floats (PF_G16R16 without unorm16 formats but with float32-filterable: the
+	/** 16-bit unorm data stored as 32-bit floats (PF_G16R16 without unorm16 formats but with float32-filterable: the
 	 *  velocity target, whose half-float storage put zero velocity 0.6 px off at 1280 px and made TAA drop its history) */
 	bool bUnorm16AsFloat = false;
-	bool bSnorm16AsHalf = false;   // ue59 web-4: 16-bit snorm data stored as 16-bit float (no unorm16 formats): uploads convert
+	bool bSnorm16AsHalf = false;   // 16-bit snorm data stored as 16-bit float (no unorm16 formats): uploads convert
 	bool bA8AsRGBA = false;        // PF_A8 stored as RGBA8 with the value in alpha: uploads expand (WebGPUFormats.cpp)   // a 16-bit unorm UE format stored as 16-bit float: uploads convert (WebGPUFormats.cpp)
 };
 
@@ -303,12 +303,12 @@ public:
 
 	WGPUBuffer Buffer = nullptr;   // executor
 	uint64 AllocatedSize = 0;
-	/** w169: the bytes counted in the RHI memory stats (rhi.DumpMemory, stat RHI); moves with RHIReplaceResources */
+	/** The bytes counted in the RHI memory stats (rhi.DumpMemory, stat RHI); moves with RHIReplaceResources */
 	uint64 StatsSize = 0;
-	/** w169: this buffer created Buffer and destroys it when done; false after RHIReplaceResources gave it to another */
+	/** This buffer created Buffer and destroys it when done; false after RHIReplaceResources gave it to another */
 	bool bOwnsHandle = true;
 	/**
-	 * w167 (vbarena): a range of the volatile arena (Buffer is the arena's, from ArenaOffset). Set at creation and moved by
+	 * A range of the volatile arena (Buffer is the arena's, from ArenaOffset). Set at creation and moved by
 	 * RHIReplaceResources (render thread); every write-lock moves ArenaOffset to a fresh range (executor).
 	 */
 	bool bArena = false;
@@ -318,7 +318,7 @@ public:
 	uint32 LockOffset = 0;
 	uint32 LockSize = 0;
 	EResourceLockMode LockMode = RLM_WriteOnly;
-	/** ue59 web-6 (WebGPUTypedBuffers.cpp): the twin typed views of a sub-32-bit format bind (a 32-bit word per component),
+	/** (WebGPUTypedBuffers.cpp) the twin typed views of a sub-32-bit format bind (a 32-bit word per component),
 	 *  refilled from Buffer when the CPU wrote Buffer since (WriteGeneration); executor */
 	WGPUBuffer Expanded = nullptr;
 	uint64 ExpandedSize = 0;
@@ -329,7 +329,7 @@ public:
 	uint8 TwinFormatHint = 0;
 
 	void TakeOwnershipFrom(FWebGPUBuffer& Other) { TakeOwnership(Other); }
-	void ReleaseOwnershipOfDesc() { ReleaseOwnership(); }   // ue59 web-9 (W11): RHIReplaceResources with a null source
+	void ReleaseOwnershipOfDesc() { ReleaseOwnership(); }   // RHIReplaceResources with a null source
 };
 
 class FWebGPUTexture : public FRHITexture
@@ -340,22 +340,22 @@ public:
 
 	virtual void* GetTextureBaseRHI() override { return this; }
 
-	/** w167: a CPUReadback texture's copy, mapped as soon as its copy is submitted (RHIMapStagingSurface waits only for that) */
+	/** A CPUReadback texture's copy, mapped as soon as its copy is submitted (RHIMapStagingSurface waits only for that) */
 	TArray<uint8> ReadbackBytes;
 	std::atomic<uint32> ReadbackIssued { 0 }, ReadbackReady { 0 };
 
 	WGPUTexture Texture = nullptr;      // executor
 	WGPUTextureView DefaultView = nullptr;
 	WGPUTextureFormat Format = WGPUTextureFormat_Undefined;
-	/** w177 draft: the format of its storage (UAV) views: Format, except for an sRGB texture with UAVs, which is made in the
+	/** The format of its storage (UAV) views: Format, except for an sRGB texture with UAVs, which is made in the
 	 *  linear format with the sRGB one as a view format (WebGPU has no sRGB storage; D3D does the same with a typeless resource) */
 	WGPUTextureFormat StorageFormat = WGPUTextureFormat_Undefined;
-	WGPUTextureUsage Usage = WGPUTextureUsage_None;   // w177: the texture's usage (an sRGB view of a storage texture drops StorageBinding)
+	WGPUTextureUsage Usage = WGPUTextureUsage_None;   // The texture's usage (an sRGB view of a storage texture drops StorageBinding)
 	EWebGPUSampleType SampleType = EWebGPUSampleType::Float;
 	/** Back buffers resolve to the surface's current texture at replay */
 	bool bIsBackBuffer = false;
 	class FWebGPUViewport* Viewport = nullptr;
-	/** w169: the bytes counted in the RHI memory stats */
+	/** The bytes counted in the RHI memory stats */
 	uint64 StatsSize = 0;
 	/** Depth-stencil textures (WebGPUDepthAspectCopy.cpp): the writes of each aspect by passes and copies, and the copy that
 	 *  draws sample where the implementation tracks usage for the whole texture, with the writes it holds; executor */
@@ -424,26 +424,26 @@ struct FWebGPUShaderData
 	TMap<uint32, WGPUShaderModule> Variants; // executor: storage-format variants (WebGPUCommands.cpp ModuleFor)
 	FAnsiString EntryPoint;
 	FRHIShader* RHIShader = nullptr; // the owning shader (its resource table and static slots)
-	// w167 (-WebGPUSubmit srt): the resource table's bindings, decoded once (executor; WebGPUBindGroups.cpp)
+	// The resource table's bindings, decoded once (executor; WebGPUBindGroups.cpp)
 	TArray<uint64> ResourceSlots;
 	bool bResourceSlotsBuilt = false;
 	// The stale-cook guard (WebGPUBindGroups.cpp CheckCookedLayouts): the resource table's uniform buffers, one bit per buffer
 	// index, whose compiled layout hash has been compared with the bound buffer's (executor)
 	uint32 LayoutsCheckedBits = 0;
-	// w172 (QA-0035): (sampler binding << 8) | texture binding for each texture a sampler samples, read from the WGSL at the first
+	// (sampler binding << 8) | texture binding for each texture a sampler samples, read from the WGSL at the first
 	// draw that binds an unfilterable texture (WebGPUBindGroups.cpp SamplerPairs); PairsState 0 unread, 1 read, -1 unreadable
 	TArray<uint16> SamplerPairs;
 	int8 PairsState = 0;
 	bool Init(TConstArrayView<uint8> InCode, const TCHAR* StageName);
 	void ReleaseModule();
-	/** Executor: the WGSL module, created at its first use by a pipeline or dispatch (w163: creating one for every RHI shader
+	/** Executor: the WGSL module, created at its first use by a pipeline or dispatch (creating one for every RHI shader
 	 *  made the browser parse and validate every global shader at start-up, 26 s for one on Firefox; -WebGPUEagerShaderModules
 	 *  creates them at the shader's creation as before) */
 	WGPUShaderModule ModuleNow();
 	/** The shader has WGSL to make modules from (ModuleNow or a storage-format variant); no module is created by asking */
 	bool HasCode() const { return View.Code.Len() > 0; }
-	/** w163: a module's label (its entry point, so a Dawn trace names it) and, with -WebGPUPipelineTimes, one line per module
-	 *  created: which, how big, when (EMA fill-58: 33 creates landed in the first frames; which ones?) */
+	/** A module's label (its entry point, so a Dawn trace names it) and, with -WebGPUPipelineTimes, one line per module
+	 *  created: which, how big, when (33 creates landed in the first frames; which ones?) */
 	WGPUShaderModule CreateModule(FAnsiStringView Wgsl, const TCHAR* Kind);
 	bool bModuleTried = false;   // executor
 };
@@ -466,7 +466,7 @@ public:
 	WGPUBuffer Buffer = nullptr; // executor
 	uint64 Size = 0;             // executor
 	TArray<uint8> Contents;      // what the last finished map read back
-	/** The map starts as soon as the copy is submitted, so a lock after UE's fence finds the data (w161: locks that started the
+	/** The map starts as soon as the copy is submitted, so a lock after UE's fence finds the data (locks that started the
 	 *  map themselves cost a main-thread round trip each, about 38 ms of render-thread wait per frame in the site) */
 	std::atomic<uint32> IssuedGeneration{0}; // copies recorded (render thread)
 	std::atomic<uint32> ReadyGeneration{0};  // copies whose data is in Contents (main thread, the map callback)
@@ -483,12 +483,12 @@ public:
 	TArray<uint8> Shadow;        // executor: the constants as last filled
 	/** A uniform view (ERHIUniformBufferFlags::UniformView): the buffer range this SRV names is the uniform buffer */
 	TRefCountPtr<FRHIShaderResourceView> UniformViewSRV;
-	// w167 (-WebGPUSubmit ubring): a single-frame or single-draw buffer's constants sit in the uniform ring at Offset of
+	// A single-frame or single-draw buffer's constants sit in the uniform ring at Offset of
 	// Buffer, which the ring owns (executor)
 	uint64 Offset = 0;
 	bool bSingleFrame = false;
 	bool bRingBacked = false;
-	uint64 LastBoundSerial = ~0ull;   // w167 (ubinplace): the last context submission whose draws bind Buffer (executor)
+	uint64 LastBoundSerial = ~0ull;   // The last context submission whose draws bind Buffer (executor)
 	/** Copies the constants into a new buffer or ring slot (in place only under ubinplace, WebGPUResources.cpp) and records the layout's resources */
 	void Fill(const void* Contents);
 };
@@ -510,7 +510,7 @@ public:
 	std::atomic<uint64> FramesSubmitted{0};
 	std::atomic<uint64> FramesPresented{0};
 	/**
-	 * A1: the last frame whose GPU work is done (queue work-done after its present); the render thread paces on it. Shared:
+	 * the last frame whose GPU work is done (queue work-done after its present); the render thread paces on it. Shared:
 	 * the work-done callback holds this counter, not the viewport, so a callback still pending (the browser fires it tens of
 	 * milliseconds after the present) does not keep a reference that a viewport resize asserts against
 	 */
@@ -543,7 +543,7 @@ class FWebGPURenderQuery : public FRHIRenderQuery
 {
 public:
 	ERenderQueryType Type = RQT_Undefined;
-	/** The large-game web port R2: occlusion: the samples that passed (Dawn: binary), valid while bReady; Generation counts its begins */
+	/** Occlusion: the samples that passed (Dawn: binary), valid while bReady; Generation counts its begins */
 	std::atomic<uint64> Result{1};
 	std::atomic<bool> bReady{true};
 	std::atomic<uint32> Generation{0};
@@ -661,7 +661,7 @@ public:
 
 extern FWebGPUDynamicRHI* GWebGPURHI;
 
-/** The large-game web port E2: what the executor is creating, named in the WebGPU error it causes (WebGPUDevice.cpp) */
+/** What the executor is creating, named in the WebGPU error it causes (WebGPUDevice.cpp) */
 extern const TCHAR* GWebGPUErrorContext;
 
 // ----------------------------------------------------------------------------------------------------------------------
@@ -724,14 +724,14 @@ public:
 	void Flush();
 };
 
-// w169 (browser-lanes.md B2): GPU memory is freed when a texture or buffer is destroyed; a release alone drops the browser's
+// GPU memory is freed when a texture or buffer is destroyed; a release alone drops the browser's
 // handle, which frees the memory only at a later JavaScript garbage collection (GPU process memory climbed to 3-4 GB at the
 // site load against about 0.26 GB of live RHI resources). The executor queues the handle and destroys it right after the
 // next queue submit, which carries every command recorded before the release (webgpu.DestroyOnRelease, default 1).
 void WebGPUDeferDestroy(WGPUBuffer Buffer);
 namespace UE::WebGPU
 {
-	/** ue59 web-6: the expanded twin a typed view of a sub-32-bit format binds (false: bind the packed buffer); executor. With
+	/** the expanded twin a typed view of a sub-32-bit format binds (false: bind the packed buffer); executor. With
 	 *  InOrder (no pass open), a fill it needs is recorded there instead of in a submission of its own */
 	bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes,
 		WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize, WGPUCommandEncoder InOrder = nullptr);
@@ -740,10 +740,10 @@ namespace UE::WebGPU
 	uint32 WebGPUStoredBlockBytes(EPixelFormat Format);
 	/** NumBlocks blocks of Format from the WebGPU texture's layout (a copy's row) to UE's, the converted formats converted back */
 	void WebGPUStoredToTexels(EPixelFormat Format, const uint8* Stored, uint8* Out, uint32 NumBlocks);
-	/** ue59 web-6: the CPU wrote Buffer (initial data, unlock, arena write): its twin refills at the next typed bind, and while
+	/** The CPU wrote Buffer (initial data, unlock, arena write): its twin refills at the next typed bind, and while
 	 *  it has one the stage memos are invalidated (a memo reuses a bind group without resolving its views) */
 	void WebGPUNoteBufferWrite(FWebGPUBuffer* Buffer);
-	/** ue59 web-11: writes Buffer through a staging copy recorded in Encoder (no pass open), in order with its other commands */
+	/** writes Buffer through a staging copy recorded in Encoder (no pass open), in order with its other commands */
 	void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size);
 	/** Buffer's packed bytes changed in Encoder (no pass open; an in-order write, a GPU copy): its twin, made from the typed
 	 *  view's format if it has none yet, refills there, in the same order */
@@ -753,7 +753,7 @@ namespace UE::WebGPU
 	 *  storage binding) */
 	bool WebGPUClearTypedTwin(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes, const uint32 (&Values)[4],
 		bool bFloat, WGPUCommandEncoder Encoder);
-	/** ue59 web-6 rc3: a typed UAV (the view's byte range) wrote Buffer's twin in this dispatch; WebGPUPackTwinWrites copies the
+	/** a typed UAV (the view's byte range) wrote Buffer's twin in this dispatch; WebGPUPackTwinWrites copies the
 	 *  view's elements of the twins back into the packed bytes (a vertex stream reads those) after the dispatch, in a compute
 	 *  pass of its own on Encoder */
 	void WebGPUNoteTwinWrite(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes = 0, uint64 SizeInBytes = ~uint64(0));

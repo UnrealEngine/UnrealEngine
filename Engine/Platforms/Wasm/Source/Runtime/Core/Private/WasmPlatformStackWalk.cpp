@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161: call stacks on Wasm come from JavaScript's Error().stack through emscripten_get_callstack. The wasm frames name
+// Call stacks on Wasm come from JavaScript's Error().stack through emscripten_get_callstack. The wasm frames name
 // functions only when the binary keeps a name section (Development); Shipping maps them offline with the .symbols file.
 
 #include "WasmPlatformStackWalk.h"

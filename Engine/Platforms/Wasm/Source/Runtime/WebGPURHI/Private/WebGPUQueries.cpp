@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0: timestamp and occlusion queries (lane A2). Split out unchanged.
-// w167: GPU time per pass from pass timestamp writes (-WebGPUTimestamps=N, WebGPUQueries.h).
+// Timestamp and occlusion queries.
+// GPU time per pass from pass timestamp writes (-WebGPUTimestamps=N, WebGPUQueries.h).
 
 #include "WebGPUQueries.h"
 #include "WebGPUBindGroups.h"
@@ -13,7 +13,7 @@ using namespace UE::WebGPU;
 namespace
 {
 	constexpr uint32 MaxTimedPasses = 512;   // per submission; passes past it go untimed
-	constexpr int32 NumSets = 64;            // submissions in flight with their readback pending (about 5 a frame; w168: 16 ran out on
+	constexpr int32 NumSets = 64;            // submissions in flight with their readback pending (about 5 a frame; 16 ran out on
 	                                         // a desktop whose readbacks lag a few frames, and the untimed submissions read as GPU idle)
 
 	struct FTimestampSet
@@ -41,7 +41,7 @@ namespace
 		bool bNoFreeSet = false;   // this submission had a pass and found every set busy
 		uint32 LastReportFrame = 0;
 		bool bStarted = false;
-		// w167 (-WebGPUGPUTime): the frame being summed; it is published once a later frame's readback arrives
+		// The frame being summed; it is published once a later frame's readback arrives
 		uint32 SumFrame = 0;
 		uint32 SumEpoch = 0;   // the epoch of SumFrame's sets
 		double SumMs = 0.0;
@@ -80,7 +80,7 @@ namespace
 		}
 		if (Frame < T.LastReportFrame || Frame - T.LastReportFrame > 1000000)
 		{
-			T.LastReportFrame = Frame;   // w167: the frame counter restarts (shutdown sets it to ~0)
+			T.LastReportFrame = Frame;   // The frame counter restarts (shutdown sets it to ~0)
 			return;
 		}
 		const uint32 Frames = Frame - T.LastReportFrame;
@@ -97,7 +97,7 @@ namespace
 			if (Count++ == 16) { break; }
 			Top += FString::Printf(TEXT(" %s=%.2f"), *Pair.Key.Replace(TEXT(" "), TEXT("_")), Pair.Value / Frames);
 		}
-		// w167 (w168's catch): gpu_ms over the frames whose submissions were all timed, not over every frame of the interval
+		// Gpu_ms over the frames whose submissions were all timed, not over every frame of the interval
 		double TimedMs = 0.0;
 		int32 TimedFrames = 0;
 		for (auto It = T.FrameMs.CreateIterator(); It; ++It)
@@ -219,7 +219,7 @@ const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
 		return nullptr;
 	}
 	const uint32 Slot = uint32(Set.Names.Num());
-	Set.Names.Add(TimestampInterval() <= 0 ? FString() : Name && *Name ? FString(Name) : FString(TEXT("unnamed")));   // w167: unnamed for -WebGPUGPUTime alone
+	Set.Names.Add(TimestampInterval() <= 0 ? FString() : Name && *Name ? FString(Name) : FString(TEXT("unnamed")));   // Unnamed for -WebGPUGPUTime alone
 	T.Writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
 	T.Writes.querySet = Set.QuerySet;
 	T.Writes.beginningOfPassWriteIndex = Slot * 2;
@@ -285,7 +285,7 @@ void UE::WebGPU::OnTimestampsSubmitted()
 		const int32 Passes = Set.Names.Num();
 		if (Set.Frame != T.SumFrame)
 		{
-			// w167: readbacks arrive in submission order, so a later frame's first one closes the frame being summed
+			// Readbacks arrive in submission order, so a later frame's first one closes the frame being summed
 			if (T.SumFrame != 0 && Set.Frame > T.SumFrame && !T.UntimedFrames.Contains(T.SumFrame)
 				&& T.SumEpoch == GTimingEpoch.load() && UE::WebGPU::GPUFrameTimeRequested())
 			{
@@ -365,7 +365,7 @@ namespace
 	}
 
 	std::atomic<bool> GOcclusionUsed{false};   // the engine made an occlusion query
-	/** UE59 R5 (review R2 gpu-3 #8): the generation check and the result store happen together, and a re-begin on the
+	/** The generation check and the result store happen together, and a re-begin on the
 	 *  render thread cannot fall between them (native Dawn calls the map callback on its own thread) */
 	FCriticalSection GOcclusionResultLock;
 
@@ -424,7 +424,7 @@ WGPUQuerySet UE::WebGPU::NextPassOcclusionSet()
 				Set.Resolve = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
 				BufferDesc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
 				Set.Read = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
-				// UE59 R5 (review R2 gpu-3 #9): a set that could not be made (out of memory, a lost device) is never used: a
+				// A set that could not be made (out of memory, a lost device) is never used: a
 				// begin on a missing query set would invalidate the whole encoder
 				if (!Set.QuerySet || !Set.Resolve || !Set.Read)
 				{
@@ -451,7 +451,7 @@ WGPUQuerySet UE::WebGPU::NextPassOcclusionSet()
 
 void UE::WebGPU::ReleaseOcclusionQueries()
 {
-	// UE59 R5 (review R2 gpu-3 #10): at RHI shutdown, before the device goes: the sets' GPU objects and the query references
+	// At RHI shutdown, before the device goes: the sets' GPU objects and the query references
 	FOcclusion& O = OcclusionState();
 	for (FOcclusionSet& Set : O.Sets)
 	{
@@ -641,7 +641,7 @@ bool FWebGPUDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* RenderQueryRHI,
 	FWebGPURenderQuery* Query = static_cast<FWebGPURenderQuery*>(RenderQueryRHI);
 	if (Query->Type != RQT_Occlusion)
 	{
-		// The engine's timestamp queries are not supported yet (P9); per-pass GPU time comes from -WebGPUTimestamps (w167)
+		// The engine's timestamp queries are not supported yet (P9); per-pass GPU time comes from -WebGPUTimestamps
 		OutResult = uint64(FPlatformTime::Cycles64());
 		return true;
 	}

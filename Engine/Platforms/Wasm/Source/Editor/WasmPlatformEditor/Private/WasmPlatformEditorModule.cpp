@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE59 WEB-21: Wasm.LaunchOn, the editor's own "Launch on Wasm" (Platforms > Wasm / the Launch drop-down) as a console
+// Wasm.LaunchOn, the editor's own "Launch on Wasm" (Platforms > Wasm / the Launch drop-down) as a console
 // command, so scripts and agents can run it headless and read the result:
 //
 //   Wasm.LaunchOn [Wasm@<device>] [-ServeSeconds=N] [-NoBrowser] [-Exit]
@@ -77,7 +77,7 @@ namespace UE::WasmPlatformEditor
 		bool bBound = false;
 		bool bDone = false;
 		FTSTicker::FDelegateHandle Ticker;
-		// the worker that existed before this launch (a menu Launch On earlier in the session): never bound (review R5-PAGE-1)
+		// the worker that existed before this launch (a menu Launch On earlier in the session): never bound
 		const ILauncherWorker* Previous = nullptr;
 		// each LaunchOn call; a worker's late callbacks from an earlier call are ignored
 		int32 Generation = 0;
@@ -103,7 +103,7 @@ namespace UE::WasmPlatformEditor
 			Previous = GEditor ? GEditor->LauncherWorker.Get() : nullptr;
 		}
 
-		// the worker broadcasts from its own thread: finish on the game thread (review R5-PAGE-5)
+		// the worker broadcasts from its own thread: finish on the game thread
 		void FinishOnGameThread(int32 Gen, const TCHAR* What, int32 Code)
 		{
 			AsyncTask(ENamedThreads::GameThread, [this, Gen, What, Code]()
@@ -204,7 +204,7 @@ namespace UE::WasmPlatformEditor
 
 	static void LaunchOn(const TArray<FString>& Args)
 	{
-		// a second call starts clean: bDone/bBound/bExit from an earlier launch would end it at once (review R5-PAGE-1)
+		// a second call starts clean: bDone/bBound/bExit from an earlier launch would end it at once
 		GLaunch.Reset();
 		FString DeviceId = TEXT("Wasm@LocalBrowser");
 		FString Serve, Line;
@@ -239,7 +239,7 @@ namespace UE::WasmPlatformEditor
 			GLaunch.Finish(TEXT("failed"), 1);
 			return;
 		}
-		// set or cleared on every call, so one scripted launch's switches do not stick to later ones (review R5-PAGE-3;
+		// set or cleared on every call, so one scripted launch's switches do not stick to later ones (
 		// RunClient reads an empty value as absent)
 		FPlatformMisc::SetEnvironmentVar(TEXT("UE59_WASM_SERVE_SECONDS"), *Serve);
 		FPlatformMisc::SetEnvironmentVar(TEXT("UE59_WASM_NO_BROWSER"), bNoBrowser ? TEXT("1") : TEXT(""));

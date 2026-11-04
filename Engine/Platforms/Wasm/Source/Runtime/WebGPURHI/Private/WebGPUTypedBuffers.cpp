@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// ue59 web-6: typed buffer views of formats narrower than 32 bits per component.
+// typed buffer views of formats narrower than 32 bits per component.
 //
 // WebGPU has no typed buffers: ShaderFormatWGSL turns Buffer<T> / RWBuffer<T> into structured buffers of T, so a shader reads
 // every component as a 32-bit word. A view of a narrower format (R8G8B8A8_SNORM mesh tangents, FloatRGBA colours, R16F) read
@@ -224,7 +224,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 	}
 
 	/** Fills Buffer's twin from its packed bytes in a command buffer of its own, submitted now: after every queue write so far
-	 *  (the uploads) and before the command buffer being recorded (the draws and dispatches that read the twin). web-11: with
+	 *  (the uploads) and before the command buffer being recorded (the draws and dispatches that read the twin). With
 	 *  InEncoder (no pass open), recorded there instead, after an in-order upload */
 	void Expand(FWebGPUBuffer* Buffer, EPacked Kind, uint32 Comps, uint32 BlockBytes, WGPUCommandEncoder InEncoder = nullptr)
 	{

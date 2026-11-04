@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.5): the browser's audio device. The mixer's buffers go into a ring in wasm memory (float
+// The browser's audio device. The mixer's buffers go into a ring in wasm memory (float
 // stereo, 8192 frames); an AudioWorklet on the browser's audio thread reads 128 frames per callback from the same shared
 // memory. A feeder thread keeps the ring a few buffers ahead of the worklet. Counters in the ring's state words (frames read,
 // frames written, underruns) are shared with the worklet and logged every ten seconds. Model: Linux/AudioMixerSDL.
@@ -36,7 +36,7 @@ EM_JS(int, AudioMixerWebAudio_Create, (double RingOffset, double StateOffset, in
 		return 0;
 	}
 	Module["ueAudioContext"] = Context;
-	// UE59 W68: one record per device, keyed by its state words' address, for AudioMixerWebAudio_Destroy
+	// One record per device, keyed by its state words' address, for AudioMixerWebAudio_Destroy
 	var Device = { Context: Context, Node: null, Resume: null, Closed: false };
 	(Module["ueAudioDevices"] = Module["ueAudioDevices"] || {})[StateOffset] = Device;
 	var Source = [
@@ -50,7 +50,7 @@ EM_JS(int, AudioMixerWebAudio_Create, (double RingOffset, double StateOffset, in
 		"  }",
 		"  process(Inputs, Outputs) {",
 		"    var Out = Outputs[0], L = Out[0], R = Out.length > 1 ? Out[1] : null, N = L.length;",
-		// UE59 W68: state word 3 = 2 asks the worklet to stop before the ring is freed: it answers 3 and returns false, so the
+		// State word 3 = 2 asks the worklet to stop before the ring is freed: it answers 3 and returns false, so the
 		// browser calls it no more and it never reads the freed memory
 		"    if (Atomics.load(this.State, 3) >= 2) {",
 		"      Atomics.store(this.State, 3, 3); L.fill(0); if (R) { R.fill(0); }",
@@ -75,7 +75,7 @@ EM_JS(int, AudioMixerWebAudio_Create, (double RingOffset, double StateOffset, in
 	var Url = URL.createObjectURL(new Blob([Source], { type: "application/javascript" }));
 	Context.audioWorklet.addModule(Url).then(function() {
 		if (Device.Closed) {
-			return;   // UE59 W68: torn down before the module loaded: no node over the freed ring
+			return;   // Torn down before the module loaded: no node over the freed ring
 		}
 		var Node = new AudioWorkletNode(Context, "ue-feed", {
 			numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
@@ -95,7 +95,7 @@ EM_JS(int, AudioMixerWebAudio_Create, (double RingOffset, double StateOffset, in
 	return Context.sampleRate | 0;
 });
 
-/** UE59 W68: main thread: 1 when the device's worklet node exists (it may still call process and read the ring), else 0 */
+/** Main thread: 1 when the device's worklet node exists (it may still call process and read the ring), else 0 */
 EM_JS(int, AudioMixerWebAudio_HasNode, (double StateOffset), {
 	var Devices = Module["ueAudioDevices"];
 	var Device = Devices && Devices[StateOffset];
@@ -103,7 +103,7 @@ EM_JS(int, AudioMixerWebAudio_HasNode, (double StateOffset), {
 });
 
 /**
- * UE59 W68 (teardown never closed the AudioContext, so the worklet kept reading the freed ring and each new device
+ * (Teardown never closed the AudioContext, so the worklet kept reading the freed ring and each new device
  * added a context and window listeners): main thread: disconnects the node, removes the listeners and closes the context.
  */
 EM_JS(void, AudioMixerWebAudio_Destroy, (double StateOffset), {
@@ -153,7 +153,7 @@ namespace Audio
 			{
 				CreateNullDeviceThread([] {}, 1.0f, true);
 			}
-			// UE59 W68: the ring and its state words live in one block that teardown frees only once the worklet has stopped
+			// The ring and its state words live in one block that teardown frees only once the worklet has stopped
 			Shared = new FShared;
 			Ring = Shared->Ring;
 			State = Shared->State;
@@ -189,11 +189,11 @@ namespace Audio
 			return true;
 		}
 
-		/** UE59 W68: the key of this device's record in the page (Module.ueAudioDevices): its state words' address */
+		/** The key of this device's record in the page (Module.ueAudioDevices): its state words' address */
 		double StateKey() const { return double(UPTRINT(State)); }
 
 		/**
-		 * UE59 W68: stop the worklet, close the context, then free the ring. The worklet reads the ring from the
+		 * Stop the worklet, close the context, then free the ring. The worklet reads the ring from the
 		 * browser's audio thread: it is asked to stop through state word 3 (2 = stop, it answers 3 and returns false), and the
 		 * block is freed only after that answer, or when no node exists. Without an answer in 250 ms the block is kept (64 KB):
 		 * a leak is safer than a worklet reading freed memory.
@@ -353,7 +353,7 @@ namespace Audio
 		}
 
 		virtual FString GetDefaultDeviceName() override { return TEXT("WebAudio"); }
-		/** w173: the project's Wasm target settings (AudioMaxChannels and the rest), as Wasapi and SDL read theirs: the engine
+		/** The project's Wasm target settings (AudioMaxChannels and the rest), as Wasapi and SDL read theirs: the engine
 		 *  default of 32 voices culled the collapse's layers (the game sets 96 on Windows) */
 		virtual FAudioPlatformSettings GetPlatformSettings() const override
 		{
@@ -408,10 +408,10 @@ namespace Audio
 		FFeederRunnable FeederRunnable{ this };
 		struct FShared
 		{
-			std::atomic<int32> State[4];              // frames read, frames written, underruns, running (W68: 2 stop, 3 stopped)
+			std::atomic<int32> State[4];              // frames read, frames written, underruns, running (2 stop, 3 stopped)
 			float Ring[RingFrames * NumChannels];     // stereo frames
 		};
-		FShared* Shared = nullptr;    // shared with the worklet (UE59 W68: freed by ReleaseShared only)
+		FShared* Shared = nullptr;    // shared with the worklet (Freed by ReleaseShared only)
 		float* Ring = nullptr;
 		std::atomic<int32>* State = nullptr;
 		TArray<float> Staging;

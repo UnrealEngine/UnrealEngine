@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0: bind groups and resource tables (lane A2): the stage's bindings resolved into a layout signature, a layout
+// Bind groups and resource tables: the stage's bindings resolved into a layout signature, a layout
 // and entries; storage-format shader variants. Split out of WebGPUCommands.cpp unchanged.
 
 #include "WebGPUBindGroups.h"
@@ -35,7 +35,7 @@ namespace
 				FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(SRV->GetBuffer());
 				const FRHIViewDesc::FBufferSRV::FViewInfo Info = Desc.Buffer.SRV.GetViewInfo(Buffer);
 				// Typed views read as structured buffers of their shader type (ShaderFormatWGSL): exact only for 32-bit components.
-				// ue59 web-6: a narrower format binds the buffer's expanded twin (WebGPUTypedBuffers.cpp)
+				// a narrower format binds the buffer's expanded twin (WebGPUTypedBuffers.cpp)
 				if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
 					&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents
 					&& WebGPUExpandedTypedView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes, OutBuffer, OutOffset, OutSize))
@@ -45,7 +45,7 @@ namespace
 				if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
 					&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents)
 				{
-					static TSet<FName> Warned;   // w167: by buffer, with its name (which buffer the shader misreads)
+					static TSet<FName> Warned;   // By buffer, with its name (which buffer the shader misreads)
 					if (!Warned.Contains(Buffer->GetName()))
 					{
 						Warned.Add(Buffer->GetName());
@@ -56,7 +56,7 @@ namespace
 				OutBuffer = Buffer->Buffer;
 				OutOffset = Info.OffsetInBytes;
 				// Storage bindings cover whole 4-byte words (a 16-bit typed view of one element is 2 bytes); buffers are allocated
-				// in words, so the rounded range stays inside. ue59 web-4: and cover one 16-byte element at least: a typed view is a
+				// in words, so the rounded range stays inside. They also cover one 16-byte element at least: a typed view is a
 				// runtime array of vec4 in WGSL, whose minimum binding size is 16; FNullVertexBuffer's R8G8B8A8 view of a float3 was
 				// 12 bytes and failed validation ("bound with size 12 ... is too small", the DebugViewModes tests)
 				OutSize = FMath::Min<uint64>(FMath::Max<uint64>(Align(uint64(Info.SizeInBytes), 4), 16), Buffer->AllocatedSize > OutOffset ? Buffer->AllocatedSize - OutOffset : 0);
@@ -65,7 +65,7 @@ namespace
 			FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(SRV->GetTexture()->GetTextureBaseRHI());
 			const FRHIViewDesc::FTextureSRV::FViewInfo Info = Desc.Texture.SRV.GetViewInfo(Texture);
 			const bool bDepth = WebGPUGetFormat(Texture->GetDesc().Format).bDepth;
-			// w177 + the large-game web port E2 (f72cf30): a stencil-plane view of a depth-stencil texture (SceneStencil, CustomDepth's stencil,
+			// A stencil-plane view of a depth-stencil texture (SceneStencil, CustomDepth's stencil,
 			// PF_X24_G8, the mobile stencil reads) reads the stencil aspect as uint; its depth aspect would not match the shader's
 			// texture_2d<u32> ("supported sample types ... (Uint)")
 			const bool bStencil = WebGPUGetFormat(Texture->GetDesc().Format).bStencil && Info.Plane == ERHITexturePlane::Stencil;
@@ -83,7 +83,7 @@ namespace
 			}
 			if (!Texture->Texture && !Texture->bIsBackBuffer)
 			{
-				// w161: a texture with no GPU object (seen after sg.ShadowQuality changed mid-run): the stand-in binds instead of
+				// A texture with no GPU object (seen after sg.ShadowQuality changed mid-run): the stand-in binds instead of
 				// the access violation in Dawn, and the name says which one
 				static TSet<FName> Warned;
 				if (!Warned.Contains(Texture->GetName()))
@@ -211,7 +211,7 @@ namespace
 		}
 	}
 
-	/** w167: a zeroed uniform block for bindings the engine left without data (created zeroed, never written) */
+	/** A zeroed uniform block for bindings the engine left without data (created zeroed, never written) */
 	constexpr uint32 ZeroUniformSize = 65536;
 	WGPUBuffer ZeroUniform()
 	{
@@ -227,7 +227,7 @@ namespace
 	}
 
 	/**
-	 * w167: the upload ring with its writes batched: allocations copy into a CPU shadow of the chunk, and one queue write per
+	 * The upload ring with its writes batched: allocations copy into a CPU shadow of the chunk, and one queue write per
 	 * chunk goes out before the context's submit (the old ring wrote each allocation: one JS call and one IPC message each)
 	 */
 	class FBatchedRing
@@ -284,7 +284,7 @@ namespace
 	FBatchedRing GBatchedRing;
 
 	/**
-	 * w167 (-WebGPUSubmit ubring): single-frame and single-draw uniform buffers in one 16 MB ring instead of a buffer each. A
+	 * Single-frame and single-draw uniform buffers in one 16 MB ring instead of a buffer each. A
 	 * queue write is ordered after every submit before it, so a slot can be reused once the ring wraps: about 100 KB a frame
 	 * at the site leaves well over a hundred frames between a slot's write and its reuse, against at most a few frames
 	 * between a write and the submit that reads it.
@@ -293,7 +293,7 @@ namespace
 	WGPUBuffer GUniformRing = nullptr;
 	uint64 GUniformRingOffset = 0;
 	uint64 GUniformRingSinceSubmit = 0;
-	// w167 (ubbatch): slots written since the last flush, one contiguous run of the ring from GUniformPendingBase
+	// Slots written since the last flush, one contiguous run of the ring from GUniformPendingBase
 	TArray<uint8> GUniformPending;
 	uint64 GUniformPendingBase = 0;
 
@@ -308,7 +308,7 @@ namespace
 		}
 	}   // bytes written since the context's last submit: past the ring's size, a slot was reused unread
 
-	/** w167: bind groups kept across draws and frames, keyed by their layout and entries */
+	/** Bind groups kept across draws and frames, keyed by their layout and entries */
 	struct FCachedGroup
 	{
 		WGPUBindGroup BindGroup = nullptr;
@@ -319,7 +319,7 @@ namespace
 	TMap<const void*, TSet<uint64>> GGroupUsers;   // handle -> cache keys of the groups that bind it
 	uint32 GLastEviction = 0;
 
-	/** w167: what the draw being traced binds (-WebGPUTraceDump) */
+	/** What the draw being traced binds (-WebGPUTraceDump) */
 	struct FTraceWindow { WGPUBuffer Buffer; FString Name; uint64 Offset; uint32 Size; };
 	TArray<FTraceWindow> GTraceWindows;
 	TArray<FString> GTraceTextures;
@@ -384,7 +384,7 @@ namespace
 namespace
 {
 	/**
-	 * w167 (srt): the resources a shader takes through its uniform buffers' tables, decoded once per shader from its
+	 * The resources a shader takes through its uniform buffers' tables, decoded once per shader from its
 	 * resource table (ApplyResourceTables decoded the token streams and copied every resource into the stage's maps on every
 	 * draw, 14 % of the executor's time). A slot packs kind (4 bits), bind index, buffer index and resource index (16 each).
 	 */
@@ -474,7 +474,7 @@ namespace
 
 namespace UE::WebGPU
 {
-	/** w163: each created layout's entries, by signature (LayoutEntriesFor, LayoutFromEntries) */
+	/** Each created layout's entries, by signature (LayoutEntriesFor, LayoutFromEntries) */
 	static TMap<uint32, TArray<WGPUBindGroupLayoutEntry>>& LayoutEntriesBySignature()
 	{
 		static TMap<uint32, TArray<WGPUBindGroupLayoutEntry>> Entries;
@@ -502,7 +502,7 @@ namespace UE::WebGPU
 		{
 			return *Found;
 		}
-		// w163: the source is split only for a format set not seen yet (it was split on every dispatch: 125 KB for each of the
+		// The source is split only for a format set not seen yet (it was split on every dispatch: 125 KB for each of the
 		// proctex bake's GenerateCS)
 		const FString Source(Shader->View.Code);
 		TArray<FString> Lines;
@@ -530,9 +530,9 @@ namespace UE::WebGPU
 				}
 			}
 		}
-		// w163: the shader's own module only when no declaration changed: a shader whose bound formats always differ from DXC's
-		// guess never needs it, and the browser parses and validates each module (w171's Dawn trace: 185 modules, 2.3 s of the
-		// L4's GPU main thread before the compute drain)
+		// The shader's own module only when no declaration changed: a shader whose bound formats always differ from DXC's
+		// guess never needs it, and the browser parses and validates each module (Dawn trace: 185 modules, 2.3 s of the
+		// GPU main thread before the compute drain)
 		WGPUShaderModule Module = nullptr;
 		if (!bChanged)
 		{
@@ -608,7 +608,7 @@ namespace UE::WebGPU
 		}
 	}
 
-	// w167 (stageskip): what BuildStageGroup read for each uniform binding, for the memo
+	// What BuildStageGroup read for each uniform binding, for the memo
 	struct FUniformSource
 	{
 		uint16 BindingIndex;            // in Shader->View.Bindings
@@ -639,7 +639,7 @@ namespace UE::WebGPU
 	FStageMemo GStageMemo[2];
 
 	/**
-	 * w172 (QA-0035: the roof's weathering streaks drew as hard-edged rectangles on the web and soft on PC, the same shot of the
+	 * (The roof's weathering streaks drew as hard-edged rectangles on the web and soft on PC, the same shot of the
 	 * same material): one unfilterable texture in a stage (a depth view in a float slot, a 32-bit float format) made every sampler
 	 * of that stage non-filtering, so the whole material sampled its textures point-filtered. WebGPU requires that only of the
 	 * samplers that sample such a texture: which those are comes from the module's WGSL, the texture and sampler of each
@@ -944,8 +944,8 @@ namespace UE::WebGPU
 		}
 		TArray<WGPUBindGroupLayoutEntry, TInlineAllocator<16>> LayoutEntries;
 		TArray<uint32, TInlineAllocator<32>> SignatureWords;
-		TArray<uint8, TInlineAllocator<4>> UnfilterableBindings;   // w172: the textures whose samplers must be non-filtering
-		// w167: uniform bindings take dynamic offsets (the packed globals, uniform views and ring-backed uniform buffers move
+		TArray<uint8, TInlineAllocator<4>> UnfilterableBindings;   // The textures whose samplers must be non-filtering
+		// Uniform bindings take dynamic offsets (the packed globals, uniform views and ring-backed uniform buffers move
 		// every draw or frame), so a draw that changes only those reuses its bind group; at most half the device's limit per
 		// pipeline layout per stage (two stages; WebGPU's default 8 gives 4, Chrome's 10 gives 5: GWebGPU.DynamicUniformsPerStage)
 		const bool bDynamicAllowed = SubmitLevers().bBindGroupCache;
@@ -976,16 +976,16 @@ namespace UE::WebGPU
 				}
 				if (Texture && Texture->bIsBackBuffer)
 				{
-					Out.bNoCache = true;   // w167: the back buffer's views are replaced every frame
+					Out.bNoCache = true;   // The back buffer's views are replaced every frame
 				}
-				// w172 (QA-0052, Firefox: "Texture 'None' (mips 0..1) used as RESOURCE and DEPTH_STENCIL_WRITE" on the first site frame,
+				// (Firefox: "Texture 'None' (mips 0..1) used as RESOURCE and DEPTH_STENCIL_WRITE" on the first site frame,
 				// the sky capture's mobile base passes; the whole encoder was rejected and the view stayed black): a texture the open pass
 				// writes as its depth target binds the stand-in, as when unbound (reading it there is undefined anyway; Dawn let it pass).
 				// Per aspect: only a view of the aspect the pass writes conflicts (ResolveTextureBinding's choice: a stencil-plane SRV
 				// reads the stencil aspect, everything else the depth aspect), so a DepthRead_StencilWrite pass samples SceneDepth
 				const bool bStencilView = Texture && Bound && Bound->GetType() == RRT_ShaderResourceView && static_cast<FRHIShaderResourceView*>(Bound)->IsTexture()
 					&& static_cast<FRHIShaderResourceView*>(Bound)->GetDesc().Texture.SRV.GetViewInfo(Texture).Plane == ERHITexturePlane::Stencil;
-				// ue59 web-4: only where the implementation splits usage by aspect (GWebGPU.bPerAspectUsage); Firefox's wgpu treats a
+				// only where the implementation splits usage by aspect (GWebGPU.bPerAspectUsage); Firefox's wgpu treats a
 				// write of either aspect as a write of the whole texture
 				const bool bDepthConflict = S.PassDepthWritten && Texture == S.PassDepthWritten;
 				const bool bStencilConflict = S.PassStencilWritten && Texture == S.PassStencilWritten;
@@ -1012,7 +1012,7 @@ namespace UE::WebGPU
 					}
 					continue;
 				}
-				// w161 (lanes-21 repeat visit: "Cube view on a 1-layer Texture None"): a cube slot given a texture that is not a cube
+				// A cube slot given a texture that is not a cube
 				// binds the cube stand-in instead, and the first of each shader and slot names both
 				const WGPUTextureViewDimension Want = ViewDimension(Binding.Dimension);
 				if (Texture && Binding.Kind == EWebGPUBindingKind::SampledTexture && (Want == WGPUTextureViewDimension_Cube || Want == WGPUTextureViewDimension_CubeArray)
@@ -1030,7 +1030,7 @@ namespace UE::WebGPU
 					}
 					continue;
 				}
-				// The large-game web port R2 (W3's c2-25-wasm match: a 2D view of BlackVolumeTexture3D, the fallback for a missing texture, then
+				// (A 2D view of BlackVolumeTexture3D, the fallback for a missing texture, then
 				// 7,439 cascading errors): a volume texture in a non-volume slot, or the reverse, binds the slot's stand-in too
 				if (Texture && Binding.Kind == EWebGPUBindingKind::SampledTexture && Texture->GetDesc().IsTexture3D() != (Want == WGPUTextureViewDimension_3D))
 				{
@@ -1080,7 +1080,7 @@ namespace UE::WebGPU
 				Layout.buffer.type = WGPUBufferBindingType_Uniform;
 				Layout.buffer.hasDynamicOffset = false;
 				const uint32 Size = FMath::Max<uint32>(Binding.UniformSize, 16);
-				// w167: the first DynamicUniformsPerStage uniform bindings of a stage take dynamic offsets whatever backs them this draw (the layout must
+				// The first DynamicUniformsPerStage uniform bindings of a stage take dynamic offsets whatever backs them this draw (the layout must
 				// not depend on it): the entry binds the buffer at 0 and the draw passes the offset
 				const bool bDynamic = bDynamicAllowed && NumDynamic < GWebGPU.DynamicUniformsPerStage;
 				auto Bind = [&](WGPUBuffer Buffer, uint64 Offset, uint64 BindSize, bool bFixedRingOffset)
@@ -1204,7 +1204,7 @@ namespace UE::WebGPU
 					}
 					else
 					{
-						// w167: a single-frame buffer lives in the uniform ring at its offset; its own buffer otherwise (offset 0)
+						// A single-frame buffer lives in the uniform ring at its offset; its own buffer otherwise (offset 0)
 						const uint64 BindSize = FMath::Min<uint64>(Align(uint64(WebUB->Size), 16), Align(uint64(Size), 16));
 						Bind(WebUB->Buffer, WebUB->Offset, BindSize ? BindSize : uint64(WGPU_WHOLE_SIZE), WebUB->bRingBacked);
 						WebUB->LastBoundSerial = SubmitSerial();
@@ -1216,7 +1216,7 @@ namespace UE::WebGPU
 						}
 						if (Tracing() && BindSize >= 16)
 						{
-							// w167: a traced draw's plain uniform buffers are dumped too (-WebGPUTraceDump), as ub:<layout>
+							// A traced draw's plain uniform buffers are dumped too (-WebGPUTraceDump), as ub:<layout>
 							GTraceWindows.Add({ WebUB->Buffer, TEXT("ub:") + WebUB->GetLayout().GetDebugName(), WebUB->Offset, uint32(BindSize & ~uint64(15)) });
 						}
 					}
@@ -1359,7 +1359,7 @@ namespace UE::WebGPU
 						FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(UAV->GetBuffer());
 						const FRHIViewDesc::FBufferUAV::FViewInfo Info = UAV->GetDesc().Buffer.UAV.GetViewInfo(Buffer);
 						Entry.buffer = Buffer->Buffer; Entry.offset = Info.OffsetInBytes; Entry.size = Info.SizeInBytes;
-						// ue59 web-6: a typed UAV of a sub-32-bit format writes the expanded twin its typed SRVs read
+						// a typed UAV of a sub-32-bit format writes the expanded twin its typed SRVs read
 						if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
 							&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents)
 						{
@@ -1367,7 +1367,7 @@ namespace UE::WebGPU
 							if (WebGPUExpandedTypedView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes, Twin, TwinOffset, TwinSize))
 							{
 								Entry.buffer = Twin; Entry.offset = TwinOffset; Entry.size = TwinSize;
-								WebGPUNoteTwinWrite(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes);   // rc3: the view's elements packed back after the dispatch
+								WebGPUNoteTwinWrite(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes);   // the view's elements are packed back after the dispatch
 							}
 						}
 					}
@@ -1385,7 +1385,7 @@ namespace UE::WebGPU
 					{
 						FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(UAV->GetTexture()->GetTextureBaseRHI());
 						const FRHIViewDesc::FTextureUAV::FViewInfo Info = UAV->GetDesc().Texture.UAV.GetViewInfo(Texture);
-						// w177: the storage format (linear for an sRGB texture with UAVs)
+						// The storage format (linear for an sRGB texture with UAVs)
 						const WGPUTextureFormat StorageFormat = Texture->StorageFormat != WGPUTextureFormat_Undefined ? Texture->StorageFormat : Texture->Format;
 						Layout.storageTexture.format = StorageFormat;
 						Out.StorageFormats.Add({ uint32(Binding.Binding), StorageFormat });
@@ -1429,7 +1429,7 @@ namespace UE::WebGPU
 		}
 		else if (OutLayoutEntries)
 		{
-			// w177: the prewarm's layout with nothing bound, for its signature only: a storage texture has no format unbound,
+			// The prewarm's layout with nothing bound, for its signature only: a storage texture has no format unbound,
 			// and the browser rejects such a layout (createBindGroupLayout throws); the prewarm makes the one it uses
 			OutLayoutEntries->Append(LayoutEntries.GetData(), LayoutEntries.Num());
 		}
@@ -1441,7 +1441,7 @@ namespace UE::WebGPU
 			Desc.entries = LayoutEntries.GetData();
 			Out.Layout = wgpuDeviceCreateBindGroupLayout(GWebGPU.Device, &Desc);
 			S.BindGroupLayouts.Add(Out.Signature, Out.Layout);
-			LayoutEntriesBySignature().Add(Out.Signature, TArray<WGPUBindGroupLayoutEntry>(LayoutEntries));   // w163
+			LayoutEntriesBySignature().Add(Out.Signature, TArray<WGPUBindGroupLayoutEntry>(LayoutEntries));
 		}
 	}
 
@@ -1455,7 +1455,7 @@ namespace UE::WebGPU
 		WGPUBindGroupLayoutDescriptor Desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
 		WGPUBindGroupLayout Layout = wgpuDeviceCreateBindGroupLayout(GWebGPU.Device, &Desc);
 		S.BindGroupLayouts.Add(0, Layout);
-		LayoutEntriesBySignature().Add(0, TArray<WGPUBindGroupLayoutEntry>());   // w163
+		LayoutEntriesBySignature().Add(0, TArray<WGPUBindGroupLayoutEntry>());
 		return Layout;
 	}
 
@@ -1649,7 +1649,7 @@ namespace UE::WebGPU
 
 	void ForgetBindGroupsUsing(const void* Handle)
 	{
-		BumpBindings();   // w167 (stageskip): a memo's bind group may be one of them
+		BumpBindings();   // A memo's bind group may be one of them
 		ForgetBoundHandle(Handle);
 		const TSet<uint64>* Users = Handle ? GGroupUsers.Find(Handle) : nullptr;
 		if (!Users)
@@ -1713,7 +1713,7 @@ namespace UE::WebGPU
 		{
 			return;
 		}
-		// w167: the indirect filter dumps one frame of instance data and arguments (the plain uniform buffers would flood the log)
+		// The indirect filter dumps one frame of instance data and arguments (the plain uniform buffers would flood the log)
 		static uint32 GIndirectFrame = 0;
 		if (bIndirectFilter)
 		{
@@ -1759,7 +1759,7 @@ namespace UE::WebGPU
 		{
 			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
 			Desc.size = UniformRingSize;
-			Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst | (BufferDumpsEnabled() ? WGPUBufferUsage_CopySrc : WGPUBufferUsage_None);   // w167: trace dumps copy from it
+			Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst | (BufferDumpsEnabled() ? WGPUBufferUsage_CopySrc : WGPUBufferUsage_None);   // Trace dumps copy from it
 			GUniformRing = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
 		}
 		// Each slot keeps room for a whole 64 KB block past it, so a shader's binding of this buffer stays inside the ring
@@ -1784,7 +1784,7 @@ namespace UE::WebGPU
 		}
 		if (SubmitLevers().bBatchUniformRing)
 		{
-			// w167 (ubbatch): the slot joins the run written at the submit (slots are allocated in order, so runs are contiguous
+			// The slot joins the run written at the submit (slots are allocated in order, so runs are contiguous
 			// until the ring wraps, which flushes first); every draw that reads it runs after that write
 			if (GUniformPending.Num() && GUniformPendingBase + uint64(GUniformPending.Num()) != OutOffset)
 			{
@@ -1813,7 +1813,7 @@ namespace UE::WebGPU
 		FSubmitStats::Add(EStat::BufferWrites);
 	}
 
-	// w167 (vbarena)
+	// volatile arena
 	constexpr uint64 VolatileArenaSize = 8 * 1024 * 1024;
 	WGPUBuffer GVolatileArena = nullptr;
 	TArray<uint8> GVolatileShadow;

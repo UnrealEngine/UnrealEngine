@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.5, D9): the file systems the Wasm build runs on, mounted at the top of main().
+// The file systems the Wasm build runs on, mounted at the top of main().
 
 #pragma once
 
@@ -28,7 +28,7 @@ struct FWasmStartup
 	static CORE_API bool IsNode();
 
 	/**
-	 * w190: the absolute URL of a fetch-backed file of the manifest, by its path (case-insensitive); false for any other file.
+	 * The absolute URL of a fetch-backed file of the manifest, by its path (case-insensitive); false for any other file.
 	 * The IoStore reader fetches container ranges itself (GenericPlatformIoDispatcher.cpp)
 	 */
 	static CORE_API bool GetFetchUrl(const TCHAR* Path, FString& OutUrl);

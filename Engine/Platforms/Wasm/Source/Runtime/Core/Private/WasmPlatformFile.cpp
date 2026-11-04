@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2, D9): the physical file layer on Wasm is Unix's POSIX implementation, compiled here:
+// The physical file layer on Wasm is Unix's POSIX implementation, compiled here:
 // WasmFS provides open, pread, pwrite, fstat, mkdir, opendir and a copying mmap. Case-insensitive lookups are done by WasmFS's
 // icase backend (WasmStartup.cpp), not by the Unix layer's mapper, so the Unix mapper stays off.
 

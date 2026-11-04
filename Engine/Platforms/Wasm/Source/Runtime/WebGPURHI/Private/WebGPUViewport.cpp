@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0: viewports, the back buffer and present (lane A1). Split out unchanged.
+// Viewports, the back buffer and present.
 
 #include "WebGPUViewport.h"
 #include "RHICommandList.h"
@@ -101,7 +101,7 @@ void FWebGPUViewport::ConfigureSurface()
 		if (wgpuSurfaceGetCapabilities(Surface, GWebGPU.Adapter, &Capabilities) == WGPUStatus_Success && Capabilities.formatCount > 0)
 		{
 			SurfaceFormat = Capabilities.formats[0];
-			// bgra8unorm whenever it is offered, in the browser too (QA-0049: with the preferred format, rgba8unorm on Linux, every frame
+			// bgra8unorm whenever it is offered, in the browser too (with the preferred format, rgba8unorm on Linux, every frame
 			// showed red and blue swapped on Linux Chrome while Windows Chrome drew rgba8unorm right, 0 errors, so the swap is
 			// past the RHI). -WebGPUSurfaceRGBA takes rgba8unorm when offered, to test that path.
 			static const bool bForceRGBA = FParse::Param(FCommandLine::Get(), TEXT("WebGPUSurfaceRGBA"));
@@ -183,7 +183,7 @@ void FWebGPUViewport::PresentOffscreen()
 		wgpuCommandBufferRelease(Commands);
 		wgpuCommandEncoderRelease(Encoder);
 #if PLATFORM_WASM
-		// ue59 web-4 (Excavator 2664cd134, QA-0061: the cover lifted onto an empty canvas for 0.3-0.7 s): frame 1 presents before
+		// frame 1 presents before
 		// anything drew into the back buffer (no Offscreen yet, so no canvas texture), so the page's cover waits for this, the
 		// first frame copied to the canvas
 		static bool bFirstCanvasFrame = false;
@@ -300,7 +300,7 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 	// executed into the context. The submit and the present run as a command of the list, after them: enqueued straight to the
 	// executor, the present could copy the back buffer to the canvas before them (Chrome, the SM5 tier without a script: the HUD
 	// pass came after the present, so the canvas never showed the HUD, and the next frame's tonemap cleared it).
-	// The back buffer is captured here: RHIResizeViewport replaces Viewport->BackBuffer on the calling thread (w167's review)
+	// The back buffer is captured here: RHIResizeViewport replaces Viewport->BackBuffer on the calling thread
 	RHICmdList.EnqueueLambda(TEXT("WebGPU present"), [this, Keep = TRefCountPtr<FWebGPUViewport>(Viewport), BackBuffer = Viewport->BackBuffer, Frame](FRHICommandListBase&)
 	{
 		Context->Flush();
@@ -325,7 +325,7 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 				Keep->CurrentTexture = nullptr;
 			}
 			Keep->FramesPresented.store(Frame);
-			// A1: the frame is complete when the queue has done its work; the render thread paces on that, so the CPU cannot run
+			// the frame is complete when the queue has done its work; the render thread paces on that, so the CPU cannot run
 			// ahead of the GPU while Dawn holds every queued frame's uploads and descriptor heaps (c3-2/c3-3's device losses)
 			GWebGPUExecutor.BeginAsync();
 			WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
@@ -339,7 +339,7 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 				std::atomic<uint64>& Completed = *Held->Completed;
 				uint64 Seen = Completed.load();
 				while (Seen < Done && !Completed.compare_exchange_weak(Seen, Done)) {}
-				// The large-game web port R2 (596f5eb): present to work-done latency
+				// Present to work-done latency
 				const uint64 Us = uint64((FPlatformTime::Seconds() - Held->PresentedAt) * 1.0e6);
 				GWebGPUWaitStats.DoneCount.fetch_add(1);
 				GWebGPUWaitStats.DoneSumMicros.fetch_add(Us);
@@ -353,10 +353,10 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 		});
 	});
 	// At most two frames in flight (A.8): presented and, unless -WebGPUNoGpuPacing (the old bound, for A/B runs), GPU-complete.
-	// The large-game web port R2 (the web runtime-perf lane, a measured run on g6 L4: Chrome on Linux fires onSubmittedWorkDone 50-67 ms after a
+	// (A measured run on an NVIDIA L4: Chrome on Linux fires onSubmittedWorkDone 50-67 ms after a
 	// present with 3 ms of GPU work, so the GPU bound held frames at 40 ms p95; without it frame p95 was 8.35 ms but the lag
 	// grew to 14 frames): the GPU-complete bound allows -WebGPUGpuPacingSlack=<n> frames past completion (Wasm 4, native 0,
-	// where work-done is prompt), so frames pace on presents and the GPU lag stays bounded. 4 won the perf lane's sweep
+	// where work-done is prompt), so frames pace on presents and the GPU lag stays bounded. 4 won a sweep of the values
 	// (a measured run: p50 11.8, p95 31.6, p99 45.3 ms, 9.2 frames over 100 ms a minute; 6 was 12.9, 35.9, 47.7, 14.5)
 	static const bool bNoGpuPacing = FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoGpuPacing"));
 	static const uint64 GpuSlack = []()
@@ -384,7 +384,7 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 		FWebGPUScopedWait Timed(EWebGPUWait::FramesInFlight);
 		while (Viewport->FramesSubmitted.load() > Retired() + 2)
 		{
-			// The large-game web port R2: each sleep is charged to the bound that holds it: GPU-complete when it is the lower one, else presented
+			// Each sleep is charged to the bound that holds it: GPU-complete when it is the lower one, else presented
 			const double Start = FPlatformTime::Seconds();
 			const bool bGpuBound = !bNoGpuPacing && Viewport->FramesCompleted->load() + GpuSlack < Viewport->FramesPresented.load();
 			FPlatformProcess::SleepNoStats(0.0005f);
