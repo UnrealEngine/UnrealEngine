@@ -140,7 +140,7 @@ FLandscapeFileInfo FLandscapeTiledImage::Load(const TCHAR* Filename)
 			TileResolution.X = Width;
 			TileResolution.Y = Height;
 		}
-		else if (Width != TileResolution.X && Height != TileResolution.Y)
+		else if (Width != TileResolution.X || Height != TileResolution.Y)
 		{
 			Result.ResultCode = ELandscapeImportResult::Error;
 			Result.ErrorMessage = LOCTEXT("FileReadErrorTiledResolutionMismatch", "Mismatched resolution found in tiled image");
