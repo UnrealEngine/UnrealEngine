@@ -2357,6 +2357,8 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 					bReleaseCompilingId = true;
 					// Propagate error messages
 					Material->CompileErrors = ErrorInfo.UniqueErrors;
+					// Shader compiler errors have no owning expression, so pair each with a null entry as the translator does.
+					Material->ErrorExpressions.Init(nullptr, Material->CompileErrors.Num());
 
 					MaterialsToUpdate.Add(Material, nullptr);
 
