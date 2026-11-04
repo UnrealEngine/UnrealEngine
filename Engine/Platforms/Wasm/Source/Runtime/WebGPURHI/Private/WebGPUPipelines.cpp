@@ -1350,8 +1350,10 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 		Decl = TRefCountPtr<FRHIVertexDeclaration>(Desc.Init.BoundShaderState.VertexDeclarationRHI),
 		Blend = TRefCountPtr<FRHIBlendState>(Desc.Init.BlendState),
 		Raster = TRefCountPtr<FRHIRasterizerState>(Desc.Init.RasterizerState),
-		Depth = TRefCountPtr<FRHIDepthStencilState>(Desc.Init.DepthStencilState)]()
+		Depth = TRefCountPtr<FRHIDepthStencilState>(Desc.Init.DepthStencilState)]() mutable
 	{
+		// The references go back to the render side once the prewarm ran, as the executor's other ones do (DeferRelease)
+		ON_SCOPE_EXIT { DeferRelease(VS); DeferRelease(PS); DeferRelease(Decl); DeferRelease(Blend); DeferRelease(Raster); DeferRelease(Depth); };
 		FExecState& S = Exec();
 		FWebGPUShaderData* VSData = WebGPUGetShaderData(VS.GetReference());
 		FWebGPUShaderData* PSData = WebGPUGetShaderData(PS.GetReference());
@@ -1362,9 +1364,13 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 			return;
 		}
 		// The layouts as BuildStageGroup makes them with nothing bound; a draw that binds depth or storage textures has a
-		// different signature, so its prewarm is skipped (counted) rather than built with a wrong layout
+		// different signature, so its prewarm is skipped (counted) rather than built with a wrong layout. Nothing bound includes
+		// the static uniform buffers: a prewarm that waited for a slot starts mid-frame, where the last pass's are still set.
+		// About twenty pass uniform buffers share the SceneTextures slot, so the one there can be another pass's, whose resource
+		// at this shader's index is of another type (a storage texture binding called through such a resource as a texture)
 		BumpBindings();   // w167 (stageskip)
 		FStageBindings Saved[2] = { MoveTemp(S.Stages[0]), MoveTemp(S.Stages[1]) };
+		TArray<TRefCountPtr<FRHIUniformBuffer>> SavedStatic = MoveTemp(S.StaticUniformBuffers);
 		S.Stages[0] = FStageBindings();
 		S.Stages[1] = FStageBindings();
 		FStageGroup Groups[2];
@@ -1376,6 +1382,7 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 		BuildStageGroup(PSData, 1, WGPUShaderStage_Fragment, Groups[1], &UnboundEntries[1]);
 		S.Stages[0] = MoveTemp(Saved[0]);
 		S.Stages[1] = MoveTemp(Saved[1]);
+		S.StaticUniformBuffers = MoveTemp(SavedStatic);
 		if (Groups[0].bOverLimit || Groups[1].bOverLimit)
 		{
 			++GPrewarmSkipped;   // over the device's storage buffer limit: its draws are skipped too
@@ -1490,8 +1497,9 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 {
 	++GComputeQueued;
 	ComputeInFlight(1);
-	auto Work = [Desc]()
+	auto Work = [Desc = Desc]() mutable   // a copy that is not const, for the release below
 	{
+		ON_SCOPE_EXIT { DeferRelease(Desc.Shader); };   // to the render side once the prewarm ran
 		FWebGPUShaderData* CS = WebGPUGetShaderData(Desc.Shader.GetReference());
 		if (!CS || !CS->HasCode())
 		{
