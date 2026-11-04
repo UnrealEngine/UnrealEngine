@@ -31,7 +31,7 @@ Each row is a trap one of the web ports (Excavator, the large-game web port, UE 
 | Symptom | Cause | Fix |
 |---|---|---|
 | "Wasm needs emscripten 6.0.10" | the SDK is not found | set `WASM_EMSDK_ROOT` and restart the editor |
-| Undefined `opus_*` at link (any project that keeps the default plugins, Blueprint templates included) | Voice through OnlineSubsystemUtils (enabled by default; OnlineSubsystemNull needs it); libOpus has no Wasm build yet | deny both plugins on Wasm in the `.uproject` (`"PlatformDenyList": ["Wasm"]`; `new_template_project.py --web-ready` writes it), or weak stubs in a code project |
+| Undefined `opus_*` at link | the prebuilt libOpus archive for the target's architecture is missing (`Build/ThirdParty/libOpus/wasm32` or `wasm64`, linked by `libOpus_Wasm.Build.cs`; Voice and the Opus audio decoder use it) | restore the archive from the depot, or rebuild it with `Build/BuildThirdParty.py libOpus` |
 | The Wasm cook crashes in a toolset (`ToolsetRegistry`, `FObjectFunctionToolCall`) | editor AI toolset plugins enabled in the project | disable `AIAssistant`, `AllToolsets` and `ToolsetRegistry` in the project for the cook |
 | A link runs out of memory or takes very long | the game links into one large wasm | link one target at a time; trim modules (the trim skill) |
 | `Unable to find project file` for a template under `Templates/` | stock templates are not projects you build directly (their shared content lives in `TemplateResources`) | make a project first: `Skills/web-deploy/scripts/new_template_project.py` |
