@@ -11,6 +11,18 @@ DEFINE_LOG_CATEGORY(LogModularInput);
 
 TArray<struct FModuleInputSetup>* FScopedModuleInputInitializer::InitSetupData = nullptr;
 
+namespace ModuleInputSerialization
+{
+	/** Rejects a corrupt count before the allocation. A vehicle has tens of inputs. */
+	constexpr uint32 MaxSerializedInputs = 256;
+
+	/** The 3 serialized bits can hold types that the value switch does not handle */
+	static bool IsValidValueType(const EModuleInputValueType ValueType)
+	{
+		return static_cast<uint8>(ValueType) <= static_cast<uint8>(EModuleInputValueType::MInteger);
+	}
+}
+
 namespace ChaosModularVehicleCVars
 {
 	bool bEnableInputSendingTypeInfo = true;
@@ -256,6 +268,12 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 	Ar.SerializeBits(&bInverseInputDecay, 1);
 	Ar.SerializeBits(&bClearAfterConsumed, 1);
 	Ar.SerializeBits(&bHasValue, 1);
+	if (Ar.IsLoading() && !ModuleInputSerialization::IsValidValueType(ValueType))
+	{
+		Ar.SetError();
+		bOutSuccess = false;
+		return;
+	}
 
 
 	if (bIsNonZero)
@@ -312,6 +330,12 @@ void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 		Ar.SerializeBits(&bApplyInputDecay, 1);
 		Ar.SerializeBits(&bInverseInputDecay, 1);
 		Ar.SerializeBits(&bClearAfterConsumed, 1);
+	}
+	if (Ar.IsLoading() && !ModuleInputSerialization::IsValidValueType(ValueType))
+	{
+		Ar.SetError();
+		bOutSuccess = false;
+		return;
 	}
 
 	if (bIsNonZero)
@@ -653,14 +677,28 @@ void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 	bOutSuccess = true;
 
 	uint32 Number = InputValues.Num();
+	// A reader rejects more inputs than the limit, so the writer must not send them
+	if (Ar.IsSaving() && Number > ModuleInputSerialization::MaxSerializedInputs)
+	{
+		UE_LOGF(LogModularInput, Error, "%u inputs exceed the serialization limit of %u", Number, ModuleInputSerialization::MaxSerializedInputs);
+		Ar.SetError();
+		bOutSuccess = false;
+		return;
+	}
 	Ar.SerializeIntPacked(Number);
 
 	if (Ar.IsLoading())
 	{
+		if (Number > ModuleInputSerialization::MaxSerializedInputs)
+		{
+			Ar.SetError();
+			bOutSuccess = false;
+			return;
+		}
 		InputValues.SetNum(Number);
 	}
 
-	for (uint32 I = 0; I < Number; I++)
+	for (uint32 I = 0; I < Number && bOutSuccess; I++)
 	{
 		InputValues[I].Serialize(Ar, Map, bOutSuccess, InInputQuantizationType);
 	}
