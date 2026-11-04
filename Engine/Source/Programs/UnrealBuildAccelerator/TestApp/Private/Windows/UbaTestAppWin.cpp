@@ -3,6 +3,7 @@
 #define WINDOWS_LEAN_AND_MEAN
 #include <Windows.h>
 #include <winternl.h>
+#include <shellapi.h>
 #include <shobjidl_core.h>
 #include <shlobj_core.h>
 #include <io.h>
