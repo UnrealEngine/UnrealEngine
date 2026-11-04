@@ -14,6 +14,7 @@ class FCurveEditor;
 struct FMovieSceneChannel;
 class UMovieSceneSection;
 struct FCurveModelID;
+struct FCurveEditorTreeItemID;
 class UCurveEditorFilterBase;
 
 USTRUCT(BlueprintType)
@@ -120,6 +121,33 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	UE_API void FrameSelection();
 
+	/** Pin or unpin a channel's curve in the open Curve Editor tree, as the tree's pin button does on the channel's row. The row
+	 * holds the channel for every section on that track row, so all of them are pinned or unpinned. A pinned curve stays shown when
+	 * its row is not selected; unpinning also deselects the row. Raises when the Sequencer is gone, the Curve Editor is closed, or
+	 * the channel has no Curve Editor tree row or no curve to pin. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void PinCurve(const FSequencerChannelProxy& Channel, bool bPin);
+
+	/** Whether a channel's curve is pinned in the Curve Editor. Raises when the Sequencer is gone. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API bool IsCurvePinned(const FSequencerChannelProxy& Channel);
+
+	/** The Sequencer channels whose curves are pinned in the Curve Editor. Raises when the Sequencer is gone. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<FSequencerChannelProxy> GetPinnedChannels() const;
+
+	/** Expand every item in the open Curve Editor tree. Raises when the Sequencer is gone or the Curve Editor is closed. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void ExpandAllNodes();
+
+	/** Collapse every item in the open Curve Editor tree. Raises when the Sequencer is gone or the Curve Editor is closed. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void CollapseAllNodes();
+
+	/** Sort the items of the open Curve Editor tree, as its Sort command does. Raises when the Sequencer is gone or the Curve Editor is closed. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void SortAllNodes();
+
 public:
 
 	/** Get if a custom color for specified channel idendified by it's class and identifier exists */
@@ -169,6 +197,9 @@ private:
 	 * is gone, when it has no curve editor, or when bInRequireOpen is set and the curve editor is closed.
 	 */
 	TSharedPtr<FCurveEditor> GetCurveEditorOrRaise(const TCHAR* InOperation, bool bInRequireOpen) const;
+
+	/** The Curve Editor tree item of a Sequencer channel, or an invalid ID when the channel has none. */
+	FCurveEditorTreeItemID FindCurveEditorTreeItem(const FSequencerChannelProxy& InChannel) const;
 
 	//internal sequencer
 	TWeakPtr<ISequencer> CurrentSequencer;

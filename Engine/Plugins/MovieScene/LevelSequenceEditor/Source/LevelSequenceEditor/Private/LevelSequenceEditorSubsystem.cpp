@@ -1273,6 +1273,62 @@ void ULevelSequenceEditorSubsystem::FrameCurveEditorSelection()
 	CurveEditor->FrameSelection();
 }
 
+void ULevelSequenceEditorSubsystem::PinCurve(const FSequencerChannelProxy& Channel, bool bPin)
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("PinCurve"));
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->PinCurve(Channel, bPin);
+}
+
+bool ULevelSequenceEditorSubsystem::IsCurvePinned(const FSequencerChannelProxy& Channel)
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("IsCurvePinned"));
+	return CurveEditor && CurveEditor->IsCurvePinned(Channel);
+}
+
+TArray<FSequencerChannelProxy> ULevelSequenceEditorSubsystem::GetCurveEditorPinnedChannels()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("GetCurveEditorPinnedChannels"));
+	return CurveEditor ? CurveEditor->GetPinnedChannels() : TArray<FSequencerChannelProxy>();
+}
+
+void ULevelSequenceEditorSubsystem::ExpandAllCurveEditorNodes()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("ExpandAllCurveEditorNodes"));
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->ExpandAllNodes();
+}
+
+void ULevelSequenceEditorSubsystem::CollapseAllCurveEditorNodes()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("CollapseAllCurveEditorNodes"));
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->CollapseAllNodes();
+}
+
+void ULevelSequenceEditorSubsystem::SortAllCurveEditorNodes()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("SortAllCurveEditorNodes"));
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->SortAllNodes();
+}
+
 void ULevelSequenceEditorSubsystem::SetPreviewLanguage(UMovieSceneSequence* Sequence, const FString& Culture)
 {
 	// Previewing changes nothing that is saved, so read-only sequences can be auditioned too.
