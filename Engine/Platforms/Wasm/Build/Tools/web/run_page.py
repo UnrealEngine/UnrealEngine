@@ -80,6 +80,40 @@ MEM_JS = """() => {
 EXEC_JS = "a => Date.now() <= a.until && typeof window.ueExec === 'function' && (window.ueExec(a.command), true)"
 EXEC_TIMEOUT_S = 5.0
 
+# bounded_evaluate: page.evaluate has no timeout, so a page whose main thread is busy (a streaming hold, a GC, a long
+# pipeline compile) hung the harness until its watchdog. This runs FN(arg) (sync or async) in the page and polls for its
+# JSON result through wait_for_function, whose timeout Playwright's driver enforces whatever the page does. The result
+# comes back as a string, a primitive the driver keeps, so reading it does not go back to the page. The page starts the
+# call only before the deadline (wall clock, same machine).
+PAGE_CALL_JS = """a => {
+  const calls = window.__harnessCalls || (window.__harnessCalls = {});
+  if (!(a.id in calls)) {
+    if (Date.now() > a.until) return false;
+    calls[a.id] = null;
+    Promise.resolve().then(() => (FN)(a.arg)).then(
+      v => { calls[a.id] = JSON.stringify({ok: v === undefined ? null : v}); },
+      e => { calls[a.id] = JSON.stringify({error: String(e && e.message || e)}); });
+  }
+  const done = calls[a.id];
+  if (done === null) return false;
+  delete calls[a.id];
+  return done;
+}"""
+_page_calls = iter(range(1, 1 << 62))
+
+
+def bounded_evaluate(page, expression: str, arg=None, timeout_s: float = 5.0):
+    """page.evaluate(expression, arg) for a function expression, bounded by timeout_s: raises TimeoutError (Playwright's)
+    when the page does not answer in time, or RuntimeError when the function threw; the value goes through JSON."""
+    timeout_s = max(0.5, timeout_s)
+    handle = page.wait_for_function(PAGE_CALL_JS.replace("FN", expression, 1),
+                                    arg={"id": f"c{next(_page_calls)}", "arg": arg, "until": time.time() * 1000 + timeout_s * 1000 - 250},
+                                    timeout=timeout_s * 1000, polling=50)
+    result = json.loads(handle.json_value())
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    return result["ok"]
+
 # Init script for --mem-every: keep every WebAssembly.Memory the page makes (a threaded build creates its shared memory in
 # JS) or gets from an instance's exports, so MEM_JS can read the linear memory's size without the build exporting HEAP8 or
 # wasmMemory. A Proxy keeps instanceof and the prototype; the module itself is not changed.
@@ -486,11 +520,16 @@ def main(argv=None) -> int:
                         page.mouse.wheel(0, float(value))
                     elif kind == "pad":
                         control, _, level = value.partition(":")
-                        seen = page.evaluate("([k, i, v]) => { if (!window.__harnessPad) return 'no fake pad'; window.__harnessPad.set(k, i, v);"
-                                             " const p = navigator.getGamepads()[0]; return p ? 'axes ' + p.axes.join(',') + ' pressed '"
-                                             " + p.buttons.map((b, n) => b.value ? n + '=' + b.value : '').filter(Boolean).join(' ') : 'none'; }",
-                                             ["off", 0, 0] if control == "off" else ["cycle", 0, float(level)] if control == "cycle"
-                                             else [control[0], int(control[1:]), float(level)])
+                        budget = max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic()))
+                        try:
+                            seen = bounded_evaluate(page, "([k, i, v]) => { if (!window.__harnessPad) return 'no fake pad'; window.__harnessPad.set(k, i, v);"
+                                                 " const p = navigator.getGamepads()[0]; return p ? 'axes ' + p.axes.join(',') + ' pressed '"
+                                                 " + p.buttons.map((b, n) => b.value ? n + '=' + b.value : '').filter(Boolean).join(' ') : 'none'; }",
+                                                 ["off", 0, 0] if control == "off" else ["cycle", 0, float(level)] if control == "cycle"
+                                                 else [control[0], int(control[1:]), float(level)],
+                                                 budget)
+                        except Exception as error:  # a busy or gone page: the step is logged as not applied
+                            seen = f"not set within {budget:.1f} s: {str(error).splitlines()[0][:160]}"
                         value = f"{value} (getGamepads()[0]: {seen})"
                     elif kind == "exec":
                         # A console command through the page's command channel (WasmPageBridge.cpp: the engine's deferred
@@ -532,7 +571,7 @@ def main(argv=None) -> int:
                 if mem_next is not None and time.monotonic() >= mem_next:
                     mem_next = time.monotonic() + args.mem_every
                     try:
-                        sample = {"t": round(time.monotonic() - started, 3), **page.evaluate(MEM_JS)}
+                        sample = {"t": round(time.monotonic() - started, 3), **bounded_evaluate(page, MEM_JS, None, max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic())))}
                     except Exception as error:  # a crashed or navigating page
                         sample = {"t": round(time.monotonic() - started, 3), "error": str(error).splitlines()[0]}
                     console_lines.append(f"[{sample['t']:9.3f}] [harness] HARNESS MEM {json.dumps(sample)}")
@@ -610,7 +649,7 @@ def main(argv=None) -> int:
                 for attempt in range(4):
                     try:
                         page.wait_for_load_state("load", timeout=10000)
-                        browser_info = page.evaluate(BROWSER_INFO_JS)
+                        browser_info = bounded_evaluate(page, BROWSER_INFO_JS, None, 10)
                         break
                     except Exception as error:  # the page may be gone or still navigating
                         browser_info = {"error": str(error).splitlines()[0]}
@@ -618,12 +657,12 @@ def main(argv=None) -> int:
             opfs = {}
             if args.opfs:
                 try:
-                    opfs = page.evaluate(OPFS_READ_JS, args.opfs)
+                    opfs = bounded_evaluate(page, OPFS_READ_JS, args.opfs, 60)
                 except Exception as error:
                     console_lines.append(f"[harness] OPFS read failed: {error}")
             try:
                 import base64
-                for name, data in (page.evaluate(OPFS_IMAGES_JS) or {}).items():
+                for name, data in (bounded_evaluate(page, OPFS_IMAGES_JS, None, 60) or {}).items():
                     target = out / "opfs" / name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(base64.b64decode(data))
@@ -632,7 +671,7 @@ def main(argv=None) -> int:
             for item in args.pull:
                 source, _, dest = item.partition("=")
                 try:
-                    data = (page.evaluate(OPFS_PULL_JS, [source]) or {}).get(source)
+                    data = (bounded_evaluate(page, OPFS_PULL_JS, [source], 60) or {}).get(source)
                 except Exception as error:  # the page may be gone
                     data, pull_error = None, str(error).splitlines()[0]
                 else:
@@ -649,12 +688,12 @@ def main(argv=None) -> int:
                 pulled[source] = str(target)
             opfs_listing = []
             try:
-                opfs_listing = page.evaluate(OPFS_LIST_JS)
+                opfs_listing = bounded_evaluate(page, OPFS_LIST_JS, None, 30)
             except Exception as error:  # the page may be gone
                 opfs_listing = [f"listing failed: {error}"]
             try:
                 if not state.get("stopped") and not timed_out:
-                    harness = page.evaluate("() => window.__harness ? JSON.parse(JSON.stringify(window.__harness)) : {}") or {}
+                    harness = bounded_evaluate(page, "() => window.__harness ? JSON.parse(JSON.stringify(window.__harness)) : {}", None, 10) or {}
             except Exception:
                 pass
         finally:
