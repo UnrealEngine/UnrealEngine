@@ -206,6 +206,9 @@ public:
 	/** Server: per-connection ACadenceClientManager for Connection (splitscreen child resolves to parent), or null; pass null for listen-server local player. */
 	CADENCE_API ACadenceClientManager* FindManagerForConnection(const UNetConnection* Connection) const;
 
+	/** The manager of the connection PlayerId's player state leads to, a split-screen child resolving to its parent's; null without one. */
+	CADENCE_API ACadenceClientManager* FindManagerForPlayer(int32 PlayerId) const;
+
 	/** Client: the per-connection manager replicated to this client (the local player's manager), or null. */
 	CADENCE_API ACadenceClientManager* GetLocalClientManager() const;
 
@@ -468,8 +471,11 @@ private:
 
 public:
 
-	/** Server: fan player's authoritative input, every action's window in one batch, to every connection's ACadenceClientManager via Client RPC, each named by that connection's subscription IDs. Game thread only; no-op with no managers. */
-	CADENCE_API void ServerFanOutProxyInput(int32 SourcePlayerId, const FCadenceNetInputBatch& Batch);
+	/** Server: fan player's authoritative input, every action's window in one batch, to every connection's ACadenceClientManager but ExceptManager via Client RPC, each named by that connection's subscription IDs. Game thread only; no-op with no managers. */
+	CADENCE_API void ServerFanOutProxyInput(int32 SourcePlayerId, const FCadenceNetInputBatch& Batch, const ACadenceClientManager* ExceptManager = nullptr);
+
+	/** Server: Batch, the input the server applied for PlayerId's own actions, to that player's connection alone as its echo. Game thread only; no-op without its manager. */
+	CADENCE_API void ServerSendOwnerInputEcho(int32 PlayerId, const FCadenceNetInputBatch& Batch);
 
 	/** Server: subscribe every connection to Action; entries are only ever added, so this is cheap to repeat every frame. */
 	CADENCE_API void ServerAddInputSubscription(const UInputAction* Action, ETriggerEvent TriggerEventMask);

@@ -39,6 +39,10 @@ struct FCadenceTestPawnParams
 	bool bPushOpaque = true;
 	/** Server: whether each frame's state also goes to the clients that do not own the pawn, stamped like the owner's; off, a simulated proxy is never corrected. */
 	bool bPushToProxies = true;
+	/** Server: whether a frame whose pose and opaque state equal the last push's is not pushed, as a replicated transform is only sent on change; on, a stopped pawn goes silent to its owner too (Cadence's per-frame owner push is declined). */
+	bool bPushOnlyWhileMoving = false;
+	/** Server: whether the pawn ignores the input it receives, so the owner predicts a move the server never makes. */
+	bool bServerIgnoresInput = false;
 };
 
 /** A kinematic test pawn: a predicted tick, a state source and an input receiver, the same class on server and clients. */
@@ -127,6 +131,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> Receiver;
 	TWeakObjectPtr<APlayerController> PushedOn;
+
+	/** Server, bPushOnlyWhileMoving: what the last push carried, so an unchanged frame is not pushed. */
+	bool bHasPushed = false;
+	FVector LastPushedLocation = FVector::ZeroVector;
+	FQuat LastPushedRotation = FQuat::Identity;
+	TArray<uint8> LastPushedOpaque;
 };
 
 /** Spawns ACadenceTestPawn for every player, with no player start needed. */

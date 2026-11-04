@@ -97,6 +97,8 @@ struct FCadenceAuthoritativeSlot
 	TOptional<FCadenceBodyState> PredictedSummary;
 	/** The stamp of the server state the object's own source consumed into the slot; INDEX_NONE where none was noted. */
 	int64 AuthoritativeStamp = INDEX_NONE;
+	/** The authoritative state was synthesized from the source's last real state once its change went unconfirmed (AssumeUnchangedStates), not received. */
+	bool bAssumed = false;
 };
 
 /** Variable frame: the clock of one slot, written once per frame for the slot that frame started from; what maps a server frame onto a slot and replays the frame with its own dt. */
@@ -213,6 +215,15 @@ public:
 	virtual const APlayerState* GetDrivingPlayer_GameThread() const
 	{
 		return nullptr;
+	}
+
+	/** Every player whose input drives this source, each once, appended to OutPlayers; a source several players' handlers move names them all. The single driver by default. */
+	virtual void GetDrivingPlayers_GameThread(TArray<const APlayerState*>& OutPlayers) const
+	{
+		if (const APlayerState* Driver = GetDrivingPlayer_GameThread())
+		{
+			OutPlayers.AddUnique(Driver);
+		}
 	}
 
 	/** For the visual debugger's input records: false for a source that describes part of an object another source owns (a Verse object's <predicts> vars), so input records are filed once per entity, by the source that owns it. */
@@ -437,8 +448,11 @@ public:
 	/** Drop every queued GT resim request without replaying: frames where nothing consumes queue (capture+compare run when Cadence enabled, replay driver switchable independently); without this queue grows whole session, frames age out of rings, first driver-on rewind goes to unrestorable frame. */
 	CADENCE_API void DiscardPendingGTResims();
 
-	/** Drop, with a Warning, every queued request older than OldestRestorableFrame, so no request stays queued past the point any rewind could honour it; returns the count dropped. */
-	CADENCE_API int32 AgeOutPendingGTResims(uint64 OldestRestorableFrame);
+	/** Take every queued request older than OldestRestorableFrame off the queue, since no rewind could honour it; a source with a real state is corrected at LiveFrame (head + 1) from it instead, the rest is dropped with a Warning; returns the count taken off. */
+	CADENCE_API int32 AgeOutPendingGTResims(uint64 OldestRestorableFrame, uint64 LiveFrame);
+
+	/** Client, after the frame's capture: a tracked source whose live state left its last real server state, with no real state arriving for the slot it left at though the server has demonstrably sent past it and the source's own delivery time has passed, is taken to have been corrected to that real state at the live slot (head + 1) and queued there; returns the count queued (cadence.StateCache.AssumeUnchanged). */
+	CADENCE_API int32 AssumeUnchangedStates(uint64 HeadFrame);
 
 	/** Oldest frame per-source rings can still restore, given the newest captured slot (the head frame + 1). A rewind request below this cannot be honoured for any object, which bounds how far back a replay may start. */
 	CADENCE_API static uint64 GetOldestRestorableFrame(uint64 HeadFrame);
@@ -466,7 +480,7 @@ public:
 	/** An input misprediction: queue a GT resim from LocalFrame for every source Driver drives that has a cached slot there, so the replay re-derives what followed from the corrected input; returns the count queued. */
 	CADENCE_API int32 QueueResimForDriver(const APlayerState* Driver, uint64 LocalFrame);
 
-	/** Players whose input drives any of Objects (see ICadenceStateSource::GetDrivingPlayer_GameThread); each once. */
+	/** Players whose input drives any of Objects (see ICadenceStateSource::GetDrivingPlayers_GameThread); each once. */
 	CADENCE_API void GetDrivingPlayers(TConstArrayView<UObject*> Objects, TArray<const APlayerState*>& OutPlayers) const;
 
 	/** Bodies the given tracked objects move (see ICadenceStateSource::GetPhysicsBodies_GameThread); each once. */
@@ -511,11 +525,21 @@ private:
 		/** The prediction an authoritative summary replaced, for the compare after alignment; unset without one. */
 		TOptional<FCadenceBodyState> PredictedSummary;
 
+		/** The prediction's opaque bytes an assumed state replaced (StompAssumed); unset when none did. */
+		TOptional<TArray<uint8>> PredictedOpaque;
+
 		/** Whether the authoritative opaque state matched the prediction it replaced (OpaqueStatesMatch_GameThread). */
 		bool bOpaqueMatched = true;
 
 		/** The stamp of the server state this slot holds for the source, the last consumed; INDEX_NONE while it holds prediction only. */
 		int64 AuthoritativeStamp = INDEX_NONE;
+
+		/** The authoritative state is the source's last real state assumed to have held, not a received one; a real state for an older slot clears it. */
+		bool bAssumed = false;
+
+		/** The channels the assumption stands in for; a real state of one channel clears that channel alone. */
+		bool bAssumedSummary = false;
+		bool bAssumedOpaque = false;
 	};
 
 	/** Per source: a ring indexed by (Frame % Slots.Num()); sized so a resim re-read never evicts a live frame. */
@@ -533,6 +557,30 @@ private:
 
 		/** Set while source skipped because actor became attached: exists so skip logs transitions once each not once per frame (registration refuses already-attached actor outright, this covers runtime attachment). */
 		bool bSkippedForAttachment = false;
+
+		/** The newest real server summary and opaque state this source received, with the slots they landed in; unset until the first. */
+		TOptional<FCadenceBodyState> LastRealSummary;
+		uint64 LastRealSummaryFrame = TNumericLimits<uint64>::Max();
+		TArray<uint8> LastRealOpaque;
+		uint64 LastRealOpaqueFrame = TNumericLimits<uint64>::Max();
+
+		/** Eased maxima of head minus landed slot at arrival, and of the frames between two arrivals (capped, a longer gap is silence, not an interval): the delivery lag and interval as this client sees them, per channel. */
+		struct FArrivalStats
+		{
+			uint64 LagFrames = 0;
+			uint64 GapFrames = 0;
+			uint64 LastHeadFrame = TNumericLimits<uint64>::Max();
+			uint32 Count = 0;
+		};
+		FArrivalStats SummaryArrivals;
+		FArrivalStats OpaqueArrivals;
+
+		/** Assumed corrections since the last real arrival: a source that keeps needing them is written by code the server never runs. */
+		int32 AssumedStomps = 0;
+
+		/** Per channel, the slot the last assumed correction landed in; the next one is judged from there, not from the real baseline it already stood in for. */
+		uint64 LastAssumedSummaryFrame = TNumericLimits<uint64>::Max();
+		uint64 LastAssumedOpaqueFrame = TNumericLimits<uint64>::Max();
 
 		/**
 		 * Playback of a source nothing in the replay writes:
@@ -569,6 +617,9 @@ private:
 	 * Null when the ring has no slot for Frame.
 	 */
 	static const FStateFrameEntry* FindPlaybackSlot(FSourceRing& Ring, uint64 Frame);
+
+	/** A slot a server state landed in: received, not the last real state an assumption copied in (StompAssumed). */
+	static bool IsLandedSlot(const FStateFrameEntry& Slot) { return Slot.bAuthoritative && !Slot.bAssumedSummary; }
 
 	/**
 	 * Whether a replay plays Reg's source back from its landed history instead of recomputing it:
@@ -615,6 +666,19 @@ private:
 	/** Variable frame: one clock record per slot, same depth and indexing as the source rings. */
 	TArray<FCadenceFrameMeta> FrameMetas;
 	uint64 NewestMetaFrame = TNumericLimits<uint64>::Max();
+
+	/** The newest slot any source received a real summary, and a real opaque state, for: the server has demonstrably sent that channel for instants up to here. Per channel, since transforms and <predicts> payloads travel apart and one says nothing about the other. */
+	uint64 NewestRealSummaryFrame = TNumericLimits<uint64>::Max();
+	uint64 NewestRealOpaqueFrame = TNumericLimits<uint64>::Max();
+
+	/** A real summary, or with bOpaque a real opaque state, landed in LocalFrame for Reg: its lag and gap statistics, that channel's coverage clock, and every assumed slot newer than LocalFrame forgotten. */
+	uint64 NoteRealArrival(FRegisteredSource& Reg, uint64 LocalFrame, bool bOpaque);
+
+	/** Whether Summary lies past the compare thresholds from Baseline on the fields Source is judged on. */
+	static bool SummaryLeftBaseline(const ICadenceStateSource& Source, const FCadenceBodyState& Summary, const FCadenceBodyState& Baseline);
+
+	/** Writes the source's last real summary and/or opaque state into LiveFrame as an assumed authoritative state and queues the object there; false when it has none to write or no slot. */
+	bool StompAssumed(int32 SourceId, uint64 LiveFrame, bool bSummary, bool bOpaque, const TCHAR* Why);
 
 	/** Registry changes requested while a resim runs, applied in order when it ends. */
 	struct FPendingRegistration

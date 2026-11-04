@@ -86,11 +86,11 @@ namespace UE::Cadence::Tests::Private
 			return Tracked ? Tracked->GetPlayerState() : nullptr;
 		}
 
-		/** Server: the owner gets no replicated movement for its own pawn, so it gets the Cadence state push instead. */
+		/** Server: the owner gets no replicated movement for its own pawn, so it gets the Cadence state push instead; a pawn pushing only while it moves keeps that push for itself. */
 		virtual UNetConnection* GetOwnerStateConnection_GameThread() const override
 		{
 			const ACadenceTestPawn* Tracked = Pawn.Get();
-			return (Tracked != nullptr && Tracked->HasAuthority()) ? Tracked->GetNetConnection() : nullptr;
+			return (Tracked != nullptr && Tracked->HasAuthority() && !Tracked->Params.bPushOnlyWhileMoving) ? Tracked->GetNetConnection() : nullptr;
 		}
 
 		virtual FString GetDebugName() const override
@@ -249,6 +249,18 @@ void ACadenceTestPawn::PushServerState()
 	{
 		WriteOpaque(Opaque);
 	}
+	/** Dirty-only replication: a frame that left nothing changed is not sent, so a pawn that stopped goes silent. */
+	if (Params.bPushOnlyWhileMoving)
+	{
+		if (bHasPushed && LastPushedLocation.Equals(GetActorLocation(), 0.001) && LastPushedRotation.Equals(GetActorQuat(), 1e-6f) && LastPushedOpaque == Opaque)
+		{
+			return;
+		}
+		bHasPushed = true;
+		LastPushedLocation = GetActorLocation();
+		LastPushedRotation = GetActorQuat();
+		LastPushedOpaque = Opaque;
+	}
 	const int32 StateFrame = Cadence->GetReplicatedStateFrame(this);
 	ClientReceiveState(GetActorLocation(), GetActorQuat(), StateFrame, Opaque);
 	if (Params.bPushToProxies)
@@ -289,6 +301,10 @@ void ACadenceTestPawn::ConsumeServerState(const FVector& Location, const FQuat& 
 
 void ACadenceTestPawn::HandleMove(const FInputActionInstance& Instance)
 {
+	if (HasAuthority() && Params.bServerIgnoresInput)
+	{
+		return;
+	}
 	const FVector Value = Instance.GetValue().Get<FVector>();
 	HeldInput = FVector2D(Value.X, Value.Y);
 	++NumInputEvents;
@@ -300,6 +316,10 @@ void ACadenceTestPawn::HandleMove(const FInputActionInstance& Instance)
 
 void ACadenceTestPawn::HandleMoveStopped(const FInputActionInstance& Instance)
 {
+	if (HasAuthority() && Params.bServerIgnoresInput)
+	{
+		return;
+	}
 	HeldInput = FVector2D::ZeroVector;
 	++NumInputEvents;
 	if (Trace)

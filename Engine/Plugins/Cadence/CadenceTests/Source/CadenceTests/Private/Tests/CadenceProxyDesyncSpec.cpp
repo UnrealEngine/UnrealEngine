@@ -4,11 +4,13 @@
 #include "CadenceTestPawn.h"
 #include "CadenceTestWorlds.h"
 
+#include "Cadence/CadenceInputSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "Misc/AutomationTest.h"
@@ -94,8 +96,32 @@ BEGIN_DEFINE_SPEC(FCadenceProxyDesyncSpec, "Cadence.Tests.VariableFrame.ProxyDes
 	/** CADENCE_PROXY_DIAG in the environment: input, resim and state cache logs on every world, every frame of both sides, and more timeline dumps. */
 	bool bDiagnostics = false;
 
+	/** One edge the observer fired for the owner's move action: on the listener path or into the proxy pawn's sink, at a fixture tick, forward or in a resim. */
+	struct FEdgeEvent
+	{
+		ETriggerEvent Event = ETriggerEvent::None;
+		int32 Tick = 0;
+		bool bResim = false;
+	};
+	TArray<FEdgeEvent> ListenerEdges;
+	TArray<FEdgeEvent> SinkEdges;
+	/** The fixture ticks the owner's stick went active and idle on, paired by index. */
+	TArray<int32> PressTicks;
+	TArray<int32> ReleaseTicks;
+	int32 TotalTicks = 0;
+	bool bStickWasActive = false;
+	int32 OwnerPlayerId = INDEX_NONE;
+	FDelegateHandle ListenerEdgeHandle;
+
 	/** Cvars, worlds, Cadence engaged on all three and the first client's pawn enrolled on the server, its owner and the observer; false (with an error) if any fails. */
 	bool SetUpScenario(const TCHAR* Scenario, const UE::Cadence::Tests::Proxy::FCVarSet& Variant, UE::Cadence::Tests::FFrameTimes::EMode InMode, const FCadenceTestPawnParams& Params);
+
+	/** Binds the edge counters to the observer's listener path and the proxy pawn's sink. */
+	void StartEdgeCounting();
+	void StopEdgeCounting();
+
+	/** Every release of the owner reached the listener path and the pawn's sink as a Completed before the next press plus the transport, and no forward Completed fired while the owner held. */
+	void JudgeEdges();
 
 	/** NumFrames frames, injecting the stick on the owner before each and sampling both sides after each. */
 	void Run(int32 NumFrames);
@@ -192,9 +218,131 @@ bool FCadenceProxyDesyncSpec::SetUpScenario(const TCHAR* Scenario, const UE::Cad
 
 	Probe.Start(Fixture.ObserverContext.World);
 	Probe.OnBigResim = [this](const FCadenceResimReport& Resim) { DumpTimeline(Resim); };
+	StartEdgeCounting();
 	/** The proxy's lead over the server settles before the first phase is measured. */
 	Fixture.Tick(30);
 	return true;
+}
+
+void FCadenceProxyDesyncSpec::StartEdgeCounting()
+{
+	ListenerEdges.Reset();
+	SinkEdges.Reset();
+	PressTicks.Reset();
+	ReleaseTicks.Reset();
+	TotalTicks = 0;
+	bStickWasActive = false;
+	OwnerPlayerId = (ServerPawn.IsValid() && ServerPawn->GetPlayerState() != nullptr) ? ServerPawn->GetPlayerState()->GetPlayerId() : INDEX_NONE;
+	if (UCadenceInputSubsystem* ObserverInput = Fixture.ObserverContext.World ? Fixture.ObserverContext.World->GetSubsystem<UCadenceInputSubsystem>() : nullptr)
+	{
+		ListenerEdgeHandle = ObserverInput->OnClientRemoteInputFired.AddLambda([this](const APlayerState& SourcePS, const UInputAction* Action, ETriggerEvent Event, const FCadenceInputEntry&, uint64, bool bResim)
+		{
+			if (SourcePS.GetPlayerId() == OwnerPlayerId && Action == ACadenceTestPawn::GetMoveAction())
+			{
+				ListenerEdges.Add({ Event, TotalTicks, bResim });
+			}
+		});
+	}
+	if (ProxyPawn.IsValid())
+	{
+		ProxyPawn->Trace = [this](const ACadenceTestPawn&, const TCHAR* What, float)
+		{
+			const ETriggerEvent Event = FCString::Strcmp(What, TEXT("Stop")) == 0 ? ETriggerEvent::Completed : (FCString::Strcmp(What, TEXT("Move")) == 0 ? ETriggerEvent::Triggered : ETriggerEvent::None);
+			if (Event != ETriggerEvent::None)
+			{
+				SinkEdges.Add({ Event, TotalTicks, UCadenceSubsystem::IsResimulatingFrame(Fixture.ObserverContext.World) });
+			}
+		};
+	}
+}
+
+void FCadenceProxyDesyncSpec::StopEdgeCounting()
+{
+	if (UCadenceInputSubsystem* ObserverInput = Fixture.ObserverContext.World ? Fixture.ObserverContext.World->GetSubsystem<UCadenceInputSubsystem>() : nullptr)
+	{
+		ObserverInput->OnClientRemoteInputFired.Remove(ListenerEdgeHandle);
+	}
+	ListenerEdgeHandle.Reset();
+	if (ProxyPawn.IsValid())
+	{
+		ProxyPawn->Trace = nullptr;
+	}
+}
+
+void FCadenceProxyDesyncSpec::JudgeEdges()
+{
+	/** The transport as the first press showed it: the ticks from the owner's first press to the first Triggered the observer fired for it, the owner's input lead included; the network lags stand in before one. */
+	int32 Transport = 2 * static_cast<int32>(Fixture.LagFrames) + 2;
+	if (!PressTicks.IsEmpty())
+	{
+		const FEdgeEvent* FirstMove = ListenerEdges.FindByPredicate([this](const FEdgeEvent& Edge) { return Edge.Event == ETriggerEvent::Triggered && Edge.Tick > PressTicks[0]; });
+		if (FirstMove != nullptr)
+		{
+			Transport = FMath::Max(Transport, FirstMove->Tick - PressTicks[0] + 2);
+		}
+	}
+	/** Each Completed answers for one release: the earliest one in a release's window that no earlier release took, so one edge cannot stand in for two. */
+	TArray<int32> MissedListener;
+	TArray<int32> MissedSink;
+	TBitArray<> UsedListener(false, ListenerEdges.Num());
+	TBitArray<> UsedSink(false, SinkEdges.Num());
+	for (int32 Index = 0; Index < ReleaseTicks.Num(); ++Index)
+	{
+		const int32 Release = ReleaseTicks[Index];
+		const int32 Deadline = ((Index + 1 < PressTicks.Num()) ? PressTicks[Index + 1] : Release + 30) + Transport;
+		auto Take = [Release, Deadline](const TArray<FEdgeEvent>& Edges, TBitArray<>& Used)
+		{
+			int32 Earliest = INDEX_NONE;
+			for (int32 EdgeIndex = 0; EdgeIndex < Edges.Num(); ++EdgeIndex)
+			{
+				const FEdgeEvent& Edge = Edges[EdgeIndex];
+				if (!Used[EdgeIndex] && Edge.Event == ETriggerEvent::Completed && Edge.Tick > Release && Edge.Tick <= Deadline && (Earliest == INDEX_NONE || Edge.Tick < Edges[Earliest].Tick))
+				{
+					Earliest = EdgeIndex;
+				}
+			}
+			if (Earliest != INDEX_NONE)
+			{
+				Used[Earliest] = true;
+			}
+			return Earliest != INDEX_NONE;
+		};
+		if (!Take(ListenerEdges, UsedListener))
+		{
+			MissedListener.Add(Index);
+		}
+		if (!Take(SinkEdges, UsedSink))
+		{
+			MissedSink.Add(Index);
+		}
+	}
+	int32 Phantoms = 0;
+	for (int32 Index = 0; Index < PressTicks.Num(); ++Index)
+	{
+		const int32 HeldFrom = PressTicks[Index] + Transport;
+		const int32 HeldTo = (Index < ReleaseTicks.Num()) ? ReleaseTicks[Index] : TotalTicks;
+		for (const TArray<FEdgeEvent>* Edges : { &ListenerEdges, &SinkEdges })
+		{
+			for (const FEdgeEvent& Edge : *Edges)
+			{
+				Phantoms += (!Edge.bResim && Edge.Event == ETriggerEvent::Completed && Edge.Tick > HeldFrom && Edge.Tick <= HeldTo) ? 1 : 0;
+			}
+		}
+	}
+	auto Join = [](const TArray<int32>& Values)
+	{
+		FString Text;
+		for (const int32 Value : Values)
+		{
+			Text += FString::Printf(TEXT(" %d"), Value);
+		}
+		return Text.IsEmpty() ? FString(TEXT(" none")) : Text;
+	};
+	AddInfo(FString::Printf(TEXT("EDGES|%s|%s|%s|releases=%d|listener missed:%s|sink missed:%s|phantoms=%d|listener events=%d|sink events=%d"),
+		*ScenarioName, *VariantName, *ModeLabel, ReleaseTicks.Num(), *Join(MissedListener), *Join(MissedSink), Phantoms, ListenerEdges.Num(), SinkEdges.Num()));
+	TestTrue(FString::Printf(TEXT("%s: every release of the owner reached the observer's listener path as a Completed before the next press plus the transport (missed:%s)"), *ScenarioName, *Join(MissedListener)), MissedListener.IsEmpty());
+	TestTrue(FString::Printf(TEXT("%s: every release of the owner reached the proxy pawn's sink as a Completed before the next press plus the transport (missed:%s)"), *ScenarioName, *Join(MissedSink)), MissedSink.IsEmpty());
+	TestEqual(FString::Printf(TEXT("%s: no forward Completed fired while the owner held"), *ScenarioName), Phantoms, 0);
 }
 
 void FCadenceProxyDesyncSpec::Run(int32 NumFrames)
@@ -202,11 +350,22 @@ void FCadenceProxyDesyncSpec::Run(int32 NumFrames)
 	using namespace UE::Cadence::Tests::Proxy;
 	for (int32 Index = 0; Index < NumFrames; ++Index)
 	{
-		if (OwnerInput != nullptr && !Stick.IsNearlyZero())
+		const bool bStickActive = !Stick.IsNearlyZero();
+		if (bStickActive && !bStickWasActive)
+		{
+			PressTicks.Add(TotalTicks);
+		}
+		else if (!bStickActive && bStickWasActive)
+		{
+			ReleaseTicks.Add(TotalTicks);
+		}
+		bStickWasActive = bStickActive;
+		if (OwnerInput != nullptr && bStickActive)
 		{
 			OwnerInput->InjectInputForAction(ACadenceTestPawn::GetMoveAction(), FInputActionValue(Stick), TArray<UInputModifier*>(), TArray<UInputTrigger*>());
 		}
 		Fixture.Tick(1);
+		++TotalTicks;
 		++PhaseFrames[static_cast<int32>(Phase)];
 
 		const UCadenceSubsystem* ServerCadence = UCadenceSubsystem::GetActiveFor(Fixture.ServerContext.World);
@@ -307,6 +466,7 @@ void FCadenceProxyDesyncSpec::Define()
 
 	AfterEach([this]()
 	{
+		StopEdgeCounting();
 		Probe.Stop();
 		OwnerInput = nullptr;
 		ServerPawn.Reset();
@@ -367,6 +527,7 @@ void FCadenceProxyDesyncSpec::Define()
 				Run(30);
 				EndPhase();
 				ReportLead();
+				JudgeEdges();
 			});
 
 			It(*(TEXT("an observer's proxy of a vehicle pawn: still, accelerating, cruising, one steer, several steers, coasting to a stop") + Suffix), [this, &Variant, Mode]()
@@ -415,6 +576,7 @@ void FCadenceProxyDesyncSpec::Define()
 				Run(45);
 				EndPhase();
 				ReportLead();
+				JudgeEdges();
 			});
 
 			It(*(TEXT("an observer's proxy of a linear pawn under stick pulses: every press and release edge") + Suffix), [this, &Variant, Mode]()
@@ -446,6 +608,7 @@ void FCadenceProxyDesyncSpec::Define()
 				Run(30);
 				EndPhase();
 				ReportLead();
+				JudgeEdges();
 			});
 			It(*(TEXT("an observer's proxy of a linear pawn under one-frame taps: a press and its release inside one physics step") + Suffix), [this, &Variant, Mode]()
 			{
@@ -475,6 +638,7 @@ void FCadenceProxyDesyncSpec::Define()
 				Run(30);
 				EndPhase();
 				ReportLead();
+				JudgeEdges();
 			});
 		}
 	}

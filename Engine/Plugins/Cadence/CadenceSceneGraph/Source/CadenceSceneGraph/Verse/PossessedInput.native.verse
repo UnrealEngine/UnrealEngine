@@ -11,6 +11,7 @@ using { /Verse.org/SpatialMath }
     } Subscribe <predicts> handlers here to predict an entity another player drives: a player_input's events reach only that player's own client.\n{
     } The possessing player must still enable the input_mapping, through its player_input.")
 @available{MinUploadedAtFNVersion := 4000}
+@deprecated{Message := "Subscribe to the player's input_events from player_input.GetInputEvents; Cadence forwards the owner's input to every client and derives the entity's driver from the subscription."}
 possessed_input_component<native><public> := class<final_super><epic_internal>(component):
 
     @doc("Returns the input_events object for the given input_action, signaled with the possessing player's input for it.")

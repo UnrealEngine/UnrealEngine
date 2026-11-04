@@ -1437,8 +1437,11 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 
 	if (StateCache != nullptr)
 	{
+		/** A change the server never confirmed, once overdue, is corrected at the head like a received state: queued here, driven below. */
+		StateCache->AssumeUnchangedStates(CadenceFrameNumber);
+
 		/** No queued divergence may outlive the slots that could honour it. */
-		StateCache->AgeOutPendingGTResims(UCadenceStateCacheSubsystem::GetOldestRestorableFrame(CadenceFrameNumber + 1));
+		StateCache->AgeOutPendingGTResims(UCadenceStateCacheSubsystem::GetOldestRestorableFrame(CadenceFrameNumber + 1), CadenceFrameNumber + 1);
 
 		/** The render offsets of earlier corrections age by this frame before a new correction measures what is shown. */
 		StateCache->DecayVisualOffsets(OuterDt);
@@ -1891,10 +1894,11 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 	/** A render-only frame received nothing (net receive happens only inside a sub-tick), so it has nothing to resimulate. */
 	if (bFrameModelIntact && NumSubticks > 0)
 	{
-		/** No queued divergence may outlive the rings that could honour it. */
+		/** No queued divergence may outlive the rings that could honour it; a change the server never confirmed, once overdue, joins the queue first. */
 		if (UCadenceStateCacheSubsystem* ActiveStateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
 		{
-			ActiveStateCache->AgeOutPendingGTResims(UCadenceStateCacheSubsystem::GetOldestRestorableFrame(CadenceFrameNumber + 1));
+			ActiveStateCache->AssumeUnchangedStates(CadenceFrameNumber);
+			ActiveStateCache->AgeOutPendingGTResims(UCadenceStateCacheSubsystem::GetOldestRestorableFrame(CadenceFrameNumber + 1), CadenceFrameNumber + 1);
 		}
 
 		/** Cadence-owned CHAOS physics resim runs after forward sub-ticks (physics thread idle); correction lands next pull with ~1 sub-tick latency. */
@@ -3483,6 +3487,11 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 				bJudgeable = false;
 				continue;
 			}
+			/** An assumed correction stands in for a server state nobody compared the prediction with: it is applied, never skipped. */
+			if (Slot.bAssumed)
+			{
+				bJudgeable = false;
+			}
 			/** No server state at the rewind slot is an input misprediction: only a replay can tell what followed. */
 			if ((!Slot.bSummaryAuthoritative && !Slot.bOpaqueAuthoritative) || (Slot.bOpaqueAuthoritative && !Slot.bOpaqueMatched))
 			{
@@ -4123,7 +4132,7 @@ ACadenceClientManager* UCadenceSubsystem::GetLocalClientManager() const
 	return LocalManager.Get();
 }
 
-void UCadenceSubsystem::ServerFanOutProxyInput(int32 SourcePlayerId, const FCadenceNetInputBatch& Batch)
+void UCadenceSubsystem::ServerFanOutProxyInput(int32 SourcePlayerId, const FCadenceNetInputBatch& Batch, const ACadenceClientManager* ExceptManager)
 {
 	check(IsInGameThread());
 	if (Batch.Windows.IsEmpty())
@@ -4161,7 +4170,7 @@ void UCadenceSubsystem::ServerFanOutProxyInput(int32 SourcePlayerId, const FCade
 	/** Each manager is owner-scoped so RPC reaches exact connection; subscription IDs are per connection. */
 	for (const TPair<TObjectPtr<UNetConnection>, TObjectPtr<ACadenceClientManager>>& Pair : SpawnedManagers)
 	{
-		if (ACadenceClientManager* Manager = Pair.Value)
+		if (ACadenceClientManager* Manager = Pair.Value; Manager != nullptr && Manager != ExceptManager)
 		{
 			Manager->FillSubscriptionIds(ToSend, NotAddedAfterSeconds);
 			Manager->ClientReceiveCadenceInput(SourcePlayerId, ToSend);
@@ -4170,6 +4179,39 @@ void UCadenceSubsystem::ServerFanOutProxyInput(int32 SourcePlayerId, const FCade
 				InputSubsystem->RecordFanOutSent(ToSend);
 			}
 		}
+	}
+}
+
+ACadenceClientManager* UCadenceSubsystem::FindManagerForPlayer(int32 PlayerId) const
+{
+	const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	if (GameState == nullptr)
+	{
+		return nullptr;
+	}
+	/** The player's connection, through its state: a split-screen child resolves to its parent's manager. */
+	const TObjectPtr<APlayerState>* Found = GameState->PlayerArray.FindByPredicate([PlayerId](const TObjectPtr<APlayerState>& PS) { return PS != nullptr && PS->GetPlayerId() == PlayerId; });
+	const APlayerController* PC = (Found != nullptr && *Found != nullptr) ? (*Found)->GetPlayerController() : nullptr;
+	return PC != nullptr ? FindManagerForConnection(PC->GetNetConnection()) : nullptr;
+}
+
+void UCadenceSubsystem::ServerSendOwnerInputEcho(int32 PlayerId, const FCadenceNetInputBatch& Batch)
+{
+	check(IsInGameThread());
+	ACadenceClientManager* Manager = Batch.Windows.IsEmpty() ? nullptr : FindManagerForPlayer(PlayerId);
+	if (Manager == nullptr)
+	{
+		return;
+	}
+
+	/** An action the connection never subscribed travels by reference, the owner has it since it raised the input; a new subscription travels by reference for the grace period, as in the fan-out, since its ID replicates later than this RPC. */
+	FCadenceNetInputBatch ToSend = Batch;
+	const double NotAddedAfterSeconds = (GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0) - FMath::Max(CVarCadenceInputSubscriptionIdGraceSeconds.GetValueOnGameThread(), 0.0f);
+	Manager->FillSubscriptionIds(ToSend, NotAddedAfterSeconds);
+	Manager->ClientReceiveCadenceInput(PlayerId, ToSend);
+	if (UCadenceInputSubsystem* InputSubsystem = GetWorld()->GetSubsystem<UCadenceInputSubsystem>())
+	{
+		InputSubsystem->RecordFanOutSent(ToSend);
 	}
 }
 

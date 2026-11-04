@@ -23,6 +23,8 @@ struct FCadenceCorrectionReport
 	bool bOpaqueMatched = false;
 	/** Past the state cache's thresholds (or, for opaque state, not matching), before ResimAlways or ForceMispredict force a resim anyway. */
 	bool bAboveThreshold = false;
+	/** The authoritative state was the source's last real state assumed to have held, applied at the head once its change went unconfirmed; nothing arrived. */
+	bool bAssumed = false;
 };
 
 /** How far one game-thread resim moved a tracked object's head pose, from before the rewind to after the replay. */

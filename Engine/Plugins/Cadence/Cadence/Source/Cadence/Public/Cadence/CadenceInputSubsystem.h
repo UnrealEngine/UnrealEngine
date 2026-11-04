@@ -86,7 +86,7 @@ struct FCadenceStepSpan
 {
 	double Start = 0.0;
 	double End = 0.0;
-	/** Edges fire from here when it lies before Start: the instants between the last covered span, or the restored server state, and this frame's start; negative uses Start. */
+	/** Edges fire from here when it lies before Start: the instants between the last covered span, or the restored server state, and this frame's start; negative uses Start. A replay fires no edge from before the restored state's instant, whose state already carries it. */
 	double EdgesFrom = -1.0;
 
 	double EdgesStart() const
@@ -186,6 +186,9 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FCadenceMapServerToLocalFrame, uint64 /*
 /** Sub-step input: the fraction of its physics step at which a local frame started; false when unknown. */
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FCadenceMapLocalFrameToStepFraction, uint64 /*LocalFrame*/, float& /*OutFraction*/);
 
+/** CLIENT, a recorder outside Cadence: replace what the local player executed for Action near LocalFrame with what the server accepted, or cancel it when the server rejected it (bRejected); true when it changed something, with the frame it changed in OutPatchedFrame, so a resim re-raises it. */
+DECLARE_DELEGATE_RetVal_SixParams(bool, FCadencePatchLocalVerseInput, const APlayerController& /*PC*/, uint64 /*LocalFrame*/, const UInputAction* /*Action*/, const FCadenceInputEntry& /*Accepted*/, bool /*bRejected*/, uint64& /*OutPatchedFrame*/);
+
 /** Enhanced Input apply context for one (PlayerId, pawn): system-owned UEnhancedInputComponent carrying REPLAYED Blueprint bindings (built via UInputDelegateBinding like PawnClientRestart); deliberately no player-input object (dispatch needs FInputActionInstance + bindings, not UPlayerInput); used server-side (remote client) and client-side (ROLE_SimulatedProxy). */
 USTRUCT()
 struct FCadenceApplyContext
@@ -224,6 +227,8 @@ public:
 	CADENCE_API virtual bool GetLocalInputStepFraction(const UWorld& World, float& OutFraction) override;
 	/** Server, variable frame with sub-step input and cadence.Input.ScheduleOwnerInput: the owner's input joins its ring at its frame and fraction and is raised through Raiser at the frame's parts. */
 	CADENCE_API virtual bool ScheduleOwnerInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input, UCadenceInputReplicationComponent& Raiser) override;
+	/** Client: the server changed or rejected one of the local player's inputs another system raised; its record is patched through PatchLocalVerseInputHook and replayed from the frame patched. */
+	CADENCE_API virtual void PatchOwnerInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input) override;
 	//~ End ICadenceInputScheduler interface
 
 	/** cadence.Input.ScheduleForwardedInput: whether other players' input reaches Cadence through the UCadenceInputReplicationComponent forward instead of the Cadence fan-out. */
@@ -231,6 +236,12 @@ public:
 
 	/** cadence.Input.ScheduleOwnerInput: whether a player's own Verse input is applied by Cadence at its frame and fraction instead of by the component's frame tick. */
 	static CADENCE_API bool SchedulesOwnerInput();
+
+	/** cadence.Input.ForwardOnAccept: whether the server forwards a Cadence-recorded entry to the other clients as it accepts it, fanning the applied input out to the owner alone. */
+	static CADENCE_API bool ForwardsOnAccept();
+
+	/** cadence.Input.SimProxyLateEndEdges: whether an end edge that arrived after the forward pass passed its frame fires once in the next forward sim-proxy apply, on the sink and the listener path. */
+	static CADENCE_API bool CarriesLateEndEdges();
 
 	/**
 	 * Server: the owner input this subsystem is raising through UCadenceInputReplicationComponent::RaiseScheduledInput, while that raise's
@@ -261,11 +272,17 @@ public:
 	/** SERVER: make an untrusted C->S entry safe to store: false (drop) on non-finite values or implausible elapsed times; otherwise forces the action asset's value type, clamps the value per type and masks unknown event bits. */
 	static CADENCE_API bool SanitizeReceivedInput(const UInputAction& Action, FCadenceNetInputEntry& InOutEntry);
 
+	/** Server: the bounds every client entry passes before it is stored, Cadence and Verse flow alike: finite, elapsed within cadence.Input.MaxElapsedSeconds, the asset's value type, each axis within cadence.Input.ActionMaxMagnitude for the action else the global bounds; false rejects the entry. */
+	static CADENCE_API bool SanitizeClientInput(const UInputAction& Action, FVector& InOutValue, uint8& InOutTriggerEventMask, float& InOutElapsedProcessedTime, float& InOutElapsedTriggeredTime);
+
 	/** SERVER: land a sanitised C->S entry at the server frame the client stamped; the validation hook runs first, and a stamp at or before the source's last applied frame is rejected (its unapplied edges are carried once to the next applied frame). */
 	static CADENCE_API void IngestReplicatedServerInput(APlayerController* PC, const UObject* Action, uint64 ServerFrame, const FCadenceNetInputEntry& NetEntry);
 
 	/** CLIENT: land replicated S->C entry (the owner's applied echo or another player's applied input for sim-proxy); routes by SourcePlayerId; source identity as PlayerId not PlayerController (client has no remote PC for other players). */
 	static CADENCE_API void IngestReplicatedClientInput(UWorld* World, int32 SourcePlayerId, const UObject* Action, uint64 ServerFrame, const FCadenceNetInputEntry& NetEntry);
+
+	/** SERVER: once a C->S batch was read, forwards the actions it accepted new frames for to the other clients, as the owner stamped them and before this server applies them (cadence.Input.ForwardOnAccept). */
+	static CADENCE_API void ForwardAcceptedInput(APlayerController* PC, int32 SourcePlayerId);
 
 	/** CLIENT: the server has processed SourcePlayerId's input up to NewestProcessedServerFrame (a remote frame at or before it with no entry was idle) and accepted the owner's frames up to NewestAcceptedOwnerFrame (0 = none). */
 	static CADENCE_API void IngestReplicatedInputHeartbeat(UWorld* World, int32 SourcePlayerId, uint64 NewestProcessedServerFrame, uint64 NewestAcceptedOwnerFrame = 0);
@@ -325,11 +342,14 @@ public:
 	/** Whether PC's input is recorded by UCadencePlayerInput, Cadence's own recorder; without it a local player is replayed through OnReplayLocalInput. */
 	static CADENCE_API bool HasLocalRecorder(const APlayerController* PC);
 
-	/** CLIENT: another player's input fired on this observer, forward and in a resim, for a consumer that binds no Enhanced Input component, such as that player's Verse input. */
+	/** CLIENT: another player's input fired on this observer, forward and in a resim, for a consumer that binds no Enhanced Input component, such as that player's Verse input. An observer consumer is level-driven or keeps its latch in state the rewind restores: a frame that integrates zero fires nothing, a replay fires no edge from before the restored server state's instant, and a late end edge fires from the next forward frame with a zero value and again at its own instant in a replay that rewinds past it. */
 	FCadenceClientRemoteInputFired OnClientRemoteInputFired;
 
 	/** CLIENT: a recorder outside Cadence for local players without UCadencePlayerInput; while bound, those players are replayed through it. */
 	FCadenceReplayLocalInput OnReplayLocalInput;
+
+	/** CLIENT: the same recorder's patch of a local player's record with the entry the server accepted instead; unbound, an owner patch for its actions is dropped. */
+	FCadencePatchLocalVerseInput PatchLocalVerseInputHook;
 
 	/** Log this world's diagnostic counters (cadence.Input.DumpState) and reset them. */
 	CADENCE_API void DumpAndResetDiagnosticCounters();
@@ -387,8 +407,15 @@ private:
 		/** Server: edges that arrived after their frame was applied, fired with the next applied frame. */
 		ETriggerEvent PendingLateEdges = ETriggerEvent::None;
 
-		/** Client: forwarded events that arrived after the forward pass ran their frame, that it did not predict, and that no resim replays. The next forward sim-proxy apply raises them once. */
+		/** Client: forwarded events that arrived after the forward pass ran their frame and that it did not predict: a level or start no resim replays, and any end edge. The next forward sim-proxy apply raises them once. */
 		TOptional<FCadenceInputEntry> PendingLateInput;
+
+		/** Client: the newest frame whose end edge the carry holds (Max = none); a start in a later frame supersedes the carried end. */
+		uint64 PendingLateInputFrame = TNumericLimits<uint64>::Max();
+
+		/** Client: the carry the forward pass fires in frame LateFiringFrame, read by the sink path and the listener path alike (Max = none). */
+		TOptional<FCadenceInputEntry> LateFiring;
+		uint64 LateFiringFrame = TNumericLimits<uint64>::Max();
 
 		/** Client: the first frame that a resim queued since the last sim-proxy apply replays (Max = none). The replay raises forwarded input at or after it, so that input is not carried late. */
 		uint64 ReplayedFromFrame = TNumericLimits<uint64>::Max();
@@ -401,6 +428,11 @@ private:
 
 		/** Server: the newest frame this source's input was applied at (Max = none); C->S stamps at or before it are late. */
 		uint64 LastAppliedFrame = TNumericLimits<uint64>::Max();
+
+		/** Server, forward on accept: the actions a frame was accepted for since the last forward to the other clients, per action the newest frame forwarded (Max = none), and the server frame through which the newest windows are re-sent after a send, so a lost forward of a stream's last frames heals as the owner's own re-sends do. */
+		TSet<TObjectKey<const UInputAction>> PendingAcceptForwards;
+		TMap<TObjectKey<const UInputAction>, uint64> AcceptForwardedThrough;
+		uint64 AcceptForwardRepeatUntil = TNumericLimits<uint64>::Max();
 
 		/** Client, remote sources: the server's newest processed frame for this source (Max = unknown); server-frame domain, as the ring. */
 		uint64 NewestProcessedServerFrame = TNumericLimits<uint64>::Max();
@@ -561,8 +593,11 @@ private:
 	/** The applied entry for (SourcePlayerId, Action) at ServerFrame, or nullptr. On the server it is what the server applied. On a client it is the forward pass's prediction. */
 	const FCadenceInputEntry* FindAppliedEntry(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action) const;
 
-	/** Server: send every source's recent applied input (windows with activity) and every source's newest processed frame to all connections. */
+	/** Server: send every source's recent applied input (windows with activity) to all connections, or with cadence.Input.ForwardOnAccept to the source alone as its echo, and every source's newest processed frame to all. */
 	void FanOutServerInput(uint64 ServerFrame);
+
+	/** Server, forward on accept: the actions SourcePlayerId's last batch accepted new frames for, each as its newest complete frames' window, to every connection but ExceptManager's; with CompleteThrough, the frame the server applied completes every action's steps up to it, and the newest windows are re-sent for a replication window of server frames after a send. */
+	void FlushAcceptForwards(int32 SourcePlayerId, const ACadenceClientManager* ExceptManager, TOptional<uint64> CompleteThrough);
 
 	/** Broadcast OnServerInputApplied with every action's applied input of SourcePlayerId at ServerFrame. */
 	void BroadcastServerAppliedInput(APlayerController& SourcePC, int32 SourcePlayerId, uint64 ServerFrame);
@@ -570,11 +605,23 @@ private:
 	/** Fire another player's input for LocalFrame through every action bound on Component, holding the newest level forward (Unbounded); bRecordApplied (forward pass only) remembers what fired so a later real entry can reveal a misprediction; Tag names the path in the log. */
 	void ApplyRemoteInputToComponent(int32 SourcePlayerId, uint64 LocalFrame, const TWeakObjectPtr<UEnhancedInputComponent>& Component, TArray<const UInputAction*>& BoundActionsScratch, const TCHAR* Tag, bool bLog, bool bRecordApplied, const FCadenceStepSpan* Span = nullptr);
 
-	/** Client: the real (or heartbeat-implied idle) entry for another player at ServerFrame is known; if the forward apply fired a different LEVEL at that frame, queue a resim of what that player drives from there. */
-	void CheckRemoteInputMispredict(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+	/** Client: the real (or heartbeat-implied idle) entry for another player at ServerFrame is known; if the forward apply fired a different LEVEL at that frame, queue a resim of what that player drives from there. bResolveUnpredicted judges a frame no prediction was recorded for against what the ring resolved. */
+	void CheckRemoteInputMispredict(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry, bool bResolveUnpredicted = false);
+
+	/** Client: end edges of another player's entry at ServerFrame that the forward pass passed without firing are carried, with a zero value, to the next forward sim-proxy apply. */
+	void CarryLateEndEdges(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, ETriggerEvent MissedEnds);
+
+	/** Client: moves every pending late carry of SourcePlayerId into the firing slot for ClientFrame, which both delivery paths merge into the frame's entry. */
+	void StageLateInput(int32 SourcePlayerId, uint64 ClientFrame);
+
+	/** Client: the staged late carry of (SourcePlayerId, Action) for ClientFrame merged into InOutEntry; true when one was. */
+	bool MergeStagedLateInput(int32 SourcePlayerId, const UInputAction* Action, uint64 ClientFrame, FCadenceInputEntry& InOutEntry);
 
 	/** Client: the server applied Entry for the local player LocalPC at ServerFrame; on a level mismatch patch the recorder's frame with the server value and queue a resim from there. */
 	void ReconcileOwnerEcho(APlayerController* LocalPC, int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** Client, owner patch for an action another system raised: hands it to PatchLocalVerseInputHook at the frame the stamp maps to, as a new value or a rejection, and queues a resim of what the player drives from the frame it patched. */
+	void PatchVerseOwnerInput(APlayerController* LocalPC, int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry, bool bRejected);
 
 	/** Server, sub-step input: one part of a step's input, fired in the frame whose span holds (Frame, Fraction). */
 	struct FPendingSubStepInput
@@ -630,6 +677,10 @@ private:
 	struct FOwnerRaiser : FSubStepFrames
 	{
 		TWeakObjectPtr<UCadenceInputReplicationComponent> Component;
+
+		/** The server step whose raises of frames older than the ring share one step's cumulative bound, and the magnitudes taken from it. */
+		uint64 LateRaiseStep = TNumericLimits<uint64>::Max();
+		FVector LateRaiseUsed = FVector::ZeroVector;
 	};
 	TMap<FSubStepLevelKey, FOwnerRaiser> OwnerRaisers;
 

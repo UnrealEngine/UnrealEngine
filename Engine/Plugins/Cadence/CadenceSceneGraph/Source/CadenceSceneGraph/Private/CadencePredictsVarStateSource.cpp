@@ -344,6 +344,14 @@ const APlayerState* FCadencePredictsVarStateSource::GetDrivingPlayer_GameThread(
 	return Possessable ? Possessable->ResolvePossessingPlayerState() : nullptr;
 }
 
+void FCadencePredictsVarStateSource::GetDrivingPlayers_GameThread(TArray<const APlayerState*>& OutPlayers) const
+{
+	/** A var-only divergence replays the input of whoever drives the object's entity: the players its handlers subscribe to, and the one possessing it. */
+	verse::component* Component = Cast<verse::component>(Object.Get());
+	verse::entity* Entity = Component ? Component->GetEntity() : Cast<verse::entity>(Object.Get());
+	UE::CadenceSceneGraph::ResolveDrivingPlayers(Entity, Entity ? Entity->GetComponentByType<verse::possessable_component>() : nullptr, OutPlayers);
+}
+
 FString FCadencePredictsVarStateSource::GetDebugName() const
 {
 	return FString::Printf(TEXT("%s (predicts vars)"), *GetNameSafe(Object.Get()));

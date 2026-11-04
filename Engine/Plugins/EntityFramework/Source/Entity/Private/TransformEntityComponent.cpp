@@ -134,7 +134,8 @@ void transform_component::GetLifetimeReplicatedProps( TArray<FLifetimeProperty>&
 		FProperty* LocalTransformProperty = GetReplicatedProperty(MyClass, StaticClass(), UE::TransformUtils::LocalTransformPropertyName);
 		if (ensure(LocalTransformProperty))
 		{
-			RegisterReplicatedLifetimeProperty(LocalTransformProperty, OutLifetimeProps, FDoRepLifetimeParams { .Condition = COND_Custom });
+			/** Always: a client whose prediction matched the received value still has to hand the stamped state to the movement handler. */
+			RegisterReplicatedLifetimeProperty(LocalTransformProperty, OutLifetimeProps, FDoRepLifetimeParams { .Condition = COND_Custom, .RepNotifyCondition = REPNOTIFY_Always });
 
 			UE::TransformUtils::LocalTransformRepIndex = LocalTransformProperty->RepIndex;
 		}

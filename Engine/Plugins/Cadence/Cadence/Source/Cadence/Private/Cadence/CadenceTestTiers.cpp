@@ -120,7 +120,7 @@ namespace UE::Cadence::Private
 		TEXT("5 = tier 4 plus the game-thread rewind and replay of tracked objects and <predicts> vars, interleaved with the physics resim.\n")
 		TEXT("6 = tier 2 physics plus Cadence's variable frame: per-frame prediction of tracked objects and <predicts> vars, stamped with the physics frame,\n")
 		TEXT("    replayed with the recorded dts and the local input (needs UCadencePlayerInput); physics resimulates on its own. Cadence input carries every\n")
-		TEXT("    player's input by physics step to the server and to every client, so possessed_input_component handlers predict sim proxies, with held input decaying in a resim."),
+		TEXT("    player's input by physics step to the server and to every client, so <predicts> handlers on a player's input_events predict sim proxies, with held input decaying in a resim."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 		{
 			ApplyHasDynamicsTier(Variable->GetInt());

@@ -33,6 +33,7 @@ public:
 	virtual void LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes) override;
 	virtual bool OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const override;
 	virtual const APlayerState* GetDrivingPlayer_GameThread() const override;
+	virtual void GetDrivingPlayers_GameThread(TArray<const APlayerState*>& OutPlayers) const override;
 	virtual const FBodyInstance* FindRecordsPhysicsBodyForVD() const override;
 	virtual const UObject* GetRecordsOwnerObjectForVD() const override;
 	virtual bool RecordsInputsForVD() const override;

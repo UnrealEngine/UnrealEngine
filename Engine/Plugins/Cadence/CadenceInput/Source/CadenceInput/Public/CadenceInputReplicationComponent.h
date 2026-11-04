@@ -57,6 +57,9 @@ public:
 
 	/** Server: takes one of the owner's inputs to raise through Raiser at its server frame and fraction. Returns false to leave it to the component. */
 	virtual bool ScheduleOwnerInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input, UCadenceInputReplicationComponent& Raiser) { return false; }
+
+	/** Client: the server changed or rejected one of the local player's inputs; Input is what it applies at the frame it stamped, and a rejection keeps the owner's event with a zero value and EVerseForwardedInputFlags::SilentRelease set. */
+	virtual void PatchOwnerInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input) {}
 };
 
 /**
@@ -109,6 +112,9 @@ public:
 	/** Server: forwards one of this player's entries to the other clients as the owner sent it, with its server frame and step fraction, when the scheduler accepts it. */
 	UE_API void Server_ForwardOwnerInput(const UInputAction* InputAction, const FVerseReplicatedInputEntry& Input);
 
+	/** Server: tells the owning client what the scheduler accepted for one of its entries where that differs from what it sent, so the owner's prediction follows the server. */
+	UE_API void Server_PatchOwnerInput(const UInputAction* InputAction, const FVerseReplicatedInputEntry& Input);
+
 protected:
 	//~ Begin UActorComponent interface
 	UE_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
@@ -141,6 +147,10 @@ protected:
 	*/
 	UFUNCTION(Unreliable, Client)
 	UE_API void ClientAcknowledgeInputs(uint64 SendIndex);
+
+	/** An RPC the server sends to the owning client with one of its inputs as the scheduler accepted it, where that differs from what the client sent; the scheduler patches the client's record and replays from it. Reliable: it is sent once, on a change or a rejection, and a lost one would leave the owner's prediction standing. */
+	UFUNCTION(Reliable, Client)
+	UE_API void ClientReceiveOwnerInputPatch(const UInputAction* InputAction, const FVerseReplicatedInputEntry& Input);
 
 	/**
 	 * An RPC the server sends after a frame in which it raised inputs for this player, carrying the ones worth forwarding

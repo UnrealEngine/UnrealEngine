@@ -8,12 +8,17 @@
 #include "Cadence/CadenceSubsystem.h"
 #include "Engine/World.h"
 #include "ExecutionEngine.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
+#include "IVersePredictsModule.h"
 #include "Math/UnrealMathUtility.h"
 #include "PhysicsReplicationEntityComponent.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
+#include "VerseEvent.h"
+#include "VerseInputEventsBase.h"
 #include "VerseInputReplicatedDataComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceSceneGraphSubsystem)
@@ -52,6 +57,19 @@ namespace UE::CadenceSceneGraph::Private
 const APlayerState* UE::CadenceSceneGraph::ResolvePossessingPlayer(const verse::possessable_component* Possessable)
 {
 	return Possessable ? Possessable->ResolvePossessingPlayerState() : nullptr;
+}
+
+void UE::CadenceSceneGraph::ResolveDrivingPlayers(const verse::entity* Entity, const verse::possessable_component* Possessable, TArray<const APlayerState*>& OutPlayers)
+{
+	const UWorld* World = Entity ? Entity->GetWorld() : nullptr;
+	if (const UCadenceSceneGraphSubsystem* SceneGraph = World ? World->GetSubsystem<UCadenceSceneGraphSubsystem>() : nullptr)
+	{
+		SceneGraph->GetSubscribedDrivers(Entity, OutPlayers);
+	}
+	if (const APlayerState* Possessing = ResolvePossessingPlayer(Possessable))
+	{
+		OutPlayers.AddUnique(Possessing);
+	}
 }
 
 void UE::CadenceSceneGraph::AddPredictedStateCandidate(UWorld& World, UObject* Owner, TSet<verse::transform_component*>& Offered, TArray<FCadenceTrackedCandidate>& OutCandidates)
@@ -189,6 +207,7 @@ void UCadenceSceneGraphSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	{
 		RemoteInputFiredHandle = Input->OnClientRemoteInputFired.AddUObject(this, &UCadenceSceneGraphSubsystem::SignalRemoteVerseInput);
 		ReplayLocalInputHandle = Input->OnReplayLocalInput.AddUObject(this, &UCadenceSceneGraphSubsystem::ReplayClientVerseInput);
+		Input->PatchLocalVerseInputHook.BindUObject(this, &UCadenceSceneGraphSubsystem::PatchClientVerseInput);
 		InputSubsystem = Input;
 	}
 
@@ -216,6 +235,10 @@ void UCadenceSceneGraphSubsystem::Deinitialize()
 	{
 		Input->OnClientRemoteInputFired.Remove(RemoteInputFiredHandle);
 		Input->OnReplayLocalInput.Remove(ReplayLocalInputHandle);
+		if (Input->PatchLocalVerseInputHook.IsBoundToObject(this))
+		{
+			Input->PatchLocalVerseInputHook.Unbind();
+		}
 	}
 	RemoteInputFiredHandle.Reset();
 	ReplayLocalInputHandle.Reset();
@@ -226,6 +249,19 @@ void UCadenceSceneGraphSubsystem::Deinitialize()
 	ServerInputRaisedHandle.Reset();
 	ClientInputExecutedHandle.Reset();
 	ClientVerseInputRecords.Empty();
+
+	/** A context the client runtime already forgot (world cleanup) has nothing to remove from, and asking would assert. */
+	IVersePredictsModule& Predicts = VersePredicts();
+	for (const TPair<TWeakObjectPtr<const UObject>, FDelegateHandle>& Listener : DriverRegistrationListeners)
+	{
+		FVersePredictsNode Node;
+		const UObject* Context = Listener.Key.Get();
+		if (Context != nullptr && Predicts.ObjectIdOf(Context, &Node).IsValid() && Node.IsClient())
+		{
+			Predicts.ClientRemovePredictsFuncRegistrationListener(const_cast<UObject*>(Context), Listener.Value);
+		}
+	}
+	DriverRegistrationListeners.Reset();
 
 	if (UCadenceSubsystem* Cadence = OrderedWith.Get(); Cadence != nullptr && OrderedPrePhysicsTick != nullptr)
 	{
@@ -336,6 +372,104 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 	}
 }
 
+bool UCadenceSceneGraphSubsystem::PatchClientVerseInput(const APlayerController& PC, uint64 LocalFrame, const UInputAction* Action, const FCadenceInputEntry& Accepted, bool bRejected, uint64& OutPatchedFrame)
+{
+	TArray<FRecordedVerseInputFrame>* Ring = ClientVerseInputRecords.Find(&PC);
+	if (Ring == nullptr || Ring->IsEmpty() || Action == nullptr)
+	{
+		return false;
+	}
+
+	/** ConvertToType converts in place, so it runs on a copy. */
+	FInputActionValue Converted = Accepted.Value;
+	const FVector Value = Converted.ConvertToType(EInputActionValueType::Axis3D).Get<FVector>();
+
+	/** The stamp maps to a frame only to the server step's resolution, and several of the owner's frames can share one step: the record carrying the server's event and elapsed time (whole milliseconds on the wire) is taken from the whole history, the nearest frame first and the newer on a tie, then the one carrying the elapsed time alone; failing that, the server's event alone in the frame or a frame either side, the nearest newest first, else the newest record of the action there. */
+	FRecordedVerseInputFrame* FoundSlot = nullptr;
+	int32 FoundIndex = INDEX_NONE;
+	uint64 FoundFrame = LocalFrame;
+	auto Distance = [LocalFrame](uint64 Frame) { return Frame > LocalFrame ? Frame - LocalFrame : LocalFrame - Frame; };
+	/** The stamp names the frame to a server step's resolution, so the record lies within the client frames one step can hold; a press of the same action, event and elapsed time further away is another one, and a late correction leaves it alone. */
+	constexpr uint64 MaxPatchFrameDistance = 16;
+	/** The elapsed time names the event even when the server's validation changed its trigger event: the time alone is tried once time and event together found nothing; a rejection carries the owner's own event and never needs it. */
+	for (int32 TimePass = 0; TimePass < (bRejected ? 1 : 2) && FoundSlot == nullptr; ++TimePass)
+	{
+		const bool bMatchEventToo = TimePass == 0;
+		for (FRecordedVerseInputFrame& Slot : *Ring)
+		{
+			if (Slot.Frame == TNumericLimits<uint64>::Max() || Distance(Slot.Frame) > MaxPatchFrameDistance || (FoundSlot != nullptr && (Distance(Slot.Frame) > Distance(FoundFrame) || (Distance(Slot.Frame) == Distance(FoundFrame) && Slot.Frame < FoundFrame))))
+			{
+				continue;
+			}
+			for (int32 Index = Slot.Inputs.Num() - 1; Index >= 0; --Index)
+			{
+				const FRecordedVerseInput& Input = Slot.Inputs[Index];
+				if (Input.Action.Get() == Action && (!bMatchEventToo || EnumHasAnyFlags(Accepted.TriggerEventMask, Input.TriggerEvent)) && FMath::IsNearlyEqual(Input.ElapsedTime, Accepted.ElapsedProcessedTime, 0.0015f))
+				{
+					FoundSlot = &Slot;
+					FoundIndex = Index;
+					FoundFrame = Slot.Frame;
+					break;
+				}
+			}
+		}
+	}
+	const uint64 Candidates[] = { LocalFrame, LocalFrame + 1, LocalFrame > 0 ? LocalFrame - 1 : LocalFrame, LocalFrame + 2, LocalFrame > 1 ? LocalFrame - 2 : LocalFrame };
+	/** A rejection names the owner's own event and drops only a record carrying it; a value patch for an event no longer recorded falls back to the newest of the action. */
+	const int32 NumPasses = bRejected ? 1 : 2;
+	for (int32 Pass = 0; Pass < NumPasses && FoundSlot == nullptr; ++Pass)
+	{
+		const bool bMatchEvent = Pass == 0;
+		for (const uint64 Frame : Candidates)
+		{
+			FRecordedVerseInputFrame& Slot = (*Ring)[Frame % Ring->Num()];
+			if (Slot.Frame != Frame)
+			{
+				continue;
+			}
+			for (int32 Index = Slot.Inputs.Num() - 1; Index >= 0 && FoundSlot == nullptr; --Index)
+			{
+				const FRecordedVerseInput& Input = Slot.Inputs[Index];
+				if (Input.Action.Get() == Action && (!bMatchEvent || EnumHasAnyFlags(Accepted.TriggerEventMask, Input.TriggerEvent)))
+				{
+					FoundSlot = &Slot;
+					FoundIndex = Index;
+					FoundFrame = Frame;
+				}
+			}
+			if (FoundSlot != nullptr)
+			{
+				break;
+			}
+		}
+	}
+	if (FoundSlot == nullptr)
+	{
+		return false;
+	}
+
+	/** A rejection drops the record: the server raised nothing for it, so a replay raises nothing either, and the rewound state undoes what the owner predicted with it. */
+	if (bRejected)
+	{
+		FoundSlot->Inputs.RemoveAt(FoundIndex);
+		OutPatchedFrame = FoundFrame;
+		return true;
+	}
+	FRecordedVerseInput* Found = &FoundSlot->Inputs[FoundIndex];
+
+	/** The server's one event replaces the recorded one as its value does; a mask of several leaves the event alone. */
+	const uint8 EventBits = static_cast<uint8>(Accepted.TriggerEventMask);
+	const ETriggerEvent NewEvent = (EventBits != 0 && FMath::IsPowerOfTwo(EventBits)) ? Accepted.TriggerEventMask : Found->TriggerEvent;
+	if (Found->Value.Equals(Value, UE_KINDA_SMALL_NUMBER) && Found->TriggerEvent == NewEvent)
+	{
+		return false;
+	}
+	Found->Value = Value;
+	Found->TriggerEvent = NewEvent;
+	OutPatchedFrame = FoundFrame;
+	return true;
+}
+
 #if WITH_CHAOS_VISUAL_DEBUGGER
 void UCadenceSceneGraphSubsystem::ForEachRecordedVerseInputForVD(const APlayerController& PC, uint64 LocalFrame, TFunctionRef<void(const UInputAction* Action, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime)> Visit) const
 {
@@ -403,10 +537,138 @@ void UCadenceSceneGraphSubsystem::Tick(float DeltaTime)
 	}
 }
 
+void UCadenceSceneGraphSubsystem::RefreshSubscribedDrivers(UWorld& World)
+{
+	if (World.GetNetMode() != NM_Client)
+	{
+		return;
+	}
+	/** Handler removals have no Predicts notification yet, so a gather also runs every so often; sooner while a player's events are not known to Predicts, whose first handler no listener would hear. */
+	constexpr uint64 RefreshFrames = 60;
+	constexpr uint64 PendingRefreshFrames = 4;
+	const uint64 Interval = bDriverContextsPending ? PendingRefreshFrames : RefreshFrames;
+	bool bRefresh = bSubscribedDriversDirty || LastDriverGatherFrame == TNumericLimits<uint64>::Max() || GFrameCounter - LastDriverGatherFrame >= Interval;
+	if (!bRefresh)
+	{
+		int32 NumPlayers = 0;
+		if (const AGameStateBase* GameState = World.GetGameState())
+		{
+			for (const APlayerState* Player : GameState->PlayerArray)
+			{
+				if (Player != nullptr)
+				{
+					++NumPlayers;
+					bRefresh |= !GatheredPlayers.Contains(Player);
+				}
+			}
+		}
+		bRefresh |= NumPlayers != GatheredPlayers.Num();
+	}
+	if (bRefresh)
+	{
+		GatherSubscribedDrivers(World);
+	}
+}
+
+void UCadenceSceneGraphSubsystem::GatherSubscribedDrivers(UWorld& World)
+{
+	SubscribedDrivers.Reset();
+	GatheredPlayers.Reset();
+	bSubscribedDriversDirty = false;
+	bDriverContextsPending = false;
+	LastDriverGatherFrame = GFrameCounter;
+	const AGameStateBase* GameState = World.GetNetMode() == NM_Client ? World.GetGameState() : nullptr;
+	if (GameState == nullptr)
+	{
+		return;
+	}
+
+	/** Every player's input_events live on its PlayerState's input component on every client; each of the five events is a Predicts context whose registered functions name the handler's object. */
+	IVersePredictsModule& Predicts = VersePredicts();
+	for (const APlayerState* Player : GameState->PlayerArray)
+	{
+		if (Player == nullptr)
+		{
+			continue;
+		}
+		GatheredPlayers.Add(Player);
+		const UVerseReplicatedInputDataComponent* PlayerInput = Player->FindComponentByClass<UVerseReplicatedInputDataComponent>();
+		if (PlayerInput == nullptr)
+		{
+			continue;
+		}
+		ForEachObjectWithOuter(PlayerInput, [this, &Predicts, Player](UObject* Object)
+		{
+			const UVerseInputEventsBase* Events = Cast<UVerseInputEventsBase>(Object);
+			if (!IsValid(Events))
+			{
+				return;
+			}
+			const verse::subscribable_event_intrnl* EventObjects[] = { Events->GetActivationTriggeredEvent(), Events->GetActivationCanceledEvent(), Events->GetDetectionBeginEvent(), Events->GetDetectionOngoingEvent(), Events->GetDetectionEndEvent() };
+			for (const verse::subscribable_event_intrnl* Event : EventObjects)
+			{
+				FVersePredictsNode Node;
+				const FVersePredictsID Context = Event != nullptr ? Predicts.ObjectIdOf(Event, &Node) : FVersePredictsID();
+				if (!Context.IsValid() || !Node.IsClient())
+				{
+					bDriverContextsPending |= Event != nullptr;
+					continue;
+				}
+				ListenForDriverHandlers(Event);
+				Predicts.ClientForEachPredictsFuncInContext(Node, Context, [this, Player](FVersePredictsFunction& Function)
+				{
+					if (verse::entity* Entity = UE::CadenceSceneGraph::Private::EntityOwning(Function.GetSelfObject()))
+					{
+						SubscribedDrivers.FindOrAdd(Entity).AddUnique(Player);
+					}
+				});
+			}
+		}, EGetObjectsFlags::None);
+	}
+}
+
+void UCadenceSceneGraphSubsystem::ListenForDriverHandlers(const UObject* Context)
+{
+	if (Context == nullptr || DriverRegistrationListeners.Contains(Context))
+	{
+		return;
+	}
+	const FDelegateHandle Handle = VersePredicts().ClientAddPredictsFuncRegistrationListener(const_cast<UObject*>(Context), FClientOnPredictsFuncRegistered::CreateUObject(this, &UCadenceSceneGraphSubsystem::OnDriverHandlerRegistered));
+	DriverRegistrationListeners.Add(Context, Handle);
+}
+
+void UCadenceSceneGraphSubsystem::OnDriverHandlerRegistered(const FPredictsFuncRegistration&)
+{
+	bSubscribedDriversDirty = true;
+}
+
+void UCadenceSceneGraphSubsystem::GetSubscribedDrivers(const verse::entity* Entity, TArray<const APlayerState*>& OutPlayers) const
+{
+	const TArray<TWeakObjectPtr<const APlayerState>>* Drivers = Entity != nullptr ? SubscribedDrivers.Find(const_cast<verse::entity*>(Entity)) : nullptr;
+	if (Drivers == nullptr)
+	{
+		return;
+	}
+	for (const TWeakObjectPtr<const APlayerState>& Driver : *Drivers)
+	{
+		if (const APlayerState* Player = Driver.Get())
+		{
+			OutPlayers.AddUnique(Player);
+		}
+	}
+}
+
 void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates)
 {
-	/** Possessed entities: moved by their player's predicted input, which the source names so a resim re-fires it. */
+	/** Entities a player's input drives through a <predicts> handler: tracked so a resim rewinds them and re-fires that player's input. */
 	TSet<verse::transform_component*> Offered;
+	RefreshSubscribedDrivers(World);
+	for (const TPair<TObjectKey<verse::entity>, TArray<TWeakObjectPtr<const APlayerState>>>& Pair : SubscribedDrivers)
+	{
+		UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Pair.Key.ResolveObjectPtr(), Offered, OutCandidates);
+	}
+
+	/** Possessed entities: moved by their player's predicted input, which the source names so a resim re-fires it. */
 	TArray<UObject*> Possessables;
 	GetObjectsOfClass(verse::possessable_component::StaticClass(), Possessables);
 	for (UObject* Object : Possessables)

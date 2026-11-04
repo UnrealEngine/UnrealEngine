@@ -604,6 +604,9 @@ void ACadenceClientManager::ServerReceiveCadenceInput_Implementation(int32 Sourc
 		}
 		ServerReceiveInputWindow(PC, SourcePlayerId, InputAction, Window.Entries);
 	}
+
+	/** The batch is read whole first, so one forward carries every action it changed. */
+	UCadenceInputSubsystem::ForwardAcceptedInput(PC, SourcePlayerId);
 }
 
 void ACadenceClientManager::ServerReceiveInputWindow(APlayerController* PC, int32 SourcePlayerId, const UInputAction* Action, const TArray<FCadenceNetInputEntry>& Entries)

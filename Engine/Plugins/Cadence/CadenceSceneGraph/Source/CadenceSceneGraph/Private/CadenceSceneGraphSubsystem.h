@@ -5,6 +5,7 @@
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Delegates/IDelegateInstance.h"
 #include "InputTriggers.h"
 #include "Math/NumericLimits.h"
@@ -24,21 +25,16 @@ class UInputAction;
 class UVerseReplicatedInputDataComponent;
 enum class ECadenceReplayInput : uint8;
 struct FCadenceInputEntry;
+struct FPredictsFuncRegistration;
 struct FTickFunction;
+namespace verse { class entity; }
 
 namespace verse
 {
 	class transform_component;
 }
 
-/**
- * Tracking provider for every SceneGraph entity a player possesses,
- * on the server (so its transform is frame-stamped) and on clients (so it is captured,
- * compared and rewound), and on clients for every entity transform predicted Verse code reads
- * or writes, with the transforms its global follows, parent or origin.
- * Kinematic entities only: an entity whose body Chaos simulates is rewound by the physics resim.
- * Polled, because a client learns of possession only through the replicated possessable Agent.
- */
+/** Tracking provider for every SceneGraph entity a player drives, through the <predicts> handlers it subscribes to the player's input_events or through possession, on the server (so its transform is frame-stamped) and on clients (so it is captured, compared and rewound), and on clients for every entity transform predicted Verse code reads or writes, with the transforms its global follows, parent or origin. Kinematic entities only: an entity whose body Chaos simulates is rewound by the physics resim. Polled, because a client learns of a subscription from a Predicts payload and of possession from the replicated possessable Agent. */
 UCLASS()
 class UCadenceSceneGraphSubsystem : public UTickableWorldSubsystem, public ICadenceTrackingProvider
 {
@@ -57,6 +53,9 @@ public:
 	virtual void GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates) override;
 	virtual void TrackPredictedState_GameThread(UObject& Object) override;
 	//~ End interface
+
+	/** Clients: the players whose input_events carry a <predicts> handler bound to Entity or one of its components, as of the last gather, appended to OutPlayers each once. */
+	void GetSubscribedDrivers(const verse::entity* Entity, TArray<const APlayerState*>& OutPlayers) const;
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	/**
@@ -79,6 +78,27 @@ private:
 	/** Owning client without UCadencePlayerInput: the local player's executed Verse inputs are kept per frame for a resim to re-raise. */
 	void RecordClientVerseInput(UVerseReplicatedInputDataComponent& Component, const UInputAction* Action, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime);
 	void ReplayClientVerseInput(const APlayerController& PC, uint64 LocalFrame, ECadenceReplayInput Mode);
+
+	/** Owning client: the server accepted another level than the local player executed for Action near LocalFrame, or rejected it; the record with the server's event within a frame of it takes the accepted value, or is cancelled, so a replay re-raises it. */
+	bool PatchClientVerseInput(const APlayerController& PC, uint64 LocalFrame, const UInputAction* Action, const FCadenceInputEntry& Accepted, bool bRejected, uint64& OutPatchedFrame);
+
+	/** Clients: runs GatherSubscribedDrivers when a player came or went, a handler registration arrived, a player's events are not yet known to Predicts, or the refresh interval passed. */
+	void RefreshSubscribedDrivers(UWorld& World);
+
+	/** Clients: rebuilds SubscribedDrivers from the <predicts> handlers Predicts holds on every player's input_events in World, listening on each events context for the next registration. */
+	void GatherSubscribedDrivers(UWorld& World);
+	void ListenForDriverHandlers(const UObject* Context);
+	void OnDriverHandlerRegistered(const FPredictsFuncRegistration& Registration);
+
+	/** Per entity, the players whose input_events a <predicts> handler on the entity subscribes to; rebuilt by a gather, empty on the server. */
+	TMap<TObjectKey<verse::entity>, TArray<TWeakObjectPtr<const APlayerState>>> SubscribedDrivers;
+
+	/** The players the last gather walked, the Predicts contexts it listens on, the frame it ran, whether a registration asked for another, and whether a player's events were not known to Predicts yet. */
+	TSet<TWeakObjectPtr<const APlayerState>> GatheredPlayers;
+	TMap<TWeakObjectPtr<const UObject>, FDelegateHandle> DriverRegistrationListeners;
+	uint64 LastDriverGatherFrame = TNumericLimits<uint64>::Max();
+	bool bSubscribedDriversDirty = true;
+	bool bDriverContextsPending = false;
 
 	/** The cache this provider is registered with. */
 	TWeakObjectPtr<UCadenceStateCacheSubsystem> RegisteredWith;

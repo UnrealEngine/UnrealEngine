@@ -22,6 +22,9 @@ namespace UE::CadenceSceneGraph
 	/** The APlayerState of the player possessing Possessable's entity on this machine, or null when no player possesses it (or its player state has not replicated yet). */
 	const APlayerState* ResolvePossessingPlayer(const verse::possessable_component* Possessable);
 
+	/** The players driving Entity, appended to OutPlayers each once: those whose input_events its <predicts> handlers subscribe to (clients, as of the last gather) and the one possessing it through Possessable. */
+	void ResolveDrivingPlayers(const verse::entity* Entity, const verse::possessable_component* Possessable, TArray<const APlayerState*>& OutPlayers);
+
 	/**
 	 * Offers the state cache the predicted state Owner stands for:
 	 * for an entity, or any object outered to one, the entity's transform.
@@ -194,6 +197,12 @@ public:
 	virtual const APlayerState* GetDrivingPlayer_GameThread() const override
 	{
 		return UE::CadenceSceneGraph::ResolvePossessingPlayer(FindPossessable());
+	}
+
+	virtual void GetDrivingPlayers_GameThread(TArray<const APlayerState*>& OutPlayers) const override
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		UE::CadenceSceneGraph::ResolveDrivingPlayers(TransformComponent ? TransformComponent->GetEntity() : nullptr, FindPossessable(), OutPlayers);
 	}
 
 	const verse::possessable_component* FindPossessable() const

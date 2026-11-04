@@ -140,6 +140,58 @@ bool FCadenceInputSanitizeCumulativeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** cadence.Input.ActionMaxMagnitude bounds the named action in place of the global bound, for the whole entry and for the Verse flow's single value alike. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceInputSanitizePerActionTest, "Cadence.Input.SanitizePerAction",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FCadenceInputSanitizePerActionTest::RunTest(const FString& Parameters)
+{
+	IConsoleVariable* PerAction = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.Input.ActionMaxMagnitude"));
+	IConsoleVariable* MaxAxis = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.Input.MaxAxisMagnitude"));
+	if (PerAction == nullptr || MaxAxis == nullptr)
+	{
+		AddError(TEXT("cadence.Input.ActionMaxMagnitude and MaxAxisMagnitude exist"));
+		return false;
+	}
+	const EConsoleVariableFlags PerActionPriority = (EConsoleVariableFlags)(PerAction->GetFlags() & ECVF_SetByMask);
+	const EConsoleVariableFlags MaxAxisPriority = (EConsoleVariableFlags)(MaxAxis->GetFlags() & ECVF_SetByMask);
+	const FString SavedPerAction = PerAction->GetString();
+	const float SavedMaxAxis = MaxAxis->GetFloat();
+	ON_SCOPE_EXIT
+	{
+		PerAction->Set(*SavedPerAction, PerActionPriority);
+		MaxAxis->Set(SavedMaxAxis, MaxAxisPriority);
+	};
+	PerAction->Set(TEXT("IA_CadenceTestBounded:0.5, IA_CadenceTestOther:3"), PerActionPriority);
+	MaxAxis->Set(1000.0f, MaxAxisPriority);
+
+	UInputAction* Bounded = NewObject<UInputAction>(GetTransientPackage(), TEXT("IA_CadenceTestBounded"));
+	UInputAction* Unlisted = NewObject<UInputAction>(GetTransientPackage(), TEXT("IA_CadenceTestUnlisted"));
+	Bounded->ValueType = EInputActionValueType::Axis2D;
+	Unlisted->ValueType = EInputActionValueType::Axis2D;
+
+	auto Sanitize = [](const UInputAction& Action, const FVector& Value)
+	{
+		FCadenceNetInputEntry Entry;
+		Entry.Value = Value;
+		UCadenceInputSubsystem::SanitizeReceivedInput(Action, Entry);
+		return Entry.Value;
+	};
+	TestEqual(TEXT("a listed action is bounded to its own magnitude"), Sanitize(*Bounded, FVector(2.0, -0.2, 0.0)), FVector(0.5, -0.2, 0.0));
+	TestEqual(TEXT("an unlisted action keeps the global bound"), Sanitize(*Unlisted, FVector(2.0, -0.2, 0.0)), FVector(2.0, -0.2, 0.0));
+
+	FVector Single(3.0, 0.0, 0.0);
+	uint8 Mask = 0xFF;
+	float Processed = 0.5f;
+	float Triggered = 2.0f;
+	TestTrue(TEXT("the single-value sanitiser accepts a finite entry"), UCadenceInputSubsystem::SanitizeClientInput(*Bounded, Single, Mask, Processed, Triggered));
+	TestEqual(TEXT("and bounds it to the action's magnitude"), Single, FVector(0.5, 0.0, 0.0));
+	TestTrue(TEXT("and caps the triggered time at the processed time"), Triggered <= Processed);
+	FVector NotFinite(FMath::Sqrt(-1.0), 0.0, 0.0);
+	TestFalse(TEXT("and rejects a non-finite value"), UCadenceInputSubsystem::SanitizeClientInput(*Bounded, NotFinite, Mask, Processed, Triggered));
+	return true;
+}
+
 /** cadence.Input.CumulativeActions from an ini lands before the change callback is attached; the later sink call sees it. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceInputCumulativeActionsFromIniTest, "Cadence.Input.CumulativeActionsFromIni",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)

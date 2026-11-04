@@ -1173,6 +1173,28 @@ void UCadenceInputReplicationComponent::Server_ForwardOwnerInput(const UInputAct
 	Server_QueueSimulatedProxyInput(InputAction, Input.InputValue, Input.TriggerEvent, Input.ElapsedTime, Input.ServerFrame, Input.ServerFrameFraction);
 }
 
+void UCadenceInputReplicationComponent::Server_PatchOwnerInput(const UInputAction* InputAction, const FVerseReplicatedInputEntry& Input)
+{
+	/** A client calling this would run the client RPC on itself: only the authority corrects the owner. */
+	const AActor* MyOwner = GetOwner();
+	if (IsValid(InputAction) && MyOwner != nullptr && MyOwner->HasAuthority() && GetNetMode() != NM_Standalone)
+	{
+		ClientReceiveOwnerInputPatch(InputAction, Input);
+	}
+}
+
+void UCadenceInputReplicationComponent::ClientReceiveOwnerInputPatch_Implementation(const UInputAction* InputAction, const FVerseReplicatedInputEntry& Input)
+{
+	/** The owning client's record is the one patched; a listen host's own input was never scheduled. */
+	const APlayerState* PlayerState = GetOwningPlayerState();
+	ICadenceInputScheduler* Scheduler = CadenceInputReplication_Internal::FindInputScheduler(GetWorld());
+	if (Scheduler == nullptr || PlayerState == nullptr || InputAction == nullptr || !IsOwnedByLocalPlayer())
+	{
+		return;
+	}
+	Scheduler->PatchOwnerInput(*PlayerState, *InputAction, Input);
+}
+
 bool UCadenceInputReplicationComponent::HasInputLocallyAvailable() const
 {
 	return GetNetMode() != NM_DedicatedServer && GetOwningPlayerController() != nullptr;
