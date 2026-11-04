@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WasmApplication.h"
+#include "WasmGamepad.h"
 #include "Features/IModularFeatures.h"
 #include "GenericPlatform/GenericWindowDefinition.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
@@ -52,6 +53,17 @@ EM_JS(void, WasmApplication_SetPointerCapture, (int Enable), {
 	} else if (document.pointerLockElement) {
 		document.exitPointerLock();
 	}
+});
+
+/**
+ * Main thread: the canvas keeps its touches. Touch callbacks proxied to the game thread cannot cancel the browser's own
+ * handling, so without this a tap is also sent as mouse events after the touch ones (touch-action only stops scrolling and zooming).
+ */
+EM_JS(void, WasmApplication_HoldCanvasTouches, (), {
+	var Canvas = (typeof Module !== "undefined" && Module["canvas"]) ? Module["canvas"] : null;
+	if (!Canvas) { return; }
+	var Hold = function(E) { if (E.cancelable) { E.preventDefault(); } };
+	["touchstart", "touchmove", "touchend", "touchcancel"].forEach(function(Type) { Canvas.addEventListener(Type, Hold, { passive: false }); });
 });
 
 namespace
@@ -318,6 +330,8 @@ FWasmApplication::FWasmApplication()
 		emscripten_set_resize_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnResize, GameThread) };
 	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: callback registration results %d %d %d %d %d %d %d %d %d, touch %d %d %d %d, resize %d (0 = success)"),
 		Results[0], Results[1], Results[2], Results[3], Results[4], Results[5], Results[6], Results[7], Results[8], Results[9], Results[10], Results[11], Results[12], Results[13]);
+	emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+		[](void*) { WasmApplication_HoldCanvasTouches(); }, nullptr);
 	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: keyboard, mouse and wheel callbacks on the game thread (canvas scale %.2f)"), GCanvasScale);
 }
 
@@ -474,6 +488,10 @@ void FWasmApplication::HandleResize(const TSharedPtr<FGenericWindow>& Window)
 void FWasmApplication::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
 	GenericApplication::SetMessageHandler(InMessageHandler);
+	if (Gamepad.IsValid())
+	{
+		Gamepad->SetMessageHandler(InMessageHandler);
+	}
 	for (const TSharedPtr<IInputDevice>& Device : ExternalInputDevices)
 	{
 		Device->SetMessageHandler(InMessageHandler);
@@ -485,6 +503,7 @@ void FWasmApplication::PollGameDeviceState(const float TimeDelta)
 	if (!bHasLoadedInputPlugins)
 	{
 		bHasLoadedInputPlugins = true;
+		Gamepad = MakeShared<FWasmGamepad>(MessageHandler);
 		for (IInputDeviceModule* Module : IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName()))
 		{
 			TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
@@ -495,6 +514,8 @@ void FWasmApplication::PollGameDeviceState(const float TimeDelta)
 		}
 		UE_LOG(LogWasmInput, Display, TEXT("Wasm application: %d external input devices"), ExternalInputDevices.Num());
 	}
+	Gamepad->Tick(TimeDelta);
+	Gamepad->SendControllerEvents();
 	for (const TSharedPtr<IInputDevice>& Device : ExternalInputDevices)
 	{
 		Device->Tick(TimeDelta);
@@ -504,6 +525,10 @@ void FWasmApplication::PollGameDeviceState(const float TimeDelta)
 
 bool FWasmApplication::IsGamepadAttached() const
 {
+	if (Gamepad.IsValid() && Gamepad->IsGamepadAttached())
+	{
+		return true;
+	}
 	for (const TSharedPtr<IInputDevice>& Device : ExternalInputDevices)
 	{
 		if (Device->IsGamepadAttached())
