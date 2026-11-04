@@ -1028,7 +1028,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 
 	if (bRequiresRHIClear)
 	{
-		ClearDebugAux(GraphBuilder, ViewFamily, SceneTextures.DebugAux);
+		ClearDebugAux(GraphBuilder, ViewFamily, SceneTextures.DebugAux, SceneTextures.QuadOverdrawBuffer);
 
 		if (ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.StationaryLightOverlap)
 		{

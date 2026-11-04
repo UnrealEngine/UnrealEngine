@@ -158,6 +158,7 @@ void FGenericDataDrivenShaderPlatformInfo::SetDefaultValues()
 	bSupportsTypedBufferSRVs = true;
 	bSupportsManualVertexFetch = true;
 	bSupportsVolumeTextureAtomics = true;
+	bSupportsTextureAtomics = true;
 	bSupportsClipDistance = true;
 	bSupportsShaderPipelines = true;
 	MaxSamplers = 16;
@@ -303,6 +304,9 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsDescriptorRange);
 	GET_SECTION_STATIC_SHADER_BINDING_LAYOUT_SUPPORT_HELPER(StaticShaderBindingLayoutSupport);
 	GET_SECTION_BOOL_HELPER(bSupportsVolumeTextureAtomics);
+	// Read without adding it to the shader properties string, so the shader keys of every platform stay as they are; the
+	// shaders that depend on it (the quad overdraw debug views) put it in their compile environment
+	Info.bSupportsTextureAtomics = GetSectionBool(Section, "bSupportsTextureAtomics", Info.bSupportsTextureAtomics);
 	GET_SECTION_BOOL_HELPER(bSupportsROV);
 	GET_SECTION_BOOL_HELPER(bSupportsOIT);
 	GET_SECTION_SUPPORT_HELPER(bSupportsRealTypes);

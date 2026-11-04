@@ -320,6 +320,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileRenderPassParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BentNormalAOTexture)
 	SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
 	RDG_TEXTURE_ACCESS(ColorGradingLUT, ERHIAccess::SRVGraphics)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileQuadOverdrawUniformParameters, MobileQuadOverdraw) // the debug view pass only
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -1386,7 +1387,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	if (bRendererOutputFinalSceneColor)
 	{
-		ClearDebugAux(GraphBuilder, ViewFamily, SceneTextures.DebugAux);
+		ClearDebugAux(GraphBuilder, ViewFamily, SceneTextures.DebugAux, SceneTextures.QuadOverdrawBuffer);
 
 		if (bUseVirtualTexturing)
 		{
@@ -3269,6 +3270,7 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 	PassParameters->LocalFogVolumeTileDataBuffer = BasePassParameters.LocalFogVolumeTileDataBuffer;
 	PassParameters->HalfResLocalFogVolumeViewSRV = BasePassParameters.HalfResLocalFogVolumeViewSRV;
 	PassParameters->HalfResLocalFogVolumeDepthSRV = BasePassParameters.HalfResLocalFogVolumeDepthSRV;
+	PassParameters->MobileQuadOverdraw = CreateMobileQuadOverdrawUniformBuffer(GraphBuilder, View);
 	// Shader-complexity output is additive over black; folding the clear into the load action avoids
 	// an extra render-pass scope on tile GPUs.
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, SceneColorResolveTexture, ERenderTargetLoadAction::EClear);
@@ -3292,10 +3294,12 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 		}
 	}
 
+	// FDebugViewModeInterface::SetDrawRenderState gives opaque materials a depth-writing state in most debug view modes (the
+	// default opaque state, the complexity and quad modes), which a read-only depth attachment does not allow
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 		SceneTextures.Depth.Target,
 		ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad,
-		FExclusiveDepthStencil::DepthRead_StencilRead);
+		FExclusiveDepthStencil::DepthWrite_StencilRead);
 	PassParameters->RenderTargets.MultiViewCount = BasePassParameters.RenderTargets.MultiViewCount;
 
 	BuildMeshRenderingCommands(
