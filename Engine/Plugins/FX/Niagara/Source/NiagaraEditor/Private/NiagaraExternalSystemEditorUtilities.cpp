@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraExternalSystemEditorUtilities.h"
+#include "AssetOperations/NiagaraSystemAssetOperations.h"
+#include "NiagaraCommon.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessEmitterData.h"
 #include "NiagaraSystemEditorData.h"
@@ -27,6 +29,7 @@
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
 #include "ViewModels/Stack/NiagaraStackRoot.h"
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
+#include "ViewModels/Stack/NiagaraStackSimulationStageGroup.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 
 #include "NiagaraNodeOutput.h"
@@ -34,6 +37,7 @@
 #include "EdGraphSchema_Niagara.h"
 
 #include "NiagaraEmitter.h"
+#include "NiagaraSimulationStageBase.h"
 
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonObjectConverter.h"
@@ -131,6 +135,65 @@ namespace
 		return UNiagaraExternalEditUtilities::GetPropertyProvider().GetObjectProperties(Object, PropertyNames);
 	}
 
+	// Resolves an enum entry's value from the name and display name a caller supplied, unset when nothing matches.
+	// Matches on index rather than value, because an entry's value is free to be INDEX_NONE itself.
+	static TOptional<int64> ResolveEnumValue(const UEnum& Enum, FName EnumName, const FText& DisplayName)
+	{
+		// The trailing entry is the generated _MAX sentinel. It is a real name that a lookup will match, so both paths below have to exclude it rather than only the one that walks entries.
+		const int32 NumAddressableEntries = Enum.NumEnums() - 1;
+		if (!EnumName.IsNone())
+		{
+			int32 Index = Enum.GetIndexByName(EnumName);
+			if (Index == INDEX_NONE)
+			{
+				Index = Enum.GetIndexByName(*Enum.GenerateFullEnumName(*EnumName.ToString()));
+			}
+			if (Index >= 0 && Index < NumAddressableEntries)
+			{
+				return Enum.GetValueByIndex(Index);
+			}
+		}
+		if (!DisplayName.IsEmpty())
+		{
+			for (int32 Index = 0; Index < NumAddressableEntries; ++Index)
+			{
+				if (Enum.GetDisplayNameTextByIndex(Index).EqualTo(DisplayName))
+				{
+					return Enum.GetValueByIndex(Index);
+				}
+			}
+		}
+		return TOptional<int64>();
+	}
+
+	// Visits the entries of an enum a caller can address, excluding the generated _MAX sentinel as ResolveEnumValue does
+	static void ForEachAddressableEnumEntry(const UEnum& Enum, TFunctionRef<void(FName, const FText&)> Func)
+	{
+		const int32 NumAddressableEntries = Enum.NumEnums() - 1;
+		for (int32 Index = 0; Index < NumAddressableEntries; ++Index)
+		{
+			Func(Enum.GetNameByIndex(Index), Enum.GetDisplayNameTextByIndex(Index));
+		}
+	}
+
+	// Lists an enum's addressable entries as "Display (AuthoredName)" so a failed lookup can say what is valid
+	static FString DescribeEnumEntries(const UEnum& Enum)
+	{
+		TStringBuilder<512> Builder;
+		ForEachAddressableEnumEntry(
+			Enum,
+			[&Builder](FName Name, const FText& DisplayName)
+			{
+				if (Builder.Len() > 0)
+				{
+					Builder << TEXT(", ");
+				}
+				Builder << DisplayName.ToString() << TEXT(" (") << Name.ToString() << TEXT(")");
+			}
+		);
+		return Builder.ToString();
+	}
+
 	/// Converts a stack item reference to a readable path for error messages
 	/// Example: "System(MySystem) / Emitter(Smoke) / Module(SpawnRate) / Input(Count)"
 	static FString GetStackItemPath(const FNiagaraExt_StackItemReference& Ref)
@@ -162,6 +225,11 @@ namespace
 		if (Ref.ScriptName != NAME_None)
 		{
 			AppendPart(*FString::Printf(TEXT("Script(%s)"), *Ref.ScriptName.ToString()));
+		}
+
+		if (Ref.SimulationStage != nullptr)
+		{
+			AppendPart(*FString::Printf(TEXT("SimulationStage(%s)"), *Ref.SimulationStage->SimulationStageName.ToString()));
 		}
 
 		if (Ref.ModuleName != NAME_None)
@@ -276,15 +344,35 @@ namespace
 				FText::FromName(Handle.GetName())));
 			return false;
 		}
+
+		// Get then set echoes the current name back, which may predate the reserved-name rule.
+		FString NameStr;
+		const bool bRename = JsonObject->TryGetStringField(TEXT("Name"), NameStr) && !NameStr.Equals(Handle.GetName().ToString(), ESearchCase::CaseSensitive);
+		FText NameError;
+		if (bRename && !UE::Niagara::AssetOperations::ValidateEmitterNameString(NameStr, NameError))
+		{
+			OutErrors.Add(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "Emitter_Property_InvalidName", "Cannot rename emitter '{0}': {1}"), FText::FromName(Handle.GetName()), NameError));
+			return false;
+		}
+
+		// Nothing above here has mutated anything, so a payload that fails to parse leaves running instances alone.
+		// From this point a write is going to be attempted, so queue the reinit.
+		const FScopedTransaction Transaction(LOCTEXT("ExternalSetEmitterData", "External System Set Emitter Data"));
+		System->Modify();
+		if (UNiagaraEmitter* EmitterObject = Handle.GetInstance().Emitter)
+		{
+			EmitterObject->Modify();
+		}
+
+		FNiagaraSystemUpdateContext UpdateContext;
+		UpdateContext.Add(System, /*bReInit*/ true);
+
 		bool bSuccess = true;
 
-		if (JsonObject->HasField(TEXT("Name")))
+		if (bRename)
 		{
-			FString NameStr;
-			if (JsonObject->TryGetStringField(TEXT("Name"), NameStr))
-			{
-				Handle.SetName(FName(*NameStr), *System);
-			}
+			// Through the operation, not the handle, so open views hear about the rename.
+			UE::Niagara::AssetOperations::RenameEmitter(*System, Handle.GetId(), FName(*NameStr), /*bShouldTransact=*/false);
 		}
 
 		if (JsonObject->HasField(TEXT("bIsEnabled")))
@@ -805,6 +893,7 @@ void FNiagaraExt_StackItemReference::SetEmitter(FNiagaraEmitterHandle* Emitter)
 void FNiagaraExt_StackItemReference::SetEmitter(FName InEmitterName)
 {
 	EmitterName = InEmitterName;
+	SimulationStage = nullptr;
 	CachedScript = nullptr;
 	CachedModule = nullptr;
 	CachedInput = nullptr;
@@ -815,6 +904,8 @@ void FNiagaraExt_StackItemReference::SetScript(UNiagaraStackScriptItemGroup* Scr
 	check(Script);
 	CachedScript = Script;
 	NameFromScriptUsage(Script->GetScriptUsage(), ScriptName);
+	const UNiagaraStackSimulationStageGroup* StageGroup = Cast<UNiagaraStackSimulationStageGroup>(Script);
+	SimulationStage = StageGroup ? StageGroup->GetSimulationStage() : nullptr;
 	CachedModule = nullptr;
 	CachedInput = nullptr;
 }
@@ -822,6 +913,7 @@ void FNiagaraExt_StackItemReference::SetScript(UNiagaraStackScriptItemGroup* Scr
 void FNiagaraExt_StackItemReference::SetScript(FName InScriptName)
 {
 	ScriptName = InScriptName;
+	SimulationStage = nullptr;
 	CachedScript = nullptr;
 	CachedModule = nullptr;
 	CachedInput = nullptr;
@@ -933,16 +1025,48 @@ UNiagaraStackScriptItemGroup* FNiagaraExt_StackItemReference::GetScript(FNiagara
 	}
 	CachedScript = nullptr;
 
-	if (ScriptName != NAME_None)
+	if (ScriptName != NAME_None || SimulationStage != nullptr)
 	{
-		ENiagaraScriptUsage Usage;
-		if (!ScriptUsageFromName(ScriptName, Usage))
+		ENiagaraScriptUsage Usage = ENiagaraScriptUsage::ParticleSimulationStageScript;
+		if (ScriptName != NAME_None && !ScriptUsageFromName(ScriptName, Usage))
 		{
 			Context.Error(FText::Format(
 				NSLOCTEXT("NiagaraExternalEdit", "StackRef_Script_InvalidName", "Invalid script name '{0}' in stack reference: {1}. Must be a valid ENiagaraScriptUsage (e.g., SystemSpawnScript, EmitterSpawnScript, ParticleUpdateScript)."),
 				FText::FromName(ScriptName),
 				FText::FromString(GetStackItemPath(*this))));
 			return nullptr;
+		}
+
+		FGuid UsageId;
+		if (SimulationStage != nullptr)
+		{
+			if (Usage != ENiagaraScriptUsage::ParticleSimulationStageScript)
+			{
+				Context.Error(FText::Format(
+					NSLOCTEXT("NiagaraExternalEdit", "StackRef_Stage_ScriptMismatch", "Stack reference names script '{0}' and a simulation stage; leave the script name unset or use ParticleSimulationStageScript: {1}"),
+					FText::FromName(ScriptName),
+					FText::FromString(GetStackItemPath(*this)))
+				);
+				return nullptr;
+			}
+
+			FNiagaraEmitterHandle* Emitter = GetEmitter(Context);
+			if (Emitter == nullptr)
+			{
+				return nullptr;
+			}
+			const FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData();
+			if (EmitterData == nullptr || !EmitterData->GetSimulationStages().Contains(SimulationStage) || SimulationStage->Script == nullptr)
+			{
+				Context.Error(FText::Format(
+					NSLOCTEXT("NiagaraExternalEdit", "StackRef_Stage_NotInEmitter", "Simulation stage '{0}' is not a stage of emitter '{1}' in stack reference: {2}"),
+					FText::FromName(SimulationStage->SimulationStageName),
+					FText::FromName(EmitterName),
+					FText::FromString(GetStackItemPath(*this)))
+				);
+				return nullptr;
+			}
+			UsageId = SimulationStage->Script->GetUsageId();
 		}
 
 		// Check if this is an emitter script or system script
@@ -952,15 +1076,15 @@ UNiagaraStackScriptItemGroup* FNiagaraExt_StackItemReference::GetScript(FNiagara
 		if(ensure(SystemViewModel))
 		{
 			FNiagaraStackScriptItemGroupQuery ScriptGroupQuery = bIsEmitterScript ?
-				FNiagaraStackRootQuery::EmitterStackRootEntry(SystemViewModel.ToSharedRef(), EmitterName).FindScriptGroup(Usage, FGuid()) :
-				FNiagaraStackRootQuery::SystemStackRootEntry(SystemViewModel.ToSharedRef()).FindScriptGroup(Usage, FGuid());
+				FNiagaraStackRootQuery::EmitterStackRootEntry(SystemViewModel.ToSharedRef(), EmitterName).FindScriptGroup(Usage, UsageId) :
+				FNiagaraStackRootQuery::SystemStackRootEntry(SystemViewModel.ToSharedRef()).FindScriptGroup(Usage, UsageId);
 
 			CachedScript = ScriptGroupQuery.GetEntry();
 			if (!CachedScript.IsValid())
 			{
 				Context.Error(FText::Format(
 					NSLOCTEXT("NiagaraExternalEdit", "StackRef_Script_NotFound", "Script '{0}' not found in stack reference: {1}"),
-					FText::FromName(ScriptName),
+					FText::FromString(StaticEnum<ENiagaraScriptUsage>()->GetNameStringByValue((int64)Usage)),
 					FText::FromString(GetStackItemPath(*this))));
 			}
 		}
@@ -1296,6 +1420,19 @@ void UNiagaraExternalEditUtilities::GetStackInputSchema(const FNiagaraExt_StackI
 		//OutSchema.Category = TODO: Need to gather the category from the stack or asset data.
 		OutSchema.Name = Input->GetInputParameterHandle().GetName();
 		OutSchema.Type = Input->GetInputType();
+		if (const UEnum* Enum = OutSchema.Type.GetEnum())
+		{
+			OutSchema.EnumEntries.Reserve(FMath::Max(Enum->NumEnums() - 1, 0));
+			ForEachAddressableEnumEntry(
+				*Enum,
+				[&OutSchema](FName Name, const FText& DisplayName)
+				{
+					FNiagaraExt_EnumEntry& Entry = OutSchema.EnumEntries.AddDefaulted_GetRef();
+					Entry.Name = Name;
+					Entry.DisplayName = DisplayName;
+				}
+			);
+		}
 
 		TOptional<FNiagaraVariableMetaData> MetaData = Input->GetInputMetaData();
 		if (MetaData.IsSet())
@@ -2058,6 +2195,20 @@ void UNiagaraExternalEditUtilities::AddUserVariable(UNiagaraSystem* System, cons
 
 	if (!Variable.DefaultValue.IsValid())
 	{
+		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_NoDefault", "Cannot add user variable '{0}': it has no default value."), FText::FromName(Variable.Name)));
+		return;
+	}
+
+	if (Variable.Name.IsNone())
+	{
+		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_NoName", "Cannot add a user variable without a name."));
+		return;
+	}
+
+	// An unresolved type reports a size of zero, which leaves an unreadable parameter in the exposed parameter store.
+	if (!Variable.Type.IsValid())
+	{
+		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_InvalidType", "Cannot add user variable '{0}': its type did not resolve to a script struct, class or enum."), FText::FromName(Variable.Name)));
 		return;
 	}
 
@@ -2127,6 +2278,13 @@ void UNiagaraExternalEditUtilities::AddEmitter(UNiagaraEmitter* TemplateEmitter,
 			NSLOCTEXT("NiagaraExternalEdit", "Emitter_Add_TemplateNull", "Cannot add emitter '{0}' to system '{1}': template emitter is null."),
 			FText::FromName(EmitterName),
 			FText::FromString(System->GetName())));
+		return;
+	}
+
+	FText NameError;
+	if (!UE::Niagara::AssetOperations::ValidateEmitterName(EmitterName, NameError))
+	{
+		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "Emitter_Add_InvalidName", "Cannot add emitter '{0}' to system '{1}': {2}"), FText::FromName(EmitterName), FText::FromString(System->GetName()), NameError));
 		return;
 	}
 
@@ -2363,7 +2521,7 @@ void UNiagaraExternalEditUtilities::AddModule(const FNiagaraExt_StackItemReferen
 
 		FNiagaraStackGraphUtilities::FAddScriptModuleToStackArgs Args(ModuleAsset, *TargetOutputNode);
 		Args.TargetIndex = TargetIndex;
-		Args.VersionGuid = ModuleAsset->GetLatestScriptData()->Version.VersionGuid;//TODO: allow old versions?
+		Args.VersionGuid = ModuleAsset->GetExposedVersion().VersionGuid;
 		if (UNiagaraNodeFunctionCall* Func = FNiagaraStackGraphUtilities::AddScriptModuleToStack(Args))
 		{
 			ScriptItem->RefreshChildren();
@@ -2998,13 +3156,37 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 	
 	if (const FNiagaraExt_StackInputData_Enum* EnumValue = GetPtr<FNiagaraExt_StackInputData_Enum>())
 	{
-		if(UEnum* Enum = EnumValue->Enum)
-		{			
-			int32 NewEnumValue = Enum->GetValueByName(EnumValue->EnumName);
-			TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FNiagaraInt32::StaticStruct());
-			FMemory::Memcpy(StructOnScope->GetStructMemory(), &NewEnumValue, sizeof(FNiagaraInt32));
-			Input->SetLocalValue(StructOnScope.ToSharedRef());
+		UEnum* Enum = EnumValue->Enum;
+		if (Enum == nullptr)
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "StackInput_Set_EnumMissing", "No enum type was supplied for input '{0}'. Stack reference: {1}"),
+				FText::FromName(Input->GetInputParameterHandle().GetName()),
+				FText::FromString(GetStackItemPath(StackInputRef)))
+			);
+			return;
 		}
+		
+		// Writing an unresolved value here would land INDEX_NONE in the input, which a static switch resolves to its default entry,
+		// so the caller would be told a write succeeded that had changed something else.
+		const TOptional<int64> ResolvedValue = ResolveEnumValue(*Enum, EnumValue->EnumName, EnumValue->DisplayName);
+		if (!ResolvedValue.IsSet())
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "StackInput_Set_EnumUnresolved", "Enum entry '{0}' was not found in '{1}' for input '{2}'. Entries of '{1}' are: {3}. Stack reference: {4}"),
+				FText::FromName(EnumValue->EnumName),
+				FText::FromString(Enum->GetName()),
+				FText::FromName(Input->GetInputParameterHandle().GetName()),
+				FText::FromString(DescribeEnumEntries(*Enum)),
+				FText::FromString(GetStackItemPath(StackInputRef)))
+			);
+			return;
+		}
+		
+		const int32 NewEnumValue = static_cast<int32>(ResolvedValue.GetValue());
+		TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FNiagaraInt32::StaticStruct());
+		FMemory::Memcpy(StructOnScope->GetStructMemory(), &NewEnumValue, sizeof(FNiagaraInt32));
+		Input->SetLocalValue(StructOnScope.ToSharedRef());
 	}
 	else if (const FNiagaraExt_StackInputData_Linked* LinkedValue = GetPtr<FNiagaraExt_StackInputData_Linked>())
 	{
@@ -3066,7 +3248,7 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 	else if(IsValid())
 	{
 		FNiagaraTypeDefinition IncommingTypeDef(const_cast<UScriptStruct*>(ScriptStruct.Get()), FNiagaraTypeDefinition::EAllowUnfriendlyStruct::Allow);//Ugh. Todo. Propagate constness into the NiagaraTypeDefinition Struct.
-		if (InputType != IncommingTypeDef)
+		if (!InputType.IsSameBaseDefinition(IncommingTypeDef))
 		{
 			//Allow int32 inputs for enums.
 			bool bAllowDifferentType = InputType.IsEnum() && IncommingTypeDef == FNiagaraTypeDefinition::GetIntDef();

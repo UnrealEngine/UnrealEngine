@@ -17,6 +17,7 @@ class UNiagaraStackScriptItemGroup;
 class UNiagaraStackRenderItemGroup;
 class UNiagaraStackEmitterSummaryGroup;
 class UNiagaraStackEmitterStatelessGroup;
+struct FVersionedNiagaraEmitter;
 
 UCLASS(MinimalAPI)
 class UNiagaraStackRoot : public UNiagaraStackEntry
@@ -41,6 +42,7 @@ protected:
 private:
 	NIAGARAEDITOR_API void EmitterArraysChanged();
 	NIAGARAEDITOR_API void OnSummaryViewStateChanged();
+	void OnSimulationStageListChanged(const FVersionedNiagaraEmitter& ChangedEmitter);
 
 	void RefreshSystemChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren);
 	void RefreshEmitterFullChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren);

@@ -149,7 +149,8 @@ void FNiagaraSystemUpdateContext::CommitUpdate()
 	bool bNeedsWaitOnGpu = true;
 	for (UNiagaraSystem* NiagaraSystem : SystemSimsToRecache)
 	{
-		if (NiagaraSystem && NiagaraSystem->IsReadyToRun())
+		// A system that was never fully loaded has no caches to recache, and IsReadyToRun would force the load on it
+		if (NiagaraSystem && NiagaraSystem->bFullyLoaded && NiagaraSystem->IsReadyToRun())
 		{
 			if (bNeedsWaitOnGpu == true && NiagaraSystem->HasAnyGPUEmitters())
 			{
@@ -229,6 +230,13 @@ void FNiagaraSystemUpdateContext::Add(const UNiagaraSystem* System, bool bReInit
 		{
 			return SystemOnComponent == System;
 		});
+
+	// The sweep above only finds systems a component is running, so a renderer added to a system with no
+	// instances would otherwise be used before its data is recached.
+	if (bReInit || bDestroySystemSim)
+	{
+		SystemSimsToRecache.AddUnique(const_cast<UNiagaraSystem*>(System));
+	}
 }
 #if WITH_EDITORONLY_DATA
 

@@ -9,7 +9,7 @@
 
 #include "NiagaraStatelessDistribution.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraDistributionMode : uint8
 {
 	Array,
@@ -24,7 +24,7 @@ enum class ENiagaraDistributionMode : uint8
 	ColorGradient,
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraDistributionInterpolationMode : uint8
 {
 	// Values sampled will be linearly interpolated
@@ -33,7 +33,7 @@ enum class ENiagaraDistributionInterpolationMode : uint8
 	None,
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraDistributionAddressMode : uint8
 {
 	// Index will be clamped, i.e. Clamp(Index, 0, Num)

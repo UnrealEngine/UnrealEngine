@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/NiagaraOverviewGraphViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "ScopedTransaction.h"
 #include "EdGraphUtilities.h"
@@ -33,6 +36,8 @@ FNiagaraOverviewGraphViewModel::FNiagaraOverviewGraphViewModel()
 
 FNiagaraOverviewGraphViewModel::~FNiagaraOverviewGraphViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraOverviewGraphViewModel::~FNiagaraOverviewGraphViewModel, NiagaraChannel);
+
 	if(bIsForDataProcessingOnly == false)
 	{
 		GEditor->UnregisterForUndo(this);
@@ -50,6 +55,8 @@ FNiagaraOverviewGraphViewModel::~FNiagaraOverviewGraphViewModel()
 
 void FNiagaraOverviewGraphViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraOverviewGraphViewModel::Initialize, NiagaraChannel);
+
 	SystemViewModel = InSystemViewModel;
 	OverviewGraph = InSystemViewModel->GetEditorData().GetSystemOverviewGraph();
 	bIsForDataProcessingOnly = InSystemViewModel->GetIsForDataProcessingOnly();

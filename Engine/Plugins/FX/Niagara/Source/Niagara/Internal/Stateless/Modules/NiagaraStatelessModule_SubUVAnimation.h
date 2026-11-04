@@ -6,7 +6,7 @@
 
 #include "NiagaraStatelessModule_SubUVAnimation.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSMSubUVAnimation_Mode
 {
 	DirectSet,

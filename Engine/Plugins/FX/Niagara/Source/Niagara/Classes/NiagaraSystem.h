@@ -972,7 +972,7 @@ protected:
 	FNiagaraPlatformSet Platforms;
 
 	/** Handles to the emitter this System will simulate. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	TArray<FNiagaraEmitterHandle> EmitterHandles;
 
 	UPROPERTY(EditAnywhere, Category="System", AdvancedDisplay)

@@ -8,7 +8,7 @@
 
 #include "NiagaraStatelessModule_InitialMeshOrientation.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSMInitialMeshOrientationMode
 {
 	None,

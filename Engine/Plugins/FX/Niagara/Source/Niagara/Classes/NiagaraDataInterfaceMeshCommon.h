@@ -8,7 +8,7 @@
 
 //A coordinate on a mesh usable in Niagara.
 //Do not alter this struct without updating the data interfaces that use it!
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMeshTriCoordinate
 {
 	GENERATED_USTRUCT_BODY();
