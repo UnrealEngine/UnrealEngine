@@ -117,12 +117,17 @@ bool FSkinningCacheInstancedRenderDataTest::RunTest(const FString& Parameters)
 	};
 
 	const TArray<FBoneIndexType> UnifiedBoneMap = { 0 };
+	const TArray<FVector3f> Positions = { FVector3f::ZeroVector };
+	const bool bNeedsCPUAccess = false;
+
 	for (const FTestCase& TestCase : TestCases)
 	{
 		FSkeletalMeshRenderData RenderData;
 		while (RenderData.LODRenderData.Num() < TestCase.NumLODs)
 		{
 			FSkeletalMeshLODRenderData* LODData = new FSkeletalMeshLODRenderData();
+			LODData->StaticVertexBuffers.PositionVertexBuffer.Init(Positions, bNeedsCPUAccess);
+
 			if (TestCase.bHasUnifiedBoneMap)
 			{
 				LODData->UnifiedBoneMap = UnifiedBoneMap;
@@ -135,6 +140,15 @@ bool FSkinningCacheInstancedRenderDataTest::RunTest(const FString& Parameters)
 
 		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, TestCase.StorageMode);
 		TestEqual(TestCase.Description, bCanServeRenderData, TestCase.bExpected);
+	}
+
+	{
+		FSkeletalMeshRenderData RenderData;
+		RenderData.LODRenderData.Add(new FSkeletalMeshLODRenderData());
+		RenderData.InitUnifiedBoneMapFromLODs();
+
+		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, EBoneTransformStorageMode::BoneMap);
+		TestFalse(TEXT("One LOD without vertices with bone-map storage"), bCanServeRenderData);
 	}
 
 	return true;
