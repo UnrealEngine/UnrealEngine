@@ -187,4 +187,20 @@ GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters:
 	CHECK_EQUALS(TEXT("CL Arg"), Value, TEXT("1234567"));
 }
 
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::AcceptIncompatibleFiles", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -cl 1 -validate -accept-incompatible-files=\"Group A, Group B\""));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+
+	TArray<FString> Titles;
+	FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::AcceptIncompatibleFiles, Titles);
+	CHECK_EQUALS(TEXT("Both titles are read"), Titles.Num(), 2);
+	CHECK_EQUALS(TEXT("Quotes and spaces are trimmed"), Titles.Num() == 2 && Titles[0] == TEXT("Group A") && Titles[1] == TEXT("Group B"), true);
+
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -cl 1 -accept-incompatible-files=\"Group A\""));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+}
+
 #endif

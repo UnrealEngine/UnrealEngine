@@ -233,6 +233,12 @@ bool FCmdLineParameters::ValidateParameters() const
 		bIsValid = false;
 	}
 
+	if (!bHasValidate && GetValue(FSubmitToolCmdLine::AcceptIncompatibleFiles, HeadlessOnlyValue))
+	{
+		UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls'.", *FSubmitToolCmdLine::AcceptIncompatibleFiles, *FSubmitToolCmdLine::Validate);
+		bIsValid = false;
+	}
+
 	if (!bHasValidate && !bHasUpdate && !bHasJiraLogin && GetValue(FSubmitToolCmdLine::EventsFile, HeadlessOnlyValue))
 	{
 		UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls', '-%ls' or '-%ls'.",

@@ -829,9 +829,16 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 					else if (!FSlateApplication::IsInitialized())
 					{
 						// Headless has no operator to confirm this submit-time prompt, and FNullDialogService
-						// would silently answer "Submit". Fail closed so -auto-submit never bypasses it.
-						UE_LOGF(LogSubmitTool, Warning, "Headless -auto-submit: incompatible files in '%ls' require operator confirmation; not submitting.", *FileGroup.Title);
-						return;
+						// would silently answer "Submit". Fail closed unless the caller accepted the group.
+						TArray<FString> AcceptedGroups;
+						FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::AcceptIncompatibleFiles, AcceptedGroups);
+						if (!AcceptedGroups.Contains(FileGroup.Title))
+						{
+							UE_LOGF(LogSubmitTool, Warning, "Headless -auto-submit: incompatible files in '%ls' require operator confirmation and the group is not in -%ls; not submitting.", *FileGroup.Title, *FSubmitToolCmdLine::AcceptIncompatibleFiles);
+							return;
+						}
+
+						UE_LOGF(LogSubmitTool, Display, "Headless -auto-submit: proceeding past incompatible files in '%ls'; the group is in -%ls.", *FileGroup.Title, *FSubmitToolCmdLine::AcceptIncompatibleFiles);
 					}
 					else
 					{

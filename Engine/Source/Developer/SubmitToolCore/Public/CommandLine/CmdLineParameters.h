@@ -18,6 +18,7 @@ namespace FSubmitToolCmdLine
 	const FString AutoSubmit = TEXT("auto-submit");
 	const FString Validate = TEXT("validate");
 	const FString AcceptFailed = TEXT("accept-failed");
+	const FString AcceptIncompatibleFiles = TEXT("accept-incompatible-files");
 	const FString EventsFile = TEXT("events-file");
 	const FString Update = TEXT("update");
 	const FString JiraLogin = TEXT("jira-login");
@@ -70,7 +71,7 @@ namespace FSubmitToolCmdLine
 			FPaths::NormalizeDirectoryName(OutValue);
 		}),
 		MakeShared<FCmdLineParameter>(EditorFlag, false, TEXT("Flag indicating if submit tool is being invoked from unreal editor."), true),
-		MakeShared<FCmdLineParameter>(AutoSubmit, false, TEXT("Auto-submit once validation passes (headless under -validate, else pre-checks the GUI box). Under -validate, validators needing operator confirmation must be pre-accepted via -accept-failed or the submit is declined."), true),
+		MakeShared<FCmdLineParameter>(AutoSubmit, false, TEXT("Auto-submit once validation passes (headless under -validate, else pre-checks the GUI box). Under -validate, validators needing operator confirmation must be pre-accepted via -accept-failed, and incompatible-file prompts via -accept-incompatible-files, or the submit is declined."), true),
 		MakeShared<FCmdLineParameter>(Validate, false, TEXT("Run all validators headless, print a result table, and exit. Exit: 0 pass, 1 optional-failed, 2 not-submittable, 3 session-error, 4 timeout, 5 submit-failed, 6 not-submitted. With -auto-submit, exit 0 means the CL was submitted and 1 never occurs (a green-with-warnings submit resolves to 0, 3, 5, or 6). The events file verdict/submitted_cl are authoritative."), true),
 		MakeShared<FCmdLineParameter>(AcceptFailed, false, TEXT("With -validate -auto-submit: comma-separated validator names/ids whose failure or confirm-prompt the caller accepts (headless equivalent of the GUI confirm-failed-validations checkbox)."), false, nullptr,
 		[](FString& OutValue)
@@ -83,6 +84,18 @@ namespace FSubmitToolCmdLine
 				Name.TrimStartAndEndInline();
 			}
 			OutValue = FString::Join(Names, TEXT(","));
+		}),
+		MakeShared<FCmdLineParameter>(AcceptIncompatibleFiles, false, TEXT("With -validate -auto-submit: comma-separated [SubmitTool.IncompatibleFiles] group titles whose submit confirmation the caller accepts. Groups marked bIsError still block."), false, nullptr,
+		[](FString& OutValue)
+		{
+			OutValue.TrimQuotesInline();
+			TArray<FString> Titles;
+			OutValue.ParseIntoArray(Titles, TEXT(","));
+			for (FString& Title : Titles)
+			{
+				Title.TrimStartAndEndInline();
+			}
+			OutValue = FString::Join(Titles, TEXT(","));
 		}),
 		MakeShared<FCmdLineParameter>(EventsFile, false, TEXT("With -validate, -update or -jira-login: write that mode's JSON Lines events to this file, flushed per event and replaced each run. A path that cannot be opened aborts the run with exit 3."), false, nullptr,
 		[](FString& OutValue)
