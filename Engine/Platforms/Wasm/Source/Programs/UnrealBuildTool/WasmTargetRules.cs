@@ -91,10 +91,12 @@ namespace UnrealBuildTool
 		public bool bAutomationTests = false;
 
 		/// <summary>Non-Shipping links merge identical functions (Binaryen
-		/// --duplicate-function-elimination), so a large game stays under the browser's 1,000,000-function limit at -O1. Opt-in
-		/// (default false: 5.8's link); -WASMDFE on the UBT command line</summary>
+		/// --duplicate-function-elimination), so a large game stays under the browser's 1,000,000-function limit at -O1, and its
+		/// code is smaller: Lyra Development 258.6 -> 209.8 MB of wasm, and in Chrome 170-190 MB less renderer memory on the mobile
+		/// tier (Shipping's -O3 link runs the pass already). On by default; -NoWASMDFE turns it off (-WASMDFE still accepted)</summary>
 		[CommandLine("-WASMDFE")]
-		public bool bDuplicateFunctionElimination = false;
+		[CommandLine("-NoWASMDFE", Value = "false")]
+		public bool bDuplicateFunctionElimination = true;
 
 		/// <summary>Compile modules at -Oz/-Os when their OptimizationLevel asks for size
 		/// (OptimizeForSizeModules, -OptimizationLevel=Size). Opt-in (default false: b3's -O3/-O2 everywhere); -WasmSizeOpt</summary>

@@ -15,8 +15,9 @@
      for players whose browser cannot run the game). -->
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>%UE_TITLE%</title><meta name="ue-project" content="%UE_PROJECT%"><meta name="ue-game" content="%UE_GAME%"><link rel="icon" href="data:,">
 <!-- UE switches every load gets (wasm-loader.js puts them after ?args=). Threads: Chrome stops at about 76 Workers, so the
-     task graph creates its workers on demand and does not oversubscribe -->
-<meta name="ue-args" content="-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1">
+     task graph creates its workers on demand and does not oversubscribe; -NoLogThread: the log has no thread of its own (each
+     thread is a Worker with its own memory, about 28 MB in Chrome), its buffered devices are flushed by the game thread -->
+<meta name="ue-args" content="-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1 -NoLogThread">
 <!-- what a link's ?args= may pass: all, safe (a /Game/ map and the page's switches) or off; UAT writes all in Development,
      safe in Test and Shipping (setting QueryArgs) -->
 <meta name="ue-query-args" content="safe">

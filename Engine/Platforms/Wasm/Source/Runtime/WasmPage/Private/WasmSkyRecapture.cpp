@@ -14,6 +14,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/WeakObjectPtr.h"
@@ -40,6 +42,31 @@ namespace UE::WasmPage::SkyRecapture
 		TEXT("Wasm.SkyRecaptureMaxWaitFrames"),
 		GSkyRecaptureMaxWaitFrames,
 		TEXT("Frames after a map load after which Wasm.SkyRecaptureAfterLoad recaptures even if loading or texture streaming has not settled (default 1200)"));
+
+	static int32 GSkyCaptureDynamicShadows = 0;
+	static FAutoConsoleVariableRef CVarSkyCaptureDynamicShadows(
+		TEXT("Wasm.SkyCaptureDynamicShadows"),
+		GSkyCaptureDynamicShadows,
+		TEXT("0 (default): sky light and baked reflection captures render without dynamic shadows. 1: with them, as other platforms do. ")
+		TEXT("A capture renders its six faces as six scene renderers in one group, and each set up the whole-scene shadows of its ")
+		TEXT("128-pixel face: on the mobile tier six 6144x2048 CSM and spot light atlases (288 MB of GPU memory) at every recapture"));
+
+	/** Turns dynamic shadows off in the scene captured into a sky light or a baked reflection capture (runtime captures keep them) */
+	class FCaptureShadowsExtension final : public FSceneViewExtensionBase
+	{
+	public:
+		FCaptureShadowsExtension(const FAutoRegister& AutoRegister) : FSceneViewExtensionBase(AutoRegister) {}
+
+		virtual void SetupViewFamily(FSceneViewFamily& ViewFamily) override
+		{
+			if (GSkyCaptureDynamicShadows == 0 && ViewFamily.Views.Num() > 0 && ViewFamily.Views[0]->bIsReflectionCapture
+				&& !ViewFamily.Views[0]->IsRuntimeReflectionCapture())
+			{
+				ViewFamily.EngineShowFlags.SetDynamicShadows(false);
+			}
+		}
+	};
+	static TSharedPtr<FCaptureShadowsExtension, ESPMode::ThreadSafe> GCaptureShadowsExtension;
 
 	/** The world loaded last whose sky lights have not been recaptured yet */
 	static TWeakObjectPtr<UWorld> GPendingWorld;
@@ -113,6 +140,11 @@ namespace UE::WasmPage::SkyRecapture
 	{
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&OnPostLoadMap);
 		FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
+		// After GEngine->Init (its view extensions) and before GEngine->Start loads the first map and captures its sky
+		FCoreDelegates::OnPostEngineInit.AddLambda([]()
+		{
+			GCaptureShadowsExtension = FSceneViewExtensions::NewExtension<FCaptureShadowsExtension>();
+		});
 	});
 }
 
