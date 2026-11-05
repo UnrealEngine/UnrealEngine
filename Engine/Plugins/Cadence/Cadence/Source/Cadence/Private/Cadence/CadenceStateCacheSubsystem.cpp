@@ -1939,8 +1939,10 @@ void UCadenceStateCacheSubsystem::ReviseCapturedStates(const UObject* Object, TF
 	/** Frame by frame from the newest, so a callout that registers or drops a source can't leave a stale slot pointer behind. */
 	const uint64 NewestFrame = Reg->Ring.NewestFrame;
 	const uint64 OldestFrame = GetOldestRestorableFrame(NewestFrame);
-	for (uint64 Frame = NewestFrame; Frame >= OldestFrame && Frame <= NewestFrame; --Frame)
+	const uint64 FrameCount = NewestFrame - OldestFrame + 1;
+	for (uint64 FramesBack = 0; FramesBack < FrameCount; ++FramesBack)
 	{
+		const uint64 Frame = NewestFrame - FramesBack;
 		FSourceRing* Ring = FindRing(SourceId);
 		FStateFrameEntry* Slot = Ring ? FindSlot(*Ring, Frame) : nullptr;
 		if (Slot == nullptr)
@@ -1965,7 +1967,7 @@ void UCadenceStateCacheSubsystem::ReviseCapturedStates(const UObject* Object, TF
 		{
 			Slot->State.Opaque = MoveTemp(Revised.Opaque);
 		}
-		if (!bContinue || Frame == 0)
+		if (!bContinue)
 		{
 			return;
 		}
