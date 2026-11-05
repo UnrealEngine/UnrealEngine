@@ -139,9 +139,16 @@ TEST_CLASS(FAssetBlueprintTests, "Animation.UAF.Functional")
 
 				// ACharacter's Mesh is a native component, so the Blueprint edits it on the generated class's CDO
 				ACharacter* CharacterDefaults = Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetDefaultObject<ACharacter>() : nullptr;
-				ASSERT_THAT(IsNotNull(CharacterDefaults));
+				// Explicit guards rather than ASSERT_THAT(IsNotNull(...)): static analysis can't see that the assertion's early return covers the null case
+				if (CharacterDefaults == nullptr)
+				{
+					ASSERT_FAIL(TEXT("The Blueprint's generated class has an ACharacter default object"));
+				}
 				USkeletalMeshComponent* MeshComponent = CharacterDefaults->GetMesh();
-				ASSERT_THAT(IsNotNull(MeshComponent));
+				if (MeshComponent == nullptr)
+				{
+					ASSERT_FAIL(TEXT("The ACharacter default object has a Mesh component"));
+				}
 				MeshComponent->SetSkeletalMeshAsset(OriginalMesh);
 
 				{
