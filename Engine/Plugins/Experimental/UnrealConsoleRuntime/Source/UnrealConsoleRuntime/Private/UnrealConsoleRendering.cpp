@@ -214,7 +214,7 @@ namespace UE::UnrealConsole
 		{
 			// UEngine::Init, which the minimal engine skips: the material quality level cache, and the special materials
 			// and engine textures the renderer reads from the engine.
-			// UE59 (R3 U15): InitializeRenderingCVarsCaching already ran in UUnrealConsoleMinimalEngine::Init,
+			// UE 5.9: InitializeRenderingCVarsCaching already ran in UUnrealConsoleMinimalEngine::Init,
 			// which this bring-up requires; a second call would register a second sink.
 
 			// The project's asset manager pumps messages while it scans, and that asks FApp::HasFocus, which asserts on

@@ -210,7 +210,7 @@ public:
 	UPROPERTY()
 	TEnumAsByte<ERichCurveInterpMode> InterpMode;
 
-	// UE59 compat (review R5 P15): UE6 59384974 marks Keys ScriptNoExport; 5.9 keeps 5.8's editor property "keys"
+	// UE 5.9 (5.8 compatibility): UE6 59384974 marks Keys ScriptNoExport; 5.9 keeps 5.8's editor property "keys"
 	// (get_editor_property/set_editor_property) beside the script methods (get_keys, set_keys, add_key, ...).
 	/** Sorted array of keys */
 	UPROPERTY(EditAnywhere, EditFixedSize, Category="Curve", meta=(EditFixedOrder))

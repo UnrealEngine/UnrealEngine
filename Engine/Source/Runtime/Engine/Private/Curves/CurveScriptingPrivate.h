@@ -97,7 +97,7 @@ namespace UE::CurveScripting::Private
 	}
 
 	/**
-	 * UE59 (5.9 fix, review R5 P25): checks only a key to be added to a curve that has Keys: every field finite and no
+	 * UE 5.9: checks only a key to be added to a curve that has Keys: every field finite and no
 	 * existing key at its time. Raises a script error and returns false if not. Adding with the curve's own AddKey after
 	 * this keeps a curve whose older keys break the rules (a repeated time, a NaN) editable, and keeps the other keys'
 	 * handles (an open curve editor's selection); UE6 rebuilt and re-checked every key.

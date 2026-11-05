@@ -121,7 +121,7 @@ int32 RunUnrealConsoleBoot(const TCHAR* InCmdLine)
 	{
 		const FString PluginBinaries = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
 		const bool bIsGameDirectory = Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project;
-		// UE59 (R3 U18): only directories that exist; most plugins have no Binaries, and the check below reads a manifest
+		// UE 5.9: only directories that exist; most plugins have no Binaries, and the check below reads a manifest
 		if (FPaths::DirectoryExists(PluginBinaries) && !FModuleManager::Get().IsBinariesDirectoryFromOtherBuild(*PluginBinaries, bIsGameDirectory))
 		{
 			FModuleManager::Get().AddBinariesDirectory(*PluginBinaries, bIsGameDirectory);

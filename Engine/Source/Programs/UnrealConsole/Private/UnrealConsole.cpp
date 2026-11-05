@@ -41,7 +41,7 @@ static LONG WINAPI UnrealConsoleCrashHandler(EXCEPTION_POINTERS* ExceptionInfo)
 		ExceptionInfo->ExceptionRecord->ExceptionAddress,
 		StackTrace);
 	fflush(stderr);
-	// UE59 (R3 U16): let the error listeners run first (the daemon deletes its marker there), so no client connects to a dead pid
+	// UE 5.9: let the error listeners run first (the daemon deletes its marker there), so no client connects to a dead pid
 	FCoreDelegates::OnHandleSystemError.Broadcast();
 	TerminateProcess(GetCurrentProcess(), 3);
 	return EXCEPTION_CONTINUE_SEARCH;
@@ -57,7 +57,7 @@ static void UnrealConsoleCrashHandler(FGenericCrashContext& GenericContext)
 	const FUnixCrashContext& Context = static_cast<const FUnixCrashContext&>(GenericContext);
 	fprintf(stderr, "\n=== UnrealConsole Crash ===\nSignal: %d\n%s\n", Context.Signal, StackTrace);
 	fflush(stderr);
-	FCoreDelegates::OnHandleSystemError.Broadcast(); // UE59 (R3 U16)
+	FCoreDelegates::OnHandleSystemError.Broadcast(); // UE 5.9: as above
 	_exit(3);
 }
 #elif PLATFORM_MAC
@@ -71,7 +71,7 @@ static void UnrealConsoleCrashHandler(FGenericCrashContext& GenericContext)
 	const FMacCrashContext& Context = static_cast<const FMacCrashContext&>(GenericContext);
 	fprintf(stderr, "\n=== UnrealConsole Crash ===\nSignal: %d\n%s\n", Context.Signal, StackTrace);
 	fflush(stderr);
-	FCoreDelegates::OnHandleSystemError.Broadcast(); // UE59 (R3 U16)
+	FCoreDelegates::OnHandleSystemError.Broadcast(); // UE 5.9: as above
 	_exit(3);
 }
 #endif

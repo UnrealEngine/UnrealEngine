@@ -54,6 +54,6 @@ private:
 	FDelegateHandle ScriptExceptionHandle;
 	FString CapturedMessage;
 	TOptional<FScopedClaimScriptException> ScriptExceptionClaim;
-	// UE59 (5.9 fix, review R5 P17): the thread the capture was made on; exceptions raised on other threads are ignored.
+	// UE 5.9: the thread the capture was made on; exceptions raised on other threads are ignored.
 	uint32 OwningThreadId = FPlatformTLS::GetCurrentThreadId();
 };

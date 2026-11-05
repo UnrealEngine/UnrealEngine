@@ -93,7 +93,7 @@ bool FRichCurveScriptMethodsTest::RunTest(const FString& Parameters)
 	URichCurveScriptMethods::AddKey(Curve, 9.f, 9.f, RCIM_None);
 	TestTrue(TEXT("AddKey in the None mode leaves the curve unchanged"), GetTimes(Curve) == TArray<float>({ 0.f, 1.f, 2.f, 2.5f, 3.f }));
 
-	// UE59 (5.9 fix, review R5 P25): AddKey checks only the new key, and the other keys keep their handles
+	// UE 5.9: AddKey checks only the new key, and the other keys keep their handles
 	{
 		FRichCurve Legacy;
 		const FKeyHandle First = Legacy.AddKey(0.f, 0.f);

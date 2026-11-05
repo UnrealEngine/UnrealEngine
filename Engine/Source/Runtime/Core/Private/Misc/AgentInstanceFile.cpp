@@ -117,7 +117,7 @@ namespace UE::AgentInstance
 		{
 			if (!GEnabled.load())
 			{
-				return; // R4 A13: checked under the lock, so a write that raced Remove() cannot recreate the file
+				return; // checked under the lock, so a write that raced Remove() cannot recreate the file
 			}
 			if (S.Path.IsEmpty())
 			{
@@ -204,7 +204,7 @@ namespace UE::AgentInstance
 		void Remove()
 		{
 			FState& S = State();
-			FScopeLock ScopeLock(&S.Lock); // R4 A13: GEnabled changes under the same lock the writers hold
+			FScopeLock ScopeLock(&S.Lock); // GEnabled changes under the same lock the writers hold
 			if (!GEnabled.exchange(false))
 			{
 				return;
