@@ -521,7 +521,11 @@ public:
 	Lists every field on TargetClass valid as an MVVM binding source or destination.
 
 	@param TargetClass - ViewModel (or any UClass) to enumerate bindable fields on.
-	@param AccessorClass - Class the fields would be accessed from; gates private/protected visibility.
+	@param AccessorClass - Class the fields would be accessed from. Private fields are listed only when AccessorClass is TargetClass,
+		protected fields only when AccessorClass is TargetClass or a subclass of it. For properties, private/protected means a
+		BlueprintPrivate/BlueprintProtected variable. C++ private/protected properties (bIsPrivate/bIsProtected) are listed for
+		any AccessorClass, because their Blueprint visibility is what bindings use. For functions, it means C++ private/protected,
+		unless the function has AllowPrivateAccess.
 	@return the bindable fields found, led by their total count.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
@@ -529,15 +533,16 @@ public:
 
 	/*
 	Resolves PropertyPath against Context and describes that single field. Unlike
-	ListClassBindableFields, this doesn't gate on private/protected -- CreateViewBinding can bind those
-	fields too, so we don't hide them. bIsPrivate/bIsProtected on the result say which case it is.
+	ListClassBindableFields, this doesn't filter private/protected fields by an accessor class -- CreateViewBinding
+	can bind those fields too, so we don't hide them. bIsPrivate/bIsProtected on the result say whether the field
+	is C++ private/protected.
 
 	@param WidgetBlueprint - WidgetBlueprint the property path is resolved within.
 	@param Context - Object that contains the property. Can be the following:
 		- UWidget: property is from a widget in the widget blueprint's widgettree
 		- UClass: property is from a widget blueprint's ViewModel
 		- Null: property is from the widget blueprint
-	@param PropertyPath - Dot '.' separated path to the reflected property (path.SubField). Case-sensitive
+	@param PropertyPath - Dot '.' separated path to the reflected property (path.SubField). Not case-sensitive.
 	@return the resolved field (0 or 1 entries). If the path doesn't
 		resolve, ErrorMessage carries why -- not treated as a script error.
 	*/
@@ -558,7 +563,7 @@ public:
 		- UWidget: source property is from a widget in the widget blueprint's widgettree
 		- UClass: source property is from a widget blueprint's ViewModel
 		- Null: source property is from the widget blueprint
-	@param SourcePropertyPath - Property to read data from. Contains a dot '.' separated path to the reflected property (path.SubField). Case-sensitive
+	@param SourcePropertyPath - Property to read data from. Contains a dot '.' separated path to the reflected property (path.SubField). Not case-sensitive.
 	@param DestinationContext - Destination object that contains the destination property.
 		Can be the following:
 		- UWidget: destination property is from a widget in the widget blueprint's widgettree
@@ -608,9 +613,12 @@ public:
 
 	/*
 	Writes the MVVM View configuration on the WidgetBlueprint's View.
+	Every value in Configuration is written, so the whole configuration is replaced, not merged. To change a single value,
+	read the current configuration with GetWidgetViewConfig, change that value and pass the result.
+	bInitializeBindingsOnConstruct is forced to false when bInitializeSourcesOnConstruct is false.
 
 	@param WidgetBlueprint - WidgetBlueprint to write configuration to.
-	@param Configuration - New view configuration.
+	@param Configuration - New view configuration. Replaces the current one.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration);
@@ -633,7 +641,7 @@ public:
 		- UWidget: source property is from a widget in the widget blueprint's widgettree
 		- UClass: source property is from a widget blueprint's ViewModel
 		- Null: source property is from the widget blueprint
-	@param EventPropertyPath - Event property to listen to. Contains a dot '.' separated path to the reflected property (path.SubField). Case-sensitive
+	@param EventPropertyPath - Event property to listen to. Contains a dot '.' separated path to the reflected property (path.SubField). Not case-sensitive.
 	@param DestinationContext - Destination object that contains the destination property.
 		Can be the following:
 		- UWidget: destination property is from a widget in the widget blueprint's widgettree
@@ -679,7 +687,7 @@ public:
 		Can be the following:
 		- UClass: source property is from a widget blueprint's ViewModel
 		- Null: source property is from the widget blueprint
-	@param SourcePropertyPath - Property or getter to compare. Contains a dot '.' separated path to the field (path.SubField). Must be a bool, uint8 (not an enum), int32, int64, float or double. Case-sensitive
+	@param SourcePropertyPath - Property or getter to compare. Contains a dot '.' separated path to the field (path.SubField). Must be a bool, uint8 (not an enum), int32, int64, float or double. Not case-sensitive.
 	@param DestinationContext - Object that contains the destination.
 		Can be the following:
 		- UWidget: destination is on a widget in the widget blueprint's widgettree
