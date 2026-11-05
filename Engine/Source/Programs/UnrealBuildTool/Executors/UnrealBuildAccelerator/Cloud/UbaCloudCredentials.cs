@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -106,6 +107,9 @@ namespace UnrealBuildTool
 
 		/// <summary>Delete the entry; true when one existed.</summary>
 		bool Delete(string target);
+
+		/// <summary>True when entries outlive this process (an OS keychain), false for an in-memory store.</summary>
+		bool IsPersistent { get; }
 	}
 
 	/// <summary>An in-memory credential store (tests, and platforms without a keychain implementation yet).</summary>
@@ -121,6 +125,9 @@ namespace UnrealBuildTool
 
 		/// <inheritdoc/>
 		public bool Delete(string target) => _entries.Remove(target);
+
+		/// <inheritdoc/>
+		public bool IsPersistent => false;
 	}
 
 	/// <summary>
@@ -174,7 +181,7 @@ namespace UnrealBuildTool
 				CREDENTIAL cred = Marshal.PtrToStructure<CREDENTIAL>(ptr);
 				byte[] blob = new byte[cred.CredentialBlobSize];
 				Marshal.Copy(cred.CredentialBlob, blob, 0, blob.Length);
-				string secret = Encoding.Unicode.GetString(blob);
+				string secret = UbaCloudCredentials.DecodeWindowsBlob(blob);
 				Array.Clear(blob);
 				return (cred.UserName ?? String.Empty, new UbaCloudSecret(secret));
 			}
@@ -187,7 +194,12 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public void Write(string target, string userName, UbaCloudSecret secret)
 		{
-			byte[] blob = Encoding.Unicode.GetBytes(secret.Reveal());
+			byte[] blob = Encoding.UTF8.GetBytes(secret.Reveal());
+			if (blob.Length > UbaCloudCredentials.WindowsMaxBlobBytes)
+			{
+				Array.Clear(blob);
+				throw new IOException($"The secret for {target} is {blob.Length} bytes; Windows Credential Manager keeps at most {UbaCloudCredentials.WindowsMaxBlobBytes}");
+			}
 			IntPtr buffer = Marshal.AllocHGlobal(blob.Length);
 			try
 			{
@@ -216,6 +228,9 @@ namespace UnrealBuildTool
 
 		/// <inheritdoc/>
 		public bool Delete(string target) => CredDelete(target, CRED_TYPE_GENERIC, 0);
+
+		/// <inheritdoc/>
+		public bool IsPersistent => true;
 	}
 
 	/// <summary>
@@ -229,6 +244,54 @@ namespace UnrealBuildTool
 	{
 		/// <summary>Keychain entry name for an install's AWS key.</summary>
 		public static string AwsTarget(string installId) => $"UnrealBuildAccelerator/Cloud/Aws/{installId}";
+
+		/// <summary>CRED_MAX_CREDENTIAL_BLOB_SIZE: the largest secret Windows Credential Manager accepts, in bytes.</summary>
+		public const int WindowsMaxBlobBytes = 5 * 512;
+
+		/// <summary>
+		/// The text of a secret stored in Windows Credential Manager: UTF-8, or UTF-16 for entries written before secrets were
+		/// stored as UTF-8. Text secrets never contain a NUL character, so a NUL byte means UTF-16.
+		/// </summary>
+		/// <param name="blob">The stored bytes</param>
+		/// <returns>The secret</returns>
+		public static string DecodeWindowsBlob(byte[] blob) => Array.IndexOf(blob, (byte)0) >= 0 ? Encoding.Unicode.GetString(blob) : Encoding.UTF8.GetString(blob);
+
+		/// <summary>
+		/// The parts of a GCP service-account key JSON that signing a token needs (client_email, private_key, token_uri), as
+		/// compact JSON: the whole key file does not fit in one Windows credential.
+		/// </summary>
+		/// <param name="keyJson">The service-account key JSON GCP gave the user</param>
+		/// <returns>The compact key JSON, or null when client_email or private_key is missing or not a string</returns>
+		public static string? CompactGcpKey(string keyJson)
+		{
+			JsonNode? key;
+			try
+			{
+				key = JsonNode.Parse(keyJson);
+			}
+			catch (JsonException)
+			{
+				return null;
+			}
+			string? email = StringValue(key?["client_email"]);
+			string? privateKey = StringValue(key?["private_key"]);
+			if (String.IsNullOrEmpty(email) || String.IsNullOrEmpty(privateKey))
+			{
+				return null;
+			}
+			JsonObject compact = new() { ["client_email"] = email, ["private_key"] = privateKey };
+			string? tokenUri = StringValue(key?["token_uri"]);
+			if (tokenUri != null)
+			{
+				compact["token_uri"] = tokenUri;
+			}
+			return compact.ToJsonString();
+		}
+
+		/// <summary>A JSON node's string value, or null when it is missing or not a string.</summary>
+		/// <param name="node">The node</param>
+		/// <returns>The string, or null</returns>
+		static string? StringValue(JsonNode? node) => node is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
 		/// <summary>The default credential store of this machine.</summary>
 		public static IUbaCloudCredentialStore DefaultStore()
