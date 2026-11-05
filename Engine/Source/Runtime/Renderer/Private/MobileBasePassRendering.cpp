@@ -118,7 +118,8 @@ static bool SupportsTranslucentColorTransmittanceFallback(EShaderPlatform Platfo
 	default:
 		return true;
 	case EMobileTranslucentColorTransmittanceMode::SINGLE_SRC_BLENDING:
-		return IsSimulatedPlatform(Platform) || IsAndroidPlatform(Platform);
+		// WebGPU: dual-source blending is an optional adapter feature, so the web mobile tier keeps the grey fallback
+		return IsSimulatedPlatform(Platform) || IsAndroidPlatform(Platform) || IsWebGPUShaderPlatform(Platform);
 	}
 }
 
