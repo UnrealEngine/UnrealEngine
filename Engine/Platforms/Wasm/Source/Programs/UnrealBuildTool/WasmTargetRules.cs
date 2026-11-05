@@ -53,7 +53,7 @@ namespace UnrealBuildTool
 		/// Android gets 26: the page runs the mobile tier there with 2 task-graph workers (wasm-compat.js: -WebWorkerThreads=2),
 		/// which peak at 23 pthreads with sound (20 without), plus the standby workers, while W+33 made 37 at 8 cores and 45 at 16.
 		/// An Android device on the desktop tier starts its threads past the pool one Worker load at a time. A page's device profile
-		/// (Build/Template/wasm-profile.js, window.ueProfile.poolSize from the page's ue-profile-<class> meta, content "pool=N") comes
+		/// (Build/Template/wasm-profile.js, window.ueProfile.poolSize from the page's ue-profile-[class] meta, content "pool=N") comes
 		/// first; without one the rules above apply (bracket names: the closure pass keeps them)</summary>
 		[CommandLine("-WasmPthreadPoolSize=")]
 		public string PthreadPoolSize = "((globalThis['ueProfile']||{})['poolSize']||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?(/[?&]threads=1(?![^&])/.test(location.search)?3:1):/Android/.test(navigator.userAgent)?26:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+27))";
