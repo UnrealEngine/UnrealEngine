@@ -587,8 +587,8 @@ class FUObjectAnnotationChunked : public FUObjectArray::FUObjectDeleteListener
 	TArray<TAnnotationChunk> Chunks;
 	/** Number of elements we currently have **/
 	int32 NumAnnotations;
-	/** Number of elements we can have **/
-	int32 MaxAnnotations;
+	/** Number of elements we can have. Written under AnnotationArrayCritical but read without it (IsValidIndex, NotifyUObjectDeleted verification). **/
+	TSAN_ATOMIC(int32) MaxAnnotations;
 	/** Current allocated memory */
 	uint32 CurrentAllocatedMemory;
 	/** Max allocated memory */
