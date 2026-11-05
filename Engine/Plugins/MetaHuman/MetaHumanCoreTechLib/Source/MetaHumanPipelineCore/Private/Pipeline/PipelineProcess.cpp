@@ -183,17 +183,23 @@ void UMetaHumanPipelineProcess::PipelineNowInvalid()
 
 void UMetaHumanPipelineProcess::AddToMessageQueue(bool bInIsFrameComplete, TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
+#if WITH_EDITOR
 	MessageQueue.Add({ bInIsFrameComplete, InPipelineData });
 
 	if (!MessageTimerHandle.IsValid())
 	{
-#if WITH_EDITOR
 		MessageTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick([this]()
 		{
 			DispatchMessageQueue();
 		});
-#endif
 	}
+#else
+	if (!bLoggedAsyncUnsupportedError) 
+	{
+		UE_LOGF(LogMetaHumanPipeline, Error, "MetaHumanPipelineProcess message queue is not supported for non-editor targets.");
+		bLoggedAsyncUnsupportedError = true;
+	}
+#endif
 }
 
 void UMetaHumanPipelineProcess::DispatchMessageQueue()
