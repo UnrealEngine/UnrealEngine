@@ -177,7 +177,8 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 					}
 					wgpuBufferUnmap(Map->Staging);
 				}
-				wgpuBufferRelease(Map->Staging);
+				// destroyed, not only released: a released map-read buffer keeps its mapping memory until a garbage collection
+				WebGPUDeferDestroy(Map->Staging);
 				uint32 Ready = Owner->ReadbackReady.load();
 				while (Ready < Map->Generation && !Owner->ReadbackReady.compare_exchange_weak(Ready, Map->Generation)) {}
 				DeferRelease(Map->Keep);
