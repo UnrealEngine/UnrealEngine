@@ -306,6 +306,7 @@ async function swKilled() {
   // The data cache (sw.js): Brotli whole-file loads and a second visit from Cache Storage. On by default; ?sw=0 runs without it
   // and removes a registered one
   let cached = false;
+  let swScope = null;   // the data cache's scope: the module's URL in 'module-compiled' is resolved against it, as sw.js lists it
   if ('serviceWorker' in navigator) {
     if (query.get('sw') === '0' || swOff) {
       // a page the worker still controls would keep reading through it: reload once it is gone
@@ -322,6 +323,7 @@ async function swKilled() {
       try {
         // ?swranges=wait registers the worker that waits for the whole-file load instead of reading ranges from the network
         const registration = await navigator.serviceWorker.register(swUrl());
+        swScope = registration.scope;
         // (A reload of a page whose worker was already active, and a hard reload, which the worker never controls,
         // waited here for ever at "Starting..."): a first install waits for the worker's claim (up to 15 s); an already active
         // worker that does not control the page gets a second for it, then this load runs uncached (the fetch backend reads the
