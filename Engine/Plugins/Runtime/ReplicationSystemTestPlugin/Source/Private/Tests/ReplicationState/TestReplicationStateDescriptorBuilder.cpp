@@ -1286,7 +1286,12 @@ protected:
 
 	void EnsureClassIsFullyPushModel(const UClass* Class)
 	{
-		GetEnsureFullyPushModelClassNames().AddDefaulted_GetRef().ClassName = Class->GetFName();
+		EnsureClassNameIsFullyPushModel(FName(Class->GetPathName()));
+	}
+
+	void EnsureClassNameIsFullyPushModel(FName ClassName)
+	{
+		GetEnsureFullyPushModelClassNames().AddDefaulted_GetRef().ClassName = ClassName;
 	}
 
 	static constexpr int32 GetExpectedEnsureCount(int32 FailingDescriptorCount)
@@ -1335,6 +1340,31 @@ UE_NET_TEST_FIXTURE(FTestFullPushModelValidationFixture, FullPushModelValidation
 
 	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
 	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
+}
+
+UE_NET_TEST_FIXTURE(FTestFullPushModelValidationFixture, FullPushModelValidationMatchesDeprecatedShortClassName)
+{
+	UClass* TestClass = UTestReplicationStateDescriptor_TestClassForShortNamePartialPushModelValidation::StaticClass();
+	EnsureClassNameIsFullyPushModel(TestClass->GetFName());
+
+	FTestEnsureScope EnsureScope;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
+	InitDescriptorsFromClass(TestClass);
+
+	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
+	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), GetExpectedEnsureCount(1));
+}
+
+UE_NET_TEST_FIXTURE(FTestFullPushModelValidationFixture, FullPushModelValidationIgnoresClassPathInOtherPackage)
+{
+	UClass* TestClass = UTestReplicationStateDescriptor_TestClassForOtherPackagePartialPushModelValidation::StaticClass();
+	EnsureClassNameIsFullyPushModel(FName(FString::Printf(TEXT("/Script/NotThisModule.%s"), *TestClass->GetName())));
+
+	FTestEnsureScope EnsureScope;
+	InitDescriptorsFromClass(TestClass);
+
+	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
+	UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
 }
 
 UE_NET_TEST_FIXTURE(FTestFullPushModelValidationFixture, FullPushModelValidationDoesNotEnsureForFullyPushBasedClass)
@@ -1673,6 +1703,26 @@ void UTestReplicationStateDescriptor_TestClassForPartialPushModelValidation::Get
 }
 
 void UTestReplicationStateDescriptor_TestClassForLatePartialPushModelValidation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBased, LifetimeParams);
+
+	LifetimeParams.bIsPushBased = false;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBased, LifetimeParams);
+}
+
+void UTestReplicationStateDescriptor_TestClassForShortNamePartialPushModelValidation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBased, LifetimeParams);
+
+	LifetimeParams.bIsPushBased = false;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBased, LifetimeParams);
+}
+
+void UTestReplicationStateDescriptor_TestClassForOtherPackagePartialPushModelValidation::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	FDoRepLifetimeParams LifetimeParams;
 	LifetimeParams.bIsPushBased = true;

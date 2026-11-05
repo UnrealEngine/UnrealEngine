@@ -11,7 +11,7 @@ struct FReplicationStateDescriptorClassPushModelConfig
 {
 	GENERATED_BODY()
 	
-	/** Short class name, e.g. PlayerController. */
+	/** Class path name, e.g. /Script/Engine.PlayerController. A short class name such as PlayerController still matches but is deprecated. */
 	UPROPERTY()
 	FName ClassName;
 };

@@ -934,6 +934,32 @@ private:
 };
 
 UCLASS()
+class UTestReplicationStateDescriptor_TestClassForShortNamePartialPushModelValidation : public UObject
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntPushBased;
+
+	UPROPERTY(Replicated)
+	int32 IntNotPushBased;
+};
+
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassForOtherPackagePartialPushModelValidation : public UObject
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntPushBased;
+
+	UPROPERTY(Replicated)
+	int32 IntNotPushBased;
+};
+
+UCLASS()
 class UTestReplicationStateDescriptor_TestClassForFullPushModelValidation : public UObject
 {
 	GENERATED_BODY()

@@ -397,10 +397,10 @@ private:
 	TArray<FMemberFunction> Functions;
 	FStructInfo StructInfo;
 
-	static TSet<FName> UniqueClassNames;
+	static TSet<FName> UniqueClassPathNames;
 };
 
-TSet<FName> FPropertyReplicationStateDescriptorBuilder::UniqueClassNames;
+TSet<FName> FPropertyReplicationStateDescriptorBuilder::UniqueClassPathNames;
 
 TRefCountPtr<const FReplicationStateDescriptor> FPropertyReplicationStateDescriptorBuilder::GetDescriptorForStructProperty(const FMemberProperty& MemberProperty, FReplicationStateDescriptorRegistry* DescriptorRegistry) const
 {
@@ -485,9 +485,13 @@ bool FPropertyReplicationStateDescriptorBuilder::ShouldValidateIsFullyPushModel(
 	return false;
 #else
 	const UReplicationStateDescriptorConfig* ReplicationStateDescriptorConfig = GetDefault<UReplicationStateDescriptorConfig>();
-	const FName ClassName = Class->GetFName();
+	const FName ClassPathName(Class->GetPathName());
+	const FName ShortClassName = Class->GetFName();
 	const bool bShouldValidate = ReplicationStateDescriptorConfig->EnsureAllClassesAreFullyPushModel()
-		|| ReplicationStateDescriptorConfig->GetEnsureFullyPushModelClassNames().ContainsByPredicate([ClassName](const FReplicationStateDescriptorClassPushModelConfig& ClassConfig) { return ClassConfig.ClassName == ClassName; });
+		|| ReplicationStateDescriptorConfig->GetEnsureFullyPushModelClassNames().ContainsByPredicate([ClassPathName, ShortClassName](const FReplicationStateDescriptorClassPushModelConfig& ClassConfig)
+			{
+				return ClassConfig.ClassName == ClassPathName || ClassConfig.ClassName == ShortClassName;
+			});
 	if (!bShouldValidate)
 	{
 		return false;
@@ -495,7 +499,7 @@ bool FPropertyReplicationStateDescriptorBuilder::ShouldValidateIsFullyPushModel(
 
 	// Only remember validated classes so that enabling validation later in the process still validates classes built earlier.
 	bool bAlreadyInSet = false;
-	UniqueClassNames.Emplace(ClassName, &bAlreadyInSet);
+	UniqueClassPathNames.Emplace(ClassPathName, &bAlreadyInSet);
 	return !bAlreadyInSet;
 #endif
 }
