@@ -447,6 +447,8 @@ protected:
 	 */
 	void* TakeResidentFreeBlock(SIZE_T UsedSize)
 	{
+		checkSlow(NumResidentFreeBlocks > 0);
+
 		int32 SmallestCoveringIndex = INDEX_NONE;
 		int32 LargestIndex = 0;
 		for (int32 Index = 0; Index < NumResidentFreeBlocks; ++Index)
