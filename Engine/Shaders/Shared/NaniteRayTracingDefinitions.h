@@ -130,25 +130,28 @@ struct FNaniteRayTracingASData
 
 struct FNaniteRayTracingResourceData
 {
-	UINT32_TYPE NumBLAS;
+	// Highest BLAS slot active in this frame's cut + 1. Slot 0 is the base, slot 1 + T is the assembly part instance of assembly transform T.
+	// Slots below it can still be null, so it bounds the instance's TLAS instances rather than counting them.
+	UINT32_TYPE ActiveBLASIndexEnd;
 };
 
-// Run of consecutive assembly parts of a single ray tracing instance
-// (produced by NaniteRayTracingBuildInstanceBufferCS and expanded into one TLAS instance per part by NaniteRayTracingAppendAssemblyInstancesCS).
+// Run of consecutive assembly part instances of a single ray tracing instance (produced by NaniteRayTracingBuildInstanceBufferCS and
+// expanded into one TLAS instance per part instance by NaniteRayTracingAppendAssemblyInstancesCS).
+// With assembly part sharing, part instances of the same part read the same part BLAS.
 struct FNaniteRayTracingAssemblyInstanceRun
 {
 	UINT32_TYPE SourceGroupIndex;		// Instance group the source descriptor belongs to.
 	UINT32_TYPE SourceGroupThreadIndex;	// Thread index within that group, needed to undo the run length encoding.
-	UINT32_TYPE BaseBLASIndex;			// First assembly part covered by the run.
-	UINT32_TYPE NumBLAS;				// Number of parts covered. The last run of an instance is partial.
+	UINT32_TYPE BaseBLASIndex;			// BLAS slot of the first part instance covered by the run (1 + its assembly transform index).
+	UINT32_TYPE NumBLAS;				// Number of part instances covered. The last run of an instance is partial.
 };
 
 #define NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET 12u
-#define NANITE_RAYTRACING_RESOURCE_NUM_BLAS_OFFSET 0u
+#define NANITE_RAYTRACING_RESOURCE_ACTIVE_BLAS_INDEX_END_OFFSET 0u
 
 #ifdef __cplusplus
 static_assert(offsetof(FNaniteRayTracingASData, AllocationIndex) == NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET, "NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET needs to be updated");
-static_assert(offsetof(FNaniteRayTracingResourceData, NumBLAS) == NANITE_RAYTRACING_RESOURCE_NUM_BLAS_OFFSET, "NANITE_RAYTRACING_RESOURCE_NUM_BLAS_OFFSET needs to be updated");
+static_assert(offsetof(FNaniteRayTracingResourceData, ActiveBLASIndexEnd) == NANITE_RAYTRACING_RESOURCE_ACTIVE_BLAS_INDEX_END_OFFSET, "NANITE_RAYTRACING_RESOURCE_ACTIVE_BLAS_INDEX_END_OFFSET needs to be updated");
 #endif // __cplusplus
 
 struct FClusterStreamOutRequest
@@ -169,8 +172,30 @@ struct FGeometryClusterCutRequest
 	UINT32_TYPE BaseBLASDataIndex;
 	UINT32_TYPE RuntimeResourceID;
 	UINT32_TYPE MaxClusters;
-	UINT32_TYPE NumBLAS;
 	UINT32_TYPE AssemblyTransformOffset;
+	UINT32_TYPE NumAssemblyTransforms;
+
+	// Assembly part sharing (NANITE_RAYTRACING_INVALID_OFFSET when the geometry builds one BLAS per assembly transform).
+	// Requests of a sharing geometry are the base followed by one request per assembly part.
+	UINT32_TYPE AssemblyPartDataOffset;
+	UINT32_TYPE NumAssemblyParts;
+	UINT32_TYPE AssemblyPartIndex;		// NANITE_RAYTRACING_INVALID_OFFSET for the base request.
+};
+
+#define NANITE_RAYTRACING_INVALID_OFFSET (~0U)
+
+// Assembly geometry that shares one BLAS per assembly part between its assembly transforms.
+// Its BLAS data entries are [base][one record per assembly transform][one build per assembly part]: 
+// the records are what instances read, and NaniteRayTracingFillAssemblyTransformBLASDataCS points each one at its part's build.
+// Its assembly part data (uints at AssemblyPartDataOffset) is [TransformToPart: NumAssemblyTransforms][PresentBits: one bit per transform]
+// [MaxScale: NumAssemblyParts][ClaimedBits: one bit per part]. Only TransformToPart is written by the CPU.
+struct FNaniteRayTracingAssemblyGeometry
+{
+	UINT32_TYPE BLASDataOffset;
+	UINT32_TYPE AssemblyPartDataOffset;
+	UINT32_TYPE NumAssemblyTransforms;
+	UINT32_TYPE NumAssemblyParts;
+	UINT32_TYPE RuntimeResourceID;
 };
 
 struct FAllocateClustersRequest
