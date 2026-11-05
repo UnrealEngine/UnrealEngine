@@ -447,7 +447,8 @@ static bool SetupOutputTextureSampleFromSharedTexture(FString& OutErrorMessage, 
 	// General initialization.
 	InOutTextureSampleToSetup->InitializeCommon(InParamDict);
 
-	const bool bNeedsNew = !InOutTextureSampleToSetup->TextureDX11.IsValid() || (InOutTextureSampleToSetup->SampleDim.X != InOutputDim.X || InOutTextureSampleToSetup->SampleDim.Y != InOutputDim.Y);
+	// A pooled sample's texture may belong to the device of an earlier decoder instance, which the copy below can't use.
+	const bool bNeedsNew = !InOutTextureSampleToSetup->TextureDX11.IsValid() || InOutTextureSampleToSetup->D3D11Device != InD3D11Device || (InOutTextureSampleToSetup->SampleDim.X != InOutputDim.X || InOutTextureSampleToSetup->SampleDim.Y != InOutputDim.Y);
 	if (bNeedsNew)
 	{
 		InOutTextureSampleToSetup->SampleDim = InOutputDim;
