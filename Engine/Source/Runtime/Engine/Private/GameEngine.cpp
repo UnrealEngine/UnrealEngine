@@ -57,6 +57,7 @@
 #include "ImageUtils.h"
 #include "Misc/FileHelper.h"
 #include "Misc/EmbeddedCommunication.h"
+#include "Misc/Fork.h"
 #include "Engine/CoreSettings.h"
 #include "EngineAnalytics.h"
 #include "Engine/DemoNetDriver.h"
@@ -89,6 +90,28 @@ ENGINE_API bool GDisallowNetworkTravel = false;
 ENGINE_API float GSlowFrameLoggingThreshold = 0.0f;
 
 static bool bGameWindowSettingsOverrideEnabled = true;
+
+namespace UE::GameEngine::Private
+{
+	/**
+	 * -PreForkUncappedTick: until the parent of a forking server begins to fork, nothing plays on it and nothing waits for its
+	 * frames, so it does not cap its tick rate. Children tick as before. Only a -nothreading process can fork, so only it applies
+	 * the switch.
+	 */
+	static bool bPreForkUncappedTick = false;
+
+	static void InitPreForkUncappedTick()
+	{
+		if (FForkProcessHelper::IsForkRequested()
+			&& !FForkProcessHelper::IsForkedChildProcess()
+			&& !FPlatformProcess::SupportsMultithreading()
+			&& FParse::Param(FCommandLine::Get(), TEXT("PreForkUncappedTick")))
+		{
+			bPreForkUncappedTick = true;
+			FCoreDelegates::OnParentBeginFork.AddLambda([]() { bPreForkUncappedTick = false; });
+		}
+	}
+}
 
 static FAutoConsoleVariableRef CvarSlowFrameLoggingThreshold(
 	TEXT("t.SlowFrameLoggingThreshold"),
@@ -1234,6 +1257,8 @@ void UGameEngine::Init(IEngineLoop* InEngineLoop)
 		CmdExec = MakePimpl<FEngineConsoleCommandExecutor>(this);
 	}
 
+	UE::GameEngine::Private::InitPreForkUncappedTick();
+
 	// Call base.
 	UEngine::Init(InEngineLoop);
 
@@ -1724,6 +1749,12 @@ bool UGameEngine::HandleApplyUserSettingsCommand( const TCHAR* Cmd, FOutputDevic
 
 float UGameEngine::GetMaxTickRate(float DeltaTime, bool bAllowFrameRateSmoothing) const
 {
+	// Also checks the child, in case a process becomes a child without the parent fork broadcast
+	if (UE::GameEngine::Private::bPreForkUncappedTick && !FForkProcessHelper::IsForkedChildProcess())
+	{
+		return 0.f;
+	}
+
 	float MaxTickRate = 0.f;
 
 	if (FPlatformProperties::SupportsWindowedMode() || IsRunningDedicatedServer())

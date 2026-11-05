@@ -21,6 +21,7 @@
 #include "IO/IoDispatcher.h"
 #include "IO/IoDispatcherInternal.h"
 #include "Misc/App.h"
+#include "Misc/AsciiSet.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CoreDelegates.h"
@@ -1657,17 +1658,9 @@ bool FPackageName::DoesPackageNameContainInvalidCharacters(FStringView InLongPac
 
 bool FPackageName::DoesPackageNameContainInvalidCharacters(FStringView InLongPackageName, EErrorCode* OutReason /*= nullptr */)
 {
-	// See if the name contains invalid characters.
-	TStringBuilder<32> MatchedInvalidChars;
-	for (const TCHAR* InvalidCharacters = INVALID_LONGPACKAGE_CHARACTERS; *InvalidCharacters; ++InvalidCharacters)
-	{
-		int32 OutIndex;
-		if (InLongPackageName.FindChar(*InvalidCharacters, OutIndex))
-		{
-			MatchedInvalidChars += *InvalidCharacters;
-		}
-	}
-	if (MatchedInvalidChars.Len())
+	// Called for every package name that the asset registry and the loader validate, so scan the name once
+	static constexpr FAsciiSet InvalidCharacters(INVALID_LONGPACKAGE_CHARACTERS);
+	if (FAsciiSet::HasAny(InLongPackageName, InvalidCharacters))
 	{
 		if (OutReason) *OutReason = EErrorCode::PackageNameContainsInvalidCharacters;
 		return true;

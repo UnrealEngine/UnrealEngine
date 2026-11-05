@@ -35,6 +35,7 @@
 #include "IPlatformFilePak.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Fork.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/FileHelper.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -2289,12 +2290,97 @@ void UAssetManager::GetPrimaryAssetTypeInfoList(TArray<FPrimaryAssetTypeInfo>& A
 	}
 }
 
+namespace UE::AssetManager::Private
+{
+	/**
+	 * The parent of a forking server calls GetPrimaryAssetsInPath with the mount root of each game feature plugin that it loads,
+	 * and each call converts the package name of every asset of the type to a string. So until it begins to fork, the parent
+	 * caches the first path element of each package name.
+	 */
+	class FPreForkPackageRootCache
+	{
+	public:
+		/** Returns the cache in the parent of a forking server before it forks, on the game thread. Otherwise returns null. */
+		static FPreForkPackageRootCache* Get()
+		{
+			static FPreForkPackageRootCache* Cache = []() -> FPreForkPackageRootCache*
+			{
+				// Only a -nothreading process can fork, so only it frees the cache at OnParentBeginFork
+				if (!FForkProcessHelper::IsForkRequested() || FForkProcessHelper::IsForkedChildProcess() || FPlatformProcess::SupportsMultithreading())
+				{
+					return nullptr;
+				}
+				FCoreDelegates::OnParentBeginFork.AddLambda([]()
+				{
+					delete Cache;
+					Cache = nullptr;
+				});
+				return new FPreForkPackageRootCache();
+			}();
+			return IsInGameThread() ? Cache : nullptr;
+		}
+
+		/** If Path is a mount root such as "/Root/", returns the root name. Otherwise returns NAME_None. */
+		static FName GetMountRootName(FStringView Path)
+		{
+			if (Path.Len() < 3 || Path[0] != TEXT('/') || Path[Path.Len() - 1] != TEXT('/'))
+			{
+				return NAME_None;
+			}
+			const FStringView Root = Path.Mid(1, Path.Len() - 2);
+			int32 SlashIndex;
+			return Root.FindChar(TEXT('/'), SlashIndex) ? NAME_None : FName(Root);
+		}
+
+		/** Returns the first path element of a package name that starts with "/Element/", or NAME_None */
+		FName GetPackageRootName(FName PackageName)
+		{
+			if (const FName* Root = PackageRoots.Find(PackageName))
+			{
+				return *Root;
+			}
+			FNameBuilder PackageNameBuilder(PackageName);
+			const FStringView PackageNameView = PackageNameBuilder.ToView();
+			FName Root;
+			int32 SlashIndex;
+			if (PackageNameView.StartsWith(TEXT('/')) && PackageNameView.RightChop(1).FindChar(TEXT('/'), SlashIndex) && SlashIndex > 0)
+			{
+				Root = FName(PackageNameView.Mid(1, SlashIndex));
+			}
+			PackageRoots.Add(PackageName, Root);
+			return Root;
+		}
+
+	private:
+		TMap<FName, FName> PackageRoots;
+	};
+}
+
 void UAssetManager::GetPrimaryAssetsInPath(FPrimaryAssetType PrimaryAssetType, FStringView Path, TArray<FPrimaryAssetId>& PrimaryAssetIdList) const
 {
 	const TSharedRef<FPrimaryAssetTypeData>* FoundType = AssetTypeMap.Find(PrimaryAssetType);
 	if (FoundType)
 	{
 		const FPrimaryAssetTypeData& TypeData = FoundType->Get();
+
+		using UE::AssetManager::Private::FPreForkPackageRootCache;
+		if (FPreForkPackageRootCache* RootCache = FPreForkPackageRootCache::Get())
+		{
+			// FName comparison ignores case like the StartsWith below
+			const FName RootName = FPreForkPackageRootCache::GetMountRootName(Path);
+			if (!RootName.IsNone())
+			{
+				for (const TPair<FName, FPrimaryAssetData>& Pair : TypeData.GetAssets())
+				{
+					if (RootCache->GetPackageRootName(Pair.Value.GetAssetPtr().GetLongPackageFName()) == RootName)
+					{
+						PrimaryAssetIdList.Add(FPrimaryAssetId(PrimaryAssetType, Pair.Key));
+					}
+				}
+				return;
+			}
+		}
+
 		for (const TPair<FName, FPrimaryAssetData>& Pair : TypeData.GetAssets())
 		{
 			FNameBuilder PackageName(Pair.Value.GetAssetPtr().GetLongPackageFName());
