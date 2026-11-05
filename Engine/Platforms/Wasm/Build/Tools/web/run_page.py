@@ -242,6 +242,82 @@ FAKE_PAD_JS = """(id) => {
   navigator.getGamepads = () => { update(); return [pad.connected ? pad : null, null, null, null]; };
 }"""
 
+# --touch: Chrome emulates a touch screen (DevTools touch emulation: navigator.maxTouchPoints, a coarse primary pointer and
+# touch events), so the page sees a phone or tablet and the engine shows its touch interface. --input's touch= steps then
+# touch the page: touch=<id>:start:<x>,<y>, touch=<id>:move:<x>,<y> and touch=<id>:end, with <id> a small integer naming one
+# finger (several fingers may be down at once) and x, y in CSS pixels of the 1920x1080 viewport. TOUCH_SEND_JS dispatches
+# the TouchEvent on the element under the finger's first point, with every finger still down in touches, inside a bounded
+# page call: a busy page skips the step (logged) instead of holding the step loop, which a DevTools input event (it waits
+# for the page) could. TOUCH_COUNT_JS counts the touch events the page receives (a passive listener), so each step's console
+# line shows whether it arrived.
+TOUCH_SEND_JS = """a => {
+  const state = window.__harnessTouch || (window.__harnessTouch = { down: new Map() });
+  const at = (target, id, x, y) => new Touch({ identifier: id, target, clientX: x, clientY: y, pageX: x, pageY: y,
+    screenX: x, screenY: y, radiusX: 8, radiusY: 8, force: 1 });
+  const send = (type, finger) => finger.target.dispatchEvent(new TouchEvent(type, {
+    bubbles: true, cancelable: true, composed: true, touches: [...state.down.values()].map(f => f.touch),
+    changedTouches: [finger.touch],
+    targetTouches: [...state.down.values()].filter(f => f.target === finger.target).map(f => f.touch) }));
+  let finger = state.down.get(a.id);
+  let note = '';
+  if (a.phase === 'start') {
+    if (finger) {  // an earlier contact of this finger id whose end never arrived: end it before the new one
+      state.down.delete(a.id);
+      send('touchend', finger);
+      note = 'ended an earlier contact of this finger first; ';
+    }
+    const target = document.elementFromPoint(a.x, a.y) || document.getElementById('canvas') || document.body;
+    finger = { target, touch: at(target, a.id, a.x, a.y) };
+    state.down.set(a.id, finger);
+    send('touchstart', finger);
+  } else if (!finger) {
+    return { error: 'finger ' + a.id + ' is not down' };
+  } else if (a.phase === 'move') {
+    finger.touch = at(finger.target, a.id, a.x, a.y);
+    send('touchmove', finger);
+  } else {
+    state.down.delete(a.id);
+    send('touchend', finger);
+  }
+  return { counts: window.__harnessTouches || null, down: [...state.down.keys()], note };
+}"""
+TOUCH_RELEASE_ALL_JS = """() => {
+  const state = window.__harnessTouch;
+  if (!state) return [];
+  const ids = [...state.down.keys()];
+  for (const id of ids) {
+    const finger = state.down.get(id);
+    state.down.delete(id);
+    finger.target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, composed: true,
+      touches: [...state.down.values()].map(f => f.touch), changedTouches: [finger.touch],
+      targetTouches: [...state.down.values()].filter(f => f.target === finger.target).map(f => f.touch) }));
+  }
+  return ids;
+}"""
+TOUCH_COUNT_JS = """(() => {
+  const counts = window.__harnessTouches = { start: 0, move: 0, end: 0 };
+  for (const [type, key] of [['touchstart', 'start'], ['touchmove', 'move'], ['touchend', 'end'], ['touchcancel', 'end']]) {
+    window.addEventListener(type, () => { counts[key]++; }, { capture: true, passive: true });
+  }
+})()"""
+TOUCH_STATE_JS = ("() => ({maxTouchPoints: navigator.maxTouchPoints, coarse: matchMedia('(pointer: coarse)').matches, "
+                  "touches: window.__harnessTouches || null})")
+
+
+def parse_touch(value: str) -> dict:
+    """touch=<id>:start:<x>,<y> | <id>:move:<x>,<y> | <id>:end, checked in full before anything is sent."""
+    finger, _, rest = value.partition(":")
+    phase, _, where = rest.partition(":")
+    if phase not in ("start", "move", "end"):
+        raise ValueError(f"unknown phase {phase!r}")
+    step = {"id": int(finger), "phase": phase, "x": 0.0, "y": 0.0}
+    if phase != "end":
+        x, y = (float(v) for v in where.split(","))
+        step.update(x=x, y=y)
+    elif where:
+        raise ValueError("touch=<id>:end takes no point")
+    return step
+
 
 def kill_profile_processes(profile: Path) -> None:
     """On a timeout, kill only Chrome processes whose command line holds this run's profile folder."""
@@ -315,7 +391,10 @@ def main(argv=None) -> int:
                         "waits up to 5 s for the page; console.log records the step and the engine's 'WasmPage: exec <command>' "
                         "line when it runs, but not the command's own output, such as a console variable's value; the start-up "
                         "values are in the UE_RUN CONFIG line (cvars_changed)), "
-                        "pad=b<n>:<value>, pad=a<n>:<value>, pad=cycle:<seconds> or pad=off with --pad-id")
+                        "pad=b<n>:<value>, pad=a<n>:<value>, pad=cycle:<seconds> or pad=off with --pad-id, "
+                        "touch=<id>:start:<x>,<y>, touch=<id>:move:<x>,<y> or touch=<id>:end with --touch")
+    parser.add_argument("--touch", action="store_true", help="emulate a touch screen (a phone or tablet: maxTouchPoints, "
+                        "a coarse pointer, touch events) and log what the page sees; drive it with --input touch= steps")
     args = parser.parse_args(argv)
 
     from playwright.sync_api import sync_playwright
@@ -479,6 +558,20 @@ def main(argv=None) -> int:
                                  f"{{get: () => {int(args.hardware_concurrency)}}});")
         if args.pad_id:
             page.add_init_script(f"({FAKE_PAD_JS})({json.dumps(args.pad_id)})")
+        touch = {"on": args.touch}  # the page keeps every finger (TOUCH_SEND_JS); the harness keeps none
+        if args.touch:
+            # Browser side, before the page exists: no page call, so it cannot wait on a busy page
+            context.new_cdp_session(page).send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 10})
+            page.add_init_script(TOUCH_COUNT_JS)
+
+        def send_touch(step: dict, budget: float) -> str:
+            """One touch step through the bounded page call; raises on a busy page or a refused step."""
+            result = bounded_evaluate(page, TOUCH_SEND_JS, step, budget)
+            if result.get("error"):
+                raise ValueError(result["error"])
+            seen = result.get("counts") or {}
+            return f"{result.get('note') or ''}page touch events start/move/end: {seen.get('start')}/{seen.get('move')}/{seen.get('end')}"
+
         page.add_init_script(WASM_MEMORY_JS)
         page.on("console", on_console)
         def on_page_error(error):
@@ -543,6 +636,24 @@ def main(argv=None) -> int:
                         except Exception as error:  # a busy or gone page: the step is logged as not applied
                             seen = f"not set within {budget:.1f} s: {str(error).splitlines()[0][:160]}"
                         value = f"{value} (getGamepads()[0]: {seen})"
+                    elif kind == "touch":
+                        # One bounded page call (TOUCH_SEND_JS), never past the run's deadline: a busy page skips the step,
+                        # logged, and the run goes on. The step is parsed in full first and the page alone keeps the fingers,
+                        # so a bad or lost step leaves no harness state behind: a start for a finger id the page still holds
+                        # ends that earlier contact first, and the end of the run lifts every finger still down. A call that
+                        # timed out may still have reached the page, so it is logged as not confirmed.
+                        until = min(time.monotonic() + EXEC_TIMEOUT_S, deadline)
+                        step = None
+                        try:
+                            if not touch["on"]:
+                                raise ValueError("needs --touch")
+                            if until - time.monotonic() < 0.5:  # bounded_evaluate's shortest wait would pass the deadline
+                                raise ValueError("too close to the run's deadline")
+                            step = parse_touch(value)
+                            value = f"{value} ({send_touch(step, until - time.monotonic())})"
+                        except Exception as error:  # a busy or gone page, or a bad step
+                            unsure = step is not None and type(error).__name__ == "TimeoutError"
+                            value = f"{value} ({'not confirmed' if unsure else 'not sent'}: {str(error).splitlines()[0][:160]})"
                     elif kind == "exec":
                         # A console command through the page's command channel (WasmPageBridge.cpp: the engine's deferred
                         # commands), so a run does not depend on typing into the console while the game takes input.
@@ -604,6 +715,15 @@ def main(argv=None) -> int:
                     console_lines.append(f"[harness] trace: {len(trace['events'])} events")
                     trace["cdp"] = None
                 page.wait_for_timeout(100)
+            if touch["on"]:  # lift every finger the page still holds, then record what the page saw (one bounded call each)
+                try:
+                    lifted = bounded_evaluate(page, TOUCH_RELEASE_ALL_JS, None, EXEC_TIMEOUT_S)
+                    if lifted:
+                        console_lines.append(f"[{time.monotonic() - started:9.3f}] harness input: touch end of run, lifted {lifted}")
+                    seen = bounded_evaluate(page, TOUCH_STATE_JS, None, EXEC_TIMEOUT_S)
+                except Exception as error:
+                    seen = f"not read: {str(error).splitlines()[0][:160]}"
+                console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] touch screen: {json.dumps(seen)}")
             # the linear memory never shrinks, so its size at the end is the run's peak; a game that exited keeps it readable
             # (the init script holds the memory objects). Timed-out runs too: the call is bounded on the driver side, so a
             # hung page costs at most EXEC_TIMEOUT_S and the sample records the error (result.json marks the peak partial)
