@@ -179,6 +179,16 @@ public:
 	void SetWeldSharedEdges(const bool bInWeldSharedEdges) { bWeldSharedEdges = bInWeldSharedEdges; }
 
 	/**
+	 * @return Whether small holes left where the Boolean could not weld the two meshes are filled.
+	 */
+	bool GetFillSmallHoles() const { return bFillSmallHoles; }
+
+	/**
+	 * @param bInFillSmallHoles When true, small holes left where the Boolean could not weld the two meshes are filled.
+	 */
+	void SetFillSmallHoles(const bool bInFillSmallHoles) { bFillSmallHoles = bInFillSmallHoles; }
+
+	/**
 	 * @return The CSG operation applied between the tool mesh and the target mesh.
 	 */
 	MeshPartition::EBooleanOperation GetBooleanOp() const { return BooleanOp; }
@@ -308,6 +318,10 @@ private:
 	/* Whether to weld newly-created cut edges where the input meshes meet. */
 	UPROPERTY(EditAnywhere, Category = Boolean, AdvancedDisplay)
 	bool bWeldSharedEdges{ true };
+
+	/** Fill small holes left along the seam where the Boolean could not weld the two meshes. Larger or irregular holes are left open. */
+	UPROPERTY(EditAnywhere, Category = Boolean, AdvancedDisplay, meta = (EditCondition = "BooleanOp != EBooleanOperation::Trim && bWeldSharedEdges"))
+	bool bFillSmallHoles{ true };
 
 	/**
 	* Amount to expand the global bounds defining which sections the modifier may write to.

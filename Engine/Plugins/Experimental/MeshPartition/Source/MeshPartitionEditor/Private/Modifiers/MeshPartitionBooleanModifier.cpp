@@ -7,6 +7,12 @@
 #include "DynamicMesh/MeshTransforms.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Operations/MeshClusterSimplifier.h"
+#include "Operations/MinimalHoleFiller.h"
+#include "Operations/HoleFillUtil.h"
+#include "Operations/SimpleHoleFiller.h"
+#include "MeshBoundaryLoops.h"
+#include "SegmentTypes.h"
+#include "Containers/Set.h"
 #include "PrimitiveDrawingUtils.h"
 #include "UObject/Package.h"
 
@@ -35,6 +41,7 @@ namespace MegaMeshBooleanLocals
 		double ToolWindingThreshold, TargetWindingThreshold;
 		bool bSimplifyAlongNewEdges;
 		bool bWeldSharedEdges;
+		bool bFillSmallHoles;
 		TArray<MeshPartition::FBooleanModifierWeightEntry> WeightChannels;
 	
 		virtual void GetInstancesInBounds(const FBox& InBounds, TArray<FInstanceInfo>& OutInstanceInfos) const override;
@@ -45,7 +52,7 @@ namespace MegaMeshBooleanLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static constexpr FGuid VersionKey(TEXT("6f0a5c17-2d94-4b3e-9a68-c1b7d4e05f83"));
+			static constexpr FGuid VersionKey(TEXT("bf18ccb6-4c87-410d-abfb-474488d36b2b"));
 			return VersionKey;
 		}
 
@@ -57,6 +64,199 @@ namespace MegaMeshBooleanLocals
 		// Helper to rename/add weight channels as needed to the tool mesh, based on the WeightChannels array
 		void AddRequestedWeightChannels(Geometry::FDynamicMesh3& ToolMesh) const;
 	};
+
+	// Most vertices a hole can have and still be filled
+	constexpr int32 MaxSmallHoleVertices = 16;
+	// Largest allowed distance from a fill triangle's centroid to its hole's boundary, as a fraction of the hole's perimeter
+	constexpr double MaxSmallHoleFillDeviationFraction = 0.05;
+
+	// Finds a non-fill triangle to copy attributes from, preferring one that shares an edge with the fill triangle
+	int32 FindFillAttributeSource(const Geometry::FDynamicMesh3& Mesh, int32 FillTID, const TSet<int32>& FillTriangles)
+	{
+		const Geometry::FIndex3i TriEdges = Mesh.GetTriEdges(FillTID);
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			const Geometry::FIndex2i EdgeT = Mesh.GetEdgeT(TriEdges[Index]);
+			const int32 OtherTID = EdgeT.A == FillTID ? EdgeT.B : EdgeT.A;
+			if (OtherTID != INDEX_NONE && !FillTriangles.Contains(OtherTID))
+			{
+				return OtherTID;
+			}
+		}
+		const Geometry::FIndex3i Tri = Mesh.GetTriangle(FillTID);
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			for (int32 OtherTID : Mesh.VtxTrianglesItr(Tri[Corner]))
+			{
+				if (!FillTriangles.Contains(OtherTID))
+				{
+					return OtherTID;
+				}
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/**
+	 * Fills small holes bounded only by the given unwelded boundary edges. A fill is undone if it adds vertices or strays from the hole.
+	 * @return Number of the given edges still on an open boundary
+	 */
+	int32 FillSmallHoles(Geometry::FDynamicMesh3& Mesh, const TArray<int32>& UnweldedEdges)
+	{
+		using namespace Geometry;
+
+		TSet<int32> HoleEdges;
+		for (int32 EID : UnweldedEdges)
+		{
+			if (Mesh.IsEdge(EID) && Mesh.IsBoundaryEdge(EID))
+			{
+				HoleEdges.Add(EID);
+			}
+		}
+		if (HoleEdges.IsEmpty())
+		{
+			return 0;
+		}
+
+		FMeshBoundaryLoops Loops(&Mesh, false);
+		Loops.EdgeFilterFunc = [&HoleEdges](int32 EID) { return HoleEdges.Contains(EID); };
+		Loops.Compute();
+
+		for (const FEdgeLoop& Loop : Loops.Loops)
+		{
+			const int32 NumLoopVertices = Loop.Vertices.Num();
+			if (NumLoopVertices > MaxSmallHoleVertices)
+			{
+				continue;
+			}
+
+			TArray<FSegment3d, TInlineAllocator<MaxSmallHoleVertices>> LoopSegments;
+			double Perimeter = 0;
+			for (int32 Index = 0; Index < NumLoopVertices; ++Index)
+			{
+				const FSegment3d& Segment = LoopSegments.Emplace_GetRef(Mesh.GetVertex(Loop.Vertices[Index]), Mesh.GetVertex(Loop.Vertices[(Index + 1) % NumLoopVertices]));
+				Perimeter += Segment.Length();
+			}
+			const double MaxDeviationSq = FMath::Square(MaxSmallHoleFillDeviationFraction * Perimeter);
+
+			// Accepts a fill that uses only hole vertices. A fill of a hole with 4+ vertices must also stay near the hole boundary.
+			auto IsAcceptableFill = [&Mesh, &Loop, &LoopSegments, NumLoopVertices, MaxDeviationSq](TConstArrayView<int32> NewTriangles) -> bool
+			{
+				for (int32 TID : NewTriangles)
+				{
+					if (!Mesh.IsTriangle(TID))
+					{
+						continue;
+					}
+					const FIndex3i Tri = Mesh.GetTriangle(TID);
+					if (!Loop.Vertices.Contains(Tri.A) || !Loop.Vertices.Contains(Tri.B) || !Loop.Vertices.Contains(Tri.C))
+					{
+						return false;
+					}
+					// A triangular hole has only one possible fill
+					if (NumLoopVertices == 3)
+					{
+						continue;
+					}
+					const FVector3d Centroid = Mesh.GetTriCentroid(TID);
+					double MinDistSq = TNumericLimits<double>::Max();
+					for (const FSegment3d& Segment : LoopSegments)
+					{
+						MinDistSq = FMath::Min(MinDistSq, Segment.DistanceSquared(Centroid));
+					}
+					if (MinDistSq > MaxDeviationSq)
+					{
+						return false;
+					}
+				}
+				return true;
+			};
+			auto RemoveFill = [&Mesh](TConstArrayView<int32> NewTriangles)
+			{
+				for (int32 TID : NewTriangles)
+				{
+					if (Mesh.IsTriangle(TID))
+					{
+						Mesh.RemoveTriangle(TID, true, false);
+					}
+				}
+			};
+
+			TArray<int32> NewTriangles;
+			FMinimalHoleFiller MinimalFiller(&Mesh, Loop);
+			if (MinimalFiller.Fill() && IsAcceptableFill(MinimalFiller.NewTriangles))
+			{
+				NewTriangles = MoveTemp(MinimalFiller.NewTriangles);
+			}
+			else
+			{
+				RemoveFill(MinimalFiller.NewTriangles);
+				// Ear clipping adds no vertices
+				FSimpleHoleFiller EarClipFiller(&Mesh, Loop, FSimpleHoleFiller::EFillType::PolygonEarClipping);
+				if (!EarClipFiller.Fill() || !IsAcceptableFill(EarClipFiller.NewTriangles))
+				{
+					RemoveFill(EarClipFiller.NewTriangles);
+					continue;
+				}
+				NewTriangles = MoveTemp(EarClipFiller.NewTriangles);
+			}
+
+			TArray<int32, TInlineAllocator<MaxSmallHoleVertices>> FillTriangleList;
+			for (int32 TID : NewTriangles)
+			{
+				if (Mesh.IsTriangle(TID))
+				{
+					FillTriangleList.Add(TID);
+				}
+			}
+			const TSet<int32> FillTriangles(FillTriangleList);
+			for (int32 TID : FillTriangles)
+			{
+				const int32 SourceTID = FindFillAttributeSource(Mesh, TID, FillTriangles);
+				if (SourceTID == INDEX_NONE)
+				{
+					continue;
+				}
+				if (Mesh.HasTriangleGroups())
+				{
+					Mesh.SetTriangleGroup(TID, Mesh.GetTriangleGroup(SourceTID));
+				}
+				if (Mesh.HasAttributes())
+				{
+					Mesh.Attributes()->CopyTriangleAttributes(SourceTID, TID);
+				}
+			}
+			if (FDynamicMeshAttributeSet* Attributes = Mesh.Attributes())
+			{
+				auto ForEachHoleEdge = [&Mesh, &Loop](TFunctionRef<void(int32)> ProcessEID)
+				{
+					for (int32 EID : Loop.Edges)
+					{
+						if (Mesh.IsEdge(EID))
+						{
+							ProcessEID(EID);
+						}
+					}
+				};
+				// TODO: Take all of a hole's elements from one side of the seam, e.g. the side that touches every hole vertex? Mixing sides across a UV seam stretches fill triangles in UV space.
+				for (int32 Layer = 0; Layer < Attributes->NumUVLayers(); ++Layer)
+				{
+					HoleFillUtil::FillOverlayElements(Mesh, Attributes->GetUVLayer(Layer), ForEachHoleEdge, FillTriangleList);
+				}
+				for (int32 Layer = 0; Layer < Attributes->NumNormalLayers(); ++Layer)
+				{
+					HoleFillUtil::FillOverlayElements(Mesh, Attributes->GetNormalLayer(Layer), ForEachHoleEdge, FillTriangleList);
+				}
+			}
+		}
+
+		int32 NumOpen = 0;
+		for (int32 EID : HoleEdges)
+		{
+			NumOpen += (Mesh.IsEdge(EID) && Mesh.IsBoundaryEdge(EID)) ? 1 : 0;
+		}
+		return NumOpen;
+	}
 
 	void FBackgroundOp::AddRequestedWeightChannels(Geometry::FDynamicMesh3& ToolMesh) const
 	{
@@ -347,10 +547,15 @@ namespace MegaMeshBooleanLocals
 			}
 		}
 	
+		// CreatedBoundaryEdges also holds intended cut boundaries unless both meshes are welded
+		const bool bCanFillHoles = bFillSmallHoles && bWeldSharedEdges && !FMeshBoolean::OperatesOnSingleMesh(BooleanOpMode);
+		const bool bAllHolesFilled = bCanFillHoles && !MeshBooleanOp.CreatedBoundaryEdges.IsEmpty()
+			&& FillSmallHoles(CombinedMesh, MeshBooleanOp.CreatedBoundaryEdges) == 0;
+
 		MeshTransforms::ApplyTransformInverse(CombinedMesh, InTransform, true);
 		EditableMesh = CombinedMesh;
 
-		if (!BooleanSuccess)
+		if (!BooleanSuccess && !bAllHolesFilled)
 		{
 			UE_LOGF(LogMegaMeshEditor, Warning, "Boolean Modifier reported errors, and may have introduced mesh artifacts (such as cracks).");
 		}
@@ -447,6 +652,7 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> UBooleanModifier::CreateB
 	BackgroundOp->InsideTargetMeshTestMethod = InsideTargetMeshTestMethod;
 	BackgroundOp->bSimplifyAlongNewEdges = bSimplifyAlongNewEdges;
 	BackgroundOp->bWeldSharedEdges = bWeldSharedEdges;
+	BackgroundOp->bFillSmallHoles = bFillSmallHoles;
 	BackgroundOp->WeightChannels = WeightChannels;
 	
 	return BackgroundOp;
@@ -641,6 +847,7 @@ void UBooleanModifier::GatherDependencies(MeshPartition::IDependencyInterface& D
 	Dependencies += ToolWindingThreshold;
 	Dependencies += bSimplifyAlongNewEdges;
 	Dependencies += bWeldSharedEdges;
+	Dependencies += bFillSmallHoles;
 	Dependencies += ExpandSectionInclusionBounds;
 	Dependencies += ExpandOperatorBounds;
 
