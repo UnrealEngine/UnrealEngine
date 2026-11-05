@@ -33,6 +33,7 @@
 #include "IVerseEditorAccessor.h"
 #include "VerseEditorAccessors.h"
 #include "VerseEditorSettingsDetails.h"
+#include "Verse/VerseUObjectBinding.h"
 
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMInstantiationContext.h"
@@ -727,6 +728,14 @@ FSolarisEditor::FSolarisEditor()
 	  CurrentBuildScriptsIcon(&BuildScriptsIcon),
 	  TimeElapsedSinceLastFileEvent(0.0f)
 {
+	// Seed the uproject workspace before a host can select its own Verse project.
+	if (UE::Private::GIsVerseUObjectBindingActive && FApp::HasProjectName())
+	{
+		CurrentProjectName = FApp::GetProjectName();
+		ProjectContentDirs.Add(FULangConversionUtils::FStringToULangStr(
+			FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir())));
+	}
+
 
 	// Register to be notified when properties are edited so we can call the $Factory functions when structures are added to @editable arrays
 	OnPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FSolarisEditor::OnPropertyChanged);
