@@ -214,6 +214,24 @@ OPFS_PULL_JS = """async (paths) => {
 # pad=cycle:<s> runs a 12 s cycle in the page until <s> seconds after the step, then disconnects the pad: left stick forward
 # 0-3 s, right stick right 4-7 s, right trigger 8-11 s, a View tap at 11.0-11.3 s. The cycle needs no timing against the game:
 # UE's log can reach the console tens of seconds late, so a step anchored on a log line may fire after the run.
+# --hide-gpu-feature: the adapter's feature set without the hidden names, and requestDevice without them, so the page and the
+# engine see the adapter as one that lacks them (a phone GPU's texture formats on a desktop or software adapter)
+HIDE_GPU_FEATURES_JS = """(hidden) => {
+  if (typeof GPUAdapter === 'undefined') return;
+  const features = Object.getOwnPropertyDescriptor(GPUAdapter.prototype, 'features');
+  Object.defineProperty(GPUAdapter.prototype, 'features', { configurable: true, get() {
+    return new Set([...features.get.call(this)].filter((f) => !hidden.includes(f)));
+  } });
+  const requestDevice = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = function (desc) {
+    const d = Object.assign({}, desc || {});
+    if (d.requiredFeatures) d.requiredFeatures = [...d.requiredFeatures].filter((f) => !hidden.includes(f));
+    return requestDevice.call(this, d);
+  };
+  console.log('HARNESS hidden GPU features: ' + hidden.join(', '));
+}"""
+
+
 FAKE_PAD_JS = """(id) => {
   const pad = { id, index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0],
     buttons: Array.from({ length: 18 }, () => ({ pressed: false, touched: false, value: 0 })) };
@@ -361,6 +379,9 @@ def main(argv=None) -> int:
                         "--trace-startup files were cut off by the close and unreadable)")
     parser.add_argument("--trace-categories", default="-*,toplevel,gpu,gpu.service,blink,v8,devtools.timeline,"
                         "disabled-by-default-devtools.timeline,disabled-by-default-v8.cpu_profiler")
+    parser.add_argument("--hide-gpu-feature", action="append", default=[], help="a WebGPU adapter feature the page does not "
+                        "see and cannot request (repeatable), e.g. texture-compression-bc to run an ASTC stage as on a phone's GPU "
+                        "in an adapter that has both (SwiftShader)")
     parser.add_argument("--chrome-arg", action="append", default=[], help="An extra Chrome switch (repeatable), e.g. "
                         "--trace-startup=... for a CPU profile of the start-up")
     parser.add_argument("--keep-profile", action="store_true", help="reuse <out>/profile (second-visit cache tests)")
@@ -572,6 +593,8 @@ def main(argv=None) -> int:
             seen = result.get("counts") or {}
             return f"{result.get('note') or ''}page touch events start/move/end: {seen.get('start')}/{seen.get('move')}/{seen.get('end')}"
 
+        if args.hide_gpu_feature:
+            page.add_init_script(f"({HIDE_GPU_FEATURES_JS})({json.dumps(args.hide_gpu_feature)})")
         page.add_init_script(WASM_MEMORY_JS)
         page.on("console", on_console)
         def on_page_error(error):
