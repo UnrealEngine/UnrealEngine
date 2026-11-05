@@ -530,6 +530,7 @@ namespace AutomationTool
 			this.ForceOodleDllVersion = InParams.ForceOodleDllVersion;
 			this.Archive = InParams.Archive;
 			this.ArchiveDirectoryParam = InParams.ArchiveDirectoryParam;
+			this.ArchiveRelativeToProject = InParams.ArchiveRelativeToProject;
 			this.ArchiveMetaData = InParams.ArchiveMetaData;
 			this.CreateAppBundle = InParams.CreateAppBundle;
 			this.Distribution = InParams.Distribution;
@@ -1101,9 +1102,10 @@ namespace AutomationTool
 				this.Deploy = true;
 			}
 
-			// UE 5.9: a relative -archivedirectory is relative to the project's folder, as the default is. UAT runs in the
-			// engine folder, so the relative path used to land under the engine.
-			if (!string.IsNullOrEmpty(this.ArchiveDirectoryParam) && !Path.IsPathRooted(this.ArchiveDirectoryParam) && RawProjectPath != null)
+			// A relative -archivedirectory resolves against UAT's working folder (the engine root), as it always has. With
+			// -ArchiveRelativeToProject it resolves against the project's folder instead, where the default archive folder is.
+			this.ArchiveRelativeToProject = GetParamValueIfNotSpecified(Command, null, this.ArchiveRelativeToProject, "ArchiveRelativeToProject");
+			if (this.ArchiveRelativeToProject && !string.IsNullOrEmpty(this.ArchiveDirectoryParam) && !Path.IsPathRooted(this.ArchiveDirectoryParam) && RawProjectPath != null)
 			{
 				string RelativeArchiveDirectory = this.ArchiveDirectoryParam;
 				this.ArchiveDirectoryParam = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(RawProjectPath.FullName), RelativeArchiveDirectory));
@@ -1874,6 +1876,12 @@ namespace AutomationTool
 
 		[Help("archivedirectory=Path", "Directory to archive the builds to, i.e. -archivedirectory=C:\\Archive")]
 		public string ArchiveDirectoryParam;
+
+		/// <summary>
+		/// Shared: a relative -archivedirectory is resolved against the project's folder instead of UAT's working folder, command line: -ArchiveRelativeToProject
+		/// </summary>
+		[Help("ArchiveRelativeToProject", "resolve a relative -archivedirectory against the project's folder (where the default ArchivedBuilds folder is) instead of the engine root")]
+		public bool ArchiveRelativeToProject { private set; get; }
 
 		/// <summary>
 		/// Whether the project should use non monolithic staging
