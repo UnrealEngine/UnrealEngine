@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Component.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Engine/EngineTypes.h"
 #include "Collision/CollisionQuery.h"
 #include "RigidPhysicsCoreFwd.h"
@@ -11,6 +12,7 @@
 #include "SceneGraph.physics_scene_component.gen.h"
 
 class UEntityRegistry;
+class UWorld;
 
 namespace verse
 {
@@ -39,6 +41,9 @@ namespace verse
 
 		COMPONENT_API physics_scene_component();
 		COMPONENT_API ~physics_scene_component();
+
+		// UObject interface
+		COMPONENT_API virtual void BeginDestroy() override;
 
 		COMPONENT_API void FindShapeOverlaps(TNonNullPtr<verse::collision_volume> QueryShape, FVTransform const& QueryTransform, TArray<verse::overlap_hit>&) const;
 		COMPONENT_API void FindShapeOverlapsPredicts(TNonNullPtr<verse::collision_volume> QueryShape, FVTransform const& QueryTransform, TArray<verse::overlap_hit>&) const;
@@ -73,9 +78,13 @@ namespace verse
 #endif
 
 	private:
+		void OnPostWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
+		void ReleasePhysicsScene();
+
 		FVersePhysicsSceneSharedPtr PhysicsScene;
 		TScriptInterface<ICollisionQueryActorConvertor> QueryConvertor;
 		TVal<TNonNullPtr<verse::collision_volume_internal>> DummyVolume{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TVal<TNonNullPtr<verse::mesh_part_cache>> MeshPartCache{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		FDelegateHandle PostWorldCleanupHandle;
 	};
 }

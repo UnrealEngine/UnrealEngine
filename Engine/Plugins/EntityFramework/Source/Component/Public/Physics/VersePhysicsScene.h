@@ -4,6 +4,7 @@
 #include "Chaos/Real.h"
 #include "Engine/World.h"
 #include "Collision/CollisionQuery.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Collision/CollisionVolume.h"
 #include "RigidPhysicsCoreFwd.h"
 
@@ -47,6 +48,10 @@ namespace verse
 
 		// Called when the physics scene component is about to be removed from the world simulation
 		UE_API void OnRemovingFromScene();
+
+		// Called when the owning component is destroyed without a scene-removal notification. The normal
+		// teardown while the FPhysScene still exists; once the world is gone the bodies can only be detached.
+		UE_API void ReleaseOnOwnerDestroy();
 
 		// Finds the overlaps that InRigidBody would have if its owner were at InOwnerQueryTransform.
 		// - InOwnerQueryTransform is the world transform at which the query places the owner.
@@ -127,6 +132,7 @@ namespace verse
 		UE_API void RemoveDynamicRigidBody(const FVerseRigidBodySharedPtr& InRigidBody);
 
 		UE_API FPhysScene* GetFPhysScene();
+		UWorld* GetWorld() const { return World.Get(); }
 
 		UE_API void SetQueryConvertor(ICollisionQueryActorConvertor* InQueryConvertor);
 		ICollisionQueryActorConvertor* GetQueryConvertor() { return QueryConvertor; }
@@ -168,7 +174,17 @@ namespace verse
 
 		void OnCollision(const Chaos::FCollisionEventData& CollisionEventData);
 
-		TObjectPtr<UWorld> World;
+		// The FPhysScene for teardown. Unlike GetFPhysScene this still answers inside a purge, where the world can be
+		// unreachable yet allocated, and keeps its FPhysScene until its FinishDestroy.
+		FPhysScene* GetFPhysSceneForTeardown() const;
+
+		// Unregisters from the FPhysScene if it still exists and clears the tick handle either way
+		void UnregisterFromPhysicsScene();
+
+		void ClearBodyTracking();
+
+		// Weak: a component destroyed by GC can outlive its world
+		TWeakObjectPtr<UWorld> World;
 		TSet<FVerseRigidBodySharedPtr> RigidBodies;
 		TSet<FVerseRigidBodySharedPtr> DynamicRigidBodies;
 		FDelegateHandle PostPhysicsTickHandle;

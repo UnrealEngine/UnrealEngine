@@ -13,6 +13,7 @@
 #include "Entity.h"
 #include "ExecutionEngine.h"
 #include "PBDRigidsSolver.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Collision/CollisionChannel.h"
@@ -255,19 +256,7 @@ namespace verse
 		// the scene, but entity destroy order is not guaranteed in scene teardown on the client via replication. 
 		OnTearDownForReInstantiation();
 
-		if (FPhysScene* PhysicsScene = GetFPhysScene())
-		{
-			// Stop listening to collision events
-			Chaos::FEventManager* EventManager = PhysicsScene->GetSolver()->GetEventManager();
-			EventManager->UnregisterHandler(Chaos::EEventType::Collision, this);
-
-			// Unregister physics scene callback
-			if (PostPhysicsTickHandle.IsValid())
-			{
-				PhysicsScene->OnPhysScenePostTick.Remove(PostPhysicsTickHandle);
-				PostPhysicsTickHandle.Reset();
-			}
-		}
+		UnregisterFromPhysicsScene();
 
 		check(!PostPhysicsTickHandle.IsValid());
 		check(RigidBodies.IsEmpty());
@@ -292,6 +281,37 @@ namespace verse
 			}
 			RigidBody->RemoveFromScene();
 		}
+		ClearBodyTracking();
+	}
+
+	void FVersePhysicsScene::ReleaseOnOwnerDestroy()
+	{
+		// Runs from BeginDestroy. A purge calls BeginDestroy on every unreachable object before it frees any of them, so
+		// the body owners are still allocated and the bodies can be terminated as a scene-removal notification would.
+		if (GetFPhysSceneForTeardown() != nullptr)
+		{
+			OnRemovingFromScene();
+			return;
+		}
+
+		// The FPhysScene went with the world and took the solver and the post-tick delegate. A body whose own notification
+		// was skipped still holds its proxy, whose solver pointer now dangles: TermBody would read the dead solver and so
+		// would the proxy destructor. Drop the handle instead; the proxy stays leaked, as the solver already left it.
+		for (FVerseRigidBodySharedPtr& RigidBody : RigidBodies)
+		{
+			if (RigidBody)
+			{
+				RigidBody->GetBodyInstance().SetPhysicsActor(nullptr);
+				RigidBody->PhysicsScene = nullptr;
+			}
+		}
+		ClearBodyTracking();
+
+		UnregisterFromPhysicsScene();
+	}
+
+	void FVersePhysicsScene::ClearBodyTracking()
+	{
 		RigidBodies.Reset();
 		DynamicRigidBodies.Reset();
 		ValidProxies.Reset();
@@ -300,11 +320,39 @@ namespace verse
 		LastProcessedCollisionTime = -1.0;
 	}
 
+	void FVersePhysicsScene::UnregisterFromPhysicsScene()
+	{
+		if (FPhysScene* PhysicsScene = GetFPhysSceneForTeardown())
+		{
+			// Stop listening to collision events
+			Chaos::FEventManager* EventManager = PhysicsScene->GetSolver()->GetEventManager();
+			EventManager->UnregisterHandler(Chaos::EEventType::Collision, this);
+
+			if (PostPhysicsTickHandle.IsValid())
+			{
+				PhysicsScene->OnPhysScenePostTick.Remove(PostPhysicsTickHandle);
+			}
+		}
+
+		// The post-tick delegate dies with the FPhysScene, so the handle is stale once the world is gone
+		PostPhysicsTickHandle.Reset();
+	}
+
 	FPhysScene* FVersePhysicsScene::GetFPhysScene()
 	{
-		if (World != nullptr)
+		if (UWorld* ResolvedWorld = World.Get())
 		{
-			return World->GetPhysicsScene();
+			return ResolvedWorld->GetPhysicsScene();
+		}
+		return nullptr;
+	}
+
+	FPhysScene* FVersePhysicsScene::GetFPhysSceneForTeardown() const
+	{
+		// Only reached from scene removal or BeginDestroy, never after the purge has freed anything
+		if (UWorld* ResolvedWorld = World.GetEvenIfUnreachable())
+		{
+			return ResolvedWorld->GetPhysicsScene();
 		}
 		return nullptr;
 	}
@@ -490,7 +538,8 @@ namespace verse
 		using namespace Chaos;
 		// TODO: Use ImplicitObject and go straight to Chaos query API
 
-		if ((World == nullptr) || (InRigidBody == nullptr) || (InRigidBody->GetOwner() == nullptr))
+		UWorld* ResolvedWorld = World.Get();
+		if ((ResolvedWorld == nullptr) || (InRigidBody == nullptr) || (InRigidBody->GetOwner() == nullptr))
 		{
 			return;
 		}
@@ -503,7 +552,7 @@ namespace verse
 		}
 
 		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
-		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(ResolvedWorld);
 
 		// Get the physics objects from the rigid body
 		TArray<Chaos::FPhysicsObjectHandle> PhysicsObjects = InRigidBody->GetAllPhysicsObjects();
@@ -597,14 +646,14 @@ namespace verse
 				if (RebuiltShapeGeometry)
 				{
 					FPhysicsInterface::GeomOverlapMulti(
-						World, *RebuiltShapeGeometry,
+						ResolvedWorld, *RebuiltShapeGeometry,
 						QueryObjectToWorld.GetLocation(), QueryObjectToWorld.GetRotation(),
 						Hits, TraceChannel, QueryParams, ResponseParams, ObjectParams);
 				}
 				else
 				{
 					FPhysicsInterface::GeomOverlapMulti(
-						World, GeomCollection, QueryObjectToWorld.GetLocation(), QueryObjectToWorld.GetRotation(),
+						ResolvedWorld, GeomCollection, QueryObjectToWorld.GetLocation(), QueryObjectToWorld.GetRotation(),
 						Hits, TraceChannel, QueryParams, ResponseParams, ObjectParams);
 				}
 
@@ -668,7 +717,8 @@ namespace verse
 		const FTransform3d& InOwnerCurrentTransform,
 		const FSweepHitFunctorRef& InOutHitCollector) const
 	{
-		if ((World == nullptr) || (InRigidBody == nullptr) || (InRigidBody->GetOwner() == nullptr))
+		UWorld* ResolvedWorld = World.Get();
+		if ((ResolvedWorld == nullptr) || (InRigidBody == nullptr) || (InRigidBody->GetOwner() == nullptr))
 		{
 			return;
 		}
@@ -681,7 +731,7 @@ namespace verse
 		}
 
 		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
-		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(ResolvedWorld);
 
 		// TODO: we need to get the trace channel and responses per shape when supported
 		const ECollisionChannel TraceChannel = InRigidBody->GetCollisionChannel();
@@ -777,13 +827,13 @@ namespace verse
 				if (RebuiltShapeGeometry)
 				{
 					FPhysicsInterface::GeomSweepMulti(
-						World, *RebuiltShapeGeometry, QueryObjectToWorld.GetRotation(), Hits, SweepStart, SweepEnd,
+						ResolvedWorld, *RebuiltShapeGeometry, QueryObjectToWorld.GetRotation(), Hits, SweepStart, SweepEnd,
 						TraceChannel, QueryParams, ResponseParams.CollisionResponse);
 				}
 				else
 				{
 					FPhysicsGeometryCollection GeomCollection = FPhysicsInterface::GetGeometryCollection(ShapeHandle);
-					FPhysicsInterface::GeomSweepMulti(World, GeomCollection, QueryObjectToWorld.GetRotation(), Hits,
+					FPhysicsInterface::GeomSweepMulti(ResolvedWorld, GeomCollection, QueryObjectToWorld.GetRotation(), Hits,
 						SweepStart, SweepEnd, TraceChannel, QueryParams, ResponseParams.CollisionResponse);
 				}
 
@@ -828,13 +878,14 @@ namespace verse
 		using namespace Chaos;
 
 		// TODO: Use ImplicitObject and go straight to Chaos query API
-		if ((World == nullptr) || (InShape == nullptr))
+		UWorld* ResolvedWorld = World.Get();
+		if ((ResolvedWorld == nullptr) || (InShape == nullptr))
 		{
 			return;
 		}
 
 		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
-		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(ResolvedWorld);
 
 		ECollisionChannel QueryChannel = ECollisionChannel::ECC_Visibility;
 		FCollisionQueryParams QueryParams = FCollisionQueryParams();
@@ -847,7 +898,7 @@ namespace verse
 
 		TArray<FOverlapResult> Hits;
 
-		World->OverlapMultiByChannel(
+		ResolvedWorld->OverlapMultiByChannel(
 			Hits,
 			QueryShapeTransform.GetTranslation(),
 			QueryShapeTransform.GetRotation(),
@@ -877,13 +928,14 @@ namespace verse
 		using namespace Chaos;
 
 		// TODO: Use ImplicitObject and go straight to Chaos query API
-		if (World == nullptr)
+		UWorld* ResolvedWorld = World.Get();
+		if (ResolvedWorld == nullptr)
 		{
 			return;
 		}
 
 		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
-		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(ResolvedWorld);
 
 		ECollisionChannel QueryChannel = ECollisionChannel::ECC_Visibility;
 		FCollisionQueryParams QueryParams = FCollisionQueryParams();
@@ -896,7 +948,7 @@ namespace verse
 
 		TArray<FHitResult> Hits;
 
-		World->SweepMultiByChannel(
+		ResolvedWorld->SweepMultiByChannel(
 			Hits, 
 			QueryShapeTransform.GetTranslation(),
 			QueryShapeTransform.GetTranslation() + InTraceDelta,
@@ -926,13 +978,14 @@ namespace verse
 		const FSweepHitFunctorRef& InOutHitCollector)
 	{
 		// TODO: Use ImplicitObject and go straight to Chaos query API
-		if (World == nullptr)
+		UWorld* ResolvedWorld = World.Get();
+		if (ResolvedWorld == nullptr)
 		{
 			return;
 		}
 
 		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
-		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(ResolvedWorld);
 
 		ECollisionChannel QueryChannel = ECollisionChannel::ECC_Visibility;
 		FCollisionQueryParams QueryParams = FCollisionQueryParams();
@@ -940,7 +993,7 @@ namespace verse
 
 		TArray<FHitResult> Hits;
 
-		World->LineTraceMultiByChannel(
+		ResolvedWorld->LineTraceMultiByChannel(
 			Hits, 
 			InTraceStart, 
 			InTraceStart + InTraceDelta, 

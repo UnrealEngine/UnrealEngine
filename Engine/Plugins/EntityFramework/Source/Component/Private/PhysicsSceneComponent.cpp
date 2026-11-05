@@ -7,6 +7,8 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Entity.h"
+#include "HAL/IConsoleManager.h"
+#include "Logging/LogMacros.h"
 #include "MeshEntityComponent.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Collision/CollisionQuery.h"
@@ -18,6 +20,8 @@
 #include "Component.gen.h"
 
 #include "SceneGraph.physics_scene_component.gen.ipp"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPhysicsSceneComponent, Log, All);
 
 namespace verse::SceneGraph
 {
@@ -39,6 +43,16 @@ namespace verse::SceneGraph
 namespace verse
 {
 	PHYSICS_SCENE_COMPONENT_IMPL();
+
+	namespace PhysicsSceneComponent::Private
+	{
+		static bool bLateRelease = true;
+
+		static FAutoConsoleVariableRef CVarLateRelease(
+			TEXT("SceneGraph.PhysicsSceneLateRelease"),
+			bLateRelease,
+			TEXT("Release an entity physics scene whose component missed its scene-removal notification, at world cleanup or when the component is destroyed, instead of asserting in the scene destructor."));
+	}
 
 	void physics_scene_component::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 	{
@@ -81,6 +95,21 @@ namespace verse
 	physics_scene_component::~physics_scene_component()
 	{
 		ensureMsgf(!PhysicsScene.IsValid(), TEXT("physics_scene_component missing call to OnUninitializing. Perhaps GC'd while still registered?"));
+	}
+
+	void physics_scene_component::BeginDestroy()
+	{
+		FWorldDelegates::OnPostWorldCleanup.Remove(PostWorldCleanupHandle);
+		PostWorldCleanupHandle.Reset();
+
+		if (PhysicsScene.IsValid() && PhysicsSceneComponent::Private::bLateRelease)
+		{
+			UE_LOGF(LogPhysicsSceneComponent, Warning, "%ls is being destroyed while still in its scene; releasing its physics scene late", *GetPathName());
+			PhysicsScene->ReleaseOnOwnerDestroy();
+			PhysicsScene.Reset();
+		}
+
+		Super::BeginDestroy();
 	}
 
 	void physics_scene_component::OnInitializedInternal()
@@ -150,19 +179,41 @@ namespace verse
 			PhysicsScene->SetQueryConvertor(GetQueryConvertor());
 
 			PhysicsScene->OnAddedToScene();
+
+			PostWorldCleanupHandle = FWorldDelegates::OnPostWorldCleanup.AddUObject(this, &physics_scene_component::OnPostWorldCleanup);
 		}
 	}
 
 	void physics_scene_component::OnRemovingFromSceneInternal()
 	{
-		if (ensure(PhysicsScene.IsValid()))
+		// Already released when the world was cleaned up before this notification arrived
+		if (PhysicsScene.IsValid())
 		{
-			PhysicsScene->OnRemovingFromScene();
-
-			PhysicsScene.Reset();
+			ReleasePhysicsScene();
 		}
 
 		Super::OnRemovingFromSceneInternal();
+	}
+
+	void physics_scene_component::ReleasePhysicsScene()
+	{
+		FWorldDelegates::OnPostWorldCleanup.Remove(PostWorldCleanupHandle);
+		PostWorldCleanupHandle.Reset();
+
+		PhysicsScene->OnRemovingFromScene();
+		PhysicsScene.Reset();
+	}
+
+	void physics_scene_component::OnPostWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
+	{
+		// Releases the scene when no removal notification reached this component before its world was cleaned up.
+		if (!bCleanupResources || !PhysicsScene.IsValid() || PhysicsScene->GetWorld() != InWorld || !PhysicsSceneComponent::Private::bLateRelease)
+		{
+			return;
+		}
+
+		UE_LOGF(LogPhysicsSceneComponent, Warning, "%ls missed its scene-removal notification before %ls was cleaned up; releasing its physics scene late", *GetPathName(), *InWorld->GetName());
+		ReleasePhysicsScene();
 	}
 
 #if WITH_EDITOR
