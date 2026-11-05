@@ -184,8 +184,23 @@ int32 FPropertyTypeNameTable::FindOrAddByName(const FPropertyTypeNameNode* First
 	int32 Count;
 	Proxy.HashAndMeasure(Hash, Count);
 
+	// Loading threads that serialize tagged properties at the same time contend on the lock of the map, so each thread also
+	// keeps the last name that it found for each slot. Stored names never change, so a kept index stays valid.
+	struct FThreadCachedName
+	{
+		uint32 Hash = 0;
+		int32 Index = INDEX_NONE;
+	};
+	static thread_local FThreadCachedName ThreadCache[256];
+	FThreadCachedName& Cached = ThreadCache[Hash % UE_ARRAY_COUNT(ThreadCache)];
+	if (Cached.Hash == Hash && Cached.Index != INDEX_NONE && FPropertyTypeNameNodeProxy{ResolveByIndex(Cached.Index)} == Proxy)
+	{
+		return Cached.Index;
+	}
+
 	if (FReadScopeLock Lock(NameMapMutex); const int32* Index = NameMap.FindByHash(Hash, Proxy))
 	{
+		Cached = {Hash, *Index};
 		return *Index;
 	}
 
@@ -193,6 +208,7 @@ int32 FPropertyTypeNameTable::FindOrAddByName(const FPropertyTypeNameNode* First
 	FWriteScopeLock Lock(NameMapMutex);
 	const int32 Index = StoreByIndex(First, Count);
 	NameMap.AddByHash(Hash, {ResolveByIndex(Index)}, Index);
+	Cached = {Hash, Index};
 	return Index;
 }
 

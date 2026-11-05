@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/ConfigCacheIni.h"
+#include "Algo/Reverse.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/ConfigHierarchy.h"
 #include "Misc/ConfigUtilities.h"
@@ -1348,6 +1349,9 @@ static FConfigCommandStream CalculateDiff(const FConfigFile& First, const FConfi
 			if (SecondSection != nullptr)
 			{
 				SecondSection->MultiFind(FirstKey, SecondValues, true);
+				// Matches come off the front of the values in order, so reversing them makes each removal cheap. Arrays such as
+				// [CoreRedirects] have thousands of values, and the removals from the front made this quadratic.
+				Algo::Reverse(SecondValues);
 			}
 			if (SecondValues.Num() == 0)
 			{
@@ -1367,13 +1371,13 @@ static FConfigCommandStream CalculateDiff(const FConfigFile& First, const FConfi
 				bool bIsArray = FirstValue.ValueType == FConfigValue::EValueType::ArrayCombined || FirstValues.Num() > 1 || SecondValues.Num() > 1;
 
 				bool bFound = false;
-				for (auto It = SecondValues.CreateIterator(); It; ++It)
+				for (int32 SecondIndex = SecondValues.Num() - 1; SecondIndex >= 0; --SecondIndex)
 				{
 					// if the second array doesn't have the value, then we need to remove it in the diff
 					// if it found, remove it from the second array, so then the second is only what was added
-					if (FirstExpandedValue == It->GetSavedValueForWriting())
+					if (FirstExpandedValue == SecondValues[SecondIndex].GetSavedValueForWriting())
 					{
-						It.RemoveCurrent();
+						SecondValues.RemoveAt(SecondIndex, EAllowShrinking::No);
 						bFound = true;
 						break;
 					}
@@ -1396,7 +1400,7 @@ static FConfigCommandStream CalculateDiff(const FConfigFile& First, const FConfi
 						// if the second one set the value, and it wasn't found above, that means it's different, so use ::Set
 						if (SecondValues.Num() > 0)
 						{
-							NewSection->Emplace(FirstKey, FConfigValue(SecondValues[0].GetSavedValueForWriting(), FConfigValue::EValueType::Set));
+							NewSection->Emplace(FirstKey, FConfigValue(SecondValues.Last().GetSavedValueForWriting(), FConfigValue::EValueType::Set));
 							SecondValues.Empty();
 						}
 						// if the second didn't set it, then we want to remove the key, so we go back to defaults
@@ -1409,7 +1413,7 @@ static FConfigCommandStream CalculateDiff(const FConfigFile& First, const FConfi
 			}
 
 			// the values that are left all need to be added to the diff
-			for (const FConfigValue& SecondValue : SecondValues)
+			for (const FConfigValue& SecondValue : ReverseIterate(SecondValues))
 			{
 				if (NewSection == nullptr)
 				{
@@ -1417,7 +1421,7 @@ static FConfigCommandStream CalculateDiff(const FConfigFile& First, const FConfi
 				}
 
 				// add this value to the diff as a set (if one value) or arrayadd if there are multiple
-				FConfigValue::EValueType Type = (FirstValues.Num() == 0 && SecondValues.Num() == 1 && SecondValues[0].ValueType != FConfigValue::EValueType::ArrayCombined) ?
+				FConfigValue::EValueType Type = (FirstValues.Num() == 0 && SecondValues.Num() == 1 && SecondValue.ValueType != FConfigValue::EValueType::ArrayCombined) ?
 					FConfigValue::EValueType::Set : FConfigValue::EValueType::ArrayAddUnique;
 				NewSection->Emplace(FirstKey, FConfigValue(SecondValue.GetSavedValueForWriting(), Type));
 			}
