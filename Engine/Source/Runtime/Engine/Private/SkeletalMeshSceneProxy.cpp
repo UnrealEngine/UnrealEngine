@@ -704,10 +704,9 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 		// Suppress the mesh draw under collision view modes - physics bodies are drawn below.
-		if (!bInCollisionView && LODSections.Num() > 0 && LODIndex >= FirstLODIdx)
+		// An LOD past the first valid one can still be empty (e.g. an importer produced an LOD with no geometry), so skip it like the static path does.
+		if (!bInCollisionView && LODSections.Num() > 0 && LODIndex >= FirstLODIdx && LODData.GetNumVertices() > 0)
 		{
-			check(RenderData->LODRenderData[LODIndex].GetNumVertices() > 0);
-
 			const FLODSectionElements& LODSection = LODSections[LODIndex];
 
 			check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
