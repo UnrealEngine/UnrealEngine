@@ -20,7 +20,6 @@ void ULoreBranchExplorerUserSettings::LoadSettings(const FString& InProjectId)
 	else
 	{
 		LoadConfig(nullptr /*ConfigClass*/, *GEditorPerProjectIni);
-
 	}
 }
 
@@ -44,7 +43,7 @@ void ULoreBranchExplorerUserSettings::SaveSettings(const FString& InProjectId)
 	}
 	else
 	{
-		SaveConfig(CPF_Config, *GEditorPerProjectIni, GConfig, /*bAllowCopyValues=*/false);	
+		SaveConfig(CPF_Config, *GEditorPerProjectIni, GConfig, /*bAllowCopyValues=*/false);
 	}
 }
 
