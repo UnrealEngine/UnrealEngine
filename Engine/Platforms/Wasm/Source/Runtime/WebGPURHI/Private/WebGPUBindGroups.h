@@ -31,6 +31,9 @@ namespace UE::WebGPU
 			uint64 Size = 0;
 		};
 		TArray<FGatherCopy, TInlineAllocator<8>> GatherCopies;
+		/** A compute stage's typed-view windows (WebGPUTypedBuffers.cpp): the dispatch fills them outside its compute pass before
+		 *  it sets the bind group, and releases them after */
+		TArray<FWebGPUTypedWindow, TInlineAllocator<1>> TypedWindows;
 	};
 
 	/**
