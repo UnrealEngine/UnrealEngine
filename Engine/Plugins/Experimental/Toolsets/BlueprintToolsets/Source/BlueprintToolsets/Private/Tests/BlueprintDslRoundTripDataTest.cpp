@@ -1903,7 +1903,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 		});
 		AfterEach([this]() { Fixtures.Release(); });
 
-		const FString StatsRef = FString::Printf(TEXT("`/%s/%s`"), MountName, *StatsName);
+		const FString StatsRef = FString::Printf(TEXT("`/Automation/%s/%s`"), MountName, *StatsName);
 		const auto WithStats = [this](UBlueprint& Blueprint)
 		{
 			AddVariable(Blueprint, TEXT("DslStats"), StructType(Stats.Get()));
