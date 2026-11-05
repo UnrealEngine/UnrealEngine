@@ -16,7 +16,7 @@ namespace Chaos
 	namespace CVars
 	{
 		int32 Chaos_SolverPartitionManager_Partitioning = 0;
-		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerPartitioning(TEXT("p.Chaos.Solver.PartitionManager.Partitioning"), Chaos_SolverPartitionManager_Partitioning, TEXT("Create partitions for the constraint solver, 0: off, 1: greedy graph coloring."));
+		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerPartitioning(TEXT("p.Chaos.Solver.PartitionManager.Partitioning"), Chaos_SolverPartitionManager_Partitioning, TEXT("Create partitions for the constraint solver, 0: off, 1: greedy graph coloring, 2: spatial regions (p.Chaos.Solver.PartitionManager.Regions; a different but deterministic solve order, so results differ from the serial solve: validate your scenes)."));
 
 		int32 Chaos_SolverPartitionManager_ParallelSolve = -1;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerParallelMode(TEXT("p.Chaos.Solver.PartitionManager.ParallelSolve"), Chaos_SolverPartitionManager_ParallelSolve, TEXT("Execute the constraint solver in parallel, -1: default (i.e. off without partitioning, on with partitioning), 0: off, 1: on (task-graph parallel)."), ECVF_Cheat);
@@ -39,7 +39,7 @@ namespace Chaos
 		// The fused-wave solve of a group that solves in parallel.
 		int32 Chaos_SolverPartitionManager_FusedWaves = 0;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerFusedWaves(TEXT("p.Chaos.Solver.PartitionManager.FusedWaves"), Chaos_SolverPartitionManager_FusedWaves,
-			TEXT("1 = a group that solves in parallel runs its solve waves synchronously with helper tasks that claim units and spin between waves (the same ranges in the same order: exact); 0 = one task per unit chained by prerequisites (default)."));
+			TEXT("1 = a group that solves in parallel runs its solve waves synchronously with helper tasks that claim units and spin between waves (the same ranges in the same order: exact); 0 = one task per unit chained by prerequisites (default). Trades worker threads that spin between waves (and are not free for other tasks meanwhile) for less dispatch latency per wave."));
 
 		int32 Chaos_SolverPartitionManager_FusedWaveHelpers = 0;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerFusedWaveHelpers(TEXT("p.Chaos.Solver.PartitionManager.FusedWaveHelpers"), Chaos_SolverPartitionManager_FusedWaveHelpers,

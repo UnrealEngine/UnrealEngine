@@ -17,7 +17,7 @@ namespace Chaos
 		// lookup returns exactly what the scan returns.
 		int32 ChaosMidPhaseIndexThreshold = 0;
 		FAutoConsoleVariableRef CVarChaosMidPhaseIndexThreshold(TEXT("p.Chaos.Collision.MidPhaseIndexThreshold"), ChaosMidPhaseIndexThreshold,
-			TEXT("A particle with at least this many midphases indexes them by key for FindMidPhase (0 = off, the engine's linear scan). Exact: the same midphase is found."));
+			TEXT("A particle with at least this many midphases indexes them by key for FindMidPhase (0 = off, the engine's linear scan). Exact: the same midphase is found. Trades a key map per indexed particle for faster lookups on particles with long midphase lists."));
 	}
 #endif // UE59_CHAOS_MIDPHASE_INDEX
 

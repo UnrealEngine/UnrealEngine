@@ -36,7 +36,7 @@ namespace Chaos
 		// solvers in parallel (each solver's own data). Exact. 0 = off (default).
 		int32 ChaosSolverParallelBodyBindingMin = 0;
 		FAutoConsoleVariableRef CVarChaosSolverParallelBodyBindingMin(TEXT("p.Chaos.Solver.ParallelBodyBindingMin"), ChaosSolverParallelBodyBindingMin,
-			TEXT("Collision containers with at least this many constraints bind solver bodies with parallel particle reads and set up their solvers in parallel (exact; needs p.Chaos.Solver.FastBodyBinding); 0 = off (default)."));
+			TEXT("Collision containers with at least this many constraints bind solver bodies with parallel particle reads and set up their solvers in parallel (exact; needs p.Chaos.Solver.FastBodyBinding); 0 = off (default). Trades task overhead for a shorter binding in large containers; a low threshold makes small containers slower."));
 
 		// unconstructed solver scratch: the solver and manifold-point scratch arrays are allocated without construction.
 		// FPBDCollisionSolver's default constructor sets nothing, and every FPBDCollisionSolverManifoldPoint field that is read is written
@@ -44,7 +44,7 @@ namespace Chaos
 		// of the points (a 272-byte zero fill per point, in a parallel-for) was pure cost. Exact. 0 = constructed in parallel chunks (default).
 		int32 ChaosSolverCollisionScratchUninitialized = 0;
 		FAutoConsoleVariableRef CVarChaosSolverCollisionScratchUninitialized(TEXT("p.Chaos.Solver.CollisionScratchUninitialized"), ChaosSolverCollisionScratchUninitialized,
-			TEXT("1 = allocate the collision solver and manifold point scratch arrays without constructing them (exact: every field read is written first in AddBodies and GatherInput); 0 = off (default)."));
+			TEXT("1 = allocate the collision solver and manifold point scratch arrays without constructing them (exact: every field read is written first in AddBodies and GatherInput); 0 = off (default). Trades the safety net of zero-filled scratch (a later change that reads an unwritten field would read garbage) for skipping a fill of every manifold point."));
 
 		// solver body prefetch: the Gauss-Seidel sweeps (position, velocity) touch each constraint's two solver bodies, which
 		// are scattered through the island's body array; prefetch the bodies of the solver this many ahead (0 = off, the 5.8.3
