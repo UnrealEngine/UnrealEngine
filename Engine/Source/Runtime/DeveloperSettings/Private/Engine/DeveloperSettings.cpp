@@ -88,6 +88,11 @@ FText UDeveloperSettings::GetSectionDescription() const
 
 void UDeveloperSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+	if (!PropertyChangedEvent.Property)
+	{
+		ExportAllValuesToConsoleVariables();
+	}
+
 	SettingsChangedDelegate.Broadcast(this, PropertyChangedEvent);
 }
 
@@ -131,6 +136,25 @@ void UDeveloperSettings::ImportConsoleVariableValues()
 			{
 				UE_LOGF(LogInit, Error, "%ls failed to find console variable %ls for %ls", *GetClass()->GetName(), *CVarName, *Property->GetName());
 			}
+		}
+	}
+}
+
+void UDeveloperSettings::ExportAllValuesToConsoleVariables()
+{
+	for (FProperty* Property = GetClass()->PropertyLink; Property; Property = Property->PropertyLinkNext)
+	{
+		const FString& CVarName = Property->GetMetaData(DeveloperSettingsConsoleVariableMetaFName);
+		if (CVarName.IsEmpty())
+		{
+			continue;
+		}
+
+		// Read-only console variables are skipped quietly, since none of them was named and they are normally restart-only.
+		const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
+		if (CVar && (CVar->GetFlags() & ECVF_ReadOnly) == 0)
+		{
+			ExportValuesToConsoleVariables(Property);
 		}
 	}
 }
