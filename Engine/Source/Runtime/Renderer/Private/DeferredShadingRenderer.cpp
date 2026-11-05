@@ -838,8 +838,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			// Allocate persistent SBT RHI if necessary
 			// (only when shader binding layout is enabled which is required to be able to share SBT between views)
-			if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported
-				&& SBT->ID == INDEX_NONE)
+			if (RayTracing::GetShaderBindingLayout(ShaderPlatform) && SBT->ID == INDEX_NONE)
 			{
 				SBT->ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
 			}
@@ -885,7 +884,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 	{
 		Scene->RayTracingSBT.CheckPersistentRHI(GraphBuilder.RHICmdList, MaxLocalBindingDataSize);
 
-		if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported)
+		if (RayTracing::GetShaderBindingLayout(ShaderPlatform))
 		{
 			// share persistent SBT across all views
 

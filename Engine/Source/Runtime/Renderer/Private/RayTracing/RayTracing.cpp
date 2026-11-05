@@ -777,14 +777,10 @@ namespace RayTracing
 
 	const FShaderBindingLayout* GetShaderBindingLayout(EShaderPlatform ShaderPlatform)
 	{
-		if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported)
+		// The layout is bindless-only, so without bindless ray tracing the uniform buffers stay in the shader records
+		if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported
+			&& IsBindlessEnabledForRayTracing(FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform)))
 		{
-			// Should support bindless for raytracing at least
-			// NOTE: checks disable checks because GConfig which is used to check 
-			// runtime binding config can be modified in another thread at the same time
-			//check(RHIGetRuntimeBindlessResourcesConfiguration(ShaderPlatform) != ERHIBindlessConfiguration::Disabled);
-			//check(RHIGetRuntimeBindlessSamplersConfiguration(ShaderPlatform) != ERHIBindlessConfiguration::Disabled);
-
 			// Retrieve the bindless shader binding table
 			return &FRaytracingShaderBindingLayout::GetInstance(FShaderBindingLayoutContainer::EBindingType::Bindless);
 		}
