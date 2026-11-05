@@ -4,8 +4,16 @@
 #include "Mac/MacSystemIncludes.h"
 #include "HAL/PlatformApplicationMisc.h"
 
+#include <pthread.h>
+
 void FMacApplicationErrorOutputDevice::HandleErrorRestoreUI()
 {
+	// The crash allocator may park the main thread while it holds locks needed by these UI calls.
+	if (!pthread_main_np())
+	{
+		return;
+	}
+
 	// Unhide the mouse.
 	// @TODO: Remove usage of deprecated CGCursorIsVisible function
 #pragma clang diagnostic push
