@@ -3,6 +3,7 @@
 #include "MetaHumanAnimatorScriptingPerformanceInternal.h"
 
 #include "Features/IModularFeatures.h"
+#include "MetaHumanAnimatorScriptingPerformanceTypes.h"
 #include "MetaHumanBodyTrackerInterface.h"
 #include "MetaHumanFaceTrackerInterface.h"
 
@@ -35,6 +36,27 @@ bool FrameHasFacialControls(const TMap<FString, float>& AnimationData)
 		}
 	}
 	return false;
+}
+
+/** Stable bracket label for a classified code, taken from the enum itself so the text can never drift from the code. */
+static FString GetPerformanceErrorCodeName(EMetaHumanPerformanceErrorCode InErrorCode)
+{
+	if (const UEnum* ErrorEnum = StaticEnum<EMetaHumanPerformanceErrorCode>())
+	{
+		return ErrorEnum->GetNameStringByValue(static_cast<int64>(InErrorCode));
+	}
+
+	return FString::FromInt(static_cast<int32>(InErrorCode));
+}
+
+FString MakePerformanceError(EMetaHumanPerformanceErrorCode InErrorCode, const FString& InDetail, const FString& InNextAction, const FString& InFieldName)
+{
+	// InvalidParams needs the offending field named in the label itself, since the enumerator alone
+	// does not say which parameter was wrong; every other code's label is the enumerator name verbatim.
+	const FString Label = InFieldName.IsEmpty()
+		? GetPerformanceErrorCodeName(InErrorCode)
+		: FString::Printf(TEXT("%s:%s"), *GetPerformanceErrorCodeName(InErrorCode), *InFieldName);
+	return FString::Printf(TEXT("[%s] %s %s"), *Label, *InDetail, *InNextAction).TrimEnd();
 }
 
 }

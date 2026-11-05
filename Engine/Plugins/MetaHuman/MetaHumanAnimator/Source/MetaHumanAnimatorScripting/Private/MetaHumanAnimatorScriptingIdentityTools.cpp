@@ -9,6 +9,7 @@
 #include "Algo/AnyOf.h"
 #include "AssetCompilingManager.h"
 #include "AssetToolsModule.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "CaptureData.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -1047,21 +1048,19 @@ static bool RenderCameraFrame(UObject* InTargetMesh, const UMetaHumanIdentityCam
 
 UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose, FMetaHumanAnimatorOutputLocation OutputLocation)
 {
-	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
+	using UE::AsyncFunctionResult::MakeErrorResult;
 
 	if (!IsValid(CaptureData))
 	{
-		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:CaptureData"),
+		return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:CaptureData"),
 			TEXT("CaptureData is null or pending destruction."),
 			TEXT("Pass an existing UFootageCaptureData asset; this parameter is required.")));
-		return Result;
 	}
 	const FString CaptureDataAccessError = UE::MetaHumanAnimatorScripting::Private::GetAssetAccessError(CaptureData, false);
 	if (!CaptureDataAccessError.IsEmpty())
 	{
-		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:CaptureData"), CaptureDataAccessError,
+		return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:CaptureData"), CaptureDataAccessError,
 			TEXT("Use footage the user can access, or ask the user which footage to use.")));
-		return Result;
 	}
 
 	UFootageCaptureData::FVerifyResult VerifyResult = CaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
@@ -1069,10 +1068,9 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Cre
 	{
 		// The lower-layer text is appended as bounded diagnostic detail rather than forming the condition itself, so the
 		// model-facing contract does not change when engine wording does.
-		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InputUnavailable"),
+		return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InputUnavailable"),
 			FString::Printf(TEXT("The supplied footage capture data failed verification and cannot be used to create an identity. Engine detail: %s"), *VerifyResult.GetError()),
 			TEXT("Re-ingest or repair the footage asset, then retry.")));
-		return Result;
 	}
 
 	FString ResolvedPackagePath;
@@ -1082,9 +1080,10 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Cre
 	if (!UE::MetaHumanAnimatorScripting::Private::ResolveAssetDestination(OutputLocation.PackagePath, OutputLocation.AssetName, CaptureData,
 		ResolvedPackagePath, ResolvedAssetName, bNameIsExplicit, DestinationError))
 	{
-		Result->Fail(DestinationError);
-		return Result;
+		return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(DestinationError);
 	}
+
+	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
 
 	FString IdentityAssetPath;
 	FString FinalAssetName;
@@ -1110,31 +1109,27 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Cre
 UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::CreateIdentityFromMesh(UObject* Mesh, FMetaHumanAnimatorOutputLocation OutputLocation)
 {
 	using namespace UE::MetaHumanAnimatorScripting::Private;
-
-	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
+	using UE::AsyncFunctionResult::MakeErrorResult;
 
 	if (!IsValid(Mesh))
 	{
-		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"),
+		return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(MakeIdentityError(TEXT("InvalidParams:Mesh"),
 			TEXT("Mesh is null or pending destruction."),
 			TEXT("Pass an existing Static or Skeletal Mesh or Mesh Capture Data asset; this parameter is required.")));
-		return Result;
 	}
 	check(Mesh);
 	UMeshCaptureData* ExistingCaptureData = Cast<UMeshCaptureData>(Mesh);
 	if (!ExistingCaptureData && !Mesh->IsA<UStaticMesh>() && !Mesh->IsA<USkeletalMesh>())
 	{
-		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"),
+		return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(MakeIdentityError(TEXT("InvalidParams:Mesh"),
 			FString::Printf(TEXT("'%s' is a %s, not a Static or Skeletal Mesh or Mesh Capture Data."), *Mesh->GetName(), *Mesh->GetClass()->GetName()),
 			TEXT("Pass a Static or Skeletal Mesh of a head, or a Mesh Capture Data of one. For footage, call CreateIdentityFromFootage.")));
-		return Result;
 	}
 	const FString MeshAccessError = GetAssetAccessError(Mesh, false);
 	if (!MeshAccessError.IsEmpty())
 	{
-		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"), MeshAccessError,
+		return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(MakeIdentityError(TEXT("InvalidParams:Mesh"), MeshAccessError,
 			TEXT("Use a mesh the user can access, or ask the user which mesh to use.")));
-		return Result;
 	}
 
 	// An existing Mesh Capture Data is used as it is, so it is checked before anything is created.
@@ -1143,24 +1138,21 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Cre
 		UObject* TargetMesh = ExistingCaptureData->TargetMesh;
 		if (!IsValid(TargetMesh) || (!TargetMesh->IsA<UStaticMesh>() && !TargetMesh->IsA<USkeletalMesh>()))
 		{
-			Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"),
+			return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(MakeIdentityError(TEXT("InvalidParams:Mesh"),
 				FString::Printf(TEXT("Mesh Capture Data '%s' has no Static or Skeletal Mesh."), *ExistingCaptureData->GetName()),
 				TEXT("Set its Target Mesh in the asset, or pass the mesh itself.")));
-			return Result;
 		}
 		const FString TargetMeshAccessError = GetAssetAccessError(TargetMesh, false);
 		if (!TargetMeshAccessError.IsEmpty())
 		{
-			Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"), TargetMeshAccessError,
+			return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(MakeIdentityError(TEXT("InvalidParams:Mesh"), TargetMeshAccessError,
 				TEXT("Use a Mesh Capture Data whose mesh the user can access, or ask the user which mesh to use.")));
-			return Result;
 		}
 		if (!ExistingCaptureData->IsInitialized(ECaptureDataInitializedCheck::Full))
 		{
-			Result->Fail(MakeIdentityError(TEXT("InputUnavailable"),
+			return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(MakeIdentityError(TEXT("InputUnavailable"),
 				FString::Printf(TEXT("Mesh Capture Data '%s' cannot be used as capture data."), *ExistingCaptureData->GetName()),
 				TEXT("Pass the mesh itself, or a Mesh Capture Data of a Static or Skeletal Mesh with geometry.")));
-			return Result;
 		}
 	}
 
@@ -1170,9 +1162,10 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Cre
 	FString DestinationError;
 	if (!ResolveAssetDestination(OutputLocation.PackagePath, OutputLocation.AssetName, Mesh, ResolvedPackagePath, ResolvedAssetName, bNameIsExplicit, DestinationError))
 	{
-		Result->Fail(DestinationError);
-		return Result;
+		return MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(DestinationError);
 	}
+
+	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
 
 	FString IdentityAssetPath;
 	FString FinalAssetName;
@@ -1228,17 +1221,15 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Cre
 
 UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::AddIdentityTeethPose(UMetaHumanIdentity* Identity)
 {
-	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
-
 	FString ResolveError;
 	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
-		Result->Fail(ResolveError);
-		return Result;
+		return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(ResolveError);
 	}
 	check(Identity);
 
+	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
 	Result->AttachIdentity(Identity);
 
 	if (Face->FindPoseByType(EIdentityPoseType::Teeth) != nullptr)
@@ -1334,23 +1325,22 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Add
 
 UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorScriptingSubsystem::PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, FMetaHumanIdentityFrameTrackingOptions Options)
 {
-	UMetaHumanIdentityFrameAsyncResult* Result = NewObject<UMetaHumanIdentityFrameAsyncResult>();
+	using UE::AsyncFunctionResult::MakeErrorResult;
 
 	if (!IsValid(Identity))
 	{
-		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:Identity"),
+		return MakeErrorResult<UMetaHumanIdentityFrameAsyncResult>(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:Identity"),
 			TEXT("Identity is null or pending destruction."),
 			TEXT("Pass the identity returned by CreateIdentityFromFootage; this parameter is required.")));
-		return Result;
 	}
 	const FString AccessError = UE::MetaHumanAnimatorScripting::Private::GetAssetAccessError(Identity, true);
 	if (!AccessError.IsEmpty())
 	{
-		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:Identity"), AccessError,
+		return MakeErrorResult<UMetaHumanIdentityFrameAsyncResult>(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:Identity"), AccessError,
 			TEXT("Use an Identity the user can edit, or ask the user which Identity to use.")));
-		return Result;
 	}
 
+	UMetaHumanIdentityFrameAsyncResult* Result = NewObject<UMetaHumanIdentityFrameAsyncResult>();
 	Result->AttachIdentity(Identity);
 
 	if (PoseType != EIdentityPoseType::Neutral && PoseType != EIdentityPoseType::Teeth)
@@ -1521,25 +1511,23 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Promot
 UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorScriptingSubsystem::PromoteAndTrackCameraFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, bool bIsFrontView, FMetaHumanIdentityCameraView View, FMetaHumanIdentityFrameTrackingOptions Options)
 {
 	using namespace UE::MetaHumanAnimatorScripting::Private;
-
-	UMetaHumanIdentityFrameAsyncResult* Result = NewObject<UMetaHumanIdentityFrameAsyncResult>();
+	using UE::AsyncFunctionResult::MakeErrorResult;
 
 	if (!IsValid(Identity))
 	{
-		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Identity"),
+		return MakeErrorResult<UMetaHumanIdentityFrameAsyncResult>(MakeIdentityError(TEXT("InvalidParams:Identity"),
 			TEXT("Identity is null or pending destruction."),
 			TEXT("Pass the identity returned by CreateIdentityFromMesh; this parameter is required.")));
-		return Result;
 	}
 	const FString AccessError = GetAssetAccessError(Identity, true);
 	if (!AccessError.IsEmpty())
 	{
-		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Identity"), AccessError,
+		return MakeErrorResult<UMetaHumanIdentityFrameAsyncResult>(MakeIdentityError(TEXT("InvalidParams:Identity"), AccessError,
 			TEXT("Use an Identity the user can edit, or ask the user which Identity to use.")));
-		return Result;
 	}
 	check(Identity);
 
+	UMetaHumanIdentityFrameAsyncResult* Result = NewObject<UMetaHumanIdentityFrameAsyncResult>();
 	Result->AttachIdentity(Identity);
 
 	if (PoseType != EIdentityPoseType::Neutral && PoseType != EIdentityPoseType::Teeth)
@@ -1715,17 +1703,16 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Promot
 
 UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::ConformIdentityFace(UMetaHumanIdentity* Identity)
 {
-	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
-	Result->AttachIdentity(Identity);
-
 	FString ResolveError;
 	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
-		Result->Fail(ResolveError);
-		return Result;
+		return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(ResolveError);
 	}
 	check(Identity);
+
+	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
+	Result->AttachIdentity(Identity);
 
 	if (!Face->CanConform())
 	{
@@ -1757,17 +1744,16 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Con
 
 UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorScriptingSubsystem::GenerateIdentityRig(UMetaHumanIdentity* Identity)
 {
-	UMetaHumanIdentityRigAsyncResult* Result = NewObject<UMetaHumanIdentityRigAsyncResult>();
-	Result->AttachIdentity(Identity);
-
 	FString ResolveError;
 	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
-		Result->Fail(ResolveError);
-		return Result;
+		return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanIdentityRigAsyncResult>(ResolveError);
 	}
 	check(Identity);
+
+	UMetaHumanIdentityRigAsyncResult* Result = NewObject<UMetaHumanIdentityRigAsyncResult>();
+	Result->AttachIdentity(Identity);
 
 	if (Identity->IsAutoRiggingInProgress())
 	{
@@ -1803,17 +1789,16 @@ UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Generate
 
 UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::FitIdentityTeeth(UMetaHumanIdentity* Identity)
 {
-	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
-	Result->AttachIdentity(Identity);
-
 	FString ResolveError;
 	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
-		Result->Fail(ResolveError);
-		return Result;
+		return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanIdentityMutationAsyncResult>(ResolveError);
 	}
 	check(Identity);
+
+	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
+	Result->AttachIdentity(Identity);
 
 	if (!Face->CanFitTeeth())
 	{
@@ -1842,16 +1827,15 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Fit
 
 UMetaHumanIdentityPreparationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::PrepareIdentityForPerformance(UMetaHumanIdentity* Identity)
 {
-	UMetaHumanIdentityPreparationAsyncResult* Result = NewObject<UMetaHumanIdentityPreparationAsyncResult>();
-	Result->AttachIdentity(Identity);
-
 	FString ResolveError;
 	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
-		Result->Fail(ResolveError);
-		return Result;
+		return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanIdentityPreparationAsyncResult>(ResolveError);
 	}
+
+	UMetaHumanIdentityPreparationAsyncResult* Result = NewObject<UMetaHumanIdentityPreparationAsyncResult>();
+	Result->AttachIdentity(Identity);
 
 	if (!Face->bIsAutoRigged || Face->RigComponent == nullptr)
 	{

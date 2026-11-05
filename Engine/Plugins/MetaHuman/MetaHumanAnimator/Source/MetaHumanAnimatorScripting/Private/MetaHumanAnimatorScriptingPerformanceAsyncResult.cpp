@@ -143,17 +143,6 @@ static EMetaHumanPerformanceErrorCode ClassifyPipelineExitStatus(UE::MetaHuman::
     }
 }
 
-/** Stable bracket label for a classified code, taken from the enum itself so the text can never drift from the code. */
-static FString GetPerformanceErrorCodeName(EMetaHumanPerformanceErrorCode InErrorCode)
-{
-    if (const UEnum* ErrorEnum = StaticEnum<EMetaHumanPerformanceErrorCode>())
-    {
-        return ErrorEnum->GetNameStringByValue(static_cast<int64>(InErrorCode));
-    }
-
-    return FString::FromInt(static_cast<int32>(InErrorCode));
-}
-
 /** Whether the solve was configured to produce face animation (either from video footage tracking or audio-to-animation solve). */
 static bool IsFaceProcessingExpected(const UMetaHumanPerformance* InPerformance)
 {
@@ -629,12 +618,7 @@ void UMetaHumanPerformanceProcessingAsyncResult::Fail(EMetaHumanPerformanceError
         Performance->OnProcessingFinished().RemoveAll(this);
     }
 #endif
-    // InvalidParams needs the offending field named in the label itself, since the enumerator alone
-    // does not say which parameter was wrong; every other code's label is the enumerator name verbatim.
-    const FString Label = InFieldName.IsEmpty()
-        ? UE::MetaHumanAnimatorScripting::Private::GetPerformanceErrorCodeName(InErrorCode)
-        : FString::Printf(TEXT("%s:%s"), *UE::MetaHumanAnimatorScripting::Private::GetPerformanceErrorCodeName(InErrorCode), *InFieldName);
-    SetError(FString::Printf(TEXT("[%s] %s %s"), *Label, *InDetail, *InNextAction).TrimEnd());
+    SetError(UE::MetaHumanAnimatorScripting::Private::MakePerformanceError(InErrorCode, InDetail, InNextAction, InFieldName));
     if (IsValid(Performance))
     {
         Performance->RemoveFromRoot();

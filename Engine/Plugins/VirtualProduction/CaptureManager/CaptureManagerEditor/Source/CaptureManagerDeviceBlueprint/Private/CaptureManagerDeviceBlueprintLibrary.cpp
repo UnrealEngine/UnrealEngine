@@ -4,6 +4,7 @@
 
 #include "Discovery/DiscoveryMessenger.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Ticker.h"
 #include "HAL/CriticalSection.h"
@@ -1042,18 +1043,18 @@ UCaptureManagerDeviceDiscoverAsyncResult* UCaptureManagerDeviceBlueprintLibrary:
 
 UCaptureManagerDeviceListTakesAsyncResult* UCaptureManagerDeviceBlueprintLibrary::ListDeviceTakes(const FCaptureManagerDeviceEndpoint& Endpoint, int32 MaxResults, int32 Offset)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::CaptureManager::Private::DeviceOperations;
 
 	check(IsInGameThread());
 
-	UCaptureManagerDeviceListTakesAsyncResult* Result = NewObject<UCaptureManagerDeviceListTakesAsyncResult>();
-
 	const FString EndpointError = ValidateEndpoint(Endpoint);
 	if (!EndpointError.IsEmpty())
 	{
-		Result->SetError(FormatToolError(ECaptureManagerDeviceToolError::InvalidArgument, EndpointError));
-		return Result;
+		return MakeErrorResult<UCaptureManagerDeviceListTakesAsyncResult>(FormatToolError(ECaptureManagerDeviceToolError::InvalidArgument, EndpointError));
 	}
+
+	UCaptureManagerDeviceListTakesAsyncResult* Result = NewObject<UCaptureManagerDeviceListTakesAsyncResult>();
 
 	using FOutcome = TValueOrError<FCaptureManagerListDeviceTakesResult, FString>;
 
@@ -1092,11 +1093,10 @@ UCaptureManagerDeviceListTakesAsyncResult* UCaptureManagerDeviceBlueprintLibrary
 
 UCaptureManagerDeviceDownloadAsyncResult* UCaptureManagerDeviceBlueprintLibrary::DownloadDeviceTakes(const FCaptureManagerBatchDownloadRequest& Request)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::CaptureManager::Private::DeviceOperations;
 
 	check(IsInGameThread());
-
-	UCaptureManagerDeviceDownloadAsyncResult* Result = NewObject<UCaptureManagerDeviceDownloadAsyncResult>();
 
 	// Cheap checks first; a rejection settles the result before it is returned, without a toast.
 	FString RequestError = ValidateEndpoint(Request.Endpoint);
@@ -1122,9 +1122,10 @@ UCaptureManagerDeviceDownloadAsyncResult* UCaptureManagerDeviceBlueprintLibrary:
 
 	if (!RequestError.IsEmpty())
 	{
-		Result->SetError(FormatToolError(ECaptureManagerDeviceToolError::InvalidArgument, RequestError));
-		return Result;
+		return MakeErrorResult<UCaptureManagerDeviceDownloadAsyncResult>(FormatToolError(ECaptureManagerDeviceToolError::InvalidArgument, RequestError));
 	}
+
+	UCaptureManagerDeviceDownloadAsyncResult* Result = NewObject<UCaptureManagerDeviceDownloadAsyncResult>();
 
 	TSharedRef<FDownloadJob> Job = MakeShared<FDownloadJob>();
 	Job->Request = Request;
