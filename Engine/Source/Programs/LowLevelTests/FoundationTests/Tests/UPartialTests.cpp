@@ -511,6 +511,18 @@ TEST_CASE("Partials BlueprintCallable", "[CoreUObject][Partials][UHT][Blueprint]
 		CHECK(GetCounterFunc->HasAnyFunctionFlags(FUNC_BlueprintPure));
 	}
 
+	SECTION("Const BlueprintCallable Partial function with outputs is BlueprintPure")
+	{
+		UFunction* AutoPureFunc = TestObj->GetClass()->FindFunctionByName(FName("GetBPCounterAutoPure"));
+		REQUIRE(AutoPureFunc != nullptr);
+		CHECK(AutoPureFunc->HasAllFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintPure | FUNC_Const));
+
+		UFunction* ForcedImpureFunc = TestObj->GetClass()->FindFunctionByName(FName("GetBPCounterForcedImpure"));
+		REQUIRE(ForcedImpureFunc != nullptr);
+		CHECK(ForcedImpureFunc->HasAllFunctionFlags(FUNC_BlueprintCallable | FUNC_Const));
+		CHECK(!ForcedImpureFunc->HasAnyFunctionFlags(FUNC_BlueprintPure));
+	}
+
 	SECTION("BlueprintCallable Partial function works via ProcessEvent")
 	{
 		FBlueprintFunctionPartial& Partial = TestObj->GetPartial<FBlueprintFunctionPartial>();

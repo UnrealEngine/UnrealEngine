@@ -727,7 +727,8 @@ namespace EpicGames.UHT.Types
 						}
 					}
 
-					if (Outer is UhtClass)
+					// Functions of partials are registered on their owner class, so they follow the same rules as functions of the class
+					if (Outer is UhtClass or UhtPartial)
 					{
 						// If the function has already been marked as blueprint pure, don't bother.  This is important to being
 						// able to detect interfaces where the value has been specified.
@@ -759,8 +760,8 @@ namespace EpicGames.UHT.Types
 						{
 							FunctionFlags |= EFunctionFlags.HasOutParms;
 						}
-						// The following code is only performed on functions in a class.
-						if (property is UhtStructProperty structProperty && Outer is UhtClass)
+						// The following code is only performed on functions in a class or a partial of one.
+						if (property is UhtStructProperty structProperty && (Outer is UhtClass or UhtPartial))
 						{
 							if (structProperty.ScriptStruct.HasDefaults)
 							{

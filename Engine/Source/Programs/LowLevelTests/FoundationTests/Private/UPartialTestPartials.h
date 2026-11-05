@@ -276,6 +276,19 @@ struct FBlueprintFunctionPartial
 	{
 		return GetOwner().BlueprintValue;
 	}
+
+	// UHT makes const BlueprintCallable functions with outputs BlueprintPure, as it does for functions of classes
+	UFUNCTION(BlueprintCallable, Category = "PartialTest")
+	int32 GetBPCounterAutoPure() const
+	{
+		return Counter;
+	}
+
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PartialTest")
+	int32 GetBPCounterForcedImpure() const
+	{
+		return Counter;
+	}
 };
 
 
