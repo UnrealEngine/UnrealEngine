@@ -36,10 +36,24 @@ namespace UE::AIAssistant
 			}
 		}
 
+		// Whether the call is occupying one of the concurrency slots. A cancelled call keeps
+		// its slot until its tool settles, but a call the blocking window answered gave its
+		// slot up then, which is what lets the next one start while it keeps running.
+		bool HoldsSlot(const FToolCallRecord& Record)
+		{
+			return Record.State == EToolCallState::Running
+				|| (Record.State == EToolCallState::Canceling && !Record.bWindowExpired);
+		}
+
 		// A cancelled call does not poison its round: cancelling one call is meant to
-		// leave its siblings alone.
+		// leave its siblings alone. Neither does a read, which changes nothing the calls
+		// after it could depend on.
 		bool HasFailed(const FToolCallRecord& Record)
 		{
+			if (Record.AccessMode == EToolAccessMode::Read)
+			{
+				return false;
+			}
 			if (Record.State == EToolCallState::Skipped)
 			{
 				return true;
@@ -131,6 +145,7 @@ namespace UE::AIAssistant
 			Record.RoundId = RoundId;
 			Record.ToolName = MoveTemp(Call.Name);
 			Record.ArgumentsRawJson = MoveTemp(Call.ArgumentsRawJson);
+			Record.AccessMode = Sink->GetToolAccessMode(Record.ToolName);
 			DispatchOrder.Add(ToolCallId);
 			Records.Add(ToolCallId, MoveTemp(Record));
 		}
@@ -393,25 +408,54 @@ namespace UE::AIAssistant
 		// Scanned first and acted on second, because both the skip answer and the
 		// dispatch reach the sink, which may settle a tool inline and re-enter here.
 		const TSet<FName> FailedRounds = GatherFailedRounds();
+		// Calls are visited in dispatch order, so a round is in here when an earlier call in it
+		// that is not a read is still holding a slot. A later one must not start before then.
+		TSet<FName> RoundsWithUnfinishedWrite;
 		TArray<FName> ToSkip;
 		TArray<FName> ToDispatch;
 		int32 RemainingSlots = MaxConcurrentCalls - CountOccupiedSlots();
 
 		for (const FName ToolCallId : DispatchOrder)
 		{
-			const FToolCallRecord* Record = Records.Find(ToolCallId);
-			if (!Record || Record->State != EToolCallState::Pending)
+			FToolCallRecord* Record = Records.Find(ToolCallId);
+			if (!Record)
 			{
 				continue;
 			}
-			if (FailedRounds.Contains(Record->RoundId))
+			bool bIsWrite = Record->AccessMode != EToolAccessMode::Read;
+			if (Record->State != EToolCallState::Pending)
+			{
+				if (bIsWrite && HoldsSlot(*Record))
+				{
+					RoundsWithUnfinishedWrite.Add(Record->RoundId);
+				}
+				continue;
+			}
+			// The registry can replace a toolset while a call waits, so a read that could start
+			// now is classified again. Everything below then goes by the mode of the tool that
+			// will run.
+			if (!bIsWrite && RemainingSlots > 0)
+			{
+				Record->AccessMode = Sink->GetToolAccessMode(Record->ToolName);
+				bIsWrite = Record->AccessMode != EToolAccessMode::Read;
+			}
+			if (bIsWrite && FailedRounds.Contains(Record->RoundId))
 			{
 				ToSkip.Add(ToolCallId);
+				continue;
 			}
-			else if (RemainingSlots > 0)
+			const bool bMayStart = RemainingSlots > 0
+				&& !(bIsWrite && RoundsWithUnfinishedWrite.Contains(Record->RoundId));
+			if (bMayStart)
 			{
 				ToDispatch.Add(ToolCallId);
 				--RemainingSlots;
+				// A write dispatched in this pass is unfinished too, so the round's later writes
+				// wait for it.
+				if (bIsWrite)
+				{
+					RoundsWithUnfinishedWrite.Add(Record->RoundId);
+				}
 			}
 		}
 
@@ -459,9 +503,7 @@ namespace UE::AIAssistant
 		int32 Count = 0;
 		for (const TPair<FName, FToolCallRecord>& Pair : Records)
 		{
-			if (Pair.Value.State == EToolCallState::Running
-				|| (Pair.Value.State == EToolCallState::Canceling
-					&& !Pair.Value.bWindowExpired))
+			if (HoldsSlot(Pair.Value))
 			{
 				++Count;
 			}

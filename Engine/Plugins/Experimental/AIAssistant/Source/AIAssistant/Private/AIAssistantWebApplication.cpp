@@ -29,6 +29,8 @@
 #include "AIAssistantToolCallToolset.h"
 #include "AIAssistantToolResponse.h"
 
+#include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetJsonSchema.h"
 
 namespace UE::AIAssistant
 {
@@ -238,6 +240,73 @@ namespace UE::AIAssistant
 			// Worded without a culprit because the record does not carry one: the user's
 			// stop and the agent stopping one of its own calls arrive here identically.
 			return TEXT("Tool call aborted: it was stopped before it finished");
+		}
+
+		/**
+		 * Read a tool's access mode from the schema its toolset publishes.
+		 *
+		 * The toolset is the one FToolsetRegistry::ExecuteTool would run the call in, so the
+		 * mode is that of the tool that runs.
+		 *
+		 * @param Registry The registry the tool is called through.
+		 * @param ToolName The fully-qualified "ToolsetName.ToolName" the agent called. Compared
+		 *        case-sensitively, because tools that differ only in case are different tools.
+		 * @param ToolCallToolset The toolset whose tools manage this application's tool calls.
+		 *        They act on the scheduler and never on the editor, and Cancel exists to stop a
+		 *        call that may be in the same round, so they count as reads: none waits behind
+		 *        a write or is skipped because one failed.
+		 * @return annotations.accessMode of the tool. Execute when the name does not resolve to
+		 *         a toolset, when that toolset does not publish the tool, or when the mode it
+		 *         declares is not one the registry recognizes.
+		 */
+		EToolAccessMode FindToolAccessMode(
+			UE::ToolsetRegistry::FToolsetRegistry& Registry, const FString& ToolName,
+			const UE::ToolsetRegistry::FToolset* ToolCallToolset)
+		{
+			const TValueOrError<UE::ToolsetRegistry::FToolDescriptor, FString> Descriptor =
+				UE::ToolsetRegistry::FToolDescriptor::FromString(ToolName);
+			if (Descriptor.HasError())
+			{
+				return EToolAccessMode::Execute;
+			}
+			const TSharedPtr<UE::ToolsetRegistry::FToolset> Toolset =
+				Registry.Find(Descriptor.GetValue().ToolsetName);
+			if (!Toolset.IsValid())
+			{
+				return EToolAccessMode::Execute;
+			}
+			if (Toolset.Get() == ToolCallToolset)
+			{
+				return EToolAccessMode::Read;
+			}
+			// Held by value: the schema owns the object the reads below go through.
+			const UE::ToolsetRegistry::FToolsetJsonSchema Schema = Toolset->GetJsonSchema();
+			const TSharedPtr<FJsonObject>& SchemaObject = Schema.GetJsonObject();
+			const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
+			if (!SchemaObject.IsValid() || !SchemaObject->TryGetArrayField(TEXT("tools"), Tools))
+			{
+				return EToolAccessMode::Execute;
+			}
+			for (const TSharedPtr<FJsonValue>& ToolValue : *Tools)
+			{
+				const TOptional<FString> Name =
+					UE::ToolsetRegistry::FToolsetJsonSchema::TryGetToolName(ToolValue);
+				if (!Name.IsSet() || !Name->Equals(ToolName, ESearchCase::CaseSensitive))
+				{
+					continue;
+				}
+				const TSharedPtr<FJsonObject> Tool = ToolValue->AsObject();
+				const TSharedPtr<FJsonObject>* Annotations = nullptr;
+				FString ModeString;
+				if (Tool->TryGetObjectField(TEXT("annotations"), Annotations)
+					&& (*Annotations)->TryGetStringField(TEXT("accessMode"), ModeString))
+				{
+					return UE::ToolsetRegistry::ParseAccessMode(ModeString)
+						.Get(EToolAccessMode::Execute);
+				}
+				return EToolAccessMode::Execute;
+			}
+			return EToolAccessMode::Execute;
 		}
 	}
 
@@ -801,6 +870,11 @@ namespace UE::AIAssistant
 			MakeError(AbortReasonFor(Record.State, bDrainingForPageReset))));
 	}
 
+	EToolAccessMode FWebApplication::GetToolAccessMode(const FString& ToolName)
+	{
+		return FindToolAccessMode(GetToolsetRegistry(), ToolName, ToolCallToolset.Get());
+	}
+
 	void FWebApplication::ReportOutcome(FToolCallRecord Record)
 	{
 		// Backgrounded outcomes are still reported by OnToolCallSettled.
@@ -1059,8 +1133,13 @@ namespace UE::AIAssistant
 			// continuation to do it.
 			if (SchedulerState.IsSet() && !IsTerminalToolCallState(*SchedulerState))
 			{
+				// The real outcome: a backgrounded write that failed has to skip the writes held
+				// behind it, which the scheduler only does for a call that settled with an error.
 				ToolCallScheduler.NotifyToolSettled(
-					FName(*ToolCallId), TValueOrError<FString, FString>(MakeValue(FString())));
+					FName(*ToolCallId),
+					ToolResult.HasError()
+						? TValueOrError<FString, FString>(MakeError(ToolResult.GetError()))
+						: TValueOrError<FString, FString>(MakeValue(FString())));
 			}
 		}
 

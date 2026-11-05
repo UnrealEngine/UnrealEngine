@@ -41,15 +41,28 @@ namespace UE::AIAssistant
 			});
 	}
 
+	void FFakeToolset::SetToolAccessMode(const FString& ToolName, EToolAccessMode AccessMode)
+	{
+		AccessModesByName.Add(ToolName, AccessMode);
+	}
+
 	UE::ToolsetRegistry::FToolsetJsonSchema FFakeToolset::GetJsonSchemaInternal() const
 	{
-		// Not a real schema. Each tool is an object with only a "name" field: the registry reads
-		// that field to list the tools and disables a toolset whose schema lists none.
+		// Not a real schema. Each tool is an object with a "name" field, which the registry reads
+		// to list the tools and disables a toolset whose schema lists none, and the
+		// annotations a test declared.
 		TArray<TSharedPtr<FJsonValue>> Tools;
 		for (const auto& [ToolName, ToolPromise] : ToolPromises)
 		{
 			TSharedRef<FJsonObject> Tool = MakeShared<FJsonObject>();
 			Tool->SetStringField(TEXT("name"), GetToolsetName() + TEXT(".") + ToolName);
+			if (const EToolAccessMode* AccessMode = AccessModesByName.Find(ToolName))
+			{
+				TSharedRef<FJsonObject> Annotations = MakeShared<FJsonObject>();
+				Annotations->SetStringField(
+					TEXT("accessMode"), UE::ToolsetRegistry::ToAccessModeString(*AccessMode));
+				Tool->SetObjectField(TEXT("annotations"), Annotations);
+			}
 			Tools.Add(MakeShared<FJsonValueObject>(Tool));
 		}
 

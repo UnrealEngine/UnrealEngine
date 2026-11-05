@@ -386,6 +386,8 @@ namespace UE::AIAssistant
 		virtual AIASSISTANT_API void Dispatch(FToolCallRecord Record) override;
 		virtual AIASSISTANT_API void Answer(FToolCallRecord Record) override;
 		virtual AIASSISTANT_API void ReportOutcome(FToolCallRecord Record) override;
+		virtual AIASSISTANT_API EToolAccessMode GetToolAccessMode(
+			const FString& ToolName) override;
 
 	private:
 		// Handles deferring adding messages until a conversation is ready.

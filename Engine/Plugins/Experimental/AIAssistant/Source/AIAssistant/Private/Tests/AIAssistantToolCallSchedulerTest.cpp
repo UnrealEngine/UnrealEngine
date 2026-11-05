@@ -2,12 +2,15 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
 #include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/ValueOrError.h"
+
+#include "ToolsetRegistry/ToolAccessMode.h"
 
 #include "AIAssistantToolCallScheduler.h"
 #include "Tests/AIAssistantTestFlags.h"
@@ -25,11 +28,19 @@ namespace UE::AIAssistant
 		const FString ToolResultJson = TEXT(R"({"result": "success"})");
 		const FString ToolErrorMessage = TEXT("the tool exploded");
 		const FString NoRecord = TEXT("<none>");
+		// The recording sink classifies ReadTool and WriteTool. Any other tool name, DefaultTool
+		// included, is one it cannot classify.
+		const FString ReadTool = TEXT("Demo.ReadTheThing");
+		const FString WriteTool = TEXT("Demo.WriteTheThing");
+		const FString DefaultTool = TEXT("Demo.DoTheThing");
+		// A tool the recording sink reports as a read until a spec changes its mind, as a toolset
+		// replaced while a call waits would.
+		const FString ReloadedTool = TEXT("Demo.ReloadedTheThing");
 
-		FToolCallContent MakeCall(const FString& ToolCallId)
+		FToolCallContent MakeCall(const FString& ToolCallId, const FString& ToolName = DefaultTool)
 		{
 			FToolCallContent Call;
-			Call.Name = TEXT("Demo.DoTheThing");
+			Call.Name = ToolName;
 			Call.ArgumentsRawJson = TEXT("{}");
 			Call.ToolCallId = ToolCallId;
 			Call.ResponseRequired = true;
@@ -85,7 +96,15 @@ namespace UE::AIAssistant
 				}
 				SettleInline->NotifyToolSettled(
 					Record.ToolCallId,
-					TValueOrError<FString, FString>(MakeValue(ToolResultJson)));
+					FailInline.Contains(Record.ToolCallId)
+						? TValueOrError<FString, FString>(MakeError(ToolErrorMessage))
+						: TValueOrError<FString, FString>(MakeValue(ToolResultJson)));
+			}
+
+			virtual EToolAccessMode GetToolAccessMode(const FString& ToolName) override
+			{
+				const EToolAccessMode* Mode = AccessModes.Find(ToolName);
+				return Mode ? *Mode : EToolAccessMode::Execute;
 			}
 
 			virtual void Answer(FToolCallRecord Record) override
@@ -154,6 +173,14 @@ namespace UE::AIAssistant
 			TArray<FRecordedAnswer> Outcomes;
 			/** Set to make every dispatched tool finish before Dispatch returns. */
 			FToolCallScheduler* SettleInline = nullptr;
+			/** Calls that settle with an error, rather than a result, under SettleInline. */
+			TSet<FName> FailInline;
+			/** The mode GetToolAccessMode reports per tool name. */
+			TMap<FString, EToolAccessMode> AccessModes = {
+				{ReadTool, EToolAccessMode::Read},
+				{WriteTool, EToolAccessMode::Write},
+				{ReloadedTool, EToolAccessMode::Read},
+			};
 		};
 
 		struct FToolCallSchedulerTestFixture
@@ -172,6 +199,27 @@ namespace UE::AIAssistant
 					Calls.Add(MakeCall(ToolCallId));
 				}
 				Scheduler.EnqueueRound(RoundId, ConversationId, MoveTemp(Calls));
+			}
+
+			void EnqueueCalls(FName RoundId, FName ConversationId, TArray<FToolCallContent> Calls)
+			{
+				Scheduler.EnqueueRound(RoundId, ConversationId, MoveTemp(Calls));
+			}
+
+			void EnqueueReadRound(
+				FName RoundId, FName ConversationId, const TArray<FString>& ToolCallIds)
+			{
+				TArray<FToolCallContent> Calls;
+				for (const FString& ToolCallId : ToolCallIds)
+				{
+					Calls.Add(MakeCall(ToolCallId, ReadTool));
+				}
+				Scheduler.EnqueueRound(RoundId, ConversationId, MoveTemp(Calls));
+			}
+
+			void FailInsideDispatch(FName ToolCallId)
+			{
+				Sink.FailInline.Add(ToolCallId);
 			}
 
 			void SettleSucceeded(FName ToolCallId)
@@ -264,7 +312,8 @@ namespace UE::AIAssistant
 			It(TEXT("gives each dispatched call a source of its own"), [this]
 			{
 				Fixture->Scheduler.SetMaxConcurrentCalls(2);
-				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
+				Fixture->EnqueueReadRound(
+					RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
 				Fixture->Scheduler.RequestCancel(TEXT("call-a"));
 
 				const TOptional<bool> Sibling = Fixture->Sink.TokenTripped(TEXT("call-b"));
@@ -506,7 +555,8 @@ namespace UE::AIAssistant
 			It(TEXT("leaves a sibling in the same round running"), [this]
 			{
 				Fixture->Scheduler.SetMaxConcurrentCalls(2);
-				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
+				Fixture->EnqueueReadRound(
+					RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
 				Fixture->Scheduler.RequestCancel(TEXT("call-a"));
 
 				TestEqual(
@@ -659,7 +709,8 @@ namespace UE::AIAssistant
 			It(TEXT("signals every running call's cancellation token"), [this]
 			{
 				Fixture->Scheduler.SetMaxConcurrentCalls(2);
-				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
+				Fixture->EnqueueReadRound(
+					RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
 				Fixture->Scheduler.RequestStopGeneration(ConversationOne);
 
 				const TOptional<bool> First = Fixture->Sink.TokenTripped(TEXT("call-a"));
@@ -759,12 +810,274 @@ namespace UE::AIAssistant
 			});
 		});
 
+		Describe(TEXT("access modes"), [this]
+		{
+			Describe(TEXT("when a call fails"), [this]
+			{
+				It(TEXT("runs the round's reads after a read fails"), [this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("read-a"), ReadTool), MakeCall(TEXT("read-b"), ReadTool)});
+					Fixture->SettleFailed(TEXT("read-a"));
+
+					TestEqual(
+						TEXT("State"), Fixture->StateOf(TEXT("read-b")), FString(TEXT("Running")));
+					TestEqual(TEXT("AnswerCount"), Fixture->Sink.CountAnswers(TEXT("read-b")), 0);
+				});
+
+				It(TEXT("runs the round's writes after a read fails"), [this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("read-a"), ReadTool), MakeCall(TEXT("write-a"), WriteTool)});
+					Fixture->SettleFailed(TEXT("read-a"));
+
+					TestEqual(
+						TEXT("State"), Fixture->StateOf(TEXT("write-a")), FString(TEXT("Running")));
+				});
+
+				It(TEXT("runs the round's reads after a write fails"), [this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool), MakeCall(TEXT("read-a"), ReadTool)});
+					Fixture->SettleFailed(TEXT("write-a"));
+
+					TestEqual(
+						TEXT("State"), Fixture->StateOf(TEXT("read-a")), FString(TEXT("Running")));
+					TestEqual(TEXT("AnswerCount"), Fixture->Sink.CountAnswers(TEXT("read-a")), 0);
+				});
+
+				It(TEXT("skips the round's writes after a write fails"), [this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool),
+							MakeCall(TEXT("write-b"), WriteTool)});
+					Fixture->SettleFailed(TEXT("write-a"));
+
+					TestEqual(TEXT("DispatchedCount"), Fixture->Sink.Dispatched.Num(), 1);
+					const FRecordedAnswer* Answer = Fixture->Sink.FindAnswer(TEXT("write-b"));
+					if (!TestNotNull(TEXT("Answer"), Answer))
+					{
+						return;
+					}
+					TestEqual(TEXT("State"), Answer->State, FString(TEXT("Skipped")));
+				});
+
+				It(TEXT("skips a call of unknown access mode after a write fails"), [this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool), MakeCall(TEXT("other-a"))});
+					Fixture->SettleFailed(TEXT("write-a"));
+
+					const FRecordedAnswer* Answer = Fixture->Sink.FindAnswer(TEXT("other-a"));
+					if (!TestNotNull(TEXT("Answer"), Answer))
+					{
+						return;
+					}
+					TestEqual(TEXT("State"), Answer->State, FString(TEXT("Skipped")));
+				});
+
+				It(TEXT("skips the round's writes after a call of unknown access mode fails"),
+					[this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("other-a")), MakeCall(TEXT("write-a"), WriteTool)});
+					Fixture->SettleFailed(TEXT("other-a"));
+
+					const FRecordedAnswer* Answer = Fixture->Sink.FindAnswer(TEXT("write-a"));
+					if (!TestNotNull(TEXT("Answer"), Answer))
+					{
+						return;
+					}
+					TestEqual(TEXT("State"), Answer->State, FString(TEXT("Skipped")));
+				});
+
+				It(TEXT("spares the round when a stopped write reports the stop as an error"),
+					[this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool),
+							MakeCall(TEXT("write-b"), WriteTool)});
+					Fixture->Scheduler.RequestCancel(TEXT("write-a"));
+					Fixture->SettleFailed(TEXT("write-a"));
+
+					TestEqual(
+						TEXT("State"), Fixture->StateOf(TEXT("write-b")), FString(TEXT("Running")));
+				});
+
+				It(TEXT("runs the reads and skips the writes when a write fails inside Dispatch"),
+					[this]
+				{
+					Fixture->Scheduler.SetMaxConcurrentCalls(3);
+					Fixture->SettleEveryToolInsideDispatch();
+					Fixture->FailInsideDispatch(TEXT("write-a"));
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool), MakeCall(TEXT("read-a"), ReadTool),
+							MakeCall(TEXT("write-b"), WriteTool)});
+
+					TestEqual(TEXT("DispatchedCount"), Fixture->Sink.Dispatched.Num(), 2);
+					const FRecordedAnswer* ReadAnswer = Fixture->Sink.FindAnswer(TEXT("read-a"));
+					if (TestNotNull(TEXT("ReadAnswer"), ReadAnswer))
+					{
+						TestEqual(
+							TEXT("ReadValue"), ReadAnswer->Value.Get(FString()), ToolResultJson);
+					}
+					const FRecordedAnswer* WriteAnswer = Fixture->Sink.FindAnswer(TEXT("write-b"));
+					if (TestNotNull(TEXT("WriteAnswer"), WriteAnswer))
+					{
+						TestEqual(TEXT("WriteState"), WriteAnswer->State, FString(TEXT("Skipped")));
+					}
+				});
+			});
+
+			Describe(TEXT("when calls run side by side"), [this]
+			{
+				BeforeEach([this]
+				{
+					Fixture->Scheduler.SetMaxConcurrentCalls(3);
+				});
+
+				It(TEXT("holds a write until the round's earlier write settles"), [this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool),
+							MakeCall(TEXT("write-b"), WriteTool)});
+
+					TestEqual(TEXT("DispatchedCount"), Fixture->Sink.Dispatched.Num(), 1);
+					TestEqual(
+						TEXT("State"), Fixture->StateOf(TEXT("write-b")), FString(TEXT("Pending")));
+
+					Fixture->SettleSucceeded(TEXT("write-a"));
+
+					TestEqual(
+						TEXT("StateAfter"),
+						Fixture->StateOf(TEXT("write-b")),
+						FString(TEXT("Running")));
+				});
+
+				It(TEXT("holds a call of unknown access mode behind the round's earlier write"),
+					[this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool), MakeCall(TEXT("other-a"))});
+
+					TestEqual(
+						TEXT("State"), Fixture->StateOf(TEXT("other-a")), FString(TEXT("Pending")));
+				});
+
+				It(TEXT("runs the round's reads beside its running write"), [this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool), MakeCall(TEXT("read-a"), ReadTool),
+							MakeCall(TEXT("read-b"), ReadTool)});
+
+					TestEqual(TEXT("DispatchedCount"), Fixture->Sink.Dispatched.Num(), 3);
+				});
+
+				It(TEXT("starts a write beside a read that came before it"), [this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("read-a"), ReadTool), MakeCall(TEXT("write-a"), WriteTool)});
+
+					TestEqual(TEXT("DispatchedCount"), Fixture->Sink.Dispatched.Num(), 2);
+				});
+
+				It(TEXT("orders each round's writes without waiting on another round's"), [this]
+				{
+					Fixture->EnqueueCalls(
+						RoundOne, ConversationOne, {MakeCall(TEXT("write-a"), WriteTool)});
+					Fixture->EnqueueCalls(
+						RoundTwo, ConversationOne, {MakeCall(TEXT("write-b"), WriteTool)});
+
+					TestEqual(TEXT("DispatchedCount"), Fixture->Sink.Dispatched.Num(), 2);
+				});
+
+				It(TEXT("starts the round's next write once the earlier write is backgrounded"),
+					[this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool),
+							MakeCall(TEXT("write-b"), WriteTool)});
+					Fixture->Scheduler.NotifyWindowExpired(TEXT("write-a"));
+
+					TestEqual(
+						TEXT("State"), Fixture->StateOf(TEXT("write-b")), FString(TEXT("Running")));
+				});
+
+				It(TEXT("holds a write while the round's earlier write is being stopped"), [this]
+				{
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool),
+							MakeCall(TEXT("write-b"), WriteTool)});
+					Fixture->Scheduler.RequestCancel(TEXT("write-a"));
+
+					TestEqual(
+						TEXT("State"), Fixture->StateOf(TEXT("write-b")), FString(TEXT("Pending")));
+
+					Fixture->Scheduler.NotifyCancelAcknowledged(TEXT("write-a"));
+
+					TestEqual(
+						TEXT("StateAfter"),
+						Fixture->StateOf(TEXT("write-b")),
+						FString(TEXT("Running")));
+				});
+
+				It(TEXT("does not wait on a write stopped before it started"), [this]
+				{
+					Fixture->Scheduler.SetMaxConcurrentCalls(1);
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("read-a"), ReadTool), MakeCall(TEXT("write-a"), WriteTool),
+							MakeCall(TEXT("write-b"), WriteTool)});
+					Fixture->Scheduler.RequestCancel(TEXT("write-a"));
+					Fixture->SettleSucceeded(TEXT("read-a"));
+
+					TestEqual(
+						TEXT("State"), Fixture->StateOf(TEXT("write-b")), FString(TEXT("Running")));
+				});
+			});
+		});
+
+		Describe(TEXT("when a tool's access mode changes while its call waits"), [this]
+		{
+			It(TEXT("holds a call whose tool became a write behind the round's running write"),
+				[this]
+			{
+				Fixture->Scheduler.SetMaxConcurrentCalls(2);
+				Fixture->EnqueueCalls(RoundOne, ConversationOne,
+					{MakeCall(TEXT("write-a"), WriteTool), MakeCall(TEXT("read-b"), ReadTool),
+						MakeCall(TEXT("reloaded-c"), ReloadedTool)});
+				Fixture->Sink.AccessModes.Add(ReloadedTool, EToolAccessMode::Write);
+
+				Fixture->SettleSucceeded(TEXT("read-b"));
+
+				TestEqual(TEXT("State"),
+					Fixture->StateOf(TEXT("reloaded-c")), FString(TEXT("Pending")));
+			});
+
+			It(TEXT("skips the round's writes after a call whose tool became a write fails"),
+				[this]
+			{
+				Fixture->EnqueueCalls(RoundOne, ConversationOne,
+					{MakeCall(TEXT("write-a"), WriteTool), MakeCall(TEXT("reloaded-b"), ReloadedTool),
+						MakeCall(TEXT("write-c"), WriteTool)});
+				Fixture->Sink.AccessModes.Add(ReloadedTool, EToolAccessMode::Write);
+				Fixture->SettleSucceeded(TEXT("write-a"));
+				Fixture->SettleFailed(TEXT("reloaded-b"));
+
+				const FRecordedAnswer* Answer = Fixture->Sink.FindAnswer(TEXT("write-c"));
+				if (!TestNotNull(TEXT("Answer"), Answer))
+				{
+					return;
+				}
+				TestEqual(TEXT("State"), Answer->State, FString(TEXT("Skipped")));
+			});
+		});
+
 		Describe(TEXT("SetMaxConcurrentCalls"), [this]
 		{
 			It(TEXT("dispatches up to the configured number of calls at once"), [this]
 			{
 				Fixture->Scheduler.SetMaxConcurrentCalls(2);
-				Fixture->EnqueueRound(
+				Fixture->EnqueueReadRound(
 					RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b"), TEXT("call-c")});
 
 				TestEqual(TEXT("DispatchedCount"), Fixture->Sink.Dispatched.Num(), 2);
@@ -772,7 +1085,8 @@ namespace UE::AIAssistant
 
 			It(TEXT("dispatches a newly allowed call when the limit is raised"), [this]
 			{
-				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
+				Fixture->EnqueueReadRound(
+					RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
 				TestEqual(TEXT("DispatchedBefore"), Fixture->Sink.Dispatched.Num(), 1);
 
 				Fixture->Scheduler.SetMaxConcurrentCalls(2);

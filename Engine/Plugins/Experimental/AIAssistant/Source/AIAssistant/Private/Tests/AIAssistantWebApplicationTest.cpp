@@ -398,6 +398,11 @@ namespace UE::AIAssistant
 			App.StagingBackend = MoveTemp(Backend);
 		}
 
+		static EToolAccessMode GetToolAccessMode(FWebApplication& App, const FString& ToolName)
+		{
+			return App.GetToolAccessMode(ToolName);
+		}
+
 		static const TMap<FString, FString>& GetRunningToolCallConversations(
 			const FWebApplication& App)
 		{
@@ -2583,6 +2588,10 @@ namespace UE::AIAssistant
 		// Assert that exactly one sibling call runs while the other waits its turn.
 		void TestOneToolCallRunningAndOneWaiting();
 
+		// Publish SpreadPeanutButter, SpreadJelly and SpreadHoney as read-only, which is what
+		// lets sibling calls run side by side. Call after BuildApplication.
+		void DeclareSandwichToolsRead();
+
 		// Expect the one warning an unusable MaxConcurrentToolCalls produces.
 		void ExpectMaxConcurrentToolCallsWarning();
 
@@ -2693,6 +2702,16 @@ namespace UE::AIAssistant
 			CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 1);
 		TestEqual(TEXT("OneWaiting"),
 			CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending), 1);
+	}
+
+	void FAIAssistantWebApplicationStagingScopeSpec::DeclareSandwichToolsRead()
+	{
+		const TArray<FString> SandwichToolNames = {
+			TEXT("SpreadPeanutButter"), TEXT("SpreadJelly"), TEXT("SpreadHoney")};
+		for (const FString& SandwichToolName : SandwichToolNames)
+		{
+			SandwichToolset->SetToolAccessMode(SandwichToolName, EToolAccessMode::Read);
+		}
 	}
 
 	void FAIAssistantWebApplicationStagingScopeSpec::ExpectMaxConcurrentToolCallsWarning()
@@ -3482,6 +3501,7 @@ namespace UE::AIAssistant
 					TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 2,)"
 						R"( "ToolCallBlockingWindowSeconds": 1.0})"),
 					{TEXT("SpreadJelly")});
+				DeclareSandwichToolsRead();
 				ProcessSiblingToolCalls(2);
 				FTSTicker::GetCoreTicker().Tick(2.0f);
 				WebApplication->AddUserMessageToConversationCalls.Reset();
@@ -3676,12 +3696,13 @@ namespace UE::AIAssistant
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 		});
 
-		It(TEXT("runs sibling tool calls side by side but no more than MaxConcurrentToolCalls"),
-			[this]
+		It(TEXT("runs sibling read-only tool calls side by side but no more than "
+			"MaxConcurrentToolCalls"), [this]
 		{
 			BuildApplication(
 				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 2})"),
 				{TEXT("SpreadJelly"), TEXT("SpreadHoney")});
+			DeclareSandwichToolsRead();
 
 			ProcessSiblingToolCalls(3);
 
@@ -3689,6 +3710,51 @@ namespace UE::AIAssistant
 				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 2);
 			TestEqual(TEXT("OneWaiting"),
 				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending), 1);
+		});
+
+		It(TEXT("runs sibling tool calls that are not read-only one at a time however "
+			"high MaxConcurrentToolCalls is"), [this]
+		{
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 3})"),
+				{TEXT("SpreadJelly"), TEXT("SpreadHoney")});
+			SandwichToolset->SetToolAccessMode(TEXT("SpreadJelly"), EToolAccessMode::Write);
+
+			ProcessSiblingToolCalls(3);
+
+			TestEqual(TEXT("OneRunning"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 1);
+			TestEqual(TEXT("TwoWaiting"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending), 2);
+		});
+
+		It(TEXT("runs a read-only tool call after the call before it fails"), [this]
+		{
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true})"), {TEXT("SpreadJelly")});
+			SandwichToolset->SetToolAccessMode(TEXT("SpreadJelly"), EToolAccessMode::Read);
+
+			ProcessSiblingToolCalls();
+			ToolCallPromise->SetValue(MakeError(FString(TEXT("Peanut butter exploded"))));
+
+			TestEqual(TEXT("JellyRunning"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 1);
+		});
+
+		It(TEXT("skips a tool call that is not read-only after the call before it fails"),
+			[this]
+		{
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true})"), {TEXT("SpreadJelly")});
+			SandwichToolset->SetToolAccessMode(TEXT("SpreadJelly"), EToolAccessMode::Write);
+
+			ProcessSiblingToolCalls();
+			ToolCallPromise->SetValue(MakeError(FString(TEXT("Peanut butter exploded"))));
+
+			TestEqual(TEXT("NothingRunning"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 0);
+			TestEqual(TEXT("JellyExecutions"),
+				SandwichToolset->ToolExecutionCountsByName.FindRef(TEXT("SpreadJelly")), 0);
 		});
 
 		It(TEXT("runs one tool call at a time when MaxConcurrentToolCalls is absent"), [this]
@@ -3738,6 +3804,143 @@ namespace UE::AIAssistant
 			ProcessSiblingToolCalls();
 
 			TestOneToolCallRunningAndOneWaiting();
+		});
+
+		It(TEXT("runs a call that manages tool calls without waiting for the round's writes"),
+			[this]
+		{
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 3})"));
+			SandwichToolset->SetToolAccessMode(
+				TEXT("SpreadPeanutButter"), EToolAccessMode::Write);
+
+			TArray<FToolCallContent> ToolCalls;
+			ToolCalls.Add(MakeToolCallContent(
+				TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)));
+			ToolCalls.Add(MakeToolCallContent(
+				TEXT("ToolCalls.CancelAll"), TEXT("{}"), MakeTuple(1, 2)));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, ToolCalls), TEXT("conv-1"));
+
+			TestEqual(TEXT("WriteStillRunning"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 1);
+			TestEqual(TEXT("CancelAllNotWaiting"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending), 0);
+		});
+
+		It(TEXT("skips a pending write when a backgrounded write then fails"), [this]
+		{
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true,)"
+					R"( "ToolCallBlockingWindowSeconds": 1.0})"),
+				{TEXT("SpreadJelly"), TEXT("SpreadHoney")});
+			SandwichToolset->SetToolAccessMode(
+				TEXT("SpreadPeanutButter"), EToolAccessMode::Write);
+			SandwichToolset->SetToolAccessMode(TEXT("SpreadJelly"), EToolAccessMode::Write);
+			SandwichToolset->SetToolAccessMode(TEXT("SpreadHoney"), EToolAccessMode::Write);
+
+			// Backgrounding Peanut Butter lets Jelly start, which keeps Honey waiting behind it.
+			ProcessSiblingToolCalls(3);
+			FTSTicker::GetCoreTicker().Tick(2.0f);
+			TestEqual(TEXT("JellyStarted"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 1);
+			TestEqual(TEXT("HoneyWaiting"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending), 1);
+
+			ToolCallPromise->SetValue(MakeError(FString(TEXT("Peanut butter exploded"))));
+			FTSTicker::GetCoreTicker().Tick(0.1f);
+
+			TestEqual(TEXT("HoneyNoLongerWaiting"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending), 0);
+			TestEqual(TEXT("HoneyExecutions"),
+				SandwichToolset->ToolExecutionCountsByName.FindRef(TEXT("SpreadHoney")), 0);
+		});
+
+		Describe(TEXT("GetToolAccessMode"), [this]
+		{
+			It(TEXT("reports the mode a tool's schema declares"), [this]
+			{
+				BuildApplication(FString());
+				SandwichToolset->SetToolAccessMode(
+					TEXT("SpreadPeanutButter"), EToolAccessMode::Read);
+
+				TestEqual(TEXT("Mode"),
+					FAIAssistantWebApplicationAccessor::GetToolAccessMode(
+						*WebApplication, TEXT("Sandwich.SpreadPeanutButter")),
+					EToolAccessMode::Read);
+			});
+
+			It(TEXT("reports Execute for a tool whose schema declares no mode"), [this]
+			{
+				BuildApplication(FString());
+
+				TestEqual(TEXT("Mode"),
+					FAIAssistantWebApplicationAccessor::GetToolAccessMode(
+						*WebApplication, TEXT("Sandwich.SpreadPeanutButter")),
+					EToolAccessMode::Execute);
+			});
+
+			It(TEXT("reports Execute for a tool no toolset publishes"), [this]
+			{
+				BuildApplication(FString());
+				SandwichToolset->SetToolAccessMode(
+					TEXT("SpreadPeanutButter"), EToolAccessMode::Read);
+
+				TestEqual(TEXT("Mode"),
+					FAIAssistantWebApplicationAccessor::GetToolAccessMode(
+						*WebApplication, TEXT("Sandwich.SpreadMarmalade")),
+					EToolAccessMode::Execute);
+			});
+
+			It(TEXT("reports Read for the tools that manage tool calls"), [this]
+			{
+				BuildApplication(FString());
+
+				TestEqual(TEXT("CancelAll"),
+					FAIAssistantWebApplicationAccessor::GetToolAccessMode(
+						*WebApplication, TEXT("ToolCalls.CancelAll")),
+					EToolAccessMode::Read);
+				TestEqual(TEXT("Cancel"),
+					FAIAssistantWebApplicationAccessor::GetToolAccessMode(
+						*WebApplication, TEXT("ToolCalls.Cancel")),
+					EToolAccessMode::Read);
+			});
+
+			It(TEXT("tells tools apart by the case of their names"), [this]
+			{
+				BuildApplication(FString());
+				SandwichToolset->SetToolAccessMode(
+					TEXT("SpreadPeanutButter"), EToolAccessMode::Read);
+
+				TestEqual(TEXT("Mode"),
+					FAIAssistantWebApplicationAccessor::GetToolAccessMode(
+						*WebApplication, TEXT("Sandwich.spreadpeanutbutter")),
+					EToolAccessMode::Execute);
+			});
+
+			It(TEXT("reports the mode of the tool that runs when two toolsets publish the "
+				"same tool name"), [this]
+			{
+				BuildApplication(FString());
+				// "Sandwich" publishing Deli.Reuben and "Sandwich.Deli" publishing Reuben both
+				// name the tool Sandwich.Deli.Reuben, and the call runs in Sandwich.Deli.
+				AddToolCall(TEXT("Deli.Reuben"));
+				SandwichToolset->SetToolAccessMode(TEXT("Deli.Reuben"), EToolAccessMode::Write);
+				const TSharedRef<FFakeToolset> DeliToolset =
+					MakeShared<FFakeToolset>(TEXT("Sandwich.Deli"));
+				const TSharedPtr<TPromise<TValueOrError<FString, FString>>> DeliPromise =
+					DeliToolset->AddFakeToolCall(TEXT("Reuben"));
+				DeliToolset->SetToolAccessMode(TEXT("Reuben"), EToolAccessMode::Read);
+				Registry->RegisterToolset(DeliToolset);
+
+				TestEqual(TEXT("Mode"),
+					FAIAssistantWebApplicationAccessor::GetToolAccessMode(
+						*WebApplication, TEXT("Sandwich.Deli.Reuben")),
+					EToolAccessMode::Read);
+
+				// This toolset is not the spec's, so its promise is not drained for it.
+				DeliPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+			});
 		});
 
 		It(TEXT("treats a backgrounded call as answered, so it is not run again"), [this]

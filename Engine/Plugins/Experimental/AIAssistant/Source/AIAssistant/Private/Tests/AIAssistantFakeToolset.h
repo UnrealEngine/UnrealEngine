@@ -10,6 +10,7 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 
@@ -42,6 +43,15 @@ public:
 		TPromise<TValueOrError<FString, FString>>&& Promise =
 			TPromise<TValueOrError<FString, FString>>());
 
+	/**
+	 * Declare how much authority a tool exercises. The schema publishes it as
+	 * annotations.accessMode; a tool never declared publishes no annotations.
+	 *
+	 * @param ToolName The tool's name within this toolset, as given to AddFakeToolCall.
+	 * @param AccessMode The mode to publish for it.
+	 */
+	void SetToolAccessMode(const FString& ToolName, EToolAccessMode AccessMode);
+
 public:
 	// Tool results by tool name.
 	TMap<FString, TArray<TValueOrError<FString, FString>>> ToolResultsByName;
@@ -54,6 +64,7 @@ public:
 private:
 	FString Name;
 	TMap<FString, TSharedPtr<TPromise<TValueOrError<FString, FString>>>> ToolPromises;
+	TMap<FString, EToolAccessMode> AccessModesByName;
 };
 
 }

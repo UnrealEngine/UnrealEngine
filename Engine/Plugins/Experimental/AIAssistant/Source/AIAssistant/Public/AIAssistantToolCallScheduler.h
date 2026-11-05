@@ -10,6 +10,7 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
 
+#include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolCallContext.h"
 
 #include "AIAssistantConversationTypes.h"
@@ -42,10 +43,16 @@ namespace UE::AIAssistant
 		/** Identity fields are names: they are only ever compared, never parsed. */
 		FName ToolCallId;
 		FName ConversationId;
-		/** The agent message this call arrived in. Failure abort policy is per round. */
+		/** The agent message this call arrived in. Failure and write ordering are per round. */
 		FName RoundId;
 		FString ToolName;
 		FString ArgumentsRawJson;
+		/**
+		 * What the tool does to the editor, as the sink classified it when the call was
+		 * accepted. A tool the sink cannot classify is Execute. A read is classified again
+		 * just before it starts, as the registry can replace its toolset while it waits.
+		 */
+		EToolAccessMode AccessMode = EToolAccessMode::Execute;
 		EToolCallState State = EToolCallState::Pending;
 		bool bAnswered = false;
 		/**
@@ -76,9 +83,10 @@ namespace UE::AIAssistant
 	 * Everything the scheduler needs the outside world to do. Substituted in tests.
 	 *
 	 * The implementer owns the scheduler it is passed to, so it always outlives it.
-	 * All three are called on the game thread, and may be called re-entrantly: a
-	 * synchronous tool settles inside Dispatch, before Dispatch has returned. The record
-	 * is taken by value because re-entering can retire or rehash the scheduler's own.
+	 * Dispatch, Answer and ReportOutcome are called on the game thread, and may be called
+	 * re-entrantly: a synchronous tool settles inside Dispatch, before Dispatch has
+	 * returned. The record is taken by value because re-entering can retire or rehash the
+	 * scheduler's own.
 	 */
 	class IToolCallSink
 	{
@@ -98,6 +106,16 @@ namespace UE::AIAssistant
 
 		/** Report a settled tool that was already answered, as context for the agent. */
 		virtual void ReportOutcome(FToolCallRecord Record) = 0;
+
+		/**
+		 * How much authority a tool exercises over the editor. Asked as the call is accepted,
+		 * and again just before a read starts.
+		 *
+		 * @param ToolName The fully-qualified name the agent called the tool by.
+		 * @return The tool's access mode, or Execute when the tool cannot be classified, so a
+		 *         call counts as a write unless its tool is known only to read.
+		 */
+		virtual EToolAccessMode GetToolAccessMode(const FString& ToolName) = 0;
 	};
 
 	/**
@@ -139,7 +157,15 @@ namespace UE::AIAssistant
 		/**
 		 * Accept one agent message's tool calls and dispatch what policy allows.
 		 *
-		 * @param RoundId The message the calls arrived in. Abort-on-failure is scoped to it.
+		 * Reads start whenever concurrency allows. A call that is not a read waits until every
+		 * earlier call in its round that is not a read has finished, so a round's writes
+		 * finish in the order the agent sent them. A write the agent was told is still running
+		 * in the background no longer holds the order, as it no longer holds a slot. When a
+		 * call that is not a read fails, the round's pending calls that are not reads are
+		 * skipped: the agent sent them to follow the one that failed. Reads are never skipped.
+		 *
+		 * @param RoundId The message the calls arrived in. Write ordering and skipping on
+		 *        failure are scoped to it.
 		 * @param ConversationId The conversation to answer, and the unit a stop gesture cancels.
 		 * @param Calls The calls, in the order they must run. Consumed, so the caller must
 		 *        move them in. A call with no id, or an id already known, is dropped rather
@@ -213,7 +239,7 @@ namespace UE::AIAssistant
 		void SkipCall(FName ToolCallId);
 		void DispatchCall(FName ToolCallId);
 
-		/** Rounds holding a failed call, so their remaining calls are skipped. */
+		/** Rounds holding a failed call that is not a read, so their pending writes are skipped. */
 		TSet<FName> GatherFailedRounds() const;
 
 		/** Drop records for rounds whose every call is terminal. */
