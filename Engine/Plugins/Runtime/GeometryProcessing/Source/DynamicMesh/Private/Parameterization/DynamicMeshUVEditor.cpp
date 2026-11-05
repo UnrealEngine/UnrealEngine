@@ -1753,6 +1753,33 @@ bool FDynamicMeshUVEditor::QuickPack(int32 TargetTextureResolution, float Gutter
 	return bOK;
 }
 
+void FDynamicMeshUVEditor::SplitBowtiesAtTriangleVertices(TConstArrayView<int32> Triangles)
+{
+	if (!ensure(UVOverlay))
+	{
+		return;
+	}
+
+	TSet<int32> VertexSet;
+	for (const int32 TriangleID : Triangles)
+	{
+		if (Mesh->IsTriangle(TriangleID))
+		{
+			const FIndex3i TriangleVertices = Mesh->GetTriangle(TriangleID);
+			VertexSet.Add(TriangleVertices.A);
+			VertexSet.Add(TriangleVertices.B);
+			VertexSet.Add(TriangleVertices.C);
+		}
+	}
+	// Sorted so new element IDs don't depend on set iteration order
+	TArray<int32> Vertices = VertexSet.Array();
+	Vertices.Sort();
+	for (const int32 VertexID : Vertices)
+	{
+		UVOverlay->SplitBowtiesAtVertex(VertexID);
+	}
+}
+
 bool FDynamicMeshUVEditor::UDIMPack(int32 TargetTextureResolution, float GutterSize, const FVector2i& UDIMCoordsIn, const TArray<int32>* Triangles)
 {
 	TUniquePtr<TArray<int32>> TileTids;
@@ -1770,6 +1797,9 @@ bool FDynamicMeshUVEditor::UDIMPack(int32 TargetTextureResolution, float GutterS
 			TileTids->Add(TriangleID);
 		}
 	}
+
+	// Charts are transformed independently, so islands touching at a vertex must not share its element
+	SplitBowtiesAtTriangleVertices(*TileTids);
 
 	// Do this first, so we don't need to keep the TileTids around after moving it into the packer.
 	TSet<int32> ElementsToMove;

@@ -234,6 +234,19 @@ bool FRecomputeUVsOp::CalculateResult_Basic(FProgressCancel* Progress)
 		return false;
 	}
 
+	// Existing islands are solved and transformed one at a time, so islands touching at a vertex must not share its element
+	if (IslandMode == ERecomputeUVsIslandMode::UVIslands)
+	{
+		if (Selection.IsSet())
+		{
+			UVEditor.SplitBowtiesAtTriangleVertices(Selection.GetValue().Array());
+		}
+		else
+		{
+			UseOverlay->SplitBowties();
+		}
+	}
+
 	// find group-connected-components
 	bool bUseExistingUVTopology = false;
 	TArray< TileConnectedComponents > ComponentsPerTile;

@@ -348,6 +348,13 @@ public:
     */
 	UE_API bool UDIMPack(int32 TargetTextureResolution = 512, float GutterSize = 1.0f, const FVector2i& UDIMCoordsIn = FVector2i(0,0), const TArray<int32>* Triangles = nullptr);
 
+	/**
+	 * Split UV bowties at the vertices of the given triangles, in increasing vertex ID order.
+	 * Use before editing UV islands one at a time, so islands touching at a vertex don't share its element.
+	 * UV positions are unchanged. Invalid triangle IDs are ignored.
+	 */
+	UE_API void SplitBowtiesAtTriangleVertices(TConstArrayView<int32> Triangles);
+
 
 	//
 	// Utility functions that could maybe go elsewhere but are mainly useful in parameterization context
