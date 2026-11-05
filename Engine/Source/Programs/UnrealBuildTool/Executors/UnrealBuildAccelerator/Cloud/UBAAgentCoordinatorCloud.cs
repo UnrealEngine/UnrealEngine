@@ -231,6 +231,27 @@ namespace UnrealBuildTool
 			_timer ??= new Timer(_ => _ = TickAsync(), null, 0, Timeout.Infinite);
 		}
 
+		/// <summary>
+		/// Adds the most the just-launched helpers can cost to the ledger: they power off after MaxSessionMinutes and their
+		/// expiry tag is 10 minutes later.
+		/// </summary>
+		/// <param name="launched">The helpers just launched</param>
+		void ReserveInLedger(IReadOnlyList<UbaCloudHelper> launched)
+		{
+			if (String.Equals(_config.Provider, "Loopback", StringComparison.OrdinalIgnoreCase)) // loopback helpers cost nothing
+			{
+				return;
+			}
+			try
+			{
+				_budget.Reserve([.. launched], TimeSpan.FromMinutes(_config.MaxSessionMinutes + 10), DateTime.UtcNow, _config.Provider);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			{
+				_logger.LogWarning("UbaCloud: cost ledger not written, so these helpers are not counted against MonthlyBudgetUsd until the session closes ({Message})", ex.Message);
+			}
+		}
+
 		async Task TickAsync()
 		{
 			if (!await _tickGate.WaitAsync(0))
@@ -291,6 +312,7 @@ namespace UnrealBuildTool
 				IReadOnlyList<UbaCloudHelper> launched = await _provider.LaunchAsync(allowed, _sessionCrypto, _cancellationToken);
 				if (launched.Count > 0)
 				{
+					ReserveInLedger(launched);
 					lock (_lock)
 					{
 						_helpers.AddRange(launched);
@@ -469,9 +491,9 @@ namespace UnrealBuildTool
 						_budget.Record(helpers, now, _config.Provider);
 					}
 				}
-				catch (IOException ex)
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
 				{
-					_logger.LogDebug("UbaCloud: ledger not written ({Message})", ex.Message);
+					_logger.LogWarning("UbaCloud: cost ledger not written, so this session's spend is not counted against MonthlyBudgetUsd ({Message})", ex.Message);
 				}
 			}
 			if (gotGate)

@@ -124,8 +124,11 @@ UbaCloud: 2 helper(s), 2 connected, 1.80 core-hours, estimated $0.05 (Aws)
 | `AllowOnDemand` | False | spot only by default |
 | `InstanceTypes` | c7i/c6i/c7a/m7i.8xlarge | tried in order when spot capacity is short |
 
-- The estimate is a ledger of instance-seconds, in `%LOCALAPPDATA%\UnrealBuildAccelerator\Cloud\<id>\ledger.jsonl`. Also
-  set an AWS Budget alert on the account.
+- The estimate is a ledger of instance-seconds, in `%LOCALAPPDATA%\UnrealBuildAccelerator\Cloud\<id>\ledger.jsonl`. Each
+  launch first adds the most its helpers can cost (`MaxSessionMinutes` plus 10 minutes), and the end of the build corrects
+  it to the estimate, so a build that is killed or crashes still counts. The ledger is per user and machine: every
+  workstation that shares an account has its own `MonthlyBudgetUsd`. Also set an AWS Budget alert on the account (GCP: a
+  billing budget on the project); only Azure setup creates one for you.
 - Rough figure: a full editor build that keeps 256 vCPUs busy for 10 minutes uses about 43 vCPU-hours, about $0.60-1.10 at
   list spot prices.
 
