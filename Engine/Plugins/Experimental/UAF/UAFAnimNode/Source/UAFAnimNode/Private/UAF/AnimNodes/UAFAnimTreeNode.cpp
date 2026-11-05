@@ -1,10 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
+#include "EngineLogs.h"
+#include "Logging/StructuredLog.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
+
+#if WITH_EDITORONLY_DATA
+#include "UAF/AnimNodes/IUAFAnimNodeDescValidationSink.h"
+#endif
+
+#define LOCTEXT_NAMESPACE "UAFAnimTreeNode"
 
 namespace UE::UAF
 {
@@ -34,30 +42,101 @@ FName FUAFAnimTreeNodeDesc::GetAssetPropertyName() const
 	return GET_MEMBER_NAME_CHECKED(FUAFAnimTreeNodeDesc, AnimTree);
 }
 
+#if WITH_EDITORONLY_DATA
+void FUAFAnimTreeNodeDesc::Validate(IUAFAnimNodeDescValidationSink& Sink) const
+{
+	if (AnimTree == nullptr)
+	{
+		return;
+	}
+
+	if (AnimTree->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+	{
+		// A compile does not load the tree, and a tree that is still loading holds the default input kind.
+		// A compile can run during a load, and it clears the flag for a recompile of the graph.
+		// No other compile follows on its own, so the warning must say why this compile checked nothing.
+		Sink.AddWarning(FText::Format(
+			LOCTEXT("AnimTreeIsLoading", "@@ plays '{0}', which is still loading, so its input kind is not checked. Compile again after the load."),
+			FText::FromString(GetNameSafe(AnimTree))));
+		return;
+	}
+
+	// For any other player, the Anim Tree node does not play the tree and outputs the empty pose.
+	switch (GetAnimTreePlayer(AnimTree->InputKind))
+	{
+	case EUAFAnimTreePlayer::AnimTreeNode:
+		break;
+
+	case EUAFAnimTreePlayer::ModifierTreeNode:
+		Sink.AddError(FText::Format(
+			LOCTEXT("AnimTreeIsAModifier", "@@ plays '{0}', which modifies an input pose (it has a Modifier Input node). Use a Modifier Tree node."),
+			FText::FromString(GetNameSafe(AnimTree))));
+		break;
+
+	case EUAFAnimTreePlayer::None:
+	default:
+		Sink.AddError(FText::Format(
+			LOCTEXT("AnimTreeIsInvalid", "@@ plays '{0}', which has Modifier Input nodes but is not a chain of modifiers that ends at one of them. Correct the Modifier Input nodes of that anim tree."),
+			FText::FromString(GetNameSafe(AnimTree))));
+		break;
+	}
+}
+#endif
+
 FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset)
+	: FUAFAnimTreeNode(Context, InAsset, false)
+{
+}
+
+FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, FHostedModifierTreeKey)
+	: FUAFAnimTreeNode(Context, InAsset, true)
+{
+}
+
+FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, bool bInIsHostedModifierTree)
 	: FUAFAnimNode(Context)
 	, Asset(InAsset)
 	, AssetInstance(InAsset, Context.GetVariablesOwner())
+	, bIsHostedModifierTree(bInIsHostedModifierTree)
 {
 	InitializeAs<FUAFAnimTreeNode>(Context);
 
+	BuildChild(Context);
+
+#if WITH_EDITOR
 	if (Asset)
 	{
-		// The asset can reference itself, and building it inside itself would recurse without end
-		if (Asset->NodeDesc.IsValid() && Context.CanUseAsset(Asset))
-		{
-			// Construct the subtree inside our variable scope
-			Context.PushVariablesOwner(&AssetInstance);
-			AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
-			Context.PopVariablesOwner();
-		}
-		
-#if WITH_EDITOR
 		CompileCounter = InAsset->GetCompileCounter();
+	}
 #endif
+}
+
+void FUAFAnimTreeNode::BuildChild(FUAFAnimGraphUpdateContext& Context)
+{
+	// A tree with a Modifier Input node needs a Modifier Tree node to give it a pose.
+	// When no Modifier Tree node plays this node, this node does not build such a tree.
+	// Its Modifier Input node then cannot read the input of a host further out.
+	const EUAFAnimTreePlayer TreePlayer = Asset ? GetAnimTreePlayer(Asset->InputKind) : EUAFAnimTreePlayer::AnimTreeNode;
+	const bool bCanPlayTree = bIsHostedModifierTree || TreePlayer == EUAFAnimTreePlayer::AnimTreeNode;
+	if (!bCanPlayTree)
+	{
+		UE_LOGFMT(LogAnimation, Warning,
+			"An Anim Tree node cannot play its anim tree: {Reason}. It outputs the empty pose. Asset: [{Asset}] Host Object: [{HostObject}]",
+			TreePlayer == EUAFAnimTreePlayer::ModifierTreeNode
+				? TEXT("the anim tree modifies an input pose, play it through a Modifier Tree node")
+				: TEXT("the anim tree has Modifier Input nodes but is not a chain of modifiers that ends at one of them"),
+			GetPathNameSafe(Asset), GetNameSafe(Context.GetHostObject()));
 	}
 
-	if (GetNumChildren() == 0)
+	// The asset can reference itself, and a build of the asset inside itself would recurse without end.
+	if (bCanPlayTree && Asset && Asset->NodeDesc.IsValid() && Context.CanUseAsset(Asset))
+	{
+		// Build the subtree inside the variable scope of AssetInstance.
+		Context.PushVariablesOwner(&AssetInstance);
+		AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
+		Context.PopVariablesOwner();
+	}
+	else
 	{
 		AddChild(MakeAnimNode<FUAFNullPoseNode>(Context));
 	}
@@ -82,16 +161,8 @@ void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		// The recompiled asset's variable bags have a new layout, so the instance is rebuilt too
 		AssetInstance.InitializeFromAsset(Asset, Context.GetVariablesOwner());
 
-		if (Asset->NodeDesc.IsValid() && Context.CanUseAsset(Asset))
-		{
-			Context.PushVariablesOwner(&AssetInstance);
-			AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
-			Context.PopVariablesOwner();
-		}
-		else
-		{
-			AddChild(MakeAnimNode<FUAFNullPoseNode>(Context));
-		}
+		// A recompile can change the input kind, and this node can then be unable to play the recompiled tree.
+		BuildChild(Context);
 	}
 #endif // WITH_EDITOR
 	
@@ -130,3 +201,5 @@ UStruct* FUAFAnimTreeNode::GetDebugStruct() const
 #endif // UAF_TRACE_ENABLED
 
 }
+
+#undef LOCTEXT_NAMESPACE
