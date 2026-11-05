@@ -8,11 +8,11 @@
 #include "EditorCategoryUtils.h"
 #include "IAssetTools.h"
 #include "Engine/Blueprint.h"
-#include "Engine/Level.h"
 #include "IAssetTypeActions.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlRevision.h"
+#include "SourceControlHelpers.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathSSE.h"
 #include "Misc/Attribute.h"
@@ -1282,35 +1282,12 @@ TArray<FPropertyPath> DiffUtils::ResolveAll(const UObject* Object, const TArray<
 
 UPackage* DiffUtils::LoadPackageForDiff(const FPackagePath& InTempPackagePath, const FPackagePath& InOriginalPackagePath)
 {
-	// if this is a local asset, load it normally
-	if (!FPackageName::IsTempPackage(InTempPackagePath.GetPackageName()))
-	{
-		return LoadPackage(nullptr, *InTempPackagePath.GetPackageName(), LOAD_None);
-	}
-	
-	// set up instancing context
-	FLinkerInstancingContext Context;
-	if (!InOriginalPackagePath.GetLocalFullPath().IsEmpty())
-	{
-		Context.AddTag(ULevel::DontLoadExternalObjectsTag);
-		Context.AddPackageMapping(InOriginalPackagePath.GetPackageFName(), InTempPackagePath.GetPackageFName());
-	}
-	
-	return LoadPackage(nullptr, *InTempPackagePath.GetPackageName(),
-		LOAD_ForDiff | LOAD_DisableCompileOnLoad | LOAD_DisableEngineVersionChecks, nullptr, &Context);
+	return USourceControlHelpers::LoadPackageForDiff(InTempPackagePath, InOriginalPackagePath);
 }
 
 UPackage* DiffUtils::LoadPackageForDiff(TSharedPtr<ISourceControlRevision> Revision)
 {
-	FString TempFileName;
-	if(Revision->Get(TempFileName))
-	{
-		// Try and load that package
-		const FPackagePath TempPackagePath = FPackagePath::FromLocalPath(TempFileName);
-		const FPackagePath OriginalPackagePath = FPackagePath::FromLocalPath(Revision->GetFilename());
-		return LoadPackageForDiff(TempPackagePath, OriginalPackagePath);
-	}
-	return nullptr;
+	return USourceControlHelpers::LoadPackageForDiff(Revision);
 }
 
 TSharedPtr<FBlueprintDifferenceTreeEntry> FBlueprintDifferenceTreeEntry::NoDifferencesEntry()

@@ -6,7 +6,7 @@
 #include "AssetViewUtils.h"
 #include "FileHelpers.h"
 #include "ISourceControlModule.h"
-#include "ISourceControlWindowsModule.h"
+#include "SourceControlSubmitOverride.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 #include "Framework/Application/SlateApplication.h"
@@ -392,8 +392,8 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	FSubmitTitleOverrideParameters SubmitTitleOverrideParameters;
 	SubmitTitleOverrideParameters.ToSubmit.SetSubtype<TArray<FString>>(AllFiles);
 
-	const FText Title = ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.IsBound()
-		? ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
+	const FText Title = ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate.IsBound()
+		? ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
 		: NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit");
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -507,13 +507,13 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// First check if there is a submit override bound
-	if (ISourceControlWindowsModule::Get().SubmitOverrideDelegate.IsBound())
+	if (ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate.IsBound())
 	{
 		SSubmitOverrideParameters SubmitOverrideParameters;
 		SubmitOverrideParameters.Description = Description.Description.ToString();
 		SubmitOverrideParameters.ToSubmit.SetSubtype<TArray<FString>>(CombinedFileList);
 
-		FSubmitOverrideReply SubmitOverrideReply = ISourceControlWindowsModule::Get().SubmitOverrideDelegate.Execute(SubmitOverrideParameters);
+		FSubmitOverrideReply SubmitOverrideReply = ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate.Execute(SubmitOverrideParameters);
 		switch (SubmitOverrideReply)
 		{
 			//////////////////////////////////////////////////////////
@@ -543,7 +543,7 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Virtualize the files that need to be submitted
 	FText VirtualizationFailureMsg;
-	if (!TryToVirtualizeFilesToSubmit(CombinedFileList, Description.Description, VirtualizationFailureMsg))
+	if (!USourceControlHelpers::RunPreSubmitSteps(CombinedFileList, Description.Description, VirtualizationFailureMsg))
 	{
 		FMessageLog("SourceControl").Notify(VirtualizationFailureMsg);
 
@@ -660,11 +660,6 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	return true;
 }
 
-
-bool FSourceControlWindows::RunPreSubmitSteps(const TArray<FSourceControlStateRef>& InFileStates, FText& InOutDescription, FText& OutFailureMsg)
-{
-	return TryToVirtualizeFilesToSubmit(InFileStates, InOutDescription, OutFailureMsg);
-}
 
 bool FSourceControlWindows::PromptForCheckin(bool bUseSourceControlStateCache, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths, const TArray<FString>& InConfigFiles)
 {

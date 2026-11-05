@@ -13,7 +13,6 @@ public class SubmitToolEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"SourceControlWindows",
 				"SourceControl",
 				"DeveloperSettings",
 				"DataValidation"

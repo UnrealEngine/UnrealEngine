@@ -6,11 +6,16 @@ public class SourceControl : ModuleRules
 {
 	public SourceControl(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Script-facing function descriptions are the tool schema, so keep them in Shipping editors.
+		bForcePreserveMetaDataInShippingEditor = true;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",
+				"ToolsetCore",
 			}
 		);
 
