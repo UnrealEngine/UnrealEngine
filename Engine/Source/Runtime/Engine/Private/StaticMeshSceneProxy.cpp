@@ -550,7 +550,7 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 		if (const FShadowMap* ShadowMap = LOD.GetShadowMap())
 		{
 #if PLATFORM_WASM
-			// UE 5.9 (render, EngineTest web): Wasm cooks drop the shadow-map texture (FShadowMap2D::Serialize); nothing to stream.
+			// UE 5.9: Wasm cooks drop the shadow-map texture (FShadowMap2D::Serialize); nothing to stream.
 			// IsValid() comes first: GetCoordinateScale() checks it too
 			const FShadowMap2D* ShadowMap2D = ShadowMap->GetShadowMap2D();
 			if (ShadowMap2D && ShadowMap2D->IsValid())

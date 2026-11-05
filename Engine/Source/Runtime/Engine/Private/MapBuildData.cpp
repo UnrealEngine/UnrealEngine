@@ -1134,7 +1134,7 @@ FLightmapClusterResourceInput GetClusterInput(const FMeshMapBuildData& MeshBuild
 	FShadowMap2D* ShadowMap2D = MeshBuildData.ShadowMap ? MeshBuildData.ShadowMap->GetShadowMap2D() : nullptr;
 		
 #if PLATFORM_WASM
-	// UE 5.9 (render, EngineTest web): Wasm cooks drop the shadow-map texture (WasmPlatformProperties says no distance field
+	// UE 5.9: Wasm cooks drop the shadow-map texture (WasmPlatformProperties says no distance field
 	// shadows, FShadowMap2D::Serialize), so the FShadowMap2D has none and GetTexture() checks; the cluster takes the white texture
 	if (ShadowMap2D && ShadowMap2D->IsValid())
 #else

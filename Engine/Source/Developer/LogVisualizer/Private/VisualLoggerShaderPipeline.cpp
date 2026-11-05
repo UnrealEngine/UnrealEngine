@@ -250,7 +250,7 @@ namespace UE::VisualLogger::ShaderPipeline::Private
 				for (const FDebugRenderSceneProxy::FArrowLine& Arrow : Shapes.Arrows)
 				{
 					// Shaft is hairline by design; FArrowLine::Mag is the arrowhead size, not shaft thickness.
-					// (The union aliasing with FVisualLogShapeElement::Thickness was the BugHawk hit fixed in the per-row CL.)
+					// (Reading it through the union as FVisualLogShapeElement::Thickness was an earlier bug.)
 					Sink.DrawArrow(Arrow.Start, Arrow.End, Arrow.Mag, Arrow.Color, ShapeDepthPriority);
 				}
 			}

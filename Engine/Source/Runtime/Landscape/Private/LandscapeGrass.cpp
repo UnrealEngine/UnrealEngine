@@ -2292,7 +2292,7 @@ struct FAsyncGrassBuilder : public FGrassBuilderBase
 			}
 
 #if PLATFORM_WASM
-			// UE 5.9 (render, K2 review): Wasm cooks drop the shadow-map texture (FShadowMap2D::Serialize), and the coordinate
+			// UE 5.9: Wasm cooks drop the shadow-map texture (FShadowMap2D::Serialize), and the coordinate
 			// getters check it; without it the grass keeps the default scale and bias (no shadow map)
 			if (MeshMapBuildData->ShadowMap.IsValid() && MeshMapBuildData->ShadowMap->GetShadowMap2D()->IsValid())
 #else

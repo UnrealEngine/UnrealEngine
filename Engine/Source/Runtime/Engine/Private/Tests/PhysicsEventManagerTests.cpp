@@ -5,7 +5,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// UE59 (XPHYS-1): a module outside Chaos that registers its own event type instantiates TEventContainer::DispatchConsumerData,
+// UE 5.9: a module outside Chaos that registers its own event type instantiates TEventContainer::DispatchConsumerData,
 // which reads Chaos::Private::bEventManagerDispatchEmptyEvents. Without CHAOS_API on that global this file does not link in a
 // modular build (unresolved external), so the editor link is the regression test and the run checks the round trip.
 namespace UE::Physics::Tests::EventManager

@@ -8,7 +8,7 @@ namespace EpicGames.Core
 	/// <summary>
 	/// UE 5.9: finds command-line arguments that a shell mangled before they reached the tool. Git Bash (MSYS) rewrites
 	/// "/Game/..." into "C:/Program Files/Git/Game/...", some tools see "D:\x" as "/d/x", and an unquoted Windows path loses its
-	/// backslashes ("E:Projectsx"). The same rules as the engine's agent-mode check (Core Misc/AgentMode.cpp).
+	/// backslashes ("C:Foo"). The same rules as the engine's agent-mode check (Core Misc/AgentMode.cpp).
 	/// </summary>
 	public static class MangledArguments
 	{
@@ -25,19 +25,19 @@ namespace EpicGames.Core
 			{
 				int equals = argument.IndexOf('=', StringComparison.Ordinal);
 				string value = (equals >= 0 ? argument.Substring(equals + 1) : argument).Trim('"');
-				// R4 G1: only the shape MSYS produces ("C:/Program Files/Git/Game/...": forward slashes, a segment that is not one of
+				// Only the shape MSYS produces ("C:/Program Files/Git/Game/...": forward slashes, a segment that is not one of
 				// Git's own folders) and only when nothing exists at that path; "C:\Program Files\Git\cmd\git.exe" is a real path
 				if (OperatingSystem.IsWindows() && s_gitRewrite.IsMatch(value) && !System.IO.File.Exists(value) && !System.IO.Directory.Exists(value))
 				{
 					return (argument, "Git Bash rewrote a /-prefixed argument into a path under Program Files/Git (quote it, or set MSYS_NO_PATHCONV=1)");
 				}
-				if (OperatingSystem.IsWindows() && value.Length >= 3 && value[0] == '/' && Char.IsAsciiLetter(value[1]) && value[2] == '/') // R4 G2: an ordinary path on Linux and Mac
+				if (OperatingSystem.IsWindows() && value.Length >= 3 && value[0] == '/' && Char.IsAsciiLetter(value[1]) && value[2] == '/') // An ordinary path on Linux and Mac
 				{
 					return (argument, "a POSIX drive path (/d/...): pass a Windows path (D:/... or D:\\...)");
 				}
 				if (OperatingSystem.IsWindows() && value.Length >= 3 && Char.IsAsciiLetter(value[0]) && value[1] == ':' && Char.IsAsciiLetterOrDigit(value[2]) && (equals >= 0 || argument[0] != '-'))
 				{
-					return (argument, "a drive path without separators (E:Projects...): the shell ate the backslashes; quote the path or use forward slashes");
+					return (argument, "a drive path without separators (C:Foo...): the shell ate the backslashes; quote the path or use forward slashes");
 				}
 			}
 			return null;
@@ -48,7 +48,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public static bool IsAgentMode()
 		{
-			// R4 A10: a UBT or UAT started by an agent-mode editor (hot reload, Live Coding, a cook) only inherited the variable
+			// A UBT or UAT started by an agent-mode editor (hot reload, Live Coding, a cook) only inherited the variable
 			// (UE_AGENT_MODE_PARENT is set): it warns instead of failing
 			return Environment.GetEnvironmentVariable("UE_AGENT_MODE") == "1" && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("UE_AGENT_MODE_PARENT"));
 		}

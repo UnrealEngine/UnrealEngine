@@ -291,7 +291,7 @@ namespace UnrealBuildTool
 					if (MangledArguments.IsAgentMode())
 					{
 						Logger.LogError("UE_RUN ERROR mangled argument {Argument}: {Reason}", MangledArgument, MangledReason);
-						return (int)CompilationResult.OtherCompilationError; // R4 G3: a named result for callers that map UBT codes
+						return (int)CompilationResult.OtherCompilationError; // A named result for callers that map UBT codes
 					}
 					Logger.LogWarning("Argument {Argument} looks mangled by the shell: {Reason}", MangledArgument, MangledReason);
 				}

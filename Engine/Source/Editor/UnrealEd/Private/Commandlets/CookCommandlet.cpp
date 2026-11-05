@@ -338,7 +338,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	TArray<FString> CmdLineDirEntries;
 	TArray<FString> CmdLineCultEntries;
 	TArray<FString> CmdLineNeverCookDirEntries;
-	bool bListFileFailed = false; // UE59 TRIM-8a: an unreadable -PackageListFile=/-NeverCookListFile= fails the cook
+	bool bListFileFailed = false; // UE 5.9: an unreadable -PackageListFile=/-NeverCookListFile= fails the cook
 	for (int32 SwitchIdx = 0; SwitchIdx < Switches.Num(); SwitchIdx++)
 	{
 		const FString& Switch = Switches[SwitchIdx];
@@ -386,7 +386,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 		// Check for -COOKCULTURES=<culture name> entries
 		CmdLineCultEntries += GetSwitchValueElements(TEXT("COOKCULTURES"));
 
-		// UE59 TRIM-8a: list files for thousands of entries (one per line; '#' starts a comment). -PackageListFile=<file> adds
+		// UE 5.9: list files for thousands of entries (one per line; '#' starts a comment). -PackageListFile=<file> adds
 		// cook roots as -PACKAGE= does (the trim skill's used set); -NeverCookListFile=<file> adds never-cook folders as
 		// -NEVERCOOKDIR= does. Without these switches nothing changes.
 		auto ReadListFile = [&bListFileFailed](const TCHAR* SwitchKey, const FString& InSwitch, TArray<FString>& OutEntries, bool bDirectories)
@@ -400,7 +400,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 			TArray<FString> Lines;
 			if (!FFileHelper::LoadFileToStringArray(Lines, *ListFile))
 			{
-				UE_LOGF(LogCook, Error, "%ls: cannot read %ls; the cook stops (R4 T3: never cook untrimmed by accident)", SwitchKey, *ListFile);
+				UE_LOGF(LogCook, Error, "%ls: cannot read %ls; the cook stops (an unreadable list must not produce an unfiltered cook)", SwitchKey, *ListFile);
 				bListFileFailed = true;
 				return;
 			}
