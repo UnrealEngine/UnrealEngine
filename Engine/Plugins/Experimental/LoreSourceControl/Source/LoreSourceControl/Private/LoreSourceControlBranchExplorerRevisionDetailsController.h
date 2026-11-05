@@ -29,7 +29,7 @@ public:
 	FLoreSourceControlBranchExplorerRevisionDetailsChanged& OnDetailsChanged();
 
 private:
-	/** Adds the revision to the context of the given branch, then fetches its files */
+	/** Adds the revision to the context of the given branch, and of any other branch that requested it meanwhile, then fetches its files */
 	void FetchRevision(const FString& InRepositoryRoot, const FString& InBranchId, const FString& InRevisionId);
 	void FetchFiles(const FString& InRepositoryRoot, const FString& InRevisionId);
 	void OnFilesFetched(FLoreBranchExplorerRevisionData& InOutRevision, const TArray<FLoreSourceControlAssetRef>& InAssets);
@@ -37,8 +37,8 @@ private:
 	FString GetAssetType(const FString& InAssetClass);
 
 	FLoreSourceControlBranchExplorerCache& Cache;
-	/** Keyed by repository root and revision, as revision ids repeat across repositories */
-	TSet<TPair<FString, FString>> RevisionsInFlight;
+	/** Keyed by repository root and revision, as revision ids repeat across repositories; holds the branches waiting for it */
+	TMap<TPair<FString, FString>, TSet<FString>> RevisionsInFlight;
 	TSet<TPair<FString, FString>> FilesInFlight;
 	TMap<FString, FString> AssetTypes;
 	FLoreSourceControlBranchExplorerRevisionDetailsChanged OnDetailsChangedDelegate;

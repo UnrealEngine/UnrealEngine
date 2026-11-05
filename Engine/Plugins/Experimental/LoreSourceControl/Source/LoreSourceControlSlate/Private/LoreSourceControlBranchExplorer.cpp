@@ -988,6 +988,11 @@ public:
 		return OnViewRevisionChangedDelegate;
 	}
 
+	virtual FLoreBranchExplorerSelectedInGraph& OnSelectedInGraph() override
+	{
+		return OnSelectedInGraphDelegate;
+	}
+
 private:
 	FString Repository;
 	FString WorkingBranchId;
@@ -1015,6 +1020,7 @@ private:
 	FLoreSourceControlBranchExplorerRevisionDetailsChanged OnSourceControlRevisionDetailsChanged;
 	FLoreBranchExplorerViewSwitched OnViewSwitchedDelegate;
 	FLoreBranchExplorerViewRevisionChanged OnViewRevisionChangedDelegate;
+	FLoreBranchExplorerSelectedInGraph OnSelectedInGraphDelegate;
 	FString HistoryBranchId;
 	ELoreBranchExplorerView CurrentView = ELoreBranchExplorerView::RevisionHistory;
 	FString SelectedRevisionBranchId;

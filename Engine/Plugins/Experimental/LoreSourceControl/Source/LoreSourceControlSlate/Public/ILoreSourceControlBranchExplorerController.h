@@ -146,6 +146,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FLoreSourceControlBranchExplorerRevisionSel
 DECLARE_MULTICAST_DELEGATE_OneParam(FLoreSourceControlBranchExplorerRevisionDetailsChanged, const FString& /*InRevisionId*/)
 DECLARE_MULTICAST_DELEGATE_OneParam(FLoreBranchExplorerViewSwitched, ELoreBranchExplorerView /*InView*/)
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FLoreBranchExplorerViewRevisionChanged, ELoreBranchExplorerView /*InView*/, const FString& /*InBranchId*/, const FString& /*InRevisionId*/)
+DECLARE_MULTICAST_DELEGATE_TwoParams(FLoreBranchExplorerSelectedInGraph, const FString& /*InBranchId*/, const FString& /*InRevisionId*/)
 
 DECLARE_DELEGATE_ThreeParams(FOnEvent, const FString& /*InCorrelationId*/, const FString& /*InEventType*/, const FString& /*InEventData*/);
 DECLARE_DELEGATE_TwoParams(FOnCanCreateBranch, bool /*bInCanCreateBranch*/, const FText& /*InErrorMessage*/);
@@ -288,4 +289,6 @@ public:
 	virtual FLoreSourceControlBranchExplorerRevisionDetailsChanged& OnRevisionDetailsChanged() = 0;
 	virtual FLoreBranchExplorerViewSwitched& OnViewSwitched() = 0;
 	virtual FLoreBranchExplorerViewRevisionChanged& OnViewRevisionChanged() = 0;
+	/** The branch selected in the graph, with the selected revision or empty for the branch itself, both selected already; both empty when the graph has no selection */
+	virtual FLoreBranchExplorerSelectedInGraph& OnSelectedInGraph() = 0;
 };

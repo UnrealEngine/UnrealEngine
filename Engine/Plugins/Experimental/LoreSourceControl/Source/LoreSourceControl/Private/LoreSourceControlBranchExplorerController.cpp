@@ -614,19 +614,44 @@ public:
 		return IsConsolidatedView() && !SelectedBranchId.IsEmpty() ? SelectedBranchId : GetLocalBranchId(CurrentRepositoryRoot);
 	}
 
-	/** An archived branch is only listed while selected, so it is let go once another one is */
+	/** An archived branch is only listed while selected, so the list changes when one is selected or let go */
 	void SetSelectedBranch(const FString& InBranchId)
 	{
 		const TSharedPtr<FLoreBranchExplorerBranchData> PreviousBranch = GetBranchData(SelectedBranchId);
 		SelectedBranchId = InBranchId;
 
+		bool bListChanged = false;
 		if (PreviousBranch.IsValid() && PreviousBranch->bDeletedRemote && PreviousBranch->Id != InBranchId)
 		{
-			if (!ArchivedBranches.Contains(PreviousBranch->Id))
-			{
-				Cache.RemoveContext(CurrentRepositoryRoot, PreviousBranch->Id);
-			}
+			ForgetUnlistedBranchHistory(PreviousBranch->Id);
+			bListChanged = true;
+		}
+
+		const TSharedPtr<FLoreBranchExplorerBranchData> NewBranch = GetBranchData(InBranchId);
+		if (NewBranch.IsValid() && NewBranch->bDeletedRemote && NewBranch != PreviousBranch && !ArchivedBranches.Contains(InBranchId))
+		{
+			bListChanged = true;
+		}
+
+		if (bListChanged)
+		{
 			OnSourceControlBranchListChanged.Broadcast(CurrentRepositoryRoot);
+		}
+	}
+
+	/** The history of an archived branch that is no longer listed is kept while it is selected or Revision Details show one of its revisions */
+	void ForgetUnlistedBranchHistory(const FString& InBranchId)
+	{
+		if (InBranchId.IsEmpty() || InBranchId == GetSelectedBranchId() || InBranchId == SelectedRevisionBranchId)
+		{
+			return;
+		}
+
+		// Dropped from the list by a refresh since it was let go
+		const TSharedPtr<FLoreBranchExplorerBranchData> Branch = GetBranchData(InBranchId);
+		if (!Branch.IsValid() || (Branch->bDeletedRemote && !ArchivedBranches.Contains(InBranchId)))
+		{
+			Cache.RemoveContext(CurrentRepositoryRoot, InBranchId);
 		}
 	}
 
@@ -1274,6 +1299,66 @@ public:
 
 			ShowRevisionInView(ELoreBranchExplorerView::RevisionHistory, BranchId, RevisionId);
 		}
+		else if (InMethod == TEXT("editorRevisionSelected"))
+		{
+			// Silent, the CEF may keep sending it while the feature is disabled
+			if (!IsConsolidatedView())
+			{
+				return;
+			}
+
+			const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(InArgs);
+			TSharedPtr<FJsonObject> JsonObject;
+			if (!FJsonSerializer::Deserialize(JsonReader, JsonObject))
+			{
+				UE_LOGF(LogLoreBranchExplorer, Warning,
+					"Could not handle CEF invoke 'editorRevisionSelected': could not parse arguments. Args: %ls",
+					*InArgs);
+				return;
+			}
+
+			// Both null when the graph cleared its selection; ours is kept for when Revision Details open again
+			if (JsonObject->HasTypedField<EJson::Null>(TEXT("branchId")) && JsonObject->HasTypedField<EJson::Null>(TEXT("revisionId")))
+			{
+				OnSelectedInGraphDelegate.Broadcast(FString(), FString());
+				return;
+			}
+
+			// Unlike a get, a try leaves a null field empty without logging an error
+			FString BranchId;
+			JsonObject->TryGetStringField(TEXT("branchId"), BranchId);
+			// Empty when the branch itself is selected
+			FString RevisionId;
+			JsonObject->TryGetStringField(TEXT("revisionId"), RevisionId);
+			if (BranchId.IsEmpty())
+			{
+				UE_LOGF(LogLoreBranchExplorer, Warning,
+					"Could not handle CEF invoke 'editorRevisionSelected': missing required arguments. Args: %ls",
+					*InArgs);
+				return;
+			}
+
+			// The graph is free to send any id, so resolve it here rather than in the shared Can* checks.
+			const TSharedPtr<FLoreBranchExplorerBranchData> BranchData = FindOrFetchBranchData(BranchId);
+			if (!BranchData.IsValid())
+			{
+				UE_LOGF(LogLoreBranchExplorer, Warning,
+					"Could not handle CEF invoke 'editorRevisionSelected': branch '%ls' not found.",
+					*BranchId);
+				LoreSourceControlHandlers::DisplaySourceControlOperationNotification(
+					LOCTEXT("BranchNotFound", "Could not find the target branch."),
+					SNotificationItem::CS_Fail);
+				return;
+			}
+
+			// Not a highlight, which would focus the graph again on the branch head
+			SetSelectedBranch(BranchId);
+			if (!RevisionId.IsEmpty())
+			{
+				SelectRevision(BranchId, RevisionId);
+			}
+			OnSelectedInGraphDelegate.Broadcast(BranchId, RevisionId);
+		}
 		else
 		{
 			UE_LOGF(LogLoreBranchExplorer, Warning, "Could not handle CEF invoke: '%ls'.", *InMethod);
@@ -1687,8 +1772,10 @@ public:
 	{
 		if (InBranchId != SelectedRevisionBranchId || InRevisionId != SelectedRevisionId)
 		{
+			const FString PreviousBranchId = SelectedRevisionBranchId;
 			SelectedRevisionBranchId = InBranchId;
 			SelectedRevisionId = InRevisionId;
+			ForgetUnlistedBranchHistory(PreviousBranchId);
 			OnSourceControlRevisionSelected.Broadcast(SelectedRevisionBranchId, SelectedRevisionId);
 		}
 	}
@@ -1748,6 +1835,11 @@ public:
 	virtual FLoreBranchExplorerViewRevisionChanged& OnViewRevisionChanged() override
 	{
 		return OnViewRevisionChangedDelegate;
+	}
+
+	virtual FLoreBranchExplorerSelectedInGraph& OnSelectedInGraph() override
+	{
+		return OnSelectedInGraphDelegate;
 	}
 
 	/** Drops the shown history and the selection, which belonged to the previous repository; the cache keeps what was loaded for when it is shown again */
@@ -2032,6 +2124,7 @@ private:
 	FLoreSourceControlBranchExplorerRevisionSelected OnSourceControlRevisionSelected;
 	FLoreBranchExplorerViewSwitched OnViewSwitchedDelegate;
 	FLoreBranchExplorerViewRevisionChanged OnViewRevisionChangedDelegate;
+	FLoreBranchExplorerSelectedInGraph OnSelectedInGraphDelegate;
 	/** Delegate we listen */
 	FTSTicker::FDelegateHandle TickHandle;
 	FDelegateHandle ProjectsChangedHandle;

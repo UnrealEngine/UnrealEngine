@@ -853,6 +853,7 @@ public:
 		Controller->OnRewoundStateChanged().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlRewoundStateChanged);
 		Controller->OnViewSwitched().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnViewSwitched);
 		Controller->OnViewRevisionChanged().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnViewRevisionChanged);
+		Controller->OnSelectedInGraph().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSelectedInGraph);
 
 		bIsDrawer = InArgs._bIsDrawer;
 
@@ -896,6 +897,7 @@ public:
 			Controller->OnRewoundStateChanged().RemoveAll(this);
 			Controller->OnViewSwitched().RemoveAll(this);
 			Controller->OnViewRevisionChanged().RemoveAll(this);
+			Controller->OnSelectedInGraph().RemoveAll(this);
 		}
 	}
 
@@ -1524,6 +1526,11 @@ private:
 					.OnClicked_Lambda([this]()
 					{
 						bIsBranchTreeExpanded = !bIsBranchTreeExpanded;
+						if (bIsBranchTreeExpanded && bScrollToSelectedBranchOnExpand)
+						{
+							bScrollToSelectedBranchOnExpand = false;
+							RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SLoreSourceControlBranchExplorerWidget::ScrollSelectedBranchIntoView));
+						}
 						return FReply::Handled();
 					})
 				]
@@ -2103,15 +2110,18 @@ private:
 			const FString& CurrentLocalBranchId = Controller->GetLocalBranchId(Controller->GetRepositoryRoot());
 			const TSharedPtr<FLoreBranchExplorerBranchData> CurrentBranchData = Controller->GetBranchData(CurrentBranchId);
 			const bool bIsInCurrentStack = CurrentBranchData.IsValid() && CurrentBranchData->HasParentRecursive(InBranchData->Id);
-			const bool bIsExplicitlyVisible = Controller->GetVisibleArchivedBranchIds().Contains(InBranchData->Id)
-				|| InBranchData->Id == Controller->GetSelectedBranchId();
+			const TArray<FString> VisibleArchivedBranchIds = Controller->GetVisibleArchivedBranchIds();
+			const FString SelectedBranchId = Controller->GetSelectedBranchId();
+			const bool bIsExplicitlyVisible = VisibleArchivedBranchIds.Contains(InBranchData->Id) || InBranchData->Id == SelectedBranchId;
 			if (InBranchData->Id != CurrentBranchId && InBranchData->Id != CurrentLocalBranchId && !bIsInCurrentStack && !bIsExplicitlyVisible)
 			{
 				bool bFoundVisibleChildBranch = false;
 				for (const TSharedPtr<FLoreBranchExplorerBranchData>& BranchData : Branches)
 				{
 					const bool bIsHidden = BranchData->IsPersonal() ? !ShouldShowPersonalBranch(BranchData) : false;
-					const bool bIsArchived = BranchData->bDeletedRemote;
+					// An explicitly visible archived descendant is shown, so its ancestors must be too
+					const bool bIsArchived = BranchData->bDeletedRemote
+						&& !VisibleArchivedBranchIds.Contains(BranchData->Id) && BranchData->Id != SelectedBranchId;
 					const bool bIsChildInHierarchy = BranchData->HasParentRecursive(InBranchData->Id);
 					if (!bIsHidden && !bIsArchived && bIsChildInHierarchy)
 					{
@@ -2399,20 +2409,24 @@ private:
 		}
 	}
 
-	void ExpandBranch(const FString& InBranchId)
+	/** Expands the ancestors of the given branch, returns whether any was collapsed */
+	bool ExpandBranch(const FString& InBranchId)
 	{
 		TGuardValue<bool> Guard(bIsUpdatingTreeView, true);
 
+		bool bExpandedAny = false;
 		TSharedPtr<FLoreBranchExplorerBranchData> Item = Controller->GetBranchData(InBranchId);
 		if (Item.IsValid())
 		{
 			Item = Controller->GetBranchData(Item->ParentId);
 			while (Item.IsValid())
 			{
+				bExpandedAny |= !BranchTreeView->IsItemExpanded(Item);
 				BranchTreeView->SetItemExpansion(Item, true);
 				Item = Controller->GetBranchData(Item->ParentId);
 			}
 		}
+		return bExpandedAny;
 	}
 
 	TArray<FString> GetExpandedBranchIds() const
@@ -2733,6 +2747,10 @@ private:
 		// Each view opens the revision details its own way, expanded only along the history
 		bIsRevisionDetailsExpanded = InView == ELoreBranchExplorerView::RevisionHistory;
 		UE_LOGF(LogLoreBranchExplorerWindow, Verbose, "View switched to %ls.", InView == ELoreBranchExplorerView::BranchGraph ? TEXT("Branch Graph") : TEXT("Revision History"));
+		if (InView == ELoreBranchExplorerView::RevisionHistory)
+		{
+			RevisionHistory->OnShown();
+		}
 	}
 
 	void OnViewRevisionChanged(ELoreBranchExplorerView InView, const FString& InBranchId, const FString& InRevisionId)
@@ -2758,6 +2776,61 @@ private:
 			};
 			Hooks->SendEvent(TEXT(""), TEXT("editor:event"), TEXT("focusRevision"), EventData);
 		}
+	}
+
+	/** Leaves the graph where it is, and Revision Details open or closed as they are */
+	void OnSelectedInGraph(const FString& InBranchId, const FString& InRevisionId)
+	{
+		// The graph cleared its selection
+		if (InBranchId.IsEmpty())
+		{
+			bIsRevisionDetailsExpanded = false;
+			return;
+		}
+
+		if (const TSharedPtr<FLoreBranchExplorerBranchData> Branch = Controller->GetBranchData(InBranchId))
+		{
+			// A row under a collapsed parent can't be selected
+			if (ExpandBranch(InBranchId))
+			{
+				SaveExpandedBranches();
+			}
+			BranchTreeView->SetSelection(Branch, ESelectInfo::Direct);
+			if (!IsBranchTreeShown())
+			{
+				bScrollToSelectedBranchOnExpand = true;
+			}
+			else if (!BranchTreeView->WidgetFromItem(Branch).IsValid())
+			{
+				RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SLoreSourceControlBranchExplorerWidget::ScrollSelectedBranchIntoView));
+			}
+		}
+
+		// The history would otherwise show another revision than the details once switched to
+		if (!InRevisionId.IsEmpty())
+		{
+			RevisionHistory->ShowRevision(InBranchId, InRevisionId);
+		}
+	}
+
+	/** Rows of newly expanded branches only exist once the tree refreshes */
+	EActiveTimerReturnType ScrollSelectedBranchIntoView(double InCurrentTime, float InDeltaTime)
+	{
+		const TArray<TSharedPtr<FLoreBranchExplorerBranchData>> SelectedItems = BranchTreeView->GetSelectedItems();
+		if (SelectedItems.IsEmpty() || !IsBranchTreeShown())
+		{
+			return EActiveTimerReturnType::Stop;
+		}
+
+		// A branch the tree filters out gets no row once the tree refreshes
+		const TSharedPtr<ITableRow> BranchRow = BranchTreeView->WidgetFromItem(SelectedItems[0]);
+		if (!BranchRow.IsValid())
+		{
+			return BranchTreeView->IsPendingRefresh() ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
+		}
+
+		BranchTreeVerticalScrollBox->ScrollDescendantIntoView(BranchRow->AsWidget(), false);
+		return EActiveTimerReturnType::Stop;
 	}
 
 	FSlateIcon GetModuleInspectionStatusIcon(const FString& InRepositoryRoot)
@@ -2916,6 +2989,8 @@ private:
 	float BranchTreeWidth = BranchExplorerUtil::BranchTreeMinWidth;
 	/** Whether the tree is shown next to its sidebar, kept across view switches */
 	bool bIsBranchTreeExpanded = true;
+	/** A branch selected in the graph while the tree was collapsed, scrolled into view once it expands */
+	bool bScrollToSelectedBranchOnExpand = false;
 	float RevisionDetailsWidth = 350.f;
 	TSharedPtr<SLoreSourceControlBranchExplorerRevisionHistory> RevisionHistory;
 	TSharedPtr<SLoreSourceControlBranchExplorerRevisionDetails> RevisionDetails;

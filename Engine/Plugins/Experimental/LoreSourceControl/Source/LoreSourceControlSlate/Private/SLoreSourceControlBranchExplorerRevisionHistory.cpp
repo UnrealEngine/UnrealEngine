@@ -419,9 +419,19 @@ void SLoreSourceControlBranchExplorerRevisionHistory::Tick(const FGeometry& Allo
 		ListView->RebuildList();
 	}
 
-	// Requested here so nothing is fetched while the view is not shown
+	// Done here as only a history on screen ticks; dropped if another explorer instance sharing the controller changed the selection first
+	if (bIsDetailsSyncPending)
+	{
+		bIsDetailsSyncPending = false;
+		if (Controller->GetSelectedRevisionBranchId() == ShownRevisionBranchId && Controller->GetSelectedRevisionId() == ShownRevisionId)
+		{
+			SyncDetailsWithSelection();
+		}
+	}
+
+	// Requested here so nothing is fetched while the view is not shown; also when another explorer instance requested it before this one existed
 	const FString BranchId = GetBranchId();
-	if (!BranchId.IsEmpty() && BranchId != Controller->GetBranchHistoryBranchId())
+	if (!BranchId.IsEmpty() && (BranchId != Controller->GetBranchHistoryBranchId() || BranchId != ItemsBranchId))
 	{
 		Controller->RequestBranchHistory(BranchId);
 		return;
@@ -460,6 +470,50 @@ void SLoreSourceControlBranchExplorerRevisionHistory::ShowRevision(const FString
 	PendingRevisionId = InRevisionId;
 	bIsPendingRevisionUnlisted = false;
 	ResolvePendingRevision();
+}
+
+void SLoreSourceControlBranchExplorerRevisionHistory::OnShown()
+{
+	bIsDetailsSyncPending = true;
+	ShownRevisionBranchId = Controller->GetSelectedRevisionBranchId();
+	ShownRevisionId = Controller->GetSelectedRevisionId();
+}
+
+void SLoreSourceControlBranchExplorerRevisionHistory::SyncDetailsWithSelection()
+{
+	// Drops a pending revision of a branch no longer selected, which would leave no row highlighted
+	if (HasPendingRevision())
+	{
+		ResolvePendingRevision();
+	}
+
+	// The rows of another branch are replaced, and the default row selected, once the history of this one is requested
+	if (HasPendingRevision() || bIsPendingRevisionUnlisted || GetBranchId() != ItemsBranchId)
+	{
+		return;
+	}
+
+	// No rows yet leaves Revision Details as they are, the first page selects the default one
+	if (Items.IsEmpty())
+	{
+		return;
+	}
+
+	// The list keeps a row it no longer has until it refreshes
+	const TArray<TSharedPtr<FLoreBranchExplorerRevisionData>> SelectedItems = ListView->GetSelectedItems();
+	if (!SelectedItems.IsEmpty() && Items.Contains(SelectedItems[0]))
+	{
+		Controller->SelectRevision(GetBranchId(), SelectedItems[0]->Id);
+	}
+	else
+	{
+		SelectDefaultRevision();
+	}
+}
+
+bool SLoreSourceControlBranchExplorerRevisionHistory::IsShown() const
+{
+	return Controller->GetCurrentView() == ELoreBranchExplorerView::RevisionHistory;
 }
 
 TSharedRef<ITableRow> SLoreSourceControlBranchExplorerRevisionHistory::OnGenerateRow(TSharedPtr<FLoreBranchExplorerRevisionData> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
@@ -612,8 +666,8 @@ void SLoreSourceControlBranchExplorerRevisionHistory::ResolvePendingRevision()
 		return;
 	}
 
-	// If we haven't requested the target branch's history yet, skip
-	if (PendingRevisionBranchId != Controller->GetBranchHistoryBranchId())
+	// If the target branch's history isn't listed yet, skip
+	if (PendingRevisionBranchId != ItemsBranchId)
 	{
 		return;
 	}
@@ -668,7 +722,11 @@ void SLoreSourceControlBranchExplorerRevisionHistory::OnSelectionChanged(TShared
 	{
 		bHasUserSelection = true;
 	}
-	Controller->SelectRevision(GetBranchId(), InItem->Id);
+	// Revision Details show what the other view selected until this one is shown
+	if (IsShown())
+	{
+		Controller->SelectRevision(GetBranchId(), InItem->Id);
+	}
 }
 
 void SLoreSourceControlBranchExplorerRevisionHistory::OnListViewScrolled(double InScrollOffset)
@@ -799,8 +857,9 @@ void SLoreSourceControlBranchExplorerRevisionHistory::OnBranchHistoryChanged(con
 	}
 
 	Items = InRevisions;
+	ItemsBranchId = InBranchId;
 	// A branch whose history is still loading has no revision to show, unless one was asked for
-	if (Items.IsEmpty() && !HasPendingRevision())
+	if (Items.IsEmpty() && !HasPendingRevision() && IsShown())
 	{
 		Controller->SelectRevision(FString(), FString());
 	}

@@ -73,21 +73,23 @@ FLoreSourceControlBranchExplorerRevisionDetailsChanged& FLoreSourceControlBranch
 void FLoreSourceControlBranchExplorerRevisionDetailsController::FetchRevision(const FString& InRepositoryRoot, const FString& InBranchId, const FString& InRevisionId)
 {
 	const TPair<FString, FString> RequestKey(InRepositoryRoot, InRevisionId);
-	if (RevisionsInFlight.Contains(RequestKey))
+	if (TSet<FString>* WaitingBranchIds = RevisionsInFlight.Find(RequestKey))
 	{
+		WaitingBranchIds->Add(InBranchId);
 		return;
 	}
 
 	TSharedRef<FGetChangelistDetails> Operation = ISourceControlOperation::Create<FGetChangelistDetails>();
 	Operation->SetChangelistNumber(InRevisionId);
 
-	RevisionsInFlight.Add(RequestKey);
+	RevisionsInFlight.Add(RequestKey, TSet<FString>{ InBranchId });
 	FLoreSourceControlModule::Get().GetProvider().Execute(Operation, TArray<FString>{ InRepositoryRoot }, EConcurrency::Asynchronous,
 		FSourceControlOperationComplete::CreateSPLambda(this,
-			[this, RequestKey, InRepositoryRoot, InBranchId, InRevisionId](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
+			[this, RequestKey, InRepositoryRoot, InRevisionId](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
 			{
 				// Dropped when a reset happened since the request
-				if (RevisionsInFlight.Remove(RequestKey) == 0)
+				TSet<FString> WaitingBranchIds;
+				if (!RevisionsInFlight.RemoveAndCopyValue(RequestKey, WaitingBranchIds))
 				{
 					return;
 				}
@@ -101,9 +103,16 @@ void FLoreSourceControlBranchExplorerRevisionDetailsController::FetchRevision(co
 					return;
 				}
 
-				// Gone when its branch was deleted since the request
-				FLoreBranchExplorerBranchContext* Context = Cache.FindContext(InRepositoryRoot, InBranchId);
-				if (Context == nullptr)
+				// Gone when their branches were deleted since the request
+				TArray<FLoreBranchExplorerBranchContext*> Contexts;
+				for (const FString& BranchId : WaitingBranchIds)
+				{
+					if (FLoreBranchExplorerBranchContext* Context = Cache.FindContext(InRepositoryRoot, BranchId))
+					{
+						Contexts.Add(Context);
+					}
+				}
+				if (Contexts.IsEmpty())
 				{
 					OnDetailsChangedDelegate.Broadcast(InRevisionId);
 					return;
@@ -115,7 +124,10 @@ void FLoreSourceControlBranchExplorerRevisionDetailsController::FetchRevision(co
 				{
 					Revision = LoreSourceControlBranchExplorerUtils::MakeRevisionData(Details[0]);
 				}
-				Context->Revisions.Add(InRevisionId, Revision);
+				for (FLoreBranchExplorerBranchContext* Context : Contexts)
+				{
+					Context->Revisions.Add(InRevisionId, Revision);
+				}
 
 				if (!Revision->Files.IsSet())
 				{

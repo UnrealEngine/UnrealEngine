@@ -28,8 +28,12 @@ public:
 
 	/** Selects the given revision once the given branch is shown, loading its history page by page until it is listed */
 	void ShowRevision(const FString& InBranchId, const FString& InRevisionId);
+	/** Makes Revision Details show the highlighted row on the next tick, as they don't follow it while the view is hidden */
+	void OnShown();
 
 private:
+	bool IsShown() const;
+	void SyncDetailsWithSelection();
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FLoreBranchExplorerRevisionData> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 	void OnListViewScrolled(double InScrollOffset);
 	void OnSelectionChanged(TSharedPtr<FLoreBranchExplorerRevisionData> InItem, ESelectInfo::Type InSelectInfo);
@@ -64,6 +68,8 @@ private:
 
 	/** Revisions listed, must be kept alive for SListView */
 	TArray<TSharedPtr<FLoreBranchExplorerRevisionData>> Items;
+	/** The branch the listed revisions belong to, which may differ from the one the controller holds for another explorer instance */
+	FString ItemsBranchId;
 
 	TSharedPtr<SListView<TSharedPtr<FLoreBranchExplorerRevisionData>>> ListView;
 
@@ -85,6 +91,10 @@ private:
 	FString PendingRevisionBranchId;
 	/** Set when the history ends without the pending revision, no row is highlighted then until the user picks one */
 	bool bIsPendingRevisionUnlisted = false;
+	bool bIsDetailsSyncPending = false;
+	/** The selection in Revision Details when the view was shown */
+	FString ShownRevisionBranchId;
+	FString ShownRevisionId;
 
 	bool bPageRequestInFlight = false;
 	/** Set when the controller declines a page request, cleared on each data change */
