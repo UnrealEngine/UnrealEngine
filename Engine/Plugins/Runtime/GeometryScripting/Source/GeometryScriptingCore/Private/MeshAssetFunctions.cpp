@@ -839,14 +839,16 @@ namespace UELocal
 				return false;
 			}
 
-			FSkeletalMeshLODRenderData* SkeletalMeshLODRenderData = &(RenderData->LODRenderData[LODIndex]);
-
 			UE::Geometry::FDynamicMesh3 NewMesh;
 			
 			UE::Geometry::FSkeletalMeshLODRenderDataToDynamicMesh::ConversionOptions  ConversionOptions;
 			ConversionOptions.bWantTangents = AssetOptions.bRequestTangents;
 
-			UE::Geometry::FSkeletalMeshLODRenderDataToDynamicMesh::Convert(SkeletalMeshLODRenderData, FromSkeletalMeshAsset->GetRefSkeleton(), ConversionOptions, NewMesh);
+			if (!UE::Geometry::FSkeletalMeshLODRenderDataToDynamicMesh::Convert(FromSkeletalMeshAsset, LODIndex, ConversionOptions, NewMesh))
+			{
+				UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("CopyMeshFromSkeletalMesh_RenderDataConversionFailed", "CopyMeshFromSkeletalMesh: Failed to convert the RenderData. The LOD may not be streamed in, or its RenderData may not be CPU-accessible"));
+				return false;
+			}
 			ToDynamicMesh->SetMesh(MoveTemp(NewMesh));
 
 			return true;

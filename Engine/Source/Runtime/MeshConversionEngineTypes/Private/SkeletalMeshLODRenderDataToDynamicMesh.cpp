@@ -5,16 +5,32 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightProfile.h"
+#include "Animation/MorphTarget.h"
+#include "Engine/SkeletalMesh.h"
 #include "SkeletalMeshAttributes.h"
 #include "DynamicMesh/DynamicBoneAttribute.h"
 #include "ReferenceSkeleton.h"
 
 using namespace UE::Geometry;
 
-bool FSkeletalMeshLODRenderDataToDynamicMesh::Convert(
+namespace UE::Geometry::SkeletalMeshLODRenderDataToDynamicMeshLocals
+{
+	// Morph targets and the list of skin weight profiles live on the USkeletalMesh, outside its RenderData
+	struct FMeshAssetData
+	{
+		TConstArrayView<TObjectPtr<UMorphTarget>> MorphTargets;
+		TConstArrayView<FSkinWeightProfileInfo> SkinWeightProfiles;
+		int32 LODIndex = 0;
+	};
+}
+
+static bool ConvertLODRenderData(
 	const FSkeletalMeshLODRenderData* SkeletalMeshResources,
 	const FReferenceSkeleton& RefSkeleton,
-	const ConversionOptions& Options,
+	const SkeletalMeshLODRenderDataToDynamicMeshLocals::FMeshAssetData& AssetData,
+	const FSkeletalMeshLODRenderDataToDynamicMesh::ConversionOptions& Options,
 	FDynamicMesh3& OutputMesh,
 	bool bHasVertexColors,
 	TFunctionRef<FColor(int32)> GetVertexColorFromLODVertexIndex)
@@ -30,7 +46,9 @@ bool FSkeletalMeshLODRenderDataToDynamicMesh::Convert(
 
 	OutputMesh = FDynamicMesh3();
 	OutputMesh.EnableTriangleGroups();
-	if (Options.bWantNormals || Options.bWantTangents || Options.bWantUVs || Options.bWantVertexColors || Options.bWantMaterialIDs)
+	const bool bWantMorphTargets = Options.bWantMorphTargets && !AssetData.MorphTargets.IsEmpty();
+	const bool bWantSkinWeightProfiles = Options.bWantSkinWeights && Options.bWantSkinWeightProfiles && !AssetData.SkinWeightProfiles.IsEmpty();
+	if (Options.bWantNormals || Options.bWantTangents || Options.bWantUVs || Options.bWantVertexColors || Options.bWantMaterialIDs || bWantMorphTargets || bWantSkinWeightProfiles)
 	{
 		OutputMesh.EnableAttributes();
 	}
@@ -265,8 +283,161 @@ bool FSkeletalMeshLODRenderDataToDynamicMesh::Convert(
 		}
 	}
 
+	// copy skin weight profiles
+	// Skip them if a profile was applied into the base buffer at runtime. Other profiles fall back to the original base weights.
+	if (Adapter.HasSkinWeights() && bWantSkinWeightProfiles && !SkeletalMeshResources->SkinWeightProfilesData.IsStaticOverridden())
+	{
+		// Profile overrides are packed with the base buffer's bone index and weight sizes
+		const FSkinWeightVertexBuffer& BaseBuffer = SkeletalMeshResources->SkinWeightVertexBuffer;
+		const uint32 BoneIndexByteSize = BaseBuffer.Use16BitBoneIndex() ? sizeof(FBoneIndex16) : sizeof(FBoneIndex8);
+		const uint32 BoneWeightByteSize = BaseBuffer.Use16BitBoneWeight() ? sizeof(uint16) : sizeof(uint8);
+
+		TArray<const FSkelMeshRenderSection*> SrcVertexSections;
+		SrcVertexSections.Init(nullptr, SrcVertexCount);
+		for (const FSkelMeshRenderSection& Section : SkeletalMeshResources->RenderSections)
+		{
+			for (uint32 SectionVertex = 0; SectionVertex < Section.NumVertices; ++SectionVertex)
+			{
+				const int32 SrcVID = static_cast<int32>(Section.BaseVertexIndex + SectionVertex);
+				if (SrcVertexSections.IsValidIndex(SrcVID))
+				{
+					SrcVertexSections[SrcVID] = &Section;
+				}
+			}
+		}
+
+		for (const FSkinWeightProfileInfo& ProfileInfo : AssetData.SkinWeightProfiles)
+		{
+			// Skip profiles named None or Default (in any case). A "Default" profile would replace the base weights.
+			if (!FSkeletalMeshAttributes::IsValidSkinWeightProfileName(ProfileInfo.Name))
+			{
+				continue;
+			}
+
+			const FRuntimeSkinWeightProfileData* ProfileData = SkeletalMeshResources->SkinWeightProfilesData.GetOverrideData(ProfileInfo.Name);
+			if (!ProfileData || ProfileData->NumWeightsPerVertex == 0)
+			{
+				continue;
+			}
+
+			// Skip stale profile data packed for a different bone index size
+			if (ProfileData->BoneIDs.Num() * BoneWeightByteSize != ProfileData->BoneWeights.Num() * BoneIndexByteSize)
+			{
+				continue;
+			}
+
+			const uint32 NumWeightsPerVertex = ProfileData->NumWeightsPerVertex;
+			const int32 NumInfluences = FMath::Min<int32>(NumWeightsPerVertex, MAX_TOTAL_INFLUENCES);
+
+			FDynamicMeshVertexSkinWeightsAttribute* ProfileAttribute = new FDynamicMeshVertexSkinWeightsAttribute(&OutputMesh);
+			for (int32 DstVID = 0; DstVID < ToSrcVID.Num(); ++DstVID)
+			{
+				const int32 SrcVID = ToSrcVID[DstVID];
+				const uint32* InfluenceOffset = ProfileData->VertexIndexToInfluenceOffset.Find(static_cast<uint32>(SrcVID));
+				const uint32 FirstInfluence = InfluenceOffset ? *InfluenceOffset * NumWeightsPerVertex : 0;
+				const FSkelMeshRenderSection* Section = SrcVertexSections[SrcVID];
+				const bool bHasOverride = InfluenceOffset && Section
+					&& static_cast<int64>(FirstInfluence + NumWeightsPerVertex) * BoneWeightByteSize <= ProfileData->BoneWeights.Num();
+
+				FSkinWeightInfo WeightInfo = {};
+				if (bHasOverride)
+				{
+					for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+					{
+						const uint8* BoneID = &ProfileData->BoneIDs[(FirstInfluence + InfluenceIndex) * BoneIndexByteSize];
+						const uint8* BoneWeight = &ProfileData->BoneWeights[(FirstInfluence + InfluenceIndex) * BoneWeightByteSize];
+
+						FBoneIndexType SectionBoneIndex = 0;
+						if (BoneIndexByteSize == sizeof(FBoneIndexType))
+						{
+							FMemory::Memcpy(&SectionBoneIndex, BoneID, sizeof(FBoneIndexType));
+						}
+						else
+						{
+							SectionBoneIndex = *BoneID;
+						}
+
+						uint16 Weight = 0;
+						if (BoneWeightByteSize == sizeof(uint16))
+						{
+							FMemory::Memcpy(&Weight, BoneWeight, sizeof(uint16));
+						}
+						else
+						{
+							// Expand 8-bit weights the same way FSkinWeightVertexBuffer reads them
+							Weight = static_cast<uint16>((*BoneWeight << 8) | *BoneWeight);
+						}
+
+						if (Section->BoneMap.IsValidIndex(SectionBoneIndex))
+						{
+							WeightInfo.InfluenceBones[InfluenceIndex] = Section->BoneMap[SectionBoneIndex];
+							WeightInfo.InfluenceWeights[InfluenceIndex] = Weight;
+						}
+					}
+				}
+				else
+				{
+					WeightInfo = Adapter.GetSkinWeightInfo(SrcVID);
+				}
+				ProfileAttribute->SetValue(DstVID, UE::AnimationCore::FBoneWeights::Create(WeightInfo.InfluenceBones, WeightInfo.InfluenceWeights));
+			}
+
+			ProfileAttribute->SetName(ProfileInfo.Name);
+			OutputMesh.Attributes()->AttachSkinWeightsAttribute(ProfileInfo.Name, ProfileAttribute);
+		}
+	}
+
+	// copy morph targets
+	if (bWantMorphTargets)
+	{
+		const FVector3f BuildScale(Options.BuildScale);
+		TArray<FVector3f> SrcDeltas;
+		for (const TObjectPtr<UMorphTarget>& MorphTarget : AssetData.MorphTargets)
+		{
+			if (!MorphTarget || !MorphTarget->HasDataForLOD(AssetData.LODIndex))
+			{
+				continue;
+			}
+
+			// Cooked builds may keep only the GPU copy of the deltas
+			FMorphTargetDeltaIterator DeltaIterator = MorphTarget->GetDeltaIteratorForLOD(AssetData.LODIndex);
+			if (DeltaIterator.AtEnd())
+			{
+				continue;
+			}
+
+			SrcDeltas.Init(FVector3f::ZeroVector, SrcVertexCount);
+			for (; !DeltaIterator.AtEnd(); ++DeltaIterator)
+			{
+				if (DeltaIterator->SourceIdx < static_cast<uint32>(SrcVertexCount))
+				{
+					SrcDeltas[DeltaIterator->SourceIdx] = BuildScale * DeltaIterator->PositionDelta;
+				}
+			}
+
+			FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = new FDynamicMeshMorphTargetAttribute(&OutputMesh);
+			for (int32 DstVID = 0; DstVID < ToSrcVID.Num(); ++DstVID)
+			{
+				MorphTargetAttribute->SetValue(DstVID, SrcDeltas[ToSrcVID[DstVID]]);
+			}
+			OutputMesh.Attributes()->AttachMorphTargetAttribute(MorphTarget->GetFName(), MorphTargetAttribute);
+		}
+	}
+
 
 	return true;
+}
+
+
+bool FSkeletalMeshLODRenderDataToDynamicMesh::Convert(
+	const FSkeletalMeshLODRenderData* SkeletalMeshResources,
+	const FReferenceSkeleton& RefSkeleton,
+	const ConversionOptions& Options,
+	FDynamicMesh3& OutputMesh,
+	bool bHasVertexColors,
+	TFunctionRef<FColor(int32)> GetVertexColorFromLODVertexIndex)
+{
+	return ConvertLODRenderData(SkeletalMeshResources, RefSkeleton, {}, Options, OutputMesh, bHasVertexColors, GetVertexColorFromLODVertexIndex);
 }
 
 
@@ -281,5 +452,37 @@ bool FSkeletalMeshLODRenderDataToDynamicMesh::Convert(
 		[SkeletalMeshResources](int32 VID)
 		{
 			return SkeletalMeshResources->StaticVertexBuffers.ColorVertexBuffer.VertexColor(VID);
+		});
+}
+
+
+bool FSkeletalMeshLODRenderDataToDynamicMesh::Convert(
+	const USkeletalMesh* SkeletalMesh,
+	int32 LODIndex,
+	const ConversionOptions& Options,
+	FDynamicMesh3& OutputMesh)
+{
+	const FSkeletalMeshRenderData* RenderData = SkeletalMesh ? SkeletalMesh->GetResourceForRendering() : nullptr;
+	if (!RenderData || !RenderData->LODRenderData.IsValidIndex(LODIndex))
+	{
+		return false;
+	}
+	// Reject LODs that are not resident. An in-flight stream-in can write or release their buffers.
+	if (LODIndex < RenderData->CurrentFirstLODIdx)
+	{
+		return false;
+	}
+	const FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIndex];
+
+	SkeletalMeshLODRenderDataToDynamicMeshLocals::FMeshAssetData AssetData;
+	AssetData.MorphTargets = SkeletalMesh->GetMorphTargets();
+	AssetData.SkinWeightProfiles = SkeletalMesh->GetSkinWeightProfiles();
+	AssetData.LODIndex = LODIndex;
+
+	const bool bHasVertexColors = LODRenderData.StaticVertexBuffers.ColorVertexBuffer.GetAllowCPUAccess();
+	return ConvertLODRenderData(&LODRenderData, SkeletalMesh->GetRefSkeleton(), AssetData, Options, OutputMesh, bHasVertexColors,
+		[&LODRenderData](int32 VID)
+		{
+			return LODRenderData.StaticVertexBuffers.ColorVertexBuffer.VertexColor(VID);
 		});
 }

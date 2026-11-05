@@ -23,5 +23,7 @@ public class MeshConversionEngineTypes : ModuleRules
 				"GeometryCore"
             }
 		);
+
+		PrivateDependencyModuleNames.Add("CoreUObject");
     }
 }

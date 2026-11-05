@@ -6,6 +6,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 
 class FSkeletalMeshLODRenderData;
+class USkeletalMesh;
 struct FReferenceSkeleton;
 
 namespace UE
@@ -37,6 +38,10 @@ namespace Geometry
 		 bool bWantVertexColors = true;
 		 bool bWantMaterialIDs = true;
 		 bool bWantSkinWeights = true;
+		 // Only used by the USkeletalMesh overload of Convert
+		 bool bWantMorphTargets = true;
+		 // Only used by the USkeletalMesh overload of Convert. Requires bWantSkinWeights.
+		 bool bWantSkinWeightProfiles = true;
 
 		 // mesh vertex positions are multiplied by the build scale
 		 FVector3d BuildScale = FVector3d::One();
@@ -55,6 +60,15 @@ namespace Geometry
 	 static MESHCONVERSIONENGINETYPES_API bool Convert(
 		 const FSkeletalMeshLODRenderData* SkeletalMeshResources,
 		 const FReferenceSkeleton& RefSkeleton,
+		 const ConversionOptions& Options,
+		 FDynamicMesh3& OutputMesh);
+
+	// Converts a RenderData LOD of a SkeletalMesh, including the mesh's morph targets and skin weight profiles for that LOD.
+	// Skips morph targets and profiles whose CPU data is not available, e.g. at runtime if it was discarded at cook time.
+	// Fails for LODs that are not streamed in.
+	 static MESHCONVERSIONENGINETYPES_API bool Convert(
+		 const USkeletalMesh* SkeletalMesh,
+		 int32 LODIndex,
 		 const ConversionOptions& Options,
 		 FDynamicMesh3& OutputMesh);
  };
