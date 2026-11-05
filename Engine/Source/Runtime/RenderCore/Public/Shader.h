@@ -1276,6 +1276,39 @@ using TShaderRef = TShaderRefBase<ShaderType, FShaderMapPointerTable>;
 	SHADER_TYPE_ENTRY(NNERuntimeIREE),
 
 /**
+ * When 1, a shader type built by IMPLEMENT_SHADER_TYPE builds its root shader parameter struct metadata the first time
+ * FShaderType::GetRootParametersMetadata() is called instead of when the type is registered at startup. Building it walks
+ * every member of the shader's parameter struct, and only shader compilation and shader map keys read it through the type,
+ * so a cooked game registers its shader types much faster and builds the metadata only for parameter structs it uses.
+ * Off by default (0: the metadata is built at registration, as before). A platform opts in by defining it in its platform
+ * header, for its cooked game builds only: editor builds (editor, cooker, commandlets) key every type's shaders anyway.
+ */
+#ifndef UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+#define UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS 0
+#endif
+
+/**
+ * The root shader parameter struct metadata of a shader type, given either as a pointer or as the shader class's accessor.
+ * IMPLEMENT_SHADER_TYPE passes the accessor. Meta types whose constructor takes a plain pointer convert it, which calls the
+ * accessor right away, as before.
+ */
+class FShaderTypeRootParametersMetadata
+{
+public:
+	using FAccessor = const FShaderParametersMetadata* (*)();
+
+	FShaderTypeRootParametersMetadata() = default;
+	FShaderTypeRootParametersMetadata(const FShaderParametersMetadata* InMetadata) : Metadata(InMetadata) {}
+	explicit FShaderTypeRootParametersMetadata(FAccessor InAccessor) : Accessor(InAccessor) {}
+
+	/** Returns the metadata, building it now when only the accessor is known. */
+	operator const FShaderParametersMetadata*() const { return Accessor ? Accessor() : Metadata; }
+
+	const FShaderParametersMetadata* Metadata = nullptr;
+	FAccessor Accessor = nullptr;
+};
+
+/**
  * An object which is used to serialize/deserialize, compile, and cache a particular shader class.
  *
  * A shader type can manage multiple instance of FShader across mutiple dimensions such as EShaderPlatform, or permutation id.
@@ -1358,7 +1391,7 @@ public:
 		GetOverrideJobPriorityType InGetOverrideJobPriorityRef,
 #endif // WITH_EDITOR
 		uint32 InTypeSize,
-		const FShaderParametersMetadata* InRootParametersMetadata
+		FShaderTypeRootParametersMetadata InRootParametersMetadata
 #if WITH_EDITOR
 		, GetPermutationIdStringType InGetPermutationIdStringRef = nullptr
 #endif
@@ -1563,7 +1596,15 @@ public:
 	/** Returns the meta data for the root shader parameter struct. */
 	inline const FShaderParametersMetadata* GetRootParametersMetadata() const
 	{
+#if UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+		if (RootParametersMetadataAccessor.load(std::memory_order_acquire) != nullptr)
+		{
+			return BuildRootParametersMetadata();
+		}
+		return RootParametersMetadata.load(std::memory_order_relaxed);
+#else
 		return RootParametersMetadata;
+#endif
 	}
 
 #if WITH_EDITOR
@@ -1610,7 +1651,15 @@ private:
 	GetOverrideJobPriorityType GetOverrideJobPriorityRef;
 	GetPermutationIdStringType GetPermutationIdStringRef;
 #endif
+#if UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+	/** Root shader parameter struct metadata; built from RootParametersMetadataAccessor on first use while that is set. */
+	mutable std::atomic<const FShaderParametersMetadata*> RootParametersMetadata;
+	mutable std::atomic<FShaderTypeRootParametersMetadata::FAccessor> RootParametersMetadataAccessor;
+
+	RENDERCORE_API const FShaderParametersMetadata* BuildRootParametersMetadata() const;
+#else
 	const FShaderParametersMetadata* const RootParametersMetadata;
+#endif
 
 	TLinkedList<FShaderType*> GlobalListLink;
 
@@ -1811,7 +1860,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1834,7 +1883,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1857,7 +1906,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1882,7 +1931,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1905,7 +1954,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1935,7 +1984,7 @@ struct FShaderCompiledShaderInitializerType
 		ValidateCompiledResultType InValidateCompiledResultRef, \
 		GetOverrideJobPriorityType InGetOverrideJobPriorityRef, \
 		uint32 InTypeSize, \
-		const FShaderParametersMetadata* InRootParametersMetadata = nullptr, \
+		FShaderTypeRootParametersMetadata InRootParametersMetadata = nullptr, \
 		GetPermutationIdStringType InGetPermutationIdStringRef = nullptr \
 		): \
 		FShaderType( \
@@ -1988,7 +2037,7 @@ struct FShaderCompiledShaderInitializerType
 		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef, \
 		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef, \
 		uint32 InTypeSize, \
-		const FShaderParametersMetadata* InRootParametersMetadata = nullptr \
+		FShaderTypeRootParametersMetadata InRootParametersMetadata = nullptr \
 		): \
 		FShaderType( \
 			InShaderTypeForDynamicCast, \

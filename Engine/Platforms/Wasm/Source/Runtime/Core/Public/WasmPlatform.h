@@ -71,6 +71,11 @@ typedef FWasmPlatformTypes FPlatformTypes;
 // No libogg on Wasm, so SignalProcessing's Ogg-based file encoders are off; the Opus codec stays on for voice
 #define PLATFORM_SUPPORTS_VORBIS_CODEC					0
 #define PLATFORM_SUPPORTS_OPUS_ENCODE					0
+// Shader types build their root parameter metadata on first use instead of at startup registration (RenderCore Shader.h):
+// a cooked web game compiles no shaders at run time, so start-up skips walking every shader parameter struct
+#ifndef UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+	#define UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS		(!WITH_EDITOR)
+#endif
 // UE's SSE vector math on Emscripten's SSE4.1 headers, which map to WebAssembly SIMD128 (-msimd128 -msse4.1, WasmToolChain; WasmTargetRules.bSseEmulation):
 // the scalar fallback (UnrealMathFPU) lacks functions Chaos and VectorVM use (P5.1). x86-only code stays off: PLATFORM_CPU_X86_FAMILY 0.
 #ifndef WASM_SSE_EMULATION
