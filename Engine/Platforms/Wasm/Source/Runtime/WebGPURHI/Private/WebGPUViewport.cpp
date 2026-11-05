@@ -59,6 +59,14 @@ namespace
 
 FWebGPUViewport::~FWebGPUViewport()
 {
+	// The executor's work for this viewport (its presents, the draws into its back buffer, the first surface configure) points
+	// at it without a reference, so a resize after FlushRenderingCommands finds only the owner's reference (SlateRHIRenderer
+	// checks it) although that work may still be queued: on the web a present waits on the browser main thread for the next
+	// browser frame. The work queued before this point runs before the viewport goes away (the queue is FIFO).
+	if (GIsRHIInitialized)
+	{
+		GWebGPUExecutor.EnqueueAndWait([]() {});
+	}
 	WGPUSurface Handle = Surface;
 	if (Handle)
 	{
@@ -263,7 +271,7 @@ FViewportRHIRef FWebGPUDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 
 	Viewport->BackBuffer = new FWebGPUTexture(Desc);
 	Viewport->BackBuffer->bIsBackBuffer = true;
 	Viewport->BackBuffer->Viewport = Viewport;
-	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUViewport>(Viewport)]() { Keep->ConfigureSurface(); });
+	GWebGPUExecutor.Enqueue([Viewport]() { Viewport->ConfigureSurface(); });   // no reference: see ~FWebGPUViewport
 	return Viewport;
 }
 
@@ -305,27 +313,27 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 	RHICmdList.EnqueueLambda(TEXT("WebGPU present"), [this, Keep = TRefCountPtr<FWebGPUViewport>(Viewport), BackBuffer = Viewport->BackBuffer, Frame](FRHICommandListBase&)
 	{
 		Context->Flush();
-		GWebGPUExecutor.Enqueue([Keep, BackBuffer, Frame]()
+		GWebGPUExecutor.Enqueue([Target = Keep.GetReference(), BackBuffer, Frame]()   // no reference: see ~FWebGPUViewport
 		{
 			if (Frame <= 3 || Frame % 120 == 0)
 			{
-				UE_LOG(LogWebGPU, Display, TEXT("present frame %llu (%ux%u)"), Frame, Keep->SizeX, Keep->SizeY);
+				UE_LOG(LogWebGPU, Display, TEXT("present frame %llu (%ux%u)"), Frame, Target->SizeX, Target->SizeY);
 			}
 #if PLATFORM_WASM
-			Keep->PresentOffscreen(); // the browser presents the canvas texture when this main-thread task returns
+			Target->PresentOffscreen(); // the browser presents the canvas texture when this main-thread task returns
 #endif
-			if (Keep->CurrentTexture)
+			if (Target->CurrentTexture)
 			{
-				wgpuSurfacePresent(Keep->Surface);
+				wgpuSurfacePresent(Target->Surface);
 				if (BackBuffer && BackBuffer->DefaultView)
 				{
 					wgpuTextureViewRelease(BackBuffer->DefaultView);
 					BackBuffer->DefaultView = nullptr;
 				}
-				wgpuTextureRelease(Keep->CurrentTexture);
-				Keep->CurrentTexture = nullptr;
+				wgpuTextureRelease(Target->CurrentTexture);
+				Target->CurrentTexture = nullptr;
 			}
-			Keep->FramesPresented.store(Frame);
+			Target->FramesPresented.store(Frame);
 			UE::WebGPU::OnFramePresented(Frame);   // timestamp sets carry the executor's frame
 			// the frame is complete when the queue has done its work; the render thread paces on that, so the CPU cannot run
 			// ahead of the GPU while Dawn holds every queued frame's uploads and descriptor heaps (c3-2/c3-3's device losses)
@@ -333,7 +341,7 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 			WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
 			Callback.mode = WGPUCallbackMode_AllowSpontaneous;
 			struct FDone { TSharedRef<std::atomic<uint64>, ESPMode::ThreadSafe> Completed; uint64 Frame; double PresentedAt; };
-			Callback.userdata1 = new FDone{ Keep->FramesCompleted, Frame, FPlatformTime::Seconds() };
+			Callback.userdata1 = new FDone{ Target->FramesCompleted, Frame, FPlatformTime::Seconds() };
 			Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*)
 			{
 				FDone* Held = static_cast<FDone*>(User1);
