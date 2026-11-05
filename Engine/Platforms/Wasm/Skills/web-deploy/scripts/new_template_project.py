@@ -7,7 +7,8 @@ the web by scripts and agents:
   1. copy Templates/<template> without its FoldersToIgnore and FilesToIgnore (TemplateDefs.ini), renaming files and replacing
      text by its FilenameReplacements and ReplacementsInFiles (%TEMPLATENAME% -> the new name)
   2. copy every SharedContentPacks entry from Templates/TemplateResources/<detail>/<MountName>/Content into Content/<MountName>
-     (FFeaturePackContentSource::CopyAdditionalFilesToFolder; detail = EditDetailLevelPreference when the pack offers it)
+     (FFeaturePackContentSource::CopyAdditionalFilesToFolder; detail = EditDetailLevelPreference when the pack offers it),
+     then the packs of the --variant the dialog's variant picker would add (TemplateDefs Variants, e.g. Combat or All)
   3. write the config values a new project gets (AddHardwareConfigValues, AddLumenConfigValues without disabling static
      lighting, AddRaytracingConfigValues, AddSubstrateConfigValues, AddNewProjectDefaultShadowConfigValues,
      AddPostProcessingConfigValues, AddUserInterfaceGameConfigValues, a new ProjectID): Substrate and Lumen on, as the dialog
@@ -18,7 +19,9 @@ the web by scripts and agents:
   online subsystems do not run in the browser; libOpus, which Voice links, ships prebuilt for the web).
 
     python new_template_project.py --template TP_ThirdPersonBP --out <folder>/<Name> [--engine-root <root>] [--desktop-tier]
-                                   [--detail High|Standard] [--web-setting Key=Value ...] [--web-ready] [--force]
+                                   [--variant <Name>] [--detail High|Standard] [--web-setting Key=Value ...] [--web-ready]
+                                   [--force]
+    python new_template_project.py --template TP_ThirdPersonBP --list-variants
 
 C++ templates (a Source folder) are refused: their projects need the editor's code generation. Stdlib only; runs with the
 engine's own Python (Engine/Binaries/ThirdParty/Python3/Win64/python.exe). Exit 0 done, 1 failed, 2 usage.
@@ -67,10 +70,40 @@ def parse_struct_list(value):
     return out
 
 
+def split_groups(value):
+    """The top-level parenthesised groups of '(a,(b)),(c)' -> ['(a,(b))', '(c)'] (quoted text may hold parentheses)."""
+    groups, depth, start, quoted = [], 0, None, False
+    for i, ch in enumerate(value):
+        if ch == '"':
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif ch == '(':
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth == 0 and start is not None:
+                groups.append(value[start:i + 1])
+    return groups
+
+
+def parse_variant(value):
+    """(Name="Combat",LocalizedDisplayNames=(...),SharedContentPacks=((DetailLevels=(Standard),MountName="X"),...)) -> dict."""
+    name = re.match(r'\(\s*Name="?([^",)]*)"?', value)
+    packs = []
+    m = re.search(r'SharedContentPacks=\(', value)
+    if m:
+        inner = split_groups(value[m.end() - 1:])
+        packs = [parse_struct_list(g) for g in split_groups(inner[0][1:-1])] if inner else []
+    return {'Name': name.group(1) if name else '', 'SharedContentPacks': [p for p in packs if 'MountName' in p]}
+
+
 def template_defs(path):
     text, _ = read_text(path)
     defs = {'FoldersToIgnore': [], 'FilesToIgnore': [], 'FilenameReplacements': [], 'ReplacementsInFiles': [],
-            'SharedContentPacks': [], 'EditDetailLevelPreference': 'High'}
+            'SharedContentPacks': [], 'Variants': [], 'EditDetailLevelPreference': 'High'}
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith(';') or '=' not in line:
@@ -80,6 +113,8 @@ def template_defs(path):
             defs[key].append(value.strip().strip('"'))
         elif key in ('FilenameReplacements', 'ReplacementsInFiles', 'SharedContentPacks'):
             defs[key].append(parse_struct_list(value))
+        elif key == 'Variants':
+            defs[key].append(parse_variant(value.strip()))
         elif key == 'EditDetailLevelPreference':
             defs[key] = value.strip().strip('"')
     return defs
@@ -166,6 +201,14 @@ WEB_SECTION = '/Script/WasmTargetPlatform.WasmTargetSettings'
 WEB_DENY_PLUGINS = ['OnlineSubsystemUtils', 'OnlineSubsystemNull']
 
 
+def walk(top):
+    """os.walk that fails on any directory it cannot read: a skipped folder would silently drop files (a World Partition
+    map's one-file-per-actor assets) from the new project."""
+    def fail(error):
+        raise SystemExit(f'cannot read {error.filename}: {error.strerror or error}')
+    return os.walk(top, onerror=fail)
+
+
 def ignored(rel, defs, template, name):
     parts = rel.split('/')
     if any(parts[0] == expand(f, template, name) for f in defs['FoldersToIgnore']):
@@ -173,31 +216,51 @@ def ignored(rel, defs, template, name):
     return any(rel.lower() == expand(f, template, name).lower() for f in defs['FilesToIgnore'])
 
 
-def create(root, template, out, detail=None, desktop_tier=False, web_settings=(), force=False, web_ready=False):
+def create(root, template, out, detail=None, desktop_tier=False, web_settings=(), force=False, web_ready=False, variant=None):
     src = os.path.join(root, 'Templates', template)
-    if not os.path.isfile(os.path.join(src, template + '.uproject')):
-        raise SystemExit(f'no template {src}')
+    # the dialog takes the folder's .uproject whatever its name (TP_UEIntro_BP holds UEIntro.uproject); %TEMPLATENAME% is
+    # that file's base name
+    found = sorted(f for f in os.listdir(src) if f.lower().endswith('.uproject')) if os.path.isdir(src) else []
+    source_uproject = template + '.uproject' if template + '.uproject' in found else (found[0] if len(found) == 1 else None)
+    if source_uproject is None:
+        raise SystemExit(f'no template {src}' + (f' (several .uproject files: {", ".join(found)})' if found else ''))
+    tname = os.path.splitext(source_uproject)[0]
     if os.path.isdir(os.path.join(src, 'Source')):
         raise SystemExit(f'{template} is a C++ template: create it in the editor (code generation)')
     name = os.path.basename(os.path.normpath(out))
     if not re.match(r'^[A-Za-z][A-Za-z0-9_]{0,19}$', name):
         raise SystemExit(f"'{name}' is not a project name the editor accepts (a letter, then letters, digits or _; 20 at most)")
+    defs = template_defs(os.path.join(src, 'Config', 'TemplateDefs.ini'))
+    detail = detail or defs['EditDetailLevelPreference']
+    variant_packs = []
+    if variant is not None:
+        if not variant.strip():
+            raise SystemExit(f"--variant needs a name (variants of {template}: {', '.join(v['Name'] for v in defs['Variants']) or 'none'})")
+        # GameProjectUtils::CreateProjectFromTemplate: the chosen variant's packs are inserted after the template's own
+        chosen = next((v for v in defs['Variants'] if v['Name'].lower() == variant.lower()), None)
+        if chosen is None:
+            raise SystemExit(f"{template} has no variant '{variant}' (variants: {', '.join(v['Name'] for v in defs['Variants']) or 'none'})")
+        variant_packs = chosen['SharedContentPacks']
+    # every refusal comes before an existing project is replaced (--force)
+    for pack in defs['SharedContentPacks'] + variant_packs:
+        levels = pack.get('DetailLevels') or [detail]
+        level = detail if detail in levels else levels[0]
+        if not os.path.isdir(os.path.join(root, 'Templates', 'TemplateResources', level, pack['MountName'], 'Content')):
+            raise SystemExit(f"shared pack {pack['MountName']} ({level}) missing under Templates/TemplateResources")
     if os.path.exists(out):
         if not force:
             raise SystemExit(f'{out} exists (--force replaces it)')
         shutil.rmtree(out)
-    defs = template_defs(os.path.join(src, 'Config', 'TemplateDefs.ini'))
-    detail = detail or defs['EditDetailLevelPreference']
     copied = 0
-    for dirpath, _, files in os.walk(src):
+    for dirpath, _, files in walk(src):
         for f in files:
             rel = os.path.relpath(os.path.join(dirpath, f), src).replace('\\', '/')
-            if ignored(rel, defs, template, name):
+            if ignored(rel, defs, tname, name):
                 continue
             dest_rel = rel
             for rule in defs['FilenameReplacements']:
                 if os.path.splitext(f)[1].lstrip('.').lower() in [e.lower() for e in rule.get('Extensions', [])]:
-                    dest_rel = replace(dest_rel, rule, template, name)
+                    dest_rel = replace(dest_rel, rule, tname, name)
             dest = os.path.join(out, dest_rel)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             ext = os.path.splitext(f)[1].lstrip('.').lower()
@@ -205,7 +268,7 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
             if rules:
                 text, bom = read_text(os.path.join(dirpath, f))
                 for rule in rules:
-                    text = replace(text, rule, template, name)
+                    text = replace(text, rule, tname, name)
                 with open(dest, 'wb') as fh:   # keep the file's own line endings
                     fh.write((b'\xef\xbb\xbf' if bom else b'') + text.encode('utf-8'))
             else:
@@ -213,7 +276,7 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
             os.chmod(dest, 0o666)
             copied += 1
     packs = []
-    for pack in defs['SharedContentPacks']:
+    for pack in defs['SharedContentPacks'] + variant_packs:
         mount = pack['MountName']
         levels = pack.get('DetailLevels') or [detail]
         level = detail if detail in levels else levels[0]
@@ -221,14 +284,22 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
         if not os.path.isdir(content):
             raise SystemExit(f'shared pack {mount} ({level}) missing: {content}')
         n = 0
-        for dirpath, _, files in os.walk(content):
-            for f in files:
-                rel = os.path.relpath(os.path.join(dirpath, f), content)
-                dest = os.path.join(out, 'Content', mount, rel)
-                os.makedirs(os.path.dirname(dest), exist_ok=True)
-                shutil.copyfile(os.path.join(dirpath, f), dest)
-                os.chmod(dest, 0o666)
-                n += 1
+        # FFeaturePackContentSource::CopyAdditionalFilesToFolder: <pack>/Content/X -> Content/<mount>/X, and the pack's
+        # one-file-per-actor folders <pack>/__ExternalActors__/X and __ExternalObjects__/X -> Content/__External...__/<mount>/X
+        # (the variant maps are World Partition maps whose actors live there)
+        pack_root = os.path.dirname(content)
+        for src_dir, dest_dir in [(content, os.path.join(out, 'Content', mount))] + [
+                (os.path.join(pack_root, ext), os.path.join(out, 'Content', ext, mount))
+                for ext in ('__ExternalActors__', '__ExternalObjects__')]:
+            if not os.path.isdir(src_dir):
+                continue  # a pack without one-file-per-actor folders
+            for dirpath, _, files in walk(src_dir):
+                for f in files:
+                    dest = os.path.join(dest_dir, os.path.relpath(os.path.join(dirpath, f), src_dir))
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    shutil.copyfile(os.path.join(dirpath, f), dest)
+                    os.chmod(dest, 0o666)
+                    n += 1
         packs.append(f'{mount} ({level}, {n} files)')
         copied += n
     inis = {}
@@ -245,7 +316,7 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
         engine.set(WEB_SECTION, k.strip(), v.strip(), True)
     for ini in inis.values():
         ini.save()
-    descriptor = json.loads(read_text(os.path.join(src, template + '.uproject'))[0])
+    descriptor = json.loads(read_text(os.path.join(src, source_uproject))[0])
     descriptor['EngineAssociation'] = ''
     descriptor['Category'] = ''
     descriptor['Description'] = ''
@@ -268,7 +339,8 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
         json.dump(descriptor, f, indent='\t')
         f.write('\n')
     print(f'new_template_project: {uproject} from {template}: {copied} files; shared packs {", ".join(packs) or "none"}; '
-          f'Substrate, Lumen and the new-project values set{"; desktop tier on" if desktop_tier else ""}'
+          f'Substrate, Lumen and the new-project values set{f"; variant {variant}" if variant else ""}'
+          f'{"; desktop tier on" if desktop_tier else ""}'
           f'{"; web-ready plugin rules" if web_ready else ""}')
     return uproject
 
@@ -294,6 +366,15 @@ def self_test():
         assert rule['Extensions'] == ['cpp', 'h', 'ini', 'cs'] and not rule['bCaseSensitive']
         pack = parse_struct_list('(MountName="Characters",DetailLevels=("High"))')
         assert pack == {'MountName': 'Characters', 'DetailLevels': ['High'], 'bCaseSensitive': False}, pack
+        try:
+            list(walk(os.path.join(tmp, 'no-such-folder')))
+            raise AssertionError('walk did not fail on an unreadable folder')
+        except SystemExit:
+            pass
+        var = parse_variant('(Name="All",LocalizedDisplayNames=((Language="en",Text="All (a, b)")),SharedContentPacks=('
+                            '(DetailLevels=(Standard),MountName="Variant_A"),(MountName="Input",DetailLevels=("High"))))')
+        assert var['Name'] == 'All' and [p['MountName'] for p in var['SharedContentPacks']] == ['Variant_A', 'Input'], var
+        assert var['SharedContentPacks'][1]['DetailLevels'] == ['High'], var
         print('new_template_project: self-test passed')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -306,6 +387,8 @@ def main(argv=None):
     ap.add_argument('--engine-root', default=DEFAULT_ROOT, help='the folder holding Engine/ and Templates/')
     ap.add_argument('--detail', choices=['High', 'Standard'])
     ap.add_argument('--desktop-tier', action='store_true')
+    ap.add_argument('--variant', help="a TemplateDefs variant (the dialog's variant picker), e.g. Combat or All")
+    ap.add_argument('--list-variants', action='store_true', help="print the template's variants and their packs")
     ap.add_argument('--web-setting', action='append', default=[])
     ap.add_argument('--web-ready', action='store_true')
     ap.add_argument('--force', action='store_true')
@@ -314,10 +397,17 @@ def main(argv=None):
     if args.self_test:
         self_test()
         return 0
+    if args.list_variants:
+        if not args.template:
+            ap.error('--list-variants needs --template')
+        defs = template_defs(os.path.join(args.engine_root, 'Templates', args.template, 'Config', 'TemplateDefs.ini'))
+        for v in defs['Variants']:
+            print(f"{v['Name']}: {', '.join(p['MountName'] for p in v['SharedContentPacks'])}")
+        return 0
     if not args.template or not args.out:
         ap.error('--template and --out are required')
     create(args.engine_root, args.template, os.path.abspath(args.out), args.detail, args.desktop_tier, args.web_setting,
-           args.force, args.web_ready)
+           args.force, args.web_ready, args.variant)
     return 0
 
 
