@@ -7,9 +7,13 @@
 #include "Misc/AssertionMacros.h"
 #include "Math/UnrealMathUtility.h"
 #include "Templates/AlignmentTemplates.h"
+#include "HAL/IConsoleManager.h"
+#include <atomic>
+#include <emscripten/emmalloc.h>
 #include <emscripten/heap.h>
 #include <malloc.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 // The link's malloc (-sMALLOC, WasmTargetRules.WasmMalloc), a string literal from the
 // toolchain; FMallocAnsi wraps it, so the engine's own allocator name reads ANSI whichever it is
@@ -24,6 +28,84 @@ void FWasmPlatformMemory::Init()
 	UE_LOGF(LogInit, Log, "Memory: wasm heap %.1f MB now, %.1f MB maximum, page size %zu, allocator %s",
 		double(emscripten_get_heap_size()) / (1024.0 * 1024.0), double(MemoryConstants.TotalPhysical) / (1024.0 * 1024.0), (size_t)MemoryConstants.PageSize,
 		WASM_MALLOC_NAME);
+}
+
+namespace UE::Wasm::Memory::Private
+{
+	constexpr bool NamesEqual(const char* A, const char* B)
+	{
+		while (*A && *A == *B)
+		{
+			++A;
+			++B;
+		}
+		return *A == *B;
+	}
+
+	// emmalloc (the default) keeps its regions in a few root blocks and its free regions in bucket lists, so what it hands out
+	// now is the claimed size minus the free lists, without walking every allocation (mallinfo walks them all)
+	constexpr bool bAllocatorHasCounters = NamesEqual(WASM_MALLOC_NAME, "emmalloc");
+
+	struct FAllocatorBytes
+	{
+		uint64 InUse = 0;		// payload and headers of live allocations
+		uint64 Claimed = 0;		// what the allocator took from the heap (it never gives it back)
+		bool bKnown = false;
+	};
+
+	// A template, so the emmalloc calls are compiled only when the link uses emmalloc
+	template <bool bHasCounters = bAllocatorHasCounters>
+	FAllocatorBytes GetAllocatorBytes()
+	{
+		FAllocatorBytes Bytes;
+		if constexpr (bHasCounters)
+		{
+			// Each call takes the allocator's lock on its own, so another thread may grow the heap between them. The claimed
+			// size only grows: when it reads the same before and after the free lists, the free figure belongs to that size.
+			// When every attempt overlaps a growth, the claimed size read after the free lists is at least the size they were
+			// walked at, so in use comes out as an upper bound, never under the true figure
+			for (int32 Attempt = 0; Attempt < 4; ++Attempt)
+			{
+				const uint64 ClaimedBefore = emmalloc_dynamic_heap_size();
+				const uint64 Free = emmalloc_free_dynamic_memory();
+				Bytes.Claimed = emmalloc_dynamic_heap_size();
+				Bytes.InUse = Bytes.Claimed > Free ? Bytes.Claimed - Free : 0;
+				if (Bytes.Claimed == ClaimedBefore)
+				{
+					break;
+				}
+			}
+			Bytes.bKnown = true;
+		}
+		return Bytes;
+	}
+
+	std::atomic<uint64> GPeakInUse{0};
+
+	uint64 NotePeak(uint64 InUse)
+	{
+		uint64 Peak = GPeakInUse.load(std::memory_order_relaxed);
+		while (InUse > Peak && !GPeakInUse.compare_exchange_weak(Peak, InUse, std::memory_order_relaxed))
+		{
+		}
+		return FMath::Max(Peak, InUse);
+	}
+
+	void LogMemoryStats()
+	{
+		constexpr double MB = 1024.0 * 1024.0;
+		const FAllocatorBytes Bytes = GetAllocatorBytes();
+		const uint64 Peak = Bytes.bKnown ? NotePeak(Bytes.InUse) : 0;
+		// sbrk's top: static data, the main thread's stack and everything the allocator claimed; the rest of the heap is unused
+		const uint64 Top = uint64(UPTRINT(sbrk(0)));
+		UE_LOGF(LogMemory, Display, "WASM_MEMORY heap %.1f MB, top %.1f MB, allocator %s claimed %.1f MB, in use %.1f MB (peak seen %.1f MB), maximum %.1f MB",
+			double(emscripten_get_heap_size()) / MB, double(Top) / MB, WASM_MALLOC_NAME, double(Bytes.Claimed) / MB, double(Bytes.InUse) / MB,
+			double(Peak) / MB, double(emscripten_get_heap_max()) / MB);
+	}
+
+	FAutoConsoleCommand GMemoryStatsCommand(TEXT("wasm.MemoryStats"),
+		TEXT("Logs the wasm heap: its size, sbrk's top, and what the allocator claimed and has in use (WASM_MEMORY line)"),
+		FConsoleCommandDelegate::CreateStatic(&LogMemoryStats));
 }
 
 FMalloc* FWasmPlatformMemory::BaseAllocator()
@@ -41,15 +123,16 @@ FPlatformMemoryStats FWasmPlatformMemory::GetStats()
 {
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 	FPlatformMemoryStats MemoryStats;
+	// The linear memory only grows, so its size is also its peak. Used (physical) is what the allocator has in use when it
+	// can tell cheaply (emmalloc), else the heap's size; available stays measured from the heap's size, as before
 	const uint64 HeapSize = emscripten_get_heap_size();
-	// mimalloc has no mallinfo: the heap's size is the best measure of use
-	const uint64 Used = HeapSize;
+	const UE::Wasm::Memory::Private::FAllocatorBytes Bytes = UE::Wasm::Memory::Private::GetAllocatorBytes();
 	MemoryStats.TotalPhysical = MemoryConstants.TotalPhysical;
 	MemoryStats.TotalVirtual = MemoryConstants.TotalVirtual;
-	MemoryStats.AvailablePhysical = MemoryConstants.TotalPhysical > Used ? MemoryConstants.TotalPhysical - Used : 0;
+	MemoryStats.AvailablePhysical = MemoryConstants.TotalPhysical > HeapSize ? MemoryConstants.TotalPhysical - HeapSize : 0;
 	MemoryStats.AvailableVirtual = MemoryStats.AvailablePhysical;
-	MemoryStats.UsedPhysical = Used > 0 ? Used : HeapSize;
-	MemoryStats.PeakUsedPhysical = HeapSize;
+	MemoryStats.UsedPhysical = Bytes.bKnown ? Bytes.InUse : HeapSize;
+	MemoryStats.PeakUsedPhysical = Bytes.bKnown ? UE::Wasm::Memory::Private::NotePeak(Bytes.InUse) : HeapSize;
 	MemoryStats.UsedVirtual = HeapSize;
 	MemoryStats.PeakUsedVirtual = HeapSize;
 	return MemoryStats;
