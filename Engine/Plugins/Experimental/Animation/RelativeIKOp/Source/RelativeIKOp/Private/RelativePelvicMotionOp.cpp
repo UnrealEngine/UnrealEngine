@@ -396,11 +396,22 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		// Update Pin Bone
 		for (int32 PinIdx=0; PinIdx < CheckPinData.Num(); ++PinIdx)
 		{
-			const FRelativePinBoneData& PinData = CheckPinData[PinIdx]; 
+			FRelativePinBoneData& PinData = CheckPinData[PinIdx];
 			int32 TargetBoneIdx = PinData.TargetBoneIndex;
 			const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
+
+			// A force-global prop bone always copies the source's global position for its pin,
+			// regardless of the configured TranslationMode. Swap in/out on PinData directly to
+			// avoid copying the whole (FTransform-heavy) struct just to override one enum.
+			const int32 NodeIdx = (PinNodeFrameIndex.IsValidIndex(PinIdx)) ? PinNodeFrameIndex[PinIdx] : INDEX_NONE;
+			const EPinBoneTranslationMode SavedTranslationMode = PinData.TranslationMode;
+			if (GraphData.Nodes.IsValidIndex(NodeIdx) && GraphData.Nodes[NodeIdx].bForceGlobal)
+			{
+				PinData.TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
+			}
 			FTransform PinTransform = ComputePinBoneTransform(PinData, SourcePinScale, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
-		
+			PinData.TranslationMode = SavedTranslationMode;
+
 			OutTargetGlobalPose[TargetBoneIdx] = PinTransform;
 		}
 
@@ -663,13 +674,26 @@ void FIKRetargetRelativePelvicMotionOp::PreupdateTargetPins(
 	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& SourcePose)
 {
+	const FRelativeBodyGraphData& GraphData = (bUseBakedData) ? BakeGraphData : RuntimeGraphData;
+
 	for (int32 PinIdx=0; PinIdx < CheckPinData.Num(); ++PinIdx)
 	{
-		const FRelativePinBoneData& PinData = CheckPinData[PinIdx]; 
+		FRelativePinBoneData& PinData = CheckPinData[PinIdx];
 		int32 TargetBoneIdx = PinData.TargetBoneIndex;
 		const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
+
+		// A force-global prop bone always copies the source's global position for its pin,
+		// regardless of the configured TranslationMode. Swap in/out on PinData directly to avoid
+		// copying the whole (FTransform-heavy) struct just to override one enum.
+		const int32 NodeIdx = (PinNodeFrameIndex.IsValidIndex(PinIdx)) ? PinNodeFrameIndex[PinIdx] : INDEX_NONE;
+		const EPinBoneTranslationMode SavedTranslationMode = PinData.TranslationMode;
+		if (GraphData.Nodes.IsValidIndex(NodeIdx) && GraphData.Nodes[NodeIdx].bForceGlobal)
+		{
+			PinData.TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
+		}
 		FTransform PinTransform = ComputePinBoneTransform(PinData, SourcePinScale, Processor, SourcePose, OutPoseOverlay.GetBasePose());
-		
+		PinData.TranslationMode = SavedTranslationMode;
+
 		OutPoseOverlay.OverlayTransform(TargetBoneIdx) = PinTransform;
 	}
 }
@@ -848,7 +872,8 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 	NodeFrameData.Init({}, NumNodes);
 	
 	NodePinIndex.Init(INDEX_NONE, NumNodes);
-	
+	PinNodeFrameIndex.Init(INDEX_NONE, CheckPinData.Num());
+
 	const TArray<FRelativeBodyNodeData>& RuntimeNodeData = RuntimeGraphData.Nodes;
 	
 	// Setup node runtime data
@@ -887,8 +912,9 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 			if (PinIdx != INDEX_NONE)
 			{
 				NodePinIndex[NodeIdx] = PinIdx;
+				PinNodeFrameIndex[PinIdx] = NodeIdx;
 			}
-			
+
 			// TODO: This is a lot of code, potentially make some helpers for some of these
 			// Set up bone delta if valid poses
 			if (SourceInitPose != nullptr)

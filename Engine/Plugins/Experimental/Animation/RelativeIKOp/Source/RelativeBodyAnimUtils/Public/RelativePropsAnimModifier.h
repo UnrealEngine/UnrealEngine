@@ -35,6 +35,10 @@ struct FPropsInfo
 	// Prop that is fixed for relative IK
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
 	bool PropIsForceFixed = false;
+	
+	// Prop that stays in global environment
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	bool PropIsForceGlobal = false;
 
 	// Prop that moves rapidly or should be excluded from the damping/regularization process
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))

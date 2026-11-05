@@ -445,6 +445,8 @@ private:
 	TArray<int32> SettingsPinIndex;
 	// Node-to-pinbone index map (Needed to pull runtime source volumes for pins)
 	TArray<int32> NodePinIndex;
+	// Pinbone-to-node index map (reverse of NodePinIndex; INDEX_NONE if pin has no matching node)
+	TArray<int32> PinNodeFrameIndex;
 	// TODO: Move this to source-tfm query once we fixup general IKR
 	// HACK: Until we fixup bone-scale handling in IKR track our pin bone scales from SourceMeshComp
 	TArray<double> SourcePinScales;

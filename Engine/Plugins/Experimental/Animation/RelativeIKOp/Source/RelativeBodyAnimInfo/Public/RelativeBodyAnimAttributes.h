@@ -50,6 +50,9 @@ struct FRelativeBodyNodeData
 	// Exclude this attach (prop) node from damping (only turns damping off, non-attach nodes are never damped)
 	UPROPERTY()
 	uint8 bForceUndamped : 1 = false;
+	// Force this node copy global position when doing retargeting
+	UPROPERTY()
+	uint8 bForceGlobal : 1 = false;
 
 	// Compact serialization
 	friend FArchive& operator<<(FArchive& Ar, FRelativeBodyNodeData& N);

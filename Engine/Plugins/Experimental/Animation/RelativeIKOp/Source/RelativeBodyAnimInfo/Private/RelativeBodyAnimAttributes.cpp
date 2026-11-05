@@ -16,7 +16,8 @@ FArchive& operator<<(FArchive& Ar, FRelativeBodyNodeData& Node)
 					(Node.bForceFixed & 0x01)
 					| ((Node.bAttachBone & 0x01) << 1)
 					| ((Node.bAllowScale & 0x01) << 2)
-					| ((Node.bForceUndamped & 0x01) << 3));
+					| ((Node.bForceUndamped & 0x01) << 3)
+					| ((Node.bForceGlobal & 0x01) << 4));
 	Ar << BitField;
 	if (Ar.IsLoading())
 	{
@@ -25,6 +26,8 @@ FArchive& operator<<(FArchive& Ar, FRelativeBodyNodeData& Node)
 		Node.bAllowScale = (BitField & 0x04) != 0;
 		// Bit 3 was always written as 0 before bForceUndamped existed, so older data loads with it off (previous behavior)
 		Node.bForceUndamped = (BitField & 0x08) != 0;
+		// Bit 4 was always written as 0 before bForceGlobal existed, so older data loads with it off (previous behavior)
+		Node.bForceGlobal = (BitField & 0x10) != 0;
 	}
 	return Ar;
 }

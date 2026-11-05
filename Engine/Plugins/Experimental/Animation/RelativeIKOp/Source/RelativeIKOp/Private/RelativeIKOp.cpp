@@ -497,6 +497,8 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 		return;
 	}
 
+	const FRelativeBodyGraphData& PostSolveGraphData = (bUseBakedData) ? BakeGraphData : RuntimeGraphData;
+
 	for (int32 PinIdx = 0; PinIdx < PinBoneData.Num(); ++PinIdx)
 	{
 		FRelativePinBoneData& PinData = PinBoneData[PinIdx];
@@ -508,11 +510,21 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 
 		const int32 NodeIdx = (PinNodeFrameIndex.IsValidIndex(PinIdx)) ? PinNodeFrameIndex[PinIdx] : INDEX_NONE;
 		int32 TargetIdx = NodeTargetContainer.FindTargetIndex(NodeIdx);
-		
+
 		const FTransform OverlayTfm = TargetPoseOverlay[TargetBoneIdx];
-		
+
 		const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
+
+		// A force-global prop bone always copies the source's global position for its pin,
+		// regardless of the configured TranslationMode. Swap in/out on PinData directly to avoid
+		// copying the whole (FTransform-heavy) struct just to override one enum.
+		const EPinBoneTranslationMode SavedTranslationMode = PinData.TranslationMode;
+		if (PostSolveGraphData.Nodes.IsValidIndex(NodeIdx) && PostSolveGraphData.Nodes[NodeIdx].bForceGlobal)
+		{
+			PinData.TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
+		}
 		FTransform PinTfm = ComputePinBoneTransform(PinData, SourcePinScale, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
+		PinData.TranslationMode = SavedTranslationMode;
 		
 		const bool bPinTarget = (TargetIdx != INDEX_NONE);
 		
@@ -1078,6 +1090,8 @@ void FIKRetargetRelativeIKOp::PreupdatePins(
 	const TArray<FTransform>& SourcePose,
 	const FQuat& RootRefDelta)
 {
+	const FRelativeBodyGraphData& GraphData = (bUseBakedData) ? BakeGraphData : RuntimeGraphData;
+
 	for (int32 PinIdx = 0; PinIdx < PinBoneData.Num(); ++PinIdx)
 	{
 		FRelativePinBoneData& PinData = PinBoneData[PinIdx];
@@ -1088,7 +1102,17 @@ void FIKRetargetRelativeIKOp::PreupdatePins(
 		}
 		int32 TargetBoneIdx = PinData.TargetBoneIndex;
 		const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
+
+		// A force-global prop bone always copies the source's global position for its pin,
+		// regardless of the configured TranslationMode. Swap in/out on PinData directly to avoid
+		// copying the whole (FTransform-heavy) struct just to override one enum.
+		const EPinBoneTranslationMode SavedTranslationMode = PinData.TranslationMode;
+		if (GraphData.Nodes.IsValidIndex(NodeIdx) && GraphData.Nodes[NodeIdx].bForceGlobal)
+		{
+			PinData.TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
+		}
 		FTransform PinTransform = ComputePinBoneTransform(PinData, SourcePinScale, Processor, SourcePose, OutPoseOverlay.GetBasePose());
+		PinData.TranslationMode = SavedTranslationMode;
 		// We update all pins now in preupdate pins			
 		// TODO: Should we separately handle scale later (or put this in general computation)?
 		if (!Settings.bDryRun)
