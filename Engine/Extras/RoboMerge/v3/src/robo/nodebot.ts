@@ -65,6 +65,9 @@ type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean, syntaxErr
 // notified: the requester has already been told why it failed
 export type QueuedChangeOutcome = { mergeResult?: EdgeMergeResults, error?: string, notified?: boolean }
 
+// isNew: a new flow blockage (excludes reconsiders). notified: settles once it has been posted
+export type BlockageReport = { isNew: boolean, notified: Promise<void> }
+
 // One record from `p4 -ztag -Mj filelog` (one file per record). All values are
 // strings in JSON output; some keys are dynamic (`rev0`, `change0`, `file0`,
 // `erev0,1`, ...) so the type is open. depotFile is the only field we key on.
@@ -2014,24 +2017,28 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (this.slackMessages) {
 			
 			filesByUser.forEach(async (files, author) => {
-
-				let userToNotify = `@${author}`
-				const emailAddress = await this.findEmail(author)
-				if (emailAddress)
-				{
-					const user = await this.slackMessages!.getSlackUser(emailAddress)
-					if (user) {
-						userToNotify = `<@${user}>`
+				try {
+					let userToNotify = `@${author}`
+					const emailAddress = await this.findEmail(author)
+					if (emailAddress)
+					{
+						const user = await this.slackMessages!.getSlackUser(emailAddress)
+						if (user) {
+							userToNotify = `<@${user}>`
+						}
 					}
-				}
-				const unlockMessage: SlackMessage = {
-					text: `${userToNotify} - ${owner} has unlocked the following files:\n${files.join('\n')}`,
-					style: SlackMessageStyles.DANGER,
-					channel: this.branchGraph.config.slackChannel,
-					mrkdwn: true
-				}
+					const unlockMessage: SlackMessage = {
+						text: `${userToNotify} - ${owner} has unlocked the following files:\n${files.join('\n')}`,
+						style: SlackMessageStyles.DANGER,
+						channel: this.branchGraph.config.slackChannel,
+						mrkdwn: true
+					}
 
-				this.slackMessages!.postReplyToAll(changeCl, targetBranchName, unlockMessage)
+					await this.slackMessages!.postReplyToAll(changeCl, targetBranchName, unlockMessage)
+				}
+				catch (err) {
+					this.nodeBotLogger.printException(err, `Error telling ${author} their files were unlocked for CL ${changeCl}`)
+				}
 			})
 		}
 
@@ -3415,8 +3422,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 	}
 
-	/** return true if this is a new flow blockage (excludes reconsiders) */
-	async handleMergeFailure(failure: Failure, pending: PendingChange, postIntegrate?: boolean) {
+	async handleMergeFailure(failure: Failure, pending: PendingChange, postIntegrate?: boolean): Promise<BlockageReport> {
 		const targetBranch = pending.action.branch
 		const shortMessage = `${failure.kind} while merging CL ${pending.change.cl} to ${targetBranch.name}`
 
@@ -3458,13 +3464,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				emailBody: compose(false),
 				details: failure.details
 			})
-			return false
+			return { isNew: false, notified: Promise.resolve() }
 		}
 
 		return this.findOrCreateBlockage(failure, pending, shortMessage)
 	}
 
-	findOrCreateBlockage(failure: Failure, pending: PendingChange, shortMessage: string, approval?: {settings: ApprovalOptions, shelfCl: number}) {
+	findOrCreateBlockage(failure: Failure, pending: PendingChange, shortMessage: string, approval?: {settings: ApprovalOptions, shelfCl: number}): BlockageReport {
 		const owner = getIntegrationOwner(pending) || pending.change.author
 
 		// see if we've already created a notification for this one
@@ -3479,15 +3485,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (existingBlockage) {
 			this.nodeBotLogger.info(shortMessage + ' (already notified)')
 
-			this.conflicts.updateBlockage(blockage)
-			return false
+			return { isNew: false, notified: this.conflicts.updateBlockage(blockage) }
 		}
 		if (this.tickJournal && (failure.kind === 'Merge conflict' || failure.kind === 'Exclusive check-out')) {
 			++this.tickJournal.conflicts;
 		}
 
-		this.conflicts.onBlockage(blockage)
-		return true
+		return { isNew: true, notified: this.conflicts.onBlockage(blockage) }
 	}
 
 	async reportApprovalRequired(approval: ApprovalOptions, pending: PendingChange) {

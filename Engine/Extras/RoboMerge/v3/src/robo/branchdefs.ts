@@ -46,6 +46,8 @@ export interface BotConfig {
 	jiraOnSkip: boolean
 	jira: JiraProjectConfig | null
 	slowMergeNoRetrySeconds: number | null
+	autoUnlockExclusiveCheckouts: boolean | null
+	autoUnlockMaxFiles: number | null
 	previousBot: string
 
 	macros: { [name: string]: string[] }
@@ -120,6 +122,11 @@ export const commonOptionFieldsPrototype = {
 
 	// how slow a failed merge has to be before the edge blocks with no retry timer. 0 means always retry.
 	slowMergeNoRetrySeconds: 0,
+
+	// release exclusive checkouts blocking a merge as soon as the blockage is posted, then retry
+	autoUnlockExclusiveCheckouts: false,
+	// more locked files than this are left for a human to unlock. 0 means no limit.
+	autoUnlockMaxFiles: 0,
 }
 
 export type CommonOptionFields = typeof commonOptionFieldsPrototype
@@ -366,6 +373,8 @@ export class BranchDefs {
 			jiraOnSkip: false,
 			jira: null,
 			slowMergeNoRetrySeconds: null,
+			autoUnlockExclusiveCheckouts: null,
+			autoUnlockMaxFiles: null,
 			previousBot: '',
 			macros: {},
 			badgeUrlOverride: ''

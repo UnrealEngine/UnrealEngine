@@ -87,6 +87,16 @@ export class RoboArgs {
 		return this.effective('slowMergeNoRetrySeconds', this._args.slowMergeNoRetrySeconds)
 	}
 
+	// Default for bots, nodes and edges that don't set autoUnlockExclusiveCheckouts
+	static get autoUnlockExclusiveCheckouts() {
+		return !!this.effective('autoUnlockExclusiveCheckouts', this._args.autoUnlockExclusiveCheckouts)
+	}
+
+	// Default for bots, nodes and edges that don't set autoUnlockMaxFiles. 0 means no limit.
+	static get autoUnlockMaxFiles() {
+		return this.effective('autoUnlockMaxFiles', this._args.autoUnlockMaxFiles)
+	}
+
 	// Extra merge tags, as JSON. Tolerates being read before Init: the source-tag table is
 	// built on first use, which for a unit test is before any args exist.
 	static get sourceTags(): string {

@@ -7,7 +7,7 @@ import { BotConfig } from './branchdefs';
 import { PersistentConflict } from './conflict-interfaces';
 
 type OnChangeParsed = (arg: ChangeInfo) => void
-type OnBlockage = (arg: Blockage, isNew: boolean) => void
+type OnBlockage = (arg: Blockage, isNew: boolean) => void | Promise<void>
 type OnBlockageAcknowledged = (arg: PersistentConflict) => void
 type OnNagBlockage = (arg: NagBlockageEvent) => void
 type OnCommit = (arg: PendingChange) => void
@@ -205,10 +205,10 @@ export class BotEventTriggers extends BotEvents {
 		}
 	}
 
-	reportBlockage(arg: Blockage, isNew: boolean) {
-		for (const listener of this.blockageListeners) {
-			listener(arg, isNew)
-		}
+	// Settles once every listener has finished, e.g. the blockage is posted to Slack
+	reportBlockage(arg: Blockage, isNew: boolean): Promise<void> {
+		const listening = this.blockageListeners.map(listener => listener(arg, isNew))
+		return Promise.all(listening).then(() => {})
 	}
 
 	reportBlockageAcknowledged(arg: PersistentConflict) {

@@ -234,6 +234,22 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
+	autoUnlockExclusiveCheckouts: {
+		match: /^(-autoUnlockExclusiveCheckouts)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_AUTO_UNLOCK_EXCLUSIVE_CHECKOUTS',
+		dflt: false
+	},
+
+	autoUnlockMaxFiles: {
+		match: /^-autoUnlockMaxFiles=([0-9]+)$/,
+		env: 'ROBO_AUTO_UNLOCK_MAX_FILES',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 0
+	},
+
 
 	// Sentry environment designation -- use 'PROD' to enable Sentry bug tracking
 	epicEnv: {

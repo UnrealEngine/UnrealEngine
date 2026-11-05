@@ -169,6 +169,16 @@ export const TWEAKABLES: Tweakable[] = [
 		'Disable integration-collision swallow',
 		'By default RoboMerge swallows "already integrated in pending changelist" collisions (reclaims the stranded changelist and retries, logging each to the collision audit below). Turn ON to revert to the old behavior: raise an Integration error block instead.',
 		'ROBO_DISABLE_INTEGRATION_COLLISION_SWALLOW'),
+	boolTweakable(
+		'autoUnlockExclusiveCheckouts',
+		'Auto-unlock exclusive checkouts',
+		'Default for bots, nodes and edges that don\'t set autoUnlockExclusiveCheckouts in the branchmap. When on, a merge blocked by exclusive checkouts posts its blockage as usual, then RoboMerge reverts the locking files and retries the merge straight away.',
+		'ROBO_AUTO_UNLOCK_EXCLUSIVE_CHECKOUTS'),
+	intTweakable(
+		'autoUnlockMaxFiles',
+		'Auto-unlock max files',
+		'Default for bots, nodes and edges that don\'t set autoUnlockMaxFiles in the branchmap. A blockage with more locked files than this is left for a human to unlock, even where auto-unlock is on. 0 means no limit.',
+		'ROBO_AUTO_UNLOCK_MAX_FILES', 0, 1000000),
 	intTweakable(
 		'maxStompFileCount',
 		'Max stomp file count',

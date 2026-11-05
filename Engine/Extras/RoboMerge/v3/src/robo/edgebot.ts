@@ -12,7 +12,7 @@ import { recordBackoutRestoreDecision } from "./backout-restore-log";
 import { recordIntegrationCollision } from "./integration-collision-log";
 import { EdgeBotInterface, IPCControls, ReconsiderArgs } from "./bot-interfaces";
 import { AlreadyIntegrated, Branch, ChangeInfo, ConflictingFile, Failure, GetStompVerificationResult, MergeAction, MergeConflictAdditionalInformation, PendingChange, ResolveResultAdditionalInfo } from "./branch-interfaces";
-import { EdgeOptions, IntegrationMethod } from "./branchdefs";
+import { BotConfig, CommonOptionFields, EdgeOptions, IntegrationMethod } from "./branchdefs";
 import { PersistentConflict } from "./conflict-interfaces";
 import { BotEventTriggers } from "./events";
 import { Gate } from "./gate";
@@ -334,7 +334,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return Number(RoboArgs.slowMergeNoRetrySeconds)
 	}
 
-	private blockAfterFailedMerge(failure: Failure, pending: PendingChange, pauseDurationSeconds: number) {
+	// autoUnlocking: the merge is about to be retried after an unlock, so the blockage mustn't say it won't be
+	private blockAfterFailedMerge(failure: Failure, pending: PendingChange, pauseDurationSeconds: number, autoUnlocking = false) {
 		const threshold = this.slowMergeNoRetryThreshold()
 		const elapsedSeconds = this.currentIntegrationStartTimestamp > 0
 			? (Date.now() - this.currentIntegrationStartTimestamp) / 1000
@@ -345,10 +346,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			return
 		}
 
-		const note = `RoboMerge will not retry this merge on its own. Once the conflict is resolved, hit Retry on the RoboMerge page.`
-		failure.description = `${note}\n\n${failure.description}`
-		if (failure.details) {
-			failure.details = `${note}\n\n${failure.details}`
+		if (!autoUnlocking) {
+			const note = `RoboMerge will not retry this merge on its own. Once the conflict is resolved, hit Retry on the RoboMerge page.`
+			failure.description = `${note}\n\n${failure.description}`
+			if (failure.details) {
+				failure.details = `${note}\n\n${failure.details}`
+			}
 		}
 
 		const reason = `merge took ${this.describeDuration(elapsedSeconds)} before failing`
@@ -807,7 +810,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 	}
 
-	private async integrate(info: ChangeInfo, target: MergeAction) : Promise<EdgeIntegrationDetails> {
+	private async integrate(info: ChangeInfo, target: MergeAction, afterAutoUnlock = false) : Promise<EdgeIntegrationDetails> {
 		const to_integrate = info.cl
 		// A request merged the CL this edge was blocked on, e.g. a resolver's shelf that leaves files of the CL
 		// out (acceptPartial): integrating it again would merge what it left. A reconsider still may.
@@ -926,22 +929,73 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				pending.newCl = -1
 			}
 			
+			const autoUnlocking = !pending.change.userRequest && !afterAutoUnlock && this.autoUnlockAllowed(exclusiveFiles)
+
 			if (!pending.change.userRequest) {
 				// Pause Edge
-				this.blockAfterFailedMerge(failure, pending, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+				this.blockAfterFailedMerge(failure, pending, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS, autoUnlocking)
 			}
 
 			// Send to source node to facilitate notification handling
-			if (await this.sourceNode.handleMergeFailure(failure, pending)) {
+			const blockage = await this.sourceNode.handleMergeFailure(failure, pending)
+			if (blockage.isNew) {
 				this.gate.onBlockage()
 			}
-			return new EdgeIntegrationDetails('error', description)
+
+			if (!autoUnlocking || !await this.autoUnlock(info.cl, blockage.notified)) {
+				return new EdgeIntegrationDetails('error', description)
+			}
 		}
 		catch (err) {
 			this.edgeBotLogger.printException(err, sanitizeError(`Integration of CL ${to_integrate} to ${this.targetBranch.name} threw after opening CL ${changenum}; reverting so it cannot strand and wedge the edge`))
 			await this.logPendingClDiagnostic(info.targetWorkspace, this.p4, `after integrate threw for CL ${to_integrate} -> ${this.targetBranch.name} (own CL ${changenum})`)
 			await this.cleanupIntegrationCl(info.targetWorkspace, changenum, edgeServerAddress)
 			throw err
+		}
+
+		// the locks are gone, so merge for real this tick; a second lock blocks as usual
+		return await this.integrate(info, target, true)
+	}
+
+	// The first of edge, node and bot that sets it, otherwise undefined
+	private edgeNodeOrBotSetting<K extends keyof CommonOptionFields & keyof BotConfig>(key: K) {
+		const levels = [this.options[key], this.sourceBranch.config[key], this.sourceBranch.parent.config[key]]
+		return levels.find(value => value !== undefined && value !== null)
+	}
+
+	private autoUnlockAllowed(lockedFiles: ExclusiveFileDetails[]) {
+		if (lockedFiles.length === 0 || !(this.edgeNodeOrBotSetting('autoUnlockExclusiveCheckouts') ?? RoboArgs.autoUnlockExclusiveCheckouts)) {
+			return false
+		}
+		const maxFiles = Number(this.edgeNodeOrBotSetting('autoUnlockMaxFiles') ?? RoboArgs.autoUnlockMaxFiles)
+		if (maxFiles > 0 && lockedFiles.length > maxFiles) {
+			this.edgeBotLogger.info(`Not auto-unlocking ${lockedFiles.length} files to ${this.targetBranch.name}: more than autoUnlockMaxFiles (${maxFiles})`)
+			return false
+		}
+		// Never break RoboMerge's own locks. Only the first files have their holder looked up, and one
+		// lock by someone else means a person is involved, so that is enough to go ahead.
+		const robomergeUser = (this.p4.username || '').toLowerCase()
+		if (!lockedFiles.some(file => file.user && file.user.toLowerCase() !== robomergeUser)) {
+			this.edgeBotLogger.info(`Not auto-unlocking files to ${this.targetBranch.name}: no lock held by anyone but ${this.p4.username}`)
+			return false
+		}
+		return true
+	}
+
+	// Same as a user hitting Unlock: reverts the locked files, replies in the blockage thread, unblocks the edge
+	private async autoUnlock(cl: number, blockageNotified: Promise<void>) {
+		try {
+			// the replies go in the blockage thread, so it has to be posted first
+			await blockageNotified
+			const result = await this.sourceNode.unlockChanges('RoboMerge', cl, this.targetBranch.name)
+			if (!result.success) {
+				this.edgeBotLogger.warn(sanitizeError(`Auto-unlock of CL ${cl} to ${this.targetBranch.name} failed, leaving it blocked: ${result.message}`))
+			}
+			return result.success
+		}
+		catch (err) {
+			this.edgeBotLogger.printException(err, sanitizeError(`Auto-unlock of CL ${cl} to ${this.targetBranch.name} threw, leaving it blocked`))
+			return false
 		}
 	}
 
@@ -1078,7 +1132,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 
 			// Send to source node to facilitate notification handling
-			if (await this.sourceNode.handleMergeFailure(failure, pending)) {
+			if ((await this.sourceNode.handleMergeFailure(failure, pending)).isNew) {
 				this.gate.onBlockage()
 			}
 			return new EdgeIntegrationDetails('error', description)

@@ -666,6 +666,7 @@ export class BotNotifications implements BotEventHandler {
 	/** Conflict */
 	// Channel post, then owner DM alongside thread details and buttons. For new blockages, email the
 	// owner if no new DM is confirmed within the timeout. Any failure before the DM falls back to email.
+	// Settles once the Slack posts are done; the email fallback carries on without holding the caller.
 	async onBlockage(blockage: Blockage, isNew: boolean) {
 		let resolveDm!: (dmDelivered: boolean) => void
 		const dmDelivered = new Promise<boolean>(resolve => resolveDm = resolve)
@@ -676,14 +677,18 @@ export class BotNotifications implements BotEventHandler {
 			.finally(() => resolveDm(false))
 
 		if (isNew && this.emailBlockageOwner) {
-			const timeout = new Promise<boolean>(resolve => setTimeout(resolve, DM_EMAIL_FALLBACK_SECONDS * 1000, false))
-			if (!await Promise.race([dmDelivered, timeout])) {
-				await this.emailBlockageOwner(blockage)
-					.catch(err => this.botNotificationsLogger.printException(err, `Error emailing owner of blockage for CL ${blockage.change.cl}`))
-			}
+			this.emailOwnerIfNoDm(blockage, this.emailBlockageOwner, dmDelivered)
 		}
 
 		await posting
+	}
+
+	private async emailOwnerIfNoDm(blockage: Blockage, emailBlockageOwner: BlockageEmailer, dmDelivered: Promise<boolean>) {
+		const timeout = new Promise<boolean>(resolve => setTimeout(resolve, DM_EMAIL_FALLBACK_SECONDS * 1000, false))
+		if (!await Promise.race([dmDelivered, timeout])) {
+			await emailBlockageOwner(blockage)
+				.catch(err => this.botNotificationsLogger.printException(err, `Error emailing owner of blockage for CL ${blockage.change.cl}`))
+		}
 	}
 
 	/** Tell one user something: Slack DM first, email to them if the DM is not confirmed. Never throws. */

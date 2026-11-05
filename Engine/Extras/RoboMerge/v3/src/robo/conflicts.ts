@@ -285,12 +285,12 @@ export class Conflicts {
 				this.conflicts[index] = replacement
 				this.persist()
 
-				this.eventTriggers.reportBlockage(blockage, false)
+				const notified = this.eventTriggers.reportBlockage(blockage, false)
 
 				if (kindChanged || snapshotChanged) {
 					this.eventTriggers.reportBlockageStatusChanged({ previousConflict: oldConflict, newBlockage: blockage })
 				}
-				return
+				return notified
 			}
 		}
 
@@ -333,8 +333,9 @@ export class Conflicts {
 		this.conflicts.push(conflict)
 		this.persist()
 
-		this.eventTriggers.reportBlockage(blockage, true)
+		const notified = this.eventTriggers.reportBlockage(blockage, true)
 		this.conflictLogger.debug(`Conflict added. Conflicts = ${JSON.stringify(this.conflicts)}`)
+		return notified
 	}
 
 	/**

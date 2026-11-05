@@ -45,6 +45,7 @@ import { EdgeInitialCl } from './tests/edge-initial-cl'
 import { ExclusiveCheckout } from './tests/exclusive-checkout'
 import { ExclusiveCheckoutUnlock } from './tests/exclusive-checkout-unlock'
 import { ExclusiveCheckoutUnlockMultiple } from './tests/exclusive-checkout-unlock-multiple'
+import { ExclusiveCheckoutAutoUnlock, ExclusiveCheckoutAutoUnlockEdgeOptOut, ExclusiveCheckoutAutoUnlockMaxFiles, ExclusiveCheckoutAutoUnlockSlowMerge } from './tests/exclusive-checkout-auto-unlock'
 import { ExcludeAuthors } from './tests/exclude-authors'
 import { ExcludeAuthorsPerEdge } from './tests/exclude-authors-per-edge'
 import { ExcludeDescriptions } from './tests/exclude-descriptions'
@@ -129,7 +130,7 @@ function addTest(settings: BranchMapSettings, test: FunctionalTest) {
 // POOL_SIZE must be >= the total test count. run-tests.sh, docker-build.sh and
 // docker-build-horde.sh derive BOTNAME (ft1..ftN) by grepping this constant, so this line is
 // the single source of truth for the bot count -- bump it here and the launch scripts follow.
-const POOL_SIZE = 170
+const POOL_SIZE = 180
 
 async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTests: FunctionalTest[]) {
 	const rootClient = await getRootDataClient(p4, 'RoboMergeData_BranchMaps')
@@ -397,7 +398,12 @@ async function go() {
 		new ChangelistFilterOwnerTagIgnored(p4),
 		new ChangelistFilterReconsiderByNonMember(p4),
 		new ChangelistFilterRefusedReconsiderMessage(p4),
-		new SubmitShelfResolvedByChecksAuthor(p4)
+		new SubmitShelfResolvedByChecksAuthor(p4),
+		new ExclusiveCheckoutAutoUnlock(p4), // 140
+
+		new ExclusiveCheckoutAutoUnlockEdgeOptOut(p4),
+		new ExclusiveCheckoutAutoUnlockMaxFiles(p4),
+		new ExclusiveCheckoutAutoUnlockSlowMerge(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

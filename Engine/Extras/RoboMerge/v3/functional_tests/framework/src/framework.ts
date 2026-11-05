@@ -202,6 +202,8 @@ type RobomergeBranchOptions = {
 	excludeDescriptions: string[] // if present, completely overrides BotConfig
 
 	slowMergeNoRetrySeconds: number
+	autoUnlockExclusiveCheckouts: boolean
+	autoUnlockMaxFiles: number
 }
 
 export type RobomergeBranchSpec = Partial<RobomergeBranchOptions> & {
@@ -230,6 +232,8 @@ type EdgeOptionFields = {
 	forcePause: boolean
 
 	slowMergeNoRetrySeconds: number
+	autoUnlockExclusiveCheckouts: boolean
+	autoUnlockMaxFiles: number
 
 	excludeAuthors: string[]
 	excludeDescriptions: string[]
