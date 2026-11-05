@@ -1117,7 +1117,25 @@ void IControlRigEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveCo
 #if WITH_EDITOR
 void IControlRigEditorAssetInterface::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
-	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking() || !IsModularRig())
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking())
+	{
+		return;
+	}
+
+	// Whether the promise upgrade runs at load decides what the cooked store holds, so a change of the value recooks the rig.
+	CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::ConsoleVariable(UE::ControlRig::Promises::EnablePromisesConsoleVariableName));
+
+	// The promise upgrade at load derives the promises from the preview mesh, so the cooked store depends on it.
+	if (UE::ControlRig::Promises::ArePromisesEnabled())
+	{
+		const FName PreviewMeshPackageName = GetPreviewSkeletalMesh().ToSoftObjectPath().GetLongPackageFName();
+		if (!PreviewMeshPackageName.IsNone())
+		{
+			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::TransitiveBuild(PreviewMeshPackageName));
+		}
+	}
+
+	if (!IsModularRig())
 	{
 		return;
 	}
@@ -1694,9 +1712,11 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 
 	const bool bStoreWasInitialized = EnumHasAnyFlags(GetHierarchySettings().PromiseStore.GetFlags(), ERigPromiseStoreFlags::CRP_Initialized);
 
+	const bool bDeriveInCommandlet = IsRunningCookCommandlet() || !IsRunningCommandlet();
+
 	const bool bNeedsPromiseUpgrade = 
 		GIsEditor &&
-		!IsRunningCommandlet() &&
+		bDeriveInCommandlet &&
 		!bStoreWasInitialized &&
 		UE::ControlRig::Promises::ArePromisesEnabled();
 

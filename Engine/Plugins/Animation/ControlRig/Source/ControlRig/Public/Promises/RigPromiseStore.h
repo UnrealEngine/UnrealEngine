@@ -14,6 +14,9 @@
 
 namespace UE::ControlRig::Promises
 {
+	/** The name of the console variable ArePromisesEnabled reads. */
+	extern UE_API const TCHAR* const EnablePromisesConsoleVariableName;
+
 	/** Returns true if the promise system is enabled */
 	UE_API bool ArePromisesEnabled();
 }

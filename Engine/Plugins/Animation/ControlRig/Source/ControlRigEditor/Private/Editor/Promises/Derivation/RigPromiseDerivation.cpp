@@ -799,16 +799,45 @@ namespace UE::ControlRigEditor::Promises
 		TSet<FGuid> TakenPromiseIDs;
 		TakenPromiseIDs.Reserve(InOutPromises.Num());
 
-		for (FRigPromise& StaticPromise : InOutPromises)
+		// Reserve every carried ID before a new one is derived, so a new element taking a renamed element's old name
+		// cannot take the renamed element's ID.
+		// Duplicating an element duplicates its metadata, so the first promise using an ID keeps it,
+		// a second promise with same ID gets a new one.
+		TArray<bool> CarriedIDKept;
+		CarriedIDKept.Reserve(InOutPromises.Num());
+		for (const FRigPromise& StaticPromise : InOutPromises)
 		{
-			// Duplicating an element duplicates its metadata, so the first promise using an ID keeps it,
-			// a second promise with same ID gets a new one.
 			const bool bKeepsCarriedID =
 				StaticPromise.Key.ID.IsValid() && !TakenPromiseIDs.Contains(StaticPromise.Key.ID);
 
-			if (!bKeepsCarriedID)
+			CarriedIDKept.Add(bKeepsCarriedID);
+			if (bKeepsCarriedID)
 			{
-				StaticPromise.Key.ID = FGuid::NewGuid();
+				TakenPromiseIDs.Add(StaticPromise.Key.ID);
+			}
+		}
+
+		// A store that never derived holds no promise a new ID could take over, so the ID is derived from the promise's
+		// identity and a cook, which never saves the ID back, writes the same one every time. Once the store derived,
+		// a new element draws a new ID, so a deleted element's promise reports as lost and doesn't move to its replacement.
+		const bool bStoreEverDerived = EnumHasAnyFlags(PromiseStore.GetFlags(), ERigPromiseStoreFlags::CRP_Initialized);
+
+		for (int32 PromiseIndex = 0; PromiseIndex < InOutPromises.Num(); ++PromiseIndex)
+		{
+			FRigPromise& StaticPromise = InOutPromises[PromiseIndex];
+			if (!CarriedIDKept[PromiseIndex])
+			{
+				FGuid AssignedID = FGuid::NewGuid();
+				if (!bStoreEverDerived)
+				{
+					const FGuid IdentityID = StaticPromise.GetIdentityBase();
+					AssignedID = IdentityID;
+					for (uint32 Occurrence = 1; TakenPromiseIDs.Contains(AssignedID); ++Occurrence)
+					{
+						AssignedID = FGuid::Combine(IdentityID, FGuid(Occurrence, 0, 0, 0));
+					}
+				}
+				StaticPromise.Key.ID = AssignedID;
 
 				const FRigElementKey StaticElementKey(StaticPromise.Label, StaticPromise.ElementType);
 				const FName PromiseIDMetadataName = UE::ControlRig::Promises::GetPromiseIDMetadataName();
@@ -828,9 +857,9 @@ namespace UE::ControlRigEditor::Promises
 				{
 					AssetHierarchy.PropagateMetadata(StaticElementKey, PromiseIDMetadataName);
 				}
-			}
 
-			TakenPromiseIDs.Add(StaticPromise.Key.ID);
+				TakenPromiseIDs.Add(StaticPromise.Key.ID);
+			}
 		}
 	}
 

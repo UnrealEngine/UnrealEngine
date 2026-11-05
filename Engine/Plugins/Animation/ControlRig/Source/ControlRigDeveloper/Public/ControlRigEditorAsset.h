@@ -120,7 +120,13 @@ public:
 	virtual void GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const;
 	virtual void GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext);
-	/** A modular rig's cook inherits the build dependencies of its module packages. */
+	/**
+	 * Declares the cook build dependencies.
+	 *
+	 * The ControlRig.Promises.Enable console variable.
+	 * The preview mesh package, while promises are enabled.
+	 * Each module package, for a modular rig.
+	 */
 	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext);
 #if WITH_EDITORONLY_DATA
 	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);

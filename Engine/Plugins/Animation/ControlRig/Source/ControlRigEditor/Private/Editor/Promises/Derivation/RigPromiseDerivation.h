@@ -49,8 +49,9 @@ namespace UE::ControlRigEditor::Promises
 		void AssignSpawnedPromiseIdentities(TArrayView<FRigPromise> InOutPromises) const;
 
 		/** 
-		 * Sets an ID to a promise for static elements. Sets a new one only if it wasn't set 
-		 * or if this a duplicate, e.g. from copy pasting 
+		 * Sets an ID to a promise for static elements. Sets a new one only if it wasn't set
+		 * or if this a duplicate, e.g. from copy pasting. While the store never derived, a new ID is derived from the
+		 * promise's identity. Afterwards a new ID is drawn at random.
 		 */
 		void AssignStaticPromiseIdentities(TArrayView<FRigPromise> InOutPromises);
 

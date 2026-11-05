@@ -6,8 +6,10 @@
 
 namespace UE::ControlRig::Promises
 {
+	const TCHAR* const EnablePromisesConsoleVariableName = TEXT("ControlRig.Promises.Enable");
+
 	static TAutoConsoleVariable<bool> CVarEnablePromises(
-		TEXT("ControlRig.Promises.Enable"),
+		EnablePromisesConsoleVariableName,
 		false,
 		TEXT("Enables the Promise system"));
 
