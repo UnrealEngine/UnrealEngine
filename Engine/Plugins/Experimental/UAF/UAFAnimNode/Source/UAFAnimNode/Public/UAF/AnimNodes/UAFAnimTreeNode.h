@@ -37,12 +37,37 @@ namespace UE::UAF
 		// IAnimNodeDataHasAsset impl
 		UE_API virtual UObject* GetAsset() const override;
 		UE_API virtual FName GetAssetPropertyName() const override;
+
+#if WITH_EDITORONLY_DATA
+		// FUAFAnimNodeDesc impl
+		/** Rejects an anim tree that only a Modifier Tree node can play, or that no node can play. */
+		UE_API virtual void Validate(IUAFAnimNodeDescValidationSink& Sink) const override;
+#endif
 	};
 
 	class FUAFAnimTreeNode : public FUAFAnimNode
 	{
 	public:
-		UE_API FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree*  InAsset);
+		/**
+		 * Lets only the Modifier Tree node build an Anim Tree node for its modifier tree.
+		 * The Modifier Input node of a modifier tree reads the input of the nearest host.
+		 * So a modifier tree must play only for its host.
+		 */
+		class FHostedModifierTreeKey
+		{
+			FHostedModifierTreeKey() = default;
+
+			friend class FUAFModifierTreeNode;
+		};
+
+		/** Plays only a tree that an Anim Tree node can play (see GetAnimTreePlayer), and outputs the empty pose for any other tree. */
+		UE_API FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset);
+
+		/**
+		 * Plays the modifier tree of a Modifier Tree node.
+		 * The Modifier Tree node checks that it can play the tree before it builds this node.
+		 */
+		FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, FHostedModifierTreeKey Key);
 
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
@@ -65,6 +90,19 @@ namespace UE::UAF
 		// Holds the anim tree asset's own variables, so its Local-scope variables resolve against it
 		// rather than against the enclosing module or graph
 		FUAFAssetInstance AssetInstance;
+
+	private:
+		FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, bool bInIsHostedModifierTree);
+
+		// Adds the only child of this node.
+		// The child is the root of the tree, or the null pose node when this node cannot build the tree.
+		void BuildChild(FUAFAnimGraphUpdateContext& Context);
+
+		// True when a Modifier Tree node plays this node.
+		// This node then plays the modifier tree, and the scope of the Modifier Tree node reaches the Modifier Input node of the tree.
+		// Only the key constructor sets it to true.
+		// A recompile reads it again, so a derived class must not change it.
+		const bool bIsHostedModifierTree;
 	};
 }
 
