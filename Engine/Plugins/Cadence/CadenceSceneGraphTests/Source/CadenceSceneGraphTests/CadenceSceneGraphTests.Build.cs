@@ -25,6 +25,9 @@ namespace UnrealBuildTool.Rules
 					"EntityTestSuite",
 					/** verse::execution_listenable, the phase object a spec hands to Predicts. */
 					"Execution",
+					/** UReplicationSystem and FNetRefHandle: the replication spec reads an entity's server frame stamp. */
+					"IrisCore",
+					"NetCore",
 					"Verse",
 					"VerseEngine",
 					"VerseNative",
