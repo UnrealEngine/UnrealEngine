@@ -15,7 +15,7 @@ DECLARE_CYCLE_STAT(TEXT("Geometry Cache Token Execute"), MovieSceneEval_Geometry
 /** Used to set Manual Tick back to previous when outside section */
 struct FPreAnimatedGeometryCacheTokenProducer : IMovieScenePreAnimatedTokenProducer
 {
-	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const
+	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
 	{
 		struct FToken : IMovieScenePreAnimatedToken
 		{
@@ -25,7 +25,7 @@ struct FPreAnimatedGeometryCacheTokenProducer : IMovieScenePreAnimatedTokenProdu
 				bInManualTick = InComponent->GetManualTick();
 			}
 
-			virtual void RestoreState(UObject& Object, const UE::MovieScene::FRestoreStateParams& Params)
+			virtual void RestoreState(UObject& Object, const UE::MovieScene::FRestoreStateParams& Params) override
 			{
 				UGeometryCacheComponent* Component = CastChecked<UGeometryCacheComponent>(&Object);
 				Component->SetManualTick(bInManualTick);

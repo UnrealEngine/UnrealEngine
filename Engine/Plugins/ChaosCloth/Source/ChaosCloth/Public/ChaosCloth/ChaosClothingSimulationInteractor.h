@@ -35,7 +35,7 @@ class UChaosClothingInteractor : public UClothingInteractor
 	GENERATED_BODY()
 
 public:
-	CHAOSCLOTH_API virtual void Sync(IClothingSimulationInterface* Simulation);
+	CHAOSCLOTH_API virtual void Sync(IClothingSimulationInterface* Simulation) override;
 
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation, Meta = (Keywords = "Chaos Edge Bending Area Stiffness"))
 	CHAOSCLOTH_API void SetMaterialLinear(float EdgeStiffness = 1.f, float BendingStiffness = 1.f, float AreaStiffness = 1.f);

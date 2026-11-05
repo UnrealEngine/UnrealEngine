@@ -296,7 +296,7 @@ public:
 	//
 
 	/** Serialize */
-	CHAOS_API void Serialize(Chaos::FChaosArchive& Ar);
+	CHAOS_API void Serialize(Chaos::FChaosArchive& Ar) override;
 
 	/**   */
 	CHAOS_API void WriteDataToHeaderFile(const FString &Name, const FString &Path);

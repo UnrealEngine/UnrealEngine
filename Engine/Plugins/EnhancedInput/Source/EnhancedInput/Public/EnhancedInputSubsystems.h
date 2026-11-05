@@ -122,7 +122,7 @@ public:
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
 protected:
-	UE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const;
+	UE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 	//~ End UWorldSubsystem interface
 
 public:	

@@ -114,7 +114,7 @@ public:
 	virtual ~FUniformScalar() = default;
 
 	CHAOS_API void Evaluate(FFieldContext&, TFieldArrayView<float>& Results) const override;
-	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node);
+	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
 
 	/** Serialization API */
 	virtual FFieldNodeBase::ESerializationType SerializationType() const override { return FFieldNodeBase::ESerializationType::FieldNode_FUniformScalar; }
@@ -846,10 +846,10 @@ public:
 	virtual ~FReturnResultsTerminal() = default;
 
 	CHAOS_API void Evaluate(FFieldContext&, TFieldArrayView<T>& Results) const override;
-	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node);
+	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
 
 	/** Serialization API */
-	virtual FFieldNodeBase::ESerializationType SerializationType() const { return FFieldNodeBase::ESerializationType::FieldNode_FReturnResultsTerminal; }
+	virtual FFieldNodeBase::ESerializationType SerializationType() const override { return FFieldNodeBase::ESerializationType::FieldNode_FReturnResultsTerminal; }
 	CHAOS_API virtual void Serialize(FArchive& Ar) override;
 };
 

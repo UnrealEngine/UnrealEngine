@@ -22,8 +22,8 @@ class UAnimSequencerInstance : public UAnimInstance, public ISequencerAnimationS
 public:
 
 	/** Update an animation sequence player in this instance */
-	ANIMGRAPHRUNTIME_API virtual void UpdateAnimTrack(UAnimSequenceBase* InAnimSequence, int32 SequenceId, float InPosition, float Weight, bool bFireNotifies);
-	ANIMGRAPHRUNTIME_API virtual void UpdateAnimTrack(UAnimSequenceBase* InAnimSequence, int32 SequenceId, float InFromPosition, float InToPosition, float Weight, bool bFireNotifies);
+	ANIMGRAPHRUNTIME_API virtual void UpdateAnimTrack(UAnimSequenceBase* InAnimSequence, int32 SequenceId, float InPosition, float Weight, bool bFireNotifies) override;
+	ANIMGRAPHRUNTIME_API virtual void UpdateAnimTrack(UAnimSequenceBase* InAnimSequence, int32 SequenceId, float InFromPosition, float InToPosition, float Weight, bool bFireNotifies) override;
 
 	ANIMGRAPHRUNTIME_API void UpdateAnimTrackWithRootMotion(const FAnimSequencerData& InAnimSequencerData);
 
@@ -40,7 +40,7 @@ public:
 	ANIMGRAPHRUNTIME_API virtual void SavePose() override;
 
 	virtual UAnimInstance* GetSourceAnimInstance() override { return this; }
-	virtual void SetSourceAnimInstance(UAnimInstance* SourceAnimInstance) {  /* nothing to do */ ensure(false); }
+	virtual void SetSourceAnimInstance(UAnimInstance* SourceAnimInstance) override {  /* nothing to do */ ensure(false); }
 	virtual bool DoesSupportDifferentSourceAnimInstance() const override { return false; }
 
 protected:

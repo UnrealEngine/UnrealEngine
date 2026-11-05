@@ -120,7 +120,7 @@ class ADebugCameraController
 	ENGINE_API virtual void ToggleFreezeRendering();
 
 	/** Method called prior to processing input */
-	ENGINE_API virtual void PreProcessInput(const float DeltaTime, const bool bGamePaused);
+	ENGINE_API virtual void PreProcessInput(const float DeltaTime, const bool bGamePaused) override;
 
 	/**
 	 * Updates the rotation of player, based on ControlRotation after RotationInput has been applied.

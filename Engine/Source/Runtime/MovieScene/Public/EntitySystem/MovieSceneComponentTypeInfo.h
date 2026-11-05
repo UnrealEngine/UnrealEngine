@@ -229,17 +229,17 @@ private:
 	template<typename T>
 	struct TComplexComponentOpsBase : IComplexComponentOps
 	{
-		virtual void ConstructItems(void* Components, int32 Num) const
+		virtual void ConstructItems(void* Components, int32 Num) const override
 		{
 			T* TypedComponents = static_cast<T*>(Components);
 			::DefaultConstructItems<T>(TypedComponents, Num);
 		}
-		virtual void DestructItems(void* Components, int32 Num) const
+		virtual void DestructItems(void* Components, int32 Num) const override
 		{
 			T* TypedComponents = static_cast<T*>(Components);
 			::DestructItems<T>(TypedComponents, Num);
 		}
-		virtual void CopyItems(void* Dest, const void* Source, int32 Num) const
+		virtual void CopyItems(void* Dest, const void* Source, int32 Num) const override
 		{
 			T* TypedDst = static_cast<T*>(Dest);
 			const T* TypedSrc = static_cast<const T*>(Source);
@@ -249,7 +249,7 @@ private:
 				(*TypedDst++) = (*TypedSrc++);
 			}
 		}
-		virtual void RelocateConstructItems(void* Dest, void* Source, int32 Num) const
+		virtual void RelocateConstructItems(void* Dest, void* Source, int32 Num) const override
 		{
 			typedef T RelocateItemsElementTypeTypedef;
 
@@ -265,13 +265,13 @@ private:
 				++TypedSrc;
 			}
 		}
-		virtual void AddReferencedObjects(FReferenceCollector& ReferenceCollector, void* ComponentStart, int32 Num)
+		virtual void AddReferencedObjects(FReferenceCollector& ReferenceCollector, void* ComponentStart, int32 Num) override
 		{}
 	};
 	template<typename T>
 	struct TComplexComponentOps : TComplexComponentOpsBase<T>
 	{
-		virtual void AddReferencedObjects(FReferenceCollector& ReferenceCollector, void* ComponentStart, int32 Num)
+		virtual void AddReferencedObjects(FReferenceCollector& ReferenceCollector, void* ComponentStart, int32 Num) override
 		{
 			T* ComponentData = static_cast<T*>(ComponentStart);
 			while (Num-- > 0)
@@ -290,7 +290,7 @@ private:
 			: RefCollectionPtr(InRefCollectionPtr)
 		{}
 
-		virtual void AddReferencedObjects(FReferenceCollector& ReferenceCollector, void* ComponentStart, int32 Num)
+		virtual void AddReferencedObjects(FReferenceCollector& ReferenceCollector, void* ComponentStart, int32 Num) override
 		{
 			(*RefCollectionPtr)(ReferenceCollector, ComponentStart, Num);
 		}

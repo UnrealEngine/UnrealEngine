@@ -41,7 +41,7 @@ class UWorldPartitionLevelStreamingDynamic : public ULevelStreamingDynamic
 	virtual const IWorldPartitionCell* GetWorldPartitionCell() const override { return GetWorldPartitionRuntimeCell(); }
 
 #if !WITH_EDITOR
-	ENGINE_API virtual void PostLoad();
+	ENGINE_API virtual void PostLoad() override;
 #endif
 
 	ENGINE_API void Initialize(const UWorldPartitionRuntimeLevelStreamingCell& InCell);

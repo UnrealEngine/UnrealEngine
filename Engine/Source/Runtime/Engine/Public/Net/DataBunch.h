@@ -208,13 +208,13 @@ struct FControlChannelOutBunch : public FOutBunch
 {
 	ENGINE_API FControlChannelOutBunch(class UChannel* InChannel, bool bClose);
 
-	FArchive& operator<<(FName& Name)
+	FArchive& operator<<(FName& Name) override
 	{
 		UE_LOGF(LogNet, Fatal,"Cannot send Names on the control channel");
 		SetError();
 		return *this;
 	}
-	FArchive& operator<<(UObject*& Object)
+	FArchive& operator<<(UObject*& Object) override
 	{
 		UE_LOGF(LogNet, Fatal,"Cannot send Objects on the control channel");
 		SetError();

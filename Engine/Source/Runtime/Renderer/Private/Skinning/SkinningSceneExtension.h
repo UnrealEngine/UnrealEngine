@@ -376,7 +376,7 @@ class FSkinningSceneExtension::FUpdater : public ISceneExtensionUpdater
 public:
 	FUpdater(FSkinningSceneExtension& InSceneData);
 
-	virtual void End();
+	virtual void End() override;
 	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) override;

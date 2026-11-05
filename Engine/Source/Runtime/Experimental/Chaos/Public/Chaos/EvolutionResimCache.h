@@ -15,7 +15,7 @@ namespace Chaos
 	public:
 		FEvolutionResimCache(){}
 		virtual ~FEvolutionResimCache() = default;
-		void ResetCache()
+		void ResetCache() override
 		{
 			// If the number of cached particles is shrinking, reduce the memory allocation but leave room for 10% growth without needing to reallocate
 			// Memory will be reallocated if the cached particles grow or shrink by 10%, growing reallocation is done automatically, this logic handles shrink reallocation and leaving room for 10% growth.

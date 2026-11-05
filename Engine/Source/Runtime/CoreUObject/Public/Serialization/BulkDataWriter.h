@@ -33,7 +33,7 @@ public:
 		BulkData.Unlock();
 	}
 
-	virtual void Serialize( void* Data, int64 Num )
+	virtual void Serialize( void* Data, int64 Num ) override
 	{
 		// Determine if we need to reallocate the buffer to fit the next item
 		const int64 NewPos = WriterPos + Num;
@@ -59,22 +59,22 @@ public:
 		return *this;
 	}
 
-	virtual int64 Tell() { return WriterPos; }
-	virtual int64 TotalSize() { return WriterSize; }
+	virtual int64 Tell() override { return WriterPos; }
+	virtual int64 TotalSize() override { return WriterSize; }
 
-	virtual void Seek( int64 InPos )
+	virtual void Seek( int64 InPos ) override
 	{
 		check( InPos >= 0 );
 		check( InPos <= WriterSize );
 		WriterPos = InPos;
 	}
 
-	virtual bool AtEnd()
+	virtual bool AtEnd() override
 	{
 		return WriterPos >= WriterSize;
 	}
 
-	virtual FString GetArchiveName() const { return TEXT( "FBulkDataWriter" ); }
+	virtual FString GetArchiveName() const override { return TEXT( "FBulkDataWriter" ); }
 
 protected:
 	FByteBulkData& BulkData;

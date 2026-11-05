@@ -54,7 +54,7 @@ FSharedBufferedOutputPtr IAudioLinkFactory::CreatePushableBufferListener(const F
 		using FBufferedSourceListener::FBufferedSourceListener;
 
 		IPushableAudioOutput* GetPushableInterface() override { return this; }
-		const IPushableAudioOutput* GetPushableInterface() const { return this; }
+		const IPushableAudioOutput* GetPushableInterface() const override { return this; }
 
 		void PushNewBuffer(const IPushableAudioOutput::FOnNewBufferParams& InNewBuffer) override
 		{

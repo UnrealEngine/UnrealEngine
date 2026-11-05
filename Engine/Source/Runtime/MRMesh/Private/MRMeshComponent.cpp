@@ -443,7 +443,7 @@ private:
 #endif //DEBUG_BRICK_CULLING
 	}
 
-	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const
+	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
 		FPrimitiveViewRelevance Result;
 		Result.bDrawRelevance = IsShown(View);
@@ -459,7 +459,7 @@ private:
 		//MaterialRelevance.SetPrimitiveViewRelevance(Result);
 		return Result;
 	}
-	virtual uint32 GetMemoryFootprint(void) const
+	virtual uint32 GetMemoryFootprint(void) const override
 	{
 		return(sizeof(*this) + GetAllocatedSize());
 	}

@@ -128,7 +128,7 @@ protected:
 
 public:
 	// ~Begin UPCGSpatialDataWithPointCache interface
-	virtual bool SupportsBoundedPointData() const { return true; }
+	virtual bool SupportsBoundedPointData() const override { return true; }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* InContext) const override { return CreatePointData(InContext, FBox(EForceInit::ForceInit)); }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* InContext, const FBox& InBounds) const override;
 	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* InContext, const FBox& InBounds) const override;

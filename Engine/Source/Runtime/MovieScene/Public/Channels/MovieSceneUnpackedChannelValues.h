@@ -109,7 +109,7 @@ struct TIndexedChannelValue : TChannelValue<ChannelType>
 		, ChannelIndex(InChannelIndex)
 	{}
 
-	virtual FMovieSceneChannel* RetrieveChannel(FMovieSceneChannelProxy& Proxy) const
+	virtual FMovieSceneChannel* RetrieveChannel(FMovieSceneChannelProxy& Proxy) const override
 	{
 		return Proxy.GetChannel<ChannelType>(ChannelIndex);
 	}

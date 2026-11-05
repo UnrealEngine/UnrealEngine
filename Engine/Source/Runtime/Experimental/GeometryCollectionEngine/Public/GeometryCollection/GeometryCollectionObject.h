@@ -409,7 +409,7 @@ public:
 	GEOMETRYCOLLECTIONENGINE_API virtual bool IsReadyForFinishDestroy() override;
 	/** End UObject Interface */
 
-	GEOMETRYCOLLECTIONENGINE_API void Serialize(FArchive& Ar);
+	GEOMETRYCOLLECTIONENGINE_API void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
 	GEOMETRYCOLLECTIONENGINE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);

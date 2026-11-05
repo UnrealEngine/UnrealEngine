@@ -88,7 +88,7 @@ struct FIESTextureManager : public FRenderResource
 		SetShaderPlatformToPending();
 	}
 
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		AtlasTexture.SafeRelease();
 	}

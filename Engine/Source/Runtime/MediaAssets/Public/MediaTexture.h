@@ -165,7 +165,7 @@ public:
 	 * of the new params version, we remove the virtual override and pass the flags we care about here.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media|MediaTexture")
-	void UpdateResource() { UpdateResourceWithParams(EUpdateResourceFlags::None); }
+	void UpdateResource() override { UpdateResourceWithParams(EUpdateResourceFlags::None); }
 
 	/**
 	 * Caches the next available sample time from the queue when last rendering was made

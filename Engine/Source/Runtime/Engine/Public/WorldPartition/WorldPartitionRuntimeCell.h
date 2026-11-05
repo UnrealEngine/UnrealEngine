@@ -449,10 +449,10 @@ public:
 	ENGINE_API int32 SortCompare(const UWorldPartitionRuntimeCell* Other) const;
 	
 	/** Returns the cell'content s bounds, which is the sum of all actor bounds inside the cell. */
-	inline const FBox& GetContentBounds() const { return RuntimeCellData->GetContentBounds(); }
+	inline const FBox& GetContentBounds() const override { return RuntimeCellData->GetContentBounds(); }
 
 	/** Returns the cell's bounds, which is the uniform size of the cell. */
-	inline FBox GetCellBounds() const { return RuntimeCellData->GetCellBounds(); }
+	inline FBox GetCellBounds() const override { return RuntimeCellData->GetCellBounds(); }
 
 	/** Returns the cell's streaming bounds, which is what the underlying runtime hash uses to intersect cells. If the cell is Custom HLOD Placeholder cell, returns cell bounds. */
 	inline FBox GetStreamingBounds() const { return bIsCustomHLODPlaceholderCell ? RuntimeCellData->GetCellBounds() : RuntimeCellData->GetStreamingBounds(); }

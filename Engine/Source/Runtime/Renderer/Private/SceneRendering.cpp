@@ -5738,7 +5738,7 @@ public:
 		}
 	}
 
-	virtual ISceneRenderer* GetSceneRenderer()
+	virtual ISceneRenderer* GetSceneRenderer() override
 	{
 		return &Renderer;
 	}
@@ -6156,7 +6156,7 @@ TSharedRef<ISceneViewExtension, ESPMode::ThreadSafe> GetRendererViewExtension()
 	{
 	public:
 		virtual ~FRendererViewExtension() = default;
-		virtual void PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
+		virtual void PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override
 		{
 			FViewInfo& View = static_cast<FViewInfo&>(InView);
 			DisplayInternals(GraphBuilder, View);

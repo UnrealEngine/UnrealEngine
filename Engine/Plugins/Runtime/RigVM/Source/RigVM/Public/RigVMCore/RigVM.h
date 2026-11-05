@@ -163,7 +163,7 @@ public:
 	RIGVM_API virtual ~URigVM();
 
 	// UObject interface
-	RIGVM_API virtual void Serialize(FArchive& Ar);
+	RIGVM_API virtual void Serialize(FArchive& Ar) override;
 	RIGVM_API virtual void Save(FArchive& Ar);
 	RIGVM_API virtual void Load(FArchive& Ar);
 	RIGVM_API void CopyDataForSerialization(URigVM* InVM);

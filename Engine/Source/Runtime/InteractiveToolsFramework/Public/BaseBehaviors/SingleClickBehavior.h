@@ -122,7 +122,7 @@ public:
 	}
 
 	// IModifierToggleBehaviorTarget implementation
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn)
+	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override
 	{
 		return OnUpdateModifierStateFunc(ModifierID,bIsOn);
 	}

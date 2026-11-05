@@ -51,7 +51,7 @@ class UPCGSettings;
 #define PCG_ASSIGN_DEFAULT_TYPE_INFO(PCGDataTypeInfoClass) \
 	PCG_ASSIGN_TYPE_INFO(PCGDataTypeInfoClass); \
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS \
-	virtual EPCGDataType GetDataType() const { return PCGDataTypeInfoClass::GetStaticAssociatedLegacyType(); } \
+	virtual EPCGDataType GetDataType() const override { return PCGDataTypeInfoClass::GetStaticAssociatedLegacyType(); } \
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**

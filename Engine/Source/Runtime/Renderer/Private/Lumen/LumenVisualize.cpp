@@ -561,13 +561,13 @@ public:
 	/** Destructor. */
 	virtual ~FVisualizeTracesVertexDeclaration() {}
 
-	virtual void InitRHI(FRHICommandListBase& RHICmdList)
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		FVertexDeclarationElementList Elements;
 		VertexDeclarationRHI = RHICreateVertexDeclaration(Elements);
 	}
 
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		VertexDeclarationRHI.SafeRelease();
 	}

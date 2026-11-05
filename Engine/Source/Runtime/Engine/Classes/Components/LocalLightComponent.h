@@ -125,7 +125,7 @@ public:
 	{
 		return LightmassSettings;
 	}
-	virtual ELightUnits GetLightUnits() const { return IntensityUnits; }
+	virtual ELightUnits GetLightUnits() const override { return IntensityUnits; }
 
 	//~ Begin UObject Interface
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;

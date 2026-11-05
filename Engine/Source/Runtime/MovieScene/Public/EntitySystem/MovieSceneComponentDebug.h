@@ -68,7 +68,7 @@ struct TComponentTypeDebugInfo : FComponentTypeDebugInfo
 		new (Ptr) TComponentHeader<T>();
 	}
 
-	virtual void InitializeDebugComponentData(FComponentHeader& Header, uint8 Capacity) const
+	virtual void InitializeDebugComponentData(FComponentHeader& Header, uint8 Capacity) const override
 	{
 		TComponentDebuggingTypedPtr<T>* TypedComponents = new TComponentDebuggingTypedPtr<T>[Capacity];
 		

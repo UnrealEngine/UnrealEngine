@@ -53,7 +53,7 @@ namespace UE::PixelStreaming2
 
 		UE_API virtual FString ToString() override;
 
-		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::ProducesPreprocessedFrames; }
+		virtual EVideoProducerCapabilities GetCapabilities() override { return EVideoProducerCapabilities::ProducesPreprocessedFrames; }
 
 	protected:
 		UE_API void StartActiveViewportCapture();

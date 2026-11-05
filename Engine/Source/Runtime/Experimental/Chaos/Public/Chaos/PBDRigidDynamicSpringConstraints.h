@@ -189,7 +189,7 @@ namespace Chaos
 			return Constraints[ConstraintIndex];
 		}
 
-		CHAOS_API void UpdatePositionBasedState(const FReal Dt);
+		CHAOS_API void UpdatePositionBasedState(const FReal Dt) override;
 
 		//
 		// FConstraintContainer Implementation

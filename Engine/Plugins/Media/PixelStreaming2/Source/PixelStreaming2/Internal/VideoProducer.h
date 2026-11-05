@@ -39,7 +39,7 @@ namespace UE::PixelStreaming2
 
 		UE_API virtual FString ToString() override;
 
-		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::Default; }
+		virtual EVideoProducerCapabilities GetCapabilities() override { return EVideoProducerCapabilities::Default; }
 
 	protected:
 		FVideoProducerBase() = default;

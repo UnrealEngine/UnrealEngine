@@ -665,7 +665,7 @@ struct FRigUnit_HierarchyAddControlFloat_Settings : public FRigUnit_HierarchyAdd
 	virtual ~FRigUnit_HierarchyAddControlFloat_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
@@ -793,7 +793,7 @@ struct FRigUnit_HierarchyAddControlInteger_Settings : public FRigUnit_HierarchyA
 	virtual ~FRigUnit_HierarchyAddControlInteger_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
@@ -891,7 +891,7 @@ struct FRigUnit_HierarchyAddControlVector2D_Settings : public FRigUnit_Hierarchy
 	virtual ~FRigUnit_HierarchyAddControlVector2D_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
@@ -994,7 +994,7 @@ struct FRigUnit_HierarchyAddControlVector_Settings : public FRigUnit_HierarchyAd
 	virtual ~FRigUnit_HierarchyAddControlVector_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
@@ -1104,7 +1104,7 @@ struct FRigUnit_HierarchyAddControlRotator_Settings : public FRigUnit_HierarchyA
 	virtual ~FRigUnit_HierarchyAddControlRotator_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
@@ -1239,7 +1239,7 @@ struct FRigUnit_HierarchyAddControlTransform_Settings : public FRigUnit_Hierarch
 	virtual ~FRigUnit_HierarchyAddControlTransform_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const URigHierarchy* InHierarchy, const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")

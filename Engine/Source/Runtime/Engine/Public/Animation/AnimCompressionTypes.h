@@ -501,7 +501,7 @@ struct FUECompressedAnimDataMutable : public ICompressedAnimData, public FCompre
 	ENGINE_API void BuildFinalBuffer(TArray<uint8>& OutCompressedByteStream);
 
 	// ICompressedAnimData implementation
-	virtual void Bind(const TArrayView<uint8> BulkData) {}
+	virtual void Bind(const TArrayView<uint8> BulkData) override {}
 	virtual int64 GetApproxCompressedSize() const override { return (int64)CompressedTrackOffsets.GetTypeSize() * (int64)CompressedTrackOffsets.Num() + (int64)CompressedByteStream.Num() + (int64)CompressedScaleOffsets.GetMemorySize(); }
 	virtual bool IsValid() const override { return CompressedByteStream.Num() > 0 || (TranslationCompressionFormat == ACF_Identity && RotationCompressionFormat == ACF_Identity && ScaleCompressionFormat == ACF_Identity); }
 };

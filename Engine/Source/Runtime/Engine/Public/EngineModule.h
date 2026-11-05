@@ -15,8 +15,8 @@ class FEngineModule : public FDefaultModuleImpl
 public:
 
 	// IModuleInterface
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 };
 
 /** Accessor that gets the renderer module and caches the result. */

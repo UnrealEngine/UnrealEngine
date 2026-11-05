@@ -665,7 +665,7 @@ namespace Metasound
 			return GetDataTypeName();
 		}
 
-		virtual bool PushLiteral(const FLiteral& InParam)
+		virtual bool PushLiteral(const FLiteral& InParam) override
 		{
 			if (TLiteralTraits<TDataType>::IsParsable(InParam))
 			{

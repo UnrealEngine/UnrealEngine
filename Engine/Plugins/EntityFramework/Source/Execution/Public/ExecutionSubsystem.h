@@ -23,8 +23,8 @@ public:
 	UE_API ~UExecutionSubsystem();
 	
 	// USubsystem Interface
-	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection);
-	UE_API virtual void Deinitialize();
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//	
 

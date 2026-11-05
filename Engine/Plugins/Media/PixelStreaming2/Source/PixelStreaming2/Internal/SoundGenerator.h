@@ -23,16 +23,16 @@ namespace UE::PixelStreaming2
 		UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
 
 		// Returns the number of samples to render per callback
-		UE_API virtual int32 GetDesiredNumSamplesToRenderPerCallback() const;
+		UE_API virtual int32 GetDesiredNumSamplesToRenderPerCallback() const override;
 
 		// Optional. Called on audio generator thread right when the generator begins generating.
-		UE_API virtual void OnBeginGenerate();
+		UE_API virtual void OnBeginGenerate() override;
 
 		// Optional. Called on audio generator thread right when the generator ends generating.
-		UE_API virtual void OnEndGenerate();
+		UE_API virtual void OnEndGenerate() override;
 
 		// Optional. Can be overridden to end the sound when generating is finished.
-		UE_API virtual bool IsFinished() const;
+		UE_API virtual bool IsFinished() const override;
 
 		UE_API void AddAudio(const int16* AudioData, int SampleRate, size_t NumChannels, size_t NumFrames);
 

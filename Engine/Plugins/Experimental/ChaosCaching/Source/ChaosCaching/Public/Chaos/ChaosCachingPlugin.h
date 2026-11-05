@@ -15,8 +15,8 @@ DECLARE_LOG_CATEGORY_EXTERN(LogChaosCache, Verbose, All);
 class IChaosCachingPlugin : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	/**
 	 * Singleton-like access to this module's interface.  This is just for convenience!

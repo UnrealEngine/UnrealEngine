@@ -68,7 +68,7 @@ public:
     {
     }
 
-    virtual void Reset()
+    virtual void Reset() override
     {
         _Hasher.Reset();
         if (_Diagnostics.IsValid())

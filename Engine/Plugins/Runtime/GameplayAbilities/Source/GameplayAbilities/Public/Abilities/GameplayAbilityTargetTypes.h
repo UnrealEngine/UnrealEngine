@@ -578,7 +578,7 @@ struct FGameplayAbilityTargetData_SingleTargetHit : public FGameplayAbilityTarge
 		return HitResult.Location;
 	}
 
-	virtual void ReplaceHitWith(AActor* NewHitActor, const FHitResult* NewHitResult)
+	virtual void ReplaceHitWith(AActor* NewHitActor, const FHitResult* NewHitResult) override
 	{
 		bHitReplaced = true;
 

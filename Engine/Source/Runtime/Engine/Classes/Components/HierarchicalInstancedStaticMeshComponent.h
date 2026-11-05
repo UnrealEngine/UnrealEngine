@@ -339,7 +339,7 @@ public:
 	ENGINE_API virtual void ApplyComponentInstanceData(struct FInstancedStaticMeshComponentInstanceData* InstancedMeshData) override;
 	
 	// Number of instances in the render-side instance buffer
-	virtual int32 GetNumRenderInstances() const { return SortedInstances.Num(); }
+	virtual int32 GetNumRenderInstances() const override { return SortedInstances.Num(); }
 
 	/** Will apply current density scaling, if enabled **/
 	ENGINE_API void UpdateDensityScaling();

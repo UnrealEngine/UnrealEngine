@@ -215,13 +215,13 @@ public:
 
 
 	// IMeshVertexCommandChangeTarget implementation, allows a FVertexChange to be applied to the mesh
-	GEOMETRYFRAMEWORK_API void ApplyChange(const FMeshVertexChange* Change, bool bRevert);
+	GEOMETRYFRAMEWORK_API void ApplyChange(const FMeshVertexChange* Change, bool bRevert) override;
 
 	// IMeshCommandChangeTarget implementation, allows a FMeshChange to be applied to the mesh
-	GEOMETRYFRAMEWORK_API void ApplyChange(const FMeshChange* Change, bool bRevert);
+	GEOMETRYFRAMEWORK_API void ApplyChange(const FMeshChange* Change, bool bRevert) override;
 
 	// IMeshReplacementCommandChangeTarget implementation, allows a FMeshReplacementChange to be applied to the mesh
-	GEOMETRYFRAMEWORK_API void ApplyChange(const FMeshReplacementChange* Change, bool bRevert);
+	GEOMETRYFRAMEWORK_API void ApplyChange(const FMeshReplacementChange* Change, bool bRevert) override;
 
 
 	//

@@ -587,7 +587,7 @@ protected:
 	virtual TScriptInterface<IMovieSceneSequencePlayerObserver> GetObserver() override { return Observer; }
 
 	/*~ Begin UObject interface */
-	virtual bool IsSupportedForNetworking() const { return true; }
+	virtual bool IsSupportedForNetworking() const override { return true; }
 	MOVIESCENE_API virtual int32 GetFunctionCallspace(UFunction* Function, FFrame* Stack) override;
 	MOVIESCENE_API virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
 	MOVIESCENE_API virtual void PostNetReceive() override;

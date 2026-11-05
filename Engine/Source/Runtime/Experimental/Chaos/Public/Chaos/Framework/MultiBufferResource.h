@@ -77,7 +77,7 @@ namespace Chaos
 		virtual const ResourceType* GetProducerBuffer() const override { return Data_Producer; }
 		virtual const ResourceType* GetConsumerBuffer() const override { return Data_Consumer; }
 
-		void FlipProducer()
+		void FlipProducer() override
 		{
 			if (Data_Producer == &Data1)
 			{
@@ -270,7 +270,7 @@ namespace Chaos
 		 *
 		 * This function should only be called by the producer thread.
 		 */
-		virtual void FlipProducer()
+		virtual void FlipProducer() override
 		{
 			ProducerThreadBuffer->bValid = true; // In with the new...
 			ProducerThreadBuffer = Interchange.Exchange(ProducerThreadBuffer);

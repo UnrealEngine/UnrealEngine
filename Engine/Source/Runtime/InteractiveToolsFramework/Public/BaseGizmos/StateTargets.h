@@ -59,7 +59,7 @@ class UGizmoLambdaStateTarget : public UObject, public IGizmoStateTarget
 {
 	GENERATED_BODY()
 public:
-	virtual void BeginUpdate()
+	virtual void BeginUpdate() override
 	{
 		if (BeginUpdateFunction)
 		{
@@ -67,7 +67,7 @@ public:
 		}
 	}
 
-	virtual void EndUpdate()
+	virtual void EndUpdate() override
 	{
 		if (EndUpdateFunction)
 		{
@@ -75,7 +75,7 @@ public:
 		}
 	}
 	
-	virtual void CancelUpdate()
+	virtual void CancelUpdate() override
 	{
 		if (CancelUpdateFunction)
 		{
@@ -99,7 +99,7 @@ class UGizmoObjectModifyStateTarget : public UObject, public IGizmoStateTarget
 {
 	GENERATED_BODY()
 public:
-	virtual void BeginUpdate()
+	virtual void BeginUpdate() override
 	{
 		if (TransactionManager)
 		{
@@ -111,7 +111,7 @@ public:
 		}
 	}
 
-	virtual void EndUpdate()
+	virtual void EndUpdate() override
 	{
 		if (TransactionManager)
 		{
@@ -188,7 +188,7 @@ class UGizmoTransformChangeStateTarget : public UObject, public IGizmoStateTarge
 {
 	GENERATED_BODY()
 public:
-	virtual void BeginUpdate()
+	virtual void BeginUpdate() override
 	{
 		if (TargetComponent.IsValid())
 		{
@@ -211,7 +211,7 @@ public:
 		}
 	}
 
-	virtual void EndUpdate()
+	virtual void EndUpdate() override
 	{
 		if (TargetComponent.IsValid())
 		{

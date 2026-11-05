@@ -19,7 +19,7 @@ class IObjectTableRow : public ITableRow
 {
 public:
 	virtual UListViewBase* GetOwningListView() const = 0;
-	virtual UUserWidget* GetUserWidget() const = 0;
+	virtual UUserWidget* GetUserWidget() const override = 0;
 
 	static TSharedPtr<const IObjectTableRow> ObjectRowFromUserWidget(const UUserWidget* RowUserWidget)
 	{
@@ -131,12 +131,12 @@ public:
 		ObjectRowsByUserWidget.Remove(WidgetObject);
 	}
 
-	virtual UUserWidget* GetUserWidget() const
+	virtual UUserWidget* GetUserWidget() const override
 	{
 		return WidgetObject;
 	}
 
-	virtual UListViewBase* GetOwningListView() const
+	virtual UListViewBase* GetOwningListView() const override
 	{
 		if (OwnerListView.IsValid())
 		{

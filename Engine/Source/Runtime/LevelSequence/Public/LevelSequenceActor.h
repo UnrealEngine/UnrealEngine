@@ -296,7 +296,7 @@ protected:
 
 public:
 
-	const FWorldPartitionResolveData& GetWorldPartitionResolveData() const
+	const FWorldPartitionResolveData& GetWorldPartitionResolveData() const override
 	{
 		return WorldPartitionResolveData;
 	}

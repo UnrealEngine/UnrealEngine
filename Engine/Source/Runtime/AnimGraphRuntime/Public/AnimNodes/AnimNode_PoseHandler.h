@@ -28,8 +28,8 @@ public:
 	}
 
 	// FAnimNode_AssetPlayerBase interface
-	virtual float GetCurrentAssetTime() const { return 0.f; }
-	virtual float GetCurrentAssetLength() const { return 0.f; }
+	virtual float GetCurrentAssetTime() const override { return 0.f; }
+	virtual float GetCurrentAssetLength() const override { return 0.f; }
 	// End of FAnimNode_AssetPlayerBase interface
 
 	// FAnimNode_Base interface
@@ -40,9 +40,9 @@ public:
 	// End of FAnimNode_Base interface
 
 	// FAnimNode_AssetPlayerBase Interface
-	virtual float GetAccumulatedTime() const {return 0.f;}
-	virtual void SetAccumulatedTime(float NewTime) {}
-	virtual UAnimationAsset* GetAnimAsset() const {return PoseAsset;}
+	virtual float GetAccumulatedTime() const override {return 0.f;}
+	virtual void SetAccumulatedTime(float NewTime) override {}
+	virtual UAnimationAsset* GetAnimAsset() const override {return PoseAsset;}
 	// End of FAnimNode_AssetPlayerBase Interface
 
 #if WITH_EDITORONLY_DATA

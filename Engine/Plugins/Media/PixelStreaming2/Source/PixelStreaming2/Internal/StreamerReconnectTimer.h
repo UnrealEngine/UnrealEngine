@@ -29,7 +29,7 @@ namespace UE::PixelStreaming2
 		UE_API virtual void		Tick(float DeltaTime) override;
 		virtual bool		IsTickableInEditor() const override { return true; }
 		virtual bool		IsTickableWhenPaused() const override { return true; }
-		FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreaming2StreamerReconnectTimer, STATGROUP_Tickables); }
+		FORCEINLINE TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreaming2StreamerReconnectTimer, STATGROUP_Tickables); }
 		// End FTickableGameObject
 
 		DECLARE_EVENT(FStreamerReconnectTimer, FOnExceededMaxReconnectAttempts);

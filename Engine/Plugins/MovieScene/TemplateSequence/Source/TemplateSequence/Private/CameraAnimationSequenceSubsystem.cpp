@@ -31,12 +31,12 @@ struct FCameraAnimationInstantiationMutation : IMovieSceneEntityMutation
 	{
 		BuiltInComponents = FBuiltInComponentTypes::Get();
 	}
-	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const
+	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const override
 	{
 		// Create all output components and bind objects/components.
 		InOutEntityComponentTypes->Set(BuiltInComponents->BoundObject);
 	}
-	virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const
+	virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const override
 	{
 		const int32 Num = Allocation->Num();
 		FEntityAllocationWriteContext WriteContext = FEntityAllocationWriteContext::NewAllocation();

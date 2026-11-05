@@ -186,7 +186,7 @@ protected:
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 	// INetRootObjectFactoryExtension
-	UE_API virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const;
+	UE_API virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const override;
 
 	/**
 	 * AssetForEditor's path, never saved: rebuilt whenever AssetForEditor may have changed (SyncAssetPath). Replicated, since a

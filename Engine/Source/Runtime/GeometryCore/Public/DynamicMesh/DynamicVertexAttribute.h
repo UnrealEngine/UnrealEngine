@@ -113,7 +113,7 @@ public:
 		return ToFill;
 	}
 
-	void CompactInPlace(const FCompactMaps& CompactMaps)
+	void CompactInPlace(const FCompactMaps& CompactMaps) override
 	{
 		for (int VID = 0, NumVID = CompactMaps.NumVertexMappings(); VID < NumVID; VID++)
 		{

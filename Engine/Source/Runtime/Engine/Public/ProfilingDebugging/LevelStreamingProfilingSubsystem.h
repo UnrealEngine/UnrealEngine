@@ -61,7 +61,7 @@ public:
 
 protected:
 	// WorldSubsystem interface
-	ENGINE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const;
+	ENGINE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 	enum class ELevelState;
 	struct FLevelStats;

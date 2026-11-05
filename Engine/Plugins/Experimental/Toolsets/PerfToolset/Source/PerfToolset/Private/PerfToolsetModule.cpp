@@ -11,7 +11,7 @@
 
 class FPerfToolsetModule : public IModuleInterface
 {
-	void StartupModule()
+	void StartupModule() override
 	{
 		UToolsetRegistry::RegisterToolsetClass(UCsvProfilerToolset::StaticClass());
 #if STATS
@@ -23,7 +23,7 @@ class FPerfToolsetModule : public IModuleInterface
 		UToolsetRegistry::EnableCookedRuntimeSupport(TEXT("PerfToolset"));
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 #if WITH_PROFILEGPU
 		UToolsetRegistry::UnregisterToolsetClass(UGpuProfilerToolset::StaticClass());

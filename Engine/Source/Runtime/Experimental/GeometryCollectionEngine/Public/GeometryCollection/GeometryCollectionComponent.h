@@ -634,7 +634,7 @@ public:
 	
 	//~ Begin USceneComponent Interface.
 	GEOMETRYCOLLECTIONENGINE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual FBoxSphereBounds CalcLocalBounds() const { return ComponentSpaceBounds; }
+	virtual FBoxSphereBounds CalcLocalBounds() const override { return ComponentSpaceBounds; }
 
 	GEOMETRYCOLLECTIONENGINE_API virtual bool HasAnySockets() const override;
 	GEOMETRYCOLLECTIONENGINE_API virtual bool DoesSocketExist(FName InSocketName) const override;

@@ -46,7 +46,7 @@ public:
 	}
 
 
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn)
+	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override
 	{
 		if (ModifierID == ShiftModifier)
 		{

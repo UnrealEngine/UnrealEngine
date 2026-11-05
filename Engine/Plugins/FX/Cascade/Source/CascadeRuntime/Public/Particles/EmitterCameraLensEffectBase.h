@@ -71,7 +71,7 @@ public:
 	CASCADERUNTIME_API virtual bool ShouldTreatEmitterAsSame(TSubclassOf<AActor> OtherEmitter) const override;
 	CASCADERUNTIME_API virtual bool IsLooping() const override;
 
-	CASCADERUNTIME_API virtual void AdjustBaseFOV(float NewFOV);
+	CASCADERUNTIME_API virtual void AdjustBaseFOV(float NewFOV) override;
 
 	/** Tell the emitter what camera it is attached to. */
 	CASCADERUNTIME_API virtual void RegisterCamera(APlayerCameraManager* C) override;

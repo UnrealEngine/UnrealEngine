@@ -3362,7 +3362,7 @@ public:
 	/** Returns base time delta to use for a ServerMove, default calculation (no time discrepancy resolution) */
 	ENGINE_API float GetBaseServerMoveDeltaTime(float ClientTimeStamp, float ActorTimeDilation) const;
 
-	ENGINE_API virtual void Serialize(FArchive& Archive);
+	ENGINE_API virtual void Serialize(FArchive& Archive) override;
 
 };
 

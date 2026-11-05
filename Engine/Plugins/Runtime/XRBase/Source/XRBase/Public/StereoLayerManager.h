@@ -280,9 +280,9 @@ public:
 
 	virtual bool SupportsLayerState() override { return true; }
 
-	virtual void HideBackgroundLayer() { LayerState().bShowBackground = false; }
-	virtual void ShowBackgroundLayer() { LayerState().bShowBackground = true; }
-	virtual bool IsBackgroundLayerVisible() const { return LayerStack.Last().bShowBackground; }
+	virtual void HideBackgroundLayer() override { LayerState().bShowBackground = false; }
+	virtual void ShowBackgroundLayer() override { LayerState().bShowBackground = true; }
+	virtual bool IsBackgroundLayerVisible() const override { return LayerStack.Last().bShowBackground; }
 
 	// FGCObject interface ********************************************************************
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override

@@ -529,9 +529,9 @@ struct FSkinnedMeshComponentDescriptor : public FSkinnedMeshComponentDescriptorB
 
 	ENGINE_API UInstancedSkinnedMeshComponent* CreateComponent(UObject* Outer, FName Name = NAME_None, EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags) const;
 
-	ENGINE_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true);
+	ENGINE_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true) override;
 	ENGINE_API virtual uint32 ComputeHash() const;
-	ENGINE_API virtual void InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const;
+	ENGINE_API virtual void InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const override;
 
 	ENGINE_API void PostLoadFixup(UObject* Loader);
 
@@ -576,9 +576,9 @@ struct FSoftSkinnedMeshComponentDescriptor : public FSkinnedMeshComponentDescrip
 
 	ENGINE_API UInstancedSkinnedMeshComponent* CreateComponent(UObject* Outer, FName Name = NAME_None, EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags) const;
 
-	ENGINE_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true);
+	ENGINE_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true) override;
 	ENGINE_API virtual uint32 ComputeHash() const;
-	ENGINE_API virtual void InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const;
+	ENGINE_API virtual void InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const override;
 
 	ENGINE_API void PostLoadFixup(UObject* Loader);
 

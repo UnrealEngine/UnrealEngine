@@ -28,7 +28,7 @@
  */
 
 #define UE_FIELD_NOTIFICATION_OVERRIDE_GET_FIELD_NOTIFICATION_DESCRIPTOR() \
-	virtual const ::UE::FieldNotification::IClassDescriptor& GetFieldNotificationDescriptor() const \
+	virtual const ::UE::FieldNotification::IClassDescriptor& GetFieldNotificationDescriptor() const override \
 	{ \
  		return FFieldNotificationClassDescriptor::GetDescriptor(); \
  	}

@@ -193,7 +193,7 @@ public:
 	UE_API UContextualAnimSceneActorComponent(const FObjectInitializer& ObjectInitializer);
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-	UE_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const override;
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UE_API virtual void AddIKGoals_Implementation(TMap<FName, FIKRigGoal>& OutGoals) override;

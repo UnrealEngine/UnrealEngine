@@ -52,10 +52,10 @@ private:
 	virtual FString GetOverlayText() const override;
 
 	/** Dataflow elements non const accessor */
-	virtual IDataflowDebugDrawInterface::FDataflowElementsType& ModifyDataflowElements() { return DataflowElements; }
+	virtual IDataflowDebugDrawInterface::FDataflowElementsType& ModifyDataflowElements() override { return DataflowElements; }
 
 	/** Dataflow elements const accessor */
-	virtual const IDataflowDebugDrawInterface::FDataflowElementsType& GetDataflowElements() const { return DataflowElements; }
+	virtual const IDataflowDebugDrawInterface::FDataflowElementsType& GetDataflowElements() const override { return DataflowElements; }
 
 	/** Component displaying the primitives once submitted */
 	TWeakObjectPtr<UDataflowDebugDrawComponent> DebugDrawComponent;

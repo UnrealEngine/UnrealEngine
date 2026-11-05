@@ -419,7 +419,7 @@ public:
 	virtual bool SupportsMultiple() const override { return true; }
 	virtual bool SupportsBeingCollapsedAway() const override { return true; } 
 	virtual bool SupportsBlueprintBrushes() const override { return true; }
-	virtual FString GetDefaultName() const { return TEXT("Layer"); }
+	virtual FString GetDefaultName() const override { return TEXT("Layer"); }
 	// End ULandscapeEditLayerBase implementation
 
 protected:

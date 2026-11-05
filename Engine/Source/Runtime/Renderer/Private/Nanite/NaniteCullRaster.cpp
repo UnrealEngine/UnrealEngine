@@ -4084,14 +4084,14 @@ private:
 		int32 NumViews,
 		FSceneInstanceCullingQuery* SceneInstanceCullingQuery,
 		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws,
-		const FExplicitChunkDrawInfo* OptionalExplicitChunkDrawInfo );
+		const FExplicitChunkDrawInfo* OptionalExplicitChunkDrawInfo ) override;
 
 	virtual void	DrawGeometry(
 		FNaniteRasterPipelines& RasterPipelines,
 		const FNaniteVisibilityQuery* VisibilityQuery,
 		const FPackedViewArray& ViewArray,
 		FSceneInstanceCullingQuery* OptionalSceneInstanceCullingQuery,
-		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws );
+		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws ) override;
 
 	void CalculateClusterIndirectArgsBuffer();
 
@@ -4105,7 +4105,7 @@ private:
 
 	void			ExtractStats( const FBinningData& MainPassBinning, const FBinningData& PostPassBinning );
 	void			FeedbackStatus();
-	virtual void	ExtractResults( FRasterResults& RasterResults );
+	virtual void	ExtractResults( FRasterResults& RasterResults ) override;
 	
 	inline bool IsUsingVirtualShadowMap() const { return VirtualShadowMapArray != nullptr; }
 

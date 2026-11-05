@@ -776,8 +776,8 @@ public:
 	ENGINE_API virtual void GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const override;
 	ENGINE_API virtual UActorComponent* FindComponentByClass(const TSubclassOf<UActorComponent> ComponentClass) const override;
 	ENGINE_API virtual void TornOff() override;
-	ENGINE_API virtual void NotifyActorBeginOverlap(AActor* OtherActor);
-	ENGINE_API virtual void NotifyActorEndOverlap(AActor* OtherActor);
+	ENGINE_API virtual void NotifyActorBeginOverlap(AActor* OtherActor) override;
+	ENGINE_API virtual void NotifyActorEndOverlap(AActor* OtherActor) override;
 	//~ End AActor Interface
 
 	template<class T>

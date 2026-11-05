@@ -277,7 +277,7 @@ public:
 	ENGINE_API void GenerateStableInstanceRandomIDs(TArray<float>& OutRandomIDs) const;
 
 	//~ Begin USkinnedMeshComponent Interface
-	virtual const Nanite::FResources* GetNaniteResources() const;
+	virtual const Nanite::FResources* GetNaniteResources() const override;
 	virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = nullptr) override;
 #if WITH_EDITOR
 	/**

@@ -282,7 +282,7 @@ public:
 	ENGINE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif	
 
-	ENGINE_API virtual void Serialize(FArchive& Ar);
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual void PostLoad() override;

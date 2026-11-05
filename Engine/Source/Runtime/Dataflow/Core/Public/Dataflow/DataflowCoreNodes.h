@@ -21,7 +21,7 @@ struct FDataflowReRouteNode : public FDataflowNode
 
 public:
 	FDataflowReRouteNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 
 public:
@@ -38,7 +38,7 @@ struct FDataflowBranchNode : public FDataflowNode
 
 public:
 	FDataflowBranchNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic, DisplayName = "TrueValue"))
@@ -64,7 +64,7 @@ struct FDataflowSelectNode : public FDataflowNode
 
 public:
 	FDataflowSelectNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
 	UPROPERTY()
@@ -104,7 +104,7 @@ struct FDataflowPrintNode : public FDataflowNode
 
 public:
 	FDataflowPrintNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Value", DisplayName = "Value"))
@@ -123,7 +123,7 @@ struct FDataflowForceDependencyNode : public FDataflowNode
 
 public:
 	FDataflowForceDependencyNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 
 public:

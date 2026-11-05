@@ -509,7 +509,7 @@ private:
 	void BeginInitDynamicShadows(FRDGBuilder& GraphBuilder, FInitViewTaskDatas& TaskDatas, FInstanceCullingManager& InstanceCullingManager);
 	void FinishInitDynamicShadows(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData*& TaskData, FInstanceCullingManager& InstanceCullingManager);
 
-	void ComputeLightVisibility();
+	void ComputeLightVisibility() override;
 
 	/** Determines which primitives are visible for each view. */
 	void BeginInitViews(

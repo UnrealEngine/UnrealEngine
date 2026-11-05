@@ -21,9 +21,9 @@ public:
 
 	virtual ~FWorkspaceMenuStructureModule() = default;
 
-	virtual void StartupModule();
+	virtual void StartupModule() override;
 
-	virtual void ShutdownModule();
+	virtual void ShutdownModule() override;
 
 	/** @return The menu structure that is populated by tab spawners */
 	virtual const IWorkspaceMenuStructure& GetWorkspaceMenuStructure() const;

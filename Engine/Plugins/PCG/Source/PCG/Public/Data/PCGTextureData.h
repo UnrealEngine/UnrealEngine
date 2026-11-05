@@ -221,7 +221,7 @@ public:
 	//~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoTexture2D)
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
-	virtual bool IsCacheable() const { return Super::IsCacheable() && ResourceType != EPCGTextureResourceType::ExportedTexture; }
+	virtual bool IsCacheable() const override { return Super::IsCacheable() && ResourceType != EPCGTextureResourceType::ExportedTexture; }
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override { TextureHandle = nullptr; }
 	//~End UPCGData interface
 

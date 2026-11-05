@@ -212,7 +212,7 @@ public:
 	/**
 	 * Allow external code to read the internal mesh.
 	 */
-	GEOMETRYFRAMEWORK_API virtual void ProcessMesh(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)> ProcessFunc) const;
+	GEOMETRYFRAMEWORK_API virtual void ProcessMesh(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)> ProcessFunc) const override;
 
 	/**
 	 * Allow external code to to edit the internal mesh.
@@ -853,7 +853,7 @@ protected:
 	 * This is called to tell our RenderProxy about modifications to the material set.
 	 * We need to pass this on for things like material validation in the Editor.
 	 */
-	GEOMETRYFRAMEWORK_API virtual void NotifyMaterialSetUpdated();
+	GEOMETRYFRAMEWORK_API virtual void NotifyMaterialSetUpdated() override;
 
 	/**
 	 * If the render proxy is invalidated (eg by MarkRenderStateDirty()), it will be destroyed at the end of

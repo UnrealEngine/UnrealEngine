@@ -38,7 +38,7 @@ class event_subscription : public UObject VINTERFACES(verse::Icancelable)
 public:
 
 	UFUNCTION(Verse = (verse_callable, override))
-	UE_API void Cancel();
+	UE_API void Cancel() override;
 
 	UE_API bool IsValid() const;
 
@@ -83,7 +83,7 @@ public:
 	}
 
 	UFUNCTION(Verse = (verse_callable, override, no_rollback))
-	UE_API virtual void Signal(FVerseValue const& Val);
+	UE_API virtual void Signal(FVerseValue const& Val) override;
 
 	// You may need to add 'verse = (name = "Subscribe(:t->void)")' if the verse name needs 'where' for a template type
 	UFUNCTION(Verse = (verse_callable, override, name = "Subscribe(:t->void)"))

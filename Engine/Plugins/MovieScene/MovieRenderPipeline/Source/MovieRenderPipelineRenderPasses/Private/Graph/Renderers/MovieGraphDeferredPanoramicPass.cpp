@@ -58,7 +58,7 @@ namespace UE::MovieGraph::Rendering
 			check(0);
 			return MovieGraphDummyOutputFrame;
 		}
-		virtual void OnCompleteRenderPassDataAvailable_AnyThread(TUniquePtr<FImagePixelData>&& InData)
+		virtual void OnCompleteRenderPassDataAvailable_AnyThread(TUniquePtr<FImagePixelData>&& InData) override
 		{
 
 			// Copy the payload at the start, because it will get destroyed when the pixel data is moved to a task, which then
@@ -198,12 +198,12 @@ namespace UE::MovieGraph::Rendering
 			// Not implemented
 			check(0);
 		}
-		virtual int32 GetNumOutstandingFrames() const
+		virtual int32 GetNumOutstandingFrames() const override
 		{
 			// Not implemented (this function isn't called anywhere right now)
 			return 0;
 		}
-		virtual TQueue<FMovieGraphOutputMergerFrame>& GetFinishedFrames()
+		virtual TQueue<FMovieGraphOutputMergerFrame>& GetFinishedFrames() override
 		{
 			// Not implemented
 			check(0);

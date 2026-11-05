@@ -1019,7 +1019,7 @@ public:
 	/**
 	 * Get the referenced FXSystem asset.
 	*/
-	virtual UFXSystemAsset* GetFXSystemAsset() const { return Template; };
+	virtual UFXSystemAsset* GetFXSystemAsset() const override { return Template; };
 
 	/** 
 	 *	Set a named material instance parameter on this ParticleSystemComponent. 

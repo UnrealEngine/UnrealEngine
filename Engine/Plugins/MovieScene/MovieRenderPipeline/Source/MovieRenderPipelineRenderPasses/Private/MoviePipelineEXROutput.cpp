@@ -62,7 +62,7 @@ public:
 	}
 
 	// InN must be 32bit to match the abstract interface.
-	virtual void write(const char c[/*n*/], int32 InN)
+	virtual void write(const char c[/*n*/], int32 InN) override
 	{
 		int64 SrcN = (int64)InN;
 		int64 DestPost = Pos + SrcN;

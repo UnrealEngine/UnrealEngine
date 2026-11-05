@@ -45,7 +45,7 @@ public:
 #if !NO_LOGGING
 	PCG_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
 #endif // !NO_LOGGING
-	virtual bool IsCacheable() const { return Super::IsCacheable() && ResourceType != EPCGTextureResourceType::ExportedTexture; }
+	virtual bool IsCacheable() const override { return Super::IsCacheable() && ResourceType != EPCGTextureResourceType::ExportedTexture; }
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override { TextureHandle = nullptr; }
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	//~End UPCGData interface
@@ -74,7 +74,7 @@ public:
 	virtual EPCGTextureResourceType GetResourceType() const override { return ResourceType; }
 	FIntPoint GetResolution() const override { return Resolution; }
 	virtual uint16 GetArraySize() const override { return ArraySize; }
-	EPCGTextureFilter GetFilter() const { return Filter; }
+	EPCGTextureFilter GetFilter() const override { return Filter; }
 
 protected:
 	PCG_API bool InitializeInternal(const FPCGTexture2DArrayDataInitParams& InParams);

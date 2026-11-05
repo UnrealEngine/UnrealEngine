@@ -190,7 +190,7 @@ public:
 	LOCALFILENETWORKREPLAYSTREAMING_API int64 Tell() const;
 	LOCALFILENETWORKREPLAYSTREAMING_API int64 TotalSize() const;
 
-	void Reset()
+	void Reset() override
 	{
 		Buffer.Reset();
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS

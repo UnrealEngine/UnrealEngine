@@ -656,7 +656,7 @@ public:
 	bool IsCompiling() const override { return AsyncTask != nullptr || LockedProperties.load(std::memory_order_relaxed) != 0; }
 	ENGINE_API bool HasAnyDependenciesCompiling() const;
 #else
-	inline bool IsCompiling() const { return false; }
+	inline bool IsCompiling() const override { return false; }
 	bool HasAnyDependenciesCompiling() const { return false; }
 #endif
 	

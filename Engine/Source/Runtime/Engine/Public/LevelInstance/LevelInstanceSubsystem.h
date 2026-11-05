@@ -66,7 +66,7 @@ public:
 		
 	//~ Begin USubsystem Interface.
 	ENGINE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	ENGINE_API virtual void Deinitialize();
+	ENGINE_API virtual void Deinitialize() override;
 	ENGINE_API virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
 	//~ End USubsystem Interface.
 	

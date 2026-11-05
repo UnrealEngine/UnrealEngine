@@ -135,12 +135,12 @@ namespace Chaos
 			return TUniquePtr<ISpatialAccelerationCollection<FAccelerationStructureHandle, FReal, 3>>(Collection);
 		}
 
-		virtual uint8 GetActiveBucketsMask() const
+		virtual uint8 GetActiveBucketsMask() const override
 		{
 			return BroadPhaseConfig.BroadphaseType >= FBroadPhaseConfig::TreeAndGrid ? 3 : 1;
 		}
 
-		virtual bool IsBucketTimeSliced(uint16 BucketIdx) const
+		virtual bool IsBucketTimeSliced(uint16 BucketIdx) const override
 		{
 			// TODO: Unduplicate switch statement here with CreateAccelerationPerBucket_Threaded and refactor so that bucket index mapping is better.
 			switch (BucketIdx)

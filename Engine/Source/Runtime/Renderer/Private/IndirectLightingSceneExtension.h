@@ -192,8 +192,8 @@ public:
 	FIndirectLightingCache(EShaderPlatform InShaderPlatform);
 
 	// FRenderResource interface
-	virtual void InitRHI(FRHICommandListBase& RHICmdList);
-	virtual void ReleaseRHI();
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	virtual void ReleaseRHI() override;
 
 	/** Allocates a block in the volume texture atlas for a primitive. */
 	FIndirectLightingCacheAllocation* AllocatePrimitive(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bUnbuiltPreview);

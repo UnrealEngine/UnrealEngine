@@ -34,21 +34,21 @@ public:
 
 	// FStaticLightingMesh interface.
 
-	virtual void GetTriangle(int32 TriangleIndex,FStaticLightingVertex& OutV0,FStaticLightingVertex& OutV1,FStaticLightingVertex& OutV2) const;
+	virtual void GetTriangle(int32 TriangleIndex,FStaticLightingVertex& OutV0,FStaticLightingVertex& OutV1,FStaticLightingVertex& OutV2) const override;
 
-	virtual void GetTriangleIndices(int32 TriangleIndex,int32& OutI0,int32& OutI1,int32& OutI2) const;
+	virtual void GetTriangleIndices(int32 TriangleIndex,int32& OutI0,int32& OutI1,int32& OutI2) const override;
 
-	virtual bool ShouldCastShadow(ULightComponent* Light,const FStaticLightingMapping* Receiver) const;
+	virtual bool ShouldCastShadow(ULightComponent* Light,const FStaticLightingMapping* Receiver) const override;
 
 	/** @return		true if the specified triangle casts a shadow. */
-	virtual bool IsTriangleCastingShadow(uint32 TriangleIndex) const;
+	virtual bool IsTriangleCastingShadow(uint32 TriangleIndex) const override;
 
 	/** @return		true if the mesh wants to control shadow casting per element rather than per mesh. */
-	virtual bool IsControllingShadowPerElement() const;
+	virtual bool IsControllingShadowPerElement() const override;
 
-	virtual bool IsUniformShadowCaster() const;
+	virtual bool IsUniformShadowCaster() const override;
 
-	virtual FLightRayIntersection IntersectLightRay(const FVector& Start,const FVector& End,bool bFindNearestIntersection) const;
+	virtual FLightRayIntersection IntersectLightRay(const FVector& Start,const FVector& End,bool bFindNearestIntersection) const override;
 
 	virtual bool IsInstancedMesh() const override { return false; }
 

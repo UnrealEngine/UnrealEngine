@@ -820,7 +820,7 @@ public:
 		}
 	}
 
-	virtual void SetTemporalUpscaler(const UE::Renderer::Private::ITemporalUpscaler* InTemporalUpscaler)
+	virtual void SetTemporalUpscaler(const UE::Renderer::Private::ITemporalUpscaler* InTemporalUpscaler) override
 	{
 		Proxy->Heuristic.SetTemporalUpscaler(InTemporalUpscaler);
 	}

@@ -805,7 +805,7 @@ public:
 
 	virtual ~UOperatorField() = default;
 
-	FIELDSYSTEMENGINE_API virtual FFieldNodeBase::EFieldType Type() const;
+	FIELDSYSTEMENGINE_API virtual FFieldNodeBase::EFieldType Type() const override;
 	virtual bool ResultsExpector() const override { return true; }
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;

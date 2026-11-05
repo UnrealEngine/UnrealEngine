@@ -92,7 +92,7 @@ public:
 	//~ End IMotoSynthEngine
 
 	//~ Begin FSoundGenerator 
-	virtual int32 GetDesiredNumSamplesToRenderPerCallback() const { return 256; }
+	virtual int32 GetDesiredNumSamplesToRenderPerCallback() const override { return 256; }
 	UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
 	//~ End FSoundGenerator
 

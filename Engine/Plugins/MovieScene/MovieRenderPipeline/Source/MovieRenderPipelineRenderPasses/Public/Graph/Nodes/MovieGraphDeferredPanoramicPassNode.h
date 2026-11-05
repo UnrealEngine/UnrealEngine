@@ -37,8 +37,8 @@ public:
 	UE_API virtual bool GetAllowOCIO() const override;
 	virtual bool GetOverrideAntiAliasing() const override { return bOverride_AntiAliasingMethod; }
 	UE_API virtual EAntiAliasingMethod GetAntiAliasingMethod() const override;
-	virtual bool GetEnableHistoryPerTile() const { return bAllocateHistoryPerPane; }
-	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const;
+	virtual bool GetEnableHistoryPerTile() const override { return bAllocateHistoryPerPane; }
+	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
 	UE_API virtual void PreLayerRender(
 		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
 		const FMovieGraphTraversalContext& InFrameTraversalContext,

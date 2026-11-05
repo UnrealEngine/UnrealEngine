@@ -346,9 +346,9 @@ public:
 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetParameter(float NewValue) override;
 
-	INTERACTIVETOOLSFRAMEWORK_API virtual void BeginModify();
+	INTERACTIVETOOLSFRAMEWORK_API virtual void BeginModify() override;
 	
-	INTERACTIVETOOLSFRAMEWORK_API virtual void EndModify();
+	INTERACTIVETOOLSFRAMEWORK_API virtual void EndModify() override;
 
 
 public:

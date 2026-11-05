@@ -194,7 +194,7 @@ namespace Chaos
 		/**
 		 * Register the delegate function that will handle the events on the game thread
 		 */
-		virtual void RegisterHandler(const FEventHandlerPtr& Handler)
+		virtual void RegisterHandler(const FEventHandlerPtr& Handler) override
 		{
 			check(IsInGameThread());
 
@@ -231,7 +231,7 @@ namespace Chaos
 		/**
 		 * Unregister the delegate function that handles the events on the game thread
 		 */
-		virtual void UnregisterHandler(const void* InHandler)
+		virtual void UnregisterHandler(const void* InHandler) override
 		{
 			check(IsInGameThread());
 
@@ -272,7 +272,7 @@ namespace Chaos
 		/*
 		 * Inject data from the physics solver into the producer side of the buffer
 		 */
-		virtual void InjectProducerData(const FPBDRigidsSolver* Solver, bool bResetData)
+		virtual void InjectProducerData(const FPBDRigidsSolver* Solver, bool bResetData) override
 		{
 			InjectedFunction(Solver, *EventBuffer->AccessProducerBuffer(), bResetData);
 		}
@@ -291,7 +291,7 @@ namespace Chaos
 		/**
 		 * Flips the buffer if the buffer type is double or triple
 		 */
-		virtual void FlipBufferIfRequired()
+		virtual void FlipBufferIfRequired() override
 		{
 			EventBuffer->FlipProducer();
 		}
@@ -299,7 +299,7 @@ namespace Chaos
 		/**
 		 * Reset the consumer buffer, can be used just before flipping buffers to start with a clean buffer
 		 */
-		virtual void ResetConsumerBuffer()
+		virtual void ResetConsumerBuffer() override
 		{
 			EventBuffer->GetConsumerBufferMutable()->Reset();
 		}
@@ -307,7 +307,7 @@ namespace Chaos
 		/**
 		 * Dispatch events to the registered handlers
 		 */
-		virtual void DispatchConsumerData()
+		virtual void DispatchConsumerData() override
 		{
 			check(IsInGameThread());
 

@@ -67,7 +67,7 @@ public:
 	virtual bool OnAddRuntimeCandidateImage(UARSessionConfig* Config, UTexture2D* CandidateTexture, FString FriendlyName, float PhysicalWidth) override { return false; }
 	virtual TArray<FVector> OnGetPointCloud() const override { return TArray<FVector>(); }
 	virtual TArray<UARPin*> OnGetAllPins() const override { return TArray<UARPin*>(); }
-	virtual UARPin* OnPinComponent(USceneComponent* ComponentToPin, const FTransform& PinToWorldTransform, UARTrackedGeometry* TrackedGeometry = nullptr, const FName DebugName = NAME_None) { return nullptr; }
+	virtual UARPin* OnPinComponent(USceneComponent* ComponentToPin, const FTransform& PinToWorldTransform, UARTrackedGeometry* TrackedGeometry = nullptr, const FName DebugName = NAME_None) override { return nullptr; }
 	virtual void OnRemovePin(UARPin* PinToRemove) override {}
 	virtual UARPin* FindARPinByComponent(const USceneComponent* Component) const override { return nullptr; }
 	virtual bool OnPinComponentToARPin(USceneComponent* ComponentToPin, UARPin* Pin) override { return true; }

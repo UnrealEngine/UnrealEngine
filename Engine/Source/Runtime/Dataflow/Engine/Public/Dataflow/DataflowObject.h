@@ -128,7 +128,7 @@ public:
 	UE_DEPRECATED(5.1, "Use Blueprint library version of the function")
 	DATAFLOWENGINE_API void EvaluateTerminalNodeByName(FName NodeName, UObject* Asset);
 
-	virtual bool IsEditorOnly() const { return true; }
+	virtual bool IsEditorOnly() const override { return true; }
 
 	/** Simulation tag to use in the node registry */
 	static DATAFLOWENGINE_API const FString SimulationTag;
@@ -189,7 +189,7 @@ public:
 	DATAFLOWENGINE_API virtual void PostLoad() override;
 	/** End UObject Interface */
 
-	DATAFLOWENGINE_API void Serialize(FArchive& Ar);
+	DATAFLOWENGINE_API void Serialize(FArchive& Ar) override;
 
 	/** Accessors for internal geometry collection */
 	TSharedPtr<const UE::Dataflow::FGraph, ESPMode::ThreadSafe> GetDataflow() const { return Dataflow; }

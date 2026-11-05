@@ -38,7 +38,7 @@ private:
 	virtual bool CanRemovePin() const override;
 	virtual TArray<UE::Dataflow::FPin> GetPinsToRemove() const override;
 	virtual void OnPinRemoved(const UE::Dataflow::FPin& Pin) override;
-	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	UE::Dataflow::TConnectionReference<FDataflowSamplerTypes> GetConnectionReference(int32 Index) const;
 
 	static constexpr int32 NumRequiredDataflowInputs = 0;

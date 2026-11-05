@@ -63,7 +63,7 @@ namespace Chaos
 
 		virtual const FAABB3 BoundingBox() const override { return LocalBoundingBox; }
 
-		FReal PhiWithNormal(const FVec3& x, FVec3& OutNormal) const
+		FReal PhiWithNormal(const FVec3& x, FVec3& OutNormal) const override
 		{
 			const FVec3f OriginToX = x - Origin;
 			const FRealSingle DistanceAlongMajorAxis = FMath::Clamp(FVec3f::DotProduct(OriginToX, MajorAxis), -HalfLength, HalfLength);

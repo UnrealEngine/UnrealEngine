@@ -539,7 +539,7 @@ public:
 	UE_API UMassTestProcessorBase();
 	FMassProcessorExecutionOrder& GetMutableExecutionOrder() { return ExecutionOrder; }
 	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
-	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const { return false; }
+	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const override { return false; }
 	/** 
 	 * Leaving the implementation empty since it's up to the child classes and specific use-cases
 	 * to determine the actual requirements for EntityQuery.

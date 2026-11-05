@@ -39,9 +39,9 @@ public:
 	MOVIESCENETRACKS_API void SortSections();
 
 	// UMovieSceneSubTrack interface
-	virtual UMovieSceneSubSection* AddSequence(UMovieSceneSequence* Sequence, FFrameNumber StartTime, int32 Duration) { return AddSequenceOnRow(Sequence, StartTime, Duration, INDEX_NONE); }
+	virtual UMovieSceneSubSection* AddSequence(UMovieSceneSequence* Sequence, FFrameNumber StartTime, int32 Duration) override { return AddSequenceOnRow(Sequence, StartTime, Duration, INDEX_NONE); }
 
-	MOVIESCENETRACKS_API virtual UMovieSceneSubSection* AddSequenceOnRow(UMovieSceneSequence* Sequence, FFrameNumber StartTime, int32 Duration, int32 RowIndex);
+	MOVIESCENETRACKS_API virtual UMovieSceneSubSection* AddSequenceOnRow(UMovieSceneSequence* Sequence, FFrameNumber StartTime, int32 Duration, int32 RowIndex) override;
 	
 	// UMovieSceneTrack interface
 	MOVIESCENETRACKS_API virtual void AddSection(UMovieSceneSection& Section) override;

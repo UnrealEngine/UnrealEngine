@@ -31,7 +31,7 @@ public:
 	UE_API virtual void EndAction();
 
 	/** This should be called prior to broadcasting delegates back into the event graph, this ensures the action and ability system component are still valid */
-	UE_API virtual bool ShouldBroadcastDelegates() const;
+	UE_API virtual bool ShouldBroadcastDelegates() const override;
 
 	/** Returns the ability system component this action is bound to */
 	UE_API virtual UAbilitySystemComponent* GetAbilitySystemComponent() const;

@@ -160,7 +160,7 @@ struct FGlobalUITags : public FGameplayTagNativeAdder
 	FUIActionTag UIAction_NextTab;
 	FUIActionTag UIAction_Confirm;
 
-	void AddTags()
+	void AddTags() override
 	{
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
 

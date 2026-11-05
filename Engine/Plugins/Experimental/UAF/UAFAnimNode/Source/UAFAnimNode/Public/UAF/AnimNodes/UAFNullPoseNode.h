@@ -18,7 +18,7 @@ namespace UE::UAF
 	public:
 		UE_API explicit FUAFNullPoseNode(FUAFAnimGraphUpdateContext& Context);
 
-		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
+		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override
 		{
 			return nullptr;
 		}

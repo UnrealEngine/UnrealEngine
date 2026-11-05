@@ -177,7 +177,7 @@ protected:
 	virtual bool CanCreateDestructionInfo() const override;
 
 	/** Returns true if the class is derived from Actor and its CDO has set bReplicates. */
-	virtual bool IsClassReplicatedByDefault(const UClass* Class) const;
+	virtual bool IsClassReplicatedByDefault(const UClass* Class) const override;
 
 	[[nodiscard]] virtual FString PrintConnectionInfo(uint32 ConnectionId) const override;
 

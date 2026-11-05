@@ -56,7 +56,7 @@ namespace Chaos
 		void SetEnabledDuringResim(bool bEnabled) { bEnabledDuringResim = bEnabled; }
 
 		virtual void SetEnabled(bool InEnabled) override { bDisabled = !InEnabled; }
-		virtual bool IsEnabled() const { return !bDisabled; }
+		virtual bool IsEnabled() const override { return !bDisabled; }
 
 		/// Settings is only modifiable on the game thread via FCharacterGroundConstraint
 		/// but Data can be modified on the physics thread and is synced with the game thread

@@ -58,9 +58,9 @@ public:
 	 */
 	inline bool CheckPlatformFeatureLevel(FStaticShaderPlatform InShaderPlatform, ERHIFeatureLevel::Type InFeatureLevel) { return ShaderPlatform == InShaderPlatform && InFeatureLevel == FeatureLevel; }
 
-	virtual FInstanceDataUpdateTaskInfo *GetUpdateTaskInfo() { return &InstanceDataUpdateTaskInfo; }
+	virtual FInstanceDataUpdateTaskInfo *GetUpdateTaskInfo() override { return &InstanceDataUpdateTaskInfo; }
 
-	ENGINE_API void DebugDrawInstanceChanges(FPrimitiveDrawInterface* DebugPDI, ESceneDepthPriorityGroup SceneDepthPriorityGroup);
+	ENGINE_API void DebugDrawInstanceChanges(FPrimitiveDrawInterface* DebugPDI, ESceneDepthPriorityGroup SceneDepthPriorityGroup) override;
 
 	ENGINE_API static FVector3f GetLocalBoundsPadExtent(const FRenderTransform& LocalToWorld, float PadAmount);
 

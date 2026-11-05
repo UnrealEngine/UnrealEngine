@@ -101,7 +101,7 @@ namespace Chaos
 
 		virtual const FAABB3 BoundingBox() const override { return MLocalBoundingBox; }
 
-		FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const
+		FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const override
 		{
 			const FVec3f Xf(x);
 			const FVec3f& Normal1 = MPlane1.Normal();

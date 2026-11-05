@@ -38,7 +38,7 @@ public:
 	ENGINE_API virtual bool AffectsBounds(const FBoxSphereBounds& Bounds) const override;
 	ENGINE_API virtual bool GetScissorRect(FIntRect& ScissorRect, const FSceneView& View, const FIntRect& ViewRect) const override;
 	ENGINE_API virtual bool SetScissorRect(FRHICommandList& RHICmdList, const FSceneView& View, const FIntRect& ViewRect, FIntRect* OutScissorRect = nullptr) const override;
-	ENGINE_API virtual FSphere GetBoundingSphere() const;
+	ENGINE_API virtual FSphere GetBoundingSphere() const override;
 	ENGINE_API virtual float GetEffectiveScreenRadius(const FViewMatrices& ShadowViewMatrices, const FIntPoint& CameraViewRectSize) const override;
 	ENGINE_API virtual bool GetPerObjectProjectedShadowInitializer(const FBoxSphereBounds& SubjectBounds, class FPerObjectProjectedShadowInitializer& OutInitializer) const override;
 	ENGINE_API virtual bool IsLocalLight() const override;

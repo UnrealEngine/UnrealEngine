@@ -374,7 +374,7 @@ public:
 		}
 	}
 
-	virtual void ReserveMemoryForMeshes(int32 MeshNum)
+	virtual void ReserveMemoryForMeshes(int32 MeshNum) override
 	{
 		Entry.Relevances.Reserve(Entry.Relevances.Num() + MeshNum);
 		Entry.Meshes.Reserve(Entry.Meshes.Num() + MeshNum);

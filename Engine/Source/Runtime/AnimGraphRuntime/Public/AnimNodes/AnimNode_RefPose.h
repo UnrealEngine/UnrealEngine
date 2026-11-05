@@ -48,5 +48,5 @@ struct FAnimNode_MeshSpaceRefPose : public FAnimNode_Base
 public:	
 	FAnimNode_MeshSpaceRefPose() = default;
 
-	ANIMGRAPHRUNTIME_API virtual void EvaluateComponentSpace_AnyThread(FComponentSpacePoseContext& Output);
+	ANIMGRAPHRUNTIME_API virtual void EvaluateComponentSpace_AnyThread(FComponentSpacePoseContext& Output) override;
 };

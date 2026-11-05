@@ -80,7 +80,7 @@ namespace Chaos
 			bool InIsSingleThreaded = false);
 		CHAOS_API ~FPBDRigidsEvolutionGBF();
 
-		virtual void SetName(const FString& InName)
+		virtual void SetName(const FString& InName) override
 		{ 
 			FPBDRigidsEvolutionBase::SetName(InName);
 			CollisionConstraints.SetName(EvolutionName);

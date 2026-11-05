@@ -147,10 +147,10 @@ public:
 	ENGINE_API virtual void AddGameLayer(TSharedRef<SWidget> ViewportContent, int32 ZOrder) override;
 	ENGINE_API virtual void RemoveGameLayer(TSharedRef<SWidget> ViewportContent) override;
 
-	ENGINE_API virtual void SetDefaultWindowTitleBarHeight(float Height);
-	ENGINE_API virtual void SetWindowTitleBarState(const TSharedPtr<SWidget>& TitleBarContent, EWindowTitleBarMode Mode, bool bTitleBarDragEnabled, bool bWindowButtonsVisible, bool bTitleBarVisible);
-	ENGINE_API virtual void RestorePreviousWindowTitleBarState();
-	ENGINE_API virtual void SetWindowTitleBarVisibility(bool bIsVisible);
+	ENGINE_API virtual void SetDefaultWindowTitleBarHeight(float Height) override;
+	ENGINE_API virtual void SetWindowTitleBarState(const TSharedPtr<SWidget>& TitleBarContent, EWindowTitleBarMode Mode, bool bTitleBarDragEnabled, bool bWindowButtonsVisible, bool bTitleBarVisible) override;
+	ENGINE_API virtual void RestorePreviousWindowTitleBarState() override;
+	ENGINE_API virtual void SetWindowTitleBarVisibility(bool bIsVisible) override;
 	ENGINE_API virtual TSharedRef<SWidget> AsWidget() override;
 	// End IGameLayerManager
 

@@ -67,7 +67,7 @@ public:
 	}
 
 	/** return the stat id to use for this tickable **/
-	virtual TStatId GetStatId() const
+	virtual TStatId GetStatId() const override
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FPinDeletionQueue, STATGROUP_Tickables);
 	}

@@ -1272,7 +1272,7 @@ public:
 			});
 	}
 
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		UniformSphereSamplesBuffer.Release();
 	}

@@ -213,7 +213,7 @@ namespace UE::Dataflow
 
 		inline const T& GetData(const IContextCacheStore& Context, const FProperty* PropertyIn, const T& Default) const;
 
-		virtual const void* GetUntypedData(const IContextCacheStore& Context, const FProperty* PropertyIn) const
+		virtual const void* GetUntypedData(const IContextCacheStore& Context, const FProperty* PropertyIn) const override
 		{
 			return &Data;
 		}
@@ -345,7 +345,7 @@ namespace UE::Dataflow
 
 		virtual TUniquePtr<FContextCacheElementBase> AppendArrayElements(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override;
 
-		virtual FConstStructView GetConstStructView(const IContextCacheStore& Context) const;
+		virtual FConstStructView GetConstStructView(const IContextCacheStore& Context) const override;
 
 		virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
 
@@ -604,7 +604,7 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API virtual TUniquePtr<FContextCacheElementBase> AppendArrayElements(const TArray<const FContextCacheElementBase*>& DereferencedElements, const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override;
 
 		// Get the matching const struct view if available, otherwise return an invalid one 
-		DATAFLOWCORE_API virtual FConstStructView GetConstStructView(const IContextCacheStore& Context) const;
+		DATAFLOWCORE_API virtual FConstStructView GetConstStructView(const IContextCacheStore& Context) const override;
 
 		DATAFLOWCORE_API virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
 

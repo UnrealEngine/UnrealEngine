@@ -23,7 +23,7 @@ namespace UE::MovieGraph::Rendering
 		UE_API virtual TSharedRef<::MoviePipeline::IMoviePipelineAccumulationArgs> GetOrCreateAccumulator(TObjectPtr<UMovieGraphDefaultRenderer> InGraphRenderer, const UE::MovieGraph::FMovieGraphSampleState& InSampleState) const override;
 		UE_API virtual FAccumulatorSampleFunc GetAccumulateSampleFunction() const override;
 		UE_API virtual void GatherOutputPasses(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
-		UE_API virtual FName GetBranchName() const;
+		UE_API virtual FName GetBranchName() const override;
 		UE_API virtual FString GetCameraName() const override;
 		UE_API virtual int32 GetRenderCameraIndex() const override;
 		// ~FMovieGraphImagePassBase Interface
@@ -33,7 +33,7 @@ namespace UE::MovieGraph::Rendering
 		// ~FMovieGraphDeferredPass Interface
 
 	protected:
-		UE_API virtual bool ShouldDiscardOutput(const TSharedRef<FSceneViewFamilyContext>& InFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const;
+		UE_API virtual bool ShouldDiscardOutput(const TSharedRef<FSceneViewFamilyContext>& InFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const override;
 		UE_API virtual FSceneViewStateInterface* GetSceneViewState(UMovieGraphDeferredPanoramicNode* ParentNodeThisFrame, int32_t PaneX, int32_t PaneY, UWorld* InWorld);
 
 		UE_DEPRECATED(6.0, "GetSceneViewState now also requires a UWorld.")

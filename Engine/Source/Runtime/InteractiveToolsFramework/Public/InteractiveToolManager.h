@@ -253,10 +253,10 @@ public:
 	 * Request that the Context open a Transaction, whatever that means to the current Context
 	 * @param Description text description of this transaction (this is the string that appears on undo/redo in the UE Editor)
 	 */
-	INTERACTIVETOOLSFRAMEWORK_API virtual void BeginUndoTransaction(const FText& Description);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void BeginUndoTransaction(const FText& Description) override;
 
 	/** Request that the Context close and commit the open Transaction */
-	INTERACTIVETOOLSFRAMEWORK_API virtual void EndUndoTransaction();
+	INTERACTIVETOOLSFRAMEWORK_API virtual void EndUndoTransaction() override;
 
 	/** Request that the Context cancel and revert the open Transaction */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void CancelUndoTransaction() override;
@@ -267,7 +267,7 @@ public:
 	 * @param Change the change object that the Context should insert into the transaction history
 	 * @param Description text description of this change (this is the string that appears on undo/redo in the UE Editor)
 	 */
-	INTERACTIVETOOLSFRAMEWORK_API virtual void EmitObjectChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description );
+	INTERACTIVETOOLSFRAMEWORK_API virtual void EmitObjectChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description ) override;
 
 
 	/**

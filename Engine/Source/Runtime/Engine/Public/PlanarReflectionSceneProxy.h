@@ -26,7 +26,7 @@ public:
 		Size(InSize)
 	{}
 
-	virtual void InitRHI(FRHICommandListBase& RHICmdList)
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer
@@ -49,20 +49,20 @@ public:
 		RenderTargetTextureRHI = TextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 
-	virtual FIntPoint GetSizeXY() const { return Size; }
+	virtual FIntPoint GetSizeXY() const override { return Size; }
 
 	/** Returns the width of the texture in pixels. */
-	virtual uint32 GetSizeX() const
+	virtual uint32 GetSizeX() const override
 	{
 		return Size.X;
 	}
 	/** Returns the height of the texture in pixels. */
-	virtual uint32 GetSizeY() const
+	virtual uint32 GetSizeY() const override
 	{
 		return Size.Y;
 	}
 
-	virtual float GetDisplayGamma() const { return 1.0f; }
+	virtual float GetDisplayGamma() const override { return 1.0f; }
 
 	virtual FString GetFriendlyName() const override { return TEXT("FPlanarReflectionRenderTarget"); }
 

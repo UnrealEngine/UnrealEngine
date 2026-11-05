@@ -272,7 +272,7 @@ class FMaterialsSceneExtension::FUpdater : public ISceneExtensionUpdater
 
 public:
 	FUpdater(FMaterialsSceneExtension& InSceneData);
-	virtual void End();
+	virtual void End() override;
 	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 	virtual void PostStaticMeshUpdate(FRDGBuilder& GraphBuilder) override;

@@ -59,7 +59,7 @@ struct FMovieSceneKeyTimeStruct : public FMovieSceneKeyStruct
 	 *
 	 * @param ChangeEvent The property change event.
 	 */
-	virtual void PropagateChanges(const FPropertyChangedEvent& ChangeEvent)
+	virtual void PropagateChanges(const FPropertyChangedEvent& ChangeEvent) override
 	{
 		KeyStructInterop.Apply(Time);
 	}

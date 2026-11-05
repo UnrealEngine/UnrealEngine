@@ -25,7 +25,7 @@ protected:
 	void 				StartConnection();
 	void 				CheckConnection();
 	
-	virtual void		BindEndpoints(TBackChannelSharedPtr<IBackChannelConnection> InConnection);
+	virtual void		BindEndpoints(TBackChannelSharedPtr<IBackChannelConnection> InConnection) override;
 	virtual bool		ProcessStateChange(const ConnectionState NewState, const ConnectionState OldState) override;
 
 	void				OnReceiveChannelList(IBackChannelPacket& Message);

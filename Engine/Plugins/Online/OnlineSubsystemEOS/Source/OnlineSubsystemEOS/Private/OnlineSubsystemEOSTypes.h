@@ -219,12 +219,12 @@ public:
 		UserAttributes.Append(InternalAttributes);
 	}
 
-	virtual void SetInternalAttribute(const FString& AttrName, const FString& AttrValue)
+	virtual void SetInternalAttribute(const FString& AttrName, const FString& AttrValue) override
 	{
 		UserAttributes.Add(AttrName, AttrValue);
 	}
 
-	virtual FUniqueNetIdEOSPtr GetUniqueNetIdEOS() const
+	virtual FUniqueNetIdEOSPtr GetUniqueNetIdEOS() const override
 	{
 		return UserIdRef;
 	}

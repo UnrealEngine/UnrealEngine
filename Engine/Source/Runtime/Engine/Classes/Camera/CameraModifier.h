@@ -169,7 +169,7 @@ public:
 	ENGINE_API virtual void UpdateAlpha(float DeltaTime);
 
 	/** @return Returns the appropriate world context for this object. */
-	ENGINE_API UWorld* GetWorld() const;
+	ENGINE_API UWorld* GetWorld() const override;
 
 protected:
 	/** Allows modifying the camera in native code. */

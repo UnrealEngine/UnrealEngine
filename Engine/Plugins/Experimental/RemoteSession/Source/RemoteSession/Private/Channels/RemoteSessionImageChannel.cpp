@@ -27,7 +27,7 @@ static FAutoConsoleVariableRef CVarQualityOverride(
 class FRemoteSessionImageChannelFactoryWorker : public IRemoteSessionChannelFactoryWorker
 {
 public:
-	TSharedPtr<IRemoteSessionChannel> Construct(ERemoteSessionChannelMode InMode, TBackChannelSharedPtr<IBackChannelConnection> InConnection) const
+	TSharedPtr<IRemoteSessionChannel> Construct(ERemoteSessionChannelMode InMode, TBackChannelSharedPtr<IBackChannelConnection> InConnection) const override
 	{
 		return MakeShared<FRemoteSessionImageChannel>(InMode, InConnection);
 	}

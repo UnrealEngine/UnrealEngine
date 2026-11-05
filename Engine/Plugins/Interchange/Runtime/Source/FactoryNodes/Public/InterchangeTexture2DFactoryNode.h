@@ -177,7 +177,7 @@ public:
 		return UTexture2D::StaticClass();
 	}
 
-	virtual void PostInitProperties()
+	virtual void PostInitProperties() override
 	{
 		Super::PostInitProperties();
 		SourceBlocks.Initialize(Attributes.ToSharedRef(), UE::Interchange::FTexture2DFactoryNodeStaticData::GetBaseSourceBlocksKey().ToString());

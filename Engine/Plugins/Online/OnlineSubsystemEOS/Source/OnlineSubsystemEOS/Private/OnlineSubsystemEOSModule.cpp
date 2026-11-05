@@ -34,7 +34,7 @@ public:
 	FOnlineFactoryEOS() {}
 	virtual ~FOnlineFactoryEOS() {}
 
-	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName)
+	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName) override
 	{
 		FOnlineSubsystemEOSPtr OnlineSub = MakeShared<FOnlineSubsystemEOS, ESPMode::ThreadSafe>(InstanceName);
 		if (!OnlineSub->Init())

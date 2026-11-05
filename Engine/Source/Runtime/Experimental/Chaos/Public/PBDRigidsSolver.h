@@ -259,7 +259,7 @@ namespace Chaos
 		
 		/**/
 		FEventManager* GetEventManager() { return MEventManager.Get(); }
-		CHAOS_API virtual void FlipEventManagerBuffer();
+		CHAOS_API virtual void FlipEventManagerBuffer() override;
 
 		/**/
 		FSolverEventFilters* GetEventFilters() { return MSolverEventFilters.Get(); }
@@ -505,7 +505,7 @@ namespace Chaos
 		TUniquePtr<FPhysicsResimulationManager> ResimulationManager;
 
 		/** Check if we are resimming or not */
-		CHAOS_API virtual bool IsResimming() const;
+		CHAOS_API virtual bool IsResimming() const override;
 
 		/** Sets if we are resimming or not */
 		void SetIsResimming(bool bIsResimming);

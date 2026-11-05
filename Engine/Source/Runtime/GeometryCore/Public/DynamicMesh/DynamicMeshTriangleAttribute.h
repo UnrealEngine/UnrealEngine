@@ -83,7 +83,7 @@ public:
 
 private:
 	/** @set the parent mesh for this overlay.  Only safe for use during FDynamicMesh move */
-	void Reparent(FDynamicMesh3* ParentMeshIn)
+	void Reparent(FDynamicMesh3* ParentMeshIn) override
 	{
 		ParentMesh = ParentMeshIn;
 	}
@@ -126,7 +126,7 @@ public:
 		return ToFill;
 	}
 
-	void CompactInPlace(const FCompactMaps& CompactMaps)
+	void CompactInPlace(const FCompactMaps& CompactMaps) override
 	{
 		for (int TID = 0, NumTID = CompactMaps.NumTriangleMappings(); TID < NumTID; TID++)
 		{
@@ -595,7 +595,7 @@ public:
 		}
 	}
 
-	virtual SIZE_T GetByteCount() const
+	virtual SIZE_T GetByteCount() const override
 	{
 		return AttribValues.GetByteCount();
 	}

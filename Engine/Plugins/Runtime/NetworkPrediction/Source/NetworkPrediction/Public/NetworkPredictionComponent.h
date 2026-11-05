@@ -40,7 +40,7 @@ public:
 	UE_API virtual void InitializeComponent() override;
 	UE_API virtual void PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker) override;
 	UE_API virtual void PreNetReceive() override;
-	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason);
+	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	// Invoke the ServerRPC, called from UNetworkPredictionWorldManager via the TServerRPCService.
 	UE_API void CallServerRPC();

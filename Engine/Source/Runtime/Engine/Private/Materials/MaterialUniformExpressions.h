@@ -45,7 +45,7 @@ private:
 #define DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(Name) \
 	public: \
 	static FMaterialUniformExpressionType StaticType; \
-	virtual FMaterialUniformExpressionType* GetType() const { return &StaticType; }
+	virtual FMaterialUniformExpressionType* GetType() const override { return &StaticType; }
 
 #define IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(Name) \
 	FMaterialUniformExpressionType Name::StaticType(TEXT(#Name));
@@ -94,9 +94,9 @@ public:
 	FMaterialUniformExpressionTexture(int32 InTextureIndex, EMaterialSamplerType InSamplerType);
 	
 	//~ Begin FMaterialUniformExpression Interface.
-	virtual class FMaterialUniformExpressionTexture* GetTextureUniformExpression() { return this; }
+	virtual class FMaterialUniformExpressionTexture* GetTextureUniformExpression() override { return this; }
 	virtual class FMaterialUniformExpressionTextureParameter* GetTextureParameterUniformExpression() { return nullptr; }
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const;
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override;
 	//~ End FMaterialUniformExpression Interface.
 
 	/** Gets texture index which is the index in the full set of referenced textures for this material. */
@@ -265,11 +265,11 @@ public:
 	{}
 
 	// FMaterialUniformExpression interface.
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return true;
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -317,11 +317,11 @@ public:
 	{}
 
 	// FMaterialUniformExpression interface.
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return true;
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -368,7 +368,7 @@ public:
 		OutData.Write((uint16)ParameterIndex);
 	}
 
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return false;
 	}
@@ -383,7 +383,7 @@ public:
 		return ParameterInfo.GetName();
 	}
 
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -419,7 +419,7 @@ public:
 		OutData.Write((uint16)ParameterIndex);
 	}
 
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return false;
 	}
@@ -434,7 +434,7 @@ public:
 		return ParameterInfo.GetName();
 	}
 
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -515,7 +515,7 @@ public:
 		OutParameter.ParameterInfo = ParameterInfo;
 	}
 
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return false;
 	}
@@ -530,7 +530,7 @@ public:
 		return ParameterInfo;
 	}
 
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -556,7 +556,7 @@ public:
 
 	FMaterialUniformExpressionFlipBookTextureParameter() {}
 
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return false;
 	}
@@ -607,11 +607,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(bIsCosine ? UE::Shader::EPreshaderOpcode::Cos : UE::Shader::EPreshaderOpcode::Sin);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -685,11 +685,11 @@ public:
 		}
 	}
 
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant() && Y->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -728,11 +728,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Sqrt);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -769,11 +769,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Rcp);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -811,11 +811,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Length);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -852,11 +852,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Normalize);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1131,11 +1131,11 @@ public:
 		}
 	}
 
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return A->IsConstant() && B->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1176,11 +1176,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Fractional);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1220,11 +1220,11 @@ public:
 		B->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::AppendVector);// .Write((uint8)NumComponentsA);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return A->IsConstant() && B->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1265,11 +1265,11 @@ public:
 		B->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Min);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return A->IsConstant() && B->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1309,11 +1309,11 @@ public:
 		B->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Max);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return A->IsConstant() && B->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1355,11 +1355,11 @@ public:
 		Max->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Clamp);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return Input->IsConstant() && Min->IsConstant() && Max->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1398,11 +1398,11 @@ public:
 		Input->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Saturate);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return Input->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1466,11 +1466,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::ComponentSwizzle).Write((uint8)NumElements).Write((uint8)IndexR).Write((uint8)IndexG).Write((uint8)IndexB).Write((uint8)IndexA);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1517,11 +1517,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Floor);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1558,11 +1558,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Ceil);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1599,11 +1599,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Round);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1640,11 +1640,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Trunc);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1681,11 +1681,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Sign);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1722,11 +1722,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Frac);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1765,11 +1765,11 @@ public:
 		B->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Fmod);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return A->IsConstant() && B->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1809,11 +1809,11 @@ public:
 		B->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Modulo);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return A->IsConstant() && B->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -1852,11 +1852,11 @@ public:
 		X->WriteNumberOpcodes(OutData);
 		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Abs);
 	}
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return X->IsConstant();
 	}
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{
@@ -2049,7 +2049,7 @@ public:
 	}
 
 	// FMaterialUniformExpression interface.
-	virtual bool IsConstant() const
+	virtual bool IsConstant() const override
 	{
 		return false;
 	}
@@ -2064,7 +2064,7 @@ public:
 		return ParameterInfo.GetName();
 	}
 
-	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{
 		if (GetType() != OtherExpression->GetType())
 		{

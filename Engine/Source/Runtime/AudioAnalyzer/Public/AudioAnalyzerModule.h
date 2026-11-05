@@ -17,6 +17,6 @@ class FAudioAnalyzerModule : public IModuleInterface
 {
 	public:
 	/** IModuleInterface implementation */
-	AUDIOANALYZER_API void StartupModule();
-	AUDIOANALYZER_API void ShutdownModule();
+	AUDIOANALYZER_API void StartupModule() override;
+	AUDIOANALYZER_API void ShutdownModule() override;
 };

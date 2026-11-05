@@ -12,13 +12,13 @@ FName IEyeTrackerModule::GetModularFeatureName()
 
 class FEyeTrackerModule : public IEyeTrackerModule
 {
-	virtual TSharedPtr< class IEyeTracker, ESPMode::ThreadSafe > CreateEyeTracker()
+	virtual TSharedPtr< class IEyeTracker, ESPMode::ThreadSafe > CreateEyeTracker() override
 	{
 		TSharedPtr<IEyeTracker, ESPMode::ThreadSafe> DummyVal = nullptr;
 		return DummyVal;
 	}
 
-	FString GetModuleKeyName() const
+	FString GetModuleKeyName() const override
 	{
 		return FString("Default");
 	}

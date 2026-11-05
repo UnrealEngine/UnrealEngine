@@ -89,14 +89,14 @@ protected:
 #endif
 	UE_API virtual void MoviePipelineRenderShowFlagOverride(FEngineShowFlags& OutShowFlag) override;
 	UE_API virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
-	virtual bool IsAntiAliasingSupported() const { return !bDisableMultisampleEffects; }
+	virtual bool IsAntiAliasingSupported() const override { return !bDisableMultisampleEffects; }
 	virtual int32 GetOutputFileSortingOrder() const override { return 0; }
 	UE_API virtual FSceneViewStateInterface* GetSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload = nullptr) override;
 	UE_API virtual FSceneViewStateInterface* GetExposureSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload = nullptr, int32 CubeFaceIndex = INDEX_NONE) override;
 	UE_API virtual void AddViewExtensions(FSceneViewFamilyContext& InContext, FMoviePipelineRenderPassMetrics& InOutSampleState) override;
 	UE_API virtual bool IsAutoExposureAllowed(const FMoviePipelineRenderPassMetrics& InSampleState) const override;
-	UE_API virtual void BlendPostProcessSettings(FSceneView* InView, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr);
-	UE_API virtual UE::MoviePipeline::FImagePassCameraViewData GetCameraInfo(FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr) const;
+	UE_API virtual void BlendPostProcessSettings(FSceneView* InView, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr) override;
+	UE_API virtual UE::MoviePipeline::FImagePassCameraViewData GetCameraInfo(FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr) const override;
 	// ~UMoviePipelineRenderPass
 
 	// FGCObject Interface
@@ -359,7 +359,7 @@ public:
 	}
 	virtual int32 GetOutputFileSortingOrder() const override { return 2; }
 
-	virtual bool IsAntiAliasingSupported() const { return false; }
+	virtual bool IsAntiAliasingSupported() const override { return false; }
 	UE_API virtual void ValidateStateImpl() override;
 	UE_API virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
 

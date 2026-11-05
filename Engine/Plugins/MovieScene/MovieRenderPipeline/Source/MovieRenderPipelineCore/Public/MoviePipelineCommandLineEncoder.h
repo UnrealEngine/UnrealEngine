@@ -37,7 +37,7 @@ public:
 	virtual FText GetCategoryText() const override { return NSLOCTEXT("MovieRenderPipeline", "ExportsCategoryName_Text", "Exports"); }
 	virtual bool CanBeDisabled() const override { return true; }
 #endif
-	UE_API virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline);
+	UE_API virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
 	UE_API virtual void ValidateStateImpl() override;
 	virtual bool IsValidOnShots() const override { return false; }
 	virtual bool IsValidOnPrimary() const override { return true; }

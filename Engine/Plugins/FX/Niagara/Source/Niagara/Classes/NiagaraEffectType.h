@@ -317,8 +317,8 @@ public:
 	virtual void TickRT() override;
 
 
-	virtual bool NeedsWorldStats() const { return false; }
-	virtual bool NeedsSystemStats() const { return true; }
-	virtual bool NeedsComponentStats() const { return false; }
+	virtual bool NeedsWorldStats() const override { return false; }
+	virtual bool NeedsSystemStats() const override { return true; }
+	virtual bool NeedsComponentStats() const override { return false; }
 };
 #endif//WITH_PER_FXTYPE_PARTICLE_PERF_STATS

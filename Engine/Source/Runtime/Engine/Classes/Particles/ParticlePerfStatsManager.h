@@ -359,7 +359,7 @@ public:
 	ENGINE_API virtual void End()override;
 	ENGINE_API virtual bool Tick()override;
 
-	virtual bool AllowOrphaned() const { return true; }
+	virtual bool AllowOrphaned() const override { return true; }
 
 private:
 	int32 FramesRemaining;

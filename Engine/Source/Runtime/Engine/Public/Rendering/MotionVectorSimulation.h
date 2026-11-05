@@ -81,7 +81,7 @@ public:
 private:
 
 	//~ FTickableGameObject interface - used for removing transforms that are no longer valid
-	virtual bool IsTickable() const { return SimulatedTransforms.Num() > 0; }
+	virtual bool IsTickable() const override { return SimulatedTransforms.Num() > 0; }
 	virtual bool IsTickableInEditor() const override { return true; }
 	ENGINE_API virtual void Tick( float DeltaTime ) override;
 	ENGINE_API virtual TStatId GetStatId() const override;

@@ -222,7 +222,7 @@ struct FSplineMeshComponentDescriptor : public FSplineMeshComponentDescriptorBas
 	static ENGINE_API FSplineMeshComponentDescriptor CreateFrom(const TSubclassOf<UStaticMeshComponent>& ComponentClass);
 
 	ENGINE_API virtual void InitFrom(const UStaticMeshComponent* Component, bool bInitBodyInstance = true) override;
-	ENGINE_API virtual uint32 ComputeHash() const;
+	ENGINE_API virtual uint32 ComputeHash() const override;
 	ENGINE_API virtual void InitComponent(USplineMeshComponent* SplineMeshComponent) const override;
 		
 	ENGINE_API bool operator!=(const FSplineMeshComponentDescriptor& Other) const;
@@ -258,7 +258,7 @@ struct FSoftSplineMeshComponentDescriptor : public FSplineMeshComponentDescripto
 	static ENGINE_API FSoftSplineMeshComponentDescriptor CreateFrom(const TSubclassOf<UStaticMeshComponent>& ComponentClass);
 
 	ENGINE_API virtual void InitFrom(const UStaticMeshComponent* Component, bool bInitBodyInstance = true) override;
-	ENGINE_API virtual uint32 ComputeHash() const;
+	ENGINE_API virtual uint32 ComputeHash() const override;
 	ENGINE_API virtual void InitComponent(USplineMeshComponent* SplineMeshComponent) const override;
 
 	ENGINE_API bool operator!=(const FSoftSplineMeshComponentDescriptor& Other) const;

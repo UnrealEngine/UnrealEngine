@@ -31,7 +31,7 @@ public:
 	~FInstancedSkeletalMeshObject();
 
 	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
-	virtual void ReleaseResources();
+	virtual void ReleaseResources() override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override { return nullptr; }
 	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override { return {}; }
 	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override { return {}; }

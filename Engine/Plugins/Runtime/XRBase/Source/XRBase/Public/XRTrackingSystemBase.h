@@ -109,7 +109,7 @@ public:
 	/**
 	 * Returns version string.
 	 */
-	virtual FString GetVersionString() const { return FString(TEXT("GenericHMD")); }
+	virtual FString GetVersionString() const override { return FString(TEXT("GenericHMD")); }
 
 	UE_API virtual bool GetRelativeEyePose(int32 DeviceId, int32 ViewIndex, FQuat& OutOrientation, FVector& OutPosition) override;
 

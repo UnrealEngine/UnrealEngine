@@ -1430,7 +1430,7 @@ public:
 	UMG_API UWidget* GetWidgetFromName(const FName& Name) const;
 
 	//~ Begin UObject Interface
-	UMG_API virtual bool IsAsset() const;
+	UMG_API virtual bool IsAsset() const override;
 	UMG_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	//~ End UObject Interface
 

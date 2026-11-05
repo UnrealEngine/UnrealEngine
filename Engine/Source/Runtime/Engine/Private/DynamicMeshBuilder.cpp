@@ -293,7 +293,7 @@ class FPooledDynamicMeshBufferAllocator : public FDynamicMeshBufferAllocator
 		return FDynamicMeshBufferAllocator::AllocIndexBuffer(RHICmdList, NumElements);
 	}
 
-	virtual void ReleaseIndexBuffer(FBufferRHIRef& IndexBufferRHI)
+	virtual void ReleaseIndexBuffer(FBufferRHIRef& IndexBufferRHI) override
 	{
 		if (IsValidRef(IndexBufferRHI))
 		{
@@ -306,7 +306,7 @@ class FPooledDynamicMeshBufferAllocator : public FDynamicMeshBufferAllocator
 		}
 	}
 
-	virtual FBufferRHIRef AllocVertexBuffer(FRHICommandListBase& RHICmdList, uint32 Stride, uint32 NumElements)
+	virtual FBufferRHIRef AllocVertexBuffer(FRHICommandListBase& RHICmdList, uint32 Stride, uint32 NumElements) override
 	{
 		uint32 SizeInBytes = NumElements * Stride;
 		if (SizeInBytes <= FGlobalDynamicMeshVertexPolicy().GetPoolBucketSize(FGlobalDynamicMeshVertexPolicy::NumPoolBuckets - 1))
@@ -317,7 +317,7 @@ class FPooledDynamicMeshBufferAllocator : public FDynamicMeshBufferAllocator
 		return FDynamicMeshBufferAllocator::AllocVertexBuffer(RHICmdList, Stride, NumElements);
 	}
 
-	virtual void ReleaseVertexBuffer(FBufferRHIRef& VertexBufferRHI)
+	virtual void ReleaseVertexBuffer(FBufferRHIRef& VertexBufferRHI) override
 	{
 		if (IsValidRef(VertexBufferRHI))
 		{
@@ -669,11 +669,11 @@ class FDynamicMeshPrimitiveUniformBuffer : public FDynamicPrimitiveResource, pub
 public:
 	
 	// FDynamicPrimitiveResource interface.
-	virtual void InitPrimitiveResource(FRHICommandListBase& RHICmdList)
+	virtual void InitPrimitiveResource(FRHICommandListBase& RHICmdList) override
 	{
 		InitResource(RHICmdList);
 	}
-	virtual void ReleasePrimitiveResource()
+	virtual void ReleasePrimitiveResource() override
 	{
 		ReleaseResource();
 		delete this;

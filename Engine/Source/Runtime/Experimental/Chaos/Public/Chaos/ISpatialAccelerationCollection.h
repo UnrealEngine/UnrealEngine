@@ -60,7 +60,7 @@ public:
 	}
 
 #if !UE_BUILD_SHIPPING
-	virtual void DebugDraw(ISpacialDebugDrawInterface<T>* InInterface) const = 0;
+	virtual void DebugDraw(ISpacialDebugDrawInterface<T>* InInterface) const override = 0;
 #endif
 
 protected:

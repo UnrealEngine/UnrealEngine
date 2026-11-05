@@ -49,23 +49,23 @@ class UGizmoBaseFloatParameterSource : public UObject, public IGizmoFloatParamet
 {
 	GENERATED_BODY()
 public:
-	virtual float GetParameter() const
+	virtual float GetParameter() const override
 	{
 		check(false);    // this is an abstract base class
 		return 0.0f;
 	}
 
-	virtual void SetParameter(float NewValue)
+	virtual void SetParameter(float NewValue) override
 	{
 		check(false);    // this is an abstract base class
 	}
 
 
-	virtual void BeginModify()
+	virtual void BeginModify() override
 	{
 	}
 
-	virtual void EndModify()
+	virtual void EndModify() override
 	{
 	}
 
@@ -99,12 +99,12 @@ public:
 		OnParameterChanged.Broadcast(this, LastChange);
 	}
 
-	virtual void BeginModify()
+	virtual void BeginModify() override
 	{
 		LastChange = FGizmoFloatParameterChange(Value);
 	}
 
-	virtual void EndModify()
+	virtual void EndModify() override
 	{
 	}
 

@@ -231,8 +231,8 @@ public:
 	void StartThread();
 
 	// FRunnable interface.
-	virtual void Stop() { bForceFinish = true; }
-	virtual uint32 Run();
+	virtual void Stop() override { bForceFinish = true; }
+	virtual uint32 Run() override;
 	inline void WaitForCompletion() const
 	{
 		if( Thread )

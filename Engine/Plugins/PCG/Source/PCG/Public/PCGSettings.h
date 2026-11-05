@@ -282,8 +282,8 @@ public:
 	// ~End UPCGData interface
 
 	// ~Begin UPCGSettingsInterface interface
-	virtual UPCGSettings* GetSettings() { return this; }
-	virtual const UPCGSettings* GetSettings() const { return this; }
+	virtual UPCGSettings* GetSettings() override { return this; }
+	virtual const UPCGSettings* GetSettings() const override { return this; }
 	// ~End UPCGSettingsInterface interface
 
 	//~Begin UObject interface
@@ -781,8 +781,8 @@ class UPCGSettingsInstance : public UPCGSettingsInterface
 
 public:
 	// ~Begin UPCGSettingsInterface
-	virtual UPCGSettings* GetSettings() { return Settings.Get(); }
-	virtual const UPCGSettings* GetSettings() const { return Settings.Get(); }
+	virtual UPCGSettings* GetSettings() override { return Settings.Get(); }
+	virtual const UPCGSettings* GetSettings() const override { return Settings.Get(); }
 	// ~End UPCGSettingsInterface
 
 	// ~Begin UObject interface

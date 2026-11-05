@@ -198,9 +198,9 @@ public:
 	ENGINE_API virtual void ReleaseRHI() override;
 
 	// Dynamic cast methods.
-	virtual FVirtualTexture2DResource* GetVirtualTexture2DResource() { return this; }
+	virtual FVirtualTexture2DResource* GetVirtualTexture2DResource() override { return this; }
 	// Dynamic cast methods (const).
-	virtual const FVirtualTexture2DResource* GetVirtualTexture2DResource() const { return this; }
+	virtual const FVirtualTexture2DResource* GetVirtualTexture2DResource() const override { return this; }
 
 #if WITH_EDITOR
 	ENGINE_API virtual void InitializeEditorResources(FRHICommandListBase& RHICmdList, IVirtualTexture* InVirtualTexture);
@@ -592,7 +592,7 @@ public:
 	/** 
 	 * Cube texture RT resource interface 
 	 */
-	virtual class FTextureRenderTargetCubeResource* GetTextureRenderTargetCubeResource()
+	virtual class FTextureRenderTargetCubeResource* GetTextureRenderTargetCubeResource() override
 	{
 		return this;
 	}

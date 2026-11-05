@@ -176,8 +176,8 @@ class FFieldSystemMetaDataProcessingResolution : public FFieldSystemMetaData {
 public:
 	FFieldSystemMetaDataProcessingResolution(EFieldResolutionType ProcessingResolutionIn) : ProcessingResolution(ProcessingResolutionIn) {};
 	virtual ~FFieldSystemMetaDataProcessingResolution() = default;
-	virtual EMetaType Type() const { return EMetaType::ECommandData_ProcessingResolution; }
-	virtual FFieldSystemMetaData* NewCopy() const { return new FFieldSystemMetaDataProcessingResolution(ProcessingResolution); }
+	virtual EMetaType Type() const override { return EMetaType::ECommandData_ProcessingResolution; }
+	virtual FFieldSystemMetaData* NewCopy() const override { return new FFieldSystemMetaDataProcessingResolution(ProcessingResolution); }
 
 	EFieldResolutionType ProcessingResolution;
 };
@@ -186,8 +186,8 @@ class FFieldSystemMetaDataFilter : public FFieldSystemMetaData {
 public:
 	FFieldSystemMetaDataFilter(EFieldFilterType FilterTypeIn, EFieldObjectType ObjectTypeIn, EFieldPositionType PositionTypeIn) : FilterType(FilterTypeIn), ObjectType(ObjectTypeIn), PositionType(PositionTypeIn)  {};
 	virtual ~FFieldSystemMetaDataFilter() = default;
-	virtual EMetaType Type() const { return EMetaType::ECommandData_Filter; }
-	virtual FFieldSystemMetaData* NewCopy() const { return new FFieldSystemMetaDataFilter(FilterType, ObjectType, PositionType); }
+	virtual EMetaType Type() const override { return EMetaType::ECommandData_Filter; }
+	virtual FFieldSystemMetaData* NewCopy() const override { return new FFieldSystemMetaDataFilter(FilterType, ObjectType, PositionType); }
 
 	EFieldFilterType FilterType;
 	EFieldObjectType ObjectType;
@@ -199,8 +199,8 @@ class FFieldSystemMetaDataResults : public FFieldSystemMetaData {
 public:
 	FFieldSystemMetaDataResults(const TFieldArrayView<T>& ResultsIn) : Results(ResultsIn) {};
 	virtual ~FFieldSystemMetaDataResults() = default;
-	virtual EMetaType Type() const { return EMetaType::ECommandData_Results; }
-	virtual FFieldSystemMetaData* NewCopy() const { return new FFieldSystemMetaDataResults(Results); }
+	virtual EMetaType Type() const override { return EMetaType::ECommandData_Results; }
+	virtual FFieldSystemMetaData* NewCopy() const override { return new FFieldSystemMetaDataResults(Results); }
 
 	const TFieldArrayView<T>& Results;
 };
@@ -209,8 +209,8 @@ class FFieldSystemMetaDataIteration : public FFieldSystemMetaData {
 public:
 	FFieldSystemMetaDataIteration(int32 IterationsIn) : Iterations(IterationsIn) {};
 	virtual ~FFieldSystemMetaDataIteration() = default;
-	virtual EMetaType Type() const { return EMetaType::ECommandData_Iteration; }
-	virtual FFieldSystemMetaData* NewCopy() const { return new FFieldSystemMetaDataIteration(Iterations); }
+	virtual EMetaType Type() const override { return EMetaType::ECommandData_Iteration; }
+	virtual FFieldSystemMetaData* NewCopy() const override { return new FFieldSystemMetaDataIteration(Iterations); }
 
 	int32 Iterations;
 };
@@ -225,11 +225,11 @@ public:
 
 	virtual ~FFieldSystemMetaDataCulling() = default;
 
-	virtual EMetaType Type() const
+	virtual EMetaType Type() const override
 	{
 		return EMetaType::ECommandData_Culling;
 	}
-	virtual FFieldSystemMetaData* NewCopy() const
+	virtual FFieldSystemMetaData* NewCopy() const override
 	{
 		return new FFieldSystemMetaDataCulling(CullingIndices);
 	}
@@ -487,7 +487,7 @@ public:
 	virtual void Evaluate(FFieldContext&, TFieldArrayView<T>& Results) const = 0;
 
 	static EFieldType StaticType();
-	virtual EFieldType Type() const { return StaticType(); }
+	virtual EFieldType Type() const override { return StaticType(); }
 
 	/** Count the number of offsets/params that will be used by the world physics field */
 	virtual void FillSetupCount(int32& NumOffsets, int32& NumParams) const override

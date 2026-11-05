@@ -342,7 +342,7 @@ class UDirectionalLightComponent : public ULightComponent
 	{
 		return AtmosphereSunDiskColorScale;
 	}
-	ENGINE_API virtual ELightUnits GetLightUnits() const;
+	ENGINE_API virtual ELightUnits GetLightUnits() const override;
 	//~ End ULightComponent Interface
 
 	//~ Begin UObject Interface

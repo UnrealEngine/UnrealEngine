@@ -187,8 +187,8 @@ public:
 	ONLINESERVICESEOSGS_API void Unregister(FAccountId AccountId);
 
 protected:
-	ONLINESERVICESEOSGS_API virtual void DoRegister(const TSharedRef<FAccountInfo>& AccountInfo);
-	ONLINESERVICESEOSGS_API virtual void DoUnregister(const TSharedRef<FAccountInfo>& AccountInfo);
+	ONLINESERVICESEOSGS_API virtual void DoRegister(const TSharedRef<FAccountInfo>& AccountInfo) override;
+	ONLINESERVICESEOSGS_API virtual void DoUnregister(const TSharedRef<FAccountInfo>& AccountInfo) override;
 
 private:
 	TMap<EOS_EpicAccountId, TSharedRef<FAccountInfoEOS>> AuthDataByEpicAccountId;

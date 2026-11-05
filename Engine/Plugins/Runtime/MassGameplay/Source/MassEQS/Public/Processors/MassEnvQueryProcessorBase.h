@@ -16,7 +16,7 @@ class UMassEnvQueryProcessorBase : public UMassProcessor
 	GENERATED_BODY()
 
 protected:
-	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
 	
 	TSubclassOf<UEnvQueryNode> CorrespondingRequestClass;
 	int32 CachedRequestQueryIndex = -1;

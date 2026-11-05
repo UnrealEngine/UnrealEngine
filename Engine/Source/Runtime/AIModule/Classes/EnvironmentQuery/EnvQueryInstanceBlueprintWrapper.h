@@ -24,10 +24,10 @@ public:
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FEQSQueryDoneSignature, UEnvQueryInstanceBlueprintWrapper*, QueryInstance, EEnvQueryStatus::Type, QueryStatus);
 
 	/** IEQSQueryResultSourceInterface function. Returns the Query Result. */
-	virtual const FEnvQueryResult* GetQueryResult() const { return QueryResult.Get(); }
+	virtual const FEnvQueryResult* GetQueryResult() const override { return QueryResult.Get(); }
 
 	/** IEQSQueryResultSourceInterface function. Returns the Query Instance. */
-	virtual const FEnvQueryInstance* GetQueryInstance() const { return QueryInstance.Get(); }
+	virtual const FEnvQueryInstance* GetQueryInstance() const override { return QueryInstance.Get(); }
 
 protected:
 	UPROPERTY(BlueprintReadOnly, Category = "EQS")

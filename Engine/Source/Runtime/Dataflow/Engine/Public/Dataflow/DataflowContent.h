@@ -139,7 +139,7 @@ public:
 	const TSubclassOf<AActor>& GetPreviewClass() const { return PreviewClass;}
 
 	/** Content Serialization */
-	UE_API virtual void Serialize(FArchive& Ar);
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	/* Context cache saving */
 	bool IsSaved() const { return bIsSaved; }

@@ -250,7 +250,7 @@ public:
 
 	/** Updates the IsFocusable flag and updates the bIsFocusable flag of the underlying slate button widget */
 	COMMONUI_API void SetButtonFocusable(bool bInIsButtonFocusable);
-	COMMONUI_API bool IsHovered() const;
+	COMMONUI_API bool IsHovered() const override;
 	COMMONUI_API bool IsPressed() const;
 
 	COMMONUI_API void SetMinDesiredHeight(int32 InMinHeight);
@@ -577,7 +577,7 @@ protected:
 	
 	COMMONUI_API virtual UCommonButtonInternalBase* ConstructInternalButton();
 
-	COMMONUI_API virtual void OnWidgetRebuilt();
+	COMMONUI_API virtual void OnWidgetRebuilt() override;
 	COMMONUI_API virtual void PostLoad() override;
 	COMMONUI_API virtual void SynchronizeProperties() override;
 	COMMONUI_API virtual FReply NativeOnFocusReceived(const FGeometry& InGeometry, const FFocusEvent& InFocusEvent) override;

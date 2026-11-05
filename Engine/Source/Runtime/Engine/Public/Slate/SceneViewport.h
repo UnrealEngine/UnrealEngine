@@ -83,7 +83,7 @@ public:
 	ENGINE_API virtual void SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient) override;
 
 	/** Gets the proper RenderTarget based on the current thread*/
-	ENGINE_API virtual const FTextureRHIRef& GetRenderTargetTexture() const;
+	ENGINE_API virtual const FTextureRHIRef& GetRenderTargetTexture() const override;
 
 	ENGINE_API virtual void SetRenderTargetTextureRenderThread(FRHITexture* InRenderTargetTexture);
 
@@ -294,7 +294,7 @@ public:
 	ENGINE_API virtual bool IsStereoRenderingAllowed() const override;
 
 	/** Returns dimensions of RenderTarget texture. Can be called on a game thread. */
-	virtual FIntPoint GetRenderTargetTextureSizeXY() const { return (RTTSize.X != 0) ? RTTSize : GetSizeXY(); }
+	virtual FIntPoint GetRenderTargetTextureSizeXY() const override { return (RTTSize.X != 0) ? RTTSize : GetSizeXY(); }
 
 	/** Returns format for the scene of this viewport. */
 	EPixelFormat GetSceneTargetFormat() const override { return SceneTargetFormat; }

@@ -374,7 +374,7 @@ public:
 	ENGINE_API void GetBaseAnimationPose(struct FAnimationPoseData& OutAnimationPoseData) const;
 
 	virtual bool HasRootMotion() const { return false; }
-	virtual bool IsValidAdditive() const { return bAdditivePose; }
+	virtual bool IsValidAdditive() const override { return bAdditivePose; }
 
 	// this is utility function that just cares by names to be used by live link
 	// this isn't fast. Use it at your caution

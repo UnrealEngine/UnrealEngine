@@ -345,13 +345,13 @@ public:
 	bool IsShadowFactorTexture() const { return false; }
 
 	// FShadowMap interface.
-	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
-	ENGINE_API virtual void Serialize(FArchive& Ar);
-	ENGINE_API virtual FShadowMapInteraction GetInteraction() const;
+	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+	ENGINE_API virtual FShadowMapInteraction GetInteraction() const override;
 
 	// Runtime type casting.
-	virtual FShadowMap2D* GetShadowMap2D() { return this; }
-	virtual const FShadowMap2D* GetShadowMap2D() const { return this; }
+	virtual FShadowMap2D* GetShadowMap2D() override { return this; }
+	virtual const FShadowMap2D* GetShadowMap2D() const override { return this; }
 
 #if WITH_EDITOR
 	/** Call to enable/disable status update of LightMap encoding */

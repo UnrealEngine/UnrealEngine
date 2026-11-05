@@ -117,7 +117,7 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// ~End UPCGBasePointData interface
 
 	// ~Begin UPCGSpatialData interface
-	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const { return this; }
+	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override { return this; }
 protected:
 	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	// ~End UPCGSpatialData interface

@@ -18,10 +18,10 @@ class UCameraAnimationSpawnableSystem : public UMovieSceneEntitySystem
 public:
 	UCameraAnimationSpawnableSystem(const FObjectInitializer& ObjInit);
 
-	void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents);
+	void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
 
 private:
-	virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const;
+	virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const override;
 };
 
 UCLASS()
@@ -32,10 +32,10 @@ class UCameraAnimationBoundObjectInstantiator : public UMovieSceneEntityInstanti
 public:
 	UCameraAnimationBoundObjectInstantiator(const FObjectInitializer& ObjInit);
 
-	void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents);
+	void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
 
 private:
-	virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const;
+	virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const override;
 };
 
 UCLASS()

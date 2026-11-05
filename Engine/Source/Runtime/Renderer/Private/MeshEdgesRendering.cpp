@@ -89,7 +89,7 @@ public:
 	: Desc(InDesc)
 	{}
 
-	virtual void InitRHI(FRHICommandListBase& RHICmdList)
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer
@@ -104,19 +104,19 @@ public:
 		RenderTargetTextureRHI = TextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 
-	virtual uint32 GetSizeX() const
+	virtual uint32 GetSizeX() const override
 	{
 		return Desc.GetSize().X;
 	}
 
-	virtual uint32 GetSizeY() const
+	virtual uint32 GetSizeY() const override
 	{
 		return Desc.GetSize().Y;
 	}
 
-	virtual FIntPoint GetSizeXY() const { return FIntPoint(GetSizeX(), GetSizeY()); }
+	virtual FIntPoint GetSizeXY() const override { return FIntPoint(GetSizeX(), GetSizeY()); }
 
-	virtual float GetDisplayGamma() const { return 1.0f; }
+	virtual float GetDisplayGamma() const override { return 1.0f; }
 
 	virtual FString GetFriendlyName() const override { return Desc.DebugName; }
 

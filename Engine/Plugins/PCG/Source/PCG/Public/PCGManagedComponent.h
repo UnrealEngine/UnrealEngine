@@ -78,7 +78,7 @@ public:
 	UE_API virtual void HideComponent();
 #endif
 	
-	virtual void ForgetComponent() { GeneratedComponent.Reset(); }
+	virtual void ForgetComponent() override { GeneratedComponent.Reset(); }
 
 protected:
 	virtual TArrayView<TSoftObjectPtr<UActorComponent>> GetComponentsArray() override { return TArrayView<TSoftObjectPtr<UActorComponent>>(&GeneratedComponent, 1); }

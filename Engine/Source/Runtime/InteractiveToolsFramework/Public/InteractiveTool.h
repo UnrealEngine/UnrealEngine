@@ -460,7 +460,7 @@ public:
 	/**
 	 * @return Current input behavior set.
 	 */
-	INTERACTIVETOOLSFRAMEWORK_API virtual const UInputBehaviorSet* GetInputBehaviors() const;
+	INTERACTIVETOOLSFRAMEWORK_API virtual const UInputBehaviorSet* GetInputBehaviors() const override;
 
 
 	//

@@ -76,5 +76,5 @@ public:
 	TObjectPtr<UGameplayTasksComponent> GTComponent;
 
 	virtual UGameplayTasksComponent* GetGameplayTasksComponent(const UGameplayTask& Task) const override { return GTComponent; }	
-	virtual AActor* GetGameplayTaskOwner(const UGameplayTask* Task) const { return nullptr; }
+	virtual AActor* GetGameplayTaskOwner(const UGameplayTask* Task) const override { return nullptr; }
 };

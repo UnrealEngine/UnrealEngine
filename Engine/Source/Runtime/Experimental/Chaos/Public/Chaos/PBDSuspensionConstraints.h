@@ -122,14 +122,14 @@ namespace Chaos
 		* The constraint is unuseable at this point and pending deletion.
 		*/
 
-		void DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>& RemovedParticles);
+		void DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>& RemovedParticles) override;
 
-		bool IsConstraintEnabled(int32 ConstraintIndex) const
+		bool IsConstraintEnabled(int32 ConstraintIndex) const override
 		{
 			return ConstraintEnabledStates[ConstraintIndex];
 		}
 
-		void SetConstraintEnabled(int32 ConstraintIndex, bool bEnabled);
+		void SetConstraintEnabled(int32 ConstraintIndex, bool bEnabled) override;
 
 		//
 		// Constraint API

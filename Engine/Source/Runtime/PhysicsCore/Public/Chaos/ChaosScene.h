@@ -103,7 +103,7 @@ public:
 #if WITH_ENGINE
 	// FGCObject Interface ///////////////////////////////////////////////////
 	PHYSICSCORE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const
+	virtual FString GetReferencerName() const override
 	{
 		return "FChaosScene";
 	}

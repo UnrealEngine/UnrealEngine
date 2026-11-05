@@ -265,7 +265,7 @@ template <typename ContextType, typename = typename std::enable_if_t<std::is_bas
 class IPCGElementWithCustomContext : public IPCGElement
 {
 public:
-	virtual FPCGContext* CreateContext() { return new ContextType(); }
+	virtual FPCGContext* CreateContext() override { return new ContextType(); }
 };
 
 class UE_DEPRECATED(5.4, "This class has been deprecated. Please inherit from IPCGElement directly.") FSimplePCGElement : public IPCGElement

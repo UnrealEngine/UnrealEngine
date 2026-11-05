@@ -323,7 +323,7 @@ public:
 	 *
 	 *	Important thing to understand: the int32 returned is the index into the SwapList that we created in ::GetTranslationNameSpawns()!
 	 */
-	virtual int32 GameplayCueToTranslationIndex(const FName& TagName, AActor* TargetActor, const FGameplayCueParameters& Parameters) const
+	virtual int32 GameplayCueToTranslationIndex(const FName& TagName, AActor* TargetActor, const FGameplayCueParameters& Parameters) const override
 	{
 		// Memory comparison is a cheesy example. Could be a class cast, or a look up into a aactor*->int32 map for speed.
 

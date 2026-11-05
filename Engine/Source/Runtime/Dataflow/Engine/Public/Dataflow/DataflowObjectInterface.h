@@ -42,11 +42,11 @@ namespace UE::Dataflow
 
 		virtual ~TEngineContext() = default;
 
-		int32 GetKeys(TSet<FContextCacheKey>& InKeys) const { return Base::GetKeys(InKeys); }
+		int32 GetKeys(TSet<FContextCacheKey>& InKeys) const override { return Base::GetKeys(InKeys); }
 
 		const TUniquePtr<FContextCacheElementBase>* GetBaseData(FContextCacheKey Key) const { return Base::GetDataImpl(Key); }
 
-		virtual void Serialize(FArchive& Ar) { Base::Serialize(Ar); }
+		virtual void Serialize(FArchive& Ar) override { Base::Serialize(Ar); }
 
 		/**
 		* Evaluate the dataflow graph attached to the owner of this context and update the owner accordingly

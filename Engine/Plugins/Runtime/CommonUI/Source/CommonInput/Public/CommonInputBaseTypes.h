@@ -266,7 +266,7 @@ public:
 
 protected:
 	UE_API void InitializeControllerData() const;
-	UE_API virtual void InitializePlatformDefaults();
+	UE_API virtual void InitializePlatformDefaults() override;
 
 	UPROPERTY(config, EditAnywhere, Category = "Default")
 	ECommonInputType DefaultInputType;

@@ -50,7 +50,7 @@ public:
 	{
 	}
 
-	virtual void OnForceEndCapture()
+	virtual void OnForceEndCapture() override
 	{
 	}
 };

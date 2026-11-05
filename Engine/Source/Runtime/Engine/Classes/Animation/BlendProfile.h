@@ -137,7 +137,7 @@ public:
 	ENGINE_API UBlendProfile();
 
 	/** Get the number of entries in the profile (an entry is any blend scale that isn't 1.0f) */
-	int32 GetNumBlendEntries() const { return ProfileEntries.Num(); }
+	int32 GetNumBlendEntries() const override { return ProfileEntries.Num(); }
 
 	/** Set the blend scale for a specific bone 
 	 *  @param InBoneIdx Index of the bone to set the blend scale of
@@ -259,7 +259,7 @@ public:
 
 	bool IsBlendMask() const { return Mode == EBlendProfileMode::BlendMask;  }
 
-	EBlendProfileMode GetMode() const { return Mode; }
+	EBlendProfileMode GetMode() const override { return Mode; }
 
 	/** Sets the skeleton this blend profile is used with */
 	ENGINE_API void SetSkeleton(USkeleton* InSkeleton);

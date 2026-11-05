@@ -180,7 +180,7 @@ protected:
 protected:
 	
 	/** Background thread for decoding incoming images */
-	UE_API uint32 Run();
+	UE_API uint32 Run() override;
 	UE_API void StartBackgroundThread();
 	UE_API void ExitBackgroundThread();
 

@@ -148,7 +148,7 @@ protected:
 		virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
 		virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 		virtual int32 GetPriority() const override { return -10; }
-		virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const;
+		virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
 
 	protected:
 		friend class UMotionControllerComponent;

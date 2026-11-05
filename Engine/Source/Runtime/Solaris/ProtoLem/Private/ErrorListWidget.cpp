@@ -62,14 +62,14 @@ public:
 	void Construct(const FArguments& Args, const uLang::TSRef<uLang::CDiagnostics>& InDiagnostics, FOnErrorListWidgetSelected InOnSelected, float InBackgroundAlpha);
 
 	//~ Begin SErrorListWidget interface
-	TSharedRef<SWidget> AsWidget() { return SharedThis(this); }
-	bool HasErrors() const { return Errors.Num() > 0; }
-	const TArray<TSharedPtr<FErrorItem>>& AccessErrorItems() const { return Errors; }
-	void SetDiagnostics(const uLang::TSRef<uLang::CDiagnostics>& InDiagnostics);
-	void SelectUsingId(const Verse::Vst::TNodeRef<Verse::Vst::Node>& VstNode) const;
-	void AddErrorItems(const TArray<FErrorItemPtr>& ErrorItems);
-	void LogEditErrors(const uLang::TSRef<uLang::CDiagnostics>& InDiagnostics);
-	int32_t FindErrorItemIndexByVstNode(const Verse::Vst::TNodeRef<Verse::Vst::Node>& Vst) const;
+	TSharedRef<SWidget> AsWidget() override { return SharedThis(this); }
+	bool HasErrors() const override { return Errors.Num() > 0; }
+	const TArray<TSharedPtr<FErrorItem>>& AccessErrorItems() const override { return Errors; }
+	void SetDiagnostics(const uLang::TSRef<uLang::CDiagnostics>& InDiagnostics) override;
+	void SelectUsingId(const Verse::Vst::TNodeRef<Verse::Vst::Node>& VstNode) const override;
+	void AddErrorItems(const TArray<FErrorItemPtr>& ErrorItems) override;
+	void LogEditErrors(const uLang::TSRef<uLang::CDiagnostics>& InDiagnostics) override;
+	int32_t FindErrorItemIndexByVstNode(const Verse::Vst::TNodeRef<Verse::Vst::Node>& Vst) const override;
 	//~ End SErrorListWidget interface
 
 	void RefreshList();

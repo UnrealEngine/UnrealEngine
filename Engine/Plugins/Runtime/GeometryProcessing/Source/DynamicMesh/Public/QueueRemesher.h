@@ -157,7 +157,7 @@ protected:
 	// Whether an edge should be added to ModifiedEdges (used in async tasks)
 	TArray<bool> EdgeShouldBeQueuedBuffer;	
 
-	DYNAMICMESH_API virtual void InitializeVertexBufferForPass();
+	DYNAMICMESH_API virtual void InitializeVertexBufferForPass() override;
 
 	// Move all vertices in parallel. Update the timestamps. Add edges whose endpoints change to ModifiedEdges.
 	// The NewVertexPosition function accepts a vertex index and returns a new vertex position, as well as setting the 

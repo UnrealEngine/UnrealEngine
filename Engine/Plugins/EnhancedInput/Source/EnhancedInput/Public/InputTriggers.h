@@ -286,7 +286,7 @@ public:
 protected:
 
 	virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
-	virtual FString GetDebugState() const { return IsActuated(LastValue) ? FString(TEXT("Pressed:Held")) : FString(); }
+	virtual FString GetDebugState() const override { return IsActuated(LastValue) ? FString(TEXT("Pressed:Held")) : FString(); }
 };
 
 
@@ -305,7 +305,7 @@ public:
 protected:
 
 	virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
-	virtual FString GetDebugState() const { return IsActuated(LastValue) ? FString(TEXT("Released:Held")) : FString(); }
+	virtual FString GetDebugState() const override { return IsActuated(LastValue) ? FString(TEXT("Released:Held")) : FString(); }
 };
 
 

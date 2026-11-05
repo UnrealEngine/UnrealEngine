@@ -70,7 +70,7 @@ protected:
 	NIAGARA_API virtual bool ResetWhenTriggered() const override;
 	NIAGARA_API virtual bool ShouldTreatEmitterAsSame(TSubclassOf<AActor> OtherEmitter) const override;
 	NIAGARA_API virtual void NotifyWillBePooled() override;
-	NIAGARA_API virtual void AdjustBaseFOV(float NewFOV);
+	NIAGARA_API virtual void AdjustBaseFOV(float NewFOV) override;
 	NIAGARA_API virtual void RegisterCamera(APlayerCameraManager* CameraManager) override;
 	NIAGARA_API virtual void NotifyRetriggered() override;
 	NIAGARA_API virtual void ActivateLensEffect() override;

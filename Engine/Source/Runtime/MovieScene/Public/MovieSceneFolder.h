@@ -88,7 +88,7 @@ class UMovieSceneFolder
 	/** For the given set of folders, return the folder that has the matching folder path */
 	static MOVIESCENE_API UMovieSceneFolder* GetFolderWithPath(const TArray<FName>& InFolderPath, const TArray<UMovieSceneFolder*>& InFolders, TArrayView<UMovieSceneFolder* const> RootFolders);
 
-	MOVIESCENE_API virtual void Serialize( FArchive& Archive );
+	MOVIESCENE_API virtual void Serialize( FArchive& Archive ) override;
 
 	MOVIESCENE_API FName MakeUniqueChildFolderName(FName InName) const;
 

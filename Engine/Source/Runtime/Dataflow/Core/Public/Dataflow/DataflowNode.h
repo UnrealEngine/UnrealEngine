@@ -1009,13 +1009,13 @@ private:
 	::UE::Dataflow::FNodeFactory::RegisterNodeFromType<A>();
 
 #define DATAFLOW_NODE_RENDER_TYPE(A, B, ...)												\
-	virtual TArray<::UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const {		\
+	virtual TArray<::UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override {		\
 		TArray<::UE::Dataflow::FRenderingParameter> Array;								\
 		Array.Add({ A, B, {__VA_ARGS__,} });														\
 		return Array;}
 
 #define DATAFLOW_NODE_RENDER_TYPE_START() \
-	virtual TArray<::UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const {		\
+	virtual TArray<::UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override {		\
 		TArray<::UE::Dataflow::FRenderingParameter> Array;								
 
 #define DATAFLOW_NODE_RENDER_TYPE_ADD(A, B, ...)												\
@@ -1031,7 +1031,7 @@ public:																				\
 	static const char* StaticCategory() {return CATEGORY;}							\
 	static FString StaticTags() {return TAGS;}										\
 	static FString StaticToolTip() {return FString("Create a dataflow node.");}		\
-	virtual FName GetType() const { return #TYPE; }									\
+	virtual FName GetType() const override { return #TYPE; }									\
 	virtual bool IsA(FName InType) const override									\
 		{ return InType.ToString().Equals(StaticType().ToString()) || Super::IsA(InType); }	\
 	virtual FStructOnScope* NewStructOnScope() override {							\

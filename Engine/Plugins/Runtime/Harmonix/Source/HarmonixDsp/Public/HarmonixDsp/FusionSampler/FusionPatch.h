@@ -82,7 +82,7 @@ class UFusionPatch : public UObject, public IAudioProxyDataFactory
 
 public:
 	// IAudioProxyDataFactory
-	UE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams);
+	UE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
 	
 	static const int32 kVoicePriorityNoSteal = 0;
 

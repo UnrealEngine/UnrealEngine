@@ -41,7 +41,7 @@ struct FDataflowRandomGeneratorNode : public FDataflowNode
 
 public:
 	FDataflowRandomGeneratorNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput))
@@ -73,7 +73,7 @@ struct FDataflowLinearSequenceGeneratorNode : public FDataflowNode
 
 public:
 	FDataflowLinearSequenceGeneratorNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Sequence", meta = (DataflowInput))
@@ -102,7 +102,7 @@ struct FDataflowPerlinNoiseGeneratorNode : public FDataflowNode
 
 public:
 	FDataflowPerlinNoiseGeneratorNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Perlin", meta = (DataflowInput, UIMin = 0.01, ClampMin = 0.01))
@@ -141,7 +141,7 @@ struct FDataflowSimpleRegexGeneratorNode : public FDataflowNode
 
 public:
 	FDataflowSimpleRegexGeneratorNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Regex")

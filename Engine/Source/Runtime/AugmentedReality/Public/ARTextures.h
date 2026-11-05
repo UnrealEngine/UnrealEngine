@@ -50,7 +50,7 @@ public:
 	virtual float GetSurfaceDepth() const override { return 0; }
 	virtual uint32 GetSurfaceArraySize() const override { return 0; }
 	virtual FGuid GetExternalTextureGuid() const override { return ExternalTextureGuid; }
-	virtual ETextureClass GetTextureClass() const { return ETextureClass::Other2DNoSource; }
+	virtual ETextureClass GetTextureClass() const override { return ETextureClass::Other2DNoSource; }
 	// End UTexture interface
 	
 	/** The type of texture this is */

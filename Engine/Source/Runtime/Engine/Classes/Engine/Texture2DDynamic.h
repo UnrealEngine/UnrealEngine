@@ -56,7 +56,7 @@ class UTexture2DDynamic : public UTexture
 	
 public:
 	//~ Begin UTexture Interface.
-	virtual ETextureClass GetTextureClass() const { return ETextureClass::TwoDDynamic; }
+	virtual ETextureClass GetTextureClass() const override { return ETextureClass::TwoDDynamic; }
 	ENGINE_API virtual FTextureResource* CreateResource() override;
 	virtual EMaterialValueType GetMaterialType() const override { return MCT_Texture2D; }
 	ENGINE_API virtual float GetSurfaceWidth() const override;

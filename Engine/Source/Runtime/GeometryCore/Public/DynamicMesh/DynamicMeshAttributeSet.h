@@ -922,18 +922,18 @@ protected:
 	// These functions are called by the FDynamicMesh3 to update the various
 	// attributes when the parent mesh topology has been modified.
 	// TODO: would it be better to register all the overlays and attributes with the base set and not overload these?  maybe!
-	GEOMETRYCORE_API virtual void OnNewTriangle(int TriangleID, bool bInserted);
-	GEOMETRYCORE_API virtual void OnNewVertex(int VertexID, bool bInserted);
-	GEOMETRYCORE_API virtual void OnRemoveTriangle(int TriangleID);
-	GEOMETRYCORE_API virtual void OnRemoveVertex(int VertexID);
-	GEOMETRYCORE_API virtual void OnReverseTriOrientation(int TriangleID);
-	GEOMETRYCORE_API virtual void OnSplitEdge(const DynamicMeshInfo::FEdgeSplitInfo & splitInfo);
-	GEOMETRYCORE_API virtual void OnFlipEdge(const DynamicMeshInfo::FEdgeFlipInfo & flipInfo);
-	GEOMETRYCORE_API virtual void OnCollapseEdge(const DynamicMeshInfo::FEdgeCollapseInfo & collapseInfo);
-	GEOMETRYCORE_API virtual void OnPokeTriangle(const DynamicMeshInfo::FPokeTriangleInfo & pokeInfo);
-	GEOMETRYCORE_API virtual void OnMergeEdges(const DynamicMeshInfo::FMergeEdgesInfo & mergeInfo);
-	GEOMETRYCORE_API virtual void OnMergeVertices(const DynamicMeshInfo::FMergeVerticesInfo& mergeInfo);
-	GEOMETRYCORE_API virtual void OnSplitVertex(const DynamicMeshInfo::FVertexSplitInfo& SplitInfo, const TArrayView<const int>& TrianglesToUpdate);
+	GEOMETRYCORE_API virtual void OnNewTriangle(int TriangleID, bool bInserted) override;
+	GEOMETRYCORE_API virtual void OnNewVertex(int VertexID, bool bInserted) override;
+	GEOMETRYCORE_API virtual void OnRemoveTriangle(int TriangleID) override;
+	GEOMETRYCORE_API virtual void OnRemoveVertex(int VertexID) override;
+	GEOMETRYCORE_API virtual void OnReverseTriOrientation(int TriangleID) override;
+	GEOMETRYCORE_API virtual void OnSplitEdge(const DynamicMeshInfo::FEdgeSplitInfo & splitInfo) override;
+	GEOMETRYCORE_API virtual void OnFlipEdge(const DynamicMeshInfo::FEdgeFlipInfo & flipInfo) override;
+	GEOMETRYCORE_API virtual void OnCollapseEdge(const DynamicMeshInfo::FEdgeCollapseInfo & collapseInfo) override;
+	GEOMETRYCORE_API virtual void OnPokeTriangle(const DynamicMeshInfo::FPokeTriangleInfo & pokeInfo) override;
+	GEOMETRYCORE_API virtual void OnMergeEdges(const DynamicMeshInfo::FMergeEdgesInfo & mergeInfo) override;
+	GEOMETRYCORE_API virtual void OnMergeVertices(const DynamicMeshInfo::FMergeVerticesInfo& mergeInfo) override;
+	GEOMETRYCORE_API virtual void OnSplitVertex(const DynamicMeshInfo::FVertexSplitInfo& SplitInfo, const TArrayView<const int>& TrianglesToUpdate) override;
 
 	/**
 	 * Check validity of attributes
@@ -941,7 +941,7 @@ protected:
 	 * @param bAllowNonmanifold Accept non-manifold topology as valid. Note that this should almost always be true for attributes; non-manifold overlays are generally valid.
 	 * @param FailMode Desired behavior if mesh is found invalid
 	 */
-	GEOMETRYCORE_API virtual bool CheckValidity(bool bAllowNonmanifold, EValidityCheckFailMode FailMode) const;
+	GEOMETRYCORE_API virtual bool CheckValidity(bool bAllowNonmanifold, EValidityCheckFailMode FailMode) const override;
 
 private:
 

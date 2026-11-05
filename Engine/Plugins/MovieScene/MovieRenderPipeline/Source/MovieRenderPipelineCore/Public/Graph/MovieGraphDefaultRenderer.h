@@ -312,7 +312,7 @@ public:
 	UE_API virtual void Render(const FMovieGraphTimeStepData& InTimeData) override;
 	UE_API virtual void SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot) override;
 	UE_API virtual void TeardownRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot) override;
-	UE_API virtual UE::MovieGraph::FRenderTimeStatistics* GetRenderTimeStatistics(const int32 InFrameNumber);
+	UE_API virtual UE::MovieGraph::FRenderTimeStatistics* GetRenderTimeStatistics(const int32 InFrameNumber) override;
 	// ~UMovieGraphRendererBase Interface
 
 	// UObject Interface

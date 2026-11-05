@@ -143,22 +143,22 @@ public:
 	UPROPERTY()
 	TArray<FVector4> ArrayValues;
 
-	virtual int GetTotalNumCells() const
+	virtual int GetTotalNumCells() const override
 	{
 		return ArrayValues.Num();
 	}
 
-	virtual int GetNumAllocatedCells() const
+	virtual int GetNumAllocatedCells() const override
 	{
 		return GetTotalNumCells();
 	}
 
-	virtual int GetMemoryInBytes() const
+	virtual int GetMemoryInBytes() const override
 	{
 		return ArrayValues.NumBytes();
 	}
 	
-	virtual void Build(const TArray<FFloat16Color>& InputDenseGrid, FIntVector2 InDenseNumCells)
+	virtual void Build(const TArray<FFloat16Color>& InputDenseGrid, FIntVector2 InDenseNumCells) override
 	{
 		check(InDenseNumCells.X * InDenseNumCells.Y == InputDenseGrid.Num());
 
@@ -174,7 +174,7 @@ public:
 		// should loop over cells
 	}
 
-	virtual FVector4 QueryLowLevelGridAtIndex(const FIntVector2 Index) const
+	virtual FVector4 QueryLowLevelGridAtIndex(const FIntVector2 Index) const override
 	{
 		return ArrayValues[Index.X + Index.Y * NumCells.X];
 	}
@@ -191,22 +191,22 @@ public:
 	UPROPERTY()
 	TArray<uint16> ArrayValues;
 
-	virtual int GetTotalNumCells() const
+	virtual int GetTotalNumCells() const override
 	{
 		return ArrayValues.Num() / 4;
 	}
 
-	virtual int GetNumAllocatedCells() const
+	virtual int GetNumAllocatedCells() const override
 	{
 		return GetTotalNumCells();
 	}
 
-	virtual int GetMemoryInBytes() const
+	virtual int GetMemoryInBytes() const override
 	{
 		return ArrayValues.GetAllocatedSize();
 	}
 
-	virtual void Build(const TArray<FFloat16Color>& InputDenseGrid, FIntVector2 InDenseNumCells)
+	virtual void Build(const TArray<FFloat16Color>& InputDenseGrid, FIntVector2 InDenseNumCells) override
 	{
 		check(InDenseNumCells.X * InDenseNumCells.Y == InputDenseGrid.Num());
 
@@ -216,7 +216,7 @@ public:
 		FMemory::Memcpy(ArrayValues.GetData(), InputDenseGrid.GetData(), InputDenseGrid.Num() * sizeof(FFloat16Color));
 	}
 
-	virtual FVector4 QueryLowLevelGridAtIndex(const FIntVector2 Index) const
+	virtual FVector4 QueryLowLevelGridAtIndex(const FIntVector2 Index) const override
 	{
 		const FFloat16Color* CurrVal = reinterpret_cast<const FFloat16Color*>(&ArrayValues[(Index.X + Index.Y * NumCells.X) * 4]);
 		return FVector4(CurrVal->R, CurrVal->G, CurrVal->B, CurrVal->A);
@@ -240,22 +240,22 @@ public:
 	UPROPERTY()
 	TMap<FIntVector2, int32> GridIndexToBlockIndex;
 
-	virtual int GetTotalNumCells() const
+	virtual int GetTotalNumCells() const override
 	{
 		return NumCells.X * NumCells.Y;
 	}
 
-	virtual int GetNumAllocatedCells() const
+	virtual int GetNumAllocatedCells() const override
 	{
 		return BlockValues.Num() / 4;
 	}
 
-	virtual int GetMemoryInBytes() const
+	virtual int GetMemoryInBytes() const override
 	{
 		return BlockValues.GetAllocatedSize() + GridIndexToBlockIndex.GetAllocatedSize();
 	}
 
-	virtual FVector4 QueryLowLevelGridAtIndex(const FIntVector2 Index) const
+	virtual FVector4 QueryLowLevelGridAtIndex(const FIntVector2 Index) const override
 	{
 		const FIntVector2 BlockIndex(Index.X / BlockSize, Index.Y / BlockSize);
 
@@ -275,7 +275,7 @@ public:
 		return FVector4(CurrVal->R, CurrVal->G, CurrVal->B, CurrVal->A);
 	}
 
-	virtual void Build(const TArray<FFloat16Color>& InputDenseGrid, FIntVector2 InDenseNumCells)
+	virtual void Build(const TArray<FFloat16Color>& InputDenseGrid, FIntVector2 InDenseNumCells) override
 	{
 		check(InDenseNumCells.X * InDenseNumCells.Y == InputDenseGrid.Num());
 

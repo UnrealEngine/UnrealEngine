@@ -108,7 +108,7 @@ public:
 	FShadingEnergyConservationResources() : FRenderResource()
 	{}
 
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		GGXSpecEnergyTexture.SafeRelease();
 		GGXGlassEnergyTexture.SafeRelease();

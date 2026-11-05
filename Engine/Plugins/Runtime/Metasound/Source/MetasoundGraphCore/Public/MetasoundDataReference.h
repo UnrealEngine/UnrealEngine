@@ -1086,7 +1086,7 @@ namespace Metasound
 		}
 
 		/** Return a raw pointer to the data. */
-		void* GetRaw() const
+		void* GetRaw() const override
 		{
 			check(DataRefPtr.IsValid());
 			return DataRefPtr->GetRaw();

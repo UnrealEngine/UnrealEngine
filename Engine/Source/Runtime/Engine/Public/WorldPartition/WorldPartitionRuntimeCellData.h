@@ -19,7 +19,7 @@ class UWorldPartitionRuntimeCellData : public UObject
 	virtual ~UWorldPartitionRuntimeCellData() = default;
 
 	//~Begin UObject Interface
-	ENGINE_API void Serialize(FArchive& Ar);
+	ENGINE_API void Serialize(FArchive& Ar) override;
 	//~End UObject Interface
 
 #if WITH_EDITOR

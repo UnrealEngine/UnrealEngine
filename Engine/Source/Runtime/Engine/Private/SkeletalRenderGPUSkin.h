@@ -243,7 +243,7 @@ public:
 	/** 
 	* Morph target vertex name 
 	*/
-	FString GetFriendlyName() const { return TEXT("Morph target mesh vertices"); }
+	FString GetFriendlyName() const override { return TEXT("Morph target mesh vertices"); }
 
 	/**
 	 * Get Resource Size : mostly copied from InitRHI - how much they allocate when initialize
@@ -421,11 +421,11 @@ public:
 	int32 ReferencePoseRayTracingLOD = INDEX_NONE;
 
 	// GetRayTracingGeometry()->IsInitialized() is checked as a workaround for UE-92634. FSkeletalMeshSceneProxy's resources may have already been released, but proxy has not removed yet)
-	FRayTracingGeometry* GetRayTracingGeometry() { return RayTracingGeometry.HasValidInitializer() && RayTracingGeometry.IsInitialized() ? & RayTracingGeometry : nullptr; }
-	const FRayTracingGeometry* GetRayTracingGeometry() const { return RayTracingGeometry.HasValidInitializer() && RayTracingGeometry.IsInitialized() ? & RayTracingGeometry : nullptr; }
+	FRayTracingGeometry* GetRayTracingGeometry() override { return RayTracingGeometry.HasValidInitializer() && RayTracingGeometry.IsInitialized() ? & RayTracingGeometry : nullptr; }
+	const FRayTracingGeometry* GetRayTracingGeometry() const override { return RayTracingGeometry.HasValidInitializer() && RayTracingGeometry.IsInitialized() ? & RayTracingGeometry : nullptr; }
 
 	/** Return the internal vertex buffer only when initialized otherwise used the shared vertex buffer - needs to be updated every frame */
-	FRWBuffer* GetRayTracingDynamicVertexBuffer() { return RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr; }
+	FRWBuffer* GetRayTracingDynamicVertexBuffer() override { return RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr; }
 
 	virtual int32 GetRayTracingLOD() const override
 	{

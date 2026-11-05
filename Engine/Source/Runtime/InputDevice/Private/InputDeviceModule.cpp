@@ -8,7 +8,7 @@
 
 class FInputDeviceModule : public IInputDeviceModule
 {
-	virtual TSharedPtr< class IInputDevice > CreateInputDevice(const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler)
+	virtual TSharedPtr< class IInputDevice > CreateInputDevice(const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler) override
 	{
 		TSharedPtr<IInputDevice> DummyVal = NULL;
 		return DummyVal;

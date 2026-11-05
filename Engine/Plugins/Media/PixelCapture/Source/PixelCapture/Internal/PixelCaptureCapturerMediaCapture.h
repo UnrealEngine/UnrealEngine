@@ -102,7 +102,7 @@ protected:
 		return Format == PixelCaptureBufferFormat::FORMAT_RHI;
 	}
 
-	virtual bool SupportsAnyThreadCapture() const
+	virtual bool SupportsAnyThreadCapture() const override
 	{
 #if PLATFORM_APPLE
 		// On Mac, Media Capture must capture cpu frames on the render thread.

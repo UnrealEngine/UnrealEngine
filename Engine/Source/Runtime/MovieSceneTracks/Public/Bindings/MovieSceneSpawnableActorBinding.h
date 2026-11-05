@@ -26,16 +26,16 @@ public:
 	// Optional template support for spawnables. Subclasses can override this to provide support for saving an object template into a binding.
 	
 	/* Override and return true if the binding type supports object templates.*/
-	virtual bool SupportsObjectTemplates() const { return false; }
+	virtual bool SupportsObjectTemplates() const override { return false; }
 
 	/* Override and return the object template if the binding type supports object templates*/
-	virtual UObject* GetObjectTemplate() { return nullptr; }
+	virtual UObject* GetObjectTemplate() override { return nullptr; }
 
 	/**
 	 * Sets the object template to the specified object directly.
 	 * Used for Copy/Paste, typically you should use CopyObjectTemplate.
 	 */
-	virtual void SetObjectTemplate(UObject* InObjectTemplate) {}
+	virtual void SetObjectTemplate(UObject* InObjectTemplate) override {}
 
 	/**
 	 * Copy the specified object into this spawnable's template
@@ -43,7 +43,7 @@ public:
 	 * @param InSourceObject The source object to use. This object will be duplicated into the spawnable.
 	 * @param MovieSceneSequence The movie scene sequence to which this spawnable belongs
 	 */
-	virtual void CopyObjectTemplate(UObject* InSourceObject, UMovieSceneSequence& MovieSceneSequence) {}
+	virtual void CopyObjectTemplate(UObject* InSourceObject, UMovieSceneSequence& MovieSceneSequence) override {}
 
 
 	/**

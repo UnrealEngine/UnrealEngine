@@ -56,7 +56,7 @@ class FStaticMeshUpdate : public TRenderAssetUpdate<FStaticMeshUpdateContext>
 public:
 	FStaticMeshUpdate(const UStaticMesh* InMesh);
 
-	virtual void Abort()
+	virtual void Abort() override
 	{
 		TRenderAssetUpdate<FStaticMeshUpdateContext>::Abort();
 	}

@@ -417,8 +417,8 @@ protected:
 	typedef TArray<FElementToDirty> FElementsToDirtyArray;
 	FElementsToDirtyArray ElementsToDirty;
 
-	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
-	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
+	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
+	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
 
 
 	friend class URigHierarchy;
@@ -546,8 +546,8 @@ protected:
 		: FRigTransformElement(InElementType, InName)
 	{}
 
-	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
-	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
+	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
+	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
 
 	const int32 GetConstraintsDataStorageIndex() const { return ConstraintsDataStorageIndex; }
 
@@ -763,8 +763,8 @@ protected:
 		return const_cast<FRigControlElement*>(this)->GetControlSettingsTopology();
 	}
 
-	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
-	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
+	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
+	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
 
 
 	int32 GetControlSettingsDataStorageIndex() const
@@ -849,8 +849,8 @@ protected:
 		: FRigBaseElement(ERigElementType::Curve, InName)
 	{}
 
-	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
-	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
+	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
+	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
 	
 private:
 	static constexpr const int32 NUM_CURVES = 1;
@@ -898,8 +898,8 @@ protected:
 	{
 	}
 	
-	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
-	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage);
+	UE_API virtual void AllocateStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
+	UE_API virtual void ReleaseStorage(const FRigHierarchyTopology& InTopology, FRigHierarchyStorage& InStorage) override;
 
 private:
 	friend class URigHierarchy;

@@ -129,10 +129,10 @@ class UDragAlignmentMechanic : public UInteractionMechanic, public FDragAlignmen
 
 public:
 
-	UE_API virtual USceneSnappingManager* GetSnappingManager();
-	UE_API virtual FViewCameraState GetCameraState();
-	virtual bool GetAlignmentModeEnabled() const { return bAlignmentToggle;}
-	virtual UObject* GetUObjectContainer() { return this; }
+	UE_API virtual USceneSnappingManager* GetSnappingManager() override;
+	UE_API virtual FViewCameraState GetCameraState() override;
+	virtual bool GetAlignmentModeEnabled() const override { return bAlignmentToggle;}
+	virtual UObject* GetUObjectContainer() override { return this; }
 
 public:
 
@@ -163,10 +163,10 @@ class UDragAlignmentInteraction : public UObject, public FDragAlignmentBase, pub
 	GENERATED_BODY()
 
 public:
-	virtual USceneSnappingManager* GetSnappingManager() { return SceneSnappingManager.Get(); }
-	virtual FViewCameraState GetCameraState() { return LastRenderCameraState; }
-	virtual bool GetAlignmentModeEnabled() const { return bAlignmentToggle;}
-	virtual UObject* GetUObjectContainer() { return this; }
+	virtual USceneSnappingManager* GetSnappingManager() override { return SceneSnappingManager.Get(); }
+	virtual FViewCameraState GetCameraState() override { return LastRenderCameraState; }
+	virtual bool GetAlignmentModeEnabled() const override { return bAlignmentToggle;}
+	virtual UObject* GetUObjectContainer() override { return this; }
 
 
 public:

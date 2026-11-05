@@ -120,7 +120,7 @@ public:
 	ANIMGRAPHRUNTIME_API virtual UMirrorDataTable* GetMirrorDataTable() const override;
 	ANIMGRAPHRUNTIME_API virtual bool SetMirrorDataTable(UMirrorDataTable* MirrorTable) override;
 
-	ANIMGRAPHRUNTIME_API virtual EMirrorBlendType GetBlendType() const;
+	ANIMGRAPHRUNTIME_API virtual EMirrorBlendType GetBlendType() const override;
 	ANIMGRAPHRUNTIME_API virtual bool GetMirror() const override;
 	ANIMGRAPHRUNTIME_API virtual float GetBlendTimeOnMirrorStateChange() const override;
 	ANIMGRAPHRUNTIME_API virtual bool GetBoneMirroring() const override;
@@ -182,7 +182,7 @@ public:
 	ANIMGRAPHRUNTIME_API virtual UMirrorDataTable* GetMirrorDataTable() const override;
 	ANIMGRAPHRUNTIME_API virtual bool SetMirrorDataTable(UMirrorDataTable* MirrorTable) override;
 
-	ANIMGRAPHRUNTIME_API virtual EMirrorBlendType GetBlendType() const;
+	ANIMGRAPHRUNTIME_API virtual EMirrorBlendType GetBlendType() const override;
 	ANIMGRAPHRUNTIME_API virtual bool GetMirror() const override;
 	ANIMGRAPHRUNTIME_API virtual float GetBlendTimeOnMirrorStateChange() const override;
 	ANIMGRAPHRUNTIME_API virtual bool GetBoneMirroring() const override;

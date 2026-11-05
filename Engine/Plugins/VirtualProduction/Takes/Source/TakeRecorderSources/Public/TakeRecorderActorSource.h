@@ -179,7 +179,7 @@ public:
 	UE_API virtual void StopRecording(class ULevelSequence* InSequence) override;
 	UE_API virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
 	UE_API virtual void FinalizeRecording() override;
-	virtual TArray<UObject*> GetAdditionalSettingsObjects() const { return TArray<UObject*>(FactorySettings); }
+	virtual TArray<UObject*> GetAdditionalSettingsObjects() const override { return TArray<UObject*>(FactorySettings); }
 	UE_API virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
 	UE_API virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
 	UE_API virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) override;
@@ -394,7 +394,7 @@ private:
 	bool CheckIfBindingCanBeReused(const UE::TakesCore::FActorSequenceInformation& SequenceInfo) const;
 
 	UE_API virtual const FSlateBrush* GetDisplayIconImpl() const override;
-	UE_API virtual FText GetCategoryTextImpl() const;
+	UE_API virtual FText GetCategoryTextImpl() const override;
 	UE_API virtual FText GetDisplayTextImpl() const override;
 	UE_API virtual FText GetDescriptionTextImpl() const override;
 	UE_API virtual FText GetAddSourceDisplayTextImpl() const override;

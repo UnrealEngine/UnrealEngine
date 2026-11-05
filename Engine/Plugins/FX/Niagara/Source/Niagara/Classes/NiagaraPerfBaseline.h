@@ -122,10 +122,10 @@ class UNiagaraBaselineController_Basic : public UNiagaraBaselineController
 {
 	GENERATED_BODY()
 	
-	NIAGARA_API virtual void OnBeginTest_Implementation();
-	NIAGARA_API virtual bool OnTickTest_Implementation();
-	NIAGARA_API virtual void OnEndTest_Implementation(FNiagaraPerfBaselineStats Stats);
-	NIAGARA_API virtual void OnOwnerTick_Implementation(float DeltaTime);
+	NIAGARA_API virtual void OnBeginTest_Implementation() override;
+	NIAGARA_API virtual bool OnTickTest_Implementation() override;
+	NIAGARA_API virtual void OnEndTest_Implementation(FNiagaraPerfBaselineStats Stats) override;
+	NIAGARA_API virtual void OnOwnerTick_Implementation(float DeltaTime) override;
 
 	UPROPERTY(EditAnywhere, Category = "Baseline")
 	int32 NumInstances = 1;
@@ -152,8 +152,8 @@ public:
 #if NIAGARA_PERF_BASELINES
 
 	//AActor Interface
-	NIAGARA_API virtual void BeginPlay();
-	NIAGARA_API virtual void TickActor(float DeltaTime, enum ELevelTick TickType, FActorTickFunction& ThisTickFunction);
+	NIAGARA_API virtual void BeginPlay() override;
+	NIAGARA_API virtual void TickActor(float DeltaTime, enum ELevelTick TickType, FActorTickFunction& ThisTickFunction) override;
 	//AActor Interface END
 #endif
 };
@@ -177,7 +177,7 @@ public:
 	virtual bool NeedsSystemStats()const override { return true; }
 	virtual bool NeedsComponentStats()const override { return false; }
 	
-	virtual bool AllowOrphaned()const { return true; }
+	virtual bool AllowOrphaned()const override { return true; }
 
 private:
 	/** The baseline actor controlling the test conditions and which we'll send the completed stats to. */
@@ -195,8 +195,8 @@ public:
 	NIAGARA_API FParticlePerfStatsListener_NiagaraBaselineComparisonRender();
 	NIAGARA_API virtual bool Tick()override;
 	NIAGARA_API virtual void TickRT()override;
-	virtual bool NeedsWorldStats()const { return false; }
-	virtual bool NeedsSystemStats()const { return true; }
+	virtual bool NeedsWorldStats()const override { return false; }
+	virtual bool NeedsSystemStats()const override { return true; }
 
 	NIAGARA_API int32 RenderStats(UWorld* World, class FViewport* Viewport, class FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation);
 

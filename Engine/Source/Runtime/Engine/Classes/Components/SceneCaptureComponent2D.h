@@ -269,7 +269,7 @@ public:
 #endif // WITH_EDITOR
 
 	static ENGINE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-	ENGINE_API virtual void Serialize(FArchive& Ar);
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 
 	//~ End UObject Interface
 

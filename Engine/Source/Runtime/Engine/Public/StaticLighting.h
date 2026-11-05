@@ -429,13 +429,13 @@ public:
 	virtual void Apply(struct FQuantizedLightmapData* QuantizedData, const TMap<ULightComponent*,class FShadowMapData2D*>& ShadowMapData, const FStaticLightingBuildContext* LightingContext) = 0;
 
 	// FStaticLightingMapping interface.
-	virtual FStaticLightingTextureMapping* GetTextureMapping()
+	virtual FStaticLightingTextureMapping* GetTextureMapping() override
 	{
 		return this;
 	}
 
 	/** @return true if the mapping is a texture mapping.  Otherwise, returns false. */
-	virtual bool IsTextureMapping() const
+	virtual bool IsTextureMapping() const override
 	{
 		return true;
 	}
@@ -448,12 +448,12 @@ public:
 	ENGINE_API virtual void Serialize(FArchive& Ar);
 #endif	//WITH_EDITOR
 
-	virtual FString GetDescription() const
+	virtual FString GetDescription() const override
 	{
 		return FString("TextureMapping");
 	}
 
-	virtual int32 GetTexelCount() const
+	virtual int32 GetTexelCount() const override
 	{
 		return (SizeX * SizeY);
 	}
@@ -493,9 +493,9 @@ public:
 #endif	//WITH_EDITOR
 
 	/** Whether or not this mapping should be processed or imported */
-	virtual bool IsValidMapping() const {return true;}
+	virtual bool IsValidMapping() const override {return true;}
 
-	virtual FString GetDescription() const
+	virtual FString GetDescription() const override
 	{
 		return FString("VolumeMapping");
 	}

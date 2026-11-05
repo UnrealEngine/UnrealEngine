@@ -28,7 +28,7 @@ public:
 
 	void Reset() { Commands.Empty(); }
 
-	FIELDSYSTEMENGINE_API void Serialize(FArchive& Ar);
+	FIELDSYSTEMENGINE_API void Serialize(FArchive& Ar) override;
 
 	TArray< FFieldSystemCommand > Commands;
 

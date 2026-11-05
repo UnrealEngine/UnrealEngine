@@ -279,7 +279,7 @@ class UDEPRECATED_ObjectChooser_EvaluateChooser : public UObject, public IObject
 	UPROPERTY(EditAnywhere, Category="Parameters")
 	TObjectPtr<UChooserTable> Chooser;
 
-	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) const
+	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) const override
 	{
 		OutInstancedStruct.InitializeAs(FEvaluateChooser::StaticStruct());
 		FEvaluateChooser& AssetChooser = OutInstancedStruct.GetMutable<FEvaluateChooser>();
