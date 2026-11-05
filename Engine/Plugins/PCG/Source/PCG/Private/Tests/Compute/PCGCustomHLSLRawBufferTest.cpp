@@ -6,10 +6,61 @@
 
 #include "PCGCommon.h"
 #include "PCGGraph.h"
+#include "Compute/PCGDataDescription.h"
 #include "Compute/Data/PCGRawBufferData.h"
+#include "Compute/DataInterfaces/PCGRawBufferDataInterface.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Elements/PCGGather.h"
+
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderingThread.h"
+#include "Containers/Ticker.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGRawBufferEmptyExportTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.CustomHLSL.RawBuffer.EmptyExport",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGRawBufferEmptyExportTest::RunTest(const FString& Parameters)
+{
+	for (bool bCancelled : { false, true })
+	{
+		TStrongObjectPtr<UPCGRawBufferDataProvider> Provider(NewObject<UPCGRawBufferDataProvider>());
+		FPCGRawBufferDataProviderProxy::FParams Params;
+		Params.PinDesc = FPCGDataCollectionDesc::MakeShared();
+		Params.ExportMode = EPCGExportMode::ComputeGraphOutput;
+		Params.DataProviderWeakPtr = Provider.Get();
+		TUniquePtr<FPCGRawBufferDataProviderProxy> Proxy = MakeUnique<FPCGRawBufferDataProviderProxy>(Params);
+
+		if (bCancelled)
+		{
+			Provider->Reset();
+		}
+
+		TSharedRef<int32> CompletionCount = MakeShared<int32>(0);
+		Provider->OnDataExported_GameThread().AddLambda([CompletionCount]() { ++*CompletionCount; });
+
+		ENQUEUE_RENDER_COMMAND(PCGRawBufferEmptyExport)([Proxy = MoveTemp(Proxy)](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			FRDGExternalAccessQueue ExternalAccessQueue;
+			Proxy->AllocateResources(GraphBuilder, { .ExternalAccessQueue = ExternalAccessQueue });
+			GraphBuilder.Execute();
+		});
+
+		FlushRenderingCommands();
+		FTSTicker::GetCoreTicker().Tick(0.0f);
+
+		TestEqual(bCancelled ? TEXT("Stale export does not complete") : TEXT("Empty export completes exactly once"), *CompletionCount, bCancelled ? 0 : 1);
+	}
+
+	return true;
+}
 
 namespace PCGCustomHLSLRawBufferTestHelpers
 {

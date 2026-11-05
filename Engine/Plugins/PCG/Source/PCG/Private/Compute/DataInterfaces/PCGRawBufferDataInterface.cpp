@@ -359,8 +359,15 @@ void FPCGRawBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder
 				return;
 			}
 
-			if (!PinDesc || PinDesc->GetDataDescriptions().IsEmpty())
+			if (!PinDesc)
 			{
+				return;
+			}
+
+			if (PinDesc->GetDataDescriptions().IsEmpty())
+			{
+				// Empty outputs still need to release the executor's pending export dependency.
+				DataProvider->OnDataExported_GameThread().Broadcast();
 				return;
 			}
 
