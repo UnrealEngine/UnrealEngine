@@ -224,6 +224,11 @@ struct FContainer;
 
 struct FContainerPartition
 {
+	explicit FContainerPartition(FContainer& InContainer)
+		: Container(InContainer)
+	{
+	}
+
 	FContainer&						Container;
 	FString							Filename;
 	FIoFileHandle					FileHandle;
@@ -232,7 +237,28 @@ struct FContainerPartition
 	// can outlive the partition, which is destroyed when the container is unmounted.
 	TSharedPtr<IMappedFileHandle>	MappedFileHandle;
 	bool							bOpenMappedFailed = false;
+	UE::FMutex						MappedFileHandleMutex;
 };
+
+////////////////////////////////////////////////////////////////////////////////
+static TSharedPtr<IMappedFileHandle> GetOrCreateMappedFileHandle(FContainerPartition& Partition)
+{
+	UE::TUniqueLock Lock(Partition.MappedFileHandleMutex);
+	if (Partition.MappedFileHandle.IsValid() == false && Partition.bOpenMappedFailed == false)
+	{
+		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+		if (FOpenMappedResult Result = Ipf.OpenMappedEx2(*Partition.Filename); !Result.HasError())
+		{
+			Partition.MappedFileHandle = MakeShareable(Result.StealValue().Release());
+		}
+		else
+		{
+			Partition.bOpenMappedFailed = true;
+			UE_LOGF(LogIoStore, Error, "Failed to memory map container file, Filename='%ls', Reason='%ls'", *Partition.Filename, *Result.GetError().GetMessage());
+		}
+	}
+	return Partition.MappedFileHandle;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FContainer
@@ -395,10 +421,7 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 	Container->Partitions.Reserve(TocView.Header.PartitionCount);
 	for (uint32 PartitionIndex = 0; PartitionIndex < TocView.Header.PartitionCount; PartitionIndex++)
 	{
-		FContainerPartition& Part = Container->Partitions.Add_GetRef(FContainerPartition
-		{
-			.Container	= *Container,
-		});
+		FContainerPartition& Part = Container->Partitions.Emplace_GetRef(*Container);
 
 		Sb.Reset();
 		Sb << BaseFilePath;
@@ -1389,7 +1412,7 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Invalid read options"));
 	}
 
-	FWriteScopeLock WriteScope(IoStore.GetLock()); // In case a new mapped file handle is created
+	FReadScopeLock ReadScope(IoStore.GetLock());
 	FChunkInfo ChunkInfo = IoStore.GetChunkInfo(ChunkId);
 	if (ChunkInfo.IsValid() == false)
 	{
@@ -1410,29 +1433,16 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Encrypted chunks cannot be memory mapped"));
 	}
 
-	if (Partition.MappedFileHandle.IsValid() == false && Partition.bOpenMappedFailed == false)
-	{
-		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-		if (FOpenMappedResult Result = Ipf.OpenMappedEx2(*Partition.Filename); !Result.HasError())
-		{
-			Partition.MappedFileHandle = MakeShareable(Result.StealValue().Release());
-		}
-		else
-		{
-			Partition.bOpenMappedFailed = true;
-			UE_LOGF(LogIoStore, Error, "Failed to memory map container file, Filename='%ls', Reason='%ls'", *Partition.Filename, *Result.GetError().GetMessage());
-		}
-	}
-
-	if (Partition.MappedFileHandle.IsValid() == false)
+	TSharedPtr<IMappedFileHandle> MappedFileHandle = GetOrCreateMappedFileHandle(Partition);
+	if (MappedFileHandle.IsValid() == false)
 	{
 		return FIoStatus(EIoErrorCode::FileOpenFailed);
 	}
 
 	// Map through the proxy so the returned region holds a reference to the shared handle.
 	TUniquePtr<IMappedFileHandle> MappedFileHandleProxy = MakeUnique<FMappedFileProxy>(
-		Partition.MappedFileHandle,
-		Partition.MappedFileHandle->GetFileSize(),
+		MappedFileHandle,
+		MappedFileHandle->GetFileSize(),
 		IntCastChecked<int64>(BlockOffsetInPartition));
 
 	if (IMappedFileRegion* MappedFileRegion = MappedFileHandleProxy->MapRegion(IntCastChecked<int64>(Options.GetOffset()), ResolvedSize))
