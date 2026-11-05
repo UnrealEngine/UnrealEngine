@@ -53,10 +53,6 @@ namespace UE::Renderer::ViewModes
 		for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ++ViewIndex)
 		{
 			const FViewInfo& View = Renderer.Views[ViewIndex];
-			if (!View.GPUMask.ContainsAll(Renderer.RenderTargetGPUMask))
-			{
-				continue;
-			}
 
 			// See FScreenPassRenderTarget::CreateViewFamilyOutput
 			const FIntRect OutputRect = View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::RawOutput ? View.ViewRect : View.UnscaledViewRect;
