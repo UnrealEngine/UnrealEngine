@@ -81,6 +81,7 @@ namespace UE::RunResult
 			double StartSeconds = 0.0;
 			double OriginOffsetMs = 0.0; // ms from -UERunTimeOrigin to StartSeconds
 			int32 RequestedExitCode = -1;
+			bool bExitRequested = false; // UE59: RequestedExitCode is only meaningful when set (a commandlet may return -1)
 			FString RequestedExitCallSite;
 			TArray<FMarkerRecord> Markers;
 			TArray<FDialogRecord> Dialogs;
@@ -415,7 +416,7 @@ namespace UE::RunResult
 			AppendKey(Out, TEXT("ended_utc"), bFirst); AppendJsonString(Out, FDateTime::UtcNow().ToIso8601());
 			AppendKey(Out, TEXT("duration_s"), bFirst); Out += FiniteNumber(FPlatformTime::Seconds() - S.StartSeconds);
 			AppendKey(Out, TEXT("exit_request"), bFirst);
-			if (S.RequestedExitCode >= 0)
+			if (S.bExitRequested)
 			{
 				Out += FString::Printf(TEXT("{\"code\": %d, \"call_site\": "), S.RequestedExitCode);
 				AppendJsonString(Out, S.RequestedExitCallSite);
@@ -664,9 +665,11 @@ namespace UE::RunResult
 				}
 				const FState& St = State();
 				// R4 A2: a critical error wins over a recorded exit code of 0
-				const int32 Code = GIsCriticalError ? (St.RequestedExitCode > 0 ? St.RequestedExitCode : int32(EExitCode::FatalOrCrash))
-					: (St.RequestedExitCode >= 0 ? St.RequestedExitCode : int32(EExitCode::Ok));
-				const TCHAR* Why = GIsCriticalError ? TEXT("fatal") : (St.RequestedExitCode > 0 ? TEXT("exit_request") : TEXT("ok"));
+				// UE59: a requested negative code (a commandlet's -1) is a failure: exit_code 1 (error), the code itself in exit_request
+				const bool bRequested = St.bExitRequested;
+				const int32 Code = GIsCriticalError ? (bRequested && St.RequestedExitCode > 0 ? St.RequestedExitCode : int32(EExitCode::FatalOrCrash))
+					: (!bRequested ? int32(EExitCode::Ok) : (St.RequestedExitCode >= 0 ? St.RequestedExitCode : int32(EExitCode::Error)));
+				const TCHAR* Why = GIsCriticalError ? TEXT("fatal") : (bRequested && St.RequestedExitCode != 0 ? TEXT("exit_request") : TEXT("ok"));
 				{
 					// one summary line per fallback kind
 					FState& Fs = State();
@@ -762,6 +765,7 @@ namespace UE::RunResult
 		Private::FState& S = Private::State();
 		FScopeLock ScopeLock(&S.Lock);
 		S.RequestedExitCode = ReturnCode;
+		S.bExitRequested = true;
 		S.RequestedExitCallSite = CallSite ? CallSite : TEXT("");
 	}
 
