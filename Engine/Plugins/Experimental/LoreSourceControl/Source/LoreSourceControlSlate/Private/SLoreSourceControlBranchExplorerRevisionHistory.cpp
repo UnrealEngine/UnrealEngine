@@ -73,8 +73,6 @@ public:
 		SLATE_ARGUMENT(FSlateColor, BranchColor)
 		SLATE_ARGUMENT(FText, Message)
 		SLATE_ARGUMENT(FText, MessageToolTip)
-		/** Whether the row content is dimmed, except while the row is selected */
-		SLATE_ATTRIBUTE(bool, IsDimmed)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
@@ -85,15 +83,11 @@ public:
 		BranchColor = InArgs._BranchColor;
 		Message = InArgs._Message;
 		MessageToolTip = InArgs._MessageToolTip;
-		IsDimmed = InArgs._IsDimmed;
 
 		SMultiColumnTableRow<TSharedPtr<FLoreBranchExplorerRevisionData>>::Construct(
 			FSuperRowType::FArguments()
 			.Style(FAppStyle::Get(), "TableView.AlternatingRow"),
 			InOwnerTableView);
-
-		// Tints the cells only, the row background and selection keep their colors
-		SetColorAndOpacity(TAttribute<FLinearColor>::CreateSP(this, &SLoreBranchExplorerRevisionHistoryRow::GetContentColorAndOpacity));
 	}
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
@@ -167,11 +161,6 @@ public:
 	}
 
 private:
-	FLinearColor GetContentColorAndOpacity() const
-	{
-		return (IsDimmed.Get() && !IsSelected()) ? FLinearColor(1.f, 1.f, 1.f, 0.35f) : FLinearColor::White;
-	}
-
 	/** Composes the state glyph over the connectors that join it to the neighbor rows */
 	TSharedRef<SWidget> MakeStateIcon() const
 	{
@@ -326,7 +315,6 @@ private:
 	FSlateColor BranchColor;
 	FText Message;
 	FText MessageToolTip;
-	TAttribute<bool> IsDimmed;
 };
 
 void SLoreSourceControlBranchExplorerRevisionHistory::Construct(const FArguments& InArgs)
@@ -574,8 +562,7 @@ TSharedRef<ITableRow> SLoreSourceControlBranchExplorerRevisionHistory::OnGenerat
 		.IsRewound(bIsRewound)
 		.BranchColor(BranchColor)
 		.Message(Message)
-		.MessageToolTip(MessageToolTip)
-		.IsDimmed(this, &SLoreSourceControlBranchExplorerRevisionHistory::IsBranchArchived);
+		.MessageToolTip(MessageToolTip);
 }
 
 bool SLoreSourceControlBranchExplorerRevisionHistory::GetSyncedRevision(FString& OutRevisionId, uint64& OutRevisionNumber) const
