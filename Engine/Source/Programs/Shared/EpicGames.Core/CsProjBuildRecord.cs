@@ -49,7 +49,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 12;
+		public static readonly int CurrentVersion = 13;
 
 		/// <summary>
 		/// Build configuration for valid written records

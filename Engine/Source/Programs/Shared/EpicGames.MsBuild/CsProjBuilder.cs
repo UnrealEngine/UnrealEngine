@@ -203,7 +203,7 @@ namespace EpicGames.MsBuild
 				{
 					return;
 				}
-				string targetPath = Path.GetRelativePath(project.DirectoryPath, project.ExpandString(project.GetPropertyValue("TargetPath")));
+				string targetPath = ToRecordPath(Path.GetRelativePath(project.DirectoryPath, project.ExpandString(project.GetPropertyValue("TargetPath"))));
 
 				FileReference projectPath = new(project.FullPath);
 				FileReference buildRecordPath = ConstructBuildRecordPath(hook, projectPath, baseDirectories);
@@ -217,12 +217,12 @@ namespace EpicGames.MsBuild
 					Version = CsProjBuildRecord.CurrentVersion,
 					TargetPath = targetPath,
 					TargetBuildTime = hook.GetLastWriteTime(project.DirectoryPath, targetPath),
-					RefAssemblyPath = String.IsNullOrEmpty(targetRefPath) ? null : Path.GetRelativePath(project.DirectoryPath, Path.GetFullPath(targetRefPath, project.DirectoryPath)),
-					ProjectPath = Path.GetRelativePath(buildRecordPath.Directory.FullName, project.FullPath)
+					RefAssemblyPath = String.IsNullOrEmpty(targetRefPath) ? null : ToRecordPath(Path.GetRelativePath(project.DirectoryPath, Path.GetFullPath(targetRefPath, project.DirectoryPath))),
+					ProjectPath = ToRecordPath(Path.GetRelativePath(buildRecordPath.Directory.FullName, project.FullPath))
 				};
 
 				// the .csproj
-				buildRecord.Dependencies.Add(Path.GetRelativePath(project.DirectoryPath, project.FullPath));
+				buildRecord.Dependencies.Add(ToRecordPath(Path.GetRelativePath(project.DirectoryPath, project.FullPath)));
 
 				// Imports: files included in the xml (typically props, targets, etc)
 				foreach (ResolvedImport import in project.Imports)
@@ -236,18 +236,18 @@ namespace EpicGames.MsBuild
 					{
 						continue;
 					}
-					buildRecord.Dependencies.Add(importPath);
+					buildRecord.Dependencies.Add(ToRecordPath(importPath));
 				}
 
 				// Project references by dll
 				buildRecord.Dependencies.UnionWith(project.GetItems("Reference")
 					.Where(x => x.HasMetadata("HintPath"))
-					.Select(x => x.GetMetadataValue("HintPath"))
+					.Select(x => ToRecordPath(x.GetMetadataValue("HintPath")))
 				);
 
 				// Project references
 				buildRecord.ProjectReferencesAndTimes.AddRange(project.GetItems("ProjectReference")
-					.Select(x => new CsProjBuildRecordRef { ProjectPath = Path.IsPathRooted(x.EvaluatedInclude) ? Path.GetRelativePath(project.DirectoryPath, x.EvaluatedInclude) : x.EvaluatedInclude })
+					.Select(x => new CsProjBuildRecordRef { ProjectPath = ToRecordPath(Path.IsPathRooted(x.EvaluatedInclude) ? Path.GetRelativePath(project.DirectoryPath, x.EvaluatedInclude) : x.EvaluatedInclude) })
 				);
 
 				// Dependency files
@@ -256,7 +256,7 @@ namespace EpicGames.MsBuild
 					.. project.GetItems("Content"),
 					.. project.GetItems("EmbeddedResource"),
 				];
-				buildRecord.Dependencies.UnionWith(dependencyItems.Select(x => Path.IsPathRooted(x.EvaluatedInclude) ? Path.GetRelativePath(project.DirectoryPath, x.EvaluatedInclude) : x.EvaluatedInclude));
+				buildRecord.Dependencies.UnionWith(dependencyItems.Select(x => ToRecordPath(Path.IsPathRooted(x.EvaluatedInclude) ? Path.GetRelativePath(project.DirectoryPath, x.EvaluatedInclude) : x.EvaluatedInclude)));
 
 				// Track any file globs, if they exist
 				IEnumerable<GlobResult> globs = [
@@ -747,21 +747,28 @@ namespace EpicGames.MsBuild
 			};
 		}
 
-		// FileMatcher.IsMatch() requires directory separators in glob strings to match the
-		// local flavor. There's probably a better way.
+		/// <summary>
+		/// Converts a path for a build record
+		/// </summary>
+		/// <param name="path">Path to convert</param>
+		/// <returns>The path with '/' separators</returns>
+		private static string ToRecordPath(string path)
+		{
+			return path.Replace('\\', '/');
+		}
+
 		private static string CleanGlobString(string globString)
 		{
-			char sep = Path.DirectorySeparatorChar;
-			char notSep = sep == '/' ? '\\' : '/'; // AltDirectorySeparatorChar isn't always what we need (it's '/' on Mac)
+			const char Separator = '/';
+			const char OtherSeparator = '\\';
 
 			char[] chars = globString.ToCharArray();
 			int p = 0;
 			for (int i = 0; i < globString.Length; ++i, ++p)
 			{
-				// Flip a non-native separator
-				if (chars[i] == notSep)
+				if (chars[i] == OtherSeparator)
 				{
-					chars[p] = sep;
+					chars[p] = Separator;
 				}
 				else
 				{
@@ -769,7 +776,7 @@ namespace EpicGames.MsBuild
 				}
 
 				// Collapse adjacent separators
-				if (i > 0 && chars[p] == sep && chars[p - 1] == sep)
+				if (i > 0 && chars[p] == Separator && chars[p - 1] == Separator)
 				{
 					p -= 1;
 				}
@@ -800,7 +807,7 @@ namespace EpicGames.MsBuild
 					new XElement("ItemGroup",
 						projects.Order().Select(project =>
 							new XElement("ProjectReference",
-								new XAttribute("Include", project),
+								new XAttribute("Include", Path.GetRelativePath(projectPath.Directory.FullName, project.FullName)),
 								new XAttribute("ReferenceOutputAssembly", "false"),
 								new XAttribute("PrivateAssets", "All"),
 								new XElement("Private", "false")

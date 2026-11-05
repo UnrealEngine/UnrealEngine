@@ -619,14 +619,7 @@ namespace UnrealBuildBase
 
 				// Not using GetResultsInFullPath, as internally it's super slow
 				// Match returns filenames separated with '/'
-				if (OperatingSystem.IsWindows())
-				{
-					typedFiles.UnionWith(matcher.Match(projectDirectory.FullName, allFiles).Files.Select(x => x.Path.Replace('/', Path.DirectorySeparatorChar)));
-				}
-				else
-				{
-					typedFiles.UnionWith(matcher.Match(projectDirectory.FullName, allFiles).Files.Select(x => x.Path));
-				}
+				typedFiles.UnionWith(matcher.Match(projectDirectory.FullName, allFiles).Files.Select(x => x.Path));
 
 				if (glob.Remove?.Count > 0)
 				{
