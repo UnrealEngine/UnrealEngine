@@ -75,7 +75,8 @@ Exit codes: 0 ok, 1 error, 3 fatal or crash, 124 timeout, 125 no progress, 126 h
 
 Read `pass`, `reasons`, `exit_code` and `config` before any number. Sections: `machine`, `browser` (Chrome's full version
 and the WebGPU adapter: a number counts only on a hardware adapter), `display_hz`, `build` (stage, wasm sha1, the stamp),
-`run` (fixture, profile, net, cpus, headed, UE args, url), `config` (`UE_RUN CONFIG`), `world`, `markers_s` (boot phases,
+`run` (fixture, profile, net, cpus, headed, UE args, url), `config` (`UE_RUN CONFIG`), `tier` (the renderer tier from the
+web RHI's `WebGPU tier:` line: `asked`, `ran`, `shader_platform`, `reason`; null without the line), `world`, `markers_s` (boot phases,
 `ready`, `done`, the page's LOADTIME marks, first time of each event; seconds since the origin), `ue_markers` (every marker),
 `frames_v1` (from the frame log: p50/p95/p99/max, share over 2x the median, per-thread p50s), `counters` (WebGPU errors,
 device lost, aborts, UE_RUN ERROR, ensures, missing content, stub hits, smoke verdicts), `render_waits` (the WebGPU RHI's
@@ -83,7 +84,8 @@ end-drawing lines), `crash`, `memory`, `bytes` (before READY and in total, from 
 
 `pass` is false, with `reasons`, on: a timeout; a non-zero `UE_RUN DONE`; no `UE_RUN DONE` unless the harness stopped the run
 on time; an abort or wasm trap; `UE_RUN ERROR`; WebGPU errors; device lost; stub hits; a smoke FAIL; and what the fixture
-expects (`ready`, `boot`, `smoke`, `map`, `markers`, `max_missing`).
+expects (`ready`, `boot`, `smoke`, `map`, `markers`, `max_missing`); with `--expect-tier forward|mobile|deferred|desktop`
+(off by default), also when another tier ran or no tier line was printed.
 
 ## Measurement rules
 

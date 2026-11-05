@@ -55,6 +55,11 @@ PAGE_LINE = re.compile(r"(HARNESS (?:SHOT|ABORT|MEM)|WEBGPU ERROR|(?:WEBSMOKE|WE
 # What run_page.py and native_run.py watch live (the run ends on DONE; READY starts --stop-after-ready timers)
 LIVE = re.compile(r"(UE_RUN (?:READY|DONE|ERROR|BOOT)|HARNESS (?:READY|SHOT|EXIT|ABORT)|LOADING_READY"
                   r"|WEBGPU ERROR|(?:WEBSMOKE|WEBGPUHELLO|RUNTIMETEST) (?:PASS|FAIL))\b ?(.*)")
+# The web RHI's renderer tier, printed once at start (LogWebGPU, Display), in the browser and natively on Dawn:
+# "WebGPU tier: <forward|deferred|desktop> (shader platform <name>; asked <forward|deferred|desktop|project default>; <why>)"
+TIER_LINE = re.compile(r"WebGPU tier: (\w+) \(shader platform (\w+); asked ([^;]+); (.*)\)\s*$", re.M)
+TIERS = ("forward", "deferred", "desktop")
+TIER_ALIASES = {"mobile": "forward"}  # the forward tier's older name (page links, menu choices, fixtures)
 
 
 def split_t(rest: str) -> tuple[str, float | None]:
@@ -190,6 +195,22 @@ def stub_hits(found: list[dict]) -> dict[str, int]:
     return stubs
 
 
+def tier(console: str) -> dict | None:
+    """The renderer tier the run started on, from the web RHI's tier line: {asked, ran, shader_platform, reason}, or None
+    when the run printed none (a native RHI other than WebGPU, a build without the line). The last line wins (a page that
+    reloaded starts again)."""
+    found = TIER_LINE.findall(console)
+    if not found:
+        return None
+    ran, platform, asked, reason = found[-1]
+    return {"asked": asked.strip(), "ran": ran, "shader_platform": platform, "reason": reason.strip()}
+
+
+def tier_name(name: str | None) -> str | None:
+    """A tier as the RHI names it (mobile is the forward tier)."""
+    return TIER_ALIASES.get(name, name) if name else None
+
+
 def selftest() -> int:
     text = "\n".join([
         "[    0.100] log: LOADTIME page 40",
@@ -215,6 +236,20 @@ def selftest() -> int:
         (last_config(found)["map"] == "/Game/Web/Web_Empty", "config"),
         (stub_hits(found) == {"FFoo::Bar": 2}, f"stubs {stub_hits(found)}"),
         (sum(1 for m in found if m["kind"] == "DONE") == 2, "DONE and HARNESS EXIT both parsed"),
+    ]
+    lines = ("[    1.200] log: LogWebGPU: Display: WebGPU tier: forward (shader platform SP_WEBGPU_ES3_1; asked deferred; "
+             "device fallback: no maxColorAttachments (4))\n"
+             "[    9.000] log: LogWebGPU: Display: WebGPU tier: deferred (shader platform SP_WEBGPU_ES3_1_DEFERRED; asked "
+             "project default; project setting)\n")
+    got = tier(lines)
+    first = tier(lines.splitlines()[0])
+    checks += [
+        (tier(text) is None, "no tier line: None"),
+        (got == {"asked": "project default", "ran": "deferred", "shader_platform": "SP_WEBGPU_ES3_1_DEFERRED",
+                 "reason": "project setting"}, f"the last tier line wins {got}"),
+        (first["reason"] == "device fallback: no maxColorAttachments (4)" and first["asked"] == "deferred",
+         f"a reason with parentheses {first}"),
+        (tier_name("mobile") == "forward" and tier_name("deferred") == "deferred", "mobile is the forward tier"),
     ]
     bad = [why for ok, why in checks if not ok]
     print("markers selftest: " + ("PASS" if not bad else "FAIL " + "; ".join(bad)))

@@ -1,7 +1,8 @@
 // The run harness self-test: what the page and an engine build print in a real run, at 50x speed, from the ?args command line.
 // Markers follow Engine/Extras/AgentTools/run/markers.py (UE_RUN ...); ?legacy=1 prints the older spellings
 // instead, so the aliases are tested too. Switches read: -UERunExitAfterReady=<s> (else the run waits for the harness to stop
-// it), -UERunFrameLog=/<Project>/Saved/Web/<file>, -UERunMarkerLog=..., -SelfTestFail=<what> (webgpu, abort, done1, stub).
+// it), -UERunFrameLog=/<Project>/Saved/Web/<file>, -UERunMarkerLog=..., -SelfTestFail=<what> (webgpu, abort, done1, stub),
+// -SelfTestTier=<forward|deferred|desktop> (the web RHI's tier line).
 (async () => {
   const query = new URLSearchParams(location.search);
   const legacy = query.get('legacy') === '1';
@@ -26,6 +27,9 @@
   }
   const config = { build_config: 'Development', platform: 'Wasm', rhi: 'WebGPU (self-test)', map: '/Game/Web/Web_Empty', switches: {}, cvars: {} };
   console.log('LogRun: Display: UE_RUN CONFIG ' + JSON.stringify(config));
+  const tier = arg('SelfTestTier');
+  const platforms = { forward: 'SP_WEBGPU_ES3_1', deferred: 'SP_WEBGPU_ES3_1_DEFERRED', desktop: 'SP_WEBGPU_SM5' };
+  if (tier) console.log(`LogWebGPU: Display: WebGPU tier: ${tier} (shader platform ${platforms[tier] || 'SP_UNKNOWN'}; asked project default; self-test)`);
   await tick(1, 'loading');
   emit(legacy ? `HARNESS READY ${Math.round(gameMs)}` : `UE_RUN READY ${Math.round(gameMs)}`);
   const fail = arg('SelfTestFail');
