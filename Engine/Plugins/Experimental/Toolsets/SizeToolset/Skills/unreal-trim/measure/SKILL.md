@@ -12,7 +12,7 @@ was measured on (machine, engine and project commits, configuration, platform, c
 
 | Yardstick | What to count | How |
 |---|---|---|
-| Web, before play | bytes the page fetches before the player can act (the interactive marker) | the stage's `.br` files that the loader fetches before play, or a cold run's byte log at a throttled network (50 Mbit/s, 40 ms) |
+| Web, before play | bytes the page fetches before the player can act (the interactive marker), **per renderer tier**: a mobile-tier player never fetches the desktop tier's `*SM5*` shader files, and a desktop-tier player fetches them before play | the stage's `.br` files that the loader fetches before play (`trim_report.py` prints a row per tier), or a cold run's byte log at a throttled network (50 Mbit/s, 40 ms) with the tier asked in the page link (`?tier=mobile`, `?tier=desktop`) |
 | Web, session | every byte fetched from page load to the end of a session | the same run's byte log to the end |
 | Epic Games Store | the first-install download | emulate BuildPatchServices: files sorted by name (case-insensitive) form one stream cut into 1 MiB chunks across file boundaries (last chunk zero-padded); each chunk zlib level 9, kept compressed only if that saves at least 65,536 bytes and 10 %; 98-byte header per chunk; no deduplication on a first upload. Oodle-compressed containers therefore download as stored, and the exe at its zlib size |
 | Steam | the depot download | a 1 MiB-chunk LZMA proxy (estimate; confirm with a real depot upload) |
@@ -51,6 +51,12 @@ Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<Project>.uproject -tar
 - When you may not build yet, rank from the stage you have (a Development stage), but say so in every number: the
   Shipping binary and Shipping pak rules change the totals (one empty project: Development wasm 135.5 MB, Shipping 69.5 MB
   raw).
+- **Row 0 must run.** Boot the baseline and play it once before measuring anything: a build that does not start is not a
+  baseline. A Blueprint-only project that enables a plugin the engine does not enable by default (the stock templates
+  enable `GameplayStateTree`) cannot run on the engine's prebuilt `UnrealGame` ("Plugin '...' failed to load because module
+  '...' could not be found"): it needs its own game target, which UnrealBuildTool makes as a temporary target named after
+  the project. `BuildCookRun -build` builds it; when you build steps yourself, build `<Project>` and `<Project>Editor`, not
+  `UnrealGame`/`UnrealEditor`.
 - Record row 0 (section 12) before changing anything. Build twice once to learn the noise (a deterministic package differs by
   10-50 kB in compressed size between two builds of one commit).
 
@@ -83,7 +89,9 @@ Engine\Binaries\Win64\UnrealPak.exe IoStore -Describe=<Stage>\<Project>\Content\
 - `-Describe` lists each package's imports: the hard dependency graph of the cooked game (who imports `/Script/<Module>`, which
   package keeps which). In 5.9 the staging step can also write `packages.deps.csv` (hard, optional-segment and soft edges per
   package id): pass it through UAT with `-AdditionalPakOptions="-csv=<existing dir> -PackageDepsCsv"` on BuildCookRun;
-  `scripts/trim_closure.py --deps <dir>/packages.deps.csv` reads it.
+  `scripts/trim_closure.py --deps <dir>/packages.deps.csv` reads it. A small project's file often holds only hard edges:
+  soft and optional-segment edges appear only where packages have them (soft object references kept by the cook, optional
+  editor-only segments).
 - Optional containers (`*optional*`) hold optional bulk (texture top mips above `OptionalMaxLODSize`): report them apart; the
   player may or may not download them.
 - Script: `scripts/trim_report.py stage <Stage> --json <file> --md <file>` does sections 3-6 (add `--rebrotli` to see what
@@ -146,6 +154,11 @@ link a stale one). Script: `scripts/trim_code.py wasm|exe ...` (`trim_code.py re
 ```bat
 Engine\Build\BatchFiles\RunUBT.bat <GameTarget> <Platform> Shipping -Project=<Project>.uproject -Mode=JsonExport -OutputFile=<OutDir>\target.json
 ```
+
+`<GameTarget>` is the project's game target. A Blueprint-only project has no `.Target.cs`: use `UnrealGame` when the project
+enables no plugin beyond the engine's defaults, else the temporary target named after the project (section 2), which exists
+only once UnrealBuildTool has made it (a `BuildCookRun -build` or a build of `<Project>`); "Couldn't find target rules file
+for target" means neither applies yet.
 
 The export lists the binary's modules and each module's public and private dependencies; the build receipt (`<Target>.target`)
 lists the plugins UBT enabled and built. Together with each `.uplugin` they give: who links a plugin, who enables it, and what
