@@ -3,6 +3,9 @@
 // Hash + free-list primitives for DynamicWind. Each asset gets its
 // own region within shared buffers; HashCapacity is power-of-two for mask-based
 // probing. Hash uses MurmurMix from Hash.ush.
+//
+// Must not depend on SceneData.ush or GPUSceneWriter.ush: Emit includes neither. Helpers that need them live in
+// DynamicWindInstanceOverlap.ush (SceneData) and DynamicWindSceneWrite.ush (GPUSceneWriter).
 
 #pragma once
 
@@ -185,16 +188,6 @@ uint SetSlotDirectionality(uint Flags, uint DirectionalityIndex)
 	     | ((DirectionalityIndex & 0x7u) << DYNAMIC_WIND_SLOT_DIRECTIONALITY_SHIFT);
 }
 
-// Writes the slot's AnimationIndex into the instance's GPU Scene payload via
-// the offset Reconcile stashed at promotion time. No instance/primitive load.
-void DynamicWindWriteAnimationIndex(uint SkinningDataOffset, uint AnimationIndex)
-{
-	if (SkinningDataOffset != INVALID_INSTANCE_PAYLOAD_OFFSET)
-	{
-		StoreInstancePayloadDataElementY(SkinningDataOffset, 0u, asfloat(AnimationIndex));
-	}
-}
-
 // --- Slot field packers ----------------------------------------------------
 
 uint PackFrameCounters(uint LastSeenFrame, uint PromoteFrame)
@@ -240,34 +233,6 @@ float DynamicWindPointSegmentDistSq(float3 P, float3 A, float3 B)
 	return dot(Delta, Delta);
 }
 
-// Sphere-vs-OBB overlap test using the instance's local-space AABB.
-bool DynamicWindInstanceOverlapsSphere(
-	FInstanceSceneData InstanceData,
-	float3 InstanceCenterWS,
-	float  ConservativeRadius,
-	float3 LocalMin,
-	float3 LocalMax,
-	float4 Sphere)
-{
-	// Broad phase: world-space sphere-vs-sphere.
-	const float3 DeltaWS        = InstanceCenterWS - Sphere.xyz;
-	const float  BroadRadiusSum = Sphere.w + ConservativeRadius;
-	if (dot(DeltaWS, DeltaWS) > BroadRadiusSum * BroadRadiusSum)
-	{
-		return false;
-	}
-
-	// Narrow phase: transform sphere into instance local space, sphere-vs-AABB closest point.
-	const FDFVector3 SphereCenterDF = DFPromote(Sphere.xyz);
-	const float3 SphereCenterLocal  = DFFastMultiplyAffineDemote(SphereCenterDF, InstanceData.WorldToLocal);
-	const float MaxInvScale         = max3(InstanceData.InvNonUniformScale.x, InstanceData.InvNonUniformScale.y, InstanceData.InvNonUniformScale.z);
-	const float SphereRadiusLocal   = Sphere.w * MaxInvScale;
-
-	const float3 Closest = clamp(SphereCenterLocal, LocalMin, LocalMax);
-	const float3 Delta   = SphereCenterLocal - Closest;
-	return dot(Delta, Delta) <= SphereRadiusLocal * SphereRadiusLocal;
-}
-
 bool DynamicWindConeRejects(float3 Center, float ConservativeRadius, float3 Apex, float3 Axis, float ConeLength, float CosHalfAngle)
 {
 	const float3 ToCenter  = Center - Apex;
@@ -280,90 +245,4 @@ bool DynamicWindConeRejects(float3 Center, float ConservativeRadius, float3 Apex
 	const float  PerpDist     = length(ToCenter - Axis * AxialDist);
 	const float  SinHalfAngle = sqrt(saturate(1.0f - CosHalfAngle * CosHalfAngle));
 	return (CosHalfAngle * PerpDist - SinHalfAngle * AxialDist) > ConservativeRadius;
-}
-
-bool DynamicWindInstanceOverlapsCapsule(
-	FInstanceSceneData InstanceData,
-	float3 InstanceCenterWS,
-	float ConservativeRadius,
-	float3 LocalMin,
-	float3 LocalMax,
-	float4 StartRadius,
-	float4 End)
-{
-	const float3 SegmentWS = End.xyz - StartRadius.xyz;
-	const bool bCone = End.w >= 0.0f;
-	const float BroadRadius = StartRadius.w + ConservativeRadius;
-	if ((bCone
-			? dot(InstanceCenterWS - StartRadius.xyz, InstanceCenterWS - StartRadius.xyz)
-			: DynamicWindPointSegmentDistSq(InstanceCenterWS, StartRadius.xyz, End.xyz)) > BroadRadius * BroadRadius)
-	{
-		return false;
-	}
-
-	if (bCone)
-	{
-		const float ConeLengthSq = dot(SegmentWS, SegmentWS);
-		if (ConeLengthSq > 1e-8f
-			&& DynamicWindConeRejects(InstanceCenterWS, ConservativeRadius, StartRadius.xyz, SegmentWS * rsqrt(ConeLengthSq), sqrt(ConeLengthSq), End.w))
-		{
-			return false;
-		}
-		return true;
-	}
-
-	const float3 StartLocal = DFFastMultiplyAffineDemote(DFPromote(StartRadius.xyz), InstanceData.WorldToLocal);
-	const float3 EndLocal = DFFastMultiplyAffineDemote(DFPromote(End.xyz), InstanceData.WorldToLocal);
-	const float RadiusLocal = StartRadius.w * max3(InstanceData.InvNonUniformScale.x, InstanceData.InvNonUniformScale.y, InstanceData.InvNonUniformScale.z);
-	const float3 ExpandedMin = LocalMin - RadiusLocal;
-	const float3 ExpandedMax = LocalMax + RadiusLocal;
-	const float3 Direction = EndLocal - StartLocal;
-	float TMin = 0.0f;
-	float TMax = 1.0f;
-
-	[unroll]
-	for (uint Axis = 0u; Axis < 3u; ++Axis)
-	{
-		if (abs(Direction[Axis]) < 1e-6f)
-		{
-			if (StartLocal[Axis] < ExpandedMin[Axis] || StartLocal[Axis] > ExpandedMax[Axis])
-			{
-				return false;
-			}
-		}
-		else
-		{
-			const float InvDirection = 1.0f / Direction[Axis];
-			const float Enter = (ExpandedMin[Axis] - StartLocal[Axis]) * InvDirection;
-			const float Exit = (ExpandedMax[Axis] - StartLocal[Axis]) * InvDirection;
-			TMin = max(TMin, min(Enter, Exit));
-			TMax = min(TMax, max(Enter, Exit));
-		}
-	}
-	return TMin <= TMax;
-}
-
-
-// Demote a fading slot: swap its AnimationIndex to cardinal, free its bitmap bit,
-// and zero all TrackSlots fields (prevents stale hash lookups and seed reads).
-void DynamicWindDemoteSlot(
-	uint SlotIndex,
-	RWStructuredBuffer<FDynamicWindTrackSlot> TrackSlots,
-	RWStructuredBuffer<uint> SlotBitmap,
-	FDynamicWindAssetInfo Asset,
-	uint RelativeSlot)
-{
-	DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_SWEEP_DEMOTED);
-
-	const uint Flags          = TrackSlots[SlotIndex].Flags;
-	const uint SkinningOffset = TrackSlots[SlotIndex].SkinningDataOffset;
-	const uint CardinalIndex  = GetSlotDirectionality(Flags);
-	DynamicWindWriteAnimationIndex(SkinningOffset, CardinalIndex * 2u);
-	DynamicWindSlotFree(SlotBitmap, Asset.SlotBitmapBaseOffset, RelativeSlot);
-	TrackSlots[SlotIndex].InstanceKey          = 0u;
-	TrackSlots[SlotIndex].BoneStateOffset      = 0u;
-	TrackSlots[SlotIndex].SecondsSinceLastSeen = 0.0f;
-	TrackSlots[SlotIndex].Flags                = 0u;
-	TrackSlots[SlotIndex].SkinningDataOffset   = INVALID_INSTANCE_PAYLOAD_OFFSET;
-	TrackSlots[SlotIndex].PackedRanges         = 0u;
 }

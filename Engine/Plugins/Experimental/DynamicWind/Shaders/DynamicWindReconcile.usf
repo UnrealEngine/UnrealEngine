@@ -10,6 +10,8 @@
 #include "/Engine/Private/ComputeShaderUtils.ush"
 #include "/Engine/Private/GPUScene/GPUSceneWriter.ush"
 #include "/Plugin/DynamicWind/DynamicWindUtils.ush"
+#include "/Plugin/DynamicWind/DynamicWindSceneWrite.ush"
+#include "/Plugin/DynamicWind/DynamicWindInstanceOverlap.ush"
 
 StructuredBuffer<FDynamicWindVisibleInstance>	VisibleInstances;
 StructuredBuffer<uint>							AssetIndexByPrimitive;
