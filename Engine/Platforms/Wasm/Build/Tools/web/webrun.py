@@ -422,6 +422,8 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
             page.append("--on-screen")
         for switch in args.chrome_arg:
             page.append("--chrome-arg=" + switch)
+        for feature in args.hide_gpu_feature:
+            page.append("--hide-gpu-feature=" + feature)
         steps = [f"{float(t):g}:shot=t{float(t):03.0f}s" for t in filter(None, args.shots.split(","))]
         stop_after = fixture.get("stop_after") or (args.no_page_args and min(timeout - 30, 120))
         if stop_after:
@@ -662,6 +664,8 @@ def main(argv=None) -> int:
     run.add_argument("--headed", action="store_true", help="the default (off-screen); accepted for the plan's spelling")
     run.add_argument("--on-screen", action="store_true", help="show the headed window (default off-screen)")
     run.add_argument("--chrome-arg", action="append", default=[], help="an extra Chrome switch for run_page.py (repeatable)")
+    run.add_argument("--hide-gpu-feature", action="append", default=[], help="a WebGPU adapter feature run_page.py hides from "
+                     "the page (repeatable)")
     run.add_argument("--trace", action="store_true")
     run.add_argument("--trace-categories", help="Chrome trace categories for --trace (default: run_page's full set; 'lean')")
     run.add_argument("--mem-every", type=float, default=0, help="sample the page's memory every this many seconds")
