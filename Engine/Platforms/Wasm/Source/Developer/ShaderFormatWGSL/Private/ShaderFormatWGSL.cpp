@@ -51,6 +51,9 @@ static const FName NAME_SF_WEBGPU_ES3_1(TEXT("SF_WEBGPU_ES3_1"));
 // The desktop tier, SP_WEBGPU_SM5, through the same compile path. Every error
 // of an SF_WEBGPU_SM5 shader ends in a stub, and WEBGPU_SWEEP_DIR makes each compile write a sweep record.
 static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
+// The mobile tier on the deferred shading path, SP_WEBGPU_ES3_1_DEFERRED. It compiles exactly as SF_WEBGPU_ES3_1 (see
+// WGSL::FFormatRow) and is keyed apart by its own version, so SF_WEBGPU_ES3_1's shaders and keys do not change
+static const FName NAME_SF_WEBGPU_ES3_1_DEFERRED(TEXT("SF_WEBGPU_ES3_1_DEFERRED"));
 
 // Change to recompile every SF_WEBGPU_ES3_1 shader
 // This branch's own base value (other web ports use ...5D7F and ...5D8x), so its DDC entries never mix with theirs;
@@ -75,9 +78,45 @@ static const FGuid UE_SHADER_WGSL_ES31_VER = FGuid("D3A57B19-6E2C-4F80-9B14-7C0E
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
 // ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C; ...0A: as ES3_1's ...0D
 static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A0A");
+// Change to recompile every SF_WEBGPU_ES3_1_DEFERRED shader (and only those); added to SF_WEBGPU_ES3_1's version
+static const FGuid UE_SHADER_WGSL_ES31_DEFERRED_VER = FGuid("6B2D9E44-1A7C-4E35-8C61-3F9B0D000001");
 
 namespace WGSL
 {
+	/** What a web shader format compiles as. Every compile-behaviour check reads its format's row, never the format's name */
+	struct FFormatRow
+	{
+		FName Format;
+		/** The desktop profile (SM5_PROFILE, dual-source blending, wave operations), subgroups outside uniform control flow,
+		 *  Tint's time limit, no low-limit variants, and stubs instead of global shader map failures. False: the mobile profile */
+		bool bDesktopTier;
+	};
+
+	static const FFormatRow GFormatRows[] =
+	{
+		{ NAME_SF_WEBGPU_ES3_1, false },
+		{ NAME_SF_WEBGPU_SM5, true },
+		{ NAME_SF_WEBGPU_ES3_1_DEFERRED, false },
+	};
+
+	const FFormatRow* FindFormatRow(FName Format)
+	{
+		for (const FFormatRow& Row : GFormatRows)
+		{
+			if (Row.Format == Format)
+			{
+				return &Row;
+			}
+		}
+		return nullptr;
+	}
+
+	bool IsDesktopTier(FName Format)
+	{
+		const FFormatRow* Row = FindFormatRow(Format);
+		return Row && Row->bDesktopTier;
+	}
+
 	EWebGPUShaderStage StageOf(EShaderFrequency Frequency)
 	{
 		switch (Frequency)
@@ -2692,7 +2731,7 @@ namespace WGSL
 	/** Tint's time limit for an SF_WEBGPU_SM5 shader (WEBGPU_TINT_TIMEOUT seconds, default 120; 0 = none) and none for ES3_1 */
 	double TintTimeoutFor(const FShaderCompilerInput& Input)
 	{
-		if (Input.ShaderFormat != NAME_SF_WEBGPU_SM5)
+		if (!WGSL::IsDesktopTier(Input.ShaderFormat))
 		{
 			return 0.0;
 		}
@@ -2983,7 +3022,7 @@ namespace WGSL
 		if (!Info.Wgsl.IsEmpty())
 		{
 			SweepStage(Input, TEXT("validate"));
-			bTintOk = ValidateWgsl(Info.Wgsl, TintError, FMath::Max(TintTimeoutFor(Input), 120.0), Input.ShaderFormat == NAME_SF_WEBGPU_SM5);
+			bTintOk = ValidateWgsl(Info.Wgsl, TintError, FMath::Max(TintTimeoutFor(Input), 120.0), WGSL::IsDesktopTier(Input.ShaderFormat));
 			const FTCHARToUTF8 Utf8(*Info.Wgsl);
 			FMD5 Hash;
 			Hash.Update(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
@@ -3143,7 +3182,7 @@ namespace WGSL
 	bool RunTintInProcess(const FTintLibrary& Library, const FShaderCompilerInput& Input, const TArray<uint32>& Spirv, FString& OutWgsl,
 		FShaderCompilerOutput& Output, bool& bOutOk)
 	{
-		const bool bSM5 = Input.ShaderFormat == NAME_SF_WEBGPU_SM5;
+		const bool bSM5 = WGSL::IsDesktopTier(Input.ShaderFormat);
 		const double Timeout = TintTimeoutFor(Input);
 		UETintOptions Options = {};
 		Options.struct_size = sizeof(Options);
@@ -3194,7 +3233,7 @@ namespace WGSL
 
 	bool RunTint(const FShaderCompilerInput& Input, const TArray<uint32>& Spirv, FString& OutWgsl, FShaderCompilerOutput& Output)
 	{
-		const bool bSM5 = Input.ShaderFormat == NAME_SF_WEBGPU_SM5;
+		const bool bSM5 = WGSL::IsDesktopTier(Input.ShaderFormat);
 		const FTintLibrary* Library = FindTintLibrary();
 		if (Library)
 		{
@@ -3272,7 +3311,7 @@ void ModifyWGSLCompilerInput(FShaderCompilerInput& Input)
 	Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 1);
 	Input.Environment.SetDefine(TEXT("COMPILER_WGSL"), 1);
 	Input.Environment.SetDefine(TEXT("WEBGPU_PROFILE"), 1);
-	if (Input.ShaderFormat == NAME_SF_WEBGPU_SM5)
+	if (WGSL::IsDesktopTier(Input.ShaderFormat))
 	{
 		// The desktop renderer's profile (Platform.ush: FEATURE_LEVEL_SM5); stencil reads as WebGPU's r8uint stencil view
 		Input.Environment.SetDefine(TEXT("SM5_PROFILE"), 1);
@@ -3787,7 +3826,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		{
 			FString Error;
 			WGSL::SweepStage(Input, TEXT("tint-flatten"));
-			if (WGSL::ValidateWgsl(Flat, Error, WGSL::TintTimeoutFor(Input), Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+			if (WGSL::ValidateWgsl(Flat, Error, WGSL::TintTimeoutFor(Input), WGSL::IsDesktopTier(Input.ShaderFormat)))
 			{
 				Wgsl = MoveTemp(Flat);
 			}
@@ -3890,7 +3929,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	TArray<FWebGPUShaderBinding> LowTable;
 	int32 LowBudget = 0;
 	// The desktop tier needs 16 storage buffers per stage (WebGPUDevice.cpp), so only the mobile tier's shaders carry the variant
-	const bool bLowLimitTier = Input.ShaderFormat != NAME_SF_WEBGPU_SM5;
+	const bool bLowLimitTier = !WGSL::IsDesktopTier(Input.ShaderFormat);
 	if (Frequency == SF_Compute && bLowLimitTier)
 	{
 		FString LowWhy;
@@ -3910,7 +3949,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 			if (NumGathered > 0)
 			{
 				WGSL::FlattenDeepExpressions(Gathered);
-				if (WGSL::ValidateWgsl(Gathered, Error, WGSL::TintTimeoutFor(Input), Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+				if (WGSL::ValidateWgsl(Gathered, Error, WGSL::TintTimeoutFor(Input), WGSL::IsDesktopTier(Input.ShaderFormat)))
 				{
 					LowWgsl = MoveTemp(Gathered);
 					LowTable = MoveTemp(GatheredTable);
@@ -3950,7 +3989,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		{
 			WGSL::FlattenDeepExpressions(Gathered);
 			FString Error;
-			if (WGSL::ValidateWgsl(Gathered, Error, WGSL::TintTimeoutFor(Input), Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+			if (WGSL::ValidateWgsl(Gathered, Error, WGSL::TintTimeoutFor(Input), WGSL::IsDesktopTier(Input.ShaderFormat)))
 			{
 				Wgsl = MoveTemp(Gathered);
 				Table = MoveTemp(GatheredTable);
@@ -3982,7 +4021,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	{
 		FString Small = WGSL::Minify(LowWgsl);
 		FString MinifyError;
-		if (WGSL::ValidateWgsl(Small, MinifyError, 0.0, Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+		if (WGSL::ValidateWgsl(Small, MinifyError, 0.0, WGSL::IsDesktopTier(Input.ShaderFormat)))
 		{
 			LowWgsl = MoveTemp(Small);
 		}
@@ -3996,7 +4035,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	{
 		FString Small = WGSL::Minify(Wgsl);
 		FString MinifyError;
-		if (WGSL::ValidateWgsl(Small, MinifyError, 0.0, Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+		if (WGSL::ValidateWgsl(Small, MinifyError, 0.0, WGSL::IsDesktopTier(Input.ShaderFormat)))
 		{
 			Wgsl = MoveTemp(Small);
 		}
@@ -4019,7 +4058,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		if (WGSL::AvoidIntMinLiteral(NoIntMin))
 		{
 			FString IntMinError;
-			if (WGSL::ValidateWgsl(NoIntMin, IntMinError, 0.0, Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+			if (WGSL::ValidateWgsl(NoIntMin, IntMinError, 0.0, WGSL::IsDesktopTier(Input.ShaderFormat)))
 			{
 				Wgsl = MoveTemp(NoIntMin);
 			}
@@ -4041,7 +4080,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		if (WGSL::AvoidIntMinLiteral(NoIntMin))
 		{
 			FString IntMinError;
-			if (WGSL::ValidateWgsl(NoIntMin, IntMinError, 0.0, Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+			if (WGSL::ValidateWgsl(NoIntMin, IntMinError, 0.0, WGSL::IsDesktopTier(Input.ShaderFormat)))
 			{
 				LowWgsl = MoveTemp(NoIntMin);
 			}
@@ -4139,7 +4178,7 @@ void CompileWGSLShader(const FShaderCompilerInput& Input, const FShaderPreproces
 		// An SF_WEBGPU_SM5 shader never fails the global shader map (the sweep compiles all of them); the errors that
 		// have no stub class above (bindings, reflection, the WGSL declarations, a stage WebGPU lacks) end in one too. A Tint
 		// that could not run stays a compile error.
-		if (Input.ShaderFormat == NAME_SF_WEBGPU_SM5 && !Output.bSucceeded && !WGSL::GTintUnavailable
+		if (WGSL::IsDesktopTier(Input.ShaderFormat) && !Output.bSucceeded && !WGSL::GTintUnavailable
 			&& FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_NO_STUB_SHADERS")).IsEmpty())
 		{
 			Sweep.Why = TEXT("other error");
@@ -4188,7 +4227,7 @@ public:
 
 	virtual uint32 GetVersion(FName Format) const override
 	{
-		check(Format == NAME_SF_WEBGPU_ES3_1 || Format == NAME_SF_WEBGPU_SM5);
+		check(WGSL::FindFormatRow(Format));
 		// The loop threshold changes the code, so it is part of the version (and of the shaders' derived-data keys)
 		const uint32 Version = HashCombine(HashCombine(HashCombine(GetTypeHash(UE_SHADER_WGSL_VER), GetTypeHash(ShaderConductorVersionHash)), GetTypeHash(LoopThresholdBytes())),
 			GetTypeHash(WGSL::MinifyEnabled()));
@@ -4197,7 +4236,13 @@ public:
 			// The ES3_1 tier's Tint by content (MD5), like the SM5 tier's below: a new tint.exe recompiles every ES3_1 shader,
 			// a copied one with the same bytes keeps the keys; with the in-process library beside it, the library too (TintStamp)
 			static const uint32 ES31TintStamp = WGSL::TintStamp(WGSL::FindTint());
-			return HashCombine(HashCombine(Version, ES31TintStamp), GetTypeHash(UE_SHADER_WGSL_ES31_VER));
+			const uint32 ES31Version = HashCombine(HashCombine(Version, ES31TintStamp), GetTypeHash(UE_SHADER_WGSL_ES31_VER));
+			if (Format == NAME_SF_WEBGPU_ES3_1_DEFERRED)
+			{
+				// SF_WEBGPU_ES3_1's version and this format's own (by name, as SM5's below), so ES3_1's keys stay as they were
+				return HashCombine(HashCombine(ES31Version, GetTypeHash(Format.ToString())), GetTypeHash(UE_SHADER_WGSL_ES31_DEFERRED_VER));
+			}
+			return ES31Version;
 		}
 		// SM5 is keyed apart: its own version, the sweep directory (a sweep never reads shaders compiled without one
 		// from the DDC), and its Tint (a new Tint recompiles every SM5 shader; ES3_1 keeps its keys). By the Tint's
@@ -4214,6 +4259,7 @@ public:
 	{
 		OutFormats.Add(NAME_SF_WEBGPU_ES3_1);
 		OutFormats.Add(NAME_SF_WEBGPU_SM5);
+		OutFormats.Add(NAME_SF_WEBGPU_ES3_1_DEFERRED);
 	}
 	virtual void ModifyShaderCompilerInput(FShaderCompilerInput& Input) const override
 	{
