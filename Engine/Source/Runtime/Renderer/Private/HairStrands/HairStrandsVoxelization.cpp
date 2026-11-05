@@ -4,6 +4,7 @@
 #include "HairStrandsRasterCommon.h"
 #include "HairStrandsUtils.h"
 #include "HairStrandsLUT.h"
+#include "LogRenderer.h"
 #include "Shader.h"
 #include "GlobalShader.h"
 #include "ShaderParameters.h"
@@ -131,7 +132,28 @@ static FAutoConsoleVariableRef CVarHairVirtualVoxel_JitterMode(TEXT("r.HairStran
 
 void GetVoxelPageResolution(uint32& OutPageResolution, uint32& OutPageResolutionLog2)
 {
-	OutPageResolutionLog2 = FMath::CeilLogTwo(FMath::Clamp(GHairVirtualVoxel_PageResolution, 2, 256));
+	// At least 8: the mip generation walks MipCount - 3 levels and aggregates the last 4x4x4 (a resolution of 2 or 4 would
+	// index past its indirect arguments or leave the last mips unwritten)
+	OutPageResolutionLog2 = FMath::CeilLogTwo(FMath::Clamp(GHairVirtualVoxel_PageResolution, 8, 256));
+
+	// The per-page passes (clear, opaque injection, mip generation) dispatch PageResolution^3 / GroupSize.X groups along X:
+	// keep that within the device's dispatch limit (a page resolution of 256 needs 262144 groups of 64)
+	const uint64 MaxGroupsX = uint64(FMath::Max(GRHIMaxDispatchThreadGroupsPerDimension.X, 1));
+	const uint32 RequestedLog2 = OutPageResolutionLog2;
+	while (OutPageResolutionLog2 > 3 && (1ull << (3 * OutPageResolutionLog2)) / uint64(GHairVoxel_GroupSize_NumVoxelPerPage_1_NumAllocatedPage.X) > MaxGroupsX)
+	{
+		--OutPageResolutionLog2;
+	}
+	if (OutPageResolutionLog2 != RequestedLog2)
+	{
+		static bool bLogged = false;
+		if (!bLogged)
+		{
+			bLogged = true;
+			UE_LOG(LogRenderer, Warning, TEXT("r.HairStrands.Voxelization.Virtual.VoxelPageResolution %u exceeds the dispatch limit (%lld groups per dimension): using %u"),
+				1u << RequestedLog2, (long long)MaxGroupsX, 1u << OutPageResolutionLog2);
+		}
+	}
 	OutPageResolution = (1u << OutPageResolutionLog2);
 }
 
@@ -222,7 +244,8 @@ static void AddVirtualVoxelInjectOpaquePass(
 	TShaderMapRef<FVirtualVoxelInjectOpaqueCS> ComputeShader(View.ShaderMap);
 	const FGlobalShaderMap* GlobalShaderMap = View.ShaderMap;
 
-	const uint32 ArgsOffset = sizeof(FRHIDispatchIndirectParameters) * MacroGroupId;
+	// AddIndirectBufferCS writes the global args at index 0 and each macro group's args at 1 + MacroGroupId
+	const uint32 ArgsOffset = sizeof(FRHIDispatchIndirectParameters) * (1u + MacroGroupId);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder, 
