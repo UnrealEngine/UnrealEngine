@@ -47,14 +47,15 @@ namespace UnrealBuildBase
 		public bool Exists => Update()._exists;
 
 		/// <summary>
-		/// The last write time of the file.
+		/// The last write time of the directory. Read from the directory itself rather than its parent's listing, since NTFS only refreshes
+		/// the listing's copy when a handle to the directory is closed, and adding or removing a child doesn't open one.
 		/// </summary>
-		public DateTime LastWriteTimeUtc => Update()._lastWriteTimeUtc;
+		public DateTime LastWriteTimeUtc => UpdateTimes()._lastWriteTimeUtc;
 
 		/// <summary>
-		/// The creation time of the file.
+		/// The creation time of the directory.
 		/// </summary>
-		public DateTime CreationTimeUtc => Update()._creationTimeUtc;
+		public DateTime CreationTimeUtc => UpdateTimes()._creationTimeUtc;
 
 		/// <summary>
 		/// Gets the parent directory item
@@ -247,7 +248,19 @@ namespace UnrealBuildBase
 			{
 				return _info;
 			}
-			Info newInfo = new();
+			return QueryInfo(default);
+		}
+
+		Info UpdateTimes()
+		{
+			Info info = Update();
+			// A directory the listing reported but that is gone now was removed since, which callers comparing timestamps must see as a change
+			return (!info._exists || info._hasTimes) ? info : QueryInfo(DateTime.UtcNow);
+		}
+
+		Info QueryInfo(DateTime lastWriteTimeUtcIfMissing)
+		{
+			Info newInfo = new() { _hasTimes = true, _lastWriteTimeUtc = lastWriteTimeUtcIfMissing };
 			if (DirectoryEnumerator.TryGetDirectoryFromPath(FullName, out DirectoryEnumerator.Entry entry))
 			{
 				newInfo._exists = true;
@@ -262,7 +275,7 @@ namespace UnrealBuildBase
 		{
 			if (_info == null || force)
 			{
-				_info = new() { _exists = entry.Attributes != FileAttributes.None, _lastWriteTimeUtc = entry.LastWriteTimeUtc, _creationTimeUtc = entry.CreationTimeUtc };
+				_info = new() { _exists = entry.Attributes != FileAttributes.None, _hasTimes = true, _lastWriteTimeUtc = entry.LastWriteTimeUtc, _creationTimeUtc = entry.CreationTimeUtc };
 			}
 		}
 
@@ -302,7 +315,7 @@ namespace UnrealBuildBase
 				{
 					if ((entry.Attributes & FileAttributes.Directory) != 0)
 					{
-						Info info = new() { _exists = true, _lastWriteTimeUtc = entry.LastWriteTimeUtc, _creationTimeUtc = entry.CreationTimeUtc };
+						Info info = new() { _exists = true };
 						DirectoryReference loc = DirectoryReference.Combine(Location, entry.Name);
 						DirectoryItem dir = s_locationToItem.GetOrAdd(loc, loc => new DirectoryItem(loc, entry.Name, info));
 
@@ -414,6 +427,7 @@ namespace UnrealBuildBase
 		class Info
 		{
 			internal bool _exists;
+			internal bool _hasTimes;
 			internal DateTime _lastWriteTimeUtc;
 			internal DateTime _creationTimeUtc;
 		}
