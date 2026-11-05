@@ -197,7 +197,7 @@ public:
 	/** Write bulk data for the current package */
 	virtual void WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& BulkData, const TArray<FFileRegion>& FileRegions) {}
 
-	/** */
+	/** Describes a bulk data payload: the class of the object that owns it and its key/value tags. */
 	struct FBulkDataPayloadInfo
 	{
 		using FTag = TPair<FString, FString>;
@@ -206,13 +206,14 @@ public:
 		TArray<FTag>	Tags;
 	};
 
-	/** */
-	virtual void WriteBulkDataPayloadInfo(FName PackageName, FBulkDataPayloadInfo&& PayloadInfo)
-	{
-		// Currently this is not abstract so it can be added without updating every package writer.
-		// If we opt to keep this functionality it should be made abstract and the derived writers
-		// will need to decide to use the info or not.
-	}
+	/**
+	 * Write the payload info for a bulk data payload in the package PackageName. Writers that do not
+	 * need the info are free to discard it.
+	 *
+	 * This may only be called after BeginPackage() has been called for PackageName and before the
+	 * matching CommitPackage() call.
+	 */
+	virtual void WriteBulkDataPayloadInfo(FName PackageName, FBulkDataPayloadInfo&& PayloadInfo) = 0;
 
 	using FAdditionalFileInfo = UE::PackageWriter::FAdditionalFileInfo;
 
