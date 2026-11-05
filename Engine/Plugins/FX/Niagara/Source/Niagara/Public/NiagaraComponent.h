@@ -316,6 +316,7 @@ public:
 private:
 	NIAGARA_API bool RequiresSoloMode() const;
 	NIAGARA_API void UpdateInstanceSoloMode();
+	void UpdateSoloTickGroup();
 
 
 	const FNiagaraReadinessSettings& GetReadinessSettings() const;
