@@ -91,8 +91,16 @@ public:
 			return FString();
 		}
 		const TCHAR* Host = PLATFORM_WINDOWS ? TEXT("HostWin64") : (PLATFORM_MAC ? TEXT("HostMac") : TEXT("HostLinux"));
-		const FString Candidate = FPaths::Combine(SdksRoot, Host, TEXT("Wasm"), EmscriptenVersion);
-		return FPaths::FileExists(FPaths::Combine(Candidate, TEXT(".emscripten"))) ? Candidate : FString();
+		// The version folder itself, else its Emscripten subfolder (the AutoSDK layout), like UBT's GetAutoSdkEmsdkRoot
+		const FString VersionDir = FPaths::Combine(SdksRoot, Host, TEXT("Wasm"), EmscriptenVersion);
+		for (const FString& Candidate : { VersionDir, FPaths::Combine(VersionDir, TEXT("Emscripten")) })
+		{
+			if (FPaths::FileExists(FPaths::Combine(Candidate, TEXT(".emscripten"))))
+			{
+				return Candidate;
+			}
+		}
+		return FString();
 	}
 	virtual bool SupportsVariants() const override { return false; }
 
