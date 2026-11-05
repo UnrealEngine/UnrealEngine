@@ -3,7 +3,8 @@
 #include "CoreTypes.h"
 #include "Containers/UnrealString.h"
 
-#if !UE_ENABLE_ICU
+// Wasm builds without ICU too, but runs patterns with the browser's engine (Engine/Platforms/Wasm, WasmRegex.cpp)
+#if !UE_ENABLE_ICU && !PLATFORM_WASM
 #include "Internationalization/Regex.h"
 
 class FRegexPatternImplementation
