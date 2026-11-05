@@ -45,7 +45,8 @@ void ScheduleGPUDebugCrash(FRDGBuilder& GraphBuilder)
 
 	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FGPUDebugCrashUtilsCS>(PermutationVector);
 	FGPUDebugCrashUtilsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGPUDebugCrashUtilsCS::FParameters>();
-	ETextureCreateFlags TexFlags = TexCreate_UAV | TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_RenderTargetable;
+	// The shader uses texture atomics, which non-bindless Metal only supports on atomic-compatible textures.
+	ETextureCreateFlags TexFlags = TexCreate_UAV | TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_RenderTargetable | TexCreate_AtomicCompatible;
 	FRDGTextureDesc CreateInfo = FRDGTextureDesc::Create2D(
 		FIntPoint(64, 64),
 		EPixelFormat::PF_R32_UINT,
