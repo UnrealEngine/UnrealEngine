@@ -12,6 +12,8 @@ enum class EGameplayCaptureSequenceCategory : uint8
 {
 	Actor,
 	FX,
+	/** The binding is not filed under a category. For bindings that only carry other metadata, such as the display name of a component binding. */
+	None,
 };
 
 /** Metadata stamped onto a binding as a decoration during recording, in order to recover info about that binding during import */
@@ -21,9 +23,13 @@ class UGameplayCaptureBindingMetadata : public UObject
 	GENERATED_BODY()
 
 public:
-	/** The category this binding belongs to */
+	/** The category this binding belongs to. None when the binding is not filed under a category. */
 	UPROPERTY()
 	EGameplayCaptureSequenceCategory SequenceCategory = EGameplayCaptureSequenceCategory::Actor;
+
+	/** The desired display name for this binding. Empty when none was chosen. */
+	UPROPERTY()
+	FString DisplayName;
 };
 
 /** Binding Metadata specific to actor bindings */
@@ -33,10 +39,6 @@ class UGameplayCaptureActorBindingMetadata : public UGameplayCaptureBindingMetad
 	GENERATED_BODY()
 
 public:
-	/** The desired display name for this binding */
-	UPROPERTY()
-	FString DisplayName;
-
 	/** The class of the bound object */
 	UPROPERTY()
 	FSoftClassPath BoundObjectClass;
