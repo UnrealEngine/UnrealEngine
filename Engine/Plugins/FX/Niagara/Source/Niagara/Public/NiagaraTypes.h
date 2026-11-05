@@ -435,6 +435,9 @@ public:
 	static NIAGARA_API FNiagaraTypeDefinition GetSWCType(const FNiagaraTypeDefinition& InType);
 	static NIAGARA_API void TickTypeRemap();
 
+	/** Clears EInternalObjectFlags::Async on the SWC structs that GetSWCStruct created off the game thread. Game thread only. */
+	static NIAGARA_API void ClearAsyncFlagsOfStructsCreatedOffGameThread();
+
 	/**
 	Attempt to get the actual LWC type for a given type that would be used in the rest of the engine etc.
 	Used for cases where we actually need to store types in LWC format.
@@ -485,6 +488,8 @@ private:
 	static FRWLock RemapTableLock;
 	static TMap<TWeakObjectPtr<UScriptStruct>, FRemapEntry> RemapTable;
 	static std::atomic<bool> RemapTableDirty;
+	/** SWC structs created off the game thread, protected by RemapTableLock */
+	static TArray<TWeakObjectPtr<UScriptStruct>> StructsCreatedOffGameThread;
 
 	/** LWC Counterparts to Niagara's base simulation types. */
 	NIAGARA_API static FNiagaraTypeDefinition Vector2DDef;

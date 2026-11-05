@@ -28,6 +28,7 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "UObject/GarbageCollection.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "ShaderSerialization.h"
 #include "VectorVM.h"
@@ -92,6 +93,15 @@ namespace NiagaraCompilationTasksImpl
 		TEXT("fx.Niagara.ParseCompileMetaDataOnGet"),
 		GDebugParseCompileMetaDataOnGet,
 		TEXT("When true the compilation metadata from DDC will be parsed on get."),
+		ECVF_Default
+	);
+
+	static bool GDeserializeDDCDataOnWorker = true;
+	static FAutoConsoleVariableRef CVarDeserializeDDCDataOnWorker(
+		TEXT("fx.Niagara.Compilation.DeserializeDDCDataOnWorker"),
+		GDeserializeDDCDataOnWorker,
+		TEXT("When true the script data received from DDC is deserialized on the thread completing the DDC request, ")
+		TEXT("with garbage collection blocked, instead of on the game thread."),
 		ECVF_Default
 	);
 
@@ -1389,12 +1399,32 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 
 			if (PendingGetRequestCount.fetch_sub(1, std::memory_order_relaxed) == 1)
 			{
+				// BinaryToExecData() resolves objects by path name (FindObject only, it never loads), so it can run here
+				// as long as garbage collection is blocked. Otherwise it runs on the game thread below.
+				if (NiagaraCompilationTasksImpl::GDeserializeDDCDataOnWorker && !IsInGameThread())
+				{
+					FGCScopeGuard GCGuard;
+					for (FNiagaraSystemCompilationTask::FCompileTaskInfo& CompileTask : SystemCompileTask->CompileTasks)
+					{
+						if (!CompileTask.DDCTaskInfo.PendingDDCData.IsNull())
+						{
+							FNiagaraVMExecutableData ExeData;
+							if (NiagaraCompilationTasksImpl::BinaryToExecData(CompileTask.SourceScript.Get(), CompileTask.DDCTaskInfo.PendingDDCData.MoveToShared(), ExeData))
+							{
+								CompileTask.ExeData = MakeShared<FNiagaraVMExecutableData>(MoveTemp(ExeData));
+							}
+						}
+					}
+				}
+
 				// in order to make sure that processing the binary data from the DDC can properly serialize
-				// objects (based on their path name) we must run BinaryToExecData() on the game thread (to
+				// objects (based on their path name) we otherwise run BinaryToExecData() on the game thread (to
 				// avoid conflicts with GC or async loading).
 				FNiagaraSystemCompilingManager::Get().QueueGameThreadFunction([&RequestOwner = this->RequestOwner, CompletionEvent = this->CompletionEvent, SystemCompileTask]() mutable
 				{
 					check(IsInGameThread());
+					// Structs created while deserializing off the game thread have the Async flag set
+					FNiagaraTypeHelper::ClearAsyncFlagsOfStructsCreatedOffGameThread();
 					for (FNiagaraSystemCompilationTask::FCompileTaskInfo& CompileTask : SystemCompileTask->CompileTasks)
 					{
 						if (!CompileTask.DDCTaskInfo.PendingDDCData.IsNull())

@@ -348,6 +348,7 @@ FString FNiagaraTypeHelper::ConvertedSWCStructSuffix = TEXT("_SWC");
 FRWLock FNiagaraTypeHelper::RemapTableLock;
 TMap<TWeakObjectPtr<UScriptStruct>, FNiagaraTypeHelper::FRemapEntry> FNiagaraTypeHelper::RemapTable;
 std::atomic<bool> FNiagaraTypeHelper::RemapTableDirty;
+TArray<TWeakObjectPtr<UScriptStruct>> FNiagaraTypeHelper::StructsCreatedOffGameThread;
 
 FString FNiagaraTypeHelper::ToString(const uint8* ValueData, const UObject* StructOrEnum)
 {
@@ -569,8 +570,24 @@ bool FNiagaraTypeHelper::IsLWCType(const FNiagaraTypeDefinition& InType)
 	return InType.IsValid() && !InType.IsEnum() && !InType.IsUObject() && IsLWCStructure(InType.GetStruct());
 }
 
+void FNiagaraTypeHelper::ClearAsyncFlagsOfStructsCreatedOffGameThread()
+{
+	check(IsInGameThread());
+	FWriteScopeLock WriteLock(RemapTableLock);
+	for (const TWeakObjectPtr<UScriptStruct>& WeakStruct : StructsCreatedOffGameThread)
+	{
+		if (UScriptStruct* Struct = WeakStruct.Get())
+		{
+			Struct->ClearInternalFlags(EInternalObjectFlags::Async);
+		}
+	}
+	StructsCreatedOffGameThread.Reset();
+}
+
 void FNiagaraTypeHelper::TickTypeRemap()
 {
+	ClearAsyncFlagsOfStructsCreatedOffGameThread();
+
 	if (RemapTableDirty)
 	{
 		FWriteScopeLock WriteLock(RemapTableLock);
@@ -668,6 +685,10 @@ UScriptStruct* FNiagaraTypeHelper::GetSWCStruct(UScriptStruct* LWCStruct)
 					{
 						SWCStruct = NewObject<UScriptStruct>(GetTransientPackage(), SWCName, RF_NoFlags);
 						SWCStruct->AddToRoot();
+						if (!IsInGameThread())
+						{
+							StructsCreatedOffGameThread.Add(SWCStruct);
+						}
 					}
 					FNiagaraLwcStructConverter StructConverter = BuildSWCStructure(SWCStruct, LWCStruct);
 					FNiagaraTypeDefinition LwcTypeDefinition = FNiagaraTypeRegistry::GetTypeForStruct(LWCStruct);
