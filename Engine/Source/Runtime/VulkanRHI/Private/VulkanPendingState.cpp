@@ -371,12 +371,7 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 
 	check(CurrentState);
 
-	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Dispatch;
-	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
-	{
-		CurrentState->ApplyUniformBlockOffsets(Context);
-		Context.bUniformBlockOffsetsDirty[UniformBlockConsumer] = false;
-	}
+	ApplyUniformBlockOffsets(Context);
 
 	if (CurrentPipeline->UsesBindless())
 	{
@@ -397,6 +392,24 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 		{
 			CurrentState->BindDescriptorSets(Context.GetCommandBuffer().GetHandle());
 		}
+	}
+}
+
+bool FVulkanPendingComputeState::GetBindingPushData(FVulkanCommandListContext& Context, FVulkanBindingPushData& OutPushData)
+{
+	check(CurrentState && CurrentPipeline->UsesBindless());
+
+	ApplyUniformBlockOffsets(Context);
+	return CurrentState->GetBindingPushData(Context, OutPushData);
+}
+
+void FVulkanPendingComputeState::ApplyUniformBlockOffsets(FVulkanCommandListContext& Context)
+{
+	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Dispatch;
+	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
+	{
+		CurrentState->ApplyUniformBlockOffsets(Context);
+		Context.bUniformBlockOffsetsDirty[UniformBlockConsumer] = false;
 	}
 }
 
@@ -448,12 +461,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 		VulkanRHI::vkCmdWriteTimestamp(Context.GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, Pool->GetHandle(), Pool->ReserveQuery((uint64*)nullptr));
 	}
 
-	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Draw;
-	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
-	{
-		CurrentState->ApplyUniformBlockOffsets(Context);
-		Context.bUniformBlockOffsetsDirty[UniformBlockConsumer] = false;
-	}
+	ApplyUniformBlockOffsets(Context);
 
 	if (CurrentPipeline->UsesBindless())
 	{
@@ -556,6 +564,24 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 		}
 
 		bDirtyVertexStreams = false;
+	}
+}
+
+bool FVulkanPendingGfxState::GetBindingPushData(FVulkanCommandListContext& Context, ShaderStage::EStage Stage, FVulkanBindingPushData& OutPushData)
+{
+	check(CurrentState && CurrentPipeline->UsesBindless());
+
+	ApplyUniformBlockOffsets(Context);
+	return CurrentState->GetBindingPushData(Context, Stage, OutPushData);
+}
+
+void FVulkanPendingGfxState::ApplyUniformBlockOffsets(FVulkanCommandListContext& Context)
+{
+	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Draw;
+	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
+	{
+		CurrentState->ApplyUniformBlockOffsets(Context);
+		Context.bUniformBlockOffsetsDirty[UniformBlockConsumer] = false;
 	}
 }
 

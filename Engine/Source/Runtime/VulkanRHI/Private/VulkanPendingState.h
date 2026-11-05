@@ -56,6 +56,9 @@ public:
 
 	void PrepareForDispatch(FVulkanCommandListContext& Context);
 
+	// Resolves the current pipeline's uniform buffer bindings like PrepareForDispatch, but returns their push data instead of binding the pipeline and recording it
+	bool GetBindingPushData(FVulkanCommandListContext& Context, FVulkanBindingPushData& OutPushData);
+
 	void TrimPipelineStates();
 
 	inline const FVulkanComputeShader* GetCurrentShader() const
@@ -79,6 +82,8 @@ public:
 	}
 
 protected:
+	void ApplyUniformBlockOffsets(FVulkanCommandListContext& Context);
+
 	FVulkanComputePipelineState* CurrentPipeline = nullptr;
 	FVulkanComputePipelineDescriptorState* CurrentState = nullptr;
 
@@ -231,7 +236,12 @@ public:
 		return *CurrentState;
 	}
 
+	// Resolves the stage's uniform buffer bindings like PrepareForDraw, but returns their push data instead of recording it
+	bool GetBindingPushData(FVulkanCommandListContext& Context, ShaderStage::EStage Stage, FVulkanBindingPushData& OutPushData);
+
 protected:
+	void ApplyUniformBlockOffsets(FVulkanCommandListContext& Context);
+
 	TArray<VkViewport, TInlineAllocator<2>> Viewports;
 	TArray<VkRect2D, TInlineAllocator<2>> Scissors;
 

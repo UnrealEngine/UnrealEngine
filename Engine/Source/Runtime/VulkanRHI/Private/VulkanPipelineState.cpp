@@ -344,37 +344,9 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
-		DSWriter[ShaderStage::EStage::Compute].UpdateBindlessUniformBlockDescriptors(Context);
-
-		uint64 GlobalAddressOrFirstBinding = DSWriter[ShaderStage::EStage::Compute].BindlessUBIndices[0];
-		if (Header.PackedGlobalsSize > 0)
-		{
-			check(PackedUniformBufferState.Mask <= 1);
-			if (PackedUniformBufferState.Mask != 0)
-			{
-				const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = PackedUniformBufferState.UniformBuffers.GetBuffer();
-				const int32 UBSize = StagedUniformBuffer.Num();
-
-				VkDescriptorAddressInfoEXT AddressInfo;
-				VulkanRHI::FVulkanAllocation TempAllocation;
-				uint8* MappedPointer = Device.GetTempBlockAllocator().Alloc(UBSize, UBOffsetAlignment, Context, TempAllocation, &AddressInfo);
-				FMemory::Memcpy(MappedPointer, StagedUniformBuffer.GetData(), UBSize);
-
-				GlobalAddressOrFirstBinding = AddressInfo.address;
-			}
-			else
-			{
-				GlobalAddressOrFirstBinding = MAX_uint64;
-			}
-		}
-
-		TConstArrayView<uint32> Bindings;
-		if (Header.NumBoundUniformBuffers > 1)
-		{
-			Bindings = TConstArrayView<uint32>(&DSWriter[ShaderStage::EStage::Compute].BindlessUBIndices[1], Header.NumBoundUniformBuffers - 1);
-		}
-
-		Context.GetCommandBuffer().SetBindingPushConstants(SF_Compute, GlobalAddressOrFirstBinding, Bindings);
+		FVulkanBindingPushData PushData;
+		GetBindingPushData(Context, PushData);
+		Context.GetCommandBuffer().SetBindingPushConstants(SF_Compute, PushData.GlobalsAddressOrFirstBinding, PushData.Bindings);
 	}
 	else
 	{
@@ -414,6 +386,48 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 		// Send to descriptor manager
 		Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(Context, VK_SHADER_STAGE_COMPUTE_BIT, UBWrites);
 	}
+}
+
+bool FVulkanComputePipelineDescriptorState::GetBindingPushData(FVulkanCommandListContext& Context, FVulkanBindingPushData& OutPushData)
+{
+	check(bUseBindless && Device.GetBindlessDescriptorManager()->UseDescriptorHeaps());
+
+	const FVulkanShaderHeader& Header = ComputePipelineState->GetShaderCodeHeader();
+	if (Header.NumBoundUniformBuffers == 0)
+	{
+		return false;
+	}
+
+	DSWriter[ShaderStage::EStage::Compute].UpdateBindlessUniformBlockDescriptors(Context);
+
+	OutPushData.GlobalsAddressOrFirstBinding = DSWriter[ShaderStage::EStage::Compute].BindlessUBIndices[0];
+	if (Header.PackedGlobalsSize > 0)
+	{
+		check(PackedUniformBufferState.Mask <= 1);
+		if (PackedUniformBufferState.Mask != 0)
+		{
+			const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = PackedUniformBufferState.UniformBuffers.GetBuffer();
+			const int32 UBSize = StagedUniformBuffer.Num();
+
+			VkDescriptorAddressInfoEXT AddressInfo;
+			VulkanRHI::FVulkanAllocation TempAllocation;
+			uint8* MappedPointer = Device.GetTempBlockAllocator().Alloc(UBSize, Device.GetLimits().minUniformBufferOffsetAlignment, Context, TempAllocation, &AddressInfo);
+			FMemory::Memcpy(MappedPointer, StagedUniformBuffer.GetData(), UBSize);
+
+			OutPushData.GlobalsAddressOrFirstBinding = AddressInfo.address;
+		}
+		else
+		{
+			OutPushData.GlobalsAddressOrFirstBinding = MAX_uint64;
+		}
+	}
+
+	if (Header.NumBoundUniformBuffers > 1)
+	{
+		OutPushData.Bindings = TConstArrayView<uint32>(&DSWriter[ShaderStage::EStage::Compute].BindlessUBIndices[1], Header.NumBoundUniformBuffers - 1);
+	}
+
+	return true;
 }
 
 TArray<uint32> FVulkanComputePipelineDescriptorState::GetExcludedResources(uint32 SetIndex) const
@@ -649,53 +663,11 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 	{
 		for (int32 Stage = 0; Stage < ShaderStage::NumGraphicsStages; ++Stage)
 		{
-			const EShaderFrequency Frequency = GetFrequencyForGfxStage((ShaderStage::EStage)Stage);
-			const FVulkanShader* VulkanShader = GraphicsPipelineState->GetVulkanShader(Frequency);
-			if (!VulkanShader)
+			FVulkanBindingPushData PushData;
+			if (GetBindingPushData(Context, (ShaderStage::EStage)Stage, PushData))
 			{
-				continue;
+				Context.GetCommandBuffer().SetBindingPushConstants(GetFrequencyForGfxStage((ShaderStage::EStage)Stage), PushData.GlobalsAddressOrFirstBinding, PushData.Bindings);
 			}
-
-			const FVulkanShaderHeader& Header = VulkanShader->GetCodeHeader();
-			const TArray<uint32>& BindlessUBIndices = DSWriter[Stage].BindlessUBIndices;
-			check(BindlessUBIndices.Num() == Header.NumBoundUniformBuffers);
-
-			if (Header.NumBoundUniformBuffers == 0)
-			{
-				continue;
-			}
-
-			DSWriter[Stage].UpdateBindlessUniformBlockDescriptors(Context);
-
-			uint64 GlobalAddressOrFirstBinding = DSWriter[Stage].BindlessUBIndices[0];
-			if (Header.PackedGlobalsSize > 0)
-			{
-				check(PackedUniformBufferStates[Stage].Mask <= 1);
-				if (PackedUniformBufferStates[Stage].Mask != 0)
-				{
-					const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = PackedUniformBufferStates[Stage].UniformBuffers.GetBuffer();
-					const int32 UBSize = StagedUniformBuffer.Num();
-
-					VkDescriptorAddressInfoEXT AddressInfo;
-					VulkanRHI::FVulkanAllocation TempAllocation;
-					uint8* MappedPointer = Device.GetTempBlockAllocator().Alloc(UBSize, UBOffsetAlignment, Context, TempAllocation, &AddressInfo);
-					FMemory::Memcpy(MappedPointer, StagedUniformBuffer.GetData(), UBSize);
-
-					GlobalAddressOrFirstBinding = AddressInfo.address;
-				}
-				else
-				{
-					GlobalAddressOrFirstBinding = MAX_uint64;
-				}
-			}
-
-			TConstArrayView<uint32> Bindings;
-			if (Header.NumBoundUniformBuffers > 1)
-			{
-				Bindings = TConstArrayView<uint32>(&BindlessUBIndices[1], Header.NumBoundUniformBuffers - 1);
-			}
-
-			Context.GetCommandBuffer().SetBindingPushConstants(Frequency, GlobalAddressOrFirstBinding, Bindings);
 		}
 	}
 	else
@@ -761,6 +733,57 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 		// Send to descriptor manager
 		Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(Context, StageFlags, UBCompactedWrites);
 	}
+}
+
+bool FVulkanGraphicsPipelineDescriptorState::GetBindingPushData(FVulkanCommandListContext& Context, ShaderStage::EStage Stage, FVulkanBindingPushData& OutPushData)
+{
+	check(bUseBindless && Device.GetBindlessDescriptorManager()->UseDescriptorHeaps());
+
+	const FVulkanShader* VulkanShader = GraphicsPipelineState->GetVulkanShader(GetFrequencyForGfxStage(Stage));
+	if (!VulkanShader)
+	{
+		return false;
+	}
+
+	const FVulkanShaderHeader& Header = VulkanShader->GetCodeHeader();
+	const TArray<uint32>& BindlessUBIndices = DSWriter[Stage].BindlessUBIndices;
+	check(BindlessUBIndices.Num() == Header.NumBoundUniformBuffers);
+
+	if (Header.NumBoundUniformBuffers == 0)
+	{
+		return false;
+	}
+
+	DSWriter[Stage].UpdateBindlessUniformBlockDescriptors(Context);
+
+	OutPushData.GlobalsAddressOrFirstBinding = BindlessUBIndices[0];
+	if (Header.PackedGlobalsSize > 0)
+	{
+		check(PackedUniformBufferStates[Stage].Mask <= 1);
+		if (PackedUniformBufferStates[Stage].Mask != 0)
+		{
+			const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = PackedUniformBufferStates[Stage].UniformBuffers.GetBuffer();
+			const int32 UBSize = StagedUniformBuffer.Num();
+
+			VkDescriptorAddressInfoEXT AddressInfo;
+			VulkanRHI::FVulkanAllocation TempAllocation;
+			uint8* MappedPointer = Device.GetTempBlockAllocator().Alloc(UBSize, Device.GetLimits().minUniformBufferOffsetAlignment, Context, TempAllocation, &AddressInfo);
+			FMemory::Memcpy(MappedPointer, StagedUniformBuffer.GetData(), UBSize);
+
+			OutPushData.GlobalsAddressOrFirstBinding = AddressInfo.address;
+		}
+		else
+		{
+			OutPushData.GlobalsAddressOrFirstBinding = MAX_uint64;
+		}
+	}
+
+	if (Header.NumBoundUniformBuffers > 1)
+	{
+		OutPushData.Bindings = TConstArrayView<uint32>(&BindlessUBIndices[1], Header.NumBoundUniformBuffers - 1);
+	}
+
+	return true;
 }
 
 TArray<uint32> FVulkanGraphicsPipelineDescriptorState::GetExcludedResources(uint32 SetIndex) const

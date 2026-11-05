@@ -245,6 +245,16 @@ struct FVulkanPackedUniformBufferState
 	}
 };
 
+// Uniform buffer push data of one shader stage when bindless uses descriptor heaps, see FVulkanCommandBuffer::SetBindingPushConstants
+struct FVulkanBindingPushData
+{
+	// Address of the uploaded packed globals or bindless index of the first uniform buffer, MAX_uint64 when the packed globals weren't staged
+	uint64 GlobalsAddressOrFirstBinding = MAX_uint64;
+
+	// Bindless indices of the other uniform buffers, valid until the descriptor state updates again
+	TConstArrayView<uint32> Bindings;
+};
+
 class FVulkanComputePipelineDescriptorState : public FVulkanCommonPipelineDescriptorState
 {
 public:
@@ -279,6 +289,9 @@ public:
 	}
 
 	void UpdateBindlessDescriptors(FVulkanCommandListContext& Context);
+
+	// Descriptor heaps only, false when the shader has no uniform buffers
+	bool GetBindingPushData(FVulkanCommandListContext& Context, FVulkanBindingPushData& OutPushData);
 
 	void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
@@ -331,6 +344,9 @@ public:
 	}
 
 	void UpdateBindlessDescriptors(FVulkanCommandListContext& Context);
+
+	// Descriptor heaps only, false when the stage has no shader or the shader has no uniform buffers
+	bool GetBindingPushData(FVulkanCommandListContext& Context, ShaderStage::EStage Stage, FVulkanBindingPushData& OutPushData);
 
 	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
