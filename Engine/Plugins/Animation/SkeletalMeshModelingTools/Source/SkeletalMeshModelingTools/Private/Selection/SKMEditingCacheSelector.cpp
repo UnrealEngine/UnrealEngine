@@ -9,6 +9,7 @@
 #include "GroupTopology.h"
 #include "Operations/GroupTopologyDeformer.h"
 #include "Selection/DynamicMeshElementLoopSelection.h"
+#include "Selection/GeometrySelectionVisualizer.h"
 #include "Selections/GeometrySelectionUtil.h"
 
 using namespace UE::Geometry;
@@ -637,6 +638,18 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 // ============================================================================
 // Rendering overrides (remap editing IDs to preview IDs, then use base/preview mesh)
 // ============================================================================
+
+TScriptInterface<IGeometrySelectionVisualizer> FSkeletalMeshEditingCacheSelector::CreateVisualizer(UObject* Outer, UWorld* World)
+{
+	TScriptInterface<IGeometrySelectionVisualizer> Visualizer = FBaseDynamicMeshSelector::CreateVisualizer(Outer, World);
+	IGeometrySelectionVisualizer* VisualizerInterface = Visualizer.GetInterface();
+	USkeletalMeshEditingCache* EditingCache = WeakEditingCache.Get();
+	if (VisualizerInterface != nullptr && EditingCache != nullptr)
+	{
+		VisualizerInterface->SetMeshComponent(EditingCache->GetPreviewMeshComponent());
+	}
+	return Visualizer;
+}
 
 void FSkeletalMeshEditingCacheSelector::UpdateVisualizerSelection(
 	IGeometrySelectionVisualizer* InVisualizer, const FGeometrySelection& Selection)

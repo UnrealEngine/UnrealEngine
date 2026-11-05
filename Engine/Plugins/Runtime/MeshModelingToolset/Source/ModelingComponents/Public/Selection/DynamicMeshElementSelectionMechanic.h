@@ -23,6 +23,7 @@ class UDynamicMesh;
 class UDynamicMeshSelectionVisualizer;
 class ULocalDoubleClickInputBehavior;
 class UMouseHoverBehavior;
+class UPrimitiveComponent;
 class USingleClickOrDragInputBehavior;
 struct FDynamicMeshChangeInfo;
 
@@ -86,6 +87,12 @@ public:
 
 	UE_API void SetLocalToWorld(const FTransform& InLocalToWorld);
 	const FTransform& GetLocalToWorld() const { return LocalToWorld; }
+
+	/**
+	 * Set the component that renders the selected mesh. In wireframe view modes it is hidden while the overlay is shown,
+	 * since the overlay already draws the mesh edges. Picking does not use the component.
+	 */
+	UE_API void SetMeshComponent(UPrimitiveComponent* InMeshComponent);
 
 	/** Enables input, the overlay and picking together. */
 	UE_API void SetEnabled(bool bInEnabled);
@@ -226,6 +233,7 @@ private:
 	TObjectPtr<UDynamicMeshSelectionVisualizer> Visualizer;
 
 	TWeakObjectPtr<UDynamicMesh> Mesh;
+	TWeakObjectPtr<UPrimitiveComponent> MeshComponent;
 	FDelegateHandle MeshChangedHandle;
 	FTransform LocalToWorld = FTransform::Identity;
 

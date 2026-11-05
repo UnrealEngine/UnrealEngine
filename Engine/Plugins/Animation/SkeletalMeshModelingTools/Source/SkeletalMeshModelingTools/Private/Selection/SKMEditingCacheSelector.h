@@ -103,6 +103,9 @@ public:
 
 	// --- Rendering overrides (remap editing IDs to preview IDs for visualization) ---
 
+	/** Also passes the preview mesh component, which is what the visualizer draws over. */
+	UE_API virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer, UWorld* World) override;
+
 	UE_API virtual void UpdateVisualizerSelection(
 		IGeometrySelectionVisualizer* InVisualizer,
 		const FGeometrySelection& Selection) override;

@@ -840,6 +840,7 @@ void UWeightToolTransferManager::SetSourceMesh(USkeletalMesh* InSkeletalMesh)
 	// setup the mesh selection for the source
 	UDynamicMeshComponent* SourceMeshComponent = CastChecked<UDynamicMeshComponent>(SourcePreviewMesh->GetRootComponent());
 	SelectionMechanic->Initialize(SourceMeshComponent->GetDynamicMesh(), WeightTool->GetTargetWorld(), ToolProperties->SourcePreviewOffset);
+	SelectionMechanic->SetMeshComponent(SourceMeshComponent);
 
 	WeightTool->UpdateSelectorState();
 }
@@ -2379,7 +2380,9 @@ void USkinWeightsPaintTool::Setup()
 	// setup selection for the main mesh
 	SelectionMechanic = NewObject<UDynamicMeshElementSelectionMechanic>(this);
 	SelectionMechanic->Setup(this);
-	SelectionMechanic->Initialize(CastChecked<UDynamicMeshComponent>(PreviewMesh->GetRootComponent())->GetDynamicMesh(), TargetWorld.Get(), PreviewMesh->GetTransform());
+	UDynamicMeshComponent* PreviewMeshComponent = CastChecked<UDynamicMeshComponent>(PreviewMesh->GetRootComponent());
+	SelectionMechanic->Initialize(PreviewMeshComponent->GetDynamicMesh(), TargetWorld.Get(), PreviewMesh->GetTransform());
+	SelectionMechanic->SetMeshComponent(PreviewMeshComponent);
 	SelectionMechanic->OnSelectionChanged.AddWeakLambda(this, [this]()
 	{
 		OnSelectionChanged.Broadcast();
