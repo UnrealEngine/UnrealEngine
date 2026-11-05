@@ -170,8 +170,10 @@ folder (restart the editor so it sees the variable).
 
 The Wasm platform has one target device, **Local Browser**. Launch On and the Project Launcher run UAT's
 `BuildCookRun -run`, which serves the stage with the engine's web server (`Build/Tools/web/serve.py`, 127.0.0.1) and opens
-the page in this computer's default browser. Switches: `-WasmPort=<n>` (default 8900), `-WasmNoBrowser` (serve only; also
-under `-unattended`), `-WasmServeSeconds=<n>` (stop after n seconds, for scripted checks). Game arguments reach the page
+the page in this computer's default browser. Switches: `-WasmPort=<n>` (default 8900), `-WasmNoBrowser` (serve only),
+`-WasmServeSeconds=<n>` (stop after n seconds, for scripted checks). The page posts its console lines to the server
+(`__ue/log`), which prints them as the run's client output, so `-unattended` finds its test-exit line there, and the run
+ends when the game ends, with its exit code (or 10 s after the tab is closed). Game arguments reach the page
 as `?args=`. Scripted from the editor: `Wasm.LaunchOn [Wasm@<device>] [-ServeSeconds=N] [-NoBrowser] [-Exit]` runs the same
 Launch On (the last two switches reach UAT as `UE59_WASM_SERVE_SECONDS` / `UE59_WASM_NO_BROWSER`) and logs
 `Wasm LAUNCH DONE <ok|failed|canceled> code=<n>`. `BuildCookRun ... -deploy` plans a deploy ([Deploy.md](Deploy.md)).

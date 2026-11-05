@@ -562,9 +562,11 @@ public class WasmPlatform : Platform
 
 	/// <summary>BuildCookRun -run (and the editor's Launch on a browser) serves the staged folder with the engine's
 	/// web server (Build/Tools/web/serve.py: cross-origin isolation, ranges, .br) on 127.0.0.1 and opens the page in the
-	/// default browser with the run's arguments as ?args=. -WasmPort=N (default 8900); -WasmNoBrowser, or -unattended, only
-	/// serves; -WasmServeSeconds=N checks the page answers, serves N seconds and stops (scripted checks). Otherwise UAT waits
-	/// until the server stops: 10 s after the page's tab is closed, or when stopped by hand with -WasmKeepServing</summary>
+	/// default browser with the run's arguments as ?args=. -WasmPort=N (default 8900); -WasmNoBrowser only serves;
+	/// -WasmServeSeconds=N checks the page answers, serves N seconds and stops (scripted checks). Otherwise UAT waits until
+	/// the server stops: when the game ends (with its exit code), 10 s after the page's tab is closed, or when stopped by hand
+	/// with -WasmKeepServing. The page sends its console lines to the server, which prints them: they are the client output
+	/// UAT reads, so -unattended finds its test-exit line as it does in a native client's log</summary>
 	public override IProcessResult RunClient(ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params, DeploymentContext SC)
 	{
 		string[] Args = Environment.GetCommandLineArgs();
@@ -572,7 +574,7 @@ public class WasmPlatform : Platform
 		// The editor's Wasm.LaunchOn passes these two through the environment (its launcher profile has no
 		// field for platform switches); a switch on UAT's command line wins
 		int ServeSeconds = int.TryParse(ParseParamValue(Args, "WasmServeSeconds") ?? Environment.GetEnvironmentVariable("UE59_WASM_SERVE_SECONDS"), out int S) ? S : 0;
-		bool bOpenBrowser = !Params.Unattended && !Args.Any(x => x.Equals("-WasmNoBrowser", StringComparison.OrdinalIgnoreCase))
+		bool bOpenBrowser = !Args.Any(x => x.Equals("-WasmNoBrowser", StringComparison.OrdinalIgnoreCase))
 			&& Environment.GetEnvironmentVariable("UE59_WASM_NO_BROWSER") != "1";
 
 		// The editor's Launch On stages without -package, and the page cannot start without wasm-manifest.json
@@ -608,11 +610,12 @@ public class WasmPlatform : Platform
 		string ServeArgs = String.Format("-I -B \"{0}\" --root \"{1}\" --port {2} --bind 127.0.0.1", Serve.FullName, SC.StageDirectory.FullName, Port);
 		// The run ends with the page: the page holds a session request open (?ue-session=1) and the server exits 10 s after the
 		// last one closes, so UAT, and the editor's Launch On task waiting on it, finish when the player closes the tab (a reload
-		// reconnects within the 10 s). Not with -WasmServeSeconds (a timed check) or -WasmKeepServing
+		// reconnects within the 10 s), and when the game ends (--game-run: the page's console lines on the server's output, and
+		// its exit code). Not with -WasmServeSeconds (a timed check) or -WasmKeepServing
 		bool bEndWithPage = ServeSeconds <= 0 && !Args.Any(x => x.Equals("-WasmKeepServing", StringComparison.OrdinalIgnoreCase));
 		if (bEndWithPage)
 		{
-			ServeArgs += " --exit-after-session 10";
+			ServeArgs += " --exit-after-session 10 --game-run";
 		}
 		// -WasmNet=<profile> shapes the responses (serve.py --net: none, 300mbit, 50mbit, 10mbit, <mbit>:<rtt ms> or <mbit>/<rtt ms>)
 		string Net = ParseParamValue(Args, "WasmNet");
@@ -634,11 +637,12 @@ public class WasmPlatform : Platform
 		IProcessResult Server = Run(PythonExe, ServeArgs, null, ClientRunFlags | ERunOptions.NoWaitForExit);
 
 		// The run's own arguments go to the page as ?args= (the page puts them first; UE reads a map from the first token)
-		// UAT's own switches for a native client (its -project= path, the messaging and crash hooks) mean nothing in a browser
+		// UAT's own switches for a native client (its -project= path, the messaging and crash hooks) mean nothing in a browser;
+		// -unattended goes through (the game in the page runs unattended, as a native client does)
 		string PageArgs = String.Join(" ", System.Text.RegularExpressions.Regex.Matches(ClientCmdLine ?? "", "(?:[^\\s\"]+|\"[^\"]*\")+")
 			.Select(m => m.Value)
 			.Where(a => !a.StartsWith("-project=", StringComparison.OrdinalIgnoreCase) && !a.Equals("-Messaging", StringComparison.OrdinalIgnoreCase)
-				&& !a.Equals("-CrashForUAT", StringComparison.OrdinalIgnoreCase) && !a.Equals("-unattended", StringComparison.OrdinalIgnoreCase)));
+				&& !a.Equals("-CrashForUAT", StringComparison.OrdinalIgnoreCase)));
 		List<string> QueryParts = new List<string>();
 		if (!String.IsNullOrWhiteSpace(PageArgs))
 		{
@@ -657,7 +661,7 @@ public class WasmPlatform : Platform
 			throw new AutomationException("Wasm: the web server did not answer on port {0} within 15 s", Port);
 		}
 		Logger.LogInformation("Wasm: serving {Stage} at {Url}{Net}", SC.StageDirectory, Url, Net == null ? "" : " (network profile " + Net + ")");
-		// Without a browser (-WasmNoBrowser, -unattended) the chosen browser is still resolved and its command line logged
+		// Without a browser (-WasmNoBrowser) the chosen browser is still resolved and its command line logged
 		try
 		{
 			OpenBrowser(Browser, Url, Params, bOpenBrowser);
@@ -866,7 +870,7 @@ public class WasmPlatform : Platform
 	/// everyday profile and survives between runs. The command line goes to the log; bLaunch false only logs it</summary>
 	static void OpenBrowser(string Browser, string Url, ProjectParams Params, bool bLaunch)
 	{
-		string Skipped = bLaunch ? "" : " (not started: -WasmNoBrowser or -unattended)";
+		string Skipped = bLaunch ? "" : " (not started: -WasmNoBrowser)";
 		if (String.IsNullOrWhiteSpace(Browser) || Browser.Equals("LocalBrowser", StringComparison.OrdinalIgnoreCase))
 		{
 			// A shell open cannot pass the switches a Chromium-based browser needs on Linux (below), so an installed one that is

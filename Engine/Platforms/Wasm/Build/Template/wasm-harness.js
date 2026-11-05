@@ -62,3 +62,49 @@ window.__harness.ueArgs = ['-UERunTimeOrigin=' + performance.timeOrigin.toFixed(
 if (query.get('ue-session') === '1' && window.EventSource) {
   try { window.__harness.session = new EventSource('__ue/session'); } catch (e) {}
 }
+// The page's console lines go to the same server too (POST __ue/log, in order: every 250 ms, and at once on the game's end
+// marker), which prints them as the run's client output (serve.py --game-run): UAT reads its -unattended test-exit line there,
+// and the run ends with the game's exit code. A server without --game-run answers 404 and the page stops posting.
+if (query.get('ue-session') === '1' && window.fetch) {
+  // One console call is one line: a message's own line breaks continue it, indented, so no part of it reads as an end
+  // marker. A batch (at most about 512 K characters; a line at most 64 K) is taken when its turn comes, so a failed one goes
+  // back in front of later lines (three failures in a row: the server is gone). The header keeps another site's page from
+  // posting here (it would need a CORS preflight)
+  const queued = [];
+  let sending = Promise.resolve(), stopped = false, timer = 0, failures = 0;
+  const take = () => {
+    let count = 0, size = 0;
+    while (count < queued.length && (count === 0 || size + queued[count].length < (1 << 19))) size += queued[count++].length + 1;
+    return queued.splice(0, count);
+  };
+  const send = () => {
+    timer = 0;
+    sending = sending.then(() => {
+      const lines = stopped ? [] : take();
+      if (!lines.length) return undefined;
+      const failed = () => {
+        queued.unshift(...lines);
+        if (++failures >= 3) stopped = true;
+        else if (!timer) timer = setTimeout(send, 250);
+      };
+      return fetch('__ue/log', { method: 'POST', headers: { 'X-UE-Log': '1' }, body: lines.join('\n') + '\n' }).then(
+        (response) => {
+          if (response.status === 404) { stopped = true; return; }
+          if (!response.ok) { failed(); return; }
+          failures = 0;
+          if (queued.length) send();
+        }, failed);
+    });
+  };
+  for (const level of ['log', 'info', 'warn', 'error']) {
+    const original = console[level];
+    console[level] = function (...args) {
+      original.apply(console, args);
+      if (stopped) return;
+      const line = args.map(String).join(' ').slice(0, 1 << 16).replace(/\r?\n/g, '\n\t');
+      queued.push(line);
+      if (/^(?:UE_RUN DONE|HARNESS EXIT|UE_RUN ERROR|HARNESS ABORT)\b/.test(line)) send();
+      else if (!timer) timer = setTimeout(send, 250);
+    };
+  }
+}
