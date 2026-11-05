@@ -308,7 +308,7 @@ public:
 			OutEnvironment.SetCompileArgument(TEXT("USING_MESH_SHADING"), true);
 		}
 
-		if (HardwareVariableRateShadingSupportedByPlatform(Parameters.Platform) && Parameters.MaterialParameters.bAllowVariableRateShading)
+		if (ShouldCompileWithHardwareVariableRateShading(Parameters))
 		{
 			OutEnvironment.SetCompileArgument(TEXT("USING_VARIABLE_RATE_SHADING"), true);
 		}
@@ -633,7 +633,7 @@ public:
 			OutEnvironment.SetCompileArgument(TEXT("USING_MESH_SHADING"), true);
 		}
 
-		if (HardwareVariableRateShadingSupportedByPlatform(Parameters.Platform) && Parameters.MaterialParameters.bAllowVariableRateShading)
+		if (ShouldCompileWithHardwareVariableRateShading(Parameters))
 		{
 			OutEnvironment.SetCompileArgument(TEXT("USING_VARIABLE_RATE_SHADING"), true);
 		}
