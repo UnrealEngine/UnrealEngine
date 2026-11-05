@@ -21,6 +21,8 @@ public:
 	virtual bool ShouldShowInNewMenu() const override { return true; }
 	virtual bool ConfigureProperties() override;
 	virtual FString GetDefaultNewAssetName() const override;
+	/** Sets the asset to copy, filling the same slot as the Create dialog's sample pick. AssetTools::CreateAsset skips the dialog, so scripts call this instead. */
+	void SetSourceAsset(UProceduralVegetation* InSource);
 
 private:
 	UPROPERTY()

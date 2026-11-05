@@ -11,6 +11,17 @@ public class ProceduralVegetationEditor : ModuleRules
 		
 		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "../ProceduralVegetation/Private"));
 
+		// Included by the public UProceduralVegetationEditorSubsystem and ProceduralVegetationEditorTypes headers.
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"AsyncFunctionResult",
+				"EditorSubsystem",
+				"ProceduralVegetation",
+				"ToolsetCore"
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -44,7 +55,6 @@ public class ProceduralVegetationEditor : ModuleRules
 				"PCGEditor",
 				"PackagesDialog",
 				"PlanarCut",
-				"ProceduralVegetation",
 				"Projects",
 				"PropertyEditor",
 				"RHI",

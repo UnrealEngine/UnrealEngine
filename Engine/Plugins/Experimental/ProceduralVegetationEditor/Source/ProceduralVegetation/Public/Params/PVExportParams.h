@@ -7,14 +7,14 @@
 #include "Misc/Paths.h"
 #include "PVExportParams.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class EPVExportMeshType: uint8
 {
 	StaticMesh,
 	SkeletalMesh,
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class EPVAssetReplacePolicy : uint8
 {
 	/** Create new assets with numbered suffixes */
@@ -27,7 +27,7 @@ enum class EPVAssetReplacePolicy : uint8
 	Ignore,
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class EPVCollisionGeneration : uint8
 {
 	/** Do not create collision for mesh */
@@ -40,7 +40,7 @@ enum class EPVCollisionGeneration : uint8
 	AllGenerations,
 };
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct PROCEDURALVEGETATION_API FPVExportParams
 {
 	GENERATED_BODY()
