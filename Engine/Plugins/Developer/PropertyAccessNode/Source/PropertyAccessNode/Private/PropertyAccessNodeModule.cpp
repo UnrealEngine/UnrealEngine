@@ -7,13 +7,13 @@ class FPropertyAccessNodeModule : public IModuleInterface
 {
 public:
 	// IModuleInterface interface
-	virtual void StartupModule()
+	virtual void StartupModule() override
 	{
 		PropertyAccessNodeFactory = MakeShared<FPropertyAccessNodeFactory>();
 		FEdGraphUtilities::RegisterVisualNodeFactory(PropertyAccessNodeFactory);
 	}
 
-	virtual void ShutdownModule()
+	virtual void ShutdownModule() override
 	{
 		FEdGraphUtilities::UnregisterVisualNodeFactory(PropertyAccessNodeFactory);
 	}

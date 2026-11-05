@@ -164,7 +164,7 @@ private:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 
-	UE_API virtual void PostLoad();
+	UE_API virtual void PostLoad() override;
 };
 
 #undef UE_API

@@ -25,13 +25,13 @@ public:
 	virtual TSharedPtr<class SWidget> GetInlineContent() const override;
 
 	/** Mode Toolbar Palettes **/
-	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const;
-	virtual FText GetToolPaletteDisplayName(FName PaletteName) const; 
-	virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder);
+	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const override;
+	virtual FText GetToolPaletteDisplayName(FName PaletteName) const override; 
+	virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder) override;
 
 	/** Modes Panel Header Information **/
-	virtual FText GetActiveToolDisplayName() const;
-	virtual FText GetActiveToolMessage() const;
+	virtual FText GetActiveToolDisplayName() const override;
+	virtual FText GetActiveToolMessage() const override;
 
 	virtual void OnToolPaletteChanged(FName PaletteName) override;
 

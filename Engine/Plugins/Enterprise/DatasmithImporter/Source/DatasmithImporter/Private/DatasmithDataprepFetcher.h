@@ -25,7 +25,7 @@ public:
 	//~ End of UDataprepStringsArrayFetcher interface
 
 	//~ UDataprepFetcher interface
-	virtual FText GetNodeDisplayFetcherName_Implementation() const;
+	virtual FText GetNodeDisplayFetcherName_Implementation() const override;
 	virtual bool IsThreadSafe() const final;
 	//~ End of UDataprepFetcher interface
 

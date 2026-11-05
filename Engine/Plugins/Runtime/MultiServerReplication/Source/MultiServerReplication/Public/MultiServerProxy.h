@@ -58,8 +58,8 @@ class FProxyNetGUIDCache : public FNetGUIDCache
 public:
 	FProxyNetGUIDCache(UNetDriver* NetDriver);
 
-	virtual FNetworkGUID AssignNewNetGUID_Server(UObject* Object);
-	virtual FNetworkGUID AssignNewNetGUIDFromPath_Server(const FString& PathName, UObject* ObjOuter, UClass* ObjClass);
+	virtual FNetworkGUID AssignNewNetGUID_Server(UObject* Object) override;
+	virtual FNetworkGUID AssignNewNetGUIDFromPath_Server(const FString& PathName, UObject* ObjOuter, UClass* ObjClass) override;
 
 private:
 	FNetworkGUID LookupNetGUIDFromBackendCache(UObject *Object);
@@ -70,7 +70,7 @@ class FProxyBackendNetGUIDCache : public FNetGUIDCache
 public:
 	FProxyBackendNetGUIDCache(UNetDriver* NetDriver);
 
-	virtual bool IsNetGUIDAuthority() const;
+	virtual bool IsNetGUIDAuthority() const override;
 };
 
 USTRUCT()
@@ -214,7 +214,7 @@ public:
 	virtual EAcceptConnection::Type NotifyAcceptingConnection() override;
 	virtual bool 					NotifyAcceptingChannel(class UChannel* Channel) override;
 	virtual void 					NotifyControlMessage(UNetConnection* GameServerConnection, uint8 MessageType, class FInBunch& Bunch) override;
-	virtual class ULocalPlayer* 	GetFirstGamePlayer();
+	virtual class ULocalPlayer* 	GetFirstGamePlayer() override;
 
 	void SetProxyNetDriver(TObjectPtr<class UProxyNetDriver> InProxyNetDriver);
 	void SetFlags(UE::Net::EJoinFlags InFlags) { Flags = InFlags; };
@@ -280,7 +280,7 @@ class MULTISERVERREPLICATION_API UProxyBackendNetConnection : public UIpConnecti
 
 public:
 
-	virtual void HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection);
+	virtual void HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection) override;
 };
 
 /**
@@ -293,7 +293,7 @@ class MULTISERVERREPLICATION_API UProxyBackendChildNetConnection : public UChild
 
 public:
 
-	virtual void HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection);
+	virtual void HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection) override;
 	
 protected:
 
@@ -313,11 +313,11 @@ public:
 	void SetProxyNetDriver(TObjectPtr<UProxyNetDriver> InParentNetDriver);
 	TObjectPtr<UProxyNetDriver> GetProxyNetDriver();
 
-	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error);
+	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error) override;
 	virtual void Shutdown() override;
 	virtual void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms) override;
 	virtual bool ShouldSkipRepNotifies() const override;
-	virtual bool ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason) const;
+	virtual bool ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason) const override;
 
 	virtual bool ShouldUpdateStats() const override;
 	virtual bool ShouldRegisterMetricsDatabaseListeners() const override;
@@ -400,7 +400,7 @@ public:
 	virtual bool ShouldReplicateFunction(AActor* Actor, UFunction* Function) const override;
 	virtual void AddNetworkActor(AActor* Actor) override;
 	virtual void RemoveNetworkActor(AActor* Actor) override;
-	virtual bool ShouldCallRemoteFunction(UObject* Object, UFunction* Function, const FReplicationFlags& RepFlags) const;
+	virtual bool ShouldCallRemoteFunction(UObject* Object, UFunction* Function, const FReplicationFlags& RepFlags) const override;
 	virtual int32 ServerReplicateActors(float DeltaSeconds) override;
 	virtual bool CanDowngradeActorRole(UNetConnection* ProxyConnection, AActor* Actor) const override;
 	virtual void Shutdown() override;

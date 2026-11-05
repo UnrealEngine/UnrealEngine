@@ -531,7 +531,7 @@ public:
 class FAudioPlatformOggModule : public IAudioFormatModule
 {
 public:
-	virtual IAudioFormat* GetAudioFormat()
+	virtual IAudioFormat* GetAudioFormat() override
 	{
 		LoadVorbisLibraries();
 		static FAudioFormatOgg Instance;

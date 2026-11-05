@@ -25,7 +25,7 @@ public:
 
 	//~ Begin UEdMode
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
-	virtual bool UsesToolkits() const { return false; }
+	virtual bool UsesToolkits() const override { return false; }
 	virtual void ModeTick(float DeltaTime) override;
 	virtual void Exit() override;
 	//~ End UEdMode

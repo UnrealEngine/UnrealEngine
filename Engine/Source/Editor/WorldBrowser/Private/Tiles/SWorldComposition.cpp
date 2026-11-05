@@ -715,7 +715,7 @@ protected:
 	}
 
 	/** Handles selection changes in the grid view */
-	void OnSelectionChanged(const FGraphPanelSelectionSet& SelectedNodes)
+	void OnSelectionChanged(const FGraphPanelSelectionSet& SelectedNodes) override
 	{
 		if (bUpdatingSelection)
 		{

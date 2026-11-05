@@ -234,7 +234,7 @@ public:
 
 private:
 	/** SWidget interface */
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	/** END SWidget interface */
 	
 	/** Bind commands that this widget handles */

@@ -14,11 +14,11 @@ public:
 	FFilterObject(IDataSourceFilterInterface& InFilter, TSharedRef<ISessionSourceFilterService> InSessionFilterService);
 
 	/** Begin IFilterObject overrides */
-	virtual FText GetDisplayText() const;
-	virtual FText GetToolTipText() const;
-	virtual UObject* GetFilter() const;
-	virtual bool IsFilterEnabled() const;	
-	virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SWrapBox> ParentWrapBox) const;
+	virtual FText GetDisplayText() const override;
+	virtual FText GetToolTipText() const override;
+	virtual UObject* GetFilter() const override;
+	virtual bool IsFilterEnabled() const override;	
+	virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SWrapBox> ParentWrapBox) const override;
 	virtual FReply HandleDragEnter(const FDragDropEvent& DragDropEvent) override;
 	virtual void HandleDragLeave(const FDragDropEvent& DragDropEvent) override;
 	virtual FReply HandleDrop(const FDragDropEvent& DragDropEvent) override;

@@ -21,14 +21,14 @@ public:
 	virtual ~FFileFootageIngest();
 
 	//~ FFootageIngest interface
-	virtual void Startup(ETakeIngestMode InMode);
+	virtual void Startup(ETakeIngestMode InMode) override;
 	virtual void Shutdown() override;
 	virtual int32 GetNumTakes() const override;
 	virtual TArray<TakeId> GetTakeIds() const override;
 	virtual FMetaHumanTakeInfo GetTakeInfo(TakeId InId) const override;
 	virtual void GetTakes(const TArray<TakeId>& InIdList, TPerTakeCallback<void> InCallback) override;
 	virtual void RefreshTakeListAsync(TCallback<void> InCallback) override;
-	virtual void CancelProcessing(const TArray<TakeId>& InIdList);
+	virtual void CancelProcessing(const TArray<TakeId>& InIdList) override;
 
 protected:
 

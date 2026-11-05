@@ -22,7 +22,7 @@ public:
 	virtual FText GetTooltipText() const override;
 	virtual FText GetMenuCategory() const override;
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-	virtual FLinearColor GetNodeTitleColor() const;
+	virtual FLinearColor GetNodeTitleColor() const override;
 
 	virtual void AllocateDefaultPins() override;
 	virtual ERedirectType DoPinsMatchForReconstruction(const UEdGraphPin* NewPin, int32 NewPinIndex, const UEdGraphPin* OldPin, int32 OldPinIndex) const override;

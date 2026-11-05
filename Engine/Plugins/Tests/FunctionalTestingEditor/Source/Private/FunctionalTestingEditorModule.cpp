@@ -93,7 +93,7 @@ FAutoConsoleCommand OpenMapAndFocusActorCmd(
 
 class FFunctionalTestingEditorModule : public IFunctionalTestingEditorModule
 {
-	void StartupModule()
+	void StartupModule() override
 	{
 		if (FSlateApplication::IsInitialized())
 		{
@@ -117,7 +117,7 @@ class FFunctionalTestingEditorModule : public IFunctionalTestingEditorModule
 		}
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		if ( FModuleManager::Get().IsModuleLoaded("LevelEditor") )
 		{

@@ -44,7 +44,7 @@ public:
 	virtual ~FCameraShakePreviewUpdater();
 
 	// FTickableObject Interface
-	virtual ETickableTickType GetTickableTickType() const { return ETickableTickType::Always; }
+	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FCameraShakePreviewUpdater, STATGROUP_Tickables); }
 	virtual void Tick(float DeltaTime) override;
 

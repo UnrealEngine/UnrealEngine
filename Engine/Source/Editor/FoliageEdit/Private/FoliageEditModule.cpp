@@ -281,7 +281,7 @@ public:
 		ComponentBaseIDClassesToIgnore.Remove(InClassToUnregister.Get());
 	}
 
-	virtual bool ShouldIgnoreComponentForBaseID(UActorComponent* InComponent) const
+	virtual bool ShouldIgnoreComponentForBaseID(UActorComponent* InComponent) const override
 	{
 		for (TSoftObjectPtr<UClass> ClassToCheckPtr : ComponentBaseIDClassesToIgnore)
 		{

@@ -223,7 +223,7 @@ protected:
 		virtual ~FWorldTicker();
 		virtual void Tick(float DeltaTime) override;
 		virtual UWorld* GetTickableGameObjectWorld() const override { return CachedWorld.Get(); }
-		virtual TStatId GetStatId() const { return TStatId(); }
+		virtual TStatId GetStatId() const override { return TStatId(); }
 	};
 
 	TSharedPtr<FWorldTicker> WorldTicker;

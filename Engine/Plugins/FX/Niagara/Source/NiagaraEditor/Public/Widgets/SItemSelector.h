@@ -348,7 +348,7 @@ private:
 			return ItemKey;
 		}
 
-		virtual int32 GetItemWeight(const TArray<FString>& FilterTerms) const
+		virtual int32 GetItemWeight(const TArray<FString>& FilterTerms) const override
 		{
 			return this->GetItemUtilities()->GetItemWeight(Item, FilterTerms);
 		}
@@ -488,7 +488,7 @@ private:
 		}
 
 	protected:
-		virtual void GetChildrenInternal(TArray<TSharedRef<FItemSelectorItemViewModel>>& OutChildren) const
+		virtual void GetChildrenInternal(TArray<TSharedRef<FItemSelectorItemViewModel>>& OutChildren) const override
 		{
 			OutChildren.Append(ChildCategoryViewModels);
 			OutChildren.Append(ChildItemViewModels);
@@ -818,7 +818,7 @@ private:
 		}
 	
 	public:
-	virtual void GetChildrenInternal(TArray<TSharedRef<FItemSelectorItemViewModel>>& OutChildren) const
+	virtual void GetChildrenInternal(TArray<TSharedRef<FItemSelectorItemViewModel>>& OutChildren) const override
 		{
 			// if we want to hide a single section, we determine if either we have exactly one section, or if we have only one that passes
 			bool bAttachChildrenDirectly = false;

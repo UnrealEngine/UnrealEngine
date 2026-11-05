@@ -353,7 +353,7 @@ public:
 		TypeName = FSelectionTypes::Edge;
 	}
 
-	virtual bool IsA(FName TestType) const
+	virtual bool IsA(FName TestType) const override
 	{
 		return (TestType == TypeName) || (TestType == FSelectionTypes::Vertex);
 	}

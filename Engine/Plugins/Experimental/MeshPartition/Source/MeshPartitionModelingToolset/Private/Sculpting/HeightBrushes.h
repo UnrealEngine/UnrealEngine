@@ -29,8 +29,8 @@ public:
 
 	virtual float GetStrength() override { return Strength; }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual void SetStrength(float NewStrength) { Strength = NewStrength; }
-	virtual void SetFalloff(float NewFalloff) { Falloff = NewFalloff; }
+	virtual void SetStrength(float NewStrength) override { Strength = NewStrength; }
+	virtual void SetFalloff(float NewFalloff) override { Falloff = NewFalloff; }
 
 	virtual bool SupportsStrengthPressure() override { return true; }
 };
@@ -117,7 +117,7 @@ public:
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual int32 GetIterations() { return Iterations; }
+	virtual int32 GetIterations() override { return Iterations; }
 };
 
 
@@ -141,7 +141,7 @@ public:
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual int32 GetIterations() { return Iterations; }
+	virtual int32 GetIterations() override { return Iterations; }
 };
 
 
@@ -186,7 +186,7 @@ public:
 	
 	FHeightBrushOpBase(UE::MeshPartition::UHeightSculptToolProperties* HeightSculptPropertiesIn);
 
-	virtual EBrushRegionType GetBrushRegionType() const
+	virtual EBrushRegionType GetBrushRegionType() const override
 	{
 		return IsSphereBrush() ? EBrushRegionType::CylinderOnSphere : EBrushRegionType::InfiniteCylinder;
 	}
@@ -198,7 +198,7 @@ public:
 		return IsSphereBrush() ? EStampAlignmentType::ReferenceSphere : EStampAlignmentType::ReferencePlane;
 	}
 
-	virtual bool IgnoreZeroMovements() const
+	virtual bool IgnoreZeroMovements() const override
 	{
 		return false;
 	}

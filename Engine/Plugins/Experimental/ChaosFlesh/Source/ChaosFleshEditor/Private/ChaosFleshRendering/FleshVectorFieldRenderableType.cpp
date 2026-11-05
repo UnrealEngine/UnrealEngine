@@ -45,7 +45,7 @@ namespace UE::Flesh::Private
 		}
 
 	private:
-		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const
+		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const override
 		{
 			const FFieldCollection& Collection = GetCollection(Instance);
 			return Collection.HasGroup("VectorField") &&

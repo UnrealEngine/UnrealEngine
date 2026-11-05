@@ -55,8 +55,8 @@ public:
 	virtual bool HasChangedAndResetTest() override;
 
 	//FKeyBarCurveModel
-	virtual void BuildContextMenu(const FCurveEditor& CurveEditor,FMenuBuilder& MenuBuilder, TOptional<FCurvePointHandle> ClickedPoint);
-	virtual TArray<FKeyBarCurveModel::FBarRange> FindRanges();
+	virtual void BuildContextMenu(const FCurveEditor& CurveEditor,FMenuBuilder& MenuBuilder, TOptional<FCurvePointHandle> ClickedPoint) override;
+	virtual TArray<FKeyBarCurveModel::FBarRange> FindRanges() override;
 
 
 private:

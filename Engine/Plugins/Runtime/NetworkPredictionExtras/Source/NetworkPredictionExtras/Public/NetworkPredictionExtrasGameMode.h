@@ -15,5 +15,5 @@ class ANetworkPredictionExtrasGameMode : public AGameMode
 
 	ANetworkPredictionExtrasGameMode(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	virtual bool AllowCheats(APlayerController* P) { return true; }
+	virtual bool AllowCheats(APlayerController* P) override { return true; }
 };

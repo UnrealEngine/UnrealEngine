@@ -27,8 +27,8 @@ class FCameraShakePreviewerModule : public IModuleInterface
 {
 public:
 	// IModuleInterface interface
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	// Toggles whether the given viewport should show camera shakes.
 	void ToggleCameraShakesPreview(FLevelEditorViewportClient* ViewportClient);

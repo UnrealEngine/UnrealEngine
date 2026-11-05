@@ -272,7 +272,7 @@ public:
 		return bShowOnlyLeafTags ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	}
 
-	void HandleNotify_OpenAssetInEditor(FString AssetName, int AssetType)
+	void HandleNotify_OpenAssetInEditor(FString AssetName, int AssetType) override
 	{
 		if (AssetType == 0)
 		{
@@ -298,7 +298,7 @@ public:
 		}
 	}
 
-	void HandleNotify_FindAssetInEditor(FString AssetName, int AssetType)
+	void HandleNotify_FindAssetInEditor(FString AssetName, int AssetType) override
 	{
 		if (AssetType == 0)
 		{

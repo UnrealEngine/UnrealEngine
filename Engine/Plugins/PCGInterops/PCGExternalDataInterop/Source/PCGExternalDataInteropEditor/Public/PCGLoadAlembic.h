@@ -36,7 +36,7 @@ class UPCGAlembicToPCGAssetExporter : public UPCGAssetExporter
 
 public:
 	//~Begin UPCGAssetExporter interface
-	virtual bool ExportAsset(const FString& PackageName, UPCGDataAsset* Asset);
+	virtual bool ExportAsset(const FString& PackageName, UPCGDataAsset* Asset) override;
 	virtual UPackage* UpdateAsset(const FAssetData& PCGAsset) override;
 
 protected:

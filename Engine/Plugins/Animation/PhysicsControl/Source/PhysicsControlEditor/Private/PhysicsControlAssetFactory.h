@@ -13,5 +13,5 @@ class UPhysicsControlAssetFactory : public UFactory
 public:
 	UPhysicsControlAssetFactory(const FObjectInitializer& ObjectInitializer);
 	UObject* FactoryCreateNew(
-		UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn);
+		UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };

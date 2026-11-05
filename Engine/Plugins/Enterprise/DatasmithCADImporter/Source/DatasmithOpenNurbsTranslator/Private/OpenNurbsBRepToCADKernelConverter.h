@@ -46,7 +46,7 @@ public:
 	 * @param  Brep	a BRep to tessellate
 	 * @param  Offset translate BRep by this value before tessellating
 	 */
-	bool AddBRep(ON_Brep& Brep, const ON_3dVector& Offset);
+	bool AddBRep(ON_Brep& Brep, const ON_3dVector& Offset) override;
 
 private:
 	TSharedPtr<UE::CADKernel::FTopologicalFace> AddFace(const ON_BrepFace& OpenNurbsFace);

@@ -62,7 +62,7 @@ public:
 	 * When a particular provider module is loaded, it will create an instance and use the
 	 * provided Configuration delegate to configure each provider.
 	 */
-	virtual TSharedPtr<IAnalyticsProvider> CreateAnalyticsProvider(const FAnalyticsProviderConfigurationDelegate& GetConfigValue) const;
+	virtual TSharedPtr<IAnalyticsProvider> CreateAnalyticsProvider(const FAnalyticsProviderConfigurationDelegate& GetConfigValue) const override;
 
 	
 	/** 

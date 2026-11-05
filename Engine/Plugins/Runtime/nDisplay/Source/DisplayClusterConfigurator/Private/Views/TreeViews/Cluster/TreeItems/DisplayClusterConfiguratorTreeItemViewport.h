@@ -26,7 +26,7 @@ public:
 
 	virtual void DeleteItem() const override;
 	virtual bool CanHideItem() const override { return true; }
-	virtual void SetItemHidden(bool bIsHidden) { SetVisible(!bIsHidden); }
+	virtual void SetItemHidden(bool bIsHidden) override { SetVisible(!bIsHidden); }
 
 	virtual FReply HandleDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void HandleDragEnter(const FDragDropEvent& DragDropEvent) override;

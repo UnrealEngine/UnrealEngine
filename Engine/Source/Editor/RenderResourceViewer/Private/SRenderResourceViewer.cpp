@@ -64,7 +64,7 @@ namespace RenderResourceViewerInternal
 			SMultiColumnTableRow<TSharedPtr<FRHIResourceStats>>::Construct(FSuperRowType::FArguments(), InOwnerTable);
 		}
 	
-		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column)
+		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override
 		{
 			if (Column == RenderResourceViewerInternal::ColumnName)
 			{

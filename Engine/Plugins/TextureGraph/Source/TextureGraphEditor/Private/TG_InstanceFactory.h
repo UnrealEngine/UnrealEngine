@@ -15,5 +15,5 @@ public:
 	TObjectPtr<class UTextureGraphBase> InitialParent;
 	
 	UTG_InstanceFactory();
-	UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn);
+	UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };

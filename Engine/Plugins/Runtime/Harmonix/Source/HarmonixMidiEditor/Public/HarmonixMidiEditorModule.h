@@ -13,8 +13,8 @@ class FMidiFileActions;
 class FHarmonixMidiEditorModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 private:
 	void RegisterAssetContextMenus();
 };

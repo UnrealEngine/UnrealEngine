@@ -205,18 +205,18 @@ public:
 	 * Got data on a rule on the server -- you'll get one of these per rule defined on
 	 * the server you are querying
 	 */ 
-	virtual void RulesResponded(const char *pchRule, const char *pchValue);
+	virtual void RulesResponded(const char *pchRule, const char *pchValue) override;
 
 	/**
 	 * The server failed to respond to the request for rule details
 	 */ 
-	virtual void RulesFailedToRespond();
+	virtual void RulesFailedToRespond() override;
 
 	/**
 	 *  The server has finished responding to the rule details request 
 	 * (ie, you won't get any more RulesResponded callbacks)
 	 */
-	virtual void RulesRefreshComplete();
+	virtual void RulesRefreshComplete() override;
 
 	/**
 	 * Cancel this rules request

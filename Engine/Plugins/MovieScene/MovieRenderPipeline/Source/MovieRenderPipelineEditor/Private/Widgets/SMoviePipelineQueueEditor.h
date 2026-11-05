@@ -59,8 +59,8 @@ public:
 
 private:
 	// SWidget Interface
-	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
-	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	// ~SWidget Interface
 
 	// FEditorUndoClient

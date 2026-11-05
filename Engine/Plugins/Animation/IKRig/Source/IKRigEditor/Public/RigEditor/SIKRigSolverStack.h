@@ -129,11 +129,11 @@ private:
 	void RefreshStackView();
 
 	/** SWidget interface */
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	/** END SWidget interface */
 	
 	/** drag and drop operations */
-    FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+    FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
     TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FSolverStackElement> TargetItem);
     FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FSolverStackElement> TargetItem);
 	/** END drag and drop operations */

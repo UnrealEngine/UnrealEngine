@@ -45,9 +45,9 @@ public:
 	FOnlineServicesXbl(FName InInstanceName, FName InInstanceConfigName);
 	virtual void RegisterComponents() override;
 	virtual EOnlineServices GetServicesProvider() const override { return EOnlineServices::Xbox; }
-	virtual void Initialize();
-	virtual void PostInitialize();
-	virtual void PreShutdown();
+	virtual void Initialize() override;
+	virtual void PostInitialize() override;
+	virtual void PreShutdown() override;
 
 	virtual EOnlineEnvironment GetOnlineEnvironment() const;
 

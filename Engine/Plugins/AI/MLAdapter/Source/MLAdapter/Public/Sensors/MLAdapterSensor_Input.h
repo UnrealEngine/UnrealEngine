@@ -33,7 +33,7 @@ protected:
 	virtual void GetObservations(FMLAdapterMemoryWriter& Ar) override;
 	virtual void UpdateSpaceDef() override; 
 	virtual TSharedPtr<FMLAdapter::FSpace> ConstructSpaceDef() const override;
-	virtual void OnAvatarSet(AActor* Avatar);
+	virtual void OnAvatarSet(AActor* Avatar) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = MLAdapter)
 	TObjectPtr<UGameViewportClient> GameViewport;

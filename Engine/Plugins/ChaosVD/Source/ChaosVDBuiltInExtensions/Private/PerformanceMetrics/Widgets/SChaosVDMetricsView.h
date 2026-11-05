@@ -31,7 +31,7 @@ class SParticleMetricRowWidget : public SMultiColumnTableRow< TSharedPtr<FPartic
 
 		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, TSharedPtr<FParticleMetricEntry> InItem, ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metric, TSharedPtr<FParticleMetricEntry> InSumMetric);
 
-		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName);
+		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
 		TSharedPtr<FParticleMetricEntry> Item;
 		ChaosVDCollisionComplexityFilteringOptions SelectedComplexity = ChaosVDCollisionComplexityFilteringOptions::Simple;

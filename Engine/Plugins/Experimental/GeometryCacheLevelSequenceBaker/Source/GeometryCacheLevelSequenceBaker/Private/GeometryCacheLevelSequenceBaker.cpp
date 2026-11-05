@@ -122,7 +122,7 @@ public:
 		return FReply::Handled();
 	}
 
-	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
 	{
 		if( InKeyEvent.GetKey() == EKeys::Escape )
 		{

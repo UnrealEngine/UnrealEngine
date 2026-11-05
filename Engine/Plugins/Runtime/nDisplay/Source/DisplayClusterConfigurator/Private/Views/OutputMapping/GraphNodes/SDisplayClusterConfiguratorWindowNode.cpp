@@ -68,7 +68,7 @@ public:
 		ParentNode->bLayerAboveViewports = true;
 	}
 
-	void OnMouseLeave(const FPointerEvent& MouseEvent)
+	void OnMouseLeave(const FPointerEvent& MouseEvent) override
 	{
 		SCompoundWidget::OnMouseLeave(MouseEvent);
 		ParentNode->bLayerAboveViewports = false;
@@ -211,7 +211,7 @@ public:
 		ParentNode->bLayerAboveViewports = true;
 	}
 
-	void OnMouseLeave(const FPointerEvent& MouseEvent)
+	void OnMouseLeave(const FPointerEvent& MouseEvent) override
 	{
 		SCompoundWidget::OnMouseLeave(MouseEvent);
 		ParentNode->bLayerAboveViewports = false;

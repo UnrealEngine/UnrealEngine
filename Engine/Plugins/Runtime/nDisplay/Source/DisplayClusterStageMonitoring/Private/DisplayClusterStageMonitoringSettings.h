@@ -19,7 +19,7 @@ public:
 	UDisplayClusterStageMonitoringSettings();
 
 	//~ Begin UDevelopperSettings interface
-	virtual FName GetCategoryName() const;
+	virtual FName GetCategoryName() const override;
 #if WITH_EDITOR
 	virtual FText GetSectionText() const override;
 #endif

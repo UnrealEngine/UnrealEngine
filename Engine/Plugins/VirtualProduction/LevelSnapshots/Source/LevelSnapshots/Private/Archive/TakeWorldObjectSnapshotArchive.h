@@ -28,7 +28,7 @@ namespace UE::LevelSnapshots::Private
 	protected:
 	
 		//~ Begin FSnapshotArchive Interface
-		virtual UObject* ResolveObjectDependency(int32 ObjectIndex, UObject* CurrentValue) const { checkNoEntry(); return nullptr; }
+		virtual UObject* ResolveObjectDependency(int32 ObjectIndex, UObject* CurrentValue) const override { checkNoEntry(); return nullptr; }
 		//~ End FSnapshotArchive Interface
 
 	private:

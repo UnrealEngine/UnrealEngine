@@ -36,7 +36,7 @@ public:
 	UE_API virtual void SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) override;
 	virtual UMovieSceneSection* GetMovieSceneSection() const override { return Cast<UMovieSceneSection>(MovieSceneSection.Get()); }
 	UE_API virtual void StopRecordingImpl() override;
-	virtual void SetSavedRecordingDirectory(const FString& InDirectory)
+	virtual void SetSavedRecordingDirectory(const FString& InDirectory) override
 	{
 		Directory = InDirectory;
 	}

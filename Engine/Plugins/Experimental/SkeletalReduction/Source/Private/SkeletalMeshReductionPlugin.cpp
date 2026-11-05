@@ -46,27 +46,27 @@ public:
 	/**
 	*	Returns true if mesh reduction is supported
 	*/
-	virtual bool IsSupported() const { return true; }
+	virtual bool IsSupported() const override { return true; }
 
 	/**
 	*	Returns true if mesh reduction is active. Active mean there will be a reduction of the vertices or triangle number
 	*/
-	virtual bool IsReductionActive(const struct FMeshReductionSettings &ReductionSettings) const
+	virtual bool IsReductionActive(const struct FMeshReductionSettings &ReductionSettings) const override
 	{
 		return false;
 	}
 
-	virtual bool IsReductionActive(const struct FMeshReductionSettings& ReductionSettings, uint32 NumVertices, uint32 NumTriangles) const
+	virtual bool IsReductionActive(const struct FMeshReductionSettings& ReductionSettings, uint32 NumVertices, uint32 NumTriangles) const override
 	{
 		return false;
 	}
 
-	virtual bool IsReductionActive(const FSkeletalMeshOptimizationSettings &ReductionSettings) const
+	virtual bool IsReductionActive(const FSkeletalMeshOptimizationSettings &ReductionSettings) const override
 	{
 		return IsReductionActive(ReductionSettings, 0, 0);
 	}
 
-	virtual bool IsReductionActive(const struct FSkeletalMeshOptimizationSettings &ReductionSettings, uint32 NumVertices, uint32 NumTriangles) const
+	virtual bool IsReductionActive(const struct FSkeletalMeshOptimizationSettings &ReductionSettings, uint32 NumVertices, uint32 NumTriangles) const override
 	{
 		float Threshold_One = (1.0f - KINDA_SMALL_NUMBER);
 		float Threshold_Zero = (0.0f + KINDA_SMALL_NUMBER);

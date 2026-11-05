@@ -26,7 +26,7 @@ public:
 
 public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
-	virtual void OnWorldEndPlay(UWorld& InWorld);
+	virtual void OnWorldEndPlay(UWorld& InWorld) override;
 
 public:
 	//~FTickableGameObject implementation Begin

@@ -68,7 +68,7 @@ public:
 		TestObj->AddErrorIfFalse(PanelWidget->HasFocusedDescendants(), FString::Printf(TEXT("In %s: The immediate parent of the widget does not detect that its descendant has focus because it detects no user that is focusing on it."), GetGeneratedTypeName<T>()));
 	}
 
-	virtual void TearDown(FAutomationTestBase* TestObj)
+	virtual void TearDown(FAutomationTestBase* TestObj) override
 	{
 		FSlateApplication::Get().RequestDestroyWindow(GetMainWindow());
 	}

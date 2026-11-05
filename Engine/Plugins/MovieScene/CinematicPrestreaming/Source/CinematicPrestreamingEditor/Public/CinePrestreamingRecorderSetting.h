@@ -50,7 +50,7 @@ protected:
 	bool IsValidOnPrimary() const override { return true; }
 #if WITH_EDITOR
 	FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "CinePrestreamingSettingDisplayName", "Prestreaming Recorder"); }
-	FText GetFooterText(UMoviePipelineExecutorJob* InJob) const;
+	FText GetFooterText(UMoviePipelineExecutorJob* InJob) const override;
 
 #endif
 	void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;

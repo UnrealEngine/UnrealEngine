@@ -77,11 +77,11 @@ protected:
 	void OnNodePostEvaluate(const FTG_EvaluationContext* InContext);
 	void OnPinSelectionChanged(UEdGraphPin* Pin);
 
-	FSlateColor GetNodeTitleColor() const;
-	const FSlateBrush* GetNodeBodyBrush() const;
+	FSlateColor GetNodeTitleColor() const override;
+	const FSlateBrush* GetNodeBodyBrush() const override;
 	TSharedRef<SWidget> CreateTitleDetailsWidget();
 	virtual EVisibility IsTitleDetailVisible() const;
-	virtual bool UseLowDetailNodeTitles() const;
+	virtual bool UseLowDetailNodeTitles() const override;
 	virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle) override;
 
 private:

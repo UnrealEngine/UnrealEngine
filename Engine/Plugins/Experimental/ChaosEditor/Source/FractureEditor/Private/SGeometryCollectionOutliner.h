@@ -151,7 +151,7 @@ public:
 	virtual ~FGeometryCollectionTreeItemComponent() = default;
 
 	/** FGeometryCollectionTreeItem interface */
-	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);
+	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) override;
 	virtual void GetChildren(FGeometryCollectionTreeItemList& OutChildren) override;
 	virtual UGeometryCollectionComponent* GetComponent() const override { return Component.Get(); }
 
@@ -214,7 +214,7 @@ public:
 	{}
 
 	/** FGeometryCollectionTreeItem interface */
-	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);
+	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) override;
 	TSharedRef<SWidget> MakeBoneIndexColumnWidget() const;
 	TSharedRef<SWidget> MakeBoneNameColumnWidget() const;
 	TSharedRef<SWidget> MakeRelativeSizeColumnWidget() const;
@@ -234,7 +234,7 @@ public:
 	virtual void GetChildren(FGeometryCollectionTreeItemList& OutChildren) override;
 	bool IsValidBone() const;
 	virtual int32 GetBoneIndex() const override { return BoneIndex; }
-	virtual UGeometryCollectionComponent* GetComponent() const { return ParentComponentItem->GetComponent(); }
+	virtual UGeometryCollectionComponent* GetComponent() const override { return ParentComponentItem->GetComponent(); }
 	bool HasChildren() const;
 	
 protected:

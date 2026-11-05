@@ -63,7 +63,7 @@ public:
 	virtual bool IsSpatializationEffectInitialized() const override { return bIsInitialized; };
 	virtual void OnInitSource(const uint32 SourceId, const FName& AudioComponentUserId, USpatializationPluginSourceSettingsBase* InSettings) override;
 	virtual void OnReleaseSource(const uint32 SourceId) override;
-	virtual void ProcessAudio(const FAudioPluginSourceInputData& InputData, FAudioPluginSourceOutputData& OutputData);
+	virtual void ProcessAudio(const FAudioPluginSourceInputData& InputData, FAudioPluginSourceOutputData& OutputData) override;
 	/** End of IAudioSpatialization interface */
 
 	/** Begin FRunnable */

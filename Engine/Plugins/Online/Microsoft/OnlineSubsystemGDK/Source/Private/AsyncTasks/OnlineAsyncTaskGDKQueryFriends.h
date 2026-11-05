@@ -111,7 +111,7 @@ public:
 	virtual void Initialize() override;
 	virtual void ProcessResults() override;
 
-	virtual void Finalize();
+	virtual void Finalize() override;
 
 protected:
 	const TArray<uint64> XUIDs;
@@ -138,7 +138,7 @@ public:
 	virtual void Initialize() override;
 	virtual void ProcessResults() override;
 
-	virtual void Finalize();
+	virtual void Finalize() override;
 
 protected:
 	const TArray<uint64> XUIDs;
@@ -168,7 +168,7 @@ public:
 	virtual void Initialize() override;
 	virtual void ProcessResults() override;
 
-	virtual void Finalize();
+	virtual void Finalize() override;
 
 private:
 	/** Maximum amount of user's to request stats from at a time */
@@ -213,7 +213,7 @@ public:
 	virtual void Initialize() override;
 	virtual void ProcessResults() override;
 
-	virtual void Finalize();
+	virtual void Finalize() override;
 
 protected:
 	const TArray<uint64> XUIDs;

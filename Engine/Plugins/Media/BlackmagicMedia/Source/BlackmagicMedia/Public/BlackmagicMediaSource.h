@@ -110,7 +110,7 @@ public:
 
 public:
 	//~ UTimeSynchronizableMediaSource Interface
-	virtual bool SupportsFormatAutoDetection() const { return true; }
+	virtual bool SupportsFormatAutoDetection() const override { return true; }
 
 	//~ IMediaOptions interface
 

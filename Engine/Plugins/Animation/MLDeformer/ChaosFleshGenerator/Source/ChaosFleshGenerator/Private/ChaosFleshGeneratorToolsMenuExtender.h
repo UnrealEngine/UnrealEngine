@@ -25,7 +25,7 @@ namespace UE::Chaos::FleshGenerator
 		using FMLDeformerEditorToolkit = UE::MLDeformer::FMLDeformerEditorToolkit;
 		~FChaosFleshGeneratorToolsMenuExtender() override = default;
 		virtual FMenuEntryParams GetMenuEntry(FMLDeformerEditorToolkit& Toolkit) const override;
-		virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const;
+		virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const override;
 	};
 
 	TUniquePtr<FChaosFleshGeneratorToolsMenuExtender> CreateToolsMenuExtender();

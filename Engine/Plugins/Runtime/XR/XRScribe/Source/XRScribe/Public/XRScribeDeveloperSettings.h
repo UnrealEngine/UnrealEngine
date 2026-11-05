@@ -45,5 +45,5 @@ public:
 	// other run modes (e.g. replay)
 
 public:
-	virtual FName GetCategoryName() const;
+	virtual FName GetCategoryName() const override;
 };

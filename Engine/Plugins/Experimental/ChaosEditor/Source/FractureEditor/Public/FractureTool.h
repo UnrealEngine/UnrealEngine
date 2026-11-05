@@ -151,7 +151,7 @@ public:
 	UFractureModalTool(const FObjectInitializer& ObjInit) : Super(ObjInit) {}
 
 	virtual TArray<UObject*> GetSettingsObjects() const { return TArray<UObject*>(); }
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) {}
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override {}
 
 	/** This is the Text that will appear on the button to execute the fracture **/
 	virtual FText GetApplyText() const { return FText(); }

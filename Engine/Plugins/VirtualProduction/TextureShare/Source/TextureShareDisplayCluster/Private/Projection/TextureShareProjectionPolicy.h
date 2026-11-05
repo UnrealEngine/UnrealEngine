@@ -17,7 +17,7 @@ public:
 	virtual ~FTextureShareProjectionPolicy();
 
 public:
-	virtual const FString& GetType() const;
+	virtual const FString& GetType() const override;
 
 	virtual bool HandleStartScene(class IDisplayClusterViewport* InViewport) override;
 	virtual void HandleEndScene(class IDisplayClusterViewport* InViewport) override;

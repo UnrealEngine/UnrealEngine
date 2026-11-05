@@ -32,7 +32,7 @@ public:
 	/**
 	 *
 	 */
-	virtual bool IsHMDConnected()
+	virtual bool IsHMDConnected() override
 	{
 		// @todo arcore do we have an API for querying this?
 		return true;

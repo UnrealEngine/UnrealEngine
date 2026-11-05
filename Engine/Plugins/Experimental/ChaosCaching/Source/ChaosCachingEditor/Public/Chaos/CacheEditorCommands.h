@@ -16,7 +16,7 @@ public:
 
 	virtual ~FCachingEditorCommands() = default;
 
-	CHAOSCACHINGEDITOR_API virtual void RegisterCommands();
+	CHAOSCACHINGEDITOR_API virtual void RegisterCommands() override;
 
 	TSharedPtr<FUICommandInfo> CreateCacheManager;
 };

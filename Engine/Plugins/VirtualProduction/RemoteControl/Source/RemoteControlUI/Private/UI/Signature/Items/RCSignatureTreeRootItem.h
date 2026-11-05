@@ -30,7 +30,7 @@ public:
 protected:
 	//~ Begin FRCSignatureTreeItemBase
 	virtual void BuildPathSegment(FStringBuilderBase& InBuilder) const override {}
-	virtual ERCSignatureTreeItemType GetItemType() const { return StaticItemType; }
+	virtual ERCSignatureTreeItemType GetItemType() const override { return StaticItemType; }
 	virtual void GenerateChildren(TArray<TSharedPtr<FRCSignatureTreeItemBase>>& OutChildren) const override;
 	virtual void PostChildrenRebuild() override;
 	//~ End FRCSignatureTreeItemBase

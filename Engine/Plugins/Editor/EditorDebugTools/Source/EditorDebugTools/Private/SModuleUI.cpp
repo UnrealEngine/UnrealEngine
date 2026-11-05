@@ -98,7 +98,7 @@ TSharedRef<ITableRow> SModuleUI::OnGenerateWidgetForModuleListView(TSharedPtr< F
 			SMultiColumnTableRow< TSharedPtr< FModuleListItem > >::Construct( FSuperRowType::FArguments(), InOwnerTable );			
 		}
 
-		TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName )
+		TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override
 		{
 			if ( ColumnName == "ModuleName" )
 			{

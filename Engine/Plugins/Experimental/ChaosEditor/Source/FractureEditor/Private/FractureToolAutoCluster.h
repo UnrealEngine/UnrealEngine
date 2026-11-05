@@ -126,7 +126,7 @@ public:
 	virtual FText GetApplyText() const override; 
 	virtual FSlateIcon GetToolIcon() const override;
 	virtual TArray<UObject*> GetSettingsObjects() const override;
-	virtual void RegisterUICommand( FFractureEditorCommands* BindingContext );
+	virtual void RegisterUICommand( FFractureEditorCommands* BindingContext ) override;
 	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 	void DrawBox(FPrimitiveDrawInterface* PDI, FVector Center, float SideLength);
 

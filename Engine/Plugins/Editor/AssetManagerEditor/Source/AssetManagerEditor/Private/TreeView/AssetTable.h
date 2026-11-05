@@ -280,7 +280,7 @@ public:
 	FAssetTable();
 	virtual ~FAssetTable();
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 	TArray<FAssetTableRow>& GetAssets() { return Assets; }
 	const TArray<FAssetTableRow>& GetAssets() const { return Assets; }

@@ -25,7 +25,7 @@ struct HPhysicsControlAssetEditorEdBoneProxy : public HHitProxy
 		, PrimType(InPrimType)
 		, PrimIndex(InPrimIndex) {}
 
-	virtual EMouseCursor::Type GetMouseCursor()
+	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
 	}

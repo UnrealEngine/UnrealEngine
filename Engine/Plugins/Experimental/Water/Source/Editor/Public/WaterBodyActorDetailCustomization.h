@@ -14,7 +14,7 @@ public:
 		return MakeShared<FWaterBodyActorDetailCustomization>();
 	}
 
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 	{
 		DetailBuilder.EditCategory(TEXT("Water"), FText::GetEmpty(), ECategoryPriority::TypeSpecific);
 		DetailBuilder.EditCategory(TEXT("Terrain"), FText::GetEmpty(), ECategoryPriority::TypeSpecific);

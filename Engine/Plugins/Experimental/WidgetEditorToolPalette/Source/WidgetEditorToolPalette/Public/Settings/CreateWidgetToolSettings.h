@@ -69,9 +69,9 @@ class WIDGETEDITORTOOLPALETTE_API UCreateWidgetToolSettings : public UDeveloperS
 
 public:
 
-	virtual FName GetContainerName() const { return FName("Editor"); }
-	virtual FName GetCategoryName() const { return FName("Plugins"); }
-	virtual FName GetSectionName() const { return FName("CreateWidgetHotkeys"); }
+	virtual FName GetContainerName() const override { return FName("Editor"); }
+	virtual FName GetCategoryName() const override { return FName("Plugins"); }
+	virtual FName GetSectionName() const override { return FName("CreateWidgetHotkeys"); }
 
 
 public:

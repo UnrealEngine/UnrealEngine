@@ -163,7 +163,7 @@ private:
 
 public:
 	UE_DEPRECATED(5.3, "Since a pixel mapping asset doesn't have a clear world context, GetWorld() is no longer supported.")
-	UWorld* GetWorld() const;
+	UWorld* GetWorld() const override;
 
 	UE_DEPRECATED(5.3, "Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

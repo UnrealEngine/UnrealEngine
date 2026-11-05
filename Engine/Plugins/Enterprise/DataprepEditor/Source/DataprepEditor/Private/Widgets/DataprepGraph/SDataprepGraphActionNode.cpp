@@ -81,7 +81,7 @@ public:
 		return ParentNodePtr.IsValid() ? ParentNodePtr.Pin()->IsNameReadOnly() : true;
 	}
 
-	const FSlateBrush* GetShadowBrush(bool bSelected) const
+	const FSlateBrush* GetShadowBrush(bool bSelected) const override
 	{
 		return  FAppStyle::GetNoBrush();
 	}

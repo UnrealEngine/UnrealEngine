@@ -83,7 +83,7 @@ struct FTakeRecorderSourceTreeItem : ITakeRecorderSourceTreeItem
 		}
 	}
 
-	virtual TSharedPtr<FTakeRecorderSourceTreeItem> AsSource()
+	virtual TSharedPtr<FTakeRecorderSourceTreeItem> AsSource() override
 	{
 		return SharedThis(this);
 	}
@@ -397,7 +397,7 @@ struct FTakeRecorderSourceCategory : ITakeRecorderSourceTreeItem
 		}
 	}
 
-	virtual TSharedPtr<FTakeRecorderSourceCategory> AsCategory()
+	virtual TSharedPtr<FTakeRecorderSourceCategory> AsCategory() override
 	{
 		return SharedThis(this);
 	}

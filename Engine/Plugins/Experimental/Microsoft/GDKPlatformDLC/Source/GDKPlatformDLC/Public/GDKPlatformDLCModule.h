@@ -20,6 +20,6 @@ public:
 	}
 
 	// get the platform DLC for this factory
-	virtual TSharedPtr<IPlatformDLC> GetPlatformDLC() = 0;
+	virtual TSharedPtr<IPlatformDLC> GetPlatformDLC() override = 0;
 };
 

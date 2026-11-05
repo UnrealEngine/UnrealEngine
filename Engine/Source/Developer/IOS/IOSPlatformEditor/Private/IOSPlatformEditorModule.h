@@ -14,8 +14,8 @@ class FIOSPlatformEditorModule : public IModuleInterface
 {
 	// IModuleInterface interface
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	virtual void HandleSelectIOSSection();
 

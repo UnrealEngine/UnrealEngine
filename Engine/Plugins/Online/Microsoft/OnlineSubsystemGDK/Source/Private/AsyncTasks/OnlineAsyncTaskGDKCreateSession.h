@@ -50,7 +50,7 @@ public:
 			FOnGDKCreateSessionComplete InTaskCompletionDelegate);
 
 	// FOnlineAsyncItem
-	virtual void Initialize();
+	virtual void Initialize() override;
 	virtual FString ToString() const override { return FString::Printf(TEXT("FOnlineAsyncTaskGDKCreateSession SessionName: %s bWasSuccessful: %d"), *SessionName.ToString(), bWasSuccessful.operator bool()); }
 	virtual void Finalize() override;
 	virtual void ProcessWriteSessionResult() override;

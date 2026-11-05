@@ -245,7 +245,7 @@ public:
 protected:
 	UE_API virtual void Setup() override;
 	
-	UE_API virtual void SetAdditionalPaintParameters(FMeshPaintParameters& InPaintParameters);
+	UE_API virtual void SetAdditionalPaintParameters(FMeshPaintParameters& InPaintParameters) override;
 
 private:
 	UPROPERTY(Transient)

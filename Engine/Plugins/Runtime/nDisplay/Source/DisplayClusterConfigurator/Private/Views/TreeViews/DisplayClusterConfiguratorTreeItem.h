@@ -55,14 +55,14 @@ public:
 	virtual void DeleteItem() const override { }
 	bool CanDuplicateItem() const override;
 	virtual bool CanHideItem() const override { return false; }
-	virtual void SetItemHidden(bool bIsHidden) { }
+	virtual void SetItemHidden(bool bIsHidden) override { }
 
 	virtual void OnItemDoubleClicked() override {}
 	virtual void OnMouseEnter() override {}
 	virtual void OnMouseLeave() override {}
 	virtual bool IsHovered() const override { return false; }
 	virtual bool IsChildOfRecursive(const TSharedRef<IDisplayClusterConfiguratorTreeItem>& InParentTreeItem) const override;
-	virtual bool IsRoot() const { return bRoot; }
+	virtual bool IsRoot() const override { return bRoot; }
 	virtual FReply HandleDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { return FReply::Unhandled(); }
 	virtual void HandleDragEnter(const FDragDropEvent& DragDropEvent) override {}
 	virtual void HandleDragLeave(const FDragDropEvent& DragDropEvent) override {}
@@ -72,7 +72,7 @@ public:
 	virtual TSharedPtr<IDisplayClusterConfiguratorTreeItem> GetParent() const override { return Parent.Pin(); }
 	virtual void SetParent(TSharedPtr<IDisplayClusterConfiguratorTreeItem> InParent) override { Parent = InParent; }
 	virtual TArray<TSharedPtr<IDisplayClusterConfiguratorTreeItem>>& GetChildren() override { return Children; }
-	virtual const TArray<TSharedPtr<IDisplayClusterConfiguratorTreeItem>>& GetChildrenConst() const { return Children; }
+	virtual const TArray<TSharedPtr<IDisplayClusterConfiguratorTreeItem>>& GetChildrenConst() const override { return Children; }
 	virtual TArray<TSharedPtr<IDisplayClusterConfiguratorTreeItem>>& GetFilteredChildren() override { return FilteredChildren; }
 	virtual TSharedRef<IDisplayClusterConfiguratorViewTree> GetConfiguratorTree() const override { return ViewTreePtr.Pin().ToSharedRef(); }
 	virtual EDisplayClusterConfiguratorTreeFilterResult ApplyFilter(const TSharedPtr<FTextFilterExpressionEvaluator>& TextFilter) override;

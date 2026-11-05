@@ -35,7 +35,7 @@ public:
 		return {};
 	}
 
-	virtual TSet<FName> GetColumnsToExclude() const
+	virtual TSet<FName> GetColumnsToExclude() const override
 	{
 		return {};
 	}

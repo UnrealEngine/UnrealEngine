@@ -55,7 +55,7 @@ public:
 	virtual void OnRenameNode(const FString& NewName) override;
 	void GetNodeContextMenuActions(UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	FLinearColor GetNodeTitleColor() const override;
-	FLinearColor GetNodeBodyTintColor() const;
+	FLinearColor GetNodeBodyTintColor() const override;
 	void AllocateDefaultPins() override;
 	FName GetPinCategory(UTG_Pin* Pin, TWeakObjectPtr<UObject>& PinSubCategoryObject);
 	bool CanUserDeleteNode() const override;

@@ -67,7 +67,7 @@ private:
 	void UpdateErrors();
 	void CalculateErrors(int32 InFrameIndex, bool bInUpdateUI = true);
 
-	void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	void OnScrubberValueChanged(float InValue);
 

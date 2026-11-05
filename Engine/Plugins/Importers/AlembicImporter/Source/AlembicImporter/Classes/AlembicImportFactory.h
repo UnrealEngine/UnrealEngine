@@ -32,7 +32,7 @@ class UAlembicImportFactory : public UFactory, public FReimportHandler
 	bool bShowOption;
 
 	//~ Begin UObject Interface
-	UE_API void PostInitProperties();
+	UE_API void PostInitProperties() override;
 	//~ End UObject Interface
 
 	//~ Begin UFactory Interface

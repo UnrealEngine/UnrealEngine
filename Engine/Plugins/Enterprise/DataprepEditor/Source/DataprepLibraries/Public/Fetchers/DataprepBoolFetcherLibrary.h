@@ -21,8 +21,8 @@ public:
 
 	//~ UDataprepFetcher interface
 	virtual bool IsThreadSafe() const final;
-	virtual FText GetAdditionalKeyword_Implementation() const;
-	virtual FText GetNodeDisplayFetcherName_Implementation() const;
+	virtual FText GetAdditionalKeyword_Implementation() const override;
+	virtual FText GetNodeDisplayFetcherName_Implementation() const override;
 	//~ End of UDataprepFetcher interface
 
 	// The key for the for the string

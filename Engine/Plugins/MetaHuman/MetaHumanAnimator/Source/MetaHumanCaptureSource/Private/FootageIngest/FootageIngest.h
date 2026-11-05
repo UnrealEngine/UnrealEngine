@@ -28,8 +28,8 @@ public:
 	virtual bool IsProcessing() const override;
 	virtual void CancelProcessing(const TArray<TakeId>& InIdList) override;
 	virtual bool IsCancelling() const override;
-	virtual float GetTaskProgress(TakeId InId) const;
-	virtual FText GetTaskName(TakeId InId) const;
+	virtual float GetTaskProgress(TakeId InId) const override;
+	virtual FText GetTaskName(TakeId InId) const override;
 	virtual void SetTargetPath(const FString& InTargetIngestDirectory, const FString& InTargetPackagePath) override;
 
 	//~ FTSTickerObjectBase interface

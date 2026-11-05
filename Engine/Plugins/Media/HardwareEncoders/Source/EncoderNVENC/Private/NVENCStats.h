@@ -23,7 +23,7 @@ class FNVENCStats : FTickableGameObject
 	        return Stats;
         }
 
-        void Tick(float DeltaTime)
+        void Tick(float DeltaTime) override
         {
             if (!GEngine)
             {
@@ -46,7 +46,7 @@ class FNVENCStats : FTickableGameObject
             EmitStat(++Id, "------------ NVENC Stats ------------");
         }
 
-        FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FNVENCStats, STATGROUP_Tickables); }
+        FORCEINLINE TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FNVENCStats, STATGROUP_Tickables); }
 
         void SetOutputToScreen(bool bInOutputToScreen)
         {

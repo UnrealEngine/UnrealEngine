@@ -17,8 +17,8 @@ public:
 	FDMXFixtureTypeFunctionsEditorFunctionItem(const TSharedRef<FDMXEditor>& InDMXEditor, TWeakObjectPtr<UDMXEntityFixtureType> InFixtureType, int32 InModeIndex, int32 InFunctionIndex);
 
 	//~ Begin FDMXFixtureTypeFunctionsEditorFunctionItemBase interface
-	virtual EItemType GetType() const { return EItemType::Function; }
-	virtual FText GetDisplayName() const;
+	virtual EItemType GetType() const override { return EItemType::Function; }
+	virtual FText GetDisplayName() const override;
 	//~ End FDMXFixtureTypeFunctionsEditorFunctionItemBase interface
 
 	/** Returns the Index of the Function in the Functions array */

@@ -443,7 +443,7 @@ void UWorldPartitionConvertCommandlet::FixupSoftObjectPaths(UPackage* OuterPacka
 			this->SetIsSaving(true);
 		}
 
-		FArchive& operator<<(FSoftObjectPath& Value)
+		FArchive& operator<<(FSoftObjectPath& Value) override
 		{
 			if (Value.IsNull())
 			{

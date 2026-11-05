@@ -6,14 +6,14 @@
 
 class FPluginToolsetModule : public IModuleInterface
 {
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
 		// we call this function before unloading the module.
 		UToolsetRegistry::UnregisterToolsetClass(UPluginToolset::StaticClass());
 	}
 
-	void StartupModule()
+	void StartupModule() override
 	{
 		// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 		UToolsetRegistry::RegisterToolsetClass(UPluginToolset::StaticClass());

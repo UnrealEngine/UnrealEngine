@@ -23,7 +23,7 @@ public:
 		: FileWildcard(InFileWildcard)
 		, FoundFiles(InFoundFiles)
 	{}
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 	{
 		if (bIsDirectory == false)
 		{
@@ -184,7 +184,7 @@ public:
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FChunkSetupTask, STATGROUP_ThreadPoolAsyncTasks);
 	}
 
-	uint32 Run()
+	uint32 Run() override
 	{
 		DoWork();
 		return 0;
@@ -337,7 +337,7 @@ public:
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FChunkMountTask, STATGROUP_ThreadPoolAsyncTasks);
 	}
 
-	uint32 Run()
+	uint32 Run() override
 	{
 		DoWork();
 		return 0;

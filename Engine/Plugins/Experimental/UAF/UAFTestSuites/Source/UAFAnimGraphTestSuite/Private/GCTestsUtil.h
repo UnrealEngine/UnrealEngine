@@ -38,7 +38,7 @@ struct FRigUnit_AnimSequenceTest : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 	
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (Output))
 	TObjectPtr<UAnimSequence> AnimSequence;

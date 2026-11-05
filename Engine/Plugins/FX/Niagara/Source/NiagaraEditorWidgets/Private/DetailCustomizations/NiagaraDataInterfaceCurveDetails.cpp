@@ -193,13 +193,13 @@ private:
 		{
 		}
 
-		virtual void GetInputBounds(double& OutMin, double& OutMax) const
+		virtual void GetInputBounds(double& OutMin, double& OutMax) const override
 		{
 			OutMin = StackCurveEditorOptions->GetViewMinInput();
 			OutMax = StackCurveEditorOptions->GetViewMaxInput();
 		}
 
-		virtual void SetInputBounds(double InMin, double InMax)
+		virtual void SetInputBounds(double InMin, double InMax) override
 		{
 			StackCurveEditorOptions->SetInputViewRange((float)InMin, (float)InMax);
 		}

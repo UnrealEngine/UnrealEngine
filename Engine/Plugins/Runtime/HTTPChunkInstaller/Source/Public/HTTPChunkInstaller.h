@@ -51,7 +51,7 @@ public:
 	
 	virtual bool PrioritizeChunk( uint32 ChunkID, EChunkPriority::Type Priority ) override;
 
-	virtual bool DebugStartNextChunk()
+	virtual bool DebugStartNextChunk() override
 	{
 		/** Unless paused we are always installing! */
 		InstallerState = ChunkInstallState::ReadTitleFiles;

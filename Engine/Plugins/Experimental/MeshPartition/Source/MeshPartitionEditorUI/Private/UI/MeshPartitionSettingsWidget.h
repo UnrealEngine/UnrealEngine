@@ -56,7 +56,7 @@ public:
 	  * @warning Please consider listening to OnModified instead of overriding this function
 	  * @warning this function is currently only called in Editor (not at runtime)
 	  */
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 protected:

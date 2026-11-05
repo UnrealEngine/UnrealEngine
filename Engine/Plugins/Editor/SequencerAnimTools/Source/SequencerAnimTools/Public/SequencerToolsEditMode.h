@@ -18,8 +18,8 @@ public:
 	virtual ~USequencerToolsEditMode();
 
 	// UEdMode interface
-	virtual void Enter();
-	virtual void Exit();
+	virtual void Enter() override;
+	virtual void Exit() override;
 
 	// UBaseLegacyWidgetEdMode interface
 	

@@ -69,9 +69,9 @@ class SSelectionSets : public FControlRigBaseDockableView, public SCompoundWidge
 	~SSelectionSets();
 
 	/** FSelfRegisteringEditorUndoClient interface */
-	virtual void PostUndo( bool bSuccess );
-	virtual void PostRedo( bool bSuccess );
-	virtual bool MatchesContext( const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts ) const;	
+	virtual void PostUndo( bool bSuccess ) override;
+	virtual void PostRedo( bool bSuccess ) override;
+	virtual bool MatchesContext( const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts ) const override;	
 	/** END FSelfRegisteringEditorUndoClient interface */
 
 	void Construct(const FArguments& InArgs, FControlRigEditMode& InEditMode);

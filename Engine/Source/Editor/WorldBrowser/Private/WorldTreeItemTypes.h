@@ -175,9 +175,9 @@ namespace WorldHierarchy
 		virtual void OnLockAllButSelected() override;
 		virtual void OnSave() override;
 		virtual const FSlateBrush* GetHierarchyItemBrush() const override;
-		virtual float GetHierarchyItemBrushWidth() const { return 16.0f; }
+		virtual float GetHierarchyItemBrushWidth() const override { return 16.0f; }
 
-		virtual bool CanChangeParents() const { return true; }
+		virtual bool CanChangeParents() const override { return true; }
 		virtual void GenerateContextMenu(UToolMenu* Menu, const SWorldHierarchyImpl& Hierarchy) override;
 
 		/** Sets the new path of the folder. This includes the leaf name. This will not rename any children in this folder */

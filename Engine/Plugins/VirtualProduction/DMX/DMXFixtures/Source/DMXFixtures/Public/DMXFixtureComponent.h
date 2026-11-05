@@ -93,7 +93,7 @@ public:
 
 	/** Called to initialize the component in blueprints */
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category = "DMX")
-	void InitializeComponent();
+	void InitializeComponent() override;
 
 	/** Should be implemented to let other objects (e.g. datasmith) know which attributes the component can handle */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "DMX")

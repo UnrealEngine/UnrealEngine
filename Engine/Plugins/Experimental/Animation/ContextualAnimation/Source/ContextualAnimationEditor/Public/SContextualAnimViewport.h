@@ -45,7 +45,7 @@ protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual const FSlateBrush* OnGetViewportBorderBrush() const override;
-	virtual FSlateColor OnGetViewportBorderColorAndOpacity() const;
+	virtual FSlateColor OnGetViewportBorderColorAndOpacity() const override;
 	// ~End of SEditorViewport interface
 
 	/** The viewport toolbar */

@@ -14,7 +14,7 @@
 
 struct FMovieSceneSequenceEditor_DaySequence : FMovieSceneSequenceEditor
 {
-	virtual bool CanCreateEvents(UMovieSceneSequence* InSequence) const
+	virtual bool CanCreateEvents(UMovieSceneSequence* InSequence) const override
 	{
 		return true;
 	}

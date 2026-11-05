@@ -17,7 +17,7 @@ public:
 	UGroomBindingFactory();
 
 	//~ Begin UFactory Interface
-	virtual bool ShouldShowInNewMenu() const { return false;  } // Not shown in the Menu, only exposed for code/python access.
+	virtual bool ShouldShowInNewMenu() const override { return false;  } // Not shown in the Menu, only exposed for code/python access.
 	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	//~ End UFactory Interface
 };

@@ -30,7 +30,7 @@ public:
 protected:
 #if WITH_EDITOR
 #endif // WITH_EDITOR
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const { return false; }
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override { return false; }
 };
 
 /**

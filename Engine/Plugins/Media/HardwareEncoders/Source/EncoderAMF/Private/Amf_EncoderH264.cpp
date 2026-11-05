@@ -778,7 +778,7 @@ namespace AVEncoder
 		virtual ~FSampleObserver() {}
 
 	protected:
-		virtual void AMF_STD_CALL OnSurfaceDataRelease(AMFSurface *pSurface)
+		virtual void AMF_STD_CALL OnSurfaceDataRelease(AMFSurface *pSurface) override
 		{
 			SourceFrame->Release();
 			delete this;

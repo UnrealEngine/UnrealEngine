@@ -47,7 +47,7 @@ public:
 	virtual void SetSize(const FVector2D& NewSize) override;
 	virtual void SetRotation(double NewRotation) override;
 #if WITH_EDITOR
-	virtual bool IsExposedToTemplate() { return true; }
+	virtual bool IsExposedToTemplate() override { return true; }
 	virtual const FText GetPaletteCategory() override;
 #endif
 	//~ End UDMXPixelMappingOutputComponent implementation

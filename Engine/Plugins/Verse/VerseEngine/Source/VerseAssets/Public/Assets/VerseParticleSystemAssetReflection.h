@@ -34,7 +34,7 @@ namespace verse::ParticleReflection
 		virtual uLang::CUTF8String GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const override;
 		virtual EMakeAssetType GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const override;
 
-		virtual bool IsVerseClassFinal() const { return false; }
+		virtual bool IsVerseClassFinal() const override { return false; }
 
 	private:
 		// Fallback when no VCE data is present: scan exposed user parameters into Output.ParametersFound.

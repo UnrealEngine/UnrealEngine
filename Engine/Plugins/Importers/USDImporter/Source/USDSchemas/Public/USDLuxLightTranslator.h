@@ -20,7 +20,7 @@ public:
 
 	UE_API virtual void CreateAssets() override;
 	UE_API virtual USceneComponent* CreateComponents() override;
-	UE_API virtual void UpdateComponents(USceneComponent* SceneComponent);
+	UE_API virtual void UpdateComponents(USceneComponent* SceneComponent) override;
 
 	UE_API virtual bool CollapsesChildren(ECollapsingType CollapsingType) const override;
 	UE_API virtual bool CanBeCollapsed(ECollapsingType CollapsingType) const override;

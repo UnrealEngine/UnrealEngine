@@ -54,7 +54,7 @@ public:
 protected:
 	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)override;
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	UE_API void OnStop(FMassCrowdObstacleFragment& OutObstacle, const float Radius);
 	UE_API void OnMove(FMassCrowdObstacleFragment& OutObstacle);

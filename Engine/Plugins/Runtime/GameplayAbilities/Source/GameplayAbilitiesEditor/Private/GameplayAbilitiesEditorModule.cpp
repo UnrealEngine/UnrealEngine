@@ -72,18 +72,18 @@ class FGameplayAbilitiesEditorModule : public IGameplayAbilitiesEditorModule
 		return GetGameplayCueNotifyClasses;
 	}
 
-	FGetGameplayCuePath& GetGameplayCueNotifyPathDelegate()
+	FGetGameplayCuePath& GetGameplayCueNotifyPathDelegate() override
 	{
 		return GetGameplayCueNotifyPath;
 	}
 
-	FGetGameplayCueInterfaceClasses& GetGameplayCueInterfaceClassesDelegate()
+	FGetGameplayCueInterfaceClasses& GetGameplayCueInterfaceClassesDelegate() override
 	{
 		return GetGameplayCueInterfaceClasses;
 
 	}
 
-	FGetGameplayCueEditorStrings& GetGameplayCueEditorStringsDelegate()
+	FGetGameplayCueEditorStrings& GetGameplayCueEditorStringsDelegate() override
 	{
 		return GetGameplayCueEditorStrings;
 	}

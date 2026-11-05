@@ -137,12 +137,12 @@ public:
 	/**
 	 * Returns if there's a content bundle in editing mode.
 	 */
-	bool IsEditingContentBundle() const;
+	bool IsEditingContentBundle() const override;
 
 	/**
 	 * Returns if the content bundle is in editing mode.
 	 */
-	bool IsEditingContentBundle(const FGuid& ContentBundleGuid) const;
+	bool IsEditingContentBundle(const FGuid& ContentBundleGuid) const override;
 
 	/**
 	 * Get the camera location & rotation from the active level viewport.

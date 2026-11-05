@@ -21,7 +21,7 @@ namespace UE::DatasmithImporter
 		virtual ~FDatasmithDirectLinkExternalSource();
 
 		// FExternalSource interface begin
-		virtual TSharedPtr<IDatasmithScene> GetDatasmithScene() const;
+		virtual TSharedPtr<IDatasmithScene> GetDatasmithScene() const override;
 		virtual FString GetFallbackFilepath() const override;
 		// FExternalSource interface end
 

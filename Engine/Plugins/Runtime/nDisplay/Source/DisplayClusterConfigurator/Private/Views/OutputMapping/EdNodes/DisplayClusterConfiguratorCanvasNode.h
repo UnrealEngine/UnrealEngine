@@ -22,7 +22,7 @@ public:
 
 	//~ Begin UDisplayClusterConfiguratorBaseNode Interface
 	virtual void TickPosition() override;
-	virtual bool IsNodeAutoPositioned() const { return true; }
+	virtual bool IsNodeAutoPositioned() const override { return true; }
 	virtual bool IsNodeAutosized() const override { return true; }
 	//~ End UDisplayClusterConfiguratorBaseNode Interface
 

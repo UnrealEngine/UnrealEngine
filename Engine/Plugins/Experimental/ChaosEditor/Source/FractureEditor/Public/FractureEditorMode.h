@@ -46,7 +46,7 @@ public:
 	// Helper for HandleClick, exposed to allow other code paths to handle clicks via the same code path
 	bool SelectFromClick(HHitProxy* HitProxy, bool bCtrlDown, bool bShiftDown);
 
-	virtual bool ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const;
+	virtual bool ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const override;
 	virtual bool GetPivotForOrbit(FVector& OutPivot) const override;
 	// End of UEdMode interface
 
@@ -151,9 +151,9 @@ class UFractureModeCustomizationSettings : public UDeveloperSettings
 public:
 	// UDeveloperSettings overrides
 
-	virtual FName GetContainerName() const { return FName("Editor"); }
-	virtual FName GetCategoryName() const { return FName("Plugins"); }
-	virtual FName GetSectionName() const { return FName("FractureEditor"); }
+	virtual FName GetContainerName() const override { return FName("Editor"); }
+	virtual FName GetCategoryName() const override { return FName("Plugins"); }
+	virtual FName GetSectionName() const override { return FName("FractureEditor"); }
 
 	virtual FText GetSectionText() const override
 	{

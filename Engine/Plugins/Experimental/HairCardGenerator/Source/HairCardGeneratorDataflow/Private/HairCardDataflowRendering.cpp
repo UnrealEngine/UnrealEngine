@@ -305,7 +305,7 @@ namespace UE::CardGen::Private
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(CardsClumps);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(UE::Dataflow::FDataflowConstruction3DViewMode);
 
-		virtual bool CanRender(const Dataflow::FRenderableTypeInstance& Instance) const
+		virtual bool CanRender(const Dataflow::FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 			return Collection.HasGroup(FGeometryCollection::GeometryGroup);
@@ -540,7 +540,7 @@ namespace UE::CardGen::Private
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(CardsGeometry);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(UE::Dataflow::FDataflowConstruction3DViewMode);
 
-		virtual bool CanRender(const Dataflow::FRenderableTypeInstance& Instance) const
+		virtual bool CanRender(const Dataflow::FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 			return Collection.HasGroup(FGeometryCollection::GeometryGroup);
@@ -590,7 +590,7 @@ namespace UE::CardGen::Private
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(CardsTexture);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(UE::Dataflow::FDataflowConstruction3DViewMode);
 
-		virtual bool CanRender(const Dataflow::FRenderableTypeInstance& Instance) const
+		virtual bool CanRender(const Dataflow::FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 			return Collection.HasGroup(FGeometryCollection::GeometryGroup);
@@ -674,7 +674,7 @@ namespace UE::CardGen::Private
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(CardsTexture);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(UE::Dataflow::FDataflowConstructionUVViewMode);
 
-		virtual bool CanRender(const Dataflow::FRenderableTypeInstance& Instance) const
+		virtual bool CanRender(const Dataflow::FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 			return Collection.HasGroup(FGeometryCollection::GeometryGroup);

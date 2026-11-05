@@ -339,7 +339,7 @@ namespace UE::ToolPresetEditor::Private
 			
 		}
 
-		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName)
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 		{
 			if (InColumnName == "Label")
 			{

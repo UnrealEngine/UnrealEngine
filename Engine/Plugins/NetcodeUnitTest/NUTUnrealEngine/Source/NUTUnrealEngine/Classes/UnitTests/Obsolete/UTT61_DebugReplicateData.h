@@ -53,9 +53,9 @@ private:
 public:
 	virtual void InitializeEnvironmentSettings() override;
 
-	virtual void NotifyAllowNetActor(UClass* ActorClass, bool bActorChannel, bool& bBlockActor);
+	virtual void NotifyAllowNetActor(UClass* ActorClass, bool bActorChannel, bool& bBlockActor) override;
 
-	virtual void NotifyNetActor(UActorChannel* ActorChannel, AActor* Actor);
+	virtual void NotifyNetActor(UActorChannel* ActorChannel, AActor* Actor) override;
 
 	virtual void ExecuteClientUnitTest() override;
 

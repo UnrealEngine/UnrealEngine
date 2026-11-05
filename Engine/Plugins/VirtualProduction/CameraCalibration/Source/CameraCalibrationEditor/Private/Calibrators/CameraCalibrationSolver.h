@@ -391,8 +391,8 @@ class FOptimizeNodalOffsetSolver : public cv::MinProblemSolver::Function
 public:
 
 	//~ Begin cv::MinProblemSolver::Function interface
-	int getDims() const;
-	double calc(const double* x) const;
+	int getDims() const override;
+	double calc(const double* x) const override;
 	//~ End cv::MinProblemSolver::Function interface
 
 public:

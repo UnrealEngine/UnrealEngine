@@ -24,7 +24,7 @@ struct HIKRetargetEditorBoneProxy : public HHitProxy
 		BoneIndex(InBoneIndex),
 		SourceOrTarget(InSourceOrTarget){}
 
-	virtual EMouseCursor::Type GetMouseCursor()
+	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
 	}

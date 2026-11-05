@@ -107,8 +107,8 @@ public:
 	TSharedPtr<FLightmapTileDenoiseGroup::FTextureData, ESPMode::ThreadSafe> TextureData;
 	EGPULightmassDenoiser Denoiser;
 
-	virtual void DoThreadedWork();
-	virtual void Abandon() {}
+	virtual void DoThreadedWork() override;
+	virtual void Abandon() override {}
 };
 
 class FLightmapRenderer : public IVirtualTextureFinalizer

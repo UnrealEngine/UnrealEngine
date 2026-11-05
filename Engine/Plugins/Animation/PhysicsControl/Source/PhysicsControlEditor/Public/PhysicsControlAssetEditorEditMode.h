@@ -46,8 +46,8 @@ public:
 	virtual bool UsesTransformWidget() const override { return false; }
 	virtual bool UsesTransformWidget(UE::Widget::EWidgetMode CheckMode) const override { return false; }
 	UE_API virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) override;
-	UE_API virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
-	UE_API virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
+	UE_API virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
+	UE_API virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	// ~END FEdMode overrides.
 
 protected:

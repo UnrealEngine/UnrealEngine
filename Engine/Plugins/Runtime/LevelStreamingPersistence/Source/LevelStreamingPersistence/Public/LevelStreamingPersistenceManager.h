@@ -245,7 +245,7 @@ public:
 	AActor* RecreateActorInPersistentLevel(AActor* InActor);
 
 protected:
-	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const;
+	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 private:
 	// Level streaming visibility callbacks

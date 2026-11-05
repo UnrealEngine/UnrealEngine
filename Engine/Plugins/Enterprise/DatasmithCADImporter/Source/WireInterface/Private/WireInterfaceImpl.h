@@ -46,9 +46,9 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 		virtual bool Initialize(const TCHAR* InSceneFullName) override;
 		virtual bool Load(TSharedPtr<IDatasmithScene> InScene) override;
 		virtual void SetImportSettings(const FWireSettings& Options) override;
-		virtual void SetOutputPath(const FString& Path) { OutputPath = Path; }
+		virtual void SetOutputPath(const FString& Path) override { OutputPath = Path; }
 
-		bool LoadStaticMesh(const TSharedPtr<IDatasmithMeshElement> MeshElement, FDatasmithMeshElementPayload& OutMeshPayload, const FDatasmithTessellationOptions& InTessellationOptions);
+		bool LoadStaticMesh(const TSharedPtr<IDatasmithMeshElement> MeshElement, FDatasmithMeshElementPayload& OutMeshPayload, const FDatasmithTessellationOptions& InTessellationOptions) override;
 		/** End IWrieInterface */
 
 	private:

@@ -253,7 +253,7 @@ public:
 
 	bool NeedTextureCreateExtraFlags() const override { return true; }
 
-	virtual FOutputs AddPasses(FRDGBuilder& GraphBuilder, const FSceneView& View, const FInputs& Inputs) const
+	virtual FOutputs AddPasses(FRDGBuilder& GraphBuilder, const FSceneView& View, const FInputs& Inputs) const override
 	{
 		FDenoiseTextureExtParameters* DenoiseParameters = GraphBuilder.AllocParameters<FDenoiseTextureExtParameters>();
 		DenoiseParameters->InputTexture = Inputs.ColorTex;
@@ -285,7 +285,7 @@ public:
 		return {};
 	}
 
-	virtual void AddMotionVectorPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FMotionVectorInputs& Inputs) const
+	virtual void AddMotionVectorPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FMotionVectorInputs& Inputs) const override
 	{
 		FMotionVectorParameters* DenoiseParameters = GraphBuilder.AllocParameters<FMotionVectorParameters>();
 		DenoiseParameters->InputFrameTexture = Inputs.InputFrameTex;

@@ -51,8 +51,8 @@ private:
 	void OnActorListChanged();
 	void OnActorListAccess();
 
-	void PostUndo(bool bSuccess);
-	void PostRedo(bool bSuccess);
+	void PostUndo(bool bSuccess) override;
+	void PostRedo(bool bSuccess) override;
 
 	void OnMapOpened(const FString& InFilename, bool bAsTemplate);
 	void OnMapChanged(uint32 Flags);

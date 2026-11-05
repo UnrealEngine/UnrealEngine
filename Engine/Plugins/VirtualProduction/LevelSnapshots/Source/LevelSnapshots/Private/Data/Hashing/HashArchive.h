@@ -15,7 +15,7 @@ public:
 	FArchiveHashBase();
 
 	//~ Begin FArchive Interface
-	virtual FArchive& operator<<(class FName& Name);
+	virtual FArchive& operator<<(class FName& Name) override;
 	//~ End FArchive Interface
 };
 
@@ -38,7 +38,7 @@ public:
 	const TArray<uint8>& GetSerializedData() const { return SerializedData; }
 
 	//~ Begin FArchive Interface
-	virtual void Serialize(void* Data, int64 Length);
+	virtual void Serialize(void* Data, int64 Length) override;
 	virtual FString GetArchiveName() const override { return TEXT("FArchiveComputeFullMD5"); }
 	//~ End FArchive Interface
 
@@ -61,7 +61,7 @@ public:
 	FMD5Hash GetMD5();
 
 	//~ Begin FArchive Interface
-	virtual void Serialize(void* Data, int64 Length);
+	virtual void Serialize(void* Data, int64 Length) override;
 	virtual FString GetArchiveName() const override { return TEXT("FArchiveComputeIncrementalMD5"); }
 	//~ End FArchive Interface
 
@@ -107,7 +107,7 @@ public:
 	const TArray<uint8>& GetSerializedData() const { return SerializedData; }
 
 	//~ Begin FArchive Interface
-	virtual void Serialize(void* Data, int64 Length);
+	virtual void Serialize(void* Data, int64 Length) override;
 	virtual FString GetArchiveName() const override { return TEXT("FArchiveComputeFullCrc32"); }
 	//~ End FArchive Interface
 
@@ -139,7 +139,7 @@ public:
 	uint32 GetCrc32() const;
 
 	//~ Begin FArchive Interface
-	virtual void Serialize(void* Data, int64 Length);
+	virtual void Serialize(void* Data, int64 Length) override;
 	virtual FString GetArchiveName() const override { return TEXT("FArchiveComputeIncrementalCrc32"); }
 	//~ End FArchive Interface
 

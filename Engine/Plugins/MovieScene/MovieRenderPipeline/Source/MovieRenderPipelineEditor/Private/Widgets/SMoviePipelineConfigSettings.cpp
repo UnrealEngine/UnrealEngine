@@ -73,7 +73,7 @@ struct FMoviePipelineSettingTreeItem : IMoviePipelineSettingTreeItem
 		}
 	}
 
-	virtual TSharedPtr<FMoviePipelineSettingTreeItem> AsSetting()
+	virtual TSharedPtr<FMoviePipelineSettingTreeItem> AsSetting() override
 	{
 		return SharedThis(this);
 	}
@@ -272,7 +272,7 @@ struct FMoviePipelineSettingCategory : IMoviePipelineSettingTreeItem
 		}
 	}
 
-	virtual TSharedPtr<FMoviePipelineSettingCategory> AsCategory()
+	virtual TSharedPtr<FMoviePipelineSettingCategory> AsCategory() override
 	{
 		return SharedThis(this);
 	}

@@ -47,8 +47,8 @@ public:
 	virtual void HoverTargetChanged() override;
 	virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
 	virtual void OnDragged (const class FDragDropEvent& DragDropEvent ) override;
-	virtual EVisibility GetIconVisible() const;
-	virtual EVisibility GetErrorIconVisible() const;
+	virtual EVisibility GetIconVisible() const override;
+	virtual EVisibility GetErrorIconVisible() const override;
 	virtual void Construct() override;
 	// End of FGraphEditorDragDropAction Interface
 

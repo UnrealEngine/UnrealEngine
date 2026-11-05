@@ -115,7 +115,7 @@ public:
 
 	virtual EStyle GetStyle() const override;
 
-	virtual const FText GetExtraDisplayName() const;
+	virtual const FText GetExtraDisplayName() const override;
 	virtual bool OnLazyCreateChildren(TSharedPtr<class UE::Insights::STableTreeView> InTableTreeView) override;
 
 	virtual const UE::Insights::FTreeNodeGrouping* GetAuthorGrouping() const override { return AuthorGrouping; }
@@ -198,7 +198,7 @@ public:
 
 	virtual EStyle GetStyle() const override;
 
-	virtual const FText GetExtraDisplayName() const;
+	virtual const FText GetExtraDisplayName() const override;
 	virtual bool OnLazyCreateChildren(TSharedPtr<class UE::Insights::STableTreeView> InTableTreeView) override;
 
 private:

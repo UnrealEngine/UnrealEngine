@@ -118,7 +118,7 @@ private:
 	void ShowAreaOfInterest(FBox2d InUVRegion, const FGeometry& InAllottedGeometry,
 							FSlateWindowElementList& OutDrawElements, int32& OutLayerId, int32 InCameraIndex);
 
-	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	
 	void UpdateImages(const int32 InFrameNumber);
 

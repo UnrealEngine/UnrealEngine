@@ -132,8 +132,8 @@ class UMotionTrailTool : public UMultiSelectionTool, public IClickBehaviorTarget
 public:
 
 	// IClickBehaviorTarget interface
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos);
-	virtual void OnClicked(const FInputDeviceRay& ClickPos);
+	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IModifierToggleBehaviorTarget implementation, inherited through IClickBehaviorTarget
 	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
@@ -159,7 +159,7 @@ public:
 		GizmoManager = InGizmoManager; 
 		ModeManager = InModeManager;
 	}
-	UWorld* GetWorld() const { return TargetWorld; }
+	UWorld* GetWorld() const override { return TargetWorld; }
 
 	FEditorModeTools* GetModeManager() const { return ModeManager;}
 	static FString TrailKeyTransformGizmoInstanceIdentifier;

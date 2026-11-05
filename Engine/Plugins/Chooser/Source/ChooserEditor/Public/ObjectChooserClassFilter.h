@@ -40,7 +40,7 @@ namespace UE::ChooserEditor
 			
 			return InStruct->IsChildOf(BaseType) && InStruct !=BaseType;
 		}
-		virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs)
+		virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs) override
 		{
 			return false;
 		};

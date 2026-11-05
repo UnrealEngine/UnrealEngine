@@ -14,10 +14,10 @@ public:
 	/**
 	* Called right after the module DLL has been loaded and the module object has been created
 	*/
-	virtual void StartupModule() = 0;
+	virtual void StartupModule() override = 0;
 
 	/**
 	* Called before the module is unloaded, right before the module object is destroyed.
 	*/
-	virtual void ShutdownModule() = 0;
+	virtual void ShutdownModule() override = 0;
 };

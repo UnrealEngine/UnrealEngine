@@ -125,7 +125,7 @@ public:
 	}
 
 	// Codec could still be in use
-	virtual bool SupportsDynamicReloading()
+	virtual bool SupportsDynamicReloading() override
 	{
 		return false;
 	}

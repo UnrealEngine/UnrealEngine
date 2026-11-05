@@ -113,7 +113,7 @@ public:
 	// drag and drop operations
 	FReply OnDragDetected(
 		const FGeometry& MyGeometry,
-		const FPointerEvent& MouseEvent);
+		const FPointerEvent& MouseEvent) override;
 	TOptional<EItemDropZone> OnCanAcceptDrop(
 		const FDragDropEvent& DragDropEvent,
 		EItemDropZone DropZone,
@@ -140,7 +140,7 @@ public:
 	// END op stack menu
 	
 	// delete op from stack
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	void DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete);
 
 	// must be called after refresh

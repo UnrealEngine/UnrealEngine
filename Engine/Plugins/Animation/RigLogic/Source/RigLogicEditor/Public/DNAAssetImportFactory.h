@@ -37,7 +37,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool CanReimport(UObject* Obj, TArray<FString>& OutFilenames) override;
 	virtual void SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths) override;
 	virtual EReimportResult::Type Reimport(UObject* Obj) override;
-	virtual void PostImportCleanUp() { CleanUp(); }
+	virtual void PostImportCleanUp() override { CleanUp(); }
 	//~ End FReimportHandler Interface
 
 	/** UFactory interface */

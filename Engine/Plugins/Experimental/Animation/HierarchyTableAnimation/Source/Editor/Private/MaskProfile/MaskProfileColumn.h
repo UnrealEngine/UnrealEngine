@@ -13,8 +13,8 @@ public:
 	virtual FText GetColumnLabel() const override { return LOCTEXT("MaskLabel", "Mask"); }
 	virtual float GetColumnSize() const override { return 1.0f; }
 
-	virtual TSharedRef<SWidget> CreateEntryWidget(TObjectPtr<UHierarchyTable> HierarchyTable, int32 EntryIndex);
-	virtual TSharedRef<SWidget> CreateHeaderWidget();
+	virtual TSharedRef<SWidget> CreateEntryWidget(TObjectPtr<UHierarchyTable> HierarchyTable, int32 EntryIndex) override;
+	virtual TSharedRef<SWidget> CreateHeaderWidget() override;
 };
 
 #undef LOCTEXT_NAMESPACE

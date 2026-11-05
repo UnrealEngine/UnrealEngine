@@ -195,7 +195,7 @@ public:
 	bool IsReceiving() { return bReceivingStarted; }
 
 	UFUNCTION(BlueprintCallable, Category = "DatasmithRuntime")
-	void Reset();
+	void Reset() override;
 
 	UFUNCTION(BlueprintCallable, Category = "DatasmithRuntime")
 	bool LoadFile(const FString& FilePath);

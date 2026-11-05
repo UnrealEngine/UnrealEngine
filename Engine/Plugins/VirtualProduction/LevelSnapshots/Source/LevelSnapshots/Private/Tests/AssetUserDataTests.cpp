@@ -232,7 +232,7 @@ namespace UE::LevelSnapshots::Private::Tests
 			return ASnapshotTestActor::Spawn(World)->TestComponent;
 		}
 
-		virtual TScriptInterface<IInterface_AssetUserData> GetAsserUserDataStorerObjectInSnapshotWorld(ULevelSnapshot* Snapshot, const TScriptInterface<IInterface_AssetUserData>& MainWorldObject)
+		virtual TScriptInterface<IInterface_AssetUserData> GetAsserUserDataStorerObjectInSnapshotWorld(ULevelSnapshot* Snapshot, const TScriptInterface<IInterface_AssetUserData>& MainWorldObject) override
 		{
 			UActorComponent* Component = Cast<UActorComponent>(MainWorldObject.GetObject());
 			TOptional<TNonNullPtr<AActor>> SnapshotActor = Snapshot->GetDeserializedActor(Component->GetOwner());

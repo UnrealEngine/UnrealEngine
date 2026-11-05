@@ -25,7 +25,7 @@ struct HPhysicsAssetEditorEdBoneProxy : public HHitProxy
 		, PrimType(InPrimType)
 		, PrimIndex(InPrimIndex) {}
 
-	virtual EMouseCursor::Type GetMouseCursor()
+	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
 	}
@@ -47,7 +47,7 @@ struct HPhysicsAssetEditorEdCoMProxy : public HHitProxy
 		, BodyIndex(InBodyIndex)
 	{}
 
-	virtual EMouseCursor::Type GetMouseCursor()
+	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
 	}
@@ -68,7 +68,7 @@ struct HPhysicsAssetEditorEdConstraintProxy : public HHitProxy
 		: HHitProxy(HPP_Foreground)
 		, ConstraintIndex(InConstraintIndex) {}
 
-	virtual EMouseCursor::Type GetMouseCursor()
+	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
 	}

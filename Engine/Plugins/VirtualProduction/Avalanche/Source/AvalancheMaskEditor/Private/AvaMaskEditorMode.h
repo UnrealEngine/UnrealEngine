@@ -34,7 +34,7 @@ public:
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
 
 	/** Only accept saving on current asset */
-	virtual bool IsOperationSupportedForCurrentAsset(EAssetOperation InOperation) const { return InOperation == EAssetOperation::Save; }
+	virtual bool IsOperationSupportedForCurrentAsset(EAssetOperation InOperation) const override { return InOperation == EAssetOperation::Save; }
 	// End UEdMode
 
 private:

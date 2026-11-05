@@ -18,7 +18,7 @@ public:
 	virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder) override;
 
 	// FBaseCharacterFXEditorModeToolkit
-	virtual const FSlateBrush* GetActiveToolIcon(const FString& Identifier) const;
+	virtual const FSlateBrush* GetActiveToolIcon(const FString& Identifier) const override;
 
 	// IToolkit
 	virtual FName GetToolkitFName() const override;

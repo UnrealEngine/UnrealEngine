@@ -1103,7 +1103,7 @@ IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Start, "System.StateTree.Start.
 
 struct FStateTreeTest_StartScheduledTick : FStateTreeTest_Start
 {
-	virtual UStateTree& SetupTree()
+	virtual UStateTree& SetupTree() override
 	{
 		UStateTree& StateTree = NewStateTree();
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);

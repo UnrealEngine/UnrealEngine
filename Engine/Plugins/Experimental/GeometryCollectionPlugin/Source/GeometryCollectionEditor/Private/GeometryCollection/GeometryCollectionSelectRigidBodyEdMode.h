@@ -33,7 +33,7 @@ public:
 	virtual void Exit() override { EnableTransformSelectionMode(false); PropertyHandleId.Reset(); if (OnExitMode) { OnExitMode(); } }
 	virtual bool IsCompatibleWith(FEditorModeID /*OtherModeID*/) const override { return false; }
 
-	virtual bool GetCursor(EMouseCursor::Type& OutCursor) const { OutCursor = bIsHoveringGeometryCollection ? EMouseCursor::EyeDropper: EMouseCursor::SlashedCircle; return true; }
+	virtual bool GetCursor(EMouseCursor::Type& OutCursor) const override { OutCursor = bIsHoveringGeometryCollection ? EMouseCursor::EyeDropper: EMouseCursor::SlashedCircle; return true; }
 
 	virtual bool UsesTransformWidget() const override { return false; }
 	virtual bool UsesTransformWidget(UE::Widget::EWidgetMode /*CheckMode*/) const override { return false; }

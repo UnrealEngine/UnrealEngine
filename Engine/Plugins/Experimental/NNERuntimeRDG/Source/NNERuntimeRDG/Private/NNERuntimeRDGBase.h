@@ -350,7 +350,7 @@ template<class TOperatorType>
 class TModelValidatorRDG : public NNERuntimeRDGUtils::Internal::IModelValidator
 {
 public:
-	virtual FString GetName() const 
+	virtual FString GetName() const override 
 	{
 		return TEXT("RDG Model validator");
 	}

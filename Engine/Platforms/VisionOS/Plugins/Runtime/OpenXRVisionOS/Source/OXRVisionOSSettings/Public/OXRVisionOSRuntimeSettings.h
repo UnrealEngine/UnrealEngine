@@ -15,7 +15,7 @@ class UOXRVisionOSRuntimeSettings : public UDeveloperSettings
 
 public:
 	//~ Begin UDeveloperSettings interface
-	OXRVISIONOSSETTINGS_API virtual FName GetCategoryName() const;
+	OXRVISIONOSSETTINGS_API virtual FName GetCategoryName() const override;
 #if WITH_EDITOR
 	OXRVISIONOSSETTINGS_API virtual FText GetSectionText() const override;
 	OXRVISIONOSSETTINGS_API virtual FText GetSectionDescription() const override;

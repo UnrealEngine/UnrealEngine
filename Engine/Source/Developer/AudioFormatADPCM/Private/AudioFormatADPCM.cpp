@@ -444,7 +444,7 @@ class FAudioFormatADPCM : public IAudioFormat
 	}
 
 public:
-	virtual bool AllowParallelBuild() const
+	virtual bool AllowParallelBuild() const override
 	{
 		return true;
 	}
@@ -456,13 +456,13 @@ public:
 	}
 
 
-	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const
+	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const override
 	{
 		OutFormats.Add(Audio::NAME_ADPCM);
 		OutFormats.Add(Audio::NAME_PCM);
 	}
 
-	virtual bool Cook(FName Format, const TArray<uint8>& SrcBuffer, FSoundQualityInfo& QualityInfo, TArray<uint8>& CompressedDataStore) const
+	virtual bool Cook(FName Format, const TArray<uint8>& SrcBuffer, FSoundQualityInfo& QualityInfo, TArray<uint8>& CompressedDataStore) const override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioFormatADPCM::Cook);
 		check(Format == Audio::NAME_ADPCM || Format == Audio::NAME_PCM);
@@ -479,7 +479,7 @@ public:
 		return CompressedDataStore.Num() > 0;
 	}
 
-	virtual bool CookSurround(FName Format, const TArray<TArray<uint8> >& SrcBuffers, FSoundQualityInfo& QualityInfo, TArray<uint8>& CompressedDataStore) const
+	virtual bool CookSurround(FName Format, const TArray<TArray<uint8> >& SrcBuffers, FSoundQualityInfo& QualityInfo, TArray<uint8>& CompressedDataStore) const override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioFormatADPCM::CookSurround);
 
@@ -507,7 +507,7 @@ public:
 		return true;
 	}
 
-	virtual int32 Recompress(FName Format, const TArray<uint8>& SrcBuffer, FSoundQualityInfo& QualityInfo, TArray<uint8>& OutBuffer) const
+	virtual int32 Recompress(FName Format, const TArray<uint8>& SrcBuffer, FSoundQualityInfo& QualityInfo, TArray<uint8>& OutBuffer) const override
 	{
 		check(Format == Audio::NAME_ADPCM || Format == Audio::NAME_PCM);
 
@@ -662,7 +662,7 @@ public:
 		delete Singleton;
 		Singleton = NULL;
 	}
-	virtual IAudioFormat* GetAudioFormat()
+	virtual IAudioFormat* GetAudioFormat() override
 	{
 		if (!Singleton)
 		{

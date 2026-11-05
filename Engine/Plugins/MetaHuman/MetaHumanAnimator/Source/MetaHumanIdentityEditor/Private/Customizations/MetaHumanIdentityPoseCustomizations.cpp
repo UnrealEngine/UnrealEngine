@@ -221,12 +221,12 @@ public:
 		}
 	}
 
-	virtual FName GetName() const
+	virtual FName GetName() const override
 	{
 		return *FString::Format(TEXT("FTrackingContourLayoutBuilder_{0}"), { FrameIndex });
 	}
 
-	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren)
+	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override
 	{
 		OnRebuildChildrenDelegate = InOnRegenerateChildren;
 	}

@@ -97,11 +97,11 @@ public:
 		, Chunks(InChunks)
 	{}
 
-	virtual void	Serialize(void* V, int64 Length);
-	virtual int64	Tell();
-	virtual int64	TotalSize();
-	virtual void	Seek(int64 InPos);
-	virtual bool	AtEnd();
+	virtual void	Serialize(void* V, int64 Length) override;
+	virtual int64	Tell() override;
+	virtual int64	TotalSize() override;
+	virtual void	Seek(int64 InPos) override;
+	virtual bool	AtEnd() override;
 
 private:
 	FInMemoryReplay::FStreamChunk* GetCurrentChunk() const;
@@ -258,7 +258,7 @@ private:
 class FInMemoryNetworkReplayStreamingFactory : public INetworkReplayStreamingFactory
 {
 public:
-	virtual TSharedPtr< INetworkReplayStreamer > CreateReplayStreamer();
+	virtual TSharedPtr< INetworkReplayStreamer > CreateReplayStreamer() override;
 
 	friend class FInMemoryNetworkReplayStreamer;
 

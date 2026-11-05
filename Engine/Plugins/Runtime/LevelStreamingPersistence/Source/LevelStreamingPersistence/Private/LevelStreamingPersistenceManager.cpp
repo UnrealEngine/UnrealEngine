@@ -96,7 +96,7 @@ public:
 		}
 	}
 
-	virtual bool ShouldSkipProperty(const FProperty* InProperty) const
+	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
 	{
 		if (FObjectAndNameAsStringProxyArchive::ShouldSkipProperty(InProperty))
 		{

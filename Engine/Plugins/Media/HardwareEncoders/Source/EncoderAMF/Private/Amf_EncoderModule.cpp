@@ -15,7 +15,7 @@
 class FAMFEncoderModule : public IModuleInterface
 {
 public:
-	void StartupModule()
+	void StartupModule() override
 	{
 		using namespace AVEncoder;
 		if(FApp::CanEverRender())
@@ -68,7 +68,7 @@ public:
 		}
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		using namespace AVEncoder;
 		if(AMFStarted)

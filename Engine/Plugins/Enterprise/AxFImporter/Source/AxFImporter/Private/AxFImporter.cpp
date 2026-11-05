@@ -1358,7 +1358,7 @@ private:
 
 		bool bEnableClearcoat = true;
 
-		void Build()
+		void Build() override
 		{
 			auto BaseColor = Box(nullptr);
 			auto Specular = Box(nullptr);
@@ -1512,12 +1512,12 @@ private:
 			Connect(Material->GetEditorOnlyData()->Roughness, Sqrt(SpecularRoughness));
 		}
 
-		void SetIsAnisotropic(bool InIsAnisotropic)
+		void SetIsAnisotropic(bool InIsAnisotropic) override
 		{
 			bIsAnisotropic = InIsAnisotropic;
 		}
 
-		void SetHasFresnel(bool InHasFresnel)
+		void SetHasFresnel(bool InHasFresnel) override
 		{
 			bHasFresnel = InHasFresnel;
 		}
@@ -1591,7 +1591,7 @@ private:
 		}
 	}
 
-	bool OpenFile(const FString& InFileName, const UAxFImporterOptions& InImporterOptions)
+	bool OpenFile(const FString& InFileName, const UAxFImporterOptions& InImporterOptions) override
 	{
 		Filename = InFileName;
 		Log.Messages.Empty();
@@ -1719,12 +1719,12 @@ private:
 		return AddMaterial(MaterialName);
 	}
 
-	int GetMaterialCountInFile() 
+	int GetMaterialCountInFile() override 
 	{
 		return MaterialCount;
 	}
 
-	bool ImportMaterials(UObject* ParentPackage, EObjectFlags Flags, FProgressFunc ProgressFunc /*= nullptr*/)
+	bool ImportMaterials(UObject* ParentPackage, EObjectFlags Flags, FProgressFunc ProgressFunc /*= nullptr*/) override
 	{
 		for (auto& MaterialPtr : CreatedMaterials)
 		{
@@ -2483,7 +2483,7 @@ private:
 		}
 	}
 
-	void SetTextureFactory(UTextureFactory* InTextureFactory)
+	void SetTextureFactory(UTextureFactory* InTextureFactory) override
 	{
 		TextureFactory = InTextureFactory;
 	}
@@ -2505,7 +2505,7 @@ private:
 		return Log.Messages;
 	}
 
-	bool Reimport(const FString& InFileName, const UAxFImporterOptions& InImporterOptions, UMaterialInterface* OutMaterial)
+	bool Reimport(const FString& InFileName, const UAxFImporterOptions& InImporterOptions, UMaterialInterface* OutMaterial) override
 	{
 		MetersPerUVUnit = InImporterOptions.MetersPerSceneUnit;
 

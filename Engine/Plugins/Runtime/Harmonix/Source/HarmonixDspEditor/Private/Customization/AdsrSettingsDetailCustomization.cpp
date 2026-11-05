@@ -31,7 +31,7 @@ public:
 		return true;
 	}
 
-	virtual FLinearColor GetColor() const
+	virtual FLinearColor GetColor() const override
 	{
 		return Color;
 	}

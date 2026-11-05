@@ -684,7 +684,7 @@ struct FTestTask_Stand : public FStateTreeTaskBase
 	FTestTask_Stand(const FName InName) { Name = InName; }
 	virtual ~FTestTask_Stand() = default;
 
-	virtual const UStruct* GetInstanceDataType() const { return FInstanceDataType::StaticStruct(); }
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
 	{

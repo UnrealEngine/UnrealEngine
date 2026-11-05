@@ -14,5 +14,5 @@ public:
 	virtual ~FRewindDebuggerChooser() = default;
 
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
-	virtual FString GetName() { return TEXT("ChooserDebugger"); }
+	virtual FString GetName() override { return TEXT("ChooserDebugger"); }
 };

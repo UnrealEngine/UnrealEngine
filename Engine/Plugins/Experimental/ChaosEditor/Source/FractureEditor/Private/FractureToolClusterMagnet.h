@@ -49,7 +49,7 @@ public:
 	virtual FText GetApplyText() const override;
 	virtual FSlateIcon GetToolIcon() const override;
 	virtual TArray<UObject*> GetSettingsObjects() const override;
-	virtual void RegisterUICommand(FFractureEditorCommands* BindingContext);
+	virtual void RegisterUICommand(FFractureEditorCommands* BindingContext) override;
 
 	virtual void Execute(TWeakPtr<FFractureEditorModeToolkit> InToolkit) override;
 

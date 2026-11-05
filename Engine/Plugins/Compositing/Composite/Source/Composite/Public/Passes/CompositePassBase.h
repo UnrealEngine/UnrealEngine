@@ -96,7 +96,7 @@ public:
 	UE_API virtual ~UCompositePassBase();
 
 #if WITH_EDITOR
-	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 

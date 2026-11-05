@@ -55,8 +55,8 @@ public:
 	// Begin UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	UE_API virtual void PreEditUndo();
-	UE_API virtual void PostEditUndo();
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 #endif	  // WITH_EDITOR
 		  //~ End UObject interface
 

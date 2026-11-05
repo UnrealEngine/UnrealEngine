@@ -40,13 +40,13 @@ public:
 	void SetTransitionPinPosition(const FGuid& TransitionID, EEdGraphPinDirection Direction, FIntPoint Location);
 
 	/** Returns the draw sort order, deeper states sort above their ancestors so nested nodes render on top. */
-	int32 GetSortDepth() const;
+	int32 GetSortDepth() const override;
 
 	/** Returns the state's display name shown in the title bar. */
 	FText GetTitle() const;
 
 	/** Returns the state's description shown as the node tooltip. */
-	FText GetNodeTooltip() const;
+	FText GetNodeTooltip() const override;
 
 	/** Returns the state's title bar color, or a default if the state cannot be resolved. */
 	FSlateColor GetStateColor() const;

@@ -10,14 +10,14 @@ class FMonoVideoIngestDeviceModule : public IModuleInterface
 {
 public:
 
-	void StartupModule()
+	void StartupModule() override
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout(FTakeDiscoveryExpression::StaticStruct()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateRaw(this, &FMonoVideoIngestDeviceModule::GetTakeDiscoveryExpressionCustomization));
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		if (UObjectInitialized())
 		{

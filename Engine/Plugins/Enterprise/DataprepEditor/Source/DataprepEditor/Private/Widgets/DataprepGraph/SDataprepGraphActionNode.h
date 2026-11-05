@@ -187,7 +187,7 @@ public:
 	// end SDataprepGraphBaseActionNode interface
 
 	// Return first action
-	virtual UDataprepActionAsset* GetDataprepAction()
+	virtual UDataprepActionAsset* GetDataprepAction() override
 	{  
 		return ActionGraphNodes.Num() > 0 ? ActionGraphNodes[0]->GetDataprepAction() : nullptr;
 	}

@@ -34,7 +34,7 @@ namespace UE::Interchange::USD
 			const FString& PayloadKey,
 			UInterchangeUsdContext& UsdContext,
 			TObjectPtr<UInterchangeGenericPayloadData>& InOutPayloadData
-		);
+		) override;
 	};
 }
 

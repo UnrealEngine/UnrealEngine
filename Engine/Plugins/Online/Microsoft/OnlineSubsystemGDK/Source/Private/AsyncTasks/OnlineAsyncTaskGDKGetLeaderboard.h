@@ -41,7 +41,7 @@ public:
 	/**
 	 *	Get a human readable description of task
 	 */
-	void Initialize();
+	void Initialize() override;
 	virtual void ProcessResults() override;
 	virtual FString ToString() const override { return TEXT("FOnlineAsyncTaskGDKGetLeaderboard");}
 	virtual void Finalize() override;

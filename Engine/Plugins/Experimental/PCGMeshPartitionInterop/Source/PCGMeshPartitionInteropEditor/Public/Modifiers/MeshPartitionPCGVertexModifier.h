@@ -40,19 +40,19 @@ public:
 	UPCGVertexModifier();
 
 	// UObject
-	void Serialize(FArchive& Ar);
+	void Serialize(FArchive& Ar) override;
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 
 	UFUNCTION(BlueprintCallable, Category = "PCGVertexModifier")
-	UPCGGraphInstance* GetPCGGraphInstance();
+	UPCGGraphInstance* GetPCGGraphInstance() override;
 
 	/** Changes the bounds type to a box and sets the dimensions. */
 	UFUNCTION(BlueprintCallable, Category = "PCGVertexModifier")
-	void SetBoundsBox(const FVector& BoxDimensions);
+	void SetBoundsBox(const FVector& BoxDimensions) override;
 
 	/** Changes the bounds type to a cylinder and sets the dimensions. */
 	UFUNCTION(BlueprintCallable, Category = "PCGVertexModifier")
-	void SetBoundsCylinder(double Radius, double Height);
+	void SetBoundsCylinder(double Radius, double Height) override;
 
 	// MeshPartition::UModifierComponent
 	virtual TArray<FBox> ComputeBounds() const override;

@@ -18,7 +18,7 @@ public:
 	virtual void GenerateHeaderRowContent(FDetailWidgetRow& InNodeRow) override;
 	virtual void GenerateChildContent(IDetailChildrenBuilder& InChildrenBuilder) override;
 	virtual TSharedPtr<IPropertyHandle> GetPropertyHandle() const override;
-	virtual bool InitiallyCollapsed() const { return false; }
+	virtual bool InitiallyCollapsed() const override { return false; }
 	virtual bool RequiresTick() const override { return true; }
 	virtual void Tick(float InDeltaTime) override;
 	//~ End IDetailCustomNodeBuilder

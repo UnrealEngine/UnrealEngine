@@ -102,7 +102,7 @@ namespace AssetPreviewWidget
 			return IconBrush;
 		}
 
-		virtual void PopulateSearchStrings(const IAssetTreeItemPtr& Item, TArray<FString>& OutSearchStrings, const SAssetsPreviewWidget& AssetPreview) const
+		virtual void PopulateSearchStrings(const IAssetTreeItemPtr& Item, TArray<FString>& OutSearchStrings, const SAssetsPreviewWidget& AssetPreview) const override
 		{
 			if ( !Item->IsFolder() )
 			{
@@ -110,7 +110,7 @@ namespace AssetPreviewWidget
 			}
 		}
 
-		virtual void SortItems(TArray<IAssetTreeItemPtr>& OutItems, const EColumnSortMode::Type SortMode) const
+		virtual void SortItems(TArray<IAssetTreeItemPtr>& OutItems, const EColumnSortMode::Type SortMode) const override
 		{
 			if ( SortMode == EColumnSortMode::Ascending )
 			{

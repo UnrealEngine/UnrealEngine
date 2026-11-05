@@ -19,7 +19,7 @@ namespace UE::DataflowVolume::Private
 	public:
 		// Virtual functions
 		virtual FString VolumeInfo() const override;
-		DATAFLOWVOLUMECORE_API void GetActiveVoxels(const float InIsovalue, TArray<FBox>& OutActiveVoxels, bool bInteriorMaskOnly = false) const;
+		DATAFLOWVOLUMECORE_API void GetActiveVoxels(const float InIsovalue, TArray<FBox>& OutActiveVoxels, bool bInteriorMaskOnly = false) const override;
 		virtual FBox GetVolumeBoundingBox() const override;
 		virtual bool CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const override;
 

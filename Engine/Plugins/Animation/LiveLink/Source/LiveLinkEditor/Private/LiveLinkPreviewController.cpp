@@ -32,7 +32,7 @@ public:
 		const float MovementSpeedScale,
 		FVector& InOutCameraPosition,
 		FVector& InOutCameraEuler,
-		float& InOutCameraFOV)
+		float& InOutCameraFOV) override
 	{
 		if (ILiveLinkClient* Client = ClientRef.GetClient())
 		{

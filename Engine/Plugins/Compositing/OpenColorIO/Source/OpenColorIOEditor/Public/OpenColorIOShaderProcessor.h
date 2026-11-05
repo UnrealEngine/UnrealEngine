@@ -22,7 +22,7 @@ class FOpenColorIOShaderProcessorTickable : FTickableEditorObject
 		GOpenColorIOShaderCompilationManager.ProcessAsyncResults();
 	}
 
-	virtual TStatId GetStatId() const
+	virtual TStatId GetStatId() const override
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FOpenColorIOShaderProcessorTickable, STATGROUP_Tickables);
 	}

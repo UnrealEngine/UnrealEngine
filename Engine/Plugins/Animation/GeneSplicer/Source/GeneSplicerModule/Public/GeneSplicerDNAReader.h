@@ -202,7 +202,7 @@ public:
 
 private:
 	friend class FGeneSplicer;
-	dna::Reader* Unwrap() const;
+	dna::Reader* Unwrap() const override;
 
 private:
 	TUniquePtr<IDNAReader> ReaderPtr;

@@ -31,8 +31,8 @@ namespace UE::DatasmithImporter
 		virtual TSharedPtr<IDatasmithScene> GetDatasmithScene() const override { return DatasmithScene; }
 		virtual FString GetFallbackFilepath() const override;
 	protected:
-		virtual TSharedPtr<IDatasmithScene> LoadImpl();
-		virtual bool StartAsyncLoad() { checkNoEntry(); return false; }
+		virtual TSharedPtr<IDatasmithScene> LoadImpl() override;
+		virtual bool StartAsyncLoad() override { checkNoEntry(); return false; }
 		// UFileExternalSource interface begin
 
 	private:

@@ -135,7 +135,7 @@ class SOptimusEditorExpanderArrow : public SExpanderArrow
 		return FOptimusEditorStyle::Get().GetBrush(ResourceName);
 	}
 
-	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override
 	{
 		return FCursorReply::Cursor(EMouseCursor::Default);
 	}

@@ -34,7 +34,7 @@ namespace UE::LevelSnapshots::Private
 		virtual void RemoveSkippedSubobjectClasses(const TSet<UClass*>& Classes) override;
 		virtual void RegisterPropertyComparer(UClass* Class, TSharedRef<IPropertyComparer> Comparer) override;
 		virtual void UnregisterPropertyComparer(UClass* Class, const TSharedRef<IPropertyComparer>& Comparer) override;
-		virtual void RegisterCustomObjectSerializer(UClass* Class, TSharedRef<ICustomObjectSnapshotSerializer> CustomSerializer, bool bIncludeBlueprintChildClasses = true);
+		virtual void RegisterCustomObjectSerializer(UClass* Class, TSharedRef<ICustomObjectSnapshotSerializer> CustomSerializer, bool bIncludeBlueprintChildClasses = true) override;
 		virtual void UnregisterCustomObjectSerializer(UClass* Class) override;
 		virtual void RegisterGlobalActorFilter(TSharedRef<IActorSnapshotFilter> Filter) override;
 		virtual void UnregisterGlobalActorFilter(const TSharedRef<IActorSnapshotFilter>& Filter) override;

@@ -98,7 +98,7 @@ public:
 		ChildrenBuilder.AddProperty(YComponentPropertyHandle.ToSharedRef());
 	}
 
-	virtual FName GetName() const
+	virtual FName GetName() const override
 	{
 		static const FName Name("DisplayClusterRectanglePositionCustomNodeBuilder");
 		return Name;

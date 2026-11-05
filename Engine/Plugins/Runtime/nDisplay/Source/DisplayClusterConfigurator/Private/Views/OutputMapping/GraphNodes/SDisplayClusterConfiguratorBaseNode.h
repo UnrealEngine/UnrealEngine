@@ -134,7 +134,7 @@ public:
 protected:
 	EVisibility GetNodeVisibility() const;
 	EVisibility GetSelectionVisibility() const;
-	TOptional<EMouseCursor::Type> GetCursor() const;
+	TOptional<EMouseCursor::Type> GetCursor() const override;
 
 	virtual int32 GetNodeLogicalLayer() const;
 	virtual int32 GetNodeVisualLayer() const;

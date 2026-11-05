@@ -66,7 +66,7 @@ protected:
 private:
 
 	TSharedRef<SDockTab> SpawnTab_CameraShakeEditor(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& Args) override;
 	TSharedRef<SDockTab> SpawnTab_Search(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Messages(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Toolbox(const FSpawnTabArgs& Args);

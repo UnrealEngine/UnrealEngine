@@ -107,7 +107,7 @@ protected:
 	/** Called when this widget had captured the mouse, but that capture has been revoked for some reason. */
 	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 
-	virtual FSlateColor GetForegroundColor() const;
+	virtual FSlateColor GetForegroundColor() const override;
 
 	/** Set the item this widget is responsible for to be hidden or shown */
 	void SetIsVisible(const bool bVisible);

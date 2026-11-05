@@ -36,7 +36,7 @@ public:
 	virtual bool IsNodeVisible() const override;
 	virtual bool IsNodeUnlocked() const override;
 	virtual bool CanNodeOverlapSiblings() const override { return false; }
-	virtual bool CanNodeHaveNegativePosition() const { return false; }
+	virtual bool CanNodeHaveNegativePosition() const override { return false; }
 
 	virtual void DeleteObject() override;
 

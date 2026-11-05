@@ -38,7 +38,7 @@ public:
 		SMultiColumnTableRow<TSharedPtr<FNiagaraVariableBase>>::Construct( FSuperRowType::FArguments(), InOwnerTable);
 	}
 
-	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName)
+	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
 		TSharedPtr<SWidget> ContentWidget;
 

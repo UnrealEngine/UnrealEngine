@@ -28,7 +28,7 @@ public:
     using index_type = typename VariableWidthMatrix<value_type>::index_type;
 
 public:
-    void SetUp() {
+    void SetUp() override {
     }
 
 protected:

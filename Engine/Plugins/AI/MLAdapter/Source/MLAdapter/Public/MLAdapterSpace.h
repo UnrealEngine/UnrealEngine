@@ -27,7 +27,7 @@ namespace FMLAdapter
 		virtual ~FSpace() {}
 		EMLAdapterSpaceType Type = EMLAdapterSpaceType::MAX;
 
-		virtual FString ToJson() const { return TEXT("{\"InvalidFSpaceType\": 0}"); }
+		virtual FString ToJson() const override { return TEXT("{\"InvalidFSpaceType\": 0}"); }
 		virtual int32 Num() const { return 0; }
 	};
 

@@ -95,11 +95,11 @@ protected:
 	/**
 	 * Provides a mechanism to read the section based information into this UObject's properties
 	 */
-	virtual void ReadConfigSettings();
+	virtual void ReadConfigSettings() override;
 	/**
 	 * Provides a mechanism to save this object's properties to the section based ini values
 	 */
-	virtual void WriteConfigSettings();
+	virtual void WriteConfigSettings() override;
 	
 private:
 	bool GetBoolFromConfig(const FString& IniName, const FString& SectionName, const FString& KeyName, bool bIsRequired, bool bDefault);

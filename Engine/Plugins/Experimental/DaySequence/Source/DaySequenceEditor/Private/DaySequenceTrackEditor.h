@@ -23,7 +23,7 @@ public:
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 
 	// FSubTrackEditor interface
-	virtual TSubclassOf<UMovieSceneSubTrack> GetSubTrackClass() const;
+	virtual TSubclassOf<UMovieSceneSubTrack> GetSubTrackClass() const override;
 	virtual void GetSupportedSequenceClassPaths(TArray<FTopLevelAssetPath>& ClassPaths) const override;
 };
 

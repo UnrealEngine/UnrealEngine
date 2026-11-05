@@ -58,7 +58,7 @@ protected:
 
 	UE_API virtual const TCHAR* GetWaterSpriteTextureName() const override;
 
-	UE_API virtual TArray<TSharedRef<FTokenizedMessage>> CheckWaterBodyStatus();
+	UE_API virtual TArray<TSharedRef<FTokenizedMessage>> CheckWaterBodyStatus() override;
 
 	UE_API virtual void OnWaterBodyRenderDataUpdated() override;
 #endif

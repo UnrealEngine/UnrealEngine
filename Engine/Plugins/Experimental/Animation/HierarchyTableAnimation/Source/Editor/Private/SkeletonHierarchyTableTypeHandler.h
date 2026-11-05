@@ -12,7 +12,7 @@ class UHierarchyTable_TableTypeHandler_Skeleton final : public UHierarchyTable_T
 	GENERATED_BODY()
 
 public:
-	virtual void ConstructHierarchy();
+	virtual void ConstructHierarchy() override;
 
 	virtual bool FactoryConfigureProperties(FInstancedStruct& TableType) const override;
 

@@ -18,6 +18,6 @@ public:
 	virtual FLinearColor GetAssetColor() const override;
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
-	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& InOpenArgs) const;
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& InOpenArgs) const override;
 	//~End UAssetDefinitionDefault interface
 };

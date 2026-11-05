@@ -743,7 +743,7 @@ class CHAOSVEHICLES_API UChaosWheeledVehicleMovementComponent : public UChaosVeh
 	virtual void PostLoad() override;
 
 	// Get output data from Physics Thread
-	virtual void ParallelUpdate(float DeltaSeconds);
+	virtual void ParallelUpdate(float DeltaSeconds) override;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -881,10 +881,10 @@ protected:
 	virtual void ComputeConstants() override;
 
 	/** Skeletal mesh needs some special handling in the vehicle case */
-	virtual void FixupSkeletalMesh();
+	virtual void FixupSkeletalMesh() override;
 
 	/** Create and setup the Chaos vehicle */
-	virtual void CreateVehicle();
+	virtual void CreateVehicle() override;
 
 	/** Instantiate and setup our wheel objects */
 	virtual void CreateWheels();
@@ -915,7 +915,7 @@ protected:
 	// Debug
 
 	/** Draw 2D debug text graphs on UI for the wheels, suspension and other systems */
-	virtual void DrawDebug(UCanvas* Canvas, float& YL, float& YPos);
+	virtual void DrawDebug(UCanvas* Canvas, float& YL, float& YPos) override;
 
 	/** Get distances between wheels - primarily a debug display helper */
 	const FVector2D& GetWheelLayoutDimensions() const

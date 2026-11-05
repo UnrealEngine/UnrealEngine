@@ -15,7 +15,7 @@ public:
 
 	// -----------------------------------------------------
 	virtual uint32 GetNetworkPredictionTraceVersion() const override { return NetworkPredictionTraceVersion; }
-	virtual uint64 GetNetworkPredictionDataCounter() const { return DataCounter; }
+	virtual uint64 GetNetworkPredictionDataCounter() const override { return DataCounter; }
 
 	// -----------------------------------------------------
 	

@@ -12,7 +12,7 @@ public:
 	//~ Begin IModuleInterface
 	virtual ~FLiveLinkUnrealDeviceModule() = default;
 
-	virtual void StartupModule()
+	virtual void StartupModule() override
 	{
 		FCoreDelegates::GetOnPostEngineInit().AddLambda(
 			[this]()
@@ -22,7 +22,7 @@ public:
 		);
 	}
 
-	virtual void PreUnloadCallback()
+	virtual void PreUnloadCallback() override
 	{
 		UnrealDeviceAuxManager.Reset();
 	}

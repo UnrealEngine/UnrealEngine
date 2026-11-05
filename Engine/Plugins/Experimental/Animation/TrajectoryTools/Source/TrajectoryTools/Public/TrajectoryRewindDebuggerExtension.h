@@ -34,7 +34,7 @@ public:
 	virtual void AnalysisSessionOpened(IRewindDebugger* RewindDebugger) override;
 	virtual void AnalysisSessionClosed(IRewindDebugger* RewindDebugger) override;
 	virtual void Clear(IRewindDebugger* RewindDebugger) override;
-	virtual FString GetName() { return TEXT("RewindDebuggerTrajectory"); }
+	virtual FString GetName() override { return TEXT("RewindDebuggerTrajectory"); }
 	/* End IRewindDebuggerExtension implementation */
 	
 private:

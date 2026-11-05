@@ -32,7 +32,7 @@ public:
 	FString GetLocalPeerId() const;
 	FString GetRemotePeerId() const;
 
-	UWorld* GetWorld() const;
+	UWorld* GetWorld() const override;
 
 	// UObject override to redirect RPCs
 	virtual void ProcessEvent(UFunction* Function, void* Parms) override;

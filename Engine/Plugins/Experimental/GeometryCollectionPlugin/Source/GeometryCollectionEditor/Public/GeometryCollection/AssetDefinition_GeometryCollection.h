@@ -21,7 +21,7 @@ private:
 	UE_API virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
 	UE_API virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAssetData) const override;
 
-	UE_API virtual	FAssetOpenSupport GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const;
+	UE_API virtual	FAssetOpenSupport GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const override;
 	UE_API virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 };
 

@@ -296,9 +296,9 @@ class UMeshTerrainModeCustomizationSettings : public UDeveloperSettings
 public:
 	// UDeveloperSettings overrides
 
-	virtual FName GetContainerName() const { return FName("Editor"); }
-	virtual FName GetCategoryName() const { return FName("Plugins"); }
-	virtual FName GetSectionName() const { return FName("MeshTerrainMode"); }
+	virtual FName GetContainerName() const override { return FName("Editor"); }
+	virtual FName GetCategoryName() const override { return FName("Plugins"); }
+	virtual FName GetSectionName() const override { return FName("MeshTerrainMode"); }
 
 	virtual FText GetSectionText() const override;
 	virtual FText GetSectionDescription() const override;

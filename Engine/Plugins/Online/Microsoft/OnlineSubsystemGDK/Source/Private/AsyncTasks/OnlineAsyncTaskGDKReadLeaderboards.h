@@ -41,11 +41,11 @@ public:
 	/**
 	 *	Get a human readable description of task
 	 */
-	virtual FString ToString() const { return FString::Printf(TEXT("FOnlineAsyncTaskGDKReadLeaderboards bWasSuccessful: %d"), WasSuccessful());}
-	virtual void Initialize();
-	virtual void Tick();
-	virtual void Finalize();
-	virtual void TriggerDelegates();
+	virtual FString ToString() const override { return FString::Printf(TEXT("FOnlineAsyncTaskGDKReadLeaderboards bWasSuccessful: %d"), WasSuccessful());}
+	virtual void Initialize() override;
+	virtual void Tick() override;
+	virtual void Finalize() override;
+	virtual void TriggerDelegates() override;
 	void OnGetLeaderboardComplete(bool bSuccess);
 
 private:

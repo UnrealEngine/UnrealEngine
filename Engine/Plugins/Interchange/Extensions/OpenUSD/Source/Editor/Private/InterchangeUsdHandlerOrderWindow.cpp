@@ -273,7 +273,7 @@ namespace UE::UsdHandlerOrderWindow::Private
 			);
 		}
 
-		FReply OnDragDetected(const FGeometry& Geometry, const FPointerEvent& PointerEvent)
+		FReply OnDragDetected(const FGeometry& Geometry, const FPointerEvent& PointerEvent) override
 		{
 			TSharedRef<FSchemaHandlerEntryDragDropOp> Op = MakeShared<FSchemaHandlerEntryDragDropOp>();
 			Op->DraggedRow = SharedThis(this);

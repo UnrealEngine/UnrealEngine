@@ -38,7 +38,7 @@ public:
 
 	//~ Begin UK2Node Interface
 	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual bool IsNodePure() const { return false; }
+	virtual bool IsNodePure() const override { return false; }
 	//~ End UK2Node Interface
 
 	//~ Begin UK2Node_EditablePinBase Interface

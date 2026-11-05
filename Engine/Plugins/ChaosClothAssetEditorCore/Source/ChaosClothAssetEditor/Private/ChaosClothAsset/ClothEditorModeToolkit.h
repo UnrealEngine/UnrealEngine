@@ -23,7 +23,7 @@ class FChaosClothAssetEditorModeToolkit : public FBaseCharacterFXEditorModeToolk
 {
 public:
 
-	UE_API void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode);
+	UE_API void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
 
 	UE_API virtual const FSlateBrush* GetActiveToolIcon(const FString& Identifier) const override;
 

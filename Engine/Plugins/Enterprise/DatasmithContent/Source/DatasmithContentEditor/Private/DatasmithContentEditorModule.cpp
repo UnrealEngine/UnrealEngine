@@ -67,12 +67,12 @@ public:
 		return SpawnActorsDelegate;
 	}
 
-	void RegisterDatasmithSceneEditorHandler(FOnCreateDatasmithSceneEditor InCreateDatasmithSceneEditorDelegate)
+	void RegisterDatasmithSceneEditorHandler(FOnCreateDatasmithSceneEditor InCreateDatasmithSceneEditorDelegate) override
 	{
 		CreateDatasmithSceneEditorDelegate = InCreateDatasmithSceneEditorDelegate;
 	}
 
-	virtual void UnregisterDatasmithSceneEditorHandler(FOnCreateDatasmithSceneEditor InCreateDatasmithSceneEditor)
+	virtual void UnregisterDatasmithSceneEditorHandler(FOnCreateDatasmithSceneEditor InCreateDatasmithSceneEditor) override
 	{
 		if (CreateDatasmithSceneEditorDelegate.IsBound() && InCreateDatasmithSceneEditor.GetHandle() == CreateDatasmithSceneEditorDelegate.GetHandle())
 		{
@@ -80,7 +80,7 @@ public:
 		}
 	}
 
-	virtual FOnCreateDatasmithSceneEditor GetDatasmithSceneEditorHandler() const
+	virtual FOnCreateDatasmithSceneEditor GetDatasmithSceneEditorHandler() const override
 	{
 		return CreateDatasmithSceneEditorDelegate;
 	}
@@ -95,7 +95,7 @@ public:
 		DatasmithImporterMap.Remove(Registrar);
 	}
 
-	TArray<FImporterDescription> GetDatasmithImporters()
+	TArray<FImporterDescription> GetDatasmithImporters() override
 	{
 		TArray<FImporterDescription> Result;
 
@@ -130,12 +130,12 @@ public:
 		return TOptional<bool>();
 	}
 
-	virtual void RegisterIsAssetAutoReimportAvailableHandler(FOnIsAssetAutoReimportAvailable&& IsAssetAutoReimportAvailableDelegate)
+	virtual void RegisterIsAssetAutoReimportAvailableHandler(FOnIsAssetAutoReimportAvailable&& IsAssetAutoReimportAvailableDelegate) override
 	{
 		IsAssetAutoReimportAvailableHandler = MoveTemp(IsAssetAutoReimportAvailableDelegate);
 	}
 	
-	virtual void UnregisterIsAssetAutoReimportAvailableHandler(FDelegateHandle InHandle)
+	virtual void UnregisterIsAssetAutoReimportAvailableHandler(FDelegateHandle InHandle) override
 	{
 		if (IsAssetAutoReimportAvailableHandler.GetHandle() == InHandle)
 		{
@@ -143,7 +143,7 @@ public:
 		}
 	}
 	
-	virtual TOptional<bool> IsAssetAutoReimportAvailable(UObject* Asset) const
+	virtual TOptional<bool> IsAssetAutoReimportAvailable(UObject* Asset) const override
 	{
 		if (IsAssetAutoReimportAvailableHandler.IsBound())
 		{

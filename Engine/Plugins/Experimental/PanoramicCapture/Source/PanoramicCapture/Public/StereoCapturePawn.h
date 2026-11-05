@@ -30,7 +30,7 @@ public:
     {
     }
 
-    virtual void UpdateOperation(FLatentResponse& Response)
+    virtual void UpdateOperation(FLatentResponse& Response) override
     {
         Response.FinishAndTriggerIf(IsStereoCaptureDone, ExecutionFunction, OutputLink, CallbackTarget);
     }

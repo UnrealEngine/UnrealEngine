@@ -47,7 +47,7 @@ public:
 	/** End IMeshPaintGeometryAdapter Overrides */
 		
 	/** Start FBaseMeshPaintGeometryAdapter Overrides */
-	UE_API virtual bool InitializeVertexData();
+	UE_API virtual bool InitializeVertexData() override;
 	/** End FBaseMeshPaintGeometryAdapter Overrides */
 protected:
 

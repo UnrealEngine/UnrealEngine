@@ -312,7 +312,7 @@ void FNaniteDisplacedMeshCompilingManager::FinishCompilation(TArrayView<UNaniteD
 			{
 			}
 
-			void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority)
+			void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority) override
 			{
 				NaniteDisplacedMesh->Reschedule(InThreadPool, InPriority);
 			}

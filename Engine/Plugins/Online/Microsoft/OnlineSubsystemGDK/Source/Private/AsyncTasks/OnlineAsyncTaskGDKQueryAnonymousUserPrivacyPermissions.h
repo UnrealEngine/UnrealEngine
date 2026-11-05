@@ -42,7 +42,7 @@ public:
 
 	virtual void Initialize() override;
 
-	virtual void TriggerDelegates();
+	virtual void TriggerDelegates() override;
 
 protected:
 	TArray<XblAnonymousUserType> UserTypesToQuery;

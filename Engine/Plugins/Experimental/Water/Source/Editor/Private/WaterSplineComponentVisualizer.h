@@ -142,7 +142,7 @@ public:
 	virtual bool HandleInputDelta(FEditorViewportClient* ViewportClient, FViewport* Viewport, FVector& DeltaTranslate, FRotator& DeltaRotate, FVector& DeltaScale) override;
 
 	/** Add menu sections to the context menu */
-	virtual void GenerateContextMenuSections(FMenuBuilder& InMenuBuilder) const;
+	virtual void GenerateContextMenuSections(FMenuBuilder& InMenuBuilder) const override;
 
 	/** Get the water spline component we are currently editing */
 	UWaterSplineComponent* GetEditedWaterSplineComponent() const;
@@ -153,7 +153,7 @@ protected:
 	virtual void ClearSelectionState();
 
 	/** Update the key selection state of the visualizer */
-	virtual void ChangeSelectionState(int32 Index, bool bIsCtrlHeld);
+	virtual void ChangeSelectionState(int32 Index, bool bIsCtrlHeld) override;
 
 	/** Updates the component and selected properties if the component has changed */
 	const UWaterSplineComponent* UpdateSelectedWaterSplineComponent(HComponentVisProxy* VisProxy);

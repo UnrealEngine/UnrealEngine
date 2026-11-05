@@ -120,7 +120,7 @@ namespace DataprepSnapshotUtil
 			return FMath::Min(Bytes.Num(), LimitSize);
 		}
 
-		void Serialize( void* Data, int64 Num )
+		void Serialize( void* Data, int64 Num ) override
 		{
 			if (Num && !ArIsError)
 			{

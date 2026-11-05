@@ -48,7 +48,7 @@ public:
 	virtual FText GetToolkitToolTipText() const override;
 	//~ End IToolkit Interface
 
-	virtual void FocusWindow(UObject* ObjectToFocusOn = NULL);
+	virtual void FocusWindow(UObject* ObjectToFocusOn = NULL) override;
 
 	//~ Begin FEditorUndoClient Interface
 	virtual void PostUndo(bool bSuccess) override;

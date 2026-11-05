@@ -19,5 +19,5 @@ protected:
 
 private:
 	/** IDetailCustomization interface */
-	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder);
+	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
 };

@@ -81,7 +81,7 @@ protected:
 #endif
 	UE_API virtual void MoviePipelineRenderShowFlagOverride(FEngineShowFlags& OutShowFlag) override;
 	UE_API virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) override;
-	virtual bool IsAntiAliasingSupported() const { return true; }
+	virtual bool IsAntiAliasingSupported() const override { return true; }
 	virtual int32 GetOutputFileSortingOrder() const override { return 1; }
 	UE_API virtual FSceneViewStateInterface* GetSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload) override;
 	UE_API virtual FSceneViewStateInterface* GetExposureSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload, int32 CubeFaceIndex) override;

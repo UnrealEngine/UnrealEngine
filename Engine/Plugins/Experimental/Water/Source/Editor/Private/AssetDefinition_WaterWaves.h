@@ -16,7 +16,7 @@ public:
 	virtual FText GetAssetDisplayName() const override;
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(0, 85, 200)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
-	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const;
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 	// End IAssetTypeActions Interface
 };

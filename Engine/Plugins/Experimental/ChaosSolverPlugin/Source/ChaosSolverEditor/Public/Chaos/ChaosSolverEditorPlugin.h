@@ -15,8 +15,8 @@ class IChaosSolverEditorPlugin : public IModuleInterface
 	TArray<IConsoleObject*> EditorCommands;
 
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 
 	/**

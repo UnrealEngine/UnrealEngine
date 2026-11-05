@@ -23,7 +23,7 @@ public:
 	//~ UEdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual FText GetTooltipText() const override;
-	UE_API virtual FText GetMenuCategory() const;
+	UE_API virtual FText GetMenuCategory() const override;
 	//~ End of UEdGraphNode
 
 	//~ Begin UK2Node interface

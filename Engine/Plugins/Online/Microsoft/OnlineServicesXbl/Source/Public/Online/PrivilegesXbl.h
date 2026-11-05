@@ -42,7 +42,7 @@ namespace UE::Online {
 
 		// Begin IPrivileges
 
-		TOnlineAsyncOpHandle<FQueryUserPrivilege> QueryUserPrivilege(FQueryUserPrivilege::Params&& Params);
+		TOnlineAsyncOpHandle<FQueryUserPrivilege> QueryUserPrivilege(FQueryUserPrivilege::Params&& Params) override;
 		// End IPrivileges
 
 	protected:

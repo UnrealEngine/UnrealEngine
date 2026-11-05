@@ -32,7 +32,7 @@ public:
 	//~ End SGraphNode interface
 
 	//~ Begin SDisplayClusterConfiguratorBaseNode interface
-	virtual bool CanNodeBeResized() const { return false; }
+	virtual bool CanNodeBeResized() const override { return false; }
 	//~ End of SDisplayClusterConfiguratorBaseNode interface
 
 private:

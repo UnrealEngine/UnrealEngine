@@ -54,7 +54,7 @@ public:
 	virtual bool CanEverAffectWaterInfo() const override { return false; }
 
 #if WITH_EDITOR
-	virtual const FWaterCurveSettings& GetWaterCurveSettings() const { return WaterCurveSettings; }
+	virtual const FWaterCurveSettings& GetWaterCurveSettings() const override { return WaterCurveSettings; }
 	virtual const FWaterBodyHeightmapSettings& GetWaterHeightmapSettings() const override { return WaterHeightmapSettings; }
 	virtual const TMap<FName, FWaterBodyWeightmapSettings>& GetLayerWeightmapSettings() const override { return WaterWeightmapSettings; }
 	UE_API virtual ETextureRenderTargetFormat GetBrushRenderTargetFormat() const override;

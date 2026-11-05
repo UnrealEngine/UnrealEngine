@@ -37,23 +37,23 @@ public:
 
 protected:
 	//~ Begin SDMXEntityTreeViewBase interface
-	virtual TSharedRef<SWidget> GenerateAddNewEntityButton();
-	virtual void RebuildNodes(const TSharedPtr<FDMXEntityTreeRootNode>& InRootNode);
-	virtual TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FDMXEntityTreeNodeBase> Node, const TSharedRef<STableViewBase>& OwnerTable);
-	virtual TSharedPtr<SWidget> OnContextMenuOpen();
-	virtual void OnSelectionChanged(TSharedPtr<FDMXEntityTreeNodeBase> InSelectedNodePtr, ESelectInfo::Type SelectInfo);
-	virtual void OnCutSelectedNodes();
-	virtual bool CanCutNodes() const;
-	virtual void OnCopySelectedNodes();
-	virtual bool CanCopyNodes() const;
-	virtual void OnPasteNodes();
-	virtual bool CanPasteNodes() const;
-	virtual bool CanDuplicateNodes() const;
-	virtual void OnDuplicateNodes();
-	virtual void OnDeleteNodes();
-	virtual bool CanDeleteNodes() const;
-	virtual void OnRenameNode();
-	virtual bool CanRenameNode() const;
+	virtual TSharedRef<SWidget> GenerateAddNewEntityButton() override;
+	virtual void RebuildNodes(const TSharedPtr<FDMXEntityTreeRootNode>& InRootNode) override;
+	virtual TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FDMXEntityTreeNodeBase> Node, const TSharedRef<STableViewBase>& OwnerTable) override;
+	virtual TSharedPtr<SWidget> OnContextMenuOpen() override;
+	virtual void OnSelectionChanged(TSharedPtr<FDMXEntityTreeNodeBase> InSelectedNodePtr, ESelectInfo::Type SelectInfo) override;
+	virtual void OnCutSelectedNodes() override;
+	virtual bool CanCutNodes() const override;
+	virtual void OnCopySelectedNodes() override;
+	virtual bool CanCopyNodes() const override;
+	virtual void OnPasteNodes() override;
+	virtual bool CanPasteNodes() const override;
+	virtual bool CanDuplicateNodes() const override;
+	virtual void OnDuplicateNodes() override;
+	virtual void OnDeleteNodes() override;
+	virtual bool CanDeleteNodes() const override;
+	virtual void OnRenameNode() override;
+	virtual bool CanRenameNode() const override;
 	//~ End SDMXEntityTreeViewBase interface
 
 private:

@@ -575,7 +575,7 @@ public:
 		delete Singleton;
 		Singleton = NULL;
 	}
-	virtual IAudioFormat* GetAudioFormat()
+	virtual IAudioFormat* GetAudioFormat() override
 	{
 		if (!Singleton)
 		{

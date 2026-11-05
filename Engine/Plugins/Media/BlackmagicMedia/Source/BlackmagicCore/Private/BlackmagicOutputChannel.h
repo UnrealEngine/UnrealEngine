@@ -16,15 +16,15 @@ public:
 	virtual ~CustomAllocator();
 
 	// IUnknown methods
-	virtual HRESULT STDMETHODCALLTYPE	QueryInterface(REFIID iid, LPVOID* ppv);
-	virtual ULONG STDMETHODCALLTYPE		AddRef(void);
-	virtual ULONG STDMETHODCALLTYPE		Release(void);
+	virtual HRESULT STDMETHODCALLTYPE	QueryInterface(REFIID iid, LPVOID* ppv) override;
+	virtual ULONG STDMETHODCALLTYPE		AddRef(void) override;
+	virtual ULONG STDMETHODCALLTYPE		Release(void) override;
 
 	// IDeckLinkMemoryAllocator methods
-	virtual HRESULT STDMETHODCALLTYPE	AllocateBuffer(unsigned int bufferSize, void** allocatedBuffer);
-	virtual HRESULT STDMETHODCALLTYPE	ReleaseBuffer(void* buffer);
-	virtual HRESULT STDMETHODCALLTYPE	Commit();
-	virtual HRESULT STDMETHODCALLTYPE	Decommit();
+	virtual HRESULT STDMETHODCALLTYPE	AllocateBuffer(unsigned int bufferSize, void** allocatedBuffer) override;
+	virtual HRESULT STDMETHODCALLTYPE	ReleaseBuffer(void* buffer) override;
+	virtual HRESULT STDMETHODCALLTYPE	Commit() override;
+	virtual HRESULT STDMETHODCALLTYPE	Decommit() override;
 
 private:
 	ULONG RefCount;
@@ -60,7 +60,7 @@ namespace BlackmagicDesign
 				}
 			}
 
-			virtual void Clear()
+			virtual void Clear() override
 			{
 				if (AudioBuffer && AudioBufferSize != 0)
 				{
@@ -77,13 +77,13 @@ namespace BlackmagicDesign
 			FOutputChannelNotificationCallback(FOutputChannel* InOwner, IDeckLinkOutput* InDeckLinkOutput);
 			virtual ~FOutputChannelNotificationCallback() = default;
 
-			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, LPVOID *ppv);
+			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, LPVOID *ppv) override;
 
-			ULONG STDMETHODCALLTYPE AddRef();
-			ULONG STDMETHODCALLTYPE Release();
+			ULONG STDMETHODCALLTYPE AddRef() override;
+			ULONG STDMETHODCALLTYPE Release() override;
 
-			HRESULT STDMETHODCALLTYPE ScheduledFrameCompleted(IDeckLinkVideoFrame* InCompletedFrame, BMDOutputFrameCompletionResult InResult);
-			HRESULT STDMETHODCALLTYPE ScheduledPlaybackHasStopped();
+			HRESULT STDMETHODCALLTYPE ScheduledFrameCompleted(IDeckLinkVideoFrame* InCompletedFrame, BMDOutputFrameCompletionResult InResult) override;
+			HRESULT STDMETHODCALLTYPE ScheduledPlaybackHasStopped() override;
 
 		private:
 			FOutputChannel* OutputChannel;
@@ -97,12 +97,12 @@ namespace BlackmagicDesign
 			FOutputChannelRenderAudioCallback(FOutputChannel* InOwner, IDeckLinkOutput* InDeckLinkOutput);
 			virtual ~FOutputChannelRenderAudioCallback() {}
 
-			HRESULT STDMETHODCALLTYPE RenderAudioSamples(BOOL Preroll);
+			HRESULT STDMETHODCALLTYPE RenderAudioSamples(BOOL Preroll) override;
 
-			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, LPVOID* ppv);
+			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, LPVOID* ppv) override;
 
-			ULONG STDMETHODCALLTYPE AddRef();
-			ULONG STDMETHODCALLTYPE Release();
+			ULONG STDMETHODCALLTYPE AddRef() override;
+			ULONG STDMETHODCALLTYPE Release() override;
 		
 		private:
 			FOutputChannel* OutputChannel;

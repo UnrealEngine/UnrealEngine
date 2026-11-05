@@ -84,7 +84,7 @@ public:
 			}, 0.1f));
 	}
 
-	void TearDown(FAutomationTestBase* TestObj)
+	void TearDown(FAutomationTestBase* TestObj) override
 	{
 		if (GetSubjectWidget()->GetTestJSONObjectToWrite().IsValid() && !FSlateTestHelper::WriteJSONToTxt(GetSubjectWidget()->GetTestJSONObjectToWrite().ToSharedRef(), GetTestName()))
 		{

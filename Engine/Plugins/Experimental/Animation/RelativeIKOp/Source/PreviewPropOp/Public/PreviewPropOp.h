@@ -115,7 +115,7 @@ struct FIKRetargetPreviewPropOpSettings : public FIKRetargetOpSettingsBase
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
 #if WITH_EDITOR
-	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName);
+	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif //WITH_EDITOR
 
 	// Attach bone source -> target name mapping 

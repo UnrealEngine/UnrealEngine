@@ -15,7 +15,7 @@
 
 struct FPreAnimatedLensFileTokenProducer : IMovieScenePreAnimatedTokenProducer
 {
-	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const
+	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
 	{
 		struct FLensFileToken : IMovieScenePreAnimatedToken
 		{
@@ -28,7 +28,7 @@ struct FPreAnimatedLensFileTokenProducer : IMovieScenePreAnimatedTokenProducer
 				OriginalEvalMode = LensComponent->GetFIZEvaluationMode();
 			}
 
-			virtual void RestoreState(UObject& Object, const UE::MovieScene::FRestoreStateParams& Params)
+			virtual void RestoreState(UObject& Object, const UE::MovieScene::FRestoreStateParams& Params) override
 			{
 				if (ULensComponent* LensComponent = CastChecked<ULensComponent>(&Object))
 				{

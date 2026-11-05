@@ -246,7 +246,7 @@ public:
 		DebugCategoryInfos.GenerateValueArray(OutCategoryInfos);
 	}
 
-	virtual void UnregisterDebugCategory(const FString& InCategoryName)
+	virtual void UnregisterDebugCategory(const FString& InCategoryName) override
 	{
 		DebugCategoryInfos.Remove(InCategoryName);
 

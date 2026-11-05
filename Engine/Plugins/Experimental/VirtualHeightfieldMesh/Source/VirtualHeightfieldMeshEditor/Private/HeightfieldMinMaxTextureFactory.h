@@ -12,7 +12,7 @@ class UHeightfieldMinMaxTextureFactory : public UFactory
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UFactory Interface
-	virtual bool ShouldShowInNewMenu() const { return false; }
+	virtual bool ShouldShowInNewMenu() const override { return false; }
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	//~ Begin UFactory Interface	
 };

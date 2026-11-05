@@ -69,7 +69,7 @@ public:
 	virtual void SetVertexColor(int32 VertexIndex, FColor Color, bool bInstance = true) override;
 	virtual FMatrix GetComponentToWorldMatrix() const override;
 
-	virtual TArray<FVector> SphereIntersectVertices(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const;
+	virtual TArray<FVector> SphereIntersectVertices(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const override;
 
 	/** Sets the represented clothing asset to the UClothingAssetBase retrieved from the AssetGUID */
 	virtual void SetSelectedClothingAsset(const FGuid& InAssetGuid, int32 InAssetLod, int32 InMaskIndex);
@@ -83,7 +83,7 @@ public:
 protected:
 
 	/** Initialize adapter data ready for painting */
-	virtual bool InitializeVertexData();
+	virtual bool InitializeVertexData() override;
 
 	/** Whether or not our current asset/lod/mask selection has a valid paintable surface */
 	bool HasValidSelection() const;

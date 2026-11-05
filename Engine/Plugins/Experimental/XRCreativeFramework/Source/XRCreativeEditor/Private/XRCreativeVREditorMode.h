@@ -28,7 +28,7 @@ public:
 	//~ Begin UVREditorModeBase interface
 	virtual void Enter() override;
 	virtual void Exit(bool bInShouldDisableStereo) override;
-	virtual bool WantsToExitMode() const { return bWantsToExitMode; }
+	virtual bool WantsToExitMode() const override { return bWantsToExitMode; }
 
 	UFUNCTION(BlueprintCallable, Category="XR Creative")
 	virtual FTransform GetRoomTransform() const override;

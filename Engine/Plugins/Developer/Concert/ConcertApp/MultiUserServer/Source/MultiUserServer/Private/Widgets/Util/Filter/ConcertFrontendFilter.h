@@ -26,19 +26,19 @@ namespace UE::MultiUserServer
 		/** Exposes widgets with which the filter can be edited. */
 		virtual void ExposeEditWidgets(FMenuBuilder& MenuBuilder) {}
 		
-		virtual void ModifyContextMenu(FMenuBuilder& MenuBuilder)
+		virtual void ModifyContextMenu(FMenuBuilder& MenuBuilder) override
 		{
 			MenuBuilder.BeginSection("EditFilter", NSLOCTEXT("TConcertFrontendFilter", "EditFilter", "Edit Filter"));
 			ExposeEditWidgets(MenuBuilder);
 		}
 
-		virtual FText GetToolTipText() const { return FText::GetEmpty(); }
-		virtual FLinearColor GetColor() const { return FLinearColor::White; }
-		virtual FName GetIconName() const { return NAME_None; }
-		virtual bool IsInverseFilter() const { return false; }
-		virtual void ActiveStateChanged(bool bActive) {}
-		virtual void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const {}
-		virtual void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) {}
+		virtual FText GetToolTipText() const override { return FText::GetEmpty(); }
+		virtual FLinearColor GetColor() const override { return FLinearColor::White; }
+		virtual FName GetIconName() const override { return NAME_None; }
+		virtual bool IsInverseFilter() const override { return false; }
+		virtual void ActiveStateChanged(bool bActive) override {}
+		virtual void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const override {}
+		virtual void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) override {}
 	};
 
 	/**

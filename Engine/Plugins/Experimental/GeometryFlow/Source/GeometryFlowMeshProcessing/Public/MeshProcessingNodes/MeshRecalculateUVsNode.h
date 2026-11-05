@@ -84,7 +84,7 @@ public:
 		const FNamedDataMap& DatasIn,
 		const FMeshRecalculateUVsSettings& Settings,
 		FDynamicMesh3& MeshInOut,
-		TUniquePtr<FEvaluationInfo>& EvaluationInfo)
+		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override
 	{
 		RecalculateUVsOnMesh(MeshInOut, Settings);
 	}

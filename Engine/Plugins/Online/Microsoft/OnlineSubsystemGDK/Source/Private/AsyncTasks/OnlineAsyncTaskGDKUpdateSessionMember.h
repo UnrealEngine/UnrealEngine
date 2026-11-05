@@ -31,7 +31,7 @@ protected:
 
 	virtual bool UpdateSession(FGDKMultiplayerSessionHandle Session) override;
 
-	virtual void TriggerDelegates();
+	virtual void TriggerDelegates() override;
 
 	FName SessionIdentifier;
 };

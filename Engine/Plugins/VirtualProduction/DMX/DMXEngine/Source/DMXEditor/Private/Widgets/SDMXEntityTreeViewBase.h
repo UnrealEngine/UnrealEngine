@@ -152,7 +152,7 @@ public:
 
 protected:
 	//~ Begin SWidget interface
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget Interface
 
 	//~ Begin FEditorUndoClient Interface

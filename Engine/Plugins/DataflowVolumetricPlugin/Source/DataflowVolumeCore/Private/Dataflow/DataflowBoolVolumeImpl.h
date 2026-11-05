@@ -24,7 +24,7 @@ namespace UE::DataflowVolume::Private
 		openvdb::BoolGrid::Ptr GetGrid() const;
 		void SetGrid(const openvdb::BoolGrid::Ptr& InBoolGrid, const FString& InGridName = "");
 		FString GetGridType() const;
-		FString VolumeInfo() const;
+		FString VolumeInfo() const override;
 
 	};
 }

@@ -19,5 +19,5 @@ public:
 	UFUNCTION(BlueprintImplementableEvent)
 	void AutoPopulate(UObject* Object, bool& Success, float& Value);
 	
-	virtual void NativeAutoPopulate(UObject* InObject, bool& OutSuccess, float& OutValue) { AutoPopulate(InObject, OutSuccess, OutValue); }
+	virtual void NativeAutoPopulate(UObject* InObject, bool& OutSuccess, float& OutValue) override { AutoPopulate(InObject, OutSuccess, OutValue); }
 };

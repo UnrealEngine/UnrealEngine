@@ -32,7 +32,7 @@ public:
 
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
 	virtual void Clear(IRewindDebugger* RewindDebugger) override;
-	virtual FString GetName() { return TEXT("RewindDebuggerCamera"); }
+	virtual FString GetName() override { return TEXT("RewindDebuggerCamera"); }
 
 	ERewindDebuggerCameraMode CameraMode() const;
 	void SetCameraMode(ERewindDebuggerCameraMode Mode);

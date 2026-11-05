@@ -19,7 +19,7 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
 	virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAssetData) const override;
-	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& InOpenArgs) const;
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& InOpenArgs) const override;
 	//~End UAssetDefinitionDefault interface
 
 private:

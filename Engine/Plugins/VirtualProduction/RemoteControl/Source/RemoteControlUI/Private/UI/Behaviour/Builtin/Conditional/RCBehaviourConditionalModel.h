@@ -28,7 +28,7 @@ public:
 	URCBehaviourConditional* GetConditionalBehaviour();
 
 	/** Add a Logic Action using a remote control field as input */
-	virtual URCAction* AddAction(const TSharedRef<const FRemoteControlField> InRemoteControlField);
+	virtual URCAction* AddAction(const TSharedRef<const FRemoteControlField> InRemoteControlField) override;
 
 	/** Returns true if this behaviour have a details widget or false if not*/
 	virtual bool HasBehaviourDetailsWidget() override;
@@ -43,7 +43,7 @@ public:
 	void SetSelectedConditionType(const ERCBehaviourConditionType InCondition);
 
 	/** The Actions List widget to be used for Conditional Behaviour */	
-	virtual TSharedPtr<SRCLogicPanelListBase> GetActionsListWidget(TSharedRef<SRCActionPanel> InActionPanel);
+	virtual TSharedPtr<SRCLogicPanelListBase> GetActionsListWidget(TSharedRef<SRCActionPanel> InActionPanel) override;
 
 	/** The condition type currently selected by the user */
 	ERCBehaviourConditionType Condition;

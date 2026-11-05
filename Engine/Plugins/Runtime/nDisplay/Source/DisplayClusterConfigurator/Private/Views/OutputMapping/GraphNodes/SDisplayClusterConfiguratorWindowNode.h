@@ -39,7 +39,7 @@ public:
 
 	//~ Begin SDisplayClusterConfiguratorBaseNode interface
 	virtual bool CanNodeBeSnapAligned() const override { return true; }
-	virtual bool CanNodeBeResized() const { return IsNodeUnlocked(); }
+	virtual bool CanNodeBeResized() const override { return IsNodeUnlocked(); }
 	virtual bool IsAspectRatioFixed() const override;
 
 protected:

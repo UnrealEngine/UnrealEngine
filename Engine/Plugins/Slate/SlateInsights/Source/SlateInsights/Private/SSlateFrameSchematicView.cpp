@@ -159,7 +159,7 @@ namespace Private
 			SMultiColumnTableRow<TSharedPtr<FWidgetUpdateInfo>>::Construct(FSuperRowType::FArguments(), InOwnerTable);
 		}
 
-		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column)
+		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override
 		{
 			if (Column == ColumnWidgetId)
 			{

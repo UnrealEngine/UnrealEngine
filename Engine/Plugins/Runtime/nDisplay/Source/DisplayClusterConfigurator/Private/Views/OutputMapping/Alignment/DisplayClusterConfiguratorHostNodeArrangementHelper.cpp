@@ -200,7 +200,7 @@ public:
 		}
 	}
 
-	virtual bool CheckForIntersections() const { return false; }
+	virtual bool CheckForIntersections() const override { return false; }
 
 private:
 	struct FGridAxisCell

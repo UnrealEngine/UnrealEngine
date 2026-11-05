@@ -66,7 +66,7 @@ public:
 		}
 	}
 
-	virtual void OpenEditToolMenuDialog(UToolMenu* ToolMenu) const
+	virtual void OpenEditToolMenuDialog(UToolMenu* ToolMenu) const override
 	{
 		TSharedPtr<SWindow> ParentWindow = FGlobalTabmanager::Get()->GetRootWindow();
 		const FVector2D WindowSize = FVector2D(940, 540);

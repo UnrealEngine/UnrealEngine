@@ -19,7 +19,7 @@ public:
 
 	//~ UDataprepFetcher interface
 	virtual bool IsThreadSafe() const final;
-	virtual FText GetNodeDisplayFetcherName_Implementation() const;
+	virtual FText GetNodeDisplayFetcherName_Implementation() const override;
 	//~ End of UDataprepFetcher interface
 };
 
@@ -35,6 +35,6 @@ public:
 
 	//~ UDataprepFetcher interface
 	virtual bool IsThreadSafe() const final;
-	virtual FText GetNodeDisplayFetcherName_Implementation() const;
+	virtual FText GetNodeDisplayFetcherName_Implementation() const override;
 	//~ End of UDataprepFetcher interface
 };

@@ -29,7 +29,7 @@ public:
 	//~ End UObject interface
 
 	//~ Begin DMXPixelMappingScript interface
-	virtual void Layout_Implementation(const TArray<FDMXPixelMappingLayoutToken>& InTokens, TArray<FDMXPixelMappingLayoutToken>& OutTokens);
+	virtual void Layout_Implementation(const TArray<FDMXPixelMappingLayoutToken>& InTokens, TArray<FDMXPixelMappingLayoutToken>& OutTokens) override;
 	virtual void SetNumTokens(int32 NewNumTokens) override;
 	//~ End DMXPixelMappingScript interface
 

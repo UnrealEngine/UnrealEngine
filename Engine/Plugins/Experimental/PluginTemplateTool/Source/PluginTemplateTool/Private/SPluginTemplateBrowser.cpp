@@ -62,7 +62,7 @@ TSharedRef<ITableRow> SPluginTemplateBrowser::OnGenerateWidgetForTemplateListVie
 			SMultiColumnTableRow<TSharedPtr<FPluginTemplateListItem>>::Construct(FSuperRowType::FArguments(), InOwnerTable);
 		}
 
-		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName)
+		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 		{
 			if (ColumnName == "TemplateNames")
 			{

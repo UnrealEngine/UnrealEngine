@@ -134,7 +134,7 @@ public:
 		UpdateActiveMaterialsInfo();
 	}
 
-	virtual void Shutdown()
+	virtual void Shutdown() override
 	{
 		Super::Shutdown();
 		ActiveSelectedComponent = nullptr;

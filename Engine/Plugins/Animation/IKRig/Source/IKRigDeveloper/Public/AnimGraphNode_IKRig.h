@@ -117,7 +117,7 @@ public:
 	// End of UAnimGraphNode_Base interface
 
 	// UK2Node interface
-	UE_API UObject* GetJumpTargetForDoubleClick() const;
+	UE_API UObject* GetJumpTargetForDoubleClick() const override;
 	// END UK2Node
 
 	// Begin UObject Interface.

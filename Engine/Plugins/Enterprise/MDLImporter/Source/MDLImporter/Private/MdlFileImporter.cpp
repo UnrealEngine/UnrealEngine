@@ -64,7 +64,7 @@ public:
 		return MDLImporter.GetLogMessages();
 	}
 
-	bool Reimport(const FString& InFileName, const UMDLImporterOptions& InImporterOptions, UMaterialInterface* OutMaterial)
+	bool Reimport(const FString& InFileName, const UMDLImporterOptions& InImporterOptions, UMaterialInterface* OutMaterial) override
 	{
 		FMDLImporter& MDLImporter = GetImporterInstance();
 		return MDLImporter.Reimport(InFileName, InImporterOptions, OutMaterial);

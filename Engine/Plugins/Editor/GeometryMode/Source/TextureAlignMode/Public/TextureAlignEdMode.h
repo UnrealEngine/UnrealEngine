@@ -68,11 +68,11 @@ class FModeTool_Texture : public FModeTool
 public:
 	FModeTool_Texture();
 
-	virtual bool InputDelta(FEditorViewportClient* InViewportClient,FViewport* InViewport,FVector& InDrag,FRotator& InRot,FVector& InScale);
+	virtual bool InputDelta(FEditorViewportClient* InViewportClient,FViewport* InViewport,FVector& InDrag,FRotator& InRot,FVector& InScale) override;
 
 	// override these to allow this tool to keep track of the users dragging during a single drag event
-	virtual bool StartModify()	{ PreviousInputDrag = FVector::ZeroVector; return true; }
-	virtual bool EndModify()	{ return true; }
+	virtual bool StartModify() override	{ PreviousInputDrag = FVector::ZeroVector; return true; }
+	virtual bool EndModify() override	{ return true; }
 
 private:
 	FVector PreviousInputDrag;

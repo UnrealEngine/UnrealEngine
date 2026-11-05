@@ -24,7 +24,7 @@ public:
 		static const auto Categories = { EAssetCategoryPaths::Audio };
 		return Categories;
 	}
-	virtual bool CanImport() const { return true; }
+	virtual bool CanImport() const override { return true; }
 
 };
 

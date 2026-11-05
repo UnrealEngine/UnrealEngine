@@ -88,7 +88,7 @@ public:
 			                 TArray<int32>&           UVIndexBuffer,
 			                 TArray<int32>&           VertexRemapArray,
 			                 float&                   MaxStretch,
-			                 int32&                   NumCharts) const 
+			                 int32&                   NumCharts) const override 
 	{
 		ProxyLOD::FTextureAtlasDesc TextureAtlasDesc(FIntPoint(Height, Width), GutterSpace);
 		return ProxyLOD::GenerateUVs(TextureAtlasDesc, VertexBuffer, IndexBuffer, AdjacencyBuffer, Callback, UVVertexBuffer, UVIndexBuffer, VertexRemapArray, MaxStretch, NumCharts);

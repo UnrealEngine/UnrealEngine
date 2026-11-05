@@ -110,7 +110,7 @@ private:
 	TSharedPtr<SWidget> OnContextMenuOpening();
 
 	/** Handles key presses on the tree view */
-	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	/** Handles double clicks on the tree view to rename the item */
 	void OnTreeViewDoubleClick(TSharedPtr<FTemplateFolderTreeItem> TreeItem);

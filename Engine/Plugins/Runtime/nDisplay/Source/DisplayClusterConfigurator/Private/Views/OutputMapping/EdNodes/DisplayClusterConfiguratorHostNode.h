@@ -40,10 +40,10 @@ public:
 	virtual FNodeAlignmentAnchors GetNodeAlignmentAnchors(bool bAsParent = false) const override;
 	virtual bool IsNodeVisible() const override;
 	virtual bool IsNodeUnlocked() const override;
-	virtual bool IsNodeAutoPositioned() const { return !CanUserMoveNode(); }
+	virtual bool IsNodeAutoPositioned() const override { return !CanUserMoveNode(); }
 	virtual bool IsNodeAutosized() const override { return !CanUserResizeNode(); }
 	virtual bool CanNodeOverlapSiblings() const override { return false; }
-	virtual bool CanNodeEncroachChildBounds() const { return false; }
+	virtual bool CanNodeEncroachChildBounds() const override { return false; }
 
 	virtual void DeleteObject() override;
 

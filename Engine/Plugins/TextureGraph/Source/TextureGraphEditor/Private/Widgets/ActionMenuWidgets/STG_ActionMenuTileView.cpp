@@ -97,7 +97,7 @@ class STG_CategoryHeaderExpanderArrow : public SExpanderArrow
 		return FReply::Handled();
 	}
 
-	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override
 	{
 		return FCursorReply::Cursor(EMouseCursor::Default);
 	}
@@ -173,12 +173,12 @@ public:
 		ContentBorder->SetContent(InContent);
 	}
 
-	virtual const FSlateBrush* GetBorder() const
+	virtual const FSlateBrush* GetBorder() const override
 	{
 		return nullptr;
 	}
 
-	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
 		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 		{

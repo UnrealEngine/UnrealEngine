@@ -127,7 +127,7 @@ public:
 	virtual void NotifyContentBundleChanged(const FContentBundleEditor* ContentBundle) override { OnContentBundleChanged().Broadcast(ContentBundle); }
 	//~ End IContentBundleEditorSubsystemInterface interface
 
-	UE_API UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const override;
 
 	UContentBundleEditingSubmodule* GetEditingSubmodule() { return ContentBundleEditingSubModule; }
 

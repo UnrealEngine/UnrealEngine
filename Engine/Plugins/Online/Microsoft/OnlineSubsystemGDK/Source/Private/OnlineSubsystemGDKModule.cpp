@@ -91,16 +91,16 @@ public:
 		return TEXT("");
 	}
 
-	IOnlineSessionPtr GetSessionInterface() const
+	IOnlineSessionPtr GetSessionInterface() const override
 	{
 		return nullptr;
 	}
 
-	IOnlineFriendsPtr GetFriendsInterface() const
+	IOnlineFriendsPtr GetFriendsInterface() const override
 	{
 		return nullptr;
 	}
-	bool Init()
+	bool Init() override
 	{
 		return true;
 	}

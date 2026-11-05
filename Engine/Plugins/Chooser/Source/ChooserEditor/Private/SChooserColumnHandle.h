@@ -36,10 +36,10 @@ public:
 
 	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
-	void OnDragLeave(const FDragDropEvent& DragDropEvent);
-	FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
-	FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 private:
 	TAttribute<bool> TableHasFocus;

@@ -11,8 +11,8 @@ public:
 	FMetaHumanPerformanceAudioSection(UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer);
 
 	// ISequencerSectionInterface
-	virtual bool SectionIsResizable() const;
-	virtual bool IsReadOnly() const;
+	virtual bool SectionIsResizable() const override;
+	virtual bool IsReadOnly() const override;
 	virtual int32 OnPaintSection(FSequencerSectionPainter& InPainter) const override;
 
 private:

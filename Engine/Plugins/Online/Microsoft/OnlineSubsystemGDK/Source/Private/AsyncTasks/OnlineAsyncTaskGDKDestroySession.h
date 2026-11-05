@@ -44,7 +44,7 @@ public:
 private:
 
 	// FOnlineAsyncTaskLiveSafeWriteSession
-	virtual bool UpdateSession(FGDKMultiplayerSessionHandle Session);
+	virtual bool UpdateSession(FGDKMultiplayerSessionHandle Session) override;
 
 protected:
 

@@ -16,7 +16,7 @@ public:
 	//~ Begin IInsightsEditorModule Interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
-	virtual void SetStartAnalysisOnInsightsWindowCreated(bool InValue) { bStartAnalysisOnInsightsWindowCreated = InValue; };
+	virtual void SetStartAnalysisOnInsightsWindowCreated(bool InValue) override { bStartAnalysisOnInsightsWindowCreated = InValue; };
 	//~ End IInsightsEditorModule Interface
 
 private:

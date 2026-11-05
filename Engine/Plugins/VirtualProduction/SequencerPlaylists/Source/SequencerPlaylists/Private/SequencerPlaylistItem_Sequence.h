@@ -28,7 +28,7 @@ public:
 	//~ End USequencerPlaylistItem interface
 
 	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 
 	UFUNCTION(BlueprintCallable, Category="Sequencer Playlists")

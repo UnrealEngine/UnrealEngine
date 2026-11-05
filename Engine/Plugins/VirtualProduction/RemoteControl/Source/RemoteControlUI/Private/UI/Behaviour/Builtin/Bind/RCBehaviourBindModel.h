@@ -27,7 +27,7 @@ public:
 	virtual TSharedRef<SWidget> GetBehaviourDetailsWidget() override;
 
 	/** The Actions List widget to be used for Bind Behaviour */
-	virtual TSharedPtr<SRCLogicPanelListBase> GetActionsListWidget(TSharedRef<SRCActionPanel> InActionPanel);
+	virtual TSharedPtr<SRCLogicPanelListBase> GetActionsListWidget(TSharedRef<SRCActionPanel> InActionPanel) override;
 
 	/** Fetches the Bind Behaviour UObject model*/
 	URCBehaviourBind* GetBindBehaviour() const;

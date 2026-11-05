@@ -554,7 +554,7 @@ namespace SizeMapInternals
 			Object->Serialize(*this);
 		}
 
-		FArchive& operator<<(UObject*& Object)
+		FArchive& operator<<(UObject*& Object) override
 		{
 			// Only look at objects which are valid
 			const bool bIsValidObject =

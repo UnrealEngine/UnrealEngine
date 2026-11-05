@@ -25,12 +25,12 @@ public:
 	{
 	}
 
-	virtual FString GetName() const
+	virtual FString GetName() const override
 	{
 		return TEXT("Onnx runtime model optimization");
 	}
 
-	virtual bool ApplyPass(TArray<uint8>& ModelData) const
+	virtual bool ApplyPass(TArray<uint8>& ModelData) const override
 	{
 		onnx::ModelProto ModelProto;
 		const bool result = ModelProto.ParseFromArray(ModelData.GetData(), ModelData.Num());
@@ -134,12 +134,12 @@ private:
 class FOnnxDomainCleanupModelOptimizerPass : public Internal::IModelOptimizerPass
 {
 public:
-	virtual FString GetName() const
+	virtual FString GetName() const override
 	{
 		return TEXT("Onnx domain cleanup");
 	}
 
-	virtual bool ApplyPass(TArray<uint8>& ModelData) const
+	virtual bool ApplyPass(TArray<uint8>& ModelData) const override
 	{
 		onnx::ModelProto ModelProto;
 		const bool result = ModelProto.ParseFromArray(ModelData.GetData(), ModelData.Num());
@@ -186,12 +186,12 @@ public:
 class FOnnxShapeInferenceModelOptimizerPass : public Internal::IModelOptimizerPass
 {
 public:
-	virtual FString GetName() const
+	virtual FString GetName() const override
 	{
 		return TEXT("Onnx shape inference");
 	}
 
-	virtual bool ApplyPass(TArray<uint8>& ModelData) const
+	virtual bool ApplyPass(TArray<uint8>& ModelData) const override
 	{
 		onnx::ModelProto ModelProto;
 		const bool result = ModelProto.ParseFromArray(ModelData.GetData(), ModelData.Num());

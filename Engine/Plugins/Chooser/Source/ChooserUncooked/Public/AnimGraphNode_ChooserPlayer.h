@@ -25,7 +25,7 @@ public:
 	FAnimNode_ChooserPlayer Node;
 
 	// IHasContextClass interface
-	virtual TConstArrayView<FInstancedStruct> GetContextData() const { return Node.ChooserContextDefinition; }
+	virtual TConstArrayView<FInstancedStruct> GetContextData() const override { return Node.ChooserContextDefinition; }
 	// end of IHasContextClass interface
 	
 	// UEdGraphNode interface

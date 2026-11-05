@@ -16,7 +16,7 @@ public:
 											TEXTUREGRAPHENGINE_API RenderMesh_EditorScene(AActor* actor);
 											TEXTUREGRAPHENGINE_API RenderMesh_EditorScene(RenderMesh* parent, TArray<MeshInfoPtr> meshes, MaterialInfoPtr matInfo);
 
-	TEXTUREGRAPHENGINE_API AsyncActionResultPtr					Load();
+	TEXTUREGRAPHENGINE_API AsyncActionResultPtr					Load() override;
 	TEXTUREGRAPHENGINE_API void									PrepareForRendering(UWorld* world, FVector scale) override;
 	TEXTUREGRAPHENGINE_API void									RemoveActors() override;
 

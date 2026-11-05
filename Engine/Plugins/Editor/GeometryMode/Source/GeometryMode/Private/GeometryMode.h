@@ -39,8 +39,8 @@ public:
 	virtual void BuildToolPalette(FName Palette, class FToolBarBuilder& ToolbarBuilder) override;
 
 	/** Modes Panel Header Information **/
-	virtual FText GetActiveToolDisplayName() const;
-	virtual FText GetActiveToolMessage() const;
+	virtual FText GetActiveToolDisplayName() const override;
+	virtual FText GetActiveToolMessage() const override;
 
 	/** Method called when the selection */
 	void OnGeometrySelectionChanged();

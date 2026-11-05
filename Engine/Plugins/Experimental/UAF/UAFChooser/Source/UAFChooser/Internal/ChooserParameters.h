@@ -83,7 +83,7 @@ public:
 	virtual void PostLoad() override;
 
 #if WITH_EDITOR
-	virtual UClass* GetAllowedClass() const;
+	virtual UClass* GetAllowedClass() const override;
 #endif
 
 #if WITH_EDITORONLY_DATA

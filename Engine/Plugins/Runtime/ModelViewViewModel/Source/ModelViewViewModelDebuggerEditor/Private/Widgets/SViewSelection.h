@@ -19,7 +19,7 @@ class SViewSelectionItem : public SMultiColumnTableRow<TSharedPtr<FMVVMViewDebug
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView);
-	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName);
+	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
 private:
 	TSharedPtr<FMVVMViewDebugEntry> Entry;

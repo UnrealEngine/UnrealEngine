@@ -51,7 +51,7 @@ struct FDataprepSchemaAction : public FEdGraphSchemaAction
 
 	/** Simple type info. */
 	static FName StaticGetTypeId() { static FName Type("FDataprepSchemaAction"); return Type; }
-	virtual FName GetTypeId() const { return StaticGetTypeId(); }
+	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
 
 	DECLARE_DELEGATE_OneParam(FOnExecuteAction, const FDataprepSchemaActionContext& /** Context */);
 

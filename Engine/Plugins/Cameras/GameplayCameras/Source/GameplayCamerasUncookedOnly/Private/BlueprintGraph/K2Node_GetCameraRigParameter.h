@@ -31,6 +31,6 @@ public:
 protected:
 
 	// UK2Node_CameraRigBase interface.
-	void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar, const FAssetData& CameraRigAssetData) const;
+	void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar, const FAssetData& CameraRigAssetData) const override;
 };
 

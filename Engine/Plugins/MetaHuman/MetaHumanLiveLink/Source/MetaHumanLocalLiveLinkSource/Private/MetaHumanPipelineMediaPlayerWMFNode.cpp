@@ -54,19 +54,19 @@ public:
 	virtual ~SampleGrabberCallback() = default;
 
 	// IUnknown methods
-	HRESULT QueryInterface(REFIID InRRID, void** InPpv);
-	ULONG AddRef();
-	ULONG Release();
+	HRESULT QueryInterface(REFIID InRRID, void** InPpv) override;
+	ULONG AddRef() override;
+	ULONG Release() override;
 
 	// IMFClockStateSink methods
-	HRESULT OnClockStart(MFTIME, LONGLONG) { return S_OK; }
-	HRESULT OnClockStop(MFTIME) { return S_OK; }
-	HRESULT OnClockPause(MFTIME) { return S_OK; }
-	HRESULT OnClockRestart(MFTIME) { return S_OK; }
-	HRESULT OnClockSetRate(MFTIME, float) { return S_OK; }
+	HRESULT OnClockStart(MFTIME, LONGLONG) override { return S_OK; }
+	HRESULT OnClockStop(MFTIME) override { return S_OK; }
+	HRESULT OnClockPause(MFTIME) override { return S_OK; }
+	HRESULT OnClockRestart(MFTIME) override { return S_OK; }
+	HRESULT OnClockSetRate(MFTIME, float) override { return S_OK; }
 
 	// IMFSampleGrabberSinkCallback methods
-	HRESULT OnSetPresentationClock(IMFPresentationClock* InPresentationClock) 
+	HRESULT OnSetPresentationClock(IMFPresentationClock* InPresentationClock) override 
 	{ 
 		if (PresentationClock)
 		{
@@ -82,8 +82,8 @@ public:
 
 		return S_OK; 
 	}
-	HRESULT OnProcessSample(REFGUID, DWORD, LONGLONG InSampleTime, LONGLONG, const BYTE* InSampleBuffer, DWORD InSampleSize);
-	HRESULT OnShutdown() { return OnSetPresentationClock(nullptr); }
+	HRESULT OnProcessSample(REFGUID, DWORD, LONGLONG InSampleTime, LONGLONG, const BYTE* InSampleBuffer, DWORD InSampleSize) override;
+	HRESULT OnShutdown() override { return OnSetPresentationClock(nullptr); }
 
 	FCriticalSection VideoSampleMutex;
 	TArray<FVideoSample> VideoSamples;

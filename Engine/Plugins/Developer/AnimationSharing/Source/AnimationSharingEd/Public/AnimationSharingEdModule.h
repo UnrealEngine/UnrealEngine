@@ -12,8 +12,8 @@ class FAnimSharingEdModule : public IModuleInterface
 public:
 	FAnimSharingEdModule() {}
 
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 private:
 	class FAssetTypeActions_AnimationSharingSetup* AssetAction;
 };

@@ -27,7 +27,7 @@ public:
 private:
 
 	// FOnlineAsyncTaskGDKSafeWriteSession
-	virtual bool UpdateSession(FGDKMultiplayerSessionHandle Session);
+	virtual bool UpdateSession(FGDKMultiplayerSessionHandle Session) override;
 
 	FUniqueNetIdGDKRef UserId;
 	FOnUnregisterLocalPlayerCompleteDelegate Delegate;

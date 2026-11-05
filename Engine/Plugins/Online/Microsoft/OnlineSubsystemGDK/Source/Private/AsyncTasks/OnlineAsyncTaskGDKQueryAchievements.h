@@ -31,7 +31,7 @@ public:
 	virtual void Initialize() override;
 	
 	// Processes in Online Thread
-	void ProcessResults();
+	void ProcessResults() override;
 	
 	// Processes in Online Thread
 	void ProcessNextResult();

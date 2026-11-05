@@ -139,7 +139,7 @@ private:
     /** drag and drop operations */
     FReply OnDragDetected(
        const FGeometry& MyGeometry,
-       const FPointerEvent& MouseEvent);
+       const FPointerEvent& MouseEvent) override;
     TOptional<EItemDropZone> OnCanAcceptDrop(
        const FDragDropEvent& DragDropEvent,
        EItemDropZone DropZone,

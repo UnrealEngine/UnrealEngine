@@ -22,11 +22,11 @@ public:
 	{
 		return true;
 	}
-	virtual bool IsScheduledTickAllowed() const
+	virtual bool IsScheduledTickAllowed() const override
 	{
 		return true;
 	}
-	virtual EStateTreeStateSelectionRules GetStateSelectionRules() const
+	virtual EStateTreeStateSelectionRules GetStateSelectionRules() const override
 	{
 		return DefaultRules;
 	}

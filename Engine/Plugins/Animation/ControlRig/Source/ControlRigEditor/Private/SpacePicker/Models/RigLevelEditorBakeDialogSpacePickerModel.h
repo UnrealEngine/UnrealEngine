@@ -33,7 +33,7 @@ namespace UE::ControlRigEditor
 
 	protected:
 		//~ Begin FRigSpacePickerModelBase interface
-		virtual TArray<FRigElementKeyWithLabel> GatherAdditionalSpaces(URigHierarchy* Hierarchy, const FRigElementKey& ControlKey) const { return {}; }
+		virtual TArray<FRigElementKeyWithLabel> GatherAdditionalSpaces(URigHierarchy* Hierarchy, const FRigElementKey& ControlKey) const override { return {}; }
 
 		virtual IRigSpacePickerDeleteSpacesInterface* GetDeleteSpacesInterface() override { return nullptr; }					// Disabled
 		virtual IRigSpacePickerMoveSpacesInterface* GetMoveSpacesInterface() override { return nullptr; }						// Disabled

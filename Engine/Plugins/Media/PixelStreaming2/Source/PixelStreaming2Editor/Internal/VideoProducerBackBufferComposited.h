@@ -29,7 +29,7 @@ namespace UE::EditorPixelStreaming2
 #if PLATFORM_APPLE
 		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::Default; }
 #else
-		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::ProducesPreprocessedFrames; }
+		virtual EVideoProducerCapabilities GetCapabilities() override { return EVideoProducerCapabilities::ProducesPreprocessedFrames; }
 #endif
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnFrameSizeChanged, TWeakPtr<FIntRect>);

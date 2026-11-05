@@ -222,8 +222,8 @@ public:
 	//new
 	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy) override;
 	virtual FText GetName() const override;
-	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
-	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap);
+	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const override;
+	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap) override;
 
 
 private:
@@ -264,8 +264,8 @@ public:
 	//new
 	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy) override;
 	virtual FText GetName() const override;
-	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
-	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap);
+	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const override;
+	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap) override;
 
 	/** Sockets have no keys: INDEX_NONE keeps the key tool off the owner's track channels. */
 	virtual int32 GetChannelOffset() const override { return INDEX_NONE; }
@@ -307,7 +307,7 @@ public:
 
 	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy) override;
 	virtual FText GetName() const override;
-	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
+	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const override;
 
 	virtual bool StartTracking() override;
 	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) override;

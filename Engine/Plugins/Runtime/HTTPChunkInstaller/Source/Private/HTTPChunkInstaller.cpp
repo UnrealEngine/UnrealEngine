@@ -944,7 +944,7 @@ public:
 	FChunkSearchVisitor()
 	{}
 
-	virtual bool Visit(const TCHAR* FilenameOrDirectory,bool bIsDirectory)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory,bool bIsDirectory) override
 	{
 		if(bIsDirectory == false)
 		{
@@ -1709,7 +1709,7 @@ public:
 
 	}
 
-	virtual IPlatformChunkInstall* GetPlatformChunkInstall()
+	virtual IPlatformChunkInstall* GetPlatformChunkInstall() override
 	{
 		return ChunkInstaller.Get();
 	}

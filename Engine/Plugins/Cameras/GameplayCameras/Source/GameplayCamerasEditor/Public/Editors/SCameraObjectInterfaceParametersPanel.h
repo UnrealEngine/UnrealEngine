@@ -119,7 +119,7 @@ class UEdGraphSchema_CameraNodeK2 : public UEdGraphSchema_K2
 
 public:
 
-	virtual bool SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction, const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const
+	virtual bool SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction, const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const override
 	{
 		if (ContainerType == EPinContainerType::None || ContainerType == EPinContainerType::Array)
 		{

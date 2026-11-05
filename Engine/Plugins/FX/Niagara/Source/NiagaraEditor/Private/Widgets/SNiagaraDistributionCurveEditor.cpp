@@ -46,7 +46,7 @@ namespace
 		}
 
 		virtual bool IsValid() const override { return DistributionAdapter.IsValid() && DistributionAdapter->GetCurveValue(ChannelIndex) != nullptr; }
-		virtual FRichCurve& GetRichCurve() { return *DistributionAdapter->GetCurveValue(ChannelIndex); }
+		virtual FRichCurve& GetRichCurve() override { return *DistributionAdapter->GetCurveValue(ChannelIndex); }
 		virtual const FRichCurve& GetReadOnlyRichCurve() const override { return *DistributionAdapter->GetCurveValue(ChannelIndex); }
 
 	private:
@@ -69,13 +69,13 @@ namespace
 		{
 		}
 	
-		virtual void GetInputBounds(double& OutMin, double& OutMax) const
+		virtual void GetInputBounds(double& OutMin, double& OutMax) const override
 		{
 			OutMin = CurveEditorOptions->GetViewMinInput();
 			OutMax = CurveEditorOptions->GetViewMaxInput();
 		}
 	
-		virtual void SetInputBounds(double InMin, double InMax)
+		virtual void SetInputBounds(double InMin, double InMax) override
 		{
 			CurveEditorOptions->SetInputViewRange((float)InMin, (float)InMax);
 		}

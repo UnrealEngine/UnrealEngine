@@ -572,7 +572,7 @@ public:
 		return (TargetInterface != nullptr ? TargetInterface->GetUnitTest() : nullptr);
 	}
 
-	virtual void SetLogColor(FSlateColor InLogColor)
+	virtual void SetLogColor(FSlateColor InLogColor) override
 	{
 		if (TargetInterface != nullptr)
 		{

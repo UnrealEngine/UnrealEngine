@@ -126,13 +126,13 @@ public:
 	}
 	
 	// IUnknown interface
-	STDMETHODIMP QueryInterface(REFIID RefID, void** Object);
-	STDMETHODIMP_(ULONG) AddRef();
-	STDMETHODIMP_(ULONG) Release();
+	STDMETHODIMP QueryInterface(REFIID RefID, void** Object) override;
+	STDMETHODIMP_(ULONG) AddRef() override;
+	STDMETHODIMP_(ULONG) Release() override;
 
 	// IMFAsyncCallback interface
-	STDMETHODIMP GetParameters(unsigned long*, unsigned long*) {return E_NOTIMPL;}
-	STDMETHODIMP Invoke(IMFAsyncResult* AsyncResult);
+	STDMETHODIMP GetParameters(unsigned long*, unsigned long*) override {return E_NOTIMPL;}
+	STDMETHODIMP Invoke(IMFAsyncResult* AsyncResult) override;
 
 	/** Opens the specified file, and returns the video dimensions */
 	FIntPoint OpenFile(const FString& FilePath, class FSampleGrabberCallback* SampleGrabberCallback, bool bUseSound);
@@ -196,23 +196,23 @@ public:
 
 
 	// IUnknown interface
-	STDMETHODIMP QueryInterface(REFIID RefID, void** Object);
-	STDMETHODIMP_(ULONG) AddRef();
-	STDMETHODIMP_(ULONG) Release();
+	STDMETHODIMP QueryInterface(REFIID RefID, void** Object) override;
+	STDMETHODIMP_(ULONG) AddRef() override;
+	STDMETHODIMP_(ULONG) Release() override;
 
 	// IMFClockStateSink interface
-	STDMETHODIMP OnClockStart(MFTIME SystemTime, LONGLONG llClockStartOffset) {return S_OK;}
-	STDMETHODIMP OnClockStop(MFTIME SystemTime) {return S_OK;}
-	STDMETHODIMP OnClockPause(MFTIME SystemTime) {return S_OK;}
-	STDMETHODIMP OnClockRestart(MFTIME SystemTime) {return S_OK;}
-	STDMETHODIMP OnClockSetRate(MFTIME SystemTime, float flRate) {return S_OK;}
+	STDMETHODIMP OnClockStart(MFTIME SystemTime, LONGLONG llClockStartOffset) override {return S_OK;}
+	STDMETHODIMP OnClockStop(MFTIME SystemTime) override {return S_OK;}
+	STDMETHODIMP OnClockPause(MFTIME SystemTime) override {return S_OK;}
+	STDMETHODIMP OnClockRestart(MFTIME SystemTime) override {return S_OK;}
+	STDMETHODIMP OnClockSetRate(MFTIME SystemTime, float flRate) override {return S_OK;}
 	
 	// IMFSampleGrabberSinkCallback interface
-	STDMETHODIMP OnSetPresentationClock(IMFPresentationClock* Clock) {return S_OK;}
+	STDMETHODIMP OnSetPresentationClock(IMFPresentationClock* Clock) override {return S_OK;}
 	STDMETHODIMP OnProcessSample(REFGUID MajorMediaType, DWORD SampleFlags,
         LONGLONG SampleTime, LONGLONG SampleDuration, const BYTE* SampleBuffer,
-        DWORD SampleSize);
-	STDMETHODIMP OnShutdown() {return S_OK;}
+        DWORD SampleSize) override;
+	STDMETHODIMP OnShutdown() override {return S_OK;}
 
 	/** True if we have a new sample for readback */
 	bool GetIsSampleReadyToUpdate() const;

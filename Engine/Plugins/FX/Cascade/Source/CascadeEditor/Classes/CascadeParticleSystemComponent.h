@@ -34,7 +34,7 @@ public:
 	// Collision Handling...
 	virtual bool ParticleLineCheck(FHitResult& Hit, AActor* SourceActor, const FVector& End, const FVector& Start, const FVector& Extent, const FCollisionObjectQueryParams&) override;
 
-	virtual bool Editor_CanBeTickManaged()const { return false; }
+	virtual bool Editor_CanBeTickManaged()const override { return false; }
 
 protected:
 	virtual void UpdateLODInformation() override;

@@ -151,7 +151,7 @@ public:
 
 	UE_API virtual void UpdateNodeFields() override;
 
-	virtual int32 GetMinInputPinCount() const { return 1; }
+	virtual int32 GetMinInputPinCount() const override { return 1; }
 
 	virtual int32 GetInputPinCount() const override { return WeightedInputs.Num(); }
 

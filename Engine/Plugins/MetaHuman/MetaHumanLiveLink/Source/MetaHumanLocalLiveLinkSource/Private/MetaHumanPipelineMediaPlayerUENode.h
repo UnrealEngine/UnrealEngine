@@ -47,7 +47,7 @@ public:
 	//~ Begin FGCObject interface
 
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
-	virtual FString GetReferencerName() const;
+	virtual FString GetReferencerName() const override;
 
 	//~ End FGCObject interface
 

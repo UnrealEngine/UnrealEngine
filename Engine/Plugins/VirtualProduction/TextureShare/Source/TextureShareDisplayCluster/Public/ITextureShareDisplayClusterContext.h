@@ -13,5 +13,5 @@ public:
 	virtual ~ITextureShareDisplayClusterContext() = default;
 
 	/** A quick and dirty way to determine which TS data (sub)class this is. */
-	virtual FName GetRTTI() const { return TEXT("TextureShareDisplayCluster"); }
+	virtual FName GetRTTI() const override { return TEXT("TextureShareDisplayCluster"); }
 };

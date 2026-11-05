@@ -31,7 +31,7 @@ public:
 	//~ Begin SDisplayClusterConfiguratorBaseNode interface
 	virtual void SetNodeSize(const FVector2D InLocalSize, bool bFixedAspectRatio) override;
 	virtual bool CanNodeBeSnapAligned() const override { return true; }
-	virtual bool CanNodeBeResized() const;
+	virtual bool CanNodeBeResized() const override;
 	//~ End SDisplayClusterConfiguratorBaseNode interface
 
 private:

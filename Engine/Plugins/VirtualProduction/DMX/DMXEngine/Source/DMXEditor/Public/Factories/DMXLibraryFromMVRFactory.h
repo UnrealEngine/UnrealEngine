@@ -22,7 +22,7 @@ public:
 	UDMXLibraryFromMVRFactory();
 
 	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateFile(UClass* InClass, UObject* Parent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCancelled);
+	virtual UObject* FactoryCreateFile(UClass* InClass, UObject* Parent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCancelled) override;
 	virtual bool FactoryCanImport(const FString& Filename) override;
 	//~ End UFactory Interface	
 

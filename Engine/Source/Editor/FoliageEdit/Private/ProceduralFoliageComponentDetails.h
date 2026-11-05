@@ -20,7 +20,7 @@ public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
 	/** IDetailCustomization interface */
-	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder );
+	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;
 private:
 	FReply OnResimulateClicked();
 	FReply OnLoadUnloadedAreas();

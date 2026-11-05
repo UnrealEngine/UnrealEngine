@@ -382,7 +382,7 @@ protected:
 
 	FBox GetVoronoiBounds(const FFractureToolContext& FractureContext, const TArray<FVector>& Sites) const;
 
-	virtual void ClearVisualizations()
+	virtual void ClearVisualizations() override
 	{
 		Super::ClearVisualizations();
 		VoronoiSites.Empty();

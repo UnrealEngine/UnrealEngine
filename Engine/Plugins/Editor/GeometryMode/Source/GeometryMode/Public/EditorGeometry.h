@@ -122,13 +122,13 @@ class FGeomVertex : public FGeomBase, public FVector3f
 public:
 	FGeomVertex();
 
-	virtual FVector GetWidgetLocation();
+	virtual FVector GetWidgetLocation() override;
 
-	virtual FRotator GetWidgetRotation() const;
+	virtual FRotator GetWidgetRotation() const override;
 
-	virtual FVector GetMidPoint() const;
+	virtual FVector GetMidPoint() const override;
 
-	virtual bool IsVertex() const		{ return 1; }
+	virtual bool IsVertex() const override		{ return 1; }
 
 	/** The list of vertices that this vertex represents. */
 	TArray<FPolyVertexIndex> ActualVertexIndices;
@@ -160,9 +160,9 @@ class FGeomEdge : public FGeomBase
 public:
 	FGeomEdge();
 	
-	virtual FVector GetWidgetLocation();
+	virtual FVector GetWidgetLocation() override;
 
-	virtual FVector GetMidPoint() const;
+	virtual FVector GetMidPoint() const override;
 
 	/** Returns true if InEdge matches this edge, independant of winding. */
 	bool IsSameEdge( const FGeomEdge& InEdge ) const;
@@ -187,9 +187,9 @@ class FGeomPoly : public FGeomBase
 public:
 	FGeomPoly();
 
-	virtual FVector GetWidgetLocation();
+	virtual FVector GetWidgetLocation() override;
 
-	virtual FVector GetMidPoint() const;
+	virtual FVector GetMidPoint() const override;
 
 	/**
 	 * The polygon this poly represents.  This is an index into the polygon array inside 

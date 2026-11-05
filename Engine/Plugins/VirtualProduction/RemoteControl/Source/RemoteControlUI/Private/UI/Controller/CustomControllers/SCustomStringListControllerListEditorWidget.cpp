@@ -274,7 +274,7 @@ private:
 	TWeakPtr<SCustomStringListControllerListEditorWidget> ParentWidgetWeak;
 	FName Entry;
 
-	FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+	FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override
 	{
 		if (!Entry.IsNone())
 		{

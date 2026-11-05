@@ -17,8 +17,8 @@ public:
 	FDMXFixtureTypeFunctionsEditorMatrixItem(const TSharedRef<FDMXEditor>& InDMXEditor, TWeakObjectPtr<UDMXEntityFixtureType> InFixtureType, int32 InModeIndex);
 
 	//~ Begin FDMXFixtureTypeFunctionsEditorFunctionItemBase interface
-	virtual EItemType GetType() const { return EItemType::Matrix; }
-	virtual FText GetDisplayName() const;
+	virtual EItemType GetType() const override { return EItemType::Matrix; }
+	virtual FText GetDisplayName() const override;
 	//~ End FDMXFixtureTypeFunctionsEditorFunctionItemBase interface
 
 	/** Returns the Starting Channel of the Matrix */

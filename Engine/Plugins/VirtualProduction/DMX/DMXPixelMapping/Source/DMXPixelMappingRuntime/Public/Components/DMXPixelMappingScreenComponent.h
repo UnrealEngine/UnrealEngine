@@ -48,7 +48,7 @@ public:
 	//~ Begin UDMXPixelMappingOutputComponent implementation
 #if WITH_EDITOR
 	virtual const FText GetPaletteCategory() override;
-	virtual bool IsExposedToTemplate() { return true; }
+	virtual bool IsExposedToTemplate() override { return true; }
 #endif // WITH_EDITOR
 	//~ End UDMXPixelMappingOutputComponent implementation
 

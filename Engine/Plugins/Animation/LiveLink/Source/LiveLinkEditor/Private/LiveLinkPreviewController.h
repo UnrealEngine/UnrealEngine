@@ -32,11 +32,11 @@ public:
 	UPROPERTY(EditAnywhere, NoClear, Category = "Live Link")
 	TSubclassOf<ULiveLinkRetargetAsset> RetargetAsset;
 
-	virtual void InitializeView(UPersonaPreviewSceneDescription* SceneDescription, IPersonaPreviewScene* PreviewScene) const;
-	virtual void UninitializeView(UPersonaPreviewSceneDescription* SceneDescription, IPersonaPreviewScene* PreviewScene) const;
+	virtual void InitializeView(UPersonaPreviewSceneDescription* SceneDescription, IPersonaPreviewScene* PreviewScene) const override;
+	virtual void UninitializeView(UPersonaPreviewSceneDescription* SceneDescription, IPersonaPreviewScene* PreviewScene) const override;
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar);
+	virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 };

@@ -33,7 +33,7 @@ class FImgMediaEditorModule
 {
 public:
 	//~ IImgMediaEditorModule interface
-	const TArray<TWeakPtr<FImgMediaPlayer>>& GetMediaPlayers()
+	const TArray<TWeakPtr<FImgMediaPlayer>>& GetMediaPlayers() override
 	{
 		return MediaPlayers;
 	}

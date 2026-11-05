@@ -59,15 +59,15 @@ public:
 	void SetTrackingSystem(IXRTrackingSystem& InTrackingSystem);
 
 	/** Invoked after the base AR system has been initialized. */
-	virtual void OnARSystemInitialized() {}
+	virtual void OnARSystemInitialized() override {}
 
-	virtual bool OnStartARGameFrame(FWorldContext& WorldContext);
+	virtual bool OnStartARGameFrame(FWorldContext& WorldContext) override;
 
 	/** @return the tracking quality; if unable to determine tracking quality, return EARTrackingQuality::NotAvailable */
-	virtual EARTrackingQuality OnGetTrackingQuality() const { return EARTrackingQuality::NotTracking; };
+	virtual EARTrackingQuality OnGetTrackingQuality() const override { return EARTrackingQuality::NotTracking; };
 
 	/** @return the reason of limited tracking quality; if the state is not limited, return EARTrackingQualityReason::None */
-	virtual EARTrackingQualityReason OnGetTrackingQualityReason() const { return EARTrackingQualityReason::None; }
+	virtual EARTrackingQualityReason OnGetTrackingQualityReason() const override { return EARTrackingQualityReason::None; }
 
 	/**
 	 * Start the AR system.
@@ -76,19 +76,19 @@ public:
 	 *
 	 * @return true if the system was successfully started
 	 */
-	virtual void OnStartARSession(UARSessionConfig* SessionConfig);
+	virtual void OnStartARSession(UARSessionConfig* SessionConfig) override;
 
 	/** Stop the AR system but leave its internal state intact. */
-	virtual void OnPauseARSession();
+	virtual void OnPauseARSession() override;
 
 	/** Stop the AR system and reset its internal state; this task must succeed. */
-	virtual void OnStopARSession();
+	virtual void OnStopARSession() override;
 
 	/** @return the info about whether the session is running normally or encountered some kind of error. */
-	virtual FARSessionStatus OnGetARSessionStatus() const;
+	virtual FARSessionStatus OnGetARSessionStatus() const override;
 
 	/** Returns true/false based on whether AR features are available */
-	virtual bool IsARAvailable() const;
+	virtual bool IsARAvailable() const override;
 
 	/**
 	 * Set a transform that will align the Tracking Space origin to the World Space origin.
@@ -96,7 +96,7 @@ public:
 	 * Note: Usually, an app will ask the user to select an appropriate location for some
 	 * experience. This allows us to choose an appropriate alignment transform.
 	 */
-	virtual void OnSetAlignmentTransform(const FTransform& InAlignmentTransform);
+	virtual void OnSetAlignmentTransform(const FTransform& InAlignmentTransform) override;
 
 	/**
 	 * Trace all the tracked geometries and determine which have been hit by a ray cast from `ScreenCoord`.
@@ -104,80 +104,80 @@ public:
 	 *
 	 * @return a list of all the geometries that were hit, sorted by distance
 	 */
-	virtual TArray<FARTraceResult> OnLineTraceTrackedObjects(const FVector2D ScreenCoord, EARLineTraceChannels TraceChannels);
+	virtual TArray<FARTraceResult> OnLineTraceTrackedObjects(const FVector2D ScreenCoord, EARLineTraceChannels TraceChannels) override;
 
-	virtual TArray<FARTraceResult> OnLineTraceTrackedObjects(const FVector Start, const FVector End, EARLineTraceChannels TraceChannels);
+	virtual TArray<FARTraceResult> OnLineTraceTrackedObjects(const FVector Start, const FVector End, EARLineTraceChannels TraceChannels) override;
 
 	/** @return a TArray of all the tracked geometries known to your ar system */
-	virtual TArray<UARTrackedGeometry*> OnGetAllTrackedGeometries() const;
+	virtual TArray<UARTrackedGeometry*> OnGetAllTrackedGeometries() const override;
 
 	/** @return a TArray of all the pins that attach components to TrackedGeometries */
-	virtual TArray<UARPin*> OnGetAllPins() const;
+	virtual TArray<UARPin*> OnGetAllPins() const override;
 
 	/** @return whether the specified tracking type is supported by this device */
-	virtual bool OnIsTrackingTypeSupported(EARSessionType SessionType) const;
+	virtual bool OnIsTrackingTypeSupported(EARSessionType SessionType) const override;
 
 	/** @return the best available light estimate; nullptr if light estimation is inactive or not available */
-	virtual UARLightEstimate* OnGetCurrentLightEstimate() const { return nullptr; }
+	virtual UARLightEstimate* OnGetCurrentLightEstimate() const override { return nullptr; }
 
 	/**
 	 * Given a scene component find the ARPin which it is pinned by, if any.
 	 */
-	virtual UARPin* FindARPinByComponent(const USceneComponent* Component) const;
+	virtual UARPin* FindARPinByComponent(const USceneComponent* Component) const override;
 	/**
 	 * Pin an Unreal Component to a location in the world.
 	 * Optionally, associate with a TrackedGeometry to receive transform updates that effectively attach the component to the geometry.
 	 *
 	 * @return the UARPin object that is pinning the component to the world and (optionally) a TrackedGeometry
 	 */
-	virtual UARPin* OnPinComponent(USceneComponent* ComponentToPin, const FTransform& PinToWorldTransform, UARTrackedGeometry* TrackedGeometry = nullptr, const FName DebugName = NAME_None);
+	virtual UARPin* OnPinComponent(USceneComponent* ComponentToPin, const FTransform& PinToWorldTransform, UARTrackedGeometry* TrackedGeometry = nullptr, const FName DebugName = NAME_None) override;
 
 	/**
 	 * Given a pin, remove it and stop updating the associated component based on the tracked geometry.
 	 * The component in question will continue to track with the world, but will not get updates specific to a TrackedGeometry.
 	 */
-	virtual void OnRemovePin(UARPin* PinToRemove);
+	virtual void OnRemovePin(UARPin* PinToRemove) override;
 
 	/** Tells the ARSystem to generate a capture probe at the specified location if supported */
-	virtual bool OnAddManualEnvironmentCaptureProbe(FVector Location, FVector Extent) { return false; }
+	virtual bool OnAddManualEnvironmentCaptureProbe(FVector Location, FVector Extent) override { return false; }
 
 	/** Generates a UARCandidateObject from the point cloud data within the location and its extent using an async task */
-	virtual TSharedPtr<FARGetCandidateObjectAsyncTask, ESPMode::ThreadSafe> OnGetCandidateObject(FVector Location, FVector Extent) const { return {}; }
+	virtual TSharedPtr<FARGetCandidateObjectAsyncTask, ESPMode::ThreadSafe> OnGetCandidateObject(FVector Location, FVector Extent) const override { return {}; }
 
 	/** Saves the AR world to a byte array using an async task */
-	virtual TSharedPtr<FARSaveWorldAsyncTask, ESPMode::ThreadSafe> OnSaveWorld() const { return {}; }
+	virtual TSharedPtr<FARSaveWorldAsyncTask, ESPMode::ThreadSafe> OnSaveWorld() const override { return {}; }
 
 	/** @return the current mapping status */
-	virtual EARWorldMappingState OnGetWorldMappingStatus() const { return EARWorldMappingState::NotAvailable; }
+	virtual EARWorldMappingState OnGetWorldMappingStatus() const override { return EARWorldMappingState::NotAvailable; }
 
 	/** @return The list of supported video formats for this device and session type */
-	virtual TArray<FARVideoFormat> OnGetSupportedVideoFormats(EARSessionType SessionType) const { return {}; }
+	virtual TArray<FARVideoFormat> OnGetSupportedVideoFormats(EARSessionType SessionType) const override { return {}; }
 
 	/** @return the current point cloud data for the ar scene */
-	virtual TArray<FVector> OnGetPointCloud() const { return {}; }
+	virtual TArray<FVector> OnGetPointCloud() const override { return {}; }
 
 	/** Add candidate image at runtime @return True if it added the iamge successfully */
-	virtual bool OnAddRuntimeCandidateImage(UARSessionConfig* InSessionConfig, UTexture2D* CandidateTexture, FString FriendlyName, float PhysicalWidth) { return false; }
+	virtual bool OnAddRuntimeCandidateImage(UARSessionConfig* InSessionConfig, UTexture2D* CandidateTexture, FString FriendlyName, float PhysicalWidth) override { return false; }
 
-	virtual void* GetARSessionRawPointer() { return nullptr; }
-	virtual void* GetGameThreadARFrameRawPointer() { return nullptr; }
+	virtual void* GetARSessionRawPointer() override { return nullptr; }
+	virtual void* GetGameThreadARFrameRawPointer() override { return nullptr; }
 
 	/** @return if a particular session feature is supported on this device */
-	virtual bool OnIsSessionTrackingFeatureSupported(EARSessionType SessionType, EARSessionTrackingFeature SessionTrackingFeature) const { return false; }
+	virtual bool OnIsSessionTrackingFeatureSupported(EARSessionType SessionType, EARSessionTrackingFeature SessionTrackingFeature) const override { return false; }
 
 	/** @return all the tracked 2D poses in AR */
-	virtual TArray<FARPose2D> OnGetTracked2DPose() const { return {}; }
+	virtual TArray<FARPose2D> OnGetTracked2DPose() const override { return {}; }
 
 	/** @return the required scene construction method is supported */
-	virtual bool OnIsSceneReconstructionSupported(EARSessionType SessionType, EARSceneReconstruction SceneReconstructionMethod) const { return false; }
+	virtual bool OnIsSceneReconstructionSupported(EARSessionType SessionType, EARSceneReconstruction SceneReconstructionMethod) const override { return false; }
 
-	virtual bool OnAddTrackedPointWithName(const FTransform& WorldTransform, const FString& PointName, bool bDeletePointsWithSameName) { return false; }
+	virtual bool OnAddTrackedPointWithName(const FTransform& WorldTransform, const FString& PointName, bool bDeletePointsWithSameName) override { return false; }
 
 	/** @return the max number of faces can be tracked at the same time */
-	virtual int32 OnGetNumberOfTrackedFacesSupported() const { return 1; }
+	virtual int32 OnGetNumberOfTrackedFacesSupported() const override { return 1; }
 
 	/** @return the AR texture for the specified type */
-	virtual UARTexture* OnGetARTexture(EARTextureType TextureType) const;
+	virtual UARTexture* OnGetARTexture(EARTextureType TextureType) const override;
 
 	virtual bool OnToggleARCapture(const bool bOnOff, const EARCaptureType CaptureType) override;
 	virtual bool OnGetCameraIntrinsics(FARCameraIntrinsics& OutCameraIntrinsics) const override;
@@ -186,17 +186,17 @@ public:
 	// Some Platforms/Devices have the ability to persist AR Anchors (real world positiosn) to the device or user account.
 	// They are saved and loaded with a string identifier.
 
-	virtual bool IsLocalPinSaveSupported() const;
+	virtual bool IsLocalPinSaveSupported() const override;
 
-	virtual bool ArePinsReadyToLoad();
+	virtual bool ArePinsReadyToLoad() override;
 
-	virtual void LoadARPins(TMap<FName, UARPin*>& LoadedPins);
+	virtual void LoadARPins(TMap<FName, UARPin*>& LoadedPins) override;
 
-	virtual bool SaveARPin(FName InName, UARPin* InPin);
+	virtual bool SaveARPin(FName InName, UARPin* InPin) override;
 
-	virtual void RemoveSavedARPin(FName InName);
+	virtual void RemoveSavedARPin(FName InName) override;
 
-	virtual void RemoveAllSavedARPins();
+	virtual void RemoveAllSavedARPins() override;
 
 	/**
  * Pure virtual that must be overloaded by the inheriting class. Use this
@@ -204,7 +204,7 @@ public:
  *
  * @param Collector The collector of referenced objects.
  */
-	virtual void AddReferencedObjects(FReferenceCollector& Collector);
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FOpenXRARSystem");
@@ -233,14 +233,14 @@ private:
 
 
 	//IOpenXRARTrackedMeshHolder
-	virtual void StartMeshUpdates();
-	virtual FOpenXRMeshUpdate* AllocateMeshUpdate(FGuid InGuidMeshUpdate);
-	virtual void RemoveMesh(FGuid InGuidMeshUpdate);
-	virtual FOpenXRPlaneUpdate* AllocatePlaneUpdate(FGuid InGuidPlaneUpdate);
-	virtual void RemovePlane(FGuid InGuidPlaneUpdate);
-	virtual void EndMeshUpdates();
-	virtual void ObjectUpdated(FOpenXRARTrackedGeometryData* InUpdate);
-	virtual void ObjectUpdated(TSharedPtr<FOpenXRARTrackedGeometryData> InUpdate);
+	virtual void StartMeshUpdates() override;
+	virtual FOpenXRMeshUpdate* AllocateMeshUpdate(FGuid InGuidMeshUpdate) override;
+	virtual void RemoveMesh(FGuid InGuidMeshUpdate) override;
+	virtual FOpenXRPlaneUpdate* AllocatePlaneUpdate(FGuid InGuidPlaneUpdate) override;
+	virtual void RemovePlane(FGuid InGuidPlaneUpdate) override;
+	virtual void EndMeshUpdates() override;
+	virtual void ObjectUpdated(FOpenXRARTrackedGeometryData* InUpdate) override;
+	virtual void ObjectUpdated(TSharedPtr<FOpenXRARTrackedGeometryData> InUpdate) override;
 
 	void RemoveMesh_GameThread(FGuid InGuidMeshUpdate);
 	void ProcessMeshUpdates_GameThread();
@@ -275,13 +275,13 @@ private:
 
 
 	//IOpenXRARTrackedGeometryHolder
-	virtual void ARTrackedGeometryAdded(FOpenXRARTrackedGeometryData* InData);
-	virtual void ARTrackedGeometryUpdated(FOpenXRARTrackedGeometryData* InData);
-	virtual void ARTrackedGeometryRemoved(FOpenXRARTrackedGeometryData* InData);
+	virtual void ARTrackedGeometryAdded(FOpenXRARTrackedGeometryData* InData) override;
+	virtual void ARTrackedGeometryUpdated(FOpenXRARTrackedGeometryData* InData) override;
+	virtual void ARTrackedGeometryRemoved(FOpenXRARTrackedGeometryData* InData) override;
 
-	virtual void ARTrackedGeometryAdded(TSharedPtr<FOpenXRARTrackedGeometryData> InData);
-	virtual void ARTrackedGeometryUpdated(TSharedPtr<FOpenXRARTrackedGeometryData> InData);
-	virtual void ARTrackedGeometryRemoved(TSharedPtr<FOpenXRARTrackedGeometryData> InData);
+	virtual void ARTrackedGeometryAdded(TSharedPtr<FOpenXRARTrackedGeometryData> InData) override;
+	virtual void ARTrackedGeometryUpdated(TSharedPtr<FOpenXRARTrackedGeometryData> InData) override;
+	virtual void ARTrackedGeometryRemoved(TSharedPtr<FOpenXRARTrackedGeometryData> InData) override;
 
 	void ARTrackedGeometryAdded_GameThread(TSharedPtr<FOpenXRARTrackedGeometryData> InData);
 	void ARTrackedGeometryUpdated_GameThread(TSharedPtr<FOpenXRARTrackedGeometryData> InData);
@@ -302,8 +302,8 @@ class OpenXRARModuleImpl :
 {
 public:
 	/** Used to init our AR system */
-	virtual IARSystemSupport* CreateARSystem();
-	virtual void SetTrackingSystem(IXRTrackingSystem& InTrackingSystem);
+	virtual IARSystemSupport* CreateARSystem() override;
+	virtual void SetTrackingSystem(IXRTrackingSystem& InTrackingSystem) override;
 
 	virtual void StartupModule() override;
 

@@ -240,10 +240,10 @@ public:
 		OnRebuildChildren = InOnRegenerateChildren;
 	}
 
-	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) {}
+	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override {}
 	virtual void Tick(float DeltaTime) override {}
 	virtual bool RequiresTick() const override { return false; }
-	virtual bool InitiallyCollapsed() const { return false; }
+	virtual bool InitiallyCollapsed() const override { return false; }
 
 	virtual FName GetName() const  override
 	{

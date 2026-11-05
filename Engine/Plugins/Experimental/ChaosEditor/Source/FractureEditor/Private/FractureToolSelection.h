@@ -182,11 +182,11 @@ protected:
 
 private:
 
-	FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos);
-	void OnClickPress(const FInputDeviceRay& PressPos);
-	void OnClickDrag(const FInputDeviceRay& DragPos);
-	void OnClickRelease(const FInputDeviceRay& ReleasePos);
-	void OnTerminateDragSequence();
+	FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	void OnClickPress(const FInputDeviceRay& PressPos) override;
+	void OnClickDrag(const FInputDeviceRay& DragPos) override;
+	void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	void OnTerminateDragSequence() override;
 
 	bool bIsEnabled;
 	bool bIsDragging;

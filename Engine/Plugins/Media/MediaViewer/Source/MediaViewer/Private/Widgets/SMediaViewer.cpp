@@ -66,32 +66,32 @@ public:
 		return DrawerId;
 	}
 
-	virtual FName GetSectionId() const
+	virtual FName GetSectionId() const override
 	{
 		return DrawerId;
 	}
 
-	virtual FText GetSectionDisplayText() const
+	virtual FText GetSectionDisplayText() const override
 	{
 		return LOCTEXT("Library", "Library");
 	}
 
-	virtual bool ShouldShowSection() const
+	virtual bool ShouldShowSection() const override
 	{
 		return true;
 	}
 
-	virtual TOptional<float> GetSectionFillHeight() const
+	virtual TOptional<float> GetSectionFillHeight() const override
 	{
 		return 1.f;
 	}
 
-	virtual int32 GetSortOrder() const
+	virtual int32 GetSortOrder() const override
 	{
 		return 0;
 	}
 
-	virtual TSharedRef<SWidget> CreateContentWidget()
+	virtual TSharedRef<SWidget> CreateContentWidget() override
 	{
 		return LibraryWidget;
 	}

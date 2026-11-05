@@ -29,7 +29,7 @@ public:
 	static FDebugger* Get() { return Debugger; }
 	static void Initialize();
 	static void Shutdown();
-	virtual FString GetName() { return TEXT("PoseSearchDebugger"); }
+	virtual FString GetName() override { return TEXT("PoseSearchDebugger"); }
 
 	// Shared data from the Rewind Debugger singleton
 	static bool IsPIESimulating();

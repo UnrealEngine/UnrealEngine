@@ -27,7 +27,7 @@ public:
 	UWaveformTransformationsWidgetsSettings(const FObjectInitializer& ObjectInitializer);
 
 	//~ Begin UDeveloperSettings interface
-	virtual FName GetCategoryName() const;
+	virtual FName GetCategoryName() const override;
 
 	virtual FName GetSectionName() const override;
 

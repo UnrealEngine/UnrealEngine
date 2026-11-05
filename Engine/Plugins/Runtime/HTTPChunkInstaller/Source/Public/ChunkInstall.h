@@ -67,7 +67,7 @@ public:
 			FPakSearchVisitor(TArray<FString>& InFoundPakFiles)
 				: FoundPakFiles(InFoundPakFiles)
 			{}
-			virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+			virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 			{
 				if (bIsDirectory == false)
 				{
@@ -138,7 +138,7 @@ public:
 		CompleteEvent->Trigger();
 	}
 
-	uint32 Run()
+	uint32 Run() override
 	{
 		DoWork();
 		return 0;

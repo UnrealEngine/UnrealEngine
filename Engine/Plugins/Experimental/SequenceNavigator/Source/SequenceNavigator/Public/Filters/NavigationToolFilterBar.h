@@ -193,14 +193,14 @@ public:
 	TSharedRef<SComboButton> MakeAddFilterButton();
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bool ShouldShowFilterBarWidget() const;
-	bool IsFilterBarVisible() const;
-	void ToggleFilterBarVisibility();
+	bool ShouldShowFilterBarWidget() const override;
+	bool IsFilterBarVisible() const override;
+	void ToggleFilterBarVisibility() override;
 
-	bool IsFilterBarLayout(const EFilterBarLayout InLayout) const;
-	void SetToVerticalLayout();
-	void SetToHorizontalLayout();
-	void ToggleFilterBarLayout();
+	bool IsFilterBarLayout(const EFilterBarLayout InLayout) const override;
+	void SetToVerticalLayout() override;
+	void SetToHorizontalLayout() override;
+	void ToggleFilterBarLayout() override;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void CreateWindow_AddCustomTextFilter(const FCustomTextFilterData& InCustomTextFilterData = FCustomTextFilterData()) override;

@@ -36,7 +36,7 @@ public:
 	void ProcessProductsNextPageResult();
 
 	//~ Called on Online Thread
-	void Tick();
+	void Tick() override;
 
 	//~ Called on Game Thread
 	virtual void Finalize() override;

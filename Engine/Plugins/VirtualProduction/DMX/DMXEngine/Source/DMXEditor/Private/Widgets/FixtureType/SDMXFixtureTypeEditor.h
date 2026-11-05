@@ -29,10 +29,10 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<FDMXEditor>& InDMXEditor);
 
 	/** Begin SDMXEntityEditorTab interface */
-	void RequestRenameOnNewEntity(const UDMXEntity* InEntity, ESelectInfo::Type SelectionType);
-	void SelectEntity(UDMXEntity* InEntity, ESelectInfo::Type InSelectionType = ESelectInfo::Type::Direct);
-	void SelectEntities(const TArray<UDMXEntity*>& InEntities, ESelectInfo::Type SelectionType = ESelectInfo::Type::Direct);
-	TArray<UDMXEntity*> GetSelectedEntities() const;
+	void RequestRenameOnNewEntity(const UDMXEntity* InEntity, ESelectInfo::Type SelectionType) override;
+	void SelectEntity(UDMXEntity* InEntity, ESelectInfo::Type InSelectionType = ESelectInfo::Type::Direct) override;
+	void SelectEntities(const TArray<UDMXEntity*>& InEntities, ESelectInfo::Type SelectionType = ESelectInfo::Type::Direct) override;
+	TArray<UDMXEntity*> GetSelectedEntities() const override;
 	/** ~End SDMXEntityEditorTab interface */
 
 private:

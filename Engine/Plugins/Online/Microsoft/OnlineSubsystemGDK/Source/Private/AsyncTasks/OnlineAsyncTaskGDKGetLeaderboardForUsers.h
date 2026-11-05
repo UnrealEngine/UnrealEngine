@@ -27,10 +27,10 @@ public:
 	/**
 	 *	Get a human readable description of task
 	 */
-	virtual FString ToString() const { return FString::Printf(TEXT("FOnlineAsyncTaskGDKGetLeaderboardForUsers bWasSuccessful: %d"), WasSuccessful());}
-	virtual void Tick();
-	virtual void Finalize();
-	virtual void TriggerDelegates();
+	virtual FString ToString() const override { return FString::Printf(TEXT("FOnlineAsyncTaskGDKGetLeaderboardForUsers bWasSuccessful: %d"), WasSuccessful());}
+	virtual void Tick() override;
+	virtual void Finalize() override;
+	virtual void TriggerDelegates() override;
 
 private:
 	/** List of ReadObjects to be populated by single user leaderboard requests */

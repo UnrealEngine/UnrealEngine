@@ -19,9 +19,9 @@ class UScriptableToolsModeCustomizationSettings : public UDeveloperSettings
 public:
 	// UDeveloperSettings overrides
 
-	virtual FName GetContainerName() const { return FName("Project"); }
-	virtual FName GetCategoryName() const { return FName("Plugins"); }
-	virtual FName GetSectionName() const { return FName("ScriptableTools"); }
+	virtual FName GetContainerName() const override { return FName("Project"); }
+	virtual FName GetCategoryName() const override { return FName("Plugins"); }
+	virtual FName GetSectionName() const override { return FName("ScriptableTools"); }
 
 	UE_API virtual FText GetSectionText() const override;
 	UE_API virtual FText GetSectionDescription() const override;

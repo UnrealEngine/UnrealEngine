@@ -17,7 +17,7 @@ public:
 
 	FDMXFixtureFunctionDragDropOp(TSharedPtr<SDMXFixtureTypeFunctionsEditorFunctionRow> InRow);
 
-	void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent);
+	void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
 
 	TSharedPtr<SWidget> DecoratorWidget;
 

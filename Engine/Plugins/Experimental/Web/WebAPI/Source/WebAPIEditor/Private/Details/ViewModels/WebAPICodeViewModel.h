@@ -19,7 +19,7 @@ public:
 
 	const TWeakObjectPtr<UWebAPIDefinition>& GetDefinition() const
 	{ return Definition; }
-	FText GetCodeText() const;
+	FText GetCodeText() const override;
 	void SetCodeText(const FText& InCodeText) const;
 
 	/** Checks validity of this ViewModel */

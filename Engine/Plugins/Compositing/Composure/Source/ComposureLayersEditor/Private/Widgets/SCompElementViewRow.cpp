@@ -147,7 +147,7 @@ TSharedRef<SWidget> SCompElementViewRow::GenerateWidgetForColumn(const FName& Co
 				return NumberString + TEXT('%');
 			}
 
-			virtual TOptional<float> FromString(const FString& InString, const float& ExistingValue)
+			virtual TOptional<float> FromString(const FString& InString, const float& ExistingValue) override
 			{
 				TOptional<float> ParsedValue = TDefaultNumericTypeInterface<float>::FromString(InString, ExistingValue);
 				if (ParsedValue.IsSet())

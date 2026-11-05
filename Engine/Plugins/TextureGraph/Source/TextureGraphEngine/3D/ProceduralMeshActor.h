@@ -62,7 +62,7 @@ public:
 	UE_API UMaterialInterface*  				GetMaterial();
 	
 	UE_API void								BlitTo(UTextureRenderTarget2D* rt, UMaterialInterface* mat);
-	UE_API virtual void						BeginDestroy();
+	UE_API virtual void						BeginDestroy() override;
 
 	UFUNCTION(BlueprintCallable, Category = "Debug")
 		UE_API void							ToggleDebug(int32 debugType);

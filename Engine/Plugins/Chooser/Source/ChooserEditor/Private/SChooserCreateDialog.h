@@ -33,7 +33,7 @@ private:
 	
 	/** Handler for when cancel is clicked */
 	FReply CancelClicked();
-	FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent );
+	FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
 private:
 	/** The factory for which we are setting up properties */

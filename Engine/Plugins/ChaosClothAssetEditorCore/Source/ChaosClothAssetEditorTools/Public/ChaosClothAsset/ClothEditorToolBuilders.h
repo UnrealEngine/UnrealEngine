@@ -63,7 +63,7 @@ private:
 
 	// IChaosClothAssetEditorToolBuilder
 	UE_API virtual void GetSupportedViewModes(const UDataflowContextObject& ContextObject, TArray<UE::Chaos::ClothAsset::EClothPatternVertexType>& Modes) const override;
-	virtual bool CanSetConstructionViewWireframeActive() const { return false; }
+	virtual bool CanSetConstructionViewWireframeActive() const override { return false; }
 
 	// UMeshSurfacePointMeshEditingToolBuilder
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
@@ -89,7 +89,7 @@ private:
 
 	// IChaosClothAssetEditorToolBuilder
 	UE_API virtual void GetSupportedViewModes(const UDataflowContextObject& ContextObject, TArray<UE::Chaos::ClothAsset::EClothPatternVertexType>& Modes) const override;
-	virtual bool CanSetConstructionViewWireframeActive() const { return false; }
+	virtual bool CanSetConstructionViewWireframeActive() const override { return false; }
 
 	// Hide construction scene component to avoid overalp with the preview mesh 
 	virtual bool ShouldHideConstructionSceneComponents() const override { return true; }

@@ -150,12 +150,12 @@ protected:
 
 	FSingleWidgetChildrenWithBasicLayoutSlot ChildSlot;
 
-	FChildren* GetChildren()
+	FChildren* GetChildren() override
 	{
 		return &ChildSlot;
 	}
 
-	void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
+	void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override
 	{
 		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ChildSlot.GetWidget(), FVector2D::ZeroVector, AllottedGeometry.GetLocalSize()));
 	}

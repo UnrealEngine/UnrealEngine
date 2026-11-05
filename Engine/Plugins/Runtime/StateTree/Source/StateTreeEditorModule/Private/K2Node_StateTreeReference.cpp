@@ -209,7 +209,7 @@ namespace UE::StateTreeEditor::Private
 {
 	class SMakeStateTreeRefeerenceNode : public SGraphNodeK2Default
 	{
-		TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const
+		TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override
 		{
 			TSharedPtr<SGraphPin> Result = SGraphNodeK2Default::CreatePinWidget(Pin);
 			if (Pin->PinName == UE::StateTreeEditor::Private::StateTreePinName)

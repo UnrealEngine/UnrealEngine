@@ -55,7 +55,7 @@ public:
 	};
 
 	// In 5.6 users should not be able to add new Patch Managers anywhere in the editor
-	virtual bool SupportsBlueprintBrushTool() const { return false; }
+	virtual bool SupportsBlueprintBrushTool() const override { return false; }
 #endif // WITH_EDITOR
 
 	// Adds the brush to the given landscape, removing it from any previous one. This differs from SetOwningLandscape

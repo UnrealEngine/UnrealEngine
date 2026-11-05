@@ -66,5 +66,5 @@ struct FCurveTableEditorHandle : public FCurveOwnerInterface
 	FRichCurve* GetRichCurve() const;
 
 	/** Returns true if the owning table uses RichCurves instead of Real Curves */
-	bool HasRichCurves() const;
+	bool HasRichCurves() const override;
 };

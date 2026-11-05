@@ -14,7 +14,7 @@
 class FNVENCEncoderModule : public IModuleInterface
 {
 public:
-	void StartupModule()
+	void StartupModule() override
 	{
 		using namespace AVEncoder;
 		if (FApp::CanEverRender())

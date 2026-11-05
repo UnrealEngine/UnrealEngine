@@ -37,7 +37,7 @@ private:
 	//~ End SGraphNode
 
 	//~ Begin SNodePanel::SNode
-	virtual void GetNodeInfoPopups(FNodeInfoContext* InContext, TArray<FGraphInformationPopupInfo>& OutPopups) const;
+	virtual void GetNodeInfoPopups(FNodeInfoContext* InContext, TArray<FGraphInformationPopupInfo>& OutPopups) const override;
 	//~ End SNodePanel::SNode
 
 	//~ Begin SWidget

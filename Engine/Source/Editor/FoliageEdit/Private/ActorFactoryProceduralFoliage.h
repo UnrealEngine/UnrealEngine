@@ -21,7 +21,7 @@ class UActorFactoryProceduralFoliage : public UActorFactoryBoxVolume
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UActorFactory Interface
-	virtual bool PreSpawnActor(UObject* Asset, FTransform& InOutLocation);
+	virtual bool PreSpawnActor(UObject* Asset, FTransform& InOutLocation) override;
 	virtual bool CanCreateActorFrom( const FAssetData& AssetData, FText& OutErrorMsg ) override;
 	virtual void PostSpawnActor( UObject* Asset, AActor* NewActor) override;
 	virtual UObject* GetAssetFromActorInstance(AActor* ActorInstance) override;

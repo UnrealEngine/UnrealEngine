@@ -31,7 +31,7 @@
 
 class FEditorToolsetModule : public IModuleInterface
 {
-	void StartupModule()
+	void StartupModule() override
 	{
 		UToolsetRegistry::RegisterToolsetClass(UActorToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UAssetToolset::StaticClass());
@@ -62,7 +62,7 @@ class FEditorToolsetModule : public IModuleInterface
 			&BlueprintUndoCaptureParticipant);
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		IModularFeatures::Get().UnregisterModularFeature(
 			UE::ToolsetRegistry::IUndoCaptureParticipant::ModularFeatureName,

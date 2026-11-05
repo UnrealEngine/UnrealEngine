@@ -125,7 +125,7 @@ public:
 	
 private:
 	//~ FDefaultXRCamera
-	void OverrideFOV(float& InOutFOV)
+	void OverrideFOV(float& InOutFOV) override
 	{
 		// @todo arkit : is it safe not to lock here? Theoretically this should only be called on the game thread.
 		ensure(IsInGameThread());

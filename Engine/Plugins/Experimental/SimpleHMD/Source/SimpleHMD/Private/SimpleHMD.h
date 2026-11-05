@@ -23,7 +23,7 @@ public:
 		return DefaultName;
 	}
 
-	int32 GetXRSystemFlags() const
+	int32 GetXRSystemFlags() const override
 	{
 		return EXRSystemFlags::IsHeadMounted;
 	}

@@ -8,12 +8,12 @@
 
 class FConfigSettingsToolsetModule : public IModuleInterface
 {
-	void StartupModule()
+	void StartupModule() override
 	{
 		UToolsetRegistry::RegisterToolsetClass(UConfigSettingsToolset::StaticClass());
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		UToolsetRegistry::UnregisterToolsetClass(UConfigSettingsToolset::StaticClass());
 	}

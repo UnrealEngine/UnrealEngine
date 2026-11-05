@@ -286,7 +286,7 @@ public:
 			, InOwnerTable);
 	}
 	
-	FReply OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InPointerEvent)
+	FReply OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InPointerEvent) override
 	{
 		if (Item.IsValid())
 		{

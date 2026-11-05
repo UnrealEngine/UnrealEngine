@@ -12,8 +12,8 @@ public:
 
 	GENERATED_BODY()
 
-	virtual FText GetSourceDisplayName() const;
-	virtual FText GetSourceTooltip() const;
+	virtual FText GetSourceDisplayName() const override;
+	virtual FText GetSourceTooltip() const override;
 
 	virtual EMenuType GetMenuType() const override;
 	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FString& ConnectionString) const override;

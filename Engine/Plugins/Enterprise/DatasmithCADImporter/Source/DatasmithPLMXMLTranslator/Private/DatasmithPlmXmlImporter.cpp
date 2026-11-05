@@ -448,7 +448,7 @@ namespace PlmXml
 		using FTraverseContext::FTraverseContext;
 	public:
 
-		virtual TSharedPtr<IDatasmithActorElement> GetActorElement()
+		virtual TSharedPtr<IDatasmithActorElement> GetActorElement() override
 		{
 			return TSharedPtr<IDatasmithActorElement>(); // mullptr indicates root
 		}

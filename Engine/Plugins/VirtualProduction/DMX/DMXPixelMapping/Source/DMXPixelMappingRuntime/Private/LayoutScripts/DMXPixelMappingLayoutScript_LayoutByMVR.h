@@ -37,7 +37,7 @@ class DMXPIXELMAPPINGRUNTIME_API UDMXPixelMappingLayoutScript_LayoutByMVR
 
 public:
 	//~ Begin DMXPixelMappingScript interface
-	virtual void Layout_Implementation(const TArray<FDMXPixelMappingLayoutToken>& InTokens, TArray<FDMXPixelMappingLayoutToken>& OutTokens);
+	virtual void Layout_Implementation(const TArray<FDMXPixelMappingLayoutToken>& InTokens, TArray<FDMXPixelMappingLayoutToken>& OutTokens) override;
 	//~ End DMXPixelMappingScript interface
 
 	/** Which axis or axes are projected to the Pixel Mapping Layout */

@@ -178,22 +178,22 @@ public:
 
 	/** Returns the number of Mode specific tabs in the mode toolbar **/ 
 	UE_API const static TArray<FName> PaletteNames;
-	UE_API virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const;
-	UE_API virtual FText GetToolPaletteDisplayName(FName PaletteName) const; 
+	UE_API virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const override;
+	UE_API virtual FText GetToolPaletteDisplayName(FName PaletteName) const override; 
 
 	/* Exclusive Tool Palettes only allow users to use tools from one palette at a time */
-	virtual bool HasExclusiveToolPalettes() const { return false; }
+	virtual bool HasExclusiveToolPalettes() const override { return false; }
 
 	/* Integrated Tool Palettes show up in the same panel as their details */
-	virtual bool HasIntegratedToolPalettes() const { return false; }
+	virtual bool HasIntegratedToolPalettes() const override { return false; }
 
 	UE_API void SetInitialPalette();
-	UE_API virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder);
+	UE_API virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder) override;
 	UE_API virtual void OnToolPaletteChanged(FName PaletteName) override;
 
 	/** Modes Panel Header Information **/
-	UE_API virtual FText GetActiveToolDisplayName() const;
-	UE_API virtual FText GetActiveToolMessage() const;
+	UE_API virtual FText GetActiveToolDisplayName() const override;
+	UE_API virtual FText GetActiveToolMessage() const override;
 
 	UE_API void UpdateExplodedVectors(UGeometryCollectionComponent* GeometryCollectionComponent) const;
 

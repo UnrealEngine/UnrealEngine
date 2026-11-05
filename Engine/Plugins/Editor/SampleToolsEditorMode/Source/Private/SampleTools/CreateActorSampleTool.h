@@ -61,7 +61,7 @@ public:
 
 	virtual void Setup() override;
 
-	virtual void OnClicked(const FInputDeviceRay& ClickPos);
+	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 
 protected:

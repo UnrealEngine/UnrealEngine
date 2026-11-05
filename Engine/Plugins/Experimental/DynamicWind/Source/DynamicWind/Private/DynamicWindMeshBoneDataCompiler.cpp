@@ -234,7 +234,7 @@ void FDynamicWindMeshBoneDataCompilingManager::FinishCompilation(TArrayView<UDyn
 		{
 		public:
 			explicit FCompilable(UDynamicWindSkeletalData* InSkeletalData) : SkeletalData(InSkeletalData) {}
-			void Reschedule(FQueuedThreadPool*, EQueuedWorkPriority) {}
+			void Reschedule(FQueuedThreadPool*, EQueuedWorkPriority) override {}
 			bool WaitCompletionWithTimeout(float TimeLimitSeconds) override
 			{
 				return SkeletalData->WaitForAsyncTasks(TimeLimitSeconds);

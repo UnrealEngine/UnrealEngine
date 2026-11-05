@@ -1298,7 +1298,7 @@ private:
 		return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 	}
 
-	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
 		// Need to remember where within a tab we grabbed
 		const FVector2D TabGrabScreenSpaceOffset = MouseEvent.GetScreenSpacePosition() - MyGeometry.GetAbsolutePosition();

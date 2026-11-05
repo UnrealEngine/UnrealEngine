@@ -180,7 +180,7 @@ protected:
 	/**
 	 * Checks whether the texture being edited is a volume texture.
 	 */
-	bool IsVolumeTexture() const;
+	bool IsVolumeTexture() const override;
 
 	/**
 	 * Checks whether the texture being edited is a texture 2D array.

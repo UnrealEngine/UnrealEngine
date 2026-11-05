@@ -27,12 +27,12 @@ private:
 
 	//~ Begin SGraphNode
 	virtual void UpdateGraphNode() override;
-	virtual void AddPinWidgetToSlot(const TSharedRef<SGraphPin>& InPinWidget);
+	virtual void AddPinWidgetToSlot(const TSharedRef<SGraphPin>& InPinWidget) override;
 	virtual TSharedPtr<SToolTip> GetComplexTooltip() override;
 	//~ End SGraphNode
 
 	//~ Begin SNodePanel::SNode
-	virtual void GetNodeInfoPopups(FNodeInfoContext* InContext, TArray<FGraphInformationPopupInfo>& OutPopups) const;
+	virtual void GetNodeInfoPopups(FNodeInfoContext* InContext, TArray<FGraphInformationPopupInfo>& OutPopups) const override;
 	//~ End SNodePanel::SNode
 
 	//~ Begin SWidget

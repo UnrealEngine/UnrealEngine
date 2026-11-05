@@ -52,8 +52,8 @@ public:
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
 	virtual bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y) override;
 	virtual bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
-	virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
-	virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
+	virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
+	virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 	virtual void Enter() override;
 	virtual void Exit() override;

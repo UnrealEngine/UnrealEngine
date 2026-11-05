@@ -44,8 +44,8 @@ public:
 	virtual void Initialize() override;
 	virtual void ProcessResults() override;
 
-	virtual void Finalize();
-	virtual void TriggerDelegates();
+	virtual void Finalize() override;
+	virtual void TriggerDelegates() override;
 
 protected:
 	TArray<FUniqueNetIdRef> UsersToQuery;

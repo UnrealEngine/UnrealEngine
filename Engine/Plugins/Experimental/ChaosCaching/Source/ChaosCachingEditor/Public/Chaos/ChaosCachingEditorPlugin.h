@@ -24,8 +24,8 @@ class IChaosCachingEditorPlugin : public IModuleInterface
 	TArray<IConsoleObject*> EditorCommands;
 
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	/**
 	 * Singleton-like access to this module's interface.  This is just for convenience!

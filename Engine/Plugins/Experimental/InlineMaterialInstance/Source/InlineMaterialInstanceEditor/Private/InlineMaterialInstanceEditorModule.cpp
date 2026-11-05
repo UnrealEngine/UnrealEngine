@@ -12,7 +12,7 @@ LLM_DEFINE_TAG(InlineMaterialInstanceEditor);
 class FInlineMaterialInstanceEditorModule : public IModuleInterface
 {
 public:
-	void StartupModule()
+	void StartupModule() override
 	{
 		LLM_SCOPE_BYTAG(InlineMaterialInstanceEditor);
 
@@ -24,7 +24,7 @@ public:
 		});
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		LLM_SCOPE_BYTAG(InlineMaterialInstanceEditor);
 		FMaterialList::OnAddMaterialItemViewExtraBottomWidget.RemoveAll(this);
