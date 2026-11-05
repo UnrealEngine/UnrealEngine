@@ -144,6 +144,33 @@ static inline uint32 GetSectionStaticShaderBindingLayoutSupport(const FConfigSec
 	return OriginalValue;
 }
 
+static inline uint32 GetSectionMobileShadingPath(const FConfigSection& Section, FName Key, uint32 OriginalValue)
+{
+	const FConfigValue* ConfigValue = Section.Find(Key);
+	if (ConfigValue != nullptr)
+	{
+		const FString& Value = ConfigValue->GetValue();
+		if (Value == TEXT("Forward"))
+		{
+			return uint32(EShaderPlatformMobileShadingPath::Forward);
+		}
+		else if (Value == TEXT("Deferred"))
+		{
+			return uint32(EShaderPlatformMobileShadingPath::Deferred);
+		}
+		else if (Value == TEXT("ProjectSetting"))
+		{
+			return uint32(EShaderPlatformMobileShadingPath::ProjectSetting);
+		}
+		else
+		{
+			checkf(false, TEXT("Unknown MobileShadingPath value \"%s\" for %s (Forward, Deferred or ProjectSetting)"), *Value, *Key.ToString());
+		}
+	}
+
+	return OriginalValue;
+}
+
 void FGenericDataDrivenShaderPlatformInfo::SetDefaultValues()
 {
 	MaxFeatureLevel = ERHIFeatureLevel::Num;
@@ -328,6 +355,9 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsDLSSShaders);
 	GET_SECTION_BOOL_HELPER(bSupportsAdaptiveGBuffer);
 	GET_SECTION_BOOL_HELPER(bSupportsSpecializationConstants);
+	// Read without adding it to the shader properties string, so the shader keys of every platform stay as they are; the
+	// shading path is in the shader keys already (IsMobileDeferredShadingEnabled)
+	Info.MobileShadingPath = GetSectionMobileShadingPath(Section, "MobileShadingPath", Info.MobileShadingPath);
 #undef GET_SECTION_BOOL_HELPER
 #undef GET_SECTION_INT_HELPER
 #undef GET_SECTION_SUPPORT_HELPER
