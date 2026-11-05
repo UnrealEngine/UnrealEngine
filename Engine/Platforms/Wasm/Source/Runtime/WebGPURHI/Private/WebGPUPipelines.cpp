@@ -348,10 +348,13 @@ namespace
 	 *  under it would never be used. Such a record is stale and is skipped; the draw builds the pipeline itself.
 	 *  A layout recorded on a device that allows more dynamic uniform offsets per stage than this one (a list recorded where
 	 *  the limit is 10, replayed where it is 8) is skipped too: its pipeline layout is invalid on this device, and this
-	 *  device's draws never compute its signature. */
+	 *  device's draws never compute its signature. So is one with more storage buffers than this device allows per stage
+	 *  (a list recorded where the limit is 16, replayed on Chrome with an Apple GPU, which allows 10): this device runs the
+	 *  shader's gathered variant, whose layout has fewer. */
 	bool IsStaleRecordedLayout(const TArray<uint32>& Words)
 	{
 		int32 NumDynamic = 0;
+		uint32 NumStorage = 0;
 		for (int32 At = 0; At + LayoutEntryWords <= Words.Num(); At += LayoutEntryWords)
 		{
 			if (Words[At + 8] != 0 && WGPUTextureSampleType(Words[At + 6]) == WGPUTextureSampleType_Float)
@@ -359,8 +362,11 @@ namespace
 				return true;
 			}
 			NumDynamic += Words[At + 3] != 0 ? 1 : 0;
+			const WGPUBufferBindingType BufferType = WGPUBufferBindingType(Words[At + 2]);
+			NumStorage += BufferType == WGPUBufferBindingType_Storage || BufferType == WGPUBufferBindingType_ReadOnlyStorage ? 1 : 0;
 		}
-		return NumDynamic > GWebGPU.DynamicUniformsPerStage;
+		const uint32 StorageLimit = GWebGPU.Limits.maxStorageBuffersPerShaderStage;
+		return NumDynamic > GWebGPU.DynamicUniformsPerStage || (StorageLimit != 0 && NumStorage > StorageLimit);
 	}
 
 	/** The -WebGPUSubmit levers make uniform bindings dynamic or static, so the layouts differ by lever set: a
