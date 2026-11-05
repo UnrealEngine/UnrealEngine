@@ -92,8 +92,22 @@ struct FBuilderSettings
 
 	struct FChannelRenderSettings
 	{
+		/** Creates the channel render settings from the channel settings of InDefinition. */
+		static FChannelRenderSettings GetFromDefinition(const UMeshPartitionDefinition& InDefinition, bool bInDownloadToAsset = false)
+		{
+			return FChannelRenderSettings
+			{
+				.ChannelMap = InDefinition.GetChannelMap(),
+				.TexelSize = InDefinition.GetChannelTexelSize(),
+				.ChannelTextureGroup = InDefinition.GetChannelTextureGroup(),
+				.bDownloadToAsset = bInDownloadToAsset,
+			};
+		}
+
 		MeshPartition::FChannelMap ChannelMap;
 		float TexelSize;
+
+		TextureGroup ChannelTextureGroup = TEXTUREGROUP_Terrain_Weightmap;
 
 		// If true, read the rendered channel texels back into the texture's serializable Source data.
 		// Required when rendered data needs to be persisted to disk.

@@ -437,10 +437,7 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 
 	if (GetPreviewBuildVariant().bBuildChannelResources)
 	{
-		MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
-		ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
-		ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
-		Settings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+		Settings.ChannelRenderSettings.Emplace(MeshPartition::FBuilderSettings::FChannelRenderSettings::GetFromDefinition(*Definition));
 	}
 
 	if (BuildModifierFilterFunc.IsSet())

@@ -41,6 +41,9 @@ private:
 	/** Channel to attribute id mapping */
 	MeshPartition::FChannelMap ChannelMap;
 
+	/** Texture group assigned to the rendered channel textures */
+	TextureGroup ChannelTextureGroup = TEXTUREGROUP_Terrain_Weightmap;
+
 	/** Material cache texel size in world units */
 	float MaterialCacheTexelSize = 0.0f;
 

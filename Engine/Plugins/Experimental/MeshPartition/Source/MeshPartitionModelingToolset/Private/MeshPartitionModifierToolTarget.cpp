@@ -174,10 +174,7 @@ void UModifierToolTarget::HandlePreviewSectionReassigned(MeshPartition::UMeshPro
 				BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(Definition);
 				BuilderSettings.bRecomputeNormals = true;
 
-				FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
-				ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
-				ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
-				BuilderSettings.ChannelRenderSettings = ChannelRenderSettings;
+				BuilderSettings.ChannelRenderSettings = FBuilderSettings::FChannelRenderSettings::GetFromDefinition(*Definition);
 
 				TArray<MeshPartition::FBuildTaskHandle> BuildTaskHandles = UE::MeshPartition::Build::LaunchBuilds(BuilderSettings);
 

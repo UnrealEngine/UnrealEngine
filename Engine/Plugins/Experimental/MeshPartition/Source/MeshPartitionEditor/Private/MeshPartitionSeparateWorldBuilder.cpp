@@ -777,10 +777,7 @@ bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(FPendingSectionBuild& InO
 
 		if (BuildVariant.bBuildChannelResources)
 		{
-			MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
-			ChannelRenderSettings.ChannelMap = Definition->GetChannelMap();
-			ChannelRenderSettings.TexelSize = Definition->GetChannelTexelSize();
-			BuilderSettings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+			BuilderSettings.ChannelRenderSettings.Emplace(MeshPartition::FBuilderSettings::FChannelRenderSettings::GetFromDefinition(*Definition));
 		}
 	}
 

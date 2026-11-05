@@ -145,13 +145,15 @@ public:
 	* @param bInDownloadToAsset whether to download the mip data from video memory into the UTexture asset. Must be used for serialized compiled sections.
 	* @param InChannels Channel to attribute id mapping.
 	* @param InTexelSize worldspace size of a texel in the output channel textures.
+	* @param InTextureGroup Texture group assigned to the output channel textures.
 	*/
-	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bInDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution);
+	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bInDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup);
 
 	/**
 	* Builds the channel texture for a mesh whose UV topology was cached with GenerateUVMeshTopology.
 	* @param InReuseTexture Optional texture from a previous build of the same target. When possible it is rendered in-place, instead of
-	*  allocating a new texture (same size/format/etc).
+	*  allocating a new texture (same size/format/texture group/etc).
+	* @param InTextureGroup Texture group assigned to the output channel texture.
 	*/
 	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSectionWithCachedTopology(
 		const Geometry::FDynamicMesh3& InSectionMesh,
@@ -159,6 +161,7 @@ public:
 		UObject* InOwner,
 		bool bInDownloadToAsset,
 		const MeshPartition::FChannelMap& InChannels,
+		TextureGroup InTextureGroup,
 		UTexture* InReuseTexture = nullptr);
 
 	static UE_API FChannelRenderUVMeshTopology GenerateUVMeshTopology(const Geometry::FDynamicMesh3& InSectionMesh, FVector InScale, float InTexelResolution); 
@@ -235,11 +238,11 @@ private:
 
 	static UE_API FSection BuildSectionFromCachedTopology(const FChannelRenderUVMeshTopology& InTopology);
 
-	static UE_API UTexture* AllocateSectionTextureResource(int32 InSizeX, int32 InSizeY, int32 InArraySize, EPixelFormat InFormat, UObject* InOuter, const FName InName);
+	static UE_API UTexture* AllocateSectionTextureResource(int32 InSizeX, int32 InSizeY, int32 InArraySize, EPixelFormat InFormat, TextureGroup InTextureGroup, UObject* InOuter, const FName InName);
 	static UE_API void RenderSectionChannels(UTexture* InOutSectionTextures, FSection InSection);
 	static UE_API void DownloadSectionTextureToAsset(UTexture* InAllocatedTexture);
 
-	static Tasks::TTask<TOptional<UTexture*>> LaunchAllocateTextureTask(Tasks::TTask<FSection> InBuildSectionTask, UObject* InOwner, UTexture2DArray* InReuseCandidate = nullptr);
+	static Tasks::TTask<TOptional<UTexture*>> LaunchAllocateTextureTask(Tasks::TTask<FSection> InBuildSectionTask, UObject* InOwner, TextureGroup InTextureGroup, UTexture2DArray* InReuseCandidate = nullptr);
 	static Tasks::TTask<FSectionChannels> LaunchRenderTextureTask(Tasks::TTask<FSection> InBuildSectionTask, Tasks::TTask<TOptional<UTexture*>> InAllocateTextureTask, bool bInDownloadToAsset, bool bInExtractUVSectionMeshData = false, const UTexture* InReuseCandidate = nullptr);
 
 public:

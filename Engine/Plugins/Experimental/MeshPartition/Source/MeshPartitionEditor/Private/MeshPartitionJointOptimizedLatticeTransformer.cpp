@@ -178,6 +178,7 @@ void UE::MeshPartition::FJointOptimizedLatticeTransformer::Initialize(const Mesh
 	LayoutOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(InDefinition);
 	PreviewQuality = (CVarMeshPartition_PreviewSectionUVQuality.GetValueOnGameThread() == GPreviewUVQualityPreview) ? EChannelUVUnwrapQuality::Preview : EChannelUVUnwrapQuality::Full;
 	ChannelMap = InDefinition->GetChannelMap();
+	ChannelTextureGroup = InDefinition->GetChannelTextureGroup();
 	MaterialCacheTexelSize = InDefinition->GetMaterialCacheTexelSize();
 	bBuildChannelResources = InVariant.bBuildChannelResources;
 
@@ -279,7 +280,7 @@ void UE::MeshPartition::FJointOptimizedLatticeTransformer::BuildUnit(const MeshP
 	if (bBuildChannelResources && !InTransformerContext.bWasCancelled)
 	{
 		UObject* const Owner = nullptr;
-		UE::Tasks::TTask<FSectionChannels> RenderChannels = FChannelTextureRenderer::BuildTextureForSection(*InOutBuildEntry.Mesh, Owner, !bIsPreviewSection, ChannelMap, LayoutOptions.TexelSize);
+		UE::Tasks::TTask<FSectionChannels> RenderChannels = FChannelTextureRenderer::BuildTextureForSection(*InOutBuildEntry.Mesh, Owner, !bIsPreviewSection, ChannelMap, LayoutOptions.TexelSize, ChannelTextureGroup);
 		InOutBuildEntry.Channels = MoveTemp(RenderChannels.GetResult());
 	}
 }

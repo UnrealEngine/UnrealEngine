@@ -6,6 +6,7 @@
 
 #include "Engine/DataAsset.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/TextureDefines.h"
 #include "Materials/MaterialEnumeration.h"
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionTransformer.h"
@@ -216,6 +217,7 @@ public:
 	TArray<FName> GetChannelNames() const { return ChannelMap.GetChannels(); }
 
 	float GetChannelTexelSize() const { return ChannelTexelSize; }
+	TextureGroup GetChannelTextureGroup() const { return ChannelTextureGroup; }
 	float GetMaterialCacheTexelSize() const { return MaterialCacheTexelSize; }
 	EChannelCollectionUVLayoutMethod GetChannelUVLayoutMethod() const { return ChannelUVLayoutMethod; }
 	void SetChannelUVLayoutMethod(EChannelCollectionUVLayoutMethod InChannelUVLayoutMethod) { ChannelUVLayoutMethod = InChannelUVLayoutMethod; }
@@ -320,6 +322,10 @@ private:
 	// A smaller number produces more expensive channel textures.
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(ClampMin="0.05"))
 	float ChannelTexelSize = 100.0; 
+
+	// Texture group assigned to the generated channel textures.
+	UPROPERTY(EditAnywhere, Category = "Material", meta=(DisplayName="Channel Texture Group"))
+	TEnumAsByte<TextureGroup> ChannelTextureGroup = TEXTUREGROUP_Terrain_Weightmap;
 	
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(ClampMin="0.05"))
 	float MaterialCacheTexelSize = 0.25f;

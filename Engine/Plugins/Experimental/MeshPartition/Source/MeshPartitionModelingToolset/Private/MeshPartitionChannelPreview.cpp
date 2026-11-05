@@ -63,6 +63,7 @@ void FMeshPartitionChannelPreview::UpdateRenderTexture(const FDynamicMesh3& 			I
 
 	const MeshPartition::FChannelMap ChannelMap = Definition->GetChannelMap();
 	const float ChannelTexelSize = Definition->GetChannelTexelSize();
+	const TextureGroup ChannelTextureGroup = Definition->GetChannelTextureGroup();
 	constexpr bool bDownloadToAsset = false;
 	const FUVTopologyKey TopologyKey = MeshPartitionChannelPreviewLocals::MakeUVTopologyKey(InPreviewMesh, InPreviewTransform.GetScale3D(), ChannelTexelSize);
 	const bool bReuseCachedTopology = CachedUVTopology.IsSet() && TopologyKey.bCanTrackTopology && (CachedUVTopologyKey == TopologyKey);
@@ -86,6 +87,7 @@ void FMeshPartitionChannelPreview::UpdateRenderTexture(const FDynamicMesh3& 			I
 		InOuter,
 		bDownloadToAsset,
 		ChannelMap,
+		ChannelTextureGroup,
 		PreviousChannelTexture);
 
 	{

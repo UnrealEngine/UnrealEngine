@@ -1536,10 +1536,7 @@ void UMultiModifierToolTarget::HandlePreviewSectionReassigned(MeshPartition::UMe
 	BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(PreviewDefinition);
 	BuilderSettings.bRecomputeNormals = true;
 
-	MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
-	ChannelRenderSettings.ChannelMap = PreviewDefinition->GetChannelMap();
-	ChannelRenderSettings.TexelSize = PreviewDefinition->GetChannelTexelSize();
-	BuilderSettings.ChannelRenderSettings = ChannelRenderSettings;
+	BuilderSettings.ChannelRenderSettings = MeshPartition::FBuilderSettings::FChannelRenderSettings::GetFromDefinition(*PreviewDefinition);
 
 	TArray<MeshPartition::FBuildTaskHandle> BuildTaskHandles = UE::MeshPartition::Build::LaunchBuilds(BuilderSettings);
 

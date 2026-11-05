@@ -458,12 +458,9 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		}
 		if (BuildVariant.bBuildChannelResources)
 		{
-			MeshPartition::FBuilderSettings::FChannelRenderSettings ChannelRenderSettings;
-			ChannelRenderSettings.ChannelMap = MeshPartitionDefinition->GetChannelMap();
-			ChannelRenderSettings.TexelSize = MeshPartitionDefinition->GetChannelTexelSize();
 			// Compiled sections are saved to disk, so the rendered channel texels must be read back into the texture Source.
-			ChannelRenderSettings.bDownloadToAsset = true;
-			Settings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
+			constexpr bool bDownloadToAsset = true;
+			Settings.ChannelRenderSettings.Emplace(MeshPartition::FBuilderSettings::FChannelRenderSettings::GetFromDefinition(*MeshPartitionDefinition, bDownloadToAsset));
 		}
 
 		// Using an indirect array so that the structures have a stable memory address
