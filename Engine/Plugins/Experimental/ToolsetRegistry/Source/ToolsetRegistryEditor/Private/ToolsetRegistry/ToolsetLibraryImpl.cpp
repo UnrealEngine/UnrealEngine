@@ -622,7 +622,7 @@ bool LeafShapeFits(const FProperty& Property, const FJsonValue& Value, FString& 
 	return true;
 }
 
-bool LeafShapeMismatch(const FProperty& Property, const FJsonValue& Value, const FString& Path, FString& OutProblem)
+bool LeafShapeMismatch(const FProperty& Property, const FProperty& /*MetaDataOwner*/, const FJsonValue& Value, const FString& Path, FString& OutProblem)
 {
 	FString Expected;
 	if (LeafShapeFits(Property, Value, Expected))
@@ -634,7 +634,9 @@ bool LeafShapeMismatch(const FProperty& Property, const FJsonValue& Value, const
 	return true;
 }
 
-bool LeafValueBreaksBounds(const FProperty& Property, const FJsonValue& Value, const FString& Path, FString& OutProblem)
+// MetaDataOwner declares the bounds: the property itself, or for a TArray or TSet element the container property, since
+// UHT puts a container's metadata on the container and none on its inner element property.
+bool LeafValueBreaksBounds(const FProperty& Property, const FProperty& MetaDataOwner, const FJsonValue& Value, const FString& Path, FString& OutProblem)
 {
 	static const FName NAME_ClampMin = "ClampMin";
 	static const FName NAME_ClampMax = "ClampMax";
@@ -642,16 +644,16 @@ bool LeafValueBreaksBounds(const FProperty& Property, const FJsonValue& Value, c
 
 	if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(&Property))
 	{
-		const bool bHasMin = NumericProperty->HasMetaData(NAME_ClampMin);
-		const bool bHasMax = NumericProperty->HasMetaData(NAME_ClampMax);
+		const bool bHasMin = MetaDataOwner.HasMetaData(NAME_ClampMin);
+		const bool bHasMax = MetaDataOwner.HasMetaData(NAME_ClampMax);
 		double Number = 0.0;
 		if ((!bHasMin && !bHasMax) || !Value.TryGetNumber(Number))
 		{
 			return false;
 		}
 
-		const double Min = bHasMin ? NumericProperty->GetDoubleMetaData(NAME_ClampMin) : 0.0;
-		const double Max = bHasMax ? NumericProperty->GetDoubleMetaData(NAME_ClampMax) : 0.0;
+		const double Min = bHasMin ? MetaDataOwner.GetDoubleMetaData(NAME_ClampMin) : 0.0;
+		const double Max = bHasMax ? MetaDataOwner.GetDoubleMetaData(NAME_ClampMax) : 0.0;
 		const bool bStoresFloat = NumericProperty->IsA<FFloatProperty>();
 		const double Stored = bStoresFloat ? static_cast<double>(static_cast<float>(Number)) : Number;
 		const double StoredMin = bStoresFloat ? static_cast<double>(static_cast<float>(Min)) : Min;
@@ -678,7 +680,7 @@ bool LeafValueBreaksBounds(const FProperty& Property, const FJsonValue& Value, c
 		return true;
 	}
 
-	const int32 MaxLength = Property.GetIntMetaData(NAME_MaxLength);
+	const int32 MaxLength = MetaDataOwner.GetIntMetaData(NAME_MaxLength);
 	if (MaxLength <= 0)
 	{
 		return false;
@@ -712,7 +714,7 @@ bool LeafValueBreaksBounds(const FProperty& Property, const FJsonValue& Value, c
 	return true;
 }
 
-bool FindLeafProblem(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, TFunctionRef<bool(const FProperty&, const FJsonValue&, const FString&, FString&)> LeafProblem, FString& OutProblem)
+bool FindLeafProblem(const FProperty& Property, const FProperty& MetaDataOwner, const TSharedPtr<FJsonValue>& Value, const FString& Path, TFunctionRef<bool(const FProperty&, const FProperty&, const FJsonValue&, const FString&, FString&)> LeafProblem, FString& OutProblem)
 {
 	if (!Value.IsValid() || Value->Type == EJson::Null)
 	{
@@ -743,7 +745,8 @@ bool FindLeafProblem(const FProperty& Property, const TSharedPtr<FJsonValue>& Va
 
 		for (int32 Index = 0; Index < Elements->Num(); ++Index)
 		{
-			if (FindLeafProblem(*Inner, (*Elements)[Index], FString::Printf(TEXT("%s[%d]"), *Path, Index), LeafProblem, OutProblem))
+			// The elements' metadata is on this property, not on Inner
+			if (FindLeafProblem(*Inner, Property, (*Elements)[Index], FString::Printf(TEXT("%s[%d]"), *Path, Index), LeafProblem, OutProblem))
 			{
 				return true;
 			}
@@ -752,17 +755,21 @@ bool FindLeafProblem(const FProperty& Property, const TSharedPtr<FJsonValue>& Va
 		return false;
 	}
 
-	return LeafProblem(Property, *Value, Path, OutProblem);
+	return LeafProblem(Property, MetaDataOwner, *Value, Path, OutProblem);
 }
 
 bool FindLeafShapeMismatch(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem)
 {
-	return FindLeafProblem(Property, Value, Path, &LeafShapeMismatch, OutProblem);
+	return FindLeafProblem(Property, Property, Value, Path, &LeafShapeMismatch, OutProblem);
 }
 
 bool FindLeafBoundsViolation(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem)
 {
-	return FindLeafProblem(Property, Value, Path, &LeafValueBreaksBounds, OutProblem);
+	// An element of a TArray or TSet arrives here on its own when the import edits elements in place, and its metadata is
+	// on the container that owns it.
+	const FProperty* Owner = Property.GetOwner<FProperty>();
+	const FProperty& MetaDataOwner = Owner && (Owner->IsA<FArrayProperty>() || Owner->IsA<FSetProperty>()) ? *Owner : Property;
+	return FindLeafProblem(Property, MetaDataOwner, Value, Path, &LeafValueBreaksBounds, OutProblem);
 }
 
 void RefuseValue(const FPropertyImportContext& Ctx, const FString& FailurePath, const FProperty* Property, const FString& Problem)
