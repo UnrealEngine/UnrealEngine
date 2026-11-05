@@ -320,6 +320,21 @@ IPooledRenderTarget* FSubsurfaceProfileTexture::GetSSProfilesPreIntegratedTextur
 			SubsurfaceProfileEntriesNum);
 		FRDGTextureRef ProfileTexture = GraphBuilder.CreateTexture(ProfileTextureDesc, TEXT("SSProfilePreIntegratedTexture"));
 
+		// The texture is built once and kept until a profile changes: an RHI that skips draws whose pipeline is still compiling
+		// (GRHIKeptWorkScopeHook) draws everything between these two passes, in command order. No passes on other RHIs
+		const bool bKeptWorkScope = GRHIKeptWorkScopeHook != nullptr;
+		auto AddKeptWorkPass = [&GraphBuilder](bool bBegin)
+		{
+			GraphBuilder.AddPass(RDG_EVENT_NAME("SSProfilePreIntegratedKeptWork"), ERDGPassFlags::NeverCull, [bBegin](FRHICommandList& RHICmdList)
+			{
+				RHICmdList.EnqueueLambda(TEXT("SSProfilePreIntegratedKeptWork"), [bBegin](FRHICommandListBase&) { if (void (*Hook)(bool) = GRHIKeptWorkScopeHook) { Hook(bBegin); } });
+			});
+		};
+		if (bKeptWorkScope)
+		{
+			AddKeptWorkPass(true);
+		}
+
 		for (int32 i = 0; i < SubsurfaceProfileEntriesNum; ++i)
 		{
 			FSSProfilePreIntegratedPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSProfilePreIntegratedPS::FParameters>();
@@ -340,6 +355,11 @@ IPooledRenderTarget* FSubsurfaceProfileTexture::GetSSProfilesPreIntegratedTextur
 			TShaderMapRef<FSSProfilePreIntegratedPS> PixelShader(GlobalShaderMap);
 
 			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, GlobalShaderMap, RDG_EVENT_NAME("SSS::SSProfilePreIntegrated"), PixelShader, PassParameters, ViewRect);
+		}
+
+		if (bKeptWorkScope)
+		{
+			AddKeptWorkPass(false);
 		}
 
 		GSSProfilesPreIntegratedTexture = ConvertToExternalAccessTexture(GraphBuilder, ProfileTexture);
