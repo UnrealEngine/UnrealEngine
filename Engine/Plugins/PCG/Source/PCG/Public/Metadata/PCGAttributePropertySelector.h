@@ -331,6 +331,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static bool SetDomainName(UPARAM(ref) FPCGAttributePropertySelector& Selector, FName InDomainName, bool bResetExtraNames = true);
 
+	/** Sets the selector from a selector string, e.g. "MyAttr", "$Position.X" or "@Data.MyAttr". Returns true if the selector changed. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
+	static bool SetFromString(UPARAM(ref) FPCGAttributePropertySelector& Selector, const FString& InString);
+
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static EPCGAttributePropertySelection GetSelection(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
 
