@@ -405,6 +405,8 @@ public:
 	FOnSubmixRecordedFileDone OnSubmixRecordedFileDone;
 
 	// Start recording the audio from this submix.
+	// The recording is only reproducible, and follows engine ticks rather than wall-clock time, when the editor or game is launched
+	// with -DeterministicAudio, which renders audio offline, a fixed amount per engine tick.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Start Recording Submix Output"))
 	ENGINE_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration);
 
@@ -413,6 +415,8 @@ public:
 	// Finish recording the audio from this submix and export it as a wav file or a USoundWave.
 	// A wav file is written inside the /Saved/BouncedWavFiles folder: Path is relative to it and Name is a plain file name.
 	// The recording is dropped if they would point anywhere else.
+	// The recording is only reproducible when the editor or game is launched with -DeterministicAudio, which renders audio offline,
+	// a fixed amount per engine tick.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Submix Output", AdvancedDisplay = 3))
 	ENGINE_API void StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, UPARAM(DisplayName = "Existing Sound Wave (Deprecated, Unused)") USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 

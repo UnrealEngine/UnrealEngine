@@ -116,9 +116,21 @@ inline const TCHAR* ToString(EAudioMixerChannelType InType)
 UENUM(BlueprintType)
 enum class ESwapAudioOutputDeviceResultState : uint8
 {
-	Failure, 
-	Success, 
+	Failure,
+	Success,
 	None,
+};
+
+// A copy of Audio::EDeviceRenderMode, which lives in the Engine module and isn't a UENUM. The values are asserted equal in the .cpp.
+UENUM(meta = (PythonType))
+enum class EAudioDeviceRenderMode : uint8
+{
+	// Renders to an output endpoint in real time.
+	Realtime,
+	// Renders offline, when the device is updated. Launch with -NonRealtimeAudio.
+	NonRealtime,
+	// Renders offline, a fixed amount of audio per engine tick, and aims to give the same samples for the same game input. Launch with -DeterministicAudio.
+	Deterministic
 };
 
 /**
@@ -278,7 +290,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void ClearSubmixEffectChainOverride(const UObject* WorldContextObject, USoundSubmix* SoundSubmix, float FadeTimeSec);
 
-	/** Start recording audio. By leaving the Submix To Record field blank, you can record the master output of the game. */
+	/**
+	 * Start recording audio. By leaving the Submix To Record field blank, you can record the master output of the game.
+	 * The recording is only reproducible, and follows engine ticks rather than wall-clock time, when the editor or game is launched
+	 * with -DeterministicAudio, which renders audio offline, a fixed amount per engine tick. GetAudioDeviceRenderMode reports the mode.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration, USoundSubmix* SubmixToRecord = nullptr);
 	
@@ -287,6 +303,8 @@ public:
 	 * plain file name, and the recording is dropped if they would point anywhere else. For a Sound Wave, Path is a long package path
 	 * (such as /Game/Recordings) or a path relative to the Content folder. By leaving the Submix To Record field blank, you can
 	 * record the master output of the game.
+	 * The recording is only reproducible when the editor or game is launched with -DeterministicAudio, which renders audio offline,
+	 * a fixed amount per engine tick. GetAudioDeviceRenderMode reports the mode.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Output", AdvancedDisplay = 4))
 	static AUDIOMIXER_API USoundWave* StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundSubmix* SubmixToRecord = nullptr, UPARAM(DisplayName = "Existing Sound Wave (Deprecated, Unused)") USoundWave* ExistingSoundWaveToOverwrite = nullptr);
@@ -294,13 +312,27 @@ public:
 	/** As StopRecordingOutput, but a wav file may go to any Path, absolute or relative to /Saved/BouncedWavFiles. Only for C++ callers that choose the path themselves. */
 	static AUDIOMIXER_API USoundWave* StopRecordingOutputToAnyPath(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path, USoundSubmix* SubmixToRecord = nullptr, USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
-	/** Pause recording audio, without finalizing the recording to disk. By leaving the Submix To Record field blank, you can record the master output of the game. */
+	/**
+	 * Pause recording audio, without finalizing the recording to disk. By leaving the Submix To Record field blank, you can record the master output of the game.
+	 * Under -DeterministicAudio (audio rendered offline, a fixed amount per engine tick) the paused span is measured in engine ticks, not wall-clock time.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void PauseRecordingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToPause = nullptr);
 
-	/** Resume recording audio after pausing. By leaving the Submix To Pause field blank, you can record the master output of the game. */
+	/**
+	 * Resume recording audio after pausing. By leaving the Submix To Pause field blank, you can record the master output of the game.
+	 * Under -DeterministicAudio (audio rendered offline, a fixed amount per engine tick) the recording follows engine ticks, not wall-clock time.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Recording", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void ResumeRecordingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToPause = nullptr);
+
+	/**
+	 * How the audio device for this world context renders. Deterministic when the editor or game was launched with
+	 * -DeterministicAudio, NonRealtime with -NonRealtimeAudio, otherwise Realtime. Recordings are only reproducible, and follow
+	 * engine ticks rather than wall-clock time, when this is Deterministic. Raises if the world context has no audio device.
+	 */
+	UFUNCTION(meta = (PythonCallable, WorldContext = "WorldContextObject"))
+	static AUDIOMIXER_API EAudioDeviceRenderMode GetAudioDeviceRenderMode(const UObject* WorldContextObject);
 
 	/** Start spectrum analysis of the audio output. By leaving the Submix To Analyze blank, you can analyze the master output of the game. Raises if Submix To Analyze isn't running on the audio device, as one registered this frame may not be yet. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))

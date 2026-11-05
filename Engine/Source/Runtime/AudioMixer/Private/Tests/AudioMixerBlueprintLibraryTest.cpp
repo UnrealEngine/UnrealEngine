@@ -4,6 +4,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerSubmix.h"
@@ -13,10 +15,12 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ScopeExit.h"
 #include "Sound/SoundSubmix.h"
 #include "SubmixEffects/AudioMixerSubmixEffectEQ.h"
 #include "Templates/Function.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 BEGIN_DEFINE_SPEC(
@@ -29,7 +33,13 @@ BEGIN_DEFINE_SPEC(
 	TStrongObjectPtr<USoundSubmix> Submix;
 	TStrongObjectPtr<USubmixEffectSubmixEQPreset> Preset;
 	TStrongObjectPtr<USubmixEffectSubmixEQPreset> OtherPreset;
+	TStrongObjectPtr<UWorld> ScratchWorld;
 	FTSTicker::FDelegateHandle WaitHandle;
+
+	static FString GetRenderModeName(EAudioDeviceRenderMode RenderMode)
+	{
+		return StaticEnum<EAudioDeviceRenderMode>()->GetNameStringByValue(static_cast<int64>(RenderMode));
+	}
 
 	// A world whose audio device the library resolves, so the calls reach the device as a script's would.
 	static const UObject* FindWorldContext()
@@ -129,6 +139,11 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 	AfterEach([this]()
 	{
 		FTSTicker::RemoveTicker(WaitHandle);
+		if (ScratchWorld.IsValid())
+		{
+			ScratchWorld->SetAudioDevice(FAudioDeviceHandle());
+			ScratchWorld.Reset();
+		}
 		if (MixerDevice)
 		{
 			MixerDevice->UnregisterSoundSubmix(Submix.Get(), false /* bReparentChildren */);
@@ -395,6 +410,95 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 			ExpectNoRaise(TEXT("ClearSubmixEffects raised"), [this]()
 			{
 				UAudioMixerBlueprintLibrary::ClearSubmixEffects(nullptr, Submix.Get());
+			});
+		});
+	});
+
+	Describe(TEXT("GetAudioDeviceRenderMode"), [this]()
+	{
+		It(TEXT("reports the render mode of the world's audio device"), [this]()
+		{
+			const FAudioDevice* Device = FAudioDeviceManager::GetAudioDeviceFromWorldContext(WorldContext);
+			if (!Device)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+
+			const EAudioDeviceRenderMode Reported = UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(WorldContext);
+			TestEqual(TEXT("Render mode"), GetRenderModeName(Reported), GetRenderModeName(static_cast<EAudioDeviceRenderMode>(Device->GetRenderMode())));
+
+			// The main device is created from the launch arguments; other devices can be requested in any mode.
+			if (Device == FAudioDeviceManager::Get()->GetMainAudioDeviceRaw())
+			{
+				if (FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")))
+				{
+					TestEqual(TEXT("Render mode under -DeterministicAudio"), GetRenderModeName(Reported), GetRenderModeName(EAudioDeviceRenderMode::Deterministic));
+				}
+				else if (FParse::Param(FCommandLine::Get(), TEXT("NonRealtimeAudio")))
+				{
+					TestEqual(TEXT("Render mode under -NonRealtimeAudio"), GetRenderModeName(Reported), GetRenderModeName(EAudioDeviceRenderMode::NonRealtime));
+				}
+			}
+		});
+
+		It(TEXT("reports a non-realtime and a deterministic device through a world bound to each"), [this]()
+		{
+			FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+			if (!DeviceManager)
+			{
+				AddInfo(TEXT("No audio device manager; skipping."));
+				return;
+			}
+
+			// Creating and tearing down devices touches state that belongs to the audio thread.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			const TPair<Audio::EDeviceRenderMode, EAudioDeviceRenderMode> Modes[] =
+			{
+				{ Audio::EDeviceRenderMode::NonRealtime, EAudioDeviceRenderMode::NonRealtime },
+				{ Audio::EDeviceRenderMode::Deterministic, EAudioDeviceRenderMode::Deterministic },
+			};
+			for (const TPair<Audio::EDeviceRenderMode, EAudioDeviceRenderMode>& Mode : Modes)
+			{
+				const FString ModeName = GetRenderModeName(Mode.Value);
+				ScratchWorld.Reset(NewObject<UWorld>(GetTransientPackage()));
+				// World initialization normally turns this on, and a world without it resolves to no audio device.
+				ScratchWorld->bAllowAudioPlayback = true;
+
+				FAudioDeviceParams Params;
+				Params.AssociatedWorld = ScratchWorld.Get();
+				Params.Scope = EAudioDeviceScope::Unique;
+				Params.RenderMode = Mode.Key;
+				FAudioDeviceHandle Device = DeviceManager->RequestAudioDevice(Params);
+				if (TestTrue(*FString::Printf(TEXT("%s: created a device"), *ModeName), Device.IsValid()))
+				{
+					ScratchWorld->SetAudioDevice(Device);
+					TestEqual(*FString::Printf(TEXT("%s: render mode"), *ModeName),
+						GetRenderModeName(UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(ScratchWorld.Get())), ModeName);
+				}
+
+				ScratchWorld->SetAudioDevice(FAudioDeviceHandle());
+				Device.Reset();
+				ScratchWorld.Reset();
+			}
+		});
+
+		It(TEXT("raise when the world context has no audio device"), [this]()
+		{
+			ScratchWorld.Reset(NewObject<UWorld>(GetTransientPackage()));
+			ScratchWorld->bAllowAudioPlayback = false;
+			ExpectRaise(TEXT("GetAudioDeviceRenderMode: '") + ScratchWorld->GetName() + TEXT("' has no audio device"), [this]()
+			{
+				UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(ScratchWorld.Get());
+			});
+
+			// The engine warns about a null world context before the function raises.
+			AddExpectedMessagePlain(TEXT("A null object was passed as a world context object"), ELogVerbosity::Warning,
+				EAutomationExpectedMessageFlags::Contains, 1);
+			ExpectRaise(TEXT("GetAudioDeviceRenderMode: 'None' has no audio device"), []()
+			{
+				UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(nullptr);
 			});
 		});
 	});

@@ -27,6 +27,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerBlueprintLibrary)
 
+static_assert(static_cast<uint8>(Audio::EDeviceRenderMode::Realtime) == static_cast<uint8>(EAudioDeviceRenderMode::Realtime), "EAudioDeviceRenderMode must match Audio::EDeviceRenderMode");
+static_assert(static_cast<uint8>(Audio::EDeviceRenderMode::NonRealtime) == static_cast<uint8>(EAudioDeviceRenderMode::NonRealtime), "EAudioDeviceRenderMode must match Audio::EDeviceRenderMode");
+static_assert(static_cast<uint8>(Audio::EDeviceRenderMode::Deterministic) == static_cast<uint8>(EAudioDeviceRenderMode::Deterministic), "EAudioDeviceRenderMode must match Audio::EDeviceRenderMode");
+
 namespace UE::Audio::MixerBlueprintLibraryPrivate
 {
 	// Logs for callers with no script frame, and raises for Blueprint and Python callers.
@@ -659,6 +663,19 @@ void UAudioMixerBlueprintLibrary::ResumeRecordingOutput(const UObject* WorldCont
 	{
 		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
 	}
+}
+
+EAudioDeviceRenderMode UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(const UObject* WorldContextObject)
+{
+	const FAudioDevice* AudioDevice = FAudioDeviceManager::GetAudioDeviceFromWorldContext(WorldContextObject);
+	if (!AudioDevice)
+	{
+		UE::Audio::MixerBlueprintLibraryPrivate::RaiseError("GetAudioDeviceRenderMode",
+			FString::Printf(TEXT("'%s' has no audio device"), *GetNameSafe(WorldContextObject)));
+		return EAudioDeviceRenderMode::Realtime;
+	}
+
+	return static_cast<EAudioDeviceRenderMode>(AudioDevice->GetRenderMode());
 }
 
 void UAudioMixerBlueprintLibrary::StartAnalyzingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToAnalyze, EFFTSize FFTSize, EFFTPeakInterpolationMethod InterpolationMethod, EFFTWindowType WindowType, float HopSize, EAudioSpectrumType AudioSpectrumType)
