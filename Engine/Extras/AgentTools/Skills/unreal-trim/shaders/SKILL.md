@@ -47,13 +47,13 @@ For each shader format the platform cooks, discard the quality levels the platfo
 levels (order 0 Low, 1 High, 2 Medium, 3 Epic) and the run-time `r.MaterialQualityLevel` pinned to the kept one in the
 platform's device profile. Without the block, every quality-switched material compiles up to four shader maps.
 
-## 5. Material usage flags and masters
+## 5. Material usage flags and parent materials
 
 - Materials used only by Niagara or UI should not carry `bUsedWithStaticMesh` (the static-mesh vertex factory permutations)
   or static-lighting usage; turn off "Automatically Set Usage in Editor" on them. A static mesh that draws such a material later
   logs "missing usage flag" and draws the default material (Development log only).
-- Remove stray morph target, clothing, mesh deformer and Nanite usage flags on master materials; consolidate near-duplicate
-  masters and static-switch permutations (a large game cut 20,000 shaders and 307 MB with usage audits).
+- Remove stray morph target, clothing, mesh deformer and Nanite usage flags on parent materials; consolidate near-duplicate
+  parent materials and static-switch permutations (a large game cut 20,000 shaders and 307 MB with usage audits).
 
 ## 6. Release cooker extras
 
