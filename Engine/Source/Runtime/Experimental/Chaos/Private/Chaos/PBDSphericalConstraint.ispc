@@ -125,10 +125,12 @@ export void ApplyLegacySphericalBackstopConstraintsWithMaps(uniform FVector4f Pa
 		const FVector3f DistSquaredLessRadiusSquared = ((Radius / sqrt(DistanceSquared)) * CenterToParticle) + Center;
 		const FVector3f DistSquaredLessDeadZoneRadius = AnimationPosition - (SphereOffsetDistance - Radius) * AnimationNormal;  // Legacy version already includes the radius to the distance
 
-		FVector3f NewP = VectorSelect(DistanceSquared < Radius * Radius, DistSquaredLessRadiusSquared, FloatZeroVector);
-		NewP = VectorSelect(DistanceSquared < DeadZoneSquareRadius, DistSquaredLessDeadZoneRadius, NewP);
+		const bool bIsInsideSphere = DistanceSquared < Radius * Radius;
+		const bool bIsInsideDeadZone = DistanceSquared < DeadZoneSquareRadius;
+		FVector3f NewP = VectorSelect(bIsInsideSphere, DistSquaredLessRadiusSquared, FloatZeroVector);
+		NewP = VectorSelect(bIsInsideDeadZone, DistSquaredLessDeadZoneRadius, NewP);
 
-		if (IM != 0 && NewP.V[0] != 0)
+		if (IM != 0 && (bIsInsideSphere || bIsInsideDeadZone))
 		{
 			VectorStore(&ParticlesPandInvM[Offset], SetVector4(NewP, IM));
 		}
@@ -173,10 +175,12 @@ export void ApplyLegacySphericalBackstopConstraintsWithDistanceMap(uniform FVect
 		const FVector3f DistSquaredLessRadiusSquared = ((Radius / sqrt(DistanceSquared)) * CenterToParticle) + Center;
 		const FVector3f DistSquaredLessDeadZoneRadius = AnimationPosition - (SphereOffsetDistance - Radius) * AnimationNormal;  // Legacy version already includes the radius to the distance
 
-		FVector3f NewP = VectorSelect(DistanceSquared < Radius * Radius, DistSquaredLessRadiusSquared, FloatZeroVector);
-		NewP = VectorSelect(DistanceSquared < DeadZoneSquareRadius, DistSquaredLessDeadZoneRadius, NewP);
+		const bool bIsInsideSphere = DistanceSquared < Radius * Radius;
+		const bool bIsInsideDeadZone = DistanceSquared < DeadZoneSquareRadius;
+		FVector3f NewP = VectorSelect(bIsInsideSphere, DistSquaredLessRadiusSquared, FloatZeroVector);
+		NewP = VectorSelect(bIsInsideDeadZone, DistSquaredLessDeadZoneRadius, NewP);
 
-		if (IM != 0 && NewP.V[0] != 0)
+		if (IM != 0 && (bIsInsideSphere || bIsInsideDeadZone))
 		{
 			VectorStore(&ParticlesPandInvM[Offset], SetVector4(NewP, IM));
 		}
@@ -221,10 +225,12 @@ export void ApplyLegacySphericalBackstopConstraintsWithRadiusMap(uniform FVector
 		const FVector3f DistSquaredLessRadiusSquared = ((Radius / sqrt(DistanceSquared)) * CenterToParticle) + Center;
 		const FVector3f DistSquaredLessDeadZoneRadius = AnimationPosition - (SphereOffsetDistance - Radius) * AnimationNormal;  // Legacy version already includes the radius to the distance
 
-		FVector3f NewP = VectorSelect(DistanceSquared < Radius * Radius, DistSquaredLessRadiusSquared, FloatZeroVector);
-		NewP = VectorSelect(DistanceSquared < DeadZoneSquareRadius, DistSquaredLessDeadZoneRadius, NewP);
+		const bool bIsInsideSphere = DistanceSquared < Radius * Radius;
+		const bool bIsInsideDeadZone = DistanceSquared < DeadZoneSquareRadius;
+		FVector3f NewP = VectorSelect(bIsInsideSphere, DistSquaredLessRadiusSquared, FloatZeroVector);
+		NewP = VectorSelect(bIsInsideDeadZone, DistSquaredLessDeadZoneRadius, NewP);
 
-		if (IM != 0 && NewP.V[0] != 0)
+		if (IM != 0 && (bIsInsideSphere || bIsInsideDeadZone))
 		{
 			VectorStore(&ParticlesPandInvM[Offset], SetVector4(NewP, IM));
 		}
@@ -265,10 +271,12 @@ export void ApplyLegacySphericalBackstopConstraintsWithoutMaps(uniform FVector4f
 		const FVector3f DistSquaredLessRadiusSquared = ((Radius / sqrt(DistanceSquared)) * CenterToParticle) + Center;
 		const FVector3f DistSquaredLessDeadZoneRadius = AnimationPosition - (SphereOffsetDistance - Radius) * AnimationNormal;  // Legacy version already includes the radius to the distance
 
-		FVector3f NewP = VectorSelect(DistanceSquared < Radius * Radius, DistSquaredLessRadiusSquared, FloatZeroVector);
-		NewP = VectorSelect(DistanceSquared < DeadZoneSquareRadius, DistSquaredLessDeadZoneRadius, NewP);
+		const bool bIsInsideSphere = DistanceSquared < Radius * Radius;
+		const bool bIsInsideDeadZone = DistanceSquared < DeadZoneSquareRadius;
+		FVector3f NewP = VectorSelect(bIsInsideSphere, DistSquaredLessRadiusSquared, FloatZeroVector);
+		NewP = VectorSelect(bIsInsideDeadZone, DistSquaredLessDeadZoneRadius, NewP);
 
-		if (IM != 0 && NewP.V[0] != 0)
+		if (IM != 0 && (bIsInsideSphere || bIsInsideDeadZone))
 		{
 			VectorStore(&ParticlesPandInvM[Offset], SetVector4(NewP, IM));
 		}
@@ -316,10 +324,12 @@ export void ApplySphericalBackstopConstraintsWithMaps(uniform FVector4f Particle
 		const FVector3f DistSquaredLessRadiusSquared = ((Radius / sqrt(DistanceSquared)) * CenterToParticle) + Center;
 		const FVector3f DistSquaredLessDeadZoneRadius = AnimationPosition - SphereOffsetDistance * AnimationNormal;  // Non legacy version adds radius to the distance
 
-		FVector3f NewP = VectorSelect(DistanceSquared < Radius * Radius, DistSquaredLessRadiusSquared, FloatZeroVector);
-		NewP = VectorSelect(DistanceSquared < DeadZoneSquareRadius, DistSquaredLessDeadZoneRadius, NewP);
+		const bool bIsInsideSphere = DistanceSquared < Radius * Radius;
+		const bool bIsInsideDeadZone = DistanceSquared < DeadZoneSquareRadius;
+		FVector3f NewP = VectorSelect(bIsInsideSphere, DistSquaredLessRadiusSquared, FloatZeroVector);
+		NewP = VectorSelect(bIsInsideDeadZone, DistSquaredLessDeadZoneRadius, NewP);
 
-		if (IM != 0 && NewP.V[0] != 0)
+		if (IM != 0 && (bIsInsideSphere || bIsInsideDeadZone))
 		{
 			VectorStore(&ParticlesPandInvM[Offset], SetVector4(NewP, IM));
 		}
@@ -364,10 +374,12 @@ export void ApplySphericalBackstopConstraintsWithDistanceMap(uniform FVector4f P
 		const FVector3f DistSquaredLessRadiusSquared = ((Radius / sqrt(DistanceSquared)) * CenterToParticle) + Center;
 		const FVector3f DistSquaredLessDeadZoneRadius = AnimationPosition - SphereOffsetDistance * AnimationNormal;  // Non legacy version adds radius to the distance
 
-		FVector3f NewP = VectorSelect(DistanceSquared < Radius * Radius, DistSquaredLessRadiusSquared, FloatZeroVector);
-		NewP = VectorSelect(DistanceSquared < DeadZoneSquareRadius, DistSquaredLessDeadZoneRadius, NewP);
+		const bool bIsInsideSphere = DistanceSquared < Radius * Radius;
+		const bool bIsInsideDeadZone = DistanceSquared < DeadZoneSquareRadius;
+		FVector3f NewP = VectorSelect(bIsInsideSphere, DistSquaredLessRadiusSquared, FloatZeroVector);
+		NewP = VectorSelect(bIsInsideDeadZone, DistSquaredLessDeadZoneRadius, NewP);
 
-		if (IM != 0 && NewP.V[0] != 0)
+		if (IM != 0 && (bIsInsideSphere || bIsInsideDeadZone))
 		{
 			VectorStore(&ParticlesPandInvM[Offset], SetVector4(NewP, IM));
 		}
@@ -412,10 +424,12 @@ export void ApplySphericalBackstopConstraintsWithRadiusMap(uniform FVector4f Par
 		const FVector3f DistSquaredLessRadiusSquared = ((Radius / sqrt(DistanceSquared)) * CenterToParticle) + Center;
 		const FVector3f DistSquaredLessDeadZoneRadius = AnimationPosition - SphereOffsetDistance * AnimationNormal;  // Non legacy version adds radius to the distance
 
-		FVector3f NewP = VectorSelect(DistanceSquared < Radius * Radius, DistSquaredLessRadiusSquared, FloatZeroVector);
-		NewP = VectorSelect(DistanceSquared < DeadZoneSquareRadius, DistSquaredLessDeadZoneRadius, NewP);
+		const bool bIsInsideSphere = DistanceSquared < Radius * Radius;
+		const bool bIsInsideDeadZone = DistanceSquared < DeadZoneSquareRadius;
+		FVector3f NewP = VectorSelect(bIsInsideSphere, DistSquaredLessRadiusSquared, FloatZeroVector);
+		NewP = VectorSelect(bIsInsideDeadZone, DistSquaredLessDeadZoneRadius, NewP);
 
-		if (IM != 0 && NewP.V[0] != 0)
+		if (IM != 0 && (bIsInsideSphere || bIsInsideDeadZone))
 		{
 			VectorStore(&ParticlesPandInvM[Offset], SetVector4(NewP, IM));
 		}
@@ -456,10 +470,12 @@ export void ApplySphericalBackstopConstraintsWithoutMaps(uniform FVector4f Parti
 		const FVector3f DistSquaredLessRadiusSquared = ((Radius / sqrt(DistanceSquared)) * CenterToParticle) + Center;
 		const FVector3f DistSquaredLessDeadZoneRadius = AnimationPosition - SphereOffsetDistance * AnimationNormal;  // Non legacy version adds radius to the distance
 
-		FVector3f NewP = VectorSelect(DistanceSquared < Radius * Radius, DistSquaredLessRadiusSquared, FloatZeroVector);
-		NewP = VectorSelect(DistanceSquared < DeadZoneSquareRadius, DistSquaredLessDeadZoneRadius, NewP);
+		const bool bIsInsideSphere = DistanceSquared < Radius * Radius;
+		const bool bIsInsideDeadZone = DistanceSquared < DeadZoneSquareRadius;
+		FVector3f NewP = VectorSelect(bIsInsideSphere, DistSquaredLessRadiusSquared, FloatZeroVector);
+		NewP = VectorSelect(bIsInsideDeadZone, DistSquaredLessDeadZoneRadius, NewP);
 
-		if (IM != 0 && NewP.V[0] != 0)
+		if (IM != 0 && (bIsInsideSphere || bIsInsideDeadZone))
 		{
 			VectorStore(&ParticlesPandInvM[Offset], SetVector4(NewP, IM));
 		}
