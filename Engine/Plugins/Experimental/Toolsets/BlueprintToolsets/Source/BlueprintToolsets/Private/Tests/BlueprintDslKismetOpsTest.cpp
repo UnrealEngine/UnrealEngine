@@ -30,6 +30,7 @@
 #include "K2Node_CastByteToEnum.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
+#include "K2Node_FormatText.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_VariableGet.h"
 #include "InputCoreTypes.h"
@@ -1554,19 +1555,41 @@ void FBlueprintDslKismetOpsSpec::Define()
 			TestEqual(TEXT("binding round trip"), Read.Value, FString(TEXT("HandlerEvt")));
 		});
 
-		It(TEXT("grows FormatText argument pins"), [this]()
+		/** A literal format names Format Text's argument pins, so pins are added only while the
+		 *  format is wired, as the editor allows. */
+		It(TEXT("grows and names FormatText argument pins only while its format is wired"), [this]()
 		{
 			if (!Ready()) { return; }
 			const FBlueprintDslNodeResult Made = Ops->CreateNode(EventGraph, TEXT("|FormatText"), FIntPoint::ZeroValue);
-			if (!TestTrue(FString::Printf(TEXT("FormatText created (%s)"), *Made.Error), Made.bSuccess))
+			const FBlueprintDslNodeResult Source = Ops->CreateNode(EventGraph, TEXT("KismetTextLibrary.Conv_StringToText"), FIntPoint(-300, 0));
+			if (!TestTrue(FString::Printf(TEXT("FormatText created (%s)"), *Made.Error), Made.bSuccess)
+				|| !TestTrue(FString::Printf(TEXT("text source created (%s)"), *Source.Error), Source.bSuccess))
 			{
 				return;
 			}
 			const int32 Base = Ops->GetNodeInfo(Made.Node).InputPins.Num();
+			const FBlueprintDslBoolResult Refused = Ops->GrowNodePin(Made.Node);
+			TestTrue(FString::Printf(TEXT("grow ran (%s)"), *Refused.Error), Refused.bSuccess);
+			TestFalse(TEXT("an unwired format takes no added pin"), Refused.bValue);
+			TestFalse(TEXT("an unwired format takes no named pin"), Ops->AddNamedArgumentPin(Made.Node, TEXT("Name")).bValue);
+			TestEqual(TEXT("no argument pin was added"), Ops->GetNodeInfo(Made.Node).InputPins.Num(), Base);
+
+			const FBlueprintDslNodeInfo MadeInfo = Ops->GetNodeInfo(Made.Node);
+			const FBlueprintDslNodeInfo SourceInfo = Ops->GetNodeInfo(Source.Node);
+			const FBlueprintDslPinInfo* FormatPin = MadeInfo.InputPins.FindByPredicate(
+				[](const FBlueprintDslPinInfo& Pin) { return Pin.Name == TEXT("Format"); });
+			const TArray<const FBlueprintDslPinInfo*> SourceOuts = DataOuts(SourceInfo);
+			if (!TestNotNull(TEXT("Format pin"), FormatPin) || !TestEqual(TEXT("one text output"), SourceOuts.Num(), 1)
+				|| !TestTrue(TEXT("format wired"), Ops->ConnectPins(SourceOuts[0]->PinId, FormatPin->PinId).bSuccess))
+			{
+				return;
+			}
 			const FBlueprintDslBoolResult Grow = Ops->GrowNodePin(Made.Node);
-			TestTrue(FString::Printf(TEXT("grow ran (%s)"), *Grow.Error), Grow.bSuccess);
-			TestTrue(TEXT("FormatText supports growth"), Grow.bValue);
-			TestEqual(TEXT("one more argument pin"), Ops->GetNodeInfo(Made.Node).InputPins.Num(), Base + 1);
+			TestTrue(TEXT("a wired format grows"), Grow.bSuccess && Grow.bValue);
+			const FBlueprintDslBoolResult Named = Ops->AddNamedArgumentPin(Made.Node, TEXT("Name"));
+			TestTrue(FString::Printf(TEXT("a wired format takes a named pin (%s)"), *Named.Error), Named.bSuccess && Named.bValue);
+			TestNotNull(TEXT("the named argument pin exists"), Cast<UK2Node_FormatText>(Made.Node)->FindArgumentPin(TEXT("Name")));
+			TestEqual(TEXT("two argument pins"), Ops->GetNodeInfo(Made.Node).InputPins.Num(), Base + 2);
 		});
 	});
 

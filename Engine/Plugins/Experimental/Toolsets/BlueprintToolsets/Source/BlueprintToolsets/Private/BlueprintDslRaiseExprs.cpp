@@ -11,6 +11,7 @@
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
 #include "K2Node_DynamicCast.h"
+#include "K2Node_FormatText.h"
 #include "K2Node_GetClassDefaults.h"
 #include "K2Node_Select.h"
 #include "K2Node_Self.h"
@@ -28,12 +29,16 @@ namespace UE::GraphDsl::BlueprintDsl
 		bool HasNoDefaultSpelling(const FBlueprintDslPinInfo& Pin)
 		{
 			return Pin.Facts.bIsReference
-				|| (Pin.Value.IsEmpty() && Pin.Facts.IsEmptyDefaultInexpressible());
+				|| (!Pin.HasValue() && Pin.Facts.IsEmptyDefaultInexpressible());
 		}
 	}
 
 	FDslForm FBlueprintDslRaise::DefaultForm(const FBlueprintDslPinInfo& Pin)
 	{
+		if (!Pin.StringTableId.IsEmpty())
+		{
+			return MakeStringTableForm(Pin.StringTableId, Pin.StringTableKey);
+		}
 		FString Error;
 		FDslForm Form = PinDefaultForm(Pin.Value, Pin.TypeId, Pin.Facts, &Error);
 		if (!Error.IsEmpty())
@@ -112,9 +117,9 @@ namespace UE::GraphDsl::BlueprintDsl
 			const FBlueprintDslPinInfo* Pin = Slots[Index].Pin;
 			if (Index >= NumOperands)
 			{
-				if (Pin && (!Pin->ConnectedPins.IsEmpty() || (!Pin->Value.IsEmpty() && !HasNoDefaultSpelling(*Pin))))
+				if (Pin && (!Pin->ConnectedPins.IsEmpty() || (Pin->HasValue() && !HasNoDefaultSpelling(*Pin))))
 				{
-					Form.Items.Add(KeywordName(Pin->Name));
+					Form.Items.Add(KeywordName(Pin->KeywordSpelling()));
 					Form.Items.Add(EmitExpr(*Pin, Bindings, &Visiting));
 				}
 				continue;
@@ -407,6 +412,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			FString TerminalType;
 			TArray<FBlueprintDslPinRef> Sources;
 			bool bSplitWired = false;
+			bool bAllStringTable = true;
 			for (const FInputSlot& Slot : Slots)
 			{
 				const FString& Name = Slot.Pin ? Slot.Pin->Name : Slot.SplitParent->PinName;
@@ -428,8 +434,10 @@ namespace UE::GraphDsl::BlueprintDsl
 				if (!Slot.Pin)
 				{
 					bSplitWired |= AnyMemberWired(*Slot.SplitParent);
+					bAllStringTable = false;
 					continue;
 				}
+				bAllStringTable &= Slot.Pin->ConnectedPins.IsEmpty() && !Slot.Pin->StringTableId.IsEmpty();
 				const FBlueprintDslDataSource* Source = Slot.Pin->ConnectedPins.IsEmpty() ? nullptr : Snapshot.DataSourceFor(*Slot.Pin);
 				if (Source && Source->Kind == FBlueprintDslDataSource::EKind::Producer
 					&& !ReadsStale(FOutKey(Source->Node, Source->OutputIdx), Bindings))
@@ -446,8 +454,10 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				Replayed = TerminalType;
 			}
+			// Only (loctable ...) literals spell Text; a plain string on a text pin spells String.
 			const bool bReplays = Replayed.IsEmpty()
 				? LiteralSpellsTerminalType(TerminalType)
+					|| (bAllStringTable && TerminalType.Equals(TEXT("Text"), ESearchCase::CaseSensitive))
 				: Replayed.Equals(TerminalType, ESearchCase::CaseSensitive);
 			if (bReplays)
 			{
@@ -766,7 +776,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				Members.Add({ Member, MoveTemp(Expr), false, true });
 				continue;
 			}
-			const bool bSkip = Seam->Value.IsEmpty() && Seam->Facts.IsEmptyDefaultInexpressible();
+			const bool bSkip = !Seam->HasValue() && Seam->Facts.IsEmptyDefaultInexpressible();
 			Members.Add({ Member, DefaultForm(*Seam), bSkip });
 		}
 		if (Members.IsEmpty())
@@ -868,7 +878,7 @@ namespace UE::GraphDsl::BlueprintDsl
 					// The action template supplies members absent from the split pin.
 					Slots.Add(DefaultForm(*FreshIn));
 					Droppable.Add(true);
-					NeedsKeyword.Add(FreshIn->Value.IsEmpty() && FreshIn->Facts.IsEmptyDefaultInexpressible());
+					NeedsKeyword.Add(!FreshIn->HasValue() && FreshIn->Facts.IsEmptyDefaultInexpressible());
 					continue;
 				}
 				if (Member->bSkip)
@@ -912,7 +922,7 @@ namespace UE::GraphDsl::BlueprintDsl
 					{
 						continue;
 					}
-					Call.Items.Add(KeywordName(FreshIns[Index]->Name));
+					Call.Items.Add(KeywordName(FreshIns[Index]->KeywordSpelling()));
 					Call.Items.Add(MoveTemp(Slots[Index]));
 				}
 			}
@@ -982,6 +992,27 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			Slots.Add(MoveTemp(Slot));
 		}
+		/** A wired format has no placeholders to name the argument pins, so each argument is a
+		 *  keyword that recreates its pin, and `_` keeps an unwired one. */
+		const FBlueprintDslPinInfo* FormatPin = NodeClassIs(Info.NodeClass, *UK2Node_FormatText::StaticClass()) && !Slots.IsEmpty()
+			? Slots[0].Pin : nullptr;
+		if (FormatPin && !FormatPin->ConnectedPins.IsEmpty())
+		{
+			TArray<FDslForm> Args;
+			Args.Add(EmitExpr(*FormatPin, Bindings, Visiting));
+			for (int32 Index = 1; Index < Slots.Num() && !bFailed; ++Index)
+			{
+				const FBlueprintDslPinInfo* Pin = Slots[Index].Pin;
+				if (!Pin)
+				{
+					continue;
+				}
+				const bool bSpelled = !Pin->ConnectedPins.IsEmpty() || (Pin->HasValue() && !HasNoDefaultSpelling(*Pin));
+				Args.Add(KeywordName(Pin->KeywordSpelling()));
+				Args.Add(bSpelled ? EmitExpr(*Pin, Bindings, Visiting) : FDslForm::MakeSymbol(TEXT("_")));
+			}
+			return Args;
+		}
 		/** Fresh-node defaults are empty when type pins are off. A copy, because emitting a nested
 		 *  argument can add to the cache the lookup returns into. */
 		const TMap<FDslName, FString> Defaults = GetSchemaDefaults(ResolveEmitTypeId(Info),
@@ -1017,7 +1048,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			const FArgSlot& Slot = Slots[Index];
 			bKeywords = Slot.bAtDefault
-				|| (Slot.Pin && Slot.Pin->ConnectedPins.IsEmpty() && Slot.Pin->Value.IsEmpty()
+				|| (Slot.Pin && Slot.Pin->ConnectedPins.IsEmpty() && !Slot.Pin->HasValue()
 					&& Slot.Pin->Facts.IsEmptyDefaultInexpressible());
 		}
 
@@ -1054,9 +1085,9 @@ namespace UE::GraphDsl::BlueprintDsl
 			/** A named argument can be left out entirely, so an unspellable default needs no '_'
 			 *  here to hold its place. */
 			else if (Slot.Pin && (!Slot.Pin->ConnectedPins.IsEmpty()
-				|| (!Slot.Pin->Value.IsEmpty() && !HasNoDefaultSpelling(*Slot.Pin))))
+				|| (Slot.Pin->HasValue() && !HasNoDefaultSpelling(*Slot.Pin))))
 			{
-				Args.Add(KeywordName(Slot.Pin->Name));
+				Args.Add(KeywordName(Slot.Pin->KeywordSpelling()));
 				Args.Add(EmitExpr(*Slot.Pin, Bindings, Visiting));
 			}
 		}
