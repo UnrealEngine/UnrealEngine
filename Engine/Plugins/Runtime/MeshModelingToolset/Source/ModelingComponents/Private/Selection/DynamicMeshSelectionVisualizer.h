@@ -31,6 +31,7 @@ public:
 	virtual void MarkDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags InFlags) override;
 	virtual void SetStyle(const UE::Geometry::FGeometrySelectionVisualizerStyle& InStyle) override;
 	virtual void SetShowBackFaces(bool bInShowBackFaces) override;
+	virtual void SetMeshComponent(const UPrimitiveComponent* InMeshComponent) override;
 
 	void Initialize(UWorld* InWorld, UE::Geometry::FDynamicMeshSelectionVisibilityBufferCacheRef InVisibilityBufferCache);
 	void Shutdown();

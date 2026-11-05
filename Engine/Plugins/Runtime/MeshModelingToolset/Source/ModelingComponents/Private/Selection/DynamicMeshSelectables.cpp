@@ -383,6 +383,11 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 			return OverlayLayers;
 		}
 
+		// X-ray draws lines and points into one layer with shared depth, so a dimmed back vertex cannot cover a front edge
+		FRDGTextureRef XRayDepth = InOverlayInputs.bXRay
+			? CreateDynamicMeshSelectableXRayDepth(InOutGraphBuilder, InOverlayInputs)
+			: nullptr;
+
 		FRDGBufferRef VertexPositionPairPerWireframeLine = RegisterDerivedBuffer(InOutGraphBuilder, InVertexPositionPairPerWireframeLine);
 		if (VertexPositionPairPerWireframeLine != nullptr && InVertexIDPairPerWireframeLine.IsValid()
 			&& InSelectableVertexPairPerWireframeLine.IsValid())
@@ -393,7 +398,7 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 				VertexPositionPairPerWireframeLine,
 				InOutGraphBuilder.RegisterExternalBuffer(InVertexIDPairPerWireframeLine),
 				bWireframeSelectableIndexIsLineIndex, InOutGraphBuilder.RegisterExternalBuffer(InSelectableVertexPairPerWireframeLine), 2u,
-				EDynamicMeshSelectableLineSelectionRule::AllSelectables);
+				EDynamicMeshSelectableLineSelectionRule::AllSelectables, XRayDepth);
 		}
 
 		if (InOverlayInputs.VisibilityBuffer.VertexPositionPerPoint == nullptr)
@@ -415,9 +420,31 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 			TInPlaceType<FDynamicMeshSelectableCollectInRegionOperation>(), FDynamicMeshSelectableCollectInRegionOperation{ VisibleSelectableMask });
 		AddDynamicMeshSelectableVertexRegionTestPass(InOutGraphBuilder, RegionTestInputs, CollectVisibleSelectables, InOverlayInputs.VisibilityBuffer);
 
-		OverlayLayers.Add(CreateOverlayLayer(InOutGraphBuilder, InOverlayInputs, TEXT("DynamicMeshSelection.PointOverlayLayer")));
+		// Same test with occlusion ignored, so the points drawn dimmed are exactly the ones picking rejects as occluded
+		FRDGBufferRef DrawnSelectableMask = nullptr;
+		if (InOverlayInputs.bXRay)
+		{
+			DrawnSelectableMask = InOutGraphBuilder.CreateBuffer(
+				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, FMath::DivideAndRoundUp(InNumSelectables, 32))),
+				TEXT("DynamicMeshSelection.DrawnSelectableMask"));
+			AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(DrawnSelectableMask), 0u);
+
+			FDynamicMeshSelectableRegionTestInputs IncludeOccludedRegionTestInputs = RegionTestInputs;
+			IncludeOccludedRegionTestInputs.bIncludeOccluded = true;
+
+			const FDynamicMeshSelectableRegionTestOperation CollectDrawnSelectables(
+				TInPlaceType<FDynamicMeshSelectableCollectInRegionOperation>(), FDynamicMeshSelectableCollectInRegionOperation{ DrawnSelectableMask });
+			AddDynamicMeshSelectableVertexRegionTestPass(
+				InOutGraphBuilder, IncludeOccludedRegionTestInputs, CollectDrawnSelectables, InOverlayInputs.VisibilityBuffer);
+		}
+
+		if (XRayDepth == nullptr || OverlayLayers.IsEmpty())
+		{
+			OverlayLayers.Add(CreateOverlayLayer(InOutGraphBuilder, InOverlayInputs, TEXT("DynamicMeshSelection.PointOverlayLayer")));
+		}
 		AddDynamicMeshSelectablePointOverlayPass(
-			InOutGraphBuilder, InView, InOverlayInputs, OverlayLayers.Last(), VertexPositionPerPoint, VisibleSelectableMask);
+			InOutGraphBuilder, InView, InOverlayInputs, OverlayLayers.Last(), VertexPositionPerPoint, VisibleSelectableMask,
+			DrawnSelectableMask, XRayDepth);
 		return OverlayLayers;
 	};
 }
@@ -459,7 +486,8 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 			bInSelectableIndexIsLineIndex,
 			bInSelectableIndexIsLineIndex ? nullptr : InOutGraphBuilder.RegisterExternalBuffer(InSelectableEdgePerLine),
 			bInSelectableIndexIsLineIndex ? 0u : 1u,
-			EDynamicMeshSelectableLineSelectionRule::AnySelectable);
+			EDynamicMeshSelectableLineSelectionRule::AnySelectable,
+			InOverlayInputs.bXRay ? CreateDynamicMeshSelectableXRayDepth(InOutGraphBuilder, InOverlayInputs) : nullptr);
 		return OverlayLayers;
 	};
 }
@@ -512,7 +540,8 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 				VertexPositionPairPerWireframeLine,
 				InOutGraphBuilder.RegisterExternalBuffer(InVertexIDPairPerWireframeLine),
 				bWireframeSelectableIndexIsLineIndex, InOutGraphBuilder.RegisterExternalBuffer(InSelectableFacePairPerWireframeLine), 2u,
-				EDynamicMeshSelectableLineSelectionRule::AnySelectable);
+				EDynamicMeshSelectableLineSelectionRule::AnySelectable,
+				InOverlayInputs.bXRay ? CreateDynamicMeshSelectableXRayDepth(InOutGraphBuilder, InOverlayInputs) : nullptr);
 		}
 		return OverlayLayers;
 	};

@@ -123,6 +123,14 @@ void UDynamicMeshSelectionVisualizer::SetLocalToWorld(const FTransform& InLocalT
 	}
 }
 
+void UDynamicMeshSelectionVisualizer::SetMeshComponent(const UPrimitiveComponent* InMeshComponent)
+{
+	if (ViewExtension.IsValid())
+	{
+		ViewExtension->SetMeshComponent(InMeshComponent);
+	}
+}
+
 void UDynamicMeshSelectionVisualizer::SetSelection(
 	const FGeometrySelection& InSelection, FDynamicMeshSelectables& InOutSelectables)
 {

@@ -41,6 +41,9 @@ public:
 	float GetLineWidth() const { return LineWidth; }
 	UE_API void SetLineWidth(float InLineWidth);
 
+	float GetOccludedBrightness() const { return OccludedBrightness; }
+	UE_API void SetOccludedBrightness(float InOccludedBrightness);
+
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.9, "The dynamic mesh element selection mechanic is experimental while the API is under active development.")
 	UE_API FDynamicMeshElementSelectionSettings GetSelectionSettings() const;
@@ -49,7 +52,7 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_API void SetSelectionSettings(const FDynamicMeshElementSelectionSettings& InSettings);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-	/** Broadcast when the point size, line width or colors change, including edits in Editor Preferences. */
+	/** Broadcast when the point size, line width, occluded brightness or colors change, including edits in Editor Preferences. */
 	FSimpleMulticastDelegate OnDisplaySettingsChanged;
 
 	/** Broadcast when the selection mode, drag tool, back face or occlusion setting changes. */
@@ -65,6 +68,10 @@ private:
 	/** Line width in pixels before DPI scaling. Zero hides lines. */
 	UPROPERTY(config, EditAnywhere, Category = "Display", meta = (ClampMin = "0.0", UIMax = "10.0"))
 	float LineWidth = 1.5f;
+
+	/** Brightness of elements behind the mesh, which are only drawn in wireframe view modes. One draws them like visible elements. */
+	UPROPERTY(config, EditAnywhere, Category = "Display", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float OccludedBrightness = 0.5f;
 
 	UPROPERTY(config, EditAnywhere, Category = "Display", meta = (HideAlphaChannel))
 	FLinearColor UnselectedColor = FLinearColor(.068478f, 0.56478f, 0.708376f, .5f);

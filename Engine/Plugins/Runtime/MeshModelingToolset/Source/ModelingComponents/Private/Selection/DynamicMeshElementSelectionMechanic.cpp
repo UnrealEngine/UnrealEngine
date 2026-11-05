@@ -7,6 +7,7 @@
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "Components/PrimitiveComponent.h"
 #include "ContextObjectStore.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "GroupTopology.h"
@@ -295,6 +296,15 @@ void UDynamicMeshElementSelectionMechanic::SetLocalToWorld(const FTransform& InL
 		Visualizer->SetLocalToWorld(LocalToWorld);
 	}
 	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Hover | EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+}
+
+void UDynamicMeshElementSelectionMechanic::SetMeshComponent(UPrimitiveComponent* InMeshComponent)
+{
+	MeshComponent = InMeshComponent;
+	if (Visualizer != nullptr)
+	{
+		Visualizer->SetMeshComponent(InMeshComponent);
+	}
 }
 
 void UDynamicMeshElementSelectionMechanic::SetEnabled(bool bInEnabled)
@@ -1115,6 +1125,7 @@ void UDynamicMeshElementSelectionMechanic::CreateVisualizer(UWorld* InWorld)
 	Visualizer->SetStyle(GetDefault<UDynamicMeshElementSelectionUserSettings>()->GetVisualizerStyle());
 	Visualizer->SetShowBackFaces(bHitBackFaces);
 	Visualizer->SetLocalToWorld(LocalToWorld);
+	Visualizer->SetMeshComponent(MeshComponent.Get());
 	Visualizer->SetEnabled(bEnabled);
 	Visualizer->MarkDirty(EGeometrySelectionVisualizerDirtyFlags::All);
 }
