@@ -13,6 +13,7 @@
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MemStack.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
 #include "Policies/PrettyJsonPrintPolicy.h"
 #include "RHI.h"
@@ -1762,6 +1763,17 @@ bool FShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutC
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 
+	// The read task is launched after ShaderPreloadLock is released: it takes the lock itself (OnShaderPreloadFinished), and
+	// without worker threads (-nothreading) a task whose reads are done runs inline in Unlock()
+	TGraphTask<FPreloadShaderTask>* TaskToLaunch = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (TaskToLaunch)
+		{
+			TaskToLaunch->Unlock();
+		}
+	};
+
 	FWriteScopeLock Lock(ShaderPreloadLock);
 
 	FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
@@ -1782,9 +1794,8 @@ bool FShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutC
 
 		EAsyncIOPriorityAndFlags DontCache = GShaderCodeLibraryAsyncLoadingAllowDontCache ? AIOP_FLAG_DONTCACHE : AIOP_MIN;
 		IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
-		auto Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
-		ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
-		Task->Unlock();
+		TaskToLaunch = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
+		ShaderPreloadEntry.PreloadEvent = TaskToLaunch->GetCompletionEvent();
 
 		INC_DWORD_STAT_BY(STAT_Shaders_ShaderPreloadMemory, ShaderEntry.Size);
 
@@ -1809,6 +1820,16 @@ bool FShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray
 	const EAsyncIOPriorityAndFlags IOPriority = (EAsyncIOPriorityAndFlags)GShaderCodeLibraryAsyncLoadingPriority;
 	const uint32 FrameNumber = GFrameNumber;
 	uint32 PreloadMemory = 0u;
+
+	// As in PreloadShader: the read tasks are launched after ShaderPreloadLock is released
+	TArray<TGraphTask<FPreloadShaderTask>*, TInlineAllocator<16>> TasksToLaunch;
+	ON_SCOPE_EXIT
+	{
+		for (TGraphTask<FPreloadShaderTask>* Task : TasksToLaunch)
+		{
+			Task->Unlock();
+		}
+	};
 	
 	FWriteScopeLock Lock(ShaderPreloadLock);
 
@@ -1841,7 +1862,7 @@ bool FShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray
 			IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
 			auto Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
 			ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
-			Task->Unlock();
+			TasksToLaunch.Add(Task);
 			OutCompletionEvents.Add(ShaderPreloadEntry.PreloadEvent);
 		}
 		else if (ShaderPreloadEntry.PreloadEvent)

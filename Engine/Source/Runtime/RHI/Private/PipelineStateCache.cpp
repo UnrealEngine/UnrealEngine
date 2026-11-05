@@ -5324,6 +5324,16 @@ void PipelineStateCache::WaitForAllTasks()
 
 void PipelineStateCache::Init()
 {
+	// Without worker threads (-nothreading) a launched task runs inline, so FlushResources would run RHIAsyncCacheConsolidation
+	// inside its own scope on the render thread, whose tag the task's EParallelRhiThread scope does not replace: the "RHI"
+	// consolidation then nests in the render thread's (the same caches and VerifyMutex count, "Consolidate was hit while
+	// Get/SetPSO was running"). With one thread there is nothing to overlap, so consolidate synchronously.
+	if (GEnablePSOAsyncCacheConsolidation && !FPlatformProcess::SupportsMultithreading())
+	{
+		CVarEnablePSOAsyncCacheConsolidation->Set(TEXT("0"), ECVF_SetByCode);
+		UE_LOG(LogRHI, Log, TEXT("r.pso.EnableAsyncCacheConsolidation=0: no worker threads, the PSO cache consolidates synchronously"));
+	}
+
 	GPrecacheGraphicsPipelineCache = MakeUnique<FPrecacheGraphicsPipelineCache>(GPSOPrecacheKeepInMemoryGraphicsMaxNum);
 	GPrecacheComputePipelineCache = MakeUnique<FPrecacheComputePipelineCache>(GPSOPrecacheKeepInMemoryComputeMaxNum);
 }
