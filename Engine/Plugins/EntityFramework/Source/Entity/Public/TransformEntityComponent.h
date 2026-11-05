@@ -250,6 +250,8 @@ private:
 	bool bReevaluatingTransform:1 = false;
 	/** When enabled changes to the local transform variable will no longer be replicated. Clients will instead receive the last netupdated value when they discover the component. */
 	bool bDisableTransformReplication:1 = false;
+	/** Server: the owning entity's Iris server frame stamp was last set to a frame, so a write after stamping is turned off must clear it. */
+	bool bHasReplicatedServerFrameStamp:1 = false;
 
 	/** Whether a client <predicts> write may move this transform, see SetAllowPredictsWrites. */
 	bool bAllowPredictsWrites:1 = true;

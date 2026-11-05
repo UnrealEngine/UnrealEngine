@@ -63,11 +63,19 @@ static FAutoConsoleVariableRef CVarMakeVerseComponentPropertiesPushModel(
 	TEXT("If true, components that call MakeLifetimePropertiesPushBased register their replicated properties, and those of their generated subclasses, push-based. Read when replication descriptors are built."),
 	ECVF_Default);
 
+// Temp kill-switch CVar
+static bool bAllowServerFrameStamp = true;
+static FAutoConsoleVariableRef CVarAllowServerFrameStamp(
+	TEXT("SceneGraph.Transform.AllowServerFrameStamp"),
+	bAllowServerFrameStamp,
+	TEXT("Entities that start replicating carry an optional Iris server frame stamp, so SceneGraph.Transform.StampReplicatedServerFrame can turn stamping on and off at any time. Costs one bit per entity batch while no stamp is set. Read when an entity starts replicating."),
+	ECVF_Default);
+
 static bool bStampReplicatedServerFrame = false;
 static FAutoConsoleVariableRef CVarStampReplicatedServerFrame(
 	TEXT("SceneGraph.Transform.StampReplicatedServerFrame"),
 	bStampReplicatedServerFrame,
-	TEXT("Entities that start replicating replicate an Iris server frame stamp, set by every server LocalTransform write from the replicated movement handler frame, and let the handler claim received transforms on clients. The CadenceSceneGraph plugin sets it to the value of cadence.Enable at every world init and on every cadence.Enable change."),
+	TEXT("Every server LocalTransform write sets the entity's Iris server frame stamp from the replicated movement handler frame, and clients let the handler claim received stamped transforms. Applies to entities that started replicating with SceneGraph.Transform.AllowServerFrameStamp. The CadenceSceneGraph plugin sets it to the value of cadence.Enable at every world init and on every cadence.Enable change."),
 	ECVF_Default);
 
 // VNI classes are imported through UHT without CLASS_Native.
@@ -423,7 +431,7 @@ bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component*
 	});
 
 	// Transform writes made before the entity replicated had no stamp to update.
-	if (bWasAdded && IsReplicatedServerFrameStampEnabled())
+	if (bWasAdded)
 	{
 		if (verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>())
 		{
@@ -745,16 +753,22 @@ void SetObjectNeedsWorldLocationUpdate(const verse::entity* Entity, bool bNeedsU
 	});
 }
 
+bool IsReplicatedServerFrameStampAllowed()
+{
+	return Private::bAllowServerFrameStamp;
+}
+
 bool IsReplicatedServerFrameStampEnabled()
 {
 	return Private::bStampReplicatedServerFrame;
 }
 
-void SetReplicatedServerFrameStamp(const verse::entity* Entity, int32 ServerFrame)
+bool SetReplicatedServerFrameStamp(const verse::entity* Entity, int32 ServerFrame)
 {
 	using namespace UE::Net;
 
-	FReplicationSystemUtil::ForEachServerSystemAndBridge(Entity->GetWorld(), [Entity, ServerFrame](UReplicationSystem* ReplicationSystem, UEngineReplicationBridge* Bridge)
+	bool bHasStamp = false;
+	FReplicationSystemUtil::ForEachServerSystemAndBridge(Entity->GetWorld(), [Entity, ServerFrame, &bHasStamp](UReplicationSystem* ReplicationSystem, UEngineReplicationBridge* Bridge)
 	{
 		const FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(Entity);
 		if (!RefHandle.IsValid())
@@ -762,12 +776,19 @@ void SetReplicatedServerFrameStamp(const verse::entity* Entity, int32 ServerFram
 			return;
 		}
 
-		// Entities that started replicating before the stamp was enabled don't carry one.
-		if (ReplicationSystem->IsReplicatingServerFrameStamp(RefHandle) && ReplicationSystem->GetServerFrameStamp(RefHandle) != ServerFrame)
+		// Entities that started replicating while the stamp was not allowed don't carry one.
+		if (!ReplicationSystem->IsReplicatingServerFrameStamp(RefHandle))
+		{
+			return;
+		}
+
+		if (ReplicationSystem->GetServerFrameStamp(RefHandle) != ServerFrame)
 		{
 			ReplicationSystem->SetServerFrameStamp(RefHandle, ServerFrame);
 		}
+		bHasStamp |= ServerFrame != INDEX_NONE;
 	});
+	return bHasStamp;
 }
 
 FName GetSceneGraphParentRelevancyFilterName()

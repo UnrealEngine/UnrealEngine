@@ -75,11 +75,14 @@ namespace UE::Net::EntityReplicationUtil
 	/** Enable or disable world location updates for the entity on all server bridges. */
 	ENTITY_API void SetObjectNeedsWorldLocationUpdate(const verse::entity* Entity, bool bNeedsUpdating);
 
-	/** Returns true when entities that start replicating replicate an Iris server frame stamp (SceneGraph.Transform.StampReplicatedServerFrame). */
+	/** Returns true when we allow entities to carry an optional Iris server frame stamp. */
+	ENTITY_API bool IsReplicatedServerFrameStampAllowed();
+
+	/** Returns true when server transform writes set the Iris server frame stamp and clients hand stamped transforms to the movement handler (SceneGraph.Transform.StampReplicatedServerFrame). Can change at any time. */
 	ENTITY_API bool IsReplicatedServerFrameStampEnabled();
 
-	/** Sets the Iris server frame stamp of the entity on all server bridges where it replicates one. */
-	ENTITY_API void SetReplicatedServerFrameStamp(const verse::entity* Entity, int32 ServerFrame);
+	/** Sets the Iris server frame stamp of the entity on all server bridges where it replicates one. Returns true when any bridge now holds a stamp. */
+	ENTITY_API bool SetReplicatedServerFrameStamp(const verse::entity* Entity, int32 ServerFrame);
 
 	/** The name of the scene graph grid filter that promotes net-culled parents to be relevant. */
 	ENTITY_API FName GetSceneGraphParentRelevancyFilterName();

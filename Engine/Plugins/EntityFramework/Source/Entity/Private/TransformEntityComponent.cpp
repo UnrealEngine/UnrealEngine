@@ -686,7 +686,8 @@ bool transform_component::IsPredictedWriteToDrivenTransform() const
 
 void transform_component::StampReplicatedServerFrame()
 {
-	if (!UE::Net::EntityReplicationUtil::IsReplicatedServerFrameStampEnabled())
+	const bool bStampEnabled = UE::Net::EntityReplicationUtil::IsReplicatedServerFrameStampEnabled();
+	if (!bStampEnabled && !bHasReplicatedServerFrameStamp)
 	{
 		return;
 	}
@@ -699,9 +700,9 @@ void transform_component::StampReplicatedServerFrame()
 	}
 
 	/** An unstamped write clears the frame: leaving the previous one would pair this transform with a frame it does not belong to. */
-	const IReplicatedMovementHandler* Handler = World->GetReplicatedMovementHandler();
+	const IReplicatedMovementHandler* Handler = bStampEnabled ? World->GetReplicatedMovementHandler() : nullptr;
 	const int32 ServerFrame = Handler ? Handler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
-	UE::Net::EntityReplicationUtil::SetReplicatedServerFrameStamp(OwningEntity, ServerFrame);
+	bHasReplicatedServerFrameStamp = UE::Net::EntityReplicationUtil::SetReplicatedServerFrameStamp(OwningEntity, ServerFrame);
 }
 
 bool transform_component::TryConsumeReplicatedTransform()
