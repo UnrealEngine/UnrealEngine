@@ -657,8 +657,9 @@ struct TAABBTreeNode
 	TAABB<T, 3> ChildrenBounds[2];
 	int32 ChildrenNodes[2];
 	int32 ParentNode;
-	bool bLeaf : 1;
-	bool bDirtyNode : 1;
+	// Not bitfields: a bitfield store reads its byte first, which costs an extra page fault per fresh page of nodes on some CPUs.
+	bool bLeaf;
+	bool bDirtyNode;
 
 #if !UE_BUILD_SHIPPING
 	void DebugDraw(ISpacialDebugDrawInterface<T>& InInterface, const TArray<TAABBTreeNode<T>>& Nodes, const FVec3& InLinearColor, float InThickness) const
@@ -696,15 +697,12 @@ struct TAABBTreeNode
 			Ar << Node;
 		}
 
-		// Making a copy here because bLeaf is a bitfield and the archive can't handle it
-		bool bLeafCopy = bLeaf;
-		Ar << bLeafCopy;
+		Ar << bLeaf;
 
 		// Dynamic trees are not serialized
 		if (Ar.IsLoading())
 		{
 			ParentNode = INDEX_NONE;
-			bLeaf = bLeafCopy;
 		}
 	}
 };
