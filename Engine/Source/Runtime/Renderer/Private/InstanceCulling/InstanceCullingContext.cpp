@@ -503,6 +503,7 @@ public:
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, BlockDestInstanceOffsetsOut)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint32>, DrawIndirectArgsBufferOut)
+		SHADER_PARAMETER(uint32, NumDrawCommands)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FCalculateCompactBlockInstanceOffsetsCs, "/Engine/Private/InstanceCulling/CompactVisibleInstances.usf", "CalculateCompactBlockInstanceOffsetsCS", SF_Compute);
@@ -532,6 +533,7 @@ public:
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, InstanceIdsBufferOut)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, BatchedInstanceDataOut)
+		SHADER_PARAMETER(uint32, NumCompactionBlocks)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FCompactVisibleInstancesCs, "/Engine/Private/InstanceCulling/CompactVisibleInstances.usf", "CompactVisibleInstances", SF_Compute);
@@ -1024,6 +1026,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 			PassParameters->BlockInstanceCounts = GraphBuilder.CreateSRV(CompactionBlockCountsBuffer);
 			PassParameters->BlockDestInstanceOffsetsOut = GraphBuilder.CreateUAV(BlockDestInstanceOffsets);
 			PassParameters->DrawIndirectArgsBufferOut = PassParametersTmp.DrawIndirectArgsBufferOut;
+			PassParameters->NumDrawCommands = uint32(DrawCommandCompactionData.Num());
 
 			auto ComputeShader = ShaderMap->GetShader<FCalculateCompactBlockInstanceOffsetsCs>();
 
@@ -1047,6 +1050,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 			PassParameters->BlockDestInstanceOffsets = GraphBuilder.CreateSRV(BlockDestInstanceOffsets);			
 			PassParameters->InstanceIdsBufferOut = InstanceIdsBufferUAV;
 			PassParameters->BatchedInstanceDataOut = BatchedInstanceDataBufferUAV;			
+			PassParameters->NumCompactionBlocks = NumCompactionBlocks;
 
 			auto ComputeShader = ShaderMap->GetShader<FCompactVisibleInstancesCs>();
 
@@ -1437,8 +1441,10 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 				RDG_EVENT_NAME("Instance Compaction Phase 1"),
 				ComputeShader,
 				PassParameters2,
-				[DeferredContext]()
+				[PassParameters2, DeferredContext]()
 			{
+				// The counts are known only once the deferred context is processed, which happens before the pass executes
+				PassParameters2->NumDrawCommands = uint32(DeferredContext->TotalCompactionDrawCommands);
 				return FComputeShaderUtils::GetGroupCountWrapped(DeferredContext->TotalCompactionDrawCommands);
 			});
 		}
@@ -1463,7 +1469,8 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 				ComputeShader,
 				PassParameters2,
 				[PassParameters2, DeferredContext]()
-			{				
+			{
+				PassParameters2->NumCompactionBlocks = uint32(DeferredContext->TotalCompactionBlocks);
 				return FComputeShaderUtils::GetGroupCountWrapped(DeferredContext->TotalCompactionBlocks);
 			});
 		}
