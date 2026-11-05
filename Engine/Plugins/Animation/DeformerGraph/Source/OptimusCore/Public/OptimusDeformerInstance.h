@@ -339,6 +339,12 @@ protected:
 	UMeshDeformerInstance* GetInstanceForSourceDeformer() override {return this;};
 
 private:
+	/**
+	 * Fill OutLodIndexPerBinding with the LOD each component binding currently resolves to, matching the LOD the data providers use.
+	 * Returns false if any binding has no component, either because it could not be resolved or because the component was destroyed.
+	 */
+	bool GetCurrentLodIndexPerBinding(TArray<int32>& OutLodIndexPerBinding) const;
+
 	/** The Mesh Component that owns this Mesh Deformer Instance. */
 	UPROPERTY()
 	TWeakObjectPtr<UMeshComponent> MeshComponent;
@@ -362,6 +368,13 @@ private:
 	// List of graphs that should be run on the next tick. 
 	TSet<FName> GraphsToRunOnNextTick;
 	FCriticalSection GraphsToRunOnNextTickLock;
+
+	/**
+	 * The LOD of each component binding when the setup graphs were last enqueued. Empty until the first successful setup.
+	 * Persistent buffers are keyed by the LOD of their own binding, but setup graphs can read from any binding. So the setup graphs rerun
+	 * whenever any binding changes LOD, otherwise the update graphs read uninitialized or stale data.
+	 */
+	TArray<int32> LastSetupLodIndexPerBinding;
 
 	FOptimusPersistentBufferPoolPtr BufferPool;
 	FSceneInterface* Scene = nullptr;

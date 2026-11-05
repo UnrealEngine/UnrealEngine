@@ -11,6 +11,7 @@
 #include "IOptimusValueProvider.h"
 #include "DataInterfaces/OptimusDataInterfaceGraph.h"
 #include "DataInterfaces/OptimusDataInterfaceRawBuffer.h"
+#include "OptimusComponentSource.h"
 #include "OptimusComputeGraph.h"
 #include "OptimusDataTypeRegistry.h"
 #include "OptimusDeformer.h"
@@ -403,6 +404,9 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 	// (Re)Create and bind data providers.
 	ComputeGraphExecInfos.Reset();
 	GraphsToRunOnNextTick.Reset();
+
+	// Setup graphs are scheduled by EnqueueWork whenever the binding LODs differ from the last successful setup.
+	LastSetupLodIndexPerBinding.Reset();
 	
 	for (int32 GraphIndex = 0; GraphIndex < InDeformer->ComputeGraphs.Num(); ++GraphIndex)
 	{
@@ -463,12 +467,6 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 			}
 #endif
 		}
-
-		// Schedule the setup graph to run.
-		if (Info.GraphType == EOptimusNodeGraphType::Setup)
-		{
-			GraphsToRunOnNextTick.Add(Info.GraphName);
-		}
 	}
 	
 
@@ -489,6 +487,28 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 void UOptimusDeformerInstance::SetCanBeActive(bool bInCanBeActive)
 {
 	bCanBeActive = bInCanBeActive;
+}
+
+bool UOptimusDeformerInstance::GetCurrentLodIndexPerBinding(TArray<int32>& OutLodIndexPerBinding) const
+{
+	OutLodIndexPerBinding.Reset(WeakComponentSources.Num());
+
+	// Both are filled by SetupFromDeformer with one entry per deformer component binding.
+	check(WeakBoundComponents.Num() == WeakComponentSources.Num());
+
+	for (int32 BindingIndex = 0; BindingIndex < WeakComponentSources.Num(); ++BindingIndex)
+	{
+		const UOptimusComponentSource* ComponentSource = WeakComponentSources[BindingIndex].Get();
+		const UActorComponent* Component = WeakBoundComponents[BindingIndex].Get();
+		if (!ComponentSource || !Component)
+		{
+			return false;
+		}
+
+		OutLodIndexPerBinding.Add(ComponentSource->GetLodIndex(Component));
+	}
+
+	return true;
 }
 
 FOptimusValueContainerStruct UOptimusDeformerInstance::GetDataInterfacePropertyOverride(const UComputeDataInterface* DataInterface, FName PinName)
@@ -574,18 +594,47 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 
 		if (AreAllGraphsReady)
 		{
-			// Get the current queued graphs.
-			TSet<FName> GraphsToRun;
+			// Data providers of an unresolved or destroyed component only fail on the render thread, after setup would already count as
+			// enqueued here. So don't run anything and let the fallback skin the mesh.
+			TArray<int32> LodIndexPerBinding;
+			const bool bAreAllComponentsValid = GetCurrentLodIndexPerBinding(LodIndexPerBinding);
+
+			// Persistent buffers are keyed by the LOD of their own binding, but setup graphs can read from any binding.
+			// So rerun the setup graphs whenever any binding LOD differs from the last successful setup.
+			// Enqueue can fail even without pending shader compilation, e.g. cooked builds withhold the render proxy while kernel PSOs are
+			// precaching. Other graphs must not run until setup has been enqueued, otherwise they read uninitialized persistent buffers.
+			bool bIsSetupEnqueued = bAreAllComponentsValid;
+			if (bAreAllComponentsValid && LodIndexPerBinding != LastSetupLodIndexPerBinding)
 			{
-				UE::TScopeLock<FCriticalSection> Lock(GraphsToRunOnNextTickLock);
-				Swap(GraphsToRunOnNextTick, GraphsToRun);
-			}
-			
-			for (FOptimusDeformerInstanceExecInfo& Info: ComputeGraphExecInfos)
-			{
-				if (Info.GraphType == EOptimusNodeGraphType::Update || GraphsToRun.Contains(Info.GraphName))
+				for (FOptimusDeformerInstanceExecInfo& Info: ComputeGraphExecInfos)
 				{
-					bIsWorkEnqueued |= Info.ComputeGraphInstance.EnqueueWork(Info.ComputeGraph, InDesc.Scene, ExecutionGroupName, InDesc.OwnerName, InDesc.FallbackDelegate, this, GraphSortPriorityOffset);
+					if (Info.GraphType == EOptimusNodeGraphType::Setup)
+					{
+						bIsSetupEnqueued &= Info.ComputeGraphInstance.EnqueueWork(Info.ComputeGraph, InDesc.Scene, ExecutionGroupName, InDesc.OwnerName, InDesc.FallbackDelegate, this, GraphSortPriorityOffset);
+					}
+				}
+
+				if (bIsSetupEnqueued)
+				{
+					LastSetupLodIndexPerBinding = MoveTemp(LodIndexPerBinding);
+				}
+			}
+
+			if (bIsSetupEnqueued)
+			{
+				// Get the current queued graphs.
+				TSet<FName> GraphsToRun;
+				{
+					UE::TScopeLock<FCriticalSection> Lock(GraphsToRunOnNextTickLock);
+					Swap(GraphsToRunOnNextTick, GraphsToRun);
+				}
+				
+				for (FOptimusDeformerInstanceExecInfo& Info: ComputeGraphExecInfos)
+				{
+					if (Info.GraphType == EOptimusNodeGraphType::Update || GraphsToRun.Contains(Info.GraphName))
+					{
+						bIsWorkEnqueued |= Info.ComputeGraphInstance.EnqueueWork(Info.ComputeGraph, InDesc.Scene, ExecutionGroupName, InDesc.OwnerName, InDesc.FallbackDelegate, this, GraphSortPriorityOffset);
+					}
 				}
 			}
 		}
