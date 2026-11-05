@@ -24,23 +24,45 @@ public class ShaderFormatWGSL : ModuleRules
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "SPIRVReflect");
 
-		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Linux)
+		// The Tint kit: include/ (ue_tint.h) and lib/<host>/ (the in-process library, <host> = <platform>/<architecture>/Release).
+		// Nothing is staged: the library is linked in, and the Tint executables (bin/<host>/, used only with WEBGPU_TINT_INPROCESS=0
+		// or for a call the library cannot make) are found in the kit by ShaderFormatWGSL.cpp
+		string TintRoot = Path.Combine(EngineDirectory, "Platforms", "Wasm", "Source", "ThirdParty", "Tint", "chromium-8059");
+		string TintHostDir = null;
+		string TintLibraryName = null;
+		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			// Win64 stages Tint through the WebGPU module (with Dawn); Mac and Linux have no Dawn, so the shader format stages its
-			// own. Only editors stage it: the tools that load this module (ShaderCompileWorker) run from the same binaries folder,
-			// and an installed build fails when two targets produce the same file
-			if (Target.Type == TargetType.Editor)
-			{
-				string TintDir = Target.Platform == UnrealTargetPlatform.Mac
-					? Path.Combine(EngineDirectory, "Platforms", "Wasm", "Source", "ThirdParty", "Tint", "chromium-8059", "bin", "Mac", "arm64", "Release")
-					: Path.Combine(EngineDirectory, "Platforms", "Wasm", "Source", "ThirdParty", "Tint", "chromium-8059", "bin", "Linux", "x86_64", "Release");
-				foreach (string Tint in new[] { "tint", "tint-sm5" })
-				{
-					RuntimeDependencies.Add("$(TargetOutputDir)/" + Tint, Path.Combine(TintDir, Tint));
-				}
-			}
+			TintHostDir = Path.Combine("Win64", "x64", "Release");
+			TintLibraryName = "ue_tint.lib";
 		}
-		else if (Target.Platform != UnrealTargetPlatform.Win64)
+		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			TintHostDir = Path.Combine("Mac", "arm64", "Release");
+			TintLibraryName = "libue_tint.a";
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			TintHostDir = Path.Combine("Linux", "x86_64", "Release");
+			TintLibraryName = "libue_tint.a";
+		}
+
+		// ue_tint.h, its C API (plain C: no Tint or SPIRV-Tools header reaches this module)
+		PrivateIncludePaths.Add(Path.Combine(TintRoot, "include"));
+		// ue_tint, the in-process Tint, linked in on Win64, Mac and Linux (one archive per host with only the UETint_* symbols
+		// global); any other host runs the Tint executables
+		bool bWithUeTint = TintHostDir != null;
+		PrivateDefinitions.Add("WITH_UE_TINT=" + (bWithUeTint ? "1" : "0"));
+		if (bWithUeTint)
+		{
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				// Static linking on Windows: ue_tint.h declares the C API without dllimport
+				PrivateDefinitions.Add("UETINT_STATIC=1");
+			}
+			PublicAdditionalLibraries.Add(Path.Combine(TintRoot, "lib", TintHostDir, TintLibraryName));
+		}
+
+		if (!bWithUeTint)
 		{
 			PrecompileForTargets = PrecompileTargetsType.None;
 		}

@@ -9,3 +9,15 @@ add_compile_options(-ffile-prefix-map=${UE_PREFIX_MAP}/=)
 # directories: absolute machine paths that strings(1) does not show, and that point at files deleted with Intermediate.
 # -S leaves the debug map out; the code and the exported symbols are unchanged.
 add_link_options(-Wl,-S)
+# UE 5.9: PGO and ThinLTO for ue_tint (BuildForMac.sh library), as -D switches (BuildCMakeLib passes no CFLAGS/LDFLAGS from
+# the environment), on every target, so the archives the partial link of libue_tint.a reads are bitcode and that link runs
+# the LTO code generator (dawn-tint-0024). UE_TINT_PGO_PROFILE=<.profdata> builds with that profile and ThinLTO;
+# -Wprofile-instr-out-of-date stays a warning (not an error where a library compiles with -Werror) and BuildForMac.sh counts
+# it. UE_TINT_PGO_GENERATE=ON builds the instrumented tint that writes a training profile.
+if(UE_TINT_PGO_GENERATE)
+	add_compile_options(-fprofile-instr-generate)
+	add_link_options(-fprofile-instr-generate)
+elseif(UE_TINT_PGO_PROFILE)
+	add_compile_options(-fprofile-instr-use=${UE_TINT_PGO_PROFILE} -Wno-profile-instr-unprofiled -Wno-error=profile-instr-out-of-date -flto=thin)
+	add_link_options(-fprofile-instr-use=${UE_TINT_PGO_PROFILE} -flto=thin)
+endif()
