@@ -182,6 +182,21 @@ namespace UE::GraphDsl::BlueprintDsl
 		RunValuedNodes.Add(Pin.Node);
 	}
 
+	void FBlueprintDslLower::OpSetPinStringTableText(const FBlueprintDslPinRef& Pin, const FString& TableId, const FString& Key)
+	{
+		if (bFailed)
+		{
+			return;
+		}
+		const FBlueprintDslOpResult Result = Setup.Ops->SetPinStringTableText(Pin, TableId, Key);
+		if (!Result.bSuccess)
+		{
+			Fail(ErrorCodes::UnknownStringTableEntry, EGraphDslErrorKind::BadArgs, Result.Error);
+			return;
+		}
+		RunValuedNodes.Add(Pin.Node);
+	}
+
 	bool FBlueprintDslLower::OpRetypePinForValue(const FBlueprintDslPinRef& Pin, const FString& Value, const UScriptStruct* Struct)
 	{
 		/** A no is ordinary and lets the caller write the value unchanged. A failure means the
@@ -317,6 +332,21 @@ namespace UE::GraphDsl::BlueprintDsl
 			return false;
 		}
 		const FBlueprintDslBoolResult Result = Setup.Ops->GrowNodePin(Node);
+		if (!Result.bSuccess)
+		{
+			Fail(ErrorCodes::PinGrowFailed, EGraphDslErrorKind::ApplyFailed, Result.Error);
+			return false;
+		}
+		return Result.bValue;
+	}
+
+	bool FBlueprintDslLower::OpAddNamedArgumentPin(UEdGraphNode* Node, const FString& PinName)
+	{
+		if (bFailed)
+		{
+			return false;
+		}
+		const FBlueprintDslBoolResult Result = Setup.Ops->AddNamedArgumentPin(Node, PinName);
 		if (!Result.bSuccess)
 		{
 			Fail(ErrorCodes::PinGrowFailed, EGraphDslErrorKind::ApplyFailed, Result.Error);

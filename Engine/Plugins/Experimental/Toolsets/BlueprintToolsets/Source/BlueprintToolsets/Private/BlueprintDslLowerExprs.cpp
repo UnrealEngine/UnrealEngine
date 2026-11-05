@@ -99,6 +99,27 @@ namespace UE::GraphDsl::BlueprintDsl
 			return Src != nullptr ? *Src : FBlueprintDslPinRef();
 		}
 
+		/** Whether `==` or `!=` compares String or Text: a Text operand or a string-table literal makes
+		 *  it Text, then a String operand String. A string literal makes it String only when no operand
+		 *  gives a type, so a Name compared with a literal keeps the promotable operator. */
+		EBpPinCategory EqualityCategory(TConstArrayView<FDslForm> Operands, TConstArrayView<EBpPinCategory> Categories)
+		{
+			if (Operands.ContainsByPredicate([](const FDslForm& Operand) { return IsStringTableForm(Operand); }))
+			{
+				return EBpPinCategory::Text;
+			}
+			for (const EBpPinCategory Category : { EBpPinCategory::Text, EBpPinCategory::String })
+			{
+				if (Categories.Contains(Category))
+				{
+					return Category;
+				}
+			}
+			const bool bUntyped = !Categories.ContainsByPredicate([](EBpPinCategory Category) { return Category != EBpPinCategory::Unknown; });
+			const bool bStringLiteral = Operands.ContainsByPredicate([](const FDslForm& Operand) { return Operand.Kind == EDslFormKind::String; });
+			return bUntyped && bStringLiteral ? EBpPinCategory::String : EBpPinCategory::Unknown;
+		}
+
 		// The pin a node yields as a value. DataOuts excludes OutputDelegate, but Create Event uses it as its value.
 		const FBlueprintDslPinInfo* ValueOutPin(const FBlueprintDslNodeInfo& Info)
 		{
@@ -230,6 +251,12 @@ namespace UE::GraphDsl::BlueprintDsl
 					TEXT("%s cannot type the Wildcard pin \"%s\"; the other operand or a bound Make node must"),
 					bValueForm ? TEXT("a value form") : TEXT("null"), *Taken.PinName));
 				return;
+			}
+			if (IsStringTableForm(Taken.Value))
+			{
+				DeferredLiterals.RemoveAt(Index);
+				SetStringTableText(Taken.Value, *Live);
+				continue;
 			}
 			if (bValueForm && Live->Facts.bIsReference)
 			{
@@ -457,6 +484,16 @@ namespace UE::GraphDsl::BlueprintDsl
 			// The producer may lower later, so defer this connection.
 			RecordStaleWire(Src, Pin);
 		}
+		else if (IsStringTableForm(Src))
+		{
+			// Text is the only type it fits, so it waits for wiring or literals to type a wildcard pin.
+			if (Pin.Facts.IsWildcard())
+			{
+				DeferredLiterals.Add({ ToRawPtr(Pin.PinId.Node), Pin.Name, Src });
+				return;
+			}
+			SetStringTableText(Src, Pin);
+		}
 		else if (IsPinValueForm(Src))
 		{
 			/** Value forms need a concrete destination type for schema import, and a wildcard pin has
@@ -494,6 +531,32 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			OpConnect(Out.GetValue(), Pin.PinId);
 		}
+	}
+
+	void FBlueprintDslLower::SetStringTableText(const FDslForm& Src, const FBlueprintDslPinInfo& Pin)
+	{
+		FString TableId;
+		FString Key;
+		FString Why;
+		if (!ParseStringTableForm(Src, TableId, Key, Why))
+		{
+			Fail(ErrorCodes::PinValueRejected, EGraphDslErrorKind::BadArgs, FString::Printf(TEXT("pin \"%s\": %s"), *Pin.Name, *Why));
+			return;
+		}
+		if (!Pin.Facts.IsScalar(EBpPinCategory::Text))
+		{
+			Fail(ErrorCodes::PinValueRejected, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("pin \"%s\": (loctable ...) sets text, and this pin is %s - pass a plain value instead"), *Pin.Name, *Pin.TypeId));
+			return;
+		}
+		if (Pin.Facts.bIsReference)
+		{
+			Fail(ErrorCodes::PinValueRejected, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("pin \"%s\" is passed by reference and takes no default - wrap the text as (`KismetSystemLibrary.MakeLiteralText` %s)"),
+				*Pin.Name, *DescribeForm(Src)));
+			return;
+		}
+		OpSetPinStringTableText(Pin.PinId, TableId, Key);
 	}
 
 	void FBlueprintDslLower::WireByRefStruct(const FDslForm& Src, const FBlueprintDslPinInfo& Pin, FLowerCtx& Ctx)
@@ -591,6 +654,42 @@ namespace UE::GraphDsl::BlueprintDsl
 		Wire.OwnerEntryKey = CurrentLedgerKey;
 		Wire.Line = Form.Line;
 		PendingStaleWires.Add(MoveTemp(Wire));
+	}
+
+	FBlueprintDslPinRef FBlueprintDslLower::StaleSourceRef(const FDslForm& Form)
+	{
+		FString Qualifier;
+		FString Name;
+		if ((Form.Items.Num() != 2 && Form.Items.Num() != 3)
+			|| (Form.Items.Num() == 3 && !Forms::TryNameText(Form.Items[1], Qualifier))
+			|| !Forms::TryNameText(Form.Items.Last(), Name))
+		{
+			return FBlueprintDslPinRef();
+		}
+		UEdGraphNode* SourceNode = nullptr;
+		FString SourcePinName;
+		const FString TargetKey = (Qualifier.IsEmpty() ? CurrentLedgerKey : Qualifier).ToLower();
+		if (const TMap<FDslName, FStaleSource>* Ledger = StaleLedgers.Find(TargetKey))
+		{
+			const FStaleSource* Source = Ledger->Find(FDslName(Name));
+			if (Source && !Source->bAmbiguous)
+			{
+				SourceNode = Source->Node;
+				SourcePinName = Source->PinName;
+			}
+		}
+		else if (!Qualifier.IsEmpty())
+		{
+			SourceNode = FindEntryNode(Qualifier);
+			SourcePinName = Name;
+		}
+		if (!SourceNode || bFailed)
+		{
+			return FBlueprintDslPinRef();
+		}
+		const FBlueprintDslNodeInfo Info = OpNodeInfo(SourceNode);
+		const FBlueprintDslPinInfo* Pin = PinNamed(Info.OutputPins, SourcePinName);
+		return Pin && !IsExecPin(*Pin) ? Pin->PinId : FBlueprintDslPinRef();
 	}
 
 	// Call node creation
@@ -1311,9 +1410,36 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (!KwArgs.IsEmpty())
 		{
 			TMap<FDslName, const FBlueprintDslPinInfo*> PinByName;
-			for (const FBlueprintDslPinInfo* Pin : AllIns)
+			// A user-defined struct member answers to its authored name as well as its raw pin name, which older text spells.
+			TMap<FDslName, const FBlueprintDslPinInfo*> PinByAlias;
+			auto RefreshPinNames = [this, Node, &Info, &PinByName, &PinByAlias]() -> bool
 			{
-				PinByName.Add(FDslName(Pin->Name), Pin);
+				Info = OpNodeInfo(Node);
+				if (bFailed)
+				{
+					return false;
+				}
+				PinByName.Reset();
+				PinByAlias.Reset();
+				for (const FBlueprintDslPinInfo* LivePin : DataIns(Info))
+				{
+					PinByName.Add(FDslName(LivePin->Name), LivePin);
+					if (!LivePin->Alias.IsEmpty())
+					{
+						PinByAlias.Add(FDslName(LivePin->Alias), LivePin);
+					}
+				}
+				return true;
+			};
+			auto FindKeywordPin = [&PinByName, &PinByAlias](const FString& Keyword)
+			{
+				const FBlueprintDslPinInfo* const* Pin = PinByName.Find(FDslName(Keyword));
+				return Pin ? Pin : PinByAlias.Find(FDslName(Keyword));
+			};
+			// Positional wiring may have reshaped the node, as a Format Text's literal format does.
+			if (!RefreshPinNames())
+			{
+				return FBlueprintDslNodeInfo();
 			}
 			/** A keyword-form unifier resolves its terminal before the first keyword operand wires,
 			 *  like the positional path above. Sources vote when they aim at a wildcard pin or one
@@ -1322,7 +1448,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			TArray<FBlueprintDslPinRef> KwValueSources;
 			for (const TPair<FString, FDslForm>& Kw : KwArgs)
 			{
-				const FBlueprintDslPinInfo* const* Target = PinByName.Find(FDslName(Kw.Key));
+				const FBlueprintDslPinInfo* const* Target = FindKeywordPin(Kw.Key);
 				if (Target && !(*Target)->Facts.IsWildcard())
 				{
 					continue;
@@ -1330,50 +1456,53 @@ namespace UE::GraphDsl::BlueprintDsl
 				(IsMapValuePinName(Kw.Key) ? KwValueSources : KwKeySources).Add(
 					OperandSourceRef(Kw.Value, PreKw.FindChecked(FDslName(Kw.Key)), Bindings));
 			}
-			if (Setup.Ops->ResolveWildcardTerminal(Node, KwKeySources, KwValueSources).bValue)
+			if (Setup.Ops->ResolveWildcardTerminal(Node, KwKeySources, KwValueSources).bValue && !RefreshPinNames())
 			{
-				Info = OpNodeInfo(Node);
+				return FBlueprintDslNodeInfo();
+			}
+			/** Keywords naming a live pin apply first, so one that reshapes the node takes effect
+			 *  before the rest are looked up: a Format Text's :Format names its argument pins. */
+			TArray<const TPair<FString, FDslForm>*> Misses;
+			for (const TPair<FString, FDslForm>& Kw : KwArgs)
+			{
+				const FBlueprintDslPinInfo* const* Pin = FindKeywordPin(Kw.Key);
+				if (!Pin)
+				{
+					Misses.Add(&Kw);
+					continue;
+				}
+				WireWithPre(Kw.Value, **Pin, PreKw.FindChecked(FDslName(Kw.Key)), Bindings, Ctx);
 				if (bFailed)
 				{
 					return FBlueprintDslNodeInfo();
 				}
-				PinByName.Reset();
-				for (const FBlueprintDslPinInfo* LivePin : DataIns(Info))
+			}
+			if (!Misses.IsEmpty())
+			{
+				// Reconstructing settles pins the applied arguments imply but the node has not built yet.
+				Node->Modify();
+				Node->ReconstructNode();
+				if (!RefreshPinNames())
 				{
-					PinByName.Add(FDslName(LivePin->Name), LivePin);
+					return FBlueprintDslNodeInfo();
 				}
 			}
-			for (const TPair<FString, FDslForm>& Kw : KwArgs)
+			for (const TPair<FString, FDslForm>* KwPtr : Misses)
 			{
-				auto RefreshPinNames = [this, Node, &Info, &PinByName]() -> bool
+				const TPair<FString, FDslForm>& Kw = *KwPtr;
+				const FBlueprintDslPinInfo* const* Pin = FindKeywordPin(Kw.Key);
+				// Reveal a hidden struct member, or name a new argument pin where the author chooses its name.
+				if (!Pin && (OpSetOptionalPinShown(Node, Kw.Key, /*bShown*/ true) || OpAddNamedArgumentPin(Node, Kw.Key)))
 				{
-					Info = OpNodeInfo(Node);
-					if (bFailed)
-					{
-						return false;
-					}
-					PinByName.Reset();
-					for (const FBlueprintDslPinInfo* LivePin : DataIns(Info))
-					{
-						PinByName.Add(FDslName(LivePin->Name), LivePin);
-					}
-					return true;
-				};
-				const FBlueprintDslPinInfo* const* Pin = PinByName.Find(FDslName(Kw.Key));
-				if (!Pin)
-				{
-					/** Reveal hidden struct members when supported, then refresh once to account for
-					 * any earlier argument-driven reshape. */
-					if (!OpSetOptionalPinShown(Node, Kw.Key, /*bShown*/ true))
-					{
-						Node->Modify();
-						Node->ReconstructNode();
-					}
 					if (!RefreshPinNames())
 					{
 						return FBlueprintDslNodeInfo();
 					}
-					Pin = PinByName.Find(FDslName(Kw.Key));
+					Pin = FindKeywordPin(Kw.Key);
+				}
+				if (bFailed)
+				{
+					return FBlueprintDslNodeInfo();
 				}
 				/** Grow named dynamic pins, such as later Select options, before reporting an unknown
 				 *  keyword. The engine's 25-pin limit bounds misses because each growth has a new name. */
@@ -1393,14 +1522,14 @@ namespace UE::GraphDsl::BlueprintDsl
 					{
 						break;
 					}
-					Pin = PinByName.Find(FDslName(Kw.Key));
+					Pin = FindKeywordPin(Kw.Key);
 				}
 				if (!Pin)
 				{
 					TArray<FString> InNames;
 					for (const TPair<FDslName, const FBlueprintDslPinInfo*>& Pair : PinByName)
 					{
-						InNames.Add(Pair.Key.Value);
+						InNames.Add(Pair.Value->KeywordSpelling());
 					}
 					TArray<FString> OutNames;
 					for (const FBlueprintDslPinInfo* OutPin : DataOuts(Info))
@@ -1658,7 +1787,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		const TCHAR* Spelled = nullptr;
 		for (const FDslForm* Form : Forms)
 		{
-			const TCHAR* FormType = LiteralTerminalType(Form->Kind);
+			const TCHAR* FormType = LiteralTerminalType(*Form);
 			if (!FormType || (Spelled && FCString::Strcmp(Spelled, FormType) != 0))
 			{
 				return false;
@@ -1853,9 +1982,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		for (int32 Index = 0; Index < Operands.Num(); ++Index)
 		{
 			Sources.Add(OperandSourceRef(Operands[Index], Pres[Index], Bindings));
-			Categories.Add(OperandCategory(Operands[Index], Sources[Index]));
+			Categories.Add(OperandCategory(Operands[Index],
+				IsStaleForm(Operands[Index]) ? StaleSourceRef(Operands[Index]) : Sources[Index]));
 		}
-		const FString TypeId = BinOpTypeId(Op, Categories);
+		// The promotable == and != refuse String and Text, so those compare through a library call.
+		const FString EqualityTypeId = CaseInsensitiveEqualityTypeId(Op, EqualityCategory(Operands, Categories));
+		const FString TypeId = EqualityTypeId.IsEmpty() ? BinOpTypeId(Op, Categories) : EqualityTypeId;
 		UEdGraphNode* Node = Create(TypeId);
 		if (bFailed || !Node)
 		{
@@ -2076,6 +2208,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return {};
 		}
+		// A user-defined struct member answers to the authored name its schema advertises, after any exact pin name.
+		const FBlueprintDslPinInfo* AliasMatch = nullptr;
 		TArray<FString> OutNames;
 		for (const FBlueprintDslPinInfo& Pin : NodeInfo.OutputPins)
 		{
@@ -2087,7 +2221,15 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				return Pin.PinId;
 			}
-			OutNames.Add(Pin.Name);
+			if (!AliasMatch && Pin.Alias.Equals(Attr, ESearchCase::CaseSensitive))
+			{
+				AliasMatch = &Pin;
+			}
+			OutNames.Add(Pin.KeywordSpelling());
+		}
+		if (AliasMatch)
+		{
+			return AliasMatch->PinId;
 		}
 		/** A missing output may be a hidden member. Reveal it only on an inline call, before any
 		 *  index-based output bindings could be invalidated by the reshape. */

@@ -2,6 +2,7 @@
 
 #include "BlueprintDslShared.h"
 
+#include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "BlueprintTypePromotion.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -35,7 +36,9 @@
 #include "K2Node_SwitchString.h"
 #include "K2Node_Timeline.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet/KismetTextLibrary.h"
 
 namespace UE::GraphDsl::BlueprintDsl
 {
@@ -52,6 +55,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			return C >= TEXT('0') && C <= TEXT('9');
 		}
 
+		const TCHAR* const LocTableHead = TEXT("loctable");
 	}
 
 	bool HasK2PinTextFormat(const UScriptStruct& Struct)
@@ -120,8 +124,11 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				return static_cast<const FLinearColor*>(Memory)->ToString();
 			}
+			/** Exported against itself every field is written, as FBlueprintEditorUtils::PropertyValueToString does. Against
+			 *  null a field holding zero is left out, and importing into constructed memory then restores the
+			 *  constructor's value in its place. */
 			FString Text;
-			Struct.ExportText(Text, Memory, nullptr, nullptr, PPF_None, nullptr);
+			Struct.ExportText(Text, Memory, Memory, nullptr, PPF_None, nullptr);
 			return Text;
 		}
 	}
@@ -390,6 +397,53 @@ namespace UE::GraphDsl::BlueprintDsl
 		return Generic ? Generic->GenericTypeId : FString();
 	}
 
+	namespace
+	{
+		struct FBpCaseInsensitiveEquality
+		{
+			const TCHAR* Op;
+			EBpPinCategory Category;
+			const UClass* Owner;
+			FName Function;
+		};
+
+		// Exact comparisons such as EqualEqual_StrStr are deliberately absent: they stay plain calls.
+		TConstArrayView<FBpCaseInsensitiveEquality> CaseInsensitiveEqualities()
+		{
+			static const FBpCaseInsensitiveEquality Rows[] = {
+				{ TEXT("=="), EBpPinCategory::String, UKismetStringLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetStringLibrary, EqualEqual_StriStri) },
+				{ TEXT("!="), EBpPinCategory::String, UKismetStringLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetStringLibrary, NotEqual_StriStri) },
+				{ TEXT("=="), EBpPinCategory::Text, UKismetTextLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetTextLibrary, EqualEqual_IgnoreCase_TextText) },
+				{ TEXT("!="), EBpPinCategory::Text, UKismetTextLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetTextLibrary, NotEqual_IgnoreCase_TextText) },
+			};
+			return Rows;
+		}
+	}
+
+	FString CaseInsensitiveEqualityTypeId(const FString& Op, EBpPinCategory Category)
+	{
+		for (const FBpCaseInsensitiveEquality& Row : CaseInsensitiveEqualities())
+		{
+			if (Row.Category == Category && Op.Equals(Row.Op, ESearchCase::CaseSensitive))
+			{
+				return FunctionReference(*Row.Owner, Row.Function);
+			}
+		}
+		return FString();
+	}
+
+	const TCHAR* CaseInsensitiveEqualityOp(const UFunction& Function)
+	{
+		for (const FBpCaseInsensitiveEquality& Row : CaseInsensitiveEqualities())
+		{
+			if (Function.GetFName() == Row.Function && Function.GetOwnerClass() == Row.Owner)
+			{
+				return Row.Op;
+			}
+		}
+		return nullptr;
+	}
+
 	bool IsSubtractTypeId(const FString& TypeId)
 	{
 		const FString* Op = FindOpForTypeId(TypeId);
@@ -639,7 +693,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			Decls.Reserve(Pins.Num());
 			for (const FBlueprintDslPinInfo& Pin : Pins)
 			{
-				Decls.Add(Schema::MakeDecl(Pin.Name, Pin.TypeId));
+				Decls.Add(Schema::MakeDecl(Pin.KeywordSpelling(), Pin.TypeId));
 			}
 			return Decls;
 		};
@@ -968,6 +1022,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
+	const TCHAR* LiteralTerminalType(const FDslForm& Form)
+	{
+		return IsStringTableForm(Form) ? TEXT("Text") : LiteralTerminalType(Form.Kind);
+	}
+
 	bool LiteralSpellsTerminalType(const FString& TypeText)
 	{
 		for (const EDslFormKind Kind : { EDslFormKind::Bool, EDslFormKind::Int, EDslFormKind::Float, EDslFormKind::String })
@@ -1131,7 +1190,31 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	bool IsPinValueForm(const FDslForm& Form)
 	{
-		return Values::IsTupleForm(Form) || Values::IsStructForm(Form);
+		return Values::IsTupleForm(Form) || Values::IsStructForm(Form) || IsStringTableForm(Form);
+	}
+
+	bool IsStringTableForm(const FDslForm& Form)
+	{
+		return IsListLike(Form) && !Form.Items.IsEmpty() && IsSymbolNamed(Form.Items[0], LocTableHead);
+	}
+
+	bool ParseStringTableForm(const FDslForm& Form, FString& OutTableId, FString& OutKey, FString& OutError)
+	{
+		if (!IsStringTableForm(Form) || Form.Items.Num() != 3
+			|| Form.Items[1].Kind != EDslFormKind::String || Form.Items[2].Kind != EDslFormKind::String
+			|| Form.Items[1].StringValue.IsEmpty() || Form.Items[2].StringValue.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("%s is not a string table entry - spell one as (loctable \"TableId\" \"Key\")"), *DescribeForm(Form));
+			return false;
+		}
+		OutTableId = Form.Items[1].StringValue;
+		OutKey = Form.Items[2].StringValue;
+		return true;
+	}
+
+	FDslForm MakeStringTableForm(const FString& TableId, const FString& Key)
+	{
+		return FDslForm::MakeList({ FDslForm::MakeSymbol(LocTableHead), FDslForm::MakeString(TableId), FDslForm::MakeString(Key) });
 	}
 
 	bool IsStaleForm(const FDslForm& Form)
@@ -1154,6 +1237,49 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		OutText = StructToPinText(*Facts.Struct, Scratch.Get());
 		return true;
+	}
+
+	FString VariableTextToPinText(const FBpPinFacts& Facts, const FString& Text)
+	{
+		if (Text.IsEmpty() || !Facts.Struct || Facts.IsContainer() || !HasK2PinTextFormat(*Facts.Struct))
+		{
+			return Text;
+		}
+		Props::FStructScratch Scratch(*Facts.Struct);
+		FStringOutputDevice Errors;
+		const bool bRead = Facts.Struct->ImportText(*Text, Scratch.Get(), nullptr, PPF_None, &Errors, Facts.Struct->GetName()) != nullptr
+			&& Errors.IsEmpty();
+		return bRead ? StructToPinText(*Facts.Struct, Scratch.Get()) : Text;
+	}
+
+	FString PinTextToVariableText(const FBpPinFacts& Facts, const FString& Text)
+	{
+		if (Text.IsEmpty() || !Facts.Struct || Facts.IsContainer() || !HasK2PinTextFormat(*Facts.Struct))
+		{
+			return Text;
+		}
+		Props::FStructScratch Scratch(*Facts.Struct);
+		if (!PinTextToStruct(*Facts.Struct, Text, Scratch.Get()))
+		{
+			return Text;
+		}
+		FString Exported;
+		Facts.Struct->ExportText(Exported, Scratch.Get(), Scratch.Get(), nullptr, PPF_None, nullptr);
+		return Exported;
+	}
+
+	bool IsWritableTypeText(const FString& TypeText)
+	{
+		FEdGraphPinType Type;
+		FString Ignored;
+		return UE::BlueprintReferences::PinTypeFromText(TypeText, Type, Ignored)
+			&& UE::BlueprintReferences::PinTypeToText(Type).Equals(TypeText, ESearchCase::CaseSensitive);
+	}
+
+	bool IsSignatureSectionHead(const FString& Head)
+	{
+		return Head.Equals(TEXT("params"), ESearchCase::CaseSensitive) || Head.Equals(TEXT("returns"), ESearchCase::CaseSensitive)
+			|| Head.Equals(TEXT("locals"), ESearchCase::CaseSensitive);
 	}
 
 	namespace Meta

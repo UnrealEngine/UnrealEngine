@@ -42,13 +42,27 @@ uses `:!signature`:
       (params (EventType) (Parameters))
       stmt ...)
 
-PARAMETERS
+SIGNATURES
 
-    (params (Name :type TypeId :default Value) ...)
+    (fn `Score`
+      (params (Name :type TypeId :default Value) ...)
+      (returns (Name :type TypeId) ...)
+      (locals (Name :type TypeId :default Value) ...)
+      stmt ...)
 
-Place the section after the entry name and configuration keywords. It describes live entry pins; it
-cannot create or change them. Unknown names fail. Mismatched `:type` or `:default` values warn and
-the graph wins. Omit the section when the entry has no data pins.
+The sections follow the entry name and configuration keywords, each at most once and in this order.
+`(returns ...)` declares a function's outputs and `(locals ...)` its local variables; neither fits
+an `(event ...)`. A section that is present is the exact set: listed items are added or updated,
+and unlisted ones are removed, so `(params)` removes every parameter. A section that is absent leaves
+that part alone. A new item needs `:type`; a listed one is retyped when its `:type` names another
+type, and its `:default` is set when it differs. The order of the section is the order of the
+pins. Items match by name, so a renamed item is a removal plus an addition. A function's first
+output adds its result node. `(fn ...)` still needs an existing function graph.
+
+A signature the entry inherits stays read-only: an override, an interface function, a handler
+with `:!signature`, or an event bound to a dispatcher. Its sections describe the live pins, a name
+the entry lacks fails, and a mismatched `:type` or `:default` warns while the graph wins. Locals
+are always the function's own.
 
 A pin type is spelled as the editor words it, except that a class, struct, or enum is named the way
 type references name it, followed by its kind: `Integer`, `Pawn Object Reference`,
@@ -164,7 +178,9 @@ EXPRESSIONS
     conditional   (select `Type` value :`Case` result ...)
 Numeric literals preserve pin type: a real pin reads `0.0`, while an integer pin reads `0`. An
 operator resolves from wired operands first, then Float or Bool literals. An Int literal uses the
-width selected by other operands, or `int` when none selects one.
+width selected by other operands, or `int` when none selects one. `==` and `!=` on strings and text
+ignore case; a string literal makes a string comparison when no other operand has a type. An exact
+comparison calls `KismetStringLibrary.EqualEqual_StrStr` or `KismetTextLibrary.EqualEqual_TextText`.
 
 Every bare non-literal atom is a local reference. Quote identifier-like values such as class paths,
 enum values, and asset paths:
@@ -175,6 +191,10 @@ enum values, and asset paths:
 
 Use `null` to clear an object, class, soft, or interface reference. The bare local `self` is the
 owning Blueprint object; a parameter named `self` shadows it.
+
+A plain string on a text pin writes new localizable text. ``(loctable "TableId" "Key")`` names a
+string table entry instead, and a pin holding one reads back that way. It is valid only on a text pin
+passed by value, and it spells Text where literals type a Select or Make container.
 
 COMPONENT AND OUTPUT ACCESS
 
@@ -212,7 +232,8 @@ node reaches through a target pin is spelled with its class instead of `self`.
     (`/Game/Doors/BP_Door.Open` door)
 
 Member references resolve on the named class, not through the palette. Function-local variables and
-parameters use `local.Name` inside their function; only variables are writable.
+parameters use `local.Name` inside their function; only variables are writable. A function declares
+its local variables in its `(locals (Name :type TypeId :default Value) ...)` section.
 
 `parent.Function` calls the nearest parent class's implementation, as Super::Function does in C++:
 
@@ -228,6 +249,8 @@ Struct operations use a native struct name or struct asset path:
     (make `Margin` 1.0 2.0)
     (bind (_min _max) (break `Box` box))
     (setmembers `Margin` :`StructRef` target :`Top` 2.0)
+
+A user-defined struct's members are named as the struct's editor shows them.
 
 Class casts use the target class. Without `:!pure`, a cast is the exec cast: a bind takes the typed
 value, statements after it run only on success, and a failed cast ends the flow unless a
@@ -246,7 +269,8 @@ Subsystem getters use ``(subsystem `SubsystemClass`)``; local-player subsystems 
 ``(pcsubsystem `SubsystemClass` controller)``.
 
 Non-member nodes use a `|` token such as `|MakeArray` or `|FormatText`. Query Schema before using an
-unfamiliar type.
+unfamiliar type. Format Text arguments may be keywords named after the format's `{Name}`
+placeholders, in any order; with a wired format, the keywords create the argument pins.
 
 SWITCHES
 

@@ -4,12 +4,14 @@
 
 #include "BlueprintDslOps.h"
 #include "BlueprintDslShared.h"
+#include "BlueprintDslTestFixture.h"
 
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
+#include "Internationalization/StringTableRegistry.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Internationalization/TextLocalizationResource.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -57,6 +59,45 @@ END_DEFINE_SPEC(FBlueprintDslLocaleSpec)
 
 void FBlueprintDslLocaleSpec::Define()
 {
+	BeforeAll([]()
+	{
+		LOCTABLE_NEW("DslTestTable", "DslTestTable");
+		LOCTABLE_SETSTRING("DslTestTable", "Greeting", "Hello");
+	});
+	AfterAll([]() { FStringTableRegistry::Get().UnregisterStringTable(TEXT("DslTestTable")); });
+
+	It(TEXT("reads string-table text by its table and key while the entry is localized"), [this]()
+	{
+		// A translated entry must not leak into the read, which names the entry rather than its text.
+		BlueprintDslTest::FTempBlueprints Temps;
+		ON_SCOPE_EXIT { Temps.Release(); };
+		UBlueprint* Blueprint = Temps.Make(TEXT("DslLocale"), TEXT("LocTable"));
+		if (!TestNotNull(TEXT("fixture"), Blueprint))
+		{
+			return;
+		}
+		const FString Doc = TEXT(
+			"(event `DslText`\n"
+			"  (`KismetSystemLibrary.PrintText` (loctable \"DslTestTable\" \"Greeting\")))\n");
+		const FString Scope = BlueprintDslTest::EntryScope(TEXT("DslText"));
+		const TValueOrError<UE::GraphDsl::FGraphDslResult, UE::GraphDsl::FGraphDslError> Write = BlueprintDslTest::WriteDoc(*Blueprint, Doc, Scope);
+		if (!TestFalse(FString::Printf(TEXT("the write succeeds (%s)"), Write.HasError() ? *Write.GetError().FormatForModel() : TEXT("")), Write.HasError()))
+		{
+			return;
+		}
+		const FString Source = TEXT("Hello");
+		SetTranslation(TEXT("DslTestTable"), TEXT("Greeting"), Source, TEXT("LOCTEST Hello"));
+		ON_SCOPE_EXIT { SetTranslation(TEXT("DslTestTable"), TEXT("Greeting"), Source, Source); };
+		TestTrue(TEXT("the injected translation resolves"),
+			FText::FromStringTable(TEXT("DslTestTable"), TEXT("Greeting")).ToString().Contains(TEXT("LOCTEST"), ESearchCase::CaseSensitive));
+		const TValueOrError<UE::GraphDsl::FGraphDslResult, UE::GraphDsl::FGraphDslError> Read = UE::GraphDsl::FGraphDslService::Get().Read(
+			FBlueprintDslDomain::Get(), Blueprint->GetPathName(), Scope, /*bIncludePositions*/ false);
+		if (TestFalse(TEXT("the read succeeds"), Read.HasError()))
+		{
+			TestEqual(TEXT("the read names the table entry"), Read.GetValue().Dsl, Doc);
+		}
+	});
+
 	It(TEXT("keeps pin type ids English while the exec category is localized"), [this]()
 	{
 		// PinTypeDisplay drives exec classification, so a localized "Exec" must not leak.

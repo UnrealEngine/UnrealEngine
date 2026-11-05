@@ -4,7 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "BlueprintReferences/BlueprintReferenceGrammar.h"
+#include "Containers/ArrayView.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Misc/Optional.h"
 
 class UBlueprint;
 class UEdGraph;
@@ -131,6 +134,19 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  feeds when their types differ (a promotable operator's IntPoint pin on a Vector2D
 		 *  parameter); empty when they agree. A read spells the source inside this call. */
 		FString ImplicitConversion;
+		/** The name a keyword spells this pin by when it differs from Name: a user-defined struct
+		 *  member's authored name, where Name carries the member's GUID suffix. Empty otherwise. */
+		FString Alias;
+		/** The string table and key a text pin's default comes from, which a read names instead of
+		 *  copying the entry's string. Both empty for text the pin owns. */
+		FString StringTableId;
+		FString StringTableKey;
+
+		const FString& KeywordSpelling() const { return Alias.IsEmpty() ? Name : Alias; }
+
+		/** Whether the pin holds a default of its own. A string-table entry whose string is empty
+		 *  leaves Value empty and still counts. */
+		bool HasValue() const { return !Value.IsEmpty() || !StringTableId.IsEmpty(); }
 	};
 
 	struct FBlueprintDslNodeInfo
@@ -176,6 +192,22 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// True for the Blueprint's main event-graph page.
 		bool bMainEventGraph = false;
+	};
+
+	/** The part of a function's or custom event's signature a header section declares: the entry's
+	 *  parameters, the outputs every result node carries, or the function's local variables. */
+	enum class EBpSignatureSection : uint8
+	{
+		Params,
+		Returns,
+		Locals,
+	};
+
+	// One item a signature section lists. An unset Type keeps the type of an item that exists.
+	struct FBlueprintDslDeclaration
+	{
+		FString Name;
+		TOptional<FEdGraphPinType> Type;
 	};
 
 	struct FBlueprintDslOpResult
@@ -313,6 +345,10 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		FBlueprintDslOpResult SetPinValue(const FBlueprintDslPinRef& Pin, const FString& Value);
 
+		/** Set a text pin's default to the entry Key of string table TableId, loading an asset table
+		 *  the id names. Fails when the table or the key does not exist. */
+		FBlueprintDslOpResult SetPinStringTableText(const FBlueprintDslPinRef& Pin, const FString& TableId, const FString& Key);
+
 		FBlueprintDslOpResult SplitPin(const FBlueprintDslPinRef& Pin, TArray<FBlueprintDslPinRef>& OutLeaves);
 
 		/** For nodes whose operand types follow their operands, reselects an overload whose Pin accepts
@@ -398,6 +434,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  the node's pins. */
 		FBlueprintDslBoolResult GrowNodePin(UEdGraphNode* Node);
 
+		/** Add an input pin named PinName to a node whose pin names are the author's choice: a Format
+		 *  Text whose format is wired, so no placeholders name its arguments. bValue false means the
+		 *  node takes no named pin. Callers re-read the node's pins. */
+		FBlueprintDslBoolResult AddNamedArgumentPin(UEdGraphNode* Node, const FString& PinName);
+
 		/** Makes a variable accessor's hidden target pin visible when the document supplies a target.
 		 * bValue reports whether the pin is visible. Successful false means the node has no applicable
 		 * pin; failure aborts the mutation. Exposing the pin reshapes the node, so callers re-read it. */
@@ -412,6 +453,35 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  named keys take their value, unnamed keys return to the class default. A node with
 		 *  no configuration accepts only an empty list. */
 		FBlueprintDslOpResult SetNodeConfig(UEdGraphNode* Node, const TArray<TPair<FString, FString>>& Pairs);
+
+		/** Whether the entry's parameters and outputs are its own to edit, by the test the editor's
+		 *  details panel applies: false for an override, an interface function and an event bound to a
+		 *  dispatcher. */
+		bool IsSignatureEditable(UEdGraphNode* Entry);
+
+		/** What Section of the entry's function holds, read as pins: the entry's parameters, the data
+		 *  inputs of its first result node, or its local variables. A local has no PinId, carries its
+		 *  default in pin text, and is at default only when it sets none. */
+		TArray<FBlueprintDslPinInfo> GetSectionItems(UEdGraphNode* Entry, EBpSignatureSection Section);
+
+		/** The name of the parameter or output that pin Name is a split member of, at any depth; empty when
+		 *  Name is no split member. */
+		FString SplitParentName(UEdGraphNode* Entry, EBpSignatureSection Section, const FString& Name);
+
+		/** Makes Section of the entry's function exactly Declarations, in their order: adds what is
+		 *  missing, retypes what differs, removes what is unlisted, and refreshes the entry, its result
+		 *  nodes and their callers as the details panel does. Outputs go on every result node, and the
+		 *  first one makes a result node. bValue reports whether anything changed. */
+		FBlueprintDslBoolResult DeclareSection(UEdGraphNode* Entry, EBpSignatureSection Section,
+			TConstArrayView<FBlueprintDslDeclaration> Declarations);
+
+		/** Set the default of the entry's parameter or local Name from pin text, or to the string-table
+		 *  entry TableId and Key when TableId is set. Outputs take no default. */
+		FBlueprintDslOpResult SetDeclaredDefault(UEdGraphNode* Entry, EBpSignatureSection Section, const FString& Name,
+			const FString& PinText, const FString& TableId = FString(), const FString& Key = FString());
+
+		// Regenerate the skeleton class, so references resolve against parameters and locals declared since.
+		void RefreshSkeleton(UEdGraph* Graph);
 
 		FBlueprintDslOpResult SetCreateDelegateEvent(UEdGraphNode* Node, const FString& FunctionName);
 

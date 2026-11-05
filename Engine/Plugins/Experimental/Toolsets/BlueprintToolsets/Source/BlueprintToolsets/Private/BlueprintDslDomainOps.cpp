@@ -663,10 +663,10 @@ namespace UE::GraphDsl::BlueprintDsl
 		const FBlueprintDslRaise::FFormNodeRecord& Record = Records[TargetIndex];
 		const FDslForm& RaisedEntry = RaisedForms[TargetIndex];
 
-		// The body follows the head, name, and optional params form.
+		// The body follows the head, name, and optional signature sections.
 		int32 NewBodyStart = 2;
-		if (EntryForm.Items.Num() > 2 && EntryForm.Items[2].Kind == EDslFormKind::List
-			&& EntryForm.Items[2].Head().Equals(TEXT("params"), ESearchCase::CaseSensitive))
+		while (EntryForm.Items.Num() > NewBodyStart && EntryForm.Items[NewBodyStart].Kind == EDslFormKind::List
+			&& IsSignatureSectionHead(EntryForm.Items[NewBodyStart].Head()))
 		{
 			++NewBodyStart;
 		}
