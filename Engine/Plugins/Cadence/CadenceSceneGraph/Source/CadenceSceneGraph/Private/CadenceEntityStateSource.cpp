@@ -233,7 +233,9 @@ void FCadenceEntityTransformStateSource::SaveOpaqueState_GameThread(TArray<uint8
 	ResolveMovement();
 
 	const verse::transform_component* TransformComponent = Transform.Get();
-	if (TransformComponent == nullptr || !IsRecordingMovement())
+	// While a client loads a new level, the old pawn's transform component can be outside any world for a frame.
+	const UWorld* World = TransformComponent ? TransformComponent->GetWorld() : nullptr;
+	if (World == nullptr || !IsRecordingMovement())
 	{
 		if (Movement)
 		{
@@ -251,7 +253,6 @@ void FCadenceEntityTransformStateSource::SaveOpaqueState_GameThread(TArray<uint8
 	Slot.PredictedRotation = Predicted.GetRotation();
 	Slot.Dependent = TransformComponent->GetDependentTransform();
 
-	const UWorld* World = TransformComponent->GetWorld();
 	const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(World);
 	if (Movement->LastCapturedLocation.IsSet())
 	{
