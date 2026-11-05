@@ -36,7 +36,7 @@ namespace UE::Subsonic
 
 		// A committed template change syncs SourceParameters to the template's graph inputs.
 		// Every edit, drag steps included, reaches the sounds this action is playing.
-		virtual bool OnPostEditChange(const Core::FActionHandle& InHandle, bool bInIsInteractive) override;
+		virtual bool OnPostEditChange(const Core::FActionHandle& InHandle, bool bInIsInteractive, UObject* InOuter) override;
 #endif // WITH_EDITOR
 
 		// Name of the transient MetaSound built for an action, e.g. in Audio Insights: SoundName, then Name, then the event name.

@@ -112,7 +112,7 @@ namespace UE::Subsonic
 		Context.RemoveStaleParameters();
 	}
 
-	bool FSubsonicEventAction_AudioComponentPlay::OnPostEditChange(const Core::FActionHandle& /*InHandle*/, bool bInIsInteractive)
+	bool FSubsonicEventAction_AudioComponentPlay::OnPostEditChange(const Core::FActionHandle& /*InHandle*/, bool bInIsInteractive, UObject* /*InOuter*/)
 	{
 		// A drag step changes no Sound.
 		if (bInIsInteractive)

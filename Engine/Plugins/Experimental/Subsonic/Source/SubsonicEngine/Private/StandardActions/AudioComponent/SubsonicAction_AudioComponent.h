@@ -57,7 +57,7 @@ namespace UE::Subsonic
 
 		// Drops the parameters the Sound does not expose, which a Sound set outside the Inspector, such as from the row
 		// header, leaves behind.
-		virtual bool OnPostEditChange(const Core::FActionHandle& InHandle, bool bInIsInteractive) override;
+		virtual bool OnPostEditChange(const Core::FActionHandle& InHandle, bool bInIsInteractive, UObject* InOuter) override;
 #endif // WITH_EDITOR
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;

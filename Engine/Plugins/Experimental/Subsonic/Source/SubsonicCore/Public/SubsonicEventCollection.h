@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "Containers/ArrayView.h"
 #include "Internationalization/Text.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
@@ -24,6 +25,7 @@ namespace UE::Subsonic::Core
 {
 	// Forward Declarations
 	struct FSubsonicEvent;
+	struct FSubsonicEventActionDefinition;
 	struct FSubsonicEventCollectionDefinition;
 	class USubsonicEventCollectionCore;
 
@@ -148,10 +150,16 @@ namespace UE::Subsonic::Core
 		// Per-action edit hook, invoked by the collection editor after each edit to this action made in the Inspector
 		// or on the event card, inside that edit's transaction. Undo / redo does not call it. bInIsInteractive is true
 		// for each step of a gesture such as a slider drag; a non-interactive call follows when it commits. InHandle
-		// addresses this action, e.g. to find what it is playing. Return true after changing what the action's rows are
-		// built from (e.g. adding or removing parameter entries); the editor then rebinds parameters, propagates to loaded
-		// descendants and rebuilds the rows. Base implementation does nothing.
-		virtual bool OnPostEditChange(const FActionHandle& InHandle, bool bInIsInteractive) { return false; }
+		// addresses this action, e.g. to find what it is playing. InOuter is the collection object, the outer for any
+		// subobject the action creates; null when the caller doesn't have it. Return true after changing what the action's
+		// rows are built from (e.g. adding or removing parameter entries); the editor then rebinds parameters, propagates to
+		// loaded descendants and rebuilds the rows. Base implementation does nothing.
+		virtual bool OnPostEditChange(const FActionHandle& InHandle, bool bInIsInteractive, UObject* InOuter = nullptr) { return false; }
+
+		// Invoked by the collection editor on each action an edit copies, inside its transaction. InCopiedActions holds every action
+		// that edit copied. InOuter is the collection object they were copied into; null when the caller doesn't have it. Base
+		// implementation does nothing.
+		virtual void OnPostDuplicate(TConstArrayView<FSubsonicEventActionDefinition*> InCopiedActions, UObject* InOuter = nullptr) { }
 #endif // WITH_EDITOR
 
 	public:

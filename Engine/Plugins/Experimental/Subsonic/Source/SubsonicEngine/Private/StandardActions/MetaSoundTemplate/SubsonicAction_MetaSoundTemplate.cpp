@@ -188,7 +188,7 @@ namespace UE::Subsonic
 		}
 	}
 
-	bool FSubsonicEventAction_MetaSoundTemplatePlay::OnPostEditChange(const Core::FActionHandle& InHandle, bool bInIsInteractive)
+	bool FSubsonicEventAction_MetaSoundTemplatePlay::OnPostEditChange(const Core::FActionHandle& InHandle, bool bInIsInteractive, UObject* /*InOuter*/)
 	{
 		bool bRowsChanged = false;
 		if (!bInIsInteractive && !(SyncedTemplate == Template))
