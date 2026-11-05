@@ -135,6 +135,58 @@ public class WasmPlatform : Platform
 		return Arguments.ToString();
 	}
 
+	// The content of plugins a project names in its Wasm game config ([Wasm.Cook] +NeverCookPluginContent=<plugin>) is not
+	// cooked for the web: a plugin the Wasm game target leaves out (DisablePlugins, as in LyraGame_Wasm.Target.cs) still has its
+	// content cooked (the cooker filters plugin content by the .uplugin's SupportedTargetPlatforms only), and content that
+	// imports the plugin's modules fails the cook ("imports type ... in a module not enabled for the target platform"). The
+	// folders go to the cooker in a -NeverCookListFile (one per line, so paths with spaces or '+' work). -NeverCookListFile
+	// applies to every platform in the cook, so it is only passed when Wasm is the cook's only platform
+	public override string GetCookExtraCommandLine(ProjectParams Params)
+	{
+		if (Params.RawProjectPath == null || !FileReference.Exists(Params.RawProjectPath))
+		{
+			return "";
+		}
+		ConfigHierarchy GameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, Params.RawProjectPath.Directory, UnrealTargetPlatform.Wasm);
+		if (!GameConfig.GetArray("Wasm.Cook", "NeverCookPluginContent", out List<string> Names) || Names.Count == 0)
+		{
+			return "";
+		}
+		if (Params.ClientTargetPlatforms.Any(x => x.Type != UnrealTargetPlatform.Wasm) || (Params.DedicatedServer && Params.ServerTargetPlatforms.Any(x => x.Type != UnrealTargetPlatform.Wasm)))
+		{
+			Logger.LogWarning("Wasm: the cook has other platforms too, so the content of the {Count} plugins in [Wasm.Cook] NeverCookPluginContent is cooked", Names.Count);
+			return "";
+		}
+		HashSet<string> Wanted = new(Names.Select(x => x.Trim()).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
+		ProjectDescriptor Project = ProjectDescriptor.FromFile(Params.RawProjectPath);
+		// Every plugin with a listed name, in case a project plugin and an engine plugin share it
+		List<DirectoryReference> Folders = [];
+		HashSet<string> Found = new(StringComparer.OrdinalIgnoreCase);
+		foreach (PluginInfo Plugin in UnrealBuildTool.Plugins.ReadAvailablePlugins(UnrealBuildBase.Unreal.EngineDirectory, Params.RawProjectPath.Directory, Project.AdditionalPluginDirectories))
+		{
+			DirectoryReference ContentDir = DirectoryReference.Combine(Plugin.Directory, "Content");
+			if (Wanted.Contains(Plugin.Name) && DirectoryReference.Exists(ContentDir))
+			{
+				Folders.Add(ContentDir);
+				Found.Add(Plugin.Name);
+			}
+		}
+		foreach (string Missing in Wanted.Where(x => !Found.Contains(x)).OrderBy(x => x))
+		{
+			Logger.LogInformation("Wasm: [Wasm.Cook] NeverCookPluginContent names {Plugin}, which has no content folder", Missing);
+		}
+		if (Folders.Count == 0)
+		{
+			return "";
+		}
+		// One file per UAT process: two cooks of one project at once must not rewrite each other's list
+		FileReference ListFile = FileReference.Combine(Params.RawProjectPath.Directory, "Intermediate", "Wasm", $"NeverCookPluginContent-{Environment.ProcessId}.txt");
+		DirectoryReference.CreateDirectory(ListFile.Directory);
+		FileReference.WriteAllLines(ListFile, Folders.Select(x => x.FullName));
+		Logger.LogInformation("Wasm: not cooking the content of {Count} plugins ([Wasm.Cook] NeverCookPluginContent): {Names}", Found.Count, String.Join(", ", Found.OrderBy(x => x)));
+		return $" -NeverCookListFile=\"{ListFile.FullName}\"";
+	}
+
 	// (1.151 MB of global.ucas on the wire:) a Shipping stage gets an empty script-object table
 	// (-ScriptObjectsEmpty, IoStoreUtilities.cpp). The runtime reads the table only for script import debugging
 	// (AsyncLoading2.cpp, ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING, off in Shipping) and checks only that the chunk exists.
