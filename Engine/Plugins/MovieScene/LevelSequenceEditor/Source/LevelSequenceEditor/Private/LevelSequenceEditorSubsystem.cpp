@@ -114,6 +114,7 @@
 #include "UObject/ObjectKey.h"
 #include "UObject/Stack.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectHash.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "MovieSceneFolder.h"
@@ -2579,6 +2580,59 @@ namespace
 		}
 		return true;
 	}
+
+	/** Whether InBinding exists in a level sequence scripting may read, raising when it does not. InSubject names the binding in
+	 * the error, such as "The binding at index 2", and InSequenceDescription names its level sequence. */
+	static bool IsReadableBindingOrRaise(const FMovieSceneBindingProxy& InBinding, const TCHAR* const InSubject, const TCHAR* const InSequenceDescription)
+	{
+		const UMovieScene* BindingMovieScene = GetScriptableMovieScene(InBinding.Sequence.Get(), false, InSequenceDescription);
+		if (!BindingMovieScene)
+		{
+			return false;
+		}
+
+		if (!InBinding.BindingID.IsValid() || !BindingMovieScene->FindBinding(InBinding.BindingID))
+		{
+			RaiseScriptingError(FString::Printf(TEXT("%s does not exist in its level sequence"), InSubject));
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Resolves InBinding to the objects it is bound to in InSequencer's focused sequence context and reports whether a
+	 * scripting error was raised, since a binding bound to nothing also adds nothing to OutObjects. InSubject and
+	 * InSequenceDescription name the binding in the errors. The binding ID conversions raise before returning an invalid ID,
+	 * and a binding of another sequence requires a unique instance of that sequence in the root hierarchy.
+	 */
+	static bool TryResolveBoundObjects(const TSharedPtr<ISequencer>& InSequencer, const FMovieSceneBindingProxy& InBinding, const TCHAR* const InSubject, const TCHAR* const InSequenceDescription, TArray<UObject*>& OutObjects)
+	{
+		if (!IsReadableBindingOrRaise(InBinding, InSubject, InSequenceDescription))
+		{
+			return false;
+		}
+
+		UMovieSceneSequence* const Focused = InSequencer->GetFocusedMovieSceneSequence();
+		const FMovieSceneObjectBindingID BindingID = InBinding.Sequence == Focused
+			? UMovieSceneSequenceExtensions::GetBindingID(Focused, InBinding)
+			: UMovieSceneSequenceExtensions::GetPortableBindingID(InSequencer->GetRootMovieSceneSequence(), Focused, InBinding);
+		if (!BindingID.IsValid())
+		{
+			return false;
+		}
+
+		// Resolved through the Sequencer the binding was validated against, which is not the Level Sequence editor's when only a Cine Assembly is open
+		for (const TWeakObjectPtr<>& WeakObject : BindingID.ResolveBoundObjects(InSequencer->GetFocusedTemplateID(), *InSequencer))
+		{
+			if (WeakObject.IsValid())
+			{
+				OutObjects.Add(WeakObject.Get());
+			}
+		}
+
+		return true;
+	}
 }
 
 TArray<UObject*> ULevelSequenceEditorSubsystem::GetBoundObjectsForBinding(const FMovieSceneBindingProxy& Binding)
@@ -2589,25 +2643,10 @@ TArray<UObject*> ULevelSequenceEditorSubsystem::GetBoundObjectsForBinding(const 
 		RaiseScriptingError(TEXT("A sequence must be open to resolve bindings"));
 		return {};
 	}
-	const UMovieScene* BindingMovieScene = GetScriptableMovieScene(Binding.Sequence.Get(), false, TEXT("binding's level sequence"));
-	if (!BindingMovieScene)
-	{
-		return {};
-	}
-	if (!Binding.BindingID.IsValid() || !BindingMovieScene->FindBinding(Binding.BindingID))
-	{
-		RaiseScriptingError(TEXT("The binding does not exist in its level sequence"));
-		return {};
-	}
-	UMovieSceneSequence* Focused = Sequencer->GetFocusedMovieSceneSequence();
-	const FMovieSceneObjectBindingID BindingID = Binding.Sequence == Focused
-		? UMovieSceneSequenceExtensions::GetBindingID(Focused, Binding)
-		: UMovieSceneSequenceExtensions::GetPortableBindingID(Sequencer->GetRootMovieSceneSequence(), Focused, Binding);
-	if (!BindingID.IsValid())
-	{
-		return {};
-	}
-	return ULevelSequenceEditorBlueprintLibrary::GetBoundObjects(BindingID);
+
+	TArray<UObject*> BoundObjects;
+	TryResolveBoundObjects(Sequencer, Binding, TEXT("The binding"), TEXT("binding's level sequence"), BoundObjects);
+	return BoundObjects;
 }
 
 TArray<FMovieSceneBindingProxy> ULevelSequenceEditorSubsystem::AddActorsByName(const TArray<FString>& ActorNames)
@@ -3668,6 +3707,44 @@ void ULevelSequenceEditorSubsystem::RemoveInvalidBindings(const FMovieSceneBindi
 	if (CanEditFocusedBinding(Sequencer, ObjectBinding, false))
 	{
 		FSequencerUtilities::RemoveInvalidBindings(Sequencer.ToSharedRef(), ObjectBinding);
+	}
+}
+
+void ULevelSequenceEditorSubsystem::DiscardPreAnimatedState(const TArray<FMovieSceneBindingProxy>& Bindings)
+{
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!GetFocusedMovieSceneOrRaise(Sequencer))
+	{
+		return;
+	}
+
+	// Every binding is resolved before anything is discarded, so a raise leaves the state intact
+	TArray<UObject*> BoundObjects;
+	for (int32 Index = 0; Index < Bindings.Num(); ++Index)
+	{
+		const FString Subject = FString::Printf(TEXT("The binding at index %d"), Index);
+		const FString SequenceDescription = FString::Printf(TEXT("level sequence of the binding at index %d"), Index);
+		if (!TryResolveBoundObjects(Sequencer, Bindings[Index], *Subject, *SequenceDescription, BoundObjects))
+		{
+			return;
+		}
+	}
+
+	for (UObject* const BoundObject : BoundObjects)
+	{
+		// Components and other sub-objects hold tokens of their own, which the outliner's Delete and Keep State discards as well
+		TArray<UObject*> SubObjects;
+		GetObjectsWithOuter(BoundObject, SubObjects);
+
+		Sequencer->PreAnimatedState.DiscardAndRemoveEntityTokensForObject(*BoundObject);
+
+		for (UObject* const SubObject : SubObjects)
+		{
+			if (SubObject)
+			{
+				Sequencer->PreAnimatedState.DiscardAndRemoveEntityTokensForObject(*SubObject);
+			}
+		}
 	}
 }
 
