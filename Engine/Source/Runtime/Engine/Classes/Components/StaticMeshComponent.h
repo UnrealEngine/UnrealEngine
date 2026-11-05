@@ -1008,20 +1008,20 @@ struct FStaticMeshComponentInstanceData : public FPrimitiveComponentInstanceData
 	GENERATED_BODY()
 public:
 	FStaticMeshComponentInstanceData() = default;
-	FStaticMeshComponentInstanceData(const UStaticMeshComponent* SourceComponent);
+	ENGINE_API FStaticMeshComponentInstanceData(const UStaticMeshComponent* SourceComponent);
 	virtual ~FStaticMeshComponentInstanceData() = default;
 
-	virtual bool ContainsData() const override;
+	ENGINE_API virtual bool ContainsData() const override;
 
-	virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase) override;
+	ENGINE_API virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase) override;
 
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	/** Add vertex color data for a specified LOD before RerunConstructionScripts is called */
-	void AddVertexColorData(const struct FStaticMeshComponentLODInfo& LODInfo, uint32 LODIndex);
+	ENGINE_API void AddVertexColorData(const struct FStaticMeshComponentLODInfo& LODInfo, uint32 LODIndex);
 
 	/** Re-apply vertex color data after RerunConstructionScripts is called */
-	bool ApplyVertexColorData(UStaticMeshComponent* StaticMeshComponent) const;
+	ENGINE_API bool ApplyVertexColorData(UStaticMeshComponent* StaticMeshComponent) const;
 
 	/** Mesh being used by component */
 	UPROPERTY()
