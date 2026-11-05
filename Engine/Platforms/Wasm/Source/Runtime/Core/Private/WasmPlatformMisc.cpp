@@ -51,8 +51,12 @@ static bool WasmWantsMobileTier()
 	return !bDesktop;
 }
 
+// -WasmLogChannel: LocalPrint also posts each line to BroadcastChannel 'ue-log' (set once in PlatformInit)
+static std::atomic<bool> GWasmLogChannel{false};
+
 void FWasmPlatformMisc::PlatformInit()
 {
+	GWasmLogChannel.store(FCommandLine::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("WasmLogChannel")), std::memory_order_relaxed);
 	UE_LOGF(LogInit, Log, "Wasm: %d logical cores reported by the browser, %d worker threads", NumberOfCoresIncludingHyperthreads(), NumberOfWorkerThreadsToSpawn());
 	// The mobile tier's start-up settings, the [WebGPU.ES3_1.Startup] section of the engine ini, at device-profile priority (a
 	// project overrides them in its own Config/Wasm/WasmEngine.ini section of that name). FEngineLoop calls PlatformInit after
@@ -141,7 +145,7 @@ bool FWasmPlatformMisc::GetUseVirtualJoysticks()
 	return bUse;
 }
 
-/** Posts a log line to BroadcastChannel 'ue-log', where a page overlay or the Play panel's error box can read it from any thread */
+/** Posts a log line to BroadcastChannel 'ue-log', where a page's log overlay can read it from any thread (-WasmLogChannel) */
 // The address as a double, as WasmStartup.cpp does, so the same code serves wasm32 and wasm64 (no BigInt pointer)
 EM_JS(void, WasmPlatformMisc_BroadcastLine, (double Line), {
 	try {
@@ -168,7 +172,10 @@ void FWasmPlatformMisc::LocalPrint(const TCHAR* Str)
 		Line.Add('\0');
 		// Off the main thread, the worker's own console: emscripten_out proxies each line to the main thread, which is also the
 		// WebGPU executor, so during long main-thread work (pipeline creation at load) lines arrived in bursts tens of seconds late
-		WasmPlatformMisc_BroadcastLine(double(UPTRINT(Line.GetData())));
+		if (GWasmLogChannel.load(std::memory_order_relaxed))
+		{
+			WasmPlatformMisc_BroadcastLine(double(UPTRINT(Line.GetData())));
+		}
 		// In Node a worker's console.log goes through the parent asynchronously and is lost when ExitProcess ends the
 		// process (WasmSmoke printed nothing after PreInit), so Node keeps emscripten_out
 		if (emscripten_is_main_runtime_thread() || FWasmStartup::IsNode())
