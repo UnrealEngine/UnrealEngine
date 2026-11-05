@@ -480,25 +480,36 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #define LAYOUT_BITFIELD_EDITORONLY(T, Name, BitFieldSize, ...)
 #endif
 
+// Interface argument accepted by the DECLARE_*_TYPE_LAYOUT macros. VirtualOverride is Virtual for a type whose base
+// already declares a virtual GetTypeLayout, so the generated declaration is marked 'override'.
+#define INTERNAL_LAYOUT_INTERFACE_TYPE_NonVirtual NonVirtual
+#define INTERNAL_LAYOUT_INTERFACE_TYPE_Virtual Virtual
+#define INTERNAL_LAYOUT_INTERFACE_TYPE_VirtualOverride Virtual
+#define INTERNAL_LAYOUT_INTERFACE_TYPE_Abstract Abstract
+#define INTERNAL_LAYOUT_INTERFACE_TYPE(Type) ETypeLayoutInterface::UE_JOIN(INTERNAL_LAYOUT_INTERFACE_TYPE_, Type)
+
 #define INTERNAL_LAYOUT_INTERFACE_PREFIX_NonVirtual(...) __VA_ARGS__
 #define INTERNAL_LAYOUT_INTERFACE_PREFIX_Virtual(...) __VA_ARGS__ virtual
+#define INTERNAL_LAYOUT_INTERFACE_PREFIX_VirtualOverride(...) __VA_ARGS__ virtual
 #define INTERNAL_LAYOUT_INTERFACE_PREFIX_Abstract(...) virtual
 #define INTERNAL_LAYOUT_INTERFACE_PREFIX(Type) UE_JOIN(INTERNAL_LAYOUT_INTERFACE_PREFIX_, Type)
 
 #define INTERNAL_LAYOUT_INTERFACE_SUFFIX_NonVirtual ;
 #define INTERNAL_LAYOUT_INTERFACE_SUFFIX_Virtual ;
+#define INTERNAL_LAYOUT_INTERFACE_SUFFIX_VirtualOverride override;
 #define INTERNAL_LAYOUT_INTERFACE_SUFFIX_Abstract { return FTypeLayoutDesc::GetInvalidTypeLayout(); }
 #define INTERNAL_LAYOUT_INTERFACE_SUFFIX(Type) UE_JOIN(INTERNAL_LAYOUT_INTERFACE_SUFFIX_, Type)
 
 #define INTERNAL_LAYOUT_INTERFACE_INLINE_IMPL_NonVirtual { return StaticGetTypeLayout(); }
 #define INTERNAL_LAYOUT_INTERFACE_INLINE_IMPL_Virtual { return StaticGetTypeLayout(); }
+#define INTERNAL_LAYOUT_INTERFACE_INLINE_IMPL_VirtualOverride override { return StaticGetTypeLayout(); }
 #define INTERNAL_LAYOUT_INTERFACE_INLINE_IMPL_Abstract { return FTypeLayoutDesc::GetInvalidTypeLayout(); }
 #define INTERNAL_LAYOUT_INTERFACE_INLINE_IMPL(Type) UE_JOIN(INTERNAL_LAYOUT_INTERFACE_INLINE_IMPL_, Type)
 
 #define INTERNAL_DECLARE_TYPE_LAYOUT_COMMON(T, InInterface) \
 	static constexpr int CounterBase = __COUNTER__; \
 	public: using DerivedType = UE_REMOVE_OPTIONAL_PARENS(T); \
-	static constexpr ETypeLayoutInterface::Type InterfaceType = ETypeLayoutInterface::InInterface; \
+	static constexpr ETypeLayoutInterface::Type InterfaceType = INTERNAL_LAYOUT_INTERFACE_TYPE(InInterface); \
 	UE_DECLARE_INTERNAL_LINK_BASE(InternalLinkType) { UE_STATIC_ONLY(InternalLinkType); static UE_FORCEINLINE_HINT void Initialize(FTypeLayoutDesc& TypeDesc) {} }
 
 #define INTERNAL_DECLARE_INLINE_TYPE_LAYOUT(T, InInterface) \
@@ -506,7 +517,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Freeze::DestroyObject(static_cast<UE_REMOVE_OPTIONAL_PARENS(T)*>(Object), PtrTable, bIsFrozen); \
 	} \
 	public: static FTypeLayoutDesc& StaticGetTypeLayout() { \
-		static_assert(TValidateInterfaceHelper<UE_REMOVE_OPTIONAL_PARENS(T), ETypeLayoutInterface::InInterface>::Value, #InInterface " is invalid interface for " #T); \
+		static_assert(TValidateInterfaceHelper<UE_REMOVE_OPTIONAL_PARENS(T), INTERNAL_LAYOUT_INTERFACE_TYPE(InInterface)>::Value, #InInterface " is invalid interface for " #T); \
 		static_assert(!UE::CUObject<UE_REMOVE_OPTIONAL_PARENS(T)> && !UE::CUScriptStruct<UE_REMOVE_OPTIONAL_PARENS(T)>, "Reflected type " #T " cannot have a type layout: freezing reflected types is not supported"); \
 		static FTypeLayoutDesc& StaticTypeDesc = []() -> FTypeLayoutDesc& \
 		{ \
@@ -521,9 +532,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TypeDesc.DestroyFunc = &InternalDestroy; \
 			TypeDesc.Size = sizeof(UE_REMOVE_OPTIONAL_PARENS(T)); \
 			TypeDesc.Alignment = alignof(UE_REMOVE_OPTIONAL_PARENS(T)); \
-			TypeDesc.Interface = ETypeLayoutInterface::InInterface; \
+			TypeDesc.Interface = INTERNAL_LAYOUT_INTERFACE_TYPE(InInterface); \
 			TypeDesc.SizeFromFields = ~0u; \
-			TypeDesc.GetDefaultObjectFunc = &TGetDefaultObjectHelper<UE_REMOVE_OPTIONAL_PARENS(T), ETypeLayoutInterface::InInterface>::Do; \
+			TypeDesc.GetDefaultObjectFunc = &TGetDefaultObjectHelper<UE_REMOVE_OPTIONAL_PARENS(T), INTERNAL_LAYOUT_INTERFACE_TYPE(InInterface)>::Do; \
 			InternalLinkType<1>::Initialize(TypeDesc); \
 			InternalInitializeBases<UE_REMOVE_OPTIONAL_PARENS(T)>(TypeDesc); \
 			FTypeLayoutDesc::Initialize(TypeDesc); \

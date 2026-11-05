@@ -33,7 +33,7 @@ class TResourceArray
 	,	public TArray<ElementType, TMemoryImageAllocator<Alignment>>
 {
 	using ParentArrayType = TArray<ElementType, TMemoryImageAllocator<Alignment>>;
-	DECLARE_INLINE_TYPE_LAYOUT_EXPLICIT_BASES(TResourceArray, Virtual, FResourceArrayInterface, ParentArrayType);
+	DECLARE_INLINE_TYPE_LAYOUT_EXPLICIT_BASES(TResourceArray, VirtualOverride, FResourceArrayInterface, ParentArrayType);
 public:
 	using Super = ParentArrayType;
 
