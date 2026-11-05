@@ -87,6 +87,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationUAFRuntimeTest_InstanceDataGC, "Anima
  */
 bool FAnimationUAFRuntimeTest_InstanceDataGC::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{

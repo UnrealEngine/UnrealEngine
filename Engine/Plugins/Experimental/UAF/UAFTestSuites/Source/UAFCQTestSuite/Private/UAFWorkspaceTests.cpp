@@ -13,6 +13,7 @@
 #include "Graph/AnimNextAnimationGraphFactory.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
+#include "UncookedOnlyUtils.h"
 
 TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 {
@@ -21,10 +22,20 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 	UUAFSystem* ModuleAsset = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 
+	// These tests create trait-based content.
+	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
+	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
+
 	BEFORE_EACH()
 	{
+		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
+	}
+
+	AFTER_EACH()
+	{
+		AllowTraitNodes.Reset();
 	}
 
 	// QMetry Test Case:  UE-TC-10700

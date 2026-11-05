@@ -28,6 +28,9 @@ protected:
 	UE_API UUAFRigVMAssetSchema();
 	
 	virtual bool ShouldPatchGraphSchema() const override { return false; }
+
+	UE_API virtual bool SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction,
+		FRigVMRegistryHandle& InRegistry) const override;
 };
 
 #undef UE_API
