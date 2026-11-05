@@ -358,8 +358,15 @@ export async function runTests(parentLogger: ContextualLogger) {
 			assertEq(loopErrors(result), ['Macro loop: a -> b -> a'], 'one loop, one error')
 		})
 
-		await check('validation reports a macro naming itself', async () => {
-			assertEq(loopErrors(await validate({'Self': ['#robomerge Self']})), ['Macro loop: self -> self'], 'reported')
+		await check('a macro naming itself is the branch of that name, not a loop', async () => {
+			assertEq(loopErrors(await validate({'Dev': ['#robomerge Dev']})), [], 'bare line')
+			assertEq(loopErrors(await validate({'Dev': ['#robomerge[loopalias] Dev', '#robomerge -Main']})), [], 'own bot by alias')
+			assertEq(loopErrors(await validate({}, {'Dev': ['#robomerge Dev']})), [], 'node macro')
+		})
+
+		await check('a loop through a macro that names itself is still reported', async () => {
+			assertEq(loopErrors(await validate({'A': ['#robomerge B'], 'B': ['#robomerge B', '#robomerge A']})),
+				['Macro loop: a -> b -> a'], 'B naming itself is fine, B naming A is the loop')
 		})
 
 		await check('a macro leading into a loop is not reported as part of it', async () => {
@@ -503,6 +510,36 @@ export async function runTests(parentLogger: ContextualLogger) {
 			const parsed = parseDescription('#robomerge A', {isDefaultBot: true, graphBotName: 'X', cl: 1,
 				aliasesUpper: [], macros: {'a': ['#robomerge B'], 'b': ['#robomerge A']}, logger})
 			assertEq(parsed.errors, ["Macro 'A' expands into itself: A -> B -> A"], 'reported')
+		})
+
+		await check('a macro naming itself sends the change to the branch of that name', async () => {
+			const macros = {'ue6-main': ['#robomerge[X] UE6-Main', '#robomerge -Other'], 'ue6': ['#robomerge[X] UE6-Main']}
+			for (const line of ['#robomerge UE6-Main', '#robomerge ue6-main', '#robomerge[X] UE6-Main', '#robomerge UE6']) {
+				const parsed = parseDescription(line, {isDefaultBot: true, graphBotName: 'X', cl: 1, aliasesUpper: [], macros, logger})
+				assertEq(parsed.errors, [], `${line}: no errors`)
+				assertEq(parsed.arguments, ['UE6-Main', '-Other'], `${line}: the branch`)
+			}
+
+			// a bot that isn't the default still acts on an untagged line through its macro (the bare
+			// '-Other' in the macro is dropped, as any bare line is for a bot that isn't the default)
+			const parsed = parseDescription('#robomerge UE6', {isDefaultBot: false, graphBotName: 'X', cl: 1, aliasesUpper: [], macros, logger})
+			assertEq(parsed.errors, [], 'not the default bot: no errors')
+			assertEq(parsed.arguments, ['UE6-Main'], 'not the default bot: the branch')
+		})
+
+		await check('a macro naming itself is not a loop between bots, the same name on another bot is', async () => {
+			assertEq(findCrossBotMacroCycles([
+				bot('X', {'ue6-main': ['#robomerge[Y] UE6-Main']}),
+				bot('Y', {'ue6-main': ['#robomerge[Y] UE6-Main']})
+			]), [], 'X passes it to Y, Y means its branch')
+			assertEq(findCrossBotMacroCycles([
+				bot('X', {'a': ['#robomerge[Y] B']}),
+				bot('Y', {'b': ['#robomerge[Y] B', '#robomerge[X] A']})
+			]), ['Macros pass changes between bots in a loop: X:a -> Y:b -> X:a'], 'a real loop alongside it is still reported')
+			assertEq(findCrossBotMacroCycles([
+				bot('X', {'a': ['#robomerge[Y] A']}),
+				bot('Y', {'a': ['#robomerge[X] A']})
+			]), ['Macros pass changes between bots in a loop: X:a -> Y:a -> X:a'], 'the same name on another bot is that bot\'s macro')
 		})
 
 		// ---------------- the macro is the target bot's business ----------------

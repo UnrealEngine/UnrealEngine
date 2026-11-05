@@ -174,6 +174,12 @@ type MacroExpansion = {
 	error?: string
 }
 
+/** Whether `token` names `macroName`. A line for the same bot naming the macro it is in means the
+ *  branch of that name, not the macro again: a macro can share a branch's name. */
+function namesItself(macroName: string, token: Token_Command) {
+	return token.param.toLowerCase() === macroName.toLowerCase()
+}
+
 /** `command` expanded with the bot's own macros, or undefined if it is not one of them. Lines
  *  for the same bot that name another of its macros are expanded too; another bot's line names
  *  that bot's macro and is left alone. */
@@ -205,6 +211,10 @@ function expandMacro(command: Token_Command, macros: {[name: string]: string[]},
 				if (token.bot === undefined) {
 					result.error = `Invalid macro '${cmd.param}'`
 					return false
+				}
+				if (namesItself(cmd.param, token)) {
+					result.commands.push(token)
+					continue
 				}
 				if (!expand(token, [...chain, cmd.param])) {
 					return false
@@ -255,7 +265,7 @@ export function findMacroLoops(botMacros: {[name: string]: string[]},
 			for (const line of getMacro(macros, name) || []) {
 				const tokens = tokenizeLine(line)
 				for (const token of Array.isArray(tokens) ? tokens : []) {
-					if (ownBotNames.indexOf(token.bot) >= 0 && getMacro(macros, token.param)) {
+					if (ownBotNames.indexOf(token.bot) >= 0 && !namesItself(name, token) && getMacro(macros, token.param)) {
 						visit(token.param.toLowerCase(), [...path, name])
 					}
 				}
