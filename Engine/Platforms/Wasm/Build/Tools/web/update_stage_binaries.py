@@ -8,14 +8,19 @@ template changes.
 
   python -I update_stage_binaries.py --project <ROOT>/Samples/Games/Lyra/Lyra.uproject --stage <STAGE>/Wasm
 
-Exit 0 when the stage holds the build (updated or already current), 1 when the stage lacks one of the built files (stage it
-once first), 2 when the stage folder has no wasm-cache.json. selftest/update_stage_selftest.py covers it without an engine.
+Only the stage's own configuration is updated: <Game>.js is Development, <Game>-Wasm-<Config>.js any other, and
+built files of other configurations are ignored.
+
+Exit 0 when the stage holds the build (updated or already current), 1 when the stage lacks one of the built files of its
+configuration (stage it once first) or the build lacks one of the stage's, 2 when the stage folder has no wasm-cache.json.
+selftest/update_stage_selftest.py covers it without an engine.
 """
 
 import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -26,6 +31,11 @@ def sha1_of(path: str) -> str:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def config_of(name: str) -> str:
+    match = re.search(r"-Wasm-([A-Za-z]+)\.", name)
+    return match.group(1) if match else "Development"
 
 
 def write_cache_list(path: str, entries: list) -> None:
@@ -58,12 +68,24 @@ def main(argv=None) -> int:
     by_url = {entry.get("url"): entry for entry in entries}
 
     relative_dir = f"{project_name}/Binaries/Wasm"
-    names = sorted(name for name in os.listdir(built) if name.endswith((".wasm", ".js")))
+    listed = [url.rsplit("/", 1)[1] for url in by_url
+              if isinstance(url, str) and url.startswith(relative_dir + "/") and url.endswith((".wasm", ".js"))]
+    if not listed:
+        print(f"update_stage_binaries: the stage's wasm-cache.json lists nothing under {relative_dir} (restage once)",
+              file=sys.stderr)
+        return 1
+    # Binaries/Wasm can also hold other configurations' builds; only the stage's own configuration is updated
+    configs = {config_of(name) for name in listed}
+    names = sorted(name for name in os.listdir(built) if name.endswith((".wasm", ".js")) and config_of(name) in configs)
     # Check every built file before touching the stage, so a refusal never leaves new bytes under old sha1s
     missing = [f"{relative_dir}/{name}" for name in names if f"{relative_dir}/{name}" not in by_url]
-    if missing:
+    absent = [f"{relative_dir}/{name}" for name in sorted(listed) if name not in names]
+    if missing or absent:
         for url in missing:
             print(f"update_stage_binaries: {url} is not in the stage's wasm-cache.json (restage once)", file=sys.stderr)
+        for url in absent:
+            print(f"update_stage_binaries: {url} is in the stage but was not built (build the stage's configuration)",
+                  file=sys.stderr)
         return 1
     changed = 0
     for name in names:
