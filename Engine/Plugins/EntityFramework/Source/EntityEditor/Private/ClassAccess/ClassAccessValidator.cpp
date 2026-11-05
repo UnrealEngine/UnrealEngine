@@ -387,8 +387,8 @@ TValueOrError<UE::EntityEditor::FClassAccessDecision, UE::UnifiedError::FError> 
 	}
 
 	// Read access decides whether the class is listed at all.
-	const bool bHasScope = Storage != nullptr && ScopeVersePathRow != FTedsRowHandle{};
-	if (bHasScope)
+	const bool bHasScope = ScopeVersePathRow != FTedsRowHandle{};
+	if (Storage != nullptr && bHasScope)
 	{
 		const UE::Editor::DataStorage::FVerseAccessDecision ReadAccess = UE::EntityEditor::AccessSpecifier::CanReadClassFromScope(*Storage, ScopeVersePathRow, Class);
 		if (!ReadAccess.bAllowed)
@@ -419,7 +419,7 @@ TValueOrError<UE::EntityEditor::FClassAccessDecision, UE::UnifiedError::FError> 
 	}
 
 	// Inheriting already checks construct access.
-	if (bHasScope && Verb == EClassAccessVerb::Construct)
+	if (Storage != nullptr && bHasScope && Verb == EClassAccessVerb::Construct)
 	{
 		const UE::Editor::DataStorage::FVerseAccessDecision ConstructAccess = UE::EntityEditor::AccessSpecifier::CanConstructClassFromScope(*Storage, ScopeVersePathRow, Class);
 		if (!ConstructAccess.bAllowed)
