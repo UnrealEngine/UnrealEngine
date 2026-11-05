@@ -32,6 +32,7 @@ void SLoreSourceControlSettings::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Right)
 			[
 				SNew(STextBlock)
+				.Visibility(this, &SLoreSourceControlSettings::GetAutoCheckOutVisibility)
 				.Text(LOCTEXT("AutoCheckout", "Automatically check out files on edit"))
 				.ToolTipText(GetAutoCheckOutDescription())
 				.Font(Font)
@@ -89,6 +90,7 @@ void SLoreSourceControlSettings::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SCheckBox)
+				.Visibility(this, &SLoreSourceControlSettings::GetAutoCheckOutVisibility)
 				.IsEnabled(this, &SLoreSourceControlSettings::IsAutoCheckOutTogglable)
 				.IsChecked(this, &SLoreSourceControlSettings::IsAutoCheckOutChecked)
 				.OnCheckStateChanged(this, &SLoreSourceControlSettings::OnAutoCheckOutChanged)
@@ -144,6 +146,12 @@ void SLoreSourceControlSettings::Construct(const FArguments& InArgs)
 	];
 }
 
+EVisibility SLoreSourceControlSettings::GetAutoCheckOutVisibility() const
+{
+	// Without a listener (eg, Valkyrie) that keeps its own auto check-out override, the editor's own setting in the Editor Preferences applies instead.
+	return FLoreSourceControlModule::Get().OnConfigurationSettingChanged().IsBound() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
 bool SLoreSourceControlSettings::IsAutoCheckOutTogglable() const
 {
 	return !IsRewound();
@@ -159,9 +167,8 @@ ECheckBoxState SLoreSourceControlSettings::IsAutoCheckOutChecked() const
 
 void SLoreSourceControlSettings::OnAutoCheckOutChanged(ECheckBoxState InValue)
 {
-	// We need to save the overridden auto-checkout state for Valkyrie only.
-	// We can't save the value directly as we can't add a dependency on the ValkyrieEditor module,
-	// so we raise an event.
+	// Valkyrie saves the overridden auto-checkout state itself through the setting changed event, as we can't add a
+	// dependency on the ValkyrieEditor module. Without a listener, this setting is hidden.
 	const bool bAutoCheckoutEnabled = InValue == ECheckBoxState::Checked;
 	OnAutoCheckOutChanged(bAutoCheckoutEnabled);
 
@@ -193,9 +200,7 @@ FText SLoreSourceControlSettings::GetAutoCheckOutDescription()
 
 void SLoreSourceControlSettings::OnAutoCheckOutChanged(bool bEnabled)
 {
-	FLoreSourceControlModule::Get()
-		.OnConfigurationSettingChanged()
-		.Broadcast(FName(TEXT("bAutomaticallyCheckoutOnAssetModificationValkyrieOverride")), bEnabled);
+	FLoreSourceControlModule::Get().SaveSetting(FName(TEXT("bAutomaticallyCheckoutOnAssetModificationValkyrieOverride")), bEnabled);
 
 	if (UEditorLoadingSavingSettings* EditorLoadingSavingSettings = GetMutableDefault<UEditorLoadingSavingSettings>())
 	{
@@ -230,8 +235,8 @@ void SLoreSourceControlSettings::OnAutoUndoChanged(ECheckBoxState InValue)
 {
 	// We should only be able to toggle this if auto checkout is enabled.
 
-	// We can't save the AutoUndo value directly as we can't add a dependency on the ValkyrieEditor module,
-	// so we raise an event.
+	// Valkyrie saves the AutoUndo value itself through the setting changed event, as we can't add a dependency on the
+	// ValkyrieEditor module. Without a listener, the value is saved to the per project user settings.
 	const bool bAutoUndoEnabled = InValue == ECheckBoxState::Checked;
 	OnAutoUndoChanged(bAutoUndoEnabled);
 }
@@ -239,9 +244,7 @@ void SLoreSourceControlSettings::OnAutoUndoChanged(ECheckBoxState InValue)
 void SLoreSourceControlSettings::OnAutoUndoChanged(bool bEnabled)
 {
 	FLoreSourceControlModule::Get().SetAutoUndoOnFailedCheckout(bEnabled);
-	FLoreSourceControlModule::Get()
-		.OnConfigurationSettingChanged()
-		.Broadcast(FName(TEXT("bAutoUndoOnFailedCheckout")), bEnabled);
+	FLoreSourceControlModule::Get().SaveSetting(FName(TEXT("bAutoUndoOnFailedCheckout")), bEnabled);
 
 	if (FEngineAnalytics::IsAvailable())
 	{
@@ -255,7 +258,20 @@ void SLoreSourceControlSettings::OnAutoUndoChanged(bool bEnabled)
 
 FText SLoreSourceControlSettings::GetAutoUndoCheckBoxToolTipText() const
 {
-	return IsRewound() ? LOCTEXT("AutoUndoDisabled_ToolTip", "This setting does not apply and cannot be changed while in a rewound state.") : GetAutoUndoDescription();
+	if (IsRewound())
+	{
+		return LOCTEXT("AutoUndoDisabled_ToolTip", "This setting does not apply and cannot be changed while in a rewound state.");
+	}
+
+	if (IsAutoCheckOutChecked() != ECheckBoxState::Checked)
+	{
+		// Without a listener (eg, Valkyrie), the auto check-out setting is hidden from this panel and lives in the Editor Preferences.
+		return FLoreSourceControlModule::Get().OnConfigurationSettingChanged().IsBound()
+			? LOCTEXT("AutoUndoRequiresAutoCheckOut_ToolTip", "Requires 'Automatically check out files on edit' to be enabled.")
+			: LOCTEXT("AutoUndoRequiresEditorAutoCheckOut_ToolTip", "Requires 'Automatically Checkout on Asset Modification' to be enabled in Editor Preferences > Source Control.");
+	}
+
+	return GetAutoUndoDescription();
 }
 
 FText SLoreSourceControlSettings::GetAutoUndoDescription()
@@ -284,9 +300,7 @@ void SLoreSourceControlSettings::OnAutoBackupChanged(ECheckBoxState InValue)
 void SLoreSourceControlSettings::OnAutoBackupChanged(bool bEnabled)
 {
 	FLoreSourceControlModule::Get().SetAutoBackupOnSave(bEnabled);
-	FLoreSourceControlModule::Get()
-		.OnConfigurationSettingChanged()
-		.Broadcast(FName(TEXT("bAutoBackupOnSave")), bEnabled);
+	FLoreSourceControlModule::Get().SaveSetting(FName(TEXT("bAutoBackupOnSave")), bEnabled);
 
 	if (FEngineAnalytics::IsAvailable())
 	{
@@ -329,9 +343,7 @@ void SLoreSourceControlSettings::OnAutoBackupOnExternalSaveChanged(ECheckBoxStat
 void SLoreSourceControlSettings::OnAutoBackupOnExternalSaveChanged(bool bEnabled)
 {
 	FLoreSourceControlModule::Get().SetAutoBackupOnExternalSave(bEnabled);
-	FLoreSourceControlModule::Get()
-		.OnConfigurationSettingChanged()
-		.Broadcast(FName(TEXT("bAutoBackupOnExternalSave")), bEnabled);
+	FLoreSourceControlModule::Get().SaveSetting(FName(TEXT("bAutoBackupOnExternalSave")), bEnabled);
 
 	if (FEngineAnalytics::IsAvailable())
 	{

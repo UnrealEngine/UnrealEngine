@@ -24,6 +24,7 @@ public:
 
 private:
 
+	EVisibility GetAutoCheckOutVisibility() const;
 	bool IsAutoCheckOutTogglable() const;
 	ECheckBoxState IsAutoCheckOutChecked() const;
 	void OnAutoCheckOutChanged(ECheckBoxState InValue);

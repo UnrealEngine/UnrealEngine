@@ -88,6 +88,9 @@ public:
 	/** Access the auto backup on external edit setting. Secondary to the auto backup on save setting, which gates it */
 	bool GetAutoBackupOnExternalSave();
 
+	/** Saves per project user settings (uproject) or broadcasts the change */
+	void SaveSetting(FName PropertyName, bool bValue);
+
 	/** Access the Lore source control provider */
 	FLoreSourceControlProvider& GetProvider()
 	{
@@ -157,6 +160,9 @@ public:
 private:
 	/** Called by the LevelEditor when there's changes to the active map. */
 	void OnMapChanged(UWorld* InWorld, EMapChangeType MapChangedType);
+
+	/** Loads per project user settings (uproject) */
+	void LoadSettings();
 
 private:
 	/** The Lore source control provider */

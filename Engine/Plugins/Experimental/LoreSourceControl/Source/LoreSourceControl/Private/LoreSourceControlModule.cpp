@@ -19,6 +19,7 @@
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -59,6 +60,8 @@ static const FName LoreSourceControlConflictResolutionTabName = FName(TEXT("Lore
 static const FName LoreSourceControlBranchHistoryTabName = FName(TEXT("LoreSourceControlBranchHistory"));
 static const FName LoreSourceControlBranchExplorerTabName = FName(TEXT("LoreSourceControlBranchExplorer"));
 
+static const TCHAR* LoreSourceControlSettingsSection = TEXT("LoreSourceControl.Settings");
+
 void FLoreSourceControlModule::StartupModule()
 {
 	// Create helper classes
@@ -75,6 +78,9 @@ void FLoreSourceControlModule::StartupModule()
 		LoreSourceControlFocus->Initialize();
 	}
 	LoreSourceControlGuidCache = MakeShared<FLoreSourceControlGuidCache>();
+
+	// Must happen here, so integrations that apply their own values after loading this module take precedence.
+	LoadSettings();
 
 	// Register our operations
 	LoreSourceControlProvider->RegisterWorker("Connect", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreConnectWorker>));
@@ -415,6 +421,42 @@ bool FLoreSourceControlModule::GetAutoBackupOnSave()
 bool FLoreSourceControlModule::GetAutoBackupOnExternalSave()
 {
 	return bUseAutoBackupOnSave && bUseAutoBackupOnExternalSave;
+}
+
+void FLoreSourceControlModule::LoadSettings()
+{
+	if (!IsRunningCommandlet())
+	{
+		bool bAutoUndo = true;
+		GConfig->GetBool(LoreSourceControlSettingsSection, TEXT("bAutoUndoOnFailedCheckout"), bAutoUndo, GEditorPerProjectIni);
+		SetAutoUndoOnFailedCheckout(bAutoUndo);
+
+		bool bAutoBackup = true;
+		GConfig->GetBool(LoreSourceControlSettingsSection, TEXT("bAutoBackupOnSave"), bAutoBackup, GEditorPerProjectIni);
+		SetAutoBackupOnSave(bAutoBackup);
+
+		bool bAutoBackupOnExternalSave = true;
+		GConfig->GetBool(LoreSourceControlSettingsSection, TEXT("bAutoBackupOnExternalSave"), bAutoBackupOnExternalSave, GEditorPerProjectIni);
+		SetAutoBackupOnExternalSave(bAutoBackupOnExternalSave);
+	}
+}
+
+void FLoreSourceControlModule::SaveSetting(FName PropertyName, bool bValue)
+{
+	if (ConfigurationSettingChangedDelegate.IsBound())
+	{
+		ConfigurationSettingChangedDelegate.Broadcast(PropertyName, bValue);
+	}
+	else if (PropertyName == TEXT("bAutomaticallyCheckoutOnAssetModificationValkyrieOverride"))
+	{
+		const FString ConfigKey = FString(TEXT("bAutomaticallyCheckoutOnAssetModification"));
+		GConfig->SetBool(LoreSourceControlSettingsSection, *ConfigKey, bValue, GEditorPerProjectIni);
+	}
+	else
+	{
+		const FString ConfigKey = PropertyName.ToString();
+		GConfig->SetBool(LoreSourceControlSettingsSection, *ConfigKey, bValue, GEditorPerProjectIni);
+	}
 }
 
 void FLoreSourceControlModule::RequestConflictResolutionPanelFocus()

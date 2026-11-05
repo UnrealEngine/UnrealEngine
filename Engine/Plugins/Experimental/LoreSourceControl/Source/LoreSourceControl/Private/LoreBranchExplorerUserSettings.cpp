@@ -9,27 +9,42 @@
 
 void ULoreBranchExplorerUserSettings::LoadSettings(const FString& InProjectId)
 {
-	const FString ConfigFilePath = GetConfigFilePath(InProjectId);
-	if (!ConfigFilePath.IsEmpty() && FPaths::FileExists(ConfigFilePath))
+	if (FLoreSourceControlModule::Get().OnConfigurationSettingChanged().IsBound()) // Externally managed.
 	{
-		LoadConfig(nullptr /*ConfigClass*/, *ConfigFilePath);
+		const FString ConfigFilePath = GetConfigFilePath(InProjectId);
+		if (!ConfigFilePath.IsEmpty() && FPaths::FileExists(ConfigFilePath))
+		{
+			LoadConfig(nullptr /*ConfigClass*/, *ConfigFilePath);
+		}
+	}
+	else
+	{
+		LoadConfig(nullptr /*ConfigClass*/, *GEditorPerProjectIni);
+
 	}
 }
 
 void ULoreBranchExplorerUserSettings::SaveSettings(const FString& InProjectId)
 {
-	const FString ConfigFilePath = GetConfigFilePath(InProjectId);
-	if (!ConfigFilePath.IsEmpty())
+	if (FLoreSourceControlModule::Get().OnConfigurationSettingChanged().IsBound()) // Externally managed.
 	{
-		if (FConfigFile* ConfigFile = GConfig->FindConfigFile(ConfigFilePath))
+		const FString ConfigFilePath = GetConfigFilePath(InProjectId);
+		if (!ConfigFilePath.IsEmpty())
 		{
-			ConfigFile->NoSave = false;
+			if (FConfigFile* ConfigFile = GConfig->FindConfigFile(ConfigFilePath))
+			{
+				ConfigFile->NoSave = false;
+			}
+			else
+			{
+				GConfig->AddNewBranch(ConfigFilePath);
+			}
+			SaveConfig(CPF_Config, *ConfigFilePath, GConfig, /*bAllowCopyValues=*/false);
 		}
-		else
-		{
-			GConfig->AddNewBranch(ConfigFilePath);
-		}
-		SaveConfig(CPF_Config, *ConfigFilePath, GConfig, /*bAllowCopyValues=*/false);
+	}
+	else
+	{
+		SaveConfig(CPF_Config, *GEditorPerProjectIni, GConfig, /*bAllowCopyValues=*/false);	
 	}
 }
 
