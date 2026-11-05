@@ -6,8 +6,32 @@
 #              with dawn-spirv-tools-0001 on third_party/spirv-tools/src
 #   tint-sm5 = the same + dawn-tint-0003 (--allow-non-uniform-subgroups, the desktop tier's Tint)
 # Output: bin/Mac/arm64/Release/{tint,tint-sm5}. The Dawn checkout goes to src/ and is not checked in.
+#
+# UE 5.9: "BuildForMac.sh library" builds ue_tint, the in-process shader translator ShaderFormatWGSL links on Mac, as
+# BuildDawn.ps1 -UeLibrary -Prelink does for Win64: Dawn chromium/8059 + every Build/ThirdPartySource/dawn-tint-*.patch in
+# name order (0001-0020, 0022-0025) + dawn-spirv-tools-0001. The C API of dawn-tint-0022 (ue_tint.h) as one static archive
+# (dawn-tint-0023) whose partial link (ld -r) runs the ThinLTO code generator over the bitcode of ue_tint.cc and every Tint,
+# SPIRV-Tools and abseil object it needs, leaving only the six _UETint_* functions global (dawn-tint-0024); hidden
+# visibility; PGO with Build/ThirdPartySource/tint-pgo/Mac/tint.profdata (UE_TINT_PGO_PROFILE=<file> uses another one).
+# Output: lib/Mac/arm64/Release/libue_tint.a and include/ue_tint.h. The gate harness against the archive and the tint
+# executable of the same build stay in Saved/ue_tint:
+#   Saved/ue_tint/ue_tint_harness_static gate Saved/ue_tint/tint <list of Output.spv> <jobs> <out folder>
+# The library and the executables need different patches in src/: remove src/ between them.
+# The Mac profile has no checkout root (Win64's has tint.profdata.root): clang names a local function after its source
+# file's base name only, so the profile matches a checkout at any path, and builds from two paths are byte-identical.
+# A profile that no longer matches the sources is ignored per function with -Wprofile-instr-out-of-date; the build counts
+# the translation units that warn and fails above UE_TINT_PGO_MAX_OUT_OF_DATE (default 8; the checked-in profile, trained on
+# the tint executable, leaves 6: four SPIRV-Tools files and the two harnesses, 7 functions).
+# Training, after any change to the patches, Dawn or Xcode: "BuildForMac.sh library-train" builds the same tree's tint
+# instrumented (-fprofile-instr-generate), Saved/ue_tint/tint.instrumented. Run it as a server over ShaderFormatWGSL's
+# request lists of a full shader compile (one tint command line per line with RunTint's flags; both tiers, IR validation
+# asserts on and off, and WGSL validation; it writes the profile when it exits at the end of its input), then merge:
+#   LLVM_PROFILE_FILE=<dir>/tint-<list>.profraw tint.instrumented --server < <list>
+#   xcrun llvm-profdata merge -o Build/ThirdPartySource/tint-pgo/Mac/tint.profdata <dir>/*.profraw
 
 set -e
+MODE=${1:-tint}
+case ${MODE} in tint|library|library-train) ;; *) echo "usage: BuildForMac.sh [tint|library|library-train]"; exit 1;; esac
 
 TARGET=Tint
 VERSION=chromium-8059
@@ -19,12 +43,21 @@ ENGINE_ROOT=$(realpath "${0%/*}/../../../../../../../..")
 PATCHES=${ENGINE_ROOT}/Platforms/Wasm/Build/ThirdPartySource
 SRC=${LIB_ROOT}/src
 BIN=${LIB_ROOT}/bin/Mac/${ARCH}/Release
+# UE 5.9: ue_tint's build outputs (archive, harnesses, the same tree's tint: BuildCMakeLib deletes Intermediate), and the kit
+# folder of the archive
+UE_TINT_OUT=${LIB_ROOT}/Saved/ue_tint
+UE_TINT_LIB=${LIB_ROOT}/lib/Mac/${ARCH}/Release
+PROFILE=${UE_TINT_PGO_PROFILE-${PATCHES}/tint-pgo/Mac/tint.profdata}
+MAX_OUT_OF_DATE=${UE_TINT_PGO_MAX_OUT_OF_DATE:-8}
+# dawn-tint-0020 links mimalloc into the tint executable when this is set at configure time: not in this kit
+unset TINT_MIMALLOC_DIR
 
 # The Command Line Tools SDK can be broken on new macOS releases; build with the engine's Xcode toolchain and SDK
 export DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)}
 export CC="$(xcrun -f clang)" CXX="$(xcrun -f clang++)" SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 
-if [ ! -d "${SRC}/.git" ]; then
+# UE 5.9: src/ may also be a git worktree (.git is a file)
+if [ ! -e "${SRC}/.git" ]; then
 	git clone --depth 1 --branch chromium/8059 https://dawn.googlesource.com/dawn "${SRC}"
 fi
 if ! git -C "${SRC}" merge-base --is-ancestor ${DAWN_BASE} HEAD; then
@@ -34,6 +67,9 @@ PATCH_COUNT() { git -C "${SRC}" rev-list --count ${DAWN_BASE}..HEAD; }
 GIT_AM=(git -C "${SRC}" -c user.name=ue-build -c user.email=ue-build@localhost am)
 SPVT=${SRC}/third_party/spirv-tools/src
 SPVT_PATCH="opt: DefUseManager builds its user entries on first use"
+# UE 5.9: clang takes __DATE__ and __TIME__ from SOURCE_DATE_EPOCH, here the commit time of chromium/8059 itself (not HEAD:
+# git am stamps the patches with the time they were applied), so the same sources give the same bytes
+export SOURCE_DATE_EPOCH=$(git -C "${SRC}" log -1 --format=%ct ${DAWN_BASE})
 
 # Fetch the dependencies here rather than at configure (DAWN_FETCH_DEPENDENCIES=ON checks out the DEPS revision of any
 # dependency whose HEAD differs, which would revert the spirv-tools patch), then patch spirv-tools
@@ -42,14 +78,58 @@ if [ "$(git -C "${SPVT}" log -1 --format=%s)" != "${SPVT_PATCH}" ]; then
 	git -C "${SPVT}" -c user.name=ue-build -c user.email=ue-build@localhost am "${PATCHES}"/dawn-spirv-tools-0001-*.patch
 fi
 
-# BuildDawn.ps1's Configure flags, Tint only; TintBuild.cmake adds the prefix map and the tint output path
-CMAKE_ADDITIONAL_ARGUMENTS="-DCMAKE_PROJECT_INCLUDE=${LIB_ROOT}/BuildForUE/Mac/TintBuild.cmake -DUE_TINT_BIN=${BIN} -DUE_PREFIX_MAP=${SRC} -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DCMAKE_OSX_SYSROOT=${SDKROOT} -DCMAKE_C_COMPILER=${CC} -DCMAKE_CXX_COMPILER=${CXX} -DDAWN_FETCH_DEPENDENCIES=OFF -DDAWN_ENABLE_METAL=OFF -DDAWN_ENABLE_VULKAN=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF -DDAWN_ENABLE_NULL=ON -DTINT_BUILD_SPV_READER=ON -DTINT_BUILD_WGSL_WRITER=ON -DTINT_BUILD_CMD_TOOLS=ON -DDAWN_BUILD_SAMPLES=OFF -DTINT_BUILD_TESTS=OFF -DDAWN_BUILD_TESTS=OFF -DDAWN_BUILD_PROTOBUF=OFF"
+# BuildDawn.ps1's Configure flags, Tint only; TintBuild.cmake adds the prefix map, the tint output path and the PGO options.
+# UE 5.9: Dawn's static libraries go to Intermediate/lib: lib/ holds the kit's ue_tint libraries (Win64's and Mac's)
+CMAKE_ADDITIONAL_ARGUMENTS="-DCMAKE_PROJECT_INCLUDE=${LIB_ROOT}/BuildForUE/Mac/TintBuild.cmake -DUE_PREFIX_MAP=${SRC} -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DCMAKE_OSX_SYSROOT=${SDKROOT} -DCMAKE_C_COMPILER=${CC} -DCMAKE_CXX_COMPILER=${CXX} -DDAWN_FETCH_DEPENDENCIES=OFF -DDAWN_ENABLE_METAL=OFF -DDAWN_ENABLE_VULKAN=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF -DDAWN_ENABLE_NULL=ON -DTINT_BUILD_SPV_READER=ON -DTINT_BUILD_WGSL_WRITER=ON -DTINT_BUILD_CMD_TOOLS=ON -DDAWN_BUILD_SAMPLES=OFF -DTINT_BUILD_TESTS=OFF -DDAWN_BUILD_TESTS=OFF -DDAWN_BUILD_PROTOBUF=OFF"
 
+# build_tint <make target> <more CMake arguments>
 build_tint() {
 	[ "$(git -C "${SPVT}" log -1 --format=%s)" = "${SPVT_PATCH}" ] || { echo "${SPVT} lost dawn-spirv-tools-0001"; exit 1; }
-	bash "${ENGINE_ROOT}/Build/BatchFiles/RunUAT.sh" BuildCMakeLib -TargetPlatform=Mac -TargetArchitecture=${ARCH} -TargetLib=${TARGET} -TargetLibVersion=${VERSION} -TargetRootDir="${LIB_ROOT}" -TargetLibSourcePath="${SRC}" -TargetConfigs=Release -LibOutputPath=lib -BinOutputPath=bin -CMakeGenerator=Makefile -MakeTarget=tint_cmd_tint_cmd -CMakeAdditionalArguments="${CMAKE_ADDITIONAL_ARGUMENTS}" -SkipCreateChangelist
+	LOG=$(mktemp)
+	bash "${ENGINE_ROOT}/Build/BatchFiles/RunUAT.sh" BuildCMakeLib -TargetPlatform=Mac -TargetArchitecture=${ARCH} -TargetLib=${TARGET} -TargetLibVersion=${VERSION} -TargetRootDir="${LIB_ROOT}" -TargetLibSourcePath="${SRC}" -TargetConfigs=Release -LibOutputPath=Intermediate/lib -BinOutputPath=bin -CMakeGenerator=Makefile -MakeTarget=$1 -CMakeAdditionalArguments="${CMAKE_ADDITIONAL_ARGUMENTS} $2" -SkipCreateChangelist 2>&1 | tee "${LOG}"
+	[ "${PIPESTATUS[0]}" = 0 ] || exit 1
 	[ "$(git -C "${SPVT}" log -1 --format=%s)" = "${SPVT_PATCH}" ] || { echo "${SPVT} lost dawn-spirv-tools-0001"; exit 1; }
+	# clang, once per translation unit: "profile data may be out of date: of N functions, M have mismatched data that will
+	# be ignored"
+	OUT_OF_DATE_UNITS=$(grep -c "Wprofile-instr-out-of-date" "${LOG}" || true)
+	OUT_OF_DATE=$(grep "Wprofile-instr-out-of-date" "${LOG}" | sed -E 's/.* ([0-9]+) ha(s|ve) mismatched.*/\1/' | awk '{s+=$1} END {print s+0}')
+	rm -f "${LOG}"
 }
+
+if [ "${MODE}" != tint ]; then
+	# UE 5.9: ue_tint takes every dawn-tint patch, in name order (BuildDawn.ps1's Patch stage)
+	LIB_PATCHES=("${PATCHES}"/dawn-tint-*.patch)
+	if [ "$(PATCH_COUNT)" = "0" ]; then
+		"${GIT_AM[@]}" "${LIB_PATCHES[@]}"
+	fi
+	if [ "$(PATCH_COUNT)" != "${#LIB_PATCHES[@]}" ]; then
+		echo "${SRC} has $(PATCH_COUNT) commits over ${DAWN_BASE}; ue_tint needs exactly the ${#LIB_PATCHES[@]} dawn-tint patches (remove src/ to start over)"; exit 1
+	fi
+	LIB_ARGS="-DTINT_UE_LIBRARY=ON -DUE_TINT_BIN=${UE_TINT_OUT} -DCMAKE_C_VISIBILITY_PRESET=hidden -DCMAKE_CXX_VISIBILITY_PRESET=hidden -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON"
+	rm -rf "${UE_TINT_OUT}"
+	if [ "${MODE}" = library-train ]; then
+		build_tint tint_cmd_tint_cmd "${LIB_ARGS} -DUE_TINT_PGO_GENERATE=ON"
+		mv "${UE_TINT_OUT}/tint" "${UE_TINT_OUT}/tint.instrumented"
+		rm -rf "${LIB_ROOT}/Intermediate"
+		file "${UE_TINT_OUT}/tint.instrumented"
+		exit 0
+	fi
+	[ -f "${PROFILE}" ] || { echo "no profile ${PROFILE}"; exit 1; }
+	build_tint ue_tint_all "${LIB_ARGS} -DUE_TINT_PGO_PROFILE=$(realpath "${PROFILE}")"
+	echo "profile out of date: ${OUT_OF_DATE_UNITS} translation units (limit ${MAX_OUT_OF_DATE}), ${OUT_OF_DATE} functions"
+	[ "${OUT_OF_DATE_UNITS}" -le "${MAX_OUT_OF_DATE}" ] || { echo "${PROFILE} is out of date for ${OUT_OF_DATE_UNITS} translation units: train a new one"; exit 1; }
+	# Only the six C API functions are global
+	GLOBALS=$(nm -gU "${UE_TINT_OUT}/libue_tint.a" | grep -v -e "^$" -e ":$" || true)
+	[ "$(echo "${GLOBALS}" | grep -c " T _UETint_")" = 6 ] && [ "$(echo "${GLOBALS}" | wc -l | tr -d ' ')" = 6 ] || { echo "libue_tint.a has other global symbols than the six _UETint_*:"; echo "${GLOBALS}"; exit 1; }
+	mkdir -p "${UE_TINT_LIB}" "${LIB_ROOT}/include"
+	cp "${UE_TINT_OUT}/libue_tint.a" "${UE_TINT_LIB}/libue_tint.a"
+	cp "${SRC}/src/tint/ue/ue_tint.h" "${LIB_ROOT}/include/ue_tint.h"
+	# BuildCMakeLib deletes the build tree (Intermediate); the gate harness and the same tree's tint stay in Saved/ue_tint
+	rm -rf "${LIB_ROOT}/Intermediate"
+	cd "${ENGINE_ROOT}/Platforms/Wasm"
+	shasum "${UE_TINT_LIB#${PWD}/}/libue_tint.a" "${LIB_ROOT#${PWD}/}/include/ue_tint.h" | sed 's/  / */'
+	exit 0
+fi
 
 # tint: patches 1-2, 4-18
 if [ "$(PATCH_COUNT)" = "0" ]; then
@@ -58,15 +138,15 @@ fi
 if [ "$(PATCH_COUNT)" != "17" ]; then
 	echo "${SRC} has $(PATCH_COUNT) commits over ${DAWN_BASE}; tint needs exactly patches 0001-0002 and 0004-0018 (remove src/ to start over)"; exit 1
 fi
-build_tint
+build_tint tint_cmd_tint_cmd "-DUE_TINT_BIN=${BIN}"
 mv "${BIN}/tint" "${BIN}/tint.without-patch-3"
 
 # tint-sm5: + patch 3, which touches only the tint command's options and applies on top of 4-18 (the build writes tint again)
 "${GIT_AM[@]}" "${PATCHES}"/dawn-tint-0003-*.patch
-build_tint
+build_tint tint_cmd_tint_cmd "-DUE_TINT_BIN=${BIN}"
 mv "${BIN}/tint" "${BIN}/tint-sm5"
 mv "${BIN}/tint.without-patch-3" "${BIN}/tint"
 
 # Only the two executables are kept; Dawn's static libraries and the build tree are intermediates
-rm -rf "${LIB_ROOT}/lib" "${LIB_ROOT}/Intermediate"
+rm -rf "${LIB_ROOT}/Intermediate"
 file "${BIN}/tint" "${BIN}/tint-sm5"
