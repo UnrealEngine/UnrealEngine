@@ -41,7 +41,7 @@ public:
 
 	const FStaticShadowDepthMapData* Data;
 
-	virtual void InitRHI(FRHICommandListBase& RHICmdList);
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 };
 
 UCLASS(abstract, HideCategories=(Trigger,Activation,"Components|Activation",Physics), ShowCategories=(Mobility), MinimalAPI)

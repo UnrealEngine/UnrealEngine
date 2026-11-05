@@ -307,7 +307,7 @@ namespace UE::ReferenceChainSearch
 				}
 			}
 
-			virtual bool NeedsPropertyReferencer() const
+			virtual bool NeedsPropertyReferencer() const override
 			{
 				return bNeedsPropertyReferencer;
 			}
@@ -319,7 +319,7 @@ namespace UE::ReferenceChainSearch
 			{
 				return false;
 			}
-			virtual bool MarkWeakObjectReferenceForClearing(UObject** WeakReference, UObject* ReferenceOwner)
+			virtual bool MarkWeakObjectReferenceForClearing(UObject** WeakReference, UObject* ReferenceOwner) override
 			{
 				// To avoid false positives we need to implement this method just like GC does
 				// as these references will be treated as weak and should not be reported

@@ -34,7 +34,7 @@ namespace BuildPatchServices
 	public:
 		FDownloadConnectionCount(FDownloadConnectionCountConfig InConfiguration, IDownloadServiceStatistics* InDownloadStatistics);
 		virtual ~FDownloadConnectionCount();
-		virtual uint32 GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth);
+		virtual uint32 GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth) override;
 		void SetConnectionScaling(bool bEnableScaling) override;
 
 	private:

@@ -125,9 +125,9 @@ public:
 		: Socket(InSocket)
 	{
 	}
-	SOCKETS_API virtual bool Receive(uint8 *Results, int32 Size) const;
-	SOCKETS_API virtual bool Send(const uint8 *Buffer, int32 Size) const;
-	virtual uint32 GetMagic() const
+	SOCKETS_API virtual bool Receive(uint8 *Results, int32 Size) const override;
+	SOCKETS_API virtual bool Send(const uint8 *Buffer, int32 Size) const override;
+	virtual uint32 GetMagic() const override
 	{
 		return 0x9E2B83C1;
 	}
@@ -159,9 +159,9 @@ public:
 		check(SendChannel);
 		check(ReceiveChannel);
 	}
-	SOCKETS_API virtual bool Receive(uint8 *Results, int32 Size) const;
-	SOCKETS_API virtual bool Send(const uint8 *Buffer, int32 Size) const;
-	virtual uint32 GetMagic() const
+	SOCKETS_API virtual bool Receive(uint8 *Results, int32 Size) const override;
+	SOCKETS_API virtual bool Send(const uint8 *Buffer, int32 Size) const override;
+	virtual uint32 GetMagic() const override
 	{
 		return 0x9E2B83C2;
 	}

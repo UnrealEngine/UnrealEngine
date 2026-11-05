@@ -95,7 +95,7 @@ public:
 	/**
 	 * Release textures when device is lost/destroyed.
 	 */
-	virtual void ReleaseRHI();
+	virtual void ReleaseRHI() override;
 
 	// -----------
 

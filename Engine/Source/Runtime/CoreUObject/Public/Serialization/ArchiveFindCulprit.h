@@ -46,7 +46,7 @@ public:
 	 *
 	 * This is overridden for the specific Archive Types
 	 **/
-	virtual FString GetArchiveName() const { return TEXT("FArchiveFindCulprit"); }
+	virtual FString GetArchiveName() const override { return TEXT("FArchiveFindCulprit"); }
 
 protected:
 	UObject*			Find;
@@ -55,5 +55,5 @@ protected:
 	class TArray<const FProperty*>	Referencers;
 
 private:
-	COREUOBJECT_API FArchive& operator<<( class UObject*& Obj );
+	COREUOBJECT_API FArchive& operator<<( class UObject*& Obj ) override;
 };

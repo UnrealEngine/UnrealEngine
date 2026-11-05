@@ -115,7 +115,7 @@ namespace BuildPatchServices
 			return 0;
 		}
 
-		virtual void GetInstallResumeIds(TSet<FString>& ResumeIds, bool bIncludeLegacy) const
+		virtual void GetInstallResumeIds(TSet<FString>& ResumeIds, bool bIncludeLegacy) const override
 		{
 			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
 			{
@@ -130,7 +130,7 @@ namespace BuildPatchServices
 			}
 		}
 
-		virtual void GetInstallResumeIdsForFile(const FString& BuildFile, TSet<FString>& ResumeIds, bool bIncludeLegacy) const
+		virtual void GetInstallResumeIdsForFile(const FString& BuildFile, TSet<FString>& ResumeIds, bool bIncludeLegacy) const override
 		{
 			const FFileReference* LookupResult = NewFileLookup.Find(BuildFile);
 			if (LookupResult)
@@ -269,12 +269,12 @@ namespace BuildPatchServices
 			return false;
 		}
 
-		virtual int32 GetNumExpectedFiles() const
+		virtual int32 GetNumExpectedFiles() const override
 		{
 			return NewFileLookup.Num();
 		}
 
-		virtual void GetExpectedFiles(TSet<FString>& Filenames) const
+		virtual void GetExpectedFiles(TSet<FString>& Filenames) const override
 		{
 			Filenames.Reserve(Filenames.Num() + NewFileLookup.Num());
 			for (const TPair<FString, FFileReference>& NewFilePair : NewFileLookup)
@@ -399,7 +399,7 @@ namespace BuildPatchServices
 			return nullptr;
 		}
 
-		virtual const BuildPatchServices::FFileManifest* GetNewFileManifest(const FString& BuildFile) const
+		virtual const BuildPatchServices::FFileManifest* GetNewFileManifest(const FString& BuildFile) const override
 		{
 			FFileReference const* const LookupResult = NewFileLookup.Find(BuildFile);
 			if (LookupResult)
@@ -423,8 +423,8 @@ namespace BuildPatchServices
 			}
 			return TotalFileSize;
 		}
-		virtual uint64 GetTotalNewFileSize(const TArray<FString>& Filenames) const { return GetTotalNewFileSizeHelper(Filenames); }
-		virtual uint64 GetTotalNewFileSize(const TSet<FString>& Filenames) const { return GetTotalNewFileSizeHelper(Filenames); }
+		virtual uint64 GetTotalNewFileSize(const TArray<FString>& Filenames) const override { return GetTotalNewFileSizeHelper(Filenames); }
+		virtual uint64 GetTotalNewFileSize(const TSet<FString>& Filenames) const override { return GetTotalNewFileSizeHelper(Filenames); }
 
 		virtual void GetPreReqInfo(TArray<FPreReqInfo>& PreReqInfos) const override
 		{

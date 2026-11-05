@@ -8,12 +8,12 @@
 
 class FBandwidthDebugDelegatesModule : public IModuleInterface
 {
-	void StartupModule()
+	void StartupModule() override
 	{
 		ClientBandwidthDebugger = FModuleManager::Get().LoadModule("ClientBandwidthDebugVisualizer");
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		FModuleManager::Get().UnloadModule("ClientBandwidthDebugVisualizer", true);
 		ClientBandwidthDebugger = nullptr;

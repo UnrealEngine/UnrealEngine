@@ -522,7 +522,7 @@ public:
         ETypeSyntaxPrecedence OuterPrecedence,
         TArray<const CFlowType*>& VisitedFlowTypes,
         bool bLinkable,
-        ETypeStringFlag Flag) const
+        ETypeStringFlag Flag) const override
     {
         return _SuperType->AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable, Flag);
     }
@@ -595,7 +595,7 @@ public:
         ETypeSyntaxPrecedence OuterPrecedence,
         TArray<const CFlowType*>& VisitedFlowTypes,
         bool bLinkable,
-        ETypeStringFlag Flag) const
+        ETypeStringFlag Flag) const override
     {
         return _SuperType->AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable, Flag);
     }

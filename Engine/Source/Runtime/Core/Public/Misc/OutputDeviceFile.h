@@ -90,12 +90,12 @@ public:
 	CORE_API virtual void Serialize(void* InData, int64 Length) override;
 
 	/** Flush all buffers to disk */
-	CORE_API void Flush();
+	CORE_API void Flush() override;
 
 	//~ Begin FRunnable Interface.
-	CORE_API virtual bool Init();
-	CORE_API virtual uint32 Run();
-	CORE_API virtual void Stop();
+	CORE_API virtual bool Init() override;
+	CORE_API virtual uint32 Run() override;
+	CORE_API virtual void Stop() override;
 	virtual FSingleThreadRunnable* GetSingleThreadInterface() override { return this; }
 	//~ End FRunnable Interface
 

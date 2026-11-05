@@ -39,7 +39,7 @@ public:
 		return *this;
 	}
 
-	virtual FString GetArchiveName() const { return TEXT( "FBulkDataReader" ); }
+	virtual FString GetArchiveName() const override { return TEXT( "FBulkDataReader" ); }
 
 protected:
 	FByteBulkData& BulkData;

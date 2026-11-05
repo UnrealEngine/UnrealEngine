@@ -130,7 +130,7 @@ struct FGroupFilter : public IItemFilter
 		RootValidCount = RootFilter.IsEmpty() ? 1 : 0;
 	}
 
-	virtual bool Keep( FStatMessage const& Item )
+	virtual bool Keep( FStatMessage const& Item ) override
 	{
 		const FName MessageName = Item.NameAndInfo.GetRawName();
 

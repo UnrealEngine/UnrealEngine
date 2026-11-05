@@ -22,7 +22,7 @@ namespace Audio
 	class FAudioSynesthesiaCoreModule : public IAudioSynesthesiaCoreModule
 	{
 		public:
-			void StartupModule()
+			void StartupModule() override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Audio/AudioAnalysis"));
 				FModuleManager::Get().LoadModuleChecked(TEXT("SignalProcessing"));
@@ -40,7 +40,7 @@ namespace Audio
 				IModularFeatures::Get().RegisterModularFeature(FSynesthesiaSpectrumAnalysisFactory::GetModularFeatureName(), &SpectralAnalysisFactory);
 			}
 
-			void ShutdownModule()
+			void ShutdownModule() override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Audio/AudioAnalysis"));
 				// Unregister factories on shutdown

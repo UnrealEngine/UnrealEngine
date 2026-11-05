@@ -365,7 +365,7 @@ static FRenderingThread* GRenderingThread = nullptr;
 // not done in the CVar system as we don't access to render thread specifics there
 struct FConsoleRenderThreadPropagation : public IConsoleThreadPropagation
 {
-	virtual void OnCVarChange(int32& Dest, int32 NewValue)
+	virtual void OnCVarChange(int32& Dest, int32 NewValue) override
 	{
 		int32* DestPtr = &Dest;
 		ENQUEUE_RENDER_COMMAND(OnCVarChange1)(
@@ -375,7 +375,7 @@ struct FConsoleRenderThreadPropagation : public IConsoleThreadPropagation
 			});
 	}
 	
-	virtual void OnCVarChange(float& Dest, float NewValue)
+	virtual void OnCVarChange(float& Dest, float NewValue) override
 	{
 		float* DestPtr = &Dest;
 		ENQUEUE_RENDER_COMMAND(OnCVarChange2)(
@@ -385,7 +385,7 @@ struct FConsoleRenderThreadPropagation : public IConsoleThreadPropagation
 			});
 	}
 
-	virtual void OnCVarChange(bool& Dest, bool NewValue)
+	virtual void OnCVarChange(bool& Dest, bool NewValue) override
 	{
 		bool* DestPtr = &Dest;
 		ENQUEUE_RENDER_COMMAND(OnCVarChange2)(
@@ -395,7 +395,7 @@ struct FConsoleRenderThreadPropagation : public IConsoleThreadPropagation
 			});
 	}
 	
-	virtual void OnCVarChange(FString& Dest, const FString& NewValue)
+	virtual void OnCVarChange(FString& Dest, const FString& NewValue) override
 	{
 		FString* DestPtr = &Dest;
 		ENQUEUE_RENDER_COMMAND(OnCVarChange3)(
@@ -405,7 +405,7 @@ struct FConsoleRenderThreadPropagation : public IConsoleThreadPropagation
 			});
 	}
 
-	virtual void OnCVarChange(FName& Dest, const FName& NewValue)
+	virtual void OnCVarChange(FName& Dest, const FName& NewValue) override
 	{
 		FName* DestPtr = &Dest;
 		ENQUEUE_RENDER_COMMAND(OnCVarChange3)(

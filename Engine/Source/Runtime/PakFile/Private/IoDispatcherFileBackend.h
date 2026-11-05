@@ -154,7 +154,7 @@ public:
 	void CancelIoRequest(FIoRequestImpl* Request) override;
 	void UpdatePriorityForIoRequest(FIoRequestImpl* Request) override;
 	bool DoesChunkExist(const FIoChunkId& ChunkId) const override;
-	TIoStatusOr<uint64> GetSizeForChunk(const FIoChunkId& ChunkId) const;
+	TIoStatusOr<uint64> GetSizeForChunk(const FIoChunkId& ChunkId) const override;
 	FIoRequestImpl* GetCompletedIoRequests() override;
 	TIoStatusOr<FIoMappedRegion> OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) override;
 	const TCHAR* GetName() const override;

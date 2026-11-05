@@ -39,7 +39,7 @@ public:
 	 */
 	static INTERCHANGENODES_API UInterchangeTexture2DNode* Create(UInterchangeBaseNodeContainer* NodeContainer, const FString& TextureNodeUid, const FString& TextureNodeName);
 
-	virtual void PostInitProperties()
+	virtual void PostInitProperties() override
 	{
 		Super::PostInitProperties();
 		SourceBlocks.Initialize(Attributes.ToSharedRef(), UE::Interchange::FTexture2DNodeStaticData::GetBaseSourceBlocksKey().ToString());

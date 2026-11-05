@@ -91,7 +91,7 @@ public:
 		return IoStore.Get();
 	}
 
-	virtual void DestroyInstance(IOnDemandIoStore* Instance)
+	virtual void DestroyInstance(IOnDemandIoStore* Instance) override
 	{
 		IoStore.Reset();
 	}

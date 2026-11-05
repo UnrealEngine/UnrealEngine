@@ -285,7 +285,7 @@ public:
 		return MObject->GJKContactPoint(A, AToBTM, Thickness, Location, Normal, Penetration, FaceIndex);
 	}
 
-	virtual uint16 GetMaterialIndex(uint32 HintIndex) const
+	virtual uint16 GetMaterialIndex(uint32 HintIndex) const override
 	{
 		return MObject->GetMaterialIndex(HintIndex);
 	}

@@ -275,7 +275,7 @@ struct FExistingPackageReferences : public FGCObject
 		}
 	}
 
-	virtual FString GetReferencerName() const
+	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FExistingPackageReferences");
 	}
@@ -316,7 +316,7 @@ struct FNewPackageReferences : public FGCObject
 		}
 	}
 
-	virtual FString GetReferencerName() const
+	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FNewPackageReferences");
 	}
@@ -391,7 +391,7 @@ public:
 		return false;
 	}
 
-	FArchive& operator<<(UObject*& ObjRef)
+	FArchive& operator<<(UObject*& ObjRef) override
 	{
 		if (ObjRef && ObjRef != PotentialReferencer)
 		{

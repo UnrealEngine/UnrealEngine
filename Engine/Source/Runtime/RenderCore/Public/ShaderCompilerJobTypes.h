@@ -445,7 +445,7 @@ public:
 	virtual RENDERCORE_API FShaderCompilerInputHash GetInputHash() override;
 
 	RENDERCORE_API void SerializeOutput(FShaderCacheSerializeContext& Ctx, int32 CodeIndex);
-	virtual void SerializeOutput(FShaderCacheSerializeContext& Ctx)
+	virtual void SerializeOutput(FShaderCacheSerializeContext& Ctx) override
 	{
 		SerializeOutput(Ctx, 0);
 	}

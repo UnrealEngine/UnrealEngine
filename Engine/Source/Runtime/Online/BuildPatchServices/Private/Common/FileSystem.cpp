@@ -357,7 +357,7 @@ namespace BuildPatchServices
 		virtual bool SetReadOnly(const TCHAR* Filename, bool bIsReadOnly) const override;
 		virtual bool SetCompressed(const TCHAR* Filename, bool bIsCompressed) const override;
 		virtual bool SetExecutable(const TCHAR* Filename, bool bIsExecutable) const override;
-		virtual bool SetFileSize(const TCHAR* Filename, int64 FileSize) const;
+		virtual bool SetFileSize(const TCHAR* Filename, int64 FileSize) const override;
 		virtual TUniquePtr<FArchive> CreateFileReader(const TCHAR* Filename, EReadFlags ReadFlags = EReadFlags::None) const override;
 		virtual TUniquePtr<FArchive> CreateFileReaderEx(const TCHAR* Filename, EReadFlags ReadFlags, IFileHandle** OutHandle) const override;
 		virtual TUniquePtr<FArchive> CreateFileWriter(const TCHAR* Filename, EWriteFlags WriteFlags = EWriteFlags::None) const override;

@@ -2763,7 +2763,7 @@ public:
 	virtual bool GetShadowIndirectOnly() const { return false; }
 	
 	/** Returns whether this component is still being compiled or dependent on other objects being compiled. */
-	virtual bool IsCompiling() const { return false; }
+	virtual bool IsCompiling() const override { return false; }
 
 	ENGINE_API virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const;
 

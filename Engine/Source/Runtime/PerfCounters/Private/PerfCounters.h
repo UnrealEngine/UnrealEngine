@@ -51,13 +51,13 @@ public:
 	virtual bool StartMachineLoadTracking() override;
 	// If OvershootBuckets is empty, will use legacy load tracking values, which is raw frame time, not overshoot.
 	virtual bool StartMachineLoadTracking(double TickRate, const TArray<double>& FrameTimeHistogramBucketsMs) override;
-	virtual bool StopMachineLoadTracking();
-	virtual bool ReportUnplayableCondition(const FString& ConditionDescription);
+	virtual bool StopMachineLoadTracking() override;
+	virtual bool ReportUnplayableCondition(const FString& ConditionDescription) override;
 	//~ Begin IPerfCounters Interface end
 
 protected:
 	//~ Begin Exec Interface
-	virtual bool Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
+	virtual bool Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 	//~ End Exec Interface
 
 private:

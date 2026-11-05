@@ -313,7 +313,7 @@ public:
 	FDatasmithMaterialExpressionTextureImpl();
 
 	virtual const TCHAR* GetTexturePathName() const override { return *TexturePathName.Get(); }
-	virtual void SetTexturePathName( const TCHAR* InTexturePathName ) { TexturePathName = InTexturePathName; }
+	virtual void SetTexturePathName( const TCHAR* InTexturePathName ) override { TexturePathName = InTexturePathName; }
 
 	/**
 	 * Inputs
@@ -699,8 +699,8 @@ public:
 	virtual float GetOpacityMaskClipValue() const override { return OpacityMaskClipValue; }
 	virtual void SetOpacityMaskClipValue(float InClipValue) override { OpacityMaskClipValue = InClipValue; }
 
-	virtual int GetTranslucencyLightingMode() const { return TranslucencyLightingMode; }
-	virtual void SetTranslucencyLightingMode(int InMode) { TranslucencyLightingMode = InMode; }
+	virtual int GetTranslucencyLightingMode() const override { return TranslucencyLightingMode; }
+	virtual void SetTranslucencyLightingMode(int InMode) override { TranslucencyLightingMode = InMode; }
 
 	virtual int32 GetExpressionsCount() const override { return Expressions.View().Num(); }
 	UE_API virtual IDatasmithMaterialExpression* GetExpression( int32 Index ) override;

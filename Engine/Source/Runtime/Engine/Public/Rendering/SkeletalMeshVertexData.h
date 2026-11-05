@@ -65,7 +65,7 @@ public:
 	*
 	* @param NumVertices - The number of vertices to allocate the buffer for.
 	*/
-	virtual void ResizeBuffer(uint32 NumVertices)
+	virtual void ResizeBuffer(uint32 NumVertices) override
 	{
 		if ((uint32)ArrayType::Num() < NumVertices)
 		{
@@ -82,28 +82,28 @@ public:
 	/**
 	* @return stride of the vertex type stored in the resource data array
 	*/
-	virtual uint32 GetStride() const
+	virtual uint32 GetStride() const override
 	{
 		return sizeof(VertexDataType);
 	}
 	/**
 	* @return uint8 pointer to the resource data array
 	*/
-	virtual uint8* GetDataPointer()
+	virtual uint8* GetDataPointer() override
 	{
 		return (uint8*)&(*this)[0];
 	}
 	/**
 	* @return number of vertices stored in the resource data array
 	*/
-	virtual uint32 GetNumVertices()
+	virtual uint32 GetNumVertices() override
 	{
 		return ArrayType::Num();
 	}
 	/**
 	* @return resource array interface access
 	*/
-	virtual FResourceArrayInterface* GetResourceArray()
+	virtual FResourceArrayInterface* GetResourceArray() override
 	{
 		return this;
 	}
@@ -113,7 +113,7 @@ public:
 	* @param Ar - archive to serialize to
 	* @param B - data to serialize
 	*/
-	virtual void Serialize(FArchive& Ar)
+	virtual void Serialize(FArchive& Ar) override
 	{
 		ArrayType::BulkSerialize(Ar);
 	}

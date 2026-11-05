@@ -412,9 +412,9 @@ public:
 	RENDERCORE_API void BeginRelease_GameThread();
 
 	// FRenderResource interface.
-	RENDERCORE_API virtual void InitRHI(FRHICommandListBase& RHICmdList);
-	RENDERCORE_API virtual void ReleaseRHI();
-	RENDERCORE_API virtual FString GetFriendlyName() const;
+	RENDERCORE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	RENDERCORE_API virtual void ReleaseRHI() override;
+	RENDERCORE_API virtual FString GetFriendlyName() const override;
 };
 
 /** A vertex buffer resource */

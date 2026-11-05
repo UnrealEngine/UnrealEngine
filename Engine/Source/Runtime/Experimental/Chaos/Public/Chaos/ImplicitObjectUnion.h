@@ -99,9 +99,9 @@ class FImplicitObjectUnion : public FImplicitObject
 		return !!Flags.bIsLocked;
 	}
 	
-	CHAOS_API virtual Chaos::FImplicitObjectPtr CopyGeometry() const;
+	CHAOS_API virtual Chaos::FImplicitObjectPtr CopyGeometry() const override;
 	CHAOS_API virtual Chaos::FImplicitObjectPtr CopyGeometryWithScale(const FVec3& Scale) const override;
-	CHAOS_API virtual Chaos::FImplicitObjectPtr DeepCopyGeometry() const;
+	CHAOS_API virtual Chaos::FImplicitObjectPtr DeepCopyGeometry() const override;
 	CHAOS_API virtual Chaos::FImplicitObjectPtr DeepCopyGeometryWithScale(const FVec3& Scale) const override;
 	
 	virtual FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const override
@@ -138,7 +138,7 @@ class FImplicitObjectUnion : public FImplicitObject
 
 	virtual const FAABB3 BoundingBox() const override { return MLocalBoundingBox; }
 
-	virtual void AccumulateAllImplicitObjects(TArray<Pair<const FImplicitObject*, FRigidTransform3>>& Out, const FRigidTransform3& ParentTM) const
+	virtual void AccumulateAllImplicitObjects(TArray<Pair<const FImplicitObject*, FRigidTransform3>>& Out, const FRigidTransform3& ParentTM) const override
 	{
 		for (const Chaos::FImplicitObjectPtr& Object : GetObjects())
 		{
@@ -146,7 +146,7 @@ class FImplicitObjectUnion : public FImplicitObject
 		}
 	}
 
-	CHAOS_API virtual void FindAllIntersectingObjects(TArray < Pair<const FImplicitObject*, FRigidTransform3>>& Out, const FAABB3& LocalBounds) const;
+	CHAOS_API virtual void FindAllIntersectingObjects(TArray < Pair<const FImplicitObject*, FRigidTransform3>>& Out, const FAABB3& LocalBounds) const override;
 	
 	virtual void CacheAllImplicitObjects() { RebuildBVH(); }
 
@@ -193,7 +193,7 @@ class FImplicitObjectUnion : public FImplicitObject
 
 	CHAOS_API virtual void Serialize(FChaosArchive& Ar) override;
 
-	virtual bool IsValidGeometry() const
+	virtual bool IsValidGeometry() const override
 	{
 		bool bValid = FImplicitObject::IsValidGeometry();
 		bValid = bValid && GetObjects().Num();

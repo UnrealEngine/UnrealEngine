@@ -29,19 +29,19 @@ public:
 	}
 
 	/** Add info/warning message. */
-	virtual void AddInfoMessge(const FText& InInfo)
+	virtual void AddInfoMessge(const FText& InInfo) override
 	{
 		ResultInfo.InfoMessages.Add(InInfo);
 	}
 
 	/** Add error message. */
-	virtual void AddErrorMessge(const FText& InError)
+	virtual void AddErrorMessge(const FText& InError) override
 	{
 		ResultInfo.ErrorMessages.Add(InError);
 	}
 
 	/** Add tag. */
-	virtual void AddTag(const FString& InTag)
+	virtual void AddTag(const FString& InTag) override
 	{
 		ResultInfo.Tags.Add(InTag);
 	}

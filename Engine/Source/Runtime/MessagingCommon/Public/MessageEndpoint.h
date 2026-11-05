@@ -515,7 +515,7 @@ public:
 		return RecipientThread;
 	}
 
-	virtual void NotifyRegistration(const FMessageAddress& InAddress, EMessageBusNotification InNotification)
+	virtual void NotifyRegistration(const FMessageAddress& InAddress, EMessageBusNotification InNotification) override
 	{
 		if (!Enabled)
 		{

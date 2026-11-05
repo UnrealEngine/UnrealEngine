@@ -38,7 +38,7 @@ namespace FPackageLocalizationUtilInternal
 			}
 		}
 
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
 			FString CultureAbsoluteDirectory(FilenameOrDirectory);
 			int CultureSlashIndex = -1;

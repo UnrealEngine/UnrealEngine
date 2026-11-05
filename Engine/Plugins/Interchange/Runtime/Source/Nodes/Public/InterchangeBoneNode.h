@@ -44,7 +44,7 @@ public:
 	UE_API UInterchangeBoneNode();
 
 	/** It rebuild the TMapAttributeHlpers' caches. Note: this should likely be done in a more robust way.*/
-	virtual void RebuildMapCaches()
+	virtual void RebuildMapCaches() override
 	{
 		Super::RebuildMapCaches();
 		MeshToGlobalBindPoseReferences.RebuildCache();

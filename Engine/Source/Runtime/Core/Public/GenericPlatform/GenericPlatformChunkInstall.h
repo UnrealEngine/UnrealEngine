@@ -386,7 +386,7 @@ class FGenericPlatformChunkInstall : public IPlatformChunkInstall
 public:
 	CORE_API virtual void AsyncInit( TFunction<void(bool/*bSuccess*/)> OnInitComplete ) override;
 
-	virtual bool IsAvailable() const
+	virtual bool IsAvailable() const override
 	{
 		return true;
 	}
@@ -396,7 +396,7 @@ public:
 		return GetChunkLocation(PakchunkIndex);
 	}
 
-	virtual bool PrioritizePakchunk(int32 PakchunkIndex, EChunkPriority::Type Priority)
+	virtual bool PrioritizePakchunk(int32 PakchunkIndex, EChunkPriority::Type Priority) override
 	{
 		return PrioritizeChunk(PakchunkIndex, Priority);
 	}
@@ -536,7 +536,7 @@ public:
 		return false; 
 	}
 
-	virtual bool SetAutoPakMountingEnabled( bool bEnabled ) 
+	virtual bool SetAutoPakMountingEnabled( bool bEnabled ) override 
 	{ 
 		return false; 
 	}
@@ -551,7 +551,7 @@ public:
 		return false; 
 	}
 
-	virtual bool IsNamedChunkForCurrentLocale( const FName NamedChunk ) const 
+	virtual bool IsNamedChunkForCurrentLocale( const FName NamedChunk ) const override 
 	{ 
 		return true; 
 	}

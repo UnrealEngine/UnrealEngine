@@ -408,7 +408,7 @@ void FSandboxPlatformFile::FindFiles( TArray<FString>& Result, const TCHAR* InFi
 			, bDirectories( bInDirectories )
 		{
 		}
-		virtual bool Visit( const TCHAR* FilenameOrDirectory, bool bIsDirectory )
+		virtual bool Visit( const TCHAR* FilenameOrDirectory, bool bIsDirectory ) override
 		{
 			if( ( bIsDirectory && bDirectories ) ||
 				( !bIsDirectory && bFiles && FString( FilenameOrDirectory ).MatchesWildcard( WildCard ) ) )

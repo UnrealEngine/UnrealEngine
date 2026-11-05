@@ -6434,7 +6434,7 @@ public:
 	{
 		return Max;
 	}
-	void CountBytes( SIZE_T InNum, SIZE_T InMax )
+	void CountBytes( SIZE_T InNum, SIZE_T InMax ) override
 	{
 		Num += InNum;
 		Max += InMax;

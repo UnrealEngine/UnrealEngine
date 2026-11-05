@@ -151,7 +151,7 @@ private:
 	// FReferenceCollector:
 	virtual bool IsIgnoringArchetypeRef() const override { return false; }
 	virtual bool IsIgnoringTransient() const override { return false; }
-	virtual void HandleObjectReference(UObject*& InObject, const UObject* InReferencingObject, const FProperty* InReferencingProperty)
+	virtual void HandleObjectReference(UObject*& InObject, const UObject* InReferencingObject, const FProperty* InReferencingProperty) override
 	{
 		if (InObject != nullptr && 
 			Targets.Contains(InObject) )

@@ -1082,12 +1082,12 @@ private:
 		}
 	}
 
-	virtual bool Init()
+	virtual bool Init() override
 	{
 		return true;
 	}
 
-	virtual uint32 Run()
+	virtual uint32 Run() override
 	{
 		FMemory::SetupTLSCachesOnCurrentThread();
 
@@ -1116,7 +1116,7 @@ private:
 		return 0;
 	}
 
-	virtual void Stop()
+	virtual void Stop() override
 	{
 		bStopRequested = true;
 		DispatcherEvent->Trigger();

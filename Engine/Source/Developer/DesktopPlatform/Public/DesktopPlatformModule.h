@@ -12,8 +12,8 @@ class IDesktopPlatform;
 class FDesktopPlatformModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	static IDesktopPlatform* Get()
 	{

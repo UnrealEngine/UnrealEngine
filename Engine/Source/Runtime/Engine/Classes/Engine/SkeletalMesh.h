@@ -798,7 +798,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintSetter)
-	void SetSkeleton(USkeleton* InSkeleton)
+	void SetSkeleton(USkeleton* InSkeleton) override
 	{
 		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::Skeleton);
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2659,7 +2659,7 @@ public:
 	ENGINE_API virtual bool DoesMipDataExist(const int32 MipIndex) const override;
 	ENGINE_API virtual bool StreamOut(int32 NewMipCount) override;
 	ENGINE_API virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) override;
-	ENGINE_API virtual bool HasPendingRenderResourceInitialization() const;
+	ENGINE_API virtual bool HasPendingRenderResourceInitialization() const override;
 	virtual EStreamableRenderAssetType GetRenderAssetType() const final override { return EStreamableRenderAssetType::SkeletalMesh; }
 	//~ End UStreamableRenderAsset Interface.
 

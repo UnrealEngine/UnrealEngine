@@ -391,7 +391,7 @@ public:
 	 *
 	 * @return True if initialization was successful, false otherwise
 	 */
-	UE_API virtual bool Init();
+	UE_API virtual bool Init() override;
 
 	/**
 	 * This is where all per object thread work is done. This is only called
@@ -399,23 +399,23 @@ public:
 	 *
 	 * @return The exit code of the runnable object
 	 */
-	UE_API virtual uint32 Run();
+	UE_API virtual uint32 Run() override;
 
 	/**
 	 * This is called if a thread is requested to terminate early
 	 */
-	UE_API virtual void Stop();
+	UE_API virtual void Stop() override;
 
 	/**
 	 * Called in the context of the aggregating thread to perform any cleanup.
 	 */
-	UE_API virtual void Exit();
+	UE_API virtual void Exit() override;
 
 	/**
 	 *  FSingleThreadRunnable accessor for ticking this FRunnable when multi-threading is disabled. 
 	 *  @return FSingleThreadRunnable Interface for this FRunnable object.
 	 */
-	virtual class FSingleThreadRunnable* GetSingleThreadInterface() { return this; }
+	virtual class FSingleThreadRunnable* GetSingleThreadInterface() override { return this; }
 
 	/**
 	 * Add online async tasks that need processing onto the incoming queue
@@ -497,7 +497,7 @@ public:
 	/**
 	 * Tick() is called by both multithreaded and single threaded runnable
 	 */
-	UE_API virtual void Tick();
+	UE_API virtual void Tick() override;
 
 };
 

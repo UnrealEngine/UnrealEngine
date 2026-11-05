@@ -222,7 +222,7 @@ public:
 	// interface IConsoleVariable -----------------------------------
 
 #if UE_WITH_CVAR_HELP_TEXT
-	virtual const TCHAR* GetHelp() const
+	virtual const TCHAR* GetHelp() const override
 	{
 		return *Help;
 	}
@@ -245,23 +245,23 @@ public:
 	}
 #endif
 
-	virtual EConsoleVariableFlags GetFlags() const
+	virtual EConsoleVariableFlags GetFlags() const override
 	{
 		return Flags;
 	}
 	
-	virtual void SetFlags(const EConsoleVariableFlags Value)
+	virtual void SetFlags(const EConsoleVariableFlags Value) override
 	{
 		Flags = Value;
 		ApplyPreviewIfScalability();
 	}
 
-	virtual class IConsoleVariable* AsVariable()
+	virtual class IConsoleVariable* AsVariable() override
 	{
 		return this;
 	}
 	
-	virtual void LogHistory(FOutputDevice& Ar)
+	virtual void LogHistory(FOutputDevice& Ar) override
 	{
 	
 	}
@@ -280,7 +280,7 @@ public:
 	}
 
 	/** Returns a multicast delegate with which to register. Called when this CVar changes. */
-	virtual FConsoleVariableMulticastDelegate& OnChangedDelegate()
+	virtual FConsoleVariableMulticastDelegate& OnChangedDelegate() override
 	{
 		return OnChangedCallback;
 	}
@@ -439,12 +439,12 @@ public:
 	// interface IConsoleVariable -----------------------------------
 
 #if UE_WITH_CVAR_HELP_TEXT
-	virtual const TCHAR* GetHelp() const
+	virtual const TCHAR* GetHelp() const override
 	{
 		return *Help;
 	}
 
-	virtual void SetHelp(const TCHAR* InValue)
+	virtual void SetHelp(const TCHAR* InValue) override
 	{
 		check(InValue);
 		check(*InValue != 0);
@@ -453,18 +453,18 @@ public:
 	}
 #endif
 
-	virtual EConsoleVariableFlags GetFlags() const
+	virtual EConsoleVariableFlags GetFlags() const override
 	{
 		return Flags;
 	}
 
-	virtual void SetFlags(const EConsoleVariableFlags Value)
+	virtual void SetFlags(const EConsoleVariableFlags Value) override
 	{
 		Flags = Value;
 		ApplyPreviewIfScalability();
 	}
 
-	virtual struct IConsoleCommand* AsCommand()
+	virtual struct IConsoleCommand* AsCommand() override
 	{
 		return this;
 	}
@@ -1257,7 +1257,7 @@ protected:
 		return 0;
 	}
 
-	void LogHistory(FOutputDevice& Ar)
+	void LogHistory(FOutputDevice& Ar) override
 	{
 		if (PriorityHistory != nullptr)
 		{
@@ -1452,7 +1452,7 @@ public:
 
 	// interface IConsoleVariable ----------------------------------- 
 
-	virtual void Release()
+	virtual void Release() override
 	{
 		delete this; 
 	}
@@ -1488,7 +1488,7 @@ public:
 	virtual class TConsoleVariableData<FString>* AsVariableString() override { return nullptr; }
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
-	virtual IConsoleObject* GetParentObject() const
+	virtual IConsoleObject* GetParentObject() const override
 	{
 		return ParentVariable;
 	}
@@ -1516,12 +1516,12 @@ private: // ----------------------------------------------------
 		return This->Data.GetReferenceOnAnyThread();
 	}
 	
-	virtual void SetInternal(const T& TypedValue, EConsoleVariableFlags SetBy)
+	virtual void SetInternal(const T& TypedValue, EConsoleVariableFlags SetBy) override
 	{
 		Data.ShadowedValue[0] = TypedValue;
 	}
 
-	virtual void OnChanged(EConsoleVariableFlags SetBy, bool bForce=false)
+	virtual void OnChanged(EConsoleVariableFlags SetBy, bool bForce=false) override
 	{
 		// propagate from main thread to render thread
 		OnCVarChange(Data.ShadowedValue[1], Data.ShadowedValue[0], Flags, SetBy);
@@ -1885,7 +1885,7 @@ public:
 
 	// interface IConsoleVariable -----------------------------------
 
-	virtual void Release()
+	virtual void Release() override
 	{
 		delete this; 
 	}
@@ -1928,12 +1928,12 @@ private: // ----------------------------------------------------
 		return (Index == 0) ? MainValue : RefValue;
 	}
 	
-	virtual void SetInternal(const T& TypedValue, EConsoleVariableFlags SetBy)
+	virtual void SetInternal(const T& TypedValue, EConsoleVariableFlags SetBy) override
 	{
 		MainValue = TypedValue;
 	}
 
-	void OnChanged(EConsoleVariableFlags SetBy, bool bForce=false)
+	void OnChanged(EConsoleVariableFlags SetBy, bool bForce=false) override
 	{
 		// propagate from main thread to render thread or to reference
 		OnCVarChange(RefValue, MainValue, Flags, SetBy);
@@ -1974,7 +1974,7 @@ public:
 
 	// interface IConsoleVariable -----------------------------------
 
-	virtual void Release()
+	virtual void Release() override
 	{
 		delete this;
 	}
@@ -1986,25 +1986,25 @@ public:
 			OnChanged(Context.Flags);
 		}
 	}
-	virtual bool GetBool() const
+	virtual bool GetBool() const override
 	{
 		bool Result = false;
 		TTypeFromString<bool>::FromString(Result, *MainValue);
 		return Result;
 	}
-	virtual int32 GetInt() const
+	virtual int32 GetInt() const override
 	{
 		int32 Result = 0;
 		TTypeFromString<int32>::FromString(Result, *MainValue);
 		return Result;
 	}
-	virtual float GetFloat() const
+	virtual float GetFloat() const override
 	{
 		float Result = 0.0f;
 		UE::ConsoleManager::Private::GetValueFromString<float>(Result, *MainValue);
 		return Result;
 	}
-	virtual FString GetString() const
+	virtual FString GetString() const override
 	{
 		return MainValue;
 	}
@@ -2027,12 +2027,12 @@ private: // ----------------------------------------------------
 		return (Index == 0) ? MainValue : RefValue;
 	}
 
-	virtual void SetInternal(const FString& TypedValue, EConsoleVariableFlags SetBy)
+	virtual void SetInternal(const FString& TypedValue, EConsoleVariableFlags SetBy) override
 	{
 		MainValue = TypedValue;
 	}
 	
-	void OnChanged(EConsoleVariableFlags SetBy, bool bForce=false)
+	void OnChanged(EConsoleVariableFlags SetBy, bool bForce=false) override
 	{
 		// propagate from main thread to render thread or to reference
 		OnCVarChange(RefValue, MainValue, Flags, SetBy);
@@ -2054,7 +2054,7 @@ public:
 
 	// interface IConsoleVariable -----------------------------------
 
-	virtual void Release()
+	virtual void Release() override
 	{
 		delete this;
 	}
@@ -2072,22 +2072,22 @@ public:
 			OnChanged(Context.Flags);
 		}
 	}
-	virtual bool GetBool() const
+	virtual bool GetBool() const override
 	{
 		ensureMsgf(false, TEXT("Getting the bool value of a FName based CVar is not supported"));
 		return false;
 	}
-	virtual int32 GetInt() const
+	virtual int32 GetInt() const override
 	{
 		ensureMsgf(false, TEXT("Getting the integer value of a FName based CVar is not supported"));
 		return 0;
 	}
-	virtual float GetFloat() const
+	virtual float GetFloat() const override
 	{
 		ensureMsgf(false, TEXT("Getting the float value of a FName based CVar is not supported"));
 		return 0.0f;
 	}
-	virtual FString GetString() const
+	virtual FString GetString() const override
 	{
 		return MainValue.ToString();
 	}
@@ -2115,7 +2115,7 @@ private: // ----------------------------------------------------
 		MainValue = FName(TypedValue);
 	}
 	
-	void OnChanged(EConsoleVariableFlags SetBy, bool bForce=false)
+	void OnChanged(EConsoleVariableFlags SetBy, bool bForce=false) override
 	{
 		// propagate from main thread to render thread or to reference
 		OnCVarChange(RefValue, MainValue, Flags, SetBy);
@@ -2134,7 +2134,7 @@ public:
 
 	// interface IConsoleVariable -----------------------------------
 
-	virtual void Release()
+	virtual void Release() override
 	{
 		delete this; 
 	} 
@@ -2152,11 +2152,11 @@ public:
 			OnChanged(Context.Flags, false);
 		}
 	}
-	virtual bool GetBool() const
+	virtual bool GetBool() const override
 	{
 		return GetInt() != 0;
 	}
-	virtual int32 GetInt() const
+	virtual int32 GetInt() const override
 	{
 		// we apply the bitmask on game thread (showflags) so we don't have to do any special thread handling
 		check(IsInGameThread());
@@ -2172,11 +2172,11 @@ public:
 
 		return Force1 ? 1 : 0;
 	}
-	virtual float GetFloat() const
+	virtual float GetFloat() const override
 	{
 		return (float)GetInt();
 	}
-	virtual FString GetString() const
+	virtual FString GetString() const override
 	{
 		return FString::Printf(TEXT("%d"), GetInt());
 	}
@@ -2187,7 +2187,7 @@ private: // ----------------------------------------------------
 	uint8* Force1MaskPtr;
 	uint32 BitNumber;
 	
-	virtual void SetInternal(const int& TypedValue, EConsoleVariableFlags SetBy)
+	virtual void SetInternal(const int& TypedValue, EConsoleVariableFlags SetBy) override
 	{
 		FMath::SetBoolInBitField(Force0MaskPtr, BitNumber, TypedValue == 0);
 		FMath::SetBoolInBitField(Force1MaskPtr, BitNumber, TypedValue == 1);
@@ -5384,7 +5384,7 @@ public:
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 
-	virtual TSharedPtr<IConsoleVariable> GetPlatformValueVariable(FName PlatformName, const FString& DeviceProfileName = FString())
+	virtual TSharedPtr<IConsoleVariable> GetPlatformValueVariable(FName PlatformName, const FString& DeviceProfileName = FString()) override
 	{
 		if (BindForUsage())
 		{
@@ -5402,7 +5402,7 @@ public:
 		return false;
 	}
 
-	virtual void ClearPlatformVariables(FName PlatformName = NAME_None)
+	virtual void ClearPlatformVariables(FName PlatformName = NAME_None) override
 	{
 		if (Bind())
 		{
@@ -5475,7 +5475,7 @@ public:
 		}
 	}
 
-	virtual FText GetDetailedHelp() const
+	virtual FText GetDetailedHelp() const override
 	{
 		if (Bind())
 		{

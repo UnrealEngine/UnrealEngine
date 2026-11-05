@@ -385,7 +385,7 @@ class FQueuedLowLevelThreadPool final : public FQueuedThreadPool
 	{
 		LowLevelTasks::FTask Task;
 
-		virtual bool Retract()
+		virtual bool Retract() override
 		{
 			return Task.TryCancel();
 		}

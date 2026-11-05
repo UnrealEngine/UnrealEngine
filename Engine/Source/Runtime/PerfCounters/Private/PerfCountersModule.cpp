@@ -34,7 +34,7 @@ public:
 		return false;
 	}
 
-	IPerfCounters* GetPerformanceCounters() const
+	IPerfCounters* GetPerformanceCounters() const override
 	{
 		return PerfCountersSingleton.Get();
 	}

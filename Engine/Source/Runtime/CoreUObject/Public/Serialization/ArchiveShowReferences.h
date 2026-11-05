@@ -25,7 +25,7 @@ class FArchiveShowReferences : public FArchiveUObject
 	 *
 	 * @param	Obj		a pointer to the object that was encountered
 	 */
-	FArchive& operator<<( UObject*& Obj );
+	FArchive& operator<<( UObject*& Obj ) override;
 
 	/** the object to display references to */
 	UObject* SourceObject;
@@ -65,5 +65,5 @@ public:
 	 *
 	 * This is overridden for the specific Archive Types
 	 **/
-	virtual FString GetArchiveName() const { return TEXT("FArchiveShowReferences"); }
+	virtual FString GetArchiveName() const override { return TEXT("FArchiveShowReferences"); }
 };

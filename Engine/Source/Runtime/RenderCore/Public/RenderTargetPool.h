@@ -142,7 +142,7 @@ public:
 	 */
 	RENDERCORE_API void TickPoolElements();
 	/** Free renderer resources */
-	RENDERCORE_API void ReleaseRHI();
+	RENDERCORE_API void ReleaseRHI() override;
 
 	/** Allows to remove a resource so it cannot be shared and gets released immediately instead a/some frame[s] later. */
 	RENDERCORE_API void FreeUnusedResource(TRefCountPtr<IPooledRenderTarget>& In);

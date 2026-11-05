@@ -303,12 +303,12 @@ public:
 	}
 
 	// INetworkMessagingExtension interface
-	virtual FName GetName() const
+	virtual FName GetName() const override
 	{
 		return UdpMessagingName;
 	}
 
-	virtual bool IsSupportEnabled() const
+	virtual bool IsSupportEnabled() const override
 	{
 #if  !IS_PROGRAM && UE_BUILD_SHIPPING && !(defined(ALLOW_UDP_MESSAGING_SHIPPING) && ALLOW_UDP_MESSAGING_SHIPPING)
 		return false;
@@ -337,7 +337,7 @@ public:
 #endif
 	}
 
-	virtual void RestartServices()
+	virtual void RestartServices() override
 	{
 		const UUdpMessagingSettings& Settings = *GetDefault<UUdpMessagingSettings>();
 
@@ -362,7 +362,7 @@ public:
 #endif
 	}
 
-	virtual void ShutdownServices()
+	virtual void ShutdownServices() override
 	{
 		ShutdownBridge();
 #if PLATFORM_DESKTOP

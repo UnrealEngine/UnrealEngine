@@ -96,7 +96,7 @@ class SDrawerOverlay : public SCompoundWidget
 		return true;
 	}
 
-	virtual FVector2D ComputeDesiredSize(float) const
+	virtual FVector2D ComputeDesiredSize(float) const override
 	{
 		return UE::Slate::FDeprecateVector2DResult(1.0f, TargetHeight + ShadowOffset.Y);
 	}

@@ -985,7 +985,7 @@ public:
 	 * @param Object object that has been destroyed
 	 * @param Index	index of object that is being deleted
 	 */
-	virtual void NotifyUObjectDeleted(const UObjectBase *Object, int32 Index)
+	virtual void NotifyUObjectDeleted(const UObjectBase *Object, int32 Index) override
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (!bAutoRemove)
@@ -1031,7 +1031,7 @@ public:
 	 * @param Object object that has been destroyed
 	 * @param Index	index of object that is being deleted
 	 */
-	virtual void NotifyUObjectDeleted(const UObjectBase *Object, int32 Index)
+	virtual void NotifyUObjectDeleted(const UObjectBase *Object, int32 Index) override
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (!bAutoRemove)
@@ -1345,7 +1345,7 @@ public:
 	 * @param Object object that has been destroyed
 	 * @param Index	index of object that is being deleted
 	 */
-	virtual void NotifyUObjectDeleted(const UObjectBase *Object, int32 Index)
+	virtual void NotifyUObjectDeleted(const UObjectBase *Object, int32 Index) override
 	{
 		RemoveAnnotation(Index);
 	}

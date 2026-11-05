@@ -1280,7 +1280,7 @@ public:
 		check(!PrecompileTask.IsValid());
 	}
 
-	virtual bool IsCompute() const = 0;
+	virtual bool IsCompute() const override = 0;
 
 	FGraphEventRef CompletionEvent;
 	TUniquePtr<FPSOPrecacheAsyncTask> PrecompileTask;
@@ -1355,7 +1355,7 @@ public:
 #endif // STATS
 	}
 
-	virtual bool IsCompute() const
+	virtual bool IsCompute() const override
 	{
 		return true;
 	}
@@ -1409,7 +1409,7 @@ public:
 		WorkGraphShader->Release();
 	}
 
-	virtual bool IsCompute() const
+	virtual bool IsCompute() const override
 	{
 		return true;
 	}
@@ -1485,7 +1485,7 @@ public:
 	#endif // STATS
 	}
 
-	virtual bool IsCompute() const
+	virtual bool IsCompute() const override
 	{
 		return false;
 	}
@@ -1567,7 +1567,7 @@ public:
 		}
 	}
 
-	virtual bool IsCompute() const
+	virtual bool IsCompute() const override
 	{
 		return false;
 	}

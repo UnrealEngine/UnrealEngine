@@ -170,7 +170,7 @@ namespace Chaos
 			Targets[ConstraintIndex] = Position;
 		}
 
-		void UpdatePositionBasedState(const FReal Dt) {}
+		void UpdatePositionBasedState(const FReal Dt) override {}
 
 		//
 		// FConstraintContainer Implementation

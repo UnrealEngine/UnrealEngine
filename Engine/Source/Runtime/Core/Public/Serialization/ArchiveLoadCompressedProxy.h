@@ -31,18 +31,18 @@ public:
 	 * @param	Data	Pointer to serialize to
 	 * @param	Count	Number of bytes to read
 	 */
-	CORE_API virtual void Serialize( void* Data, int64 Count );
+	CORE_API virtual void Serialize( void* Data, int64 Count ) override;
 
 	/**
 	 * Seeks to the passed in position in the stream. This archive only supports forward seeking
 	 * and implements it by serializing data till it reaches the position.
 	 */
-	CORE_API virtual void Seek( int64 InPos );
+	CORE_API virtual void Seek( int64 InPos ) override;
 
 	/**
 	 * @return current position in uncompressed stream in bytes.
 	 */
-	CORE_API virtual int64 Tell();
+	CORE_API virtual int64 Tell() override;
 
 private:
 	/**

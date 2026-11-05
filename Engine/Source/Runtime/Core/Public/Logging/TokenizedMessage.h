@@ -297,7 +297,7 @@ public:
 		return EMessageToken::DynamicText;
 	}
 
-	virtual const FText& ToText() const
+	virtual const FText& ToText() const override
 	{
 		return Message.Get();
 	}

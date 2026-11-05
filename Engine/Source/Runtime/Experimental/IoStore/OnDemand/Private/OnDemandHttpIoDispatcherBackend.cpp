@@ -119,7 +119,7 @@ public:
 	virtual bool							DoesChunkExist(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange) const override; 
 	virtual TIoStatusOr<uint64> 			GetSizeForChunk(const FIoChunkId& ChunkId) const override;
 	virtual TIoStatusOr<FIoMappedRegion>	OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) override { return FIoStatus(EIoErrorCode::NotFound); }
-	virtual const TCHAR*					GetName() const { return TEXT("HttpIoDispatcherBackend"); }
+	virtual const TCHAR*					GetName() const override { return TEXT("HttpIoDispatcherBackend"); }
 
 private:
 	void									CompleteRequest(FResolvedRequest& ResolvedRequst, FIoHttpResponse&& HttpResponse);

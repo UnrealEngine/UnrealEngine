@@ -514,7 +514,7 @@ public:
 		ensureMsgf(Func2, TEXT("Created a sim callback object with an unbound function. This command will not be executed."));
 	}
 
-	virtual void FreeOutputData_External(FSimCallbackOutput* Output)
+	virtual void FreeOutputData_External(FSimCallbackOutput* Output) override
 	{
 		//data management handled by command passed in (data should be copied by value as commands run async and memory lifetime is hard to predict)
 		check(false);
@@ -543,14 +543,14 @@ public:
 
 private:
 
-	virtual FSimCallbackInput* AllocateInputData_External()
+	virtual FSimCallbackInput* AllocateInputData_External() override
 	{
 		//data management handled by command passed in (data should be copied by value as commands run async and memory lifetime is hard to predict)
 		check(false);
 		return nullptr;
 	}
 
-	virtual void FreeInputData_Internal(FSimCallbackInput* Input)
+	virtual void FreeInputData_Internal(FSimCallbackInput* Input) override
 	{
 		//data management handled by command passed in (data should be copied by value as commands run async and memory lifetime is hard to predict)
 		check(false);

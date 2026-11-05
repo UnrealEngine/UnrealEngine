@@ -218,7 +218,7 @@ public:
 	}
 
 
-	const FIoStoreTocResourceView& GetTocResource() const
+	const FIoStoreTocResourceView& GetTocResource() const override
 	{
 		return Toc;
 	}
@@ -248,7 +248,7 @@ public:
 		return nullptr;
 	}
 
-	FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const
+	FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const override
 	{
 		FIoStoreTocChunkInfo ChunkInfo = Toc.GetTocChunkInfo(TocEntryIndex);
 

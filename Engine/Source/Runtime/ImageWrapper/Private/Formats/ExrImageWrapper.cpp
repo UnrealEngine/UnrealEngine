@@ -32,7 +32,7 @@ public:
 	}
 
 	// InN must be 32bit to match the abstract interface.
-	virtual void write(const char c[/*n*/], int32 InN)
+	virtual void write(const char c[/*n*/], int32 InN) override
 	{
 		int64 SrcN = (int64)InN;
 		int64 DestPost = Pos + SrcN;
@@ -114,7 +114,7 @@ public:
 	//------------------------------------------------------
 
 	// InN must be 32bit to match the abstract interface.
-	virtual bool read (char Out[/*n*/], int32 Count)
+	virtual bool read (char Out[/*n*/], int32 Count) override
 	{
 		// return false if EOF is hit
 		// OpenEXR mostly ignores this return value, you must throw to get error handling

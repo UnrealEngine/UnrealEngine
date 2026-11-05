@@ -213,7 +213,7 @@ namespace Chaos
 			return FRotation3::FromRotatedVector(FVec3(0, 0, 1), Axis);
 		}
 
-		virtual void Serialize(FChaosArchive& Ar)
+		virtual void Serialize(FChaosArchive& Ar) override
 		{
 			FChaosArchiveScopedMemory ScopedMemory(Ar, GetTypeName());
 			FImplicitObject::SerializeImp(Ar);

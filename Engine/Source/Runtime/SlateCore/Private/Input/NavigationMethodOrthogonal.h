@@ -12,7 +12,7 @@ struct FNavigationMethodOrthogonal : public FNavigationMethod
 	GENERATED_BODY()
 
 public:
-	virtual TSharedPtr<SWidget> FindNextFocusableWidget(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 InUserIndex);
+	virtual TSharedPtr<SWidget> FindNextFocusableWidget(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 InUserIndex) override;
 	
 private:
 	/** Default Navigation Behavior. Sweeps hittestgrid cells orthogonal to direction of movement. Finds widget whoe edge is nearest starting widget opposing edge **/

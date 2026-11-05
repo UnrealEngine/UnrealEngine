@@ -2013,7 +2013,7 @@ public:
 	ENGINE_API virtual void WakeAllRigidBodies() override;
 	ENGINE_API virtual void PutAllRigidBodiesToSleep() override;
 	ENGINE_API virtual bool IsAnyRigidBodyAwake() override;
-	ENGINE_API virtual void SetEnableGravity(bool bGravityEnabled);
+	ENGINE_API virtual void SetEnableGravity(bool bGravityEnabled) override;
 	ENGINE_API virtual bool IsGravityEnabled() const override;
 	ENGINE_API virtual void OnComponentCollisionSettingsChanged(bool bUpdateOverlaps=true) override;
 	ENGINE_API virtual void SetPhysMaterialOverride(UPhysicalMaterial* NewPhysMaterial) override;

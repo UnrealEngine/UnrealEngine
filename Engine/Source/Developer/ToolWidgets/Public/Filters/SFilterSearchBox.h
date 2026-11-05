@@ -106,8 +106,8 @@ public:
 	/** SWidget interface */
 	UE_API void OnFocusLost(const FFocusEvent& InFocusEvent) override;
 	UE_API virtual bool HasKeyboardFocus() const override;
-	UE_API bool SupportsKeyboardFocus() const;
-	UE_API FReply OnFocusReceived( const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent );
+	UE_API bool SupportsKeyboardFocus() const override;
+	UE_API FReply OnFocusReceived( const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent ) override;
 
 	/** Show a + button next to the current search, and set the handler for when that is clicked */
 	UE_API void SetOnSaveSearchHandler(FOnSaveSearchClicked InOnSaveSearchHandler);

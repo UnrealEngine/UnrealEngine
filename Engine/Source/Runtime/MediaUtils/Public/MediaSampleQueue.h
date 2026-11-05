@@ -58,7 +58,7 @@ public:
 	 * @return Number of samples.
 	 * @see Enqueue, Dequeue, Peek
 	 */
-	int32 Num() const
+	int32 Num() const override
 	{
 		return Samples.Num();
 	}
@@ -379,7 +379,7 @@ public:
 		++FlushCount;
 	}
 
-	virtual uint32 GetFlushCount() const
+	virtual uint32 GetFlushCount() const override
 	{
 		FScopeLock Lock(&CriticalSection);
 		return FlushCount;

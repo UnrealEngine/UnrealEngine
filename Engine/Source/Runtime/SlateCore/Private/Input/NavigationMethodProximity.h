@@ -98,7 +98,7 @@ private:
 	void PrepareDrawDebugData(const FSlateRect& SourceRect, EUINavigation Direction);
 	void DebugCandidateDistance(EUINavigation Direction, const FSlateRect& SourceRect, const FSlateRect& DestinationRect, float Distance);
 	void DebugSearchCell(const FCellSearchInfo& Cell);
-	void DrawDebug(int32 InLayer, const FGeometry& AllottedGeometry, FSlateWindowElementList& WindowElementList);
+	void DrawDebug(int32 InLayer, const FGeometry& AllottedGeometry, FSlateWindowElementList& WindowElementList) override;
 
 #endif //WITH_SLATE_DEBUGGING
 };

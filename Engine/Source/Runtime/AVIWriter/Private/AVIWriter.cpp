@@ -389,7 +389,7 @@ public:
 		pMux->Release();
 	}
 
-	void Finalize()
+	void Finalize() override
 	{
 		if (!bCapturing)
 		{

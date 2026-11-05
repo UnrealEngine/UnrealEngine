@@ -23,14 +23,14 @@ public:
 	*
 	* This is overridden for the specific Archive Types
 	**/
-	virtual FString GetArchiveName() const { return TEXT("FArrayReader"); }
+	virtual FString GetArchiveName() const override { return TEXT("FArrayReader"); }
 
-	int64 TotalSize()
+	int64 TotalSize() override
 	{
 		return (int64)Num();
 	}
 
-	void Serialize(void* Data, int64 Count)
+	void Serialize(void* Data, int64 Count) override
 	{
 		if (Count && !IsError())
 		{

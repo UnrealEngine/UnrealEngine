@@ -1264,7 +1264,7 @@ public:
 	template<typename TExtension>
 	const TExtension& GetExtension() const { return SceneExtensions.GetExtension<TExtension>(); }
 
-	virtual bool AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCustomRenderPassRendererInput& CustomRenderPassInput);
+	virtual bool AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCustomRenderPassRendererInput& CustomRenderPassInput) override;
 
 	class FInstanceCullingOcclusionQueryRenderer* InstanceCullingOcclusionQueryRenderer = nullptr;
 

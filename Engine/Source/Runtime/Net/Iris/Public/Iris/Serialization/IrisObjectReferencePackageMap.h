@@ -56,7 +56,7 @@ public:
 	virtual bool SerializeObject(FArchive& Ar, UClass* InClass, UObject*& Obj, FNetworkGUID* OutNetGUID) override;
 
 	// Override SerializeName in order to be able to capture name and serialize them with iris instead.
-	virtual bool SerializeName(FArchive& Ar, FName& InName);
+	virtual bool SerializeName(FArchive& Ar, FName& InName) override;
 
 	virtual const UE::Net::FNetTokenResolveContext* GetNetTokenResolveContext() const  override { return &NetTokenResolveContext; }
 

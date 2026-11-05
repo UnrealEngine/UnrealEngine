@@ -49,7 +49,7 @@ public:
 	virtual IRISCORE_API void Init(const FInitParameters& InitParams) override;
 
 	/** Prepare for destruction. Data streams will get ProcessPacketDeliveryStatus for outstanding packets and then marked as garbage. */
-	IRISCORE_API void Deinit();
+	IRISCORE_API void Deinit() override;
 
 	IRISCORE_API virtual void Update(const FUpdateParameters& Params) override;
 

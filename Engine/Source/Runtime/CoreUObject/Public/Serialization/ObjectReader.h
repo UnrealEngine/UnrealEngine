@@ -48,12 +48,12 @@ public:
 
 	//~ Begin FArchive Interface
 
-	int64 TotalSize()
+	int64 TotalSize() override
 	{
 		return (int64)Bytes.Num();
 	}
 
-	void Serialize(void* Data, int64 Num)
+	void Serialize(void* Data, int64 Num) override
 	{
 		if (Num && !IsError())
 		{

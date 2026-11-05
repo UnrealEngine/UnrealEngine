@@ -870,7 +870,7 @@ bool IPlatformFile::DeleteDirectoryRecursively(const TCHAR* Directory)
 			: PlatformFile(InPlatformFile)
 		{
 		}
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
 			if (bIsDirectory)
 			{
@@ -1001,7 +1001,7 @@ bool IPlatformFile::CopyDirectoryTree(const TCHAR* DestinationDirectory, const T
 		{
 		}
 
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
 			FString NewName(FilenameOrDirectory);
 			// change the root

@@ -28,7 +28,7 @@ public:
 	 *
 	 * This is overridden for the specific Archive Types
 	 **/
-	virtual FString GetArchiveName() const
+	virtual FString GetArchiveName() const override
 	{
 		if constexpr (IndexSize == 64)
 		{

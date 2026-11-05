@@ -693,7 +693,7 @@ public:
 	static void GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements) { checkNoEntry(); }
 
 	// FRenderResource interface.
-	RENDERCORE_API virtual void ReleaseRHI();
+	RENDERCORE_API virtual void ReleaseRHI() override;
 
 	// Accessors.
 	FVertexDeclarationRHIRef& GetDeclaration() { return Declaration; }

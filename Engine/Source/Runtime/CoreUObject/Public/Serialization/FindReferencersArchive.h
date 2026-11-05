@@ -75,7 +75,7 @@ public:
 	 *
 	 * This is overridden for the specific Archive Types
 	 **/
-	virtual FString GetArchiveName() const { return TEXT("FFindReferencersArchive"); }
+	virtual FString GetArchiveName() const override { return TEXT("FFindReferencersArchive"); }
 
 	/**
 	 * Resets the reference counts.  Keeps the same target objects but sets up everything to test a new potential referencer.
@@ -202,5 +202,5 @@ private:
 	/**
 	 * Serializer - if Obj is one of the objects we're looking for, increments the reference count for that object
 	 */
-	COREUOBJECT_API FArchive& operator<<( class UObject*& Obj );
+	COREUOBJECT_API FArchive& operator<<( class UObject*& Obj ) override;
 };

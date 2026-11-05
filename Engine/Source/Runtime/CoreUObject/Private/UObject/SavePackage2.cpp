@@ -2805,15 +2805,15 @@ AUTORTFM_DISABLE [[nodiscard]] ESavePackageResult WriteCookedExports(FArchive& E
 		{
 		}
 
-		virtual void Seek(int64 Pos)
+		virtual void Seek(int64 Pos) override
 		{
 			InnerArchive.Seek(Offset + Pos);
 		}
-		virtual int64 Tell()
+		virtual int64 Tell() override
 		{
 			return InnerArchive.Tell() - Offset;
 		}
-		virtual int64 TotalSize()
+		virtual int64 TotalSize() override
 		{
 			return InnerArchive.TotalSize() - Offset;
 		}

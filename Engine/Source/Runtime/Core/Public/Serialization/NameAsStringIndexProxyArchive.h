@@ -33,5 +33,5 @@ struct FNameAsStringIndexProxyArchive : public FArchiveProxy
 	/**
 	 * Serialize the given FName as an FString or an index (if we encountered it again)
 	 */
-	CORE_API virtual FArchive& operator<<(FName& N);
+	CORE_API virtual FArchive& operator<<(FName& N) override;
 };

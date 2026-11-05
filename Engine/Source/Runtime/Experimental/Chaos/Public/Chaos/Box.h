@@ -146,7 +146,7 @@ namespace Chaos
 		}
 
 		// Extents
-		FORCEINLINE const TAABB<FReal, 3> BoundingBox() const
+		FORCEINLINE const TAABB<FReal, 3> BoundingBox() const override
 		{
 			// LWC - necessary if T is different from FReal
 			return TAABB<FReal, 3>(AABB);

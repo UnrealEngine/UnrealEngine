@@ -5195,7 +5195,7 @@ public:
 	}
 	/** Called once the new object has been reinitialized
 	**/
-	virtual void Restore() const
+	virtual void Restore() const override
 	{
 		Target->ClassWithin = Within;
 #if WITH_EDITORONLY_DATA

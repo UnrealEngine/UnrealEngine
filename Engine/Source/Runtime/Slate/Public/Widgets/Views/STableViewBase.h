@@ -128,7 +128,7 @@ class STableViewBase
 	SLATE_DECLARE_WIDGET_API(STableViewBase, SCompoundWidget, SLATE_API)
 public:
 
-	virtual bool IsTableView() const { return true; }
+	virtual bool IsTableView() const override { return true; }
 
 	/** Create the child widgets that comprise the list */
 	SLATE_API void ConstructChildren( const TAttribute<float>& InItemWidth, const TAttribute<float>& InItemHeight, const TAttribute<EListItemAlignment>& InItemAlignment, const TSharedPtr<SHeaderRow>& InHeaderRow, const TSharedPtr<SScrollBar>& InScrollBar, EOrientation InScrollOrientation, const FOnTableViewScrolled& InOnTableViewScrolled, const FScrollBarStyle* InScrollBarStyle = nullptr, const bool bInPreventThrottling = false );

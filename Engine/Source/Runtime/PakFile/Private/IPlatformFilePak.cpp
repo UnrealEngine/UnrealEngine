@@ -318,7 +318,7 @@ public:
 		: FPreventDuplicatesVisitorBase(InVisitedFiles)
 		, Visitor(InVisitor)
 	{}
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 	{
 		if (CheckDuplicate(FilenameOrDirectory))
 		{
@@ -386,7 +386,7 @@ public:
 		: FPreventDuplicatesVisitorBase(InVisitedFiles)
 		, Visitor(InVisitor)
 	{}
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, const FFileStatData& StatData)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, const FFileStatData& StatData) override
 	{
 		if (CheckDuplicate(FilenameOrDirectory))
 		{
@@ -5770,7 +5770,7 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 			bSkipOnDemandPakFiles = FParse::Param(FCommandLine::Get(), TEXT("SkipOnDemandPakFiles"));
 		}
 
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
 			if (bIsDirectory == false)
 			{

@@ -660,10 +660,10 @@ struct FDummyAudioStreamingManager final : public IAudioStreamingManager
 	virtual int32 BlockTillAllRequestsFinished(float TimeLimit = 0.0f, bool bLogResults = false) override { return 0; }
 	virtual void CancelForcedResources() override {}
 	virtual void NotifyLevelChange() override {}
-	virtual void SetDisregardWorldResourcesForFrames(int32 NumFrames) {}
-	virtual void AddLevel(class ULevel* Level) {}
-	virtual void RemoveLevel(class ULevel* Level) {}
-	virtual void NotifyLevelOffset(class ULevel* Level, const FVector& Offset) {}
+	virtual void SetDisregardWorldResourcesForFrames(int32 NumFrames) override {}
+	virtual void AddLevel(class ULevel* Level) override {}
+	virtual void RemoveLevel(class ULevel* Level) override {}
+	virtual void NotifyLevelOffset(class ULevel* Level, const FVector& Offset) override {}
 
 	virtual void AddMemoryCountedFeature(const FAudioStreamCacheMemoryHandle& Feature) override {}
 	virtual void RemoveMemoryCountedFeature(const FAudioStreamCacheMemoryHandle& Feature) override {}

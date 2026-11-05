@@ -797,23 +797,23 @@ public:
     Point2 p[2];
 
     LinearSegment(Point2 p0, Point2 p1, EdgeColor edgeColor = WHITE);
-    LinearSegment *clone() const;
-    int type() const;
-    const Point2 *controlPoints() const;
-    Point2 point(double param) const;
-    Vector2 direction(double param) const;
-    Vector2 directionChange(double param) const;
+    LinearSegment *clone() const override;
+    int type() const override;
+    const Point2 *controlPoints() const override;
+    Point2 point(double param) const override;
+    Vector2 direction(double param) const override;
+    Vector2 directionChange(double param) const override;
     double length() const;
-    SignedDistance signedDistance(Point2 origin, double &param) const;
-    int scanlineIntersections(double x[3], int dy[3], double y) const;
-    int horizontalScanlineIntersections(double x[3], int dy[3], double y) const;
-    int verticalScanlineIntersections(double y[3], int dx[3], double x) const;
-    void bound(double &l, double &b, double &r, double &t) const;
+    SignedDistance signedDistance(Point2 origin, double &param) const override;
+    int scanlineIntersections(double x[3], int dy[3], double y) const override;
+    int horizontalScanlineIntersections(double x[3], int dy[3], double y) const override;
+    int verticalScanlineIntersections(double y[3], int dx[3], double x) const override;
+    void bound(double &l, double &b, double &r, double &t) const override;
 
-    void reverse();
-    void moveStartPoint(Point2 to);
-    void moveEndPoint(Point2 to);
-    void splitInThirds(EdgeSegment *&part0, EdgeSegment *&part1, EdgeSegment *&part2) const;
+    void reverse() override;
+    void moveStartPoint(Point2 to) override;
+    void moveEndPoint(Point2 to) override;
+    void splitInThirds(EdgeSegment *&part0, EdgeSegment *&part1, EdgeSegment *&part2) const override;
 
 };
 
@@ -828,23 +828,23 @@ public:
     Point2 p[3];
 
     QuadraticSegment(Point2 p0, Point2 p1, Point2 p2, EdgeColor edgeColor = WHITE);
-    QuadraticSegment *clone() const;
-    int type() const;
-    const Point2 *controlPoints() const;
-    Point2 point(double param) const;
-    Vector2 direction(double param) const;
-    Vector2 directionChange(double param) const;
+    QuadraticSegment *clone() const override;
+    int type() const override;
+    const Point2 *controlPoints() const override;
+    Point2 point(double param) const override;
+    Vector2 direction(double param) const override;
+    Vector2 directionChange(double param) const override;
     double length() const;
-    SignedDistance signedDistance(Point2 origin, double &param) const;
-    int scanlineIntersections(double x[3], int dy[3], double y) const;
-    int horizontalScanlineIntersections(double x[3], int dy[3], double y) const;
-    int verticalScanlineIntersections(double y[3], int dx[3], double x) const;
-    void bound(double &l, double &b, double &r, double &t) const;
+    SignedDistance signedDistance(Point2 origin, double &param) const override;
+    int scanlineIntersections(double x[3], int dy[3], double y) const override;
+    int horizontalScanlineIntersections(double x[3], int dy[3], double y) const override;
+    int verticalScanlineIntersections(double y[3], int dx[3], double x) const override;
+    void bound(double &l, double &b, double &r, double &t) const override;
 
-    void reverse();
-    void moveStartPoint(Point2 to);
-    void moveEndPoint(Point2 to);
-    void splitInThirds(EdgeSegment *&part0, EdgeSegment *&part1, EdgeSegment *&part2) const;
+    void reverse() override;
+    void moveStartPoint(Point2 to) override;
+    void moveEndPoint(Point2 to) override;
+    void splitInThirds(EdgeSegment *&part0, EdgeSegment *&part1, EdgeSegment *&part2) const override;
 
     EdgeSegment *convertToCubic() const;
 
@@ -861,22 +861,22 @@ public:
     Point2 p[4];
 
     CubicSegment(Point2 p0, Point2 p1, Point2 p2, Point2 p3, EdgeColor edgeColor = WHITE);
-    CubicSegment *clone() const;
-    int type() const;
-    const Point2 *controlPoints() const;
-    Point2 point(double param) const;
-    Vector2 direction(double param) const;
-    Vector2 directionChange(double param) const;
-    SignedDistance signedDistance(Point2 origin, double &param) const;
-    int scanlineIntersections(double x[3], int dy[3], double y) const;
-    int horizontalScanlineIntersections(double x[3], int dy[3], double y) const;
-    int verticalScanlineIntersections(double y[3], int dx[3], double x) const;
-    void bound(double &l, double &b, double &r, double &t) const;
+    CubicSegment *clone() const override;
+    int type() const override;
+    const Point2 *controlPoints() const override;
+    Point2 point(double param) const override;
+    Vector2 direction(double param) const override;
+    Vector2 directionChange(double param) const override;
+    SignedDistance signedDistance(Point2 origin, double &param) const override;
+    int scanlineIntersections(double x[3], int dy[3], double y) const override;
+    int horizontalScanlineIntersections(double x[3], int dy[3], double y) const override;
+    int verticalScanlineIntersections(double y[3], int dx[3], double x) const override;
+    void bound(double &l, double &b, double &r, double &t) const override;
 
-    void reverse();
-    void moveStartPoint(Point2 to);
-    void moveEndPoint(Point2 to);
-    void splitInThirds(EdgeSegment *&part0, EdgeSegment *&part1, EdgeSegment *&part2) const;
+    void reverse() override;
+    void moveStartPoint(Point2 to) override;
+    void moveEndPoint(Point2 to) override;
+    void splitInThirds(EdgeSegment *&part0, EdgeSegment *&part1, EdgeSegment *&part2) const override;
 
 };
 

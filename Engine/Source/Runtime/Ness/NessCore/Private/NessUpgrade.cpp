@@ -4203,7 +4203,7 @@ struct FOps final : IOps
 		return Decomps.Num();
 	}
 
-	uint8 IndexEnumerators(FEnumId Id, std::initializer_list<const char*> Enumerators)
+	uint8 IndexEnumerators(FEnumId Id, std::initializer_list<const char*> Enumerators) override
 	{
 		FEnumeratorIndexer& InnerIndexer = InnerIndexers.Get(Id);
 

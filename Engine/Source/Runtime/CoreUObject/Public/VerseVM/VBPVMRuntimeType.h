@@ -167,7 +167,7 @@ struct FRuntimeTypeDynamic : FRuntimeType
 
 	COREUOBJECT_API virtual void InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const override;
 
-	COREUOBJECT_API virtual bool IsValid(const void* Data) const;
+	COREUOBJECT_API virtual bool IsValid(const void* Data) const override;
 
 	COREUOBJECT_API virtual void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const override;
 

@@ -188,9 +188,9 @@ public:
 	virtual ~FChunkCacheWorker();
 
 	//~ Begin FRunnable Interface.
-	virtual bool Init();
-	virtual uint32 Run();
-	virtual void Stop();
+	virtual bool Init() override;
+	virtual uint32 Run() override;
+	virtual void Stop() override;
 	//~ End FRunnable Interface
 
 	TSharedPtr<const FPakSignatureFile, ESPMode::ThreadSafe> GetSignatures() const

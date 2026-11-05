@@ -35,9 +35,9 @@ public:
 protected:
 	CORE_API virtual bool IsDisabled() override;
 
-	CORE_API virtual void TrackMalloc(void* Ptr, uint32 Size, int32 CallStackIndex);
-	CORE_API virtual void TrackFree(void* Ptr, uint32 OldSize, int32 CallStackIndex);
-	CORE_API virtual void TrackRealloc(void* OldPtr, void* NewPtr, uint32 NewSize, uint32 OldSize, int32 CallStackIndex);
+	CORE_API virtual void TrackMalloc(void* Ptr, uint32 Size, int32 CallStackIndex) override;
+	CORE_API virtual void TrackFree(void* Ptr, uint32 OldSize, int32 CallStackIndex) override;
+	CORE_API virtual void TrackRealloc(void* OldPtr, void* NewPtr, uint32 NewSize, uint32 OldSize, int32 CallStackIndex) override;
 
 protected:
 	bool bEnabled;

@@ -726,7 +726,7 @@ public:
 	UE_API virtual void GetDebugText(TArray<FString>& Output) override;
 #endif
 
-	virtual bool HasEverUpdatedContent() const { return bHasEverUpdatedContent; }
+	virtual bool HasEverUpdatedContent() const override { return bHasEverUpdatedContent; }
 
 protected:
 	//Special version of these to wrap our calls to PersistentStats

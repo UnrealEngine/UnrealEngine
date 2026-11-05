@@ -121,7 +121,7 @@ namespace BuildPatchServices
 			}
 		}
 
-		virtual void FlushLayer(const int32 Layer, const uint64 SafeByteSize)
+		virtual void FlushLayer(const int32 Layer, const uint64 SafeByteSize) override
 		{
 			check(SafeByteSize > 0);
 			InitLayer(Layer);
@@ -181,7 +181,7 @@ namespace BuildPatchServices
 			Rejects.RemoveAt(0, RemoveCount + 1, EAllowShrinking::No);
 		}
 
-		virtual FBlockRange CollectLayer(const int32 Layer, TArray<FMatchEntry>& OutData)
+		virtual FBlockRange CollectLayer(const int32 Layer, TArray<FMatchEntry>& OutData) override
 		{
 			InitLayer(Layer);
 			FMatchQueue& Matches = LayerMatches[Layer];

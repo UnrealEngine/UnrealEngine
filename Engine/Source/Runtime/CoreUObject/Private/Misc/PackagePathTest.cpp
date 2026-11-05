@@ -29,7 +29,7 @@ public:
 		return ErrorText.ToString();
 	}
 
-	bool RunTest(const FString& Parameters)
+	bool RunTest(const FString& Parameters) override
 	{
 		RunTestParseExtension();
 		RunTestIsPackageExtension();

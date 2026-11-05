@@ -54,7 +54,7 @@ public:
 		return new FAsyncReadRequestNull(CompleteCallback, false /* bInSizeRequest */);
 	}
 
-	virtual bool UsesCache()
+	virtual bool UsesCache() override
 	{
 		return false;
 	}

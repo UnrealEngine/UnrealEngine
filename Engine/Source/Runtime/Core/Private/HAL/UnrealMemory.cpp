@@ -96,7 +96,7 @@ public:
 	/**
 	* Malloc
 	*/
-	 void* Malloc(SIZE_T Size, uint32 Alignment) 
+	 void* Malloc(SIZE_T Size, uint32 Alignment) override 
 	{
 		return UsedMalloc->Malloc(Size, Alignment);
 	}

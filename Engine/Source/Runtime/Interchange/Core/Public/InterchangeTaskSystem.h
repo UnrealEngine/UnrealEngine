@@ -137,7 +137,7 @@ namespace UE::Interchange
 			return TaskThread;
 		}
 
-		virtual void Execute()
+		virtual void Execute() override
 		{
 			ExecuteLambda();
 		}

@@ -19,7 +19,7 @@ public:
 	FSceneInterface* GetScene() const override;
 	FPrimitiveComponentId GetPrimitiveSceneId() const override;
 	FPrimitiveSceneProxy* GetSceneProxy() const override;
-	void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const;
+	void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const override;
 	void MarkRenderStateDirty() override;
 	void DestroyRenderState() override;
 	void CreateRenderState(FRegisterComponentContext* Context) override;

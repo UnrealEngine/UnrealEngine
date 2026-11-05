@@ -93,17 +93,17 @@ public:
 	}
 
 	// FOutputDevice interface
-	void Flush()
+	void Flush() override
 	{
 		LogAr->Flush();
 	}
 
-	void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category)
+	void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category) override
 	{
 		Serialize(Data, Verbosity, Category, -1.0);
 	}
 
-	void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category, const double Time)
+	void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category, const double Time) override
 	{
 		if (Verbosity != ELogVerbosity::SetColor)
 		{

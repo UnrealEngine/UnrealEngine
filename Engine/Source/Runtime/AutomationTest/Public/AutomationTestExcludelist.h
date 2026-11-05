@@ -97,8 +97,8 @@ public:
 	TArray<FName> SupportedRHIs;
 
 protected:
-	virtual void InitializeSettingsDefault() { }
-	virtual FString GetSectionName() { return TEXT("AutomationTestExcludelistSettings"); }
+	virtual void InitializeSettingsDefault() override { }
+	virtual FString GetSectionName() override { return TEXT("AutomationTestExcludelistSettings"); }
 
 };
 

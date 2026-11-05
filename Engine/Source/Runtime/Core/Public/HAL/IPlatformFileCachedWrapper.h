@@ -435,11 +435,11 @@ public:
 	{
 		return LowerLevel->IterateDirectoryStatRecursively(Directory, Visitor);
 	}
-	virtual void		FindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension)
+	virtual void		FindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension) override
 	{
 		return LowerLevel->FindFiles(FoundFiles, Directory, FileExtension);
 	}
-	virtual void		FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension)
+	virtual void		FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension) override
 	{
 		return LowerLevel->FindFilesRecursively(FoundFiles, Directory, FileExtension);
 	}

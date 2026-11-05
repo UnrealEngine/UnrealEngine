@@ -20,8 +20,8 @@ protected:
 	virtual DVPStatus CreateGPUResource_Impl(const FRegisterDMATextureArgs& InArgs, FTextureInfo* OutTextureInfo) const override;
 	virtual DVPStatus UnbindBuffer_Impl(DVPBufferHandle InBufferHandle) const override;
 	virtual DVPStatus CloseDevice_Impl() const override;
-	virtual DVPStatus MapBufferWaitAPI_Impl(DVPBufferHandle InHandle) const;
-	virtual DVPStatus MapBufferEndAPI_Impl(DVPBufferHandle InHandle) const;
+	virtual DVPStatus MapBufferWaitAPI_Impl(DVPBufferHandle InHandle) const override;
+	virtual DVPStatus MapBufferEndAPI_Impl(DVPBufferHandle InHandle) const override;
 
 
 private:

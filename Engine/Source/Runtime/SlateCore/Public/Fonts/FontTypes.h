@@ -176,7 +176,7 @@ public:
 	//~ Begin ISlateFontTexture interface 
 	SLATECORE_API virtual ESlateFontAtlasContentType GetContentType() const override final;
 	virtual FSlateShaderResource* GetAtlasTexture() const override { return GetSlateTexture(); }
-	virtual void ReleaseRenderingResources() { ReleaseResources(); }
+	virtual void ReleaseRenderingResources() override { ReleaseResources(); }
 	SLATECORE_API virtual void GetAtlasDataCopy(TArray<uint8>& OutData) const override;
 	//~ End ISlateFontTexture interface
 

@@ -270,7 +270,7 @@ public:
 	: ArrayReplicationKey(INDEX_NONE)
 	{}
 
-	virtual bool IsStateEqual(INetDeltaBaseState* OtherState)
+	virtual bool IsStateEqual(INetDeltaBaseState* OtherState) override
 	{
 		FNetFastTArrayBaseState * Other = static_cast<FNetFastTArrayBaseState*>(OtherState);
 		for (auto It = IDToCLMap.CreateIterator(); It; ++It)

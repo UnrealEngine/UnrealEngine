@@ -105,7 +105,7 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 				OutTestCommands.Add(FString());\
 			} \
 			AUTORTFM_DISABLE_IF(!bSupportsAutoRTFM) void TestBody(const FString& Parameters); \
-			AUTORTFM_DISABLE_IF(!bSupportsAutoRTFM) virtual bool RunTest(const FString& Parameters) { \
+			AUTORTFM_DISABLE_IF(!bSupportsAutoRTFM) virtual bool RunTest(const FString& Parameters) override { \
 				TestBody(Parameters); \
 				return !HasAnyErrors(); \
 			} \

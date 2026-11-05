@@ -91,7 +91,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category=GameState)
 	ENGINE_API virtual float GetPlayerRespawnDelay(AController* Controller) const;
 
-	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty > &OutLifetimeProps) const;
+	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty > &OutLifetimeProps) const override;
 
 	/** Returns the player state for a specified unique player Id */
 	ENGINE_API APlayerState* GetPlayerStateFromUniqueNetId(const FUniqueNetIdWrapper& InPlayerId) const;

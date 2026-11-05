@@ -80,16 +80,16 @@ public:
 	 *
 	 * @param ShowWindow	Whether to show (true) or hide (false) the console window.
 	 */
-	APPLICATIONCORE_API virtual void Show( bool ShowWindow );
+	APPLICATIONCORE_API virtual void Show( bool ShowWindow ) override;
 
 	/** 
 	 * Returns whether console is currently shown or not
 	 *
 	 * @return true if console is shown, false otherwise
 	 */
-	APPLICATIONCORE_API virtual bool IsShown();
+	APPLICATIONCORE_API virtual bool IsShown() override;
 
-	APPLICATIONCORE_API virtual bool IsAttached();
+	APPLICATIONCORE_API virtual bool IsAttached() override;
 
 	APPLICATIONCORE_API virtual bool CanBeUsedOnAnyThread() const override;
 

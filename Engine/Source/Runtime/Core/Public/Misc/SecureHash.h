@@ -559,7 +559,7 @@ public:
 	 *
 	 * This is overridden for the specific Archive Types
 	 **/
-	virtual FString GetArchiveName() const { return TEXT("FBufferReaderWithSHA"); }
+	virtual FString GetArchiveName() const override { return TEXT("FBufferReaderWithSHA"); }
 
 protected:
 	/** Path to the file to use to lookup the SHA hash value */

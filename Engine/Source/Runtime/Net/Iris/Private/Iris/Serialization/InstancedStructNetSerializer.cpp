@@ -51,7 +51,7 @@ public:
 	FInstancedStructPropertyNetSerializerInfo();
 
 protected:
-	virtual bool CanUseDefaultConfig(const FProperty* Property) const;
+	virtual bool CanUseDefaultConfig(const FProperty* Property) const override;
 	virtual FNetSerializerConfig* BuildNetSerializerConfig(void* NetSerializerConfigBuffer, const FProperty* Property) const override;
 };
 

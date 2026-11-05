@@ -40,9 +40,9 @@ struct FWindowsPlatformProcess
 	 */
 	struct FWindowsSemaphore : public FSemaphore
 	{
-		virtual void	Lock();
-		virtual bool	TryLock(uint64 NanosecondsToWait);
-		virtual void	Unlock();
+		virtual void	Lock() override;
+		virtual bool	TryLock(uint64 NanosecondsToWait) override;
+		virtual void	Unlock() override;
 
 		/** Returns the OS handle */
 		Windows::HANDLE GetSemaphore() { return Semaphore; }

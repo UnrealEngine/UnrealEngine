@@ -307,7 +307,7 @@ public:
 		}
 	}
 
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
 		if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && OnGetContextMenuContent.IsBound())
 		{
@@ -321,7 +321,7 @@ public:
 		}
 	}
 
-	virtual FSlateColor GetForegroundColor() const
+	virtual FSlateColor GetForegroundColor() const override
 	{
 		if (ActiveIndicator->GetVisibility() != EVisibility::Collapsed)
 		{

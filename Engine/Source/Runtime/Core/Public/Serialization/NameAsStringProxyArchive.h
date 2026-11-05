@@ -21,5 +21,5 @@ struct FNameAsStringProxyArchive : public FArchiveProxy
 
 	 CORE_API ~FNameAsStringProxyArchive();
 
-	 CORE_API virtual FArchive& operator<<(class FName& N);
+	 CORE_API virtual FArchive& operator<<(class FName& N) override;
 };

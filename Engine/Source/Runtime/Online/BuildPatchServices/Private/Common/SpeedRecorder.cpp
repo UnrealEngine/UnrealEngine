@@ -93,13 +93,13 @@ namespace BuildPatchServices
 		virtual ~FSpeedRecorder();
 
 		// ISpeedRecorder interface begin.
-		virtual void AddRecord(const FRecord& Record);
-		virtual double GetAverageSpeed(float Seconds, bool bIncludeInactiveTime) const;
-		virtual double GetPeakSpeed() const;
+		virtual void AddRecord(const FRecord& Record) override;
+		virtual double GetAverageSpeed(float Seconds, bool bIncludeInactiveTime) const override;
+		virtual double GetPeakSpeed() const override;
 		// ISpeedRecorder interface end.
 
 		// FTSTickerObjectBase interface begin.
-		virtual bool Tick(float DeltaTime);
+		virtual bool Tick(float DeltaTime) override;
 		// FTSTickerObjectBase interface end.
 
 	private:

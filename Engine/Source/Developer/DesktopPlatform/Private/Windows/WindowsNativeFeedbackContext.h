@@ -27,8 +27,8 @@ public:
 	virtual void FinalizeSlowTask( ) override;
 	virtual void ProgressReported( const float TotalProgressInterp, FText DisplayMessage ) override;
 
-	FContextSupplier* GetContext() const;
-	void SetContext( FContextSupplier* InSupplier );
+	FContextSupplier* GetContext() const override;
+	void SetContext( FContextSupplier* InSupplier ) override;
 
 private:
 	struct FWindowParams

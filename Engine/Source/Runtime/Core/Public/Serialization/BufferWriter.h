@@ -49,7 +49,7 @@ public:
 	{
 		Close();
 	}
-	bool Close()
+	bool Close() override
 	{
 		if (bFreeOnClose)
 		{
@@ -58,7 +58,7 @@ public:
 		}
 		return !IsError();
 	}
-	void Serialize(void* Data, int64 Num)
+	void Serialize(void* Data, int64 Num) override
 	{
 		const int64 NumBytesToAdd = WriterPos + Num - WriterSize;
 		if (NumBytesToAdd > 0)
@@ -85,21 +85,21 @@ public:
 		FMemory::Memcpy((uint8*)WriterData + WriterPos, Data, Num);
 		WriterPos += Num;
 	}
-	int64 Tell()
+	int64 Tell() override
 	{
 		return WriterPos;
 	}
-	int64 TotalSize()
+	int64 TotalSize() override
 	{
 		return WriterSize;
 	}
-	void Seek(int64 InPos)
+	void Seek(int64 InPos) override
 	{
 		check(InPos >= 0);
 		check(InPos <= WriterSize);
 		WriterPos = InPos;
 	}
-	bool AtEnd()
+	bool AtEnd() override
 	{
 		return WriterPos >= WriterSize;
 	}
@@ -118,7 +118,7 @@ public:
 	*
 	* This is overridden for the specific Archive Types
 	**/
-	virtual FString GetArchiveName() const { return TEXT("FBufferWriter"); }
+	virtual FString GetArchiveName() const override { return TEXT("FBufferWriter"); }
 
 	void* GetWriterData()
 	{

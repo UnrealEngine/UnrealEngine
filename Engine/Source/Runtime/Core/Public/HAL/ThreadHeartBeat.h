@@ -255,9 +255,9 @@ public:
 	double GetHangDuration() const { return ConfigHangDuration; };
 
 	//~ Begin FRunnable Interface.
-	CORE_API virtual bool Init();
-	CORE_API virtual uint32 Run();
-	CORE_API virtual void Stop();
+	CORE_API virtual bool Init() override;
+	CORE_API virtual uint32 Run() override;
+	CORE_API virtual void Stop() override;
 	//~ End FRunnable Interface
 };
 
@@ -408,9 +408,9 @@ public:
 	void PostFork() {}
 
 	//~ Begin FRunnable Interface.
-	CORE_API virtual bool Init();
-	CORE_API virtual uint32 Run();
-	CORE_API virtual void Stop();
+	CORE_API virtual bool Init() override;
+	CORE_API virtual uint32 Run() override;
+	CORE_API virtual void Stop() override;
 	//~ End FRunnable Interface
 };
 

@@ -87,7 +87,7 @@ public:
 	 * @param AllottedGeometry    The geometry allotted for this widget by its parent.
 	 * @param ArrangedChildren    The array to which to add the WidgetGeometries that represent the arranged children.
 	 */
-	SLATE_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const;
+	SLATE_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
 
 	/**
 	 * A Panel's desired size in the space required to arrange of its children on the screen while respecting all of
@@ -95,10 +95,10 @@ public:
 	 *
 	 * @return The desired size.
 	 */
-	SLATE_API virtual FVector2D ComputeDesiredSize(float) const;
+	SLATE_API virtual FVector2D ComputeDesiredSize(float) const override;
 
 	/** @return  The children of a panel in a slot-agnostic way. */
-	SLATE_API virtual FChildren* GetChildren();
+	SLATE_API virtual FChildren* GetChildren() override;
 
 	SLATE_API void SetSizes(float InThumbOffsetFraction, float InThumbSizeFraction);
 

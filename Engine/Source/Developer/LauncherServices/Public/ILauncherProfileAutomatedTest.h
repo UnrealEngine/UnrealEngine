@@ -18,8 +18,8 @@ public:
 	virtual void SetTests( const TCHAR* Tests ) = 0; //-Test=xxx,yyy
 	virtual const FString& GetTests() const = 0;
 
-	virtual bool Load(const FJsonObject& Object) = 0;
-	virtual void Save(TJsonWriter<>& Writer) = 0;
+	virtual bool Load(const FJsonObject& Object) override = 0;
+	virtual void Save(TJsonWriter<>& Writer) override = 0;
 
 	virtual ~ILauncherProfileAutomatedTest() = default;
 };

@@ -111,7 +111,7 @@ struct UE_DEPRECATED(5.3, "Draw Element Payloads are no longer used, instead use
 	}
 
 
-	virtual void AddReferencedObjects(FReferenceCollector& Collector)
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
 		FontInfo.AddReferencedObjects(Collector);
 	}
@@ -141,7 +141,7 @@ struct UE_DEPRECATED(5.3, "Draw Element Payloads are no longer used, instead use
 		check(InArgs.OverflowDirection == ETextOverflowDirection::NoOverflow || InArgs.OverflowTextPtr.IsValid());
 	}
 
-	virtual void AddReferencedObjects(FReferenceCollector& Collector)
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
 		if (ShapedGlyphSequence.IsValid())
 		{

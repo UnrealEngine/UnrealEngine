@@ -42,7 +42,7 @@ private:
 	TLinkedList<FGlobalBoundShaderStateResource*> GlobalListLink;
 
 	// FRenderResource interface.
-	RENDERCORE_API virtual void ReleaseRHI();
+	RENDERCORE_API virtual void ReleaseRHI() override;
 
 #if DO_CHECK
 	FRHIVertexDeclaration* BoundVertexDeclaration;

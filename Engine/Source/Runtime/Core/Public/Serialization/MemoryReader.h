@@ -32,7 +32,7 @@ public:
 		return FMath::Min((int64)Bytes.Num(), LimitSize);
 	}
 
-	void Serialize( void* Data, int64 Num )
+	void Serialize( void* Data, int64 Num ) override
 	{
 		if (Num && !IsError())
 		{
@@ -90,7 +90,7 @@ public:
 		return FMath::Min(static_cast<int64>(Bytes.GetSize()), LimitSize);
 	}
 
-	void Serialize(void* Data, int64 Num)
+	void Serialize(void* Data, int64 Num) override
 	{
 		if (Num && !IsError())
 		{

@@ -17,8 +17,8 @@ public:
 	FMessageLogModule();
 
 	/** Begin IModuleInterface interface */
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 	/** End IModuleInterface interface */
 
 	/** 

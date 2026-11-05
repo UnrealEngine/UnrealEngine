@@ -165,7 +165,7 @@ public:
 	APPLICATIONCORE_API virtual void DrawAttention(const FWindowDrawAttentionParameters& Parameters) override;
 
 	/** Shows or hides native window buttons on platforms that use them */
-	APPLICATIONCORE_API virtual void SetNativeWindowButtonsVisibility(bool bVisible);
+	APPLICATIONCORE_API virtual void SetNativeWindowButtonsVisibility(bool bVisible) override;
 
 	/** Always returns true, since null windows won't present frames to a display. */
 	APPLICATIONCORE_API virtual bool IsRenderingOffScreen() const override;

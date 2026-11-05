@@ -42,7 +42,7 @@ public:
 	/** Destructor. */
 	virtual ~FFilterVertexDeclaration() = default;
 
-	virtual void InitRHI(FRHICommandListBase& RHICmdList)
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		FVertexDeclarationElementList Elements;
 		uint16 Stride = sizeof(FFilterVertex);
@@ -51,7 +51,7 @@ public:
 		VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 	}
 
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		VertexDeclarationRHI.SafeRelease();
 	}
@@ -68,13 +68,13 @@ public:
 	/** Destructor. */
 	virtual ~FEmptyVertexDeclaration() = default;
 
-	virtual void InitRHI(FRHICommandListBase& RHICmdList)
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		FVertexDeclarationElementList Elements;
 		VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 	}
 
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		VertexDeclarationRHI.SafeRelease();
 	}

@@ -30,11 +30,11 @@ public:
 	COREUOBJECT_API ~FArchiveObjectCrc32();
 
 	//~ Begin FArchive Interface
-	COREUOBJECT_API virtual void Serialize(void* Data, int64 Length);
-	COREUOBJECT_API virtual FArchive& operator<<(class FName& Name);
-	COREUOBJECT_API virtual FArchive& operator<<(class UObject*& Object);
+	COREUOBJECT_API virtual void Serialize(void* Data, int64 Length) override;
+	COREUOBJECT_API virtual FArchive& operator<<(class FName& Name) override;
+	COREUOBJECT_API virtual FArchive& operator<<(class UObject*& Object) override;
 	COREUOBJECT_API virtual FArchive& operator<<(FObjectPtr& ObjectPtr) override;
-	virtual FString GetArchiveName() const { return TEXT("FArchiveObjectCrc32"); }
+	virtual FString GetArchiveName() const override { return TEXT("FArchiveObjectCrc32"); }
 	//~ End FArchive Interface
 
 	/**

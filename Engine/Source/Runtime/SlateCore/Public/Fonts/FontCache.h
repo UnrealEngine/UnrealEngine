@@ -1011,7 +1011,7 @@ public:
 	/**
 	 * Issues a request to clear all cached data from the cache
 	 */
-	SLATECORE_API void RequestFlushCache(const FString& FlushReason);
+	SLATECORE_API void RequestFlushCache(const FString& FlushReason) override;
 
 	/**
 	 * Clears just the cached font data, but leaves the atlases alone

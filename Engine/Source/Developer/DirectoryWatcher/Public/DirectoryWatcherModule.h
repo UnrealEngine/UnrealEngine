@@ -13,8 +13,8 @@ struct FFileChangeData;
 class FDirectoryWatcherModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	/** Gets the directory watcher singleton or returns NULL if the platform does not support directory watching */
 	virtual IDirectoryWatcher* Get();

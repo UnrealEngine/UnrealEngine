@@ -16,7 +16,7 @@ public:
 	{
 	}
 
-	virtual void RemoveTaskFrom(FHttpThreadBase* HttpThreadBase) 
+	virtual void RemoveTaskFrom(FHttpThreadBase* HttpThreadBase) override 
 	{ 
 		HttpThreadBase->RemoveTimerHandle(Handle);
 	}

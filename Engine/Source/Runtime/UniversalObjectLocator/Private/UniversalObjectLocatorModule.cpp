@@ -68,7 +68,7 @@ public:
 		FRegistry::Get().FragmentTypes[FragmentType.GetIndex()] = FFragmentType{};
 	}
 
-	FParameterTypeHandle RegisterParameterTypeImpl(UScriptStruct* Struct)
+	FParameterTypeHandle RegisterParameterTypeImpl(UScriptStruct* Struct) override
 	{
 		FRegistry& Registry = FRegistry::Get();
 
@@ -80,7 +80,7 @@ public:
 		return FParameterTypeHandle(static_cast<uint8>(Index));
 	}
 
-	void UnregisterParameterTypeImpl(FParameterTypeHandle ParameterType)
+	void UnregisterParameterTypeImpl(FParameterTypeHandle ParameterType) override
 	{
 		FRegistry& Registry = FRegistry::Get();
 		check(ParameterType.IsValid());

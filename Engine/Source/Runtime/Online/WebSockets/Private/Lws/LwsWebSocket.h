@@ -136,7 +136,7 @@ public:
 		return LastGameThreadState == EState::Connected || LastGameThreadState == EState::ClosingByRequest;
 	}
 
-	virtual void Send(const FString& Data);
+	virtual void Send(const FString& Data) override;
 	virtual void Send(const void* Data, SIZE_T Size, bool bIsBinary) override;
 	virtual void SetTextMessageMemoryLimit(uint64 TextMessageMemoryLimit) override;
 

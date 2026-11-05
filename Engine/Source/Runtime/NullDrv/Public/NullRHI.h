@@ -19,8 +19,8 @@ public:
 	FNullDynamicRHI();
 
 	// FDynamicRHI interface.
-	virtual void Init();
-	virtual void Shutdown();
+	virtual void Init() override;
+	virtual void Shutdown() override;
 	virtual const TCHAR* GetName() override { return TEXT("Null"); }
 	virtual ERHIInterfaceType GetInterfaceType() const override { return ERHIInterfaceType::Null; }
 
@@ -245,7 +245,7 @@ public:
 	};
 
 	[[nodiscard]]
-	virtual FRHITextureInitializer RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)
+	virtual FRHITextureInitializer RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) override
 	{
 		if (CreateDesc.InitAction == ERHITextureInitAction::BulkData && CreateDesc.BulkData)
 		{
@@ -278,12 +278,12 @@ public:
 		return new FNullTexture(Desc);
 	}
 
-	virtual FShaderResourceViewRHIRef RHICreateShaderResourceView(class FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc)
+	virtual FShaderResourceViewRHIRef RHICreateShaderResourceView(class FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc) override
 	{
 		return new FRHIShaderResourceView(Resource, ViewDesc);
 	}
 
-	virtual FUnorderedAccessViewRHIRef RHICreateUnorderedAccessView(class FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc)
+	virtual FUnorderedAccessViewRHIRef RHICreateUnorderedAccessView(class FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc) override
 	{
 		return new FRHIUnorderedAccessView(Resource, ViewDesc);
 	}
@@ -341,7 +341,7 @@ public:
 	}
 
 
-	virtual FGPUFenceRHIRef RHICreateGPUFence(const FName& Name)
+	virtual FGPUFenceRHIRef RHICreateGPUFence(const FName& Name) override
 	{
 		class FNullGPUFence final : public FRHIGPUFence
 		{
@@ -484,11 +484,11 @@ public:
 
 	}
 
-	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
+	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) override
 	{
 	}
 
-	virtual void RHIEndRenderPass()
+	virtual void RHIEndRenderPass() override
 	{
 	}
 

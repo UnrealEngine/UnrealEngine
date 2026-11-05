@@ -66,12 +66,12 @@ public:
 
 	// FRunnable interface
 
-	virtual bool Init( )
+	virtual bool Init( ) override
 	{
 		return true;
 	}
 
-	virtual uint32 Run( )
+	virtual uint32 Run( ) override
 	{
 		while (1)
 		{
@@ -110,8 +110,8 @@ public:
 		return 0;
 	}
 
-	virtual void Stop( ) { }
-	virtual void Exit( ) { }
+	virtual void Stop( ) override { }
+	virtual void Exit( ) override { }
 
 private:
 

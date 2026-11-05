@@ -77,7 +77,7 @@ public:
 	*
 	* This is overridden for the specific Archive Types
 	**/
-	virtual FString GetArchiveName() const { return TEXT("FBufferReaderBase"); }
+	virtual FString GetArchiveName() const override { return TEXT("FBufferReaderBase"); }
 protected:
 	void*		ReaderData;
 	int64		ReaderPos;
@@ -125,5 +125,5 @@ public:
 		Close();
 	}
 
-	virtual FString GetArchiveName() const { return TEXT("FBufferReader"); }
+	virtual FString GetArchiveName() const override { return TEXT("FBufferReader"); }
 };

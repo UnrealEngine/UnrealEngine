@@ -39,7 +39,7 @@ public:
 
 	// IPlatformFile::FDirectoryVisitor interface
 
-	CORE_API virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory);
+	CORE_API virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override;
 
 private:
 

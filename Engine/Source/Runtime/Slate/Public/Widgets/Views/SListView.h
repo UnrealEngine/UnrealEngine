@@ -927,14 +927,14 @@ protected:
 		}
 
 		// IAccessibleWidget
-		virtual IAccessibleTable* AsTable() 
+		virtual IAccessibleTable* AsTable() override 
 		{ 
 			return this; 
 		}
 		// ~
 
 		// IAccessibleTable
-		virtual TArray<TSharedPtr<IAccessibleWidget>> GetSelectedItems() const 
+		virtual TArray<TSharedPtr<IAccessibleWidget>> GetSelectedItems() const override 
 		{ 
 			TArray<TSharedPtr<IAccessibleWidget>> SelectedItemsArray;
 			if (Widget.IsValid())
@@ -962,7 +962,7 @@ protected:
 			return SelectedItemsArray;
 		}
 
-		virtual bool CanSupportMultiSelection() const 
+		virtual bool CanSupportMultiSelection() const override 
 		{ 
 			if (Widget.IsValid())
 			{
@@ -972,7 +972,7 @@ protected:
 			return false; 
 		}
 
-		virtual bool IsSelectionRequired() const 
+		virtual bool IsSelectionRequired() const override 
 		{ 
 			return false; 
 		}

@@ -408,7 +408,7 @@ private:
 	FNavigationReply OnNavigation_Default(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
 
 protected:
-	SLATE_API void OnClippingChanged();
+	SLATE_API void OnClippingChanged() override;
 
 public:
 	bool HasNavigationMetaData() const

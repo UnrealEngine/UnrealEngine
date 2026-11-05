@@ -118,8 +118,8 @@ namespace UE
 				return TranslatorID;
 			}
 
-			INTERCHANGEDISPATCHER_API virtual FString ToJson() const;
-			INTERCHANGEDISPATCHER_API virtual bool FromJson(const FString& JsonString);
+			INTERCHANGEDISPATCHER_API virtual FString ToJson() const override;
+			INTERCHANGEDISPATCHER_API virtual bool FromJson(const FString& JsonString) override;
 
 			INTERCHANGEDISPATCHER_API virtual TSharedPtr<FJsonObject> GetActionDataObject() const;
 			virtual bool IsActionDataObjectValid(const FJsonObject& ActionDataObject)
@@ -200,8 +200,8 @@ namespace UE
 				return TranslatorID;
 			}
 
-			INTERCHANGEDISPATCHER_API virtual FString ToJson() const;
-			INTERCHANGEDISPATCHER_API virtual bool FromJson(const FString& JsonString);
+			INTERCHANGEDISPATCHER_API virtual FString ToJson() const override;
+			INTERCHANGEDISPATCHER_API virtual bool FromJson(const FString& JsonString) override;
 
 			FString GetPayloadKey() const
 			{

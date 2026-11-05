@@ -15,12 +15,12 @@ public:
 	 * @param	Src		the object to serialize which may contain a references
 	 */
 	FArchiveFindAllRefs(UObject* Src);
-	virtual FString GetArchiveName() const { return TEXT("FArchiveFindAllRefs"); }
+	virtual FString GetArchiveName() const override { return TEXT("FArchiveFindAllRefs"); }
 
 	/** List of all direct references from the Object passed to the constructor **/
 	TArray<UObject*>	References;
 
 private:
 	/** Serialize a reference **/
-	FArchive& operator<<( class UObject*& Obj );
+	FArchive& operator<<( class UObject*& Obj ) override;
 };

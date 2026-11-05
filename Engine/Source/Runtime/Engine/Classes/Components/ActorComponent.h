@@ -902,11 +902,11 @@ public:
 	ENGINE_API virtual bool ShouldIncrementalPreUnregister() const;
 
 	//~ Begin IAsyncPhysicsStateProcessor
-	virtual bool AllowsAsyncPhysicsStateCreation() const
+	virtual bool AllowsAsyncPhysicsStateCreation() const override
 	{
 		return false;
 	}
-	virtual bool AllowsAsyncPhysicsStateDestruction() const
+	virtual bool AllowsAsyncPhysicsStateDestruction() const override
 	{
 		return false;
 	}

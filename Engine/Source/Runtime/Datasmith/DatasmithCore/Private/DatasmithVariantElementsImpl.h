@@ -63,13 +63,13 @@ public:
 	{
 	}
 
-	virtual void SetRecordedData(const uint8* InData, int32 InNumBytes)
+	virtual void SetRecordedData(const uint8* InData, int32 InNumBytes) override
 	{
 		Data.SetNumUninitialized(InNumBytes);
 		FMemory::Memcpy(Data.GetData(), InData, InNumBytes);
 	}
 
-	virtual const TArray<uint8>& GetRecordedData() const
+	virtual const TArray<uint8>& GetRecordedData() const override
 	{
 		return Data;
 	}
@@ -86,12 +86,12 @@ public:
 	{
 	}
 
-	virtual void SetRecordedObject(TWeakPtr<IDatasmithElement> InObject)
+	virtual void SetRecordedObject(TWeakPtr<IDatasmithElement> InObject) override
 	{
 		Object = InObject;
 	}
 
-	virtual TWeakPtr<IDatasmithElement> GetRecordedObject() const
+	virtual TWeakPtr<IDatasmithElement> GetRecordedObject() const override
 	{
 		return Object;
 	}

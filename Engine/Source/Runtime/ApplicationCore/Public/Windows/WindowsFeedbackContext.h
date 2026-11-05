@@ -20,6 +20,6 @@ class FWindowsFeedbackContext : public FFeedbackContext
 public:
 	APPLICATIONCORE_API bool YesNof(const FText& Question) override;
 
-	FContextSupplier* GetContext() const { return Context; }
-	void SetContext(FContextSupplier* InContext) { Context = InContext; }
+	FContextSupplier* GetContext() const override { return Context; }
+	void SetContext(FContextSupplier* InContext) override { Context = InContext; }
 };

@@ -162,7 +162,7 @@ public:
 
 	virtual void AddTag(const TCHAR* InTag) override { Tags.Get().Add(InTag); }
 	virtual void ResetTags() override { Tags.Get().Reset(); }
-	virtual int32 GetTagsCount() const { return Tags.Get().Num(); }
+	virtual int32 GetTagsCount() const override { return Tags.Get().Num(); }
 	virtual const TCHAR* GetTag(int32 TagIndex) const override { return Tags.Get().IsValidIndex(TagIndex) ? *Tags.Get()[TagIndex] : nullptr; }
 
 	virtual void AddChild(const TSharedPtr< IDatasmithActorElement >& InChild, EDatasmithActorAttachmentRule AttachementRule = EDatasmithActorAttachmentRule::KeepWorldTransform) override;
@@ -365,8 +365,8 @@ public:
 	virtual float GetHeight() const override { return Height; }
 	virtual float GetDepth() const override { return Depth; }
 
-	virtual int32 GetLightmapCoordinateIndex() const { return LightmapCoordinateIndex; }
-	virtual void SetLightmapCoordinateIndex(int32 UVChannel) { LightmapCoordinateIndex = UVChannel;  }
+	virtual int32 GetLightmapCoordinateIndex() const override { return LightmapCoordinateIndex; }
+	virtual void SetLightmapCoordinateIndex(int32 UVChannel) override { LightmapCoordinateIndex = UVChannel;  }
 
 	virtual int32 GetLightmapSourceUV() const override { return LightmapSourceUV; }
 	virtual void SetLightmapSourceUV( int32 UVChannel ) override { LightmapSourceUV = UVChannel; }
@@ -679,8 +679,8 @@ public:
 	{
 	}
 
-	virtual void SetIntensityUnits(EDatasmithLightUnits InUnits) { Units = InUnits; }
-	virtual EDatasmithLightUnits GetIntensityUnits() const { return (EDatasmithLightUnits)Units; }
+	virtual void SetIntensityUnits(EDatasmithLightUnits InUnits) override { Units = InUnits; }
+	virtual EDatasmithLightUnits GetIntensityUnits() const override { return (EDatasmithLightUnits)Units; }
 
 	virtual float GetSourceRadius() const override { return SourceRadius; }
 	virtual void SetSourceRadius(float InSourceRadius) override { SourceRadius = InSourceRadius; }
@@ -862,8 +862,8 @@ public:
 	virtual TSharedRef< IDatasmithPostProcessElement > GetSettings() const override { return Settings.Inner.ToSharedRef(); }
 	virtual void SetSettings(const TSharedRef< IDatasmithPostProcessElement >& InSettings) override { Settings.Inner = InSettings; }
 
-	virtual bool GetEnabled() const { return bEnabled; }
-	virtual void SetEnabled( bool bInEnabled ) { bEnabled = bInEnabled; }
+	virtual bool GetEnabled() const override { return bEnabled; }
+	virtual void SetEnabled( bool bInEnabled ) override { bEnabled = bInEnabled; }
 
 	virtual bool GetUnbound() const override { return bUnbound; }
 	virtual void SetUnbound( bool bInUnbound) override { bUnbound = bInUnbound; }
@@ -1550,7 +1550,7 @@ public:
 	UE_API explicit FDatasmithMetaDataElementImpl(const TCHAR* InName);
 
 	virtual const TSharedPtr< IDatasmithElement >& GetAssociatedElement() const override { return AssociatedElement.Inner; }
-	virtual void SetAssociatedElement(const TSharedPtr< IDatasmithElement >& Element) { AssociatedElement.Inner = Element; }
+	virtual void SetAssociatedElement(const TSharedPtr< IDatasmithElement >& Element) override { AssociatedElement.Inner = Element; }
 
 	virtual int32 GetPropertiesCount() const override { return Properties.Num(); }
 
@@ -1574,14 +1574,14 @@ class FDatasmithDecalActorElementImpl : public FDatasmithCustomActorElementImpl<
 public:
 	UE_API explicit FDatasmithDecalActorElementImpl( const TCHAR* InName );
 
-	UE_API virtual FVector GetDimensions() const;
-	UE_API virtual void SetDimensions( const FVector& InDimensions );
+	UE_API virtual FVector GetDimensions() const override;
+	UE_API virtual void SetDimensions( const FVector& InDimensions ) override;
 
-	UE_API virtual const TCHAR* GetDecalMaterialPathName() const;
-	UE_API virtual void SetDecalMaterialPathName( const TCHAR* InMaterialPathName );
+	UE_API virtual const TCHAR* GetDecalMaterialPathName() const override;
+	UE_API virtual void SetDecalMaterialPathName( const TCHAR* InMaterialPathName ) override;
 
-	UE_API virtual int32 GetSortOrder() const;
-	UE_API virtual void SetSortOrder( int32 InSortOrder );
+	UE_API virtual int32 GetSortOrder() const override;
+	UE_API virtual void SetSortOrder( int32 InSortOrder ) override;
 
 private:
 	int32 SortOrderPropertyIndex;

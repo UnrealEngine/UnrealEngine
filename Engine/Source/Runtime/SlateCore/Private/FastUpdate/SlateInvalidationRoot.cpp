@@ -972,7 +972,7 @@ void FSlateInvalidationRoot::ProcessPreUpdate()
 					PostUpdate.ForEachIndexes(ReSortIfNeeded);
 					PrepassUpdate.ForEachIndexes(ReSortIfNeeded);
 				}
-				virtual void ProxiesPostResort()
+				virtual void ProxiesPostResort() override
 				{
 					for (FSlateInvalidationWidgetPreHeap::FElement* Element : WidgetToResort)
 					{

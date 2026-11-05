@@ -53,7 +53,7 @@ public:
 	bool IsReading() const { return Mode == OSCPacketMode::Read; }
 
 	/* Returns the address of this packet */
-	FString GetPath() const
+	FString GetPath() const override
 	{
 		return Address;
 	}
@@ -83,18 +83,18 @@ public:
 	}
 
 	/* Set our destination address */
-	UE_API int SetPath(const TCHAR* Address);
+	UE_API int SetPath(const TCHAR* Address) override;
 
 	/* Reset us for reading. The next argument read will be our first argument */
 	UE_API void	ResetRead();
 
-	virtual FBackChannelPacketType GetProtocolID() const { return FBackChannelPacketType('B','O','S','C'); }
+	virtual FBackChannelPacketType GetProtocolID() const override { return FBackChannelPacketType('B','O','S','C'); }
 
-	virtual FString GetProtocolName() const { return TEXT("BackChannelOSC"); }
+	virtual FString GetProtocolName() const override { return TEXT("BackChannelOSC"); }
 
-	virtual bool IsWritable() const { return IsWriting(); }
+	virtual bool IsWritable() const override { return IsWriting(); }
 
-	virtual bool IsReadable() const { return IsReading(); }
+	virtual bool IsReadable() const override { return IsReading(); }
 
 	//! Int32 read/write
 

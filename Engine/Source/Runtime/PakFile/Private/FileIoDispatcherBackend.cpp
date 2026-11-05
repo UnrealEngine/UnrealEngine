@@ -996,7 +996,7 @@ public:
 	virtual bool							DoesChunkExist(const FIoChunkId& ChunkId) const override;
 	virtual TIoStatusOr<uint64>				GetSizeForChunk(const FIoChunkId& ChunkId) const override;
 	virtual TIoStatusOr<FIoMappedRegion>	OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) override;
-	virtual const TCHAR*					GetName() const { return TEXT("File"); }
+	virtual const TCHAR*					GetName() const override { return TEXT("File"); }
 
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 	// UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider

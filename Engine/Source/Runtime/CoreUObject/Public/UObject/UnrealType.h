@@ -2170,17 +2170,17 @@ public:
 	// End of FNumericProperty interface
 
 private:
-	virtual bool CanHoldDoubleValueInternal(double Value) const
+	virtual bool CanHoldDoubleValueInternal(double Value) const override
 	{
 		return (double)(InTCppType)Value == Value;
 	}
 
-	virtual bool CanHoldSignedValueInternal(int64 Value) const
+	virtual bool CanHoldSignedValueInternal(int64 Value) const override
 	{
 		return (int64)(InTCppType)Value == Value;
 	}
 
-	virtual bool CanHoldUnsignedValueInternal(uint64 Value) const
+	virtual bool CanHoldUnsignedValueInternal(uint64 Value) const override
 	{
 		return (uint64)(InTCppType)Value == Value;
 	}
@@ -3196,7 +3196,7 @@ public:
 		return *reinterpret_cast<TObjectPtr<UObject>*>(const_cast<void*>(PropertyValueAddress));
 	}
 
-	virtual bool HasIntrusiveUnsetOptionalState() const 
+	virtual bool HasIntrusiveUnsetOptionalState() const override 
 	{
 		// If an object pointer is marked as non-nullable, then nullptr can be used as an intrusive unset state 
 		// At present, no C++ properties can be marked with this flag because TOptional<UObject*> and TOptional<TObjectPtr<UObject>> 
@@ -3209,12 +3209,12 @@ public:
 		ClearValue(Data);
 	}
 
-	virtual bool IsIntrusiveOptionalValueSet(const void* Data) const 
+	virtual bool IsIntrusiveOptionalValueSet(const void* Data) const override 
 	{
 		return GetPropertyValue(Data) != nullptr;
 	}
 
-	virtual void ClearIntrusiveOptionalValue(void* Data) const 
+	virtual void ClearIntrusiveOptionalValue(void* Data) const override 
 	{
 		ClearValue(Data);
 	}
@@ -6266,7 +6266,7 @@ public:
 	UE_API virtual void EmitIntrusiveOptionalReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
 
 private:
-	UE_API virtual uint32 GetValueTypeHashInternal(const void* Src) const;
+	UE_API virtual uint32 GetValueTypeHashInternal(const void* Src) const override;
 };
 
 /*-----------------------------------------------------------------------------
@@ -6525,7 +6525,7 @@ public:
 	UE_API virtual void ClearDelegate(UObject* Parent = nullptr, void* PropertyValue = nullptr) const override;
 
 protected:
-	UE_API virtual FMulticastScriptDelegate& GetMulticastScriptDelegate(const void* PropertyValue, int32 Index) const;
+	UE_API virtual FMulticastScriptDelegate& GetMulticastScriptDelegate(const void* PropertyValue, int32 Index) const override;
 	// End of FMulticastDelegateProperty interface
 };
 
@@ -6579,7 +6579,7 @@ public:
 	UE_API virtual void ClearDelegate(UObject* Parent = nullptr, void* PropertyValue = nullptr) const override;
 
 protected:
-	UE_API virtual FMulticastScriptDelegate& GetMulticastScriptDelegate(const void* PropertyValue, int32 Index) const;
+	UE_API virtual FMulticastScriptDelegate& GetMulticastScriptDelegate(const void* PropertyValue, int32 Index) const override;
 	// End of FMulticastDelegateProperty interface
 
 private:
@@ -6716,7 +6716,7 @@ protected:
 	 *
 	 * @param	NewListSize		the new size for this list
 	 */
-	UE_API virtual void SetListSize( int32 NewListSize );
+	UE_API virtual void SetListSize( int32 NewListSize ) override;
 };
 
 

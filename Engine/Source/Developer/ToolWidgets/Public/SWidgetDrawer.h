@@ -49,7 +49,7 @@ public:
 	 */
 	UE_API void Construct(const FArguments& InArgs, FName InStatusBarName);
 	
-	virtual bool SupportsKeyboardFocus() const { return false; }
+	virtual bool SupportsKeyboardFocus() const override { return false; }
 	
 
 	/**

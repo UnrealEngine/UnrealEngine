@@ -20,7 +20,7 @@ class UMessageBusTesterSettings : public UDeveloperSettings
 public:
 	UE_API UMessageBusTesterSettings();
 	//~ Begin UDevelopperSettings interface
-	UE_API virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const override;
 #if WITH_EDITOR
 	UE_API virtual FText GetSectionText() const override;
 #endif

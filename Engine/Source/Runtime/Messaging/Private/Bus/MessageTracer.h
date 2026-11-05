@@ -148,7 +148,7 @@ public:
 
 	virtual void Reset() override;
 	virtual void Step() override;
-	virtual void Stop();
+	virtual void Stop() override;
 	virtual bool Tick(float DeltaTime) override;
 
 protected:

@@ -22,7 +22,7 @@ public:
 	{
 	}
 		
-	void RequestUri(const FString& DeltaId, const FString& BuildId, FUriProviderCompleteDelegate& OnCompleteDelegate)
+	void RequestUri(const FString& DeltaId, const FString& BuildId, FUriProviderCompleteDelegate& OnCompleteDelegate) override
 	{
 		if (bRequestInProgress)
 		{

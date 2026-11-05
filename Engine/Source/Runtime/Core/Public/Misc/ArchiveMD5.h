@@ -23,7 +23,7 @@ public:
 		SetIsPersistent(false);
 	}
 
-	CORE_API virtual FString GetArchiveName() const;
+	CORE_API virtual FString GetArchiveName() const override;
 
 	void Serialize(void* Data, int64 Num) override
 	{

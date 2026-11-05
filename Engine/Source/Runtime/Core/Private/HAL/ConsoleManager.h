@@ -128,7 +128,7 @@ private:
 	 * @param Name Name of the console object to remove (not case sensitive)
 	 * @param bKeepState if the current state is kept in memory until a cvar with the same name is registered
 	 */
-	void UnregisterConsoleObject(const TCHAR* Name, bool bKeepState);
+	void UnregisterConsoleObject(const TCHAR* Name, bool bKeepState) override;
 
 	/**
 	 * Keeps a console object alive after a newer registration of the same name has displaced it.

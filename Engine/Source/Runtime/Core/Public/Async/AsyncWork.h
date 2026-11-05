@@ -105,7 +105,7 @@ class FAutoDeleteAsyncTask :
 	/**
 	* Always called from the thread pool. Just passes off to DoWork
 	**/
-	virtual void DoThreadedWork()
+	virtual void DoThreadedWork() override
 	{
 		DoWork();
 	}
@@ -114,7 +114,7 @@ class FAutoDeleteAsyncTask :
 	 * Always called from the thread pool. Called if the task is removed from queue before it has started which might happen at exit.
 	 * If the user job can abandon, we do that, otherwise we force the work to be done now (doing nothing would not be safe).
 	 */
-	virtual void Abandon(void)
+	virtual void Abandon(void) override
 	{
 		if (Task.CanAbandon())
 		{

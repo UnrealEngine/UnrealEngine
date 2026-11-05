@@ -1875,7 +1875,7 @@ public:
 	ENGINE_API virtual void GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const override;
 	
 #if !UE_BUILD_SHIPPING
-	virtual void DumpShaderList(FShaderListReport& Out) const;
+	virtual void DumpShaderList(FShaderListReport& Out) const override;
 #endif // !UE_BUILD_SHIPPING
 
 	/** Builds a list of the shader pipelines in a shader map. */

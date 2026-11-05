@@ -311,8 +311,8 @@ public:
 		return SkinningCacheState;
 	}
 
-	ENGINE_API void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList);
-	ENGINE_API void DestroyRenderThreadResources();
+	ENGINE_API void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
+	ENGINE_API void DestroyRenderThreadResources() override;
 
 	void SetUniqueAnimationCount(uint32 InUniqueAnimationCount)
 	{

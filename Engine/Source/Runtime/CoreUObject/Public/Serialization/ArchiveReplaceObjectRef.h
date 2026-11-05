@@ -31,7 +31,7 @@ public:
 	/**
 	* Returns the name of this archive.
 	**/
-	virtual FString GetArchiveName() const { return TEXT("ReplaceObjectRef"); }
+	virtual FString GetArchiveName() const override { return TEXT("ReplaceObjectRef"); }
 	
 protected:
 

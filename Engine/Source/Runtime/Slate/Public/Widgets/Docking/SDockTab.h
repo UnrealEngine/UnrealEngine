@@ -182,7 +182,7 @@ public:
 	SLATE_API bool IsForeground() const;
 
 	/** @return the Foreground color that this widget sets; unset options if the widget does not set a foreground color */
-	SLATE_API virtual FSlateColor GetForegroundColor() const;
+	SLATE_API virtual FSlateColor GetForegroundColor() const override;
 
 	/** Add any entries specific to this tab to the tab context menu */
 	SLATE_API void ExtendContextMenu(FMenuBuilder& MenuBuilder);

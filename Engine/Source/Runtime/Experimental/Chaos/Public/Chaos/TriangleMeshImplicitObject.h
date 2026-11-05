@@ -713,8 +713,8 @@ private:
 			return ImplicitObjectType::TriangleMesh;
 		}
 
-		CHAOS_API virtual Chaos::FImplicitObjectPtr CopyGeometry() const;
-		CHAOS_API virtual Chaos::FImplicitObjectPtr DeepCopyGeometry() const;
+		CHAOS_API virtual Chaos::FImplicitObjectPtr CopyGeometry() const override;
+		CHAOS_API virtual Chaos::FImplicitObjectPtr DeepCopyGeometry() const override;
 
 		UE_DEPRECATED(5.4, "Use DeepCopyGeometry instead")
 		CHAOS_API TUniquePtr<FTriangleMeshImplicitObject> CopySlow() const;
@@ -835,7 +835,7 @@ private:
 
 		CHAOS_API virtual void Serialize(FChaosArchive& Ar) override;
 
-		virtual FString ToString() const
+		virtual FString ToString() const override
 		{
 			return FString::Printf(TEXT("TriangleMesh"));
 		}

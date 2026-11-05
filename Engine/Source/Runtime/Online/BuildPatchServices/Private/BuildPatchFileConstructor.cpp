@@ -1344,7 +1344,7 @@ public:
 	// Consistency failures in this will pass as data read fails, which will end up redirecting to
 	// the cloud. However the post-file consistency check will catch it and fail the install.
 	// Constructor thread only for this chunk source
-	[[nodiscard]] FRequestProcessFn CreateRequest(const FGuid& DataId, FMutableMemoryView DestinationBuffer, void* UserPtr, FChunkRequestCompleteDelegate CompleteFn)
+	[[nodiscard]] FRequestProcessFn CreateRequest(const FGuid& DataId, FMutableMemoryView DestinationBuffer, void* UserPtr, FChunkRequestCompleteDelegate CompleteFn) override
 	{
 		// LONGTERM - can we make this fully async once we have a pipe we can prevent reentrancy on or ReadAtOffset API?
 		TRACE_CPUPROFILER_EVENT_SCOPE(BackingStoreRead);

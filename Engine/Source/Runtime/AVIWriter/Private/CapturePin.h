@@ -71,24 +71,24 @@ public:
 	~FCapturePin();
 
 	// Override the version that offers exactly one media type
-	HRESULT DecideBufferSize(IMemAllocator *pAlloc, ALLOCATOR_PROPERTIES *pRequest);
-	HRESULT FillBuffer(IMediaSample *pSample);
+	HRESULT DecideBufferSize(IMemAllocator *pAlloc, ALLOCATOR_PROPERTIES *pRequest) override;
+	HRESULT FillBuffer(IMediaSample *pSample) override;
 
 	// the loop executed while running
-	HRESULT DoBufferProcessingLoop(void);
+	HRESULT DoBufferProcessingLoop(void) override;
 
 	// Set the agreed media type and set up the necessary parameters
-	HRESULT SetMediaType(const CMediaType *pMediaType);
+	HRESULT SetMediaType(const CMediaType *pMediaType) override;
 
 	// Support multiple display formats
-	HRESULT CheckMediaType(const CMediaType *pMediaType);
-	HRESULT GetMediaType(int32 iPosition, CMediaType *pmt);
+	HRESULT CheckMediaType(const CMediaType *pMediaType) override;
+	HRESULT GetMediaType(int32 iPosition, CMediaType *pmt) override;
 
 	// Quality control
 	// Not implemented because we aren't going in real time.
 	// If the file-writing filter slows the graph down, we just do nothing, which means
 	// wait until we're unblocked. No frames are ever dropped.
-	STDMETHODIMP Notify(IBaseFilter *pSelf, Quality q)
+	STDMETHODIMP Notify(IBaseFilter *pSelf, Quality q) override
 	{
 		return E_FAIL;
 	}

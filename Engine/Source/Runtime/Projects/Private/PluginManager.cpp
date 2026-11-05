@@ -1467,7 +1467,7 @@ void FPluginManager::FindPluginManifestsInDirectory(const FString& PluginManifes
 		{
 		}
 
-		virtual bool Visit(const TCHAR* FileNameOrDirectory, bool bIsDirectory)
+		virtual bool Visit(const TCHAR* FileNameOrDirectory, bool bIsDirectory) override
 		{
 			if (!bIsDirectory)
 			{
@@ -1563,7 +1563,7 @@ public:
 	FPakFileSearchVisitor(TArray<FString>& InFoundFiles)
 		: FoundFiles(InFoundFiles)
 	{}
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 	{
 		if (bIsDirectory == false)
 		{

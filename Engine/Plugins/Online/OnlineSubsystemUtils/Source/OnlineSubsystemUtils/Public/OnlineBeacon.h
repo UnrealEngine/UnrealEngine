@@ -75,7 +75,7 @@ class AOnlineBeacon : public AActor, public FNetworkNotify
 	virtual const AActor* GetNetOwner() const override { return nullptr; }
 	virtual UNetConnection* GetNetConnection() const override { return nullptr; }
 	virtual bool IsLevelBoundsRelevant() const override { return false; }
-	ONLINESUBSYSTEMUTILS_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason);
+	ONLINESUBSYSTEMUTILS_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	//~ End AActor Interface
 
 	//~ Begin FNetworkNotify Interface

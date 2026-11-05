@@ -149,7 +149,7 @@ protected:
 	UE_API virtual bool CanEditData() const override;
 	UE_API virtual void CompareAgainst(const FOnlinePartyRepDataBase& OldData) const override;
 	UE_API virtual const USocialParty* GetOwnerParty() const override;
-	UE_API virtual const UPartyMember* GetOwningMember() const;
+	UE_API virtual const UPartyMember* GetOwningMember() const override;
 
 private:
 	TWeakObjectPtr<const UPartyMember> OwnerMember;

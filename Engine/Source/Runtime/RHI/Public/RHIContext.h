@@ -751,9 +751,9 @@ public:
 		return ERHIPipeline::Graphics;
 	}
 
-	virtual void RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) = 0;
+	virtual void RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) override = 0;
 
-	virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) = 0;
+	virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override = 0;
 
 	// Useful when used with geometry shader (emit polygons to different viewports), otherwise SetViewPort() is simpler
 	// @param Count >0
@@ -957,7 +957,7 @@ public:
 	}
 #endif
 
-	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState)
+	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override
 	{
 		if (FRHIComputePipelineStateFallback* FallbackState = static_cast<FRHIComputePipelineStateFallback*>(ComputePipelineState))
 		{

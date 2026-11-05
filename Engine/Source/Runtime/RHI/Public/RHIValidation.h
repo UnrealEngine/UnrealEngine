@@ -233,14 +233,14 @@ public:
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FMeshShaderRHIRef RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
+	virtual FMeshShaderRHIRef RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc) override
 	{
 		check(RHISupportsMeshShadersTier0(GMaxRHIShaderPlatform));
 		return RHI->RHICreateMeshShader(CreateShaderDesc);
 	}
 
 	// FlushType: Wait RHI Thread
-	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
+	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc) override
 	{
 		check(RHISupportsMeshShadersTier0(GMaxRHIShaderPlatform));
 		return RHI->RHICreateAmplificationShader(CreateShaderDesc);
@@ -281,9 +281,9 @@ public:
 		RHI->RHIWriteGPUFence_TopOfPipe(RHICmdList, FenceRHI);
 	}
 
-	virtual void RHICreateTransition(FRHITransition* Transition, const FRHITransitionCreateInfo& CreateInfo);
+	virtual void RHICreateTransition(FRHITransition* Transition, const FRHITransitionCreateInfo& CreateInfo) override;
 
-	virtual void RHIReleaseTransition(FRHITransition* Transition)
+	virtual void RHIReleaseTransition(FRHITransition* Transition) override
 	{
 		RHI->RHIReleaseTransition(Transition);
 	}
@@ -348,12 +348,12 @@ public:
 		RHI->UnlockStagingBuffer_RenderThread(RHICmdList, StagingBuffer);
 	}
 
-	virtual void RHIMapStagingSurface_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 GPUIndex, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight)
+	virtual void RHIMapStagingSurface_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 GPUIndex, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight) override
 	{
 		RHI->RHIMapStagingSurface_RenderThread(RHICmdList, Texture, GPUIndex, Fence, OutData, OutWidth, OutHeight);
 	}
 
-	virtual void RHIUnmapStagingSurface_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 GPUIndex)
+	virtual void RHIUnmapStagingSurface_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 GPUIndex) override
 	{
 		RHI->RHIUnmapStagingSurface_RenderThread(RHICmdList, Texture, GPUIndex);
 	}
@@ -447,11 +447,11 @@ public:
 	}
 #endif
 
-	virtual FTextureReferenceRHIRef RHICreateTextureReference(FRHICommandListBase& RHICmdList, FRHITexture* InReferencedTexture)
+	virtual FTextureReferenceRHIRef RHICreateTextureReference(FRHICommandListBase& RHICmdList, FRHITexture* InReferencedTexture) override
 	{
 		return RHI->RHICreateTextureReference(RHICmdList, InReferencedTexture);
 	}
-	virtual void RHIUpdateTextureReference(FRHICommandListBase& RHICmdList, FRHITextureReference* TextureRef, FRHITexture* NewTexture)
+	virtual void RHIUpdateTextureReference(FRHICommandListBase& RHICmdList, FRHITextureReference* TextureRef, FRHITexture* NewTexture) override
 	{
 		RHI->RHIUpdateTextureReference(RHICmdList, TextureRef, NewTexture);
 	}
@@ -1079,7 +1079,7 @@ public:
 		return RHI->RHICalcRayTracingClusterOperationSize(Initializer);
 	}
 
-	virtual FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader)
+	virtual FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader) override
 	{
 		return RHI->RHIGetRayTracingGeometryOfflineMetadata(OfflineDataHeader);
 	}
@@ -1090,7 +1090,7 @@ public:
 	}
 
 #if !UE_BUILD_SHIPPING
-	void RHISerializeAccelerationStructure(FRHICommandListImmediate& RHICmdList, FRHIRayTracingScene* Scene, const TCHAR* Path)
+	void RHISerializeAccelerationStructure(FRHICommandListImmediate& RHICmdList, FRHIRayTracingScene* Scene, const TCHAR* Path) override
 	{
 		return RHI->RHISerializeAccelerationStructure(RHICmdList, Scene, Path);
 	}
@@ -1102,7 +1102,7 @@ public:
 		return RHI->RHICreateShaderBundle(CreateInfo);
 	}
 
-	virtual void RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdList, uint32 GPUIndex, TConstArrayView<FRHIResource*> Resources, uint64* AddressesPtr)
+	virtual void RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdList, uint32 GPUIndex, TConstArrayView<FRHIResource*> Resources, uint64* AddressesPtr) override
 	{
 		return RHI->RHIWriteResourceGPUAddresses(RHICmdList, GPUIndex, Resources, AddressesPtr);
 	}

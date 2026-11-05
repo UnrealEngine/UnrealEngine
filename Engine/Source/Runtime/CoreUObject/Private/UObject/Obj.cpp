@@ -5606,7 +5606,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 					UObject* RootObject;
 
 					// The serialize operator is private as we don't support changing RootObject. */
-					FArchive& operator<<( UObject*& Object )
+					FArchive& operator<<( UObject*& Object ) override
 					{
 						if ( Object != NULL )
 						{

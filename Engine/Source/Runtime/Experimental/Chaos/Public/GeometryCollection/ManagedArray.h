@@ -575,7 +575,7 @@ public:
 	*
 	* @param Chaos::FChaosArchive& Ar
 	*/
-	virtual void Serialize(Chaos::FChaosArchive& Ar)
+	virtual void Serialize(Chaos::FChaosArchive& Ar) override
 	{		
 		Ar.UsingCustomVersion(FDestructionObjectVersion::GUID);
 		int Version = 1;
@@ -617,7 +617,7 @@ protected:
 	*
 	* @param New array size.
 	*/
-	void Resize(const int32 Size) 
+	void Resize(const int32 Size) override 
 	{ 
 		Array.SetNum(Size,EAllowShrinking::Yes);
 	}
@@ -627,7 +627,7 @@ protected:
 	*
 	* @param New array reservation size.
 	*/
-	void Reserve(const int32 Size)
+	void Reserve(const int32 Size) override
 	{
 		Array.Reserve(Size);
 	}
@@ -636,7 +636,7 @@ protected:
 	* Protected clear to prevent external clearing of the array
 	*
 	*/
-	void Empty()
+	void Empty() override
 	{
 		Array.Empty();
 	}
@@ -990,7 +990,7 @@ public:
 	*
 	* @param Chaos::FChaosArchive& Ar
 	*/
-	virtual void Serialize(Chaos::FChaosArchive& Ar)
+	virtual void Serialize(Chaos::FChaosArchive& Ar) override
 	{
 		// we need to keep the backward compatibility with TManagedArray<bool> when it inherited from TManagedArrayBase<T>
 		Ar.UsingCustomVersion(FDestructionObjectVersion::GUID);
@@ -1024,7 +1024,7 @@ protected:
 	*
 	* @param New array size.
 	*/
-	void Resize(const int32 Size)
+	void Resize(const int32 Size) override
 	{
 		if (Size > Array.Num())
 		{
@@ -1042,7 +1042,7 @@ protected:
 	*
 	* @param New array reservation size.
 	*/
-	void Reserve(const int32 Size)
+	void Reserve(const int32 Size) override
 	{
 		Array.Reserve(Size);
 	}
@@ -1051,7 +1051,7 @@ protected:
 	* Protected clear to prevent external clearing of the array
 	*
 	*/
-	void Empty()
+	void Empty() override
 	{
 		Array.Empty();
 	}

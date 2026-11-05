@@ -256,15 +256,15 @@ public:
 	const FVector2D& GetCoordinateBias() const { return CoordinateBias; }
 
 	// FLightMap interface.
-	ENGINE_API virtual void AddReferencedObjects( FReferenceCollector& Collector );
+	ENGINE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 
-	ENGINE_API virtual void Serialize(FArchive& Ar);
-	ENGINE_API virtual FLightMapInteraction GetInteraction(ERHIFeatureLevel::Type InFeatureLevel) const;
-	ENGINE_API virtual FShadowMapInteraction GetShadowInteraction(ERHIFeatureLevel::Type InFeatureLevel) const;
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+	ENGINE_API virtual FLightMapInteraction GetInteraction(ERHIFeatureLevel::Type InFeatureLevel) const override;
+	ENGINE_API virtual FShadowMapInteraction GetShadowInteraction(ERHIFeatureLevel::Type InFeatureLevel) const override;
 
 	// Runtime type casting.
-	virtual const FLightMap2D* GetLightMap2D() const { return this; }
-	virtual FLightMap2D* GetLightMap2D() { return this; }
+	virtual const FLightMap2D* GetLightMap2D() const override { return this; }
+	virtual FLightMap2D* GetLightMap2D() override { return this; }
 
 	/**
 	 * Allocates texture space for the light-map and stores the light-map's raw data for deferred encoding.
@@ -419,9 +419,9 @@ public:
 	}
 
 	// FLightMap interface.
-	virtual void Serialize(FArchive& Ar);
+	virtual void Serialize(FArchive& Ar) override;
 
-	virtual FLightMapInteraction GetInteraction(ERHIFeatureLevel::Type InFeatureLevel) const { return FLightMapInteraction::None(); }
+	virtual FLightMapInteraction GetInteraction(ERHIFeatureLevel::Type InFeatureLevel) const override { return FLightMapInteraction::None(); }
 };
 
 /** Stores debug information for a lightmap sample. */
@@ -611,8 +611,8 @@ public:
 	FLightmapResourceCluster() : AllocatedVT(nullptr) {}
 	ENGINE_API virtual ~FLightmapResourceCluster();
 
-	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList);
-	ENGINE_API virtual void ReleaseRHI();
+	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	ENGINE_API virtual void ReleaseRHI() override;
 
 	ENGINE_API void SetShaderPlatformAndInitialize(EShaderPlatform InShaderPlatform);
 

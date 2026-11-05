@@ -385,22 +385,22 @@ public:
 	 * @param Name Name of property to serialize
 	 * @param Map The Map to copy String values from
 	 */
-	virtual void SerializeMapSafe(FStringView Name, FJsonSerializableKeyValueMap& Map)
+	virtual void SerializeMapSafe(FStringView Name, FJsonSerializableKeyValueMap& Map) override
 	{
 		SerializeMap(Name, Map);
 	}
 
-	virtual void WriteIdentifierPrefix(FStringView Name)
+	virtual void WriteIdentifierPrefix(FStringView Name) override
 	{
 		JsonWriter->WriteIdentifierPrefix(Name);
 	}
 
-	virtual void WriteRawJSONValue(FStringView Value)
+	virtual void WriteRawJSONValue(FStringView Value) override
 	{
 		JsonWriter->WriteRawJSONValue(Value);
 	}
 
-	virtual void WriteRawJSONValue(FUtf8StringView Value)
+	virtual void WriteRawJSONValue(FUtf8StringView Value) override
 	{
 		JsonWriter->WriteRawJSONValue(Value);
 	}

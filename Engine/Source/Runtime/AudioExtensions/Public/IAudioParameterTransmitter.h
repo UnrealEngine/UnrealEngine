@@ -111,7 +111,7 @@ namespace Audio
 		AUDIOEXTENSIONS_API virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 
 		AUDIOEXTENSIONS_API virtual void OnVirtualizeActiveSound() override;
-		AUDIOEXTENSIONS_API virtual void OnRealizeVirtualizedActiveSound(TArray<FAudioParameter>&& InParameters);
+		AUDIOEXTENSIONS_API virtual void OnRealizeVirtualizedActiveSound(TArray<FAudioParameter>&& InParameters) override;
 		AUDIOEXTENSIONS_API bool IsVirtualized() const;
 
 	protected:

@@ -565,7 +565,7 @@ public:
 	SLATE_API virtual bool AnyMenusVisible() const override;
 
 	/** @return	Returns true if we don't allow the cursor to resize Windows */
-	SLATE_API virtual bool IsWindowResizeByMouseBlocked() const;
+	SLATE_API virtual bool IsWindowResizeByMouseBlocked() const override;
 	
 	/**
 	 * Attempt to locate a menu that contains the specified widget
@@ -1082,7 +1082,7 @@ public:
 	 * @param CursorOverlapMode Whether the tooltip window should be permitted to open under the position of the cursor.
 	 * @return The suggested position.
 	 */
-	SLATE_API virtual UE::Slate::FDeprecateVector2DResult CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode = EPopupCursorOverlapMode::PreventOverlap) const;
+	SLATE_API virtual UE::Slate::FDeprecateVector2DResult CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode = EPopupCursorOverlapMode::PreventOverlap) const override;
 
 	/**
 	 * Is the window in the app's destroy queue? If so it will be destroyed next tick.

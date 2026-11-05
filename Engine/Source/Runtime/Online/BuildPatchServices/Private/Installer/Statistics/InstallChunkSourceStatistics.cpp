@@ -24,7 +24,7 @@ namespace BuildPatchServices
 		// IInstallChunkSourceStat interface end.
 
 		// IInstallChunkSourceStatistics interface begin.
-		virtual uint64 GetBytesRead() const;
+		virtual uint64 GetBytesRead() const override;
 		virtual int32 GetNumSuccessfulChunkRecycles() const override;
 		virtual int32 GetNumFailedChunkRecycles() const override;
 		virtual bool IsCurrentlyReading() const override;

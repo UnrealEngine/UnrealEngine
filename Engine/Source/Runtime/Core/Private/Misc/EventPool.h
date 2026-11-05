@@ -27,29 +27,29 @@ public:
 		InnerEvent = nullptr;
 	}
 
-	virtual bool Create(bool bIsManualReset = false)
+	virtual bool Create(bool bIsManualReset = false) override
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return InnerEvent->Create(bIsManualReset);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	virtual bool IsManualReset()
+	virtual bool IsManualReset() override
 	{
 		return InnerEvent->IsManualReset();
 	}
 
-	virtual void Trigger()
+	virtual void Trigger() override
 	{
 		InnerEvent->Trigger();
 	}
 
-	virtual void Reset()
+	virtual void Reset() override
 	{
 		InnerEvent->Reset();
 	}
 
-	virtual bool Wait(uint32 WaitTime, const bool bIgnoreThreadIdleStats = false)
+	virtual bool Wait(uint32 WaitTime, const bool bIgnoreThreadIdleStats = false) override
 	{
 		return InnerEvent->Wait(WaitTime, bIgnoreThreadIdleStats);
 	}

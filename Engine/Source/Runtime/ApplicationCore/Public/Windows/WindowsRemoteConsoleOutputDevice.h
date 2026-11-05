@@ -32,11 +32,11 @@ public:
 	APPLICATIONCORE_API ~FPlaceholder_WindowsRemoteConsoleOutputDevice();
 
 	/** Sends the string to the remote logging host */
-	APPLICATIONCORE_API void Serialize( const TCHAR* Msg, ELogVerbosity::Type Verbosity, const class FName& Category );
+	APPLICATIONCORE_API void Serialize( const TCHAR* Msg, ELogVerbosity::Type Verbosity, const class FName& Category ) override;
 
 private:
-	virtual void Show(bool ShowWindow) {}
-	virtual bool IsShown() { return true; }
+	virtual void Show(bool ShowWindow) override {}
+	virtual bool IsShown() override { return true; }
 
 	class FRemoteConsoleRunnable* Runnable;
 	class FRunnableThread* Thread;

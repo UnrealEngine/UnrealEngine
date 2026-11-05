@@ -12,11 +12,11 @@ namespace UE::Net::Private
 {
 	struct FNopNetSerializerInfo : public FPropertyNetSerializerInfo
 	{
-		virtual const FFieldClass* GetPropertyTypeClass() const { return nullptr; }
-		virtual bool IsSupported(const FProperty* Property) const { return true; }
-		virtual const FNetSerializer* GetNetSerializer(const FProperty* Property) const { return &UE_NET_GET_SERIALIZER(FNopNetSerializer); }
-		virtual bool CanUseDefaultConfig(const FProperty* Property) const { return true; }
-		virtual const FNetSerializerConfig* BuildNetSerializerConfig(void* NetSerializerConfigBuffer, const FProperty* Property) const { return nullptr; }
+		virtual const FFieldClass* GetPropertyTypeClass() const override { return nullptr; }
+		virtual bool IsSupported(const FProperty* Property) const override { return true; }
+		virtual const FNetSerializer* GetNetSerializer(const FProperty* Property) const override { return &UE_NET_GET_SERIALIZER(FNopNetSerializer); }
+		virtual bool CanUseDefaultConfig(const FProperty* Property) const override { return true; }
+		virtual const FNetSerializerConfig* BuildNetSerializerConfig(void* NetSerializerConfigBuffer, const FProperty* Property) const override { return nullptr; }
 	} static const NopNetSerializerInfo;
 
 }

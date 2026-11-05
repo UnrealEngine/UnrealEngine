@@ -1783,7 +1783,7 @@ private:
 		}
 	}
 	
-	virtual FBaseGraphTask* FindWork(ENamedThreads::Type ThreadInNeed)
+	virtual FBaseGraphTask* FindWork(ENamedThreads::Type ThreadInNeed) override
 	{
 		check(false);
 		return nullptr;

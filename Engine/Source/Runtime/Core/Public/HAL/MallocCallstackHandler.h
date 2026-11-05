@@ -82,7 +82,7 @@ public:
 	/**
 	* Mark TLS caches for current thread as unused. Typically before going to sleep. These are the threads that we can trim without waking them up.
 	*/
-	virtual void MarkTLSCachesAsUnusedOnCurrentThread()
+	virtual void MarkTLSCachesAsUnusedOnCurrentThread() override
 	{
 		UsedMalloc->MarkTLSCachesAsUnusedOnCurrentThread();
 	}

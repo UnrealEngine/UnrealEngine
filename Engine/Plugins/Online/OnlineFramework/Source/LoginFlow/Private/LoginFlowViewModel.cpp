@@ -62,7 +62,7 @@ public:
 		return bHandled;
 	}
 
-	virtual const TSharedPtr<FBrowserContextSettings>& GetBrowserContextSettings() const
+	virtual const TSharedPtr<FBrowserContextSettings>& GetBrowserContextSettings() const override
 	{
 		return BrowserContextSettings;
 	}

@@ -96,7 +96,7 @@ public:
 		return MObject->GetNestedType();
 	}
 	
-	virtual Chaos::FImplicitObjectPtr CopyGeometry() const
+	virtual Chaos::FImplicitObjectPtr CopyGeometry() const override
 	{
 		// shallow copying this just requires a copy of the pointer, which is just "this" which will convert into TRefCountPtr<FImplicitObject>
 		// const_cast required here as the invasive ref count needs to be mutated
@@ -124,7 +124,7 @@ public:
 		}
 	}
 
-	virtual Chaos::FImplicitObjectPtr DeepCopyGeometry() const
+	virtual Chaos::FImplicitObjectPtr DeepCopyGeometry() const override
 	{
 		// Deep copy both the transformed wrapper, and the inner object
 		if(MObject)
@@ -292,7 +292,7 @@ public:
 	virtual const TAABB<T, d> BoundingBox() const override { return MLocalBoundingBox; }
 
 	// Calculate the tight-fitting world-space bounding box
-	virtual FAABB3 CalculateTransformedBounds(const FRigidTransform3& InTransform) const
+	virtual FAABB3 CalculateTransformedBounds(const FRigidTransform3& InTransform) const override
 	{
 		return MObject->CalculateTransformedBounds(FRigidTransform3::MultiplyNoScale(MTransform ,InTransform));
 	}

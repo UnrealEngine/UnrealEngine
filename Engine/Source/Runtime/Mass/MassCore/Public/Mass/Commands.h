@@ -297,7 +297,7 @@ struct FMassBatchedEntityCommand : public FMassBatchedCommand
 	}
 
 protected:
-	virtual SIZE_T GetAllocatedSize() const
+	virtual SIZE_T GetAllocatedSize() const override
 	{
 		return TargetEntities.GetAllocatedSize();
 	}
@@ -1986,7 +1986,7 @@ struct FMassDeferredCommand : public FMassBatchedCommand
 	}
 
 protected:
-	virtual SIZE_T GetAllocatedSize() const
+	virtual SIZE_T GetAllocatedSize() const override
 	{
 		return DeferredFunctions.GetAllocatedSize();
 	}

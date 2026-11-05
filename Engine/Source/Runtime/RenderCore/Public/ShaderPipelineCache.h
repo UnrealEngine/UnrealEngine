@@ -135,13 +135,13 @@ public:
 	RENDERCORE_API FShaderPipelineCache(EShaderPlatform Platform);
 	RENDERCORE_API virtual ~FShaderPipelineCache();
 
-	RENDERCORE_API bool IsTickable() const;
+	RENDERCORE_API bool IsTickable() const override;
 
-	RENDERCORE_API void Tick( FRHICommandListImmediate& RHICmdList, float DeltaTime );
+	RENDERCORE_API void Tick( FRHICommandListImmediate& RHICmdList, float DeltaTime ) override;
 
-	RENDERCORE_API bool NeedsRenderingResumedForRenderingThreadTick() const;
+	RENDERCORE_API bool NeedsRenderingResumedForRenderingThreadTick() const override;
 	
-	RENDERCORE_API TStatId GetStatId() const;
+	RENDERCORE_API TStatId GetStatId() const override;
 	
 	enum ELibraryState
 	{

@@ -92,31 +92,31 @@ public:
 		bHasInstanceBounds = true;
 	}
 
-	virtual const FPrimitiveSceneProxy* GetPrimitiveSceneProxy() const { return PrimitiveSceneProxy; }
+	virtual const FPrimitiveSceneProxy* GetPrimitiveSceneProxy() const override { return PrimitiveSceneProxy; }
 
 	// Local-space
-	virtual const FBoxSphereBounds& GetBounds() const { return bHasInstanceBounds ? InstanceWorldBounds : PrimitiveSceneProxy->GetBounds(); }
-	virtual const FBoxSphereBounds& GetLocalBounds() const { return bHasInstanceBounds ? InstanceLocalBounds : PrimitiveSceneProxy->GetLocalBounds(); }
-	virtual const FMatrix& GetLocalToWorld() const { return PrimitiveSceneProxy->GetLocalToWorld(); }
-	virtual const FMatrix& GetInstanceToLocal() const { return InstanceToLocal; }
-	virtual const FMatrix GetInstanceToWorld() const { return InstanceToLocal * PrimitiveSceneProxy->GetLocalToWorld(); }
-	virtual FBoxSphereBounds GetInstanceBounds() const { return bHasInstanceBounds ? InstanceBounds : GetLocalBounds().TransformBy(InstanceToLocal.Inverse()); }
+	virtual const FBoxSphereBounds& GetBounds() const override { return bHasInstanceBounds ? InstanceWorldBounds : PrimitiveSceneProxy->GetBounds(); }
+	virtual const FBoxSphereBounds& GetLocalBounds() const override { return bHasInstanceBounds ? InstanceLocalBounds : PrimitiveSceneProxy->GetLocalBounds(); }
+	virtual const FMatrix& GetLocalToWorld() const override { return PrimitiveSceneProxy->GetLocalToWorld(); }
+	virtual const FMatrix& GetInstanceToLocal() const override { return InstanceToLocal; }
+	virtual const FMatrix GetInstanceToWorld() const override { return InstanceToLocal * PrimitiveSceneProxy->GetLocalToWorld(); }
+	virtual FBoxSphereBounds GetInstanceBounds() const override { return bHasInstanceBounds ? InstanceBounds : GetLocalBounds().TransformBy(InstanceToLocal.Inverse()); }
 
 	// Volume
-	virtual FIntVector GetVoxelResolution() const { return VoxelResolution; }
-	virtual float GetMinimumVoxelSize() const { return MinimumVoxelSize; }
-	virtual bool IsPivotAtCentroid() const { return bPivotAtCentroid; }
+	virtual FIntVector GetVoxelResolution() const override { return VoxelResolution; }
+	virtual float GetMinimumVoxelSize() const override { return MinimumVoxelSize; }
+	virtual bool IsPivotAtCentroid() const override { return bPivotAtCentroid; }
 
 	// Lighting
-	virtual float GetStepFactor() const { return StepFactor; }
-	virtual float GetShadowStepFactor() const { return ShadowStepFactor; }
-	virtual float GetShadowBiasFactor() const { return ShadowBiasFactor; }
-	virtual float GetLightingDownsampleFactor() const { return LightingDownsampleFactor; }
-	virtual float GetMipBias() const { return MipBias; }
+	virtual float GetStepFactor() const override { return StepFactor; }
+	virtual float GetShadowStepFactor() const override { return ShadowStepFactor; }
+	virtual float GetShadowBiasFactor() const override { return ShadowBiasFactor; }
+	virtual float GetLightingDownsampleFactor() const override { return LightingDownsampleFactor; }
+	virtual float GetMipBias() const override { return MipBias; }
 
 	// Rendering
-	virtual bool IsHoldout() const { return bHoldout; }
-	virtual int32 GetSortPriority() const { return SortPriority; }
+	virtual bool IsHoldout() const override { return bHoldout; }
+	virtual int32 GetSortPriority() const override { return SortPriority; }
 
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy;
 	FMatrix InstanceToLocal;
@@ -137,7 +137,7 @@ public:
 
 #if ACTOR_HAS_LABELS
 	FString ReadableName;
-	virtual FString GetReadableName() const { return ReadableName; }
+	virtual FString GetReadableName() const override { return ReadableName; }
 #else
 	virtual FString GetReadableName() const { return PrimitiveSceneProxy->GetResourceName().ToString(); }
 #endif // ACTOR_HAS_LABELS

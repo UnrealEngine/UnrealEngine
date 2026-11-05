@@ -53,7 +53,7 @@ namespace BuildPatchServices
 			(*OutChunkData) = DataRef.GetData();
 			(*OutChunkHeader) = &HeaderRef;
 		}
-		virtual void ReleaseDataLock() const
+		virtual void ReleaseDataLock() const override
 		{
 		}
 		// IChunkDataAccess interface end.

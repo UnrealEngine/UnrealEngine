@@ -28,7 +28,7 @@ public:
 	virtual const FCustomVersionContainer& GetCustomVersions() const override;
 	virtual void SetCustomVersions(const FCustomVersionContainer& NewVersions) override;
 	virtual void ResetCustomVersions() override;
-	virtual FArchive& operator<<(FName& Name);
+	virtual FArchive& operator<<(FName& Name) override;
 
 	void SerializeTagsAndBundles(FAssetData& Out);
 	void SerializeTagsAndBundlesOldVersion(FAssetData& Out, int32 Version);

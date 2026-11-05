@@ -19,7 +19,7 @@ namespace BuildPatchServices
 			InitCachedData();	// Pre - compute data for efficiency.
 		}
 
-		TArray<FInstallActionStats> GetAllStats() const
+		TArray<FInstallActionStats> GetAllStats() const override
 		{
 			TArray<FInstallActionStats> Stats;
 			Stats.Reserve(InstallerActions.Num());

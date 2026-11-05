@@ -428,7 +428,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 		}
 	}
 	
-	virtual void AssociateSuppress(FLogCategoryBase* Destination)
+	virtual void AssociateSuppress(FLogCategoryBase* Destination) override
 	{
 		check(Destination);
 		if (bInitialized)
@@ -474,7 +474,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 		SetupSuppress(Destination, NameFName); // this might be done again later if this is being set up before appInit is called
 	}
 
-	virtual void DisassociateSuppress(FLogCategoryBase* Destination)
+	virtual void DisassociateSuppress(FLogCategoryBase* Destination) override
 	{
 		int32 PendingIndex = PendingAssociations.FindLast(Destination);
 		if (PendingIndex != INDEX_NONE)
@@ -495,7 +495,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 		}
 	}
 
-	virtual void ProcessConfigAndCommandLine()
+	virtual void ProcessConfigAndCommandLine() override
 	{
 		ReverseAssociations.Reserve(PendingAssociations.Num());
 		for (FLogCategoryBase* Category : PendingAssociations)
@@ -582,7 +582,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 		bInitialized = true;
 	}
 
-	virtual const FLogCategoryBase* FindCategory(const FName& Name) const
+	virtual const FLogCategoryBase* FindCategory(const FName& Name) const override
 	{
 		if (const FLogCategoryBase* Category = ReverseAssociations.FindRef(Name))
 		{
@@ -604,7 +604,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 	}
 
 	/** Console commands, see embeded usage statement **/
-	virtual bool Exec_Runtime( UWorld* Inworld, const TCHAR* Cmd, FOutputDevice& Ar )
+	virtual bool Exec_Runtime( UWorld* Inworld, const TCHAR* Cmd, FOutputDevice& Ar ) override
 	{
 		if(FParse::Command(&Cmd,TEXT("LOG")))
 		{

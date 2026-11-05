@@ -43,7 +43,7 @@ public:
 
 // Disable false positive buffer overrun warning during pgoprofile linking step
 PGO_LINK_DISABLE_WARNINGS
-	inline void SerializeBits( void* Dest, int64 LengthBits )
+	inline void SerializeBits( void* Dest, int64 LengthBits ) override
 	{
 		//@TODO: FLOATPRECISION: This function/class pretends it is 64-bit aware, e.g., in the type of LengthBits and the Pos member, but it is not as appBitsCpy is only 32 bits, the inner Buffer is a 32 bit TArray, etc...
 		if ( IsError() || Pos+LengthBits > Num)
@@ -78,7 +78,7 @@ PGO_LINK_ENABLE_WARNINGS
 	CORE_API virtual void SerializeBitsWithOffset( void* Dest, int32 DestBit, int64 LengthBits ) override;
 
 	// OutValue < ValueMax
-	inline void SerializeInt(uint32& OutValue, uint32 ValueMax)
+	inline void SerializeInt(uint32& OutValue, uint32 ValueMax) override
 	{
 		if (!IsError())
 		{
@@ -140,7 +140,7 @@ PGO_LINK_ENABLE_WARNINGS
 		return Bit;
 	}
 
-	UE_FORCEINLINE_HINT void Serialize( void* Dest, int64 LengthBytes )
+	UE_FORCEINLINE_HINT void Serialize( void* Dest, int64 LengthBytes ) override
 	{
 		SerializeBits( Dest, LengthBytes*8 );
 	}
@@ -174,7 +174,7 @@ PGO_LINK_ENABLE_WARNINGS
 	{
 		return (Num - Pos);
 	}
-	UE_FORCEINLINE_HINT bool AtEnd()
+	UE_FORCEINLINE_HINT bool AtEnd() override
 	{
 		return IsError() || Pos>=Num;
 	}

@@ -10,8 +10,8 @@ DECLARE_LOG_CATEGORY_EXTERN(LogLauncherPlatform, Log, All);
 class FLauncherPlatformModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	static ILauncherPlatform* Get()
 	{

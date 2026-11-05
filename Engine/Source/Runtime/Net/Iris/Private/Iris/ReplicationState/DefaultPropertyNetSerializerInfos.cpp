@@ -46,7 +46,7 @@ struct FObjectPropertyNetSerializerInfo : public FPropertyNetSerializerInfo
 		return FObjectProperty::StaticClass();
 	}
 
-	virtual bool IsSupported(const FProperty* Property) const
+	virtual bool IsSupported(const FProperty* Property) const override
 	{
 		// Only use this info for raw UObject pointers.
 		return !Property->HasAnyPropertyFlags(CPF_TObjectPtr);
@@ -77,7 +77,7 @@ struct FObjectPtrPropertyNetSerializerInfo : public FPropertyNetSerializerInfo
 		return FObjectProperty::StaticClass();
 }
 
-	virtual bool IsSupported(const FProperty* Property) const
+	virtual bool IsSupported(const FProperty* Property) const override
 	{
 		// Only use this info for TObjectPtr properties.
 		return Property->HasAnyPropertyFlags(CPF_TObjectPtr);
@@ -107,7 +107,7 @@ struct FWeakObjectPtrPropertyNetSerializerInfo : public FPropertyNetSerializerIn
 		return FWeakObjectProperty::StaticClass();
 	}
 
-	virtual bool IsSupported(const FProperty* Property) const
+	virtual bool IsSupported(const FProperty* Property) const override
 	{
 		return true;
 	}

@@ -181,7 +181,7 @@ public:
 	}
 
 	/** Move only one element from a collection to another one */
-	FORCEINLINE void MoveToOtherArray(const int Idx, TArrayCollectionArrayBase& Other)
+	FORCEINLINE void MoveToOtherArray(const int Idx, TArrayCollectionArrayBase& Other) override
 	{
 		//todo: add developer check to make sure this is ok?
 		auto& OtherTArray = static_cast<TArrayCollectionArray<T>&>(Other);
@@ -190,7 +190,7 @@ public:
 	}
 
 	/** Move a list of elements from a collection to another one */
-	FORCEINLINE void MoveToOtherArray(const TArrayView<int32>& Indices, TArrayCollectionArrayBase& Other, const bool bRemoveElements)
+	FORCEINLINE void MoveToOtherArray(const TArrayView<int32>& Indices, TArrayCollectionArrayBase& Other, const bool bRemoveElements) override
 	{
 		TArrayCollectionArray<T>& OtherTArray = static_cast<TArrayCollectionArray<T>&>(Other);
 

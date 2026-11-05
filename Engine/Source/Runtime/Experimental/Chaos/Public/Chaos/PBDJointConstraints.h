@@ -234,7 +234,7 @@ namespace Private
 		* 
 		* The constraint is unuseable at this point and pending deletion. 
 		*/
-		CHAOS_API void DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>& RemovedParticles);
+		CHAOS_API void DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>& RemovedParticles) override;
 
 		/*
 		 * Whether the constraint is enabled

@@ -69,7 +69,7 @@ public:
 		 *
 		 * @return true if it completed successfully, false otherwise
 		 */
-	virtual bool IsComplete() const
+	virtual bool IsComplete() const override
 	{
 		return true;
 	}
@@ -79,7 +79,7 @@ public:
 	 *
 	 * @return error code from the operation
 	 */
-	virtual int32 GetErrorCode() const
+	virtual int32 GetErrorCode() const override
 	{
 		return 0;
 	}
@@ -89,7 +89,7 @@ public:
 	 *
 	 * @return the resolved IP address
 	 */
-	virtual const FInternetAddr& GetResolvedAddress() const
+	virtual const FInternetAddr& GetResolvedAddress() const override
 	{
 		return *Addr;
 	}
@@ -180,7 +180,7 @@ public:
 		 *
 		 * @return true if it completed successfully, false otherwise
 		 */
-	virtual bool IsComplete() const
+	virtual bool IsComplete() const override
 	{
 		// this semantically const, but IsDone syncs the async task, and that causes writes
 		return const_cast<FAsyncTask<FResolveInfoAsyncWorker> &>(AsyncTask).IsDone();
@@ -191,7 +191,7 @@ public:
 	 *
 	 * @return error code from the operation
 	 */
-	virtual int32 GetErrorCode() const
+	virtual int32 GetErrorCode() const override
 	{
 		return ErrorCode;
 	}
@@ -201,7 +201,7 @@ public:
 	 *
 	 * @return the resolved IP address
 	 */
-	virtual const FInternetAddr& GetResolvedAddress() const
+	virtual const FInternetAddr& GetResolvedAddress() const override
 	{
 		return *Addr;
 	}

@@ -96,7 +96,7 @@ public:
 	CORE_API double GetFileAgeSeconds( const TCHAR* Filename ) override;
 	CORE_API FDateTime GetTimeStamp( const TCHAR* Filename ) override;
 	CORE_API FDateTime GetAccessTimeStamp( const TCHAR* Filename ) override;
-	CORE_API void GetTimeStampPair(const TCHAR* PathA, const TCHAR* PathB, FDateTime& OutTimeStampA, FDateTime& OutTimeStampB);
+	CORE_API void GetTimeStampPair(const TCHAR* PathA, const TCHAR* PathB, FDateTime& OutTimeStampA, FDateTime& OutTimeStampB) override;
 	CORE_API bool SetTimeStamp( const TCHAR* Filename, FDateTime Timestamp ) override;
 	CORE_API virtual FString GetFilenameOnDisk(const TCHAR* Filename) override;
 	CORE_API virtual bool IsSymlink(const TCHAR* Filename) override;

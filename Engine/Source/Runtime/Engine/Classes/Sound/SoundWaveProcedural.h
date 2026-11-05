@@ -53,7 +53,7 @@ protected:
 	int32 NumSamplesToGeneratePerCallback;
 
 	// Procedural Sounds don't represent a wav file, don't do anything when serializing cue points
-	virtual void SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCookedArchive) {}
+	virtual void SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCookedArchive) override {}
 
 public:
 	ENGINE_API USoundWaveProcedural(const FObjectInitializer& ObjectInitializer);

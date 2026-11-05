@@ -78,7 +78,7 @@ public:
 	{
 		InnerPlatformFile = NewLowerLevel;
 	}
-	virtual void GetTimeStampPair(const TCHAR* PathA, const TCHAR* PathB, FDateTime& OutTimeStampA, FDateTime& OutTimeStampB)
+	virtual void GetTimeStampPair(const TCHAR* PathA, const TCHAR* PathB, FDateTime& OutTimeStampA, FDateTime& OutTimeStampB) override
 	{
 		OutTimeStampA = GetTimeStamp(PathA);
 		OutTimeStampB = GetTimeStamp(PathB);

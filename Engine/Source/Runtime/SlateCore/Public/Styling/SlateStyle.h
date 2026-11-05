@@ -48,7 +48,7 @@ public:
 	SLATECORE_API virtual FString RootToContentDir(const ANSICHAR* RelativePath);
 	SLATECORE_API virtual FString RootToContentDir(const WIDECHAR* RelativePath);
 	SLATECORE_API virtual FString RootToContentDir(const FString& RelativePath);
-	virtual FString GetContentRootDir() const { return ContentRootDir; }
+	virtual FString GetContentRootDir() const override { return ContentRootDir; }
 
 	SLATECORE_API virtual void SetCoreContentRoot(const FString& InCoreContentRootDir);
 

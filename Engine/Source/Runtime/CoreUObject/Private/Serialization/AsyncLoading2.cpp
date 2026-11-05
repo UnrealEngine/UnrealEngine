@@ -3124,7 +3124,7 @@ public:
 	using FArchive::operator<<; // For visibility of the overloads we don't override
 
 	/** FExportArchive will be created on the stack so we do not want BulkData objects caching references to it. */
-	virtual FArchive* GetCacheableArchive()
+	virtual FArchive* GetCacheableArchive() override
 	{
 		return nullptr;
 	}
@@ -3135,7 +3135,7 @@ public:
 	//~ End FArchive::FArchiveUObject Interface
 
 	//~ Begin FArchive::FLinkerLoad Interface
-	UObject* GetArchetypeFromLoader(const UObject* Obj) { return TemplateForGetArchetypeFromLoader; }
+	UObject* GetArchetypeFromLoader(const UObject* Obj) override { return TemplateForGetArchetypeFromLoader; }
 
 	virtual bool AttachExternalReadDependency(FExternalReadCallback& ReadCallback) override
 	{

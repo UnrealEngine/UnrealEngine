@@ -496,12 +496,12 @@ namespace UE::UnifiedError
 		{
 		}
 
-		virtual TRefCountPtr<const IErrorDetails> GetInnerErrorDetails() const 
+		virtual TRefCountPtr<const IErrorDetails> GetInnerErrorDetails() const override 
 		{
 			return InnerErrorDetails;
 		}
 
-		virtual uint64 GetErrorDetailsTypeId() const
+		virtual uint64 GetErrorDetailsTypeId() const override
 		{
 			return T::DeclarationHash;
 		}
@@ -530,7 +530,7 @@ namespace UE::UnifiedError
 		TRefCountPtr<const IErrorDetails> InnerErrorDetails;
 		
 	public:
-		FMemoryView GetErrorContext() const
+		FMemoryView GetErrorContext() const override
 		{
 			return FMemoryView(&Payload, sizeof(Payload));
 		}

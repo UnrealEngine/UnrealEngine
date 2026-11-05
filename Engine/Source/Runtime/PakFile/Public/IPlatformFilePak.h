@@ -2239,7 +2239,7 @@ public:
 	virtual bool ReloadPakReaders() = 0;
 
 	/** Make unique in memory pak files from a list of named files */
-	virtual void MakeUniquePakFilesForTheseFiles(const TArray<TArray<FString>>& InFiles) = 0;
+	virtual void MakeUniquePakFilesForTheseFiles(const TArray<TArray<FString>>& InFiles) override = 0;
 
 	/**
 	 * Finds a file in all available pak files.

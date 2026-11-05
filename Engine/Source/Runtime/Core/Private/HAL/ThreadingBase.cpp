@@ -1422,7 +1422,7 @@ public:
 		return QueuedWork.Num();
 	}
 
-	virtual int32 GetNumThreads() const 
+	virtual int32 GetNumThreads() const override 
 	{
 		return AllThreads.Num();
 	}

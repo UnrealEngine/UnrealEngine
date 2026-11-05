@@ -29,13 +29,13 @@ public:
 	 */
 	CORE_API void TrackSpecial(void* Ptr);
 
-	CORE_API virtual void Init();
+	CORE_API virtual void Init() override;
 
 	static CORE_API FMalloc* OverrideIfEnabled(FMalloc*InUsedAlloc);
 
 protected:
-	CORE_API virtual void TrackMalloc(void* Ptr, uint32 Size, int32 CallStackIndex);
-	CORE_API virtual void TrackFree(void* Ptr, uint32 OldSize, int32 CallStackIndex);
+	CORE_API virtual void TrackMalloc(void* Ptr, uint32 Size, int32 CallStackIndex) override;
+	CORE_API virtual void TrackFree(void* Ptr, uint32 OldSize, int32 CallStackIndex) override;
 
 	struct TrackedAllocationData
 	{

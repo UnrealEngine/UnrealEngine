@@ -136,7 +136,7 @@ public:
 		FadeAnimation.PlayReverse(this->AsShared());
 	}
 
-	virtual void Pulse(const FLinearColor& GlowColor)
+	virtual void Pulse(const FLinearColor& GlowColor) override
 	{
 		DefaultGlowColor = GlowColor;
 		CompletionStateAnimation = FCurveSequence();

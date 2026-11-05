@@ -145,7 +145,7 @@ struct FNamedStructPropertyNetSerializerInfo : public TSimplePropertyNetSerializ
 		return IsSupportedStruct(StructProp->Struct->GetFName());
 	};
 
-	virtual CreateAndRegisterReplicationFragmentFunc GetCreateAndRegisterReplicationFragmentFunction() const
+	virtual CreateAndRegisterReplicationFragmentFunc GetCreateAndRegisterReplicationFragmentFunction() const override
 	{
 		return CreateAndRegisterReplicationFragmentFunction;
 	}

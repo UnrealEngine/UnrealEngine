@@ -33,7 +33,7 @@ public:
 	/**
 	 * Flushes tmp data to array.
 	 */
-	CORE_API virtual void Flush();
+	CORE_API virtual void Flush() override;
 
 	/**
 	 * Serializes data to archive. This function is called recursively and determines where to serialize
@@ -42,19 +42,19 @@ public:
 	 * @param	Data	Pointer to serialize to
 	 * @param	Count	Number of bytes to read
 	 */
-	CORE_API virtual void Serialize( void* Data, int64 Count );
+	CORE_API virtual void Serialize( void* Data, int64 Count ) override;
 
 	/**
 	 * Seeking is only implemented internally for writing out compressed data and asserts otherwise.
 	 * 
 	 * @param	InPos	Position to seek to
 	 */
-	CORE_API virtual void Seek( int64 InPos );
+	CORE_API virtual void Seek( int64 InPos ) override;
 
 	/**
 	 * @return current position in uncompressed stream in bytes.
 	 */
-	CORE_API virtual int64 Tell();
+	CORE_API virtual int64 Tell() override;
 
 private:
 	/** Array to write compressed data to.					*/

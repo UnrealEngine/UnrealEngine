@@ -64,7 +64,7 @@ namespace Chaos
 		int32 GetNumRows() const { return GeomData.NumRows; }
 		int32 GetNumCols() const { return GeomData.NumCols; }
 
-		CHAOS_API virtual FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const;
+		CHAOS_API virtual FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const override;
 
 		CHAOS_API virtual bool Raycast(const FVec3& StartPoint, const FVec3& Dir, const FReal Length, const FReal Thickness, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex) const override;
 		CHAOS_API virtual bool Overlap(const FVec3& Point, const FReal Thickness) const override;
@@ -339,7 +339,7 @@ namespace Chaos
 			return 0;
 		}
 
-		virtual const FAABB3 BoundingBox() const
+		virtual const FAABB3 BoundingBox() const override
 		{
 			// Generate a correct bound including scales (may be negative)
 			CachedBounds = FAABB3::FromPoints(LocalBounds.Min() * GeomData.Scale, LocalBounds.Max() * GeomData.Scale);

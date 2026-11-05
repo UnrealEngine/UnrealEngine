@@ -29,10 +29,10 @@ public:
 	CORE_API virtual void Serialize(const TCHAR* Buffer, ELogVerbosity::Type Verbosity, const class FName& Category) override;
 	
 	/** Does nothing */
-	CORE_API virtual void Flush(void);
+	CORE_API virtual void Flush(void) override;
 
 	/**
 	 * Closes any event log handles that are open
 	 */
-	CORE_API virtual void TearDown(void);
+	CORE_API virtual void TearDown(void) override;
 };

@@ -821,12 +821,12 @@ public:
 		return PlayerFactory;
 	}
 
-	virtual bool WillCreateNewPlayer() const
+	virtual bool WillCreateNewPlayer() const override
 	{
 		return bWillCreatePlayer;
 	}
 
-	virtual bool WillUseNewResources(uint32 ResourceFlags) const
+	virtual bool WillUseNewResources(uint32 ResourceFlags) const override
 	{
 		return !!(NewResources & ResourceFlags);
 	}

@@ -300,13 +300,13 @@ public:
 	/**
 	 * If this archive is a FLinkerLoad or FLinkerSave, returns a pointer to the FLinker portion.
 	 */
-	virtual FLinker* GetLinker() { return this; }
+	virtual FLinker* GetLinker() override { return this; }
 
-	void Seek( int64 InPos );
-	int64 Tell();
+	void Seek( int64 InPos ) override;
+	int64 Tell() override;
 	// this fixes the warning : 'FLinkerSave::Serialize' hides overloaded virtual function
 	using FLinker::Serialize;
-	void Serialize( void* V, int64 Length );
+	void Serialize( void* V, int64 Length ) override;
 
 	/** Invoke all of the callbacks in PostSaveCallbacks and then empty it. */
 	void OnPostSave(const FPackagePath& PackagePath, FObjectPostSaveContext ObjectSaveContext);

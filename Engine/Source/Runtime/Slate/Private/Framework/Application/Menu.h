@@ -56,9 +56,9 @@ public:
 	FMenuInPopup(TSharedRef<SWidget> InContent, const bool bIsCollapsedByParent);
 	virtual ~FMenuInPopup() = default;
 
-	virtual EPopupMethod GetPopupMethod() const { return EPopupMethod::UseCurrentWindow; }
-	virtual TSharedPtr<SWindow> GetParentWindow() const;
-	virtual TSharedPtr<SWindow> GetOwnedWindow() const { return TSharedPtr<SWindow>(); }
+	virtual EPopupMethod GetPopupMethod() const override { return EPopupMethod::UseCurrentWindow; }
+	virtual TSharedPtr<SWindow> GetParentWindow() const override;
+	virtual TSharedPtr<SWindow> GetOwnedWindow() const override { return TSharedPtr<SWindow>(); }
 	virtual void Dismiss() override;
 };
 
@@ -71,9 +71,9 @@ public:
 	FMenuInHostWidget(TSharedRef<IMenuHost> InHost, const TSharedRef<SWidget>& InContent, const bool bIsCollapsedByParent);
 	virtual ~FMenuInHostWidget() = default;
 
-	virtual EPopupMethod GetPopupMethod() const { return EPopupMethod::UseCurrentWindow; }
-	virtual TSharedPtr<SWindow> GetParentWindow() const;
-	virtual TSharedPtr<SWindow> GetOwnedWindow() const { return TSharedPtr<SWindow>(); }
+	virtual EPopupMethod GetPopupMethod() const override { return EPopupMethod::UseCurrentWindow; }
+	virtual TSharedPtr<SWindow> GetParentWindow() const override;
+	virtual TSharedPtr<SWindow> GetOwnedWindow() const override { return TSharedPtr<SWindow>(); }
 	virtual void Dismiss() override;
 	virtual bool UsingApplicationMenuStack() const override;
 

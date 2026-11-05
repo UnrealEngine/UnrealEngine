@@ -78,14 +78,14 @@ public:
 	 *
 	 * This is overridden for the specific Archive Types
 	 **/
-	virtual FString GetArchiveName() const { return TEXT("FDuplicateDataWriter"); }
+	virtual FString GetArchiveName() const override { return TEXT("FDuplicateDataWriter"); }
 
-	virtual int64 Tell()
+	virtual int64 Tell() override
 	{
 		return Offset;
 	}
 
-	virtual int64 TotalSize()
+	virtual int64 TotalSize() override
 	{
 		return ObjectData.GetSize();
 	}

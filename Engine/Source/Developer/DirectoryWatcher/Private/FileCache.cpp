@@ -109,7 +109,7 @@ struct FAsyncTaskThread : public FRunnable
 	}
 
 	/** Run this thread */
-	virtual uint32 Run()
+	virtual uint32 Run() override
 	{
 		for(;;)
 		{
@@ -368,7 +368,7 @@ void FAsyncDirectoryReader::ScanDirectory(const FString& InDirectory)
 		int32 RootPathLength;
 		int32 StandardRootPathLength;
 
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
 			FString FileStr(FilenameOrDirectory);
 			if (bIsDirectory)

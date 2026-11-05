@@ -243,7 +243,7 @@ public:
 		{}
 
 		// IAccessibleWidget
-		virtual IAccessibleTableRow* AsTableRow() 
+		virtual IAccessibleTableRow* AsTableRow() override 
 		{ 
 			return this; 
 		}

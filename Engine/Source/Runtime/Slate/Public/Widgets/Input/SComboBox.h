@@ -73,7 +73,7 @@ public:
 	}
 
 	// handle case where user clicks on an existing selected item
-	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
+	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override
 	{
 		if (!STableRow<OptionType>::bAllowPreselectedItemActivation)
 		{
@@ -362,7 +362,7 @@ public:
 			return MakeShareable<FSlateAccessibleWidget>(new SComboBox<OptionType>::FSlateAccessibleComboBox(SharedThis(this)));
 		}
 
-		virtual TOptional<FText> GetDefaultAccessibleText(EAccessibleType AccessibleType) const
+		virtual TOptional<FText> GetDefaultAccessibleText(EAccessibleType AccessibleType) const override
 		{
 			// current behaviour will red out the  templated type of the combo box which is verbose and unhelpful 
 			// This coupled with UIA type will announce Combo Box twice, but it's the best we can do for now if there's no label
@@ -568,7 +568,7 @@ protected:
 		return bIsFocusable;
 	}
 
-	virtual bool IsInteractable() const
+	virtual bool IsInteractable() const override
 	{
 		return IsEnabled();
 	}
