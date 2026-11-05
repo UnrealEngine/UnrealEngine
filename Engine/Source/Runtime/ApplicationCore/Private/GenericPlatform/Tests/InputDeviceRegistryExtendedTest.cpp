@@ -543,7 +543,7 @@ bool FInputDeviceRegistryExtEqualityTest::RunTest(const FString& /*Parameters*/)
 	TestTrue(TEXT("A different id is not equal"), Base != OtherId && !(Base == OtherId));
 	TestTrue(TEXT("A different interface name is not equal"), Base != OtherName && !(Base == OtherName));
 	TestTrue(TEXT("A different hardware identifier is not equal"), Base != OtherIdentifier && !(Base == OtherIdentifier));
-	TestTrue(TEXT("Equality is symmetric"), (OtherName == Base) == (Base == OtherName));
+	TestTrue(TEXT("Equality is symmetric"), OtherName != Base && !(OtherName == Base));
 	return true;
 }
 
