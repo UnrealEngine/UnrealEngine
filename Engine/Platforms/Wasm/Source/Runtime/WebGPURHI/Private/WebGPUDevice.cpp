@@ -871,6 +871,10 @@ void FWebGPUDynamicRHI::Init()
 			GWebGPU.bBGRA8Storage = Want(WGPUFeatureName_BGRA8UnormStorage);
 			// The engine's timestamp queries and -WebGPUTimestamps (WebGPUQueries.cpp)
 			GDeviceHasTimestampQuery = Want(WGPUFeatureName_TimestampQuery);
+			// Dual-source blending (both tiers declare bSupportsDualSourceBlending): thin translucency's coloured transmittance.
+			// Where the adapter lacks it, the mobile base pass draws its grey-transmittance permutations instead.
+			// -WebGPUNoDualSourceBlending runs as on an adapter without it
+			GRHIGlobals.SupportsDualSrcBlending = !FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoDualSourceBlending")) && Want(WGPUFeatureName_DualSourceBlending);
 			// The desktop tier's shaders use subgroups (wave operations) and clip distances
 			const bool bWantSM5 = WebGPUWantsDesktopTier();
 			if (bWantSM5)
@@ -892,7 +896,7 @@ void FWebGPUDynamicRHI::Init()
 				GWebGPU.bTier2Formats = Want(WGPUFeatureName_TextureFormatsTier2);
 				// The desktop tier's shaders write @blend_src outputs (DataDrivenPlatformInfo.ini bSupportsDualSourceBlending): thin
 				// translucency's coloured transmittance and the diffuse-indirect composite
-				if (!Want(WGPUFeatureName_DualSourceBlending))
+				if (!GRHIGlobals.SupportsDualSrcBlending)
 				{
 					UE_LOGF(LogWebGPU, Error, "-WebGPUSM5: the adapter has no dual-source-blending; pipelines with @blend_src outputs will fail");
 				}

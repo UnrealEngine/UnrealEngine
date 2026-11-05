@@ -57,8 +57,9 @@ static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 // names (--short-internal-names)
 static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000D");
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
-// storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10)
-static const FGuid UE_SHADER_WGSL_ES31_VER = FGuid("D3A57B19-6E2C-4F80-9B14-7C0E5A000001");
+// storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...02:
+// dual-source blending slots (@blend_src) in this tier too
+static const FGuid UE_SHADER_WGSL_ES31_VER = FGuid("D3A57B19-6E2C-4F80-9B14-7C0E5A000002");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
 // ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C; ...0A: as ES3_1's ...0D
@@ -2832,15 +2833,16 @@ void ModifyWGSLCompilerInput(FShaderCompilerInput& Input)
 	Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 1);
 	Input.Environment.SetDefine(TEXT("COMPILER_WGSL"), 1);
 	Input.Environment.SetDefine(TEXT("WEBGPU_PROFILE"), 1);
+	// Both tiers (DataDrivenPlatformInfo.ini bSupportsDualSourceBlending): dual-source outputs as
+	// [[vk::location(0), vk::index(N)]] (Platform.ush DUAL_SOURCE_BLENDING_SLOT); DXC writes the SPIR-V Index decoration and
+	// Tint turns it into @location(0) @blend_src(N) with `enable dual_source_blending;`
+	Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION"), 1);
 	if (Input.ShaderFormat == NAME_SF_WEBGPU_SM5)
 	{
 		// The desktop renderer's profile (Platform.ush: FEATURE_LEVEL_SM5); stencil reads as WebGPU's r8uint stencil view
 		Input.Environment.SetDefine(TEXT("SM5_PROFILE"), 1);
 		Input.Environment.SetDefine(TEXT("WEBGPU_PROFILE_SM5"), 1);
 		Input.Environment.SetDefine(TEXT("STENCIL_COMPONENT_SWIZZLE"), TEXT(".x"));
-		// Dual-source outputs as [[vk::location(0), vk::index(N)]] (Platform.ush DUAL_SOURCE_BLENDING_SLOT): DXC writes the SPIR-V
-		// Index decoration and Tint turns it into @location(0) @blend_src(N) with `enable dual_source_blending;`
-		Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION"), 1);
 		// A shader that asks for wave operations gets the SM6 wave intrinsics (as ShaderFormatD3D does for SM5 with them): DXC
 		// emits subgroup operations and the kit's Tint accepts them outside uniform control flow. Without this,
 		// WaveBroadcastIntrinsics.ush has no broadcast and WaveBroadcast returns the lane's own value (TSR's wave convolution)
