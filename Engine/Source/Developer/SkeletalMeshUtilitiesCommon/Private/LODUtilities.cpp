@@ -455,7 +455,12 @@ void FLODUtilities::RemoveLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 D
 void FLODUtilities::RemoveLODs(FSkeletalMeshUpdateContext& UpdateContext, const TArray<int32>& DesiredLODs)
 {
 	USkeletalMesh* SkeletalMesh = UpdateContext.SkeletalMesh;
-	FSkeletalMeshModel* SkelMeshModel = SkeletalMesh->GetImportedModel();
+	FSkeletalMeshModel* SkelMeshModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr;
+	if (!SkelMeshModel)
+	{
+		UE_LOGF(LogLODUtilities, Warning, "Cannot remove LODs: the skeletal mesh or its imported model is null.");
+		return;
+	}
 
 	auto NoLODToRemoveDialog = []()
 	{
@@ -4427,6 +4432,12 @@ namespace TriangleStripHelper
 
 bool FLODUtilities::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold)
 {
+	if (!SkeletalMesh)
+	{
+		UE_LOGF(LogLODUtilities, Warning, "Cannot strip triangle: the skeletal mesh is null.");
+		return false;
+	}
+
 	if (LODIndex < 0 || LODIndex >= SkeletalMesh->GetLODNum() || !SkeletalMesh->GetImportedModel() || !SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex) || !TextureMask)
 	{
 		UE_LOGF(LogLODUtilities, Warning, "Cannot strip triangle for skeletalmesh %ls LOD %d.", *SkeletalMesh->GetPathName(), LODIndex);

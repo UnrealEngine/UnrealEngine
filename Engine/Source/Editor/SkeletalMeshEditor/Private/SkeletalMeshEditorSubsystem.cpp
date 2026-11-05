@@ -926,6 +926,12 @@ int32 USkeletalMeshEditorSubsystem::ImportLOD(USkeletalMesh* BaseMesh, const int
 
 bool USkeletalMeshEditorSubsystem::RemoveLODs(USkeletalMesh* BaseMesh, const TArray<int32> ToRemoveLODs)
 {
+	if (!BaseMesh)
+	{
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh RemoveLODs: The SkeletalMesh is null.");
+		return false;
+	}
+
 	FSkeletalMeshUpdateContext UpdateContext;
 	UpdateContext.SkeletalMesh = BaseMesh;
 	int32 OriginalLODNumber = BaseMesh->GetLODNum();
@@ -962,6 +968,12 @@ bool USkeletalMeshEditorSubsystem::RemoveLODs(USkeletalMesh* BaseMesh, const TAr
 
 bool USkeletalMeshEditorSubsystem::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold)
 {
+	if (!SkeletalMesh)
+	{
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh StripLODGeometry: The SkeletalMesh is null.");
+		return false;
+	}
+
 	return FLODUtilities::StripLODGeometry(SkeletalMesh, LODIndex, TextureMask, Threshold);
 }
 
