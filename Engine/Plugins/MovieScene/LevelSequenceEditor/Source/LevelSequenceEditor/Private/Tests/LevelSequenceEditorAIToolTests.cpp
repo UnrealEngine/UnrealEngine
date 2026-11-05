@@ -104,7 +104,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"SortAllNodes", "SortNodesByStartTime", "ReorderNodes",
 		"OpenCinematicViewport", "CloseCinematicViewport", "SetFilmOverlay", "SetFilmOverlayFrameEnabled", "SetFilmOverlayTint", "SetFilmOverlayFrameTint", "SetSafeFrameSize", "SetLetterboxAspectRatio",
 		"SetEmulatedNetworkMask", "SetEmulatedNetworkMaskAsync",
-		"DiscardPreAnimatedState"
+		"DiscardPreAnimatedState",
+		"SetViewportSelectionLimited"
 	};
 	const TSet<FName> ReadNames = {
 		"GetBoundObjectsForBinding", "IsCurveEditorOpen", "GetCurveEditorChannelsWithSelectedKeys", "GetCurveEditorSelectedKeys", "IsCurveShown", "GetPreviewLanguage",
@@ -115,7 +116,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"GetHiddenNodes", "IsNodeHidden", "GetIsolatedNodes", "IsNodeIsolated",
 		"GetNodeGroups", "GetNodeGroupName", "GetNodeGroupNodes", "GetNodeGroupPaths", "IsNodeGroupFilterEnabled",
 		"IsCinematicViewportOpen", "GetOpenCinematicViewports", "GetActiveCinematicViewport", "GetFilmOverlayNames", "GetFilmOverlay", "GetFilmOverlayFrameNames", "IsFilmOverlayFrameEnabled", "GetEnabledFilmOverlayFrames", "GetFilmOverlayTint", "GetFilmOverlayFrameTint", "GetSafeFrameSize", "GetLetterboxAspectRatio",
-		"GetEmulatedNetworkMask"
+		"GetEmulatedNetworkMask",
+		"IsViewportSelectionLimited"
 	};
 	const TSet<FName> OutlinerNames = {
 		"GetOutlinerTree", "GetOutlinerChildren", "GetOutlinerNodes", "GetOutlinerPaths",
@@ -180,7 +182,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "PinCurve" || Name == "IsCurvePinned" || Name == "GetCurveEditorPinnedChannels"
 			|| Name == "ExpandAllCurveEditorNodes" || Name == "CollapseAllCurveEditorNodes" || Name == "SortAllCurveEditorNodes"
 			|| Name == "SetEmulatedNetworkMask" || Name == "GetEmulatedNetworkMask"
-			|| Name == "DiscardPreAnimatedState")
+			|| Name == "DiscardPreAnimatedState"
+			|| Name == "IsViewportSelectionLimited" || Name == "SetViewportSelectionLimited")
 		{
 			TestTrue(TEXT("Python-only tool has Python exposure"), Function->HasMetaData("PythonCallable"));
 			TestFalse(TEXT("Python-only tool adds no Blueprint surface"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
