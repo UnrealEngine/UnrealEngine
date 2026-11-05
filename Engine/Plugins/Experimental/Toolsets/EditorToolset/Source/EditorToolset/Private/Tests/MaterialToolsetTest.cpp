@@ -820,7 +820,15 @@ void FMaterialToolsetSpec::Define()
 				const TMap<FString, int32> Stats = UMaterialToolset::GetStatistics(Material);
 				TestTrue(TEXT("Has expected key"), Stats.Contains(TEXT("num_samplers")));
 			});
-			TestTrue(TEXT("No error"), Error.IsEmpty());
+			if (FApp::CanEverRender())
+			{
+				TestTrue(TEXT("No error"), Error.IsEmpty());
+			}
+			else
+			{
+				// Without a renderer materials are never compiled, so the statistics would all be zero: the call says so.
+				TestTrue(TEXT("Raises that the editor has no renderer"), Error.Contains(TEXT("no renderer")));
+			}
 		});
 	});
 

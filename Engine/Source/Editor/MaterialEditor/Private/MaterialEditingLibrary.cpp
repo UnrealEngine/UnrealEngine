@@ -326,7 +326,7 @@ namespace MaterialEditingLibraryImpl
 
 	FMaterialInstanceEditor* FindMaterialInstanceEditorForAsset(UObject* InAsset)
 	{
-		if (IAssetEditorInstance* AssetEditorInstance = (InAsset != nullptr) ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(InAsset, false) : nullptr)
+		if (IAssetEditorInstance* AssetEditorInstance = (InAsset != nullptr && GEditor != nullptr) ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(InAsset, false) : nullptr)
 		{
 			// Ensure this is not a UMaterialInstanceDynamic, as that doesn't use FMaterialInstanceEditor as its editor
 			if (!InAsset->IsA(UMaterialInstanceDynamic::StaticClass()))
@@ -642,6 +642,12 @@ void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterial* BaseMate
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialEditingLibrary::RebuildMaterialInstanceEditors)
 
+	// A commandlet has no editor, so no instance editor is open
+	if (!GEditor)
+	{
+		return;
+	}
+
 	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	TArray<UObject*> EditedAssets = AssetEditorSubsystem->GetAllEditedAssets();
 
@@ -700,6 +706,12 @@ void UMaterialEditingLibrary::RefreshMaterialInstanceEditor(UMaterialInstanceCon
 void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterialFunction* BaseFunction)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialEditingLibrary::RebuildMaterialInstanceEditors)
+
+	// A commandlet has no editor, so no instance editor is open
+	if (!GEditor)
+	{
+		return;
+	}
 
 	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	TArray<UObject*> EditedAssets = AssetEditorSubsystem->GetAllEditedAssets();
@@ -1225,7 +1237,8 @@ void UMaterialEditingLibrary::RecompileMaterialInternal(const TArray<UMaterial*>
 
 		for (UMaterial* Material : Materials)
 		{
-			if (ensureAsRuntimeWarning(Material != nullptr))
+			// A class default material has no render proxy, so PostEditChange would dereference a null one
+			if (ensureAsRuntimeWarning(Material != nullptr) && !Material->HasAnyFlags(RF_ClassDefaultObject))
 			{
 				UpdateContext.AddMaterial(Material);
 
@@ -1272,15 +1285,22 @@ TArray<FString> UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 		return { TEXT("Cannot compile a null material.") };
 	}
 
-	if (!MaterialEditingLibraryImpl::RequireRenderer(Material))
+	if (Material->HasAnyFlags(RF_ClassDefaultObject))
 	{
-		return {};
+		return { FString::Printf(TEXT("Cannot compile '%s': it is a class default object, not a material asset."), *Material->GetPathName()) };
 	}
 
+	// Graph edits reach the material and its instances (PostEditChange, instance parameter names) with or without a
+	// renderer; only the compile results below need one.
 	RecompileMaterialInternal( { Material }, nullptr);
 
 	// Notify any open Material Editor so it refreshes its graph view
 	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
+
+	if (!MaterialEditingLibraryImpl::RequireRenderer(Material))
+	{
+		return {};
+	}
 
 	// Update the world's viewports
 	FEditorDelegates::RefreshEditor.Broadcast();
