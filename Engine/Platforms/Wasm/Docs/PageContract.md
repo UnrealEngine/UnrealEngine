@@ -162,7 +162,8 @@ The page's GPU check (only with `ue-gpucheck` 1, or the tier pick of a two-tier 
 ## Setting up the SDK
 
 Wasm builds use emscripten 6.0.10 (emsdk). The editor (Platforms menu, Launch On) and UBT look for it in the same order:
-`WASM_EMSDK_ROOT`, then `EMSDK`, then `$(UE_SDKS_ROOT)/HostWin64/Wasm/6.0.10` (an AutoSDK folder holding `.emscripten`).
+`WASM_EMSDK_ROOT`, then `EMSDK`, then `$(UE_SDKS_ROOT)/HostWin64/Wasm/6.0.10` (an AutoSDK folder; the emsdk is that folder or
+its `Emscripten` subfolder, whichever holds `.emscripten`).
 To install one: clone emsdk, run `emsdk install 6.0.10` and `emsdk activate 6.0.10`, and set `WASM_EMSDK_ROOT` to that
 folder (restart the editor so it sees the variable).
 
