@@ -164,11 +164,12 @@ namespace UE::BlueprintReferences::Private
 				});
 		}
 
-		FBlueprintActionFilter MakePaletteFilter(UEdGraph& Graph, UBlueprint& Blueprint)
+		FBlueprintActionFilter MakePaletteFilter(UEdGraph& Graph, UBlueprint& Blueprint, TConstArrayView<UEdGraphPin*> ContextPins)
 		{
 			FBlueprintActionFilter Filter;
 			Filter.Context.Graphs.Add(&Graph);
 			Filter.Context.Blueprints.Add(&Blueprint);
+			Filter.Context.Pins.Append(ContextPins);
 			return Filter;
 		}
 
@@ -406,10 +407,10 @@ namespace UE::BlueprintReferences::Private
 			return Entry;
 		}
 
-		void ListPaletteEntries(UEdGraph& Graph, UBlueprint& Blueprint, TArray<FPaletteEntry>& OutEntries)
+		void ListPaletteEntries(UEdGraph& Graph, UBlueprint& Blueprint, TConstArrayView<UEdGraphPin*> ContextPins, TArray<FPaletteEntry>& OutEntries)
 		{
 			TSet<FString> Listed;
-			ForEachRegistryAction(Graph, Blueprint,
+			ForEachRegistryAction(Graph, Blueprint, ContextPins,
 				[&Blueprint, &OutEntries, &Listed](FBlueprintActionFilter& Filter, UObject* ActionObject, UBlueprintNodeSpawner* NodeSpawner)
 				{
 					FBlueprintActionInfo Action(ActionObject, NodeSpawner);
@@ -487,6 +488,29 @@ namespace UE::BlueprintReferences::Private
 			return bAllowed;
 		}
 
+		void BuildPaletteEntries(UEdGraph& Graph, UBlueprint& Blueprint, int64 Fingerprint, TConstArrayView<UEdGraphPin*> ContextPins, TArray<FPaletteEntry>& OutEntries)
+		{
+			FPreservePackageDirty DirtyGuard(Blueprint);
+			// The database refreshes a Blueprint on its own schedule, which a member added a moment ago has not met.
+			const int64* Refreshed = RefreshedSignatures.Find(FObjectKey(&Blueprint));
+			if (!Refreshed || *Refreshed != Fingerprint)
+			{
+				FBlueprintActionDatabase::Get().RefreshAssetActions(&Blueprint);
+				RefreshedSignatures.Add(FObjectKey(&Blueprint), Fingerprint);
+			}
+			ListPaletteEntries(Graph, Blueprint, ContextPins, OutEntries);
+			// A loaded macro library's actions list under the same spelling, so only unlisted macros are added. Pins never restrict macros.
+			EnsureMacros();
+			for (const FMacroEntry& Macro : *MacroEntries)
+			{
+				if (!OutEntries.ContainsByPredicate([&Macro](const FPaletteEntry& Entry) { return Entry.Reference == Macro.Reference; })
+					&& MacroAllowedInGraph(Macro, Graph, Blueprint))
+				{
+					OutEntries.Add(MakePaletteEntry(Macro.Reference, FString(), Macro.Name, Macro.Category, FText::GetEmpty()));
+				}
+			}
+		}
+
 		const TArray<FPaletteEntry>& PaletteEntriesFor(UEdGraph& Graph, UBlueprint& Blueprint)
 		{
 			const FString GraphKey = Graph.GetPathName();
@@ -509,27 +533,7 @@ namespace UE::BlueprintReferences::Private
 			FGraphPaletteCache Fresh;
 			Fresh.Fingerprint = Fingerprint;
 			Fresh.Culture = Culture;
-			{
-				FPreservePackageDirty DirtyGuard(Blueprint);
-				// The database refreshes a Blueprint on its own schedule, which a member added a moment ago has not met.
-				const int64* Refreshed = RefreshedSignatures.Find(FObjectKey(&Blueprint));
-				if (!Refreshed || *Refreshed != Fingerprint)
-				{
-					FBlueprintActionDatabase::Get().RefreshAssetActions(&Blueprint);
-					RefreshedSignatures.Add(FObjectKey(&Blueprint), Fingerprint);
-				}
-				ListPaletteEntries(Graph, Blueprint, Fresh.Entries);
-				// A loaded macro library's actions list under the same spelling, so only unlisted macros are added.
-				EnsureMacros();
-				for (const FMacroEntry& Macro : *MacroEntries)
-				{
-					if (!Fresh.Entries.ContainsByPredicate([&Macro](const FPaletteEntry& Entry) { return Entry.Reference == Macro.Reference; })
-						&& MacroAllowedInGraph(Macro, Graph, Blueprint))
-					{
-						Fresh.Entries.Add(MakePaletteEntry(Macro.Reference, FString(), Macro.Name, Macro.Category, FText::GetEmpty()));
-					}
-				}
-			}
+			BuildPaletteEntries(Graph, Blueprint, Fingerprint, TConstArrayView<UEdGraphPin*>(), Fresh.Entries);
 			return GraphPaletteCache.Add(GraphKey, MoveTemp(Fresh)).Entries;
 		}
 
@@ -563,12 +567,12 @@ namespace UE::BlueprintReferences::Private
 		}
 	}
 
-	void ForEachRegistryAction(UEdGraph& Graph, UBlueprint& Blueprint,
+	void ForEachRegistryAction(UEdGraph& Graph, UBlueprint& Blueprint, TConstArrayView<UEdGraphPin*> ContextPins,
 		TFunctionRef<bool(FBlueprintActionFilter& Filter, UObject* ActionObject, UBlueprintNodeSpawner* NodeSpawner)> Visit)
 	{
 		// Registration mutates the registry, so it happens before the iterator exists.
 		EnsureOwnActionsRegistered(&Blueprint);
-		FBlueprintActionFilter Filter = MakePaletteFilter(Graph, Blueprint);
+		FBlueprintActionFilter Filter = MakePaletteFilter(Graph, Blueprint, ContextPins);
 		FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
 		/** A visit can load an asset, and the database registers a loaded asset's actions at once. The walk takes the keys up
 		 *  front and finds each list again at every step, so a change during a visit can't invalidate it. Keys added during
@@ -822,20 +826,77 @@ namespace UE::BlueprintReferences
 		return Spawned;
 	}
 
+	namespace Private
+	{
+		TArray<FBlueprintNodeReferenceMatch> MatchEntries(TConstArrayView<FPaletteEntry> Entries, const FString& Wanted)
+		{
+			TArray<FBlueprintNodeReferenceMatch> Matches;
+			for (const FPaletteEntry& Entry : Entries)
+			{
+				// A query that is itself a reference matches by reference as well as by displayed text.
+				if (Entry.SearchText.Contains(Wanted, ESearchCase::CaseSensitive)
+					|| PaletteSearchKey(Entry.Reference).Contains(Wanted, ESearchCase::CaseSensitive))
+				{
+					Matches.Add(ToMatch(Entry));
+				}
+			}
+			return Matches;
+		}
+	}
+
 	TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph& Graph, const FString& Query)
+	{
+		UBlueprint* Blueprint = Graph.GetTypedOuter<UBlueprint>();
+		const FString Wanted = Private::PaletteSearchKey(Query);
+		if (!Blueprint || Wanted.IsEmpty())
+		{
+			return {};
+		}
+		return Private::MatchEntries(Private::PaletteEntriesFor(Graph, *Blueprint), Wanted);
+	}
+
+	TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph& Graph, const FString& Query, TConstArrayView<UEdGraphPin*> ContextPins)
+	{
+		if (ContextPins.IsEmpty())
+		{
+			return FindNodeReferences(Graph, Query);
+		}
+		// Pins are checked first so a bad pin is reported even when the query would match nothing.
+		for (const UEdGraphPin* Pin : ContextPins)
+		{
+			const UEdGraphNode* PinNode = Pin ? Pin->GetOwningNodeUnchecked() : nullptr;
+			if (!PinNode || PinNode->GetGraph() != &Graph)
+			{
+				UE_LOGF(LogBlueprintEditorLib, Warning, "FindNodeReferences: a context pin is null or belongs to a graph other than '%ls'", *Graph.GetPathName());
+				return {};
+			}
+		}
+		UBlueprint* Blueprint = Graph.GetTypedOuter<UBlueprint>();
+		const FString Wanted = Private::PaletteSearchKey(Query);
+		if (!Blueprint || Wanted.IsEmpty())
+		{
+			return {};
+		}
+		// The graph cache has no pin dimension, so a pinned query lists fresh and leaves the cache alone.
+		TArray<Private::FPaletteEntry> Entries;
+		Private::BuildPaletteEntries(Graph, *Blueprint, UBlueprintEditorLibrary::GetSkeletonStructureSignature(Blueprint), ContextPins, Entries);
+		return Private::MatchEntries(Entries, Wanted);
+	}
+
+	TArray<FBlueprintNodeReferenceMatch> FindReferencesForPaletteEntry(UEdGraph& Graph, const FString& MenuText)
 	{
 		TArray<FBlueprintNodeReferenceMatch> Matches;
 		UBlueprint* Blueprint = Graph.GetTypedOuter<UBlueprint>();
-		const FString Wanted = Private::PaletteSearchKey(Query);
+		const FString Wanted = Private::PaletteSearchKey(MenuText);
 		if (!Blueprint || Wanted.IsEmpty())
 		{
 			return Matches;
 		}
 		for (const Private::FPaletteEntry& Entry : Private::PaletteEntriesFor(Graph, *Blueprint))
 		{
-			// A query that is itself a reference matches by reference as well as by displayed text.
-			if (Entry.SearchText.Contains(Wanted, ESearchCase::CaseSensitive)
-				|| Private::PaletteSearchKey(Entry.Reference).Contains(Wanted, ESearchCase::CaseSensitive))
+			const FString MenuName = Entry.MenuName.ToString();
+			if (Private::PaletteSearchKey(MenuName) == Wanted
+				|| Private::PaletteSearchKey(Entry.Category.ToString() + TEXT("|") + MenuName) == Wanted)
 			{
 				Matches.Add(Private::ToMatch(Entry));
 			}

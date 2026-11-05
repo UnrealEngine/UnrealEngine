@@ -3444,6 +3444,38 @@ TArray<FBlueprintNodeReferenceMatch> UBlueprintEditorLibrary::FindNodeReferences
 	return UE::BlueprintReferences::FindNodeReferences(*Graph, Query);
 }
 
+TArray<FBlueprintNodeReferenceMatch> UBlueprintEditorLibrary::FindNodeReferencesFromPins(UEdGraph* Graph, const FString& Query, const TArray<FBlueprintGraphPin>& ContextPins)
+{
+	if (!Graph)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "FindNodeReferencesFromPins: the graph is null");
+		return {};
+	}
+	TArray<UEdGraphPin*> NativePins;
+	NativePins.Reserve(ContextPins.Num());
+	for (const FBlueprintGraphPin& ContextPin : ContextPins)
+	{
+		UEdGraphPin* NativePin = UBlueprintGraphPinLibrary::GetNativePinSafe(ContextPin);
+		if (!NativePin)
+		{
+			UE_LOGF(LogBlueprintEditorLib, Warning, "FindNodeReferencesFromPins: a context pin does not resolve to a pin");
+			return {};
+		}
+		NativePins.Add(NativePin);
+	}
+	return UE::BlueprintReferences::FindNodeReferences(*Graph, Query, NativePins);
+}
+
+TArray<FBlueprintNodeReferenceMatch> UBlueprintEditorLibrary::FindReferencesForPaletteEntry(UEdGraph* Graph, const FString& MenuText)
+{
+	if (!Graph)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "FindReferencesForPaletteEntry: the graph is null");
+		return {};
+	}
+	return UE::BlueprintReferences::FindReferencesForPaletteEntry(*Graph, MenuText);
+}
+
 TArray<FBlueprintNodeReferenceMatch> UBlueprintEditorLibrary::GetPaletteEntriesForReference(UEdGraph* Graph, const FString& Reference)
 {
 	if (!Graph)
