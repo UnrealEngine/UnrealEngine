@@ -6,6 +6,7 @@
 #include "MessageLogModule.h"
 #include "Misc/CString.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Optional.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -212,7 +213,7 @@ bool FNetworkingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 		return true;
 	}
 
-	uint32 TargetGameInstanceId = 0;
+	TOptional<uint32> TargetGameInstanceId;
 
 	// Which connection modes to include. Default: outgoing only.
 	bool bExportOutgoing = true;
@@ -231,7 +232,6 @@ bool FNetworkingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 
 		if (Token.StartsWith(GameInstanceToken))
 		{
-			// Default: -gameInstance=0
 			Token.RightChopInline(UE_ARRAY_COUNT(GameInstanceToken) - 1);
 			Token.TrimQuotesInline();
 			TargetGameInstanceId = static_cast<uint32>(FCString::Atoi(*Token));
@@ -294,31 +294,82 @@ bool FNetworkingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 			return true;
 		}
 
-		// Resolve the game instance index for the requested GameInstanceId.
-		bool bFoundGameInstance = false;
-		uint32 TargetGameInstanceIndex = 0;
-		FString AvailableGameInstanceIds;
-		NetProfilerProvider->ReadGameInstances([&bFoundGameInstance, &TargetGameInstanceIndex, &AvailableGameInstanceIds, TargetGameInstanceId](const TraceServices::FNetProfilerGameInstance& GameInstance)
+		TArray<TraceServices::FNetProfilerGameInstance> GameInstances;
+		NetProfilerProvider->ReadGameInstances([&GameInstances](const TraceServices::FNetProfilerGameInstance& GameInstance)
 		{
-			if (!bFoundGameInstance && GameInstance.GameInstanceId == TargetGameInstanceId)
-			{
-				bFoundGameInstance = true;
-				TargetGameInstanceIndex = GameInstance.GameInstanceIndex;
-			}
-
-			if (!AvailableGameInstanceIds.IsEmpty())
-			{
-				AvailableGameInstanceIds += TEXT(", ");
-			}
-			AvailableGameInstanceIds += FString::Printf(TEXT("%u%s"), GameInstance.GameInstanceId, GameInstance.bIsServer ? TEXT(" (server)") : TEXT(""));
+			GameInstances.Add(GameInstance);
 		});
 
-		if (!bFoundGameInstance)
+		auto FormatGameInstanceIds = [&GameInstances]()
 		{
-			Ar.Logf(ELogVerbosity::Error, TEXT("%s: game instance %u not found. Available game instance ids: [%s]."),
-				CommandName, TargetGameInstanceId, AvailableGameInstanceIds.IsEmpty() ? TEXT("none") : *AvailableGameInstanceIds);
+			FString GameInstanceIds;
+			for (const TraceServices::FNetProfilerGameInstance& GameInstance : GameInstances)
+			{
+				if (!GameInstanceIds.IsEmpty())
+				{
+					GameInstanceIds += TEXT(", ");
+				}
+				GameInstanceIds += FString::Printf(TEXT("%u%s"), GameInstance.GameInstanceId, GameInstance.bIsServer ? TEXT(" (server)") : TEXT(""));
+			}
+			return GameInstanceIds.IsEmpty() ? FString(TEXT("none")) : GameInstanceIds;
+		};
+
+		// Without -gameInstance, use the first server game instance, or the only game instance of a trace that has no server.
+		// A recording replay driver also reports itself as a server, so a choice between several server instances is logged as a warning.
+		const bool bUseDefaultGameInstance = !TargetGameInstanceId.IsSet();
+		const TraceServices::FNetProfilerGameInstance* TargetGameInstance = nullptr;
+		int32 ServerGameInstanceCount = 0;
+		if (bUseDefaultGameInstance)
+		{
+			for (const TraceServices::FNetProfilerGameInstance& GameInstance : GameInstances)
+			{
+				if (GameInstance.bIsServer)
+				{
+					if (ServerGameInstanceCount == 0)
+					{
+						TargetGameInstance = &GameInstance;
+					}
+					++ServerGameInstanceCount;
+				}
+			}
+
+			if (ServerGameInstanceCount == 0 && GameInstances.Num() == 1)
+			{
+				TargetGameInstance = &GameInstances[0];
+			}
+		}
+		else
+		{
+			TargetGameInstance = GameInstances.FindByPredicate([&TargetGameInstanceId](const TraceServices::FNetProfilerGameInstance& GameInstance)
+			{
+				return GameInstance.GameInstanceId == TargetGameInstanceId.GetValue();
+			});
+		}
+
+		if (!TargetGameInstance)
+		{
+			const FString FailureReason = TargetGameInstanceId.IsSet()
+				? FString::Printf(TEXT("game instance %u not found"), TargetGameInstanceId.GetValue())
+				: FString::Printf(TEXT("no server game instance among %d game instances; pass -gameInstance=<id>"), GameInstances.Num());
+			Ar.Logf(ELogVerbosity::Error, TEXT("%s: %s. Available game instance ids: [%s]."), CommandName, *FailureReason, *FormatGameInstanceIds());
 			return true;
 		}
+
+		if (bUseDefaultGameInstance)
+		{
+			const TCHAR* TargetGameInstanceName = TargetGameInstance->InstanceName ? TargetGameInstance->InstanceName : TEXT("unnamed");
+			if (ServerGameInstanceCount > 1)
+			{
+				Ar.Logf(ELogVerbosity::Warning, TEXT("%s: using game instance %u (%s), the first of %d server game instances; pass -gameInstance=<id> to choose another. Available game instance ids: [%s]."),
+					CommandName, TargetGameInstance->GameInstanceId, TargetGameInstanceName, ServerGameInstanceCount, *FormatGameInstanceIds());
+			}
+			else
+			{
+				Ar.Logf(TEXT("%s: using game instance %u (%s)."), CommandName, TargetGameInstance->GameInstanceId, TargetGameInstanceName);
+			}
+		}
+
+		const uint32 TargetGameInstanceIndex = TargetGameInstance->GameInstanceIndex;
 
 		// Collect the connections for this game instance.
 		TArray<uint32> ConnectionIndices;
