@@ -16,9 +16,9 @@
 namespace UE::Navigation::NavMeshPolyEdgesTest
 {
 
-// Links are placed along these rows of the test floor, away from the default test obstacles.
-constexpr double LinkNearX = 1300.;
-constexpr double LinkFarX = 1700.;
+// Links cross the first tile border along X, at this distance on each side: ground polys don't span tiles, so the two ends of a link are
+// always on different ground polys, whatever the navmesh settings. Links are placed along these rows of the test floor, away from the default test obstacles.
+constexpr double LinkDistanceFromTileBorder = 300.;
 constexpr double PointLinkY = -1450.;
 constexpr double SegmentLinkRowY = -1730.;
 constexpr double SegmentLinkRowSpacing = 130.;
@@ -34,6 +34,10 @@ struct FPolyEdgesTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTes
 	UNavLinkCustomComponent* NearToFarSegmentLink = nullptr;
 	UNavLinkCustomComponent* FarToNearSegmentLink = nullptr;
 	dtNavMeshQuery* NavQuery = nullptr;
+	/** Tile size used to place the links, the navmesh doesn't exist yet when they are spawned. */
+	double LinkTileSizeUU = 0.;
+	double LinkNearX = 0.;
+	double LinkFarX = 0.;
 
 	~FPolyEdgesTestEnvironment()
 	{
@@ -42,6 +46,11 @@ struct FPolyEdgesTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTes
 
 	bool Setup(FAutomationTestBase& Test)
 	{
+		// The test environment always uses ARecastNavMesh as the navigation data class.
+		LinkTileSizeUU = GetDefault<ARecastNavMesh>()->GetTileSizeUU();
+		LinkNearX = LinkTileSizeUU - LinkDistanceFromTileBorder;
+		LinkFarX = LinkTileSizeUU + LinkDistanceFromTileBorder;
+
 		OnPreBuild = [this](FNavMeshTestEnvironment&, FAutomationTestBase& InTest)
 		{
 			PointLink = SpawnLink(InTest);
@@ -64,6 +73,11 @@ struct FPolyEdgesTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTes
 		};
 
 		if (!FNavMeshTestEnvironment::Setup(Test))
+		{
+			return false;
+		}
+
+		if (!Test.TestEqual(TEXT("Links should be placed with the tile size of the test navmesh"), NavMesh->GetTileSizeUU(), static_cast<float>(LinkTileSizeUU)))
 		{
 			return false;
 		}
@@ -197,6 +211,19 @@ struct FPolyEdgesTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTes
 			return;
 		}
 		Test.TestEqual(*FString::Printf(TEXT("%s: GetPolyEdges should return one edge per link"), Name), Edges.Num(), GetNumLinks(PolyRef));
+
+		// getPortalPoints only returns the portal of the first link to a poly, so it can only be used as reference when each edge leads to a different poly.
+		TSet<NavNodeRef> ToRefs;
+		for (const FNavigationPortalEdge& Edge : Edges)
+		{
+			bool bIsAlreadyInSet = false;
+			ToRefs.Add(Edge.ToRef, &bIsAlreadyInSet);
+			if (bIsAlreadyInSet)
+			{
+				Test.AddError(FString::Printf(TEXT("%s: several edges lead to %llu, both ends of the link are on the same ground poly and the test layout is invalid"), Name, (uint64)Edge.ToRef));
+				return;
+			}
+		}
 
 		for (const FNavigationPortalEdge& Edge : Edges)
 		{
