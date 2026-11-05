@@ -678,6 +678,24 @@ public:
 		return false;
 	}
 
+	AUTORTFM_OPEN bool DoesChunkExistAbovePriority(const FIoChunkId& ChunkId, int32 Priority) const
+	{
+		FReadScopeLock _(BackendsLock);
+		for (const FBackendAndPriority& Backend : Backends)
+		{
+			// Backends are sorted by descending priority, see Mount
+			if (Backend.Key <= Priority)
+			{
+				break;
+			}
+			if (Backend.Value->DoesChunkExist(ChunkId))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	AUTORTFM_OPEN bool DoesChunkExist(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange) const
 	{
 		FReadScopeLock _(BackendsLock);
@@ -1569,4 +1587,10 @@ FIoDispatcherInternal::GetDebugInfo(const FIoRequest& IoRequest, FIoRequestDebug
 	{
 		OutDebugInfo.BackendName = IoRequest.Impl->Backend->GetName();
 	}
+}
+
+bool
+FIoDispatcherInternal::DoesChunkExistAbovePriority(const FIoChunkId& ChunkId, int32 Priority)
+{
+	return FIoDispatcher::Get().Impl->DoesChunkExistAbovePriority(ChunkId, Priority);
 }

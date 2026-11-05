@@ -47,8 +47,9 @@ public:
 	 * We expect those chunks to be loaded by the on-demand content managers.
 	 * This function ensures the shadermap chunks are available when a material tries to load such a shadermap resource.
 	 * Otherwise, the material can fallback to the default material.
+	 * bLogUnresolved is false when only probing which library can provide a shadermap, so a miss there is not reported.
 	 */
-	virtual bool IsShaderMapResolved(int32 ShaderMapIndex) const { return true; };
+	virtual bool IsShaderMapResolved(int32 ShaderMapIndex, bool bLogUnresolved = true) const { return true; };
 
 	virtual void AddRefPreloadedShaderGroup(int32 ShaderGroupIndex) {}
 	virtual void ReleasePreloadedShaderGroup(int32 ShaderGroupIndex) {}

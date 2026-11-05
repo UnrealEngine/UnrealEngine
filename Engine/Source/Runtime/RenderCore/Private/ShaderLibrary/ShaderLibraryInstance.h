@@ -77,6 +77,9 @@ public:
 
 	TRefCountPtr<FShaderMapResource_SharedCode> GetResource(int32 ShaderMapIndex);
 
+	/** Whether this instance owns a resource for the shadermap. Takes no reference, so it can't trigger a release. */
+	bool HasResource(int32 ShaderMapIndex);
+
 	TRefCountPtr<FShaderMapResource_SharedCode> AddResource(int32 ShaderMapIndex, FArchive* Ar);
 
 	/** Tries to insert the specified shadermap resource into this library instance. */
@@ -115,7 +118,9 @@ public:
 	int32 GetChunkId() const { return ChunkId; }
 
 	/** Returns whether the specified shadermap in this library instance is considered resolved. Always true for shader libraries that represent non-IAD containers. */
-	bool IsShaderMapResourceResolved(int32 ShaderMapIndex) const;
+	bool IsShaderMapResourceResolved(int32 ShaderMapIndex, bool bLogUnresolved = true) const;
+	/** Whether shadermaps must be resolved before their resources load, i.e. the library comes from a container whose chunks can be missing. */
+	bool RequiresResolvedShaderMaps() const { return bRequireResolvedShaderMaps; }
 	bool TryAcquireShaderMapChunkPins(int32 ShaderMapIndex, FIoChunkPinsHandle& OutPins) const;
 
 	/** Returns true if any FShaderMapResource owned by this instance has at least one FRHIShader created. */

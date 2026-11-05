@@ -979,7 +979,7 @@ public:
 
 	/** Returns true if all IoChunks associated with the specified shadermap have been resolved and are available for use without any further delay.
 	    Otherwise, at least one IoChunk is either unknown or has not been installed yet (when coming from an on-demand container). */
-	RENDERCORE_API virtual bool IsShaderMapResolved(int32 ShaderMapIndex) const override;
+	RENDERCORE_API virtual bool IsShaderMapResolved(int32 ShaderMapIndex, bool bLogUnresolved = true) const override;
 
 	RENDERCORE_API virtual TRefCountPtr<FRHIShader> CreateShader(int32 Index, bool bRequired = true) override;
 	RENDERCORE_API virtual void Teardown() override;

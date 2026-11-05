@@ -20,4 +20,7 @@ public:
 	static CORE_API void MountContainerMeta(const FString& FilePath);
 	static CORE_API FUtf8StringView GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName);
 	static CORE_API void GetDebugInfo(const FIoRequest& IoRequest, FIoRequestDebugInfo& OutDebugInfo);
+	/** True if a backend mounted with a priority above Priority has the chunk. Reads try backends in descending priority,
+		so such a backend serves the chunk before a backend mounted at Priority sees the request. */
+	static CORE_API bool DoesChunkExistAbovePriority(const FIoChunkId& ChunkId, int32 Priority);
 };

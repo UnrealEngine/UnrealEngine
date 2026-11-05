@@ -363,11 +363,17 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::GetResource(
 	return Resources[ShaderMapIndex];
 }
 
-bool FShaderLibraryInstance::IsShaderMapResourceResolved(int32 ShaderMapIndex) const
+bool FShaderLibraryInstance::HasResource(int32 ShaderMapIndex)
+{
+	FRWScopeLock Locker(ResourceLock, SLT_ReadOnly);
+	return Resources[ShaderMapIndex] != nullptr;
+}
+
+bool FShaderLibraryInstance::IsShaderMapResourceResolved(int32 ShaderMapIndex, bool bLogUnresolved) const
 {
 	// If this library instance loads its shaders on-demand, then we expect that all IoChunks for this shader map have already been resolved.
 	// Otherwise, this will fail to create shaders when the chunks are requested to be installed too late.
-	return !bRequireResolvedShaderMaps || Library->IsShaderMapResolved(ShaderMapIndex);
+	return !bRequireResolvedShaderMaps || Library->IsShaderMapResolved(ShaderMapIndex, bLogUnresolved);
 }
 
 bool FShaderLibraryInstance::TryAcquireShaderMapChunkPins(int32 ShaderMapIndex, FIoChunkPinsHandle& OutPins) const

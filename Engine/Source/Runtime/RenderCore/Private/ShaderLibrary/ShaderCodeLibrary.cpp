@@ -387,7 +387,20 @@ namespace UE::ShaderLibrary::Private
 		bool OpenShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId, int32 Priority = 0);
 		void CloseShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId);
 		void ForEachShaderLibraryWithShaderMap(const FShaderHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback);
-		FShaderLibraryInstance::FUseGuard FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr);
+
+		/** A component's copy of a shadermap; the use guard keeps the component alive once ComponentsMutex is released. */
+		struct FShaderMapCopy
+		{
+			FShaderLibraryInstance::FUseGuard Instance;
+			int32 ShaderMapIndex = INDEX_NONE;
+		};
+		using FShaderMapCopies = TArray<FShaderMapCopy, TInlineAllocator<4>>;
+
+		/** 
+		* Appends the components' copies of a shadermap in priority order. Returns true, with OutCopies holding only that copy, if a component already owns a resource for it.
+		* With bForMove the caller is moving a resource off SkipLibraryInstance, which can't attach to a copy that already owns one, so such a copy is just another candidate.
+		*/
+		bool GatherShaderMapCopies(const FShaderHash& Hash, const FShaderLibraryInstance* SkipLibraryInstance, bool bForMove, FShaderMapCopies& OutCopies);
 		FShaderLibraryInstance::FUseGuard FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex);
 		uint32 GetShaderCount();
 #if UE_SHADERLIB_WITH_INTROSPECTION
@@ -1793,19 +1806,44 @@ public:
 		}
 	}
 
-	FShaderLibraryInstance::FUseGuard FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr)
+	FShaderLibraryInstance::FUseGuard FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr, bool bForMove = false)
 	{
-		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
+		using namespace UE::ShaderLibrary::Private;
 
-		for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
+		FNamedShaderLibrary::FShaderMapCopies Copies;
+		bool bHasResource = false;
 		{
-			FShaderLibraryInstance::FUseGuard Instance = NamedLibraryPair.Value->FindShaderLibraryForShaderMap(Hash, OutShaderMapIndex, SkipLibraryInstance);
-			if (Instance)
+			FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
+			for (TTuple<FString, FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 			{
-				return Instance;
+				bHasResource = NamedLibraryPair.Value->GatherShaderMapCopies(Hash, SkipLibraryInstance, bForMove, Copies);
+				if (!Copies.IsEmpty())
+				{
+					// The first named library holding the shadermap wins, as before
+					break;
+				}
 			}
 		}
-		return FShaderLibraryInstance::FUseGuard();
+
+		if (Copies.IsEmpty())
+		{
+			return FShaderLibraryInstance::FUseGuard();
+		}
+
+		// Components with equal priority stay in mount order, so the first copy can be an on-demand one that isn't installed while a
+		// later copy is installed or mounted from disk. Take the first resolved copy, else the first copy, which then fails and logs in
+		// AddResource as before. Probed after the library locks are released since it queries the I/O backends; one copy needs no probe.
+		int32 Selected = 0;
+		if (!bHasResource && Copies.Num() > 1)
+		{
+			Selected = FMath::Max(0, Copies.IndexOfByPredicate([](const FNamedShaderLibrary::FShaderMapCopy& Copy)
+			{
+				return Copy.Instance->IsShaderMapResourceResolved(Copy.ShaderMapIndex, /*bLogUnresolved*/ false);
+			}));
+		}
+
+		OutShaderMapIndex = Copies[Selected].ShaderMapIndex;
+		return MoveTemp(Copies[Selected].Instance);
 	}
 
 	FShaderLibraryInstance::FUseGuard FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex)
@@ -2638,7 +2676,7 @@ public:
 
 		// Find new shader library for this resource.
 		int32 NewShaderMapIndex = INDEX_NONE;
-		if (FShaderLibraryInstance::FUseGuard NewLibraryInstance = FindShaderLibraryForShaderMap(Resource->GetShaderMapHash(), NewShaderMapIndex, Resource->LibraryInstance))
+		if (FShaderLibraryInstance::FUseGuard NewLibraryInstance = FindShaderLibraryForShaderMap(Resource->GetShaderMapHash(), NewShaderMapIndex, Resource->LibraryInstance, /*bForMove*/ true))
 		{
 			return Resource->AssignToNewShaderLibrary(NewLibraryInstance.Get(), NewShaderMapIndex);
 		}
@@ -3853,23 +3891,44 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::ForEachShaderLibraryWithSh
 	}
 }
 
-FShaderLibraryInstance::FUseGuard UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance)
+bool UE::ShaderLibrary::Private::FNamedShaderLibrary::GatherShaderMapCopies(const FShaderHash& Hash, const FShaderLibraryInstance* SkipLibraryInstance, bool bForMove, FShaderMapCopies& OutCopies)
 {
 	FRWScopeLock ReadLock(ComponentsMutex, SLT_ReadOnly);
 
 	for (const FShaderLibraryInstancePriorityPair& Instance : Components)
 	{
-		if (Instance.Value.Get() != SkipLibraryInstance)
+		FShaderLibraryInstance* LibraryInstance = Instance.Value.Get();
+		if (LibraryInstance == SkipLibraryInstance)
 		{
-			const int32 ShaderMapIndex = Instance.Value->Library->FindShaderMapIndex(Hash);
-			if (ShaderMapIndex != INDEX_NONE)
-			{
-				OutShaderMapIndex = ShaderMapIndex;
-				return Instance.Value->AcquireUse();
-			}
+			continue;
+		}
+
+		const int32 ShaderMapIndex = LibraryInstance->Library->FindShaderMapIndex(Hash);
+		if (ShaderMapIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		// Keep using a copy that already has a resource when it sorts before the first resident copy.
+		// A resident copy with no resource still wins over a later on-demand copy that has one.
+		// When moving ownership the copy is just another candidate.
+		if (!bForMove && LibraryInstance->HasResource(ShaderMapIndex))
+		{
+			OutCopies.Reset();
+			OutCopies.Add({ LibraryInstance->AcquireUse(), ShaderMapIndex });
+			return true;
+		}
+
+		OutCopies.Add({ LibraryInstance->AcquireUse(), ShaderMapIndex });
+
+		// A copy that needs no resolving is always usable and is what the first-match lookup returned before
+		if (!LibraryInstance->RequiresResolvedShaderMaps())
+		{
+			break;
 		}
 	}
-	return FShaderLibraryInstance::FUseGuard();
+
+	return false;
 }
 
 FShaderLibraryInstance::FUseGuard UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex)

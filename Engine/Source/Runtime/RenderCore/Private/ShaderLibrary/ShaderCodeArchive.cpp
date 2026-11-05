@@ -3588,7 +3588,7 @@ void FIoStoreShaderCodeArchive::ReleasePreloadedShader(int32 ShaderIndex)
 	);
 }
 
-bool FIoStoreShaderCodeArchive::IsShaderMapResolved(int32 ShaderMapIndex) const
+bool FIoStoreShaderCodeArchive::IsShaderMapResolved(int32 ShaderMapIndex, bool bLogUnresolved) const
 {
 	// Check availability of each IoChunk for the specified shadermap
 	const FIoStoreShaderMapEntry& ShaderMapEntry = Header.ShaderMapEntries[ShaderMapIndex];
@@ -3600,7 +3600,7 @@ bool FIoStoreShaderCodeArchive::IsShaderMapResolved(int32 ShaderMapIndex) const
 
 		if (!IoDispatcher.GetSizeForChunk(GroupChunkId).IsOk())
 		{
-			UE_LOGF(LogShaderLibrary, Warning, "Shadermap '%ls' (%d) not resolved in library %ls because IoChunk '%ls' is not available",
+			UE_CLOGF(bLogUnresolved, LogShaderLibrary, Warning, "Shadermap '%ls' (%d) not resolved in library %ls because IoChunk '%ls' is not available",
 				*LexToString(Header.ShaderMapHashes[ShaderMapIndex]), ShaderMapIndex, *GetName(), *LexToString(GroupChunkId));
 			return false;
 		}

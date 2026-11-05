@@ -25,6 +25,7 @@
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoDispatcher.h"
+#include "IO/IoDispatcherInternal.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandDevelopmentExtension.h"
@@ -1278,18 +1279,12 @@ void FOnDemandIoStore::ForEachInstalledChunkEntry(
 
 bool FOnDemandIoStore::TryAddInstalledChunkRefs(TConstArrayView<FIoChunkId> ChunkIds, FOnDemandResolvedChunkEntries& OutChunks)
 {
-#if !UE_BUILD_SHIPPING
-	// Not-installed chunks are passed to the extension outside the lock, as FOnDemandInstallCache::Resolve does
-	IOnDemandDevelopmentExtension* Ext = TryGetDevelopmentExtension();
-	const bool bHasDevExtension = Ext != nullptr;
-#else
-	const bool bHasDevExtension = false;
-#endif
+	// Not installed chunks are checked outside the lock, as FOnDemandInstallCache::Resolve does
 	TArray<FIoChunkId, TInlineAllocator<4>> NotInstalledChunkIds;
 
 	bool bFailed = false;
 	ForEachInstalledChunkEntry(ChunkIds,
-		[&bFailed, &NotInstalledChunkIds, &OutChunks, bHasDevExtension](const FIoChunkId& ChunkId, EIoErrorCode ErrorCode, const FSharedOnDemandContainer& Container, int32 EntryIndex)
+		[&bFailed, &NotInstalledChunkIds, &OutChunks](const FIoChunkId& ChunkId, EIoErrorCode ErrorCode, const FSharedOnDemandContainer& Container, int32 EntryIndex)
 		{
 			if (ErrorCode == EIoErrorCode::Ok)
 			{
@@ -1305,13 +1300,7 @@ bool FOnDemandIoStore::TryAddInstalledChunkRefs(TConstArrayView<FIoChunkId> Chun
 			}
 			else if (ErrorCode == EIoErrorCode::NotInstalled)
 			{
-				if (bHasDevExtension)
-				{
-					NotInstalledChunkIds.Add(ChunkId);
-					return true;
-				}
-				bFailed = true;
-				return false;
+				NotInstalledChunkIds.Add(ChunkId);
 			}
 			return true;
 		});
@@ -1322,33 +1311,50 @@ bool FOnDemandIoStore::TryAddInstalledChunkRefs(TConstArrayView<FIoChunkId> Chun
 		return false;
 	}
 
+	// Reads try backends in priority order, so a chunk that a backend above the install cache has (e.g. the same chunk in a container
+	// mounted from disk) never reaches the install cache and has nothing to pin. Backends below it don't count: the install cache
+	// claims the read first and fails it.
+	NotInstalledChunkIds.RemoveAllSwap([this](const FIoChunkId& ChunkId)
+	{
+		return FIoDispatcherInternal::DoesChunkExistAbovePriority(ChunkId, InstallCacheBackendPriority);
+	});
+
+	if (NotInstalledChunkIds.IsEmpty())
+	{
+		return true;
+	}
+
 #if !UE_BUILD_SHIPPING
 	// Chunks the extension defers to other backends are left unpinned
-	bool bNotInstalled = false;
-	for (const FIoChunkId& ChunkId : NotInstalledChunkIds)
+	if (IOnDemandDevelopmentExtension* Ext = TryGetDevelopmentExtension())
 	{
-		TUtf8StringBuilder<128> Filename;
-		TStringBuilder<128> Sb;
-		FStringView PackageName = TryConvertChunkIdToPackageName(ChunkId, Filename, Sb);
-
-		if (Ext->GetUnreferencedIoChunkStatus(
-			ChunkId,
-			Filename.ToView(),
-			PackageName,
-			IsDevModeEnabled()) == EIoErrorCode::NotInstalled)
+		bool bNotInstalled = false;
+		for (const FIoChunkId& ChunkId : NotInstalledChunkIds)
 		{
-			bNotInstalled = true;
+			TUtf8StringBuilder<128> Filename;
+			TStringBuilder<128> Sb;
+			FStringView PackageName = TryConvertChunkIdToPackageName(ChunkId, Filename, Sb);
+
+			if (Ext->GetUnreferencedIoChunkStatus(
+				ChunkId,
+				Filename.ToView(),
+				PackageName,
+				IsDevModeEnabled()) == EIoErrorCode::NotInstalled)
+			{
+				bNotInstalled = true;
+			}
+		}
+
+		if (!bNotInstalled)
+		{
+			return true;
 		}
 	}
 
-	if (bNotInstalled)
-	{
-		OutChunks.ReleaseRefsAndEmpty();
-		return false;
-	}
 #endif // !UE_BUILD_SHIPPING
 
-	return true;
+	OutChunks.ReleaseRefsAndEmpty();
+	return false;
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1463,20 +1469,20 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(const FOnDemandInstallCacheCo
 	
 	if (InstallCache.IsValid())
 	{
-		int32 BackendPriority = -5; // Lower than file (zero) but higher than streaming backend (-10)
+		InstallCacheBackendPriority = -5; // Lower than file (zero) but higher than streaming backend (-10)
 #if !UE_BUILD_SHIPPING
 		if (IsDevModeEnabled() || FParse::Param(FCommandLine::Get(), TEXT("Iad")))
 		{
 			// Bump the priority to be higher then the file system backend
-			BackendPriority = 5;
+			InstallCacheBackendPriority = 5;
 		}
 #endif
-		FIoDispatcher::Get().Mount(InstallCache.ToSharedRef(), BackendPriority);
+		FIoDispatcher::Get().Mount(InstallCache.ToSharedRef(), InstallCacheBackendPriority);
 
 		if (!PackageStoreBackend)
 		{
 			PackageStoreBackend = MakeOnDemandPackageStoreBackend(AsShared().ToWeakPtr());
-			FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef(), BackendPriority);
+			FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef(), InstallCacheBackendPriority);
 		}
 	}
 	else

@@ -897,6 +897,9 @@ private:
 #else
 	FSharedInstallCache						InstallCache;
 #endif
+
+	/** Priority the install cache is mounted with in the I/O dispatcher. Set before the mount. */
+	int32									InstallCacheBackendPriority = -5;
 	
 	FSharedPackageStoreBackend				PackageStoreBackend;
 	FSharedHttpIoBackend					HttpIoBackend;
