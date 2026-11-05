@@ -18,7 +18,7 @@ namespace UE::MetaHuman::Analytics
 	/** Recorded when a new MetaHuman Instance asset is created */
 	void RecordCreateInstanceEvent(TNotNull<const UMetaHumanCollection*> InCollection, TNotNull<const UMetaHumanInstance*> InInstance);
 
-	/** Recorded when a Collection is built via the Collection editor's Apply / Rebuild buttons */
+	/** Recorded when an editing session builds a Collection for Production, via the Collection editor's Apply / Rebuild buttons or Python */
 	void RecordBuildCollectionEvent(TNotNull<const UMetaHumanCollection*> InCollection);
 
 	/** Recorded when a Collection asset is opened for editing */

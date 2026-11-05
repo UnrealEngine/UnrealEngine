@@ -59,6 +59,9 @@ class UMetaHumanCharacterEditorPipeline : public UObject
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	METAHUMANCHARACTERPALETTE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+#endif
 
 	// Metadata tag for properties that should be displayed in the pipeline tool
 	inline static const FName PipelineDisplay = TEXT("PipelineDisplay");

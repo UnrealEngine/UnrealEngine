@@ -3,6 +3,20 @@
 #include "MetaHumanCharacterPipeline.h"
 
 #include "MetaHumanPinnedSlotSelection.h"
+#if WITH_EDITOR
+#include "MetaHumanCollection.h"
+#endif
+
+#if WITH_EDITOR
+bool UMetaHumanCharacterPipeline::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+	return !UMetaHumanCollection::IsInCommittedCollection(this);
+}
+#endif
 
 void UMetaHumanCharacterPipeline::SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const
 {
