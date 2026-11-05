@@ -2,6 +2,7 @@
 // WasmFS mounts for the Wasm build.
 
 #include "WasmStartup.h"
+#include "WasmFetchBackend.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
 #include <emscripten/emscripten.h>
@@ -165,6 +166,13 @@ namespace
 		}
 		return true;
 	}
+
+	/** A fetch backend read on the page's IO worker (no pthread), or WasmFS's own (a pthread each) when the worker did not start */
+	backend_t CreateFetchBackend(const std::string& Url, uint32 ChunkSize)
+	{
+		backend_t Backend = UE::WasmFetchBackend::Create(Url.c_str(), ChunkSize);
+		return Backend ? Backend : wasmfs_create_fetch_backend(Url.c_str(), ChunkSize);
+	}
 }
 
 bool FWasmStartup::IsNode()
@@ -278,7 +286,7 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 	std::set<std::string> Created;
 	auto CreateFetchDirectory = [&bOk, &Created](const std::string& Directory, const std::string& Url)
 	{
-		backend_t Fetch = MakeParents(Directory) ? wasmfs_create_fetch_backend(Url.c_str(), 1024 * 1024) : nullptr;
+		backend_t Fetch = MakeParents(Directory) ? CreateFetchBackend(Url, 1024 * 1024) : nullptr;
 		if (Fetch && wasmfs_create_directory(Directory.c_str(), 0777, Fetch) == 0)
 		{
 			Created.insert(Directory);
@@ -293,10 +301,10 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 	{
 		CreateFetchDirectory(Root, Base);
 	}
-	// Every directory below a fetch root is a fetch directory, and writing a file there aborts ("ProxiedAsyncJSImplFile setSize"
-	// is unreachable in emscripten 6.0.10). The engine writes below /Engine for programs (Engine/Programs/<Name>/Saved: logs)
-	// and may write <Root>/Saved and <Root>/Intermediate: those are memory directories unless the manifest has files there.
-	// /<Project>/Saved is OPFS (below). Writes anywhere else below a root still abort.
+	// Every directory below a fetch root is a fetch directory, and writing a file there fails (EROFS; WasmFS's own fetch backend,
+	// the fallback, aborts: "ProxiedAsyncJSImplFile setSize" is unreachable in emscripten 6.0.10). The engine writes below /Engine
+	// for programs (Engine/Programs/<Name>/Saved: logs) and may write <Root>/Saved and <Root>/Intermediate: those are memory
+	// directories unless the manifest has files there. /<Project>/Saved is OPFS (below). Writes anywhere else below a root fail.
 	for (const auto& [Root, Base] : RootUrls)
 	{
 		for (const std::string& Writable : { Root + "/Saved", Root + "/Intermediate", Root + "/Programs" })
@@ -372,12 +380,12 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 		{
 			// A file of its own backend: the backend's base URL is the file's URL (a fetch file at the backend's root reads
 			// <base>), with 256 KiB chunks
-			backend_t Late = MakeParents(Entry.Path) ? wasmfs_create_fetch_backend(Entry.Url.c_str(), 256 * 1024) : nullptr;
+			backend_t Late = MakeParents(Entry.Path) ? CreateFetchBackend(Entry.Url, 256 * 1024) : nullptr;
 			Fd = Late ? wasmfs_create_file(Entry.Path.c_str(), 0444, Late) : -1;
 		}
 		else
 		{
-			// Below a root, mkdir -p creates fetch subdirectories that share the root's backend and proxy thread
+			// Below a root, mkdir -p creates fetch subdirectories that share the root's backend
 			Fd = (!Entry.bRooted || MakeParents(Entry.Path)) ? open(Entry.Path.c_str(), O_CREAT | O_RDONLY, 0444) : -1;
 		}
 		if (Fd >= 0)
