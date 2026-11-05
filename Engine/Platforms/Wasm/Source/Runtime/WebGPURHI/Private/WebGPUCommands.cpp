@@ -111,12 +111,19 @@ namespace UE::WebGPU
 	// depth slice, in a pass of its own whose volume attachments target that slice. The draw's instance index carries the
 	// slice plus one in its upper 16 bits; the volume vertex shader (WriteToSliceMainVS) keeps only that slice's instance.
 	// Clears of the volume run when the pass begins, so every slice pass loads.
+	// A 2D texture array bound without a slice on the desktop tier (bLayersOnDemand) clears every layer the same way, but
+	// otherwise runs as an ordinary pass on layer 0: only a non-indexed draw of the volume vertex shader runs once per
+	// layer (each layer through a 2D view of it), and the pass then goes back to layer 0. Other draws, indexed and indirect
+	// draws, queries and resumed passes keep layer 0, as on an RHI without a layer output.
 	struct FVolumePass
 	{
 		bool bActive = false;
-		uint32 NumSlices = 0;   // depth slices of the volume attachments at their mip (the smallest)
+		bool bLayersOnDemand = false;
+		uint32 NumSlices = 0;   // slices of the volume attachments at their mip (the smallest)
 		TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>> Colors;
 		TArray<int32, TInlineAllocator<8>> VolumeColors;   // indices in Colors of the attachments that take the slice
+		// per entry of VolumeColors: a 2D array's view of each layer; empty for a 3D target (its slice is the depthSlice)
+		TArray<TArray<WGPUTextureView, TInlineAllocator<8>>, TInlineAllocator<8>> LayerViews;
 		WGPURenderPassDepthStencilAttachment Depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
 		bool bDepth = false;
 		bool bDepthHasStencil = false;
@@ -1059,13 +1066,27 @@ namespace
 		Lazy.Colors.Reset();
 	}
 
-	/** A volume pass's attachments for one depth slice: the volume attachments at that slice, the others as they are */
+	/** Points a volume attachment at one slice: a 3D target's depth slice, or a 2D array's view of that layer */
+	void SetVolumeSlice(WGPURenderPassColorAttachment& Attachment, int32 VolumeIndex, uint32 Slice)
+	{
+		const TArray<WGPUTextureView, TInlineAllocator<8>>& Views = GVolumePass.LayerViews[VolumeIndex];
+		if (Views.Num() > 0)
+		{
+			Attachment.view = Views[Slice];
+		}
+		else
+		{
+			Attachment.depthSlice = Slice;
+		}
+	}
+
+	/** A volume pass's attachments for one slice: the volume attachments at that slice, the others as they are */
 	void VolumeSliceColors(TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>>& OutColors, uint32 Slice)
 	{
 		OutColors = GVolumePass.Colors;
-		for (int32 Index : GVolumePass.VolumeColors)
+		for (int32 VolumeIndex = 0; VolumeIndex < GVolumePass.VolumeColors.Num(); ++VolumeIndex)
 		{
-			OutColors[Index].depthSlice = Slice;
+			SetVolumeSlice(OutColors[GVolumePass.VolumeColors[VolumeIndex]], VolumeIndex, Slice);
 		}
 	}
 
@@ -1114,11 +1135,14 @@ namespace
 			FPendingClears Group;
 			for (int32 Index = 0; Index < Volume.Colors.Num(); ++Index)
 			{
-				const bool bVolume = Volume.VolumeColors.Contains(Index);
-				if (Volume.Colors[Index].loadOp == WGPULoadOp_Clear && (bVolume || Slice == 0))
+				const int32 VolumeIndex = Volume.VolumeColors.Find(Index);
+				if (Volume.Colors[Index].loadOp == WGPULoadOp_Clear && (VolumeIndex != INDEX_NONE || Slice == 0))
 				{
 					WGPURenderPassColorAttachment Attachment = Volume.Colors[Index];
-					Attachment.depthSlice = bVolume ? Slice : Attachment.depthSlice;
+					if (VolumeIndex != INDEX_NONE)
+					{
+						SetVolumeSlice(Attachment, VolumeIndex, Slice);
+					}
 					Group.Colors.Add(Attachment);
 				}
 			}
@@ -1174,11 +1198,22 @@ namespace
 			BeginVolumeSlicePass(Slice);
 			if (!PrepareDraw())
 			{
-				return;   // the same pipeline and bindings for every slice: none of them would draw
+				break;   // the same pipeline and bindings for every slice: none of them would draw
 			}
 			FSubmitStats::Add(EStat::Draws);
 			wgpuRenderPassEncoderDraw(S.Pass, VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), BaseVertexIndex, (Slice + 1) << 16);
 		}
+		if (GVolumePass.bLayersOnDemand)
+		{
+			BeginVolumeSlicePass(0);   // the rest of a 2D array pass draws into layer 0 again
+		}
+	}
+
+	/** A draw of the volume vertex shader, the only one that reads the slice from its instance index (FVolumePass) */
+	bool IsVolumeSliceDraw()
+	{
+		const FRHIVertexShader* VertexShader = Exec().GraphicsInit.BoundShaderState.VertexShaderRHI;
+		return VertexShader && FCStringAnsi::Strcmp(*static_cast<const FWebGPUVertexShader*>(VertexShader)->EntryPoint, "WriteToSliceMainVS") == 0;
 	}
 }
 
@@ -1310,9 +1345,12 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		// pipeline compiles would make the measured time near zero, and the benchmark would scale its work far up
 		GPassMustDraw = TimestampMeasurementOpen();
 		GVolumePass.bActive = false;
+		GVolumePass.bLayersOnDemand = false;
 		GResumePass.bInRhiPass = true;
 		TArray<int32, TInlineAllocator<8>> VolumeColors;   // attachments into every slice of a volume (FVolumePass)
+		TArray<TArray<WGPUTextureView, TInlineAllocator<8>>, TInlineAllocator<8>> LayerViews;   // FVolumePass::LayerViews
 		uint32 VolumeSlices = 0;
+		bool bVolumeTarget = false;   // a 3D target into every slice: every non-indexed draw runs per slice, not on demand
 		for (const FColor& Color : Colors)
 		{
 			WGPURenderPassColorAttachment Attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
@@ -1327,8 +1365,24 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 				if (Color.Slice < 0 && Slices > 1)
 				{
 					VolumeColors.Add(Attachments.Num());   // bound without a slice: the pass writes every slice
+					LayerViews.AddDefaulted();
+					bVolumeTarget = true;
 					VolumeSlices = VolumeSlices ? FMath::Min(VolumeSlices, Slices) : Slices;
 				}
+			}
+			else if (Color.Slice < 0 && Desc.Dimension == ETextureDimension::Texture2DArray && Desc.ArraySize > 1
+				&& !EnumHasAnyFlags(Desc.Flags, TexCreate_TargetArraySlicesIndependently) && !Color.Resolve && GSupportsVolumeTextureRendering)
+			{
+				// A 2D array bound without a slice writes every layer (a layered target, as with a geometry shader on D3D):
+				// its clears reach every layer, and draws of the volume vertex shader run per layer (FVolumePass)
+				VolumeColors.Add(Attachments.Num());
+				TArray<WGPUTextureView, TInlineAllocator<8>>& Views = LayerViews.AddDefaulted_GetRef();
+				for (uint32 Layer = 0; Layer < Desc.ArraySize; ++Layer)
+				{
+					Views.Add(Color.Target->GetView(Color.Mip, 1, Layer, 1, WGPUTextureViewDimension_2D));
+					FSubmitStats::NoteResource(Views.Last());
+				}
+				VolumeSlices = VolumeSlices ? FMath::Min<uint32>(VolumeSlices, Desc.ArraySize) : Desc.ArraySize;
 			}
 			FSubmitStats::NoteResource(Attachment.view);
 			if (Color.Resolve)
@@ -1484,10 +1538,12 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		if (VolumeColors.Num() > 0)
 		{
 			FVolumePass& Volume = GVolumePass;
-			Volume.bActive = true;
+			Volume.bActive = bVolumeTarget;
+			Volume.bLayersOnDemand = !bVolumeTarget;
 			Volume.NumSlices = VolumeSlices;
 			Volume.Colors = Attachments;
 			Volume.VolumeColors = VolumeColors;
+			Volume.LayerViews = MoveTemp(LayerViews);
 			Volume.bDepth = Depth != nullptr;
 			Volume.Depth = DepthAttachment;
 			Volume.bDepthHasStencil = Depth && WebGPUGetFormat(Depth->GetDesc().Format).bStencil;
@@ -1548,6 +1604,7 @@ void FWebGPUCommandContext::RHIEndRenderPass()
 	GWebGPUExecutor.Enqueue([]()
 	{
 		GVolumePass.bActive = false;
+		GVolumePass.bLayersOnDemand = false;
 		GResumePass.bInRhiPass = false;
 		if (GLazyPass.bActive)
 		{
@@ -1911,7 +1968,7 @@ void FWebGPUCommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumP
 		Pending.Apply();   // folded state
 		FScopedStatMicros Timed(EStat::DrawMicros);
 		FExecState& S = Exec();
-		if (GVolumePass.bActive && NumInstances < (1u << 16))
+		if ((GVolumePass.bActive || (GVolumePass.bLayersOnDemand && IsVolumeSliceDraw())) && NumInstances < (1u << 16))
 		{
 			DrawVolumeSlices(BaseVertexIndex, NumPrimitives, NumInstances);   // a pass into every slice of a volume
 		}
