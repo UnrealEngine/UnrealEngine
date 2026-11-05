@@ -588,6 +588,18 @@ void USequencerCurveEditorObject::SetRandomColorForChannels(UClass* Class, const
 
 void USequencerCurveEditorObject::ApplyFilter(UCurveEditorFilterBase* Filter)
 {
+	const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor();
+	if (!Filter || !CurveEditor.IsValid())
+	{
+		return;
+	}
+
+	Filter->InitializeFilter(CurveEditor.ToSharedRef());
+	ApplyInitializedFilter(Filter);
+}
+
+void USequencerCurveEditorObject::ApplyInitializedFilter(UCurveEditorFilterBase* Filter)
+{
 	using namespace UE::CurveEditor;
 
 	TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor();
@@ -623,7 +635,6 @@ void USequencerCurveEditorObject::ApplyFilter(UCurveEditorFilterBase* Filter)
 
 	const FScopedTransaction Transaction(TransactionText);
 
-	Filter->InitializeFilter(CurveEditor.ToSharedRef());
 	TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
 	{
 		const FScopedCurveChange KeyChange(FCurvesSnapshotBuilder(CurveEditor, *KeysToOperateOn));

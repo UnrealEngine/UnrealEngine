@@ -90,7 +90,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"AddActorsByName", "AddSpawnableFromInstance", "AddSpawnableFromClass", "BakeTransformWithSettings",
 		"FixActorReferences", "AddActorsToBinding", "ReplaceBindingWithActors",
 		"RemoveActorsFromBinding", "RemoveAllBindings", "RemoveInvalidBindings", "RebindComponent",
-		"OpenCurveEditor", "CloseCurveEditor", "SelectCurveEditorKeys", "EmptyCurveEditorSelection", "ShowCurve", "SetPreviewLanguage",
+		"OpenCurveEditor", "CloseCurveEditor", "SelectCurveEditorKeys", "EmptyCurveEditorSelection", "ShowCurve", "SetPreviewLanguage", "ApplyCurveEditorFilter",
 		"AddActors", "CreateCameraBinding", "ConvertToSpawnable", "ConvertToPossessable",
 		"ConvertToCustomBinding", "ChangeActorTemplateClass", "SaveDefaultSpawnableState",
 		"CopyBindingsToText", "CopyTracksToText", "CopySectionsToText", "CopyFoldersToText",
@@ -167,6 +167,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "GetCurveEditorChannelsWithSelectedKeys" || Name == "GetCurveEditorSelectedKeys" || Name == "SelectCurveEditorKeys"
 			|| Name == "EmptyCurveEditorSelection" || Name == "ShowCurve" || Name == "IsCurveShown"
 			|| Name == "SetPreviewLanguage" || Name == "GetPreviewLanguage"
+			|| Name == "ApplyCurveEditorFilter"
 			|| Name == "CreateCameraBinding"
 			|| Name == "CopyBindingsToText" || Name == "CopyTracksToText"
 			|| Name == "CopySectionsToText" || Name == "CopyFoldersToText"
