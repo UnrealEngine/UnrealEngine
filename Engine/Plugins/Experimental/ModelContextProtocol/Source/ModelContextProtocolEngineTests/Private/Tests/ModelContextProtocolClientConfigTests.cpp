@@ -280,7 +280,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			using namespace UE::ModelContextProtocol::ClientConfiguration;
 			const FString FilePath = GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory);
 			TestTrue("Must create existing config", FFileHelper::SaveStringToFile(TEXT("{\"mcpServers\":{\"optional\":{\"command\":\"old\"}}}"), *FilePath));
-			TestTrue("Must write without providers", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write without providers", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 			TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse JSON", Root.IsValid())) { return; }
 			const TSharedPtr<FJsonObject>* Servers = nullptr;
@@ -288,7 +288,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestTrue("An absent provider must preserve its entry", (*Servers)->HasField(TEXT("optional")));
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ TEXT("optional"), TEXT("new") }));
 
-			TestTrue("Must write with the provider", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write with the provider", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 			Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse updated JSON", Root.IsValid())) { return; }
 			if (!TestTrue("Must contain the updated servers object", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
@@ -298,7 +298,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestTrue("Must unregister the stdio definition", UnregisterServerConfiguration(TEXT("optional")));
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ TEXT("optional"), FString(), TEXT("https://example.com/mcp") }));
 
-			TestTrue("Must change the provider transport", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must change the provider transport", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 			Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse the HTTP config", Root.IsValid())) { return; }
 			if (!TestTrue("Must contain the HTTP servers object", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
@@ -306,7 +306,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestEqual("Must update the URL", (*Entry)->GetStringField(TEXT("url")), FString(TEXT("https://example.com/mcp")));
 			TestFalse("Must remove the old command", (*Entry)->HasField(TEXT("command")));
 			TestTrue("Must unregister the HTTP definition", UnregisterServerConfiguration(TEXT("optional")));
-			TestTrue("Must write after provider removal", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write after provider removal", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 			Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse JSON after removal", Root.IsValid())) { return; }
 			if (!TestTrue("Must preserve the servers object", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
@@ -314,12 +314,12 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestEqual("Must preserve the last URL", (*Entry)->GetStringField(TEXT("url")), FString(TEXT("https://example.com/mcp")));
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ TEXT("optional"), FString() }));
 
-			TestTrue("Must remove the named JSON entry", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must remove the named JSON entry", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 			Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse JSON after explicit removal", Root.IsValid())) { return; }
 			if (!TestTrue("Must retain the servers object after removal", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
 			TestFalse("Must omit the removed entry", (*Servers)->HasField(TEXT("optional")));
-			TestTrue("Must write new TOML", Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write new TOML", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
 			FString Toml;
 			TestTrue("Must read TOML", FFileHelper::LoadFileToString(Toml, *GetFilePath(EModelContextProtocolClient::Codex, TestDirectory)));
 			TestFalse("Must omit a removed server from TOML", Toml.Contains(TEXT("optional")));
@@ -336,7 +336,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			FString Content;
 			TestTrue("Must read the fixture", FFileHelper::LoadFileToString(Content, *FilePath));
 			TestEqual("Registration must leave saved files intact", Content, Original);
-			TestTrue("A rejected registration must not block generation", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("A rejected registration must not block generation", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 			const TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse JSON", Root.IsValid())) { return; }
 			const TSharedPtr<FJsonObject>* Servers = nullptr;
@@ -353,7 +353,7 @@ void FModelContextProtocolClientConfigTests::Define()
 				AddExpectedMessage(TEXT("Invalid or duplicate MCP server name"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains);
 				TestFalse("Must reject invalid registration", RegisterTestServerConfiguration({ InvalidName, TEXT("second") }));
 				TestFalse("Registration must not generate configuration", IFileManager::Get().FileExists(*GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory)));
-				TestTrue("Must generate accepted definitions", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+				TestTrue("Must generate accepted definitions", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 				const TSharedPtr<FJsonObject> Root = ReadJsonFile(GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory));
 				if (!TestTrue("Must parse JSON", Root.IsValid())) { return; }
 				const TSharedPtr<FJsonObject>* Servers = nullptr;
@@ -370,7 +370,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			FServerConfiguration ServerConfiguration{ TEXT("copied-server"), TEXT("original") };
 			TestTrue("Must register the server", RegisterTestServerConfiguration(ServerConfiguration));
 			ServerConfiguration.Command = TEXT("changed");
-			TestTrue("Must generate the copied definition", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must generate the copied definition", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 			const TSharedPtr<FJsonObject> Root = ReadJsonFile(GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory));
 			if (!TestTrue("Must parse JSON", Root.IsValid())) { return; }
 			const TSharedPtr<FJsonObject>* Servers = nullptr;
@@ -380,7 +380,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestEqual("Must retain the copied command", (*Entry)->GetStringField(TEXT("command")), FString(TEXT("original")));
 			TestTrue("Must unregister the server", UnregisterServerConfiguration(ServerConfiguration.Name));
 			TestFalse("Must report an absent registration", UnregisterServerConfiguration(ServerConfiguration.Name));
-			TestTrue("Must generate new TOML after unregistration", Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must generate new TOML after unregistration", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
 			FString Toml;
 			TestTrue("Must read TOML", FFileHelper::LoadFileToString(Toml, *GetFilePath(EModelContextProtocolClient::Codex, TestDirectory)));
 			TestFalse("Must omit the unregistered server", Toml.Contains(ServerConfiguration.Name));
@@ -392,7 +392,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			const FString FilePath = GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory);
 			TestTrue("Must write malformed JSON", FFileHelper::SaveStringToFile(TEXT("{"), *FilePath));
 			AddExpectedMessage(TEXT("malformed JSON"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains);
-			TestTrue("Must replace malformed JSON", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must replace malformed JSON", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 			const TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
 			TestTrue("Must parse the replacement", Root.IsValid());
 		});
@@ -425,7 +425,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ Name, Command }));
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ TEXT("remote.server"), FString(), TEXT("https://example.com/mcp?value=\"quoted\"&path=\\tools") }));
 
-			TestTrue("Must write TOML", Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write TOML", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
 			const FString FilePath = GetFilePath(EModelContextProtocolClient::Codex, TestDirectory);
 			FString Content;
 			if (!TestTrue("Must read TOML", FFileHelper::LoadFileToString(Content, *FilePath))) { return; }
