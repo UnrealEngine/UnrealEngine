@@ -19,6 +19,7 @@
 #include "Math/Vector.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CString.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/Optional.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
@@ -632,6 +633,21 @@ void FTransformTests::Define()
 	});
 }
 
+// What SetUpWorlds creates besides the read targets, and how the handler writes.
+enum class EProbeWorlds : uint8
+{
+	None = 0,
+	// The write target and the unreplicated write target.
+	WriteTargets = 1 << 0,
+	// The target written a single time, at one heartbeat count.
+	OneShotWriteTarget = 1 << 1,
+	// The handler moves the write target through the probe's C++ native and the Scene Graph API, never the Verse extensions.
+	NativeWrites = 1 << 2,
+	// A replicated child without a transform component, for the specs whose write would give it one.
+	NoTransformTarget = 1 << 3,
+};
+ENUM_CLASS_FLAGS(EProbeWorlds);
+
 // What predicted code does to entities Cadence did not track before it touched them.
 // The probe's <predicts> handler reads one target, reads another through its global under a server-moved parent,
 // and moves two more at a fixed speed, one of them with its transform replication off.
@@ -639,6 +655,8 @@ void FTransformTests::Define()
 // in replayed runs first, so its first access happens inside a replay.
 // A seventh has an origin entity, not its parent, as what its global follows.
 // An eighth is written a single time once a spec arms the probe.
+// A ninth, created without a transform component, is written once a spec exposes it.
+// The write target also serves the write-policy specs, its predicts-writes bit cleared, moved from Verse or from a C++ native.
 // None of them carries a handler or a possessable, so only the predicted accesses can get them tracked.
 BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "Cadence.SceneGraph.Transform", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -660,6 +678,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	verse::entity* ServerOriginRead = nullptr;
 	verse::entity* ServerOrigin = nullptr;
 	verse::entity* ServerOneShotWrite = nullptr;
+	// A replicated child created without a transform component, and its client copy, for the spec that writes it.
+	verse::entity* ServerNoTransform = nullptr;
+	verse::entity* ClientNoTransform = nullptr;
 
 	// The client transform components of the same nine entities.
 	verse::transform_component* ClientRead = nullptr;
@@ -746,8 +767,14 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	// and under the variable frame's always-resim cvar every landing of a predicted slot forces a resimulation,
 	// so the read specs leave them out.
 	// The one-shot write target is written once it exists, so only its spec creates it.
-	bool SetUpWorlds(bool bWithWriteTargets, bool bWithOneShotWriteTarget = false)
+	// With NativeWrites the handler moves the write target through the probe's C++ native, never through the Verse extensions.
+	// With NoTransformTarget a replicated child without a transform component exists for the specs whose write would give it one.
+	bool SetUpWorlds(EProbeWorlds Worlds)
 	{
+		const bool bWithWriteTargets = EnumHasAnyFlags(Worlds, EProbeWorlds::WriteTargets);
+		const bool bWithOneShotWriteTarget = EnumHasAnyFlags(Worlds, EProbeWorlds::OneShotWriteTarget);
+		const bool bWritesNatively = EnumHasAnyFlags(Worlds, EProbeWorlds::NativeWrites);
+		const bool bWithNoTransformTarget = EnumHasAnyFlags(Worlds, EProbeWorlds::NoTransformTarget);
 		ServerProbeEntity = nullptr;
 		ClientProbe = nullptr;
 		ServerRead = nullptr;
@@ -769,6 +796,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		ClientOrigin = nullptr;
 		ServerOneShotWrite = nullptr;
 		ClientOneShotWrite = nullptr;
+		ServerNoTransform = nullptr;
+		ClientNoTransform = nullptr;
 		OneShotHeadCorrectionCm = 0.0;
 		Mover = FServerMover();
 		LocalMover = FLocalMover();
@@ -813,7 +842,16 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 			{
 				ServerOneShotWrite = CreateTarget(ServerProbeEntity, OneShotWriteY);
 			}
-			if (!TestTrue(TEXT("Fixture setup: the target entities"), ServerRead && ServerDescendantParent && ServerDescendant && ServerLateRead && ServerOrigin && ServerOriginRead && (!bWithWriteTargets || (ServerWrite && ServerUnreplicatedWrite)) && (!bWithOneShotWriteTarget || ServerOneShotWrite)))
+			if (bWithNoTransformTarget)
+			{
+				// A replicated child with no transform component: the write under test is what would give it one.
+				ServerNoTransform = FEntityAutomationAccess::CreateEntity(ServerProbeEntity);
+				if (ServerNoTransform != nullptr)
+				{
+					UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(ServerNoTransform);
+				}
+			}
+			if (!TestTrue(TEXT("Fixture setup: the target entities"), ServerRead && ServerDescendantParent && ServerDescendant && ServerLateRead && ServerOrigin && ServerOriginRead && (!bWithWriteTargets || (ServerWrite && ServerUnreplicatedWrite)) && (!bWithOneShotWriteTarget || ServerOneShotWrite) && (!bWithNoTransformTarget || ServerNoTransform)))
 			{
 				return false;
 			}
@@ -823,9 +861,13 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		// Setting an origin keeps the global and re-derives the local against the origin,
 		// and the probe finds the target by its local Y, so the local is set again:
 		// the target then sits OriginReadY from the origin.
-		CallOn(Fixture.ServerContext.World, [this]()
+		CallOn(Fixture.ServerContext.World, [this, bWritesNatively]()
 		{
 			ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerOriginRead), TNonNullPtr<verse::entity>(ServerOrigin));
+			if (bWritesNatively)
+			{
+				ServerProbe->SetWritesNatively(verse::FExecutionContext::GetActiveContext(), true);
+			}
 		});
 		ServerOriginRead->GetComponentByType<verse::transform_component>()->SetLocalFTransform(FTransform(FVector(0.0, UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY, 0.0)));
 
@@ -840,7 +882,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 
 		// Every entity must replicate, Predicts must deliver the handler (batched every 0.1 s)
 		// and the client must have run it against every target.
-		const bool bClientReady = TickUntilWithin([this, bWithWriteTargets, bWithOneShotWriteTarget]()
+		const EPredictedTransformTarget WriteAccess = bWritesNatively ? EPredictedTransformTarget::NativeWrite : EPredictedTransformTarget::Write;
+		const bool bClientReady = TickUntilWithin([this, bWithWriteTargets, bWithOneShotWriteTarget, bWithNoTransformTarget, WriteAccess]()
 		{
 			FindClientObjects();
 			if (ClientProbe == nullptr)
@@ -848,9 +891,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 				return false;
 			}
 			const bool bWriteTargetsReady = !bWithWriteTargets || (ClientWrite && ClientUnreplicatedWrite
-				&& ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false) > 0
+				&& ClientProbe->CountAccesses(WriteAccess, /*bResimulating*/ false) > 0
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::UnreplicatedWrite, /*bResimulating*/ false) > 0);
-			return ClientRead && ClientDescendantParent && ClientDescendant && ClientLateRead && ClientOrigin && ClientOriginRead && (!bWithOneShotWriteTarget || ClientOneShotWrite)
+			return ClientRead && ClientDescendantParent && ClientDescendant && ClientLateRead && ClientOrigin && ClientOriginRead && (!bWithOneShotWriteTarget || ClientOneShotWrite) && (!bWithNoTransformTarget || ClientNoTransform)
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) > 0
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) > 0
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::OriginRead, /*bResimulating*/ false) > 0
@@ -943,6 +986,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		if (ClientOneShotWrite == nullptr)
 		{
 			ClientOneShotWrite = ClientTransformOf(ServerOneShotWrite);
+		}
+		if (ClientNoTransform == nullptr && ServerNoTransform != nullptr)
+		{
+			ClientNoTransform = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerNoTransform, Fixture.ClientId);
 		}
 	}
 
@@ -1325,6 +1372,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		ClientOrigin = nullptr;
 		ServerOneShotWrite = nullptr;
 		ClientOneShotWrite = nullptr;
+		ServerNoTransform = nullptr;
+		ClientNoTransform = nullptr;
 		if (ResimReportHandle.IsValid())
 		{
 			UE::Cadence::Reports::OnResim().Remove(ResimReportHandle);
@@ -1348,7 +1397,7 @@ void FPredictedTransformAccessTests::Define()
 	{
 		It("read registers the entity", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false))
+			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
@@ -1358,7 +1407,7 @@ void FPredictedTransformAccessTests::Define()
 
 		It("write registers the entity", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ true))
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets))
 			{
 				return;
 			}
@@ -1367,10 +1416,89 @@ void FPredictedTransformAccessTests::Define()
 				IsTrackedOnClient(ClientWrite) ? TEXT("tracked") : TEXT("untracked"), IsTrackedOnClient(ClientUnreplicatedWrite) ? TEXT("tracked") : TEXT("untracked"), *ClientProbe->Dump()), bTracked);
 		});
 
+		// The handler moves the write target through a C++ native, read and write both through the Scene Graph API,
+		// so nothing passes through the Verse extensions: a write on behalf of <predicts> code registers the target all the same.
+		It("native write registers the entity", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets | EProbeWorlds::NativeWrites))
+			{
+				return;
+			}
+			const int32 NativeWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ false);
+			TestTrue(FString::Printf(TEXT("the client wrote the target natively: %d native writes\n%s"), NativeWrites, *ClientProbe->Dump()), NativeWrites > 0);
+			const bool bTracked = TickUntilWithin([this]() { return IsTrackedOnClient(ClientWrite); }, RegistrationSeconds);
+			TestTrue(FString::Printf(TEXT("the client tracks the write target within %.1f s of the first native predicted write\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked);
+		});
+
+		// The server's run adds the component and writes it, as any write does.
+		// A client prediction can't add a component the server will also add and replicate,
+		// so the client refuses with a runtime error and keeps the component replication brings.
+		// The error trips the client's predicts circuit breaker, so the handler's reads stop: a warning would not stop them.
+		It("predicted write adds no transform component", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("can't add a transform component"), EAutomationExpectedErrorFlags::Contains, 0);
+			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
+			ServerProbe->bNoTransformTargetExposed = true;
+			ClientProbe->bNoTransformTargetExposed = true;
+			const bool bServerWrote = TickUntilWithin([this]() { return ServerNoTransform->GetComponentByType<verse::transform_component>() != nullptr; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the server's write gave its entity a transform component within %.1f s of exposing the target\n%s"), RegistrationSeconds, *ServerProbe->Dump()), bServerWrote))
+			{
+				return;
+			}
+			verse::transform_component* ServerTransform = ServerNoTransform->GetComponentByType<verse::transform_component>();
+			const double ServerX = ServerTransform->GetGlobalFTransform().GetLocation().X;
+			TestTrue(FString::Printf(TEXT("the server's write landed: the entity sits at X %.0f, got %.1f"), NoTransformWriteX, ServerX), FMath::IsNearlyEqual(ServerX, NoTransformWriteX, 1.0));
+
+			// Replication brings the server's component to the client, which must not have one of its own already.
+			const bool bReplicated = TickUntilWithin([this, ServerTransform]() { return Fixture.TestWorld->FindReplicatedObjectOnClient(ServerTransform, Fixture.ClientId) != nullptr; }, RegistrationSeconds);
+			verse::transform_component* ReplicatedTransform = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerTransform, Fixture.ClientId);
+			verse::transform_component* ClientTransform = ClientNoTransform->GetComponentByType<verse::transform_component>();
+			TestTrue(FString::Printf(TEXT("the server's transform component replicated to the client within %.1f s"), RegistrationSeconds), bReplicated);
+			TestTrue(TEXT("the client entity's transform component is the replicated one, not one its prediction added"), ClientTransform != nullptr && ClientTransform == ReplicatedTransform);
+			const int32 ClientWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ true);
+			TestEqual(FString::Printf(TEXT("the client recorded no write to the target, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
+			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientReadsBefore;
+			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the target was exposed, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads <= 1);
+		});
+
+		// Under TransformAdd 0 the client's write adds the component, as the server's does.
+		// That write is the component's first predicted one, made before the component is in its entity,
+		// so the add registers it once it is: the replay must restore what the prediction created.
+		It("predicted write adds a tracked transform component under policy 0", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformAdd"), 0);
+			ServerProbe->bNoTransformTargetExposed = true;
+			ClientProbe->bNoTransformTargetExposed = true;
+			const bool bClientWrote = TickUntilWithin([this]() { return ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ false) > 0; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's handler wrote the target within %.1f s of exposing it\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bClientWrote))
+			{
+				return;
+			}
+			const verse::transform_component* ClientTransform = ClientNoTransform->GetComponentByType<verse::transform_component>();
+			if (!TestNotNull(TEXT("the client's write gave its entity a transform component"), ClientTransform))
+			{
+				return;
+			}
+			const double ClientX = ClientTransform->GetGlobalFTransform().GetLocation().X;
+			TestTrue(FString::Printf(TEXT("the client's write landed: the entity sits at X %.0f, got %.1f"), NoTransformWriteX, ClientX), FMath::IsNearlyEqual(ClientX, NoTransformWriteX, 1.0));
+			const bool bTracked = TickUntilWithin([this, ClientTransform]() { return IsTrackedOnClient(ClientTransform); }, RegistrationSeconds);
+			TestTrue(FString::Printf(TEXT("the client tracks the component its write added within %.1f s\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked);
+		});
+
 		// The handler reads the descendant's global and never touches its parent, whose motion the global depends on.
 		It("descendant read registers the ancestors", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false))
+			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
@@ -1381,7 +1509,7 @@ void FPredictedTransformAccessTests::Define()
 
 		It("replayed read starts behind the head", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false))
+			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
@@ -1392,7 +1520,7 @@ void FPredictedTransformAccessTests::Define()
 		// The handler reads the descendant's global, which follows it, and never touches the parent.
 		It("replayed descendant read behind head", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false))
+			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
@@ -1404,7 +1532,7 @@ void FPredictedTransformAccessTests::Define()
 		It("first replayed read registers the entity", [this]()
 		{
 			int32 GateOpened = 0;
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false) || !OpenLateReadTargetInAReplay(GateOpened))
+			if (!SetUpWorlds(EProbeWorlds::None) || !OpenLateReadTargetInAReplay(GateOpened))
 			{
 				return;
 			}
@@ -1418,7 +1546,7 @@ void FPredictedTransformAccessTests::Define()
 		It("entity tracked in replay replays history", [this]()
 		{
 			int32 GateOpened = 0;
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false) || !OpenLateReadTargetInAReplay(GateOpened))
+			if (!SetUpWorlds(EProbeWorlds::None) || !OpenLateReadTargetInAReplay(GateOpened))
 			{
 				return;
 			}
@@ -1430,7 +1558,7 @@ void FPredictedTransformAccessTests::Define()
 		// which follows the origin entity, a sibling the handler never touches.
 		It("read registers the origin", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false))
+			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
@@ -1443,7 +1571,7 @@ void FPredictedTransformAccessTests::Define()
 		// The handler reads the origin read target's global, which follows it.
 		It("replayed read follows a moving origin", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false))
+			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
@@ -1457,7 +1585,7 @@ void FPredictedTransformAccessTests::Define()
 		// with the handler still running and both entities tracked.
 		It("origin loop ends the walk", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false))
+			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
@@ -1479,6 +1607,123 @@ void FPredictedTransformAccessTests::Define()
 				IsTrackedOnClient(ClientOriginRead) && IsTrackedOnClient(ClientOrigin));
 		});
 
+		// A transform something outside Scene Graph drives, a pawn root under its movement component say,
+		// has its predicts-writes bit cleared by whatever drives it.
+		// At the default policy a client <predicts> write to it raises a runtime error, which unwinds the run
+		// before the handler records the write, while the server, where nothing is refused, keeps writing.
+		// The error trips the client's predicts circuit breaker, so the handler's reads stop: a warning would not stop them.
+		It("driven write is refused", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("can't write the transform"), EAutomationExpectedErrorFlags::Contains, 0);
+			ClientWrite->SetAllowPredictsWrites(false);
+			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
+			const int32 ClientWritesBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ true);
+			const int32 ServerWritesBefore = ServerProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false);
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ true) - ClientWritesBefore;
+			const int32 ServerWrites = ServerProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false) - ServerWritesBefore;
+			TestTrue(FString::Printf(TEXT("the server kept writing the driven target over %.1f s: %d writes"), ObservationSeconds, ServerWrites), ServerWrites > 0);
+			TestEqual(FString::Printf(TEXT("the client recorded no write to the driven target after its bit was cleared, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
+			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientReadsBefore;
+			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the bit was cleared, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads <= 1);
+		});
+
+		// Under policy 2 the refused write is skipped with a warning and the run goes on:
+		// the handler's write leaves the client's copy where it was, while the server keeps moving its own.
+		// At policy 0 the writes land again.
+		It("driven write skipped under policy 2", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.DrivenTransformWrite"), 2);
+			ClientWrite->SetAllowPredictsWrites(false);
+			int32 ForwardWrites = 0;
+			int32 Landed = 0;
+			ClientProbe->OnRunEnd = [this, &ForwardWrites, &Landed](uint64 Frame, bool bResimulating)
+			{
+				if (bResimulating)
+				{
+					return;
+				}
+				// This run's write: the last forward Write access of this frame, recorded as the handler wrote it.
+				const FPredictedTransformAccess* Written = nullptr;
+				for (int32 Index = ClientProbe->Accesses.Num() - 1; Index >= 0 && Written == nullptr; --Index)
+				{
+					const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
+					if (Access.Target == EPredictedTransformTarget::Write && Access.Frame == Frame && !Access.bResimulating)
+					{
+						Written = &Access;
+					}
+				}
+				if (Written != nullptr)
+				{
+					++ForwardWrites;
+					Landed += FMath::IsNearlyEqual(ClientWrite->GetGlobalFTransform().GetLocation().X, Written->X, 0.01) ? 1 : 0;
+				}
+			};
+			TickForSeconds(ObservationSeconds);
+			AddInfo(FString::Printf(TEXT("%.1f s with the bit cleared: %d forward writes, %d of them landed on the client's copy"), ObservationSeconds, ForwardWrites, Landed));
+			TestTrue(FString::Printf(TEXT("the client handler kept writing the driven target over %.1f s: %d forward writes\n%s"), ObservationSeconds, ForwardWrites, *ClientProbe->Dump()), ForwardWrites > 0);
+			TestEqual(FString::Printf(TEXT("no forward write landed on the client's copy of the driven target: %d of %d did\n%s"), Landed, ForwardWrites, *ClientProbe->Dump()), Landed, 0);
+
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.DrivenTransformWrite"), 0);
+			ForwardWrites = 0;
+			Landed = 0;
+			TickForSeconds(ObservationSeconds);
+			ClientProbe->OnRunEnd = nullptr;
+			TestTrue(FString::Printf(TEXT("with the policy at 0 every forward write lands on the client's copy again: %d of %d did\n%s"), Landed, ForwardWrites, *ClientProbe->Dump()), ForwardWrites > 0 && Landed == ForwardWrites);
+		});
+
+		// Under policy 3 the refused write aborts the client's run, so nothing after the write in the handler runs,
+		// and the run raises no error: the client keeps running its handler, as the read before the write shows.
+		It("driven write aborts the run under policy 3", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.DrivenTransformWrite"), 3);
+			ClientWrite->SetAllowPredictsWrites(false);
+			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false);
+			const int32 ClientWritesBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ true);
+			const int32 ServerWritesBefore = ServerProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false);
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) - ClientReadsBefore;
+			const int32 ClientWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ true) - ClientWritesBefore;
+			const int32 ServerWrites = ServerProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false) - ServerWritesBefore;
+			TestTrue(FString::Printf(TEXT("the server kept writing the driven target over %.1f s: %d writes"), ObservationSeconds, ServerWrites), ServerWrites > 0);
+			TestTrue(FString::Printf(TEXT("the client kept running its handler over %.1f s, no circuit breaker tripped: %d reads"), ObservationSeconds, ClientReads), ClientReads > 0);
+			TestEqual(FString::Printf(TEXT("the client recorded no write to the driven target, each run aborted at the write: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
+		});
+
+		// The same refusal when the handler writes through the C++ native and the Scene Graph API:
+		// the policy sits in the native setter, where a write on behalf of <predicts> code arrives from any path.
+		It("driven native write is refused", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets | EProbeWorlds::NativeWrites))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("can't write the transform"), EAutomationExpectedErrorFlags::Contains, 0);
+			ClientWrite->SetAllowPredictsWrites(false);
+			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
+			const int32 ClientWritesBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ true);
+			const int32 ServerWritesBefore = ServerProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ false);
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ true) - ClientWritesBefore;
+			const int32 ServerWrites = ServerProbe->CountAccesses(EPredictedTransformTarget::NativeWrite, /*bResimulating*/ false) - ServerWritesBefore;
+			TestTrue(FString::Printf(TEXT("the server kept writing the driven target natively over %.1f s: %d writes"), ObservationSeconds, ServerWrites), ServerWrites > 0);
+			TestEqual(FString::Printf(TEXT("the client recorded no native write to the driven target after its bit was cleared, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
+			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientReadsBefore;
+			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the bit was cleared, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads <= 1);
+		});
+
 		// A write predicted code makes a single time, at one heartbeat count on the server
 		// and on the client alike, to a target the server then moves on its own.
 		// The first write is what gets the target tracked, so it lands before the target's source exists,
@@ -1490,7 +1735,7 @@ void FPredictedTransformAccessTests::Define()
 		It("one-shot write corrected by replay", [this]()
 		{
 			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false, /*bWithOneShotWriteTarget*/ true))
+			if (!SetUpWorlds(EProbeWorlds::OneShotWriteTarget))
 			{
 				return;
 			}
@@ -1558,7 +1803,7 @@ void FPredictedTransformAccessTests::Define()
 		// a read lower than the previous one is that older capture put back.
 		It("replayed reads never step back", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false))
+			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
@@ -1583,7 +1828,7 @@ void FPredictedTransformAccessTests::Define()
 		// Nothing else can move the copy backwards: a fall is a replay restoring the landing at the live slot.
 		It("local motion survives a replay", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ false))
+			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
@@ -1624,7 +1869,7 @@ void FPredictedTransformAccessTests::Define()
 		It("replay adds no write step", [this]()
 		{
 			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
-			if (!SetUpWorlds(/*bWithWriteTargets*/ true))
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets))
 			{
 				return;
 			}
@@ -1672,7 +1917,7 @@ void FPredictedTransformAccessTests::Define()
 		// that overshoot before the forward run, so the forward sequence alone cannot see it.
 		It("replayed write starts behind the head", [this]()
 		{
-			if (!SetUpWorlds(/*bWithWriteTargets*/ true))
+			if (!SetUpWorlds(EProbeWorlds::WriteTargets))
 			{
 				return;
 			}

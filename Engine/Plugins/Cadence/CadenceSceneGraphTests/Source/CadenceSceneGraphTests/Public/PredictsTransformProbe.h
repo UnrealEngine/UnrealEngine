@@ -13,8 +13,10 @@
 // The entity a probe access went to: a child of the probe's entity, told apart by the Y it was created at
 // and never moves on, the probe's own entity, the late read target a spec exposes to chosen kinds of run only,
 // the origin read target whose global follows an origin entity,
-// or the one-shot write target written a single time, at one heartbeat count, by the specs that create it.
-enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite };
+// the one-shot write target written a single time, at one heartbeat count, by the specs that create it,
+// the child created without a transform component, written once a spec exposes it,
+// or the write target again when the probe's C++ native moved it through the Scene Graph API.
+enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite };
 
 namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 {
@@ -35,6 +37,9 @@ namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 	constexpr double WriteSpeedX = 600.0;
 	// The X the one-shot write puts its target at.
 	constexpr double OneShotWriteX = 300.0;
+	// The X the write to the target without a transform component asks for
+	// (NoTransformWriteX in PredictsTransformProbe.native.verse).
+	constexpr double NoTransformWriteX = 150.0;
 	// The heartbeat count of the handler run that makes the one-shot write
 	// (OneShotWriteHeartbeat in PredictsTransformProbe.native.verse).
 	constexpr int32 OneShotWriteHeartbeat = 90;
@@ -76,6 +81,9 @@ public:
 	bool bLateReadTargetInReplays = false;
 	bool bLateReadTargetInForwardRuns = false;
 
+	// The child without a transform component is handed to the handler only once a spec switches this on.
+	bool bNoTransformTargetExposed = false;
+
 	int32 CountAccesses(EPredictedTransformTarget Target, bool bResimulating) const;
 
 	// The last LastAccesses accesses, one line each: "frame target forward|resim X".
@@ -89,9 +97,14 @@ public:
 	TOptional<TNonNullPtr<entity>> LateReadTarget();
 	TOptional<TNonNullPtr<entity>> OriginReadTarget();
 	TOptional<TNonNullPtr<entity>> OneShotWriteTarget();
+	TOptional<TNonNullPtr<entity>> NoTransformTarget();
 	void BeginRun(double DeltaTime);
 	void EndRun(double DeltaTime);
 	void RecordAccess(int64 Target, double X, double DeltaTime);
+	// The target moved forward by DeltaTime's share of WriteSpeedX through the Scene Graph API, read and write both native:
+	// a write on behalf of <predicts> code that never passes through the Verse extensions.
+	// Returns the X asked for.
+	double MoveNatively(TNonNullPtr<entity> Target, double DeltaTime);
 
 private:
 	entity* FindChildAtY(double Y) const;

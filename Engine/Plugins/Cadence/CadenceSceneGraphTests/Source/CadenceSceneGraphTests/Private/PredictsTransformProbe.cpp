@@ -24,6 +24,8 @@ namespace UE::CadenceSceneGraphTests::Private
 		case EPredictedTransformTarget::LateRead: return TEXT("LateRead");
 		case EPredictedTransformTarget::OriginRead: return TEXT("OriginRead");
 		case EPredictedTransformTarget::OneShotWrite: return TEXT("OneShotWrite");
+		case EPredictedTransformTarget::NoTransformWrite: return TEXT("NoTransformWrite");
+		case EPredictedTransformTarget::NativeWrite: return TEXT("NativeWrite");
 		default: return TEXT("SelfWrite");
 		}
 	}
@@ -128,6 +130,24 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::OneShotWriteTarget()
 	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OneShotWriteY));
 }
 
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::NoTransformTarget()
+{
+	const entity* Owner = GetEntity();
+	if (!bNoTransformTargetExposed || Owner == nullptr)
+	{
+		return TOptional<TNonNullPtr<entity>>();
+	}
+	// The first child still without a transform component: the server's write gives it one, so it stops being handed out there.
+	for (TNonNullPtr<entity> Child : Owner->GetEntities())
+	{
+		if (Child->GetComponentByType<transform_component>() == nullptr)
+		{
+			return AsTarget(Child.Get());
+		}
+	}
+	return TOptional<TNonNullPtr<entity>>();
+}
+
 void predicts_transform_probe::FrameAndResimulating(uint64& OutFrame, bool& bOutResimulating) const
 {
 	const UWorld* World = GetWorld();
@@ -158,9 +178,17 @@ void predicts_transform_probe::EndRun(double DeltaTime)
 	}
 }
 
+double predicts_transform_probe::MoveNatively(TNonNullPtr<entity> Target, double DeltaTime)
+{
+	FTransform Moved = UE::SceneGraphAPI::GetGlobalFTransform(Target.Get());
+	Moved.AddToTranslation(FVector(UE::CadenceSceneGraphTests::PredictedTransformTargets::WriteSpeedX * DeltaTime, 0.0, 0.0));
+	UE::SceneGraphAPI::SetGlobalFTransform(Target.Get(), Moved);
+	return Moved.GetLocation().X;
+}
+
 void predicts_transform_probe::RecordAccess(int64 Target, double X, double DeltaTime)
 {
-	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::OneShotWrite))
+	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::NativeWrite))
 	{
 		return;
 	}

@@ -13,6 +13,7 @@
 #include "Mass/EntityView.h"
 #include "Net/Core/Misc/NetContext.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "UObject/PackageStructuredMetadata.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
@@ -23,10 +24,11 @@
 #include "SimulationEntity.h"
 #include "SpatialMath/Rotation.h"
 #include "SpatialMath/Transform.h"
-#include "UObject/PackageStructuredMetadata.h"
+#include "Templates/Function.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_EDITOR
 #include "EditChangeInfoUtil.h"
@@ -100,14 +102,19 @@ namespace UE::TransformUtils
 		return VerseSpatialMath::CreateFromFTransformKeepingAuthoredEuler(NewLocalTransform, PreviousLocalTransform);
 	}
 
-	// A client's predicted code read or wrote Transform through the <predicts> entity extensions:
-	// the world's movement handler, installed only while a prediction system such as Cadence runs,
-	// starts tracking it so a rewind restores it.
+	// A client's predicted code read or wrote Transform, through the <predicts> entity extensions
+	// or any native path on their behalf: the world's movement handler, installed only while a prediction
+	// system such as Cadence runs, starts tracking it so a rewind restores it.
+	// The native setters call this for every write, so the client predicts context is checked before anything else.
 	// The handler keys on the object's identity and touches it only at a rewind through its own pointer,
 	// so the const read path's component is passed on as is.
 	static void StartTrackingPredictedTransform(const verse::transform_component* Transform, IReplicatedMovementHandler::EPredictedAccess Access)
 	{
-		UWorld* World = Transform != nullptr ? Transform->GetWorld() : nullptr;
+		if (Transform == nullptr || !VersePredicts().IsRunningInClientPredictsContext())
+		{
+			return;
+		}
+		UWorld* World = Transform->GetWorld();
 		IReplicatedMovementHandler* Handler = (World != nullptr && UE::Net::EntityReplicationUtil::IsClientWorld(World)) ? World->GetReplicatedMovementHandler() : nullptr;
 		if (Handler != nullptr)
 		{
@@ -116,10 +123,69 @@ namespace UE::TransformUtils
 	}
 }
 
-static bool GBlockPredictsWritesToDrivenTransforms = true;
-static FAutoConsoleVariableRef CVarBlockPredictsWritesToDrivenTransforms(TEXT("SceneGraph.BlockPredictsWritesToDrivenTransforms"), GBlockPredictsWritesToDrivenTransforms,
-	TEXT("Client <predicts> code can't set a transform that something outside Scene Graph drives, such as a pawn root moved by its movement component."),
+// The 0 to 4 scale every <predicts> transform policy cvar uses, UE::TransformUtils::EPredictsTransformPolicy.
+static int32 GPredictsDrivenTransformWritePolicy = 4;
+static FAutoConsoleVariableRef CVarPredictsDrivenTransformWritePolicy(TEXT("SceneGraph.Predicts.DrivenTransformWrite"), GPredictsDrivenTransformWritePolicy,
+	TEXT("What a client <predicts> write to a transform something outside Scene Graph drives does, such as a pawn root moved by its movement component: 0 proceeds, 1 proceeds with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error."),
 	ECVF_Default);
+
+static int32 GPredictsTransformAddPolicy = 4;
+static FAutoConsoleVariableRef CVarPredictsTransformAddPolicy(TEXT("SceneGraph.Predicts.TransformAdd"), GPredictsTransformAddPolicy,
+	TEXT("What a client <predicts> write to an entity without a transform component does, where it would add one: 0 adds it, 1 adds it with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error. The server's write adds the component and replicates it either way."),
+	ECVF_Default);
+
+namespace UE::TransformUtils
+{
+	// What a client <predicts> transform operation does under a policy cvar, in the cvar's 0 to 4 order.
+	enum class EPredictsTransformPolicy : int32
+	{
+		Proceed = 0,
+		Warn,
+		Skip,
+		Abort,
+		RuntimeError
+	};
+
+	static EPredictsTransformPolicy PredictsTransformPolicy(int32 CVarValue)
+	{
+		return static_cast<EPredictsTransformPolicy>(FMath::Clamp(CVarValue, static_cast<int32>(EPredictsTransformPolicy::Proceed), static_cast<int32>(EPredictsTransformPolicy::RuntimeError)));
+	}
+
+	// Applies a policy to the <predicts> transform operation MakeMessage describes, built only when the policy reports it.
+	// Returns true when the operation proceeds.
+	// The callers have established the client predicts context the abort needs.
+	static bool ProceedsUnderPolicy(EPredictsTransformPolicy Policy, TFunctionRef<FString()> MakeMessage)
+	{
+		switch (Policy)
+		{
+		case EPredictsTransformPolicy::Proceed:
+			return true;
+		case EPredictsTransformPolicy::Warn:
+			UE_LOGF(LogEntity, Warning, "%ls", *MakeMessage());
+			return true;
+		case EPredictsTransformPolicy::Skip:
+			UE_LOGF(LogEntity, Warning, "%ls", *MakeMessage());
+			return false;
+		case EPredictsTransformPolicy::Abort:
+			UE_LOGF(LogEntity, Warning, "%ls The client prediction is aborted.", *MakeMessage());
+			VersePredicts().ClientAbortCurrentPredictsContext();
+			return false;
+		case EPredictsTransformPolicy::RuntimeError:
+			RAISE_VERSE_RUNTIME_ERROR(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal, MakeMessage());
+			return false;
+		}
+		return true;
+	}
+
+	// A client prediction can't add a transform component the server's write adds and replicates,
+	// and a replay could not reproduce the composition change: the add policy decides what the write does instead.
+	static bool TransformAddProceeds(TNotNull<verse::entity*> Entity)
+	{
+		return !VersePredicts().IsRunningInClientPredictsContext()
+			|| ProceedsUnderPolicy(PredictsTransformPolicy(GPredictsTransformAddPolicy),
+				[Entity] { return FString::Printf(TEXT("<predicts> code can't add a transform component to %s by writing its transform; give the entity one outside <predicts>."), *Entity->GetName()); });
+	}
+}
 
 namespace verse 
 {
@@ -544,6 +610,12 @@ void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransfo
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetGlobalFTransform);
 
+	if (IsPredictedWriteToDrivenTransform() && !UE::TransformUtils::ProceedsUnderPolicy(UE::TransformUtils::PredictsTransformPolicy(GPredictsDrivenTransformWritePolicy),
+		[this] { return FString::Printf(TEXT("<predicts> code can't write the transform of %s, which something outside Scene Graph drives."), *GetNameSafe(GetEntity())); }))
+	{
+		return;
+	}
+	UE::TransformUtils::StartTrackingPredictedTransform(this, IReplicatedMovementHandler::EPredictedAccess::Write);
 	if (!GetGlobalFTransform().Equals(NewGlobalTransform))
 	{
 		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewGlobalTransform), this);
@@ -575,16 +647,19 @@ FTransform transform_component::GetGlobalFTransformDirect() const
 
 void transform_component::SetGlobalTransform(FVTransform const& NewGlobalTransform)
 {
-	if (CanSetTransform())
-	{
-		SetGlobalFTransform(VerseSpatialMath::GetFTransform(NewGlobalTransform));
-	}
+	SetGlobalFTransform(VerseSpatialMath::GetFTransform(NewGlobalTransform));
 }
 
 void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::SetLocalFTransform);
 
+	if (IsPredictedWriteToDrivenTransform() && !UE::TransformUtils::ProceedsUnderPolicy(UE::TransformUtils::PredictsTransformPolicy(GPredictsDrivenTransformWritePolicy),
+		[this] { return FString::Printf(TEXT("<predicts> code can't write the transform of %s, which something outside Scene Graph drives."), *GetNameSafe(GetEntity())); }))
+	{
+		return;
+	}
+	UE::TransformUtils::StartTrackingPredictedTransform(this, IReplicatedMovementHandler::EPredictedAccess::Write);
 	if (!GetLocalFTransform().Equals(NewLocalTransform))
 	{
 		Modify(/*bAlwaysMarkDirty*/false);
@@ -601,20 +676,12 @@ void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform
 
 void transform_component::SetLocalTransform(FVTransform const& NewLocalTransform)
 {
-	if (CanSetTransform())
-	{
-		SetLocalFTransform(VerseSpatialMath::GetFTransform(NewLocalTransform));
-	}
+	SetLocalFTransform(VerseSpatialMath::GetFTransform(NewLocalTransform));
 }
 
-bool transform_component::CanSetTransform() const
+bool transform_component::IsPredictedWriteToDrivenTransform() const
 {
-	if (AllowsPredictsWrites() || !GBlockPredictsWritesToDrivenTransforms || !VersePredicts().IsRunningInClientPredictsContext())
-	{
-		return true;
-	}
-	UE_LOGF(LogEntity, Warning, "<predicts> code can't set the transform of %ls, which something outside Scene Graph drives.", *GetNameSafe(GetEntity()));
-	return false;
+	return !AllowsPredictsWrites() && VersePredicts().IsRunningInClientPredictsContext();
 }
 
 void transform_component::StampReplicatedServerFrame()
@@ -1259,18 +1326,7 @@ void SceneGraph::operator_U_2eSetGlobalTransform_U(TNonNullPtr<entity> Entity, F
 		VersePredicts().ClientAbortCurrentPredictsContext();
 		return;
 	}
-	// A refused write isn't reported as a predicted write.
-	if (const transform_component* Transform = Entity->GetComponentByType<transform_component>())
-	{
-		if (!Transform->CanSetTransform())
-		{
-			return;
-		}
-	}
 	UE::SceneGraphAPI::SetGlobalFTransform(Entity, VerseSpatialMath::GetFTransform(NewGlobalTransform));
-
-	// Look the component up again, since the API adds one to an entity that has none.
-	UE::TransformUtils::StartTrackingPredictedTransform(Entity->GetComponentByType<transform_component>(), IReplicatedMovementHandler::EPredictedAccess::Write);
 }
 
 void SceneGraph::operator_U_2eSetLocalTransform_U(TNonNullPtr<entity> Entity, FVTransform const & NewLocalTransform)
@@ -1308,19 +1364,19 @@ void UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*> Entity, con
 {
 	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
 	{
-		if (TransComp->CanSetTransform())
+		SetGlobalTransformOnComponent(TransComp, NewGlobalTransform, TransformedElements, bInteractive);
+	}
+	else if (UE::TransformUtils::TransformAddProceeds(Entity))
+	{
+		if (verse::entity* Parent = Entity->GetParentNative())
 		{
-			SetGlobalTransformOnComponent(TransComp, NewGlobalTransform, TransformedElements, bInteractive);
+			FTransform LocalTransform = NewGlobalTransform.GetRelativeTransform(GetGlobalFTransform(Parent));
+			AddTransformComponent(Entity, &LocalTransform);
 		}
-	}
-	else if (verse::entity* Parent = Entity->GetParentNative())
-	{
-		FTransform LocalTransform = NewGlobalTransform.GetRelativeTransform(GetGlobalFTransform(Parent));
-		AddTransformComponent(Entity, &LocalTransform);
-	}
-	else
-	{
-		AddTransformComponent(Entity, &NewGlobalTransform);
+		else
+		{
+			AddTransformComponent(Entity, &NewGlobalTransform);
+		}
 	}
 }
 
@@ -1339,12 +1395,9 @@ void UE::SceneGraphAPI::SetLocalFTransform(TNotNull<verse::entity*> Entity, cons
 {
 	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
 	{
-		if (TransComp->CanSetTransform())
-		{
-			SetLocalTransformOnComponent(TransComp, NewLocalTransform, TransformedElements, bInteractive);
-		}
+		SetLocalTransformOnComponent(TransComp, NewLocalTransform, TransformedElements, bInteractive);
 	}
-	else
+	else if (UE::TransformUtils::TransformAddProceeds(Entity))
 	{
 		AddTransformComponent(Entity, &NewLocalTransform);
 	}
@@ -1397,6 +1450,9 @@ verse::transform_component* UE::SceneGraphAPI::AddTransformComponent(TNotNull<ve
 
 		if (AddComponent(Entity, TransformComponent))
 		{
+			// A component added on behalf of client <predicts> code is that code's first write to it,
+			// registered now that the component is in its entity, where the prediction's provider finds it.
+			UE::TransformUtils::StartTrackingPredictedTransform(TransformComponent, IReplicatedMovementHandler::EPredictedAccess::Write);
 			return TransformComponent;
 		}
 	}

@@ -176,8 +176,10 @@ transform_component<native><public> := class<final><final_super>(component):
 @doc("Returns the origin of the entity in any, in the case the entity does not have a transform_component the method will fail")
 (InEntity:entity).GetOrigin<native><public>()<transacts><decides>:origin
 
-@doc("Sets the global transform of this entity, in the case the entity does not have a transform_component it will create one and set its global transform. {
-}From <predicts> code on a client it moves the local copy, which the replicated transform later confirms or corrects.")
+@doc("Sets the global transform of this entity, in the case the entity does not have a transform_component it will create one and set its global transform, {
+}except from <predicts> code on a client, which can't add one: give the entity its transform_component outside <predicts>. {
+}From <predicts> code on a client it moves the local copy, which the replicated transform later confirms or corrects, {
+}unless something outside Scene Graph drives that transform, such as a character's movement, where the write is refused.")
 (InEntity:entity).SetGlobalTransform<native><public>(NewGlobalTransform:transform)<predicts><transacts>:void
 
 @deprecated{Message := "Use SetGlobalTransform, which carries <predicts>."}

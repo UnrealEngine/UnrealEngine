@@ -146,12 +146,19 @@ public:
 	/** Re-enable the replication of the LocalTransform if it was previously disabled. */
 	ENTITY_API void EnableTransformReplication();
 
-	// Cleared on a transform that something outside Scene Graph drives, such as a pawn root moved by its movement component.
+	/**
+	 * Cleared on a transform that something outside Scene Graph drives, such as a pawn root moved by its movement component.
+	 * While cleared, a client <predicts> write does what the SceneGraph.Predicts.DrivenTransformWrite policy says.
+	 * The native SetGlobalFTransform and SetLocalFTransform apply it, to a Verse write and to a native one on its behalf alike.
+	 * SetGlobalFTransformDirect and the origin setters are outside the policy.
+	 * The driver's own writes run outside any <predicts> call, so the policy never meets them.
+	 * A replay reads the bit as it is then, so a write predicted before the driver cleared it is refused when replayed.
+	 * Not replicated: a driver clears it on the server and on each client.
+	 * DisableTransformReplication is a separate switch, on the local transform's replication.
+	 * The two vary independently.
+	 */
 	void SetAllowPredictsWrites(bool bAllow) { bAllowPredictsWrites = bAllow; }
 	bool AllowsPredictsWrites() const { return bAllowPredictsWrites; }
-
-	// Whether the current context may set this transform through Verse or the Scene Graph API. Logs a warning when it may not.
-	ENTITY_API bool CanSetTransform() const;
 
 	/** Server: set the owning entity's Iris server frame stamp to the movement handler frame of the current LocalTransform. Called on every LocalTransform write and when the entity starts replicating. */
 	void StampReplicatedServerFrame();
@@ -224,6 +231,12 @@ private:
 	/** Client: let the world's movement handler (if present) claim the received LocalTransform. Hands over the component's local space, which the handler's source for this object also reads. Returns true when the handler consumed it. */
 	bool TryConsumeReplicatedTransform();
 
+	/**
+	 * Whether this is a client <predicts> write to a transform something outside Scene Graph drives,
+	 * the write the SceneGraph.Predicts.DrivenTransformWrite policy decides.
+	 */
+	bool IsPredictedWriteToDrivenTransform() const;
+
 	mutable FUpdateConnector TransformChangedConnector;
 	FUpdateConnector UpdateTransformsConnector;
 
@@ -238,6 +251,7 @@ private:
 	/** When enabled changes to the local transform variable will no longer be replicated. Clients will instead receive the last netupdated value when they discover the component. */
 	bool bDisableTransformReplication:1 = false;
 
+	/** Whether a client <predicts> write may move this transform, see SetAllowPredictsWrites. */
 	bool bAllowPredictsWrites:1 = true;
 
 	FTransform LastDependentTransform = FTransform::Identity;
@@ -262,7 +276,8 @@ namespace UE::SceneGraphAPI
 	/**
 	 * Sets the transform on the specify component. The transform is expected to be global,
 	 * but this function also updates the LocalTransform. Note, however, that if the
-	 * transform component is not present, it will add one to the entity.
+	 * transform component is not present, it will add one to the entity outside a client <predicts> context,
+	 * where the SceneGraph.Predicts.TransformAdd policy decides what the write does instead.
 	 * 
 	 * (handles all the changed events needed for the engine to recognize this change)
 	 * 
@@ -285,6 +300,8 @@ namespace UE::SceneGraphAPI
 
 	/**
 	 * Sets the local transform of this entity which is either relative to its parent or to the origin if it contains a valid value.
+	 * A missing transform component is added outside a client <predicts> context,
+	 * where the SceneGraph.Predicts.TransformAdd policy decides what the write does instead.
 	 * 
 	 * (handles all the changed events needed for the engine to recognize this change)
 	 * 
