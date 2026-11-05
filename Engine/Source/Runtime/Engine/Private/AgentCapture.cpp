@@ -67,7 +67,7 @@ namespace UE::AgentCapture
 
 	static FString JsonEscape(const FString& In)
 	{
-		// JSON string escaping (ReplaceCharWithEscapedChar also writes \' for an apostrophe, which is not valid JSON; BugHawk)
+		// JSON string escaping (ReplaceCharWithEscapedChar also writes \' for an apostrophe, which is not valid JSON)
 		FString Out;
 		Out.Reserve(In.Len() + 8);
 		for (const TCHAR C : In)

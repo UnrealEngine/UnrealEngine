@@ -74,7 +74,7 @@ namespace UnrealBuildTool
 		public string? UnityOptimizeForSizeListFile { get; set; }
 
 		/// <summary>
-		/// UE59 TRIM: leave the engine's automation-test suite modules that runtime modules pull in for developer builds
+		/// UE 5.9: leave the engine's automation-test suite modules that runtime modules pull in for developer builds
 		/// (MassEntityTestSuite, and through it AITestSuite) out of this target. Default false: 5.8 builds them into every
 		/// non-Shipping game; the trim profiles set it for game targets. Their tests are then not available in the game.
 		/// </summary>
@@ -163,7 +163,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// R4 T4: plugins the .uproject disables ("Enabled": false), read once
+		/// Plugins the .uproject disables ("Enabled": false), read once
 		/// </summary>
 		private HashSet<string> ProjectDisabledPlugins()
 		{
@@ -226,7 +226,7 @@ namespace UnrealBuildTool
 			{
 				BuildEnvironment = TargetBuildEnvironment.Unique; // the switches differ from the engine's defaults
 			}
-			// R4 T5: least specific first: the root, the platform, the root's Shipping block, the platform's Shipping block
+			// Least specific first: the root, the platform, the root's Shipping block, the platform's Shipping block
 			bool bShipping = Configuration == UnrealTargetConfiguration.Shipping;
 			JsonElement ThisPlatform = default;
 			bool bHasPlatform = Root.TryGetProperty("Platforms", out JsonElement Platforms) && Platforms.TryGetProperty(Platform.ToString(), out ThisPlatform);

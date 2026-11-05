@@ -6192,7 +6192,7 @@ namespace UE::LateShaderRegistration::Private
 		for (FShaderCacheLoadContext& Load : Loads)
 		{
 			FGlobalShaderMapSection* Section = Load.ShaderObjectData ? FGlobalShaderMapSection::CreateFromCache(Load) : nullptr;
-			if (Section)	// UE 5.9 (R5): a record that does not deserialize is a miss and compiles locally
+			if (Section)	// UE 5.9: a record that does not deserialize is a miss and compiles locally
 			{
 				GlobalShaderMap->AddSection(Section);
 				++OutHits;
@@ -6209,7 +6209,7 @@ namespace UE::LateShaderRegistration::Private
 
 	static void ProcessLateShaderModules(FName LoadingModuleName = NAME_None)
 	{
-		// UE 5.9 (R5): not re-entrant; nested module loads stay pending (HasPendingLateShaderRegistrations) for the end of frame
+		// UE 5.9: not re-entrant; nested module loads stay pending (HasPendingLateShaderRegistrations) for the end of frame
 		if (bInLateShaderCommit)
 		{
 			return;
@@ -6338,11 +6338,11 @@ void EnableLateShaderRegistration()
 		ProcessLoadedObjectsHandle = FModuleManager::Get().OnProcessLoadedObjectsCallback().AddLambda([](FName ModuleName, bool /*bCanProcessNewlyLoadedObjects*/)
 		{
 			if (!ModuleName.IsNone() && IsInGameThread() && FShaderTypeRegistration::AreShaderTypesInitialized() && HasPendingLateShaderRegistrations()
-				&& !IsAsyncLoading())	// UE 5.9 (R5): during async loading the end-of-frame commit (which flushes it) publishes
+				&& !IsAsyncLoading())	// UE 5.9: during async loading the end-of-frame commit (which flushes it) publishes
 			{
 				if (GIsThreadedRendering)
 				{
-					FlushRenderingCommands();	// UE 5.9 (R5): the rendering thread reads the type lists without a lock
+					FlushRenderingCommands();	// UE 5.9: the rendering thread reads the type lists without a lock
 				}
 				ProcessLateShaderModules(ModuleName);
 			}
@@ -6350,7 +6350,7 @@ void EnableLateShaderRegistration()
 		ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddLambda([](FName ModuleName, EModuleChangeReason Reason)
 		{
 			if (Reason == EModuleChangeReason::ModuleLoaded && IsInGameThread() && FShaderTypeRegistration::AreShaderTypesInitialized() && HasPendingLateShaderRegistrations()
-				&& !IsAsyncLoading())	// UE 5.9 (R5): as above
+				&& !IsAsyncLoading())	// UE 5.9: as above
 			{
 				if (GIsThreadedRendering)
 				{

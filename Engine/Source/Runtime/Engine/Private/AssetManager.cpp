@@ -5231,7 +5231,7 @@ bool UAssetManager::VerifyCanCookPackage(UE::Cook::ICookInfo* CookInfo, FName Pa
 #if WITH_EDITOR
 namespace UE::AssetManager::Private
 {
-	// UE59 TRIM-8a: package -> chunk from UAssetManagerSettings::PackageChunkListFiles, read once per settings value
+	// UE 5.9: package -> chunk from UAssetManagerSettings::PackageChunkListFiles, read once per settings value
 	static bool FindListedPackageChunk(FName PackageName, int32& OutChunkId)
 	{
 		static FCriticalSection Lock;
@@ -5296,7 +5296,7 @@ namespace UE::AssetManager::Private
 bool UAssetManager::GetPackageChunkIds(FName PackageName, const ITargetPlatform* TargetPlatform, TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList, TArray<int32>* OutOverrideChunkList) const
 {
 #if WITH_EDITOR
-	// UE59 TRIM-8a: a package in a PackageChunkListFiles list goes to that chunk only (empty setting: nothing changes)
+	// UE 5.9: a package in a PackageChunkListFiles list goes to that chunk only (empty setting: nothing changes)
 	int32 ListedChunkId = INDEX_NONE;
 	if (UE::AssetManager::Private::FindListedPackageChunk(PackageName, ListedChunkId))
 	{
