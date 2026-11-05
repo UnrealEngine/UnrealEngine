@@ -5,7 +5,6 @@
 #if WITH_MODULAR_TEST_RUNNER
 
 #include "ModularTestLog.h"
-#include "Dom/JsonObject.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "Interfaces/IPluginManager.h"
 #include "Modules/ModuleManager.h"
@@ -147,14 +146,13 @@ void FModularTestConfigRegistry::UnhookPluginManager()
 
 void FModularTestConfigRegistry::OnPluginEvent(IPlugin& Plugin)
 {
-#if WITH_EDITOR
-	const TSharedPtr<FJsonObject>& DescriptorJson = Plugin.GetDescriptorJson();
-	const bool bHasTestConfig = DescriptorJson.IsValid() && DescriptorJson->HasField(TEXT("TestConfig"));
-	if (!bHasTestConfig && !ByParent.Contains(Plugin.GetName()))
+	const FString& PluginName = Plugin.GetName();
+
+	// Parsing this one descriptor keeps unrelated plugin mounts from forcing a full-registry reparse; the cheaper cached-json field probe is editor-only.
+	if (!ByParent.Contains(PluginName) && !ModularTestDiscovery::Private::ParseTestConfigFromPlugin(PluginName).IsSet())
 	{
 		return;
 	}
-#endif
 
 	Invalidate();
 }

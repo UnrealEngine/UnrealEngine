@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Features/IModularFeatures.h"
 #include "Internationalization/Text.h"
+#include "Misc/Optional.h"
 #include "ModularTestConfig.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
@@ -15,6 +16,15 @@
 
 class IModularTestResolver;
 
+/** If a resolver can handle multiple methods of resolution, then this specifies which one is preferred (but a resolver may ignore it) */
+enum class EModularTestResolutionPreference : uint8
+{
+	/** Prefer resolving the tests against what is available locally (eg, finding local plugin data via source control) */
+	Local,
+	/** Prefer resolving the tests against what is available remotely (eg, downloading remote plugin data via a CDN) */
+	Remote,
+};
+
 template <typename T>
 struct TModularTestResolutionResult
 {
@@ -23,6 +33,9 @@ struct TModularTestResolutionResult
 
 	/** The resolved handle on success, or error information on failure. */
 	TValueOrError<TSharedRef<T>, FText> HandleOrError;
+
+	/** Retain an unclaimed error only if no lower-priority resolver handles this input. */
+	bool bAllowFallback = false;
 };
 
 /**
@@ -99,6 +112,9 @@ public:
 	 */
 	virtual bool IsEnabled() const { return true; }
 
+	/** Whether this resolver is ready to receive requests. MTF waits while any enabled resolver is not ready. */
+	virtual bool IsReady() const { return true; }
+
 	/**
 	 * Priority of this resolver. Higher values run first in the waterfall.
 	 * An input successfully resolved by a higher-priority resolver is not passed to lower ones.
@@ -109,28 +125,32 @@ public:
 	 * Resolve inputs (Verse paths or plugin names) to their test configurations.
 	 *
 	 * Each returned handle identifies the parent plugin whose TestConfig covers the input.
-	 * Inputs that cannot be handled by this resolver should be omitted from the result array so that lower-priority resolvers get a chance to handle them.
+	 * Inputs not owned by this resolver should be omitted, or returned as errors with bAllowFallback so lower-priority resolvers can try.
 	 * OnComplete is called exactly once, either synchronously before this function returns or asynchronously on the game thread.
 	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
 	 *
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
 	 * @param OnComplete Called with one handle/error per-handled input; unhandled inputs are omitted.
+	 * @param IsCancelled Optional callback to report whether the resolver should cancel its resolution request, if possible. Cancellation does not imply rollback of shared resources already acquired.
+	 * @param ResolutionPreference Optional request to favor a particular form of resolved content, for resolvers that can support multiple methods of resolution. A resolver may choose to ignore this request.
 	 */
-	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete) { OnComplete({}); }
+	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()> IsCancelled = {}, const TOptional<EModularTestResolutionPreference>& ResolutionPreference = {}) { OnComplete({}); }
 
 	/**
 	 * Resolve and fully load a set of plugins (identified by Verse path or plugin name).
 	 * @note If you override this function you MUST also override UnloadPlugins (even if a lower-priority resolver could handle the unload) as UnloadPlugins implementations ignore handles created by a different resolver.
 	 *
 	 * On success, GetResolvedName() on the returned handle resolves via IPluginManager::FindPlugin() and the plugin is already loaded and enabled.
-	 * Inputs that cannot be handled by this resolver should be omitted from the result array (not returned as errors) so that lower-priority resolvers get a chance to handle them.
+	 * Inputs not owned by this resolver should be omitted, or returned as errors with bAllowFallback so lower-priority resolvers can try.
 	 * OnComplete is called exactly once, either synchronously before this function returns or asynchronously on the game thread.
 	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
 	 *
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
 	 * @param OnComplete Called with one handle/error per-handled input; unhandled inputs are omitted.
+	 * @param IsCancelled Optional callback to report whether the resolver should cancel its resolution request, if possible. Cancellation does not imply rollback of shared resources already acquired.
+	 * @param ResolutionPreference Optional request to favor a particular form of resolved content, for resolvers that can support multiple methods of resolution. A resolver may choose to ignore this request.
 	 */
-	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete) { OnComplete({}); }
+	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled = {}, const TOptional<EModularTestResolutionPreference>& ResolutionPreference = {}) { OnComplete({}); }
 
 	/**
 	 * Unload a set of plugins that were previously resolved by ResolvePlugins.

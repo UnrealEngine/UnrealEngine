@@ -54,6 +54,11 @@ int32 UModularTestCommandlet::Main(const FString& Params)
 	{
 		RunParams.bTestDependencies = true;
 	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("ModularTest.ListTestOrder")))
+	{
+		RunParams.bListTestOrder = true;
+	}
 	FString FilterValue;
 	FParse::Value(FCommandLine::Get(), TEXT("ModularTest.Filter="), FilterValue);
 

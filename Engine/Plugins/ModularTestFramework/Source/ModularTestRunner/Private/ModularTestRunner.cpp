@@ -10,6 +10,7 @@
 #include "ModularTestRegistry.h"
 #include "ModularTest.h"
 #include "MTFPluginMount.h"
+#include "MTFResolutionPreference.h"
 #include "MTFResolverWaterfall.h"
 #include "IModularTestDiscoveryProvider.h"
 #include "IModularTestResolver.h"
@@ -24,12 +25,44 @@ TArray<IModularTestDiscoveryProvider*> FModularTestRunner::GetDiscoveryProviders
 		IModularTestDiscoveryProvider::FeatureName);
 }
 
-void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled)
+void FModularTestRunner::NotifyDiscoveryProvidersOfMountedCompanions(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnAllProvidersComplete)
 {
-	if (Params.bRunAll)
+	TArray<IModularTestDiscoveryProvider*> Providers = GetDiscoveryProviders();
+
+	if (Providers.IsEmpty())
+	{
+		OnAllProvidersComplete();
+		return;
+	}
+
+	TSharedRef<int32> PendingProviderCount = MakeShared<int32>(Providers.Num());
+
+	for (IModularTestDiscoveryProvider* Provider : Providers)
+	{
+		Provider->OnTestCompanionsMounted(MountedTestCompanionNames, [PendingProviderCount, OnAllProvidersComplete]() mutable
+		{
+			checkf(*PendingProviderCount > 0, TEXT("IModularTestDiscoveryProvider called OnComplete more than once for the same OnTestCompanionsMounted invocation"));
+
+			if (--(*PendingProviderCount) == 0)
+			{
+				OnAllProvidersComplete();
+			}
+		});
+	}
+}
+
+void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled, TArray<FString>* OutParentsInCallerOrder)
+{
+	if (Params.PluginNames.IsEmpty() && Params.bRunAll)
 	{
 		TMap<FString, FModularTestConfig> Result = FModularTestConfigRegistry::Get().AllByParent();
 		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] RunAll - %d plugin(s) with TestConfig.", Result.Num());
+
+		// A bulk sweep has no caller order to honour, so registry order is the claim order; stated here rather than left empty.
+		if (OutParentsInCallerOrder)
+		{
+			Result.GetKeys(*OutParentsInCallerOrder);
+		}
 		if (Result.IsEmpty())
 		{
 			UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] No plugins with TestConfig matched the request.");
@@ -47,24 +80,43 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 
 	// Capture inputs needed in the waterfall callback
 	TArray<FModularTestUnresolvedPluginRef> RequestedPluginNames = Params.PluginNames;
+	FModularTestConfig RequestedScope = Params.RequestedScope;
 	const TFunction<bool()> IsCancelledForCompletion = IsCancelled;
 
-	UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedConfigHandle>(
-		NSLOCTEXT("ModularTestFramework", "DiscoverTestConfigs.Title", "Resolving Test Configs"),
+	UE::MTF::Private::RunResolvePluginTestConfigsWaterfall(
 		Params.PluginNames,
-		[](IModularTestResolver* R, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedConfigResult>)> Callback)
-		{
-			R->ResolvePluginTestConfigs(Inputs, MoveTemp(Callback));
-		},
-		[RequestedPluginNames = MoveTemp(RequestedPluginNames), OnComplete = MoveTemp(OnComplete), IsCancelledForCompletion](TArray<FModularTestResolvedConfigResult> ConfigResults) mutable
+		[RequestedPluginNames = MoveTemp(RequestedPluginNames), RequestedScope = MoveTemp(RequestedScope), OutParentsInCallerOrder, OnComplete = MoveTemp(OnComplete), IsCancelledForCompletion](TArray<FModularTestResolvedConfigResult> ConfigResults) mutable
 		{
 			// A superseded run's own deferred resolver completion must not record into the run that replaced it.
 			const bool bStaleRun = IsCancelledForCompletion && IsCancelledForCompletion();
 
 			TMap<FString, FModularTestConfig> Result;
 
-			for (FModularTestResolvedConfigResult& ConfigResult : ConfigResults)
+			// The waterfall answers grouped by resolver, so its order is not the caller's. Parent order decides which
+			// claimant gets first pick of a shared companion, so rebuild the caller's order before recording anything.
+			TArray<int32> OrderedResultIndices;
+			OrderedResultIndices.Reserve(ConfigResults.Num());
+
+			for (const FModularTestUnresolvedPluginRef& Requested : RequestedPluginNames)
 			{
+				const int32 FoundIndex = ConfigResults.IndexOfByPredicate([&Requested](const FModularTestResolvedConfigResult& Candidate) { return Candidate.UnresolvedName == Requested; });
+
+				if (FoundIndex != INDEX_NONE)
+				{
+					OrderedResultIndices.AddUnique(FoundIndex);
+				}
+			}
+
+			// A resolver can answer for a ref the caller never named; appending keeps it rather than dropping it.
+			for (int32 ResultIndex = 0; ResultIndex < ConfigResults.Num(); ++ResultIndex)
+			{
+				OrderedResultIndices.AddUnique(ResultIndex);
+			}
+
+			for (int32 ResultIndex : OrderedResultIndices)
+			{
+				FModularTestResolvedConfigResult& ConfigResult = ConfigResults[ResultIndex];
+
 				if (!ConfigResult.HandleOrError.HasValue())
 				{
 					const FString Reason = ConfigResult.HandleOrError.GetError().ToString();
@@ -80,21 +132,63 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 				const IModularTestResolvedConfigHandle& Handle = *ConfigResult.HandleOrError.GetValue();
 				const FModularTestConfig& Config = Handle.GetTestConfig();
 
-				// Merge if this parent key is already present (handles multiple companion inputs mapping to the same parent).
-				if (FModularTestConfig* Existing = Result.Find(Handle.GetParentName()))
+				// The caller's scope is keyed by the ref it named, not by the parent that ref resolved to. A caller can
+				// name one ref several times to ask for different slices of it, so every matching scope is applied.
+				TArray<const FModularTestConfigEntry*> ScopeEntries = RequestedScope.FindMatchingEntries(ConfigResult.UnresolvedName);
+
+				if (ScopeEntries.IsEmpty())
 				{
-					for (const FModularTestConfigEntry& Entry : Config.Entries)
+					ScopeEntries.Add(nullptr);
+				}
+
+				// Applying several slices appends the parent's entries once per slice. Where the parent declares a
+				// "Then" that would leave both ends of the edge repeated, which is the layout the parser refuses: the
+				// edge is keyed on the companion, and sort priority is fixed at its first visit. Keep the first slice.
+				const bool bParentHasPrerequisite = Config.Entries.ContainsByPredicate(
+					[](const FModularTestConfigEntry& Entry) { return !Entry.DependsOnCompanion.IsEmpty(); });
+
+				if (bParentHasPrerequisite && ScopeEntries.Num() > 1)
+				{
+					UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] '%ls' is named %d times but '%ls' declares a \"Then\", which cannot be sliced; only the first scope is applied.", *ConfigResult.UnresolvedName.ToString(), ScopeEntries.Num(), *Handle.GetParentName());
+					ScopeEntries.SetNum(1);
+				}
+
+				TArray<FString> UnhonouredScopeReasons;
+				int32 SlicesThatSelectedNothing = 0;
+
+				for (const FModularTestConfigEntry* ScopeEntry : ScopeEntries)
+				{
+					const int32 ReasonsBefore = UnhonouredScopeReasons.Num();
+					FModularTestRunner::AddScopedConfigForParent(Result, Handle.GetParentName(), ScopeEntry, Config, &UnhonouredScopeReasons);
+
+					if (UnhonouredScopeReasons.Num() > ReasonsBefore)
 					{
-						const bool bAlreadyPresent = Existing->Entries.ContainsByPredicate([&Entry](const FModularTestConfigEntry& E) { return E.TestPlugin == Entry.TestPlugin; });
-						if (!bAlreadyPresent)
-						{
-							Existing->Entries.Add(Entry);
-						}
+						++SlicesThatSelectedNothing;
 					}
 				}
-				else
+
+				// One slice of a ref selecting nothing is ordinary - a sibling slice took those tests, or its filter
+				// matched none - so it must not fail the run. It still says so, because the same shape is what a
+				// mistyped suite or tag looks like, and dropping it silently is how that goes unnoticed.
+				if (SlicesThatSelectedNothing > 0 && SlicesThatSelectedNothing < ScopeEntries.Num())
 				{
-					Result.Add(Handle.GetParentName(), Config);
+					for (const FString& Reason : UnhonouredScopeReasons)
+					{
+						UE_LOGF(LogModularTest, Display, "[ModularTestRunner] '%ls': %ls. Another slice of it selected tests, so the run is unaffected.", *ConfigResult.UnresolvedName.ToString(), *Reason);
+					}
+
+					UnhonouredScopeReasons.Reset();
+				}
+
+				if (!bStaleRun && !UnhonouredScopeReasons.IsEmpty())
+				{
+					UE::MTF::RecordCompanionFailureReason(ConfigResult.UnresolvedName.ToString(), FString::Join(UnhonouredScopeReasons, TEXT("; ")));
+				}
+
+				// Recorded here because only this loop knows which ref asked for which parent; the returned map cannot say.
+				if (OutParentsInCallerOrder && Result.Contains(Handle.GetParentName()))
+				{
+					OutParentsInCallerOrder->AddUnique(Handle.GetParentName());
 				}
 			}
 
@@ -133,7 +227,8 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 
 			OnComplete(MoveTemp(Result));
 		},
-		MoveTemp(IsCancelled));
+		MoveTemp(IsCancelled),
+		UE::MTF::GetRequestedResolutionPreference());
 }
 
 void FModularTestRunner::LoadTestCompanions(const TArray<FModularTestUnresolvedPluginRef>& TestCompanionNames, FModularTestResolvedNameCache& InOutResolvedNameCache, TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete, TFunction<bool()> IsCancelled)
@@ -162,6 +257,15 @@ void FModularTestRunner::RunDeferredDiscovery(const TMultiMap<FString, FString>&
 	TArray<UClass*> AllTestClasses;
 	GetDerivedClasses(UModularTest::StaticClass(), AllTestClasses, true);
 
+	TArray<FString> UniqueCompanionNames;
+	for (const TPair<FString, FString>& Pair : PluginToTestCompanion)
+	{
+		UniqueCompanionNames.AddUnique(Pair.Value);
+	}
+
+	FModularTestContentDiscoveryBatch ContentBatch;
+	FModularTestDiscovery::BuildContentDiscoveryBatch(UniqueCompanionNames, ContentBatch);
+
 	TArray<IModularTestDiscoveryProvider*> Providers = GetDiscoveryProviders();
 
 	for (const TPair<FString, FString>& Pair : PluginToTestCompanion)
@@ -170,7 +274,7 @@ void FModularTestRunner::RunDeferredDiscovery(const TMultiMap<FString, FString>&
 		const FString& TestCompanionName = Pair.Value;
 
 		FModularTestDiscovery::DiscoverCppTests(TestCompanionName, PluginUnderTest, AllTestClasses);
-		FModularTestDiscovery::DiscoverBlueprintTests(TestCompanionName, PluginUnderTest);
+		FModularTestDiscovery::DiscoverBlueprintTests(TestCompanionName, PluginUnderTest, ContentBatch);
 		FModularTestDiscovery::DiscoverPythonTests(TestCompanionName, PluginUnderTest);
 
 		for (IModularTestDiscoveryProvider* Provider : Providers)
@@ -185,7 +289,6 @@ namespace UE::MTF::Private
 
 using FLoadTestCompanionsFn = TFunction<void(const TArray<FModularTestUnresolvedPluginRef>&, FModularTestResolvedNameCache&, TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)>)>;
 using FRunDeferredDiscoveryFn = TFunction<void(const TMultiMap<FString, FString>&)>;
-using FGetDiscoveryProvidersFn = TFunction<TArray<IModularTestDiscoveryProvider*>()>;
 
 // Context for the sequential per-dep loading loop in ExpandWithDependencies.
 // The TFunction operation members are set by ExpandWithDependencies (a member of FModularTestRunner)
@@ -197,6 +300,7 @@ struct FExpandWithDepsContext
 	TMultiMap<FString, FString>* InOutPluginToTestCompanion;
 	FModularTestResolvedNameCache* InOutResolvedNameCache;
 	TMap<FString, FModularTestConfig>* InOutDepConfigs;
+	FModularTestCompanionOwners* InOutOwnerByCompanion;
 	TMap<FString, TSet<FString>>* OutPluginDeps;
 	TFunction<void()> OnComplete;
 	TFunction<bool()> IsCancelled;
@@ -207,7 +311,6 @@ struct FExpandWithDepsContext
 	// Bound to private FModularTestRunner methods by ExpandWithDependencies.
 	FLoadTestCompanionsFn LoadTestCompanions;
 	FRunDeferredDiscoveryFn RunDeferredDiscovery;
-	FGetDiscoveryProvidersFn GetDiscoveryProviders;
 };
 
 static void ProcessNextDep(TSharedRef<FExpandWithDepsContext> Ctx)
@@ -253,23 +356,49 @@ static void ProcessNextDep(TSharedRef<FExpandWithDepsContext> Ctx)
 
 				const TArray<FString> LoadedCompanionResolvedNames = UE::MTF::GetResolvedPluginNames(LoadedCompanions);
 
-				for (IModularTestDiscoveryProvider* Provider : Ctx->GetDiscoveryProviders())
+				TMap<FModularTestUnresolvedPluginRef, FString> LoadedCompanionNames;
+				LoadedCompanionNames.Reserve(LoadedCompanions.Num());
+				for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& LoadedCompanion : LoadedCompanions)
 				{
-					Provider->OnTestCompanionsMounted(LoadedCompanionResolvedNames);
+					LoadedCompanionNames.Add(LoadedCompanion.Key, LoadedCompanion.Value->GetResolvedName());
 				}
 
-				TMultiMap<FString, FString> DepMap;
-				for (const FString& LoadedCompanion : LoadedCompanionResolvedNames)
+				auto ContinueAfterCompanionsMounted = [Ctx, DepName, Config = MoveTemp(Config), LoadedCompanionNames = MoveTemp(LoadedCompanionNames)]() mutable
 				{
-					DepMap.Add(DepName, LoadedCompanion);
-					Ctx->InOutPluginToTestCompanion->Add(DepName, LoadedCompanion);
-				}
+					if (Ctx->IsCancelled && Ctx->IsCancelled())
+					{
+						return;
+					}
 
-				Ctx->RunDeferredDiscovery(DepMap);
+					Ctx->InOutDepConfigs->Add(DepName, MoveTemp(Config.GetValue()));
 
-				Ctx->InOutDepConfigs->Add(DepName, MoveTemp(Config.GetValue()));
+					// An unconstrained dependency claim widens an owner the user scoped explicitly; this over-runs, never under-runs.
+					FModularTestRunner::MergeSharedCompanionClaims(*Ctx->InOutDepConfigs, MakeArrayView(&DepName, 1), LoadedCompanionNames, *Ctx->InOutOwnerByCompanion);
 
-				ProcessNextDep(Ctx);
+					// Scoped to this dependency so only its own claims yield pairs; a seed owner keeps the companion.
+					TMap<FString, FModularTestConfig> DepOnlyConfigs;
+					DepOnlyConfigs.Add(DepName, Ctx->InOutDepConfigs->FindChecked(DepName));
+
+					TArray<FString> DepDiscoveryParents;
+					const TMultiMap<FString, FString> DepMap = FModularTestRunner::BuildDiscoveryPairs(DepOnlyConfigs, LoadedCompanionNames, *Ctx->InOutOwnerByCompanion, DepDiscoveryParents);
+
+					for (const TPair<FString, FString>& DepPair : DepMap)
+					{
+						Ctx->InOutPluginToTestCompanion->Add(DepPair.Key, DepPair.Value);
+					}
+
+					// Keeps a dependency whose every claim was gated out, which still holds those companions against unmount.
+					for (const FString& DepDiscoveryParent : DepDiscoveryParents)
+					{
+						Ctx->InOutPluginNames->AddUnique(DepDiscoveryParent);
+					}
+
+					Ctx->RunDeferredDiscovery(DepMap);
+
+					ProcessNextDep(Ctx);
+				};
+
+				FModularTestRunner::NotifyDiscoveryProvidersOfMountedCompanions(LoadedCompanionResolvedNames, MoveTemp(ContinueAfterCompanionsMounted));
 			});
 
 		// LoadTestCompanions will call back (sync or async) — return here and let it drive.
@@ -279,10 +408,14 @@ static void ProcessNextDep(TSharedRef<FExpandWithDepsContext> Ctx)
 	// Queue exhausted — topo sort and complete.
 	TArray<FString> SortedDeps = Ctx->AllDeps.Array();
 	UE::MTF::TopoSortPlugins(SortedDeps, Ctx->AllDeps, Ctx->OutPluginDeps);
+
+	// A parent whose every claim was gated out owns no companion here, but still holds them against unmount.
+	const TArray<FString> PreservedNames = *Ctx->InOutPluginNames;
+
 	Ctx->InOutPluginNames->Reset();
 	for (const FString& Dep : SortedDeps)
 	{
-		if (Ctx->InOutPluginToTestCompanion->Contains(Dep))
+		if (Ctx->InOutPluginToTestCompanion->Contains(Dep) || PreservedNames.Contains(Dep))
 		{
 			Ctx->InOutPluginNames->Add(Dep);
 		}
@@ -299,7 +432,7 @@ static void ProcessNextDep(TSharedRef<FExpandWithDepsContext> Ctx)
 
 } // namespace UE::MTF::Private
 
-void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginNames, TMultiMap<FString, FString>& InOutPluginToTestCompanion, FModularTestResolvedNameCache& InOutResolvedNameCache, TMap<FString, FModularTestConfig>& InOutDepConfigs, TMap<FString, TSet<FString>>* OutPluginDeps, TFunction<void()> OnComplete, TFunction<bool()> IsCancelled)
+void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginNames, TMultiMap<FString, FString>& InOutPluginToTestCompanion, FModularTestResolvedNameCache& InOutResolvedNameCache, TMap<FString, FModularTestConfig>& InOutDepConfigs, FModularTestCompanionOwners& InOutOwnerByCompanion, TMap<FString, TSet<FString>>* OutPluginDeps, TFunction<void()> OnComplete, TFunction<bool()> IsCancelled)
 {
 	IPluginManager& PluginManager = IPluginManager::Get();
 	const TArray<FString> OriginalNames = InOutPluginNames;
@@ -346,10 +479,14 @@ void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginName
 	{
 		TArray<FString> SortedDeps = AllDeps.Array();
 		UE::MTF::TopoSortPlugins(SortedDeps, AllDeps, OutPluginDeps);
+
+		// A parent whose every claim was gated out owns no companion here, but still holds them against unmount.
+		const TArray<FString> PreservedNames = InOutPluginNames;
+
 		InOutPluginNames.Reset();
 		for (const FString& Dep : SortedDeps)
 		{
-			if (InOutPluginToTestCompanion.Contains(Dep))
+			if (InOutPluginToTestCompanion.Contains(Dep) || PreservedNames.Contains(Dep))
 			{
 				InOutPluginNames.Add(Dep);
 			}
@@ -363,6 +500,7 @@ void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginName
 	Ctx->InOutPluginToTestCompanion = &InOutPluginToTestCompanion;
 	Ctx->InOutResolvedNameCache = &InOutResolvedNameCache;
 	Ctx->InOutDepConfigs = &InOutDepConfigs;
+	Ctx->InOutOwnerByCompanion = &InOutOwnerByCompanion;
 	Ctx->OutPluginDeps = OutPluginDeps;
 	Ctx->OnComplete = MoveTemp(OnComplete);
 	Ctx->IsCancelled = MoveTemp(IsCancelled);
@@ -377,10 +515,6 @@ void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginName
 	Ctx->RunDeferredDiscovery = [](const TMultiMap<FString, FString>& Map)
 	{
 		FModularTestRunner::RunDeferredDiscovery(Map);
-	};
-	Ctx->GetDiscoveryProviders = []()
-	{
-		return FModularTestRunner::GetDiscoveryProviders();
 	};
 
 	ProcessNextDep(Ctx);
@@ -419,6 +553,11 @@ bool FModularTestRunner::DoesEntryAllowSuite(const FModularTestConfigEntry& Entr
 	}
 
 	return false;
+}
+
+bool FModularTestRunner::IsTestCompanionPlugin(const IPlugin& Plugin)
+{
+	return UE::MTF::IsTestCompanionPlugin(Plugin);
 }
 
 void FModularTestRunner::SortByDependencyOrder(TArray<FString>& InOutPluginNames, TMap<FString, TSet<FString>>* OutPluginDeps)

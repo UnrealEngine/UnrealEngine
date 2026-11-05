@@ -184,9 +184,11 @@ FMTFWireSession* FMTFMultiProcessBackend::GetActiveWireSession() const
 
 void FMTFMultiProcessBackend::KickoffFindClaim(UE::MTF::E2E::FMTFE2EWarmPool* Pool, int32 GapServers)
 {
-	// External-session roles are never adopted: a co-session worker was launched with framework args (boot URL, -nomcp, the controller's binary), and adopting it would stamp the claim identity onto spawn args that were never checked.
+	// External-session and rendering roles are never adopted: a co-session worker was launched with framework args (boot URL, -nomcp, the controller's binary, -NullRHI), and adopting it would stamp the claim identity onto spawn args that were never checked.
+	// Roles with suite-specific extra worker args are never adopted either: the co-session worker was not launched with them.
+	const UModularTestSuite* OwningSuite = OwningEnv.IsValid() ? Cast<UModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
 	FindClaimGapRoles.Reset();
-	if (GapServers > 0 && !IsServerSessionExternal())
+	if (GapServers > 0 && !IsServerSessionExternal() && (OwningSuite == nullptr || OwningSuite->GetExtraServerCmdlineArgs().IsEmpty()))
 	{
 		FindClaimGapRoles.Add(UE::MTF::E2E::NAME_Server);
 	}
@@ -195,7 +197,7 @@ void FMTFMultiProcessBackend::KickoffFindClaim(UE::MTF::E2E::FMTFE2EWarmPool* Po
 	{
 		const bool bUnclaimed = !ClaimedClientIndices.IsValidIndex(ClientIndex) || !ClaimedClientIndices[ClientIndex];
 
-		if (bUnclaimed && !IsClientSessionExternal(ClientIndex))
+		if (bUnclaimed && !IsClientSessionExternal(ClientIndex) && !IsClientRendering(ClientIndex) && (OwningSuite == nullptr || OwningSuite->GetExtraClientCmdlineArgs(ClientIndex).IsEmpty()))
 		{
 			FindClaimGapRoles.Add(UE::MTF::E2E::ClientRoleName(ClientIndex));
 		}
@@ -377,10 +379,7 @@ void FMTFMultiProcessBackend::BeginInit(const FMTFResolvedRoleConfig* InResolved
 
 	const UModularTestSuite* OwningSuite = OwningEnv.IsValid() ? Cast<UModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
 
-	// A retained worker froze the emitted timeout args at spawn; folding them into the claim identity makes a slot spawned under different args refuse re-attach and respawn instead of running stale timeouts.
-	SuiteConfigGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(OwningSuite != nullptr ? OwningSuite->GetWorkerConfigurationGuid() : FGuid());
-
-	SuiteConfigGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(SuiteConfigGuid, *InResolvedServer, InResolvedClients);
+	SuiteConfigGuid = UE::MTF::E2E::ComputeSuiteClaimIdentity(OwningSuite, *InResolvedServer, InResolvedClients);
 
 	// Suite-only consent, no cvar term: the cvar can flip between this suite's init and its detach, so it gates at arm time instead. Recycling suites (declared or forced via -MTF.RecycleEnvBetweenTests) and suites that drive their own client connect need the full boundary.
 	const UE2EModularTestSuite* OwningE2ESuite = Cast<UE2EModularTestSuite>(OwningSuite);
@@ -1078,7 +1077,6 @@ bool FMTFMultiProcessBackend::TickUntilLambda(FStringView WaitLabel, TFunctionRe
 {
 	UE_LOGF(LogMTFE2EProc, Verbose, "TickUntil enter: %.*ls (cap %.2fs)", WaitLabel.Len(), WaitLabel.GetData(), TimeoutSeconds);
 	const double CallerDeadline = FPlatformTime::Seconds() + TimeoutSeconds;
-	// AutomationController logs "ignoring very large delta" past 2s; heartbeat keeps it quiet while we yield for bus messages.
 	double LastHeartbeat = FPlatformTime::Seconds();
 
 	// Map this site's unbounded-wait sentinel onto the heartbeat's non-positive cap.
@@ -1102,10 +1100,10 @@ bool FMTFMultiProcessBackend::TickUntilLambda(FStringView WaitLabel, TFunctionRe
 		if (Now - LastHeartbeat >= 1.0)
 		{
 #if WITH_MODULAR_TEST_RUNNER
-			// Ping replies are game-thread tasks that cannot land while this wait owns the GT; this heartbeat is the device's liveness, so attest it before ticking the reaper. A truly hung GT stops this loop too and still gets reaped.
+			// Ping replies cannot arrive while this wait holds the game thread, so restart the lost-ping clock.
+			// Do not tick the controller here: its pings go unanswered until the wait ends, and FAutomationControllerManager::HandlePongMessage can count the late replies against the next test (UE-405290).
 			IAutomationControllerModule& AutomationControllerModule = IAutomationControllerModule::Get();
 			AutomationControllerModule.GetAutomationController()->ResetDevicePingTimes();
-			AutomationControllerModule.Tick();
 #endif
 			LastHeartbeat = Now;
 
@@ -1210,16 +1208,96 @@ FString FMTFMultiProcessBackend::GetInitSkipReason() const
 	return Phase == EPhase::Skipped ? InitSkipReason : FString();
 }
 
-FString FMTFMultiProcessBackend::GetLiveStatusText() const
+TArray<FName> FMTFMultiProcessBackend::GetGatedRoles() const
 {
-	// Roles cannot explain a stall that lives in the pool - a claimed slot stuck mid-reset holds server-ready at 0.
-	if (!bUsingPool)
+	TArray<FName> GatedRoles;
+	GatedRoles.Add(UE::MTF::E2E::NAME_Server);
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		GatedRoles.Add(UE::MTF::E2E::ClientRoleName(ClientIndex));
+	}
+
+	return GatedRoles;
+}
+
+FString FMTFMultiProcessBackend::DescribeRolesAwaitingCompanions() const
+{
+	FMTFWireSession* ActiveSession = GetActiveWireSession();
+	if (ActiveSession == nullptr)
 	{
 		return FString();
 	}
 
+	TArray<FString> WaitingRoles;
+	for (const FName RoleTag : GetGatedRoles())
+	{
+		if (ActiveSession->AreRoleCompanionsPending(RoleTag))
+		{
+			WaitingRoles.Add(RoleTag.ToString());
+		}
+	}
+
+	return WaitingRoles.IsEmpty() ? FString() : FString::Printf(TEXT("companions-pending=%ls"), *FString::Join(WaitingRoles, TEXT("+")));
+}
+
+bool FMTFMultiProcessBackend::AreWorkerCompanionsPending() const
+{
+	// A suite that will run no tests has nothing left to hold back.
+	if (Phase == EPhase::Failed || Phase == EPhase::Skipped)
+	{
+		return false;
+	}
+
+	FMTFWireSession* ActiveSession = GetActiveWireSession();
+	if (ActiveSession == nullptr)
+	{
+		return false;
+	}
+
+	for (const FName RoleTag : GetGatedRoles())
+	{
+		if (!ActiveSession->AreRoleCompanionsPending(RoleTag))
+		{
+			continue;
+		}
+
+		// A role that died cannot mount anything, so waiting on it only delays the dispatch that reports the death.
+		if (CheckRoleDied(RoleTag).IsSet())
+		{
+			continue;
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+FString FMTFMultiProcessBackend::GetLiveStatusText() const
+{
+	// Pool-less runs still stall on companion mounting, and roles alone report that as a plain not-ready.
+	const FString CompanionText = DescribeRolesAwaitingCompanions();
+
+	// Roles cannot explain a stall that lives in the pool - a claimed slot stuck mid-reset holds server-ready at 0.
+	if (!bUsingPool)
+	{
+		return CompanionText;
+	}
+
 	const UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
-	return Pool != nullptr ? Pool->GetLiveStatusText() : FString();
+	const FString PoolText = Pool != nullptr ? Pool->GetLiveStatusText() : FString();
+
+	if (CompanionText.IsEmpty())
+	{
+		return PoolText;
+	}
+
+	if (PoolText.IsEmpty())
+	{
+		return CompanionText;
+	}
+
+	return FString::Printf(TEXT("%ls, %ls"), *CompanionText, *PoolText);
 }
 
 bool FMTFMultiProcessBackend::RequestAdditionalClient(int32 ReservedIdx)
@@ -1244,7 +1322,7 @@ bool FMTFMultiProcessBackend::RequestAdditionalClient(int32 ReservedIdx, const F
 	// The pool's additional-client spawn runs the default launch path, so a topology declaring role launch state would get a worker with the wrong args.
 	if (HasRoleLaunchOverrides())
 	{
-		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: topology declares role launch state (external session, online services, or a standalone binary), which additional-client spawns do not honor");
+		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: topology declares role launch state (external session, online services, rendering, or a standalone binary), which additional-client spawns do not honor");
 		return false;
 	}
 
@@ -1653,9 +1731,14 @@ bool FMTFMultiProcessBackend::IsClientSessionExternal(int32 ClientIndex) const
 	return DeferredInit.ResolvedClients.IsValidIndex(ClientIndex) && DeferredInit.ResolvedClients[ClientIndex].IsSet() && DeferredInit.ResolvedClients[ClientIndex]->SessionAuthority == EMTFSessionAuthority::External;
 }
 
+bool FMTFMultiProcessBackend::IsClientRendering(int32 ClientIndex) const
+{
+	return DeferredInit.ResolvedClients.IsValidIndex(ClientIndex) && DeferredInit.ResolvedClients[ClientIndex].IsSet() && DeferredInit.ResolvedClients[ClientIndex]->bRendering;
+}
+
 static bool DeclaresLaunchState(const FMTFResolvedRoleConfig& Resolved)
 {
-	return Resolved.SessionAuthority == EMTFSessionAuthority::External || Resolved.bOnlineServices || !Resolved.WorkerExecutable.IsEmpty() || !Resolved.WorkerBaseDir.IsEmpty();
+	return Resolved.SessionAuthority == EMTFSessionAuthority::External || Resolved.bOnlineServices || Resolved.bRendering || !Resolved.WorkerExecutable.IsEmpty() || !Resolved.WorkerBaseDir.IsEmpty();
 }
 
 bool FMTFMultiProcessBackend::HasRoleLaunchOverrides() const

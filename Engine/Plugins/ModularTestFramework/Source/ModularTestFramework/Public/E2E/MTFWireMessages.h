@@ -145,6 +145,10 @@ struct FMTFWorkerAdvertisement
 	UPROPERTY()
 	FString ListenAddress;
 
+	// Server worker only: false while the project's server gate holds clients out; the controller then drops any listen address it cached for this role.
+	UPROPERTY()
+	bool bAcceptingClients = true;
+
 	UPROPERTY()
 	bool bGameNetConnected = false;
 
@@ -158,6 +162,10 @@ struct FMTFWorkerAdvertisement
 	// Worker reports false until IsSettled clears; controller gates role-ready on this so deferred worker init drains before tests dispatch.
 	UPROPERTY()
 	bool bSettled = false;
+
+	// Worker still has test companions queued for retry.
+	UPROPERTY()
+	bool bCompanionsPending = false;
 
 	// Server worker only: session hosted a client then hit zero connections since the last travel. Pool reads this to decide whether a re-Configure must travel (emptied sessions carry the host's armed empty-server restart timers).
 	UPROPERTY()
@@ -293,6 +301,11 @@ struct FMTFWorkerConfigure
 
 	UPROPERTY()
 	TMap<FString, FString> CVarOverrides;
+
+	// Empty = no preference (resolver default); otherwise "Local" or "Remote" per LexToString(EModularTestResolutionPreference).
+	// Pre-spawned workers only learn the controller's live preference here, not via their launch cmdline - see MTFWorkerLaunchStrategy.cpp.
+	UPROPERTY()
+	FString ResolutionPreference;
 
 	// Pre-map-load setup op. Dispatched in HandleConfigure post-CVar / pre-ServerTravel so PostLoadMapWithWorld-style delegates installed here fire on the test map load.
 	UPROPERTY()
