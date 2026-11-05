@@ -383,8 +383,7 @@ namespace ViewModelTest
 			!IsBoxVisible(50, 150, 60, 160, VL, VT, VR, VB)
 			&& IsBoxVisible(50, 150, 60, 160, VL, VT, VR, VB, 64.0f));
 
-		// The cull margin for curved edges has to cover how far a spline leaves its chord. These
-		// pin the formula against DrawConnection's bow, which is the thing it must agree with.
+		// The cull margin for curved edges has to cover how far a spline leaves its chord.
 		Result.Report(TEXT("Cull margin never drops below the floor"),
 			SplineCullMargin(0.0f) == MinCullMarginPixels
 			&& SplineCullMargin(0.5f) == MinCullMarginPixels,
@@ -392,8 +391,29 @@ namespace ViewModelTest
 
 		Result.Report(TEXT("Cull margin grows with zoom once past the floor"),
 			SplineCullMargin(3.0f) > MinCullMarginPixels
-			&& SplineCullMargin(3.0f) >= SplineBowReach * SplineBowCapPixels * 3.0f,
+			&& SplineCullMargin(3.0f) > SplineCullMargin(1.5f),
 			FString::Printf(TEXT("%.1f at the 3.0 zoom cap"), SplineCullMargin(3.0f)));
+
+		// SplineBowReach is what ties the margin to the curve, so it is checked against the cubic
+		// DrawConnection actually builds rather than against its own definition. Evaluating the
+		// Bezier at its midpoint fails if either the pull or the 3/4 derivation is wrong.
+		{
+			const FVector2D ChordStart(0.0, 0.0);
+			const FVector2D ChordEnd(100.0, 0.0);
+			constexpr double Bow = 40.0;
+			const FVector2D Mid = (ChordStart + ChordEnd) * 0.5;
+			const FVector2D Control = Mid + FVector2D(0.0, Bow);
+
+			const FVector2D Handle0 = ChordStart + (Control - ChordStart) * SplineControlPull;
+			const FVector2D Handle1 = ChordEnd + (Control - ChordEnd) * SplineControlPull;
+			const FVector2D CurveMid = (ChordStart + 3.0 * Handle0 + 3.0 * Handle1 + ChordEnd) / 8.0;
+
+			const double MeasuredReach = (CurveMid - Mid).Size() / Bow;
+			Result.Report(TEXT("Bow reach matches the cubic DrawConnection draws"),
+				FMath::IsNearlyEqual(MeasuredReach, static_cast<double>(SplineBowReach), 1e-6),
+				FString::Printf(TEXT("cubic reaches %.6f of the bow, SplineBowReach is %.6f"),
+					MeasuredReach, SplineBowReach));
+		}
 
 		// An edge drawn from a lower-right node to an upper-left one gives a reversed box;
 		// culling that would drop real content.

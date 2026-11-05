@@ -680,6 +680,19 @@ void SDependencyGraphPanel::LayoutAllAssets()
 		}
 	}
 
+	// Every dependency contributes at most one edge, and duplicates are deliberately kept (above),
+	// so this is an exact upper bound. Without it the array reallocs its way up on a graph that
+	// reaches millions of edges, copying every element each time.
+	int32 EdgeUpperBound = 0;
+	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	{
+		if (Node.IsValid())
+		{
+			EdgeUpperBound += Node->HardDependencies.Num() + Node->SoftDependencies.Num();
+		}
+	}
+	Mirror.Edges.Reserve(EdgeUpperBound);
+
 	for (int32 Index = 0; Index < AllNodes.Num(); ++Index)
 	{
 		const TSharedPtr<FGraphNode>& Node = AllNodes[Index];
@@ -1395,8 +1408,8 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 
 float SDependencyGraphPanel::SegmentCullMargin() const
 {
-	// The arithmetic and the constants live in IoStoreViewer, where they are tested: they have to
-	// agree with DrawConnection's bow below, and nothing else would catch them drifting apart.
+	// The arithmetic and the constants live in IoStoreViewer, where they are tested. DrawConnection
+	// below shapes its cubic from the same SplineControlPull the margin is derived from.
 	return IoStoreViewer::SplineCullMargin(ZoomLevel);
 }
 
@@ -1657,15 +1670,15 @@ void SDependencyGraphPanel::DrawConnection(const FGeometry& AllottedGeometry, FS
 
 		// Kept for the arrowhead below: it must point along the curve where it arrives, not along
 		// the straight chord, or it sits at a visibly wrong angle to its own line.
-		SplineEndTangent = End - (End + (Control - End) * 0.6f);
+		SplineEndTangent = End - (End + (Control - End) * IoStoreViewer::SplineControlPull);
 
 		FSlateDrawElement::MakeCubicBezierSpline(
 			OutDrawElements,
 			LayerId++,
 			AllottedGeometry.ToPaintGeometry(),
 			Start,
-			Start + (Control - Start) * 0.6f,
-			End + (Control - End) * 0.6f,
+			Start + (Control - Start) * IoStoreViewer::SplineControlPull,
+			End + (Control - End) * IoStoreViewer::SplineControlPull,
 			End,
 			Thickness * ZoomLevel,
 			ESlateDrawEffect::None,

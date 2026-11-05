@@ -79,7 +79,13 @@ namespace IoStoreViewer
 
 	inline constexpr float MinCullMarginPixels = 256.0f;
 	inline constexpr float SplineBowCapPixels = 260.0f;
-	inline constexpr float SplineBowReach = 0.45f;
+
+	/** How far DrawConnection pulls each cubic handle from its endpoint toward the control point. */
+	inline constexpr float SplineControlPull = 0.6f;
+
+	// Derived, not chosen: a cubic's midpoint lands 3/4 of the control pull off the chord, so the
+	// reach and DrawConnection's handles cannot drift apart.
+	inline constexpr float SplineBowReach = 0.75f * SplineControlPull;
 
 	/**
 	 * Whether an axis-aligned box overlaps the visible rectangle, so a caller can skip work for

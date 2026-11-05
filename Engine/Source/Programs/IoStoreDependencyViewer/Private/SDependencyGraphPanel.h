@@ -183,17 +183,6 @@ public:
 	int32 GetGraphRebuildCount() const { return GraphRebuildCount; }
 	int32 GetHighlightedNodeCount() const { return FilterHighlightedNodes.Num(); }
 
-	/**
-	 * Re-run the active view's layout after a layout control changes.
-	 *
-	 * Positions-only for All Assets; the container view has no positions-only path, so it rebuilds
-	 * its nodes and drops the selection, hover and highlight sets with them.
-	 */
-	void RebuildForLayoutChange();
-
-	/** Position the all-assets nodes, clustered or layered. Does not change which nodes exist. */
-	void LayoutAllAssets();
-
 	/** Centre the view on this asset's node at a readable zoom, and select it. No-op if absent. */
 	void FocusOnAsset(const TSharedPtr<FIoStoreAssetInfo>& Asset);
 
@@ -263,6 +252,21 @@ public:
 	void SetContainerVariantPreference(EContainerVariantPreference InPreference) { ContainerVariantPreference = InPreference; }
 
 private:
+	/**
+	 * Re-run the active view's layout after a layout control changes.
+	 *
+	 * Positions-only for All Assets; the container view has no positions-only path, so it rebuilds
+	 * its nodes and drops the selection, hover and highlight sets with them.
+	 */
+	void RebuildForLayoutChange();
+
+	/**
+	 * Position the all-assets nodes, clustered or layered. Does not change which nodes exist.
+	 *
+	 * Requires AllNodes to be built already, which only the members that build it can know.
+	 */
+	void LayoutAllAssets();
+
 	/** Recursively create nodes for dependencies */
 	void CreateDependencyNodes(TSharedPtr<FGraphNode> ParentNode, TSharedPtr<FIoStoreAssetInfo> ParentAsset,
 		int32 CurrentDepth, int32 MaxDepth, TMap<FPackageId, TSharedPtr<FGraphNode>>& CreatedNodes,
