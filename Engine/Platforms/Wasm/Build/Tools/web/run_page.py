@@ -613,10 +613,21 @@ def main(argv=None) -> int:
                 # service worker finishes caching the late packs before a warm visit reuses this profile (T1a, a measured run:
                 # a cold visit cut short left the warm visit fetching 18-24 MB again)
                 log_path, quiet_since, settle_start = Path(args.settle_log), time.monotonic(), time.monotonic()
-                last_size = log_path.stat().st_size if log_path.is_file() else 0
+                # the run itself finished: the watchdog restarts for the settle wait (a slow link takes most of
+                # --settle-max), so a finished run that settles slowly is not killed as a hang, and a hang before here
+                # still meets the run's own limit
+                guard.cancel()
+                # (the settle wait plus the run's whole allowance again, for the screenshot, pulls and trace that follow)
+                guard = threading.Timer(args.settle_max + grace, watchdog)
+                guard.daemon = True
+                guard.start()
+                # size and mtime: serve.py touches the log while a body is in flight (a whole container at 50 Mbit/s
+                # outlasts --settle-s with no line written, and the warm visit then fetched 40 MB again)
+                stamp = lambda: (log_path.stat().st_size, log_path.stat().st_mtime_ns) if log_path.is_file() else (0, 0)
+                last_size = stamp()
                 while time.monotonic() - settle_start < args.settle_max:
                     page.wait_for_timeout(500)
-                    size = log_path.stat().st_size if log_path.is_file() else 0
+                    size = stamp()
                     if size != last_size:
                         last_size, quiet_since = size, time.monotonic()
                     elif time.monotonic() - quiet_since >= args.settle_s:
