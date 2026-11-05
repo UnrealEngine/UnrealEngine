@@ -90,17 +90,41 @@ namespace UE::DisplayCluster::RootActor_Editor
 		FScriptMapHelper MapDefaultsHelper(MapProperty, MapContainerDefaults);
 		FScriptMapHelper MapInstanceHelper(MapProperty, MapContainerInstance);
 
+		// [UE-395294] The property editor applies a key edited on the config to an instance whose map matched by writing the key in
+		// place, without rehashing the instance's map (FPropertyNode::PropagatePropertyChange). That happens when the first entry is
+		// added to an empty map or its only entry is renamed. With compact sets the entry stays under the hash of its previous, empty
+		// key, so the lookups below would miss it and add the key a second time.
+		MapInstanceHelper.Rehash();
+
 		bool bHasChanged = false;
 
 		auto AddKeyWithInstancedObject = [&](const FString* Key, UObject* ArchetypeToUse)
 			{
-				if (const uint8* ExistingPair = MapInstanceHelper.FindMapPairPtrFromHash(Key))
+				const uint8* ExistingPair = MapInstanceHelper.FindMapPairPtrFromHash(Key);
+				const bool bHasKey = ExistingPair != nullptr;
+				if (ExistingPair)
 				{
 					MapInstanceHelper.RemovePair(ExistingPair);
 				}
 
 				// Existing objects should only occur in the case of delete and undo.
 				UObject* ObjectToAdd = FindObject<UObject>(InstanceOwner, *ArchetypeToUse->GetName());
+
+				// [UE-395294] Outside undo/redo, an existing object whose key the instance map does not have is an orphan: when a
+				// config map entry is removed, the property editor removes the key from the instances too, but leaves their instanced
+				// object in place. Reusing it would give a node or viewport later added under the same name the values of the removed
+				// one, and the archetype check below cannot tell, since the archetype is resolved by name. Move it to the transient
+				// package and instance the archetype anew. A key that is still there with a null value ([UE-386933]) keeps reusing its
+				// object, which may carry per-level edits.
+				if (ObjectToAdd && !bHasKey && !GIsTransacting)
+				{
+					UE_LOGF(LogDisplayClusterBlueprint, Verbose, "Replacing stale instance '%ls' left by a removed map entry.", *ObjectToAdd->GetPathName());
+
+					ObjectToAdd->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+					ObjectToAdd->SetFlags(RF_Transient);
+					ObjectToAdd = nullptr;
+				}
+
 				if (ObjectToAdd == nullptr)
 				{
 					// Create the instance to assign to the map. Provide the archetype as a template with

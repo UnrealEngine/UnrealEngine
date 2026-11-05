@@ -187,6 +187,9 @@ public:
 #if WITH_EDITOR
 	virtual void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+
+	/** Captured by pointer for undo and redo. See UDisplayClusterConfigurationClusterNode::IsCapturingAsRootObjectForTransaction. */
+	virtual bool IsCapturingAsRootObjectForTransaction() const override { return true; }
 #endif
 	//~ End UObject interfacef
 

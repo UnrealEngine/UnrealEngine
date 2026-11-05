@@ -7,6 +7,7 @@
 #include "DisplayClusterConfiguratorCommands.h"
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterEditorUtils.h"
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterUtils.h"
+#include "ClusterConfiguration/DisplayClusterConfiguratorIdentityTracker.h"
 #include "ClusterConfiguration/SDisplayClusterConfiguratorNewClusterItemDialog.h"
 #include "Views/TreeViews/IDisplayClusterConfiguratorTreeItem.h"
 #include "Views/TreeViews/Cluster/DisplayClusterConfiguratorViewClusterBuilder.h"
@@ -375,10 +376,20 @@ void FDisplayClusterConfiguratorViewCluster::DeleteSelectedNodes()
 
 	const FScopedTransaction Transaction(FText::Format(LOCTEXT("DeleteClusterNodes", "Remove Cluster {0}|plural(one=Node, other=Nodes)"), SelectedTreeItems.Num()));
 
+	// [UE-395294] One tracker for the whole deletion, so the undo entry holds two snapshots of the cluster rather than two
+	// per deleted item. Created right before the first item is deleted, so a selection with nothing to delete stores no records.
+	TOptional<UE::DisplayClusterConfiguratorClusterUtils::FScopedClusterIdentityTracker> IdentityTracker;
+
 	for (const TSharedPtr<IDisplayClusterConfiguratorTreeItem>& TreeItem : SelectedTreeItems)
 	{
 		if (TreeItem->CanDeleteItem())
 		{
+			if (!IdentityTracker.IsSet())
+			{
+				UDisplayClusterConfigurationData* EditorData = GetEditorData();
+				IdentityTracker.Emplace(EditorData ? EditorData->Cluster.Get() : nullptr);
+			}
+
 			TreeItem->DeleteItem();
 		}
 	}
