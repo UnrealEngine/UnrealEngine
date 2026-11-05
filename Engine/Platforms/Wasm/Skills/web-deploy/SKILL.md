@@ -76,7 +76,7 @@ Ask for a tier with `--query tier=desktop` or `tier=mobile` (`tier=desktop` stil
 
 ## 5. Make it small (when size matters)
 
-Follow the trim skill: `Engine/Plugins/Experimental/Toolsets/SizeToolset/Skills/unreal-trim/SKILL.md` (plugins and modules,
+Follow the trim skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SKILL.md` (plugins and modules,
 cooked content, unread data, container order). Re-run steps 3 and 4 after each cut and compare `load_report.py` numbers.
 
 ## 6. Plan the deploy (never upload)

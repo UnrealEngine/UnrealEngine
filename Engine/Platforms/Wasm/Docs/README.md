@@ -18,7 +18,7 @@ two tiers, and a page that loads, caches and starts it. This folder is the user 
 | [THIRD-PARTY.md](THIRD-PARTY.md) | third-party code in the web kit and its licences |
 
 Agents: the `web-deploy` skill (`Engine/Platforms/Wasm/Skills/web-deploy/SKILL.md`) is this guide as steps, with scripts.
-Download size has its own skill: `Engine/Plugins/Experimental/Toolsets/SizeToolset/Skills/unreal-trim/SKILL.md`.
+Download size has its own skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SKILL.md`.
 
 ## 1. Install
 
@@ -114,4 +114,4 @@ stage in Chrome and writes `result.json`. Symbols, WebGPU traces and the other s
 Containers are staged Oodle Kraken compressed by default (the web decodes Oodle; `bCompressContainers=False` stages them raw,
 with Brotli on the wire);
 the page caches every file in the service worker. To cut what a project downloads, follow the trim skill
-(`Engine/Plugins/Experimental/Toolsets/SizeToolset/Skills/unreal-trim/SKILL.md`).
+(`Engine/Extras/AgentTools/Skills/unreal-trim/SKILL.md`).

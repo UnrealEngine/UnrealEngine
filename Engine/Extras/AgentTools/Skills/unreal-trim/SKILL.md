@@ -32,7 +32,7 @@ References: [traps](references/traps.md) (read before your first cut), [config s
 the copy installed with the engine and must not be shipped to licensees; skip the link when the file is absent).
 
 **Where this skill lives.** The engine copy is installed at
-`Engine/Plugins/Experimental/Toolsets/SizeToolset/Skills/unreal-trim/`, with its scripts in `scripts/` beside this file.
+`Engine/Extras/AgentTools/Skills/unreal-trim/`, with its scripts in `scripts/` beside this file.
 Some steps name **5.9 trim features** (the minimal plugin profiles, the "disabled plugins win" option, the package-deps
 export, cook list files, the reflection strip, global shader reach, the lossless packaging switches, the trim log line).
 They exist only in an engine that has them: check section 3 of [tools and commands](references/tools.md) against the
