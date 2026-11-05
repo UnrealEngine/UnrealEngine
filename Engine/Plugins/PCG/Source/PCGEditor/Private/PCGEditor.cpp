@@ -4804,7 +4804,7 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 {
 	UpdateDefaultExecutionSource();
 
-	if (!!(ChangeType & EPCGChangeType::Structural))
+	if (!!(ChangeType & (EPCGChangeType::Structural | EPCGChangeType::GraphCustomization)))
 	{
 		if (EmbeddedSubgraphsWidget.IsValid())
 		{
