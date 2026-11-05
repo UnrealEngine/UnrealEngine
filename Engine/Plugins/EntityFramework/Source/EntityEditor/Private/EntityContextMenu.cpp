@@ -9,7 +9,10 @@
 #include "ISceneOutliner.h"
 #include "LevelEditorMenuContext.h"
 #include "LevelEntity.h"
+#include "SSceneOutliner.h"
 #include "TedsOutlinerHelpers.h"
+#include "TedsOutlinerItem.h"
+#include "TedsOutlinerMode.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
@@ -22,8 +25,10 @@
 #include "SolarisEditorStyle.h"
 #include "EntityPrefab.h"
 #include "SVerseClassCombo.h"
+#include "Columns/TedsOutlinerColumns.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
@@ -138,6 +143,14 @@ void FEntityContextMenu::RegisterContextMenu()
 		Menu->AddDynamicSection("EntityContextMenuDynamic", FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
 		{
 			FillMenu(InMenu);
+		}));
+	}
+	// The outliner falls back to this menu when nothing is selected (empty space, or the world row when it does not select the level entity)
+	if(UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.SceneOutlinerContextMenu"))
+	{
+		Menu->AddDynamicSection("EntityContextMenuDynamic", FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
+		{
+			FillEmptySelectionMenu(InMenu);
 		}));
 	}
 
@@ -351,15 +364,20 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	// None of the entity operations apply to the level entity, and the only prefab operation is replacing it with a level prefab
+	// Adding a child is the only entity operation that applies to the level entity, and the only prefab operation is replacing it with a level prefab
 	for (TNotNull<verse::entity*> Entity : SelectedEntities)
 	{
 		if (verse::level_entity* LevelEntity = Cast<verse::level_entity>(Entity))
 		{
-			if (SelectedEntities.Num() == 1 && UE::LevelEntityStatics::bAllowLevelEntityPrefabs)
+			if (SelectedEntities.Num() == 1)
 			{
-				FToolMenuSection& LevelEntityPrefabSection = InMenu->AddSection("PrefabSection", LOCTEXT("PrefabSectionName", "Prefab"));
-				UE::SceneGraphEditorUIUtil::AddReplaceLevelEntityMenuEntries(LevelEntityPrefabSection, LevelEntity);
+				AddAddEntitySubMenu(InMenu->AddSection("EntitySection", LOCTEXT("EntitySectionName", "Entity"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First)), LevelEntity);
+
+				if (UE::LevelEntityStatics::bAllowLevelEntityPrefabs)
+				{
+					FToolMenuSection& LevelEntityPrefabSection = InMenu->AddSection("PrefabSection", LOCTEXT("PrefabSectionName", "Prefab"));
+					UE::SceneGraphEditorUIUtil::AddReplaceLevelEntityMenuEntries(LevelEntityPrefabSection, LevelEntity);
+				}
 			}
 			return;
 		}
@@ -369,20 +387,7 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 
 	if(SelectedEntities.Num() == 1)
 	{
-		TNotNull<verse::entity*> SelectedEntity = SelectedEntities[0];
-
-		// Snapshot the ambient scope now since the submenu is built on hover, after the push has unwound
-		const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
-
-		EntitySection.AddSubMenu(
-		"AddEntityMenu",
-		LOCTEXT("AddEntityMenu_Title", "Add Entity"),
-		LOCTEXT("AddEntityMenu_Tooltip", "Create a new child entity or prefab instance."),
-		FNewToolMenuDelegate::CreateRaw(this, &FEntityContextMenu::CreateAddEntitySubmenu, static_cast<verse::entity*>(SelectedEntity), EditingScopeRow),
-		false, // bInOpenSubMenuOnClick
-		TAttribute<FSlateIcon>(), 
-		true, // bShouldCloseWindowAfterMenuSelection
-		TEXT("EntityContextMenu_AddEntity"));
+		AddAddEntitySubMenu(EntitySection, SelectedEntities[0]);
 	}
 
 	EntitySection.AddMenuEntry(
@@ -781,6 +786,57 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 	UE::SceneGraphEditorUIUtil::AddEntityOverrideOperationsMenuOptions(PrefabSection, SelectedEntities);
 
 	UE::SceneGraphEditorUIUtil::AddReplaceEntitySubMenu(PrefabSection, SelectedEntities);
+}
+
+void FEntityContextMenu::FillEmptySelectionMenu(UToolMenu* InMenu)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const UTedsOutlinerMenuContext* TedsContext = InMenu->FindContext<UTedsOutlinerMenuContext>();
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!TedsContext || !TedsContext->OwningSceneOutliner || !Storage)
+	{
+		return;
+	}
+
+	// Folder and unloaded actor rows also land on this menu; only empty space and the world row add at the root
+	SSceneOutliner& Outliner = *TedsContext->OwningSceneOutliner;
+	for (const FSceneOutlinerTreeItemPtr& Item : Outliner.GetTree().GetSelectedItems())
+	{
+		const UE::Editor::Outliner::FTedsOutlinerTreeItem* TedsItem = Item ? Item->CastTo<UE::Editor::Outliner::FTedsOutlinerTreeItem>() : nullptr;
+		if (!TedsItem || !Storage->HasColumns<FWorldTag>(TedsItem->GetRowHandle()))
+		{
+			return;
+		}
+	}
+
+	// The outliner's own row says which world it shows, which is the PIE world while playing
+	const RowHandle OutlinerRow = Storage->LookupMappedRow(UE::Editor::Outliner::MappingDomain, FMapKey(Outliner.GetOutlinerIdentifier()));
+	const FTypedElementWorldColumn* WorldColumn = Storage->IsRowAvailable(OutlinerRow) ? Storage->GetColumn<FTypedElementWorldColumn>(OutlinerRow) : nullptr;
+	const UWorld* World = WorldColumn ? WorldColumn->World.Get() : nullptr;
+	ALevelEntity* LevelEntityActor = World && World->PersistentLevel ? ALevelEntity::GetLevelEntityActor(World->PersistentLevel) : nullptr;
+	if (!LevelEntityActor)
+	{
+		return;
+	}
+
+	AddAddEntitySubMenu(InMenu->AddSection("EntitySection", LOCTEXT("EntitySectionName", "Entity"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First)), LevelEntityActor->GetLevelEntity());
+}
+
+void FEntityContextMenu::AddAddEntitySubMenu(FToolMenuSection& InSection, TNotNull<verse::entity*> ParentEntity)
+{
+	// Snapshot the ambient scope now since the submenu is built on hover, after the push has unwound
+	const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
+
+	InSection.AddSubMenu(
+	"AddEntityMenu",
+	LOCTEXT("AddEntityMenu_Title", "Add Entity"),
+	LOCTEXT("AddEntityMenu_Tooltip", "Create a new child entity or prefab instance."),
+	FNewToolMenuDelegate::CreateRaw(this, &FEntityContextMenu::CreateAddEntitySubmenu, static_cast<verse::entity*>(ParentEntity), EditingScopeRow),
+	false, // bInOpenSubMenuOnClick
+	TAttribute<FSlateIcon>(),
+	true, // bShouldCloseWindowAfterMenuSelection
+	TEXT("EntityContextMenu_AddEntity"));
 }
 
 void FEntityContextMenu::CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* SelectedEntity, UE::Editor::DataStorage::RowHandle EditingScopeRow)
