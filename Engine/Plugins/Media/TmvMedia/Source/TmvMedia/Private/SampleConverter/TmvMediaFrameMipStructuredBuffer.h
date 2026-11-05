@@ -5,6 +5,8 @@
 #include "SampleConverter/TmvMediaFrameMipBuffer.h"
 #include "SampleConverter/TmvMediaTileResidency.h"
 
+class FTmvMediaUploadStaging;
+
 /**
  * Implementation of a structured buffer that can be memory mapped and partially updated.
  * This is best suited for tiled memory layouts.
@@ -59,10 +61,13 @@ private:
 	*/
 	FBufferRHIRef UploadBufferRef;
 
-	/** 
-	* A pointer to mapped GPU memory.
+	/**
+	* A pointer to mapped GPU memory, or to UploadStaging's memory.
 	*/
 	void* UploadBufferMapped = nullptr;
+
+	/** Where decoders write on RHIs that can't keep UploadBufferRef mapped; null elsewhere. */
+	TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> UploadStaging;
 
 	/**
 	* This buffer is used by the swizzling shader if CVar "r.TmvConverter.UseUploadHeap" is set and UploadBufferRef contents are copied into it.
@@ -87,4 +92,5 @@ private:
 	 */
 	FBufferRHIRef CapturedUploadBuffer;
 	FBufferRHIRef CapturedShaderAccessBuffer;
+	TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> CapturedUploadStaging;
 };

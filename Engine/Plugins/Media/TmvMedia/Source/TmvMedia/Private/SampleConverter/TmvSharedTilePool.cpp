@@ -9,6 +9,7 @@
 #include "RHICommandList.h"
 #include "RHIGlobals.h"
 #include "RenderingThread.h"
+#include "SampleConverter/TmvMediaUploadStaging.h"
 #include "TmvMediaLog.h"
 
 DECLARE_GPU_STAT_NAMED(TmvSharedTilePool_AllocateBuffer, TEXT("TmvSharedTilePool.AllocateBuffer"));
@@ -62,7 +63,7 @@ FTmvSharedTilePool::FTmvSharedTilePool(const FKey& InKey, int32 InInitialCapacit
 
 FTmvSharedTilePool::~FTmvSharedTilePool()
 {
-	if (UploadBufferRef && UploadBufferMapped)
+	if (UploadBufferRef && UploadBufferMapped && !UploadStaging)
 	{
 		// At engine shutdown the RHI is torn down before module statics
 		// (and the manager's Pools map is one such static), so a render-
@@ -274,7 +275,17 @@ void FTmvSharedTilePool::EnqueueInitialAllocation_GameOrDecodeThread(int32 InCap
 				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic | EBufferUsageFlags::FastVRAM)
 				.DetermineInitialState();
 			FBufferRHIRef LocalUpload = RHICmdList.CreateBuffer(UploadDesc);
-			void* LocalMapped = RHICmdList.LockBuffer(LocalUpload, 0, InAllocSize, RLM_WriteOnly);
+			TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> LocalStaging;
+			void* LocalMapped = nullptr;
+			if (FTmvMediaUploadStaging::CanKeepBuffersMapped())
+			{
+				LocalMapped = RHICmdList.LockBuffer(LocalUpload, 0, InAllocSize, RLM_WriteOnly);
+			}
+			else
+			{
+				LocalStaging = MakeShared<FTmvMediaUploadStaging, ESPMode::ThreadSafe>(InAllocSize);
+				LocalMapped = LocalStaging->GetData();
+			}
 			RHICmdList.Transition(FRHITransitionInfo(LocalUpload, UploadDesc.InitialState, ERHIAccess::CopySrc));
 
 			const double CreateDestT = FPlatformTime::Seconds();
@@ -293,6 +304,7 @@ void FTmvSharedTilePool::EnqueueInitialAllocation_GameOrDecodeThread(int32 InCap
 				FRWScopeLock Scope(Self->GrowLock, SLT_Write);
 				Self->UploadBufferRef       = LocalUpload;
 				Self->UploadBufferMapped    = LocalMapped;
+				Self->UploadStaging         = LocalStaging;
 				Self->ShaderAccessBufferRef = LocalShaderAccess;
 				Self->ShaderResourceView    = LocalSRV;
 			}
@@ -572,7 +584,17 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic | EBufferUsageFlags::FastVRAM)
 				.DetermineInitialState();
 			FBufferRHIRef NewUpload = RHICmdList.CreateBuffer(UploadDesc);
-			void* NewMapped = RHICmdList.LockBuffer(NewUpload, 0, NewAllocSize, RLM_WriteOnly);
+			TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> NewStaging;
+			void* NewMapped = nullptr;
+			if (FTmvMediaUploadStaging::CanKeepBuffersMapped())
+			{
+				NewMapped = RHICmdList.LockBuffer(NewUpload, 0, NewAllocSize, RLM_WriteOnly);
+			}
+			else
+			{
+				NewStaging = MakeShared<FTmvMediaUploadStaging, ESPMode::ThreadSafe>(NewAllocSize);
+				NewMapped = NewStaging->GetData();
+			}
 			RHICmdList.Transition(FRHITransitionInfo(NewUpload, UploadDesc.InitialState, ERHIAccess::CopySrc));
 
 			const FRHIBufferCreateDesc DestDesc =
@@ -606,6 +628,7 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 				const FBufferRHIRef OldUpload       = Self->UploadBufferRef;
 				void* const         OldMapped       = Self->UploadBufferMapped;
 				const SIZE_T        OldSize         = Self->AllocatedBufferSize;
+				const TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> OldStaging = Self->UploadStaging;
 
 				// 3) GPU-side: copy OldUpload -> NewSA. This single async copy
 				// preserves all shader-visible state in one pass:
@@ -634,20 +657,36 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 				// with subsequent rendering and decode work. Decoders that
 				// were waiting on the write lock can proceed immediately after
 				// step 4's swap.
+				//
+				// Where the upload buffer can't stay mapped, OldUpload's bytes
+				// are in its CPU memory: they go through NewUpload instead.
 				if (OldUpload.IsValid() && OldSize > 0)
 				{
+					FRHIBuffer* CopySource = OldUpload;
+					if (OldStaging.IsValid())
+					{
+						OldStaging->CopyAllToUploadBuffer(RHICmdList, NewUpload);
+						CopySource = NewUpload;
+					}
 					RHICmdList.Transition(FRHITransitionInfo(NewShaderAccess, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
-					RHICmdList.CopyBufferRegion(NewShaderAccess, 0, OldUpload, 0, OldSize);
+					RHICmdList.CopyBufferRegion(NewShaderAccess, 0, CopySource, 0, OldSize);
 					RHICmdList.Transition(FRHITransitionInfo(NewShaderAccess, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
 				}
 
+				// The next grow fills its buffer from NewStaging, so it must hold the resident slots too.
+				if (OldStaging.IsValid() && NewStaging.IsValid() && OldSize > 0)
+				{
+					FMemory::Memcpy(NewStaging->GetData(), OldStaging->GetData(), OldSize);
+				}
+
 				// 4) Swap GPU resource pointers.
-				if (OldUpload && OldMapped)
+				if (OldUpload && OldMapped && !OldStaging)
 				{
 					OldUploadToUnlock = OldUpload;
 				}
 				Self->UploadBufferRef       = NewUpload;
 				Self->UploadBufferMapped    = NewMapped;
+				Self->UploadStaging         = NewStaging;
 				Self->ShaderAccessBufferRef = NewShaderAccess;
 				Self->ShaderResourceView    = NewSRV;
 				Self->AllocatedBufferSize   = NewAllocSize;
@@ -742,6 +781,16 @@ FBufferRHIRef FTmvSharedTilePool::GetShaderAccessBuffer() const
 	}
 	FScopeLock Lock(&Cs);
 	return ShaderAccessBufferRef;
+}
+
+TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> FTmvSharedTilePool::GetUploadStaging() const
+{
+	if (!bGpuReady.load(std::memory_order_seq_cst))
+	{
+		return nullptr;
+	}
+	FScopeLock Lock(&Cs);
+	return UploadStaging;
 }
 
 // =====================================================================
