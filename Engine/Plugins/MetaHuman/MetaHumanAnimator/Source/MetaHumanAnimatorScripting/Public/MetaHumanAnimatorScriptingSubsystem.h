@@ -171,9 +171,9 @@ public:
 	/**
 	 * Generate the facial rig for a conformed MetaHuman Identity using the AutoRig cloud service.
 	 *
-	 * This verb consumes an external cloud service and its quota, and it requires the user to already be logged in to the
-	 * MetaHuman service in the editor; the caller cannot log in on the user's behalf. It is the only identity verb whose
-	 * work happens off this machine, so it can take minutes and can fail for reasons unrelated to the asset.
+	 * This verb consumes an external cloud service and its quota, under the user's MetaHuman service account; the caller
+	 * cannot sign in on the user's behalf. It is the only identity verb whose work happens off this machine, so it can
+	 * take minutes and can fail for reasons unrelated to the asset.
 	 *
 	 * When the identity has a teeth pose with valid tracked data, teeth are fitted automatically once the rig arrives,
 	 * matching what the MetaHuman Identity editor does. FitIdentityTeeth is therefore normally unnecessary after this call.

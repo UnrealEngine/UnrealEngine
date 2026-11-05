@@ -1785,17 +1785,6 @@ UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Generate
 		return Result;
 	}
 
-	// Checked before dispatching because the service rejects an unauthenticated request with a transport-level failure
-	// that cannot be told apart from a genuine rigging failure. Note this only proves a session is stored: the token may
-	// still be expired, which surfaces later as a service failure.
-	if (!Identity->IsLoggedInToService())
-	{
-		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("ServiceError:NotLoggedIn"),
-			TEXT("No MetaHuman service session is stored, and rig generation runs on the AutoRig cloud service."),
-			TEXT("Ask the user to sign in to the MetaHuman service in the editor. The caller cannot sign in on their behalf.")));
-		return Result;
-	}
-
 	Identity->Modify();
 
 	// Bound before dispatch: CreateDNAForIdentity can fail its own validation and broadcast completion before it returns.
