@@ -200,6 +200,17 @@ namespace UE::ModelContextProtocol::Tests
 		return Out;
 	}
 
+	FString GetImageSlotUri(const TSharedPtr<FJsonValue>& Slot)
+	{
+		const TSharedPtr<FJsonObject>* Image = nullptr;
+		FString Uri;
+		if (Slot.IsValid() && Slot->TryGetObject(Image) && Image && Image->IsValid() && !(*Image)->HasField(TEXT("data")))
+		{
+			(*Image)->TryGetStringField(TEXT("uri"), Uri);
+		}
+		return Uri;
+	}
+
 	/** Returns ToolsetName's schema from a describe_toolsets answer, or null when the answer does not describe it. */
 	TSharedPtr<FJsonObject> DescribedToolsetOf(const TSharedPtr<FJsonObject>& Answer, const FString& ToolsetName)
 	{
@@ -533,9 +544,12 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			const TArray<TSharedPtr<FJsonValue>>* ProjectedTypes = nullptr;
 			if (TestTrue(TEXT("image output uses MCP schema projection"), ProjectedImage->TryGetArrayField(TEXT("type"), ProjectedTypes) && ProjectedTypes->Num() == 2))
 			{
-				TestEqual(TEXT("image output accepts a URI"), (*ProjectedTypes)[0]->AsString(), TEXT("string"));
+				TestEqual(TEXT("image output is an object"), (*ProjectedTypes)[0]->AsString(), TEXT("object"));
 				TestEqual(TEXT("image output accepts null"), (*ProjectedTypes)[1]->AsString(), TEXT("null"));
 			}
+			const TSharedPtr<FJsonObject>* ImageProperties = nullptr;
+			const TSharedPtr<FJsonObject>* UriSchema = nullptr;
+			TestTrue(TEXT("image output has a URI"), ProjectedImage->TryGetObjectField(TEXT("properties"), ImageProperties) && (*ImageProperties)->TryGetObjectField(TEXT("uri"), UriSchema) && (*UriSchema)->GetStringField(TEXT("type")) == TEXT("string"));
 			TestTrue(TEXT("read annotation becomes readOnlyHint"), Descriptor->GetObjectField(TEXT("annotations"))->GetBoolField(TEXT("readOnlyHint")));
 			const FString MixedCaseName = FirstName.ToLower();
 			const TSharedRef<FJsonObject> MixedCaseArguments = MakeShared<FJsonObject>();
@@ -839,7 +853,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 				if (!bMalformed)
 				{
 					const TSharedPtr<FJsonValue> Slot = ResolvePointer(Result.JsonObject, Pointer);
-					if (TestTrue(TEXT("deep media slot exists"), Slot.IsValid())) { TestEqual(TEXT("deep media slot becomes a URI"), Slot->Type, EJson::String); }
+					if (TestTrue(TEXT("deep media slot exists"), Slot.IsValid())) { TestTrue(TEXT("deep media slot contains a URI"), GetImageSlotUri(Slot).StartsWith(TEXT("urn:toolresult:"))); }
 				}
 			});
 		}
@@ -1305,6 +1319,8 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 						{
 							return;
 						}
+						// Nested image schemas, such as SceneCaptureResult.image, include an empty image as their default.
+						ImageSchema->SetObjectField(TEXT("default"), MakeMediaJson(FString(), FString()));
 						Toolset->OutputSchema = MakeReturnValueOutputSchema(ImageSchema.ToSharedRef());
 						if (bWrapped)
 						{
@@ -1428,10 +1444,19 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 								if (DeclaredType->Type == EJson::Array)
 								{
 									const TArray<TSharedPtr<FJsonValue>>& Types = DeclaredType->AsArray();
-									TestTrue(TEXT("media output permits strings"), Types.ContainsByPredicate([](const TSharedPtr<FJsonValue>& Value) { return Value.IsValid() && Value->Type == EJson::String && Value->AsString() == TEXT("string"); }));
+									TestTrue(TEXT("media output permits objects"), Types.ContainsByPredicate([](const TSharedPtr<FJsonValue>& Value) { return Value.IsValid() && Value->Type == EJson::String && Value->AsString() == TEXT("object"); }));
 									TestTrue(TEXT("media output permits null"), Types.ContainsByPredicate([](const TSharedPtr<FJsonValue>& Value) { return Value.IsValid() && Value->Type == EJson::String && Value->AsString() == TEXT("null"); }));
 								}
-								TestEqual(TEXT("media output uses the string alternative"), ActualType, FString(TEXT("string")));
+								TestTrue(TEXT("media output declares uri"), ResolvePointer(ToolDefinition, TEXT("/outputSchema/properties/returnValue/properties/uri")).IsValid());
+								TestFalse(TEXT("media output does not declare data"), ResolvePointer(ToolDefinition, TEXT("/outputSchema/properties/returnValue/properties/data")).IsValid());
+								for (const TCHAR* Field : {TEXT("mimeType"), TEXT("label"), TEXT("cameraPosition"), TEXT("cameraRotation"), TEXT("fOVDegrees")})
+								{
+									TestTrue(FString::Printf(TEXT("media output declares %s"), Field), ResolvePointer(ToolDefinition, FString::Printf(TEXT("/outputSchema/properties/returnValue/properties/%s"), Field)).IsValid());
+								}
+								TestFalse(TEXT("media output omits the image default"), ResolvePointer(ToolDefinition, TEXT("/outputSchema/properties/returnValue/default")).IsValid());
+								const TSharedPtr<FJsonValue> Required = ResolvePointer(ToolDefinition, TEXT("/outputSchema/properties/returnValue/required"));
+								TestTrue(TEXT("media output requires only uri"), Required.IsValid() && Required->Type == EJson::Array && Required->AsArray().Num() == 1 && Required->AsArray()[0]->AsString() == TEXT("uri"));
+								TestTrue(TEXT("media output contains a URI"), GetImageSlotUri(ReturnValue).StartsWith(TEXT("urn:toolresult:")));
 							}
 							else
 							{
@@ -1493,7 +1518,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			}
 		});
 
-		It(TEXT("replaces an image slot with a URI"), [this]
+		It(TEXT("keeps an image slot's metadata beside its URI"), [this]
 		{
 			const TSharedPtr<FJsonObject> ImageSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct());
 			if (!TestTrue(TEXT("image schema generated"), ImageSchema.IsValid()))
@@ -1505,6 +1530,8 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			Image.MimeType = TEXT("image/png");
 			Image.Data = OutputContractImageData;
 			Image.Label = TEXT("primary");
+			Image.CameraPosition = FVector(1.0, 2.0, 3.0);
+			Image.FOVDegrees = 90.0f;
 			const TSharedPtr<FJsonObject> ImageJson = FJsonObjectConverter::UStructToJsonObject(Image);
 			if (!TestTrue(TEXT("image payload generated"), ImageJson.IsValid()))
 			{
@@ -1515,12 +1542,18 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			const TSharedPtr<FJsonValue> ReturnValue = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue"));
 			if (TestTrue(TEXT("image slot exists"), ReturnValue.IsValid()))
 			{
-				TestEqual(TEXT("the image slot becomes a URI string"), ReturnValue->Type, EJson::String);
-				TestTrue(TEXT("the image slot contains a generated URI"), ReturnValue->AsString().StartsWith(TEXT("urn:toolresult:")));
+				TestTrue(TEXT("the image slot contains a generated URI"), GetImageSlotUri(ReturnValue).StartsWith(TEXT("urn:toolresult:")));
+				const TSharedPtr<FJsonValue> MimeType = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/mimeType"));
+				TestEqual(TEXT("the image slot keeps the MIME type"), MimeType.IsValid() ? MimeType->AsString() : FString(), FString(TEXT("image/png")));
+				const TSharedPtr<FJsonValue> Label = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/label"));
+				TestEqual(TEXT("the image slot keeps the label"), Label.IsValid() ? Label->AsString() : FString(), FString(TEXT("primary")));
+				TestTrue(TEXT("the image slot keeps the camera position"), ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/cameraPosition")).IsValid());
+				const TSharedPtr<FJsonValue> FieldOfView = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/fOVDegrees"));
+				TestEqual(TEXT("the image slot keeps the field of view"), FieldOfView.IsValid() ? FieldOfView->AsNumber() : 0.0, 90.0);
 			}
 		});
 
-		It(TEXT("replaces a root image with a URI"), [this]
+		It(TEXT("gives a root image a URI"), [this]
 		{
 			const TSharedRef<FJsonObject> OutputSchema = MakeMediaStructSchema(TEXT("ToolsetImage"));
 			FString JsonString;
@@ -1531,12 +1564,11 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			const TSharedPtr<FJsonValue> RootValue = Result.JsonObject->TryGetField(TEXT("structuredContent"));
 			if (TestTrue(TEXT("root image structured content exists"), RootValue.IsValid()))
 			{
-				TestEqual(TEXT("the root image becomes a URI string"), RootValue->Type, EJson::String);
-				TestTrue(TEXT("the root image contains a generated URI"), RootValue->AsString().StartsWith(TEXT("urn:toolresult:RootImage:")));
+				TestTrue(TEXT("the root image contains a generated URI"), GetImageSlotUri(RootValue).StartsWith(TEXT("urn:toolresult:RootImage:")));
 			}
 		});
 
-		It(TEXT("replaces an image array item with a URI"), [this]
+		It(TEXT("gives an image array item a URI"), [this]
 		{
 			const TSharedRef<FJsonObject> ArraySchema = MakeShared<FJsonObject>();
 			ArraySchema->SetStringField(TEXT("type"), TEXT("array"));
@@ -1548,8 +1580,40 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			const TSharedPtr<FJsonValue> Image = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/0"));
 			if (TestTrue(TEXT("image array item exists"), Image.IsValid()))
 			{
-				TestEqual(TEXT("the image item becomes a URI string"), Image->Type, EJson::String);
-				TestTrue(TEXT("the image item contains a generated URI"), Image->AsString().StartsWith(TEXT("urn:toolresult:")));
+				TestTrue(TEXT("the image item contains a generated URI"), GetImageSlotUri(Image).StartsWith(TEXT("urn:toolresult:")));
+			}
+		});
+
+		It(TEXT("pairs each image block with its slot through the block's _meta uri"), [this]
+		{
+			const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+			Properties->SetObjectField(TEXT("first"), MakeMediaStructSchema(TEXT("ToolsetImage")));
+			Properties->SetObjectField(TEXT("second"), MakeMediaStructSchema(TEXT("ToolsetImage")));
+			const TSharedRef<FJsonObject> PairSchema = MakeShared<FJsonObject>();
+			PairSchema->SetStringField(TEXT("type"), TEXT("object"));
+			PairSchema->SetObjectField(TEXT("properties"), Properties);
+			const TSharedRef<FJsonObject> Pair = MakeShared<FJsonObject>();
+			Pair->SetObjectField(TEXT("second"), MakeMediaJson(TEXT("image/png"), TEXT("AA==")));
+			Pair->SetObjectField(TEXT("first"), MakeMediaJson(TEXT("image/png"), OutputContractImageData));
+			const FModelContextProtocolToolResult Result = Transform(SerializeReturnValueObject(Pair), MakeReturnValueOutputSchema(PairSchema));
+			const TArray<TSharedPtr<FJsonObject>> ImageBlocks = ContentBlocksOfType(Result.JsonObject, TEXT("image"));
+			if (!TestEqual(TEXT("two image content blocks"), ImageBlocks.Num(), 2))
+			{
+				return;
+			}
+			for (const TPair<const TCHAR*, FString>& Slot : {TPair<const TCHAR*, FString>(TEXT("first"), OutputContractImageData), TPair<const TCHAR*, FString>(TEXT("second"), FString(TEXT("AA==")))})
+			{
+				const FString SlotUri = GetImageSlotUri(ResolvePointer(Result.JsonObject, FString::Printf(TEXT("/structuredContent/returnValue/%s"), Slot.Key)));
+				const TSharedPtr<FJsonObject>* Block = ImageBlocks.FindByPredicate([&SlotUri](const TSharedPtr<FJsonObject>& Candidate)
+				{
+					const TSharedPtr<FJsonObject>* Metadata = nullptr;
+					FString BlockUri;
+					return Candidate->TryGetObjectField(TEXT("_meta"), Metadata) && (*Metadata)->TryGetStringField(TEXT("uri"), BlockUri) && BlockUri == SlotUri;
+				});
+				if (TestTrue(FString::Printf(TEXT("an image block carries the %s slot URI"), Slot.Key), !SlotUri.IsEmpty() && Block != nullptr))
+				{
+					TestEqual(FString::Printf(TEXT("the %s slot's block holds its bytes"), Slot.Key), (*Block)->GetStringField(TEXT("data")), Slot.Value);
+				}
 			}
 		});
 
@@ -1657,7 +1721,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 
 	Describe(TEXT("with a top-level FToolsetImage return type"), [this]
 	{
-		It(TEXT("extracts the bytes into an ImageContent block and replaces returnValue with a URI"), [this]
+		It(TEXT("extracts the bytes into an ImageContent block and gives returnValue a URI"), [this]
 		{
 			TSharedRef<FJsonObject> OutputSchema = MakeReturnValueOutputSchema(MakeMediaStructSchema(TEXT("ToolsetImage")));
 			const FString JsonString = SerializeReturnValueObject(MakeMediaJson(TEXT("image/png"), TEXT("YWJjMTIz")));
@@ -1678,9 +1742,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			TSharedPtr<FJsonValue> ReturnValue = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue"));
 			if (TestTrue(TEXT("returnValue present in structuredContent"), ReturnValue.IsValid()))
 			{
-				FString Uri;
-				const bool bIsString = ReturnValue->TryGetString(Uri);
-				TestTrue(TEXT("returnValue is a URI string"), bIsString);
+				const FString Uri = GetImageSlotUri(ReturnValue);
 				TestTrue(TEXT("URI starts with urn:toolresult:<Tool>"), Uri.StartsWith(TEXT("urn:toolresult:CaptureViewport:")));
 				TestTrue(TEXT("URI ends with the JSON Pointer slot path"), Uri.EndsWith(TEXT(":/returnValue")));
 			}
@@ -1720,9 +1782,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			TSharedPtr<FJsonValue> Thumbnail = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/Thumbnail"));
 			if (TestTrue(TEXT("Thumbnail slot present"), Thumbnail.IsValid()))
 			{
-				FString Uri;
-				const bool bIsString = Thumbnail->TryGetString(Uri);
-				TestTrue(TEXT("Thumbnail is URI string"), bIsString);
+				const FString Uri = GetImageSlotUri(Thumbnail);
 				TestTrue(TEXT("URI ends with the JSON Pointer nested path"), Uri.EndsWith(TEXT(":/returnValue/Thumbnail")));
 			}
 		});
@@ -1760,9 +1820,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			TSharedPtr<FJsonValue> Slot = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/Container/Image"));
 			if (TestTrue(TEXT("deep slot present"), Slot.IsValid()))
 			{
-				FString Uri;
-				Slot->TryGetString(Uri);
-				TestTrue(TEXT("URI ends with the JSON Pointer deep path"), Uri.EndsWith(TEXT(":/returnValue/Container/Image")));
+				TestTrue(TEXT("URI ends with the JSON Pointer deep path"), GetImageSlotUri(Slot).EndsWith(TEXT(":/returnValue/Container/Image")));
 			}
 		});
 	});
@@ -1796,11 +1854,8 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 
 			TSharedPtr<FJsonValue> Slot0 = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/0"));
 			TSharedPtr<FJsonValue> Slot1 = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/1"));
-			FString Uri0, Uri1;
-			if (TestTrue(TEXT("slot 0 present"), Slot0.IsValid())) Slot0->TryGetString(Uri0);
-			if (TestTrue(TEXT("slot 1 present"), Slot1.IsValid())) Slot1->TryGetString(Uri1);
-			TestTrue(TEXT("slot 0 URI uses JSON Pointer index"), Uri0.EndsWith(TEXT(":/returnValue/0")));
-			TestTrue(TEXT("slot 1 URI uses JSON Pointer index"), Uri1.EndsWith(TEXT(":/returnValue/1")));
+			TestTrue(TEXT("slot 0 URI uses JSON Pointer index"), GetImageSlotUri(Slot0).EndsWith(TEXT(":/returnValue/0")));
+			TestTrue(TEXT("slot 1 URI uses JSON Pointer index"), GetImageSlotUri(Slot1).EndsWith(TEXT(":/returnValue/1")));
 		});
 	});
 
@@ -1868,9 +1923,10 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 
 			TSharedPtr<FJsonValue> SlotA = ResolvePointer(ResultA.JsonObject, TEXT("/structuredContent/returnValue"));
 			TSharedPtr<FJsonValue> SlotB = ResolvePointer(ResultB.JsonObject, TEXT("/structuredContent/returnValue"));
-			FString UriA, UriB;
-			if (SlotA.IsValid()) SlotA->TryGetString(UriA);
-			if (SlotB.IsValid()) SlotB->TryGetString(UriB);
+			const FString UriA = GetImageSlotUri(SlotA);
+			const FString UriB = GetImageSlotUri(SlotB);
+			TestTrue(TEXT("first call produces a URI"), UriA.StartsWith(TEXT("urn:toolresult:")));
+			TestTrue(TEXT("second call produces a URI"), UriB.StartsWith(TEXT("urn:toolresult:")));
 			TestNotEqual(TEXT("URIs differ between calls"), UriA, UriB);
 		});
 	});
@@ -1935,9 +1991,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			TSharedPtr<FJsonValue> PngSlot = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/Png"));
 			if (TestTrue(TEXT("Png slot present"), PngSlot.IsValid()))
 			{
-				FString Uri;
-				TestTrue(TEXT("Png is URI string"), PngSlot->TryGetString(Uri));
-				TestTrue(TEXT("Png URI ends with the JSON Pointer path"), Uri.EndsWith(TEXT(":/returnValue/Png")));
+				TestTrue(TEXT("Png URI ends with the JSON Pointer path"), GetImageSlotUri(PngSlot).EndsWith(TEXT(":/returnValue/Png")));
 			}
 
 			TSharedPtr<FJsonValue> JpegSlot = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/Jpeg"));

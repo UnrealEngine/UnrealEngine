@@ -105,8 +105,17 @@ namespace UE::ModelContextProtocol::Private
 		}
 		if (IsImageLeaf(SchemaNode))
 		{
-			SchemaNode->Values.Reset();
-			SchemaNode->SetArrayField(TEXT("type"), {MakeShared<FJsonValueString>(TEXT("string")), MakeShared<FJsonValueString>(TEXT("null"))});
+			SchemaNode->RemoveField(TEXT("default"));
+			const TSharedPtr<FJsonObject>* ImageProperties = nullptr;
+			const TSharedPtr<FJsonObject> Properties = SchemaNode->TryGetObjectField(TEXT("properties"), ImageProperties) && ImageProperties->IsValid() ? *ImageProperties : MakeShared<FJsonObject>();
+			Properties->RemoveField(TEXT("data"));
+			const TSharedRef<FJsonObject> UriSchema = MakeShared<FJsonObject>();
+			UriSchema->SetStringField(TEXT("type"), TEXT("string"));
+			UriSchema->SetStringField(TEXT("description"), TEXT("Opaque per-call identifier of this image. Its data is in an image content block of the same result."));
+			Properties->SetObjectField(TEXT("uri"), UriSchema);
+			SchemaNode->SetObjectField(TEXT("properties"), Properties);
+			SchemaNode->SetArrayField(TEXT("required"), {MakeShared<FJsonValueString>(TEXT("uri"))});
+			SchemaNode->SetArrayField(TEXT("type"), {MakeShared<FJsonValueString>(TEXT("object")), MakeShared<FJsonValueString>(TEXT("null"))});
 			return;
 		}
 
@@ -176,8 +185,8 @@ namespace UE::ModelContextProtocol::Private
 		return McpOutputSchema;
 	}
 
-	// Reads `{mimeType, data}` from `Media`, appends an MCP `ImageContent` block to `OutContentBlocks`, and returns the URI that should replace the slot. `Guid` is an opaque per-call correlation id (disambiguates URIs across repeated invocations of the same tool; not a resolvable URL).
-	TValueOrError<FString, FWalkError> ExtractImageSlot(const TSharedPtr<FJsonObject>& Media, const FString& Pointer, const FString& ToolName, const FString& Guid, TArray<TSharedRef<FJsonObject>>& OutContentBlocks)
+	// The GUID keeps slot URIs distinct when the same tool runs more than once. The image block repeats the URI in `_meta`, so clients can pair each block with its slot.
+	TValueOrError<void, FWalkError> ExtractImageSlot(const TSharedPtr<FJsonObject>& Media, const FString& Pointer, const FString& ToolName, const FString& Guid, TArray<TSharedRef<FJsonObject>>& OutContentBlocks)
 	{
 		FString MimeType;
 		FString Base64Data;
@@ -188,10 +197,16 @@ namespace UE::ModelContextProtocol::Private
 			return MakeError(FWalkError{Pointer, TEXT("media slot 'mimeType' or 'data' is empty")});
 		}
 		if (!IsCanonicalBase64(Base64Data)) { return MakeError(FWalkError{Pointer, TEXT("media slot 'data' is not canonical Base64")}); }
-		OutContentBlocks.Add(UE::ModelContextProtocol::MakeImageContentObject(MimeType, FString(Base64Data)));
 		const FString Uri = FString::Printf(TEXT("urn:toolresult:%s:%s:%s"), *ToolName, *Guid, *Pointer);
+		const TSharedRef<FJsonObject> ImageBlock = UE::ModelContextProtocol::MakeImageContentObject(MimeType, FString(Base64Data));
+		const TSharedRef<FJsonObject> ImageBlockMetadata = MakeShared<FJsonObject>();
+		ImageBlockMetadata->SetStringField(TEXT("uri"), Uri);
+		ImageBlock->SetObjectField(TEXT("_meta"), ImageBlockMetadata);
+		OutContentBlocks.Add(ImageBlock);
 		UE_LOGF(LogModelContextProtocol, Verbose, "Extracted image media (tool='%ls', pointer='%ls', uri='%ls', mimeType='%ls', bytes=%d)", *EscapeControlCharactersForLog(ToolName), *EscapeControlCharactersForLog(Pointer), *EscapeControlCharactersForLog(Uri), *EscapeControlCharactersForLog(MimeType), Base64Data.Len());
-		return MakeValue(Uri);
+		Media->RemoveField(TEXT("data"));
+		Media->SetStringField(TEXT("uri"), Uri);
+		return MakeValue();
 	}
 
 	bool SchemaHasMediaSlots(const TSharedPtr<FJsonObject>& Schema)
@@ -259,9 +274,8 @@ namespace UE::ModelContextProtocol::Private
 					}
 					const TSharedPtr<FJsonObject>* Media = nullptr;
 					if (!(*Frame.Node)->TryGetObject(Media) || !Media || !Media->IsValid()) { return MakeError(FWalkError{CurrentPointer, TEXT("expected object at media slot")}); }
-					TValueOrError<FString, FWalkError> SlotResult = ExtractImageSlot(*Media, CurrentPointer, ToolName, Guid, OutContentBlocks);
+					TValueOrError<void, FWalkError> SlotResult = ExtractImageSlot(*Media, CurrentPointer, ToolName, Guid, OutContentBlocks);
 					if (SlotResult.HasError()) { return MakeError(SlotResult.StealError()); }
-					*Frame.Node = MakeShared<FJsonValueString>(SlotResult.StealValue());
 					Frames.Pop();
 					continue;
 				}
