@@ -54,7 +54,8 @@ bool FLoadingTests_ReplaceExport_FoundInMemoryDuringConstruction::RunTest(const 
 	}
 
 	UAsyncLoadingTests_Shared* Subobject = Cast<UAsyncLoadingTests_Shared>(Object1->HardReference);
-	if (!TestTrue(TEXT("The subobject should have been loaded"), Subobject && Subobject->HasAnyFlags(RF_LoadCompleted)))
+	if (!TestNotNull(TEXT("The subobject should have been loaded"), Subobject) ||
+		!TestTrue(TEXT("The subobject should have been fully loaded"), Subobject->HasAnyFlags(RF_LoadCompleted)))
 	{
 		return false;
 	}
