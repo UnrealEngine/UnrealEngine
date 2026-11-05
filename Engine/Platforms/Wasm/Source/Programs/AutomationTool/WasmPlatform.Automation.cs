@@ -63,6 +63,11 @@ public class WasmPlatform : Platform
 			ProjParams.ForceCompressed = true;
 			Logger.LogInformation("Wasm: -ForceCompressed: containers staged compressed");
 		}
+		if (ProjParams.RawProjectPath != null && !bWarnedHtml5Settings)
+		{
+			bWarnedHtml5Settings = true;
+			WarnHtml5Settings(ProjParams.RawProjectPath.Directory);
+		}
 		if (ProjParams.ForceCompressed || ProjParams.RawProjectPath == null)
 		{
 			return;
@@ -76,6 +81,30 @@ public class WasmPlatform : Platform
 		{
 			ProjParams.ForceUncompressed = true;
 			Logger.LogInformation("Wasm: containers staged uncompressed (bCompressContainers=False; the default is Oodle)");
+		}
+	}
+
+	static bool bWarnedHtml5Settings = false;
+
+	/// <summary>Settings left from the HTML5 platform are not read (no config remap): warn, naming each one and the section that replaces it</summary>
+	static void WarnHtml5Settings(DirectoryReference ProjectDir)
+	{
+		const string WasmSection = "[/Script/WasmTargetPlatform.WasmTargetSettings]";
+		DirectoryReference[] Html5Dirs = { DirectoryReference.Combine(ProjectDir, "Config", "HTML5"), DirectoryReference.Combine(ProjectDir, "Platforms", "HTML5", "Config") };
+		foreach (DirectoryReference Dir in Html5Dirs.Where(x => DirectoryReference.Exists(x)))
+		{
+			Logger.LogWarning("Wasm: {Dir} is no longer read (HTML5 is now Wasm): move its settings to Platforms/Wasm/Config/Wasm*.ini, the web settings to {Section}", Dir.MakeRelativeTo(ProjectDir), WasmSection);
+		}
+		DirectoryReference[] ConfigDirs = { DirectoryReference.Combine(ProjectDir, "Config"), DirectoryReference.Combine(ProjectDir, "Platforms", "HTML5", "Config"), DirectoryReference.Combine(ProjectDir, "Platforms", "Wasm", "Config") };
+		foreach (FileReference Ini in ConfigDirs.Where(x => DirectoryReference.Exists(x)).SelectMany(x => DirectoryReference.EnumerateFiles(x, "*.ini", SearchOption.AllDirectories)))
+		{
+			// [/Script/HTML5TargetPlatform.HTML5TargetSettings], or UE4's [/Script/HTML5PlatformEditor.HTML5TargetSettings]
+			string Html5Section = File.ReadLines(Ini.FullName).Select(x => x.Trim())
+				.FirstOrDefault(x => x.StartsWith("[/Script/", StringComparison.OrdinalIgnoreCase) && x.EndsWith(".HTML5TargetSettings]", StringComparison.OrdinalIgnoreCase));
+			if (Html5Section != null)
+			{
+				Logger.LogWarning("Wasm: {Ini} has {OldSection}, which is no longer read (its settings, such as bTargetDesktopTier, keep their defaults): move its keys to {Section}", Ini.MakeRelativeTo(ProjectDir), Html5Section, WasmSection);
+			}
 		}
 	}
 
