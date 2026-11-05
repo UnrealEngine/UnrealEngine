@@ -59,6 +59,9 @@ public:
 	/** Move every wrapper still using a replaced type onto its new type */
 	void RetypeWrappedObjectInstances(PyTypeObject* InOldType, PyTypeObject* InNewType);
 
+	/** Purge any Python references to the objects (and their inner objects) of every wrapper using exactly the given type (eg, because its class is being deleted) */
+	void PurgeWrappedObjectInstancesOfType(PyTypeObject* InType);
+
 	/** Purge any Python references to the given UObject instance */
 	void PurgeUnrealObjectReferences(const UObject* InObject, const bool bIncludeInnerObjects);
 

@@ -64,6 +64,33 @@ void FPyReferenceCollector::RetypeWrappedObjectInstances(PyTypeObject* InOldType
 	}
 }
 
+void FPyReferenceCollector::PurgeWrappedObjectInstancesOfType(PyTypeObject* InType)
+{
+	TArray<const UObject*> ObjectsToPurge;
+	{
+		FPyScopedGIL GIL;
+
+		check(PyType_IsSubtype(InType, &PyWrapperObjectType));
+
+		for (FPyWrapperBase* PythonWrappedInstance : PythonWrappedInstances)
+		{
+			// Only an exact match, as a type regenerated in place (eg, a reparented child Blueprint) can still have a stale Python base
+			if (Py_TYPE(PythonWrappedInstance) == InType)
+			{
+				if (const UObject* ObjectInstance = static_cast<FPyWrapperObject*>(PythonWrappedInstance)->ObjectInstance)
+				{
+					ObjectsToPurge.Add(ObjectInstance);
+				}
+			}
+		}
+	}
+
+	if (ObjectsToPurge.Num() > 0)
+	{
+		PurgeUnrealObjectReferences(ObjectsToPurge, /*bIncludeInnerObjects*/true);
+	}
+}
+
 void FPyReferenceCollector::AddReferencedObjects(FReferenceCollector& InCollector)
 {
 	if (!PythonWrappedInstances.IsEmpty())
@@ -72,11 +99,19 @@ void FPyReferenceCollector::AddReferencedObjects(FReferenceCollector& InCollecto
 		for (FPyWrapperBase* PythonWrappedInstance : PythonWrappedInstances)
 		{
 			FPyWrapperBaseMetaData* PythonWrappedInstanceMetaData = FPyWrapperBaseMetaData::GetMetaData(PythonWrappedInstance);
-			if (!PythonWrappedInstanceMetaData && PyType_IsSubtype(Py_TYPE(PythonWrappedInstance), &PyWrapperStructType))
+			if (!PythonWrappedInstanceMetaData)
 			{
-				// A generated struct type loses its meta-data when its struct is deleted or stops compiling, but values of that type
-				// can outlive it and still point at the struct, so report them through the base struct type's meta-data instead
-				PythonWrappedInstanceMetaData = FPyWrapperBaseMetaData::GetMetaData(&PyWrapperStructType);
+				// A generated type loses its meta-data when its asset is deleted or stops compiling, but instances of that type can outlive it
+				// and still point at their object or struct, so report them through the base type's meta-data instead (otherwise GC would free
+				// the object from under the wrapper, leaving it dangling)
+				if (PyType_IsSubtype(Py_TYPE(PythonWrappedInstance), &PyWrapperObjectType))
+				{
+					PythonWrappedInstanceMetaData = FPyWrapperBaseMetaData::GetMetaData(&PyWrapperObjectType);
+				}
+				else if (PyType_IsSubtype(Py_TYPE(PythonWrappedInstance), &PyWrapperStructType))
+				{
+					PythonWrappedInstanceMetaData = FPyWrapperBaseMetaData::GetMetaData(&PyWrapperStructType);
+				}
 			}
 			if (PythonWrappedInstanceMetaData)
 			{
