@@ -88,18 +88,18 @@ namespace Chaos
 		// the same inputs give the same values, and the candidate set, the visit order and the culling tests are unchanged.
 		int32 ChaosGenericMidPhaseBoundsCache = 0;
 		FAutoConsoleVariableRef CVarChaosGenericMidPhaseBoundsCache(TEXT("p.Chaos.Collision.GenericMidPhase.BoundsCache"), ChaosGenericMidPhaseBoundsCache,
-			TEXT("Bit mask: 1 = cache each leaf shape's world transform and bounds per Generic midphase update, 2 = cache each BVH node's transformed bounds per BVH-BVH visit. 0 = off (engine default). Exact: identical contacts."));
+			TEXT("Bit mask: 1 = cache each leaf shape's world transform and bounds per Generic midphase update, 2 = cache each BVH node's transformed bounds per BVH-BVH visit. 0 = off (engine default). Exact: identical contacts. Trades a little per-update storage for fewer transform and bounds computations; it pays off for bodies with many shapes or BVH geometry."));
 
 		// A motion-aware cull distance. The engine
 		// scales the cull distance by the larger dynamic body's extent (CullDistanceScale = extent / CullDistanceReferenceSize, at least 1),
-		// at rest as well as tumbling, as a proxy for the angular approach it cannot see; the project's census found 43-48 % of the collapse's
-		// manifold points beyond what the pair's motion could close in a step. With this on the scale is dropped and the velocity expansion
+		// at rest as well as tumbling, as a proxy for the angular approach it cannot see; in a many-body test scene a large share of the
+		// manifold points lay beyond what the pair's motion could close in one step. With this on the scale is dropped and the velocity expansion
 		// covers the angular approach: a surface point at distance R from a body's origin moves at most |W| R per unit time, so the surfaces
 		// of the pair close by at most (|V0 - V1| + |W0| R0 + |W1| R1) Dt this step; that, times the velocity bounds multiplier and capped by
 		// MotionCullMaxCm, is added to the base cull distance. Behaviour-changing: fewer speculative contacts, a different scenario hash.
 		int32 ChaosCollisionMotionCull = 0;
 		FAutoConsoleVariableRef CVarChaosCollisionMotionCull(TEXT("p.Chaos.Collision.MotionCull"), ChaosCollisionMotionCull,
-			TEXT("1 = the cull distance is the base distance plus the pair's linear and angular approach this step (times the velocity bounds multiplier, capped by p.Chaos.Collision.MotionCullMaxCm) instead of the base distance scaled by body size; 0 = off (engine default)."));
+			TEXT("1 = the cull distance is the base distance plus the pair's linear and angular approach this step (times the velocity bounds multiplier, capped by p.Chaos.Collision.MotionCullMaxCm) instead of the base distance scaled by body size; 0 = off (engine default). Trades a different contact set (and so different results) for fewer speculative contacts and less solver work; validate your scenes before turning it on."));
 		// The bounds-test memo of the Generic midphase. A full traversal records
 		// the margin of every bounds test it runs; while no point of either particle can have moved by that margin since (a bound
 		// from the change of P and Q, the bounds radii and the origin distance) and the cull distance has not grown by it, every
@@ -107,7 +107,7 @@ namespace Chaos
 		// Exact. 0 = off (default).
 		int32 ChaosGenericMidPhaseMemo = 0;
 		FAutoConsoleVariableRef CVarChaosGenericMidPhaseMemo(TEXT("p.Chaos.Collision.GenericMidPhase.Memo"), ChaosGenericMidPhaseMemo,
-			TEXT("1 = a Generic midphase whose bounds tests cannot have changed verdict since its last full traversal reuses that traversal's constraints (same order; exact); 0 = off (default)."));
+			TEXT("1 = a Generic midphase whose bounds tests cannot have changed verdict since its last full traversal reuses that traversal's constraints (same order; exact); 0 = off (default). Trades memory for each midphase's recorded margins and a check per update for skipped traversals of bodies that barely move."));
 		int32 ChaosGenericMidPhaseMemoVerify = 0;
 		FAutoConsoleVariableRef CVarChaosGenericMidPhaseMemoVerify(TEXT("p.Chaos.Collision.GenericMidPhase.MemoVerify"), ChaosGenericMidPhaseMemoVerify,
 			TEXT("Diagnostic: 1 = run the full traversal too when the memo would be used, compare (pointers and order) and use the traversal; mismatches are counted and logged."));
