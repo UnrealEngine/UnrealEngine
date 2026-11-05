@@ -8,6 +8,7 @@
 #include "AssetVisibilityFilter.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
 #include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "Containers/Array.h"
@@ -77,6 +78,9 @@ public:
 	TSharedRef<const FAssetVisibilityFilter> GetVisibilityFilter();
 
 private:
+	friend class FSemanticSearchCacheOwnershipTest;
+	friend class FSemanticSearchEmptyBatchHttpTest;
+
 	void UpdateEnabledState();
 	void RegisterCommands();
 	void UnregisterCommands();
@@ -101,6 +105,8 @@ private:
 	/** Discard the vector index and BM25 state, respecting the target's shipped-codebook policy.
 	 *  Other targets reset to Flat and persist that preference. */
 	void RebuildVectorIndexForProvider(int32 NewDimension);
+
+	void FilterIndexableAssets(TArray<FAssetData>& Assets, TArray<FSearchCacheSessionPtr>& Sessions) const;
 
 	/** Transfer filtered saved assets to a worker for bounded DDC batch submission. */
 	void IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss, TArray<FSearchCacheSessionPtr> Sessions);
@@ -132,7 +138,11 @@ private:
 	static FString GetSavedIndexPath();
 
 	TArray<FSearchCacheSessionPtr> CaptureProjectSessions() const;
+	/** Check registered destinations before preprocessing; pending mounts are ordered ahead of resulting adds. */
+	bool CanIndexAsset(FStringView Path, TConstArrayView<FSearchCacheSessionPtr> Sessions) const;
 	mutable FCriticalSection ProjectCacheLock;
+	/** Null for an unrestricted single-file cache; otherwise mirrors the base roots sent to the index. */
+	FSearchCacheSessionPtr BaseCache;
 	TArray<FSearchCacheSessionPtr> ProjectCaches;
 	TSharedPtr<IEmbeddingProvider> RegisteredEmbeddingProvider;
 

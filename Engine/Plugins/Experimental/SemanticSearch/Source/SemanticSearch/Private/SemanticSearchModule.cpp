@@ -716,7 +716,6 @@ void FSemanticSearchModule::SubmitPreparedIndexing()
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_SubmitIndexingBatch);
-	ApplyHttpOverrides();
 	IndexAssetsBatch(MoveTemp(Request.Assets), Request.bBuildOnMiss, MoveTemp(Request.ProjectSessions));
 	ClearIndexingPending();
 	ReleaseIndexingRequest();
@@ -885,6 +884,7 @@ void FSemanticSearchModule::Initialize()
 	const int32 ProviderDimension = RegisteredEmbeddingProvider->GetEmbeddingDimension();
 	// Resolve the target policy before looking at saved preferences or cached vectors.
 	TSharedPtr<IVectorIndex> InitialIndex;
+	FSearchCacheSessionPtr NewBaseCache;
 	if (ShouldUseShippedCodebook())
 	{
 		const FString CodebookPath = FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType::PQ);
@@ -920,6 +920,8 @@ void FSemanticSearchModule::Initialize()
 			}
 			BaseRoots = UniqueRoots.Array();
 		}
+		NewBaseCache = MakeShared<FSearchCacheSession, ESPMode::ThreadSafe>();
+		NewBaseCache->AddRoots(BaseRoots);
 		Index.OpenProjectCaches(IndexPath, MoveTemp(BaseRoots));
 	}
 	else if (Index.LoadFromFile(IndexPath, InitialIndex.Get()))
@@ -946,6 +948,7 @@ void FSemanticSearchModule::Initialize()
 
 	{
 		FScopeLock Scope(&ProjectCacheLock);
+		BaseCache = MoveTemp(NewBaseCache);
 		for (FSearchCacheSessionPtr& Session : ProjectCaches)
 		{
 			FSearchCacheSessionPtr NewSession = MakeShared<FSearchCacheSession, ESPMode::ThreadSafe>();
@@ -1135,6 +1138,18 @@ TArray<FSearchCacheSessionPtr> FSemanticSearchModule::CaptureProjectSessions() c
 	return ProjectCaches;
 }
 
+bool FSemanticSearchModule::CanIndexAsset(FStringView Path, TConstArrayView<FSearchCacheSessionPtr> Sessions) const
+{
+	// MountProjectCache publishes roots and queues the mount while holding this lock.
+	// Accepting those roots afterward ensures that a synchronous DDC hit cannot overtake the mount.
+	FScopeLock Scope(&ProjectCacheLock);
+	if (const FSearchCacheSessionPtr Session = FindProjectSession(Path, Sessions))
+	{
+		return Session->bActive.load(std::memory_order_acquire) && !Session->bMountFailed.load(std::memory_order_acquire);
+	}
+	return !BaseCache || BaseCache->Owns(Path);
+}
+
 void FSemanticSearchModule::MountProjectCache(const FString& CacheFilePath, TConstArrayView<FString> PackageRoots)
 {
 	check(IsInGameThread());
@@ -1240,11 +1255,14 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 		return;
 	}
 
-	if (!FAssetProcessorManager::Get().GetProcessorForAsset(AssetData) || !IsAssetVisible(AssetData))
+	const TArray<FSearchCacheSessionPtr> Sessions = CaptureProjectSessions();
+	const FString PackageName = AssetData.PackageName.ToString();
+	if (!CanIndexAsset(PackageName, Sessions)
+		|| !FAssetProcessorManager::Get().GetProcessorForAsset(AssetData) || !IsAssetVisible(AssetData))
 	{
 		return;
 	}
-	const FSearchCacheSessionPtr Session = FindProjectSession(AssetData.PackageName.ToString(), CaptureProjectSessions());
+	const FSearchCacheSessionPtr Session = FindProjectSession(PackageName, Sessions);
 	const FIoHash PackageHash = GetPackageSavedHash(AssetData.PackageName);
 	OnIndexingStarted();
 
@@ -1608,7 +1626,6 @@ void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 		ClearIndexingPending();
 		return;
 	}
-	ApplyHttpOverrides();
 	IndexAssetsBatch(MoveTemp(Filtered), /*bBuildOnMiss=*/true, CaptureProjectSessions());
 }
 
@@ -2258,9 +2275,23 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 	StartIndexingPreparation(EIndexingMode::All, bBuildOnMiss, !bForceBuild);
 }
 
+void FSemanticSearchModule::FilterIndexableAssets(TArray<FAssetData>& Assets, TArray<FSearchCacheSessionPtr>& Sessions) const
+{
+	// Keep captured sessions first so prepared assets cannot migrate from a closed project to its replacement.
+	for (const FSearchCacheSessionPtr& Session : CaptureProjectSessions())
+	{
+		Sessions.AddUnique(Session);
+	}
+	Assets.RemoveAll([this, &Sessions](const FAssetData& Asset)
+	{
+		return !CanIndexAsset(Asset.PackageName.ToString(), Sessions);
+	});
+}
+
 void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss, TArray<FSearchCacheSessionPtr> Sessions)
 {
 	check(IsInGameThread());
+	FilterIndexableAssets(AssetsToIndex, Sessions);
 	const FAssetIndexingContext Context = FAssetProcessorManager::Get().CaptureIndexingContext();
 	if (AssetsToIndex.IsEmpty() || !Context.EmbeddingProvider)
 	{
@@ -2271,6 +2302,7 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex,
 
 	const uint32 CurIndexId = FHybridSearchIndex::Get().GetIndexId();
 	const uint32 CurEpoch = IndexingEpoch;
+	ApplyHttpOverrides();
 	OnBatchIndexingStarted(AssetsToIndex.Num());
 
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
