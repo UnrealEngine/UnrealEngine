@@ -105,6 +105,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextEditorTest_GraphAddTrait, "An
 
 bool FAnimationAnimNextEditorTest_GraphAddTrait::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{
@@ -225,6 +227,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextEditorTest_GraphTraitOperatio
 
 bool FAnimationAnimNextEditorTest_GraphTraitOperations::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{
@@ -408,6 +412,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_GraphExecute, "An
 
 bool FAnimationAnimNextRuntimeTest_GraphExecute::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{
@@ -523,6 +529,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_GraphExecuteLaten
 
 bool FAnimationAnimNextRuntimeTest_GraphExecuteLatent::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{
@@ -671,6 +679,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_Variables, "Anima
 
 bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{

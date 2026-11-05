@@ -980,6 +980,16 @@ bool UUAFAnimGraph_EditorData::CanAddNewEntry(TSubclassOf<UUAFRigVMAssetEntry> I
 
 UAnimNextAnimationGraphEntry* UAnimNextAnimationGraphLibrary::AddAnimationGraph(UUAFAnimGraph* InAsset, FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	// Only scripting calls this entry point.
+	// Internal callers use UUAFAnimGraph_EditorData::AddAnimationGraph directly.
+	if (UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread())
+	{
+		UE_LOGF(LogAnimation, Warning,
+			"Adding animation graphs is disabled (a.UAF.AnimGraph.HideTraitNodes). Use the UAF node API instead. Graph '%ls' was not added.",
+			*InName.ToString());
+		return nullptr;
+	}
+
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFAnimGraph_EditorData>(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 

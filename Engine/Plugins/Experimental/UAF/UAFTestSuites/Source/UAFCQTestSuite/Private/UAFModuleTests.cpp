@@ -40,6 +40,7 @@
 #include "Module/UAFSystemAssetData.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "UObject/SavePackage.h"
+#include "UncookedOnlyUtils.h"
 
 TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 {
@@ -61,8 +62,13 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 	const FString GetVariableNodeName = "VariableNode";
 	const FString SetVariableNodeName = "VariableNode_1";
 
+	// These tests create trait-based content.
+	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
+	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
+
 	BEFORE_EACH()
 	{
+		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
 	}
@@ -74,6 +80,7 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 			ObjectTools::DeleteSingleObject(AnimNextModule);
 			AnimNextModule = nullptr;
 		}
+		AllowTraitNodes.Reset();
 	}
 		
 	// QMetry Test Case:  UE-TC-18778

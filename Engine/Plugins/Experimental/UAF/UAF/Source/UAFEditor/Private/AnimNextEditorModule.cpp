@@ -1142,6 +1142,15 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				continue;
 			}
 
+			// Run Graph and Run Asset run trait-based graphs, which the CVar hides in favor of the UAF node API.
+			// Run Asset is hidden from the menu only, because the schema check would also block upgrading Run Graph nodes to Run Asset.
+			static const FLazyName RunAssetStructName(TEXT("RigUnit_UAFRunAsset"));
+			if (UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread()
+				&& (UE::UAF::UncookedOnly::IsRunGraphStruct(Struct) || Struct->GetFName() == RunAssetStructName))
+			{
+				continue;
+			}
+
 			if (const FRigVMTemplate* Template = Function.GetTemplate())
 			{
 				if (Template->NumPermutations() > 1)

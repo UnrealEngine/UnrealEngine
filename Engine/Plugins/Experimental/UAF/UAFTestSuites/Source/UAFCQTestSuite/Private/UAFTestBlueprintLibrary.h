@@ -11,6 +11,7 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "Templates/NonNullPointer.h"
 #include "UAFCompilationScope.h"
+#include "UncookedOnlyUtils.h"
 #include "Component/AnimNextComponent.h"
 #include "Factories/Factory.h"
 #include "Module/AnimNextModule_EditorData.h"
@@ -25,6 +26,21 @@ class UUAFTestBlueprintLibrary : public UBlueprintFunctionLibrary
 	
 public:
 		
+	// Overrides a.UAF.AnimGraph.HideTraitNodes and returns the tag to pass to PopHideTraitNodesOverride.
+	// Python tests pop the override when done, which restores the previous value and priority.
+	UFUNCTION(BlueprintCallable, Category = "UAF|Test")
+	static FName PushHideTraitNodesOverride(bool bInHideTraitNodes)
+	{
+		return UE::UAF::UncookedOnly::PushHideTraitNodesOverride(bInHideTraitNodes);
+	}
+
+	// Removes an override that PushHideTraitNodesOverride returned.
+	UFUNCTION(BlueprintCallable, Category = "UAF|Test")
+	static void PopHideTraitNodesOverride(FName InOverrideTag)
+	{
+		UE::UAF::UncookedOnly::PopHideTraitNodesOverride(InOverrideTag);
+	}
+
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
 	static void RecompileVM(UUAFRigVMAsset* InAsset) 
 	{	

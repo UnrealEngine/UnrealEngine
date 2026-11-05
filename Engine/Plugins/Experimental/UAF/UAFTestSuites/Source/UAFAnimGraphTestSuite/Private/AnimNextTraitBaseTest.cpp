@@ -26,6 +26,7 @@
 #include "TraitCore/NodeTemplateRegistry.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextAnimationGraphFactory.h"
+#include "UncookedOnlyUtils.h"
 
 //****************************************************************************
 // AnimNext Runtime TraitBase Tests
@@ -520,6 +521,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_NodeLifetime, "An
 
 bool FAnimationAnimNextRuntimeTest_NodeLifetime::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitA_Base)
@@ -724,6 +727,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitStackBinding
 
 bool FAnimationAnimNextRuntimeTest_TraitStackBinding::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{
@@ -1142,6 +1147,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitSerializatio
 
 bool FAnimationAnimNextRuntimeTest_TraitSerialization::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{
