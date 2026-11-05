@@ -3137,7 +3137,8 @@ namespace WGSL
 	 * RunTint in process: the executable's `<in> --format wgsl --allow-non-uniform-derivatives true [--allow-non-uniform-subgroups
 	 * true] --disable-ir-validation-asserts true --short-internal-names true -o <out>` (the library has every option, so no --help
 	 * probe), with the same time limit, and its result classified as RunTint classifies a launch. False when the library could not
-	 * make the call.
+	 * make the call. It also skips the writer's re-validation of the reader's already validated IR (UETINT_FLAG_SKIP_REDUNDANT_IR_VALIDATION,
+	 * about a tenth of the translate time), which the executable does not offer; the output is the same.
 	 */
 	bool RunTintInProcess(const FTintLibrary& Library, const FShaderCompilerInput& Input, const TArray<uint32>& Spirv, FString& OutWgsl,
 		FShaderCompilerOutput& Output, bool& bOutOk)
@@ -3147,7 +3148,7 @@ namespace WGSL
 		UETintOptions Options = {};
 		Options.struct_size = sizeof(Options);
 		Options.flags = UETINT_FLAG_ALLOW_NON_UNIFORM_DERIVATIVES | UETINT_FLAG_DISABLE_IR_VALIDATION_ASSERTS | UETINT_FLAG_SHORT_INTERNAL_NAMES
-			| (bSM5 ? UETINT_FLAG_ALLOW_NON_UNIFORM_SUBGROUPS : 0u);
+			| UETINT_FLAG_SKIP_REDUNDANT_IR_VALIDATION | (bSM5 ? UETINT_FLAG_ALLOW_NON_UNIFORM_SUBGROUPS : 0u);
 		Options.deadline_ms = TintDeadlineMs(Timeout);
 		UETintResult Result = {};
 		if (!RunOnTintThread([&]() { Library.SpirvToWgsl(Spirv.GetData(), size_t(Spirv.Num()), &Options, &Result); }))
