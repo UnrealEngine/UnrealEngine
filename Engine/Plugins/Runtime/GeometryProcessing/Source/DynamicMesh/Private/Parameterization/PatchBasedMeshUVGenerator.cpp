@@ -3,7 +3,6 @@
 #include "Parameterization/PatchBasedMeshUVGenerator.h"
 
 #include "DynamicMesh/MeshNormals.h"
-#include "DynamicSubmesh3.h"
 #include "Sampling/NormalHistogram.h"
 
 #include "Polygroups/PolygroupsGenerator.h"
@@ -13,6 +12,7 @@
 #include "Parameterization/MeshDijkstra.h"
 
 #include "Async/ParallelFor.h"
+#include "Templates/UniquePtr.h"
 
 using namespace UE::Geometry;
 
@@ -187,10 +187,33 @@ struct FUVAreaMetrics
 };
 
 
-static FUVAreaMetrics Compute_UV_Area_Metrics(const FDynamicMesh3* Mesh, const TArray<int32>& Triangles, int32 NormalSmoothingRounds, double NormalSmoothingAlpha)
+// Per-task scratch for building metric submeshes
+struct FAreaMetricsScratch
 {
-	FDynamicSubmesh3 SubmeshCalc(Mesh, Triangles, (int)EMeshComponents::None, false);
-	FDynamicMesh3& Submesh = SubmeshCalc.GetSubmesh();
+	// Maps base mesh vertices to submesh vertices
+	TMap<int32, int32> BaseToSubmeshVertex;
+};
+
+static FUVAreaMetrics Compute_UV_Area_Metrics(const FDynamicMesh3* Mesh, const TArray<int32>& Triangles, int32 NormalSmoothingRounds, double NormalSmoothingAlpha, FAreaMetricsScratch& Scratch)
+{
+	// Append vertices in first-use order. The metrics depend on vertex order.
+	FDynamicMesh3 Submesh(EMeshComponents::None);
+	Scratch.BaseToSubmeshVertex.Reset();
+	for (int32 TriangleID : Triangles)
+	{
+		const FIndex3i Triangle = Mesh->GetTriangle(TriangleID);
+		FIndex3i SubTriangle;
+		for (int32 SubIdx = 0; SubIdx < 3; ++SubIdx)
+		{
+			int32& SubVertex = Scratch.BaseToSubmeshVertex.FindOrAdd(Triangle[SubIdx], INDEX_NONE);
+			if (SubVertex == INDEX_NONE)
+			{
+				SubVertex = Submesh.AppendVertex(Mesh->GetVertex(Triangle[SubIdx]));
+			}
+			SubTriangle[SubIdx] = SubVertex;
+		}
+		Submesh.AppendTriangle(SubTriangle);
+	}
 	FMeshNormals::QuickComputeVertexNormals(Submesh);
 	if (NormalSmoothingRounds > 0)
 	{
@@ -401,10 +424,21 @@ bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
 
 	TArray<FUVAreaMetrics> RegionMetrics;
 	RegionMetrics.SetNum(RegionGraph.MaxRegionIndex());
-	ParallelFor(RegionGraph.MaxRegionIndex(), [&](int32 rid)
+	// One scratch per parallel task, kept across passes
+	TArray<TUniquePtr<FAreaMetricsScratch>> ScratchPool;
+	TArray<FAreaMetricsScratch*> TaskScratch;
+	auto GetPoolScratch = [&ScratchPool](int32 ContextIndex, int32 NumContexts) -> FAreaMetricsScratch*
+	{
+		while (ScratchPool.Num() < NumContexts)
+		{
+			ScratchPool.Add(MakeUnique<FAreaMetricsScratch>());
+		}
+		return ScratchPool[ContextIndex].Get();
+	};
+	ParallelForWithTaskContext(TaskScratch, RegionGraph.MaxRegionIndex(), GetPoolScratch, [&RegionGraph, &RegionMetrics, &TargetMesh, &Options, Progress](FAreaMetricsScratch* Scratch, int32 rid)
 	{
 		const TArray<int32>& RegionTris = RegionGraph.GetRegionTris(rid);
-		RegionMetrics[rid] = Compute_UV_Area_Metrics(&TargetMesh, RegionTris, Options.NormalSmoothingRounds, Options.NormalSmoothingAlpha);
+		RegionMetrics[rid] = Compute_UV_Area_Metrics(&TargetMesh, RegionTris, Options.NormalSmoothingRounds, Options.NormalSmoothingAlpha, *Scratch);
 
 		if (Progress && Progress->Cancelled())
 		{
@@ -424,6 +458,17 @@ bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
 		int NbrRegionIdx;
 		FUVAreaMetrics Metrics;
 	};
+
+	// Incremented when a region absorbs a neighbor
+	TArray<int32> RegionVersions;
+	RegionVersions.SetNumZeroed(RegionGraph.MaxRegionIndex());
+	struct FCachedMatchMetrics
+	{
+		FIntPoint Versions;
+		FUVAreaMetrics Metrics;
+	};
+	// Merge metrics of region pairs, with their region versions
+	TMap<TPair<int, int>, FCachedMatchMetrics> MatchMetricsCache;
 
 
 	struct FPatchJoinParams
@@ -451,6 +496,18 @@ bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
 		int32 MergedInPass = 0;
 
 		TArray<FPotentialMatch> Matches;
+		TArray<int32> MatchesToCompute;
+
+		// Drop metrics of absorbed regions and of regions that grew since
+		for (TMap<TPair<int, int>, FCachedMatchMetrics>::TIterator It = MatchMetricsCache.CreateIterator(); It; ++It)
+		{
+			const TPair<int, int>& RegionPair = It.Key();
+			if (!RegionGraph.IsRegion(RegionPair.Key) || !RegionGraph.IsRegion(RegionPair.Value)
+				|| It.Value().Versions != FIntPoint(RegionVersions[RegionPair.Key], RegionVersions[RegionPair.Value]))
+			{
+				It.RemoveCurrent();
+			}
+		}
 
 		// collect up all valid potential matches
 		for (int32 rid : RemainingRegions)
@@ -462,22 +519,30 @@ bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
 				{
 					if (FailedMatches.Contains(TPair<int, int>(rid, nbrid)) == false)
 					{
-						Matches.Add(FPotentialMatch{ rid, nbrid, FUVAreaMetrics::Invalid() });
+						const FCachedMatchMetrics* Cached = MatchMetricsCache.Find(TPair<int, int>(rid, nbrid));
+						if (Cached && Cached->Versions == FIntPoint(RegionVersions[rid], RegionVersions[nbrid]))
+						{
+							Matches.Add(FPotentialMatch{ rid, nbrid, Cached->Metrics });
+						}
+						else
+						{
+							MatchesToCompute.Add(Matches.Add(FPotentialMatch{ rid, nbrid, FUVAreaMetrics::Invalid() }));
+						}
 					}
 				}
 			}
 		}
 
-		// compute them all in parallel
-		ParallelFor(Matches.Num(), [&](int32 i)
+		// compute uncached matches in parallel
+		ParallelForWithTaskContext(TaskScratch, MatchesToCompute.Num(), GetPoolScratch, [&Matches, &MatchesToCompute, &RegionGraph, &TargetMesh, &Options, Progress](FAreaMetricsScratch* Scratch, int32 ComputeIdx)
 		{
-			FPotentialMatch& Match = Matches[i];
+			FPotentialMatch& Match = Matches[MatchesToCompute[ComputeIdx]];
 			const TArray<int32>& RegionTris = RegionGraph.GetRegionTris(Match.RegionIdx);
 			const TArray<int32>& NbrTris = RegionGraph.GetRegionTris(Match.NbrRegionIdx);
 			TArray<int32> MergedTriangles;
 			MergedTriangles.Append(RegionTris);
 			MergedTriangles.Append(NbrTris);
-			Match.Metrics = Compute_UV_Area_Metrics(&TargetMesh, MergedTriangles, Options.NormalSmoothingRounds, Options.NormalSmoothingAlpha);
+			Match.Metrics = Compute_UV_Area_Metrics(&TargetMesh, MergedTriangles, Options.NormalSmoothingRounds, Options.NormalSmoothingAlpha, *Scratch);
 
 			if (Progress && Progress->Cancelled())
 			{
@@ -488,6 +553,12 @@ bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
 		if (Progress && Progress->Cancelled())
 		{
 			return false;
+		}
+		for (int32 MatchIdx : MatchesToCompute)
+		{
+			const FPotentialMatch& Match = Matches[MatchIdx];
+			MatchMetricsCache.Add(TPair<int, int>(Match.RegionIdx, Match.NbrRegionIdx),
+				FCachedMatchMetrics{ FIntPoint(RegionVersions[Match.RegionIdx], RegionVersions[Match.NbrRegionIdx]), Match.Metrics });
 		}
 
 		auto SortScoreFunc = [&](const FPotentialMatch& Match)
@@ -553,6 +624,7 @@ bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
 				if (bMerged)
 				{
 					RegionMetrics[Match.RegionIdx] = Match.Metrics;
+					++RegionVersions[Match.RegionIdx];
 					RemainingRegions.Remove(Match.NbrRegionIdx);
 					ModifiedRegions.Add(Match.RegionIdx);
 					ModifiedRegions.Add(Match.NbrRegionIdx);
