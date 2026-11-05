@@ -483,10 +483,11 @@ namespace UnrealBuildTool
 				// (Build/Link/wasmfs_fetch.js; a later --js-library entry replaces the system one)
 				$"--js-library=\"{WasmFsFetchLibrary.FullName.Replace('\\', '/')}\"",
 				// Emscripten's default list plus mainScriptUrlOrBlob, so the page can hand the Workers
-				// the glue it already holds as a Blob
+				// the glue it already holds as a Blob, and wasmMemory, so a page's device profile can give a fixed memory
+				// (Build/Template/wasm-profile.js; without one the glue makes its own, as before)
 				"-sINCOMING_MODULE_JS_API=ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,"
 					+ "monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,"
-					+ "printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,mainScriptUrlOrBlob",
+					+ "printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,mainScriptUrlOrBlob,wasmMemory",
 			];
 			if (Rules.bNodeSmoke)
 			{
