@@ -25,8 +25,8 @@ public:
 	METAHUMANCHARACTERPALETTE_API FMetaHumanPipelineSlotSelection(const FMetaHumanPaletteItemPath& InParentItemPath, FName InSlotName, const FMetaHumanPaletteItemKey& InSelectedItem);
 
 	// Allow the compiler to generate default equality operations
-	METAHUMANCHARACTERPALETTE_API friend bool operator==(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
-	METAHUMANCHARACTERPALETTE_API friend bool operator!=(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
+	friend bool operator==(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
+	friend bool operator!=(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
 
 	/** 
 	 * Define less-than for sorting by item path.

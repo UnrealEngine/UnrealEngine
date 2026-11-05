@@ -14,7 +14,7 @@ class UMetaHumanCharacterPalette;
 class UMetaHumanCharacterPipeline;
 class UMetaHumanWardrobeItem;
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMetaHumanCharacterPaletteItem
 {
 	GENERATED_BODY()

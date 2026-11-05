@@ -16,6 +16,7 @@ class SWrapBox;
 class SOverlay;
 class UMetaHumanInstance;
 class UMetaHumanCollection;
+class UMetaHumanCollectionSessionHandle;
 
 struct FCollectionItemTileData;
 
@@ -28,6 +29,7 @@ public:
 	typedef typename TSlateDelegates<TSharedPtr<FMetaHumanCharacterPaletteItem>>::FOnSelectionChanged FOnSelectionChanged;
 	typedef TDelegate<void(TSharedPtr<FMetaHumanCharacterPaletteItem>, FName)> FOnMouseButtonDoubleClick;
 	typedef FSimpleDelegate FOnCollectionModified;
+	typedef FSimpleDelegate FOnInstanceModified;
 
 	SLATE_BEGIN_ARGS(SCollectionItemTileView) 
 	{}
@@ -43,27 +45,32 @@ public:
 		SLATE_ARGUMENT_DEFAULT(bool, IsCollectionEditable) = false;
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 		SLATE_EVENT(FOnMouseButtonDoubleClick, OnMouseButtonDoubleClick)
+		/** Session handle through which item additions and removals are made. Required if the Collection is editable. */
+		SLATE_ARGUMENT_DEFAULT(UMetaHumanCollectionSessionHandle*, CollectionSessionHandle) = nullptr;
 		SLATE_EVENT(FOnCollectionModified, OnCollectionModified)
+		SLATE_EVENT(FOnInstanceModified, OnInstanceModified)
 	SLATE_END_ARGS()
 
 	SCollectionItemTileView();
 
 	void Construct(const FArguments& Args);
 
-	virtual bool SupportsKeyboardFocus() const override { return true; }
-
-	/**
-	 * Write the edited item back to the Collection asset.
-	 *
-	 * @param bAffectsBuild  True if the Collection build should be invalidated by this change.
-	 */
-	void WriteItemToCollection(
-		const FMetaHumanPaletteItemKey& OriginalItemKey,
-		const TSharedRef<FMetaHumanCharacterPaletteItem>& ModifiedItem,
-		bool bAffectsBuild = true);
+	virtual bool SupportsKeyboardFocus() const override
+	{
+		return true;
+	}
 
 	/** Refresh the slot filter buttons and items after the pipeline specification has changed */
-	void Refresh();
+	void Refresh(bool bPreserveSelectedItem = false);
+	void RemapSelectedItemKey(const FMetaHumanPaletteItemKey& OldKey, const FMetaHumanPaletteItemKey& NewKey);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	bool SelectItemForTesting(const FMetaHumanPaletteItemKey& ItemKey);
+	void DeleteSelectedItemForTesting();
+	bool DropAssetForTesting(UObject* Asset, FName SlotName);
+	void SetSlotFilterForTesting(FName SlotName);
+	bool HasSlotFilterForTesting(FName SlotName) const;
+#endif
 
 	/** Refresh the state that determines whether each tile is selectable or not */
 	void InvalidateSelectableState();
@@ -78,6 +85,7 @@ public:
 	// End SWidget interface
 
 private:
+	void CancelMissingPendingAutoSelections();
 	/** Populate AllItems from the collection */
 	void PopulateAllItems();
 
@@ -133,11 +141,14 @@ private:
 	TStrongObjectPtr<UMetaHumanCollection> MetaHumanCollection;
 	FOnSelectionChanged OnSelectionChangedDelegate;
 	FOnMouseButtonDoubleClick OnMouseButtonDoubleClickDelegate;
+	TWeakObjectPtr<UMetaHumanCollectionSessionHandle> CollectionSessionHandle;
 	FOnCollectionModified OnCollectionModifiedDelegate;
+	FOnInstanceModified OnInstanceModifiedDelegate;
 	bool bIsCollectionEditable = false;
 
 	/** All items across all visible slots */
 	TArray<TSharedPtr<FCollectionItemTileData>> AllItems;
+	TOptional<FMetaHumanPaletteItemKey> PendingSelectedItemKey;
 
 	/** Selections deferred until the build completes */
 	struct FDeferredSlotSelection

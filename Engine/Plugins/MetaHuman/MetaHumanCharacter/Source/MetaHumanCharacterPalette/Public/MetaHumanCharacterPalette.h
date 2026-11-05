@@ -90,8 +90,19 @@ public:
 	 * The Wardrobe Item must be a self-contained asset, rather than an internal Wardrobe Item from 
 	 * another palette. 
 	 */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Wardrobe")
 	[[nodiscard]] bool TryAddItemFromWardrobeItem(FName SlotName, UMetaHumanWardrobeItem* WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey);
+
+	/** 
+	 * Adds a Wardrobe Item to the palette. 
+	 * 
+	 * The Wardrobe Item must be a self-contained asset, rather than an internal Wardrobe Item from 
+	 * another palette. 
+	 * 
+	 * Refuses Collection assets and editing session staged copies. Use the session handle's
+	 * AddWardrobeItem for those.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Wardrobe", meta = (DisplayName = "Try Add Item From Wardrobe Item", ScriptName = "TryAddItemFromWardrobeItem"))
+	[[nodiscard]] bool K2_TryAddItemFromWardrobeItem(FName SlotName, UMetaHumanWardrobeItem* WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey);
 
 	/** 
 	 * Adds an item to this palette, if there's no existing item with the same key.
@@ -154,7 +165,8 @@ public:
 	/** Returns true if an item with the given key exists in this palette */
 	bool ContainsItem(const FMetaHumanPaletteItemKey& Key) const;
 
-	/** Fetches the item with the given key, if it exists */
+	/** Fetches the item with the given key, if it exists. In Python, returns a copy of the item or None if not found. */
+	UFUNCTION(meta = (PythonCallable))
 	[[nodiscard]] bool TryFindItem(const FMetaHumanPaletteItemKey& Key, FMetaHumanCharacterPaletteItem& OutItem) const;
 
 	/** Try to find the item and its containing palette referenced by the given path. */
@@ -177,6 +189,7 @@ public:
 	[[nodiscard]] bool TryResolveItemPipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanItemPipeline*& OutPipeline) const;
 
 	/** Provides const access to the items array */
+	UFUNCTION(meta = (PythonCallable))
 	const TArray<FMetaHumanCharacterPaletteItem>& GetItems() const;
 	
 	virtual const UMetaHumanCharacterPipeline* GetPalettePipeline() const
