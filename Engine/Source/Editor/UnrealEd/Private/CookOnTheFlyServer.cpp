@@ -11084,6 +11084,18 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 							// if they're not available on client, ignore them without error
 							bIsError = false;
 						}
+						else if (Instigator.Category == EInstigator::StartupSoftObjectPath)
+						{
+							// Soft object paths read from config at startup (editor import settings, for example Interchange
+							// pipeline stacks that name project pipeline assets) might also be around just because of the
+							// editor. The instigator only records the first reason the package was requested, so ignore it
+							// without error only when no other package refers to it.
+							TArray<FName> Referencers;
+							AssetRegistry->GetReferencers(ValidationContext.Package->GetFName(), Referencers,
+								UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
+							Referencers.Remove(ValidationContext.Package->GetFName());
+							bIsError = !Referencers.IsEmpty();
+						}
 
 						if (Object->IsA<UClass>())
 						{
