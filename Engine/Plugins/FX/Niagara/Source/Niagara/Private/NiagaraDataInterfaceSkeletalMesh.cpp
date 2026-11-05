@@ -2473,9 +2473,16 @@ void FNDISkeletalMesh_InstanceData::UpdateFilteredSocketTransforms()
 	}
 }
 
-bool FNDISkeletalMesh_InstanceData::HasColorData()
+bool FNDISkeletalMesh_InstanceData::HasCpuAccessibleColorData()
 {
-	return CachedLODData && CachedLODData->StaticVertexBuffers.ColorVertexBuffer.GetNumVertices() != 0;
+	if (CachedLODData == nullptr)
+	{
+		return false;
+	}
+
+	// A non-zero vertex count is not sufficient: without CPU access the buffer's CPU copy is discarded after upload, leaving its data pointer dangling
+	const FColorVertexBuffer& ColorBuffer = CachedLODData->StaticVertexBuffers.ColorVertexBuffer;
+	return ColorBuffer.GetNumVertices() != 0 && ColorBuffer.GetVertexData() != nullptr && ColorBuffer.GetAllowCPUAccess();
 }
 
 void FNDISkeletalMesh_InstanceData::Release()

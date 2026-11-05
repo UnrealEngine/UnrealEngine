@@ -1733,12 +1733,12 @@ void FScopedNiagaraDataSetGPUReadback::ReadbackData(FNiagaraGpuComputeDispatchIn
 	check(DataSet == nullptr);
 	check(InDataSet != nullptr);
 
-	ComputeDispatchInterface = InComputeDispatchInterface && !InComputeDispatchInterface->IsPendingKill() ? ComputeDispatchInterface : nullptr;
+	ComputeDispatchInterface = InComputeDispatchInterface && !InComputeDispatchInterface->IsPendingKill() ? InComputeDispatchInterface : nullptr;
 	DataSet = InDataSet;
 	DataBuffer = DataSet->GetCurrentData();
 
 	// These should be zero if we are GPU and aren't inside a readback scope already
-	check((DataBuffer->FloatData.Num() == 0) && (DataBuffer->Int32Data.Num() == 0));
+	check((DataBuffer->FloatData.Num() == 0) && (DataBuffer->Int32Data.Num() == 0) && (DataBuffer->HalfData.Num() == 0));
 
 	// Readback data
 	ENQUEUE_RENDER_COMMAND(ReadbackGPUBuffers)

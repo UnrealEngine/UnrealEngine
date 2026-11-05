@@ -1560,10 +1560,18 @@ namespace NDIStaticMeshLocal
 		FORCEINLINE int32 RandomUniformTriangle(const TRandomHelper& RandHelper, int32 InstanceIndex) const
 		{
 			int32 Triangle = 0;
-			const int32 Section = LODResource->AreaWeightedSampler.GetNumEntries() ? LODResource->AreaWeightedSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex)) : 0;
+			int32 Section = 0;
+			if (LODResource->AreaWeightedSampler.GetNumEntries())
+			{
+				const float R1 = RandHelper.Rand(InstanceIndex);
+				const float R0 = RandHelper.Rand(InstanceIndex);
+				Section = LODResource->AreaWeightedSampler.GetEntryIndex(R0, R1);
+			}
 			if ( LODResource->AreaWeightedSectionSamplers.IsValidIndex(Section) && LODResource->AreaWeightedSectionSamplers[Section].GetNumEntries() )
 			{
-				const int32 SectionTriangle = LODResource->AreaWeightedSectionSamplers[Section].GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+				const float R1 = RandHelper.Rand(InstanceIndex);
+				const float R0 = RandHelper.Rand(InstanceIndex);
+				const int32 SectionTriangle = LODResource->AreaWeightedSectionSamplers[Section].GetEntryIndex(R0, R1);
 				Triangle = (LODResource->Sections[Section].FirstIndex / 3) + SectionTriangle;
 			}
 			return Triangle;
@@ -1578,7 +1586,9 @@ namespace NDIStaticMeshLocal
 			const int32 Section = SectionRemap[SectionIndex];
 			if ( LODResource->AreaWeightedSectionSamplers.IsValidIndex(Section) && LODResource->AreaWeightedSectionSamplers[Section].GetNumEntries() )
 			{
-				const int32 SectionTriangle = LODResource->AreaWeightedSectionSamplers[Section].GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+				const float R1 = RandHelper.Rand(InstanceIndex);
+				const float R0 = RandHelper.Rand(InstanceIndex);
+				const int32 SectionTriangle = LODResource->AreaWeightedSectionSamplers[Section].GetEntryIndex(R0, R1);
 				Triangle = SectionInfos[SectionIndex].FirstTriangle + SectionTriangle;
 			}
 			return Triangle;
@@ -1595,7 +1605,9 @@ namespace NDIStaticMeshLocal
 		template<typename TRandomHelper>
 		FORCEINLINE int32 RandomUniformSection(const TRandomHelper& RandHelper, int32 InstanceIndex) const
 		{
-			return LODResource->AreaWeightedSampler.GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+			const float R1 = RandHelper.Rand(InstanceIndex);
+			const float R0 = RandHelper.Rand(InstanceIndex);
+			return LODResource->AreaWeightedSampler.GetEntryIndex(R0, R1);
 		}
 
 		template<typename TRandomHelper>
@@ -1612,7 +1624,9 @@ namespace NDIStaticMeshLocal
 			int32 Triangle = 0;
 			if (LODResource->AreaWeightedSectionSamplers.IsValidIndex(Section) && LODResource->AreaWeightedSectionSamplers[Section].GetNumEntries())
 			{
-				const int32 SectionTriangle = LODResource->AreaWeightedSectionSamplers[Section].GetEntryIndex(RandHelper.Rand(InstanceIndex), RandHelper.Rand(InstanceIndex));
+				const float R1 = RandHelper.Rand(InstanceIndex);
+				const float R0 = RandHelper.Rand(InstanceIndex);
+				const int32 SectionTriangle = LODResource->AreaWeightedSectionSamplers[Section].GetEntryIndex(R0, R1);
 				Triangle = (LODResource->Sections[Section].FirstIndex / 3) + SectionTriangle;
 			}
 			return Triangle;
