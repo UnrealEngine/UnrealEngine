@@ -163,7 +163,7 @@ public:
 	 * @param Seconds World seconds to film for, at most 120, or 0 to budget on frames alone. One of the two must be positive; whichever runs out first ends the shot.
 	 * @param SubjectPlayer 0 or more to film that player's pawn, as each filming player's own world replicates it (the way to pick one character out of several); ActorClass then filters it (/Script/Engine.Pawn accepts any) and NameFilter must be empty. -1 matches by class and name.
 	 * @param Players Player numbers whose views film the shot, as ListPlayers reports them, each with its own shot; empty is the first client. A player no call names keeps its own view.
-	 * @param Rotation The lens's rotation from the subject's own orientation, in degrees, turning it in place where Offset puts it: unset or all zeros looks the way the subject faces; {pitch:-10} looks slightly down.
+	 * @param Rotation The lens's rotation from the subject's own orientation, in degrees, turning it in place where Offset puts it: unset or all zeros looks the way the subject faces; {pitch:-10, yaw:0, roll:0} looks slightly down. Give all three axes.
 	 * @return One shot per player, all armed on the same tick; nothing is staged when any player is refused.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = "", CPP_Default_Rotation = ""), Category = "PlayCheck")

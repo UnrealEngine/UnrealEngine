@@ -166,6 +166,24 @@ TArray<int32> FPlayCheckInputRecorder::BeginDrive(const int32 PlayerNumber, cons
 	Drive.Outcome = TEXT("running");
 	Drive.InputIndices = Indices;
 	Drive.UnregisteredTicks.Init(0, Indices.Num());
+	if (Player.Record.Drives.Num() > MaxDrivesPerPlayer)
+	{
+		TSet<int32> Dropped;
+		for (const FPlayCheckRecordedDrive& Recorded : Player.Record.Drives)
+		{
+			if (Dropped.Num() >= Player.Record.Drives.Num() / 2)
+			{
+				break;
+			}
+			if (CanDropDrive(Player, Recorded))
+			{
+				Dropped.Add(Recorded.DriveId);
+			}
+		}
+		Player.Record.Drives.RemoveAll([&Dropped](const FPlayCheckRecordedDrive& Recorded) { return Dropped.Contains(Recorded.DriveId); });
+		UE_LOGF(LogPlayCheck, Log, "input record: player %d reached %d recorded drives, so its oldest %d ended ones were dropped; %d remain",
+			PlayerNumber, MaxDrivesPerPlayer + 1, Dropped.Num(), Player.Record.Drives.Num());
+	}
 	++Player.Revision;
 	UE_LOGF(LogPlayCheck, Verbose, "input record: drive %d on player %d records %d input(s) from frame %lld", DriveId, PlayerNumber, Indices.Num(), StartFrame);
 	return Indices;
@@ -221,10 +239,15 @@ void FPlayCheckInputRecorder::AddEvent(FPlayerState& Player, const FPlayCheckInp
 		Player.Record.Unregistered.RemoveAll([OldestKept](const FPlayCheckInputRange& Range) { return Range.LastFrame < OldestKept; });
 		Player.Record.Drives.RemoveAll([OldestKept, &Player](const FPlayCheckRecordedDrive& Drive)
 		{
-			const bool bOwnsOpenSpan = Algo::AnyOf(Player.OpenSpans, [&Drive](const TPair<int32, FOpenSpan>& Span) { return Span.Value.DriveId == Drive.DriveId; });
-			return Drive.EndFrame < OldestKept && Drive.Outcome != TEXT("running") && !bOwnsOpenSpan;
+			return Drive.EndFrame < OldestKept && CanDropDrive(Player, Drive);
 		});
 	}
+}
+
+bool FPlayCheckInputRecorder::CanDropDrive(const FPlayerState& Player, const FPlayCheckRecordedDrive& Drive)
+{
+	return Drive.Outcome != TEXT("running")
+		&& !Algo::AnyOf(Player.OpenSpans, [&Drive](const TPair<int32, FOpenSpan>& Span) { return Span.Value.DriveId == Drive.DriveId; });
 }
 
 void FPlayCheckInputRecorder::AddUnregistered(FPlayerState& Player, const int32 DriveId, const int32 InputIndex, const TConstArrayView<int64> Frames,
@@ -357,12 +380,40 @@ void FPlayCheckInputRecorder::HandOverInput(const int32 PlayerNumber, const int3
 			DriveId, PlayerNumber, *Player->Record.Inputs[InputIndex].Name, NewDriveId);
 		return;
 	}
-	// Ticks it flags from here are counted on the new drive, so the old one's count is final once it has handed its spans over.
 	const int32 NewDriveIndex = PlayCheckInputRecord::FindRecordedDriveIndex(Player->Record.Drives, NewDriveId);
 	check(NewDriveIndex != INDEX_NONE && Player->Record.Drives[NewDriveIndex].InputIndices.Contains(InputIndex));
+	// Settled before the span changes hands, so the old drive's count is final, before its result is read, and the new drive's
+	// own tolerance starts from its first reading.
+	if (Span->Tracker.IsSet())
+	{
+		const TArray<int64> Owed = Span->Tracker->Finish();
+		if (!Owed.IsEmpty())
+		{
+			AddUnregistered(*Player, DriveId, InputIndex, Owed, Span->LastValue);
+		}
+	}
 	Span->DriveId = NewDriveId;
+	++Player->Revision;
 	UE_LOGF(LogPlayCheck, Verbose, "input record: player %d's %ls (entry %d) passes from drive %d to drive %d, held on", PlayerNumber,
 		*Player->Record.Inputs[InputIndex].Name, InputIndex, DriveId, NewDriveId);
+}
+
+void FPlayCheckInputRecorder::RecordRegistration(const int32 PlayerNumber, const int32 DriveId, const int32 InputIndex, const int64 Frame, const bool bRegistered)
+{
+	check(IsInGameThread());
+	FPlayerState* const Player = FindPlayer(PlayerNumber);
+	check(Player);
+	FOpenSpan* const Span = Player->OpenSpans.Find(InputIndex);
+	if (Span == nullptr || Span->DriveId != DriveId || !Span->Tracker.IsSet())
+	{
+		return;
+	}
+	const TArray<int64> Flagged = Span->Tracker->Observe(Frame, bRegistered);
+	if (!Flagged.IsEmpty())
+	{
+		AddUnregistered(*Player, DriveId, InputIndex, Flagged, Span->LastValue);
+	}
+	++Player->Revision;
 }
 
 void FPlayCheckInputRecorder::EndDrive(const int32 PlayerNumber, const int32 DriveId, const int64 EndFrame, const FString& Outcome, const FString& Error)

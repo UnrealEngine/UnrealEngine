@@ -440,8 +440,8 @@ private:
 	// Records the tick Frame every channel still applying input carried.
 	void RecordTicks(const FDrive& Drive, int64 Frame);
 
-	// Records the tick Frame one channel carried, unless it is a tick the drive it took its input over from had queued. bQueued: the
-	// tick is still to run, so the game has no reading of it yet.
+	// Records the tick Frame one channel carried. Of a tick the drive it took its input over from had queued, which that drive recorded,
+	// it records only the game's reading, once the tick has run. bQueued: the tick is still to run, so the game has no reading of it yet.
 	void RecordChannelTick(const FDrive& Drive, FChannel& Channel, int64 Frame, bool bQueued);
 
 	// Closes the recorded inputs of the drive's finished channels, or of every channel, from FirstFrameWithout on; each

@@ -50,6 +50,12 @@ public:
 	void StartSession(const FPlayCheckSessionOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
 	void StopSession(TFunction<void(const FString&)> OnDone);
 	void AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
+
+	// True from an AddClient request until it completes or fails, with the player number the late joiner is to get in
+	// OutExpectedPlayer (INDEX_NONE when false). The editor creates the client on a later tick, and its new window takes
+	// focus, so a capture must not start meanwhile.
+	bool IsAddClientPending(int32& OutExpectedPlayer) const;
+
 	bool DescribeDesktop(FPlayCheckDesktop& OutDesktop, FString& OutError) const;
 	bool ArrangeWindows(TConstArrayView<FPlayCheckWindowPlacement> Placements, FString& OutError);
 
@@ -176,7 +182,8 @@ private:
 	// Empty when the live players' roles are what NetMode makes, otherwise the error naming the roles.
 	FString CheckRoles(EPlayCheckSessionNetMode NetMode) const;
 
-	// Minimizes every pending Headless client's floating window that is not minimized (Pitfall 7: an owned window under
+	// Minimizes the floating window, when not minimized, of every client whose pending setup is Headless and that is still
+	// Headless; one switched out of Headless live is left alone (Pitfall 7: an owned window under
 	// PIEAlwaysOnTop can come back up when its owner activates). Source names the setups' origin in the log.
 	void ReminimizeHeadlessClients(const TCHAR* Source);
 

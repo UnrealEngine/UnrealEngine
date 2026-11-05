@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
+#include "HAL/IConsoleManager.h"
 #include "InputAction.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
@@ -467,7 +468,12 @@ bool FPlayCheckDriveHandOverBeforeAdvanceTest::RunTest(const FString& Parameters
 	FPlayCheckPlayer Player;
 	TestTrue(TEXT("the test world is a player"), UE::PlayCheck::FindPlayerForWorld(World, Player));
 	const FPlayCheckPlayerInputRecord* const Record = Manager.GetInputRecorder().FindRecord(Player.Number);
-	if (TestNotNull(TEXT("the player has a record"), Record) && TestEqual(TEXT("the record holds the press alone"), Record->Events.Num(), 1))
+	if (!TestNotNull(TEXT("the player has a record"), Record))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	if (TestEqual(TEXT("the record holds the press alone"), Record->Events.Num(), 1))
 	{
 		TestTrue(TEXT("on the tick the first drive's input carried"), Record->Events[0].Kind == EPlayCheckInputEventKind::Press && Record->Events[0].Frame == StartFrame + 1);
 		const FPlayCheckRecordedDrive* const RecordedDrive = Record->Drives.FindByPredicate([FirstDrive](const FPlayCheckRecordedDrive& Drive) { return Drive.DriveId == FirstDrive; });
@@ -475,7 +481,7 @@ bool FPlayCheckDriveHandOverBeforeAdvanceTest::RunTest(const FString& Parameters
 	}
 	Manager.Cancel({ SecondDrive });
 	TestEqual(TEXT("cancelling the new drive releases the key once"), CountUnreadEvents(Controller, HeldButton, IE_Released), 1);
-	TestTrue(TEXT("and closes the one span after its last tick"), Record != nullptr && Record->Events.Num() == 2
+	TestTrue(TEXT("and closes the one span after its last tick"), Record->Events.Num() == 2
 		&& Record->Events[1].Kind == EPlayCheckInputEventKind::Release && Record->Events[1].Frame == StartFrame + 2);
 	Manager.Shutdown();
 	return true;
@@ -939,6 +945,140 @@ bool FPlayCheckDriveReleasedButtonTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("re-driving it before the game reads the release is refused"), Redrive, 0);
 	TestTrue(FString::Printf(TEXT("for one frame (got: %s)"), *Error), Error.Contains(TEXT("WaitFrames 1")));
 	Manager.Shutdown();
+	return true;
+}
+
+// The two tests below drive an input recorder by hand, as the drive manager does across a hand-over, so they can read the game's
+// registration of an action the test world has no Enhanced Input to inject.
+namespace PlayCheckDriveKeyTest
+{
+	const TCHAR* const RecordedWorld = TEXT("/Game/UEDPIE_1_Map");
+
+	FPlayCheckRecordedInputDesc MakeRecordedAction(const TCHAR* const Name, const int32 DeclarationIndex)
+	{
+		FPlayCheckRecordedInputDesc Input;
+		Input.Name = Name;
+		Input.AskedName = Name;
+		Input.Path = FString::Printf(TEXT("/Game/Input/%s.%s"), Name, Name);
+		Input.Source = TEXT("enhanced_input");
+		Input.ValueType = EPlayCheckInputValueType::Axis1D;
+		Input.DeclarationIndex = DeclarationIndex;
+		Input.bReadsGameRegistration = true;
+		return Input;
+	}
+
+	FPlayCheckRecordedInputState MakeHeldState(const TOptional<bool> GameRegistered)
+	{
+		return FPlayCheckRecordedInputState{ FVector(1.0, 0.0, 0.0), GameRegistered };
+	}
+}
+
+// Each drive of a hand-over is charged only for the ticks it carried. A run within the tolerance left on the old drive's side is
+// unconfirmed and charged to no one, a run already flagged stays the old drive's, and the new drive's tolerance starts afresh; a span
+// that never registered owes the old drive its ticks, as if it had closed. The tick the old drive's queued input carried is read by
+// the new drive, whose budget counts it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveHandOverChargesEachDriveTest, "PlayCheck.Drive.HandOverChargesEachDrive", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDriveHandOverChargesEachDriveTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	const IConsoleVariable* const ToleranceVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("capture.InputDisplay.MismatchToleranceFrames"));
+	if (!TestNotNull(TEXT("the mismatch tolerance variable exists"), ToleranceVariable))
+	{
+		return false;
+	}
+	if (ToleranceVariable->GetInt() != 1)
+	{
+		AddInfo(TEXT("capture.InputDisplay.MismatchToleranceFrames is not its default of 1, which the frames below assume"));
+		return true;
+	}
+	AddExpectedMessagePlain(TEXT("the game did not register"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
+	FPlayCheckInputRecorder Recorder;
+	const FPlayCheckRecordedInputDesc Held = MakeRecordedAction(TEXT("IA_PlayCheckHeld"), 0);
+	const FPlayCheckRecordedInputDesc Unheard = MakeRecordedAction(TEXT("IA_PlayCheckUnheard"), 1);
+
+	// Registered, then one tick unregistered: within the tolerance when drive 1 hands it over, so unconfirmed.
+	const int32 HeldIndex = Recorder.BeginDrive(1, RecordedWorld, 1, 10, TArray<FPlayCheckRecordedInputDesc>({ Held }))[0];
+	Recorder.RecordTick(1, 1, HeldIndex, 11, MakeHeldState(true));
+	Recorder.RecordTick(1, 1, HeldIndex, 12, MakeHeldState(false));
+	TestEqual(TEXT("drive 2 holds the same input"), Recorder.BeginDrive(1, RecordedWorld, 2, 12, TArray<FPlayCheckRecordedInputDesc>({ Held }))[0], HeldIndex);
+	Recorder.HandOverInput(1, 1, 2, HeldIndex);
+	Recorder.RecordTick(1, 2, HeldIndex, 13, MakeHeldState(false));
+	TestEqual(TEXT("the old drive's unconfirmed tick is charged to no one"), Recorder.GetUnregisteredTicks(1, 1, HeldIndex), 0);
+	TestEqual(TEXT("the new drive's first unregistered tick is within its own tolerance"), Recorder.GetUnregisteredTicks(1, 2, HeldIndex), 0);
+	Recorder.RecordTick(1, 2, HeldIndex, 14, MakeHeldState(false));
+	TestEqual(TEXT("its second flags both of its own"), Recorder.GetUnregisteredTicks(1, 2, HeldIndex), 2);
+	TestEqual(TEXT("and none of the old drive's"), Recorder.GetUnregisteredTicks(1, 1, HeldIndex), 0);
+
+	// A run already flagged when drive 2 hands over stays drive 2's, and drive 3 starts afresh.
+	Recorder.RecordTick(1, 2, HeldIndex, 15, MakeHeldState(false));
+	Recorder.BeginDrive(1, RecordedWorld, 3, 15, TArray<FPlayCheckRecordedInputDesc>({ Held }));
+	Recorder.HandOverInput(1, 2, 3, HeldIndex);
+	Recorder.RecordTick(1, 3, HeldIndex, 16, MakeHeldState(false));
+	Recorder.RecordTick(1, 3, HeldIndex, 17, MakeHeldState(true));
+	TestEqual(TEXT("the flagged run is the old drive's"), Recorder.GetUnregisteredTicks(1, 2, HeldIndex), 3);
+	TestEqual(TEXT("the new drive's tick within its tolerance, then registered, is not flagged"), Recorder.GetUnregisteredTicks(1, 3, HeldIndex), 0);
+
+	// Never registered: drive 4 owes its tick when it hands over, its queued tick is recorded with no reading, and drive 5 reads that
+	// tick once it has run, as the first of its own.
+	const int32 UnheardIndex = Recorder.BeginDrive(1, RecordedWorld, 4, 20, TArray<FPlayCheckRecordedInputDesc>({ Unheard }))[0];
+	Recorder.RecordTick(1, 4, UnheardIndex, 21, MakeHeldState(false));
+	Recorder.RecordTick(1, 4, UnheardIndex, 22, MakeHeldState(TOptional<bool>()));
+	Recorder.BeginDrive(1, RecordedWorld, 5, 21, TArray<FPlayCheckRecordedInputDesc>({ Unheard }));
+	Recorder.HandOverInput(1, 4, 5, UnheardIndex);
+	TestEqual(TEXT("a span that never registered owes the old drive its tick"), Recorder.GetUnregisteredTicks(1, 4, UnheardIndex), 1);
+	Recorder.RecordRegistration(1, 5, UnheardIndex, 22, false);
+	Recorder.RecordTick(1, 5, UnheardIndex, 23, MakeHeldState(false));
+	TestEqual(TEXT("the new drive is charged for the queued tick it read and its own"), Recorder.GetUnregisteredTicks(1, 5, UnheardIndex), 2);
+	TestEqual(TEXT("the old drive keeps its one"), Recorder.GetUnregisteredTicks(1, 4, UnheardIndex), 1);
+
+	const FPlayCheckPlayerInputRecord Record = Recorder.CopyRecord(1);
+	const TArray<FPlayCheckInputRange> HeldRanges = Record.Unregistered.FilterByPredicate([HeldIndex](const FPlayCheckInputRange& Range) { return Range.InputIndex == HeldIndex; });
+	TestTrue(TEXT("the record flags the held input on frames 13..15 alone"), HeldRanges.Num() == 1 && HeldRanges[0].FirstFrame == 13 && HeldRanges[0].LastFrame == 15);
+	const TArray<FPlayCheckInputRange> UnheardRanges = Record.Unregistered.FilterByPredicate([UnheardIndex](const FPlayCheckInputRange& Range) { return Range.InputIndex == UnheardIndex; });
+	TestTrue(TEXT("and the input never registered on frames 21..23"), UnheardRanges.Num() == 1 && UnheardRanges[0].FirstFrame == 21 && UnheardRanges[0].LastFrame == 23);
+	return true;
+}
+
+// A hold extended drive after drive at the same value adds no event, but a drive each time: the record keeps its drives bounded,
+// never dropping the one that holds the input.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveHandOverDrivesBoundedTest, "PlayCheck.Drive.HandOverDrivesBounded", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDriveHandOverDrivesBoundedTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	FPlayCheckInputRecorder Recorder;
+	FPlayCheckRecordedInputDesc Held = MakeRecordedAction(TEXT("IA_PlayCheckHeld"), 0);
+	Held.bReadsGameRegistration = false;
+	const FPlayCheckRecordedInputState HeldState = MakeHeldState(TOptional<bool>());
+	int32 HoldingDrive = 1;
+	const int32 InputIndex = Recorder.BeginDrive(1, RecordedWorld, HoldingDrive, 0, TArray<FPlayCheckRecordedInputDesc>({ Held }))[0];
+	Recorder.RecordTick(1, HoldingDrive, InputIndex, 1, HeldState);
+	const int32 HandOvers = FPlayCheckInputRecorder::MaxDrivesPerPlayer + 100;
+	for (int32 HandOverNumber = 1; HandOverNumber <= HandOvers; ++HandOverNumber)
+	{
+		const int32 TakingDrive = HoldingDrive + 1;
+		const int64 Frame = HandOverNumber;
+		Recorder.BeginDrive(1, RecordedWorld, TakingDrive, Frame, TArray<FPlayCheckRecordedInputDesc>({ Held }));
+		Recorder.HandOverInput(1, HoldingDrive, TakingDrive, InputIndex);
+		Recorder.EndDrive(1, HoldingDrive, Frame, TEXT("completed"), FString());
+		Recorder.RecordTick(1, TakingDrive, InputIndex, Frame + 1, HeldState);
+		HoldingDrive = TakingDrive;
+	}
+	const FPlayCheckPlayerInputRecord* const Record = Recorder.FindRecord(1);
+	if (!TestNotNull(TEXT("the player has a record"), Record))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("the record keeps at most %d drives (has %d)"), FPlayCheckInputRecorder::MaxDrivesPerPlayer, Record->Drives.Num()),
+		Record->Drives.Num() <= FPlayCheckInputRecorder::MaxDrivesPerPlayer);
+	TestTrue(TEXT("the drive holding the input is kept"), Record->Drives.ContainsByPredicate([HoldingDrive](const FPlayCheckRecordedDrive& Drive)
+	{
+		return Drive.DriveId == HoldingDrive && Drive.Outcome == TEXT("running");
+	}));
+	TestEqual(TEXT("the hold is one press"), Record->Events.Num(), 1);
+	Recorder.CloseInput(1, HoldingDrive, InputIndex, HandOvers + 2);
+	TestEqual(TEXT("which the holding drive still closes"), Record->Events.Num(), 2);
 	return true;
 }
 

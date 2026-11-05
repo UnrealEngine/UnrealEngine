@@ -976,6 +976,16 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 {
 	OutError.Reset();
 
+	// A late joiner AddClient asked for joins on a later editor tick: a capture beginning now would choose its players
+	// without it, and the new window would take focus mid-capture.
+	int32 JoiningPlayer = INDEX_NONE;
+	if (FPlayCheckModule::GetSessionControl().IsAddClientPending(JoiningPlayer))
+	{
+		OutError = FString::Printf(TEXT("AddClient is still adding player %d -- start the capture once it completes"), JoiningPlayer);
+		UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager::Begin: tag=%ls refused -- %ls", *Tag, *OutError);
+		return 0;
+	}
+
 	// The players to film, resolved against the live world contexts before anything else changes, so a
 	// number no live player has is refused with the live players named and no run state touched.
 	TArray<FPlayCheckPlayer> Players;

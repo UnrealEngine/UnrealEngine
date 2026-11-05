@@ -105,7 +105,8 @@ struct FPlayCheckRecordedDrive
 
 	// The drive's last input tick so far; its last input tick once it has ended. A drive cancelled, or handing its input over
 	// to a newer drive, whose input was queued a tick ahead also records that queued tick, which lands after it ended, so its
-	// EndFrame can be one past the drive result's EndFrame (its last tick the drive manager advanced or handed over).
+	// EndFrame can be one past the drive result's EndFrame (its last tick the drive manager advanced or handed over). The game's
+	// reading of a handed-over queued tick is the newer drive's, whose result's frames hold it.
 	int64 EndFrame = 0;
 
 	// "running", "completed", "failed", "cancelled" or "cut_short".
@@ -149,7 +150,8 @@ public:
 	// The ticks that became unregistered with this reading.
 	UE_API TArray<int64> Observe(int64 Frame, bool bRegistered);
 
-	// The ticks still owed when the span closes: every tick of a span that never registered, not yet flagged.
+	// The ticks still owed when the span closes, or passes to another drive: every tick of a span that never registered, not yet
+	// flagged. The run of unregistered readings starts again from the next one; a Boolean already registered stays so.
 	UE_API TArray<int64> Finish();
 
 private:
@@ -165,6 +167,10 @@ class FPlayCheckInputRecorder
 {
 public:
 	static constexpr int32 MaxEventsPerPlayer = 200000;
+
+	// Past this many drives in one player's record the oldest half of those ended goes. A hold extended drive after drive at the
+	// same value adds a drive each time and no event, so the event cap alone would never bound them.
+	static constexpr int32 MaxDrivesPerPlayer = 10000;
 
 	UE_API FPlayCheckInputRecorder();
 	UE_API ~FPlayCheckInputRecorder();
@@ -183,9 +189,16 @@ public:
 	UE_API void CloseInput(int32 PlayerNumber, int32 DriveId, int32 InputIndex, int64 FirstFrameWithout);
 
 	// DriveId's open span on the input becomes NewDriveId's, which records, flags and closes it from here as its own: one input held on
-	// from one drive into the next, with no release and no new press between them, and its game registration read on as one span.
-	// Nothing happens when DriveId has no open span on it (it never carried a tick). NewDriveId must have begun, holding the input.
+	// from one drive into the next, with no release and no new press between them. Each drive is charged only for the ticks it
+	// carried: the readings DriveId left unsettled are settled as if its span closed (owed to it when the span never registered,
+	// charged to no one otherwise, a run within the tolerance being unconfirmed), and NewDriveId's tolerance starts afresh. Nothing
+	// happens when DriveId has no open span on it (it never carried a tick). NewDriveId must have begun, holding the input.
 	UE_API void HandOverInput(int32 PlayerNumber, int32 DriveId, int32 NewDriveId, int32 InputIndex);
+
+	// The game's reading of a tick already recorded with none, now that it has run: the tick a drive's queued input carried after it
+	// handed the input over, which DriveId, holding the span now, observes as the first tick its own budget counts. Nothing happens
+	// when DriveId holds no open span on the input.
+	UE_API void RecordRegistration(int32 PlayerNumber, int32 DriveId, int32 InputIndex, int64 Frame, bool bRegistered);
 
 	UE_API void EndDrive(int32 PlayerNumber, int32 DriveId, int64 EndFrame, const FString& Outcome, const FString& Error);
 
@@ -211,6 +224,9 @@ private:
 	const FPlayerState* FindPlayer(int32 PlayerNumber) const;
 	static void AddEvent(FPlayerState& Player, const FPlayCheckInputEvent& Event);
 	static void AddUnregistered(FPlayerState& Player, int32 DriveId, int32 InputIndex, TConstArrayView<int64> Frames, const FVector& Value);
+
+	// Whether a drive's record may be dropped: it has ended and owns no open span, whose flagged ticks would land on it.
+	static bool CanDropDrive(const FPlayerState& Player, const FPlayCheckRecordedDrive& Drive);
 
 	TMap<int32, TUniquePtr<FPlayerState>> Players;
 };

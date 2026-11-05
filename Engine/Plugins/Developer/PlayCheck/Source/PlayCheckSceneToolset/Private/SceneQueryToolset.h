@@ -76,18 +76,18 @@ public:
 	 * @param EveryNFrames Sample every Nth world tick; 1 for every frame.
 	 * @param bWriteJsonLines Write a JSON Lines file next to the binary one, on a background thread: a header line, then a line per actor added or removed and one per frame with every tracked actor. On by default; turn it off only for very large scenes.
 	 * @param bIncludeEnvironment Also track lights, volumes and other non-gameplay actors.
+	 * @param Name File name under Saved/PlayCheck/Scene/Recordings/, or empty for map, net mode and frame.
+	 * @param World Which world, as for GetSceneSnapshot.
 	 * @param bCaptureLogs Also record the game's log lines, each with the engine frame it was logged in, for GetRecordedLogs. On by default; turn it off on a very chatty game.
 	 * @param LogVerbosity The most verbose log lines to record: Warning keeps errors and warnings, Log (the default) everything but Verbose.
 	 * @param LogCategories Only record log lines whose category matches: a case-insensitive substring, or /regex/ (/^LogNet/). Empty for all.
-	 * @param Name File name under Saved/PlayCheck/Scene/Recordings/, or empty for map, net mode and frame.
-	 * @param World Which world, as for GetSceneSnapshot.
 	 * @return The recording's status.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static FPlayCheckSceneRecordingStatus StartSceneRecording(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 		TOptional<TArray<FString>> Properties, const FString& NamePattern = TEXT(""), const FString& Subject = TEXT("player"), int32 EveryNFrames = 1, bool bWriteJsonLines = true,
-		bool bIncludeEnvironment = false, bool bCaptureLogs = true, EPlayCheckSceneLogVerbosity LogVerbosity = EPlayCheckSceneLogVerbosity::Log,
-		const FString& LogCategories = TEXT(""), const FString& Name = TEXT(""), const FString& World = TEXT(""));
+		bool bIncludeEnvironment = false, const FString& Name = TEXT(""), const FString& World = TEXT(""), bool bCaptureLogs = true,
+		EPlayCheckSceneLogVerbosity LogVerbosity = EPlayCheckSceneLogVerbosity::Log, const FString& LogCategories = TEXT(""));
 
 	/**
 	 * Stops the recording, finishes writing its files, and keeps it readable through GetRecordedFrames until the next one

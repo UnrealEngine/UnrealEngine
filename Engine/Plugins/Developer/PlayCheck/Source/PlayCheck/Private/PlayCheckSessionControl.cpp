@@ -473,6 +473,20 @@ void FPlayCheckSessionControl::AddClient(const FPlayCheckAddClientOptions& Optio
 #endif
 }
 
+bool FPlayCheckSessionControl::IsAddClientPending(int32& OutExpectedPlayer) const
+{
+	check(IsInGameThread());
+#if WITH_EDITOR
+	if (AddClientRequest.IsSet())
+	{
+		OutExpectedPlayer = AddClientRequest->ExpectedPlayer;
+		return true;
+	}
+#endif
+	OutExpectedPlayer = INDEX_NONE;
+	return false;
+}
+
 bool FPlayCheckSessionControl::DescribeDesktop(FPlayCheckDesktop& OutDesktop, FString& OutError) const
 {
 	check(IsInGameThread());
@@ -1126,16 +1140,24 @@ void FPlayCheckSessionControl::CompleteAddClient(const FPlayCheckSessionResult& 
 	check(AddClientRequest.IsSet());
 	const TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone = MoveTemp(AddClientRequest->OnDone);
 	const int32 ExpectedPlayer = AddClientRequest->ExpectedPlayer;
+	// TickAddClient looks for the context on every tick before it can fail, so this covers the tick it failed on.
+	const bool bContextSeen = AddClientRequest->bContextSeen;
 	AddClientRequest.Reset();
 	AddClientTickHandle.Reset();
 	if (!Error.IsEmpty())
 	{
 		UE_LOGF(LogPlayCheck, Warning, "AddClient: failed -- %ls", *Error);
-		// A client created with that number has had its setup applied already, and keeps it (a Headless window stays one
-		// the next re-minimize covers); one never created must not leave its setup to whatever client takes the number.
-		if (!FPlayCheckModule::GetRenderModes().RemoveUnappliedAddClientSetup(ExpectedPlayer, TEXT("AddClient failed")))
+		// The editor creates the client's world context before its viewport, and the setup is applied as the viewport is
+		// created: once the context exists the client is on its way, and its setup is applied or still to be. A client
+		// that never got a context must not leave its setup to whatever client takes the number.
+		if (bContextSeen)
 		{
-			UE_LOGF(LogPlayCheck, Log, "AddClient: player %d's setup is not removed: it was applied as that client's window was created, or the session's setups were cleared since",
+			UE_LOGF(LogPlayCheck, Log, "AddClient: player %d's world context exists, so the client is on its way; its setup is kept for its viewport (it goes with the session's setups when the session ends)",
+				ExpectedPlayer);
+		}
+		else if (!FPlayCheckModule::GetRenderModes().RemoveUnappliedAddClientSetup(ExpectedPlayer, TEXT("AddClient failed before the editor created a world context with that number")))
+		{
+			UE_LOGF(LogPlayCheck, Log, "AddClient: no world context for player %d ever appeared, and its setup is already gone (the session's setups were cleared since)",
 				ExpectedPlayer);
 		}
 	}
@@ -1259,7 +1281,8 @@ FString FPlayCheckSessionControl::CheckRoles(const EPlayCheckSessionNetMode NetM
 
 void FPlayCheckSessionControl::ReminimizeHeadlessClients(const TCHAR* const Source)
 {
-	const TArray<int32> HeadlessPlayers = FPlayCheckModule::GetRenderModes().GetPendingHeadlessPlayers();
+	const FPlayCheckRenderModes& RenderModes = FPlayCheckModule::GetRenderModes();
+	const TArray<int32> HeadlessPlayers = RenderModes.GetPendingHeadlessPlayers();
 	if (HeadlessPlayers.IsEmpty())
 	{
 		return;
@@ -1268,6 +1291,17 @@ void FPlayCheckSessionControl::ReminimizeHeadlessClients(const TCHAR* const Sour
 	{
 		if (!HeadlessPlayers.Contains(Player.Number) || !Player.ViewportClient.IsValid())
 		{
+			continue;
+		}
+		// A setup says how the client started; a live SetRenderMode since may have switched it out of Headless, and its
+		// window is then the user's or the agent's to keep up.
+		const UGameViewportClient* const ViewportClient = Player.ViewportClient.Get();
+		check(ViewportClient);
+		const EPlayCheckRenderMode LiveMode = RenderModes.GetMode(*ViewportClient);
+		if (LiveMode != EPlayCheckRenderMode::Headless)
+		{
+			UE_LOGF(LogPlayCheck, Log, "%ls: player %d started Headless but is %ls now; its window is left as it is", Source, Player.Number,
+				UE::PlayCheck::GetRenderModeName(LiveMode));
 			continue;
 		}
 		const TSharedPtr<SWindow> Window = FindFloatingWindow(Player);

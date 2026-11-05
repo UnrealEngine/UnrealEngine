@@ -74,9 +74,9 @@ public:
 	// for a floating window.
 	bool IsSetupFullyApplied(int32 Player) const;
 
-	// For an AddClient that failed: drops its pending setup for Player while no client with that number has had its
-	// window created, so a client that arrives later with that number (a late joiner, the toolbar's Add Client) doesn't
-	// inherit it. A setup already applied, or one AddClient did not add, is left. True when one was dropped.
+	// For an AddClient that failed before the editor created a world context with Player's number: drops its pending
+	// setup, so a client that arrives later with that number (the toolbar's Add Client) doesn't inherit it. A setup
+	// already applied, or one AddClient did not add, is left. True when one was dropped.
 	bool RemoveUnappliedAddClientSetup(int32 Player, const TCHAR* Reason);
 
 	// Forgets the pending setups (StartSession's or the preset's); the play session ended or never started.

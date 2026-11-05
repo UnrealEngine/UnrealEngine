@@ -468,8 +468,8 @@ struct FPlayCheckDriveManager::FChannel
 	bool bRecordClosed = false;
 
 	// Taken over from a running drive whose input was already queued for the next tick: BeginInput applies nothing for that tick,
-	// which is neither recorded nor checked as this channel's (the old drive recorded it as it handed over), and the channel's own
-	// value lands on the tick after. Cleared once that tick has been carried.
+	// whose value the old drive recorded as it handed over and which this channel only reads the game's registration of, and the
+	// channel's own value lands on the tick after. Cleared once that tick has been carried.
 	bool bNextTickTakenOver = false;
 
 	TArray<FString> Notes;
@@ -666,6 +666,8 @@ namespace PlayCheckDrive
 			Next.OwnershipToken = OwnershipToken;
 			Next.InjectedValue = InjectedValue;
 			Next.bOneShotQueued = bOneShotQueued;
+			// What the next tick carries, should it still be this drive's.
+			Next.TakenOverValue = bNextTickTakenOver ? TakenOverValue : Value;
 			bContinuous = false;
 			bOneShotQueued = false;
 		}
@@ -679,12 +681,14 @@ namespace PlayCheckDrive
 		// the action is still mapped: injection creates an action instance even for an action no mapping holds, so
 		// a mapping removed mid-drive counts as not registered. A value of zero fires no trigger, so it has no reading,
 		// and neither does a tick whose value something else decided: a one-frame drive beside another tool's injection,
-		// or a slot taken over before the tick consumed it.
+		// or a slot taken over before the tick consumed it. A tick the old drive's queued value carried after this drive took the
+		// action over is read at that value.
 		virtual void GetRecordedState(TArray<FPlayCheckRecordedInputState>& OutStates) const override
 		{
+			const FVector& CarriedValue = bNextTickTakenOver ? TakenOverValue : Value;
 			FPlayCheckRecordedInputState& RecordedState = OutStates.AddDefaulted_GetRef();
-			RecordedState.Value = Value;
-			if (Value.IsNearlyZero() || bContested)
+			RecordedState.Value = CarriedValue;
+			if (CarriedValue.IsNearlyZero() || bContested)
 			{
 				return;
 			}
@@ -786,6 +790,9 @@ namespace PlayCheckDrive
 
 		// A one-frame drive beside another tool's injection of the action, which Enhanced Input combines with it each tick.
 		bool bContested = false;
+
+		// The old drive's value the first tick carries, when this channel took the action over with that tick already queued.
+		FVector TakenOverValue = FVector::ZeroVector;
 
 		// A one-shot injection sent that no tick has read yet.
 		bool bOneShotQueued = false;
@@ -2195,22 +2202,29 @@ void FPlayCheckDriveManager::RecordTicks(const FDrive& Drive, const int64 Frame)
 
 void FPlayCheckDriveManager::RecordChannelTick(const FDrive& Drive, FChannel& Channel, const int64 Frame, const bool bQueued)
 {
-	// A tick that input the drive it took over from had queued still carried was recorded as that drive's when it handed over.
-	if (Channel.bNextTickTakenOver)
-	{
-		return;
-	}
 	TArray<FPlayCheckRecordedInputState> States;
 	Channel.GetRecordedState(States);
 	check(States.Num() == Channel.RecordedInputIndices.Num());
 	for (int32 StateIndex = 0; StateIndex < States.Num(); ++StateIndex)
 	{
+		FPlayCheckRecordedInputState& State = States[StateIndex];
+		const int32 InputIndex = Channel.RecordedInputIndices[StateIndex];
+		// A tick that input the drive it took over from had queued still carried was recorded as that drive's, queued, when it handed
+		// over. Once it has run, the game's reading of it is this channel's to observe: it is the first tick this drive's budget counts.
+		if (Channel.bNextTickTakenOver)
+		{
+			if (!bQueued && State.GameRegistered.IsSet())
+			{
+				InputRecorder.RecordRegistration(Drive.Player.Number, Drive.Id, InputIndex, Frame, State.GameRegistered.GetValue());
+			}
+			continue;
+		}
 		// A tick still to run has no game reading yet.
 		if (bQueued)
 		{
-			States[StateIndex].GameRegistered.Reset();
+			State.GameRegistered.Reset();
 		}
-		InputRecorder.RecordTick(Drive.Player.Number, Drive.Id, Channel.RecordedInputIndices[StateIndex], Frame, States[StateIndex]);
+		InputRecorder.RecordTick(Drive.Player.Number, Drive.Id, InputIndex, Frame, State);
 	}
 }
 
