@@ -208,6 +208,9 @@ public:
 	/** Sets the brush used to strike through the text */
 	SLATE_API void SetStrikeBrush(TAttribute<const FSlateBrush*> InStrikeBrush);
 
+	/** Recomputes the text style on the next layout */
+	SLATE_API void InvalidateTextStyle();
+
 	/** See ColorAndOpacity attribute */
 	SLATE_API void SetColorAndOpacity(TAttribute<FSlateColor> InColorAndOpacity);
 

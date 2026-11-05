@@ -375,6 +375,12 @@ void STextBlock::SetStrikeBrush(TAttribute<const FSlateBrush*> InStrikeBrush)
 	StrikeBrush.Assign(*this, MoveTemp(InStrikeBrush));
 }
 
+void STextBlock::InvalidateTextStyle()
+{
+	bTextLayoutUpdateTextStyle = true;
+	InvalidateText(EInvalidateWidgetReason::Layout);
+}
+
 void STextBlock::SetColorAndOpacity(TAttribute<FSlateColor> InColorAndOpacity)
 {
 	bIsAttributeColorAndOpacitySet = InColorAndOpacity.IsSet();

@@ -137,10 +137,18 @@ const FSlateBrush& UTextBlock::GetStrikeBrush() const
 
 void UTextBlock::SetStrikeBrush(FSlateBrush InStrikeBrush)
 {
+	// FSlateBrush::operator== ignores ImageType.
+	if (StrikeBrush == InStrikeBrush && StrikeBrush.GetImageType() == InStrikeBrush.GetImageType())
+	{
+		return;
+	}
+
 	StrikeBrush = InStrikeBrush;
 	if (MyTextBlock.IsValid())
 	{
 		MyTextBlock->SetStrikeBrush(&StrikeBrush);
+		// Slate receives the same pointer every time, so it cannot see the new brush on its own.
+		MyTextBlock->InvalidateTextStyle();
 	}
 }
 
