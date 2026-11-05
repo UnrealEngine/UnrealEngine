@@ -16,7 +16,7 @@
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
 	"Installed": false,
-	"EnabledByDefault": false,
+	"EnabledByDefault": true,
 	"Modules": [
 		{
 			"Name": "AIAssistant",
