@@ -22,9 +22,10 @@ public:
 
 	/**
 	 * Registers the window the canvas lives in, releasing the window registered before it.
+	 * Returns true when registration was tried.
 	 * NOTE: Drawing across a change of window is not supported.
 	 */
-	void EnsureRegistered();
+	bool EnsureRegistered();
 
 	/** Drives the tool from the packets queued since the last poll */
 	void Poll();
