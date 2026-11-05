@@ -129,7 +129,10 @@ scope 4.55, tier textures 1.62).
    own content disabled (a denoiser plugin cooked 100 MB of models in two projects). [content 1](content/SKILL.md). (Blank:
    -4.71 MB wire from 21 never-cook folders outside the map's hard closure, found with `trim_closure.py` and a `-CookList` dry
    run. One folder, `/Paper2D/PlaceholderTextures/`, failed the cook with "Content is missing from cook" because kept content
-   references it: run the cook after each never-cook list, and never never-cook a plugin root.)
+   references it: run the cook after each never-cook list, and never never-cook a plugin root. Keep material-function
+   folders off never-cook lists: material functions are compiled into the materials that use them, so the cooked import
+   graph shows no edge to them, `trim_closure.py` lists them as outside the closure, and never-cooking them fails the cook
+   with "Content is missing from cook".)
    **Engine textures a tier never reads** (web, mobile tier only): DefaultBloomKernel, the calibration textures and
    materials, the Substrate glint arrays, excluded in the Wasm Shipping pak rules (the engine's own ExcludeContentForMobile
    list plus the glints). (Blank: -1.65 MB wire.) **Only with the desktop tier off** (`bTargetDesktopTier` false): the

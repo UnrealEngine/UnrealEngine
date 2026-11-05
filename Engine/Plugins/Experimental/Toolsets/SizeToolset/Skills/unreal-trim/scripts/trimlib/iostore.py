@@ -247,8 +247,11 @@ def script_objects(paks_dir):
     path = os.path.join(paks_dir, 'global.utoc')
     if not os.path.exists(path):
         return {}
-    g = Toc(path)
-    rd = Reader(g)
+    try:
+        g = Toc(path)
+        rd = Reader(g)
+    except (struct.error, ValueError, IndexError, OSError):
+        return {}  # no readable global container: classes stay unresolved instead of ending the report
     try:
         for i in range(g.entry_count):
             if g.chunk_type(i) == 5:
@@ -261,6 +264,8 @@ def script_objects(paks_dir):
                     ni, nn, gi, _oi, _ci = struct.unpack_from('<IIQQQ', b, p + 32 * k)
                     out[gi] = names[ni & 0x3fffffff] + ('' if nn == 0 else '_%d' % (nn - 1))
                 return out
+    except (struct.error, ValueError, IndexError):
+        return {}  # a near-empty or unexpected ScriptObjects chunk (Wasm Shipping stages): not parsed
     finally:
         rd.close()
     return {}
