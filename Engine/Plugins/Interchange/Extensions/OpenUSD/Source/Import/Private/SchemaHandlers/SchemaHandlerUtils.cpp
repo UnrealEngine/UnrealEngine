@@ -164,6 +164,14 @@ namespace UE::USDSchemaHandlerUtils::Private
 		{TEXT("__int64"), AddUserAttribute<int64>},
 		{TEXT("unsigned __int64"), AddUserAttribute<uint64>},
 		{TEXT("uint64"), AddUserAttribute<uint64>},
+		// Metadata values report the demangled C++ name of their type, and int64_t/uint64_t are named differently on each platform
+#if PLATFORM_LINUX
+		{TEXT("long"), AddUserAttribute<int64>},
+		{TEXT("unsigned long"), AddUserAttribute<uint64>},
+#elif PLATFORM_MAC
+		{TEXT("long long"), AddUserAttribute<int64>},
+		{TEXT("unsigned long long"), AddUserAttribute<uint64>},
+#endif
 
 		{TEXT("half"), AddUserAttribute<FFloat16>},
 		{TEXT("pxr_half::half"), AddUserAttribute<FFloat16>},
@@ -251,6 +259,13 @@ namespace UE::USDSchemaHandlerUtils::Private
 		{TEXT("VtArray<__int64>"), AddUserAttribute<TArray<int64>>},
 		{TEXT("uint64[]"), AddUserAttribute<TArray<uint64>>},
 		{TEXT("VtArray<unsigned __int64>"), AddUserAttribute<TArray<uint64>>},
+#if PLATFORM_LINUX
+		{TEXT("VtArray<long>"), AddUserAttribute<TArray<int64>>},
+		{TEXT("VtArray<unsigned long>"), AddUserAttribute<TArray<uint64>>},
+#elif PLATFORM_MAC
+		{TEXT("VtArray<long long>"), AddUserAttribute<TArray<int64>>},
+		{TEXT("VtArray<unsigned long long>"), AddUserAttribute<TArray<uint64>>},
+#endif
 
 		{TEXT("half[]"), AddUserAttribute<TArray<FFloat16>>},
 		{TEXT("VtArray<pxr_half::half>"), AddUserAttribute<TArray<FFloat16>>},
