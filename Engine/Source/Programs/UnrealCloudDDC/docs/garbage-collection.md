@@ -88,6 +88,59 @@ To exclude a single namespace from ref GC, do not toggle these global flags — 
 
 For tuning the cleanup poll frequencies (`BlobCleanupPollFrequency`, `RefCleanupPollFrequency`) and the orphan-blob grace period (`OrphanBlobCutoffDurationMinutes`), see [Configuration](configuration.md).
 
+## Filesystem cache usage estimates (experimental)
+
+`Filesystem.UsageTracking.Mode` defaults to `Legacy`. Set it to `Observe` to
+record successful blob publications, replacements and deletions in memory while
+the existing filesystem cleanup continues to enforce quotas using full scans.
+The mode and cache root are selected at process startup; restart to change them.
+
+```yaml
+Filesystem:
+  UsageTracking:
+    Mode: Observe
+```
+
+For Helm, set `config.Filesystem.UsageTracking.Mode` for API pods and
+`worker.config.Filesystem.UsageTracking.Mode` for workers with filesystem storage.
+
+Observe mode publishes OpenTelemetry gauges on the service's existing meter:
+
+| Metric | Unit | Meaning |
+|---|---|---|
+| `filesystem.usage.estimated_bytes` | `By` | Estimated committed blob bytes, labelled by `namespace`. |
+| `filesystem.usage.coverage` | `1` | Fraction of hash directories with a known baseline, labelled by `namespace`. |
+
+Only committed files in the filesystem store's blob layout count toward the estimate.
+Upload temporary files and payload staging outside the blob cache are excluded.
+Legacy quota scans still count all files inside the cache root and can reclaim
+abandoned uploads without changing the committed-blob estimate. Cleanup skips
+temporary files owned by active uploads in the same process and defers failed
+deletions to a later invocation. The estimate is
+logical file length, not allocated device space; an unlinked file held by a reader
+can still consume physical space.
+
+Accounting keeps namespace totals and allocates a compact coverage bitmap only
+when a measured leaf becomes uncertain. Per-leaf byte totals and version counters
+are deferred until reconciliation needs them.
+
+This first implementation does not inventory or restore existing contents. A
+namespace created by this process begins at known zero; an existing namespace has
+zero coverage and its estimate reflects only subsequent mutation deltas. Internally,
+those deltas can be negative after deleting pre-existing files; the bytes gauge is
+clamped to zero. A zero reading with incomplete coverage does **not** mean empty.
+Metrics appear once a namespace is read or mutated. Estimates assume a single mutating
+process per cache root; external changes are not observed.
+
+Namespace deletion is best effort with concurrent uploads: an upload may still
+publish if its temporary file survives deletion. Partial deletion invalidates
+coverage and can leave the estimate inaccurate.
+
+Checkpoint persistence, background reconciliation and `Tracked` eviction are later
+milestones. Observe mode currently resets on restart and does not repair drift or
+accelerate cleanup. Quotas remain asynchronous rather than hard admission limits;
+existing quota overrides, global/per-namespace selection and GC enable flags apply.
+
 ## Last-Access Tracking
 
 For `LastAccess` GC to work, UnrealCloudDDC must record when each ref is read. This is handled by the last-access background service, which batches access timestamps and writes them to the metadata store asynchronously.

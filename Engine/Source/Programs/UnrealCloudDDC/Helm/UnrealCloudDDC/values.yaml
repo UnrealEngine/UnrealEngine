@@ -5,6 +5,11 @@ config:
 ##
   HostSwaggerDocumentation: false
 
+  ## Process-local blob usage estimates; Legacy or Observe. Cleanup still uses full scans.
+  Filesystem:
+    UsageTracking:
+      Mode: Legacy
+
 ## Local storage for optional Block payload paging
 ## 
   DataStore:
@@ -542,7 +547,7 @@ worker:
         PayloadPaging:
           RootDir: /data/block-page-cache
 
-  ## Set to enable seperate deployments for background workers
+  ## Set to enable separate deployments for background workers
   enabled: false
 
   ## Count of replicas to run, only 1 will be doing work at a time for tasks that rely on leader election

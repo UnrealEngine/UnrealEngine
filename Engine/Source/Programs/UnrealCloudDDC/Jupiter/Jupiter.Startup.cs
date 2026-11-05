@@ -193,6 +193,7 @@ namespace Jupiter
 			services.AddSingleton(serviceType: typeof(IBuildStore), BuildStoreFactory);
 
 			services.AddSingleton<AmazonS3Store>();
+			services.AddSingleton<FilesystemUsageTracker>(provider => ActivatorUtilities.CreateInstance<FilesystemUsageTracker>(provider));
 			services.AddSingleton<FileSystemStore>();
 			services.AddSingleton<AzureBlobStore>();
 			services.AddSingleton<PeerBlobStore>();

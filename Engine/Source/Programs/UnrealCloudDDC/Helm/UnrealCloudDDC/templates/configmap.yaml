@@ -171,6 +171,10 @@ FileSystem:
 {{- if $filesystem.PerNamespaceGC }}
   PerNamespaceGC: {{ $filesystem.PerNamespaceGC }}
 {{- end }}
+{{- if $filesystem.UsageTracking }}
+  UsageTracking:
+    Mode: {{ $filesystem.UsageTracking.Mode | default "Legacy" | quote }}
+{{- end }}
 {{- end }}
 
 {{- if $config.Scylla }}

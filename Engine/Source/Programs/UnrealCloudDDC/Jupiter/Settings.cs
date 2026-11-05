@@ -227,9 +227,22 @@ namespace Jupiter
 		public Dictionary<string, string> StoragePoolContainerOverride { get; set; } = new Dictionary<string, string>();
 	}
 
+	public enum FilesystemUsageTrackingMode
+	{
+		Legacy,
+		Observe
+	}
+
+	public class FilesystemUsageTrackingSettings
+	{
+		/// <summary>Observe records process-local mutation estimates; cleanup still uses legacy scans.</summary>
+		public FilesystemUsageTrackingMode Mode { get; set; } = FilesystemUsageTrackingMode.Legacy;
+	}
+
 	public class FilesystemSettings
 	{
 		[Required] public string RootDir { get; set; } = "";
+		public FilesystemUsageTrackingSettings UsageTracking { get; set; } = new FilesystemUsageTrackingSettings();
 		public ulong MaxSizeBytes { get; set; } = 500 * 1024 * 1024;
 		public double TriggerThresholdPercentage { get; set; } = 0.95;
 		public double TargetThresholdPercentage { get; set; } = 0.85;

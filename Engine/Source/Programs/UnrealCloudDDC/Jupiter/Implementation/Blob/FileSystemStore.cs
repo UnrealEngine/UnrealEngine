@@ -18,32 +18,61 @@ using OpenTelemetry.Trace;
 
 namespace Jupiter.Implementation
 {
-	public class FileSystemStore : IBlobStore, IBlobCleanup
+	public class FileSystemStore : IBlobStore, IBlobCleanup, IDisposable
 	{
 		private readonly IServiceProvider _provider;
+		private readonly FilesystemUsageTracker _usageTracker;
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly IOptionsMonitor<FilesystemSettings> _settings;
 		private readonly Tracer _tracer;
 		private readonly ILogger<FileSystemStore> _logger;
-		private readonly ConcurrentDictionary<NamespaceId, FileStorageBackend> _backends = new ConcurrentDictionary<NamespaceId, FileStorageBackend>();
+		private readonly string _rootDir;
+		private readonly object[] _mutationGates = new object[256];
+		private readonly ConcurrentDictionary<NamespaceId, Lazy<FileStorageBackend>> _backends = new ConcurrentDictionary<NamespaceId, Lazy<FileStorageBackend>>();
 
-		public FileSystemStore(IOptionsMonitor<FilesystemSettings> settings, Tracer tracer, ILogger<FileSystemStore> logger, IServiceProvider provider, INamespacePolicyResolver namespacePolicyResolver)
+		public FileSystemStore(IOptionsMonitor<FilesystemSettings> settings, Tracer tracer, ILogger<FileSystemStore> logger, IServiceProvider provider, INamespacePolicyResolver namespacePolicyResolver, FilesystemUsageTracker usageTracker)
 		{
 			_settings = settings;
+			_rootDir = Path.GetFullPath(PathUtil.ResolvePath(settings.CurrentValue.RootDir));
+			for (int index = 0; index < _mutationGates.Length; index++)
+			{
+				_mutationGates[index] = new object();
+			}
 			_tracer = tracer;
 			_logger = logger;
 			_provider = provider;
+			_usageTracker = usageTracker;
 			_namespacePolicyResolver = namespacePolicyResolver;
 		}
 
-		private FileStorageBackend GetBackend(NamespaceId ns)
+		internal FileStorageBackend GetBackend(NamespaceId ns)
 		{
-			return _backends.GetOrAdd(ns, x => ActivatorUtilities.CreateInstance<FileStorageBackend>(_provider, GetFilesystemPath(x), x));
+			return _backends.GetOrAdd(ns, x => new Lazy<FileStorageBackend>(() => new FileStorageBackend(GetFilesystemPath(x), x, _provider.GetRequiredService<ILogger<FileStorageBackend>>(), _usageTracker, _mutationGates))).Value;
+		}
+
+		public void Dispose()
+		{
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
+
+		protected virtual void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				foreach (Lazy<FileStorageBackend> backend in _backends.Values)
+				{
+					if (backend.IsValueCreated)
+					{
+						backend.Value.Dispose();
+					}
+				}
+			}
 		}
 
 		private string GetRootDir()
 		{
-			return PathUtil.ResolvePath(_settings.CurrentValue.RootDir);
+			return _rootDir;
 		}
 
 		public static string GetFilesystemPath(BlobId blob)
@@ -151,12 +180,14 @@ namespace Jupiter.Implementation
 		
 		public Task DeleteNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 		{
-			DirectoryInfo namespaceDirectory = GetFilesystemPath(ns).ToDirectoryInfo();
-			if (namespaceDirectory.Exists)
+			GetBackend(ns).DeleteNamespace(() =>
 			{
-				namespaceDirectory.Delete(true);
-			}
-
+				DirectoryInfo directory = GetFilesystemPath(ns).ToDirectoryInfo();
+				if (directory.Exists)
+				{
+					directory.Delete(true);
+				}
+			}, cancellationToken);
 			return Task.CompletedTask;
 		}
 
@@ -220,6 +251,7 @@ namespace Jupiter.Implementation
 		private async Task<ulong> RunGCAsync(NamespaceId? ns, CancellationToken cancellationToken = default)
 		{
 			ulong countOfBlobsRemoved = 0;
+			HashSet<string> failedDeletes = new HashSet<string>(StringComparer.Ordinal);
 			(long triggerSize, long targetSize) = GetTriggerAndTargetSize(ns);
 
 			// Perform a maximum of 5 clean up runs
@@ -264,11 +296,39 @@ namespace Jupiter.Implementation
 
 					foreach (FileInfo fi in fileInfos)
 					{
+						cancellationToken.ThrowIfCancellationRequested();
+						if (failedDeletes.Contains(fi.FullName) || FileStorageBackend.IsTemporaryFileActive(fi.FullName))
+						{
+							continue;
+						}
 						hadFiles = true;
 						try
 						{
-							totalBytesDeleted += fi.Length;
-							fi.Delete();
+							long? removedBytes;
+							if (IsCommittedBlob(fi))
+							{
+								NamespaceId candidateNamespace = ns ?? new NamespaceId(fi.Directory!.Parent!.Parent!.Name);
+								string relativePath = Path.GetRelativePath(GetFilesystemPath(candidateNamespace).FullName, fi.FullName);
+								removedBytes = GetBackend(candidateNamespace).DeleteIfOlder(relativePath, cutoff, cancellationToken);
+							}
+							else
+							{
+								// Legacy quota cleanup also reclaims abandoned uploads inside the cache.
+								// They consume space but must not change committed-blob accounting.
+								fi.Refresh();
+								if (!fi.Exists || fi.LastWriteTime >= cutoff)
+								{
+									continue;
+								}
+								long length = fi.Length;
+								fi.Delete();
+								removedBytes = length;
+							}
+							if (removedBytes == null)
+							{
+								continue;
+							}
+							totalBytesDeleted += removedBytes.Value;
 							++countOfBlobsRemoved;
 
 							long currentSize = size - totalBytesDeleted;
@@ -283,12 +343,17 @@ namespace Jupiter.Implementation
 						}
 						catch (DirectoryNotFoundException)
 						{
-							// if the directory was deleted then we can ignore it to, end result is the blob is gone which is what matters
+							// Namespace deletion can invalidate an enumerated candidate.
+						}
+						catch (IOException)
+						{
+							// Active readers may prevent unlinking on Windows. Retry on a later sweep.
+							failedDeletes.Add(fi.FullName);
 						}
 					}
 				}
 
-				if (!hadFiles)
+				if (!hadFiles || totalBytesDeleted == 0)
 				{
 					return countOfBlobsRemoved;
 				}
@@ -353,10 +418,10 @@ namespace Jupiter.Implementation
 		}
 
 		/// <summary>
-		/// Calculate the total size of blobs on disk for given namespace
+		/// Calculate the total file size under the cache root or given namespace
 		/// </summary>
 		/// <param name="ns">Namespace, if set to null the total size of all namespaces will be returned</param>
-		/// <returns>Total size of blobs in bytes</returns>
+		/// <returns>Total file size in bytes, including upload temporary files inside the cache</returns>
 		public async Task<long> CalculateDiskSpaceUsedAsync(NamespaceId? ns = null)
 		{
 			using TelemetrySpan scope = _tracer.StartActiveSpan("gc.filesystem.calc_disc_usage")
@@ -394,6 +459,17 @@ namespace Jupiter.Implementation
 			return di.GetDirectories().Select(x => new NamespaceId(x.Name)).ToAsyncEnumerable();
 		}
 
+		internal static bool IsCommittedBlob(FileInfo file)
+		{
+			return ContentHash.IsWellFormed(file.Name) && file.Directory?.Name.Equals(file.Name.Substring(2, 2), StringComparison.OrdinalIgnoreCase) == true
+				&& file.Directory.Parent?.Name.Equals(file.Name.Substring(0, 2), StringComparison.OrdinalIgnoreCase) == true;
+		}
+
+		internal Task<BlobContents> MoveBufferedPayloadAndOpenAsync(NamespaceId ns, BlobId blobId, FilesystemBufferedPayload bufferedPayload, CancellationToken cancellationToken)
+		{
+			return GetBackend(ns).MoveBufferedPayloadAndOpenAsync(GetFilesystemPath(blobId), bufferedPayload, cancellationToken);
+		}
+
 		public async Task MoveBufferedPayloadAsync(NamespaceId ns, BlobId blobId, FilesystemBufferedPayload bufferedPayload, CancellationToken cancellationToken)
 		{
 			string path = GetFilesystemPath(blobId);
@@ -401,26 +477,97 @@ namespace Jupiter.Implementation
 		}
 	}
 
-	public class FileStorageBackend : IStorageBackend
+	public class FileStorageBackend : IStorageBackend, IDisposable
 	{
 		private readonly ILogger _logger;
 		private readonly DirectoryReference _baseDir;
 		private readonly NamespaceId _namespaceId;
-		private readonly IOptionsMonitor<FilesystemSettings> _settings;
+		private readonly Lazy<FilesystemUsageTracker.NamespaceAccountingState> _usage;
+		private readonly ReaderWriterLockSlim _lifetime = new ReaderWriterLockSlim();
+		private readonly object[] _mutationGates;
 
 		private const int DefaultBufferSize = 4096;
 
-		public FileStorageBackend(DirectoryReference baseDir, NamespaceId ns, ILogger<FileStorageBackend> logger, IOptionsMonitor<FilesystemSettings> settings)
+		public FileStorageBackend(DirectoryReference baseDir, NamespaceId ns, ILogger<FileStorageBackend> logger, FilesystemUsageTracker usageTracker, object[] mutationGates)
 		{
 			_logger = logger;
 			_baseDir = baseDir;
 			_namespaceId = ns;
-			_settings = settings;
+			_mutationGates = mutationGates;
+			_usage = new Lazy<FilesystemUsageTracker.NamespaceAccountingState>(() => usageTracker.RegisterNamespace(ns, knownEmpty: !_baseDir.ToDirectoryInfo().Exists));
 		}
 
-		private string GetRootDir()
+		public void Dispose()
 		{
-			return PathUtil.ResolvePath(_settings.CurrentValue.RootDir);
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
+
+		protected virtual void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				_lifetime.Dispose();
+			}
+		}
+
+		/// <summary>Only final synchronous file operations run under these gates, never streaming or enumeration.</summary>
+		private T WithMutation<T>(string path, Func<LeafUsageContext, T> action)
+		{
+			FilesystemUsageTracker.NamespaceAccountingState usage = _usage.Value;
+			int leaf = Convert.ToInt32(Path.GetFileName(path).Substring(0, 4), 16);
+			_lifetime.EnterReadLock();
+			try
+			{
+				lock (_mutationGates[HashCode.Combine(_namespaceId, leaf) & (_mutationGates.Length - 1)])
+				{
+					return action(new LeafUsageContext(usage, leaf));
+				}
+			}
+			finally
+			{
+				_lifetime.ExitReadLock();
+			}
+		}
+
+		internal void DeleteNamespace(Action deleteDirectory, CancellationToken cancellationToken)
+		{
+			FilesystemUsageTracker.NamespaceAccountingState usage = _usage.Value;
+			_lifetime.EnterWriteLock();
+			try
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				try
+				{
+					deleteDirectory();
+					usage.Reset(knownEmpty: true);
+				}
+				catch
+				{
+					// A recursive delete may have partially succeeded. Invalidate coverage.
+					usage.Reset(knownEmpty: false);
+					throw;
+				}
+			}
+			finally
+			{
+				_lifetime.ExitWriteLock();
+			}
+		}
+
+		private readonly struct LeafUsageContext
+		{
+			private readonly FilesystemUsageTracker.NamespaceAccountingState _usage;
+			private readonly int _leaf;
+
+			internal LeafUsageContext(FilesystemUsageTracker.NamespaceAccountingState usage, int leaf)
+			{
+				_usage = usage;
+				_leaf = leaf;
+			}
+
+			internal void Record(long delta) => _usage.Record(delta);
+			internal void MarkUncertain() => _usage.MarkUncertain(_leaf);
 		}
 
 		public static FileInfo GetFilesystemPath(string rootDir, NamespaceId ns, BlobId blob)
@@ -441,48 +588,124 @@ namespace Jupiter.Implementation
 
 		public DirectoryInfo GetFilesystemPath(NamespaceId ns)
 		{
-			return new DirectoryInfo(Path.Combine(GetRootDir(), ns.ToString()));
+			return new DirectoryInfo(Path.Combine(_baseDir.ParentDirectory!.FullName, ns.ToString()));
 		}
 
 		static readonly string s_processSuffix = Guid.NewGuid().ToString();
 		static int s_uniqueId = 0;
+		private static readonly ConcurrentDictionary<string, byte> s_activeTemporaryFiles = new ConcurrentDictionary<string, byte>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+		internal static bool IsTemporaryFileActive(string path) => s_activeTemporaryFiles.ContainsKey(path);
+
+		private static void ReserveTemporaryFile(string path)
+		{
+			if (!s_activeTemporaryFiles.TryAdd(path, 0))
+			{
+				throw new IOException("Temporary cache path is already in use");
+			}
+		}
 
 		public async Task WriteAsync(string path, Stream content, CancellationToken cancellationToken = default)
 		{
-			FileInfo filePath = GetFilesystemPath(path);
-			filePath.Directory?.Create();
-
-			if (!File.Exists(filePath.FullName))
+			FileInfo destination = GetFilesystemPath(path);
+			int uniqueId = Interlocked.Increment(ref s_uniqueId);
+			string temporaryPath = $"{destination.FullName}.{s_processSuffix}.{uniqueId}";
+			FileStream? stream = null;
+			ReserveTemporaryFile(temporaryPath);
+			try
 			{
-				int uniqueId = Interlocked.Increment(ref s_uniqueId);
-
-				string tempFilePath = $"{filePath.FullName}.{s_processSuffix}.{uniqueId}";
-
-				await using (FileStream fs = new FileStream(tempFilePath, FileMode.Create, FileAccess.Write, FileShare.Read, DefaultBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
+				stream = WithMutation<FileStream?>(path, _ =>
 				{
-					await content.CopyToAsync(fs, cancellationToken);
+					cancellationToken.ThrowIfCancellationRequested();
+					if (File.Exists(destination.FullName))
+					{
+						UpdateLastWriteTime(destination.FullName, DateTime.UnixEpoch);
+						return null;
+					}
+					destination.Directory!.Create();
+					return new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read, DefaultBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+				});
+				if (stream == null)
+				{
+					return;
 				}
-
+				await using (stream)
+				{
+					await content.CopyToAsync(stream, cancellationToken);
+				}
+				WithMutation(path, usageContext =>
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					PublishFile(temporaryPath, destination, overwrite: false, usageContext);
+					return true;
+				});
+			}
+			finally
+			{
 				try
 				{
-					File.Move(tempFilePath, filePath.FullName, true);
+					if (stream != null)
+					{
+						RemoveTemporaryFile(temporaryPath);
+					}
 				}
-				catch (IOException) when (File.Exists(filePath.FullName))
+				finally
 				{
-				}
-				catch (UnauthorizedAccessException) when (File.Exists(filePath.FullName))
-				{
-				}
-
-				filePath.Refresh();
-
-				if (filePath.Length == 0)
-				{
-					_logger.LogWarning("0 byte file written as {Path} {Method}", path, "Stream");
+					s_activeTemporaryFiles.TryRemove(temporaryPath, out _);
 				}
 			}
+		}
 
-			UpdateLastWriteTime(filePath.FullName, DateTime.UnixEpoch);
+		private void RemoveTemporaryFile(string temporaryPath)
+		{
+			try
+			{
+				File.Delete(temporaryPath);
+			}
+			catch (DirectoryNotFoundException)
+			{
+				// Namespace deletion already removed this upload's temporary file.
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				_logger.LogWarning(ex, "Unable to remove filesystem upload temporary file {Path}", temporaryPath);
+			}
+		}
+
+		private void PublishFile(string source, FileInfo destination, bool overwrite, LeafUsageContext usageContext)
+		{
+			try
+			{
+				destination.Refresh();
+				if (!overwrite && destination.Exists)
+				{
+					return;
+				}
+				long previousLength = destination.Exists ? destination.Length : 0;
+				long publishedLength = new FileInfo(source).Length;
+				File.Move(source, destination.FullName, overwrite);
+				usageContext.Record(publishedLength - previousLength);
+				UpdateLastWriteTime(destination.FullName, DateTime.UnixEpoch);
+				if (publishedLength == 0)
+				{
+					_logger.LogWarning("0 byte file published as {Path}", destination.FullName);
+				}
+			}
+			catch (IOException) when (File.Exists(destination.FullName))
+			{
+				// Preserve the existing blob when another writer wins publication or an
+				// open Windows reader prevents replacement. Shared-root Legacy mode relies on this.
+				usageContext.MarkUncertain();
+			}
+			catch (UnauthorizedAccessException) when (!overwrite && File.Exists(destination.FullName))
+			{
+				usageContext.MarkUncertain();
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				usageContext.MarkUncertain();
+				throw;
+			}
 		}
 
 		/// <summary>
@@ -510,20 +733,41 @@ namespace Jupiter.Implementation
 
 		public Task<BlobContents?> TryReadAsync(string path, LastAccessTrackingFlags flags, CancellationToken cancellationToken = default)
 		{
-			FileInfo filePath = GetFilesystemPath(path);
-
-			if (!File.Exists(filePath.FullName))
+			_ = _usage.Value;
+			cancellationToken.ThrowIfCancellationRequested();
+			// Cache reads may race eviction; a disappearing file is a cache miss.
+			try
+			{
+				return Task.FromResult<BlobContents?>(OpenContents(path, flags));
+			}
+			catch (FileNotFoundException)
 			{
 				return Task.FromResult<BlobContents?>(null);
 			}
+			catch (DirectoryNotFoundException)
+			{
+				return Task.FromResult<BlobContents?>(null);
+			}
+		}
 
+		private BlobContents OpenContents(string path, LastAccessTrackingFlags flags)
+		{
+			FileInfo filePath = GetFilesystemPath(path);
 			if (flags == LastAccessTrackingFlags.DoTracking)
 			{
 				UpdateLastWriteTime(filePath.FullName, DateTime.UtcNow);
 			}
-			FileStream fs = new FileStream(filePath.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, DefaultBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
-
-			return Task.FromResult<BlobContents?>(new BlobContents(fs, fs.Length, localPath: $"{_namespaceId}/{path}", absolutePath: filePath.FullName));
+			FileStream stream = new FileStream(filePath.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, DefaultBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+			try
+			{
+				// The returned BlobContents owns the stream from this point onward.
+				return new BlobContents(stream, stream.Length, localPath: $"{_namespaceId}/{path}", absolutePath: filePath.FullName);
+			}
+			catch
+			{
+				stream.Dispose();
+				throw;
+			}
 		}
 
 		public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
@@ -535,12 +779,34 @@ namespace Jupiter.Implementation
 
 		public Task DeleteAsync(string path, CancellationToken cancellationToken = default)
 		{
-			FileInfo filePath = GetFilesystemPath(path);
-			if (File.Exists(filePath.FullName))
-			{
-				filePath.Delete();
-			}
+			DeleteIfOlder(path, cutoff: null, cancellationToken);
 			return Task.CompletedTask;
+		}
+
+		internal long? DeleteIfOlder(string path, DateTime? cutoff, CancellationToken cancellationToken)
+		{
+			return WithMutation<long?>(path, usageContext =>
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				FileInfo file = GetFilesystemPath(path);
+				try
+				{
+					file.Refresh();
+					if (!file.Exists || (cutoff != null && file.LastWriteTime >= cutoff.Value))
+					{
+						return null;
+					}
+					long length = file.Length;
+					file.Delete();
+					usageContext.Record(-length);
+					return length;
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					usageContext.MarkUncertain();
+					throw;
+				}
+			});
 		}
 
 		public IAsyncEnumerable<(string, DateTime)> ListAsync(CancellationToken cancellationToken = default)
@@ -556,7 +822,7 @@ namespace Jupiter.Implementation
 				yield break;
 			}
 
-			foreach (FileInfo file in di.EnumerateFiles("*", SearchOption.AllDirectories))
+			foreach (FileInfo file in di.EnumerateFiles("*", SearchOption.AllDirectories).Where(FileSystemStore.IsCommittedBlob))
 			{
 				string path = new FileReference(file).MakeRelativeTo(_baseDir).Replace(Path.DirectorySeparatorChar, '/');
 				yield return (path, file.LastWriteTime);
@@ -571,25 +837,51 @@ namespace Jupiter.Implementation
 
 		public Task MoveBufferedPayloadAsync(string path, FilesystemBufferedPayload bufferedPayload, CancellationToken cancellationToken)
 		{
-			FileInfo fileInfo = GetFilesystemPath(path);
-			if (cancellationToken.IsCancellationRequested)
-			{
-				return Task.CompletedTask;
-			}
-			
-			fileInfo.Directory?.Create();
+			PublishBufferedPayload(path, bufferedPayload, openContents: false, cancellationToken);
+			return Task.CompletedTask;
+		}
 
+		internal Task<BlobContents> MoveBufferedPayloadAndOpenAsync(string path, FilesystemBufferedPayload bufferedPayload, CancellationToken cancellationToken)
+		{
+			return Task.FromResult(PublishBufferedPayload(path, bufferedPayload, openContents: true, cancellationToken)!);
+		}
+
+		private BlobContents? PublishBufferedPayload(string path, FilesystemBufferedPayload bufferedPayload, bool openContents, CancellationToken cancellationToken)
+		{
+			FileInfo destination = GetFilesystemPath(path);
+			int uniqueId = Interlocked.Increment(ref s_uniqueId);
+			string temporaryPath = $"{destination.FullName}.{s_processSuffix}.{uniqueId}";
+			ReserveTemporaryFile(temporaryPath);
 			try
 			{
-				File.Move(bufferedPayload.TempFile.FullName, fileInfo.FullName, true);
+				WithMutation(path, _ =>
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					destination.Directory!.Create();
+					return true;
+				});
+				// File.Move may copy across volumes. Stage outside the mutation gate so a
+				// slow or failed copy never blocks mutations or exposes a partial committed blob.
+				File.Move(bufferedPayload.TempFile.FullName, temporaryPath);
+				return WithMutation(path, usageContext =>
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					PublishFile(temporaryPath, destination, overwrite: true, usageContext);
+					// Keep eviction excluded until the reader owns an open handle.
+					return openContents ? OpenContents(path, LastAccessTrackingFlags.DoTracking) : null;
+				});
 			}
-			catch (IOException) when (File.Exists(fileInfo.FullName))
+			finally
 			{
+				try
+				{
+					RemoveTemporaryFile(temporaryPath);
+				}
+				finally
+				{
+					s_activeTemporaryFiles.TryRemove(temporaryPath, out _);
+				}
 			}
-
-			UpdateLastWriteTime(fileInfo.FullName, DateTime.UnixEpoch);
-
-			return Task.CompletedTask;
 		}
 	}
 }

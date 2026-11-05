@@ -450,10 +450,17 @@ public class BlobService : IBlobService
 							.SetAttribute("BlobStore", blobStore.GetType().Name);
 
 						// blob is buffered on filesystem and needs to be written into the filesystem cache only this allows us to move the file instead of copying
-						await fileSystemStore.MoveBufferedPayloadAsync(ns, blob, payload, cancellationToken: cancellationToken);
-
-						await blobContents.DisposeAsync();
-						return await blobStore.GetObjectAsync(ns, blob, cancellationToken: cancellationToken);
+						BlobContents populatedContents = await fileSystemStore.MoveBufferedPayloadAndOpenAsync(ns, blob, payload, cancellationToken);
+						try
+						{
+							await blobContents.DisposeAsync();
+							return populatedContents;
+						}
+						catch
+						{
+							await populatedContents.DisposeAsync();
+							throw;
+						}
 					}
 				}
 
