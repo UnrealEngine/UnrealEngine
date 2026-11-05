@@ -4,10 +4,13 @@
 
 #include "Features/IModularFeature.h"
 #include "Features/IModularFeatures.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Modules/ModuleManager.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Input/SHyperlink.h"
+#include "Widgets/SOverlay.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Widgets/SSegmentedBarGraph.h"
@@ -18,6 +21,7 @@
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/ObjectProfiler/IObjectProfilerExtender.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
+#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByClassCategory.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectDetailsView.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectProfilerToolbar.h"
 #include "Insights/Metrics/Widgets/SMetricsCollectionView.h"
@@ -63,6 +67,8 @@ const TCHAR* SObjectProfilerWindow::GetAnalyticsEventName() const
 
 void SObjectProfilerWindow::Reset()
 {
+	SetSegments(TArray<TSharedPtr<IBarGraphSegment>>());
+
 	if (ObjectTableTreeView)
 	{
 		ObjectTableTreeView->Reset();
@@ -367,32 +373,6 @@ TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 	IUnrealInsightsModule& InsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(ObjectProfilerTabId);
 
-#if 0 // debug code
-	auto Segment1 = MakeShared<FCustomBarGraphSegment>();
-	Segment1->Size = 50.0;
-	Segment1->Text = LOCTEXT("Segment1", "Textures");
-	Segment1->ToolTipText = LOCTEXT("Segment1_TT", "Textures...");
-	Segment1->Color = FLinearColor(0.4f, 0.0f, 0.1f, 1.0f);
-	Segment1->TextColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-	Segments.Add(Segment1);
-
-	auto Segment2 = MakeShared<FCustomBarGraphSegment>();
-	Segment2->Size = 30.0;
-	Segment2->Text = LOCTEXT("Segment2", "Materials");
-	Segment2->ToolTipText = LOCTEXT("Segment2_TT", "Materials...");
-	Segment2->Color = FLinearColor(0.0f, 0.2f, 0.0f, 1.0f);
-	Segment2->TextColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-	Segments.Add(Segment2);
-
-	auto Segment3 = MakeShared<FCustomBarGraphSegment>();
-	Segment3->Size = 20.0;
-	Segment3->Text = LOCTEXT("Segment3_Verse", "Verse");
-	Segment3->ToolTipText = LOCTEXT("Segment3_TT", "Verse objects");
-	Segment3->Color = FLinearColor(0.1f, 0.0f, 0.4f, 1.0f);
-	Segment3->TextColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-	Segments.Add(Segment3);
-#endif
-
 	return SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 		.BorderBackgroundColor(FLinearColor(0.014f, 0.014f, 0.014f, 1.0f))
@@ -419,11 +399,154 @@ TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 				SNew(SBox)
 				.HeightOverride(22.0f)
 				[
-					SAssignNew(SegmentedBarGraph, SSegmentedBarGraph)
-					.SegmentsSource(&Segments)
+					SNew(SOverlay)
+
+					+ SOverlay::Slot()
+					[
+						SAssignNew(SegmentedBarGraph, SSegmentedBarGraph)
+						.Visibility(this, &SObjectProfilerWindow::GetSegmentedBarGraphVisibility)
+						.SegmentsSource(&Segments)
+						.OnSegmentClicked(this, &SObjectProfilerWindow::HandleSegmentClicked)
+					]
+
+					+ SOverlay::Slot()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SHorizontalBox)
+						.Visibility(this, &SObjectProfilerWindow::GetSegmentedBarGraphHintVisibility)
+
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.0f)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+							.Text(this, &SObjectProfilerWindow::GetSegmentedBarGraphHintText)
+						]
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
+						[
+							SNew(SHyperlink)
+							.Visibility(this, &SObjectProfilerWindow::GetClearCategoryFilterVisibility)
+							.Text(LOCTEXT("ClearCategoryFilter", "Clear filter"))
+							.ToolTipText(LOCTEXT("ClearCategoryFilterToolTip", "Removes the class category filter set from the Estimated Memory Breakdown bar."))
+							.OnNavigate(this, &SObjectProfilerWindow::ClearCategoryFilter)
+						]
+					]
 				]
 			]
 		];
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectProfilerWindow::SetSegments(TArray<TSharedPtr<IBarGraphSegment>> InSegments)
+{
+	check(IsInGameThread());
+
+	Segments = MoveTemp(InSegments);
+	if (SegmentedBarGraph)
+	{
+		SegmentedBarGraph->RequestGraphRefresh();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility SObjectProfilerWindow::GetSegmentedBarGraphVisibility() const
+{
+	// Hidden while the table has no rows too: the grouping does not run then, so the segments would belong to the previous table.
+	return (bIsSegmentedBarGraphVisible && ObjectTableTreeView && ObjectTableTreeView->CanFilterByCategory() && ObjectTableTreeView->HasRowsToShow()) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility SObjectProfilerWindow::GetSegmentedBarGraphHintVisibility() const
+{
+	// Only when the layout is the reason the bar is hidden.
+	return (bIsSegmentedBarGraphVisible && ObjectTableTreeView && !ObjectTableTreeView->CanFilterByCategory()) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectProfilerWindow::GetSegmentedBarGraphHintText() const
+{
+	const TArray<FString> CategoryFilter = ObjectTableTreeView ? ObjectTableTreeView->GetCategoryFilter() : TArray<FString>();
+	if (CategoryFilter.IsEmpty())
+	{
+		return LOCTEXT("SegmentedBarGraphInactiveHint", "Shown when the table is grouped by Class Category first, as in the Assets view.");
+	}
+
+	// The filter still applies to the table in this layout, so say so and name it.
+	constexpr int32 MaxNamedCategories = 3;
+	FString Names = FString::Join(TArrayView<const FString>(CategoryFilter.GetData(), FMath::Min(CategoryFilter.Num(), MaxNamedCategories)), TEXT(", "));
+	if (CategoryFilter.Num() > MaxNamedCategories)
+	{
+		Names = FString::Printf(TEXT("%s and %d more"), *Names, CategoryFilter.Num() - MaxNamedCategories);
+	}
+	return FText::Format(LOCTEXT("SegmentedBarGraphInactiveHintFilteredFmt", "Category filter: {0}. The bar is shown when the table is grouped by Class Category first, as in the Assets view."), FText::FromString(Names));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility SObjectProfilerWindow::GetClearCategoryFilterVisibility() const
+{
+	return (ObjectTableTreeView && !ObjectTableTreeView->GetCategoryFilter().IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectProfilerWindow::ClearCategoryFilter()
+{
+	if (ObjectTableTreeView)
+	{
+		ObjectTableTreeView->SetCategoryFilter(TArray<FString>());
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectProfilerWindow::HandleSegmentClicked(int32 SegmentIndex)
+{
+	// The bar is collapsed while no grouping updates it; a click can still arrive in the same frame.
+	if (!ObjectTableTreeView || !ObjectTableTreeView->CanFilterByCategory() || !Segments.IsValidIndex(SegmentIndex))
+	{
+		return;
+	}
+
+	const TArray<FString>& Categories = StaticCastSharedPtr<FObjClassBarGraphSegment>(Segments[SegmentIndex])->GetCategories();
+	const TArray<FString> CategoryFilter = ObjectTableTreeView->GetCategoryFilter();
+	const bool bSelected = Categories.ContainsByPredicate([&CategoryFilter](const FString& Category)
+	{
+		return CategoryFilter.Contains(Category);
+	});
+
+	TArray<FString> NewCategoryFilter;
+	if (FSlateApplication::Get().GetModifierKeys().IsControlDown())
+	{
+		NewCategoryFilter = CategoryFilter;
+		if (bSelected)
+		{
+			NewCategoryFilter.RemoveAll([&Categories](const FString& Category)
+			{
+				return Categories.Contains(Category);
+			});
+		}
+		else
+		{
+			NewCategoryFilter.Append(Categories);
+		}
+	}
+	else if (!bSelected)
+	{
+		NewCategoryFilter = Categories;
+	}
+
+	ObjectTableTreeView->SetCategoryFilter(MoveTemp(NewCategoryFilter));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -4,6 +4,8 @@
 
 #include "CoreTypes.h"
 
+#include <atomic>
+
 // TraceInsights
 #include "Insights/ObjectProfiler/IObjectProfilerSession.h"
 #include "Insights/Table/Widgets/SSessionTableTreeView.h"
@@ -22,6 +24,7 @@ namespace UE::Insights::ObjectProfiler
 {
 
 class IAssetInfoProvider;
+class FObjectGroupingByClassCategory;
 class FObjectNode;
 class FObjectTable;
 class SObjectDetailsView;
@@ -144,6 +147,21 @@ public:
 
 	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
 
+	/** The snapshot shown in the table; the class category grouping tags the bar it builds with it so a stale publish can be dropped. */
+	uint32 GetCurrentSnapshotId() const { return CurrentSnapshotId; }
+
+	/** False while the table has no rows to show, so the bar hides instead of keeping segments the grouping never rebuilt. */
+	bool HasRowsToShow() const { return bHasRowsToShow.load(std::memory_order_relaxed); }
+
+	/** The class category filter set from the Estimated Memory Breakdown bar; it lives on the class category grouping. */
+	TArray<FString> GetCategoryFilter() const;
+
+	/** Shows only the class category groups with these display names (an empty array shows all). */
+	void SetCategoryFilter(TArray<FString> InCategoryFilter);
+
+	/** True when the current groupings include the one that builds the Estimated Memory Breakdown bar. */
+	bool CanFilterByCategory() const;
+
 	void PostApplyAssetsViewPreset();
 
 protected:
@@ -221,6 +239,8 @@ private:
 	bool bShowOnlyPersistentLevelObjects = false; // shows only the objects whose outer chain reaches the Persistent Level
 	bool bShowOnlySceneGraphObjects = false; // shows only the Scene Graph objects
 
+	TSharedPtr<FObjectGroupingByClassCategory> ClassCategoryGrouping; // owns the category filter set from the Estimated Memory Breakdown bar
+
 	bool bFilterByClassType = false;
 	bool bShowOnlyFieldObjects = false; // shows only the UField objects (including UStruct objects)
 	bool bShowOnlyStructObjects = false; // shows only the UStruct objects (including UClass and UFunction objects)
@@ -237,6 +257,7 @@ private:
 	bool bIsHierarchyBreadcrumbTrailVisible = false;
 
 	bool bHasTotalEstimatedMemory = false;
+	std::atomic<bool> bHasRowsToShow{ false }; // set at the end of each update on the task thread, read by the window on the game thread
 
 	//////////////////////////////////////////////////
 

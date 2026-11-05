@@ -703,6 +703,41 @@ void SObjectTableTreeView::SetShowOnlySceneGraphObjects(bool bShowOnly)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+TArray<FString> SObjectTableTreeView::GetCategoryFilter() const
+{
+	return ClassCategoryGrouping ? ClassCategoryGrouping->GetCategoryFilter() : TArray<FString>();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::SetCategoryFilter(TArray<FString> InCategoryFilter)
+{
+	check(IsInGameThread());
+
+	if (!ClassCategoryGrouping || ClassCategoryGrouping->GetCategoryFilter() == InCategoryFilter)
+	{
+		return;
+	}
+
+	ClassCategoryGrouping->SetCategoryFilter(MoveTemp(InCategoryFilter));
+	// The filter is applied while grouping, so the node filtering pass does not need to run again.
+	OnGroupingChanged();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SObjectTableTreeView::CanFilterByCategory() const
+{
+	// Same rule as the grouping: it updates the bar only at the top of the hierarchy, first or right after the flat "All" grouping.
+	const int32 Index = CurrentGroupings.IndexOfByPredicate([](const TSharedPtr<FTreeNodeGrouping>& Grouping)
+	{
+		return Grouping->Is<FObjectGroupingByClass>() && Grouping->As<FObjectGroupingByClass>().ShouldTryUpdateSegmentedBarGraph();
+	});
+	return Index == 0 || (Index == 1 && CurrentGroupings[0]->Is<FTreeNodeGroupingFlat>());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
@@ -1154,14 +1189,14 @@ void SObjectTableTreeView::InternalCreateGroupings()
 
 	int32 Index = 1; // after the Flat ("All") grouping
 
-	auto ClassCategoryGrouping = MakeShared<FObjectGroupingByClassCategory>(SharedThis(this));
+	ClassCategoryGrouping = MakeShared<FObjectGroupingByClassCategory>(SharedThis(this));
 	ClassCategoryGrouping->SetShouldHideObjectBaseClass(true);
-	ClassCategoryGrouping->SetShouldUpdateSegmentedBarGraph(true);
+	ClassCategoryGrouping->SetShouldTryUpdateSegmentedBarGraph(true);
 	AvailableGroupings.Insert(ClassCategoryGrouping, Index++);
 
 	auto ClassHierarchyGrouping = MakeShared<FObjectGroupingByClassHierarchy>(SharedThis(this));
 	ClassHierarchyGrouping->SetShouldHideObjectBaseClass(true);
-	ClassHierarchyGrouping->SetShouldUpdateSegmentedBarGraph(false);
+	ClassHierarchyGrouping->SetShouldTryUpdateSegmentedBarGraph(false);
 	AvailableGroupings.Insert(ClassHierarchyGrouping, Index++);
 
 	AvailableGroupings.Insert(MakeShared<FObjectGroupingByObjectName>(), Index++);
@@ -1243,6 +1278,7 @@ void SObjectTableTreeView::PostApplyAssetsViewPreset()
 void SObjectTableTreeView::Reset()
 {
 	CurrentSnapshotId = uint32(-1);
+	bHasRowsToShow = false;
 	NextTimestamp = 0;
 	AvailableSnapshots.Empty();
 	STableTreeView::Reset();
@@ -1291,6 +1327,10 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 		Classes.Empty();
 		Packages.Empty();
 		TableRowNodes.Empty();
+		if (PendingSnapshotId != CurrentSnapshotId && ClassCategoryGrouping)
+		{
+			ClassCategoryGrouping->SetCategoryFilter(TArray<FString>()); // the tree update below regroups
+		}
 		CurrentSnapshotId = PendingSnapshotId;
 		bHasTotalEstimatedMemory = false;
 
@@ -1988,6 +2028,8 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 
 void SObjectTableTreeView::UpdateBannerText()
 {
+	bHasRowsToShow.store(FilteredNodesPtr ? FilteredNodesPtr->Num() > 0 : TableRowNodes.Num() > 0, std::memory_order_relaxed);
+
 	if (FilteredNodesPtr && FilteredNodesPtr->Num() == 0 && TableRowNodes.Num() > 0)
 	{
 		if (bHideObjectsExternalToProject)

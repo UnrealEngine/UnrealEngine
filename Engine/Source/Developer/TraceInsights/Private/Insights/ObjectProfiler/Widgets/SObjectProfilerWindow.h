@@ -41,30 +41,6 @@ extern TRACEINSIGHTS_API const FName ObjectProfilerTabId;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FCustomBarGraphSegment : public UE::Insights::IBarGraphSegment
-{
-	friend class SObjectProfilerWindow;
-
-public:
-	FCustomBarGraphSegment() {}
-	virtual ~FCustomBarGraphSegment() {}
-
-	virtual double GetSize() const { return Size; }
-	virtual FText GetText() const { return Text; }
-	virtual FText GetToolTipText() const { return ToolTipText; }
-	virtual FLinearColor GetColor() const { return Color; }
-	virtual FLinearColor GetTextColor() const { return TextColor; }
-
-private:
-	double Size;
-	FText Text;
-	FText ToolTipText;
-	FLinearColor Color;
-	FLinearColor TextColor;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 /** Implements the Object Insights window. */
 class SObjectProfilerWindow : public ::Insights::SMajorTabWindow, public IObjectProfilerMemoryView
 {
@@ -89,10 +65,11 @@ public:
 	TSharedPtr<SObjectTableTreeView> GetObjectTableTreeView() const { return ObjectTableTreeView; }
 	TSharedPtr<SObjectDetailsView> GetObjectDetailsView() const { return ObjectDetailsView; }
 
-	void ShowHideSegmentedBarGraph(bool bOnOff) { /* TODO */ }
+	void ShowHideSegmentedBarGraph(bool bOnOff) { bIsSegmentedBarGraphVisible = bOnOff; }
 
-	TArray<TSharedPtr<IBarGraphSegment>>& GetSegments() { return Segments; }
 	const TArray<TSharedPtr<IBarGraphSegment>>& GetSegments() const { return Segments; }
+	/** Replaces the Estimated Memory Breakdown segments and refreshes the bar. Game thread only. */
+	void SetSegments(TArray<TSharedPtr<IBarGraphSegment>> InSegments);
 	TSharedPtr<SSegmentedBarGraph> GetSegmentedBarGraph() const { return SegmentedBarGraph; }
 
 	const FName& GetLogListingName() const { return LogListingName; }
@@ -117,6 +94,16 @@ private:
 
 	TSharedRef<SDockTab> SpawnTab_SnapshotMetricsView(const FSpawnTabArgs& Args);
 	void OnTabClosed_SnapshotMetricsView(TSharedRef<SDockTab> TabBeingClosed);
+
+	/** Filters the Objects table to the clicked segment's categories, or clears the filter when the segment is highlighted; with Ctrl, toggles the segment's categories in the filter. */
+	void HandleSegmentClicked(int32 SegmentIndex);
+
+	/** The bar is collapsed while no grouping updates it, so it never shows stale segments; a hint takes its place. */
+	EVisibility GetSegmentedBarGraphVisibility() const;
+	EVisibility GetSegmentedBarGraphHintVisibility() const;
+	FText GetSegmentedBarGraphHintText() const;
+	EVisibility GetClearCategoryFilterVisibility() const;
+	void ClearCategoryFilter();
 
 private:
 	TSharedPtr<IAssetInfoProvider> AssetInfoProvider;

@@ -4,16 +4,48 @@
 
 #include "CoreTypes.h"
 
+#include "Containers/UnrealString.h"
+#include "HAL/CriticalSection.h"
+
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/BaseTreeNode.h"
 #include "InsightsCore/Table/ViewModels/TableTreeNode.h"
 #include "InsightsCore/Table/ViewModels/TreeNodeGrouping.h"
+#include "InsightsCore/ViewModels/IBarGraphSegment.h"
 
 namespace UE::Insights::ObjectProfiler
 {
 
 class FObjectNode;
 class SObjectTableTreeView;
+
+class FObjClassBarGraphSegment : public UE::Insights::IBarGraphSegment
+{
+	friend class FObjectGroupingByClass;
+
+public:
+	FObjClassBarGraphSegment() = default;
+	virtual ~FObjClassBarGraphSegment() override = default;
+
+	virtual double GetSize() const override { return Size; }
+	virtual FText GetText() const override { return Text; }
+	virtual FText GetToolTipText() const override { return ToolTipText; }
+	virtual FLinearColor GetColor() const override { return Color; }
+	virtual FLinearColor GetTextColor() const override { return TextColor; }
+	virtual FLinearColor GetBorderColor() const override { return BorderColor; }
+
+	/** Display names of the class category groups in this segment; the "Other" segment has several. */
+	const TArray<FString>& GetCategories() const { return Categories; }
+
+private:
+	double Size = 0.0;
+	FText Text;
+	FText ToolTipText;
+	FLinearColor Color = FLinearColor::White;
+	FLinearColor TextColor = FLinearColor::Black;
+	FLinearColor BorderColor = FLinearColor::Transparent;
+	TArray<FString> Categories;
+};
 
 class FObjectGroupingByClass : public FTreeNodeGrouping
 {
@@ -28,18 +60,28 @@ public:
 	bool ShouldHideObjectBaseClass() const { return bShouldHideObjectBaseClass; }
 	void SetShouldHideObjectBaseClass(bool bOnOff) { bShouldHideObjectBaseClass = bOnOff; }
 
-	bool ShouldUpdateSegmentedBarGraph() const { return bShouldUpdateSegmentedBarGraph; }
-	void SetShouldUpdateSegmentedBarGraph(bool bOnOff) { bShouldUpdateSegmentedBarGraph = bOnOff; }
+	/** Whether this grouping updates the Estimated Memory Breakdown bar; it does so only when it produces the top-level breakdown (see GroupNodes). */
+	bool ShouldTryUpdateSegmentedBarGraph() const { return bTryUpdateSegmentedBarGraph; }
+	void SetShouldTryUpdateSegmentedBarGraph(bool bOnOff) { bTryUpdateSegmentedBarGraph = bOnOff; }
+
+	/** Keeps only the class category groups with these display names (an empty array keeps all). Thread safe; the caller invalidates the grouping. */
+	void SetCategoryFilter(TArray<FString> InCategoryFilter);
+	TArray<FString> GetCategoryFilter() const;
 
 	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 
 private:
-	void UpdateSegmentedBarGraph(FTableTreeNode& ParentGroup) const;
+	void UpdateSegmentedBarGraph(const FTableTreeNode& ParentGroup, const TArray<FString>& InCategoryFilter, uint32 InSnapshotId, IAsyncOperationProgress& InAsyncOperationProgress) const;
+	void FilterCategoryGroups(FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, const TArray<FString>& InCategoryFilter) const;
 
 private:
 	TWeakPtr<SObjectTableTreeView> WeakObjectTableTreeView;
 	bool bShouldHideObjectBaseClass = true;
-	bool bShouldUpdateSegmentedBarGraph = true;
+	bool bTryUpdateSegmentedBarGraph = true;
+
+	mutable FCriticalSection CategoryFilterLock; // set on the game thread, read by GroupNodes on a task thread
+	TArray<FString> CategoryFilter;
+	FLinearColor FilteredSegmentColor; // resolved in the constructor; the theme colors are not read on the task thread
 };
 
 class FObjectGroupingByClassCategory : public FObjectGroupingByClass
