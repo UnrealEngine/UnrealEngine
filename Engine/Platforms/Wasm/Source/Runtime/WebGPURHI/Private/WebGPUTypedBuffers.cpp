@@ -777,4 +777,298 @@ void WebGPUReleaseExpanded(WGPUBuffer Expanded)
 		WebGPUDeferDestroy(Expanded);
 	}
 }
+
+namespace
+{
+	/** A typed-view window from a twin (one 32-bit word per format component) at the shader's stride: element i of the window
+	 *  is element first + i of the twin, the components the format lacks 0 and alpha one (1.0, or 1 for integer formats), and an
+	 *  alpha-only format's value in alpha, as typed loads give them on other platforms */
+	const char* RestrideWGSL = R"WGSL(
+struct Params { count: u32, srcComps: u32, dstWords: u32, srcFirst: u32, one: u32, rowElems: u32, alphaOnly: u32, pad0: u32 }
+@group(0) @binding(0) var<storage, read> src: array<u32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<u32>;
+@group(0) @binding(2) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+	let i = id.y * p.rowElems + id.x;
+	if (i >= p.count) { return; }
+	let s = (p.srcFirst + i) * p.srcComps;
+	for (var c = 0u; c < p.dstWords; c++) {
+		var v = 0u;
+		if (p.alphaOnly != 0u) {
+			if (c == 3u) { v = src[s]; }
+		} else if (c < p.srcComps) {
+			v = src[s + c];
+		} else if (c == 3u) {
+			v = p.one;
+		}
+		dst[i * p.dstWords + c] = v;
+	}
+}
+)WGSL";
+
+	struct FRestrider
+	{
+		WGPUComputePipeline Pipeline = nullptr;
+		WGPUBindGroupLayout Layout = nullptr;
+	};
+
+	FRestrider& Restrider()
+	{
+		static FRestrider R;
+		if (!R.Pipeline)
+		{
+			R.Pipeline = MakePipeline(RestrideWGSL, "UE59TypedBufferWindow", R.Layout);
+		}
+		return R;
+	}
+
+	/** The words per element of a shader element of Components (a vec3 array has a 16-byte stride) */
+	uint32 ShaderWords(uint32 Components)
+	{
+		return Components == 3 ? 4u : Components;
+	}
+}
+
+bool WebGPUComputeTypedWindow(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes,
+	uint32 ShaderComponents, FWebGPUTypedWindow& OutWindow, WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize)
+{
+	const EPacked Kind = PackedKind(Format);
+	const uint32 FormatComps = GPixelFormats[Format].NumComponents;
+	const uint32 Words = ShaderWords(ShaderComponents);
+	if (Kind == EPacked::None || !Buffer || !Buffer->Buffer || ShaderComponents == 0 || ShaderComponents > 4 || Words == FormatComps)
+	{
+		return false;   // the twin's stride is the shader's, or the element type is unknown: the twin path, as before
+	}
+	const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+	const uint64 Elems = uint64(Buffer->GetSize()) / BlockBytes;
+	const uint64 FirstElem = FMath::Min<uint64>(OffsetInBytes / BlockBytes, Elems);
+	const uint64 NumElems = FMath::Min<uint64>(SizeInBytes / BlockBytes, Elems - FirstElem);
+	const uint64 WindowBytes = FMath::Max<uint64>(NumElems * Words * 4, 16);
+	const uint64 TwinBytes = FMath::Max<uint64>(Elems * FormatComps * 4, 16);
+	// both the window and the twin it is filled from are storage bindings: either over the limit keeps the twin path
+	if (NumElems == 0 || WindowBytes > GWebGPU.Limits.maxStorageBufferBindingSize || TwinBytes > GWebGPU.Limits.maxStorageBufferBindingSize)
+	{
+		return false;
+	}
+	WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+	const FAnsiString Label(TCHAR_TO_ANSI(*(Buffer->GetName().ToString() + TEXT(" (typed window)"))));
+	Desc.label = WebGPUString(*Label);
+	Desc.size = WindowBytes;
+	Desc.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst;   // CopyDst: a fill that cannot run clears it
+	OutWindow.Source = Buffer;
+	OutWindow.Format = Format;
+	OutWindow.FirstElem = uint32(FirstElem);
+	OutWindow.NumElems = uint32(NumElems);
+	OutWindow.Words = Words;
+	OutWindow.Window = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+	OutBuffer = OutWindow.Window;
+	OutOffset = 0;   // the view's first element is the window's first: no offset to align
+	OutSize = WindowBytes;
+	static int32 Logged = 0;
+	if (Logged++ < 16)
+	{
+		UE_LOGF(LogWebGPU, Display, "Typed view of %ls on %ls read as %u words per element in a compute dispatch: a window of %llu elements",
+			GPixelFormats[Format].Name, *Buffer->GetName().ToString(), Words, (unsigned long long)NumElems);
+	}
+	return true;
+}
+
+void WebGPUFillTypedWindow(const FWebGPUTypedWindow& Window, WGPUCommandEncoder Encoder)
+{
+	FWebGPUBuffer* Buffer = Window.Source.GetReference();
+	if (!Buffer || !Window.Window || !Encoder)
+	{
+		return;
+	}
+	// the source: the buffer's twin of this format, made current in this encoder's order (it holds the CPU writes and the typed
+	// UAV writes, as the twin path reads them); when the buffer's twin is of another format (another view's, possibly bound in
+	// this dispatch), a decode of the packed bytes of its own instead, so that twin is never replaced here
+	WGPUBuffer Twin = nullptr;
+	uint64 TwinOffset = 0, TwinSize = 0;
+	WGPUBuffer Decoded = nullptr;
+	if (Buffer->Expanded && Buffer->ExpandedFormat != uint8(Window.Format))
+	{
+		const uint32 BlockBytes = GPixelFormats[Window.Format].BlockBytes;
+		const uint32 FormatComps = GPixelFormats[Window.Format].NumComponents;
+		WGPUBufferDescriptor DecodedDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+		DecodedDesc.size = FMath::Max<uint64>(uint64(Buffer->GetSize()) / BlockBytes * FormatComps * 4, 16);
+		DecodedDesc.usage = WGPUBufferUsage_Storage;
+		Decoded = wgpuDeviceCreateBuffer(GWebGPU.Device, &DecodedDesc);
+		// Expand writes the buffer's twin: it decodes into this one for the call, the buffer's own twin and state as they were
+		const WGPUBuffer KeptTwin = Buffer->Expanded;
+		const uint64 KeptSize = Buffer->ExpandedSize;
+		const uint8 KeptFormat = Buffer->ExpandedFormat;
+		Buffer->Expanded = Decoded;
+		Buffer->ExpandedSize = DecodedDesc.size;
+		Buffer->ExpandedFormat = uint8(Window.Format);
+		Expand(Buffer, PackedKind(Window.Format), FormatComps, BlockBytes, Encoder);
+		Buffer->Expanded = KeptTwin;
+		Buffer->ExpandedSize = KeptSize;
+		Buffer->ExpandedFormat = KeptFormat;
+		Twin = Decoded;
+		TwinSize = DecodedDesc.size;
+	}
+	else if (!WebGPUExpandedTypedView(Buffer, Window.Format, 0, Buffer->GetSize(), Twin, TwinOffset, TwinSize, Encoder) || !Twin)
+	{
+		wgpuCommandEncoderClearBuffer(Encoder, Window.Window, 0, WGPU_WHOLE_SIZE);
+		return;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (Decoded)
+		{
+			WebGPUDeferDestroy(Decoded);   // after the submission that reads it
+		}
+	};
+	uint32 Bits = 0;
+	const EType Type = ComponentType(PackedKind(Window.Format), Bits);
+	const uint32 RowElems = 64 * 65535;
+	const uint32 Params[8] = { Window.NumElems, GPixelFormats[Window.Format].NumComponents, Window.Words, Window.FirstElem,
+		(Type == EType::Uint || Type == EType::Sint) ? 1u : 0x3f800000u, RowElems, Window.Format == PF_A8 ? 1u : 0u, 0 };
+	WGPUBufferDescriptor ParamsDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+	ParamsDesc.size = sizeof(Params);
+	ParamsDesc.usage = WGPUBufferUsage_Uniform;
+	ParamsDesc.mappedAtCreation = true;
+	WGPUBuffer ParamsBuffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &ParamsDesc);
+	void* Mapped = wgpuBufferGetMappedRange(ParamsBuffer, 0, sizeof(Params));
+	if (!Mapped)
+	{
+		wgpuBufferRelease(ParamsBuffer);
+		wgpuCommandEncoderClearBuffer(Encoder, Window.Window, 0, WGPU_WHOLE_SIZE);
+		return;
+	}
+	FMemory::Memcpy(Mapped, Params, sizeof(Params));
+	wgpuBufferUnmap(ParamsBuffer);
+	FRestrider& R = Restrider();
+	WGPUBindGroupEntry Entries[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
+	Entries[0].binding = 0; Entries[0].buffer = Twin; Entries[0].offset = 0; Entries[0].size = TwinSize;
+	Entries[1].binding = 1; Entries[1].buffer = Window.Window; Entries[1].offset = 0; Entries[1].size = WGPU_WHOLE_SIZE;
+	Entries[2].binding = 2; Entries[2].buffer = ParamsBuffer; Entries[2].offset = 0; Entries[2].size = sizeof(Params);
+	WGPUBindGroupDescriptor GroupDesc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+	GroupDesc.layout = R.Layout;
+	GroupDesc.entryCount = 3;
+	GroupDesc.entries = Entries;
+	WGPUBindGroup Group = wgpuDeviceCreateBindGroup(GWebGPU.Device, &GroupDesc);
+	WGPUComputePassDescriptor PassDesc = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+	PassDesc.label = WebGPUString("UE59TypedBufferWindow");
+	WGPUComputePassEncoder Pass = wgpuCommandEncoderBeginComputePass(Encoder, &PassDesc);
+	wgpuComputePassEncoderSetPipeline(Pass, R.Pipeline);
+	wgpuComputePassEncoderSetBindGroup(Pass, 0, Group, 0, nullptr);
+	const uint32 Groups = (Window.NumElems + 63) / 64;
+	wgpuComputePassEncoderDispatchWorkgroups(Pass, FMath::Min<uint32>(Groups, 65535), (Window.NumElems + RowElems - 1) / RowElems, 1);
+	wgpuComputePassEncoderEnd(Pass);
+	wgpuComputePassEncoderRelease(Pass);
+	wgpuBindGroupRelease(Group);
+	wgpuBufferRelease(ParamsBuffer);   // the encoder keeps both until the pass ran
+}
+
+void WebGPUReleaseTypedWindow(FWebGPUTypedWindow& Window)
+{
+	WebGPUReleaseExpanded(Window.Window);   // forgets the bind groups that used it; destroyed after the submission that uses it
+	Window.Window = nullptr;
+	Window.Source = nullptr;
+}
+
+uint32 WebGPUShaderElementComponents(FWebGPUShaderData* Shader, uint32 Group, uint32 Binding)
+{
+	if (!Shader)
+	{
+		return 0;
+	}
+	if (Shader->ElementCompsState == 0)
+	{
+		// Tint's declaration of a storage buffer: `@group(G) @binding(B) var<storage, ...> Name : Type;`, Type a struct whose
+		// one member is the runtime array (`struct Type {\n  member : array<vec4<f32>>,\n}`) or the array itself. Read by the
+		// declaration's group and binding, never by a symbol name (minified modules rename them)
+		Shader->ElementCompsState = 1;
+		const FAnsiString Source(Shader->View.Code);
+		const ANSICHAR* Code = *Source;
+		auto IsIdent = [](ANSICHAR C) { return FCharAnsi::IsAlnum(C) || C == '_'; };
+		auto SkipSpace = [](const ANSICHAR* P) { while (*P == ' ' || *P == '\t' || *P == '\n' || *P == '\r') { ++P; } return P; };
+		// the components of a WGSL element type at P (f32, u32, i32, vecN<T> of those, vecNf/u/i); 0 for anything else
+		auto ComponentsOf = [&IsIdent](const ANSICHAR* P) -> uint32
+		{
+			const ANSICHAR* End = P;
+			while (IsIdent(*End)) { ++End; }
+			const FAnsiStringView Name(P, int32(End - P));
+			if (Name == "f32" || Name == "u32" || Name == "i32")   // 32-bit scalars only: the twin holds 32-bit words
+			{
+				return 1;
+			}
+			const bool bHalf = Name.EndsWith("h") || FCStringAnsi::Strncmp(End, "<f16", 4) == 0;   // 16-bit vectors: not 32-bit words
+			if (Name.Len() >= 4 && Name.StartsWith("vec") && Name[3] >= '2' && Name[3] <= '4' && !bHalf)
+			{
+				return uint32(Name[3] - '0');
+			}
+			return 0;
+		};
+		for (const ANSICHAR* At = FCStringAnsi::Strstr(Code, "@group("); At; At = FCStringAnsi::Strstr(At + 1, "@group("))
+		{
+			const int32 DeclGroup = FCStringAnsi::Atoi(At + 7);
+			const ANSICHAR* BindingAt = FCStringAnsi::Strstr(At, "@binding(");
+			const ANSICHAR* End = FCStringAnsi::Strchr(At, ';');
+			if (!BindingAt || !End || BindingAt > End)
+			{
+				continue;
+			}
+			const int32 DeclBinding = FCStringAnsi::Atoi(BindingAt + 9);
+			const ANSICHAR* Storage = FCStringAnsi::Strstr(BindingAt, "var<storage");
+			if (!Storage || Storage > End)
+			{
+				continue;   // not a storage buffer
+			}
+			const ANSICHAR* Colon = FCStringAnsi::Strchr(Storage, ':');
+			if (!Colon || Colon > End)
+			{
+				continue;
+			}
+			const ANSICHAR* Type = SkipSpace(Colon + 1);
+			uint32 Components = 0;
+			if (FCStringAnsi::Strncmp(Type, "array<", 6) == 0)
+			{
+				Components = ComponentsOf(SkipSpace(Type + 6));
+			}
+			else
+			{
+				const ANSICHAR* TypeEnd = Type;
+				while (IsIdent(*TypeEnd)) { ++TypeEnd; }
+				const FAnsiString StructHead = FAnsiString("struct ") + FAnsiString::ConstructFromPtrSize(Type, int32(TypeEnd - Type));
+				for (const ANSICHAR* S = FCStringAnsi::Strstr(Code, *StructHead); S; S = FCStringAnsi::Strstr(S + 1, *StructHead))
+				{
+					const ANSICHAR* Brace = SkipSpace(S + StructHead.Len());
+					if (*Brace != '{' || (S > Code && IsIdent(S[-1])))
+					{
+						continue;   // a longer struct name with this one as its prefix
+					}
+					const ANSICHAR* Close = FCStringAnsi::Strchr(Brace, '}');
+					const ANSICHAR* Array = FCStringAnsi::Strstr(Brace, "array<");
+					if (Close && Array && Array < Close)
+					{
+						Components = ComponentsOf(SkipSpace(Array + 6));
+					}
+					break;
+				}
+			}
+			if (Components > 0 && DeclGroup >= 0 && DeclGroup < 256 && DeclBinding >= 0 && DeclBinding < 65536)
+			{
+				Shader->ElementComps.Add((uint32(DeclGroup) << 24) | (uint32(DeclBinding) << 8) | Components);
+			}
+		}
+	}
+	for (uint32 Entry : Shader->ElementComps)
+	{
+		if ((Entry >> 24) == Group && ((Entry >> 8) & 0xffff) == Binding)
+		{
+			return Entry & 0xff;
+		}
+	}
+	// once per binding: an entry of 0 components answers the next binds
+	UE_LOGF(LogWebGPU, Verbose, "Shader %hs: no element type found for storage binding @group(%u) @binding(%u); its typed views keep the format's component count",
+		*Shader->EntryPoint, Group, Binding);
+	Shader->ElementComps.Add(((Group & 0xff) << 24) | ((Binding & 0xffff) << 8));
+	return 0;
+}
+
 }
