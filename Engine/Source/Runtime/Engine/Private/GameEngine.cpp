@@ -414,9 +414,13 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 
 	// Optionally force the resolution by passing -ForceRes
 	const bool bForceRes = bGameWindowSettingsOverrideEnabled && FParse::Param(FCommandLine::Get(), TEXT("ForceRes"));
+	// Offscreen rendering has no real desktop, so a requested size is used as is
+	const bool bOffScreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen"));
 
-	//Don't allow a resolution bigger then the desktop found a convenient one
-	if (!bForceRes && !IsRunningDedicatedServer() && ((ResolutionX <= 0 || ResolutionX > MaxResolutionX) || (ResolutionY <= 0 || ResolutionY > MaxResolutionY)))
+	// Use the desktop size when no size was given, or when the requested size does not fit on the desktop
+	const bool bMissingSize = ResolutionX <= 0 || ResolutionY <= 0;
+	const bool bLargerThanDesktop = !bOffScreen && (ResolutionX > MaxResolutionX || ResolutionY > MaxResolutionY);
+	if (!bForceRes && !IsRunningDedicatedServer() && (bMissingSize || bLargerThanDesktop))
 	{
 		ResolutionX = MaxResolutionX;
 		ResolutionY = MaxResolutionY;
