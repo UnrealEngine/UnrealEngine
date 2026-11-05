@@ -6179,7 +6179,7 @@ void UNetConnection::SetClientLoginState( const EClientLoginState::Type NewState
 				"UNetConnection::SetClientLoginState: State changing from %ls to %ls",
 				EClientLoginState::ToString(ClientLoginState), EClientLoginState::ToString(NewState));
 
-	if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
+	if (UReplicationSystem* ReplicationSystem = Driver ? Driver->GetReplicationSystem() : nullptr)
 	{
 		if (NewState == EClientLoginState::ReceivedJoin)
 		{
