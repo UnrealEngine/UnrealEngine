@@ -237,7 +237,7 @@ protected:
 	UMG_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	
 	UMG_API virtual void UpdateStyleData();
-	UMG_API void RebuildStyleInstance();
+	UMG_API virtual void RebuildStyleInstance();
 	UMG_API virtual void CreateDecorators(TArray< TSharedRef< class ITextDecorator > >& OutDecorators);
 	UMG_API virtual TSharedPtr< class IRichTextMarkupParser > CreateMarkupParser();
 	UMG_API virtual TSharedPtr< class IRichTextMarkupWriter > CreateMarkupWriter();
