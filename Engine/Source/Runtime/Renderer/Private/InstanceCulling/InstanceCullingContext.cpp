@@ -116,17 +116,10 @@ static_assert(UE_ARRAY_COUNT(BatchProcessingModeStr) == uint32(EBatchProcessingM
 DECLARE_GPU_STAT(BuildRenderingCommandsDeferred);
 DECLARE_GPU_STAT(BuildRenderingCommands);
 
-// The WebGPU desktop tier. Its compaction permutations bind 17-18 storage buffers in one stage, over WebGPU's 16,
-// so instance order preservation is off there, as on mobile. The shared helper in DataDrivenShaderPlatformInfo.h
-static bool IsWebGPUSM5Platform(EShaderPlatform ShaderPlatform)
-{
-	return IsWebGPUSM5ShaderPlatform(ShaderPlatform);
-}
-
 static bool IsInstanceOrderPreservationAllowed(EShaderPlatform ShaderPlatform)
 {
 	// Instance order preservation is currently not supported on mobile platforms
-	return GInstanceCullingAllowOrderPreservation && !IsMobilePlatform(ShaderPlatform) && !IsWebGPUSM5Platform(ShaderPlatform);
+	return GInstanceCullingAllowOrderPreservation && !IsMobilePlatform(ShaderPlatform);
 }
 
 static FUintVector2 PackDrawCommandDesc(bool bMaterialUsesWorldPositionOffset, bool bMaterialAlwaysEvaluatesWorldPositionOffset, FMeshDrawCommandCullingPayload CullingPayload, EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags)
@@ -567,7 +560,7 @@ public:
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		
 		// Currently, instance compaction is not supported on mobile platforms
-		if (PermutationVector.Get<FInstanceCompactionDim>() && (IsMobilePlatform(Parameters.Platform) || IsWebGPUSM5Platform(Parameters.Platform)))
+		if (PermutationVector.Get<FInstanceCompactionDim>() && IsMobilePlatform(Parameters.Platform))
 		{
 			return false;
 		}
