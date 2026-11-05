@@ -286,6 +286,7 @@ namespace HordeServer.Agents
 			List<GetAgentLeaseResponse> leases = new List<GetAgentLeaseResponse>();
 			foreach (IAgentLease agentLease in agent.Leases)
 			{
+				cancellationToken.ThrowIfCancellationRequested();
 				try
 				{
 					if (leasesById.TryGetValue(agentLease.Id, out ILease? lease))
@@ -293,6 +294,10 @@ namespace HordeServer.Agents
 						Dictionary<string, string>? details = await _agentService.GetPayloadDetailsAsync(lease.Payload, cancellationToken);
 						leases.Add(CreateGetAgentLeaseResponse(lease, details, null));
 					}
+				}
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+				{
+					throw;
 				}
 				catch (Exception ex)
 				{
