@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -83,7 +82,7 @@ namespace UnrealBuildTool.Tests
 		}
 
 		[TestMethod]
-		public async Task ResolveOrderProfileThenEnvironmentThenKeychain()
+		public async Task ResolveOrderProfileThenEnvironmentThenKeychainAsync()
 		{
 			UbaCloudMemoryCredentialStore store = new();
 			UbaCloudCredentials.StoreAwsKey(store, "t", TestKeyId, new UbaCloudSecret(TestSecret));
@@ -129,7 +128,7 @@ namespace UnrealBuildTool.Tests
 			Assert.AreNotEqual(a1, a3);
 			Assert.AreEqual("20261031T120000Z", date);
 			Assert.AreEqual(64, hash.Length);
-			StringAssert.StartsWith(a1, $"AWS4-HMAC-SHA256 Credential={TestKeyId}/20261031/us-east-1/ec2/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=");
+			StringAssert.StartsWith(a1, $"AWS4-HMAC-SHA256 Credential={TestKeyId}/20261031/us-east-1/ec2/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=", StringComparison.Ordinal);
 			Assert.IsFalse(a1.Contains(TestSecret, StringComparison.Ordinal));
 			Assert.AreEqual("a%20b%2Fc~", AwsSigV4.UriEncode("a b/c~"));
 		}
@@ -221,13 +220,13 @@ namespace UnrealBuildTool.Tests
 			UbaCloudAwsCredentials credentials = new(TestKeyId, new UbaCloudSecret(TestSecret), null, "test", null);
 			string url = AwsSigV4.Presign("https", "uba-cloud-bake-x.s3.us-east-1.amazonaws.com", "/bake.tgz", "us-east-1", "s3", credentials, 3600,
 				new DateTime(2026, 10, 31, 12, 0, 0, DateTimeKind.Utc));
-			StringAssert.Contains(url, "X-Amz-Expires=3600");
-			StringAssert.Contains(url, "X-Amz-Signature=");
+			StringAssert.Contains(url, "X-Amz-Expires=3600", StringComparison.Ordinal);
+			StringAssert.Contains(url, "X-Amz-Signature=", StringComparison.Ordinal);
 			Assert.IsFalse(url.Contains(TestSecret, StringComparison.Ordinal));
 			Assert.IsFalse(UbaCloudRedactor.Redact($"see {url}").Contains("X-Amz-Signature", StringComparison.Ordinal));
 			string userData = UbaCloudAwsBake.BuilderUserData(url, new string('a', 64), new string('b', 64));
-			StringAssert.Contains(userData, "sha256sum -c -");
-			StringAssert.Contains(userData, "shutdown -h now");
+			StringAssert.Contains(userData, "sha256sum -c -", StringComparison.Ordinal);
+			StringAssert.Contains(userData, "shutdown -h now", StringComparison.Ordinal);
 		}
 
 		[TestMethod]
@@ -238,10 +237,10 @@ namespace UnrealBuildTool.Tests
 		}
 
 		[TestMethod]
-		public void GcpBulkInsertIsSpotDeletedAndLabelled()
+		public async Task GcpBulkInsertIsSpotDeletedAndLabelledAsync()
 		{
 			UbaCloudConfig config = new() { Provider = "Gcp", GcpProject = "p", InstallId = "Studio", LaunchTemplate = "uba-helper", MaxSessionMinutes = 60, MachineType = "n2-standard-32" };
-			UbaCloudGcpProvider provider = new(config, NullLogger.Instance);
+			await using UbaCloudGcpProvider provider = new(config, NullLogger.Instance);
 			string key = UBAExecutor.CreateCrypto();
 			System.Text.Json.Nodes.JsonObject body = provider.BulkInsertBody(2, new UbaCloudSecret(key));
 			System.Text.Json.Nodes.JsonNode props = body["instanceProperties"]!;
@@ -252,7 +251,7 @@ namespace UnrealBuildTool.Tests
 			Assert.AreEqual("studio", props["labels"]!["uba-cloud-install"]!.GetValue<string>());
 			Assert.AreEqual("uba-cloud-studio", props["tags"]!["items"]![0]!.GetValue<string>());
 			Assert.AreEqual("projects/p/global/images/uba-helper", props["disks"]![0]!["initializeParams"]!["sourceImage"]!.GetValue<string>());
-			StringAssert.Contains(props["metadata"]!["items"]![0]!["value"]!.GetValue<string>(), $"--crypto {key}");
+			StringAssert.Contains(props["metadata"]!["items"]![0]!["value"]!.GetValue<string>(), $"--crypto {key}", StringComparison.Ordinal);
 			Assert.IsFalse(UbaCloudRedactor.Redact(body.ToJsonString()).Contains(key, StringComparison.Ordinal));
 		}
 
@@ -260,11 +259,11 @@ namespace UnrealBuildTool.Tests
 		public void GcpBuilderScriptUsesTheMetadataTokenAndChecksHashes()
 		{
 			string script = UbaCloudGcpBake.BuilderStartupScript("uba-cloud-bake-x-1", new string('a', 64), new string('b', 64));
-			StringAssert.Contains(script, "computeMetadata/v1/instance/service-accounts/default/token");
-			StringAssert.Contains(script, "/storage/v1/b/uba-cloud-bake-x-1/o/bake.tgz?alt=media");
-			StringAssert.Contains(script, $"echo '{new string('a', 64)}  bake.tgz' | sha256sum -c -");
-			StringAssert.Contains(script, $"uba.tar.gz {new string('b', 64)}");
-			StringAssert.Contains(script, "shutdown -h now");
+			StringAssert.Contains(script, "computeMetadata/v1/instance/service-accounts/default/token", StringComparison.Ordinal);
+			StringAssert.Contains(script, "/storage/v1/b/uba-cloud-bake-x-1/o/bake.tgz?alt=media", StringComparison.Ordinal);
+			StringAssert.Contains(script, $"echo '{new string('a', 64)}  bake.tgz' | sha256sum -c -", StringComparison.Ordinal);
+			StringAssert.Contains(script, $"uba.tar.gz {new string('b', 64)}", StringComparison.Ordinal);
+			StringAssert.Contains(script, "shutdown -h now", StringComparison.Ordinal);
 		}
 
 		[TestMethod]
@@ -282,17 +281,17 @@ namespace UnrealBuildTool.Tests
 			Assert.AreEqual(3, parts.Length);
 			static byte[] FromB64Url(string s) => Convert.FromBase64String(s.Replace('-', '+').Replace('_', '/') + new string('=', (4 - s.Length % 4) % 4));
 			string claims = System.Text.Encoding.UTF8.GetString(FromB64Url(parts[1]));
-			StringAssert.Contains(claims, "\"scope\":\"https://www.googleapis.com/auth/compute\"");
-			StringAssert.Contains(claims, "\"exp\":1800003600");
+			StringAssert.Contains(claims, "\"scope\":\"https://www.googleapis.com/auth/compute\"", StringComparison.Ordinal);
+			StringAssert.Contains(claims, "\"exp\":1800003600", StringComparison.Ordinal);
 			Assert.IsTrue(rsa.VerifyData(System.Text.Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}"), FromB64Url(parts[2]),
 				System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1));
 		}
 
 		[TestMethod]
-		public void AzureVmIsSpotDeletedTaggedAndHasNoIdentity()
+		public async Task AzureVmIsSpotDeletedTaggedAndHasNoIdentityAsync()
 		{
 			UbaCloudConfig config = new() { Provider = "Azure", InstallId = "Studio", LaunchTemplate = "uba-helper-studio", MaxSessionMinutes = 60, HelperPort = 7001, MaxIdleSeconds = 60 };
-			UbaCloudAzureProvider provider = new(config, NullLogger.Instance);
+			await using UbaCloudAzureProvider provider = new(config, NullLogger.Instance);
 			string key = UBAExecutor.CreateCrypto();
 			string sub = "00000000-0000-0000-0000-0000000000a1";
 			System.Text.Json.Nodes.JsonObject body = provider.VmBody(sub, "uba-studio-x-01", "Standard_F32s_v2", new UbaCloudSecret(key), 1_800_000_000);
@@ -309,24 +308,24 @@ namespace UnrealBuildTool.Tests
 			Assert.AreEqual("Delete", props["storageProfile"]!["osDisk"]!["deleteOption"]!.GetValue<string>());
 			Assert.AreEqual("Delete", props["networkProfile"]!["networkInterfaces"]![0]!["properties"]!["deleteOption"]!.GetValue<string>());
 			Assert.IsTrue(props["osProfile"]!["linuxConfiguration"]!["disablePasswordAuthentication"]!.GetValue<bool>());
-			StringAssert.StartsWith(props["osProfile"]!["linuxConfiguration"]!["ssh"]!["publicKeys"]![0]!["keyData"]!.GetValue<string>(), "ssh-rsa AAAAB3NzaC1yc2E");
+			StringAssert.StartsWith(props["osProfile"]!["linuxConfiguration"]!["ssh"]!["publicKeys"]![0]!["keyData"]!.GetValue<string>(), "ssh-rsa AAAAB3NzaC1yc2E", StringComparison.Ordinal);
 			string customData = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(props["osProfile"]!["customData"]!.GetValue<string>()));
-			StringAssert.Contains(customData, $"--port 7001 --maxidle 60 --crypto {key}");
+			StringAssert.Contains(customData, $"--port 7001 --maxidle 60 --crypto {key}", StringComparison.Ordinal);
 			Assert.IsFalse(UbaCloudRedactor.Redact(body.ToJsonString()).Contains(key, StringComparison.Ordinal));
 			Assert.IsFalse(UbaCloudRedactor.Redact(body.ToJsonString()).Contains(props["osProfile"]!["customData"]!.GetValue<string>(), StringComparison.Ordinal));
 			System.Text.Json.Nodes.JsonObject nic = provider.NicBody(sub, "uba-studio-x-01", 1_800_000_000);
 			System.Text.Json.Nodes.JsonNode ip = nic["properties"]!["ipConfigurations"]![0]!["properties"]!;
-			StringAssert.EndsWith(ip["subnet"]!["id"]!.GetValue<string>(), "/virtualNetworks/uba-cloud-studio-vnet/subnets/helpers");
+			StringAssert.EndsWith(ip["subnet"]!["id"]!.GetValue<string>(), "/virtualNetworks/uba-cloud-studio-vnet/subnets/helpers", StringComparison.Ordinal);
 			Assert.AreEqual("Delete", ip["publicIPAddress"]!["properties"]!["deleteOption"]!.GetValue<string>());
 			config.AllowOnDemand = true;
 			Assert.IsNull(provider.VmBody(sub, "n", "s", new UbaCloudSecret(key), 1)["properties"]!["priority"]);
 		}
 
 		[TestMethod]
-		public void AzureShutdownScheduleAndNsgRule()
+		public async Task AzureShutdownScheduleAndNsgRuleAsync()
 		{
 			UbaCloudConfig config = new() { Provider = "Azure", InstallId = "s", Region = "westeurope" };
-			UbaCloudAzureProvider provider = new(config, NullLogger.Instance);
+			await using UbaCloudAzureProvider provider = new(config, NullLogger.Instance);
 			System.Text.Json.Nodes.JsonObject schedule = provider.ShutdownScheduleBody("/subscriptions/x/vm", new DateTimeOffset(2026, 10, 31, 21, 5, 0, TimeSpan.Zero), 1);
 			Assert.AreEqual("2105", schedule["properties"]!["dailyRecurrence"]!["time"]!.GetValue<string>());
 			Assert.AreEqual("UTC", schedule["properties"]!["timeZoneId"]!.GetValue<string>());
@@ -357,14 +356,18 @@ namespace UnrealBuildTool.Tests
 		}
 
 		[TestMethod]
-		public async Task AzureTokenSkipsCliAndKeychainForAFake()
+		public async Task AzureTokenSkipsCliAndKeychainForAFakeAsync()
 		{
 			UbaCloudMemoryCredentialStore store = new();
 			store.Write(UbaCloudAzureAuth.KeyTarget("t"), UbaCloudAzureAuth.UserName("11111111-2222-3333-4444-555555555555", "66666666-7777-8888-9999-000000000000", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), new UbaCloudSecret(TestSecret));
 			bool cliCalled = false;
 			using System.Net.Http.HttpClient http = new();
 			(UbaCloudSecret? token, string source, string _) = await UbaCloudAzureAuth.GetTokenAsync(new UbaCloudConfig { InstallId = "t", Endpoint = "http://127.0.0.1:1/" }, store, NullLogger.Instance, http,
-				new Dictionary<string, string?>(), _ => { cliCalled = true; return Task.FromResult<string?>("{\"accessToken\":\"real-token-must-not-be-used\"}"); });
+				new Dictionary<string, string?>(), _ =>
+				{
+					cliCalled = true;
+					return Task.FromResult<string?>("{\"accessToken\":\"real-token-must-not-be-used\"}");
+				});
 			Assert.IsNull(token);
 			Assert.IsFalse(cliCalled);
 			Assert.AreEqual("none", source);
@@ -391,10 +394,10 @@ namespace UnrealBuildTool.Tests
 		public void AzureBuilderDownloadsChecksDeprovisionsAndPowersOff()
 		{
 			string script = UbaCloudAzureBake.BuilderCustomData("https://a.blob.core.windows.net/bake/bake.tgz?sv=x&sp=r&sig=s", new string('a', 64), new string('b', 64));
-			StringAssert.Contains(script, "curl -fsSL 'https://a.blob.core.windows.net/bake/bake.tgz?sv=x&sp=r&sig=s' -o bake.tgz");
-			StringAssert.Contains(script, $"echo '{new string('a', 64)}  bake.tgz' | sha256sum -c -");
-			StringAssert.Contains(script, $"uba.tar.gz {new string('b', 64)}");
-			StringAssert.Contains(script, "waagent -deprovision+user -force");
+			StringAssert.Contains(script, "curl -fsSL 'https://a.blob.core.windows.net/bake/bake.tgz?sv=x&sp=r&sig=s' -o bake.tgz", StringComparison.Ordinal);
+			StringAssert.Contains(script, $"echo '{new string('a', 64)}  bake.tgz' | sha256sum -c -", StringComparison.Ordinal);
+			StringAssert.Contains(script, $"uba.tar.gz {new string('b', 64)}", StringComparison.Ordinal);
+			StringAssert.Contains(script, "waagent -deprovision+user -force", StringComparison.Ordinal);
 			Assert.IsTrue(script.IndexOf("waagent -deprovision", StringComparison.Ordinal) < script.IndexOf("shutdown -h now", StringComparison.Ordinal));
 		}
 
@@ -438,9 +441,9 @@ namespace UnrealBuildTool.Tests
 			UbaCloudConfig config = new() { MaxSessionMinutes = 90, HelperPort = 7001, MaxIdleSeconds = 60 };
 			string key = UBAExecutor.CreateCrypto();
 			string userData = UbaCloudAwsProvider.UserData(config, new UbaCloudSecret(key));
-			StringAssert.Contains(userData, "shutdown -h +90");
-			StringAssert.Contains(userData, $"--crypto {key}");
-			StringAssert.Contains(userData, "--port 7001 --maxidle 60");
+			StringAssert.Contains(userData, "shutdown -h +90", StringComparison.Ordinal);
+			StringAssert.Contains(userData, $"--crypto {key}", StringComparison.Ordinal);
+			StringAssert.Contains(userData, "--port 7001 --maxidle 60", StringComparison.Ordinal);
 			Assert.AreEqual(32, key.Length);
 			Assert.IsFalse(UbaCloudRedactor.Redact($"x {key} y").Contains(key, StringComparison.Ordinal));
 		}
@@ -488,10 +491,10 @@ namespace UnrealBuildTool.Tests
 		}
 
 		[TestMethod]
-		public void GcpBulkInsertNamesEveryInstance()
+		public async Task GcpBulkInsertNamesEveryInstanceAsync()
 		{
 			UbaCloudConfig config = new() { Provider = "Gcp", GcpProject = "p", InstallId = "studio", LaunchTemplate = "uba-helper", MaxSessionMinutes = 60 };
-			UbaCloudGcpProvider provider = new(config, NullLogger.Instance);
+			await using UbaCloudGcpProvider provider = new(config, NullLogger.Instance);
 			List<string> first = provider.NextNames(2);
 			List<string> second = provider.NextNames(2);
 			Assert.AreEqual(4, new HashSet<string>([.. first, .. second]).Count); // never the same name twice in a session
@@ -499,7 +502,7 @@ namespace UnrealBuildTool.Tests
 			Assert.IsNull(body["namePattern"]);
 			CollectionAssert.AreEquivalent(second, new List<string>(body["perInstanceProperties"]!.AsObject().Select(p => p.Key)));
 			Assert.AreEqual("2", body["count"]!.GetValue<string>());
-			StringAssert.StartsWith(second[0], "uba-studio-");
+			StringAssert.StartsWith(second[0], "uba-studio-", StringComparison.Ordinal);
 		}
 
 		[TestMethod]
@@ -508,8 +511,8 @@ namespace UnrealBuildTool.Tests
 			string data = UbaCloudAwsBake.BuilderUserData("https://x/bake.tgz", new string('a', 64), new string('b', 64));
 			int trap = data.IndexOf("trap ", StringComparison.Ordinal);
 			Assert.IsTrue(trap > 0 && trap < data.IndexOf("curl ", StringComparison.Ordinal), "the trap is set before the first step");
-			StringAssert.Contains(data, "UBA-BAKE-FAILED");
-			StringAssert.Contains(UbaCloudGcpBake.BuilderStartupScript("b", new string('a', 64), new string('b', 64)), "UBA-BAKE-FAILED");
+			StringAssert.Contains(data, "UBA-BAKE-FAILED", StringComparison.Ordinal);
+			StringAssert.Contains(UbaCloudGcpBake.BuilderStartupScript("b", new string('a', 64), new string('b', 64)), "UBA-BAKE-FAILED", StringComparison.Ordinal);
 		}
 
 		[TestMethod]
