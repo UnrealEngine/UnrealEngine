@@ -124,6 +124,9 @@ USTRUCT(BlueprintType)
 struct FPyTestChildStruct : public FPyTestStruct
 {
 	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	int32 ChildInt = 0;
 };
 
 /**
