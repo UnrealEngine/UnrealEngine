@@ -57,3 +57,29 @@ TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> UTmvMediaTranscodeMuxer::
 	}
 	return nullptr;
 }
+
+FName UTmvMediaTranscodeMuxer::GetDefaultMuxerFactoryName()
+{
+	static const FName TmvMuxerFactoryName(TEXT("Tmv"));
+	if (FindMuxerFactoryByName(TmvMuxerFactoryName))
+	{
+		return TmvMuxerFactoryName;
+	}
+
+	const ITmvMediaModule* TmvMediaModule = ITmvMediaModule::Get();
+	if (!TmvMediaModule)
+	{
+		return NAME_None;
+	}
+
+	TArray<TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>> MuxerFactories;
+	TmvMediaModule->GetMuxerFactories(MuxerFactories);
+	for (const TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>& FactoryWeak : MuxerFactories)
+	{
+		if (const TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> MuxerFactory = FactoryWeak.Pin())
+		{
+			return MuxerFactory->GetName();
+		}
+	}
+	return NAME_None;
+}
