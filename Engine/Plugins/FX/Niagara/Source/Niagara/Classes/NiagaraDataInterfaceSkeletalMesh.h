@@ -692,7 +692,7 @@ struct FNDISkeletalMesh_InstanceData
 	const TArray<FTransform3f>& GetFilteredSocketsCurrBuffer() const { return FilteredSocketTransforms[FilteredSocketTransformsIndex]; }
 	const TArray<FTransform3f>& GetFilteredSocketsPrevBuffer() const { return FilteredSocketTransforms[(FilteredSocketTransformsIndex + 1) % FilteredSocketTransforms.Num()]; }
 
-	bool HasColorData();
+	bool HasCpuAccessibleColorData();
 };
 
 /** Data Interface allowing sampling of skeletal meshes. */

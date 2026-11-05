@@ -513,6 +513,7 @@ public:
 		{
 			DataBuffer->FloatData.Empty();
 			DataBuffer->Int32Data.Empty();
+			DataBuffer->HalfData.Empty();
 		}
 	}
 

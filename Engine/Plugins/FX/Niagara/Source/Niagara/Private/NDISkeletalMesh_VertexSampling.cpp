@@ -253,7 +253,7 @@ void UNiagaraDataInterfaceSkeletalMesh::BindVertexSamplingFunction(const FVMExte
 	else if (BindingInfo.Name == FSkeletalMeshInterfaceHelper::GetVertexColorName)
 	{
 		check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 4);
-		if (InstanceData->HasColorData())
+		if (InstanceData->HasCpuAccessibleColorData())
 		{
 			NDI_FUNC_BINDER(UNiagaraDataInterfaceSkeletalMesh, GetVertexColor)::Bind(this, OutFunc);
 		}
@@ -615,10 +615,9 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVertexColor(FVectorVMExternalFunction
 
 	FNDIOutputParam<FLinearColor> OutColor(Context);
 
-	if ( const FSkeletalMeshLODRenderData* LODData = InstData->CachedLODData )
+	if ( const FSkeletalMeshLODRenderData* LODData = InstData->HasCpuAccessibleColorData() ? InstData->CachedLODData.GetReference() : nullptr )
 	{
 		const FColorVertexBuffer& Colors = LODData->StaticVertexBuffers.ColorVertexBuffer;
-		checkfSlow(Colors.GetNumVertices() != 0, TEXT("Trying to access vertex colors from mesh without any."));
 
 		const FMultiSizeIndexContainer& Indices = LODData->MultiSizeIndexContainer;
 		const FRawStaticIndexBuffer16or32Interface* IndexBuffer = Indices.GetIndexBuffer();

@@ -80,9 +80,9 @@ namespace NDIDataChannelWriteLocal
 
 	const FNiagaraFunctionSignature& GetFunctionSig_Num()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if(!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = TEXT("Num");
 #if WITH_EDITORONLY_DATA
 			NIAGARA_ADD_FUNCTION_SOURCE_INFO(Sig)
@@ -91,8 +91,9 @@ namespace NDIDataChannelWriteLocal
 			Sig.bMemberFunction = true;
 			Sig.AddInput(FNiagaraVariable(FNiagaraTypeDefinition(UNiagaraDataInterfaceDataChannelWrite::StaticClass()), TEXT("DataChannel interface")));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Num")));
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	//For now, disable the allocate function as we don't have time to test it thoroughly.
@@ -120,11 +121,12 @@ namespace NDIDataChannelWriteLocal
 
 	const FNiagaraFunctionSignature& GetFunctionSig_Write()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if (!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
-			static FNiagaraVariable EmitVar(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emit"));
+			FNiagaraVariable EmitVar(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emit"));
 			EmitVar.SetValue(FNiagaraBool(true));
+
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = TEXT("Write");
 #if WITH_EDITORONLY_DATA
 			NIAGARA_ADD_FUNCTION_SOURCE_INFO(Sig)
@@ -139,18 +141,19 @@ namespace NDIDataChannelWriteLocal
 			Sig.AddInput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index")));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
 			Sig.RequiredInputs = IntCastChecked<int16>(Sig.Inputs.Num());//The user defines what we write in the graph.
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	const FNiagaraFunctionSignature& GetFunctionSig_Append()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if (!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
-			static FNiagaraVariable EmitVar(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emit"));
+			FNiagaraVariable EmitVar(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emit"));
 			EmitVar.SetValue(FNiagaraBool(true));
 
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = TEXT("Append");
 #if WITH_EDITORONLY_DATA
 			NIAGARA_ADD_FUNCTION_SOURCE_INFO(Sig)
@@ -163,8 +166,9 @@ namespace NDIDataChannelWriteLocal
 			Sig.AddInput(EmitVar, LOCTEXT("ExecuteAppendFlagTooltip", "If true then the append is executed, if false then this call is skipped and no append occurs."));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
 			Sig.RequiredInputs = IntCastChecked<int16>(Sig.Inputs.Num());//The user defines what we write in the graph.
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	void BuildFunctionTemplateMap(TArray<FString>& OutCommonTemplateShaders, TMap<FName, FString>& OutMap)
