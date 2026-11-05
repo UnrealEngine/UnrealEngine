@@ -30,10 +30,7 @@ fi
 SLN=$1
 DEPENDS_FILE=$2
 MSBuild_Verbosity="${3:-quiet}"
-TEMPDIR=$(mktemp -q -d)
 
-"$SCRIPT_DIR/DotnetRetry.sh" msbuild "$SLN" -t:Scan -p:Configuration=Development -p:Platform="Any CPU" -p:OutputPath="$TEMPDIR"/ -p:DependsEncoding=Ascii -noLogo -v:"$MSBuild_Verbosity"
-cat "$TEMPDIR"/*.dep.csv | sort -u -o "$DEPENDS_FILE"
-rm -rf "$TEMPDIR"
+"$SCRIPT_DIR/DotnetRetry.sh" msbuild Programs/Shared/UnrealEngine.CSharp.targets -t:ScanSolution -p:UnrealDependsSolution="$SLN" -p:UnrealDependsFile="$DEPENDS_FILE" -noLogo -v:"$MSBuild_Verbosity"
 
 popd >/dev/null || return

@@ -25,17 +25,8 @@ set DEPENDS_FILE=%2
 set MSBUILD_LOGLEVEL=%3
 if not defined %MSBUILD_LOGLEVEL set MSBUILD_LOGLEVEL=quiet
 
-:tempRetry
-set TEMP_DEPENDS_PATH=%TEMP%\DotnetDepends-%random%%random%
-if exist "%TEMP_DEPENDS_PATH%" goto :tempRetry
-mkdir "%TEMP_DEPENDS_PATH%"
-set TEMP_DEPENDS_FILE=%TEMP_DEPENDS_PATH%\out.csv
-
-rem Check to see if the files in the UnrealBuildTool solution have changed
-dotnet msbuild "%SLN%" -t:Scan -p:Configuration=Development -p:Platform="Any CPU" -p:OutputPath="%TEMP_DEPENDS_PATH%\\" -p:DependsEncoding=Ascii -noLogo -v:%MSBUILD_LOGLEVEL%
-if errorlevel 1 goto Error_DependsFailed
-copy /b "%TEMP_DEPENDS_PATH%\*.dep.csv" "%TEMP_DEPENDS_FILE%" >nul 2>&1
-"%SYSTEMROOT%\System32\sort.exe" /+64 /unique /o "%DEPENDS_FILE%" "%TEMP_DEPENDS_FILE%"
+rem Check to see if the files in the solution have changed
+dotnet msbuild Programs\Shared\UnrealEngine.CSharp.targets -t:ScanSolution -p:UnrealDependsSolution="%SLN%" -p:UnrealDependsFile="%DEPENDS_FILE%" -noLogo -v:%MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_DependsFailed
 
 set DEPENDS_EXITCODE=0
@@ -46,6 +37,4 @@ set DEPENDS_EXITCODE=1
 goto Exit
 
 :Exit
-rem ## Clean up temp files
-rmdir /s /q "%TEMP_DEPENDS_PATH%" >nul 2>&1
 exit /B %DEPENDS_EXITCODE%
