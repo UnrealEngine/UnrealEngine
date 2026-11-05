@@ -4,7 +4,8 @@
 // Compile path: UE's preprocessing and parameter parser -> DXC (ShaderConductor) to SPIR-V for Vulkan 1.1 -> SPIRV-Reflect:
 // descriptor set = stage group (vertex 0, pixel 1, compute 0), bindings numbered by kind (uniform buffers with the packed
 // globals first, then sampled textures and read-only storage buffers, samplers, storage buffers and storage textures) ->
-// UE's parameter map and resource table -> strip the reflection extensions -> Tint (tint.exe, SPIR-V to WGSL) -> the WGSL
+// UE's parameter map and resource table -> strip the reflection extensions -> Tint (SPIR-V to WGSL: in process through the linked
+// ue_tint where the module links it, else or with WEBGPU_TINT_INPROCESS=0 the Tint executable) -> the WGSL
 // declarations give each binding's WebGPU type (texture dimension and sample type, comparison samplers, storage formats) ->
 // the container of WebGPUShaderCode.h.
 
@@ -13,8 +14,11 @@
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
+#include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -32,7 +36,14 @@
 #include "WebGPUShaderCode.h"
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
+#else
+#include <pthread.h>
 #endif
+#include <atomic>
+// ue_tint's C API (Tint/chromium-8059/include, from dawn-tint-0022): plain C, no Tint or SPIRV-Tools header
+THIRD_PARTY_INCLUDES_START
+#include "ue_tint.h"
+THIRD_PARTY_INCLUDES_END
 
 DEFINE_LOG_CATEGORY_STATIC(LogWGSLShaderCompiler, Log, All);
 
@@ -146,6 +157,287 @@ namespace WGSL
 				*TintExecutable(TEXT("tint")), FPlatformProcess::GetBinariesSubdirectory(), *FString::Join(Candidates, TEXT(", ")));
 		}
 		return FString();
+	}
+
+	/**
+	 * In-process Tint (dawn-tint-0022): ue_tint, linked into this module (libue_tint.a / ue_tint.lib), built from the same
+	 * sources as the Tint executables. One call per shader in memory returns what that executable would have: its WGSL, its
+	 * stdout and stderr byte for byte, and its exit status (an internal compiler error included), so the translation, the
+	 * retry ladder and the crash classification behave as for a launch, without the launch, the --help probes or the temp
+	 * files. With WEBGPU_TINT_INPROCESS=0 the executable runs instead, as it does for any call the library could not make
+	 * (UETINT_STATUS_INTERNAL).
+	 */
+	struct FTintLibrary
+	{
+		FString Path;      // for messages: what made the call
+		FString Version;   // UETint_Version(): the Dawn and SPIRV-Tools sources it was built from
+		uint32 Stamp = 0;  // GetVersion's: the version's hash
+		decltype(&UETint_SpirvToWgsl) SpirvToWgsl = nullptr;
+		decltype(&UETint_ValidateWgsl) ValidateWgsl = nullptr;
+		decltype(&UETint_FreeResult) FreeResult = nullptr;
+	};
+
+	/** The linked library for both tiers, whether or not a Tint executable is staged; null with WEBGPU_TINT_INPROCESS=0 and
+	 *  where the module links no ue_tint (WITH_UE_TINT=0) */
+	const FTintLibrary* FindTintLibrary()
+	{
+#if WITH_UE_TINT
+		static const bool bDisabled = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_TINT_INPROCESS")) == TEXT("0");
+		if (bDisabled)
+		{
+			return nullptr;
+		}
+		static const FTintLibrary Library = []()
+		{
+			FTintLibrary Linked;
+			Linked.Path = TEXT("ue_tint");
+			Linked.Version = UTF8_TO_TCHAR(UETint_Version());
+			Linked.Stamp = GetTypeHash(Linked.Version);
+			Linked.SpirvToWgsl = &UETint_SpirvToWgsl;
+			Linked.ValidateWgsl = &UETint_ValidateWgsl;
+			Linked.FreeResult = &UETint_FreeResult;
+			UE_LOG(LogWGSLShaderCompiler, Log, TEXT("WGSL: Tint in process: %s"), *Linked.Version);
+			return Linked;
+		}();
+		return &Library;
+#else
+		return nullptr;
+#endif
+	}
+
+	/**
+	 * The thread a compiling thread's library calls run on, with an 8 MiB stack: Tint recurses with a shader's nesting (the
+	 * deepest of 12,850 UE modules takes 655 KiB), and the compiling thread's own stack is not this module's choice (a worker's
+	 * main thread, a task thread). Created on the compiling thread's first call and kept for the process; a call is a handoff
+	 * through two events (microseconds, against 0.5-120 ms for the call).
+	 */
+	class FTintCallThread final : public FRunnable
+	{
+	public:
+		static constexpr uint32 StackBytes = 8u << 20;
+
+		FTintCallThread()
+		{
+			Thread = FRunnableThread::Create(this, TEXT("WGSLTintCall"), StackBytes, TPri_Normal);
+		}
+		virtual ~FTintCallThread() override
+		{
+			if (Thread)
+			{
+				Thread->Kill(true);
+				delete Thread;
+			}
+			FPlatformProcess::ReturnSynchEventToPool(Start);
+			FPlatformProcess::ReturnSynchEventToPool(Done);
+		}
+		bool IsValid() const
+		{
+			return Thread != nullptr;
+		}
+		void Call(TFunctionRef<void()> InWork)
+		{
+			Work = &InWork;
+			Start->Trigger();
+			Done->Wait();
+			Work = nullptr;
+		}
+		virtual uint32 Run() override
+		{
+			for (;;)
+			{
+				Start->Wait();
+				if (bStop)
+				{
+					return 0;
+				}
+				(*Work)();
+				Done->Trigger();
+			}
+		}
+		virtual void Stop() override
+		{
+			bStop = true;
+			Start->Trigger();
+		}
+
+	private:
+		FEvent* Start = FPlatformProcess::GetSynchEventFromPool(false);
+		FEvent* Done = FPlatformProcess::GetSynchEventFromPool(false);
+		TFunctionRef<void()>* Work = nullptr;
+		std::atomic<bool> bStop { false };
+		FRunnableThread* Thread = nullptr;
+	};
+
+	/** The current thread's stack size (its reservation) in bytes, 0 when it cannot be read; read once per thread */
+	uint64 CurrentThreadStackBytes()
+	{
+		thread_local const uint64 Bytes = []() -> uint64
+		{
+#if PLATFORM_WINDOWS
+			ULONG_PTR Low = 0, High = 0;
+			::GetCurrentThreadStackLimits(&Low, &High);
+			return uint64(High - Low);
+#elif PLATFORM_MAC
+			return uint64(pthread_get_stacksize_np(pthread_self()));
+#else
+			size_t Size = 0;
+			pthread_attr_t Attr;
+			if (pthread_getattr_np(pthread_self(), &Attr) == 0)
+			{
+				pthread_attr_getstacksize(&Attr, &Size);
+				pthread_attr_destroy(&Attr);
+			}
+			return uint64(Size);
+#endif
+		}();
+		return Bytes;
+	}
+
+#if !PLATFORM_WINDOWS
+	/**
+	 * Runs Work on a thread of its own with FTintCallThread's stack and waits for it to end. For a process without UE threads
+	 * (-nothreading, as ShaderCompileWorker runs) whose compiling thread has less stack: a Mac or Linux main thread gets the
+	 * stack limit, on Mac launchd's 8,372,224 bytes (8 MiB less 16 KiB) unless raised. Under -nothreading FRunnableThread::Create
+	 * makes no thread for FTintCallThread and FEvents do not block, so this thread is joined, not signalled; the caller waits,
+	 * so nothing runs concurrently with it. A thread start costs tens of microseconds, against 0.5-120 ms for the call. False
+	 * when the thread could not be created.
+	 */
+	bool RunOnOwnThread(TFunctionRef<void()> Work)
+	{
+		pthread_attr_t Attr;
+		if (pthread_attr_init(&Attr) != 0)
+		{
+			return false;
+		}
+		pthread_attr_setstacksize(&Attr, FTintCallThread::StackBytes);
+		pthread_t Thread;
+		const int Error = pthread_create(&Thread, &Attr, [](void* Arg) -> void*
+		{
+			(*static_cast<TFunctionRef<void()>*>(Arg))();
+			return nullptr;
+		}, &Work);
+		pthread_attr_destroy(&Attr);
+		if (Error != 0)
+		{
+			return false;
+		}
+		pthread_join(Thread, nullptr);
+		return true;
+	}
+#endif
+
+	/**
+	 * Runs Work on a thread with at least FTintCallThread::StackBytes of stack: in place when the compiling thread has that much
+	 * (the Mac editor's game thread, ShaderCompileWorker.exe's main thread with its 12 MB /STACK), else on this compiling
+	 * thread's FTintCallThread, or without UE threads on Mac and Linux on a thread of its own. False when no such thread could
+	 * be had (the caller runs the executable).
+	 */
+	bool RunOnTintThread(TFunctionRef<void()> Work)
+	{
+		if (CurrentThreadStackBytes() >= FTintCallThread::StackBytes)
+		{
+			Work();
+			return true;
+		}
+#if !PLATFORM_WINDOWS
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return RunOnOwnThread(Work);
+		}
+#endif
+		// Never destroyed: a compiling thread's call thread lives as long as the process, and no join runs at exit
+		thread_local FTintCallThread* CallThread = nullptr;
+		if (!CallThread)
+		{
+			CallThread = new FTintCallThread();
+			if (!CallThread->IsValid())
+			{
+				delete CallThread;
+				CallThread = nullptr;
+				return false;
+			}
+		}
+		CallThread->Call(Work);
+		return true;
+	}
+
+	/** A library result's text, as ExecProcess reads a pipe (UTF-8) */
+	FString TintText(const char* Text, size_t Len)
+	{
+		if (!Text || Len == 0)
+		{
+			return FString();
+		}
+		const FUTF8ToTCHAR Converted(Text, int32(Len));
+		return FString::ConstructFromPtrSize(Converted.Get(), Converted.Length());
+	}
+
+	/** ExecTint's time limit as a library deadline: 0 (none) without one */
+	uint32 TintDeadlineMs(double TimeoutSeconds)
+	{
+		return TimeoutSeconds > 0.0 ? uint32(FMath::Clamp(TimeoutSeconds * 1000.0, 1.0, double(MAX_uint32))) : 0u;
+	}
+
+	/**
+	 * A library call in ExecTint's terms, as the executable of the same build would have ended on this host: whether ExecTint
+	 * reports it launched, its exit code, and its stdout and stderr. An internal compiler error is the executable's abort: on
+	 * Windows the MSVC CRT's abort() ends it with __fastfail, exit code 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN), which
+	 * ExecTintRetryingCrash and TintFailedOnShader classify as a crash; elsewhere a signal, which ExecProcess (no time limit)
+	 * reports as not launched with -1 and the timed launch as launched with -1. The text has \n line ends where the Windows
+	 * executable's (CRT text mode) has \r\n: Minify drops \r, so only the Output.wgsl dump and a stub's error text differ. The deadline is ExecTint's timeout (-2, "Tint timed out after N s."). False for
+	 * UETINT_STATUS_INTERNAL (the library could not make the call; the caller runs the executable).
+	 */
+	bool TintResultToExec(const UETintResult& Result, double TimeoutSeconds, bool& bOutLaunched, int32& OutReturnCode, FString& OutStdOut, FString& OutStdErr)
+	{
+		OutStdOut = TintText(Result.out_text, Result.out_len);
+		OutStdErr = TintText(Result.err_text, Result.err_len);
+		switch (Result.status)
+		{
+		case UETINT_STATUS_OK:
+			bOutLaunched = true;
+			OutReturnCode = 0;
+			return true;
+		case UETINT_STATUS_ERROR:
+			bOutLaunched = true;
+			OutReturnCode = 1;
+			return true;
+		case UETINT_STATUS_ICE:
+#if PLATFORM_WINDOWS
+			bOutLaunched = true;
+			OutReturnCode = int32(0xC0000409);
+#else
+			bOutLaunched = TimeoutSeconds > 0.0;
+			OutReturnCode = -1;
+#endif
+			return true;
+		case UETINT_STATUS_DEADLINE:
+			// The killed executable printed nothing yet: ExecTint's text with no output after it
+			bOutLaunched = true;
+			OutReturnCode = -2;
+			OutStdOut = FString::Printf(TEXT("Tint timed out after %.0f s. "), TimeoutSeconds);
+			OutStdErr.Reset();
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	/** GetVersion's stamp of a tier's Tint: the linked library's UETint_Version() (its sources) when it translates, the same on
+	 *  every host and whether or not an executable is staged; else the executable by content (MD5). New library sources
+	 *  recompile the tier, and turning the library on or off (WEBGPU_TINT_INPROCESS) changes the keys: a stub's error text can
+	 *  differ (no temp file names in it) */
+	uint32 TintStamp(const FString& Tint)
+	{
+		if (const FTintLibrary* Library = FindTintLibrary())
+		{
+			return HashCombine(Library->Stamp, GetTypeHash(FString(TEXT("ue_tint"))));
+		}
+		if (Tint.IsEmpty())
+		{
+			return 0u;
+		}
+		const FMD5Hash Hash = FMD5Hash::HashFile(*Tint);
+		return Hash.IsValid() ? GetTypeHash(LexToString(Hash)) : 0u;
 	}
 
 	/** An empty module of the stage with the shader's entry point: it reads no bindings and no inputs; pixels come out magenta */
@@ -2503,18 +2795,75 @@ namespace WGSL
 		return TintHasSubgroupFlag(Tint) >= 0;
 	}
 
+	/** Whether a finished library call failed on the shader rather than the host: Tint rejected it (an error) or hit an internal
+	 *  compiler error on it, which the library survives and repeats for the same input (the executable path needs a --help probe
+	 *  to tell a crash on the shader from a Tint that cannot run; the library is running). A deadline is the host's, as for the
+	 *  executable's time limit. */
+	bool LibraryFailedOnShader(const UETintResult& Result)
+	{
+		return Result.status == UETINT_STATUS_ERROR || Result.status == UETINT_STATUS_ICE;
+	}
+
+	/**
+	 * ValidateWgsl in process: the executable's `<in> --format wgsl [--allow-non-uniform-subgroups true] -o <out>`, without the
+	 * reprint UE deletes unread (UETINT_FLAG_VALIDATE_SKIP_GENERATE: the same status and text). Diagnostics quote the input as
+	 * "wgslcheck.wgsl", where the executable quotes a temp file name. False when the library could not make the call.
+	 */
+	bool ValidateWgslInProcess(const FTintLibrary& Library, const FString& Wgsl, FString& OutError, double TimeoutSeconds, bool bSM5, bool& bOutValid)
+	{
+		const FTCHARToUTF8 Utf8(*Wgsl);
+		UETintOptions Options = {};
+		Options.struct_size = sizeof(Options);
+		Options.flags = UETINT_FLAG_VALIDATE_SKIP_GENERATE | (bSM5 ? UETINT_FLAG_ALLOW_NON_UNIFORM_SUBGROUPS : 0u);
+		Options.deadline_ms = TintDeadlineMs(TimeoutSeconds);
+		UETintResult Result = {};
+		if (!RunOnTintThread([&]() { Library.ValidateWgsl(Utf8.Get(), size_t(Utf8.Length()), "wgslcheck.wgsl", &Options, &Result); }))
+		{
+			return false;
+		}
+		bool bLaunched = false;
+		int32 ReturnCode = -1;
+		FString StdOut, StdErr;
+		const bool bMapped = TintResultToExec(Result, TimeoutSeconds, bLaunched, ReturnCode, StdOut, StdErr);
+		const bool bShaderFailed = LibraryFailedOnShader(Result);
+		Library.FreeResult(&Result);
+		if (!bMapped)
+		{
+			UE_LOG(LogWGSLShaderCompiler, Warning, TEXT("WGSL: %s could not validate (%s); trying the Tint executable"), *Library.Path, *StdErr.TrimStartAndEnd());
+			return false;
+		}
+		OutError = StdOut + StdErr;
+		bOutValid = bLaunched && ReturnCode == 0;
+		if (!bOutValid && !bShaderFailed)
+		{
+			GTintUnavailable = true;
+			OutError = TintUnavailableError(DescribeTintRun(Library.Path, bLaunched, ReturnCode, OutError));
+		}
+		return true;
+	}
+
 	/** Parses and validates WGSL text with Tint (a WGSL round trip). SF_WEBGPU_SM5 text with
 	 *  the desktop tier's Tint and its --allow-non-uniform-subgroups, as RunTint made it; the mobile Tint rejected the desktop
 	 *  tier's non-uniform wave operations, so its flattened and minified modules were dropped. A Tint that cannot run sets
 	 *  GTintUnavailable and says why in OutError: the caller fails the compile rather than keep another text. */
 	bool ValidateWgsl(const FString& Wgsl, FString& OutError, double TimeoutSeconds = 0.0, bool bSM5 = false)
 	{
+		const FTintLibrary* Library = FindTintLibrary();
+		if (Library)
+		{
+			bool bValid = false;
+			if (ValidateWgslInProcess(*Library, Wgsl, OutError, TimeoutSeconds, bSM5, bValid))
+			{
+				return bValid;
+			}
+		}
+		// The executable: with WEBGPU_TINT_INPROCESS=0, where the module links no library, or for a call the library could not make
 		FString NotFound;
 		const FString Tint = bSM5 ? FindTintSM5(&NotFound) : FindTint(&NotFound);
 		if (Tint.IsEmpty())
 		{
 			GTintUnavailable = true;
-			OutError = TintUnavailableError(NotFound);
+			OutError = TintUnavailableError(Library ? FString::Printf(TEXT("the in-process Tint could not validate this module and no Tint executable is staged to retry it (%s)"), *NotFound) : NotFound);
 			return false;
 		}
 		const int32 SubgroupFlag = bSM5 ? TintHasSubgroupFlag(Tint) : 0;
@@ -2784,15 +3133,83 @@ namespace WGSL
 		return Args;
 	}
 
+	/**
+	 * RunTint in process: the executable's `<in> --format wgsl --allow-non-uniform-derivatives true [--allow-non-uniform-subgroups
+	 * true] --disable-ir-validation-asserts true --short-internal-names true -o <out>` (the library has every option, so no --help
+	 * probe), with the same time limit, and its result classified as RunTint classifies a launch. False when the library could not
+	 * make the call.
+	 */
+	bool RunTintInProcess(const FTintLibrary& Library, const FShaderCompilerInput& Input, const TArray<uint32>& Spirv, FString& OutWgsl,
+		FShaderCompilerOutput& Output, bool& bOutOk)
+	{
+		const bool bSM5 = Input.ShaderFormat == NAME_SF_WEBGPU_SM5;
+		const double Timeout = TintTimeoutFor(Input);
+		UETintOptions Options = {};
+		Options.struct_size = sizeof(Options);
+		Options.flags = UETINT_FLAG_ALLOW_NON_UNIFORM_DERIVATIVES | UETINT_FLAG_DISABLE_IR_VALIDATION_ASSERTS | UETINT_FLAG_SHORT_INTERNAL_NAMES
+			| (bSM5 ? UETINT_FLAG_ALLOW_NON_UNIFORM_SUBGROUPS : 0u);
+		Options.deadline_ms = TintDeadlineMs(Timeout);
+		UETintResult Result = {};
+		if (!RunOnTintThread([&]() { Library.SpirvToWgsl(Spirv.GetData(), size_t(Spirv.Num()), &Options, &Result); }))
+		{
+			return false;
+		}
+		bool bLaunched = false;
+		int32 ReturnCode = -1;
+		FString StdOut, StdErr;
+		const bool bMapped = TintResultToExec(Result, Timeout, bLaunched, ReturnCode, StdOut, StdErr);
+		if (bMapped && ReturnCode == 0)
+		{
+			OutWgsl = TintText(Result.wgsl, Result.wgsl_len);
+		}
+		const bool bShaderFailed = LibraryFailedOnShader(Result);
+		Library.FreeResult(&Result);
+		if (!bMapped)
+		{
+			UE_LOG(LogWGSLShaderCompiler, Warning, TEXT("WGSL: %s could not translate (%s); trying the Tint executable"), *Library.Path, *StdErr.TrimStartAndEnd());
+			return false;
+		}
+		bOutOk = bLaunched && ReturnCode == 0;
+		if (!bOutOk && bShaderFailed)
+		{
+			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: Tint failed (%d): %s%s"), ReturnCode, *StdOut, *StdErr)));
+		}
+		else if (!bOutOk)
+		{
+			GTintUnavailable = true;
+			Output.Errors.Add(FShaderCompilerError(*TintUnavailableError(DescribeTintRun(Library.Path, bLaunched, ReturnCode, StdOut + StdErr))));
+		}
+		if (Input.DumpDebugInfoEnabled())
+		{
+			const TArrayView<const uint8> Bytes(reinterpret_cast<const uint8*>(Spirv.GetData()), Spirv.Num() * sizeof(uint32));
+			FFileHelper::SaveArrayToFile(Bytes, *FPaths::Combine(Input.DumpDebugInfoPath, TEXT("Output.spv")));
+			if (bOutOk)
+			{
+				FFileHelper::SaveStringToFile(OutWgsl, *FPaths::Combine(Input.DumpDebugInfoPath, TEXT("Output.wgsl")));
+			}
+		}
+		return true;
+	}
+
 	bool RunTint(const FShaderCompilerInput& Input, const TArray<uint32>& Spirv, FString& OutWgsl, FShaderCompilerOutput& Output)
 	{
 		const bool bSM5 = Input.ShaderFormat == NAME_SF_WEBGPU_SM5;
+		const FTintLibrary* Library = FindTintLibrary();
+		if (Library)
+		{
+			bool bOk = false;
+			if (RunTintInProcess(*Library, Input, Spirv, OutWgsl, Output, bOk))
+			{
+				return bOk;
+			}
+		}
+		// The executable: with WEBGPU_TINT_INPROCESS=0, where the module links no library, or for a call the library could not make
 		FString NotFound;
 		const FString Tint = bSM5 ? FindTintSM5(&NotFound) : FindTint(&NotFound);
 		if (Tint.IsEmpty())
 		{
 			GTintUnavailable = true;
-			Output.Errors.Add(FShaderCompilerError(*TintUnavailableError(NotFound)));
+			Output.Errors.Add(FShaderCompilerError(*TintUnavailableError(Library ? FString::Printf(TEXT("the in-process Tint could not translate this shader and no Tint executable is staged to retry it (%s)"), *NotFound) : NotFound)));
 			return false;
 		}
 		const FString TempDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserTempDir(), TEXT("UnrealWGSL")));
@@ -3777,32 +4194,15 @@ public:
 		if (Format != NAME_SF_WEBGPU_SM5)
 		{
 			// The ES3_1 tier's Tint by content (MD5), like the SM5 tier's below: a new tint.exe recompiles every ES3_1 shader,
-			// a copied one with the same bytes keeps the keys
-			static const uint32 ES31TintStamp = []()
-			{
-				const FString Tint = WGSL::FindTint();
-				if (Tint.IsEmpty())
-				{
-					return 0u;
-				}
-				const FMD5Hash Hash = FMD5Hash::HashFile(*Tint);
-				return Hash.IsValid() ? GetTypeHash(LexToString(Hash)) : 0u;
-			}();
+			// a copied one with the same bytes keeps the keys; with the in-process library beside it, the library too (TintStamp)
+			static const uint32 ES31TintStamp = WGSL::TintStamp(WGSL::FindTint());
 			return HashCombine(HashCombine(Version, ES31TintStamp), GetTypeHash(UE_SHADER_WGSL_ES31_VER));
 		}
 		// SM5 is keyed apart: its own version, the sweep directory (a sweep never reads shaders compiled without one
 		// from the DDC), and its Tint (a new Tint recompiles every SM5 shader; ES3_1 keeps its keys). By the Tint's
-		// content (MD5), not its size and time, so a copied tint.exe with the same bytes keeps the keys
-		static const uint32 TintStamp = []()
-		{
-			const FString Tint = WGSL::FindTintSM5();
-			if (Tint.IsEmpty())
-			{
-				return 0u;
-			}
-			const FMD5Hash Hash = FMD5Hash::HashFile(*Tint);
-			return Hash.IsValid() ? GetTypeHash(LexToString(Hash)) : 0u;
-		}();
+		// content (MD5), not its size and time, so a copied tint.exe with the same bytes keeps the keys; with the in-process
+		// library beside it, the library too (TintStamp)
+		static const uint32 TintStamp = WGSL::TintStamp(WGSL::FindTintSM5());
 		// the format's name, not its FName: an FName's hash is its name-table index, which differs between the editor and each
 		// shader compile worker (the workers refused every job: "Mismatched shader version")
 		uint32 SM5Version = HashCombine(HashCombine(Version, GetTypeHash(Format.ToString())), GetTypeHash(UE_SHADER_WGSL_SM5_VER));
