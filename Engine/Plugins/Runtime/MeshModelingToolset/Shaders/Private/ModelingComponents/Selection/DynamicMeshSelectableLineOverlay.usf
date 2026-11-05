@@ -75,7 +75,13 @@ void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolant
 		In.LineStartAndEndSoftWeight.xx, In.LineStartAndEndSoftWeight.yy, QuadVertex.LineStartAndEndParameter);
 }
 
-void LineOverlayPS(FLineOverlayInterpolants In, out float4 OutColor : SV_Target0)
+void LineOverlayPS(
+	FLineOverlayInterpolants In,
+	out float4 OutColor : SV_Target0
+#if OVERLAY_XRAY
+	, out float OutDepth : SV_Depth
+#endif
+	)
 {
 	const bool bSelected = (In.LineSelectionFlags & LineSelectedFlag) != 0u;
 	const bool bHovered = (In.LineSelectionFlags & LineHoveredFlag) != 0u;
@@ -87,6 +93,18 @@ void LineOverlayPS(FLineOverlayInterpolants In, out float4 OutColor : SV_Target0
 	const float LineLocalParameter = Fragment.LineLocalParameter;
 
 	const float LineDeviceDepth = lerp(In.LineStartAndEndDepth.x, In.LineStartAndEndDepth.y, Fragment.LineParameter);
+#if OVERLAY_XRAY
+	if (FragmentCoverage <= 0.0f)
+	{
+		discard;
+	}
+
+	// Occlusion only dims here; the x-ray depth sorts lines against each other and against points.
+	// The quad extends past the line ends, so the depth comes from the nearest point on the line, not the quad.
+	const bool bOccluded = IsLineFragmentOccluded(
+		Fragment.LinePixelPosition, Fragment.LineLocalPosition, ViewSize, SceneDepthJitterPixels, VisibilityTriangleIndex);
+	OutDepth = (bSelected || bHovered) ? NudgeDeviceDepthTowardView(LineDeviceDepth, LineWidthPixels * 0.5f) : LineDeviceDepth;
+#else
 	if (FragmentCoverage <= 0.0f
 		|| IsLineFragmentOccluded(
 			Fragment.LinePixelPosition, Fragment.LineLocalPosition, ViewSize, SceneDepthJitterPixels, VisibilityTriangleIndex))
@@ -101,11 +119,17 @@ void LineOverlayPS(FLineOverlayInterpolants In, out float4 OutColor : SV_Target0
 	{
 		discard;
 	}
+#endif
 
 	const float4 NotSelectedColor = lerp(
 		GetNotSelectedColor(In.LineStartAndEndSoftWeight.x),
 		GetNotSelectedColor(In.LineStartAndEndSoftWeight.y),
 		LineLocalParameter);
+#if OVERLAY_XRAY
+	const float4 BaseOverlayColor = GetOverlayColor(bSelected, bHovered, NotSelectedColor);
+	const float4 OverlayColor = bOccluded ? DimOccludedOverlayColor(BaseOverlayColor) : BaseOverlayColor;
+#else
 	const float4 OverlayColor = GetOverlayColor(bSelected, bHovered, NotSelectedColor);
+#endif
 	OutColor = PremultiplyOverlayColor(OverlayColor, FragmentCoverage * saturate(OverlayColor.a));
 }

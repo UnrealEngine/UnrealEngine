@@ -42,7 +42,6 @@ private:
 	TSharedRef<SWidget> MakeOcclusionControls();
 	TSharedRef<SWidget> MakeActionButtons();
 	TSharedRef<SWidget> MakeDisplayControls();
-	TSharedRef<SWidget> MakeColorControls();
 
 	TWeakObjectPtr<UDynamicMeshElementSelectionMechanicContextObject> ContextObject;
 	bool bExpanded = true;

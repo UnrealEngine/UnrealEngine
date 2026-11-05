@@ -8,6 +8,7 @@ float UnselectedPointSizePixels;
 float SelectedPointSizePixels;
 
 StructuredBuffer<uint> VisibleSelectableMask;
+StructuredBuffer<uint> DrawnSelectableMask;
 
 struct FPointOverlayVertexShaderInput
 {
@@ -53,10 +54,25 @@ void PointOverlayVS(FPointOverlayVertexShaderInput In, out FPointOverlayInterpol
 
 	const float2 InstancedQuadLocalPosition = float2(bMinusX ? -1.0f : 1.0f, bPlusY ? -1.0f : 1.0f);
 
+#if OVERLAY_XRAY
+	// The nudge clamps depth to the near plane, which would stop hardware clipping points in front of it (reversed-Z depth > 1)
+	if (PointCenterClipPosition.z > PointCenterClipPosition.w)
+	{
+		Out.Position = CulledClipPosition;
+		return;
+	}
+
+	// Points share the x-ray depth with their edges, so move them in front of the edges that meet at the vertex
+	const float PointCenterClipDepth = NudgeDeviceDepthTowardView(
+		PointCenterClipPosition.z / PointCenterClipPosition.w, InstancedQuadHalfSizePixels) * PointCenterClipPosition.w;
+#else
+	const float PointCenterClipDepth = PointCenterClipPosition.z;
+#endif
+
 	Out.InstancedQuadLocalPosition = InstancedQuadLocalPosition;
 	Out.Position = float4(
 		PointCenterClipPosition.xy + InstancedQuadLocalPosition * InstancedQuadHalfSizeClip * PointCenterClipPosition.w,
-		PointCenterClipPosition.z, PointCenterClipPosition.w);
+		PointCenterClipDepth, PointCenterClipPosition.w);
 }
 
 void PointOverlayPS(FPointOverlayInterpolants In, out float4 OutColor : SV_Target0, out float OutDepth : SV_Depth)
@@ -66,6 +82,18 @@ void PointOverlayPS(FPointOverlayInterpolants In, out float4 OutColor : SV_Targe
 
 	const float PointSizePixels = (bSelected || bHovered) ? SelectedPointSizePixels : UnselectedPointSizePixels;
 	const float FragmentCoverage = GetPointFragmentCoverage(In.InstancedQuadLocalPosition, PointSizePixels);
+#if OVERLAY_XRAY
+	// Occlusion only dims here; points that picking treats as back-facing stay hidden
+	if (FragmentCoverage <= 0.0f || !IsBitSet(DrawnSelectableMask, In.SelectableIndex))
+	{
+		discard;
+	}
+
+	const bool bOccluded = !IsBitSet(VisibleSelectableMask, In.SelectableIndex);
+	OutDepth = In.Position.z;
+	const float4 OverlayColor = GetOverlayColor(bSelected, bHovered, UnselectedColor);
+	OutColor = PremultiplyOverlayColor(bOccluded ? DimOccludedOverlayColor(OverlayColor) : OverlayColor, 1.0f);
+#else
 	if (FragmentCoverage <= 0.0f || !IsBitSet(VisibleSelectableMask, In.SelectableIndex))
 	{
 		discard;
@@ -82,4 +110,5 @@ void PointOverlayPS(FPointOverlayInterpolants In, out float4 OutColor : SV_Targe
 
 	OutDepth = PointDeviceDepth;
 	OutColor = PremultiplyOverlayColor(GetOverlayColor(bSelected, bHovered, UnselectedColor), 1.0f);
+#endif
 }

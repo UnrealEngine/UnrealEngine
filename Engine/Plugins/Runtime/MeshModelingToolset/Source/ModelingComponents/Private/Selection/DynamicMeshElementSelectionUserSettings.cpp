@@ -68,7 +68,7 @@ void UDynamicMeshElementSelectionUserSettings::PostInitProperties()
 
 	if (HasAnyFlags(RF_ClassDefaultObject) && IsInGameThread())
 	{
-		SetDynamicMeshSelectableDisplaySizes(PointSize, LineWidth);
+		SetDynamicMeshSelectableDisplaySettings(PointSize, LineWidth, OccludedBrightness);
 	}
 }
 
@@ -139,6 +139,19 @@ void UDynamicMeshElementSelectionUserSettings::SetLineWidth(float InLineWidth)
 	ApplyDisplaySettings();
 }
 
+void UDynamicMeshElementSelectionUserSettings::SetOccludedBrightness(float InOccludedBrightness)
+{
+	const float NewOccludedBrightness = FMath::Clamp(InOccludedBrightness, 0.0f, 1.0f);
+	if (OccludedBrightness == NewOccludedBrightness)
+	{
+		return;
+	}
+
+	OccludedBrightness = NewOccludedBrightness;
+	SaveConfig();
+	ApplyDisplaySettings();
+}
+
 FDynamicMeshElementSelectionSettings UDynamicMeshElementSelectionUserSettings::GetSelectionSettings() const
 {
 	using namespace DynamicMeshElementSelectionUserSettingsLocals;
@@ -170,7 +183,7 @@ void UDynamicMeshElementSelectionUserSettings::SetSelectionSettings(const FDynam
 
 void UDynamicMeshElementSelectionUserSettings::ApplyDisplaySettings()
 {
-	SetDynamicMeshSelectableDisplaySizes(PointSize, LineWidth);
+	SetDynamicMeshSelectableDisplaySettings(PointSize, LineWidth, OccludedBrightness);
 	OnDisplaySettingsChanged.Broadcast();
 }
 

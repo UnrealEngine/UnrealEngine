@@ -9,6 +9,9 @@
 #include "Selection/DynamicMeshSelectionVisibilityBufferCache.h"
 #include "Selection/GeometrySelectionVisualizer.h"
 #include "Selections/GeometrySelection.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+class UPrimitiveComponent;
 
 namespace UE::Geometry
 {
@@ -28,6 +31,9 @@ public:
 	void SetHover(FDynamicMeshSelectableBitMaskGPUPtr InMask);
 	void SetMarqueePreview(FDynamicMeshSelectableBitMaskGPUPtr InSelectableInRegionMask, EGeometrySelectionChangeType InChangeType);
 	void SetVisibilityBufferCache(FDynamicMeshSelectionVisibilityBufferCachePtr InVisibilityBufferCache);
+	void SetMeshComponent(const UPrimitiveComponent* InMeshComponent);
+
+	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
 
 	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* InRenderer) override;
 
@@ -73,6 +79,9 @@ private:
 
 	FDisplayState DisplayState;
 	bool bDisplayDirty = false;
+
+	// Game thread only. Hidden in wireframe views while the overlay is shown, since the overlay draws its edges.
+	TWeakObjectPtr<const UPrimitiveComponent> MeshComponent;
 
 	FDisplayState DisplayState_RenderThread;
 };

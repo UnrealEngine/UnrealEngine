@@ -2,6 +2,7 @@
 
 #include "Selection/DynamicMeshSelectionSceneViewExtension.h"
 
+#include "Components/PrimitiveComponent.h"
 #include "FXRenderingUtils.h"
 #include "GlobalShader.h"
 #include "Math/TranslationMatrix.h"
@@ -120,6 +121,33 @@ void FDynamicMeshSelectionSceneViewExtension::SetVisibilityBufferCache(
 {
 	DisplayState.VisibilityBufferCache = MoveTemp(InVisibilityBufferCache);
 	bDisplayDirty = true;
+}
+
+void FDynamicMeshSelectionSceneViewExtension::SetMeshComponent(const UPrimitiveComponent* InMeshComponent)
+{
+	MeshComponent = InMeshComponent;
+}
+
+void FDynamicMeshSelectionSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
+{
+	// Views are rebuilt every frame, so the component reappears as soon as this stops adding it
+	if (DisplayState.bVisible == false || DisplayState.ModeRenderData.IsValid() == false
+		|| InViewFamily.EngineShowFlags.Wireframe == false)
+	{
+		return;
+	}
+
+	const UPrimitiveComponent* Component = MeshComponent.Get();
+	if (Component == nullptr)
+	{
+		return;
+	}
+
+	const FPrimitiveComponentId ComponentId = Component->GetPrimitiveSceneId();
+	if (ComponentId.IsValid())
+	{
+		InView.HiddenPrimitives.Add(ComponentId);
+	}
 }
 
 void FDynamicMeshSelectionSceneViewExtension::PostCreateSceneRenderer(
@@ -262,6 +290,9 @@ void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 	OverlayInputs.VisibilityBuffer = VisibilityBuffer;
 	OverlayInputs.SurfaceDepth = SurfaceDepth;
 	OverlayInputs.SceneDepth = InSceneDepth;
+	// Per view rather than pushed from the game thread, so each viewport follows its own view mode.
+	// Picking is unaffected: it reads the visibility buffer cached above.
+	OverlayInputs.bXRay = InView.Family != nullptr && InView.Family->EngineShowFlags.Wireframe;
 
 	const FDynamicMeshSelectableBitMaskGPUPtr MarqueePreviewSelectableInRegionMask =
 		GetMaskForModeOrNull(DisplayState_RenderThread.MarqueePreviewSelectableInRegionMask);

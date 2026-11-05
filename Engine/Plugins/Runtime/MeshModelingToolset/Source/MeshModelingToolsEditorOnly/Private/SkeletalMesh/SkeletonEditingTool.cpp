@@ -444,6 +444,7 @@ void USkeletonEditingTool::SetupComponentsSelection()
 	ComponentSelectionMechanic = NewObject<UDynamicMeshElementSelectionMechanic>(this);
 	ComponentSelectionMechanic->Setup(this);
 	ComponentSelectionMechanic->Initialize(DynamicMeshComponent->GetDynamicMesh(), TargetWorld.Get(), PreviewMesh->GetTransform());
+	ComponentSelectionMechanic->SetMeshComponent(DynamicMeshComponent);
 	ComponentSelectionMechanic->SetEnabled(Properties->bEnableComponentSelection);
 }
 
