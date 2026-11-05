@@ -63,7 +63,7 @@ public:
 	 * Create a new UWidgetAnimation on a Widget Blueprint and return its summary.
 	 * The empty FWidgetAnimationInfo return signals failure (Animation == nullptr).
 	 * @param AnimationName Internal asset name. Must not collide with an existing animation.
-	 * @param LengthSeconds Initial playback-range length in seconds. Defaults to 1.0s.
+	 * @param LengthSeconds Initial playback-range length in seconds. Must be finite and > 0. Defaults to 1.0s.
 	 */
 	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Lifecycle")
 	static FWidgetAnimationInfo CreateWidgetAnimation(
@@ -96,7 +96,7 @@ public:
 
 	/**
 	 * Set the animation playback length in seconds. Updates the MovieScene playback
-	 * range to [0, LengthSeconds] in tick resolution. LengthSeconds must be > 0.
+	 * range to [0, LengthSeconds] in tick resolution. LengthSeconds must be finite and > 0.
 	 */
 	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Lifecycle")
 	static bool SetWidgetAnimationLength(

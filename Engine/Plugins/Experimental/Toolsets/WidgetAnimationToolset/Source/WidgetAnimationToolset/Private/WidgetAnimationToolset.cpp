@@ -12,6 +12,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Math/UnrealMathUtility.h"
 #include "MovieScene.h"
 #include "MovieScenePossessable.h"
 #include "ScopedTransaction.h"
@@ -150,6 +151,11 @@ FWidgetAnimationInfo UWidgetAnimationToolset::CreateWidgetAnimation(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateWidgetAnimation: AnimationName is empty."));
 		return FWidgetAnimationInfo();
 	}
+	if (!FMath::IsFinite(LengthSeconds) || LengthSeconds <= 0.0f)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateWidgetAnimation: LengthSeconds must be finite and > 0."));
+		return FWidgetAnimationInfo();
+	}
 
 	// Mirror VerifyAnimationRename's checks (UMGEditor/Private/TabFactory/AnimationTabSummoner.cpp).
 	// The Designer also disallows animation names that collide with existing widgets, BindWidgetAnim
@@ -189,14 +195,11 @@ FWidgetAnimationInfo UWidgetAnimationToolset::CreateWidgetAnimation(
 	NewAnim->SetDisplayLabel(AnimationName.ToString());
 #endif
 
-	if (LengthSeconds > 0.0f)
-	{
-		// End-exclusive playback range, matching the Designer (UMGEditor/Private/TabFactory/
-		// AnimationTabSummoner.cpp:648 stores OutFrame+1 as the upper bound).
-		const FFrameRate TickResolution = NewAnim->MovieScene->GetTickResolution();
-		const FFrameNumber EndFrame = (LengthSeconds * TickResolution).FloorToFrame();
-		NewAnim->MovieScene->SetPlaybackRange(FFrameNumber(0), EndFrame.Value + 1, /*bAlwaysMarkDirty=*/false);
-	}
+	// End-exclusive playback range, matching the Designer (UMGEditor/Private/TabFactory/
+	// AnimationTabSummoner.cpp:648 stores OutFrame+1 as the upper bound).
+	const FFrameRate TickResolution = NewAnim->MovieScene->GetTickResolution();
+	const FFrameNumber EndFrame = (LengthSeconds * TickResolution).FloorToFrame();
+	NewAnim->MovieScene->SetPlaybackRange(FFrameNumber(0), EndFrame.Value + 1, /*bAlwaysMarkDirty=*/false);
 
 	WidgetBlueprint->Animations.Add(NewAnim);
 	// Animation names share the Widget Blueprint's variable namespace alongside named
@@ -348,9 +351,9 @@ bool UWidgetAnimationToolset::SetWidgetAnimationLength(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetAnimationLength: Animation is null."));
 		return false;
 	}
-	if (LengthSeconds <= 0.0f)
+	if (!FMath::IsFinite(LengthSeconds) || LengthSeconds <= 0.0f)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetAnimationLength: LengthSeconds must be > 0."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetAnimationLength: LengthSeconds must be finite and > 0."));
 		return false;
 	}
 	UMovieScene* MovieScene = Animation->GetMovieScene();
