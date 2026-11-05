@@ -224,6 +224,7 @@ bool FNavMeshTestEnvironment::Setup(FAutomationTestBase& Test)
 		return false;
 	}
 
+	SetNavMeshGenerationProperties();
 	NavSys->Build();
 
 	if (NavMesh->GetNumActiveTiles() == 0)

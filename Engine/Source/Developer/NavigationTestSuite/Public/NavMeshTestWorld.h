@@ -26,7 +26,8 @@ struct FNavMeshTestEnvironment
 	FVector NavMeshOrigin = FVector::ZeroVector;
 	FVector FloorHalfExtent = FVector(2000.f, 2000.f, 10.f);
 
-	/** Optional callback that Setup runs after the geometry hooks and before it builds the navmesh; return false to fail Setup. */
+	/** Optional callback that Setup runs after the three Spawn hooks and before the tick that spawns the navmesh, so NavMesh is still null;
+	 *  return false to fail Setup. */
 	TFunction<bool(FNavMeshTestEnvironment&, FAutomationTestBase&)> OnPreBuild;
 
 	NAVIGATIONTESTSUITE_API virtual ~FNavMeshTestEnvironment();
@@ -47,7 +48,8 @@ struct FNavMeshTestEnvironment
 protected:
 	NAVIGATIONTESTSUITE_API void SaveAndSetConfig(const FString& Section, const FString& Key, const FString& NewValue);
 
-	// Setup calls the hooks in this order with World and NavSys valid and NavMesh still null, and stops at the first one that returns false.
+	// Setup calls the three Spawn hooks in this order with World and NavSys valid and NavMesh still null, and stops at the first one that
+	// returns false.
 	// An override replaces the default geometry and reports its own failure with Test.AddError before returning false.
 
 	/** Spawns the generation volume: a box of twice FloorHalfExtent in X and Y, 400 tall, at the origin. */
@@ -56,6 +58,12 @@ protected:
 	NAVIGATIONTESTSUITE_API virtual bool SpawnFloor(FAutomationTestBase& Test);
 	/** Spawns five boxes and five capsules at fixed positions near the origin; FloorHalfExtent does not move or scale them. */
 	NAVIGATIONTESTSUITE_API virtual bool SpawnObstacles(FAutomationTestBase& Test);
+
+	/** Runs after the first tick has registered NavMesh and before Build, which recreates the generator that reads the instance's generation
+	 *  properties. An override sets them on NavMesh itself; a GConfig write during a test reaches neither the class default object nor it. */
+	virtual void SetNavMeshGenerationProperties()
+	{
+	}
 
 private:
 	struct FSavedConfigEntry

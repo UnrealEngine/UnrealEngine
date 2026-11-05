@@ -20,25 +20,31 @@ namespace UE::Navigation::RaycastStraighteningTest
 {
 	using NavMeshTestUtils::FNavMeshTestEnvironment;
 
-	/** Sizes the navmesh tiles and cells the test geometry was placed for, in UU; the project's RecastNavMesh config would otherwise set them. */
-	constexpr double TileSizeUU = 1000.;
-	constexpr double CellSizeUU = 19.;
+	/** Sizes and partitions the navmesh the bent pair was placed for; the project's RecastNavMesh config would otherwise decide them. The pair
+	 *  bends only under ChunkyMonotone partitioning: with the engine's default Watershed its corridor holds the straight segment. */
+	constexpr float TileSizeUU = 1000.f;
+	constexpr float CellSizeUU = 19.f;
+	constexpr ERecastPartitioning::Type Partitioning = ERecastPartitioning::ChunkyMonotone;
+	constexpr int32 ChunkSplitsPerAxis = 2;
 
 	/** Builds the base floor and bounds with no obstacles, so the navmesh is an open field of several tiles. */
 	struct FOpenFloorTestEnvironment : public FNavMeshTestEnvironment
 	{
-		/** Pins TileSizeUU and CellSizeUU in config before the base builds the navmesh. */
-		bool Setup(FAutomationTestBase& Test)
-		{
-			const FString NavMeshSection = TEXT("/Script/NavigationSystem.RecastNavMesh");
-			SaveAndSetConfig(NavMeshSection, TEXT("TileSizeUU"), FString::SanitizeFloat(TileSizeUU));
-			SaveAndSetConfig(NavMeshSection, TEXT("CellSize"), FString::SanitizeFloat(CellSizeUU));
-			return FNavMeshTestEnvironment::Setup(Test);
-		}
-
 		virtual bool SpawnObstacles(FAutomationTestBase& Test) override
 		{
 			return true;
+		}
+
+		/** Both pairs are set because the generator swaps them: its region partitioning and chunk size come from the Layer properties and its
+		 *  tile cache's from the Region ones. */
+		virtual void SetNavMeshGenerationProperties() override
+		{
+			NavMesh->TileSizeUU = TileSizeUU;
+			NavMesh->SetCellSize(ENavigationDataResolution::Default, CellSizeUU);
+			NavMesh->RegionPartitioning = Partitioning;
+			NavMesh->LayerPartitioning = Partitioning;
+			NavMesh->RegionChunkSplits = ChunkSplitsPerAxis;
+			NavMesh->LayerChunkSplits = ChunkSplitsPerAxis;
 		}
 	};
 
