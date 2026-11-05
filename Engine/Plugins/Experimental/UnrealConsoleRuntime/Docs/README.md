@@ -68,5 +68,4 @@ daemon's session token, and never retries a write. The skills beside this plugin
 ## Tests
 
 `Engine/Source/Programs/UnrealConsole/Tests/run_startup_regression.py` (UE6's startup regression harness) boots a host in
-each mode and runs 35 checks; `--exe` picks the host. In this branch `UE59AgentTest/Tools/uc_kit.py` wraps it with a stock
-host and a stock-boot gate.
+each mode and runs 35 checks; `--exe` picks the host.
