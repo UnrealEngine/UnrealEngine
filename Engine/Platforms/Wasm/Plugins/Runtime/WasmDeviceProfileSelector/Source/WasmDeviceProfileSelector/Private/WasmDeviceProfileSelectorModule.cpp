@@ -66,6 +66,6 @@ const FString FWasmDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 {
 	using namespace UE::WasmDeviceProfileSelector::Private;
 	const FString ProfileName = ProfileFor(ClassifyDevice());
-	UE_LOG(LogWasmDeviceProfileSelector, Log, TEXT("Selected device profile: %s"), *ProfileName);
+	UE_LOG(LogWasmDeviceProfileSelector, Display, TEXT("Selected device profile: %s"), *ProfileName);
 	return ProfileName;
 }
