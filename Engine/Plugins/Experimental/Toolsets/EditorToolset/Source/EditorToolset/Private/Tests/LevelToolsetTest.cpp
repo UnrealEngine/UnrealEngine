@@ -151,11 +151,6 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 
 	TArray<TStrongObjectPtr<AActor>> SpawnedActors;
 
-	// /Game/ assets made by GameLayerPath callers. The sandbox's cleanup can't reach them, so AfterEach
-	// deletes them, after it has unloaded the test's level: deleting a data layer asset while a level
-	// that uses it is still loaded leaves that level failing map check.
-	TArray<FString> GameAssetsToDelete;
-
 	// Captures the error raised by a tool call, or empty if none was raised.
 	FString CaptureError(TFunction<void()> Body)
 	{
@@ -237,18 +232,14 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 		return Path;
 	}
 
-	// A unique path under /Game/ (a real, domain-recognized content root), for data layer assets
-	// that will actually be assigned to actors. AActor::CanAddDataLayer() runs an asset-reference-
-	// domain check (FDomainAssetReferenceFilter) that an asset under the sandbox's own virtual
-	// mount (/LevelToolsetTest/) fails - the assignment silently no-ops (with a logged ensure)
-	// rather than raising, since the sandbox mount isn't registered with any recognized domain.
-	// Plain asset creation/existence tests aren't affected, only actor<->layer assignment.
-	// The path is outside the sandbox, so AfterEach deletes whatever is created there.
-	FString GameLayerPath(const TCHAR* Prefix)
+	// A unique path under the sandbox folder for a data layer asset. Layers that actors are assigned
+	// to must live in the sandbox too: its delete at the end of the spec loads each saved actor, and
+	// one whose layer is gone fails to load and stops the whole folder from being deleted. Leaving
+	// them to the sandbox also means they're never deleted while a level that uses them is loaded,
+	// which leaves that level failing map check.
+	FString DataLayerPath(const TCHAR* Prefix)
 	{
-		const FString Path = TEXT("/Game/") + FTestAssetSandbox::UniqueName(Prefix);
-		GameAssetsToDelete.Add(Path);
-		return Path;
+		return Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(Prefix);
 	}
 
 	// Builds a level instance, spawns an actor inside it while editing, then commits (saves and
@@ -723,16 +714,6 @@ void FLevelToolsetSpec::Define()
 				Les()->LoadLevel(OriginalLevel, ELevelEditorUnsavedChangesPolicy::Discard);
 			}
 		}
-
-		UEditorAssetSubsystem* AssetSubsystem = UE::ToolsetRegistry::GetEditorAssetSubsystem();
-		for (const FString& AssetPath : GameAssetsToDelete)
-		{
-			if (AssetSubsystem->DoesAssetExist(AssetPath))
-			{
-				AssetSubsystem->DeleteAsset(AssetPath);
-			}
-		}
-		GameAssetsToDelete.Reset();
 	});
 
 	BeforeAll([this]()
@@ -1183,7 +1164,7 @@ void FLevelToolsetSpec::Define()
 		It(TEXT("descriptors for a loaded actor carry its streaming, package and data layer properties"), [this]()
 		{
 			MakeWPLevel(TEXT("DescPropsLevel"));
-			const FString AssetPath = GameLayerPath(TEXT("DescPropsLayer"));
+			const FString AssetPath = DataLayerPath(TEXT("DescPropsLayer"));
 			UDataLayerAsset* Layer = ULevelToolset::CreateDataLayerAsset(AssetPath);
 			AActor* Actor = ULevelToolset::AddToSceneFromClass(AStaticMeshActor::StaticClass(), TEXT("DescPropsActor"), FTransform());
 			if (!TestNotNull(TEXT("Actor created"), Actor) || !TestNotNull(TEXT("Data layer created"), Layer))
@@ -3381,7 +3362,7 @@ void FLevelToolsetSpec::Define()
 		It(TEXT("AddActorsToDataLayer creates the instance on first add; re-adding is a no-op; FindActors filters by it"), [this]()
 		{
 			MakeWPLevel(TEXT("DLAddLevel"));
-			const FString AssetPath = GameLayerPath(TEXT("AudioLayer"));
+			const FString AssetPath = DataLayerPath(TEXT("AudioLayer"));
 			UDataLayerAsset* Asset = ULevelToolset::CreateDataLayerAsset(AssetPath);
 			TestEqual(TEXT("No instances yet"), ULevelToolset::GetDataLayers().Num(), 0);
 
@@ -3416,7 +3397,7 @@ void FLevelToolsetSpec::Define()
 		It(TEXT("RemoveActorsFromDataLayer unassigns; removing a non-member is a no-op"), [this]()
 		{
 			MakeWPLevel(TEXT("DLRemoveLevel"));
-			const FString AssetPath = GameLayerPath(TEXT("RemoveLayer"));
+			const FString AssetPath = DataLayerPath(TEXT("RemoveLayer"));
 			ULevelToolset::CreateDataLayerAsset(AssetPath);
 			AActor* Actor = ULevelToolset::AddToSceneFromClass(AStaticMeshActor::StaticClass(), TEXT("DLRemoveMember"), FTransform());
 			if (!TestNotNull(TEXT("Actor created"), Actor))
@@ -3464,7 +3445,7 @@ void FLevelToolsetSpec::Define()
 			AddExpectedErrorPlain(TEXT("Failed to open database"), EAutomationExpectedErrorFlags::Contains, -1);
 
 			MakeWPLevel(TEXT("DLUnloadedLevel"));
-			const FString AssetPath = GameLayerPath(TEXT("UnloadedLayer"));
+			const FString AssetPath = DataLayerPath(TEXT("UnloadedLayer"));
 			ULevelToolset::CreateDataLayerAsset(AssetPath);
 
 			const FVector Far(5000000, 5000000, 0);
@@ -3497,7 +3478,7 @@ void FLevelToolsetSpec::Define()
 				TestEqual(TEXT("Path matches"), Found[0].ActorPath.ToString(), Path);
 			}
 
-			const FString OtherLayerPath = GameLayerPath(TEXT("OtherUnloadedLayer"));
+			const FString OtherLayerPath = DataLayerPath(TEXT("OtherUnloadedLayer"));
 			ULevelToolset::CreateDataLayerAsset(OtherLayerPath);
 			FActorSearchFilter ByOtherLayer;
 			ByOtherLayer.Name = Name;
