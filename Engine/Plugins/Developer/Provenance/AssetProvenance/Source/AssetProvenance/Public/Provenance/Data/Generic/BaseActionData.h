@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Misc/DateTime.h"
 #include "Misc/Optional.h"
+#include "Templates/Tuple.h"
 
 namespace UE::AssetProvenance
 {
@@ -26,5 +28,15 @@ struct FBaseActionData
 
 	/** When the action occurred. */
 	TOptional<FDateTime> TimeUtc;
+
+	/** The tool that performed the action, with its version where the manifest gives one, or empty if it names none. */
+	FString SoftwareAgent;
+
+	/**
+	 * The action's parameters, each as readable text, in the order the manifest lists them. Free-form in the
+	 * specification, so this is where a tool's own details of the action - a prompt, a model setting - turn up. The
+	 * references to ingredients are left out, being what IGenericManifestReader::GetIngredients answers.
+	 */
+	TArray<TPair<FString, FString>> Parameters;
 };
 }

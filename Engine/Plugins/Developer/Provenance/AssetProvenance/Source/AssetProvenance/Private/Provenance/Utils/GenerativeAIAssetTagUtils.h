@@ -8,15 +8,11 @@ struct FProvenanceDataPayload;
 namespace UE::AssetProvenance
 {
 class IDataProvenance;
-class IProvenanceReader;
 }
 
 /** How whether an asset's provenance records generative AI gets from its manifests into the asset registry. */
 namespace UE::AssetProvenance::GenerativeAIAssetTagUtils
 {
-/** @return Whether any action in any manifest InReader holds, ingredients' included, was done by a generative AI model. */
-bool IsRecordedIn(const IProvenanceReader& InReader);
-
 /** Stores on InPayload whether InProvenance records generative AI, so the asset registry tag can be added without reading it. */
 void RecordOn(FProvenanceDataPayload& InPayload, const IDataProvenance& InProvenance);
 

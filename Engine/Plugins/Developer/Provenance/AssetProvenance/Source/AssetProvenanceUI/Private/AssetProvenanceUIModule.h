@@ -5,6 +5,7 @@
 #include "App/UnrealAssetProvenanceApp.h"
 #include "ContentBrowser/GenerativeAIBadge.h"
 #include "ContextMenu/ProvenanceTestContextMenuManager.h"
+#include "ContextMenu/ProvenanceViewerMenuManager.h"
 #include "IAssetProvenanceUIModule.h"
 #include "Templates/UniquePtr.h"
 
@@ -22,6 +23,9 @@ public:
 private:
 
 	TUniquePtr<FUnrealAssetProvenanceApp> App;
+
+	/** Adds View Provenance to the content browser's asset context menu. */
+	TUniquePtr<FProvenanceViewerMenuManager> ProvenanceViewerMenu;
 
 	/** Adds the "Provenance Test" entries to the content browser's asset context menu. */
 	TUniquePtr<FProvenanceTestContextMenuManager> ProvenanceTestContextMenu;
