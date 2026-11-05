@@ -2141,6 +2141,9 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server unwinds when a decl
 	}
 }
 
+// These tests exercise the internal FHttpServerModule::TickListener API directly.
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server TickListener serves only the selected port", HTTP_TAG)
 {
 	using namespace SseTestHelpers;
@@ -2347,5 +2350,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server TickListener nested
 	});
 	CHECK(OtherOutput.Contains(TEXT("other")));
 }
+
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 #endif // UE_HTTP_SUPPORT_LOCAL_SERVER
