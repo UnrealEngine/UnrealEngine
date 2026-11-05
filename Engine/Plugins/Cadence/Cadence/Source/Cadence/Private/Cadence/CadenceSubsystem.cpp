@@ -252,6 +252,12 @@ namespace
 		TEXT("The frame rate the variable frame's per-frame records are sized to cover the depth at; above it the depth shortens."),
 		ECVF_Default);
 
+	TAutoConsoleVariable<int32> CVarHistoryMaxStateCaptures(
+		TEXT("cadence.History.MaxStateCaptures"),
+		128,
+		TEXT("The most state captures a source keeps, whatever the depth asks for: the variable frame spreads its captures out to keep covering cadence.History.MaxResimDepthTime, the fixed tick (one capture per step) shortens its state history to this many steps. Clamped to UE::Cadence::HistoryFrames."),
+		ECVF_Default);
+
 	TAutoConsoleVariable<int32> CVarCadenceResimAlwaysStepPhysics(
 		TEXT("cadence.Resim.AlwaysStepPhysics"),
 		0,
@@ -564,7 +570,9 @@ UE::Cadence::FCadenceHistoryBudget UE::Cadence::FCadenceHistoryBudget::Compute(d
 	Budget.StepRecords = Records(Budget.DepthSeconds, Budget.StepSeconds);
 	/** The fixed tick captures every step; the variable frame at most CaptureFractionsPerStep times per step, spaced by the depth over the slots, so the slots cover the depth at any frame rate. */
 	Budget.CaptureFractionsPerStep = bVariableFrame ? FMath::Clamp(CVarVariableFrameCacheFractionsPerFixedStep.GetValueOnGameThread(), 1, 16) : 1;
-	Budget.StateSlots = FMath::Min(Budget.StepRecords * Budget.CaptureFractionsPerStep, HistoryFrames);
+	/** The captures a source keeps are capped on their own, below the ring ceiling: the variable frame spreads them to keep the depth, the fixed tick shortens its state history to the cap. */
+	Budget.MaxStateCaptures = FMath::Clamp(CVarHistoryMaxStateCaptures.GetValueOnGameThread(), 8, HistoryFrames);
+	Budget.StateSlots = FMath::Min(Budget.StepRecords * Budget.CaptureFractionsPerStep, Budget.MaxStateCaptures);
 	Budget.CaptureSpacingSeconds = bVariableFrame ? Budget.DepthSeconds / static_cast<double>(Budget.StateSlots) : 0.0;
 	Budget.FrameRecords = bVariableFrame ? Records(Budget.DepthSeconds, 1.0 / static_cast<double>(Budget.MaxFrameRate)) : Budget.StepRecords;
 	Budget.RemoteInputRecords = FMath::Min(2 * Budget.StepRecords, HistoryFrames);
@@ -613,7 +621,9 @@ void UCadenceSubsystem::WarnIfRewindHistoryExceedsRings(Chaos::FPhysicsSolver* S
 		return;
 	}
 
-	const int32 RingFrames = FMath::Min(HistoryBudget.FrameRecords, HistoryBudget.RemoteInputRecords);
+	/** The state captures count as frames only where every step is one; spaced captures cover the depth the frame records do. */
+	const int32 StateFrames = (HistoryBudget.CaptureSpacingSeconds > 0.0) ? HistoryBudget.FrameRecords : HistoryBudget.StateSlots;
+	const int32 RingFrames = FMath::Min3(HistoryBudget.FrameRecords, HistoryBudget.RemoteInputRecords, StateFrames);
 	if (RewindData->Capacity() > RingFrames)
 	{
 		UE_CADENCE_LOG(Warning, "The solver keeps %d frames of rewind history but Cadence's state and input rings hold %d: a physics resim older than %d frames cannot rewind the game thread or re-fire input with it. Lower PhysicsPrediction.MaxSupportedLatencyPrediction or accept physics-only resims that deep.",
@@ -710,7 +720,19 @@ void UCadenceSubsystem::RelatchHistoryBudget(double StepSeconds)
 		1.0 / HistoryBudget.StepSeconds, HistoryBudget.StepRecords, HistoryBudget.RemoteInputRecords, static_cast<long long>(HistoryBudget.MaxInputFrameLead), HistoryBudget.StateSlots);
 	/** A rewind history Cadence sized holds the old step's frames at an explicit size the solver never re-derives: the next frame starts it over. */
 	bRewindCaptureFresh = false;
+	WarnIfStateCapturesCapped();
 	HistoryBudgetChanged.Broadcast();
+}
+
+void UCadenceSubsystem::WarnIfStateCapturesCapped() const
+{
+	/** Spaced captures keep the depth however few they are; captures of every step cannot, so a fixed tick short of the depth says so. */
+	if (HistoryBudget.CaptureSpacingSeconds > 0.0 || HistoryBudget.StateSlots >= HistoryBudget.StepRecords)
+	{
+		return;
+	}
+	UE_CADENCE_LOG(Warning, "cadence.History.MaxStateCaptures (%d) is below the %d steps cadence.History.MaxResimDepthTime asks for: the fixed tick captures every step, so its state history covers %.2f s of the %.2f s depth.",
+		HistoryBudget.MaxStateCaptures, HistoryBudget.StepRecords, UE::Cadence::FCadenceHistoryBudget::SecondsCovered(HistoryBudget.StateSlots, HistoryBudget.StepSeconds), HistoryBudget.DepthSeconds);
 }
 
 double UCadenceSubsystem::BudgetDepthSeconds() const
@@ -4978,6 +5000,7 @@ bool UCadenceSubsystem::TryEngage()
 			HistoryBudget.DepthSeconds, HistoryBudget.FrameRecords, UE::Cadence::FCadenceHistoryBudget::SecondsCovered(HistoryBudget.FrameRecords, 1.0 / static_cast<double>(HistoryBudget.MaxFrameRate)),
 			HistoryBudget.MaxFrameRate, HistoryBudget.StepRecords, UE::Cadence::FCadenceHistoryBudget::SecondsCovered(HistoryBudget.StepRecords, HistoryBudget.StepSeconds), 1.0 / HistoryBudget.StepSeconds,
 			HistoryBudget.RemoteInputRecords, static_cast<long long>(HistoryBudget.MaxInputFrameLead), HistoryBudget.StateSlots, HistoryBudget.CaptureFractionsPerStep, HistoryBudget.CaptureSpacingSeconds * 1000.0);
+		WarnIfStateCapturesCapped();
 		SweepExistingPlayerControllers();
 	}
 

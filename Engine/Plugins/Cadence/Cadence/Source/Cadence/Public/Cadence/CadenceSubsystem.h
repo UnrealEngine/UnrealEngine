@@ -753,6 +753,8 @@ private:
 	void RelatchHistoryBudget(double StepSeconds);
 	/** The depth the budget is computed for: the server's on a client, cadence.History.MaxResimDepthTime elsewhere. */
 	double BudgetDepthSeconds() const;
+	/** Warns when the fixed tick's state captures, one per step, stop at cadence.History.MaxStateCaptures short of the depth. */
+	void WarnIfStateCapturesCapped() const;
 	/** Whether Cadence turned the solver's rewind capture on, so a relatch may size it again. */
 	bool bRewindCaptureEnabledByCadence = false;
 	/** Whether that rewind history was started for the engagement and budget now running; false after an engage or a relatch until the next frame starts it over. */

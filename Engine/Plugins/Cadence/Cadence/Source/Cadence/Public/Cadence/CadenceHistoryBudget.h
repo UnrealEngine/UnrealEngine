@@ -23,8 +23,10 @@ namespace UE::Cadence
 		int32 MaxFrameRate = 240;
 		/** State captures per physics step: 1 under the fixed tick, cadence.VariableFrame.CacheFractionsPerFixedStep under the variable frame. */
 		int32 CaptureFractionsPerStep = 1;
-		/** State captures a source keeps: the step depth times the captures per step. */
+		/** State captures a source keeps: the step depth times the captures per step, at most MaxStateCaptures. */
 		int32 StateSlots = 31;
+		/** The cap on the state captures (cadence.History.MaxStateCaptures), under the HistoryFrames ceiling: the variable frame spreads its captures to keep the depth under it, the fixed tick shortens its state history to it. */
+		int32 MaxStateCaptures = 128;
 		/** Seconds two committed captures keep between them under the variable frame, the depth over the state slots; 0 under the fixed tick, where every step is a capture. */
 		double CaptureSpacingSeconds = 0.0;
 		/** Slots of every ring keyed by the local frame: frame metas, the local player's input, Verse input records, observed input frames, wire stamps; the ceiling of the state slots too, which hold one capture per frame at most. */
