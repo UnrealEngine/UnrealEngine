@@ -2054,7 +2054,7 @@ TSharedRef<ITableRow> SAutomationWindow::OnGenerateWidgetForTest( TSharedPtr<IAu
 	return SNew(SAutomationTestItem, OwnerTable)
 		.TestStatus(InItem)
 		.ColumnWidth(ColumnWidth)
-		.IsLocalSession(ActiveSession->IsStandalone())
+		.IsLocalSession(ActiveSession.IsValid() && ActiveSession->IsStandalone())
 		.HighlightText(this, &SAutomationWindow::HandleAutomationHighlightText)
 		.OnCheckedStateChanged(this, &SAutomationWindow::HandleItemCheckBoxCheckedStateChanged);
 }
