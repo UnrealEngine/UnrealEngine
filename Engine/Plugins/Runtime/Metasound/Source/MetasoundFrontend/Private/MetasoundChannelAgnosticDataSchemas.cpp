@@ -121,15 +121,15 @@ namespace Metasound
 			return Speakers;
 		}
 
-		FMetasoundDiscreteChannelTypeFamily(const FCatDiscreteDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
-			: Super(InSchema.Name, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), MakeOrderFromSchema(InSchema), InSchema.bIsParentsDefault, InSchema.bIsAbstract)
+		FMetasoundDiscreteChannelTypeFamily(const FCatDiscreteDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry, bool bInIsParentsDefault)
+			: Super(InSchema.Name, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), MakeOrderFromSchema(InSchema), bInIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Discrete: Unique=%ls\tNumChannels=%d\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tOrder=[%ls]\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				Order.Num(),
 				*InSchema.BaseType.ToString(),
 				*InSchema.FriendlyName.ToString(),
-				ToCStr(LexToString(InSchema.bIsParentsDefault)),
+				ToCStr(LexToString(bInIsParentsDefault)),
 				*MakePrettyString(Order),
 				ToCStr(LexToString(InSchema.bIsAbstract)));
 		}
@@ -140,15 +140,15 @@ namespace Metasound
 	public:
 		using Super = FSoundfieldChannelTypeFamily;
 		
-		FMetasoundSoundfieldChannelTypeFamily(const FCatSoundfieldDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
-			: Super(InSchema.Name,  InSchema.NumOrders, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), InSchema.bIsParentsDefault, InSchema.bIsAbstract)
+		FMetasoundSoundfieldChannelTypeFamily(const FCatSoundfieldDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry, bool bInIsParentsDefault)
+			: Super(InSchema.Name,  InSchema.NumOrders, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), bInIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Soundfield: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tOrder=%d\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				*InSchema.BaseType.ToString(),
 				*InSchema.FriendlyName.ToString(),
 				GetAmbisonicsOrder(),
-				ToCStr(LexToString(InSchema.bIsParentsDefault)),
+				ToCStr(LexToString(bInIsParentsDefault)),
 				ToCStr(LexToString(InSchema.bIsAbstract)));
 		}
 	};
@@ -158,14 +158,14 @@ namespace Metasound
 	public:
 		using Super = FCompositeChannelTypeFamily;
 
-		FMetasoundCompositeChannelTypeFamily(const FCatCompositeDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
-			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), InSchema.bIsParentsDefault, InSchema.bIsAbstract)
+		FMetasoundCompositeChannelTypeFamily(const FCatCompositeDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry, bool bInIsParentsDefault)
+			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), bInIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Composite: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				*InSchema.BaseType.ToString(),
 				*InSchema.FriendlyName.ToString(),
-				ToCStr(LexToString(InSchema.bIsParentsDefault)),
+				ToCStr(LexToString(bInIsParentsDefault)),
 				ToCStr(LexToString(InSchema.bIsAbstract)));
 		}	
 	};
@@ -276,7 +276,7 @@ namespace Metasound
 	}
 
 	template<typename SchemaType, typename CppChannelType, typename CppDataType>
-	void AddCatDataFormat(const SchemaType& InSchema)
+	void AddCatDataFormat(const SchemaType& InSchema, bool bInIsParentsDefault)
 	{
 		using namespace Metasound;
 		using namespace Metasound::Frontend;
@@ -341,6 +341,7 @@ namespace Metasound
 
 				// If this type is polymorphic, what is its parent.
 				Info.ParentDataTypeName = InSchema.BaseType;
+				Info.DefaultConcreteDataTypeName = InSchema.DefaultConcreteType;
 			
 				return Info;
 			}
@@ -727,7 +728,7 @@ namespace Metasound
 			FLiteralAssignmentFunction LiteralAssignmentFunction = nullptr;
 		};
 
-		ensure(Audio::GetChannelRegistry().RegisterType(InSchema.Name, MakeUnique<CppChannelType>(InSchema, Audio::GetChannelRegistry())));		
+		ensure(Audio::GetChannelRegistry().RegisterType(InSchema.Name, MakeUnique<CppChannelType>(InSchema, Audio::GetChannelRegistry(), bInIsParentsDefault)));		
 		{
 			// FDataDrivenEntry's node class metadata is allocated evaluating the argument, so the
 			// scope inside RegisterDataType is entered too late to see it. The channel registry
@@ -857,6 +858,53 @@ namespace Metasound
 		return OutSchemas;
 	}
 
+	// A vertex set to an abstract data type takes its default concrete data type. The channel registry records a default as the parent's
+	// direct child, so each default must be a direct child in the family. An invalid default is cleared, so the abstract data type resolves
+	// to no concrete data type rather than an unrelated one. The family's C++ data type names its default the same way.
+	// A default found in neither this batch nor the registry is kept, because a later batch can register it.
+	template<typename SchemaType>
+	void ClearInvalidDefaultConcreteTypes(TMap<FName, SchemaType>& InOutSchemas, FName InFamilyDataTypeName, FName InFamilyDefault)
+	{
+		// An empty family is the missing-schema fallback, which has no defaults to check.
+		if (InOutSchemas.IsEmpty())
+		{
+			return;
+		}
+
+		auto CanBeDefault = [&InOutSchemas](FName InDataType, FName InParent)
+		{
+			if (InDataType.IsNone())
+			{
+				return false;
+			}
+			if (const SchemaType* Schema = InOutSchemas.Find(InDataType))
+			{
+				return Schema->BaseType == InParent;
+			}
+			Metasound::Frontend::FDataTypeRegistryInfo Info;
+			if (Metasound::Frontend::IDataTypeRegistry::Get().GetDataTypeInfo(InDataType, Info))
+			{
+				return Info.ParentDataTypeName == InParent;
+			}
+			return true;
+		};
+
+		UE_CLOGF(!CanBeDefault(InFamilyDefault, InFamilyDataTypeName), LogMetaSound, Error,
+			"CAT data type '%ls' is abstract and its default concrete data type '%ls' is not a schema directly below it.",
+			*InFamilyDataTypeName.ToString(), *InFamilyDefault.ToString());
+
+		for (TPair<FName, SchemaType>& Pair : InOutSchemas)
+		{
+			SchemaType& Schema = Pair.Value;
+			if (Schema.bIsAbstract && !CanBeDefault(Schema.DefaultConcreteType, Pair.Key))
+			{
+				UE_LOGF(LogMetaSound, Error, "CAT data type '%ls' is abstract and its DefaultConcreteType '%ls' is not a schema directly below it.",
+					*Pair.Key.ToString(), *Schema.DefaultConcreteType.ToString());
+				Schema.DefaultConcreteType = NAME_None;
+			}
+		}
+	}
+
 	// Registers one CAT family: applies the "Cat:" namespace, orders parents before children, and
 	// registers each type -- skipping names already present so multi-source registration never
 	// double-registers (which would trip the DefaultChild / bitmask asserts). Returns what it registered.
@@ -870,6 +918,10 @@ namespace Metasound
 			SchemaType Schema = InSchema;
 			Schema.Name = AddCatNamespaceToName(Schema.Name);
 			Schema.BaseType = AddCatNamespaceToName(Schema.BaseType);
+			if (!Schema.DefaultConcreteType.IsNone())
+			{
+				Schema.DefaultConcreteType = AddCatNamespaceToName(Schema.DefaultConcreteType);
+			}
 			ensure(Schemas.Find(Schema.Name) == nullptr);
 			Schemas.Add(Schema.Name, Schema);
 		}
@@ -909,17 +961,47 @@ namespace Metasound
 			return {};
 		}
 
+		// Names already registered are skipped so multiple data sources and the load-once Ensure path never double-register.
+		// Dropping them here also means a repeated schema cannot override what the registries already hold for it.
+		for (typename TMap<FName, SchemaType>::TIterator It = Schemas.CreateIterator(); It; ++It)
+		{
+			if (Audio::GetChannelRegistry().FindChannel(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		const FName FamilyDataTypeName = GetMetasoundDataTypeName<CppDataType>();
+		const FName FamilyDefault = GetPolymorphicDefaultConcreteDataTypeName<CppDataType>();
+		ClearInvalidDefaultConcreteTypes(Schemas, FamilyDataTypeName, FamilyDefault);
+
+		// The channel registry marks a default on the child, and the schemas name it on the parent. A parent from an earlier
+		// registration is not in this batch, so its default comes from the data type registry.
+		auto IsParentsDefault = [&Schemas, FamilyDataTypeName, FamilyDefault](const SchemaType& InSchema)
+		{
+			if (const SchemaType* Parent = Schemas.Find(InSchema.BaseType))
+			{
+				return Parent->DefaultConcreteType == InSchema.Name;
+			}
+			if (InSchema.BaseType == FamilyDataTypeName)
+			{
+				return FamilyDefault == InSchema.Name;
+			}
+			Metasound::Frontend::FDataTypeRegistryInfo ParentInfo;
+			return Metasound::Frontend::IDataTypeRegistry::Get().GetDataTypeInfo(InSchema.BaseType, ParentInfo)
+				&& (ParentInfo.DefaultConcreteDataTypeName == InSchema.Name);
+		};
+
 		TArray<FName> Registered;
 		Registered.Reserve(Order.Num());
 		for (const FName i : Order)
 		{
-			// Skip names already registered so multiple data sources / the load-once Ensure path can
-			// call through here without double-registering.
-			if (Audio::GetChannelRegistry().FindChannel(i))
+			const SchemaType* Schema = Schemas.Find(i);
+			if (!Schema)
 			{
 				continue;
 			}
-			AddCatDataFormat<SchemaType, CppChannelType, CppDataType>(*Schemas.Find(i));
+			AddCatDataFormat<SchemaType, CppChannelType, CppDataType>(*Schema, IsParentsDefault(*Schema));
 			Registered.Add(i);
 		}
 

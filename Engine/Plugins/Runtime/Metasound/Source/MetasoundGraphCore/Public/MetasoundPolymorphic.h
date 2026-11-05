@@ -36,6 +36,14 @@ namespace Metasound
 	template<typename DataType>
 	concept CIsPolymorphicAndAbstract = TPolymorphicTraits<DataType>::bIsPolymorphic && TPolymorphicTraits<DataType>::bIsAbstract;
 
+	// Declared with DECLARE_METASOUND_ABSTRACT_POLY_TYPE.
+	template<typename DataType>
+	concept CHasPolymorphicDefaultConcreteType = requires { typename TPolymorphicTraits<DataType>::DefaultConcreteType; };
+
+	// Declared with DECLARE_METASOUND_ABSTRACT_POLY_TYPE_BY_NAME.
+	template<typename DataType>
+	concept CHasPolymorphicDefaultConcreteDataTypeName = requires { TPolymorphicTraits<DataType>::DefaultConcreteDataTypeName; };
+
 	template<typename DataType, typename... ArgTypes>
 	concept CHasFactoryFunction = requires(ArgTypes&&... Args)
 	{
@@ -130,6 +138,69 @@ namespace Metasound
 		}
 	}
 
+	// The compile-time form of FPolyRegistry::IsChildOf, where a void BaseType ends the chain as NAME_None does there. Unlike IsChildOf,
+	// T is not its own descendant, because a default concrete data type must be a different data type.
+	template <typename T, typename TAncestor>
+	constexpr bool IsPolymorphicDescendant()
+	{
+		using FBase = typename TPolymorphicTraits<T>::BaseType;
+		if constexpr (std::is_void_v<FBase>)
+		{
+			return false;
+		}
+		else if constexpr (std::is_same_v<FBase, TAncestor>)
+		{
+			return true;
+		}
+		else
+		{
+			return IsPolymorphicDescendant<FBase, TAncestor>();
+		}
+	}
+
+	// Fails to compile if T is abstract and names no default concrete data type, or names one that does not descend from T.
+	template <typename T>
+	consteval bool CheckPolymorphicDefaultConcreteType()
+	{
+		if constexpr (CIsPolymorphicAndAbstract<T>)
+		{
+			if constexpr (CHasPolymorphicDefaultConcreteType<T>)
+			{
+				using FDefault = typename TPolymorphicTraits<T>::DefaultConcreteType;
+				static_assert(IsPolymorphicDescendant<FDefault, T>(), "An abstract polymorphic data type's default concrete data type must descend from it.");
+				return CheckPolymorphicDefaultConcreteType<FDefault>();
+			}
+			else
+			{
+				static_assert(CHasPolymorphicDefaultConcreteDataTypeName<T>,
+					"An abstract polymorphic data type must name its default concrete data type. Declare it with DECLARE_METASOUND_ABSTRACT_POLY_TYPE.");
+				return true;
+			}
+		}
+		else
+		{
+			return true;
+		}
+	}
+
+	template <typename T>
+	FName GetPolymorphicDefaultConcreteDataTypeName()
+	{
+		return NAME_None;
+	}
+
+	template <CHasPolymorphicDefaultConcreteType T>
+	FName GetPolymorphicDefaultConcreteDataTypeName()
+	{
+		return GetMetasoundDataTypeName<typename TPolymorphicTraits<T>::DefaultConcreteType>();
+	}
+
+	template <CHasPolymorphicDefaultConcreteDataTypeName T>
+	FName GetPolymorphicDefaultConcreteDataTypeName()
+	{
+		return FName(TPolymorphicTraits<T>::DefaultConcreteDataTypeName);
+	}
+
 	template <typename T>
 	struct TPolyRegistrar
 	{
@@ -156,15 +227,38 @@ namespace Metasound
 
 }
 
-#define DECLARE_METASOUND_POLY_TYPE(TYPE, BASE, IS_ABSTRACT)\
-	template<>\
-	struct Metasound::TPolymorphicTraits<TYPE>\
-	{\
+#define METASOUND_POLY_TYPE_TRAITS_BODY(TYPE, BASE, IS_ABSTRACT)\
 		static constexpr bool bIsPolymorphic = true;\
 		static constexpr bool bIsAbstract = IS_ABSTRACT || std::is_abstract_v<TYPE>;\
 		using BaseType = BASE;\
 		static_assert((CHasFactoryFunctionWithSettings<TYPE> && bIsAbstract && bIsPolymorphic) || !bIsAbstract, "Abstract Types Must Define a Factory Function 'CreateNew'"); \
-		static_assert(CHasPolymorphicTypeFunctions<TYPE>);\
+		static_assert(CHasPolymorphicTypeFunctions<TYPE>);
+
+// An abstract TYPE does not register. Declare it with DECLARE_METASOUND_ABSTRACT_POLY_TYPE.
+#define DECLARE_METASOUND_POLY_TYPE(TYPE, BASE, IS_ABSTRACT)\
+	template<>\
+	struct Metasound::TPolymorphicTraits<TYPE>\
+	{\
+		METASOUND_POLY_TYPE_TRAITS_BODY(TYPE, BASE, IS_ABSTRACT)\
+	};
+
+// DEFAULT_TYPE is the data type a vertex takes when it is set to TYPE. It descends from TYPE and can be abstract too.
+// Registering TYPE checks DEFAULT_TYPE, so declare DEFAULT_TYPE before TYPE registers.
+#define DECLARE_METASOUND_ABSTRACT_POLY_TYPE(TYPE, BASE, DEFAULT_TYPE)\
+	template<>\
+	struct Metasound::TPolymorphicTraits<TYPE>\
+	{\
+		METASOUND_POLY_TYPE_TRAITS_BODY(TYPE, BASE, true)\
+		using DefaultConcreteType = DEFAULT_TYPE;\
+	};
+
+// As DECLARE_METASOUND_ABSTRACT_POLY_TYPE, for a default data type with no C++ type. Only the registry can check it.
+#define DECLARE_METASOUND_ABSTRACT_POLY_TYPE_BY_NAME(TYPE, BASE, DEFAULT_DATA_TYPE_NAME)\
+	template<>\
+	struct Metasound::TPolymorphicTraits<TYPE>\
+	{\
+		METASOUND_POLY_TYPE_TRAITS_BODY(TYPE, BASE, true)\
+		static constexpr const TCHAR* DefaultConcreteDataTypeName = DEFAULT_DATA_TYPE_NAME;\
 	};
 
 #define REGISTER_METASOUND_POLY_TYPE(T) static Metasound::TPolyRegistrar<T> UE_JOIN(GPolyReg,__COUNTER__);

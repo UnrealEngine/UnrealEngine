@@ -113,10 +113,8 @@ namespace Metasound::CatConverterLookup::Tests
 		// the conversion for an abstract intermediate pin and then connected nothing.
 		TestEqual(TEXT("Resolves an abstract intermediate format"), (int32)NarrowOnto(AbstractStereoFormat), (int32)ENarrowOutcome::Narrowed);
 
-		// The root has no default child to resolve to - Discrete, Soundfield and Composite are all
-		// equally its children. Harmless: a concrete Cat is directly castable to a Cat pin, so that
-		// pairing never asks for a converter.
-		TestEqual(TEXT("Refuses the family root"), (int32)NarrowOnto(CatFormat), (int32)ENarrowOutcome::Refused);
+		// The root resolves through Cat:Discrete to mono.
+		TestEqual(TEXT("Resolves the family root"), (int32)NarrowOnto(CatFormat), (int32)ENarrowOutcome::Narrowed);
 		TestEqual(TEXT("Refuses a type outside the family"), (int32)NarrowOnto("Int32"), (int32)ENarrowOutcome::Refused);
 		return true;
 	}

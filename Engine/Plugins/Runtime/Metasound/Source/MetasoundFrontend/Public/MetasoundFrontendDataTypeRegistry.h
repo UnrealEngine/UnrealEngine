@@ -97,6 +97,9 @@ namespace Metasound
 
 			// If this type is polymorphic, what is its parent.
 			FName ParentDataTypeName = {};
+
+			// If this type is abstract, a default concrete data type to use when there is not supplied concrete type. 
+			FName DefaultConcreteDataTypeName = {};
 		};
 
 		/** Interface for metadata of a registered MetaSound enum type. */
@@ -358,6 +361,13 @@ PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 			/** Returns whether or not a DataType is registered with the given name. */
 			virtual bool IsRegistered(const FName& InDataType) const = 0;
+
+			/** Returns InDataType's entry if it is concrete. For an abstract polymorphic data type, returns the entry of its default,
+			 * resolved down to a concrete data type. Returns nullptr if InDataType is not registered, or if an abstract data type on the
+			 * way has no registered default. */
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+			virtual const IDataTypeRegistryEntry* FindDefaultConcreteDataType(const FName& InDataType) const = 0;
+PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 			/** Return the enum interface for a data type. If the data type does not have an enum interface, returns a nullptr. */
 			virtual TSharedPtr<const IEnumDataTypeInterface> GetEnumInterfaceForDataType(const FName& InDataType) const = 0;

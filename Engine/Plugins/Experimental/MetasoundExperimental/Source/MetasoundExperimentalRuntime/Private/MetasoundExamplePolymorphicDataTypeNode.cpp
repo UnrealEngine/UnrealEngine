@@ -94,9 +94,8 @@ namespace Metasound
 	template<> struct TEnableAutoArrayTypeRegistration<FConcreteTypeB> { static constexpr bool Value = false; };
 
 	// 2. Declare the base class as Polymorphic type. (Declaring the base class as void if this is the base class itself, marking as Abstract).
-	DECLARE_METASOUND_POLY_TYPE(FMyExampleBaseType, /* BaseClass*/ void, /*bIsAbstract */ true);
+	DECLARE_METASOUND_ABSTRACT_POLY_TYPE(FMyExampleBaseType, /* BaseClass*/ void, /* DefaultConcreteType */ FConcreteTypeA);
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(FMyExampleBaseType, METASOUNDEXPERIMENTALRUNTIME_API);
-	REGISTER_METASOUND_DATATYPE(FMyExampleBaseType, "MyBaseType");
 
 	// 2a. Declare the concrete class a poly type (Declaring the base class as the abstract type above, and marking this as not-abstract).;
 	DECLARE_METASOUND_POLY_TYPE(FConcreteTypeA, /* BaseClass*/ FMyExampleBaseType, /*bIsAbstract */ false);
@@ -107,6 +106,9 @@ namespace Metasound
 	DECLARE_METASOUND_POLY_TYPE(FConcreteTypeB, /* BaseClass*/ FMyExampleBaseType, /*bIsAbstract */ false);
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(FConcreteTypeB, METASOUNDEXPERIMENTALRUNTIME_API);
 	REGISTER_METASOUND_DATATYPE(FConcreteTypeB, "ConcreteTypeB");
+
+	// 2c. Register the base class after its default concrete type is declared.
+	REGISTER_METASOUND_DATATYPE(FMyExampleBaseType, "MyBaseType");
 
 	namespace ExamplePolymorphicDataTypeNodePrivate
 	{

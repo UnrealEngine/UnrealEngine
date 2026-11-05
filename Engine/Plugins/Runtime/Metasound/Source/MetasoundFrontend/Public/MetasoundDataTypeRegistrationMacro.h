@@ -235,6 +235,8 @@ namespace Metasound::Frontend
 			RegistryInfo.bIsPolymorphic = TPolymorphicTraits<TDataType>::bIsPolymorphic;
 			RegistryInfo.bIsAbstract = TPolymorphicTraits<TDataType>::bIsAbstract;
 			RegistryInfo.ParentDataTypeName = GetPolymorphicBaseDataTypeName<TDataType>();
+			static_assert(CheckPolymorphicDefaultConcreteType<TDataType>());
+			RegistryInfo.DefaultConcreteDataTypeName = GetPolymorphicDefaultConcreteDataTypeName<TDataType>();
 			return RegistryInfo;
 		}
 

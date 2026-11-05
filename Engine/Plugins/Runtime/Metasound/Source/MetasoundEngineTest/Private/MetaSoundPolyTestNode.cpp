@@ -74,9 +74,8 @@ namespace Metasound
 	template<> struct TEnableAutoArrayTypeRegistration<FMetaSoundPolyTestDerivedA> { static constexpr bool Value = false; };
 	template<> struct TEnableAutoArrayTypeRegistration<FMetaSoundPolyTestDerivedB> { static constexpr bool Value = false; };
 
-	DECLARE_METASOUND_POLY_TYPE(FMetaSoundPolyTestBase, void, true);
+	DECLARE_METASOUND_ABSTRACT_POLY_TYPE(FMetaSoundPolyTestBase, void, FMetaSoundPolyTestDerivedA);
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(FMetaSoundPolyTestBase, METASOUNDENGINETEST_API);
-	REGISTER_METASOUND_DATATYPE(FMetaSoundPolyTestBase, "PolyTestBase");
 
 	DECLARE_METASOUND_POLY_TYPE(FMetaSoundPolyTestDerivedA, FMetaSoundPolyTestBase, false);
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(FMetaSoundPolyTestDerivedA, METASOUNDENGINETEST_API);
@@ -85,6 +84,7 @@ namespace Metasound
 	DECLARE_METASOUND_POLY_TYPE(FMetaSoundPolyTestDerivedB, FMetaSoundPolyTestBase, false);
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(FMetaSoundPolyTestDerivedB, METASOUNDENGINETEST_API);
 	REGISTER_METASOUND_DATATYPE(FMetaSoundPolyTestDerivedB, "PolyTestDerivedB");
+	REGISTER_METASOUND_DATATYPE(FMetaSoundPolyTestBase, "PolyTestBase");
 
 	namespace PolyTestNodePrivate
 	{

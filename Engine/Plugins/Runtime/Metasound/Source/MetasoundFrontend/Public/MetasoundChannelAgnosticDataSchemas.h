@@ -59,8 +59,9 @@ struct UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") FCatDataT
 	UPROPERTY(EditAnywhere, Category = "CAT")
 	bool bIsAbstract = false;
 
-	UPROPERTY(EditAnywhere, Category = "CAT")
-	bool bIsParentsDefault = false;
+	// The schema a vertex takes when it is set to this abstract schema. It is a direct child of this schema and can be abstract too.
+	UPROPERTY(EditAnywhere, Category = "CAT", meta = (EditCondition = "bIsAbstract"))
+	FName DefaultConcreteType;
 };
 
 USTRUCT()

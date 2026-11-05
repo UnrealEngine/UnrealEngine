@@ -601,6 +601,8 @@ namespace Metasound
 
 				virtual bool IsRegistered(const FName& InDataType) const override;
 
+				virtual const IDataTypeRegistryEntry* FindDefaultConcreteDataType(const FName& InDataType) const override;
+
 				virtual bool IsLiteralTypeSupported(const FName& InDataType, ELiteralType InLiteralType) const override;
 				virtual bool IsLiteralTypeSupported(const FName& InDataType, EMetasoundFrontendLiteralType InLiteralType) const override;
 
@@ -796,6 +798,31 @@ namespace Metasound
 			const IDataTypeRegistryEntry* FDataTypeRegistry::FindDataTypeRegistryEntry(const FName& InDataTypeName) const
 			{
 				return FindDataTypeEntry(InDataTypeName);
+			}
+
+			const IDataTypeRegistryEntry* FDataTypeRegistry::FindDefaultConcreteDataType(const FName& InDataType) const
+			{
+				// Each default descends from its data type, so a chain cannot loop. The limit only guards against a bad registration.
+				constexpr int32 MaxDepth = 32;
+
+				UE::TScopeLock Lock(RegistryMapMutex);
+				FName DataType = InDataType;
+				for (int32 Depth = 0; Depth < MaxDepth; ++Depth)
+				{
+					const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>* Entry = RegisteredDataTypes.Find(DataType);
+					if (!Entry)
+					{
+						return nullptr;
+					}
+
+					const FDataTypeRegistryInfo& Info = (*Entry)->GetDataTypeInfo();
+					if (!Info.bIsAbstract)
+					{
+						return &Entry->Get();
+					}
+					DataType = Info.DefaultConcreteDataTypeName;
+				}
+				return nullptr;
 			}
 
 			bool FDataTypeRegistry::GetDataTypeInfo(const UObject* InObject, FDataTypeRegistryInfo& OutInfo) const
