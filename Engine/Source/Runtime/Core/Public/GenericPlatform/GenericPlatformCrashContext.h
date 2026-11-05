@@ -304,6 +304,9 @@ struct FSharedCrashContext
 	int32					CrashIndex;
 };
 
+static_assert(std::is_trivially_copyable_v<FSharedCrashContext>,
+	"FSharedCrashContext must remain trivially copyable because it is copied as raw bytes between processes");
+
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 
 /**
