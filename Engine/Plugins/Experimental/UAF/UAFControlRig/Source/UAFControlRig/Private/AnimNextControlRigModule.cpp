@@ -22,6 +22,7 @@
 #include "Native/UAFSimplePrePhysicsGraphComponent.h"
 
 #include "ControlRigBlueprintGeneratedClass.h"
+#include "ControlRigRuntimeAsset.h"
 #include "UAFControlRigAssetData.h"
 #include "UAF/UAFAssetFactory.h"
 #include "AnimNode/UAFRunAnimNodeComponent.h"
@@ -173,6 +174,12 @@ void FAnimNextControlRigModule::RegisterAssetData()
 			{
 				return FUAFGraphFactoryAsset_ControlRig(const_cast<UControlRigBlueprintGeneratedClass*>(BlueprintClass));
 			}) ;
+
+	ControlRigRuntimeAssetPath = UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig, UControlRigRuntimeAsset>(
+		[](const UControlRigRuntimeAsset* RuntimeAsset)
+			{
+				return FUAFGraphFactoryAsset_ControlRig(FControlRigAssetStrongReference(const_cast<UControlRigRuntimeAsset*>(RuntimeAsset)));
+			});
 }
 
 void FAnimNextControlRigModule::UnregisterAssetData() const
@@ -181,6 +188,7 @@ void FAnimNextControlRigModule::UnregisterAssetData() const
 	FAssetDataFactory::UnregisterAsset(ControlRigBlueprintClassPath);
 #endif // WITH_EDITORONLY_DATA
 	FAssetDataFactory::UnregisterAsset(ControlRigBlueprintGeneratedClassPath);
+	FAssetDataFactory::UnregisterAsset(ControlRigRuntimeAssetPath);
 }
 } // end namespace
 
