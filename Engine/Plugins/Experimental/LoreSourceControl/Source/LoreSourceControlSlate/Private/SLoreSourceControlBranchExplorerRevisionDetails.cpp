@@ -211,7 +211,7 @@ TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeSummary
 	}
 
 	const FText Title = FText::Format(
-		LOCTEXT("Title", "{0} @ Revision {1}"),
+		LOCTEXT("Title", "{0}@{1}"),
 		Controller->GetBranchDisplayName(Controller->GetRepositoryRoot(), Revision->BranchId),
 		FText::FromString(FString::Printf(TEXT("%" INT64_FMT), Revision->Number)));
 

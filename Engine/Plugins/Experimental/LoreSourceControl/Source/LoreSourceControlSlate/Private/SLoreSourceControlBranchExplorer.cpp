@@ -16,7 +16,6 @@
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -1170,27 +1169,26 @@ private:
 			{
 				HorizontalBox->AddSlot()
 				.AutoWidth()
-				.Padding(5.0f, 0.0f)
-				.VAlign(VAlign_Center)
 				[
 					SNew(SSeparator)
-					.Thickness(1.0)
+					.SeparatorImage(FAppStyle::Get().GetBrush("Brushes.Background"))
+					.Thickness(1.f)
 					.Orientation(EOrientation::Orient_Vertical)
 				];
 			};
 
+		// Buttons pad their content by 6, so a 2 slot padding keeps their content 8 away from the separators
 		TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
-		HorizontalBox->AddSlot().AutoWidth()[MakeModuleSwitcher()];
-		HorizontalBox->AddSlot()[MakeBreadcrumbs()];
+		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeModuleSwitcher()];
+		HorizontalBox->AddSlot().FillWidth(1.f).VAlign(VAlign_Center)[MakeBreadcrumbs()];
+		HorizontalBox->AddSlot().AutoWidth().Padding(8.f, 0.f).VAlign(VAlign_Center)[MakeViewSwitcher()];
+		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeFilterDropDown()];
 		AddSeparator(HorizontalBox);
-		HorizontalBox->AddSlot().AutoWidth()[MakeViewSwitcher()];
-		HorizontalBox->AddSlot().FillWidth(1.f)[SNew(SSpacer)];
-		HorizontalBox->AddSlot().AutoWidth()[MakeFilterDropDown()];
+		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeNewBranchButton()];
 		AddSeparator(HorizontalBox);
-		HorizontalBox->AddSlot().AutoWidth()[MakeNewBranchButton()];
-		HorizontalBox->AddSlot().AutoWidth()[MakeMergeBranchButton()];
+		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeMergeBranchButton()];
 		AddSeparator(HorizontalBox);
-		HorizontalBox->AddSlot().AutoWidth()[MakeRefreshViewButton()];
+		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeRefreshViewButton()];
 		AddSeparator(HorizontalBox);
 
 		// Not included for now
@@ -1198,9 +1196,19 @@ private:
 		//HorizontalBox->AddSlot()[MakeSearchField()];
 		if (bIsDrawer)
 		{
-			HorizontalBox->AddSlot().AutoWidth().HAlign(HAlign_Right)[MakeDockInLayoutButton()];
+			HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeDockInLayoutButton()];
 		}
-		return HorizontalBox;
+
+		return SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+			.Padding(0.f)
+			[
+				SNew(SBox)
+				.HeightOverride(40.f)
+				[
+					HorizontalBox
+				]
+			];
 	}
 
 	TSharedRef<SWidget> MakeModuleSwitcher()
@@ -1212,6 +1220,8 @@ private:
 			[
 				SNew(SComboButton)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				// Padded like the breadcrumb buttons
+				.ContentPadding(FMargin(4.f, 2.f))
 				.HasDownArrow(false)
 				.OnGetMenuContent(this, &SLoreSourceControlBranchExplorerWidget::GenerateModuleListDropdownMenu)
 				.ButtonContent()
@@ -1243,21 +1253,12 @@ private:
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
+			// Spaced like the breadcrumb delimiters
+			.Padding(5.f, 0.f)
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(FMargin(3, 0))
-				[
-					SNew(SBox)
-					.WidthOverride(10.f)
-					.HeightOverride(10.f)
-					[
-						SNew(SImage)
-						.Image(FCoreStyle::Get().GetBrush("BreadcrumbTrail.Delimiter"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-				]
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.ChevronRight"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
 			];
 	}
 
@@ -1265,7 +1266,6 @@ private:
 	{
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
 			.VAlign(VAlign_Center)
 			.FillWidth(1.0f)
 			[
@@ -1408,7 +1408,14 @@ private:
 		return SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.OnClicked(this, &SLoreSourceControlBranchExplorerWidget::OnRefreshViewClicked)
-			.ToolTipText(LOCTEXT("RefreshViewButton_Tooltip", "Refresh the graph view."))
+			// Disabled rather than hidden, so the toolbar doesn't shift when switching views
+			.IsEnabled_Lambda([this]() { return !IsRevisionHistoryShown(); })
+			.ToolTipText_Lambda([this]()
+				{
+					return IsRevisionHistoryShown()
+						? LOCTEXT("RefreshViewButton_DisabledTooltip", "Only the Branch Graph can be refreshed.")
+						: LOCTEXT("RefreshViewButton_Tooltip", "Refresh the graph view.");
+				})
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -1482,17 +1489,26 @@ private:
 
 	TSharedRef<SWidget> MakeBranchExplorerView()
 	{
-		constexpr float SplitterHandleSize = 4.0f;
+		constexpr float SplitterHandleSize = 1.0f;
 		constexpr float SplitterGrabSize = 8.0f;
+
+		const FSlateBrush* DividerBrush = FAppStyle::Get().GetBrush("Brushes.Background");
+		const TAttribute<EVisibility> SidebarVisibility = TAttribute<EVisibility>::CreateLambda([this]() { return AreSidebarsShown() ? EVisibility::Visible : EVisibility::Collapsed; });
 
 		TSharedRef<SWidget> Result = SNew(SVerticalBox)
 			.Visibility(this, &SLoreSourceControlBranchExplorerWidget::GetBranchExplorerViewVisibility)
 			+ SVerticalBox::Slot()
-			.Padding(15.0f)
-			.VAlign(VAlign_Center)
 			.AutoHeight()
 			[
 				MakeTopPanel()
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SSeparator)
+				.SeparatorImage(DividerBrush)
+				.Thickness(1.f)
+				.Orientation(EOrientation::Orient_Horizontal)
 			]
 			+ SVerticalBox::Slot()
 			[
@@ -1501,7 +1517,7 @@ private:
 				.AutoWidth()
 				[
 					SNew(SLoreSourceControlBranchExplorerSidebar)
-					.Visibility_Lambda([this]() { return AreSidebarsShown() ? EVisibility::Visible : EVisibility::Collapsed; })
+					.Visibility(SidebarVisibility)
 					.Label(LOCTEXT("BranchTreeSidebar", "Branch List"))
 					.Edge(HAlign_Left)
 					.IsPanelExpanded_Lambda([this]() { return bIsBranchTreeExpanded; })
@@ -1510,6 +1526,15 @@ private:
 						bIsBranchTreeExpanded = !bIsBranchTreeExpanded;
 						return FReply::Handled();
 					})
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SSeparator)
+					.Visibility(SidebarVisibility)
+					.SeparatorImage(DividerBrush)
+					.Thickness(1.f)
+					.Orientation(EOrientation::Orient_Vertical)
 				]
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.f)
@@ -1561,8 +1586,17 @@ private:
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[
+					SNew(SSeparator)
+					.Visibility(SidebarVisibility)
+					.SeparatorImage(DividerBrush)
+					.Thickness(1.f)
+					.Orientation(EOrientation::Orient_Vertical)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
 					SNew(SLoreSourceControlBranchExplorerSidebar)
-					.Visibility_Lambda([this]() { return AreSidebarsShown() ? EVisibility::Visible : EVisibility::Collapsed; })
+					.Visibility(SidebarVisibility)
 					.Label(LOCTEXT("RevisionDetailsSidebar", "Revision Details"))
 					.IsPanelExpanded_Lambda([this]() { return bIsRevisionDetailsExpanded; })
 					.OnClicked(this, &SLoreSourceControlBranchExplorerWidget::OnRevisionDetailsSidebarClicked)
@@ -2782,7 +2816,8 @@ private:
 	{
 		if (KeyEvent.GetKey() == EKeys::F5)
 		{
-			if (WebBrowser.IsValid())
+			// Like the Refresh View button, which only refreshes the graph
+			if (WebBrowser.IsValid() && !IsRevisionHistoryShown())
 			{
 				DestroyWebBrowser();
 				CreateWebBrowser();
