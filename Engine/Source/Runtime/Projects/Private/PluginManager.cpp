@@ -43,6 +43,14 @@
 #include "TargetReceipt.h"
 #endif
 
+#ifndef WITH_EMBEDDED_PLUGIN_MANIFEST
+	#define WITH_EMBEDDED_PLUGIN_MANIFEST 0
+#endif
+
+#if WITH_EMBEDDED_PLUGIN_MANIFEST
+#include "EmbeddedPluginManifest.h"
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC( LogPluginManager, Log, All );
 
 #define LOCTEXT_NAMESPACE "PluginManager"
@@ -1166,6 +1174,34 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 		}
 		ReadPluginsInDirectory(ExtraSearchPath, EPluginType::External, Plugins, ChildPlugins);
 	}
+
+#if !WITH_EDITOR && WITH_EMBEDDED_PLUGIN_MANIFEST
+	// The staged manifest only lists the plugins of the configurations staged with it, and may predate this executable
+	for (const UE::Projects::Private::FEmbeddedPluginManifestEntry& Entry : UE::Projects::Private::GetEmbeddedPluginManifest())
+	{
+		if (DiscoveredPluginMapUtils::FindPluginInMap(Plugins, Entry.Name) != nullptr)
+		{
+			continue;
+		}
+
+		FPluginDescriptor Descriptor;
+		FText FailReason;
+		if (!Descriptor.Read(FString(Entry.Descriptor), FailReason))
+		{
+			UE_LOGF(LogPluginManager, Error, "Failed to read the embedded descriptor of plugin %ls: %ls", Entry.Name, *FailReason.ToString());
+			continue;
+		}
+
+		const bool bIsEnginePlugin = Entry.Root == UE::Projects::Private::EEmbeddedPluginRoot::Engine;
+		const FString FileName = FPaths::Combine(bIsEnginePlugin ? FPaths::EngineDir() : FPaths::ProjectDir(), Entry.RelativeFileName);
+		UE_LOGF(LogPluginManager, Log, "Discovered plugin %ls from the embedded plugin manifest", Entry.Name);
+		if (OutPluginSources)
+		{
+			OutPluginSources->Add(FString::Printf(TEXT("Embedded: %s"), *FPaths::ConvertRelativePathToFull(FileName)));
+		}
+		CreatePluginObject(FileName, Descriptor, bIsEnginePlugin ? EPluginType::Engine : EPluginType::Project, Plugins, ChildPlugins);
+	}
+#endif
 
 	SlowTask_ReadAll.EnterProgressFrame();
 	FScopedSlowTask SlowTask_ReadChildren((float)ChildPlugins.Num());
