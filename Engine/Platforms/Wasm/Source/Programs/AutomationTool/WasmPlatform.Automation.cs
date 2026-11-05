@@ -466,6 +466,7 @@ public class WasmPlatform : Platform
 		}
 		RemoveOrphanSiblings(SC.StageDirectory);
 		WriteTiers(Params, SC);
+		AddTextureSet(SC);
 		WriteManifest(SC.StageDirectory);
 		// In Test and Shipping every file at Brotli quality 11 with a
 		// 24-bit window (14 MB less than q5 on one 300 MB wasm; 5.8 MB less on a 210 MB container, about 10 min more staging);
@@ -1264,6 +1265,282 @@ public class WasmPlatform : Platform
 		Logger.LogInformation("Wasm: wasm-tiers.json: {Tiers}", bDesktopTier ? "mobile and desktop tiers" : "mobile tier only");
 	}
 
+	/// <summary>-WasmAddTextureSet=(stage): one site for both texture sets of a build. The stage named (a Wasm_ASTC stage of the
+	/// same build: BuildCookRun -platform=Wasm -cookflavor=ASTC, its stage root or its Wasm_ASTC folder) is compared with this one
+	/// file by file; each container whose bytes differ (they hold the textures) or that only it has is copied into a folder of
+	/// the set's own below Content/Paks (Lyra/Content/Paks/ASTC/pakchunk0-Wasm_ASTC.ucas), and every file the two stages share
+	/// stays one copy. wasm-texture-sets.json records the sets; wasm-manifest.json and wasm-cache.json tag each set's own files
+	/// ("set": "bc" or "astc") and the page (wasm-compat.js) plays this stage's set when the adapter has its features, else the
+	/// added set when it has those, and hands the engine and the data cache only that set's files: the engine finds the set's
+	/// containers below Content/Paks and never sees the other set's. Each file keeps its own path as its URL, as the fetch
+	/// backend needs (WasmStartup.cpp: a manifest directory maps to one URL directory and keeps file names), so a differing
+	/// file outside Content/Paks is an error. The added stage's page names its features (ue-texture-formats); both stages must
+	/// come from the same build (the same .wasm) and from fresh cooks of the same content: only containers may differ. A package
+	/// without the switch drops any set added to this stage before (KeepTextureSets)</summary>
+	static void AddTextureSet(DeploymentContext SC)
+	{
+		string Argument = ParseParamValue(Environment.GetCommandLineArgs(), "WasmAddTextureSet");
+		if (String.IsNullOrEmpty(Argument))
+		{
+			KeepTextureSets(SC);
+			return;
+		}
+		DirectoryReference Other = new DirectoryReference(Argument);
+		if (!FileReference.Exists(FileReference.Combine(Other, "index.html")))
+		{
+			Other = DirectoryReference.EnumerateDirectories(Other).FirstOrDefault(x => FileReference.Exists(FileReference.Combine(x, "index.html")) && x.GetDirectoryName() != SC.FinalCookPlatform) ?? Other;
+		}
+		if (!FileReference.Exists(FileReference.Combine(Other, "index.html")))
+		{
+			throw new AutomationException("Wasm: -WasmAddTextureSet={0} is not a packaged Wasm stage (no index.html there or in a platform folder under it)", Argument);
+		}
+		string[] OwnFeatures = TextureFeatures(FileReference.Combine(SC.StageDirectory, "index.html"));
+		string[] OtherFeatures = TextureFeatures(FileReference.Combine(Other, "index.html"));
+		string OwnName = TextureSetName(OwnFeatures), OtherName = TextureSetName(OtherFeatures);
+		if (OwnName == OtherName)
+		{
+			throw new AutomationException("Wasm: -WasmAddTextureSet: {0} has the same texture set as this stage ({1})", Other, OwnName);
+		}
+		// The same build: a set's containers are only valid with the game module they were cooked and staged for
+		foreach (FileReference Module in DirectoryReference.EnumerateFiles(SC.StageDirectory, "*.wasm", SearchOption.AllDirectories))
+		{
+			FileReference OtherModule = FileReference.Combine(Other, Module.MakeRelativeTo(SC.StageDirectory));
+			if (!FileReference.Exists(OtherModule) || Sha1Of(OtherModule.FullName) != Sha1Of(Module.FullName))
+			{
+				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} is not staged from this build ({1} differs or is missing)", Other, Module.MakeRelativeTo(SC.StageDirectory));
+			}
+		}
+		string Folder = OtherName.ToUpperInvariant();
+		// A set added before goes first, so a package leaves nothing of an older one
+		foreach (DirectoryReference Old in DirectoryReference.EnumerateDirectories(SC.StageDirectory, Folder, SearchOption.AllDirectories).Where(x => x.ParentDirectory.GetDirectoryName() == "Paks").ToList())
+		{
+			DirectoryReference.Delete(Old, true);
+		}
+		Func<string, bool> IsData = (Relative) => Relative.Contains('/') && !Relative.Contains("/Binaries/") && !Relative.EndsWith(".br") && !Relative.EndsWith(".tmp");
+		HashSet<string> OtherFiles = new HashSet<string>(StringComparer.Ordinal);
+		int Shared = 0, Copied = 0;
+		long SharedBytes = 0, CopiedBytes = 0;
+		List<string> CopiedNames = new List<string>();
+		List<string> DesktopKept = new List<string>();
+		// The files that differ between the stages. An IoStore container is a .utoc and a .ucas the runtime finds next to each
+		// other, so when either differs both get a copy per set
+		List<FileReference> AddedFiles = DirectoryReference.EnumerateFiles(Other, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal).ToList();
+		HashSet<string> Differing = new HashSet<string>(StringComparer.Ordinal);
+		foreach (FileReference File in AddedFiles)
+		{
+			string Relative = File.MakeRelativeTo(Other).Replace('\\', '/');
+			FileReference Own = FileReference.Combine(SC.StageDirectory, Relative);
+			if (IsData(Relative) && !(FileReference.Exists(Own) && new FileInfo(Own.FullName).Length == new FileInfo(File.FullName).Length && Sha1Of(Own.FullName) == Sha1Of(File.FullName)))
+			{
+				Differing.Add(Relative);
+			}
+		}
+		foreach (string Relative in Differing.ToList())
+		{
+			string Pair = Relative.EndsWith(".utoc") ? Relative[..^5] + ".ucas" : Relative.EndsWith(".ucas") ? Relative[..^5] + ".utoc" : null;
+			if (Pair != null && FileReference.Exists(FileReference.Combine(Other, Pair)))
+			{
+				Differing.Add(Pair);
+			}
+		}
+		foreach (FileReference File in AddedFiles)
+		{
+			string Relative = File.MakeRelativeTo(Other).Replace('\\', '/');
+			if (!IsData(Relative))
+			{
+				continue;
+			}
+			OtherFiles.Add(Relative);
+			long Size = new FileInfo(File.FullName).Length;
+			if (!Differing.Contains(Relative))
+			{
+				Shared++;
+				SharedBytes += Size;
+				continue;
+			}
+			if (!Relative.Contains("/Content/Paks/"))
+			{
+				// The desktop tier's loose files (StageDesktopTierLoose: its shader libraries and global shader map, outside the
+				// containers) differ between the two cooks (Lyra's BC and ASTC cooks: 6 of them, among them the global shader map,
+				// which no texture feeds, in 2 of its 3.2 MB, and a chunk library with one material shader map more). The engine mounts a file at its
+				// staged path from one URL directory (WasmStartup.cpp), so a set cannot have its own copy beside the shared one:
+				// this stage's copy stays and the added set runs the mobile renderer only (the page passes it -WebGPUNoSM5)
+				if (DesktopTierFile.IsMatch(Relative))
+				{
+					DesktopKept.Add(Relative);
+					continue;
+				}
+				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} differs between the texture sets and is not a container (Content/Paks) or a desktop-tier file: only containers can have a copy per set", Relative);
+			}
+			if (!Relative.Substring(0, Relative.LastIndexOf('/')).EndsWith("/Content/Paks"))
+			{
+				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} is in a folder below Content/Paks: only containers directly in Content/Paks can have a copy per set", Relative);
+			}
+			FileReference Target = FileReference.Combine(SC.StageDirectory, TextureSets.SetPath(Relative, Folder));
+			DirectoryReference.CreateDirectory(Target.Directory);
+			FileReference.Copy(File, Target, true);
+			Copied++;
+			CopiedBytes += Size;
+			CopiedNames.Add(Relative);
+		}
+		// This stage's own files: those the added set lacks, and those it has a different copy of. Only containers can differ;
+		// a desktop-tier file kept above stays shared (both sets read this stage's copy)
+		List<string> OwnOnly = DirectoryReference.EnumerateFiles(SC.StageDirectory, "*", SearchOption.AllDirectories)
+			.Select(x => x.MakeRelativeTo(SC.StageDirectory).Replace('\\', '/'))
+			.Where(x => IsData(x) && (!OtherFiles.Contains(x) || (Differing.Contains(x) && !DesktopKept.Contains(x))) && !x.Contains("/Paks/" + Folder + "/"))
+			.OrderBy(x => x, StringComparer.Ordinal).ToList();
+		foreach (string Relative in OwnOnly)
+		{
+			if (!Relative.Contains("/Content/Paks/"))
+			{
+				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} is only in this stage and is not a container (Content/Paks): the texture sets must stage the same loose files", Relative);
+			}
+		}
+		string Quote(string x) => "\"" + x + "\"";
+		string Json = "{\n  \"version\": 1,\n  \"sets\": [\n"
+			+ "    {\"name\": " + Quote(OwnName) + ", \"features\": [" + String.Join(", ", OwnFeatures.Select(Quote)) + "], \"only\": [" + String.Join(", ", OwnOnly.Select(Quote)) + "]},\n"
+			+ "    {\"name\": " + Quote(OtherName) + ", \"features\": [" + String.Join(", ", OtherFeatures.Select(Quote)) + "], \"folder\": " + Quote(Folder) + ", \"files\": [" + String.Join(", ", CopiedNames.Select(x => Quote(TextureSets.SetPath(x, Folder)))) + "]"
+			+ (DesktopKept.Count > 0 ? ", \"mobileOnly\": true, \"desktopKept\": [" + String.Join(", ", DesktopKept.Select(Quote)) + "]" : "") + "}\n"
+			+ "  ]\n}\n";
+		System.IO.File.WriteAllText(FileReference.Combine(SC.StageDirectory, TextureSets.FileName).FullName, Json, new UTF8Encoding(false));
+		WriteTextureSetsTag(SC.StageDirectory, OwnName + "=" + String.Join(",", OwnFeatures) + ";" + OtherName + "=" + String.Join(",", OtherFeatures) + (DesktopKept.Count > 0 ? "@mobile" : ""));
+		Logger.LogInformation("Wasm: texture set {Other} added from {Stage}: {Copied} files ({CopiedMB:F1} MB) of its own in Paks/{Folder}, {Shared} files ({SharedMB:F1} MB) shared, {OwnOnly} {Own}-only",
+			OtherName, Other, Copied, CopiedBytes / 1e6, Folder, Shared, SharedBytes / 1e6, OwnOnly.Count, OwnName);
+		foreach (string Name in CopiedNames)
+		{
+			Logger.LogInformation("Wasm:   {Set} {Name}", OtherName, Name);
+		}
+		if (DesktopKept.Count > 0)
+		{
+			Logger.LogInformation("Wasm: texture set {Other} runs the mobile renderer only: {Count} desktop-tier files differ from this stage's ({Files}), and this stage's copies stay",
+				OtherName, DesktopKept.Count, String.Join(", ", DesktopKept));
+		}
+	}
+
+	/// <summary>The page picks the set: <meta name="ue-texture-sets" content="bc=texture-compression-bc;astc=texture-compression-astc">,
+	/// in order of preference; "@mobile" after a set's features: that set runs the mobile renderer only</summary>
+	static void WriteTextureSetsTag(DirectoryReference StageDirectory, string Sets)
+	{
+		FileReference Page = FileReference.Combine(StageDirectory, "index.html");
+		string Tag = "<meta name=\"ue-texture-sets\" content=\"" + System.Net.WebUtility.HtmlEncode(Sets) + "\">";
+		string Html = System.IO.File.ReadAllText(Page.FullName);
+		System.Text.RegularExpressions.Regex Existing = new System.Text.RegularExpressions.Regex("<meta name=\"ue-texture-sets\" content=\"[^\"]*\">");
+		Html = Existing.IsMatch(Html) ? Existing.Replace(Html, Tag, 1) : Html.Replace("</head>", Tag + "\n</head>");
+		System.IO.File.WriteAllText(Page.FullName, Html, new UTF8Encoding(false));
+	}
+
+	/// <summary>A package without -WasmAddTextureSet drops any texture set added before (its folders, wasm-texture-sets.json and
+	/// the page's tag): the added set's containers came from an earlier package, which a restage may have cooked differently, so
+	/// only a package with -WasmAddTextureSet makes a stage with texture sets</summary>
+	static void KeepTextureSets(DeploymentContext SC)
+	{
+		FileReference File = FileReference.Combine(SC.StageDirectory, TextureSets.FileName);
+		if (!FileReference.Exists(File))
+		{
+			return;
+		}
+		List<string> Folders = new List<string>();
+		using (System.Text.Json.JsonDocument Document = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(File.FullName)))
+		{
+			foreach (System.Text.Json.JsonElement Set in Document.RootElement.GetProperty("sets").EnumerateArray())
+			{
+				if (Set.TryGetProperty("folder", out System.Text.Json.JsonElement Folder))
+				{
+					Folders.Add(Folder.GetString());
+				}
+			}
+		}
+		FileReference.Delete(File);
+		foreach (DirectoryReference Old in Folders.SelectMany(F => DirectoryReference.EnumerateDirectories(SC.StageDirectory, F, SearchOption.AllDirectories).Where(x => x.ParentDirectory.GetDirectoryName() == "Paks")).ToList())
+		{
+			DirectoryReference.Delete(Old, true);
+		}
+		FileReference Page = FileReference.Combine(SC.StageDirectory, "index.html");
+		if (FileReference.Exists(Page))
+		{
+			string Html = System.IO.File.ReadAllText(Page.FullName);
+			string Without = System.Text.RegularExpressions.Regex.Replace(Html, "<meta name=\"ue-texture-sets\" content=\"[^\"]*\">\\n?", "");
+			if (Without != Html)
+			{
+				System.IO.File.WriteAllText(Page.FullName, Without, new UTF8Encoding(false));
+			}
+		}
+		Logger.LogInformation("Wasm: texture sets from an earlier package dropped (package with -WasmAddTextureSet to add a set again)");
+	}
+
+	/// <summary>The WebGPU features a staged page says its textures need (ue-texture-formats)</summary>
+	static string[] TextureFeatures(FileReference Page)
+	{
+		System.Text.RegularExpressions.Match Match = System.Text.RegularExpressions.Regex.Match(System.IO.File.ReadAllText(Page.FullName), "<meta name=\"ue-texture-formats\" content=\"([^\"]*)\">");
+		string Value = Match.Success ? System.Net.WebUtility.HtmlDecode(Match.Groups[1].Value) : "texture-compression-bc";
+		return Value.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+	}
+
+	/// <summary>A texture set's name from its features: texture-compression-astc -> astc</summary>
+	static string TextureSetName(string[] Features)
+	{
+		string Name = String.Join("+", Features.Select(x => x.StartsWith("texture-compression-", StringComparison.Ordinal) ? x.Substring("texture-compression-".Length) : x));
+		return System.Text.RegularExpressions.Regex.Replace(Name.ToLowerInvariant(), "[^a-z0-9+]", "");
+	}
+
+	/// <summary>A stage's texture sets (wasm-texture-sets.json, AddTextureSet): the set a staged file belongs to, or none when
+	/// every set shares it</summary>
+	class TextureSets
+	{
+		public const string FileName = "wasm-texture-sets.json";
+		string OwnName;
+		HashSet<string> OwnOnly = new HashSet<string>(StringComparer.Ordinal);
+		List<(string Name, string Folder)> Added = new List<(string, string)>();
+
+		/// <summary>The path of a set's own copy of a staged container: (folder)/(set folder)/(name)</summary>
+		public static string SetPath(string Relative, string Folder)
+		{
+			int Slash = Relative.LastIndexOf('/');
+			return Relative.Substring(0, Slash) + "/" + Folder + Relative.Substring(Slash);
+		}
+
+		public static TextureSets Read(DirectoryReference StageDirectory)
+		{
+			TextureSets Sets = new TextureSets();
+			FileReference File = FileReference.Combine(StageDirectory, FileName);
+			if (!FileReference.Exists(File))
+			{
+				return Sets;
+			}
+			using (System.Text.Json.JsonDocument Document = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(File.FullName)))
+			{
+				foreach (System.Text.Json.JsonElement Set in Document.RootElement.GetProperty("sets").EnumerateArray())
+				{
+					string Name = Set.GetProperty("name").GetString();
+					if (Set.TryGetProperty("folder", out System.Text.Json.JsonElement Folder))
+					{
+						Sets.Added.Add((Name, Folder.GetString()));
+						continue;
+					}
+					Sets.OwnName = Name;
+					foreach (System.Text.Json.JsonElement Only in Set.GetProperty("only").EnumerateArray())
+					{
+						Sets.OwnOnly.Add(Only.GetString());
+					}
+				}
+			}
+			return Sets;
+		}
+
+		/// <summary>The set a staged file belongs to, or null when every set shares it</summary>
+		public string Classify(string Relative)
+		{
+			foreach ((string Name, string Folder) in Added)
+			{
+				if (Relative.Contains("/Paks/" + Folder + "/"))
+				{
+					return Name;
+				}
+			}
+			return OwnOnly.Contains(Relative) ? OwnName : null;
+		}
+	}
+
 	/// <summary>A .br sibling whose file is gone (a file removed since the last package) would be served
 	/// instead of a 404; remove every orphan before the siblings are written again</summary>
 	static void RemoveOrphanSiblings(DirectoryReference StageDirectory)
@@ -1288,6 +1565,7 @@ public class WasmPlatform : Platform
 	static void WriteManifest(DirectoryReference StageDirectory)
 	{
 		List<string> Entries = new List<string>();
+		TextureSets Sets = TextureSets.Read(StageDirectory);
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
@@ -1295,6 +1573,8 @@ public class WasmPlatform : Platform
 			{
 				continue;
 			}
+			// A texture set's own file (the page passes the engine one set's)
+			string Set = Sets.Classify(Relative);
 			string Sha1;
 			using (SHA1 Hash = SHA1.Create())
 			using (FileStream Stream = System.IO.File.OpenRead(File.FullName))
@@ -1305,7 +1585,8 @@ public class WasmPlatform : Platform
 			// A later or optional pak chunk's container gets its own fetch backend with small
 			// chunks ("late": true; sw.js's isLate), so the reads before its whole-file load cost about what they ask for
 			bool bLate = LateContainer.IsMatch(Relative);
-			Entries.Add(String.Format("  {{\"path\": \"/{0}\", \"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\"{3}}}", Relative, Size, Sha1, bLate ? ", \"late\": true" : ""));
+			Entries.Add(String.Format("  {{\"path\": \"/{0}\", \"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\"{3}{4}}}", Relative, Size, Sha1, bLate ? ", \"late\": true" : "",
+				Set == null ? "" : ", \"set\": \"" + Set + "\""));
 		}
 		string Json = "[\n" + String.Join(",\n", Entries) + "\n]\n";
 		System.IO.File.WriteAllText(Path.Combine(StageDirectory.FullName, "wasm-manifest.json"), Json, new UTF8Encoding(false));
@@ -1446,6 +1727,7 @@ public class WasmPlatform : Platform
 	static void WriteCacheList(DirectoryReference StageDirectory)
 	{
 		List<string> Entries = new List<string>();
+		TextureSets Sets = TextureSets.Read(StageDirectory);
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
@@ -1456,7 +1738,9 @@ public class WasmPlatform : Platform
 			string Brotli = File.FullName + ".br";
 			long BrotliSize = System.IO.File.Exists(Brotli) ? new FileInfo(Brotli).Length : 0;
 			string Code = Relative.EndsWith(".wasm") ? String.Format(", \"code\": \"{0}\"", CodeHashOf(File.FullName)) : "";
-			Entries.Add(String.Format("  {{\"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\", \"br\": {3}{4}}}", Relative, new FileInfo(File.FullName).Length, Sha1Of(File.FullName), BrotliSize, Code));
+			string Set = Sets.Classify(Relative);
+			Entries.Add(String.Format("  {{\"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\", \"br\": {3}{4}{5}}}", Relative, new FileInfo(File.FullName).Length, Sha1Of(File.FullName), BrotliSize, Code,
+				Set == null ? "" : ", \"set\": \"" + Set + "\""));
 		}
 		System.IO.File.WriteAllText(Path.Combine(StageDirectory.FullName, "wasm-cache.json"), "[\n" + String.Join(",\n", Entries) + "\n]\n", new UTF8Encoding(false));
 		Logger.LogInformation("Wasm: wasm-cache.json lists {Count} files", Entries.Count);

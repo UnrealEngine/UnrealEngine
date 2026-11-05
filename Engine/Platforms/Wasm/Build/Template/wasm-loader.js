@@ -265,6 +265,33 @@ async function swKilled() {
     // a stage packaged before wasm-cache.json existed
   }
   if (!Array.isArray(files)) { swOff = !!(files && files.sw === 'off'); files = []; }   // {"sw": "off"}: the host's kill switch
+  // A stage with two texture sets (wasm-compat.js textureSet): the files tagged with a set ("set": "bc", "set": "astc", the
+  // added set's below Content/Paks/ASTC/) are that set's; only the chosen set's go to the engine and the data cache, so the
+  // engine mounts one set's containers and the other set's are never fetched. An adapter that fits no set stops here, before
+  // any game file is fetched
+  // The manifest says whether the stage has texture sets too: without wasm-compat.js (it failed to load) the page cannot
+  // choose a set, and it must not mount both
+  const taggedSets = manifest.some((e) => e.set) || files.some((e) => e.set);
+  const compatSets = !!(window.ueCompat && window.ueCompat.hasTextureSets && window.ueCompat.hasTextureSets());
+  if (taggedSets && !(window.ueCompat && window.ueCompat.textureSet)) {
+    console.log('HARNESS ABORT texture sets without wasm-compat.js');
+    fail('The game could not start: its browser check (wasm-compat.js) did not load. Reload the page to try again.');
+    return;
+  }
+  if (taggedSets || compatSets) {
+    const set = await window.ueCompat.textureSet();
+    if (!set) {
+      const gpu = await gpuProbe;
+      fail(gpu.message || 'This GPU has no texture format this game was cooked for.');
+      return;
+    }
+    const inSet = (e) => !e.set || e.set === set.name;
+    manifest = manifest.filter(inSet);
+    files = files.filter(inSet);
+    // the RHI asks for ASTC only on an adapter without BC unless told to (WebGPUDevice.cpp -WebGPUASTC)
+    if (set.features.includes('texture-compression-astc')) defaults.push('-WebGPUASTC');
+    console.log(`PAGE TEXTURE_SET ${set.name}: ${manifest.filter((e) => e.set).length} of the set's own files mounted, ${manifest.length} in all`);
+  }
   // A file split into parts (a host's per-file limit) loads only through the data cache: without it the game would
   // stop on a missing file deep in the load
   const splitFiles = files.filter((f) => Array.isArray(f.parts) && f.parts.length);
@@ -363,7 +390,14 @@ async function swKilled() {
     : null;
   if (earlyModule) {
     console.log('LOADTIME wasm_early ' + Math.round(performance.now()) + ' ' + earlyListed.url);
-    earlyModule.then(() => console.log('PAGE WASM_EARLY compiled from the ' + earlyFrom), () => {});
+    earlyModule.then(() => {
+      console.log('PAGE WASM_EARLY compiled from the ' + earlyFrom);
+      // The module exists now (the engine's instance and the pthread Workers use it; the browser keeps its own copy of the
+      // bytes in it): the data cache detaches the downloaded chunks it handed this compile (sw.js moduleCompiled) instead of
+      // waiting for its 15 s fallback. Nothing on this page keeps the response or its bytes
+      const controller = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (cached && controller) controller.postMessage({ type: 'module-compiled', url: new URL(earlyListed.url, swScope || location.href).href });
+    }, () => {});
   }
   if (!cached && splitFiles.length) {
     fail('This site splits large game files into parts, which only the page\'s data cache (service worker) can join, and it is not running'
