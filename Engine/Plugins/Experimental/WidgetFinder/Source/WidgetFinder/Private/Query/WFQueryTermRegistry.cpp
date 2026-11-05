@@ -3,6 +3,7 @@
 #include "Query/WFQueryTermRegistry.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/CString.h"
 #include "Query/WFQuery.h"
 #include "Query/WFQueryParamRules.h"
 #include "WFCoreRecord.h"
@@ -89,6 +90,63 @@ namespace UE::WidgetFinder::Private
 			return Spec;
 		}
 
+		/** Reads one FRecord member as is, for the fields that need no conversion. */
+		template <auto Member>
+		static void ReadMember(const FRecord& Record, const FQueryField& Field, TMap<FString, FVariant>& OutFields)
+		{
+			OutFields.Add(Field.Key, FVariant(Record.*Member));
+		}
+
+		/** A stored meta string as the field's typed value, parsed the way the meta matcher reads it. */
+		static FVariant MetaFieldValue(const FString& Stored, EWidgetFinderQueryFieldType Type)
+		{
+			switch (Type)
+			{
+			case EWidgetFinderQueryFieldType::Int:  return FVariant(FCString::Atoi(*Stored));
+			case EWidgetFinderQueryFieldType::Bool: return FVariant(Stored.Equals(TEXT("true"), ESearchCase::IgnoreCase));
+			default:                                return FVariant(Stored);
+			}
+		}
+
+		/**
+		 * By comparison index, so a layered brush field returns every layer, brushname_1 for layer 1.
+		 * The key is rebuilt from the field's Key and the layer number, the stored FName's case not being reliable.
+		 */
+		static void ReadMetaField(const FRecord& Record, const FQueryField& Field, TMap<FString, FVariant>& OutFields)
+		{
+			for (const TPair<FName, FString>& Pair : Record.Meta)
+			{
+				if (Pair.Key.GetComparisonIndex() == Field.Name.GetComparisonIndex())
+				{
+					const int32 Number = Pair.Key.GetNumber();
+					FString Key = Number == NAME_NO_NUMBER_INTERNAL
+						? Field.Key
+						: FString::Printf(TEXT("%s_%d"), *Field.Key, NAME_INTERNAL_TO_EXTERNAL(Number));
+					OutFields.Add(MoveTemp(Key), MetaFieldValue(Pair.Value, Field.Type));
+				}
+			}
+		}
+
+		/** The field a meta term reads, sharing its name and typed from its value parameter. */
+		static FQueryField MakeMetaField(const FQueryCallableTerm& Term)
+		{
+			FQueryField Field;
+			Field.Name = Term.Name;
+			Field.Description = Term.Description;
+			Field.Read = &ReadMetaField;
+			Field.bReadsMeta = true;
+			if (!Term.Params.IsEmpty())
+			{
+				switch (Term.Params[0].Type)
+				{
+				case EWidgetFinderQueryParamType::Int:  Field.Type = EWidgetFinderQueryFieldType::Int; break;
+				case EWidgetFinderQueryParamType::Bool: Field.Type = EWidgetFinderQueryFieldType::Bool; break;
+				default:                                Field.Type = EWidgetFinderQueryFieldType::String; break;
+				}
+			}
+			return Field;
+		}
+
 		/** Synthesize a term's usage signature from its params. */
 		static FString BuildSignature(const FQueryCallableTerm& Term)
 		{
@@ -118,8 +176,9 @@ namespace UE::WidgetFinder::Private
 	FQueryTermRegistry::FQueryTermRegistry()
 	{
 		// Categories must exist before any term is added, the registration calls FindChecked their bucket.
-		// Terms are heap-owned, so pointer stability needs no array-reserve dance.
+		// Fields come next, since terms reference them. Both are heap-owned, so pointers stay stable.
 		RegisterCategories();
+		RegisterBuiltinFields();
 		RegisterBuiltins();
 	}
 
@@ -134,6 +193,27 @@ namespace UE::WidgetFinder::Private
 		{
 			Term.Match = Matcher::Meta; // looks this key up in Record.Meta
 		}
+
+		// A _N suffix marks layer N of a key (Meta::LayerKeyNumber), so the reader would take it for a layer.
+		if (Term.Name.GetNumber() != NAME_NO_NUMBER_INTERNAL)
+		{
+			UE_LOGF(LogWidgetFinder, Warning, "Meta query term '%ls' ends in a number, which is reserved for arrays/layers, ignoring it.",
+				*Term.Name.ToString());
+			return;
+		}
+
+		// Its field shares its name, so whatever a query can match on it can also return. A name a term, an alias
+		// or a field already uses rejects it whole. The field goes first because AddTerm drops unknown fields.
+		const bool bTaken = FindTerm(Term.Name) != nullptr || FindField(Term.Name) != nullptr
+			|| Term.Aliases.ContainsByPredicate([this](FName Alias) { return FindTerm(Alias) != nullptr; });
+		if (bTaken || RegisterField(TermRegistry::MakeMetaField(Term)) == nullptr)
+		{
+			UE_LOGF(LogWidgetFinder, Warning, "Meta query term '%ls' uses a name a term, alias or field already has, ignoring it.",
+				*Term.Name.ToString());
+			return;
+		}
+		Term.Fields = { Term.Name };
+
 		const FQueryCallableTerm* Added = AddTerm(EWidgetFinderQueryTermCategory::Meta, MakeUnique<FQueryCallableTerm>(MoveTemp(Term)));
 
 		// A meta term registered after `any`, eg: by another module, joins it here. The built-in ones are already registered.
@@ -214,6 +294,18 @@ namespace UE::WidgetFinder::Private
 		}
 		Term->Signature = BuildSignature(*Term);
 
+		// An unknown field would be listed in GetQuerySyntax without any request being able to name it.
+		Term->Fields.RemoveAll([this, &Term](FName Field)
+		{
+			const bool bUnknown = FindField(Field) == nullptr;
+			if (bUnknown)
+			{
+				UE_LOGF(LogWidgetFinder, Warning, "Term '%ls' references an unregistered field '%ls', dropping the reference.",
+					*Term->Name.ToString(), *Field.ToString());
+			}
+			return bUnknown;
+		});
+
 		TArray<TUniquePtr<FQueryCallableTerm>>& Terms = Catalog.Categories.FindChecked(Category).Terms;
 		const FQueryCallableTerm& Added = *Terms.Add_GetRef(MoveTemp(Term));
 
@@ -242,7 +334,8 @@ namespace UE::WidgetFinder::Private
 			"text() finds widgets whose text is blank while text(*) finds every widget that has a text key "
 			"at all, and not(text(*)) those with none. Only an unconstrained text value can be "
 			"empty, so visible() and depth() are errors. (...) is case-insensitive, [...] case-sensitive; "
-			"escape a literal special character with a backslash.");
+			"escape a literal special character with a backslash. A request's Fields names what each match "
+			"returns, from the 'fields' listed here with their types.");
 
 		auto AddCategory = [this](EWidgetFinderQueryTermCategory Category, FText Description)
 		{
@@ -278,6 +371,27 @@ namespace UE::WidgetFinder::Private
 		return Found ? *Found : nullptr;
 	}
 
+	const FQueryField* FQueryTermRegistry::RegisterField(FQueryField Field)
+	{
+		if (Field.Name.IsNone() || Field.Read == nullptr || FieldLookup.Contains(Field.Name))
+		{
+			UE_LOGF(LogWidgetFinder, Warning, "Query field '%ls' is unnamed, has no reader, or is already registered, ignoring it.",
+				*Field.Name.ToString());
+			return nullptr;
+		}
+
+		Field.Key = Field.Name.ToString().ToLower();
+		const FQueryField& Added = *Catalog.Fields.Add_GetRef(MakeUnique<FQueryField>(MoveTemp(Field)));
+		FieldLookup.Add(Added.Name, &Added);
+		return &Added;
+	}
+
+	const FQueryField* FQueryTermRegistry::FindField(FName Name) const
+	{
+		const FQueryField* const* Found = FieldLookup.Find(Name);
+		return Found ? *Found : nullptr;
+	}
+
 	FQueryCallableTerm FQueryTermRegistry::MakeMetaTerm(FName Key, FText Description, EWidgetFinderQueryParamType ValueType,
 		const TCHAR* MultiValueSeparator, FName Rule,
 		FName ValueParamName, FText ValueParamDescription)
@@ -302,15 +416,101 @@ namespace UE::WidgetFinder::Private
 		return Term;
 	}
 
+	void FQueryTermRegistry::RegisterBuiltinFields()
+	{
+		using namespace TermRegistry;
+		using EType = EWidgetFinderQueryFieldType;
+
+		auto Add = [this](FName Name, EType Type, FQueryFieldReader Read, FText Description)
+		{
+			FQueryField Field;
+			Field.Name = Name;
+			Field.Type = Type;
+			Field.Read = Read;
+			Field.Description = MoveTemp(Description);
+			RegisterField(MoveTemp(Field));
+		};
+
+		// Named after the value term reading the same member, so what a query matches on it can return under that name.
+		Add(Field::Type, EType::String, &ReadMember<&FRecord::Type>,
+			LOCTEXT("FieldType", "Concrete Slate type, eg: SButton."));
+		Add(Field::Name, EType::String, &ReadMember<&FRecord::Name>,
+			LOCTEXT("FieldName", "Friendly name from reflection metadata, or the type when unnamed."));
+		Add(Field::Path, EType::String, &ReadMember<&FRecord::Path>,
+			LOCTEXT("FieldPath", "Canonical selector path, a valid query on its own. Long in deep UMG trees, so request it only when needed."));
+		Add(Field::WindowTitle, EType::String, &ReadMember<&FRecord::WindowTitle>,
+			LOCTEXT("FieldWindowTitle", "Title of the owning top-level window."));
+		Add(Field::Src, EType::String, &ReadMember<&FRecord::SourceLocation>,
+			LOCTEXT("FieldSrc", "Creation call site as an absolute path and line. Empty in Test and Shipping builds."));
+		Add(Field::StableId, EType::String,
+			[](const FRecord& Record, const FQueryField& QueryField, TMap<FString, FVariant>& OutFields)
+			{
+				OutFields.Add(QueryField.Key, FVariant(Record.StableId.ToString()));
+			},
+			LOCTEXT("FieldStableId", "Frame-stable identity as sixteen hex digits, as shown in the panel and the logs."));
+		Add(Field::ParentId, EType::String,
+			[](const FRecord& Record, const FQueryField& QueryField, TMap<FString, FVariant>& OutFields)
+			{
+				OutFields.Add(QueryField.Key, FVariant(Record.ParentId.IsValid() ? Record.ParentId.ToString() : FString()));
+			},
+			LOCTEXT("FieldParentId", "The parent's stableid, empty for a window root."));
+
+		Add(Field::Visible, EType::Bool, &ReadMember<&FRecord::bVisible>,
+			LOCTEXT("FieldVisible", "Currently visible in the live UI."));
+		Add(Field::Enabled, EType::Bool, &ReadMember<&FRecord::bEnabled>,
+			LOCTEXT("FieldEnabled", "Widget is enabled."));
+		Add(Field::Hovered, EType::Bool, &ReadMember<&FRecord::bHovered>,
+			LOCTEXT("FieldHovered", "Widget is hovered."));
+		Add(Field::Focused, EType::Bool, &ReadMember<&FRecord::bFocused>,
+			LOCTEXT("FieldFocused", "Widget has keyboard focus."));
+		Add(Field::Detached, EType::Bool, &ReadMember<&FRecord::bDetached>,
+			LOCTEXT("FieldDetached", "Not in a visible top-level window, such as an inactive tab or a dismissed popup. Surface it before acting on it."));
+		Add(Field::Focusable, EType::Bool, &ReadMember<&FRecord::bFocusable>,
+			LOCTEXT("FieldFocusable", "Widget can receive keyboard focus."));
+		Add(Field::Hoverable, EType::Bool, &ReadMember<&FRecord::bHoverable>,
+			LOCTEXT("FieldHoverable", "Widget is hit-test visible."));
+		Add(Field::CustomNav, EType::Bool, &ReadMember<&FRecord::bHasCustomNav>,
+			LOCTEXT("FieldCustomNav", "Widget has explicit navigation rules."));
+		Add(Field::Navigable, EType::Bool,
+			[](const FRecord& Record, const FQueryField& QueryField, TMap<FString, FVariant>& OutFields)
+			{
+				OutFields.Add(QueryField.Key, FVariant(Record.IsNavigable()));
+			},
+			LOCTEXT("FieldNavigable", "Widget can be navigated to: focusable, hoverable and enabled."));
+
+		Add(Field::Nth, EType::Int, &ReadMember<&FRecord::SiblingIndex>,
+			LOCTEXT("FieldNth", "Index among the parent's children."));
+		Add(Field::NthType, EType::Int, &ReadMember<&FRecord::TypeIndex>,
+			LOCTEXT("FieldNthType", "Index among the parent's children of the same type."));
+		Add(Field::Depth, EType::Int, &ReadMember<&FRecord::Depth>,
+			LOCTEXT("FieldDepth", "Levels below the window root, which is 0."));
+		Add(Field::LastSeenFrame, EType::Int, &ReadMember<&FRecord::LastSeenFrame>,
+			LOCTEXT("FieldLastSeenFrame", "Store flush frame the record was last refreshed in, for diagnostics."));
+
+		Add(Field::X, EType::Float, &ReadMember<&FRecord::PosX>,
+			LOCTEXT("FieldX", "Absolute desktop-space left edge, in pixels."));
+		Add(Field::Y, EType::Float, &ReadMember<&FRecord::PosY>,
+			LOCTEXT("FieldY", "Absolute desktop-space top edge, in pixels."));
+		Add(Field::AbsWidth, EType::Float, &ReadMember<&FRecord::AbsSizeX>,
+			LOCTEXT("FieldAbsWidth", "Absolute DPI-scaled width in x/y space, so x, y, abswidth and absheight form the on-screen rect."));
+		Add(Field::AbsHeight, EType::Float, &ReadMember<&FRecord::AbsSizeY>,
+			LOCTEXT("FieldAbsHeight", "Absolute DPI-scaled height in x/y space."));
+		Add(Field::LocalWidth, EType::Float, &ReadMember<&FRecord::SizeX>,
+			LOCTEXT("FieldLocalWidth", "Local unscaled width, what size() matches."));
+		Add(Field::LocalHeight, EType::Float, &ReadMember<&FRecord::SizeY>,
+			LOCTEXT("FieldLocalHeight", "Local unscaled height, what size() matches."));
+	}
+
 	void FQueryTermRegistry::RegisterBuiltins()
 	{
 		using namespace TermRegistry;
 
 		// --- Value terms: scalar record fields ---
-		auto StringValue = [](const TCHAR* Name, Matcher::FMatcherFn Match, FText Desc)
+		auto StringValue = [](FName Name, Matcher::FMatcherFn Match, FText Desc)
 		{
 			FQueryCallableTerm Term;
 			Term.Name = Name;
+			Term.Fields = { Term.Name };
 			Term.Description = MoveTemp(Desc);
 			Term.Match = Match;
 			Term.Params.Add(LiteralParam(TEXT("value"), EWidgetFinderQueryParamType::String,
@@ -323,26 +523,27 @@ namespace UE::WidgetFinder::Private
 		using FRec = FRecord;
 		using FNode = FQueryNode;
 
-		RegisterQueryTermValue(StringValue(TEXT("type"),
+		RegisterQueryTermValue(StringValue(Field::Type,
 			[](const FRec& R, const FNode& N, const FGraph&) { return !N.Params.IsEmpty() && Matcher::MatchStringField(N.Params[0], R.Type); },
 			LOCTEXT("TermType", "Widget class name, e.g. type(SButton).")));
-		RegisterQueryTermValue(StringValue(TEXT("name"),
+		RegisterQueryTermValue(StringValue(Field::Name,
 			[](const FRec& R, const FNode& N, const FGraph&) { return !N.Params.IsEmpty() && Matcher::MatchStringField(N.Params[0], R.Name); },
 			LOCTEXT("TermName", "Widget tag/debug name.")));
-		RegisterQueryTermValue(StringValue(TEXT("path"),
+		RegisterQueryTermValue(StringValue(Field::Path,
 			[](const FRec& R, const FNode& N, const FGraph&) { return !N.Params.IsEmpty() && Matcher::MatchStringField(N.Params[0], R.Path); },
 			LOCTEXT("TermPath", "Canonical selector path identity.")));
-		RegisterQueryTermValue(StringValue(TEXT("windowtitle"),
+		RegisterQueryTermValue(StringValue(Field::WindowTitle,
 			[](const FRec& R, const FNode& N, const FGraph&) { return !N.Params.IsEmpty() && Matcher::MatchStringField(N.Params[0], R.WindowTitle); },
 			LOCTEXT("TermWindowTitle", "Owning window's title.")));
-		RegisterQueryTermValue(StringValue(TEXT("src"),
+		RegisterQueryTermValue(StringValue(Field::Src,
 			[](const FRec& R, const FNode& N, const FGraph&) { return !N.Params.IsEmpty() && Matcher::MatchStringField(N.Params[0], R.SourceLocation); },
 			LOCTEXT("TermSrc", "Creation call site, as the compiler's absolute path plus a line (glob it: *SMyPanel.cpp*).")));
 
-		auto BoolValue = [](const TCHAR* Name, Matcher::FMatcherFn Match, FText Desc)
+		auto BoolValue = [](FName Name, Matcher::FMatcherFn Match, FText Desc)
 		{
 			FQueryCallableTerm Term;
 			Term.Name = Name;
+			Term.Fields = { Term.Name };
 			Term.Description = MoveTemp(Desc);
 			Term.Match = Match;
 			Term.Params.Add(LiteralParam(TEXT("state"), EWidgetFinderQueryParamType::Bool,
@@ -350,30 +551,31 @@ namespace UE::WidgetFinder::Private
 			return Term;
 		};
 
-		RegisterQueryTermValue(BoolValue(TEXT("visible"),
+		RegisterQueryTermValue(BoolValue(Field::Visible,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bVisible); }, LOCTEXT("TermVisible", "Widget is visible.")));
-		RegisterQueryTermValue(BoolValue(TEXT("enabled"),
+		RegisterQueryTermValue(BoolValue(Field::Enabled,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bEnabled); }, LOCTEXT("TermEnabled", "Widget is enabled.")));
-		RegisterQueryTermValue(BoolValue(TEXT("hovered"),
+		RegisterQueryTermValue(BoolValue(Field::Hovered,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bHovered); }, LOCTEXT("TermHovered", "Widget is hovered.")));
-		RegisterQueryTermValue(BoolValue(TEXT("focused"),
+		RegisterQueryTermValue(BoolValue(Field::Focused,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bFocused); }, LOCTEXT("TermFocused", "Widget has focus.")));
-		RegisterQueryTermValue(BoolValue(TEXT("detached"),
+		RegisterQueryTermValue(BoolValue(Field::Detached,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bDetached); }, LOCTEXT("TermDetached", "Widget is detached from the live tree.")));
-		RegisterQueryTermValue(BoolValue(TEXT("focusable"),
+		RegisterQueryTermValue(BoolValue(Field::Focusable,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bFocusable); }, LOCTEXT("TermFocusable", "Widget can receive focus.")));
-		RegisterQueryTermValue(BoolValue(TEXT("hoverable"),
+		RegisterQueryTermValue(BoolValue(Field::Hoverable,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bHoverable); }, LOCTEXT("TermHoverable", "Widget is hit-test visible.")));
-		RegisterQueryTermValue(BoolValue(TEXT("customnav"),
+		RegisterQueryTermValue(BoolValue(Field::CustomNav,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bHasCustomNav); }, LOCTEXT("TermCustomNav", "Widget has explicit navigation rules.")));
 		// The engine's own test, derived from the stored primitives so it cannot drift from them.
-		RegisterQueryTermValue(BoolValue(TEXT("navigable"),
+		RegisterQueryTermValue(BoolValue(Field::Navigable,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.IsNavigable()); }, LOCTEXT("TermNavigable", "Widget can be navigated to.")));
 
-		auto IntValue = [](const TCHAR* Name, Matcher::FMatcherFn Match, FText Desc, FName Rule = NAME_None)
+		auto IntValue = [](FName Name, Matcher::FMatcherFn Match, FText Desc, FName Rule = NAME_None)
 		{
 			FQueryCallableTerm Term;
 			Term.Name = Name;
+			Term.Fields = { Term.Name };
 			Term.Description = MoveTemp(Desc);
 			Term.Match = Match;
 			Term.Params.Add(LiteralParam(TEXT("index"), EWidgetFinderQueryParamType::Int,
@@ -381,7 +583,7 @@ namespace UE::WidgetFinder::Private
 			return Term;
 		};
 
-		RegisterQueryTermValue(IntValue(TEXT("nth"),
+		RegisterQueryTermValue(IntValue(Field::Nth,
 			[](const FRec& R, const FNode& N, const FGraph&)
 			{
 				if (N.Params.IsEmpty())
@@ -392,7 +594,7 @@ namespace UE::WidgetFinder::Private
 				return Int != nullptr && (Int->bMatchAny || R.SiblingIndex == Int->Value);
 			},
 			LOCTEXT("TermNth", "Sibling index among all children."), QueryRule::GreaterThanOrEqualToZero));
-		RegisterQueryTermValue(IntValue(TEXT("nthtype"),
+		RegisterQueryTermValue(IntValue(Field::NthType,
 			[](const FRec& R, const FNode& N, const FGraph&)
 			{
 				if (N.Params.IsEmpty())
@@ -403,7 +605,7 @@ namespace UE::WidgetFinder::Private
 				return Int != nullptr && (Int->bMatchAny || R.TypeIndex == Int->Value);
 			},
 			LOCTEXT("TermNthType", "Index among same-type siblings."), QueryRule::GreaterThanOrEqualToZero));
-		RegisterQueryTermValue(IntValue(TEXT("depth"),
+		RegisterQueryTermValue(IntValue(Field::Depth,
 			[](const FRec& R, const FNode& N, const FGraph&)
 			{
 				if (N.Params.IsEmpty())
@@ -433,7 +635,7 @@ namespace UE::WidgetFinder::Private
 
 		// position hit-tests the absolute rect, size matches each axis exactly, rounded to whole pixels. Only
 		// size takes the zero floor: a negative coordinate is legitimate on a multi-monitor desktop.
-		RegisterQueryTermValue(PointValue(TEXT("position"),
+		FQueryCallableTerm Position = PointValue(TEXT("position"),
 			[](const FRec& R, const FNode& N, const FGraph&)
 			{
 				if (N.Params.Num() < 2)
@@ -449,8 +651,10 @@ namespace UE::WidgetFinder::Private
 				const bool bInX = X->bMatchAny || (R.PosX <= X->Value && X->Value <= R.PosX + R.AbsSizeX);
 				const bool bInY = Y->bMatchAny || (R.PosY <= Y->Value && Y->Value <= R.PosY + R.AbsSizeY);
 				return bInX && bInY;
-			}, LOCTEXT("TermPosition", "Pixel under which the widget's rect sits.")));
-		RegisterQueryTermValue(PointValue(TEXT("size"),
+			}, LOCTEXT("TermPosition", "Desktop-space pixel the widget's absolute rect contains."));
+		Position.Fields = { Field::X, Field::Y, Field::AbsWidth, Field::AbsHeight };
+		RegisterQueryTermValue(MoveTemp(Position));
+		FQueryCallableTerm Size = PointValue(TEXT("size"),
 			[](const FRec& R, const FNode& N, const FGraph&)
 			{
 				if (N.Params.Num() < 2)
@@ -466,7 +670,9 @@ namespace UE::WidgetFinder::Private
 				const bool bMatchX = X->bMatchAny || FMath::RoundToInt(R.SizeX) == X->Value;
 				const bool bMatchY = Y->bMatchAny || FMath::RoundToInt(R.SizeY) == Y->Value;
 				return bMatchX && bMatchY;
-			}, LOCTEXT("TermSize", "Widget's local (unscaled) size."), QueryRule::GreaterThanOrEqualToZero));
+			}, LOCTEXT("TermSize", "Widget's local (unscaled) size."), QueryRule::GreaterThanOrEqualToZero);
+		Size.Fields = { Field::LocalWidth, Field::LocalHeight };
+		RegisterQueryTermValue(MoveTemp(Size));
 
 		// --- Meta terms: stored trait values ---
 		// Built by MakeMetaTerm, as the public RegisterMetaQueryTerm is, so a key another module registers is
@@ -559,8 +765,8 @@ namespace UE::WidgetFinder::Private
 				LOCTEXT("ParamAnyValue", "Text to match against any string field.")));
 			// Type, name and every meta term registered above, so `any` scans all content but no bool, int or point state.
 			// Meta registered later, by another module, joins through RegisterQueryTermMeta.
-			Any.Members.Add(TEXT("type"));
-			Any.Members.Add(TEXT("name"));
+			Any.Members.Add(Field::Type);
+			Any.Members.Add(Field::Name);
 			for (const TUniquePtr<FQueryCallableTerm>& MetaTermPtr : Catalog.Categories.FindChecked(EWidgetFinderQueryTermCategory::Meta).Terms)
 			{
 				if (TermRegistry::CanJoinAny(*MetaTermPtr))

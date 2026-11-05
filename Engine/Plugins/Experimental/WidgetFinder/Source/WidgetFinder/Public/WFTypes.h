@@ -3,11 +3,14 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
+#include "Misc/Variant.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "WFCoreRecord.h"
 #include "WFQueryTermTypes.h"
 #include "WFTypes.generated.h"
 
@@ -21,52 +24,14 @@ struct FWidgetFinderQueryMatch
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
 	FName Ref;
 
-	/** Concrete Slate type (eg: SButton). */
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	FString Type;
-
-	/** Friendly name from reflection metadata, or the type when unnamed. */
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	FString Name;
-
-	/** Canonical selector path identifying the widget, and a valid query on its own. */
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	FString Path;
-
 	/**
-	 * Structural, frame-stable identity in the store, as sixteen hex digits.
-	 * Correlates a match with the panel and the logs. To act on the widget, pass Ref to the SlateInspector tools.
+	 * The fields the request asked for, as typed values keyed by lowercase field name.
+	 * GetQuerySyntax lists every field and its type. A meta field such as displaytext is absent on widgets that do
+	 * not carry it, and a layered brush field returns one key per layer: brushname, brushname_1...
+	 * String keys rather than FName, because cooked builds do not preserve an FName's case.
 	 */
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	FString StableId;
-
-	/** Currently visible in the live UI. */
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	bool bVisible = false;
-
-	/**
-	 * Not attached to a visible top-level window, such as an inactive dock tab or a dismissed popup.
-	 * Surface its tab or window before acting on it, since the action tools need it in the live tree.
-	 */
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	bool bDetached = false;
-
-	/** Absolute desktop-space top-left of the widget's last cached geometry. */
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	float X = 0.0f;
-
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	float Y = 0.0f;
-
-	/**
-	 * Absolute DPI-scaled size, in X/Y's space, so the four form one on-screen rect.
-	 * Not what the grammar matches on, which is the local unscaled size.
-	 */
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	float Width = 0.0f;
-
-	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
-	float Height = 0.0f;
+	UPROPERTY(meta = (PythonReadOnly))
+	TMap<FString, FVariant> Fields;
 };
 
 /** Inputs to Query. A struct so the tool can gain options without changing its signature. */
@@ -86,6 +51,22 @@ struct FWidgetFinderQueryRequest
 	/** Matches to skip before this page. Paginate by advancing in steps of Limit, up to TotalMatchCount. */
 	UPROPERTY(BlueprintReadWrite, Category = "WidgetFinder")
 	int32 Offset = 0;
+
+	/**
+	 * Fields each match returns, by name. GetQuerySyntax lists every requestable field.
+	 * Setting it replaces this default list, and an empty list returns only refs.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "WidgetFinder")
+	TArray<FName> Fields = {
+		UE::WidgetFinder::Field::Type,
+		UE::WidgetFinder::Field::Name,
+		UE::WidgetFinder::Field::X,
+		UE::WidgetFinder::Field::Y,
+		UE::WidgetFinder::Field::AbsWidth,
+		UE::WidgetFinder::Field::AbsHeight,
+		UE::WidgetFinder::Field::Visible,
+		UE::WidgetFinder::Field::Detached,
+	};
 };
 
 /**
@@ -267,13 +248,17 @@ struct FWidgetFinderQuerySyntaxTermInfo
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
 	TArray<FWidgetFinderQuerySyntaxParamInfo> Params;
 
-	/** Fields an aggregate ORs its value across. Empty for every other term. */
+	/** Terms an aggregate ORs its value across. Empty for every other term. */
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
 	TArray<FString> Members;
 
 	/** True when a param is itself a sub-query or selector path. */
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
 	bool bTakesSubQuery = false;
+
+	/** Fields this term reads, by name, which a request can ask a match to return. Empty for structural terms. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
+	TArray<FString> Fields;
 };
 
 /** One category of query terms returned by GetQuerySyntax. */
@@ -294,7 +279,26 @@ struct FWidgetFinderQuerySyntaxCategoryInfo
 	TArray<FWidgetFinderQuerySyntaxTermInfo> Terms;
 };
 
-/** The complete query grammar, every term grouped by category. */
+/** One field a match can return, listed by GetQuerySyntax. */
+USTRUCT(BlueprintType)
+struct FWidgetFinderQuerySyntaxFieldInfo
+{
+	GENERATED_BODY()
+
+	/** Lowercase name to pass in a request's Fields, and the key it comes back under (eg: displaytext, abswidth). */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
+	FString Name;
+
+	/** JSON type of the returned value. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
+	EWidgetFinderQueryFieldType Type = EWidgetFinderQueryFieldType::String;
+
+	/** What the value holds. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
+	FString Description;
+};
+
+/** The complete query grammar, every term grouped by category, plus every field a match can return. */
 USTRUCT(BlueprintType)
 struct FWidgetFinderQuerySyntaxResponse
 {
@@ -306,4 +310,8 @@ struct FWidgetFinderQuerySyntaxResponse
 
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
 	TArray<FWidgetFinderQuerySyntaxCategoryInfo> Categories;
+
+	/** Every field a request's Fields can name, in registration order. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetFinder")
+	TArray<FWidgetFinderQuerySyntaxFieldInfo> Fields;
 };

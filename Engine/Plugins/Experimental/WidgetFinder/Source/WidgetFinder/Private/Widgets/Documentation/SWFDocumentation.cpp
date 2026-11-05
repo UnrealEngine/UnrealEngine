@@ -73,6 +73,12 @@ namespace UE::WidgetFinder::Private::Widgets
 		{
 			return StaticEnum<EWidgetFinderQueryTermCategory>()->GetDisplayNameTextByValue(static_cast<int64>(Category));
 		}
+
+		/** A field's JSON type label, from the enum's display name like the category headings. */
+		static FText GetFieldTypeLabel(EWidgetFinderQueryFieldType Type)
+		{
+			return StaticEnum<EWidgetFinderQueryFieldType>()->GetDisplayNameTextByValue(static_cast<int64>(Type));
+		}
 	}
 
 	void SDocumentation::Construct(const FArguments& InArgs)
@@ -115,7 +121,7 @@ namespace UE::WidgetFinder::Private::Widgets
 				.Padding(0.0f, 0.0f, 0.0f, 12.0f)
 				[
 					SNew(SSearchBox)
-					.HintText(LOCTEXT("FilterHint", "Filter terms..."))
+					.HintText(LOCTEXT("FilterHint", "Filter terms and fields..."))
 					.OnTextChanged(this, &SDocumentation::HandleFilterTextChanged)
 				]
 
@@ -209,6 +215,18 @@ namespace UE::WidgetFinder::Private::Widgets
 			}
 		}
 
+		if (const TSharedPtr<SWidget> FieldsSection = BuildFieldsSection(Syntax.Fields))
+		{
+			SectionsBox->AddSlot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 12.0f)
+				[
+					FieldsSection.ToSharedRef()
+				];
+
+			++SectionCount;
+		}
+
 		if (SectionCount == 0)
 		{
 			SectionsBox->AddSlot()
@@ -216,7 +234,7 @@ namespace UE::WidgetFinder::Private::Widgets
 				.Padding(0.0f, 8.0f)
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("NoMatchingTerms", "No term matches the filter."))
+					.Text(LOCTEXT("NoMatches", "Nothing matches the filter."))
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				];
 		}
@@ -236,7 +254,10 @@ namespace UE::WidgetFinder::Private::Widgets
 			.FillColumn(2, Documentation::DescriptionColumnFill);
 
 		int32 Row = 0;
-		AddColumnHeadings(Grid, Row);
+		AddColumnHeadings(Grid, Row,
+			LOCTEXT("ColumnTerm", "Term"),
+			LOCTEXT("ColumnAliases", "Aliases"),
+			LOCTEXT("ColumnDescription", "Description"));
 
 		const int32 FirstTermRow = Row;
 		for (const FWidgetFinderQuerySyntaxTermInfo& Term : Category.Terms)
@@ -277,7 +298,67 @@ namespace UE::WidgetFinder::Private::Widgets
 			];
 	}
 
-	void SDocumentation::AddColumnHeadings(const TSharedRef<SGridPanel>& Grid, int32& InOutRow) const
+	TSharedPtr<SWidget> SDocumentation::BuildFieldsSection(TConstArrayView<FWidgetFinderQuerySyntaxFieldInfo> Fields) const
+	{
+		const TSharedRef<SGridPanel> Grid = SNew(SGridPanel)
+			.FillColumn(0, Documentation::TermColumnFill)
+			.FillColumn(1, Documentation::AliasColumnFill)
+			.FillColumn(2, Documentation::DescriptionColumnFill);
+
+		int32 Row = 0;
+		AddColumnHeadings(Grid, Row,
+			LOCTEXT("ColumnField", "Field"),
+			LOCTEXT("ColumnType", "Type"),
+			LOCTEXT("ColumnFieldDescription", "Description"));
+
+		const int32 FirstFieldRow = Row;
+		for (const FWidgetFinderQuerySyntaxFieldInfo& Field : Fields)
+		{
+			if (PassesFilter(Field))
+			{
+				AddFieldRow(Grid, Row, Field);
+			}
+		}
+
+		if (Row == FirstFieldRow)
+		{
+			return nullptr;
+		}
+
+		return SNew(SExpandableArea)
+			.InitiallyCollapsed(false)
+			.AreaTitle(LOCTEXT("FieldsTitle", "Fields"))
+			.AreaTitleFont(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+			.AreaTitlePadding(FMargin(0.0f, 4.0f))
+			.Padding(FMargin(16.0f, 8.0f, 8.0f, 16.0f))
+			.BodyContent()
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 12.0f)
+				[
+					Documentation::MakeSelectableText(LOCTEXT("FieldsDescription",
+						"Values a match returns when a Query or WaitForQuery request names them in Fields. "
+						"A meta field is absent on widgets that do not carry it."),
+						Documentation::GetProseFont())
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					Grid
+				]
+			];
+	}
+
+	void SDocumentation::AddColumnHeadings(
+		const TSharedRef<SGridPanel>& Grid,
+		int32& InOutRow,
+		const FText& First,
+		const FText& Second,
+		const FText& Third) const
 	{
 		auto AddHeading = [&Grid, &InOutRow](int32 Column, const FText& Label)
 		{
@@ -291,9 +372,9 @@ namespace UE::WidgetFinder::Private::Widgets
 				];
 		};
 
-		AddHeading(0, LOCTEXT("ColumnTerm", "Term"));
-		AddHeading(1, LOCTEXT("ColumnAliases", "Aliases"));
-		AddHeading(2, LOCTEXT("ColumnDescription", "Description"));
+		AddHeading(0, First);
+		AddHeading(1, Second);
+		AddHeading(2, Third);
 		++InOutRow;
 
 		Grid->AddSlot(0, InOutRow)
@@ -332,6 +413,34 @@ namespace UE::WidgetFinder::Private::Widgets
 			];
 
 		++InOutRow;
+	}
+
+	void SDocumentation::AddFieldRow(const TSharedRef<SGridPanel>& Grid, int32& InOutRow, const FWidgetFinderQuerySyntaxFieldInfo& Field) const
+	{
+		Grid->AddSlot(0, InOutRow)
+			.Padding(0.0f, 4.0f, 16.0f, 4.0f)
+			[
+				Documentation::MakeSelectableText(FText::FromString(Field.Name), Documentation::GetSignatureFont())
+			];
+
+		Grid->AddSlot(1, InOutRow)
+			.Padding(0.0f, 4.0f, 16.0f, 4.0f)
+			[
+				Documentation::MakeSelectableText(Documentation::GetFieldTypeLabel(Field.Type), Documentation::GetAliasFont())
+			];
+
+		Grid->AddSlot(2, InOutRow)
+			.Padding(0.0f, 4.0f)
+			[
+				Documentation::MakeSelectableText(FText::FromString(Field.Description), Documentation::GetProseFont())
+			];
+
+		++InOutRow;
+	}
+
+	bool SDocumentation::PassesFilter(const FWidgetFinderQuerySyntaxFieldInfo& Field) const
+	{
+		return Filter.IsEmpty() || Field.Name.Contains(Filter) || Field.Description.Contains(Filter);
 	}
 
 	bool SDocumentation::PassesFilter(const FWidgetFinderQuerySyntaxTermInfo& Term) const

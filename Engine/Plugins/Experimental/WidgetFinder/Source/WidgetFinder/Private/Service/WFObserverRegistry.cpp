@@ -42,13 +42,18 @@ namespace UE::WidgetFinder::Private
 			"The Widget Finder query observers were released, so the wait was cancelled."));
 	}
 
-	int32 FObserverRegistry::Register(FQueryNodePtr ParsedQuery, const FWidgetFinderWaitRequest& Request, FOnQueryObserverResolved OnResolved)
+	int32 FObserverRegistry::Register(
+		FQueryNodePtr ParsedQuery,
+		TArray<const FQueryField*> Fields,
+		const FWidgetFinderWaitRequest& Request,
+		FOnQueryObserverResolved OnResolved)
 	{
 		FQueryObserverInternal Observer;
 		Observer.Id = NextObserverId++;
 		Observer.Request = Request;
 		Observer.OnResolved = MoveTemp(OnResolved);
 		Observer.ParsedQuery = MoveTemp(ParsedQuery);
+		Observer.Fields = MoveTemp(Fields);
 
 		// Negative waits indefinitely, so leave the deadline unset.
 		if (Request.TimeoutSeconds >= 0.0)
@@ -158,7 +163,7 @@ namespace UE::WidgetFinder::Private
 		FQueryResult Result;
 		if (Service.RunQuery(Observer.ParsedQuery, FQueryExec::FromRequest(Observer.Request), Result))
 		{
-			Service.BuildQueryResponse(Result, Response);
+			Service.BuildQueryResponse(Result, Observer.Fields, Response);
 		}
 
 		Observer.OnResolved.ExecuteIfBound(Response);

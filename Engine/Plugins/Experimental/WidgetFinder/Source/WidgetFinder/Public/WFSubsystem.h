@@ -57,7 +57,7 @@ public:
 	//~ End IToolsetProvider
 
 	/**
-	 * Retrieve the complete query grammar, so a Query can be built without guessing. Works with the service stopped.
+	 * Retrieve the complete query grammar and every field a match can return. Works with the service stopped.
 	 * Call this first when unsure of the syntax. The response's Description carries the signature-token legend.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "WidgetFinder")
@@ -86,6 +86,7 @@ public:
 	 * Check bSuccess and ErrorMessage first, since a syntax error also returns no matches.
 	 * TotalMatchCount and bResultTruncated tell an under-constrained query from an exact one.
 	 * Pass each result's `Ref` to the SlateInspectorToolset tools to act on the widget.
+	 * Each result returns the fields the request names. Ask only for what the next step needs.
 	 * Prefer Query and WaitForQuery over the SlateInspectorToolset Snapshot/Observe/Screenshot tools.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "WidgetFinder")
@@ -107,6 +108,7 @@ public:
 	 * Wait, without polling, until a query's raw match count meets Comparison/Threshold, then return the matches.
 	 * Prefer it over repeated Query calls and over the SlateInspectorToolset Snapshot/Observe/Screenshot tools.
 	 * Completes once, with bConditionMet, or with bTimedOut after TimeoutSeconds, which still counts as success.
+	 * Matches return the request's fields, as Query's do.
 	 * A bad query, a stopped service, or stopping the service mid-wait fails the call.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "WidgetFinder")

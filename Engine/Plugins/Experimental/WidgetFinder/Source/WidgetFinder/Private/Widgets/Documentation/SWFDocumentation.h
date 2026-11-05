@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
@@ -11,13 +12,14 @@ class SGridPanel;
 class SVerticalBox;
 
 struct FWidgetFinderQuerySyntaxCategoryInfo;
+struct FWidgetFinderQuerySyntaxFieldInfo;
 struct FWidgetFinderQuerySyntaxTermInfo;
 
 namespace UE::WidgetFinder::Private::Widgets
 {
 	/**
-	 * Read-only reference for the query grammar: every registered term by category, under a filter box.
-	 * Opened from the panel's options menu.
+	 * Read-only reference for the query grammar: every registered term by category, then every returnable field.
+	 * Filtered by a search box and opened from the panel's options menu.
 	 *
 	 * Rendered from Query::BuildQuerySyntax, the same catalog the GetQuerySyntax tool serves.
 	 * It cannot drift from the parser, and terms other modules register appear with no change here.
@@ -41,7 +43,7 @@ namespace UE::WidgetFinder::Private::Widgets
 		static void Close();
 
 	private:
-		/** Rebuild every category section against the current filter. */
+		/** Rebuild every category section and the fields section against the current filter. */
 		void RebuildSections();
 
 		void HandleFilterTextChanged(const FText& NewText);
@@ -49,14 +51,28 @@ namespace UE::WidgetFinder::Private::Widgets
 		/** One category's expandable section, or null when the filter leaves it with no terms. */
 		TSharedPtr<SWidget> BuildCategorySection(const FWidgetFinderQuerySyntaxCategoryInfo& Category) const;
 
-		/** The Term, Aliases and Description headings and their rule, above a category's terms. */
-		void AddColumnHeadings(const TSharedRef<SGridPanel>& Grid, int32& InOutRow) const;
+		/** The fields' expandable section, or null when the filter leaves it empty. */
+		TSharedPtr<SWidget> BuildFieldsSection(TConstArrayView<FWidgetFinderQuerySyntaxFieldInfo> Fields) const;
+
+		/** Three column headings and their rule, above a section's rows. */
+		void AddColumnHeadings(
+			const TSharedRef<SGridPanel>& Grid,
+			int32& InOutRow,
+			const FText& First,
+			const FText& Second,
+			const FText& Third) const;
 
 		/** Add one term's row, advancing InOutRow past it. */
 		void AddTermRow(const TSharedRef<SGridPanel>& Grid, int32& InOutRow, const FWidgetFinderQuerySyntaxTermInfo& Term) const;
 
+		/** Add one field's row, advancing InOutRow past it. */
+		void AddFieldRow(const TSharedRef<SGridPanel>& Grid, int32& InOutRow, const FWidgetFinderQuerySyntaxFieldInfo& Field) const;
+
 		/** Does the term match the filter on its name, aliases, signature or description? */
 		bool PassesFilter(const FWidgetFinderQuerySyntaxTermInfo& Term) const;
+
+		/** Does the field match the filter on its name or description? */
+		bool PassesFilter(const FWidgetFinderQuerySyntaxFieldInfo& Field) const;
 
 		/** Current filter text, matched case-insensitively. Empty shows the whole grammar. */
 		FString Filter;

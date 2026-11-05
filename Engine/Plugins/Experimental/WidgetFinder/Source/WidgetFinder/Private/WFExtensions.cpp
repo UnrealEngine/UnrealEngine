@@ -19,6 +19,9 @@ namespace UE::WidgetFinder
 			return;
 		}
 
+		// Lowercased so the term lists under the same spelling as its field.
+		Desc.Key = FName(*Desc.Key.ToString().ToLower());
+
 		// Elements are matched as text, so an Int or Bool list would parse yet never match.
 		if (Desc.bMultiValue && Desc.ValueType != EWidgetFinderQueryParamType::String)
 		{

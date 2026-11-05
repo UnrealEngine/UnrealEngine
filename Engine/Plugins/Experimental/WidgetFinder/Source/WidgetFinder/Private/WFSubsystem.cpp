@@ -216,6 +216,14 @@ FWidgetFinderQueryResponse UWidgetFinderSubsystem::Query(const FWidgetFinderQuer
 
 	FWidgetFinderQueryResponse Response;
 
+	// Before running, so a misspelled field fails without paying for the query.
+	TArray<const FQueryField*> Fields;
+	if (!Query::ResolveFields(Request.Fields, Fields, Response.ErrorMessage))
+	{
+		Response.bSuccess = false;
+		return Response;
+	}
+
 	FQueryResult Result;
 	if (!Subsystem::RunServiceQuery(QueryService.Get(), Request.Query, FQueryExec::FromRequest(Request), Result, Response.ErrorMessage))
 	{
@@ -223,7 +231,7 @@ FWidgetFinderQueryResponse UWidgetFinderSubsystem::Query(const FWidgetFinderQuer
 		return Response;
 	}
 
-	QueryService->BuildQueryResponse(Result, Response);
+	QueryService->BuildQueryResponse(Result, Fields, Response);
 	return Response;
 }
 
@@ -314,8 +322,16 @@ UWidgetFinderWaitAsyncResult* UWidgetFinderSubsystem::WaitForQuery(const FWidget
 		OnResolved.ExecuteIfBound(Response);
 	};
 
+	// Fields first, as in Query, so both calls report the same error for the same request.
+	TArray<const FQueryField*> Fields;
+	FText FieldsError;
+
 	int32 ObserverId = INDEX_NONE;
-	if (!IsServiceRunning())
+	if (!Query::ResolveFields(Request.Fields, Fields, FieldsError))
+	{
+		ResolveWithError(FieldsError);
+	}
+	else if (!IsServiceRunning())
 	{
 		// As in Query, a wait never starts the service.
 		ResolveWithError(Subsystem::GetServiceStoppedError());
@@ -334,7 +350,7 @@ UWidgetFinderWaitAsyncResult* UWidgetFinderSubsystem::WaitForQuery(const FWidget
 		else
 		{
 			// May complete the result before returning, when the condition is already met or the deadline past.
-			ObserverId = QueryService->RegisterObserver(Parsed.StealValue(), Request, OnResolved);
+			ObserverId = QueryService->RegisterObserver(Parsed.StealValue(), MoveTemp(Fields), Request, OnResolved);
 		}
 	}
 

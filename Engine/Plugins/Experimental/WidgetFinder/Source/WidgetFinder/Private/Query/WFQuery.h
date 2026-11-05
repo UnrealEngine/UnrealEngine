@@ -23,6 +23,7 @@ namespace UE::WidgetFinder
 namespace UE::WidgetFinder::Private
 {
 	struct FQueryTermBase;
+	struct FQueryField;
 	struct FQueryTermCatalog;
 	class FGraph;
 
@@ -119,4 +120,10 @@ namespace UE::WidgetFinder::Private::Query
 	 * Reads only the static registry, so it works whether or not the service runs.
 	 */
 	void BuildQuerySyntax(FWidgetFinderQuerySyntaxResponse& OutSyntax);
+
+	/**
+	 * Looks up the fields a request names, skipping repeats.
+	 * Fails when any name is unknown, with an error listing every unknown name and every valid field.
+	 */
+	bool ResolveFields(TConstArrayView<FName> Names, TArray<const FQueryField*>& OutFields, FText& OutError);
 }

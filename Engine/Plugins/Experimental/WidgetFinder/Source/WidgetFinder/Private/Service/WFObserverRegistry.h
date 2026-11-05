@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Ticker.h"
 #include "CoreTypes.h"
@@ -33,7 +34,11 @@ namespace UE::WidgetFinder::Private
 		 * Queue an observer for a pre-parsed query, evaluating it once immediately. Returns its id.
 		 * The request's Limit/Offset page only the results returned on resolution, never the condition.
 		 */
-		int32 Register(FQueryNodePtr ParsedQuery, const FWidgetFinderWaitRequest& Request, FOnQueryObserverResolved OnResolved);
+		int32 Register(
+			FQueryNodePtr ParsedQuery,
+			TArray<const FQueryField*> Fields,
+			const FWidgetFinderWaitRequest& Request,
+			FOnQueryObserverResolved OnResolved);
 
 		/** Remove an observer by id. No-op if the id is unknown or already resolved. */
 		void Unregister(int32 ObserverId);
@@ -55,6 +60,9 @@ namespace UE::WidgetFinder::Private
 			FWidgetFinderWaitRequest Request;
 			FOnQueryObserverResolved OnResolved;
 			FQueryNodePtr ParsedQuery;
+
+			/** Resolved once at registration. Fields are never unregistered, so the pointers outlive the wait. */
+			TArray<const FQueryField*> Fields;
 
 			/** Absolute FPlatformTime::Seconds(). Unset means no timeout. */
 			TOptional<double> DeadlineSeconds;

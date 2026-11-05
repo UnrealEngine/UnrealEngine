@@ -64,6 +64,9 @@ namespace UE::WidgetFinder::Private
 		/** True when Limit truncated the page. */
 		bool bTruncated = false;
 
+		/** True when the matched records carry their meta, which only queries reading meta load. */
+		bool bMetaLoaded = false;
+
 		/** The string overload's parse error, set when RunQuery returns false. */
 		FText Error;
 	};
@@ -133,16 +136,23 @@ namespace UE::WidgetFinder::Private
 		bool RunQuery(const FString& QueryText, const FQueryExec& Exec, FQueryResult& Result);
 
 		/**
-		 * Fills the response's results and paging from a query result, minting a WidgetHelper ref per live match.
-		 * Shared by the subsystem's Query and the observer registry, so both answer identically.
+		 * Fills the response from a query result: a WidgetHelper ref and the requested fields per live match.
+		 * Shared by the subsystem's Query and the observer registry.
 		 */
-		void BuildQueryResponse(const FQueryResult& Result, FWidgetFinderQueryResponse& OutResponse) const;
+		void BuildQueryResponse(
+			const FQueryResult& Result,
+			TConstArrayView<const FQueryField*> Fields,
+			FWidgetFinderQueryResponse& OutResponse) const;
 
 		/**
-		 * Takes a pre-parsed query, since the subsystem parses and reports syntax errors.
+		 * Takes a pre-parsed query and resolved fields, since the subsystem parses and reports their errors.
 		 * Returns the observer id, or INDEX_NONE while stopped.
 		 */
-		int32 RegisterObserver(FQueryNodePtr ParsedQuery, const FWidgetFinderWaitRequest& Request, FOnQueryObserverResolved OnResolved);
+		int32 RegisterObserver(
+			FQueryNodePtr ParsedQuery,
+			TArray<const FQueryField*> Fields,
+			const FWidgetFinderWaitRequest& Request,
+			FOnQueryObserverResolved OnResolved);
 
 		/** Remove a query observer by id. No-op if the id is unknown. */
 		void UnregisterObserver(int32 ObserverId);

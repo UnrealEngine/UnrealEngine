@@ -62,6 +62,44 @@ namespace UE::WidgetFinder
 	}
 
 	/**
+	 * Names of FRecord's own members as query fields, shared by the field registry, the value terms reading
+	 * the same member, and the default fields a request returns, so none of them can drift apart.
+	 * Lazy, so they cost nothing at static initialization. Meta keys are fields too, under their Meta name.
+	 */
+	namespace Field
+	{
+		inline const FLazyName Type("type");
+		inline const FLazyName Name("name");
+		inline const FLazyName Path("path");
+		inline const FLazyName WindowTitle("windowtitle");
+		inline const FLazyName Src("src");
+		inline const FLazyName StableId("stableid");
+		inline const FLazyName ParentId("parentid");
+
+		inline const FLazyName Visible("visible");
+		inline const FLazyName Enabled("enabled");
+		inline const FLazyName Hovered("hovered");
+		inline const FLazyName Focused("focused");
+		inline const FLazyName Detached("detached");
+		inline const FLazyName Focusable("focusable");
+		inline const FLazyName Hoverable("hoverable");
+		inline const FLazyName CustomNav("customnav");
+		inline const FLazyName Navigable("navigable");
+
+		inline const FLazyName Nth("nth");
+		inline const FLazyName NthType("nthtype");
+		inline const FLazyName Depth("depth");
+		inline const FLazyName LastSeenFrame("lastseenframe");
+
+		inline const FLazyName X("x");
+		inline const FLazyName Y("y");
+		inline const FLazyName AbsWidth("abswidth");
+		inline const FLazyName AbsHeight("absheight");
+		inline const FLazyName LocalWidth("localwidth");
+		inline const FLazyName LocalHeight("localheight");
+	}
+
+	/**
 	 * One stored row of widget metadata.
 	 *
 	 * Only scalars copied out of a live SWidget, never a widget pointer, so a record stays valid after its

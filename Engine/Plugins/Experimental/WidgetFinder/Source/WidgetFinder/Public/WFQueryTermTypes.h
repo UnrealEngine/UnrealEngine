@@ -34,6 +34,16 @@ enum class EWidgetFinderQueryParamType : uint8
 	Path,  // a selector path (sel(//...))
 };
 
+/** The JSON type a requestable match field returns, listed by GetQuerySyntax. */
+UENUM(BlueprintType)
+enum class EWidgetFinderQueryFieldType : uint8
+{
+	String,
+	Bool,
+	Int,
+	Float,
+};
+
 /**
  * Tests an observer's live match count against its threshold. Deliberately general rather than
  * count-specific, so future comparison-capable query terms can reuse it.

@@ -21,6 +21,7 @@ class SWidget;
  * record during ingest, and a query term of the same name reads them back. They register separately because
  * the relation is N:M, one extractor emitting several keys and one key fed by several widget types. Use a
  * Meta constant (WFCoreRecord.h) on both sides so the two cannot drift apart.
+ * A registered key is also a field, so a request can return its value.
  *
  * Register from StartupModule, before any query runs: the parser caches raw term pointers on parsed nodes,
  * and ingest reads the extractor tables per widget.
@@ -52,7 +53,7 @@ namespace UE::WidgetFinder
 	/** Declares the query term that reads one meta key. */
 	struct FMetaQueryTermDesc
 	{
-		/** Meta key, which doubles as the term name. Use a Meta constant. */
+		/** Meta key, which doubles as the term and field name, lowercased. Use a Meta constant without a _N suffix, which marks a layer. */
 		FName Key;
 
 		/** Shown by the GetQuerySyntax grammar-discovery tool. */

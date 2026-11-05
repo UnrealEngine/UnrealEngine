@@ -755,6 +755,7 @@ namespace UE::WidgetFinder::Private::Query
 		OutSyntax = FWidgetFinderQuerySyntaxResponse();
 
 		const FQueryTermCatalog& Catalog = GetRegisteredTerms();
+		const FQueryTermRegistry& Registry = FQueryTermRegistry::Get();
 		OutSyntax.Description = Catalog.Description.ToString();
 
 		// Enum order, not TMap iteration order, for a stable and learnable layout.
@@ -812,6 +813,12 @@ namespace UE::WidgetFinder::Private::Query
 						|| Param.Type == EWidgetFinderQueryParamType::Path;
 				}
 
+				// By Key, which keeps its case in cooked builds. AddTerm dropped unregistered fields, so the lookup holds.
+				for (const FName& Field : Term.Fields)
+				{
+					OutTerm.Fields.Add(Registry.FindField(Field)->Key);
+				}
+
 				// The base pointer downcasts safely by Category, mirroring the parser.
 				if (CategoryKind == EWidgetFinderQueryTermCategory::Aggregate)
 				{
@@ -820,10 +827,68 @@ namespace UE::WidgetFinder::Private::Query
 					for (const FName& Member : Aggregate.Members)
 					{
 						OutTerm.Members.Add(Member.ToString());
+
+						// From its members, at build time, since `any` gains members as meta terms register.
+						if (const FQueryCallableTerm* MemberTerm = Registry.FindTerm(Member))
+						{
+							for (const FName& Field : MemberTerm->Fields)
+							{
+								OutTerm.Fields.AddUnique(Registry.FindField(Field)->Key);
+							}
+						}
 					}
 				}
 			}
 		}
+
+		OutSyntax.Fields.Reserve(Catalog.Fields.Num());
+		for (const TUniquePtr<FQueryField>& Field : Catalog.Fields)
+		{
+			FWidgetFinderQuerySyntaxFieldInfo& OutField = OutSyntax.Fields.AddDefaulted_GetRef();
+			OutField.Name = Field->Key;
+			OutField.Type = Field->Type;
+			OutField.Description = Field->Description.ToString();
+		}
+	}
+
+	bool ResolveFields(TConstArrayView<FName> Names, TArray<const FQueryField*>& OutFields, FText& OutError)
+	{
+		const FQueryTermRegistry& Registry = FQueryTermRegistry::Get();
+
+		OutFields.Reset(Names.Num());
+		TArray<FString> Unknown;
+		for (const FName& Name : Names)
+		{
+			if (const FQueryField* Field = Registry.FindField(Name))
+			{
+				OutFields.AddUnique(Field);
+			}
+			else
+			{
+				Unknown.AddUnique(FString::Printf(TEXT("'%s'"), *Name.ToString()));
+			}
+		}
+
+		if (Unknown.IsEmpty())
+		{
+			return true;
+		}
+
+		// Every unknown name and every valid one, so the caller can fix the request without another call.
+		TArray<FString> Valid;
+		Valid.Reserve(Registry.GetCatalog().Fields.Num());
+		for (const TUniquePtr<FQueryField>& Field : Registry.GetCatalog().Fields)
+		{
+			Valid.Add(Field->Key);
+		}
+
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("Count"), Unknown.Num());
+		Args.Add(TEXT("Unknown"), FText::FromString(FString::Join(Unknown, TEXT(", "))));
+		Args.Add(TEXT("Valid"), FText::FromString(FString::Join(Valid, TEXT(", "))));
+		OutError = FText::Format(LOCTEXT("UnknownFields",
+			"Unknown {Count}|plural(one=field,other=fields): {Unknown}. Valid fields: {Valid}. GetQuerySyntax describes each one."), Args);
+		return false;
 	}
 }
 

@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
+#include "Misc/Variant.h"
 #include "Query/WFQueryMatchers.h"
 #include "Query/WFQueryRelations.h"
 #include "Templates/UniquePtr.h"
@@ -15,6 +16,31 @@
 
 namespace UE::WidgetFinder::Private
 {
+	struct FQueryField;
+
+	/** Writes one record's value for a field under the field's key, or one key per layer for a layered brush field. */
+	using FQueryFieldReader = void(*)(const FRecord& Record, const FQueryField& Field, TMap<FString, FVariant>& OutFields);
+
+	/** One value a match can return when a request names it, listed by GetQuerySyntax. */
+	struct FQueryField
+	{
+		/** Looks the field up case-insensitively. */
+		FName Name;
+
+		/**
+		 * Name lowercased, set by RegisterField. Returned values and GetQuerySyntax use it, because cooked builds
+		 * do not preserve an FName's case and would print "x" as "X" once anything registered "X" first.
+		 */
+		FString Key;
+
+		EWidgetFinderQueryFieldType Type = EWidgetFinderQueryFieldType::String;
+		FText Description;
+		FQueryFieldReader Read = nullptr;
+
+		/** Reads Record.Meta, which a query only loads when its own terms need it. */
+		bool bReadsMeta = false;
+	};
+
 	/**
 	 * One declared parameter of a term. A literal param is fully declarative, these fields describing the
 	 * token shape Validator::Default enforces, while Query and Path params are structural.
@@ -62,6 +88,9 @@ namespace UE::WidgetFinder::Private
 		 * matches each element independently. Empty matches the whole stored value.
 		 */
 		FString MultiValueSeparator;
+
+		/** Fields this term reads, listed with it by GetQuerySyntax. Aggregates take theirs from their members. */
+		TArray<FName> Fields;
 	};
 
 	/** Everything taking parsed arguments and evaluating through a matcher, so every concrete term. */
@@ -97,11 +126,14 @@ namespace UE::WidgetFinder::Private
 		TArray<TUniquePtr<FQueryCallableTerm>> Terms;
 	};
 
-	/** Every registered term grouped by category: the payload GetQuerySyntax returns. */
+	/** Every registered term grouped by category, plus every field: the payload GetQuerySyntax returns. */
 	struct FQueryTermCatalog
 	{
 		/** Keyed by kind. Iterate EWidgetFinderQueryTermCategory in order for a stable presentation. */
 		TMap<EWidgetFinderQueryTermCategory, FQueryTermCategory> Categories;
+
+		/** In registration order. Heap-owned so FindField's pointers survive the array growing. */
+		TArray<TUniquePtr<FQueryField>> Fields;
 
 		/** Grammar overview plus the legend for the per-term Signature tokens. */
 		FText Description;
@@ -136,6 +168,12 @@ namespace UE::WidgetFinder::Private
 		/** Look a term up by name or alias, case-insensitively through FName. Null when unregistered. */
 		const FQueryCallableTerm* FindTerm(FName Name) const;
 
+		/** Register a field a request can ask matches to return. Returns null when the name is unset or taken. */
+		const FQueryField* RegisterField(FQueryField Field);
+
+		/** Look a field up by name, case-insensitively through FName. Null when unregistered. */
+		const FQueryField* FindField(FName Name) const;
+
 		/**
 		 * Build a meta term, a name plus one literal value param, from its parts. Shared by the built-ins and
 		 * the public RegisterMetaQueryTerm, so an externally registered key gets exactly the shape a built-in
@@ -161,7 +199,11 @@ namespace UE::WidgetFinder::Private
 		 */
 		const FQueryCallableTerm* AddTerm(EWidgetFinderQueryTermCategory Category, TUniquePtr<FQueryCallableTerm> Term);
 
+		/** Register the fields read straight from FRecord members, before the terms referencing them. */
+		void RegisterBuiltinFields();
+
 		FQueryTermCatalog Catalog;
 		TMap<FName, const FQueryCallableTerm*> Lookup;
+		TMap<FName, const FQueryField*> FieldLookup;
 	};
 }

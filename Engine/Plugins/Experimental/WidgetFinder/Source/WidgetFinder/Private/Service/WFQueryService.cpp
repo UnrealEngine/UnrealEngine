@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Service/WFQueryService.h"
+#include "Algo/AnyOf.h"
 #include "Algo/BinarySearch.h"
 #include "Cache/WFCache.h"
 #include "CoreGlobals.h"
@@ -11,6 +12,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Query/WFGraph.h"
+#include "Query/WFQueryTermRegistry.h"
 #include "Service/WFObserverRegistry.h"
 #include "WFCoreBackendRegistry.h"
 #include "WFLog.h"
@@ -418,6 +420,7 @@ namespace UE::WidgetFinder::Private
 
 		// A view of the snapshot: nothing below re-reads it, EnsureGraphBuilt asking for no meta.
 		const TConstArrayView<FRecordPtr> Candidates = GetRowsView(bNeedsMeta);
+		Result.bMetaLoaded = bRowsHaveMeta;
 
 		if (bUseRelationships)
 		{
@@ -492,8 +495,17 @@ namespace UE::WidgetFinder::Private
 		return RunQuery(Parsed.GetValue(), Exec, Result);
 	}
 
-	void FQueryService::BuildQueryResponse(const FQueryResult& Result, FWidgetFinderQueryResponse& OutResponse) const
+	void FQueryService::BuildQueryResponse(
+		const FQueryResult& Result,
+		TConstArrayView<const FQueryField*> Fields,
+		FWidgetFinderQueryResponse& OutResponse) const
 	{
+		// Meta is loaded per returned record when a requested field reads it and the query did not load it.
+		const bool bLoadMeta = !Result.bMetaLoaded && Algo::AnyOf(Fields, [](const FQueryField* Field) { return Field->bReadsMeta; });
+
+		// Reused across matches and holding only the id the store loads meta by, so no record is copied.
+		FRecord MetaRecord;
+
 		// The page is already applied, so Matched is this page and the total is the pre-paging one.
 		OutResponse.TotalMatchCount = Result.TotalMatchCount;
 		OutResponse.bResultTruncated = Result.bTruncated;
@@ -523,25 +535,32 @@ namespace UE::WidgetFinder::Private
 
 			FWidgetFinderQueryMatch& Match = OutResponse.Results.AddDefaulted_GetRef();
 			Match.Ref = RefCache.GetOrAssignRef(WidgetRef, QueryRefPrefix);
-			Match.Type = Record.Type;
-			Match.Name = Record.Name;
-			Match.Path = Record.Path;
-			// The one place the id becomes text, since BlueprintType has no uint64.
-			// Hex matches the logs and the panel, where a bit-cast int64 would show up negative.
-			Match.StableId = Record.StableId.ToString();
-			Match.bVisible = Record.bVisible;
-			Match.bDetached = Record.bDetached;
-			Match.X = Record.PosX;
-			Match.Y = Record.PosY;
-			// Absolute, not local, so it shares X/Y's space and the four are one on-screen rect.
-			Match.Width = Record.AbsSizeX;
-			Match.Height = Record.AbsSizeY;
+
+			// Not into the snapshot's record, which other queries share and expect without meta.
+			if (bLoadMeta)
+			{
+				// Reset here too, since a closed store returns without touching it and would leave the last match's meta.
+				MetaRecord.StableId = Record.StableId;
+				MetaRecord.Meta.Reset();
+				LoadMetaInto(MetaRecord);
+			}
+			const FRecord& MetaSource = bLoadMeta ? MetaRecord : Record;
+
+			Match.Fields.Reserve(Fields.Num());
+			for (const FQueryField* Field : Fields)
+			{
+				Field->Read(Field->bReadsMeta ? MetaSource : Record, *Field, Match.Fields);
+			}
 		}
 	}
 
-	int32 FQueryService::RegisterObserver(FQueryNodePtr ParsedQuery, const FWidgetFinderWaitRequest& Request, FOnQueryObserverResolved OnResolved)
+	int32 FQueryService::RegisterObserver(
+		FQueryNodePtr ParsedQuery,
+		TArray<const FQueryField*> Fields,
+		const FWidgetFinderWaitRequest& Request,
+		FOnQueryObserverResolved OnResolved)
 	{
-		return bStarted ? Observers->Register(MoveTemp(ParsedQuery), Request, MoveTemp(OnResolved)) : INDEX_NONE;
+		return bStarted ? Observers->Register(MoveTemp(ParsedQuery), MoveTemp(Fields), Request, MoveTemp(OnResolved)) : INDEX_NONE;
 	}
 
 	void FQueryService::UnregisterObserver(int32 ObserverId)
