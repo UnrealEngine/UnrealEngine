@@ -26,8 +26,8 @@ enum class EMetaHumanBodyTrackerMode : uint8
 	Offline
 };
 
-UCLASS()
-class UE_API AMetaHumanBodyDriverActorInterface : public AActor
+UCLASS(MinimalAPI)
+class AMetaHumanBodyDriverActorInterface : public AActor
 {
 	GENERATED_BODY()
 
@@ -93,6 +93,7 @@ public:
 		float BodyHeight = 180.0f;
 		class UMetaHumanPerformance* Performance = nullptr;
 		bool bEnableFootLocking = true;
+		bool bEnableTiltCorrection = true;
 
 		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;
 	};

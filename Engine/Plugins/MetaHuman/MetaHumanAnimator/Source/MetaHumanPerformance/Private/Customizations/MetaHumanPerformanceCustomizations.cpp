@@ -453,7 +453,12 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 
 	TSharedRef<IPropertyHandle> FaceTrackingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bFaceTracking));
 	TSharedRef<IPropertyHandle> BodyTrackingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bBodyTracking));
+	TSharedRef<IPropertyHandle> AutoBodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoBodyHeight));
 	TSharedRef<IPropertyHandle> BodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyHeight));
+	TSharedRef<IPropertyHandle> BodyDetectionConfidenceProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyDetectionConfidence));
+	TSharedRef<IPropertyHandle> BodyTrackingConfidenceProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyTrackingConfidence));
+	TSharedRef<IPropertyHandle> EnableFootLockingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableFootLocking));
+	TSharedRef<IPropertyHandle> EnableTiltCorrectionProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableTiltCorrection));
 
 	InDetailBuilder.HideProperty(FaceTrackingProperty);
 	InDetailBuilder.HideProperty(BodyTrackingProperty);
@@ -583,8 +588,6 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 						.Text(LOCTEXT("BodyTracking", "Body Tracking"))
 					]
 				];
-			TSharedRef<IPropertyHandle> AutoBodyHeightProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoBodyHeight));
-			
 
 			IDetailPropertyRow& AutoBodyHeightRow = BodyTrackingGroup.AddPropertyRow(AutoBodyHeightProperty);
 			IDetailPropertyRow& BodyHeightRow = BodyTrackingGroup.AddPropertyRow(BodyHeightProperty);
@@ -594,14 +597,15 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			BodyTrackingGroup.AddPropertyRow(
 				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableFootLocking)));
 
+			BodyTrackingGroup.AddPropertyRow(
+				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableTiltCorrection)));
+
 			IDetailGroup& BodyAdvancedGroup = BodyTrackingGroup.AddGroup(
 				TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), false);
 
-			BodyAdvancedGroup.AddPropertyRow(
-				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyDetectionConfidence)));
+			BodyAdvancedGroup.AddPropertyRow(BodyDetectionConfidenceProperty);
 
-			BodyAdvancedGroup.AddPropertyRow(
-				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyTrackingConfidence)));
+			BodyAdvancedGroup.AddPropertyRow(BodyTrackingConfidenceProperty);
 
 
 		}
@@ -632,11 +636,6 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 																 *NeutralPoseCalibrationFrameRow,
 																 *NeutralPoseCalibrationAlphaRow,
 																 *NeutralPoseCalibrationCurvesRow);
-
-		IDetailPropertyRow* BodyHeightRow = InDetailBuilder.EditDefaultProperty(BodyHeightProperty);
-		check(BodyHeightRow);
-		BodyHeightRow->EditCondition(false, {});
-		BodyHeightRow->EditConditionHides(true);
 	}
 
 	TSharedRef<IPropertyHandle> ShowSkeletonProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bShowSkeleton));
@@ -665,6 +664,30 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		{
 			return Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) ? EVisibility::Visible : EVisibility::Collapsed;
 		}));
+
+	if (Performance->InputType != EDataInputType::MonoFootage || !IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+	{
+		IDetailPropertyRow* AutoBodyHeightRow = InDetailBuilder.EditDefaultProperty(AutoBodyHeightProperty);
+		IDetailPropertyRow* BodyHeightRow = InDetailBuilder.EditDefaultProperty(BodyHeightProperty);
+		IDetailPropertyRow* BodyDetectionConfidenceRow = InDetailBuilder.EditDefaultProperty(BodyDetectionConfidenceProperty);
+		IDetailPropertyRow* BodyTrackingConfidenceRow = InDetailBuilder.EditDefaultProperty(BodyTrackingConfidenceProperty);
+		IDetailPropertyRow* EnableFootLockingRow = InDetailBuilder.EditDefaultProperty(EnableFootLockingProperty);
+		IDetailPropertyRow* EnableTiltCorrectionRow = InDetailBuilder.EditDefaultProperty(EnableTiltCorrectionProperty);
+
+		check(AutoBodyHeightRow);
+		check(BodyHeightRow);
+		check(BodyDetectionConfidenceRow);
+		check(BodyTrackingConfidenceRow);
+		check(EnableFootLockingRow);
+		check(EnableTiltCorrectionRow);
+
+		AutoBodyHeightRow->Visibility(EVisibility::Collapsed);
+		BodyHeightRow->Visibility(EVisibility::Collapsed);
+		BodyDetectionConfidenceRow->Visibility(EVisibility::Collapsed);
+		BodyTrackingConfidenceRow->Visibility(EVisibility::Collapsed);
+		EnableFootLockingRow->Visibility(EVisibility::Collapsed);
+		EnableTiltCorrectionRow->Visibility(EVisibility::Collapsed);
+	}
 
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 	{
