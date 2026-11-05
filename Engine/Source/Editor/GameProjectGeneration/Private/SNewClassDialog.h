@@ -82,6 +82,9 @@ public:
 	/** Event called when code is successfully added to the project */
 	SLATE_EVENT( FOnAddedToProject, OnAddedToProject )
 
+	/** Optional event to reject content folders for a blueprint class. Ignored for native classes. */
+	SLATE_EVENT( FOnValidateAddToProjectPath, OnValidatePath )
+
 	/** Whether we should sync the content browser to focus on the newly created asset */
 	SLATE_ARGUMENT(bool, SyncContentBrowserToNewClass)
 
@@ -309,6 +312,9 @@ private:
 
 	/** Event called when code is succesfully added to the project */
 	FOnAddedToProject OnAddedToProject;
+
+	/** Event to reject content folders for a blueprint class */
+	FOnValidateAddToProjectPath OnValidatePath;
 
 	/** Flag set when PathPicker selects a path*/
 	bool IsBlueprintPathSelected = false;

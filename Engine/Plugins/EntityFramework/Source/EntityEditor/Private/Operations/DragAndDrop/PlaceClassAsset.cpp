@@ -3,15 +3,14 @@
 #include "Operations/DragAndDrop/RegisterDropOperations.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "ClassAccess/ClassAccessValidator.h"
 #include "Operations/DragAndDrop/AssetUtilities.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
 #include "Entity.h"
 #include "EntityTypedElementSupport.h"
-#include "IVerseAccessSpecifierProvider.h"
 #include "Operations/DragAndDrop/EntityUtilities.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsOperationInput.h"
 
@@ -42,6 +41,8 @@ static bool Probe(const ICoreProvider& Storage, RowHandle InputRow)
 
 static TOptional<FResult> PlaceClassAsset(ICoreProvider& Storage, RowHandle InputRow, bool bApply, bool bPreview)
 {
+	using namespace UE::EntityEditor;
+
 	FText* OutDescription = Utilities::GetDescriptionPtr(Storage, InputRow);
 	if (!Utilities::IsValidEntityInput(Storage, InputRow, OutDescription))
 	{
@@ -67,17 +68,14 @@ static TOptional<FResult> PlaceClassAsset(ICoreProvider& Storage, RowHandle Inpu
 	}
 
 	// Gate construct access against the scope the new entity actually lands in (e.g. level's level_root or a prefab's root entity)
-	const RowHandle EditingScopeRow = Scope::GetCurrentScope();
-	const RowHandle TargetEntityRow = Storage.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(TargetEntity));
-	const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingScopeRow, TargetEntityRow);
-
-	const FVerseAccessDecision ConstructAccess = UE::EntityEditor::AccessSpecifier::CanConstructClassFromScope(Storage, ScopeVerseRow, EntityClass.Get());
-	if (!ConstructAccess.bAllowed)
+	const FClassAccessValidator ClassValidator = FClassAccessValidator::ForEditingScope(Scope::GetCurrentScope(), TargetEntity)
+		.WithAssetReferenceValidator(FAssetReferenceValidator::ForEntity(TargetEntity));
+	const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> ClassAccess = ClassValidator.GetClassAccess(EntityClass.Get(), EClassAccessVerb::Construct);
+	if (ClassAccess.HasError() || !ClassAccess.GetValue().IsAllowed())
 	{
 		if (OutDescription)
 		{
-			*OutDescription = FText::Format(LOCTEXT("ConstructAccessDenied", "Cannot place '{0}' here: {1}"),
-				EntityClass->GetDisplayNameText(), UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(Storage, ConstructAccess));
+			*OutDescription = FText::Format(LOCTEXT("ConstructAccessDenied", "Cannot place '{0}' here: {1}"), EntityClass->GetDisplayNameText(), ClassValidator.DescribeDenial(ClassAccess));
 		}
 		return {};
 	}

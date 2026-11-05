@@ -16,7 +16,6 @@
 
 class AEntityProxyActor;
 struct FTypedElementSelectionOptions;
-class IAssetReferenceFilter;
 class ULevel;
 class UStaticMesh;
 class UTypedElementSelectionSet;
@@ -268,11 +267,6 @@ namespace UE::SceneGraphEditorUtil
 		UTypedElementSelectionSet& SelectionSet,
 		TConstArrayView<TNotNull<const verse::entity*>> EntitiesIn,
 		const FTypedElementSelectionOptions& SelectionOptions);
-
-	/**
-	 * Creates a IAssetReferenceFilter for the given entity that can be used to determine if the entity should be allowed to reference another entity or component.
-	 */
-	TSharedPtr<IAssetReferenceFilter> MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*> Entity);
 
 	/**
 	 * Returns true if an instance of Class can be created in the editor without supplying values up front. That's the case for

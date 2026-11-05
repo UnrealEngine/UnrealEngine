@@ -2,11 +2,11 @@
 
 #include "VerseAssetPropertyWidget.h"
 
-#include "AccessSpecifier/ClassAccessUtil.h"
 #include "AccessSpecifier/VerseAccessUtil.h"
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h"
 #include "AssetThumbnail.h"
+#include "ClassAccess/ClassAccessValidator.h"
 #include "Columns/TedsPropertyNodeColumns.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -114,9 +114,12 @@ namespace UE::Editor::DataStorage::Private
 	// The Verse access rule for picking a Verse asset row from the editing scope ScopeRow, resolved against ScopeQueryRow.
 	static TFunction<bool(RowHandle)> MakeVerseAssetAccessFilter(ICoreProvider& DataStorage, RowHandle ScopeRow, RowHandle ScopeQueryRow)
 	{
+		using namespace UE::EntityEditor;
+
+		const FClassAccessValidator ClassValidator = FClassAccessValidator::ForEditingScope(ScopeRow, ScopeQueryRow);
 		const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(DataStorage, ScopeRow, ScopeQueryRow);
 
-		return [Storage = &DataStorage, ScopeVerseRow](RowHandle VerseAssetRow)
+		return [Storage = &DataStorage, ScopeVerseRow, ClassValidator](FTedsRowHandle VerseAssetRow) -> bool
 			{
 				// A module-level instance is named rather than constructed, so the access specifier of its definition decides.
 				if (Storage->HasColumns<FTypeInstanceTag>(VerseAssetRow))
@@ -127,7 +130,7 @@ namespace UE::Editor::DataStorage::Private
 
 				const FTypedElementClassTypeInfoColumn* ClassColumn = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(VerseAssetRow);
 				const UClass* Class = ClassColumn ? ClassColumn->TypeInfo.Get() : nullptr;
-				return Class == nullptr || UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*Storage, ScopeVerseRow, Class, EVerseAccessVerb::Construct);
+				return Class == nullptr || CanPickClass(ClassValidator, Class, EClassAccessVerb::Construct);
 			};
 	}
 
@@ -1398,6 +1401,8 @@ namespace UE::Editor::DataStorage::Private
 
 	SVerseAssetPropertyWidget::EParamsState SVerseAssetPropertyWidget::ComputeParamsState(FText& OutAssetName) const
 	{
+		using namespace UE::EntityEditor;
+
 		OutAssetName = FText::GetEmpty();
 		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
 		if (!PropertyHandle || !CanEdit() || !UE::VerseAssetsEditor::ShouldShowVerseAssetParamsInline(PropertyHandle->GetProperty()))
@@ -1433,8 +1438,8 @@ namespace UE::Editor::DataStorage::Private
 			return State;
 		}
 
-		const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*DataStorage, GetScopeRow(), GetScopeQueryRow());
-		if (UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*DataStorage, ScopeVerseRow, EnablingClass, EVerseAccessVerb::Construct))
+		const FClassAccessValidator ClassValidator = FClassAccessValidator::ForEditingScope(GetScopeRow(), GetScopeQueryRow());
+		if (CanPickClass(ClassValidator, EnablingClass, EClassAccessVerb::Construct))
 		{
 			return State;
 		}

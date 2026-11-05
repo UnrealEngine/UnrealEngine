@@ -2,6 +2,7 @@
 
 #include "EntityDragDrop.h"
 
+#include "ClassAccess/ClassAccessValidator.h"
 #include "Components/AssetComponentHelpers.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "DragAndDrop/ClassDragDropOp.h"
@@ -31,18 +32,19 @@ enum class EDropQuery
 
 static bool AssetDataPassesFilter(TNotNull<const ULevel*> Target, const FAssetData& AssetData, FText* OutError)
 {
+	using namespace UE::EntityEditor;
+
 	if (UWorld* World = Target->GetWorld())
 	{
-		if (GEditor)
+		const FAssetData WorldAssetData(World);
+		const FAssetReferenceValidator AssetReferenceValidator = FAssetReferenceValidator::ForAsset(WorldAssetData);
+		const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> Access = AssetReferenceValidator.GetAssetAccess(AssetData);
+		const bool bAllowed = Access.HasValue() && Access.GetValue().IsAllowed();
+		if (OutError != nullptr && !bAllowed)
 		{
-			FAssetReferenceFilterContext AssetReferenceFilterContext;
-			AssetReferenceFilterContext.AddReferencingAsset(FAssetData(World));
-			if (TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext))
-			{
-				return AssetReferenceFilter->PassesFilter(AssetData, OutError);
-			}
+			*OutError = AssetReferenceValidator.DescribeDenial(Access);
 		}
-		return true;
+		return bAllowed;
 	}
 	if (OutError)
 	{
@@ -53,6 +55,8 @@ static bool AssetDataPassesFilter(TNotNull<const ULevel*> Target, const FAssetDa
 
 static bool AssetDataPassesFilter(TNotNull<const verse::entity*> Target, const FAssetData& AssetData, FText* OutError)
 {
+	using namespace UE::EntityEditor;
+
 	if (ULevel* Level = Target->GetLevel())
 	{
 		if (!Level->IsPersistentLevel()) // Target probably belongs to a prefab.
@@ -60,11 +64,14 @@ static bool AssetDataPassesFilter(TNotNull<const verse::entity*> Target, const F
 			return AssetDataPassesFilter(TNotNull<ULevel*>(Level), AssetData, OutError);
 		}
 
-		if (TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(Target))
+		const FAssetReferenceValidator AssetReferenceValidator = FAssetReferenceValidator::ForEntity(Target);
+		const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> Access = AssetReferenceValidator.GetAssetAccess(AssetData);
+		const bool bAllowed = Access.HasValue() && Access.GetValue().IsAllowed();
+		if (OutError != nullptr && !bAllowed)
 		{
-			return AssetReferenceFilter->PassesFilter(AssetData, OutError);
+			*OutError = AssetReferenceValidator.DescribeDenial(Access);
 		}
-		return true;
+		return bAllowed;
 	}
 	if (OutError)
 	{

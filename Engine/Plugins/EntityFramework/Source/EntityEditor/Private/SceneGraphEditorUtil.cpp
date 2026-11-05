@@ -5,6 +5,7 @@
 #include "AccessSpecifier/VerseAccessUtil.h"
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h" // verse::mesh
+#include "ClassAccess/ClassAccessValidator.h"
 #include "Columns/EntityIdentificationColumns.h" // FEntityTag
 #include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
@@ -529,6 +530,66 @@ bool UE::SceneGraphEditorUtil::IsSomeNonEntityOrComponentSelectedInTEDS(const FN
 	return bIsNonEntityNonComponentSelected;
 }
 
+namespace UE::SceneGraphEditorUtil::Private
+{
+	// Rejects destination folders where a prefab couldn't derive from ParentClass, by both the asset reference and the Verse access rules.
+	static FOnValidateAddToProjectPath MakePrefabFolderValidationDelegate(const UClass* ParentClass)
+	{
+		using namespace UE::EntityEditor;
+
+		// The result only depends on the folder, and the dialog validates on every keystroke, so check each folder once. Shared by all copies of the delegate (game thread only).
+		struct FFolderVerdict
+		{
+			bool bPassed = false;
+			FText FailureReason;
+		};
+
+		const TSharedRef<TMap<FString, FFolderVerdict>> VerdictsByFolder = MakeShared<TMap<FString, FFolderVerdict>>();
+		const TWeakObjectPtr<const UClass> WeakParentClass(ParentClass);
+
+		return FOnValidateAddToProjectPath::CreateLambda([VerdictsByFolder, WeakParentClass](const FString& DestinationPath, FText& OutFailureReason) -> bool
+		{
+			const UClass* const ParentClassPtr = WeakParentClass.Get();
+			if (ParentClassPtr == nullptr)
+			{
+				return true;
+			}
+
+			FFolderVerdict* Verdict = VerdictsByFolder->Find(DestinationPath);
+			if (Verdict == nullptr)
+			{
+				TValueOrError<FClassAccessValidator, UE::UnifiedError::FError> ModuleValidator = FClassAccessValidator::ForModule(DestinationPath);
+
+				FFolderVerdict NewVerdict;
+				if (ModuleValidator.HasError())
+				{
+					// e.g. the project hasn't built its Verse code yet
+					NewVerdict.FailureReason = ModuleValidator.GetError().CreateErrorMessage();
+				}
+				else
+				{
+					const FClassAccessValidator Validator = ModuleValidator.StealValue()
+						.WithAssetReferenceValidator(FAssetReferenceValidator::ForNewAsset(DestinationPath, UEntityPrefab::StaticClass()->GetClassPathName()));
+
+					const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> Access = Validator.GetClassAccess(ParentClassPtr, EClassAccessVerb::Inherit);
+					NewVerdict.bPassed = Access.HasValue() && Access.GetValue().IsAllowed();
+					if (!NewVerdict.bPassed)
+					{
+						NewVerdict.FailureReason = FText::Format(LOCTEXT("PrefabParentRefused", "A prefab of '{0}' can't be created here: {1}"),
+							UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(ParentClassPtr), Validator.DescribeDenial(Access));
+					}
+				}
+				Verdict = &VerdictsByFolder->Add(DestinationPath, MoveTemp(NewVerdict));
+			}
+
+			if (!Verdict->bPassed)
+			{
+				OutFailureReason = Verdict->FailureReason;
+			}
+			return Verdict->bPassed;
+		});
+	}
+}
 
 void UE::SceneGraphEditorUtil::CreatePrefabFromEntity_UIAction(TNotNull<verse::entity*> Entity, const FString* InitialPath)
 {
@@ -618,16 +679,19 @@ void UE::SceneGraphEditorUtil::CreatePrefabFromEntities_UIAction(TArrayView<cons
 		InitialPathToUse = TEXT("/Game");
 	}
 
+	// Multiple entities would be grouped under a plain entity when creating prefab, so prefab ParentClass should be entity
+	// For single entity inherit prefab class from entity's Class
+	const UClass* const PrefabParentClass = Entities.Num() > 1 ? verse::entity::StaticClass() : Entities[0]->GetClass();
+
 	FAddToProjectConfig DialogSettings;
 	DialogSettings
-		// Multiple entities would be grouped under a plain entity when creating prefab, so prefab ParentClass should be entity
-		// For single entity inherit prefab class from entity's Class
-		.ParentClass(Entities.Num() > 1 ? verse::entity::StaticClass() : Entities[0]->GetClass())
+		.ParentClass(PrefabParentClass)
 		.InitialPath(InitialPathToUse)
 		.Modal()
 		.WindowTitle(LOCTEXT("CreateNewPrefab", "Create New Prefab"))
 		.ParentWindow(FGlobalTabmanager::Get()->GetRootWindow())
 		.OnAddedToProject(FOnAddedToProject::CreateLambda(OnPrefabAdded))
+		.OnValidatePath(UE::SceneGraphEditorUtil::Private::MakePrefabFolderValidationDelegate(PrefabParentClass))
 		.DefaultClassPrefix(DefaultClassPrefix)
 		.DefaultClassName(DefaultClassName)
 		.SyncContentBrowserToNewClass(false); // We don't want to open the CB to navigate to the new prefab
@@ -696,6 +760,7 @@ void UE::SceneGraphEditorUtil::CreatePrefabSubclass(const UBlueprint* Prefab, co
 		.WindowTitle(LOCTEXT("CreateNewPrefab", "Create New Prefab"))
 		.ParentWindow(FGlobalTabmanager::Get()->GetRootWindow())
 		.OnAddedToProject(FOnAddedToProject::CreateLambda(OnPrefabAdded))
+		.OnValidatePath(UE::SceneGraphEditorUtil::Private::MakePrefabFolderValidationDelegate(PrefabDefaultEntity->GetClass()))
 		.DefaultClassPrefix(DefaultClassPrefix)
 		.DefaultClassName(DefaultClassName)
 		.SyncContentBrowserToNewClass(false); // We don't want to open the CB to navigate to the new prefab
@@ -978,31 +1043,6 @@ void UE::SceneGraphEditorUtil::DeselectIncludingChildren(
 	const FTypedElementSelectionOptions& SelectionOptions)
 {
 	UE::SceneGraphEditorUtilLocals::DeselectIncludingChildren(SelectionSet, EntitiesIn, SelectionOptions);
-}
-
-TSharedPtr<IAssetReferenceFilter> UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*> Entity)
-{
-	if (GEditor)
-	{
-		FAssetReferenceFilterContext AssetReferenceFilterContext;
-		if (ULevel* Level = Entity->GetLevel())
-		{
-			if (!Level->IsPersistentLevel()) // Entity probably belongs to a prefab.
-			{
-				if (UWorld* World = Level->GetWorld())
-				{
-					AssetReferenceFilterContext.AddReferencingAsset(FAssetData(World));
-				}
-			}
-		}
-		if (AssetReferenceFilterContext.GetReferencingAssets().IsEmpty())
-		{
-			AssetReferenceFilterContext.AddReferencingAsset(FAssetData(Entity));
-		}
-		return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
-	}
-
-	return {};
 }
 
 namespace UE::SceneGraphEditorUtilLocals

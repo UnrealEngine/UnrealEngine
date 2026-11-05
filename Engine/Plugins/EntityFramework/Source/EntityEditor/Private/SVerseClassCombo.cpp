@@ -3,6 +3,7 @@
 #include "SVerseClassCombo.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "ClassAccess/ClassAccessValidator.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "DataStorage/Features.h"
@@ -32,63 +33,11 @@
 
 #define LOCTEXT_NAMESPACE "VerseClassCombo"
 
-/** How an entry should appear in the class list */
-enum class EVerseClassEntryVisibility : uint8
-{
-	/** Shown and selectable */
-	Visible,
-	/** Shown greyed out and not selectable, with an optional tooltip saying why */
-	VisibleDisabled,
-	/** Dropped from the list, though an entry disabled with a reason is still listed while searching */
-	Hidden
-};
-
 namespace VerseClassCombo
 {
 static bool bFilterClasses = false;
 static FAutoConsoleVariableRef CVarFilterClasses(TEXT("Verse.FilterClasses"), bFilterClasses, TEXT("True to apply the global class filters to Verse classes, or false to show all Verse classes."));
 
-// How a class should appear based on Verse access of the editing scope. Lives outside class filters so every picker gates the same way,
-// whichever filter it was given. Pass bRequireConstructAccess=false when selecting the class only opens another list (e.g. subclasses)
-static EVerseClassEntryVisibility GetVerseScopeVisibility(const UClass* InClass, bool bRequireConstructAccess, FText* OutOptionalFailureReason)
-{
-	using namespace UE::Editor::DataStorage;
-
-	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (Storage == nullptr)
-	{
-		return EVerseClassEntryVisibility::Visible;
-	}
-
-	const RowHandle CurrentScope = Scope::GetCurrentScope();
-	const RowHandle ScopeVersePathRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, CurrentScope, InvalidRowHandle);
-	if (ScopeVersePathRow == InvalidRowHandle)
-	{
-		return EVerseClassEntryVisibility::Visible;
-	}
-
-	// Read access decides whether the class is listed at all
-	if (!UE::EntityEditor::AccessSpecifier::CanReadClassFromScope(*Storage, ScopeVersePathRow, InClass).bAllowed)
-	{
-		return EVerseClassEntryVisibility::Hidden;
-	}
-
-	// Readable but not constructible, so keep it listed and say why it's disabled
-	if (bRequireConstructAccess)
-	{
-		const FVerseAccessDecision ConstructAccess = UE::EntityEditor::AccessSpecifier::CanConstructClassFromScope(*Storage, ScopeVersePathRow, InClass);
-		if (!ConstructAccess.bAllowed)
-		{
-			if (OutOptionalFailureReason != nullptr)
-			{
-				*OutOptionalFailureReason = UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(*Storage, ConstructAccess);
-			}
-			return EVerseClassEntryVisibility::VisibleDisabled;
-		}
-	}
-
-	return EVerseClassEntryVisibility::Visible;
-}
 }
 
 UClass* GetAuthoritativeBlueprintClass(UBlueprint const* const Blueprint);
@@ -413,6 +362,8 @@ void SVerseClassPicker::GenerateFilteredVerseClassList()
 
 void SVerseClassPicker::GenerateFilteredVerseClassList(const FString& InSearchText)
 {
+	using namespace UE::EntityEditor;
+
 	using namespace UE::Editor::DataStorage;
 
 	// Entries are gated on the scope this picker was created in, not on wherever its menu happens to be built
@@ -465,8 +416,14 @@ void SVerseClassPicker::GenerateFilteredVerseClassList(const FString& InSearchTe
 	}
 
 	// Remove entries for classes that don't pass the user specified class allow-list or the Verse access of the scope being edited.
-	// The user filter is optional, the Verse check always runs, and the more restrictive of the two wins.
+	// The user filter is optional, the Verse check runs whenever there is an editing scope, and the more restrictive of the two wins.
 	TSharedPtr<IClassViewerFilterWithReason> ClassFilter = UserSpecifiedClassFilter.Get();
+	TOptional<FClassAccessValidator> ScopeValidator;
+	const FTedsRowHandle CurrentScope = UE::Editor::DataStorage::Scope::GetCurrentScope();
+	if (CurrentScope != FTedsRowHandle{})
+	{
+		ScopeValidator.Emplace(FClassAccessValidator::ForEditingScope(CurrentScope));
+	}
 	for (FVerseClassComboEntryWrapperPtr& CurrentEntry : FilteredVerseClassList)
 	{
 		if (!CurrentEntry->WrappedEntry->IsClass() || !CurrentEntry->WrappedEntry->IsIncludedInFilter())
@@ -476,41 +433,41 @@ void SVerseClassPicker::GenerateFilteredVerseClassList(const FString& InSearchTe
 
 		const UClass* CurrentClass = CurrentEntry->WrappedEntry->GetVerseClass();
 
-		EVerseClassEntryVisibility Visibility = EVerseClassEntryVisibility::Visible;
+		EClassAccess EntryAccess = EClassAccess::Allowed;
 		if (ClassFilter.IsValid())
 		{
 			// A missing class is treated as hidden
 			const bool bAllowedByFilter = CurrentClass != nullptr
 				&& ClassFilter->IsClassAllowedWithReason(ClassViewerOptions, CurrentClass, ClassFilterFuncs, &CurrentEntry->DisabledReason);
-			Visibility = bAllowedByFilter ? EVerseClassEntryVisibility::Visible : EVerseClassEntryVisibility::Hidden;
+			EntryAccess = bAllowedByFilter ? EClassAccess::Allowed : EClassAccess::Hidden;
 		}
 
 		// An entry for a class still on disk has no Verse path to check, so its access is checked when it's picked
-		if (CurrentClass != nullptr)
+		if (CurrentClass != nullptr && ScopeValidator.IsSet())
 		{
 			// Picking a parent entry opens the subclass picker, which gates each subclass itself, so only read access matters here
 			const bool bOpensSubclassPicker = ShouldSelectSubclassesPredicate.IsBound() && ShouldSelectSubclassesPredicate.Execute(CurrentClass);
 
-			// Don't overwrite a reason the filter already gave
-			FText* DisabledReason = (Visibility == EVerseClassEntryVisibility::Visible) ? &CurrentEntry->DisabledReason : nullptr;
-
-			const EVerseClassEntryVisibility VerseVisibility = VerseClassCombo::GetVerseScopeVisibility(CurrentClass, /*bRequireConstructAccess=*/ !bOpensSubclassPicker, DisabledReason);
-			if (VerseVisibility == EVerseClassEntryVisibility::Hidden)
+			const EClassAccessVerb Verb = bOpensSubclassPicker ? EClassAccessVerb::Read : EClassAccessVerb::Construct;
+			const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> ScopeAccess = ScopeValidator->GetClassAccess(CurrentClass, Verb);
+			if (ScopeAccess.HasError() || ScopeAccess.GetValue().Access == EClassAccess::Hidden)
 			{
 				// Drop the filter's reason too, since a reason is what keeps a hidden entry listed while searching
-				Visibility = EVerseClassEntryVisibility::Hidden;
+				EntryAccess = EClassAccess::Hidden;
 				CurrentEntry->DisabledReason = FText::GetEmpty();
 			}
-			else if (VerseVisibility == EVerseClassEntryVisibility::VisibleDisabled && Visibility == EVerseClassEntryVisibility::Visible)
+			// Only when the filter allowed it, so a reason the filter gave isn't overwritten
+			else if (ScopeAccess.GetValue().Access == EClassAccess::Disabled && EntryAccess == EClassAccess::Allowed)
 			{
-				Visibility = EVerseClassEntryVisibility::VisibleDisabled;
+				EntryAccess = EClassAccess::Disabled;
+				CurrentEntry->DisabledReason = ScopeValidator->DescribeDenial(ScopeAccess);
 			}
 		}
 
-		if (Visibility != EVerseClassEntryVisibility::Visible)
+		if (EntryAccess != EClassAccess::Allowed)
 		{
 			CurrentEntry->bIsEnabled = false;
-			CurrentEntry->bKeepVisibleWhenDisabled = (Visibility == EVerseClassEntryVisibility::VisibleDisabled);
+			CurrentEntry->bKeepVisibleWhenDisabled = (EntryAccess == EClassAccess::Disabled);
 		}
 	}
 
@@ -716,6 +673,8 @@ UClass* GetAuthoritativeBlueprintClass(UBlueprint const* const Blueprint)
 
 void SVerseClassPicker::OnAddVerseClassSelectionChanged(FVerseClassComboEntryWrapperPtr InItem, ESelectInfo::Type SelectInfo)
 {
+	using namespace UE::EntityEditor;
+
 	if (!InItem || !InItem->bIsEnabled)
 	{
 		return;
@@ -738,9 +697,15 @@ void SVerseClassPicker::OnAddVerseClassSelectionChanged(FVerseClassComboEntryWra
 			if (SelectedClass != nullptr && WrappedEntry->GetVerseClassCreateAction() == EVerseClassCreateAction::SpawnExistingClass)
 			{
 				Scope::FPushScopeGuard ScopeGuard(GetWidgetScopeRow(*this), Scope::EPushScope::OnlyIfValid);
-				if (VerseClassCombo::GetVerseScopeVisibility(SelectedClass, /*bRequireConstructAccess=*/ true, nullptr) != EVerseClassEntryVisibility::Visible)
+				const FTedsRowHandle CurrentScope = Scope::GetCurrentScope();
+				if (CurrentScope != FTedsRowHandle{})
 				{
-					return;
+					const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> ConstructAccess = FClassAccessValidator::ForEditingScope(CurrentScope)
+						.GetClassAccess(SelectedClass, EClassAccessVerb::Construct);
+					if (ConstructAccess.HasError() || !ConstructAccess.GetValue().IsAllowed())
+					{
+						return;
+					}
 				}
 			}
 

@@ -2,8 +2,8 @@
 
 #include "EntityOwnedComponentClassFilter.h"
 
+#include "ClassAccess/ClassAccessValidator.h"
 #include "Component.h"
-#include "Editor/AssetReferenceFilter.h"
 #include "Entity.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
@@ -12,16 +12,19 @@
 
 #define LOCTEXT_NAMESPACE "EntityOwnedComponentClassFilter"
 
-FEntityOwnedComponentClassFilter::FEntityOwnedComponentClassFilter(const verse::entity* InEntity) : Entity(InEntity)
+FEntityOwnedComponentClassFilter::FEntityOwnedComponentClassFilter(const verse::entity* InEntity, FTedsRowHandle InEditingScopeRow) : Entity(InEntity)
 {
+	using namespace UE::EntityEditor;
+
 	if (Entity)
 	{
-		AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*>(Entity.Get()));
+		AccessValidator = MakeShared<FClassAccessValidator>(FClassAccessValidator::ForEditingScope(InEditingScopeRow, Entity.Get())
+			.WithAssetReferenceValidator(FAssetReferenceValidator::ForEntity(Entity.Get())));
 	}
 }
 
-FEntityOwnedComponentClassFilter::FEntityOwnedComponentClassFilter(const verse::component* InComponentToReplace)
-	: FEntityOwnedComponentClassFilter(InComponentToReplace != nullptr ? static_cast<verse::entity*>(InComponentToReplace->Entity.Get()) : nullptr)
+FEntityOwnedComponentClassFilter::FEntityOwnedComponentClassFilter(const verse::component* InComponentToReplace, FTedsRowHandle InEditingScopeRow)
+	: FEntityOwnedComponentClassFilter(InComponentToReplace != nullptr ? static_cast<verse::entity*>(InComponentToReplace->Entity.Get()) : nullptr, InEditingScopeRow)
 {
 	ComponentToReplace = InComponentToReplace;
 }
@@ -46,6 +49,8 @@ bool FEntityOwnedComponentClassFilter::IsClassAllowed(const FClassViewerInitiali
 
 bool FEntityOwnedComponentClassFilter::IsClassAllowedWithReason(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs, FText* OutOptionalFailureReason)
 {
+	using namespace UE::EntityEditor;
+
 	if (OutOptionalFailureReason != nullptr)
 	{
 		*OutOptionalFailureReason = FText::GetEmpty();
@@ -83,11 +88,6 @@ bool FEntityOwnedComponentClassFilter::IsClassAllowedWithReason(const FClassView
 		return false;
 	}
 
-	if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(FAssetData(InClass), OutOptionalFailureReason))
-	{
-		return false;
-	}
-
 	if (FAssetComponentHelpers::IsAssetComponentChildClass(ComponentClass))
 	{
 		UClass* ComponentBaseClass = FAssetComponentHelpers::GetAssetComponentBaseClass(ComponentClass);
@@ -105,6 +105,20 @@ bool FEntityOwnedComponentClassFilter::IsClassAllowedWithReason(const FClassView
 		if (Entity->GetComponentByType(ComponentClass) != nullptr)
 		{
 			FormatFailureReason(LOCTEXT("ComponentExists", "Entity already has a {ComponentName} of type {ClassName}."));
+			return false;
+		}
+	}
+
+	// Last, so a component the entity already has is reported as that before an access failure.
+	if (AccessValidator.IsValid())
+	{
+		const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> Access = AccessValidator->GetClassAccess(InClass, EClassAccessVerb::Construct);
+		if (Access.HasError() || !Access.GetValue().IsAllowed())
+		{
+			if (OutOptionalFailureReason != nullptr)
+			{
+				*OutOptionalFailureReason = AccessValidator->DescribeDenial(Access);
+			}
 			return false;
 		}
 	}

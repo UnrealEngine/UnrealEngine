@@ -4,8 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "ClassViewerFilterWithReason.h"
+#include "DataStorage/Handles.h"
 
-class IAssetReferenceFilter;
+namespace UE::EntityEditor
+{
+	class FClassAccessValidator;
+}
 
 namespace verse
 {
@@ -23,16 +27,16 @@ public:
 	/**
 	 * The constructor which sets the initial pointer to the entity that will be filtered.
 	 * This filter will remove any class which is already a member of the Components array
-	 * for this Entity	
+	 * for this Entity. It also removes classes the entity can't reference or construct from InEditingScopeRow.
 	 */
-	explicit FEntityOwnedComponentClassFilter(const verse::entity* InEntity);
+	explicit FEntityOwnedComponentClassFilter(const verse::entity* InEntity, FTedsRowHandle InEditingScopeRow);
 	/**
 	 * The constructor which sets the initial pointer to the entity that will be filtered.
 	 * This filter will remove any class which is already a member of the Components array
 	 * for this Entity, unless the class is an asset component for a different asset than
-	 * ComponentToReplace
+	 * ComponentToReplace. It also removes classes the entity can't reference or construct from InEditingScopeRow.
 	 */
-	explicit FEntityOwnedComponentClassFilter(const verse::component* InComponentToReplace);
+	explicit FEntityOwnedComponentClassFilter(const verse::component* InComponentToReplace, FTedsRowHandle InEditingScopeRow);
 
 	~FEntityOwnedComponentClassFilter();
 
@@ -81,6 +85,6 @@ private:
 	*/
 	TObjectPtr<const verse::entity> Entity;
 	TObjectPtr<const verse::component> ComponentToReplace;
-	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter;
+	TSharedPtr<const UE::EntityEditor::FClassAccessValidator> AccessValidator;
 };
 

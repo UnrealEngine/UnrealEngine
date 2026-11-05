@@ -111,6 +111,7 @@ TSharedRef<SWidget> FSkeletalAnimationCustomization::MakeSkeletalAnimationPicker
 			.Label(LOCTEXT("SkelContext", "Skeletal Animations"))
 			[
 				SNew(UE::Editor::DataStorage::Picker::SVerseTypeListContextView)
+					.ScopeRow(UE::Editor::DataStorage::Scope::GetCurrentScope())
 					.Query(Queries::Select().Where().All<FVerseTypeInfoTag>().Compile())
 					.BaseType(verse::skeletal_animation::StaticClass())
 					.ShowBaseType(false) // We don't want verse::skeletal_animation to show up in the picker

@@ -19,6 +19,15 @@ struct FSlateBrush;
  */
 DECLARE_DELEGATE_ThreeParams( FOnAddedToProject, const FString& /*ClassName*/, const FString& /*ClassPath*/, const FString& /*ModuleName*/);
 
+/**
+ * Decides if a content folder is allowed for the new blueprint class. Return false and fill OutFailureReason to reject it. Only used for blueprint classes
+ * (content assets); native classes pick a module source folder instead, so it is ignored for them.
+ *
+ * @param DestinationPath	The package path the new class would be created in, such as /Game/Prefabs
+ * @param OutFailureReason	Why the path was rejected, shown to the user
+ */
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnValidateAddToProjectPath, const FString& /*DestinationPath*/, FText& /*OutFailureReason*/);
+
 class IClassViewerFilter;
 
 /** Information used when creating a new class via AddCodeToProject */
@@ -172,6 +181,12 @@ public:
 
 	/** Callback for when the object is successfully added to the project */
 	FAddToProjectConfig& OnAddedToProject(const FOnAddedToProject& InDelegate)		{ _OnAddedToProject = InDelegate; return *this; }
+	/** Optional callback to reject content folders for a blueprint class. Ignored for native classes. */
+	FAddToProjectConfig& OnValidatePath(const FOnValidateAddToProjectPath& InDelegate)
+	{
+		_OnValidatePath = InDelegate;
+		return *this;
+	}
 
 	/** Set the add to project dialog to show component types on the initial 'featured' classes list */
 	FAddToProjectConfig& FeatureAllNativeClasses()									{ _FeaturedClasses = FFeaturedClasses::AllNativeClasses(); return *this; }
@@ -207,6 +222,9 @@ public:
 
 	/** Delegate to invoke when the (blueprint) class has been added to the project */
 	FOnAddedToProject _OnAddedToProject;
+
+	/** Delegate to reject content folders for the (blueprint) class */
+	FOnValidateAddToProjectPath _OnValidatePath;
 
 	/** Whether the content browser will be synced to view the newly created class */
 	bool _SyncContentBrowserToNewClass = true;

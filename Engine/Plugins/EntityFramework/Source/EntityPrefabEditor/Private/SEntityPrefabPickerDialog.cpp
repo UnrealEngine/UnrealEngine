@@ -3,20 +3,13 @@
 #include "SEntityPrefabPickerDialog.h"
 
 #include "SVerseClassCombo.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "Containers/VersePath.h"
-#include "DataStorage/Features.h"
-#include "DataStorage/MapKey.h"
+#include "ClassAccess/ClassAccessValidator.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
-#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Entity.h"
 #include "EntityPrefab.h"
 #include "EntityTypeRegistry.h"
-#include "IVerseAccessSpecifierProvider.h"
-#include "Misc/PackageName.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
+#include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "Styling/AppStyle.h"
@@ -66,6 +59,35 @@ struct FEntityPrefabTreeItem
 };
 
 
+
+namespace UE::EntityPrefabEditor::Private
+{
+	// Whether a prefab in DestinationPath can derive from Class, telling the user why not. An entry still on disk when the list was built was
+	// only checked by the asset reference rules, so the loaded class is checked again here.
+	static bool CanCreatePrefabOf(const FString& DestinationPath, const UClass* Class)
+	{
+		using namespace UE::EntityEditor;
+
+		TValueOrError<FClassAccessValidator, UE::UnifiedError::FError> ModuleValidator = FClassAccessValidator::ForModule(DestinationPath);
+		if (ModuleValidator.HasError())
+		{
+			UE::SceneGraphEditorUIUtil::ShowFailureNotification(ModuleValidator.GetError().CreateErrorMessage());
+			return false;
+		}
+
+		const FClassAccessValidator Validator = ModuleValidator.StealValue()
+			.WithAssetReferenceValidator(FAssetReferenceValidator::ForNewAsset(DestinationPath, UEntityPrefab::StaticClass()->GetClassPathName()));
+		const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> Access = Validator.GetClassAccess(Class, EClassAccessVerb::Inherit);
+		if (Access.HasValue() && Access.GetValue().IsAllowed())
+		{
+			return true;
+		}
+
+		UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("PrefabParentRefused", "A prefab of '{0}' can't be created here: {1}"),
+			UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(Class), Validator.DescribeDenial(Access)));
+		return false;
+	}
+}
 
 void SEntityPrefabPickerDialog::Construct(const FArguments& InArgs)
 {
@@ -236,6 +258,8 @@ void SEntityPrefabPickerDialog::Construct(const FArguments& InArgs)
 
 void SEntityPrefabPickerDialog::RebuildClassTree()
 {
+	using namespace UE::EntityEditor;
+
 	EntityCategory = FEntityPrefabTreeItem::MakeCategory(TEXT("Entity"));
 	PrefabCategory = FEntityPrefabTreeItem::MakeCategory(TEXT("Prefab"));
 
@@ -243,34 +267,15 @@ void SEntityPrefabPickerDialog::RebuildClassTree()
 	FEntityTypeRegistry& Registry = FEntityTypeRegistry::Get();
 	Registry.SubscribeToVerseClassList(VerseClassList);
 
-	if (VerseClassList)
+	// Nothing is listed for a folder that can't be checked, e.g. one whose project hasn't built its Verse code.
+	TValueOrError<FClassAccessValidator, UE::UnifiedError::FError> ModuleValidator = FClassAccessValidator::ForModule(DestinationPath);
+	if (VerseClassList && ModuleValidator.HasValue())
 	{
 		FEntityEditorModule& EntityEditorModule = FModuleManager::GetModuleChecked<FEntityEditorModule>("EntityEditor");
 		const bool bShouldFilterEpicInternalConstructorClasses = EntityEditorModule.ShouldFilterEpicInternalConstructorClasses();
 
-		// The new prefab doesn't exist yet - build a local placeholder FAssetData to perform asset reference checks.
-		FAssetReferenceFilterContext AssetReferenceFilterContext;
-		UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
-		UE::Editor::DataStorage::RowHandle DestinationScopeVersePathRow = UE::Editor::DataStorage::InvalidRowHandle;
-		if (!DestinationPath.IsEmpty())
-		{
-			const FName PlaceholderAssetName(TEXT("NewPrefab"));
-			const FName PlaceholderPackageName(*(DestinationPath / PlaceholderAssetName.ToString()));
-			const FAssetData PlaceholderAssetData(PlaceholderPackageName, FName(*DestinationPath), PlaceholderAssetName, UEntityPrefab::StaticClass()->GetClassPathName());
-			AssetReferenceFilterContext.AddReferencingAsset(PlaceholderAssetData);
-
-			// Resolve the destination folder's own Verse module to validate verse construct access
-			if (Storage != nullptr)
-			{
-				const UE::Core::FVersePath DestinationModuleVersePath = FPackageName::LongPackagePathToVersePath(DestinationPath);
-				if (DestinationModuleVersePath.IsValid())
-				{
-					DestinationScopeVersePathRow = Storage->LookupMappedRow(UE::Editor::DataStorage::VersePathMappingDomain,
-						UE::Editor::DataStorage::FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(DestinationModuleVersePath.ToString())));
-				}
-			}
-		}
-		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
+		const FClassAccessValidator SubclassValidator = ModuleValidator.StealValue()
+			.WithAssetReferenceValidator(FAssetReferenceValidator::ForNewAsset(DestinationPath, UEntityPrefab::StaticClass()->GetClassPathName()));
 
 		for (const FVerseClassComboEntryPtr& Entry : *VerseClassList)
 		{
@@ -297,42 +302,13 @@ void SEntityPrefabPickerDialog::RebuildClassTree()
 				}
 			}
 
-			// Apply module/project access filtering to hide entities generated from private assets.
-			if (Entry->IsIncludedInFilter() && AssetReferenceFilter.IsValid())
+			// Hide classes the destination can't reference (private assets), or can't inherit from per the Verse access rules (e.g. <final>), since a prefab subclasses the class it is created from
+			const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> EntryAccess = EntryClass != nullptr
+				? SubclassValidator.GetClassAccess(EntryClass, EClassAccessVerb::Inherit)
+				: SubclassValidator.GetUnloadedClassAccess(Entry->GetVerseClassPath());
+			if (EntryAccess.HasError() || !EntryAccess.GetValue().IsAllowed())
 			{
-				if (EntryClass)
-				{
-					if (!AssetReferenceFilter->PassesFilter(FAssetData(EntryClass)))
-					{
-						continue;
-					}
-				}
-				else
-				{
-					const FAssetData UnloadedAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(Entry->GetVerseClassPath());
-					if (!UnloadedAssetData.IsValid() || !AssetReferenceFilter->PassesFilter(UnloadedAssetData))
-					{
-						continue;
-					}
-				}
-			}
-
-			// Hide classes the destination can't construct per their Verse access specifiers, and classes it can't inherit from, such as <final>
-			// ones, since a prefab subclasses the class it is created from
-			if (EntryClass && Storage != nullptr)
-			{
-				using namespace UE::EntityEditor::AccessSpecifier;
-
-				if (DestinationScopeVersePathRow != UE::Editor::DataStorage::InvalidRowHandle
-					&& !CanConstructClassFromScope(*Storage, DestinationScopeVersePathRow, EntryClass).bAllowed)
-				{
-					continue;
-				}
-
-				if (!CanInheritClassFromScope(*Storage, DestinationScopeVersePathRow, EntryClass).bAllowed)
-				{
-					continue;
-				}
+				continue;
 			}
 
 			bool bIsPrefab = false;
@@ -479,6 +455,11 @@ void SEntityPrefabPickerDialog::OnTreeDoubleClick(FEntityPrefabTreeItemPtr Item)
 	{
 		SelectedEntry = Item->ClassEntry;
 		ChosenClass = SelectedEntry->LoadVerseClass();
+		if (!UE::EntityPrefabEditor::Private::CanCreatePrefabOf(DestinationPath, ChosenClass))
+		{
+			ChosenClass = nullptr;
+			return;
+		}
 		bPressedOk = true;
 
 		if (const TSharedPtr<SWindow> Window = WeakParentWindow.Pin())
@@ -518,6 +499,11 @@ FReply SEntityPrefabPickerDialog::OnConfirmClicked()
 	if (SelectedEntry.IsValid())
 	{
 		ChosenClass = SelectedEntry->LoadVerseClass();
+		if (!UE::EntityPrefabEditor::Private::CanCreatePrefabOf(DestinationPath, ChosenClass))
+		{
+			ChosenClass = nullptr;
+			return FReply::Handled();
+		}
 	}
 	bPressedOk = true;
 

@@ -278,6 +278,7 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 	}
 
 	OnAddedToProject = InArgs._OnAddedToProject;
+	OnValidatePath = InArgs._OnValidatePath;
 
 	ChildSlot
 	[
@@ -1469,6 +1470,11 @@ void SNewClassDialog::UpdateInputValidity()
 				bLastInputValidityCheckSuccessful = false;
 				LastInputValidityErrorText = FText::Format(LOCTEXT("AssetAlreadyExists", "An asset called {0} already exists in {1}."), FText::AsCultureInvariant(NewClassName), FText::AsCultureInvariant(IAssetTools::Get().GetUserFacingLongPackagePath(NewClassPath)));
 			}
+		}
+
+		if (bLastInputValidityCheckSuccessful && OnValidatePath.IsBound())
+		{
+			bLastInputValidityCheckSuccessful = OnValidatePath.Execute(NewClassPath, LastInputValidityErrorText);
 		}
 	}
 	else

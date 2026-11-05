@@ -2,6 +2,7 @@
 
 #include "EntitySubobjectEditorAdapters.h"
 
+#include "ClassAccess/ClassAccessValidator.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Component.h"
@@ -217,6 +218,8 @@ bool FEntitySubobjectDataSubsystemAdapter::CanIntercept_GatherSubobjectData(cons
 
 void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context, TArray<FSubobjectDataHandle>& OutHandles, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const
 {
+	using namespace UE::EntityEditor;
+
 	using namespace EntitySubobjectEditorAdapterLocals;
 	using namespace UE::Editor::DataStorage;
 
@@ -522,8 +525,9 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 
 				// Resolve against one of the owning entity rows so a prefab being edited in place resolves to its own scope, not the level's
 				const RowHandle QueryRow = Pair.Value.IsEmpty() ? InvalidRowHandle : *Pair.Value.CreateConstIterator();
-				const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, Scope::GetCurrentScope(), QueryRow);
-				if (!UE::EntityEditor::AccessSpecifier::CanReadClassFromScope(*CoreProvider, ScopeVerseRow, Pair.Key).bAllowed)
+				const FClassAccessValidator Validator = FClassAccessValidator::ForEditingScope(Scope::GetCurrentScope(), QueryRow);
+				const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> ReadAccess = Validator.GetClassAccess(Pair.Key, EClassAccessVerb::Read);
+				if (ReadAccess.HasError() || !ReadAccess.GetValue().IsAllowed())
 				{
 					continue;
 				}

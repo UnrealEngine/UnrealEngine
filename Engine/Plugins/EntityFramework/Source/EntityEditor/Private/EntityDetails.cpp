@@ -3,6 +3,7 @@
 #include "EntityDetails.h"
 
 #include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
+#include "ClassAccess/ClassAccessValidator.h"
 #include "ClassViewerModule.h"
 #include "ContentBrowserModule.h"
 #include "DataStorage/Features.h"
@@ -236,35 +237,45 @@ namespace EntityDetailsLocals
 		return {};
 	}
 
-	// Returns false if the editing scope of any of the entities can't construct the class, reporting why through OutOptionalFailureReason.
-	bool CanConstructClassInEntityScopes(TConstArrayView<verse::entity*> InEntities, const UE::Editor::DataStorage::RowHandle InEditingScopeRow, const UClass* InClass, FText* OutOptionalFailureReason = nullptr)
+	// Returns false if the entity's editing scope can't construct the class, reporting why through OutOptionalFailureReason.
+	bool CanConstructClassInEntityScope(const verse::entity* InEntity, const FTedsRowHandle InEditingScopeRow, const UClass* InClass, FText* OutOptionalFailureReason = nullptr)
 	{
-		using namespace UE::Editor::DataStorage;
+		using namespace UE::EntityEditor;
 
-		ICoreProvider* const Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-		if (Storage == nullptr)
+		const FClassAccessValidator Validator = FClassAccessValidator::ForEditingScope(InEditingScopeRow, InEntity)
+			.WithAssetReferenceValidator(FAssetReferenceValidator::ForEntity(InEntity));
+		const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> Access = Validator.GetClassAccess(InClass, EClassAccessVerb::Construct);
+		const bool bAllowed = Access.HasValue() && Access.GetValue().IsAllowed();
+		if (!bAllowed && OutOptionalFailureReason != nullptr)
 		{
-			return true;
+			*OutOptionalFailureReason = Validator.DescribeDenial(Access);
 		}
+		return bAllowed;
+	}
 
-		for (const verse::entity* Entity : InEntities)
+	// Keeps the entities whose editing scope can construct the class. When none can, OutOptionalFailureReason is the first entity's reason.
+	TArray<verse::entity*> FilterEntitiesThatCanConstructClass(TConstArrayView<verse::entity*> InEntities, const FTedsRowHandle InEditingScopeRow, const UClass* InClass, FText* OutOptionalFailureReason = nullptr)
+	{
+		TArray<verse::entity*> Constructible;
+		FText FirstFailureReason;
+		for (verse::entity* Entity : InEntities)
 		{
-			const RowHandle EntityRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Entity));
-			const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InEditingScopeRow, EntityRow);
-
-			const FVerseAccessDecision ConstructAccess = UE::EntityEditor::AccessSpecifier::CanConstructClassFromScope(*Storage, ScopeVerseRow, InClass);
-			if (!ConstructAccess.bAllowed)
+			FText FailureReason;
+			if (CanConstructClassInEntityScope(Entity, InEditingScopeRow, InClass, &FailureReason))
 			{
-				if (OutOptionalFailureReason != nullptr)
-				{
-					*OutOptionalFailureReason = UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(*Storage, ConstructAccess);
-				}
-
-				return false;
+				Constructible.Add(Entity);
+			}
+			else if (FirstFailureReason.IsEmpty())
+			{
+				FirstFailureReason = FailureReason;
 			}
 		}
 
-		return true;
+		if (Constructible.IsEmpty() && OutOptionalFailureReason != nullptr)
+		{
+			*OutOptionalFailureReason = FirstFailureReason;
+		}
+		return Constructible;
 	}
 }
 
@@ -283,7 +294,8 @@ namespace UE::EntityDetails
 		explicit FEntitiesOwnedComponentClassFilter(TWeakObjectPtr<USubobjectEditorExtensionContext> InSubobjectEditorExtensionContext);
 
 		/**
-		 * Checks if a class is allowed by this filter.
+		 * Checks if a class is allowed by this filter: it is unless every selected entity already has its key, or none of them can reference it.
+		 * The two checks can pass on different entities, so adding the class still checks each entity.
 		 *
 		 * @param InClass					The class to be tested.
 		 * @param OutFailureReason			The reason the class is not allowed.
@@ -321,12 +333,19 @@ namespace UE::EntityDetails
 									TSharedRef< class FClassViewerFilterFuncs > InFilterFuncs) override;
 	private:
 		void UpdateDisallowComponentList();
-		
+
+		// Listed if any selected entity can reference the class; adding it skips the entities that can't. When none can, the first entity's result is kept.
+		TValueOrError<UE::EntityEditor::FClassAccessDecision, UE::UnifiedError::FError> GetAssetAccess(const UClass* InClass);
+
 		TWeakObjectPtr<USubobjectEditorExtensionContext> SubobjectEditorExtensionContext;
 		
 		mutable bool bCacheDirty = true;
 		// Key will be placed in the disallow list only if all selected entities have the key
 		mutable TArray<TWeakObjectPtr<UClass>> DisallowComponentList;
+		// One per selected entity, built along with the disallow list.
+		TArray<UE::EntityEditor::FAssetReferenceValidator> EntityAssetReferenceValidators;
+		// Each class is asked about many times while the picker filters and searches, so remember the answer.
+		TMap<TWeakObjectPtr<const UClass>, TValueOrError<UE::EntityEditor::FClassAccessDecision, UE::UnifiedError::FError>> AssetAccessResults;
 	};
 
 	FEntitiesOwnedComponentClassFilter::FEntitiesOwnedComponentClassFilter(TWeakObjectPtr<USubobjectEditorExtensionContext> InSubobjectEditorExtensionContext)
@@ -336,6 +355,8 @@ namespace UE::EntityDetails
 
 	bool FEntitiesOwnedComponentClassFilter::IsClassAllowed(const UClass* InClass, FText* OutFailureReason)
 	{
+		using namespace UE::EntityEditor;
+
 		UpdateDisallowComponentList();
 
 		if (InClass == nullptr)
@@ -384,7 +405,49 @@ namespace UE::EntityDetails
 			return false;
 		}
 
+		const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> AssetAccess = GetAssetAccess(InClass);
+		if (AssetAccess.HasError() || !AssetAccess.GetValue().IsAllowed())
+		{
+			if (OutFailureReason)
+			{
+				*OutFailureReason = EntityAssetReferenceValidators[0].DescribeDenial(AssetAccess);
+			}
+			return false;
+		}
+
 		return true;
+	}
+
+	TValueOrError<UE::EntityEditor::FClassAccessDecision, UE::UnifiedError::FError> FEntitiesOwnedComponentClassFilter::GetAssetAccess(const UClass* InClass)
+	{
+		using namespace UE::EntityEditor;
+
+		if (const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError>* CachedResult = AssetAccessResults.Find(InClass))
+		{
+			return *CachedResult;
+		}
+
+		// The first entity gives the reason when none of them can reference it.
+		TOptional<TValueOrError<FClassAccessDecision, UE::UnifiedError::FError>> Result;
+		for (int32 Index = 0; Index < EntityAssetReferenceValidators.Num(); ++Index)
+		{
+			TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> Access = EntityAssetReferenceValidators[Index].GetAssetAccess(FAssetData(InClass));
+			const bool bAllowed = Access.HasValue() && Access.GetValue().IsAllowed();
+			if (bAllowed || Index == 0)
+			{
+				Result.Emplace(MoveTemp(Access));
+			}
+			if (bAllowed)
+			{
+				break;
+			}
+		}
+		if (!Result.IsSet())
+		{
+			Result.Emplace(MakeValue(FClassAccessDecision::Allow()));
+		}
+
+		return AssetAccessResults.Add(InClass, Result.GetValue());
 	}
 
 	bool FEntitiesOwnedComponentClassFilter::IsClassAllowedWithReason(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass,
@@ -407,6 +470,8 @@ namespace UE::EntityDetails
 
 	void FEntitiesOwnedComponentClassFilter::UpdateDisallowComponentList()
 	{
+		using namespace UE::EntityEditor;
+
 		// Check if any of the components are null. The cache needs updating then...
 		bool bAllAreValid =  Algo::AllOf(DisallowComponentList, [](const TWeakObjectPtr<UClass>& Element)
 		{
@@ -416,9 +481,10 @@ namespace UE::EntityDetails
 		{
 			return;
 		}
-		bCacheDirty = false;
 		DisallowComponentList.Empty();
-		
+		EntityAssetReferenceValidators.Reset();
+		AssetAccessResults.Reset();
+
 		TStrongObjectPtr<USubobjectEditorExtensionContext> Pinned = SubobjectEditorExtensionContext.Pin();
 		if (!Pinned)
 		{
@@ -470,6 +536,7 @@ namespace UE::EntityDetails
 						}
 
 						++EntityCount;
+						EntityAssetReferenceValidators.Add(FAssetReferenceValidator::ForEntity(Entity));
 						FForEachEntityComponentHelper::ForEachComponent(Entity,  [&ComponentKeyTypeCount](TNotNull<verse::component*> Component)
 						{
 							TSubclassOf<verse::component> KeyType = verse::component::GetComponentKeyType(Component->GetClass());
@@ -498,7 +565,9 @@ namespace UE::EntityDetails
 				}
 			}
 		}
-		
+
+		// Only mark clean once everything is built, so the early returns above try again on the next query.
+		bCacheDirty = false;
 	}
 
 	/**
@@ -1227,9 +1296,9 @@ namespace UE::EntityDetails
 		{
 			verse::component* TargetComponent = Entity->GetComponentByType(InAssetComponentBaseClass);
 
-			FEntityOwnedComponentClassFilter ClassFilter = TargetComponent != nullptr ? FEntityOwnedComponentClassFilter(TargetComponent) : FEntityOwnedComponentClassFilter(Entity);
+			FEntityOwnedComponentClassFilter ClassFilter = TargetComponent != nullptr ? FEntityOwnedComponentClassFilter(TargetComponent, InEditingScopeRow) : FEntityOwnedComponentClassFilter(Entity, InEditingScopeRow);
 
-			if (!ClassFilter.IsClassAllowed(InAssetComponentClass) || !EntityDetailsLocals::CanConstructClassInEntityScopes(MakeArrayView(&Entity, 1), InEditingScopeRow, InAssetComponentClass.Get()))
+			if (!ClassFilter.IsClassAllowed(InAssetComponentClass))
 			{
 				continue;
 			}
@@ -1280,12 +1349,18 @@ namespace UE::EntityDetails
 	// Returns false if the asset is an illegal reference for any of the entities, reporting the filter's reason through OutOptionalFailureReason.
 	static bool PassesAssetReferenceFilter(TConstArrayView<verse::entity*> InEntities, const FAssetData& InAssetData, FText* OutOptionalFailureReason = nullptr)
 	{
+		using namespace UE::EntityEditor;
+
 		for (verse::entity* Entity : InEntities)
 		{
-			const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*>(Entity));
-
-			if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(InAssetData, OutOptionalFailureReason))
+			const FAssetReferenceValidator AssetReferenceValidator = FAssetReferenceValidator::ForEntity(Entity);
+			const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> Access = AssetReferenceValidator.GetAssetAccess(InAssetData);
+			if (Access.HasError() || !Access.GetValue().IsAllowed())
 			{
+				if (OutOptionalFailureReason != nullptr)
+				{
+					*OutOptionalFailureReason = AssetReferenceValidator.DescribeDenial(Access);
+				}
 				return false;
 			}
 		}
@@ -1316,7 +1391,8 @@ namespace UE::EntityDetails
 
 		// The generated class only exists once the conversion has finished, so its construct access can't be checked any earlier.
 		FText ConstructFailureReason;
-		if (!InEntities.IsEmpty() && !EntityDetailsLocals::CanConstructClassInEntityScopes(InEntities, InEditingScopeRow, InAssetComponentClass.Get(), &ConstructFailureReason))
+		const TArray<verse::entity*> ConstructibleEntities = EntityDetailsLocals::FilterEntitiesThatCanConstructClass(InEntities, InEditingScopeRow, InAssetComponentClass.Get(), &ConstructFailureReason);
+		if (ConstructibleEntities.IsEmpty() && !InEntities.IsEmpty())
 		{
 			UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentNoConstructAccess", "'{0}' was created but could not be added as a {1}: {2}"), FText::FromName(InConvertedAsset.AssetName), ComponentName, ConstructFailureReason));
 
@@ -1324,7 +1400,7 @@ namespace UE::EntityDetails
 		}
 
 		// The reference filter runs on the converted asset, since that is the asset the new component ends up referencing.
-		if (InEntities.IsEmpty() || !PassesAssetReferenceFilter(InEntities, InConvertedAsset) || !AddOrReplaceAssetComponent(InEntities, InAssetComponentBaseClass, InAssetComponentClass, InEditor, InEditingScopeRow))
+		if (ConstructibleEntities.IsEmpty() || !PassesAssetReferenceFilter(ConstructibleEntities, InConvertedAsset) || !AddOrReplaceAssetComponent(ConstructibleEntities, InAssetComponentBaseClass, InAssetComponentClass, InEditor, InEditingScopeRow))
 		{
 			UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentNotAdded", "'{0}' was created but could not be added as a {1} to the selected entities."), FText::FromName(InConvertedAsset.AssetName), ComponentName));
 		}
@@ -1482,9 +1558,9 @@ namespace UE::EntityDetails
 					{
 						verse::component* TargetComponent = Entity->GetComponentByType(AssetComponentBaseClass);
 
-						FEntityOwnedComponentClassFilter ClassFilter = TargetComponent != nullptr ? FEntityOwnedComponentClassFilter(TargetComponent) : FEntityOwnedComponentClassFilter(Entity);
+						FEntityOwnedComponentClassFilter ClassFilter = TargetComponent != nullptr ? FEntityOwnedComponentClassFilter(TargetComponent, EditingScopeRow) : FEntityOwnedComponentClassFilter(Entity, EditingScopeRow);
 						FText FailureReason;
-						if (ClassFilter.IsClassAllowed(AssetComponentClass, &FailureReason) && EntityDetailsLocals::CanConstructClassInEntityScopes(MakeArrayView(&Entity, 1), EditingScopeRow, AssetComponentClass.Get(), &FailureReason))
+						if (ClassFilter.IsClassAllowed(AssetComponentClass, &FailureReason))
 						{
 							bClassIsAllowedOnSomeEntity = true;
 							bComponentExistsOnSomeAllowedEntity = bComponentExistsOnSomeAllowedEntity || TargetComponent != nullptr;
@@ -2076,9 +2152,9 @@ namespace UE::EntityDetails
 			}
 
 			FScopedTransaction AddComponentTransaction(LOCTEXT("AddComponent", "Add Component"));
-			TArray<TNotNull<verse::entity*>> Entities;
+			TArray<verse::entity*> EntitiesMissingComponent;
 			TSubclassOf<verse::component> ComponentClass(EntityComponentClass);
-			ForSelectedEntities([&Entities, &ComponentClass](TNotNull<verse::entity*> Entity) -> bool
+			ForSelectedEntities([&EntitiesMissingComponent, &ComponentClass](TNotNull<verse::entity*> Entity) -> bool
 			{
 				ALevelEntity* LevelEntity = ALevelEntity::GetLevelEntityActor(Entity);
 				if (!LevelEntity)
@@ -2088,15 +2164,23 @@ namespace UE::EntityDetails
 
 				if (!Entity->HasComponentOfType(ComponentClass))
 				{
-					Entities.Add(Entity);
+					EntitiesMissingComponent.Add(Entity);
 				}
 				return true;
 			});
-			
-			
-			for (TNotNull<verse::entity*> Entity : Entities) //-V1078
+
+			// Entities whose scope can't construct the class are skipped.
+			FText ConstructFailureReason;
+			const TArray<verse::entity*> Entities = EntityDetailsLocals::FilterEntitiesThatCanConstructClass(EntitiesMissingComponent, InEditingScopeRow, ComponentClass.Get(), &ConstructFailureReason);
+			if (Entities.IsEmpty() && !ConstructFailureReason.IsEmpty())
 			{
-				UE::SceneGraphAPI::CreateComponent(Entity, ComponentClass);
+				UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("NoEntityCanConstructComponent", "Cannot add component: {0}"), ConstructFailureReason));
+				return;
+			}
+
+			for (verse::entity* Entity : Entities) //-V1078
+			{
+				UE::SceneGraphAPI::CreateComponent(TNotNull<verse::entity*>(Entity), ComponentClass);
 			}
 				
 			FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));

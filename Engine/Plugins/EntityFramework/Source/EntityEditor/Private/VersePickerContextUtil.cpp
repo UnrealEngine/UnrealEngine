@@ -2,7 +2,7 @@
 
 #include "VersePickerContextUtil.h"
 
-#include "AccessSpecifier/ClassAccessUtil.h"
+#include "ClassAccess/ClassAccessValidator.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Handles.h"
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
@@ -85,6 +85,8 @@ namespace UE::Editor::DataStorage::Picker
 
 	void SVerseTypeListContextView::Construct(const FArguments& InArgs)
 	{
+		using namespace UE::EntityEditor;
+
 		using namespace UE::Editor::DataStorage::Queries;
 
 		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
@@ -94,19 +96,19 @@ namespace UE::Editor::DataStorage::Picker
 			return;
 		}
 		
-		RowHandle ScopeVerseRow = SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InArgs._ScopeRow, InArgs._ScopeQueryRow);
-
+		const FClassAccessValidator AccessValidator = FClassAccessValidator::ForEditingScope(InArgs._ScopeRow, InArgs._ScopeQueryRow);
 		const EVerseAccessVerb AccessVerb = InArgs._AccessVerb;
 		ensureMsgf(AccessVerb != EVerseAccessVerb::Write,
 			TEXT("Write is not a meaningful access verb for a type; SVerseTypeListContextView is treating it as Construct"));
+		const EClassAccessVerb Verb = (AccessVerb == EVerseAccessVerb::Read) ? EClassAccessVerb::Read : EClassAccessVerb::Construct;
 
 		ChildSlot
 			[
 				SNew(STypeListContextView)
 					.RowFilter(BuildConstQueryFunction<bool>(
-						[Storage, ScopeVerseRow, AccessVerb](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn)
+						[AccessValidator, Verb](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn) -> bool
 						{
-							return UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*Storage, ScopeVerseRow, ClassTypeInfoColumn.TypeInfo.Get(), AccessVerb);
+							return CanPickClass(AccessValidator, ClassTypeInfoColumn.TypeInfo.Get(), Verb);
 						}))
 					.Query(InArgs._Query)
 					.QueryStack(InArgs._QueryStack)

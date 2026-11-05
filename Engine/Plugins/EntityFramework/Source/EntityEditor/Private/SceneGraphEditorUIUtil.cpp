@@ -6,13 +6,13 @@
 #include "AssetRegistry/AssetIdentifier.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "ClassAccess/ClassAccessValidator.h"
 #include "ClassIconFinder.h"
 #include "Columns/EntityIdentificationColumns.h" // FLevelEntityTag
 #include "Context/TedsPickerContextUtil.h" // SObjectReferenceContextView
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
-#include "Editor/AssetReferenceFilter.h"
 #include "Editor.h" // GEditor
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementWorldColumn
 #include "Elements/Framework/TypedElementQueryContext.h"
@@ -233,6 +233,8 @@ static UClass* FindClassOfPrefab(TNotNull<const verse::entity*> Entity)
 static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, UE::Editor::DataStorage::RowHandle EditingScopeRow,
 	const UE::SceneGraphEditorUIUtilLocals::FEntityClassMenuParams& Params)
 {
+	using namespace UE::EntityEditor;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUIUtil::FillEntityClassMenu);
 
 	if(!OwningEntity)
@@ -250,38 +252,28 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 	FEntityTypeRegistry& PrefabClassRegistry = FEntityTypeRegistry::Get();
 	PrefabClassRegistry.SubscribeToVerseClassList(VerseClassList);
 
-	using namespace UE::Editor::DataStorage;
-	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-
-	RowHandle ScopeVerseRow = InvalidRowHandle;
-
 	// Store the construct access and its reason for each entry to be displayed later when building the menu
 	struct FAddEntityEntry
 	{
 		FVerseClassComboEntryPtr ComboEntry;
 		bool bCanConstruct = true;
 		bool bPriority = false;
-
-		/** Why the entry can't be constructed, when it can't. */
-		FText ConstructRefusal;
+		// Why the entry is disabled, shown in its tooltip
+		FText DisabledReason;
 	};
 
 	TArray<FAddEntityEntry> FilteredVerseClassList;
 
-	{
-		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*>(OwningEntity));
+	// The scope is resolved from the selected entity, which gives elevated scopes based on the entity's relationship to the scope's root row.
+	// Shared with the menu entries, which check an entry again once it's loaded.
+	const FTedsRowHandle CheckedScopeRow = EditingScopeRow != FTedsRowHandle{} ? EditingScopeRow : UE::Editor::DataStorage::Scope::GetCurrentScope();
+	const TSharedRef<const FClassAccessValidator> AccessValidator = MakeShared<FClassAccessValidator>(
+		FClassAccessValidator::ForEditingScope(CheckedScopeRow, OwningEntity)
+			.WithAssetReferenceValidator(FAssetReferenceValidator::ForEntity(OwningEntity)));
 
+	{
 		FEntityEditorModule& EntityEditorModule = FModuleManager::GetModuleChecked<FEntityEditorModule>("EntityEditor");
 		const bool bShouldFilterEpicInternalClasses = EntityEditorModule.ShouldFilterEpicInternalClasses();
-
-		const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-
-		if (Storage != nullptr && Compatibility != nullptr && EditingScopeRow != InvalidRowHandle)
-		{
-			// Query the scope based on the selected entity. This returns elevated scopes based on the entities relationship to the scope's root row
-			const RowHandle OwningEntityRow = Compatibility->FindRowWithCompatibleObject(OwningEntity);
-			ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, EditingScopeRow, OwningEntityRow);
-		}
 
 		FilteredVerseClassList.Reserve(VerseClassList->Num());
 		TSet<FName> PriorityClassNames;
@@ -318,41 +310,15 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 
 			const UClass* VerseClass = VerseClassComboEntry->GetVerseClass();
 
-			// Read access hides the type; construct access only disables it
-			bool bCanConstruct = true;
-			FText ConstructRefusal;
-			if (Storage != nullptr && ScopeVerseRow != InvalidRowHandle && VerseClass != nullptr)
+			// Read access and the asset reference rules hide the type, as does a type that can't be checked; construct access only disables it
+			const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> ClassAccess = VerseClass != nullptr
+				? AccessValidator->GetClassAccess(VerseClass, EClassAccessVerb::Construct)
+				: AccessValidator->GetUnloadedClassAccess(VerseClassComboEntry->GetVerseClassPath());
+			if (ClassAccess.HasError() || ClassAccess.GetValue().Access == EClassAccess::Hidden)
 			{
-				if (!UE::EntityEditor::AccessSpecifier::CanReadClassFromScope(*Storage, ScopeVerseRow, VerseClass).bAllowed)
-				{
-					continue;
-				}
-				const FVerseAccessDecision ConstructAccess = UE::EntityEditor::AccessSpecifier::CanConstructClassFromScope(*Storage, ScopeVerseRow, VerseClass);
-				bCanConstruct = ConstructAccess.bAllowed;
-				if (!bCanConstruct)
-				{
-					ConstructRefusal = UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(*Storage, ConstructAccess);
-				}
+				continue;
 			}
-
-			if (VerseClassComboEntry->IsIncludedInFilter() && AssetReferenceFilter.IsValid())
-			{
-				if (VerseClass != nullptr)
-				{
-					if (!AssetReferenceFilter->PassesFilter(FAssetData(VerseClass)))
-					{
-						continue;
-					}
-				}
-				else
-				{
-					FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(VerseClassComboEntry->GetVerseClassPath());
-					if (!AssetData.IsValid() || !AssetReferenceFilter->PassesFilter(AssetData))
-					{
-						continue;
-					}
-				}
-			}
+			const bool bCanConstruct = ClassAccess.GetValue().IsAllowed();
 
 			const bool bPriority = Params.IsPriorityEntry && Params.IsPriorityEntry(VerseClassComboEntry);
 			if (bPriority)
@@ -365,7 +331,7 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 					continue;
 				}
 			}
-			FilteredVerseClassList.Add(FAddEntityEntry{VerseClassComboEntry, bCanConstruct, bPriority, ConstructRefusal});
+			FilteredVerseClassList.Add(FAddEntityEntry{VerseClassComboEntry, bCanConstruct, bPriority, AccessValidator->DescribeDenial(ClassAccess)});
 		}
 	}
 
@@ -469,13 +435,25 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 				bHasCircularDependencies
 					? FText::Format(LOCTEXT("Add_EntityTooltipDisabled", "An instance of {0} can't be added as it would create a circular dependency."), DisplayName)
 					: !FilteredEntry.bCanConstruct
-						? FText::Format(LOCTEXT("Add_EntityTooltipNoConstructAccess", "An instance of {0} can't be added: {1}"), DisplayName, FilteredEntry.ConstructRefusal)
+						? FText::Format(LOCTEXT("Add_EntityTooltipNoConstructAccess", "An instance of {0} can't be added: {1}"), DisplayName, FilteredEntry.DisabledReason)
 						: FText::Format(Params.EntryTooltipFormat, DisplayName),
 				Icon,
 				bHasCircularDependencies || !FilteredEntry.bCanConstruct
 					? FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]() { return false; }))
-					: FUIAction(FExecuteAction::CreateLambda([Entry, OnEntrySelected = Params.OnEntrySelected]()
+					: FUIAction(FExecuteAction::CreateLambda([Entry, OnEntrySelected = Params.OnEntrySelected, AccessValidator, DisplayName, bWasUnloaded = Entry->GetVerseClass() == nullptr]()
 					{
+						// An entry still on disk when the menu was built was only checked by the asset reference rules, so check the loaded class now
+						if (bWasUnloaded)
+						{
+							const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> ConstructAccess =
+								AccessValidator->GetClassAccess(Entry->LoadVerseClass(), EClassAccessVerb::Construct);
+							if (ConstructAccess.HasError() || !ConstructAccess.GetValue().IsAllowed())
+							{
+								UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("Add_EntityNoConstructAccess", "An instance of {0} can't be added: {1}"),
+									DisplayName, AccessValidator->DescribeDenial(ConstructAccess)));
+								return;
+							}
+						}
 						OnEntrySelected(Entry);
 					})),
 				EUserInterfaceActionType::Button,
@@ -487,7 +465,7 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 
 void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::entity* OwningEntity,
 	const TFunction<void(verse::entity* CreatedEntity)>& OnEntityCreated,
-	UE::Editor::DataStorage::RowHandle EditingScopeRow)
+	FTedsRowHandle EditingScopeRow)
 {
 	SceneGraphEditorUIUtilLocals::FEntityClassMenuParams Params;
 	Params.EntryTooltipFormat = LOCTEXT("Add_EntityTooltip", "Create a new instance of {0}.");
@@ -1005,8 +983,10 @@ namespace UE::ReplaceLevelEntityMenuLocals
 	 */
 	static TArray<FLevelPrefabEntry> GatherLevelPrefabs(TNotNull<const verse::level_entity*> LevelEntity)
 	{
+		using namespace UE::EntityEditor;
+
 		TArray<FLevelPrefabEntry> Entries;
-		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(LevelEntity);
+		const FAssetReferenceValidator AssetReferenceValidator = FAssetReferenceValidator::ForEntity(LevelEntity);
 
 		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 		TSet<FTopLevelAssetPath> DerivedClassPaths;
@@ -1020,9 +1000,12 @@ namespace UE::ReplaceLevelEntityMenuLocals
 			FString AssetName = ClassPath.GetAssetName().ToString();
 			AssetName.RemoveFromEnd(TEXT("_C"));
 			const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(FTopLevelAssetPath(ClassPath.GetPackageName(), FName(*AssetName))));
-			if (!AssetData.IsValid()
-				|| (AssetData.GetTagValueRef<uint32>(FBlueprintTags::ClassFlags) & (CLASS_Abstract | CLASS_Deprecated))
-				|| (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData)))
+			if (!AssetData.IsValid() || (AssetData.GetTagValueRef<uint32>(FBlueprintTags::ClassFlags) & (CLASS_Abstract | CLASS_Deprecated)))
+			{
+				continue;
+			}
+			const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> PrefabAccess = AssetReferenceValidator.GetAssetAccess(AssetData);
+			if (PrefabAccess.HasError() || !PrefabAccess.GetValue().IsAllowed())
 			{
 				continue;
 			}
