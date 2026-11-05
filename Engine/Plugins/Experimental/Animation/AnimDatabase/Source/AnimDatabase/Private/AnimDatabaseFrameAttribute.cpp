@@ -1639,6 +1639,14 @@ void UAnimDatabaseFrameAttributeLibrary::MakeRootLocationAndRotationFromVelocity
 		return;
 	}
 
+	if (!UE::Learning::FrameRangeSet::Equal(LocalLinearVelocityFrameAttribute.FrameAttribute->FrameRangeSet, LocalAngularVelocityFrameAttribute.FrameAttribute->FrameRangeSet))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeRootLocationAndRotationFromVelocityFrameAttributes: LocalLinearVelocityFrameAttribute and LocalAngularVelocityFrameAttribute must have matching FrameRanges.");
+		OutRootLocationFrameAttribute = FAnimDatabaseFrameAttribute();
+		OutRootRotationFrameAttribute = FAnimDatabaseFrameAttribute();
+		return;
+	}
+
 	const int32 TotalRangeNum = LocalLinearVelocityFrameAttribute.FrameAttribute->FrameRangeSet.GetTotalRangeNum();
 
 	if (InitialLocations.Num() != TotalRangeNum || InitialRotations.Num() != TotalRangeNum)

@@ -25,6 +25,7 @@
 #include "Async/ParallelFor.h"
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
 #endif
 
 #include "Dom/JsonObject.h"
@@ -2322,6 +2323,45 @@ namespace UE::AnimDatabase::Private
 		{
 			Controller->CloseBracket(bShouldTransact);
 		}
+	}
+
+	// Bone track keys are indexed by the frames of the data model while database frames are indexed at the database frame rate, so we can only
+	// access keys using database frames when both the sampled and source frame rates of the sequence match the database. Checking every sequence
+	// up front means we never leave some of the sequences modified and others not.
+	static inline bool ValidateSequenceFrameRatesForKeying(const UAnimDatabase* Database, const TArrayView<const int32> SequenceIndices)
+	{
+		const FFrameRate DatabaseFrameRate = Database->GetFrameRate();
+
+		for (const int32 SequenceIdx : SequenceIndices)
+		{
+			const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx);
+			if (!AnimSequence || !AnimSequence->GetDataModel()) { continue; }
+
+			const FFrameRate SamplingFrameRate = AnimSequence->GetSamplingFrameRate();
+			const FFrameRate SourceFrameRate = AnimSequence->GetDataModel()->GetFrameRate();
+
+			if (!SamplingFrameRate.IsMultipleOf(DatabaseFrameRate) || !SamplingFrameRate.IsFactorOf(DatabaseFrameRate) ||
+				!SourceFrameRate.IsMultipleOf(DatabaseFrameRate) || !SourceFrameRate.IsFactorOf(DatabaseFrameRate))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	static inline bool ValidateSequenceFrameRatesForKeying(const UAnimDatabase* Database, const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes)
+	{
+		TArray<int32> SequenceIndices;
+		for (const FAnimDatabaseFrameAttribute& Attribute : FrameAttributes)
+		{
+			for (const int32 SequenceIdx : Attribute.FrameAttribute->FrameRangeSet.GetEntrySequences())
+			{
+				SequenceIndices.AddUnique(SequenceIdx);
+			}
+		}
+
+		return ValidateSequenceFrameRatesForKeying(Database, SequenceIndices);
 	}
 
 #endif
@@ -4648,7 +4688,10 @@ void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const
 				const float Time = AnimSequence->Notifies[NotifyIdx].GetTriggerTime();
 				const float Duration = AnimSequence->Notifies[NotifyIdx].GetDuration();
 
-				if (AnimSequence->Notifies[NotifyIdx].Notify)
+				// Named skeleton notifies have neither a notify nor notify state class but are dispatched by name, so are treated like
+				// any other instantaneous notify
+				if (AnimSequence->Notifies[NotifyIdx].Notify ||
+					(!AnimSequence->Notifies[NotifyIdx].NotifyStateClass && !AnimSequence->Notifies[NotifyIdx].NotifyName.IsNone()))
 				{
 					const int32 AnimNotifyTime = FMath::Clamp(
 						FMath::RoundToInt(Time * Database->GetFrameRate().AsDecimal()),
@@ -4700,7 +4743,7 @@ void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const
 				}
 				else
 				{
-					// If the notify doesn't have a notify class or a notify state class then 
+					// If the notify doesn't have a notify class, a notify state class, or a name then
 					// it is in some shape or form invalid so we just remove it anyway
 
 					if (!bModified)
@@ -5291,7 +5334,9 @@ void UAnimDatabaseLibrary::FindAllStringAnnotations(TArray<FString>& OutAnnotati
 
 	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 	{
-		const UAnimSequence* Sequence = Database->GetAnimSequence(FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx));
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+		const int32 SequenceFrameNum = Database->GetSequenceFrameNum(SequenceIdx);
+		const UAnimSequence* Sequence = Database->GetAnimSequence(SequenceIdx);
 
 		if (!Sequence) { continue; }
 
@@ -5303,15 +5348,32 @@ void UAnimDatabaseLibrary::FindAllStringAnnotations(TArray<FString>& OutAnnotati
 			const UAnimNotifyState_AnimDatabaseStringAnnotation* AnnotationState = Cast<UAnimNotifyState_AnimDatabaseStringAnnotation>(
 				AnimNotifyRef.GetNotify()->NotifyStateClass);
 
-			if (AnnotationState && AnnotationState->IsA(AnnotationClass))
+			if (!AnnotationState || !AnnotationState->IsA(AnnotationClass)) { continue; }
+
+			const float Time = AnimNotifyRef.GetNotify()->GetTime();
+			const float Duration = AnimNotifyRef.GetNotify()->GetDuration();
+
+			const int32 AnnotationStart = FMath::Clamp(
+				FMath::RoundToInt(Time * Database->GetFrameRate().AsDecimal()),
+				0, SequenceFrameNum - 1);
+
+			const int32 AnnotationStop = FMath::Clamp(
+				FMath::RoundToInt((Time + Duration) * Database->GetFrameRate().AsDecimal() + 1.0f),
+				0, SequenceFrameNum);
+
+			const int32 AnnotationLength = AnnotationStop - AnnotationStart;
+
+			if (AnnotationLength <= 0 || !FrameRanges.FrameRangeSet->IntersectsRange(SequenceIdx, AnnotationStart, AnnotationLength))
 			{
-				for (const FString& Annotation : AnnotationState->Annotations)
+				continue;
+			}
+
+			for (const FString& Annotation : AnnotationState->Annotations)
+			{
+				if (!Annotation.IsEmpty() && !UniqueAnnotations.Contains(Annotation))
 				{
-					if (!Annotation.IsEmpty() && !UniqueAnnotations.Contains(Annotation))
-					{
-						UniqueAnnotations.Add(Annotation);
-						OutAnnotations.Add(Annotation);
-					}
+					UniqueAnnotations.Add(Annotation);
+					OutAnnotations.Add(Annotation);
 				}
 			}
 		}
@@ -5348,7 +5410,9 @@ void UAnimDatabaseLibrary::FindAllStringAnnotationNotifies(TArray<UAnimNotifySta
 
 	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 	{
-		const UAnimSequence* Sequence = Database->GetAnimSequence(FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx));
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+		const int32 SequenceFrameNum = Database->GetSequenceFrameNum(SequenceIdx);
+		const UAnimSequence* Sequence = Database->GetAnimSequence(SequenceIdx);
 
 		if (!Sequence) { continue; }
 
@@ -5360,11 +5424,28 @@ void UAnimDatabaseLibrary::FindAllStringAnnotationNotifies(TArray<UAnimNotifySta
 			UAnimNotifyState_AnimDatabaseStringAnnotation* AnnotationState = Cast<UAnimNotifyState_AnimDatabaseStringAnnotation>(
 				AnimNotifyRef.GetNotify()->NotifyStateClass);
 
-			if (AnnotationState && AnnotationState->IsA(AnnotationClass) && !UniqueAnnotationNotifies.Contains(AnnotationState))
+			if (!AnnotationState || !AnnotationState->IsA(AnnotationClass) || UniqueAnnotationNotifies.Contains(AnnotationState)) { continue; }
+
+			const float Time = AnimNotifyRef.GetNotify()->GetTime();
+			const float Duration = AnimNotifyRef.GetNotify()->GetDuration();
+
+			const int32 AnnotationStart = FMath::Clamp(
+				FMath::RoundToInt(Time * Database->GetFrameRate().AsDecimal()),
+				0, SequenceFrameNum - 1);
+
+			const int32 AnnotationStop = FMath::Clamp(
+				FMath::RoundToInt((Time + Duration) * Database->GetFrameRate().AsDecimal() + 1.0f),
+				0, SequenceFrameNum);
+
+			const int32 AnnotationLength = AnnotationStop - AnnotationStart;
+
+			if (AnnotationLength <= 0 || !FrameRanges.FrameRangeSet->IntersectsRange(SequenceIdx, AnnotationStart, AnnotationLength))
 			{
-				UniqueAnnotationNotifies.Add(AnnotationState);
-				OutAnnotationNotifies.Add(AnnotationState);
+				continue;
 			}
+
+			UniqueAnnotationNotifies.Add(AnnotationState);
+			OutAnnotationNotifies.Add(AnnotationState);
 		}
 	}
 }
@@ -7395,7 +7476,11 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 		}
 	}
 
-	const FFrameRate DatabaseFrameRate = Database->GetFrameRate();
+	if (!UE::AnimDatabase::Private::ValidateSequenceFrameRatesForKeying(Database, TransformFrameAttributes))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetLocalBoneTransformsFromArrayViews: The FrameRate of every AnimSequence must match the FrameRate of the AnimDatabase.");
+		return;
+	}
 
 	// To avoid triggering recompression during modification we need to open brackets on all the controllers for all the to-be-modified animation 
 	// sequences once, and then close them all at the end.
@@ -7453,40 +7538,19 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 			const int32 FrameAttributeRangeOffset = FilteredFrameAttribute.FrameAttribute->FrameRangeSet.GetAllRangeOffsets()[RangeIdx];
 			const int32 StartFrame = FilteredFrameAttribute.FrameAttribute->FrameRangeSet.GetAllRangeStarts()[RangeIdx];
 
-			const UAnimSequence* RangeAnimSequence = Database->GetAnimSequence(RangeSequenceIdx);
-			const FFrameRate SequenceFrameRate = RangeAnimSequence->GetSamplingFrameRate();
-			const int32 SequenceFrameNum = (SequenceFrameRate.Numerator * RangeFrameNum * DatabaseFrameRate.Denominator) /
-				(SequenceFrameRate.Denominator * DatabaseFrameRate.Numerator);
-			const int32 SequenceStartFrame = (SequenceFrameRate.Numerator * StartFrame * DatabaseFrameRate.Denominator) /
-				(SequenceFrameRate.Denominator * DatabaseFrameRate.Numerator);
-			const int32 SequenceTotalFrameNum = RangeAnimSequence->GetNumberOfSampledKeys();
+			LocationKeys.Reset(RangeFrameNum);
+			RotationKeys.Reset(RangeFrameNum);
+			ScaleKeys.Reset(RangeFrameNum);
 
-			LocationKeys.Reset(SequenceFrameNum);
-			RotationKeys.Reset(SequenceFrameNum);
-			ScaleKeys.Reset(SequenceFrameNum);
-
-			for (int32 FrameIdx = 0; FrameIdx < SequenceFrameNum; FrameIdx++)
+			for (int32 FrameIdx = 0; FrameIdx < RangeFrameNum; FrameIdx++)
 			{
-				FTransform3f FrameTransform = FTransform3f::Identity;
-
-				if (!SequenceFrameRate.IsMultipleOf(DatabaseFrameRate) || !SequenceFrameRate.IsFactorOf(DatabaseFrameRate))
-				{
-					const float Time = (StartFrame + FrameIdx) / FMath::Max(SequenceFrameRate.AsDecimal(), UE_SMALL_NUMBER);
-					UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleTransformFloat(FrameTransform, FilteredFrameAttribute, RangeSequenceIdx, Time, DatabaseFrameRate);
-				}
-				else
-				{
-					check(SequenceFrameNum == RangeFrameNum);
-					check(SequenceStartFrame == StartFrame);
-					FrameTransform = FilteredFrameAttribute.GetAsTransform(FrameAttributeRangeOffset + FrameIdx);
-				}
-
+				const FTransform3f FrameTransform = FilteredFrameAttribute.GetAsTransform(FrameAttributeRangeOffset + FrameIdx);
 				LocationKeys.Add(FrameTransform.GetLocation());
 				RotationKeys.Add(FrameTransform.GetRotation());
 				ScaleKeys.Add(FrameTransform.GetScale3D());
 			}
 
-			FInt32Range KeyRange(SequenceStartFrame, FMath::Min(SequenceStartFrame + SequenceFrameNum, SequenceTotalFrameNum));
+			const FInt32Range KeyRange(StartFrame, StartFrame + RangeFrameNum);
 			if (!Controller->UpdateBoneTrackKeys(BoneNames[BoneIdx], KeyRange, LocationKeys, RotationKeys, ScaleKeys, bShouldTransact))
 			{
 				UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetLocalBoneTransformsFromArrayViews: Updating Transform Keys Failed.");
@@ -7579,9 +7643,13 @@ void UAnimDatabaseLibrary::DatabaseResetBoneTransformsFromArrayViews(UAnimDataba
 
 	const int32 BoneNum = BoneNames.Num();
 
-	const FFrameRate DatabaseFrameRate = Database->GetFrameRate();
-
 	const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
+
+	if (!UE::AnimDatabase::Private::ValidateSequenceFrameRatesForKeying(Database, FilteredFrameRanges.FrameRangeSet->GetEntrySequences()))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseResetBoneTransformsFromArrayViews: The FrameRate of every AnimSequence must match the FrameRate of the AnimDatabase.");
+		return;
+	}
 
 	// To avoid triggering recompression during modification we need to open brackets on all the controllers for all the to-be-modified animation 
 	// sequences once, and then close them all at the end.
@@ -7637,22 +7705,13 @@ void UAnimDatabaseLibrary::DatabaseResetBoneTransformsFromArrayViews(UAnimDataba
 
 			// Set Transform Keys
 			const int32 RangeFrameNum = FilteredFrameRanges.FrameRangeSet->GetAllRangeLengths()[RangeIdx];
-			const int32 FrameAttributeRangeOffset = FilteredFrameRanges.FrameRangeSet->GetAllRangeOffsets()[RangeIdx];
 			const int32 StartFrame = FilteredFrameRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx];
 
-			const UAnimSequence* RangeAnimSequence = Database->GetAnimSequence(RangeSequenceIdx);
-			const FFrameRate SequenceFrameRate = RangeAnimSequence->GetSamplingFrameRate();
-			const int32 SequenceFrameNum = (SequenceFrameRate.Numerator * RangeFrameNum * DatabaseFrameRate.Denominator) /
-				(SequenceFrameRate.Denominator * DatabaseFrameRate.Numerator);
-			const int32 SequenceStartFrame = (SequenceFrameRate.Numerator * StartFrame * DatabaseFrameRate.Denominator) /
-				(SequenceFrameRate.Denominator * DatabaseFrameRate.Numerator);
-			const int32 SequenceTotalFrameNum = RangeAnimSequence->GetNumberOfSampledKeys();
+			LocationKeys.Reset(RangeFrameNum);
+			RotationKeys.Reset(RangeFrameNum);
+			ScaleKeys.Reset(RangeFrameNum);
 
-			LocationKeys.Reset(SequenceFrameNum);
-			RotationKeys.Reset(SequenceFrameNum);
-			ScaleKeys.Reset(SequenceFrameNum);
-
-			for (int32 FrameIdx = 0; FrameIdx < SequenceFrameNum; FrameIdx++)
+			for (int32 FrameIdx = 0; FrameIdx < RangeFrameNum; FrameIdx++)
 			{
 				const FTransform FrameTransform = Database->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose()[BoneIndex];
 				LocationKeys.Add((FVector3f)FrameTransform.GetLocation());
@@ -7660,7 +7719,7 @@ void UAnimDatabaseLibrary::DatabaseResetBoneTransformsFromArrayViews(UAnimDataba
 				ScaleKeys.Add((FVector3f)FrameTransform.GetScale3D());
 			}
 
-			FInt32Range KeyRange(SequenceStartFrame, FMath::Min(SequenceStartFrame + SequenceFrameNum, SequenceTotalFrameNum));
+			const FInt32Range KeyRange(StartFrame, StartFrame + RangeFrameNum);
 			if (!Controller->UpdateBoneTrackKeys(BoneNames[BoneIdx], KeyRange, LocationKeys, RotationKeys, ScaleKeys, bShouldTransact))
 			{
 				UE_LOGFMT(LogAnimDatabase, Error, "DatabaseResetBoneTransformsFromArrayViews: Updating Transform Keys Failed.");
@@ -7745,9 +7804,20 @@ void UAnimDatabaseLibrary::DatabaseStripUnusedBoneTracks(UAnimDatabase* Database
 void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes, const TArrayView<const FName> AttributeNames, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact)
 {
 #if WITH_EDITOR
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseModifyPoseData: Database is nullptr.");
+		return;
+	}
+
 	const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
 
-	const FFrameRate DatabaseFrameRate = Database->GetFrameRate();
+	// The pose data is keyed using database frame indices, which only correspond to the keys of sequences with the same frame rate as the database
+	if (!UE::AnimDatabase::Private::ValidateSequenceFrameRatesForKeying(Database, FilteredFrameRanges.FrameRangeSet->GetEntrySequences()))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseModifyPoseData: The FrameRate of every AnimSequence must match the FrameRate of the AnimDatabase.");
+		return;
+	}
 
 	// Sample and modify pose data
 
@@ -7824,22 +7894,6 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 		const int32 StartFrame = FilteredFrameRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx];
 
 		UAnimSequence* RangeAnimSequence = Database->GetAnimSequence(RangeSequenceIdx);
-
-		// The pose data is keyed using database frame indices, so when a sequence is sampled at a different frame rate to the database those indices
-		// don't correspond to the keys of that sequence and we would end up keying the wrong frames.
-
-		const FFrameRate SequenceFrameRate = RangeAnimSequence->GetSamplingFrameRate();
-
-		if (!SequenceFrameRate.IsMultipleOf(DatabaseFrameRate) || !SequenceFrameRate.IsFactorOf(DatabaseFrameRate))
-		{
-			UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseModifyPoseData: Skipping AnimSequence '{Sequence}' because its FrameRate ({SequenceNumerator}/{SequenceDenominator}) does not match the FrameRate of the AnimDatabase ({DatabaseNumerator}/{DatabaseDenominator}).",
-				RangeAnimSequence->GetName(),
-				SequenceFrameRate.Numerator,
-				SequenceFrameRate.Denominator,
-				DatabaseFrameRate.Numerator,
-				DatabaseFrameRate.Denominator);
-			continue;
-		}
 
 		SetAnimSequencePoseData(
 			RangeAnimSequence,
@@ -8067,9 +8121,10 @@ void UAnimDatabaseLibrary::DatabaseRemoveFootSliding(UAnimDatabase* Database, co
 		LeftHeelBoneIndex == INDEX_NONE || RightHeelBoneIndex == INDEX_NONE ||
 		LeftKneeBoneIndex == INDEX_NONE || RightKneeBoneIndex == INDEX_NONE ||
 		LeftHipBoneIndex == INDEX_NONE || RightHipBoneIndex == INDEX_NONE ||
-		LeftPelvisBoneIndex == INDEX_NONE || RightPelvisBoneIndex == INDEX_NONE)
+		LeftPelvisBoneIndex == INDEX_NONE || RightPelvisBoneIndex == INDEX_NONE ||
+		Database->GetBoneParent(LeftPelvisBoneIndex) == INDEX_NONE || Database->GetBoneParent(RightPelvisBoneIndex) == INDEX_NONE)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveFootSliding: Could not find bones {LeftToe} and {RightToe}, or they do not have four ancestor bones.", *LeftToeBone.ToString(), *RightToeBone.ToString());
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveFootSliding: Could not find bones {LeftToe} and {RightToe}, or they do not have five ancestor bones.", *LeftToeBone.ToString(), *RightToeBone.ToString());
 		return;
 	}
 
@@ -8082,6 +8137,12 @@ void UAnimDatabaseLibrary::DatabaseRemoveFootSliding(UAnimDatabase* Database, co
 
 	const FAnimDatabaseFrameAttribute LeftContactFrameAttribute = UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(LeftContactRanges, FrameRanges);
 	const FAnimDatabaseFrameAttribute RightContactFrameAttribute = UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(RightContactRanges, FrameRanges);
+
+	if (!LeftContactFrameAttribute.IsValid() || !RightContactFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveFootSliding: Invalid contact frame ranges.");
+		return;
+	}
 
 	DatabaseModifyPoseData(Database, FrameRanges, { LeftContactFrameAttribute, RightContactFrameAttribute }, { TEXT("LeftContact"), TEXT("RightContact") }, [
 		Database,

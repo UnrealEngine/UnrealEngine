@@ -2562,7 +2562,10 @@ namespace UE::AnimDatabase
 			check(TargetLocalBoneData.GetBoneNum() == BoneNum);
 
 			const float DeltaTime = 1.0f / FMath::Max(FrameRate.AsDecimal(), UE_SMALL_NUMBER);
-			const float BlendDuration = FMath::Clamp(BlendTime, 0.0f, FrameNum * DeltaTime);
+			const float BlendDuration = FMath::Clamp(BlendTime, 0.0f, (FrameNum - 1) * DeltaTime);
+
+			// When blending to the end, time runs backwards from the boundary, so velocities passed to and returned from the decay must be negated
+			const float TimeDirection = bBlendToEnd ? -1.0f : 1.0f;
 
 			// The frame whose pose should match the target. The decaying offset is full here and fades out across BlendDuration.
 			const int32 BoundaryIdx = bBlendToEnd ? FrameNum - 1 : 0;
@@ -2596,16 +2599,16 @@ namespace UE::AnimDatabase
 			{
 				const float Time = (bBlendToEnd ? (FrameNum - 1 - FrameIdx) : FrameIdx) * DeltaTime;
 
-				Math::DecayCubic(LocationOffset, LinearVelocityOffset, FVector3f::ZeroVector, BoundaryRootRotation.RotateVector(RootLocalLinearVelocityOffset), Time, BlendDuration);
-				Math::DecayCubic(RotationOffset, AngularVelocityOffset, FVector3f::ZeroVector, BoundaryRootRotation.RotateVector(RootLocalAngularVelocityOffset), Time, BlendDuration);
-				Math::DecayCubic(ScaleOffset, ScalarVelocityOffset, RootBoneScaleOffset, RootScalarVelocityOffset, Time, BlendDuration);
+				Math::DecayCubic(LocationOffset, LinearVelocityOffset, FVector3f::ZeroVector, TimeDirection * BoundaryRootRotation.RotateVector(RootLocalLinearVelocityOffset), Time, BlendDuration);
+				Math::DecayCubic(RotationOffset, AngularVelocityOffset, FVector3f::ZeroVector, TimeDirection * BoundaryRootRotation.RotateVector(RootLocalAngularVelocityOffset), Time, BlendDuration);
+				Math::DecayCubic(ScaleOffset, ScalarVelocityOffset, RootBoneScaleOffset, TimeDirection * RootScalarVelocityOffset, Time, BlendDuration);
 
 				InOutPoseData.RootData.RootLocations[FrameIdx] = InOutPoseData.RootData.RootLocations[FrameIdx] + (FVector)LocationOffset;
-				InOutPoseData.RootData.RootLinearVelocities[FrameIdx] = InOutPoseData.RootData.RootLinearVelocities[FrameIdx] + LinearVelocityOffset;
+				InOutPoseData.RootData.RootLinearVelocities[FrameIdx] = InOutPoseData.RootData.RootLinearVelocities[FrameIdx] + TimeDirection * LinearVelocityOffset;
 				InOutPoseData.RootData.RootRotations[FrameIdx] = FQuat4f::MakeFromRotationVector(RotationOffset) * InOutPoseData.RootData.RootRotations[FrameIdx];
-				InOutPoseData.RootData.RootAngularVelocities[FrameIdx] = InOutPoseData.RootData.RootAngularVelocities[FrameIdx] + AngularVelocityOffset;
+				InOutPoseData.RootData.RootAngularVelocities[FrameIdx] = InOutPoseData.RootData.RootAngularVelocities[FrameIdx] + TimeDirection * AngularVelocityOffset;
 				InOutPoseData.RootData.RootScales[FrameIdx] = Math::VectorExpSafe(ScaleOffset) * InOutPoseData.RootData.RootScales[FrameIdx];
-				InOutPoseData.RootData.RootScalarVelocities[FrameIdx] = InOutPoseData.RootData.RootScalarVelocities[FrameIdx] + ScalarVelocityOffset;
+				InOutPoseData.RootData.RootScalarVelocities[FrameIdx] = InOutPoseData.RootData.RootScalarVelocities[FrameIdx] + TimeDirection * ScalarVelocityOffset;
 			}
 
 			/* Blend Transforms */
@@ -2642,16 +2645,16 @@ namespace UE::AnimDatabase
 
 				for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
 				{
-					Math::DecayCubic(LocationOffset, LinearVelocityOffset, BoneLocationOffset[BoneIdx], BoneLinearVelocityOffset[BoneIdx], Time, BlendDuration);
-					Math::DecayCubic(RotationOffset, AngularVelocityOffset, BoneRotationOffset[BoneIdx], BoneAngularVelocityOffset[BoneIdx], Time, BlendDuration);
-					Math::DecayCubic(ScaleOffset, ScalarVelocityOffset, BoneScaleOffset[BoneIdx], BoneScalarVelocityOffset[BoneIdx], Time, BlendDuration);
+					Math::DecayCubic(LocationOffset, LinearVelocityOffset, BoneLocationOffset[BoneIdx], TimeDirection * BoneLinearVelocityOffset[BoneIdx], Time, BlendDuration);
+					Math::DecayCubic(RotationOffset, AngularVelocityOffset, BoneRotationOffset[BoneIdx], TimeDirection * BoneAngularVelocityOffset[BoneIdx], Time, BlendDuration);
+					Math::DecayCubic(ScaleOffset, ScalarVelocityOffset, BoneScaleOffset[BoneIdx], TimeDirection * BoneScalarVelocityOffset[BoneIdx], Time, BlendDuration);
 
 					InOutPoseData.LocalBoneData.BoneLocations[FrameIdx][BoneIdx] = InOutPoseData.LocalBoneData.BoneLocations[FrameIdx][BoneIdx] + LocationOffset;
-					InOutPoseData.LocalBoneData.BoneLinearVelocities[FrameIdx][BoneIdx] = InOutPoseData.LocalBoneData.BoneLinearVelocities[FrameIdx][BoneIdx] + LinearVelocityOffset;
+					InOutPoseData.LocalBoneData.BoneLinearVelocities[FrameIdx][BoneIdx] = InOutPoseData.LocalBoneData.BoneLinearVelocities[FrameIdx][BoneIdx] + TimeDirection * LinearVelocityOffset;
 					InOutPoseData.LocalBoneData.BoneRotations[FrameIdx][BoneIdx] = FQuat4f::MakeFromRotationVector(RotationOffset) * InOutPoseData.LocalBoneData.BoneRotations[FrameIdx][BoneIdx];
-					InOutPoseData.LocalBoneData.BoneAngularVelocities[FrameIdx][BoneIdx] = InOutPoseData.LocalBoneData.BoneAngularVelocities[FrameIdx][BoneIdx] + AngularVelocityOffset;
+					InOutPoseData.LocalBoneData.BoneAngularVelocities[FrameIdx][BoneIdx] = InOutPoseData.LocalBoneData.BoneAngularVelocities[FrameIdx][BoneIdx] + TimeDirection * AngularVelocityOffset;
 					InOutPoseData.LocalBoneData.BoneScales[FrameIdx][BoneIdx] = Math::VectorExpSafe(ScaleOffset) * InOutPoseData.LocalBoneData.BoneScales[FrameIdx][BoneIdx];
-					InOutPoseData.LocalBoneData.BoneScalarVelocities[FrameIdx][BoneIdx] = InOutPoseData.LocalBoneData.BoneScalarVelocities[FrameIdx][BoneIdx] + ScalarVelocityOffset;
+					InOutPoseData.LocalBoneData.BoneScalarVelocities[FrameIdx][BoneIdx] = InOutPoseData.LocalBoneData.BoneScalarVelocities[FrameIdx][BoneIdx] + TimeDirection * ScalarVelocityOffset;
 				}
 			}
 		}
@@ -3943,11 +3946,12 @@ namespace UE::AnimDatabase
 					
 					const FVector RootLocation = InOutPoseGlobalBoneData.BoneLocations[FrameIdx][RootBoneIdx];
 					const FQuat4f RootRotation = InOutPoseGlobalBoneData.BoneRotations[FrameIdx][RootBoneIdx];
+					const FVector3f RootScale = InOutPoseGlobalBoneData.BoneScales[FrameIdx][RootBoneIdx];
 
 					const FVector PelvisLocation = AdjustedGlobalBoneData.BoneLocations[FrameIdx][PelvisBoneIndices[ContactIdx]];
 					const FQuat4f PelvisRotation = AdjustedGlobalBoneData.BoneRotations[FrameIdx][PelvisBoneIndices[ContactIdx]];
 
-					InOutPoseLocalBoneData.BoneLocations[FrameIdx][PelvisBoneIndices[ContactIdx]] = RootRotation.UnrotateVector((FVector3f)(PelvisLocation - RootLocation));
+					InOutPoseLocalBoneData.BoneLocations[FrameIdx][PelvisBoneIndices[ContactIdx]] = RootRotation.UnrotateVector((FVector3f)(PelvisLocation - RootLocation)) * FTransform3f::GetSafeScaleReciprocal(RootScale);
 					InOutPoseLocalBoneData.BoneRotations[FrameIdx][PelvisBoneIndices[ContactIdx]] = RootRotation.Inverse() * PelvisRotation;
 				}
 			}

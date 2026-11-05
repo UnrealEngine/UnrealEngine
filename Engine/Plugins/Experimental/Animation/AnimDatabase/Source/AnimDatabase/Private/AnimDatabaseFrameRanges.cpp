@@ -1618,8 +1618,8 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSeq
 		return MakeEmptyFrameRanges();
 	}
 
-	const int32 ClampedRangeStart = FMath::Clamp(RangeStart, 0, SequenceLength - 1);
-	const int32 ClampedRangeEnd = FMath::Clamp(RangeStart + RangeLength, 1, SequenceLength);
+	const int32 ClampedRangeStart = FMath::Clamp(RangeStart, 0, SequenceLength);
+	const int32 ClampedRangeEnd = FMath::Clamp(RangeStart + RangeLength, 0, SequenceLength);
 	const int32 ClampedRangeLength = ClampedRangeEnd - ClampedRangeStart;
 	if (ClampedRangeLength < 1)
 	{

@@ -22,6 +22,7 @@
 #include "UObject/Package.h"
 #include "Animation/TrajectoryTypes.h"
 #include "Async/ParallelFor.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGenControl)
 
@@ -760,8 +761,19 @@ FAnimGenControlSchemaElement UAnimGenControls::CopyControlSchemaElement(
 	}
 
 	{
-		UE::AnimGen::FSpinLockScope SchemaLock(Schema.ObservationSchema->Lock);
 		UE::AnimGen::FSpinLockScope SourceSchemaLock(SourceSchema.ObservationSchema->Lock);
+
+		// We never wait on the destination while holding the source, as a concurrent copy in the opposite direction would then deadlock
+		if (!Schema.ObservationSchema->Lock.TryLock())
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlSchemaElement: Could not lock the Control Schema being copied into as it is in use on another thread.");
+			return FAnimGenControlSchemaElement();
+		}
+
+		ON_SCOPE_EXIT
+		{
+			Schema.ObservationSchema->Lock.Unlock();
+		};
 
 		if (!SourceSchema.ObservationSchema->Schema.IsValid(SourceElement.SchemaElement))
 		{
@@ -800,8 +812,19 @@ FAnimGenControlObjectElement UAnimGenControls::CopyControlObjectElement(
 	}
 
 	{
-		UE::AnimGen::FSpinLockScope ObjectLock(Object.ObservationObject->Lock);
 		UE::AnimGen::FSpinLockScope SourceObjectLock(SourceObject.ObservationObject->Lock);
+
+		// We never wait on the destination while holding the source, as a concurrent copy in the opposite direction would then deadlock
+		if (!Object.ObservationObject->Lock.TryLock())
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "CopyControlObjectElement: Could not lock the Control Object being copied into as it is in use on another thread.");
+			return FAnimGenControlObjectElement();
+		}
+
+		ON_SCOPE_EXIT
+		{
+			Object.ObservationObject->Lock.Unlock();
+		};
 
 		if (!SourceObject.ObservationObject->Object.IsValid(SourceElement.ObjectElement))
 		{

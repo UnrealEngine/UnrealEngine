@@ -96,20 +96,21 @@ namespace UE::AnimDatabase::Editor
 			FVector3f& InOutLinearVelocity,
 			FVector3f& InOutAngularVelocity,
 			const FTransform OffsetTransform,
+			const FVector RangeOffset,
 			const bool bDisableRootTranslation,
 			const bool bDisableRootRotation)
 		{
 			if (bDisableRootTranslation && bDisableRootRotation)
 			{
 				const FQuat4f RootRotationOffset = InOutRotation;
-				InOutLocation = OffsetTransform.GetLocation();
+				InOutLocation = RangeOffset;
 				InOutRotation = FQuat4f::Identity;
 				InOutLinearVelocity = RootRotationOffset.UnrotateVector(InOutLinearVelocity);
 				InOutAngularVelocity = RootRotationOffset.UnrotateVector(InOutAngularVelocity);
 			}
 			else if (bDisableRootTranslation)
 			{
-				InOutLocation = OffsetTransform.GetLocation();
+				InOutLocation = RangeOffset;
 				InOutRotation = ((FQuat4f)OffsetTransform.GetRotation()) * InOutRotation;
 				InOutLinearVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
 				InOutAngularVelocity = (FVector3f)OffsetTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
@@ -634,14 +635,24 @@ namespace UE::AnimDatabase::Editor
 				Database->ViewportSettings->bOffsetRanges,
 				Database->ViewportSettings->bOffsetRangesInGrid);
 
+			// The root can only be disabled when ranges are aligned to the origin, but the settings retain their values when hidden
+			const bool bAlignRanges = Database->ViewportSettings->bRangesStartAtOrigin || Database->ViewportSettings->bRangesEndAtOrigin;
+			const bool bDisableRootTranslation = bAlignRanges && Database->ViewportSettings->bDisableRootTranslation;
+			const bool bDisableRootRotation = bDisableRootTranslation && Database->ViewportSettings->bDisableRootRotation;
+
 			Database::Private::AdjustTransformRootTransform(
 				PoseState.CurrPoseData->RootData.RootLocations[CharacterIdx],
 				PoseState.CurrPoseData->RootData.RootRotations[CharacterIdx],
 				PoseState.CurrPoseData->RootData.RootLinearVelocities[CharacterIdx],
 				PoseState.CurrPoseData->RootData.RootAngularVelocities[CharacterIdx],
 				RangeViewportTransform,
-				Database->ViewportSettings->bDisableRootTranslation,
-				Database->ViewportSettings->bDisableRootRotation);
+				Database::Private::GetRangeOffset(
+					CharacterIdx, CharacterNum,
+					Database->ViewportSettings->RangeOffsetSpacing,
+					Database->ViewportSettings->bOffsetRanges,
+					Database->ViewportSettings->bOffsetRangesInGrid),
+				bDisableRootTranslation,
+				bDisableRootRotation);
 		}
 
 		// Forward Kinematics
@@ -890,7 +901,9 @@ namespace UE::AnimDatabase::Editor
 
 			// Draw Trajectory
 
-			if (ToolKit->Database->ViewportSettings->bDrawTrajectories && !ToolKit->Database->ViewportSettings->bDisableRootTranslation)
+			if (ToolKit->Database->ViewportSettings->bDrawTrajectories &&
+				!((ToolKit->Database->ViewportSettings->bRangesStartAtOrigin || ToolKit->Database->ViewportSettings->bRangesEndAtOrigin) &&
+					ToolKit->Database->ViewportSettings->bDisableRootTranslation))
 			{
 				FVector ForwardVector = FVector::ForwardVector;
 				switch (ToolKit->Database->GetSkeleton()->GetPreviewForwardAxis())

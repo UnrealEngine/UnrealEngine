@@ -672,6 +672,13 @@ void UAnimGenAutoEncoderLibrary::MakeEncodedPosesFromArrayView(
 		}
 	}
 
+	if (!UE::AnimDatabase::Math::BoneIndicesAreSortedAndUnique(DatabaseRequiredBones))
+	{
+		UE_LOGFMT(LogAnimGen, Warning, "MakeEncodedPoses: Bones from AutoEncoder '{AutoEncoder}' are ordered differently in the skeleton of Database '{Database}'.",
+			*AutoEncoder->GetName(), *Database->GetName());
+		return;
+	}
+
 	// Find the sequence, and the time in that sequence, associated with each frame in the set
 
 	TLearningArray<1, int32> FrameSequences;
