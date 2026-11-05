@@ -120,12 +120,32 @@ void UUIFrameworkUserWidget::SetNamedSlot(FName SlotName, UUIFrameworkWidget* Wi
 	}
 	else
 	{
+		UUIFrameworkWidget* PreviousWidget = nullptr;
+		if (const FUIFrameworkUserWidgetNamedSlot* PreviousEntry = ReplicatedNamedSlotList.AuthorityFindEntry(SlotName))
+		{
+			PreviousWidget = PreviousEntry->AuthorityGetWidget();
+		}
+
+		// The client does not move UMG content between named slots. Detaching a widget that fills another slot of
+		// this user widget makes the client recreate it in the new one.
+		if (PreviousWidget != Widget && Widget->AuthorityGetParent() == this)
+		{
+			FUIFrameworkModule::AuthorityDetachWidgetFromParent(Widget);
+		}
+
 		// Reset the widget to make sure the id is set and it may have been duplicated during the attach
 		FUIFrameworkUserWidgetNamedSlot Entry;
 		Entry.SlotName = SlotName;
 		Entry.AuthoritySetWidget(Widget);
 		Entry.AuthoritySetWidget(FUIFrameworkModule::AuthorityAttachWidget(this, Entry.AuthorityGetWidget()));
 		ReplicatedNamedSlotList.AuthorityAddEntry(Entry);
+
+		// Detach after the attach, so a new widget taken from inside the previous one is re-parented instead of
+		// removed and re-added with the previous widget's subtree.
+		if (PreviousWidget && PreviousWidget != Entry.AuthorityGetWidget())
+		{
+			FUIFrameworkModule::AuthorityDetachWidgetFromParent(PreviousWidget);
+		}
 	}
 }
 
