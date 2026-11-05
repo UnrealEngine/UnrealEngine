@@ -44,8 +44,8 @@ struct FDebugConsoleDelegates
 class FOutputLogModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	static const FName ModuleName;
 	static OUTPUTLOG_API FOutputLogModule& Get();

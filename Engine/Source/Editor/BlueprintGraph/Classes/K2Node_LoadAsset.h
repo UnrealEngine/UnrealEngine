@@ -39,7 +39,7 @@ public:
 	UE_API virtual FName GetCornerIcon() const override;
 	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	UE_API virtual FText GetMenuCategory() const override;
-	virtual bool NodeCausesStructuralBlueprintChange() const { return true; }
+	virtual bool NodeCausesStructuralBlueprintChange() const override { return true; }
 	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
 	// End of UK2Node interface
 

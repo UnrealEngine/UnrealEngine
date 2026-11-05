@@ -668,7 +668,7 @@ public:
 	// UObject Interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	UE_API virtual void PostLoad() override;

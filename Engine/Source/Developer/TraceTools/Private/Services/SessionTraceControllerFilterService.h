@@ -38,7 +38,7 @@ public:
 	virtual const FTraceStats& GetStats() const override;
 
 	virtual const FString& GetTraceEndpoint() const override { return TraceEndpoint; }
-	virtual FTraceStatus::ETraceSystemStatus GetTraceSystemStatus() const { return TraceSystemStatus; }
+	virtual FTraceStatus::ETraceSystemStatus GetTraceSystemStatus() const override { return TraceSystemStatus; }
 
 	void SetInstanceId(const FGuid& Id) override;
 	bool HasAvailableInstance() const override;

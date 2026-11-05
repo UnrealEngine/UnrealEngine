@@ -40,12 +40,12 @@ TEXTUREBUILD_API void GenericTextureTilingBuildFunction(UE::DerivedData::FBuildC
 template <class ITextureTilerObject>
 class FGenericTextureTilingBuildFunction : public UE::DerivedData::IBuildFunction
 {
-	virtual void Build(UE::DerivedData::FBuildContext& Context) const
+	virtual void Build(UE::DerivedData::FBuildContext& Context) const override
 	{
 		ITextureTilerObject Tiler;
 		GenericTextureTilingBuildFunction(Context, &Tiler, GetName());
 	}
-	virtual void Configure(UE::DerivedData::FBuildConfigContext& Context) const
+	virtual void Configure(UE::DerivedData::FBuildConfigContext& Context) const override
 	{
 		Context.SetCacheBucket(UE::DerivedData::FCacheBucket(UTF8TEXTVIEW("TiledTextures")));
 	}
@@ -62,12 +62,12 @@ TEXTUREBUILD_API void GenericTextureDetileBuildFunction(UE::DerivedData::FBuildC
 template <class ITextureTilerObject>
 class FGenericTextureDetileBuildFunction : public UE::DerivedData::IBuildFunction
 {
-	virtual void Build(UE::DerivedData::FBuildContext& Context) const
+	virtual void Build(UE::DerivedData::FBuildContext& Context) const override
 	{
 		ITextureTilerObject Tiler;
 		GenericTextureDetileBuildFunction(Context, &Tiler, GetName());
 	}
-	virtual void Configure(UE::DerivedData::FBuildConfigContext& Context) const
+	virtual void Configure(UE::DerivedData::FBuildConfigContext& Context) const override
 	{
 		Context.SetCacheBucket(UE::DerivedData::FCacheBucket(UTF8TEXTVIEW("DetiledTextures")));
 	}
@@ -84,11 +84,11 @@ TEXTUREBUILD_API void GenericTextureDecodeBuildFunction(UE::DerivedData::FBuildC
 template <class ITextureFormatObject>
 class FGenericTextureDecodeBuildFunction : public UE::DerivedData::IBuildFunction
 {
-	virtual void Build(UE::DerivedData::FBuildContext& Context) const
+	virtual void Build(UE::DerivedData::FBuildContext& Context) const override
 	{
 		GenericTextureDecodeBuildFunction(Context, GetName());
 	}
-	virtual void Configure(UE::DerivedData::FBuildConfigContext& Context) const
+	virtual void Configure(UE::DerivedData::FBuildConfigContext& Context) const override
 	{
 		Context.SetCacheBucket(UE::DerivedData::FCacheBucket(UTF8TEXTVIEW("DecodedTextures")));
 	}

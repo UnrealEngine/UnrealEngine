@@ -37,7 +37,7 @@ public:
 	CADKERNEL_API virtual void SpawnIdent(FDatabase& Database) override;
 	CADKERNEL_API virtual void ResetMarkersRecursively() const override;
 
-	ESurface GetSurfaceType() const
+	ESurface GetSurfaceType() const override
 	{
 		return ESurface::Ruled;
 	}

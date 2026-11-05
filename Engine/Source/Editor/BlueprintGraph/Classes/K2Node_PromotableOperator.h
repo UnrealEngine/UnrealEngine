@@ -65,7 +65,7 @@ public:
 	UEdGraphPin* FindTolerancePin() const;
 
 	// UK2Node_CallFunction interface
-	virtual void SetFromFunction(const UFunction* Function);
+	virtual void SetFromFunction(const UFunction* Function) override;
 	// End of UK2Node_CallFunction interface
 
 	/** Recombines all split pins and sets the node to have default values (all wildcard pins) */

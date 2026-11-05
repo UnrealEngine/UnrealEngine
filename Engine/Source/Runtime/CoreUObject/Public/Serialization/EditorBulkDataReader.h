@@ -79,7 +79,7 @@ public:
 		return *this;
 	}
 
-	virtual FString GetArchiveName() const
+	virtual FString GetArchiveName() const override
 	{
 		return TEXT("FEditorBulkDataReader");
 	}

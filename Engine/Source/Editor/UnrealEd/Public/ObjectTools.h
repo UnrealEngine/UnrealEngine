@@ -106,7 +106,7 @@ namespace ObjectTools
 		 * @param Object	reference to Object reference
 		 * @return reference to instance of this class
 		 */
-		FArchive& operator<<( UObject*& Obj );
+		FArchive& operator<<( UObject*& Obj ) override;
 
 		/** Stored pointer to array of objects we add object references to */
 		TArray<UObject*>*		ObjectArray;

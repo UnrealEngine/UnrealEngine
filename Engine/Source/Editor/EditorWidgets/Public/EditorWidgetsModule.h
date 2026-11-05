@@ -39,12 +39,12 @@ public:
 	/**
 	 * Called right after the plugin DLL has been loaded and the plugin object has been created
 	 */
-	virtual void StartupModule();
+	virtual void StartupModule() override;
 
 	/**
 	 * Called before the plugin is unloaded, right before the plugin object is destroyed.
 	 */
-	virtual void ShutdownModule();
+	virtual void ShutdownModule() override;
 
 	/**
 	 * Creates a new text box for viewing the names of objects or editing the labels of actors

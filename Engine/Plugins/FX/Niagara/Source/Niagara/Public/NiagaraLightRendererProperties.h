@@ -60,7 +60,7 @@ public:
 	virtual bool PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore) override;
 	virtual void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData) override;
 #if WITH_NIAGARA_RENDERER_DEBUGDRAW
-	virtual bool SupportsDebugDraw() const { return true; }
+	virtual bool SupportsDebugDraw() const override { return true; }
 #endif
 	//UNiagaraRendererProperties Interface END
 

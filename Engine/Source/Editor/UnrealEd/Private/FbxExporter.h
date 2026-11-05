@@ -163,7 +163,7 @@ public:
 	*
 	* The function is saving the dialog state in a user ini file and reload it from there. It is not changing the CDO.
 	*/
-	UNREALED_API void FillExportOptions(bool BatchMode, bool bShowOptionDialog, const FString& FullPath, bool& OutOperationCanceled, bool& bOutExportAll);
+	UNREALED_API void FillExportOptions(bool BatchMode, bool bShowOptionDialog, const FString& FullPath, bool& OutOperationCanceled, bool& bOutExportAll) override;
 
 	/**
 	* Custom set of export options instead of UI dialog. For automation.
@@ -173,37 +173,37 @@ public:
 	/**
 	 * Creates and readies an empty document for export.
 	 */
-	UNREALED_API virtual void CreateDocument();
+	UNREALED_API virtual void CreateDocument() override;
 	
 	/**
 	 * Closes the FBX document, releasing its memory.
 	 */
-	UNREALED_API virtual void CloseDocument();
+	UNREALED_API virtual void CloseDocument() override;
 	
 	/**
 	 * Writes the FBX document to disk and releases it by calling the CloseDocument() function.
 	 */
-	UNREALED_API virtual void WriteToFile(const TCHAR* Filename);
+	UNREALED_API virtual void WriteToFile(const TCHAR* Filename) override;
 	
 	/**
 	 * Exports the light-specific information for a light actor.
 	 */
-	UNREALED_API virtual void ExportLight( ALight* Actor, INodeNameAdapter& NodeNameAdapter );
+	UNREALED_API virtual void ExportLight( ALight* Actor, INodeNameAdapter& NodeNameAdapter ) override;
 
 	/**
 	 * Exports the camera-specific information for a camera actor.
 	 */
-	UNREALED_API virtual void ExportCamera( ACameraActor* Actor, bool bExportComponents, INodeNameAdapter& NodeNameAdapter );
+	UNREALED_API virtual void ExportCamera( ACameraActor* Actor, bool bExportComponents, INodeNameAdapter& NodeNameAdapter ) override;
 
 	/**
 	 * Exports the mesh and the actor information for a brush actor.
 	 */
-	UNREALED_API virtual void ExportBrush(ABrush* Actor, UModel* InModel, bool bConvertToStaticMesh, INodeNameAdapter& NodeNameAdapter );
+	UNREALED_API virtual void ExportBrush(ABrush* Actor, UModel* InModel, bool bConvertToStaticMesh, INodeNameAdapter& NodeNameAdapter ) override;
 
 	/**
 	 * Exports the basic scene information to the FBX document.
 	 */
-	UNREALED_API virtual void ExportLevelMesh( ULevel* InLevel, bool bSelectedOnly, INodeNameAdapter& NodeNameAdapter , bool bSaveAnimSeq = true);
+	UNREALED_API virtual void ExportLevelMesh( ULevel* InLevel, bool bSelectedOnly, INodeNameAdapter& NodeNameAdapter , bool bSaveAnimSeq = true) override;
 
 	/**
 	* Exports the basic scene information to the FBX document, using the passed in Actors
@@ -240,7 +240,7 @@ public:
 	/**
 	 * Exports the mesh and the actor information for a static mesh actor.
 	 */
-	UNREALED_API virtual void ExportStaticMesh( AActor* Actor, UStaticMeshComponent* StaticMeshComponent, INodeNameAdapter& NodeNameAdapter );
+	UNREALED_API virtual void ExportStaticMesh( AActor* Actor, UStaticMeshComponent* StaticMeshComponent, INodeNameAdapter& NodeNameAdapter ) override;
 
 	/**
 	 * Exports a static mesh

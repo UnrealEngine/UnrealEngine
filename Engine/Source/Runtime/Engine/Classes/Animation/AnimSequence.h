@@ -614,7 +614,7 @@ public:
 	// Get a pointer to the data for a given Anim Notify
 	ENGINE_API uint8* FindSyncMarkerPropertyData(int32 SyncMarkerIndex, FArrayProperty*& ArrayProperty);
 
-	virtual int32 GetMarkerUpdateCounter() const { return MarkerDataUpdateCounter; }
+	virtual int32 GetMarkerUpdateCounter() const override { return MarkerDataUpdateCounter; }
 #endif
 
 	/** Sort the sync markers array by time, earliest first. */

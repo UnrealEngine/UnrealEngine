@@ -45,9 +45,9 @@ public:
 	virtual void ModifyContextMenu(FMenuBuilder& MenuBuilder) override { }
 
 	/** Called when the state of a particular Content Browser is being saved to INI */
-	virtual void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const {}
+	virtual void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const override {}
 
 	/** Called when the state of a particular Content Browser is being loaded from INI */
-	virtual void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) {}
+	virtual void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) override {}
 
 };

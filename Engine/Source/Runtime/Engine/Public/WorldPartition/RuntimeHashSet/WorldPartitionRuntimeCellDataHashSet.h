@@ -12,7 +12,7 @@ class UWorldPartitionRuntimeCellDataHashSet : public UWorldPartitionRuntimeCellD
 
 public:
 #if WITH_EDITOR
-	ENGINE_API virtual void DumpStateLog(FHierarchicalLogArchive& Ar) const;
+	ENGINE_API virtual void DumpStateLog(FHierarchicalLogArchive& Ar) const override;
 #endif
 
 	UPROPERTY()

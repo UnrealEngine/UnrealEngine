@@ -36,12 +36,12 @@ public:
 	 *
 	 * @return	true if connection was successfully established, false otherwise
 	 */
-	virtual bool Open( const TCHAR* ConnectionString, const TCHAR* RemoteConnectionIP, const TCHAR* RemoteConnectionStringOverride );
+	virtual bool Open( const TCHAR* ConnectionString, const TCHAR* RemoteConnectionIP, const TCHAR* RemoteConnectionStringOverride ) override;
 
 	/**
 	* Closes connection to database.
 	*/
-	virtual void Close();
+	virtual void Close() override;
 
 	/**
 	* Executes the passed in command on the database.
@@ -50,7 +50,7 @@ public:
 	*
 	* @return true if execution was successful, false otherwise
 	*/
-	virtual bool Execute(const TCHAR* CommandString);
+	virtual bool Execute(const TCHAR* CommandString) override;
 
 	/**
 	 * Executes the passed in command on the database. The caller is responsible for deleting
@@ -61,7 +61,7 @@ public:
 	 *
 	 * @return true if execution was successful, false otherwise
 	 */
-	virtual bool Execute(const TCHAR* CommandString, FDataBaseRecordSet*& RecordSet);
+	virtual bool Execute(const TCHAR* CommandString, FDataBaseRecordSet*& RecordSet) override;
 
 	/**
 	 * Sets the connection string to be used for this connection in the DB proxy.
@@ -86,17 +86,17 @@ private:
 	// Protected functions used internally for iteration.
 protected:
 	/** Moves to the first record in the set. */
-	virtual void MoveToFirst();
+	virtual void MoveToFirst() override;
 
 	/** Moves to the next record in the set. */
-	virtual void MoveToNext();
+	virtual void MoveToNext() override;
 
 	/**
 	 * Returns whether we are at the end.
 	 *
 	 * @return true if at the end, false otherwise
 	 */
-	virtual bool IsAtEnd() const;
+	virtual bool IsAtEnd() const override;
 
 public:
 	/**
@@ -104,21 +104,21 @@ public:
 	 *
 	 * @param	Column	Name of column to retrieve data for in current row
 	 */
-	virtual FString GetString( const TCHAR* Column ) const;
+	virtual FString GetString( const TCHAR* Column ) const override;
 
 	/**
 	 * Returns an integer associated with the passed in field/ column for the current row.
 	 *
 	 * @param	Column	Name of column to retrieve data for in current row
 	 */
-	virtual int32 GetInt( const TCHAR* Column ) const;
+	virtual int32 GetInt( const TCHAR* Column ) const override;
 
 	/**
 	 * Returns a float associated with the passed in field/ column for the current row.
 	 *
 	 * @param	Column	Name of column to retrieve data for in current row
 	 */
-	virtual float GetFloat( const TCHAR* Column ) const;
+	virtual float GetFloat( const TCHAR* Column ) const override;
 
 	/** Constructor. */
 	FRemoteDataBaseRecordSet(int32 ResultSetID, FSocket *Connection);

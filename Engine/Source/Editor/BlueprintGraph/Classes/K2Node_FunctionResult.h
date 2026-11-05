@@ -41,8 +41,8 @@ class UK2Node_FunctionResult : public UK2Node_FunctionTerminator
 	virtual bool ShouldShowNodeProperties() const override { return true; }
 	virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
 	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
-	virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const;
-	virtual void PostPlacedNewNode();
+	virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
+	virtual void PostPlacedNewNode() override;
 	virtual void PostPasteNode() override;
 	virtual bool CanUserDeleteNode() const override;
 	virtual void FixupPinStringDataReferences(FArchive* SavingArchive) override;
@@ -55,7 +55,7 @@ class UK2Node_FunctionResult : public UK2Node_FunctionTerminator
 	//~ End UK2Node_EditablePinBase Interface
 
 	//~ Begin K2Node_FunctionTerminator Interface
-	virtual void PromoteFromInterfaceOverride(bool bIsPrimaryTerminator = true);
+	virtual void PromoteFromInterfaceOverride(bool bIsPrimaryTerminator = true) override;
 	//~ End K2Node_FunctionTerminator Interface
 
 	BLUEPRINTGRAPH_API TArray<UK2Node_FunctionResult*> GetAllResultNodes() const;

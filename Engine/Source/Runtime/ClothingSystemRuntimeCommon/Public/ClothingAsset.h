@@ -221,7 +221,7 @@ public:
 	 * in exactly the same way the render mesh is skinned to create a smooth swap
 	 */
 	UE_DEPRECATED_OVERRIDE(5.7, "Use UClothingAssetCommon::BuildLodTransitionData() instead.")
-	UE_API void BuildLodTransitionData();
+	UE_API void BuildLodTransitionData() override;
 
 	//~ Begin UObject interface
 	/**

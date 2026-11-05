@@ -38,7 +38,7 @@ public:
 	FMemTagTable();
 	virtual ~FMemTagTable();
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 	//TArray<FMemoryTag>& GetTags() { return Tags; }
 	//const TArray<FMemoryTag>& GetTags() const { return Tags; }

@@ -39,7 +39,7 @@ struct FStateTreeAddIntPropertyFunction : public FStateTreePropertyFunctionCommo
 	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const override;
 #endif
 };
 
@@ -58,7 +58,7 @@ struct FStateTreeSubtractIntPropertyFunction : public FStateTreePropertyFunction
 	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const override;
 #endif
 };
 
@@ -77,7 +77,7 @@ struct FStateTreeMultiplyIntPropertyFunction : public FStateTreePropertyFunction
 	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const override;
 #endif
 };
 
@@ -96,7 +96,7 @@ struct FStateTreeDivideIntPropertyFunction : public FStateTreePropertyFunctionCo
 	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const override;
 #endif
 };
 
@@ -127,7 +127,7 @@ struct FStateTreeInvertIntPropertyFunction : public FStateTreePropertyFunctionCo
 	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const override;
 #endif
 };
 
@@ -146,7 +146,7 @@ struct FStateTreeAbsoluteIntPropertyFunction : public FStateTreePropertyFunction
 	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const override;
 #endif
 };
 

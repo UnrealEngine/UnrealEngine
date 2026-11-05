@@ -302,7 +302,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	virtual void SetWorldPartitionResolveData(const FWorldPartitionResolveData& InWorldPartitionResolveData)
+	virtual void SetWorldPartitionResolveData(const FWorldPartitionResolveData& InWorldPartitionResolveData) override
 	{
 		WorldPartitionResolveData = InWorldPartitionResolveData;
 	}

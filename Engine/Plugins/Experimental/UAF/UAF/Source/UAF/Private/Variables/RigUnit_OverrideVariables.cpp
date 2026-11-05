@@ -213,7 +213,7 @@ TArray<FRigVMUserWorkflow> FRigUnit_OverrideVariables::GetSupportedWorkflows(con
 									return InStruct->HasMetaData(FBlueprintTags::BlueprintType);
 								}
 
-								virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs)
+								virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs) override
 								{
 									return false;
 								};

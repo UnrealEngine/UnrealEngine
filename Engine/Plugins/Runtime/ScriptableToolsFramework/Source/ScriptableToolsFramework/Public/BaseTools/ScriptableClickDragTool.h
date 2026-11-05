@@ -181,13 +181,13 @@ public:
 	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
 	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
 	UE_API virtual void OnTerminateDragSequence() override;
-	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn);
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	// IHoverBehaviorTarget API
-	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos);
-	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos);
-	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos);
-	UE_API virtual void OnEndHover();
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 };
 

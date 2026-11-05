@@ -260,7 +260,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	UE_API void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	UE_API virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
 

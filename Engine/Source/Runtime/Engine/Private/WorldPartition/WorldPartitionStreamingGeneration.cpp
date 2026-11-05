@@ -102,11 +102,11 @@ class FGCTempActorContainerInstances : public FGCObject
 	friend class FStreamingGenerationTempActorDescInstance;
 public:
 	//~ Begin FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector)
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
 		Collector.AddReferencedObjects(ContainerInstances);
 	}
-	virtual FString GetReferencerName() const { return TEXT("FTempActorContainer"); }
+	virtual FString GetReferencerName() const override { return TEXT("FTempActorContainer"); }
 	//~ End FGCObject interface
 
 protected:

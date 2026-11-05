@@ -1220,7 +1220,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	virtual const struct FSplineMeshParams* GetSplineParameters() const
+	virtual const struct FSplineMeshParams* GetSplineParameters() const override
 	{
 		return &SplineComponent->SplineParams;
 	}

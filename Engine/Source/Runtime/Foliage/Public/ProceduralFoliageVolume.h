@@ -21,7 +21,7 @@ class AProceduralFoliageVolume: public AVolume, public IWorldPartitionActorLoade
 
 #if WITH_EDITOR
 	//~ Begin AActor Interface
-	FOLIAGE_API virtual void PostRegisterAllComponents();
+	FOLIAGE_API virtual void PostRegisterAllComponents() override;
 	//~ End AActor Interface
 
 	//~ Begin UObject Interface

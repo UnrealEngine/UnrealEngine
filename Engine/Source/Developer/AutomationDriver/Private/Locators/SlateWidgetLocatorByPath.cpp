@@ -125,7 +125,7 @@ public:
 	virtual ~FSlateWidgetLocatorByPath()
 	{ }
 
-	virtual FString ToDebugString() const
+	virtual FString ToDebugString() const override
 	{
 		return TEXT("[By::Path] ") + Path;
 	}

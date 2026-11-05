@@ -217,7 +217,7 @@ public:
 	virtual const TCHAR* GetDescription() const override { return Description; }
 	virtual bool IsFloatingPoint() const override { return bIsFloatingPoint; }
 	virtual bool IsResetEveryFrame() const override { return bIsResetEveryFrame; }
-	virtual ECounterDisplayHint GetDisplayHint() const { return DisplayHint; }
+	virtual ECounterDisplayHint GetDisplayHint() const override { return DisplayHint; }
 	virtual void EnumerateValues(double IntervalStart, double IntervalEnd, bool bIncludeExternalBounds, TFunctionRef<void(double, int64)> Callback) const override;
 	virtual void EnumerateFloatValues(double IntervalStart, double IntervalEnd, bool bIncludeExternalBounds, TFunctionRef<void(double, double)> Callback) const override;
 	virtual void EnumerateOps(double IntervalStart, double IntervalEnd, bool bIncludeExternalBounds, TFunctionRef<void(double, ECounterOpType, int64)> Callback) const override;

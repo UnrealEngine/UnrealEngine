@@ -27,7 +27,7 @@ public:
 		return DefaultName;
 	}
 
-	int32 GetXRSystemFlags() const { return EXRSystemFlags::IsHeadMounted; }
+	int32 GetXRSystemFlags() const override { return EXRSystemFlags::IsHeadMounted; }
 	virtual bool GetRelativeEyePose(int32 DeviceId, int32 ViewIndex, FQuat& OutOrientation, FVector& OutPosition) override;
 	virtual void SetBasePosition(const FVector& InBasePosition) override { BasePosition = InBasePosition; };
 	virtual FVector GetBasePosition() const override { return BasePosition; }

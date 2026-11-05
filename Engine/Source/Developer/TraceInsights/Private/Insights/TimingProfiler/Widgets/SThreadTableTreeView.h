@@ -34,7 +34,7 @@ public:
 	TSharedPtr<FThreadTable> GetThreadTable() { return StaticCastSharedPtr<FThreadTable>(GetTable()); }
 	const TSharedPtr<FThreadTable> GetThreadTable() const { return StaticCastSharedPtr<FThreadTable>(GetTable()); }
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 	/**
 	 * Ticks this widget.  Override in derived classes, but always call the parent implementation.
@@ -49,7 +49,7 @@ public:
 	 * Rebuilds the tree (if necessary).
 	 * @param bResync - If true, it forces a resync even if the list did not changed since last sync.
 	 */
-	virtual void RebuildTree(bool bResync);
+	virtual void RebuildTree(bool bResync) override;
 
 	void SetTracksVisibilityForSelection(bool bVisibility);
 

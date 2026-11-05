@@ -95,7 +95,7 @@ public:
 	virtual bool ShouldLevelKeepRefIfExternal() const override;
 	virtual bool IsEditorOnly() const override;
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) override { return false; }
-	virtual bool IsLockLocation() const { return true; }
+	virtual bool IsLockLocation() const override { return true; }
 	virtual bool IsUserManaged() const override { return false; }
 	ENGINE_API virtual bool CanDeleteSelectedActor(FText& OutReason) const override;
 	virtual bool ActorTypeSupportsDataLayer() const override { return false; }

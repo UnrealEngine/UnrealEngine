@@ -137,12 +137,12 @@ public:
 	 * @return Whether to track the removed component
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Level Snapshots")
-	EFilterResult::Type IsDeletedComponentValid(const FIsDeletedComponentValidParams& Params) const;
+	EFilterResult::Type IsDeletedComponentValid(const FIsDeletedComponentValidParams& Params) const override;
 
 	/**
 	 * This is called when a component was added to the world since the snapshot had been taken. 
 	 * @return Whether to track the added component
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Level Snapshots")
-	EFilterResult::Type IsAddedComponentValid(const FIsAddedComponentValidParams& Params) const;
+	EFilterResult::Type IsAddedComponentValid(const FIsAddedComponentValidParams& Params) const override;
 };

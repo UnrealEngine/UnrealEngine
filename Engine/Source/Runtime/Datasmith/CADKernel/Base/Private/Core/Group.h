@@ -83,7 +83,7 @@ public:
 		Entities.AddUnique(Entity);
 	}
 
-	void Empty()
+	void Empty() override
 	{
 		Entities.Empty();
 	}

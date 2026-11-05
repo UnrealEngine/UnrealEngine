@@ -14,7 +14,7 @@ class UDataLayerInstanceWithAsset : public UDataLayerInstance
 public:
 #if WITH_EDITOR
 	//~ Begin UObject interface
-	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const;
+	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	ENGINE_API virtual void PreEditUndo() override;
 	ENGINE_API virtual void PostEditUndo() override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -52,8 +52,8 @@ public:
 
 protected:
 #if WITH_EDITOR
-	ENGINE_API virtual bool PerformAddActor(AActor* InActor) const;
-	ENGINE_API virtual bool PerformRemoveActor(AActor* InActor) const;
+	ENGINE_API virtual bool PerformAddActor(AActor* InActor) const override;
+	ENGINE_API virtual bool PerformRemoveActor(AActor* InActor) const override;
 
 	bool bSkipCheckReadOnlyForSubLevels;
 #endif

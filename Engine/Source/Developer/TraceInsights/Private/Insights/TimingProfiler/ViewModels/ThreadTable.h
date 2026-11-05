@@ -33,7 +33,7 @@ public:
 	FThreadTable();
 	virtual ~FThreadTable();
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 private:
 	void AddDefaultColumns();

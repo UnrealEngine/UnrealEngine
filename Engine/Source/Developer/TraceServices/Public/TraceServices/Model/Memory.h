@@ -72,9 +72,9 @@ class IMemoryProvider : public IProvider
 public:
 	virtual ~IMemoryProvider() = default;
 
-	virtual void BeginRead() const = 0;
-	virtual void EndRead() const = 0;
-	virtual void ReadAccessCheck() const = 0;
+	virtual void BeginRead() const override = 0;
+	virtual void EndRead() const override = 0;
+	virtual void ReadAccessCheck() const override = 0;
 
 	/**
 	 * @returns Whether the provider is initialized or not.

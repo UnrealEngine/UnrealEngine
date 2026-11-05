@@ -136,7 +136,7 @@ public:
 	void SetViewProjection( const FMatrix& ViewProjectionMatrix );
 	void SetShaderParams( const FVector4& InShaderParams );
 protected:
-	void UpdateParameters();
+	void UpdateParameters() override;
 private:
 	
 	struct FPerElementConstants
@@ -166,7 +166,7 @@ public:
 	void SetShaderParams(const FShaderParams& InShaderParams);
 	void SetGammaValues(const FVector2f& InGammaValues);
 protected:
-	void UpdateParameters();
+	void UpdateParameters() override;
 private:
 	MS_ALIGN(16) struct FPerElementConstants
 	{

@@ -92,7 +92,7 @@ public:
 		Result.bReadOnly = true;
 		return Result;
 	}
-	virtual FDateTime GetPreviousCookTime() const
+	virtual FDateTime GetPreviousCookTime() const override
 	{
 		return Inner->GetPreviousCookTime();
 	}

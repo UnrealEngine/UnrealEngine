@@ -113,7 +113,7 @@ public:
 
 	//~ Begin FTickableGameObject interface
 	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
-	virtual bool IsTickableInEditor() const { return true; }
+	virtual bool IsTickableInEditor() const override { return true; }
 	UE_API virtual ETickableTickType GetTickableTickType() const override;
 	UE_API virtual bool IsTickable() const override;
 	UE_API virtual void Tick(float DeltaTime) override;
@@ -784,7 +784,7 @@ private:
 	 *
 	 * @return						The UWorld* object
 	 */
-	UE_API UWorld* GetWorld() const; // Fallback to GWorld
+	UE_API UWorld* GetWorld() const override; // Fallback to GWorld
 
 	/** Delegate handler for FEditorDelegates::MapChange. It internally calls DataLayerChanged.Broadcast. */
 	UE_API void EditorMapChange();

@@ -34,23 +34,23 @@ class FSwarmInterfaceLocalImpl : public FSwarmInterface
 public:
 	FSwarmInterfaceLocalImpl( void );
 	virtual ~FSwarmInterfaceLocalImpl( void );
-	virtual int32 OpenConnection( FConnectionCallback CallbackFunc, void* CallbackData, TLogFlags LoggingFlags, const TCHAR* OptionsFolder );
-	virtual int32 CloseConnection( void );
-	virtual int32 SendMessage( const FMessage& Message );
-	virtual int32 AddChannel( const TCHAR* FullPath, const TCHAR* ChannelName );
-	virtual int32 TestChannel( const TCHAR* ChannelName );
-	virtual int32 OpenChannel( const TCHAR* ChannelName, TChannelFlags ChannelFlags );
-	virtual int32 CloseChannel( int32 Channel );
-	virtual int32 WriteChannel( int32 Channel, const void* Data, int32 DataSize );
-	virtual int32 ReadChannel( int32 Channel, void* Data, int32 DataSize );
-	virtual int32 OpenJob( const FGuid& JobGuid );
-	virtual int32 BeginJobSpecification( const FJobSpecification& Specification32, const FJobSpecification& Specification64 );
-	virtual int32 AddTask( const FTaskSpecification& Specification );
-	virtual int32 EndJobSpecification( void );
-	virtual int32 CloseJob( void );
-	virtual int32 Log( TVerbosityLevel Verbosity, TLogColour TextColour, const TCHAR* Message );
-	virtual void SetJobGuid( const FGuid& JobGuid );
-	virtual bool IsJobProcessRunning( int32* OutStatus );
+	virtual int32 OpenConnection( FConnectionCallback CallbackFunc, void* CallbackData, TLogFlags LoggingFlags, const TCHAR* OptionsFolder ) override;
+	virtual int32 CloseConnection( void ) override;
+	virtual int32 SendMessage( const FMessage& Message ) override;
+	virtual int32 AddChannel( const TCHAR* FullPath, const TCHAR* ChannelName ) override;
+	virtual int32 TestChannel( const TCHAR* ChannelName ) override;
+	virtual int32 OpenChannel( const TCHAR* ChannelName, TChannelFlags ChannelFlags ) override;
+	virtual int32 CloseChannel( int32 Channel ) override;
+	virtual int32 WriteChannel( int32 Channel, const void* Data, int32 DataSize ) override;
+	virtual int32 ReadChannel( int32 Channel, void* Data, int32 DataSize ) override;
+	virtual int32 OpenJob( const FGuid& JobGuid ) override;
+	virtual int32 BeginJobSpecification( const FJobSpecification& Specification32, const FJobSpecification& Specification64 ) override;
+	virtual int32 AddTask( const FTaskSpecification& Specification ) override;
+	virtual int32 EndJobSpecification( void ) override;
+	virtual int32 CloseJob( void ) override;
+	virtual int32 Log( TVerbosityLevel Verbosity, TLogColour TextColour, const TCHAR* Message ) override;
+	virtual void SetJobGuid( const FGuid& JobGuid ) override;
+	virtual bool IsJobProcessRunning( int32* OutStatus ) override;
 
 private:
 

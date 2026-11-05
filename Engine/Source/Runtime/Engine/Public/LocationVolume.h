@@ -28,7 +28,7 @@ public:
 	//~ Begin AActor Interface
 	virtual bool IsEditorOnly() const override { return true; }
 #if WITH_EDITOR
-	ENGINE_API virtual void PostRegisterAllComponents();
+	ENGINE_API virtual void PostRegisterAllComponents() override;
 	ENGINE_API virtual void UnregisterAllComponents(bool bForReregister) override;
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return false; }
 	//~ End AActor Interface

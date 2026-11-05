@@ -561,8 +561,8 @@ class FAssetRegistryMPCollector : public UE::Cook::IMPCollector
 public:
 	FAssetRegistryMPCollector(UCookOnTheFlyServer& InCOTFS);
 
-	virtual FGuid GetMessageType() const { return FAssetRegistryPackageMessage::MessageType; }
-	virtual const TCHAR* GetDebugName() const { return TEXT("AssetRegistry"); }
+	virtual FGuid GetMessageType() const override { return FAssetRegistryPackageMessage::MessageType; }
+	virtual const TCHAR* GetDebugName() const override { return TEXT("AssetRegistry"); }
 
 	virtual void ClientTickPackage(FMPCollectorClientTickPackageContext& Context) override;
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;

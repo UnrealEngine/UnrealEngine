@@ -53,7 +53,7 @@ public:
 	{}
 	virtual ~TConcertFunctionEventHandler() = default;
 
-	virtual void HandleEvent(const FConcertMessageContext& Context) const
+	virtual void HandleEvent(const FConcertMessageContext& Context) const override
 	{
 		// TODO: template on message type and add checks?
 		Func(Context);
@@ -81,7 +81,7 @@ public:
 	}
 	virtual ~TConcertRawEventHandler() = default;
 
-	virtual void HandleEvent(const FConcertMessageContext& Context) const
+	virtual void HandleEvent(const FConcertMessageContext& Context) const override
 	{
 		(Handler->*Func)(Context);
 	}
@@ -137,7 +137,7 @@ public:
 	}
 	virtual ~TConcertRawRequestHandler() = default;
 
-	virtual TFuture<TSharedPtr<IConcertResponse>> HandleRequest(const FConcertMessageContext& Context) const
+	virtual TFuture<TSharedPtr<IConcertResponse>> HandleRequest(const FConcertMessageContext& Context) const override
 	{
 		return (Handler->*Func)(Context)
 			.Next([](ResponseType&& Response)

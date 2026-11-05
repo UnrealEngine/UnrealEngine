@@ -27,8 +27,8 @@ class FMaterialBakingModule : public IMaterialBakingModule
 {
 public:
 	/** IModuleInterface overrides begin */
-	UE_API virtual void StartupModule();
-	UE_API virtual void ShutdownModule();
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 	/** IModuleInterface overrides end */
 
 	/** Bakes out material properties according to MaterialSettings using MeshSettings and stores the output in Output */

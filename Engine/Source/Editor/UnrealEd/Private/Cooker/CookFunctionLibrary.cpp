@@ -202,7 +202,7 @@ void CookAsset(UObject* Object, const FString& ForPlatform, const FString& Desti
 		{
 			UE::PackageWriter::Private::HashAndWrite(FileData, AccumulatedHash, PackageHashes, WriteOptions);
 		}
-		virtual UE::Cook::ICookSandbox* GetCookSandbox()
+		virtual UE::Cook::ICookSandbox* GetCookSandbox() override
 		{
 			return nullptr;
 		}

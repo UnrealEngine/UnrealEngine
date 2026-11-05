@@ -270,7 +270,7 @@ struct FNiagaraDistributionRangeFloat : public FNiagaraDistributionBase
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 1; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetFloatDef(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetFloatDef(); }
 #endif
 	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 };
@@ -298,7 +298,7 @@ struct FNiagaraDistributionRangeVector2 : public FNiagaraDistributionBase
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 2; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec2Def(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetVec2Def(); }
 #endif
 	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 };
@@ -327,7 +327,7 @@ struct FNiagaraDistributionRangeVector3 : public FNiagaraDistributionBase
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec3Def(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetVec3Def(); }
 #endif
 	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 };
@@ -356,7 +356,7 @@ struct FNiagaraDistributionRangeVector4 : public FNiagaraDistributionBase
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 4; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec4Def(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetVec4Def(); }
 #endif
 };
 
@@ -381,10 +381,10 @@ struct FNiagaraDistributionRangeColor : public FNiagaraDistributionBase
 
 #if WITH_EDITORONLY_DATA
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
-	virtual bool DisplayAsColor() const { return true; }
+	virtual bool DisplayAsColor() const override { return true; }
 	virtual int32 GetBaseNumberOfChannels() const override { return 4; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetColorDef(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetColorDef(); }
 #endif
 };
 
@@ -409,7 +409,7 @@ struct FNiagaraDistributionRangeRotator : public FNiagaraDistributionBase
 	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetQuatDef(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetQuatDef(); }
 #endif
 	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 };
@@ -446,7 +446,7 @@ struct FNiagaraDistributionFloat : public FNiagaraDistributionBase
 	virtual int32 GetBaseNumberOfChannels() const override { return 1; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	NIAGARA_API virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange) override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetFloatDef(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetFloatDef(); }
 #endif
 };
 
@@ -475,7 +475,7 @@ struct FNiagaraDistributionVector2 : public FNiagaraDistributionBase
 	virtual int32 GetBaseNumberOfChannels() const override { return 2; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	NIAGARA_API virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange) override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec2Def(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetVec2Def(); }
 #endif
 };
 
@@ -508,7 +508,7 @@ struct FNiagaraDistributionVector3 : public FNiagaraDistributionBase
 	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	NIAGARA_API virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange) override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec3Def(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetVec3Def(); }
 #endif
 };
 
@@ -522,7 +522,7 @@ struct FNiagaraDistributionPosition : public FNiagaraDistributionVector3
 	explicit FNiagaraDistributionPosition(const FVector3f& ConstantValue) { InitConstant(ConstantValue); }
 
 #if WITH_EDITORONLY_DATA
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetPositionDef(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetPositionDef(); }
 #endif
 };
 
@@ -550,7 +550,7 @@ struct FNiagaraDistributionColor : public FNiagaraDistributionBase
 	virtual int32 GetBaseNumberOfChannels() const override { return 4; }
 	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
 	NIAGARA_API virtual void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange) override;
-	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetColorDef(); }
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const override { return FNiagaraTypeDefinition::GetColorDef(); }
 	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 #endif
 };

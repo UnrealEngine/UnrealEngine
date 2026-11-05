@@ -236,7 +236,7 @@ public:
 
 #if WITH_EDITOR
 
-	ENGINE_API virtual bool GetIsEnabled() const;
+	ENGINE_API virtual bool GetIsEnabled() const override;
 
 	static ENGINE_API FSlateIcon StaticGetIcon();
 

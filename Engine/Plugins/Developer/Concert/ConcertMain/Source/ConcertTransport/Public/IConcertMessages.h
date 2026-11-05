@@ -167,17 +167,17 @@ public:
 
 	virtual ~TConcertMessage() = default;
 
-	virtual FGuid GetMessageId() const
+	virtual FGuid GetMessageId() const override
 	{
 		return MessageTemplate.MessageId;
 	}
 
-	virtual uint16 GetMessageOrderIndex() const
+	virtual uint16 GetMessageOrderIndex() const override
 	{
 		return MessageTemplate.MessageOrderIndex;
 	}
 
-	virtual uint16 GetChannelId() const
+	virtual uint16 GetChannelId() const override
 	{
 		return MessageTemplate.ChannelId;
 	}

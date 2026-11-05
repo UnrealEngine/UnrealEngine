@@ -34,7 +34,7 @@ namespace UE::Mutable::Private
 	public:
 
 		/** Node type hierarchy data. */
-		virtual const FNodeType* GetType() const { return &StaticType; }
+		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:

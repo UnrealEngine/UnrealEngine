@@ -500,7 +500,7 @@ public:
 		}
 	}
 	
-	void BuildBonesToBeRemovedUsedBySkinWeights(const USkeletalMesh* SkeletalMesh, const TArray<FName>& ForceKeepBones, TArray<FName>& OutBonesToRemove)
+	void BuildBonesToBeRemovedUsedBySkinWeights(const USkeletalMesh* SkeletalMesh, const TArray<FName>& ForceKeepBones, TArray<FName>& OutBonesToRemove) override
 	{
 		// Build the list of bones that we need to keep.
 		TSet<int32> KeepBoneIndices;
@@ -512,7 +512,7 @@ public:
 		BuildBonesToBeRemoved(SkeletalMesh, KeepBoneIndices, OutBonesToRemove);
 	}
 	
-	void ReduceBoneCounts(USkeletalMesh* SkeletalMesh, const TArray<FName>& ForceKeepBones, const TArray<FName> BonesToRemove, int32 LODIndex, bool bIncludeBelowLODs)
+	void ReduceBoneCounts(USkeletalMesh* SkeletalMesh, const TArray<FName>& ForceKeepBones, const TArray<FName> BonesToRemove, int32 LODIndex, bool bIncludeBelowLODs) override
 	{
 		if (BonesToRemove.Num() == 0)
 		{

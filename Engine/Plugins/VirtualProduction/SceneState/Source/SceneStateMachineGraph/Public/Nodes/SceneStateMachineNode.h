@@ -69,7 +69,7 @@ public:
 	//~ Begin UEdGraphNode
 	virtual void DestroyNode() override;
 	virtual void PostPasteNode() override;
-	virtual void OnRenameNode(const FString& InNodeName);
+	virtual void OnRenameNode(const FString& InNodeName) override;
 	virtual void AutowireNewNode(UEdGraphPin* InSourcePin) override; 
 	virtual FText GetNodeTitle(ENodeTitleType::Type InTitleType) const override;
 	virtual TArray<UEdGraph*> GetSubGraphs() const override;

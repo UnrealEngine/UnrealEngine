@@ -590,7 +590,7 @@ public:
 
 #if WITH_EDITOR
 public:
-	ENTITY_API virtual void PreSave(FObjectPreSaveContext SaveContext);
+	ENTITY_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	ENTITY_API virtual void PreEditChange(FEditPropertyChain& PropertyChainAboutToChange) override;
 	ENTITY_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	ENTITY_API virtual bool IsCapturingAsRootObjectForTransaction() const override;

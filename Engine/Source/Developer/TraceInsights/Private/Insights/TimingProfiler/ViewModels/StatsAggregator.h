@@ -84,7 +84,7 @@ public:
 	virtual double GetCurrentOperationDuration() override { CurrentOpStopwatch.Update(); return CurrentOpStopwatch.GetAccumulatedTime(); }
 	virtual uint32 GetOperationCount() const override { return OperationCount; }
 
-	virtual FText GetCurrentOperationName() const;
+	virtual FText GetCurrentOperationName() const override;
 
 	//////////////////////////////////////////////////
 

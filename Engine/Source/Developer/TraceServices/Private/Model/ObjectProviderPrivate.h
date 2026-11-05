@@ -26,7 +26,7 @@ public:
 	FObjectSnapshot();
 	virtual ~FObjectSnapshot();
 
-	virtual uint32 GetId() const { return Id; }
+	virtual uint32 GetId() const override { return Id; }
 
 	static inline bool IsValidObjectId(uint32 ObjectId)
 	{
@@ -86,7 +86,7 @@ public:
 	void Validate();
 	void UpdateAggregatedStats();
 
-	virtual void SaveAs(const TCHAR* CsvFileName) const;
+	virtual void SaveAs(const TCHAR* CsvFileName) const override;
 
 private:
 	void ValidateExpectedFlags(FObjectInfo& Obj, EObjectInfoFlags ExpectedFlags);

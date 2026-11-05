@@ -59,7 +59,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		static constexpr uint32 InlineColumnCount = 32;
 
 		TEDSQUERYSTACK_API virtual void RefreshInternal(FTimespan AllottedTime, FRowHandleArray& TargetRows) override;
-		TEDSQUERYSTACK_API virtual void QueryUpdated();
+		TEDSQUERYSTACK_API virtual void QueryUpdated() override;
 
 	private:
 		struct FSearchQuery

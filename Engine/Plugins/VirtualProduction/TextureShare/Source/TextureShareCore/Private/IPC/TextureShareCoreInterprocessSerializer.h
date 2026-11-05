@@ -18,7 +18,7 @@ public:
 		: SrcObject(InSrcObject)
 	{ }
 
-	virtual bool IsWriteStream() const
+	virtual bool IsWriteStream() const override
 	{
 		return false;
 	}
@@ -48,7 +48,7 @@ public:
 		: DstObject(InDstObject)
 	{ }
 	
-	virtual bool IsWriteStream() const
+	virtual bool IsWriteStream() const override
 	{
 		return true;
 	}

@@ -12,8 +12,8 @@ class FCaptureManagerMediaRWModule : public IModuleInterface
 {
 public:
 
-	UE_API void StartupModule();
-	UE_API void ShutdownModule();
+	UE_API void StartupModule() override;
+	UE_API void ShutdownModule() override;
 
 	UE_API FMediaRWManager& Get();
 

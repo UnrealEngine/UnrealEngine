@@ -42,7 +42,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	ENGINE_API FName GetCurrentPhysicalAnimationProfileName() const;
 	
 	/** Creates a new physical animation profile entry */

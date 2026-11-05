@@ -71,7 +71,7 @@ public:
 		return nullptr;
 	}
 
-	virtual ITargetDevicePtr GetDevice( const FTargetDeviceId& DeviceId )
+	virtual ITargetDevicePtr GetDevice( const FTargetDeviceId& DeviceId ) override
 	{
 		if (LocalDevice.IsValid() && (DeviceId == LocalDevice->GetId()))
 		{

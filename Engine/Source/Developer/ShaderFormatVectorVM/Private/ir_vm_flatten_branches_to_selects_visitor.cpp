@@ -96,7 +96,7 @@ public:
 		return nullptr;
 	}
 
-	ir_visitor_status visit_leave(ir_if * ir)
+	ir_visitor_status visit_leave(ir_if * ir) override
 	{
 		//Eventually leave real branches intact but for now we flatten all branches to selects.
 		// 		if (ir->mode == if_branch)
@@ -276,7 +276,7 @@ public:
 		}
 	}
 
-	ir_visitor_status visit_leave(ir_assignment * assign)
+	ir_visitor_status visit_leave(ir_assignment * assign) override
 	{
 		if (curr_if)
 		{
@@ -293,7 +293,7 @@ public:
 		return visit_continue;
 	}
 
-	ir_visitor_status visit_leave(ir_call* call)
+	ir_visitor_status visit_leave(ir_call* call) override
 	{
 		if (curr_if)
 		{

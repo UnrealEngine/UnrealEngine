@@ -18,7 +18,7 @@ public:
 	/**
 	 * FDetailsViewObjectFilter interface
 	 */
-	virtual TArray<FDetailsViewObjectRoot> FilterObjects(const TArray<UObject*>& SourceObjects);
+	virtual TArray<FDetailsViewObjectRoot> FilterObjects(const TArray<UObject*>& SourceObjects) override;
 
 private:
 	bool bAllowMultipleRoots;

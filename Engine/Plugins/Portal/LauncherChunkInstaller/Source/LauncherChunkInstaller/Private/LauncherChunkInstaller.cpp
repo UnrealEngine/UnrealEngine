@@ -19,7 +19,7 @@ public:
 
 	}
 
-	virtual IPlatformChunkInstall* GetPlatformChunkInstall()
+	virtual IPlatformChunkInstall* GetPlatformChunkInstall() override
 	{
 		return ChunkInstaller.Get();
 	}

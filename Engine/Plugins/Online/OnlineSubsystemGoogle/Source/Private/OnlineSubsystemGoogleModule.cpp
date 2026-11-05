@@ -15,7 +15,7 @@ public:
 	FOnlineFactoryGoogle() {}
 	virtual ~FOnlineFactoryGoogle() {}
 
-	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName)
+	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName) override
 	{
 		FOnlineSubsystemGooglePtr OnlineSub = MakeShared<FOnlineSubsystemGoogle, ESPMode::ThreadSafe>(InstanceName);
 		if (OnlineSub->IsEnabled())

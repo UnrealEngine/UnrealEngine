@@ -69,8 +69,8 @@ class UMaterialExpressionComposite : public UMaterialExpression
 
 	//~ Begin UMaterialExpression Interface
 	virtual bool CanRenameNode() const override { return true; }
-	virtual FString GetEditableName() const;
-	virtual void SetEditableName(const FString& NewName);
+	virtual FString GetEditableName() const override;
+	virtual void SetEditableName(const FString& NewName) override;
 
 	virtual TArray<FExpressionOutput>& GetOutputs() override;
 	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")

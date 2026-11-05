@@ -215,9 +215,9 @@ private:
 
 	virtual FName RowValuesPropertyName() override;
 	virtual void SetNumRows(int32 NumRows) override;
-	virtual void InsertRows(int Index, int Count);
-	virtual void DeleteRows(TArrayView<int> RowIndices);
-	virtual void MoveRow(int SourceRowIndex, int TargetRowIndex);
+	virtual void InsertRows(int Index, int Count) override;
+	virtual void DeleteRows(TArrayView<int> RowIndices) override;
+	virtual void MoveRow(int SourceRowIndex, int TargetRowIndex) override;
 	virtual void CopyRow(FChooserColumnBase& SourceColumn, int SourceRowIndex, int TargetRowIndex) override;
 	virtual void CopyFallback(FChooserColumnBase& SourceColumn) override;
 	

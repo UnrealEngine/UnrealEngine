@@ -258,7 +258,7 @@ public:
 	virtual IAsyncReadRequest* ReadRequest(int64 Offset, int64 BytesToRead,
 		EAsyncIOPriorityAndFlags PriorityAndFlags = AIOP_Normal, FAsyncFileCallBack* CompleteCallback = nullptr,
 		uint8* UserSuppliedMemory = nullptr) override;
-	virtual bool UsesCache();
+	virtual bool UsesCache() override;
 
 private:
 	void CreateSegmentData(bool bValid);

@@ -30,7 +30,7 @@ public:
 
 protected:
 
-	UE_API void Initialize(FMessageEndpointBuilder& InBuilder);
+	UE_API void Initialize(FMessageEndpointBuilder& InBuilder) override;
 
 private:
 

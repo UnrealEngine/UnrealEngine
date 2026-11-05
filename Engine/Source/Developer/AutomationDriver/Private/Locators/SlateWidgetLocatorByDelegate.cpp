@@ -13,7 +13,7 @@ public:
 	virtual ~FSlateWidgetLocatorByWidgetDelegate()
 	{ }
 
-	virtual FString ToDebugString() const
+	virtual FString ToDebugString() const override
 	{
 		static const FString TypeString = TEXT("[By::Delegate] ");
 		if (!DebugName.IsEmpty())
@@ -76,7 +76,7 @@ public:
 	virtual ~FSlateWidgetLocatorByWidgetPathDelegate()
 	{ }
 
-	virtual FString ToDebugString() const
+	virtual FString ToDebugString() const override
 	{
 		FString DelegateName;
 #if USE_DELEGATE_TRYGETBOUNDFUNCTIONNAME

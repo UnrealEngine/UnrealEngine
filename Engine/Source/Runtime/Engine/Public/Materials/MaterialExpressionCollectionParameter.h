@@ -60,8 +60,8 @@ class UMaterialExpressionCollectionParameter : public UMaterialExpression
 	virtual FName GetParameterName() const override { return ParameterName; }
 	virtual void SetParameterName(const FName& Name) override { ParameterName = Name; }
 
-	ENGINE_API virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const;
-	ENGINE_API virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::None);
+	ENGINE_API virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const override;
+	ENGINE_API virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::None) override;
 
 	virtual void ValidateParameterName(const bool bAllowDuplicateName) override {};
 

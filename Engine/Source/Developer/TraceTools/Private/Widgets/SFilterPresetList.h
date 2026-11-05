@@ -40,7 +40,7 @@ public:
 	virtual ~SFilterPresetList();
 
 	/** Begin SCompoundWidget overrides */
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	/** End SCompoundWidget overrides */
 
 	/** Returns all filter presets currently set as enabled within this widget */

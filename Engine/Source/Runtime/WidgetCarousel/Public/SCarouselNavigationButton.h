@@ -71,7 +71,7 @@ public:
 				]);
 		}
 
-		void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+		void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 		{
 			if (FPlatformApplicationMisc::IsThisApplicationForeground())
 			{
@@ -83,7 +83,7 @@ public:
 			SBorder::OnMouseEnter(MyGeometry, MouseEvent);
 		}
 
-		void OnMouseLeave(const FPointerEvent& MouseEvent)
+		void OnMouseLeave(const FPointerEvent& MouseEvent) override
 		{
 			if (FPlatformApplicationMisc::IsThisApplicationForeground())
 			{

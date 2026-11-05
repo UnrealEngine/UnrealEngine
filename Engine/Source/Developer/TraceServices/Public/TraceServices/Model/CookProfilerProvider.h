@@ -39,9 +39,9 @@ public:
 
 	virtual ~ICookProfilerProvider() = default;
 
-	virtual void BeginRead() const = 0;
-	virtual void EndRead() const = 0;
-	virtual void ReadAccessCheck() const = 0;
+	virtual void BeginRead() const override = 0;
+	virtual void EndRead() const override = 0;
+	virtual void ReadAccessCheck() const override = 0;
 
 	virtual uint32 GetNumPackages() const = 0;
 	virtual void EnumeratePackages(double StartTime, double EndTime, EnumeratePackagesCallback Callback) const = 0;
@@ -54,9 +54,9 @@ class IEditableCookProfilerProvider : public IEditableProvider
 public:
 	virtual ~IEditableCookProfilerProvider() = default;
 
-	virtual void BeginEdit() const = 0;
-	virtual void EndEdit() const = 0;
-	virtual void EditAccessCheck() const = 0;
+	virtual void BeginEdit() const override = 0;
+	virtual void EndEdit() const override = 0;
+	virtual void EditAccessCheck() const override = 0;
 
 	virtual FPackageData* EditPackage(uint64 Id) = 0;
 

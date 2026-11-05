@@ -234,7 +234,7 @@ public:
 	{
 	}
 
-	virtual void Compile(FKismetFunctionContext& Context, UEdGraphNode* Node)
+	virtual void Compile(FKismetFunctionContext& Context, UEdGraphNode* Node) override
 	{
 		// Generate the output impulse from this node
 		GenerateSimpleThenGoto(Context, *Node);

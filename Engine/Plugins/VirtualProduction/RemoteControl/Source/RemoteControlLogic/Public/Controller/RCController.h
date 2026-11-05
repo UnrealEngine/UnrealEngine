@@ -26,7 +26,7 @@ public:
 	
 #if WITH_EDITOR
 	/** Called after applying a transaction to the object. Used to broadcast Undo related container changes to UI Used to broadcast Undo related container changes to UI */
-	virtual void PostEditUndo();
+	virtual void PostEditUndo() override;
 #endif
 
 	/** Create and add behaviour to behaviour set */

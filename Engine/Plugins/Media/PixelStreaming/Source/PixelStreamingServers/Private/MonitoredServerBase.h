@@ -32,7 +32,7 @@ namespace UE::PixelStreamingServers
 		 * Implemented by derived types. Implementation specific but somehow the server has been tested to see if it ready for connections.
 		 * @return	True if the server is able to be connected to.
 		 **/
-		virtual bool TestConnection() = 0;
+		virtual bool TestConnection() override = 0;
 
 		/**
 		 * @return	Get the directory after PixelStreaming/Resources/WebServers/{ReturnThisDirectoryName}.

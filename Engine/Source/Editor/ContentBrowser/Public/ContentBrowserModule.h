@@ -138,12 +138,12 @@ public:
 	/**
 	 * Called right after the plugin DLL has been loaded and the plugin object has been created
 	 */
-	virtual void StartupModule();
+	virtual void StartupModule() override;
 
 	/**
 	 * Called before the plugin is unloaded, right before the plugin object is destroyed.
 	 */
-	virtual void ShutdownModule();
+	virtual void ShutdownModule() override;
 
 	/** Gets the content browser singleton */
 	virtual IContentBrowserSingleton& Get() const;

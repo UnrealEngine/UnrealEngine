@@ -19,41 +19,41 @@ namespace UE::PixelStreamingInput
 		/**
 		 * Functions passed directly to the wrapped application.
 		 */
-		virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) { WrappedApplication->SetMessageHandler(InMessageHandler); }
-		virtual void PollGameDeviceState(const float TimeDelta) { WrappedApplication->PollGameDeviceState(TimeDelta); }
-		virtual void PumpMessages(const float TimeDelta) { WrappedApplication->PumpMessages(TimeDelta); }
-		virtual void ProcessDeferredEvents(const float TimeDelta) { WrappedApplication->ProcessDeferredEvents(TimeDelta); }
-		virtual void Tick(const float TimeDelta) { WrappedApplication->Tick(TimeDelta); }
-		virtual TSharedRef<FGenericWindow> MakeWindow() { return WrappedApplication->MakeWindow(); }
-		virtual void InitializeWindow(const TSharedRef<FGenericWindow>& Window, const TSharedRef<FGenericWindowDefinition>& InDefinition, const TSharedPtr<FGenericWindow>& InParent, const bool bShowImmediately) { WrappedApplication->InitializeWindow(Window, InDefinition, InParent, bShowImmediately); }
-		virtual void SetCapture(const TSharedPtr<FGenericWindow>& InWindow) { WrappedApplication->SetCapture(InWindow); }
-		virtual void* GetCapture(void) const { return WrappedApplication->GetCapture(); }
-		virtual FModifierKeysState GetModifierKeys() const { return WrappedApplication->GetModifierKeys(); }
-		virtual void SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow) { WrappedApplication->SetHighPrecisionMouseMode(Enable, InWindow); };
-		virtual bool IsUsingHighPrecisionMouseMode() const { return WrappedApplication->IsUsingHighPrecisionMouseMode(); }
-		virtual bool IsUsingTrackpad() const { return WrappedApplication->IsUsingTrackpad(); }
-		virtual bool IsGamepadAttached() const { return WrappedApplication->IsGamepadAttached(); }
-		virtual bool IsKeyboardAttached() const { return WrappedApplication->IsKeyboardAttached(); }
-		virtual void RegisterConsoleCommandListener(const FOnConsoleCommandListener& InListener) { WrappedApplication->RegisterConsoleCommandListener(InListener); }
-		virtual void AddPendingConsoleCommand(const FString& InCommand) { WrappedApplication->AddPendingConsoleCommand(InCommand); }
-		virtual FPlatformRect GetWorkArea(const FPlatformRect& CurrentWindow) const { return WrappedApplication->GetWorkArea(CurrentWindow); }
-		virtual bool TryCalculatePopupWindowPosition(const FPlatformRect& InAnchor, const FVector2D& InSize, const FVector2D& ProposedPlacement, const EPopUpOrientation::Type Orientation, /*OUT*/ FVector2D* const CalculatedPopUpPosition) const { return WrappedApplication->TryCalculatePopupWindowPosition(InAnchor, InSize, ProposedPlacement, Orientation, CalculatedPopUpPosition); }
-		virtual void GetInitialDisplayMetrics(FDisplayMetrics& OutDisplayMetrics) const { WrappedApplication->GetInitialDisplayMetrics(OutDisplayMetrics); }
-		virtual EWindowTitleAlignment::Type GetWindowTitleAlignment() const { return WrappedApplication->GetWindowTitleAlignment(); }
-		virtual EWindowTransparency GetWindowTransparencySupport() const { return WrappedApplication->GetWindowTransparencySupport(); }
-		virtual void DestroyApplication() { WrappedApplication->DestroyApplication(); }
-		virtual IInputInterface* GetInputInterface() { return WrappedApplication->GetInputInterface(); }
-		virtual ITextInputMethodSystem* GetTextInputMethodSystem() { return WrappedApplication->GetTextInputMethodSystem(); }
-		virtual void SendAnalytics(IAnalyticsProvider* Provider) { WrappedApplication->SendAnalytics(Provider); }
-		virtual bool SupportsSystemHelp() const { return WrappedApplication->SupportsSystemHelp(); }
-		virtual void ShowSystemHelp() { WrappedApplication->ShowSystemHelp(); }
-		virtual bool ApplicationLicenseValid(FPlatformUserId PlatformUser = PLATFORMUSERID_NONE) { return WrappedApplication->ApplicationLicenseValid(PlatformUser); }
+		virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override { WrappedApplication->SetMessageHandler(InMessageHandler); }
+		virtual void PollGameDeviceState(const float TimeDelta) override { WrappedApplication->PollGameDeviceState(TimeDelta); }
+		virtual void PumpMessages(const float TimeDelta) override { WrappedApplication->PumpMessages(TimeDelta); }
+		virtual void ProcessDeferredEvents(const float TimeDelta) override { WrappedApplication->ProcessDeferredEvents(TimeDelta); }
+		virtual void Tick(const float TimeDelta) override { WrappedApplication->Tick(TimeDelta); }
+		virtual TSharedRef<FGenericWindow> MakeWindow() override { return WrappedApplication->MakeWindow(); }
+		virtual void InitializeWindow(const TSharedRef<FGenericWindow>& Window, const TSharedRef<FGenericWindowDefinition>& InDefinition, const TSharedPtr<FGenericWindow>& InParent, const bool bShowImmediately) override { WrappedApplication->InitializeWindow(Window, InDefinition, InParent, bShowImmediately); }
+		virtual void SetCapture(const TSharedPtr<FGenericWindow>& InWindow) override { WrappedApplication->SetCapture(InWindow); }
+		virtual void* GetCapture(void) const override { return WrappedApplication->GetCapture(); }
+		virtual FModifierKeysState GetModifierKeys() const override { return WrappedApplication->GetModifierKeys(); }
+		virtual void SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow) override { WrappedApplication->SetHighPrecisionMouseMode(Enable, InWindow); };
+		virtual bool IsUsingHighPrecisionMouseMode() const override { return WrappedApplication->IsUsingHighPrecisionMouseMode(); }
+		virtual bool IsUsingTrackpad() const override { return WrappedApplication->IsUsingTrackpad(); }
+		virtual bool IsGamepadAttached() const override { return WrappedApplication->IsGamepadAttached(); }
+		virtual bool IsKeyboardAttached() const override { return WrappedApplication->IsKeyboardAttached(); }
+		virtual void RegisterConsoleCommandListener(const FOnConsoleCommandListener& InListener) override { WrappedApplication->RegisterConsoleCommandListener(InListener); }
+		virtual void AddPendingConsoleCommand(const FString& InCommand) override { WrappedApplication->AddPendingConsoleCommand(InCommand); }
+		virtual FPlatformRect GetWorkArea(const FPlatformRect& CurrentWindow) const override { return WrappedApplication->GetWorkArea(CurrentWindow); }
+		virtual bool TryCalculatePopupWindowPosition(const FPlatformRect& InAnchor, const FVector2D& InSize, const FVector2D& ProposedPlacement, const EPopUpOrientation::Type Orientation, /*OUT*/ FVector2D* const CalculatedPopUpPosition) const override { return WrappedApplication->TryCalculatePopupWindowPosition(InAnchor, InSize, ProposedPlacement, Orientation, CalculatedPopUpPosition); }
+		virtual void GetInitialDisplayMetrics(FDisplayMetrics& OutDisplayMetrics) const override { WrappedApplication->GetInitialDisplayMetrics(OutDisplayMetrics); }
+		virtual EWindowTitleAlignment::Type GetWindowTitleAlignment() const override { return WrappedApplication->GetWindowTitleAlignment(); }
+		virtual EWindowTransparency GetWindowTransparencySupport() const override { return WrappedApplication->GetWindowTransparencySupport(); }
+		virtual void DestroyApplication() override { WrappedApplication->DestroyApplication(); }
+		virtual IInputInterface* GetInputInterface() override { return WrappedApplication->GetInputInterface(); }
+		virtual ITextInputMethodSystem* GetTextInputMethodSystem() override { return WrappedApplication->GetTextInputMethodSystem(); }
+		virtual void SendAnalytics(IAnalyticsProvider* Provider) override { WrappedApplication->SendAnalytics(Provider); }
+		virtual bool SupportsSystemHelp() const override { return WrappedApplication->SupportsSystemHelp(); }
+		virtual void ShowSystemHelp() override { WrappedApplication->ShowSystemHelp(); }
+		virtual bool ApplicationLicenseValid(FPlatformUserId PlatformUser = PLATFORMUSERID_NONE) override { return WrappedApplication->ApplicationLicenseValid(PlatformUser); }
 
 		/**
 		 * Functions with overridden behavior.
 		 */
-		virtual bool IsMouseAttached() const { return bMouseAlwaysAttached ? true : WrappedApplication->IsMouseAttached(); }
-		virtual bool IsCursorDirectlyOverSlateWindow() const { return true; }
+		virtual bool IsMouseAttached() const override { return bMouseAlwaysAttached ? true : WrappedApplication->IsMouseAttached(); }
+		virtual bool IsCursorDirectlyOverSlateWindow() const override { return true; }
 		virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
 
 		/**

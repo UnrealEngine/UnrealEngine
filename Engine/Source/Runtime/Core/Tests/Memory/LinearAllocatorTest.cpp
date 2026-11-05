@@ -27,7 +27,7 @@ public:
 		return nullptr;
 	}
 
-	virtual void Free(void* Original)
+	virtual void Free(void* Original) override
 	{
 		if (Original)
 		{

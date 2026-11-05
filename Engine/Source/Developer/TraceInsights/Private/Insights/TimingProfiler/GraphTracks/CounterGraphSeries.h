@@ -21,7 +21,7 @@ public:
 	void InitFromProvider();
 	virtual FString FormatValue(double Value) const override;
 	uint32 GetCounterId() const { return CounterId; }
-	virtual bool IsTimeUnit() const { return Type == EGraphType::Time; }
+	virtual bool IsTimeUnit() const override { return Type == EGraphType::Time; }
 	virtual void Update(FTimingGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
 
 private:

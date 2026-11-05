@@ -43,7 +43,7 @@ class UK2Node_DynamicCast : public UK2Node
 	TSubclassOf<class UObject>  TargetType;
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar);
+	virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	//~ Begin UEdGraphNode Interface

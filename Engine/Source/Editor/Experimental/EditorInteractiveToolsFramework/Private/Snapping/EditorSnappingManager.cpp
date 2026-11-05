@@ -114,17 +114,17 @@ namespace UE::Editor::Gizmos
 				}
 			}
 
-			TStatId GetStatId() const
+			TStatId GetStatId() const override
 			{
 				RETURN_QUICK_DECLARE_CYCLE_STAT(UEditorSceneSnappingManager, STATGROUP_Tickables);
 			}
 
-			ETickableTickType GetTickableTickType() const
+			ETickableTickType GetTickableTickType() const override
 			{
 				return ETickableTickType::Conditional;
 			}
 
-			bool IsTickable() const
+			bool IsTickable() const override
 			{
 				return DebugData.bShouldTick && FTickableEditorObject::IsTickable();
 			}

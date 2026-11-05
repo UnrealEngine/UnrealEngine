@@ -128,7 +128,7 @@ protected:
 	 * @param Object	reference to Object reference
 	 * @return reference to instance of this class
 	 */
-	FArchive& operator<<( UObject*& Object )
+	FArchive& operator<<( UObject*& Object ) override
 	{
 		// Check if this is a reference to an object existing in the transient package, and if so, NULL it.
 		if ((Object != NULL) && (Object->GetOutermost() == GetTransientPackage()) )

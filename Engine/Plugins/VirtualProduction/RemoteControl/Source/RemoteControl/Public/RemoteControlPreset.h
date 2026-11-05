@@ -389,7 +389,7 @@ public:
 	virtual void BeginDestroy() override;
 	
 #if WITH_EDITOR
-	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif /*WITH_EDITOR*/
 	//~ End UObject interface
 

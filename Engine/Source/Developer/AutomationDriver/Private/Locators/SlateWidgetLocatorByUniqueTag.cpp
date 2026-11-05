@@ -14,7 +14,7 @@ public:
 	virtual ~FSlateWidgetLocatorByUniqueTag()
 	{ }
 
-	virtual FString ToDebugString() const
+	virtual FString ToDebugString() const override
 	{
 		const FString Address = FString::Printf(TEXT("0x%p"), &UniqueMetaData.Get());
 		return TEXT("[UniqueTag] ") + Address;

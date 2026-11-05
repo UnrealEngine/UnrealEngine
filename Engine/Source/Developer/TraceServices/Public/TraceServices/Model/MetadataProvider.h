@@ -275,9 +275,9 @@ public:
 
 	virtual ~IMetadataProvider() = default;
 
-	virtual void BeginRead() const = 0;
-	virtual void EndRead() const = 0;
-	virtual void ReadAccessCheck() const = 0;
+	virtual void BeginRead() const override = 0;
+	virtual void EndRead() const override = 0;
+	virtual void ReadAccessCheck() const override = 0;
 
 	virtual uint16 GetRegisteredMetadataType(FName Name) const = 0;
 	virtual FName GetRegisteredMetadataName(uint16 Type) const = 0;
@@ -293,9 +293,9 @@ class IEditableMetadataProvider : public IEditableProvider
 public:
 	virtual ~IEditableMetadataProvider() = default;
 
-	virtual void BeginEdit() const = 0;
-	virtual void EndEdit() const = 0;
-	virtual void EditAccessCheck() const = 0;
+	virtual void BeginEdit() const override = 0;
+	virtual void EndEdit() const override = 0;
+	virtual void EditAccessCheck() const override = 0;
 
 	virtual uint16 RegisterMetadataType(const TCHAR* InName, const FMetadataSchema& InSchema) = 0;
 

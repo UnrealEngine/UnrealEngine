@@ -18,9 +18,9 @@ public:
 	//~ End UCommandlet Interface
 
 	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::Finalize; }
-	virtual bool CanParallelize() const { return true; }
+	virtual bool CanParallelize() const override { return true; }
 
-	virtual bool ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
+	virtual bool ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override
 	{
 		return true;
 	}

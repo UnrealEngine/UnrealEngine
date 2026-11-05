@@ -1440,7 +1440,7 @@ public:
 	{
 	}
 
-	virtual void ConstructDiagnostics(UE::Cook::IDeterminismConstructDiagnosticsContext& Context)
+	virtual void ConstructDiagnostics(UE::Cook::IDeterminismConstructDiagnosticsContext& Context) override
 	{
 		FCbWriter Writer;
 		if (!UE::TextureBuildUtilities::TryWriteCookDeterminismDiagnostics(

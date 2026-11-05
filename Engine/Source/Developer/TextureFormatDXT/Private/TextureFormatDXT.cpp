@@ -80,11 +80,11 @@ struct FNVOutputHandler : public nvtt::OutputHandler
 	{
 	}
 
-	virtual void beginImage( int size, int width, int height, int depth, int face, int miplevel )
+	virtual void beginImage( int size, int width, int height, int depth, int face, int miplevel ) override
 	{
 	}
 
-	virtual bool writeData( const void* data, int size )
+	virtual bool writeData( const void* data, int size ) override
 	{
 		check(data);
 		check(Buffer + size <= BufferEnd);
@@ -110,7 +110,7 @@ struct FNVErrorHandler : public nvtt::ErrorHandler
 		bSuccess(true)
 	{}
 
-	virtual void error(nvtt::Error e)
+	virtual void error(nvtt::Error e) override
 	{
 		UE_LOGF(LogTextureFormatDXT, Warning, "nvtt::compress() failed with error '%s'", nvtt::errorString(e));
 		bSuccess = false;
@@ -632,7 +632,7 @@ public:
 	
 	virtual bool CanCallGetTextureFormats() override { return false; }
 
-	virtual ITextureFormat* GetTextureFormat()
+	virtual ITextureFormat* GetTextureFormat() override
 	{
 		if (!Singleton)
 		{

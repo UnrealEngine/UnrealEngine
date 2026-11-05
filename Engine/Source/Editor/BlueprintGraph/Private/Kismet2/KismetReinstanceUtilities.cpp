@@ -1204,7 +1204,7 @@ public:
 	/**
 	 * Serializes a resolved or unresolved object reference
 	 */
-	FArchive& operator<<( FObjectPtr& Obj )
+	FArchive& operator<<( FObjectPtr& Obj ) override
 	{
 		if (ShouldSkipReplacementCheckForObjectPtr(Obj, ReplacementMap, [] (const TPair<FFieldVariant, FFieldVariant>& ReplacementPair) -> const UObject*
 			{
@@ -1782,7 +1782,7 @@ namespace InstancedPropertyUtils
 		}
 
 		//----------------------------------------------------------------------
-		FArchive& operator<<(FObjectPtr& Obj)
+		FArchive& operator<<(FObjectPtr& Obj) override
 		{
 			// Avoid resolving an FObjectPtr if it is not an instanced property
 			FProperty* SerializingProperty = GetSerializedProperty();
@@ -1795,7 +1795,7 @@ namespace InstancedPropertyUtils
 			return FArchiveUObject::operator<<(Obj);
 		}
 
-		FArchive& operator<<(UObject*& Obj)
+		FArchive& operator<<(UObject*& Obj) override
 		{
 			if (Obj != nullptr)
 			{
@@ -1863,7 +1863,7 @@ namespace InstancedPropertyUtils
 		}
 
 		//----------------------------------------------------------------------
-		FArchive& operator<<(FObjectPtr& Obj)
+		FArchive& operator<<(FObjectPtr& Obj) override
 		{
 			// Avoid resolving an FObjectPtr if it is not an instanced property
 			FProperty* SerializingProperty = GetSerializedProperty();
@@ -1876,7 +1876,7 @@ namespace InstancedPropertyUtils
 			return FArchiveUObject::operator<<(Obj);
 		}
 
-		FArchive& operator<<(UObject*& Obj)
+		FArchive& operator<<(UObject*& Obj) override
 		{
 			if (Obj == nullptr)
 			{

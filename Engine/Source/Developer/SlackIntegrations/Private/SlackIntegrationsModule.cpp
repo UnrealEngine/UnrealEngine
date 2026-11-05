@@ -30,7 +30,7 @@ public:
 	}
 
 	/** Get the incoming webhook interface for sending messages to Slack */
-	virtual ISlackIncomingWebhookInterface& GetIncomingWebhookInterface()
+	virtual ISlackIncomingWebhookInterface& GetIncomingWebhookInterface() override
 	{
 		check(IncomingWebhookInterface != nullptr);
 		return *IncomingWebhookInterface;

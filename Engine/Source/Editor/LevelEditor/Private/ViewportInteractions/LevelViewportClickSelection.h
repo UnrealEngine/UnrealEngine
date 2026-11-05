@@ -81,7 +81,7 @@ class ULevelViewportDoubleClickBehavior : public UViewportClickBehavior
 	GENERATED_BODY()
 
 protected:
-	UE_API virtual TOptional<FInputCapturePriority> GetCapturePriority(UE::Editor::ViewportInteractions::EInputStage Stage, const FInputDeviceState& InputState) const;
+	UE_API virtual TOptional<FInputCapturePriority> GetCapturePriority(UE::Editor::ViewportInteractions::EInputStage Stage, const FInputDeviceState& InputState) const override;
 };
 
 /**

@@ -47,7 +47,7 @@ public:
 		Ar.Serialize(Poles);
 	}
 
-	ESurface GetSurfaceType() const
+	ESurface GetSurfaceType() const override
 	{
 		return ESurface::Bezier;
 	}

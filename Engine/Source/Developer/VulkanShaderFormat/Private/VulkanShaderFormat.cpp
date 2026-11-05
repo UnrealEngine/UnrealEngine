@@ -74,7 +74,7 @@ public:
 
 		return Version;
 	}
-	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const
+	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const override
 	{
 		OutFormats.Add(NAME_VULKAN_ES3_1_ANDROID);
 		OutFormats.Add(NAME_VULKAN_SM5_ANDROID);
@@ -99,7 +99,7 @@ public:
 		CompileVulkanShader(Input, PreprocessOutput, Output);
 	}
 
-	virtual const TCHAR* GetPlatformIncludeDirectory() const
+	virtual const TCHAR* GetPlatformIncludeDirectory() const override
 	{
 		return TEXT("Vulkan");
 	}
@@ -126,7 +126,7 @@ public:
 		BuildFunctions.Register(GetShaderFormat(), UE_SHADER_VULKAN_BUILD_VER);
 	}
 
-	virtual IShaderFormat* GetShaderFormat()
+	virtual IShaderFormat* GetShaderFormat() override
 	{
 		if (!Singleton)
 		{

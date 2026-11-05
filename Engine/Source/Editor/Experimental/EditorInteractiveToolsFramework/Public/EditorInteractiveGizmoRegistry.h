@@ -68,9 +68,9 @@ class UEditorGizmoRegistryCategoryEntry_ConditionalSelection : public UEditorGiz
 	GENERATED_BODY()
 public:
 
-	virtual void GetQualifiedGizmoBuilders(const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& InFoundBuilders) PURE_VIRTUAL(UEditorGizmoRegistryCategoryEntry::GetQualifiedGizmoBuilders, );
+	virtual void GetQualifiedGizmoBuilders(const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& InFoundBuilders) override PURE_VIRTUAL(UEditorGizmoRegistryCategoryEntry::GetQualifiedGizmoBuilders, );
 
-	virtual void RegisterGizmoType(UInteractiveGizmoBuilder* InGizmoBuilder);
+	virtual void RegisterGizmoType(UInteractiveGizmoBuilder* InGizmoBuilder) override;
 };
 
 
@@ -81,7 +81,7 @@ class UEditorGizmoRegistryCategoryEntry_Primary : public UEditorGizmoRegistryCat
 public:
 	UEditorGizmoRegistryCategoryEntry_Primary();
 
-	virtual void GetQualifiedGizmoBuilders(const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& FoundBuilders);
+	virtual void GetQualifiedGizmoBuilders(const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& FoundBuilders) override;
 };
 
 UCLASS()
@@ -91,7 +91,7 @@ class UEditorGizmoRegistryCategoryEntry_Accessory : public UEditorGizmoRegistryC
 public:
 	UEditorGizmoRegistryCategoryEntry_Accessory();
 
-	virtual void GetQualifiedGizmoBuilders(const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& FoundBuilders);
+	virtual void GetQualifiedGizmoBuilders(const FToolBuilderState& InToolBuilderState, TArray<UInteractiveGizmoBuilder*>& FoundBuilders) override;
 };
 
 /**

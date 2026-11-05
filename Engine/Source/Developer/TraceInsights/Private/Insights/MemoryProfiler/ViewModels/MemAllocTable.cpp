@@ -1004,7 +1004,7 @@ void FMemAllocTable::AddDefaultColumns()
 		class FMemTagValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
 				if (Node.Is<FMemAllocNode>())
 				{
@@ -1053,7 +1053,7 @@ void FMemAllocTable::AddDefaultColumns()
 		class FPackageMetadataValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
 				if (Node.Is<FMemAllocNode>())
 				{
@@ -1102,7 +1102,7 @@ void FMemAllocTable::AddDefaultColumns()
 		class FAssetMetadataValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
 				if (Node.Is<FMemAllocNode>())
 				{
@@ -1151,7 +1151,7 @@ void FMemAllocTable::AddDefaultColumns()
 		class FClassNameMetadataValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
 				if (Node.Is<FMemAllocNode>())
 				{

@@ -335,7 +335,7 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	//~Begin IWorldPartitionCookPackageObject
 	virtual bool IsLevelPackage() const override { return true; }
 	virtual const UExternalDataLayerAsset* GetExternalDataLayerAsset() const override { return ExternalDataLayerAsset; }
-	virtual FString GetPackageNameToCreate() const { return FString(); }
+	virtual FString GetPackageNameToCreate() const override { return FString(); }
 	virtual bool OnPrepareGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) override { return true; }
 	virtual bool OnPopulateGeneratorPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage) override { return true; }
 	virtual bool OnPopulateGeneratedPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages) override { return true; }

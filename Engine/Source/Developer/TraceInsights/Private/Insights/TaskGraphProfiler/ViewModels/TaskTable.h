@@ -52,7 +52,7 @@ public:
 	FTaskTable();
 	virtual ~FTaskTable();
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 	TArray<FTaskEntry>& GetTaskEntries() { return TaskEntries; }
 	const TArray<FTaskEntry>& GetTaskEntries() const { return TaskEntries; }

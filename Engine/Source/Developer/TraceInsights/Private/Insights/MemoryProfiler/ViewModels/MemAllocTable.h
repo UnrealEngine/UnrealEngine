@@ -61,7 +61,7 @@ public:
 	FMemAllocTable();
 	virtual ~FMemAllocTable();
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 	TArray<FMemoryAlloc>& GetAllocs() { return Allocs; }
 	const TArray<FMemoryAlloc>& GetAllocs() const { return Allocs; }

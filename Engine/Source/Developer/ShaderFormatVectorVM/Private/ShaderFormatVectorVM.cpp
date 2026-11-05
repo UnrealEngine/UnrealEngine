@@ -85,7 +85,7 @@ public:
 		CompileVectorVMShader(Input, PreprocessOutput, Output);
 	}
 
-	virtual const TCHAR* GetPlatformIncludeDirectory() const
+	virtual const TCHAR* GetPlatformIncludeDirectory() const override
 	{
 		return TEXT("");
 	}
@@ -112,7 +112,7 @@ public:
 		BuildFunctions.Register(GetShaderFormat(), UE_SHADER_VECTORVM_BUILD_VER);
 	}
 
-	virtual IShaderFormat* GetShaderFormat()
+	virtual IShaderFormat* GetShaderFormat() override
 	{
 		if (!Singleton)
 		{

@@ -21,7 +21,7 @@ class UMaterialExpressionTextureCollection : public UMaterialExpression
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 
-	virtual UTextureCollection* GetReferencedTextureCollection() const { return TextureCollection; }
+	virtual UTextureCollection* GetReferencedTextureCollection() const override { return TextureCollection; }
 #endif
 	//~ End UMaterialExpression Interface
 };

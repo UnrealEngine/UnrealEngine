@@ -26,7 +26,7 @@ public:
 	UE_API URigVMVariableNode();
 
 	// Override of node title
-	UE_API virtual FString GetNodeTitle() const;
+	UE_API virtual FString GetNodeTitle() const override;
 
 	// Returns the name of the variable
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)

@@ -117,7 +117,7 @@ public:
 	void Construct(const FArguments& InArgs, FName InViewName = NAME_None);
 
 	/** Gets the name of the view. */
-	virtual const FName& GetName() const { return ViewName; }
+	virtual const FName& GetName() const override { return ViewName; }
 
 	/** Sets the tab hosting this view; used by the panel help button to query tab well visibility. */
 	void SetParentTab(const TWeakPtr<SDockTab>& InParentTab);

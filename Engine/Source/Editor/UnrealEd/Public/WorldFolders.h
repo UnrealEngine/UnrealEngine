@@ -84,7 +84,7 @@ public:
 	UE_INTERNAL UNREALED_API void ForEachFolder(TFunctionRef<bool(const FFolder&)> Operation);
 	UE_INTERNAL UNREALED_API void ForEachFolderWithRootObject(const FFolder::FRootObject& InFolderRootObject, TFunctionRef<bool(const FFolder&)> Operation);
 	UE_INTERNAL UNREALED_API void SaveState();
-	UE_INTERNAL UNREALED_API UWorld* GetWorld() const;
+	UE_INTERNAL UNREALED_API UWorld* GetWorld() const override;
 	
 	// Internal function called when this object is removed from the FActorFolders bookkeeping (when the owning world is destroyed)
 	UE_INTERNAL UNREALED_API void OnRemoved();

@@ -59,7 +59,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override
 	{
 		using enum ELiveLinkTopologyMode;
 

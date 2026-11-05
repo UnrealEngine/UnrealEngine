@@ -124,7 +124,7 @@ public:
 	//~ End ILandscapeEditLayerRenderer implementation
 
 	//~ Begin UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
-	LANDSCAPE_API TArray<UE::Landscape::EditLayers::FEditLayerRendererState> GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext);
+	LANDSCAPE_API TArray<UE::Landscape::EditLayers::FEditLayerRendererState> GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) override;
 	//~ End UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
 
 	UTextureRenderTarget2D* Execute(const FLandscapeBrushParameters& InParameters);

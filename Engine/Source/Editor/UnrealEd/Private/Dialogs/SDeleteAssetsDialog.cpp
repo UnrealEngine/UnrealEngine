@@ -131,7 +131,7 @@ public:
 		SMultiColumnTableRow< TSharedPtr<FPendingDelete> >::Construct(FSuperRowType::FArguments(), InOwnerTableView);
 	}
 
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName )
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override
 	{
 		const UE::AssetTools::FAssetDeleteColumn* Column = DeleteModel->GetColumns().Find(ColumnName);
 		if (!Column)
@@ -181,7 +181,7 @@ public:
 		SMultiColumnTableRow<TSharedPtr<FString>>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
 	}
 
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName)
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
 		if (!Item)
 		{

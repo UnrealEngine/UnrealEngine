@@ -55,7 +55,7 @@ protected:
 	{
 		return true;
 	}
-	virtual bool SupportsAutoRestart() const
+	virtual bool SupportsAutoRestart() const override
 	{
 		return true;
 	}
@@ -74,7 +74,7 @@ protected:
 	//~ End UMediaCapture interface
 
 	//~ Begin UObject interface
-	virtual bool IsReadyForFinishDestroy();
+	virtual bool IsReadyForFinishDestroy() override;
 	//~ End UObject interface
 
 	//~ Begin IRivermaxOutputStreamListener interface

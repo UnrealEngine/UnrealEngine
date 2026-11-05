@@ -19,7 +19,7 @@ public:
 	// PostInitProperties is called before RF_NeedInitialization is removed
 	// so its a good place to modify a non-atomic value to see if there is 
 	// any race during default object construction.
-	virtual void PostInitProperties()
+	virtual void PostInitProperties() override
 	{
 		Super::PostInitProperties();
 

@@ -709,9 +709,9 @@ struct op_hook : public op_base
 	}
 	variable_info_node* source_component;
 
-	virtual op_hook* as_hook() { return this; }
+	virtual op_hook* as_hook() override { return this; }
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		TArray<FStringFormatArg> Args;
 		Args.Reserve(3);
@@ -737,7 +737,7 @@ struct op_hook : public op_base
 		return source_component ? FString::Format(FormatStrs[1], Args) : FString::Format(FormatStrs[0], Args);
 	}
 
-	virtual void add_to_bytecode(TArray<uint8>& bytecode)
+	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		check(op_code != EVectorVMOp::done);
 		emit_byte((uint8)op_code, bytecode);
@@ -768,13 +768,13 @@ struct op_standard : public op_base
 		}
 	}
 
-	virtual op_standard* as_standard() { return this; }
+	virtual op_standard* as_standard() override { return this; }
 
 	variable_info_node* dest_component;
 	variable_info_node* source_components[3];
 	unsigned num_operands;
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		TArray<FStringFormatArg> Args;
 		Args.Reserve(9);
@@ -806,7 +806,7 @@ struct op_standard : public op_base
 		return FString::Format(FormatStrs[num_operands], Args);
 	}
 
-	virtual void add_to_bytecode(TArray<uint8>& bytecode)
+	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		check(op_code != EVectorVMOp::done);
 		emit_byte((uint8)op_code, bytecode);
@@ -829,7 +829,7 @@ struct op_standard : public op_base
 		emit_short(dest_component->offset, bytecode);
 	}
 
-	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx)
+	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx) override
 	{
 		return finalize_component_temporary_allocation(parse_state, CompilationOutput, dest_component, temp_registers, op_idx);
 	}
@@ -853,12 +853,12 @@ struct op_input : public op_base
 		, dest_component(nullptr)
 		, instance_idx_component(nullptr)
 	{}
-	virtual op_input* as_input() { return this; }
+	virtual op_input* as_input() override { return this; }
 	unsigned dataset_idx;
 	unsigned register_idx;
 	variable_info_node* dest_component;
 	variable_info_node* instance_idx_component;
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		if (instance_idx_component)
 		{
@@ -875,7 +875,7 @@ struct op_input : public op_base
 		}
 	}
 
-	virtual void add_to_bytecode(TArray<uint8>& bytecode)
+	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		check(dest_component);
 		//if(instance_idx_component)//TODO: Handle the case with an explicit instance index. Probably want a separate VMOp for this 
@@ -888,7 +888,7 @@ struct op_input : public op_base
 		emit_short(dest_component->offset, bytecode);
 	}
 
-	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx)
+	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx) override
 	{
 		return finalize_component_temporary_allocation(parse_state, CompilationOutput, dest_component, temp_registers, op_idx);
 	}
@@ -903,7 +903,7 @@ struct op_input_half : public op_input
 {
 	op_input_half(): op_input(){}
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		if (instance_idx_component)
 		{
@@ -926,7 +926,7 @@ struct op_input_float : public op_input
 {
 	op_input_float() : op_input() {}
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		if (instance_idx_component)
 		{
@@ -948,7 +948,7 @@ struct op_input_int : public op_input
 {
 	op_input_int() : op_input() {}
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		if (instance_idx_component)
 		{
@@ -971,8 +971,8 @@ struct op_input_noadvance : public op_input
 {
 	op_input_noadvance()
 	{}
-	virtual op_input* as_input() { return this; }
-	virtual FString to_string()
+	virtual op_input* as_input() override { return this; }
+	virtual FString to_string() override
 	{
 		if (instance_idx_component)
 		{
@@ -989,7 +989,7 @@ struct op_input_noadvance : public op_input
 		}
 	}
 
-	virtual void add_to_bytecode(TArray<uint8>& bytecode)
+	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		check(dest_component);
 		//if(instance_idx_component)//TODO: Handle the case with an explicit instance index. Probably want a separate VMOp for this 
@@ -1002,7 +1002,7 @@ struct op_input_noadvance : public op_input
 		emit_short(dest_component->offset, bytecode);
 	}
 
-	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx)
+	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx) override
 	{
 		return finalize_component_temporary_allocation(parse_state, CompilationOutput, dest_component, temp_registers, op_idx);
 	}
@@ -1016,7 +1016,7 @@ struct op_input_noadvance : public op_input
 struct op_input_noadvance_int : public op_input_noadvance
 {
 	op_input_noadvance_int() : op_input_noadvance() {}
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		if (instance_idx_component)
 		{
@@ -1037,7 +1037,7 @@ struct op_input_noadvance_int : public op_input_noadvance
 struct op_input_noadvance_float : public op_input_noadvance
 {
 	op_input_noadvance_float() : op_input_noadvance() {}
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		if (instance_idx_component)
 		{
@@ -1058,7 +1058,7 @@ struct op_input_noadvance_float : public op_input_noadvance
 struct op_input_noadvance_half : public op_input_noadvance
 {
 	op_input_noadvance_half() : op_input_noadvance() {}
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		if (instance_idx_component)
 		{
@@ -1083,12 +1083,12 @@ struct op_output : public op_base
 		, instance_idx_component(nullptr)
 		, value_component(nullptr)
 	{}
-	virtual op_output* as_output() { return this; }
+	virtual op_output* as_output() override { return this; }
 	unsigned register_idx, dataset_index;
 	variable_info_node* instance_idx_component;
 	variable_info_node* value_component;
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		check(instance_idx_component);
 		check(value_component);
@@ -1102,7 +1102,7 @@ struct op_output : public op_base
 			value_component->offset);
 	}
 
-	virtual void add_to_bytecode(TArray<uint8>& bytecode)
+	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		check(instance_idx_component);
 		check(value_component);
@@ -1126,7 +1126,7 @@ struct op_output_half : public op_output
 {
 	op_output_half(): op_output(){}
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		check(instance_idx_component);
 		check(value_component);
@@ -1145,7 +1145,7 @@ struct op_output_float : public op_output
 {
 	op_output_float() : op_output() {}
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		check(instance_idx_component);
 		check(value_component);
@@ -1164,7 +1164,7 @@ struct op_output_int : public op_output
 {
 	op_output_int() : op_output() {}
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		check(instance_idx_component);
 		check(value_component);
@@ -1187,13 +1187,13 @@ struct op_index_acquire : public op_base
 		, valid_component(nullptr)
 	{}
 
-	virtual op_index_acquire* as_index_acquire() { return this; }
+	virtual op_index_acquire* as_index_acquire() override { return this; }
 
 	variable_info_node* dest_component;
 	unsigned dataset_idx;
 	variable_info_node* valid_component;
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		check(valid_component);
 
@@ -1204,7 +1204,7 @@ struct op_index_acquire : public op_base
 			valid_component->offset);
 	}
 
-	virtual void add_to_bytecode(TArray<uint8>& bytecode)
+	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		check(valid_component);
 		check(dest_component);
@@ -1216,7 +1216,7 @@ struct op_index_acquire : public op_base
 		emit_short(dest_component->offset, bytecode);
 	}
 
-	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx)
+	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx) override
 	{
 		return finalize_component_temporary_allocation(parse_state, CompilationOutput, dest_component, temp_registers, op_idx);
 	}
@@ -1235,13 +1235,13 @@ struct op_id_acquire : public op_base
 		, id_tag_component(nullptr)
 	{}
 
-	virtual op_id_acquire* as_id_acquire() { return this; }
+	virtual op_id_acquire* as_id_acquire() override { return this; }
 
 	unsigned dataset_idx;
 	variable_info_node* id_index_component;
 	variable_info_node* id_tag_component;
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		check(id_index_component);
 		check(id_tag_component);
@@ -1249,7 +1249,7 @@ struct op_id_acquire : public op_base
 		return FString::Printf(TEXT("AcquireID(%d, [R][%d], [R][%d]);\n"), dataset_idx, id_index_component->offset, id_tag_component->offset);
 	}
 
-	virtual void add_to_bytecode(TArray<uint8>& bytecode)
+	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		check(id_index_component);
 		check(id_tag_component);
@@ -1260,7 +1260,7 @@ struct op_id_acquire : public op_base
 		emit_short(id_tag_component->offset, bytecode);
 	}
 
-	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx)
+	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx) override
 	{
 		if (!finalize_component_temporary_allocation(parse_state, CompilationOutput, id_index_component, temp_registers, op_idx))
 		{
@@ -1290,13 +1290,13 @@ struct op_id_update : public op_base
 		, index_component(nullptr)
 	{}
 
-	virtual op_id_update* as_id_update() { return this; }
+	virtual op_id_update* as_id_update() override { return this; }
 
 	unsigned dataset_idx;
 	variable_info_node* id_component;
 	variable_info_node* index_component;
 
-	virtual FString to_string()
+	virtual FString to_string() override
 	{
 		check(id_component);
 		check(index_component);
@@ -1307,7 +1307,7 @@ struct op_id_update : public op_base
 			index_component->offset);
 	}
 
-	virtual void add_to_bytecode(TArray<uint8>& bytecode)
+	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		check(id_component);
 		check(index_component);
@@ -1318,7 +1318,7 @@ struct op_id_update : public op_base
 		emit_short(index_component->offset, bytecode);
 	}
 
-	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx)
+	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx) override
 	{
 		return true;
 	}
@@ -1332,7 +1332,7 @@ struct op_id_update : public op_base
 
 struct op_external_func : public op_base
 {
-	virtual op_external_func* as_external_func() { return this; }
+	virtual op_external_func* as_external_func() override { return this; }
 
 	op_external_func()
 		: function_index(INDEX_NONE)
@@ -1343,7 +1343,7 @@ struct op_external_func : public op_base
 	unsigned function_index;
 	ir_function_signature* sig;
 	
-	virtual FString to_string() 
+	virtual FString to_string() override 
 	{ 
 		FString Str = FString::Printf(TEXT("%s[func%d]("), ANSI_TO_TCHAR(sig->function_name()), function_index);
 		int32 param_idx = 0;
@@ -1410,7 +1410,7 @@ struct op_external_func : public op_base
 		return !func_is_used;
 	}
 
-	virtual void add_to_bytecode(TArray<uint8>& bytecode)
+	virtual void add_to_bytecode(TArray<uint8>& bytecode) override
 	{
 		if (function_index == -1)
 		{
@@ -1451,7 +1451,7 @@ struct op_external_func : public op_base
 		ctx->success |= finalize_component_temporary_allocation(ctx->parse_state, *ctx->CompilationOutput, node, *ctx->temp_registers, ctx->op_idx);
 	}
 
-	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx)
+	virtual bool finalize(_mesa_glsl_parse_state* parse_state, FVectorVMCompilationOutput&CompilationOutput, TArray<uint32>& temp_registers, unsigned op_idx) override
 	{
 		//don't allocate any temp registers if we're culling the function.
 		function_index = -1;
@@ -1615,7 +1615,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 	}
 
 	/** We visit each variable, decomposing it into a variable_info tree and assigning it's register or buffer locations. */
-	virtual ir_visitor_status visit(ir_variable *var)
+	virtual ir_visitor_status visit(ir_variable *var) override
 	{
 		switch (var->mode)
 		{
@@ -1677,7 +1677,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 	}
 
 	/** When visiting constants, we add them to the compiler output constant set and generate a var_info tree for them, adding them to the uniform buffer. */
-	virtual ir_visitor_status visit(ir_constant *constant)
+	virtual ir_visitor_status visit(ir_constant *constant) override
 	{
 		variable_info *varinfo = (variable_info*)hash_table_find(var_info_table, constant);
 		check(!in_assignee);
@@ -1775,7 +1775,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 		return visit_continue;
 	}
 
-	virtual ir_visitor_status visit_enter(ir_dereference_array* array_deref)
+	virtual ir_visitor_status visit_enter(ir_dereference_array* array_deref) override
 	{
 		//Only supporting array derefs for matrices atm.
 		check(array_deref->array->type->is_matrix());
@@ -1797,7 +1797,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 	}
 
 	/** ir_dereference_variable marks the start of a dereference chain. So we begin traversing the var_info tree for this variable and store the result in curr_node. */
-	virtual ir_visitor_status visit(ir_dereference_variable *deref)
+	virtual ir_visitor_status visit(ir_dereference_variable *deref) override
 	{
 		variable_info *var_info = (variable_info*)hash_table_find(var_info_table, deref->variable_referenced());
 		check(var_info);
@@ -1817,7 +1817,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 	}
 
 	/** As we leave a swizzle we may need to move down from curr_node into a child node. eg. from SomeVector to SomeVector.x */
-	virtual ir_visitor_status visit_leave(ir_swizzle *swiz)
+	virtual ir_visitor_status visit_leave(ir_swizzle *swiz) override
 	{
 		//All non scalar vars have a swizzle to grab the right component.
 		check(swiz->mask.num_components == 1);
@@ -1857,7 +1857,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 	}
 
 	/** As we leave a ir_dereference_record we must move from curr_node into the member dereferenced. E.g. SomeStruct to SomeStruct.Member*/
-	virtual ir_visitor_status visit_leave(ir_dereference_record *deref)
+	virtual ir_visitor_status visit_leave(ir_dereference_record *deref) override
 	{
 		//Must be on the way out of a deref chain here so curr_node should have been set by previous entries in the chain.
 		check(curr_node);
@@ -1889,7 +1889,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 	}
 	
 	/** Visiting expressions, here we build ordered_ops. */
-	virtual ir_visitor_status visit_enter(ir_expression* expression)
+	virtual ir_visitor_status visit_enter(ir_expression* expression) override
 	{
 		check(curr_node == nullptr);
 		check(expression->type->is_scalar());
@@ -1975,7 +1975,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 		ordered_ops.Add(new T());
 	}
 	
-	virtual ir_visitor_status visit_enter(ir_call* call)
+	virtual ir_visitor_status visit_enter(ir_call* call) override
 	{
 		check(curr_node == nullptr);
 
@@ -2276,7 +2276,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 	}
 
 	/** Visiting assignments generates a new op entry and visits it's lhs to populate the dest_component and the RHS to populate the source_components. */
-	virtual ir_visitor_status visit_enter(ir_assignment *assign)
+	virtual ir_visitor_status visit_enter(ir_assignment *assign) override
 	{
 		ir_variable* dest_var = assign->lhs->variable_referenced();
 		check(dest_var);

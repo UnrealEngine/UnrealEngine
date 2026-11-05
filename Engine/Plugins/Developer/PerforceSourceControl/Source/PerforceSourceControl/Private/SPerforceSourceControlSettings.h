@@ -48,7 +48,7 @@ public:
 	/** Get the currently entered password */
 	static FString GetPassword();
 
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime );
+	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 private:
 
 	/** Fire off a source control operation to see what workspaces we have */

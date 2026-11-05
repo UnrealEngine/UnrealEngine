@@ -55,7 +55,7 @@ public:
 		BaseSurface->ResetMarkersRecursively();
 	}
 
-	ESurface GetSurfaceType() const
+	ESurface GetSurfaceType() const override
 	{
 		return ESurface::Offset;
 	}

@@ -61,7 +61,7 @@ private:
     static bool _IsTypedSchema();
 
     // Override SchemaBase virtuals.
-    virtual const TfType &_GetTfType() const;
+    virtual const TfType &_GetTfType() const override;
 
 public:
     /**

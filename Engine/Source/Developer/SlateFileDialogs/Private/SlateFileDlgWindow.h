@@ -166,7 +166,7 @@ private:
 	void OnPathMenuItemClicked( FString ClickedPath );
 	void OnItemSelected(TSharedPtr<FFileEntry> Item, ESelectInfo::Type SelectInfo);
 	void ParseTextField(TArray<FString> &FilenameArray, FString Files);
-	void Tick(const FGeometry &AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	void Tick(const FGeometry &AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	TSharedRef<ITableRow> OnGenerateWidgetForList(TSharedPtr<FFileEntry> Item, const TSharedRef<STableViewBase> &OwnerTable);
 	void OnItemDoubleClicked(TSharedPtr<FFileEntry> Item);

@@ -25,7 +25,7 @@ public:
 
 protected:
 
-	UE_API void Initialize(FMessageEndpointBuilder& InBuilder);
+	UE_API void Initialize(FMessageEndpointBuilder& InBuilder) override;
 
 private:
 	UE_API void HandleUploadStateMessage(const FUploadState& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);

@@ -108,7 +108,7 @@ public:
 		const FBuildActivityPtr InBuildActivity,
 		TSharedPtr<UE::Zen::Build::FBuildServiceInstance> InBuildServiceInstance);
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
-	const FSlateBrush* GetBorder() const;
+	const FSlateBrush* GetBorder() const override;
 	FReply OnBrowseClicked();
 
 private:

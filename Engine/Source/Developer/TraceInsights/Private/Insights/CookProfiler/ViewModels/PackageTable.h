@@ -49,7 +49,7 @@ public:
 	FPackageTable();
 	virtual ~FPackageTable();
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 	TArray<FPackageEntry>& GetPackageEntries() { return PackageEntries; }
 	const TArray<FPackageEntry>& GetPackageEntries() const { return PackageEntries; }

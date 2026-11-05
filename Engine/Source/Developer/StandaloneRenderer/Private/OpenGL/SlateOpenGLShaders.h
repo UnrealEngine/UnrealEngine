@@ -33,7 +33,7 @@ class FSlateOpenGLVS : public FSlateOpenGLShader
 public:
 	FSlateOpenGLVS();
 	~FSlateOpenGLVS();
-	virtual void Create( const FString& Filename );
+	virtual void Create( const FString& Filename ) override;
 };
 
 /**
@@ -44,7 +44,7 @@ class FSlateOpenGLPS : public FSlateOpenGLShader
 public:
 	FSlateOpenGLPS();
 	~FSlateOpenGLPS();
-	virtual void Create( const FString& Filename );
+	virtual void Create( const FString& Filename ) override;
 };
 
 
@@ -64,7 +64,7 @@ protected:
 class FSlateOpenGLElementProgram : public FSlateOpenGLShaderProgram
 {
 public:
-	virtual void CreateProgram( const FSlateOpenGLVS& VertexShader, const FSlateOpenGLPS& PixelShader );
+	virtual void CreateProgram( const FSlateOpenGLVS& VertexShader, const FSlateOpenGLPS& PixelShader ) override;
 	void SetViewProjectionMatrix( const FMatrix& InVP ); 
 	void SetVertexShaderParams( const FVector4f& ShaderParams );
 	void SetTexture( FSlateOpenGLTexture *Texture, uint32 AddressU, uint32 AddressV  );

@@ -26,7 +26,7 @@ class FLevelBlueprintAssetHandler : public IBlueprintAssetHandler
 		return World->PersistentLevel ? World->PersistentLevel->GetLevelScriptBlueprint(bDontCreate) : nullptr;
 	}
 
-	virtual bool AssetContainsBlueprint(const FAssetData& InAssetData) const
+	virtual bool AssetContainsBlueprint(const FAssetData& InAssetData) const override
 	{
 		// Worlds are only considered to contain a blueprint if they have FiB data
 		return InAssetData.TagsAndValues.Contains(FBlueprintTags::FindInBlueprintsData) || InAssetData.TagsAndValues.Contains(FBlueprintTags::UnversionedFindInBlueprintsData);
@@ -42,7 +42,7 @@ class FBlueprintAssetTypeHandler : public IBlueprintAssetHandler
 		return CastChecked<UBlueprint>(InObject);
 	}
 
-	virtual bool AssetContainsBlueprint(const FAssetData& InAssetData) const
+	virtual bool AssetContainsBlueprint(const FAssetData& InAssetData) const override
 	{
 		return true;
 	}

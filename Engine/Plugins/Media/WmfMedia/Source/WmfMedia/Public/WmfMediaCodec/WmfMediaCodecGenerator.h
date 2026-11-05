@@ -27,7 +27,7 @@ public:
 		return T::IsSupported(InSubType);
 	}
 
-	virtual bool SetVideoFormat(const GUID& InSubType, GUID& OutVideoFormat) const
+	virtual bool SetVideoFormat(const GUID& InSubType, GUID& OutVideoFormat) const override
 	{
 		return T::SetOutputFormat(InSubType, OutVideoFormat);
 	}
@@ -36,7 +36,7 @@ public:
 		const GUID& InMajorType,
 		const GUID& InSubType,
 		TComPtr<IMFTopologyNode>& InDecoderNode,
-		TComPtr<IMFTransform>& InTransform)
+		TComPtr<IMFTransform>& InTransform) override
 	{
 		if (!IsCodecSupported(InMajorType, InSubType))
 		{
@@ -54,7 +54,7 @@ public:
 		return true;
 	}
 
-	virtual bool IsHardwareAccelerated() const
+	virtual bool IsHardwareAccelerated() const override
 	{
 		return bIsHardwareAccelerated;
 	}

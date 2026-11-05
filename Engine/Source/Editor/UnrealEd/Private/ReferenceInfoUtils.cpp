@@ -228,7 +228,7 @@ namespace ReferenceInfoUtils
 		 * Adds the object reference to the asset list if it supports thumbnails
 		 * Recursively searches through its references for more assets
 		 */
-		FArchive& operator<<(UObject*& Obj)
+		FArchive& operator<<(UObject*& Obj) override
 		{
 			// Don't check null references or objects already visited
 			if (Obj != NULL && Obj->HasAnyMarks(OBJECTMARK_TagExp) &&

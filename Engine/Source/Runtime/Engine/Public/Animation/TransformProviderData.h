@@ -108,11 +108,11 @@ public:
 	}
 
 #if WITH_EDITOR
-	void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+	void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override
 	{
 	}
 
-	bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
+	bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override
 	{
 		return true;
 	}

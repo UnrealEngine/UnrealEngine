@@ -110,7 +110,7 @@ public:
 #endif //WITH_EDITOR
 
 	//~ Begin UObject Interface
-	virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph);
+	virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
 	virtual void PostActorCreated() override;
 	virtual void Destroyed() override;
 	virtual void BeginDestroy() override;

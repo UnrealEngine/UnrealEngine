@@ -22,5 +22,5 @@ class UExtractLocResCommandlet : public UCommandlet
 
 public:
 
-	virtual int32 Main(const FString& Params);
+	virtual int32 Main(const FString& Params) override;
 };

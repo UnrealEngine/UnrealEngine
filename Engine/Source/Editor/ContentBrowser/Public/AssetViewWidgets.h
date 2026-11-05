@@ -837,7 +837,7 @@ public:
 	bool CanDisplayPrimitiveTools() const { return true; }
 
 	/** Get the border image to display */
-	virtual const FSlateBrush* GetBorderImage() const;
+	virtual const FSlateBrush* GetBorderImage() const override;
 
 	static void InitializeAssetNameHeights();
 	static float GetRegularFontHeight() { return RegularFontHeight; }

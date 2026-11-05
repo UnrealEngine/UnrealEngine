@@ -218,8 +218,8 @@ protected:
 	UE_API virtual void Initialize(IToolsContextQueriesAPI* QueriesAPI, IToolsContextTransactionsAPI* TransactionsAPI) override;
 	UE_API virtual void Shutdown() override;
 
-	UE_API virtual void DeactivateActiveTool(EToolSide WhichSide, EToolShutdownType ShutdownType);
-	UE_API virtual void DeactivateAllActiveTools(EToolShutdownType ShutdownType);
+	UE_API virtual void DeactivateActiveTool(EToolSide WhichSide, EToolShutdownType ShutdownType) override;
+	UE_API virtual void DeactivateAllActiveTools(EToolShutdownType ShutdownType) override;
 
 public:
 	UPROPERTY()

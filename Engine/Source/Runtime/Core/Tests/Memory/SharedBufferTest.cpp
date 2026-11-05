@@ -377,7 +377,7 @@ TEST_CASE_NAMED(FBufferOwnerTest, "System::Core::Memory::BufferOwner", "[Applica
 		}
 
 	private:
-		virtual void MaterializeBuffer()
+		virtual void MaterializeBuffer() override
 		{
 			SetIsMaterialized();
 			bMaterializedRef = true;

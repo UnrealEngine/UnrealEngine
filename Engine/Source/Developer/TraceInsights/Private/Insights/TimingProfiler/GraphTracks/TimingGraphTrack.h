@@ -59,7 +59,7 @@ private:
 	void LoadDefaultSettings();
 
 private:
-	virtual void ContextMenu_ToggleOption_Execute(EGraphOptions Option);
+	virtual void ContextMenu_ToggleOption_Execute(EGraphOptions Option) override;
 
 private:
 	FDelegateHandle OnTrackVisibilityChangedHandle;

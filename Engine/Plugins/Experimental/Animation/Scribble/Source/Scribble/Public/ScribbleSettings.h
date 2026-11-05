@@ -52,7 +52,7 @@ public:
 	UE_API float GetSmoothing() const;
 	UE_API void SetSmoothing(float InValue);
 
-	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override
 	{
 		Super::PostEditChangeProperty(PropertyChangedEvent);
 

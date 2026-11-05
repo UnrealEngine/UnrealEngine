@@ -412,12 +412,12 @@ namespace Metasound
 			virtual void SetOutputDisplayName(const FVertexName& InName, const FText& InDisplayName) override { }
 #endif // WITH_EDITOR
 #if WITH_EDITORONLY_DATA
-			virtual int32 GetSortOrderIndexForInput(const FVertexName& InName) const { return 0; }
-			virtual int32 GetSortOrderIndexForOutput(const FVertexName& InName) const { return 0; }
+			virtual int32 GetSortOrderIndexForInput(const FVertexName& InName) const override { return 0; }
+			virtual int32 GetSortOrderIndexForOutput(const FVertexName& InName) const override { return 0; }
 #endif // WITH_EDITORONLY_DATA
 #if WITH_EDITOR
-			virtual void SetSortOrderIndexForInput(const FVertexName& InName, int32 InSortOrderIndex) { }
-			virtual void SetSortOrderIndexForOutput(const FVertexName& InName, int32 InSortOrderIndex) { }
+			virtual void SetSortOrderIndexForInput(const FVertexName& InName, int32 InSortOrderIndex) override { }
+			virtual void SetSortOrderIndexForOutput(const FVertexName& InName, int32 InSortOrderIndex) override { }
 #endif // WITH_EDITOR
 
 			virtual FNodeHandle AddNode(const FNodeRegistryKey& InNodeClass, FGuid InNodeGuid) override { return INodeController::GetInvalidHandle(); }

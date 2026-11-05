@@ -304,17 +304,17 @@ public:
 		ConnectedLoopNodes[1] = nullptr;
 	}
 
-	virtual bool IsEqualTo(const FLoopNode& OtherNode) const
+	virtual bool IsEqualTo(const FLoopNode& OtherNode) const override
 	{
 		return ((GetIndex() == OtherNode.GetIndex()) && (GetLoopIndex() == OtherNode.GetLoopIndex()));
 	}
 
-	virtual bool IsEqualTo(const FIsoInnerNode& OtherNode) const
+	virtual bool IsEqualTo(const FIsoInnerNode& OtherNode) const override
 	{
 		return false;
 	}
 
-	bool operator==(const FIsoNode& OtherNode) const
+	bool operator==(const FIsoNode& OtherNode) const override
 	{
 		return OtherNode.IsEqualTo(*this);
 	}
@@ -446,17 +446,17 @@ public:
 	{
 	};
 
-	virtual bool IsEqualTo(const FLoopNode& OtherNode) const
+	virtual bool IsEqualTo(const FLoopNode& OtherNode) const override
 	{
 		return false;
 	}
 
-	virtual bool IsEqualTo(const FIsoInnerNode& OtherNode) const
+	virtual bool IsEqualTo(const FIsoInnerNode& OtherNode) const override
 	{
 		return (GetIndex() == OtherNode.GetIndex());
 	}
 
-	bool operator==(const FIsoNode& OtherNode) const
+	bool operator==(const FIsoNode& OtherNode) const override
 	{
 		return OtherNode.IsEqualTo(*this);
 	}

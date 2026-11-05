@@ -104,9 +104,9 @@ class IObjectProvider : public IProvider
 public:
 	virtual ~IObjectProvider() = default;
 
-	virtual void BeginRead() const = 0;
-	virtual void EndRead() const = 0;
-	virtual void ReadAccessCheck() const = 0;
+	virtual void BeginRead() const override = 0;
+	virtual void EndRead() const override = 0;
+	virtual void ReadAccessCheck() const override = 0;
 
 	/**
 	 * Enumerates the available objects.

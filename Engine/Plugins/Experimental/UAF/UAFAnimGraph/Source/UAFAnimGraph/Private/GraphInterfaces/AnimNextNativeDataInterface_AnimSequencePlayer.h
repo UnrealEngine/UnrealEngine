@@ -20,7 +20,7 @@ struct FAnimNextNativeDataInterface_AnimSequencePlayer : public FAnimNextNativeD
 	// FAnimNextNativeDataInterface interface
 	UAFANIMGRAPH_API virtual void BindToFactoryObject(const FBindToFactoryObjectContext& InContext) override;
 #if WITH_EDITORONLY_DATA
-	virtual const UScriptStruct* GetUpgradeTraitStruct() const { return FAnimNextSequencePlayerTraitSharedData::StaticStruct(); }
+	virtual const UScriptStruct* GetUpgradeTraitStruct() const override { return FAnimNextSequencePlayerTraitSharedData::StaticStruct(); }
 #endif
 
 	// The animation object to play

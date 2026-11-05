@@ -748,7 +748,7 @@ private:
 
 		FDeferBlockExpression(const uLang::CExprDefer* InDefer) : Defer(InDefer) {}
 
-		EEmitResult Process(FCodeGenerator* CodeGen)
+		EEmitResult Process(FCodeGenerator* CodeGen) override
 		{
 			return CodeGen->EmitExpression_Internal(Defer->Expr(), (FProperty*)EResultDestination::None);
 		}
@@ -761,7 +761,7 @@ private:
 
 		FDeferEndProfileBlock(FProperty* InTagProp, FProperty* InDataProp) : UserTagProperty(InTagProp), ProfileDataProperty(InDataProp) {}
 
-		EEmitResult Process(FCodeGenerator* CodeGen)
+		EEmitResult Process(FCodeGenerator* CodeGen) override
 		{
 			return CodeGen->EmitEndProfileBlock(UserTagProperty, ProfileDataProperty);
 		}

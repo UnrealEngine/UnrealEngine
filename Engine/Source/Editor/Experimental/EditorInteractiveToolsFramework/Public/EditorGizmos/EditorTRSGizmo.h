@@ -481,7 +481,7 @@ protected:
 
 	/** Prepares data for arc rotation. This will return false if this is not possible (the rotate handle is perpendicular to the view) */
 	UE_API bool OnClickPressRotateArc( const FInputDeviceRay& InPressPos,
-		const FVector& InPlaneNormal, const FVector& InPlaneAxis1, const FVector& InPlaneAxis2, const EAxis::Type InAxis = EAxis::None);
+		const FVector& InPlaneNormal, const FVector& InPlaneAxis1, const FVector& InPlaneAxis2, const EAxis::Type InAxis = EAxis::None) override;
 
 	/** Compute angle (degrees) delta based on screen-space start/end positions. Intended to be used in combination with ComputeAxisRotateDelta */
 	UE_API virtual double ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos) override;
@@ -617,7 +617,7 @@ protected:
 	void HandleSnappingChanges(const FInputDeviceRay& DragPos);
 
 	/** Returns true if the gizmo should be rendered. */
-	UE_API virtual bool CanRender(IToolsContextRenderAPI* InRenderAPI) const;
+	UE_API virtual bool CanRender(IToolsContextRenderAPI* InRenderAPI) const override;
 
 	/** Returns true if the gizmo can be interacted with. */
 	UE_API virtual bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const override;

@@ -17,12 +17,12 @@ namespace UE::PixelStreamingServers
 		virtual ~FServerBase() override;
 
 		/* Begin IServer */
-		virtual void Stop() = 0;
+		virtual void Stop() override = 0;
 		virtual bool HasLaunched() override;
 		virtual bool Launch(FLaunchArgs& InLaunchArgs) override;
 		virtual bool IsReady() override;
 		virtual bool IsTimedOut() override;
-		virtual void GetNumStreamers(TFunction<void(uint16)> OnNumStreamersReceived) = 0;
+		virtual void GetNumStreamers(TFunction<void(uint16)> OnNumStreamersReceived) override = 0;
 		/* End IServer */
 
 		/* Begin FTickableGameObject */
@@ -30,7 +30,7 @@ namespace UE::PixelStreamingServers
 		virtual bool IsTickableInEditor() const override;
 		virtual void Tick(float DeltaTime) override;
 		virtual bool IsTickable() const override;
-		TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreamingServers, STATGROUP_Tickables); }
+		TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreamingServers, STATGROUP_Tickables); }
 		/* End FTickableGameObject */
 	
 	protected:

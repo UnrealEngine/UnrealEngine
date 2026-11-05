@@ -181,7 +181,7 @@ class UAnimPreviewInstance : public UAnimSingleNodeInstance
 	//~ Begin UAnimInstance Interface
 	UE_API virtual void NativeInitializeAnimation() override;
 	UE_API virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
-	virtual bool CanRunParallelWork() const { return false; }
+	virtual bool CanRunParallelWork() const override { return false; }
 protected:
 	UE_API virtual void Montage_Advance(float DeltaTime) override;
 	//~ End UAnimInstance Interface

@@ -292,7 +292,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	//~ Begin IEditLayerRendererProvider implementation
 	// By default this does nothing in a landscape edit layer, but subclasses can override it if 
 	//  they would like to provide additional renderers.
-	virtual TArray<UE::Landscape::EditLayers::FEditLayerRendererState> GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) {  return {};  };
+	virtual TArray<UE::Landscape::EditLayers::FEditLayerRendererState> GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) override {  return {};  };
 	//~ End IEditLayerRendererProvider implementation
 
 

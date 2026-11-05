@@ -201,7 +201,7 @@ public:
 		return BaseString + ChildString;
 	}
 
-	virtual EPixelFormat GetEncodedPixelFormat(const FTextureBuildSettings& InBuildSettings, bool bImageHasAlphaChannel) const
+	virtual EPixelFormat GetEncodedPixelFormat(const FTextureBuildSettings& InBuildSettings, bool bImageHasAlphaChannel) const override
 	{
 		FTextureBuildSettings Settings = GetBaseTextureBuildSettings(InBuildSettings);
 		return GetBaseFormatObject(InBuildSettings.TextureFormatName)->GetEncodedPixelFormat(Settings, bImageHasAlphaChannel);

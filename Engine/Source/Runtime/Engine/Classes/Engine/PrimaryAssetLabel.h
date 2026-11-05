@@ -59,7 +59,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** This scans the class for AssetBundles metadata on asset properties and initializes the AssetBundleData with InitializeAssetBundlesFromMetadata */
-	ENGINE_API virtual void UpdateAssetBundleData();
+	ENGINE_API virtual void UpdateAssetBundleData() override;
 #endif
 
 };

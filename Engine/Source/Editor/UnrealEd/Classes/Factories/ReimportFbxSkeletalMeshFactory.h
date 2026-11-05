@@ -29,9 +29,9 @@ class UReimportFbxSkeletalMeshFactory : public UFbxFactory, public FReimportHand
 	{
 		return Reimport(Obj, INDEX_NONE);
 	}
-	virtual EReimportResult::Type Reimport( UObject* Obj, int32 SourceFileIndex );
+	virtual EReimportResult::Type Reimport( UObject* Obj, int32 SourceFileIndex ) override;
 	virtual int32 GetPriority() const override;
-	virtual void PostImportCleanUp() { CleanUp(); }
+	virtual void PostImportCleanUp() override { CleanUp(); }
 	//~ End FReimportHandler Interface
 
 	//~ Begin UFactory Interface

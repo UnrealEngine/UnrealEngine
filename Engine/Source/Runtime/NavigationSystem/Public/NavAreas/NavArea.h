@@ -86,7 +86,7 @@ public:
 	NAVIGATIONSYSTEM_API virtual void PostInitProperties() override;
 	NAVIGATIONSYSTEM_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	NAVIGATIONSYSTEM_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	NAVIGATIONSYSTEM_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	NAVIGATIONSYSTEM_API virtual void PostCDOCompiled(const FPostCDOCompiledContext& Context) override;
 #endif // WITH_EDITOR
 

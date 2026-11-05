@@ -115,7 +115,7 @@ namespace BuildOptimizationThirdParty
 			}
 
 			/** Retrieve the position and first texture coordinate of the specified index. */
-			virtual nv::Vertex getVertex(unsigned int Index) const
+			virtual nv::Vertex getVertex(unsigned int Index) const override
 			{
 				nv::Vertex Vertex;
 
@@ -165,7 +165,7 @@ namespace BuildOptimizationThirdParty
 				const TArray<uint32>& Indices);
 
 			/** Retrieve the position and first texture coordinate of the specified index. */
-			virtual nv::Vertex getVertex(unsigned int Index) const;
+			virtual nv::Vertex getVertex(unsigned int Index) const override;
 
 		private:
 

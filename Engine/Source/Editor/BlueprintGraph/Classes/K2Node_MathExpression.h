@@ -65,7 +65,7 @@ public:
 	UE_API virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
 	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	UE_API virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
-	virtual bool IsNodePure() const { return !ShouldExpandInsteadCompile(); }
+	virtual bool IsNodePure() const override { return !ShouldExpandInsteadCompile(); }
 	//~ End UK2Node Interface
 
 	//~ Begin UK2Node_EditablePinBase Interface

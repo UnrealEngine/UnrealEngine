@@ -52,7 +52,7 @@ public:
 	virtual EChunkInstallSpeed::Type GetInstallSpeed() override { return EChunkInstallSpeed::Slow; }
 	virtual bool SetInstallSpeed( EChunkInstallSpeed::Type InstallSpeed ) override { return false; }
 	UE_API virtual bool PrioritizePakchunk(int32 PakchunkIndex, EChunkPriority::Type Priority) override;
-	virtual bool DebugStartNextChunk() { return false; }
+	virtual bool DebugStartNextChunk() override { return false; }
 	UE_API virtual void ExternalNotifyChunkAvailable(uint32 PakchunkIndex) override;
 
 	virtual bool SupportsNamedChunkInstall() const override { return true; }

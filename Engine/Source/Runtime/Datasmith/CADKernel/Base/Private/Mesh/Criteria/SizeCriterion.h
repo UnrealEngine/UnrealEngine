@@ -31,7 +31,7 @@ protected:
 
 public:
 
-	void Serialize(FCADKernelArchive& Ar)
+	void Serialize(FCADKernelArchive& Ar) override
 	{
 		FCriterion::Serialize(Ar);
 		Ar << Size;

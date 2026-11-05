@@ -40,7 +40,7 @@ public:
 	/** 
 	 * Blocks until completion of all async texture compilation.
 	 */
-	ENGINE_API void FinishAllCompilation();
+	ENGINE_API void FinishAllCompilation() override;
 
 	/**
 	 * Returns if asynchronous compilation is allowed for this sound wave.
@@ -60,12 +60,12 @@ public:
 	/**
 	 * Cancel any pending work and blocks until it is safe to shut down.
 	 */
-	ENGINE_API void Shutdown();
+	ENGINE_API void Shutdown() override;
 
 	/**
 	 * Called once per frame, fetches completed tasks and actives them in the world.
 	 */
-	ENGINE_API void ProcessAsyncTasks(bool bLimitExecutionTime = false);
+	ENGINE_API void ProcessAsyncTasks(bool bLimitExecutionTime = false) override;
 
 	/** 
 	  * Get the name of the asset type this compiler handles 

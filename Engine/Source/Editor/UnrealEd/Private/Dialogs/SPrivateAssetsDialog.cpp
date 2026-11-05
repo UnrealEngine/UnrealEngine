@@ -41,7 +41,7 @@ public:
 		SMultiColumnTableRow<TSharedPtr<FPendingPrivateAsset>>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
 	}
 
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName)
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
 		if (ColumnName == PrivatizeAssetsView::ColumnID_Asset)
 		{

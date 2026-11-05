@@ -825,7 +825,7 @@ protected:
 
 	virtual EShaderFrequency GetCurrentShaderFrequency() const override;
 
-	bool IsTangentSpaceNormal() const;
+	bool IsTangentSpaceNormal() const override;
 
 	virtual FMaterialShadingModelField GetMaterialShadingModels() const override;
 	virtual FMaterialShadingModelField GetCompiledShadingModels() const override;
@@ -1428,7 +1428,7 @@ protected:
 	/**
 	 * The compiler can run in a different state and this affects caching of sub expression, Expressions are different(e.g. ResolvedView.PrevWorldViewOrigin) when using previous frame's values.
 	 */
-	virtual bool IsCurrentlyCompilingForPreviousFrame() const;
+	virtual bool IsCurrentlyCompilingForPreviousFrame() const override;
 
 	virtual bool IsDevelopmentFeatureEnabled(const FName& FeatureName) const override;
 

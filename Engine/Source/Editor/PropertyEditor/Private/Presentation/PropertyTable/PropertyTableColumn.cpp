@@ -55,7 +55,7 @@ public:
 
 	}
 
-	int32 Compare( const TSharedRef< IPropertyTableRow >& Lhs, const TSharedRef< IPropertyTableRow >& Rhs ) const
+	int32 Compare( const TSharedRef< IPropertyTableRow >& Lhs, const TSharedRef< IPropertyTableRow >& Rhs ) const override
 	{
 		const TSharedRef< IPropertyTableCell > LhsCell = Column->GetCell( Lhs );
 		const TSharedRef< IPropertyTableCell > RhsCell = Column->GetCell( Rhs );
@@ -147,7 +147,7 @@ public:
 
 	}
 
-	int32 Compare( const TSharedRef< IPropertyTableRow >& Lhs, const TSharedRef< IPropertyTableRow >& Rhs ) const
+	int32 Compare( const TSharedRef< IPropertyTableRow >& Lhs, const TSharedRef< IPropertyTableRow >& Rhs ) const override
 	{
 		const TSharedRef< IPropertyTableCell > LhsCell = Column->GetCell( Lhs );
 		const TSharedRef< IPropertyTableCell > RhsCell = Column->GetCell( Rhs );

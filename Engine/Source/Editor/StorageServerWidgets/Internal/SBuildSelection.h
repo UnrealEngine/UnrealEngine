@@ -319,7 +319,7 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, const FBuildSelectionBuildGroupPtr InBuildGroup);
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
-	const FSlateBrush* GetBorder() const;
+	const FSlateBrush* GetBorder() const override;
 	FReply OnBrowseClicked();
 
 private:

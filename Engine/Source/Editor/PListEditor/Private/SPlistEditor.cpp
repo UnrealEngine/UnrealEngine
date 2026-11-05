@@ -331,7 +331,7 @@ public:
 		SMultiColumnTableRow<TSharedPtr<IPListNode> >::Construct( FSuperRowType::FArguments(), InOwnerTable );
 	}
 
-	TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName )
+	TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override
 	{
 		return 
 		Item->GenerateWidgetForColumn(ColumnName, Item->GetDepth(), this);

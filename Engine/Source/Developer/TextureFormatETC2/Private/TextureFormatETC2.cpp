@@ -272,12 +272,12 @@ public:
 		return PF_Unknown;
 	}
 
-	virtual bool CanDecodeFormat(EPixelFormat InPixelFormat) const
+	virtual bool CanDecodeFormat(EPixelFormat InPixelFormat) const override
 	{
 		return IsETCBlockCompressedPixelFormat(InPixelFormat);
 	}
 
-	virtual bool DecodeImage(int32 InSizeX, int32 InSizeY, int32 InNumSlices, EPixelFormat InPixelFormat, bool bInSRGB, const FName& InTextureFormatName, FSharedBuffer InEncodedData, FImage& OutImage, FStringView InTextureName) const
+	virtual bool DecodeImage(int32 InSizeX, int32 InSizeY, int32 InNumSlices, EPixelFormat InPixelFormat, bool bInSRGB, const FName& InTextureFormatName, FSharedBuffer InEncodedData, FImage& OutImage, FStringView InTextureName) const override
 	{
 		Etc::Image::Format EtcFormat;
 		switch (InPixelFormat)
@@ -471,7 +471,7 @@ public:
 	
 	virtual bool CanCallGetTextureFormats() override { return false; }
 
-	virtual ITextureFormat* GetTextureFormat()
+	virtual ITextureFormat* GetTextureFormat() override
 	{
 		if ( Singleton == nullptr )  // not thread safe
 		{

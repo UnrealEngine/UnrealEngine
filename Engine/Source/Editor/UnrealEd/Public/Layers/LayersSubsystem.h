@@ -604,7 +604,7 @@ public:
 	 * @return						The UWorld* object
 	 */
 	UFUNCTION(BlueprintCallable, Category = Layers)
-	UNREALED_API UWorld* GetWorld() const; // Fallback to GWorld
+	UNREALED_API UWorld* GetWorld() const override; // Fallback to GWorld
 
 	/**
 	 * Delegate handler for FEditorDelegates::MapChange. It internally calls LayersChanged.Broadcast.

@@ -246,12 +246,12 @@ public:
 	/**
 	 * Called right after the module has been loaded                   
 	 */
-	virtual void StartupModule();
+	virtual void StartupModule() override;
 
 	/**
 	 * Called by the module manager right before this module is unloaded
 	 */
-	virtual void ShutdownModule();
+	virtual void ShutdownModule() override;
 
 	/**
 	 * Refreshes property windows with a new list of objects to view

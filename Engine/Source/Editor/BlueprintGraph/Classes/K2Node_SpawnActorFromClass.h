@@ -57,7 +57,7 @@ class UK2Node_SpawnActorFromClass : public UK2Node_ConstructObjectFromClass
 	//~ End UK2Node Interface
 
 	//~ Begin UK2Node_ConstructObjectFromClass Interface
-	UE_API virtual UClass* GetClassPinBaseClass() const;
+	UE_API virtual UClass* GetClassPinBaseClass() const override;
 	UE_API virtual bool IsSpawnVarPin(UEdGraphPin* Pin) const override;
 	//~ End UK2Node_ConstructObjectFromClass Interface
 

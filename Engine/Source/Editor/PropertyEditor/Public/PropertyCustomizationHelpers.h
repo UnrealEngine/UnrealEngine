@@ -650,7 +650,7 @@ public:
 		OnRebuildChildren.ExecuteIfBound();
 	}
 
-	virtual TSharedPtr<IPropertyHandle> GetPropertyHandle() const
+	virtual TSharedPtr<IPropertyHandle> GetPropertyHandle() const override
 	{
 		return BaseProperty;
 	}

@@ -241,9 +241,9 @@ namespace ProjectLauncher
 
 		UE_API void CustomizeBuildCookRunExtensionMenu( FMenuBuilder& InMenuBuilder, const ILauncherProfileBuildCookRunRef& InBuildCookRun )  override;
 
-		virtual TSharedRef<FBuildCookRunExtension> CreateBuildCookRunExtension( const FBuildCookRunExtension::FArgs& InArgs ) = 0;
+		virtual TSharedRef<FBuildCookRunExtension> CreateBuildCookRunExtension( const FBuildCookRunExtension::FArgs& InArgs ) override = 0;
 
-		UE_API virtual void CustomizeTree( FLaunchProfileTreeData& ProfileTreeData );
+		UE_API virtual void CustomizeTree( FLaunchProfileTreeData& ProfileTreeData ) override;
 		UE_API virtual void OnPropertyChanged() override;
 
 		// fixme: ideally enumerate FLaunchExtension to find those that are BCR

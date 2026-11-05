@@ -31,7 +31,7 @@ public:
 	void Construct(const FArguments& InArgs, TSharedRef<SDetailTableRowBase> DetailsRow);
 
 private:
-	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const;
+	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	FOptionalSize GetIndentWidth() const;
 	FSlateColor GetRowBackgroundColor(int32 IndentLevel) const;
 	bool IsRowHovered() const;

@@ -146,7 +146,7 @@ private:
 	{
 		typedef typename TMovieSceneChannelTraits<ChannelType>::ExtendedEditorDataType ExtendedEditorDataType;
 
-		virtual const void* GetChannel(int32 Index) const { return &Data[Index]; }
+		virtual const void* GetChannel(int32 Index) const override { return &Data[Index]; }
 
 		/** The actual editor data */
 		TArray<ExtendedEditorDataType> Data;

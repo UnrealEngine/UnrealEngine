@@ -64,22 +64,22 @@ namespace UE::Editor::ComponentTypeRegistry::Private
 		}
 
 		// Begin IUnloadedBlueprintData interface
-		virtual bool HasAnyClassFlags(uint32 InFlagsToCheck) const
+		virtual bool HasAnyClassFlags(uint32 InFlagsToCheck) const override
 		{
 			return (ClassFlags & InFlagsToCheck) != 0;
 		}
 
-		virtual bool HasAllClassFlags(uint32 InFlagsToCheck) const
+		virtual bool HasAllClassFlags(uint32 InFlagsToCheck) const override
 		{
 			return ((ClassFlags & InFlagsToCheck) == InFlagsToCheck);
 		}
 
-		virtual void SetClassFlags(uint32 InFlags)
+		virtual void SetClassFlags(uint32 InFlags) override
 		{
 			ClassFlags = InFlags;
 		}
 
-		virtual bool ImplementsInterface(const UClass* InInterface) const
+		virtual bool ImplementsInterface(const UClass* InInterface) const override
 		{
 			FString InterfacePath = InInterface->GetPathName();
 			for (const FString& ImplementedInterface : ImplementedInterfaces)
@@ -120,7 +120,7 @@ namespace UE::Editor::ComponentTypeRegistry::Private
 			return false;
 		}
 
-		virtual bool IsChildOf(const UClass* InClass) const
+		virtual bool IsChildOf(const UClass* InClass) const override
 		{
 			FComponentClassComboEntryPtr CurrentEntry = FComponentTypeRegistry::Get().FindClassEntryForObjectPath(ParentClassPath);
 			while (CurrentEntry.IsValid())
@@ -144,13 +144,13 @@ namespace UE::Editor::ComponentTypeRegistry::Private
 			return false;
 		}
 
-		virtual bool IsA(const UClass* InClass) const
+		virtual bool IsA(const UClass* InClass) const override
 		{
 			// Unloaded blueprint classes should always be a BPGC, so this just checks against the expected type.
 			return UBlueprintGeneratedClass::StaticClass()->UObject::IsA(InClass);
 		}
 
-		virtual const UClass* GetClassWithin() const
+		virtual const UClass* GetClassWithin() const override
 		{
 			FComponentClassComboEntryPtr CurrentEntry = FComponentTypeRegistry::Get().FindClassEntryForObjectPath(ParentClassPath);
 			while (CurrentEntry.IsValid())
@@ -174,7 +174,7 @@ namespace UE::Editor::ComponentTypeRegistry::Private
 			return nullptr;
 		}
 
-		virtual const UClass* GetNativeParent() const
+		virtual const UClass* GetNativeParent() const override
 		{
 			const UClass* CurrentClass = nullptr;
 			FComponentClassComboEntryPtr CurrentEntry = FComponentTypeRegistry::Get().FindClassEntryForObjectPath(ParentClassPath);
@@ -213,17 +213,17 @@ namespace UE::Editor::ComponentTypeRegistry::Private
 			return nullptr;
 		}
 
-		virtual void SetNormalBlueprintType(bool bInNormalBPType)
+		virtual void SetNormalBlueprintType(bool bInNormalBPType) override
 		{
 			bIsNormalBlueprintType = bInNormalBPType;
 		}
 
-		virtual bool IsNormalBlueprintType() const
+		virtual bool IsNormalBlueprintType() const override
 		{
 			return bIsNormalBlueprintType;
 		}
 
-		virtual TSharedPtr<FString> GetClassName() const
+		virtual TSharedPtr<FString> GetClassName() const override
 		{
 			return ClassName;
 		}

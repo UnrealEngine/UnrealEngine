@@ -1101,7 +1101,7 @@ public:
 		OutFormats.Append(GSupportedTextureFormatNames, sizeof(GSupportedTextureFormatNames)/sizeof(GSupportedTextureFormatNames[0]) ); 
 	}
 
-	virtual EPixelFormat GetEncodedPixelFormat(const FTextureBuildSettings& InBuildSettings, bool bImageHasAlphaChannel) const
+	virtual EPixelFormat GetEncodedPixelFormat(const FTextureBuildSettings& InBuildSettings, bool bImageHasAlphaChannel) const override
 	{
 		int RDOLambda;
 		OodleTex_EncodeEffortLevel EffortLevel;
@@ -1185,12 +1185,12 @@ public:
 		}
 	}
 
-	virtual bool CanDecodeFormat(EPixelFormat InPixelFormat) const
+	virtual bool CanDecodeFormat(EPixelFormat InPixelFormat) const override
 	{
 		return OodleBCNFromPixelFormat(InPixelFormat) != OodleTex_BC_Invalid;
 	}
 
-	virtual bool DecodeImage(int32 InSizeX, int32 InSizeY, int32 InNumSlices, EPixelFormat InPixelFormat, bool bInSRGB, const FName& InTextureFormatName, FSharedBuffer InEncodedData, FImage& OutImage, FStringView InTextureName) const
+	virtual bool DecodeImage(int32 InSizeX, int32 InSizeY, int32 InNumSlices, EPixelFormat InPixelFormat, bool bInSRGB, const FName& InTextureFormatName, FSharedBuffer InEncodedData, FImage& OutImage, FStringView InTextureName) const override
 	{
 		// Should we go to linear or not?
 		OodleTex_PixelFormat DestOoFormat = OodleTex_PixelFormat_4_U8_BGRA;
@@ -2001,7 +2001,7 @@ public:
 
 	virtual bool CanCallGetTextureFormats() override { return false; }
 
-	virtual ITextureFormat* GetTextureFormat()
+	virtual ITextureFormat* GetTextureFormat() override
 	{
 		// this is called several times during normal init
 		

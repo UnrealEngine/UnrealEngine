@@ -28,7 +28,7 @@ public:
 	UE_API UCameraCalibrationSettings();
 
 	//~ Begin UDeveloperSettings interface
-	UE_API virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const override;
 #if WITH_EDITOR
 	UE_API virtual FText GetSectionText() const override;
 	UE_API virtual FName GetSectionName() const override;
@@ -220,7 +220,7 @@ public:
 	UE_API UCameraCalibrationEditorSettings();
 
 	//~ Begin UDeveloperSettings interface
-	UE_API virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const override;
 #if WITH_EDITOR
 	UE_API virtual FText GetSectionText() const override;
 	UE_API virtual FName GetSectionName() const override;

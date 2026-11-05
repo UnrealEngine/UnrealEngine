@@ -155,7 +155,7 @@ public:
 	 * @see UPackage::Save, FSoftObjectPathThreadContext::GetSerializationOptions, FSoftObjectPath::ImportTextItem
 	 * @todo: cooker should have a better way to filter editor only objects for 'unsolicited' references.
 	 */
-	virtual bool IsEditorOnly() const
+	virtual bool IsEditorOnly() const override
 	{
 		return true;
 	}

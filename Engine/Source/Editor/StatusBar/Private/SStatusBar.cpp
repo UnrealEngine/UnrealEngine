@@ -102,7 +102,7 @@ class SDrawerOverlay : public SCompoundWidget
 		return true;
 	}
 
-	virtual FVector2D ComputeDesiredSize(float) const
+	virtual FVector2D ComputeDesiredSize(float) const override
 	{
 		return FVector2D(1.0f, TargetHeight + ShadowOffset.Y);
 	}
@@ -527,7 +527,7 @@ public:
 		}
 	}
 
-	virtual FVector2D ComputeDesiredSize(float Scale) const
+	virtual FVector2D ComputeDesiredSize(float Scale) const override
 	{
 		return SCompoundWidget::ComputeDesiredSize(Scale) * FVector2D(OpenCloseEasingCurve.GetLerp(), 1.0f);
 	}

@@ -80,7 +80,7 @@ public:
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* Schema) const override;
 	virtual bool IsActionFilteredOut(FBlueprintActionFilter const& Filter) override;
-	virtual void PostPlacedNewNode();
+	virtual void PostPlacedNewNode() override;
 	// End of UEdGraphNode interface
 
 	// UK2Node interface

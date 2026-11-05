@@ -305,7 +305,7 @@ public:
 	LANDSCAPE_API static void SplitHeightmap(ULandscapeComponent* Comp, ALandscapeProxy* TargetProxy = nullptr, class FMaterialUpdateContext* InOutUpdateContext = nullptr, TArray<class FComponentRecreateRenderStateContext>* InOutRecreateRenderStateContext = nullptr, bool InReregisterComponent = true);
 	
 	//~ Begin APartitionActor Interface
-	virtual bool IsPartitionActorNameAffectedByDataLayers() const { return false; }
+	virtual bool IsPartitionActorNameAffectedByDataLayers() const override { return false; }
 	//~ End APartitionActor Interface
 
 	//~ Begin UObject Interface.

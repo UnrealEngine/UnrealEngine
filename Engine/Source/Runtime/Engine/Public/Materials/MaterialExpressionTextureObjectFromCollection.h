@@ -63,7 +63,7 @@ public:
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 
-	virtual UTextureCollection* GetReferencedTextureCollection() const { return TextureCollectionObject; }
+	virtual UTextureCollection* GetReferencedTextureCollection() const override { return TextureCollectionObject; }
 #endif
 	//~ End UMaterialExpression Interface
 };

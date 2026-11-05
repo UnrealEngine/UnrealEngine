@@ -33,7 +33,7 @@ private:
 	AIMODULE_API virtual void CleanupMemory(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTMemoryClear::Type CleanupType) const override;
 
 #if WITH_EDITOR
-	AIMODULE_API virtual FString GetErrorMessage() const;
+	AIMODULE_API virtual FString GetErrorMessage() const override;
 	AIMODULE_API virtual FName GetNodeIconName() const override;
 	AIMODULE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR

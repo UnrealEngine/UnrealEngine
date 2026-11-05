@@ -89,8 +89,8 @@ private:
 	FReply OnClickedFocusContentBrowser();
 	FReply OnClickedFocusReferenceViewer();
 
-	void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-	void OnMouseLeave(const FPointerEvent& MouseEvent);
+	void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 	void OnShowContextMenu(FExecuteAction SyncExecute, FCanExecuteAction SyncCanExecute, FExecuteAction ViewExecute, FCanExecuteAction ViewCanExecute);
 
@@ -169,7 +169,7 @@ public:
 
 	virtual void ToggleExpansion() override;
 
-	virtual int32 DoesItemHaveChildren() const;
+	virtual int32 DoesItemHaveChildren() const override;
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 

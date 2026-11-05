@@ -27,7 +27,7 @@ namespace UE::IoStoreInsights
 		void SetAnalysisSession(const TraceServices::IAnalysisSession* InAnalysisSession);
 
 		virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-		virtual void RebuildTree(bool bResync);
+		virtual void RebuildTree(bool bResync) override;
 
 	private:
 		bool bRangeDirty = false;

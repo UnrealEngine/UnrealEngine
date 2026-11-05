@@ -1091,7 +1091,7 @@ public:
 	
 	virtual bool CanCallGetTextureFormats() override { return false; }
 
-	virtual ITextureFormat* GetTextureFormat()
+	virtual ITextureFormat* GetTextureFormat() override
 	{
 		if (!Singleton)
 		{

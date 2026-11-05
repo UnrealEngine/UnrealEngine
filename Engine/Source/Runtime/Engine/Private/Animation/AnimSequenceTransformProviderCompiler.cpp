@@ -247,7 +247,7 @@ void FAnimSequenceTransformProviderCompilingManager::FinishCompilation(TArrayVie
 			{
 			}
 
-			void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority)
+			void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority) override
 			{
 				// No-op: rescheduling not implemented for this asset type
 			}

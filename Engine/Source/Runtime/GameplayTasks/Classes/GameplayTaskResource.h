@@ -52,7 +52,7 @@ public:
 
 protected:
 #if WITH_EDITOR
-	GAMEPLAYTASKS_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	GAMEPLAYTASKS_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 	GAMEPLAYTASKS_API void UpdateAutoResourceID();

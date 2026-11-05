@@ -34,7 +34,7 @@ public:
 		return Other.GetType() == GetType() && Inner->Equals(*((const FBundleHandleData&)Other).Inner);
 	}
 
-	virtual uint32 GetHashCode() const
+	virtual uint32 GetHashCode() const override
 	{
 		return Inner->GetHashCode();
 	}

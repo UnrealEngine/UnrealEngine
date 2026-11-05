@@ -127,7 +127,7 @@ struct TSceneOutlinerFilter : public FSceneOutlinerFilter
 		return DefaultBehaviour == EDefaultBehaviour::Pass;
 	}
 
-	virtual bool GetInteractiveState(const ISceneOutlinerTreeItem& InItem) const
+	virtual bool GetInteractiveState(const ISceneOutlinerTreeItem& InItem) const override
 	{
 		if (const T* CastedItem = InItem.CastTo<T>())
 		{

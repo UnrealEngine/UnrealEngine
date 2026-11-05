@@ -21,10 +21,10 @@ namespace UE::OSC
 		virtual ~FClientProxy();
 
 		UE_DEPRECATED(5.5, "Use GetSendIPEndpoint instead")
-		virtual void GetSendIPAddress(FString& InIPAddress, int32& Port) const { }
+		virtual void GetSendIPAddress(FString& InIPAddress, int32& Port) const override { }
 
 		UE_DEPRECATED(5.5, "Use SetSendIPEndpoint instead")
-		virtual bool SetSendIPAddress(const FString& InIPAddress, const int32 Port) { return false; }
+		virtual bool SetSendIPAddress(const FString& InIPAddress, const int32 Port) override { return false; }
 
 		virtual const FIPv4Endpoint& GetSendIPEndpoint() const override;
 		virtual void SetSendIPEndpoint(const FIPv4Endpoint& InEndpoint) override;

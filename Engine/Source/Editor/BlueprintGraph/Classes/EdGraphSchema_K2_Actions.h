@@ -577,7 +577,7 @@ public:
 	UE_API virtual int32 GetReorderIndexInContainer() const override;
 	UE_API virtual bool ReorderToBeforeAction(TSharedRef<FEdGraphSchemaAction> OtherAction) override;
 	UE_API virtual FEdGraphSchemaActionDefiningObject GetPersistentItemDefiningObject() const override;
-	virtual bool IsAVariable() const { return true; }
+	virtual bool IsAVariable() const override { return true; }
 	// End of FEdGraphSchemaAction interface
 
 	UE_API UBlueprint* GetSourceBlueprint() const;

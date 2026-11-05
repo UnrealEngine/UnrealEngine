@@ -390,7 +390,7 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* InProperty) override;
-	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent);
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditUndo() override;
 	
 	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override { return ToolData; }
@@ -978,7 +978,7 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* InProperty) override;
-	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent);
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;

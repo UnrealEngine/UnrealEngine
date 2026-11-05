@@ -1085,7 +1085,7 @@ public:
 #if WITH_EDITOR
 	virtual NIAGARA_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual NIAGARA_API void PostEditChangeVersionedProperty(FPropertyChangedEvent& PropertyChangedEvent, const FGuid& Version);
-	virtual NIAGARA_API void PostEditUndo();
+	virtual NIAGARA_API void PostEditUndo() override;
 	virtual NIAGARA_API void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif
 	virtual NIAGARA_API void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
@@ -1111,7 +1111,7 @@ public:
 	NIAGARA_API void CacheResourceShadersForCooking(EShaderPlatform ShaderPlatform, TArray<TUniquePtr<FNiagaraShaderScript>>& InOutCachedResources, const ITargetPlatform* TargetPlatform = nullptr);
 
 	NIAGARA_API void CacheResourceShadersForRendering(bool bRegenerateId, bool bForceRecompile=false);
-	NIAGARA_API void BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPlatform);
+	NIAGARA_API void BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPlatform) override;
 	virtual NIAGARA_API bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
 	void CacheShadersForResources(FNiagaraShaderScript* ResourceToCache, bool bApplyCompletedShaderMapForRendering, bool bForceRecompile = false, bool bCooking=false, const ITargetPlatform* TargetPlatform = nullptr);
 	void SaveShaderStableKeys(const class ITargetPlatform* TP);

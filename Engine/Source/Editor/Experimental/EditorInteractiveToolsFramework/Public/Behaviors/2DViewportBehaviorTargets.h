@@ -47,9 +47,9 @@ public:
 	UE_API FEditor2DMouseWheelZoomBehaviorTarget(FEditorViewportClientBase* ViewportClientIn);
 
 	// IMouseWheelBehaviorTarget
-	UE_API virtual FInputRayHit ShouldRespondToMouseWheel(const FInputDeviceRay& CurrentPos);
-	UE_API virtual void OnMouseWheelScrollUp(const FInputDeviceRay& CurrentPos);
-	UE_API virtual void OnMouseWheelScrollDown(const FInputDeviceRay& CurrentPos);
+	UE_API virtual FInputRayHit ShouldRespondToMouseWheel(const FInputDeviceRay& CurrentPos) override;
+	UE_API virtual void OnMouseWheelScrollUp(const FInputDeviceRay& CurrentPos) override;
+	UE_API virtual void OnMouseWheelScrollDown(const FInputDeviceRay& CurrentPos) override;
 	
 	/**
 	 * @param PercentZoomIn How much to move forward on each mouse wheel forward scroll. For instance,

@@ -1420,12 +1420,12 @@ public:
 	virtual ~FAsyncDriverSequence()
 	{ }
 
-	virtual IAsyncActionSequence& Actions()
+	virtual IAsyncActionSequence& Actions() override
 	{
 		return *ActionSequence;
 	}
 
-	virtual TAsyncResult<bool> Perform()
+	virtual TAsyncResult<bool> Perform() override
 	{
 		return ActionSequence->Perform();
 	}
@@ -1933,12 +1933,12 @@ public:
 	virtual ~FDriverSequence()
 	{ }
 
-	virtual IActionSequence& Actions()
+	virtual IActionSequence& Actions() override
 	{
 		return *ActionSequence;
 	}
 
-	virtual bool Perform()
+	virtual bool Perform() override
 	{
 		return ActionSequence->Perform();
 	}

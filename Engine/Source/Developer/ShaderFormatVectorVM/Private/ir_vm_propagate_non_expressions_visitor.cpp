@@ -164,7 +164,7 @@ public:
 		return deref_idx * array_deref->variable_referenced()->type->vector_elements;
 	}
 
-	virtual void handle_rvalue(ir_rvalue** rvalue)
+	virtual void handle_rvalue(ir_rvalue** rvalue) override
 	{
 		if (rvalue && *rvalue && !in_assignee)
 		{
@@ -216,7 +216,7 @@ public:
 		return visit_continue;
 	}
 
-	virtual ir_visitor_status visit_leave(ir_assignment* assign)
+	virtual ir_visitor_status visit_leave(ir_assignment* assign) override
 	{
 		check(assign->next && assign->prev);
 		ir_variable* lhs = assign->lhs->variable_referenced();
@@ -407,7 +407,7 @@ public:
 		return visit_continue;
 	}
 
-	virtual void handle_rvalue(ir_rvalue** rvalue)
+	virtual void handle_rvalue(ir_rvalue** rvalue) override
 	{
 		if (rvalue && *rvalue)
 		{
@@ -437,7 +437,7 @@ public:
 		}
 	}
 
-	virtual ir_visitor_status visit_leave(ir_assignment* assign)
+	virtual ir_visitor_status visit_leave(ir_assignment* assign) override
 	{
 		//Dont think this is required.
 		//Previous pass should convert all matrix ops to vec ops so the worst this will be is a Mat[row] = somevec.xyzw so replacing the array deref is is fine.
@@ -513,7 +513,7 @@ public:
 		return ir_rvalue_visitor::visit_leave(assign);
 	}
 
-	virtual ir_visitor_status visit(ir_variable* var)
+	virtual ir_visitor_status visit(ir_variable* var) override
 	{
 		if (var->type->is_matrix())
 		{
@@ -629,7 +629,7 @@ public:
 		return 0;
 	}
 
-	virtual void handle_rvalue(ir_rvalue** rvalue)
+	virtual void handle_rvalue(ir_rvalue** rvalue) override
 	{
 		if (!rvalue || !*rvalue || in_assignee)
 		{
@@ -713,7 +713,7 @@ public:
 		return visit_continue;
 	}
 
-	virtual ir_visitor_status visit_leave(ir_assignment* assign)
+	virtual ir_visitor_status visit_leave(ir_assignment* assign) override
 	{
 		if (curr_assign)
 		{

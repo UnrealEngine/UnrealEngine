@@ -33,7 +33,7 @@ public:
 	}
 
 	/** */
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		UE_LOGF(LogSharedMemoryMedia, Log, "Shutting down module SharedMemoryMedia'...");
 

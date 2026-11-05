@@ -33,11 +33,11 @@ public:
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT( UMIDIDeviceManager, STATGROUP_Tickables );
 	}
-	virtual bool IsTickableWhenPaused() const
+	virtual bool IsTickableWhenPaused() const override
 	{
 		return true;
 	}
-	virtual bool IsTickableInEditor() const
+	virtual bool IsTickableInEditor() const override
 	{
 		return true;
 	}

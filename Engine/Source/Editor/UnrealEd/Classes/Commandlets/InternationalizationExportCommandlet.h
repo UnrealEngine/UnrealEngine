@@ -26,7 +26,7 @@ public:
 
 	virtual bool ConfigurePhase(const FString& Params) override;
 	virtual EGatherTextCommandletPhase GetPhase() const override;
-	virtual bool CanParallelize() const { return true; }
+	virtual bool CanParallelize() const override { return true; }
 
 private:
 	bool bDoImport = false;

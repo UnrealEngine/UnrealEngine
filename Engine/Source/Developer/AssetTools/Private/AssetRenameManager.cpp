@@ -674,7 +674,7 @@ struct FSoftObjectPathRenameSerializer : public FArchiveUObject
 		return false;
 	}
 
-	FArchive& operator<<(FSoftObjectPath& Value)
+	FArchive& operator<<(FSoftObjectPath& Value) override
 	{
 		using namespace AssetRenameManagerImpl;
 

@@ -235,7 +235,7 @@ public:
 	UNREALED_API virtual void ReceivedFocus(FViewport* InViewport) override;
 	UNREALED_API virtual void LostFocus(FViewport* InViewport) override;
 	UNREALED_API virtual void ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY) override;
-	UNREALED_API virtual void SummonContextMenu(const FTypedElementHandle& HitProxyElement = FTypedElementHandle());
+	UNREALED_API virtual void SummonContextMenu(const FTypedElementHandle& HitProxyElement = FTypedElementHandle()) override;
 	UNREALED_API virtual UWorld* GetWorld() const override;
 	UNREALED_API virtual void BeginCameraMovement(bool bHasMovement) override;
 	UNREALED_API virtual void EndCameraMovement() override;

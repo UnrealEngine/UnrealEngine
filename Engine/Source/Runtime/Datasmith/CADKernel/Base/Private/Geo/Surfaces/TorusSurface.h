@@ -78,7 +78,7 @@ public:
 		Ar << MinorRadius;
 	}
 
-	ESurface GetSurfaceType() const
+	ESurface GetSurfaceType() const override
 	{
 		return ESurface::Torus;
 	}

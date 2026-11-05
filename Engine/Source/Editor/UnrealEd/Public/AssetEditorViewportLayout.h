@@ -190,8 +190,8 @@ public:
 	UE_DEPRECATED(5.0, "This functionality has moved to the layout configurations. Use BuildViewportLayout.")
 	UNREALED_API virtual TSharedRef<SWidget> MakeViewportLayout(const FString& LayoutString) final;
 
-	UNREALED_API virtual void LoadConfig(const FString& LayoutString);
-	UNREALED_API virtual void SaveConfig(const FString& LayoutString) const;
+	UNREALED_API virtual void LoadConfig(const FString& LayoutString) override;
+	UNREALED_API virtual void SaveConfig(const FString& LayoutString) const override;
 
 	/**
 	 * Makes a request to maximize a specific viewport and hide the others in this layout

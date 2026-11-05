@@ -35,15 +35,15 @@ class AJAExport CNTV2WinDriverInterface : public CNTV2DriverInterface
 		virtual		~CNTV2WinDriverInterface();	///< @brief	My default destructor.
 
 	public:
-		AJA_VIRTUAL bool	WriteRegister (const ULWord inRegNum,  const ULWord inValue,  const ULWord inMask = 0xFFFFFFFF,  const ULWord inShift = 0);	///< @brief	Physical device implementation of CNTV2DriverInterface::WriteRegister.
-		AJA_VIRTUAL bool	ReadRegister (const ULWord inRegNum,  ULWord & outValue,  const ULWord inMask = 0xFFFFFFFF,  const ULWord inShift = 0);	///< @brief	Physical device implementation of CNTV2DriverInterface::ReadRegister.
+		AJA_VIRTUAL bool	WriteRegister (const ULWord inRegNum,  const ULWord inValue,  const ULWord inMask = 0xFFFFFFFF,  const ULWord inShift = 0) override;	///< @brief	Physical device implementation of CNTV2DriverInterface::WriteRegister.
+		AJA_VIRTUAL bool	ReadRegister (const ULWord inRegNum,  ULWord & outValue,  const ULWord inMask = 0xFFFFFFFF,  const ULWord inShift = 0) override;	///< @brief	Physical device implementation of CNTV2DriverInterface::ReadRegister.
 		AJA_VIRTUAL bool	DmaTransfer (const NTV2DMAEngine	inDMAEngine,
 										const bool				inIsRead,
 										const ULWord			inFrameNumber,
 										ULWord *				pFrameBuffer,
 										const ULWord			inCardOffsetBytes,
 										const ULWord			inByteCount,
-										const bool				inSynchronous = true);
+										const bool				inSynchronous = true) override;
 
 		AJA_VIRTUAL bool	DmaTransfer (const NTV2DMAEngine	inDMAEngine,
 										const bool				inIsRead,
@@ -54,7 +54,7 @@ class AJAExport CNTV2WinDriverInterface : public CNTV2DriverInterface
 										const ULWord			inNumSegments,
 										const ULWord			inSegmentHostPitch,
 										const ULWord			inSegmentCardPitch,
-										const bool				inSynchronous = true);
+										const bool				inSynchronous = true) override;
 
 		AJA_VIRTUAL bool	DmaTransfer (const NTV2DMAEngine		inDMAEngine,
 										const NTV2Channel			inDMAChannel,
@@ -65,23 +65,23 @@ class AJAExport CNTV2WinDriverInterface : public CNTV2DriverInterface
 										const ULWord				inNumSegments,
 										const ULWord				inSegmentHostPitch,
 										const ULWord				inSegmentCardPitch,
-										const PCHANNEL_P2P_STRUCT &	inP2PData);
+										const PCHANNEL_P2P_STRUCT &	inP2PData) override;
 
-		AJA_VIRTUAL bool	ConfigureInterrupt (const bool bEnable, const INTERRUPT_ENUMS eInterruptType);
-		AJA_VIRTUAL bool	ConfigureSubscription (const bool bSubscribe, const INTERRUPT_ENUMS eInterruptType, PULWord & hSubcription);
-		AJA_VIRTUAL bool	GetInterruptCount (const INTERRUPT_ENUMS eInterrupt, ULWord & outCount);
-		AJA_VIRTUAL bool	WaitForInterrupt (const INTERRUPT_ENUMS eInterruptType, const ULWord timeOutMs = 50);
+		AJA_VIRTUAL bool	ConfigureInterrupt (const bool bEnable, const INTERRUPT_ENUMS eInterruptType) override;
+		AJA_VIRTUAL bool	ConfigureSubscription (const bool bSubscribe, const INTERRUPT_ENUMS eInterruptType, PULWord & hSubcription) override;
+		AJA_VIRTUAL bool	GetInterruptCount (const INTERRUPT_ENUMS eInterrupt, ULWord & outCount) override;
+		AJA_VIRTUAL bool	WaitForInterrupt (const INTERRUPT_ENUMS eInterruptType, const ULWord timeOutMs = 50) override;
 
-		AJA_VIRTUAL bool	AutoCirculate (AUTOCIRCULATE_DATA &autoCircData);
-		AJA_VIRTUAL bool	NTV2Message (NTV2_HEADER * pInMessage);
-		AJA_VIRTUAL bool	HevcSendMessage (HevcMessageHeader* pMessage);
-		AJA_VIRTUAL bool	ControlDriverDebugMessages(NTV2_DriverDebugMessageSet msgSet, bool enable)	{(void)msgSet; (void)enable; return false;}
+		AJA_VIRTUAL bool	AutoCirculate (AUTOCIRCULATE_DATA &autoCircData) override;
+		AJA_VIRTUAL bool	NTV2Message (NTV2_HEADER * pInMessage) override;
+		AJA_VIRTUAL bool	HevcSendMessage (HevcMessageHeader* pMessage) override;
+		AJA_VIRTUAL bool	ControlDriverDebugMessages(NTV2_DriverDebugMessageSet msgSet, bool enable) override	{(void)msgSet; (void)enable; return false;}
 
 		AJA_VIRTUAL bool	SetAudioOutputMode (NTV2_GlobalAudioPlaybackMode mode);
 		AJA_VIRTUAL bool	GetAudioOutputMode (NTV2_GlobalAudioPlaybackMode* mode);
 
 		// Management of downloaded Xilinx bitfile
-		AJA_VIRTUAL bool DriverGetBitFileInformation (BITFILE_INFO_STRUCT & outBitfileInfo,  const NTV2BitFileType inBitfileType = NTV2_VideoProcBitFile);
+		AJA_VIRTUAL bool DriverGetBitFileInformation (BITFILE_INFO_STRUCT & outBitfileInfo,  const NTV2BitFileType inBitfileType = NTV2_VideoProcBitFile) override;
 		AJA_VIRTUAL bool DriverSetBitFileInformation (const BITFILE_INFO_STRUCT & inBitfileInfo);
 
 		AJA_VIRTUAL bool RestoreHardwareProcampRegisters (void);
@@ -89,25 +89,25 @@ class AJAExport CNTV2WinDriverInterface : public CNTV2DriverInterface
 #if !defined(NTV2_DEPRECATE_16_0)
 		AJA_VIRTUAL inline NTV2_SHOULD_BE_DEPRECATED(bool SetStrictTiming(ULWord strictTiming))	{(void)strictTiming; return false;}	///< @deprecated	Deprecated starting in SDK 16.0.
 		AJA_VIRTUAL inline NTV2_SHOULD_BE_DEPRECATED(bool GetStrictTiming(ULWord* strictTiming)){(void)strictTiming; return false;}	///< @deprecated	Deprecated starting in SDK 16.0.
-		AJA_VIRTUAL inline NTV2_SHOULD_BE_DEPRECATED(bool GetStreamingApplication(ULWord & outAppType, int32_t & outPID))	{return CNTV2DriverInterface::GetStreamingApplication(outAppType,outPID);}							///< @deprecated	Deprecated starting in SDK 16.0.
+		AJA_VIRTUAL inline NTV2_SHOULD_BE_DEPRECATED(bool GetStreamingApplication(ULWord & outAppType, int32_t & outPID)) override	{return CNTV2DriverInterface::GetStreamingApplication(outAppType,outPID);}							///< @deprecated	Deprecated starting in SDK 16.0.
 		AJA_VIRTUAL inline NTV2_SHOULD_BE_DEPRECATED(bool GetStreamingApplication(ULWord * pAppType, int32_t * pPID))		{return pAppType && pPID ? CNTV2DriverInterface::GetStreamingApplication(*pAppType,*pPID) : false;}	///< @deprecated	Deprecated starting in SDK 16.0.
-		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool MapFrameBuffers(void));		///< @deprecated	Obsolete starting in SDK 16.0.
-		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool UnmapFrameBuffers(void));	///< @deprecated	Obsolete starting in SDK 16.0.
-		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool MapRegisters(void));			///< @deprecated	Obsolete starting in SDK 16.0.
-		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool UnmapRegisters(void));		///< @deprecated	Obsolete starting in SDK 16.0.
-		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool MapXena2Flash(void));		///< @deprecated	Obsolete starting in SDK 16.0.
-		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool UnmapXena2Flash(void));		///< @deprecated	Obsolete starting in SDK 16.0.
+		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool MapFrameBuffers(void)) override;		///< @deprecated	Obsolete starting in SDK 16.0.
+		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool UnmapFrameBuffers(void)) override;	///< @deprecated	Obsolete starting in SDK 16.0.
+		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool MapRegisters(void)) override;			///< @deprecated	Obsolete starting in SDK 16.0.
+		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool UnmapRegisters(void)) override;		///< @deprecated	Obsolete starting in SDK 16.0.
+		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool MapXena2Flash(void)) override;		///< @deprecated	Obsolete starting in SDK 16.0.
+		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool UnmapXena2Flash(void)) override;		///< @deprecated	Obsolete starting in SDK 16.0.
 		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool MapMemory(PVOID pvUserVa, ULWord ulNumBytes, bool bMap, ULWord* ulUser = NULL));	///< @deprecated	Obsolete starting in SDK 16.0.
-		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool DmaUnlock(void));			///< @deprecated	Obsolete starting in SDK 16.0.
-		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool CompleteMemoryForDMA(ULWord * pFrameBuffer));	///< @deprecated	Obsolete starting in SDK 16.0.
-		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool PrepareMemoryForDMA(ULWord * pFrameBuffer, const ULWord ulNumBytes));	///< @deprecated	Obsolete starting in SDK 16.0.
+		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool DmaUnlock(void)) override;			///< @deprecated	Obsolete starting in SDK 16.0.
+		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool CompleteMemoryForDMA(ULWord * pFrameBuffer)) override;	///< @deprecated	Obsolete starting in SDK 16.0.
+		AJA_VIRTUAL NTV2_SHOULD_BE_DEPRECATED(bool PrepareMemoryForDMA(ULWord * pFrameBuffer, const ULWord ulNumBytes)) override;	///< @deprecated	Obsolete starting in SDK 16.0.
 #endif	//	!defined(NTV2_DEPRECATE_16_0)
 
 #if !defined(NTV2_NULL_DEVICE)
 	//	PRIVATE INSTANCE METHODS
 	protected:
-		AJA_VIRTUAL bool	OpenLocalPhysical (const UWord inDeviceIndex);
-		AJA_VIRTUAL bool	CloseLocalPhysical (void);
+		AJA_VIRTUAL bool	OpenLocalPhysical (const UWord inDeviceIndex) override;
+		AJA_VIRTUAL bool	CloseLocalPhysical (void) override;
 #endif	//	!defined(NTV2_NULL_DEVICE)
 
 	//	MEMBER DATA

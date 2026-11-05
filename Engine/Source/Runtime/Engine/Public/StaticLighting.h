@@ -444,8 +444,8 @@ public:
 	virtual bool IsValidMapping() const {return true;}
 
 #if WITH_EDITOR
-	ENGINE_API virtual bool DebugThisMapping() const;
-	ENGINE_API virtual void Serialize(FArchive& Ar);
+	ENGINE_API virtual bool DebugThisMapping() const override;
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 #endif	//WITH_EDITOR
 
 	virtual FString GetDescription() const override
@@ -480,7 +480,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	virtual bool DebugThisMapping() const
+	virtual bool DebugThisMapping() const override
 	{
 		return false;
 	}

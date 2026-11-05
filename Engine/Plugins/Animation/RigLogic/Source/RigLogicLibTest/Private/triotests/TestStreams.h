@@ -75,14 +75,14 @@ protected:
         ASSERT_ELEMENTS_EQ(buffer, expected, static_cast<std::size_t>(size));
     }
 
-    void SetUp() {
+    void SetUp() override {
         // Make sure file does not exist
         std::remove(GetTestFileName());
         // Clear status
         sc::StatusProvider::reset();
     }
 
-    void TearDown() {
+    void TearDown() override {
         // Cleanup
         std::remove(GetTestFileName());
         // Clear status

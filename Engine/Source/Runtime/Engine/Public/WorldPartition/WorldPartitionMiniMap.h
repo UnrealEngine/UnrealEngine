@@ -30,7 +30,7 @@ public:
 	ENGINE_API virtual void PostLoad() override;
 
 #if WITH_EDITOR
-	virtual bool IsLockLocation() const { return true; }
+	virtual bool IsLockLocation() const override { return true; }
 	virtual bool IsUserManaged() const final { return false; }
 	ENGINE_API virtual void CheckForErrors() override;
 	ENGINE_API FBox GetMiniMapWorldBounds() const;

@@ -127,7 +127,7 @@ struct FTestEditConditionContext : IEditConditionContext
 	FTestEditConditionContext(){}
 	virtual ~FTestEditConditionContext() {}
 
-	virtual FName GetContextName() const
+	virtual FName GetContextName() const override
 	{
 		return "TestEditConditionContext";
 	}

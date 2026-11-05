@@ -55,7 +55,7 @@ public:
 		SetIsPersistent(true);
 	}
 
-	void Reset()
+	void Reset() override
 	{
 		Exports.Reset();
 		Imports.Reset();

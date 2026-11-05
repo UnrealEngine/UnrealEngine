@@ -541,7 +541,7 @@ public:
 #if WITH_EDITOR
 	virtual bool GetAllAnimationSequencesReferred(TArray<UAnimationAsset*>& AnimationAssets, bool bRecursive = true) override;
 	virtual void ReplaceReferredAnimations(const TMap<UAnimationAsset*, UAnimationAsset*>& ReplacementMap) override;
-	virtual int32 GetMarkerUpdateCounter() const;
+	virtual int32 GetMarkerUpdateCounter() const override;
 	void    RuntimeValidateMarkerData();
 #endif
 	//~ End UAnimationAsset Interface

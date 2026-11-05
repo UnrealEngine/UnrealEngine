@@ -58,7 +58,7 @@ public:
 		return Buffer != nullptr;
 	}
 
-	virtual void Serialize(void* Data, int64 Num)
+	virtual void Serialize(void* Data, int64 Num) override
 	{
 		// Determine if we need to reallocate the buffer to fit the next item
 		const int64 NewPos = CurPos + Num;
@@ -88,22 +88,22 @@ public:
 		return *this;
 	}
 
-	virtual int64 Tell() { return CurPos; }
-	virtual int64 TotalSize() { return DataLength; }
+	virtual int64 Tell() override { return CurPos; }
+	virtual int64 TotalSize() override { return DataLength; }
 
-	virtual void Seek(int64 InPos)
+	virtual void Seek(int64 InPos) override
 	{
 		check(InPos >= 0);
 		check(InPos <= DataLength);
 		CurPos = InPos;
 	}
 
-	virtual bool AtEnd()
+	virtual bool AtEnd() override
 	{
 		return CurPos >= DataLength;
 	}
 
-	virtual FString GetArchiveName() const
+	virtual FString GetArchiveName() const override
 	{
 		return TEXT("FEditorBulkDataWriter");
 	}

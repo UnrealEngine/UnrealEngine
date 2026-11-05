@@ -48,7 +48,7 @@ public:
 	virtual void PostEditMove(bool bFinished) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual bool EditorCanAttachTo(const AActor* InParent, FText& OutReason) const override { return false; }
-	virtual AActor* GetSceneOutlinerParent() const;
+	virtual AActor* GetSceneOutlinerParent() const override;
 	virtual bool SupportsForeignSplineMesh() const override { return false; }
 
 	// Interface existes for backward compatibility. Should already be created since its this actor's root component.

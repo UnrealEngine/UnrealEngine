@@ -21,7 +21,7 @@ protected:
 	//~ Begin UActorFactory Interface
 	virtual void PostSpawnActor( UObject* Asset, AActor* NewActor ) override;
 	virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
-	virtual UObject* GetAssetFromActorInstance(AActor* ActorInstance);
+	virtual UObject* GetAssetFromActorInstance(AActor* ActorInstance) override;
 	//~ End UActorFactory Interface
 
 	virtual USkeletalMesh* GetSkeletalMeshFromAsset( UObject* Asset ) override;

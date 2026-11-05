@@ -250,7 +250,7 @@ public:
 		return Response;
 	}
 
-	virtual	FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
+	virtual	FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override
 	{
 		//see if we pressed the Escape to cancel choice
 		if( InKeyEvent.GetKey() == EKeys::Escape )
@@ -270,7 +270,7 @@ public:
 	}
 
 	/** Override the base method to allow for keyboard focus */
-	virtual bool SupportsKeyboardFocus() const
+	virtual bool SupportsKeyboardFocus() const override
 	{
 		return true;
 	}
@@ -760,13 +760,13 @@ public:
 	bool GetCheckBoxState() const { return bCheckboxResult; }
 	
 	/** Override the base method to allow for keyboard focus */
-	virtual bool SupportsKeyboardFocus() const
+	virtual bool SupportsKeyboardFocus() const override
 	{
 		return true;
 	}
 
 	/** Used to intercept Escape key presses, then interprets them as cancel */
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
+	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override
 	{
 		// Pressing escape returns as if the user canceled
 		if ( InKeyEvent.GetKey() == EKeys::Escape )

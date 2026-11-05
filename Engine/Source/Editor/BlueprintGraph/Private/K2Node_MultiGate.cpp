@@ -65,7 +65,7 @@ public:
 	{
 	}
 
-	virtual void RegisterNets(FKismetFunctionContext& Context, UEdGraphNode* Node)
+	virtual void RegisterNets(FKismetFunctionContext& Context, UEdGraphNode* Node) override
 	{
 		FNodeHandlingFunctor::RegisterNets(Context, Node);
 
@@ -110,7 +110,7 @@ public:
 		}
 	}
 
-	virtual void Compile(FKismetFunctionContext& Context, UEdGraphNode* Node)
+	virtual void Compile(FKismetFunctionContext& Context, UEdGraphNode* Node) override
 	{
 		/////////////////////////////////////////////////////////////////////////////////////
 		// Get the node, retrieve the helper functions, and create a local "Index" variable

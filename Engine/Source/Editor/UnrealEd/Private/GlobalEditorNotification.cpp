@@ -111,7 +111,7 @@ public:
 		GEditor->GetTimerManager()->ClearTimer(Handle);
 	}
 private:
-	virtual int32 UpdateProgress()
+	virtual int32 UpdateProgress() override
 	{
 		if (RemainingJobs <= 0)
 		{

@@ -22,5 +22,5 @@ public:
 	//~ End UCommandlet Interface
 
 	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::Compile; }
-	virtual bool CanParallelize() const { return true; }
+	virtual bool CanParallelize() const override { return true; }
 };

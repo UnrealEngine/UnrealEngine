@@ -83,10 +83,10 @@ protected:
 
 	FbxSceneReimportStatusMapPtr MeshStatusMap;
 	
-	virtual void SetSelectionImportState(bool MarkForImport);
-	virtual void OnToggleSelectAll(ECheckBoxState CheckType);
+	virtual void SetSelectionImportState(bool MarkForImport) override;
+	virtual void OnToggleSelectAll(ECheckBoxState CheckType) override;
 
 	/** Open a context menu for the current selection */
 	TSharedPtr<SWidget> OnOpenContextMenu();
-	virtual void OnChangedOverrideOptions(TSharedPtr<FString> ItemSelected, ESelectInfo::Type SelectInfo);
+	virtual void OnChangedOverrideOptions(TSharedPtr<FString> ItemSelected, ESelectInfo::Type SelectInfo) override;
 };

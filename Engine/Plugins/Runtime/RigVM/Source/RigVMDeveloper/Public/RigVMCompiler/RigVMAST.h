@@ -576,7 +576,7 @@ public:
 	// returns the proxy this expression is using
 	virtual const FRigVMASTProxy& GetProxy() const override { return Proxy; }
 
-	virtual bool IsNode() const
+	virtual bool IsNode() const override
 	{
 		return true;
 	}
@@ -821,7 +821,7 @@ public:
 		return InType == EType::Var;
 	};
 
-	virtual bool IsVar() const
+	virtual bool IsVar() const override
 	{
 		return true;
 	}

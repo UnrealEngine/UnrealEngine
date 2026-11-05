@@ -949,13 +949,13 @@ public:
 		PendingTexture = InPendingTexture;
 	}
 
-	void Abandon()
+	void Abandon() override
 	{
 		PendingTexture->StartEncoding(LightingContext, Compressor);
 		Counter.Decrement();
 	}
 
-	void DoThreadedWork()
+	void DoThreadedWork() override
 	{
 		PendingTexture->StartEncoding(LightingContext, Compressor);
 		Counter.Decrement();

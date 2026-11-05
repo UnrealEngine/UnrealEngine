@@ -145,7 +145,7 @@ public:
 	};
 
 	/** Overridden from SWidget: Called when a key is pressed down - capturing copy */
-	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	/** A pointer to the window that is asking the user to select a parent class */
 	TWeakPtr<SWindow> WeakParentWindow;

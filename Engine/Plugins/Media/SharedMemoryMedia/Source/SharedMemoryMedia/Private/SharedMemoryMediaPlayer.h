@@ -61,7 +61,7 @@ public:
 
 	virtual void TickFetch(FTimespan DeltaTime, FTimespan Timecode) override;
 	virtual void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
-	virtual bool GetPlayerFeatureFlag(EFeatureFlag Flag) const;
+	virtual bool GetPlayerFeatureFlag(EFeatureFlag Flag) const override;
 
 	virtual FString GetStats() const override;
 

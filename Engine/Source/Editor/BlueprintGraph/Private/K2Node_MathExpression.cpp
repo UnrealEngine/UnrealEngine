@@ -293,7 +293,7 @@ public:
 		}
 	}
 
-	virtual FString ToDisplayString(UBlueprint* InBlueprint) const
+	virtual FString ToDisplayString(UBlueprint* InBlueprint) const override
 	{
 		if (Token.TokenType == FBasicToken::TOKEN_Guid)
 		{
@@ -361,7 +361,7 @@ public:
 		return FString::Printf(TEXT("(%s %s %s)"), *LeftStr, *Operator, *RightStr);
 	}
 
-	virtual FString ToDisplayString(UBlueprint* InBlueprint) const
+	virtual FString ToDisplayString(UBlueprint* InBlueprint) const override
 	{
 		const FString LeftStr = LHS->ToDisplayString(InBlueprint);
 		const FString RightStr = RHS->ToDisplayString(InBlueprint);
@@ -417,7 +417,7 @@ public:
 		return FString::Printf(TEXT("(%s%s)"), *Operator, *RightStr);
 	}
 
-	virtual FString ToDisplayString(UBlueprint* InBlueprint) const
+	virtual FString ToDisplayString(UBlueprint* InBlueprint) const override
 	{
 		const FString RightStr = RHS->ToDisplayString(InBlueprint);
 		return FString::Printf(TEXT("(%s%s)"), *Operator, *RightStr);
@@ -475,7 +475,7 @@ public:
 		return FString::Printf(TEXT("(%s ? %s : %s)"), *ConditionStr, *TrueStr, *FalseStr);
 	}
 
-	virtual FString ToDisplayString(UBlueprint* InBlueprint) const
+	virtual FString ToDisplayString(UBlueprint* InBlueprint) const override
 	{
 		const FString ConditionStr = Condition->ToDisplayString(InBlueprint);
 		const FString TrueStr = TruePart->ToDisplayString(InBlueprint);
@@ -546,7 +546,7 @@ public:
 		return AsString;
 	}
 
-	virtual FString ToDisplayString(UBlueprint* InBlueprint) const
+	virtual FString ToDisplayString(UBlueprint* InBlueprint) const override
 	{
 		FString AsString("(");
 		if (Children.Num() > 0)
@@ -616,7 +616,7 @@ public:
 		return FString::Printf(TEXT("(%s%s)"), *FuncName, *ParamsString);
 	}
 
-	virtual FString ToDisplayString(UBlueprint* InBlueprint) const
+	virtual FString ToDisplayString(UBlueprint* InBlueprint) const override
 	{
 		const FString ParamsString = ParamList->ToDisplayString(InBlueprint);
 		return FString::Printf(TEXT("(%s%s)"), *FuncName, *ParamsString);
@@ -2539,7 +2539,7 @@ void UK2Node_MathExpression::Serialize(FArchive& Ar)
 			
 			struct FMakeRotFixupVisitor : public FExpressionVisitor
 			{
-				virtual bool Visit(class FFunctionExpression& Node, EVisitPhase Phase)
+				virtual bool Visit(class FFunctionExpression& Node, EVisitPhase Phase) override
 				{ 
 					if (Phase != VISIT_Pre)
 					{

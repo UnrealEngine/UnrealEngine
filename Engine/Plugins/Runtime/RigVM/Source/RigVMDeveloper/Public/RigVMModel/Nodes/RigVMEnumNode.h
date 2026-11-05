@@ -31,7 +31,7 @@ public:
 	UE_API URigVMEnumNode();
 
 	// Override of node title
-	UE_API virtual FString GetNodeTitle() const;
+	UE_API virtual FString GetNodeTitle() const override;
 
 	// Returns the enum itself
 	UFUNCTION(BlueprintCallable, Category = RigVMEnumNode)

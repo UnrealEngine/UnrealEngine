@@ -80,7 +80,7 @@ struct FFilterPresetBase : public ITraceFilterPreset
 {
 protected:
 	FFilterPresetBase(const FString& InName) : Name(InName) {}
-	virtual FText GetDescription() const;
+	virtual FText GetDescription() const override;
 
 protected:
 	FString Name;
@@ -93,7 +93,7 @@ public:
 
 	/** Begin ITraceFilterPreset overrides */
 	virtual FString GetName() const override;
-	virtual FText GetDisplayText() const;
+	virtual FText GetDisplayText() const override;
 	virtual void GetAllowlistedNames(TArray<FString>& OutNames) const override;
 	virtual bool CanDelete() const override;
 	virtual void Rename(const FString& InNewName) override;
@@ -117,7 +117,7 @@ public:
 
 	/** Begin ITraceFilterPreset overrides */
 	virtual FString GetName() const override { return Name; }
-	virtual FText GetDisplayText() const { return FText::FromString(Name); }
+	virtual FText GetDisplayText() const override { return FText::FromString(Name); }
 	virtual void GetAllowlistedNames(TArray<FString>& OutNames) const override;
 	virtual bool CanDelete() const override { return false; }
 	virtual void Rename(const FString& InNewName) override {}

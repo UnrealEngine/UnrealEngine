@@ -55,7 +55,7 @@ class UK2Node_MakeContainer : public UK2Node, public IK2Node_AddPinInterface
 	int32 NumInputs;
 
 public:
-	UE_API void RemoveInputPin(UEdGraphPin* Pin);
+	UE_API void RemoveInputPin(UEdGraphPin* Pin) override;
 
 	UE_API UEdGraphPin* GetOutputPin() const;
 
@@ -76,7 +76,7 @@ public:
 	virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override PURE_VIRTUAL(UK2Node_MakeContainer::CreateNodeHandler, return nullptr;);
 	UE_API virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	virtual int32 GetNodeRefreshPriority() const override { return EBaseNodeRefreshPriority::Low_UsesDependentWildcard; }
-	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins);
+	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
 	UE_API virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const override;
 	// End of UK2Node interface
 

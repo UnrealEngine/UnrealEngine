@@ -97,12 +97,12 @@ typedef IPropertyTypeCustomizationUtils IStructCustomizationUtils;
 class IStructCustomization : public IPropertyTypeCustomization
 {
 public:
-	virtual void CustomizeHeader( TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils )
+	virtual void CustomizeHeader( TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils ) override
 	{
 		CustomizeStructHeader( PropertyHandle, HeaderRow, CustomizationUtils );
 	}
 
-	virtual void CustomizeChildren( TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils ) 
+	virtual void CustomizeChildren( TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils ) override 
 	{
 		CustomizeStructChildren( PropertyHandle, ChildBuilder, CustomizationUtils );
 	}

@@ -32,7 +32,7 @@ class UFoliageType_Actor : public UFoliageType
 		return TEXT("NewActorFoliage");
 	}
 
-	virtual void UpdateBounds();
+	virtual void UpdateBounds() override;
 	virtual bool IsSourcePropertyChange(const FProperty* Property) const override
 	{
 		return Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UFoliageType_Actor, ActorClass);

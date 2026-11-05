@@ -555,8 +555,8 @@ class FPackageWriterMPCollector : public UE::Cook::IMPCollector
 {
 public:
 	FPackageWriterMPCollector(UCookOnTheFlyServer& InCOTFS);
-	virtual FGuid GetMessageType() const { return MessageType; }
-	virtual const TCHAR* GetDebugName() const { return TEXT("PackageWriter"); }
+	virtual FGuid GetMessageType() const override { return MessageType; }
+	virtual const TCHAR* GetDebugName() const override { return TEXT("PackageWriter"); }
 
 	virtual void ClientTickPackage(FMPCollectorClientTickPackageContext& Context) override;
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;

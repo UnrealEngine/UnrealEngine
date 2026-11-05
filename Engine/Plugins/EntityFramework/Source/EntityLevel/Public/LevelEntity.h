@@ -107,9 +107,9 @@ public:
 
 #if WITH_EDITOR
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return false; }
-	virtual bool ActorTypeSupportsDataLayer() const { return false; }
-	virtual bool ActorTypeSupportsExternalDataLayer() const { return false; }
-	virtual bool SupportsExternalPackaging() const { return false; }
+	virtual bool ActorTypeSupportsDataLayer() const override { return false; }
+	virtual bool ActorTypeSupportsExternalDataLayer() const override { return false; }
+	virtual bool SupportsExternalPackaging() const override { return false; }
 #endif
 
 	UE_API virtual void PostInitProperties() override;

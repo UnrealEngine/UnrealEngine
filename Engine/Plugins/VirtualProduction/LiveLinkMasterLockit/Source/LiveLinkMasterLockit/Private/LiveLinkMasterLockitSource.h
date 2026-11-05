@@ -36,7 +36,7 @@ public:
 	virtual FText GetSourceMachineName() const override { return SourceMachineName; }
 	virtual FText GetSourceStatus() const override;
 
-	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const { return ULiveLinkMasterLockitSourceSettings::StaticClass(); }
+	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override { return ULiveLinkMasterLockitSourceSettings::StaticClass(); }
 	// End ILiveLinkSourceImplementation
 
 private:

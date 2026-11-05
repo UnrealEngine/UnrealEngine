@@ -49,7 +49,7 @@ public:
 	UNREALED_API virtual bool IsBlueprintEditor() const override;
 	virtual TSharedRef<FWorkspaceItem> GetWorkspaceMenuCategory() const override { return WorkspaceMenuCategory.ToSharedRef(); }
 
-	virtual FEditorModeTools& GetEditorModeManager() const = 0;
+	virtual FEditorModeTools& GetEditorModeManager() const override = 0;
 
 public:
 
@@ -126,7 +126,7 @@ public:
 	UNREALED_API virtual FEditorModeTools& GetEditorModeManager() const final;
 
 	UNREALED_API virtual TWeakObjectPtr<UEdMode> GetScriptableEditorMode() const final;
-	UNREALED_API virtual TSharedPtr<SWidget> GetInlineContent() const;
+	UNREALED_API virtual TSharedPtr<SWidget> GetInlineContent() const override;
 	UNREALED_API virtual FEdMode* GetEditorMode() const;
 	UNREALED_API virtual	FText GetEditorModeDisplayName() const;
 	UNREALED_API virtual FSlateIcon GetEditorModeIcon() const;

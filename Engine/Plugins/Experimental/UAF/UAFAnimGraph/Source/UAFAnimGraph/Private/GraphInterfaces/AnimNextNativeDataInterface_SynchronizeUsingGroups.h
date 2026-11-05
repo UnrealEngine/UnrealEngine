@@ -19,7 +19,7 @@ struct FAnimNextNativeDataInterface_SynchronizeUsingGroups : public FAnimNextNat
 
 	// FAnimNextNativeDataInterface interface 
 #if WITH_EDITORONLY_DATA
-	virtual const UScriptStruct* GetUpgradeTraitStruct() const { return FAnimNextSynchronizeUsingGroupsTraitSharedData::StaticStruct(); }
+	virtual const UScriptStruct* GetUpgradeTraitStruct() const override { return FAnimNextSynchronizeUsingGroupsTraitSharedData::StaticStruct(); }
 #endif
 	
 	// The group name

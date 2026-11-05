@@ -50,14 +50,14 @@ public:
 
 	virtual void Tick() = 0;
 
-	virtual void ForceRefresh() = 0;
-	virtual void RequestRefresh() = 0;
+	virtual void ForceRefresh() override = 0;
+	virtual void RequestRefresh() override = 0;
 
 	virtual void AddColumn( const TWeakObjectPtr< class UObject >& Object ) = 0;
 	virtual void AddColumn( const TWeakFieldPtr< class FProperty >& Property ) = 0;
 	virtual void AddColumn( const TSharedRef< class FPropertyPath >& PropertyPath ) = 0;
 	virtual void AddColumn( const TSharedRef< class IPropertyTableColumn >& Column ) = 0;
-	virtual void RemoveColumn( const TSharedRef< class IPropertyTableColumn >& Column ) = 0;
+	virtual void RemoveColumn( const TSharedRef< class IPropertyTableColumn >& Column ) override = 0;
 
 	virtual void AddRow( const TWeakObjectPtr< UObject >& Object ) = 0;
 	virtual void AddRow( const TWeakFieldPtr< FProperty >& Property ) = 0;

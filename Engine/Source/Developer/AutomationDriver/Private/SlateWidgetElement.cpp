@@ -25,7 +25,7 @@ public:
 	virtual ~FSlateWidgetElement()
 	{ }
 
-	virtual FString ToDebugString() const
+	virtual FString ToDebugString() const override
 	{
 		const TSharedRef<SWidget> Widget = WidgetPath.Widgets.Last().Widget;
 		const TArray<TSharedRef<FDriverIdMetaData>> AllIdMetaData = Widget->GetAllMetaData<FDriverIdMetaData>();

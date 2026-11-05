@@ -15,7 +15,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnChanged);
 
 public:
-	NIAGARACORE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	NIAGARACORE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	NIAGARACORE_API FOnChanged& OnChanged();
 
 private:

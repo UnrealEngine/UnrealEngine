@@ -25,7 +25,7 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual void PostLoad();
+	UE_API virtual void PostLoad() override;
 #endif // WITH_EDITOR
 
 	UE_API virtual void OnRegister() override;

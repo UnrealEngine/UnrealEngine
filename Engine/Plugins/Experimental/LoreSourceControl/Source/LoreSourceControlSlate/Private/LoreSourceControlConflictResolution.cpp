@@ -265,7 +265,7 @@ public:
 		return OnSourceControlConflictsChanged.Add(SourceControlConflictsChanged);
 	}
 
-	virtual void UnregisterSourceControlConflictsChanged(FDelegateHandle Handle)
+	virtual void UnregisterSourceControlConflictsChanged(FDelegateHandle Handle) override
 	{
 		OnSourceControlConflictsChanged.Remove(Handle);
 	}

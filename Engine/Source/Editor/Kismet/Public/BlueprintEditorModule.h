@@ -132,17 +132,17 @@ class IUserDefinedStructureEditor : public FAssetEditorToolkit
 class IBlueprintEditor : public FWorkflowCentricApplication, public IK2BlueprintEditorContext
 {
 public:
-	virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) = 0;
-	virtual void JumpToPin(const UEdGraphPin* PinToFocusOn) = 0;
+	virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) override = 0;
+	virtual void JumpToPin(const UEdGraphPin* PinToFocusOn) override = 0;
 
 	/** Invokes the search UI and sets the mode and search terms optionally */
-	virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms = FString(), bool bSelectFirstResult = false) = 0;
+	virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms = FString(), bool bSelectFirstResult = false) override = 0;
 
 	/** Invokes the Find and Replace UI */
 	virtual void SummonFindAndReplaceUI() = 0;
 
 	/** Returns the currently focused graph context, or NULL if no graph is available. */
-	virtual UEdGraph* GetFocusedGraph() const = 0;
+	virtual UEdGraph* GetFocusedGraph() const override = 0;
 
 	/** Tries to open the specified graph and bring it's document to the front (note: this can return NULL) */
 	virtual TSharedPtr<class SGraphEditor> OpenGraphAndBringToFront(class UEdGraph* Graph, bool bSetFocus = true) = 0;
@@ -153,39 +153,39 @@ public:
 
 	virtual void RefreshInspector() = 0;
 
-	virtual void AddToSelection(UEdGraphNode* InNode) = 0;
+	virtual void AddToSelection(UEdGraphNode* InNode) override = 0;
 
-	virtual bool CanPasteNodes() const= 0;
+	virtual bool CanPasteNodes() const override= 0;
 
 	UE_DEPRECATED(5.6, "Slate positions are represented in FVector2f. Please update to use the function acceping FVector2f.")
 	virtual void PasteNodesHere(class UEdGraph* Graph, const FVector2D& Location) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION { PasteNodesHere(Graph, UE::Slate::CastToVector2f(Location)); };
-	virtual void PasteNodesHere(class UEdGraph* Graph, const FVector2f& Location) = 0;
+	virtual void PasteNodesHere(class UEdGraph* Graph, const FVector2f& Location) override = 0;
 
-	virtual bool GetBoundsForSelectedNodes(class FSlateRect& Rect, float Padding ) = 0;
+	virtual bool GetBoundsForSelectedNodes(class FSlateRect& Rect, float Padding ) override = 0;
 
 	/** Util to get the currently selected Subobject editor tree Nodes */
 	virtual TArray<TSharedPtr<FSubobjectEditorTreeNode>> GetSelectedSubobjectEditorTreeNodes() const = 0;
 
 	/** Get number of currently selected nodes in the SCS editor tree */
-	virtual int32 GetNumberOfSelectedNodes() const = 0;
+	virtual int32 GetNumberOfSelectedNodes() const override = 0;
 
 	/** Find and select a specific SCS editor tree node associated with the given component */
 	virtual TSharedPtr<FSubobjectEditorTreeNode> FindAndSelectSubobjectEditorTreeNode(const class UActorComponent* InComponent, bool IsCntrlDown) = 0;
 
 	/** Used to track node create/delete events for Analytics */
-	virtual void AnalyticsTrackNodeEvent( UBlueprint* Blueprint, UEdGraphNode *GraphNode, bool bNodeDelete = false ) const = 0;
+	virtual void AnalyticsTrackNodeEvent( UBlueprint* Blueprint, UEdGraphNode *GraphNode, bool bNodeDelete = false ) const override = 0;
 
 	/** Return the class viewer filter associated with the current set of imported namespaces within this editor context. Default is NULL (no filter). */
-	virtual TSharedPtr<class IClassViewerFilter> GetImportedClassViewerFilter() const { return nullptr; }
+	virtual TSharedPtr<class IClassViewerFilter> GetImportedClassViewerFilter() const override { return nullptr; }
 
 	/** Get all the the pin type selector filters within this editor context. */
 	virtual void GetPinTypeSelectorFilters(TArray<TSharedPtr<class IPinTypeSelectorFilter>>& OutFilters) const {}
 	
 	/** Return whether the given object falls outside the scope of the current set of imported namespaces within this editor context. Default is FALSE (imported). */
-	virtual bool IsNonImportedObject(const UObject* InObject) const { return false; }
+	virtual bool IsNonImportedObject(const UObject* InObject) const override { return false; }
 
 	/** Return whether the given object (referenced by path) falls outside the scope of the current set of imported namespaces within this editor context. Default is FALSE (imported). */
-	virtual bool IsNonImportedObject(const FSoftObjectPath& InObject) const { return false; }
+	virtual bool IsNonImportedObject(const FSoftObjectPath& InObject) const override { return false; }
 
 	//~ Begin IK2BlueprintEditorContext interface: toolkit forwarders for the BlueprintGraph-facing abstraction
 	virtual void FocusBlueprintEditorWindow() override { FocusWindow(); }

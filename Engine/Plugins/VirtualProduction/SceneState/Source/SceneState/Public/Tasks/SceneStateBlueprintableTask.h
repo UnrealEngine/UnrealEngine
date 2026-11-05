@@ -65,7 +65,7 @@ public:
 	void FinishTask();
 
 	//~ Begin ISceneStateEventHandlerProvider
-	virtual bool FindEventHandlerId(const FSceneStateEventSchemaHandle& InEventSchemaHandle, FGuid& OutHandlerId) const;
+	virtual bool FindEventHandlerId(const FSceneStateEventSchemaHandle& InEventSchemaHandle, FGuid& OutHandlerId) const override;
 	//~ End ISceneStateEventHandlerProvider
 
 	//~ Begin UObject

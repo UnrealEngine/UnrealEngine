@@ -52,7 +52,7 @@ public:
 
 	// Returns the name of the declared RIGVM_METHOD
 	UFUNCTION(BlueprintCallable, Category = RigVMUnitNode)
-	UE_API virtual FName GetMethodName() const;
+	UE_API virtual FName GetMethodName() const override;
 
 	// Returns the default value for the struct as text
 	UFUNCTION(BlueprintCallable, Category = RigVMUnitNode)

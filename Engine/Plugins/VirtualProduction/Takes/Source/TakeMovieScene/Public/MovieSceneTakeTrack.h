@@ -32,7 +32,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	virtual FText GetDefaultDisplayName() const override;
-	virtual bool CanRename() const { return false; }
+	virtual bool CanRename() const override { return false; }
 #endif
 
 private:

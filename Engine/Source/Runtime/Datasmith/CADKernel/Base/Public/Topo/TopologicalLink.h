@@ -189,7 +189,7 @@ public:
 		return false;
 	}
 
-	void ResetMarkersRecursively() const
+	void ResetMarkersRecursively() const override
 	{
 		for (EntityType* Entity : TwinEntities)
 		{

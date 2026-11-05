@@ -454,19 +454,19 @@ class FSummarizeCountersProvider
 	: public TraceServices::IEditableCounterProvider
 {
 public:
-	const TraceServices::ICounter* GetCounter(TraceServices::IEditableCounter* EditableCounter)
+	const TraceServices::ICounter* GetCounter(TraceServices::IEditableCounter* EditableCounter) override
 	{
 		// we don't want derived counters to be created by the analyzer
 		return nullptr;
 	}
 
-	virtual TraceServices::IEditableCounter* CreateEditableCounter()
+	virtual TraceServices::IEditableCounter* CreateEditableCounter() override
 	{
 		Counters.Add(MakeUnique<FSummarizeCounter>());
 		return Counters.Last().Get();
 	}
 
-	virtual void AddCounter(const TraceServices::ICounter* Counter)
+	virtual void AddCounter(const TraceServices::ICounter* Counter) override
 	{
 		// we don't use custom counter objects
 	}

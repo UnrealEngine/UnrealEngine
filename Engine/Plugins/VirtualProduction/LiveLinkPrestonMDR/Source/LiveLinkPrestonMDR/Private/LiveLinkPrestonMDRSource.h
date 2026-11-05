@@ -42,7 +42,7 @@ public:
 	virtual FText GetSourceMachineName() const override { return SourceMachineName; }
 	virtual FText GetSourceStatus() const override;
 
-	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const { return ULiveLinkPrestonMDRSourceSettings::StaticClass(); }
+	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override { return ULiveLinkPrestonMDRSourceSettings::StaticClass(); }
 
 	virtual void InitializeSettings(ULiveLinkSourceSettings* Settings) override;
 	virtual void OnSettingsChanged(ULiveLinkSourceSettings* Settings, const FPropertyChangedEvent& PropertyChangedEvent) override;

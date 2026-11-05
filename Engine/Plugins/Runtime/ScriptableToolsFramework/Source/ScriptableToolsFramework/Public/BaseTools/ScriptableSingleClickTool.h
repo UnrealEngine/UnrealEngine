@@ -168,15 +168,15 @@ public:
 	bool bAltModifier = false;
 
 	// IClickBehaviorTarget API
-	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos);
-	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos);
-	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn);
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	// IHoverBehaviorTarget API
-	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos);
-	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos);
-	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos);
-	UE_API virtual void OnEndHover();
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 };
 
 #undef UE_API

@@ -205,7 +205,7 @@ private:
 	virtual bool PerformAddActor(AActor* InActor) const override { return false; }
 	virtual bool PerformRemoveActor(AActor* InActor) const override { return false; }
 	virtual bool CanEditDataLayerShortName() const override { return true; }
-	virtual void PerformSetDataLayerShortName(const FString& InNewShortName) { Label = *InNewShortName; }
+	virtual void PerformSetDataLayerShortName(const FString& InNewShortName) override { Label = *InNewShortName; }
 	//~ Endif UDataLayerInstance Interface
 #endif
 

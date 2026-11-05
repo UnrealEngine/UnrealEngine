@@ -724,7 +724,7 @@ void FMemTagTable::AddDefaultColumns()
 		class FMemTagTrackerValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
 				if (Node.Is<FMemTagNode>())
 				{
@@ -770,7 +770,7 @@ void FMemTagTable::AddDefaultColumns()
 		class FMemTagSetNameValueGetter : public FAggregatedValueGetter
 		{
 		public:
-			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const
+			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
 				if (Node.Is<FMemTagNode>())
 				{

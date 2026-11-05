@@ -42,8 +42,8 @@ public:
 
 	virtual void Cleanup() override { delete this; }
 
-	uint32 GetWidth() const { return SizeX; }
-	uint32 GetHeight() const { return SizeY; }
+	uint32 GetWidth() const override { return SizeX; }
+	uint32 GetHeight() const override { return SizeY; }
 
 	TRefCountPtr<ID3D11Texture2D> GetTextureResource() const { return D3DTexture; }
 
@@ -79,7 +79,7 @@ public:
 	virtual void ConditionalUpdateTexture() override;
 	virtual void ReleaseResources() override {}
 
-	FSlateD3DTexture* GetAtlasTexture() const { return AtlasTexture; }
+	FSlateD3DTexture* GetAtlasTexture() const override { return AtlasTexture; }
 private:
 	void InitAtlasTexture();
 private:
@@ -96,7 +96,7 @@ public:
 	~FSlateFontAtlasD3D();
 
 	/** FSlateFontAtlas interface */
-	virtual void ConditionalUpdateTexture();
+	virtual void ConditionalUpdateTexture() override;
 	virtual class FSlateShaderResource* GetSlateTexture() const override { return FontTexture; }
 	virtual class FTextureResource* GetEngineTexture() override { return nullptr; }
 	virtual void ReleaseResources() override {}

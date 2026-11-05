@@ -198,7 +198,7 @@ public:
 	virtual void SetCustomBuilderFavorite(FStringView GroupPath, bool IsFavorite) = 0;
 	
 	/** Retrieve a list of top-most detail tree nodes. */
-	virtual void GetHeadNodes(TArray<TWeakPtr<FDetailTreeNode>>& OutNodes) {}
+	virtual void GetHeadNodes(TArray<TWeakPtr<FDetailTreeNode>>& OutNodes) override {}
 
 
 	/**

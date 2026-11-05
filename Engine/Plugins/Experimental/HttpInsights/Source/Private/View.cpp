@@ -250,7 +250,7 @@ public:
 
 	static TSharedPtr<SHeaderRow>	CreateHeaderRow();
 private:
-	TSharedRef<SWidget>				GenerateWidgetForColumn(const FName& Column);
+	TSharedRef<SWidget>				GenerateWidgetForColumn(const FName& Column) override;
 
 	FHttpRequestViewModel ViewModel;
 };
@@ -750,7 +750,7 @@ public:
 	}
 
 private:
-	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column)
+	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override
 	{
 		FText Text;
 		EHorizontalAlignment HAlign = HAlign_Right;
@@ -818,9 +818,9 @@ public:
 							~SHttpInsightsTab();
 	void					Construct(const FArguments& InArgs);
 
-	virtual void			OnBeginSession(FHttpTimingViewSession& Session);
-	virtual void			OnEndSession(FHttpTimingViewSession& Session);
-	virtual void			OnTickSession(FHttpTimingViewSession& Session) { }
+	virtual void			OnBeginSession(FHttpTimingViewSession& Session) override;
+	virtual void			OnEndSession(FHttpTimingViewSession& Session) override;
+	virtual void			OnTickSession(FHttpTimingViewSession& Session) override { }
 	virtual void			Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:

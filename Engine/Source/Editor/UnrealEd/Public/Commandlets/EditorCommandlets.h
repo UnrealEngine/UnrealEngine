@@ -144,7 +144,7 @@ struct FResourceStatReporter_TotalMemoryPerAsset : public FResourceStatReporter
 	 *
 	 * @return	true if the report was created successfully; false otherwise.
 	 */
-	virtual bool CreateReport( const TArray<struct FPackageResourceStat>& ResourceStats );
+	virtual bool CreateReport( const TArray<struct FPackageResourceStat>& ResourceStats ) override;
 };
 
 /**
@@ -159,7 +159,7 @@ struct FResourceStatReporter_AssetDuplication : public FResourceStatReporter
 	 *
 	 * @return	true if the report was created successfully; false otherwise.
 	 */
-	virtual bool CreateReport( const TArray<struct FPackageResourceStat>& ResourceStats );
+	virtual bool CreateReport( const TArray<struct FPackageResourceStat>& ResourceStats ) override;
 };
 
 struct FResourceDiskSize

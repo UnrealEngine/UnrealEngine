@@ -69,11 +69,11 @@ public:
 	virtual const FText& GetLabel() override PURE_VIRTUAL( GetLabel, return FText::GetEmpty(); )
 	virtual const FText& GetTooltip() override PURE_VIRTUAL( GetTooltip, return FText::GetEmpty(); )
 
-	virtual bool CanApplyOnAssets(const TArray<FAssetData>&) { return false; }
-	virtual void ApplyOnAssets(const TArray<FAssetData>&) {}
+	virtual bool CanApplyOnAssets(const TArray<FAssetData>&) override { return false; }
+	virtual void ApplyOnAssets(const TArray<FAssetData>&) override {}
 
-	virtual bool CanApplyOnActors(const TArray<AActor*>&) { return false; }
-	virtual void ApplyOnActors(const TArray<AActor*>&) {}
+	virtual bool CanApplyOnActors(const TArray<AActor*>&) override { return false; }
+	virtual void ApplyOnActors(const TArray<AActor*>&) override {}
 };
 
 

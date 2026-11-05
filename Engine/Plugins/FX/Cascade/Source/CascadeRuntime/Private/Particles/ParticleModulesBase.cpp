@@ -843,14 +843,14 @@ public:
 
 		Src->Serialize( *this );
 	}
-	virtual FString GetArchiveName() const { return TEXT("FArchiveFindDistributionRefs"); }
+	virtual FString GetArchiveName() const override { return TEXT("FArchiveFindDistributionRefs"); }
 
 	/** The particle module we are fixing **/
 	UObject*	Outer;
 
 private:
 	/** Serialize a reference **/
-	FArchive& operator<<( class UObject*& Obj )
+	FArchive& operator<<( class UObject*& Obj ) override
 	{
 		if (Obj && Obj->IsA<UDistribution>())
 		{

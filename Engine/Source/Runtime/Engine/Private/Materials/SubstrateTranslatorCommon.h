@@ -331,8 +331,8 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	/** Returns the temporary MIR emitter during FModuleBuilder::Run, or nullptr after it returns. */
 	virtual class MIR::FEmitter* GetCompilerNew() override;
 
-	virtual void PushFunction(class FMaterialFunctionCompileState* FunctionState);
-	virtual void PopFunction();
+	virtual void PushFunction(class FMaterialFunctionCompileState* FunctionState) override;
+	virtual void PopFunction() override;
 
 	const FString& GetAssetName() { return AssetName; }
 	const FString& GetAssetPath() { return AssetPath; }

@@ -524,7 +524,7 @@ public:
 	virtual bool CanDelete() const override { return !IsInheritedComponent() && !IsDefaultSceneRoot(); }
 	UE_API virtual bool CanReparent() const override;
 	UE_API virtual UBlueprint* GetBlueprint() const override;
-	UE_API virtual FSCSEditorChildActorNodePtrType GetChildActorNode();
+	UE_API virtual FSCSEditorChildActorNodePtrType GetChildActorNode() override;
 	UE_API virtual bool MatchesFilterType(const UClass* InFilterType) const override;
 	// End of FSCSEditorTreeNode interface
 

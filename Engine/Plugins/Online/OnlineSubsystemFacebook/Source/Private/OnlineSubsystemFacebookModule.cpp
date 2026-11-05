@@ -15,7 +15,7 @@ public:
 	FOnlineFactoryFacebook() {}
 	virtual ~FOnlineFactoryFacebook() {}
 
-	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName)
+	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName) override
 	{
 		FOnlineSubsystemFacebookPtr OnlineSub = MakeShared<FOnlineSubsystemFacebook, ESPMode::ThreadSafe>(InstanceName);
 		if (OnlineSub->IsEnabled())

@@ -57,12 +57,12 @@ public:
 		}
 	}
 
-	virtual EAcceptConnection::Type NotifyAcceptingConnection()
+	virtual EAcceptConnection::Type NotifyAcceptingConnection() override
 	{
 		return PreviousNotifyHandler ? PreviousNotifyHandler->NotifyAcceptingConnection() : EAcceptConnection::Ignore;
 	}
 
-	virtual void NotifyAcceptedConnection(class UNetConnection* Connection)
+	virtual void NotifyAcceptedConnection(class UNetConnection* Connection) override
 	{
 		if (PreviousNotifyHandler)
 		{
@@ -70,12 +70,12 @@ public:
 		}
 	}
 
-	virtual bool NotifyAcceptingChannel(class UChannel* Channel)
+	virtual bool NotifyAcceptingChannel(class UChannel* Channel) override
 	{
 		return PreviousNotifyHandler ? PreviousNotifyHandler->NotifyAcceptingChannel(Channel) : false;
 	}
 
-	virtual void NotifyControlMessage(UNetConnection* Connection, uint8 MessageType, class FInBunch& Bunch)
+	virtual void NotifyControlMessage(UNetConnection* Connection, uint8 MessageType, class FInBunch& Bunch) override
 	{
 		ReceivedControlMessages.Add(MessageType);
 

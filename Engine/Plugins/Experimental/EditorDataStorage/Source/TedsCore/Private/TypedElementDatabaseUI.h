@@ -147,10 +147,10 @@ public:
 	UE_API virtual void UnregisterSorterGeneratorForProperty(const FFieldClass* PropertyType) override;
 	
 	/** Get the ID of the default TEDS UI widget purpose used to register default widgets for different types of data (e.g FText -> STextBlock) */
-	UE_API virtual FPurposeID GetDefaultWidgetPurposeID() const;
+	UE_API virtual FPurposeID GetDefaultWidgetPurposeID() const override;
 	
 	/** Get the ID of the general TEDS UI purpose used to register general purpose widgets for columns */
-	UE_API virtual FPurposeID GetGeneralWidgetPurposeID() const;
+	UE_API virtual FPurposeID GetGeneralWidgetPurposeID() const override;
 	
 	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle GetWidgetPurposeHierarchyHandle() const override;
 	

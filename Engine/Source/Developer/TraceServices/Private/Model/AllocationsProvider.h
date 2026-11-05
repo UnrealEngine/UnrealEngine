@@ -331,9 +331,9 @@ public:
 
 	virtual bool IsInitialized() const override { ReadAccessCheck(); return bInitialized; }
 
-	virtual bool HasAllocationEvents() const { ReadAccessCheck(); return AllocEvents > 0 || FreeEvents > 0 || HeapEvents > 0; }
+	virtual bool HasAllocationEvents() const override { ReadAccessCheck(); return AllocEvents > 0 || FreeEvents > 0 || HeapEvents > 0; }
 
-	virtual bool HasSwapOpEvents() const { ReadAccessCheck(); return SwapOpEvents > 0; }
+	virtual bool HasSwapOpEvents() const override { ReadAccessCheck(); return SwapOpEvents > 0; }
 
 	virtual void EnumerateTags(TFunctionRef<void(const TCHAR*, const TCHAR*, TagIdType, TagIdType)> Callback) const override;
 

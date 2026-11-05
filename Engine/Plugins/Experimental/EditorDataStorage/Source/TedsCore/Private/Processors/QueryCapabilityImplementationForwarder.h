@@ -72,7 +72,7 @@ namespace UE::Editor::DataStorage::Queries::Private
 			: Super(Forward<TArgs>(Args)...) \
 		{}
 
-#define Function0(Capability, Return, Function) virtual Return Function() \
+#define Function0(Capability, Return, Function) virtual Return Function() override \
 	{ CallFunction(Capability, Return, Function ) }
 #define Function1(Capability, Return, Function, Arg1) virtual Return Function(ArgTypeName Arg1 ) override \
 	{ CallFunction(Capability, Return, Function, ForwardArg Arg1 ) }
@@ -83,7 +83,7 @@ namespace UE::Editor::DataStorage::Queries::Private
 #define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) override \
 	{ CallFunction(Capability, Return, Function, ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4 ) }
 
-#define ConstFunction0(Capability, Return, Function) virtual Return Function() const \
+#define ConstFunction0(Capability, Return, Function) virtual Return Function() const override \
 	{ CallFunction(Capability, Return, Function ) }
 #define ConstFunction1(Capability, Return, Function, Arg1) virtual Return Function(ArgTypeName Arg1 ) const override \
 	{ CallFunction(Capability, Return, Function, ForwardArg Arg1 ) }

@@ -238,7 +238,7 @@ public:
 	TWeakPtr<FModeToolkit> GetToolkit() { return Toolkit; }
 
 	/** Returns the world this toolkit is editing */
-	UNREALED_API UWorld* GetWorld() const;
+	UNREALED_API UWorld* GetWorld() const override;
 
 	/** Returns the owning mode manager for this mode */
 	UNREALED_API FEditorModeTools* GetModeManager() const;

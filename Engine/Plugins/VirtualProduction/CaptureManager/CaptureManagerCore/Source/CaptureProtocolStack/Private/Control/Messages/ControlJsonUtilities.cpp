@@ -16,12 +16,12 @@ public:
 
 	virtual ~FArrayDataWriter() = default;
 
-	virtual void Serialize(void* Data, int64 Num)
+	virtual void Serialize(void* Data, int64 Num) override
 	{
 		WriterArray.Append(static_cast<uint8*>(Data), Num);
 	}
 
-	virtual FString GetArchiveName() const
+	virtual FString GetArchiveName() const override
 	{
 		return TEXT("FArrayDataWriter");
 	}
@@ -43,33 +43,33 @@ public:
 
 	virtual ~FArrayDataReader() = default;
 
-	virtual void Serialize(void* Data, int64 Num)
+	virtual void Serialize(void* Data, int64 Num) override
 	{
 		FMemory::Memcpy(Data, ReaderArray.GetData() + ReaderPos, Num);
 		ReaderPos += Num;
 	}
 
-	virtual int64 Tell()
+	virtual int64 Tell() override
 	{
 		return ReaderPos;
 	}
 
-	virtual int64 TotalSize()
+	virtual int64 TotalSize() override
 	{
 		return ReaderArray.Num();
 	}
 
-	virtual void Seek(int64 InPos)
+	virtual void Seek(int64 InPos) override
 	{
 		ReaderPos = InPos;
 	}
 
-	virtual bool AtEnd()
+	virtual bool AtEnd() override
 	{
 		return ReaderPos >= TotalSize();
 	}
 
-	virtual FString GetArchiveName() const
+	virtual FString GetArchiveName() const override
 	{
 		return TEXT("FArrayDataReader");
 	}

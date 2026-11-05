@@ -32,7 +32,7 @@ public:
 	ENGINE_API virtual bool IsSubContainerInstance() const override;
 	ENGINE_API virtual bool IsChildContainerInstance() const override;
 
-	virtual EWorldPartitionActorFilterType GetChildContainerFilterType() const { return IsChildContainerInstance() ? EWorldPartitionActorFilterType::Loading : EWorldPartitionActorFilterType::None; }
+	virtual EWorldPartitionActorFilterType GetChildContainerFilterType() const override { return IsChildContainerInstance() ? EWorldPartitionActorFilterType::Loading : EWorldPartitionActorFilterType::None; }
 	virtual FName GetChildContainerPackage() const override { return WorldAsset.GetLongPackageFName(); }
 	virtual FString GetChildContainerName() const override;
 	virtual const FWorldPartitionActorFilter* GetChildContainerFilter() const override { return &Filter; }

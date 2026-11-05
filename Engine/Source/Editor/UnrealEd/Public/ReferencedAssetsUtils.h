@@ -126,7 +126,7 @@ public:
 	 *
 	 * @param Obj the object to inspect
 	 */
-	FArchive& operator<<(class UObject*& Obj);
+	FArchive& operator<<(class UObject*& Obj) override;
 };
 
 class FFindReferencedAssets : 
@@ -138,7 +138,7 @@ public:
 	UNREALED_API virtual ~FFindReferencedAssets();
 
 	/* === FGCObject interface === */
-	UNREALED_API virtual void AddReferencedObjects( FReferenceCollector& Collector );
+	UNREALED_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FFindReferencedAssets");

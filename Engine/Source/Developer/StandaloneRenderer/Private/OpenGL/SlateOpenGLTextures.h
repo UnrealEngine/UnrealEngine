@@ -51,8 +51,8 @@ public:
 
 	virtual void Cleanup() override { delete this; }
 
-	uint32 GetWidth() const { return SizeX; }
-	uint32 GetHeight() const { return SizeY; }
+	uint32 GetWidth() const override { return SizeX; }
+	uint32 GetHeight() const override { return SizeY; }
 
 	// FSlateUpdatableTexture interface
 	virtual FSlateShaderResource* GetSlateResource() override {return this;}
@@ -94,7 +94,7 @@ public:
 	void CreateFontTexture();
 
 	/** FSlateFontAtlas interface */
-	virtual void ConditionalUpdateTexture();
+	virtual void ConditionalUpdateTexture() override;
 	virtual class FSlateShaderResource* GetSlateTexture() const override { return FontTexture; }
 	virtual class FTextureResource* GetEngineTexture() override { return nullptr; }
 	virtual void ReleaseResources() override {}
@@ -121,7 +121,7 @@ public:
 	virtual void ConditionalUpdateTexture() override;
 	virtual void ReleaseResources() override {}
 
-	FSlateOpenGLTexture* GetAtlasTexture() const { return AtlasTexture; }
+	FSlateOpenGLTexture* GetAtlasTexture() const override { return AtlasTexture; }
 private:
 	void InitAtlasTexture();
 private:

@@ -196,7 +196,7 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 
 #if WITH_EDITOR
 	UE_EXPERIMENTAL_OVERRIDE(5.8, "This feature might be removed without warning, not for production use")
-	UE_API USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
+	UE_API USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const override;
 #endif // WITH_EDITOR
 
 	UE_API virtual UObject* GetAnimationAsset() const override;
@@ -480,7 +480,7 @@ struct UE_DEPRECATED(5.7, "Use FPoseSearchDatabaseAnimationAsset instead. To con
 
 #if WITH_EDITOR
 	UE_EXPERIMENTAL_OVERRIDE(5.8, "This feature might be removed without warning, not for production use")
-	UE_API USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
+	UE_API USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const override;
 #endif // WITH_EDITOR
 
 	UE_API virtual UObject* GetAnimationAsset() const override;

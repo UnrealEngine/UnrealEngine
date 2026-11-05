@@ -67,7 +67,7 @@ private:
 	// SWidget Interface
 	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	UE_API virtual FVector2D ComputeDesiredSize(float) const;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 	UE_API virtual bool ComputeVolatility() const override;
 	// ~SWidget Interface
 

@@ -347,9 +347,9 @@ public:
 
 
 	// IScrollableWidget interface
-	virtual FVector2D GetScrollDistance() = 0;
-	virtual FVector2D GetScrollDistanceRemaining() = 0;
-	virtual TSharedRef<SWidget> GetScrollWidget() = 0;
+	virtual FVector2D GetScrollDistance() override = 0;
+	virtual FVector2D GetScrollDistanceRemaining() override = 0;
+	virtual TSharedRef<SWidget> GetScrollWidget() override = 0;
 	// End of IScrollableWidget interface
 
 	/**

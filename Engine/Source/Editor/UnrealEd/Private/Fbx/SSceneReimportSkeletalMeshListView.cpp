@@ -65,7 +65,7 @@ public:
 	}
 	
 	//Update the data at every tick
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
 	{
 		GetItemRowData();
 	}

@@ -76,7 +76,7 @@ struct FCellCorner : public FCellLoop
 		return true;
 	}
 
-	virtual bool IsCellCornerOrOuterLoop() const
+	virtual bool IsCellCornerOrOuterLoop() const override
 	{
 		return true;
 	}

@@ -82,7 +82,7 @@ class SPerQualityLevelPropertiesWidget : public SOverridePropertiesWidget
 {
 public:
 
-	UE_API virtual void Construct(const typename SPerQualityLevelPropertiesWidget::FArguments& InArgs);
+	UE_API virtual void Construct(const typename SPerQualityLevelPropertiesWidget::FArguments& InArgs) override;
 
 protected:
 	UE_API virtual void ConstructChildren() override;

@@ -29,7 +29,7 @@ protected:
 	ENGINE_API void SetOverrideContainerAndAsset(UActorDescContainer* InOverrideContainer, ULevelInstancePropertyOverrideAsset* InAsset);
 	
 	virtual void Initialize(const FInitializeParams& InParams) override;
-	virtual void Uninitialize();
+	virtual void Uninitialize() override;
 
 	virtual void GetPropertyOverridesForActor(const FActorContainerID& InContainerID, const FGuid& InActorGuid, TArray<FWorldPartitionRuntimeCellPropertyOverride>& OutPropertyOverrides) const override;
 	ENGINE_API void GetPropertyOverridesForActor(const FActorContainerID& InContainerID, const FActorContainerID& InContextContainerID, const FGuid& InActorGuid, TArray<FLevelInstanceActorPropertyOverride>& OutPropertyOverrides) const;

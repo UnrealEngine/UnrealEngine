@@ -3868,7 +3868,7 @@ public:
 		uint32& OutNumMipsInTail,
 		uint32& OutExtData,
 		UE::TextureBuildUtilities::FTextureBuildMetadata* OutMetadata
-	)
+	) override
 	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(Texture.BuildTexture);
 

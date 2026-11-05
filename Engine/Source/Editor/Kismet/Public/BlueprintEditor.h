@@ -254,8 +254,8 @@ public:
 
 	//~ Begin IBlueprintEditor Interface
 	UE_API virtual void RefreshEditors(ERefreshBlueprintEditorReason::Type Reason = ERefreshBlueprintEditorReason::UnknownReason) override;
-	UE_API virtual void RefreshMyBlueprint();
-	UE_API virtual void RefreshInspector();
+	UE_API virtual void RefreshMyBlueprint() override;
+	UE_API virtual void RefreshInspector() override;
 	UE_API virtual void AddToSelection(UEdGraphNode* InNode) override;
 	UE_API virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename = false) override;
 	UE_API virtual void JumpToPin(const class UEdGraphPin* Pin) override;
@@ -270,8 +270,8 @@ public:
 	UE_API void AnalyticsTrackCompileEvent(UBlueprint* Blueprint, int32 NumErrors, int32 NumWarnings) const;
 	virtual TSharedPtr<class IClassViewerFilter> GetImportedClassViewerFilter() const override { return ImportedClassViewerFilter; }
 	UE_API virtual void GetPinTypeSelectorFilters(TArray<TSharedPtr<class IPinTypeSelectorFilter>>& OutFilters) const override;
-	UE_API virtual bool IsNonImportedObject(const UObject* InObject) const;
-	UE_API virtual bool IsNonImportedObject(const FSoftObjectPath& InObject) const;
+	UE_API virtual bool IsNonImportedObject(const UObject* InObject) const override;
+	UE_API virtual bool IsNonImportedObject(const FSoftObjectPath& InObject) const override;
 	//~ End IBlueprintEditor Interface
 
 	//~ Begin FTickableEditorObject Interface

@@ -127,7 +127,7 @@ public:
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	ENGINE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
-	virtual bool CanIgnoreOutputIndex() { return true; }
+	virtual bool CanIgnoreOutputIndex() override { return true; }
 	#endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 

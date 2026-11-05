@@ -74,7 +74,7 @@ public:
 		return InProperty->GetFName() != GET_MEMBER_NAME_CHECKED(FRigVMTrait, Name);
 	}
 
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const { return FRigVMStructUpgradeInfo(); }
+	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override { return FRigVMStructUpgradeInfo(); }
 #endif
 
 private:

@@ -102,7 +102,7 @@ public:
 		return UE::ShaderCompilerCommon::GetDXCShaderSymbolNames(PlatformHash, OutNames, Format == NAME_PCD3D_SM6 || Format == NAME_PCD3D_ES3_1_DXC);
 	}
 
-	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const
+	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const override
 	{
 		OutFormats.Add(NAME_PCD3D_SM6);
 		OutFormats.Add(NAME_PCD3D_SM5);
@@ -174,7 +174,7 @@ public:
 	virtual void CompilePreprocessedShader(
 		const FShaderCompilerInput& Input, 
 		const FShaderPreprocessOutput& PreprocessOutput, 
-		FShaderCompilerOutput& Output) const
+		FShaderCompilerOutput& Output) const override
 	{
 		// Fill in ShaderDiagnosticDatas into the output result before calling CompileD3DShader as it will use and serialize its content
 		Output.ShaderDiagnosticDatas = PreprocessOutput.GetDiagnosticDatas();
@@ -270,7 +270,7 @@ public:
 		}
 	}
 
-	virtual const TCHAR* GetPlatformIncludeDirectory() const
+	virtual const TCHAR* GetPlatformIncludeDirectory() const override
 	{
 		return TEXT("D3D");
 	}
@@ -298,7 +298,7 @@ public:
 		BuildFunctions.Register(GetShaderFormat(), UE_SHADER_PCD3D_BUILD_VER);
 	}
 
-	virtual IShaderFormat* GetShaderFormat()
+	virtual IShaderFormat* GetShaderFormat() override
 	{
 		if (!Singleton)
 		{

@@ -35,7 +35,7 @@ bool IsCompileDataValid(const FString& SentinelPath, const FString& CompiledMode
 	public:
 		FDateTime LatestModificationTime{};
 
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, const FFileStatData& StatData)
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, const FFileStatData& StatData) override
 		{
 			if (StatData.ModificationTime > LatestModificationTime)
 			{

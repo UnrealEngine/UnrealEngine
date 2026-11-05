@@ -12,12 +12,12 @@ class FPortalRpcServerImpl
 {
 public:
 
-	virtual void ConnectTo(const FMessageAddress& Address) const
+	virtual void ConnectTo(const FMessageAddress& Address) const override
 	{
 		MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FPortalRpcServer>(GetAddress().ToString()), Address);
 	}
 
-	virtual IMessageRpcServer* GetMessageServer()
+	virtual IMessageRpcServer* GetMessageServer() override
 	{
 		return static_cast<IMessageRpcServer*>(this);
 	}

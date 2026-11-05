@@ -69,7 +69,7 @@ public:
 	{
 	}
 
-	virtual FArchive& operator<<(struct FSoftObjectPath& Value)
+	virtual FArchive& operator<<(struct FSoftObjectPath& Value) override
 	{
 		FString FullPath = Value.ToString();
 		*this << FullPath;
@@ -86,7 +86,7 @@ public:
 	{
 	}
 
-	virtual FArchive& operator<<(struct FSoftObjectPath& Value)
+	virtual FArchive& operator<<(struct FSoftObjectPath& Value) override
 	{
 		FString FullPath;
 		*this << FullPath;

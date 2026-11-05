@@ -50,10 +50,10 @@ namespace UE::OSC
 		virtual const TArray<FOSCData>& GetArguments() const;
 
 		/** Returns false to indicate type is not OSC bundle. */
-		virtual bool IsBundle();
+		virtual bool IsBundle() override;
 
 		/** Returns true to indicate its an OSC message. */
-		virtual bool IsMessage();
+		virtual bool IsMessage() override;
 
 		/** Write message data into an OSC stream. */
 		virtual void WriteData(FStream& Stream) override;

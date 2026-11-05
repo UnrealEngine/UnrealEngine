@@ -54,7 +54,7 @@ public:
 
 protected:
 #if WITH_EDITOR	
-	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override
 	{
 		GetProxy()->RefreshFromSettings(this, PropertyChangedEvent);
 	}

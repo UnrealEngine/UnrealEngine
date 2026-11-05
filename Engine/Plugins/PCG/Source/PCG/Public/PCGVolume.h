@@ -22,7 +22,7 @@ public:
 	//~ Begin AActor Interface
 #if WITH_EDITOR
 	UE_API virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
-	virtual FName GetCustomIconName() const { return NAME_None; }
+	virtual FName GetCustomIconName() const override { return NAME_None; }
 #endif // WITH_EDITOR
 	//~ End AActor Interface
 	

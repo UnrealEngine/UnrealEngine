@@ -173,7 +173,7 @@ public:
 		SMultiColumnTableRow<TSharedPtr<FFixupReportItem>>::Construct(FSuperRowType::FArguments().Padding(0.0f), InOwnerTableView);
 	}
 
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName)
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
 		if (ColumnName == FixupRedirectorsReport::ColumnID_Expander)
 		{

@@ -11,7 +11,7 @@
 class FDatasmithExporterUIModule final : public IModuleInterface, public IDatasmithExporterUIModule
 {
 public:
-	virtual bool SupportsDynamicReloading()
+	virtual bool SupportsDynamicReloading() override
 	{
 		return false;
 	}

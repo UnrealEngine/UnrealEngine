@@ -26,12 +26,12 @@ class FIncrementalValidateMPCollector : public UE::Cook::IMPCollector
 public:
 	FIncrementalValidateMPCollector(FIncrementalValidatePackageWriter* InOwner) : Owner(InOwner) {}
 
-	virtual FGuid GetMessageType() const { return MessageType; }
-	virtual const TCHAR* GetDebugName() const { return TEXT("IncrementalValidateMPCollector"); }
+	virtual FGuid GetMessageType() const override { return MessageType; }
+	virtual const TCHAR* GetDebugName() const override { return TEXT("IncrementalValidateMPCollector"); }
 
 	virtual void ServerTick(UE::Cook::FMPCollectorServerTickContext& Context) override;
 	virtual void ClientTickPackage(UE::Cook::FMPCollectorClientTickPackageContext& Context) override;
-	virtual void ServerTickPackage(UE::Cook::FMPCollectorServerTickPackageContext& Context);
+	virtual void ServerTickPackage(UE::Cook::FMPCollectorServerTickPackageContext& Context) override;
 
 	virtual void ClientReceiveMessage(UE::Cook::FMPCollectorClientMessageContext& Context, FCbObjectView Message) override;
 	virtual void ServerReceiveMessage(UE::Cook::FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;

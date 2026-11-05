@@ -90,7 +90,7 @@ public:
 	/**
 	* Permit resetting all the properties in the group
 	*/
-	virtual void EnableReset(bool InValue);
+	virtual void EnableReset(bool InValue) override;
 
 	/**
 	* Return the property row associated with the specified property handle

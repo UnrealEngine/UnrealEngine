@@ -11,8 +11,8 @@ DECLARE_LOG_CATEGORY_EXTERN(CrashReportCoreLog, Log, All)
 class FCrashReportCoreModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 private:
 };

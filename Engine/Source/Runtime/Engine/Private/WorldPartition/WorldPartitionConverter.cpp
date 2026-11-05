@@ -293,7 +293,7 @@ void FWorldPartitionConverter::FixupSoftObjectPaths(UPackage* OuterPackage)
 			this->SetIsSaving(true);
 		}
 
-		FArchive& operator<<(FSoftObjectPath& Value)
+		FArchive& operator<<(FSoftObjectPath& Value) override
 		{
 			if (Value.IsNull())
 			{

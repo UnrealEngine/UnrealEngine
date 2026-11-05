@@ -2590,7 +2590,7 @@ public:
 	ENGINE_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 #if WITH_EDITOR
 	ENGINE_API virtual void CheckForErrors() override;
-	ENGINE_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const;
+	ENGINE_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
 #endif // WITH_EDITOR	
 	//~ End UActorComponent Interface
 

@@ -12,8 +12,8 @@ class ICollectionManager;
 class FCollectionManagerModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	virtual ICollectionManager& Get() const;
 

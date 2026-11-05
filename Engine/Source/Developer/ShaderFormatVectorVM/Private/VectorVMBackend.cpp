@@ -84,7 +84,7 @@ class ir_make_external_funcs_builtin : public ir_hierarchical_visitor
 	ir_make_external_funcs_builtin(_mesa_glsl_parse_state *in_state) : parse_state(in_state) {	}
 	virtual ~ir_make_external_funcs_builtin() {	}
 
-	virtual ir_visitor_status visit_enter(ir_function_signature *sig)
+	virtual ir_visitor_status visit_enter(ir_function_signature *sig) override
 	{
 		if (sig->body.get_head() == nullptr)
 		{
@@ -117,7 +117,7 @@ class ir_remove_empty_stat_scopes : public ir_hierarchical_visitor
 
 	bool progress;
 
-	virtual ir_visitor_status visit_enter(ir_call* call)
+	virtual ir_visitor_status visit_enter(ir_call* call) override
 	{
 		if (strcmp(call->callee_name(), "EnterStatScope") == 0)
 		{
@@ -154,7 +154,7 @@ class ir_remove_empty_stat_scopes : public ir_hierarchical_visitor
 		return visit_continue_with_parent;
 	}
 
-	virtual ir_visitor_status visit_enter(ir_assignment* assign)
+	virtual ir_visitor_status visit_enter(ir_assignment* assign) override
 	{
 		if (StatScopeAssingmentCounts.Num() > 0)
 		{

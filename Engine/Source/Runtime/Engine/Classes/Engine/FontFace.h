@@ -82,7 +82,7 @@ private:
 	//~ Begin UObject Interface
 #if WITH_EDITOR
 	virtual void CookAdditionalFilesOverride(const TCHAR* PackageFilename, const ITargetPlatform* TargetPlatform,
-		TFunctionRef<void(const TCHAR* Filename, void* Data, int64 Size)> WriteAdditionalFile);
+		TFunctionRef<void(const TCHAR* Filename, void* Data, int64 Size)> WriteAdditionalFile) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 

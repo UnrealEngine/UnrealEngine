@@ -35,7 +35,7 @@ public:
 	/**
 	 * Process an incoming request.
 	 */
-	virtual bool ProcessRequest(const FString& InVerb, const FString& InUrl, const FSimpleDelegate& InOnHeadersReady)
+	virtual bool ProcessRequest(const FString& InVerb, const FString& InUrl, const FSimpleDelegate& InOnHeadersReady) override
 	{
 		MimeType = FPlatformHttp::GetMimeType(InUrl);
 
@@ -68,7 +68,7 @@ public:
 	/**
 	 * Retrieves the headers for this request.
 	 */
-	virtual void GetResponseHeaders(IHeaders& OutHeaders)
+	virtual void GetResponseHeaders(IHeaders& OutHeaders) override
 	{
 		OutHeaders.SetStatusCode(StatusCode);
 		OutHeaders.SetMimeType(*MimeType);
@@ -78,7 +78,7 @@ public:
 	/**
 	 * Retrieves the data for this request.
 	 */
-	virtual bool ReadResponse(uint8* OutBytes, int32 InBytesToRead, int32& InBytesRead, const FSimpleDelegate& InOnMoreDataReady)
+	virtual bool ReadResponse(uint8* OutBytes, int32 InBytesToRead, int32& InBytesRead, const FSimpleDelegate& InOnMoreDataReady) override
 	{
 		if (BytesLeft > 0)
 		{
@@ -101,7 +101,7 @@ public:
 	/**
 	 * Called if the request should be canceled.
 	 */
-	virtual void Cancel()
+	virtual void Cancel() override
 	{
 	}
 
@@ -140,7 +140,7 @@ public:
 	/**
 	 * Instantiates an appropriate handler for the given request details.
 	 */
-	virtual TUniquePtr<IWebBrowserSchemeHandler> Create(FString InVerb, FString InUrl)
+	virtual TUniquePtr<IWebBrowserSchemeHandler> Create(FString InVerb, FString InUrl) override
 	{
 		if (InVerb == TEXT("GET"))
 		{

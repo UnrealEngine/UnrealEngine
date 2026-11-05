@@ -162,7 +162,7 @@ public:
 		return uint32(RowId.RowIndex + 1);
 	}
 
-	virtual bool IsFiltered() const { return bIsFiltered; }
+	virtual bool IsFiltered() const override { return bIsFiltered; }
 	virtual void SetIsFiltered(bool InValue) { bIsFiltered = InValue; }
 
 	virtual bool OnLazyCreateChildren(TSharedPtr<STableTreeView> InTableTreeView) { return false; }

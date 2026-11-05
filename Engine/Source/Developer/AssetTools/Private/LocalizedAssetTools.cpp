@@ -74,7 +74,7 @@ protected:
 		return CloseWindow();
 	}
 
-	virtual void OnClosedWithTitleBarX(const TSharedRef<SWindow>& Window)
+	virtual void OnClosedWithTitleBarX(const TSharedRef<SWindow>& Window) override
 	{
 		if (bAllowOperationCanceling)
 		{

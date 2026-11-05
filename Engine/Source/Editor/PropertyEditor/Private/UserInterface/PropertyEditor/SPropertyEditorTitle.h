@@ -125,7 +125,7 @@ public:
 
 private:
 
-	FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
+	FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override
 	{
 		if ( InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
 		{

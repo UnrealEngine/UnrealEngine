@@ -62,7 +62,7 @@ public:
 
 	//~ Begin UEdGraphNode
 	virtual void AllocateDefaultPins() override;
-	virtual void OnRenameNode(const FString& InNodeName);
+	virtual void OnRenameNode(const FString& InNodeName) override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type InTitleType) const override;
 	virtual FText GetTooltipText() const override;
 	virtual bool CanDuplicateNode() const override;

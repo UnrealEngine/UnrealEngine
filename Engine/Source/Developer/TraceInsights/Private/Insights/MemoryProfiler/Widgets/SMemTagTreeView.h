@@ -133,7 +133,7 @@ public:
 		return StaticCastSharedPtr<const FMemTagTable>(GetTable());
 	}
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 	/**
 	 * Ticks this widget.  Override in derived classes, but always call the parent implementation.
@@ -148,7 +148,7 @@ public:
 	 * Rebuilds the tree (if necessary).
 	 * @param bResync - If true, it forces a resync with list of LLM tags from Analysis, even if the list did not changed since last sync.
 	 */
-	virtual void RebuildTree(bool bResync);
+	virtual void RebuildTree(bool bResync) override;
 
 	bool CheckIfShouldUpdateStats() const;
 	void UpdateStats();
@@ -204,7 +204,7 @@ private:
 	FText GetSelectionSizeBText() const { return SelectionSizeBText; }
 	FText GetSelectionDiffText() const { return SelectionDiffText; }
 
-	void InitAvailableViewPresets();
+	void InitAvailableViewPresets() override;
 
 	void UpdateStatsInternal();
 

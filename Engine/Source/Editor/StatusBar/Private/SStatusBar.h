@@ -84,7 +84,7 @@ public:
 	~SStatusBar();
 
 	/** SWidget interface */
-	virtual bool SupportsKeyboardFocus() const { return false; }
+	virtual bool SupportsKeyboardFocus() const override { return false; }
 	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FPanelDrawerSummonButton>&& PanelDrawerSummons);
 
 	/**

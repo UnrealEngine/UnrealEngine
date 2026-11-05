@@ -12,7 +12,7 @@ public:
 	virtual ~FWidgetLocatorByFilter()
 	{ }
 
-	virtual FString ToDebugString() const
+	virtual FString ToDebugString() const override
 	{
 		return RootLocator->ToDebugString() + " " + DebugString;
 	}

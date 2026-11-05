@@ -190,7 +190,7 @@ public:
 	virtual FString GetUserFacingOuterLongPackageName(const FAssetData& AssetData, bool bIncludeOnlyOnDiskAssets = false) const override;
 	virtual FString GetUserFacingOuterLongPackageName(const UObject& Object) const override;
 	virtual bool AllPassWritableFolderFilter(const TArray<FString>& InPaths) const override;
-	virtual void NotifyBlockedByWritableFolderFilter() const;
+	virtual void NotifyBlockedByWritableFolderFilter() const override;
 	virtual bool IsNameAllowed(const FString& Name, FText* OutErrorMessage = nullptr) const override;
 	virtual void RegisterIsNameAllowedDelegate(const FName OwnerName, FIsNameAllowed Delegate) override;
 	virtual void UnregisterIsNameAllowedDelegate(const FName OwnerName) override;

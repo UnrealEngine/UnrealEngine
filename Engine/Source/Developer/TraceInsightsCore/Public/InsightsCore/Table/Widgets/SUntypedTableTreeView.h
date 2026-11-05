@@ -47,7 +47,7 @@ public:
 
 	UE_API void UpdateSourceTable(TSharedPtr<TraceServices::IUntypedTable> SourceTable);
 
-	UE_API virtual void Reset();
+	UE_API virtual void Reset() override;
 
 	//////////////////////////////////////////////////
 	// IAsyncOperationStatusProvider
@@ -67,7 +67,7 @@ public:
 	 * Rebuilds the tree (if necessary).
 	 * @param bResync - If true, it forces a resync even if the list did not changed since last sync.
 	 */
-	UE_API virtual void RebuildTree(bool bResync);
+	UE_API virtual void RebuildTree(bool bResync) override;
 
 private:
 	FStopwatch CurrentOperationStopwatch;

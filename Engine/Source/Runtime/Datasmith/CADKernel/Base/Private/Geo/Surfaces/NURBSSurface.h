@@ -109,7 +109,7 @@ protected:
 public:
 
 
-	virtual void ValidateUVPoints(TArray<FVector2d>& UVPoints) const
+	virtual void ValidateUVPoints(TArray<FVector2d>& UVPoints) const override
 	{
 		const double ToleranceU = GetIsoTolerance(EIso::IsoU);
 		const double ToleranceV = GetIsoTolerance(EIso::IsoV);
@@ -164,7 +164,7 @@ public:
 		}
 	}
 
-	ESurface GetSurfaceType() const
+	ESurface GetSurfaceType() const override
 	{
 		return ESurface::Nurbs;
 	}

@@ -46,7 +46,7 @@ public:
 	virtual void EndRead() const override         { Lock.EndRead(GCookProviderLockState); }
 	virtual void ReadAccessCheck() const override { Lock.ReadAccessCheck(GCookProviderLockState); }
 
-	virtual uint32 GetNumPackages() const;
+	virtual uint32 GetNumPackages() const override;
 	virtual void EnumeratePackages(double StartTime, double EndTime, EnumeratePackagesCallback Callback) const override;
 	virtual void CreateAggregation(TArray64<FPackageData>& OutPackages) const override;
 
@@ -59,7 +59,7 @@ public:
 
 	virtual FPackageData* EditPackage(uint64 Id) override;
 
-	virtual void AddScopeEntry(uint32 ThreadId, uint64 InPackageId, double Timestamp, EPackageEventStatType InType, bool InIsEnterScope);
+	virtual void AddScopeEntry(uint32 ThreadId, uint64 InPackageId, double Timestamp, EPackageEventStatType InType, bool InIsEnterScope) override;
 
 	//////////////////////////////////////////////////
 

@@ -30,7 +30,7 @@ public:
 	UNREALED_API ~FMainMRUFavoritesList();
 	
 	/** Populate MRU/Favorites list by reading saved values from the relevant INI file */
-	UNREALED_API virtual void ReadFromINI();
+	UNREALED_API virtual void ReadFromINI() override;
 
 	/** Writes both the MRU and favorites sections; FMRUList::WriteToINI flushes them together */
 	UNREALED_API virtual void WriteSectionsToConfig() const override;

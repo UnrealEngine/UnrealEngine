@@ -67,7 +67,7 @@ public:
 		return deref;
 	}
 
-	ir_visitor_status visit_leave(ir_call * call)
+	ir_visitor_status visit_leave(ir_call * call) override
 	{
 		if (strcmp(call->callee_name(), "length") != 0)
 		{
@@ -94,7 +94,7 @@ public:
 		return visit_continue;
 	}
 
-	ir_visitor_status visit_leave(ir_assignment * orig_assign)
+	ir_visitor_status visit_leave(ir_assignment * orig_assign) override
 	{
 		//void* parent = ralloc_parent(base_ir);
 		ir_expression *orig_expr = orig_assign->rhs->as_expression();

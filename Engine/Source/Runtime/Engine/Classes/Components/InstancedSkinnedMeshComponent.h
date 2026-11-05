@@ -284,7 +284,7 @@ public:
 	 * Called by the asset compilers (FAnimBankCompilingManager / FSkinnedAssetCompilingManager) when done to allow render state to be created.
 	 */
 	virtual void PreAssetCompilation();
-	virtual void PostAssetCompilation();
+	virtual void PostAssetCompilation() override;
 
 #endif
 	//~ End USkinnedMeshComponent Interface

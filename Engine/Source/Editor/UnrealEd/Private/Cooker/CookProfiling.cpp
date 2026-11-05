@@ -879,7 +879,7 @@ public:
 		Object->Serialize(*this);
 	}
 
-	FArchive& operator<<(UObject*& Object)
+	FArchive& operator<<(UObject*& Object) override
 	{
 		if (Object)
 		{

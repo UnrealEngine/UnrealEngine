@@ -20,17 +20,17 @@ public:
 		return PlatformName;
 	}
 
-	const ITargetPlatform* GetTargetPlatform() const
+	const ITargetPlatform* GetTargetPlatform() const override
 	{
 		return TargetPlatform;
 	}
 
-	bool GetIsSingleThreaded() const
+	bool GetIsSingleThreaded() const override
 	{
 		return bIsSingleThreaded;
 	}
 
-	void SetZenInfo(const FString& InProjectId, const FString& InOplogId, const FString& InHostName, uint16 InHostPort)
+	void SetZenInfo(const FString& InProjectId, const FString& InOplogId, const FString& InHostName, uint16 InHostPort) override
 	{
 		ZenProjectId = InProjectId;
 		check(InOplogId == PlatformName);

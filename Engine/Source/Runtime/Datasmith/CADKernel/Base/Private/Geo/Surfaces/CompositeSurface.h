@@ -59,7 +59,7 @@ public:
 		ResetMarkersRecursivelyOnEntities(Surfaces);
 	}
 
-	ESurface GetSurfaceType() const
+	ESurface GetSurfaceType() const override
 	{
 		return ESurface::Composite;
 	}

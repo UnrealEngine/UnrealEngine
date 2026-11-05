@@ -141,7 +141,7 @@ public:
 		Boundary.ExtendTo(MaxLimit);
 	}
 
-	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const = 0;
+	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override = 0;
 
 	/**
 	 * Tolerance along Iso U/V is very costly to compute and not accurate.

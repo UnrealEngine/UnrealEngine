@@ -546,7 +546,7 @@ public:
 		return FMetalCompilerToolchain::Get()->IsCompilerAvailable();
 #endif
 	}
-	virtual const TCHAR* GetPlatformIncludeDirectory() const
+	virtual const TCHAR* GetPlatformIncludeDirectory() const override
 	{
 		return TEXT("Metal");
 	}
@@ -567,7 +567,7 @@ public:
 		Singleton = nullptr;
 	}
 
-	virtual IShaderFormat* GetShaderFormat()
+	virtual IShaderFormat* GetShaderFormat() override
 	{
 		return Singleton;
 	}

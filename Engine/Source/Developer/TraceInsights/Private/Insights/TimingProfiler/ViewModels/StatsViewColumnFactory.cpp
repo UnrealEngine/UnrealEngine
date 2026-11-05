@@ -111,7 +111,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateMetaGroupNameColumn()
 	class FMetaGroupNameValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::MetaGroupNameColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -153,7 +153,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateTypeColumn()
 	class FStatsTypeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::TypeColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -196,7 +196,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateDataTypeColumn()
 	class FStatsTypeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::DataTypeColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -240,7 +240,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateCountColumn()
 	class FCountValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::CountColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -285,7 +285,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateSumColumn()
 	class FSumValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::SumColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -341,7 +341,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateMaxColumn()
 	class FMaxValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::MaxColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -397,7 +397,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateUpperQuartileColumn()
 	class FUpperQuartileValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::UpperQuartileColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -452,7 +452,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateAverageColumn()
 	class FAverageValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::AverageColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -507,7 +507,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateMedianColumn()
 	class FMedianValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::MedianColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -563,7 +563,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateLowerQuartileColumn()
 	class FLowerQuartileValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::LowerQuartileColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -619,7 +619,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateMinColumn()
 	class FMinValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::MinColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);
@@ -673,7 +673,7 @@ TSharedRef<FTableColumn> FStatsViewColumnFactory::CreateDiffColumn()
 	class FDiffValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FStatsViewColumns::DiffColumnID);
 			const FStatsNode& StatsNode = static_cast<const FStatsNode&>(Node);

@@ -100,7 +100,7 @@ class FArchiveGenerateReferenceGraph : public FArchiveUObject
 {
 public:
 	FArchiveGenerateReferenceGraph( FReferenceGraph& OutGraph );
-	FArchive& operator<<( UObject*& Object );
+	FArchive& operator<<( UObject*& Object ) override;
 private:
 	/** The object currently being serialized. */
 	UObject* CurrentObject;

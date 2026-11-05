@@ -99,7 +99,7 @@ public:
 	 */
 	UE_API void Construct( const FArguments& InArgs );
 
-	UE_API void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime );
+	UE_API void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 
 	UE_API bool IsInteractive() const;
 

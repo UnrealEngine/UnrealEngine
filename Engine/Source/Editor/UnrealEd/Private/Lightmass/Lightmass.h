@@ -554,7 +554,7 @@ protected:
 
 		virtual ~FTextureMappingImportHelper() = default;
 
-		virtual FTextureMappingImportHelper* GetTextureMappingHelper()
+		virtual FTextureMappingImportHelper* GetTextureMappingHelper() override
 		{
 			return this;
 		}

@@ -37,6 +37,6 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 
-	UNREALED_API virtual void ResetToDefault();
-	UNREALED_API virtual bool DiffersFromDefault() const;
+	UNREALED_API virtual void ResetToDefault() override;
+	UNREALED_API virtual bool DiffersFromDefault() const override;
 };

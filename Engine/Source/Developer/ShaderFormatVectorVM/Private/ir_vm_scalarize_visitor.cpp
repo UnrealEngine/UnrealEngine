@@ -91,7 +91,7 @@ class ir_scalarize_visitor2 : public ir_hierarchical_visitor
 	{
 	}
 
-	virtual ir_visitor_status visit(ir_constant *ir)
+	virtual ir_visitor_status visit(ir_constant *ir) override
 	{
 		check(ir->type->is_numeric() || ir->type->is_boolean());
 
@@ -255,7 +255,7 @@ class ir_scalarize_visitor2 : public ir_hierarchical_visitor
 		return nullptr;
 	}
 	
-	virtual ir_visitor_status visit_enter(ir_call* call)
+	virtual ir_visitor_status visit_enter(ir_call* call) override
 	{
 		//void* parent = ralloc_parent(call->callee);
 		ECallScalarizeMode mode = get_scalarize_mode(call->callee);
@@ -355,7 +355,7 @@ class ir_scalarize_visitor2 : public ir_hierarchical_visitor
 		return visit_continue_with_parent;
 	}
 
-	virtual ir_visitor_status visit_enter(ir_assignment* assign)
+	virtual ir_visitor_status visit_enter(ir_assignment* assign) override
 	{
 		if (assign->condition)
 		{
@@ -447,7 +447,7 @@ class ir_scalarize_visitor2 : public ir_hierarchical_visitor
 		return visit_continue_with_parent;
 	}
 
-	virtual ir_visitor_status visit_enter(ir_swizzle* swiz)
+	virtual ir_visitor_status visit_enter(ir_swizzle* swiz) override
 	{
 		check(!is_struct);//We shouldn't be hitting a swizzle if we're splitting a struct assignment.
 
@@ -492,7 +492,7 @@ class ir_scalarize_visitor2 : public ir_hierarchical_visitor
 		return visit_continue_with_parent;
 	}
 
-	virtual ir_visitor_status visit_enter(ir_dereference_array* array_deref)
+	virtual ir_visitor_status visit_enter(ir_dereference_array* array_deref) override
 	{
 		//void* perm_mem_ctx = ralloc_parent(array_deref);
 		const glsl_type* array_type = array_deref->array->type;
@@ -519,7 +519,7 @@ class ir_scalarize_visitor2 : public ir_hierarchical_visitor
 		return visit_continue_with_parent;
 	}
 
-	virtual ir_visitor_status visit_enter(ir_dereference_record* deref)
+	virtual ir_visitor_status visit_enter(ir_dereference_record* deref) override
 	{
 		//void* perm_mem_ctx = ralloc_parent(deref);
 		const glsl_type* type = deref->type;
@@ -544,7 +544,7 @@ class ir_scalarize_visitor2 : public ir_hierarchical_visitor
 		return visit_continue_with_parent;
 	}
 
-	virtual ir_visitor_status visit(ir_dereference_variable *deref)
+	virtual ir_visitor_status visit(ir_dereference_variable *deref) override
 	{
 		//void* perm_mem_ctx = ralloc_parent(deref);
 		ir_variable* var = deref->variable_referenced();
@@ -572,7 +572,7 @@ class ir_scalarize_visitor2 : public ir_hierarchical_visitor
 		return visit_continue_with_parent;
 	}
 
-	virtual ir_visitor_status visit_enter(ir_expression *expr)
+	virtual ir_visitor_status visit_enter(ir_expression *expr) override
 	{
 		ir_rvalue* old_rval = curr_rval;
 

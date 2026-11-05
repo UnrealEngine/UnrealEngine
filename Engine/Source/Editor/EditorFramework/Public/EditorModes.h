@@ -61,10 +61,10 @@ public:
 	virtual ~FDynamicColoredMaterialRenderProxy() = default;
 
 	// FDynamicPrimitiveResource interface.
-	virtual void InitPrimitiveResource(FRHICommandListBase& RHICmdList)
+	virtual void InitPrimitiveResource(FRHICommandListBase& RHICmdList) override
 	{
 	}
-	virtual void ReleasePrimitiveResource()
+	virtual void ReleasePrimitiveResource() override
 	{
 		delete this;
 	}

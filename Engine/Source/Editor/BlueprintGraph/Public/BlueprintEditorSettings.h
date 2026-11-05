@@ -427,7 +427,7 @@ private:
 
 protected:
 	//~ Begin UObject Interface
-	UE_API virtual void PostInitProperties();
+	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 	

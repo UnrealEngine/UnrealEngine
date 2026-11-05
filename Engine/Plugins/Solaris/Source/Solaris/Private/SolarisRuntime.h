@@ -168,7 +168,7 @@ public:
 	AUTORTFM_DISABLE virtual void CacheManifestFromDigest(FName VersePackageName, const UVerseDigest* Digest) override;
 #if WITH_VERSE_COMPILER
 	AUTORTFM_DISABLE virtual void ResetDebugDatabase() override;
-	virtual bool HasDebugDatabase() const;
+	virtual bool HasDebugDatabase() const override;
 #endif // WITH_VERSE_COMPILER
 	void ReleaseDebugData(FName VersePackageName);
 	bool IsDebuggingAllowed() const;

@@ -74,7 +74,7 @@ protected:
 	virtual TSharedRef<FWorkspaceItem> CreateWorkspaceMenuGroup() override;
 	virtual void RegisterTabSpawners() override;
 	virtual TSharedRef<FTabManager::FLayout> CreateDefaultTabLayout() const override;
-	virtual TSharedRef<SWidget> CreateToolbar(TSharedPtr<FExtender> Extender);
+	virtual TSharedRef<SWidget> CreateToolbar(TSharedPtr<FExtender> Extender) override;
 
 private:
 	TSharedRef<SDockTab> SpawnTab_TimingView(const FSpawnTabArgs& Args);

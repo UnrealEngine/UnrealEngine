@@ -118,7 +118,7 @@ public:
 	using FSegmenterStatsArray = TArray<TSharedPtr<FSegmenterRowData>>;
 	const FSegmenterStatsArray* GetSegmenterListSource() const;
 
-	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 	void HandleSegmenterUpdated(FOutboundTransferStatistics InStats);

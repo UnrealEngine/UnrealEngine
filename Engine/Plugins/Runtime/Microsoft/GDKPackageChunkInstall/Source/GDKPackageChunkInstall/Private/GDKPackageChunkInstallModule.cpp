@@ -56,7 +56,7 @@ public:
 #endif
 	}
 
-	virtual IPlatformChunkInstall* GetPlatformChunkInstall()
+	virtual IPlatformChunkInstall* GetPlatformChunkInstall() override
 	{
 		// prevent creation of GDK chunk installer if the GDK runtime is unavailable
 		if (!IGDKRuntimeModule::Get().IsAvailable())

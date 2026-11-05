@@ -380,28 +380,28 @@ public:
 	UE_API virtual TArray<FName> GetColumnIds() const override;
 
 	/** @return Returns the current sort mode of the specified column */
-	UE_API virtual EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
+	UE_API virtual EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const override;
 
 	/** Request that the tree be sorted at a convenient time */
-	UE_API virtual void RequestSort();
+	UE_API virtual void RequestSort() override;
 
 	/** Returns true if edit delete can be executed */
-	UE_API virtual bool Delete_CanExecute();
+	UE_API virtual bool Delete_CanExecute() override;
 
 	/** Returns true if edit rename can be executed */
-	UE_API virtual bool Rename_CanExecute();
+	UE_API virtual bool Rename_CanExecute() override;
 
 	/** Executes rename. */
-	UE_API virtual void Rename_Execute();
+	UE_API virtual void Rename_Execute() override;
 
 	/** Returns true if edit cut can be executed */
-	UE_API virtual bool Cut_CanExecute();
+	UE_API virtual bool Cut_CanExecute() override;
 
 	/** Returns true if edit copy can be executed */
-	UE_API virtual bool Copy_CanExecute();
+	UE_API virtual bool Copy_CanExecute() override;
 
 	/** Returns true if edit paste can be executed */
-	UE_API virtual bool Paste_CanExecute();
+	UE_API virtual bool Paste_CanExecute() override;
 
 	/** Can the scene outliner rows generated on drag event */
 	UE_API virtual bool CanSupportDragAndDrop() const override;

@@ -48,7 +48,7 @@ public:
 	// End of UEdGraphNode interface
 
 	// UK2Node interface
-	virtual bool ShouldDrawCompact() const { return true; }
+	virtual bool ShouldDrawCompact() const override { return true; }
 	virtual void NotifyPinConnectionListChanged(UEdGraphPin* Pin) override;
 	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	virtual FBlueprintNodeSignature GetSignature() const override;

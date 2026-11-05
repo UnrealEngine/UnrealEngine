@@ -57,7 +57,7 @@ public:
 
 	virtual void GetSelectedTableObjects( TArray< TWeakObjectPtr< UObject > >& OutSelectedObjects) const override;
 
-	virtual const TArray<TWeakObjectPtr<UObject>>& GetSelectedObjects() const { return SourceObjects; }
+	virtual const TArray<TWeakObjectPtr<UObject>>& GetSelectedObjects() const override { return SourceObjects; }
 	virtual void SetObjects( const TArray< TWeakObjectPtr< UObject > >& Objects ) override;
 	virtual void SetObjects( const TArray< UObject* >& Objects ) override;
 
@@ -146,7 +146,7 @@ public:
 		return false;
 	}
 
-	virtual bool HasClassDefaultObject() const
+	virtual bool HasClassDefaultObject() const override
 	{
 		return false;
 	}

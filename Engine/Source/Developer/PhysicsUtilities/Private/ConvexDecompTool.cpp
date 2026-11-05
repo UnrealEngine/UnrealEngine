@@ -26,7 +26,7 @@ public:
 	FVHACDProgressCallback(void) {}
 	~FVHACDProgressCallback() {};
 
-	void Update(const double overallProgress, const double stageProgress, const double operationProgress, const char * const stage,	const char * const    operation)
+	void Update(const double overallProgress, const double stageProgress, const double operationProgress, const char * const stage,	const char * const    operation) override
 	{
 		if (IsInGameThread())
 		{
@@ -84,7 +84,7 @@ class FVHACDTaskRunner : public IVHACD::IUserTaskRunner
 public:
 	virtual ~FVHACDTaskRunner() {};
 
-	virtual void* StartTask(std::function<void()> func)
+	virtual void* StartTask(std::function<void()> func) override
 	{
 		// Capturing a std::function and passing it to Async.
 		// This works today but if Async() or TFuture start to assume they can trivially relocate
@@ -93,7 +93,7 @@ public:
 		return new TFuture<void>(Async(EAsyncExecution::ThreadPool, [func](){func();}));
 	}
 
-	virtual void JoinTask(void* Task)
+	virtual void JoinTask(void* Task) override
 	{
 		TFuture<void>* Future = (TFuture<void>*)Task;
 		Future->Wait();
@@ -421,7 +421,7 @@ private:
 		delete this;
 	}
 
-	void Update(const double overallProgress, const double stageProgress, const double operationProgress, const char * const stage, const char * const    operation)
+	void Update(const double overallProgress, const double stageProgress, const double operationProgress, const char * const stage, const char * const    operation) override
 	{
 		CurrentStatus = FString::Printf(TEXT("Progress[%0.2f] [%s:%0.2f] [%s:%0.2f]"),
 			overallProgress,

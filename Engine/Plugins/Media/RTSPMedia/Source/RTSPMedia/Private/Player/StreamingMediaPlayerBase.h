@@ -21,10 +21,10 @@ public:
 	FStreamingMediaPlayerBase(IMediaEventSink &MediaEventSink);
 	virtual ~FStreamingMediaPlayerBase() = default;
 
-	virtual void Close() = 0;
-	virtual FGuid GetPlayerPluginGUID() const = 0;
-	virtual IMediaSamples& GetSamples() = 0;
-	virtual bool Open(const FString& InUrl, const IMediaOptions* InOptions) = 0;
+	virtual void Close() override = 0;
+	virtual FGuid GetPlayerPluginGUID() const override = 0;
+	virtual IMediaSamples& GetSamples() override = 0;
+	virtual bool Open(const FString& InUrl, const IMediaOptions* InOptions) override = 0;
 
 	//~ Begin IMediaPlayer
 	IMediaCache& GetCache() override;

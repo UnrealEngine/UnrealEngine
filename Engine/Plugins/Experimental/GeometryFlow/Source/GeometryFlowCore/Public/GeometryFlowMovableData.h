@@ -111,7 +111,7 @@ class TBasicNodeInput : public INodeInput
 {
 public:
 
-	virtual int32 GetDataType() const { return StorageTypeIdentifier; }
+	virtual int32 GetDataType() const override { return StorageTypeIdentifier; }
 };
 
 
@@ -127,7 +127,7 @@ public:
 		UpdateOutput(MakeShared<TMovableData<T, StorageTypeIdentifier>, ESPMode::ThreadSafe>(InitialValue));
 	}
 
-	virtual int32 GetDataType() const { return StorageTypeIdentifier; }
+	virtual int32 GetDataType() const override { return StorageTypeIdentifier; }
 };
 
 

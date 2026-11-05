@@ -14,7 +14,7 @@ class SQLITESUPPORT_API FSQLiteDatabaseConnection : public FDataBaseConnection
 {
 public: 
 	/** Closes the database handle and unlocks the file */
-	virtual void Close();
+	virtual void Close() override;
 
 	/** Execute a command on the database without storing the result set (if any) */
 	virtual bool Execute(const TCHAR* CommandString) override;
@@ -27,7 +27,7 @@ public:
 	* @param	RemoteConnectionIP	Unused with this implementation
 	* @param	ConnectionString	Unused with this implementation
 	*/
-	virtual bool Open(const TCHAR* ConnectionString, const TCHAR* RemoteConnectionIP, const TCHAR* RemoteConnectionStringOverride);
+	virtual bool Open(const TCHAR* ConnectionString, const TCHAR* RemoteConnectionIP, const TCHAR* RemoteConnectionStringOverride) override;
 	
 	//Overriding to address warning C4264 - SQLite databases should call Execute(const TCHAR* CommandString, FSQLiteResultSet*& RecordSet) instead
 	virtual bool Execute(const TCHAR* CommandString, FDataBaseRecordSet*& RecordSet) override;

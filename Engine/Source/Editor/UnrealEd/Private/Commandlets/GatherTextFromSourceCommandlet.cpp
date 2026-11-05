@@ -577,7 +577,7 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 				check(This);
 			}
 
-			virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+			virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 			{
 				if (!bIsDirectory)
 				{

@@ -52,11 +52,11 @@ namespace EditorAnimUtils
 			Src->Serialize(*this);
 		}
 
-		virtual FString GetArchiveName() const { return TEXT("FFindAnimAssetRefs"); }
+		virtual FString GetArchiveName() const override { return TEXT("FFindAnimAssetRefs"); }
 
 	private:
 		/** Serialize a reference **/
-		FArchive& operator<<(class UObject*& Obj)
+		FArchive& operator<<(class UObject*& Obj) override
 		{
 			if (UAnimationAsset* Anim = Cast<UAnimationAsset>(Obj))
 			{

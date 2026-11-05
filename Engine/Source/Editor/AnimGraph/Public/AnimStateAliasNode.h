@@ -55,7 +55,7 @@ public:
 	virtual UEdGraphPin* GetOutputPin() const override;
 	virtual FString GetStateName() const override;
 	virtual FString GetDesiredNewNodeName() const override;
-	UObject* GetJumpTargetForDoubleClick() const;
+	UObject* GetJumpTargetForDoubleClick() const override;
 	//~ End UAnimStateNodeBase Interface
 	
 	ANIMGRAPH_API const TSet<TWeakObjectPtr<UAnimStateNodeBase>>& GetAliasedStates() const;

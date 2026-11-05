@@ -53,7 +53,7 @@ public:
 	}
 
 	virtual void CreateDefaultStore() override;
-	FString GetDefaultStoreDir();
+	FString GetDefaultStoreDir() override;
 
 	virtual UE::Trace::FStoreClient* GetStoreClient() override;
 	virtual bool ConnectToStore(const TCHAR* InStoreHost, uint32 InStorePort=0) override;
@@ -86,7 +86,7 @@ public:
 
 	virtual const FInsightsMajorTabConfig& FindMajorTabConfig(const FName& InMajorTabId) const override;
 
-	FOnRegisterMajorTabExtensions* FindMajorTabLayoutExtension(const FName& InMajorTabId);
+	FOnRegisterMajorTabExtensions* FindMajorTabLayoutExtension(const FName& InMajorTabId) override;
 
 	/** Retrieve ini path for saving persistent layout data. */
 	static const FString& GetUnrealInsightsLayoutIni();

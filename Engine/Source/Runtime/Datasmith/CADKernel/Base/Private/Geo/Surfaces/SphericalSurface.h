@@ -72,7 +72,7 @@ public:
 		Ar << Radius;
 	}
 
-	ESurface GetSurfaceType() const
+	ESurface GetSurfaceType() const override
 	{
 		return ESurface::Sphere;
 	}

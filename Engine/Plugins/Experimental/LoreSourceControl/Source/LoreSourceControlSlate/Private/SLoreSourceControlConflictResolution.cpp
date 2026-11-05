@@ -1002,7 +1002,7 @@ public:
 		return bExpanded;
 	}
 
-	virtual int32 DoesItemHaveChildren() const
+	virtual int32 DoesItemHaveChildren() const override
 	{
 		return 1; /* Simulate children to ensure the SExpanderArrow becomes visible */
 	}

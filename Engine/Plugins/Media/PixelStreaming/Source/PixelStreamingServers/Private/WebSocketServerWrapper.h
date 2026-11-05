@@ -63,11 +63,11 @@ namespace UE::PixelStreamingServers
 		TArray<FString> GetConnectionNames() const;
 
 		/* Begin FTickableGameObject */
-		virtual bool			  IsTickableWhenPaused() const { return true; }
-		virtual bool			  IsTickableInEditor() const { return true; }
+		virtual bool			  IsTickableWhenPaused() const override { return true; }
+		virtual bool			  IsTickableInEditor() const override { return true; }
 		virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }
 		virtual void			  Tick(float DeltaTime) override;
-		TStatId					  GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FWebSocketServerWrapper, STATGROUP_Tickables); }
+		TStatId					  GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FWebSocketServerWrapper, STATGROUP_Tickables); }
 		/* End FTickableGameObject */
 
 		int32 Count() const { return Connections.Num(); }

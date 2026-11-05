@@ -26,7 +26,7 @@ public:
 		return bIsPackaged;
 	}
 
-	virtual IPlatformChunkInstall* GetChunkInstaller() const
+	virtual IPlatformChunkInstall* GetChunkInstaller() const override
 	{
 		if (!IsPackaged())
 		{

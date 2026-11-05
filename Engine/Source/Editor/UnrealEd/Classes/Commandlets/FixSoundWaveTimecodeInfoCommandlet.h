@@ -17,5 +17,5 @@ class UFixSoundWaveTimecodeInfoCommandlet : public UCommandlet
 public:
 	UFixSoundWaveTimecodeInfoCommandlet();
 
-	virtual int32 Main(const FString& Params);
+	virtual int32 Main(const FString& Params) override;
 };

@@ -92,7 +92,7 @@ public:
 	void LoadSettings();
 
 	/** SWidget interface */
-	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
+	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 
 private:
 

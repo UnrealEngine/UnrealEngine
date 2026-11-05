@@ -61,7 +61,7 @@ public:
 		Ar << InverseMatrix;
 	}
 
-	ESurface GetSurfaceType() const
+	ESurface GetSurfaceType() const override
 	{
 		return ESurface::Plane;
 	}

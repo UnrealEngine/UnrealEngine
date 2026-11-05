@@ -19,7 +19,7 @@ public:
 	FOnlineFactoryAmazon() {}
 	virtual ~FOnlineFactoryAmazon() {}
 
-	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName)
+	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName) override
 	{
 		FOnlineSubsystemAmazonPtr OnlineSub = MakeShared<FOnlineSubsystemAmazon, ESPMode::ThreadSafe>(InstanceName);
 		if (OnlineSub->IsEnabled())

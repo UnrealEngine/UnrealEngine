@@ -372,8 +372,8 @@ public:
 	static TRefCountPtr<FDiffPackageWriterMPCollector> AddOwner(UCookOnTheFlyServer& COTFS, FDiffPackageWriter* Owner);
 	void RemoveOwner(FDiffPackageWriter* Owner);
 
-	virtual FGuid GetMessageType() const { return MessageType; }
-	virtual const TCHAR* GetDebugName() const { return TEXT("DiffPackageWriterMPCollector"); }
+	virtual FGuid GetMessageType() const override { return MessageType; }
+	virtual const TCHAR* GetDebugName() const override { return TEXT("DiffPackageWriterMPCollector"); }
 
 	virtual void ClientTickPackage(UE::Cook::FMPCollectorClientTickPackageContext& Context) override;
 	virtual void ServerReceiveMessage(UE::Cook::FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;

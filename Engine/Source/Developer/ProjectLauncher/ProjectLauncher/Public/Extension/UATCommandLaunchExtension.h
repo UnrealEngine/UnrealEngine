@@ -56,7 +56,7 @@ namespace ProjectLauncher
 	class FUATCommandLaunchExtensionBase : public FLaunchExtension, public IUATCommandExtensionFactory
 	{
 	public:
-		virtual bool IsUATCommandManager() const { return true; }
+		virtual bool IsUATCommandManager() const override { return true; }
 		
 		virtual IUATCommandExtensionFactory* AsUATCommandFactory() override { return this; }
 

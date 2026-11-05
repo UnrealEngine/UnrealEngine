@@ -369,7 +369,7 @@ struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayE
 		return false;
 	}
 
-	virtual void NotifyAdd(UObject* Object, UObject* AddedObject)
+	virtual void NotifyAdd(UObject* Object, UObject* AddedObject) override
 	{
 		// If parent is using external entities verify this is an external package
 		if (verse::entity* OwnerEntity = Cast<verse::entity>(Object))
@@ -405,7 +405,7 @@ struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayE
 		}		
 	}
 
-	virtual void NotifyRemove(UObject* Object, UObject* RemovedObject, UObject* RemovedObjectArchetype)
+	virtual void NotifyRemove(UObject* Object, UObject* RemovedObject, UObject* RemovedObjectArchetype) override
 	{
 		if (verse::entity* OwnerEntity = Cast<verse::entity>(Object))
 		{

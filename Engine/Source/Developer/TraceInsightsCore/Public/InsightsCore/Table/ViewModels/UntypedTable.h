@@ -29,7 +29,7 @@ public:
 	UE_API FUntypedTable();
 	UE_API virtual ~FUntypedTable();
 
-	UE_API virtual void Reset();
+	UE_API virtual void Reset() override;
 
 	TSharedPtr<TraceServices::IUntypedTable> GetSourceTable() const { return SourceTable; }
 	TSharedPtr<TraceServices::IUntypedTableReader> GetTableReader() const { return TableReader; }

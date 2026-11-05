@@ -37,8 +37,8 @@ class FDetailTreeNode : public IDetailTreeNode
 public:
 
 	/** IDetailTreeNode interface */
-	virtual FNodeWidgets CreateNodeWidgets() const;
-	virtual void GetChildren(TArray<TSharedRef<IDetailTreeNode>>& OutChildren, const bool& bInIgnoreVisibility = false);
+	virtual FNodeWidgets CreateNodeWidgets() const override;
+	virtual void GetChildren(TArray<TSharedRef<IDetailTreeNode>>& OutChildren, const bool& bInIgnoreVisibility = false) override;
 	virtual TSharedPtr<IDetailPropertyRow> GetRow() const override { return nullptr; }
 	virtual void GetFilterStrings(TArray<FString>& OutFilterStrings) const override { };
 	virtual bool GetInitiallyCollapsed() const override { return false; }
@@ -136,7 +136,7 @@ public:
 	/**
 	 * The identifier name of the node
 	 */
-	virtual FName GetNodeName() const = 0;
+	virtual FName GetNodeName() const override = 0;
 
 	/**
 	 * @return The category node that this node is nested in, if any:

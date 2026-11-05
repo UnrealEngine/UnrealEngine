@@ -38,7 +38,7 @@ class UK2Node_ConstructObjectFromClass : public UK2Node
 	UE_API virtual FText GetKeywords() const override;
 	UE_API virtual bool HasExternalDependencies(TArray<class UStruct*>* OptionalOutput) const override;
 	UE_API virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
-	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin);
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	UE_API virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
 	UE_API virtual void PostPlacedNewNode() override;
 	UE_API virtual void AddSearchMetaDataInfo(TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;

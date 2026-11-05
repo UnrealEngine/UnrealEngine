@@ -138,7 +138,7 @@ public:
 
 	virtual ~FFbxMeshInfo() = default;
 
-	virtual UClass *GetType();
+	virtual UClass *GetType() override;
 };
 
 class FFbxTextureInfo : public FFbxAttributeInfo
@@ -150,7 +150,7 @@ public:
 		: TexturePath(TEXT(""))
 	{}
 
-	virtual UClass *GetType();
+	virtual UClass *GetType() override;
 };
 
 class FFbxMaterialInfo : public FFbxAttributeInfo
@@ -166,7 +166,7 @@ public:
 		: HierarchyPath(TEXT(""))
 	{}
 
-	virtual UClass *GetType();
+	virtual UClass *GetType() override;
 };
 
 class FFbxCameraInfo : public TSharedFromThis<FFbxCameraInfo>

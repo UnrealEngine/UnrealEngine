@@ -28,7 +28,7 @@ public:
 
 protected:
 	//~ Begin UDataLinkProcessor
-	virtual void OnInitialize(const FDataLinkExecutor& InExecutor);
+	virtual void OnInitialize(const FDataLinkExecutor& InExecutor) override;
 	virtual void OnProcessOutput(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView) override;
 	virtual void OnFinalize(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InExecutionResult) override;
 	//~ End UDataLinkProcessor

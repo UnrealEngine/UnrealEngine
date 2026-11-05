@@ -73,7 +73,7 @@ class ITable
 {
 public:
 	virtual ~ITable() = default;
-	virtual ITableReader<RowType>* CreateReader() const = 0;
+	virtual ITableReader<RowType>* CreateReader() const override = 0;
 };
 
 TRACESERVICES_API bool Table2Csv(const IUntypedTable& Table, const TCHAR* Filename);

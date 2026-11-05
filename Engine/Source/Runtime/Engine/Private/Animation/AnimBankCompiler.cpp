@@ -338,7 +338,7 @@ void FAnimBankCompilingManager::FinishCompilation(TArrayView<UAnimBank* const> I
 			{
 			}
 
-			void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority)
+			void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority) override
 			{
 				AnimBank->Reschedule(InThreadPool, InPriority);
 			}

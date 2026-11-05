@@ -815,11 +815,11 @@ public:
 		return BranchData.IsValid() ? FText::FromString(BranchData->Name) : FText::GetEmpty();
 	}
 
-	virtual void SetPersistentExpandedBranchIds(const TArray<FString>& InExpandedBranchIds)
+	virtual void SetPersistentExpandedBranchIds(const TArray<FString>& InExpandedBranchIds) override
 	{
 	}
 
-	virtual bool GetPersistentExpandedBranchIds(TArray<FString>& OutExpandedBranchIds) const
+	virtual bool GetPersistentExpandedBranchIds(TArray<FString>& OutExpandedBranchIds) const override
 	{
 		return false;
 	}

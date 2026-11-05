@@ -114,5 +114,5 @@ struct FPkgInfoReporter_Log : public FPkgInfoReporter
 	 *
 	 * @param	InLinker	if specified, changes this reporter's Linker before generating the report.
 	 */
-	virtual void GeneratePackageReport( class FLinkerLoad* InLinker = nullptr, FOutputDevice& Out = *GWarn);
+	virtual void GeneratePackageReport( class FLinkerLoad* InLinker = nullptr, FOutputDevice& Out = *GWarn) override;
 };

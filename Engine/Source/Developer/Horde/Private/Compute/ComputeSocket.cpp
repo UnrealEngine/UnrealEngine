@@ -310,7 +310,7 @@ public:
 		}
 	}
 
-	virtual void StartCommunication()
+	virtual void StartCommunication() override
 	{
 		// Initialize the receiver thread after having attached channel 0
 		RecvThread = std::thread(&FRemoteComputeSocket::RecvThreadProc, this);

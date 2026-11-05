@@ -39,7 +39,7 @@ public:
 
 	/** If true, the filter will be active in the FilterBar when it is inactive in the UI (i.e the filter pill is grayed out)
 	 */
-	virtual bool IsInverseFilter() const 
+	virtual bool IsInverseFilter() const override 
 	{
 		// This has to be an inverse filter to prevent the asset view from recursively displaying all assets 
 		return true; 

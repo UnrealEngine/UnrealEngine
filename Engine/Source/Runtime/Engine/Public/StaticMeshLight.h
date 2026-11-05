@@ -57,7 +57,7 @@ public:
 	* Export static lighting mesh instance data to an exporter 
 	* @param Exporter - export interface to process static lighting data
 	**/
-	ENGINE_API virtual void ExportMeshInstance(class FLightmassExporter* Exporter) const;
+	ENGINE_API virtual void ExportMeshInstance(class FLightmassExporter* Exporter) const override;
 
 	/** Read access to the private StaticMesh/Primitive for static-lighting export. */
 	const UStaticMesh* GetStaticMesh() const { return StaticMesh; }
@@ -130,7 +130,7 @@ public:
 	 */
 	ENGINE_API virtual void ExportMapping(class FLightmassExporter* Exporter) override;
 
-	ENGINE_API virtual void Serialize(FArchive& Ar);
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 #endif	//WITH_EDITOR
 
 	virtual FString GetDescription() const override

@@ -129,22 +129,22 @@ public:
 		Filter->UnregisterOnFilterChanged(OnFilterChanged_DelegateHandle);
 	}
 
-	virtual FDelegateHandle RegisterOnFilterChanged(FSimpleDelegate InOnFilterChanged)
+	virtual FDelegateHandle RegisterOnFilterChanged(FSimpleDelegate InOnFilterChanged) override
 	{
 		return Filter->RegisterOnFilterChanged(InOnFilterChanged);
 	}
 
-	virtual void UnregisterOnFilterChanged(FDelegateHandle InDelegateHandle)
+	virtual void UnregisterOnFilterChanged(FDelegateHandle InDelegateHandle) override
 	{
 		Filter->UnregisterOnFilterChanged(InDelegateHandle);
 	}
 
-	virtual TSharedPtr<SWidget> GetFilterOptionsWidget()
+	virtual TSharedPtr<SWidget> GetFilterOptionsWidget() override
 	{
 		return Filter->GetFilterOptionsWidget();
 	}
 
-	virtual bool ShouldShowPinTypeTreeItem(FPinTypeTreeItem InItem) const
+	virtual bool ShouldShowPinTypeTreeItem(FPinTypeTreeItem InItem) const override
 	{
 		return Filter->ShouldShowPinTypeTreeItem(InItem);
 	}

@@ -32,7 +32,7 @@ class ir_extract_scalar_visitor : public ir_hierarchical_visitor
 	{
 	}
 
-	virtual ir_visitor_status visit_enter(ir_expression* expression)
+	virtual ir_visitor_status visit_enter(ir_expression* expression) override
 	{
 		for (unsigned int op_it = 0; op_it < expression->get_num_operands(); ++op_it)
 		{

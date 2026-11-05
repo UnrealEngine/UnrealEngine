@@ -98,7 +98,7 @@ public:
 	**/
 	AJA_VIRTUAL std::string			GetDriverVersionString (void);
 
-	AJA_VIRTUAL std::string			GetDescription (void) const;	///< @return	String containing device description
+	AJA_VIRTUAL std::string			GetDescription (void) const override;	///< @return	String containing device description
 
 	/**
 		@brief	Answers with the individual version components of this device's driver.

@@ -51,7 +51,7 @@ public:
 	UE_API virtual FText GetTooltipText() const override;
 	//~End UEdGraphNode interface.
 
-	virtual bool IsNodePure() const { return true; }
+	virtual bool IsNodePure() const override { return true; }
 	virtual bool IsNodeSafeToIgnore() const override { return true; }
 	UE_API virtual void ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) override;
 	UE_API virtual class FNodeHandlingFunctor* CreateNodeHandler(class FKismetCompilerContext& CompilerContext) const override;
