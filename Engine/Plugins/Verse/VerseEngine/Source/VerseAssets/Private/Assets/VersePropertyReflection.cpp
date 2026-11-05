@@ -81,37 +81,31 @@ namespace IPropertyReflection
 
 		const FString PackageNameString = AssetPath.GetPackageName().ToString();
 
-		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithContentOrVerse())
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindEnabledPluginFromPath(PackageNameString);
+		if (Plugin.IsValid() && (Plugin->CanContainContent() || Plugin->CanContainVerse()))
 		{
 			const FString PluginMountPath = Plugin->GetMountedAssetPath();
-			if (PluginMountPath.IsEmpty() || !PackageNameString.StartsWith(PluginMountPath))
-			{
-				continue;
-			}
-
 			const FString PluginVersePath = Plugin->GetVersePath();
-			if (PluginVersePath.IsEmpty())
+			if (!PluginMountPath.IsEmpty() && PackageNameString.StartsWith(PluginMountPath) && !PluginVersePath.IsEmpty())
 			{
-				continue;
+				// Set type name
+				TypeName = FULangConversionUtils::FNameToULangStr(AssetPath.GetAssetName());
+
+				// Set type path
+				FString InnerPath = PackageNameString.RightChop(PluginMountPath.Len());
+				InnerPath.RemoveFromStart(TEXT("_Verse"));
+
+				TypePath = FULangConversionUtils::FStringToULangStr(PluginVersePath + InnerPath);
+
+				// Set type package
+				FString MountPointName = PluginMountPath;
+				MountPointName.RemoveFromStart(TEXT("/"));
+				MountPointName.RemoveFromEnd(TEXT("/"));
+				TypePackage = FULangConversionUtils::FStringToULangStr(MountPointName);
+
+				// Done
+				return;
 			}
-
-			// Set type name
-			TypeName = FULangConversionUtils::FNameToULangStr(AssetPath.GetAssetName());
-
-			// Set type path
-			FString InnerPath = PackageNameString.RightChop(PluginMountPath.Len());
-			InnerPath.RemoveFromStart(TEXT("_Verse"));
-
-			TypePath = FULangConversionUtils::FStringToULangStr(PluginVersePath + InnerPath);
-
-			// Set type package
-			FString MountPointName = PluginMountPath;
-			MountPointName.RemoveFromStart(TEXT("/"));
-			MountPointName.RemoveFromEnd(TEXT("/"));
-			TypePackage = FULangConversionUtils::FStringToULangStr(MountPointName);
-
-			// Done
-			return;
 		}
 
 		// We failed to resolve the plugin this type belongs to
