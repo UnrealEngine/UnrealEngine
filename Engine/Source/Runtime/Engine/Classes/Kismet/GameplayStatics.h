@@ -1219,6 +1219,16 @@ class UGameplayStatics : public UBlueprintFunctionLibrary
 	static ENGINE_API FString GetPlatformName();
 
 	/**
+	 * Returns true when the game should show on-screen touch controls: on a device whose main input is a touch screen
+	 * (a phone or a tablet, also a web browser on one), when InputSettings' bAlwaysShowTouchInterface is set, or while touch
+	 * is simulated with the mouse and the platform shows touch controls for it. This is the test the player controller
+	 * makes for its touch interface; use it instead of comparing GetPlatformName with mobile platform names.
+	 * False without a Slate application (servers, commandlets).
+	 */
+	UFUNCTION(BlueprintPure, Category="Game")
+	static ENGINE_API bool ShouldDisplayTouchInterface();
+
+	/**
 	 * Calculates an launch velocity for a projectile to hit a specified point.
 	 * @param TossVelocity					(output) Result launch velocity.
 	 * @param StartLocation					Intended launch location
