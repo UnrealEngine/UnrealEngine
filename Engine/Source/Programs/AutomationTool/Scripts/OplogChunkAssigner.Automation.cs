@@ -106,7 +106,7 @@ namespace AutomationScripts.Oplog
 
 			ZenRunContext.GetRobustHostNameAndPortStrings(SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
-			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner, Params.ConfigOverrideParams);
+			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner, Params.ConfigOverrideParams, stagingContext: SC);
 		}
 
 		/// <summary>
@@ -132,7 +132,8 @@ namespace AutomationScripts.Oplog
 			bool skipLocalization,
 			BuildCommand? context,
 			string? chunkAssignerName = null,
-			IReadOnlyList<string>? configOverrides = null)
+			IReadOnlyList<string>? configOverrides = null,
+			DeploymentContext? stagingContext = null)
 		{
 			Logger.LogInformation("OplogChunkAssigner starting.");
 			Logger.LogInformation("  Zen:      {HttpHostNameAndPort}, project={ProjectId}, oplog={OplogId}", HttpHostNameAndPort, projectId, oplogId);
@@ -242,6 +243,7 @@ namespace AutomationScripts.Oplog
 			var oplogWriter = new OplogWriter(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId);
 			assigner.OplogWriter = oplogWriter;
 			assigner.MetadataOutputDir = outputDir;
+			assigner.StagingContext = stagingContext;
 
 			// ---- Assign packages to chunks ----
 			ChunkAssignments assignments = assigner.AssignChunks(entries, TargetPlatform, Receipt);

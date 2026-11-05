@@ -56,6 +56,12 @@ namespace AutomationScripts.Oplog
 		public string? MetadataOutputDir { get; set; }
 
 		/// <summary>
+		/// The staging context the assigner runs for. Set from staging after <see cref="Configure"/> and before
+		/// <see cref="AssignChunks"/>; null otherwise.
+		/// </summary>
+		public DeploymentContext? StagingContext { get; set; }
+
+		/// <summary>
 		/// Assigns packages in the graph to chunks and returns the structured
 		/// <see cref="ChunkAssignments"/> result. OplogEntries can be transformed into a package
 		/// graph via <see cref="PackageGraphBuilder.Build"/>. All package metadata is accessible
