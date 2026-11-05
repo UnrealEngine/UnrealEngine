@@ -1100,7 +1100,7 @@ public:
 		{
 			if (FShaderMapResource* Resource = GetResource())
 			{
-				Resource->GetSortKey(ShaderContent->GetResourceIndex());
+				return Resource->GetSortKey(ShaderContent->GetResourceIndex());
 			}
 		}
 		return 0;
