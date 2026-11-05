@@ -116,6 +116,10 @@ namespace UE::WorldTickDriver
 		}
 
 		IWorldTickDriver* Driver = World->GetWorldTickDriver();
+		if (Driver != nullptr)
+		{
+			Driver->BeginWorldFrame(World);
+		}
 
 		/** An installed-but-idle driver is not a driver as far as anything below is concerned. */
 		if (Driver != nullptr && !Driver->WantsToDriveWorld(World))

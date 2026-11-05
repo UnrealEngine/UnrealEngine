@@ -35,6 +35,11 @@ public:
 		return true;
 	}
 
+	/** Called before each tick the engine loop requests for this world, before WantsToDriveWorld is consulted and whether or not the driver then drives it; never mid-tick or mid-resimulation. An installed-but-idle driver decides here whether to start driving. */
+	virtual void BeginWorldFrame(UWorld* World)
+	{
+	}
+
 	/** Used in PIE fixed-FPS stand-down warning to identify which driver stood down. */
 	virtual FString GetDriverName() const
 	{

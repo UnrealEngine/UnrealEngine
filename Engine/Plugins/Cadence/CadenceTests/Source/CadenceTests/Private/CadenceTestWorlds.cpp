@@ -13,7 +13,6 @@
 #include "GameFramework/PlayerInput.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/CoreDelegates.h"
 #include "WorldTickDriver.h"
 
 namespace UE::Cadence::Tests
@@ -212,7 +211,6 @@ FFrameTimes::FNetworkTick FFrameTimes::NextNetwork(uint32 LagFrames)
 void TickFrame(UE::Net::FTestWorlds& TestWorld, UWorld* ServerWorld, UWorld* ClientWorld, uint32 LagFrames, float DeltaSeconds)
 {
 	TestWorld.SetTickInSeconds(DeltaSeconds);
-	FCoreDelegates::OnBeginFrame.Broadcast();
 	UE::WorldTickDriver::NotifyEngineFrameBegin();
 	TestWorld.TickGlobalSystems([&]()
 	{
@@ -236,7 +234,6 @@ void TickFrame(UE::Net::FTestWorlds& TestWorld, UWorld* ServerWorld, UWorld* Cli
 		}
 	});
 	UE::WorldTickDriver::NotifyEngineFrameEnd();
-	FCoreDelegates::OnEndFrame.Broadcast();
 	GFrameCounter++;
 }
 
@@ -355,7 +352,6 @@ void FFixture::TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Cont
 
 void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, float ObserverSeconds, const FFrameTimes::FNetworkTick& Network)
 {
-	FCoreDelegates::OnBeginFrame.Broadcast();
 	UE::WorldTickDriver::NotifyEngineFrameBegin();
 	/** Global systems tick once per frame, at the server's frame time. */
 	TestWorld->SetTickInSeconds(ServerSeconds);
@@ -409,7 +405,6 @@ void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, float Observer
 		TestWorld->SetTickInSeconds(ServerSeconds);
 	});
 	UE::WorldTickDriver::NotifyEngineFrameEnd();
-	FCoreDelegates::OnEndFrame.Broadcast();
 	GFrameCounter++;
 }
 

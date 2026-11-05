@@ -3,6 +3,7 @@
 #include "Tests/AutomationCommon.h"
 #include "AssetCompilingManager.h"
 #include "Engine/World.h"
+#include "WorldTickDriver.h"
 #include "Misc/EngineVersion.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameInstance.h"
@@ -228,7 +229,14 @@ bool FTestWorldWrapper::TickTestWorld(float DeltaTime)
 		return false;
 	}
 
-	TestWorld->Tick(LEVELTICK_All, DeltaTime);
+	if (FWorldContext* WorldContext = GEngine->GetWorldContextFromWorld(TestWorld))
+	{
+		UE::WorldTickDriver::TickWorldForContext(*WorldContext, LEVELTICK_All, DeltaTime);
+	}
+	else
+	{
+		TestWorld->Tick(LEVELTICK_All, DeltaTime);
+	}
 	if (TestWorld->HasBegunPlay())
 	{
 		// If this has begin play increment the global counter to emulate gameplay

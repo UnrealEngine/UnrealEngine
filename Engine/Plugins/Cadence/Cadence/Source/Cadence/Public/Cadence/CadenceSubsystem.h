@@ -89,6 +89,9 @@ public:
 	/** Variable frame: one stock World->Tick per engine frame with the predicted step after it; capture and resim are keyed by a per-frame counter whose slots carry the physics frame. Game thread only. */
 	CADENCE_API void RunVariableFrame(UWorld* World, float OuterDt);
 
+	/** Top of this world's frame (the tick driver's BeginWorldFrame, driven or not), never mid-sub-tick or mid-resim: re-evaluate engagement when a CVar hook or the server config asked for it, and time out a client still waiting for the server's config. Game thread only. */
+	CADENCE_API void ApplyPendingEngagementChanges();
+
 	/** The frame model this world engaged with (cadence.FrameModel latched at engage, so a change re-engages instead of switching mid-frame). */
 	ECadenceFrameModel GetFrameModel() const
 	{
@@ -437,9 +440,6 @@ private:
 	/** Install cadence.Enable / cadence.FixedDeltaTime change hooks (once per process); they only mark engagement for re-evaluation, which ApplyPendingEngagementChanges performs. */
 	static void EnsureCadenceCVarHooks();
 
-	/** Top of the engine frame, never mid-sub-tick or mid-resim: re-evaluate engagement when a CVar hook or the server config asked for it, and time out a client still waiting for the server's config. */
-	void ApplyPendingEngagementChanges();
-
 	/** The fixed step this world must run: the server's announced step on a client, cadence.FixedDeltaTime elsewhere. */
 	double GetDesiredFixedDeltaTime() const;
 
@@ -474,8 +474,6 @@ private:
 
 	/** Set when this world's engagement must be re-evaluated for a reason local to it (the server config). */
 	bool bEngagementReevaluationPending = false;
-
-	FDelegateHandle BeginFrameHandle;
 
 	/** Client: the server's config, and whether one has arrived; a client world engages only with it. */
 	bool bServerConfigReceived = false;
@@ -790,6 +788,9 @@ public:
 	CADENCE_API virtual void TickWorld(UWorld* World, ELevelTick TickType, float DeltaSeconds) override;
 	CADENCE_API virtual bool WantsToDriveWorld(const UWorld* World) const override;
 	CADENCE_API virtual FString GetDriverName() const override;
+
+	/** Where latched engagement changes land for this world, running or idle: the engine asks it before every tick of the world, so a harness that ticks worlds through TickWorldForContext needs no engine frame delegate. */
+	CADENCE_API virtual void BeginWorldFrame(UWorld* World) override;
 
 	/** Unset unless Cadence is actually running this world, so a world it is installed-but-idle on still reports the engine frame. */
 	CADENCE_API virtual TOptional<uint64> GetSimulationFrame(const UWorld* World) const override;

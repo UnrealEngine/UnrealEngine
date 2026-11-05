@@ -175,7 +175,7 @@ namespace UE::Cadence::ModularTests::Private
 
 void UCadenceModularTestSuite::DeclareTopology(FMTFEnvBuilder& Builder)
 {
-	// In-process MTF ticks worlds itself, outside the engine frame Cadence latches its engagement to; run in separate processes.
+	// In-process MTF runs several world frames per engine frame; Cadence's reports have only been validated against real processes, so run in separate ones.
 	Builder.RequireBackend(EMTFBackend::MultiProcess);
 
 	// Cadence must be on before the worlds load, or replicated objects never get server-frame stamps.

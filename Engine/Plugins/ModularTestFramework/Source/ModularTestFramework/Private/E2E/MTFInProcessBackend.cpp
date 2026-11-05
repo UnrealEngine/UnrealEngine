@@ -38,6 +38,7 @@
 #include "UnrealEngine.h"
 #include "HAL/ThreadSafeBool.h"
 #include "UnrealEdGlobals.h"
+#include "WorldTickDriver.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMTFE2EInProc, Log, All);
 
@@ -784,7 +785,8 @@ public:
 		// UEngine::TickWorldTravel drives PendingNetGame::Tick which advances the connect handshake; without
 		// it late-join clients stall forever in our test loop. Each per-role tick is wrapped in
 		// FScopedConditionalWorldSwitcher so GWorld is set during tick and restored on scope exit (mirrors
-		// the engine's own viewport tick pattern).
+		// the engine's own viewport tick pattern). Worlds tick through TickWorldForContext, as the engine
+		// loops do, so an installed world tick driver runs them and sees each frame.
 		TSet<const UWorld*> PumpedWorlds;
 
 		if (StagedServer != nullptr)
@@ -799,7 +801,7 @@ public:
 						GEngine->TickWorldTravel(*ServerCtx, DeltaSeconds);
 						if (UWorld* CurrentServerWorld = ServerCtx->World())
 						{
-							CurrentServerWorld->Tick(LEVELTICK_All, DeltaSeconds);
+							UE::WorldTickDriver::TickWorldForContext(*ServerCtx, LEVELTICK_All, DeltaSeconds);
 							CurrentServerWorld->UpdateLevelStreaming();
 							PumpedWorlds.Add(CurrentServerWorld);
 						}
@@ -834,7 +836,7 @@ public:
 			GEngine->TickWorldTravel(*ClientCtx, DeltaSeconds);
 			if (UWorld* CurrentClientWorld = ClientCtx->World())
 			{
-				CurrentClientWorld->Tick(LEVELTICK_All, DeltaSeconds);
+				UE::WorldTickDriver::TickWorldForContext(*ClientCtx, LEVELTICK_All, DeltaSeconds);
 				CurrentClientWorld->UpdateLevelStreaming();
 				PumpedWorlds.Add(CurrentClientWorld);
 			}
@@ -866,7 +868,7 @@ public:
 				GEngine->TickWorldTravel(*ParkedCtx, DeltaSeconds);
 				if (UWorld* CurrentParkedWorld = ParkedCtx->World())
 				{
-					CurrentParkedWorld->Tick(LEVELTICK_All, DeltaSeconds);
+					UE::WorldTickDriver::TickWorldForContext(*ParkedCtx, LEVELTICK_All, DeltaSeconds);
 					CurrentParkedWorld->UpdateLevelStreaming();
 					PumpedWorlds.Add(CurrentParkedWorld);
 				}

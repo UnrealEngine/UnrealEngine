@@ -31,7 +31,6 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/WorldSettings.h"
-#include "Misc/CoreDelegates.h"
 #include "RewindData.h"
 #include "Chaos/AsyncInitBodyHelper.h"
 #include "Chaos/ChaosMarshallingManager.h"
@@ -3957,10 +3956,7 @@ void UCadenceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	AppliedEngagementGeneration = GCadenceEngagementGeneration;
 	TryEngage();
 
-	/** The top of every engine frame is where latched engagement changes land, idle world or not. */
-	BeginFrameHandle = FCoreDelegates::OnBeginFrame.AddUObject(this, &UCadenceSubsystem::ApplyPendingEngagementChanges);
-
-	/** Install world tick driver: MUST be before FIRST tick and survive runtime cadence.Enable toggle (per-frame decision via WantsToDriveWorld). */
+	/** Install world tick driver: MUST be before FIRST tick and survive runtime cadence.Enable toggle (per-frame decision via WantsToDriveWorld; latched engagement changes land in its BeginWorldFrame). */
 	if (UWorld* World = GetWorld())
 	{
 		WorldTickDriver = MakeUnique<FCadenceWorldTickDriver>();
@@ -4032,9 +4028,6 @@ void UCadenceSubsystem::Deinitialize()
 		World->ClearWorldTickDriver(WorldTickDriver.Get());
 	}
 	WorldTickDriver.Reset();
-
-	FCoreDelegates::OnBeginFrame.Remove(BeginFrameHandle);
-	BeginFrameHandle.Reset();
 
 	UCadencePlayerInput::OnBeginInputDispatch().Remove(RecorderBeginDispatchHandle);
 	UCadencePlayerInput::OnEndInputDispatch().Remove(RecorderEndDispatchHandle);
@@ -5086,6 +5079,15 @@ void UCadenceSubsystem::SetClientTickOffset(int32 InOffset, bool bInAssigned, do
 bool FCadenceWorldTickDriver::WantsToDriveWorld(const UWorld* World) const
 {
 	return UCadenceSubsystem::GetActiveFor(World) != nullptr;
+}
+
+void FCadenceWorldTickDriver::BeginWorldFrame(UWorld* World)
+{
+	/** Not GetActiveFor: a disengaged world is the one that must get to re-evaluate. */
+	if (UCadenceSubsystem* Cadence = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr)
+	{
+		Cadence->ApplyPendingEngagementChanges();
+	}
 }
 
 FString FCadenceWorldTickDriver::GetDriverName() const
