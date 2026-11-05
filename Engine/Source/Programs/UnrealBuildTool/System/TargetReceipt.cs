@@ -442,6 +442,18 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Whether the written receipt holds the root: a path <see cref="InsertPathVariables"/> leaves absolute, or a property naming it
+		/// </summary>
+		internal bool NamesRoot()
+		{
+			bool InternalNamesRoot(FileReference? file) => file != null && file.IsUnderDirectory(Unreal.RootDirectory) && !file.IsUnderDirectory(Unreal.EngineDirectory)
+				&& (ProjectDir == null || !file.IsUnderDirectory(ProjectDir));
+			return InternalNamesRoot(Launch) || InternalNamesRoot(LaunchCmd)
+				|| BuildProducts.Any(x => InternalNamesRoot(x.Path)) || RuntimeDependencies.Any(x => InternalNamesRoot(x.Path))
+				|| AdditionalProperties.Any(x => x.Value.Contains(Unreal.RootDirectory.FullName, FileReference.Comparison));
+		}
+
+		/// <summary>
 		/// Inserts variables to make a file relative to $(EngineDir) or $(ProjectDir)
 		/// </summary>
 		/// <param name="file">The file to insert variables into.</param>

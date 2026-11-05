@@ -261,11 +261,21 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static new string NormalizeCommandLinePath(FileSystemReference reference) =>
-			// Try to use a relative path to shorten command line length and to enable remote distribution where absolute paths are not desired
-			reference.IsUnderDirectory(Unreal.EngineDirectory)
-				? reference.MakeRelativeTo(Unreal.EngineSourceDirectory).Replace('\\', '/')
-				: reference.FullName.Replace('\\', '/');
+		public static new string NormalizeCommandLinePath(FileSystemReference reference)
+		{
+			// Use a relative path to shorten the command line, allow remote distribution and match in a copy of the tree
+			if (reference.IsUnderDirectory(Unreal.RootDirectory))
+			{
+				string relativePath = reference.MakeRelativeTo(Unreal.EngineSourceDirectory);
+
+				// The tools apply the 260 character limit after resolving against the working directory, so stay absolute if only that fits
+				if (Unreal.EngineSourceDirectory.FullName.Length + 1 + relativePath.Length <= 260 || reference.FullName.Length > 260)
+				{
+					return relativePath.Replace('\\', '/');
+				}
+			}
+			return reference.FullName.Replace('\\', '/');
+		}
 
 		public static new string NormalizeCommandLinePath(FileItem item) => NormalizeCommandLinePath(item.Location);
 		
@@ -3174,7 +3184,7 @@ namespace UnrealBuildTool
 			compileAction.StatusDescription = typeLibrary.Header;
 			compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 			compileAction.CommandPath = BuildHostPlatform.Current.Shell;
-			compileAction.CommandArguments = $"/C \"{batchFile}\"";
+			compileAction.CommandArguments = $"/C \"{NormalizeCommandLinePath(batchFile, rootPaths).Replace('/', '\\')}\"";
 			compileAction.CommandVersion = EnvVars.ToolChainVersion.ToString();
 			if (Target.bAllowUbaCompression)
 			{

@@ -203,11 +203,11 @@ namespace UnrealBuildTool
 				Console.CancelKeyPress += CancelKeyPressAsync;
 			}
 
-			// If command line contains -Session it is a recursive action and we don't want to report this trace to the default trace channel
+			// If command line contains -Session or -Recursive it is a recursive action and we don't want to report this trace to the default trace channel
 			string? traceChannel = null;
 			string? traceName = null;
 			string? traceFile = null;
-			if (argumentsArray.FirstOrDefault(s => s.Contains("-Session=", StringComparison.Ordinal)) == null)
+			if (argumentsArray.FirstOrDefault(s => s.Contains("-Session=", StringComparison.Ordinal) || s.Equals("-Recursive", StringComparison.OrdinalIgnoreCase)) == null)
 			{
 				FileReference traceFileRef;
 				// Setup trace file and backup old one
@@ -378,6 +378,15 @@ namespace UnrealBuildTool
 					IsRecursive = true;
 					SessionIdentifier = options.TelemetrySession;
 				}
+				else if (options.Recursive)
+				{
+					IsRecursive = true;
+					string? parentSession = Environment.GetEnvironmentVariable("UnrealBuildTool_SessionId");
+					if (!String.IsNullOrEmpty(parentSession))
+					{
+						SessionIdentifier = parentSession;
+					}
+				}
 
 				using (UbtTracer.StartActiveSpan("AddTelemetry"))
 				{
@@ -403,7 +412,7 @@ namespace UnrealBuildTool
 				{
 				}
 
-				// Set an environment variable for the current SessionIdentifier so scripts can access
+				// Set an environment variable for the current SessionIdentifier so scripts and recursive UBT actions can access
 				if (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("UnrealBuildTool_SessionId")))
 				{
 					Environment.SetEnvironmentVariable("UnrealBuildTool_SessionId", $"{SessionIdentifier}");

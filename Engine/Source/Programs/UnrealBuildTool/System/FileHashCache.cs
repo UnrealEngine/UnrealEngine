@@ -235,28 +235,35 @@ namespace UnrealBuildTool
 						using BinaryWriter writer = new(stream, Encoding.Default, leaveOpen: false);
 						writer.Write(Partition.CurrentVersion);
 						writer.Write(files.Length);
-
-						string lastFullName = String.Empty;
-
-						foreach (KeyValuePair<FileItem, FileEntry> pair in files)
-						{
-							ReadOnlySpan<char> last = lastFullName;
-							ReadOnlySpan<char> curr = pair.Key.FullName.AsSpan();
-							ushort matchLength = (ushort)MemoryExtensions.CommonPrefixLength(last, curr);
-							writer.Write(matchLength);
-							writer.Write(curr.Slice(matchLength).ToString());
-							lastFullName = pair.Key.FullName;
-
-							writer.Write((ulong)pair.Value._hash);
-							writer.Write((ulong)(pair.Value._hash >> 64));
-							writer.Write(pair.Value._lastWriteTimeUtc);
-						}
+						WriteFiles(writer, files);
 					}
 					catch (Exception ex)
 					{
 						logger.LogInformation("Failed to save {Location} - {Message}", partition._location, ex.Message);
 					}
 				}
+			}
+		}
+
+		private static void WriteFiles(BinaryWriter writer, KeyValuePair<FileItem, FileEntry>[] files)
+		{
+			// Paths are stored under the portable root, in two alternating buffers so the previous one stays for the prefix compare
+			char[] currBuffer = new char[256];
+			char[] lastBuffer = new char[256];
+			ReadOnlySpan<char> last = default;
+
+			foreach (KeyValuePair<FileItem, FileEntry> pair in files)
+			{
+				ReadOnlySpan<char> curr = PortableRoot.NormalizePath(pair.Key.FullName, ref currBuffer);
+				ushort matchLength = (ushort)MemoryExtensions.CommonPrefixLength(last, curr);
+				writer.Write(matchLength);
+				writer.Write(curr.Slice(matchLength).ToString());
+				last = curr;
+				(currBuffer, lastBuffer) = (lastBuffer, currBuffer);
+
+				writer.Write((ulong)pair.Value._hash);
+				writer.Write((ulong)(pair.Value._hash >> 64));
+				writer.Write(pair.Value._lastWriteTimeUtc);
 			}
 		}
 
@@ -566,14 +573,19 @@ namespace UnrealBuildTool
 				int count = reader.ReadInt32();
 				partition._files = new(-1, count);
 
-				string lastFilename = String.Empty;
-				StringBuilder sb = new(256);
+				char[] buffer = new char[256];
 
 				for (int i = 0; i < count; i++)
 				{
+					// The buffer still holds the previous path's first matchLength characters
 					ushort matchLength = reader.ReadUInt16();
 					string str = reader.ReadString();
-					sb.Clear().Append(lastFilename, 0, matchLength).Append(str);
+					int length = matchLength + str.Length;
+					if (buffer.Length < length)
+					{
+						Array.Resize(ref buffer, Math.Max(length, 2 * buffer.Length));
+					}
+					str.CopyTo(buffer.AsSpan(matchLength));
 
 					ulong hashA = reader.ReadUInt64();
 					UInt128 hashB = reader.ReadUInt64();
@@ -581,9 +593,9 @@ namespace UnrealBuildTool
 					UInt128 hash = (hashB << 64) + hashA;
 					long lastWriteTimeUtc = reader.ReadInt64();
 
-					string path = sb.ToString();
-					lastFilename = path;
-					partition._files.TryAdd(FileItem.GetItemByPath(path), new() { _hash = hash, _lastWriteTimeUtc = lastWriteTimeUtc });
+					// Written from full names, so no sanitizing needed
+					FileReference location = new(PortableRoot.LocalizePath(buffer.AsSpan(0, length)), FileReference.Sanitize.None);
+					partition._files.TryAdd(FileItem.GetItemByFileReference(location), new() { _hash = hash, _lastWriteTimeUtc = lastWriteTimeUtc });
 				}
 			}
 			catch (FileNotFoundException)
@@ -611,7 +623,7 @@ namespace UnrealBuildTool
 			internal readonly FileReference _location;
 			internal bool _loaded;
 			internal bool _modified;
-			internal const int CurrentVersion = 2; // hash encoding changed to GetCurrentHashAsUInt128()
+			internal const int CurrentVersion = 3; // paths under the root stored under the portable root
 
 			internal ConcurrentDictionary<FileItem, FileEntry> _files = [];
 		}

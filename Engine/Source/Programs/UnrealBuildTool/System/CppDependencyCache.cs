@@ -39,9 +39,11 @@ namespace UnrealBuildTool
 				string? producedModule = reader.ReadString();
 				List<(string, string)>? importedModules = reader.ReadList(() =>
 				{
-					return (reader.ReadString(), reader.ReadString());
+					string name = reader.ReadString()!;
+					string? bmi = reader.ReadString();
+					return (name, bmi == null ? null! : PortableRoot.LocalizePath(bmi));
 				})!;
-				List<FileItem> files = reader.ReadList(() => reader.ReadCompactFileItem())!;
+				List<FileItem> files = reader.ReadList(() => ReadPortableCompactFileItem(reader))!;
 				return new DependencyInfo(lastWriteTimeUtc, producedModule, importedModules, files);
 			}
 
@@ -52,10 +54,38 @@ namespace UnrealBuildTool
 				writer.WriteList(ImportedModules, (module) =>
 				{
 					writer.WriteString(module.Name);
-					writer.WriteString(module.BMI);
+					writer.WriteString(module.BMI == null ? null : PortableRoot.NormalizePath(module.BMI));
 				});
-				writer.WriteList<FileItem>(Files, file => writer.WriteCompactFileItem(file));
+				writer.WriteList<FileItem>(Files, file => WritePortableCompactFileItem(writer, file));
 			}
+		}
+
+		// Files under the root are stored under the portable root. Each directory is written once, so mapping costs one prefix check per directory.
+
+		/// <summary>
+		/// Writes a file item as <see cref="FileItemExtensionMethods.WriteCompactFileItem"/> does, under the portable root
+		/// </summary>
+		internal static void WritePortableCompactFileItem(BinaryArchiveWriter writer, FileItem fileItem)
+		{
+			writer.WriteObjectReference(fileItem, static (writer, fileItem) =>
+			{
+				writer.WriteObjectReference(fileItem.GetDirectoryItem(), static (writer, directory) => writer.WriteDirectoryReference(PortableRoot.Normalize(directory.Location)));
+				writer.WriteString(fileItem.Name);
+			});
+		}
+
+		/// <summary>
+		/// Reads what <see cref="WritePortableCompactFileItem"/> wrote
+		/// </summary>
+		internal static FileItem ReadPortableCompactFileItem(BinaryArchiveReader reader)
+		{
+			return reader.ReadObjectReference(static reader =>
+			{
+				DirectoryItem directory = reader.ReadObjectReference(static reader => DirectoryItem.GetItemByDirectoryReference(PortableRoot.Localize(reader.ReadDirectoryReferenceNotNull())))!;
+				FileItem fileItem = FileItem.GetItemByFileReference(FileReference.Combine(directory.Location, reader.ReadString()!));
+				fileItem.UpdateCachedDirectory(directory);
+				return fileItem;
+			})!;
 		}
 
 		class CachePartition
@@ -63,7 +93,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// The current file version
 			/// </summary>
-			public const int CurrentVersion = 4;
+			public const int CurrentVersion = 7;
 
 			/// <summary>
 			/// Location of this dependency cache
@@ -113,7 +143,7 @@ namespace UnrealBuildTool
 						int count = reader.ReadInt();
 						for (int idx = 0; idx < count; idx++)
 						{
-							FileItem file = reader.ReadFileItem()!;
+							FileItem file = ReadPortableCompactFileItem(reader);
 							DependencyFileToInfo[file] = DependencyInfo.Read(reader);
 						}
 					}
@@ -140,7 +170,7 @@ namespace UnrealBuildTool
 						writer.WriteInt(DependencyFileToInfo.Count);
 						foreach (KeyValuePair<FileItem, DependencyInfo> pair in DependencyFileToInfo)
 						{
-							writer.WriteFileItem(pair.Key);
+							WritePortableCompactFileItem(writer, pair.Key);
 							pair.Value.Write(writer);
 						}
 					}

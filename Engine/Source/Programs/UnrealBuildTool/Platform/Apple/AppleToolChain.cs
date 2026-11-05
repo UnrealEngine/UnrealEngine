@@ -670,11 +670,18 @@ namespace UnrealBuildTool
 			return FileItem.GetItemByFileReference(FileReference.Combine(outputDir, "Bridging", filename));
 		}
 
-		private void GetSharedSwiftArguments(CppCompileEnvironment compileEnvironment, List<string> arguments, string moduleName)
+		/// <returns>The root paths the arguments use</returns>
+		private CppRootPaths GetSharedSwiftArguments(CppCompileEnvironment compileEnvironment, List<string> arguments, string moduleName)
 		{
 			// TODO: Fix so swiftc path supports vfs
 			CppRootPaths rootPaths = new(compileEnvironment.RootPaths);
 			rootPaths.UseVfs = false;
+
+			// Map the root to the VFS root, as VFS C++ compiles do
+			if (compileEnvironment.RootPaths.TargetUsesVfs)
+			{
+				arguments.Add($"-file-prefix-map \"{Unreal.RootDirectory}/={CppRootPaths.VfsRootDirectory}/\"");
+			}
 
 			arguments.Add($"-target {_toolChainSettings.Value.GetTargetTuple(compileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 			arguments.Add($"-sdk {_toolChainSettings.Value.GetSDKPath(compileEnvironment.Architecture)}");
@@ -727,6 +734,7 @@ namespace UnrealBuildTool
 			arguments.AddRange(compileEnvironment.Definitions.Select(x => $"-Xcc -D{x}"));
 
 			Console.WriteLine("Arguments: {0}", String.Join(", ", arguments));
+			return rootPaths;
 		}
 
 		private Action CompileSwiftFiles(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, string moduleName, IActionGraphBuilder graph, CPPOutput compileResult)
@@ -739,7 +747,7 @@ namespace UnrealBuildTool
 				arguments.Add($"\"{sourceFile}\"");
 			}
 
-			GetSharedSwiftArguments(compileEnvironment, arguments, moduleName);
+			CppRootPaths rootPaths = GetSharedSwiftArguments(compileEnvironment, arguments, moduleName);
 			// output file settings
 			arguments.Add("-emit-object"); // same as -c
 			arguments.Add($"-parse-as-library"); // don't create a main function (even if we use the SwiftUI @main, this still seems to be correctly working)
@@ -761,6 +769,7 @@ namespace UnrealBuildTool
 			compileAction.Weight = CompileActionWeight;
 			compileAction.CommandArguments = String.Join(" ", arguments);
 			compileAction.CommandPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, "swift-frontend");
+			compileAction.RootPaths = rootPaths;
 			foreach (FileItem sourceFile in inputFiles)
 			{
 				compileAction.PrerequisiteItems.Add(sourceFile);
@@ -798,7 +807,7 @@ namespace UnrealBuildTool
 			{
 				arguments.Add($"\"{sourceFile}\"");
 			}
-			GetSharedSwiftArguments(compileEnvironment, arguments, moduleName);
+			CppRootPaths rootPaths = GetSharedSwiftArguments(compileEnvironment, arguments, moduleName);
 
 			arguments.Add("-parse"); // this will allow it to generate the header without writing out any .o/executable
 			arguments.Add("-emit-objc-header");
@@ -811,6 +820,7 @@ namespace UnrealBuildTool
 			// now make an action to export the swift code as a header Obj-C bridging
 			Action headerAction = graph.CreateAction(ActionType.Compile);
 			headerAction.CommandPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, "swiftc");
+			headerAction.RootPaths = rootPaths;
 			headerAction.CommandArguments = String.Join(" ", arguments);
 			foreach (FileItem sourceFile in inputFiles)
 			{

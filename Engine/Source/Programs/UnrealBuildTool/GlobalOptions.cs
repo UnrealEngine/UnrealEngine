@@ -159,6 +159,12 @@ namespace UnrealBuildTool
 		public string? TelemetrySession { get; set; } = null;
 
 		/// <summary>
+		/// Run as an action of another UBT run, taking its session from UnrealBuildTool_SessionId
+		/// </summary>
+		[CommandLine(Prefix = "-Recursive", Description = "Whether this run of UBT is an action of another run's build")]
+		public bool Recursive { get; set; } = false;
+
+		/// <summary>
 		/// Whether telemetry/horde should use ipv6 or not. If network does not support ipv6 then using ipv6 can cause multi-second stalls
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bUseIpv6")]

@@ -3,6 +3,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -10,7 +11,60 @@ using UnrealBuildTool.Serialization;
 
 namespace UnrealBuildTool;
 
-internal record struct ActionHistoryLayerData(ConcurrentDictionary<FileReference, IoHash> OutputToAttributeHash);
+internal record struct ActionHistoryLayerData([property: JsonConverter(typeof(PortableOutputHashesConverter))] ConcurrentDictionary<FileReference, IoHash> OutputToAttributeHash);
+
+/// <summary>
+/// Saves outputs under the portable root, so a copy of the tree keeps its history, and maps them back on load
+/// </summary>
+internal sealed class PortableOutputHashesConverter : JsonConverter<ConcurrentDictionary<FileReference, IoHash>>
+{
+	static readonly IoHashJsonConverter s_hashConverter = new();
+
+	/// <inheritdoc/>
+	public override ConcurrentDictionary<FileReference, IoHash> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+	{
+		if (reader.TokenType != JsonTokenType.StartObject)
+		{
+			throw new JsonException("Expected an object of outputs");
+		}
+
+		ConcurrentDictionary<FileReference, IoHash> outputToAttributeHash = [];
+		char[] buffer = new char[256];
+		while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+		{
+			// An unescaped name has no more chars than UTF-8 bytes
+			int maxLength = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
+			if (buffer.Length < maxLength)
+			{
+				buffer = new char[Math.Max(maxLength, 2 * buffer.Length)];
+			}
+			int length = reader.CopyString(buffer);
+
+			// Written from full names, so no sanitizing needed
+			FileReference output = new(PortableRoot.LocalizePath(buffer.AsSpan(0, length)), FileReference.Sanitize.None);
+			reader.Read();
+			outputToAttributeHash[output] = s_hashConverter.Read(ref reader, typeof(IoHash), options);
+		}
+		if (reader.TokenType != JsonTokenType.EndObject)
+		{
+			throw new JsonException("Expected the end of the outputs");
+		}
+		return outputToAttributeHash;
+	}
+
+	/// <inheritdoc/>
+	public override void Write(Utf8JsonWriter writer, ConcurrentDictionary<FileReference, IoHash> value, JsonSerializerOptions options)
+	{
+		writer.WriteStartObject();
+		char[] buffer = new char[256];
+		foreach (KeyValuePair<FileReference, IoHash> pair in value)
+		{
+			writer.WritePropertyName(PortableRoot.NormalizePath(pair.Key.FullName, ref buffer));
+			s_hashConverter.Write(writer, pair.Value, options);
+		}
+		writer.WriteEndObject();
+	}
+}
 
 /// <summary>
 /// Stores the attributes for previous action executions under a given directory,

@@ -1461,7 +1461,8 @@ namespace UnrealBuildTool
 										// We know they can contain other target's environment variables too which is bad but by-design atm.
 										foreach (System.Collections.DictionaryEntry? environmentVariable in Environment.GetEnvironmentVariables())
 										{
-											if (environmentVariable != null)
+											// The session belongs to this run, not the makefile
+											if (environmentVariable != null && (string)environmentVariable.Value.Key != "UnrealBuildTool_SessionId")
 											{
 												makefile.EnvironmentVariables.Add(Tuple.Create((string)environmentVariable.Value.Key, (string)environmentVariable.Value.Value!));
 											}

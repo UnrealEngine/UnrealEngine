@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version number to write
 		/// </summary>
-		public const int CurrentVersion = 42;
+		public const int CurrentVersion = 43;
 
 		/// <summary>
 		/// The time at which the makefile was created
@@ -246,6 +246,16 @@ namespace UnrealBuildTool
 		/// The project intermediate directory without architecture info
 		/// </summary>
 		public DirectoryReference ProjectIntermediateDirectoryNoArch;
+
+		/// <summary>
+		/// The root of the engine tree the makefile was created in
+		/// </summary>
+		public DirectoryReference RootDirectory;
+
+		/// <summary>
+		/// The project the makefile was created for
+		/// </summary>
+		public FileReference? ProjectFile;
 
 		/// <summary>
 		/// Type of the target
@@ -472,6 +482,7 @@ namespace UnrealBuildTool
 			ReceiptFile = receiptFile;
 			ProjectIntermediateDirectory = projectIntermediateDirectory;
 			ProjectIntermediateDirectoryNoArch = projectIntermediateDirectoryNoArch;
+			RootDirectory = Unreal.RootDirectory;
 			TargetType = targetType;
 			ConfigValueTracker = configValueTracker;
 			DeployAfterCompile = deployAfterCompile;
@@ -518,6 +529,8 @@ namespace UnrealBuildTool
 			ReceiptFile = reader.ReadFileReference();
 			ProjectIntermediateDirectory = reader.ReadDirectoryReferenceNotNull();
 			ProjectIntermediateDirectoryNoArch = reader.ReadDirectoryReferenceNotNull();
+			RootDirectory = reader.ReadDirectoryReferenceNotNull();
+			ProjectFile = reader.ReadFileReferenceOrNull();
 			TargetType = (TargetType)reader.ReadInt();
 			IsTestTarget = reader.ReadBool();
 			ConfigValueTracker = new ConfigValueTracker(reader);
@@ -608,6 +621,8 @@ namespace UnrealBuildTool
 			writer.WriteFileReference(ReceiptFile);
 			writer.WriteDirectoryReference(ProjectIntermediateDirectory);
 			writer.WriteDirectoryReference(ProjectIntermediateDirectoryNoArch);
+			writer.WriteDirectoryReference(RootDirectory);
+			writer.WriteFileReference(ProjectFile);
 			writer.WriteInt((int)TargetType);
 			writer.WriteBool(IsTestTarget);
 			ConfigValueTracker.Write(writer);
@@ -801,6 +816,18 @@ namespace UnrealBuildTool
 
 			using (UbtTracer.StartActiveSpan("Checking makefile validity"))
 			{
+				// Don't reuse a makefile copied from another tree or project
+				if (makefile.RootDirectory != Unreal.RootDirectory)
+				{
+					reasonNotLoaded = $"makefile was created for the engine at {makefile.RootDirectory}";
+					return null;
+				}
+				if (makefile.ProjectFile != projectFile)
+				{
+					reasonNotLoaded = $"makefile was created for {makefile.ProjectFile?.FullName ?? "no project"}";
+					return null;
+				}
+
 				// Check if the arguments are different
 				if (!Enumerable.SequenceEqual(makefile.AdditionalArguments!, arguments))
 				{

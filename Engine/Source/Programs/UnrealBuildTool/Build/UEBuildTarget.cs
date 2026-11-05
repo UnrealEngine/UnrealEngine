@@ -3075,6 +3075,7 @@ namespace UnrealBuildTool
 				Rules.ConfigValueTracker, DeployAfterCompile, UbtPlugins?.ToArray(), EnabledUbtPlugins?.ToArray(),
 				EnabledUhtPlugins?.ToArray());
 			makefile.IsTestTarget = Rules.IsTestTarget;
+			makefile.ProjectFile = ProjectFile;
 
 			// Get diagnostic info to be printed before each build
 			targetToolChain.GetVersionInfo(makefile.Diagnostics);
@@ -4379,8 +4380,8 @@ namespace UnrealBuildTool
 					writeMetadataArguments.Append(" -NoManifestChanges");
 				}
 
-				// Create the action
-				Action writeMetadataAction = makefileBuilder.CreateRecursiveAction<WriteMetadataMode>(ActionType.WriteMetadata, writeMetadataArguments.ToString());
+				// Create the action. No UBT dependency, since it writes engine files that -NoEngineChanges guards.
+				Action writeMetadataAction = makefileBuilder.CreateRecursiveAction<WriteMetadataMode>(ActionType.WriteMetadata, writeMetadataArguments.ToString(), dependsOnUnrealBuildTool: false);
 				writeMetadataAction.StatusDescription = statusDescription;
 				writeMetadataAction.UseActionHistory = false; // Different files for each target; do not want to invalidate based on this.
 				writeMetadataAction.ProducedItems.UnionWith(producedItems.Select(x => FileItem.GetItemByFileReference(x)));
@@ -4395,7 +4396,11 @@ namespace UnrealBuildTool
 				// UBT reuses the version file's id for a build that sets no other.
 				if (info.ReceiptFile != null || info.ReplaceModuleManifests)
 				{
-					writeMetadataAction.PrerequisiteItems.Add(infoFileItem);
+					// The info file holds tree paths, so depend on a root-independent stamp of it
+					bool receiptNamesRoot = info.Receipt != null && info.Receipt.NamesRoot();
+					FileItem stampFileItem = PortableRoot.WriteStamp(new FileReference(infoFile.FullName + ".stamp"), infoBytes, keepRoot: receiptNamesRoot);
+					makefileBuilder.AddInternalDependency(stampFileItem);
+					writeMetadataAction.PrerequisiteItems.Add(stampFileItem);
 				}
 
 				// Add the produced items as leaf nodes to be built

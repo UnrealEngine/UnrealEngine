@@ -75,13 +75,19 @@ static class ActionGraphBuilderExtensions
 	/// <param name="graph">The action graph</param>
 	/// <param name="type">Type of the action</param>
 	/// <param name="arguments">Arguments for the action</param>
+	/// <param name="dependsOnUnrealBuildTool">Whether the action reruns when UBT changes</param>
 	/// <returns>New action instance</returns>
-	public static Action CreateRecursiveAction<T>(this IActionGraphBuilder graph, ActionType type, string arguments) where T : IToolMode<T>, new()
+	public static Action CreateRecursiveAction<T>(this IActionGraphBuilder graph, ActionType type, string arguments, bool dependsOnUnrealBuildTool = true) where T : IToolMode<T>, new()
 	{
 		Action newAction = graph.CreateAction(type);
 		newAction.CommandPath = Unreal.DotnetPath;
 		newAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-		newAction.CommandArguments = $"\"{Unreal.UnrealBuildToolDllPath}\" -Session=\"{UnrealBuildTool.SessionIdentifier}\" -Mode={T.Name} {arguments}";
+		// Passed by environment so the command line is stable across runs
+		newAction.CommandArguments = $"\"{Unreal.UnrealBuildToolDllPath}\" -Recursive -Mode={T.Name} {arguments}";
+		if (dependsOnUnrealBuildTool)
+		{
+			newAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Unreal.UnrealBuildToolDllPath));
+		}
 		newAction.CommandDescription = T.Name;
 		newAction.CanExecuteRemotely = false;
 		newAction.CanExecuteRemotelyWithSNDBS = false;

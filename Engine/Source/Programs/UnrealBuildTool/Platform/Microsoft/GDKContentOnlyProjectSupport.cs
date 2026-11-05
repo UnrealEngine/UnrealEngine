@@ -86,8 +86,10 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			// add the receipt property
-			receipt.AdditionalProperties.Add(new ReceiptProperty("ContentOnlyDebugProject", projectFileName));
+			// add the receipt property, root-relative so copies of the tree match
+			FileReference projectFile = new(projectFileName);
+			string recordedProjectFileName = projectFile.IsUnderDirectory(Unreal.RootDirectory) ? projectFile.MakeRelativeTo(Unreal.RootDirectory) : projectFileName;
+			receipt.AdditionalProperties.Add(new ReceiptProperty("ContentOnlyDebugProject", recordedProjectFileName));
 			logger.LogInformation("*** GDK F5 debugging for content-only projects is enabled via ContentOnlyDebugProject. Using project {ProjectFileName} ***", projectFileName);
 			return true;
 		}

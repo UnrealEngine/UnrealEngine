@@ -702,7 +702,8 @@ namespace UnrealBuildTool
 			ActionHistory actionHistory, CppDependencyCache cppDependencies, bool ignoreOutdatedImportLibraries, ILogger logger)
 		{
 			// Only compute the outdated-ness for actions that don't aren't cached in the outdated action dictionary.
-			bool isOutdated = false;
+			// PostBuildSync feeds xcodebuild inputs UBT doesn't track, so it always runs
+			bool isOutdated = rootAction.ActionType == ActionType.CreateAppBundle && rootAction.CommandDescription == ApplePostBuildSyncMode.Name;
 			{
 				// OutdatedActionDictionary may have already been populated for RootAction as part of a previously processed target
 				if (outdatedActionDictionary.ContainsKey(rootAction))
@@ -714,6 +715,15 @@ namespace UnrealBuildTool
 			// Determine the last time the action was run based on the write times of its produced files.
 			DateTimeOffset lastExecutionTimeUtc = DateTimeOffset.MaxValue;
 			string newProducingAttributes = $"{rootAction.CommandPath.FullName} {rootAction.CommandArguments} (ver {rootAction.CommandVersion})";
+
+			// Hashed without the tree's root, so a copy of the tree is up to date. Post-build steps keep it, as do non-VFS actions
+			// whose outputs record absolute paths (debug info, __FILE__, PCHs).
+			bool keepRoot = rootAction.ActionType == ActionType.PostBuildStep
+				|| (!rootAction.RootPaths.TargetUsesVfs
+					&& (rootAction.ActionType == ActionType.Compile || (rootAction.ArtifactMode & ArtifactMode.AbsolutePath) != 0));
+			newProducingAttributes = keepRoot
+				? $"{newProducingAttributes} (root {Unreal.RootDirectory.FullName})"
+				: PortableRoot.Normalize(newProducingAttributes);
 			foreach (FileItem producedItem in rootAction.ProducedItems)
 			{
 				producedItem.Directory.CacheFiles();

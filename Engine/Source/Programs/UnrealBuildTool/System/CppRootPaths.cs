@@ -55,6 +55,11 @@ namespace UnrealBuildTool
 		private static readonly DirectoryReference s_vfsRootPath = new(OperatingSystem.IsWindows() ? "Z:/UEVFS" : "/UEVFS");
 
 		/// <summary>
+		/// The virtual path of the UE root folder
+		/// </summary>
+		public static DirectoryReference VfsRootDirectory { get; } = AsVfsPath(nameof(CppRootPathFolder.Root));
+
+		/// <summary>
 		/// Default constructor
 		/// </summary>
 		public CppRootPaths()
@@ -103,6 +108,7 @@ namespace UnrealBuildTool
 			}
 
 			UseVfs = reader.ReadBool();
+			TargetUsesVfs = reader.ReadBool();
 		}
 
 		/// <summary>
@@ -114,6 +120,7 @@ namespace UnrealBuildTool
 			Extras = new(other.Extras);
 			FolderNames = new(other.FolderNames);
 			UseVfs = other.UseVfs;
+			TargetUsesVfs = other.TargetUsesVfs;
 		}
 
 		/// <summary>
@@ -129,6 +136,7 @@ namespace UnrealBuildTool
 			});
 			writer.WriteDictionary(Extras, key => writer.WriteString(key), value => writer.WriteCompactDirectoryReference(value.local));
 			writer.WriteBool(UseVfs);
+			writer.WriteBool(TargetUsesVfs);
 		}
 
 		/// <summary>
@@ -365,6 +373,11 @@ namespace UnrealBuildTool
 			{
 				UseVfs = useVfs;
 			}
+
+			if (jsonObject.TryGetBoolField("bTargetUsesVfs", out bool targetUsesVfs))
+			{
+				TargetUsesVfs = targetUsesVfs;
+			}
 		}
 
 		/// <summary>
@@ -416,6 +429,7 @@ namespace UnrealBuildTool
 			}
 
 			writer.WriteValue("bUseVfs", UseVfs);
+			writer.WriteValue("bTargetUsesVfs", TargetUsesVfs);
 		}
 
 		/// <summary>
@@ -447,5 +461,10 @@ namespace UnrealBuildTool
 		/// Set to true to make sure all created paths are using virtual path
 		/// </summary>
 		public bool UseVfs { get; set; }
+
+		/// <summary>
+		/// Whether the target uses the VFS, even where an action turns off UseVfs
+		/// </summary>
+		public bool TargetUsesVfs { get; set; }
 	}
 }
