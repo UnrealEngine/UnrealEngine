@@ -1350,7 +1350,7 @@ bool FApplePlatformMemory::GetLLMNonResidentBytes(FLLMResidencyQuery& Query)
 	}
 	CSV_CUSTOM_STAT(LLMResidency, WalkMs, static_cast<float>(Residency->WalkMilliseconds), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(LLMResidency, SampleAgeMs, static_cast<float>((FPlatformTime::Seconds() - Residency->EndTimeSeconds) * 1000.0), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(LLMResidency, HeapAgeDeltaMB, static_cast<float>(HeapAgeDeltaBytes / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(LLMResidency, HeapAgeDeltaMB, static_cast<float>(static_cast<double>(HeapAgeDeltaBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
 
 	// mimalloc has a tag of its own; Binned3's memory is all in virtual memory blocks and BinnedAllocFromOS mappings.
 #if MIMALLOC_ENABLED
