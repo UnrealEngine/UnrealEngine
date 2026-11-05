@@ -128,7 +128,7 @@ protected:
 
     int status; // What are we doing?
 
-    virtual int register_types(void); //< Called by BaseClass init()
+    virtual int register_types(void) override; //< Called by BaseClass init()
     virtual int encode_to(char *buf); // Encodes the position report
     // Not all trackers will call the velocity and acceleration packers
     virtual int encode_vel_to(char *buf); // Encodes the velocity report
@@ -226,7 +226,7 @@ class VRPN_API vrpn_Tracker_NULL : public vrpn_Tracker {
 public:
     vrpn_Tracker_NULL(const char *name, vrpn_Connection *c,
                       vrpn_int32 sensors = 1, vrpn_float64 Hz = 1.0);
-    virtual void mainloop();
+    virtual void mainloop() override;
 
     void setRedundantTransmission(vrpn_RedundantTransmission *);
 
@@ -250,7 +250,7 @@ public:
     vrpn_int32 sensors = 1, vrpn_float64 reportRateHz = 1.0,
     vrpn_float64 axisX = 0, vrpn_float64 axisY = 0,
     vrpn_float64 axisZ = 1, vrpn_float64 spinRateHz = 0.5);
-  virtual void mainloop();
+  virtual void mainloop() override;
 
 protected:
   vrpn_float64 update_rate;
@@ -276,7 +276,7 @@ public:
                         vrpn_int32 sensors = 1);
 
     /// This function should be called each time through app mainloop.
-    virtual void mainloop();
+    virtual void mainloop() override;
 
     /// These functions should be called to report changes in state, once per
     /// sensor.
@@ -421,7 +421,7 @@ public:
     int reset_origin(void);
 
     // This routine calls the mainloop of the connection it's on
-    virtual void mainloop();
+    virtual void mainloop() override;
 
     // **** to register handlers for sensor-specific messages: ****
     // Default is to register them for all sensors.

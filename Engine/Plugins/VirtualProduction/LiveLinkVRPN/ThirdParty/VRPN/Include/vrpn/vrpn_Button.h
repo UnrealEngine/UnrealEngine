@@ -50,7 +50,7 @@ protected:
     vrpn_int32 states_message_id; // ID of button-states message to connection
     vrpn_int32 admin_message_id;  // ID of admin button message to connection
 
-    virtual int register_types(void);
+    virtual int register_types(void) override;
     virtual void report_changes(void);
     virtual void report_states(void); // Calls Button or Button_Filter encode
     virtual vrpn_int32 encode_to(char *buf, vrpn_int32 button,
@@ -65,10 +65,10 @@ protected:
 class VRPN_API vrpn_Button_Filter : public vrpn_Button {
 public:
     vrpn_int32 buttonstate[vrpn_BUTTON_MAX_BUTTONS];
-    virtual void set_momentary(vrpn_int32 which_button);
-    virtual void set_toggle(vrpn_int32 which_button, vrpn_int32 current_state);
-    virtual void set_all_momentary(void);
-    virtual void set_all_toggle(vrpn_int32 default_state);
+    virtual void set_momentary(vrpn_int32 which_button) override;
+    virtual void set_toggle(vrpn_int32 which_button, vrpn_int32 current_state) override;
+    virtual void set_all_momentary(void) override;
+    virtual void set_all_toggle(vrpn_int32 default_state) override;
     void set_alerts(vrpn_int32);
 
 protected:
@@ -76,8 +76,8 @@ protected:
     vrpn_Button_Filter(const char *, vrpn_Connection *c = NULL);
     vrpn_int32
         alert_message_id; // used to send back to alert button box for lights
-    virtual vrpn_int32 encode_states_to(char *buf);
-    virtual void report_changes(void);
+    virtual vrpn_int32 encode_states_to(char *buf) override;
+    virtual void report_changes(void) override;
 
     // This method makes sure we send a states message whenever we get a ping
     // from
@@ -256,7 +256,7 @@ public:
     virtual ~vrpn_Button_Remote(void);
 
     // This routine calls the mainloop of the connection it's on
-    virtual void mainloop();
+    virtual void mainloop() override;
 
     // (un)Register a callback handler to handle a button state change
     virtual int register_change_handler(void *userdata,

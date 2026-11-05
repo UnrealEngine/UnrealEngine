@@ -427,7 +427,7 @@ public:
 
     /// @name Accessors
     /// @{
-    virtual vrpn_bool doing_okay(void) const;
+    virtual vrpn_bool doing_okay(void) const override;
 
     /// True if the UDP outbound is open, False if not.
     vrpn_bool outbound_udp_open(void) const;
@@ -441,7 +441,7 @@ public:
 
     void init(void);
 
-    int mainloop(timeval *timeout);
+    int mainloop(timeval *timeout) override;
 
     /// @brief Pack a message that will be sent the next time mainloop() is
     /// called.
@@ -449,13 +449,13 @@ public:
     /// Turn off the RELIABLE flag if you want low-latency (UDP) send.
     int pack_message(vrpn_uint32 len, struct timeval time, vrpn_int32 type,
                      vrpn_int32 sender, const char *buffer,
-                     vrpn_uint32 class_of_service);
+                     vrpn_uint32 class_of_service) override;
 
     /// @brief send pending report, clear the buffer.
     ///
     /// This function was protected, now is public, so we can use it
     /// to send out intermediate results without calling mainloop
-    virtual int send_pending_reports(void);
+    virtual int send_pending_reports(void) override;
 
     int pack_udp_description(int portno);
 
@@ -473,19 +473,19 @@ public:
 
     vrpn_int32 set_tcp_outbuf_size(vrpn_int32 bytecount);
 
-    int setup_new_connection(void);
+    int setup_new_connection(void) override;
     ///< Sends the magic cookie and other information to its
     ///< peer.  It is called by both the client and server setup routines.
 
-    void poll_for_cookie(const timeval *timeout = NULL);
-    int finish_new_connection_setup(void);
+    void poll_for_cookie(const timeval *timeout = NULL) override;
+    int finish_new_connection_setup(void) override;
 
-    void drop_connection(void);
+    void drop_connection(void) override;
     ///< Should only be called by vrpn_Connection::drop_connection(),
     ///< since there's more housecleaning to do at that level.  I suppose
     ///< that argues against separating this function out.
 
-    void clearBuffers(void);
+    void clearBuffers(void) override;
     ///< Empties out the TCP and UDP send buffers.
     ///< Needed by vrpn_FileConnection to get at {udp,tcp}NumOut.
 
@@ -873,7 +873,7 @@ public:
     /// Optional argument is TOTAL time to block on select() calls;
     /// there may be multiple calls to select() per call to mainloop(),
     /// and this timeout will be divided evenly between them.
-    virtual int mainloop(const struct timeval *timeout = NULL);
+    virtual int mainloop(const struct timeval *timeout = NULL) override;
 
 protected:
     /// If this value is greater than zero, the connection should stop
@@ -909,7 +909,7 @@ protected:
     ///
     /// This function was protected, now is public, so we can use it
     /// to send out intermediate results without calling mainloop
-    virtual int send_pending_reports(void);
+    virtual int send_pending_reports(void) override;
 
     //// This is called by a server-side process to see if there have
     //// been any UDP packets come in asking for a connection. If there
@@ -959,15 +959,15 @@ public:
     /// Optional argument is TOTAL time to block on select() calls;
     /// there may be multiple calls to select() per call to mainloop(),
     /// and this timeout will be divided evenly between them.
-    virtual int mainloop(const struct timeval *timeout = NULL);
+    virtual int mainloop(const struct timeval *timeout = NULL) override;
 
     /// Returns vrpn_true if the connection is okay, vrpn_false if not
-    virtual vrpn_bool doing_okay(void) const { return vrpn_true; }
+    virtual vrpn_bool doing_okay(void) const override { return vrpn_true; }
 
     /// Returns vrpn_true if the connection has been established, vrpn_false if
     /// not
     /// (For a networkless connection, this is equivalent to doing_okay()).
-    virtual vrpn_bool connected(void) const { return vrpn_true; }
+    virtual vrpn_bool connected(void) const override { return vrpn_true; }
 
 protected:
     friend VRPN_API vrpn_Connection *
@@ -979,7 +979,7 @@ protected:
     ///
     /// This function was protected, now is public, so we can use it
     /// to send out intermediate results without calling mainloop
-    virtual int send_pending_reports(void) { return 0; }
+    virtual int send_pending_reports(void) override { return 0; }
 };
 
 /// @brief Create a client connection of arbitrary type (VRPN UDP/TCP, TCP,

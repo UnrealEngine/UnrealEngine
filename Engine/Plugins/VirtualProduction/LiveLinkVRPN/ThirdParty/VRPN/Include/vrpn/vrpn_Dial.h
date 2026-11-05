@@ -28,7 +28,7 @@ protected:
     struct timeval timestamp;
     vrpn_int32 change_m_id; // change message id
 
-    virtual int register_types(void);
+    virtual int register_types(void) override;
     virtual vrpn_int32 encode_to(char *buf, vrpn_int32 buflen, vrpn_int32 dial,
                                  vrpn_float64 delta);
     virtual void report_changes(void); // send report iff changed
@@ -52,7 +52,7 @@ public:
                              vrpn_int32 numdials = 1,
                              vrpn_float64 spin_rate = 1.0,
                              vrpn_float64 update_rate = 10.0);
-    virtual void mainloop();
+    virtual void mainloop() override;
 
 protected:
     vrpn_float64 _spin_rate;   // The rate at which to spin (revolutions/sec)
@@ -92,7 +92,7 @@ public:
     ~vrpn_Dial_Remote();
 
     // This routine calls the mainloop of the connection it's on
-    virtual void mainloop();
+    virtual void mainloop() override;
 
     // (un)Register a callback handler to handle dial updates
     virtual int register_change_handler(void *userdata,

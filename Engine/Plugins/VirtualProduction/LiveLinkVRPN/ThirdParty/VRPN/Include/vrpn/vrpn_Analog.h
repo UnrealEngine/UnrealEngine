@@ -42,7 +42,7 @@ protected:
     vrpn_int32 channel_m_id; //< channel message id (message from server)
     int status;
 
-    virtual int register_types(void);
+    virtual int register_types(void) override;
 
     //------------------------------------------------------------------
     // Routines used to send data from the server
@@ -101,17 +101,17 @@ public:
     /// Makes public the protected base class function
     virtual void
     report_changes(vrpn_uint32 class_of_service = vrpn_CONNECTION_LOW_LATENCY,
-                   const struct timeval time = vrpn_ANALOG_NOW);
+                   const struct timeval time = vrpn_ANALOG_NOW) override;
 
     /// Makes public the protected base class function
     virtual void
     report(vrpn_uint32 class_of_service = vrpn_CONNECTION_LOW_LATENCY,
-           const struct timeval time = vrpn_ANALOG_NOW);
+           const struct timeval time = vrpn_ANALOG_NOW) override;
 
     /// For this server, the user must normally call report() or
     /// report_changes() directly.  This mainloop() only takes
     /// care of the things any server object should do.
-    virtual void mainloop() { server_mainloop(); };
+    virtual void mainloop() override { server_mainloop(); };
 
     /// Exposes an array of values for the user to write into.
     vrpn_float64 *channels(void) { return channel; }
@@ -186,7 +186,7 @@ public:
     vrpn_Analog_Remote(const char *name, vrpn_Connection *c = NULL);
 
     // This routine calls the mainloop of the connection it's on
-    virtual void mainloop();
+    virtual void mainloop() override;
 
     // (un)Register a callback handler to handle analog value change
     virtual int register_change_handler(void *userdata,
