@@ -338,8 +338,9 @@ public:
 	/**
 	 *	Trigger a recompile of a material. Must be performed after making changes to the graph to have changes reflected.
 	 *	Blocks until the material's shader map finishes compiling, so that errors raised by the shader compiler are
-	 *	reported alongside translation errors. Raises a script error if the editor has no renderer (-nullrhi, or a
-	 *	commandlet without -AllowCommandletRendering), since materials are never compiled there.
+	 *	reported alongside translation errors. If the editor has no renderer (-nullrhi, or a commandlet without
+	 *	-AllowCommandletRendering), the graph changes still reach the material and its instances, and then a script
+	 *	error is raised, since materials are never compiled there.
 	 *  @return Any compiler error messages produced during compilation. Empty if compilation succeeded.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
