@@ -4,8 +4,9 @@
 
 Checks: an unchanged build is a no-op; a rebuilt module is copied, its stale .br removed and its wasm-cache.json entry
 (size, sha1, no br) rewritten, with every other entry and the file's layout left alone; a second run is a no-op; a built
-file the stage does not list is exit 1 and changes nothing, even with another file rebuilt; a folder with no
-wasm-cache.json is exit 2.
+file of the stage's configuration that the stage does not list is exit 1 and changes nothing, even with another file
+rebuilt; other configurations' files (<Game>-Wasm-Shipping.js) are ignored, and a Shipping stage updates only those; a
+stage binary the build lacks is exit 1 and changes nothing; a folder with no wasm-cache.json is exit 2.
 """
 
 from __future__ import annotations
@@ -91,6 +92,37 @@ def main() -> int:
         check("that refusal changes nothing: no file copied, the list unchanged",
               (staged / "GameGame.wasm").read_bytes() == new_wasm and cache.read_text(encoding="utf-8") == listed_before)
         (built / "GameGame.worker.js").unlink()
+
+        (built / "GameGame-Wasm-Shipping.wasm").write_bytes(b"\0asm shipping module")
+        (built / "GameGame-Wasm-Shipping.js").write_bytes(b"// shipping glue")
+        (built / "GameGame-Wasm-Test.js").write_bytes(b"// test glue")
+        (built / "GameGame-Wasm-Test.worker.js").write_bytes(b"// test worker")
+        result = run("--project", project, "--stage", str(stage))
+        after = json.loads(cache.read_text(encoding="utf-8"))
+        check("other configurations' built files are ignored", result.returncode == 0
+              and (staged / "GameGame.wasm").read_bytes() == b"\0asm a third build", result.stdout + result.stderr)
+        check("and are neither copied nor listed", not list(staged.glob("*-Wasm-*")) and len(after) == len(entries), str(after))
+
+        shipping_stage = root / "Stage" / "Shipping"
+        shipping_staged = shipping_stage / "Game" / "Binaries" / "Wasm"
+        shipping_staged.mkdir(parents=True)
+        (shipping_staged / "GameGame-Wasm-Shipping.wasm").write_bytes(b"old")
+        (shipping_staged / "GameGame-Wasm-Shipping.js").write_bytes(b"// shipping glue")
+        write_cache(shipping_stage / "wasm-cache.json",
+                    [{"url": "Game/Binaries/Wasm/GameGame-Wasm-Shipping.js", "size": 16, "sha1": sha1(b"// shipping glue"), "br": 0},
+                     {"url": "Game/Binaries/Wasm/GameGame-Wasm-Shipping.wasm", "size": 3, "sha1": sha1(b"old"), "br": 0}])
+        result = run("--project", project, "--stage", str(shipping_stage))
+        check("a Shipping stage updates only its own files", result.returncode == 0 and "1 file(s) updated" in result.stdout
+              and (shipping_staged / "GameGame-Wasm-Shipping.wasm").read_bytes() == b"\0asm shipping module"
+              and not (shipping_staged / "GameGame.wasm").exists(), result.stdout + result.stderr)
+
+        listed_before = cache.read_text(encoding="utf-8")
+        (built / "GameGame.wasm").write_bytes(b"\0asm a fourth build")
+        (built / "GameGame.js").unlink()
+        result = run("--project", project, "--stage", str(stage))
+        check("a stage binary the build lacks is exit 1", result.returncode == 1, f"exit {result.returncode}")
+        check("that refusal changes nothing either",
+              (staged / "GameGame.wasm").read_bytes() == b"\0asm a third build" and cache.read_text(encoding="utf-8") == listed_before)
 
         result = run("--project", project, "--stage", str(root))
         check("a folder with no wasm-cache.json is exit 2", result.returncode == 2, f"exit {result.returncode}")
