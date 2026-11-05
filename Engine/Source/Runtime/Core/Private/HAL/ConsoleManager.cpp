@@ -2665,12 +2665,15 @@ IConsoleObject* FConsoleManager::FindConsoleObject(const TCHAR* Name, bool bTrac
 	if (bTrackFrequentCalls)
 	{
 		const bool bEarlyAppPhase = GFrameCounter < 1000;
+		// Automation runs create worlds and widgets by the hundreds inside one session, so their lookup counts say
+		// nothing about a boot-time hot path
+		const bool bReportFrequentCalls = bEarlyAppPhase && !GIsAutomationTesting;
 		if(CVar)
 		{
 			++CVar->FindCallCount;
 
 			// we test for equal to avoid log spam
-			if(bEarlyAppPhase && CVar->FindCallCount == 500)
+			if(bReportFrequentCalls && CVar->FindCallCount == 500)
 			{
 				UE_LOGF(LogConsoleManager, Warning, "Performance warning: Console object named '%ls' shows many (%d) FindConsoleObject() calls (consider caching e.g. using static)", Name, CVar->FindCallCount);
 			}
