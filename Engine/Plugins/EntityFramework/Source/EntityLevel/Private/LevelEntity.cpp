@@ -18,6 +18,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/OverridableManager.h"
 #include "VerseVM/VVMNames.h"
+#include "EntityNameHelpers.h"
 
 #include "SceneGraph.level_entity.gen.ipp"
 #include "SceneGraph.level_subsim_component.gen.ipp"
@@ -196,16 +197,27 @@ namespace UE::LevelEntityUtils
 		if (!Entity->HasAnyFlags(RF_Transient))
 		{
 			// Entity needs a universally unique name in the outer context, to allow multiple users creating entities at the same time and avoid name clashes
-			FString BaseName = UE::EntityNameHelpers::GetEntityNameWithoutGuid(NewEntityName).ToString();
+			// The copy is a new entity, so give it a legal name even when the source predates entity name validation.
+			const FName BaseName = UE::EntityNameHelpers::MakeValidEntityName(UE::EntityNameHelpers::GetEntityNameWithoutGuid(NewEntityName));
 
-
-			NewEntityName = MakeUniversallyUniqueObjectName(Outer, *BaseName);
+			NewEntityName = MakeUniversallyUniqueObjectName(Outer, BaseName);
 
 			Entity->Rename(*NewEntityName.ToString(), Outer, REN_DoNotDirty | REN_DontCreateRedirectors);
 		}
 		else
 #endif
-			if (StaticFindObjectFast( /*Class=*/ nullptr, Outer, NewEntityName, EFindObjectFlags::None))
+		{
+			// As above, the copy is a new entity: give it a legal name even when the source predates entity name
+			// validation. Only an illegal name changes, so legal names keep their suffix and number as they are.
+			const FName ValidEntityName = UE::EntityNameHelpers::MakeValidEntityName(NewEntityName);
+			if (ValidEntityName != NewEntityName)
+			{
+				NewEntityName = StaticFindObjectFast( /*Class=*/ nullptr, Outer, ValidEntityName, EFindObjectFlags::None)
+					? MakeUniqueObjectName(Outer, Entity->GetClass(), ValidEntityName)
+					: ValidEntityName;
+				Entity->Rename(*NewEntityName.ToString(), Outer, REN_DontCreateRedirectors);
+			}
+			else if (StaticFindObjectFast( /*Class=*/ nullptr, Outer, NewEntityName, EFindObjectFlags::None))
 			{
 				NewEntityName = MakeUniqueObjectName(Outer, Entity->GetClass(), NewEntityName);
 				Entity->Rename(*NewEntityName.ToString(), Outer, REN_DontCreateRedirectors);
@@ -216,6 +228,7 @@ namespace UE::LevelEntityUtils
 				// but label loaded afterward and there was no notification sent to them about the label being different.
 				FCoreDelegates::OnActorLabelChanged.Broadcast(DestProxy);
 			}
+		}
 
 		if (!bSkipDescendants)
 		{
@@ -2500,6 +2513,11 @@ TNotNull<verse::entity*> ALevelEntity::CreateEntityInternal(TNotNull<const UClas
 		NewEntityName = MakeUniversallyUniqueObjectName(EntityOuter, NewEntityName);
 	}
 #else
+	// Same legal name as the editor gives the entity (there through MakeIncrementedEntityName).
+	if (!bForceExactName)
+	{
+		NewEntityName = UE::EntityNameHelpers::MakeValidEntityName(NewEntityName);
+	}
 	if (StaticFindObjectFast( /*Class=*/ nullptr, EntityOuter, NewEntityName, EFindObjectFlags::None))
 	{
 		NewEntityName = MakeUniqueObjectName(EntityOuter, EntityClass, NewEntityName);

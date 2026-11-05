@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Containers/VersePath.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Char.h"
 #include "Misc/OutputDevice.h"
 #include "UObject/PropertyPortFlags.h"
@@ -10,6 +11,17 @@
 namespace UE::VersePath::Private
 {
 	static const FText IdentDefaultTerm = LOCTEXT("IdentDefaultTerm", "Verse identifier");
+
+	// Read on every check rather than cached, so a change takes effect immediately.
+	// Runtime entity naming reads it too, so servers and clients must use the same value or they can name the same entity differently.
+	static bool bEnforceVerseIdentifierNames = true;
+	static FAutoConsoleVariableRef CVarEnforceVerseIdentifierNames(
+		TEXT("Verse.EnforceIdentifierNames"),
+		bEnforceVerseIdentifierNames,
+		TEXT("When true (default), names of entities and prefabs, and names chosen for assets by scripts and tools, must be legal ")
+		TEXT("Verse identifiers, and generated entity names are made legal. When false, the previous, more permissive naming ")
+		TEXT("behavior is restored. Must be set to the same value on servers and clients."),
+		ECVF_Default);
 
 	struct FNullTerminal
 	{
@@ -518,16 +530,44 @@ bool UE::Core::FVersePath::IsValidSubpath(const TCHAR* String, int32 Len, FText*
 
 bool UE::Core::FVersePath::IsValidIdent(const TCHAR* String, FText* OutErrorMessage, const FText* IdentTermReplacement)
 {
-	return UE::VersePath::Private::IsValidIdent(String, UE::VersePath::Private::FNullTerminal{}, OutErrorMessage, IdentTermReplacement);
+	return UE::Core::IsValidVerseIdentifier(FStringView(String), OutErrorMessage, IdentTermReplacement);
 }
 
 bool UE::Core::FVersePath::IsValidIdent(const TCHAR* String, int32 Len, FText* OutErrorMessage, const FText* IdentTermReplacement)
+{
+	return UE::Core::IsValidVerseIdentifier(FStringView(String, Len), OutErrorMessage, IdentTermReplacement);
+}
+
+bool UE::Core::ShouldEnforceVerseIdentifierNames()
+{
+	return UE::VersePath::Private::bEnforceVerseIdentifierNames;
+}
+
+bool UE::Core::IsValidVerseIdentifier(FStringView Ident, FText* OutErrorMessage, const FText* IdentTermReplacement)
 {
 	if (OutErrorMessage)
 	{
 		*OutErrorMessage = FText::GetEmpty();
 	}
-	return UE::VersePath::Private::IsValidIdent(String, String + Len, OutErrorMessage, IdentTermReplacement);
+
+	const TCHAR* Begin = Ident.GetData();
+	if (!UE::VersePath::Private::IsValidIdent(Begin, Begin + Ident.Len(), OutErrorMessage, IdentTermReplacement))
+	{
+		return false;
+	}
+
+	// The parser accepts "_" because it is a valid identifier start, but the lone underscore is reserved in Verse.
+	if (Ident.Equals(TEXTVIEW("_")))
+	{
+		if (OutErrorMessage)
+		{
+			const FText& IdentTermToUse = IdentTermReplacement ? *IdentTermReplacement : UE::VersePath::Private::IdentDefaultTerm;
+			*OutErrorMessage = FText::Format(LOCTEXT("IdentLoneUnderscore", "{0} cannot be a lone underscore; \"_\" is reserved"), IdentTermToUse);
+		}
+		return false;
+	}
+
+	return true;
 }
 
 bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, const TCHAR* Path, FText* OutErrorMessage)
@@ -634,8 +674,10 @@ bool UE::Core::FVersePath::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags,
 	return true;
 }
 
-FString UE::Core::MakeValidVerseIdentifier(FStringView Str)
+FString UE::Core::MakeValidVerseIdentifier(FStringView Str, const TCHAR* Fallback)
 {
+	checkSlow(IsValidVerseIdentifier(Fallback));
+
 	FString Ident;
 	Ident.Reserve(Str.Len() + 1);
 
@@ -658,13 +700,15 @@ FString UE::Core::MakeValidVerseIdentifier(FStringView Str)
 		}
 	}
 
-	if (Ident.IsEmpty())
-	{
-		Ident.AppendChar(TEXT('_'));
-	}
-	else if (bIsLastCharWhitespace && Ident.Len() > 1)
+	if (bIsLastCharWhitespace && Ident.Len() > 1)
 	{
 		Ident.RemoveFromEnd(TEXT("_"));
+	}
+
+	// Nothing legal remained, or only the reserved lone underscore.
+	if (Ident.IsEmpty() || Ident.Equals(TEXT("_")))
+	{
+		return FString(Fallback);
 	}
 
 	return Ident;

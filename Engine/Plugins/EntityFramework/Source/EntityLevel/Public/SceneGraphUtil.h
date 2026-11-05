@@ -244,15 +244,19 @@ namespace UE::SceneGraphUtil
 
 	/**
 	 * Creates prefab asset to pass to ConvertEntitiesToPrefab
-	 * @return Empty asset inherited from entity
+	 * @param ClassName Must be a legal Verse identifier, as a prefab is a Verse class
+	 * @param OutErrorMessage [optional] Set to a user-facing reason when the prefab can't be created
+	 * @return Empty asset inherited from entity, or nullptr if ClassName isn't a legal Verse identifier
 	 */
-	ENTITYLEVEL_API UEntityPrefab* CreateEmptyPrefab(const FStringView ClassName, const FString& PackagePath);
+	ENTITYLEVEL_API UEntityPrefab* CreateEmptyPrefab(const FStringView ClassName, const FString& PackagePath, FText* OutErrorMessage = nullptr);
 
 	/**
 	* Creates prefab asset of base type PrefabBaseType to pass to ConvertEntitiesToPrefab
-	* @return Empty asset inherited from PrefabBaseType
+	* @param ClassName Must be a legal Verse identifier, as a prefab is a Verse class
+	* @param OutErrorMessage [optional] Set to a user-facing reason when the prefab can't be created
+	* @return Empty asset inherited from PrefabBaseType, or nullptr if ClassName isn't a legal Verse identifier
 	*/
-	ENTITYLEVEL_API UEntityPrefab* CreatePrefabOfType(const TSubclassOf<verse::entity> PrefabBaseType, FStringView ClassName, const FString& PackagePath);
+	ENTITYLEVEL_API UEntityPrefab* CreatePrefabOfType(const TSubclassOf<verse::entity> PrefabBaseType, FStringView ClassName, const FString& PackagePath, FText* OutErrorMessage = nullptr);
 
 	enum class EPrefabType
 	{
@@ -299,10 +303,11 @@ namespace UE::SceneGraphUtil
 	ENTITYLEVEL_API bool CanRenameEntity(TNotNull<const verse::entity*> Entity);
 	
 	/*
-	 * Rename an entity with the given new name
+	 * Rename an entity with the given new name, which must be a legal entity name (see UE::EntityNameHelpers::IsValidEntityName).
+	 * @param OutErrorMessage [optional] Set to a user-facing reason when the name is rejected
 	 * @return true if the rename was successful, false otherwise
 	 */
-	ENTITYLEVEL_API bool RenameEntity(TNotNull<verse::entity*> Entity, const FString& NewName);
+	ENTITYLEVEL_API bool RenameEntity(TNotNull<verse::entity*> Entity, const FString& NewName, FText* OutErrorMessage = nullptr);
 
 	ENTITYLEVEL_API TNotNull<verse::entity*> DuplicateEntity(TNotNull<const verse::entity*> InEntity, FName NameOverride = NAME_None);
 

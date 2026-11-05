@@ -27,6 +27,17 @@ namespace EditorScriptingHelpers
 	bool UNREALED_API IsAValidPathForCreateNewAsset(const FString& ObjectPath, FString& OutFailureReason);
 
 	/*
+	 * Check that the asset name in ObjectPath, both its package and object names, passes the project's asset naming rules
+	 * (IAssetTools::IsNameAllowed), as the Content Browser does when an asset is created or renamed. Only for names being
+	 * chosen: existing assets that keep their name (e.g. when a folder is moved) are not checked, so content that predates
+	 * a naming rule keeps working.
+	 * @param CurrentAssetName	[optional] The asset's current name, when renaming or moving an existing asset. If the
+	 *							name in ObjectPath is the same, it isn't a newly chosen name and passes. Not for copies,
+	 *							which are new assets.
+	 */
+	bool UNREALED_API IsAllowedNewAssetName(const FString& ObjectPath, FString& OutFailureReason, FStringView CurrentAssetName = {});
+
+	/*
 	 * From "AssetClass'/Game/Folder/MyAsset.MyAsset', "AssetClass /Game/Folder/MyAsset.MyAsset, "/Game/Folder/MyAsset.MyAsset", "/Game/Folder/", "/Game/Folder" "/Game/Folder/MyAsset.MyAsset:InnerAsset.2ndInnerAsset"
 	 * and convert to "/Game/Folder"
 	 */

@@ -66,10 +66,11 @@ BEGIN_DEFINE_SPEC(
 	}
 
 	// A name no asset can already be using, so the collision pre-check never fires by accident.
+	// Digits, not Short: Short GUIDs can contain '-', which prefab names (Verse identifiers) don't allow.
 	FString UniqueAssetName() const
 	{
 		return FString::Printf(TEXT("%s%s"), *UE::SceneGraphEditorSubsystem::Tests::PrefabScratchNamePrefix,
-			*FGuid::NewGuid().ToString(EGuidFormats::Short));
+			*FGuid::NewGuid().ToString(EGuidFormats::Digits));
 	}
 
 	// Creates a scratch prefab through the subsystem itself; the returned Prefab is null on failure.

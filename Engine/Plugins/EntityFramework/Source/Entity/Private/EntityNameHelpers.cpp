@@ -1,8 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityNameHelpers.h"
+#include "Containers/VersePathFwd.h"
+#include "Misc/StringBuilder.h"
 #include "UObject/UObjectGlobals.h"
+#include "VerseVM/VVMNames.h"
 #include "Entity.h"
+
+#define LOCTEXT_NAMESPACE "EntityNameHelpers"
 
 namespace UE::EntityNameHelpers
 {
@@ -79,11 +84,77 @@ static int32 FindNextUnusedDuplicateSuffix(const verse::entity* ParentEntity, co
 	return Suffix;
 }
 
+// What a generated entity name falls back to when nothing usable is left of it.
+static const TCHAR* const EntityNameFallback = TEXT("Entity");
+
+static FString MakeValidEntityNameString(FStringView Name)
+{
+	FString ValidName = UE::Core::MakeValidVerseIdentifier(Name, EntityNameFallback);
+
+	// A legal identifier that an FName can't hold as a name counts as nothing usable left: "None", or e.g. "_123" (made
+	// from "123"), whose trailing "_<digits>" FName reads as its number, leaving an empty name.
+	if (FName(ValidName).IsNone())
+	{
+		ValidName = EntityNameFallback;
+	}
+	return ValidName;
+}
+
+bool IsValidEntityName(FStringView Name, FText* OutErrorMessage)
+{
+	// Generic, as this also checks prefab names. Matches the term UEFN's asset name rule uses.
+	static const FText NameTerm = LOCTEXT("NameTerm", "Name");
+
+	if (!UE::Core::ShouldEnforceVerseIdentifierNames())
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = FText::GetEmpty();
+		}
+		return true;
+	}
+
+	// A mangled name ("__verse_0x<CRC>_<Name>") is always legal, so check the Verse name inside it.
+	return UE::Core::IsValidVerseIdentifier(::Verse::Names::UEPropToVerseName(Name), OutErrorMessage, &NameTerm);
+}
+
+FName MakeValidEntityName(FName Name)
+{
+	if (!UE::Core::ShouldEnforceVerseIdentifierNames())
+	{
+		return Name;
+	}
+
+	// "None" is a legal identifier but no name at all, so it gets the fallback, as in MakeIncrementedEntityName.
+	if (Name.IsNone())
+	{
+		return FName(EntityNameFallback);
+	}
+
+	TStringBuilder<FName::StringBufferSize> NameString;
+	Name.AppendString(NameString);
+
+	// Checked as is, without unmangling, to stay allocation-free.
+	if (UE::Core::IsValidVerseIdentifier(NameString.ToView()))
+	{
+		return Name;
+	}
+	return FName(MakeValidEntityNameString(NameString.ToView()));
+}
+
 FName MakeIncrementedEntityName(const verse::entity* ParentEntity, const FString& BaseName, TMap<const verse::entity*, TMap<FString, TSet<int32>>>* DuplicateSuffixesMap)
 {
-	FString IncrementedEntityName = BaseName;
+	const bool bEnforceVerseIdentifierNames = UE::Core::ShouldEnforceVerseIdentifierNames();
+	FString IncrementedEntityName = bEnforceVerseIdentifierNames ? MakeValidEntityNameString(BaseName) : BaseName;
 	int32 Suffix = FirstInstanceNoDuplicateSuffix;
 	SplitDuplicateSuffixFromEntityBaseName(IncrementedEntityName, Suffix);
+
+	// Splitting off the duplicate number can leave nothing usable: "_01" (made from "01") splits into the reserved lone
+	// "_" and 1. The number is kept and appended to the fallback instead.
+	if (bEnforceVerseIdentifierNames && !UE::Core::IsValidVerseIdentifier(IncrementedEntityName))
+	{
+		IncrementedEntityName = EntityNameFallback;
+	}
 	const int32 NextUnusedSuffix = FindNextUnusedDuplicateSuffix(ParentEntity, IncrementedEntityName, Suffix, DuplicateSuffixesMap);
 
 	// don't append duplicate suffix if NextUnusedSuffix indicates first instance
@@ -196,3 +267,5 @@ TOptional<TPair<uint64, int32>> ParseUniversallyUniqueObjectName(const FName& Na
 }
 
 }
+
+#undef LOCTEXT_NAMESPACE

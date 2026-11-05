@@ -5,6 +5,7 @@
 #include "AssetRegistry/ARFilter.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Internationalization/Text.h"
 #include "SceneGraph/SceneGraphEditorTypes.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/NameTypes.h"
@@ -79,6 +80,12 @@ namespace UE::SceneGraphScripting
 	 * exists yet. Empty on rejection (raised).
 	 */
 	FString MakeNewPrefabPackageName(const FString& FolderPath, const FString& AssetName);
+
+	/**
+	 * Raises the error for a prefab SceneGraphUtil couldn't create: its own reason when it gave one (e.g. the name isn't a
+	 * legal Verse identifier), otherwise a generic one.
+	 */
+	void RaisePrefabCreationError(const FString& AssetName, const FString& PackageName, const FText& Reason);
 
 	/** Registry disk size and load state of one package. */
 	FSceneGraphPackingPackage DescribePackingPackage(IAssetRegistry& Registry, FName PackageName);

@@ -12,6 +12,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EntityMassHelper.h"
+#include "EntityNameHelpers.h"
 #include "EntityReferenceCleanup.h"
 #include "EntityRegistryBase.h"
 #include "EntityReplicationUtil.h"
@@ -4631,7 +4632,9 @@ bool UE::SceneGraphAPI::GetReferencedEntities(TNotNull<const verse::entity*> InE
 
 TNotNull<verse::entity*> UE::SceneGraphAPI::ConstructEntity(TNotNull<verse::entity*> Entity, TNotNull<TSubclassOf<verse::entity>> EntityClass, FName NamePrefix)
 {
-	const FName NewEntityName = MakeUniversallyUniqueObjectName(Entity, NamePrefix.IsNone() ? EntityClass->GetFName() : NamePrefix);
+	// Entity names become Verse field names and package path segments, so keep them legal.
+	const FName BaseName = UE::EntityNameHelpers::MakeValidEntityName(NamePrefix.IsNone() ? EntityClass->GetFName() : NamePrefix);
+	const FName NewEntityName = MakeUniversallyUniqueObjectName(Entity, BaseName);
 	verse::entity* NewEntity = NewObject<verse::entity>(Entity, NotNullGet(EntityClass), NewEntityName, RF_Transactional | Entity->GetMaskedFlags(RF_Public | RF_ArchetypeObject));
 	return NewEntity;
 }

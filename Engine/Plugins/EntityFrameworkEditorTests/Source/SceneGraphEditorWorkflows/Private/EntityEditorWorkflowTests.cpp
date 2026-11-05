@@ -178,7 +178,7 @@ namespace FEntityEditorWorkflowTests
 
 		static void MakeUniqueAssetPath(const FString& BasePath, FString& OutPackageName, FString& OutAssetName)
 		{
-			OutAssetName   = OutAssetName + FGuid::NewGuid().ToString(EGuidFormats::Short);
+			OutAssetName   = OutAssetName + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 			OutPackageName = BasePath / OutAssetName;
 		}
 

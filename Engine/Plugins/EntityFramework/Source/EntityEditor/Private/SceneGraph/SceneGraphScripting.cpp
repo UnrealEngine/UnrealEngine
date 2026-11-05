@@ -371,7 +371,9 @@ namespace UE::SceneGraphScripting
 		return nullptr;
 	}
 
-	// Derived, not copied, so later additions still apply.
+	// The engine's object-name deny list, minus the space. Space is removed to keep the behavior from before the Verse
+	// naming rules, when entities could have spaces in their names; with the rules on, the Verse check refuses it anyway.
+	// Derived, not copied, so later additions to the engine's list still apply.
 	FString GetInvalidEntityNameChars()
 	{
 		return FString(INVALID_OBJECTNAME_CHARACTERS).Replace(TEXT(" "), TEXT(""), ESearchCase::CaseSensitive);

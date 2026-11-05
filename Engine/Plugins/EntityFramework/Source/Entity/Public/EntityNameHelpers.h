@@ -23,7 +23,27 @@ struct FUniversallyUniqueObjectNameResult
 };
 
 /**
+ * Checks that an entity name is a legal Verse identifier. Accepts either an entity's full name or just the part a user edits.
+ * A Verse-mangled name is checked by its Verse name.
+ * Also used for prefab names: a prefab is an entity class, and follows the same rules.
+ * Always passes when Verse.EnforceIdentifierNames is off.
+ * @param	Name				Entity or prefab name, with or without an entity's universally unique suffix
+ * @param	OutErrorMessage		Optional error message
+ * @returns	True if Name can be used as an entity or prefab name
+ */
+ENTITY_API bool IsValidEntityName(FStringView Name, FText* OutErrorMessage = nullptr);
+
+/**
+ * Makes a legal entity name from Name, for names the user did not type (class or asset names, pasted text), before a
+ * universally unique suffix is added. A legal name is returned as is without allocating, so this can
+ * be used on hot creation paths. Also used for suggested prefab names.
+ * If nothing legal remains, returns "Entity". Returns Name unchanged when Verse.EnforceIdentifierNames is off.
+ */
+ENTITY_API FName MakeValidEntityName(FName Name);
+
+/**
  * Generates an entity name with a unique duplicate suffix for its scope Outer if duplicates are present.
+ * BaseName is first made a legal entity name, as by MakeValidEntityName.
  * Generated entity name will have first free duplicate suffix chronologically after any duplicate suffix contained in BaseName
  * @param	ParentEntity			Parent entity of entity for which name is being generated
  * @param	BaseName				Base name to use when generating the globally unique object name, may or may not have duplicate suffix

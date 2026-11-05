@@ -186,6 +186,68 @@ TEST_CASE_NAMED(FVersePath_Validation_Helpers, "System::Core::Containers::VerseP
 
 		CHECK_FALSE(FVersePath::IsValidIdent(TEXT("1Bad"), &Err));
 		CHECK_FALSE(FVersePath::IsValidIdent(TEXT("Bad-Char"), &Err));
+		CHECK_FALSE(FVersePath::IsValidIdent(TEXT("_"), &Err)); // lone underscore is reserved
+		CHECK_FALSE(Err.IsEmpty());
+
+		// Both overloads clear a previous error on success
+		CHECK(FVersePath::IsValidIdent(TEXT("Good"), &Err));
+		CHECK(Err.IsEmpty());
+		CHECK_FALSE(FVersePath::IsValidIdent(TEXT("Bad-Char"), &Err));
+		CHECK(FVersePath::IsValidIdent(TEXT("GoodXYZ"), 4, &Err));
+		CHECK(Err.IsEmpty());
+	}
+}
+
+TEST_CASE_NAMED(FVersePath_IsValidVerseIdentifier, "System::Core::Containers::VersePath.IsValidVerseIdentifier",
+	"[Core][Containers][VersePath][SmokeFilter]")
+{
+	using namespace UE::Core;
+
+	const TCHAR* ValidIdents[] = { TEXT("a"), TEXT("Z"), TEXT("_a"), TEXT("A1_b"), TEXT("__x"), TEXT("a_"), TEXT("MyEntity2") };
+	for (const TCHAR* Ident : ValidIdents)
+	{
+		FText Err = FText::FromString(TEXT("stale"));
+		CHECK(IsValidVerseIdentifier(Ident, &Err));
+		CHECK(Err.IsEmpty());
+	}
+
+	const TCHAR* InvalidIdents[] =
+	{
+		TEXT(""),			// empty
+		TEXT("_"),			// reserved
+		TEXT("1a"),			// leading digit
+		TEXT("a-b"),
+		TEXT("a b"),
+		TEXT(" a"),
+		TEXT("a:b"),
+		TEXT("a+b"),
+		TEXT("a.b"),
+		TEXT("a/b"),
+		TEXT("a,b"),
+		TEXT("caf\u00E9"),	// non-ASCII letter
+		TEXT("\u58C11"),	// non-ASCII start
+	};
+	for (const TCHAR* Ident : InvalidIdents)
+	{
+		FText Err;
+		CHECK_FALSE(IsValidVerseIdentifier(Ident, &Err));
+		CHECK_FALSE(Err.IsEmpty());
+	}
+
+	// The term replacement is used in the message
+	{
+		FText Err;
+		const FText Term = FText::FromString(TEXT("Entity name"));
+		CHECK_FALSE(IsValidVerseIdentifier(TEXT("1a"), &Err, &Term));
+		CHECK(Err.ToString().Contains(TEXT("Entity name")));
+		CHECK_FALSE(IsValidVerseIdentifier(TEXT("_"), &Err, &Term));
+		CHECK(Err.ToString().Contains(TEXT("Entity name")));
+	}
+
+	// A view into a larger string only validates the view
+	{
+		const FStringView View = FStringView(TEXT("Good-Bad")).Left(4);
+		CHECK(IsValidVerseIdentifier(View));
 	}
 }
 
@@ -198,11 +260,34 @@ TEST_CASE_NAMED(FVersePath_IdentifierUtils, "System::Core::Containers::VersePath
 	CHECK(MakeValidVerseIdentifier(TEXT("1234-5678")) == FString(TEXT("_12345678")));
 	// whitespace -> single underscores (trim trailing)
 	CHECK(MakeValidVerseIdentifier(TEXT("  foo   bar  ")) == FString(TEXT("foo_bar")));
-	CHECK(MakeValidVerseIdentifier(TEXT("!!!")) == FString(TEXT("_")));
+	// nothing legal left -> fallback, never the reserved lone underscore
+	CHECK(MakeValidVerseIdentifier(TEXT("!!!")) == FString(TEXT("_0")));
+	CHECK(MakeValidVerseIdentifier(TEXT("_")) == FString(TEXT("_0")));
+	CHECK(MakeValidVerseIdentifier(TEXT("")) == FString(TEXT("_0")));
+	CHECK(MakeValidVerseIdentifier(TEXT("!!!"), TEXT("Entity")) == FString(TEXT("Entity")));
 	// trailing underscore is trimmed
 	CHECK(MakeValidVerseIdentifier(TEXT("abc ")) == FString(TEXT("abc")));
 	CHECK(MakeValidVerseIdentifier(TEXT("550e8400-e29b-41d4-a716-446655440000")) ==
 		FString(TEXT("_550e8400e29b41d4a716446655440000")));
+
+	// Legal identifiers come back unchanged
+	const TCHAR* ValidIdents[] = { TEXT("a"), TEXT("_a"), TEXT("A1_b"), TEXT("__x"), TEXT("a_"), TEXT("Entity_abc123xyz") };
+	for (const TCHAR* Ident : ValidIdents)
+	{
+		CHECK(MakeValidVerseIdentifier(Ident) == FString(Ident));
+	}
+
+	// Any input produces a legal identifier
+	const TCHAR* AnyInputs[] =
+	{
+		TEXT(""), TEXT("-"), TEXT("_"), TEXT(" _ "), TEXT("  "), TEXT("1"), TEXT("!!!"),
+		TEXT("\u58C1"), TEXT("\u58C11"), TEXT("caf\u00E9"), TEXT("My:Entity+1"), TEXT("SM-Rock 01"),
+	};
+	for (const TCHAR* Input : AnyInputs)
+	{
+		const FString Ident = MakeValidVerseIdentifier(Input);
+		CHECK(IsValidVerseIdentifier(Ident));
+	}
 }
 
 #endif // WITH_TESTS

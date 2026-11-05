@@ -683,6 +683,8 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::RenameEntity(UBaseEntity* Enti
 		UKismetSystemLibrary::RaiseScriptError(TEXT("'None' is a reserved name and cannot be used."));
 		return Out;
 	}
+	// Always refuse characters an object name can't hold (e.g. '/', '.', ':'), even when Verse.EnforceIdentifierNames is
+	// off. The Verse naming rules are checked by SceneGraphUtil::RenameEntity below.
 	FText Reason;
 	if (!FName::IsValidXName(TrimmedName, GetInvalidEntityNameChars(), &Reason))
 	{
@@ -744,8 +746,15 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::RenameEntity(UBaseEntity* Enti
 	}
 
 	// Opens its own transaction, so this tool does not; a dry run rejects a name already taken.
-	if (!UE::SceneGraphUtil::RenameEntity(TNotNull<verse::entity*>(VerseEntity), FullNewName))
+	FText RenameError;
+	if (!UE::SceneGraphUtil::RenameEntity(TNotNull<verse::entity*>(VerseEntity), FullNewName, &RenameError))
 	{
+		if (!RenameError.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("'%s' is not a valid entity name: %s"), *TrimmedName, *RenameError.ToString()));
+			return Out;
+		}
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Entity '%s' could not be renamed to '%s'; the name may already be in use alongside it."),
 			*VerseEntity->GetPathName(), *FullNewName));
@@ -778,11 +787,11 @@ FSceneGraphPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(
 
 	// Not transacted: creating the asset compiles the new class, and an undone compile leaves the class
 	// invalid, so the engine's own prefab creation path transacts only the scene-side swap.
-	UEntityPrefab* Prefab = UE::SceneGraphUtil::CreatePrefabOfType(BaseClass, AssetName, PackageName);
+	FText PrefabError;
+	UEntityPrefab* Prefab = UE::SceneGraphUtil::CreatePrefabOfType(BaseClass, AssetName, PackageName, &PrefabError);
 	if (!Prefab || !Prefab->GeneratedClass)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Failed to create a prefab at '%s'."), *PackageName));
+		RaisePrefabCreationError(AssetName, PackageName, PrefabError);
 		return Out;
 	}
 	return MakePrefabInfo(Prefab);
@@ -834,11 +843,11 @@ FSceneGraphPrefabConversion USceneGraphEditorSubsystem::CreatePrefabFromEntities
 		return Out;
 	}
 
-	UEntityPrefab* Prefab = UE::SceneGraphUtil::CreateEmptyPrefab(AssetName, PackageName);
+	FText PrefabError;
+	UEntityPrefab* Prefab = UE::SceneGraphUtil::CreateEmptyPrefab(AssetName, PackageName, &PrefabError);
 	if (!Prefab)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Failed to create a prefab at '%s'."), *PackageName));
+		RaisePrefabCreationError(AssetName, PackageName, PrefabError);
 		return Out;
 	}
 

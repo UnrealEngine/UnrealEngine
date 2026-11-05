@@ -5,6 +5,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Entity.h"
+#include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
 #include "LevelEntity.h"
 #include "Math/Rotator.h"
@@ -95,7 +96,7 @@ BEGIN_DEFINE_SPEC(
 		// FKismetEditorUtilities::CreateBlueprint asserts (fatally) on a name already present in the
 		// package, so give every run its own asset.
 		const FString AssetName = FString::Printf(
-			TEXT("SceneGraphEditorSubsystemSpecPrefab_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+			TEXT("SceneGraphEditorSubsystemSpecPrefab_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 		OutPrefab = UE::SceneGraphUtil::CreateEmptyPrefab(
 			AssetName, FString::Printf(TEXT("/Temp/SceneGraphEditorSubsystemSpec/%s"), *AssetName));
 		return OutPrefab && OutPrefab->GeneratedClass
@@ -691,6 +692,81 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				ChildTransformAfter.GetRotation().Equals(ChildWorldTransform.GetRotation()));
 			TestTrue(TEXT("The world scale is the one asked for"),
 				ChildTransformAfter.GetScale3D().Equals(ChildWorldTransform.GetScale3D()));
+		});
+
+		It(TEXT("Makes a legal Verse identifier from a requested name that is not one"), [this]()
+		{
+			FSceneGraphEntityInfo Created;
+			RaisedErrors->CaptureErrorsIn([this, &Created]()
+			{
+				Created = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("My Entity!"));
+			});
+			ON_SCOPE_EXIT { DeleteScratchEntity(Created.Entity); };
+			ExpectNoException();
+
+			const verse::entity* VerseEntity = Cast<verse::entity>(Created.Entity);
+			if (!TestNotNull(TEXT("An entity was created"), VerseEntity))
+			{
+				return;
+			}
+
+			const FString BaseName = UE::EntityNameHelpers::GetEntityNameWithoutGuid(VerseEntity->GetFName()).ToString();
+			TestEqual(TEXT("Illegal characters are dropped and spaces become underscores"), BaseName, FString(TEXT("My_Entity")));
+		});
+
+		It(TEXT("Gives a duplicate a legal name when the source's name is not one"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			verse::entity* VerseEntity = Cast<verse::entity>(Entity);
+			if (!TestNotNull(TEXT("The scratch entity is a Verse entity"), VerseEntity))
+			{
+				return;
+			}
+
+			// Stands in for content saved before entity names were validated: a direct rename skips the checks.
+			const FName LegacyName = MakeUniversallyUniqueObjectName(VerseEntity->GetOuter(), TEXT("Legacy Name"));
+			if (!TestTrue(TEXT("The legacy name can be forced"), VerseEntity->Rename(*LegacyName.ToString(), nullptr, REN_DontCreateRedirectors)))
+			{
+				return;
+			}
+
+			verse::entity* Duplicate = UE::SceneGraphUtil::DuplicateEntity(VerseEntity);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Duplicate); };
+
+			const FString BaseName = UE::EntityNameHelpers::GetEntityNameWithoutGuid(Duplicate->GetFName()).ToString();
+			TestTrue(*FString::Printf(TEXT("The duplicate's name '%s' is a legal entity name"), *BaseName),
+				UE::EntityNameHelpers::IsValidEntityName(BaseName));
+		});
+
+		It(TEXT("Gives a duplicate a legal name on the runtime path, when the source's name is not one"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			verse::entity* VerseEntity = Cast<verse::entity>(Entity);
+			if (!TestNotNull(TEXT("The scratch entity is a Verse entity"), VerseEntity))
+			{
+				return;
+			}
+
+			// A transient entity is duplicated the way builds without the editor duplicate every entity: its name is
+			// kept rather than replaced by a new universally unique one.
+			const FName LegacyName = MakeUniversallyUniqueObjectName(VerseEntity->GetOuter(), TEXT("Legacy Name"));
+			if (!TestTrue(TEXT("The legacy name can be forced"), VerseEntity->Rename(*LegacyName.ToString(), nullptr, REN_DontCreateRedirectors)))
+			{
+				return;
+			}
+			VerseEntity->SetFlags(RF_Transient);
+
+			verse::entity* Duplicate = UE::SceneGraphUtil::DuplicateEntity(VerseEntity);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Duplicate); };
+
+			TestTrue(TEXT("The duplicate is transient too"), Duplicate->HasAnyFlags(RF_Transient));
+			const FString FullName = Duplicate->GetFName().ToString();
+			TestTrue(*FString::Printf(TEXT("The duplicate's name '%s' is a legal entity name"), *FullName),
+				UE::EntityNameHelpers::IsValidEntityName(FullName));
 		});
 	});
 
@@ -1367,7 +1443,26 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectRaise(TEXT("is not a valid entity name"), [this, Entity]() { Subsystem->RenameEntity(Entity, TEXT("Bad/Name")); });
 		});
 
-		It(TEXT("Renames an entity to a name containing a space"), [this]()
+		// Entity names become Verse field names and One File Per Entity package path segments, so they must be
+		// legal Verse identifiers. A lone "_" is refused too, even though "_" plus the entity's unique suffix is legal.
+		const TCHAR* InvalidNames[] = { TEXT("My Entity"), TEXT("My:Entity"), TEXT("My+Entity"), TEXT("My-Entity"), TEXT("1Entity"), TEXT("_") };
+		for (const TCHAR* InvalidName : InvalidNames)
+		{
+			It(FString::Printf(TEXT("Raises on a name that is not a legal Verse identifier: '%s'"), InvalidName), [this, InvalidName]()
+			{
+				UBaseEntity* Entity = CreateScratchEntity();
+				ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+				ExpectNoException();
+				if (!Entity)
+				{
+					return;
+				}
+
+				ExpectRaise(TEXT("is not a valid entity name"), [this, Entity, InvalidName]() { Subsystem->RenameEntity(Entity, InvalidName); });
+			});
+		}
+
+		It(TEXT("Leaves the name unchanged when the new name is rejected"), [this]()
 		{
 			UBaseEntity* Entity = CreateScratchEntity();
 			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
@@ -1377,15 +1472,18 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			// The space is the one character allowed here that the object-name deny list rejects, so
-			// pin it: it resolves fine in an entity name and the outliner accepts it.
-			const FString NewName = FString::Printf(
-				TEXT("Toolset Renamed %s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+			verse::entity* VerseEntity = Cast<verse::entity>(Entity);
+			if (!TestNotNull(TEXT("The scratch entity is a Verse entity"), VerseEntity))
+			{
+				return;
+			}
 
-			FSceneGraphEntityInfo Result;
-			RaisedErrors->CaptureErrorsIn([this, &Result, Entity, &NewName]() { Result = Subsystem->RenameEntity(Entity, NewName); });
-			ExpectNoException();
-			TestTrue(TEXT("The reported name starts with the requested name"), Result.DisplayName.StartsWith(NewName));
+			const FName NameBefore = VerseEntity->GetFName();
+			FText Error;
+			TestFalse(TEXT("SceneGraphUtil::RenameEntity refuses an illegal name"),
+				UE::SceneGraphUtil::RenameEntity(VerseEntity, TEXT("Bad Name"), &Error));
+			TestFalse(TEXT("The refusal gives a reason"), Error.IsEmpty());
+			TestEqual(TEXT("The entity keeps its name"), VerseEntity->GetFName(), NameBefore);
 		});
 
 		It(TEXT("Trims whitespace around a new name"), [this]()
@@ -1398,9 +1496,9 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			// Surrounding spaces go, as the rename widget trims them; interior ones stay.
+			// Surrounding spaces go, as the rename widget trims them.
 			const FString NewName = FString::Printf(
-				TEXT("Toolset Trimmed %s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+				TEXT("ToolsetTrimmed_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 
 			FSceneGraphEntityInfo Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result, Entity, &NewName]()
@@ -1423,7 +1521,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			// Unique per run, so the search below cannot match a leftover from an earlier one.
 			const FString NewName = FString::Printf(
-				TEXT("ToolsetRenamed_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+				TEXT("ToolsetRenamed_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 
 			FSceneGraphEntityInfo Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result, Entity, &NewName]() { Result = Subsystem->RenameEntity(Entity, NewName); });
@@ -1685,7 +1783,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// A template child's archetype is a plain class default, not another prefab's subobject, so
 			// the inherited-member guard has to let this through.
 			const FString NewName = FString::Printf(
-				TEXT("TemplateRenamed%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+				TEXT("TemplateRenamed%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 
 			FSceneGraphEntityInfo Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result, &Child, &NewName]() { Result = Subsystem->RenameEntity(Child.Entity, NewName); });

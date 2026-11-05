@@ -290,7 +290,7 @@ namespace FTagPropertyPasteTests
 				return;
 			}
 
-			const FString PrefabName = TEXT("TagPastePrefab") + FGuid::NewGuid().ToString(EGuidFormats::Short);
+			const FString PrefabName = TEXT("TagPastePrefab") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 			Prefab = UE::SceneGraphUtil::CreateEmptyPrefab(PrefabName, FString(TEXT("/Game")) / PrefabName);
 			if (!TestNotNull(TEXT("Prefab"), Prefab.Get()))
 			{

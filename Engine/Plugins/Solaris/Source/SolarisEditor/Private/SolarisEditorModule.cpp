@@ -2373,7 +2373,15 @@ bool FSolarisEditorModule::IsValidAssetName(const FString& Name, FText* OutError
 
 void FSolarisEditorModule::SanitizeName(FString& NameToSanitize)
 {
-	NameToSanitize = UE::Core::MakeValidVerseIdentifier(NameToSanitize);
+	static const TCHAR* Fallback = TEXT("Asset");
+	NameToSanitize = UE::Core::MakeValidVerseIdentifier(NameToSanitize, Fallback);
+
+	// A legal identifier that an FName can't hold as a name counts as nothing usable left: "None", or e.g. "_123" (made
+	// from "123"), whose trailing "_<digits>" FName reads as its number, leaving an empty name.
+	if (FName(NameToSanitize).IsNone())
+	{
+		NameToSanitize = Fallback;
+	}
 }
 
 TSharedRef<SDockTab> FSolarisEditorModule::OpenVisualVerseTabCallback(const FSpawnTabArgs& SpawnTabArgs)

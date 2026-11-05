@@ -5,9 +5,13 @@
 #if WITH_AUTOMATION_WORKER
 
 #include "Misc/AutomationTest.h"
+#include "Containers/VersePathFwd.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 #include "EntityNameHelpers.h"
 #include "UObject/UObjectGlobals.h"
 #include "Entity.h"
+#include "EntityPrefab.h"
 #include "EntityTestUtils.h"
 #include "SceneGraphUtil.h"
 
@@ -180,6 +184,153 @@ namespace FEntityNameTests
 						const FName Second = UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Cube"), &SuffixesMap);
 						TestEqual(TEXT("First batch duplicate is Cube2"), First.ToString(), FString(TEXT("Cube2")));
 						TestEqual(TEXT("Second batch duplicate is Cube3"), Second.ToString(), FString(TEXT("Cube3")));
+					});
+
+				It("Makes a legal Verse identifier from a base name that is not one", [this]()
+					{
+						TestEqual(TEXT("Spaces become underscores"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Cube 2")).ToString(), FString(TEXT("Cube_2")));
+						TestEqual(TEXT("A leading digit is prefixed"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("3DModel")).ToString(), FString(TEXT("_3DModel")));
+						TestEqual(TEXT("Illegal characters are dropped"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("SM-Rock:A+")).ToString(), FString(TEXT("SMRockA")));
+						TestEqual(TEXT("Nothing legal left falls back to Entity"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("!!!")).ToString(), FString(TEXT("Entity")));
+						// "_123" is a legal identifier, but FName would read it as an empty name with number 123, i.e. None.
+						TestEqual(TEXT("A name an FName can't hold falls back to Entity"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("123")).ToString(), FString(TEXT("Entity")));
+						TestEqual(TEXT("None falls back to Entity"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("None")).ToString(), FString(TEXT("Entity")));
+						TestFalse(TEXT("A name of only an underscore and digits doesn't become None"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("_1")).IsNone());
+						// "01" becomes "_01", which FName keeps whole (a leading zero isn't a number), but splitting off the
+						// duplicate number would leave the reserved lone "_".
+						TestEqual(TEXT("A base left as a lone underscore falls back to Entity"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("01")).ToString(), FString(TEXT("Entity")));
+						TestEqual(TEXT("The duplicate number is kept on the fallback"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("007")).ToString(), FString(TEXT("Entity7")));
+					});
+
+				It("Increments a base that fell back to Entity", [this]()
+					{
+						ParentEntity->CreateEntityNative(FName(TEXT("Entity")));
+						const FName Result = UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("01"));
+						TestEqual(TEXT("Second instance is Entity2, not the empty name \"_2\""), Result.ToString(), FString(TEXT("Entity2")));
+					});
+
+				It("Still increments a sanitized base name", [this]()
+					{
+						ParentEntity->CreateEntityNative(FName(TEXT("SMRock")));
+						const FName Result = UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("SM-Rock"));
+						TestEqual(TEXT("Second instance is SMRock2"), Result.ToString(), FString(TEXT("SMRock2")));
+					});
+			});
+
+		Describe("IsValidEntityName", [this]()
+			{
+				It("Accepts legal Verse identifiers", [this]()
+					{
+						const TCHAR* ValidNames[] = { TEXT("Cube"), TEXT("Cube2"), TEXT("_Cube"), TEXT("My_Entity") };
+						for (const TCHAR* Name : ValidNames)
+						{
+							FText Error;
+							TestTrue(*FString::Printf(TEXT("'%s' is accepted"), Name), UE::EntityNameHelpers::IsValidEntityName(Name, &Error));
+							TestTrue(*FString::Printf(TEXT("'%s' gives no error"), Name), Error.IsEmpty());
+						}
+					});
+
+				It("Rejects names that are not legal Verse identifiers, with a reason", [this]()
+					{
+						// Includes the characters that broke One File Per Entity package names.
+						const TCHAR* InvalidNames[] = { TEXT(""), TEXT("_"), TEXT("1Cube"), TEXT("My Entity"), TEXT("My:Entity"), TEXT("My+Entity"),
+							TEXT("My/Entity"), TEXT("My.Entity"), TEXT("My,Entity"), TEXT("My&Entity") };
+						for (const TCHAR* Name : InvalidNames)
+						{
+							FText Error;
+							TestFalse(*FString::Printf(TEXT("'%s' is rejected"), Name), UE::EntityNameHelpers::IsValidEntityName(Name, &Error));
+							TestFalse(*FString::Printf(TEXT("'%s' gives a reason"), Name), Error.IsEmpty());
+						}
+					});
+
+				It("Gives the same result for a full name with its universally unique suffix", [this]()
+					{
+						static const FGuid Guid("{15DEA127-ED00-4E57-9F08-4C638F209DDD}");
+						FUniversallyUniqueObjectNameGenerator Generator(Guid);
+						const FString LegalFullName = MakeUniversallyUniqueObjectName(nullptr, FName(TEXT("MyEntity")), &Generator).ToString();
+						const FString IllegalFullName = MakeUniversallyUniqueObjectName(nullptr, FName(TEXT("My Entity")), &Generator).ToString();
+						TestTrue(*FString::Printf(TEXT("'%s' is accepted"), *LegalFullName), UE::EntityNameHelpers::IsValidEntityName(LegalFullName));
+						TestFalse(*FString::Printf(TEXT("'%s' is rejected"), *IllegalFullName), UE::EntityNameHelpers::IsValidEntityName(IllegalFullName));
+					});
+			});
+
+		Describe("MakeValidEntityName", [this]()
+			{
+				It("Keeps a legal name, number included", [this]()
+					{
+						const FName Legal(TEXT("Cube"), 3);
+						TestEqual(TEXT("A legal name is returned as is"), UE::EntityNameHelpers::MakeValidEntityName(Legal), Legal);
+					});
+
+				It("Makes a legal name from an illegal one", [this]()
+					{
+						TestEqual(TEXT("Spaces become underscores"),
+							UE::EntityNameHelpers::MakeValidEntityName(FName(TEXT("My Tree"))).ToString(), FString(TEXT("My_Tree")));
+						TestEqual(TEXT("Nothing legal left falls back to Entity"),
+							UE::EntityNameHelpers::MakeValidEntityName(FName(TEXT("_"))).ToString(), FString(TEXT("Entity")));
+						TestEqual(TEXT("Digits only fall back to Entity, as an FName can't hold \"_123\""),
+							UE::EntityNameHelpers::MakeValidEntityName(FName(TEXT("123"))).ToString(), FString(TEXT("Entity")));
+						TestEqual(TEXT("None falls back to Entity"),
+							UE::EntityNameHelpers::MakeValidEntityName(NAME_None).ToString(), FString(TEXT("Entity")));
+					});
+
+				It("Output is always accepted by IsValidEntityName", [this]()
+					{
+						const TCHAR* Inputs[] = { TEXT("_"), TEXT("-"), TEXT("1"), TEXT("123"), TEXT("My Entity!"), TEXT("Group_SM-Rock 01") };
+						for (const TCHAR* Input : Inputs)
+						{
+							const FName Result = UE::EntityNameHelpers::MakeValidEntityName(FName(Input));
+							const FString Name = Result.ToString();
+							// None would pass IsValidEntityName ("None" is a legal identifier), so check for it separately.
+							TestFalse(*FString::Printf(TEXT("'%s' doesn't become None"), Input), Result.IsNone());
+							TestTrue(*FString::Printf(TEXT("'%s' -> '%s' is accepted"), Input, *Name), UE::EntityNameHelpers::IsValidEntityName(Name));
+						}
+					});
+			});
+
+		Describe("Verse.EnforceIdentifierNames", [this]()
+			{
+				It("Restores the previous permissive naming when turned off", [this]()
+					{
+						IConsoleVariable* EnforceVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceIdentifierNames"));
+						if (!TestNotNull(TEXT("The console variable exists"), EnforceVar))
+						{
+							return;
+						}
+						const bool bWasEnforced = EnforceVar->GetBool();
+						EnforceVar->Set(false, ECVF_SetByConsole);
+						ON_SCOPE_EXIT { EnforceVar->Set(bWasEnforced, ECVF_SetByConsole); };
+
+						TestFalse(TEXT("Enforcement reports off"), UE::Core::ShouldEnforceVerseIdentifierNames());
+						TestTrue(TEXT("An illegal entity name is accepted"), UE::EntityNameHelpers::IsValidEntityName(TEXT("My Entity")));
+						TestEqual(TEXT("A generated name is left as is"),
+							UE::EntityNameHelpers::MakeValidEntityName(FName(TEXT("My Tree"))), FName(TEXT("My Tree")));
+
+						// The core check itself is never switched off; only the rules built on it are.
+						TestFalse(TEXT("IsValidVerseIdentifier still rejects illegal names"), UE::Core::IsValidVerseIdentifier(TEXT("My Entity")));
+					});
+			});
+
+		Describe("CreateEmptyPrefab", [this]()
+			{
+				It("Refuses a name that is not a legal Verse identifier, with a reason", [this]()
+					{
+						// Prefabs are Verse classes, so every way of creating one (scripts, tools, importers) gets the rule.
+						const FString PrefabName = TEXT("Bad Prefab-Name");
+						AddExpectedMessage(TEXT("Can't create prefab"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+						FText Error;
+						UEntityPrefab* Prefab = UE::SceneGraphUtil::CreateEmptyPrefab(PrefabName, FString(TEXT("/Temp/EntityNameTests/")) / PrefabName, &Error);
+						TestNull(TEXT("No prefab is created"), Prefab);
+						TestFalse(TEXT("A reason is given"), Error.IsEmpty());
 					});
 			});
 

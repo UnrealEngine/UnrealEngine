@@ -601,6 +601,20 @@ namespace UE::SceneGraphScripting
 		return PackageName;
 	}
 
+	void RaisePrefabCreationError(const FString& AssetName, const FString& PackageName, const FText& Reason)
+	{
+		if (!Reason.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Can't create prefab '%s': %s"), *AssetName, *Reason.ToString()));
+		}
+		else
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Failed to create a prefab at '%s'."), *PackageName));
+		}
+	}
+
 	FSceneGraphPackingPackage DescribePackingPackage(IAssetRegistry& Registry, FName PackageName)
 	{
 		FSceneGraphPackingPackage Result;

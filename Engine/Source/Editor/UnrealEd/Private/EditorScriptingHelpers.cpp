@@ -5,6 +5,8 @@
 #include "Algo/Count.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "Containers/VersePathFwd.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Editor.h"
@@ -275,6 +277,38 @@ bool EditorScriptingHelpers::IsAValidPathForCreateNewAsset(const FString& Object
 		return false;
 	}
 
+	return true;
+}
+
+bool EditorScriptingHelpers::IsAllowedNewAssetName(const FString& ObjectPath, FString& OutFailureReason, FStringView CurrentAssetName)
+{
+	// The same project-specific naming rules the Content Browser applies when an asset is created or renamed (e.g. UEFN
+	// requires asset names to be legal Verse identifiers), so scripts can't choose names the editor UI would refuse.
+	// Behind Verse.EnforceIdentifierNames so it can be turned off along with the rest of the Verse naming rules.
+	if (!UE::Core::ShouldEnforceVerseIdentifierNames())
+	{
+		return true;
+	}
+
+	// A path can give the package and the object different names ("/Game/1Bad.Good"). Assets are renamed and copied under
+	// the object name, but a level is saved under the package name, so both are checked.
+	const FString ObjectName = FPackageName::ObjectPathToPathWithinPackage(ObjectPath);
+	const FString PackageShortName = FPackageName::GetShortName(FPackageName::ObjectPathToPackageName(ObjectPath));
+	for (const FString& Name : { ObjectName, PackageShortName })
+	{
+		// Keeping the current name (moving an asset) isn't choosing a name, so it isn't held to rules it predates.
+		if (!CurrentAssetName.IsEmpty() && CurrentAssetName.Equals(Name, ESearchCase::CaseSensitive))
+		{
+			continue;
+		}
+
+		FText FailureReason;
+		if (!FAssetToolsModule::GetModule().Get().IsNameAllowed(Name, &FailureReason))
+		{
+			OutFailureReason = FailureReason.ToString();
+			return false;
+		}
+	}
 	return true;
 }
 

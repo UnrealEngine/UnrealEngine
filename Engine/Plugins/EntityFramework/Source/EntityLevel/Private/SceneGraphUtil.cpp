@@ -7,6 +7,7 @@
 #include "Algo/AllOf.h"
 #include "Containers/Set.h"
 #include "Entity.h"
+#include "EntityNameHelpers.h"
 #include "EntityProxyActor.h"
 #include "EntityPrefab.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -761,9 +762,28 @@ bool UE::SceneGraphUtil::PrefabIsReferencedBy(TNotNull<const UClass*> SearchFor,
 #endif
 }
 
-UEntityPrefab* UE::SceneGraphUtil::CreatePrefabOfType(const TSubclassOf<verse::entity> PrefabBaseType, FStringView ClassName, const FString& PackagePath)
+UEntityPrefab* UE::SceneGraphUtil::CreatePrefabOfType(const TSubclassOf<verse::entity> PrefabBaseType, FStringView ClassName, const FString& PackagePath, FText* OutErrorMessage)
 {
 #if WITH_EDITOR
+	if (OutErrorMessage)
+	{
+		*OutErrorMessage = FText::GetEmpty();
+	}
+
+	// A prefab is an entity class, so its name follows the entity naming rules. Checked here, rather than only in the
+	// Create New Prefab dialog, so that scripts, tools and importers that create prefabs get the same rule.
+	// The name is part of PackagePath too, so an illegal name can't be cleaned up here; the caller has to choose another.
+	FText NameError;
+	if (!UE::EntityNameHelpers::IsValidEntityName(ClassName, &NameError))
+	{
+		UE_LOGF(LogEntityLevel, Warning, "Can't create prefab '%ls': %ls", *FString(ClassName), *NameError.ToString());
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = MoveTemp(NameError);
+		}
+		return nullptr;
+	}
+
 	const TArray<FString> OtherPrefabObjects = UEntityPrefab::FindOtherPrefabObjectsInPackage(FName(*PackagePath), FName(ClassName));
 	if (!OtherPrefabObjects.IsEmpty())
 	{
@@ -771,6 +791,10 @@ UEntityPrefab* UE::SceneGraphUtil::CreatePrefabOfType(const TSubclassOf<verse::e
 			LOCTEXT("PrefabPackageOccupied", "Cannot create prefab '{0}' in package '{1}': it already contains prefab object '{2}'. If that object belongs to a prefab deleted or renamed in this session, restart the editor; otherwise choose a different name."),
 			FText::FromStringView(ClassName), FText::AsCultureInvariant(PackagePath), FText::AsCultureInvariant(OtherPrefabObjects[0]));
 		UE_LOGF(LogSceneGraph, Error, "%ls", *Message.ToString());
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = Message;
+		}
 		return nullptr;
 	}
 
@@ -795,9 +819,9 @@ UEntityPrefab* UE::SceneGraphUtil::CreatePrefabOfType(const TSubclassOf<verse::e
 #endif // WITH_EDITOR
 }
 
-UEntityPrefab* UE::SceneGraphUtil::CreateEmptyPrefab(FStringView ClassName, const FString& PackagePath)
+UEntityPrefab* UE::SceneGraphUtil::CreateEmptyPrefab(FStringView ClassName, const FString& PackagePath, FText* OutErrorMessage)
 {
-	return CreatePrefabOfType(verse::entity::StaticClass(), ClassName, PackagePath);
+	return CreatePrefabOfType(verse::entity::StaticClass(), ClassName, PackagePath, OutErrorMessage);
 }
 
 bool UE::SceneGraphUtil::CanRenameEntity(TNotNull<const verse::entity*> Entity)
@@ -819,8 +843,32 @@ bool UE::SceneGraphUtil::CanRenameEntity(TNotNull<const verse::entity*> Entity)
 	return Archetype->HasAnyFlags(RF_ClassDefaultObject);
 }
 
-bool UE::SceneGraphUtil::RenameEntity(TNotNull<verse::entity*> Entity, const FString& NewName)
+bool UE::SceneGraphUtil::RenameEntity(TNotNull<verse::entity*> Entity, const FString& NewName, FText* OutErrorMessage)
 {
+	if (OutErrorMessage)
+	{
+		*OutErrorMessage = FText::GetEmpty();
+	}
+
+	// Callers append the entity's uniquifying suffix, which would let e.g. a lone "_" through as "__<id>", so check the
+	// part before it: the name that was chosen.
+	FStringView ChosenName = NewName;
+	UE::EntityNameHelpers::FUniversallyUniqueObjectNameResult SuffixResult;
+	if (UE::EntityNameHelpers::IsUniversallyUniqueObjectName(Entity->GetFName(), &SuffixResult))
+	{
+		const FString CurrentName = Entity->GetName();
+		const FStringView Suffix = FStringView(CurrentName).RightChop(SuffixResult.SuffixIndex);
+		if (ChosenName.EndsWith(Suffix, ESearchCase::CaseSensitive))
+		{
+			ChosenName.LeftChopInline(Suffix.Len());
+		}
+	}
+
+	if (!UE::EntityNameHelpers::IsValidEntityName(ChosenName, OutErrorMessage))
+	{
+		return false;
+	}
+
 	if (Entity->Rename(*NewName, nullptr, REN_Test | REN_DontCreateRedirectors))
 	{
 		UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(Entity);
