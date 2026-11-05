@@ -751,11 +751,6 @@ FRHITextureInitializer FWebGPUDynamicRHI::RHICreateTextureInitializer(FRHIComman
 	}
 #endif
 	GWebGPUExecutor.Enqueue([Raw, Keep = Texture]() { CreateTextureObject(Raw); });
-	if (FCString::Strstr(CreateDesc.DebugName ? CreateDesc.DebugName : TEXT(""), TEXT("Grid")))
-	{
-		UE_LOGF(LogWebGPU, Display, "texture %ls: %ls %dx%d, %d mips, init action %d, bulk %d bytes", CreateDesc.DebugName, GPixelFormats[CreateDesc.Format].Name,
-			CreateDesc.Extent.X, CreateDesc.Extent.Y, int32(CreateDesc.NumMips), int32(CreateDesc.InitAction), CreateDesc.BulkData ? int32(CreateDesc.BulkData->GetResourceBulkDataSize()) : -1);
-	}
 
 	auto UploadAll = [](TRefCountPtr<FWebGPUTexture> Target, TArray<uint8>&& Data)
 	{
@@ -831,10 +826,6 @@ FTextureRHIRef FWebGPUDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 S
 {
 	const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(DebugName, SizeX, SizeY, (EPixelFormat)Format)
 		.SetFlags(Flags).SetNumMips(NumMips).SetInitialState(InResourceState);
-	if (FCString::Strstr(DebugName ? DebugName : TEXT(""), TEXT("Grid")))
-	{
-		UE_LOGF(LogWebGPU, Display, "async texture %ls: %ls %ux%u, %u mips, %u initial", DebugName, GPixelFormats[Format].Name, SizeX, SizeY, NumMips, NumInitialMips);
-	}
 	TRefCountPtr<FWebGPUTexture> Texture = new FWebGPUTexture(Desc);
 	FWebGPUTexture* Raw = Texture.GetReference();
 	Texture->StatsSize = WebGPUTextureSize(Desc);
