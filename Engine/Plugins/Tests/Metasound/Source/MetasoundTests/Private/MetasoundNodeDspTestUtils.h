@@ -319,6 +319,30 @@ namespace MetasoundNodeTestsPrivate
 				Case.PinnedInputs.Add({ TEXT("Seed"), Metasound::FLiteral{ PerlinNoiseTestSeed } });
 			}
 
+			// MIDI To Frequency shipped an int32 and a float registration under UE, Variant <Type>, collapsing onto one Type variant.
+			// Fuzzed notes are almost always outside 0 to 127 and clamp to an end, so the pinned rows cover the in-range math too.
+			// The int32 rows catch the old registration truncating its frequency to whole hertz (MIDI 61 is 277.18 Hz).
+			struct FMIDIToFreqRow { const TCHAR* Description; const TCHAR* DataTypeName; TOptional<Metasound::FLiteral> MidiNote; };
+			const FMIDIToFreqRow MIDIToFreqRows[] =
+			{
+				{ TEXT("MIDIToFreqInt32"),        TEXT("Int32"), {} },
+				{ TEXT("MIDIToFreqInt32InRange"), TEXT("Int32"), Metasound::FLiteral{ 61 } },
+				{ TEXT("MIDIToFreqFloat"),        TEXT("Float"), {} },
+				{ TEXT("MIDIToFreqFloatInRange"), TEXT("Float"), Metasound::FLiteral{ 60.5f } },
+			};
+
+			for (const FMIDIToFreqRow& Row : MIDIToFreqRows)
+			{
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+				Case.Description = Row.Description;
+				Case.OldNode = AtVersion({ "UE", "MIDI To Frequency", Row.DataTypeName }, 1, 0);
+				Case.NewNode = WithVariant(AtHighestVersion({ "UE", "MIDI To Frequency", "" }), "Type", Row.DataTypeName);
+				if (Row.MidiNote.IsSet())
+				{
+					Case.PinnedInputs.Add({ TEXT("MIDI In"), *Row.MidiNote });
+				}
+			}
+
 			// Trigger Accumulate shipped the same way, "Trigger Accumulate (N)" v1 from one input up, onto the configurable node's
 			// Inputs sub-interface. Auto Reset and Out keep their names, so only the indexed inputs are remapped.
 			constexpr int32 MinTriggerAccumulateInputs = 1;

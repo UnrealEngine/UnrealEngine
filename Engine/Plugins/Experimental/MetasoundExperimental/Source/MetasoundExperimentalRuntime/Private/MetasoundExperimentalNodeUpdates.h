@@ -62,6 +62,11 @@ namespace Metasound::Experimental
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
 	}
 
+	namespace ConfigurableMIDIToFreqNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
 	namespace ConfigurableMinNode
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
