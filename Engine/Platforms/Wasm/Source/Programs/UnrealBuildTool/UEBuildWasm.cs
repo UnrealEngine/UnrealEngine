@@ -232,6 +232,8 @@ namespace UnrealBuildTool
 			// UE_TRACE_ENABLED follows bEnableTrace (ResetTarget). A page cannot listen, so no trace control channel; LLM goes off
 			// in WasmPlatform.h (PLATFORM_SUPPORTS_LLM 0)
 			CompileEnvironment.Definitions.Add("UE_TRACE_ALLOW_TCP_CONTROL=0");
+			// No VFS mapping in the trace session event: it names the local workspace root, which would ship in the .wasm
+			CompileEnvironment.Definitions.Add("UE_TRACEAUX_VFS_PATHS=0");
 			CompileEnvironment.Definitions.Add("WASM_SSE_EMULATION=" + (Target.WasmPlatform.bSseEmulation && Target.WasmPlatform.bSimd128 ? "1" : "0"));
 			CompileEnvironment.Definitions.Add("WITH_CHAOS_VISUAL_DEBUGGER=0");
 			// A bare token (C++ stringifies it): string defines do not survive response-file quoting reliably

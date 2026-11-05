@@ -36,6 +36,11 @@
 	#define UE_TRACEAUX_FULL UE_TRACE_ENABLED
 #endif
 
+// The session event's VFS mapping holds the local workspace root; a platform can leave it out
+#if !defined(UE_TRACEAUX_VFS_PATHS)
+	#define UE_TRACEAUX_VFS_PATHS UE_TRACEAUX_FULL
+#endif
+
 #if !defined(UE_TRACE_SERVER_LAUNCH_ENABLED)
 	#define UE_TRACE_SERVER_LAUNCH_ENABLED (PLATFORM_DESKTOP && !UE_BUILD_SHIPPING && !IS_PROGRAM)
 #endif
@@ -2310,7 +2315,11 @@ static void OutputDiagnostics(const TCHAR* CommandLine)
 #if UE_TRACEAUX_FULL
 	const uint32 CommandLineLen = FCString::Strlen(CommandLine);
 
+#if UE_TRACEAUX_VFS_PATHS
 	const char* VFSPaths = BuildSettings::GetVfsPaths();
+#else
+	const char* VFSPaths = "";
+#endif
 	const uint32 VFSPathsLen = FCStringAnsi::Strlen(VFSPaths);
 #endif
 
