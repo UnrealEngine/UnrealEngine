@@ -2,11 +2,14 @@
 
 #include "uLang/Toolchain/CommandLine.h"
 
+#include <atomic>
+
 namespace uLang
 {
 namespace CommandLine_Impl
 {
-    static bool bInited = false;
+    // Set once by Init() after the command line is fully parsed; read by any thread.
+    static std::atomic<bool> bInited{false};
 
     static SCommandLine& GetCommandLine();
     static void ParseCommandLine(int ArgC, char* ArgV[], CUTF8String& OutFullCmdLine, TArray<CUTF8String>& OutTokens, TArray<CUTF8String>& OutSwitches);
@@ -15,8 +18,6 @@ namespace CommandLine_Impl
 static SCommandLine& CommandLine_Impl::GetCommandLine()
 {
     static SCommandLine CommandLine;
-    bInited = true;
-
     return CommandLine;
 }
 
@@ -48,31 +49,29 @@ static void CommandLine_Impl::ParseCommandLine(int ArgC, char* ArgV[], CUTF8Stri
 
 void CommandLine::Init(int ArgC, char* ArgV[])
 {
-    ULANG_ENSUREF(!CommandLine_Impl::bInited, "CommandLine has already been initialized.");
+    ULANG_ENSUREF(!CommandLine_Impl::bInited.load(std::memory_order_relaxed), "CommandLine has already been initialized.");
 
     SCommandLine& CmdLine = CommandLine_Impl::GetCommandLine();
     CommandLine_Impl::ParseCommandLine(ArgC, ArgV, CmdLine._Unparsed, CmdLine._Tokens, CmdLine._Switches);
+    // Release: a thread that sees bInited also sees the parsed command line.
+    CommandLine_Impl::bInited.store(true, std::memory_order_release);
 }
 
 void CommandLine::Init(const SCommandLine& Rhs)
 {
-    ULANG_ENSUREF(!CommandLine_Impl::bInited, "CommandLine has already been initialized.");
+    ULANG_ENSUREF(!CommandLine_Impl::bInited.load(std::memory_order_relaxed), "CommandLine has already been initialized.");
     CommandLine_Impl::GetCommandLine() = Rhs;
+    CommandLine_Impl::bInited.store(true, std::memory_order_release);
 }
 
 bool CommandLine::IsSet()
 {
-    return CommandLine_Impl::bInited;
+    return CommandLine_Impl::bInited.load(std::memory_order_acquire);
 }
 
 const SCommandLine& CommandLine::Get()
 {
-    bool bIsSet = IsSet();
-    ULANG_ENSUREF(bIsSet, "CommandLine has not been initialized.");
-
-    SCommandLine& CommandLine = CommandLine_Impl::GetCommandLine();
-    CommandLine_Impl::bInited = bIsSet;
-
-    return CommandLine;
+    ULANG_ENSUREF(IsSet(), "CommandLine has not been initialized.");
+    return CommandLine_Impl::GetCommandLine();
 }
 } // namespace uLang
