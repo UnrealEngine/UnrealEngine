@@ -1091,6 +1091,18 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 	}
 	
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::ValidateBPCookDependenciesImpl);
+	// Native types commonly share a package. Reuse only package resolution within this
+	// synchronous validation; type lookup and current hash comparison remain per dependency.
+	TMap<FName, UPackage*, TInlineSetAllocator<32>> NativePackages;
+	auto FindNativePackage = [&NativePackages](FName PackageName) -> UPackage*
+	{
+		UPackage*& Package = NativePackages.FindOrAdd(PackageName);
+		if (!Package)
+		{
+			Package = FindObjectFast<UPackage>(nullptr, PackageName);
+		}
+		return Package;
+	};
 	// confirm dependencies do/do not match the artifact - must correspond to 
 	// GenerateBlueprintDependencies (hashpackage<->hashpackagefile, hashnative class, hashnative struct)
 	for(const FBlueprintDependency& BPDep : Dependencies.BlueprintDependencies)
@@ -1108,7 +1120,7 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 			}
 			case EBPDependencyType::Struct:
 			{
-				const UPackage* Package = FindObjectFast<UPackage>(nullptr, BPDep.PackageName);
+				const UPackage* Package = FindNativePackage(BPDep.PackageName);
 				if(!Package)
 				{
 					Context.LogInvalidated(
@@ -1132,7 +1144,7 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 			}
 			case EBPDependencyType::Class:
 			{
-				const UPackage* Package = FindObjectFast<UPackage>(nullptr, BPDep.PackageName);
+				const UPackage* Package = FindNativePackage(BPDep.PackageName);
 				if(!Package)
 				{
 					Context.LogInvalidated(
@@ -1156,7 +1168,7 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 			}
 			case EBPDependencyType::Enum:
 			{
-				const UPackage* Package = FindObjectFast<UPackage>(nullptr, BPDep.PackageName);
+				const UPackage* Package = FindNativePackage(BPDep.PackageName);
 				if(!Package)
 				{
 					Context.LogInvalidated(
