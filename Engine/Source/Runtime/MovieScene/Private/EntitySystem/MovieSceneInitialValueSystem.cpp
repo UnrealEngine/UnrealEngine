@@ -78,7 +78,7 @@ struct FInitialValueMutation : IMovieSceneEntityMutation
 		InOutEntityComponentTypes->Set(BuiltInComponents->Tags.HasAssignedInitialValue);
 	}
 
-	virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const
+	virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const override
 	{
 		FComponentTypeID InitialValueType = FComponentMask::BitwiseAND(AllocationType, AnyInitialValue, EBitwiseOperatorFlags::MinSize).First();
 
@@ -92,7 +92,7 @@ struct FInitialValueMutation : IMovieSceneEntityMutation
 		}
 	}
 
-	virtual void InitializeUnmodifiedAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const
+	virtual void InitializeUnmodifiedAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const override
 	{
 		if (Allocation->HasComponent(FBuiltInComponentTypes::Get()->Tags.NeedsInitialValueRecache))
 		{

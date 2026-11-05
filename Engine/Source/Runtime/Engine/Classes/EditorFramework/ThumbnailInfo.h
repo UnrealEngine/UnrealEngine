@@ -16,7 +16,7 @@ class UThumbnailInfo : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual bool IsEditorOnly() const { return true; }
+	virtual bool IsEditorOnly() const override { return true; }
 };
 
 

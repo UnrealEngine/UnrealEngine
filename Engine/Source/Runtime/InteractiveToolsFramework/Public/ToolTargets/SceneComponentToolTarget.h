@@ -23,10 +23,10 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool IsValid() const override;
 
 	// ISceneComponentBackedTarget implementation
-	INTERACTIVETOOLSFRAMEWORK_API virtual USceneComponent* GetOwnerSceneComponent() const;
-	INTERACTIVETOOLSFRAMEWORK_API virtual AActor* GetOwnerActor() const;
-	INTERACTIVETOOLSFRAMEWORK_API virtual void SetOwnerVisibility(bool bVisible) const;
-	INTERACTIVETOOLSFRAMEWORK_API virtual FTransform GetWorldTransform() const;
+	INTERACTIVETOOLSFRAMEWORK_API virtual USceneComponent* GetOwnerSceneComponent() const override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual AActor* GetOwnerActor() const override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetOwnerVisibility(bool bVisible) const override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual FTransform GetWorldTransform() const override;
 
 	// UObject
 	INTERACTIVETOOLSFRAMEWORK_API void BeginDestroy() override;

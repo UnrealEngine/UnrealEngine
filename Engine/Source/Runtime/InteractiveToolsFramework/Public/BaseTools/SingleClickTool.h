@@ -59,12 +59,12 @@ public:
 	/**
 	 * Test if the Target is hit at this 2D position / 3D ray
 	 */
-	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos);
+	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
 
 	/**
 	 * Click the Target at this 2D position / 3D ray. Default behavior is to print debug string.
 	 */
-	INTERACTIVETOOLSFRAMEWORK_API virtual void OnClicked(const FInputDeviceRay& ClickPos);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 };
 

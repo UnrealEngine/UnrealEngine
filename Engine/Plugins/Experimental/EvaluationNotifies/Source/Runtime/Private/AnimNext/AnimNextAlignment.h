@@ -48,5 +48,5 @@ struct FEvaluationNotify_AlignToGroundInstance : public FEvaluationNotify_Alignm
 {
 	GENERATED_BODY()
 	virtual void End(UE::UAF::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData) override;
-	virtual bool GetTargetTransform(UE::UAF::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, FTransform& TargetTranform);
+	virtual bool GetTargetTransform(UE::UAF::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, FTransform& TargetTranform) override;
 };

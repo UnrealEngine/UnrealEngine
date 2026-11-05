@@ -29,7 +29,7 @@ struct FRigVMFunction_StringConcat : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The first / left string to concatenate
 	UPROPERTY(meta=(Input, Aggregate))
@@ -60,7 +60,7 @@ struct FRigVMFunction_StringTruncate : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to chop
 	UPROPERTY(meta=(Input))
@@ -97,7 +97,7 @@ struct FRigVMFunction_StringReplace : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to search within
 	UPROPERTY(meta = (Input))
@@ -131,7 +131,7 @@ struct FRigVMFunction_StringEndsWith : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to search within
 	UPROPERTY(meta = (Input))
@@ -161,7 +161,7 @@ struct FRigVMFunction_StringStartsWith : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to search within
 	UPROPERTY(meta = (Input))
@@ -191,7 +191,7 @@ struct FRigVMFunction_StringContains : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to search within
 	UPROPERTY(meta = (Input))
@@ -221,7 +221,7 @@ struct FRigVMFunction_StringLength : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to retrieve the length for
 	UPROPERTY(meta = (Input))
@@ -246,7 +246,7 @@ struct FRigVMFunction_StringTrimWhitespace : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to trim
 	UPROPERTY(meta = (Input))
@@ -271,7 +271,7 @@ struct FRigVMFunction_StringToUppercase : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to convert to uppercase
 	UPROPERTY(meta = (Input))
@@ -296,7 +296,7 @@ struct FRigVMFunction_StringToLowercase : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to convert to lowercase
 	UPROPERTY(meta = (Input))
@@ -321,7 +321,7 @@ struct FRigVMFunction_StringReverse : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to reverse
 	UPROPERTY(meta = (Input))
@@ -347,7 +347,7 @@ struct FRigVMFunction_StringLeft : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to retrieve the left most characters of
 	UPROPERTY(meta = (Input))
@@ -377,7 +377,7 @@ struct FRigVMFunction_StringRight : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to retrieve the right most characters of
 	UPROPERTY(meta = (Input))
@@ -408,7 +408,7 @@ struct FRigVMFunction_StringMiddle : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to retrieve a section of
 	UPROPERTY(meta = (Input))
@@ -443,7 +443,7 @@ struct FRigVMFunction_StringFind : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to search within
 	UPROPERTY(meta = (Input))
@@ -476,7 +476,7 @@ struct FRigVMFunction_StringSplit : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to split up
 	UPROPERTY(meta = (Input))
@@ -505,7 +505,7 @@ struct FRigVMFunction_StringJoin : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// An array of input strings to join
 	UPROPERTY(meta = (Input))
@@ -536,7 +536,7 @@ struct FRigVMFunction_StringPadInteger : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input number to convert to a string (for example 4)
 	UPROPERTY(meta = (Input))
@@ -567,7 +567,7 @@ struct FRigVMFunction_StringToInteger : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 	// The input string to convert to integer
 	UPROPERTY(meta = (Input))

@@ -32,7 +32,7 @@ protected:
 
 public:
 	//~ UFixedFrameRateCustomTimeStep interface
-	virtual FFrameRate GetFixedFrameRate() const PURE_VIRTUAL(UGenlockedCustomTimeStep::GetFixedFrameRate, return FFrameRate(24,1););
+	virtual FFrameRate GetFixedFrameRate() const override PURE_VIRTUAL(UGenlockedCustomTimeStep::GetFixedFrameRate, return FFrameRate(24,1););
 
 	/** Get the sync rate (not always the same as the fixed frame rate) */
 	virtual FFrameRate GetSyncRate() const { return GetFixedFrameRate(); };

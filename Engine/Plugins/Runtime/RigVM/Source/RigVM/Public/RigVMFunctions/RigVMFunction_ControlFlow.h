@@ -29,7 +29,7 @@ struct FRigVMFunction_ControlFlowBranch : public FRigVMFunction_ControlFlowBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 #if WITH_EDITORONLY_DATA
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override
@@ -83,7 +83,7 @@ struct FRigVMFunction_ControlFlowRunOnce : public FRigVMFunction_ControlFlowBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 #if WITH_EDITORONLY_DATA
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override
@@ -134,7 +134,7 @@ struct FRigVMFunction_ControlFlowTimer : public FRigVMFunction_ControlFlowBase
 	}
 
 	RIGVM_METHOD()
-	RIGVM_API virtual void Execute();
+	RIGVM_API virtual void Execute() override;
 
 #if WITH_EDITORONLY_DATA
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override

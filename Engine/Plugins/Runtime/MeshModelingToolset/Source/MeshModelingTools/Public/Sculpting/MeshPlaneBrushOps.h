@@ -45,7 +45,7 @@ public:
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
 	virtual float GetDepth() override { return Depth; }
-	virtual EPlaneBrushSideMode GetWhichSide() { return WhichSide; }
+	virtual EPlaneBrushSideMode GetWhichSide() override { return WhichSide; }
 };
 
 
@@ -74,7 +74,7 @@ public:
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
 	virtual float GetDepth() override { return Depth; }
-	virtual EPlaneBrushSideMode GetWhichSide() { return WhichSide; }
+	virtual EPlaneBrushSideMode GetWhichSide() override { return WhichSide; }
 };
 
 
@@ -98,7 +98,7 @@ public:
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual EPlaneBrushSideMode GetWhichSide() { return WhichSide; }
+	virtual EPlaneBrushSideMode GetWhichSide() override { return WhichSide; }
 };
 
 
@@ -111,7 +111,7 @@ public:
 
 	FFrame3d StrokePlane;
 	
-	virtual EReferencePlaneType GetReferencePlaneType() const
+	virtual EReferencePlaneType GetReferencePlaneType() const override
 	{
 		// FPlaneBrushOp doesn't have one type of reference plane it expects. Instead, it can
 		//  be used as multiple different brushes depending on what reference plane it gets 

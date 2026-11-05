@@ -245,7 +245,7 @@ class UNiagaraDataChannelHandler_MapBase : public UNiagaraDataChannelHandler
 
 	[[nodiscard]] virtual FNiagaraDataChannelDataPtr FindData(FNDCAccessContextInst& AccessContext, ENiagaraResourceAccess AccessType)override;
 
-	[[nodiscard]] UWorld* GetWorld()const { return OwningWorld->GetWorld(); }
+	[[nodiscard]] UWorld* GetWorld()const override { return OwningWorld->GetWorld(); }
 
 	[[nodiscard]] UObject* GetSystemToSpawn(FNDCAccessContextInst& AccessContext)const;
 protected:

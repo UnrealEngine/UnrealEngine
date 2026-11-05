@@ -45,16 +45,16 @@ namespace UE::GizmoRenderingUtil
 			View = &SceneView;
 		}
 
-		virtual const FIntRect& GetUnscaledViewRect() const { return View->UnscaledViewRect; }
-		virtual FVector4 WorldToScreen(const FVector& VectorIn) const { return View->WorldToScreen(VectorIn); }
-		virtual FVector GetViewLocation() const { return View->ViewLocation; }
-		virtual FVector GetViewDirection() const { return View->GetViewDirection(); }
-		virtual FVector GetViewRight() const { return View->GetViewRight(); }
-		virtual FVector GetViewUp() const { return View->GetViewUp(); }
-		virtual const FMatrix& GetProjectionMatrix() const { return View->ViewMatrices.GetViewToClip(); }
-		virtual const FMatrix& GetViewMatrix() const { return View->ViewMatrices.GetWorldToView(); }
-		virtual bool IsPerspectiveProjection() const { return View->IsPerspectiveProjection(); }
-		virtual double GetDPIScale() const { return 1.0; }
+		virtual const FIntRect& GetUnscaledViewRect() const override { return View->UnscaledViewRect; }
+		virtual FVector4 WorldToScreen(const FVector& VectorIn) const override { return View->WorldToScreen(VectorIn); }
+		virtual FVector GetViewLocation() const override { return View->ViewLocation; }
+		virtual FVector GetViewDirection() const override { return View->GetViewDirection(); }
+		virtual FVector GetViewRight() const override { return View->GetViewRight(); }
+		virtual FVector GetViewUp() const override { return View->GetViewUp(); }
+		virtual const FMatrix& GetProjectionMatrix() const override { return View->ViewMatrices.GetViewToClip(); }
+		virtual const FMatrix& GetViewMatrix() const override { return View->ViewMatrices.GetWorldToView(); }
+		virtual bool IsPerspectiveProjection() const override { return View->IsPerspectiveProjection(); }
+		virtual double GetDPIScale() const override { return 1.0; }
 
 	private:
 		const FSceneView* View;

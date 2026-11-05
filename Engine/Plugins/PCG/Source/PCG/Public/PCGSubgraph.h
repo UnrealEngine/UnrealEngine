@@ -62,7 +62,7 @@ public:
 	virtual bool HasFlippedTitleLines() const override { return true; }
 	// The graph may contain nodes that have side effects, don't assume we can cull even when unwired.
 	// TODO: For static SGs we could probably compute this value based on the subgraph nodes.
-	virtual bool CanCullTaskIfUnwired() const { return false; }
+	virtual bool CanCullTaskIfUnwired() const override { return false; }
 
 protected:
 #if WITH_EDITOR
@@ -86,7 +86,7 @@ protected:
 
 protected:
 	// Overrides
-	UE_API virtual void FixingOverridableParamPropertyClass(FPCGSettingsOverridableParam& Param) const;
+	UE_API virtual void FixingOverridableParamPropertyClass(FPCGSettingsOverridableParam& Param) const override;
 #if WITH_EDITOR
 	UE_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const override;
 #endif // WITH_EDITOR
@@ -135,7 +135,7 @@ protected:
 public:
 	UE_API virtual UPCGGraphInterface* GetSubgraphInterface() const override;
 	UE_API virtual bool IsDynamicGraph() const override;
-	virtual UPCGGraphInterface* GetOriginalSubgraphInterface() const { return SubgraphInstance; }
+	virtual UPCGGraphInterface* GetOriginalSubgraphInterface() const override { return SubgraphInstance; }
 	virtual UPCGGraphInterface* GetSubgraphOverride() const override { return SubgraphOverride; }
 
 	/** Used to filter the subgraph list based on the graph configuration. */
@@ -199,7 +199,7 @@ struct FPCGSubgraphContext : public FPCGContext
 
 protected:
 	virtual FStructView GetExternalStructContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) override;
-	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector);
+	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 };
 
 class FPCGSubgraphElement : public IPCGElement
@@ -214,7 +214,7 @@ protected:
 	void PrepareSubgraphData(const UPCGBaseSubgraphSettings* Settings, FPCGSubgraphContext* Context, const FPCGDataCollection& InputData, FPCGDataCollection& OutputData) const;
 	void PrepareSubgraphUserParameters(const UPCGBaseSubgraphSettings* Settings, FPCGSubgraphContext* Context, FPCGDataCollection& OutputData) const;
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
-	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
 
 // Implementation note: this node forwards data, but does not keep that data alive. This is the responsibility of the corresponding FPCGSubgraphContext
@@ -233,7 +233,7 @@ protected:
 	PCG_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool IsPassthrough(const UPCGSettings* InSettings) const override { return true; }
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
-	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 
 	FPCGDataCollection Input;
 };

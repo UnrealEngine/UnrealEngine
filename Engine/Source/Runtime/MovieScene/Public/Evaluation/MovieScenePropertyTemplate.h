@@ -173,7 +173,7 @@ struct TPropertyActuator : TMovieSceneBlendingActuator<PropertyType>
 		, PropertyData(InPropertyData)
 	{}
 
-	virtual PropertyType RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const
+	virtual PropertyType RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const override
 	{
 		return PropertyData.PropertyBindings->GetCurrentValue<PropertyType>(*InObject);
 	}

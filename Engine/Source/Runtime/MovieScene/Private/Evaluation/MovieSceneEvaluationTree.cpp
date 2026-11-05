@@ -209,7 +209,7 @@ void FMovieSceneEvaluationTree::AddTimeRange(TRange<FFrameNumber> InTimeRange)
 {
 	struct FNullOp : IMovieSceneEvaluationTreeNodeOperator
 	{
-		virtual void operator()(FMovieSceneEvaluationTreeNode& Node) const {}
+		virtual void operator()(FMovieSceneEvaluationTreeNode& Node) const override {}
 	};
 
 	AddTimeRange(InTimeRange, FNullOp(), FMovieSceneEvaluationTreeNodeHandle::Root(), nullptr);

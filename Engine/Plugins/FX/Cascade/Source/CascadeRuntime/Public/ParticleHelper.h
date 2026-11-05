@@ -1353,7 +1353,7 @@ struct FDynamicSpriteEmitterReplayDataBase
 	~FDynamicSpriteEmitterReplayDataBase();
 
 	/** Serialization */
-	virtual void Serialize( FArchive& Ar );
+	virtual void Serialize( FArchive& Ar ) override;
 
 };
 
@@ -1376,7 +1376,7 @@ struct FDynamicSpriteEmitterDataBase : public FDynamicEmitterDataBase
 	 *
 	 *	@return	FMaterialRenderProxy*	The material proxt to render with.
 	 */
-	const FMaterialRenderProxy* GetMaterialRenderProxy() 
+	const FMaterialRenderProxy* GetMaterialRenderProxy() override 
 	{ 
 		return MaterialResource;
 	}
@@ -1488,7 +1488,7 @@ struct FDynamicSpriteEmitterReplayData
 
 
 	/** Serialization */
-	virtual void Serialize( FArchive& Ar )
+	virtual void Serialize( FArchive& Ar ) override
 	{
 		// Call parent implementation
 		FDynamicSpriteEmitterReplayDataBase::Serialize( Ar );
@@ -1611,7 +1611,7 @@ struct FDynamicMeshEmitterReplayData
 
 
 	/** Serialization */
-	virtual void Serialize( FArchive& Ar )
+	virtual void Serialize( FArchive& Ar ) override
 	{
 		// Call parent implementation
 		FDynamicSpriteEmitterReplayDataBase::Serialize( Ar );
@@ -1873,7 +1873,7 @@ struct FDynamicBeam2EmitterReplayData
 
 
 	/** Serialization */
-	virtual void Serialize( FArchive& Ar )
+	virtual void Serialize( FArchive& Ar ) override
 	{
 		// Call parent implementation
 		FDynamicSpriteEmitterReplayDataBase::Serialize( Ar );
@@ -2025,7 +2025,7 @@ struct FDynamicTrailsEmitterReplayData : public FDynamicSpriteEmitterReplayDataB
 	}
 
 	/** Serialization */
-	virtual void Serialize( FArchive& Ar )
+	virtual void Serialize( FArchive& Ar ) override
 	{
 		// Call parent implementation
 		FDynamicSpriteEmitterReplayDataBase::Serialize( Ar );
@@ -2057,7 +2057,7 @@ struct FDynamicRibbonEmitterReplayData : public FDynamicTrailsEmitterReplayData
 	}
 
 	/** Serialization */
-	virtual void Serialize( FArchive& Ar )
+	virtual void Serialize( FArchive& Ar ) override
 	{
 		// Call parent implementation
 		FDynamicTrailsEmitterReplayData::Serialize( Ar );
@@ -2168,17 +2168,17 @@ struct FDynamicRibbonEmitterData : public FDynamicTrailsEmitterData
 	virtual ~FDynamicRibbonEmitterData() = default;
 
 	/** Initialize this emitter's dynamic rendering data, called after source data has been filled in */
-	virtual void Init(bool bInSelected);
+	virtual void Init(bool bInSelected) override;
 
-	virtual void RenderDebug(const FParticleSystemSceneProxy* Proxy, FPrimitiveDrawInterface* PDI, const FSceneView* View, bool bCrosses) const;
+	virtual void RenderDebug(const FParticleSystemSceneProxy* Proxy, FPrimitiveDrawInterface* PDI, const FSceneView* View, bool bCrosses) const override;
 
 	// Data fill functions
-	virtual int32 FillVertexData(struct FAsyncBufferFillData& Data) const;
+	virtual int32 FillVertexData(struct FAsyncBufferFillData& Data) const override;
 		
 	/**
 	 *	Get the source replay data for this emitter
 	 */
-	virtual const FDynamicRibbonEmitterReplayData* GetSourceData() const
+	virtual const FDynamicRibbonEmitterReplayData* GetSourceData() const override
 	{
 		return &Source;
 	}
@@ -2205,12 +2205,12 @@ struct FDynamicAnimTrailEmitterData : public FDynamicTrailsEmitterData
 	virtual ~FDynamicAnimTrailEmitterData() = default;
 
 	/** Initialize this emitter's dynamic rendering data, called after source data has been filled in */
-	virtual void Init(bool bInSelected);
+	virtual void Init(bool bInSelected) override;
 
-	virtual void RenderDebug(const FParticleSystemSceneProxy* Proxy, FPrimitiveDrawInterface* PDI, const FSceneView* View, bool bCrosses) const;
+	virtual void RenderDebug(const FParticleSystemSceneProxy* Proxy, FPrimitiveDrawInterface* PDI, const FSceneView* View, bool bCrosses) const override;
 
 	// Data fill functions
-	virtual int32 FillVertexData(struct FAsyncBufferFillData& Data) const;
+	virtual int32 FillVertexData(struct FAsyncBufferFillData& Data) const override;
 
 	/** 
 	 *	The frame source data for this particle system.  This is everything needed to represent this

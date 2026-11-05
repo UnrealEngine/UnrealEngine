@@ -15,7 +15,7 @@ struct FRigUnit_MultiAnimGetAnimationAsset : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// MultiAnim Asset to search for role on
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))

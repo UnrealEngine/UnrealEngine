@@ -147,7 +147,7 @@ public:
 	void GetPoseRotations(
 		TArrayView<FTransform>& Atoms,
 		const BoneTrackArray& DesiredPairs,
-		FAnimSequenceDecompressionContext& DecompContext);
+		FAnimSequenceDecompressionContext& DecompContext) override;
 
 	/**
 	 * Decompress all requested translation components from an Animation Sequence
@@ -159,7 +159,7 @@ public:
 	void GetPoseTranslations(
 		TArrayView<FTransform>& Atoms,
 		const BoneTrackArray& DesiredPairs,
-		FAnimSequenceDecompressionContext& DecompContext);
+		FAnimSequenceDecompressionContext& DecompContext) override;
 
 	/**
 	 * Decompress all requested Scale components from an Animation Sequence
@@ -171,7 +171,7 @@ public:
 	void GetPoseScales(
 		TArrayView<FTransform>& Atoms,
 		const BoneTrackArray& DesiredPairs,
-		FAnimSequenceDecompressionContext& DecompContext);
+		FAnimSequenceDecompressionContext& DecompContext) override;
 #endif
 
 };

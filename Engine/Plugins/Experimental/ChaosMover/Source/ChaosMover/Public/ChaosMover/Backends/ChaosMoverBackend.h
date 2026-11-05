@@ -42,8 +42,8 @@ public:
 	CHAOSMOVER_API virtual bool ShouldResim() const override;
 	CHAOSMOVER_API virtual float GetEventSchedulingMinDelaySeconds() const override;
 	CHAOSMOVER_API virtual FMoverTime GetScheduledNetworkTime(const FMoverTime& Time) const override;
-	CHAOSMOVER_API virtual double GetCurrentSimTimeMs();
-	CHAOSMOVER_API virtual int32 GetCurrentSimFrame();
+	CHAOSMOVER_API virtual double GetCurrentSimTimeMs() override;
+	CHAOSMOVER_API virtual int32 GetCurrentSimFrame() override;
 	// The tick functions this returns belong to the world's UChaosMoverSubsystem, not to this backend's object: one
 	// ProduceInput anchor and one Finalize tick shared by every ChaosMover object in the world. A dependency added on
 	// them orders against the input production or finalize of all of those objects, not just this one's.

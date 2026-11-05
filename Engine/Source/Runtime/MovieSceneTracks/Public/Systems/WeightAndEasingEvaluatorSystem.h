@@ -124,7 +124,7 @@ public:
 
 private:
 
-	MOVIESCENETRACKS_API virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const;
+	MOVIESCENETRACKS_API virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const override;
 	MOVIESCENETRACKS_API virtual void OnLink() override;
 	MOVIESCENETRACKS_API virtual void OnUnlink() override;
 	MOVIESCENETRACKS_API virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;

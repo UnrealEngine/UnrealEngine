@@ -4933,7 +4933,7 @@ public:
 		return ComponentResolution;
 	}
 
-	virtual void OnRenderCoordsChanged(FRHICommandListBase& RHICmdList)
+	virtual void OnRenderCoordsChanged(FRHICommandListBase& RHICmdList) override
 	{
 	}
 

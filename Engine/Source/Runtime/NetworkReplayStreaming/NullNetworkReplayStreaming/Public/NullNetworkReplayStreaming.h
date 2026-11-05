@@ -155,5 +155,5 @@ private:
 class FNullNetworkReplayStreamingFactory : public INetworkReplayStreamingFactory
 {
 public:
-	virtual TSharedPtr< INetworkReplayStreamer > CreateReplayStreamer();
+	virtual TSharedPtr< INetworkReplayStreamer > CreateReplayStreamer() override;
 };

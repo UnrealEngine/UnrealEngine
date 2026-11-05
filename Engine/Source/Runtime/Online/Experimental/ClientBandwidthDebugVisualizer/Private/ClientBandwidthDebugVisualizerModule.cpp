@@ -10,14 +10,14 @@
 
 class FClientBandwidthDebugVisualizerModule : public IModuleInterface
 {
-	void StartupModule()
+	void StartupModule() override
 	{
 		UClientBandwidthDebugVisualizer::Get().Initialize();
 		bVisualizerInitialized = true;
 		FCoreDelegates::OnPreExit.AddRaw(this, &FClientBandwidthDebugVisualizerModule::ShutdownVisualizer);
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		FCoreDelegates::OnPreExit.RemoveAll(this);
 		ShutdownVisualizer();

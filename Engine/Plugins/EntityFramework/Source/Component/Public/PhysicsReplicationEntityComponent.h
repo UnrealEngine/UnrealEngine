@@ -95,10 +95,10 @@ namespace verse {
 		UE_API void UpdateIsDynamic(bool IsDynamic);
 
 		/** Called right before receiving a bunch */
-		UE_API virtual void PreNetReceive();
+		UE_API virtual void PreNetReceive() override;
 
 		/** Called right after receiving a bunch */
-		UE_API virtual void PostNetReceive();
+		UE_API virtual void PostNetReceive() override;
 
 		/** ReplicatedMovement struct replication event */
 		UE_API void OnRep_VerseReplicatedMovement();

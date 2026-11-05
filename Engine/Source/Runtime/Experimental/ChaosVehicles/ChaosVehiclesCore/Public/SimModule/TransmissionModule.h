@@ -136,7 +136,7 @@ namespace Chaos
 			return FTransmissionOutputData::MakeNew();
 		}
 
-		virtual const FString GetDebugName() const { return TEXT("Transmission"); }
+		virtual const FString GetDebugName() const override { return TEXT("Transmission"); }
 
 		UE_API virtual bool GetDebugString(FString& StringOut) const override;
 

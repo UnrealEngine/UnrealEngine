@@ -88,70 +88,70 @@ class FMidiReceiverList : public IMidiReceiver
 {
 #define _FOR_EACH_MIDI_RECEIVER(func_body) Algo::ForEach(ReceiverList, [&](IMidiReceiver* recvr){ if (Result) func_body });
 public:
-	virtual bool Reset()
+	virtual bool Reset() override
 	{
 		bool Result = true;
 		_FOR_EACH_MIDI_RECEIVER({ Result = recvr->Reset(); });
 		return Result;
 	}
 
-	virtual bool Finalize(int32 LastFileTick)
+	virtual bool Finalize(int32 LastFileTick) override
 	{
 		bool Result = true;
 		_FOR_EACH_MIDI_RECEIVER({ Result =  recvr->Finalize(LastFileTick); });
 		return Result;
 	}
 
-	virtual bool OnNewTrack(int32 NewTrackIndex)
+	virtual bool OnNewTrack(int32 NewTrackIndex) override
 	{
 		bool Result = true;
 		_FOR_EACH_MIDI_RECEIVER({ Result = recvr->OnNewTrack(NewTrackIndex); });
 		return Result;
 	}
 
-	virtual bool OnEndOfTrack(int32 LastTick)
+	virtual bool OnEndOfTrack(int32 LastTick) override
 	{
 		bool Result = true;
 		_FOR_EACH_MIDI_RECEIVER({ Result = recvr->OnEndOfTrack(LastTick); });
 		return Result;
 	}
 
-	virtual bool OnAllTracksRead()
+	virtual bool OnAllTracksRead() override
 	{
 		bool Result = true;
 		_FOR_EACH_MIDI_RECEIVER({ Result = recvr->OnAllTracksRead(); });
 		return Result;
 	}
 
-	virtual bool OnMidiMessage(int32 Tick, uint8 Status, uint8 Data1, uint8 Data2)
+	virtual bool OnMidiMessage(int32 Tick, uint8 Status, uint8 Data1, uint8 Data2) override
 	{
 		bool Result = true;
 		_FOR_EACH_MIDI_RECEIVER({ Result = recvr->OnMidiMessage(Tick, Status, Data1, Data2); });
 		return Result;
 	}
 
-	virtual bool OnText(int32 Tick, const FString& Str, uint8 Type)
+	virtual bool OnText(int32 Tick, const FString& Str, uint8 Type) override
 	{
 		bool Result = true;
 		_FOR_EACH_MIDI_RECEIVER({ Result = recvr->OnText(Tick, Str, Type); });
 		return Result;
 	}
 
-	virtual bool OnTempo(int32 Tick, int32 Tempo)
+	virtual bool OnTempo(int32 Tick, int32 Tempo) override
 	{
 		bool Result = true;
 		_FOR_EACH_MIDI_RECEIVER({ Result = recvr->OnTempo(Tick, Tempo); });
 		return Result;
 	}
 
-	virtual bool OnTimeSignature(int32 Tick, int32 Numerator, int32 Denominator, bool FailOnError = true)
+	virtual bool OnTimeSignature(int32 Tick, int32 Numerator, int32 Denominator, bool FailOnError = true) override
 	{
 		bool Result = true;
 		_FOR_EACH_MIDI_RECEIVER({ Result = recvr->OnTimeSignature(Tick, Numerator, Denominator, FailOnError); });
 		return Result;
 	}
 
-	virtual void SetMidiReader(IMidiReader* InReader)
+	virtual void SetMidiReader(IMidiReader* InReader) override
 	{
 		IMidiReceiver::SetMidiReader(InReader);
 		bool Result = true;

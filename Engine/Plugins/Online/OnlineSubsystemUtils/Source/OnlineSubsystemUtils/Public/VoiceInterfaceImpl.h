@@ -91,7 +91,7 @@ PACKAGE_SCOPE:
 	/**
 	 * Cleanup voice interface
 	 */
-	UE_API virtual void Shutdown();
+	UE_API virtual void Shutdown() override;
 
 	/**
 	 * Processes any talking delegates that need to be fired off

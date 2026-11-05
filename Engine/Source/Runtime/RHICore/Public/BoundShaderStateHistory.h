@@ -39,7 +39,7 @@ public:
 	}
 
 	// FRenderResource interface.
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		if (TThreadSafe && GRHISupportsParallelRHIExecute)
 		{

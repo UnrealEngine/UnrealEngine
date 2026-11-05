@@ -26,12 +26,12 @@ class UGizmoConstantAxisSource : public UObject, public IGizmoAxisSource
 {
 	GENERATED_BODY()
 public:
-	virtual FVector GetOrigin() const
+	virtual FVector GetOrigin() const override
 	{
 		return Origin;
 	}
 
-	virtual FVector GetDirection() const
+	virtual FVector GetDirection() const override
 	{
 		return Direction;
 	}
@@ -56,12 +56,12 @@ class UGizmoConstantFrameAxisSource : public UObject, public IGizmoAxisSource
 {
 	GENERATED_BODY()
 public:
-	virtual FVector GetOrigin() const
+	virtual FVector GetOrigin() const override
 	{
 		return Origin;
 	}
 
-	virtual FVector GetDirection() const
+	virtual FVector GetDirection() const override
 	{
 		return Direction;
 	}
@@ -99,12 +99,12 @@ class UGizmoWorldAxisSource : public UObject, public IGizmoAxisSource
 {
 	GENERATED_BODY()
 public:
-	virtual FVector GetOrigin() const
+	virtual FVector GetOrigin() const override
 	{
 		return Origin;
 	}
 
-	virtual FVector GetDirection() const
+	virtual FVector GetDirection() const override
 	{
 		FVector Result(0, 0, 0);
 		Result[FMath::Clamp(AxisIndex, 0, 2)] = 1.0;
@@ -144,13 +144,13 @@ class UGizmoComponentAxisSource : public UObject, public IGizmoAxisSource
 {
 	GENERATED_BODY()
 public:
-	INTERACTIVETOOLSFRAMEWORK_API virtual FVector GetOrigin() const;
+	INTERACTIVETOOLSFRAMEWORK_API virtual FVector GetOrigin() const override;
 
-	INTERACTIVETOOLSFRAMEWORK_API virtual FVector GetDirection() const;
+	INTERACTIVETOOLSFRAMEWORK_API virtual FVector GetDirection() const override;
 
-	virtual bool HasTangentVectors() const { return true; }
+	virtual bool HasTangentVectors() const override { return true; }
 
-	INTERACTIVETOOLSFRAMEWORK_API virtual void GetTangentVectors(FVector& TangentXOut, FVector& TangentYOut) const;
+	INTERACTIVETOOLSFRAMEWORK_API virtual void GetTangentVectors(FVector& TangentXOut, FVector& TangentYOut) const override;
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> Component;

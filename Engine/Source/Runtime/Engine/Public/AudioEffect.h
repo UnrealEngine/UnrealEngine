@@ -52,7 +52,7 @@ public:
 	ENGINE_API FAudioReverbEffect& operator=(class UReverbEffect* InReverbEffect);
 
 	/** Interpolates between Start and End reverb effect settings, storing results locally and returning if interpolation is complete */
-	ENGINE_API bool Interpolate(const FAudioEffectParameters& InStart, const FAudioEffectParameters& InEnd);
+	ENGINE_API bool Interpolate(const FAudioEffectParameters& InStart, const FAudioEffectParameters& InEnd) override;
 
 	ENGINE_API void PrintSettings() const override;
 

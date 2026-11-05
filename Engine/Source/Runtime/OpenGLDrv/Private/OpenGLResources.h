@@ -1369,7 +1369,7 @@ public:
 	{
 		CustomPresent = InCustomPresent;
 	}
-	FRHICustomPresent* GetCustomPresent() const { return CustomPresent.GetReference(); }
+	FRHICustomPresent* GetCustomPresent() const override { return CustomPresent.GetReference(); }
 
 	void* GetWindowHandle() { return WindowHandle; }
 

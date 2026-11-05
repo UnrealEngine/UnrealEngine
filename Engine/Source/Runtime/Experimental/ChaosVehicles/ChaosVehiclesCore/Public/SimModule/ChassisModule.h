@@ -47,7 +47,7 @@ namespace Chaos
 
 		virtual TSharedPtr<FModuleNetData> GenerateNetData(const int32 NodeArrayIndex) const override { return nullptr; }
 
-		virtual const FString GetDebugName() const { return TEXT("Chassis"); }
+		virtual const FString GetDebugName() const override { return TEXT("Chassis"); }
 
 		virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override { return (InType & Velocity); }
 

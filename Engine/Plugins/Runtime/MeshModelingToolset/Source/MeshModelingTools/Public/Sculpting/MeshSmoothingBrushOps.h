@@ -53,7 +53,7 @@ public:
 	virtual float GetFalloff() override { return Falloff; }
 	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
 	virtual float GetPolyGroupEdgesWeight() const override { return (float)bFavorPolyGroupEdges; }
-	virtual int32 GetIterations() { return Iterations; }
+	virtual int32 GetIterations() override { return Iterations; }
 };
 
 
@@ -87,7 +87,7 @@ public:
 	virtual float GetFalloff() override { return Falloff; }
 	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
 	virtual float GetPolyGroupEdgesWeight() const override { return (float)bFavorPolyGroupEdges; }
-	virtual int32 GetIterations() { return Iterations; }
+	virtual int32 GetIterations() override { return Iterations; }
 };
 
 
@@ -219,7 +219,7 @@ public:
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
 	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
-	virtual int32 GetIterations() { return Iterations; }
+	virtual int32 GetIterations() override { return Iterations; }
 };
 
 
@@ -436,7 +436,7 @@ public:
 	}
 
 
-	virtual bool WantsStampRegionPlane() const
+	virtual bool WantsStampRegionPlane() const override
 	{
 		return true;
 	}

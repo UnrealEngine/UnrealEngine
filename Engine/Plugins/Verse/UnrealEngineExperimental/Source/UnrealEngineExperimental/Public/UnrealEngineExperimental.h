@@ -18,8 +18,8 @@ public:
 	virtual void ShutdownModule() override;
 
 	// IVersePrintHandler
-	virtual void Print(verse::string const& Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color);
-	virtual void Print(TNonNullPtr<verse::message> Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color, const UObject* WorldContext);
+	virtual void Print(verse::string const& Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color) override;
+	virtual void Print(TNonNullPtr<verse::message> Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color, const UObject* WorldContext) override;
 	// ~IVersePrintHandler
 
 private:

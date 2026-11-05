@@ -160,7 +160,7 @@ protected:
 	/** @return true if a rejoin attempt is in progress */
 	bool IsAttemptingRejoin() const { return bAttemptingRejoin; }
 
-	UE_API UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const override;
 
 	template<typename T>
 	T* GetGameInstance() const

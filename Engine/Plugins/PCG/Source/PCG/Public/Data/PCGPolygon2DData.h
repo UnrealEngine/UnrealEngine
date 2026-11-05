@@ -86,7 +86,7 @@ public:
 	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const override { return PCGMetadataDomainID::Elements; }
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const override { return { PCGMetadataDomainID::Data, PCGMetadataDomainID::Elements }; }
 	PCG_API virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const override;
-	PCG_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const;
+	PCG_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const override;
 
 protected:
 	virtual bool SupportsFullDataCrc() const override { return true; }
@@ -121,7 +121,7 @@ public:
 	PCG_API virtual FTransform GetTransformAtDistance(int SegmentIndex, double Distance, bool bWorldSpace = true, FBox* OutBounds = nullptr) const override;
 	PCG_API virtual float GetInputKeyAtDistance(int SegmentIndex, double Distance) const override;
 	PCG_API virtual double GetDistanceAtSegmentStart(int SegmentIndex) const override;
-	virtual bool IsClosed() const { return true; }
+	virtual bool IsClosed() const override { return true; }
 
 	virtual TConstArrayView<PCGMetadataEntryKey> GetConstVerticesEntryKeys() const override { return VertexEntryKeys; }
 	PCG_API virtual void AllocateMetadataEntries() override;

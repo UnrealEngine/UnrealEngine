@@ -236,7 +236,7 @@ private:
 	/**
 	 * Destroys any resources allocated for GPU simulation for this system.
 	 */
-	virtual void DestroyGPUSimulation();
+	virtual void DestroyGPUSimulation() override;
 
 	/**
 	 * Initializes GPU resources.

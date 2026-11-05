@@ -36,7 +36,7 @@ namespace Chaos
 		DEFINE_CHAOSSIMTYPENAME(FAxleSimModule);
 		UE_API FAxleSimModule(const FAxleSettings& Settings);
 
-		virtual const FString GetDebugName() const { return TEXT("Axle"); }
+		virtual const FString GetDebugName() const override { return TEXT("Axle"); }
 
 		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 

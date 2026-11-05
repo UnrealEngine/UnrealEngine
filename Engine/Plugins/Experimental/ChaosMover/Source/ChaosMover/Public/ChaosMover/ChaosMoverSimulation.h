@@ -91,7 +91,7 @@ public:
 	DECLARE_FUNCTION(execK2_QueueMovementModifier);
 
 	// Queue a Movement Modifier to start during the next simulation frame.
-	CHAOSMOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
+	CHAOSMOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier) override;
 
 	// Find movement modifier by type (returns the first modifier it finds). Returns nullptr if the modifier couldn't be found
 	CHAOSMOVER_API const FMovementModifierBase* FindMovementModifierByType(const UScriptStruct* DataStructType) const;
@@ -102,7 +102,7 @@ public:
 
 
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
+	CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) override;
 
 	/**
 	* Queue an instanced movement modifier from inside the simulation (movement modes, transitions), to start at the next substep.

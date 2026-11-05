@@ -565,9 +565,9 @@ public:
 
 protected:
 	// UMeshSculptToolBase API
-	UE_API virtual UBaseDynamicMeshComponent* GetSculptMeshComponent();
-	virtual FDynamicMesh3* GetBaseMesh() { check(false); return nullptr; }
-	virtual const FDynamicMesh3* GetBaseMesh() const { check(false); return nullptr; }
+	UE_API virtual UBaseDynamicMeshComponent* GetSculptMeshComponent() override;
+	virtual FDynamicMesh3* GetBaseMesh() override { check(false); return nullptr; }
+	virtual const FDynamicMesh3* GetBaseMesh() const override { check(false); return nullptr; }
 
 	UE_API virtual int32 FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const override;
 	UE_API virtual int32 FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const override;
@@ -576,10 +576,10 @@ protected:
 	UE_API virtual void OnEndStroke() override;
 	UE_API virtual void OnCancelStroke() override;
 
-	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
+	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp() override;
 	// end UMeshSculptToolBase API
 
-	UE_API virtual FString GetPropertyCacheIdentifier() const;
+	UE_API virtual FString GetPropertyCacheIdentifier() const override;
 
 	//
 	// Action support

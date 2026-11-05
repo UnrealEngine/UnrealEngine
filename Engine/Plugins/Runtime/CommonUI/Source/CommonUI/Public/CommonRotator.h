@@ -33,7 +33,7 @@ class UCommonRotator : public UCommonButtonBase
 public:
 
 	UE_API virtual bool Initialize() override;
-	UE_API virtual FNavigationReply NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply);
+	UE_API virtual FNavigationReply NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply) override;
 
 	/** Handle and use controller navigation to rotate text */
 	FNavigationDelegate OnNavigation;

@@ -48,7 +48,7 @@ public:
 	* @param Object	reference to Object reference
 	* @return reference to instance of this class
 	*/
-	FArchive& operator<<( UObject*& Object )
+	FArchive& operator<<( UObject*& Object ) override
 	{
 		if (Object != NULL && !(Object->HasAnyMarks(OBJECTMARK_TagExp) || !IsValidChecked(Object) || Object->IsUnreachable()) )
 		{

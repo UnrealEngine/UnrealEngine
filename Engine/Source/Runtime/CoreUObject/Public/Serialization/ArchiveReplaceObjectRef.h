@@ -275,7 +275,7 @@ public:
 	/**
 	 * Serializes a resolved or unresolved object reference
 	 */
-	FArchive& operator<<( FObjectPtr& Obj )
+	FArchive& operator<<( FObjectPtr& Obj ) override
 	{
 		if (ShouldSkipReplacementCheckForObjectPtr(Obj, ReplacementMap, [] (const TPair<T*, T*>& ReplacementPair) -> const UObject*
 			{

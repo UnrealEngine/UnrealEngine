@@ -59,7 +59,7 @@ public:
 	PCG_API virtual FString GetAdditionalTitleInformation() const override;
 	virtual bool HasFlippedTitleLines() const override { return true; }
 	// This node may have side effects, don't assume we can cull even when unwired.
-	virtual bool CanCullTaskIfUnwired() const { return false; }
+	virtual bool CanCullTaskIfUnwired() const override { return false; }
 	PCG_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	PCG_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 

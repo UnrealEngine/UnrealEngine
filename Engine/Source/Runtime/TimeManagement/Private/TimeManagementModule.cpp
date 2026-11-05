@@ -18,8 +18,8 @@ public:
 	virtual void StartupModule() override { RegisterTimeManagementEngineBridge(); }
 	virtual void ShutdownModule() override { UnregisterTimeManagementEngineBridge(); }
 
-	virtual FTimedDataInputCollection& GetTimedDataInputCollection() { return Collection; }
-	virtual TArrayView<const struct FCommonFrameRateInfo> GetAllCommonFrameRates() { return FCommonFrameRates::GetAll(); }
+	virtual FTimedDataInputCollection& GetTimedDataInputCollection() override { return Collection; }
+	virtual TArrayView<const struct FCommonFrameRateInfo> GetAllCommonFrameRates() override { return FCommonFrameRates::GetAll(); }
 
 	virtual TSharedRef<SFrameRatePicker> CreateFrameRatePicker(SFrameRatePicker::FArguments Arguments) override
 	{

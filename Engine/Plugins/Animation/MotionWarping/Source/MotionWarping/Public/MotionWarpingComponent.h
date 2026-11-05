@@ -126,7 +126,7 @@ public:
 	UE_API UMotionWarpingComponent(const FObjectInitializer& ObjectInitializer);
 
 	UE_API virtual void InitializeComponent() override;
-	UE_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const override;
 
 	/** Set a new adapter of a particular type */
 	UE_API UMotionWarpingBaseAdapter* CreateOwnerAdapter(TSubclassOf<UMotionWarpingBaseAdapter> AdapterClass);

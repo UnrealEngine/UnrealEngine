@@ -49,23 +49,23 @@ class UGizmoBaseVec2ParameterSource : public UObject, public IGizmoVec2Parameter
 {
 	GENERATED_BODY()
 public:
-	virtual FVector2D GetParameter() const
+	virtual FVector2D GetParameter() const override
 	{
 		check(false);    // this is an abstract base class
 		return FVector2D::ZeroVector;
 	}
 
-	virtual void SetParameter(const FVector2D& NewValue)
+	virtual void SetParameter(const FVector2D& NewValue) override
 	{
 		check(false);    // this is an abstract base class
 	}
 
 
-	virtual void BeginModify()
+	virtual void BeginModify() override
 	{
 	}
 
-	virtual void EndModify()
+	virtual void EndModify() override
 	{
 	}
 
@@ -99,12 +99,12 @@ public:
 		OnParameterChanged.Broadcast(this, LastChange);
 	}
 
-	virtual void BeginModify()
+	virtual void BeginModify() override
 	{
 		LastChange = FGizmoVec2ParameterChange(Value);
 	}
 
-	virtual void EndModify()
+	virtual void EndModify() override
 	{
 	}
 

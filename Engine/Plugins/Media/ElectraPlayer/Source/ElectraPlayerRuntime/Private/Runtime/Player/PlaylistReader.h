@@ -82,7 +82,7 @@ namespace Electra
 				return TypeName;
 			}
 
-			virtual const FString& GetType() const
+			virtual const FString& GetType() const override
 			{ return Type(); }
 
 			Playlist::EListType GetListType() const
@@ -130,7 +130,7 @@ namespace Electra
 				return TypeName;
 			}
 
-			virtual const FString& GetType() const
+			virtual const FString& GetType() const override
 			{ return Type(); }
 
 			const FErrorDetail& GetResult() const

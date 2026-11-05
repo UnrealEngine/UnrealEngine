@@ -91,7 +91,7 @@ public:
 	}
 
 
-	virtual bool IgnoreZeroMovements() const
+	virtual bool IgnoreZeroMovements() const override
 	{
 		return false;
 	}

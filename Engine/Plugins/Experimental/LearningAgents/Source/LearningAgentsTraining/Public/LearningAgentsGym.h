@@ -35,7 +35,7 @@ public:
 
 	/** Resets the gym for a new training episode. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	UE_API void Reset();
+	UE_API void Reset() override;
 
 public:
 	/** Event called at a gym's initialization. */

@@ -64,7 +64,7 @@ public:
 	UE_API virtual UWorld* GetTargetWorld();
 
 	// IDynamicMeshOperatorFactory API
-	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator();
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 protected:
 

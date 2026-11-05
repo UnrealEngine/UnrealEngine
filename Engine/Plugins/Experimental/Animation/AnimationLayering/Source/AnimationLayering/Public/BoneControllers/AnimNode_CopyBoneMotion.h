@@ -41,7 +41,7 @@ public:
 	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
 	UE_API virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	UE_API virtual void UpdateComponentPose_AnyThread(const FAnimationUpdateContext& Context) override;
-	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context);
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	UE_API virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
 	// End of FAnimNode_SkeletalControlBase interface
 

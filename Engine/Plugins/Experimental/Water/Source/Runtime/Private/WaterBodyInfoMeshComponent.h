@@ -22,7 +22,7 @@ public:
 
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	
-	virtual bool IsHLODRelevant() const { return false; }
+	virtual bool IsHLODRelevant() const override { return false; }
 
 	// Whether the water body mesh has been enlarged/dilated past the shoreline of the actual water body.
 	// For every water body, there is a dilated and non-dilated mesh. Both are needed for generating the water info texture.
@@ -57,7 +57,7 @@ public:
 
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 
-	SIZE_T GetTypeHash() const
+	SIZE_T GetTypeHash() const override
 	{
 		static size_t UniquePointer;
 		return reinterpret_cast<size_t>(&UniquePointer);

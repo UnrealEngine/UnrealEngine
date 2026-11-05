@@ -25,7 +25,7 @@ public:
 
 	bool GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const override;
 	bool GetValue(FChooserEvaluationContext& Context, FPoseSearchHistory& OutResult) const override;
-	virtual bool IsBound() const { return !Variable.IsNone(); }
+	virtual bool IsBound() const override { return !Variable.IsNone(); }
 
 #if WITH_EDITORONLY_DATA
 	bool Serialize(FArchive& Ar);

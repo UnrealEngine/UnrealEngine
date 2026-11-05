@@ -38,7 +38,7 @@ struct FSpawnTrackPreAnimatedTokenProducer : IMovieScenePreAnimatedTokenProducer
 	int32 BindingIndex;
 	FSpawnTrackPreAnimatedTokenProducer(FMovieSceneEvaluationOperand InOperand, int32 InBindingIndex) : Operand(InOperand), BindingIndex(InBindingIndex) {}
 
-	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const
+	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
 	{
 		struct FToken : IMovieScenePreAnimatedToken
 		{

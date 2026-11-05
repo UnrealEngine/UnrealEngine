@@ -26,7 +26,7 @@ struct FRigVMFunction_GetConsoleVariableBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 
-	virtual void Execute() {}
+	virtual void Execute() override {}
 
 	// The name of the console variable to read
 	UPROPERTY(meta = (Input))

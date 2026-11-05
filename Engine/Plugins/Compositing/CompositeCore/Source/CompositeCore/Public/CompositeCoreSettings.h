@@ -32,7 +32,7 @@ public:
 	UCompositeCorePluginSettings();
 
 	//~ Begin UDeveloperSettings interface
-	virtual FName GetCategoryName() const;
+	virtual FName GetCategoryName() const override;
 #if WITH_EDITOR
 	virtual FText GetSectionText() const override;
 	virtual FName GetSectionName() const override;

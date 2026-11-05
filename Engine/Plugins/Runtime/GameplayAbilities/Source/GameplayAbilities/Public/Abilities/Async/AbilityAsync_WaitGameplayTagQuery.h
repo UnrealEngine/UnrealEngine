@@ -43,7 +43,7 @@ protected:
 	UE_API virtual void EndAction() override;
 
 	/** Returns if this AbilityAsync node should currently broadcast it's delegates. */
-	UE_API virtual bool ShouldBroadcastDelegates() const;
+	UE_API virtual bool ShouldBroadcastDelegates() const override;
 
 	/** This will update the tags in the TargetTags container to reflect that tags that are on the target ASC. */
 	UE_API void UpdateTargetTags(const FGameplayTag Tag, int32 NewCount);

@@ -29,7 +29,7 @@ class UWaterRuntimeSettings : public UDeveloperSettings
 public:
 	UE_API UWaterRuntimeSettings();
 
-	UE_API virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const override;
 
 	FName GetDefaultWaterCollisionProfileName() const { return DefaultWaterCollisionProfileName; }
 

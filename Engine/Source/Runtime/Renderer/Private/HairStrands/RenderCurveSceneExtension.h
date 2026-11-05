@@ -42,7 +42,7 @@ public:
 
 	public:
 		FUpdater(FRenderCurveSceneExtension& InSceneData);
-		virtual void End();
+		virtual void End() override;
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 	private:

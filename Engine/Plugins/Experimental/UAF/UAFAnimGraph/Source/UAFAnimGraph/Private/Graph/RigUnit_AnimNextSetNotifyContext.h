@@ -15,7 +15,7 @@ struct FRigUnit_AnimNextSetNotifyContext : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API void Execute() override;
 
 	// The mesh component to supply to any notify dispatches
 	UPROPERTY(meta = (Input))

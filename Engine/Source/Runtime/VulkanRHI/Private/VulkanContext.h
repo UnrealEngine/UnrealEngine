@@ -380,7 +380,7 @@ public:
 
 	FVulkanQueryPool* GetCurrentOcclusionQueryPool();
 
-	virtual FVulkanParallelRenderPassInfo* GetParallelRenderPassInfo()
+	virtual FVulkanParallelRenderPassInfo* GetParallelRenderPassInfo() override
 	{
 		return CurrentParallelRenderPassInfo;
 	}

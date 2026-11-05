@@ -277,27 +277,27 @@ struct FGeomMesh : public UE::Geometry::FUVPacker::IUVMeshView
 	/// The FUVPacker::IUVMeshView interface functions; this is the subset of functionality required for FUVPacker
 	/// 
 
-	virtual FIndex3i GetTriangle(int32 TID) const
+	virtual FIndex3i GetTriangle(int32 TID) const override
 	{
 		return FIndex3i(Collection->Indices[TID]);
 	}
 
-	virtual FIndex3i GetUVTriangle(int32 TID) const
+	virtual FIndex3i GetUVTriangle(int32 TID) const override
 	{
 		return FIndex3i(Collection->Indices[TID]);
 	}
 
-	virtual FVector3d GetVertex(int32 VID) const
+	virtual FVector3d GetVertex(int32 VID) const override
 	{
 		return GlobalVertices[VID];
 	}
 
-	virtual FVector2f GetUV(int32 VID) const
+	virtual FVector2f GetUV(int32 VID) const override
 	{
 		return (*CollectionUVs)[VID];
 	}
 
-	virtual void SetUV(int32 VID, FVector2f UVIn)
+	virtual void SetUV(int32 VID, FVector2f UVIn) override
 	{
 		FVector2f& UV = (*CollectionUVs)[VID];
 		UV.X = UVIn.X;

@@ -610,9 +610,9 @@ protected:
 	NIAGARA_API void InitBindings();
 	NIAGARA_API void SetPreviousBindings(const FVersionedNiagaraEmitterBase& SrcEmitter);
 
-	NIAGARA_API void UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit);
+	NIAGARA_API void UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit) override;
 
 	NIAGARA_API void UpdateMICs();
 
-	virtual bool NeedsMIDsForMaterials() const { return MaterialParameters.HasAnyBindings(); }
+	virtual bool NeedsMIDsForMaterials() const override { return MaterialParameters.HasAnyBindings(); }
 };

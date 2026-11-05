@@ -495,7 +495,7 @@ public:
 	FRHIGPUMask GetGPUMask() const { return GPUMask; }
 	FRHIGPUMask GetPhysicalGPUMask() const { return PhysicalGPUMask; }
 
-	virtual void RHISetAsyncComputeBudget(EAsyncComputeBudget Budget) {}
+	virtual void RHISetAsyncComputeBudget(EAsyncComputeBudget Budget) override {}
 
 	virtual class FD3D12CommandContextRedirector* AsRedirector() { return nullptr; }
 
@@ -719,7 +719,7 @@ public:
 
 	virtual void RHIClearMRTImpl(bool* bClearColorArray, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 
-	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
+	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) override
 	{
 		FRHISetRenderTargetsInfo RTInfo;
 		InInfo.ConvertToRenderTargetsInfo(RTInfo);
@@ -728,7 +728,7 @@ public:
 		RenderPassInfo = InInfo;
 	}
 
-	virtual void RHIEndRenderPass()
+	virtual void RHIEndRenderPass() override
 	{
 		UE::RHICore::ResolveRenderPassTargets(RenderPassInfo, [this](UE::RHICore::FResolveTextureInfo Info)
 		{

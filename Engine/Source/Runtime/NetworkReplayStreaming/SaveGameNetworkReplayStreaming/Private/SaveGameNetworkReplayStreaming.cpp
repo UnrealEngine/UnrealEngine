@@ -140,7 +140,7 @@ namespace SaveGameReplay
 			{
 			}
 
-			virtual bool HasFinished() const
+			virtual bool HasFinished() const override
 			{
 				return Future.IsReady();
 			}

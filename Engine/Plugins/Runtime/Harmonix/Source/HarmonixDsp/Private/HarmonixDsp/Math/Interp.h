@@ -73,13 +73,13 @@ public:
 		Exp = InExp;
 	}
 
-	virtual float Eval(float Alpha) const
+	virtual float Eval(float Alpha) const override
 	{
 		// just use the Unreal implementation
 		return FMath::InterpEaseIn(MinValue, MaxValue, Alpha, Exp);
 	}
 
-	virtual float Inverse(float Value) const
+	virtual float Inverse(float Value) const override
 	{
 		// perform inverse ease in function
 		float Alpha = FMath::Pow((Value - MinValue) / (MaxValue - MinValue), 1.0f / Exp);

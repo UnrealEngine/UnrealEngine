@@ -34,7 +34,7 @@ class SLiveLinkMessageBusSourceFactory : public SCompoundWidget
 
 	FProviderPollResultPtr GetSelectedSource() const { return SelectedResult; }
 
-	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 	/** Represents a source with its latest time since it was polled successfully. */

@@ -17,7 +17,7 @@ struct FRigUnit_DebugDrawTrajectory: public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The trajectory to draw
 	UPROPERTY(EditAnywhere, Category = "Debug Draw - Trajectory", meta = (Input, Output))

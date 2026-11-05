@@ -64,7 +64,7 @@ public:
 		return GroupTopology->GetGroupID(TriangleID);
 	}
 
-	virtual void ForGroupSetEdges(const TSet<int32>& GroupIDs, const TFunction<void (int EdgeID)>& EdgeFunc) const
+	virtual void ForGroupSetEdges(const TSet<int32>& GroupIDs, const TFunction<void (int EdgeID)>& EdgeFunc) const override
 	{
 		GroupTopology->ForGroupSetEdges(GroupIDs, [EdgeFunc](FGroupTopology::FGroupEdge Edge, int EdgeID)
 		{

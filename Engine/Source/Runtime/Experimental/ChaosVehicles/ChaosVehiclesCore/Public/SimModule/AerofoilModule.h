@@ -84,7 +84,7 @@ namespace Chaos
 			return FAerofoilOutputData::MakeNew();
 		}
 
-		virtual const FString GetDebugName() const { return TEXT("Aerofoil"); }
+		virtual const FString GetDebugName() const override { return TEXT("Aerofoil"); }
 
 		virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override { return (InType & Velocity); }
 

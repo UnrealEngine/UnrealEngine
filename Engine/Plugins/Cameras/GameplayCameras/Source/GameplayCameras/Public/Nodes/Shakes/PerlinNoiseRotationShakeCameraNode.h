@@ -16,7 +16,7 @@ class UPerlinNoiseRotationShakeCameraNode : public UShakeCameraNode
 protected:
 
 	// UCameraNode interface.
-	virtual FCameraNodeEvaluatorPtr OnBuildEvaluator(FCameraNodeEvaluatorBuilder& Builder) const;
+	virtual FCameraNodeEvaluatorPtr OnBuildEvaluator(FCameraNodeEvaluatorBuilder& Builder) const override;
 
 public:
 

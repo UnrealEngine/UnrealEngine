@@ -86,7 +86,7 @@ struct FMeshEntityComponentImpl_Static : public FMeshEntityComponentImpl, public
 	virtual void PreStaticMeshCompilation() override;
 	virtual void PostStaticMeshCompilation() override;
 #endif
-	UStaticMesh* GetStaticMesh() const;
+	UStaticMesh* GetStaticMesh() const override;
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override { return this; }
 
 	const Nanite::FResources* GetNaniteResources() const;

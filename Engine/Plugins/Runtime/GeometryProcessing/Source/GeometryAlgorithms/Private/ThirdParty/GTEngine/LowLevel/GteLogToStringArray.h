@@ -23,7 +23,7 @@ public:
     std::vector<std::string>& GetMessages();
 
 private:
-    virtual void Report(std::string const& message);
+    virtual void Report(std::string const& message) override;
 
     std::string mName;
     std::vector<std::string> mMessages;

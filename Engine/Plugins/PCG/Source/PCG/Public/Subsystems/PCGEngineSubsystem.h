@@ -58,6 +58,6 @@ protected:
 	PCG_API virtual void Tick(float DeltaTime) override;
 	PCG_API virtual ETickableTickType GetTickableTickType() const override;
 	PCG_API virtual TStatId GetStatId() const override;
-	virtual bool IsTickableInEditor() const { return true; }
+	virtual bool IsTickableInEditor() const override { return true; }
 	//~ END FTickableGameObject Interface
 };

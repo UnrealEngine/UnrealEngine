@@ -203,7 +203,7 @@ class UParticleModuleTypeDataMesh : public UParticleModuleTypeDataBase
 	void OnMeshChanged();
 #endif
 
-	virtual void PostLoad();
+	virtual void PostLoad() override;
 
 	//~ Begin UObject Interface
 	virtual bool IsPostLoadThreadSafe() const override;

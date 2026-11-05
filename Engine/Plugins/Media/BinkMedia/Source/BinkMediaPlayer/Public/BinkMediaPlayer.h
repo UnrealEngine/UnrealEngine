@@ -534,10 +534,10 @@ public:
 
 	// FTickableGameObject Interface
     
-	void Tick(float DeltaTime);
-	bool IsTickableInEditor() const { return true; }
-	TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(UBinkMediaPlayer, STATGROUP_Tickables); }
-	bool IsTickable() const { return true; }
+	void Tick(float DeltaTime) override;
+	bool IsTickableInEditor() const override { return true; }
+	TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UBinkMediaPlayer, STATGROUP_Tickables); }
+	bool IsTickable() const override { return true; }
 
 	bool Open(const FString& Url);
 

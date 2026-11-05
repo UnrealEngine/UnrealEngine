@@ -12,7 +12,7 @@ struct FRigUnit_GetMotionMatchInteractionConstraint : public FRigUnit_AnimNextBa
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// Socket name associated with the constraint
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))

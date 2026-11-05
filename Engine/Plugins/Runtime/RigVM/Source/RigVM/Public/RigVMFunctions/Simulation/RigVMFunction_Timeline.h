@@ -13,7 +13,7 @@ struct FRigVMFunction_TimeBase : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 
-	virtual void Execute() {}
+	virtual void Execute() override {}
 };
 
 /**

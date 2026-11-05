@@ -188,7 +188,7 @@ public:
 	 * Returns true if TextureMipDataProviders allocated by this factory can provide MipData by themselves,
 	 * even without loading from disk at all, so streaming can be enabled for their textures.
 	 */
-	virtual bool WillProvideMipDataWithoutDisk() const
+	virtual bool WillProvideMipDataWithoutDisk() const override
 	{
 		return true;
 	}
@@ -262,7 +262,7 @@ public:
 	* Returns true if TextureMipDataProviders allocated by this factory can provide MipData by themselves,
 	* even without loading from disk at all, so streaming can be enabled for their textures.
 	*/
-	virtual bool WillProvideMipDataWithoutDisk() const
+	virtual bool WillProvideMipDataWithoutDisk() const override
 	{
 		return true;
 	}

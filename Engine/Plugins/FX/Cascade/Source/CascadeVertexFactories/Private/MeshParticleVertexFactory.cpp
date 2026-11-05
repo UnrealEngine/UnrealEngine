@@ -56,7 +56,7 @@ class FDummyPrevTransformBuffer : public FRenderResource
 public:
 	virtual ~FDummyPrevTransformBuffer() {}
 
-	virtual void InitRHI(FRHICommandListBase& RHICmdList)
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		const FRHIBufferCreateDesc CreateDesc =
 			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("FDummyPrevTransformBuffer"), 3)
@@ -71,13 +71,13 @@ public:
 				.SetFormat(PF_A32B32G32R32F));
 	}
 
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		VB.SafeRelease();
 		SRV.SafeRelease();
 	}
 
-	virtual FString GetFriendlyName() const
+	virtual FString GetFriendlyName() const override
 	{
 		return TEXT("FDummyPrevTransformBuffer");
 	}

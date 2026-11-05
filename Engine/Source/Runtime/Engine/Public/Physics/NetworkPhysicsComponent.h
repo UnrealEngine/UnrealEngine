@@ -123,14 +123,14 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 
 	virtual ~TNetRewindHistory() = default;
 
-	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateNew() const
+	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateNew() const override
 	{
 		TUniquePtr<TNetRewindHistory> Copy = MakeUnique<TNetRewindHistory>(0, Super::bIsLocalHistory);
 
 		return Copy;
 	}
 
-	virtual TUniquePtr<Chaos::FBaseRewindHistory> Clone() const
+	virtual TUniquePtr<Chaos::FBaseRewindHistory> Clone() const override
 	{
 		return MakeUnique<TNetRewindHistory>(*this);
 	}
@@ -1575,7 +1575,7 @@ struct FNetworkPhysicsCallback : public Chaos::IRewindCallback
 
 	// Rewind API
 	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps) override;
-	virtual void ProcessInputs_External(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs);
+	virtual void ProcessInputs_External(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs) override;
 	virtual void PreProcessInputs_Internal(int32 PhysicsStep) override;
 	virtual void ProcessInputs_Internal(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs) override;
 	virtual void PostProcessInputs_Internal(int32 PhysicsStep) override;
@@ -2030,7 +2030,7 @@ struct FNetworkPhysicsData : public FNetworkPhysicsPayload
 	virtual bool CompareData(const FNetworkPhysicsData& PredictedData) { return true; }
 	
 	/** Return string with custom debug data */
-	virtual const FString DebugData() { return FString(" - DebugData() not implemented - "); }
+	virtual const FString DebugData() override { return FString(" - DebugData() not implemented - "); }
 
 	bool operator==(const FNetworkPhysicsData& Other) const
 	{
@@ -2106,7 +2106,7 @@ struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 	TUniquePtr<FNetworkPhysicsDataHelper> Clone() const override { return MakeUnique<TNetworkPhysicsDataHelper>(*this); }
 	TUniquePtr<FNetworkPhysicsPayload> CreateUniqueData() const override { return MakeUnique<DataType>(); }
 	TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const override { return MakeUnique<TNetRewindHistory<DataType, bLegacyData>>(Size); }
-	bool IsUsingLegacyData() { return bLegacyData; }
+	bool IsUsingLegacyData() override { return bLegacyData; }
 
 	/** Copy data from the networked data collection to the rewind history */
 	void CopyData(const FNetworkPhysicsDataCollection& From, Chaos::FBaseRewindHistory* To) override

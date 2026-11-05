@@ -86,7 +86,7 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 	}
 
 #if MESH_DRAW_COMMAND_STATS
-	UE_API void SetMeshDrawCommandStatsCategory(FName InCategory);
+	UE_API void SetMeshDrawCommandStatsCategory(FName InCategory) override;
 	UE_API FName GetMeshDrawCommandStatsCategory() const;
 #endif // MESH_DRAW_COMMAND_STATS
 

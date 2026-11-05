@@ -60,7 +60,7 @@ class UMaterialExpressionLandscapePhysicalMaterialOutput : public UMaterialExpre
 
 	//~ Begin UMaterialExpressionCustomOutput Interface
 	virtual int32 GetNumOutputs() const override { return Inputs.Num(); }
-	virtual int32 GetMaxOutputs() const { return MaxPhysicalMaterials; };
+	virtual int32 GetMaxOutputs() const override { return MaxPhysicalMaterials; };
 	virtual FString GetFunctionName() const override { return TEXT("GetPhysicalMaterial"); }
 	//~ End UMaterialExpressionCustomOutput Interface
 };

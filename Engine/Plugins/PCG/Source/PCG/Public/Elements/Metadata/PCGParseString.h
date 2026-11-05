@@ -34,8 +34,8 @@ public:
 	//~Begin UPCGMetadataSettingsBase interface
 	virtual FPCGAttributePropertyInputSelector GetInputSource(uint32 Index) const override;
 	virtual bool IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const override;
-	virtual bool HasDifferentOutputTypes() const { return true; }
-	virtual TArray<uint16> GetAllOutputTypes() const;
+	virtual bool HasDifferentOutputTypes() const override { return true; }
+	virtual TArray<uint16> GetAllOutputTypes() const override;
 	//~End UPCGMetadataSettingsBase interface
 
 	//~Begin IPCGSettingsDefaultValueProvider interface

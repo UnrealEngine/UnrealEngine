@@ -22,7 +22,7 @@ struct FRigUnit_AnimNextTraitStack : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API void Execute() override;
 
 	// The execution result
 	UPROPERTY(EditAnywhere, Category = Result, meta = (Output))

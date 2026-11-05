@@ -469,7 +469,7 @@ protected:
 	}
 
 	/** @return a pointer to the world */
-	UE_API UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const override;
 
 	/** @return a pointer to the game instance */
 	UE_API UGameInstance* GetGameInstance() const;

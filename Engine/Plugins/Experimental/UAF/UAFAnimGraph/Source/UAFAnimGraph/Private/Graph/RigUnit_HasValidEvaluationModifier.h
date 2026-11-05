@@ -15,7 +15,7 @@ struct FRigUnit_HasValidEvaluationModifier : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The Injection Data instance to check
 	UPROPERTY(EditAnywhere, Category = "Struct", meta = (Input))

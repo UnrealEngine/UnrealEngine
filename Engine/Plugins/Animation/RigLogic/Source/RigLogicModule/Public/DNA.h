@@ -102,7 +102,7 @@ public:
 	UE_API void Serialize(FArchive& Ar) override;
 	UE_API void BeginDestroy() override;
 	UE_API bool IsReadyForFinishDestroy() override;
-	UE_API void PreSave(FObjectPreSaveContext SaveContext);
+	UE_API void PreSave(FObjectPreSaveContext SaveContext) override;
 	UE_API void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
 	UE_API void PostLoad() override;
 

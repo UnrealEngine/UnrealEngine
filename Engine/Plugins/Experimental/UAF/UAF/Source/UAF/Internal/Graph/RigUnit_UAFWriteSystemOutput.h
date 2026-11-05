@@ -18,7 +18,7 @@ struct FRigUnit_UAFWriteSystemOutput : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API void Execute() override;
 
 	// Value to write to output
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))

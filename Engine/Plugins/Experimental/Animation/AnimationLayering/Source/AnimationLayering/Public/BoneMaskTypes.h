@@ -132,7 +132,7 @@ protected:
 
 public:
 
-	ANIMATIONLAYERING_API void Serialize(FArchive& Ar);
+	ANIMATIONLAYERING_API void Serialize(FArchive& Ar) override;
 	ANIMATIONLAYERING_API const FBoneMaskDefinition& GetBoneMaskDefinition() const;
 	ANIMATIONLAYERING_API virtual void PostLoad() override;
 

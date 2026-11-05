@@ -270,7 +270,7 @@ private:
 	{
 		template <typename... TArgs>
 		FORCEINLINE TTransientObject(TArgs&&... Args) : TheObject(Forward<TArgs&&>(Args)...) {}
-		virtual void* GetObject() { return &TheObject; }
+		virtual void* GetObject() override { return &TheObject; }
 
 		T TheObject;
 	};

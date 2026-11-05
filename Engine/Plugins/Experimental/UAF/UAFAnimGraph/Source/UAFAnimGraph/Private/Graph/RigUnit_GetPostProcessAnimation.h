@@ -15,7 +15,7 @@ struct FRigUnit_GetPostProcessAnimation : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	/** Skeletal mesh component to be used to read the post-process animation from the assigned skeletal mesh. */
 	UPROPERTY(EditAnywhere, Category = "Post-Process Animation", meta = (Input))

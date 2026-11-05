@@ -22,8 +22,8 @@ public:
 	TArray<ValueType> OldValues;
 	TArray<ValueType> NewValues;
 
-	virtual void Apply(UObject* Object) = 0;
-	virtual void Revert(UObject* Object) = 0;
+	virtual void Apply(UObject* Object) override = 0;
+	virtual void Revert(UObject* Object) override = 0;
 
 	virtual FString ToString() const override
 	{

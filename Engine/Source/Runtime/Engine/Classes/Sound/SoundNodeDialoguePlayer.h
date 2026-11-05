@@ -45,11 +45,11 @@ public:
 
 	//~ Begin USoundNode Interface
 	virtual int32 GetMaxChildNodes() const override;
-	virtual float GetDuration();
+	virtual float GetDuration() override;
 	/** Our wave resolves through the dialogue context mapping rather than ChildNodes, so the base (childless
 	  * means resolved) answer would be vacuously true. Refreshing dialogue-bearing cues is not yet implemented. */
 	virtual bool HasResolvedWaveReferences() const override { return false; }
-	virtual int32 GetNumSounds(const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound) const { return 1; }
+	virtual int32 GetNumSounds(const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound) const override { return 1; }
 	virtual void ParseNodes( FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances ) override;
 #if WITH_EDITOR
 	virtual FText GetTitle() const override;

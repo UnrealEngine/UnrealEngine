@@ -66,10 +66,10 @@ public:
 	TArray<FLearningAgentsEntityInfo> Entities;
 
 	/** Initializes the entities that the component manages. */
-	UE_API virtual void InitializeLearningComponent();
+	UE_API virtual void InitializeLearningComponent() override;
 
 	/** Resets entities that the component manages. */
-	UE_API virtual void ResetLearningComponent();
+	UE_API virtual void ResetLearningComponent() override;
 
 	/** Spawns pooled entities at random locations. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")

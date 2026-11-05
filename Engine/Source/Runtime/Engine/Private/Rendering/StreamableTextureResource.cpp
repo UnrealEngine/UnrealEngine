@@ -90,7 +90,7 @@ public:
 	{}
 
 	// FScopedDebugInfo interface.
-	virtual FString GetFunctionName() const
+	virtual FString GetFunctionName() const override
 	{
 		return FString::Printf(
 			TEXT("%s (%ux%ux%u %s, %u mips, LODGroup=%u)"),
@@ -103,7 +103,7 @@ public:
 			(int32)Resource->GetLODGroup()
 			);
 	}
-	virtual FString GetFilename() const
+	virtual FString GetFilename() const override
 	{
 		return FString::Printf(
 			TEXT("%s../../Development/Src/Engine/%s"),
@@ -111,7 +111,7 @@ public:
 			ANSI_TO_TCHAR(__FILE__)
 			);
 	}
-	virtual int32 GetLineNumber() const
+	virtual int32 GetLineNumber() const override
 	{
 		return __LINE__;
 	}

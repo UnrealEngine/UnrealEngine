@@ -148,7 +148,7 @@ namespace Chaos
 			return FWheelOutputData::MakeNew();
 		}
 
-		virtual const FString GetDebugName() const { return TEXT("Wheel"); }
+		virtual const FString GetDebugName() const override { return TEXT("Wheel"); }
 
 		UE_API virtual bool GetDebugString(FString& StringOut) const override;
 

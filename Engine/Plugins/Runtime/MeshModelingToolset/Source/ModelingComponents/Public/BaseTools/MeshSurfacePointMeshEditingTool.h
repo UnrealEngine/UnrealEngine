@@ -16,7 +16,7 @@ class UMeshSurfacePointMeshEditingToolBuilder : public UMeshSurfacePointToolBuil
 	GENERATED_BODY()
 public:
 	/** @return new Tool instance. Override this in subclasses to build a different Tool class type */
-	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
 	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;

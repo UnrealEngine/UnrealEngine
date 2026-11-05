@@ -16,12 +16,12 @@ namespace UE::PixelStreaming2Servers
 		virtual ~FServerBase() override;
 
 		/* Begin IServer */
-		virtual void Stop() = 0;
+		virtual void Stop() override = 0;
 		virtual bool HasLaunched() override;
 		virtual bool Launch(FLaunchArgs& InLaunchArgs) override;
 		virtual bool IsReady() override;
 		virtual bool IsTimedOut() override;
-		virtual void GetNumStreamers(TFunction<void(uint16)> OnNumStreamersReceived) = 0;
+		virtual void GetNumStreamers(TFunction<void(uint16)> OnNumStreamersReceived) override = 0;
 		/* End IServer */
 
 		/* Begin FTickableGameObject */
@@ -30,7 +30,7 @@ namespace UE::PixelStreaming2Servers
 		virtual void Tick(float DeltaTime) override;
 		UE_DEPRECATED_OVERRIDE(5.5, "Use IsTickable for conditional ticks and SetTickableTickType to change the tick type after initial registration")
 		virtual bool IsAllowedToTick() const override;
-		TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreaming2Servers, STATGROUP_Tickables); }
+		TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreaming2Servers, STATGROUP_Tickables); }
 		/* End FTickableGameObject */
 	
 	protected:

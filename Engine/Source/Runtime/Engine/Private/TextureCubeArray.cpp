@@ -212,7 +212,7 @@ public:
 	}
 
 	/** Returns the depth of the texture in pixels. */
-	virtual uint32 GetSizeZ() const
+	virtual uint32 GetSizeZ() const override
 	{
 		if (ProxiedResource)
 		{

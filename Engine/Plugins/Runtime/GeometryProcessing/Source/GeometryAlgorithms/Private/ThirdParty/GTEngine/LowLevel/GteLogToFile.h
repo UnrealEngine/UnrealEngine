@@ -18,7 +18,7 @@ public:
     LogToFile(std::string const& filename, int flags);
 
 private:
-    virtual void Report(std::string const& message);
+    virtual void Report(std::string const& message) override;
 
     std::string mFilename;
 };

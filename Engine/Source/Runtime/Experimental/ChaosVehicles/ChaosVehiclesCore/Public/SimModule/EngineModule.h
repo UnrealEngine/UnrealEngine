@@ -107,7 +107,7 @@ namespace Chaos
 			return FEngineOutputData::MakeNew();
 		}
 
-		virtual const FString GetDebugName() const { return TEXT("Engine"); }
+		virtual const FString GetDebugName() const override { return TEXT("Engine"); }
 
 		UE_API virtual bool GetDebugString(FString& StringOut) const override;
 

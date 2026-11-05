@@ -85,7 +85,7 @@ public:
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	PCG_API bool IsValid(FValidationData const& InValidationData) const override;
-	PCG_API void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData);
+	PCG_API void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	PCG_API void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 

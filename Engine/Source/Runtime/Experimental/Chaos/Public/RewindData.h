@@ -193,7 +193,7 @@ struct TDataRewindHistory : public FBaseRewindHistory
 	FORCEINLINE virtual ~TDataRewindHistory() = default;
 
 	/** Initialize history */
-	virtual void Initialize()
+	virtual void Initialize() override
 	{
 		LatestFrame = INDEX_NONE;
 		// Iterate over current data to find latest frame
@@ -571,12 +571,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Return the max size of the history */
-	virtual const int32 GetHistorySize() const
+	virtual const int32 GetHistorySize() const override
 	{
 		return NumFrames;
 	}
 
-	virtual const bool HasDataInHistory() const
+	virtual const bool HasDataInHistory() const override
 	{
 		return LatestFrame > INDEX_NONE;
 	}
@@ -609,7 +609,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return static_cast<uint32>(Idx);
 	}
 
-	FORCEINLINE virtual void ResetFast()
+	FORCEINLINE virtual void ResetFast() override
 	{
 		LatestFrame = INDEX_NONE;
 		CurrentFrame = 0;

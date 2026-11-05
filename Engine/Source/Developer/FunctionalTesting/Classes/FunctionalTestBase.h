@@ -18,14 +18,14 @@ public:
 	 *
 	 * @return true to suppress logs
 	 */
-	FUNCTIONALTESTING_API virtual bool SuppressLogs();
+	FUNCTIONALTESTING_API virtual bool SuppressLogs() override;
 
 	/**
 	 * Should the log category be captured and surfaced as part of the test.
 	 *
 	 * @return true to allow a log category through.
 	 */
-	FUNCTIONALTESTING_API virtual bool ShouldCaptureLogCategory(const class FName& Category) const;
+	FUNCTIONALTESTING_API virtual bool ShouldCaptureLogCategory(const class FName& Category) const override;
 
 
 	/**

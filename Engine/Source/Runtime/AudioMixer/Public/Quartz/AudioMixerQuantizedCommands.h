@@ -28,9 +28,9 @@ namespace Audio
 		AUDIOMIXER_API virtual FName GetCommandName() const override;
 		
 		// for your implementation, a new EQuartzCommandType needs to be defined in QuartzQuantizationUtilities.h
-		virtual EQuartzCommandType GetCommandType() const { return EQuartzCommandType::PlaySound; };
+		virtual EQuartzCommandType GetCommandType() const override { return EQuartzCommandType::PlaySound; };
 
-		virtual int32 OverrideFramesUntilExec(int32 NumFramesUntilExec);
+		virtual int32 OverrideFramesUntilExec(int32 NumFramesUntilExec) override;
 
 	protected:
 		TSharedPtr<FQuartzClock> OwningClockPtr{ nullptr };
@@ -56,7 +56,7 @@ namespace Audio
 		virtual bool RequiresAudioDevice() const override { return true; }
 
 		AUDIOMIXER_API virtual FName GetCommandName() const override;
-		virtual EQuartzCommandType GetCommandType() const { return EQuartzCommandType::QueueSoundToPlay; };
+		virtual EQuartzCommandType GetCommandType() const override { return EQuartzCommandType::QueueSoundToPlay; };
 
 		AUDIOMIXER_API void SetQueueCommand(const FAudioComponentCommandInfo& InAudioCommandData);
 
@@ -87,7 +87,7 @@ namespace Audio
 		virtual bool IsClockAltering() override { return true; }
 
 		AUDIOMIXER_API virtual FName GetCommandName() const override;
-		virtual EQuartzCommandType GetCommandType() const { return EQuartzCommandType::TickRateChange; };
+		virtual EQuartzCommandType GetCommandType() const override { return EQuartzCommandType::TickRateChange; };
 
 	private:
 		FQuartzClockTickRate TickRate;
@@ -109,7 +109,7 @@ namespace Audio
 		virtual bool IsClockAltering() override { return true; }
 
 		AUDIOMIXER_API virtual FName GetCommandName() const override;
-		virtual EQuartzCommandType GetCommandType() const { return EQuartzCommandType::TransportReset; };
+		virtual EQuartzCommandType GetCommandType() const override { return EQuartzCommandType::TransportReset; };
 
 	private:
 		TSharedPtr<FQuartzClock> OwningClockPtr{ nullptr };
@@ -130,7 +130,7 @@ namespace Audio
 		virtual bool IsClockAltering() override { return true; }
 
 		AUDIOMIXER_API virtual FName GetCommandName() const override;
-		virtual EQuartzCommandType GetCommandType() const { return EQuartzCommandType::StartOtherClock; };
+		virtual EQuartzCommandType GetCommandType() const override { return EQuartzCommandType::StartOtherClock; };
 
 	private:
 		TSharedPtr<FQuartzClock> OwningClockPtr{ nullptr };

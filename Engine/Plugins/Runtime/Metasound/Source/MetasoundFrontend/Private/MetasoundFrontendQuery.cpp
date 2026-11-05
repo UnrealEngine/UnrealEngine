@@ -929,7 +929,7 @@ namespace Metasound
 				}
 			}
 
-			virtual bool IsDependentOnPartitionComposition() const 
+			virtual bool IsDependentOnPartitionComposition() const override 
 			{
 				// Results may change depending on what is in the partition.
 				return true;
@@ -1003,7 +1003,7 @@ namespace Metasound
 				}
 			}
 
-			virtual bool IsDependentOnPartitionComposition() const 
+			virtual bool IsDependentOnPartitionComposition() const override 
 			{
 				// Merge is required because values under limit may be different
 				// after merge.

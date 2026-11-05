@@ -72,11 +72,11 @@ namespace Chaos
 			);
 		}
 
-		virtual const FString GetDebugName() const { return TEXT("Clutch"); }
+		virtual const FString GetDebugName() const override { return TEXT("Clutch"); }
 
 		UE_API virtual bool GetDebugString(FString& StringOut) const override;
 
-		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem);
+		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 
 	private:
 

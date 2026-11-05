@@ -615,8 +615,8 @@ private:
 
 private:
 
-	MOVIESCENETRACKS_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
-	MOVIESCENETRACKS_API virtual FString GetReferencerName() const;
+	MOVIESCENETRACKS_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	MOVIESCENETRACKS_API virtual FString GetReferencerName() const override;
 
 protected:
 

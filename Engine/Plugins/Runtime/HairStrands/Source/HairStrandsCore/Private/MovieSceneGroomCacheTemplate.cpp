@@ -11,7 +11,7 @@ DECLARE_CYCLE_STAT(TEXT("Groom Cache Token Execute"), MovieSceneEval_GroomCache_
 /** Used to set Manual Tick back to previous when outside section */
 struct FPreAnimatedGroomCacheTokenProducer : IMovieScenePreAnimatedTokenProducer
 {
-	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const
+	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
 	{
 		struct FToken : IMovieScenePreAnimatedToken
 		{
@@ -21,7 +21,7 @@ struct FPreAnimatedGroomCacheTokenProducer : IMovieScenePreAnimatedTokenProducer
 				bInManualTick = InComponent->GetManualTick();
 			}
 
-			virtual void RestoreState(UObject& ObjectToRestore, const UE::MovieScene::FRestoreStateParams& Params)
+			virtual void RestoreState(UObject& ObjectToRestore, const UE::MovieScene::FRestoreStateParams& Params) override
 			{
 				UGroomComponent* Component = CastChecked<UGroomComponent>(&ObjectToRestore);
 				Component->SetManualTick(bInManualTick);

@@ -179,7 +179,7 @@ struct FRigUnit_IsSlotActive : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 	
 	// The name of the slot
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
@@ -197,7 +197,7 @@ struct FRigUnit_GetSlotLocalWeight : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 	
 	// The name of the slot
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))

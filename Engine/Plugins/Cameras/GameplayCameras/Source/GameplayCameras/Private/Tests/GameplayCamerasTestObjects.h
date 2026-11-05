@@ -130,6 +130,6 @@ public:
 protected:
 
 	// UCameraAction interface.
-	virtual FCameraActionEvaluatorPtr OnBuildEvaluator(FCameraActionEvaluatorBuilder& Builder) const;
+	virtual FCameraActionEvaluatorPtr OnBuildEvaluator(FCameraActionEvaluatorBuilder& Builder) const override;
 };
 

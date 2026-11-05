@@ -96,18 +96,18 @@ public:
 		return Subsystem;
 	}
 
-	virtual FUniqueNetIdPtr CreateForeignUniqueNetId(const FString& Str, FName Type) const
+	virtual FUniqueNetIdPtr CreateForeignUniqueNetId(const FString& Str, FName Type) const override
 	{
 		return FUniqueNetIdString::Create(Str, Type);
 	}
 
-	virtual uint8 GetReplicationHashForSubsystem(FName SubsystemName) const
+	virtual uint8 GetReplicationHashForSubsystem(FName SubsystemName) const override
 	{
 		const uint8* NameHash = SubsystemNameToHash.Find(SubsystemName);
 		return NameHash ? *NameHash : 0;
 	}
 
-	virtual FName GetSubsystemFromReplicationHash(uint8 InHash) const
+	virtual FName GetSubsystemFromReplicationHash(uint8 InHash) const override
 	{
 		const FName* Name = HashToSubsystemName.Find(InHash);
 		return Name ? *Name : NAME_None;

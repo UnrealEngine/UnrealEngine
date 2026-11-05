@@ -47,7 +47,7 @@ public:
 	FVector3d LastSmoothBrushPosLocal;
 	FVector3d LastSmoothBrushNormalLocal;;
 
-	virtual void BeginStroke(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& InitialVertices) 
+	virtual void BeginStroke(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& InitialVertices) override 
 	{
 		LastSmoothBrushPosLocal = Stamp.LocalFrame.Origin;
 		LastSmoothBrushNormalLocal = Stamp.LocalFrame.Z();
@@ -101,7 +101,7 @@ public:
 	}
 
 
-	virtual ESculptBrushOpTargetType GetBrushTargetType() const
+	virtual ESculptBrushOpTargetType GetBrushTargetType() const override
 	{
 		return ESculptBrushOpTargetType::TargetMesh;
 	}

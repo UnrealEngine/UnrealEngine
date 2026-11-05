@@ -66,7 +66,7 @@ namespace Chaos
 		/**
 		 * Is Module of a specific type - used for casting
 		 */
-		virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const { return (InType & TorqueBased); }
+		virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override { return (InType & TorqueBased); }
 
 		void SetDriveTorque(float TorqueIn) { DriveTorque = TorqueIn; }
 		float GetDriveTorque() const { return DriveTorque; }

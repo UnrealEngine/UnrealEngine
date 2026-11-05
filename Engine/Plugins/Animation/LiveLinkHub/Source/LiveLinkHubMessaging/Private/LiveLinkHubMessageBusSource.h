@@ -29,8 +29,8 @@ protected:
 	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override { return ULiveLinkHubMessageBusSourceSettings::StaticClass(); }
 	virtual bool RequestSourceShutdown() override;
 	// This lets child classes the opportunity to add custom message handlers to the endpoint builder
-	virtual void InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder);
-	virtual void PostInitializeMessageEndpoint(const TSharedPtr<FMessageEndpoint>& Endpoint);
+	virtual void InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder) override;
+	virtual void PostInitializeMessageEndpoint(const TSharedPtr<FMessageEndpoint>& Endpoint) override;
 	//~ End FLiveLinkMessageBusSource
 
 	// Send connect message to the provider and start the heartbeat emitter

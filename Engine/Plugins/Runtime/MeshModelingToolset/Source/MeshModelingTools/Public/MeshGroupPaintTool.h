@@ -422,16 +422,16 @@ public:
 	UE_API void ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<int32>& ROIBuffer, TArray<int32>& OutputBuffer);
 
 	// we override these so we can update the separate BrushSize property added for this tool
-	UE_API virtual void IncreaseBrushRadiusAction();
-	UE_API virtual void DecreaseBrushRadiusAction();
-	UE_API virtual void IncreaseBrushRadiusSmallStepAction();
-	UE_API virtual void DecreaseBrushRadiusSmallStepAction();
+	UE_API virtual void IncreaseBrushRadiusAction() override;
+	UE_API virtual void DecreaseBrushRadiusAction() override;
+	UE_API virtual void IncreaseBrushRadiusSmallStepAction() override;
+	UE_API virtual void DecreaseBrushRadiusSmallStepAction() override;
 
 protected:
 	// UMeshSculptToolBase API
-	UE_API virtual UBaseDynamicMeshComponent* GetSculptMeshComponent();
-	virtual FDynamicMesh3* GetBaseMesh() { check(false); return nullptr; }
-	virtual const FDynamicMesh3* GetBaseMesh() const { check(false); return nullptr; }
+	UE_API virtual UBaseDynamicMeshComponent* GetSculptMeshComponent() override;
+	virtual FDynamicMesh3* GetBaseMesh() override { check(false); return nullptr; }
+	virtual const FDynamicMesh3* GetBaseMesh() const override { check(false); return nullptr; }
 
 	UE_API virtual int32 FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const override;
 	UE_API virtual int32 FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const override;
@@ -442,7 +442,7 @@ protected:
 
 	virtual bool SharesBrushPropertiesChanges() const override { return false; }
 
-	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
+	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp() override;
 	// end UMeshSculptToolBase API
 
 

@@ -19,7 +19,7 @@ struct FRigUnit_GenerateCharacterMovementComponentTrajectory : public FRigUnit_A
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The input character movement component to create the trajectory for
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))

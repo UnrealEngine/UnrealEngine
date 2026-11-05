@@ -57,7 +57,7 @@ namespace Audio
 		HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR pwstrDeviceId) override;;
 		HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR pwstrDeviceId) override;
 		HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR pwstrDeviceId, DWORD dwNewState) override;
-		HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR pwstrDeviceId, const PROPERTYKEY key);
+		HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR pwstrDeviceId, const PROPERTYKEY key) override;
 		// End IMMNotificationClient overrides
 
 #if PLATFORM_WINDOWS
@@ -93,7 +93,7 @@ namespace Audio
 			AudioSessionState NewState) override;
 
 		HRESULT STDMETHODCALLTYPE OnSessionDisconnected(
-			AudioSessionDisconnectReason InDisconnectReason);
+			AudioSessionDisconnectReason InDisconnectReason) override;
 		// End IAudioSessionEvents overrides
 
 	private:

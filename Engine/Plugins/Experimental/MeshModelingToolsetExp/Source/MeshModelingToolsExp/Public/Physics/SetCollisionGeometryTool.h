@@ -33,7 +33,7 @@ class USetCollisionGeometryToolBuilder : public UMultiSelectionMeshEditingToolBu
 
 public:
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	UE_API virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const;
+	UE_API virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const override;
 	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:

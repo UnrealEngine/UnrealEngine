@@ -649,7 +649,7 @@ namespace ImagePlateFrameCache
 		}
 
 		/** Run the thread */
-		virtual uint32 Run()
+		virtual uint32 Run() override
 		{
 			static int32 MaxConcurrentLoads = 3;
 

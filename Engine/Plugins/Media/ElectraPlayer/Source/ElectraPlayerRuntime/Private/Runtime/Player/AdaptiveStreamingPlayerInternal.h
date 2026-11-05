@@ -1441,7 +1441,7 @@ private:
 				Decoder->SuspendOrResumeDecoder(true, FParamDict());
 			}
 		}
-		virtual void DecoderInputNeeded(const IAccessUnitBufferListener::FBufferStats& currentInputBufferStats)
+		virtual void DecoderInputNeeded(const IAccessUnitBufferListener::FBufferStats& currentInputBufferStats) override
 		{
 			if (Parent)
 			{
@@ -1449,7 +1449,7 @@ private:
 			}
 		}
 
-		virtual void DecoderOutputReady(const IDecoderOutputBufferListener::FDecodeReadyStats& currentReadyStats)
+		virtual void DecoderOutputReady(const IDecoderOutputBufferListener::FDecodeReadyStats& currentReadyStats) override
 		{
 			if (Parent)
 			{
@@ -1522,7 +1522,7 @@ private:
 				Decoder->SuspendOrResumeDecoder(true, FParamDict());
 			}
 		}
-		virtual void DecoderInputNeeded(const IAccessUnitBufferListener::FBufferStats& currentInputBufferStats)
+		virtual void DecoderInputNeeded(const IAccessUnitBufferListener::FBufferStats& currentInputBufferStats) override
 		{
 			if (Parent)
 			{
@@ -1530,7 +1530,7 @@ private:
 			}
 		}
 
-		virtual void DecoderOutputReady(const IDecoderOutputBufferListener::FDecodeReadyStats& currentReadyStats)
+		virtual void DecoderOutputReady(const IDecoderOutputBufferListener::FDecodeReadyStats& currentReadyStats) override
 		{
 			if (Parent)
 			{

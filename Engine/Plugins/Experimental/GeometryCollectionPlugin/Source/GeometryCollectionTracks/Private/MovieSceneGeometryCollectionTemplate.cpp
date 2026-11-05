@@ -17,7 +17,7 @@ DECLARE_CYCLE_STAT(TEXT("Geometry Collection Token Execute"), MovieSceneEval_Geo
 /** Used to set Manual Tick back to previous when outside section */
 struct FPreAnimatedGeometryCollectionTokenProducer : IMovieScenePreAnimatedTokenProducer
 {
-	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const
+	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
 	{
 		struct FToken : IMovieScenePreAnimatedToken
 		{
@@ -31,7 +31,7 @@ struct FPreAnimatedGeometryCollectionTokenProducer : IMovieScenePreAnimatedToken
 				OriginalCacheMode = InComponent->CacheParameters.CacheMode;
 			}
 
-			virtual void RestoreState(UObject& Object, const UE::MovieScene::FRestoreStateParams& Params)
+			virtual void RestoreState(UObject& Object, const UE::MovieScene::FRestoreStateParams& Params) override
 			{
 				// This is called after Sequencer tears down, or stops evaluating the section (depending on user settings).
 				// Use this to restore any changes you made to the object.

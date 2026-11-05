@@ -59,12 +59,12 @@ private:
 
 public:
 
-	virtual bool IsDynamic() const
+	virtual bool IsDynamic() const override
 	{
 		return false;
 	}
 
-	virtual bool IsPreregistered() const
+	virtual bool IsPreregistered() const override
 	{
 		return false;
 	}
@@ -113,7 +113,7 @@ public:
 		return true;
 	}
 
-	virtual bool IsPreregistered() const
+	virtual bool IsPreregistered() const override
 	{
 		return false;
 	}
@@ -151,7 +151,7 @@ public:
 		return true;
 	}
 
-	virtual bool IsPreregistered() const
+	virtual bool IsPreregistered() const override
 	{
 		return true;
 	}

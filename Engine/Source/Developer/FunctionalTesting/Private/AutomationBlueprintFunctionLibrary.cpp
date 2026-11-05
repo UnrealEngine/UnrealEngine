@@ -163,7 +163,7 @@ public:
 	}
 
 	/** ISceneViewExtension interface */
-	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
+	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override
 	{
 		//if (Options.VisualizeBuffer != NAME_None)
 		//{

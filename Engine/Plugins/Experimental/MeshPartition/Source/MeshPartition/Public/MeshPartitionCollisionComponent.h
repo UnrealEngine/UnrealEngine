@@ -64,7 +64,7 @@ public:
 
 private:
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	MESHPARTITION_API void Serialize(FArchive& Ar);
+	MESHPARTITION_API void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITORONLY_DATA
 	UBodySetup* CreateBodySetupHelper();

@@ -98,12 +98,12 @@ THIRD_PARTY_INCLUDES_END
 class ACLAllocator final : public acl::iallocator
 {
 public:
-	virtual void* allocate(size_t size, size_t alignment = acl::iallocator::k_default_alignment)
+	virtual void* allocate(size_t size, size_t alignment = acl::iallocator::k_default_alignment) override
 	{
 		return FMemory::Malloc(size, alignment);
 	}
 
-	virtual void deallocate(void* ptr, size_t size)
+	virtual void deallocate(void* ptr, size_t size) override
 	{
 		FMemory::Free(ptr);
 	}

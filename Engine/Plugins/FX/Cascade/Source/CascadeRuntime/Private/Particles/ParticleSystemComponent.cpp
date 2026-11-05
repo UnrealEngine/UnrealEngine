@@ -292,7 +292,7 @@ public:
 	virtual TWeakObjectPtr<UWorld> GetWeakWorld() const override { return Component->GetWorld(); }
 	virtual bool HasWorld() const override { return Component->GetWorld() != nullptr; }
 	virtual bool HasWorldSettings() const override { UWorld* World = Component->GetWorld(); return World ? World->GetWorldSettings() != nullptr : false; };
-	virtual bool IsGameWorld() const { UWorld* World = Component->GetWorld(); return World ? World->IsGameWorld() : false; }
+	virtual bool IsGameWorld() const override { UWorld* World = Component->GetWorld(); return World ? World->IsGameWorld() : false; }
 	virtual float GetWorldTimeSeconds() const override { UWorld* World = Component->GetWorld(); return World ? World->GetTimeSeconds() : 0.0f; }
 	virtual float GetWorldEffectiveTimeDilation() const override
 	{
@@ -5083,7 +5083,7 @@ public:
 	{
 		ArIsCountingMemory = 1;
 	}
-	void CountBytes(SIZE_T InNum, SIZE_T InMax)
+	void CountBytes(SIZE_T InNum, SIZE_T InMax) override
 	{
 		Num += InNum;
 		Max += InMax;

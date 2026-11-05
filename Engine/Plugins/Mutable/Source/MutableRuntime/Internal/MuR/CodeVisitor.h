@@ -249,7 +249,7 @@ namespace UE::Mutable::Private
 
     protected:
 
-        virtual bool Visit(FOperation::ADDRESS Address, const FProgram& Program)
+        virtual bool Visit(FOperation::ADDRESS Address, const FProgram& Program) override
         {
             bool bRecurse = true;
 

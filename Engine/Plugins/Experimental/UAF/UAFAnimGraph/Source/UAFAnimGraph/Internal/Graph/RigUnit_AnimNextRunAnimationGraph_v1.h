@@ -28,7 +28,7 @@ struct FRigUnit_AnimNextRunAnimationGraph_v1 : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API void Execute() override;
 
 	// Graph to run
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, ExportAsReference="true"))

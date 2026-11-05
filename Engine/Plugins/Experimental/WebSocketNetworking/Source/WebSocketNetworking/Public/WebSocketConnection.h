@@ -23,8 +23,8 @@ class UWebSocketConnection : public UNetConnection
 	UE_API FString LowLevelGetRemoteAddress(bool bAppendPort = false) override;
 	UE_API FString LowLevelDescribe() override;
 	UE_API virtual void Tick(float DeltaSeconds) override;
-	UE_API virtual void FinishDestroy();
-	UE_API virtual void ReceivedRawPacket(void* Data,int32 Count);
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual void ReceivedRawPacket(void* Data,int32 Count) override;
 	//~ End NetConnection Interface
 
 

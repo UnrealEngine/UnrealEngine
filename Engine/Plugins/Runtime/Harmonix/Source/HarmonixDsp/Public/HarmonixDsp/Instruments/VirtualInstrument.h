@@ -89,7 +89,7 @@ public:
 	virtual void SetQuarterNote(float QuarterNote) {}
 	virtual void SetTempo(float Bpm) {}
 
-	virtual void SetSampleRate(float InSampleRateHz) = 0;
+	virtual void SetSampleRate(float InSampleRateHz) override = 0;
 
 	UE_API virtual void HandleMidiMessage(FMidiVoiceId InVoiceId, int8 InStatus, int8 InData1, int8 InData2, int32 InEventTick = 0, int32 InCurrentTick = 0, float InMsOffset = 0.0f);
 

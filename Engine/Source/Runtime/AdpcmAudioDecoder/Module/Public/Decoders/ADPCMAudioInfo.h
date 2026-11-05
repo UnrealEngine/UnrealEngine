@@ -95,15 +95,15 @@ public:
 	ADPCMAUDIODECODER_API FADPCMAudioInfo(void);
 	ADPCMAUDIODECODER_API virtual ~FADPCMAudioInfo(void);
 	// ICompressedAudioInfo Interface
-	ADPCMAUDIODECODER_API virtual bool ReadCompressedInfo(const uint8* InSrcBufferData, uint32 InSrcBufferDataSize, struct FSoundQualityInfo* QualityInfo);
-	ADPCMAUDIODECODER_API virtual bool ReadCompressedData(uint8* Destination, bool bLooping, uint32 BufferSize);
-	ADPCMAUDIODECODER_API virtual void SeekToTime(const float SeekTime);
-	ADPCMAUDIODECODER_API virtual void SeekToFrame(const uint32 SeekFrame);
-	ADPCMAUDIODECODER_API virtual void ExpandFile(uint8* DstBuffer, struct FSoundQualityInfo* QualityInfo);
-	virtual void EnableHalfRate(bool HalfRate) {};
-	virtual uint32 GetSourceBufferSize() const { return SrcBufferDataSize; }
-	virtual bool UsesVorbisChannelOrdering() const { return false; }
-	virtual int GetStreamBufferSize() const;
+	ADPCMAUDIODECODER_API virtual bool ReadCompressedInfo(const uint8* InSrcBufferData, uint32 InSrcBufferDataSize, struct FSoundQualityInfo* QualityInfo) override;
+	ADPCMAUDIODECODER_API virtual bool ReadCompressedData(uint8* Destination, bool bLooping, uint32 BufferSize) override;
+	ADPCMAUDIODECODER_API virtual void SeekToTime(const float SeekTime) override;
+	ADPCMAUDIODECODER_API virtual void SeekToFrame(const uint32 SeekFrame) override;
+	ADPCMAUDIODECODER_API virtual void ExpandFile(uint8* DstBuffer, struct FSoundQualityInfo* QualityInfo) override;
+	virtual void EnableHalfRate(bool HalfRate) override {};
+	virtual uint32 GetSourceBufferSize() const override { return SrcBufferDataSize; }
+	virtual bool UsesVorbisChannelOrdering() const override { return false; }
+	virtual int GetStreamBufferSize() const override;
 
 	// Additional overrides for streaming
 	virtual bool SupportsStreaming() const override {return true;}

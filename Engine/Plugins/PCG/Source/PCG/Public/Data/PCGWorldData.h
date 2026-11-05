@@ -346,7 +346,7 @@ public:
 
 	PCG_API IPCGGraphExecutionSource* GetOriginatingSource() const;
 	PCG_API void SetOriginatingSource(IPCGGraphExecutionSource* InExecutionSource);
-	PCG_API UWorld* GetWorld() const;
+	PCG_API UWorld* GetWorld() const override;
 	
 	TArray<FSoftObjectPath>& GetMutableFilteredObjects() { CachedFilteredObjectsDirty = true; return FilteredObjects; }
 	const TArray<FSoftObjectPath>& GetConstFilteredObjects() const { return FilteredObjects; }
@@ -367,7 +367,7 @@ protected:
 
 public:
 	//~Begin UPCGSpatialDataWithPointCache
-	virtual bool SupportsBoundedPointData() const { return true; }
+	virtual bool SupportsBoundedPointData() const override { return true; }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override { return CreatePointData(Context, FBox(EForceInit::ForceInit)); }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context, const FBox& InBounds) const override;
 	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
@@ -421,7 +421,7 @@ public:
 
 	PCG_API IPCGGraphExecutionSource* GetOriginatingSource() const;
 	PCG_API void SetOriginatingSource(IPCGGraphExecutionSource* InExecutionSource);
-	PCG_API UWorld* GetWorld() const;
+	PCG_API UWorld* GetWorld() const override;
 	
 	TArray<FSoftObjectPath>& GetMutableFilteredObjects() { CachedFilteredObjectsDirty = true; return FilteredObjects; }
 	const TArray<FSoftObjectPath>& GetConstFilteredObjects() const { return FilteredObjects; }
@@ -450,7 +450,7 @@ protected:
 	const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 public:
 	// ~Begin UPCGSpatialDataWithPointCache interface
-	virtual bool SupportsBoundedPointData() const { return true; }
+	virtual bool SupportsBoundedPointData() const override { return true; }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override { return CreatePointData(Context, FBox(EForceInit::ForceInit)); }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context, const FBox& InBounds) const override;
 	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;

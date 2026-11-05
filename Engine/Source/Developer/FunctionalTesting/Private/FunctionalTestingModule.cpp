@@ -33,7 +33,7 @@ public:
 	virtual bool IsRunning() const override;
 	virtual bool IsFinished() const override;
 	virtual void SetManager(class UFunctionalTestingManager* NewManager) override;
-	virtual class UFunctionalTestingManager* GetCurrentManager();
+	virtual class UFunctionalTestingManager* GetCurrentManager() override;
 	virtual void SetLooping(const bool bLoop) override;
 	virtual void GetMapTests(bool bEditorOnlyTests, TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands, TArray<FString>& OutTestMapAssets) const override;
 	virtual void GetMapTests(bool bEditorOnlyTests, TArray<FFunctionalTestInfo>& OutTestInfo, TArray<FString>& OutTestMapAssets) const override;

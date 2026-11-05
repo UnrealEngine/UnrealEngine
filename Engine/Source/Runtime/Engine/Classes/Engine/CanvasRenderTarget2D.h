@@ -41,7 +41,7 @@ public:
 	 * texture to make it available for rendering.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Canvas Render Target 2D")
-	void UpdateResource() { UpdateResourceWithParams(EUpdateResourceFlags::None); }
+	void UpdateResource() override { UpdateResourceWithParams(EUpdateResourceFlags::None); }
 
 	/**
 	 * Creates a new canvas render target and initializes it to the specified dimensions

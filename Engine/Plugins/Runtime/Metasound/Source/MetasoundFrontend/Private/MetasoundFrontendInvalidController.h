@@ -119,7 +119,7 @@ namespace Metasound
 
 			virtual bool ClearLiteral() override { return false; }
 			virtual const FMetasoundFrontendLiteral* GetLiteral() const override { return nullptr; }
-			virtual void SetLiteral(const FMetasoundFrontendLiteral& InLiteral) { };
+			virtual void SetLiteral(const FMetasoundFrontendLiteral& InLiteral) override { };
 			virtual const FMetasoundFrontendLiteral* GetClassDefaultLiteral() const override { return nullptr; }
 			virtual FGuid GetOwningNodeID() const override { return Metasound::FrontendInvalidID; }
 			UE_API virtual FNodeHandle GetOwningNode() override;
@@ -256,7 +256,7 @@ namespace Metasound
 #endif // WITH_EDITOR
 
 			UE_DEPRECATED(5.8, "Controllers are being actively deprecated, and this call was not thread safe in certain contexts")
-			virtual const FMetasoundFrontendVersion& GetInterfaceVersion() const { return FMetasoundFrontendVersion::GetInvalid(); }
+			virtual const FMetasoundFrontendVersion& GetInterfaceVersion() const override { return FMetasoundFrontendVersion::GetInvalid(); }
 
 			UE_DEPRECATED(5.8, "Controllers are being actively deprecated, and this call was not thread safe in certain contexts")
 			virtual bool IsInterfaceMember() const override { return false; }
@@ -335,7 +335,7 @@ namespace Metasound
 
 			virtual FVariableHandle AddVariable(const FName& InDataTypeName) override { return IVariableController::GetInvalidHandle(); }
 			virtual FVariableHandle FindVariable(const FGuid& InVariableID) override { return IVariableController::GetInvalidHandle(); }
-			virtual FConstVariableHandle FindVariable(const FGuid& InVariableID) const { return IVariableController::GetInvalidHandle(); }
+			virtual FConstVariableHandle FindVariable(const FGuid& InVariableID) const override { return IVariableController::GetInvalidHandle(); }
 			virtual FVariableHandle FindVariableContainingNode(const FGuid& InNodeID) override { return IVariableController::GetInvalidHandle(); }
 			virtual FConstVariableHandle FindVariableContainingNode(const FGuid& InNodeID) const override { return IVariableController::GetInvalidHandle(); }
 			virtual TArray<FVariableHandle> GetVariables() override { return TArray<FVariableHandle>(); }

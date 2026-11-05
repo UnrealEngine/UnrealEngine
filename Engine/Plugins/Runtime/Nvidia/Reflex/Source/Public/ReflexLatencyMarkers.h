@@ -35,11 +35,11 @@ public:
 	bool bFlashIndicatorEnabled = false;
 	bool bFlashIndicatorDriverControlled = false;
 
-	virtual void Tick(float DeltaTime);
-	virtual bool IsTickable() const { return true; }
-	virtual bool IsTickableInEditor() const { return true; }
-	virtual bool IsTickableWhenPaused() const { return true; }
-	virtual TStatId GetStatId(void) const { RETURN_QUICK_DECLARE_CYCLE_STAT(FLatencyMarkers, STATGROUP_Tickables); }
+	virtual void Tick(float DeltaTime) override;
+	virtual bool IsTickable() const override { return true; }
+	virtual bool IsTickableInEditor() const override { return true; }
+	virtual bool IsTickableWhenPaused() const override { return true; }
+	virtual TStatId GetStatId(void) const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FLatencyMarkers, STATGROUP_Tickables); }
 
 	virtual void Initialize() override;
 

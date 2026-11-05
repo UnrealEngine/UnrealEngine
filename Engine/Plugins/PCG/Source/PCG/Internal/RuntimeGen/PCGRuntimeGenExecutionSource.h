@@ -40,7 +40,7 @@ public:
 	UPCGData* GetSelfData() const;
 	int32 GetSeed() const;
 	FString GetDebugName() const;
-	UWorld* GetWorld() const;
+	UWorld* GetWorld() const override;
 	UObject* GetTarget() const;
 	bool IsActive() const;
 	bool HasAuthority() const;

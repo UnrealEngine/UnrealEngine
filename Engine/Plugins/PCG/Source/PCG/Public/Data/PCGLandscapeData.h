@@ -73,7 +73,7 @@ public:
 	UE_API void Initialize(const TArray<TWeakObjectPtr<ALandscapeProxy>>& InLandscapes, const FBox& InBounds, const FPCGLandscapeDataProps& InDataProps);
 
 	// ~Begin UObject interface
-	UE_API virtual void PostLoad();
+	UE_API virtual void PostLoad() override;
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
@@ -96,7 +96,7 @@ protected:
 
 public:
 	// ~Begin UPCGSpatialDataWithPointCache interface
-	virtual bool SupportsBoundedPointData() const { return true; }
+	virtual bool SupportsBoundedPointData() const override { return true; }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override { return CreatePointData(Context, FBox(EForceInit::ForceInit)); }
 	UE_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context, const FBox& InBounds) const override;
 	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;

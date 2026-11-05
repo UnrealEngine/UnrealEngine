@@ -15,8 +15,8 @@ class UChaosCharacterCrouchCheck : public UChaosMovementModeTransition
 public:
 	CHAOSMOVER_API UChaosCharacterCrouchCheck(const FObjectInitializer& ObjectInitializer);
 
-	CHAOSMOVER_API virtual void OnRegistered();
-	CHAOSMOVER_API virtual void OnUnregistered();
+	CHAOSMOVER_API virtual void OnRegistered() override;
+	CHAOSMOVER_API virtual void OnUnregistered() override;
 
 	CHAOSMOVER_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
 	CHAOSMOVER_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;

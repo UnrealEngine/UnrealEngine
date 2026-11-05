@@ -301,9 +301,9 @@ struct FHairGroupInstance : public FHairStrandsInstance
 	}
 
 	virtual const FBoxSphereBounds& GetBounds() const override { return Debug.Proxy->GetBounds(); }
-	virtual const FBoxSphereBounds& GetLocalBounds() const { return Debug.Proxy->GetLocalBounds(); }
-	virtual const FHairGroupPublicData* GetHairData() const { return HairGroupPublicData; }
-	virtual const EHairGeometryType GetHairGeometry() const { return GeometryType; }
+	virtual const FBoxSphereBounds& GetLocalBounds() const override { return Debug.Proxy->GetLocalBounds(); }
+	virtual const FHairGroupPublicData* GetHairData() const override { return HairGroupPublicData; }
+	virtual const EHairGeometryType GetHairGeometry() const override { return GeometryType; }
 
 	/** Get the rest local to world transform according to the internal binding type */
 	inline const FTransform& GetRestLocalToWorld() const

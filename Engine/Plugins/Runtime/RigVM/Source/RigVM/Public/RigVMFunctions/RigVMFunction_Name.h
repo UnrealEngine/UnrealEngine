@@ -13,7 +13,7 @@ struct FRigVMFunction_NameBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 
-	virtual void Execute() {}
+	virtual void Execute() override {}
 };
 
 /**

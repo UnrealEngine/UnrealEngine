@@ -65,7 +65,7 @@ class UMaterialExpressionLandscapeGrassOutput : public UMaterialExpressionCustom
 #endif
 
 	virtual int32 GetNumOutputs() const override { return GrassTypes.Num(); }
-	virtual int32 GetMaxOutputs() const { return MaxGrassTypes; };
+	virtual int32 GetMaxOutputs() const override { return MaxGrassTypes; };
 	virtual FString GetFunctionName() const override { return TEXT("GetGrassWeight"); }
 
 	UPROPERTY(EditAnywhere, Category = UMaterialExpressionLandscapeGrassOutput)

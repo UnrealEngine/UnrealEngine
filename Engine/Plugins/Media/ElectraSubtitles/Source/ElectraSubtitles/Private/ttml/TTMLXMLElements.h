@@ -175,7 +175,7 @@ public:
 
 	virtual FTTMLTimeContainer* GetTimeContainer() override
 	{ return this; }
-	virtual void RecalculateTimes(bool bRecursively);
+	virtual void RecalculateTimes(bool bRecursively) override;
 
 	virtual void SetText(FString InText);
 	virtual const FString& GetText() const
@@ -197,11 +197,11 @@ class FTTMLXML_BR_Element : public FTTMLXML_ContentElement
 public:
 	FTTMLXML_BR_Element(const FString& InName, EType InType=EType::Br) : Super(InName, InType) { }
 	virtual ~FTTMLXML_BR_Element() = default;
-	virtual const FString& GetText() const
+	virtual const FString& GetText() const override
 	{ static FString LineFeed(TEXT("\n")); return LineFeed; }
-	virtual bool GetPreserveSpace() const
+	virtual bool GetPreserveSpace() const override
 	{ return true; }
-	virtual void SetPreserveSpace(bool bInPreserveSpace)
+	virtual void SetPreserveSpace(bool bInPreserveSpace) override
 	{ }
 };
 
@@ -235,7 +235,7 @@ public:
 
 	virtual FTTMLTimeContainer* GetTimeContainer() override
 	{ return this; }
-	virtual void RecalculateTimes(bool bRecursively);
+	virtual void RecalculateTimes(bool bRecursively) override;
 
 	const TArray<TSharedPtr<FTTMLXML_ContentElement, ESPMode::ThreadSafe>>& GetContentElements() const
 	{ return ContentElements; }
@@ -258,7 +258,7 @@ public:
 
 	virtual FTTMLTimeContainer* GetTimeContainer() override
 	{ return this; }
-	virtual void RecalculateTimes(bool bRecursively);
+	virtual void RecalculateTimes(bool bRecursively) override;
 
 	const TArray<TSharedPtr<FTTMLXML_DivElement, ESPMode::ThreadSafe>>& GetDivs() const
 	{ return Divs; }

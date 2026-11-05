@@ -2849,9 +2849,9 @@ class FLightGridFeedbackStatus : public FRenderResource
 public:
 	virtual ~FLightGridFeedbackStatus() {}
 
-	virtual void InitRHI(FRHICommandListBase& RHICmdList);
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 
-	virtual void ReleaseRHI();
+	virtual void ReleaseRHI() override;
 
 	uint32 GetStatusMessageId() const { return StatusFeedbackSocket.GetMessageId().GetIndex(); }
 

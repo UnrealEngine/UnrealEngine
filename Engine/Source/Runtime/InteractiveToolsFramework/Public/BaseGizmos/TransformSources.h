@@ -35,12 +35,12 @@ class UGizmoBaseTransformSource : public UObject, public IGizmoTransformSource
 {
 	GENERATED_BODY()
 public:
-	virtual FTransform GetTransform() const
+	virtual FTransform GetTransform() const override
 	{
 		return FTransform::Identity;
 	}
 
-	virtual void SetTransform(const FTransform& NewTransform)
+	virtual void SetTransform(const FTransform& NewTransform) override
 	{
 		check(false);   // not implemented
 	}

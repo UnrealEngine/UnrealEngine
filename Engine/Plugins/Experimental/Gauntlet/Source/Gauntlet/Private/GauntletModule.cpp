@@ -35,9 +35,9 @@ public:
 
 	FString			GetCurrentMap() const { return CurrentMap; }
 
-	void			SetScreenshotPeriod(float Period) { ScreenshotPeriod = Period; }
+	void			SetScreenshotPeriod(float Period) override { ScreenshotPeriod = Period; }
 
-	GAUNTLET_API void			MarkHeartbeatActive(const FString& OptionalStatusMessage = FString());
+	GAUNTLET_API void			MarkHeartbeatActive(const FString& OptionalStatusMessage = FString()) override;
 
 	GAUNTLET_API UGauntletTestController*	GetTestController(UClass* ControllerClass) override;
 

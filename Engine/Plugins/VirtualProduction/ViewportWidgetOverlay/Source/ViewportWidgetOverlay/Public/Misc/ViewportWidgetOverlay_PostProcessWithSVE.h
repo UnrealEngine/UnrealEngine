@@ -21,7 +21,7 @@ struct FViewportWidgetOverlay_PostProcessWithSVE : public FViewportWidgetOverlay
 	GENERATED_BODY()
 
 	UE_API bool Display(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale);
-	UE_API void Hide(UWorld* World);
+	UE_API void Hide(UWorld* World) override;
 	UE_API void Tick(UWorld* World, float DeltaSeconds);
 
 	/**

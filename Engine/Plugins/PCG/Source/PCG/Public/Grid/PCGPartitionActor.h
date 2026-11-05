@@ -37,7 +37,7 @@ public:
 	//~End UObject Interface
 
 	//~Begin AActor Interface
-	UE_API virtual void BeginPlay();
+	UE_API virtual void BeginPlay() override;
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	UE_API virtual void GetActorBounds(bool bOnlyCollidingComponents, FVector& Origin, FVector& BoxExtent, bool bIncludeFromChildActors) const override;
 	UE_API virtual void PostRegisterAllComponents() override;

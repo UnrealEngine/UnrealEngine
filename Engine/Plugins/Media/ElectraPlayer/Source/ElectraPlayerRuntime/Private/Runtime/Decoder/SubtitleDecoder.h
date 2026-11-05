@@ -46,13 +46,13 @@ namespace Electra
 		// Methods from IAccessUnitBufferInterface
 		//
 		//! Pushes an access unit to the decoder. Ownership of the access unit is transferred to the decoder.
-		virtual void AUdataPushAU(FAccessUnit* AccessUnit) = 0;
+		virtual void AUdataPushAU(FAccessUnit* AccessUnit) override = 0;
 		//! Notifies the decoder that there will be no further access units.
-		virtual void AUdataPushEOD() = 0;
+		virtual void AUdataPushEOD() override = 0;
 		//! Notifies the decoder that there may be further access units.
-		virtual void AUdataClearEOD() = 0;
+		virtual void AUdataClearEOD() override = 0;
 		//! Instructs the decoder to flush all pending input and all already decoded output.
-		virtual void AUdataFlushEverything() = 0;
+		virtual void AUdataFlushEverything() override = 0;
 	};
 
 

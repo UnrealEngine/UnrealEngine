@@ -278,7 +278,7 @@ public:
 	UE_API virtual bool CanStart() const override;
 	UE_API virtual EToolActivityStartResult Start() override;
 	virtual bool IsRunning() const override { return bIsRunning; }
-	virtual bool HasAccept() const { return true; };
+	virtual bool HasAccept() const override { return true; };
 	UE_API virtual bool CanAccept() const override;
 	UE_API virtual EToolActivityEndResult End(EToolShutdownType) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;

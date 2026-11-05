@@ -17,8 +17,8 @@ public:
 	virtual bool GetAvailable() override;
 
 	// Used to provide a generic customization interface for custom tick rate handlers
-	virtual void SetFlags(uint32 Flags);
-	virtual uint32 GetFlags();
+	virtual void SetFlags(uint32 Flags) override;
+	virtual uint32 GetFlags() override;
 
 	virtual bool HandleMaxTickRate(float DesiredMaxTickRate) override;
 

@@ -195,7 +195,7 @@ struct FAnimNode_BlendStack_Standalone : public FAnimNode_AssetPlayerBase
 	UE_API virtual void Reset();
 
 	// FAnimNode_AssetPlayerBase interface
-	UE_API virtual UAnimationAsset* GetAnimAsset() const;
+	UE_API virtual UAnimationAsset* GetAnimAsset() const override;
 	UE_API virtual float GetAccumulatedTime() const override;
 	UE_API virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
 	UE_API virtual float GetCurrentAssetTime() const override;
