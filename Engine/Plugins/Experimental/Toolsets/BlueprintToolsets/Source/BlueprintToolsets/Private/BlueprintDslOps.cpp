@@ -4,6 +4,8 @@
 
 #include "BlueprintDslShared.h"
 
+#include "Algo/Compare.h"
+#include "Algo/StableSort.h"
 #include "BlueprintEditorLibrary.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintNodeBinder.h"
@@ -12,6 +14,7 @@
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
+#include "GameFramework/Actor.h"
 #include "BlueprintTypePromotion.h"
 #include "K2Node.h"
 #include "K2Node_AddPinInterface.h"
@@ -19,11 +22,14 @@
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_DynamicCast.h"
+#include "K2Node_EditablePinBase.h"
 #include "K2Node_FormatText.h"
 #include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_MakeContainer.h"
 #include "K2Node_Select.h"
+#include "K2Node_StructOperation.h"
 #include "K2Node_PromotableOperator.h"
 #include "K2Node_Switch.h"
 #include "K2Node_SwitchInteger.h"
@@ -33,12 +39,18 @@
 #include "Kismet2/WildcardNodeUtils.h"
 #include "K2Node_Variable.h"
 #include "K2Node_VariableGet.h"
+#include "Internationalization/StringTableCore.h"
+#include "Internationalization/StringTableRegistry.h"
+#include "Internationalization/Text.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/StructureEditorUtils.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/DefaultValueHelper.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Interface.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 
@@ -225,6 +237,30 @@ namespace UE::GraphDsl::BlueprintDsl
 			return false;
 		}
 
+		/** Whether `==` or `!=` over this comparison's operands lowers back to it. A Text comparison does
+		 *  only when an operand types it Text: a wired one, or string-table text the read spells. An
+		 *  unwired by-reference operand reads as _, which types nothing. */
+		bool EqualityOperandsSelectCall(const UK2Node_CallFunction& Call)
+		{
+			bool bTextComparison = false;
+			for (const UEdGraphPin* Pin : Call.Pins)
+			{
+				if (Pin->Direction != EGPD_Input || Pin->PinType.PinCategory != UEdGraphSchema_K2::PC_Text)
+				{
+					continue;
+				}
+				bTextComparison = true;
+				const bool bTakesDefault = !Pin->PinType.bIsReference || UEdGraphSchema_K2::IsAutoCreateRefTerm(Pin);
+				FName TableId;
+				FString Key;
+				if (!Pin->LinkedTo.IsEmpty() || (bTakesDefault && FTextInspector::GetTableIdAndKey(Pin->DefaultTextValue, TableId, Key)))
+				{
+					return true;
+				}
+			}
+			return !bTextComparison;
+		}
+
 		/** Returns the generic type id a promotable operator's token lowers to. Its displayed overload
 		 * names no creatable node; the operation name remains stable across operand types. */
 		FString GenericOperatorTypeId(const UEdGraphNode* Node)
@@ -240,6 +276,12 @@ namespace UE::GraphDsl::BlueprintDsl
 				 *  overload title is not creatable. IsOperatorSpawnerRegistered is intentionally avoided:
 				 *  that cache depends on action-database query and reload order. */
 				const UFunction* Target = Call->GetTargetFunction();
+				// `==` and `!=` lower String and Text operands to these calls, so they read back as the operator.
+				if (const TCHAR* EqualityOp = Target ? CaseInsensitiveEqualityOp(*Target) : nullptr)
+				{
+					const FString* Generic = EqualityOperandsSelectCall(*Call) ? GenericTypeIdForOp(EqualityOp) : nullptr;
+					return Generic ? *Generic : FString();
+				}
 				if (Target != nullptr && TypePromoDebug::IsTypePromoEnabled()
 					&& FTypePromotion::IsFunctionPromotionReady(Target))
 				{
@@ -449,6 +491,244 @@ namespace UE::GraphDsl::BlueprintDsl
 			return FString::Printf(TEXT(" A handler for the dispatcher carries its own name: write (event `<Name>` %s `%s` ...)."),
 				Meta::SignatureToken, *Identity);
 		}
+
+		/** Whether two pin types agree on everything a type word spells. Const and weak flags have no
+		 *  spelling, and a class reads back as its authoritative class, so neither ever retypes a pin. */
+		bool IsSameSpelledType(const FEdGraphPinType& A, const FEdGraphPinType& B)
+		{
+			auto Authoritative = [](const UObject* Object) -> const UObject*
+			{
+				const UClass* Class = Cast<UClass>(Object);
+				return Class ? Class->GetAuthoritativeClass() : Object;
+			};
+			const bool bSameTerminal = A.PinCategory == B.PinCategory && A.PinSubCategory == B.PinSubCategory
+				&& Authoritative(A.PinSubCategoryObject.Get()) == Authoritative(B.PinSubCategoryObject.Get());
+			const bool bSameValue = !A.IsMap()
+				|| (A.PinValueType.TerminalCategory == B.PinValueType.TerminalCategory
+					&& A.PinValueType.TerminalSubCategory == B.PinValueType.TerminalSubCategory
+					&& Authoritative(A.PinValueType.TerminalSubCategoryObject.Get()) == Authoritative(B.PinValueType.TerminalSubCategoryObject.Get()));
+			return bSameTerminal && bSameValue && A.ContainerType == B.ContainerType && A.bIsReference == B.bIsReference;
+		}
+
+		// The text of entry Key in string table TableId, loading an asset table the id names.
+		bool StringTableText(const FString& TableId, const FString& Key, FText& OutText, FString& OutError)
+		{
+			FName TableName(*TableId);
+			FStringTableConstPtr Table = FStringTableRegistry::Get().FindStringTable(TableName);
+			if (!Table.IsValid() && IStringTableEngineBridge::CanFindOrLoadStringTableAsset())
+			{
+				// An asset table registers once loaded, under the id the load may redirect to.
+				IStringTableEngineBridge::FullyLoadStringTableAsset(TableName);
+				Table = FStringTableRegistry::Get().FindStringTable(TableName);
+			}
+			if (!Table.IsValid())
+			{
+				OutError = FString::Printf(TEXT("No string table \"%s\" is registered or loadable - spell a registered table id or a string table asset's path"), *TableId);
+				return false;
+			}
+			if (!Table->FindEntry(FTextKey(Key)).IsValid())
+			{
+				OutError = FString::Printf(TEXT("String table \"%s\" has no key \"%s\" - add the entry to the table or spell an existing key"), *TableId, *Key);
+				return false;
+			}
+			OutText = FText::FromStringTable(TableName, Key);
+			return true;
+		}
+
+		// The skeleton's function for the entry's graph, which holds its parameters and locals as properties.
+		UFunction* SkeletonFunction(const UBlueprint& Blueprint, const UK2Node_FunctionEntry& Entry)
+		{
+			const UEdGraph* Graph = Entry.GetGraph();
+			return Graph && Blueprint.SkeletonGeneratedClass ? FindUField<UFunction>(Blueprint.SkeletonGeneratedClass, Graph->GetFName()) : nullptr;
+		}
+
+		/** FBlueprintEditorUtils::ChangeLocalVariableType without its confirmation: it asks through a modal
+		 *  dialog whenever a node reads the local, which nothing answers during a write. */
+		void RetypeLocal(UBlueprint& Blueprint, UK2Node_FunctionEntry& Entry, FBPVariableDescription& Local, const FEdGraphPinType& Type)
+		{
+			Blueprint.Modify();
+			Entry.Modify();
+			Local.VarType = Type;
+			Local.DefaultValue.Empty();
+			// An actor reference default would point into one level from a template every level shares.
+			const UClass* Class = Cast<UClass>(Type.PinSubCategoryObject.Get());
+			const bool bObject = Type.PinCategory == UEdGraphSchema_K2::PC_Object || Type.PinCategory == UEdGraphSchema_K2::PC_Interface
+				|| Type.PinCategory == UEdGraphSchema_K2::PC_SoftObject;
+			if (bObject && Class)
+			{
+				if (Class->IsChildOf(AActor::StaticClass()))
+				{
+					Local.PropertyFlags |= CPF_DisableEditOnTemplate;
+				}
+				else
+				{
+					Local.PropertyFlags &= ~CPF_DisableEditOnTemplate;
+				}
+			}
+			const FName VarName = Local.VarName;
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(&Blueprint);
+			TArray<UEdGraph*> Graphs = { Entry.GetGraph() };
+			Entry.GetGraph()->GetAllChildrenGraphs(Graphs);
+			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+			for (UEdGraph* Graph : Graphs)
+			{
+				TArray<UK2Node_Variable*> VariableNodes;
+				Graph->GetNodesOfClass(VariableNodes);
+				for (UK2Node_Variable* Node : VariableNodes)
+				{
+					if (Node->VariableReference.IsLocalScope() && Node->GetVarName() == VarName)
+					{
+						Schema->ReconstructNode(*Node, /*bIsBatchRequest*/ true);
+					}
+				}
+			}
+		}
+
+		FBlueprintDslBoolResult DeclareLocals(UBlueprint& Blueprint, UK2Node_EditablePinBase& EntryNode,
+			TConstArrayView<FBlueprintDslDeclaration> Declarations)
+		{
+			FBlueprintDslBoolResult Result;
+			UK2Node_FunctionEntry* Entry = Cast<UK2Node_FunctionEntry>(&EntryNode);
+			UEdGraph* Graph = Entry ? Entry->GetGraph() : nullptr;
+			if (!Graph || !FBlueprintEditorUtils::DoesSupportLocalVariables(Graph) || !SkeletonFunction(Blueprint, *Entry))
+			{
+				Result.Error = TEXT("Only a compiled function graph holds local variables.");
+				return Result;
+			}
+			auto FindLocal = [Entry](FName Name)
+			{
+				return Entry->LocalVariables.FindByPredicate([Name](const FBPVariableDescription& Local) { return Local.VarName == Name; });
+			};
+			auto IsListed = [Declarations](FName Name)
+			{
+				return Declarations.ContainsByPredicate([Name](const FBlueprintDslDeclaration& Declaration) { return FName(*Declaration.Name) == Name; });
+			};
+			bool bChanged = false;
+			TArray<FName> Unlisted;
+			for (const FBPVariableDescription& Local : Entry->LocalVariables)
+			{
+				if (!IsListed(Local.VarName))
+				{
+					Unlisted.Add(Local.VarName);
+				}
+			}
+			for (const FName Name : Unlisted)
+			{
+				Entry->Modify();
+				// Each change regenerates the skeleton, so the scope is looked up afresh.
+				FBlueprintEditorUtils::RemoveLocalVariable(&Blueprint, SkeletonFunction(Blueprint, *Entry), Name);
+				bChanged = true;
+			}
+			for (const FBlueprintDslDeclaration& Declaration : Declarations)
+			{
+				const FName Name(*Declaration.Name);
+				FBPVariableDescription* Local = FindLocal(Name);
+				if (!Local)
+				{
+					if (!Declaration.Type.IsSet())
+					{
+						Result.Error = FString::Printf(TEXT("The new local \"%s\" has no type."), *Declaration.Name);
+						return Result;
+					}
+					// A local sharing a parameter's, a member's or another local's name would not compile.
+					if (FBlueprintEditorUtils::FindUniqueKismetName(&Blueprint, Declaration.Name, SkeletonFunction(Blueprint, *Entry)) != Name)
+					{
+						Result.Error = FString::Printf(TEXT("The local \"%s\" would share its name with a parameter or variable of %s - give it a name of its own."),
+							*Declaration.Name, *Graph->GetName());
+						return Result;
+					}
+					if (!FBlueprintEditorUtils::AddLocalVariable(&Blueprint, Graph, Name, *Declaration.Type))
+					{
+						Result.Error = FString::Printf(TEXT("The editor refused the local \"%s\"."), *Declaration.Name);
+						return Result;
+					}
+					bChanged = true;
+				}
+				else if (Declaration.Type.IsSet() && !IsSameSpelledType(Local->VarType, *Declaration.Type))
+				{
+					RetypeLocal(Blueprint, *Entry, *Local, *Declaration.Type);
+					bChanged = true;
+				}
+			}
+			// The section's order is the order the read lists the locals in.
+			TArray<FBPVariableDescription> Ordered = Entry->LocalVariables;
+			Algo::StableSortBy(Ordered, [Declarations](const FBPVariableDescription& Local)
+			{
+				return Declarations.IndexOfByPredicate([&Local](const FBlueprintDslDeclaration& Declaration) { return FName(*Declaration.Name) == Local.VarName; });
+			});
+			const bool bReordered = !Algo::Compare(Ordered, Entry->LocalVariables,
+				[](const FBPVariableDescription& A, const FBPVariableDescription& B) { return A.VarGuid == B.VarGuid; });
+			if (bReordered)
+			{
+				Entry->Modify();
+				Entry->LocalVariables = MoveTemp(Ordered);
+				bChanged = true;
+			}
+			Result.bValue = bChanged;
+			Result.bSuccess = true;
+			return Result;
+		}
+
+		// Sets a local's default as UBlueprintGraphEditor::SetLocalVariableDefaultValue does: only text its property imports.
+		FBlueprintDslOpResult SetLocalDefault(UK2Node_FunctionEntry& Entry, const FString& Name, const FString& PinText,
+			const FString& TableId, const FString& Key)
+		{
+			FBlueprintDslOpResult Result;
+			UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(&Entry);
+			FBPVariableDescription* Local = Entry.LocalVariables.FindByPredicate(
+				[&Name](const FBPVariableDescription& Candidate) { return Candidate.VarName == FName(*Name); });
+			const UFunction* Function = Blueprint ? SkeletonFunction(*Blueprint, Entry) : nullptr;
+			const FProperty* Property = Function && Local ? FindFProperty<FProperty>(Function, Local->VarName) : nullptr;
+			if (!Property)
+			{
+				Result.Error = FString::Printf(TEXT("The function has no compiled local \"%s\"."), *Name);
+				return Result;
+			}
+			const FBpPinFacts Facts = PinFactsFor(Local->VarType, /*bAutoCreateRefTerm*/ false);
+			FString VariableText;
+			if (Facts.IsScalar(EBpPinCategory::Text))
+			{
+				FText Text;
+				if (TableId.IsEmpty())
+				{
+					FText Current;
+					FTextStringHelper::ReadFromBuffer(*Local->DefaultValue, Current);
+					// As on a pin, plain text replaces a string-table entry rather than editing it in place.
+					Text = Props::EditedText(Current.IsFromStringTable() ? FText::GetEmpty() : Current, PinText, &Entry);
+				}
+				else if (!StringTableText(TableId, Key, Text, Result.Error))
+				{
+					return Result;
+				}
+				FTextStringHelper::WriteToBuffer(VariableText, Text);
+			}
+			else if (!TableId.IsEmpty())
+			{
+				Result.Error = FString::Printf(TEXT("A string table entry is text, and the local \"%s\" is %s."), *Name,
+					*UE::BlueprintReferences::PinTypeToText(Local->VarType));
+				return Result;
+			}
+			else
+			{
+				VariableText = PinTextToVariableText(Facts, PinText);
+			}
+			void* Scratch = Property->AllocateAndInitializeValue();
+			ON_SCOPE_EXIT
+			{
+				Property->DestroyAndFreeValue(Scratch);
+			};
+			FStringOutputDevice Errors;
+			if (Property->ImportText_Direct(*VariableText, Scratch, nullptr, PPF_SerializedAsImportText, &Errors) == nullptr)
+			{
+				Result.Error = FString::Printf(TEXT("\"%s\" is not a %s value for the local \"%s\"."), *PinText,
+					*UE::BlueprintReferences::PinTypeToText(Local->VarType), *Name);
+				return Result;
+			}
+			Entry.Modify();
+			Local->DefaultValue = VariableText;
+			Result.bSuccess = true;
+			return Result;
+		}
 	}
 
 	// Graph operations
@@ -642,6 +922,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		Info.Note = UBlueprintEditorLibrary::GetNodeComment(Node);
 		Info.bNotePinned = UBlueprintEditorLibrary::IsNodeCommentPinned(Node);
 		Info.bSwitchNode = Node->IsA<UK2Node_Switch>();
+		const UK2Node_StructOperation* StructNode = Cast<UK2Node_StructOperation>(Node);
+		const UUserDefinedStruct* UserStruct = StructNode ? Cast<UUserDefinedStruct>(StructNode->StructType) : nullptr;
 		if (HasNodeConfig(*Node, Info.TypeId))
 		{
 			const UObject* Defaults = Node->GetClass()->GetDefaultObject();
@@ -671,8 +953,19 @@ namespace UE::GraphDsl::BlueprintDsl
 				PinInfo.PinId.IndexId = Index;
 				PinInfo.PinId.Direction = Direction;
 				// Text reads as its source string; the write works out the localization key.
-				PinInfo.Value = Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Text ? Pin->DefaultTextValue.BuildSourceString() : Pin->GetDefaultAsString();
-				PinInfo.bAtDefault = PinInfo.Value.IsEmpty() || Pin->DoesDefaultValueMatchAutogenerated();
+				const bool bText = Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Text;
+				PinInfo.Value = bText ? Pin->DefaultTextValue.BuildSourceString() : Pin->GetDefaultAsString();
+				FName TableId;
+				if (bText && FTextInspector::GetTableIdAndKey(Pin->DefaultTextValue, TableId, PinInfo.StringTableKey))
+				{
+					PinInfo.StringTableId = TableId.ToString();
+				}
+				// A string-table entry whose string matches the autogenerated default is still not that default.
+				PinInfo.bAtDefault = PinInfo.StringTableId.IsEmpty() && (PinInfo.Value.IsEmpty() || Pin->DoesDefaultValueMatchAutogenerated());
+				if (const FProperty* Member = UserStruct ? UserStruct->FindPropertyByName(Pin->PinName) : nullptr)
+				{
+					PinInfo.Alias = FStructureEditorUtils::GetVariableFriendlyNameForProperty(UserStruct, Member);
+				}
 				/** A promotable operator conforms a wired operand pin to the wire's type and keeps its
 				 *  overload, casting pin to parameter at compile time (an IntPoint pin on a Vector2D
 				 *  parameter). That cast is recorded so a read can spell it, unless the parameter ranks
@@ -1261,12 +1554,41 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		if (Category == UEdGraphSchema_K2::PC_Text)
 		{
-			GetDefault<UEdGraphSchema_K2>()->TrySetDefaultText(*NativePin, Props::EditedText(NativePin->DefaultTextValue, Value, NativePin->GetOwningNode()), /*bMarkAsModified*/ false);
+			/** A plain string writes text the pin owns, even over a string-table entry with the same
+			 *  string, which editing in place would otherwise keep. */
+			const FText& Current = NativePin->DefaultTextValue.IsFromStringTable() ? FText::GetEmpty() : NativePin->DefaultTextValue;
+			GetDefault<UEdGraphSchema_K2>()->TrySetDefaultText(*NativePin, Props::EditedText(Current, Value, NativePin->GetOwningNode()), /*bMarkAsModified*/ false);
 		}
 		else
 		{
 			GetDefault<UEdGraphSchema_K2>()->TrySetDefaultValue(*NativePin, Value, /*bMarkAsModified*/ false);
 		}
+		Result.bSuccess = true;
+		return Result;
+	}
+
+	FBlueprintDslOpResult FBlueprintDslOps::SetPinStringTableText(const FBlueprintDslPinRef& Pin, const FString& TableId, const FString& Key)
+	{
+		FBlueprintDslOpResult Result;
+		UEdGraphPin* NativePin = ResolvePin(Pin, Result.Error);
+		if (!NativePin)
+		{
+			return Result;
+		}
+		FText Text;
+		if (!StringTableText(TableId, Key, Text, Result.Error))
+		{
+			return Result;
+		}
+		const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+		const FString Invalid = Schema->IsPinDefaultValid(NativePin, FString(), nullptr, Text);
+		if (!Invalid.IsEmpty())
+		{
+			Result.Error = FString::Printf(TEXT("Could not set string-table text (loctable \"%s\" \"%s\") on pin %s: %s"),
+				*TableId, *Key, *NativePin->PinName.ToString(), *Invalid);
+			return Result;
+		}
+		Schema->TrySetDefaultText(*NativePin, Text, /*bMarkAsModified*/ false);
 		Result.bSuccess = true;
 		return Result;
 	}
@@ -1757,9 +2079,14 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return Result;
 		}
+		// A user-defined struct's member is also named by its authored name, the one text spells.
+		const UK2Node_StructOperation* StructNode = Cast<UK2Node_StructOperation>(Node);
+		const UUserDefinedStruct* UserStruct = StructNode ? Cast<UUserDefinedStruct>(StructNode->StructType) : nullptr;
 		for (FOptionalPinFromProperty& Record : *Records)
 		{
-			if (!Record.PropertyName.ToString().Equals(MemberName, ESearchCase::IgnoreCase))
+			const FProperty* Member = UserStruct ? UserStruct->FindPropertyByName(Record.PropertyName) : nullptr;
+			if (!Record.PropertyName.ToString().Equals(MemberName, ESearchCase::IgnoreCase)
+				&& !(Member && FStructureEditorUtils::GetVariableFriendlyNameForProperty(UserStruct, Member).Equals(MemberName, ESearchCase::IgnoreCase)))
 			{
 				continue;
 			}
@@ -1825,10 +2152,14 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		if (UK2Node_FormatText* FormatNode = Cast<UK2Node_FormatText>(K2Node))
 		{
-			FormatNode->Modify();
-			FormatNode->AddArgumentPin();
-			MarkPinChange(FormatNode);
-			Result.bValue = true;
+			// A literal format names the argument pins itself; only a wired one takes added pins, as in the editor.
+			if (FormatNode->CanEditArguments())
+			{
+				FormatNode->Modify();
+				FormatNode->AddArgumentPin();
+				MarkPinChange(FormatNode);
+				Result.bValue = true;
+			}
 			return Result;
 		}
 		/**
@@ -1861,6 +2192,33 @@ namespace UE::GraphDsl::BlueprintDsl
 				Result.bValue = true;
 			}
 		}
+		return Result;
+	}
+
+	FBlueprintDslBoolResult FBlueprintDslOps::AddNamedArgumentPin(UEdGraphNode* Node, const FString& PinName)
+	{
+		FBlueprintDslBoolResult Result;
+		UBlueprint* Blueprint = Node ? Node->GetTypedOuter<UBlueprint>() : nullptr;
+		if (!Blueprint)
+		{
+			Result.Error = TEXT("Node is invalid.");
+			return Result;
+		}
+		Result.bSuccess = true;
+		UK2Node_FormatText* FormatNode = Cast<UK2Node_FormatText>(Node);
+		if (!FormatNode || !FormatNode->CanEditArguments())
+		{
+			return Result;
+		}
+		if (!UE::BlueprintReferences::CheckNameLength(PinName, Result.Error))
+		{
+			Result.bSuccess = false;
+			return Result;
+		}
+		FormatNode->Modify();
+		FormatNode->AddArgumentPin();
+		FormatNode->SetArgumentName(FormatNode->GetArgumentCount() - 1, FName(*PinName));
+		Result.bValue = true;
 		return Result;
 	}
 
@@ -1992,6 +2350,277 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		Result.bSuccess = true;
 		return Result;
+	}
+
+	// Signatures
+
+	bool FBlueprintDslOps::IsSignatureEditable(UEdGraphNode* Entry)
+	{
+		const UK2Node_EditablePinBase* Editable = Cast<UK2Node_EditablePinBase>(Entry);
+		return Editable && Editable->IsEditable();
+	}
+
+	TArray<FBlueprintDslPinInfo> FBlueprintDslOps::GetSectionItems(UEdGraphNode* Entry, EBpSignatureSection Section)
+	{
+		TArray<FBlueprintDslPinInfo> Items;
+		UEdGraph* Graph = Entry ? Entry->GetGraph() : nullptr;
+		if (!Graph)
+		{
+			return Items;
+		}
+		auto AddDataPins = [this, &Items](UEdGraphNode& Node, EEdGraphPinDirection Direction)
+		{
+			const FBlueprintDslNodeInfo Info = BuildNodeInfo(&Node);
+			const TArray<FBlueprintDslPinInfo>& Visible = Direction == EGPD_Output ? Info.OutputPins : Info.InputPins;
+			for (const UEdGraphPin* Pin : Node.Pins)
+			{
+				if (!Pin || Pin->ParentPin || Pin->Direction != Direction || Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec
+					|| Pin->PinName == FName(OutputDelegatePin))
+				{
+					continue;
+				}
+				const FString Name = Pin->PinName.ToString();
+				if (const FBlueprintDslPinInfo* Live = Visible.FindByPredicate([&Name](const FBlueprintDslPinInfo& Candidate) { return Candidate.Name == Name; }))
+				{
+					Items.Add(*Live);
+				}
+				else if (!Pin->SubPins.IsEmpty())
+				{
+					// A split pin hides behind its members, yet the signature item is the pin itself.
+					FBlueprintDslPinInfo& Item = Items.AddDefaulted_GetRef();
+					Item.Name = Name;
+					Item.TypeId = PinTypeDisplay(Pin);
+					Item.Facts = PinFactsFor(Pin->PinType, /*bAutoCreateRefTerm*/ false);
+					Item.Value = Pin->GetDefaultAsString();
+					Item.bAtDefault = Item.Value.IsEmpty() || Pin->DoesDefaultValueMatchAutogenerated();
+				}
+			}
+		};
+		if (Section == EBpSignatureSection::Params)
+		{
+			AddDataPins(*Entry, EGPD_Output);
+		}
+		else if (Section == EBpSignatureSection::Returns)
+		{
+			TArray<UK2Node_FunctionResult*> ResultNodes;
+			Graph->GetNodesOfClass(ResultNodes);
+			if (!ResultNodes.IsEmpty())
+			{
+				AddDataPins(*ResultNodes[0], EGPD_Input);
+			}
+		}
+		else if (const UK2Node_FunctionEntry* FunctionEntry = Cast<UK2Node_FunctionEntry>(Entry))
+		{
+			for (const FBPVariableDescription& Local : FunctionEntry->LocalVariables)
+			{
+				FBlueprintDslPinInfo& Item = Items.AddDefaulted_GetRef();
+				Item.Name = Local.VarName.ToString();
+				Item.TypeId = UE::BlueprintReferences::PinTypeToText(Local.VarType);
+				Item.Facts = PinFactsFor(Local.VarType, /*bAutoCreateRefTerm*/ false);
+				if (Item.Facts.IsScalar(EBpPinCategory::Text))
+				{
+					// Text reads as its source string, as a pin's does, and names the string table it comes from.
+					FText Text;
+					FTextStringHelper::ReadFromBuffer(*Local.DefaultValue, Text);
+					Item.Value = Text.BuildSourceString();
+					FName TableId;
+					if (FTextInspector::GetTableIdAndKey(Text, TableId, Item.StringTableKey))
+					{
+						Item.StringTableId = TableId.ToString();
+					}
+				}
+				else
+				{
+					Item.Value = VariableTextToPinText(Item.Facts, Local.DefaultValue);
+				}
+				Item.bAtDefault = Item.StringTableId.IsEmpty() && Local.DefaultValue.IsEmpty();
+			}
+		}
+		return Items;
+	}
+
+	FString FBlueprintDslOps::SplitParentName(UEdGraphNode* Entry, EBpSignatureSection Section, const FString& Name)
+	{
+		UEdGraphNode* Node = Section == EBpSignatureSection::Params ? Entry : nullptr;
+		if (Section == EBpSignatureSection::Returns && Entry && Entry->GetGraph())
+		{
+			TArray<UK2Node_FunctionResult*> ResultNodes;
+			Entry->GetGraph()->GetNodesOfClass(ResultNodes);
+			Node = ResultNodes.IsEmpty() ? nullptr : ResultNodes[0];
+		}
+		const UEdGraphPin* Pin = Node ? Node->FindPin(FName(*Name), Section == EBpSignatureSection::Params ? EGPD_Output : EGPD_Input) : nullptr;
+		if (!Pin || !Pin->ParentPin)
+		{
+			return FString();
+		}
+		while (Pin->ParentPin)
+		{
+			Pin = Pin->ParentPin;
+		}
+		return Pin->PinName.ToString();
+	}
+
+	FBlueprintDslBoolResult FBlueprintDslOps::DeclareSection(UEdGraphNode* EntryNode, EBpSignatureSection Section,
+		TConstArrayView<FBlueprintDslDeclaration> Declarations)
+	{
+		FBlueprintDslBoolResult Result;
+		UK2Node_EditablePinBase* Entry = Cast<UK2Node_EditablePinBase>(EntryNode);
+		UBlueprint* Blueprint = Entry ? FBlueprintEditorUtils::FindBlueprintForNode(Entry) : nullptr;
+		if (!Blueprint || !Entry->GetGraph())
+		{
+			Result.Error = TEXT("The entry has no signature a Blueprint lets text edit.");
+			return Result;
+		}
+		if (Section == EBpSignatureSection::Locals)
+		{
+			return DeclareLocals(*Blueprint, *Entry, Declarations);
+		}
+
+		const EEdGraphPinDirection Direction = Section == EBpSignatureSection::Params ? EGPD_Output : EGPD_Input;
+		TArray<UK2Node_EditablePinBase*> Targets;
+		if (Section == EBpSignatureSection::Params)
+		{
+			Targets.Add(Entry);
+		}
+		else
+		{
+			TArray<UK2Node_FunctionResult*> ResultNodes;
+			Entry->GetGraph()->GetNodesOfClass(ResultNodes);
+			Targets.Append(ResultNodes);
+			if (Targets.IsEmpty() && !Declarations.IsEmpty())
+			{
+				Entry->GetGraph()->Modify();
+				Targets.Add(FBlueprintEditorUtils::FindOrCreateFunctionResultNode(Entry));
+			}
+		}
+
+		auto FindUserPin = [Direction](UK2Node_EditablePinBase& Target, FName Name)
+		{
+			return Target.UserDefinedPins.FindByPredicate([Direction, Name](const TSharedPtr<FUserPinInfo>& Pin)
+			{
+				return Pin.IsValid() && Pin->DesiredPinDirection == Direction && Pin->PinName == Name;
+			});
+		};
+		auto DeclarationIndex = [Declarations](const TSharedPtr<FUserPinInfo>& Pin)
+		{
+			return Pin.IsValid() ? Declarations.IndexOfByPredicate([&Pin](const FBlueprintDslDeclaration& Declaration)
+			{
+				return FName(*Declaration.Name) == Pin->PinName;
+			}) : INDEX_NONE;
+		};
+		TSet<UK2Node_EditablePinBase*> Changed;
+		for (UK2Node_EditablePinBase* Target : Targets)
+		{
+			if (!Target)
+			{
+				continue;
+			}
+			const TArray<TSharedPtr<FUserPinInfo>> Unlisted = Target->UserDefinedPins.FilterByPredicate(
+				[Direction, &DeclarationIndex](const TSharedPtr<FUserPinInfo>& Pin)
+				{
+					return Pin.IsValid() && Pin->DesiredPinDirection == Direction && DeclarationIndex(Pin) == INDEX_NONE;
+				});
+			for (const TSharedPtr<FUserPinInfo>& Pin : Unlisted)
+			{
+				Target->Modify();
+				Target->RemoveUserDefinedPin(Pin);
+				Changed.Add(Target);
+			}
+			for (const FBlueprintDslDeclaration& Declaration : Declarations)
+			{
+				const FName Name(*Declaration.Name);
+				TSharedPtr<FUserPinInfo>* Existing = FindUserPin(*Target, Name);
+				const bool bRetype = Existing && Declaration.Type.IsSet() && !IsSameSpelledType((*Existing)->PinType, *Declaration.Type);
+				// A retype passes the editor's check for a new pin of that type, as the details panel's type picker offers only those.
+				FText Refusal;
+				if ((!Existing || bRetype) && (!Declaration.Type.IsSet() || !FBlueprintEditorUtils::IsPinTypeValid(*Declaration.Type)
+					|| !Target->CanCreateUserDefinedPin(*Declaration.Type, Direction, Refusal)))
+				{
+					Result.Error = FString::Printf(TEXT("The editor refused \"%s\": %s"), *Declaration.Name,
+						!Declaration.Type.IsSet() ? TEXT("a new pin needs a type")
+						: Refusal.IsEmpty() ? TEXT("its type is not a valid pin type") : *Refusal.ToString());
+					return Result;
+				}
+				if (!Existing)
+				{
+					Target->Modify();
+					if (!Target->CreateUserDefinedPin(Name, *Declaration.Type, Direction, /*bUseUniqueName*/ false))
+					{
+						Result.Error = FString::Printf(TEXT("The editor refused \"%s\"."), *Declaration.Name);
+						return Result;
+					}
+					Changed.Add(Target);
+				}
+				else if (bRetype)
+				{
+					// As the details panel retypes: a by-reference parameter of a node that passes those as const stays const, and the old default goes.
+					Target->Modify();
+					FEdGraphPinType& Type = (*Existing)->PinType;
+					Type = *Declaration.Type;
+					if (!Type.bIsConst && Target->ShouldUseConstRefParams())
+					{
+						Type.bIsConst = Type.IsArray() || Type.bIsReference;
+					}
+					(*Existing)->PinDefaultValue.Reset();
+					Changed.Add(Target);
+				}
+			}
+			TArray<TSharedPtr<FUserPinInfo>> Ordered = Target->UserDefinedPins;
+			Algo::StableSortBy(Ordered, DeclarationIndex);
+			if (Ordered != Target->UserDefinedPins)
+			{
+				Target->Modify();
+				Target->UserDefinedPins = MoveTemp(Ordered);
+				Changed.Add(Target);
+			}
+		}
+
+		const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+		for (UK2Node_EditablePinBase* Target : Changed)
+		{
+			// As the details panel's OnParamsChanged: links to removed pins go rather than linger as orphans, then callers follow.
+			const bool bSavedOrphanSaving = Target->bDisableOrphanPinSaving;
+			Target->bDisableOrphanPinSaving = true;
+			Target->ReconstructNode();
+			Target->bDisableOrphanPinSaving = bSavedOrphanSaving;
+			Schema->HandleParameterDefaultValueChanged(Target);
+		}
+		Result.bValue = !Changed.IsEmpty();
+		Result.bSuccess = true;
+		return Result;
+	}
+
+	FBlueprintDslOpResult FBlueprintDslOps::SetDeclaredDefault(UEdGraphNode* Entry, EBpSignatureSection Section, const FString& Name,
+		const FString& PinText, const FString& TableId, const FString& Key)
+	{
+		FBlueprintDslOpResult Result;
+		if (Section == EBpSignatureSection::Locals)
+		{
+			UK2Node_FunctionEntry* FunctionEntry = Cast<UK2Node_FunctionEntry>(Entry);
+			if (!FunctionEntry)
+			{
+				Result.Error = TEXT("Only a function holds local variables.");
+				return Result;
+			}
+			return SetLocalDefault(*FunctionEntry, Name, PinText, TableId, Key);
+		}
+		UEdGraphPin* Pin = Section == EBpSignatureSection::Params && Entry ? Entry->FindPin(FName(*Name), EGPD_Output) : nullptr;
+		if (!Pin || Pin->bHidden)
+		{
+			Result.Error = FString::Printf(TEXT("The entry has no parameter \"%s\" that takes a default."), *Name);
+			return Result;
+		}
+		// The rollback snapshot covers inputs only, so the write's transaction has to record the entry's default.
+		Entry->Modify();
+		return TableId.IsEmpty() ? SetPinValue(MakePinRef(Pin), PinText) : SetPinStringTableText(MakePinRef(Pin), TableId, Key);
+	}
+
+	void FBlueprintDslOps::RefreshSkeleton(UEdGraph* Graph)
+	{
+		if (UBlueprint* Blueprint = Graph ? Graph->GetTypedOuter<UBlueprint>() : nullptr)
+		{
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+		}
 	}
 
 	FBlueprintDslBoolResult FBlueprintDslOps::SetSwitchCaseNames(UEdGraphNode* Node, const TArray<FString>& CaseNames)

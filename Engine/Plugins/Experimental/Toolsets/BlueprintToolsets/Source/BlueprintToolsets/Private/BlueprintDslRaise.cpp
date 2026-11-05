@@ -208,7 +208,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	FString FBlueprintDslRaise::AllocTmp(const FBlueprintDslPinInfo& Pin, const FBindings& Bindings)
 	{
-		return AllocTmpNamed(Pin.Name, Bindings);
+		return AllocTmpNamed(Pin.KeywordSpelling(), Bindings);
 	}
 
 	FString FBlueprintDslRaise::AllocTmpNamed(const FString& PinName, const FBindings& Bindings)
@@ -1138,28 +1138,32 @@ namespace UE::GraphDsl::BlueprintDsl
 				RecordBodyBase = 0;
 			}
 			// Parameters preserve data-pin order, type IDs, and non-trivial live defaults.
-			TArray<FDslForm> Decls;
 			FBindings Bindings;
 			for (int32 Index = 0; Index < Info.OutputPins.Num(); ++Index)
 			{
 				const FBlueprintDslPinInfo& Pin = Info.OutputPins[Index];
 				if (!IsExecPin(Pin) && !Pin.Name.Equals(OutputDelegatePin, ESearchCase::CaseSensitive))
 				{
-					FDslForm Decl = FDslForm::MakeList({ LocalName(Pin.Name) });
-					if (!Pin.TypeId.IsEmpty())
-					{
-						Decl.Items.Add(FDslForm::MakeSymbol(TEXT(":type")));
-						Decl.Items.Add(Values::BareOrString(Pin.TypeId));
-					}
-					if (ShouldEmitParamDefault(Pin))
-					{
-						Decl.Items.Add(FDslForm::MakeSymbol(TEXT(":default")));
-						Decl.Items.Add(DefaultForm(Pin));
-					}
-					Decls.Add(MoveTemp(Decl));
 					Bindings.Add(FOutKey(Entry, Index), Pin.Name);
 					RecordStaleName(FOutKey(Entry, Index), Pin.Name);
 				}
+			}
+			// The section names a split parameter itself, not its members, since a write edits the signature it lists.
+			TArray<FDslForm> Decls;
+			for (const FBlueprintDslPinInfo& Pin : Setup.Ops->GetSectionItems(Info.Node, EBpSignatureSection::Params))
+			{
+				FDslForm Decl = FDslForm::MakeList({ LocalName(Pin.Name) });
+				if (IsWritableTypeText(Pin.TypeId))
+				{
+					Decl.Items.Add(FDslForm::MakeSymbol(TEXT(":type")));
+					Decl.Items.Add(Values::BareOrString(Pin.TypeId));
+				}
+				if (ShouldEmitParamDefault(Pin))
+				{
+					Decl.Items.Add(FDslForm::MakeSymbol(TEXT(":default")));
+					Decl.Items.Add(DefaultForm(Pin));
+				}
+				Decls.Add(MoveTemp(Decl));
 			}
 
 			const bool bIsFn = IsFunctionEntryInfo(Info);
@@ -1179,7 +1183,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				Meta::AppendSignature(EntryForm.Items, SignatureSpelling);
 			}
-			// Node configuration (input event flags) prints as keyword arguments before params.
+			// Node configuration (input event flags) prints as keyword arguments before the signature sections.
 			for (const TPair<FString, FString>& Pair : Info.Config)
 			{
 				EntryForm.Items.Add(FDslForm::MakeSymbol(FString::Printf(TEXT(":%s"), *Pair.Key)));
@@ -1190,6 +1194,44 @@ namespace UE::GraphDsl::BlueprintDsl
 				FDslForm ParamsForm = FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT("params")) });
 				ParamsForm.Items.Append(MoveTemp(Decls));
 				EntryForm.Items.Add(MoveTemp(ParamsForm));
+			}
+			if (bIsFn)
+			{
+				// Outputs live on the result nodes and locals on the function, so neither reads off the entry's pins.
+				auto AddSection = [this, &EntryForm](const TCHAR* SectionHead, const TArray<FBlueprintDslPinInfo>& Items, bool bWithDefaults)
+				{
+					if (Items.IsEmpty())
+					{
+						return;
+					}
+					FDslForm Section = FDslForm::MakeList({ FDslForm::MakeSymbol(SectionHead) });
+					for (const FBlueprintDslPinInfo& Item : Items)
+					{
+						FDslForm Decl = FDslForm::MakeList({ LocalName(Item.Name) });
+						if (IsWritableTypeText(Item.TypeId))
+						{
+							Decl.Items.Add(FDslForm::MakeSymbol(TEXT(":type")));
+							Decl.Items.Add(Values::BareOrString(Item.TypeId));
+						}
+						// A default the value forms cannot spell, as no container's can, is left out, and a write keeps the default its text omits.
+						if (bWithDefaults && !Item.bAtDefault && !Item.Facts.IsContainer())
+						{
+							FString Unspellable;
+							FDslForm Default = Item.StringTableId.IsEmpty()
+								? PinDefaultForm(Item.Value, Item.TypeId, Item.Facts, &Unspellable)
+								: MakeStringTableForm(Item.StringTableId, Item.StringTableKey);
+							if (Unspellable.IsEmpty())
+							{
+								Decl.Items.Add(FDslForm::MakeSymbol(TEXT(":default")));
+								Decl.Items.Add(MoveTemp(Default));
+							}
+						}
+						Section.Items.Add(MoveTemp(Decl));
+					}
+					EntryForm.Items.Add(MoveTemp(Section));
+				};
+				AddSection(TEXT("returns"), Setup.Ops->GetSectionItems(Info.Node, EBpSignatureSection::Returns), /*bWithDefaults*/ false);
+				AddSection(TEXT("locals"), Setup.Ops->GetSectionItems(Info.Node, EBpSignatureSection::Locals), /*bWithDefaults*/ true);
 			}
 			if (RecordEntry != nullptr)
 			{

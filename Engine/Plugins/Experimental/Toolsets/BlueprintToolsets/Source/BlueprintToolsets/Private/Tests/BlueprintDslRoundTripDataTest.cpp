@@ -8,18 +8,29 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "K2Node_BreakStruct.h"
+#include "K2Node_CallArrayFunction.h"
 #include "K2Node_CastByteToEnum.h"
 #include "K2Node_ClassDynamicCast.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_EnumLiteral.h"
+#include "K2Node_FormatText.h"
 #include "K2Node_GetClassDefaults.h"
 #include "K2Node_GetSubsystem.h"
+#include "K2Node_IfThenElse.h"
 #include "K2Node_MakeArray.h"
 #include "K2Node_MakeMap.h"
 #include "K2Node_Select.h"
 #include "K2Node_SetFieldsInStruct.h"
+#include "K2Node_MakeStruct.h"
+#include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
+#include "Internationalization/StringTableRegistry.h"
+#include "Kismet2/StructureEditorUtils.h"
 #include "Misc/DefaultValueHelper.h"
+#include "Misc/ScopeExit.h"
+#include "StructUtils/UserDefinedStruct.h"
+#include "Tests/TestAssetSandbox.h"
+#include "UserDefinedStructure/UserDefinedStructEditorData.h"
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
 namespace BlueprintDslRoundTripDataTestScope
@@ -28,9 +39,76 @@ namespace BlueprintDslRoundTripDataTestScope
 using namespace BlueprintDslTest;
 using namespace UE::GraphDsl;
 
+// Checks that the sole Branch's condition is the return value of a call to FunctionName.
+static void ExpectConditionCalls(FAutomationTestBase& Test, UBlueprint& Blueprint, const TCHAR* FunctionName)
+{
+	const UK2Node_IfThenElse* Branch = SoleNode<UK2Node_IfThenElse>(Test, Blueprint);
+	const UEdGraphPin* Condition = Branch ? Branch->GetConditionPin() : nullptr;
+	const UEdGraphPin* Source = Condition && Condition->LinkedTo.Num() == 1 ? Condition->LinkedTo[0] : nullptr;
+	const UK2Node_CallFunction* Call = Source ? Cast<UK2Node_CallFunction>(Source->GetOwningNode()) : nullptr;
+	const UFunction* Target = Call ? Call->GetTargetFunction() : nullptr;
+	Test.TestEqual(TEXT("the Branch condition comes from the function"), Target ? Target->GetName() : FString(), FString(FunctionName));
+}
+
+// Checks that the sole Format Text node has exactly these argument pins, each wired.
+static void ExpectFormatArguments(FAutomationTestBase& Test, UBlueprint& Blueprint, const TArray<FName>& Names)
+{
+	const UK2Node_FormatText* Format = SoleNode<UK2Node_FormatText>(Test, Blueprint);
+	if (!Format)
+	{
+		return;
+	}
+	Test.TestEqual(FString::Printf(TEXT("argument pins (got: %s)"), *VisiblePinNames(*Format, EGPD_Input)),
+		Format->GetArgumentCount(), Names.Num());
+	for (const FName Name : Names)
+	{
+		const UEdGraphPin* Pin = Format->FindArgumentPin(Name);
+		Test.TestTrue(FString::Printf(TEXT("argument pin %s is wired"), *Name.ToString()), Pin && Pin->LinkedTo.Num() == 1);
+	}
+}
+
+/** A user-defined struct with an Integer Health member and a String Label member. The editor
+ *  stores each member under a property name carrying a GUID suffix, which text never spells. */
+static UUserDefinedStruct* MakeStatsStruct(const FString& Folder, const FString& Name)
+{
+	UPackage* Package = CreatePackage(*FString::Printf(TEXT("%s/%s"), *Folder, *Name));
+	UUserDefinedStruct* Struct = FStructureEditorUtils::CreateUserDefinedStruct(Package, FName(Name), RF_Public | RF_Standalone | RF_Transactional);
+	if (!Struct)
+	{
+		return nullptr;
+	}
+	// A new struct starts with one bool member, replaced here by the two the cases name.
+	const FGuid Seeded = FStructureEditorUtils::GetVarDesc(Struct)[0].VarGuid;
+	FStructureEditorUtils::AddVariable(Struct, IntType());
+	FStructureEditorUtils::AddVariable(Struct, StringType());
+	FStructureEditorUtils::RemoveVariable(Struct, Seeded);
+	const FGuid HealthGuid = FStructureEditorUtils::GetVarDesc(Struct)[0].VarGuid;
+	const FGuid LabelGuid = FStructureEditorUtils::GetVarDesc(Struct)[1].VarGuid;
+	FStructureEditorUtils::RenameVariable(Struct, HealthGuid, TEXT("Health"));
+	FStructureEditorUtils::RenameVariable(Struct, LabelGuid, TEXT("Label"));
+	return Struct;
+}
+
+// Checks that the named input of the sole node of TNode holds the string-table entry TableId/Key.
+template <typename TNode>
+static void ExpectStringTablePin(FAutomationTestBase& Test, UBlueprint& Blueprint, FName PinName, FName TableId, const TCHAR* Key)
+{
+	const TNode* Node = SoleNode<TNode>(Test, Blueprint);
+	const UEdGraphPin* Pin = Node ? Node->FindPin(PinName, EGPD_Input) : nullptr;
+	FName FoundTable;
+	FString FoundKey;
+	const bool bFromTable = Pin && FTextInspector::GetTableIdAndKey(Pin->DefaultTextValue, FoundTable, FoundKey);
+	Test.TestTrue(FString::Printf(TEXT("pin %s holds string-table text"), *PinName.ToString()), bFromTable);
+	Test.TestEqual(TEXT("the text's table"), FoundTable, TableId);
+	Test.TestEqual(TEXT("the text's key"), FoundKey, FString(Key));
+}
+
 // Round trips for values, bindings, outputs, wildcard types, structs, selects, and stale reads.
 BEGIN_DEFINE_SPEC(FBlueprintDslRoundTripDataSpec, "GraphDsl.Blueprint.RoundTrip.Data", BlueprintDslTest::SpecFlags)
 	FBlueprintFixtures Fixtures;
+	// The user-defined struct the struct-member cases use, created once and deleted with the sandbox.
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+	TWeakObjectPtr<UUserDefinedStruct> Stats;
 END_DEFINE_SPEC(FBlueprintDslRoundTripDataSpec)
 
 void FBlueprintDslRoundTripDataSpec::Define()
@@ -81,6 +159,13 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				{ { TEXT("Ok"), BoolType() }, { TEXT("Xform"), StructType(TBaseStructure<FTransform>::Get()) } });
 		};
 		const auto WithTarget = [](UBlueprint& Blueprint) { AddVariable(Blueprint, TEXT("DslTarget"), ObjectType(AActor::StaticClass())); };
+		const auto WithTextVariables = [](UBlueprint& Blueprint)
+		{
+			AddVariable(Blueprint, TEXT("DslLabel"), StringType());
+			AddVariable(Blueprint, TEXT("DslTitle"), PinType(UEdGraphSchema_K2::PC_Text));
+			AddVariable(Blueprint, TEXT("DslTag"), PinType(UEdGraphSchema_K2::PC_Name));
+		};
+		const auto WithLongFunction = [](UBlueprint& Blueprint) { AddOwnFunction(Blueprint, TEXT("DslLong"), TEXT("Test")); };
 
 		RoundTrip.RoundTripCases = {
 			// Binds and hoisting.
@@ -412,6 +497,157 @@ void FBlueprintDslRoundTripDataSpec::Define()
 					Test.TestEqual(TEXT("the object overload is picked"), CountCallsTo(*Result.Asset, TEXT("EqualEqual_ObjectObject")), 1);
 				},
 				EntryScope(TEXT("DslNullCompare")) },
+
+			/** The promotable == refuses String and Text, so they compare through the library's
+			 *  case-insensitive functions, which read back as the operator. */
+			{ TEXT("== on a string"), TEXT(
+				"(event `DslStrEq`\n"
+				"  (if (== (`self.DslLabel`) \"abc\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n"), true, WithTextVariables,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("EqualEqual_StriStri"));
+				},
+				EntryScope(TEXT("DslStrEq")) },
+
+			{ TEXT("!= on a string"), TEXT(
+				"(event `DslStrNe`\n"
+				"  (if (!= (`self.DslLabel`) \"abc\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"differs\")))\n"), true, WithTextVariables,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("NotEqual_StriStri"));
+				},
+				EntryScope(TEXT("DslStrNe")) },
+
+			/** A string literal compared with a Text operand goes to the Text function. Its by-reference
+			 *  Text pin takes the literal through a conversion node, as any by-reference Text pin does. */
+			{ TEXT("== on a text"), TEXT(
+				"(event `DslTextEq`\n"
+				"  (if (== (`self.DslTitle`) \"abc\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n"), true, WithTextVariables,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("EqualEqual_IgnoreCase_TextText"));
+				},
+				EntryScope(TEXT("DslTextEq")), TEXT(
+				"(event `DslTextEq`\n"
+				"  (if (== (`self.DslTitle`) (`KismetTextLibrary.Conv_StringToText` \"abc\"))\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n") },
+
+			{ TEXT("!= on a text"), TEXT(
+				"(event `DslTextNe`\n"
+				"  (if (!= (`self.DslTitle`) \"abc\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"differs\")))\n"), true, WithTextVariables,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("NotEqual_IgnoreCase_TextText"));
+				},
+				EntryScope(TEXT("DslTextNe")), TEXT(
+				"(event `DslTextNe`\n"
+				"  (if (!= (`self.DslTitle`) (`KismetTextLibrary.Conv_StringToText` \"abc\"))\n"
+				"    (`KismetSystemLibrary.PrintString` \"differs\")))\n") },
+
+			// Two string literals give no other type, so the literals make it a string comparison.
+			{ TEXT("== on two string literals"), TEXT(
+				"(event `DslLiteralStrEq`\n"
+				"  (if (== \"a\" \"b\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("EqualEqual_StriStri"));
+				},
+				EntryScope(TEXT("DslLiteralStrEq")) },
+
+			{ TEXT("an exact string comparison kept as a call"), TEXT(
+				"(event `DslStrExact`\n"
+				"  (if (`KismetStringLibrary.EqualEqual_StrStr` (`self.DslLabel`) \"abc\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n"), true, WithTextVariables,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("EqualEqual_StrStr"));
+				},
+				EntryScope(TEXT("DslStrExact")) },
+
+			{ TEXT("== on a name stays the promotable operator"), TEXT(
+				"(event `DslNameEq`\n"
+				"  (if (== (`self.DslTag`) \"abc\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n"), true, WithTextVariables,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					SoleNode<UK2Node_PromotableOperator>(Test, *Result.Asset);
+				},
+				EntryScope(TEXT("DslNameEq")) },
+
+			// Literals reach the by-reference Text pins through conversions, which then type the operator as Text.
+			{ TEXT("a text comparison of two string literals"), TEXT(
+				"(event `DslTextLiterals`\n"
+				"  (if (`KismetTextLibrary.EqualEqual_IgnoreCase_TextText` \"a\" \"b\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("EqualEqual_IgnoreCase_TextText"));
+				},
+				EntryScope(TEXT("DslTextLiterals")), TEXT(
+				"(event `DslTextLiterals`\n"
+				"  (if (== (`KismetTextLibrary.Conv_StringToText` \"a\") (`KismetTextLibrary.Conv_StringToText` \"b\"))\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n") },
+
+			// Format Text arguments are named by the format's placeholders, in any keyword order.
+			{ TEXT("Format Text with a literal format and keyword arguments"), TEXT(
+				"(event `DslFormat`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` \"{Name} has {Count}\" :`Name` \"Bob\" :`Count` 3)))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectFormatArguments(Test, *Result.Asset, { TEXT("Name"), TEXT("Count") });
+				},
+				EntryScope(TEXT("DslFormat")), TEXT(
+				"(event `DslFormat`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` \"{Name} has {Count}\" \"Bob\" 3)))\n") },
+
+			{ TEXT("Format Text with :Format after its argument keywords"), TEXT(
+				"(event `DslFormatLate`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` :`Name` \"Bob\" :`Format` \"{Name}\")))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectFormatArguments(Test, *Result.Asset, { TEXT("Name") });
+				},
+				EntryScope(TEXT("DslFormatLate")), TEXT(
+				"(event `DslFormatLate`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` \"{Name}\" \"Bob\")))\n") },
+
+			// Each argument keyword lands on the pin it names after :Format builds the pins.
+			{ TEXT("Format Text with :Format before its argument keywords"), TEXT(
+				"(event `DslFormatEarly`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` :`Format` \"{B} {A}\" :`A` \"first\" :`B` \"second\")))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectFormatArguments(Test, *Result.Asset, { TEXT("B"), TEXT("A") });
+				},
+				EntryScope(TEXT("DslFormatEarly")), TEXT(
+				"(event `DslFormatEarly`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` \"{B} {A}\" \"second\" \"first\")))\n") },
+
+			// A wired format has no placeholders to read, so the keywords create the argument pins.
+			{ TEXT("Format Text with a wired format and keyword arguments"), TEXT(
+				"(event `DslFormatWired`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` (`self.DslTitle`) :`Name` \"Bob\")))\n"), true, WithTextVariables,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectFormatArguments(Test, *Result.Asset, { TEXT("Name") });
+				},
+				EntryScope(TEXT("DslFormatWired")) },
+
+			// `_` keeps an unwired argument pin, which a wired format has no placeholder to recreate.
+			{ TEXT("Format Text with a wired format and an unwired argument"), TEXT(
+				"(event `DslFormatSpare`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` (`self.DslTitle`) :`Name` \"Bob\" :`Spare` _)))\n"), true, WithTextVariables,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UK2Node_FormatText* Format = SoleNode<UK2Node_FormatText>(Test, *Result.Asset);
+					Test.TestTrue(TEXT("the unwired argument pin exists"), Format && Format->FindArgumentPin(TEXT("Spare")) != nullptr);
+				},
+				EntryScope(TEXT("DslFormatSpare")) },
 
 			// Value forms.
 			/** Struct defaults read and write as the shared value forms: a vector is a tuple, a
@@ -987,11 +1223,13 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			// An empty Transform default has no literal to emit; dropping it would shift the int.
 			{ TEXT("a return slot held with '_' where a struct default has no spelling"), TEXT(
 				"(fn `DslShape`\n"
+				"  (returns (Ok :type Boolean) (Xform :type \"Transform Structure\") (Count :type Integer))\n"
 				"  (return true _ 3))\n"), true, WithStructReturns, {}, TEXT("DslShape") },
 
 			// A write leaves the return pins it was not given at their defaults.
 			{ TEXT("a trailing unspellable return dropped instead of padded"), TEXT(
 				"(fn `DslShape`\n"
+				"  (returns (Ok :type Boolean) (Xform :type \"Transform Structure\"))\n"
 				"  (return true))\n"), true, WithTrailingStructReturn, {}, TEXT("DslShape") },
 
 			// Reads across entries and arms.
@@ -1012,6 +1250,58 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"  (if (stale `DslOnStop` Ready)\n"
 				"    (`KismetSystemLibrary.PrintString` \"go\")))\n"), true, WithReadyEvent, {}, GraphScope() },
 
+			// A stale operand wires after the operator exists, so its type comes from the pin it will read.
+			{ TEXT("== on a stale text and a string literal"), TEXT(
+				"(event `DslOnStop`\n"
+				"  (params (Title :type Text))\n"
+				"  (`KismetSystemLibrary.PrintString` \"stop\"))\n"
+				"\n"
+				"(event `DslBoo`\n"
+				"  (if (== (stale `DslOnStop` Title) \"abc\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					ClearEventGraphs(Blueprint);
+					AddCustomEvent(Blueprint, TEXT("DslOnStop"), { { TEXT("Title"), PinType(UEdGraphSchema_K2::PC_Text) } });
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("EqualEqual_IgnoreCase_TextText"));
+				},
+				GraphScope(), TEXT(
+				"(event `DslOnStop`\n"
+				"  (params (Title :type Text))\n"
+				"  (`KismetSystemLibrary.PrintString` \"stop\"))\n"
+				"\n"
+				"(event `DslBoo`\n"
+				"  (if (== (stale `DslOnStop` Title) (`KismetTextLibrary.Conv_StringToText` \"abc\"))\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n") },
+
+			// A forward stale operand has no type when the operator is chosen, so the literal selects String.
+			{ TEXT("== on a forward stale text and a string literal"), TEXT(
+				"(event `DslForwardEq`\n"
+				"  (if true\n"
+				"    (if (== (stale _caption) \"abc\")\n"
+				"      (`KismetSystemLibrary.PrintString` \"same\"))\n"
+				"    (else\n"
+				"      (bind _caption (`self.DslCaption`)))))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					AddOwnFunction(Blueprint, TEXT("DslCaption"), TEXT("Test"), {}, { { TEXT("Caption"), PinType(UEdGraphSchema_K2::PC_Text) } });
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					Test.TestEqual(TEXT("String equality"), CountCallsTo(*Result.Asset, TEXT("EqualEqual_StriStri")), 1);
+					Test.TestEqual(TEXT("Text to String conversion"), CountCallsTo(*Result.Asset, TEXT("Conv_TextToString")), 1);
+				},
+				EntryScope(TEXT("DslForwardEq")), TEXT(
+				"(event `DslForwardEq`\n"
+				"  (if true\n"
+				"    (if (== (`KismetTextLibrary.Conv_TextToString` (stale _caption)) \"abc\")\n"
+				"      (`KismetSystemLibrary.PrintString` \"same\"))\n"
+				"    (else\n"
+				"      (bind _caption (`self.DslCaption`)))))\n") },
+
 			{ TEXT("a cross-entry statement read with the producer's bind name"), TEXT(
 				"(event `DslProducer`\n"
 				"  (bind _origin (`self.DslBounds`)))\n"
@@ -1028,6 +1318,18 @@ void FBlueprintDslRoundTripDataSpec::Define()
 		};
 
 		RoundTrip.RefusedCases = {
+			{ TEXT("an over-long Format Text argument keyword"), FString::Printf(TEXT(
+				"(event `DslBad`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` (`self.DslTitle`) :`%s` \"Bob\")))\n"), *FString::ChrN(1100, TEXT('a'))),
+				BlueprintDsl::ErrorCodes::PinGrowFailed, TEXT("a name can hold at most"), WithTextVariables, EntryScope(TEXT("DslBad")) },
+			{ TEXT("an over-long parameter name"), FString::Printf(TEXT(
+				"(fn `DslLong`\n"
+				"  (params (`%s` :type Integer)))\n"), *FString::ChrN(1100, TEXT('a'))),
+				BlueprintDsl::ErrorCodes::MalformedParamDecl, TEXT("a name can hold at most"), WithLongFunction, TEXT("DslLong") },
+			{ TEXT("an over-long local name"), FString::Printf(TEXT(
+				"(fn `DslLong`\n"
+				"  (locals (`%s` :type Integer)))\n"), *FString::ChrN(1100, TEXT('a'))),
+				BlueprintDsl::ErrorCodes::MalformedParamDecl, TEXT("a name can hold at most"), WithLongFunction, TEXT("DslLong") },
 			// Cast purity is stated with :!pure, never inferred from a bind or a selector.
 			{ TEXT("a two-name bind on an exec cast"), TEXT(
 				"(event `DslBad`\n"
@@ -1285,6 +1587,431 @@ void FBlueprintDslRoundTripDataSpec::Define()
 		};
 
 		RoundTrip.Register(*this);
+
+		// Unwired operands read as _, which give == no type, so a Text comparison with none wired reads as its call.
+		It(TEXT("reads a text comparison with no wired operand as its call"), [this]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("UnwiredTextEq"));
+			AddVariable(*Blueprint, TEXT("DslTitle"), PinType(UEdGraphSchema_K2::PC_Text));
+			const FString Scope = EntryScope(TEXT("DslTextUnwired"));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Wired = WriteDoc(*Blueprint, TEXT(
+				"(event `DslTextUnwired`\n"
+				"  (if (== (`self.DslTitle`) (`self.DslTitle`))\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n"), Scope);
+			if (!TestFalse(FString::Printf(TEXT("the wired comparison writes (%s)"), Wired.HasError() ? *Wired.GetError().FormatForModel() : TEXT("")),
+				Wired.HasError()))
+			{
+				return;
+			}
+			// The compiler refuses the unwired by-reference operands, as it would on an asset left in this state.
+			AddExpectedMessagePlain(TEXT("must have an input wired into it"), ELogVerbosity::Error,
+				EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
+			for (UEdGraphNode* Node : PageNodes(*Blueprint))
+			{
+				if (Node->IsA<UK2Node_VariableGet>())
+				{
+					Node->GetGraph()->RemoveNode(Node);
+				}
+			}
+			const FString UnwiredDoc = TEXT(
+				"(event `DslTextUnwired`\n"
+				"  (if (`KismetTextLibrary.EqualEqual_IgnoreCase_TextText` _)\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n");
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), Scope, /*bIncludePositions*/ false);
+			if (!TestFalse(TEXT("the read succeeds"), Read.HasError()))
+			{
+				return;
+			}
+			TestEqual(TEXT("the read spells the call"), Read.GetValue().Dsl, UnwiredDoc);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Read.GetValue().Dsl, Scope);
+			if (!TestFalse(FString::Printf(TEXT("the read writes back (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")),
+				Written.HasError()))
+			{
+				return;
+			}
+			ExpectConditionCalls(*this, *Blueprint, TEXT("EqualEqual_IgnoreCase_TextText"));
+			TestEqual(TEXT("the read after the write is the same"), Written.GetValue().Dsl, UnwiredDoc);
+		});
+	});
+
+	Describe(TEXT("StringTables"), [this]()
+	{
+		BeforeAll([]()
+		{
+			LOCTABLE_NEW("DslTestTable", "DslTestTable");
+			LOCTABLE_SETSTRING("DslTestTable", "Greeting", "Hello");
+			LOCTABLE_SETSTRING("DslTestTable", "Farewell", "Bye");
+			LOCTABLE_SETSTRING("DslTestTable", "Pair", "{A} and {B}");
+			LOCTABLE_SETSTRING("DslTestTable", "Empty", "");
+		});
+		AfterAll([]() { FStringTableRegistry::Get().UnregisterStringTable(TEXT("DslTestTable")); });
+		AfterEach([this]() { Fixtures.Release(); });
+
+		const auto WithTextArray = [](UBlueprint& Blueprint)
+		{
+			FEdGraphPinType Texts = PinType(UEdGraphSchema_K2::PC_Text);
+			Texts.ContainerType = EPinContainerType::Array;
+			AddVariable(Blueprint, TEXT("DslTexts"), Texts);
+		};
+		const auto WithByRefTextParam = [](UBlueprint& Blueprint)
+		{
+			FEdGraphPinType ByRefText = PinType(UEdGraphSchema_K2::PC_Text);
+			ByRefText.bIsReference = true;
+			AddOwnFunction(Blueprint, TEXT("DslGreetRef"), TEXT("Test"), { { TEXT("Greeting"), ByRefText } });
+		};
+
+		FRoundTrip RoundTrip = MakeRoundTrip(Fixtures);
+		RoundTrip.RoundTripCases = {
+			{ TEXT("string-table text on a text pin"), TEXT(
+				"(event `DslText`\n"
+				"  (`KismetSystemLibrary.PrintText` (loctable \"DslTestTable\" \"Greeting\")))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectStringTablePin<UK2Node_CallFunction>(Test, *Result.Asset, TEXT("InText"), TEXT("DslTestTable"), TEXT("Greeting"));
+				},
+				EntryScope(TEXT("DslText")) },
+
+			// String-table literals spell Text, so the Select needs no :!type.
+			{ TEXT("a select over two string-table texts"), TEXT(
+				"(event `DslText`\n"
+				"  (`KismetSystemLibrary.PrintText` (select `bool` (`KismetMathLibrary.RandomBool`) :`false` (loctable \"DslTestTable\" \"Greeting\") :`true` (loctable \"DslTestTable\" \"Farewell\"))))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UK2Node_Select* SelectNode = SoleNode<UK2Node_Select>(Test, *Result.Asset);
+					const UEdGraphPin* Output = SelectNode ? SelectNode->GetReturnValuePin() : nullptr;
+					Test.TestTrue(TEXT("the select's options are Text"), Output && Output->PinType.PinCategory == UEdGraphSchema_K2::PC_Text);
+				},
+				EntryScope(TEXT("DslText")) },
+
+			// The parameter's default reads as the entry, and the declaration that reads back verifies against it.
+			{ TEXT("a parameter whose default is string-table text"), TEXT(
+				"(fn `DslGreet`\n"
+				"  (params (Greeting :type Text :default (loctable \"DslTestTable\" \"Greeting\")))\n"
+				"  (`KismetSystemLibrary.PrintText` Greeting))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					AddOwnFunction(Blueprint, TEXT("DslGreet"), TEXT("Test"), { { TEXT("Greeting"), PinType(UEdGraphSchema_K2::PC_Text) } });
+					// Set as the details panel does: on the entry's pin, which records it in the user pin definition.
+					UEdGraph* Fn = FindFunctionGraph(Blueprint, TEXT("DslGreet"));
+					for (UEdGraphNode* Node : Fn ? Fn->Nodes : TArray<TObjectPtr<UEdGraphNode>>())
+					{
+						if (UEdGraphPin* Pin = Node->IsA<UK2Node_FunctionEntry>() ? Node->FindPin(TEXT("Greeting"), EGPD_Output) : nullptr)
+						{
+							GetDefault<UEdGraphSchema_K2>()->TrySetDefaultText(*Pin, FText::FromStringTable(TEXT("DslTestTable"), TEXT("Greeting")));
+						}
+					}
+					FKismetEditorUtilities::CompileBlueprint(&Blueprint);
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					Test.TestTrue(FString::Printf(TEXT("the declaration verifies clean (got: %s)"), *FString::Join(Result.Warnings, TEXT("\n"))),
+						Result.Warnings.IsEmpty());
+				},
+				TEXT("DslGreet") },
+
+			{ TEXT("== on string-table text and a string literal"), TEXT(
+				"(event `DslTextEq`\n"
+				"  (if (== (`KismetSystemLibrary.MakeLiteralText` (loctable \"DslTestTable\" \"Greeting\")) \"x\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("EqualEqual_IgnoreCase_TextText"));
+				},
+				EntryScope(TEXT("DslTextEq")), TEXT(
+				"(event `DslTextEq`\n"
+				"  (if (== (`KismetSystemLibrary.MakeLiteralText` (loctable \"DslTestTable\" \"Greeting\")) (`KismetTextLibrary.Conv_StringToText` \"x\"))\n"
+				"    (`KismetSystemLibrary.PrintString` \"same\")))\n") },
+
+			{ TEXT("!= on two string-table texts"), TEXT(
+				"(event `DslTextNe`\n"
+				"  (if (!= (`KismetSystemLibrary.MakeLiteralText` (loctable \"DslTestTable\" \"Greeting\")) (`KismetSystemLibrary.MakeLiteralText` (loctable \"DslTestTable\" \"Farewell\")))\n"
+				"    (`KismetSystemLibrary.PrintString` \"differs\")))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectConditionCalls(Test, *Result.Asset, TEXT("NotEqual_IgnoreCase_TextText"));
+				},
+				EntryScope(TEXT("DslTextNe")) },
+
+			// The entry's placeholders name the argument pins, as a plain string format's do.
+			{ TEXT("Format Text with a string-table format and positional arguments"), TEXT(
+				"(event `DslFormatTable`\n"
+				"  (`KismetSystemLibrary.PrintText` (`|FormatText` (loctable \"DslTestTable\" \"Pair\") \"Bob\" (`KismetSystemLibrary.GetDisplayName` self))))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectStringTablePin<UK2Node_FormatText>(Test, *Result.Asset, TEXT("Format"), TEXT("DslTestTable"), TEXT("Pair"));
+					ExpectFormatArguments(Test, *Result.Asset, { TEXT("A"), TEXT("B") });
+				},
+				EntryScope(TEXT("DslFormatTable")) },
+
+			// An entry whose string is empty is still the entry, not an empty default.
+			{ TEXT("a parameter whose default is string-table text with an empty string"), TEXT(
+				"(fn `DslGreetEmpty`\n"
+				"  (params (Greeting :type Text :default (loctable \"DslTestTable\" \"Empty\")))\n"
+				"  (`KismetSystemLibrary.PrintText` Greeting))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					AddOwnFunction(Blueprint, TEXT("DslGreetEmpty"), TEXT("Test"), { { TEXT("Greeting"), PinType(UEdGraphSchema_K2::PC_Text) } });
+					UEdGraph* Fn = FindFunctionGraph(Blueprint, TEXT("DslGreetEmpty"));
+					for (UEdGraphNode* Node : Fn ? Fn->Nodes : TArray<TObjectPtr<UEdGraphNode>>())
+					{
+						if (UEdGraphPin* Pin = Node->IsA<UK2Node_FunctionEntry>() ? Node->FindPin(TEXT("Greeting"), EGPD_Output) : nullptr)
+						{
+							GetDefault<UEdGraphSchema_K2>()->TrySetDefaultText(*Pin, FText::FromStringTable(TEXT("DslTestTable"), TEXT("Empty")));
+						}
+					}
+					FKismetEditorUtilities::CompileBlueprint(&Blueprint);
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					Test.TestTrue(FString::Printf(TEXT("the declaration verifies clean (got: %s)"), *FString::Join(Result.Warnings, TEXT("\n"))),
+						Result.Warnings.IsEmpty());
+				},
+				TEXT("DslGreetEmpty") },
+
+			// The empty array argument puts the call in keyword form.
+			{ TEXT("a keyword argument holding string-table text with an empty string"), TEXT(
+				"(event `DslLabelCall`\n"
+				"  (`self.DslLabel` :`Label` (loctable \"DslTestTable\" \"Empty\")))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					FEdGraphPinType Ints = IntType();
+					Ints.ContainerType = EPinContainerType::Array;
+					AddOwnFunction(Blueprint, TEXT("DslLabel"), TEXT("Test"),
+						{ { TEXT("Items"), Ints }, { TEXT("Label"), PinType(UEdGraphSchema_K2::PC_Text) } });
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectStringTablePin<UK2Node_CallFunction>(Test, *Result.Asset, TEXT("Label"), TEXT("DslTestTable"), TEXT("Empty"));
+				},
+				EntryScope(TEXT("DslLabelCall")) },
+
+			// A container that types the item pin is wired, so the item holds text when its argument applies.
+			{ TEXT("an array item holding string-table text"), TEXT(
+				"(event `DslAddText`\n"
+				"  (`KismetArrayLibrary.Array_Add` (`self.DslTexts`) (loctable \"DslTestTable\" \"Greeting\")))\n"), true, WithTextArray,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectStringTablePin<UK2Node_CallArrayFunction>(Test, *Result.Asset, TEXT("NewItem"), TEXT("DslTestTable"), TEXT("Greeting"));
+				},
+				EntryScope(TEXT("DslAddText")) },
+
+			{ TEXT("an array item keyword holding string-table text"), TEXT(
+				"(event `DslAddText`\n"
+				"  (`KismetArrayLibrary.Array_Add` :`NewItem` (loctable \"DslTestTable\" \"Greeting\") :`TargetArray` (`self.DslTexts`)))\n"), true, WithTextArray,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectStringTablePin<UK2Node_CallArrayFunction>(Test, *Result.Asset, TEXT("NewItem"), TEXT("DslTestTable"), TEXT("Greeting"));
+				},
+				EntryScope(TEXT("DslAddText")), TEXT(
+				"(event `DslAddText`\n"
+				"  (`KismetArrayLibrary.Array_Add` (`self.DslTexts`) (loctable \"DslTestTable\" \"Greeting\")))\n") },
+		};
+		RoundTrip.RefusedCases = {
+			{ TEXT("a string-table key the table lacks"), TEXT(
+				"(event `DslBad`\n"
+				"  (`KismetSystemLibrary.PrintText` (loctable \"DslTestTable\" \"Missing\")))\n"),
+				BlueprintDsl::ErrorCodes::UnknownStringTableEntry, TEXT("\"Missing\""), {}, EntryScope(TEXT("DslBad")) },
+			{ TEXT("a string table that does not exist"), TEXT(
+				"(event `DslBad`\n"
+				"  (`KismetSystemLibrary.PrintText` (loctable \"NoSuchTable\" \"Greeting\")))\n"),
+				BlueprintDsl::ErrorCodes::UnknownStringTableEntry, TEXT("\"NoSuchTable\""), {}, EntryScope(TEXT("DslBad")) },
+			{ TEXT("string-table text on a String pin"), TEXT(
+				"(event `DslBad`\n"
+				"  (`KismetSystemLibrary.PrintString` (loctable \"DslTestTable\" \"Greeting\")))\n"),
+				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("loctable"), {}, EntryScope(TEXT("DslBad")) },
+			// K2 refuses a default on a by-ref pin, so string-table text arrives through a literal node there.
+			{ TEXT("string-table text on a by-ref text pin"), TEXT(
+				"(event `DslBad`\n"
+				"  (if (`KismetTextLibrary.TextIsEmpty` (loctable \"DslTestTable\" \"Greeting\"))\n"
+				"    (`KismetSystemLibrary.PrintString` \"x\")))\n"),
+				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("MakeLiteralText"), {}, EntryScope(TEXT("DslBad")) },
+			{ TEXT("a plain default on a by-ref text parameter"), TEXT(
+				"(fn `DslGreetRef`\n"
+				"  (params (Greeting :type \"Text (by ref)\" :default \"hi\"))\n"
+				"  (`KismetSystemLibrary.PrintText` Greeting))\n"),
+				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("must have an input wired"), WithByRefTextParam, TEXT("DslGreetRef") },
+			{ TEXT("a string-table default on a by-ref text parameter"), TEXT(
+				"(fn `DslGreetRef`\n"
+				"  (params (Greeting :type \"Text (by ref)\" :default (loctable \"DslTestTable\" \"Greeting\")))\n"
+				"  (`KismetSystemLibrary.PrintText` Greeting))\n"),
+				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("must have an input wired"), WithByRefTextParam, TEXT("DslGreetRef") },
+			{ TEXT("a string-table form without a key"), TEXT(
+				"(event `DslBad`\n"
+				"  (`KismetSystemLibrary.PrintText` (loctable \"DslTestTable\")))\n"),
+				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("(loctable \"TableId\" \"Key\")"), {}, EntryScope(TEXT("DslBad")) },
+			// String-table text makes == compare Text, whose by-reference pins take it through a literal node.
+			{ TEXT("== on bare string-table text and a string literal"), TEXT(
+				"(event `DslBad`\n"
+				"  (if (== (loctable \"DslTestTable\" \"Greeting\") \"x\")\n"
+				"    (`KismetSystemLibrary.PrintString` \"x\")))\n"),
+				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("MakeLiteralText"), {}, EntryScope(TEXT("DslBad")) },
+			{ TEXT("== on two bare string-table texts"), TEXT(
+				"(event `DslBad`\n"
+				"  (if (== (loctable \"DslTestTable\" \"Greeting\") (loctable \"DslTestTable\" \"Farewell\"))\n"
+				"    (`KismetSystemLibrary.PrintString` \"x\")))\n"),
+				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("MakeLiteralText"), {}, EntryScope(TEXT("DslBad")) },
+		};
+		RoundTrip.Register(*this);
+
+		// Editing a string-table default in place would keep the table entry, so a plain :default replaces it.
+		It(TEXT("replaces a local's string-table default with a plain text default"), [this]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("LocalTableText"));
+			AddOwnFunction(*Blueprint, TEXT("DslGreetLocal"), TEXT("Test"));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Tabled = WriteDoc(*Blueprint, TEXT(
+				"(fn `DslGreetLocal`\n"
+				"  (locals (Greeting :type Text :default (loctable \"DslTestTable\" \"Greeting\"))))\n"), TEXT("DslGreetLocal"));
+			if (!TestFalse(FString::Printf(TEXT("the string-table default writes (%s)"), Tabled.HasError() ? *Tabled.GetError().FormatForModel() : TEXT("")),
+				Tabled.HasError()))
+			{
+				return;
+			}
+			const FString PlainDoc = TEXT(
+				"(fn `DslGreetLocal`\n"
+				"  (locals (Greeting :type Text :default \"Hello\")))\n");
+			const TValueOrError<FGraphDslResult, FGraphDslError> Plain = WriteDoc(*Blueprint, PlainDoc, TEXT("DslGreetLocal"));
+			if (!TestFalse(FString::Printf(TEXT("the plain default writes (%s)"), Plain.HasError() ? *Plain.GetError().FormatForModel() : TEXT("")),
+				Plain.HasError()))
+			{
+				return;
+			}
+			TestEqual(TEXT("the read spells the plain text"), Plain.GetValue().Dsl, PlainDoc);
+		});
+	});
+
+	Describe(TEXT("UserStructs"), [this]()
+	{
+		static const TCHAR* const MountName = TEXT("BlueprintDslDataTest");
+		const FString StatsName = FTestAssetSandbox::UniqueName(TEXT("DslStats"));
+		BeforeAll([this, StatsName]()
+		{
+			// Compiling a user-defined struct walks every loaded class, so nothing may still be loading.
+			FlushAsyncLoading();
+			Sandbox = MakeUnique<FTestAssetSandbox>(MountName);
+			Stats = MakeStatsStruct(Sandbox->Folder(), StatsName);
+		});
+		AfterAll([this]()
+		{
+			Stats.Reset();
+			Sandbox.Reset();
+		});
+		AfterEach([this]() { Fixtures.Release(); });
+
+		const FString StatsRef = FString::Printf(TEXT("`/Automation/%s/%s`"), MountName, *StatsName);
+		const auto WithStats = [this](UBlueprint& Blueprint)
+		{
+			AddVariable(Blueprint, TEXT("DslStats"), StructType(Stats.Get()));
+		};
+		const FString SetterDoc = FString::Printf(TEXT(
+			"(event `DslStatsSet`\n"
+			"  (setmembers %s :`StructRef` (`self.DslStats`) :`Health` 7))\n"), *StatsRef);
+
+		// A break whose one read output binds positionally.
+		const FString SelectedLabelDoc = FString::Printf(TEXT(
+			"(event `DslStatsSelect`\n"
+			"  (bind (_health _label) (break %s (`self.DslStats`)))\n"
+			"  (`KismetSystemLibrary.PrintString` _label))\n"), *StatsRef);
+
+		FRoundTrip RoundTrip = MakeRoundTrip(Fixtures);
+		RoundTrip.RoundTripCases = {
+			{ TEXT("a make of a user-defined struct named by its members"), FString::Printf(TEXT(
+				"(event `DslStatsMake`\n"
+				"  (set `self.DslStats` (make %s :`Health` 5 :`Label` \"x\")))\n"), *StatsRef), true, WithStats,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UK2Node_MakeStruct* Make = SoleNode<UK2Node_MakeStruct>(Test, *Result.Asset);
+					const UEdGraphPin* Health = nullptr;
+					for (const UEdGraphPin* Pin : Make ? Make->Pins : TArray<UEdGraphPin*>())
+					{
+						Health = Pin->PinName.ToString().StartsWith(TEXT("Health")) ? Pin : Health;
+					}
+					Test.TestTrue(TEXT("the Health member holds 5"), Health && Health->DefaultValue == TEXT("5"));
+				},
+				EntryScope(TEXT("DslStatsMake")), FString::Printf(TEXT(
+				"(event `DslStatsMake`\n"
+				"  (set `self.DslStats` (make %s 5 \"x\")))\n"), *StatsRef) },
+
+			{ TEXT("a struct setter naming a user-defined struct member"), SetterDoc, true, WithStats, {},
+				EntryScope(TEXT("DslStatsSet")) },
+
+			// Break outputs bind under the members' authored names.
+			{ TEXT("a break of a user-defined struct"), FString::Printf(TEXT(
+				"(event `DslStatsBreak`\n"
+				"  (bind (_health _label) (break %s (`self.DslStats`)))\n"
+				"  (`KismetSystemLibrary.PrintString` _label)\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_IntToString` _health)))\n"), *StatsRef), true, WithStats, {},
+				EntryScope(TEXT("DslStatsBreak")) },
+
+			// An output selection names a member by the authored name its schema advertises.
+			{ TEXT("a user-defined struct output selected by its authored name"), FString::Printf(TEXT(
+				"(event `DslStatsSelect`\n"
+				"  (`KismetSystemLibrary.PrintString` (.Label (break %s (`self.DslStats`)))))\n"), *StatsRef), true, WithStats, {},
+				EntryScope(TEXT("DslStatsSelect")), SelectedLabelDoc },
+		};
+		RoundTrip.Register(*this);
+
+		// Text written before members read by their authored names spells the raw property name.
+		It(TEXT("writes a user-defined struct member by its raw pin name and reads it by its authored name"), [this, StatsRef, SetterDoc]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("RawMember"));
+			if (!TestNotNull(TEXT("the struct exists"), Stats.Get()) || !TestNotNull(TEXT("fixture"), Blueprint))
+			{
+				return;
+			}
+			AddVariable(*Blueprint, TEXT("DslStats"), StructType(Stats.Get()));
+			const FString RawName = FStructureEditorUtils::GetVarDesc(Stats.Get())[0].VarName.ToString();
+			const FString RawDoc = FString::Printf(TEXT(
+				"(event `DslStatsSet`\n"
+				"  (setmembers %s :`StructRef` (`self.DslStats`) :`%s` 7))\n"), *StatsRef, *RawName);
+			const FString Scope = EntryScope(TEXT("DslStatsSet"));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Write = WriteDoc(*Blueprint, RawDoc, Scope);
+			if (!TestFalse(FString::Printf(TEXT("the write succeeds (%s)"), Write.HasError() ? *Write.GetError().FormatForModel() : TEXT("")), Write.HasError()))
+			{
+				return;
+			}
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), Scope, /*bIncludePositions*/ false);
+			if (TestFalse(TEXT("the read succeeds"), Read.HasError()))
+			{
+				TestEqual(TEXT("the read names the member by its authored name"), Read.GetValue().Dsl, SetterDoc);
+			}
+		});
+
+		It(TEXT("still selects a user-defined struct output by its raw pin name"), [this, StatsRef, SelectedLabelDoc]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("RawSelect"));
+			if (!TestNotNull(TEXT("the struct exists"), Stats.Get()) || !TestNotNull(TEXT("fixture"), Blueprint))
+			{
+				return;
+			}
+			AddVariable(*Blueprint, TEXT("DslStats"), StructType(Stats.Get()));
+			const FString RawName = FStructureEditorUtils::GetVarDesc(Stats.Get())[1].VarName.ToString();
+			const FString RawDoc = FString::Printf(TEXT(
+				"(event `DslStatsSelect`\n"
+				"  (`KismetSystemLibrary.PrintString` (.%s (break %s (`self.DslStats`)))))\n"), *RawName, *StatsRef);
+			const FString Scope = EntryScope(TEXT("DslStatsSelect"));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Write = WriteDoc(*Blueprint, RawDoc, Scope);
+			if (!TestFalse(FString::Printf(TEXT("the write succeeds (%s)"), Write.HasError() ? *Write.GetError().FormatForModel() : TEXT("")), Write.HasError()))
+			{
+				return;
+			}
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), Scope, /*bIncludePositions*/ false);
+			if (TestFalse(TEXT("the read succeeds"), Read.HasError()))
+			{
+				TestEqual(TEXT("the read binds the selected member"), Read.GetValue().Dsl, SelectedLabelDoc);
+			}
+		});
 	});
 }
 } // namespace BlueprintDslRoundTripDataTestScope

@@ -34,6 +34,7 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	inline constexpr FLazyName CastPurityMismatch(TEXT("cast-purity-mismatch"));
 	inline constexpr FLazyName WildcardPinValue(TEXT("wildcard-pin-value"));
 	inline constexpr FLazyName ValueFormMisplaced(TEXT("value-form-misplaced"));
+	inline constexpr FLazyName UnknownStringTableEntry(TEXT("unknown-string-table-entry"));
 	inline constexpr FLazyName EmptyExpression(TEXT("empty-expression"));
 	inline constexpr FLazyName AddComponentExhausted(TEXT("add-component-exhausted"));
 	inline constexpr FLazyName ExecNodeAsValue(TEXT("exec-node-as-value"));
@@ -42,6 +43,10 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	inline constexpr FLazyName EntryConfigInvalid(TEXT("entry-config-invalid"));
 	inline constexpr FLazyName EntrySectionRequired(TEXT("entry-section-required"));
 	inline constexpr FLazyName DuplicateEntryLabel(TEXT("duplicate-entry-label"));
+	inline constexpr FLazyName SectionNotApplicable(TEXT("section-not-applicable"));
+	inline constexpr FLazyName SectionMisplaced(TEXT("section-misplaced"));
+	inline constexpr FLazyName SignatureNotEditable(TEXT("signature-not-editable"));
+	inline constexpr FLazyName DeclarationNeedsType(TEXT("declaration-needs-type"));
 
 	// --- Statements and control flow ---
 	inline constexpr FLazyName StatementNotList(TEXT("statement-not-list"));
@@ -101,6 +106,7 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	inline constexpr FLazyName PuritySetFailed(TEXT("purity-set-failed"));
 	inline constexpr FLazyName SwitchCaseSetFailed(TEXT("switch-case-set-failed"));
 	inline constexpr FLazyName DelegateEventFailed(TEXT("delegate-event-failed"));
+	inline constexpr FLazyName SignatureEditFailed(TEXT("signature-edit-failed"));
 
 	// --- Internal invariants: the graph or conversion bookkeeping is in an invalid state ---
 	inline constexpr FLazyName NodeInfoUnreadable(TEXT("node-info-unreadable"));

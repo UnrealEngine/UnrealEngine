@@ -103,6 +103,8 @@ namespace UE::GraphDsl::BlueprintDsl
 	 *  Boolean), or null for a kind that spells none. Lowering types a literal-only half from
 	 *  this; a read writes :!type on an unwired half exactly when no literal spells its type. */
 	const TCHAR* LiteralTerminalType(EDslFormKind Kind);
+	// As above, and Text for a (loctable ...) form.
+	const TCHAR* LiteralTerminalType(const FDslForm& Form);
 	bool LiteralSpellsTerminalType(const FString& TypeText);
 
 	/** The direct parent of each comment box, INDEX_NONE for a root. A registered box's parent
@@ -199,6 +201,14 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	// The node type an operator lowers to for operands of these categories.
 	FString BinOpTypeId(const FString& Op, TConstArrayView<EBpPinCategory> Operands);
+
+	/** The library call `==` or `!=` lowers to for String or Text operands, which the promotable
+	 *  operator refuses: the case-insensitive comparison the editor titles with the operator.
+	 *  Empty for any other operator or category. */
+	FString CaseInsensitiveEqualityTypeId(const FString& Op, EBpPinCategory Category);
+
+	// The operator token a call to one of those case-insensitive comparisons reads back as, or null.
+	const TCHAR* CaseInsensitiveEqualityOp(const UFunction& Function);
 
 	// One '.attr' component access: the attribute and the Break call that reads it.
 	struct FBpComponentAttrDesc
@@ -321,6 +331,15 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	bool IsPinValueForm(const FDslForm& Form);
 
+	/** Whether Form is headed loctable: text a string table owns, (loctable "TableId" "Key").
+	 *  A malformed one still answers true, so the write refuses it as a value form. */
+	bool IsStringTableForm(const FDslForm& Form);
+
+	// The table id and key a (loctable ...) form names; false with OutError when it is malformed.
+	bool ParseStringTableForm(const FDslForm& Form, FString& OutTableId, FString& OutKey, FString& OutError);
+
+	FDslForm MakeStringTableForm(const FString& TableId, const FString& Key);
+
 	bool IsStaleForm(const FDslForm& Form);
 
 	// A list-like form that evaluation turns into a node and output connection.
@@ -333,4 +352,16 @@ namespace UE::GraphDsl::BlueprintDsl
 	 *  codec. Facts supplies the struct type; TypeId only names the pin in error text. */
 	bool PinValueFormText(const FDslForm& Form, const FBpPinFacts& Facts, const FString& TypeId,
 		FString& OutText, FString& OutError);
+
+	/** A variable's default is its property's export text, which differs from a pin's text only for
+	 *  the struct types HasK2PinTextFormat names. Text either side cannot read passes through. */
+	FString VariableTextToPinText(const FBpPinFacts& Facts, const FString& Text);
+	FString PinTextToVariableText(const FBpPinFacts& Facts, const FString& Text);
+
+	/** Whether a type word reads back as the type it spells, so a write can parse what a read prints. Some types
+	 *  have no spelling: a Self reference, a delegate's signature, a soft reference with no class. */
+	bool IsWritableTypeText(const FString& TypeText);
+
+	// The heads of the sections an entry's header declares its signature with: params, returns and locals.
+	bool IsSignatureSectionHead(const FString& Head);
 }
