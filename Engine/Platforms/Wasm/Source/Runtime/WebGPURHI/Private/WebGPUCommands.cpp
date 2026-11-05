@@ -712,10 +712,26 @@ namespace
 		EndRenderWork();
 		EnsureEncoder();
 		FStageGroup Group;
+		ON_SCOPE_EXIT
+		{
+			for (FWebGPUTypedWindow& Window : Group.TypedWindows)
+			{
+				WebGPUReleaseTypedWindow(Window);   // the bind group and the encoder keep it until the dispatch ran
+			}
+		};
 		BuildStageGroup(CS, 2, WGPUShaderStage_Compute, Group);
 		if (Group.bOverLimit)
 		{
 			return false;
+		}
+		if (Group.TypedWindows.Num())
+		{
+			// typed-view windows this dispatch reads, filled after the work already in the encoder (before the gather copies)
+			EndComputePass();
+			for (const FWebGPUTypedWindow& Window : Group.TypedWindows)
+			{
+				WebGPUFillTypedWindow(Window, S.Encoder);
+			}
 		}
 		if (Group.GatherCopies.Num())
 		{

@@ -436,6 +436,11 @@ struct FWebGPUShaderData
 	// draw that binds an unfilterable texture (WebGPUBindGroups.cpp SamplerPairs); PairsState 0 unread, 1 read, -1 unreadable
 	TArray<uint16> SamplerPairs;
 	int8 PairsState = 0;
+	// (group << 24) | (binding << 8) | components of each storage buffer's array element (1-4 for a 32-bit scalar or vector),
+	// read from the WGSL at the first compute bind of a narrow typed view (WebGPUTypedBuffers.cpp
+	// WebGPUShaderElementComponents); ElementCompsState 0 unread, 1 read
+	TArray<uint32> ElementComps;
+	int8 ElementCompsState = 0;
 	bool Init(TConstArrayView<uint8> InCode, const TCHAR* StageName);
 	void ReleaseModule();
 	/** Executor: the WGSL module, created at its first use by a pipeline or dispatch (creating one for every RHI shader
@@ -738,6 +743,29 @@ namespace UE::WebGPU
 	bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes,
 		WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize, WGPUCommandEncoder InOrder = nullptr);
 	void WebGPUReleaseExpanded(WGPUBuffer Expanded);
+	/** The component count of the array element a storage buffer binding of Shader declares (its WGSL declaration of that group
+	 *  and binding, then its struct's runtime array; 1-4 for 32-bit scalars and vectors), read once per shader; 0 when it cannot
+	 *  be told (a gathered binding, a struct or 16-bit element) */
+	uint32 WebGPUShaderElementComponents(FWebGPUShaderData* Shader, uint32 Group, uint32 Binding);
+	/** A compute dispatch's typed SRV of a sub-32-bit format whose shader element has another word count than the twin
+	 *  (a Buffer<float4> of an R8 or G16R16F view, the sparse volume texture tile upload): a window of the view's elements at
+	 *  the shader's stride, bound at offset 0, which the dispatch fills in its encoder's order before its compute pass */
+	struct FWebGPUTypedWindow
+	{
+		TRefCountPtr<FWebGPUBuffer> Source;
+		EPixelFormat Format = PF_Unknown;
+		uint32 FirstElem = 0;
+		uint32 NumElems = 0;
+		uint32 Words = 0;
+		WGPUBuffer Window = nullptr;
+	};
+	/** At a compute bind: the window for a view of Format read as ShaderComponents (true, OutBuffer/Offset/Size its binding),
+	 *  or false when the twin path (the format's stride) is right or the window would not fit a storage binding */
+	bool WebGPUComputeTypedWindow(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes,
+		uint32 ShaderComponents, FWebGPUTypedWindow& OutWindow, WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize);
+	/** Fills the window in Encoder's order (no pass open) from the buffer's twin, made current there first; and its release */
+	void WebGPUFillTypedWindow(const FWebGPUTypedWindow& Window, WGPUCommandEncoder Encoder);
+	void WebGPUReleaseTypedWindow(FWebGPUTypedWindow& Window);
 	/** Bytes per block of Format as its WebGPU texture stores it (A8 as RGBA8, unorm16 as 32-bit floats differ from UE's) */
 	uint32 WebGPUStoredBlockBytes(EPixelFormat Format);
 	/** NumBlocks blocks of Format from the WebGPU texture's layout (a copy's row) to UE's, the converted formats converted back */

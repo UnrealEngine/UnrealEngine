@@ -18,7 +18,8 @@ using namespace UE::WebGPU;
 namespace
 {
 	/** The texture and view a texture or SRV binding resolves to */
-	bool ResolveTextureBinding(FRHIResource* Resource, const FWebGPUShaderBinding& Binding, WGPUTextureView& OutView, EWebGPUSampleType& OutType, WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize)
+	bool ResolveTextureBinding(FRHIResource* Resource, const FWebGPUShaderBinding& Binding, WGPUTextureView& OutView, EWebGPUSampleType& OutType, WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize,
+		FWebGPUShaderData* ComputeShader = nullptr, FStageGroup* ComputeGroup = nullptr)
 	{
 		OutView = nullptr;
 		OutBuffer = nullptr;
@@ -34,6 +35,19 @@ namespace
 			{
 				FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(SRV->GetBuffer());
 				const FRHIViewDesc::FBufferSRV::FViewInfo Info = Desc.Buffer.SRV.GetViewInfo(Buffer);
+				// a compute stage reading a narrow typed view with another element width than the format's (a Buffer<float4> of an R8
+				// view) reads a window at its own stride; draws and every other view keep the twin below
+				if (ComputeGroup && Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
+					&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents)
+				{
+					FWebGPUTypedWindow Window;
+					if (WebGPUComputeTypedWindow(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes,
+						WebGPUShaderElementComponents(ComputeShader, Binding.Group, Binding.Binding), Window, OutBuffer, OutOffset, OutSize))
+					{
+						ComputeGroup->TypedWindows.Add(MoveTemp(Window));
+						return true;
+					}
+				}
 				// Typed views read as structured buffers of their shader type (ShaderFormatWGSL): exact only for 32-bit components.
 				// a narrower format binds the buffer's expanded twin (WebGPUTypedBuffers.cpp)
 				if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
@@ -1051,7 +1065,8 @@ namespace UE::WebGPU
 					}
 					continue;
 				}
-				if (Bound && ResolveTextureBinding(Bound, Binding, R.View, R.Type, R.Buffer, R.Offset, R.Size))
+				if (Bound && ResolveTextureBinding(Bound, Binding, R.View, R.Type, R.Buffer, R.Offset, R.Size,
+					Stage == 2 && !OutLayoutEntries ? Shader : nullptr, Stage == 2 && !OutLayoutEntries ? &Out : nullptr))
 				{
 					// An integer texture as well: WebGPU allows only non-filtering samplers with it (Lumen's
 					// ScreenProbeTemporalReprojectionCS gathers one through View.SharedPointClampedSampler)
