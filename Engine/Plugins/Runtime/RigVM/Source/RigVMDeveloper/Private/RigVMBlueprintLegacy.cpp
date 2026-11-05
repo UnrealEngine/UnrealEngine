@@ -1349,23 +1349,14 @@ bool URigVMBlueprint::ChangeMemberVariableType(const FName& InName, const FStrin
 		return false;
 	}
 
-	FString BaseCPPType = InCPPType;
-	if (RigVMTypeUtils::IsArrayType(BaseCPPType))
+	const FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(FGuid(), InName, InCPPType, bIsPublic, bIsReadOnly);
+	if (!Variable.IsValid(true))
 	{
-		BaseCPPType = RigVMTypeUtils::BaseTypeFromArrayType(BaseCPPType);
-	}
-
-	UObject* CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(BaseCPPType);
-	const bool bIsMissingCPPTypeObject = !CPPTypeObject && RigVMTypeUtils::RequiresCPPTypeObject(BaseCPPType);
-	if (bIsMissingCPPTypeObject)
-	{
-		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' does not resolve to a struct. Use a struct path such as '/Script/CoreUObject.Transform'."), *InName.ToString(), *InCPPType));
 		return false;
 	}
 
-	const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(FGuid(), InName, InCPPType, CPPTypeObject, bIsPublic, bIsReadOnly);
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
-	if (!PinType.PinCategory.IsValid())
+	if (PinType.PinCategory.IsNone())
 	{
 		return false;
 	}
@@ -1562,8 +1553,13 @@ int32 URigVMBlueprint::AddHostMemberVariable(URigVMBlueprint* InBlueprint, const
 
 FName URigVMBlueprint::AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue)
 {
+	if (!InVariableToCreate.IsValid(true))
+	{
+		return NAME_None;
+	}
+
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(InVariableToCreate);
-	if (!PinType.PinCategory.IsValid())
+	if (PinType.PinCategory.IsNone())
 	{
 		return NAME_None;
 	}

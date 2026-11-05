@@ -884,6 +884,11 @@ bool URigVMRuntimeAsset::SetVariableDefaultValue(const FName& InName, const FStr
 
 FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue)
 {
+	if (!InVariableToCreate.IsValid(true))
+	{
+		return NAME_None;
+	}
+
 	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InVariableToCreate.GetName());
 	Modify();
 	
