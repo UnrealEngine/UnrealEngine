@@ -315,9 +315,11 @@ namespace UE::WasmPage
 	// -WebScreenPercentage=NN and -WebQualityPreset=Low|Medium|High|Epic|Cinematic. They apply once, as game settings, and
 	// only while the player has no saved scalability settings (GameUserSettings [ScalabilityGroups]), so a choice made in a
 	// game's menu stands. The result is a UE_RUN CONFIG line
+	static void ApplyWebFrameRateLimit(const TCHAR* Cmd);
 	static void ApplyWebStartSettings()
 	{
 		const TCHAR* Cmd = FCommandLine::Get();
+		ApplyWebFrameRateLimit(Cmd);
 		int32 ScreenPercentage = 0;
 		FString Preset;
 		const bool bHasSp = FParse::Value(Cmd, TEXT("-WebScreenPercentage="), ScreenPercentage) && ScreenPercentage >= 25 && ScreenPercentage <= 200;
@@ -377,6 +379,67 @@ namespace UE::WasmPage
 		printf("UE_RUN CONFIG {\"web_screen_percentage\":%d,\"web_quality_preset\":\"%s\",\"applied\":%s,\"reason\":\"%s\"}\n",
 			bHasSp ? ScreenPercentage : 0, TCHAR_TO_UTF8(*Preset), bSaved ? "false" : "true",
 			bSaved ? "saved scalability settings exist" : (bHasPreset && Level < 0 ? "unknown preset" : "first start"));
+		fflush(stdout);
+	}
+
+	// A device profile's frame cap (Build/Template/wasm-profile.js "fps=N") comes as -WebFrameRateLimit=N. It is a ceiling on t.MaxFPS
+	// for this run: a change delegate on the variable sets any value of 0 (uncapped) or above N back to N (ClampPriority: at the priority of the
+	// set it corrects), so the game's start-up and later settings updates (UGameUserSettings::ApplySettings -> UEngine::SetMaxFPS) cannot lift
+	// it (a command-line t.MaxFPS was undone during start-up), and a lower limit the game or the player sets passes as it is. Nothing is
+	// written to the player's settings, so a later profile with a higher cap is not held at an earlier one. The result is a UE_RUN
+	// CONFIG line
+	static int32 GWebFrameRateLimit = 0;
+	// The clamp sets at the set's own priority when that keeps a single value, and at the nearest single-value priority above it when
+	// the set came in at an array priority (scalability, plugins, device profile, hotfix, preview): an untagged entry there would sit in
+	// that priority's history and block a later in-place update of the tagged value. A temporary or console value is left as it is
+	static EConsoleVariableFlags ClampPriority(EConsoleVariableFlags SetBy)
+	{
+		switch (SetBy)
+		{
+		case ECVF_SetByScalability:
+			return ECVF_SetByGameSetting;
+		case ECVF_SetByPluginLowPriority:
+		case ECVF_SetByDeviceProfile:
+		case ECVF_SetByPluginHighPriority:
+			return ECVF_SetByGameOverride;
+		case ECVF_SetByHotfix:
+		case ECVF_SetByPreview:
+			return ECVF_SetByCommandline;
+		default:
+			return SetBy;
+		}
+	}
+	static void ClampMaxFPS(IConsoleVariable* Var)
+	{
+		const EConsoleVariableFlags SetBy = static_cast<EConsoleVariableFlags>(Var->GetFlags() & ECVF_SetByMask);
+		if (SetBy == ECVF_SetByTemp || SetBy == ECVF_SetByConsole)
+		{
+			return;
+		}
+		const float Value = Var->GetFloat();
+		if (GWebFrameRateLimit > 0 && (Value <= 0.0f || Value > static_cast<float>(GWebFrameRateLimit)))
+		{
+			// the delegate runs again for this set, now with the cap, and leaves it
+			Var->Set(static_cast<float>(GWebFrameRateLimit), ClampPriority(SetBy));
+		}
+	}
+	static void ApplyWebFrameRateLimit(const TCHAR* Cmd)
+	{
+		int32 Limit = 0;
+		if (!FParse::Value(Cmd, TEXT("-WebFrameRateLimit="), Limit) || Limit <= 0)
+		{
+			return;
+		}
+		IConsoleVariable* MaxFPS = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+		const float Previous = MaxFPS ? MaxFPS->GetFloat() : 0.0f;
+		if (MaxFPS && GWebFrameRateLimit == 0)
+		{
+			GWebFrameRateLimit = Limit;
+			MaxFPS->OnChangedDelegate().AddStatic(&ClampMaxFPS);
+			ClampMaxFPS(MaxFPS);
+		}
+		printf("UE_RUN CONFIG {\"web_frame_rate_limit\":%d,\"applied\":%s,\"previous\":%d}\n", Limit, MaxFPS ? "true" : "false",
+			static_cast<int32>(Previous));
 		fflush(stdout);
 	}
 

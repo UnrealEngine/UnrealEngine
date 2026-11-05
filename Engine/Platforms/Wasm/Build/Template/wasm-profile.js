@@ -5,14 +5,16 @@
 //           phones and tablets, 'desktop' elsewhere; ?profile=ios|android|desktop forces one (to try a profile on a desktop).
 //           An iPhone or iPad always keeps 'ios': another profile there would drop the iOS safeguards (the single-threaded
 //           engine, the small pthread pool) and could take more memory than the tab may use, so ?profile= is refused (logged)
-// A profile's settings come from <meta name="ue-profile-<name>" content="memory=1536/1024 pool=32">, empty by default, so
-// nothing changes (the link's memory and pool):
+// A profile's settings come from <meta name="ue-profile-<name>" content="memory=1536/1024 pool=32 fps=30">, empty by default, so
+// nothing changes (the link's memory and pool, frames at the display's rate):
 //   memory  a fixed wasm memory in MB (initial = maximum, so it never grows: some browsers' shared memory growth is unreliable
 //           with threads); a list (1536/1280/1024) tries each size in turn when the browser will not reserve one (a 32-bit
 //           browser's address space), and the link's own memory when it reserves none. A size must lie in the link's range
 //           (-WasmInitialMemoryMB to -WasmMaximumMemoryMB) and the glue must take it (wasmMemory in INCOMING_MODULE_JS_API,
 //           WasmToolChain.cs): the loader sets it only on a game script that does not refuse it
 //   pool    the pthread pool's size, in place of the link's expression
+//   fps     a frame cap: the lower of it and the display's rate becomes a ceiling on the game's frame rate (-WebFrameRateLimit=: the
+//           engine's page bridge holds t.MaxFPS at or below it, so later settings updates cannot lift it; a lower limit stays)
 // and <meta name="ue-args-<name>"> has the profile's engine arguments (a device profile with -dp=, a starting resolution).
 // applyMemory(Module) gives the loader's Module the fixed memory; describe() is the PAGE PROFILE line
 (() => {
@@ -38,11 +40,12 @@
     forced: !!forced,
     memoryPages,
     poolSize: whole(settings.get('pool')),
+    fps: whole(settings.get('fps')),
     reserved: 0,   // the pages applyMemory reserved (0: the link's own memory)
   };
-  profile.configured = memoryPages.length > 0 || !!profile.poolSize;
+  profile.configured = memoryPages.length > 0 || !!profile.poolSize || !!profile.fps;
   profile.describe = () => `PAGE PROFILE ${name}${profile.forced ? ' (forced)' : ''} memory=${profile.reserved ? (profile.reserved / 16) + ' MB fixed' : 'link default'}`
-    + ` pool=${profile.poolSize || 'link default'}`;
+    + ` pool=${profile.poolSize || 'link default'} fps=${profile.fps || 'display rate'}`;
   // Module.wasmMemory, shared (the build has threads), 64-bit addressed unless the build's Memory64 was lowered at link
   profile.applyMemory = (Module, options) => {
     if (!memoryPages.length) return false;
