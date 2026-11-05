@@ -32,7 +32,9 @@ struct FPlayCheckShownDeck
 //
 // Shown while a drive runs on the player (or one recorded input on it since the last tick) and capture.InputDisplay is
 // non-zero, or while a Realtime capture with input_burn_in films the player; never for a player with no viewport or a
-// Headless one. The overlay stays for the after-effect of the drive's last change, then goes. Owned and ticked by
+// Headless one. Once no drive runs, the overlay stays until the last change's after-effect has played out and no Realtime
+// capture films the player, then for capture.InputDisplay.HoldSeconds, and fades out over capture.InputDisplay.FadeSeconds,
+// so a short drive does not flash it on and off; a new input makes it opaque again at once. Owned and ticked by
 // FPlayCheckModule, after the drive manager; a Realtime capture also ticks it as it begins, before its recorders start.
 class FPlayCheckInputDisplay
 {
@@ -45,8 +47,10 @@ public:
 
 	void Tick();
 
-	// Whether PlayerNumber's overlay is up.
-	bool IsShown(const int32 PlayerNumber) const { return Displays.Contains(PlayerNumber); }
+	// The first engine frame sure to present PlayerNumber's overlay fully opaque: InputDisplayRecordedFrameLag past the frame
+	// it was shown on or its fade was last cut short. Unset while no overlay is up or it is fading. A Realtime capture
+	// beginning skips the presents before it, so its clip opens on the Deck rather than gaining it a few frames in.
+	TOptional<uint64> FindFirstOpaqueFrame(int32 PlayerNumber) const;
 
 	// What PlayerNumber's Deck shows: its controls, settings and view state. Unset when the player has no overlay or its
 	// overlay has no content yet.
@@ -100,7 +104,8 @@ namespace UE::PlayCheck
 	// Frames between the display taking a state and a recorded present that shows it. A state set on engine frame N is drawn
 	// by frame N's Slate paint, or by N+1's when it was set after that paint (PlayCheck ticks after it), and the recorder
 	// publishes its fed-frame count from the render thread, which presents behind the game thread. A live strike is held
-	// this many recorded frames past a still's interval, and a recorder starting as the display is first shown keeps no
-	// present of an engine frame before N plus this, one frame of margin past the first that is sure to hold the Deck.
+	// this many recorded frames past a still's interval, and a recorder starting as the display is first shown, or made
+	// opaque again mid-fade, keeps no present of an engine frame before N plus this, one frame of margin past the first
+	// that is sure to hold the opaque Deck.
 	inline constexpr int32 InputDisplayRecordedFrameLag = 2;
 }

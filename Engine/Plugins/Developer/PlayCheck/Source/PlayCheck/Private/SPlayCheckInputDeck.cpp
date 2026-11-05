@@ -266,10 +266,17 @@ namespace PlayCheckInputDeck
 		const FSlateFontInfo& LabelFont;
 		const FSlateFontInfo& ValueFont;
 		float LabelLineHeight = 0.0f;
+		// The opacity the Deck is painted at (its widget style's, e.g. the live display fading out); every colour is scaled by it.
+		float Opacity = 1.0f;
 
 		int32 GetLayer(const EDeckLayer Layer) const
 		{
 			return BaseLayerId + static_cast<int32>(Layer);
+		}
+
+		FLinearColor Faded(const FLinearColor& Color) const
+		{
+			return Color.CopyWithNewOpacity(Color.A * Opacity);
 		}
 
 		// A rounded box filling Rect, its outline drawn inside it.
@@ -277,9 +284,9 @@ namespace PlayCheckInputDeck
 			const FLinearColor& Outline = FLinearColor::Transparent, const float OutlineWidth = 0.0f) const
 		{
 			// MakeBox takes the fill as its tint and never applies the brush's own; the outline colour is the brush's.
-			const FSlateRoundedBoxBrush Brush(FLinearColor::White, Radius, Outline, OutlineWidth);
+			const FSlateRoundedBoxBrush Brush(FLinearColor::White, Radius, Faded(Outline), OutlineWidth);
 			FSlateDrawElement::MakeBox(DrawElements, GetLayer(Layer),
-				Geometry.ToPaintGeometry(Rect.GetSize2f(), FSlateLayoutTransform(Rect.GetTopLeft2f())), &Brush, ESlateDrawEffect::None, Fill);
+				Geometry.ToPaintGeometry(Rect.GetSize2f(), FSlateLayoutTransform(Rect.GetTopLeft2f())), &Brush, ESlateDrawEffect::None, Faded(Fill));
 		}
 
 		// A flat, unrounded box, for the test pattern.
@@ -287,7 +294,7 @@ namespace PlayCheckInputDeck
 		{
 			FSlateDrawElement::MakeBox(DrawElements, GetLayer(Layer),
 				Geometry.ToPaintGeometry(Rect.GetSize2f(), FSlateLayoutTransform(Rect.GetTopLeft2f())),
-				FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Color);
+				FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Faded(Color));
 		}
 
 		void Circle(const EDeckLayer Layer, const FVector2f Center, const float Radius, const FLinearColor& Fill,
@@ -301,17 +308,17 @@ namespace PlayCheckInputDeck
 			if (bDashed)
 			{
 				FSlateDrawElement::MakeDashedLines(DrawElements, GetLayer(EDeckLayer::Line), Geometry.ToPaintGeometry(), MoveTemp(Points),
-					ESlateDrawEffect::None, Color, Thickness, 4.0f * Scale);
+					ESlateDrawEffect::None, Faded(Color), Thickness, 4.0f * Scale);
 				return;
 			}
 			FSlateDrawElement::MakeLines(DrawElements, GetLayer(EDeckLayer::Line), Geometry.ToPaintGeometry(), MoveTemp(Points),
-				ESlateDrawEffect::None, Color, true, Thickness);
+				ESlateDrawEffect::None, Faded(Color), true, Thickness);
 		}
 
 		void Text(const FString& InText, const FVector2f Position, const FSlateFontInfo& Font, const FLinearColor& Color) const
 		{
 			FSlateDrawElement::MakeText(DrawElements, GetLayer(EDeckLayer::Text),
-				Geometry.ToPaintGeometry(FVector2f(1.0f, 1.0f), FSlateLayoutTransform(Position)), InText, Font, ESlateDrawEffect::None, Color);
+				Geometry.ToPaintGeometry(FVector2f(1.0f, 1.0f), FSlateLayoutTransform(Position)), InText, Font, ESlateDrawEffect::None, Faded(Color));
 		}
 	};
 
@@ -1252,7 +1259,8 @@ int32 SPlayCheckInputDeck::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 {
 	using namespace PlayCheckInputDeck;
 	check(ViewState.Controls.Num() == Controls.Num());
-	const FDeckPainter Painter{ AllottedGeometry, OutDrawElements, LayerId, Layout.Scale, LabelFont, ValueFont, LabelLineHeight };
+	const FDeckPainter Painter{ AllottedGeometry, OutDrawElements, LayerId, Layout.Scale, LabelFont, ValueFont, LabelLineHeight,
+		InWidgetStyle.GetColorAndOpacityTint().A };
 	const FSlateRect PanelRect(FVector2f::ZeroVector, Layout.Size);
 	const int32 TopLayerId = Painter.GetLayer(EDeckLayer::Text);
 

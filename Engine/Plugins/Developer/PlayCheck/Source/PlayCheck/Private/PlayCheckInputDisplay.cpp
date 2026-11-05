@@ -31,7 +31,7 @@ namespace PlayCheckInputDisplay
 		TEXT("capture.InputDisplay.AfterEffectFrames"),
 		5,
 		TEXT("How many frames of footage the faint after-effect of an input change lasts in the input display (0..30, default 5). ")
-		TEXT("Live, a frame is 1/RecordFps of a Realtime capture filming that window, else 1/capture.InputDisplay.NominalFps."),
+		TEXT("Live, a frame is one the Realtime recorder filming that window fed, for a change it recorded, else 1/capture.InputDisplay.NominalFps."),
 		ECVF_Default);
 
 	TAutoConsoleVariable<int32> CVarNominalFps(
@@ -39,6 +39,20 @@ namespace PlayCheckInputDisplay
 		30,
 		TEXT("The frame rate the live input display times strikes and after-effects at when no Realtime capture films that ")
 		TEXT("window (1..240, default 30)."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<float> CVarHoldSeconds(
+		TEXT("capture.InputDisplay.HoldSeconds"),
+		2.0f,
+		TEXT("How long the live input display stays up once PlayCheck stops driving a player and the last after-effect has played ")
+		TEXT("out (0..10 seconds, default 2), so a short drive does not flash it on and off. A new drive within it keeps the same display."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<float> CVarFadeSeconds(
+		TEXT("capture.InputDisplay.FadeSeconds"),
+		0.25f,
+		TEXT("How long the live input display takes to fade out once capture.InputDisplay.HoldSeconds has passed (0..2 seconds, ")
+		TEXT("default 0.25). A new input makes it fully opaque again at once."),
 		ECVF_Default);
 
 	// Above anything a project adds to the viewport, so no game widget covers the display.
@@ -78,6 +92,10 @@ struct FPlayCheckInputDisplay::FRecordedInputView
 	// The entry's latest event, and its latest press or change.
 	TOptional<FLastEvent> LastEvent;
 	TOptional<FLastEvent> LastStrikeEvent;
+
+	// The latest event's strike and after-effect have played out. They stay out until the entry's next event, however its
+	// timing changes meanwhile (a capture starting or ending switches the clock it is counted on).
+	bool bEffectEnded = false;
 };
 
 struct FPlayCheckInputDisplay::FDisplayedInput
@@ -124,6 +142,25 @@ struct FPlayCheckInputDisplay::FPlayerDisplay
 
 	// A strike or after-effect was drawn on the last update: the overlay's tail once no drive runs.
 	bool bEffectsShown = false;
+
+	// When the overlay last went idle (no drive running, no effect drawn and no Realtime capture filming the player); unset
+	// while busy. Once it has been idle for capture.InputDisplay.HoldSeconds it fades out over
+	// capture.InputDisplay.FadeSeconds, then goes.
+	TOptional<double> IdleSinceSeconds;
+
+	// The engine frame the overlay last became fully opaque on: shown, or a fade cut short.
+	uint64 OpaqueSinceFrame = 0;
+
+	// Makes the overlay fully opaque at once, cutting short a fade it was in.
+	void MakeOpaque()
+	{
+		if (Overlay->GetRenderOpacity() < 1.0f)
+		{
+			Overlay->SetRenderOpacity(1.0f);
+			OpaqueSinceFrame = GFrameCounter;
+			UE_LOGF(LogPlayCheck, Verbose, "input display on player %d: opaque again, its fade cut short", PlayerNumber);
+		}
+	}
 };
 
 FPlayCheckInputDisplay::FPlayCheckInputDisplay() = default;
@@ -172,6 +209,8 @@ void FPlayCheckInputDisplay::Tick()
 	const FPlayCheckLiveInputDisplayDemand Demand = FPlayCheckModule::Get().GetLiveInputDisplayDemand();
 	const FPlayCheckDeckSettings Settings = FPlayCheckDeckSettings::FromConsoleVariables();
 	const bool bSwitchedOn = CVarInputDisplay.GetValueOnGameThread() != 0;
+	const double HoldSeconds = FMath::Clamp(CVarHoldSeconds.GetValueOnGameThread(), 0.0f, 10.0f);
+	const double FadeSeconds = FMath::Clamp(CVarFadeSeconds.GetValueOnGameThread(), 0.0f, 2.0f);
 	const double NowSeconds = FPlatformTime::Seconds();
 
 	TArray<int32> PlayerNumbers;
@@ -202,20 +241,60 @@ void FPlayCheckInputDisplay::Tick()
 		if (DriveIds == nullptr)
 		{
 			// Not driven any more: the overlay stays until the last change's after-effect has played out, the drive's final
-			// release included.
+			// release included, and no Realtime capture films the player, so a clip never loses it partway; then for the hold.
 			FPlayerDisplay& Display = *Displays.FindChecked(PlayerNumber);
 			if (!Display.ViewportClient.IsValid())
 			{
 				Hide(PlayerNumber, TEXT("its viewport went away"));
 				continue;
 			}
+			FPlayCheckPlayer Player;
+			FString Error;
+			if (!UE::PlayCheck::ResolvePlayer(PlayerNumber, Player, Error))
+			{
+				Hide(PlayerNumber, TEXT("it is not a live player"));
+				continue;
+			}
+			if (Player.ViewportClient != Display.ViewportClient)
+			{
+				Hide(PlayerNumber, TEXT("its viewport changed"));
+				continue;
+			}
+			if (Player.RenderMode == EPlayCheckRenderMode::Headless)
+			{
+				Hide(PlayerNumber, TEXT("its render mode is Headless"));
+				continue;
+			}
 			const bool bInputsChanged = RefreshInputs(Display, nullptr, false, Record);
 			UpdateContent(Display, Settings, bInputsChanged);
 			UpdateViewState(Display, Record, Demand, NowSeconds);
-			if (!Display.bEffectsShown)
+			if (Display.bEffectsShown || Demand.RecordedFramesByPlayer.Contains(PlayerNumber))
+			{
+				Display.IdleSinceSeconds.Reset();
+				Display.MakeOpaque();
+				continue;
+			}
+			if (!Display.IdleSinceSeconds.IsSet())
+			{
+				Display.IdleSinceSeconds = NowSeconds;
+			}
+			const double IdleSeconds = NowSeconds - Display.IdleSinceSeconds.GetValue();
+			if (IdleSeconds >= HoldSeconds + FadeSeconds)
 			{
 				Hide(PlayerNumber, TEXT("no drive running"));
+				continue;
 			}
+			if (IdleSeconds <= HoldSeconds)
+			{
+				// Opaque again when the hold was lengthened mid-fade.
+				Display.MakeOpaque();
+				continue;
+			}
+			if (Display.Overlay->GetRenderOpacity() == 1.0f)
+			{
+				UE_LOGF(LogPlayCheck, Verbose, "input display on player %d: idle for %.2fs, fading out over %.2fs", PlayerNumber, IdleSeconds, FadeSeconds);
+			}
+			Display.Overlay->SetRenderOpacity(static_cast<float>(1.0 - (IdleSeconds - HoldSeconds) / FadeSeconds));
 			continue;
 		}
 
@@ -267,6 +346,8 @@ void FPlayCheckInputDisplay::Tick()
 		const bool bInputsChanged = RefreshInputs(Display, &Player, bPollActions, Record);
 		UpdateContent(Display, Settings, bInputsChanged);
 		UpdateViewState(Display, Record, Demand, NowSeconds);
+		Display.IdleSinceSeconds.Reset();
+		Display.MakeOpaque();
 		NotShownReasons.Remove(PlayerNumber);
 		if (bNewDisplay)
 		{
@@ -312,6 +393,7 @@ FPlayCheckInputDisplay::FPlayerDisplay& FPlayCheckInputDisplay::Show(const FPlay
 	ViewportClient->AddViewportWidgetContent(Overlay, InputDisplayZOrder);
 	FPlayCheckModule::GetOverlayRegistry().RegisterOverlay(*ViewportClient, Overlay);
 	Display->Overlay = Overlay;
+	Display->OpaqueSinceFrame = GFrameCounter;
 	return *Displays.Add(Player.Number, MoveTemp(Display));
 }
 
@@ -512,6 +594,7 @@ void FPlayCheckInputDisplay::UpdateViewState(FPlayerDisplay& Display, const FPla
 			const FLastEvent LastEvent{ Event.Kind, Event.Value, Event.WallSeconds, bOnRecordedFrames ? *RecordedFrames : INDEX_NONE,
 				bOnRecordedFrames ? Demand.RunToken : 0 };
 			View.LastEvent = LastEvent;
+			View.bEffectEnded = false;
 			if (Event.Kind != EPlayCheckInputEventKind::Release)
 			{
 				View.LastStrikeEvent = LastEvent;
@@ -520,33 +603,42 @@ void FPlayCheckInputDisplay::UpdateViewState(FPlayerDisplay& Display, const FPla
 		Display.ReadEventSequence = Record->LastEventSequence;
 	}
 
-	// Strikes and after-effects are counted in frames of footage. While a Realtime capture films this
-	// window they are the frames its recorder actually fed, and a strike lasts a still's whole sampling interval plus the
-	// draw-to-present lag, so every still catches every change however unevenly frames arrive; otherwise nominal frames of
-	// wall time.
-	const int32 FramesPerSecond = RecordedFrames != nullptr ? FMath::Max(1, Demand.RecordFps) : FMath::Clamp(CVarNominalFps.GetValueOnGameThread(), 1, 240);
-	const double StrikeFrames = RecordedFrames != nullptr
-		? static_cast<double>(FMath::Max(1, Demand.SampleEveryEncodedFrames) + UE::PlayCheck::InputDisplayRecordedFrameLag) : 1.0;
+	// Strikes and after-effects are counted in frames of footage. A change a Realtime capture filming this window recorded is
+	// timed in the frames its recorder actually fed, and its strike lasts a still's whole sampling interval plus the
+	// draw-to-present lag, so every still catches every change however unevenly frames arrive. Any other change -- none
+	// films the window, it came before the capture, or it was placed on another run's recorder (a hold that spans two
+	// captures) -- keeps a one-frame strike in nominal frames of wall time, so a capture starting never relights a change
+	// whose effect had already played out.
+	const double NominalFps = static_cast<double>(FMath::Clamp(CVarNominalFps.GetValueOnGameThread(), 1, 240));
+	const double RecordedStrikeFrames = static_cast<double>(FMath::Max(1, Demand.SampleEveryEncodedFrames) + UE::PlayCheck::InputDisplayRecordedFrameLag);
 	const double AfterEffectFrames = static_cast<double>(UE::PlayCheck::GetInputAfterEffectFrames());
-	// An event placed on another run's recorder (a hold that spans two captures) is aged on the wall clock.
-	const auto FramesSince = [RecordedFrames, FramesPerSecond, NowSeconds, &Demand](const FLastEvent& Event)
+	const auto IsOnRecordedFrames = [RecordedFrames, &Demand](const FLastEvent& Event)
 	{
-		if (RecordedFrames != nullptr && Event.RecordedFrame != INDEX_NONE && Event.RecordedRunToken == Demand.RunToken)
-		{
-			return static_cast<double>(*RecordedFrames - Event.RecordedFrame);
-		}
-		return (NowSeconds - Event.WallSeconds) * static_cast<double>(FramesPerSecond);
+		return RecordedFrames != nullptr && Event.RecordedFrame != INDEX_NONE && Event.RecordedRunToken == Demand.RunToken;
+	};
+	const auto FramesSince = [&IsOnRecordedFrames, RecordedFrames, NominalFps, NowSeconds](const FLastEvent& Event)
+	{
+		return IsOnRecordedFrames(Event) ? static_cast<double>(*RecordedFrames - Event.RecordedFrame) : (NowSeconds - Event.WallSeconds) * NominalFps;
+	};
+	const auto StrikeFramesOf = [&IsOnRecordedFrames, RecordedStrikeFrames](const FLastEvent& Event)
+	{
+		return IsOnRecordedFrames(Event) ? RecordedStrikeFrames : 1.0;
 	};
 
 	// One entry's state, as its own events give it.
-	const auto MakeEntryState = [&FramesSince, StrikeFrames, AfterEffectFrames](const FRecordedInputView& View) -> FPlayCheckDeckControlState
+	const auto MakeEntryState = [&IsOnRecordedFrames, &FramesSince, &StrikeFramesOf, AfterEffectFrames](const FRecordedInputView& View) -> FPlayCheckDeckControlState
 	{
 		FPlayCheckDeckControlState State;
 		const FLastEvent& LastEvent = View.LastEvent.GetValue();
 		State.bHeld = LastEvent.Kind != EPlayCheckInputEventKind::Release;
 		State.Value = State.bHeld ? LastEvent.Value : FVector::ZeroVector;
-		const double SinceStrikeEnd = View.LastStrikeEvent.IsSet() ? FramesSince(View.LastStrikeEvent.GetValue()) - StrikeFrames : TNumericLimits<double>::Max();
-		if (SinceStrikeEnd < 0.0)
+		const double SinceStrikeEnd = View.LastStrikeEvent.IsSet()
+			? FramesSince(View.LastStrikeEvent.GetValue()) - StrikeFramesOf(View.LastStrikeEvent.GetValue()) : TNumericLimits<double>::Max();
+		// A release timed apart from its strike (a tap across a capture's start) ends the strike and takes over, since the two
+		// counts cannot be compared.
+		const bool bReleaseTakesOver = LastEvent.Kind == EPlayCheckInputEventKind::Release && View.LastStrikeEvent.IsSet()
+			&& IsOnRecordedFrames(LastEvent) != IsOnRecordedFrames(View.LastStrikeEvent.GetValue());
+		if (SinceStrikeEnd < 0.0 && !bReleaseTakesOver)
 		{
 			// A press or change strikes, through a tap's release inside the strike.
 			State.Strike = 1.0f;
@@ -557,10 +649,10 @@ void FPlayCheckInputDisplay::UpdateViewState(FPlayerDisplay& Display, const FPla
 			// on and lasts the strike's frames too, so it is caught as surely as a strike.
 			double Since = SinceStrikeEnd;
 			double Length = AfterEffectFrames;
-			if (LastEvent.Kind == EPlayCheckInputEventKind::Release && FramesSince(LastEvent) < SinceStrikeEnd)
+			if (LastEvent.Kind == EPlayCheckInputEventKind::Release && (bReleaseTakesOver || FramesSince(LastEvent) < SinceStrikeEnd))
 			{
 				Since = FramesSince(LastEvent);
-				Length = StrikeFrames + AfterEffectFrames;
+				Length = StrikeFramesOf(LastEvent) + AfterEffectFrames;
 			}
 			if (Length > 0.0 && Since < Length)
 			{
@@ -579,13 +671,22 @@ void FPlayCheckInputDisplay::UpdateViewState(FPlayerDisplay& Display, const FPla
 	TArray<TArray<FString>> CaptionKeys;
 	CaptionKeys.SetNum(Display.Inputs.Num());
 	bool bEffectsShown = false;
-	for (const FRecordedInputView& View : Display.RecordedViews)
+	for (FRecordedInputView& View : Display.RecordedViews)
 	{
 		if (View.DisplayIndex == INDEX_NONE || !View.LastEvent.IsSet())
 		{
 			continue;
 		}
-		const FPlayCheckDeckControlState EntryState = MakeEntryState(View);
+		FPlayCheckDeckControlState EntryState = MakeEntryState(View);
+		if (View.bEffectEnded)
+		{
+			EntryState.Strike = 0.0f;
+			EntryState.AfterEffect = 0.0f;
+		}
+		else if (EntryState.Strike == 0.0f && EntryState.AfterEffect == 0.0f)
+		{
+			View.bEffectEnded = true;
+		}
 		const bool bGameReading = !View.ReachingKey.IsEmpty();
 		bool& bControlHoldsReading = ControlHoldsReading[View.DisplayIndex];
 		UE::PlayCheck::FoldDeckControlState(ViewState.Controls[View.DisplayIndex], bControlHoldsReading, EntryState, bGameReading);
@@ -626,6 +727,16 @@ void FPlayCheckInputDisplay::UpdateViewState(FPlayerDisplay& Display, const FPla
 	Display.bEffectsShown = bEffectsShown;
 	Display.Deck->SetViewState(ViewState);
 	Display.ShownViewState = MoveTemp(ViewState);
+}
+
+TOptional<uint64> FPlayCheckInputDisplay::FindFirstOpaqueFrame(const int32 PlayerNumber) const
+{
+	const TUniquePtr<FPlayerDisplay>* const Found = Displays.Find(PlayerNumber);
+	if (Found == nullptr || (*Found)->Overlay->GetRenderOpacity() < 1.0f)
+	{
+		return {};
+	}
+	return (*Found)->OpaqueSinceFrame + UE::PlayCheck::InputDisplayRecordedFrameLag;
 }
 
 TOptional<FPlayCheckShownDeck> FPlayCheckInputDisplay::FindShownDeck(const int32 PlayerNumber) const

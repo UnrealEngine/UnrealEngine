@@ -316,14 +316,13 @@ struct FPlayCheckLiveInputDisplayDemand
 	TArray<int32> ForcedPlayers;
 
 	// The filmed players of any Realtime run while it captures or flushes, each with the frames its recorder has fed so far:
-	// their display times strikes and after-effects in those frames, so a strike lasts until a still has been taken. A
+	// their display times the changes recorded on them in those frames, so a strike lasts until a still has been taken. A
 	// player whose recorder did not start is left out.
 	TMap<int32, int32> RecordedFramesByPlayer;
 
 	// The run those recorders belong to; 0 when none films. A frame count from one run means nothing in another.
 	uint64 RunToken = 0;
 
-	int32 RecordFps = 30;
 	int32 SampleEveryEncodedFrames = 1;
 };
 

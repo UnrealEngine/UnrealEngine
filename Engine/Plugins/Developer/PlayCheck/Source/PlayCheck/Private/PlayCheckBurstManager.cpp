@@ -1482,30 +1482,23 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 		}
 
 		// The live input display this run shows (forced on by input_burn_in, or for a drive that has only just started) is
-		// added now, before any recorder starts, and the recorder of each client whose Deck this adds skips the presents
-		// drawn before it, so the clip and its first still open on the Deck rather than gaining it a few frames in.
+		// added now, before any recorder starts, and a display fading out is made opaque again. The recorder of each client
+		// whose Deck has not yet surely been presented opaque skips the presents before that, so the clip and its first
+		// still open on the Deck rather than gaining it a few frames in.
 		FPlayCheckInputDisplay& InputDisplay = FPlayCheckModule::GetInputDisplay();
-		TArray<int32> ShownBeforeBegin;
-		for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
-		{
-			if (InputDisplay.IsShown(FilmedClient.Player.Number))
-			{
-				ShownBeforeBegin.Add(FilmedClient.Player.Number);
-			}
-		}
 		InputDisplay.Tick();
-		const uint64 FirstFrameWithDeck = GFrameCounter + UE::PlayCheck::InputDisplayRecordedFrameLag;
 
 		bool bAnyRenderTargetRecorder = false;
 		for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
 		{
 			FPlayCheckRealtimeRecordOptions ClientRecorderOptions = RecorderOptions;
-			if (InputDisplay.IsShown(FilmedClient.Player.Number) && !ShownBeforeBegin.Contains(FilmedClient.Player.Number))
+			const TOptional<uint64> FirstFrameWithDeck = InputDisplay.FindFirstOpaqueFrame(FilmedClient.Player.Number);
+			if (FirstFrameWithDeck.IsSet() && FirstFrameWithDeck.GetValue() > GFrameCounter)
 			{
-				ClientRecorderOptions.FirstFrameCounter = FirstFrameWithDeck;
+				ClientRecorderOptions.FirstFrameCounter = FirstFrameWithDeck.GetValue();
 				UE_LOGF(LogPlayCheck, Log,
-					"FPlayCheckBurstManager: token=%llu showed player %d's input display as it began -- its recording starts at engine frame %llu, the first drawn with it",
-					ActiveRunToken, FilmedClient.Player.Number, FirstFrameWithDeck);
+					"FPlayCheckBurstManager: token=%llu player %d's input display was shown or made opaque just before it began -- its recording starts at engine frame %llu, the first drawn with it",
+					ActiveRunToken, FilmedClient.Player.Number, FirstFrameWithDeck.GetValue());
 			}
 			const bool bStarted = FilmedClient.Recorder->Start(FilmedClient.Player.ViewportClient.Get(), FilmedClient.OutputDirectory,
 				ActiveTag, ActiveRunTimestamp, ClientRecorderOptions);
@@ -2411,7 +2404,6 @@ uint64 FPlayCheckBurstManager::Postprocess(const FString& CaptureDir, const FPla
 FPlayCheckLiveInputDisplayDemand FPlayCheckBurstManager::GetLiveInputDisplayDemand() const
 {
 	FPlayCheckLiveInputDisplayDemand Demand;
-	Demand.RecordFps = ActiveOptions.RecordFps;
 	Demand.SampleEveryEncodedFrames = FMath::Max(1, ActiveOptions.SampleEveryEncodedFrames);
 	if (!ActiveOptions.bRealtime || bBackfillRun || !IsCapturing())
 	{
