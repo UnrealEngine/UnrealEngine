@@ -16,6 +16,7 @@
 
 class UEndpointSubmix;
 class USoundBase;
+class USoundClass;
 class USoundSubmixBase;
 class USoundWave;
 
@@ -50,6 +51,14 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
 	UE_API void SetSubmixParent(USoundSubmixBase* Submix, USoundSubmixBase* NewParent);
+
+	/**
+	 * Makes SoundClass a child of NewParent, removing it from its previous parent. Pass None to detach it.
+	 * Raises where the Sound Class editor would refuse the same connection (SoundClass would be its own parent or the
+	 * link would form a loop), and when SoundClass or either parent is read-only.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Class")
+	UE_API void SetSoundClassParent(USoundClass* SoundClass, USoundClass* NewParent);
 
 	/**
 	 * Returns the endpoint types an Endpoint Submix can send to, as the Submix details panel lists them. A type whose

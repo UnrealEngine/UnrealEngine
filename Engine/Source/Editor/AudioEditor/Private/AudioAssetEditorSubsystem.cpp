@@ -17,6 +17,7 @@
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "Sound/AudioSettings.h"
+#include "Sound/SoundClass.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundNode.h"
 #include "Sound/SoundNodeAttenuation.h"
@@ -210,6 +211,55 @@ void UAudioAssetEditorSubsystem::SetSubmixParent(USoundSubmixBase* Submix, USoun
 	static_cast<UObject*>(SubmixWithParent)->PostEditChangeProperty(ChangedEvent);
 
 	SubmixUtils::RefreshEditorForSubmix(Submix);
+}
+
+void UAudioAssetEditorSubsystem::SetSoundClassParent(USoundClass* SoundClass, USoundClass* NewParent)
+{
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("SetSoundClassParent");
+	if (!SoundClass)
+	{
+		RaiseError(FunctionName, TEXT("SoundClass must not be None"));
+		return;
+	}
+
+	USoundClass* OldParent = SoundClass->ParentClass;
+	if (OldParent == NewParent)
+	{
+		return;
+	}
+
+	if (NewParent == SoundClass)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' cannot be its own parent"), *ToDisplayPath(SoundClass)));
+		return;
+	}
+
+	if (NewParent && SoundClass->RecurseCheckChild(NewParent))
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("parenting '%s' to '%s' would create a loop"),
+			*ToDisplayPath(SoundClass), *ToDisplayPath(NewParent)));
+		return;
+	}
+
+	if (!CheckCanWriteAsset(FunctionName, SoundClass)
+		|| (NewParent && !CheckCanWriteAsset(FunctionName, NewParent))
+		|| (OldParent && !CheckCanWriteAsset(FunctionName, OldParent)))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetSoundClassParent", "Set Sound Class Parent"));
+
+	// SetParentClass detaches the class from its old parent. The change notification then adds it to the new parent's
+	// child list and refreshes open graphs, as a details panel edit would. The overrides are protected, so dispatch
+	// through UObject.
+	FProperty* ParentProperty = FindFProperty<FProperty>(USoundClass::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundClass, ParentClass));
+	static_cast<UObject*>(SoundClass)->PreEditChange(ParentProperty);
+	SoundClass->SetParentClass(NewParent);
+	FPropertyChangedEvent ChangedEvent(ParentProperty);
+	static_cast<UObject*>(SoundClass)->PostEditChangeProperty(ChangedEvent);
 }
 
 TArray<FName> UAudioAssetEditorSubsystem::GetAvailableEndpointTypes() const

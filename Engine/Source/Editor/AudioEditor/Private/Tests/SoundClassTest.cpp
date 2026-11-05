@@ -106,11 +106,114 @@ void FSoundClassSpec::Define()
 			USoundClass* Unrelated = NewSoundClass();
 			SetChildClassesAsScriptWould(Grandparent, { Parent });
 
+			AddExpectedMessagePlain(TEXT("as it would create a loop"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
 			SetChildClassesAsScriptWould(Parent, { Unrelated, Grandparent });
 
 			TestEqual(TEXT("Parent's child count"), Parent->ChildClasses.Num(), 0);
 			TestNull(TEXT("Unrelated's parent"), Unrelated->ParentClass.Get());
 			TestNull(TEXT("Grandparent's parent"), Grandparent->ParentClass.Get());
+		});
+	});
+
+	Describe(TEXT("ParentClass"), [this]()
+	{
+		It(TEXT("rejects a parent that is already its child and leaves both classes unchanged"), [this]()
+		{
+			USoundClass* Parent = NewSoundClass();
+			USoundClass* Child = NewSoundClass();
+			SetParentClassAsScriptWould(Child, Parent);
+
+			AddExpectedMessagePlain(TEXT("as it would create a loop"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			SetParentClassAsScriptWould(Parent, Child);
+
+			TestNull(TEXT("Parent's parent"), Parent->ParentClass.Get());
+			TestEqual(TEXT("Child's children"), Child->ChildClasses.Num(), 0);
+			TestEqual(TEXT("Child's parent"), Child->ParentClass.Get(), Parent);
+			TestEqual(TEXT("Parent's children"), Parent->ChildClasses, TArray<TObjectPtr<USoundClass>>({ Child }));
+		});
+
+		It(TEXT("rejects a parent further down its own tree and keeps the old parent"), [this]()
+		{
+			USoundClass* OldParent = NewSoundClass();
+			USoundClass* Root = NewSoundClass();
+			USoundClass* Middle = NewSoundClass();
+			USoundClass* Leaf = NewSoundClass();
+			SetParentClassAsScriptWould(Root, OldParent);
+			SetParentClassAsScriptWould(Middle, Root);
+			SetParentClassAsScriptWould(Leaf, Middle);
+
+			AddExpectedMessagePlain(TEXT("as it would create a loop"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			SetParentClassAsScriptWould(Root, Leaf);
+
+			TestEqual(TEXT("Root's parent"), Root->ParentClass.Get(), OldParent);
+			TestEqual(TEXT("Leaf's children"), Leaf->ChildClasses.Num(), 0);
+		});
+
+		It(TEXT("accepts an unrelated parent for a class above a loop saved before loops were refused"), [this]()
+		{
+			USoundClass* Top = NewSoundClass();
+			USoundClass* LoopA = NewSoundClass();
+			USoundClass* LoopB = NewSoundClass();
+			USoundClass* NewParent = NewSoundClass();
+			Top->ChildClasses = { LoopA };
+			LoopA->ChildClasses = { LoopB };
+			LoopB->ChildClasses = { LoopA };
+
+			SetParentClassAsScriptWould(Top, NewParent);
+
+			TestEqual(TEXT("Top's parent"), Top->ParentClass.Get(), NewParent);
+			LoopB->ChildClasses.Reset();
+		});
+
+		It(TEXT("takes the class off its old parent"), [this]()
+		{
+			USoundClass* OldParent = NewSoundClass();
+			USoundClass* NewParent = NewSoundClass();
+			USoundClass* Child = NewSoundClass();
+			SetParentClassAsScriptWould(Child, OldParent);
+
+			SetParentClassAsScriptWould(Child, NewParent);
+
+			TestFalse(TEXT("Old parent lists the child"), OldParent->ChildClasses.Contains(Child));
+			TestTrue(TEXT("New parent lists the child"), NewParent->ChildClasses.Contains(Child));
+		});
+
+		It(TEXT("restores each class's own parent when one edit of several is rejected"), [this]()
+		{
+			USoundClass* FirstParent = NewSoundClass();
+			USoundClass* SecondParent = NewSoundClass();
+			USoundClass* NextParent = NewSoundClass();
+			USoundClass* First = NewSoundClass();
+			USoundClass* Second = NewSoundClass();
+			USoundClass* FirstChild = NewSoundClass();
+			SetParentClassAsScriptWould(First, FirstParent);
+			SetParentClassAsScriptWould(Second, SecondParent);
+			SetParentClassAsScriptWould(FirstChild, First);
+
+			// A details panel edit of several selected classes runs every PreEditChange before any PostEditChangeProperty.
+			FProperty* ParentClassProperty = FindFProperty<FProperty>(USoundClass::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundClass, ParentClass));
+			static_cast<UObject*>(First)->PreEditChange(ParentClassProperty);
+			static_cast<UObject*>(Second)->PreEditChange(ParentClassProperty);
+			First->ParentClass = FirstChild;
+			Second->ParentClass = NextParent;
+			AddExpectedMessagePlain(TEXT("as it would create a loop"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			FPropertyChangedEvent ChangedEvent(ParentClassProperty);
+			static_cast<UObject*>(First)->PostEditChangeProperty(ChangedEvent);
+			static_cast<UObject*>(Second)->PostEditChangeProperty(ChangedEvent);
+
+			TestEqual(TEXT("First's parent"), First->ParentClass.Get(), FirstParent);
+			TestEqual(TEXT("Second's parent"), Second->ParentClass.Get(), NextParent);
+		});
+
+		It(TEXT("rejects itself as its parent"), [this]()
+		{
+			USoundClass* SoundClass = NewSoundClass();
+
+			AddExpectedMessagePlain(TEXT("as it would create a loop"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			SetParentClassAsScriptWould(SoundClass, SoundClass);
+
+			TestNull(TEXT("Parent"), SoundClass->ParentClass.Get());
+			TestEqual(TEXT("Children"), SoundClass->ChildClasses.Num(), 0);
 		});
 	});
 

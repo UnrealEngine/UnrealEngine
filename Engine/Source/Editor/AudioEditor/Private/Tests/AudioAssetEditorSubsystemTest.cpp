@@ -14,6 +14,7 @@
 #include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Framework/Docking/TabManager.h"
+#include "Factories/SoundClassFactory.h"
 #include "Factories/SoundSubmixFactory.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -106,6 +107,38 @@ BEGIN_DEFINE_SPEC(
 	USoundSubmix* NewSoundSubmix()
 	{
 		return NewSubmix<USoundSubmix, USoundSubmixFactory>();
+	}
+
+	TArray<TWeakObjectPtr<USoundClass>> CreatedSoundClasses;
+
+	USoundClass* NewSoundClass(const FString& PackagePath = TEXT("/Game/AudioAssetEditorSubsystemSpec"))
+	{
+		const FString Name = FString::Printf(TEXT("SC_Spec_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		USoundClass* SoundClass = Cast<USoundClass>(AssetTools.CreateAsset(Name, PackagePath, USoundClass::StaticClass(), NewObject<USoundClassFactory>()));
+		CreatedSoundClasses.Add(SoundClass);
+		return SoundClass;
+	}
+
+	FString CallSetSoundClassParent(USoundClass* SoundClass, USoundClass* NewParent)
+	{
+		return CaptureErrors([this, SoundClass, NewParent]()
+		{
+			Subsystem->SetSoundClassParent(SoundClass, NewParent);
+		});
+	}
+
+	void SetSoundClassParent(USoundClass* SoundClass, USoundClass* NewParent)
+	{
+		TestEqual(TEXT("Raised error"), CallSetSoundClassParent(SoundClass, NewParent), FString());
+	}
+
+	void ExpectSoundClassParentRaise(USoundClass* SoundClass, USoundClass* NewParent, const FString& Expected)
+	{
+		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		const FString Raised = CallSetSoundClassParent(SoundClass, NewParent);
+		// Leave Expected out of the message, or a failure here would itself satisfy the expected warning.
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 	}
 
 	FString ConfigFile;
@@ -408,6 +441,123 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			IsDynamic->SetPropertyValue_InContainer(Dynamic, true);
 			ExpectRaise(Dynamic, NewSoundSubmix(), TEXT("is dynamic"));
 			TestNull(TEXT("Parent"), Dynamic->ParentSubmix.Get());
+		});
+	});
+
+	Describe(TEXT("SetSoundClassParent"), [this]()
+	{
+		AfterEach([this]()
+		{
+			TArray<UObject*> ToDelete;
+			for (const TWeakObjectPtr<USoundClass>& SoundClass : CreatedSoundClasses)
+			{
+				if (SoundClass.IsValid())
+				{
+					SoundClass->SetParentClass(nullptr);
+					SoundClass->ChildClasses.Reset();
+					ToDelete.Add(SoundClass.Get());
+				}
+			}
+			ObjectTools::ForceDeleteObjects(ToDelete, false /* bShowConfirmation */);
+			CreatedSoundClasses.Reset();
+		});
+
+		It(TEXT("moves a child between parents"), [this]()
+		{
+			USoundClass* First = NewSoundClass();
+			USoundClass* Second = NewSoundClass();
+			USoundClass* Child = NewSoundClass();
+
+			SetSoundClassParent(Child, First);
+			TestEqual(TEXT("Parent"), Child->ParentClass.Get(), First);
+			TestTrue(TEXT("First lists the child"), First->ChildClasses.Contains(Child));
+
+			SetSoundClassParent(Child, Second);
+			TestEqual(TEXT("Parent"), Child->ParentClass.Get(), Second);
+			TestTrue(TEXT("Second lists the child"), Second->ChildClasses.Contains(Child));
+			TestFalse(TEXT("First no longer lists the child"), First->ChildClasses.Contains(Child));
+		});
+
+		It(TEXT("detaches when the new parent is null"), [this]()
+		{
+			USoundClass* Root = NewSoundClass();
+			USoundClass* Child = NewSoundClass();
+			SetSoundClassParent(Child, Root);
+			SetSoundClassParent(Child, nullptr);
+			TestNull(TEXT("Parent"), Child->ParentClass.Get());
+			TestFalse(TEXT("Root no longer lists the child"), Root->ChildClasses.Contains(Child));
+		});
+
+		It(TEXT("can be undone as one step"), [this]()
+		{
+			USoundClass* First = NewSoundClass();
+			USoundClass* Second = NewSoundClass();
+			USoundClass* Child = NewSoundClass();
+			SetSoundClassParent(Child, First);
+			SetSoundClassParent(Child, Second);
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Parent after undo"), Child->ParentClass.Get(), First);
+			TestTrue(TEXT("First lists the child after undo"), First->ChildClasses.Contains(Child));
+			TestFalse(TEXT("Second lists the child after undo"), Second->ChildClasses.Contains(Child));
+		});
+
+		It(TEXT("rejects a null class"), [this]()
+		{
+			ExpectSoundClassParentRaise(nullptr, NewSoundClass(), TEXT("SoundClass must not be None"));
+		});
+
+		It(TEXT("rejects a class as its own parent"), [this]()
+		{
+			USoundClass* SoundClass = NewSoundClass();
+			ExpectSoundClassParentRaise(SoundClass, SoundClass, TEXT("cannot be its own parent"));
+			TestNull(TEXT("Parent"), SoundClass->ParentClass.Get());
+		});
+
+		It(TEXT("rejects a direct loop and names both classes"), [this]()
+		{
+			USoundClass* Parent = NewSoundClass();
+			USoundClass* Child = NewSoundClass();
+			SetSoundClassParent(Child, Parent);
+
+			AddExpectedMessagePlain(TEXT("would create a loop"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			const FString Raised = CallSetSoundClassParent(Parent, Child);
+			TestTrue(TEXT("Says it would loop"), Raised.Contains(TEXT("would create a loop")));
+			TestTrue(TEXT("Names the class"), Raised.Contains(Parent->GetName()));
+			TestTrue(TEXT("Names the parent"), Raised.Contains(Child->GetName()));
+			TestNull(TEXT("Parent's parent"), Parent->ParentClass.Get());
+			TestEqual(TEXT("Child's children"), Child->ChildClasses.Num(), 0);
+		});
+
+		It(TEXT("rejects an indirect loop"), [this]()
+		{
+			USoundClass* Root = NewSoundClass();
+			USoundClass* Middle = NewSoundClass();
+			USoundClass* Leaf = NewSoundClass();
+			SetSoundClassParent(Middle, Root);
+			SetSoundClassParent(Leaf, Middle);
+
+			ExpectSoundClassParentRaise(Root, Leaf, TEXT("would create a loop"));
+			TestNull(TEXT("Root's parent"), Root->ParentClass.Get());
+			TestEqual(TEXT("Leaf's children"), Leaf->ChildClasses.Num(), 0);
+		});
+
+		It(TEXT("rejects a read-only new parent"), [this]()
+		{
+			const FString ReadOnlyFolder = TEXT("/Game/AudioAssetEditorSubsystemSpecReadOnly");
+			USoundClass* Parent = NewSoundClass(ReadOnlyFolder);
+			USoundClass* Child = NewSoundClass();
+
+			const FName Owner(TEXT("AudioAssetEditorSubsystemSpec"));
+			TSharedRef<FPathPermissionList>& WritableFolders =
+				FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(Owner, ReadOnlyFolder);
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(Owner);
+			};
+
+			ExpectSoundClassParentRaise(Child, Parent, TEXT("is read-only"));
+			TestNull(TEXT("Parent"), Child->ParentClass.Get());
 		});
 	});
 
