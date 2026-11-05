@@ -71,13 +71,30 @@ namespace SequencerToolsPrivate
 		return Package == GetTransientPackage() || Package->HasAnyFlags(RF_Transient) || FPackageName::IsTempPackage(Package->GetName());
 	}
 
-	bool CheckToolAsset(const UObject* Object, bool bRequireWritable)
+	/** CheckToolAsset without raising; fills OutError. */
+	bool IsToolAssetAccessible(const UObject* Object, bool bRequireWritable, FString& OutError)
 	{
 		if (IsUnsavedWorld(Object))
 		{
 			return true;
 		}
-		return UE::SequencerScripting::CheckObjectAccessForScripting(IsValid(Object) ? Object : nullptr, bRequireWritable, TEXT("A valid Sequencer asset is required"));
+		if (!IsValid(Object))
+		{
+			OutError = TEXT("A valid Sequencer asset is required");
+			return false;
+		}
+		return UE::SequencerScripting::IsObjectAccessibleForScripting(Object, bRequireWritable, OutError);
+	}
+
+	bool CheckToolAsset(const UObject* Object, bool bRequireWritable)
+	{
+		FString Error;
+		if (!IsToolAssetAccessible(Object, bRequireWritable, Error))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(Error);
+			return false;
+		}
+		return true;
 	}
 
 	// A link names the asset on its other end by path, so that asset has to be visible before the link is handed out.
@@ -96,12 +113,24 @@ namespace SequencerToolsPrivate
 		return true;
 	}
 
-	bool IsBindingInSequence(const ULevelSequence* Sequence, const FMovieSceneBindingProxy& Binding)
+	/** IsBindingInSequence without raising; fills OutError. */
+	bool IsBindingInSequence(const ULevelSequence* Sequence, const FMovieSceneBindingProxy& Binding, FString& OutError)
 	{
 		const UMovieScene* MovieScene = IsValid(Sequence) ? Sequence->GetMovieScene() : nullptr;
 		if (Binding.Sequence != Sequence || !Binding.BindingID.IsValid() || !MovieScene || !IsValid(MovieScene) || !MovieScene->FindBinding(Binding.BindingID))
 		{
-			UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The binding does not belong to the level sequence"));
+			OutError = TEXT("The binding does not belong to the level sequence");
+			return false;
+		}
+		return true;
+	}
+
+	bool IsBindingInSequence(const ULevelSequence* Sequence, const FMovieSceneBindingProxy& Binding)
+	{
+		FString Error;
+		if (!IsBindingInSequence(Sequence, Binding, Error))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(Error);
 			return false;
 		}
 		return true;
@@ -142,7 +171,8 @@ namespace SequencerToolsPrivate
 		return true;
 	}
 
-	bool CheckLinkReplacementAsset(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding)
+	/** Whether the AnimSequence a new link would replace (same binding and export options) is writable; fills OutError. */
+	bool IsLinkReplacementAssetWritable(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, FString& OutError)
 	{
 		IInterface_AssetUserData* SequenceUserData = Cast<IInterface_AssetUserData>(Sequence);
 		if (!SequenceUserData)
@@ -169,13 +199,36 @@ namespace SequencerToolsPrivate
 				{
 					if (OtherUserData->GetAssetUserData<UAnimSequenceLevelSequenceLink>())
 					{
-						return CheckToolAsset(OtherAnimSequence, true);
+						return IsToolAssetAccessible(OtherAnimSequence, true, OutError);
 					}
 				}
 			}
 			break;
 		}
 		return true;
+	}
+
+	/** Every check LinkAnimSequence makes before linking; fills OutError with the first failure. Null ExportOptions means the defaults. */
+	bool ValidateLink(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, FString& OutError)
+	{
+		if (!IsValid(Sequence) || !IsValid(AnimSequence) || (ExportOptions && !IsValid(ExportOptions)))
+		{
+			OutError = TEXT("A valid level sequence and animation sequence are required, and export options must be valid when provided");
+			return false;
+		}
+		// The link only reads the options, so a caller's class default object is used as-is.
+		const UAnimSeqExportOption* ResolvedExportOptions = ExportOptions ? ExportOptions : GetDefault<UAnimSeqExportOption>();
+		if (!IsValid(Sequence->GetMovieScene()))
+		{
+			OutError = TEXT("The level sequence has no valid movie scene");
+			return false;
+		}
+		return IsToolAssetAccessible(Sequence, true, OutError)
+			&& IsToolAssetAccessible(AnimSequence, true, OutError)
+			&& IsToolAssetAccessible(ResolvedExportOptions, false, OutError)
+			&& IsBindingInSequence(Sequence, Binding, OutError)
+			&& IsLinkReplacementAssetWritable(Sequence, AnimSequence, ResolvedExportOptions, Binding, OutError)
+			&& UE::SequencerScripting::IsAnimSequenceLinkAllowedForScripting(Sequence, AnimSequence, OutError);
 	}
 
 	// Null export options mean the defaults, since MCP callers cannot construct them. A class default or archetype
@@ -706,9 +759,10 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequenceWaitForDelegate(UWorld* W
 	{
 		return false;
 	}
-	if (bCreateLink && (!SequencerToolsPrivate::CheckLinkReplacementAsset(Sequence, AnimSequence, ExportOptions, Binding)
-		|| !UE::SequencerScripting::CheckAnimSequenceLinkForScripting(Sequence, AnimSequence)))
+	FString LinkError;
+	if (bCreateLink && !SequencerToolsPrivate::ValidateLink(Sequence, AnimSequence, ExportOptions, Binding, LinkError))
 	{
+		UE::SequencerScripting::RaiseScriptingChannelError(LinkError);
 		return false;
 	}
 
@@ -831,33 +885,21 @@ void USequencerToolsFunctionLibrary::ClearLinkedAnimSequences(ULevelSequence* Le
 	}
 }
 
+bool USequencerToolsFunctionLibrary::CanLinkAnimSequence(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, FString& OutError)
+{
+	OutError.Reset();
+	return SequencerToolsPrivate::ValidateLink(Sequence, AnimSequence, ExportOptions, Binding, OutError);
+}
+
 bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,  UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions,const FMovieSceneBindingProxy& Binding)
 {
-	if (!IsValid(Sequence) || !IsValid(AnimSequence) || (ExportOptions && !IsValid(ExportOptions)))
+	FString Error;
+	if (!SequencerToolsPrivate::ValidateLink(Sequence, AnimSequence, ExportOptions, Binding, Error))
 	{
-		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("A valid level sequence and animation sequence are required, and export options must be valid when provided"));
+		UE::SequencerScripting::RaiseScriptingChannelError(Error);
 		return false;
 	}
-	// The link only reads the options, so a caller's class default object is used as-is.
 	const UAnimSeqExportOption* ResolvedExportOptions = ExportOptions ? ExportOptions : GetDefault<UAnimSeqExportOption>();
-	const UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (!IsValid(MovieScene))
-	{
-		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The level sequence has no valid movie scene"));
-		return false;
-	}
-	if (!SequencerToolsPrivate::CheckToolAsset(Sequence, true)
-		|| !SequencerToolsPrivate::CheckToolAsset(AnimSequence, true)
-		|| !SequencerToolsPrivate::CheckToolAsset(ResolvedExportOptions, false))
-	{
-		return false;
-	}
-	if (!SequencerToolsPrivate::IsBindingInSequence(Sequence, Binding)
-		|| !SequencerToolsPrivate::CheckLinkReplacementAsset(Sequence, AnimSequence, ResolvedExportOptions, Binding)
-		|| !UE::SequencerScripting::CheckAnimSequenceLinkForScripting(Sequence, AnimSequence))
-	{
-		return false;
-	}
 
 	if (Sequence && Sequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass())
 		&& AnimSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))

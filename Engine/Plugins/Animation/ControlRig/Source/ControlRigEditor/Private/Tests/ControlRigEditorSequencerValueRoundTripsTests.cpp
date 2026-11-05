@@ -643,7 +643,7 @@ bool FControlRigEditorSequencerRigDrivenControlsTest::RunTest(const FString& Par
 	TestEqual(TEXT("Keying the control once the rig stops driving it raises nothing"), Errors.Num(), 0);
 	TestTrue(TEXT("Keying the control once the rig stops driving it adds a key"), CountKeys(Fixture) > KeysBefore);
 
-	// Keying while a construction is pending skips the rig check.
+	// Keying after a construction request runs the construction first, then checks the rig.
 	MovePlayhead(Fixture, 60);
 	const int32 KeysBeforeConstruction = CountKeys(Fixture);
 	ControlRig->RequestConstruction();
@@ -652,8 +652,37 @@ bool FControlRigEditorSequencerRigDrivenControlsTest::RunTest(const FString& Par
 		UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(Sequence, ControlRig, Control, FFrameNumber(60),
 			FEulerTransform(FVector(50.0, 0.0, 0.0), FRotator::ZeroRotator, FVector::OneVector));
 	});
-	TestEqual(TEXT("Keying an undriven control while a construction is pending raises nothing"), Errors.Num(), 0);
-	TestTrue(TEXT("Keying an undriven control while a construction is pending adds a key"), CountKeys(Fixture) > KeysBeforeConstruction);
+	TestEqual(TEXT("Keying an undriven control after a construction request raises nothing"), Errors.Num(), 0);
+	TestTrue(TEXT("Keying an undriven control after a construction request adds a key"), CountKeys(Fixture) > KeysBeforeConstruction);
+
+	DrivenControl = Control;
+	const FDelegateHandle DrivenAfterConstructionHandle = ControlRig->OnExecuted_AnyThread().AddLambda([ControlRig, &DrivenControl, DrivenValue](URigVMHost*, const FName&)
+	{
+		if (FRigControlElement* Element = ControlRig->FindControl(DrivenControl))
+		{
+			ControlRig->GetHierarchy()->SetControlValue(Element, DrivenValue, ERigControlValueType::Current);
+		}
+	});
+	ON_SCOPE_EXIT
+	{
+		ControlRig->OnExecuted_AnyThread().Remove(DrivenAfterConstructionHandle);
+	};
+	MovePlayhead(Fixture, 70);
+	const int32 KeysBeforeDrivenConstruction = CountKeys(Fixture);
+	ControlRig->RequestConstruction();
+	Errors = CaptureScriptErrors([Sequence, ControlRig, Control]()
+	{
+		UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(Sequence, ControlRig, Control, FFrameNumber(70),
+			FEulerTransform(FVector(60.0, 0.0, 0.0), FRotator::ZeroRotator, FVector::OneVector));
+	});
+	TestTrue(TEXT("Keying a driven control after a construction request raises"), IsSingleError(Errors, TEXT("is driven by the rig")));
+	ControlRig->RequestConstruction();
+	Errors = CaptureScriptErrors([Sequence, ControlRig, Control]()
+	{
+		UControlRigSequencerEditorLibrary::SetControlRigWorldTransform(Sequence, ControlRig, Control, FFrameNumber(70), FTransform(FVector(15.0, 15.0, 15.0)));
+	});
+	TestTrue(TEXT("Setting a driven control's world transform after a construction request raises"), IsSingleError(Errors, TEXT("is driven by the rig")));
+	TestEqual(TEXT("Driven controls set after a construction request add no key"), CountKeys(Fixture), KeysBeforeDrivenConstruction);
 	return true;
 }
 

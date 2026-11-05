@@ -212,6 +212,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation", meta=(AICallable, AIAccessMode="Write"))
 	static UE_API bool LinkAnimSequence(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding);
 
+	/**
+	 * Checks everything LinkAnimSequence checks before linking, without raising: valid assets, a writable level sequence and AnimSequence,
+	 * a binding in the sequence, a writable AnimSequence the link would replace, and an asset reference filter that allows the link.
+	 * Returns false and fills OutError with the error LinkAnimSequence would raise. Null ExportOptions means the default settings.
+	 */
+	static UE_API bool CanLinkAnimSequence(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, FString& OutError);
+
 	/*
 	 * Clear all linked anim sequences between this level sequence and any linked anim sequences
 	 *
