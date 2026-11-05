@@ -42,6 +42,10 @@ work: play a sound, modify a component, fire another event. Actions are ordered 
 so an action's identity is `(collection, event name, index)`. Each carries an enable flag, and a
 disabled action is skipped at dispatch.
 
+**Instanced mix** -- a Control Bus Mix authored on an Activate Mix action (source Instance) and
+addressed by name (a `ControlBusMix` name type); each executor runs its own copy. Not linked to any asset, and unrelated to the Event
+Instance scope.
+
 **Modifier** -- a smaller unit than an action, operating on a target an action has already resolved.
 Authored once, then reachable both from an inline modifier list and from a one-modifier action shell.
 
@@ -118,7 +122,7 @@ Only `Public` parameters exist at runtime; see [Cooked builds](#cooked-builds).
 
 Declare a USTRUCT deriving from `Core::FSubsonicEventActionBase` with a `DisplayName` -- that is what
 the Add Action menu shows -- and `meta = (Category = "...")` naming its group in that menu, such as
-`Generator Source` or `Audio Component (Legacy)`. A subclass with no `Category` takes its nearest
+`Generator Source`, `Audio Component (Legacy)` or `Modulation`. A subclass with no `Category` takes its nearest
 parent's; a type with none sits at the top level. There is no registration step; the editor
 discovers action types by reflection.
 
@@ -289,14 +293,17 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
 | `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | The Play Source base parameters' built-in store; what each sound mode picks (Sound mode its one entry, the Random and Shuffle rules among plain waves, Shuffle's state asked for only by Shuffle, nothing from the abstract selector base); how a mode change conforms the one sounds array; how the trigger mode decides whether a sound loops and how many may play, including a MetaSound with and without the OneShot interface; the sounds Play Source warns on in each mode; and when the Inspector shows the trigger mode and the base parameters |
+| `Audio.Subsonic.Engine.ControlBusMixActions` | `SubsonicEngineTest` | Activate and Deactivate Mix validation and display info |
+| `Audio.Subsonic.Engine.InstancedControlBusMix` | `SubsonicEngineTest` | Validation and display info of an instanced Mix action, the collection check of instanced mix names, and how a copied or switched instanced Activate Mix gets its own mix and a unique name |
 | `Audio.Subsonic.Engine.EventDispatchActions` | `SubsonicEngineTest` | Delay Event's parameter overrides: validation flagging each override its event does not define, marks Private, or defines as another type, but not against an event the collection does not define or a bound event name; execution forwarding an override of the event's own parameter while dropping one of a collection parameter it would shadow; and a pending delay keeping a UObject it forwards from GC until its executor stops |
-| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction; action type menu groups (a parent's Category, every standard action grouped, the Delay Event actions under Event) and listing (a Hidden type left out, as an Abstract one is); name types (which action members are name slots, the names a collection's sibling and referenced events author for a type, recency order, which names carry over when an action's type changes, and how typed text becomes a name); action row headers (how a header format splits into words and member arguments, the widget each argument shows, an asset picker for a set of assets, what an action with no format reads as, and the sentences the standard actions read as) |
+| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction; action type menu groups (a parent's Category, every standard action grouped, the Delay Event actions under Event) and listing (a Hidden type left out, as an Abstract one is); name types (which action members are name slots, the names a collection's sibling and referenced events author for a type, recency order, which names carry over when an action's type changes, and how typed text becomes a name); action row headers (how a header format splits into words and member arguments, the widget each argument shows, an asset picker for a set of assets, what an action with no format reads as, and the sentences the standard actions read as); Activate Mix card model, transactions and read-only rules, the Mix action views, and the audition (Duck/Unduck, reset); the instanced Mix source, its name joining the name pool only while instanced, copy from an asset, and each executor's own instanced copy in audition |
 
 No test needs a rendering context. The executor host and Delay Event execution tests spawn a world,
 and Delay Event's two execution tests need an audio device too, as the subscriber that executes its
 event lives on one: run with `-nosound`, they skip with a warning, so run
-`Audio.Subsonic.Engine.EventDispatchActions` with audio enabled to cover them. The rest need neither,
-so they run in any editor target that enables the plugin. Filter on `Audio.Subsonic` to run
+`Audio.Subsonic.Engine.EventDispatchActions` with audio enabled to cover them. The Activate Mix audition
+tests (asset and instanced) also need an audio device, and skip with a note without one. The rest need
+neither, so they run in any editor target that enables the plugin. Filter on `Audio.Subsonic` to run
 everything.
 
 Assert on behaviour, not log text: expected-log matching is order-dependent across a test group, so
@@ -335,6 +342,22 @@ inserting a test can silently stop an existing one's expectations from matching.
   belongs in a subscriber, where it could support cancellation and deterministic ordering.
 - **Editing a parent collection dirties every loaded descendant**, because their materialized
   inherited values must follow. Expected, but surprising when a save dialog lists unopened assets.
+- **Play Source sounds ignore Control Bus Mixes.** Generator sources bypass `FActiveSound`, so Activate Mix
+  reaches audio components, MetaSound templates and game sounds only.
+- **Deactivate Mix stops a mix asset for every activator.** Modulation does not reference count activations, so
+  it also ends a mix that Blueprint, Sequencer or another executor activated, and they can end one Subsonic
+  activated. An instanced mix is the exception: each executor runs its own copy, which nothing else can reach.
+- **An instanced mix ends when its executor unregisters.** From Blueprint that happens at garbage collection: an
+  untimed instanced mix on a destroyed actor lingers until the next GC, and a timed one ends early if GC comes first.
+- **Instanced mixes on one bus stack across executors.** Two emitters running the same instanced mix apply it twice;
+  on a volume bus two -6 dB ducks give -12 dB.
+- **The Activate Mix card has no audition of its own.** An action cannot run outside its event, so audition
+  the event; the card's active indicator shows the audition device's state.
+- **The Activate Mix card marks a timed mix asset active after its Duration ends.** Modulation clears a mix's active
+  state only on deactivation, so the indicator stays on until a Deactivate Mix runs or the audition stops. An
+  instanced mix's indicator follows its Duration.
+- **Editing an active mix on the card re-applies it.** Modulation pushes every edit to the active mix, which restarts
+  a timed mix's Duration and, with Retrigger on, replays the attack, the same as editing the asset's Details.
 - **Pitch shift is sticky.** Once `PitchShift` engages, the resampling path stays on for the
   generator's life even when set back to zero.
 
@@ -354,6 +377,11 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Writing an event subscriber | `SubsonicEngine/Public/StandardEventSubscribers/SubsonicEventSubscriberBase.h` |
 | Per-sound parameter surface, MetaSound interface opt-in | `SubsonicEngine/Public/SubsonicGeneratorSourceParameterStore.h` |
 | The GeneratorSource actions: Play Source (in Sound mode a plain wave with the built-in DSP parameters or a MetaSound with its own; in Selector mode one of several plain waves, picked at random or shuffled, for each play; each mode is an `FGeneratorSourceSoundMode` struct and each selection rule an `FGeneratorSourceSoundMode_Selector` subtype; every mode keeps its sounds in one array; a wave's Trigger Mode loops it, released by the next play, or plays it once up to a Max Count; a MetaSound without the OneShot interface is released by the next play), Set Parameters, Stop Source (with an optional release of its own) | `SubsonicEngine/Public/StandardActions/SubsonicAction_GeneratorSource.h` |
+| The Control Bus Mix actions: Activate Mix and Deactivate Mix, fire-and-forget on the executor's device, with the mix asset's Duration as the lifetime; or an instanced mix authored on Activate Mix and addressed by name, of which each executor runs its own copy until its Duration, a Deactivate Mix of that name, or the executor unregistering | `SubsonicEngine/Public/StandardActions/SubsonicAction_ControlBusMix.h` |
+| Each executor's copies of instanced mixes | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicControlBusMixSubscriber.h` |
+| The Mix action views: Activate Mix (mix picker, lifetime and active indicator in the row; a body with the mixer view of the mix's stages on Audio Widget Toolkit faders, or a slot to pick a mix) and Deactivate Mix (header only); an asset picker in Asset mode and a separate Asset or Instance source drop-down, a copy from an asset and creating a new asset from the mix; stage edits write the mix, one transaction per gesture; the asset-edit warning and read-only reasons. An instanced mix's name is a `ControlBusMix` name type, picked in the row header's name selector | `SubsonicEditor/Private/SubsonicControlBusMixActionEventViewCustomization.h`, `SSubsonicControlBusMixerView.h`, `SSubsonicMixFader.h` |
+| The dashed slot that takes a picked or dropped asset, shared by the Play Source and Activate Mix cards | `SubsonicEditor/Private/SSubsonicAssetSlot.h` |
+| The source drop-down, an input-styled button over a paged menu, shared by the Play Source and Mix rows | `SubsonicEditor/Private/SSubsonicSourceDropdown.h` |
 | Generators, DSP chain, block reconciliation, thread ownership | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h` |
 | The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
 | The MetaSound Template actions: Play MetaSound Template (a transient MetaSound built from any MetaSound document template, with values for its graph inputs), Stop MetaSound Template | `SubsonicEngine/Private/StandardActions/MetaSoundTemplate/SubsonicAction_MetaSoundTemplate.h` |

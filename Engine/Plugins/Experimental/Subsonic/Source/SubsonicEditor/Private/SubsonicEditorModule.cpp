@@ -8,8 +8,10 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SoundWaveLaneDataCache.h"
+#include "StandardActions/SubsonicAction_ControlBusMix.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "SubsonicActionEventViewCustomization.h"
+#include "SubsonicControlBusMixActionEventViewCustomization.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
 #include "SubsonicGeneratorSourceContextCustomization.h"
@@ -123,6 +125,12 @@ namespace UE::Subsonic::Editor
 			FSubsonicActionEventViewRegistry::Get().Register(
 				*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct(),
 				FOnMakeActionEventViewCustomization::CreateStatic(&FPlayActionEventViewCustomization::MakeInstance));
+			FSubsonicActionEventViewRegistry::Get().Register(
+				*FSubsonicEventAction_ControlBusMixActivate::StaticStruct(),
+				FOnMakeActionEventViewCustomization::CreateStatic(&FControlBusMixActionEventViewCustomization::MakeActivateInstance));
+			FSubsonicActionEventViewRegistry::Get().Register(
+				*FSubsonicEventAction_ControlBusMixDeactivate::StaticStruct(),
+				FOnMakeActionEventViewCustomization::CreateStatic(&FControlBusMixActionEventViewCustomization::MakeDeactivateInstance));
 		}
 
 		virtual void ShutdownModule() override
@@ -152,6 +160,8 @@ namespace UE::Subsonic::Editor
 					UK2Node_SetSubsonicExecutorParameters::StaticClass()->GetFName());
 
 				FSubsonicActionEventViewRegistry::Get().Unregister(*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
+				FSubsonicActionEventViewRegistry::Get().Unregister(*FSubsonicEventAction_ControlBusMixActivate::StaticStruct());
+				FSubsonicActionEventViewRegistry::Get().Unregister(*FSubsonicEventAction_ControlBusMixDeactivate::StaticStruct());
 			}
 
 			if (PinFactory.IsValid())
