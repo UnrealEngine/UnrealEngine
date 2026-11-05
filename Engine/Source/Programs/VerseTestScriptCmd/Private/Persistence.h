@@ -13,6 +13,12 @@
 #include "VersePersistentVarWeakMapKey.h"
 
 namespace verse {
+/**
+ * Drops any `Persistence.RecordUpdates` state a test script left behind, e.g. when an assert failed
+ * before `Persistence.TakeRecordedUpdates` ran. Call between test scripts, before persistence is reset.
+ */
+void ResetPersistenceRecordedUpdates();
+
 class native_persistable_class1 : public UObject
 {
     NATIVE_PERSISTABLE_CLASS1_BODY()

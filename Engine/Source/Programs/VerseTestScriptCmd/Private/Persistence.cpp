@@ -40,13 +40,15 @@ TOptional<EVerseTrue> Persistence::Joined(string const& Path, TNonNullPtr<persis
 {
     ISolarisModule& Solaris = ISolarisModule::Get();
     Key->SetValid(true);
-    AutoRTFM::Open([&] {
 #if WITH_VERSE_BPVM
-        Solaris.GetPersistence()->TestOnly_AddPlayerOnJoin(FString(Path), Key.Get(), Value.GetDataPointer());
+    Solaris.GetPersistence()->TestOnly_AddPlayerOnJoin(FString(Path), Key.Get(), Value.GetDataPointer());
 #else
+    // The VM overload is AUTORTFM_DISABLE. It melts (deep-copies) the value, so nothing it stores
+    // aliases transactional memory, and a retry overwrites any entry left by an aborted attempt.
+    AutoRTFM::Open([&Solaris, &Path, Key, &Value] {
         Solaris.GetPersistence()->TestOnly_AddPlayerOnJoin(FString(Path), Key.Get(), Value.GetValue());
-#endif
     });
+#endif
     return {EVerseTrue::Value};
 }
 
@@ -95,6 +97,16 @@ TArray<tuple<string, string, TNonNullPtr<persistent_key>, FVerseValue>> Persiste
     RecordUpdatesHandle.Reset();
 
     return ::MoveTemp(RecordedUpdates);
+}
+
+void ResetPersistenceRecordedUpdates()
+{
+    if (RecordUpdatesHandle.IsValid())
+    {
+        ISolarisModule::Get().GetPersistence()->OnPersistentPairsUpdated().Remove(RecordUpdatesHandle);
+        RecordUpdatesHandle.Reset();
+    }
+    RecordedUpdates.Empty();
 }
 
 class PersistentKeyStorage : public FGCObject

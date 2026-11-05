@@ -10,6 +10,7 @@
 #include "Injections.h"
 #include "Misc/FileHelper.h" // for FFileHelper
 #include "Misc/ScopeExit.h"  //for ON_SCOPE_EXIT
+#include "Persistence.h"
 #include "SolBuildDiagnostic.h"
 #include "SolFileSystemBroker.h"
 #include "SolarisCVars.h"
@@ -8502,6 +8503,7 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
     }
 
     // Make sure the Unreal objects created by building/running the tests are cleaned up between test scripts.
+    verse::ResetPersistenceRecordedUpdates();
     ISolarisModule::Get().GetRuntime()->ReleasePackage(FName(TEXT("SolIdeDataSources")));
     ISolarisModule::Get().ResetPersistence();
 #if !WITH_VERSE_BPVM
