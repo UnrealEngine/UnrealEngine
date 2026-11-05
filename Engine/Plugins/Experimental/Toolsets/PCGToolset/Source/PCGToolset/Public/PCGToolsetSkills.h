@@ -28,7 +28,7 @@ class UPCGSkill : public UPCGMarkdownSkill
 public:
 	UPCGSkill()
 	{
-		Description = TEXT("Guide PCG runtime setup, validation, performance and debugging. Offline/editor-only authoring is not yet covered.");
+		Description = TEXT("Guide PCG runtime setup, validation, performance and debugging, and handle requests to edit generated output. Other offline/editor-only authoring is not yet covered.");
 		SkillFile = TEXT("SKILL.md");
 	}
 };
@@ -156,6 +156,20 @@ public:
 	{
 		Description = TEXT("Inspect PCG execution data and diagnose results through targeted queries or output-data logging.");
 		SkillFile = TEXT("debug-inspection/SKILL.md");
+	}
+};
+
+/** Recognize PCG-generated output, explain why direct edits to it are lost, and direct persistent changes to manual edits or graph changes. */
+UCLASS()
+class UPCGManualEditSkill : public UPCGMarkdownSkill
+{
+	GENERATED_BODY()
+
+public:
+	UPCGManualEditSkill()
+	{
+		Description = TEXT("Recognize PCG-generated actors and instances, explain why direct edits to them are lost on regeneration, and direct persistent changes to manual edits or graph changes.");
+		SkillFile = TEXT("manual-edit/SKILL.md");
 	}
 };
 
