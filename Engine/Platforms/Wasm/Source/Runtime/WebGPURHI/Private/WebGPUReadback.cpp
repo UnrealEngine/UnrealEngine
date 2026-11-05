@@ -21,7 +21,7 @@ void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRH
 			// A buffer still mapping cannot take a copy: a new one; the pending map's callback releases the old
 			if (Dest->Buffer && !Dest->bMapPending)
 			{
-				wgpuBufferRelease(Dest->Buffer);
+				WebGPUDeferDestroy(Dest->Buffer);
 			}
 			Dest->bMapPending = false;
 			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -68,7 +68,7 @@ void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRH
 			}
 			else
 			{
-				wgpuBufferRelease(Map->Buffer); // replaced while it mapped
+				WebGPUDeferDestroy(Map->Buffer); // replaced while it mapped
 			}
 			uint32 Ready = Owner->ReadyGeneration.load();
 			while (Ready < Map->Generation && !Owner->ReadyGeneration.compare_exchange_weak(Ready, Map->Generation)) {}
@@ -104,7 +104,7 @@ FWebGPUStagingBuffer::~FWebGPUStagingBuffer()
 {
 	if (WGPUBuffer Handle = Buffer)
 	{
-		GWebGPUExecutor.Enqueue([Handle]() { wgpuBufferRelease(Handle); });
+		GWebGPUExecutor.Enqueue([Handle]() { WebGPUDeferDestroy(Handle); });
 	}
 }
 
@@ -239,7 +239,8 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 			{
 				UE_LOGF(LogWebGPU, Error, "Readback map failed (%d): %ls", int32(Status), *WebGPUToString(Message));
 			}
-			wgpuBufferRelease(Map->Staging);
+			// destroyed, not only released: a released map-read buffer keeps its mapping memory until a garbage collection
+			WebGPUDeferDestroy(Map->Staging);
 			Map->Done->Trigger();
 			delete Map;
 		};
