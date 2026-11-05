@@ -136,7 +136,12 @@ function formatResolution(info: PersistentConflict) {
 	// display info.resolvingAuthor where possible, because it has correct case
 	const resolver = info.resolvingAuthor && info.resolvingAuthor.toLowerCase()
 	const bits: string[] = []
-	if (resolver === info.author) {
+	// submit_shelf: the merge is submitted as the author, but whoever submitted the shelf resolved it
+	const shelf = info.shelfSubmit
+	if (shelf && shelf.state === 'submitted' && shelf.submittedCl === info.resolvingCl) {
+		bits.push(info.author + "'s", 'change was', info.resolution!, 'by', shelf.by)
+	}
+	else if (resolver === info.author) {
 		bits.push(info.resolvingAuthor!, info.resolution!, 'own change')
 		if (overriddenOwner) {
 			bits.push('on behalf of', slackMention(info.owner))
@@ -1787,6 +1792,27 @@ export async function runTests(parentLogger: ContextualLogger) {
 		}
 	}
 
-	unitTestLogger.info(`Resolution format: ${passed} out of ${tests.length} correct`)
-	return tests.length - passed + await testUserNotificationRouting(unitTestLogger)
+	// submit_shelf: [expected, owner, resolvingAuthor, shelf state, submitted cl]
+	const shelfTests: [string, string, string, 'queued' | 'submitted' | 'refused', number | undefined][] = [
+		["x's change was pickled by ART.",					'<@U1|Some Bot>', 'x', 'submitted', 500],
+		["x's change was pickled by ART.",					'x', 'x', 'submitted', 500],
+		["x pickled own change on behalf of <@U1>.",		'<@U1|Some Bot>', 'x', 'submitted', 501],
+		["x pickled own change on behalf of <@U1>.",		'<@U1|Some Bot>', 'x', 'refused', undefined],
+	]
+	for (const [expected, owner, resolvingAuthor, state, submittedCl] of shelfTests) {
+		const formatted = formatResolution({ ...conf, owner, resolvingAuthor, resolvingCl: 500,
+			shelfSubmit: { shelfCl: 9, by: 'ART', state, ...(submittedCl ? { submittedCl } : {}) } })
+		if (expected === formatted) {
+			++passed
+		}
+		else {
+			unitTestLogger.error('Mismatch!\n' +
+				`\tExpected:   ${expected}\n` +
+				`\tResult:     ${formatted}\n\n`)
+		}
+	}
+
+	const total = tests.length + shelfTests.length
+	unitTestLogger.info(`Resolution format: ${passed} out of ${total} correct`)
+	return total - passed + await testUserNotificationRouting(unitTestLogger)
 }
