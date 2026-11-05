@@ -43,6 +43,7 @@ UConstructedPartialObject::UConstructedPartialObject()
 	Partial.OwnerWrittenValue = 4;
 	// Partials can't create default subobjects, the owner creates them for it
 	Partial.Subobject = CreateDefaultSubobject<UPartialDefaultSubobject>(TEXT("PartialSubobject"));
+	OwnerSubobject = CreateDefaultSubobject<UPartialDefaultSubobject>(TEXT("OwnerSubobject"));
 }
 
 FConstructedPartial::FConstructedPartial()

@@ -360,6 +360,10 @@ public:
 
 	int32 OwnerCtorValue = 1;
 	int32 SeenPartialNativeValue = 0;
+
+	// Created like FConstructedPartial::Subobject, so tests can check that the partial's reference is treated like the owner's
+	UPROPERTY()
+	TObjectPtr<UPartialDefaultSubobject> OwnerSubobject;
 };
 
 // The lifecycle steps of the owners and partials below in the order they ran

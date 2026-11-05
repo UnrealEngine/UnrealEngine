@@ -1937,6 +1937,16 @@ TEST_CASE("Partials Replication", "[CoreUObject][Partials][Replication]")
 		CHECK(!ClientFunc->HasAnyFunctionFlags(FUNC_NetReliable));
 		CHECK(OwnerClass->NetFields.Contains(ServerFunc));
 		CHECK(OwnerClass->NetFields.Contains(ClientFunc));
+		// Iris walks NetFields of each class in the hierarchy, so a partial RPC must be listed once, on the owner only
+		CHECK(!DerivedClass->NetFields.Contains(ServerFunc));
+		CHECK(!DerivedClass->NetFields.Contains(ClientFunc));
+		// Code keyed by the declaring class (RPC rate limits, config sections) must see the owner
+		CHECK(ServerFunc->GetOuter() == OwnerClass);
+		CHECK(ServerFunc->GetOwnerClass() == OwnerClass);
+		CHECK(ClientFunc->GetOwnerClass() == OwnerClass);
+		FProperty* PartialRepProp = OwnerClass->FindPropertyByName(FName("PartialReplicatedValue"));
+		REQUIRE(PartialRepProp != nullptr);
+		CHECK(PartialRepProp->GetOwnerClass() == OwnerClass);
 	}
 	SECTION("The legacy net cache finds partial RPCs on the owner and its subclasses")
 	{
@@ -2563,6 +2573,42 @@ TEST_CASE("Partials Constructor", "[CoreUObject][Partials]")
 	CollectGarbage(RF_NoFlags);
 	CHECK(WeakSubobject.IsValid());
 	Obj->RemoveFromRoot();
+
+	CollectGarbage(RF_NoFlags);
+}
+
+// The partial's UPROPERTYs are copied from the archetype after the constructors run, like the owner's, so defaults overridden in an
+// archetype other than the native CDO (a Blueprint CDO, a template) reach new instances. Members that aren't UPROPERTYs keep what the
+// constructors wrote, and a default subobject referenced from the partial is handled exactly like one referenced from the owner
+TEST_CASE("Partials Archetype Defaults", "[CoreUObject][Partials]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UConstructedPartialObject* Template = NewObject<UConstructedPartialObject>();
+	FConstructedPartial& TemplatePartial = Template->GetPartial<FConstructedPartial>();
+	TemplatePartial.OwnerWrittenValue = 40;
+	TemplatePartial.NativeValue = 41;
+	REQUIRE(TemplatePartial.Subobject != nullptr);
+	REQUIRE(Template->OwnerSubobject != nullptr);
+	TemplatePartial.Subobject->SubobjectValue = 42;
+	Template->OwnerSubobject->SubobjectValue = 42;
+
+	UConstructedPartialObject* Obj = NewObject<UConstructedPartialObject>(GetTransientPackage(), NAME_None, RF_NoFlags, Template);
+	const FConstructedPartial& Partial = Obj->GetPartial<FConstructedPartial>();
+	CHECK(Partial.OwnerWrittenValue == 40);
+	CHECK(Partial.SeenOwnerCtorValue == 2);
+	CHECK(Partial.NativeValue == 3);
+	CHECK(Obj->SeenPartialNativeValue == 3);
+	REQUIRE(Partial.Subobject != nullptr);
+	REQUIRE(Obj->OwnerSubobject != nullptr);
+	CHECK((Partial.Subobject == TemplatePartial.Subobject) == (Obj->OwnerSubobject == Template->OwnerSubobject));
+	CHECK((Partial.Subobject->GetOuter() == Obj) == (Obj->OwnerSubobject->GetOuter() == Obj));
+	CHECK(Partial.Subobject->SubobjectValue == Obj->OwnerSubobject->SubobjectValue);
+
+	// The native CDO is unchanged
+	const FConstructedPartial& CDOPartial = GetDefault<UConstructedPartialObject>()->GetPartial<FConstructedPartial>();
+	CHECK(CDOPartial.OwnerWrittenValue == 4);
+	CHECK(CDOPartial.NativeValue == 3);
 
 	CollectGarbage(RF_NoFlags);
 }
