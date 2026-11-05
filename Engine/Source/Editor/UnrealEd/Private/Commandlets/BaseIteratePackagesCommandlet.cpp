@@ -89,61 +89,6 @@ DEFINE_LOG_CATEGORY(LogIteratePackagesCommandlet);
 #define CURRENT_PACKAGE_VERSION 0
 #define IGNORE_PACKAGE_VERSION INDEX_NONE
 
-namespace
-{
-	void RemoveExternalPackages(TArray<FString>& InOutFilenames)
-	{
-		TArray<FName> PackageNames;
-		PackageNames.Reserve(InOutFilenames.Num());
-
-		FARFilter Filter;
-		Filter.bIncludeOnlyOnDiskAssets = true;
-		Filter.PackageNames.Reserve(InOutFilenames.Num());
-
-		FNameBuilder PackageNameBuilder;
-		for (const FString& Filename : InOutFilenames)
-		{
-			FName& PackageName = PackageNames.Add_GetRef(NAME_None);
-			if (FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageNameBuilder))
-			{
-				PackageName = FName(PackageNameBuilder);
-				Filter.PackageNames.Add(PackageName);
-			}
-		}
-
-		if (Filter.PackageNames.IsEmpty())
-		{
-			return;
-		}
-
-		TSet<FName> ExternalPackageNames;
-		IAssetRegistry::GetChecked().EnumerateAssets(Filter, [&ExternalPackageNames](const FAssetData& Asset)
-			{
-				if (!Asset.GetOptionalOuterPathName().IsNone())
-				{
-					ExternalPackageNames.Add(Asset.PackageName);
-				}
-
-				return true;
-			});
-
-		if (!ExternalPackageNames.IsEmpty())
-		{
-			check(InOutFilenames.Num() == PackageNames.Num());
-
-			for (int32 Index = InOutFilenames.Num() - 1; Index >= 0; --Index)
-			{
-				if (ExternalPackageNames.Contains(PackageNames[Index]))
-				{
-					InOutFilenames.RemoveAt(Index, EAllowShrinking::No);
-				}
-			}
-
-			InOutFilenames.Shrink();
-		}
-	}
-}
-
 UBaseIteratePackagesCommandlet::UBaseIteratePackagesCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bForceUATEnvironmentVariableSet(false)
@@ -441,6 +386,169 @@ int32 UBaseIteratePackagesCommandlet::InitializeParameters( const TArray<FString
 	return 0;
 }
 
+void UBaseIteratePackagesCommandlet::FilterPackages(TArray<FString>& PackageFilenames)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::FilterPackages);
+
+	if (PackageFilenames.IsEmpty())
+	{
+		return;
+	}
+
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	FNameBuilder PackageNameBuilder;
+
+	if (!FirstPackageName.IsNone())
+	{
+		TArray<FAssetData> FirstPackageAssets;
+		AssetRegistry.GetAssetsByPackageName(FirstPackageName, FirstPackageAssets, true);
+
+		for (const FAssetData& Asset : FirstPackageAssets)
+		{
+			const FName OuterPath = Asset.GetOptionalOuterPathName();
+			if (!OuterPath.IsNone())
+			{
+				OuterPath.ToString(PackageNameBuilder);
+
+				const FName OuterPackageName(FPackageName::ObjectPathToPackageName(PackageNameBuilder.ToView()));
+
+				UE_LOGF(LogIteratePackagesCommandlet, Display, "First package filter will use outer for external package (%ls -> %ls)",
+					*FirstPackageName.ToString(), *OuterPackageName.ToString());
+
+				FirstPackageName = OuterPackageName;
+				break;
+			}
+		}
+
+		int32 FirstPackageIdx = 0;
+		for (; FirstPackageIdx < PackageFilenames.Num(); ++FirstPackageIdx)
+		{
+			const FString& Filename = PackageFilenames[FirstPackageIdx];
+			if (!FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageNameBuilder))
+			{
+				UE_LOGF(LogIteratePackagesCommandlet, Warning, "Failed to convert %ls to package name", *Filename);
+				continue;
+			}
+
+			const FName PackageName(PackageNameBuilder, FNAME_Find);
+			if (PackageName == FirstPackageName)
+			{
+				break;
+			}
+		}
+
+		if (FirstPackageIdx == PackageFilenames.Num())
+		{
+			UE_LOGF(LogIteratePackagesCommandlet, Warning, "First package filter skipped all packages (%ls)", *FirstPackageName.ToString());
+
+			PackageFilenames.Empty();
+			return;
+		}
+
+		UE_LOGF(LogIteratePackagesCommandlet, Display, "First package filter skipped %d/%d packages (%ls)",
+			FirstPackageIdx, PackageFilenames.Num(), *FirstPackageName.ToString());
+
+		PackageFilenames.RemoveAt(0, FirstPackageIdx, EAllowShrinking::No);
+	}
+
+	const int32 NumPackagesBeforeFilter = PackageFilenames.Num();
+
+	struct FPackageCandidate
+	{
+		FName PackageName;
+		FString Filename;
+	};
+
+	TArray<FPackageCandidate> PackageCandidates;
+	PackageCandidates.Reserve(NumPackagesBeforeFilter);
+
+	FARFilter Filter;
+	Filter.bIncludeOnlyOnDiskAssets = true;
+	Filter.PackageNames.Reserve(NumPackagesBeforeFilter);
+
+	for (FString& Filename : PackageFilenames)
+	{
+		if (!PackageSubstring.IsEmpty() && UE::String::FindFirst(Filename, PackageSubstring, ESearchCase::IgnoreCase) == INDEX_NONE)
+		{
+			continue;
+		}
+
+		if (!FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageNameBuilder))
+		{
+			UE_LOGF(LogIteratePackagesCommandlet, Warning, "Failed to convert %ls to package name", *Filename);
+			continue;
+		}
+
+		const FName PackageName(PackageNameBuilder);
+		if (!CollectionFilter.IsEmpty() && !CollectionFilter.Contains(PackageName))
+		{
+			continue;
+		}
+
+		PackageCandidates.Emplace(PackageName, MoveTemp(Filename));
+		Filter.PackageNames.Add(PackageName);
+	}
+
+	if (PackageCandidates.IsEmpty())
+	{
+		UE_LOGF(LogIteratePackagesCommandlet, Warning, "Package filters excluded all packages");
+
+		PackageFilenames.Empty();
+		return;
+	}
+
+	PackageFilenames.Reset();
+
+	TSet<FTopLevelAssetPath> MaterialClassPaths;
+	if (bOnlyMaterials)
+	{
+		AssetRegistry.GetDerivedClassNames({ UMaterialInterface::StaticClass()->GetClassPathName() }, {}, MaterialClassPaths);
+	}
+
+	TSet<FName> MaterialPackageNames;
+	TSet<FName> ExternalPackageNames;
+
+	AssetRegistry.EnumerateAssets(Filter, [&MaterialClassPaths, &MaterialPackageNames, &ExternalPackageNames](const FAssetData& Asset)
+		{
+			if (MaterialClassPaths.Contains(Asset.AssetClassPath))
+			{
+				MaterialPackageNames.Add(Asset.PackageName);
+			}
+
+			if (!Asset.GetOptionalOuterPathName().IsNone())
+			{
+				ExternalPackageNames.Add(Asset.PackageName);
+			}
+
+			return true;
+		});
+
+	for (FPackageCandidate& Candidate : PackageCandidates)
+	{
+		if (bOnlyMaterials && !MaterialPackageNames.Contains(Candidate.PackageName))
+		{
+			continue;
+		}
+
+		if (ExternalPackageNames.Contains(Candidate.PackageName))
+		{
+			continue;
+		}
+
+		PackageFilenames.Emplace(MoveTemp(Candidate.Filename));
+	}
+
+	if (PackageFilenames.IsEmpty())
+	{
+		UE_LOGF(LogIteratePackagesCommandlet, Warning, "Package filters excluded all packages");
+	}
+	else
+	{
+		UE_LOGF(LogIteratePackagesCommandlet, Display, "Package filters excluded %d/%d packages",
+			NumPackagesBeforeFilter - PackageFilenames.Num(), NumPackagesBeforeFilter);
+	}
+}
+
 void UBaseIteratePackagesCommandlet::ParseSourceControlOptions(const TArray<FString>& Tokens)
 {
 	if (SourceControlQueue == nullptr)
@@ -563,55 +671,8 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 		return;
 	}
 
-	// Skip the package if it doesn't have a required substring match
-	if (PackageSubstring.Len() && !Filename.Contains(PackageSubstring) )
-	{
-		VerboseMessage(FString::Printf(TEXT("Skipping %s"), *Filename));
-		return;
-	}
-
 	FPackagePath PackagePath = FPackagePath::FromLocalPath(Filename);
-	// Convert this path to mounted before querying the asset registry or CollectionFilter because they use mounted paths 
 	PackagePath.TryConvertToMounted();
-	if (CollectionFilter.Num())
-	{
-		FString PackageNameToCreate = PackagePath.GetPackageNameOrFallback();
-		FName PackageName(*PackageNameToCreate);
-		if (!CollectionFilter.Contains(PackageName))
-		{
-			return;
-		}
-	}
-
-	if (bOnlyMaterials)
-	{
-		FString PackageNameToCreate = PackagePath.GetPackageNameOrFallback();
-		FName PackageFNameToCreate(*PackageNameToCreate);
-
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-		TArray<FAssetData> PackageAssetData;
-		if (!AssetRegistry.GetAssetsByPackageName(PackageFNameToCreate, PackageAssetData, true))
-		{
-			return;
-		}
-
-		bool bAnyMaterialsPresent = false;
-		for (const FAssetData& AssetData : PackageAssetData)
-		{
-			UClass* AssetClass = AssetData.GetClass();
-			if (AssetClass && AssetClass->IsChildOf(UMaterialInterface::StaticClass()))
-			{
-				bAnyMaterialsPresent = true;
-				break;
-			}
-		}
-
-		if (!bAnyMaterialsPresent)
-		{
-			return;
-		}
-	}
 
 	bool bIsReadOnly = IFileManager::Get().IsReadOnly(*Filename);
 
@@ -739,7 +800,13 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 					}
 
 					// Skip external packages created in memory during load (not on disk)
-					if (ExternalPackage->GetLoadedPath().IsEmpty())
+					const FPackagePath& ExternalPackagePath = ExternalPackage->GetLoadedPath();
+					if (ExternalPackagePath.IsEmpty())
+					{
+						continue;
+					}
+
+					if (ShouldSkipPackage(ExternalPackagePath.GetLocalFullPath()))
 					{
 						continue;
 					}
@@ -1196,22 +1263,11 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 		return ResultCode;
 	}
 
-
-	int32 GCIndex = 0;
-	PackagesConsideredForResave = 0;
-	PackagesResaved = 0;
-	PackagesDeleted = 0;
-	TotalPackagesForResave = PackageNames.Num();
-
 	// allow for an option to restart at a given package name (in case it dies during a run, etc)
-	bool bCanProcessPackage = true;
-	FString FirstPackageToProcess;
-	if (FParse::Value(*Params, TEXT("FirstPackage="), FirstPackageToProcess))
-	{
-		bCanProcessPackage = false;
-	}
+	FParse::Value(*Params, TEXT("FirstPackage="), FirstPackageName);
+
 	FParse::Value(*Params, TEXT("PackageSubString="), PackageSubstring);
-	if (PackageSubstring.Len())
+	if (!PackageSubstring.IsEmpty())
 	{
 		UE_LOGF(LogIteratePackagesCommandlet, Display, "Restricted to packages containing %ls", *PackageSubstring );
 	}
@@ -1260,27 +1316,17 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 		AssetRegistry.WaitForCompletion();
 	}
 
-	// Filter out external packages that should be processed with their outer package
-	RemoveExternalPackages(PackageNames);
+	FilterPackages(PackageNames);
+
+	PackagesConsideredForResave = 0;
+	PackagesResaved = 0;
+	PackagesDeleted = 0;
+	TotalPackagesForResave = PackageNames.Num();
 
 	// Iterate over all packages.
 	for( int32 PackageIndex = 0; PackageIndex < PackageNames.Num(); PackageIndex++ )
 	{
 		const FString& Filename = PackageNames[PackageIndex];
-
-		// skip over packages before the first one allowed, if it was specified
-		if (!bCanProcessPackage)
-		{
-			if (FPackageName::FilenameToLongPackageName(Filename) == FirstPackageToProcess)
-			{
-				bCanProcessPackage = true;
-			}
-			else
-			{
-				UE_LOGF(LogIteratePackagesCommandlet, Display, "Skipping %ls", *Filename);
-				continue;
-			}
-		}
 
 		// Load and save this package
 		LoadAndSaveOnePackage(Filename);

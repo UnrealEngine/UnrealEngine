@@ -68,7 +68,10 @@ protected:
 	/** allows users to save only packages with a particular class in them (useful for fixing content) */
 	TArray<FString> ResaveClasses;
 
-	// If non-empty, this substring has to be present in the package name for the commandlet to process it
+	/** When specified, packages before this will be skipped */
+	FName FirstPackageName;
+
+	/** When specified, packages not containing this in their filename will be skipped */
 	FString PackageSubstring;
 
 	// strip editor only content
@@ -199,6 +202,9 @@ protected:
 	UNREALED_API virtual int32 InitializeParameters( const TArray<FString>& Tokens, TArray<FString>& MapPathNames );
 
 	virtual void InitializePackageNames(const TArray<FString>& Tokens, TArray<FString>& MapPathNames, bool& bExplicitPackages) { }
+
+	/** Applies package filters to the list of packages to process */
+	UNREALED_API void FilterPackages(TArray<FString>& PackageFilenames);
 
 	UNREALED_API void ParseSourceControlOptions(const TArray<FString>& Tokens);
 
