@@ -163,6 +163,9 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 		QUICK_SCOPE_CYCLE_COUNTER(RenderLumenSceneLighting);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenSceneLighting, "LumenSceneLighting%s", LumenCardRenderer.bPropagateGlobalLightingChange ? TEXT(" PROPAGATE GLOBAL CHANGE!") : TEXT(""));
 
+		// The lighting atlases keep what their raster passes write (clears and copies of the pages being updated)
+		Lumen::FSurfaceCacheKeptWorkScope KeptWorkScope(GraphBuilder);
+
 		const ERDGPassFlags ComputePassFlags = LumenSceneLighting::UseAsyncCompute(ViewFamily) ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
 		LumenSceneData.IncrementSurfaceCacheUpdateFrameIndex();
