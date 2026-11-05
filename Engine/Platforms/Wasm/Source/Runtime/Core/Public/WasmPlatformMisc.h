@@ -16,6 +16,7 @@ struct FWasmPlatformMisc : public FGenericPlatformMisc
 	static CORE_API int32 NumberOfCores();
 	static CORE_API int32 NumberOfCoresIncludingHyperthreads();
 	static CORE_API int32 NumberOfWorkerThreadsToSpawn();
+	static CORE_API int32 NumberOfIOWorkerThreadsToSpawn();
 	static CORE_API const TCHAR* GetDefaultDeviceProfileName();
 	static CORE_API void LocalPrint(const TCHAR* Str);
 	static CORE_API void LowLevelOutputDebugString(const TCHAR* Message);
