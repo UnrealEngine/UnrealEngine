@@ -217,6 +217,28 @@ void FConsoleToolsetSpec::Define()
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 123);
 	});
 
+	It(TEXT("SetCVarValue updates an int cvar with a negative value"), [this]()
+	{
+		FCVarTestFixture<int> Fixture(0);
+		UConsoleToolset::SetCVarValue(Fixture.CVarName, TEXT("-7"));
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), -7);
+	});
+
+	It(TEXT("SetCVarValue raises a script error for hex or octal text on an int cvar"), [this]()
+	{
+		FCVarTestFixture<int> Fixture(5);
+		for (const TCHAR* Text : { TEXT("0x10"), TEXT("010") })
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&Fixture, Text]
+			{
+				UConsoleToolset::SetCVarValue(Fixture.CVarName, Text);
+			});
+			TestTrue(FString::Printf(TEXT("Script error raised for %s"), Text), Handler.GetException().Contains(TEXT("Expected int")));
+			TestEqual(FString::Printf(TEXT("Value unchanged for %s"), Text), Fixture.CVar->AsVariable()->GetInt(), 5);
+		}
+	});
+
 	It(TEXT("SetCVarValue updates a float cvar"), [this]()
 	{
 		FCVarTestFixture<float> Fixture(0.f);
