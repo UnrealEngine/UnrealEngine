@@ -5,7 +5,9 @@
 // draws with WebGPU; textures are cooked to the desktop BC formats only (WasmTargetPlatformControls.h), so an adapter
 // without texture-compression-bc cannot show them. check() runs the synchronous tests before the loader fetches anything;
 // probe() asks for the GPU adapter and reports its name, features and limits; report() gathers both for the bench and
-// ?compat=1 pages. Safari has no Memory64, so it cannot run this build.
+// ?compat=1 pages. Safari has no Memory64: it runs a build whose Memory64 was lowered at link (staging adds ue-memory64=lowered),
+// from Safari and iOS 26 (ue-min-apple-version below). Every iOS browser runs on WebKit, so iOS messages name the device or its
+// system, never another browser.
 
 window.ueCompat = (() => {
   // Tiny modules for WebAssembly.validate: shared 64-bit memory (memory flags 0x07: max, shared, i64) and one v128 function
@@ -41,14 +43,27 @@ window.ueCompat = (() => {
     else if (/Edg\//.test(ua)) { name = 'Edge'; version = match(/Edg\/(\d+)/); }
     else if (/Chrome\//.test(ua)) { name = brand('Chromium') ? 'Chromium' : 'Chrome'; version = match(/Chrome\/(\d+)/); }
     else if (/Safari\//.test(ua)) { name = 'Safari'; version = match(/Version\/(\d+)/); }
-    const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS'
+    // an iPad in desktop mode sends a Mac user agent; its touch points give it away (no Mac has a touch screen)
+    const ipadDesktop = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+    const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) || ipadDesktop ? 'iOS'
       : /Mac OS X/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'unknown';
-    const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/.test(ua)
-      || (os === 'macOS' && navigator.maxTouchPoints > 1);
+    const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/.test(ua) || ipadDesktop;
     // a phone or a tablet (a tablet's Chrome leaves "Mobile" out of its user agent)
     const device = os === 'Android' ? (/Mobile/.test(ua) || (navigator.userAgentData && navigator.userAgentData.mobile) ? 'phone' : 'tablet')
-      : os === 'iOS' ? (/iPad/.test(ua) ? 'tablet' : 'phone') : mobile ? 'tablet' : '';
-    return { name, version: Number(version) || version, os, mobile, ua, device };
+      : os === 'iOS' ? (/iPad/.test(ua) || ipadDesktop ? 'tablet' : 'phone') : mobile ? 'tablet' : '';
+    // The system's WebKit version on an Apple device (Safari on a Mac, every iOS browser), as a number (26.1): Safari's
+    // Version/NN.N, which matches the system's version from 26 on (the user agent's "OS 18_6" is frozen there); an older system
+    // still names its own in the OS string. 0 when unknown (an iOS browser other than Safari on the frozen OS string)
+    // webkit is the major version (26); webkitVersion is [major, minor] for the minimum's test (appleAtLeast)
+    let webkitVersion = null;
+    if (os === 'iOS' || name === 'Safari') {
+      const v = ua.match(/Version\/(\d+)(?:\.(\d+))?/);
+      const o = ua.match(/OS (\d+)_(\d+)/);
+      if (v) webkitVersion = [Number(v[1]), Number(v[2] || 0)];
+      else if (o && Number(o[1]) < 18) webkitVersion = [Number(o[1]), Number(o[2])];
+    }
+    const webkit = webkitVersion ? webkitVersion[0] : 0;
+    return { name, version: Number(version) || version, os, mobile, ua, device, webkit, webkitVersion };
   }
 
   // The GPU's family on a phone or tablet (the report and the messages), from the adapter's vendor and architecture as Chrome
@@ -103,6 +118,32 @@ window.ueCompat = (() => {
   let chosenSet = null;
   let resolveSet = null;
   const setChosen = new Promise((resolve) => { resolveSet = resolve; });
+  // The lowest Safari and iOS version the page lets in, for a build that can run there (ue-memory64=lowered):
+  // <meta name="ue-min-apple-version">, 26 by default (Safari's WebGPU starts there), 0 for no version test. An older system
+  // hears that an update fixes it, before the tests an update would pass
+  // The minimum as [major, minor] ("26" or "26.1"); null for none (0, empty or not a version). Versions compare by major, then minor
+  const minAppleMatch = /^\s*(\d+)(?:\.(\d+))?\s*$/.exec(setting('ue-min-apple-version', '26'));
+  const minApple = minAppleMatch && (Number(minAppleMatch[1]) > 0 || Number(minAppleMatch[2] || 0) > 0) ? [Number(minAppleMatch[1]), Number(minAppleMatch[2] || 0)] : null;
+  const minAppleVersion = minApple ? minApple[0] + (minApple[1] ? '.' + minApple[1] : '') : '';
+  const appleAtLeast = (v, min) => v[0] > min[0] || (v[0] === min[0] && v[1] >= min[1]);
+  function appleUpdate(b, v) {   // v: the system version the gate trusts (null: unknown)
+    const ios = b.os === 'iOS';
+    const what = ios ? (b.device === 'tablet' ? 'iPadOS' : 'iOS') : 'Safari';
+    const where = ios ? 'Settings > General > Software Update' : 'System Settings > General > Software Update';
+    const has = v ? v[0] + (minApple && minApple[1] ? '.' + v[1] : '') : '';
+    // an iOS browser that names no version and has no WebGPU: either a system older than 26 or WebGPU turned off, so the line
+    // names both
+    const flag = ios && !v && !navigator.gpu
+      ? ` If it already has ${what} 26 or later, check that WebGPU is on in Settings > Apps > Safari > Advanced > Feature Flags.` : '';
+    return `The game needs ${what} ${minAppleVersion} or later` + (has ? ` (this ${ios ? (b.device === 'tablet' ? 'iPad' : 'iPhone') : 'Mac'} has ${has})` : '')
+      + `. Update it in ${where}.` + flag;
+  }
+  // Apple GPUs offer texture-compression-bc in WebGPU from the A17 Pro and the M1
+  const appleBcDevices = 'iPhones from the iPhone 15 Pro on, and iPads with an M-series or A17 Pro chip, have it.';
+  // Linux only when the user agent says so and, where Chromium gives one, its platform hint agrees: the flags advice below must
+  // not reach a GPU failure on Windows or a Mac whose user agent or hint names that system
+  const onLinux = () => browser().os === 'Linux'
+    && !(navigator.userAgentData && navigator.userAgentData.platform && navigator.userAgentData.platform !== 'Linux');
   const linuxAdvice = 'Chrome on Linux keeps WebGPU off. To play here, open chrome://flags, set "Vulkan" (#enable-vulkan) to '
     + 'Enabled and "Choose ANGLE graphics backend" (#use-angle) to Vulkan, restart the browser and reload this page (on a Steam Deck, '
     + 'in Desktop Mode). On Linux and the Steam Deck the native Windows build runs better, through Proton (the Steam compatibility '
@@ -113,29 +154,51 @@ window.ueCompat = (() => {
     const b = browser();
     const isolated = !!window.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
     const lowered = setting('ue-memory64', '') === 'lowered';
-    const browserHint = b.name === 'Safari' || b.os === 'iOS'
-      ? 'Safari cannot run this build yet: it has no 64-bit WebAssembly memory (Memory64). Try it in Chrome on a desktop.'
-      : b.name === 'Firefox'
-        ? 'Try it in Chrome.'
-        : (b.name === 'Chrome' ? 'Update Chrome to the current version.' : 'Try it in Chrome.');
+    // Safari on a Mac and every iOS browser (a WebKit browser on Linux that calls itself Safari is not an Apple system)
+    const apple = (b.name === 'Safari' && b.os === 'macOS') || b.os === 'iOS';
+    // an Apple system older than the page's minimum (only where this build can run on Apple devices at all). An iOS browser
+    // other than Safari (Chrome's CriOS, ...) names no version on the frozen "OS 18_6" string; every iOS browser is WebKit and
+    // WebGPU arrives with iOS 26, so there no WebGPU means a system older than 26 (the update line), and WebGPU means 26 or later:
+    // that meets the default minimum (26) only. A higher minimum (26.1, 27) cannot be shown on such a browser, so it gets the
+    // update line too (the gate errs on the side of the minimum the project set)
+    // Some iOS browsers send a stale Safari version (Chrome for iOS in desktop-site mode, other third-party browsers): a version
+    // below 26 on iOS together with WebGPU (which arrives with 26 there) is not the system's, and on an iPad in desktop mode a
+    // version below 26 cannot be told from the system's at all; either counts as unknown (decided by WebGPU, below)
+    const staleIos = b.os === 'iOS' && b.webkitVersion && b.webkitVersion[0] < 26 && (/Macintosh/.test(b.ua) || !!navigator.gpu);
+    const version = staleIos ? null : b.webkitVersion;
+    const appleUnknownOld = b.os === 'iOS' && !version && (!navigator.gpu || (!!minApple && !appleAtLeast([26, 0], minApple)));
+    const appleOld = apple && lowered && !!minApple && (version ? !appleAtLeast(version, minApple) : appleUnknownOld);
+    // (on iOS another browser never helps: every browser there runs on WebKit)
+    const browserHint = appleOld ? appleUpdate(b, version)
+      : b.os === 'iOS'
+        ? (lowered ? '' : 'This build cannot run on iPhone and iPad: it needs 64-bit WebAssembly memory (Memory64). Try it on a computer.')
+        : b.name === 'Safari'
+          ? (lowered ? 'Try it in Chrome.' : 'Safari cannot run this build yet: it has no 64-bit WebAssembly memory (Memory64). Try it in Chrome on a desktop.')
+          : b.name === 'Firefox'
+            ? 'Try it in Chrome.'
+            : (b.name === 'Chrome' ? 'Update Chrome to the current version.' : 'Try it in Chrome.');
+    const line = (text) => (browserHint ? text + ' ' + browserHint : text);
     return [
       { id: 'secure_context', pass: !!window.isSecureContext,
         message: 'Open the game over https or from localhost: browsers turn off WebGPU and shared memory on plain http pages.' },
-      { id: 'webassembly', pass: typeof WebAssembly === 'object', message: 'This browser has no WebAssembly. ' + browserHint },
-      { id: 'memory64', pass: lowered || validates(memory64), message: 'This browser has no 64-bit WebAssembly memory (Memory64). ' + browserHint },
-      { id: 'threads', pass: validates(lowered ? memory32Threads : memory64Threads), message: 'This browser cannot share WebAssembly memory between threads. ' + browserHint },
-      { id: 'simd', pass: validates(simd), message: 'This browser has no WebAssembly SIMD. ' + browserHint },
+      { id: 'webassembly', pass: typeof WebAssembly === 'object', message: line('This browser has no WebAssembly.') },
+      { id: 'apple_version', pass: !appleOld, message: appleUpdate(b, version) },
+      { id: 'memory64', pass: lowered || validates(memory64), message: line('This browser has no 64-bit WebAssembly memory (Memory64).') },
+      { id: 'threads', pass: validates(lowered ? memory32Threads : memory64Threads), message: line('This browser cannot share WebAssembly memory between threads.') },
+      { id: 'simd', pass: validates(simd), message: line('This browser has no WebAssembly SIMD.') },
       { id: 'cross_origin_isolated', pass: isolated,
         message: 'The page is not cross-origin isolated, so the game cannot start its threads. The server must send the '
           + 'Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp headers (see _headers).' },
       { id: 'webgpu', pass: !!navigator.gpu,
         message: b.os === 'Android'
           ? (b.name === 'Firefox' ? 'Firefox for Android has no WebGPU, which the game draws with. Try it in Chrome.' : noAdapterAndroid(b))
+          : b.os === 'iOS' && lowered && !appleOld
+          ? 'This browser has no WebGPU. Safari has it from iOS 26: check that WebGPU is on in Settings > Apps > Safari > Advanced > Feature Flags.'
           : b.name === 'Firefox'
           ? 'WebGPU is off in this Firefox. Firefox has it on Windows from version 141; elsewhere, try it in Chrome.'
-          : b.os === 'Linux'
+          : onLinux()
             ? 'WebGPU is off in this browser. ' + linuxAdvice
-            : 'This browser has no WebGPU. ' + browserHint },
+            : line('This browser has no WebGPU.') },
       { id: 'mobile', pass: !(policy.mobile === 'block' && b.mobile),
         message: 'This game needs a desktop or laptop computer: phones and tablets are not supported.' },
     ];
@@ -188,8 +251,10 @@ window.ueCompat = (() => {
         // Stock Chrome on Linux gives no adapter, NVIDIA included: Vulkan alone, ANGLE on
         // Vulkan alone and --enable-unsafe-webgpu with Vulkan all fail; Vulkan with ANGLE on Vulkan plays S2. Project runs pass
         // those switches, so only a stock browser shows this. Tested as switches on NVIDIA, not through the flags page or on AMD
-        if (browser().os === 'Linux' && /Chrome|Chromium|Edge/.test(browser().name)) {
-          return { message: linuxAdvice, adapter: null };
+        // (a GPU that fails with the flags already on gets the line for that too). kind: the card's headline says browser, as the
+        // fix is the browser's settings (wasm-play.js fail)
+        if (onLinux() && /Chrome|Chromium|Edge/.test(browser().name)) {
+          return { message: linuxAdvice + ' If both are already on, the GPU or its driver may be blocked by the browser (see chrome://gpu).', adapter: null, kind: 'browser' };
         }
         if (browser().os === 'Android') return { message: noAdapterAndroid(browser()), adapter: null };
         return { message: `WebGPU has no GPU to use here: the GPU or its driver may be blocked by the browser (see ${page}).`, adapter: null };
@@ -230,6 +295,7 @@ window.ueCompat = (() => {
         message = handheld && missingFormats.includes('texture-compression-bc')
           ? `This ${what}'s GPU has no BC texture compression in WebGPU, which this build's textures use`
             + (adapter.features.has('texture-compression-astc') ? '; it has ASTC, which a build cooked with ASTC textures can use.' : '.')
+            + (browser().os === 'iOS' ? ' ' + appleBcDevices : '')
           : missingFormats.includes('texture-compression-bc')
           ? 'This GPU has no BC texture compression in WebGPU, which the game\'s textures use. Use a desktop or laptop '
             + 'with an NVIDIA, AMD, Intel or Apple silicon GPU.'
@@ -546,7 +612,8 @@ window.ueCompat = (() => {
   function advice() {
     const b = browser();
     const name = b.name;
-    if (policy.browserAdvice === 'none') return null;
+    // (no other browser on iOS, where every browser runs on WebKit: not even a project's own advice)
+    if (b.os === 'iOS' || policy.browserAdvice === 'none') return null;
     const game = document.title && !document.title.includes('%') ? document.title : 'This game';
     // Chrome on a Mac (and Edge, the same engine) gets 10 storage buffers per stage, short of the desktop tier's 16, so the
     // RHI runs the mobile tier there for now. Safari is named only when it can run this build (a lowered Memory64 link)
@@ -589,7 +656,7 @@ window.ueCompat = (() => {
     };
   }
 
-  return { check, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, advice, policy, textureSet, hasTextureSets };
+  return { check, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, advice, policy, minAppleVersion, textureSet, hasTextureSets };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets
