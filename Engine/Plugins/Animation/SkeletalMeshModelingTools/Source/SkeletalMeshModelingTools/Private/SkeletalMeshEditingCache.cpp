@@ -774,11 +774,16 @@ FName USkeletalMeshEditingCache::RenameMorphTarget(FName InOldName, FName InNewN
 {
 	FName MorphTarget = EditingMeshComponent->RenameMorphTarget(InOldName, InNewName);
 
+	if (MorphTarget.IsNone() || MorphTarget == InOldName)
+	{
+		return MorphTarget;
+	}
+
 	if (float* OverrideWeight = MorphTargetOverrides.Find(InOldName))
 	{
 		float SavedWeight = *OverrideWeight;
 		ClearMorphTargetOverride(InOldName);
-		OverrideMorphTargetWeight(InNewName, SavedWeight);
+		OverrideMorphTargetWeight(MorphTarget, SavedWeight);
 	}
 
 	return MorphTarget;
