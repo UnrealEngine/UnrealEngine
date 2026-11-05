@@ -69,6 +69,18 @@ In Development builds you can also pass `-WebGPUSM5` or `-WebGPUNoSM5` in `?args
 
 ### Install emscripten
 
+**With AutoSDK (the default).** If `UE_SDKS_ROOT` is set:
+
+1. Sync `Host<OS>/Wasm/6.0.10` under `UE_SDKS_ROOT` (`HostWin64`, `HostMac` or `HostLinux`). The emsdk is in its
+   `Emscripten` subfolder, next to the setup script (`setup.bat`, or `setup.sh` on Mac and Linux).
+2. Leave `WASM_EMSDK_ROOT` and `EMSDK` unset. If either is set, the setup script never runs.
+3. **Restart the editor**. The editor reads environment variables only at start-up.
+
+On the next build, UnrealBuildTool runs the setup script, which builds emscripten's system libraries (the sysroot) and
+tells UnrealBuildTool where the emsdk is. Later builds reuse the result.
+
+**Without AutoSDK.** Install emsdk by hand:
+
 1. Clone emsdk (`https://github.com/emscripten-core/emsdk`) to a folder of your choice.
 2. In that folder, run:
 
@@ -77,17 +89,19 @@ In Development builds you can also pass `-WebGPUSM5` or `-WebGPUNoSM5` in `?args
    emsdk activate 6.0.10
    ```
 
-3. Point the engine at it (see below), then **restart the editor**. The editor reads environment variables only at start-up.
+3. Set `WASM_EMSDK_ROOT` to that folder, then **restart the editor**.
 
 ### How the engine finds emscripten
 
 UnrealBuildTool and the editor check these in order. **The first one that is set wins**, even if it points at the wrong
 folder.
 
-1. `WASM_EMSDK_ROOT`: the emsdk folder. This is the recommended way.
+1. `WASM_EMSDK_ROOT`: the emsdk folder. Use it for an emsdk you installed by hand.
 2. `EMSDK`: the variable emsdk's own scripts set.
-3. AutoSDK: `%UE_SDKS_ROOT%\HostWin64\Wasm\6.0.10` (`HostMac` or `HostLinux` on those hosts). This folder is used only if
-   it contains a `.emscripten` file.
+3. AutoSDK: `%UE_SDKS_ROOT%\HostWin64\Wasm\6.0.10` (`HostMac` or `HostLinux` on those hosts). The emsdk is this folder
+   or its `Emscripten` subfolder, whichever contains a `.emscripten` file.
+
+Setting `WASM_EMSDK_ROOT` or `EMSDK` also turns off the AutoSDK setup script, so the sysroot is not built for you.
 
 The SDK counts as valid only if `<emsdk>\upstream\emscripten\emscripten-version.txt` reads `6.0.10` and the `em++`
 launcher is in `<emsdk>\upstream\emscripten`.
@@ -99,17 +113,18 @@ Engine\Build\BatchFiles\RunUAT.bat Turnkey -command=VerifySdk -platform=Wasm
 ```
 
 You can also open **Platforms > Wasm** in the editor, which shows the SDK status. If the SDK is missing, a build fails
-with `Wasm needs emscripten 6.0.10 (emsdk). ... Looked at: <folder>`. That folder tells you which variable was used.
+SDK validation. The detail, `Wasm needs emscripten 6.0.10 (emsdk). ... Looked at: <folder>`, is logged only at Debug
+level: run UnrealBuildTool with `-Verbose` to see it. That folder tells you which variable was used.
 
 ### Pitfall: a stale `EMSDK`
 
 Activating another emsdk (for another project, or an older version) leaves `EMSDK` pointing at it. If `WASM_EMSDK_ROOT` is
-not set, the engine uses that stale folder. It also stops looking there, so your AutoSDK copy is never reached, and the
-version check fails. The editor's Platforms menu checks only that the folder exists, so it can look fine while the
-build fails.
+not set, the engine uses that stale folder. It also stops looking there and skips the AutoSDK setup script, so your
+AutoSDK copy is never reached, and the version check fails. The editor's Platforms menu checks only that the folder
+exists, so it can look fine while the build fails.
 
-**Fix:** set `WASM_EMSDK_ROOT` to the 6.0.10 emsdk, which takes precedence over `EMSDK`, or clear `EMSDK`. Then restart
-the editor and any open command prompts.
+**Fix:** with AutoSDK, clear `EMSDK` and `WASM_EMSDK_ROOT`. With an emsdk installed by hand, set `WASM_EMSDK_ROOT` to the
+6.0.10 emsdk, which takes precedence over `EMSDK`, or clear `EMSDK`. Then restart the editor and any open command prompts.
 
 ## 3. Build, cook and package
 
@@ -130,9 +145,9 @@ After changing this setting, cook again so the desktop tier's shaders are built.
 ### From the editor
 
 - **Package:** **Platforms > Wasm > Package Project**, then pick an output folder.
-- **Build and run in one step:** in the **Launch** drop-down (Launch On), pick **Local Browser** (your default browser),
-  or **Chrome**, **Edge** or **Firefox** where installed. The editor builds, cooks, stages, starts a local web server on
-  `http://127.0.0.1:8900` and opens the page. A named browser runs with its own profile under
+- **Build and run in one step:** under **Platforms > Wasm** (or **Quick Launch**), pick **Local Browser** (your default
+  browser), or **Chrome**, **Edge** or **Firefox** where installed. The editor builds, cooks, stages, starts a local web
+  server on `http://127.0.0.1:8900` and opens the page. A named browser runs with its own profile under
   `<Project>/Saved/Wasm/BrowserProfile/<name>`, so test data stays out of your everyday profile. The run ends about 10
   seconds after you close the game's tab.
 - **Project Launcher:** a profile for the Wasm platform with the **Local Browser** device does the same as Launch On.
@@ -149,7 +164,8 @@ Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<Path>\<Project>.uproje
 
 - Use `-clientconfig=Shipping` for anything public. Development builds are blocked by the deploy tools on purpose,
   because they contain source paths.
-- A C++ project builds `<Project> Wasm <Config>` with UnrealBuildTool first. Blueprint-only projects use the engine's
+- A C++ project builds `<Project> Wasm <Config>` with UnrealBuildTool first. So does a Blueprint-only project that changes
+  which plugins are enabled (Third Person does, with `GameplayStateTree`). Other Blueprint-only projects use the engine's
   `UnrealGame`. Expect a link to take a few minutes and a lot of memory.
 - Add `-run` to serve the result and open it in a browser. Related switches: `-WasmPort=<n>` (default 8900),
   `-WasmBrowser=Chrome|Edge|Firefox|LocalBrowser`, `-WasmNoBrowser`, `-WasmServeSeconds=<n>`, `-WasmKeepServing` and
@@ -435,7 +451,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 
 | Problem | Fix |
 |---|---|
-| Build fails with `Wasm needs emscripten 6.0.10` | Install 6.0.10 and set `WASM_EMSDK_ROOT`. Check the `Looked at:` folder for a stale `EMSDK` (section 2). Restart the editor. |
+| Build fails SDK validation for Wasm | With AutoSDK, sync `Host<OS>/Wasm/6.0.10` and leave `WASM_EMSDK_ROOT` and `EMSDK` unset. Otherwise install 6.0.10 and set `WASM_EMSDK_ROOT`. Check the `Looked at:` folder (UnrealBuildTool `-Verbose`) for a stale `EMSDK` (section 2). Restart the editor. |
 | Blank page or `SharedArrayBuffer is not defined` | You opened the file from disk, or the server lacks COOP/COEP. Use `serve.py`, the `Play_` launcher, or Launch On. |
 | `crossOriginIsolated` is `false` on your host | Add the headers from section 6, or turn on `bInjectIsolationHeaders`. |
 | "This browser has no WebGPU" on Linux Chrome | Start Chrome with `--enable-features=Vulkan --use-angle=vulkan`. |
