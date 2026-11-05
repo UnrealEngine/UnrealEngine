@@ -10,7 +10,7 @@
 
 #if WITH_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FTestCaptureManagerPipelineNodes, TEXT("TestCaptureManagerPipelineNodes"), EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FTestCaptureManagerPipelineNodes, TEXT("CaptureManager.PipelineNodes"), EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask)
 
 FTakeMetadataParser TakeMetadataParser; 
 

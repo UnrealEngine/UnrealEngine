@@ -23,7 +23,7 @@ FTakeMetadataParser& GetTakeMetadataParser()
 	return TakeMetadataParser;
 }
 
-BEGIN_DEFINE_SPEC(TestTakeMetadataSchemaSpec, TEXT("TestTakeMetadataSchema"), EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(TestTakeMetadataSchemaSpec, TEXT("CaptureManager.TakeMetadata"), EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask)
 
 struct TestSpecification
 {

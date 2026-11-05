@@ -12,7 +12,7 @@
 namespace UE::CaptureManager
 {
 
-BEGIN_DEFINE_SPEC(FCaptureEventSourceTest, "System.Engine.Animation.LiveLink.CaptureUtils.CaptureSourceEvent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::MediumPriority)
+BEGIN_DEFINE_SPEC(FCaptureEventSourceTest, "CaptureManager.CaptureUtils.CaptureSourceEvent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::MediumPriority)
 
 struct FTestCaptureEvent : public FCaptureEvent
 {

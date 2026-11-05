@@ -10,7 +10,7 @@
 
 #if WITH_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FTestCaptureManagerPipeline, TEXT("TestCaptureManagerPipeline"), EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FTestCaptureManagerPipeline, TEXT("CaptureManager.Pipeline"), EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask)
 
 
 END_DEFINE_SPEC(FTestCaptureManagerPipeline)
