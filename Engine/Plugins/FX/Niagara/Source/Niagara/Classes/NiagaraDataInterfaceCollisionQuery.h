@@ -69,7 +69,7 @@ public:
 	
 	virtual bool HasPreSimulateTick() const override{ return true; }
 	virtual bool HasPostSimulateTick() const override { return true; }
-	virtual bool PostSimulateCanOverlapFrames() const { return false; }
+	virtual bool PostSimulateCanOverlapFrames() const override { return false; }
 
 protected:
 #if WITH_EDITORONLY_DATA

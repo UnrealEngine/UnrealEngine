@@ -2576,7 +2576,7 @@ public:
 	}
 
 	/** Returns the current macro uv override. */
-	virtual const FMacroUVOverride& GetMacroUVOverride() const { return MacroUVOverride; }
+	virtual const FMacroUVOverride& GetMacroUVOverride() const override { return MacroUVOverride; }
 
 };
 

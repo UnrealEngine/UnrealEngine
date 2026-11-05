@@ -48,7 +48,7 @@ void UMovieSceneBoundSceneComponentInstantiator::OnRun(FSystemTaskPrerequisites&
 			FBuiltInComponentTypes* Components = FBuiltInComponentTypes::Get();
 			InOutEntityComponentTypes->SetAll({ Components->GenericObjectBinding, Components->BoundObjectResolver });
 		}
-		virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const
+		virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const override
 		{
 			FBuiltInComponentTypes* Components = FBuiltInComponentTypes::Get();
 

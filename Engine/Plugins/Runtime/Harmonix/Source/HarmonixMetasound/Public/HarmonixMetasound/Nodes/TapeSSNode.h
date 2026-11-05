@@ -25,7 +25,7 @@ struct FHarmonixTapeSSNodeConfiguration : public FMetaSoundFrontendNodeConfigura
 	float MaxRampSeconds = 5.0f;
 
 	/* Get the current interface for the class based upon the node extension */
-	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const;
+	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const override;
 
 	TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
 };

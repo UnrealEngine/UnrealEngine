@@ -123,7 +123,7 @@ public:
 		AverageVelocity = WaterVel;
 	}
 
-	virtual void InitializeForSubmersion() 
+	virtual void InitializeForSubmersion() override 
 	{
 		WaterVel = WaterSpline.Velocity.IsSet()
 			? WaterSpline.Velocity->Eval(ClosestSplineKey) * ClosestPointDerivative.GetSafeNormal()

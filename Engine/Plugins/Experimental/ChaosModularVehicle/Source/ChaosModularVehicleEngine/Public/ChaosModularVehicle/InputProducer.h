@@ -46,10 +46,10 @@ public:
 	UE_API virtual void ProduceInput(int32 PhysicsStep, int32 NumSteps, const FInputNameMap& InNameMap, FModuleInputContainer& InOutContainer) override;
 
 	/** Special case override for providing test input straight onto the physics thread */
-	virtual TArray<FModuleInputContainer>* GetTestInputBuffer() { return &PlaybackBuffer; }
+	virtual TArray<FModuleInputContainer>* GetTestInputBuffer() override { return &PlaybackBuffer; }
 
 	/** Special case override for providing test input straight onto the physics thread */
-	virtual bool IsLoopingTestInputBuffer() { return true; }
+	virtual bool IsLoopingTestInputBuffer() override { return true; }
 
 	TArray<FModuleInputContainer> PlaybackBuffer;
 	int32 BufferLength = 150;

@@ -303,7 +303,7 @@ public:
 
 	UE_API virtual bool CanBeOccluded() const override;
 	UE_API virtual bool IsUsingDistanceCullFade() const override;
-	UE_API virtual uint32 GetMemoryFootprint(void) const;
+	UE_API virtual uint32 GetMemoryFootprint(void) const override;
 	UE_API uint32 GetAllocatedSize(void) const;
 	// End FPrimitiveSceneProxy interface.
 

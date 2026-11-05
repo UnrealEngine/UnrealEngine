@@ -57,7 +57,7 @@ public:
 	//
 	// Evaluate
 	//
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const { ensure(false); };
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override { ensure(false); };
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (DataflowInput))

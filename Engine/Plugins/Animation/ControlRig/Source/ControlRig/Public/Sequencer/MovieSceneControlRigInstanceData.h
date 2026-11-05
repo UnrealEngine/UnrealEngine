@@ -38,5 +38,5 @@ private:
 	/**
 	 * Implemented in derived types to retrieve the type of this struct
 	 */
-	virtual UScriptStruct& GetScriptStructImpl() const { return *StaticStruct(); }
+	virtual UScriptStruct& GetScriptStructImpl() const override { return *StaticStruct(); }
 };

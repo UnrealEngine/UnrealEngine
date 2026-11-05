@@ -659,7 +659,7 @@ struct FRigUnit_CollectionLoop : public FRigUnit_CollectionBaseMutable
 		return Blocks;
 	}
 #endif
-	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const { return InBlockName == ExecutePinName; }
+	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const override { return InBlockName == ExecutePinName; }
 	virtual int32 GetNumSlices() const override { return Count; }
 
 	RIGVM_METHOD()

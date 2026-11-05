@@ -126,7 +126,7 @@ public:
 	UE_API virtual bool IsSelectedInEditor() const;
 
 	/** Get wether the control is selectable/unselectable */
-	UE_API virtual bool IsSelectable() const;
+	UE_API virtual bool IsSelectable() const override;
 
 	UFUNCTION(BlueprintSetter)
 	/** Set the control to be selected/unselected */

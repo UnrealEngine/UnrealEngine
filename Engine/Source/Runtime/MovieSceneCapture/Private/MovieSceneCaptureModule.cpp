@@ -207,7 +207,7 @@ private:
 		return Capture;
 	}
 
-	virtual IMovieSceneCaptureInterface* RetrieveMovieSceneInterface(FMovieSceneCaptureHandle Handle)
+	virtual IMovieSceneCaptureInterface* RetrieveMovieSceneInterface(FMovieSceneCaptureHandle Handle) override
 	{
 		for (auto* Existing : FActiveMovieSceneCaptures::Get().GetActiveCaptures())
 		{
@@ -219,7 +219,7 @@ private:
 		return nullptr;
 	}
 
-	IMovieSceneCaptureInterface* GetFirstActiveMovieSceneCapture()
+	IMovieSceneCaptureInterface* GetFirstActiveMovieSceneCapture() override
 	{
 		if (const TArray<UMovieSceneCapture*>& ActiveCaptures = FActiveMovieSceneCaptures::Get().GetActiveCaptures(); ActiveCaptures.Num() > 0)
 		{
@@ -229,7 +229,7 @@ private:
 		return nullptr;
 	}
 
-	virtual void DestroyMovieSceneCapture(FMovieSceneCaptureHandle Handle)
+	virtual void DestroyMovieSceneCapture(FMovieSceneCaptureHandle Handle) override
 	{
 		for (auto* Existing : FActiveMovieSceneCaptures::Get().GetActiveCaptures())
 		{
@@ -241,7 +241,7 @@ private:
 		}
 	}
 
-	virtual void DestroyAllActiveCaptures()
+	virtual void DestroyAllActiveCaptures() override
 	{
 		FCoreDelegates::OnPreExit.RemoveAll(this);
 		PreExit();

@@ -69,7 +69,7 @@ public:
 
 	virtual bool IsGamepadAttached() const override { return bIsGamepadAttached; }
 	virtual void Tick( float DeltaTime ) override {};
-	virtual bool Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar ) { return false; }
+	virtual bool Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar ) override { return false; }
 
 	// XInputGetState() is a stateless poll with no game-thread restrictions per Microsoft docs.
 	virtual EInputDeviceThreadAffinity GetThreadAffinity() const override { return EInputDeviceThreadAffinity::InputThreadSafe; }

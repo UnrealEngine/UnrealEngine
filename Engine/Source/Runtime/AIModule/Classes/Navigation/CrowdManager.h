@@ -168,11 +168,11 @@ struct FCrowdTickHelper : FTickableGameObject
 	TWeakObjectPtr<UCrowdManager> Owner;
 
 	FCrowdTickHelper() : Owner(NULL) {}
-	virtual void Tick(float DeltaTime);
-	virtual bool IsTickable() const { return Owner.IsValid(); }
-	virtual bool IsTickableInEditor() const { return true; }
-	virtual bool IsTickableWhenPaused() const { return true; }
-	virtual TStatId GetStatId() const;
+	virtual void Tick(float DeltaTime) override;
+	virtual bool IsTickable() const override { return Owner.IsValid(); }
+	virtual bool IsTickableInEditor() const override { return true; }
+	virtual bool IsTickableWhenPaused() const override { return true; }
+	virtual TStatId GetStatId() const override;
 };
 
 UCLASS(config = Engine, defaultconfig, MinimalAPI)

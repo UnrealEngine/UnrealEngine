@@ -428,7 +428,7 @@ public:
 	UPROPERTY(Transient)
 	FNiagaraVariableAttributeBinding PrevPivotOffsetBinding;
 
-	virtual bool NeedsMIDsForMaterials() const { return MaterialParameters.HasAnyBindings(); }
+	virtual bool NeedsMIDsForMaterials() const override { return MaterialParameters.HasAnyBindings(); }
 
 #if WITH_EDITORONLY_DATA
 	/** Select how you want to generate cut outs for Niagara */

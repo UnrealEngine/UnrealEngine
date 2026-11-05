@@ -207,7 +207,7 @@ class FPCGGenerateLandscapeTexturesElement : public IPCGElement
 public:
 	virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
 	/** FLandscapeGrassWeightExporter expects to exist in scope only on the game thread. */
-	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const { return true; }
+	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 
 protected:
 	virtual FPCGContext* CreateContext() override;

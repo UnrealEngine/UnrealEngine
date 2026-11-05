@@ -26,7 +26,7 @@ public:
 	void SetShouldReplicateSourceObject(bool bShouldReplicateSourceObject) { bReplicateSourceObject = bShouldReplicateSourceObject; }
 	bool ShouldReplicateSourceObject() const { return bReplicateSourceObject; }
 
-	const FHitResult* GetHitResult() const;
+	const FHitResult* GetHitResult() const override;
 	void SetHitResult(TSharedRef<FHitResult> HitResult);
 
 

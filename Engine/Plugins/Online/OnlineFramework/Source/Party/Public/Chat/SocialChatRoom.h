@@ -16,7 +16,7 @@ class USocialChatRoom : public USocialChatChannel
 	GENERATED_BODY()
 
 public:
-	UE_API virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType);
+	UE_API virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType) override;
 
 	/*virtual bool HasJoinedChatRoom() const override;
 

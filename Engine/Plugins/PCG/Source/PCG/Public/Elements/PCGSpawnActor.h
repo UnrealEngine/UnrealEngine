@@ -160,7 +160,7 @@ protected:
 public:
 	//~Begin UPCGBaseSubgraphSettings interface
 	// When using spawn by attribute, the potential execution of subgraphs will be done in a dynamic manner
-	virtual bool IsDynamicGraph() const { return bSpawnByAttribute; }
+	virtual bool IsDynamicGraph() const override { return bSpawnByAttribute; }
 	virtual UPCGGraphInterface* GetSubgraphInterface() const override;
 
 	static UPCGGraphInterface* GetGraphInterfaceFromActorSubclass(TSubclassOf<AActor> InTemplateActorClass);

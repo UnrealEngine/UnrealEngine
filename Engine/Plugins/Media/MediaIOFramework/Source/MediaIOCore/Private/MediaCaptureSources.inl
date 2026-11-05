@@ -490,7 +490,7 @@ namespace UE::MediaCapture::Private
 			return false;
 		}
 
-		virtual FTextureRHIRef GetSourceTextureForInput_RenderThread()
+		virtual FTextureRHIRef GetSourceTextureForInput_RenderThread() override
 		{
 			constexpr bool bEvenIfPendingKill = false;
 			constexpr bool bThreadSafeTest = true;

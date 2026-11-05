@@ -43,7 +43,7 @@ public:
 	TConstArrayView<URuntimeVirtualTexture*> GetRuntimeVirtualTextures() const;
 	bool IsFirstPersonRelevant() const;
 
-	FPrimitiveComponentId GetPrimitiveSceneId() const;
+	FPrimitiveComponentId GetPrimitiveSceneId() const override;
 	virtual UObject const* AdditionalStatObject() const
 	{
 		return nullptr;

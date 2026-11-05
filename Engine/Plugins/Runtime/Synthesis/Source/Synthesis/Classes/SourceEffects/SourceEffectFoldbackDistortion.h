@@ -36,7 +36,7 @@ public:
 	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData);
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 protected:
 	Audio::FFoldbackDistortion FoldbackDistortion;

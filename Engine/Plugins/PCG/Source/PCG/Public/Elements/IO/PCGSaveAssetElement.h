@@ -20,8 +20,8 @@ class UPCGDataCollectionExporter : public UPCGAssetExporter
 
 protected:
 	//~Begin UPCGAssetExporter interface
-	PCG_API virtual bool ExportAsset(const FString& PackageName, UPCGDataAsset* Asset);
-	PCG_API virtual UPackage* UpdateAsset(const FAssetData& PCGAsset);
+	PCG_API virtual bool ExportAsset(const FString& PackageName, UPCGDataAsset* Asset) override;
+	PCG_API virtual UPackage* UpdateAsset(const FAssetData& PCGAsset) override;
 	//~End UPCGAssetExporter interface
 
 public:
@@ -94,5 +94,5 @@ public:
 protected:
 	PCG_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	static bool ExecuteExportInternal(FPCGContext* Context);
-	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };

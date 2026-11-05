@@ -418,7 +418,7 @@ public:
 	UE_API virtual bool ExecuteNestedAcceptCommand() override;
 
 	// IInteractiveToolCameraFocusAPI
-	virtual bool SupportsWorldSpaceFocusBox() { return bHaveSelection; }
+	virtual bool SupportsWorldSpaceFocusBox() override { return bHaveSelection; }
 	UE_API virtual FBox GetWorldSpaceFocusBox() override;
 
 	void SetInitialGridPivot(FVector3d PivotPos)

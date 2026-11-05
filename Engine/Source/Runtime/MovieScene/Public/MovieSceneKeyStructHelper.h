@@ -143,7 +143,7 @@ struct TChannelValueHelper : FMovieSceneChannelValueHelper::IChannelValueHelper
 	{}
 
 	/** Set the user facing value to the curve's current value at the specified time */
-	virtual void SetUserValueFromTime(FFrameNumber InUnifiedTime)
+	virtual void SetUserValueFromTime(FFrameNumber InUnifiedTime) override
 	{
 		if (ChannelType* Channel = ChannelHandle.Get())
 		{
@@ -153,7 +153,7 @@ struct TChannelValueHelper : FMovieSceneChannelValueHelper::IChannelValueHelper
 	}
 
 	/** Set the key's time and value to the user facing value, and the specified time */
-	virtual void SetKeyFromUserValue(FFrameNumber InUnifiedTime)
+	virtual void SetKeyFromUserValue(FFrameNumber InUnifiedTime) override
 	{
 		ChannelType* Channel = ChannelHandle.Get();
 

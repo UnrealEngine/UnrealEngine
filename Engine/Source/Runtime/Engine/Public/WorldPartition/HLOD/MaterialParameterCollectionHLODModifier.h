@@ -34,9 +34,9 @@ class UMaterialParameterCollectionHLODModifier : public UWorldPartitionHLODModif
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual bool CanModifyHLOD(TSubclassOf<UHLODBuilder> InHLODBuilderClass) const;
-	virtual void BeginHLODBuild(const FHLODBuildContext& InHLODBuildContext);
-	virtual void EndHLODBuild(TArray<UActorComponent*>& InOutComponents);
+	virtual bool CanModifyHLOD(TSubclassOf<UHLODBuilder> InHLODBuilderClass) const override;
+	virtual void BeginHLODBuild(const FHLODBuildContext& InHLODBuildContext) override;
+	virtual void EndHLODBuild(TArray<UActorComponent*>& InOutComponents) override;
 
 
 	UPROPERTY(EditAnywhere, Category=Material, DisplayName="Material Parameter Collection")

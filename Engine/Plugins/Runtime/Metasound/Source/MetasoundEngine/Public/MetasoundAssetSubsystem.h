@@ -118,7 +118,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API void SetCanNotifyAssetTagScanComplete();
 #endif // WITH_EDITOR
 
-		UE_API FMetasoundAssetBase* TryLoadAsset(const FSoftObjectPath& InObjectPath) const;
+		UE_API FMetasoundAssetBase* TryLoadAsset(const FSoftObjectPath& InObjectPath) const override;
 		UE_API void UnregisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
 
 		/* IMetaSoundAssetManager Implementation */

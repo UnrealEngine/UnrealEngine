@@ -40,7 +40,7 @@ struct FPreAnimatedNiagaraComponentToken : IMovieScenePreAnimatedToken
 		, bComponentLockDesiredAgeDeltaTimeToSeekDelta(bInComponentLockDesiredAgeDeltaTimeToSeekDelta)
 	{ }
 
-	virtual void RestoreState(UObject& InObject, const UE::MovieScene::FRestoreStateParams& Params)
+	virtual void RestoreState(UObject& InObject, const UE::MovieScene::FRestoreStateParams& Params) override
 	{
 		UNiagaraComponent* NiagaraComponent = CastChecked<UNiagaraComponent>(&InObject);		
 		if (bComponentIsActive)

@@ -98,7 +98,7 @@ protected:
 	/** SCompoundWidget interface */
 	UMG_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	UMG_API virtual FVector2D ComputeDesiredSize(float Scale) const override;
-	virtual bool Advanced_IsInvalidationRoot() const { return bEnableRetainedRendering; }
+	virtual bool Advanced_IsInvalidationRoot() const override { return bEnableRetainedRendering; }
 	virtual const FSlateInvalidationRoot* Advanced_AsInvalidationRoot() const override { return bEnableRetainedRendering ? this : nullptr; }
 	UMG_API virtual bool CustomPrepass(float LayoutScaleMultiplier) override;
 
@@ -121,7 +121,7 @@ protected:
 	UMG_API bool ShouldBeRenderingOffscreen() const;
 	UMG_API bool IsAnythingVisibleToRender() const;
 	UMG_API void OnRetainerModeChanged();
-	UMG_API void OnRootInvalidated();
+	UMG_API void OnRootInvalidated() override;
 
 private:
 	UMG_API void OnGlobalInvalidationToggled(bool bGlobalInvalidationEnabled);

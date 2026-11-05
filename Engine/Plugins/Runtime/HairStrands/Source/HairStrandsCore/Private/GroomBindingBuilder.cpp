@@ -452,7 +452,7 @@ public:
 		return bHasAttribute;
 	}
 
-	void AllocateVertexBindingData(FName In)
+	void AllocateVertexBindingData(FName In) override
 	{
 		// If the skeletal mesh has the desired attribute, populate the vertex binding data with it
 		if (HasVertexAttribute(In))
@@ -762,7 +762,7 @@ public:
 		return false;
 	}
 
-	void AllocateVertexBindingData(FName In)
+	void AllocateVertexBindingData(FName In) override
 	{
 		const uint32 NumVertices = MeshData.Positions.Num();
 		VertexBindingData.Init(1.f, NumVertices);

@@ -56,7 +56,7 @@ public:
 	}
 
 	/** Initializes the vertex buffers RHI resource. */
-	virtual void InitRHI(FRHICommandListBase& RHICmdList)
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		if( !IsValidRef(VertexBufferRHI) )
 		{
@@ -77,14 +77,14 @@ public:
 	}
 
 	/** Releases the vertex buffers RHI resource. */
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		VertexBufferRHI.SafeRelease();
 		SetBufferSize(0);
 	}
 
 	/** Returns a friendly name for this buffer. */
-	virtual FString GetFriendlyName() const { return TEXT("SlateElementVertices"); }
+	virtual FString GetFriendlyName() const override { return TEXT("SlateElementVertices"); }
 
 	/** Returns the size of the buffer in bytes. */
 	int32 GetBufferSize() const { return BufferSize; }
@@ -177,7 +177,7 @@ public:
 	~FSlateStencilClipVertexBuffer() = default;
 
 	/** Initializes the vertex buffers RHI resource. */
-	virtual void InitRHI(FRHICommandListBase& RHICmdList)
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		if (!IsValidRef(VertexBufferRHI))
 		{
@@ -191,13 +191,13 @@ public:
 	}
 
 	/** Releases the vertex buffers RHI resource. */
-	virtual void ReleaseRHI()
+	virtual void ReleaseRHI() override
 	{
 		VertexBufferRHI.SafeRelease();
 	}
 
 	/** Returns a friendly name for this buffer. */
-	virtual FString GetFriendlyName() const { return TEXT("SlateElementVertices"); }
+	virtual FString GetFriendlyName() const override { return TEXT("SlateElementVertices"); }
 };
 
 extern TGlobalResource<FSlateStencilClipVertexBuffer> GSlateStencilClipVertexBuffer;

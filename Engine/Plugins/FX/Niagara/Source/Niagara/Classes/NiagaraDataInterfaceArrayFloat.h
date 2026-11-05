@@ -84,7 +84,7 @@ public:
 	GENERATED_BODY()
 
 #if WITH_NIAGARA_DEBUGGER
-	virtual void DrawDebugHud(FNDIDrawDebugHudContext& DebugHudContext) const;
+	virtual void DrawDebugHud(FNDIDrawDebugHudContext& DebugHudContext) const override;
 #endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Array")

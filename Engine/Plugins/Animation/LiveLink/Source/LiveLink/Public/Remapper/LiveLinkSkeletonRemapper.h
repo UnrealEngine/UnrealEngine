@@ -17,7 +17,7 @@
 class FLiveLinkSkeletonRemapperWorker : public ILiveLinkSubjectRemapperWorker
 {
 public:
-	virtual void RemapStaticData(FLiveLinkStaticDataStruct& InOutStaticData)
+	virtual void RemapStaticData(FLiveLinkStaticDataStruct& InOutStaticData) override
 	{
 		if (InOutStaticData.GetStruct() && InOutStaticData.GetStruct()->IsChildOf<FLiveLinkSkeletonStaticData>())
 		{
@@ -25,7 +25,7 @@ public:
 		}
 	}
 
-	virtual void RemapFrameData(const FLiveLinkStaticDataStruct& InOutStaticData, FLiveLinkFrameDataStruct& InOutFrameData)
+	virtual void RemapFrameData(const FLiveLinkStaticDataStruct& InOutStaticData, FLiveLinkFrameDataStruct& InOutFrameData) override
 	{
 		if (InOutStaticData.GetStruct() && InOutStaticData.GetStruct()->IsChildOf<FLiveLinkSkeletonStaticData>())
 		{
@@ -97,7 +97,7 @@ public:
 	}
 #endif
 
-	virtual bool IsValidRemapper() const
+	virtual bool IsValidRemapper() const override
 	{
 		return true;
 	}

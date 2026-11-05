@@ -27,7 +27,7 @@ public:
 	//~ End UObject Interface.
 
 	//~ Begin AActor Interface
-	UE_API virtual void PostActorCreated();
+	UE_API virtual void PostActorCreated() override;
 	UE_API virtual void PostRegisterAllComponents() override;
 	UE_API virtual void BeginDestroy() override;
 	//~ End AActor Interface

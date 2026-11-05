@@ -39,7 +39,7 @@ struct FRigUnit_RunAnimNode_v2 : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API void Execute() override;
 
 	// The anim node to run
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ExportAsReference="true"))

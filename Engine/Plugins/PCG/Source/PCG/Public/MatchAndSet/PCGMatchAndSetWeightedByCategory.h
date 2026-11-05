@@ -44,8 +44,8 @@ class UPCGMatchAndSetWeightedByCategory : public UPCGMatchAndSetBase
 	GENERATED_BODY()
 
 public:
-	virtual bool UsesRandomProcess() const { return true; }
-	virtual bool ShouldMutateSeed() const { return bShouldMutateSeed; }
+	virtual bool UsesRandomProcess() const override { return true; }
+	virtual bool ShouldMutateSeed() const override { return bShouldMutateSeed; }
 	UE_API virtual void SetType(EPCGMetadataTypes InType) override;
 	/** Propagates (does not set) category (e.g. Match) type to entries. */
 	UE_API virtual void SetCategoryType(EPCGMetadataTypes InType);

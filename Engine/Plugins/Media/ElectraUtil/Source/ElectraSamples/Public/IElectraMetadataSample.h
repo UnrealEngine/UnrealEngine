@@ -21,11 +21,11 @@ public:
 	}
 
 	virtual ~IElectraBinarySample() = default;
-	virtual const void* GetData() = 0;
-	virtual FTimespan GetDuration() const = 0;
-	virtual uint32 GetSize() const = 0;
-	virtual FMediaTimeStamp GetTime() const = 0;
-	virtual FGuid GetGUID() const = 0;
+	virtual const void* GetData() override = 0;
+	virtual FTimespan GetDuration() const override = 0;
+	virtual uint32 GetSize() const override = 0;
+	virtual FMediaTimeStamp GetTime() const override = 0;
+	virtual FGuid GetGUID() const override = 0;
 
 	enum class EOrigin
 	{

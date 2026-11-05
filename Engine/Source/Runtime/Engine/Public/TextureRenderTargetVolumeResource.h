@@ -25,7 +25,7 @@ public:
 	/**
 	 * Volume texture RT resource interface
 	 */
-	virtual class FTextureRenderTargetVolumeResource* GetTextureRenderTargetVolumeResource()
+	virtual class FTextureRenderTargetVolumeResource* GetTextureRenderTargetVolumeResource() override
 	{
 		return this;
 	}

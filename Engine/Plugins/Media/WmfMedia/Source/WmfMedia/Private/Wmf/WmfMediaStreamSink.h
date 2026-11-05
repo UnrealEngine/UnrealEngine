@@ -121,46 +121,46 @@ public:
 
 	//~ IMFGetService interface
 
-	STDMETHODIMP GetService(__RPC__in REFGUID guidService, __RPC__in REFIID riid, __RPC__deref_out_opt LPVOID* ppvObject);
+	STDMETHODIMP GetService(__RPC__in REFGUID guidService, __RPC__in REFIID riid, __RPC__deref_out_opt LPVOID* ppvObject) override;
 
 public:
 
 	//~ IMFMediaEventGenerator interface
 
-	STDMETHODIMP BeginGetEvent(IMFAsyncCallback* pCallback, IUnknown* pState);
-	STDMETHODIMP EndGetEvent(IMFAsyncResult* pResult, IMFMediaEvent** ppEvent);
-	STDMETHODIMP GetEvent(DWORD dwFlags, IMFMediaEvent** ppEvent);
-	STDMETHODIMP QueueEvent(MediaEventType met, REFGUID extendedType, HRESULT hrStatus, const PROPVARIANT* pvValue);
+	STDMETHODIMP BeginGetEvent(IMFAsyncCallback* pCallback, IUnknown* pState) override;
+	STDMETHODIMP EndGetEvent(IMFAsyncResult* pResult, IMFMediaEvent** ppEvent) override;
+	STDMETHODIMP GetEvent(DWORD dwFlags, IMFMediaEvent** ppEvent) override;
+	STDMETHODIMP QueueEvent(MediaEventType met, REFGUID extendedType, HRESULT hrStatus, const PROPVARIANT* pvValue) override;
 
 public:
 
 	//~ IMFMediaTypeHandler
 
-	STDMETHODIMP GetCurrentMediaType(_Outptr_ IMFMediaType** ppMediaType);
-	STDMETHODIMP GetMajorType(__RPC__out GUID* pguidMajorType);
-	STDMETHODIMP GetMediaTypeByIndex(DWORD dwIndex, _Outptr_ IMFMediaType** ppType);
-	STDMETHODIMP GetMediaTypeCount(__RPC__out DWORD* pdwTypeCount);
-	STDMETHODIMP IsMediaTypeSupported(IMFMediaType* pMediaType, _Outptr_opt_result_maybenull_ IMFMediaType** ppMediaType);
-	STDMETHODIMP SetCurrentMediaType(IMFMediaType* pMediaType);
+	STDMETHODIMP GetCurrentMediaType(_Outptr_ IMFMediaType** ppMediaType) override;
+	STDMETHODIMP GetMajorType(__RPC__out GUID* pguidMajorType) override;
+	STDMETHODIMP GetMediaTypeByIndex(DWORD dwIndex, _Outptr_ IMFMediaType** ppType) override;
+	STDMETHODIMP GetMediaTypeCount(__RPC__out DWORD* pdwTypeCount) override;
+	STDMETHODIMP IsMediaTypeSupported(IMFMediaType* pMediaType, _Outptr_opt_result_maybenull_ IMFMediaType** ppMediaType) override;
+	STDMETHODIMP SetCurrentMediaType(IMFMediaType* pMediaType) override;
 
 public:
 
 	//~ IMFStreamSink interface
 
-	STDMETHODIMP Flush();
-	STDMETHODIMP GetIdentifier(__RPC__out DWORD* pdwIdentifier);
-	STDMETHODIMP GetMediaSink(__RPC__deref_out_opt IMFMediaSink** ppMediaSink);
-	STDMETHODIMP GetMediaTypeHandler(__RPC__deref_out_opt IMFMediaTypeHandler** ppHandler);
-	STDMETHODIMP PlaceMarker(MFSTREAMSINK_MARKER_TYPE eMarkerType, __RPC__in const PROPVARIANT* pvarMarkerValue, __RPC__in const PROPVARIANT* pvarContextValue);
-	STDMETHODIMP ProcessSample(__RPC__in_opt IMFSample* pSample);
+	STDMETHODIMP Flush() override;
+	STDMETHODIMP GetIdentifier(__RPC__out DWORD* pdwIdentifier) override;
+	STDMETHODIMP GetMediaSink(__RPC__deref_out_opt IMFMediaSink** ppMediaSink) override;
+	STDMETHODIMP GetMediaTypeHandler(__RPC__deref_out_opt IMFMediaTypeHandler** ppHandler) override;
+	STDMETHODIMP PlaceMarker(MFSTREAMSINK_MARKER_TYPE eMarkerType, __RPC__in const PROPVARIANT* pvarMarkerValue, __RPC__in const PROPVARIANT* pvarContextValue) override;
+	STDMETHODIMP ProcessSample(__RPC__in_opt IMFSample* pSample) override;
 
 public:
 
 	//~ IUnknown interface
 
-	STDMETHODIMP_(ULONG) AddRef();
-	STDMETHODIMP QueryInterface(REFIID RefID, void** Object);
-	STDMETHODIMP_(ULONG) Release();
+	STDMETHODIMP_(ULONG) AddRef() override;
+	STDMETHODIMP QueryInterface(REFIID RefID, void** Object) override;
+	STDMETHODIMP_(ULONG) Release() override;
 
 	/**
 	 * Set current clock rate

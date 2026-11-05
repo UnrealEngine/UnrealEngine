@@ -18,9 +18,9 @@ public:
 	/**
 	* FSlateShaderRsourceInterface
 	*/
-	virtual uint32 GetWidth() const;
-	virtual uint32 GetHeight() const;
-	virtual ESlateShaderResource::Type GetType() const;
+	virtual uint32 GetWidth() const override;
+	virtual uint32 GetHeight() const override;
+	virtual ESlateShaderResource::Type GetType() const override;
 	virtual ESlatePostRT GetUsedSlatePostBuffers() const override;
 	virtual bool RequiresVirtualTextureFeedback() const override;
 

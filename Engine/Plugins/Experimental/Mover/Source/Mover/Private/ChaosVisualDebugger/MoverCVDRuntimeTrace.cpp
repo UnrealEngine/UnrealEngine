@@ -102,7 +102,7 @@ public:
 		return *this;
 	}
 
-	virtual FArchive& operator<<(struct FWeakObjectPtr& Value)
+	virtual FArchive& operator<<(struct FWeakObjectPtr& Value) override
 	{
 		return *this;
 	}

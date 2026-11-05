@@ -487,7 +487,7 @@ public:
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual const FVideoDecoderAllocFrameBufferResult* GetAllocatedBuffer() const
+	virtual const FVideoDecoderAllocFrameBufferResult* GetAllocatedBuffer() const override
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return &Buffer;

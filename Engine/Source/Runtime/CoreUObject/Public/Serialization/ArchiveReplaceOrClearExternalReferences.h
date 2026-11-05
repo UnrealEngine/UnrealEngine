@@ -34,7 +34,7 @@ public:
 		}
 	}
 
-	FArchive& operator<<(UObject*& Obj)
+	FArchive& operator<<(UObject*& Obj) override
 	{
 		UObject* Resolved = Obj;
 		TSuper::operator<<(Resolved);

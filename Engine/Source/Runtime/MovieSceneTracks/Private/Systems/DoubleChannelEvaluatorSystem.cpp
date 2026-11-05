@@ -64,7 +64,7 @@ struct FInitializeConstantDoubleChannelMutation : IMovieSceneConditionalEntityMu
 		: Association(InAssociation)
 	{}
 
-	virtual void MarkAllocation(FEntityAllocation* Allocation, TBitArray<>& OutEntitiesToMutate) const
+	virtual void MarkAllocation(FEntityAllocation* Allocation, TBitArray<>& OutEntitiesToMutate) const override
 	{
 		TComponentReader<FSourceDoubleChannel> Channels = Allocation->ReadComponents(Association.ChannelType);
 
@@ -79,12 +79,12 @@ struct FInitializeConstantDoubleChannelMutation : IMovieSceneConditionalEntityMu
 		}
 	}
 
-	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const
+	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const override
 	{
 		InOutEntityComponentTypes->Remove(Association.CachedInterpolationType);
 	}
 
-	virtual void InitializeEntities(const FEntityRange& EntityRange, const FComponentMask& AllocationType) const
+	virtual void InitializeEntities(const FEntityRange& EntityRange, const FComponentMask& AllocationType) const override
 	{
 		TComponentReader<FSourceDoubleChannel> Channels = EntityRange.Allocation->ReadComponents(Association.ChannelType);
 		TComponentWriter<double>               Results = EntityRange.Allocation->WriteComponents(Association.ResultType, FEntityAllocationWriteContext::NewAllocation());

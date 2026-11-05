@@ -182,7 +182,7 @@ public:
 		return UserValue;
 	}
 
-	EOutputType GetOutputType() const
+	EOutputType GetOutputType() const override
 	{
 		return OutputType;
 	}
@@ -342,14 +342,14 @@ protected:
 	FError GetError() const override
 	{ return LastError; }
 	void Close() override;
-	ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) = 0;
+	ECSDCompatibility IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions) override = 0;
 	bool ResetToCleanStart() override;
-	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) = 0;
-	EDecoderError SendEndOfData() = 0;
-	EDecoderError Flush() = 0;
+	EDecoderError DecodeAccessUnit(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions) override = 0;
+	EDecoderError SendEndOfData() override = 0;
+	EDecoderError Flush() override = 0;
 	EOutputStatus HaveOutput() override;
 	TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> GetOutput() override;
-	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() = 0;
+	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() override = 0;
 	void Suspend() override
 	{ }
 	void Resume() override

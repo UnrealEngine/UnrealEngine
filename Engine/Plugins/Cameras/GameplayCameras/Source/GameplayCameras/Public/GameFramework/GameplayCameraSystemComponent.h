@@ -73,7 +73,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// IGameplayCameraSystemHost interface.
-	virtual UObject* GetAsObject() { return this; }
+	virtual UObject* GetAsObject() override { return this; }
 
 private:
 

@@ -134,7 +134,7 @@ public:
 	 * Returns the number of times this sequence has been looped
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	virtual int32 GetCurrentNumLoops() const {return CurrentNumLoops;} ;
+	virtual int32 GetCurrentNumLoops() const override {return CurrentNumLoops;} ;
 	
 	/**
 	 * Get this sequence's duration in frames
@@ -418,7 +418,7 @@ protected:
 	virtual TScriptInterface<IMovieSceneSequencePlayerObserver> GetObserver() override { return Observer; }
 
 	/*~ Begin UObject interface */
-	virtual bool IsSupportedForNetworking() const { return true; }
+	virtual bool IsSupportedForNetworking() const override { return true; }
 	UE_API virtual int32 GetFunctionCallspace(UFunction* Function, FFrame* Stack) override;
 	UE_API virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
 	UE_API virtual void PostNetReceive() override;

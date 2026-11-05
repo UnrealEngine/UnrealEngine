@@ -111,24 +111,24 @@ public:
 	UE_API void SetHandStartEndRatio(const FVector2D InHandStartEndRatio);
 	UE_API void SetSliderThickness(const float Thickness);
 	UE_API void SetWidgetLayout(EAudioRadialSliderLayout InLayout);
-	UE_API FVector2D ComputeDesiredSize(float) const;
-	UE_API void SetDesiredSizeOverride(const FVector2D DesiredSize);
+	UE_API FVector2D ComputeDesiredSize(float) const override;
+	UE_API void SetDesiredSizeOverride(const FVector2D DesiredSize) override;
 
 	UE_API virtual void Construct(const SAudioRadialSlider::FArguments& InArgs);
-	UE_API void SetSliderValue(float InSliderValue);
-	UE_API virtual const float GetOutputValue(const float InSliderValue);
-	UE_API virtual const float GetSliderValue(const float OutputValue);
+	UE_API void SetSliderValue(float InSliderValue) override;
+	UE_API virtual const float GetOutputValue(const float InSliderValue) override;
+	UE_API virtual const float GetSliderValue(const float OutputValue) override;
 	UE_API virtual const float GetOutputValueForText(const float InSliderValue);
 	UE_API virtual const float GetSliderValueForText(const float OutputValue);
-	UE_API virtual void SetOutputRange(const FVector2D Range);
+	UE_API virtual void SetOutputRange(const FVector2D Range) override;
 
 	// Text label functions 
-	UE_API void SetLabelBackgroundColor(FSlateColor InColor);
-	UE_API void SetUnitsText(const FText Units);
-	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetLabelBackgroundColor(FSlateColor InColor) override;
+	UE_API void SetUnitsText(const FText Units) override;
+	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly) override;
 	UE_API void SetValueTextReadOnly(const bool bIsReadOnly);
 	UE_API void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
-	UE_API void SetShowUnitsText(const bool bShowUnitsText);
+	UE_API void SetShowUnitsText(const bool bShowUnitsText) override;
 
 protected:
 	const FAudioRadialSliderStyle* Style;
@@ -165,7 +165,7 @@ class SAudioVolumeRadialSlider
 {
 public:
 	UE_API SAudioVolumeRadialSlider();
-	UE_API void Construct(const SAudioRadialSlider::FArguments& InArgs);
+	UE_API void Construct(const SAudioRadialSlider::FArguments& InArgs) override;
 	UE_API const float GetOutputValue(const float InSliderValue) override;
 	UE_API const float GetSliderValue(const float OutputValue) override;
 	UE_API const float GetOutputValueForText(const float InSliderValue) override;
@@ -192,9 +192,9 @@ class SAudioFrequencyRadialSlider
 {
 public:
 	UE_API SAudioFrequencyRadialSlider();
-	UE_API void Construct(const SAudioRadialSlider::FArguments& InArgs);
-	UE_API const float GetOutputValue(const float InSliderValue);
-	UE_API const float GetSliderValue(const float OutputValue);
+	UE_API void Construct(const SAudioRadialSlider::FArguments& InArgs) override;
+	UE_API const float GetOutputValue(const float InSliderValue) override;
+	UE_API const float GetSliderValue(const float OutputValue) override;
 };
 
 #undef UE_API

@@ -38,7 +38,7 @@ public:
 	static UE_API bool AssetIsMissingHarmoixMusicInterface(const FAssetData& AssetData);
 
 protected:
-	virtual UMetaSoundSource* GetMetaSoundSource() { return MetaSoundSource; }
+	virtual UMetaSoundSource* GetMetaSoundSource() override { return MetaSoundSource; }
 };
 
 #undef UE_API

@@ -148,7 +148,7 @@ public:
 		return RollbackFrame;
 	}
 
-	void PreStepRollback(const FNetSimTimeStep& Step, const FServiceTimeStep& ServiceStep, const int32 Offset, const bool bFirstStepInResim)
+	void PreStepRollback(const FNetSimTimeStep& Step, const FServiceTimeStep& ServiceStep, const int32 Offset, const bool bFirstStepInResim) override
 	{
 		if (bFirstStepInResim)
 		{

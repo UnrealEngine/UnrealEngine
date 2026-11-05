@@ -187,7 +187,7 @@ void UMovieSceneMaterialParameterCollectionSystem::OnRun(FSystemTaskPrerequisite
 		{
 			InOutEntityComponentTypes->Set(TracksComponents->BoundMaterial);
 		}
-		virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const
+		virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const override
 		{
 			TComponentWriter<FObjectComponent> OutBoundMaterials = Allocation->WriteComponents(TracksComponents->BoundMaterial, FEntityAllocationWriteContext::NewAllocation());
 			TComponentReader<TWeakObjectPtr<UMaterialParameterCollection>> MPCs = Allocation->ReadComponents(TracksComponents->MPC);

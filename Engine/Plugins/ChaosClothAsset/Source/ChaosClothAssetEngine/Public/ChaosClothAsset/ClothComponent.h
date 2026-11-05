@@ -141,7 +141,7 @@ public:
 	/** Get currently calculated teleport mode. */
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(6.0, "Use GetTeleportMode() instead.")
-	virtual EClothingTeleportMode GetClothTeleportMode() const { return ClothTeleportMode; }
+	virtual EClothingTeleportMode GetClothTeleportMode() const override { return ClothTeleportMode; }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Part of the IClothComponentAdapter implementation. */
@@ -272,7 +272,7 @@ public:
 	 */
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(6.0, "Use GetGeometryScale() instead.")
-	virtual float GetClothGeometryScale() const { return ClothGeometryScale; }
+	virtual float GetClothGeometryScale() const override { return ClothGeometryScale; }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void SetClothGeometryScale(float Scale) { ClothGeometryScale = Scale; }
 

@@ -10,14 +10,14 @@
 
 class FConsoleToolsetModule : public IModuleInterface
 {
-	void StartupModule()
+	void StartupModule() override
 	{
 		UToolsetRegistry::RegisterToolsetClass(UConsoleToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(ULogsToolset::StaticClass());
 		UToolsetRegistry::EnableCookedRuntimeSupport(TEXT("ConsoleToolset"));
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		UToolsetRegistry::UnregisterToolsetClass(ULogsToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UConsoleToolset::StaticClass());

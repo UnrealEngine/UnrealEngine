@@ -20,7 +20,7 @@ public:
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 protected:
-	virtual bool ExecuteInternal(FPCGContext* Context) const;
+	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };
 
 /** Returns the contents of a collection or a folder in an attribute list. Note that this does not track contents and as such is not a cacheable node. */

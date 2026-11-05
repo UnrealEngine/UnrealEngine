@@ -44,7 +44,7 @@ public:
 	virtual FPCGElementPtr CreateElement() const override;
 
 protected:
-	virtual TArray<FPCGPinProperties> OutputPinProperties() const;
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	//~End UPCGSettings interface
 };
 

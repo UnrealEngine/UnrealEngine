@@ -121,7 +121,7 @@ public:
 	//~ End USceneComponent overrides
 
 	//~ Begin USceneComponent overrides
-	INSTANCEDACTORS_API FPrimitiveSceneProxy* CreateSceneProxy();
+	INSTANCEDACTORS_API FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End USceneComponent overrides
 
 protected:

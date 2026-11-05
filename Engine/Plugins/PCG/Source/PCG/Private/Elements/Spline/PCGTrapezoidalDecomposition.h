@@ -49,7 +49,7 @@ public:
 #endif
 	
 	virtual bool HasDynamicPins() const override { return true; };
-	virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const;
+	virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;

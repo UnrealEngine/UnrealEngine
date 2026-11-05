@@ -148,7 +148,7 @@ public:
 		return FSuspensionOutputData::MakeNew();
 	}
 
-	virtual const FString GetDebugName() const { return TEXT("Suspension"); }
+	virtual const FString GetDebugName() const override { return TEXT("Suspension"); }
 
 	virtual float GetMaxSpringLength() const override { return Setup().MaxLength; }
 	UE_API virtual float GetSpringLength() const override;

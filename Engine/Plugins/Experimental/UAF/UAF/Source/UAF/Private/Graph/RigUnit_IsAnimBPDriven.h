@@ -14,7 +14,7 @@ struct FRigUnit_IsAnimBPDriven : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The mesh component to check
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))

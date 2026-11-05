@@ -42,7 +42,7 @@ public:
 	virtual bool HasDynamicPins() const override { return true; }
 	virtual bool HasFlippedTitleLines() const override { return true; }
 	PCG_API virtual FString GetAdditionalTitleInformation() const override;
-	PCG_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const;
+	PCG_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 
 protected:
 	PCG_API virtual FPCGElementPtr CreateElement() const override;

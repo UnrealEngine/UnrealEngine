@@ -59,7 +59,7 @@ private:
 	virtual bool ShouldCreateSubsystem(UObject* InOuter) const override;
 	virtual bool DoesSupportWorldType(const EWorldType::Type InWorldType) const override;
 	virtual void PostInitialize() override;
-	virtual void Deinitialize();
+	virtual void Deinitialize() override;
 	//~End USubsystem interface
 
 	//~ Begin FTickableObjectBase interface

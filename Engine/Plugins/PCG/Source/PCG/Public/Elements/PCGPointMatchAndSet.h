@@ -39,7 +39,7 @@ protected:
 
 public:
 	// ~Begin UObject interface
-	void PostLoad();
+	void PostLoad() override;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

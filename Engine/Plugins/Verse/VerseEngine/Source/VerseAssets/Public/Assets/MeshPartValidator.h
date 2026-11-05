@@ -50,7 +50,7 @@ public:
 	UE_API bool SpeculativeAddShapeToAll(FBodyIndex BodyIndex, FName BodyName, FShapeIndex ShapeIndex, FName ShapeName,
 		TConstArrayView<FName> PartNames, TFunctionRef<bool(FName, FName)> InterfacesOverlap, FText* ErrorMessage = nullptr) const;
 
-	UE_API virtual bool IsValid(FName PartName, const TSet<FName>& InterfaceNames, FText* ErrorMessage = nullptr) const;
+	UE_API virtual bool IsValid(FName PartName, const TSet<FName>& InterfaceNames, FText* ErrorMessage = nullptr) const override;
 
 private:
 	// Begin IMeshPartValidator interface

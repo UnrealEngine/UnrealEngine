@@ -66,7 +66,7 @@ public:
 
 	virtual ~FSkeletalMeshUpdate() = default;
 
-	virtual void Abort()
+	virtual void Abort() override
 	{
 		TRenderAssetUpdate<FSkelMeshUpdateContext>::Abort();
 	}

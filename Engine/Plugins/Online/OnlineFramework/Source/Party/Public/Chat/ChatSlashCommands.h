@@ -124,9 +124,9 @@ public:
 
 	UE_API virtual void ExecuteSlashCommand(USocialUser* OptionalTargetUser) const override; 
 	virtual bool IsEnabled() const override	{ return true; 	}
-	virtual bool HasSpacebarExecuteFunctionality() const { return true; }
+	virtual bool HasSpacebarExecuteFunctionality() const override { return true; }
 	virtual bool RequiresUserForExecution() const override{ return true; }
-	virtual bool CanExecuteSpacebarFromPartialTokens(const TArray<FString>& UserTextTokens) const{return false;	}
+	virtual bool CanExecuteSpacebarFromPartialTokens(const TArray<FString>& UserTextTokens) const override{return false;	}
 	
 	UE_API void ResetUserCache(); 
 	inline void TryCacheValidAutoCompleteUser(USocialUser& User, const TArray<FString>& StringTokens);

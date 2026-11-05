@@ -39,7 +39,7 @@ public:
 
 	UE_API virtual int32 GetValueSizeInBytes() const override;
 
-	UE_API virtual const TArray<uint8>& GetDefaultValue();
+	UE_API virtual const TArray<uint8>& GetDefaultValue() override;
 
 private:
 

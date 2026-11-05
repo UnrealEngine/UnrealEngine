@@ -14,8 +14,8 @@ class FTakeMovieSceneModule : public IModuleInterface
 public:
 	FTakeMovieSceneModule() {}
 
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
 	/**
 	 * Singleton-like access to this module's interface.  This is just for convenience!

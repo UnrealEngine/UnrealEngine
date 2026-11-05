@@ -200,7 +200,7 @@ static TAutoConsoleVariable<int32> CVarISMInvalidateCachedNavigationBoundsOnPart
 
 class FISMExecHelper : public FSelfRegisteringExec
 {
-	virtual bool Exec_Runtime(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
+	virtual bool Exec_Runtime(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override
 	{
 		if(FParse::Command(&Cmd, TEXT("LIST ISM PHYSICS")))
 		{

@@ -15,7 +15,7 @@ public:
 	FOnlineFactoryNull() {}
 	virtual ~FOnlineFactoryNull() {}
 
-	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName)
+	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName) override
 	{
 		FOnlineSubsystemNullPtr OnlineSub = MakeShared<FOnlineSubsystemNull, ESPMode::ThreadSafe>(InstanceName);
 		if (OnlineSub->IsEnabled())

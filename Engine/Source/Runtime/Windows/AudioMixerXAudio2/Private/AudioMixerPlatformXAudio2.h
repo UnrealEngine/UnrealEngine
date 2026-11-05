@@ -35,14 +35,14 @@ namespace Audio
 		~FXAudio2VoiceCallback() = default;
 
 	private:
-		void STDCALL OnVoiceProcessingPassStart(UINT32 BytesRequired) {}
-		void STDCALL OnVoiceProcessingPassEnd() {}
-		void STDCALL OnStreamEnd() {}
-		void STDCALL OnBufferStart(void* BufferContext) {}
-		void STDCALL OnLoopEnd(void* BufferContext) {}
-		void STDCALL OnVoiceError(void* BufferContext, HRESULT Error) {}
+		void STDCALL OnVoiceProcessingPassStart(UINT32 BytesRequired) override {}
+		void STDCALL OnVoiceProcessingPassEnd() override {}
+		void STDCALL OnStreamEnd() override {}
+		void STDCALL OnBufferStart(void* BufferContext) override {}
+		void STDCALL OnLoopEnd(void* BufferContext) override {}
+		void STDCALL OnVoiceError(void* BufferContext, HRESULT Error) override {}
 
-		void STDCALL OnBufferEnd(void* BufferContext);
+		void STDCALL OnBufferEnd(void* BufferContext) override;
 
 	};
 

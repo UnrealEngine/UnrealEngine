@@ -182,7 +182,7 @@ protected:
 	UE_API void HandleOnMouseCaptureEnd();
 
 	// UWidget interface
-	UE_API virtual TSharedRef<SWidget> RebuildWidget();
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget interface
 
 	PROPERTY_BINDING_IMPLEMENTATION(float, Value);

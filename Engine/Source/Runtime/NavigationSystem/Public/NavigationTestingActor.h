@@ -21,10 +21,10 @@ struct FNavTestTickHelper : FTickableGameObject
 	TWeakObjectPtr<ANavigationTestingActor> Owner;
 
 	FNavTestTickHelper() : Owner(NULL) {}
-	virtual void Tick(float DeltaTime);
-	virtual bool IsTickable() const { return Owner.IsValid(); }
-	virtual bool IsTickableInEditor() const { return true; }
-	virtual TStatId GetStatId() const ;
+	virtual void Tick(float DeltaTime) override;
+	virtual bool IsTickable() const override { return Owner.IsValid(); }
+	virtual bool IsTickableInEditor() const override { return true; }
+	virtual TStatId GetStatId() const override ;
 };
 
 UENUM()

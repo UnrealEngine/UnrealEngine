@@ -84,7 +84,7 @@ struct FFloatDistanceColumn : public FChooserColumnBase
 	// should match the length of the Results array 
 	TArray<FChooserFloatDistanceRowData> RowValues;
 
-	virtual bool HasFilters() const { return true; }
+	virtual bool HasFilters() const override { return true; }
 	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 
 	virtual bool HasCosts() const override { return true; }

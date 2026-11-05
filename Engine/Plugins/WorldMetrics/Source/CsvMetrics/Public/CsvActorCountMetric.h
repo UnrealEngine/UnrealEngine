@@ -41,6 +41,6 @@ private:
 	virtual void Update(float DeltaTimeInSeconds) override;
 
 	/** IWorldMetricsActorTrackerSubscriber interface. */
-	virtual void OnActorRemoved(const AActor* Actor) ;
-	virtual void OnActorAdded(const AActor* Actor);
+	virtual void OnActorRemoved(const AActor* Actor) override ;
+	virtual void OnActorAdded(const AActor* Actor) override;
 };

@@ -25,6 +25,6 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 	ENGINE_API virtual UObject* GetReferencedTexture() const override;
-	virtual bool CanReferenceTexture() const { return true; }
+	virtual bool CanReferenceTexture() const override { return true; }
 	//~ End UMaterialExpression Interface
 };

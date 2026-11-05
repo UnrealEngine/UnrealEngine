@@ -141,7 +141,7 @@ namespace NDIMemoryBufferLocal
 		virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& Instance) override { checkNoEntry(); }
 		virtual int32 PerInstanceDataPassedToRenderThreadSize() const override { return 0; }
 
-		virtual void PreStage(const FNDIGpuComputePreStageContext& Context)
+		virtual void PreStage(const FNDIGpuComputePreStageContext& Context) override
 		{
 			const FNiagaraSystemInstanceID SystemInstanceID = Context.GetSystemInstanceID();
 			FNDIInstanceData_RenderThread& InstanceData = PerInstanceData_RenderThread.FindChecked(SystemInstanceID);
@@ -182,7 +182,7 @@ namespace NDIMemoryBufferLocal
 			}
 		}
 
-		virtual void PostSimulate(const FNDIGpuComputePostSimulateContext& Context)
+		virtual void PostSimulate(const FNDIGpuComputePostSimulateContext& Context) override
 		{
 			if (!Context.IsFinalPostSimulate())
 			{

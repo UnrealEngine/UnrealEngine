@@ -59,7 +59,7 @@ struct FAsyncPhysicsInputRewindCallback : public Chaos::IRewindCallback
 		return CachedClientFrame;
 	}
 
-	virtual void ProcessInputs_External(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs)
+	virtual void ProcessInputs_External(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs) override
 	{
 		CachedServerFrame = PhysicsStep;
 

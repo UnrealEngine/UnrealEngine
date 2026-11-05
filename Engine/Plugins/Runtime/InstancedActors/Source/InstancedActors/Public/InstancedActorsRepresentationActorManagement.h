@@ -32,7 +32,7 @@ protected:
 		, FMassCommandBuffer& CommandBuffer) const override;
 
 	/** Overridden to skip transform updates for replicated actors on clients */
-	INSTANCEDACTORS_API virtual void TeleportActor(const FTransform& Transform, AActor& Actor, FMassCommandBuffer& CommandBuffer) const;
+	INSTANCEDACTORS_API virtual void TeleportActor(const FTransform& Transform, AActor& Actor, FMassCommandBuffer& CommandBuffer) const override;
 	//~ End UMassRepresentationActorManagement Overrides
 
 	INSTANCEDACTORS_API void OnSpawnedActorDestroyed(AActor& DestroyedActor, FMassEntityHandle EntityHandle) const;

@@ -17,11 +17,11 @@ struct FRigUnit_AnimNextWriteSkeletalMeshComponentPose : public FRigUnit_AnimNex
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API void Execute() override;
 
 	static void WritePose(USkeletalMeshComponent* InOutputComponent, const FAnimNextGraphLODPose& InPose);
 
-	virtual FString GetUnitSubTitle() const { return TEXT("Skeletal Mesh Component"); };
+	virtual FString GetUnitSubTitle() const override { return TEXT("Skeletal Mesh Component"); };
 
 	// Pose to write
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))

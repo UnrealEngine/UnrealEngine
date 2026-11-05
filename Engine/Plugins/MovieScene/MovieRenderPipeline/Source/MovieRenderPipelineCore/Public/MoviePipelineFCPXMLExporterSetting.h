@@ -29,7 +29,7 @@ public:
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "FCPXMLExporterDisplayName", "Final Cut Pro XML"); }
 #endif
 protected:
-	virtual bool HasFinishedExportingImpl() { return bHasFinishedExporting; }
+	virtual bool HasFinishedExportingImpl() override { return bHasFinishedExporting; }
 	UE_API virtual void BeginExportImpl() override;
 
 	UE_API bool EnsureWritableFile();

@@ -59,52 +59,52 @@ public:
 
 	//~ IMFSampleGrabberSinkCallback interface
 
-	STDMETHODIMP OnClockPause(MFTIME SystemTime)
+	STDMETHODIMP OnClockPause(MFTIME SystemTime) override
 	{
 		ClockEvent.Broadcast(EWmfMediaSamplerClockEvent::Paused);
 
 		return S_OK;
 	}
 
-	STDMETHODIMP OnClockRestart(MFTIME SystemTime)
+	STDMETHODIMP OnClockRestart(MFTIME SystemTime) override
 	{
 		ClockEvent.Broadcast(EWmfMediaSamplerClockEvent::Restarted);
 
 		return S_OK;
 	}
 
-	STDMETHODIMP OnClockSetRate(MFTIME SystemTime, float flRate)
+	STDMETHODIMP OnClockSetRate(MFTIME SystemTime, float flRate) override
 	{
 		return S_OK;
 	}
 
-	STDMETHODIMP OnClockStart(MFTIME SystemTime, LONGLONG llClockStartOffset)
+	STDMETHODIMP OnClockStart(MFTIME SystemTime, LONGLONG llClockStartOffset) override
 	{
 		ClockEvent.Broadcast(EWmfMediaSamplerClockEvent::Started);
 
 		return S_OK;
 	}
 
-	STDMETHODIMP OnClockStop(MFTIME SystemTime)
+	STDMETHODIMP OnClockStop(MFTIME SystemTime) override
 	{
 		ClockEvent.Broadcast(EWmfMediaSamplerClockEvent::Stopped);
 
 		return S_OK;
 	}
 
-	STDMETHODIMP OnProcessSample(REFGUID MajorMediaType, DWORD SampleFlags, LONGLONG SampleTime, LONGLONG SampleDuration, const BYTE* SampleBuffer, DWORD SampleSize)
+	STDMETHODIMP OnProcessSample(REFGUID MajorMediaType, DWORD SampleFlags, LONGLONG SampleTime, LONGLONG SampleDuration, const BYTE* SampleBuffer, DWORD SampleSize) override
 	{
 		SampleEvent.Broadcast((uint8*)SampleBuffer, (uint32)SampleSize, FTimespan(SampleDuration), FTimespan(SampleTime));
 
 		return S_OK;
 	}
 
-	STDMETHODIMP OnSetPresentationClock(IMFPresentationClock* Clock)
+	STDMETHODIMP OnSetPresentationClock(IMFPresentationClock* Clock) override
 	{
 		return S_OK;
 	}
 
-	STDMETHODIMP OnShutdown()
+	STDMETHODIMP OnShutdown() override
 	{
 		return S_OK;
 	}
@@ -113,7 +113,7 @@ public:
 
 	//~ IUnknown interface
 
-	STDMETHODIMP_(ULONG) AddRef()
+	STDMETHODIMP_(ULONG) AddRef() override
 	{
 		return FPlatformAtomics::InterlockedIncrement(&RefCount);
 	}
@@ -123,7 +123,7 @@ public:
 	#pragma warning(disable:4838)
 #endif
 
-	STDMETHODIMP QueryInterface(REFIID RefID, void** Object)
+	STDMETHODIMP QueryInterface(REFIID RefID, void** Object) override
 	{
 		static const QITAB QITab[] =
 		{
@@ -138,7 +138,7 @@ public:
 	#pragma warning(pop)
 #endif
 
-	STDMETHODIMP_(ULONG) Release()
+	STDMETHODIMP_(ULONG) Release() override
 	{
 		int32 CurrentRefCount = FPlatformAtomics::InterlockedDecrement(&RefCount);
 

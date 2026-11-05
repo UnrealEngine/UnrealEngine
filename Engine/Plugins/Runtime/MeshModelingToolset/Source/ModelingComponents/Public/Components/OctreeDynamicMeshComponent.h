@@ -55,7 +55,7 @@ public:
 	virtual const FDynamicMesh3* GetMesh() const override { return MeshObject->GetMeshPtr(); }
 
 
-	virtual void ProcessMesh(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)> ProcessFunc) const
+	virtual void ProcessMesh(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)> ProcessFunc) const override
 	{
 		MeshObject->ProcessMesh(ProcessFunc);
 	}
@@ -113,7 +113,7 @@ protected:
 	 * This is called to tell our RenderProxy about modifications to the material set.
 	 * We need to pass this on for things like material validation in the Editor.
 	 */
-	UE_API virtual void NotifyMaterialSetUpdated();
+	UE_API virtual void NotifyMaterialSetUpdated() override;
 
 private:
 

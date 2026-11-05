@@ -395,7 +395,7 @@ protected:
 	}
 
 
-	virtual void OnEdgeFlip(int EdgeID, const FDynamicMesh3::FEdgeFlipInfo& FlipInfo)
+	virtual void OnEdgeFlip(int EdgeID, const FDynamicMesh3::FEdgeFlipInfo& FlipInfo) override
 	{
 		// flipping an edge potentially connects new verts to the ROI
 

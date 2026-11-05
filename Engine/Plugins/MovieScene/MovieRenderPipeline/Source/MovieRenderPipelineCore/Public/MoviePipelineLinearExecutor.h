@@ -45,12 +45,12 @@ protected:
 public:
 	/** Note: When using a Movie Graph Pipeline this pointer will always be null. */
 	UE_API virtual void OnIndividualPipelineFinished(UMoviePipeline* /* FinishedPipeline */);
-	UE_API virtual void OnExecutorFinishedImpl();
+	UE_API virtual void OnExecutorFinishedImpl() override;
 	/** Note: When using a Movie Graph Pipeline InPipeline will always be null. */
 	UE_API virtual void OnPipelineErrored(UMoviePipeline* InPipeline, bool bIsFatal, FText ErrorText);
 
-	UE_API virtual void CancelCurrentJob_Implementation();
-	UE_API virtual void CancelAllJobs_Implementation();
+	UE_API virtual void CancelCurrentJob_Implementation() override;
+	UE_API virtual void CancelAllJobs_Implementation() override;
 
 protected:
 	

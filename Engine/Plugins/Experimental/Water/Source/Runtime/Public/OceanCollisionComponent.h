@@ -20,7 +20,7 @@ public:
 	UE_API void InitializeFromConvexElements(const TArray<FKConvexElem>& ConvexElements);
 
 	virtual bool IsZeroExtent() const override { return BoundingBox.GetExtent().IsZero(); }
-	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	UE_API virtual UBodySetup* GetBodySetup() override;
 
 #if UE_ENABLE_DEBUG_DRAWING

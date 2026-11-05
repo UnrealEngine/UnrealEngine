@@ -14,7 +14,7 @@ struct FRigVMFunction_MathBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 
-	virtual void Execute() {};
+	virtual void Execute() override {};
 };
 
 /*
@@ -25,5 +25,5 @@ struct FRigVMFunction_MathMutableBase : public FRigVMStructMutable
 {
 	GENERATED_BODY()
 
-	virtual void Execute() {};
+	virtual void Execute() override {};
 };

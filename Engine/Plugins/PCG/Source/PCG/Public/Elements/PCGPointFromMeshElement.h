@@ -20,7 +20,7 @@ class UPCGPointFromMeshSettings : public UPCGSettings
 
 public:
 	//~Begin UPCGSettings interface
-	void PostLoad();
+	void PostLoad() override;
 	//~End UPCGSettings interface
 	
 	//~Begin UPCGSettings interface

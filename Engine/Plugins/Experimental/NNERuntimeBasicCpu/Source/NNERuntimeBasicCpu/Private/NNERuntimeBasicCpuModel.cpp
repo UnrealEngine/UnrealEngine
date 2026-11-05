@@ -2096,7 +2096,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FSequenceLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FSequenceLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FSequenceLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Sequence; }
 			virtual uint32 GetInputSize() const override final { return Layers.Num() > 0 ? Layers[0]->GetInputSize() : 0; }
 			virtual uint32 GetOutputSize() const override final { return Layers.Num() > 0 ? Layers.Last()->GetOutputSize() : 0; }
@@ -2916,7 +2916,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FMemoryCellLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FMemoryCellInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FMemoryCellInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::MemoryCell; }
 			virtual uint32 GetInputSize() const override final { return InputSize + MemorySize; }
 			virtual uint32 GetOutputSize() const override final { return OutputSize + MemorySize; }
@@ -3174,7 +3174,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FConcatLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FConcatLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FConcatLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Concat; }
 			virtual uint32 GetInputSize() const override final { return TotalInputSize; }
 			virtual uint32 GetOutputSize() const override final { return TotalOutputSize; }
@@ -3319,7 +3319,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FArrayLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FArrayLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FArrayLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Array; }
 			virtual uint32 GetInputSize() const override final { return ElementNum * ElementInputSize; }
 			virtual uint32 GetOutputSize() const override final { return ElementNum * ElementOutputSize; }
@@ -3478,7 +3478,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateSetLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateSetLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateSetLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSet; }
 			virtual uint32 GetInputSize() const override final { return MaxElementNum * ElementInputSize + MaxElementNum; }
 			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + 1; }
@@ -3928,7 +3928,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateSetPoolLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateSetPoolLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateSetPoolLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSetPool; }
 			virtual uint32 GetInputSize() const override final { return MaxElementNum * ElementInputSize + MaxElementNum; }
 			virtual uint32 GetOutputSize() const override final { return ElementOutputSize + 1; }
@@ -4100,7 +4100,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateSetCrossAttentionLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateSetCrossAttentionLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateSetCrossAttentionLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateSetCrossAttention; }
 			virtual uint32 GetInputSize() const override final { return MaxElementNum * ElementInputSize + MaxElementNum + QueryInputSize; }
 			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + 1 + QueryEncodedSize; }
@@ -4367,7 +4367,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateOrExclusiveLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateOrExclusiveLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateOrExclusiveLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateOrExclusive; }
 			virtual uint32 GetInputSize() const override final { return MaxSubLayerInputSize + SubLayers.Num(); }
 			virtual uint32 GetOutputSize() const override final { return OutputEncodingSize + SubLayers.Num(); }
@@ -4592,7 +4592,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateOrInclusiveLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateOrInclusiveLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateOrInclusiveLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateOrInclusive; }
 			virtual uint32 GetInputSize() const override final { return TotalSubLayerInputSize + SubLayers.Num(); }
 			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + SubLayers.Num(); }
@@ -4932,7 +4932,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FAggregateOrInclusiveCrossAttentionLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FAggregateOrInclusiveCrossAttentionLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FAggregateOrInclusiveCrossAttentionLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::AggregateOrInclusiveCrossAttention; }
 			virtual uint32 GetInputSize() const override final { return TotalSubLayerInputSize + SubLayers.Num() + QueryInputSize; }
 			virtual uint32 GetOutputSize() const override final { return AttentionHeadNum * OutputEncodingSize + SubLayers.Num() + QueryEncodedSize; }
@@ -5362,7 +5362,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FSparseMixtureOfExpertsLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FSparseMixtureOfExpertsLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FSparseMixtureOfExpertsLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::SparseMixtureOfExperts; }
 			virtual uint32 GetInputSize() const override final { return InputSize; }
 			virtual uint32 GetOutputSize() const override final { return OutputSize; }
@@ -5821,7 +5821,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FSpreadLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FSpreadLayerInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FSpreadLayerInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Spread; }
 			virtual uint32 GetInputSize() const override final { return InputSize; }
 			virtual uint32 GetOutputSize() const override final { return TotalOutputSize; }
@@ -6008,7 +6008,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FResidualLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return SubLayer->MakeInstance(); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return SubLayer->MakeInstance(); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Residual; }
 			virtual uint32 GetInputSize() const override final { return InputOutputSize; }
 			virtual uint32 GetOutputSize() const override final { return InputOutputSize; }
@@ -6094,7 +6094,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FFiLMLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FFiLMInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FFiLMInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::FiLM; }
 			virtual uint32 GetInputSize() const override final { return PrefixInputSize + ConditionInputSize; }
 			virtual uint32 GetOutputSize() const override final { return PostfixOutputSize; }
@@ -6256,7 +6256,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FGRUCellLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FGRUCellInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FGRUCellInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::GRUCell; }
 			virtual uint32 GetInputSize() const override final { return InputSize + OutputSize; }
 			virtual uint32 GetOutputSize() const override final { return OutputSize + OutputSize; }
@@ -6422,7 +6422,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FConv1dLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FConv1dInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FConv1dInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Conv1d; }
 			virtual uint32 GetInputSize() const override final { return SubLayer->GetInputSize(); }
 			virtual uint32 GetOutputSize() const override final 
@@ -6559,7 +6559,7 @@ namespace UE::NNE::RuntimeBasic
 
 		struct FConv2dLayer : public ILayer
 		{
-			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FConv2dInstance>(*this); };
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const override { return MakeShared<FConv2dInstance>(*this); };
 			virtual ELayerType GetLayerType() const override final { return ELayerType::Conv2d; }
 			virtual uint32 GetInputSize() const override final { return SubLayer->GetInputSize(); }
 			virtual uint32 GetOutputSize() const override final

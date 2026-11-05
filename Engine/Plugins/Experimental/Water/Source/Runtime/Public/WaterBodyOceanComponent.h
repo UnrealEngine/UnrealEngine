@@ -49,7 +49,7 @@ protected:
 
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void OnPostRegisterAllComponents() override;
-	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 	UE_API virtual void OnPostActorCreated() override;
 

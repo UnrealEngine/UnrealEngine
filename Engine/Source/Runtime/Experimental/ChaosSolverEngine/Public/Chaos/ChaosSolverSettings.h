@@ -20,7 +20,7 @@ public:
 	CHAOSSOLVERENGINE_API UChaosSolverSettings();
 
 	// IChaosSolverActorClassProvider interface
-	CHAOSSOLVERENGINE_API virtual UClass* GetSolverActorClass() const;
+	CHAOSSOLVERENGINE_API virtual UClass* GetSolverActorClass() const override;
 
 	/** The class to use when auto-creating a default chaos solver actor */
 	UPROPERTY(config, noclear, EditAnywhere, Category = GameInstance, meta = (MetaClass = "/Script/ChaosSolverEngine.ChaosSolverActor"))

@@ -34,7 +34,7 @@ namespace UE::NearestNeighborModel
 	class FNearestNeighborModelModule
 		: public IModuleInterface
 	{
-		void StartupModule()
+		void StartupModule() override
 		{
 			FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("NearestNeighborModel"))->GetBaseDir(), TEXT("Shaders"));
 			AddShaderSourceDirectoryMapping(TEXT("/Plugin/MLDeformer/NearestNeighborModel"), PluginShaderDir);

@@ -47,7 +47,7 @@ public:
 		InViewFamily.Time = FGameTime();
 	}
 
-	bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext&) const
+	bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext&) const override
 	{
 		return true;
 	}

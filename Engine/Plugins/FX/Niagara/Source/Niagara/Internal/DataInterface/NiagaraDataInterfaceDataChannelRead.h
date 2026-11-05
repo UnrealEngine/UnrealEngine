@@ -180,18 +180,18 @@ public:
 	NIAGARA_API virtual bool PerInstanceTickPostSimulate(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
 	NIAGARA_API virtual void PostStageTick(FNDICpuPostStageContext& Context)override;
 	NIAGARA_API virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override;
-	NIAGARA_API virtual void GetEmitterDependencies(UNiagaraSystem* Asset, TArray<FVersionedNiagaraEmitter>& Dependencies) const;
+	NIAGARA_API virtual void GetEmitterDependencies(UNiagaraSystem* Asset, TArray<FVersionedNiagaraEmitter>& Dependencies) const override;
 
 	virtual bool HasTickGroupPrereqs() const override;
 	virtual ETickingGroup CalculateTickGroup(const void* PerInstanceData) const override;
 
 	//We cannot overlap frames as we must correctly sync up with the data channel manager on Begin/End frame etc.
-	virtual bool PostSimulateCanOverlapFrames() const { return false; }
-	virtual bool PostStageCanOverlapTickGroups() const { return false; }
+	virtual bool PostSimulateCanOverlapFrames() const override { return false; }
+	virtual bool PostStageCanOverlapTickGroups() const override { return false; }
 
-	virtual bool RequiresCurrentFrameNDC() const { return bReadCurrentFrame; }
+	virtual bool RequiresCurrentFrameNDC() const override { return bReadCurrentFrame; }
 
-	virtual uint32 GetGpuCountBufferEstimate() const { return 1; }
+	virtual uint32 GetGpuCountBufferEstimate() const override { return 1; }
 	//UNiagaraDataInterface Interface
 
 	//Functions usable anywhere.

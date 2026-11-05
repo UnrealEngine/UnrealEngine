@@ -57,9 +57,9 @@ public:
 	virtual void InvalidateDisplay() override { }
 	virtual void DeferInvalidateHitProxy() override { }
 	virtual FCanvas* GetDebugCanvas() override { return DebugCanvas; }
-	ENGINE_API virtual EDisplayColorGamut GetDisplayColorGamut() const;
-	ENGINE_API virtual EDisplayOutputFormat GetDisplayOutputFormat() const;
-	ENGINE_API virtual bool GetSceneHDREnabled() const;
+	ENGINE_API virtual EDisplayColorGamut GetDisplayColorGamut() const override;
+	ENGINE_API virtual EDisplayOutputFormat GetDisplayOutputFormat() const override;
+	ENGINE_API virtual bool GetSceneHDREnabled() const override;
 	//~ End FViewport Interface
 
 	//~ Begin FRenderResource Interface

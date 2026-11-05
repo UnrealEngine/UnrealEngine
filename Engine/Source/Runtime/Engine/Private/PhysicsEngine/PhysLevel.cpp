@@ -58,47 +58,47 @@ public:
 		return GetResimulationErrorPositionThreshold();
 	}
 
-	virtual bool GetResimulationErrorPositionThresholdEnabled() const
+	virtual bool GetResimulationErrorPositionThresholdEnabled() const override
 	{
 		return GetSettings()->PhysicsPrediction.ResimulationSettings.bEnableResimulationErrorPositionThreshold;
 	}
 
-	virtual float GetResimulationErrorPositionThreshold() const
+	virtual float GetResimulationErrorPositionThreshold() const override
 	{
 		return GetSettings()->PhysicsPrediction.ResimulationSettings.ResimulationErrorPositionThreshold;
 	}
 
-	virtual bool GetResimulationErrorRotationThresholdEnabled() const
+	virtual bool GetResimulationErrorRotationThresholdEnabled() const override
 	{
 		return GetSettings()->PhysicsPrediction.ResimulationSettings.bEnableResimulationErrorRotationThreshold;
 	}
 
-	virtual float GetResimulationErrorRotationThreshold() const
+	virtual float GetResimulationErrorRotationThreshold() const override
 	{
 		return GetSettings()->PhysicsPrediction.ResimulationSettings.ResimulationErrorRotationThreshold;
 	}
 
-	virtual bool GetResimulationErrorLinearVelocityThresholdEnabled() const
+	virtual bool GetResimulationErrorLinearVelocityThresholdEnabled() const override
 	{
 		return GetSettings()->PhysicsPrediction.ResimulationSettings.bEnableResimulationErrorLinearVelocityThreshold;
 	}
 
-	virtual float GetResimulationErrorLinearVelocityThreshold() const
+	virtual float GetResimulationErrorLinearVelocityThreshold() const override
 	{
 		return GetSettings()->PhysicsPrediction.ResimulationSettings.ResimulationErrorLinearVelocityThreshold;
 	}
 
-	virtual bool GetResimulationErrorAngularVelocityThresholdEnabled() const
+	virtual bool GetResimulationErrorAngularVelocityThresholdEnabled() const override
 	{
 		return GetSettings()->PhysicsPrediction.ResimulationSettings.bEnableResimulationErrorAngularVelocityThreshold;
 	}
 
-	virtual float GetResimulationErrorAngularVelocityThreshold() const
+	virtual float GetResimulationErrorAngularVelocityThreshold() const override
 	{
 		return GetSettings()->PhysicsPrediction.ResimulationSettings.ResimulationErrorAngularVelocityThreshold;
 	}
 
-	virtual float GetPhysicsHistoryTimeLength() const
+	virtual float GetPhysicsHistoryTimeLength() const override
 	{
 		return GetSettings()->PhysicsPrediction.MaxSupportedLatencyPrediction;
 	}

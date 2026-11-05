@@ -117,11 +117,11 @@ public:
 
 	//~ IMFAsyncCallback interface
 
-	STDMETHODIMP_(ULONG) AddRef();
-	STDMETHODIMP GetParameters(unsigned long* Flags, unsigned long* Queue);
-	STDMETHODIMP Invoke(IMFAsyncResult* AsyncResult);
-	STDMETHODIMP QueryInterface(REFIID RefID, void** Object);
-	STDMETHODIMP_(ULONG) Release();
+	STDMETHODIMP_(ULONG) AddRef() override;
+	STDMETHODIMP GetParameters(unsigned long* Flags, unsigned long* Queue) override;
+	STDMETHODIMP Invoke(IMFAsyncResult* AsyncResult) override;
+	STDMETHODIMP QueryInterface(REFIID RefID, void** Object) override;
+	STDMETHODIMP_(ULONG) Release() override;
 
 public:
 	void Flush();

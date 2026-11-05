@@ -328,7 +328,7 @@ class UNetworkMetricsLog : public UNetworkMetricsBaseListener
 public:
 	virtual ~UNetworkMetricsLog() = default;
 
-	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
+	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot) override;
 };
 
 /**
@@ -373,7 +373,7 @@ public:
 	/* Set the CSV category. */
 	UE_API void SetCategory(const FString& CategoryName);
 
-	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
+	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot) override;
 
 private:
 	int32 CategoryIndex;
@@ -410,7 +410,7 @@ class UNetworkMetricsPerfCounters : public UNetworkMetricsBaseListener
 public:
 	virtual ~UNetworkMetricsPerfCounters() = default;
 
-	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
+	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot) override;
 };
 
 /**
@@ -440,7 +440,7 @@ public:
 		StatName = Name;
 	}
 
-	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
+	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot) override;
 
 private:
 	FName StatName;

@@ -49,7 +49,7 @@ public:
 	//~ End UObject interface
 
 	//~ Begin USkinnedAsset interface
-	virtual UPhysicsAsset* GetPhysicsAsset() const								{ return PhysicsAsset; }
+	virtual UPhysicsAsset* GetPhysicsAsset() const override								{ return PhysicsAsset; }
 	virtual USkeleton* GetSkeleton() override									{ return Skeleton; }  // Note: The USkeleton isn't a reliable source of reference skeleton
 	virtual const USkeleton* GetSkeleton() const override						{ return Skeleton; }
 	virtual void SetSkeleton(USkeleton* InSkeleton) override					{ Skeleton = InSkeleton; }

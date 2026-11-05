@@ -343,7 +343,7 @@ public:
 		return Parent->GetFallback(InFeatureLevel);
 	}
 
-	virtual bool GetParameterValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, FMaterialParameterValue& OutValue, const FMaterialRenderContext& Context) const
+	virtual bool GetParameterValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, FMaterialParameterValue& OutValue, const FMaterialRenderContext& Context) const override
 	{
 		switch (Type)
 		{
@@ -638,7 +638,7 @@ public:
 	 *	This function allows for generating renderer-side resources.
 	 *	Called in the rendering thread.
 	 */
-	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) 
+	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override 
 	{
 		FPrimitiveSceneProxy::CreateRenderThreadResources(RHICmdList);
 

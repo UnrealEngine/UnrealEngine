@@ -25,8 +25,8 @@ public:
 public:
 
 	/** ~UFrameGrabberProtocol implementation */
-	MOVIESCENECAPTURE_API virtual FFramePayloadPtr GetFramePayload(const FFrameMetrics& FrameMetrics);
-	MOVIESCENECAPTURE_API virtual void ProcessFrame(FCapturedFrameData Frame);
+	MOVIESCENECAPTURE_API virtual FFramePayloadPtr GetFramePayload(const FFrameMetrics& FrameMetrics) override;
+	MOVIESCENECAPTURE_API virtual void ProcessFrame(FCapturedFrameData Frame) override;
 	/** ~End UFrameGrabberProtocol implementation */
 
 	/** ~ UMovieSceneCaptureProtocol implementation */

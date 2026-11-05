@@ -77,7 +77,7 @@ public:
 	 * Set the slider's linear (0-1 normalized) value. 
 	 */
 	UE_API virtual void SetSliderValue(float InSliderValue) override;
-	UE_API FVector2D ComputeDesiredSize(float) const;
+	UE_API FVector2D ComputeDesiredSize(float) const override;
 	UE_API virtual void SetDesiredSizeOverride(const FVector2D DesiredSize) override;
 
 	UE_API void SetOrientation(EOrientation InOrientation);

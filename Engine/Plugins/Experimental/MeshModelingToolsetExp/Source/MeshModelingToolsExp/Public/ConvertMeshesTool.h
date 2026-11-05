@@ -21,8 +21,8 @@ class UConvertMeshesToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
-	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const;
-	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 /**

@@ -140,7 +140,7 @@ protected:
 	virtual void InitializeProperties() {}
 
 	/** This function is called during ::Shutdown so that subclass may perform final processing and save property sets */
-	virtual void OnShutdown(EToolShutdownType ShutdownType) {}
+	virtual void OnShutdown(EToolShutdownType ShutdownType) override {}
 
 
 	//

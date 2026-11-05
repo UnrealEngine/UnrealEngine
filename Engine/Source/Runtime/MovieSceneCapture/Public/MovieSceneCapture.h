@@ -50,7 +50,7 @@ public:
 
 	// Begin IMovieSceneCaptureInterface
 	MOVIESCENECAPTURE_API virtual void Initialize(TSharedPtr<FSceneViewport> InSceneViewport, int32 PIEInstance = -1) override;
-	virtual void StartCapturing() { StartCapture(); }
+	virtual void StartCapturing() override { StartCapture(); }
 	virtual void Close() override { Finalize(); }
 	virtual FMovieSceneCaptureHandle GetHandle() const override { return Handle; }
 	const FMovieSceneCaptureSettings& GetSettings() const override { return Settings; }
@@ -163,14 +163,14 @@ public:
 
 	// ICaptureProtocolHost interface
 	/** Resolve the specified format using the user supplied formatting rules. */
-	MOVIESCENECAPTURE_API FString ResolveFileFormat(const FString& Format, const FFrameMetrics& FrameMetrics) const;
+	MOVIESCENECAPTURE_API FString ResolveFileFormat(const FString& Format, const FFrameMetrics& FrameMetrics) const override;
 
 	/** Estimate how long our duration is going to be for pre-allocation purposes. */
-	double GetEstimatedCaptureDurationSeconds() const { return 0.0; }
+	double GetEstimatedCaptureDurationSeconds() const override { return 0.0; }
 
 
-	virtual FFrameRate GetCaptureFrameRate() const { return Settings.GetFrameRate(); }
-	virtual const ICaptureStrategy& GetCaptureStrategy() const { return *CaptureStrategy; }
+	virtual FFrameRate GetCaptureFrameRate() const override { return Settings.GetFrameRate(); }
+	virtual const ICaptureStrategy& GetCaptureStrategy() const override { return *CaptureStrategy; }
 	// ~ICaptureProtocolHost interface
 
 protected:

@@ -88,7 +88,7 @@ public:
 	#pragma warning(disable:4838)
 #endif
 
-	STDMETHODIMP QueryInterface(REFIID RefID, void** Object)
+	STDMETHODIMP QueryInterface(REFIID RefID, void** Object) override
 	{
 		static const QITAB QITab[] =
 		{
@@ -103,12 +103,12 @@ public:
 	#pragma warning(pop)
 #endif
 
-	STDMETHODIMP_(ULONG) AddRef()
+	STDMETHODIMP_(ULONG) AddRef() override
 	{
 		return FPlatformAtomics::InterlockedIncrement(&RefCount);
 	}
 
-	STDMETHODIMP_(ULONG) Release()
+	STDMETHODIMP_(ULONG) Release() override
 	{
 		int32 CurrentRefCount = FPlatformAtomics::InterlockedDecrement(&RefCount);
 	

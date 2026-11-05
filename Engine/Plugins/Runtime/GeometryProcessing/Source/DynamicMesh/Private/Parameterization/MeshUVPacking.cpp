@@ -22,27 +22,27 @@ namespace UE::Geometry
 			Mesh = UVOverlay->GetParentMesh();
 		}
 
-		virtual FIndex3i GetTriangle(int32 TID) const
+		virtual FIndex3i GetTriangle(int32 TID) const override
 		{
 			return Mesh->GetTriangle(TID);
 		}
 
-		virtual FIndex3i GetUVTriangle(int32 TID) const
+		virtual FIndex3i GetUVTriangle(int32 TID) const override
 		{
 			return UVOverlay->GetTriangle(TID);
 		}
 
-		virtual FVector3d GetVertex(int32 VID) const
+		virtual FVector3d GetVertex(int32 VID) const override
 		{
 			return Mesh->GetVertex(VID);
 		}
 
-		virtual FVector2f GetUV(int32 EID) const
+		virtual FVector2f GetUV(int32 EID) const override
 		{
 			return UVOverlay->GetElement(EID);
 		}
 
-		virtual void SetUV(int32 EID, FVector2f UV)
+		virtual void SetUV(int32 EID, FVector2f UV) override
 		{
 			return UVOverlay->SetElement(EID, UV);
 		}

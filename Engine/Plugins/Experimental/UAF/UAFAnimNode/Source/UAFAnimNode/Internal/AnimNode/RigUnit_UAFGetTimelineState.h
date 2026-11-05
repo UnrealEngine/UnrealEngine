@@ -19,7 +19,7 @@ struct FRigUnit_UAFGetTimelineState : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API void Execute() override;
 
 	// Timeline state of the updating node, or defaults when none could be resolved
 	UPROPERTY(EditAnywhere, DisplayName = "Timeline State", Category = "Timeline", meta = (Output))

@@ -26,7 +26,7 @@ public:
 	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 	UE_API virtual void OnRegister() override;
 
-	UE_API virtual const Nanite::FResources* GetNaniteResources() const;
+	UE_API virtual const Nanite::FResources* GetNaniteResources() const override;
 
 	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 

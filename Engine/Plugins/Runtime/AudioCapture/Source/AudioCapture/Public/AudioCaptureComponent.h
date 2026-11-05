@@ -26,7 +26,7 @@ protected:
 	//~ End USynthComponent interface
 
 	//~ Begin UObject interface
-	UE_API virtual void BeginDestroy();
+	UE_API virtual void BeginDestroy() override;
 	UE_API virtual bool IsReadyForFinishDestroy() override;
 	UE_API virtual void FinishDestroy() override;
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;

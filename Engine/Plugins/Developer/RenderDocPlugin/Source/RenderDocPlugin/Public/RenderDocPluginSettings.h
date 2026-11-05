@@ -83,7 +83,7 @@ public:
 
 public:
 	UE_API virtual void PostInitProperties() override;
-	UE_API virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const override;
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override; 

@@ -3024,7 +3024,7 @@ class FArchiveCountMemGUID : public FArchive
 {
 public:
 	FArchiveCountMemGUID() : Mem( 0 ) { ArIsCountingMemory = true; }
-	void CountBytes( SIZE_T InNum, SIZE_T InMax ) { Mem += InMax; }
+	void CountBytes( SIZE_T InNum, SIZE_T InMax ) override { Mem += InMax; }
 	SIZE_T Mem;
 };
 

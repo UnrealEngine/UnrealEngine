@@ -28,7 +28,7 @@ class FSlateCanvasRenderTarget : public FRenderTarget
 {
 public:
 	/** FRenderTarget interface */
-	virtual FIntPoint GetSizeXY() const
+	virtual FIntPoint GetSizeXY() const override
 	{
 		if (IsInRenderingThread())
 		{

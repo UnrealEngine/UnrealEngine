@@ -16,5 +16,5 @@ class UNavFilter_AIControllerDefault : public UNavigationQueryFilter
 public:
 	AIMODULE_API UNavFilter_AIControllerDefault(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	AIMODULE_API virtual TSubclassOf<UNavigationQueryFilter> GetSimpleFilterForAgent(const UObject& Querier) const;
+	AIMODULE_API virtual TSubclassOf<UNavigationQueryFilter> GetSimpleFilterForAgent(const UObject& Querier) const override;
 };

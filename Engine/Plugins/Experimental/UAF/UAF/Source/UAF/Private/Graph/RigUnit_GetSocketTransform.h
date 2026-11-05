@@ -15,7 +15,7 @@ struct FRigUnit_GetSocketTransform : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The scene component to look up a socket transform for
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))

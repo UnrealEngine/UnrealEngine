@@ -26,7 +26,7 @@ public:
 
 	FGameplayCamerasSlateIMDebugWindow(FCameraSystemEvaluator& EvaluatorIn, FStringView Title, FStringView Command);
 
-	virtual void DrawContent(float DeltaTime);
+	virtual void DrawContent(float DeltaTime) override;
 
 private:
 

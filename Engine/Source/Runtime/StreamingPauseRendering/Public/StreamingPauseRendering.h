@@ -36,8 +36,8 @@ public:
 
 	// IModuleInterface interface
 
-	virtual void StartupModule();	
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;	
+	virtual void ShutdownModule() override;
 
 public:
 

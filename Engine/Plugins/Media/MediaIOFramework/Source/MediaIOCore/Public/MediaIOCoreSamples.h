@@ -164,7 +164,7 @@ public:
 	 * @return Number of samples.
 	 * @see AddAudio, PopAudio
 	 */
-	int32 NumAudioSamples() const
+	int32 NumAudioSamples() const override
 	{
 		return AudioSamples.NumSamples();
 	}
@@ -175,7 +175,7 @@ public:
 	 * @return Number of samples.
 	 * @see AddCaption, PopCaption
 	 */
-	int32 NumCaptionSamples() const
+	int32 NumCaptionSamples() const override
 	{
 		return CaptionSamples.NumSamples();
 	}
@@ -186,7 +186,7 @@ public:
 	 * @return Number of samples.
 	 * @see AddMetadata, PopMetada
 	 */
-	int32 NumMetadataSamples() const
+	int32 NumMetadataSamples() const override
 	{
 		return MetadataSamples.NumSamples();
 	}
@@ -197,7 +197,7 @@ public:
 	 * @return Number of samples.
 	 * @see AddSubtitle, PopSubtitle
 	 */
-	int32 NumSubtitleSamples() const
+	int32 NumSubtitleSamples() const override
 	{
 		return SubtitleSamples.NumSamples();
 	}
@@ -208,7 +208,7 @@ public:
 	 * @return Number of samples.
 	 * @see AddVideo, PopVideo
 	 */
-	int32 NumVideoSamples() const
+	int32 NumVideoSamples() const override
 	{
 		return VideoSamples.NumSamples();
 	}

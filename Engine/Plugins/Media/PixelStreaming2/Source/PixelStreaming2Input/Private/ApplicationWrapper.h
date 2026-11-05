@@ -105,7 +105,7 @@ namespace UE::PixelStreaming2Input
 		 * Return the current set of active modifier keys.
 		 * @return The current set of active modifier keys.
 		 */
-		virtual FModifierKeysState GetModifierKeys() const;
+		virtual FModifierKeysState GetModifierKeys() const override;
 
 	private:
 		FDelegateHandle OnEnginePreExitDelegateHandle;

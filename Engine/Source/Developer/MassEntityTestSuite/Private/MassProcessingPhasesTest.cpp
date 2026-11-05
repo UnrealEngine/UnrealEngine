@@ -122,7 +122,7 @@ struct FTestSetupTest : FProcessingPhasesTestBase
 		return false;
 	}
 
-	virtual bool PopulatePhasesConfig()
+	virtual bool PopulatePhasesConfig() override
 	{
 		PhasesConfig[0].ProcessorCDOs.Add(GetMutableDefault<UMassTestStaticCounterProcessor>());
 		return true;

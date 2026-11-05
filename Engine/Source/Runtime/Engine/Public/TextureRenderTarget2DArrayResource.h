@@ -25,7 +25,7 @@ public:
 	/**
 	 * 2DArray texture RT resource interface
 	 */
-	virtual class FTextureRenderTarget2DArrayResource* GetTextureRenderTarget2DArrayResource()
+	virtual class FTextureRenderTarget2DArrayResource* GetTextureRenderTarget2DArrayResource() override
 	{
 		return this;
 	}

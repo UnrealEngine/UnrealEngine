@@ -93,7 +93,7 @@ public:
 
 	UE_API virtual bool CanFilter() const override;
 
-	UE_API virtual bool HasAssetActions() const;
+	UE_API virtual bool HasAssetActions() const override;
 
 	UE_API virtual FText GetAssetActionName() const override;
 

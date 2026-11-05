@@ -20,7 +20,7 @@ struct FRigUnit_UAFGetNotifyValueBundle : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API void Execute() override;
 
 	// The notify dispatcher's live evaluated pose as a value bundle (reference pose when none is in scope)
 	UPROPERTY(EditAnywhere, DisplayName = "Value", Category = "Notify", meta = (Output))

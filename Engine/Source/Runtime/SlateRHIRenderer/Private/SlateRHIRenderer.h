@@ -145,7 +145,7 @@ private:
 	 */
 	void CleanUpdatableTextures();
 
-	void OnVirtualDesktopSizeChanged(const FDisplayMetrics& NewDisplayMetric);
+	void OnVirtualDesktopSizeChanged(const FDisplayMetrics& NewDisplayMetric) override;
 
 	/** A mapping of SWindows to their RHI implementation */
 	TMap<const SWindow*, FSlateViewportInfo*> WindowToViewportInfo;

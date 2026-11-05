@@ -78,7 +78,7 @@ struct FIKRetargetFilterBoneOp : public FIKRetargetOpBase
 	
 	UE_API virtual const UScriptStruct* GetType() const override;
 
-	UE_API virtual void OnPlaybackReset();
+	UE_API virtual void OnPlaybackReset() override;
 	
 	UPROPERTY()
 	FIKRetargetFilterBoneOpSettings Settings;

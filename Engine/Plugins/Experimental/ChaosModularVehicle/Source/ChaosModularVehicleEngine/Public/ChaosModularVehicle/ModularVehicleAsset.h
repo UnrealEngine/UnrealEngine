@@ -52,7 +52,7 @@ public:
 	UE_API UModularVehicleAsset(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	FModularVehicleAssetEdit EditRestCollection() { return FModularVehicleAssetEdit(this); }
 
-	UE_API void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITORONLY_DATA
 	/** Information for thumbnail rendering */

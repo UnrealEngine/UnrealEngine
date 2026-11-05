@@ -26,7 +26,7 @@ class ALobbyBeaconHost : public AOnlineBeaconHostObject
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin AOnlineBeaconHostObject Interface 
-	UE_API void NotifyClientDisconnected(AOnlineBeaconClient* LeavingClientActor);
+	UE_API void NotifyClientDisconnected(AOnlineBeaconClient* LeavingClientActor) override;
 	//~ End AOnlineBeaconHostObject Interface 
 
 	/**

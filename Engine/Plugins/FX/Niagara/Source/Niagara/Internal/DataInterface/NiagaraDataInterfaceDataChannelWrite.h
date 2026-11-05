@@ -213,7 +213,7 @@ public:
 	//We cannot have post stage overlap tick groups so that the write DI can publish it's contents to the data channel at the correct time to allow same frame reads.
 	virtual bool PostStageCanOverlapTickGroups() const override { return false; }
 
-	virtual uint32 GetGpuCountBufferEstimate() const { return 1; }
+	virtual uint32 GetGpuCountBufferEstimate() const override { return 1; }
 	//UNiagaraDataInterface Interface
 
 	NIAGARA_API virtual void InitAccessContext();

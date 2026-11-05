@@ -23,7 +23,7 @@ struct FTestMovieSceneEvalTemplate : public FMovieSceneEvalTemplate
 {
 	GENERATED_BODY()
 
-	virtual UScriptStruct& GetScriptStructImpl() const { return *StaticStruct(); }
+	virtual UScriptStruct& GetScriptStructImpl() const override { return *StaticStruct(); }
 };
 
 UCLASS(MinimalAPI)
@@ -285,7 +285,7 @@ public:
 	virtual void End(TSharedRef<FSharedPlaybackState> SharedPlaybackState, const UE::MovieScene::FEvaluationHookParams& Params) const override;
 	virtual void Trigger(TSharedRef<FSharedPlaybackState> SharedPlaybackState, const UE::MovieScene::FEvaluationHookParams& Params) const override;
 
-	virtual TArrayView<const FFrameNumber> GetTriggerTimes() const
+	virtual TArrayView<const FFrameNumber> GetTriggerTimes() const override
 	{
 		return TriggerTimes;
 	}

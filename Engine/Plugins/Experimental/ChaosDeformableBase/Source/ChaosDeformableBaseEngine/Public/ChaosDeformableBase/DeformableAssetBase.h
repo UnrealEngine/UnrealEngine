@@ -102,8 +102,8 @@ public:
 	//~ Begin USkinnedAsset interface
 	UE_API virtual FReferenceSkeleton& GetRefSkeleton() override;
 	UE_API virtual const FReferenceSkeleton& GetRefSkeleton() const override;
-	UE_API virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index);
-	UE_API virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const;
+	UE_API virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index) override;
+	UE_API virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const override;
 	UFUNCTION(BlueprintGetter)
 	virtual class UPhysicsAsset* GetShadowPhysicsAsset() const override
 	{
@@ -145,7 +145,7 @@ public:
 		return LODInfo;
 	}
 	UE_API virtual FSkeletalMeshRenderData* GetResourceForRendering() const override;
-	virtual int32 GetDefaultMinLod() const
+	virtual int32 GetDefaultMinLod() const override
 	{
 		return 0;
 	}

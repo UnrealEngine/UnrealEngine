@@ -24,12 +24,12 @@ public:
 	/**
 	 * Called right after the plugin DLL has been loaded and the plugin object has been created
 	 */
-	ADVANCEDWIDGETS_API virtual void StartupModule();
+	ADVANCEDWIDGETS_API virtual void StartupModule() override;
 
 	/**
 	 * Called before the plugin is unloaded, right before the plugin object is destroyed.
 	 */
-	ADVANCEDWIDGETS_API virtual void ShutdownModule();
+	ADVANCEDWIDGETS_API virtual void ShutdownModule() override;
 
 public:
 	ADVANCEDWIDGETS_API UE::PropertyViewer::FPropertyValueFactory& GetPropertyValueFactory() const;

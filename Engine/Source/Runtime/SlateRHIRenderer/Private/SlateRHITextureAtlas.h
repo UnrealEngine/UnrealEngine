@@ -54,7 +54,7 @@ public:
 
 	// FSlateTextureAtlas overrides.
 
-	virtual void ConditionalUpdateTexture( );
+	virtual void ConditionalUpdateTexture( ) override;
 
 private:
 

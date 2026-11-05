@@ -21,8 +21,8 @@ public:
 	virtual EWaterBodyType GetWaterBodyType() const override { return EWaterBodyType::Transition; }
 	UE_API virtual TArray<UPrimitiveComponent*> GetCollisionComponents(bool bInOnlyEnabledComponents = true) const override;
 	UE_API virtual TArray<UPrimitiveComponent*> GetStandardRenderableComponents() const override;
-	virtual bool CanEverAffectWaterMesh() const { return false; }
-	virtual bool CanEverAffectWaterInfo() const { return false; }
+	virtual bool CanEverAffectWaterMesh() const override { return false; }
+	virtual bool CanEverAffectWaterInfo() const override { return false; }
 
 	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 

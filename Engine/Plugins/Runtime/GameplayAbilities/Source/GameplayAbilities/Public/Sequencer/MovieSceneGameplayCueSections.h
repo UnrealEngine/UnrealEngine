@@ -166,7 +166,7 @@ private:
 
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
 	virtual void Trigger(TSharedRef<FSharedPlaybackState> SharedPlaybackState, const UE::MovieScene::FEvaluationHookParams& Params) const override;
-	virtual TArrayView<const FFrameNumber> GetTriggerTimes() const { return Channel.GetData().GetTimes(); }
+	virtual TArrayView<const FFrameNumber> GetTriggerTimes() const override { return Channel.GetData().GetTimes(); }
 
 	UPROPERTY(AssetRegistrySearchable)
 	FMovieSceneGameplayCueChannel Channel;

@@ -791,7 +791,7 @@ namespace Electra
 		public:
 			FMKVEBMLHeader(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVEBMLHeader() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetVersion() const { return Version; }
 			uint64 GetReadVersion() const { return ReadVersion; }
@@ -830,7 +830,7 @@ namespace Electra
 		public:
 			FMKVSeek(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVSeek() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetSeekPosition() const
 			{ return SeekPosition; }
@@ -868,7 +868,7 @@ namespace Electra
 		public:
 			FMKVSeekHead(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVSeekHead() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader)
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override
 			{
 				EParseResult Result = ParseElementList(Elements, InReader);
 				// We sort the Seek elements by their file position. This may avoid too many random file accesses
@@ -930,7 +930,7 @@ namespace Electra
 		public:
 			FMKVInfo(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVInfo() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetTimestampScale() const
 			{ return TimestampScale; }
@@ -957,7 +957,7 @@ namespace Electra
 		public:
 			FMKVBlockAdditionMapping(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVBlockAdditionMapping() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 		private:
 			TArray<uint8> BlockAddIDExtraData;
@@ -981,7 +981,7 @@ namespace Electra
 		public:
 			FMKVMasteringMetadata(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVMasteringMetadata() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			double GetPrimaryRChromaticityX() const { return PrimaryRChromaticityX; }
 			double GetPrimaryRChromaticityY() const { return PrimaryRChromaticityY; }
@@ -1029,7 +1029,7 @@ namespace Electra
 		public:
 			FMKVColour(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVColour() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			int32 GetMatrixCoefficients() const
 			{ return (int32)MatrixCoefficients; }
@@ -1102,7 +1102,7 @@ namespace Electra
 		public:
 			FMKVVideo(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVVideo() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			EMKVVideoInterlaceType GetInterlaced() const
 			{ return FlagInterlaced == 2 ? EMKVVideoInterlaceType::Progressive : FlagInterlaced == 1 ? EMKVVideoInterlaceType::Interlaced : EMKVVideoInterlaceType::Undetermined; }
@@ -1172,7 +1172,7 @@ namespace Electra
 		public:
 			FMKVAudio(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVAudio() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader)
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override
 			{
 				EParseResult Result = ParseElementList(Elements, InReader);
 				if (OutputSamplingFrequency == 0.0)
@@ -1213,7 +1213,7 @@ namespace Electra
 		public:
 			FMKVContentEncAESSettings(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVContentEncAESSettings() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetAESSettingsCipherMode() const
 			{ return AESSettingsCipherMode; }
@@ -1235,7 +1235,7 @@ namespace Electra
 		public:
 			FMKVContentEncryption(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVContentEncryption() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetContentEncAlgo() const
 			{ return ContentEncAlgo; }
@@ -1265,7 +1265,7 @@ namespace Electra
 		public:
 			FMKVContentCompression(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVContentCompression() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetContentCompAlgo() const
 			{ return ContentCompAlgo; }
@@ -1291,7 +1291,7 @@ namespace Electra
 		public:
 			FMKVContentEncoding(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVContentEncoding() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetContentEncodingOrder() const
 			{ return ContentEncodingOrder; }
@@ -1329,7 +1329,7 @@ namespace Electra
 		public:
 			FMKVContentEncodings(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVContentEncodings() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader)
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override
 			{
 				EParseResult Result = ParseElementList(Elements, InReader);
 				// The content encodings must be processed in descending `ContentEncodingOrder`, but it is not mandated
@@ -1483,7 +1483,7 @@ namespace Electra
 		public:
 			FMKVTracks(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVTracks() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			int32 GetNumberOfTracks() const
 			{ return Tracks.Num(); }
@@ -1506,7 +1506,7 @@ namespace Electra
 		public:
 			FMKVAttachedFile(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVAttachedFile() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 		private:
 			FString FileDescription;
@@ -1534,7 +1534,7 @@ namespace Electra
 		public:
 			FMKVAttachments(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVAttachments() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 		private:
 			TArray<TMKVElementPtr<FMKVAttachedFile>> Files;
@@ -1554,7 +1554,7 @@ namespace Electra
 		public:
 			FMKVChapters(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVChapters() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader)
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override
 			{
 				// Not using chapters. Skip over them.
 				return InReader->FetchSkipOver(ByteSize) ? EParseResult::Ok : EParseResult::Error;
@@ -1572,7 +1572,7 @@ namespace Electra
 		public:
 			FMKVSimpleTag(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVSimpleTag() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 		private:
 			TArray<uint8> TagBinary;
@@ -1602,7 +1602,7 @@ namespace Electra
 		public:
 			FMKVTargets(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVTargets() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 		private:
 			FString TargetType;
@@ -1632,7 +1632,7 @@ namespace Electra
 		public:
 			FMKVTag(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVTag() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 		private:
 			TArray<TMKVElementPtr<FMKVTargets>> Targets;
@@ -1654,7 +1654,7 @@ namespace Electra
 		public:
 			FMKVTags(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVTags() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 		private:
 			TArray<TMKVElementPtr<FMKVTag>> Tags;
@@ -1674,7 +1674,7 @@ namespace Electra
 		public:
 			FMKVCueReference(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVCueReference() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 		private:
 			uint64 CueRefTime = 0;
@@ -1694,7 +1694,7 @@ namespace Electra
 		public:
 			FMKVCueTrackPositions(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVCueTrackPositions() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetCueTrack() const
 			{ return CueTrack; }
@@ -1734,7 +1734,7 @@ namespace Electra
 		public:
 			FMKVCuePoint(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVCuePoint() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetCueTime() const
 			{ return CueTime; }
@@ -1795,7 +1795,7 @@ namespace Electra
 		public:
 			FMKVCues(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVCues() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader)
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override
 			{
 				EParseResult Result = ParseElementList(Elements, InReader);
 				if (Result == EParseResult::Ok)
@@ -1908,7 +1908,7 @@ namespace Electra
 		public:
 			FMKVBlockMore(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVBlockMore() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			uint64 GetBlockAddID() const
 			{ return BlockAddID; }
@@ -1934,7 +1934,7 @@ namespace Electra
 		public:
 			FMKVBlockAdditions(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVBlockAdditions() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override { return ParseElementList(Elements, InReader); }
 
 			const TArray<TMKVUniquePtr<FMKVBlockMore>>& GetBlockMore() const
 			{ return BlockMore; }
@@ -1956,7 +1956,7 @@ namespace Electra
 		public:
 			FMKVSegment(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVSegment() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader)
+			virtual EParseResult ParseElement(IMKVFetcher* InReader) override
 			{
 				ElementOffset = InReader->FetchCurrentOffset() - ByteOffset;
 				return ParseElementList(Elements, InReader);

@@ -27,10 +27,10 @@ public:
 	FOnDisplayRangeUpdated OnDisplayRangeUpdated;
 
 	/** ISparseSampledSequenceTransportCoordinator interface */
-	UE_API const TRange<double> GetDisplayRange() const;
+	UE_API const TRange<double> GetDisplayRange() const override;
 	UE_API const double GetFocusPoint() const override;
 	UE_API void ScrubFocusPoint(const float InTargetFocusPoint, const bool bIsMoving) override;
-	UE_API const bool IsScrubbing() const;
+	UE_API const bool IsScrubbing() const override;
 	UE_API const bool IsScrolling() const;
 	UE_API void SetScrolling(const bool bInIsScrolling);
 	UE_API void SetProgressRatio(const float NewRatio) override;

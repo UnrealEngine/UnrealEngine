@@ -77,7 +77,7 @@ namespace BuoyancyAlgorithms
 	public:
 		FBuoyancyBoxShape(const Chaos::FAABB3& InLocalBox) : LocalBox(InLocalBox) {};
 		
-		void Initialize() {}
+		void Initialize() override {}
 
 		int32 NumVertices() const override { return 8; }
 		int32 NumEdges() const override { return 12; }
@@ -87,7 +87,7 @@ namespace BuoyancyAlgorithms
 
 		Chaos::FVec3 GetVertex(int32 Index) const override { return LocalBox.GetVertex(Index); }
 
-		void GetEdgeVertices(int EdgeIndex, int32& OutIndex0, int32& OutIndex1) const
+		void GetEdgeVertices(int EdgeIndex, int32& OutIndex0, int32& OutIndex1) const override
 		{
 			const Chaos::FAABBEdge CurrEdge = LocalBox.GetEdge(EdgeIndex);
 			OutIndex0 = CurrEdge.VertexIndex0;
@@ -118,7 +118,7 @@ namespace BuoyancyAlgorithms
 		int NumMaxIntersectionsPoints() const override { return Convex->NumVertices(); }
 		Chaos::FVec3 GetVertex(int32 Index) const override { return Convex->GetVertex(Index); }
 
-		void GetEdgeVertices(int EdgeIndex, int32& OutIndex0, int32& OutIndex1) const
+		void GetEdgeVertices(int EdgeIndex, int32& OutIndex0, int32& OutIndex1) const override
 		{
 			OutIndex0 = Convex->GetEdgeVertex(EdgeIndex, 0);
 			OutIndex1 = Convex->GetEdgeVertex(EdgeIndex, 1);

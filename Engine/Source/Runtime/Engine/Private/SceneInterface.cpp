@@ -91,7 +91,7 @@ public:
 	virtual void UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU) override {}
 	virtual void UpdatePrimitiveOcclusionBoundsSlack(UPrimitiveComponent* Primitive, float NewSlack) override {}
 	virtual void UpdatePrimitiveDrawDistance(UPrimitiveComponent* Primitive, float MinDrawDistance, float MaxDrawDistance, float VirtualTextureMaxDrawDistance) override {}
-	virtual void UpdateInstanceCullDistance(UPrimitiveComponent* Primitive, float StartCullDistance, float EndCullDistance) {}
+	virtual void UpdateInstanceCullDistance(UPrimitiveComponent* Primitive, float StartCullDistance, float EndCullDistance) override {}
 	virtual void UpdatePrimitiveAttachment(UPrimitiveComponent* Primitive) override {}
 	virtual void UpdateCustomPrimitiveData(UPrimitiveComponent* Primitive) override {}
 
@@ -103,8 +103,8 @@ public:
 	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) override {}
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) override {}
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override {}
-	virtual bool HasSkyLightRequiringLightingBuild() const { return false; }
-	virtual bool HasAtmosphereLightRequiringLightingBuild() const { return false; }
+	virtual bool HasSkyLightRequiringLightingBuild() const override { return false; }
+	virtual bool HasAtmosphereLightRequiringLightingBuild() const override { return false; }
 
 	virtual void AddDecal(UDecalComponent*) override {}
 	virtual void RemoveDecal(UDecalComponent*) override {}
@@ -143,9 +143,9 @@ public:
 	virtual void AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override {}
 	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override {}
 
-	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() { return nullptr; }
-	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() { return nullptr; }
-	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() { return nullptr; }
+	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() override { return nullptr; }
+	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() override { return nullptr; }
+	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() override { return nullptr; }
 	virtual ISkinningSceneExtension* GetSkinningSceneExtension() override { return nullptr; }
 
 	virtual void AddHairStrands(FHairStrandsInstance* Proxy) override {}

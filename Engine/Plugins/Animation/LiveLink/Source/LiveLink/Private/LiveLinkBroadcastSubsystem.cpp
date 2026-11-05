@@ -53,7 +53,7 @@ public:
 		return NSLOCTEXT("LiveLinkBroadcastSource", "BroadcastSourceStatus", "Active");
 	}
 
-	void ReceiveClient(ILiveLinkClient*, FGuid)
+	void ReceiveClient(ILiveLinkClient*, FGuid) override
 	{
 	}
 

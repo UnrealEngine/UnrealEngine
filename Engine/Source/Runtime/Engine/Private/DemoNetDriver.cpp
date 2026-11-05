@@ -457,7 +457,7 @@ public:
 		}
 	}
 
-	virtual void StartTask()
+	virtual void StartTask() override
 	{
 	}
 

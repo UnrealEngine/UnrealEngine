@@ -62,8 +62,8 @@ namespace NDISimCacheReaderLocal
 
 	struct FNDIProxy : public FNiagaraDataInterfaceProxy
 	{
-		virtual int32 PerInstanceDataPassedToRenderThreadSize() const { return 0; }
-		virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& Instance) {}
+		virtual int32 PerInstanceDataPassedToRenderThreadSize() const override { return 0; }
+		virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& Instance) override {}
 
 		TMap<FNiagaraSystemInstanceID, FInstanceData_RenderThread>	PerInstanceData_RenderThread;
 	};

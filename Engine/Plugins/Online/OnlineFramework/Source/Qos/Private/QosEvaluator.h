@@ -168,7 +168,7 @@ private:
 	 */
 
 	/** Quick access to the current world */
-	UE_API UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const override;
 
 	/** Quick access to the world timer manager */
 	UE_API FTimerManager& GetWorldTimerManager() const;

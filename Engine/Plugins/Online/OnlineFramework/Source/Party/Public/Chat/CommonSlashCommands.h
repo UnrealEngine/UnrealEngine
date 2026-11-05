@@ -22,7 +22,7 @@ public:
 	UE_API virtual void ExecuteSlashCommand(USocialUser* OptionalTargetUser) const override;
 	UE_API virtual bool IsEnabled() const override;
 	UE_API virtual bool CanExecuteSpacebarFromPartialTokens(const TArray<FString>& UserTextTokens) const override;
-	virtual bool HasSpacebarExecuteFunctionality() const { return true; }
+	virtual bool HasSpacebarExecuteFunctionality() const override { return true; }
 
 private:
 	ESocialChannelType ChannelType;

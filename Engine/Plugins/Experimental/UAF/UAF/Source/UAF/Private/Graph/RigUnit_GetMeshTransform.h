@@ -14,9 +14,9 @@ struct FRigUnit_GetMeshTransform : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
-	virtual FString GetUnitSubTitle() const { return TEXT("Mesh"); };
+	virtual FString GetUnitSubTitle() const override { return TEXT("Mesh"); };
 
 	// The world transform of the bound mesh
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Output))

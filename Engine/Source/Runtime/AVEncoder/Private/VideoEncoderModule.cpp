@@ -9,7 +9,7 @@ class FAVEncoderModule : public IModuleInterface
 {
 public:
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		AVEncoder::FVideoEncoderFactory::Shutdown();

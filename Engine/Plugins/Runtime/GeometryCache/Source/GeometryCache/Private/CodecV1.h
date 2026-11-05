@@ -295,7 +295,7 @@ public:
 	* @param Reader - Reader holding the frame's bit stream
 	* @param OutMeshData - Decoded mesh
 	*/
-	virtual bool DecodeFrameData(FBufferReader &Reader, FGeometryCacheMeshData &OutMeshData);
+	virtual bool DecodeFrameData(FBufferReader &Reader, FGeometryCacheMeshData &OutMeshData) override;
 private:
 
 	/** Decode a buffer of vertex indices from abitstream */

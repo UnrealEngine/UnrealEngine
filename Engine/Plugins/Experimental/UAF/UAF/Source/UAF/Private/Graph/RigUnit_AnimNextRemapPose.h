@@ -22,7 +22,7 @@ struct FRigUnit_AnimNextRemapPose : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// Pose to read
 	UPROPERTY(EditAnywhere, DisplayName = "Input Pose", Category = "Graph", meta = (Input))

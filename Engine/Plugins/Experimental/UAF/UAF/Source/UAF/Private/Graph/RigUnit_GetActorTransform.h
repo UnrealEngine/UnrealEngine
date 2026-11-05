@@ -15,9 +15,9 @@ struct FRigUnit_GetActorTransform : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
-	virtual FString GetUnitSubTitle() const { return TEXT("Actor"); };
+	virtual FString GetUnitSubTitle() const override { return TEXT("Actor"); };
 
 	// The transform of our host actor
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Output))

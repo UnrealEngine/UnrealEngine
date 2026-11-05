@@ -98,7 +98,7 @@ namespace UE::Niagara::DataInterfaceAudioSpectrum::Private
 			InstanceDataFromGT->~FGameToRenderInstanceData();
 		}
 
-		virtual void PreStage(const FNDIGpuComputePreStageContext& Context)
+		virtual void PreStage(const FNDIGpuComputePreStageContext& Context) override
 		{
 			const FNiagaraSystemInstanceID SystemInstanceID = Context.GetSystemInstanceID();
 			FInstanceData_RenderThread& InstanceData = SystemInstancesToInstanceData_RT.FindChecked(SystemInstanceID);

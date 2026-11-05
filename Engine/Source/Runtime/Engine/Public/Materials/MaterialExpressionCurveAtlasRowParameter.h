@@ -24,7 +24,7 @@ class UMaterialExpressionCurveAtlasRowParameter : public UMaterialExpressionScal
 
 	virtual bool IsUsedAsAtlasPosition() const override { return true; }
 	virtual UObject* GetReferencedTexture() const override;
-	virtual bool CanReferenceTexture() const { return true; }
+	virtual bool CanReferenceTexture() const override { return true; }
 
 #if WITH_EDITOR
 	virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const override;

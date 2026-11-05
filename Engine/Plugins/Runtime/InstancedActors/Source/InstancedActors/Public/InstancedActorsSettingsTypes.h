@@ -333,7 +333,7 @@ struct FInstancedActorsClassSettings : public FInstancedActorsClassSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = InstancedActors)
 	FInstancedActorsSettings OverrideSettings;
 
-	virtual FInstancedStruct MakeOverrideSettings() const { return FInstancedStruct::Make<FInstancedActorsSettings>(OverrideSettings); }
+	virtual FInstancedStruct MakeOverrideSettings() const override { return FInstancedStruct::Make<FInstancedActorsSettings>(OverrideSettings); }
 };
 
 #undef UE_API

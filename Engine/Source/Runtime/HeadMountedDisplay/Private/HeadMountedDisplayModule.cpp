@@ -17,13 +17,13 @@
 
 class FHeadMountedDisplayModule : public IHeadMountedDisplayModule
 {
-	virtual TSharedPtr< class IXRTrackingSystem, ESPMode::ThreadSafe > CreateTrackingSystem()
+	virtual TSharedPtr< class IXRTrackingSystem, ESPMode::ThreadSafe > CreateTrackingSystem() override
 	{
 		TSharedPtr<IXRTrackingSystem, ESPMode::ThreadSafe> DummyVal = nullptr;
 		return DummyVal;
 	}
 
-	FString GetModuleKeyName() const
+	FString GetModuleKeyName() const override
 	{
 		return FString("Default");
 	}

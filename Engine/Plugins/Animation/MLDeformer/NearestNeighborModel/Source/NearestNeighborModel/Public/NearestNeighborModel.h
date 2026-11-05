@@ -361,7 +361,7 @@ public:
 	virtual int32 GetNumFloatsPerBone() const override { return NearestNeighborNumFloatsPerBone; }
 	virtual int32 GetNumFloatsPerCurve() const override { return NearestNeighborNumFloatsPerCurve; }
 	UE_API virtual bool IsTrained() const override;
-	UE_API virtual FString GetDefaultDeformerGraphAssetPath() const;
+	UE_API virtual FString GetDefaultDeformerGraphAssetPath() const override;
 	// ~END UMLDeformerModel overrides.
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")

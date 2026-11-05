@@ -29,7 +29,7 @@ public:
 
 protected:
 	//~ Begin UObject Interface.
-	virtual void Serialize(FArchive& Ar);
+	virtual void Serialize(FArchive& Ar) override;
 	virtual bool NeedsLoadForServer() const override { return false; }
 	//~ End UObject Interface.
 	//~ Begin AActor Interface.

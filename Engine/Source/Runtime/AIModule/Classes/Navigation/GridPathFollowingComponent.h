@@ -27,7 +27,7 @@ public:
 	AIMODULE_API virtual void UpdatePathSegment() override;
 	AIMODULE_API virtual void Reset() override;
 	AIMODULE_API virtual void ResumeMove(FAIRequestID RequestID = FAIRequestID::CurrentRequest) override;
-	AIMODULE_API virtual void OnPathUpdated();
+	AIMODULE_API virtual void OnPathUpdated() override;
 
 	bool HasActiveGrid() const { return ActiveGridIdx != INDEX_NONE; }
 	int32 GetActiveGridIdx() const { return ActiveGridIdx; }

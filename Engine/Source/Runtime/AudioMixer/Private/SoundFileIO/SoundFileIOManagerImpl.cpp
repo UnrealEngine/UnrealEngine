@@ -820,7 +820,7 @@ namespace Audio
 			}
 		}
 
-		ESoundFileError::Type Init(const TArray<uint8>* InData)
+		ESoundFileError::Type Init(const TArray<uint8>* InData) override
 		{
 			return ESoundFileError::Type::NONE;
 		}
@@ -842,7 +842,7 @@ namespace Audio
 			return ESoundFileError::Type::NONE;
 		}
 
-		ESoundFileError::Type GetDescription(FSoundFileDescription& OutputDescription, TArray<ESoundFileChannelMap::Type>& OutChannelMap)
+		ESoundFileError::Type GetDescription(FSoundFileDescription& OutputDescription, TArray<ESoundFileChannelMap::Type>& OutChannelMap) override
 		{
 			SoundFileData->GetDescription(OutputDescription);
 			SoundFileData->GetChannelMap(OutChannelMap);
@@ -1220,7 +1220,7 @@ namespace Audio
 			return ESoundFileError::Type::NONE;
 		}
 
-		ESoundFileError::Type Init(const TArray<uint8>* InData)
+		ESoundFileError::Type Init(const TArray<uint8>* InData) override
 		{
 			SoundData = InData;
 
@@ -1276,7 +1276,7 @@ namespace Audio
 			return ESoundFileError::Type::NONE;
 		}
 
-		ESoundFileError::Type GetDescription(FSoundFileDescription& OutputDescription, TArray<ESoundFileChannelMap::Type>& OutChannelMap)
+		ESoundFileError::Type GetDescription(FSoundFileDescription& OutputDescription, TArray<ESoundFileChannelMap::Type>& OutChannelMap) override
 		{
 			OutputDescription = Description;
 			OutChannelMap = ChannelMap;

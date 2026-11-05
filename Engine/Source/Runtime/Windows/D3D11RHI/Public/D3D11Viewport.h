@@ -63,7 +63,7 @@ public:
 	{
 		CustomPresent = InCustomPresent;
 	}
-	virtual FRHICustomPresent* GetCustomPresent() const { return CustomPresent; }
+	virtual FRHICustomPresent* GetCustomPresent() const override { return CustomPresent; }
 
 	virtual void* GetNativeWindow(void** AddParam = nullptr) const override { return (void*)WindowHandle; }
 	static D3D11RHI_API FD3D11Texture* GetSwapChainSurface(FD3D11DynamicRHI* D3DRHI, EPixelFormat PixelFormat, uint32 SizeX, uint32 SizeY, IDXGISwapChain* SwapChain);

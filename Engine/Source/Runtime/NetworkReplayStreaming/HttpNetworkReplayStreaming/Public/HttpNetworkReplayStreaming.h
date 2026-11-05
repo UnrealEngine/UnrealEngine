@@ -20,11 +20,11 @@ class FHttpStreamFArchive : public FArchive
 public:
 	FHttpStreamFArchive() : Pos( 0 ), bAtEndOfReplay( false ) {}
 
-	UE_API virtual void	Serialize( void* V, int64 Length );
-	UE_API virtual int64	Tell();
-	UE_API virtual int64	TotalSize();
-	UE_API virtual void	Seek( int64 InPos );
-	UE_API virtual bool	AtEnd();
+	UE_API virtual void	Serialize( void* V, int64 Length ) override;
+	UE_API virtual int64	Tell() override;
+	UE_API virtual int64	TotalSize() override;
+	UE_API virtual void	Seek( int64 InPos ) override;
+	UE_API virtual bool	AtEnd() override;
 
 	TArray< uint8 >	Buffer;
 	int32			Pos;
@@ -262,7 +262,7 @@ public:
 	virtual EReplayStreamerState GetReplayStreamerState() const override { return StreamerState; }
 	virtual void		SetTimeBufferHintSeconds(const float InTimeBufferHintSeconds) override {}
 	virtual void		RefreshHeader() override;
-	virtual void		DownloadHeader(const FDownloadHeaderCallback& Delegate);
+	virtual void		DownloadHeader(const FDownloadHeaderCallback& Delegate) override;
 	virtual uint32		GetMaxFriendlyNameSize() const override { return 0; }
 
 	virtual EStreamingOperationResult SetDemoPath(const FString& DemoPath) override

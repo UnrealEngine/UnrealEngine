@@ -125,8 +125,8 @@ protected:
 	UE_API virtual void SaveProperties() override;
 	UE_API virtual void SetPreviewCallbacks() override;
 
-	UE_API virtual FString GetCreatedAssetName() const;
-	UE_API virtual FText GetActionName() const;
+	UE_API virtual FString GetCreatedAssetName() const override;
+	UE_API virtual FText GetActionName() const override;
 
 	// IDynamicMeshOperatorFactory API
 	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
@@ -156,7 +156,7 @@ protected:
 
 	bool bTrimMode = false;
 
-	UE_API virtual int32 GetHiddenGizmoIndex() const;
+	UE_API virtual int32 GetHiddenGizmoIndex() const override;
 
 	// Update visibility of ghostly preview meshes (used to show trimming or subtracting surface)
 	UE_API void UpdatePreviewsVisibility();

@@ -15,7 +15,7 @@ struct FRigUnit_AnimNextParameterBeginExecution : public FRigUnit_AnimNextParame
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	UE_API void Execute();
+	UE_API void Execute() override;
 
 	virtual FString GetUnitLabel() const override { return EntryPoint.ToString(); };
 	virtual FName GetEventName() const override { return EntryPoint; }

@@ -37,7 +37,7 @@ public:
 #endif
 
 protected:
-	UE_API virtual UMetaSoundSource* GetMetaSoundSource();
+	UE_API virtual UMetaSoundSource* GetMetaSoundSource() override;
 
 private:
 	UPROPERTY(Transient)

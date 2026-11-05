@@ -129,7 +129,7 @@ protected:
 	/** @return true if the user is already logged as being a part of a given chat room, false otherwise */
 	UE_API bool IsAlreadyInChatRoom(const FUniqueNetIdRepl& LocalUserId, const FChatRoomId& ChatRoomId) const;
 
-	UE_API UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const override;
 	UE_API FTimerManager& GetTimerManager() const;
 };
 

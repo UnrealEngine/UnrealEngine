@@ -29,31 +29,31 @@ public:
 
 	//~ IMFAsyncCallback interface
 
-	STDMETHODIMP_(ULONG) AddRef();
-	STDMETHODIMP GetParameters(unsigned long*, unsigned long*);
-	STDMETHODIMP Invoke(IMFAsyncResult* AsyncResult);
-	STDMETHODIMP QueryInterface(REFIID RefID, void** Object);
-	STDMETHODIMP_(ULONG) Release();
+	STDMETHODIMP_(ULONG) AddRef() override;
+	STDMETHODIMP GetParameters(unsigned long*, unsigned long*) override;
+	STDMETHODIMP Invoke(IMFAsyncResult* AsyncResult) override;
+	STDMETHODIMP QueryInterface(REFIID RefID, void** Object) override;
+	STDMETHODIMP_(ULONG) Release() override;
 
 public:
 
 	//~ IMFByteStream interface
 
-	STDMETHODIMP BeginRead(BYTE* pb, ULONG cb, IMFAsyncCallback* pCallback, IUnknown* punkState);
-	STDMETHODIMP BeginWrite(const BYTE* pb, ULONG cb, IMFAsyncCallback* pCallback, IUnknown* punkState);
-	STDMETHODIMP Close();
-	STDMETHODIMP EndRead(IMFAsyncResult* pResult, ULONG* pcbRead);
-	STDMETHODIMP EndWrite(IMFAsyncResult* pResult, ULONG* pcbWritten);
-	STDMETHODIMP Flush();
-	STDMETHODIMP GetCapabilities(DWORD* pdwCapabilities);
-	STDMETHODIMP GetCurrentPosition(QWORD* pqwPosition);
-	STDMETHODIMP GetLength(QWORD* pqwLength);
-	STDMETHODIMP IsEndOfStream(BOOL* pfEndOfStream);
-	STDMETHODIMP Read(BYTE* pb, ULONG cb, ULONG* pcbRead);
-	STDMETHODIMP Seek(MFBYTESTREAM_SEEK_ORIGIN SeekOrigin, LONGLONG qwSeekOffset, DWORD dwSeekFlags, QWORD* pqwCurrentPosition);
-	STDMETHODIMP SetLength(QWORD qwLength);
-	STDMETHODIMP SetCurrentPosition(QWORD qwPosition);
-	STDMETHODIMP Write(const BYTE* pb, ULONG cb, ULONG* pcbWritten);
+	STDMETHODIMP BeginRead(BYTE* pb, ULONG cb, IMFAsyncCallback* pCallback, IUnknown* punkState) override;
+	STDMETHODIMP BeginWrite(const BYTE* pb, ULONG cb, IMFAsyncCallback* pCallback, IUnknown* punkState) override;
+	STDMETHODIMP Close() override;
+	STDMETHODIMP EndRead(IMFAsyncResult* pResult, ULONG* pcbRead) override;
+	STDMETHODIMP EndWrite(IMFAsyncResult* pResult, ULONG* pcbWritten) override;
+	STDMETHODIMP Flush() override;
+	STDMETHODIMP GetCapabilities(DWORD* pdwCapabilities) override;
+	STDMETHODIMP GetCurrentPosition(QWORD* pqwPosition) override;
+	STDMETHODIMP GetLength(QWORD* pqwLength) override;
+	STDMETHODIMP IsEndOfStream(BOOL* pfEndOfStream) override;
+	STDMETHODIMP Read(BYTE* pb, ULONG cb, ULONG* pcbRead) override;
+	STDMETHODIMP Seek(MFBYTESTREAM_SEEK_ORIGIN SeekOrigin, LONGLONG qwSeekOffset, DWORD dwSeekFlags, QWORD* pqwCurrentPosition) override;
+	STDMETHODIMP SetLength(QWORD qwLength) override;
+	STDMETHODIMP SetCurrentPosition(QWORD qwPosition) override;
+	STDMETHODIMP Write(const BYTE* pb, ULONG cb, ULONG* pcbWritten) override;
 
 private:
 

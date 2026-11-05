@@ -17,7 +17,7 @@ public:
 	UE_API void UpdateCollision(FVector InBoxExtent, bool bSplinePointsChanged);
 	
 	virtual bool IsZeroExtent() const override { return BoxExtent.IsZero(); }
-	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	UE_API virtual UBodySetup* GetBodySetup() override;
 
 #if UE_ENABLE_DEBUG_DRAWING

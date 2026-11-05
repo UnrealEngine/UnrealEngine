@@ -106,7 +106,7 @@ public:
 	UE_API virtual bool Open(const FString& Url, const IMediaOptions* Options) override;
 	UE_API virtual bool Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& Archive, const FString& OriginalUrl, const IMediaOptions* Options) override;
 
-	UE_API FString GetInfo() const;
+	UE_API FString GetInfo() const override;
 	UE_API virtual IMediaCache& GetCache() override;
 	UE_API virtual IMediaControls& GetControls() override;
 	UE_API virtual bool GetPlayerFeatureFlag(EFeatureFlag Flag) const override;

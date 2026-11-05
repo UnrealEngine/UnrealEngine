@@ -14,7 +14,7 @@ DECLARE_CYCLE_STAT(TEXT("Chaos Cache Token Execute"), MovieSceneEval_ChaosCache_
 /** Used to set Manual Tick back to previous when outside section */
 struct FPreAnimatedChaosCacheTokenProducer : IMovieScenePreAnimatedTokenProducer
 {
-	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const
+	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
 	{
 		struct FToken : IMovieScenePreAnimatedToken
 		{
@@ -25,7 +25,7 @@ struct FPreAnimatedChaosCacheTokenProducer : IMovieScenePreAnimatedTokenProducer
 				CacheMode = InChaosCache->CacheMode;
 			}
 
-			virtual void RestoreState(UObject& ObjectToRestore, const UE::MovieScene::FRestoreStateParams& Params)
+			virtual void RestoreState(UObject& ObjectToRestore, const UE::MovieScene::FRestoreStateParams& Params) override
 			{
 				AChaosCacheManager* ChaosCache = CastChecked<AChaosCacheManager>(&ObjectToRestore);
 				ChaosCache->StartMode = StartMode;

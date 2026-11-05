@@ -27,7 +27,7 @@ public:
 	UE_API virtual FFieldClass* GetPropertyClass() const override;
 
 	UE_API virtual void ApplyDataToResolvedObject() override;
-	UE_API virtual TArray<uint8> GetDataFromResolvedObject() const;
+	UE_API virtual TArray<uint8> GetDataFromResolvedObject() const override;
 
 	UE_API virtual void ApplyViaFunctionSetter(UObject* TargetObject) override;
 

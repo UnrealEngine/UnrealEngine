@@ -29,9 +29,9 @@ public:
 	FTexture2DArrayResource(UTexture2DArray* InOwner, const FTexture2DArrayResource* InProxiedResource);
 
 	// Dynamic cast methods.
-	virtual FTexture2DArrayResource* GetTexture2DArrayResource() { return this; }
+	virtual FTexture2DArrayResource* GetTexture2DArrayResource() override { return this; }
 	// Dynamic cast methods (const).
-	virtual const FTexture2DArrayResource* GetTexture2DArrayResource() const { return this; }
+	virtual const FTexture2DArrayResource* GetTexture2DArrayResource() const override { return this; }
 
 	virtual uint64 GetPlatformMipsSize(uint32 NumMips) const override;
 

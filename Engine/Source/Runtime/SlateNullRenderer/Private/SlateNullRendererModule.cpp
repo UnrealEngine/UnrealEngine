@@ -29,7 +29,7 @@ public:
 
 	// FSlateShaderResourceManager interface
 	virtual FSlateShaderResourceProxy* GetShaderResource(const FSlateBrush& Brush, FVector2f LocalSize, float DrawScale) override { return nullptr; }
-	virtual ISlateAtlasProvider* GetTextureAtlasProvider() { return this; }
+	virtual ISlateAtlasProvider* GetTextureAtlasProvider() override { return this; }
 	virtual FSlateResourceHandle GetResourceHandle( const FSlateBrush& InBrush ) override 
 	{
 		static const FSlateResourceHandle NullHandle(MakeShareable(new FSlateSharedHandleData));

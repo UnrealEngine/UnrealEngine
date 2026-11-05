@@ -68,7 +68,7 @@ class ControlRigBSpline : public ControlRigBaseSpline
 public:
 	ControlRigBSpline(const TArrayView<const FVector>& InControlPoints, const uint16 InDegree, const bool bInClosed, const bool bInClamped);
 
-	virtual FVector GetPointAtParam(float Param);
+	virtual FVector GetPointAtParam(float Param) override;
 
 };
 
@@ -83,7 +83,7 @@ public:
 
 	virtual void SetControlPoints(const TArrayView<const FVector>& InControlPoints) override;
 	
-	virtual FVector GetPointAtParam(float Param);
+	virtual FVector GetPointAtParam(float Param) override;
 
 };
 

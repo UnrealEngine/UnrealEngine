@@ -77,7 +77,7 @@ public:
 	UPROPERTY(Transient)
 	FShaderValueContainer CachedShaderValue;
 
-	UE_API void PostLoad();
+	UE_API void PostLoad() override;
 #if WITH_EDITOR
 	UE_API void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API void PreEditUndo() override;

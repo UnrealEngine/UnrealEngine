@@ -5,8 +5,7 @@
 #include "PlayerCore.h"
 #include "Player/PlayerSessionServices.h"
 #include "ParameterDictionary.h"
-
-
+#include "Runtime/HTTP/HTTPManager.h"
 
 namespace Electra
 {
@@ -32,7 +31,7 @@ namespace Electra
 			return TypeName;
 		}
 
-		virtual const FString& GetType() const
+		virtual const FString& GetType() const override
 		{
 			return Type();
 		}

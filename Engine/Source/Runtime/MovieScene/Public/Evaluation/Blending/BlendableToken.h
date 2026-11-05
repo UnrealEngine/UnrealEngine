@@ -164,7 +164,7 @@ private:
 	{
 		TData(T In) : Data(MoveTemp(In)) {}
 
-		virtual void AddTo(WorkingDataType& CumulativeBlend, float InWeight, EMovieSceneBlendType InBlendType, int32 InBlendingOrder, TMovieSceneInitialValueStore<DataType>& InitialValueStore) const
+		virtual void AddTo(WorkingDataType& CumulativeBlend, float InWeight, EMovieSceneBlendType InBlendType, int32 InBlendingOrder, TMovieSceneInitialValueStore<DataType>& InitialValueStore) const override
 		{
 			// Use the default BlendValue function, or any other BlendValue function found through ADL on WorkingDataType
 			using UE::MovieScene::BlendValue;

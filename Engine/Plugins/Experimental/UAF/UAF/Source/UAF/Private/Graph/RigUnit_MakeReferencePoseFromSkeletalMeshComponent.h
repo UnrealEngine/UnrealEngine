@@ -15,9 +15,9 @@ struct FRigUnit_MakeReferencePoseFromSkeletalMeshComponent : public FRigUnit_Ani
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
-	virtual FString GetUnitSubTitle() const { return TEXT("Skeletal Mesh Component"); };
+	virtual FString GetUnitSubTitle() const override { return TEXT("Skeletal Mesh Component"); };
 
 	// Reference pose to write
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, Output))

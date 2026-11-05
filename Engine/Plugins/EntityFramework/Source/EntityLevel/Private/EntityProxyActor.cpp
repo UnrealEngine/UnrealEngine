@@ -135,7 +135,7 @@ private:
 	TSet<UObject*> ReferencedObjects;
 
 	// The serialize operator is private as we don't support changing RootObject. */
-	FArchive& operator<<(UObject*& Object)
+	FArchive& operator<<(UObject*& Object) override
 	{
 		if (Object != NULL)
 		{

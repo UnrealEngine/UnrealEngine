@@ -19,7 +19,7 @@ struct FRigUnit_UAFGetIncomingPose : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The incoming pose: the pose from the entry beneath this one, or the ref pose for the base entry.
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Output))

@@ -102,33 +102,33 @@ public:
 	 * @param InDeclaration A declaration from which to construct the widget.
 	 */
 	UE_API virtual void Construct(const SAudioSliderBase::FArguments& InDeclaration);
-	UE_API virtual const float GetOutputValue(const float InSliderValue);
-	UE_API virtual const float GetSliderValue(const float OutputValue);
+	UE_API virtual const float GetOutputValue(const float InSliderValue) override;
+	UE_API virtual const float GetSliderValue(const float OutputValue) override;
 	UE_API virtual const float GetOutputValueForText(const float InSliderValue);
 	UE_API virtual const float GetSliderValueForText(const float OutputValue);
 	
 	/**
 	 * Set the slider's linear (0-1 normalized) value. 
 	 */
-	UE_API void SetSliderValue(float InSliderValue);
+	UE_API void SetSliderValue(float InSliderValue) override;
 	UE_API void SetSliderValue(TAttribute<float> InSliderValue);
-	UE_API FVector2D ComputeDesiredSize(float) const;
-	UE_API void SetDesiredSizeOverride(const FVector2D DesiredSize);
+	UE_API FVector2D ComputeDesiredSize(float) const override;
+	UE_API void SetDesiredSizeOverride(const FVector2D DesiredSize) override;
 
 	UE_API void SetOrientation(EOrientation InOrientation);
 	UE_API void SetSliderBackgroundColor(FSlateColor InSliderBackgroundColor);
 	UE_API void SetSliderBarColor(FSlateColor InSliderBarColor);
 	UE_API void SetSliderThumbColor(FSlateColor InSliderThumbColor);
 	UE_API void SetWidgetBackgroundColor(FSlateColor InWidgetBackgroundColor);
-	UE_API virtual void SetOutputRange(const FVector2D Range);
+	UE_API virtual void SetOutputRange(const FVector2D Range) override;
 
 	// Text label functions 
-	UE_API void SetLabelBackgroundColor(FSlateColor InColor);
-	UE_API void SetUnitsText(const FText Units);
-	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetLabelBackgroundColor(FSlateColor InColor) override;
+	UE_API void SetUnitsText(const FText Units) override;
+	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly) override;
 	UE_API void SetValueTextReadOnly(const bool bIsReadOnly);
 	UE_API void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
-	UE_API void SetShowUnitsText(const bool bShowUnitsText);
+	UE_API void SetShowUnitsText(const bool bShowUnitsText) override;
 
 protected:
 	const FAudioSliderStyle* Style;
@@ -174,13 +174,13 @@ class SAudioSlider
 public:
 	UE_API SAudioSlider();
 	virtual ~SAudioSlider() = default;
-	UE_API virtual void Construct(const SAudioSliderBase::FArguments& InDeclaration);
+	UE_API virtual void Construct(const SAudioSliderBase::FArguments& InDeclaration) override;
 	UE_API void SetLinToOutputCurve(const TWeakObjectPtr<const UCurveFloat> LinToOutputCurve);
 	UE_API void SetOutputToLinCurve(const TWeakObjectPtr<const UCurveFloat> OutputToLinCurve);
 	UE_API const TWeakObjectPtr<const UCurveFloat> GetOutputToLinCurve();
 	UE_API const TWeakObjectPtr<const UCurveFloat> GetLinToOutputCurve();
-	UE_API const float GetOutputValue(const float InSliderValue);
-	UE_API const float GetSliderValue(const float OutputValue);
+	UE_API const float GetOutputValue(const float InSliderValue) override;
+	UE_API const float GetSliderValue(const float OutputValue) override;
 
 protected:
 	// Curves for mapping linear (0.0 - 1.0) to output (ex. dB for volume)  
@@ -196,10 +196,10 @@ class SAudioVolumeSlider
 {
 public:
 	UE_API SAudioVolumeSlider();
-	UE_API void Construct(const SAudioSlider::FArguments& InDeclaration);
+	UE_API void Construct(const SAudioSlider::FArguments& InDeclaration) override;
 
-	UE_API const float GetOutputValue(const float InSliderValue);
-	UE_API const float GetSliderValue(const float OutputValue);
+	UE_API const float GetOutputValue(const float InSliderValue) override;
+	UE_API const float GetSliderValue(const float OutputValue) override;
 	UE_API const float GetOutputValueForText(const float InSliderValue) override;
 	UE_API const float GetSliderValueForText(const float OutputValue) override;
 	UE_API void SetUseLinearOutput(bool InUseLinearOutput);
@@ -225,9 +225,9 @@ class SAudioFrequencySlider
 {
 public:
 	UE_API SAudioFrequencySlider();
-	UE_API void Construct(const SAudioSlider::FArguments& InDeclaration);
-	UE_API const float GetOutputValue(const float InSliderValue);
-	UE_API const float GetSliderValue(const float OutputValue);
+	UE_API void Construct(const SAudioSlider::FArguments& InDeclaration) override;
+	UE_API const float GetOutputValue(const float InSliderValue) override;
+	UE_API const float GetSliderValue(const float OutputValue) override;
 };
 
 #undef UE_API

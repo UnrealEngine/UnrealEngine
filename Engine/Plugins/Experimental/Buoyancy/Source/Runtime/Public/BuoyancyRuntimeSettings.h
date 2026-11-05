@@ -18,7 +18,7 @@ class UBuoyancyRuntimeSettings : public UDeveloperSettings
 
 public:
 
-	UE_API virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const override;
 
 	/** Whether or not the buoyancy subsystem should run.
 	    The subsystem has a public interface for enabling/disabling, so

@@ -109,11 +109,11 @@ public:
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target) const override { return true; }
 
 #if WITH_NIAGARA_DEBUGGER
-	virtual void DrawDebugHud(FNDIDrawDebugHudContext& DebugHudContext) const { GetProxyAs<INDIArrayProxyBase>()->DrawDebugHud(DebugHudContext); }
+	virtual void DrawDebugHud(FNDIDrawDebugHudContext& DebugHudContext) const override { GetProxyAs<INDIArrayProxyBase>()->DrawDebugHud(DebugHudContext); }
 #endif
 
-	NIAGARA_API virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const;
-	NIAGARA_API virtual bool Equals(const UNiagaraDataInterface* Other) const;
+	NIAGARA_API virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
+	NIAGARA_API virtual bool Equals(const UNiagaraDataInterface* Other) const override;
 
 	virtual int32 PerInstanceDataSize() const override { return GetProxyAs<INDIArrayProxyBase>()->PerInstanceDataSize(); }
 	virtual bool InitPerInstanceData(void* InPerInstanceData, FNiagaraSystemInstance* SystemInstance) override { return GetProxyAs<INDIArrayProxyBase>()->InitPerInstanceData(this, InPerInstanceData, SystemInstance); }

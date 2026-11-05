@@ -32,7 +32,7 @@ struct FInt32Actuator : TMovieSceneBlendingActuator<int32>
 		return FMovieSceneBlendingActuatorID(TypeID);
 	}
 
-	virtual void Actuate(UObject* InObject, TCallTraits<int32>::ParamType InValue, const TBlendableTokenStack<int32>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player)
+	virtual void Actuate(UObject* InObject, TCallTraits<int32>::ParamType InValue, const TBlendableTokenStack<int32>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) override
 	{
 		using namespace UE::MovieScene::Test;
 		
@@ -40,7 +40,7 @@ struct FInt32Actuator : TMovieSceneBlendingActuator<int32>
 		GBlendingTestValue = InValue;
 	}
 
-	virtual int32 RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const
+	virtual int32 RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const override
 	{
 		using namespace UE::MovieScene::Test;
 
@@ -51,17 +51,17 @@ struct FInt32Actuator : TMovieSceneBlendingActuator<int32>
 struct FNullPlayer : IMovieScenePlayer
 {
 	FMovieSceneRootEvaluationTemplateInstance RootInstance;
-	FMovieSceneRootEvaluationTemplateInstance& GetEvaluationTemplate()
+	FMovieSceneRootEvaluationTemplateInstance& GetEvaluationTemplate() override
 	{
 		return RootInstance;
 	}
 
 	UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
-	virtual void SetViewportSettings(const TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) {}
+	virtual void SetViewportSettings(const TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) override {}
 	UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
-	virtual void GetViewportSettings(TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) const {}
-	virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const { return EMovieScenePlayerStatus::Stopped; }
-	virtual void SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus) {}
+	virtual void GetViewportSettings(TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) const override {}
+	virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override { return EMovieScenePlayerStatus::Stopped; }
+	virtual void SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus) override {}
 };
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneBlendingTest, "System.Engine.Sequencer.Blending.Basic", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

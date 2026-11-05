@@ -68,7 +68,7 @@ public:
 	/** Returns the instances that need to spawn for a given min,max region */
 	FOLIAGE_API void GetInstancesToSpawn(TArray<FProceduralFoliageInstance>& OutInstances, const FVector& Min = FVector(-FLT_MAX, -FLT_MAX, -FLT_MAX), const FVector& Max = FVector(FLT_MAX, FLT_MAX, FLT_MAX) ) const;
 
-	FOLIAGE_API virtual void Serialize(FArchive& Ar);
+	FOLIAGE_API virtual void Serialize(FArchive& Ar) override;
 
 	/** Takes a tile index and returns a random tile associated with that index. */
 	FOLIAGE_API const UProceduralFoliageTile* GetRandomTile(int32 X, int32 Y);

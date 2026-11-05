@@ -20,7 +20,7 @@ class USocialPartyChatRoom : public USocialChatRoom
 	GENERATED_BODY()
 
 public:
-	UE_API virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType);
+	UE_API virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType) override;
 
 protected:
 	UE_API virtual void HandlePartyMemberLeft(EMemberExitedReason Reason);

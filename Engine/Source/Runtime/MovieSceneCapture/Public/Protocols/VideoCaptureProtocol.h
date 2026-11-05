@@ -34,8 +34,8 @@ public:
 public:
 	MOVIESCENECAPTURE_API virtual bool SetupImpl() override;
 	MOVIESCENECAPTURE_API virtual void FinalizeImpl() override;
-	MOVIESCENECAPTURE_API virtual FFramePayloadPtr GetFramePayload(const FFrameMetrics& FrameMetrics);
-	MOVIESCENECAPTURE_API virtual void ProcessFrame(FCapturedFrameData Frame);
+	MOVIESCENECAPTURE_API virtual FFramePayloadPtr GetFramePayload(const FFrameMetrics& FrameMetrics) override;
+	MOVIESCENECAPTURE_API virtual void ProcessFrame(FCapturedFrameData Frame) override;
 	MOVIESCENECAPTURE_API virtual bool CanWriteToFileImpl(const TCHAR* InFilename, bool bOverwriteExisting) const override;
 
 protected:

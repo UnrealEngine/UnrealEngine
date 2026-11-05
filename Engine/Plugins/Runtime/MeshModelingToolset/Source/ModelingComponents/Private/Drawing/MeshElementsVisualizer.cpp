@@ -21,9 +21,9 @@ public:
 
 	FTemporaryDynamicMeshWireframeSource(const FDynamicMesh3& MeshIn) : Mesh(MeshIn) {}
 
-	virtual bool IsValid() const { return true; }
+	virtual bool IsValid() const override { return true; }
 
-	virtual FBoxSphereBounds GetBounds() const 
+	virtual FBoxSphereBounds GetBounds() const override 
 	{ 
 		FAxisAlignedBox3d Bounds = Mesh.GetBounds();
 
@@ -37,27 +37,27 @@ public:
 		}
 	}
 
-	virtual FVector GetVertex(int32 Index) const
+	virtual FVector GetVertex(int32 Index) const override
 	{
 		return (FVector)Mesh.GetVertex(Index);
 	}
 
-	virtual int32 GetEdgeCount() const
+	virtual int32 GetEdgeCount() const override
 	{
 		return Mesh.EdgeCount();
 	}
 
-	virtual int32 GetMaxEdgeIndex() const
+	virtual int32 GetMaxEdgeIndex() const override
 	{
 		return Mesh.MaxEdgeID();
 	}
 
-	virtual bool IsEdge(int32 Index) const
+	virtual bool IsEdge(int32 Index) const override
 	{
 		return Mesh.IsEdge(Index);
 	}
 
-	virtual void GetEdge(int32 EdgeIndex, int32& VertIndexAOut, int32& VertIndexBOut, EMeshEdgeType& TypeOut) const
+	virtual void GetEdge(int32 EdgeIndex, int32& VertIndexAOut, int32& VertIndexBOut, EMeshEdgeType& TypeOut) const override
 	{
 		FIndex2i EdgeV = Mesh.GetEdgeV(EdgeIndex);
 		VertIndexAOut = EdgeV.A;

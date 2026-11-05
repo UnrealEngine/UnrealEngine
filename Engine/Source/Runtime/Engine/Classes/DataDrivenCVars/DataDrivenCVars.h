@@ -106,7 +106,7 @@ public:
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	ENGINE_API virtual FName GetCategoryName() const;
+	ENGINE_API virtual FName GetCategoryName() const override;
 
 protected:
 

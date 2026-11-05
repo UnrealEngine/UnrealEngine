@@ -60,9 +60,9 @@ public:
 	//
 
 	UE_API virtual void Shutdown() override;
-	UE_API virtual bool SupportsSleep() const;
-	UE_API virtual bool Sleep();
-	UE_API virtual bool Restore();
+	UE_API virtual bool SupportsSleep() const override;
+	UE_API virtual bool Sleep() override;
+	UE_API virtual bool Restore() override;
 
 
 	virtual FGeometryIdentifier GetIdentifier() const override
@@ -135,7 +135,7 @@ public:
 
 	UE_API virtual bool ConvertSelection(const FGeometrySelection& FromSelectionIn, FGeometrySelection& ToSelectionOut, const UE::Geometry::EEnumerateSelectionConversionParams ConversionParams) override;
 
-	virtual FTransform GetLocalToWorldTransform() const
+	virtual FTransform GetLocalToWorldTransform() const override
 	{
 		return (FTransform)GetWorldTransformFunc();
 	}
@@ -338,9 +338,9 @@ protected:
 class FDynamicMeshComponentSelectorFactory : public IGeometrySelectorFactory
 {
 public:
-	UE_API virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const;
+	UE_API virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const override;
 
-	UE_API virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const;
+	UE_API virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const override;
 };
 
 
