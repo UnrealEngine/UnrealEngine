@@ -127,7 +127,7 @@ public:
 	virtual bool PowerOn() override;
 	virtual bool IsAuthorized() const override { return bIsDeviceAuthorized; }
 	virtual bool Reboot(bool bReconnect = false) override;
-	virtual bool SupportsFeature(ETargetDeviceFeatures Feature) const;
+	virtual bool SupportsFeature(ETargetDeviceFeatures Feature) const override;
 	virtual bool TerminateProcess(const int64 ProcessId) override;
 	virtual void SetUserCredentials(const FString& UserName, const FString& UserPassword) override;
 	virtual bool GetUserCredentials(FString& OutUserName, FString& OutUserPassword) override;

@@ -100,7 +100,7 @@ public:
 
 	void Resolve(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerResolved&& OnResolved) final;
 
-	[[nodiscard]] FStringView GetPackagePath() const
+	[[nodiscard]] FStringView GetPackagePath() const override
 	{
 		return PackagePath;
 	}

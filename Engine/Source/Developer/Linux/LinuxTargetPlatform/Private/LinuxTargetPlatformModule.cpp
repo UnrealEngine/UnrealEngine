@@ -14,7 +14,7 @@ class FLinuxTargetPlatformModule
 	: public ITargetPlatformModule
 {
 public:
-	virtual void GetTargetPlatforms(TArray<ITargetPlatform*>& TargetPlatforms)
+	virtual void GetTargetPlatforms(TArray<ITargetPlatform*>& TargetPlatforms) override
 	{
 
 	}

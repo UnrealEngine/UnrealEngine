@@ -101,7 +101,7 @@ public:
 		}
 	}
 
-	virtual FString GetDescription() const
+	virtual FString GetDescription() const override
 	{
 		return Description;
 	}

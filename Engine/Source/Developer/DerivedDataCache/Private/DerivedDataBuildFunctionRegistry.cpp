@@ -31,10 +31,10 @@ public:
 	FBuildFunctionRegistry();
 	~FBuildFunctionRegistry();
 
-	const IBuildFunction* FindFunction(FUtf8StringView Function) const;
-	const IBuildFunction* FindFunction(FUtf8StringView Function, const FGuid& Version) const;
-	FGuid FindFunctionVersion(FUtf8StringView Function) const;
-	void IterateFunctionVersions(TFunctionRef<void(FUtf8StringView Function, const FGuid& Version)> Visitor) const;
+	const IBuildFunction* FindFunction(FUtf8StringView Function) const override;
+	const IBuildFunction* FindFunction(FUtf8StringView Function, const FGuid& Version) const override;
+	FGuid FindFunctionVersion(FUtf8StringView Function) const override;
+	void IterateFunctionVersions(TFunctionRef<void(FUtf8StringView Function, const FGuid& Version)> Visitor) const override;
 
 private:
 	void OnModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature);

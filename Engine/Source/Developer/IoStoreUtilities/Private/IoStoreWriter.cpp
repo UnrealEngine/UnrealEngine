@@ -2170,7 +2170,7 @@ public:
 	{
 	}
 
-	void SetReferenceChunkDatabase(TSharedPtr<IIoStoreWriterReferenceChunkDatabase> InReferenceChunkDatabase, TSharedPtr<IIoStoreWriterReferenceChunkDatabase> InPatchInPlaceReferenceChunkDatabase)
+	void SetReferenceChunkDatabase(TSharedPtr<IIoStoreWriterReferenceChunkDatabase> InReferenceChunkDatabase, TSharedPtr<IIoStoreWriterReferenceChunkDatabase> InPatchInPlaceReferenceChunkDatabase) override
 	{
 		if (InPatchInPlaceReferenceChunkDatabase.IsValid())
 		{
@@ -2202,7 +2202,7 @@ public:
 		ReferenceChunkDatabase->NotifyAddedToWriter(ContainerSettings.ContainerId, FPaths::GetBaseFilename(TocFilePath));
 	}
 
-	void EnumerateChunks(TFunction<bool(FIoStoreTocChunkInfo&&)>&& Callback) const
+	void EnumerateChunks(TFunction<bool(FIoStoreTocChunkInfo&&)>&& Callback) const override
 	{
 		const FIoStoreTocResource& TocResource = TocBuilder.GetTocResource();
 
@@ -2475,7 +2475,7 @@ public:
 				return OrderHint;
 			}
 
-			TArrayView<const FFileRegion> GetRegions()
+			TArrayView<const FFileRegion> GetRegions() override
 			{
 				return TArrayView<const FFileRegion>();
 			}
@@ -3131,7 +3131,7 @@ public:
 		bHasResult = true;
 	}
 
-	TIoStatusOr<FIoStoreWriterResult> GetResult()
+	TIoStatusOr<FIoStoreWriterResult> GetResult() override
 	{
 		if (!bHasResult)
 		{

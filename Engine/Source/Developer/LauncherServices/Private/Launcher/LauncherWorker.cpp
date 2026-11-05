@@ -1979,7 +1979,7 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 				InWorker->OnOutputReceived().AddRaw(this, &FLauncherWaitTask::HandleOutputReceived);
 			}
 
-			virtual void Exit()
+			virtual void Exit() override
 			{
 				LauncherWorker->OnOutputReceived().RemoveAll(this);
 			}

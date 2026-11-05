@@ -322,11 +322,11 @@ public:
 		DLCName = InDLCName;
 	}
 
-	virtual bool IsDLCIncludingEngineContent() const
+	virtual bool IsDLCIncludingEngineContent() const override
 	{
 		return DLCIncludeEngineContent;
 	}
-	virtual void SetDLCIncludeEngineContent(bool InDLCIncludeEngineContent)
+	virtual void SetDLCIncludeEngineContent(bool InDLCIncludeEngineContent) override
 	{
 		DLCIncludeEngineContent = InDLCIncludeEngineContent;
 	}
@@ -1830,7 +1830,7 @@ public:
 		return bMakeBinaryConfig;
 	}
 
-	virtual void SetClientArchitectures( const TArray<FString>& InArchitectures )
+	virtual void SetClientArchitectures( const TArray<FString>& InArchitectures ) override
 	{
 		ClientArchitectures = InArchitectures;
 	}
@@ -1840,7 +1840,7 @@ public:
 		return ClientArchitectures;
 	}
 
-	virtual void SetServerArchitectures( const TArray<FString>& InArchitectures )
+	virtual void SetServerArchitectures( const TArray<FString>& InArchitectures ) override
 	{
 		ServerArchitectures = InArchitectures;
 	}
@@ -1850,7 +1850,7 @@ public:
 		return ServerArchitectures;
 	}
 
-	virtual void SetEditorArchitectures( const TArray<FString>& InArchitectures )
+	virtual void SetEditorArchitectures( const TArray<FString>& InArchitectures ) override
 	{
 		EditorArchitectures = InArchitectures;
 	}
@@ -1866,7 +1866,7 @@ public:
 
 
 
-	virtual TArray<FString> GetBuildTargets() const
+	virtual TArray<FString> GetBuildTargets() const override
 	{
 		if (BuildTargetSpecified)
 		{
@@ -1878,19 +1878,19 @@ public:
 		}
 	}
 
-	virtual void AddBuildTarget( const FString& InBuildTarget )
+	virtual void AddBuildTarget( const FString& InBuildTarget ) override
 	{
 		BuildTargets.AddUnique(InBuildTarget);
 		Validate();
 	}
 
-	virtual void RemoveBuildTarget( const FString& InBuildTarget )
+	virtual void RemoveBuildTarget( const FString& InBuildTarget ) override
 	{
 		BuildTargets.Remove(InBuildTarget);
 		Validate();
 	}
 
-	virtual void ClearBuildTargets()
+	virtual void ClearBuildTargets() override
 	{
 		BuildTargets.Reset();
 		Validate();

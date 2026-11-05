@@ -194,7 +194,7 @@ public:
 
 	}
 
-	virtual bool InitializeHostPlatform()
+	virtual bool InitializeHostPlatform() override
 	{
 		// if the platform doesn't need anything, it's valid to do nothing
 		return true;

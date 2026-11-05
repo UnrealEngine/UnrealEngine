@@ -1384,11 +1384,11 @@ public:
 		RemoveUATCommand(InternalName);
 	}
 
-	virtual void SetAutomatedTestBuildPath( const FString& InAutomatedTestBuildPath )
+	virtual void SetAutomatedTestBuildPath( const FString& InAutomatedTestBuildPath ) override
 	{
 		AutomatedTestBuildPath = InAutomatedTestBuildPath;
 	}
-	virtual const FString& GetAutomatedTestBuildPath() const
+	virtual const FString& GetAutomatedTestBuildPath() const override
 	{
 		return AutomatedTestBuildPath;
 	}
@@ -1464,7 +1464,7 @@ public:
 		return UATCommands;
 	}
 
-	virtual ILauncherProfileUATCommandPtr GetUATCommand( const TCHAR* InternalName ) const
+	virtual ILauncherProfileUATCommandPtr GetUATCommand( const TCHAR* InternalName ) const override
 	{
 		const ILauncherProfileUATCommandRef* CommandPtr = UATCommands.FindByPredicate([InternalName]( const ILauncherProfileUATCommandRef& Test )
 		{

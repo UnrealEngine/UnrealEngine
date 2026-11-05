@@ -42,7 +42,7 @@ public:
 	/** Destructor. */
 	virtual ~FTextureFormatManagerModule() = default;
 
-	virtual void ShutdownModule()
+	virtual void ShutdownModule() override
 	{
 		FModuleManager::Get().OnModulesChanged().RemoveAll(this);
 	}

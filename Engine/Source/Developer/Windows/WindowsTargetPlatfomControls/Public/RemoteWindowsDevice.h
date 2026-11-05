@@ -119,7 +119,7 @@ public:
 		return RunWdRemote( FString::Printf(TEXT("/action:terminate /processid:%lld"), ProcessId));
 	}
 
-	virtual bool TerminateLaunchedProcess(const FString& ProcessIdentifier)
+	virtual bool TerminateLaunchedProcess(const FString& ProcessIdentifier) override
 	{
 		int64 ProcessId = FCString::Atoi64(*ProcessIdentifier);
 		return (ProcessId > 0) && TerminateProcess(ProcessId);

@@ -28,7 +28,7 @@ public:
 	{
 	}
 protected:
-	virtual void GetTargetPlatformControls(TArray<ITargetPlatformControls*>& TargetPlatforms, FName& PlatformSettingsModuleName)
+	virtual void GetTargetPlatformControls(TArray<ITargetPlatformControls*>& TargetPlatforms, FName& PlatformSettingsModuleName) override
 	{
 		if (FAndroidTargetPlatformControls::IsUsable())
 		{

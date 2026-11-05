@@ -70,7 +70,7 @@ public:
 	 * and subdirectories. Kept files are added to Generator.Manifest. Kept subdirectories are added to
 	 * this->DirectoryVisitQueue. Return value is whether IterateDirectory should continue.
 	 */
-	bool Visit(const TCHAR* InnerFileNameOrDirectory, bool bIsDirectory);
+	bool Visit(const TCHAR* InnerFileNameOrDirectory, bool bIsDirectory) override;
 
 public:
 	FManifestGenerator& Generator;

@@ -69,7 +69,7 @@ public:
 		return LauncherServicesSDKNotInstalled.Broadcast(PlatformName, DocLink);
 	}
 
-	virtual FString GetExecutableForCommandlets() const
+	virtual FString GetExecutableForCommandlets() const override
 	{
 		FString ExecutableName;
 #if WITH_EDITOR

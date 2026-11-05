@@ -39,7 +39,7 @@ public:
 		return true;
 	}
 
-	virtual void Disconnect( )
+	virtual void Disconnect( ) override
 	{ }
 
 	virtual ETargetDeviceTypes GetDeviceType( ) const override
@@ -199,7 +199,7 @@ public:
 		return TargetPlatformControls;
 	}
 
-	virtual bool IsConnected( )
+	virtual bool IsConnected( ) override
 	{
 		return true;
 	}

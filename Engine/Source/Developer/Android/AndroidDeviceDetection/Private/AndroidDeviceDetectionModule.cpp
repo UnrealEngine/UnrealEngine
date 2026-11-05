@@ -77,22 +77,22 @@ public:
 public:
 
 	// FRunnable interface.
-	virtual bool Init(void) 
+	virtual bool Init(void) override 
 	{ 
 		return true; 
 	}
 
-	virtual void Exit(void) 
+	virtual void Exit(void) override 
 	{
 	}
 
-	virtual void Stop()
+	virtual void Stop() override
 	{
 		bStopRequested.store(true, std::memory_order_relaxed);
 		StopEvent.Notify();
 	}
 
-	virtual uint32 Run()
+	virtual uint32 Run() override
 	{
 		if (bStopRequested.load(std::memory_order_relaxed))
 		{

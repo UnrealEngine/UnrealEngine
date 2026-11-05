@@ -36,8 +36,8 @@ public:
 protected:
 	// IHttpReceiver Interface
 
-	ZEN_API TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse);
-	ZEN_API IHttpReceiver* OnComplete(IHttpResponse& LocalResponse);
+	ZEN_API TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse) override;
+	ZEN_API IHttpReceiver* OnComplete(IHttpResponse& LocalResponse) override;
 
 protected:
 	THttpUniquePtr<IHttpRequest> Request;

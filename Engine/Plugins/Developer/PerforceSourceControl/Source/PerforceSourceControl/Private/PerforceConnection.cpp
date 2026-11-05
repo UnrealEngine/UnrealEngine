@@ -236,7 +236,7 @@ public:
 	}
 
 	/**  Called by P4API when it output a chunk of binary data from a file (commonly via P4 Print) */
-	void OutputBinary(const char* DataPtr, int DataLength)
+	void OutputBinary(const char* DataPtr, int DataLength) override
 	{
 		if (IsCollectingData())
 		{

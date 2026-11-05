@@ -108,7 +108,7 @@ namespace CookArtifactViewImpl
 			return FString(LeafFilename).MatchesWildcard(WildCard);
 		}
 
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
 			if ((bIsDirectory && bDirectories) || (!bIsDirectory && bFiles))
 			{

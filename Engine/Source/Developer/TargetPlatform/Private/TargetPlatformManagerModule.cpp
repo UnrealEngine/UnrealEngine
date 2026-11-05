@@ -631,7 +631,7 @@ public:
 	}
 
 
-	virtual void Initialize()
+	virtual void Initialize() override
 	{
 		if (bIsInitialized)
 		{
@@ -657,7 +657,7 @@ public:
 
 	// ITargetPlatformManagerModule interface
 
-	virtual bool HasInitErrors(FString* OutErrorMessages) const
+	virtual bool HasInitErrors(FString* OutErrorMessages) const override
 	{
 		if (OutErrorMessages)
 		{
@@ -759,7 +759,7 @@ public:
 		return FindTargetPlatform(FName(Name));
 	}
 
-	virtual ITargetPlatform* FindTargetPlatformWithSupport(FName SupportType, FName RequiredSupportedValue)
+	virtual ITargetPlatform* FindTargetPlatformWithSupport(FName SupportType, FName RequiredSupportedValue) override
 	{
 		// first try to find an active target platform. if that fails, try all target platforms.
 		// this gives priority to the active target platform if multiple platforms support the same value
@@ -1501,7 +1501,7 @@ protected:
 		}
 	}
 
-	bool UpdateAfterSDKInstall(FName PlatformName)
+	bool UpdateAfterSDKInstall(FName PlatformName) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::UpdateAfterSDKInstall);
 

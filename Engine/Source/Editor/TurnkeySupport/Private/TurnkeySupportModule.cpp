@@ -1094,7 +1094,7 @@ public:
 class FTurnkeySupportCommands : public TCommands<FTurnkeySupportCommands>
 {
 public:
-	void RegisterCommands()
+	void RegisterCommands() override
 	{
 		UI_COMMAND(PackagingSettings, "Packaging Settings...", "Opens the settings for project packaging", EUserInterfaceActionType::Button, FInputChord());
 		ActionList->MapAction(PackagingSettings, FExecuteAction::CreateLambda([] {} ));

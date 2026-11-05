@@ -373,7 +373,7 @@ public:
 
 	// Returns whether we expect to be able to load the chunk from the reference chunk database.
 	// This can be called from any thread, though in the presence of existing hashes it's single threaded.
-	virtual bool ChunkExists(const FIoContainerId& InContainerId, const FIoHash& InSourceHash, const FIoChunkId& InChunkId, int32& OutNumChunkBlocks, FIoHash& OutIoChunkHash)
+	virtual bool ChunkExists(const FIoContainerId& InContainerId, const FIoHash& InSourceHash, const FIoChunkId& InChunkId, int32& OutNumChunkBlocks, FIoHash& OutIoChunkHash) override
 	{
 		if (!bValid)
 		{
@@ -460,7 +460,7 @@ public:
 
 	// This function was not written to be thread safe as it's only ever called from
 	// the iostore begindispatch thread (i.e. is not async)
-	virtual UE::Tasks::FTask RetrieveChunk(const FIoContainerId& InContainerId, const FIoChunkId& InChunkId, TUniqueFunction<void(TIoStatusOr<FIoStoreCompressedReadResult>)> InCompleteCallback)
+	virtual UE::Tasks::FTask RetrieveChunk(const FIoContainerId& InContainerId, const FIoChunkId& InChunkId, TUniqueFunction<void(TIoStatusOr<FIoStoreCompressedReadResult>)> InCompleteCallback) override
 	{
 		if (!bValid)
 		{
@@ -9944,7 +9944,7 @@ public:
 		
 	}
 
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, const FFileStatData& StatData)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, const FFileStatData& StatData) override
 	{
 		if (StatData.bIsDirectory)
 		{

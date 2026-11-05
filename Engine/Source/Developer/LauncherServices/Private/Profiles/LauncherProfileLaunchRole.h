@@ -61,7 +61,7 @@ public:
 		return VsyncEnabled;
 	}
 
-	virtual void Load(const FJsonObject& Object)
+	virtual void Load(const FJsonObject& Object) override
 	{
 		AssignedDevice = Object.GetStringField(TEXT("AssignedDevice"));
 		CommandLine = Object.GetStringField(TEXT("CommandLine"));
@@ -73,7 +73,7 @@ public:
 		VsyncEnabled = Object.GetBoolField(TEXT("VsyncEnabled"));
 	}
 
-	virtual void Save(TJsonWriter<>& Writer, const TCHAR* InName = TEXT(""))
+	virtual void Save(TJsonWriter<>& Writer, const TCHAR* InName = TEXT("")) override
 	{
 		Writer.WriteObjectStart(InName);
 		Writer.WriteValue(TEXT("AssignedDevice"), AssignedDevice);

@@ -32,7 +32,7 @@ public:
 	 */
 	COREUOBJECT_API void SerializeObjectAndReferencedExports(UObject* RootObject);
 	/** Restore the collector to empty. */
-	COREUOBJECT_API void Reset();
+	COREUOBJECT_API void Reset() override;
 	TArray<UObject*> GetExports() const;
 	const TMap<FSoftObjectPath, ESoftObjectPathCollectType>& GetImports() const;
 	const TMap<FName, ESoftObjectPathCollectType>& GetImportedPackages() const;

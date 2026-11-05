@@ -151,7 +151,7 @@ FPackageStoreOptimizer::FCookedHeaderData FPackageStoreOptimizer::LoadCookedHead
 			FArchive::SetFilterEditorOnly(InAr.IsFilterEditorOnly());
 		}
 
-		FArchive& operator<<(FName& Name)
+		FArchive& operator<<(FName& Name) override
 		{
 			int32 NameIndex = 0;
 			int32 Number = 0;

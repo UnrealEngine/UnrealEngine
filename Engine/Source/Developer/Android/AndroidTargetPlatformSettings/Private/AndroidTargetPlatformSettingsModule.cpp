@@ -28,23 +28,23 @@ public:
 	{
 
 	}
-	void GetSinglePlatformSettings(TMap<EAndroidTextureFormatCategory, ITargetPlatformSettings*>& OutMap)
+	void GetSinglePlatformSettings(TMap<EAndroidTextureFormatCategory, ITargetPlatformSettings*>& OutMap) override
 	{
 		OutMap = SinglePlatformSettings;
 	}
 
-	ITargetPlatformSettings* GetMultiPlatformSettings()
+	ITargetPlatformSettings* GetMultiPlatformSettings() override
 	{
 		return MultiTargetPlatformSettings;
 	}
 
-	ITargetPlatformSettings* GetXRPlatformSettings()
+	ITargetPlatformSettings* GetXRPlatformSettings() override
 	{
 		return XRTargetPlatformSettings;
 	}
 
 protected:
-	virtual void GetTargetPlatformSettings(TArray<ITargetPlatformSettings*>& TargetPlatforms)
+	virtual void GetTargetPlatformSettings(TArray<ITargetPlatformSettings*>& TargetPlatforms) override
 	{
 		ITargetPlatformSettings* VanillaTP = new FAndroidTargetPlatformSettings();
 		TargetPlatforms.Add(VanillaTP);
