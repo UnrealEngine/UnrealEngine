@@ -277,6 +277,10 @@ def scan(stage, classes=True, compute_brotli=False, log=print, rebrotli=False, r
 
 # ---------------------------------------------------------------------------------------------------------- web
 
+TIER_DESKTOP = re.compile(r'(?:SP|SF)_WEBGPU_SM5')
+TIER_MOBILE = re.compile(r'(?:SP|SF)_WEBGPU_ES3_1')
+
+
 def web_phases(stage, files):
     """Before play: page files + the loader's cache list entries without a late flag; late: the rest of the list."""
     cache = os.path.join(stage, 'wasm-cache.json')
@@ -304,8 +308,16 @@ def web_phases(stage, files):
 
     def tot(fs, k):
         return sum((f[k] or 0) for f in fs)
+
+    def tier_of(p):
+        return 'desktop' if TIER_DESKTOP.search(p) else 'mobile' if TIER_MOBILE.search(p) else ''
+    by_tier = {}
+    if any(tier_of(f['path']) == 'desktop' for f in before):
+        for tier in ('mobile', 'desktop'):
+            fs = [f for f in before if tier_of(f['path']) in ('', tier)]
+            by_tier[tier] = {'files': len(fs), 'bytes': tot(fs, 'bytes'), 'wire': tot(fs, 'wire')}
     return {'before_play': {'files': len(before), 'bytes': tot(before, 'bytes'), 'wire': tot(before, 'wire'),
-                            'list': sorted((f['path'] for f in before))},
+                            'list': sorted((f['path'] for f in before)), 'by_tier': by_tier},
             'late': {'files': len(late), 'bytes': tot(late, 'bytes'), 'wire': tot(late, 'wire')},
             'not_in_cache_list': [f['path'] for f in unlisted],
             'list_errors': errors}
@@ -511,8 +523,10 @@ def to_md(rep, top=50):
     if 'wire_if_q11w24' in t:
         rows.append(('Wire if every file were Brotli q11 / 24-bit window (--rebrotli)', t['wire_if_q11w24']))
     if rep.get('web'):
-        rows += [('Web: before play (page + cache list, not late)', rep['web']['before_play']['wire']),
-                 ('Web: late (deferred cache entries)', rep['web']['late']['wire'])]
+        rows += [('Web: before play (page + cache list, not late; both tiers)', rep['web']['before_play']['wire'])]
+        for tier, v in (rep['web']['before_play'].get('by_tier') or {}).items():
+            rows.append(('Web: before play, %s-tier player (the yardstick for that tier)' % tier, v['wire']))
+        rows += [('Web: late (deferred cache entries)', rep['web']['late']['wire'])]
     if 'epic_store_download' in t:
         rows.append(('Epic store first install (BPS emulation)', t['epic_store_download']))
     L += common.md_table(['Yardstick', 'MB'], [(a, mbs(b)) for a, b in rows], 'lr')

@@ -36,13 +36,25 @@ one real session took the exe from 725 to 554 MB.
   `Config/TrimProfiles/<Name>.json` wins; each value can be overridden on the next line; see
   [snippets](../references/snippets.md)). Diff the JsonExport before and after (`scripts/trim_plugins.py diff`). The profiles' `EnablePlugins` adds the
   base set the stock templates need (EnhancedInput, ACLPlugin, GameplayStateTree): a project that needs none of them
-  removes them on the next line (`EnablePlugins.RemoveAll(...)`).
+  removes them on the next line (`EnablePlugins.RemoveAll(...)`). The Third Person template also needs `ControlRig` and
+  `FullBodyIK`: its animation Blueprint's foot IK uses a Control Rig that imports `/Script/ControlRig` and `/Script/PBIK`
+  (without them the character stands in its reference pose or the load asserts); keep them, or find such imports in your
+  content first (`/Script/<Module>` names in the cooked packages' imports, measure 6).
+- **A Blueprint-only project has no game Target.cs** to put this in. Give it one: add `Source/<Project>.Target.cs` (game) and
+  `Source/<Project>Editor.Target.cs` (editor), a stub runtime module (`Source/<Project>/<Project>.Build.cs` and one `.cpp`
+  with `IMPLEMENT_PRIMARY_GAME_MODULE`) and its `"Modules"` entry in the `.uproject` (snippets 1 shows the game target; the
+  editor target is the same with `Type = TargetType.Editor`). The project then builds its own targets instead of `UnrealGame`.
+  `DisableEnginePluginsByDefault` in the `.uproject` applies to the editor too; switch plugins off in the game Target.cs
+  instead.
 - Editor-only plugins the game target should not link: in the `.uproject`, `"TargetAllowList": ["Editor"]` on the plugin entry.
 - Remaining exceptions: `DisablePlugins.Add("<Name>")` in the game Target.cs.
 - Game feature plugins that kept plugins list as dependencies: `[/Script/GameFeatures.GameFeaturesSubsystemSettings]
   +DisabledPlugins=<Name>` (game features resolve dependencies through the GameFeatures subsystem, not the plugin manager).
 
-**Before a plugin leaves, all of these must hold** (script: `scripts/trim_plugins.py check`):
+**Before a plugin leaves, all of these must hold** (script: `scripts/trim_plugins.py check`; it finds each plugin through the
+module paths in the JsonExport, so run the export on the machine whose engine tree the script reads: an export made on
+another machine or build host resolves no plugin and the check passes without checking anything; when it reports
+"0 plugins have modules", it checked nothing):
 1. No module that stays links one of its modules (module graph from JsonExport). Otherwise the plugin is "denied but linked":
    its module is compiled in but never started, and `GetModuleChecked` asserts at boot. It saves nothing anyway. Cut the
    Build.cs edge first (section 3) or keep the plugin.

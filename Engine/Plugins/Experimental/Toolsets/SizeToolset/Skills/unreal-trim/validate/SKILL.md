@@ -53,7 +53,9 @@ Diff the run's log against a baseline run of the same stage and fixture; new lin
 - `Could not find file for Slate resource`
 - `Ensure condition failed`, `Assertion failed`, `Fatal error`
 - stripped-native stub hits (the reflection strip's log tag), and the trim summary line of a 5.9 build run with `-TrimSummary`
-- the `active device profile` line, the selected scalability levels, the selected audio and texture formats (must not change)
+- the `active device profile` line (`LogInit: Selected Device Profile: [<name>]`; it logs at Log verbosity, so on a console
+  that shows Display and above, such as the web page's, add `-LogCmds="LogInit Log"`), the selected scalability levels,
+  the selected audio and texture formats (must not change)
 
 Shipping writes no log unless logging is kept: run the scan on a Development stage of the same cook, and remember that a
 Shipping-only pak rule is not in that stage.
