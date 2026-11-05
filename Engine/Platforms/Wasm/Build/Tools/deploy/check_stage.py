@@ -2,7 +2,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 """Check a packaged Wasm stage (UAT BuildCookRun -platform=Wasm ... -package) before anyone serves or deploys it:
   - every wasm-manifest.json and wasm-cache.json entry exists with its size and sha1
-  - later and optional pak chunks' containers carry "late": true, others do not
+  - later and optional pak chunks' containers and pakchunk99's .pak carry "late": true, others do not
   - every .br sits beside its file, is smaller and not older; wasm-cache.json's "br" matches the .br size
   - no debug files in the public folder; "<stage>-Debug" holds them
   - index.html carries no %UE_ token and names a project that has Binaries/Wasm/<Project>*.js and .wasm
@@ -24,7 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import release_scan  # noqa: E402
 
-LATE = re.compile(r'/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$', re.I)
+# as sw.js isLate and UAT's LateContainer: pakchunk99's .pak holds BaseWasmPakFileRules.ini [WasmLateText]
+LATE = re.compile(r'/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$|/pakchunk99-[^/]*\.pak$', re.I)
 PAGE = ('index.html', 'sw.js', 'wasm-loader.js', 'wasm-play.js', 'wasm-compat.js', 'wasm-harness.js', 'wasm-prewarm.js', '_headers',
         'wasm-manifest.json', 'wasm-cache.json', 'UECommandLine.txt')
 
@@ -80,7 +81,7 @@ def check(stage):
         add(not bad_size, f'{list_name}: sizes match{" " + ", ".join(bad_size[:3]) if bad_size else ""}')
         add(not bad_sha, f'{list_name}: sha1s match{" " + ", ".join(bad_sha[:3]) if bad_sha else ""}')
         if list_name == 'wasm-manifest.json':
-            add(not bad_late, f'late flags exactly on later/optional pak chunk containers{" " + ", ".join(bad_late[:3]) if bad_late else ""}')
+            add(not bad_late, f'late flags exactly on later/optional pak chunk containers and the pakchunk99 .pak{" " + ", ".join(bad_late[:3]) if bad_late else ""}')
         else:
             add(not bad_br, f'wasm-cache.json "br" matches the .br files{" " + ", ".join(bad_br[:3]) if bad_br else ""}')
 
