@@ -137,11 +137,13 @@ namespace UE::AgentMode
 					OutToken = Token;
 					return TEXT("Git Bash rewrote a /-prefixed argument into a path under Program Files/Git (quote it, or set MSYS_NO_PATHCONV=1)");
 				}
-				if (PLATFORM_WINDOWS && Value.Len() >= 3 && Value[0] == TEXT('/') && FChar::IsAlpha(Value[1]) && Value[2] == TEXT('/'))
+#if PLATFORM_WINDOWS
+				if (Value.Len() >= 3 && Value[0] == TEXT('/') && FChar::IsAlpha(Value[1]) && Value[2] == TEXT('/'))
 				{
 					OutToken = Token;
 					return TEXT("a POSIX drive path (/d/...): pass a Windows path (D:/... or D:\\...)");
 				}
+#endif
 				if (Value.Len() >= 3 && FChar::IsAlpha(Value[0]) && Value[1] == TEXT(':') && Value[2] != TEXT('\\') && Value[2] != TEXT('/')
 					&& FChar::IsAlnum(Value[2]) && (Equals != INDEX_NONE || Token[0] != TEXT('-')))
 				{
