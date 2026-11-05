@@ -17,12 +17,13 @@
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
 #include "ScenePrivate.h"
+#include "SceneRenderTargetParameters.h"
 #include "SceneRendering.h"
-#include "SceneTextureParameters.h"
 #include "SceneTextures.h"
 #include "SceneViewState.h"
 #include "ShaderPrintParameters.h"
 #include "StochasticLighting/StochasticLighting.h"
+#include "Substrate/Substrate.h"
 
 static TAutoConsoleVariable<bool> CVarLumenWorldCacheSupported(
 	TEXT("r.Lumen.WorldCache.Supported"),
@@ -423,6 +424,8 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheUpdateParameters, UpdateParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
@@ -758,8 +761,6 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, UpdateParameters.ShaderPrintUniformBuffer);
 		}
 
-		const FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
-
 		// Trace path in order to update cache
 		const int32 NumMaterialBounces = FMath::Max(MaxBounces - 1, 1);
 		for (int32 BounceIndex = 0; BounceIndex < NumMaterialBounces; ++BounceIndex)
@@ -771,7 +772,9 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleFrame);
 
 			FLumenWorldCacheTracePaths::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTracePaths::FParameters>();
-			SetLumenHardwareRayTracingSharedParameters(GraphBuilder, SceneTextureParameters, View, TracingParameters, &PassParameters->SharedParameters);
+			SetLumenHardwareRayTracingSharedParameters(GraphBuilder, View, TracingParameters, &PassParameters->SharedParameters);
+			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			PassParameters->UpdateParameters = UpdateParameters;
 			PassParameters->BounceIndex = BounceIndex;
 			PassParameters->LumenWorldCacheMaxBounces = MaxBounces;
@@ -798,7 +801,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		if (MaxBounces > 1)
 		{
 			FLumenWorldCacheTraceLastBounce::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTraceLastBounce::FParameters>();
-			SetLumenHardwareRayTracingSharedParameters(GraphBuilder, SceneTextureParameters, View, TracingParameters, &PassParameters->SharedParameters);
+			SetLumenHardwareRayTracingSharedParameters(GraphBuilder, View, TracingParameters, &PassParameters->SharedParameters);
 			PassParameters->UpdateParameters = UpdateParameters;
 
 			FLumenWorldCacheTraceLastBounce::FPermutationDomain PermutationVector;

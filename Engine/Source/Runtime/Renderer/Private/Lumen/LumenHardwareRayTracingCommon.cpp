@@ -437,15 +437,10 @@ namespace Lumen
 
 void SetLumenHardwareRayTracingSharedParameters(
 	FRDGBuilder& GraphBuilder,
-	const FSceneTextureParameters& SceneTextures,
 	const FViewInfo& View,
 	const FLumenCardTracingParameters& TracingParameters,
 	FLumenHardwareRayTracingShaderBase::FSharedParameters* SharedParameters)
 {
-	SharedParameters->SceneTextures = SceneTextures;
-	SharedParameters->SceneTexturesStruct = View.GetSceneTextures().UniformBuffer;
-	SharedParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-
 	//SharedParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	checkf(View.HasRayTracingScene(), TEXT("TLAS does not exist. Verify that the current pass is represented in Lumen::AnyLumenHardwareRayTracingPassEnabled()."));
 	SharedParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);

@@ -255,7 +255,6 @@ void SetLumenHardwareRayTracedDirectLightingShadowsParameters(
 {
 	SetLumenHardwareRayTracingSharedParameters(
 		GraphBuilder,
-		GetSceneTextureParameters(GraphBuilder, View),
 		View,
 		TracingParameters,
 		&Parameters->SharedParameters
@@ -409,7 +408,6 @@ FRDGBufferSRVRef TraceLumenHardwareRayTracedDebug(
 	FLumenSceneDebugHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenSceneDebugHardwareRayTracing::FParameters>();
 	SetLumenHardwareRayTracingSharedParameters(
 		GraphBuilder,
-		GetSceneTextureParameters(GraphBuilder, View),
 		View,
 		TracingParameters,
 		&PassParameters->SharedParameters);

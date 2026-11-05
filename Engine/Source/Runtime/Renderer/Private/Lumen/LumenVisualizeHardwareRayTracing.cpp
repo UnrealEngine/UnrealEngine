@@ -8,6 +8,7 @@
 #include "ReflectionEnvironment.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "SceneTextureParameters.h"
+#include "Substrate/Substrate.h"
 #include "IndirectLightRendering.h"
 #include "LumenReflections.h"
 #include "HairStrands/HairStrandsData.h"
@@ -351,6 +352,9 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		// Input
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenVisualize::FSceneParameters, VisualizeParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, RayAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<LumenVisualize::FRayDataPacked>, RayDataPacked)
@@ -594,10 +598,12 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 		{
 			SetLumenHardwareRayTracingSharedParameters(
 				GraphBuilder,
-				SceneTextures,
 				View,
 				TracingParameters,
 				&PassParameters->SharedParameters);
+			PassParameters->SceneTextures = SceneTextures;
+			PassParameters->SceneTexturesStruct = View.GetSceneTextures().UniformBuffer;
+			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
 			// Input
 			PassParameters->VisualizeParameters = VisualizeParameters;
@@ -763,10 +769,12 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 		{
 			SetLumenHardwareRayTracingSharedParameters(
 				GraphBuilder,
-				SceneTextures,
 				View,
 				TracingParameters,
 				&PassParameters->SharedParameters);
+			PassParameters->SceneTextures = SceneTextures;
+			PassParameters->SceneTexturesStruct = View.GetSceneTextures().UniformBuffer;
+			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
 			// Input
 			PassParameters->VisualizeParameters = VisualizeParameters;

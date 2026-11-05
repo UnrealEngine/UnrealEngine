@@ -13,6 +13,7 @@
 #include "LumenRadianceCache.h"
 #include "DeferredShadingRenderer.h"
 #include "Rendering/NaniteResources.h"
+#include "SceneRenderTargetParameters.h"
 
 #if RHI_RAYTRACING
 
@@ -37,6 +38,7 @@ class FLumenTranslucencyVolumeHardwareRayTracing : public FLumenHardwareRayTraci
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float3>, RWVolumeTraceRadiance)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float>, RWVolumeTraceHitDistance)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingVolumeParameters, VolumeParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingVolumeTraceSetupParameters, TraceSetupParameters)
@@ -96,10 +98,10 @@ void HardwareRayTraceTranslucencyVolume(
 
 		SetLumenHardwareRayTracingSharedParameters(
 			GraphBuilder,
-			GetSceneTextureParameters(GraphBuilder, View),
 			View,
 			TracingParameters,
 			&PassParameters->SharedParameters);
+		PassParameters->SceneTexturesStruct = View.GetSceneTextures().UniformBuffer;
 
 		PassParameters->RWVolumeTraceRadiance = GraphBuilder.CreateUAV(VolumeTraceRadiance);
 		PassParameters->RWVolumeTraceHitDistance = GraphBuilder.CreateUAV(VolumeTraceHitDistance);

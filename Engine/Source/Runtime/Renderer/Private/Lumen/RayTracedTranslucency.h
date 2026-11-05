@@ -32,7 +32,6 @@ extern void TraceTranslucency(
 extern void RenderHardwareRayTracingTranslucency(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
-	const FSceneTextureParameters& SceneTextureParameters,
 	const FScene* Scene,
 	const FViewInfo& View,
 	const FLumenCardTracingParameters& TracingParameters,

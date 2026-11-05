@@ -7,6 +7,7 @@
 #include "ReflectionEnvironment.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "SceneTextureParameters.h"
+#include "Substrate/Substrate.h"
 #include "IndirectLightRendering.h"
 #include "LumenReflections.h"
 #include "RayTracedTranslucency.h"
@@ -121,6 +122,9 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelData)
@@ -430,20 +434,22 @@ void DispatchRayGenOrComputeShader(
 	{
 		SetLumenHardwareRayTracingSharedParameters(
 			GraphBuilder,
-			SceneTextureParameters,
 			View,
 			TracingParameters,
 			&Parameters->SharedParameters
 		);
+		Parameters->SceneTextures = SceneTextureParameters;
+		Parameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+		Parameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		Parameters->HardwareRayTracingIndirectArgs = HardwareRayTracingIndirectArgsBuffer;
 		Parameters->CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocator, PF_R32_UINT);
 		Parameters->CompactedTraceTexelData = GraphBuilder.CreateSRV(CompactedTraceTexelData, PF_R32_UINT);
 			
 		Parameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures);
 
-		if (Parameters->HZBScreenTraceParameters.PrevSceneColorTexture->GetParent() == SceneTextures.Color.Resolve || !Parameters->SharedParameters.SceneTextures.GBufferVelocityTexture)
+		if (Parameters->HZBScreenTraceParameters.PrevSceneColorTexture->GetParent() == SceneTextures.Color.Resolve || !Parameters->SceneTextures.GBufferVelocityTexture)
 		{
-			Parameters->SharedParameters.SceneTextures.GBufferVelocityTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
+			Parameters->SceneTextures.GBufferVelocityTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 		}
 
 		extern float GLumenReflectionDistantScreenTraceSlopeCompareTolerance;
@@ -679,6 +685,7 @@ class FRayTracedTranslucencyHardwareRayTracing : public FLumenHardwareRayTracing
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelData)
@@ -772,7 +779,6 @@ namespace RayTracedTranslucency
 	void DispatchRayGenOrComputeShader(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
-		const FSceneTextureParameters& SceneTextureParameters,
 		const FScene* Scene,
 		const FViewInfo& View,
 		const FLumenCardTracingParameters& TracingParameters,
@@ -799,10 +805,10 @@ namespace RayTracedTranslucency
 		{
 			SetLumenHardwareRayTracingSharedParameters(
 				GraphBuilder,
-				SceneTextureParameters,
 				View,
 				TracingParameters,
 				&Parameters->SharedParameters);
+			Parameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 
 			Parameters->HardwareRayTracingIndirectArgs = HardwareRayTracingIndirectArgsBuffer;
 			Parameters->CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocator, PF_R32_UINT);
@@ -851,7 +857,6 @@ namespace RayTracedTranslucency
 void RenderHardwareRayTracingTranslucency(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
-	const FSceneTextureParameters& SceneTextureParameters,
 	const FScene* Scene,
 	const FViewInfo& View,
 	const FLumenCardTracingParameters& TracingParameters,
@@ -897,7 +902,6 @@ void RenderHardwareRayTracingTranslucency(
 		RayTracedTranslucency::DispatchRayGenOrComputeShader(
 			GraphBuilder,
 			SceneTextures,
-			SceneTextureParameters,
 			Scene,
 			View,
 			TracingParameters,

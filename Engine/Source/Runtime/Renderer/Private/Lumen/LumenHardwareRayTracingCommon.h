@@ -9,8 +9,6 @@
 #include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracing.h"
 #include "RayTracingPayloadType.h"
-#include "SceneTextureParameters.h"
-#include "Substrate/Substrate.h" 
 
 enum class EReflectionsMethod;
 
@@ -90,9 +88,6 @@ class FLumenHardwareRayTracingShaderBase : public FGlobalShader
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FSharedParameters, )
 		// Scene includes
-		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, FarFieldTLAS)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, RayTracingSceneMetadata)
@@ -471,7 +466,6 @@ public:
 
 void SetLumenHardwareRayTracingSharedParameters(
 	FRDGBuilder& GraphBuilder,
-	const FSceneTextureParameters& SceneTextures,
 	const FViewInfo& View,
 	const FLumenCardTracingParameters& TracingParameters,
 	FLumenHardwareRayTracingShaderBase::FSharedParameters* SharedParameters);

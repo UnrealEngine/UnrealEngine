@@ -1564,12 +1564,9 @@ void TraceTranslucency(
 	FLumenIndirectTracingParameters IndirectTracingParameters;
 	SetupIndirectTracingParametersForReflections(View, IndirectTracingParameters);
 
-	const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
-
 	RenderHardwareRayTracingTranslucency(
 		GraphBuilder,
 		SceneTextures,
-		SceneTextureParameters,
 		Scene,
 		View,
 		TracingParameters,

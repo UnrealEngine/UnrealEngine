@@ -218,7 +218,6 @@ extern void TraceScreenProbes(
 void RenderHardwareRayTracingScreenProbe(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
-	const FSceneTextureParameters& SceneTextures,
 	FScreenProbeParameters& CommonDiffuseParameters,
 	const FViewInfo& View,
 	const FLumenCardTracingParameters& TracingParameters,
