@@ -3721,7 +3721,6 @@ namespace UE::NNE::RuntimeBasic
 
 			TArray<float> InputElementBuffer;
 			TArray<float> OutputElementBuffer;
-			TArray<float> PooledOutputBuffer;
 		};
 
 		static inline void OperatorAggregatePoolMax(
@@ -4062,7 +4061,6 @@ namespace UE::NNE::RuntimeBasic
 
 			InputElementBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetPoolLayer.MaxElementNum * AggregateSetPoolLayer.ElementInputSize, EAllowShrinking::No);
 			OutputElementBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetPoolLayer.MaxElementNum * AggregateSetPoolLayer.ElementOutputSize, EAllowShrinking::No);
-			PooledOutputBuffer.SetNumUninitialized(MaxBatchSize * AggregateSetPoolLayer.ElementOutputSize, EAllowShrinking::No);
 		}
 
 		//--------------------------------------------------------------------------
