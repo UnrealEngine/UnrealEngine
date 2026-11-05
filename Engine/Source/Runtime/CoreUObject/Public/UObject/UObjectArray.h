@@ -363,7 +363,7 @@ public:
 		{
 			// Only dirty root when doing a transition from a refcount to no refcounts and no other root flags present.
 			const int64 NewRefCount = FPlatformAtomics::InterlockedDecrement(&FlagsAndRefCount);
-			check((NewRefCount & EInternalObjectFlags_RefCountMask) >= 0);
+			check(GetRefCountInternal(NewRefCount) >= 0);
 			if ((NewRefCount & EInternalObjectFlags_RefCountMask) == 0 && (GetFlagsInternal(NewRefCount) & (int32)EInternalObjectFlags_RootFlags) == 0)
 			{
 				MarkRootAsDirty();
