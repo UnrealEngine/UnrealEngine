@@ -48,6 +48,8 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
   if (event.data && event.data.type === 'prefetch-late') { lateReleased = true; event.waitUntil(prefetchLate(from)); }
   if (event.data && event.data.type === 'prefetch-tier') event.waitUntil(prefetchTier(from, event.data.tier));
+  // the page's WebAssembly.Module exists: the module's downloaded chunks it read are detached (moduleCompiled)
+  if (event.data && event.data.type === 'module-compiled' && typeof event.data.url === 'string') moduleCompiled(event.data.url);
   // a page's priming load: its pre-baked file (index.html ue-prime-file) loads with the start-up files
   if (event.data && event.data.type === 'prefetch-file' && typeof event.data.url === 'string') event.waitUntil(prefetchFile(from, event.data.url));
   // A hard reload (Ctrl+F5, Ctrl+Shift+R) loads the page without this worker, and its every request (the game's ~280 MB
@@ -236,8 +238,10 @@ async function fillHttpCache(map) {
       if (held) { copied = true; continue; }
       const response = await fetch(key, { cache: 'force-cache' });
       if (response.ok && response.body) {
-        const reader = response.body.getReader();
-        while (!(await reader.read()).done) { /* the HTTP cache keeps what passes */ }
+        // the HTTP cache keeps what passes. blob() drains the body inside the browser (Chrome hands the network's data pipe to
+        // its Blob registry), where a reader loop took every chunk of the module into this worker's JS heap (Lyra: 168 MB of
+        // garbage in the page's renderer, 5 s after the first return visit's ready, until the worker's next GC)
+        await response.blob();
         copied = true;
       }
       post({ type: 'log', text: 'SW HTTP_COPY ' + url.split('/').pop() + (response.ok ? '' : ': HTTP ' + response.status) });
@@ -768,7 +772,7 @@ async function deleteCached(cache, key) {
 
 // A downloaded file whose Cache Storage copy is not complete yet: reads are answered from the fetched chunks themselves, so
 // the worker holds no second copy of the file as a Blob (see queuedPut)
-function memoryFile(parts, size) {
+function memoryFile(parts, size, module) {
   const each = (first, last, use) => {
     let offset = 0;
     for (const part of parts) {
@@ -781,18 +785,21 @@ function memoryFile(parts, size) {
   // release(): the file is stored and reads have moved to its disk-backed Blob, so the download's buffers are detached at once
   // instead of when this worker's GC gets to them (Lyra cold visits: the 258 MB wasm's and 192 MB pakchunk0's chunks were
   // still alive at READY in some visits and not in others). Nothing handed out shares them: copy() copies, and stream()
-  // hands out a copy of one piece per pull; a whole-file stream still open when the file is released detaches them at its end
+  // hands out a copy of one piece per pull; a whole-file stream still open when the file is released detaches them at its end.
+  // The game's module (module: its moduleReads state) is the exception: its one whole read, the page's compile, gets the chunks
+  // themselves (moduleStream), and they are detached only once the page says the module is compiled ('module-compiled')
   let streams = 0;
   let released = false;
   const drop = () => {
-    const seen = new Set();
-    for (const part of parts) {
-      if (seen.has(part.buffer)) continue;
-      seen.add(part.buffer);
-      try { part.buffer.transfer(0); } catch (e) { /* no ArrayBuffer.prototype.transfer: left to the GC */ }
-    }
+    if (module && module.open) return;   // a module stream still hands out these chunks: dropped at its end
+    const buffers = [...new Set(parts.map((part) => part.buffer))];
     parts.length = 0;
+    if (module && module.held && !module.compiled) { module.detach.push(...buffers); return; }   // the page may still read them
+    for (const buffer of buffers) {
+      try { buffer.transfer(0); } catch (e) { /* no ArrayBuffer.prototype.transfer: left to the GC */ }
+    }
   };
+  if (module) module.drop = () => { if (released && !streams) drop(); };
   return {
     memory: true,
     size,
@@ -805,6 +812,7 @@ function memoryFile(parts, size) {
     stream() {
       const pieces = [];
       each(0, size - 1, (piece) => pieces.push(piece));
+      if (module) return moduleStream(module, { parts: pieces, done: true, wake: [] });
       let next = 0;
       let open = true;
       ++streams;
@@ -822,6 +830,55 @@ function memoryFile(parts, size) {
       if (!streams) drop();
     },
   };
+}
+
+// The game's module: the page compiles it from one whole-file read (wasm-loader.js compileStreaming), and nothing reads it
+// again once it is compiled (the pthread Workers get the compiled module by postMessage). Its download is kept as one copy only,
+// and for as short as the page and the cache writes need it (EMA module-bytes, Lyra's 168 MB module on a cold visit):
+// - a read while it downloads is answered as the bytes arrive (the compile overlaps the download; it waited for the whole
+//   file), and every read gets the downloaded chunks themselves instead of a copy of each (moduleStream);
+// - the chunks are detached when the page posts 'module-compiled' (its WebAssembly.Module exists, so V8/JSC hold their own
+//   copy), or left to the GC if no such message comes;
+// - once every cache piece's Blob is made, reads of the module move to those Blobs and the download is released (fill:
+//   moduleEarly), instead of after the pieces' sha1 check and every other file's writes. Lyra, cold, EMA host: the worker
+//   held the module's 160 MiB from its download (1 s) to 5.1 s, now to 2.3 s; at the compile + 0.5 s the worker's
+//   buffers were 327 -> 164 MiB and the renderer's Pss 852 -> 707 MiB
+const moduleReads = new Map();   // url -> {open, held, compiled, detach, drop, early} of the module downloading now
+function moduleStream(module, progress) {
+  let next = 0;
+  let open = true;
+  ++module.open;
+  const end = (closed) => {
+    if (!open) return;
+    open = false;
+    --module.open;
+    // the reader may still hold the last chunks it was given; a page that never says it compiled (an older page, a failed
+    // compile) has them detached 15 s on, long after the browser has passed them on
+    if (closed) { module.held += 1; setTimeout(() => moduleDone(module), 15000); }
+    if (module.drop) module.drop();
+    if (module.early) module.early();
+  };
+  return new ReadableStream({
+    async pull(controller) {
+      while (next >= progress.parts.length && !progress.done) await new Promise((f) => progress.wake.push(f));
+      if (next < progress.parts.length) { controller.enqueue(progress.parts[next++]); return; }
+      if (progress.failed) controller.error(new Error('the download failed')); else controller.close();
+      end(true);
+    },
+    cancel() { end(false); },
+  });
+}
+// The page's 'module-compiled': the module's chunks it was given are no longer read
+function moduleCompiled(url) {
+  const module = moduleReads.get(url);
+  if (module) moduleDone(module);
+}
+function moduleDone(module) {
+  module.compiled = true;
+  for (const buffer of module.detach.splice(0)) {
+    try { buffer.transfer(0); } catch (e) { /* left to the GC */ }
+  }
+  if (module.drop) module.drop();
 }
 
 // Fetch the whole file once into the cache; resolves to the cached Response (or null on failure)
@@ -867,10 +924,35 @@ function fill(url, entry) {
     let pieceIndex = resuming ? kept.length : 0;
     let partChunks = [];
     let partBytes = 0;
+    // the game's module (moduleReads): its pieces' Blobs, to read it from once every one is made (moduleEarly)
+    const module = isWasm(url) && !entry.parts ? { open: 0, held: 0, compiled: false, detach: [], drop: null, early: null } : null;
+    let pieceBlobs = module ? kept.slice() : null;
+    let piecesMade = pieceIndex;
+    let pieceCount = -1;   // known once the download has ended
+    let held = null;       // what blobs holds for this file now (the download, the pieces' Blob, the stored copy)
+    if (module) moduleReads.set(url, module);
+    const moduleEarly = () => {
+      if (!module || !pieceBlobs || pieceCount < 0 || piecesMade < pieceCount || module.open || !held || !held.memory || blobs.get(key) !== held) return;
+      const pieces = new Blob(pieceBlobs);
+      if (pieces.size !== held.size) return;
+      pieceBlobs = null;
+      const download = held;
+      blobs.set(key, pieces);
+      held = pieces;
+      download.release();
+      post({ type: 'log', text: `SW MODULE_RELEASED ${url.split('/').pop()}: reads from its ${pieceCount} pieces' Blobs until the stored copy is checked` });
+    };
+    if (module) module.early = moduleEarly;
     const flushPart = () => {
       if (!partBytes) return;
       const chunks = partChunks;
-      puts.push(queuedPut(cache, key + '&part=' + pieceIndex, () => new Blob(chunks)));
+      const index = pieceIndex;
+      puts.push(queuedPut(cache, key + '&part=' + index, () => {
+        const body = new Blob(chunks);
+        chunks.length = 0;
+        if (pieceBlobs) { pieceBlobs[index] = body; ++piecesMade; moduleEarly(); }
+        return body;
+      }));
       ++pieceIndex;
       partChunks = [];
       partBytes = 0;
@@ -882,7 +964,9 @@ function fill(url, entry) {
       loaded += piece.size;
     }
     let reported = 0;
-    const progress = { parts, loaded, done: false, wake: [], started: Date.now(), netBytes: 0 };
+    const progress = { parts, loaded, done: false, failed: false, wake: [], started: Date.now(), netBytes: 0 };
+    // the page's whole read of the module while it downloads (the fetch handler)
+    if (module) progress.stream = () => moduleStream(module, progress);
     const notify = () => { const wake = progress.wake; progress.wake = []; for (const f of wake) f(); };
     arriving.set(key, progress);
     started(progress);
@@ -905,6 +989,7 @@ function fill(url, entry) {
         if (loaded - reported >= (1 << 20)) { reported = loaded; report(url, loaded, false); }
       }
     } catch (e) {
+      progress.failed = true;
       // say where a whole-file load broke (one cold load in 16 on the live host, not reproduced with net logs)
       throw new Error(`${e} after ${loaded} of ${entry.br || entry.size} bytes (${response.headers.get('Content-Encoding') || 'identity'}, ` +
         `${Math.round(performance.now() - fetchStarted)} ms in, ${pending.size} loads in flight)`);
@@ -919,7 +1004,8 @@ function fill(url, entry) {
     // no whole-file Blob of the download (it doubled the Blob bytes, and the 41 MB global shader
     // archive's came back unreadable on cold desktop visits: CACHE_PUT_FAILED, then READ_FAILED on the engine's first read);
     // reads use the chunks until the stored copy's disk-backed Blob replaces them
-    const blob = memoryFile(parts, loaded);
+    const blob = memoryFile(parts, loaded, module);
+    pieceCount = pieceIndex;
     const writing = Promise.all(puts).then(async () => {
       // checked on the stored pieces (disk-backed Blobs, read asynchronously), not on a copy of the download made on this
       // worker's thread, which held up the engine's reads (about 0.6 GB copied during engine_preinit)
@@ -941,6 +1027,8 @@ function fill(url, entry) {
       return null;
     }
     blobs.set(key, blob);
+    held = blob;
+    moduleEarly();
     const stored = new Response(null);   // reads take the file from blobs
     writing.then(async () => {
       indexStored(key, true);
@@ -949,7 +1037,7 @@ function fill(url, entry) {
       try {
         const disk = await cachedResponse(cache, key);
         const diskBlob = disk ? await disk.blob() : null;
-        if (diskBlob && diskBlob.size === blob.size) afterWrites(() => { if (blobs.get(key) === blob) { blobs.set(key, diskBlob); blob.release(); } });
+        if (diskBlob && diskBlob.size === blob.size) afterWrites(() => { if (blobs.get(key) === held) { blobs.set(key, diskBlob); held = diskBlob; blob.release(); } });
       } catch (e) { post({ type: 'log', text: 'SW STORED_UNREADABLE ' + key + ': ' + e + ' (reads stay on the downloaded copy)' }); }
       // older versions go through prune(), which keeps what the current list and every live page's build name
       // (a fill of an older build finishing after a newer one no longer deletes the newer file)
@@ -962,7 +1050,7 @@ function fill(url, entry) {
       errors.push(key + ': cache.put ' + e);
       post({ type: 'log', text: 'SW CACHE_PUT_FAILED ' + key + ' ' + blob.size + ': ' + e });
       if (/sha1 differs/.test(String(e))) { failed.add(key); blobs.delete(key); }   // later reads go to the network
-      else blobs.set(key, blob);
+      else blobs.set(key, held || blob);
       // no room (quota, or Chrome's "Unexpected internal error" on a large store): files not cached yet go to the network
       const notReadable = /NotReadable/i.test(String(e)) && ++notReadableFailures >= 2;
       if ((/quota|QuotaExceeded|internal error/i.test(String(e)) || notReadable) && !storeBroken) {
@@ -972,7 +1060,11 @@ function fill(url, entry) {
       deleteCached(cache, key).catch(() => {});
     });
     return stored;
-  })().catch((e) => { problem(key, String(e)); return null; }).finally(() => { pending.delete(key); starting.delete(key); started(null); });
+  })().catch((e) => { problem(key, String(e)); return null; }).finally(() => {
+    pending.delete(key); starting.delete(key); started(null);
+    // the module's state lives while its download is held (moduleCompiled may still come); a failed load has none
+    if (isWasm(url) && !blobs.has(key)) moduleReads.delete(url);
+  });
   pending.set(key, job);
   return job;
 }
@@ -1164,6 +1256,10 @@ self.addEventListener('fetch', (event) => {
     const fromTail = await tailRead(entry, range, url);
     if (fromTail) return fromTail;
     const progress = arriving.get(key) || await starting.get(key);
+    // the module's whole read joins its download (moduleStream): the page compiles as the bytes arrive
+    if (progress && !range && progress.stream && !progress.done) {
+      return new Response(progress.stream(), { status: 200, headers: headers(typeOf(url), { 'Content-Length': String(entry.size) }) });
+    }
     if (progress && range && !entry.parts) {
       // a range not yet arrived goes to the network at once instead of waiting
       // for the whole-file load to reach it (engine_preinit waited 42 s at 50 Mbit); the whole file still fills behind it
