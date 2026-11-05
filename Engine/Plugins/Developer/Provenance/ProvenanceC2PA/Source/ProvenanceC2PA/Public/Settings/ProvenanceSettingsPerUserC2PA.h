@@ -24,4 +24,16 @@ public:
 
 	UPROPERTY(EditAnywhere, config, Category = "Trust")
 	FProvenanceC2PA_TrustSettings TrustSettings;
+
+	/**
+	 * Where signing credentials are generated when nothing is configured. Relative to the project directory.
+	 * Changing it does not move credentials generated before: clear the signing settings to generate a new set here.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = "Signing", meta = (RelativeToGameDir))
+	FDirectoryPath GeneratedCredentialDirectory;
+
+	UProvenanceSettingsPerUserC2PA()
+	{
+		GeneratedCredentialDirectory.Path = TEXT("Saved/Provenance");
+	}
 };

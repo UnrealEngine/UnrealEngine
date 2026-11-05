@@ -16,6 +16,7 @@ class FPackageReloadedEvent;
 
 namespace UE::AssetProvenance
 {
+class FSigningSetupWorkflow;
 class FUnrealAssetProvenance;
 
 /**
@@ -32,7 +33,7 @@ class FUnrealAssetProvenanceManager : public IUnrealAssetProvenanceManager, publ
 {
 public:
 
-	FUnrealAssetProvenanceManager();
+	explicit FUnrealAssetProvenanceManager(TSharedRef<FSigningSetupWorkflow> InSigningSetupWorkflow);
 	virtual ~FUnrealAssetProvenanceManager() override;
 
 	//~ Begin IUnrealAssetProvenanceManager Interface
@@ -53,6 +54,9 @@ public:
 	//~ End FGCObject Interface
 
 private:
+
+	/** Handed to every entry, which uses it to set up signing before storing sensitive data. */
+	const TSharedRef<FSigningSetupWorkflow> SigningSetupWorkflow;
 
 	/** One entry per package that has had its provenance asked for, for as long as the asset it belongs to lives. */
 	TMap<FObjectKey, TSharedRef<FUnrealAssetProvenance>> ProvenanceByPackage;

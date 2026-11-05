@@ -29,6 +29,9 @@ public class ProvenanceC2PA : ModuleRules
 			}
 		);
 
+		// Generates the local key and certificates that signing is set up with when nothing is configured.
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
+
 		// Only the prototypes under CreationPrototype/ need these: they drive provenance by hand from the console,
 		// prompting for real files through the editor's dialogs. Nothing in Implementation/ may depend on them.
 		PrivateDependencyModuleNames.AddRange(

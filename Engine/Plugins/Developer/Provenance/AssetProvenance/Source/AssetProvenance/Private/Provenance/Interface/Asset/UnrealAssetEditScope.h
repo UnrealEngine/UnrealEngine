@@ -15,6 +15,7 @@ class UObject;
 
 namespace UE::AssetProvenance
 {
+class FSigningSetupWorkflow;
 class IDataProvenance;
 
 /**
@@ -39,12 +40,14 @@ public:
 	 * @param InOwner The asset this data belongs to, or null once it has gone away.
 	 * @param InOwnerPath Where InOwner was last seen, for naming it in a message after it has gone.
 	 * @param InStandardIdentifier Which standard produced InProvenance, and the key its payload is stored under.
+	 * @param InSigningSetupWorkflow Sets up signing, and says whether it works, before SignAsset stores sensitive data.
 	 */
 	FUnrealAssetEditScope(
 		TAttribute<IDataProvenance*> InProvenance,
 		TAttribute<UObject*> InOwner,
 		TAttribute<FString> InOwnerPath,
 		FName InStandardIdentifier,
+		TSharedRef<FSigningSetupWorkflow> InSigningSetupWorkflow,
 		EProvenanceEditScopeFlags InFlags
 		);
 
@@ -71,6 +74,9 @@ private:
 	TAttribute<UObject*> Owner;
 	TAttribute<FString> OwnerPath;
 	FName StandardIdentifier;
+
+	/** Sets up signing, and says whether it works, before SignAsset stores sensitive data. */
+	const TSharedRef<FSigningSetupWorkflow> SigningSetupWorkflow;
 
 	/** What EditWorkingManifest hands out, and what says whether closing has anything to do. */
 	FChangeTrackingManifestBuilder Builder;

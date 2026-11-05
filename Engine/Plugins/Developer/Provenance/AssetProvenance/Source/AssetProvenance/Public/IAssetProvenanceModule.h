@@ -7,6 +7,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Provenance/Data/ProvenanceStandardRef.h"
+#include "Provenance/Data/ProvenanceStandardRegistration.h"
 #include "Sensitivity/Data/SensitiveDataServiceRef.h"
 #include "Sensitivity/Errors/ESensitiveDataServiceLookupError.h"
 #include "Templates/ValueOrError.h"
@@ -15,7 +16,7 @@ namespace UE::AssetProvenance::Sensitivity { class ISensitiveDataServiceRegistry
 
 namespace UE::AssetProvenance
 {
-class IProvenanceStandard;
+class ISigningSetupWorkflow;
 class IUnrealAssetProvenanceManager;
 
 class IAssetProvenanceModule : public IModuleInterface
@@ -45,10 +46,19 @@ public:
 		return FModuleManager::GetModulePtr<IAssetProvenanceModule>(ModuleName);
 	}
 	
-	/** Registers a provenance standard. */
-	virtual void RegisterProvenanceStandard(FName InIdentifier, const TSharedRef<IProvenanceStandard>& InProvenanceStandard) = 0;
-	/** Unregisters a provenance standard. */
+	/**
+	 * Registers a provenance standard with everything that comes with it. The module hands out a wrapper around the
+	 * standard, which sets up signing before the data it creates signs. Ensures and does nothing if InIdentifier is taken.
+	 *
+	 * @see ISigningSetupWorkflow
+	 */
+	virtual void RegisterProvenanceStandard(FName InIdentifier, const FProvenanceStandardRegistration& InRegistration) = 0;
+
+	/** Unregisters a provenance standard and everything registered with it. */
 	virtual void UnregisterProvenanceStandard(FName InIdentifier) = 0;
+
+	/** Sets up signing the first time a standard signs and nothing is configured for it. */
+	virtual ISigningSetupWorkflow& GetSigningSetupWorkflow() = 0;
 
 	/** @return Every standard currently registered, in registration order. */
 	virtual TArray<FProvenanceStandardRef> GetStandards() const = 0;

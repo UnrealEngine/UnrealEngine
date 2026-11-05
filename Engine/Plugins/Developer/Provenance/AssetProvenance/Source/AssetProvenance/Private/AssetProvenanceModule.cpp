@@ -4,6 +4,7 @@
 
 #include "LogAssetProvenance.h"
 #include "Provenance/Data/ProvenanceStandardRef.h"
+#include "Provenance/Proxy/ProxyProvenanceStandard.h"
 #include "Provenance/Utils/GenerativeAIAssetTagUtils.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Object.h"
@@ -12,7 +13,7 @@ namespace UE::AssetProvenance
 {
 void FAssetProvenanceModule::StartupModule()
 {
-	ProvenanceAccess = MakeUnique<FUnrealAssetProvenanceManager>();
+	ProvenanceAccess = MakeUnique<FUnrealAssetProvenanceManager>(SigningSetupWorkflow);
 	GenerativeAIAssetTagHandle = UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddStatic(&GenerativeAIAssetTagUtils::AddAssetRegistryTag);
 }
 
@@ -23,20 +24,30 @@ void FAssetProvenanceModule::ShutdownModule()
 	ProvenanceAccess.Reset();
 }
 
-void FAssetProvenanceModule::RegisterProvenanceStandard(FName InIdentifier, const TSharedRef<IProvenanceStandard>& InProvenanceStandard)
+void FAssetProvenanceModule::RegisterProvenanceStandard(FName InIdentifier, const FProvenanceStandardRegistration& InRegistration)
 {
 	const bool bAlreadyContained = RegisteredStandards.ContainsByPredicate([InIdentifier](const FProvenanceStandardRef& Info)
 	{
 		return Info.Identifier == InIdentifier;
 	});
-	if (ensure(!bAlreadyContained))
+	if (!ensureMsgf(!bAlreadyContained, TEXT("A provenance standard is already registered as '%s'."), *InIdentifier.ToString()))
 	{
-		RegisteredStandards.Emplace(InIdentifier, InProvenanceStandard);
+		return;
+	}
+
+	const TSharedRef<IProvenanceStandard> Proxy = MakeShared<FProxyProvenanceStandard>(InRegistration.Standard, InIdentifier, SigningSetupWorkflow);
+	RegisteredStandards.Emplace(InIdentifier, Proxy);
+
+	if (InRegistration.SigningSetup)
+	{
+		SigningSetupWorkflow->RegisterStandardSetup(InIdentifier, InRegistration.SigningSetup.ToSharedRef());
 	}
 }
 
 void FAssetProvenanceModule::UnregisterProvenanceStandard(FName InIdentifier)
 {
+	SigningSetupWorkflow->UnregisterStandardSetup(InIdentifier);
+
 	const int32 Index = RegisteredStandards.IndexOfByPredicate([InIdentifier](const FProvenanceStandardRef& Info)
 	{
 		return Info.Identifier == InIdentifier;

@@ -9,6 +9,7 @@
 #include "Provenance/Sensitive/SensitiveSigningSession.h"
 #include "Provenance/Sensitive/SensitiveSigningSessionUtils.h"
 #include "Provenance/Settings/ProvenanceSettings.h"
+#include "Provenance/Signing/SigningSetupWorkflow.h"
 #include "Provenance/Storage/UAssetProvenanceStorage.h"
 #include "Provenance/Thumbnail/AssetThumbnailImage.h"
 #include "Provenance/Utils/ErrorCodeUtils.h"
@@ -41,17 +42,19 @@ static EProvenanceSaveFlags GetWriteBackSaveFlags(EProvenanceEditScopeFlags InRe
 }
 
 /**
- * @return Why InAsset cannot be signed for local reasons, or unset. Checks out its package, which signing needs anyway.
- * Checks nothing when there is no sensitive data to upload.
+ * @return Why InAsset cannot be signed for local reasons, or unset. Sets up signing for InStandardIdentifier if needed, and
+ * checks out its package, which signing needs anyway. Checks nothing when there is no sensitive data to upload.
  */
-static TOptional<ESignUnrealAssetErrorCode> CheckLocalSigningPreconditions(UObject& InAsset, const IDataProvenance& InProvenance)
+static TOptional<ESignUnrealAssetErrorCode> CheckLocalSigningPreconditions(
+	UObject& InAsset, const IDataProvenance& InProvenance, FSigningSetupWorkflow& InSigningSetupWorkflow, FName InStandardIdentifier
+	)
 {
 	if (!InProvenance.HasSensitiveInfo())
 	{
 		return {};
 	}
 
-	if (!InProvenance.CanSign())
+	if (!InSigningSetupWorkflow.PrepareSigning(InStandardIdentifier))
 	{
 		return ESignUnrealAssetErrorCode::SigningNotConfigured;
 	}
@@ -73,11 +76,13 @@ FUnrealAssetEditScope::FUnrealAssetEditScope(
 	TAttribute<UObject*> InOwner,
 	TAttribute<FString> InOwnerPath,
 	FName InStandardIdentifier,
+	TSharedRef<FSigningSetupWorkflow> InSigningSetupWorkflow,
 	EProvenanceEditScopeFlags InFlags)
 	: Provenance(MoveTemp(InProvenance))
 	, Owner(MoveTemp(InOwner))
 	, OwnerPath(MoveTemp(InOwnerPath))
 	, StandardIdentifier(InStandardIdentifier)
+	, SigningSetupWorkflow(MoveTemp(InSigningSetupWorkflow))
 	, Builder(TAttribute<IManifestBuilder*>::CreateLambda([this]() -> IManifestBuilder*
 		{
 			IDataProvenance* const ProvenancePtr = Provenance.Get();
@@ -149,7 +154,10 @@ TValueOrError<FSignAndEmbedReport, FSignUnrealAssetError> FUnrealAssetEditScope:
 	UAssetProvenanceStorage::RecordAssetPath(*Asset, ProvenanceRef);
 
 	// Checked before the session uploads the sensitive data, so a local failure costs no upload.
-	if (const TOptional<ESignUnrealAssetErrorCode> LocalError = EditScopeDetail::CheckLocalSigningPreconditions(*Asset, ProvenanceRef))
+	const TOptional<ESignUnrealAssetErrorCode> LocalError = EditScopeDetail::CheckLocalSigningPreconditions(
+		*Asset, ProvenanceRef, *SigningSetupWorkflow, StandardIdentifier
+		);
+	if (LocalError)
 	{
 		return MakeError<FSignUnrealAssetError>(*LocalError);
 	}
