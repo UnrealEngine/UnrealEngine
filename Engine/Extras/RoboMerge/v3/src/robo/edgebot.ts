@@ -424,8 +424,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 		description += '\n\n' // description has been trimmed
 
-		// if the owner is specifically overridden (can be by reconsider, resolver or manual tag)
-		let overriddenOwner = getIntegrationOwner(this.branch, info.branch, info.owner)
+		// if the owner is specifically overridden (by a request or a propagated/manual tag); never the resolver
+		let overriddenOwner = info.owner
 
 		if (overriddenOwner) {
 			// Need to avoid swarm notifying same named groups
@@ -433,12 +433,13 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				overriddenOwner = `@ ${overriddenOwner.substring(1)}`
 			}
 			else if (overriddenOwner.startsWith('<')) {
-				const subteamMatch = overriddenOwner.match(/<!subteam\^\w+\|([^>]+)>/)
-				if (subteamMatch) {
-					overriddenOwner = `@ ${subteamMatch[1]}`
-				}
+				// labelled Slack group or user mention; one with no label has no name to write
+				const mentionMatch = overriddenOwner.match(/<(?:!subteam\^|@)\w+\|([^>]+)>/)
+				overriddenOwner = mentionMatch ? `@ ${mentionMatch[1]}` : undefined
 			}
-			description += `#ROBOMERGE-OWNER: ${overriddenOwner}\n`
+			if (overriddenOwner) {
+				description += `#ROBOMERGE-OWNER: ${overriddenOwner}\n`
+			}
 		}
 
 		// keep track of author in a tag in case transfering ownership of the changelist fails

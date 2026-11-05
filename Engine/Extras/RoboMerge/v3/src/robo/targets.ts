@@ -10,9 +10,9 @@ import { RoboArgs } from './roboargs';
 
 // const NEW_STUFF = false
 
-export function getIntegrationOwner(targetBranch: Branch, sourceBranch: Branch, overriddenOwner?: string): string | null
-export function getIntegrationOwner(pending: PendingChange): string
-export function getIntegrationOwner(arg0: Branch | PendingChange, sourceBranch?: Branch, overriddenOwner?: string) {
+// Owner of a merge on this edge (who is notified if it blocks). Not written into the merge's
+// description: the resolver only owns blockages on its own edge.
+export function getIntegrationOwner(pending: PendingChange): string | null {
 	// order of priority for owner:
 
 	//  1)	a) Change flagged 'manual', i.e. will create a shelf
@@ -25,38 +25,19 @@ export function getIntegrationOwner(arg0: Branch | PendingChange, sourceBranch?:
 	//	4) propagated/manually added tag
 	//	5) author - return null here for that case
 
-	let targetBranch: Branch | null = null
-	let pending: PendingChange | null = null
-	if ((arg0 as PendingChange).action) {
-		pending = arg0 as PendingChange
-	}
-	else {
-		targetBranch = arg0 as Branch
-	}
-
 	// Manual requester or edge reconsider
-	if (pending) {
-		if (pending.action.mergeMode === 'manual' ||
-			pending.change.forceCreateAShelf ||
-			pending.change.userRequest == 'edge-reconsider'
-		) {
-			return pending.change.owner
-		}
-
-		targetBranch = pending.action.branch
-		sourceBranch = pending.change.branch
-		overriddenOwner = pending.change.owner
+	if (pending.action.mergeMode === 'manual' ||
+		pending.change.forceCreateAShelf ||
+		pending.change.userRequest == 'edge-reconsider'
+	) {
+		return pending.change.owner || null
 	}
 
-	let resolver = targetBranch!.resolver
-	if (sourceBranch) {
-		const edgeprops = sourceBranch.edgeProperties.get(targetBranch!.upperName)
-		if (edgeprops) {
-			resolver = edgeprops.resolver || resolver || null
-		}	
-	}
+	const targetBranch = pending.action.branch
+	const edgeprops = pending.change.branch.edgeProperties.get(targetBranch.upperName)
+	const resolver = (edgeprops && edgeprops.resolver) || targetBranch.resolver
 
-	return resolver || overriddenOwner || null
+	return resolver || pending.change.owner || null
 }
 
 export function getNodeBotFullName(botname: string, branchName: string) {
