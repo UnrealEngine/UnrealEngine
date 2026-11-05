@@ -24,6 +24,7 @@ import { BlockAssetsCrossServerFiltered } from './tests/block-assets-cross-serve
 import { BlockIgnore } from './tests/block-ignore'
 import { BranchspecTest } from './tests/branchspec'
 import { ChangelistFilterAllowlist } from './tests/changelist-filter-allowlist'
+import { ChangelistFilterAllowlistDottedSection } from './tests/changelist-filter-allowlist-dotted'
 import { ChangelistFilterPerforceGroup } from './tests/changelist-filter-perforcegroup'
 import { ConfirmBinaryStomp } from './tests/confirm-binary-stomp'
 import { ConfirmTextResolve } from './tests/confirm-text-resolve'
@@ -125,7 +126,7 @@ function addTest(settings: BranchMapSettings, test: FunctionalTest) {
 // POOL_SIZE must be >= the total test count. run-tests.sh, docker-build.sh and
 // docker-build-horde.sh derive BOTNAME (ft1..ftN) by grepping this constant, so this line is
 // the single source of truth for the bot count -- bump it here and the launch scripts follow.
-const POOL_SIZE = 160
+const POOL_SIZE = 170
 
 async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTests: FunctionalTest[]) {
 	const rootClient = await getRootDataClient(p4, 'RoboMergeData_BranchMaps')
@@ -382,7 +383,9 @@ async function go() {
 		new SubmitShelfAs(p4),
 		new SubmitShelfAsRefused(p4),
 		new SubmitShelfAsFromEdge(p4),
-		new SubmitShelfIntegrationError(p4) // 130
+		new SubmitShelfIntegrationError(p4), // 130
+
+		new ChangelistFilterAllowlistDottedSection(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [
