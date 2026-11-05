@@ -17,9 +17,11 @@ FUnrealCanvasBridgeStyle::FUnrealCanvasBridgeStyle()
 	}
 
 	const FVector2D Icon16x16(16.0f, 16.0f);
+	const FVector2D Icon20x20(20.0f, 20.0f);
 	const FVector2D Icon26x26(26.0f, 26.0f);
 
-	Set("UnrealCanvasBridge.TabIcon", new UNREALCANVAS_IMAGE_BRUSH_SVG("UnrealCanvasHat16", Icon16x16));
+	Set("UnrealCanvasBridge.TabIcon", new UNREALCANVAS_IMAGE_BRUSH_SVG("Canvas_16", Icon16x16));
+	Set("UnrealCanvasBridge.ToolbarIcon", new UNREALCANVAS_IMAGE_BRUSH_SVG("Canvas_20", Icon20x20));
 
 	// Scene review agent glyph layers; see SceneReview::Glyph for how they stack.
 	Set("UnrealCanvasBridge.AgentReview.Body", new UNREALCANVAS_IMAGE_BRUSH_SVG("AgentReviewBody", Icon26x26));

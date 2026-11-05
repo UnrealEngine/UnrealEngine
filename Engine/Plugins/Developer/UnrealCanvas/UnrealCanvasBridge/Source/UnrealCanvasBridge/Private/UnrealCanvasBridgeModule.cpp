@@ -734,7 +734,7 @@ void FUnrealCanvasBridgeModule::RefreshToolbarButton()
 		})),
 		LOCTEXT("OpenUnrealCanvasToolbar", "Unreal Canvas"),
 		LOCTEXT("OpenUnrealCanvasToolbarTooltip", "Open the Unreal Canvas AI asset generation canvas"),
-		FSlateIcon(FUnrealCanvasBridgeStyle::Get().GetStyleSetName(), "UnrealCanvasBridge.TabIcon")));
+		FSlateIcon(FUnrealCanvasBridgeStyle::Get().GetStyleSetName(), "UnrealCanvasBridge.ToolbarIcon")));
 
 	// Rebuild any already-generated toolbar widgets so a live toggle shows immediately.
 	ToolMenus->RefreshAllWidgets();
