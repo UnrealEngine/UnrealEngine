@@ -114,6 +114,24 @@ BEGIN_DEFINE_SPEC(
 		return FileData;
 	}
 
+	static TArray<uint8> MakeWaveWithNoChannels()
+	{
+		TArray<uint8> FileData = MakeWave();
+		constexpr int32 ChannelCountOffset = 22;
+		const uint16 NoChannels = 0;
+		FMemory::Memcpy(FileData.GetData() + ChannelCountOffset, &NoChannels, sizeof(NoChannels));
+		return FileData;
+	}
+
+	static TArray<uint8> MakeWaveWithNoSampleRate()
+	{
+		TArray<uint8> FileData = MakeWave();
+		constexpr int32 SampleRateOffset = 24;
+		const uint32 NoSampleRate = 0;
+		FMemory::Memcpy(FileData.GetData() + SampleRateOffset, &NoSampleRate, sizeof(NoSampleRate));
+		return FileData;
+	}
+
 	// Appends a 'smpl' chunk whose one loop ends before it starts.
 	static TArray<uint8> MakeWaveWithBackwardsLoop()
 	{
@@ -214,6 +232,16 @@ void FSoundFactoryImportFailureSpec::Define()
 			Factory->bAutoCreateCue = true;
 			Factory->CuePackageSuffix = TEXT("_Cue.Bad");
 			ExpectFailureWithoutDialog(WriteWaveFile(MakeWave()), TEXT("Import failed for"), Factory);
+		});
+
+		It(TEXT("logs a wave whose header has no channels"), [this]()
+		{
+			ExpectFailureWithoutDialog(WriteWaveFile(MakeWaveWithNoChannels()), TEXT("has no channels"));
+		});
+
+		It(TEXT("logs a wave whose header has a sample rate of zero"), [this]()
+		{
+			ExpectFailureWithoutDialog(WriteWaveFile(MakeWaveWithNoSampleRate()), TEXT("has a sample rate of zero"));
 		});
 
 		// The reimport manager doesn't mark the run unattended the way an automated import task does.

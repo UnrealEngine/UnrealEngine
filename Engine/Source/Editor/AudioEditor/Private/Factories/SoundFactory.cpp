@@ -464,7 +464,20 @@ UObject* USoundFactory::CreateObject
 
 		// If we're a multi-channel file, we're going to spoof the behavior of the SoundSurroundFactory
 		int32 ChannelCount = (int32)*WaveInfo.pChannels;
-		check(ChannelCount > 0);
+		if (ChannelCount <= 0)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("WAV import '%s' has no channels."), *Name.ToString());
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
+
+		// Playback asserts on a zero sample rate, so refuse it here rather than import a wave that can't play.
+		if (*WaveInfo.pSamplesPerSec == 0)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("WAV import '%s' has a sample rate of zero."), *Name.ToString());
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
 
 		int32 SizeOfSample = (*WaveInfo.pBitsPerSample) / 8;
 
