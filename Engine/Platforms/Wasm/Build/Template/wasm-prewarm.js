@@ -110,10 +110,11 @@
   const mode = asked === 'capture' ? 'capture' : asked === 'device' ? 'device' : 'replay';
 
   // The optional features the RHI asks for when the adapter has them: on both tiers, then those only the desktop tier asks for
-  const FEATURES = ['float32-filterable', 'texture-formats-tier1', 'texture-compression-bc', 'texture-compression-bc-sliced-3d',
-    'depth32float-stencil8', 'rg11b10ufloat-renderable', 'depth-clip-control', 'indirect-first-instance', 'bgra8unorm-storage',
-    'timestamp-query'];
-  const DESKTOP_FEATURES = ['subgroups', 'clip-distances', 'texture-formats-tier2', 'dual-source-blending', 'float32-blendable'];
+  // (WebGPUDevice.cpp: a device that lacks one the adapter has is declined and the RHI requests its own)
+  const FEATURES = ['float32-filterable', 'float32-blendable', 'texture-formats-tier1', 'unorm16-texture-formats',
+    'texture-compression-bc', 'texture-compression-bc-sliced-3d', 'depth32float-stencil8', 'rg11b10ufloat-renderable',
+    'depth-clip-control', 'indirect-first-instance', 'primitive-index', 'bgra8unorm-storage', 'timestamp-query'];
+  const DESKTOP_FEATURES = ['subgroups', 'clip-distances', 'texture-formats-tier2', 'dual-source-blending'];
   // The limits the RHI raises to the adapter's values: on both tiers, then the desktop tier's
   const LIMITS = ['maxSampledTexturesPerShaderStage', 'maxStorageBuffersPerShaderStage', 'maxColorAttachments', 'maxBufferSize',
     'maxStorageBufferBindingSize', 'maxTextureDimension2D', 'maxTextureDimension1D', 'maxTextureArrayLayers',
