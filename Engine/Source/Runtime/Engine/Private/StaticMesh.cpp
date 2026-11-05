@@ -2714,7 +2714,7 @@ void FStaticMeshRenderData::SerializeInlineDataRepresentations(FArchive& Ar, USt
 	uint8 ClassDataStripFlags = 0;
 
 #if WITH_EDITOR
-	const bool bWantToStripCardRepresentationData = Ar.IsCooking() && (!Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::DeferredRendering) || !Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::LumenGI));
+	const bool bWantToStripCardRepresentationData = Ar.IsCooking() && (!DoesTargetPlatformUseDesktopRenderer(Ar.CookingTarget()) || !Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::LumenGI));
 	ClassDataStripFlags |= (bWantToStripCardRepresentationData ? CardRepresentationDataStripFlag : 0);
 #endif
 

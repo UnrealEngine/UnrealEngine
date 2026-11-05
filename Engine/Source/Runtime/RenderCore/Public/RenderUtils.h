@@ -486,6 +486,11 @@ RENDERCORE_API bool DoesRuntimeSupportNanite(EShaderPlatform ShaderPlatform, boo
 RENDERCORE_API bool DoesTargetPlatformSupportNanite(const ITargetPlatform* TargetPlatform);
 RENDERCORE_API bool DoesMaterialQualitySupportNanite(EShaderPlatform ShaderPlatform, int32 MaterialQualityLevel);
 
+/** Returns true if any of the target platform's targeted shader formats uses the mobile renderer. */
+RENDERCORE_API bool DoesTargetPlatformUseMobileRenderer(const ITargetPlatform* TargetPlatform);
+/** Returns true if any of the target platform's targeted shader formats uses the desktop renderer, or if it targets no shader format at all (e.g. server). */
+RENDERCORE_API bool DoesTargetPlatformUseDesktopRenderer(const ITargetPlatform* TargetPlatform);
+
 /**
  * Returns true if Nanite rendering should be used for the given shader platform.
  */

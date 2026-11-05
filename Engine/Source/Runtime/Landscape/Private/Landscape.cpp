@@ -46,6 +46,7 @@ Landscape.cpp: Terrain rendering
 #include "Misc/PackageSegment.h"
 #include "DerivedDataCacheInterface.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "RenderUtils.h"
 #include "LandscapeMeshCollisionComponent.h"
 #include "MaterialCachedData.h"
 #include "MaterialDomain.h"
@@ -435,7 +436,7 @@ void ULandscapeComponent::BeginCacheForCookedPlatformData(const ITargetPlatform*
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (TargetPlatform->SupportsFeature(ETargetPlatformFeatures::MobileRendering))
+		if (DoesTargetPlatformUseMobileRenderer(TargetPlatform))
 		{
 			CheckGenerateMobilePlatformData(/*bIsCooking = */ true, TargetPlatform);
 		}
@@ -890,7 +891,7 @@ void ULandscapeComponent::Serialize(FArchive& Ar)
 		// for -oldcook:
 		// the old cooker calls BeginCacheForCookedPlatformData after the package export set is tagged, so the mobile material doesn't get saved, so we have to do CheckGenerateMobilePlatformData in serialize
 		// the new cooker clears the texture source data before calling serialize, causing GeneratePlatformVertexData to crash, so we have to do CheckGenerateMobilePlatformData in BeginCacheForCookedPlatformData
-		if (TargetPlatform->SupportsFeature(ETargetPlatformFeatures::MobileRendering))
+		if (DoesTargetPlatformUseMobileRenderer(TargetPlatform))
 		{
 			CheckGenerateMobilePlatformData(/*bIsCooking = */ true, TargetPlatform);
 		}
@@ -992,7 +993,13 @@ void ULandscapeComponent::Serialize(FArchive& Ar)
 	}
 	else if (Ar.IsCooking() && !HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (!Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::DeferredRendering))
+		const ITargetPlatform* TargetPlatform = Ar.CookingTarget();
+		const bool bUseDesktopRenderer = DoesTargetPlatformUseDesktopRenderer(TargetPlatform);
+		const bool bUseMobileRenderer = DoesTargetPlatformUseMobileRenderer(TargetPlatform);
+
+		UE_LOGF(LogLandscape, Verbose, "Cooking landscape component '%ls' for platform '%ls': serializing %ls", *GetPathName(), *TargetPlatform->PlatformName(), !bUseDesktopRenderer ? TEXT("MobileMaterialInterfaces/MobileWeightmapTextures") : (!bUseMobileRenderer ? TEXT("MaterialInstances/WeightmapTextures") : TEXT("MaterialInstances/WeightmapTextures and MobileMaterialInterfaces/MobileWeightmapTextures")));
+
+		if (!bUseDesktopRenderer)
 		{
 			// These are used for SM5 rendering
 			TArray<TObjectPtr<UMaterialInstanceConstant>> BackupMaterialInstances;
@@ -1006,7 +1013,7 @@ void ULandscapeComponent::Serialize(FArchive& Ar)
 			Exchange(BackupMaterialInstances, MaterialInstances);
 			Exchange(BackupWeightmapTextures, WeightmapTextures);
 		}
-		else if (!Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MobileRendering))
+		else if (!bUseMobileRenderer)
 		{
 			// These properties are only for Mobile
 			TArray<TObjectPtr<UMaterialInterface>> BackupMobileMaterialInterfaces;

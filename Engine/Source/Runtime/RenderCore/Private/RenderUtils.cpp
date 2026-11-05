@@ -1672,6 +1672,51 @@ bool DoesTargetPlatformSupportNanite(const ITargetPlatform* TargetPlatform)
 	return false;
 }
 
+bool DoesTargetPlatformUseMobileRenderer(const ITargetPlatform* TargetPlatform)
+{
+	if (TargetPlatform != nullptr)
+	{
+		TArray<FName> ShaderFormats;
+		TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
+		for (FName ShaderFormat : ShaderFormats)
+		{
+			const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
+			if (ShaderPlatform < SP_NumPlatforms && FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform) && IsMobilePlatform(ShaderPlatform))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+bool DoesTargetPlatformUseDesktopRenderer(const ITargetPlatform* TargetPlatform)
+{
+	if (TargetPlatform != nullptr)
+	{
+		TArray<FName> ShaderFormats;
+		TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
+		if (ShaderFormats.IsEmpty())
+		{
+			return true;
+		}
+
+		for (FName ShaderFormat : ShaderFormats)
+		{
+			const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
+			if (ShaderPlatform < SP_NumPlatforms && FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform) && !IsMobilePlatform(ShaderPlatform))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	return true;
+}
+
 bool DoesMaterialQualitySupportNanite(EShaderPlatform ShaderPlatform, int32 MaterialQualityLevel)
 {
 	// Fix ordering of EMaterialQualityLevel Medium/High.

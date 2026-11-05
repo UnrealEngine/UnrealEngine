@@ -8,6 +8,7 @@
 #include "SceneUtils.h"
 #include "TextureCompiler.h"
 #include "UObject/UObjectIterator.h"
+#include "VirtualTexturing.h"
 #include "VT/VirtualTexture.h"
 
 #if WITH_EDITOR
@@ -57,16 +58,19 @@ void UVirtualTextureBuilder::Serialize(FArchive& Ar)
 			}
 		}
 
-		// Selectivly serialize VirtualTexture for platforms that support Deferred or/and Mobile rendering
-		if (!Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::DeferredRendering) && bSeparateTextureForMobile)
+		// Selectively serialize VirtualTexture for platforms that use the desktop and/or mobile renderer
+		if (!DoesTargetPlatformUseDesktopRenderer(Ar.CookingTarget()) && bSeparateTextureForMobile)
 		{
 			Texture = nullptr;
 		}
-				
-		if (!Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MobileRendering))
+
+		if (!DoesTargetPlatformUseMobileRenderer(Ar.CookingTarget()))
 		{
 			TextureMobile = nullptr;
 		}
+
+		auto GetSourceTextureName = [TextureBackup](const UVirtualTexture2D* InTexture) { return InTexture == nullptr ? TEXT("none") : (InTexture == TextureBackup ? TEXT("Texture") : TEXT("TextureMobile")); };
+		UE_LOGF(LogVirtualTexturing, Log, "Cooking virtual texture builder '%ls' for platform '%ls' (OverrideSVTTexture = %d, bSeparateTextureForMobile = %d): serializing Texture = %ls, TextureMobile = %ls", *GetPathName(), *Ar.CookingTarget()->PlatformName(), OverrideSVTTexture, bSeparateTextureForMobile ? 1 : 0, GetSourceTextureName(Texture), GetSourceTextureName(TextureMobile));
 
 		Super::Serialize(Ar);
 
