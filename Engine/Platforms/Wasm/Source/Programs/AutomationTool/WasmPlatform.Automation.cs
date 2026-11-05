@@ -467,6 +467,8 @@ public class WasmPlatform : Platform
 		RemoveOrphanSiblings(SC.StageDirectory);
 		WriteTiers(Params, SC);
 		AddTextureSet(SC);
+		bool bContainerPieces = HasPackageSwitch(Params, "WasmContainerPieces");
+		Dictionary<string, List<ContainerPiece>> Pieces = WriteContainerPieces(SC.StageDirectory, bContainerPieces);
 		WriteManifest(SC.StageDirectory);
 		// In Test and Shipping every file at Brotli quality 11 with a
 		// 24-bit window (14 MB less than q5 on one 300 MB wasm; 5.8 MB less on a 210 MB container, about 10 min more staging);
@@ -475,8 +477,18 @@ public class WasmPlatform : Platform
 		// The qualities come from the project settings (BrotliQualityRelease, BrotliQualityDevelopment)
 		PageSettings Settings = PageSettings.Read(Params, SC);
 		int Quality = bRelease ? Math.Clamp(Settings.GetInt("BrotliQualityRelease", 11), 1, 11) : Math.Clamp(Settings.GetInt("BrotliQualityDevelopment", 5), 1, 11);
-		WriteBrotliSiblings(SC.StageDirectory, bRelease, Quality);
-		WriteCacheList(SC.StageDirectory);
+		// -WasmNoBrotli: no .br siblings, for a host that compresses the files itself or a stage step of the project's that writes
+		// its own (the pass is the longest part of a Shipping package: several minutes for a 300 MB wasm at quality 11). The page
+		// and its data cache then load the raw files
+		if (HasPackageSwitch(Params, "WasmNoBrotli"))
+		{
+			RemoveBrotliSiblings(SC.StageDirectory);
+		}
+		else
+		{
+			WriteBrotliSiblings(SC.StageDirectory, bRelease, Quality, Pieces.Keys.ToHashSet(StringComparer.Ordinal));
+		}
+		WriteCacheList(SC.StageDirectory, Pieces);
 		LogServeHint();
 	}
 
@@ -1047,6 +1059,22 @@ public class WasmPlatform : Platform
 		Logger.LogInformation("Wasm: {Count} relaid containers from {Dir}", Count, Relaid);
 	}
 
+	/// <summary>A Wasm packaging switch (-WasmContainerPieces, -WasmNoBrotli). The packager's options come through ProjectParams:
+	/// -AdditionalPackageOptions="-WasmContainerPieces -WasmNoBrotli", which ProjectParams parses from the command's own parameters,
+	/// so it reaches the packager from a UAT profile (-profile=), a BuildGraph command or the command line alike. The switch on its
+	/// own on UAT's command line works too</summary>
+	static bool HasPackageSwitch(ProjectParams Params, string Name)
+	{
+		string Switch = "-" + Name;
+		IEnumerable<string> Options = (Params.AdditionalPackageOptions ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim('"'));
+		if (Options.Any(x => x.Equals(Switch, StringComparison.OrdinalIgnoreCase) || x.Equals(Name, StringComparison.OrdinalIgnoreCase)))
+		{
+			Logger.LogInformation("Wasm: {Switch} (from -AdditionalPackageOptions)", Switch);
+			return true;
+		}
+		return Environment.GetCommandLineArgs().Any(x => x.Equals(Switch, StringComparison.OrdinalIgnoreCase));
+	}
+
 	static string ParseParamValue(string[] Args, string Name)
 	{
 		string Prefix = "-" + Name + "=";
@@ -1561,6 +1589,120 @@ public class WasmPlatform : Platform
 	/// [WasmLateText]: text and fonts a first visit does not read), as sw.js isLate</summary>
 	static readonly System.Text.RegularExpressions.Regex LateContainer = new System.Text.RegularExpressions.Regex(@"/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$|/pakchunk99-[^/]*\.pak$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
+	/// <summary>One piece of a container staged in pieces (WriteContainerPieces): "body" or "tail", the staged file (relative to
+	/// the stage) and the container's bytes it holds</summary>
+	sealed class ContainerPiece
+	{
+		public string Name = "";
+		public string Relative = "";
+		public long Offset;
+		public long Size;
+	}
+
+	/// <summary>A piece file of a container (WriteContainerPieces): never a file of the engine's, nor one of wasm-cache.json's own</summary>
+	static bool IsContainerPiece(string Relative)
+	{
+		return Relative.Contains("/Content/Paks/") && (Relative.EndsWith(".pak.tail") || Relative.EndsWith(".pak.body") || Relative.EndsWith(".ucas.tail") || Relative.EndsWith(".ucas.body"));
+	}
+
+	/// <summary>-WasmContainerPieces (off by default): the engine's mount of a container reads its end (a .pak's index, an IoStore
+	/// container's last read block), which a whole-file download brings last, so the mount waits for the whole file. Each start-up
+	/// .pak and container (not a later chunk's, which the page loads after the game is ready, and not global.ucas, read whole) is also
+	/// staged as two pieces, "(file).body" and "(file).tail": the tail is the last 1 MiB read block (with the one before when the
+	/// last is under 256 KiB), the body the bytes before it. wasm-cache.json lists them in the file's entry ("body" and "tail":
+	/// {url, offset, size, sha1, br}); the page's data cache (sw.js) loads every tail ahead of the data, answers reads of the end from
+	/// it, and loads the file as body + tail, so no byte crosses the link twice. The whole file stays staged (a page without the data
+	/// cache, a failed piece), so the stage holds these containers twice. Old pieces are removed on every package, so a stage without
+	/// the option has none</summary>
+	static Dictionary<string, List<ContainerPiece>> WriteContainerPieces(DirectoryReference StageDirectory, bool bEnabled)
+	{
+		Dictionary<string, List<ContainerPiece>> Result = new Dictionary<string, List<ContainerPiece>>(StringComparer.Ordinal);
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).ToList())
+		{
+			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
+			if (IsContainerPiece(Relative) || (Relative.EndsWith(".br") && IsContainerPiece(Relative.Substring(0, Relative.Length - 3))))
+			{
+				FileReference.Delete(File);
+			}
+		}
+		if (!bEnabled)
+		{
+			return Result;
+		}
+		const long Block = 1L << 20;
+		long Bytes = 0;
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal).ToList())
+		{
+			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
+			bool bContainer = Relative.EndsWith(".pak", StringComparison.OrdinalIgnoreCase) || Relative.EndsWith(".ucas", StringComparison.OrdinalIgnoreCase);
+			if (!bContainer || !Relative.Contains("/Content/Paks/") || Relative.EndsWith("/global.ucas", StringComparison.OrdinalIgnoreCase) || LateContainer.IsMatch(Relative))
+			{
+				continue;
+			}
+			long Size = new FileInfo(File.FullName).Length;
+			if (Size <= 0)
+			{
+				continue;
+			}
+			long TailOffset = ((Size - 1) / Block) * Block;
+			if (Size - TailOffset < 256 * 1024)
+			{
+				TailOffset -= Block;
+			}
+			if (TailOffset < Block)
+			{
+				continue;   // two read blocks or less: the whole file is about as quick
+			}
+			List<ContainerPiece> Cut = new List<ContainerPiece>
+			{
+				new ContainerPiece { Name = "body", Relative = Relative + ".body", Offset = 0, Size = TailOffset },
+				new ContainerPiece { Name = "tail", Relative = Relative + ".tail", Offset = TailOffset, Size = Size - TailOffset },
+			};
+			using (FileStream Input = System.IO.File.OpenRead(File.FullName))
+			{
+				foreach (ContainerPiece Piece in Cut)
+				{
+					Input.Seek(Piece.Offset, SeekOrigin.Begin);
+					using (FileStream Output = System.IO.File.Create(Path.Combine(StageDirectory.FullName, Piece.Relative)))
+					{
+						CopyBytes(Input, Output, Piece.Size);
+					}
+				}
+			}
+			Result[Relative] = Cut;
+			Bytes += Size;
+		}
+		Logger.LogInformation("Wasm: {Count} start-up containers also staged as a body and a tail ({MiB:F1} MiB; -WasmContainerPieces)", Result.Count, Bytes / 1048576.0);
+		return Result;
+	}
+
+	static void CopyBytes(Stream Input, Stream Output, long Count)
+	{
+		byte[] Buffer = new byte[1 << 20];
+		while (Count > 0)
+		{
+			int Read = Input.Read(Buffer, 0, (int)Math.Min(Buffer.Length, Count));
+			if (Read <= 0)
+			{
+				throw new AutomationException("Wasm: a container ended early while staging its pieces");
+			}
+			Output.Write(Buffer, 0, Read);
+			Count -= Read;
+		}
+	}
+
+	/// <summary>-WasmNoBrotli: every .br sibling goes, so none is left from an earlier package</summary>
+	static void RemoveBrotliSiblings(DirectoryReference StageDirectory)
+	{
+		int Count = 0;
+		foreach (FileReference Sibling in DirectoryReference.EnumerateFiles(StageDirectory, "*.br", SearchOption.AllDirectories).ToList())
+		{
+			FileReference.Delete(Sibling);
+			++Count;
+		}
+		Logger.LogInformation("Wasm: no Brotli siblings (-WasmNoBrotli){Removed}", Count > 0 ? $"; removed {Count} from an earlier package" : "");
+	}
+
 	/// <summary>wasm-manifest.json: [{path, url, size, sha1}] for every staged file outside the page and binaries</summary>
 	static void WriteManifest(DirectoryReference StageDirectory)
 	{
@@ -1569,7 +1711,7 @@ public class WasmPlatform : Platform
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
-			if (!Relative.Contains('/') || Relative.Contains("/Binaries/") || Relative.EndsWith(".br") || Relative == "wasm-manifest.json")
+			if (!Relative.Contains('/') || Relative.Contains("/Binaries/") || Relative.EndsWith(".br") || Relative == "wasm-manifest.json" || IsContainerPiece(Relative))
 			{
 				continue;
 			}
@@ -1641,7 +1783,7 @@ public class WasmPlatform : Platform
 
 	/// <summary>A <name>.br sibling of each staged file that Brotli shrinks below 90 %, served with
 	/// Content-Encoding: br to requests without a Range (the page's whole-file loads; Build/Tools/web/serve.py)</summary>
-	static void WriteBrotliSiblings(DirectoryReference StageDirectory, bool bRelease, int Quality)
+	static void WriteBrotliSiblings(DirectoryReference StageDirectory, bool bRelease, int Quality, HashSet<string> Pieced)
 	{
 		DateTime Started = DateTime.UtcNow;
 		long Raw = 0, Packed = 0;
@@ -1655,6 +1797,16 @@ public class WasmPlatform : Platform
 			// whose chunks are stored raw does (a global.ucas with uncompressed shader groups: 10.4 MB raw against 3.8 MB .br)
 			if (Relative.EndsWith(".br") || Relative.EndsWith(".tmp") || Relative.EndsWith(".symbols") || Relative.StartsWith("Manifest_") || Info.Length < 1024)
 			{
+				continue;
+			}
+			// a container staged in pieces loads as its pieces, which get their own siblings
+			if (Pieced.Contains(Relative))
+			{
+				string Stale = Info.FullName + ".br";
+				if (System.IO.File.Exists(Stale))
+				{
+					System.IO.File.Delete(Stale);
+				}
 				continue;
 			}
 			Inputs.Add(Info);
@@ -1723,15 +1875,16 @@ public class WasmPlatform : Platform
 
 	/// <summary>wasm-cache.json, [{url, size, sha1, br}] for every file the page's service worker
 	/// (sw.js) keeps in Cache Storage: the game's binaries and the manifest's data files. br is the .br sibling's size. A .wasm
-	/// entry also has code: the hash of the binary without its data section (CodeHashOf), the stamp of the page's prewarm pack.</summary>
-	static void WriteCacheList(DirectoryReference StageDirectory)
+	/// entry also has code: the hash of the binary without its data section (CodeHashOf), the stamp of the page's prewarm pack.
+	/// A container staged in pieces (WriteContainerPieces) has them as "body" and "tail": {url, offset, size, sha1, br}.</summary>
+	static void WriteCacheList(DirectoryReference StageDirectory, Dictionary<string, List<ContainerPiece>> Pieces)
 	{
 		List<string> Entries = new List<string>();
 		TextureSets Sets = TextureSets.Read(StageDirectory);
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
-			if (PageFiles.Contains(Relative) || Relative.EndsWith(".br") || Relative.EndsWith(".symbols") || !Relative.Contains('/'))   // .symbols: a debug file
+			if (PageFiles.Contains(Relative) || Relative.EndsWith(".br") || Relative.EndsWith(".symbols") || !Relative.Contains('/') || IsContainerPiece(Relative))   // .symbols: a debug file
 			{
 				continue;
 			}
@@ -1739,6 +1892,15 @@ public class WasmPlatform : Platform
 			long BrotliSize = System.IO.File.Exists(Brotli) ? new FileInfo(Brotli).Length : 0;
 			string Code = Relative.EndsWith(".wasm") ? String.Format(", \"code\": \"{0}\"", CodeHashOf(File.FullName)) : "";
 			string Set = Sets.Classify(Relative);
+			if (Pieces.TryGetValue(Relative, out List<ContainerPiece> FilePieces))
+			{
+				foreach (ContainerPiece Piece in FilePieces)
+				{
+					string PiecePath = Path.Combine(StageDirectory.FullName, Piece.Relative);
+					long PieceBrotli = System.IO.File.Exists(PiecePath + ".br") ? new FileInfo(PiecePath + ".br").Length : 0;
+					Code += String.Format(", \"{0}\": {{\"url\": \"{1}\", \"offset\": {2}, \"size\": {3}, \"sha1\": \"{4}\", \"br\": {5}}}", Piece.Name, Piece.Relative, Piece.Offset, Piece.Size, Sha1Of(PiecePath), PieceBrotli);
+				}
+			}
 			Entries.Add(String.Format("  {{\"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\", \"br\": {3}{4}{5}}}", Relative, new FileInfo(File.FullName).Length, Sha1Of(File.FullName), BrotliSize, Code,
 				Set == null ? "" : ", \"set\": \"" + Set + "\""));
 		}
