@@ -2,51 +2,123 @@
 
 #include "../Common.ush"
 #include "../ComputeShaderUtils.ush"
-#define LUMEN_WORLD_CACHE_RW 1
+#define LUMEN_WORLD_CACHE_RW_HASH_KEYS 1
+#define LUMEN_WORLD_CACHE_RW_ENTRY_STATES 1
+#define LUMEN_WORLD_CACHE_RW_LIGHTING 1
 #include "LumenWorldCache.ush"
-
-#if DEBUG_MODE
-	#include "../ShaderPrint.ush"
-#endif
+#include "LumenWorldCacheUpdate.ush"
 
 #ifndef THREADGROUP_SIZE
 	#define THREADGROUP_SIZE 1
 #endif
 
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_ENTRIES	0
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_USED		1
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW		2
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED	3
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES	4
-
 uint MaxFramesUnused;
-float LumenWorldCacheMaxFramesAccumulated;
-float3 LumenWorldCacheSnappedCameraRelativePosition;
-float3 LumenWorldCacheSnappedCameraRelativePrevPosition;
 
-// Clipmap index is relative to camera position and after camera movement history lookup may need to check a different clipmap level
-uint FindPrevFrameEntry(uint HashKey)
+RWStructuredBuffer<uint> RWBrickHashKeys;
+RWStructuredBuffer<uint> RWBrickMasks;
+RWStructuredBuffer<uint> RWBrickPrioritySums;
+uint MaxBricks;
+uint BrickHashToIndexShift;
+
+#define LUMEN_WORLD_CACHE_BRICK_SIZE						(1u << LUMEN_WORLD_CACHE_BRICK_SIZE_LOG2)
+#define LUMEN_WORLD_CACHE_BRICK_SIZE_MASK					(LUMEN_WORLD_CACHE_BRICK_SIZE - 1u)
+#define LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS				(LUMEN_WORLD_CACHE_ENTRIES_PER_BRICK / 32)
+#define LUMEN_WORLD_CACHE_INVALID_BRICK_INDEX				0xFFFFFFFF
+#define LUMEN_WORLD_CACHE_BRICK_MAX_LINEAR_PROBING_STEPS	8
+
+uint WorldCacheCellCoordInBrickToCellIndex(uint3 CellCoordInBrick)
 {
-	const FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
+	uint CellIndexInBrick = 0;
 
-	const uint3 CacheCellCoord = GetWorldCacheCellCoord(LumenWorldCacheSnappedCameraRelativePosition, Key.ClipmapIndex);
-	int3 CellCoordOffset = int3((Key.CellCoordMod256 - CacheCellCoord) & 0xFF);
-	CellCoordOffset = select(CellCoordOffset >= 128, CellCoordOffset - 256, CellCoordOffset);
-	const uint3 CellCoord = CacheCellCoord + uint3(CellCoordOffset);
-
-	const float3 CellCenterSnappedCameraRelativePosition = GetWorldCacheCellSnappedCameraRelativePosition(CellCoord, Key.ClipmapIndex) + 0.5f * GetWorldCacheCellSize(Key.ClipmapIndex);
-
-	const uint PrevHashKey = GetWorldCacheCellHashKey(CellCenterSnappedCameraRelativePosition - LumenWorldCacheSnappedCameraRelativePrevPosition, CellCenterSnappedCameraRelativePosition, Key.FaceIndex);
-
-	uint PrevHashTableIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
-
-	if (PrevHashKey != HashKey)
+	UNROLL
+	for (uint BitIndex = 0; BitIndex < LUMEN_WORLD_CACHE_BRICK_SIZE_LOG2; ++BitIndex)
 	{
-		bool bCollision;
-		PrevHashTableIndex = FindWorldCacheEntry(PrevHashKey, bCollision);
+		CellIndexInBrick |= ((CellCoordInBrick.x >> BitIndex) & 1u) << (3 * BitIndex + 0);
+		CellIndexInBrick |= ((CellCoordInBrick.y >> BitIndex) & 1u) << (3 * BitIndex + 1);
+		CellIndexInBrick |= ((CellCoordInBrick.z >> BitIndex) & 1u) << (3 * BitIndex + 2);
 	}
 
-	return PrevHashTableIndex;
+	return CellIndexInBrick;
+}
+
+uint3 WorldCacheCellIndexToCellCoordInBrick(uint CellIndexInBrick)
+{
+	uint3 CellCoordInBrick = 0;
+
+	UNROLL
+	for (uint BitIndex = 0; BitIndex < LUMEN_WORLD_CACHE_BRICK_SIZE_LOG2; ++BitIndex)
+	{
+		CellCoordInBrick.x |= ((CellIndexInBrick >> (3 * BitIndex + 0)) & 1u) << BitIndex;
+		CellCoordInBrick.y |= ((CellIndexInBrick >> (3 * BitIndex + 1)) & 1u) << BitIndex;
+		CellCoordInBrick.z |= ((CellIndexInBrick >> (3 * BitIndex + 2)) & 1u) << BitIndex;
+	}
+
+	return CellCoordInBrick;
+}
+
+uint GetWorldCacheBrickHashKey(uint HashKey)
+{
+	FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
+	Key.CellCoordMod256 &= ~LUMEN_WORLD_CACHE_BRICK_SIZE_MASK;
+	Key.FaceIndex = 0;
+	return PackWorldCacheHashKey(Key);
+}
+
+uint GetWorldCacheBitIndexInBrickMask(uint HashKey)
+{
+	const FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
+	const uint3 CellCoordInBrick = Key.CellCoordMod256 & LUMEN_WORLD_CACHE_BRICK_SIZE_MASK;
+	return WorldCacheCellCoordInBrickToCellIndex(CellCoordInBrick) * LUMEN_WORLD_CACHE_NUM_FACES + Key.FaceIndex;
+}
+
+uint MakeWorldCacheHashKeyFromBrick(uint BrickHashKey, uint CellIndexInBrick, uint FaceIndex)
+{
+	FWorldCacheHashKey Key = UnpackWorldCacheHashKey(BrickHashKey);
+	Key.CellCoordMod256 |= WorldCacheCellIndexToCellCoordInBrick(CellIndexInBrick);
+	Key.FaceIndex = FaceIndex;
+	return PackWorldCacheHashKey(Key);
+}
+
+uint GetWorldCacheBrickHashTableIndex(uint BrickHashKey)
+{
+	return XXHash32(BrickHashKey) >> BrickHashToIndexShift;
+}
+
+uint WrapWorldCacheBrickHashTableIndex(uint BrickHashTableIndex)
+{
+	return BrickHashTableIndex < MaxBricks ? BrickHashTableIndex : 0;
+}
+
+uint InsertWorldCacheBrick(uint BrickHashKey)
+{
+	uint BrickHashTableIndex = GetWorldCacheBrickHashTableIndex(BrickHashKey);
+
+	for (uint LinearProbingStep = 0; LinearProbingStep < LUMEN_WORLD_CACHE_BRICK_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
+	{
+		// Most entries find their brick already inserted by a sibling, so only empty slots pay for the atomic
+		uint PrevBrickHashKey = RWBrickHashKeys[BrickHashTableIndex];
+		bool bInserted = false;
+
+		if (PrevBrickHashKey == LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
+		{
+			InterlockedCompareExchange(RWBrickHashKeys[BrickHashTableIndex], LUMEN_WORLD_CACHE_INVALID_HASH_KEY, BrickHashKey, PrevBrickHashKey);
+			bInserted = PrevBrickHashKey == LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+		}
+
+		if (bInserted || PrevBrickHashKey == BrickHashKey)
+		{
+			return BrickHashTableIndex;
+		}
+
+		BrickHashTableIndex = WrapWorldCacheBrickHashTableIndex(BrickHashTableIndex + 1);
+	}
+
+	return LUMEN_WORLD_CACHE_INVALID_BRICK_INDEX;
+}
+
+uint GetWorldCacheBrickPriorityBin(uint PrioritySum, uint NumEntriesInBrick)
+{
+	return min(PrioritySum / max(NumEntriesInBrick, 1u), LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE - 1u);
 }
 
 #if DEBUG_MODE
@@ -64,156 +136,376 @@ void AddDebugStat(uint StatIndex, uint Value)
 #endif
 
 /**
- * Run one thread per hash table entry.
- * Evict stale entries and updates cache based on the accumulated lighting buffer.
+ * Run one thread per hash table slot.
+ * Update entry state - alloc new entries, update entries and remove stale ones.
  */
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void LumenWorldCacheUpdateCS(
+void LumenWorldCacheUpdateEntryStateCS(
 	uint3 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {
-	const uint HashTableIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
-	const uint HashKey = HashTableIndex < LumenWorldCacheMaxEntries ? RWLumenWorldCacheHashTable[HashTableIndex] : LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+	const uint EntryIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
+
+	const uint HashKey = EntryIndex < LumenWorldCacheMaxEntries ? RWLumenWorldCacheHashKeys[EntryIndex] : LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+
+	bool bActive = false;
+	bool bUsedThisFrame = false;
+	uint UpdatePriority = 0;
+	bool bEvictEntry = false;
+	bool bNewEntry = false;
 
 	if (HashKey != LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
 	{
-		FWorldCacheHeader Header = UnpackWorldCacheHeader(RWLumenWorldCacheHeader[HashTableIndex]);
-		const bool bNewEntry = Header.NumFramesAccumulated == 0;
+		FWorldCacheEntryState EntryState = UnpackWorldCacheEntryState(RWLumenWorldCacheEntryStates[EntryIndex]);
 
-		float3 Lighting;
-		const bool bUsedThisFrame = GetWorldCacheAccumulatedLighting(HashTableIndex, Lighting);
+		bUsedThisFrame = EntryState.bMarked;
+		EntryState.bMarked = false;
 
-		if (bUsedThisFrame)
+		if (EntryState.bAllocated || bUsedThisFrame)
 		{
-			uint HistoryHashTableIndex = HashTableIndex;
-			uint HistoryNumFramesAccumulated = Header.NumFramesAccumulated;
+			bNewEntry = EntryState.NumFramesAccumulated == 0;
+			EntryState.FramesSinceUsed = bUsedThisFrame ? 0 : min(EntryState.FramesSinceUsed + 1, LUMEN_WORLD_CACHE_MAX_FRAMES_SINCE_USED);
+			EntryState.FramesSinceUpdated = EntryState.bAllocated ? min(EntryState.FramesSinceUpdated + 1, LUMEN_WORLD_CACHE_MAX_FRAMES_SINCE_UPDATED) : LUMEN_WORLD_CACHE_MAX_FRAMES_SINCE_UPDATED;
 
-			const uint PrevHashTableIndex = FindPrevFrameEntry(HashKey);
-
-			if (PrevHashTableIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+			bEvictEntry = EntryState.FramesSinceUsed >= MaxFramesUnused;
+			if (bEvictEntry)
 			{
-				const FWorldCacheHeader PrevHeader = UnpackWorldCacheHeader(RWLumenWorldCacheHeader[PrevHashTableIndex]);
-
-				if (PrevHeader.NumFramesAccumulated > 0)
-				{
-					HistoryHashTableIndex = PrevHashTableIndex;
-					HistoryNumFramesAccumulated = PrevHeader.NumFramesAccumulated;
-				}
+				RWLumenWorldCacheEntryStates[EntryIndex] = 0;
+				RWLumenWorldCacheLighting[EntryIndex] = 0.0f;
 			}
-
-			const float NumFramesAccumulated = min(HistoryNumFramesAccumulated + 1.0, LumenWorldCacheMaxFramesAccumulated);
-
-			if (NumFramesAccumulated > 1.0)
+			else
 			{
-				const float HistoryWeight = 1.0 - 1.0 / NumFramesAccumulated;
-				Lighting = lerp(Lighting, UnpackWorldCacheLighting(RWLumenWorldCacheLighting[HistoryHashTableIndex]), HistoryWeight);
+				EntryState.bAllocated = true;
+				RWLumenWorldCacheEntryStates[EntryIndex] = PackWorldCacheEntryState(EntryState);
+				UpdatePriority = GetWorldCacheEntryUpdatePriority(EntryState);
+				bActive = true;
 			}
-
-			Header.NumFramesAccumulated = NumFramesAccumulated;
-
-			const float RandomScalar = Rand16ToFloat(Rand2DPCG16(uint2(HashTableIndex, LumenWorldCacheFrameIndex)).x);
-			RWLumenWorldCacheLighting[HashTableIndex] = PackWorldCacheLighting(Lighting, RandomScalar);
 		}
 
-		Header.LastUsed = bUsedThisFrame ? 0 : min(Header.LastUsed + 1, LUMEN_WORLD_CACHE_MAX_LAST_USED);
-
-		const bool bEvict = Header.LastUsed >= MaxFramesUnused;
-		if (bEvict)
+		if (!bActive)
 		{
-			RWLumenWorldCacheHashTable[HashTableIndex] = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
-			RWLumenWorldCacheHeader[HashTableIndex] = 0;
+			RWLumenWorldCacheHashKeys[EntryIndex] = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+		}
+	}
+
+	bool bBrickInsertFailed = false;
+
+	// Insert into the brick hash table
+	if (bActive)
+	{
+		const uint BrickIndex = InsertWorldCacheBrick(GetWorldCacheBrickHashKey(HashKey));
+
+		if (BrickIndex != LUMEN_WORLD_CACHE_INVALID_BRICK_INDEX)
+		{
+			const uint BitIndexInBrickMask = GetWorldCacheBitIndexInBrickMask(HashKey);
+			InterlockedOr(RWBrickMasks[LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS * BrickIndex + (BitIndexInBrickMask >> 5)], 1u << (BitIndexInBrickMask & 31u));
+
+			if (UpdatePriority > 0)
+			{
+				InterlockedAdd(RWBrickPrioritySums[BrickIndex], UpdatePriority);
+			}
 		}
 		else
 		{
-			RWLumenWorldCacheHeader[HashTableIndex] = PackWorldCacheHeader(Header);
+			bBrickInsertFailed = true;
 		}
+	}
 
-		#if DEBUG_MODE
+	#if DEBUG_MODE
+	{
+		AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_ENTRIES, bActive ? 1 : 0);
+		AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW, bActive && bNewEntry ? 1 : 0);
+		AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED, bEvictEntry ? 1 : 0);
+		AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_BRICK_INSERT_FAILURES, bBrickInsertFailed ? 1 : 0);
+	}
+	#endif
+}
+
+RWStructuredBuffer<uint> RWActiveBrickList;
+RWStructuredBuffer<uint> RWActiveBrickCount;
+RWStructuredBuffer<uint> RWPriorityHistogram;
+
+/**
+ * Run one thread per brick hash slot.
+ * Compacts the used slots into the active brick list, so that the later passes only visit bricks instead of the whole hash.
+ * Build a histogram of brick priorities.
+ */
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void LumenWorldCacheGatherBricksCS(
+	uint3 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint BrickIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
+
+	uint NumEntriesInBrick = 0;
+	uint PriorityBin = 0;
+
+	if (BrickIndex < MaxBricks && RWBrickHashKeys[BrickIndex] != LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
+	{
+		UNROLL
+		for (uint MaskIndex = 0; MaskIndex < LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS; ++MaskIndex)
 		{
-			const uint NumSamples = RWLumenWorldCacheAccumulation[HashTableIndex].w;
-
-			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_ENTRIES, bEvict ? 0 : 1);
-			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_USED, bUsedThisFrame ? 1 : 0);
-			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW, bUsedThisFrame && bNewEntry ? 1 : 0);
-			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED, bEvict ? 1 : 0);
-			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES, NumSamples);
+			NumEntriesInBrick += countbits(RWBrickMasks[LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS * BrickIndex + MaskIndex]);
 		}
-		#endif
 
-		// Accumulation buffer is persistent in order to avoid a per frame clear. Instead we clear only entries used this frame.
-		if (bUsedThisFrame)
-		{
-			RWLumenWorldCacheAccumulation[HashTableIndex] = 0;
-		}
+		PriorityBin = GetWorldCacheBrickPriorityBin(RWBrickPrioritySums[BrickIndex], NumEntriesInBrick);
+	}
+
+	const bool bActiveBrick = NumEntriesInBrick > 0;
+
+	if (bActiveBrick)
+	{
+		InterlockedAdd(RWPriorityHistogram[PriorityBin], NumEntriesInBrick);
+	}
+
+	const uint NumBricksInWave = WaveActiveCountBits(bActiveBrick);
+	uint WaveBaseIndex = 0;
+
+	if (WaveIsFirstLane() && NumBricksInWave > 0)
+	{
+		InterlockedAdd(RWActiveBrickCount[0], NumBricksInWave, WaveBaseIndex);
+	}
+
+	const uint ActiveBrickListIndex = WaveReadLaneFirst(WaveBaseIndex) + WavePrefixCountBits(bActiveBrick);
+
+	if (bActiveBrick)
+	{
+		RWActiveBrickList[ActiveBrickListIndex] = BrickIndex;
 	}
 }
 
-#if DEBUG_MODE
+StructuredBuffer<uint> PriorityHistogram;
+StructuredBuffer<uint> ActiveBrickCount;
+RWStructuredBuffer<uint> RWBrickSelectionState;
+RWBuffer<uint> RWSelectBricksIndirectArgs;
+uint UpdateBudget;
+uint SelectBricksThreadGroupSize;
+uint2 MaxDispatchThreadGroupsPerDimension;
 
-StructuredBuffer<uint> DebugStats;
-uint NumPaths;
-uint LumenWorldCacheMaxBounces;
+groupshared uint SharedNumEntries[LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE];
+groupshared uint SharedThresholdThreadIndex;
 
-[numthreads(1, 1, 1)]
-void LumenWorldCacheDebugStatsCS()
+/**
+ * Run as a single thread group with one thread per histogram bin.
+ * Finds the priority threshold bin for this frame's update.
+ */
+[numthreads(LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE, 1, 1)]
+void LumenWorldCacheFindPriorityThresholdCS(
+	uint GroupThreadIndex : SV_GroupIndex)
 {
-	const uint NumEntries = DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_ENTRIES];
-	const uint NumUsed = DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_USED];
-	const uint NumSamples = DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES];
-	const float Utilization = LumenWorldCacheMaxEntries > 0 ? NumEntries * 100.0f / LumenWorldCacheMaxEntries : 0.0f;
+	const uint BinIndex = LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE - 1 - GroupThreadIndex;
+	const uint NumEntriesInBin = PriorityHistogram[BinIndex];
 
-	FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.7, 0.05));
+	SharedNumEntries[GroupThreadIndex] = NumEntriesInBin;
 
-	if (Context.IsDrawLocked())
+	if (GroupThreadIndex == 0)
+	{
+		SharedThresholdThreadIndex = LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE - 1;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	uint NumEntriesInBinAndAbove = NumEntriesInBin;
+
+	UNROLL
+	for (uint Offset = 1; Offset < LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE; Offset <<= 1)
+	{
+		const uint PartialSum = GroupThreadIndex >= Offset ? SharedNumEntries[GroupThreadIndex - Offset] : 0;
+		GroupMemoryBarrierWithGroupSync();
+
+		NumEntriesInBinAndAbove += PartialSum;
+		SharedNumEntries[GroupThreadIndex] = NumEntriesInBinAndAbove;
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	const uint NumEntriesInHigherBins = NumEntriesInBinAndAbove - NumEntriesInBin;
+
+	if (NumEntriesInBinAndAbove > UpdateBudget)
+	{
+		InterlockedMin(SharedThresholdThreadIndex, GroupThreadIndex);
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (GroupThreadIndex == SharedThresholdThreadIndex)
+	{
+		RWBrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_THRESHOLD_BIN] = BinIndex;
+		RWBrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_THRESHOLD_BIN_BUDGET] = UpdateBudget - min(NumEntriesInHigherBins, UpdateBudget);
+		RWBrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_THRESHOLD_BIN_NUM_CLAIMED_ENTRIES] = 0;
+		RWBrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_NUM_SELECTED_BRICKS] = 0;
+
+		WriteDispatchIndirectArgs(RWSelectBricksIndirectArgs, 0, GetGroupCountWrapped(DivideAndRoundUp(ActiveBrickCount[0], SelectBricksThreadGroupSize), MaxDispatchThreadGroupsPerDimension));
+	}
+}
+
+StructuredBuffer<uint> ActiveBrickList;
+RWStructuredBuffer<uint2> RWSelectedBrickList;
+RWStructuredBuffer<uint> RWEntryUpdateCount;
+
+/**
+ * Run one thread per brick of the active brick list.
+ * Builds a list of bricks to update this frame based on the histogram and threshold bin selected above.
+ */
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void LumenWorldCacheSelectBricksCS(
+	uint3 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint ActiveBrickListIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
+
+	uint BrickIndex = LUMEN_WORLD_CACHE_INVALID_BRICK_INDEX;
+	uint NumEntriesInBrick = 0;
+	uint PriorityBin = 0;
+
+	if (ActiveBrickListIndex < ActiveBrickCount[0])
+	{
+		BrickIndex = ActiveBrickList[ActiveBrickListIndex];
+
+		UNROLL
+		for (uint MaskIndex = 0; MaskIndex < LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS; ++MaskIndex)
+		{
+			NumEntriesInBrick += countbits(RWBrickMasks[LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS * BrickIndex + MaskIndex]);
+		}
+
+		PriorityBin = GetWorldCacheBrickPriorityBin(RWBrickPrioritySums[BrickIndex], NumEntriesInBrick);
+	}
+
+	const uint ThresholdBin = RWBrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_THRESHOLD_BIN];
+	bool bSelected = NumEntriesInBrick > 0 && PriorityBin > ThresholdBin;
+
+	if (NumEntriesInBrick > 0 && PriorityBin == ThresholdBin)
+	{
+		uint PrevClaimedEntries = 0;
+		InterlockedAdd(RWBrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_THRESHOLD_BIN_NUM_CLAIMED_ENTRIES], NumEntriesInBrick, PrevClaimedEntries);
+		bSelected = PrevClaimedEntries + NumEntriesInBrick <= RWBrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_THRESHOLD_BIN_BUDGET];
+	}
+
+	if (NumEntriesInBrick > 0 && !bSelected)
+	{
+		RWBrickHashKeys[BrickIndex] = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+		RWBrickPrioritySums[BrickIndex] = 0;
+
+		UNROLL
+		for (uint MaskIndex = 0; MaskIndex < LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS; ++MaskIndex)
+		{
+			RWBrickMasks[LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS * BrickIndex + MaskIndex] = 0;
+		}
+	}
+
+	NumEntriesInBrick = bSelected ? NumEntriesInBrick : 0;
+
+	uint WaveEntryUpdateListBaseIndex = 0;
+	uint WaveSelectedBrickListBaseIndex = 0;
+	{
+		const uint NumEntriesInWave = WaveActiveSum(NumEntriesInBrick);
+		const uint NumSelectedBricksInWave = WaveActiveCountBits(bSelected);
+
+		if (WaveIsFirstLane() && NumEntriesInWave > 0)
+		{
+			InterlockedAdd(RWEntryUpdateCount[0], NumEntriesInWave, WaveEntryUpdateListBaseIndex);
+			InterlockedAdd(RWBrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_NUM_SELECTED_BRICKS], NumSelectedBricksInWave, WaveSelectedBrickListBaseIndex);
+		}
+	}
+
+	const uint EntryUpdateListOffset = WaveReadLaneFirst(WaveEntryUpdateListBaseIndex) + WavePrefixSum(NumEntriesInBrick);
+	const uint SelectedBrickListIndex = WaveReadLaneFirst(WaveSelectedBrickListBaseIndex) + WavePrefixCountBits(bSelected);
+
+	if (bSelected)
+	{
+		RWSelectedBrickList[SelectedBrickListIndex] = uint2(BrickIndex, EntryUpdateListOffset);
+	}
+}
+
+StructuredBuffer<uint> BrickSelectionState;
+StructuredBuffer<uint2> SelectedBrickList;
+RWStructuredBuffer<uint> RWEntryUpdateList;
+
+groupshared uint SharedBrickMask[LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS];
+groupshared uint SharedBrickHashKey;
+
+/**
+ * Run one thread group per brick of the selected brick list, with one thread per cell of the brick.
+ * Builds a list of entries to update this frame based on the selected brick list.
+ */
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void LumenWorldCacheExpandBricksToEntriesCS(
+	uint3 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint SelectedBrickListIndex = GetUnWrappedDispatchGroupId(GroupId);
+	if (SelectedBrickListIndex >= BrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_NUM_SELECTED_BRICKS])
 	{
 		return;
 	}
 
-	Print(Context, TEXT("Lumen World Cache"), FontEmerald);
-	Newline(Context);
+	const uint2 SelectedBrick = SelectedBrickList[SelectedBrickListIndex];
+	const uint BrickIndex = SelectedBrick.x;
+	const uint EntryUpdateListOffset = SelectedBrick.y;
 
-	Print(Context, TEXT("Entries         : "));
-	Print(Context, NumEntries, FontWhite);
-	Newline(Context);
+	if (GroupThreadIndex < LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS)
+	{
+		SharedBrickMask[GroupThreadIndex] = RWBrickMasks[LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS * BrickIndex + GroupThreadIndex];
+		RWBrickMasks[LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS * BrickIndex + GroupThreadIndex] = 0;
+	}
 
-	Print(Context, TEXT("MaxEntries      : "));
-	Print(Context, LumenWorldCacheMaxEntries, FontWhite);
-	Newline(Context);
+	if (GroupThreadIndex == 0)
+	{
+		SharedBrickHashKey = RWBrickHashKeys[BrickIndex];
+		RWBrickHashKeys[BrickIndex] = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+		RWBrickPrioritySums[BrickIndex] = 0;
+	}
 
-	Print(Context, TEXT("Utilization     : "));
-	Print(Context, Utilization, InitFontColor(Utilization > 50.0f ? FontRed.Color : FontWhite.Color), 6, 2);
-	Print(Context, TEXT("%"));
-	Newline(Context);
+	GroupMemoryBarrierWithGroupSync();
 
-	Print(Context, TEXT("UsedThisFrame   : "));
-	Print(Context, NumUsed, FontWhite);
-	Newline(Context);
+	const uint CellIndexInBrick = GroupThreadIndex;
+	const uint FirstBitInBrickMask = CellIndexInBrick * LUMEN_WORLD_CACHE_NUM_FACES;
+	const uint WordIndex = FirstBitInBrickMask / 32;
+	const uint FirstBitInWord = FirstBitInBrickMask % 32;
 
-	Print(Context, TEXT("NewThisFrame    : "));
-	Print(Context, DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW], FontWhite);
-	Newline(Context);
+	// Each thread updates one cell (6 faces in 6 bits)
+	uint FaceMask = SharedBrickMask[WordIndex] >> FirstBitInWord;
 
-	Print(Context, TEXT("EvictedThisFrame: "));
-	Print(Context, DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED], FontWhite);
-	Newline(Context);
+	if (FirstBitInWord + LUMEN_WORLD_CACHE_NUM_FACES > 32)
+	{
+		FaceMask |= SharedBrickMask[WordIndex + 1] << (32 - FirstBitInWord);
+	}
 
-	Print(Context, TEXT("Paths           : "));
-	Print(Context, NumPaths, FontWhite);
-	Newline(Context);
+	FaceMask &= (1u << LUMEN_WORLD_CACHE_NUM_FACES) - 1u;
 
-	Print(Context, TEXT("MaxBounces      : "));
-	Print(Context, LumenWorldCacheMaxBounces, FontWhite);
-	Newline(Context);
+	uint EntryOffsetInBrick = countbits(SharedBrickMask[WordIndex] & ((1u << FirstBitInWord) - 1u));
 
-	Print(Context, TEXT("Samples         : "));
-	Print(Context, NumSamples, FontWhite);
-	Newline(Context);
+	UNROLL
+	for (uint MaskIndex = 0; MaskIndex + 1 < LUMEN_WORLD_CACHE_BRICK_MASK_NUM_WORDS; ++MaskIndex)
+	{
+		EntryOffsetInBrick += MaskIndex < WordIndex ? countbits(SharedBrickMask[MaskIndex]) : 0;
+	}
 
-	Print(Context, TEXT("SamplesPerEntry : "));
-	Print(Context, NumUsed > 0 ? float(NumSamples) / NumUsed : 0.0f, FontWhite, 6, 2);
-	Newline(Context);
+	while (FaceMask != 0)
+	{
+		const uint FaceIndex = firstbitlow(FaceMask);
+		FaceMask &= FaceMask - 1u;
 
-	AddTextBackground(Context, float4(0, 0, 0, 0.25f));
+		const uint HashKey = MakeWorldCacheHashKeyFromBrick(SharedBrickHashKey, CellIndexInBrick, FaceIndex);
+
+		bool bCollision = false;
+		RWEntryUpdateList[EntryUpdateListOffset + EntryOffsetInBrick] = FindWorldCacheEntry(HashKey, bCollision);
+		++EntryOffsetInBrick;
+	}
 }
 
-#endif // DEBUG_MODE
+StructuredBuffer<uint> EntryUpdateCount;
+RWBuffer<uint> RWExpandBricksToEntriesIndirectArgs;
+RWBuffer<uint> RWSampleMaterialIndirectArgs;
+RWBuffer<uint> RWTraceLightingIndirectArgs;
+uint TraceLightingThreadGroupSize;
+
+[numthreads(1, 1, 1)]
+void LumenWorldCacheInitIndirectArgsCS()
+{
+	const uint NumEntryUpdates = EntryUpdateCount[0];
+	const uint NumSelectedBricks = BrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_NUM_SELECTED_BRICKS];
+
+	WriteDispatchIndirectArgs(RWExpandBricksToEntriesIndirectArgs, 0, GetGroupCountWrapped(NumSelectedBricks, MaxDispatchThreadGroupsPerDimension));
+	WriteDispatchIndirectArgs(RWSampleMaterialIndirectArgs, 0, NumEntryUpdates, 1, 1);
+	WriteDispatchIndirectArgs(RWTraceLightingIndirectArgs, 0, GetGroupCountWrapped(DivideAndRoundUp(NumEntryUpdates, TraceLightingThreadGroupSize), MaxDispatchThreadGroupsPerDimension));
+}

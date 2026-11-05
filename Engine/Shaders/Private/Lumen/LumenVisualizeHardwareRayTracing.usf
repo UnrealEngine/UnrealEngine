@@ -32,6 +32,7 @@
 #endif
 
 #define LUMEN_WORLD_CACHE_ALLOW_FILTERING 1
+#define LUMEN_WORLD_CACHE_ALLOW_MARK 0
 #include "LumenHardwareRayTracingCommon.ush"
 #endif
 

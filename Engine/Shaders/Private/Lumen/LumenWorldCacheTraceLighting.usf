@@ -1,0 +1,261 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#define LUMEN_WORLD_CACHE_RW_ENTRY_STATES 1
+#define LUMEN_WORLD_CACHE_RW_LIGHTING 1
+
+#define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
+#define SUBSTRATE_COMPLEXSPECIALPATH 0
+#define SUBSTRATE_GLINTS_ALLOWED 0
+
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 0
+	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+#endif
+
+#include "/Engine/Shared/RayTracingTypes.h"
+#include "../Common.ush"
+#include "../ComputeShaderUtils.ush"
+#include "../MonteCarlo.ush"
+#include "../BlueNoise.ush"
+#include "../SceneTextureParameters.ush"
+#include "../RayTracing/RayTracingCommon.ush"
+#include "LumenHardwareRayTracingPayloadCommon.ush"
+#include "LumenHardwareRayTracingCommon.ush"
+#include "../RayTracing/RayTracingLightSampling.ush"
+#include "../LightGridCommon.ush"
+#include "../DeferredLightingCommon.ush"
+#include "LumenWorldCacheSampling.ush"
+#include "../LumenPT/LumenPTLightSampler.ush"
+
+RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
+
+StructuredBuffer<FHitGroupRootConstants> HitGroupData;
+StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
+
+StructuredBuffer<uint> EntryUpdateList;
+StructuredBuffer<uint> EntryUpdateCount;
+Buffer<float3> EntryUpdateAlbedo;
+Buffer<float3> EntryUpdateEmissive;
+
+uint MaxTraversalIterations;
+uint MeshSectionVisibilityTest;
+uint FrameIndex;
+float MaxTraceDistance;
+float MaxFramesAccumulated;
+float MaxRayIntensity;
+float2 LightingRayBias;
+
+FRayTracedLightingContext CreateRayContext(uint LinearCoord)
+{
+	FRayCone RayCone = (FRayCone)0;
+	FRayTracedLightingContext Context = CreateRayTracedLightingContext(
+		RayCone,
+		uint2(0, 0),
+		LinearCoord,
+		RAY_FLAG_NONE,
+		MaxTraversalIterations,
+		MeshSectionVisibilityTest != 0);
+
+	Context.HitGroupData = HitGroupData;
+	Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+	Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
+	Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_GI;
+
+	return Context;
+}
+
+// Map 2d blue noise along the face direction of given entry
+uint2 GetWorldCacheBlueNoiseCoord(uint HashKey)
+{
+	const FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
+	const uint3 FaceCellCoord = WorldCacheCellCoordToCubeFaceCoord(Key.CellCoordMod256, Key.FaceIndex);
+	const uint LayerIndex = FaceCellCoord.z + (Key.FaceIndex + Key.ClipmapIndex * LUMEN_WORLD_CACHE_NUM_FACES) * 256;
+
+	// R2 sequence in 0.32 fixed point, top 7 bits address the 128x128 blue noise tile
+	const uint2 LayerOffset = (LayerIndex * uint2(3242174889u, 2447445413u)) >> 25;
+	return FaceCellCoord.xy + LayerOffset;
+}
+
+float3 SampleIndirectRadiance(uint2 BlueNoiseCoord, float3 TranslatedWorldPosition, float3 WorldNormal, uint LinearCoord)
+{
+	const float4 HemisphereSample = CosineSampleHemisphereConcentric(BlueNoiseVec2(BlueNoiseCoord, FrameIndex));
+
+	FRayDesc Ray;
+	Ray.Origin = TranslatedWorldPosition;
+	Ray.Direction = mul(HemisphereSample.xyz, GetTangentBasis(WorldNormal));
+	Ray.TMin = 0.0f;
+	Ray.TMax = MaxTraceDistance;
+
+	ApplyRayBias(Ray, WorldNormal, LightingRayBias);
+
+	FRayTracedLightingContext Context = CreateRayContext(LinearCoord);
+	const FLumenMinimalRayResult RayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
+
+	float3 Radiance = 0.0f;
+
+	if (RayResult.bHit)
+	{
+		if (RayResult.bFrontFace || RayResult.bTwoSided)
+		{
+			const float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * RayResult.HitT;
+			const FWorldCacheSample WorldCacheSample = SampleWorldCache(HitTranslatedWorldPosition, RayResult.HitNormal);
+			Radiance = WorldCacheSample.Lighting;
+		}
+	}
+	else if (RayResult.bCompleted)
+	{
+		// 3.0 matches LumenRadiosity on default settings
+		Radiance = EvaluateSkyRadiance(Ray.Direction, /*PrefilterCubemapResolution*/ 3.0f);
+	}
+
+	return Radiance;
+}
+
+float3 EvaluateLightIrradiance(FDeferredLightData LightData, float3 WorldNormal, float3 TranslatedWorldPosition)
+{
+	float3 Irradiance = GetIrradianceForLight(LightData, WorldNormal, TranslatedWorldPosition, /*bSupportRectLight*/ true);
+
+	#if USE_LIGHT_FUNCTION_ATLAS
+	{
+		Irradiance *= GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
+	}
+	#endif
+
+	if (LightData.IESAtlasIndex >= 0)
+	{
+		Irradiance *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+	}
+
+	return Irradiance;
+}
+
+// Picks one light from the light grid cell proportionally to its contribution and traces a single shadow ray towards it
+float3 SampleDirectIrradiance(uint2 BlueNoiseCoord, float3 TranslatedWorldPosition, float3 WorldNormal, uint LinearCoord)
+{
+	const FCulledWorldLightList CullData = GetCulledWorldLightList(TranslatedWorldPosition);
+
+	FLightSampler LightSampler = InitLightSampler(BlueNoiseScalar(BlueNoiseCoord, FrameIndex));
+
+	FLocalLightIterator LocalLightIterator = InitLocalLightIterator(CullData.NumLights, BlueNoiseScalar(BlueNoiseCoord + uint2(64, 64), FrameIndex));
+	while (LocalLightIterator.HasNext())
+	{
+		const uint LightIndex = CullData.GetForwardLightIndex(LocalLightIterator.GetIndex());
+		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
+
+		if (PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
+		{
+			// Pre-expose for float16 packing inside FLightSampler and MinSampleWeightIrradiance
+			const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * View.PreExposure;
+			AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), float4(Irradiance, 0.0f), ForwardLightStruct.LightCullingMinSampleWeightIrradiance);
+		}
+
+		LocalLightIterator.Next();
+	}
+
+	for (uint DirectionalLightIndex = 0; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
+	{
+		const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
+		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
+
+		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * View.PreExposure;
+		AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0f, float4(Irradiance, 0.0f), ForwardLightStruct.LightCullingMinSampleWeightIrradiance);
+	}
+
+	float3 DirectIrradiance = 0.0f;
+
+	const FLightCandidateSample CandidateSample = LightSampler.GetCandidateSample();
+
+	if (CandidateSample.IsValid())
+	{
+		const FDeferredLightData LightData = GetRayTracedLightData(CandidateSample.LightIndex, /*bApplyIndirectLightScale*/ true);
+
+		const FShadowRay ShadowRay = SampleAreaLightDirection(LightData, TranslatedWorldPosition, BlueNoiseVec2(BlueNoiseCoord + uint2(64, 64), FrameIndex));
+
+		FRayDesc Ray = (FRayDesc)0;
+		Ray.Origin = TranslatedWorldPosition;
+		Ray.Direction = ShadowRay.Direction;
+		Ray.TMin = 0.0f;
+		Ray.TMax = max(ShadowRay.Distance - UnpackLightRayEndBias(GetForwardLightData(CandidateSample.LightIndex, /*EyeIndex*/ 0)), 0.0f);
+
+		ApplyRayBias(Ray, WorldNormal, LightingRayBias);
+
+		bool bRayHit = false;
+
+		if (LightData.bCastShadows)
+		{
+			FRayTracedLightingContext Context = CreateRayContext(LinearCoord);
+			Context.bAcceptFirstHitAndEndSearch = true;
+			Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
+			Context.bIsShadowRay = true;
+
+			const FLumenMinimalRayResult RayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
+			bRayHit = RayResult.bHit;
+		}
+
+		if (!bRayHit)
+		{
+			DirectIrradiance = CandidateSample.Lighting.xyz * (LightSampler.WeightSum / CandidateSample.Weight) * View.OneOverPreExposure;
+		}
+	}
+
+	return DirectIrradiance;
+}
+
+/**
+ * Runs one thread per entry selected for update this frame
+ * Evaluates direct and indirect lighting at the entry surface point and accumulates it over time
+ */
+LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTraceLighting)
+{
+	const uint EntryUpdateListIndex = GetUnWrappedDispatchThreadId(DispatchGroupId, DispatchGroupIndex, INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X);
+	if (EntryUpdateListIndex >= EntryUpdateCount[0])
+	{
+		return;
+	}
+
+	const uint EntryIndex = EntryUpdateList[EntryUpdateListIndex];
+	if (EntryIndex == LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+	{
+		return;
+	}
+
+	const uint HashKey = LoadWorldCacheEntryHashKey(EntryIndex);
+
+	const FWorldCacheSurfacePoint SurfacePoint = UnpackWorldCacheSurfacePoint(LumenWorldCacheSurfacePoints[EntryIndex], HashKey);
+	const float3 Albedo = Pow2(EntryUpdateAlbedo[EntryUpdateListIndex]);
+	const float3 Emissive = EntryUpdateEmissive[EntryUpdateListIndex] * LumenWorldCacheOneOverPreExposure;
+
+	const uint2 BlueNoiseCoord = GetWorldCacheBlueNoiseCoord(HashKey);
+
+	float3 Lighting = Emissive;
+	Lighting += Albedo * SampleIndirectRadiance(BlueNoiseCoord, SurfacePoint.TranslatedWorldPosition, SurfacePoint.WorldNormal, EntryUpdateListIndex);
+	Lighting += Albedo * (1.0f / PI) * SampleDirectIrradiance(BlueNoiseCoord, SurfacePoint.TranslatedWorldPosition, SurfacePoint.WorldNormal, EntryUpdateListIndex);
+
+	// Clamp pre-exposed lighting in order to reduce fireflies
+	{
+		const float3 PreExposedLighting = Lighting * View.PreExposure;
+		const float MaxLighting = max3(PreExposedLighting.x, PreExposedLighting.y, PreExposedLighting.z);
+		if (MaxLighting > MaxRayIntensity)
+		{
+			Lighting *= MaxRayIntensity / MaxLighting;
+		}
+	}
+
+	FWorldCacheEntryState EntryState = UnpackWorldCacheEntryState(RWLumenWorldCacheEntryStates[EntryIndex]);
+
+	const float NumFramesAccumulated = min(EntryState.NumFramesAccumulated + 1.0f, MaxFramesAccumulated);
+
+	if (NumFramesAccumulated > 1.0f)
+	{
+		const float HistoryWeight = 1.0f - 1.0f / NumFramesAccumulated;
+		Lighting = lerp(Lighting, LoadWorldCacheLighting(EntryIndex), HistoryWeight);
+	}
+
+	EntryState.NumFramesAccumulated = NumFramesAccumulated;
+	EntryState.FramesSinceUpdated = 0;
+	RWLumenWorldCacheEntryStates[EntryIndex] = PackWorldCacheEntryState(EntryState);
+
+	const float RandomScalar = Rand16ToFloat(Rand2DPCG16(uint2(EntryIndex, FrameIndex)).x);
+	RWLumenWorldCacheLighting[EntryIndex] = PackWorldCacheLighting(Lighting, RandomScalar);
+}

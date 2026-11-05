@@ -301,10 +301,13 @@ uint64 FLumenViewState::GetGPUSizeBytes(bool bLogSizes) const
 uint64 FLumenWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
-		GetBufferGPUSizeBytes(HashTable, bLogSizes) +
-		GetBufferGPUSizeBytes(Header, bLogSizes) +
+		GetBufferGPUSizeBytes(HashKeys, bLogSizes) +
+		GetBufferGPUSizeBytes(EntryStates, bLogSizes) +
+		GetBufferGPUSizeBytes(SurfacePoints, bLogSizes) +
 		GetBufferGPUSizeBytes(Lighting, bLogSizes) +
-		GetBufferGPUSizeBytes(Accumulation, bLogSizes);
+		GetBufferGPUSizeBytes(BrickHashKeys, bLogSizes) +
+		GetBufferGPUSizeBytes(BrickMasks, bLogSizes) +
+		GetBufferGPUSizeBytes(BrickPrioritySums, bLogSizes);
 }
 
 /** FLumenSceneData GPU size queries */
