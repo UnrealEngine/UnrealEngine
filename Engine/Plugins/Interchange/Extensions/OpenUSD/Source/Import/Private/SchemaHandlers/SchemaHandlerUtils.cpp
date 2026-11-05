@@ -2247,7 +2247,6 @@ namespace UE::Interchange::USD
 			InstantiatingNode->SetCustomAssetInstanceUid(AssetNode->GetUniqueID());
 			InstantiatingNode->SetCustomLocalTransform(BaseNodeContainer, FTransform::Identity);
 
-			// TODO: Fixup these UIDs to work with pregen
 			FString UsdAnimationNodeUid;
 			if (TraversalInfo.FurthestSkelCache)
 			{
@@ -2260,9 +2259,9 @@ namespace UE::Interchange::USD
 						UE::FUsdPrim SkelAnimationPrim = AnimQuery.GetPrim();
 						if (SkelAnimationPrim)
 						{
-							const FString SkelAnimationPrimPath = UsdUtils::GetPrototypePrimPath(SkelAnimationPrim).GetString();
-							const FString UniquePath = SkelAnimationPrimPath + TEXT("\\") + *SkeletonPrimPath;
-							UsdAnimationNodeUid = MakeNodeUid(AnimationTrackPrefix + UniquePath);
+							// This must match the UID of the track node produced by the skeleton schema handler
+							const FString NodeUidSuffix = FString::Printf(TEXT("\\%s"), *SkeletonPrimPath);
+							UsdAnimationNodeUid = UsdContext.MakeAssetNodeUid(SkelAnimationPrim, AnimationTrackPrefix, NodeUidSuffix);
 						}
 					}
 				}
