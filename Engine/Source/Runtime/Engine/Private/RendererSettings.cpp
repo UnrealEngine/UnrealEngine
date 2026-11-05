@@ -249,12 +249,6 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 	SanitizeReflectionCaptureResolution();
 
-	if (!PropertyChangedEvent.Property)
-	{
-		// UDeveloperSettings exported every console variable before the resolution was rounded above.
-		ExportValuesToConsoleVariables(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, ReflectionCaptureResolution)));
-	}
-
 	if (PropertyChangedEvent.Property)
 	{
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableRayTracing)

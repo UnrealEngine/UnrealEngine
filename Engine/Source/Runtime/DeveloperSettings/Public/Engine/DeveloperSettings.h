@@ -70,12 +70,6 @@ protected:
 	DEVELOPERSETTINGS_API void ImportConsoleVariableValues();
 	/** If property has 'ConsoleVariable' meta data, exports the property value to the specified console variable */
 	DEVELOPERSETTINGS_API void ExportValuesToConsoleVariables(FProperty* PropertyThatChanged);
-	/**
-	 * Exports every property with 'ConsoleVariable' meta data to its console variable, skipping read-only ones. Called
-	 * by PostEditChangeProperty for a change that names no property, such as undo, redo, or several properties set at
-	 * once from script.
-	 */
-	DEVELOPERSETTINGS_API void ExportAllValuesToConsoleVariables();
 
 	/** Holds a delegate that is executed after the settings section has been modified. */
 	FOnSettingsChanged SettingsChangedDelegate;
