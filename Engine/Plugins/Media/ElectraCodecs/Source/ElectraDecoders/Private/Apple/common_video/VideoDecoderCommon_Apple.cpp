@@ -9,9 +9,11 @@
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
+#include "Utils/AOMedia/ElectraUtilsAV1Video.h"
 #include "Utils/MPEG/ElectraBitstreamProcessor_H264.h"
 #include "Utils/MPEG/ElectraBitstreamProcessor_H265.h"
 #include "Utils/Google/ElectraBitstreamProcessorVPx.h"
+#include "Utils/AOMedia/ElectraBitstreamProcessor_AV1.h"
 #include "Utils/ElectraBitstreamProcessorGenericVideo.h"
 
 #include "IElectraDecoderFeaturesAndOptions.h"
@@ -184,6 +186,8 @@ public:
 				return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 			case ECodec::VP9:
 				return FElectraDecoderBitstreamProcessorVPx::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
+			case ECodec::AV1:
+				return FElectraDecoderBitstreamProcessorAV1::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 			default:
 				return FElectraDecoderBitstreamProcessorGenericVideo::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 		}
@@ -250,8 +254,8 @@ private:
 			}
 			return false;
 		}
-		CMFormatDescriptionRef		FormatDescription = nullptr;
-		VTDecompressionSessionRef	DecompressionSession = nullptr;
+		CMFormatDescriptionRef FormatDescription = nullptr;
+		VTDecompressionSessionRef DecompressionSession = nullptr;
 	};
 
 	struct FDecoderInput
@@ -540,6 +544,39 @@ bool FElectraVideoDecoderCommon_Apple::GetVideoInfoFromOptions(const FInputAcces
 			return true;
 		}
 	}
+	else if (ActiveCodec == ECodec::AV1)
+	{
+		// A sync sample is required to carry a sequence header OBU. If it does not, fall back to the one in the av1C configOBUs.
+		ElectraDecodersUtil::AV1Video::FSequenceHeader SequenceHeader;
+		bool bHaveSequenceHeader = ElectraDecodersUtil::AV1Video::FindAndParseSequenceHeader(SequenceHeader, nullptr, (const uint8*)InInputAccessUnit.Data, InInputAccessUnit.DataSize);
+		if (!bHaveSequenceHeader)
+		{
+			TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("dcr"));
+			ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord dcr;
+			if (SidebandData.Num() > 4 && dcr.Parse(SidebandData))
+			{
+				const TArray<uint8>& ConfigOBUs = dcr.GetCodecSpecificData();
+				bHaveSequenceHeader = ElectraDecodersUtil::AV1Video::FindAndParseSequenceHeader(SequenceHeader, nullptr, ConfigOBUs.GetData(), ConfigOBUs.Num());
+			}
+		}
+		if (bHaveSequenceHeader)
+		{
+			CurrentVideoInfo = {};
+			CurrentVideoInfo.Width = (int32)SequenceHeader.max_frame_width_minus_1 + 1;
+			CurrentVideoInfo.Height = (int32)SequenceHeader.max_frame_height_minus_1 + 1;
+			if (SequenceHeader.timing_info_present_flag && SequenceHeader.timing_info.equal_picture_interval)
+			{
+				const uint64 Num = SequenceHeader.timing_info.time_scale;
+				const uint64 Denom = (uint64)SequenceHeader.timing_info.num_units_in_display_tick * ((uint64)SequenceHeader.timing_info.num_ticks_per_picture_minus_1 + 1);
+				if (Num && Denom && Num <= TNumericLimits<int32>::Max() && Denom <= TNumericLimits<int32>::Max())
+				{
+					CurrentVideoInfo.FrameRateN = (int32)Num;
+					CurrentVideoInfo.FrameRateD = (int32)Denom;
+				}
+			}
+			return true;
+		}
+	}
 	return false;
 }
 
@@ -582,9 +619,10 @@ bool FElectraVideoDecoderCommon_Apple::CreateFormatDescriptionFromOptions(CMForm
 		{
 			case 1:
 			case 6:
+				return kCMFormatDescriptionTransferFunction_ITU_R_709_2;
 			case 14:
 			case 15:
-				return kCMFormatDescriptionTransferFunction_ITU_R_709_2;        // BT.2020 12 bi
+				return kCMFormatDescriptionTransferFunction_ITU_R_2020;         // BT.2020 10 and 12 bit
 			case 4:
 				OutGammaLevel = 2.2;
 				return kCMFormatDescriptionTransferFunction_UseGamma;
@@ -723,6 +761,94 @@ bool FElectraVideoDecoderCommon_Apple::CreateFormatDescriptionFromOptions(CMForm
 						}
 						CFDictionarySetValue(Extensions, kCMFormatDescriptionExtension_FullRangeVideo, dcr.GetColorInfo().videoFullRangeFlag ? kCFBooleanTrue : kCFBooleanFalse);
 						Result = CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_VP9, Header.frame_width, Header.frame_height, Extensions, &OutFormatDescription);
+						CFRelease(Extensions);
+						if (Result == 0)
+						{
+							return true;
+						}
+						else if (OutFormatDescription)
+						{
+							CFRelease(OutFormatDescription);
+							OutFormatDescription = nullptr;
+						}
+					}
+				}
+			}
+		}
+	}
+	else if (ActiveCodec == ECodec::AV1 && InInputAccessUnit)
+	{
+		TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("dcr"));
+		if (SidebandData.Num())
+		{
+			ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord dcr;
+			// Locate the sequence header. It should be in the av1C configOBUs, but these are optional,
+			// so if absent take it from the access unit (a sync sample must carry it) and add it to the av1C.
+			ElectraDecodersUtil::AV1Video::FSequenceHeader SequenceHeader;
+			TArray<uint8> SequenceHeaderOBU;
+			bool bHaveSequenceHeader = false;
+			if (SidebandData.Num() >= 4 && dcr.Parse(SidebandData))
+			{
+				const TArray<uint8>& ConfigOBUs = dcr.GetCodecSpecificData();
+				bHaveSequenceHeader = ElectraDecodersUtil::AV1Video::FindAndParseSequenceHeader(SequenceHeader, nullptr, ConfigOBUs.GetData(), ConfigOBUs.Num());
+				if (!bHaveSequenceHeader && ElectraDecodersUtil::AV1Video::FindAndParseSequenceHeader(SequenceHeader, &SequenceHeaderOBU, (const uint8*)InInputAccessUnit->Data, InInputAccessUnit->DataSize))
+				{
+					// Keep the 4 byte av1C header and replace the configOBUs with the sequence header.
+					SidebandData.SetNum(4);
+					SidebandData.Append(SequenceHeaderOBU);
+					bHaveSequenceHeader = true;
+				}
+			}
+			if (bHaveSequenceHeader)
+			{
+				// The `av1C` box is a plain box (not a full box) whose payload starts with the marker and version byte (0x81).
+				// This is exactly what the DCR holds, so it is passed unchanged.
+				const ElectraDecodersUtil::AV1Video::FSequenceHeader::FColorConfig& ColorConfig = SequenceHeader.color_config;
+				CFDataRef Av1C = CFDataCreate(kCFAllocatorDefault, SidebandData.GetData(), (CFIndex)SidebandData.Num());
+				if (Av1C)
+				{
+					const void* AtomKeys[]   = { CFSTR("av1C") };
+					const void* AtomValues[] = { Av1C };
+					CFDictionaryRef Atoms = CFDictionaryCreate(kCFAllocatorDefault, AtomKeys, AtomValues, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+					CFRelease(Av1C);
+					if (Atoms)
+					{
+						const void* ExtKeys[]   = { kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms };
+						const void* ExtValues[] = { Atoms };
+
+						CFMutableDictionaryRef Extensions = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+						CFDictionarySetValue(Extensions, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, Atoms);
+						CFRelease(Atoms);
+						// The color information is taken from the sequence header since the av1C does not carry it.
+						if (CFStringRef Primaries = GetColorPrimaries((uint8)ColorConfig.color_primaries))
+						{
+							CFDictionarySetValue(Extensions, kCMFormatDescriptionExtension_ColorPrimaries, Primaries);
+						}
+						if (CFStringRef Matrix = GetYCbCrMatrix((uint8)ColorConfig.matrix_coefficients))
+						{
+							CFDictionarySetValue(Extensions, kCMFormatDescriptionExtension_YCbCrMatrix, Matrix);
+						}
+						double GammaLevel = 0.0;
+						if (CFStringRef Transfer = GetTransferFunction((uint8)ColorConfig.transfer_characteristics, GammaLevel))
+						{
+							CFDictionarySetValue(Extensions, kCMFormatDescriptionExtension_TransferFunction, Transfer);
+							if (GammaLevel != 0.0)
+							{
+								CFNumberRef Gamma = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &GammaLevel);
+								CFDictionarySetValue(Extensions, kCMFormatDescriptionExtension_GammaLevel, Gamma);
+								CFRelease(Gamma);
+							}
+						}
+						CFDictionarySetValue(Extensions, kCMFormatDescriptionExtension_FullRangeVideo, ColorConfig.color_range ? kCFBooleanTrue : kCFBooleanFalse);
+						// YCbCr without alpha
+						const int32 Depth = 24;
+						CFNumberRef DepthValue = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &Depth);
+						CFDictionarySetValue(Extensions, kCMFormatDescriptionExtension_Depth, DepthValue);
+						CFRelease(DepthValue);
+
+						const int32 Width = (int32)SequenceHeader.max_frame_width_minus_1 + 1;
+						const int32 Height = (int32)SequenceHeader.max_frame_height_minus_1 + 1;
+						Result = CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_AV1, Width, Height, Extensions, &OutFormatDescription);
 						CFRelease(Extensions);
 						if (Result == 0)
 						{

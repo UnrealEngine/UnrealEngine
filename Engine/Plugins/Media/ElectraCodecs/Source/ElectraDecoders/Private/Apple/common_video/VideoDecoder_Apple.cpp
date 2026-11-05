@@ -54,7 +54,7 @@ public:
 		bIsSupported |= InCodecFormat.FourCC == Make4CC('a','v','c','1') || InCodecFormat.FourCC == Make4CC('a','v','c','3');
 		bIsSupported |= InCodecFormat.FourCC == Make4CC('h','v','c','1') || InCodecFormat.FourCC == Make4CC('h','e','v','1');
 		bIsSupported |= InCodecFormat.FourCC == Make4CC('v','p','0','9') && bHaveVP9;
-		// bIsSupported |= InCodecFormat.FourCC == Make4CC('a','v','0','1') && bHaveAV1;
+		bIsSupported |= InCodecFormat.FourCC == Make4CC('a','v','0','1') && bHaveAV1;
 		if (!bIsSupported)
 		{
 			return 0;

@@ -371,6 +371,87 @@ namespace ElectraDecodersUtil
 		}
 
 
+		bool FindAndParseSequenceHeader(FSequenceHeader& OutSequenceHeader, TArray<uint8>* OutSequenceHeaderOBU, const uint8* InData, int64 InDataSize)
+		{
+			if (!InData || InDataSize <= 0)
+			{
+				return false;
+			}
+			const uint8* CurrentOBU = InData;
+			const uint8* const EndOfOBUs = InData + InDataSize;
+			while(CurrentOBU < EndOfOBUs)
+			{
+				const uint8* const StartOfOBU = CurrentOBU;
+				const uint8 OBUheaderByte = *CurrentOBU;
+				if ((OBUheaderByte & 0x80) != 0)
+				{
+					// obu_forbidden_bit is set
+					return false;
+				}
+				const EOBUType OBUtype = (const EOBUType)(OBUheaderByte >> 3);
+				const uint8 obu_extension_flag = (OBUheaderByte >> 2) & 1;
+				const uint8 obu_has_size_field = (OBUheaderByte >> 1) & 1;
+				const int32 HeaderSize = obu_extension_flag ? 2 : 1;
+				if (EndOfOBUs - CurrentOBU < HeaderSize)
+				{
+					return false;
+				}
+				CurrentOBU += HeaderSize;
+				uint64 obu_size = 0;
+				if (obu_has_size_field)
+				{
+					FBitstreamReaderAV1 bs(CurrentOBU, EndOfOBUs - CurrentOBU);
+					uint32 nr = 0;
+					obu_size = bs.leb128(nr);
+					CurrentOBU += nr;
+					if (CurrentOBU > EndOfOBUs)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					obu_size = EndOfOBUs - CurrentOBU;
+				}
+				if ((uint64)(EndOfOBUs - CurrentOBU) < obu_size)
+				{
+					return false;
+				}
+
+				if (OBUtype == EOBUType::OBU_SEQUENCE_HEADER)
+				{
+					FBitstreamReaderAV1 bs(CurrentOBU, obu_size);
+					if (!OutSequenceHeader.ParseFrom(bs))
+					{
+						return false;
+					}
+					if (OutSequenceHeaderOBU)
+					{
+						OutSequenceHeaderOBU->Reset();
+						// OBU header with obu_has_size_field set
+						OutSequenceHeaderOBU->Add(OBUheaderByte | 0x02);
+						if (obu_extension_flag)
+						{
+							OutSequenceHeaderOBU->Add(StartOfOBU[1]);
+						}
+						// obu_size as leb128
+						uint64 v = obu_size;
+						do
+						{
+							const uint8 b = (uint8)(v & 0x7f);
+							v >>= 7;
+							OutSequenceHeaderOBU->Add(v ? (b | 0x80) : b);
+						} while(v);
+						OutSequenceHeaderOBU->Append(CurrentOBU, (int32)obu_size);
+					}
+					return true;
+				}
+				CurrentOBU += obu_size;
+			}
+			return false;
+		}
+
+
 	} // namespace AV1Video
 
 } // namespace ElectraDecodersUtil

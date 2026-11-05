@@ -344,5 +344,14 @@ namespace ElectraDecodersUtil
 			bool ELECTRADECODERS_API ParseFrom(FBitstreamReaderAV1& InReader);
 		};
 
+
+		/**
+		 * Walks the OBUs in the given buffer and parses the first sequence header OBU found.
+		 * If OutSequenceHeaderOBU is given it receives a copy of the complete OBU (header, size and payload),
+		 * always written with `obu_has_size_field` set, as is required for the configOBUs of an av1C box.
+		 * Returns false if no sequence header was found or the data is malformed.
+		 */
+		ELECTRADECODERS_API bool FindAndParseSequenceHeader(FSequenceHeader& OutSequenceHeader, TArray<uint8>* OutSequenceHeaderOBU, const uint8* InData, int64 InDataSize);
+
 	} // namespace AV1Video
 } // namespace ElectraDecodersUtil
