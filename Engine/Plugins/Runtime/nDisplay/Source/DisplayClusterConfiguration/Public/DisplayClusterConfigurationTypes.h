@@ -337,6 +337,13 @@ public:
 
 #if WITH_EDITOR
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+
+	/**
+	 * Config objects live under the nDisplay Blueprint CDO, which the transaction buffer can only reference by name path.
+	 * The configurator renames, re-parents and replaces these objects, so capture them by pointer instead. This lets undo
+	 * and redo restore their name and outer, and keeps map references from resolving to null or to the wrong object.
+	 */
+	virtual bool IsCapturingAsRootObjectForTransaction() const override { return true; }
 #endif
 	//~ End UObject interface
 
@@ -430,6 +437,9 @@ private:
 	#if WITH_EDITOR
 	// UObject interface
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+
+	/** Captured by pointer for undo and redo. See UDisplayClusterConfigurationClusterNode::IsCapturingAsRootObjectForTransaction. */
+	virtual bool IsCapturingAsRootObjectForTransaction() const override { return true; }
 	// End of UObject interface
 	#endif
 
@@ -500,6 +510,11 @@ public:
 
 	//~ Begin UObject interface
 	virtual void PostLoad() override;
+
+#if WITH_EDITOR
+	/** Captured by pointer for undo and redo. See UDisplayClusterConfigurationClusterNode::IsCapturingAsRootObjectForTransaction. */
+	virtual bool IsCapturingAsRootObjectForTransaction() const override { return true; }
+#endif
 	//~ End UObject interface
 
 protected:

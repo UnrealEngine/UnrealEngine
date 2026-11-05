@@ -2,6 +2,7 @@
 
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterUtils.h"
 
+#include "ClusterConfiguration/DisplayClusterConfiguratorIdentityTracker.h"
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfiguratorLog.h"
@@ -261,9 +262,32 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveHost(UDisplayClusterConfi
 		return false;
 	}
 
+	// Collect the nodes themselves rather than their keys. RemoveClusterNodeFromCluster() takes the node,
+	// so carrying the pointer avoids looking the key back up in a map that the removal loop is mutating,
+	// and keeps the validity check on the same value that is later used.
+	TArray<UDisplayClusterConfigurationClusterNode*> ClusterNodesToRemove;
+	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Pair : Cluster->Nodes)
+	{
+		if (IsValid(Pair.Value) && Pair.Value->Host == Host)
+		{
+			ClusterNodesToRemove.Add(Pair.Value);
+		}
+	}
+
+	const bool bHasHostData = Cluster->HostDisplayData.Contains(Host);
+
+	// [UE-395294] One tracker for the whole removal: the trackers in RemoveClusterNodeFromCluster() then store nothing, so
+	// the undo entry holds two snapshots of the cluster rather than two per node. Only created when something is removed,
+	// so a call that changes nothing still leaves no undo entry.
+	TOptional<FScopedClusterIdentityTracker> IdentityTracker;
+	if (bHasHostData || ClusterNodesToRemove.Num() > 0)
+	{
+		IdentityTracker.Emplace(Cluster);
+	}
+
 	bool bDataRemoved = false;
 
-	if (Cluster->HostDisplayData.Contains(Host))
+	if (bHasHostData)
 	{
 		Cluster->Modify();
 		
@@ -278,18 +302,6 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveHost(UDisplayClusterConfi
 		Cluster->HostDisplayData.Remove(Host);
 
 		bDataRemoved = true;
-	}
-
-	// Collect the nodes themselves rather than their keys. RemoveClusterNodeFromCluster() takes the node,
-	// so carrying the pointer avoids looking the key back up in a map that the removal loop is mutating,
-	// and keeps the validity check on the same value that is later used.
-	TArray<UDisplayClusterConfigurationClusterNode*> ClusterNodesToRemove;
-	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Pair : Cluster->Nodes)
-	{
-		if (IsValid(Pair.Value) && Pair.Value->Host == Host)
-		{
-			ClusterNodesToRemove.Add(Pair.Value);
-		}
 	}
 
 	for (UDisplayClusterConfigurationClusterNode* ClusterNodeToRemove : ClusterNodesToRemove)
@@ -412,6 +424,8 @@ UDisplayClusterConfigurationClusterNode* UE::DisplayClusterConfiguratorClusterUt
 		return nullptr;
 	}
 
+	const FScopedClusterIdentityTracker IdentityTracker(Cluster);
+
 	FString ClusterNodeName = "";
 
 	// First, remove the cluster node from its current parent cluster, if it has one.
@@ -472,6 +486,8 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveClusterNodeFromCluster(UD
 		if (const FString* KeyPtr = ClusterNodeParent->Nodes.FindKey(ClusterNode))
 		{
 			const FString ClusterNodeName = *KeyPtr;
+
+			const FScopedClusterIdentityTracker IdentityTracker(ClusterNodeParent);
 
 			ClusterNode->Modify();
 
@@ -538,6 +554,8 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RenameClusterNode(UDisplayClust
 			{
 				return false;
 			}
+
+			const FScopedClusterIdentityTracker IdentityTracker(ClusterNodeParent);
 
 			const bool bIsPrimary = IsClusterNodePrimary(ClusterNode);
 
@@ -680,6 +698,9 @@ UDisplayClusterConfigurationViewport* UE::DisplayClusterConfiguratorClusterUtils
 		return nullptr;
 	}
 
+	// When the viewport is dragged from another node, that node is in the same cluster.
+	const FScopedClusterIdentityTracker IdentityTracker(Cast<UDisplayClusterConfigurationCluster>(ClusterNode->GetOuter()));
+
 	FString ViewportName = "";
 
 	// First, remove the viewport from its current parent node, if it has one.
@@ -746,6 +767,8 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveViewportFromClusterNode(U
 		{
 			const FString ViewportName = *KeyPtr;
 
+			const FScopedClusterIdentityTracker IdentityTracker(Viewport->GetTypedOuter<UDisplayClusterConfigurationCluster>());
+
 			Viewport->Modify();
 			ViewportParent->Modify();
 
@@ -784,6 +807,8 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RenameViewport(UDisplayClusterC
 			{
 				return false;
 			}
+
+			const FScopedClusterIdentityTracker IdentityTracker(Viewport->GetTypedOuter<UDisplayClusterConfigurationCluster>());
 
 			const FString UniqueName = GetUniqueNameForViewport(NewViewportName, ViewportParent);
 			

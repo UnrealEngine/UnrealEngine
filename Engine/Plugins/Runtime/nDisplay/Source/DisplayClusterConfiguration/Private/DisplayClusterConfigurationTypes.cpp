@@ -431,7 +431,12 @@ void UDisplayClusterConfigurationCluster::GetObjectsToExport(TArray<UObject*>& O
 void UDisplayClusterConfigurationData_Base::Serialize(FArchive& Ar)
 {
 #if WITH_EDITOR
-	if (Ar.IsSaving() && !Ar.IsTransacting())
+	// [UE-395294] Only reparent and republish the subobjects for a real package save (persistent FLinkerSave). This path also
+	// fired for in-memory, non-persistent archives such as CopyPropertiesForUnrelatedObjects, which the level-instance refresh
+	// runs over the CDO config: reparenting the CDO's exported subobjects mid-copy desynced a cluster node's nested viewports
+	// from their transacted identity, so a viewport lost its Region (fell back to the class default 0x0) on undo/redo. The
+	// .ndisplay export is a JSON serializer and never used this path.
+	if (Ar.IsSaving() && !Ar.IsTransacting() && Ar.IsPersistent())
 	{
 		/*
 		 * We need to set everything to public so it can be saved & referenced properly with the object.
