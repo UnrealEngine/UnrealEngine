@@ -5,6 +5,7 @@
 #include <carbon/io/JsonIO.h>
 #include <carbon/io/Utils.h>
 #include <nls/serialization/EigenSerialization.h>
+#include "resourceloader/MetaHumanFileResourceLoader.h"
 
 #include <optional>
 #include <deque>
@@ -277,8 +278,13 @@ bool MeshLandmarks<T>::DeserializeJson(const JsonElement& json, const Mesh<T>& m
 template <class T>
 bool MeshLandmarks<T>::Load(const std::string& filename, const Mesh<T>& mesh, const std::string& meshName)
 {
-    const std::string meshLandmarksData = ReadFile(filename);
-    return DeserializeJson(meshLandmarksData, mesh, meshName);
+    const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(filename);
+    if (!json.IsObject())
+    {
+        CARBON_CRITICAL("Failed to read mesh landmarks file: {}", filename);
+    }
+
+    return DeserializeJson(json, mesh, meshName);
 }
 
 template <class T>

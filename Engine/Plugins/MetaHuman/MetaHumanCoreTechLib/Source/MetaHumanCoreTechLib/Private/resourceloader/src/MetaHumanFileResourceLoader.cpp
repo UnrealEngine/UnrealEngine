@@ -134,18 +134,18 @@ bool FMetaHumanFileResourceLoader::ResolveDataLoadingPath(const char* InBasePath
 TITAN_NAMESPACE::JsonElement FMetaHumanFileResourceLoader::GetJsonElementForFile(const std::string& InFilePath)
 {
 	const IMetaHumanFileResourceLoader& ResourceLoader = FMetaHumanResourceLoaderHub::GetResourceLoader();
-	TITAN_NAMESPACE::JsonElement JSONElement;
 	char* JSONData = nullptr;
 	std::size_t JSONSize = 0;
 	if (ResourceLoader.ReadAllText(InFilePath.c_str(), JSONData, JSONSize))
 	{
-		std::string JsonAsString = ToStdString(JSONData, JSONSize);
-		JSONElement = TITAN_NAMESPACE::ReadJson(JsonAsString);
+		const std::string JsonAsString = ToStdString(JSONData, JSONSize);
+		// Free before parsing: ReadJson throws on malformed JSON.
+		ResourceLoader.Free(JSONData);
+		return TITAN_NAMESPACE::ReadJson(JsonAsString);
 	}
-	
+
 	ResourceLoader.Free(JSONData);
-	
-	return JSONElement;
+	return TITAN_NAMESPACE::JsonElement();
 }
 
 std::string FMetaHumanFileResourceLoader::ToStdString(const char* InData, std::size_t InSize)
