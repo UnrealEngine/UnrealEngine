@@ -839,7 +839,6 @@ namespace uba::ParkingLot::Private
 
 	public:
 		static Bucket& FindOrCreateBucket(const void* address, DynamicUniqueLock<WordMutex>& outLock);
-		static Bucket* FindBucket(const void* address, DynamicUniqueLock<WordMutex>& outLock);
 
 		static void Reserve(u32 threadCount);
 
@@ -893,47 +892,6 @@ namespace uba::ParkingLot::Private
 		}
 	}
 
-	Bucket* Table::FindBucket(const void* address, DynamicUniqueLock<WordMutex>& outLock)
-	{
-		const u32 hash = HashAddress(address);
-
-		for (;;)
-		{
-			// A null table/bucket must be confirmed with a release RMW (null -> null CAS), not just a load. Otherwise the
-			// waker's state change (e.g. ReaderWriterLock bit2, relaxed) and a waiter creating the table/bucket form a
-			// store-buffering pair: waker sees null, waiter's canWait sees old state, waiter parks forever.
-			// Pairs with the acq_rel CAS in CreateOrGet/FindOrCreateBucket.
-			Table* table = globalTable.load(std::memory_order_acquire);
-			if (!table)
-			{
-				globalTable.compare_exchange_strong(table, nullptr, std::memory_order_acq_rel, std::memory_order_acquire);
-			}
-			if (table)
-			{
-				const u32 index = hash % table->bucketCount;
-				Bucket* bucket = table->buckets[index].load(std::memory_order_acquire);
-				if (!bucket)
-				{
-					table->buckets[index].compare_exchange_strong(bucket, nullptr, std::memory_order_acq_rel, std::memory_order_acquire);
-				}
-				if (bucket)
-				{
-					outLock = bucket->LockDynamic();
-
-					if (table == globalTable.load(std::memory_order_acquire))
-					{
-						return bucket;
-					}
-
-					// Restart because the table was resized since it was loaded above.
-					outLock = {};
-					continue;
-				}
-			}
-			return nullptr;
-		}
-	}
-
 	template <typename AllocatorType>
 	Bucket& Table::FindOrCreateBucket(u32 index, AllocatorType&& bucketAllocator)
 	{
@@ -942,8 +900,7 @@ namespace uba::ParkingLot::Private
 		if (!bucket)
 		{
 			Bucket* newBucket = bucketAllocator();
-			// acq_rel to pair with the null -> null CAS in FindBucket
-			if (bucketPtr.compare_exchange_strong(bucket, newBucket, std::memory_order_acq_rel, std::memory_order_acquire))
+			if (bucketPtr.compare_exchange_strong(bucket, newBucket, std::memory_order_release, std::memory_order_acquire))
 			{
 				bucket = newBucket;
 			}
@@ -967,8 +924,7 @@ namespace uba::ParkingLot::Private
 
 		Table& newTable = Create(minSize);
 
-		// acq_rel to pair with the null -> null CAS in FindBucket
-		if (globalTable.compare_exchange_strong(table, &newTable, std::memory_order_acq_rel, std::memory_order_acquire))
+		if (globalTable.compare_exchange_strong(table, &newTable, std::memory_order_release, std::memory_order_acquire))
 		{
 			return newTable;
 		}
@@ -1255,9 +1211,10 @@ namespace uba::ParkingLot::Private
 		// The timeout was reached and the thread needs to dequeue itself.
 		// This can race with a call to wake a thread, which means Self is unsafe to access outside of the lock.
 		bool didDequeue = false;
-		if (DynamicUniqueLock<WordMutex> bucketLock; Bucket* bucket = Table::FindBucket(address, bucketLock))
 		{
-			bucket->DequeueIf([self = &*self, &didDequeue](Thread* thread)
+			DynamicUniqueLock<WordMutex> bucketLock;
+			Bucket& bucket = Table::FindOrCreateBucket(address, bucketLock);
+			bucket.DequeueIf([self = &*self, &didDequeue](Thread* thread)
 			{
 				if (thread == self)
 				{
@@ -1363,9 +1320,10 @@ namespace uba::ParkingLot
 		//Vector<RefCountPtr<FThread>, TInlineAllocator<128>> wakeThreads;
 		Vector<RefCountPtr<Thread>> wakeThreads;
 
-		if (DynamicUniqueLock<WordMutex> bucketLock; Bucket* bucket = Table::FindBucket(address, bucketLock))
 		{
-			bucket->DequeueIf([address, &wakeThreads, wakeCount](Thread* thread)
+			DynamicUniqueLock<WordMutex> bucketLock;
+			Bucket& bucket = Table::FindOrCreateBucket(address, bucketLock);
+			bucket.DequeueIf([address, &wakeThreads, wakeCount](Thread* thread)
 			{
 				if (thread->waitAddress.load(std::memory_order_relaxed) == address)
 				{

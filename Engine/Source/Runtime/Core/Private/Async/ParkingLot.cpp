@@ -465,9 +465,6 @@ public:
 	/** Find or create, and lock, the bucket for the memory address. */
 	static FBucket& FindOrCreateBucket(const void* Address, TDynamicUniqueLock<FWordMutex>& OutLock);
 
-	/** Find and lock the bucket for the memory address. Returns null if the bucket was not created. */
-	static FBucket* FindBucket(const void* Address, TDynamicUniqueLock<FWordMutex>& OutLock);
-
 	/** Reserve memory for the table to handle at least ThreadCount waiting threads. */
 	static void Reserve(uint32 ThreadCount);
 
@@ -524,33 +521,6 @@ FBucket& FTable::FindOrCreateBucket(const void* Address, TDynamicUniqueLock<FWor
 
 		// Restart because the table was resized since it was loaded above.
 		OutLock.Unlock();
-	}
-}
-
-FBucket* FTable::FindBucket(const void* Address, TDynamicUniqueLock<FWordMutex>& OutLock)
-{
-	const uint32 Hash = HashAddress(Address);
-
-	for (;;)
-	{
-		if (FTable* Table = GlobalTable.load(std::memory_order_acquire))
-		{
-			const uint32 Index = Hash % Table->BucketCount;
-			if (FBucket* Bucket = Table->Buckets[Index].load(std::memory_order_acquire))
-			{
-				OutLock = Bucket->LockDynamic();
-
-				if (LIKELY(Table == GlobalTable.load(std::memory_order_acquire)))
-				{
-					return Bucket;
-				}
-
-				// Restart because the table was resized since it was loaded above.
-				OutLock = {};
-				continue;
-			}
-		}
-		return nullptr;
 	}
 }
 
@@ -863,9 +833,10 @@ static FWaitState TimedWait(
 	// The timeout was reached and the thread needs to dequeue itself.
 	// This can race with a call to wake a thread, which means Self is unsafe to access outside of the lock.
 	bool bDequeued = false;
-	if (TDynamicUniqueLock<FWordMutex> BucketLock; FBucket* Bucket = FTable::FindBucket(Address, BucketLock))
 	{
-		Bucket->DequeueIf([Self = &*Self, &bDequeued](FThread* Thread)
+		TDynamicUniqueLock<FWordMutex> BucketLock;
+		FBucket& Bucket = FTable::FindOrCreateBucket(Address, BucketLock);
+		Bucket.DequeueIf([Self = &*Self, &bDequeued](FThread* Thread)
 		{
 			if (Thread == Self)
 			{
@@ -985,9 +956,10 @@ uint32 WakeMultiple(const void* const Address, const uint32 WakeCount)
 	TRefCountPtr ScratchAllocatorRef(&ParkingLotScratchAllocator);
 	TArray<TRefCountPtr<FThread>, TInlineAllocator<128, FScratchAllocator>> WakeThreads;
 
-	if (TDynamicUniqueLock<FWordMutex> BucketLock; FBucket* Bucket = FTable::FindBucket(Address, BucketLock))
 	{
-		Bucket->DequeueIf([Address, &WakeThreads, WakeCount](FThread* Thread)
+		TDynamicUniqueLock<FWordMutex> BucketLock;
+		FBucket& Bucket = FTable::FindOrCreateBucket(Address, BucketLock);
+		Bucket.DequeueIf([Address, &WakeThreads, WakeCount](FThread* Thread)
 		{
 			if (Thread->WaitAddress.load(std::memory_order_relaxed) == Address)
 			{
