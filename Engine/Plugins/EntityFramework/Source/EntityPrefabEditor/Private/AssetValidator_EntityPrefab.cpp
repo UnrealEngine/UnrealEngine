@@ -147,7 +147,7 @@ EDataValidationResult UAssetValidator_EntityPrefab::ValidateLoadedAsset_Implemen
 		if (!UEntityPrefab::IsPackageMainAsset(InAssetData.AssetName, InAssetData.PackageName))
 		{
 			AssetMessage(InAssetData, EMessageSeverity::Error, FText::Format(
-				LOCTEXT("EmbeddedPrefabError", "Prefab is embedded in the package of prefab '{0}', which can break cooking and loading of the project. Validate '{0}' and apply its fix to remove this prefab from the file. To keep its content first, duplicate it under a different name and point references to the duplicate."),
+				LOCTEXT("EmbeddedPrefabRepairError", "Prefab is embedded in the package of prefab '{0}', which can break cooking and loading of the project. Validate '{0}' and apply its fix to remove this prefab from the file. To keep its content first, duplicate it under a different name and point references to the duplicate."),
 				FText::AsCultureInvariant(FPackageName::GetShortName(InAssetData.PackageName))));
 		}
 		else
