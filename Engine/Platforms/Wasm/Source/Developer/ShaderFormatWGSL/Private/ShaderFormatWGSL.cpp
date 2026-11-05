@@ -2288,11 +2288,31 @@ namespace WGSL
 		// once before it starts Tint: failures come back as exit codes.
 		static const bool bQuiet = []() { ::SetErrorMode(::GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX); return true; }();
 		(void)bQuiet;
-#endif
+		// ShaderCompileWorker runs below normal priority (WorkerProcessPriority), but CreateProc with no priority change and
+		// ExecProcess both start the child at normal priority, so the translator processes of a web shader cook kept every core
+		// busy at normal priority and the desktop became hard to use. The translator gets the worker's own priority class;
+		// both tiers launch through CreateProc for that (without a time limit there is no timeout)
+		static const int32 TintPriority = []()
+		{
+			switch (::GetPriorityClass(::GetCurrentProcess()))
+			{
+			case IDLE_PRIORITY_CLASS:			return -2;
+			case BELOW_NORMAL_PRIORITY_CLASS:	return -1;
+			case ABOVE_NORMAL_PRIORITY_CLASS:	return 1;
+			case HIGH_PRIORITY_CLASS:			return 2;
+			default:							return 0;
+			}
+		}();
+		const bool bTimeLimit = TimeoutSeconds > 0.0;
+#else
+		// Elsewhere a child process keeps the worker's priority
+		static const int32 TintPriority = 0;
 		if (TimeoutSeconds <= 0.0)
 		{
 			return FPlatformProcess::ExecProcess(*Tint, *Args, &ReturnCode, &StdOut, &StdErr);
 		}
+		const bool bTimeLimit = true;
+#endif
 		void* ReadPipe = nullptr;
 		void* WritePipe = nullptr;
 		if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
@@ -2302,7 +2322,7 @@ namespace WGSL
 		// Detached, as ExecProcess launches it: on Windows that adds CREATE_NO_WINDOW. ShaderCompileWorker has no console, so an
 		// attached launch made Windows create a new console with a window for every Tint, and those creations serialize: with 125
 		// workers a launch waited up to a minute before main (a cold global shader compile took 2,770 s attached, 112 s detached)
-		FProcHandle Proc = FPlatformProcess::CreateProc(*Tint, *Args, true, true, true, nullptr, 0, nullptr, WritePipe, nullptr);
+		FProcHandle Proc = FPlatformProcess::CreateProc(*Tint, *Args, true, true, true, nullptr, TintPriority, nullptr, WritePipe, nullptr);
 		if (!Proc.IsValid())
 		{
 			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
@@ -2313,7 +2333,7 @@ namespace WGSL
 		while (FPlatformProcess::IsProcRunning(Proc))
 		{
 			StdOut += FPlatformProcess::ReadPipe(ReadPipe);
-			if (FPlatformTime::Seconds() - Start > TimeoutSeconds)
+			if (bTimeLimit && FPlatformTime::Seconds() - Start > TimeoutSeconds)
 			{
 				FPlatformProcess::TerminateProc(Proc, true);
 				bTimedOut = true;
@@ -2695,7 +2715,8 @@ namespace WGSL
 		{
 			int32 ReturnCode = -1;
 			FString StdOut, StdErr;
-			const bool bLaunched = FPlatformProcess::ExecProcess(*Tint, TEXT("--help"), &ReturnCode, &StdOut, &StdErr);
+			// Through ExecTint (no time limit), so the probe runs at the worker's priority on Windows like every other Tint launch
+			const bool bLaunched = ExecTint(Tint, TEXT("--help"), ReturnCode, StdOut, StdErr, 0.0);
 			const FString Text = StdOut + StdErr;
 			// A Tint that ran prints its usage (it names --format); anything else is not an answer
 			if (!bLaunched || !Text.Contains(TEXT("--format")))
