@@ -342,9 +342,10 @@ public:
 		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R16G16B16A16_UINT, ClearValueUint16, &FRHICommandListImmediate::ClearUAVUint , { 0x23, 0x01, 0x67, 0x45, 0xab, 0x89, 0xef, 0xcd });
 		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R16F             , ClearValueFloat , &FRHICommandListImmediate::ClearUAVFloat, { 0x81, 0x33 });
 
-		// A uint clear of a normalized format writes the bits as they are, the most negative SNORM pattern too
-		const FUintVector4 ClearValueSnorm8(0x80, 0x7f, 0x01, 0xff);
-		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R8G8B8A8_SNORM   , ClearValueSnorm8, &FRHICommandListImmediate::ClearUAVUint , { 0x80, 0x7f, 0x01, 0xff });
+		// A normalized format takes a float clear: a uint clear of it is undefined on D3D12 and Vulkan.
+		// SNORM -1.0 encodes as -127 (0x81), 1.0 as 127 (0x7f), 1/127 as 1 (0x01) and -1/127 as -1 (0xff).
+		const FVector4f ClearValueSnorm8(-1.0f, 1.0f, 1.0f / 127.0f, -1.0f / 127.0f);
+		bResult &= RunTest_CopyAndClear_NarrowTypedBuffer(RHICmdList, PF_R8G8B8A8_SNORM   , ClearValueSnorm8, &FRHICommandListImmediate::ClearUAVFloat, { 0x81, 0x7f, 0x01, 0xff });
 
 		return bResult;
 	}
