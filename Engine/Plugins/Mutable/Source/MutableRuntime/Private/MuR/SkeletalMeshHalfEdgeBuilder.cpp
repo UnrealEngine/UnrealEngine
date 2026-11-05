@@ -114,7 +114,10 @@ namespace SkeletalMeshHalfEdgeBuilderPrivate
 			for (int32 OtherItem = Item + 1; OtherItem < RunSize; ++OtherItem)
 			{
 				const int32 OtherEdge = Run[OtherItem].Edge;
-				if (IsPaired(SectionEdgeToTwinEdge, OtherEdge) | !IsOppositeEdge(CornerPoints, Edge, OtherEdge) | IsSameTriangle(CornerPoints, Edge, OtherEdge))
+				const bool bPaired = IsPaired(SectionEdgeToTwinEdge, OtherEdge);
+				const bool bOpposite = IsOppositeEdge(CornerPoints, Edge, OtherEdge);
+				const bool bSameTriangle = IsSameTriangle(CornerPoints, Edge, OtherEdge);
+				if (bPaired | !bOpposite | bSameTriangle)
 				{
 					continue;
 				}
@@ -343,6 +346,7 @@ namespace SkeletalMeshHalfEdgeBuilderPrivate
 		const uint32 HashSize = static_cast<uint32>(HashTable.Num());
 		check(FMath::IsPowerOfTwo(HashSize));
 		const uint32 HashShift = 32u - FMath::FloorLog2(HashSize);
+		check(HashShift < 32u);
 		const uint32 HashMask = HashSize - 1;
 
 		FMemory::Memset(HashTable.GetData(), 0xFF, HashSize * sizeof(int32));
@@ -530,7 +534,7 @@ namespace UE::Mutable::Private::SkeletalMeshHalfEdgeBuilder
 		const SIZE_T PointsTableSize = static_cast<SIZE_T>(GetPointsTableSize(NumVertices)) * sizeof(int32);
 		const SIZE_T EdgeSize =
 			static_cast<SIZE_T>(NumEdges) * (sizeof(int32) + sizeof(FBucketItem)) +
-			static_cast<SIZE_T>(NumVertices + 1) * sizeof(int32);
+			(static_cast<SIZE_T>(NumVertices) + 1) * sizeof(int32);
 
 		FSectionScratch Scratch(static_cast<SIZE_T>(NumVertices) * sizeof(int32) * 2 + FMath::Max(PointsTableSize, EdgeSize) + NumScratchArrays * 16);
 
