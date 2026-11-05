@@ -16,6 +16,7 @@
 #include "Quantization.h"
 #include "SceneViewState.h"
 #include "ShaderCompilerCore.h"
+#include "RenderUtils.h"
 
 #define COMPILE_TSR_DEBUG_PASSES (!UE_BUILD_SHIPPING)
 
@@ -489,6 +490,12 @@ FTSRHistoryArrayIndices TranslateHistoryFormatBitsToArrayIndices(ETSRHistoryForm
 
 static bool ShouldEnableThinGeometryDetection()
 {
+	// The reduced web shader set has no thin geometry detection (r.Shaders.WebReducedGlobalShaders)
+	if (IsWebReducedGlobalShaderPlatform(GMaxRHIShaderPlatform))
+	{
+		return false;
+	}
+
 	const int32 ThinGeometryDetection = CVarTSRThinGeometryDetection.GetValueOnRenderThread();
 
 	if (ThinGeometryDetection < 0)
@@ -881,6 +888,12 @@ class FTSRDilateVelocityCS : public FTSRShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// No thin geometry detection in the reduced web shader set (ShouldEnableThinGeometryDetection)
+		if (FPermutationDomain(Parameters.PermutationId).Get<FThinGeometryEdgeReprojectionDim>() && IsWebReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector != RemapPermutation(PermutationVector))
 		{
@@ -945,6 +958,12 @@ class FTSRDecimateHistoryCS : public FTSRShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// No thin geometry detection in the reduced web shader set (ShouldEnableThinGeometryDetection)
+		if (FPermutationDomain(Parameters.PermutationId).Get<FThinGeometryCoverageDim>() && IsWebReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		if (!FTSRShader::ShouldCompilePermutation(Parameters))
 		{
 			return false;
@@ -1058,6 +1077,12 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// No thin geometry detection in the reduced web shader set (ShouldEnableThinGeometryDetection)
+		if (FPermutationDomain(Parameters.PermutationId).Get<FThinGeometryDetectionDim>() && IsWebReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector != RemapPermutation(PermutationVector))
 		{

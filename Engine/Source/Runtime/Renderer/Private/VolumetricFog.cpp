@@ -1483,7 +1483,10 @@ bool ShouldRenderVolumetricFog(const FScene* Scene, const FSceneViewFamily& View
 		&& ViewFamily.EngineShowFlags.VolumetricFog
 		&& Scene->ExponentialFogs.Num() > 0
 		&& Scene->ExponentialFogs[0].bEnableVolumetricFog
-		&& Scene->ExponentialFogs[0].VolumetricFogDistance > 0;
+		&& Scene->ExponentialFogs[0].VolumetricFogDistance > 0
+		// The mobile tier of the reduced web shader set has no volumetric fog (r.Shaders.WebReducedGlobalShaders); answering here keeps
+		// the view's volumetric fog distance at 0 too, so height fog covers the whole view
+		&& !IsWebMobileReducedGlobalShaderPlatform(Scene->GetShaderPlatform());
 }
 
 FVector GetVolumetricFogGridZParams(float VolumetricFogStartDistance, float NearPlane, float FarPlane, int32 GridSizeZ)

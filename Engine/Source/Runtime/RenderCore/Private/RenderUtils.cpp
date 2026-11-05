@@ -588,6 +588,39 @@ RENDERCORE_API bool AreMobileScreenSpaceReflectionsEnabled(const FStaticShaderPl
 	return IsMobilePlatform(Platform) && MobileScreenSpaceReflectionsIniValue.Get(Platform);
 }
 
+static TAutoConsoleVariable<int32> CVarWebReducedGlobalShaders(
+	TEXT("r.Shaders.WebReducedGlobalShaders"),
+	0,
+	TEXT("Web shader platforms only (the desktop and mobile web tiers); every other shader platform ignores it. Read per target platform, ")
+	TEXT("so the cook and the game agree: set it in the project's web platform engine ini.\n")
+	TEXT(" 0: the full global shader set (default).\n")
+	TEXT(" 1: a smaller global shader set and fewer start-up pipelines, for a game that uses none of these on the web. Both tiers: no ")
+	TEXT("GPU crash debug command, the blur filters' dynamic sample loop only, one light grid level with the linked list and one thread ")
+	TEXT("per cell, no local fog volumes, no screen-space AO, no height fog inscattering cubemap, the tonemapper without film grain, ")
+	TEXT("sharpening, colour fringe, advanced or texture vignette or luminance output. Desktop tier: no subsurface scattering pass ")
+	TEXT("(subsurface profile materials render without scattering), no fog separate composition, no TSR thin geometry detection, trilinear ")
+	TEXT("volumetric fog filtering in the height fog, Lumen short-range AO at full resolution. Mobile tier: no HZB, so no mobile AO, mobile ")
+	TEXT("SSR or instance occlusion culling and queries; no volumetric fog, capsule shadows, light shafts or depth of field; SMAA becomes ")
+	TEXT("TAA, TAA runs as a compute pass below MediumHigh quality; no colour grading LUT textures; no second fog term; one atmosphere ")
+	TEXT("light without cloud or opaque shadows in the sky LUTs."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
+RENDERCORE_API bool IsWebReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform)
+{
+	if (!IsWebGPUShaderPlatform(Platform))
+	{
+		return false;
+	}
+	// The cook reads the target platform's value, a game its own (a read-only variable set from ini at start-up)
+	static FShaderPlatformCachedIniValue<int32> WebReducedGlobalShadersIniValue(CVarWebReducedGlobalShaders.AsVariable());
+	return WebReducedGlobalShadersIniValue.Get(Platform) != 0;
+}
+
+RENDERCORE_API bool IsWebMobileReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform)
+{
+	return IsWebReducedGlobalShaderPlatform(Platform) && !IsWebGPUSM5ShaderPlatform(Platform);
+}
+
 RENDERCORE_API bool IsMobileDistanceFieldEnabled(const FStaticShaderPlatform Platform)
 {
 	return IsMobilePlatform(Platform) && FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && IsUsingDistanceFields(Platform);
@@ -601,7 +634,8 @@ RENDERCORE_API bool IsMobileMovableSpotlightShadowsEnabled(const FStaticShaderPl
 RENDERCORE_API bool IsMobileCapsuleShadowsEnabled(const FStaticShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<bool> MobileCapsuleShadowsIniValue(TEXT("r.Mobile.EnableCapsuleShadows"));
-	return IsMobilePlatform(Platform) && MobileCapsuleShadowsIniValue.Get(Platform);
+	// The reduced web set has no capsule shadow shaders on the mobile tier
+	return IsMobilePlatform(Platform) && MobileCapsuleShadowsIniValue.Get(Platform) && !IsWebMobileReducedGlobalShaderPlatform(Platform);
 }
 
 RENDERCORE_API bool IsMobileCapsuleDirectShadowsEnabled(const FStaticShaderPlatform Platform)

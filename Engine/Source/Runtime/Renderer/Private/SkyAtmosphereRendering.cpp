@@ -74,6 +74,7 @@
 #include "VolumeLighting.h"
 #include "VolumetricCloudRendering.h"
 #include "SceneViewState.h"
+#include "RenderUtils.h"
 
 DEFINE_LOG_CATEGORY(LogSkyAtmosphereRendering)
 
@@ -970,6 +971,13 @@ public:
 		SHADER_PARAMETER(uint32, UniformSphereSamplesBufferSampleCount)
 	END_SHADER_PARAMETER_STRUCT()
 
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		// The mobile tier of the reduced web shader set (RenderSkyAtmosphereLookUpTables): no high quality multiple scattering approximation
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return !(IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform) && (PermutationVector.Get<FHighQualityMultiScatteringApprox>()));
+	}
+
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -1007,6 +1015,13 @@ public:
 		SHADER_PARAMETER(FLinearColor, AtmosphereLightIlluminanceOuterSpace1)
 		SHADER_PARAMETER(float, DistantSkyLightSampleAltitude)
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		// The mobile tier of the reduced web shader set (RenderSkyAtmosphereLookUpTables): one atmosphere light
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return !(IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform) && (PermutationVector.Get<FSecondAtmosphereLight>()));
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -1056,6 +1071,13 @@ public:
 		SHADER_PARAMETER_STRUCT_REF(FVolumetricCloudCommonGlobalShaderParameters, VolumetricCloudCommonGlobalParams)
 		SHADER_PARAMETER(uint32, SourceDiskEnabled)
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		// The mobile tier of the reduced web shader set (RenderSkyAtmosphereLookUpTables): one atmosphere light, no cloud shadow or AO and no opaque shadow
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return !(IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform) && (PermutationVector.Get<FSampleCloudSkyAO>() || PermutationVector.Get<FSecondAtmosphereLight>() || PermutationVector.Get<FSampleOpaqueShadow>() || PermutationVector.Get<FSampleCloudShadow>()));
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -1117,6 +1139,13 @@ public:
 		SHADER_PARAMETER(float, VolumetricCloudShadowStrength1)
 		SHADER_PARAMETER_STRUCT_REF(FVolumetricCloudCommonGlobalShaderParameters, VolumetricCloudCommonGlobalParams)
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		// The mobile tier of the reduced web shader set (RenderSkyAtmosphereLookUpTables): as the sky view LUT, and no separate Mie and Rayleigh scattering
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return !(IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform) && (PermutationVector.Get<FSampleCloudSkyAO>() || PermutationVector.Get<FSecondAtmosphereLight>() || PermutationVector.Get<FSampleOpaqueShadow>() || PermutationVector.Get<FSampleCloudShadow>() || PermutationVector.Get<FSeparateMieAndRayleighScattering>()));
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -1403,7 +1432,8 @@ void InitSkyAtmosphereForView(FRHICommandListImmediate& RHICmdList, const FScene
 		View.SkyAtmosphereUniformShaderParameters = SkyInfo.GetAtmosphereShaderParameters();
 		GRenderTargetPool.FindFreeElement(RHICmdList, SkyAtmosphereViewLutTextureDesc, View.SkyAtmosphereViewLutTexture, TEXT("SkyAtmosphere.SkyViewLut"));
 
-		const bool bSeparatedAtmosphereMieRayLeigh = VolumetricCloudWantsSeparatedAtmosphereMieRayLeigh(Scene);
+		// The mobile tier of the reduced web shader set has no separate Mie and Rayleigh scattering (RenderSkyAtmosphereLookUpTables)
+		const bool bSeparatedAtmosphereMieRayLeigh = VolumetricCloudWantsSeparatedAtmosphereMieRayLeigh(Scene) && !IsWebMobileReducedGlobalShaderPlatform(View.GetShaderPlatform());
 		if (View.ViewState)
 		{
 			// Per view non transient double buffered resources when needed.
@@ -1510,9 +1540,11 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 	PendingRDGResources.SceneRenderer = this;
 	PendingRDGResources.ViewResources.SetNum(Views.Num());
 
-	const bool bHighQualityMultiScattering = CVarSkyAtmosphereMultiScatteringLUTHighQuality.GetValueOnRenderThread() > 0;
-	const bool bSecondAtmosphereLightEnabled = Scene->IsSecondAtmosphereLightEnabled();
-	const bool bSeparatedAtmosphereMieRayLeigh = VolumetricCloudWantsSeparatedAtmosphereMieRayLeigh(Scene);
+	// The mobile tier of the reduced web shader set (the LUT shaders' ShouldCompilePermutation)
+	const bool bWebMobileReduced = IsWebMobileReducedGlobalShaderPlatform(Scene->GetShaderPlatform());
+	const bool bHighQualityMultiScattering = !bWebMobileReduced && CVarSkyAtmosphereMultiScatteringLUTHighQuality.GetValueOnRenderThread() > 0;
+	const bool bSecondAtmosphereLightEnabled = !bWebMobileReduced && Scene->IsSecondAtmosphereLightEnabled();
+	const bool bSeparatedAtmosphereMieRayLeigh = !bWebMobileReduced && VolumetricCloudWantsSeparatedAtmosphereMieRayLeigh(Scene);
 
 	FRHISamplerState* SamplerLinearClamp = TStaticSamplerState<SF_Trilinear>::GetRHI();
 
@@ -1640,7 +1672,7 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 	}
 
 	SkyAtmosphereLightShadowData LightShadowData;
-	const bool bShouldSampleOpaqueShadow = ShouldSkySampleAtmosphereLightsOpaqueShadow(*Scene, VisibleLightInfos, LightShadowData, FilterDynamicShadowTaskData);
+	const bool bShouldSampleOpaqueShadow = !bWebMobileReduced && ShouldSkySampleAtmosphereLightsOpaqueShadow(*Scene, VisibleLightInfos, LightShadowData, FilterDynamicShadowTaskData);
 
 	FLightSceneProxy* AtmosphereLight0Proxy = Scene->AtmosphereLights[0] ? Scene->AtmosphereLights[0]->Proxy : nullptr;
 	FLightSceneProxy* AtmosphereLight1Proxy = Scene->AtmosphereLights[1] ? Scene->AtmosphereLights[1]->Proxy : nullptr;
@@ -1681,6 +1713,11 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 		FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
 		FCloudShadowAOData CloudShadowAOData;
 		GetCloudShadowAOData(CloudInfo, ViewForReflection, GraphBuilder, CloudShadowAOData);
+		if (bWebMobileReduced)
+		{
+			CloudShadowAOData.bShouldSampleCloudShadow = false;
+			CloudShadowAOData.bShouldSampleCloudSkyAO = false;
+		}
 		const bool bShouldSampleCloudShadow = CloudShadowAOData.bShouldSampleCloudShadow && (CloudShadowOnAtmosphereStrength0 > 0.0f || CloudShadowOnAtmosphereStrength1 > 0.0f);
 
 		if (bRealTimeReflectionCaptureSkyAtmosphereViewLutTexture)
@@ -1818,6 +1855,11 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 		FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
 		FCloudShadowAOData CloudShadowAOData;
 		GetCloudShadowAOData(CloudInfo, View, GraphBuilder, CloudShadowAOData);
+		if (bWebMobileReduced)
+		{
+			CloudShadowAOData.bShouldSampleCloudShadow = false;
+			CloudShadowAOData.bShouldSampleCloudSkyAO = false;
+		}
 		const bool bShouldSampleCloudShadow = CloudShadowAOData.bShouldSampleCloudShadow && (CloudShadowOnAtmosphereStrength0 > 0.0f || CloudShadowOnAtmosphereStrength1 > 0.0f);
 
 		// Sky View LUT

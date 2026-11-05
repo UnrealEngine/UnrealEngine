@@ -7,6 +7,7 @@
 #include "LocalFogVolumeSceneProxy.h"
 #include "MobileBasePassRendering.h"
 #include "PixelShaderUtils.h"
+#include "RenderUtils.h"
 
 
 // The runtime ON/OFF toggle
@@ -115,6 +116,10 @@ bool ProjectSupportsLocalFogVolumes()
 bool ShouldRenderLocalFogVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
 	const FEngineShowFlags& EngineShowFlags = SceneViewFamily.EngineShowFlags;
+	if (Scene && IsWebReducedGlobalShaderPlatform(Scene->GetShaderPlatform()))
+	{
+		return false; // The reduced web shader set has no local fog volumes (r.Shaders.WebReducedGlobalShaders)
+	}
 	if (Scene && Scene->HasAnyLocalFogVolume() && EngineShowFlags.Fog && !SceneViewFamily.UseDebugViewPS())
 	{
 		return ProjectSupportsLocalFogVolumes() && (CVarLocalFogVolume.GetValueOnRenderThread() > 0);

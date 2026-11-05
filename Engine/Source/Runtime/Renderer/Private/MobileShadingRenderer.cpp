@@ -3521,6 +3521,12 @@ void FMobileSceneRenderer::PreTonemapMSAA(FRHICommandList& RHICmdList, const FMi
 
 bool FMobileSceneRenderer::ShouldRenderHZB(TArrayView<FViewInfo> InViews)
 {
+	// The reduced web shader set builds no HZB: mobile AO, mobile SSR and instance occlusion are off there
+	if (IsWebMobileReducedGlobalShaderPlatform(ShaderPlatform))
+	{
+		return false;
+	}
+
 	// Mobile SSAO requests HZB
 	bool bIsFeatureRequested =  RequiresMobileAmbientOcclusionPass(Scene, InViews[0]);
 
