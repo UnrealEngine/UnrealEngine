@@ -880,10 +880,7 @@ void FSemanticSearchModule::Initialize()
 	}
 
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
-	if (!Index.Unload())
-	{
-		return;
-	}
+	Index.Unload();
 	const FString IndexPath = GetSavedIndexPath();
 	const int32 ProviderDimension = RegisteredEmbeddingProvider->GetEmbeddingDimension();
 	// Resolve the target policy before looking at saved preferences or cached vectors.

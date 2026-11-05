@@ -215,9 +215,7 @@ bool FAssetSearchCacheFailedReplacementTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT
 	{
 		IFileManager::Get().Delete(*Path);
-		IFileManager::Get().Delete(*(Path + TEXT(".tmp")));
 		IFileManager::Get().Delete(*ExportPath);
-		IFileManager::Get().Delete(*(ExportPath + TEXT(".tmp")));
 	};
 	FAssetSearchCachePolicy Policy;
 	Policy.Dimension = 2;
@@ -245,14 +243,14 @@ bool FAssetSearchCacheFailedReplacementTest::RunTest(const FString& Parameters)
 	{
 		TArray<uint8> Before;
 		TestTrue(TEXT("Read destination before failed save"), FFileHelper::LoadFileToArray(Before, *Destination));
-		const FString TemporaryPath = Destination + TEXT(".tmp");
 		bool bRemovedSnapshot = false;
-		TestFalse(TEXT("Unavailable replacement fails save"), Cache.Save(Destination, [&TemporaryPath, &bRemovedSnapshot]()
+		TestFalse(TEXT("Unavailable replacement fails save"), Cache.Save(Destination, [&Destination, &bRemovedSnapshot]()
 		{
-			// Make the replacement unavailable so publication fails after writing the snapshot.
-			if (!bRemovedSnapshot && IFileManager::Get().FileExists(*TemporaryPath))
+			TArray<FString> TemporaryFiles;
+			IFileManager::Get().FindFiles(TemporaryFiles, *(Destination + TEXT(".*.tmp")), true, false);
+			for (const FString& Name : TemporaryFiles)
 			{
-				bRemovedSnapshot = IFileManager::Get().Delete(*TemporaryPath, true, false, true);
+				bRemovedSnapshot |= IFileManager::Get().Delete(*(FPaths::GetPath(Destination) / Name), true, false, true);
 			}
 			return false;
 		}));
@@ -449,6 +447,80 @@ bool FAssetSearchCacheDirtyTest::RunTest(const FString& Parameters)
 	}
 	IFileManager::Get().Delete(*Path);
 	IFileManager::Get().Delete(*ExportPath);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCacheReplacementTest,
+	"System.SemanticSearch.Cache.ReplacementRecovery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetSearchCacheReplacementTest::RunTest(const FString& Parameters)
+{
+	const FString Directory = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+	};
+	const FString Path = Directory / TEXT("Index.bin");
+	const FString BackupPath = Path + TEXT(".bak");
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	FAssetSearchCache Cache;
+	Cache.Create(Path, Policy);
+	FAssetSearchCacheRecord Record;
+	Record.ID = 1;
+	Record.AssetPath = TEXT("/Game/Replacement.Asset");
+	Record.Vector.SetNumZeroed(Policy.VectorBytes);
+	TestTrue(TEXT("Stage original"), Cache.Put(Record));
+	TestTrue(TEXT("Save original"), Cache.Save(Path));
+	TArray<uint8> OriginalBytes;
+	TestTrue(TEXT("Read original file"), FFileHelper::LoadFileToArray(OriginalBytes, *Path));
+
+	Record.Vector[0] = 1;
+	TestTrue(TEXT("Stage replacement"), Cache.Put(Record));
+	TestTrue(TEXT("Block backup creation"), IFileManager::Get().MakeDirectory(*BackupPath));
+	TestFalse(TEXT("Backup failure prevents replacement"), Cache.Save(Path));
+	TArray<uint8> AfterFailure;
+	TestTrue(TEXT("Backup failure preserves the original bytes"),
+		FFileHelper::LoadFileToArray(AfterFailure, *Path) && AfterFailure == OriginalBytes);
+	TestTrue(TEXT("Backup failure retains pending changes"), Cache.IsDirty());
+	TestTrue(TEXT("Unblock backup creation"), IFileManager::Get().DeleteDirectory(*BackupPath));
+	TestTrue(TEXT("Retry publishes replacement"), Cache.Save(Path));
+	TestFalse(TEXT("Successful publication clears pending changes"), Cache.IsDirty());
+	FAssetSearchCacheRecord Loaded;
+	TestTrue(TEXT("Writer reads the published replacement"), ReadRecord(Cache, 1, Loaded) && Loaded.Vector[0] == 1);
+
+	Cache.Create(FString(), Policy);
+	TestTrue(TEXT("Simulate interrupted backup cleanup"), FFileHelper::SaveArrayToFile(OriginalBytes, *BackupPath));
+	TestTrue(TEXT("Open published cache with stale backup"), Cache.Open(Path, Policy));
+	TestTrue(TEXT("Published cache takes precedence over stale backup"), ReadRecord(Cache, 1, Loaded) && Loaded.Vector[0] == 1);
+	Record.Vector[0] = 2;
+	TestTrue(TEXT("Stage another replacement"), Cache.Put(Record));
+	TestTrue(TEXT("Save removes stale backup before replacing"), Cache.Save(Path));
+	TestFalse(TEXT("Successful save cleans backup"), IFileManager::Get().FileExists(*BackupPath));
+
+	Cache.Create(FString(), Policy);
+	TestTrue(TEXT("Simulate interruption between publication moves"),
+		IFileManager::Get().Move(*BackupPath, *Path, false, false, false, true));
+	TestFalse(TEXT("Interrupted publication has no primary file"), IFileManager::Get().FileExists(*Path));
+	TestTrue(TEXT("Block backup recovery"), IFileManager::Get().MakeDirectory(*Path));
+	EAssetSearchCacheOpenResult Result;
+	TestFalse(TEXT("Blocked recovery fails open"), Cache.Open(Path, Policy, nullptr, []() { return false; }, &Result));
+	TestTrue(TEXT("Blocked recovery is retryable"), Result == EAssetSearchCacheOpenResult::ReadError);
+	TestTrue(TEXT("Blocked recovery preserves backup"), IFileManager::Get().FileExists(*BackupPath));
+	TestTrue(TEXT("Unblock backup recovery"), IFileManager::Get().DeleteDirectory(*Path));
+	TestTrue(TEXT("Open recovers interrupted publication"), Cache.Open(Path, Policy));
+	TestTrue(TEXT("Recovered cache retains the last committed record"), ReadRecord(Cache, 1, Loaded) && Loaded.Vector[0] == 2);
+	TestTrue(TEXT("Recovery restores primary file"), IFileManager::Get().FileExists(*Path));
+	TestFalse(TEXT("Recovery consumes backup"), IFileManager::Get().FileExists(*BackupPath));
+	Record.Vector[0] = 3;
+	TestTrue(TEXT("Stage after recovery"), Cache.Put(Record));
+	TestTrue(TEXT("Save after recovery"), Cache.Save(Path));
+	TestTrue(TEXT("Reopen after recovery"), Cache.Open(Path, Policy));
+	TestTrue(TEXT("Recovered cache accepts later updates"), ReadRecord(Cache, 1, Loaded) && Loaded.Vector[0] == 3);
+	TArray<FString> RemainingTemporaryFiles;
+	IFileManager::Get().FindFiles(RemainingTemporaryFiles, *(Path + TEXT(".*.tmp")), true, false);
+	TestTrue(TEXT("Temporary files are cleaned after failure and success"), RemainingTemporaryFiles.IsEmpty());
 	return true;
 }
 

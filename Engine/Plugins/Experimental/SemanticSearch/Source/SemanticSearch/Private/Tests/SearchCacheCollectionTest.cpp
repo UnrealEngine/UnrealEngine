@@ -134,6 +134,85 @@ bool FSearchCacheFailureFreshnessTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSearchCachePruneTest,
+	"System.SemanticSearch.Cache.PruneMissingAssets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSearchCachePruneTest::RunTest(const FString& Parameters)
+{
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	AssetRegistry.SearchAllAssets(true);
+	const FString Suffix = FGuid::NewGuid().ToString();
+	const FString Directory = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / Suffix;
+	const FString TestRootPath = TEXT("/Game/PruneTests");
+	const bool bHadTestRootPath = AssetRegistry.PathExists(TestRootPath);
+	const FString PackagePath = TestRootPath / Suffix;
+	const FName PackageName(*(PackagePath + TEXT("/Present")));
+	ON_SCOPE_EXIT
+	{
+		AssetRegistry.PackageDeleted(CreatePackage(*PackageName.ToString()));
+		AssetRegistry.RemovePath(PackagePath);
+		TestFalse(TEXT("Teardown removes the synthetic package path"), AssetRegistry.PathExists(PackagePath));
+		if (!bHadTestRootPath)
+		{
+			AssetRegistry.RemovePath(TestRootPath);
+		}
+		TestEqual(TEXT("Teardown restores the registry test root"), AssetRegistry.PathExists(TestRootPath), bHadTestRootPath);
+		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+	};
+	FAssetData Present;
+	Present.PackageName = PackageName;
+	Present.PackagePath = FName(*PackagePath);
+	Present.AssetName = FName("Present");
+	Present.AssetClassPath = UPackage::StaticClass()->GetClassPathName();
+	FAssetRegistryState State;
+	State.AddAssetData(new FAssetData(Present));
+	AssetRegistry.AppendState(State);
+
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	const FString Path = Directory / TEXT("Base.bin");
+	FSearchCacheCollection Collection;
+	Collection.Create(Path, Policy);
+	FAssetSearchCacheRecord Record;
+	Record.Vector.SetNumZeroed(Policy.VectorBytes);
+	Record.ID = 1;
+	Record.AssetPath = PackageName.ToString() + TEXT(".Present");
+	TestTrue(TEXT("Stage registered asset"), Collection.Put(Record));
+	Record.ID = 2;
+	Record.AssetPath = PackagePath + TEXT("/Deleted.Deleted");
+	TestTrue(TEXT("Stage deleted asset"), Collection.Put(Record));
+	Record.ID = 3;
+	Record.AssetPath = PackagePath + TEXT("/Failed.Failed");
+	Record.Vector.Reset();
+	Record.bPermanentFailure = true;
+	TestTrue(TEXT("Stage deleted failure"), Collection.Put(Record));
+	Record.ID = 4;
+	Record.AssetPath = TEXT("/UnmountedPrune") + Suffix + TEXT("/Asset.Asset");
+	TestTrue(TEXT("Stage asset from an unmounted root"), Collection.Put(Record));
+	TestTrue(TEXT("Persist fixture"), Collection.SaveAll());
+
+	TestFalse(TEXT("Cancel pruning before changing records"), Collection.PruneMissingAssets([]() { return true; }));
+	TestFalse(TEXT("Canceled prune leaves the file clean"), Collection.IsDirty());
+	const uint64 PreviousRevision = Collection.GetContentRevision();
+	TestTrue(TEXT("Prune missing records"), Collection.PruneMissingAssets([]() { return false; }));
+	TestTrue(TEXT("Pruning invalidates cached membership"), Collection.GetContentRevision() > PreviousRevision);
+	TestTrue(TEXT("Pruning stages physical deletions"), Collection.IsDirty());
+	TSet<int64> Failures;
+	Collection.AppendPermanentFailures(Failures);
+	TestFalse(TEXT("Deleted permanent failure is removed"), Failures.Contains(3));
+	TestTrue(TEXT("Unmounted failure remains"), Failures.Contains(4));
+	TestTrue(TEXT("Save pruned records"), Collection.SaveAll());
+	FAssetSearchCache Reopened;
+	TestTrue(TEXT("Reopen pruned cache"), Reopened.Open(Path, Policy));
+	const TSet<int64> IDs = ReadProjectRecordIDs(*this, Reopened);
+	TestTrue(TEXT("Registered and unmounted records survive"), IDs.Num() == 2 && IDs.Contains(1) && IDs.Contains(4));
+	int32 Visits = 0;
+	TestTrue(TEXT("Repeated save does not rescan the cache"), Collection.PruneMissingAssets([&Visits]() { ++Visits; return false; }));
+	TestEqual(TEXT("Pruning is completed once per mount"), Visits, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSearchCacheCollectionInvalidFileTest,
 	"System.SemanticSearch.Cache.InvalidFileReset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -583,7 +662,7 @@ bool FSearchCacheCollectionRetryTest::RunTest(const FString& Parameters)
 	Record.AssetPath = TEXT("/Island/Asset.Asset");
 	Record.Vector = {0, 0, 128, 63, 0, 0, 0, 64};
 	TestTrue(TEXT("Stage project update"), Collection.Put(Record));
-	IFileManager::Get().MakeDirectory(*(First->Path + TEXT(".tmp")), true);
+	IFileManager::Get().MakeDirectory(*First->Path, true);
 	First->bActive = false;
 	Collection.Detach(First);
 	TestFalse(TEXT("Failed save retains detached delta"), Collection.SaveAll());
@@ -595,7 +674,7 @@ bool FSearchCacheCollectionRetryTest::RunTest(const FString& Parameters)
 	Record.ID = 2;
 	Record.AssetPath = TEXT("/Island/Second.Second");
 	TestTrue(TEXT("Detached failure cannot shadow current owner"), Collection.Put(Record));
-	IFileManager::Get().DeleteDirectory(*(First->Path + TEXT(".tmp")));
+	IFileManager::Get().DeleteDirectory(*First->Path);
 	TestTrue(TEXT("Retry preserves both project files"), Collection.SaveAll());
 	FAssetSearchCache Saved;
 	FAssetSearchCachePolicy SavedPolicy;
@@ -636,7 +715,7 @@ bool FSearchCacheCollectionRemountRetryTest::RunTest(const FString& Parameters)
 		Record.Vector.Reset();
 		Record.bPermanentFailure = true;
 		TestTrue(TEXT("Stage pending failure"), Collection.Put(Record));
-		TestTrue(TEXT("Make project replacement unavailable"), IFileManager::Get().MakeDirectory(*(First->Path + TEXT(".tmp")), true));
+		TestTrue(TEXT("Make project replacement unavailable"), IFileManager::Get().MakeDirectory(*First->Path, true));
 		Collection.Detach(First);
 		TestFalse(TEXT("Close save fails"), Collection.Save(First->Path));
 		if (bChangePolicy)
@@ -665,7 +744,7 @@ bool FSearchCacheCollectionRemountRetryTest::RunTest(const FString& Parameters)
 		Record.bPermanentFailure = false;
 		Record.Vector.SetNumZeroed(Policy.VectorBytes);
 		TestTrue(TEXT("New results route to the reopened session"), Collection.Put(Record));
-		TestTrue(TEXT("Restore save destination"), IFileManager::Get().DeleteDirectory(*(First->Path + TEXT(".tmp"))));
+		TestTrue(TEXT("Restore save destination"), IFileManager::Get().DeleteDirectory(*First->Path));
 		TestTrue(TEXT("Retry saves the current project policy"), Collection.Save(Reopened->Path));
 		FAssetSearchCache Saved;
 		FAssetSearchCachePolicy SavedPolicy;

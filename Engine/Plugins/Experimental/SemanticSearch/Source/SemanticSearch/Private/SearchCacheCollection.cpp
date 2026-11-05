@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
@@ -146,6 +147,7 @@ bool FSearchCacheCollection::Open(
 	FFile File{Path, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), nullptr};
 	EAssetSearchCacheOpenResult Result;
 	const bool bOpened = File.Cache->Open(Path, OutPolicy, &File.PermanentFailures, []() { return false; }, &Result, IsFailureCurrent);
+	bNeedsPrune = true;
 	if (OutResult)
 	{
 		*OutResult = Result;
@@ -173,6 +175,7 @@ bool FSearchCacheCollection::Open(
 
 void FSearchCacheCollection::Create(const FString& Path, const FAssetSearchCachePolicy& InPolicy)
 {
+	bNeedsPrune = true;
 	Policy = InPolicy;
 	FFile File{Path, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), nullptr};
 	File.Cache->Create(Path, Policy);
@@ -230,6 +233,7 @@ bool FSearchCacheCollection::OpenSplit(const FString& BasePath, TArray<FString> 
 		FScopeLock Scope(&FilesLock);
 		BaseRoots = MoveTemp(InBaseRoots);
 		bSplit = true;
+		bNeedsPrune = true;
 		bStartupCache = Files.Num() == 1 && Files[0].Path.IsEmpty();
 		if (!Files.IsEmpty() && FPaths::IsSamePath(Files[0].Path, BasePath))
 		{
@@ -284,9 +288,10 @@ bool FSearchCacheCollection::Mount(FSearchCacheSessionPtr Session, TFunctionRef<
 		return false;
 	}
 
+	FFile Refreshed;
 	{
 		FScopeLock Scope(&FilesLock);
-		for (FFile& File : Files)
+		for (const FFile& File : Files)
 		{
 			if (FPaths::IsSamePath(File.Path, Session->Path))
 			{
@@ -294,36 +299,47 @@ bool FSearchCacheCollection::Mount(FSearchCacheSessionPtr Session, TFunctionRef<
 				{
 					return false;
 				}
-				if (!File.Cache->IsCompatible(Policy))
-				{
-					File.Cache = MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>();
-					File.Cache->Create(File.Path, Policy);
-					File.PermanentFailures.Empty();
-				}
-				FFile Refreshed = File;
-				Refreshed.Session = Session;
-				if (!RefreshPermanentFailures(Refreshed, ShouldCancel))
-				{
-					return false;
-				}
-				File.PermanentFailures = MoveTemp(Refreshed.PermanentFailures);
-				File.Session = Session;
-				File.bRefreshFailures = Refreshed.bRefreshFailures;
-				File.bDetached = false;
-				bMounted = true;
-				return true;
+				Refreshed = File;
+				break;
 			}
 		}
 	}
 
-	FFile File{Session->Path, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), Session};
-	if (!OpenOrCreate(File, ShouldCancel))
+	if (Refreshed.Cache)
 	{
-		return false;
-	}
+		const TSharedPtr<FAssetSearchCache, ESPMode::ThreadSafe> PreviousCache = Refreshed.Cache;
+		if (!Refreshed.Cache->IsCompatible(Policy))
+		{
+			Refreshed.Cache = MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>();
+			Refreshed.Cache->Create(Refreshed.Path, Policy);
+		}
+		Refreshed.Session = Session;
+		Refreshed.bDetached = false;
+		if (!RefreshPermanentFailures(Refreshed, ShouldCancel))
+		{
+			return false;
+		}
 
-	FScopeLock Scope(&FilesLock);
-	Files.Add(MoveTemp(File));
+		FScopeLock Scope(&FilesLock);
+		FFile* Existing = Files.FindByPredicate([&PreviousCache](const FFile& File) { return File.Cache == PreviousCache; });
+		if (!Existing)
+		{
+			return false;
+		}
+		*Existing = MoveTemp(Refreshed);
+	}
+	else
+	{
+		FFile File{Session->Path, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), Session};
+		if (!OpenOrCreate(File, ShouldCancel))
+		{
+			return false;
+		}
+
+		FScopeLock Scope(&FilesLock);
+		Files.Add(MoveTemp(File));
+	}
+	bNeedsPrune = true;
 	bMounted = true;
 	return true;
 }
@@ -587,6 +603,81 @@ bool FSearchCacheCollection::SaveAll(TFunctionRef<bool()> ShouldCancel)
 	return bSaved;
 }
 
+bool FSearchCacheCollection::PruneMissingAssets(TFunctionRef<bool()> ShouldCancel)
+{
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	if (!bNeedsPrune || AssetRegistry.IsLoadingAssets() || !AssetRegistry.IsSearchAllAssets())
+	{
+		return true;
+	}
+
+	bool bDeferred = false;
+	for (const FFile& File : Snapshot())
+	{
+		if (File.Cache->NeedsReadRetry())
+		{
+			bDeferred = true;
+			continue;
+		}
+		// Stage deletions after traversal so each batch does not rebuild a growing list of pending IDs.
+		TArray<int64> RemovedIDs;
+		const bool bComplete = File.Cache->Enumerate([&File, &AssetRegistry, &ShouldCancel, &bDeferred, &RemovedIDs](const FAssetSearchCacheMetadata& Record)
+		{
+			if (ShouldCancel())
+			{
+				return false;
+			}
+			if (File.Session && (!File.Session->bActive.load(std::memory_order_acquire) || !File.Session->Owns(Record.AssetPath)))
+			{
+				return true;
+			}
+			const FString Root = FPackageName::GetPackageMountPoint(Record.AssetPath, false).ToString();
+			if (!FPackageName::MountPointExists(Root))
+			{
+				return true;
+			}
+			FAssetData Asset;
+			const UE::AssetRegistry::EExists Exists = AssetRegistry.TryGetAssetByObjectPath(FSoftObjectPath(Record.AssetPath), Asset);
+			if (Exists == UE::AssetRegistry::EExists::Unknown)
+			{
+				bDeferred = true;
+			}
+			else if (Exists == UE::AssetRegistry::EExists::DoesNotExist)
+			{
+				RemovedIDs.Add(Record.ID);
+			}
+			return true;
+		});
+		if (!bComplete)
+		{
+			return false;
+		}
+		if (File.Session && !File.Session->bActive.load(std::memory_order_acquire))
+		{
+			continue;
+		}
+		for (int64 ID : RemovedIDs)
+		{
+			if (ShouldCancel() || !File.Cache->Remove(ID))
+			{
+				return false;
+			}
+			FScopeLock Scope(&FilesLock);
+			for (FFile& Current : Files)
+			{
+				if (Current.Cache == File.Cache)
+				{
+					Current.PermanentFailures.Remove(ID);
+					break;
+				}
+			}
+			++ContentRevision;
+		}
+	}
+	bNeedsPrune = bDeferred;
+	return true;
+}
+
 bool FSearchCacheCollection::IsDirty() const
 {
 	for (const FFile& File : Snapshot())
@@ -607,26 +698,33 @@ bool FSearchCacheCollection::AdoptPending(const FSearchCacheCollection& Previous
 		return false;
 	}
 
-	FScopeLock PreviousScope(&Previous.FilesLock);
-	FScopeLock Scope(&FilesLock);
-	for (const FFile& Pending : Previous.Files)
+	TArray<FFile> PendingFiles;
+	{
+		FScopeLock PreviousScope(&Previous.FilesLock);
+		PendingFiles = Previous.Files;
+	}
+	for (const FFile& Pending : PendingFiles)
 	{
 		if (!Pending.Cache->IsCompatible(Policy) || !Pending.Cache->IsDirty())
 		{
 			continue;
 		}
 
-		FFile* Existing = Files.FindByPredicate([&Pending](const FFile& File) { return FPaths::IsSamePath(File.Path, Pending.Path); });
 		FFile Restored = Pending;
-		if (Existing)
 		{
-			Restored.Session = Existing->Session;
+			FScopeLock Scope(&FilesLock);
+			if (const FFile* Existing = Files.FindByPredicate([&Pending](const FFile& File) { return FPaths::IsSamePath(File.Path, Pending.Path); }))
+			{
+				Restored.Session = Existing->Session;
+			}
 		}
 		if (!RefreshPermanentFailures(Restored, []() { return false; }))
 		{
 			return false;
 		}
 
+		FScopeLock Scope(&FilesLock);
+		FFile* Existing = Files.FindByPredicate([&Pending](const FFile& File) { return FPaths::IsSamePath(File.Path, Pending.Path); });
 		if (Existing)
 		{
 			Existing->Cache = Pending.Cache;
@@ -643,6 +741,7 @@ bool FSearchCacheCollection::AdoptPending(const FSearchCacheCollection& Previous
 		}
 	}
 
+	bNeedsPrune = true;
 	return true;
 }
 

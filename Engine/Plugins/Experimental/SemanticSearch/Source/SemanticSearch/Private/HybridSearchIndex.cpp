@@ -1858,7 +1858,8 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				}
 				else if (Command.IsType<FMutationSaveCaches>())
 				{
-					if (AssetCache && !AssetCache->SaveAll([this]() { return QueueData->bShutdownRequested.load(std::memory_order_acquire); }))
+					const auto ShouldCancel = [this]() { return QueueData->bShutdownRequested.load(std::memory_order_acquire); };
+					if (AssetCache && (!AssetCache->PruneMissingAssets(ShouldCancel) || !AssetCache->SaveAll(ShouldCancel)))
 					{
 						UE_LOGF(LogSemanticSearch, Error, "Search caches could not be saved; retaining pending records for retry");
 					}
@@ -2007,11 +2008,12 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				bChanged = true;
 				if (AssetCache)
 				{
-					const bool bSaved = AssetCache->Save(SaveCmd.FilePath, [this, SavedIndexId = SaveCmd.IndexId]()
+					const auto ShouldCancel = [this, SavedIndexId = SaveCmd.IndexId]()
 					{
 						return QueueData->bShutdownRequested.load(std::memory_order_acquire)
 							|| IsEngineExitRequested() || SavedIndexId != GetIndexId();
-					});
+					};
+					const bool bSaved = AssetCache->PruneMissingAssets(ShouldCancel) && AssetCache->Save(SaveCmd.FilePath, ShouldCancel);
 					if (!bSaved)
 					{
 						UE_LOGF(LogSemanticSearch, Error, "Asset search cache save did not complete: %ls", *SaveCmd.FilePath);

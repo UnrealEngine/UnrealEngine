@@ -69,14 +69,57 @@ namespace AssetSearchCachePrivate
 		}
 	};
 
+	bool RestoreBackup(const FString& Path)
+	{
+		IFileManager& FileManager = IFileManager::Get();
+		const FString BackupPath = Path + TEXT(".bak");
+		return FileManager.FileExists(*Path) || !FileManager.FileExists(*BackupPath)
+			|| FileManager.Move(*Path, *BackupPath, false, false, false, true);
+	}
+
 	TUniquePtr<FArchive> OpenReader(const FString& Path)
 	{
-		IFileHandle* Handle = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Path, true);
-		if (Handle)
+		if (!RestoreBackup(Path))
 		{
-			return MakeUnique<FArchiveFileReaderGeneric>(Handle, *Path, Handle->Size(), BufferSize);
+			return nullptr;
 		}
-		return nullptr;
+		TUniquePtr<IFileHandle> Handle(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Path, true));
+		if (!Handle)
+		{
+			return nullptr;
+		}
+		const int64 Size = Handle->Size();
+		return MakeUnique<FArchiveFileReaderGeneric>(Handle.Release(), *Path, Size, BufferSize);
+	}
+
+	bool ReplaceFile(const FString& Destination, const FString& Source)
+	{
+		IFileManager& FileManager = IFileManager::Get();
+		if (!RestoreBackup(Destination))
+		{
+			return false;
+		}
+
+		// Like package saving, retain the original until the completed replacement is published.
+		// A fixed backup name also lets OpenReader recover a save interrupted between the moves.
+		const FString BackupPath = Destination + TEXT(".bak");
+		const bool bHasOriginal = FileManager.FileExists(*Destination);
+		if (bHasOriginal && (!FileManager.Delete(*BackupPath, false, false, true)
+			|| !FileManager.Move(*BackupPath, *Destination, false, false, false, true)))
+		{
+			return false;
+		}
+		if (!FileManager.Move(*Destination, *Source, false, false, false, true))
+		{
+			if (bHasOriginal)
+			{
+				// Keep the backup if rollback fails; a later open or save can retry recovery.
+				RestoreBackup(Destination);
+			}
+			return false;
+		}
+		FileManager.Delete(*BackupPath, false, false, true);
+		return true;
 	}
 
 	bool ReadHeader(
@@ -371,14 +414,14 @@ bool FAssetSearchCache::Open(
 		return false;
 	}
 
-	if (!IFileManager::Get().FileExists(*Path))
+	Ar = OpenReader(Path);
+	if (!Ar)
 	{
-		Result = EAssetSearchCacheOpenResult::NotFound;
+		Result = IFileManager::Get().FileExists(*Path) || IFileManager::Get().FileExists(*(Path + TEXT(".bak")))
+			? EAssetSearchCacheOpenResult::ReadError : EAssetSearchCacheOpenResult::NotFound;
 		return false;
 	}
-
-	Ar = OpenReader(Path);
-	if (!Ar || Ar->TotalSize() < 0)
+	if (Ar->TotalSize() < 0)
 	{
 		Result = EAssetSearchCacheOpenResult::ReadError;
 		return false;
@@ -897,7 +940,7 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 	}
 
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Destination), true);
-	const FString TemporaryPath = Destination + TEXT(".tmp");
+	const FString TemporaryPath = Destination + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
 	ON_SCOPE_EXIT
 	{
 		IFileManager::Get().Delete(*TemporaryPath);
@@ -993,8 +1036,7 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 	}
 	Writer.Reset();
 
-	// The generic move removes the destination first; reject a missing replacement before that.
-	if (ShouldCancel() || !IFileManager::Get().FileExists(*TemporaryPath))
+	if (ShouldCancel())
 	{
 		return false;
 	}
@@ -1003,24 +1045,23 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 	{
 		Reader.Reset();
 	}
-
-	const bool bSaved = IFileManager::Get().Move(*Destination, *TemporaryPath, true, false, false, true);
-
+	const bool bSaved = ReplaceFile(Destination, TemporaryPath);
 	if (bSamePath)
 	{
 		Reader = OpenReader(Path);
-		if (bSaved)
+	}
+
+	if (bSamePath && bSaved)
+	{
+		RecordsOffset = SavedRecordsOffset;
+		PersistedCount = RecordCount;
+		++FileRevision;
+		// Retain the delta if reopening fails, so a failed save is never reported as clean.
+		if (Reader)
 		{
-			RecordsOffset = SavedRecordsOffset;
-			PersistedCount = RecordCount;
-			++FileRevision;
-			// Retain the delta if reopening fails, so a failed save is never reported as clean.
-			if (Reader)
-			{
-				Updates.Empty();
-				PendingPayloadBytes = 0;
-				++UpdateRevision;
-			}
+			Updates.Empty();
+			PendingPayloadBytes = 0;
+			++UpdateRevision;
 		}
 	}
 

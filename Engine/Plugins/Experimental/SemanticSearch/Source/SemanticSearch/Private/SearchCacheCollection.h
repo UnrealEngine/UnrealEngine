@@ -54,6 +54,8 @@ public:
 	bool Save(const FString& Destination, TFunctionRef<bool()> ShouldCancel = []() { return false; });
 	bool SaveAll(TFunctionRef<bool()> ShouldCancel = []() { return false; });
 	bool IsDirty() const;
+	/** Once per mount, prune confirmed missing assets after registry discovery. Unmounted roots are retained. */
+	bool PruneMissingAssets(TFunctionRef<bool()> ShouldCancel);
 	/** Worker-side revision changes when recovered records or deferred failure metadata become available. */
 	uint64 GetContentRevision() const;
 	/** Restore deltas retained by a disabled instance after its asynchronous save failed. */
@@ -97,6 +99,7 @@ private:
 	FAssetSearchCachePolicy Policy;
 	TArray<FString> BaseRoots;
 	bool bSplit = false;
+	bool bNeedsPrune = true;
 	uint64 ContentRevision = 0;
 };
 
