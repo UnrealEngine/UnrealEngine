@@ -1102,6 +1102,16 @@ public:
 	UPROPERTY(EditAnywhere, Category=Translucency, meta=(DisplayName = "Apply Fogging"))
 	uint8 bUseTranslucencyVertexFog : 1;
 
+	/**
+	 * When false, translucent fogging is turned off on the web's mobile shader platform only (SP_WEBGPU_ES3_1), while every
+	 * other platform, native mobile and the web desktop tier included, keeps following Apply Fogging. Only has an effect while
+	 * Apply Fogging is true. Defaults to true.
+	 * Note: with r.Mobile.DisableVertexFog=0 the mobile base pass applies vertex fog to every material, so neither switch
+	 * removes translucent fog there.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Translucency, meta=(DisplayName = "Apply Fogging (Web Mobile)", EditCondition = "bUseTranslucencyVertexFog"))
+	uint8 bApplyFoggingOnWebMobile : 1;
+
 	/** When true, translucent materials receive cloud contribution as part of the fog evaluation, per vertex or per pixel according to the other selected options. This is a rough approximation but can help in some cases. Defaults to false. Fog is applied on clouds, so Apply Fogging must be true to use this feature. */
 	UPROPERTY(EditAnywhere, Category=Translucency, meta=(DisplayName = "Apply Cloud Fogging"))
 	uint8 bApplyCloudFogging : 1;

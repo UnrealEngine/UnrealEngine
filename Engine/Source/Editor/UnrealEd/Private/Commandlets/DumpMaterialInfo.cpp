@@ -328,6 +328,7 @@ TArray<MaterialInfo::FPropertySet> GetMaterialInfoProperties()
 		FPropertySet::FromAccessor<uint32, &FMaterialResource::GetStencilCompare>(TEXT("GetStencilCompare")),
 		FPropertySet::FromAccessor<float, &FMaterialResource::GetRefractionDepthBiasValue>(TEXT("GetRefractionDepthBiasValue")),
 		FPropertySet::FromAccessor<bool, &FMaterialResource::ShouldApplyFogging>(TEXT("ShouldApplyFogging")),
+		FPropertySet::FromAccessor<bool, &FMaterialResource::ShouldApplyFoggingOnWebMobile>(TEXT("ShouldApplyFoggingOnWebMobile")),
 		FPropertySet::FromAccessor<bool, &FMaterialResource::ShouldApplyCloudFogging>(TEXT("ShouldApplyCloudFogging")),
 		FPropertySet::FromAccessor<bool, &FMaterialResource::ShouldAlwaysEvaluateWorldPositionOffset>(TEXT("ShouldAlwaysEvaluateWorldPositionOffset")),
 		FPropertySet::FromAccessor<bool, &FMaterialResource::IsSky>(TEXT("IsSky")),
@@ -449,7 +450,7 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 		UE_LOGF(LogDumpMaterialInfo, Log, " -help=columns   Print the list of available columns");
 		UE_LOGF(LogDumpMaterialInfo, Log, " -csv=filename   Writes the output to a CSV file");
 		UE_LOGF(LogDumpMaterialInfo, Log, " -material=name  Only dump materials matching this material name or regular expression");
-		UE_LOGF(LogDumpMaterialInfo, Log, " -columns=a,b    Comma-seperated list of the columns that should be included in the output");
+		UE_LOGF(LogDumpMaterialInfo, Log, " -columns=a,b    Comma-separated list of the columns that should be included in the output");
 		return 0;
 	}
 

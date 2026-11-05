@@ -61,8 +61,9 @@
 <!-- The lowest Safari and iOS version let in, for a build that runs there (Memory64 lowered at link); 0: no version test -->
 <meta name="ue-min-apple-version" content="26">
 <!-- Device profiles (wasm-profile.js: ios on iPhone and iPad, android, desktop): a fixed wasm memory in MB ("memory=1536/1024": each
-     size in turn until the browser reserves one) and the pthread pool ("pool=32"), space-separated, and the profile's engine
-     arguments (ue-args-<profile>). Empty: the link's memory and pool -->
+     size in turn until the browser reserves one), the pthread pool ("pool=32") and a frame cap ("fps=30", a ceiling on the
+     frame rate), space-separated, and the profile's engine arguments (ue-args-<profile>). Empty: the link's memory and pool, frames at
+     the display's rate -->
 <meta name="ue-profile-ios" content="">
 <meta name="ue-profile-android" content="">
 <meta name="ue-args-ios" content="">
