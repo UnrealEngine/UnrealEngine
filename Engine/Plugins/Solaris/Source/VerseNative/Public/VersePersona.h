@@ -20,6 +20,14 @@ using FCustomFromJson = TFunctionRef<UObject* (const FJsonValue&, const UClass&)
 // the default schema for `Struct`, or nullptr to fall back to default generation.
 using FCustomToJson = TFunctionRef<TSharedPtr<FJsonObject>(const UStruct& Struct)>;
 
+// What happens to a struct field that is missing or fails to parse. Classes, the structs inside them and map keys are not affected
+enum class EFieldFallback : uint8
+{
+	None,
+	// The field gets the default Verse declares for it, or the valid value closest to empty when it has none
+	DefaultValue,
+};
+
 VERSENATIVE_API TOptional<string> ToJson(type);
 VERSENATIVE_API TOptional<string> ToJson(TArray<type> const&);
 VERSENATIVE_API TOptional<string> ToJson(FCustomToJson, type);
@@ -27,8 +35,8 @@ VERSENATIVE_API TOptional<string> ToJson(FCustomToJson, const TArray<type>&);
 
 VERSENATIVE_API TOptional<FVerseValue> FromJson(const string&, type);
 VERSENATIVE_API TOptional<TArray<TOptional<FVerseValue>>> FromJson(const string&, const TArray<type>&);
-VERSENATIVE_API TOptional<FVerseValue> FromJson(FCustomFromJson, const string&, type);
-VERSENATIVE_API TOptional<TArray<TOptional<FVerseValue>>> FromJson(FCustomFromJson, const string&, const TArray<type>&);
+VERSENATIVE_API TOptional<FVerseValue> FromJson(FCustomFromJson, const string&, type, EFieldFallback FieldFallback = EFieldFallback::None);
+VERSENATIVE_API TOptional<TArray<TOptional<FVerseValue>>> FromJson(FCustomFromJson, const string&, const TArray<type>&, EFieldFallback FieldFallback = EFieldFallback::None);
 
 VERSENATIVE_API TOptional<FVerseValue> Cast(FVerseValue const&, verse::type t);
 }

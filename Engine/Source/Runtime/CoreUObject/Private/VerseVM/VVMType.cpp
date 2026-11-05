@@ -496,7 +496,12 @@ VValue VMapType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonVal
 		{
 			return VValue();
 		}
-		VValue KeyVal = Key->FromJSON(Context, *KeyJsonValue, Format, Callback);
+		VValue KeyVal;
+		{
+			// A key that doesn't parse is never given a default, since two broken keys could become the same default and collide
+			TGuardValue<bool> KeyFallbackScope(Persona::FieldFallbackEnabled(), false);
+			KeyVal = Key->FromJSON(Context, *KeyJsonValue, Format, Callback);
+		}
 		if (!KeyVal)
 		{
 			return VValue();

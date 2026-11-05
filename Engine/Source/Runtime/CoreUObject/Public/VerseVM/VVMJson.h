@@ -53,6 +53,11 @@ inline const FName AIDescriptionAttributeName(TEXT("ai_description_attribute"));
 inline const FName AIDescriptionFieldName(TEXT("Description"));
 
 COREUOBJECT_API void InjectAIDescription(const UStruct* DeclaredIn, FProperty* Property, FJsonObject& FieldObject);
+
+// While enabled on this thread, Persona struct fields that are missing or fail to parse are given a default instead of failing
+COREUOBJECT_API bool& FieldFallbackEnabled();
+
+COREUOBJECT_API void LogFieldFallback(const FString& FieldName);
 } // namespace Persona
 
 enum class EValueJSONFormat

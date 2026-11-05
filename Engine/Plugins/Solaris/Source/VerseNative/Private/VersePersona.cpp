@@ -9,6 +9,8 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 
+#include "HAL/IConsoleManager.h"
+
 #include "Misc/ScopeExit.h"
 
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -20,6 +22,7 @@
 #include "uLang/Common/Misc/MathUtils.h"
 
 #include "UObject/Field.h"
+#include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 #include "UObject/VerseStringProperty.h"
 
@@ -41,6 +44,14 @@
 
 #include <cmath>
 #include <limits>
+
+static bool GVersePersonaFieldFallback = true;
+static FAutoConsoleVariableRef CVarVersePersonaFieldFallback(
+	TEXT("Verse.Persona.FieldFallback"),
+	GVersePersonaFieldFallback,
+	TEXT("When false, Persona FromJson ignores EFieldFallback::DefaultValue and fails on fields that are missing or do not parse\n"),
+	ECVF_Default
+);
 
 namespace verse {
 namespace {
@@ -554,6 +565,122 @@ TOptional<string> Persona::ToJson(const TArray<type>& Types)
 namespace {
 static bool FromJson(FCustomFromJson, const FJsonValue&, FProperty*, void*);
 
+// Turns a zeroed value into the valid value closest to empty, or fails if there is none. A valid value is left as is
+static bool MakeValueValid(FCustomFromJson CustomFromJson, FProperty* Property, void* Value)
+{
+	// Clamps the value into the float range
+	if (FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(Property))
+	{
+		const FVerseDoubleConstraints Constraints = GetDoubleConstraints(DoubleProperty);
+		const double DoubleValue = DoubleProperty->GetPropertyValue(Value);
+		if (uLang::CMath::FloatRanking(DoubleValue) < uLang::CMath::FloatRanking(Constraints.ClampMin))
+		{
+			DoubleProperty->SetPropertyValue(Value, Constraints.ClampMin);
+		}
+		else if (uLang::CMath::FloatRanking(Constraints.ClampMax) < uLang::CMath::FloatRanking(DoubleValue))
+		{
+			DoubleProperty->SetPropertyValue(Value, Constraints.ClampMax);
+		}
+	}
+	// Clamps the value into the int range
+	else if (FInt64Property* Int64Property = CastField<FInt64Property>(Property))
+	{
+		const FVerseIntConstraints Constraints = GetIntConstraints(Int64Property);
+		const int64 IntValue = Int64Property->GetPropertyValue(Value);
+		if (Constraints.ClampMin && *Constraints.ClampMin > IntValue)
+		{
+			Int64Property->SetPropertyValue(Value, *Constraints.ClampMin);
+		}
+		else if (Constraints.ClampMax && *Constraints.ClampMax < IntValue)
+		{
+			Int64Property->SetPropertyValue(Value, *Constraints.ClampMax);
+		}
+	}
+	// Fails for an enum with no enumerators, which has no valid value
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+	{
+		// Only the _MAX entry that UEnum::SetEnums adds
+		if (EnumProperty->GetEnum()->NumEnums() <= 1)
+		{
+			return false;
+		}
+	}
+	// Replaces a null object with the one the callback makes for an empty string, as if the response had sent ""
+	else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+	{
+		if (!ObjectProperty->GetObjectPropertyValue(Value))
+		{
+			UObject* Object = CustomFromJson(FJsonValueString(FString()), *ObjectProperty->PropertyClass);
+			if (!Object || !Object->IsA(ObjectProperty->PropertyClass))
+			{
+				return false;
+			}
+			ObjectProperty->SetObjectPropertyValue(Value, Object);
+		}
+	}
+	// For a nested struct or tuple, recurses into each of its fields
+	else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		for (TFieldIterator<FProperty> FieldIterator{StructProperty->Struct}; FieldIterator; ++FieldIterator)
+		{
+			if (!MakeValueValid(CustomFromJson, *FieldIterator, FieldIterator->ContainerPtrToValuePtr<void>(Value)))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+static void InvokeDefaultFactoryFunctions(const UStruct& Struct, void* Value)
+{
+	// A struct's default factory only sets its own fields, so the structs inside it run theirs first
+	for (TFieldIterator<FStructProperty> StructPropertyIterator{&Struct}; StructPropertyIterator; ++StructPropertyIterator)
+	{
+		InvokeDefaultFactoryFunctions(*StructPropertyIterator->Struct, StructPropertyIterator->ContainerPtrToValuePtr<void>(Value));
+	}
+	if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(&Struct))
+	{
+		VerseStruct->InvokeDefaultFactoryFunction(static_cast<uint8*>(Value));
+	}
+}
+
+// Gives a field the default Verse declares for it, or the valid value closest to empty when it has none, and logs it
+static bool SetFallbackValue(
+	FCustomFromJson CustomFromJson,
+	const UStruct& Struct,
+	FProperty* Property,
+	const FString& PropertyName,
+	void* Value,
+	TUniquePtr<FStructOnScope>& DefaultStruct)
+{
+	if (!DefaultStruct)
+	{
+		DefaultStruct = MakeUnique<FStructOnScope>(&Struct);
+		auto InvokeDefaults = [&Struct, &DefaultStruct] { InvokeDefaultFactoryFunctions(Struct, DefaultStruct->GetStructMemory()); };
+		// The factories run Verse code, which needs an AutoRTFM transaction, so one is opened if there is none yet
+		if (AutoRTFM::IsClosed())
+		{
+			InvokeDefaults();
+		}
+		else
+		{
+			UE_AUTORTFM_TRANSACT
+			{
+				InvokeDefaults();
+			};
+		}
+	}
+	Property->CopyCompleteValue(Value, Property->ContainerPtrToValuePtr<void>(DefaultStruct->GetStructMemory()));
+	if (!MakeValueValid(CustomFromJson, Property, Value))
+	{
+		return false;
+	}
+
+	Verse::Persona::LogFieldFallback(PropertyName);
+	return true;
+}
+
 static bool FromJson(FCustomFromJson CustomFromJson, const FJsonObject& JsonObject, const UStruct& Struct, void* Value)
 {
 	bool bTuple = false;
@@ -568,6 +695,11 @@ static bool FromJson(FCustomFromJson CustomFromJson, const FJsonObject& JsonObje
 			return false;
 		}
 	}
+	const bool bStructFallback = !Struct.IsA<UClass>() && Verse::Persona::FieldFallbackEnabled();
+	TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), bStructFallback);
+	// A tuple's elements are never given a default one by one, the field holding the tuple is given one instead
+	const bool bFieldFallback = bStructFallback && !bTuple;
+	TUniquePtr<FStructOnScope> DefaultStruct;
 	uint32 TupleField = 0;
 	for (TFieldIterator<FProperty> I{&Struct}; I; ++I)
 	{
@@ -577,18 +709,24 @@ static bool FromJson(FCustomFromJson CustomFromJson, const FJsonObject& JsonObje
 		{
 			return false;
 		}
+		void* FieldValue = FieldProperty->ContainerPtrToValuePtr<void>(Value);
 		if (TSharedPtr<FJsonValue> JsonValue = JsonObject.TryGetField(PropertyName))
 		{
-			void* FieldValue = FieldProperty->ContainerPtrToValuePtr<void>(Value);
 			// Ignore the CDO value if a value is provided in `JsonValues`.
 			FieldProperty->DestroyValue(FieldValue);
 			FieldProperty->InitializeValue(FieldValue);
-			if (!FromJson(CustomFromJson, *JsonValue, FieldProperty, FieldValue))
+			if (FromJson(CustomFromJson, *JsonValue, FieldProperty, FieldValue))
 			{
-				return false;
+				continue;
 			}
 		}
-		else if (!Struct.IsA<UClass>() || FieldProperty->HasAnyPropertyFlags(CPF_RequiredParm))
+		// A missing class field with a default keeps the CDO value
+		else if (Struct.IsA<UClass>() && !FieldProperty->HasAnyPropertyFlags(CPF_RequiredParm))
+		{
+			continue;
+		}
+		// The field did not parse or is missing, so it is given its default or the whole object fails
+		if (!bFieldFallback || !SetFallbackValue(CustomFromJson, Struct, FieldProperty, PropertyName, FieldValue, DefaultStruct))
 		{
 			return false;
 		}
@@ -792,7 +930,8 @@ static bool FromJson(FCustomFromJson CustomFromJson, const FJsonValue& JsonValue
 		if (!FromJson(CustomFromJson, JsonValue, OptionalProperty->GetValueProperty(), OptionalValue))
 		{
 			OptionalProperty->MarkUnset(Value);
-			return true;
+			// When defaults are being given, a bad value gives the field holding the option its default, instead of leaving it unset
+			return !Verse::Persona::FieldFallbackEnabled();
 		}
 		return true;
 	}
@@ -893,9 +1032,13 @@ static bool FromJson(FCustomFromJson CustomFromJson, const FJsonValue& JsonValue
 				return false;
 			}
 			int32 Index = MapHelper.AddDefaultValue_Invalid_NeedsRehash();
-			if (!FromJson(CustomFromJson, *KeyValue, KeyProperty, MapHelper.GetKeyPtr(Index)))
 			{
-				return false;
+				// A key that doesn't parse is never given a default, since two broken keys could become the same default and collide
+				TGuardValue<bool> KeyFallbackScope(Verse::Persona::FieldFallbackEnabled(), false);
+				if (!FromJson(CustomFromJson, *KeyValue, KeyProperty, MapHelper.GetKeyPtr(Index)))
+				{
+					return false;
+				}
 			}
 			if (!FromJson(CustomFromJson, *ValueValue, ValueProperty, MapHelper.GetValuePtr(Index)))
 			{
@@ -909,7 +1052,7 @@ static bool FromJson(FCustomFromJson CustomFromJson, const FJsonValue& JsonValue
 }
 }
 
-TOptional<FVerseValue> Persona::FromJson(FCustomFromJson CustomFromJson, const string& Arg, type Type)
+TOptional<FVerseValue> Persona::FromJson(FCustomFromJson CustomFromJson, const string& Arg, type Type, EFieldFallback FieldFallback)
 {
 	TSharedPtr<FJsonValue> JsonValue;
 	auto JsonReader = TJsonReaderFactory<char8>::CreateFromView(VerseStringToFUtf8StringView(Arg));
@@ -917,6 +1060,8 @@ TOptional<FVerseValue> Persona::FromJson(FCustomFromJson CustomFromJson, const s
 	{
 		return {};
 	}
+	// Each call uses its own mode, not the one of an outer call still running on this thread
+	TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), FieldFallback == EFieldFallback::DefaultValue && GVersePersonaFieldFallback);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 	Verse::VValue Value;
@@ -949,7 +1094,7 @@ TOptional<FVerseValue> Persona::FromJson(const string& Arg, type Type)
 	return Persona::FromJson(MessageFromJson, Arg, Type);
 }
 
-TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson CustomFromJson, const string& Arg, const TArray<type>& Types)
+TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson CustomFromJson, const string& Arg, const TArray<type>& Types, EFieldFallback FieldFallback)
 {
 	TSharedPtr<FJsonValue> JsonValue;
 	auto JsonReader = TJsonReaderFactory<char8>::CreateFromView(VerseStringToFUtf8StringView(Arg));
@@ -964,6 +1109,8 @@ TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson Cust
 	}
 	TArray<TOptional<FVerseValue>> Result;
 	Result.SetNum(Types.Num());
+	// Each call uses its own mode, not the one of an outer call still running on this thread
+	TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), FieldFallback == EFieldFallback::DefaultValue && GVersePersonaFieldFallback);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 #endif

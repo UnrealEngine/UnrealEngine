@@ -42,6 +42,7 @@
 #include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMPersistence.h"
+#include "VerseVM/VVMPersona.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMTypeInitOrValidate.h"
@@ -1883,6 +1884,31 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 	VFields Fields;
 	Fields.Reserve(ClassArchetype.NumEntries);
 
+	const bool bFieldFallback = Format == EValueJSONFormat::Persona && IsStruct() && Persona::FieldFallbackEnabled();
+	TGuardValue<bool> FieldFallbackScope(Persona::FieldFallbackEnabled(), bFieldFallback);
+
+	// Handles a field that is missing or did not parse
+	auto SetFallbackField = [Context, Callback, &Fields](VArchetype::VEntry& Entry, const FString& PropName) {
+		// A field with a default is left unwritten, so the constructor gives it its default when the object is built
+		if (!Entry.HasDefaultValueExpression())
+		{
+			// A field without a default is written with the valid value closest to empty
+			VType* FieldType = Entry.Type.Get().Follow().DynamicCast<VType>();
+			if (!FieldType)
+			{
+				return false;
+			}
+			VValue FieldValue = Persona::EmptyValue(Context, *FieldType, Callback);
+			if (!FieldValue)
+			{
+				return false;
+			}
+			Fields.Emplace(Entry.Name, TWriteBarrier<VValue>{Context, FieldValue}, TWriteBarrier<VValue>{}, Entry.IsVar());
+		}
+		Persona::LogFieldFallback(PropName);
+		return true;
+	};
+
 	bool bFail = false;
 	VArchetype* NextArchetype = Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>();
 	WalkArchetypeChain(Context, *Archetype.Get(), *this, NextArchetype, {}, [&](VClass&, VArchetype& ChainArchetype) {
@@ -1897,7 +1923,7 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 			const TSharedPtr<FJsonValue>* FieldJsonValue = JsonValues->Find(FJsonObject::FStringType(PropName));
 			if (!FieldJsonValue)
 			{
-				if (Format == EValueJSONFormat::Persona && IsStruct())
+				if (Format == EValueJSONFormat::Persona && IsStruct() && !(bFieldFallback && SetFallbackField(Entry, PropName)))
 				{
 					// does the VerseVM need this to fail? Or is that BPVM specific?
 					bFail = true;
@@ -1919,7 +1945,7 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 			VValue FieldValue = FieldType->FromJSON(Context, **FieldJsonValue, Format, Callback);
 			if (!FieldValue)
 			{
-				bFail = true;
+				bFail = !(bFieldFallback && SetFallbackField(Entry, PropName));
 				continue;
 			}
 			Fields.Emplace(Entry.Name, TWriteBarrier<VValue>{Context, FieldValue}, TWriteBarrier<VValue>{}, Entry.IsVar());

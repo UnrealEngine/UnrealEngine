@@ -10,6 +10,7 @@
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMFloatPrinting.h"
 #include "VerseVM/VVMInt.h"
+#include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMObject.h"
 #include "VerseVM/VVMObjectPrinting.h"
 #include "VerseVM/VVMPlaceholder.h"
@@ -272,6 +273,17 @@ void Persona::InjectAIDescription(const UStruct* DeclaredIn, FProperty* Property
 			FieldObject.SetStringField(Persona::DescriptionString, PropertyMetadata->AIDescription);
 		}
 	}
+}
+
+bool& Persona::FieldFallbackEnabled()
+{
+	static thread_local bool bFieldFallbackEnabled = false;
+	return bFieldFallbackEnabled;
+}
+
+void Persona::LogFieldFallback(const FString& FieldName)
+{
+	UE_LOGF(LogVerseVM, Verbose, "Persona FromJson: %ls was missing or did not parse and was set to its default", *FieldName);
 }
 
 } // namespace Verse
