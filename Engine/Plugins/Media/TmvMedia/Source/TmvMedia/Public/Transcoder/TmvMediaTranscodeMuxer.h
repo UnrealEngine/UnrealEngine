@@ -55,6 +55,12 @@ public:
 	 */
 	UE_API static TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> FindMuxerFactoryByName(FName InFactoryName);
 
+	/**
+	 * Name of the muxer factory a job uses when it doesn't select one: the TMV container's, whatever the registration
+	 * order. If it isn't registered, the first registered factory, or none.
+	 */
+	UE_API static FName GetDefaultMuxerFactoryName();
+
 protected:
 	/** Stream information */
 	struct FStreamInfo
