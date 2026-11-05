@@ -3079,6 +3079,36 @@ void FToolsetLibrarySpec::Define()
 			TestTrue(TEXT("Error names both bounds and the value"), Error.Contains(TEXT("takes an integer from 0 to 10, got -1")));
 		});
 
+		It(TEXT("refuses a TArray element past the array's ClampMax"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			Object->BoundedIntArray = { 1, 2 };
+			bool bSet = true;
+			const FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedIntArray": [3, 42]})json"), bSet);
+			TestFalse(TEXT("Set reports failure"), bSet);
+			TestFalse(TEXT("Out-of-range element not written"), Object->BoundedIntArray.Contains(42));
+			TestTrue(TEXT("Error names the bounds and the value"), Error.Contains(TEXT("takes an integer from 0 to 10, got 42")));
+		});
+
+		It(TEXT("refuses a TSet element longer than the set's MaxLength"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			const FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedStringSet": ["short", "much too long"]})json"), bSet);
+			TestFalse(TEXT("Set reports failure"), bSet);
+			TestFalse(TEXT("Over-long element not written"), Object->BoundedStringSet.Contains(TEXT("much too long")));
+			TestTrue(TEXT("Error names the length limit"), Error.Contains(TEXT("takes at most 8 characters")));
+		});
+
+		It(TEXT("writes TArray and TSet elements inside their bounds"), [this]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			TestTrue(TEXT("Array set"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"BoundedIntArray": [0, 10]})json")));
+			TestTrue(TEXT("Array written"), Object->BoundedIntArray == TArray<int32>{ 0, 10 });
+			TestTrue(TEXT("Set set"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"BoundedStringSet": ["short"]})json")));
+			TestTrue(TEXT("Set written"), Object->BoundedStringSet.Contains(TEXT("short")));
+		});
+
 		It(TEXT("takes the bounds themselves"), [this]()
 		{
 			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
