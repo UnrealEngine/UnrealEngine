@@ -28,8 +28,8 @@ SKIPPED_EXIT_CODE = 77
 
 
 def _default_exe():
-    # Private/Tests -> Private -> UnrealInsightsMCP -> Programs -> Source -> NotForLicensees
-    binaries = HERE.parents[4] / "Binaries" / PLATFORM
+    # Tests -> UnrealInsightsMCP -> Programs -> Source -> Engine
+    binaries = HERE.parents[3] / "Binaries" / PLATFORM
     return str(binaries / ("UnrealInsightsMCP.exe" if IS_WINDOWS else "UnrealInsightsMCP"))
 
 
