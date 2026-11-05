@@ -188,10 +188,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	///    
 	/// 2) If the index is at the start of a segment with no define scope, then just return that instance.
 	/// 
-	/// 3) If the index is at the start of a segment with define scopes, then return that segment 
-	///    and all following segments until a segment with no define scope is reached.  The segment with
-	///    no define scope is included in the set.  Before returning the collection, sort it based on
-	///    the numeric value of the define scope in descending order.
+	/// 3) If the index is at the start of a segment with define scopes, then return that segment
+	///    and all following segments until a segment that is always enabled with the outer is reached
+	///    (no define scope, or only the outer's defines).  That segment is included in the set.  The
+	///    collection keeps declaration order, since the first enabled segment is the destination, and
+	///    segments that an earlier one always shadows are left out.
 	/// </summary>
 	internal class UhtDefineScopeNexts<T> where T : UhtType
 	{
@@ -230,6 +231,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// We need this outer scope when generating the series of next elements
 			_outerScope = _instances[0].Outer!.DefineScope;
+			if (_outerScope == UhtDefineScope.Invalid)
+			{
+				_outerScope = UhtDefineScope.None;
+			}
 
 			// If need be, resize the scratch buffers
 			if (_instances.Count > _segmentLookup.Length)
@@ -269,10 +274,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// NOTES:
 		/// 
 		/// 1) The resulting collection is invalidated if GetDestinations is called again.
-		/// 2) The collection is ordered by the define scopes in descending order.
+		/// 2) The collection is in declaration order: the first element whose define scope is enabled is the destination.
 		/// </summary>
 		/// <param name="fromIndex">The index from which we are transitioning.  Use -1 for transitions to the first instance(s)</param>
-		/// <returns>Sorted span of the possible destinations.</returns>
+		/// <returns>Span of the possible destinations, in priority order.</returns>
 		public ReadOnlyMemory<UhtDefineScopeNext<T>> GetNexts(int fromIndex)
 		{
 
@@ -319,52 +324,54 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 
-			// Populate the output segments with all the segments including
-			// the current one until we find a "none".
+			// Populate the output with the current segment and the following ones, in declaration order,
+			// until we reach one that is compiled whenever the outer is.  The destination is the first
+			// segment whose scope is enabled, so the generated #if/#elif blocks must keep this order: a
+			// segment declared later must never win over an enabled earlier one, even if its scope has
+			// more defines (i.e. WITH_TESTS followed by WITH_EDITORONLY_DATA && WITH_TESTS).
 			int outCount = 0;
 			foreach (Segment segment in _segments[currentSegment.._segmentCount])
 			{
-				_destinations[outCount++] = new(segment.DefineScope, _instances[segment.StartIndex], segment.StartIndex);
-				if (segment.DefineScope == UhtDefineScope.None)
+				if (!IsShadowed(segment.DefineScope, outCount))
+				{
+					_destinations[outCount++] = new(segment.DefineScope, _instances[segment.StartIndex], segment.StartIndex);
+				}
+				if (IsAlwaysEnabled(segment.DefineScope))
 				{
 					break;
 				}
 			}
 
-			// Sort the segments by definition scope descending.  This allows
-			// for the easy creation of the #if blocks
-			MemoryExtensions.Sort(_destinations.AsSpan()[..outCount], (x, y) =>
-			{
-				int result = (int)y.DefineScope - (int)x.DefineScope;
-				if (result == 0)
-				{
-					result = x.InstanceIndex - y.InstanceIndex;
-				}
-				return result;
-			});
-
-			// Remove all duplicates
-			{
-				int count = 1;
-				UhtDefineScope previous = _destinations[0].DefineScope;
-				for (int spanIndex = 1; spanIndex < outCount; spanIndex++)
-				{
-					if (_destinations[spanIndex].DefineScope != previous)
-					{
-						_destinations[count++] = _destinations[spanIndex];
-						previous = _destinations[spanIndex].DefineScope;
-					}
-				}
-				outCount = count;
-			}
-
-			// If we don't an element that is a none or matched the parent's
-			// scope, then we need to add a null scope.
-			if (_destinations[outCount - 1].DefineScope != UhtDefineScope.None && _destinations[outCount - 1].DefineScope != _outerScope)
+			// If the last element can be compiled out, then we need to add a null scope.
+			if (!IsAlwaysEnabled(_destinations[outCount - 1].DefineScope))
 			{
 				_destinations[outCount++] = new(UhtDefineScope.None, null, -1);
 			}
 			return _destinations.AsMemory()[..outCount];
+		}
+
+		/// <summary>
+		/// True if the scope is enabled whenever the outer is: either it has no define or all its defines are the outer's.
+		/// </summary>
+		private bool IsAlwaysEnabled(UhtDefineScope defineScope)
+		{
+			return defineScope == UhtDefineScope.None || (defineScope & ~_outerScope) == UhtDefineScope.None;
+		}
+
+		/// <summary>
+		/// True if one of the first destinationCount destinations is always enabled when the given scope is,
+		/// i.e. its defines are a subset of the scope's.  Such a scope can never be the destination.
+		/// </summary>
+		private bool IsShadowed(UhtDefineScope defineScope, int destinationCount)
+		{
+			foreach (UhtDefineScopeNext<T> destination in _destinations.AsSpan()[..destinationCount])
+			{
+				if ((destination.DefineScope & defineScope) == destination.DefineScope)
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 	}
 
