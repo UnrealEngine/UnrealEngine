@@ -30,6 +30,13 @@ static FAutoConsoleVariableRef CVarRecordPropertyPollStats(
 	TEXT(" Adds overhead to per-type poll timings (Poll and PollWaste, including CSV stats) while enabled, so do not compare those timings with captures where it is disabled."));
 #endif
 
+static bool bCVARStatsEnabled = true;
+static FAutoConsoleVariableRef CStatsEnabled(
+	TEXT("net.Iris.Stats.Enabled"),
+	bCVARStatsEnabled,
+	TEXT("If disabled, type stats are not collected, even while a CSV capture or a net trace runs. Useful to measure replication without the cost of the stats."
+	));
+
 // Per type stats
 CSV_DEFINE_CATEGORY(IrisPreUpdateMS, WITH_SERVER_CODE);
 CSV_DEFINE_CATEGORY(IrisPreUpdateCount, WITH_SERVER_CODE);
@@ -218,6 +225,12 @@ FNetStatsContext* FNetTypeStats::CreateChildNetStatsContext()
 
 FNetStatsContext* FNetTypeStats::AcquireChildNetStatsContext()
 {
+	// Like GetNetStatsContext(): without a context, the stats timers and counters of the task do no work.
+	if (!IsEnabled())
+	{
+		return nullptr;
+	}
+
 	UE::TScopeLock Lock(ChildStatsContextCS);
 	
 	for (FNetStatsContext* StatsContext : ChildStatsContext)
@@ -242,6 +255,11 @@ FNetStatsContext* FNetTypeStats::AcquireChildNetStatsContext()
 
 void FNetTypeStats::ReleaseChildNetStatsContext(FNetStatsContext* StatsContext)
 {
+	if (StatsContext == nullptr && !IsEnabled())
+	{
+		return;
+	}
+
 	if(ensureMsgf(StatsContext, TEXT("ReleaseChildNetStatsContext was passed a null StatsContext. Possibility of net stats data being lost.")))
 	{
 		UE::TScopeLock Lock(ChildStatsContextCS);
@@ -320,6 +338,7 @@ void FNetTypeStats::ReportStats(uint32 GameInstanceId, uint64 EngineFrameNumber)
 	bIsEnabled |= bTraceEnabled;
 	bIsRecordingPropertyPollStats = bTraceEnabled && bCVarRecordPropertyPollStats;
 #endif
+	bIsEnabled = bIsEnabled && bCVARStatsEnabled;
 
 	if (bIsEnabled)
 	{

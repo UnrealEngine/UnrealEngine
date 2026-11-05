@@ -1042,7 +1042,7 @@ void UReplicationSystem::ReleaseStatsForSerializationContext(UE::Net::Private::F
 	const bool bIsParallel = IsInParallelPhase();
 	check(GetReplicationSystemInternal());
 	UE::Net::Private::FNetTypeStats& NetTypeStats = GetReplicationSystemInternal()->GetNetTypeStats();
-	if (bIsParallel && ensure(NetStatsContext))
+	if (bIsParallel)
 	{
 		NetTypeStats.ReleaseChildNetStatsContext(NetStatsContext);
 	}
