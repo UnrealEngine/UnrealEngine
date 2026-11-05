@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraScriptMergeManager.h"
 #include "ScopedTransaction.h"
@@ -27,8 +28,14 @@ namespace NiagaraRendererAssetOperationsLocal
 	}
 }
 
-bool HasBaseRenderer(const FVersionedNiagaraEmitter& Emitter, const UNiagaraRendererProperties* Renderer)
+bool HasBaseRenderer(const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraRendererProperties* Renderer)
 {
+	if (EmitterHandle.GetEmitterMode() != ENiagaraEmitterMode::Standard)
+	{
+		return false;
+	}
+
+	const FVersionedNiagaraEmitter Emitter = EmitterHandle.GetInstance();
 	const FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
 	if (EmitterData == nullptr || Renderer == nullptr)
 	{
@@ -39,38 +46,42 @@ bool HasBaseRenderer(const FVersionedNiagaraEmitter& Emitter, const UNiagaraRend
 	return Parent.Emitter != nullptr && FNiagaraScriptMergeManager::Get()->HasBaseRenderer(Parent, Renderer->GetMergeId());
 }
 
-bool CanMoveRenderer(const FVersionedNiagaraEmitter& Emitter, const UNiagaraRendererProperties* Renderer, int32 NewIndex)
+bool CanMoveRenderer(const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraRendererProperties* Renderer, int32 NewIndex)
 {
+	if (EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+	{
+		UNiagaraStatelessEmitter* Emitter = EmitterHandle.GetStatelessEmitter();
+		return Emitter != nullptr && NiagaraRendererAssetOperationsLocal::IsValidRendererMove(Emitter->GetRenderers(), Renderer, NewIndex);
+	}
+
+	const FVersionedNiagaraEmitter Emitter = EmitterHandle.GetInstance();
 	const FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
 	return EmitterData != nullptr && NiagaraRendererAssetOperationsLocal::IsValidRendererMove(EmitterData->GetRenderers(), Renderer, NewIndex);
 }
 
-bool CanMoveRenderer(const UNiagaraStatelessEmitter* Emitter, const UNiagaraRendererProperties* Renderer, int32 NewIndex)
+bool MoveRenderer(const FNiagaraEmitterHandle& EmitterHandle, UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bShouldTransact)
 {
-	return Emitter != nullptr && NiagaraRendererAssetOperationsLocal::IsValidRendererMove(Emitter->GetRenderers(), Renderer, NewIndex);
-}
+	if (EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+	{
+		UNiagaraStatelessEmitter* Emitter = EmitterHandle.GetStatelessEmitter();
+		if (!CanMoveRenderer(EmitterHandle, Renderer, NewIndex))
+		{
+			return false;
+		}
 
-bool MoveRenderer(const FVersionedNiagaraEmitter& Emitter, UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bShouldTransact)
-{
-	if (!CanMoveRenderer(Emitter, Renderer, NewIndex))
+		const FScopedTransaction Transaction(LOCTEXT("MoveRenderer", "Move renderer"), bShouldTransact);
+		Emitter->MoveRenderer(Renderer, NewIndex, FGuid());
+		return true;
+	}
+
+	const FVersionedNiagaraEmitter Emitter = EmitterHandle.GetInstance();
+	if (!CanMoveRenderer(EmitterHandle, Renderer, NewIndex))
 	{
 		return false;
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("MoveRenderer", "Move renderer"), bShouldTransact);
 	Emitter.Emitter->MoveRenderer(Renderer, NewIndex, Emitter.Version);
-	return true;
-}
-
-bool MoveRenderer(UNiagaraStatelessEmitter* Emitter, UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bShouldTransact)
-{
-	if (!CanMoveRenderer(Emitter, Renderer, NewIndex))
-	{
-		return false;
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("MoveRenderer", "Move renderer"), bShouldTransact);
-	Emitter->MoveRenderer(Renderer, NewIndex, FGuid());
 	return true;
 }
 

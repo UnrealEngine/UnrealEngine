@@ -356,7 +356,10 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 				if (StackRenderer == nullptr)
 				{
 					StackRenderer = NewObject<UNiagaraStackRendererItem>(this);
-					StackRenderer->Initialize(CreateDefaultChildRequiredData(), FNiagaraStackRenderersOwnerStandard::CreateShared(GetEmitterViewModel().ToSharedRef()), *MatchingRendererProperties);
+					TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel =
+						GetSystemViewModel()->GetEmitterHandleViewModelForEmitter(GetEmitterViewModel()->GetEmitter());
+					StackRenderer->Initialize(CreateDefaultChildRequiredData(),
+						FNiagaraStackRenderersOwnerStandard::CreateShared(EmitterHandleViewModel.ToSharedRef()), *MatchingRendererProperties);
 				}
 			
 				NewChildren.Add(StackRenderer);	

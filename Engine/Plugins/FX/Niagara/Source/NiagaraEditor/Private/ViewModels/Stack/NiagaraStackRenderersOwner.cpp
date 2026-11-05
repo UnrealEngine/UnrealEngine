@@ -23,19 +23,141 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraRenderersOwner"
 
-TSharedRef<INiagaraStackRenderersOwner> FNiagaraStackRenderersOwnerStandard::CreateShared(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel)
+TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraStackRenderersOwner::PinEmitterHandleViewModel() const
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = EmitterHandleViewModelWeak.Pin();
+	if (HandleViewModel.IsValid() && HandleViewModel->IsValid())
+	{
+		const FNiagaraEmitterHandle* Handle = HandleViewModel->GetEmitterHandle();
+		if (Handle != nullptr && (Handle->GetEmitterMode() == ENiagaraEmitterMode::Stateless
+			? Handle->GetStatelessEmitter() != nullptr : Handle->GetInstance().GetEmitterData() != nullptr))
+		{
+			return HandleViewModel;
+		}
+	}
+	return nullptr;
+}
+
+bool FNiagaraStackRenderersOwner::IsValid() const
+{
+	return PinEmitterHandleViewModel().IsValid();
+}
+
+UObject* FNiagaraStackRenderersOwner::GetOwnerObject() const
+{
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
+	{
+		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
+		return Handle.GetEmitterMode() == ENiagaraEmitterMode::Stateless
+			? static_cast<UObject*>(Handle.GetStatelessEmitter()) : Handle.GetInstance().Emitter;
+	}
+	return nullptr;
+}
+
+void FNiagaraStackRenderersOwner::GetRenderers(TArray<UNiagaraRendererProperties*>& OutRenderers) const
+{
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
+	{
+		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
+		OutRenderers.Append(Handle.GetEmitterMode() == ENiagaraEmitterMode::Stateless
+			? Handle.GetStatelessEmitter()->GetRenderers() : Handle.GetInstance().GetEmitterData()->GetRenderers());
+	}
+}
+
+void FNiagaraStackRenderersOwner::RemoveRenderer(UNiagaraRendererProperties* Renderer)
+{
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
+	{
+		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
+		if (Handle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+		{
+			Handle.GetStatelessEmitter()->RemoveRenderer(Renderer, FGuid());
+		}
+		else
+		{
+			const FVersionedNiagaraEmitter Emitter = Handle.GetInstance();
+			Emitter.Emitter->RemoveRenderer(Renderer, Emitter.Version);
+		}
+	}
+}
+
+bool FNiagaraStackRenderersOwner::CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly) const
+{
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
+	{
+		// Processing-only stacks permit inherited reorder for merge processing.
+		return UE::Niagara::AssetOperations::CanMoveRenderer(*HandleViewModel->GetEmitterHandle(), Renderer, NewIndex)
+			&& (bIsForDataProcessingOnly || !UE::Niagara::AssetOperations::HasBaseRenderer(*HandleViewModel->GetEmitterHandle(), Renderer));
+	}
+	return false;
+}
+
+void FNiagaraStackRenderersOwner::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly)
+{
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
+	{
+		if (CanMoveRenderer(Renderer, NewIndex, bIsForDataProcessingOnly))
+		{
+			// Stack commands own the transaction, including drag-copy positioning.
+			UE::Niagara::AssetOperations::MoveRenderer(*HandleViewModel->GetEmitterHandle(), Renderer, NewIndex, false);
+		}
+	}
+}
+
+bool FNiagaraStackRenderersOwner::HasBaseRenderer(UNiagaraRendererProperties* Renderer) const
+{
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
+	{
+		return UE::Niagara::AssetOperations::HasBaseRenderer(*HandleViewModel->GetEmitterHandle(), Renderer);
+	}
+	return false;
+}
+
+bool FNiagaraStackRenderersOwner::IsRendererDifferentFromBase(UNiagaraRendererProperties* Renderer) const
+{
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
+	{
+		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
+		if (Handle.GetEmitterMode() == ENiagaraEmitterMode::Standard && Renderer != nullptr)
+		{
+			const FVersionedNiagaraEmitter Emitter = Handle.GetInstance();
+			const FVersionedNiagaraEmitter BaseEmitter = Emitter.GetEmitterData()->GetParent();
+			return BaseEmitter.Emitter != nullptr &&
+				FNiagaraScriptMergeManager::Get()->IsRendererDifferentFromBase(Emitter, BaseEmitter, Renderer->GetMergeId());
+		}
+	}
+	return false;
+}
+
+void FNiagaraStackRenderersOwner::ResetRendererToBase(UNiagaraRendererProperties* Renderer) const
+{
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
+	{
+		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
+		if (Handle.GetEmitterMode() == ENiagaraEmitterMode::Standard && Renderer != nullptr)
+		{
+			const FVersionedNiagaraEmitter Emitter = Handle.GetInstance();
+			const FVersionedNiagaraEmitter BaseEmitter = Emitter.GetEmitterData()->GetParent();
+			FNiagaraScriptMergeManager::Get()->ResetRendererToBase(Emitter, BaseEmitter, Renderer->GetMergeId());
+		}
+	}
+}
+
+TSharedRef<INiagaraStackRenderersOwner> FNiagaraStackRenderersOwnerStandard::CreateShared(
+	TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel)
 {
 	TSharedRef<FNiagaraStackRenderersOwnerStandard> SharedInstance = MakeShared<FNiagaraStackRenderersOwnerStandard>();
-	SharedInstance->Initialize(EmitterViewModel);
+	SharedInstance->Initialize(EmitterHandleViewModel);
 	return SharedInstance;
 }
 
-void FNiagaraStackRenderersOwnerStandard::Initialize(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel)
+void FNiagaraStackRenderersOwnerStandard::Initialize(TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackRenderersOwnerStandard::Initialize, NiagaraChannel);
 
-	EmitterWeak = EmitterViewModel->GetEmitter().ToWeakPtr();
-	if (UNiagaraEmitter* Emitter = EmitterWeak.Emitter.Get())
+	EmitterHandleViewModelWeak = EmitterHandleViewModel;
+	DelegateEmitterWeak = EmitterHandleViewModel->GetEmitterHandle()->GetInstance().Emitter;
+	if (UNiagaraEmitter* Emitter = DelegateEmitterWeak.Get())
 	{
 		Emitter->OnRenderersChanged().AddSP(this->AsShared(), &FNiagaraStackRenderersOwnerStandard::EmitterRenderersChanged);
 	}
@@ -45,37 +167,25 @@ FNiagaraStackRenderersOwnerStandard::~FNiagaraStackRenderersOwnerStandard()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackRenderersOwnerStandard::~FNiagaraStackRenderersOwnerStandard, NiagaraChannel);
 
-	if (EmitterWeak.IsValid())
+	if (DelegateEmitterWeak.IsValid())
 	{
-		EmitterWeak.Emitter->OnRenderersChanged().RemoveAll(this);
-	}
-}
-
-bool FNiagaraStackRenderersOwnerStandard::IsValid() const
-{
-	return EmitterWeak.IsValid();
-}
-
-UObject* FNiagaraStackRenderersOwnerStandard::GetOwnerObject() const
-{
-	return EmitterWeak.IsValid() ? EmitterWeak.Emitter.Get() : nullptr;
-}
-
-void FNiagaraStackRenderersOwnerStandard::GetRenderers(TArray<UNiagaraRendererProperties*>& OutRenderers) const
-{
-	if (EmitterWeak.IsValid())
-	{
-		OutRenderers.Append(EmitterWeak.GetEmitterData()->GetRenderers());
+		DelegateEmitterWeak->OnRenderersChanged().RemoveAll(this);
 	}
 }
 
 void FNiagaraStackRenderersOwnerStandard::AddRenderer(UNiagaraRendererProperties* RendererToAdd)
 {
-	if (EmitterWeak.IsValid())
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
 	{
-		EmitterWeak.Emitter->AddRenderer(RendererToAdd, EmitterWeak.Version);
+		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
+		if (Handle.GetEmitterMode() != ENiagaraEmitterMode::Standard)
+		{
+			return;
+		}
+		const FVersionedNiagaraEmitter Emitter = Handle.GetInstance();
+		Emitter.Emitter->AddRenderer(RendererToAdd, Emitter.Version);
 
-		FVersionedNiagaraEmitterData* EmitterData = EmitterWeak.GetEmitterData();
+		FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
 		bool bVarsAdded = false;
 		TArray<FNiagaraVariable> MissingAttributes = UNiagaraStackRendererItem::GetMissingVariables(RendererToAdd, EmitterData);
 		for (int32 i = 0; i < MissingAttributes.Num(); i++)
@@ -86,7 +196,7 @@ void FNiagaraStackRenderersOwnerStandard::AddRenderer(UNiagaraRendererProperties
 			}
 		}
 
-		FNiagaraSystemUpdateContext SystemUpdate(EmitterWeak.ResolveWeakPtr(), true);
+		FNiagaraSystemUpdateContext SystemUpdate(Emitter, true);
 
 		if (bVarsAdded)
 		{
@@ -96,58 +206,6 @@ void FNiagaraStackRenderersOwnerStandard::AddRenderer(UNiagaraRendererProperties
 			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Info"));
 			FSlateNotificationManager::Get().AddNotification(Info);
 		}
-	}
-}
-
-void FNiagaraStackRenderersOwnerStandard::RemoveRenderer(UNiagaraRendererProperties* Renderer)
-{
-	if (EmitterWeak.IsValid())
-	{
-		EmitterWeak.Emitter->RemoveRenderer(Renderer, EmitterWeak.Version);
-	}
-}
-
-bool FNiagaraStackRenderersOwnerStandard::CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly) const
-{
-	const FVersionedNiagaraEmitter Emitter = EmitterWeak.ResolveWeakPtr();
-	// HasBaseEmitter treats processing-only stacks as non-inherited to avoid merge processing, even when the asset has a parent.
-	return UE::Niagara::AssetOperations::CanMoveRenderer(Emitter, Renderer, NewIndex)
-		&& (bIsForDataProcessingOnly || !UE::Niagara::AssetOperations::HasBaseRenderer(Emitter, Renderer));
-}
-
-void FNiagaraStackRenderersOwnerStandard::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly)
-{
-	if (CanMoveRenderer(Renderer, NewIndex, bIsForDataProcessingOnly))
-	{
-		// Stack commands own the transaction, including drag-copy's add and positioning steps.
-		UE::Niagara::AssetOperations::MoveRenderer(EmitterWeak.ResolveWeakPtr(), Renderer, NewIndex, false);
-	}
-}
-
-bool FNiagaraStackRenderersOwnerStandard::HasBaseRenderer(UNiagaraRendererProperties* Renderer) const
-{
-	return UE::Niagara::AssetOperations::HasBaseRenderer(EmitterWeak.ResolveWeakPtr(), Renderer);
-}
-
-bool FNiagaraStackRenderersOwnerStandard::IsRendererDifferentFromBase(UNiagaraRendererProperties* Renderer) const
-{
-	bool bRendererIsDifferentFromBase = false;
-	if (EmitterWeak.IsValid() && Renderer != nullptr)
-	{
-		TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-		FVersionedNiagaraEmitter BaseEmitter = EmitterWeak.GetEmitterData()->GetParent();
-		bRendererIsDifferentFromBase = BaseEmitter.Emitter != nullptr && MergeManager->IsRendererDifferentFromBase(EmitterWeak.ResolveWeakPtr(), BaseEmitter, Renderer->GetMergeId());
-	}
-	return bRendererIsDifferentFromBase;
-}
-
-void FNiagaraStackRenderersOwnerStandard::ResetRendererToBase(UNiagaraRendererProperties* Renderer) const
-{
-	if (EmitterWeak.IsValid() && Renderer != nullptr)
-	{
-		TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-		FVersionedNiagaraEmitter BaseEmitter = EmitterWeak.GetEmitterData()->GetParent();
-		MergeManager->ResetRendererToBase(EmitterWeak.ResolveWeakPtr(), BaseEmitter, Renderer->GetMergeId());
 	}
 }
 
@@ -162,10 +220,11 @@ void FNiagaraStackRenderersOwnerStateless::Initialize(TSharedRef<FNiagaraEmitter
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackRenderersOwnerStateless::Initialize, NiagaraChannel);
 
-	StatelessEmitterWeak = EmitterHandleViewModel->GetEmitterHandle()->GetStatelessEmitter();
-	if (StatelessEmitterWeak.IsValid())
+	EmitterHandleViewModelWeak = EmitterHandleViewModel;
+	DelegateEmitterWeak = EmitterHandleViewModel->GetEmitterHandle()->GetStatelessEmitter();
+	if (DelegateEmitterWeak.IsValid())
 	{
-		StatelessEmitterWeak->OnRenderersChanged().AddSP(this->AsShared(), &FNiagaraStackRenderersOwnerStateless::EmitterRenderersChanged);
+		DelegateEmitterWeak->OnRenderersChanged().AddSP(this->AsShared(), &FNiagaraStackRenderersOwnerStateless::EmitterRenderersChanged);
 	}
 }
 
@@ -173,27 +232,9 @@ FNiagaraStackRenderersOwnerStateless::~FNiagaraStackRenderersOwnerStateless()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackRenderersOwnerStateless::~FNiagaraStackRenderersOwnerStateless, NiagaraChannel);
 
-	if (StatelessEmitterWeak.IsValid())
+	if (DelegateEmitterWeak.IsValid())
 	{
-		StatelessEmitterWeak->OnRenderersChanged().RemoveAll(this);
-	}
-}
-
-bool FNiagaraStackRenderersOwnerStateless::IsValid() const
-{
-	return StatelessEmitterWeak.IsValid();
-}
-
-UObject* FNiagaraStackRenderersOwnerStateless::GetOwnerObject() const
-{
-	return StatelessEmitterWeak.Get();
-}
-
-void FNiagaraStackRenderersOwnerStateless::GetRenderers(TArray<UNiagaraRendererProperties*>& OutRenderers) const
-{
-	if (StatelessEmitterWeak.IsValid())
-	{
-		OutRenderers.Append(StatelessEmitterWeak->GetRenderers());
+		DelegateEmitterWeak->OnRenderersChanged().RemoveAll(this);
 	}
 }
 
@@ -205,28 +246,14 @@ bool FNiagaraStackRenderersOwnerStateless::SupportsRendererClass(const UClass* R
 
 void FNiagaraStackRenderersOwnerStateless::AddRenderer(UNiagaraRendererProperties* RendererToAdd)
 {
-	if (StatelessEmitterWeak.IsValid())
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
 	{
-		StatelessEmitterWeak->AddRenderer(RendererToAdd, FGuid());
+		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
+		if (Handle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+		{
+			Handle.GetStatelessEmitter()->AddRenderer(RendererToAdd, FGuid());
+		}
 	}
-}
-
-void FNiagaraStackRenderersOwnerStateless::RemoveRenderer(UNiagaraRendererProperties* Renderer)
-{
-	if (StatelessEmitterWeak.IsValid())
-	{
-		StatelessEmitterWeak->RemoveRenderer(Renderer, FGuid());
-	}
-}
-
-bool FNiagaraStackRenderersOwnerStateless::CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly) const
-{
-	return UE::Niagara::AssetOperations::CanMoveRenderer(StatelessEmitterWeak.Get(), Renderer, NewIndex);
-}
-
-void FNiagaraStackRenderersOwnerStateless::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly)
-{
-	UE::Niagara::AssetOperations::MoveRenderer(StatelessEmitterWeak.Get(), Renderer, NewIndex, false);
 }
 
 const FSlateBrush* FNiagaraStackRenderersOwnerStateless::GetIconBrush() const

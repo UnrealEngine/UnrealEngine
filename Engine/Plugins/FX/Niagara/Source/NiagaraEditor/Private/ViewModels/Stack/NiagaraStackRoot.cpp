@@ -112,7 +112,7 @@ void UNiagaraStackRoot::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*
 			}
 			else
 			{
-				RefreshEmitterFullChildren(CurrentChildren, NewChildren);
+				RefreshEmitterFullChildren(CurrentChildren, NewChildren, EmitterHandleViewModel);
 			}
 		}
 	}
@@ -156,7 +156,7 @@ void UNiagaraStackRoot::RefreshSystemChildren(const TArray<UNiagaraStackEntry*>&
 	NewChildren.Add(GetOrCreateSystemCommentCollection(CurrentChildren));
 }
 
-void UNiagaraStackRoot::RefreshEmitterFullChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren)
+void UNiagaraStackRoot::RefreshEmitterFullChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRoot::RefreshEmitterFullChildren, NiagaraChannel);
 
@@ -243,7 +243,8 @@ void UNiagaraStackRoot::RefreshEmitterFullChildren(const TArray<UNiagaraStackEnt
 		}
 	}
 
-	NewChildren.Add(GetOrCreateEmitterRendererGroup(CurrentChildren, FNiagaraStackRenderersOwnerStandard::CreateShared(GetEmitterViewModel().ToSharedRef())));
+	NewChildren.Add(GetOrCreateEmitterRendererGroup(CurrentChildren,
+		FNiagaraStackRenderersOwnerStandard::CreateShared(EmitterHandleViewModel.ToSharedRef())));
 }
 
 void UNiagaraStackRoot::RefreshEmitterSummaryChildren(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren)
