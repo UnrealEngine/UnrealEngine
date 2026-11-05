@@ -386,7 +386,10 @@ public:
 
 	/**
 	 * Holds one input action at a value for a budget, then releases it; starts on the next tick and returns at once
-	 * (WaitForDrive waits). Move input is relative to the control rotation, not a world axis.
+	 * (WaitForDrive waits). Move input is relative to the control rotation, not a world axis. An action the player
+	 * already holds through a running drive is taken over at this value and budget with no release between; that drive
+	 * completes once it holds nothing else, its result saying where the action went. When its value was already queued
+	 * for the next tick, that tick still carries it and the new value covers one tick less than the budget (a note says so).
 	 * @param Action A role (move, look, jump) or an action's own name.
 	 * @param Value The value in the action's space; a component the action does not have must be 0.
 	 * @param Seconds World seconds to hold for, at most 120, or 0 to budget on frames alone. One of Seconds and Frames must be positive.
@@ -399,7 +402,9 @@ public:
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
-	 * Presses a Boolean input action, such as jump: for one frame, or held down for a budget.
+	 * Presses a Boolean input action, such as jump: for one frame, or held down for a budget. A press held for a budget
+	 * takes over an action the player already holds through a running drive, with its own budget and no release between;
+	 * a one-frame press of a held action is refused.
 	 * @param Action A role or an action name; the action must be Boolean.
 	 * @param Seconds World seconds to hold it down; with Frames also 0, one frame.
 	 * @param Frames Ticks to hold it down.
@@ -418,7 +423,10 @@ public:
 	 * axis is a device delta the engine scales by sensitivity, field of view and smoothing, so measure the turn a value
 	 * gives rather than compute it, or use a gamepad stick key for a steadier look (its dead zone still applies). A
 	 * button is held down. It lands from the next tick whatever the UI input mode or window focus, and is refused while
-	 * the game has not yet read the key's last release.
+	 * the game has not yet read the key's last release. A key the player already holds through a running drive is taken
+	 * over at this value and budget with no release between (a button is not pressed again); when the old value was
+	 * already queued, the first tick still carries it and the new value covers one tick less (a note says so). A
+	 * one-frame tap of a held key is refused.
 	 * @param Key The key as the engine names it: W, SpaceBar, LeftShift, LeftMouseButton, MouseX, MouseY, Gamepad_RightX, Gamepad_FaceButton_Bottom.
 	 * @param Value An axis key's value, any finite number a float holds; a button is pressed when it is not 0.
 	 * @param Seconds World seconds to hold for, at most 120, or 0 to budget on frames alone.
@@ -434,11 +442,14 @@ public:
 	 * Drives several actions or keys starting on the same tick, e.g. move and look together, and returns at once;
 	 * WaitForDrive waits for the last input frame. Axis values are held for the budget; a Boolean action or a button
 	 * key with X != 0 is pressed for one frame at the start (HoldKey or PressInput hold one down). A budget of F frames
-	 * covers exactly F ticks; seconds are world (dilated) seconds; whichever comes first ends it, and input is also
-	 * released by ReleaseInputs, when play ends and when the world changes. Move input is relative to the control
-	 * rotation, so pick the direction from where the camera looks, and check the path with MeasureClearRun first: a
-	 * pawn that runs off a floor falls. A drive fails when something else stops or changes the input it holds, and
-	 * holding an action something else injects is refused. A key queues a tick ahead, so when mixing keys and actions
+	 * covers exactly F ticks (but for a taken-over input, below); seconds are world (dilated) seconds; whichever comes
+	 * first ends it, and input is also released by ReleaseInputs, when play ends and when the world changes. Move input
+	 * is relative to the control rotation, so pick the direction from where the camera looks, and check the path with
+	 * MeasureClearRun first: a pawn that runs off a floor falls. A drive fails when something else stops or changes the input it holds, and
+	 * holding an action something else injects is refused. An axis action or axis key the player already holds through
+	 * a running drive is taken over at its new value and budget with no release between; when the old value was already
+	 * queued, the first tick still carries it and the new value covers one tick less (a note says so). The one-frame
+	 * press of a Boolean or button on a held one is refused. A key queues a tick ahead, so when mixing keys and actions
 	 * budget in frames to end them on the same tick. Pass exactly one of Inputs and PlayerInputs.
 	 * @param Inputs The actions or keys and their values, e.g. [{action: move, value: {x:0, y:1, z:0}}, {key: MouseX, value: {x:2, y:0, z:0}}]; each at most once.
 	 * @param Seconds World seconds the axis values last.
@@ -456,7 +467,9 @@ public:
 	 * FALLBACK for a pawn with no input PlayCheck can send -- no Enhanced Input actions, legacy mappings or bound
 	 * keys in ListInputActions (a DefaultPawn or a spectator binds the engine's own legacy mappings, which HoldKey
 	 * drives): writes movement input, the control rotation and Jump straight onto the pawn, so none of the
-	 * project's bindings, triggers or abilities run.
+	 * project's bindings, triggers or abilities run. A move or turn on a pawn a running DriveDirect still moves takes
+	 * over with its own values and budget, without a gap; when the old ones were already applied for the next tick, that
+	 * tick still carries them (a note says so). A jump while the last one is still pressed is refused.
 	 * @param MoveRight Movement input to the right of the control rotation, -1..1.
 	 * @param MoveForward Movement input along the control rotation, -1..1.
 	 * @param YawPerSecond Degrees of control yaw added per world second.

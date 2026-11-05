@@ -1304,6 +1304,7 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 	Mp4StatusDuringRun.Reset();
 	bMp4EncodeAttempted = false;
 	Mp4ErrorDuringRun.Reset();
+	Mp4NoteDuringRun.Reset();
 	ResolvedPlaybackFpsRequested = 0;
 	ResolvedPlaybackFpsUsed = 0;
 	State = EPlayCheckBurstState::Capturing;
@@ -1897,6 +1898,7 @@ bool FPlayCheckBurstManager::ParseManifestForPostprocess(
 	Root->TryGetStringField(TEXT("mp4_status"), OutFilmedMp4.Mp4Status);
 	Root->TryGetStringField(TEXT("mp4_codec_used"), OutFilmedMp4.Mp4CodecUsed);
 	Root->TryGetStringField(TEXT("mp4_error"), OutFilmedMp4.Mp4Error);
+	Root->TryGetStringField(TEXT("mp4_note"), OutFilmedMp4.Mp4Note);
 	Root->TryGetNumberField(TEXT("playback_fps_used"), OutFilmedMp4.PlaybackFpsUsed);
 
 	// Timing mode (manifest v2+). Absent in older manifests => dilation. fixed_fps governs the
@@ -2374,6 +2376,7 @@ uint64 FPlayCheckBurstManager::Postprocess(const FString& CaptureDir, const FPla
 	Mp4StatusDuringRun.Reset();
 	bMp4EncodeAttempted = false;
 	Mp4ErrorDuringRun.Reset();
+	Mp4NoteDuringRun.Reset();
 	ResolvedPlaybackFpsRequested = 0;
 	ResolvedPlaybackFpsUsed = 0;
 	bStampPassDone = false;
@@ -2465,7 +2468,8 @@ bool FPlayCheckBurstManager::RequestEnd(const uint64 RunToken)
 	check(RunToken != 0);  // 0 is the null/idle sentinel; callers must pass a live token
 	if (RunToken != ActiveRunToken)
 	{
-		UE_LOGF(LogPlayCheck, Warning,
+		// A stop that races its run's own end lands here, so this is not a fault.
+		UE_LOGF(LogPlayCheck, Log,
 			"FPlayCheckBurstManager: RequestEnd called with stale token %llu (active=%llu)",
 			RunToken, ActiveRunToken);
 		return false;
@@ -2862,6 +2866,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 			const FPlayCheckFilmedClient& FilmedClient = PipelineClient();
 			Mp4StatusDuringRun = FilmedClient.RealtimeMp4Status;
 			Mp4ErrorDuringRun = FilmedClient.RealtimeMp4Error;
+			Mp4NoteDuringRun = FilmedClient.RealtimeMp4Note;
 			if (FilmedClients.Num() > 1 && Mp4StatusDuringRun != TEXT("ok") && Mp4StatusDuringRun != TEXT("skipped:no_frames"))
 			{
 				// The NVENC wording only for an encoder that refused to open; skipped:no_encoder alone means the
@@ -3024,6 +3029,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 			{
 				Mp4StatusDuringRun = ReloadedFilmedMp4.Mp4Status;
 				Mp4ErrorDuringRun = ReloadedFilmedMp4.Mp4Error;
+				Mp4NoteDuringRun = ReloadedFilmedMp4.Mp4Note;
 			}
 			Mp4CodecLabelOverride = ReloadedFilmedMp4.Mp4CodecUsed.IsEmpty() || ReloadedFilmedMp4.Mp4CodecUsed == TEXT("none")
 				? FString(TEXT("nvenc_h264")) : ReloadedFilmedMp4.Mp4CodecUsed;
@@ -6258,6 +6264,15 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 	{
 		JsonObj->SetField(TEXT("mp4_error"), MakeShared<FJsonValueNull>());
 	}
+	// What an "ok" mp4 is missing -- Realtime frames skipped while the filmed region was another size; null when it is whole.
+	if (Mp4StatusDuringRun == TEXT("ok") && !Mp4NoteDuringRun.IsEmpty())
+	{
+		JsonObj->SetStringField(TEXT("mp4_note"), Mp4NoteDuringRun);
+	}
+	else
+	{
+		JsonObj->SetField(TEXT("mp4_note"), MakeShared<FJsonValueNull>());
+	}
 
 	// Codec used.
 	const FString CodecStr = ResolveMp4CodecLabel();
@@ -6734,6 +6749,7 @@ void FPlayCheckBurstManager::ResetPipelineState()
 	Mp4StatusDuringRun.Reset();
 	bMp4EncodeAttempted = false;
 	Mp4ErrorDuringRun.Reset();
+	Mp4NoteDuringRun.Reset();
 	ResolvedPlaybackFpsRequested = 0;
 	ResolvedPlaybackFpsUsed = 0;
 }
@@ -7930,6 +7946,7 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 	// An mp4 that did not come out whole holds no footage to place a shot end on.
 	FilmedClient.RealtimeLastMp4EngineFrame = FilmedClient.RealtimeMp4Status == TEXT("ok") ? Recorder.GetLastMp4EngineFrame() : -1;
 	FilmedClient.RealtimeMp4Error = Recorder.GetMp4Error();
+	FilmedClient.RealtimeMp4Note = Recorder.GetMp4Note();
 	FilmedClient.RealtimeMp4Path = Recorder.GetMp4Path();
 	FilmedClient.RealtimeFirstFrameWallClock = Recorder.GetFirstEncodedFrameWallClock();
 	FilmedClient.bRealtimeEncoderFailedToOpen = Recorder.DidEncoderFailToOpen();
@@ -8511,6 +8528,7 @@ void FPlayCheckBurstManager::ResetActiveRunState()
 	Mp4StatusDuringRun.Reset();
 	bMp4EncodeAttempted = false;
 	Mp4ErrorDuringRun.Reset();
+	Mp4NoteDuringRun.Reset();
 	ResolvedPlaybackFpsRequested = 0;
 	ResolvedPlaybackFpsUsed = 0;
 

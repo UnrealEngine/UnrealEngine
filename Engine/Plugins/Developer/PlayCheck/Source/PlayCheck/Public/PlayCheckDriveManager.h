@@ -156,7 +156,9 @@ struct FPlayCheckDebugBinding
 // the earliest world tick it can affect is the next one, N+1. It therefore begins with a continuous
 // injection Enhanced Input re-applies by itself, plus a one-shot injection that the player controller
 // processes on N+1 when the continuous one would only arrive on N+2 (see below). A budget of F
-// frames covers ticks N+1..N+F exactly, and the drive finishes once its last input frame has ticked.
+// frames covers ticks N+1..N+F exactly, and the drive finishes once its last input frame has ticked;
+// the one exception is a drive that takes over a held input whose old drive had already queued N+1,
+// which carries the old value on N+1 and its own on N+2..N+F (see the hand-over below).
 // The manager advances on the module's core ticker, after the world tick. When the continuous
 // injection is re-applied is the engine's choice
 // (EnhancedInput.ApplyForcedInputAtConsumeTime): at consume time, the tick it drives, so input stops on
@@ -180,6 +182,15 @@ struct FPlayCheckDebugBinding
 // input still held once a drive has spanned more than MaxDriveFrames engine frames AND more than
 // MaxDriveRealSeconds real seconds is released, and the drive fails rather than finishing as if its
 // budget had been spent.
+//
+// A drive on an input the same player already holds through a running drive takes that input over: the
+// old drive gives it up without releasing it, and completes once it holds nothing more, its result
+// noting where the input went, and the new one holds it at its own value for its own budget, so the game
+// sees one continuous hold, and so does the input record. A button is not pressed again, and input the
+// old drive already queued for the next tick still carries that tick, the new value landing on the one
+// after and covering one tick less than the budget, which a start note of the new drive says. A
+// one-frame input cannot take over a held one, and an input whose release is already queued cannot be
+// taken over.
 class FPlayCheckDriveManager
 {
 public:
@@ -263,9 +274,11 @@ public:
 		const FVector2D& Turn, bool bJump, double Seconds, int32 Frames, FPreparedDrive& OutDrive, FString& OutError);
 
 	// Start every prepared drive on this tick, or none of them: every input each one holds is checked against
-	// the inputs running drives hold and against the rest of the batch before any input is applied, so a
-	// refusal leaves every player as it was. Returns the drive ids in the order given, or an empty array with
-	// the reason, naming the refused player, in OutError.
+	// the inputs running drives hold and against the rest of the batch before any input is applied or handed
+	// over, so a refusal leaves every player as it was. An input a running drive holds is taken over from it
+	// (see the class comment); a running drive left holding nothing completes here, its result noting where its
+	// input went. Returns the drive ids in the order given, or an empty array with the reason, naming the
+	// refused player, in OutError.
 	UE_API TArray<int32> BeginBatch(TArray<FPreparedDrive>&& Drives, FString& OutError);
 
 	// Call OnFinished when DriveId ends -- at once when it already has. False when no running or
@@ -393,9 +406,21 @@ private:
 	// Records the player World belongs to on a drive being prepared, for its errors and its result.
 	static void RecordPlayer(FDrive& Drive, UWorld& World, APlayerController& Controller);
 
-	// The refusal for a channel whose input a running drive already holds, or whose release from a drive that just ended the
-	// game has not read yet; empty when it is free.
-	FString DescribeHeldInput(const FDrive& Drive, const FChannel& Channel) const;
+	// The refusal for a channel whose input a running drive already holds and cannot hand over to it, or whose release from a
+	// drive that just ended the game has not read yet; empty when the input is free, or when OutHolderId (0 otherwise) names the
+	// running drive that hands it over.
+	FString DescribeHeldInput(const FDrive& Drive, const FChannel& Channel, int32& OutHolderId) const;
+
+	// Moves the input Channel, Predecessor's running channel, holds to Successor, a channel of a drive about to begin, which owns it
+	// from here: the old channel finishes, sending and queueing no release, after recording the ticks its input carried or still
+	// carries, and its HeldInputs entry is freed for Begin. True when input the old drive already queued carries the next tick.
+	bool HandOverInput(const FDrive& Predecessor, FChannel& Channel, FChannel& Successor);
+
+	// Passes the record of the input Handed gave up: each recorded input it shares with the new drive's channel goes on as one open
+	// span, now that drive's, so the record reads one continuous hold that changes only if the value does; Handed's others close from
+	// FirstFrameWithout on. With no new channel's inputs (its drive failed to begin, releasing the input), all of them close.
+	void HandOverRecord(const FDrive& Predecessor, const FChannel& Handed, int32 SuccessorDriveId, TConstArrayView<int32> SuccessorInputIndices,
+		int64 FirstFrameWithout);
 
 	// Whether a release of the input HeldKey names is waiting to be sent or to be read by the game.
 	bool IsReleasePending(const FString& HeldKey) const;
@@ -414,6 +439,10 @@ private:
 
 	// Records the tick Frame every channel still applying input carried.
 	void RecordTicks(const FDrive& Drive, int64 Frame);
+
+	// Records the tick Frame one channel carried, unless it is a tick the drive it took its input over from had queued. bQueued: the
+	// tick is still to run, so the game has no reading of it yet.
+	void RecordChannelTick(const FDrive& Drive, FChannel& Channel, int64 Frame, bool bQueued);
 
 	// Closes the recorded inputs of the drive's finished channels, or of every channel, from FirstFrameWithout on; each
 	// channel's inputs are closed once.

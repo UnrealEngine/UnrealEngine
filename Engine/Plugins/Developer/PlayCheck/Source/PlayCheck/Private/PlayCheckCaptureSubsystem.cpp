@@ -120,7 +120,8 @@ bool UPlayCheckCaptureSubsystem::StopCapture()
 	const uint64 RunToken = Manager.GetActiveRunToken();
 	if (RunToken == 0)
 	{
-		UE_LOGF(LogPlayCheck, Warning, "StopCapture: no capture is in flight");
+		// Expected when a stop races the capture's own end; the false return says so.
+		UE_LOGF(LogPlayCheck, Log, "StopCapture: no capture is in flight");
 		return false;
 	}
 	const bool bAccepted = Manager.RequestEnd(RunToken);

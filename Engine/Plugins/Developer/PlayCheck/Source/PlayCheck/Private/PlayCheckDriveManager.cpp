@@ -361,7 +361,9 @@ namespace PlayCheckDrive
 // BeginInput() makes tick N+1 carry the input, Sustain() carries one more tick, Stop() carries the
 // final tick, FinishInput() runs once that tick has happened, and Abort() releases whatever is still
 // held. A channel re-asserted as each tick consumes input has queued nothing ahead, so its Stop()
-// carries no further tick and it finishes on the tick it stops.
+// carries no further tick and it finishes on the tick it stops. HandOverTo() gives a running channel's
+// input to a new drive's channel on the same input without releasing it, and that channel's
+// BeginInput() then neither presses again what is held nor applies again what is already queued.
 // ============================================================================
 
 struct FPlayCheckDriveManager::FChannel
@@ -424,6 +426,18 @@ struct FPlayCheckDriveManager::FChannel
 	// waits to be read. Taken once.
 	virtual int32 TakeUnreadReleaseTicks() { return 0; }
 
+	// Whether Successor, a new drive's channel on the input this running channel holds (the same HeldKey, so the same kind of
+	// channel), can take it over as it stands; false, with the reason, when it cannot.
+	virtual bool CanHandOverTo(const FChannel& Successor, FString& OutReason) const
+	{
+		OutReason = TEXT("this kind of input cannot be handed over");
+		return false;
+	}
+
+	// Gives the input this channel holds to Successor, which releases it from then on: this channel sends nothing and queues no
+	// release, so the game sees one continuous hold. Successor's BeginInput then applies its own value over it.
+	virtual void HandOverTo(FChannel& Successor) {}
+
 	// What the drive's result should say about this input although the drive did not fail.
 	virtual void GetNotes(TArray<FString>& OutNotes) const { OutNotes.Append(Notes); }
 
@@ -441,7 +455,7 @@ struct FPlayCheckDriveManager::FChannel
 	int32 Frames = 0;
 	EState State = EState::Pending;
 
-	// The key this channel holds in HeldInputs; a second drive on the same key is refused.
+	// The key this channel holds in HeldInputs; a second drive on the same key takes the input over, or is refused.
 	FString HeldKey;
 
 	// True when the input is applied as the tick consumes it rather than queued for the next tick.
@@ -452,6 +466,11 @@ struct FPlayCheckDriveManager::FChannel
 
 	// The channel's recorded inputs have been closed.
 	bool bRecordClosed = false;
+
+	// Taken over from a running drive whose input was already queued for the next tick: BeginInput applies nothing for that tick,
+	// which is neither recorded nor checked as this channel's (the old drive recorded it as it handed over), and the channel's own
+	// value lands on the tick after. Cleared once that tick has been carried.
+	bool bNextTickTakenOver = false;
 
 	TArray<FString> Notes;
 };
@@ -571,8 +590,10 @@ namespace PlayCheckDrive
 			check(LiveAction);
 			InjectedValue = FInputActionValue(LiveAction->ValueType, Value);
 			// Re-asserted at consume time, the continuous injection already drives N+1; a one-shot beside
-			// it would be applied twice there, doubling an action that accumulates.
-			if (bSingleFrame || !bReassertedAtConsumeTime)
+			// it would be applied twice there, doubling an action that accumulates. Taken over queued ahead,
+			// Enhanced Input has already queued the old drive's value from the slot for N+1, and a one-shot
+			// would merge with it.
+			if (bSingleFrame || (!bReassertedAtConsumeTime && !bNextTickTakenOver))
 			{
 				LiveSubsystem->InjectInputForAction(LiveAction, InjectedValue, {}, {});
 				bOneShotQueued = true;
@@ -610,6 +631,43 @@ namespace PlayCheckDrive
 			}
 			ReleaseContinuous();
 			return true;
+		}
+
+		// Only a slot still this drive's own, held for the pawn the new drive drives, is handed over: a slot something else has
+		// stopped or restarted since the drive's last tick, or a hold that spans a respawn, fails the drive on its next tick, as it
+		// would with no successor.
+		virtual bool CanHandOverTo(const FChannel& Successor, FString& OutReason) const override
+		{
+			if (Pawn.IsStale() || static_cast<const FInjectedActionInput&>(Successor).Pawn.Get() != Pawn.Get())
+			{
+				OutReason = FString::Printf(TEXT("it holds the action for %s, which the player no longer possesses"),
+					Pawn.IsValid() ? *Pawn->GetName() : TEXT("the pawn it started on"));
+				return false;
+			}
+			const UEnhancedInputLocalPlayerSubsystem* const LiveSubsystem = Subsystem.Get();
+			const UInputAction* const LiveAction = Action.Get();
+			const ::FInjectedInput* const Slot = bContinuous && LiveSubsystem != nullptr && LiveAction != nullptr
+				? LiveSubsystem->GetActiveContinuousInputInjections().Find(LiveAction)
+				: nullptr;
+			if (Slot == nullptr || !IsOwnSlot(*Slot))
+			{
+				OutReason = TEXT("something other than PlayCheck has stopped or changed its injection since its last tick");
+				return false;
+			}
+			return true;
+		}
+
+		// The successor owns the slot from here, so a release before its BeginInput restarts the slot at its own value still stops
+		// it, and this channel never stops it again.
+		virtual void HandOverTo(FChannel& Successor) override
+		{
+			FInjectedActionInput& Next = static_cast<FInjectedActionInput&>(Successor);
+			Next.bContinuous = bContinuous;
+			Next.OwnershipToken = OwnershipToken;
+			Next.InjectedValue = InjectedValue;
+			Next.bOneShotQueued = bOneShotQueued;
+			bContinuous = false;
+			bOneShotQueued = false;
 		}
 
 		virtual void DescribeRecordedInputs(TArray<FPlayCheckRecordedInputDesc>& OutInputs) const override
@@ -813,11 +871,17 @@ namespace PlayCheckDrive
 			bQueued = true;
 		}
 
+		// Taken over, a button is already down, and a second press would run its press bindings again; an axis sample the old
+		// drive already queued for the next tick would be summed with a second one.
 		virtual bool BeginInput(const bool bSingleFrame, FString& OutError) override
 		{
 			APlayerController* const LiveController = Controller.Get();
 			check(LiveController);
-			Send(*LiveController, Key.IsAxis1D() ? IE_Axis : IE_Pressed, static_cast<float>(Value));
+			const bool bAlreadyApplied = Key.IsAxis1D() ? bNextTickTakenOver : bApplied;
+			if (!bAlreadyApplied)
+			{
+				Send(*LiveController, Key.IsAxis1D() ? IE_Axis : IE_Pressed, static_cast<float>(Value));
+			}
 			bApplied = true;
 			return true;
 		}
@@ -885,6 +949,43 @@ namespace PlayCheckDrive
 			Release(TEXT("during its last tick, which may not have carried it"));
 		}
 
+		// The key state is the controller's own, so another controller's drive on a key of the same name is another input. A hold
+		// that spans a respawn, or a button something else has released since the drive's last tick, fails the drive on its next
+		// tick, as it would with no successor.
+		virtual bool CanHandOverTo(const FChannel& Successor, FString& OutReason) const override
+		{
+			const FKeyInput& Next = static_cast<const FKeyInput&>(Successor);
+			const APlayerController* const LiveController = Controller.Get();
+			if (LiveController == nullptr || Next.Controller.Get() != LiveController)
+			{
+				OutReason = FString::Printf(TEXT("it holds the key on %s, and the new drive sends it to another player controller"), *GetNameSafe(LiveController));
+				return false;
+			}
+			if (Pawn.IsStale() || Next.Pawn.Get() != Pawn.Get())
+			{
+				OutReason = FString::Printf(TEXT("it holds the key for %s, which %s no longer possesses"), Pawn.IsValid() ? *Pawn->GetName() : TEXT("the pawn it started on"),
+					*LiveController->GetName());
+				return false;
+			}
+			check(LiveController->PlayerInput);
+			if (!Key.IsAxis1D() && !IsButtonDownOrPending(*LiveController->PlayerInput, Key))
+			{
+				OutReason = TEXT("something other than PlayCheck has released the button since its last tick");
+				return false;
+			}
+			return true;
+		}
+
+		// The button stays down, or the sample queued, under the successor, which releases it from here on.
+		virtual void HandOverTo(FChannel& Successor) override
+		{
+			FKeyInput& Next = static_cast<FKeyInput&>(Successor);
+			Next.bApplied = bApplied;
+			Next.bQueued = bQueued;
+			bApplied = false;
+			bQueued = false;
+		}
+
 		// Input still queued is read on the next tick whatever comes after it. An axis zero sent now would be summed with
 		// the queued sample and read as the held value, and a stick, which keeps its last value while no sample comes,
 		// would stay deflected; a release sent now would land on the press's own tick, which key state never reads as down.
@@ -949,11 +1050,11 @@ namespace PlayCheckDrive
 		}
 
 		// An axis sample sent for the tick that just ran is checked against the key state that tick left: other input on the
-		// same key adds to it.
+		// same key adds to it. A sample the drive it took the key over from queued carried that drive's value, not this one's.
 		virtual void OnTickCarried() override
 		{
 			const APlayerController* const LiveController = Controller.Get();
-			if (bQueued && Key.IsAxis1D() && LiveController != nullptr)
+			if (bQueued && Key.IsAxis1D() && LiveController != nullptr && !bNextTickTakenOver)
 			{
 				++CheckedSamples;
 				if (!FMath::IsNearlyEqual(LiveController->PlayerInput->GetRawKeyValue(Key), static_cast<float>(Value)))
@@ -1084,12 +1185,45 @@ namespace PlayCheckDrive
 				// The qualified call writes the rotation directly; a project override may restrict who can call it.
 				LiveController->AController::SetControlRotation(FRotator(Pitch, Rotation.Yaw + Turn.X * WorldDelta, 0.0));
 			}
+			bQueued = true;
 			return true;
 		}
 
-		virtual bool BeginInput(const bool bSingleFrame, FString& OutError) override { return Apply(OutError); }
+		// Taken over with the next tick's movement input and turn already applied, it applies its own first for the tick after: a
+		// second application would add to the movement input and turn the view twice on one tick.
+		virtual bool BeginInput(const bool bSingleFrame, FString& OutError) override { return bNextTickTakenOver || Apply(OutError); }
 		virtual bool Sustain(FString& OutError) override { return Apply(OutError); }
 		virtual bool Stop(FString& OutError) override { return Apply(OutError); }
+
+		virtual bool HasQueuedInput() const override { return bQueued; }
+		virtual void OnTickCarried() override { bQueued = false; }
+
+		// Movement input and control rotation carry nothing from one tick to the next: the successor only needs to know whether the
+		// next tick's have already been applied. A pawn its controller no longer possesses fails this drive on its next tick, as
+		// Apply would with no successor, and so does a pawn the new drive moves for another controller.
+		virtual bool CanHandOverTo(const FChannel& Successor, FString& OutReason) const override
+		{
+			const APlayerController* const LiveController = Controller.Get();
+			const APawn* const LivePawn = Pawn.Get();
+			if (LiveController == nullptr || LivePawn == nullptr || !World.IsValid() || LiveController->GetPawn() != LivePawn)
+			{
+				OutReason = FString::Printf(TEXT("%s is no longer possessed by %s"), *GetNameSafe(LivePawn), *GetNameSafe(LiveController));
+				return false;
+			}
+			if (static_cast<const FDirectMotion&>(Successor).Controller.Get() != LiveController)
+			{
+				OutReason = FString::Printf(TEXT("it moves %s for %s, and the new drive moves it for another player controller"), *LivePawn->GetName(),
+					*LiveController->GetName());
+				return false;
+			}
+			return true;
+		}
+
+		virtual void HandOverTo(FChannel& Successor) override
+		{
+			static_cast<FDirectMotion&>(Successor).bQueued = bQueued;
+			bQueued = false;
+		}
 
 		// Move and turn are recorded as two inputs, each only when non-zero; never compared with a game reading.
 		virtual void DescribeRecordedInputs(TArray<FPlayCheckRecordedInputDesc>& OutInputs) const override
@@ -1123,6 +1257,9 @@ namespace PlayCheckDrive
 		FVector2D Move;
 		FVector2D Turn;
 		int32 FirstDeclarationIndex = INDEX_NONE;
+
+		// Applied since the last tick ran, for the next one.
+		bool bQueued = false;
 	};
 
 	// The fallback: ACharacter::Jump, released once the tick that saw it has run.
@@ -1195,6 +1332,9 @@ struct FPlayCheckDriveManager::FDrive
 
 		// Logged as a warning once per id over every drive, then as a plain log line; empty warns with every drive.
 		FString WarnOnceId;
+
+		// False for a note that only informs, such as how a hand-over landed, which is always a plain log line.
+		bool bWarn = true;
 	};
 
 	int32 Id = 0;
@@ -1214,6 +1354,9 @@ struct FPlayCheckDriveManager::FDrive
 	double LastWorldSeconds = 0.0;
 	FString CutShort;
 	FString Failure;
+
+	// Where the inputs it handed over to newer drives went, for its result. Not warnings: the caller asked for the hand-over.
+	TArray<FString> HandOverNotes;
 	bool bEnded = false;
 
 	// Cancelled while RunningDrives was being walked; ended once the walk is done.
@@ -1411,8 +1554,8 @@ bool FPlayCheckDriveManager::PrepareInjection(UWorld& World, APlayerController& 
 			}
 			TUniquePtr<PlayCheckDrive::FKeyInput> Channel = MakeUnique<PlayCheckDrive::FKeyInput>(Controller, Request.Key, Request.Value.X, Request.Seconds,
 				Request.Frames, Request.AskedName, MappedActions.Num(), Readings);
-			// A drive's release would end that hold under its holder. A key PlayCheck holds, or has just released, is refused by
-			// BeginBatch, naming why.
+			// A drive's release would end that hold under its holder. A key PlayCheck holds is taken over or refused by BeginBatch,
+			// and one it has just released is refused there, naming why.
 			if (!Request.Key.IsAxis1D() && !HeldInputs.Contains(Channel->HeldKey) && !IsReleasePending(Channel->HeldKey)
 				&& PlayCheckDrive::IsButtonDownOrPending(*Controller.PlayerInput, Request.Key))
 			{
@@ -1467,8 +1610,8 @@ bool FPlayCheckDriveManager::PrepareInjection(UWorld& World, APlayerController& 
 		const bool bTriggerAxis = MappedIndex != INDEX_NONE && PlayCheckDrive::MapsGamepadTrigger(MappedActions[MappedIndex]);
 		TUniquePtr<PlayCheckDrive::FInjectedActionInput> Channel = MakeUnique<PlayCheckDrive::FInjectedActionInput>(*Subsystem, Controller, *Request.Action,
 			Request.Value, Request.Seconds, Request.Frames, Request.AskedName, MappedIndex != INDEX_NONE ? MappedIndex : MappedActions.Num(), bTriggerAxis);
-		// What something other than PlayCheck injects into the action's slot. A slot PlayCheck holds is refused by BeginBatch,
-		// naming the drive.
+		// What something other than PlayCheck injects into the action's slot. A slot PlayCheck holds is taken over or refused by
+		// BeginBatch, naming the drive.
 		const ::FInjectedInput* const ForeignSlot = HeldInputs.Contains(Channel->HeldKey)
 			? nullptr
 			: Subsystem->GetActiveContinuousInputInjections().Find(Request.Action);
@@ -1562,8 +1705,9 @@ bool FPlayCheckDriveManager::PrepareDirect(UWorld& World, APlayerController& Con
 	return true;
 }
 
-FString FPlayCheckDriveManager::DescribeHeldInput(const FDrive& Drive, const FChannel& Channel) const
+FString FPlayCheckDriveManager::DescribeHeldInput(const FDrive& Drive, const FChannel& Channel, int32& OutHolderId) const
 {
+	OutHolderId = 0;
 	// Driven now, its first input would land on the tick that reads the release of the drive that just held it, or that drive's
 	// queued input, and merge with it.
 	if (const FDeferredRelease* const Pending = DeferredReleases.FindByPredicate(
@@ -1582,8 +1726,36 @@ FString FPlayCheckDriveManager::DescribeHeldInput(const FDrive& Drive, const FCh
 	}
 	const TUniquePtr<FDrive>* const Holder = RunningDrives.FindByPredicate(
 		[HolderId](const TUniquePtr<FDrive>& Running) { return Running->Id == *HolderId; });
-	return FString::Printf(TEXT("player %d already holds %s in drive %d (%s): it is already held -- WaitForDrive %d, or ReleaseInputs first"),
-		Drive.Player.Number, *Channel.Name, *HolderId, Holder != nullptr ? *(*Holder)->Description : TEXT("?"), *HolderId);
+	const UWorld* const World = Drive.World.Get();
+	check(World);
+	// A one-frame input on a held one would merge with it, so the game would see no new press; an input whose last tick is already
+	// queued has its release coming after it.
+	FString Reason;
+	if (Channel.IsLastFrame(1, 0.0, World->GetDeltaSeconds()))
+	{
+		Reason = TEXT("a one-frame input (a press, a tap or a jump) cannot take over a held one");
+	}
+	else if (Holder == nullptr || (*Holder)->bEnded || (*Holder)->bCancelRequested)
+	{
+		Reason = TEXT("that drive is ending");
+	}
+	else
+	{
+		const TUniquePtr<FChannel>* const Held = (*Holder)->Channels.FindByPredicate(
+			[&Channel](const TUniquePtr<FChannel>& Candidate) { return Candidate->HeldKey == Channel.HeldKey; });
+		check(Held);
+		if ((*Held)->State != FChannel::EState::Running)
+		{
+			Reason = TEXT("its last tick is already queued, and the release follows it");
+		}
+		else if ((*Held)->CanHandOverTo(Channel, Reason))
+		{
+			OutHolderId = *HolderId;
+			return FString();
+		}
+	}
+	return FString::Printf(TEXT("player %d already holds %s in drive %d (%s), which cannot hand it over: %s -- WaitForDrive %d, or ReleaseInputs first"),
+		Drive.Player.Number, *Channel.Name, *HolderId, Holder != nullptr ? *(*Holder)->Description : TEXT("?"), *Reason, *HolderId);
 }
 
 bool FPlayCheckDriveManager::IsReleasePending(const FString& HeldKey) const
@@ -1606,6 +1778,49 @@ void FPlayCheckDriveManager::TakeReleases(const FDrive& Drive, FChannel& Channel
 	}
 }
 
+bool FPlayCheckDriveManager::HandOverInput(const FDrive& Predecessor, FChannel& Channel, FChannel& Successor)
+{
+	check(Channel.State == FChannel::EState::Running && Channel.HeldKey == Successor.HeldKey);
+	const int64 Frame = static_cast<int64>(GFrameCounter);
+	// Not advanced on this frame yet, the drive's input carried the tick that has just run, which its advance would have recorded.
+	if (Predecessor.LastFrame < Frame)
+	{
+		RecordChannelTick(Predecessor, Channel, Frame, false);
+		Channel.OnTickCarried();
+		Channel.bNextTickTakenOver = false;
+	}
+	// Input already queued for the next tick lands on it whatever follows, as after a cancel: that tick is the old drive's, and the
+	// new one applies nothing for it.
+	const bool bNextTickTakenOver = Channel.HasQueuedInput();
+	if (bNextTickTakenOver)
+	{
+		RecordChannelTick(Predecessor, Channel, Frame + 1, true);
+	}
+	Channel.HandOverTo(Successor);
+	Channel.State = FChannel::EState::Finished;
+	// Its record passes to the new drive with HandOverRecord once that drive has begun.
+	Channel.bRecordClosed = true;
+	Successor.bNextTickTakenOver = bNextTickTakenOver;
+	HeldInputs.Remove(Successor.HeldKey);
+	return bNextTickTakenOver;
+}
+
+void FPlayCheckDriveManager::HandOverRecord(const FDrive& Predecessor, const FChannel& Handed, const int32 SuccessorDriveId,
+	const TConstArrayView<int32> SuccessorInputIndices, const int64 FirstFrameWithout)
+{
+	for (const int32 InputIndex : Handed.RecordedInputIndices)
+	{
+		if (SuccessorInputIndices.Contains(InputIndex))
+		{
+			InputRecorder.HandOverInput(Predecessor.Player.Number, Predecessor.Id, SuccessorDriveId, InputIndex);
+		}
+		else
+		{
+			InputRecorder.CloseInput(Predecessor.Player.Number, Predecessor.Id, InputIndex, FirstFrameWithout);
+		}
+	}
+}
+
 TArray<int32> FPlayCheckDriveManager::BeginBatch(TArray<FPreparedDrive>&& Drives, FString& OutError)
 {
 	check(!Drives.IsEmpty());
@@ -1617,16 +1832,30 @@ TArray<int32> FPlayCheckDriveManager::BeginBatch(TArray<FPreparedDrive>&& Drives
 		UE_LOGF(LogPlayCheck, Warning, "%ls", *OutError);
 		return TArray<int32>();
 	}
-	// Every refusal is found before any input is applied: an injected press or a direct movement input
-	// lands on the next tick, and cancelling the drive that applied it cannot take it back.
-	TSet<FString> BatchHeld;
-	for (const FPreparedDrive& Prepared : Drives)
+
+	// An input a running drive of the same player holds that a drive of this batch takes over.
+	struct FPlannedHandOver
 	{
-		check(Prepared.Drive.IsValid());
-		const FDrive& Drive = *Prepared.Drive;
+		int32 BatchIndex = INDEX_NONE;
+		FString HeldKey;
+		FString InputName;
+		int32 PredecessorId = 0;
+		bool bPerformed = false;
+		bool bNextTickTakenOver = false;
+	};
+
+	// Every refusal is found before any input is applied or handed over: an injected press or a direct movement input
+	// lands on the next tick, and cancelling the drive that applied it cannot take it back.
+	TArray<FPlannedHandOver> HandOvers;
+	TSet<FString> BatchHeld;
+	for (int32 BatchIndex = 0; BatchIndex < Drives.Num(); ++BatchIndex)
+	{
+		check(Drives[BatchIndex].Drive.IsValid());
+		const FDrive& Drive = *Drives[BatchIndex].Drive;
 		for (const TUniquePtr<FChannel>& Channel : Drive.Channels)
 		{
-			OutError = DescribeHeldInput(Drive, *Channel);
+			int32 HolderId = 0;
+			OutError = DescribeHeldInput(Drive, *Channel, HolderId);
 			if (!OutError.IsEmpty())
 			{
 				UE_LOGF(LogPlayCheck, Log, "a batch of %d drive(s) was refused before any input was applied: %ls", Drives.Num(), *OutError);
@@ -1641,15 +1870,81 @@ TArray<int32> FPlayCheckDriveManager::BeginBatch(TArray<FPreparedDrive>&& Drives
 				return TArray<int32>();
 			}
 			BatchHeld.Add(Channel->HeldKey);
+			if (HolderId != 0)
+			{
+				HandOvers.Add({ .BatchIndex = BatchIndex, .HeldKey = Channel->HeldKey, .InputName = Channel->Name, .PredecessorId = HolderId });
+			}
 		}
 	}
 
+	const auto FindRunningDrive = [this](const int32 DriveId) -> FDrive&
+	{
+		const TUniquePtr<FDrive>* const Running = RunningDrives.FindByPredicate([DriveId](const TUniquePtr<FDrive>& Candidate) { return Candidate->Id == DriveId; });
+		check(Running);
+		return **Running;
+	};
+	const auto FindHeldChannel = [](const FDrive& Drive, const FString& HeldKey) -> FChannel&
+	{
+		const TUniquePtr<FChannel>* const Held = Drive.Channels.FindByPredicate([&HeldKey](const TUniquePtr<FChannel>& Candidate) { return Candidate->HeldKey == HeldKey; });
+		check(Held);
+		return **Held;
+	};
+
+	const int64 Frame = static_cast<int64>(GFrameCounter);
 	TArray<int32> DriveIds;
 	{
 		TGuardValue<bool> Walking(bWalkingDrives, true);
-		for (FPreparedDrive& Prepared : Drives)
+		for (int32 BatchIndex = 0; BatchIndex < Drives.Num(); ++BatchIndex)
 		{
-			const int32 DriveId = Begin(MoveTemp(Prepared.Drive), OutError);
+			// Handed over just before the drive taking it begins, so a drive the batch never begins leaves its input where it was. The
+			// new drive owns the input from here: should it fail to begin, ending it releases the input.
+			FDrive& Successor = *Drives[BatchIndex].Drive;
+			for (FPlannedHandOver& Planned : HandOvers)
+			{
+				if (Planned.BatchIndex != BatchIndex)
+				{
+					continue;
+				}
+				const FDrive& Predecessor = FindRunningDrive(Planned.PredecessorId);
+				Planned.bNextTickTakenOver = HandOverInput(Predecessor, FindHeldChannel(Predecessor, Planned.HeldKey), FindHeldChannel(Successor, Planned.HeldKey));
+				Planned.bPerformed = true;
+				// Information, not a warning: the budget is kept, so the drive's own value covers one tick less than it.
+				if (Planned.bNextTickTakenOver)
+				{
+					Successor.StartNotes.Add({
+						.Text = FString::Printf(TEXT("%s: frame %lld still carried drive %d's value, queued before this drive took the input over, so this ")
+							TEXT("drive's own value lands from frame %lld and covers one tick less than its budget"), *Planned.InputName, Frame + 1,
+							Planned.PredecessorId, Frame + 2),
+						.bWarn = false });
+				}
+			}
+			const int32 DriveId = Begin(MoveTemp(Drives[BatchIndex].Drive), OutError);
+			for (const FPlannedHandOver& Planned : HandOvers)
+			{
+				if (Planned.BatchIndex != BatchIndex)
+				{
+					continue;
+				}
+				FDrive& Predecessor = FindRunningDrive(Planned.PredecessorId);
+				const FChannel& Handed = FindHeldChannel(Predecessor, Planned.HeldKey);
+				const int64 FirstFrameWithout = Frame + (Planned.bNextTickTakenOver ? 2 : 1);
+				if (DriveId == 0)
+				{
+					HandOverRecord(Predecessor, Handed, 0, TConstArrayView<int32>(), FirstFrameWithout);
+					Predecessor.HandOverNotes.Add(FString::Printf(TEXT("%s was handed on frame %lld to a drive that then failed to begin, which released it"),
+						*Planned.InputName, Frame));
+					continue;
+				}
+				HandOverRecord(Predecessor, Handed, DriveId, FindHeldChannel(FindRunningDrive(DriveId), Planned.HeldKey).RecordedInputIndices, FirstFrameWithout);
+				Predecessor.HandOverNotes.Add(FString::Printf(TEXT("%s was handed to drive %d on frame %lld, which holds it on at its own value for its own ")
+					TEXT("budget, with no release between them"), *Planned.InputName, DriveId, Frame));
+				const FString QueuedTick = Planned.bNextTickTakenOver
+					? FString::Printf(TEXT("; drive %d's input already queued carries frame %lld, and drive %d's own lands from frame %lld"),
+						Planned.PredecessorId, Frame + 1, DriveId, Frame + 2)
+					: FString();
+				UE_LOGF(LogPlayCheck, Log, "drive %d on player %d took %ls over from drive %d on frame %lld, with no release between them%ls", DriveId,
+					Predecessor.Player.Number, *Planned.InputName, Planned.PredecessorId, Frame, *QueuedTick);
+			}
 			if (DriveId == 0)
 			{
 				break;
@@ -1657,6 +1952,44 @@ TArray<int32> FPlayCheckDriveManager::BeginBatch(TArray<FPreparedDrive>&& Drives
 			DriveIds.Add(DriveId);
 		}
 	}
+
+	// A drive left holding nothing completes now, as a cancel would end it, so a WaitForDrive on it returns without waiting for a
+	// tick; one with input left runs on.
+	{
+		TGuardValue<bool> Walking(bWalkingDrives, true);
+		for (const FPlannedHandOver& Planned : HandOvers)
+		{
+			// Not handed over, or a drive two of whose inputs this batch took and which completed with the first.
+			const int32 DriveIndex = Planned.bPerformed
+				? RunningDrives.IndexOfByPredicate([&Planned](const TUniquePtr<FDrive>& Running) { return Running->Id == Planned.PredecessorId; })
+				: INDEX_NONE;
+			if (DriveIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			FDrive& Predecessor = *RunningDrives[DriveIndex];
+			const bool bHoldsInput = Predecessor.Channels.ContainsByPredicate(
+				[](const TUniquePtr<FChannel>& Channel) { return Channel->State != FChannel::EState::Finished; });
+			if (bHoldsInput || Predecessor.bCancelRequested)
+			{
+				continue;
+			}
+			// Not advanced on this frame, it carried the tick that has just run, which the hand-over recorded for it. A tick its queued
+			// input still carries is left out of its result, as after a cancel.
+			if (Predecessor.LastFrame < Frame)
+			{
+				const UWorld* const World = Predecessor.World.Get();
+				check(World);
+				Predecessor.LastFrame = Frame;
+				Predecessor.LastWorldSeconds = World->GetTimeSeconds();
+			}
+			UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d has handed over the last input it held, so it completes on frame %lld", Predecessor.Id,
+				*Predecessor.Description, Predecessor.Player.Number, Predecessor.LastFrame);
+			End(Predecessor, false);
+			Finish(DriveIndex, Predecessor.CutShort.IsEmpty() ? EOutcome::Completed : EOutcome::CutShort, Predecessor.CutShort);
+		}
+	}
+
 	if (DriveIds.Num() < Drives.Num())
 	{
 		// Only a direct channel whose pawn changed hands inside this one call fails to begin once every check
@@ -1665,6 +1998,7 @@ TArray<int32> FPlayCheckDriveManager::BeginBatch(TArray<FPreparedDrive>&& Drives
 		Cancel(DriveIds);
 		return TArray<int32>();
 	}
+	FlushDeliveries();
 	RunRequestedCancels();
 	return DriveIds;
 }
@@ -1732,7 +2066,7 @@ int32 FPlayCheckDriveManager::Begin(TUniquePtr<FDrive> Drive, FString& OutError)
 		{
 			WarnedStartNotes.Add(Note.WarnOnceId, &bAlreadyWarned);
 		}
-		if (bAlreadyWarned)
+		if (bAlreadyWarned || !Note.bWarn)
 		{
 			UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: %ls", DriveId, Drive->Player.Number, *Note.Text);
 		}
@@ -1767,6 +2101,7 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 		if (Channel->State == FChannel::EState::Running || Channel->State == FChannel::EState::Stopped)
 		{
 			Channel->OnTickCarried();
+			Channel->bNextTickTakenOver = false;
 		}
 	}
 	ON_SCOPE_EXIT
@@ -1849,20 +2184,33 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 
 void FPlayCheckDriveManager::RecordTicks(const FDrive& Drive, const int64 Frame)
 {
-	TArray<FPlayCheckRecordedInputState> States;
 	for (const TUniquePtr<FChannel>& Channel : Drive.Channels)
 	{
-		if (Channel->State != FChannel::EState::Running && Channel->State != FChannel::EState::Stopped)
+		if (Channel->State == FChannel::EState::Running || Channel->State == FChannel::EState::Stopped)
 		{
-			continue;
+			RecordChannelTick(Drive, *Channel, Frame, false);
 		}
-		States.Reset();
-		Channel->GetRecordedState(States);
-		check(States.Num() == Channel->RecordedInputIndices.Num());
-		for (int32 StateIndex = 0; StateIndex < States.Num(); ++StateIndex)
+	}
+}
+
+void FPlayCheckDriveManager::RecordChannelTick(const FDrive& Drive, FChannel& Channel, const int64 Frame, const bool bQueued)
+{
+	// A tick that input the drive it took over from had queued still carried was recorded as that drive's when it handed over.
+	if (Channel.bNextTickTakenOver)
+	{
+		return;
+	}
+	TArray<FPlayCheckRecordedInputState> States;
+	Channel.GetRecordedState(States);
+	check(States.Num() == Channel.RecordedInputIndices.Num());
+	for (int32 StateIndex = 0; StateIndex < States.Num(); ++StateIndex)
+	{
+		// A tick still to run has no game reading yet.
+		if (bQueued)
 		{
-			InputRecorder.RecordTick(Drive.Player.Number, Drive.Id, Channel->RecordedInputIndices[StateIndex], Frame, States[StateIndex]);
+			States[StateIndex].GameRegistered.Reset();
 		}
+		InputRecorder.RecordTick(Drive.Player.Number, Drive.Id, Channel.RecordedInputIndices[StateIndex], Frame, States[StateIndex]);
 	}
 }
 
@@ -1898,11 +2246,11 @@ void FPlayCheckDriveManager::End(FDrive& Drive, const bool bAbort, const bool bQ
 	}
 	// A cancel lands between ticks: a channel that queued its input for the next tick cannot take it back, so that tick
 	// is recorded, with no game registration yet, and its input ends a tick later. A key's readings of the actions it
-	// reaches carry the value the game last read there, since the queued tick has not run.
+	// reaches carry the value the game last read there, since the queued tick has not run. A queued tick that input taken
+	// over from another drive carries is that drive's, already recorded, and the span it holds on closes after it.
 	if (bAbort && bQueuedInputLands)
 	{
 		const int64 QueuedFrame = Drive.LastFrame + 1;
-		TArray<FPlayCheckRecordedInputState> States;
 		int32 QueuedChannels = 0;
 		for (const TUniquePtr<FChannel>& Channel : Drive.Channels)
 		{
@@ -1911,14 +2259,7 @@ void FPlayCheckDriveManager::End(FDrive& Drive, const bool bAbort, const bool bQ
 			{
 				continue;
 			}
-			States.Reset();
-			Channel->GetRecordedState(States);
-			check(States.Num() == Channel->RecordedInputIndices.Num());
-			for (int32 StateIndex = 0; StateIndex < States.Num(); ++StateIndex)
-			{
-				States[StateIndex].GameRegistered.Reset();
-				InputRecorder.RecordTick(Drive.Player.Number, Drive.Id, Channel->RecordedInputIndices[StateIndex], QueuedFrame, States[StateIndex]);
-			}
+			RecordChannelTick(Drive, *Channel, QueuedFrame, true);
 			Channel->bRecordClosed = true;
 			for (const int32 InputIndex : Channel->RecordedInputIndices)
 			{
@@ -2019,6 +2360,8 @@ void FPlayCheckDriveManager::Finish(const int32 DriveIndex, const EOutcome Outco
 		UE_LOGF(LogPlayCheck, Warning, "drive %d (%ls) on player %d: %ls", Drive->Id, *Drive->Description, Drive->Player.Number, *Note);
 	}
 	Finished.Result.Notes.Append(ChannelNotes);
+	// Logged when the input was handed over.
+	Finished.Result.Notes.Append(Drive->HandOverNotes);
 	// A drive that did not complete reaches its watchers as the error alone, so its notes travel with it.
 	if (!Finished.Error.IsEmpty() && !Finished.Result.Notes.IsEmpty())
 	{

@@ -150,8 +150,8 @@ public:
 
 	/**
 	 * Spawns a capture-owned camera holding a rigid offset to a subject, and takes the view target. The lens
-	 * inherits the subject's orientation; to aim it at the subject from a fixed bearing instead, follow with
-	 * OrbitSubject with a zero arc. When the budget runs out mid-capture the footage cuts back to the game's camera,
+	 * inherits the subject's orientation, turned by Rotation; to aim it at the subject from a fixed bearing instead,
+	 * follow with OrbitSubject with a zero arc. When the budget runs out mid-capture the footage cuts back to the game's camera,
 	 * so budget past the capture's end. Calling it while a shot is armed restages. Taking the view target stops the
 	 * engine drawing the pawn's owner-only meshes (a first-person weapon), and each shot's HiddenOwnerOnly names them;
 	 * to film a first-person view, use the player's own camera without StageCamera.
@@ -163,12 +163,13 @@ public:
 	 * @param Seconds World seconds to film for, at most 120, or 0 to budget on frames alone. One of the two must be positive; whichever runs out first ends the shot.
 	 * @param SubjectPlayer 0 or more to film that player's pawn, as each filming player's own world replicates it (the way to pick one character out of several); ActorClass then filters it (/Script/Engine.Pawn accepts any) and NameFilter must be empty. -1 matches by class and name.
 	 * @param Players Player numbers whose views film the shot, as ListPlayers reports them, each with its own shot; empty is the first client. A player no call names keeps its own view.
+	 * @param Rotation The lens's rotation from the subject's own orientation, in degrees, turning it in place where Offset puts it: unset or all zeros looks the way the subject faces; {pitch:-10} looks slightly down.
 	 * @return One shot per player, all armed on the same tick; nothing is staged when any player is refused.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = "", CPP_Default_Rotation = ""), Category = "PlayCheck")
 	static FPlayCheckStagedShots StageCamera(TSubclassOf<AActor> ActorClass, FVector Offset, const FString& NameFilter = TEXT(""),
 		const FString& SocketName = TEXT(""), int32 Frames = 0, float Seconds = 0.0f, int32 SubjectPlayer = -1,
-		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>(), const TOptional<FRotator>& Rotation = TOptional<FRotator>());
 
 	/**
 	 * Amends the armed shot's rigid offset and what it frames around, merging rather than restarting:

@@ -137,6 +137,41 @@ namespace PlayCheckDriveKeyTest
 	{
 		Controller.PlayerInput->InputKey(FInputKeyEventArgs::CreateSimulated(Key, Event, Event == IE_Pressed ? 1.0f : 0.0f));
 	}
+
+	// What a watch delivered; shared with the watch, so one delivered after the test has moved on writes nowhere it should not.
+	struct FWatchedDrive
+	{
+		bool bFinished = false;
+		FPlayCheckDriveResult Result;
+		FString Error;
+	};
+
+	// Delivered at once when the drive has already ended; otherwise the copy returned stays unfinished.
+	FWatchedDrive WatchNow(FPlayCheckDriveManager& Manager, const int32 DriveId)
+	{
+		const TSharedRef<FWatchedDrive> Watched = MakeShared<FWatchedDrive>();
+		Manager.WatchDrive(DriveId, [Watched](const FPlayCheckDriveResult& Finished, const FString& Error)
+		{
+			Watched->Result = Finished;
+			Watched->Error = Error;
+			Watched->bFinished = true;
+		});
+		return *Watched;
+	}
+
+	// Tests that advance their drives do it by hand: one engine frame is counted on and the manager ticked, as its core ticker
+	// does after a world tick. The player input is never processed, so what the drive sends stays queued where the test reads it.
+	FWatchedDrive TickAndWatch(FPlayCheckDriveManager& Manager, const int32 DriveId)
+	{
+		++GFrameCounter;
+		Manager.Tick();
+		return WatchNow(Manager, DriveId);
+	}
+
+	bool IsHandedTo(const FPlayCheckDriveResult& Result, const int32 DriveId)
+	{
+		return Result.Notes.ContainsByPredicate([DriveId](const FString& Note) { return Note.Contains(FString::Printf(TEXT("handed to drive %d"), DriveId)); });
+	}
 }
 
 // A cancel lands while the press it sent is still queued for the next tick, so the release waits until that tick has run, and
@@ -197,8 +232,10 @@ bool FPlayCheckDriveKeyCancelDefersReleaseTest::RunTest(const FString& Parameter
 	return true;
 }
 
-// A key a running drive holds is refused, naming the drive, and a batch with one refused drive applies no input at all; so is
-// a batch two of whose drives hold the same key.
+// A key a running drive holds is taken over by a new drive on it with no release between them: the key is not pressed again,
+// the old drive completes at once with a note saying where its key went, and the new drive's budget decides when the key is
+// released. A one-frame tap of a held key is refused, naming the holding drive, and a batch with one refused drive applies no
+// input and hands nothing over; so is a batch two of whose drives hold the same key.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveHeldKeyAndAtomicBatchTest, "PlayCheck.Drive.HeldKeyAndAtomicBatch", PlayCheckDriveKeyTest::Flags)
 
 bool FPlayCheckDriveHeldKeyAndAtomicBatchTest::RunTest(const FString& Parameters)
@@ -213,8 +250,8 @@ bool FPlayCheckDriveHeldKeyAndAtomicBatchTest::RunTest(const FString& Parameters
 	APlayerController& Controller = *TestPlayer.Controller;
 	UWorld& World = *TestWorld.Get();
 	FPlayCheckDriveManager Manager;
-	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 
+	const int64 StartFrame = static_cast<int64>(GFrameCounter);
 	FString Error;
 	const int32 HoldingDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 10) }, TEXT("hold F6"), Error);
 	if (!TestTrue(FString::Printf(TEXT("the first drive starts (error: %s)"), *Error), HoldingDrive > 0))
@@ -225,13 +262,24 @@ bool FPlayCheckDriveHeldKeyAndAtomicBatchTest::RunTest(const FString& Parameters
 	TArray<FPlayCheckDriveManager::FPreparedDrive> Batch;
 	TestTrue(FString::Printf(TEXT("a drive on another key prepares (error: %s)"), *Error),
 		Manager.PrepareInjection(World, Controller, { MakeKeyRequest(OtherButton, 1.0, 10) }, TEXT("hold F7"), Batch.AddDefaulted_GetRef(), Error));
-	TestTrue(FString::Printf(TEXT("a drive on the held key prepares, the hold being checked as the batch begins (error: %s)"), *Error),
-		Manager.PrepareInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 10) }, TEXT("hold F6 again"), Batch.AddDefaulted_GetRef(), Error));
+	TestTrue(FString::Printf(TEXT("a tap of the held key prepares, the hold being checked as the batch begins (error: %s)"), *Error),
+		Manager.PrepareInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 1) }, TEXT("tap F6"), Batch.AddDefaulted_GetRef(), Error));
 	const TArray<int32> BatchIds = Manager.BeginBatch(MoveTemp(Batch), Error);
 	TestTrue(TEXT("the batch is refused"), BatchIds.IsEmpty());
-	TestTrue(FString::Printf(TEXT("the refusal names the holding drive (got: %s)"), *Error),
-		Error.Contains(FString::Printf(TEXT("in drive %d"), HoldingDrive)) && Error.Contains(TEXT("already holds F6")));
+	TestTrue(FString::Printf(TEXT("the refusal names the holding drive and why a tap cannot take the key over (got: %s)"), *Error),
+		Error.Contains(FString::Printf(TEXT("in drive %d"), HoldingDrive)) && Error.Contains(TEXT("already holds F6")) && Error.Contains(TEXT("one-frame")));
 	TestEqual(TEXT("the other key of the refused batch was never pressed"), CountUnreadEvents(Controller, OtherButton, IE_Pressed), 0);
+
+	TArray<FPlayCheckDriveManager::FPreparedDrive> TakeOverTwice;
+	TestTrue(FString::Printf(TEXT("a drive taking the held key over prepares (error: %s)"), *Error),
+		Manager.PrepareInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 5) }, TEXT("take F6"), TakeOverTwice.AddDefaulted_GetRef(), Error));
+	TestTrue(FString::Printf(TEXT("a second drive taking it over prepares (error: %s)"), *Error),
+		Manager.PrepareInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 8) }, TEXT("take F6 too"), TakeOverTwice.AddDefaulted_GetRef(), Error));
+	TestTrue(TEXT("two drives of one batch taking over one key are refused"), Manager.BeginBatch(MoveTemp(TakeOverTwice), Error).IsEmpty());
+	TestTrue(FString::Printf(TEXT("the refusal names the shared key (got: %s)"), *Error), Error.Contains(TEXT("F6 is held by two drives of one batch")));
+	const TArray<FPlayCheckActiveDriveInfo> Active = Manager.GetActiveDrives();
+	TestTrue(TEXT("the refused batch handed nothing over: the first drive still holds the key"),
+		Active.Num() == 1 && Active[0].DriveId == HoldingDrive && Active[0].Inputs == TArray<FString>({ HeldButton.GetFName().ToString() }));
 
 	FPlayCheckDriveManager::FPreparedDrive Twice;
 	TestFalse(TEXT("a key named twice in one drive is refused"),
@@ -247,7 +295,315 @@ bool FPlayCheckDriveHeldKeyAndAtomicBatchTest::RunTest(const FString& Parameters
 	TestTrue(FString::Printf(TEXT("the refusal names the shared key (got: %s)"), *Error), Error.Contains(TEXT("F7 is held by two drives of one batch")));
 	TestEqual(TEXT("neither drive of that batch pressed the key"), CountUnreadEvents(Controller, OtherButton, IE_Pressed), 0);
 
-	Manager.Cancel({ HoldingDrive });
+	// Taken over a tick in, once the first drive has advanced on that tick.
+	TestFalse(TEXT("the first drive runs on through its first tick"), TickAndWatch(Manager, HoldingDrive).bFinished);
+	const int32 TakingDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 5) }, TEXT("hold F6 on"), Error);
+	if (!TestTrue(FString::Printf(TEXT("a drive on the held key takes it over (error: %s)"), *Error), TakingDrive > 0))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	TestEqual(TEXT("the key is not pressed again"), CountUnreadEvents(Controller, HeldButton, IE_Pressed), 1);
+	TestEqual(TEXT("nor released between the drives"), CountUnreadEvents(Controller, HeldButton, IE_Released), 0);
+	const FWatchedDrive Handed = WatchNow(Manager, HoldingDrive);
+	TestTrue(FString::Printf(TEXT("the first drive has completed (error: %s)"), *Handed.Error), Handed.bFinished && Handed.Error.IsEmpty());
+	TestTrue(FString::Printf(TEXT("its result says where its key went (notes: %s)"), *FString::Join(Handed.Result.Notes, TEXT(" | "))),
+		IsHandedTo(Handed.Result, TakingDrive));
+
+	// The first drive's budget would have held the key nine ticks more; the new one releases it five ticks after it began.
+	for (int32 TickNumber = 1; TickNumber < 5; ++TickNumber)
+	{
+		TestFalse(FString::Printf(TEXT("the new drive holds the key through its tick %d"), TickNumber), TickAndWatch(Manager, TakingDrive).bFinished);
+	}
+	TestEqual(TEXT("the key is still down"), CountUnreadEvents(Controller, HeldButton, IE_Released), 0);
+	const FWatchedDrive Taken = TickAndWatch(Manager, TakingDrive);
+	TestTrue(FString::Printf(TEXT("the new drive completes on its own budget (error: %s, frames: %d)"), *Taken.Error, Taken.Result.Frames),
+		Taken.bFinished && Taken.Error.IsEmpty() && Taken.Result.Frames == 5);
+	TestEqual(TEXT("and releases the key once"), CountUnreadEvents(Controller, HeldButton, IE_Released), 1);
+
+	// Only F6 was ever recorded, so the record's events are its own: the live display reads them as they come, so a release and a
+	// new press between the drives would show there even though the collapsed events merge them.
+	FPlayCheckPlayer Player;
+	TestTrue(TEXT("the test world is a player"), UE::PlayCheck::FindPlayerForWorld(World, Player));
+	const FPlayCheckPlayerInputRecord* const Record = Manager.GetInputRecorder().FindRecord(Player.Number);
+	if (TestNotNull(TEXT("the player has a record"), Record) && TestEqual(TEXT("the record holds one press and one release"), Record->Events.Num(), 2))
+	{
+		TestTrue(TEXT("pressed on the first drive's first tick"), Record->Events[0].Kind == EPlayCheckInputEventKind::Press && Record->Events[0].Frame == StartFrame + 1);
+		TestTrue(TEXT("released after the new drive's last tick"), Record->Events[1].Kind == EPlayCheckInputEventKind::Release && Record->Events[1].Frame == StartFrame + 7);
+		TestEqual(TEXT("and the collapsed events agree"), UE::PlayCheck::CollapseInputEvents(*Record).Num(), 2);
+	}
+	Manager.Shutdown();
+	return true;
+}
+
+// An axis key taken over on the frame its drive queued a sample: that sample still carries the next tick, so the new drive sends
+// nothing for it and its own value follows on the tick after, while its budget counts from when it began. The record reads one
+// hold changing value, with no release between the drives.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveHeldAxisKeyHandOverTest, "PlayCheck.Drive.HeldAxisKeyHandOver", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDriveHeldAxisKeyHandOverTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	if (RefuseWhileSomethingIsLive(*this))
+	{
+		return false;
+	}
+	const FScopedTestGameWorld TestWorld(7);
+	const FScopedTestPlayer TestPlayer(TestWorld.Get());
+	APlayerController& Controller = *TestPlayer.Controller;
+	UWorld& World = *TestWorld.Get();
+	FPlayCheckDriveManager Manager;
+	// Nothing processes the player input here, so the key state never reads the samples the new drive sends.
+	AddExpectedMessagePlain(TEXT("the key state read something other than"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	const int64 StartFrame = static_cast<int64>(GFrameCounter);
+	FString Error;
+	const int32 FirstDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(EKeys::MouseX, 2.5, 10) }, TEXT("hold MouseX"), Error);
+	if (!TestTrue(FString::Printf(TEXT("the first drive starts (error: %s)"), *Error), FirstDrive > 0))
+	{
+		return false;
+	}
+	const int32 SecondDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(EKeys::MouseX, -1.0, 3) }, TEXT("hold MouseX back"), Error);
+	if (!TestTrue(FString::Printf(TEXT("a drive on the held axis takes it over (error: %s)"), *Error), SecondDrive > 0))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	const FKeyState* const QueuedState = Controller.PlayerInput->GetKeyState(EKeys::MouseX);
+	if (TestNotNull(TEXT("MouseX has key state"), QueuedState))
+	{
+		TestEqual(TEXT("the sample the first drive queued is not summed with a second"), static_cast<int32>(QueuedState->SampleCountAccumulator), 1);
+		TestEqual(TEXT("it carries the first drive's value"), QueuedState->RawValueAccumulator.X, 2.5);
+	}
+	const FWatchedDrive Handed = WatchNow(Manager, FirstDrive);
+	TestTrue(FString::Printf(TEXT("the first drive has completed (error: %s)"), *Handed.Error), Handed.bFinished && Handed.Error.IsEmpty());
+	TestTrue(FString::Printf(TEXT("its result says where its key went (notes: %s)"), *FString::Join(Handed.Result.Notes, TEXT(" | "))),
+		IsHandedTo(Handed.Result, SecondDrive));
+	const TArray<FString> StartNotes = Manager.GetStartNotes(SecondDrive);
+	TestTrue(FString::Printf(TEXT("the new drive notes that its first tick still carries the first drive's value (notes: %s)"), *FString::Join(StartNotes, TEXT(" | "))),
+		StartNotes.ContainsByPredicate([FirstDrive, StartFrame](const FString& Note)
+		{
+			return Note.Contains(FString::Printf(TEXT("frame %lld still carried drive %d's value"), StartFrame + 1, FirstDrive));
+		}));
+
+	FPlayCheckPlayer Player;
+	TestTrue(TEXT("the test world is a player"), UE::PlayCheck::FindPlayerForWorld(World, Player));
+	const FPlayCheckPlayerInputRecord* const Record = Manager.GetInputRecorder().FindRecord(Player.Number);
+	if (!TestNotNull(TEXT("the player has a record"), Record))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	TestFalse(TEXT("no release is recorded before the new drive's own first tick"),
+		Record->Events.ContainsByPredicate([](const FPlayCheckInputEvent& Event) { return Event.Kind == EPlayCheckInputEventKind::Release; }));
+
+	TestFalse(TEXT("the new drive runs through the tick the first drive's sample carries"), TickAndWatch(Manager, SecondDrive).bFinished);
+	const FKeyState* const FollowedState = Controller.PlayerInput->GetKeyState(EKeys::MouseX);
+	if (TestNotNull(TEXT("MouseX still has key state"), FollowedState))
+	{
+		TestEqual(TEXT("the new drive's own sample follows, for the tick after"), static_cast<int32>(FollowedState->SampleCountAccumulator), 2);
+		TestEqual(TEXT("at its own value"), FollowedState->RawValueAccumulator.X, 1.5);
+	}
+	TestFalse(TEXT("the new drive runs through its second tick"), TickAndWatch(Manager, SecondDrive).bFinished);
+	const FWatchedDrive Taken = TickAndWatch(Manager, SecondDrive);
+	TestTrue(FString::Printf(TEXT("the new drive completes on its own budget (error: %s, frames %lld..%lld)"), *Taken.Error, Taken.Result.StartFrame, Taken.Result.EndFrame),
+		Taken.bFinished && Taken.Error.IsEmpty() && Taken.Result.StartFrame == StartFrame && Taken.Result.EndFrame == StartFrame + 3);
+
+	// The raw events, as the live display reads them: one span, held on from the first drive into the second.
+	const TArray<FPlayCheckInputEvent>& Events = Record->Events;
+	if (TestEqual(TEXT("the record reads one hold: a press, a change of value and a release"), Events.Num(), 3))
+	{
+		TestTrue(TEXT("pressed at the first drive's value on its first tick"),
+			Events[0].Kind == EPlayCheckInputEventKind::Press && Events[0].Frame == StartFrame + 1 && Events[0].Value.X == 2.5);
+		TestTrue(TEXT("changed to the new drive's value on the tick its own sample carried"),
+			Events[1].Kind == EPlayCheckInputEventKind::Change && Events[1].Frame == StartFrame + 2 && Events[1].Value.X == -1.0);
+		TestTrue(TEXT("released after the new drive's last tick"), Events[2].Kind == EPlayCheckInputEventKind::Release && Events[2].Frame == StartFrame + 4);
+	}
+	Manager.Shutdown();
+	return true;
+}
+
+// A key taken over after a world tick its drive has not advanced on yet (a console command runs there, before the manager's own
+// tick): that tick carried the old drive's input, so it is the old drive's last, in its result as in the record.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveHandOverBeforeAdvanceTest, "PlayCheck.Drive.HandOverBeforeAdvance", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDriveHandOverBeforeAdvanceTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	if (RefuseWhileSomethingIsLive(*this))
+	{
+		return false;
+	}
+	const FScopedTestGameWorld TestWorld(7);
+	const FScopedTestPlayer TestPlayer(TestWorld.Get());
+	APlayerController& Controller = *TestPlayer.Controller;
+	UWorld& World = *TestWorld.Get();
+	FPlayCheckDriveManager Manager;
+	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	const int64 StartFrame = static_cast<int64>(GFrameCounter);
+	FString Error;
+	const int32 FirstDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 10) }, TEXT("hold F6"), Error);
+	if (!TestTrue(FString::Printf(TEXT("the first drive starts (error: %s)"), *Error), FirstDrive > 0))
+	{
+		return false;
+	}
+	// The world ticks a frame; the manager has not yet.
+	++GFrameCounter;
+	const int32 SecondDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 5) }, TEXT("hold F6 on"), Error);
+	if (!TestTrue(FString::Printf(TEXT("a drive on the held key takes it over (error: %s)"), *Error), SecondDrive > 0))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	const FWatchedDrive Handed = WatchNow(Manager, FirstDrive);
+	TestTrue(FString::Printf(TEXT("the first drive has completed (error: %s)"), *Handed.Error), Handed.bFinished && Handed.Error.IsEmpty());
+	TestTrue(FString::Printf(TEXT("its result ends on the tick its input carried before the hand-over (frames %lld..%lld, %d)"),
+		Handed.Result.StartFrame, Handed.Result.EndFrame, Handed.Result.Frames),
+		Handed.Result.EndFrame == StartFrame + 1 && Handed.Result.Frames == 1);
+	TestFalse(TEXT("its press had been read by that tick, so the new drive's first tick is its own, with no note"),
+		Manager.GetStartNotes(SecondDrive).ContainsByPredicate([](const FString& Note) { return Note.Contains(TEXT("still carried")); }));
+
+	FPlayCheckPlayer Player;
+	TestTrue(TEXT("the test world is a player"), UE::PlayCheck::FindPlayerForWorld(World, Player));
+	const FPlayCheckPlayerInputRecord* const Record = Manager.GetInputRecorder().FindRecord(Player.Number);
+	if (TestNotNull(TEXT("the player has a record"), Record) && TestEqual(TEXT("the record holds the press alone"), Record->Events.Num(), 1))
+	{
+		TestTrue(TEXT("on the tick the first drive's input carried"), Record->Events[0].Kind == EPlayCheckInputEventKind::Press && Record->Events[0].Frame == StartFrame + 1);
+		const FPlayCheckRecordedDrive* const RecordedDrive = Record->Drives.FindByPredicate([FirstDrive](const FPlayCheckRecordedDrive& Drive) { return Drive.DriveId == FirstDrive; });
+		TestTrue(TEXT("which is the first drive's recorded end too"), RecordedDrive != nullptr && RecordedDrive->EndFrame == StartFrame + 1);
+	}
+	Manager.Cancel({ SecondDrive });
+	TestEqual(TEXT("cancelling the new drive releases the key once"), CountUnreadEvents(Controller, HeldButton, IE_Released), 1);
+	TestTrue(TEXT("and closes the one span after its last tick"), Record != nullptr && Record->Events.Num() == 2
+		&& Record->Events[1].Kind == EPlayCheckInputEventKind::Release && Record->Events[1].Frame == StartFrame + 2);
+	Manager.Shutdown();
+	return true;
+}
+
+// A cancel right after a hand-over, on the frame the old drive queued its input: that input still lands on the next tick, so the
+// button's release and the axis key's zero sample wait for it, as for any cancel, and the key is refused until the game has read
+// the release. The record closes the one span after the queued tick.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveCancelAfterHandOverTest, "PlayCheck.Drive.CancelAfterHandOver", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDriveCancelAfterHandOverTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	if (RefuseWhileSomethingIsLive(*this))
+	{
+		return false;
+	}
+	const FScopedTestGameWorld TestWorld(7);
+	const FScopedTestPlayer TestPlayer(TestWorld.Get());
+	APlayerController& Controller = *TestPlayer.Controller;
+	UWorld& World = *TestWorld.Get();
+	FPlayCheckDriveManager Manager;
+	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+
+	const int64 StartFrame = static_cast<int64>(GFrameCounter);
+	FString Error;
+	const int32 HeldButtonDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 10) }, TEXT("hold F6"), Error);
+	const int32 TakenButtonDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 5) }, TEXT("hold F6 on"), Error);
+	if (!TestTrue(FString::Printf(TEXT("a drive takes over the button whose press is still queued (error: %s)"), *Error), HeldButtonDrive > 0 && TakenButtonDrive > 0))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	TestEqual(TEXT("Cancel ends the new drive"), Manager.Cancel({ TakenButtonDrive }), 1);
+	TestEqual(TEXT("the button was pressed once"), CountUnreadEvents(Controller, HeldButton, IE_Pressed), 1);
+	TestEqual(TEXT("and its release waits for the tick that reads the press"), CountUnreadEvents(Controller, HeldButton, IE_Released), 0);
+	const int32 Redrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 10) }, TEXT("hold F6 again"), Error);
+	TestTrue(FString::Printf(TEXT("the button is refused until the game has read its release (got: %s)"), *Error), Redrive == 0 && Error.Contains(TEXT("WaitFrames 2")));
+
+	const int32 HeldAxisDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(EKeys::MouseX, 2.5, 10) }, TEXT("hold MouseX"), Error);
+	const int32 TakenAxisDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(EKeys::MouseX, -1.0, 5) }, TEXT("hold MouseX back"), Error);
+	if (!TestTrue(FString::Printf(TEXT("a drive takes over the axis key whose sample is still queued (error: %s)"), *Error), HeldAxisDrive > 0 && TakenAxisDrive > 0))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	TestEqual(TEXT("Cancel ends the new axis drive"), Manager.Cancel({ TakenAxisDrive }), 1);
+	const FKeyState* const QueuedState = Controller.PlayerInput->GetKeyState(EKeys::MouseX);
+	if (TestNotNull(TEXT("MouseX has key state"), QueuedState))
+	{
+		TestEqual(TEXT("only the first drive's sample is queued: a zero now would be summed with it"), static_cast<int32>(QueuedState->SampleCountAccumulator), 1);
+	}
+
+	FPlayCheckPlayer Player;
+	TestTrue(TEXT("the test world is a player"), UE::PlayCheck::FindPlayerForWorld(World, Player));
+	const FPlayCheckPlayerInputRecord* const Record = Manager.GetInputRecorder().FindRecord(Player.Number);
+	if (TestNotNull(TEXT("the player has a record"), Record))
+	{
+		for (const FString& InputName : { HeldButton.GetFName().ToString(), EKeys::MouseX.GetFName().ToString() })
+		{
+			const int32 InputIndex = Record->Inputs.IndexOfByPredicate([&InputName](const FPlayCheckRecordedInputDesc& Input) { return Input.Name == InputName; });
+			const TArray<FPlayCheckInputEvent> InputEvents = Record->Events.FilterByPredicate([InputIndex](const FPlayCheckInputEvent& Event) { return Event.InputIndex == InputIndex; });
+			TestTrue(FString::Printf(TEXT("%s is pressed on the queued tick and released after it, once"), *InputName), InputEvents.Num() == 2
+				&& InputEvents[0].Kind == EPlayCheckInputEventKind::Press && InputEvents[0].Frame == StartFrame + 1
+				&& InputEvents[1].Kind == EPlayCheckInputEventKind::Release && InputEvents[1].Frame == StartFrame + 2);
+		}
+	}
+
+	Manager.Shutdown();
+	TestTrue(TEXT("shutdown sends the releases still owed"), Manager.IsIdle());
+	TestEqual(TEXT("the button's release is sent once"), CountUnreadEvents(Controller, HeldButton, IE_Released), 1);
+	const FKeyState* const ReleasedState = Controller.PlayerInput->GetKeyState(EKeys::MouseX);
+	if (TestNotNull(TEXT("MouseX still has key state"), ReleasedState))
+	{
+		TestEqual(TEXT("the axis gets its zero sample"), static_cast<int32>(ReleasedState->SampleCountAccumulator), 2);
+		TestEqual(TEXT("the zero sample adds nothing"), ReleasedState->RawValueAccumulator.X, 2.5);
+	}
+	return true;
+}
+
+// A drive holding two keys hands one over and runs on with the other; its later failure ends only what it still holds, and its
+// result still says where the other key went.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDrivePartialHandOverTest, "PlayCheck.Drive.PartialHandOver", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDrivePartialHandOverTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	if (RefuseWhileSomethingIsLive(*this))
+	{
+		return false;
+	}
+	const FScopedTestGameWorld TestWorld(7);
+	const FScopedTestPlayer TestPlayer(TestWorld.Get());
+	APlayerController& Controller = *TestPlayer.Controller;
+	UWorld& World = *TestWorld.Get();
+	FPlayCheckDriveManager Manager;
+	AddExpectedMessagePlain(TEXT("something other than PlayCheck released the key"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("was cancelled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	FString Error;
+	const int32 BothDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 10), MakeKeyRequest(OtherButton, 1.0, 10) },
+		TEXT("hold F6 and F7"), Error);
+	const int32 TakingDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 10) }, TEXT("hold F6 on"), Error);
+	if (!TestTrue(FString::Printf(TEXT("a drive takes over one of the two keys (error: %s)"), *Error), BothDrive > 0 && TakingDrive > 0))
+	{
+		Manager.Shutdown();
+		return false;
+	}
+	TestFalse(TEXT("the first drive runs on with the key it still holds"), WatchNow(Manager, BothDrive).bFinished);
+	const TArray<FPlayCheckActiveDriveInfo> Active = Manager.GetActiveDrives();
+	const FPlayCheckActiveDriveInfo* const BothInfo = Active.FindByPredicate([BothDrive](const FPlayCheckActiveDriveInfo& Info) { return Info.DriveId == BothDrive; });
+	const FPlayCheckActiveDriveInfo* const TakingInfo = Active.FindByPredicate([TakingDrive](const FPlayCheckActiveDriveInfo& Info) { return Info.DriveId == TakingDrive; });
+	TestTrue(TEXT("each drive carries its own key"), BothInfo != nullptr && TakingInfo != nullptr
+		&& BothInfo->Inputs == TArray<FString>({ OtherButton.GetFName().ToString() }) && TakingInfo->Inputs == TArray<FString>({ HeldButton.GetFName().ToString() }));
+
+	// Something else releases the key the first drive still holds, which fails it on its next tick.
+	SendRawKey(Controller, OtherButton, IE_Released);
+	const FWatchedDrive Failed = TickAndWatch(Manager, BothDrive);
+	TestTrue(FString::Printf(TEXT("the first drive fails for the key it still held (error: %s)"), *Failed.Error),
+		Failed.bFinished && Failed.Error.Contains(TEXT("something other than PlayCheck released the key")));
+	TestTrue(FString::Printf(TEXT("its result still says where the other key went (notes: %s)"), *FString::Join(Failed.Result.Notes, TEXT(" | "))),
+		IsHandedTo(Failed.Result, TakingDrive));
+	TestEqual(TEXT("the key it handed over is not released"), CountUnreadEvents(Controller, HeldButton, IE_Released), 0);
+	const TArray<FPlayCheckActiveDriveInfo> StillActive = Manager.GetActiveDrives();
+	TestTrue(TEXT("the drive that took it over holds it on"), StillActive.Num() == 1 && StillActive[0].DriveId == TakingDrive);
+
+	Manager.Cancel({ TakingDrive });
+	TestEqual(TEXT("cancelling that drive releases the key once"), CountUnreadEvents(Controller, HeldButton, IE_Released), 1);
 	Manager.Shutdown();
 	return true;
 }
@@ -506,33 +862,6 @@ bool FPlayCheckDriveDebugBindingNoteTest::RunTest(const FString& Parameters)
 		Manager.Shutdown();
 	}
 	return true;
-}
-
-// The tests below advance their drives by hand: one engine frame is counted on and the manager ticked, as its core ticker
-// does after a world tick. The player input is never processed, so what the drive sends stays queued where the test reads it.
-namespace PlayCheckDriveKeyTest
-{
-	// What a watch delivered; shared with the watch, so one delivered after the test has moved on writes nowhere it should not.
-	struct FWatchedDrive
-	{
-		bool bFinished = false;
-		FPlayCheckDriveResult Result;
-		FString Error;
-	};
-
-	FWatchedDrive TickAndWatch(FPlayCheckDriveManager& Manager, const int32 DriveId)
-	{
-		++GFrameCounter;
-		Manager.Tick();
-		const TSharedRef<FWatchedDrive> Watched = MakeShared<FWatchedDrive>();
-		Manager.WatchDrive(DriveId, [Watched](const FPlayCheckDriveResult& Finished, const FString& Error)
-		{
-			Watched->Result = Finished;
-			Watched->Error = Error;
-			Watched->bFinished = true;
-		});
-		return *Watched;
-	}
 }
 
 // A key drive whose controller another controller takes the local player from (the debug camera does) fails on its next tick

@@ -31,7 +31,7 @@ struct FPlayCheckPlayerList
 
 class UAsyncFunctionResultVoid;
 
-/** What StartSession returns: the started session's players. */
+/** What StartSession and AddClient return: the session's players. */
 UCLASS(BlueprintType)
 class UPlayCheckSessionAsyncResult : public UAsyncFunctionResult
 {
@@ -43,18 +43,18 @@ public:
 		return MaybeBroadcastSuccessfulCompletion(FPlayCheckSessionResult(InValue), Value);
 	}
 
-	/** The started session. */
+	/** The started session, or the session a client was added to. */
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FPlayCheckSessionResult Value;
 };
 
 /**
- * Starts, stops and lays out Play In Editor sessions for PlayCheck, multiplayer included: net mode, client count, each
- * client's window size (the on-screen size, which a bShowUI capture films; others film at its Resolution) and render
- * mode (Light or Headless to save video memory). Lists
+ * Starts, stops and lays out Play In Editor sessions for PlayCheck, multiplayer included, and adds late-joining clients:
+ * net mode, client count, each client's window size (the on-screen size, which a bShowUI capture films; others film at
+ * its Resolution) and render mode (Light or Headless to save video memory). Lists
  * players by their PIE window title number ("Client 2" is 2; 0 is the server or listen host), the number PlayCheck
- * tools take; none means the first client (the host in a Listen Server session). Starting, stopping and arranging
- * need the editor.
+ * tools take; none means the first client (the host in a Listen Server session). Starting, stopping, adding clients and
+ * arranging need the editor.
  */
 UCLASS(MinimalAPI)
 class UPlayCheckSessionToolset : public UToolsetDefinition
@@ -87,7 +87,8 @@ public:
 	/**
 	 * Starts a Play In Editor session in one call, every client set up before its first frame (editor only): the net mode
 	 * (PlayAsClient: a dedicated server and NumClients clients; ListenServer: a playing host and NumClients - 1 clients;
-	 * Standalone: NumClients unconnected instances), the client count, and per client its render mode and window rect, whose
+	 * Standalone: NumClients unconnected instances), the client count, an optional GameMode class replacing the map's own
+	 * until the first travel, and per client its render mode and window rect, whose
 	 * Width and Height are the viewport's on-screen size (DescribeDesktop gives the monitors). A capture films that size only
 	 * with bShowUI on; otherwise it films at its Resolution setting (1920x1080 by default) whatever the window's size. Clients
 	 * without a setup render Full with the engine's placement. Completes once every client has a
@@ -95,11 +96,26 @@ public:
 	 * that (a pawn spawned). Fails once TimeoutSeconds have passed, warmup included. Refused while a play session runs or is
 	 * queued. When the game forces another net mode or client count, the session is ended at once and the call fails naming
 	 * both. The user's own play settings are untouched, and saved window positions are put back when the session ends.
-	 * @param Options The client count, net mode, per-client setups, warmup and timeout.
+	 * @param Options The client count, net mode, game mode, per-client setups, warmup and timeout.
 	 * @return The players as ListPlayers reports them, and the numbers of setups not fully applied (no such client, or a rect for a client in a level editor viewport).
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static UPlayCheckSessionAsyncResult* StartSession(const FPlayCheckSessionOptions& Options);
+
+	/**
+	 * Adds a late-joining client to the running Play In Editor session (editor only), as the editor's Add Client button does:
+	 * it connects to the dedicated server or listen host, takes the next player number, and opens in a new floating window,
+	 * which takes focus. Its render mode and window rect are set before its first frame, as StartSession's per-client setups
+	 * are. Completes once the client has a world, a viewport and a local controller, WarmupSeconds have passed and it plays as
+	 * a client; fails once TimeoutSeconds have passed, warmup included, naming the player number it waited for (the client may
+	 * never have been created; one that was stays in the session). Refused while a StartSession, StopSession or another
+	 * AddClient is pending, while a capture films, and for a Standalone, Simulate In Editor, multi-process or online-login
+	 * session. The client plays until the session ends.
+	 * @param Options The new client's render mode, optional window rect, warmup and timeout.
+	 * @return Every player as ListPlayers reports them, AddedPlayer naming the new client, and its number in UnappliedClientSetups when its setup was not fully applied.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static UPlayCheckSessionAsyncResult* AddClient(const FPlayCheckAddClientOptions& Options);
 
 	/**
 	 * Ends whatever Play In Editor session is running, whoever started it, and completes once it has shut down (editor only). A

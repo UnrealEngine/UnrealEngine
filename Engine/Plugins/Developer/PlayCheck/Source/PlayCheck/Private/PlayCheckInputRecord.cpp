@@ -4,6 +4,7 @@
 #include "PlayCheckInputManifest.h"
 #include "PlayCheckModule.h"
 #include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 
@@ -216,11 +217,12 @@ void FPlayCheckInputRecorder::AddEvent(FPlayerState& Player, const FPlayCheckInp
 		});
 		Events.Insert(MoveTemp(KeptEvents), 0);
 		// The drives and unregistered ranges over the dropped frames go with them; a running drive is kept, since its
-		// ticks still land on it.
+		// ticks still land on it, and so is one that still owns an open span, whose flagged ticks still land on it.
 		Player.Record.Unregistered.RemoveAll([OldestKept](const FPlayCheckInputRange& Range) { return Range.LastFrame < OldestKept; });
-		Player.Record.Drives.RemoveAll([OldestKept](const FPlayCheckRecordedDrive& Drive)
+		Player.Record.Drives.RemoveAll([OldestKept, &Player](const FPlayCheckRecordedDrive& Drive)
 		{
-			return Drive.EndFrame < OldestKept && Drive.Outcome != TEXT("running");
+			const bool bOwnsOpenSpan = Algo::AnyOf(Player.OpenSpans, [&Drive](const TPair<int32, FOpenSpan>& Span) { return Span.Value.DriveId == Drive.DriveId; });
+			return Drive.EndFrame < OldestKept && Drive.Outcome != TEXT("running") && !bOwnsOpenSpan;
 		});
 	}
 }
@@ -341,6 +343,26 @@ void FPlayCheckInputRecorder::CloseInput(const int32 PlayerNumber, const int32 D
 	AddEvent(*Player, FPlayCheckInputEvent{ FirstFrameWithout, InputIndex, EPlayCheckInputEventKind::Release, Span->LastValue, FPlatformTime::Seconds() });
 	Player->OpenSpans.Remove(InputIndex);
 	++Player->Revision;
+}
+
+void FPlayCheckInputRecorder::HandOverInput(const int32 PlayerNumber, const int32 DriveId, const int32 NewDriveId, const int32 InputIndex)
+{
+	check(IsInGameThread());
+	FPlayerState* const Player = FindPlayer(PlayerNumber);
+	check(Player);
+	FOpenSpan* const Span = Player->OpenSpans.Find(InputIndex);
+	if (Span == nullptr || Span->DriveId != DriveId)
+	{
+		UE_LOGF(LogPlayCheck, Verbose, "input record: drive %d on player %d has no open span on %ls to hand to drive %d, which opens its own",
+			DriveId, PlayerNumber, *Player->Record.Inputs[InputIndex].Name, NewDriveId);
+		return;
+	}
+	// Ticks it flags from here are counted on the new drive, so the old one's count is final once it has handed its spans over.
+	const int32 NewDriveIndex = PlayCheckInputRecord::FindRecordedDriveIndex(Player->Record.Drives, NewDriveId);
+	check(NewDriveIndex != INDEX_NONE && Player->Record.Drives[NewDriveIndex].InputIndices.Contains(InputIndex));
+	Span->DriveId = NewDriveId;
+	UE_LOGF(LogPlayCheck, Verbose, "input record: player %d's %ls (entry %d) passes from drive %d to drive %d, held on", PlayerNumber,
+		*Player->Record.Inputs[InputIndex].Name, InputIndex, DriveId, NewDriveId);
 }
 
 void FPlayCheckInputRecorder::EndDrive(const int32 PlayerNumber, const int32 DriveId, const int64 EndFrame, const FString& Outcome, const FString& Error)

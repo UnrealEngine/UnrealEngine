@@ -1556,7 +1556,7 @@ void FPlayCheckConsoleCommands::OnStopCommand(const TArray<FString>& Args)
 	const uint64 RunToken = Manager.GetActiveRunToken();
 	if (RunToken == 0)
 	{
-		UE_LOGF(LogPlayCheck, Warning, "capture.stop: no capture is in flight");
+		UE_LOGF(LogPlayCheck, Display, "capture.stop: no capture is in flight");
 		return;
 	}
 

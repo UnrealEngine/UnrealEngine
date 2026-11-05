@@ -6,9 +6,12 @@
 #include "Misc/Optional.h"
 #include "PlayCheckPlayers.h"
 #include "Templates/Function.h"
+#include "Templates/SubclassOf.h"
 #include "PlayCheckSessionTypes.generated.h"
 
 #define UE_API PLAYCHECK_API
+
+class AGameModeBase;
 
 /** How a session StartSession opens is networked. Every mode runs every instance in the editor's own process. */
 UENUM(BlueprintType)
@@ -78,6 +81,10 @@ struct FPlayCheckSessionOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
 	EPlayCheckSessionNetMode NetMode = EPlayCheckSessionNetMode::PlayAsClient;
 
+	/** The game mode the session plays: unset keeps the map's own; set, it replaces the map's World Settings game mode for the server, the listen host or each Standalone instance (clients spawn none) until the first travel, though a ?game= URL option or the game instance can still replace it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	TSubclassOf<AGameModeBase> GameMode;
+
 	/** True plays the first client in the active level editor viewport; false (the default) opens every client in its own floating window. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
 	bool bFirstClientInLevelViewport = false;
@@ -95,7 +102,30 @@ struct FPlayCheckSessionOptions
 	float TimeoutSeconds = 120.0f;
 };
 
-/** What a started session holds. */
+/** Everything one AddClient call sets up. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckAddClientOptions
+{
+	GENERATED_BODY()
+
+	/** The render mode the new client starts in. Headless never renders a world frame and its window starts minimized. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	EPlayCheckRenderMode RenderMode = EPlayCheckRenderMode::Full;
+
+	/** Where the new client's floating window opens; unset leaves the engine's own placement. */
+	UPROPERTY(EditAnywhere, Category = "PlayCheck|Session")
+	TOptional<FPlayCheckWindowRect> Window;
+
+	/** Seconds waited after the new client has a world, a viewport and a local controller, before it counts as joined. Less than TimeoutSeconds, which the warmup runs inside. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	float WarmupSeconds = 2.0f;
+
+	/** Seconds from the request until AddClient gives up, naming the player number it waited for; the warmup counts toward it. A client that was created is left in the session. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	float TimeoutSeconds = 120.0f;
+};
+
+/** What a started session holds, or a session AddClient added a client to. */
 USTRUCT(BlueprintType, MinimalAPI)
 struct FPlayCheckSessionResult
 {
@@ -105,9 +135,13 @@ struct FPlayCheckSessionResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
 	TArray<FPlayCheckPlayerInfo> Players;
 
-	/** The player numbers of setups not fully applied: no client had that number, or its window rect was for a client in a level editor viewport. */
+	/** The player numbers of setups not fully applied: no client had that number, or its window rect was for a client in a level editor viewport. From AddClient, the new client's number or nothing. */
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
 	TArray<int32> UnappliedClientSetups;
+
+	/** The number of the client AddClient added, as its PIE window title shows it; INDEX_NONE from StartSession. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	int32 AddedPlayer = INDEX_NONE;
 };
 
 /** One window change for ArrangeWindows. */
@@ -188,8 +222,8 @@ struct FPlayCheckDesktop
 };
 
 // Session control (PlayCheckSessionControl.h, private to this module): starting and stopping a play session with every
-// client's net mode, render mode and window set up, and placing client windows live. Starting, stopping and arranging need
-// the editor and refuse in -game, saying so.
+// client's net mode, render mode and window set up, adding a late-joining client, and placing client windows live.
+// Starting, stopping, adding and arranging need the editor and refuse in -game, saying so.
 namespace UE::PlayCheck
 {
 	// Starts a Play In Editor session as Options describes, in the editor's own process. OnDone runs on the game thread
@@ -198,6 +232,14 @@ namespace UE::PlayCheck
 	// were ready, or a session that is not the one asked for -- a net mode or client count the game forced, or roles that
 	// don't match the requested net mode (the session is then ended first).
 	UE_API void StartSession(const FPlayCheckSessionOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone);
+
+	// Adds a late-joining client to the running Play In Editor session, as the editor's Add Client button does, with
+	// Options' render mode and window rect applied as its window is created. OnDone runs on the game thread once the client
+	// has a world, a viewport and a local controller, the warmup has passed and it plays as a client, with every player and
+	// the new client's number; or with an error: no single-process Play As Client or Listen Server session running, a
+	// StartSession, StopSession or AddClient still pending, a capture filming, invalid options, a client that joined as
+	// something else, or a timeout naming the player number it waited for.
+	UE_API void AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone);
 
 	// Ends the running play session; OnDone runs once it has shut down, with an empty error, or with the reason it could not.
 	UE_API void StopSession(TFunction<void(const FString& Error)> OnDone);

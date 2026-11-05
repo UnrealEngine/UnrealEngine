@@ -108,6 +108,16 @@ namespace
 		return true;
 	}
 
+	bool RequireFiniteRotator(const TCHAR* const What, const FRotator& Value)
+	{
+		if (Value.ContainsNaN())
+		{
+			RaiseToolError(FString::Printf(TEXT("%s must be finite, got %s."), What, *Value.ToString()));
+			return false;
+		}
+		return true;
+	}
+
 	// The director clamps a budget beyond its ceiling and logs it, which a tool caller never sees, so
 	// the ceiling is refused here by name instead.
 	bool RequireShotBudget(const TCHAR* const What, const int32 Frames, const float Seconds)
@@ -274,10 +284,13 @@ FPlayCheckSubjectInfo UPlayCheckCameraToolset::ResolveSubject(const TSubclassOf<
 }
 
 FPlayCheckStagedShots UPlayCheckCameraToolset::StageCamera(const TSubclassOf<AActor> ActorClass, const FVector Offset, const FString& NameFilter,
-	const FString& SocketName, const int32 Frames, const float Seconds, const int32 SubjectPlayer, const TOptional<TArray<int32>>& Players)
+	const FString& SocketName, const int32 Frames, const float Seconds, const int32 SubjectPlayer, const TOptional<TArray<int32>>& Players,
+	const TOptional<FRotator>& OptionalRotation)
 {
 	FPlayCheckStagedShots Result;
-	if (!UE::PlayCheckToolset::RequireFiniteVector(TEXT("Offset"), Offset) || !UE::PlayCheckToolset::RequireShotBudget(TEXT("StageCamera"), Frames, Seconds))
+	const FRotator Rotation = OptionalRotation.Get(FRotator::ZeroRotator);
+	if (!UE::PlayCheckToolset::RequireFiniteVector(TEXT("Offset"), Offset) || !UE::PlayCheckToolset::RequireFiniteRotator(TEXT("Rotation"), Rotation)
+		|| !UE::PlayCheckToolset::RequireShotBudget(TEXT("StageCamera"), Frames, Seconds))
 	{
 		return Result;
 	}
@@ -347,7 +360,7 @@ FPlayCheckStagedShots UPlayCheckCameraToolset::StageCamera(const TSubclassOf<AAc
 	{
 		const UE::PlayCheckToolset::FPlayerDirector& Target = Targets[TargetIndex];
 		USceneComponent* const Subject = Subjects[TargetIndex];
-		const bool bStaged = Target.Director->StageCamera(Subject, Socket, Offset, FRotator::ZeroRotator, Frames, Seconds);
+		const bool bStaged = Target.Director->StageCamera(Subject, Socket, Offset, Rotation, Frames, Seconds);
 		// Every refusal StageCamera makes was checked above, by CanStageCamera or on the numbers.
 		check(bStaged);
 		FPlayCheckStagedShot& Shot = Result.Shots.AddDefaulted_GetRef();

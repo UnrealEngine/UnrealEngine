@@ -103,9 +103,9 @@ struct FPlayCheckRecordedDrive
 	int32 DriveId = 0;
 	int64 StartFrame = 0;
 
-	// The drive's last input tick so far; its last input tick once it has ended. A cancelled drive whose input was queued
-	// a tick ahead also records that queued tick, which lands after the cancel, so its EndFrame can be one past the drive
-	// result's EndFrame (the last tick the drive manager advanced).
+	// The drive's last input tick so far; its last input tick once it has ended. A drive cancelled, or handing its input over
+	// to a newer drive, whose input was queued a tick ahead also records that queued tick, which lands after it ended, so its
+	// EndFrame can be one past the drive result's EndFrame (its last tick the drive manager advanced or handed over).
 	int64 EndFrame = 0;
 
 	// "running", "completed", "failed", "cancelled" or "cut_short".
@@ -181,6 +181,11 @@ public:
 	// DriveId's input is no longer applied from FirstFrameWithout on. A span another drive has opened on the same input
 	// since is left open.
 	UE_API void CloseInput(int32 PlayerNumber, int32 DriveId, int32 InputIndex, int64 FirstFrameWithout);
+
+	// DriveId's open span on the input becomes NewDriveId's, which records, flags and closes it from here as its own: one input held on
+	// from one drive into the next, with no release and no new press between them, and its game registration read on as one span.
+	// Nothing happens when DriveId has no open span on it (it never carried a tick). NewDriveId must have begun, holding the input.
+	UE_API void HandOverInput(int32 PlayerNumber, int32 DriveId, int32 NewDriveId, int32 InputIndex);
 
 	UE_API void EndDrive(int32 PlayerNumber, int32 DriveId, int64 EndFrame, const FString& Outcome, const FString& Error);
 

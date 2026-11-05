@@ -233,7 +233,52 @@ void FPlayCheckRenderModes::SetPendingSetups(const TConstArrayView<FPlayCheckSes
 	PendingSetups = Setups;
 	PendingSetupSource = EPendingSetupSource::StartSession;
 	FullyAppliedSetupPlayers.Reset();
+	AddClientSetupPlayers.Reset();
 	UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: %d StartSession client setup(s) pending, applied as each client's window is created", PendingSetups.Num());
+}
+
+void FPlayCheckRenderModes::AddPendingSetup(const FPlayCheckSessionClient& Setup)
+{
+	check(IsInGameThread());
+	const int32 ReplacedCount = PendingSetups.RemoveAll([&Setup](const FPlayCheckSessionClient& Pending) { return Pending.Player == Setup.Player; });
+	FullyAppliedSetupPlayers.Remove(Setup.Player);
+	PendingSetups.Add(Setup);
+	AddClientSetupPlayers.Add(Setup.Player);
+	// A plain Play without the preset has no setups; marked, so the preset is not loaded over this one at window creation.
+	if (PendingSetupSource == EPendingSetupSource::None)
+	{
+		PendingSetupSource = EPendingSetupSource::AddClient;
+	}
+	UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: AddClient setup for player %d pending (render mode %ls, %ls), applied as its window is created; %d setup(s) pending in all%ls",
+		Setup.Player, UE::PlayCheck::GetRenderModeName(Setup.RenderMode),
+		Setup.Window.IsSet() ? *FString::Printf(TEXT("window %dx%d at %d,%d"), Setup.Window->Width, Setup.Window->Height, Setup.Window->X, Setup.Window->Y) : TEXT("the engine's placement"),
+		PendingSetups.Num(), ReplacedCount > 0 ? TEXT(" (it replaced the pending setup that named that player)") : TEXT(""));
+}
+
+bool FPlayCheckRenderModes::IsSetupFullyApplied(const int32 Player) const
+{
+	return FullyAppliedSetupPlayers.Contains(Player);
+}
+
+bool FPlayCheckRenderModes::RemoveUnappliedAddClientSetup(const int32 Player, const TCHAR* const Reason)
+{
+	check(IsInGameThread());
+	// SetPendingSetups and ClearPendingSetups forget AddClient's players, so a later session's own setup is never dropped here.
+	if (!AddClientSetupPlayers.Contains(Player) || FullyAppliedSetupPlayers.Contains(Player))
+	{
+		return false;
+	}
+	const int32 RemovedCount = PendingSetups.RemoveAll([Player](const FPlayCheckSessionClient& Pending) { return Pending.Player == Player; });
+	check(RemovedCount == 1);
+	AddClientSetupPlayers.Remove(Player);
+	// Back to how a plain Play without the preset started, so the session's later clients are treated as before.
+	if (PendingSetupSource == EPendingSetupSource::AddClient && PendingSetups.IsEmpty())
+	{
+		PendingSetupSource = EPendingSetupSource::None;
+	}
+	UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: AddClient setup for player %d removed before any client with that number was created (%ls), so a client that arrives later with that number starts without it; %d setup(s) pending",
+		Player, Reason, PendingSetups.Num());
+	return true;
 }
 
 void FPlayCheckRenderModes::ClearPendingSetups(const TCHAR* const Reason)
@@ -242,10 +287,14 @@ void FPlayCheckRenderModes::ClearPendingSetups(const TCHAR* const Reason)
 	{
 		return;
 	}
-	UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: %d pending %ls client setup(s) cleared (%ls)", PendingSetups.Num(),
-		PendingSetupSource == EPendingSetupSource::StartSession ? TEXT("StartSession") : TEXT("preset"), Reason);
+	const TCHAR* const SourceName = PendingSetupSource == EPendingSetupSource::StartSession ? TEXT("StartSession")
+		: PendingSetupSource == EPendingSetupSource::Preset ? TEXT("preset") : TEXT("AddClient");
+	UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: %d pending %ls client setup(s) cleared (%ls)%ls", PendingSetups.Num(), SourceName, Reason,
+		PendingSetupSource != EPendingSetupSource::AddClient && !AddClientSetupPlayers.IsEmpty()
+			? *FString::Printf(TEXT(", %d of them added by AddClient"), AddClientSetupPlayers.Num()) : TEXT(""));
 	PendingSetups.Reset();
 	FullyAppliedSetupPlayers.Reset();
+	AddClientSetupPlayers.Reset();
 	PendingSetupSource = EPendingSetupSource::None;
 }
 
@@ -309,6 +358,7 @@ void FPlayCheckRenderModes::OnViewportCreated()
 		UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: player %d has no client setup; Full with the engine's placement", PlayerNumber);
 		return;
 	}
+	const bool bAddClientSetup = AddClientSetupPlayers.Contains(PlayerNumber);
 	FPlayCheckPlayer Player;
 	const bool bFound = UE::PlayCheck::FindPlayerForWorld(*WorldContext->World(), Player);
 	check(bFound);
@@ -346,7 +396,8 @@ void FPlayCheckRenderModes::OnViewportCreated()
 		// Minimized, never closed: closing any PIE window ends the whole session.
 		Window->Minimize();
 		Applied.Add(TEXT("window minimized"));
-		if (PendingSetupSource == EPendingSetupSource::Preset)
+		// AddClient re-minimizes once its client is ready, as StartSession does.
+		if (PendingSetupSource == EPendingSetupSource::Preset && !bAddClientSetup)
 		{
 			SessionControl.ScheduleHeadlessReminimize();
 		}
@@ -356,7 +407,7 @@ void FPlayCheckRenderModes::OnViewportCreated()
 		FullyAppliedSetupPlayers.Add(PlayerNumber);
 	}
 	UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: player %d set up at window creation from the %ls: %ls", PlayerNumber,
-		PendingSetupSource == EPendingSetupSource::StartSession ? TEXT("StartSession options") : TEXT("saved preset"),
+		bAddClientSetup ? TEXT("AddClient options") : PendingSetupSource == EPendingSetupSource::StartSession ? TEXT("StartSession options") : TEXT("saved preset"),
 		Applied.IsEmpty() ? TEXT("nothing to change") : *FString::Join(Applied, TEXT(", ")));
 #endif
 }

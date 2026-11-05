@@ -43,6 +43,25 @@ UPlayCheckSessionAsyncResult* UPlayCheckSessionToolset::StartSession(const FPlay
 	return Result;
 }
 
+UPlayCheckSessionAsyncResult* UPlayCheckSessionToolset::AddClient(const FPlayCheckAddClientOptions& Options)
+{
+	UPlayCheckSessionAsyncResult* const Result = NewObject<UPlayCheckSessionAsyncResult>();
+	UE::PlayCheck::AddClient(Options,
+		[StrongResult = TStrongObjectPtr<UPlayCheckSessionAsyncResult>(Result)](const FPlayCheckSessionResult& SessionResult, const FString& Error)
+		{
+			if (Error.IsEmpty())
+			{
+				UE_LOGF(LogPlayCheckToolset, Log, "AddClient: player %d joined; %d player(s) in the session", SessionResult.AddedPlayer, SessionResult.Players.Num());
+				StrongResult->SetValue(SessionResult);
+			}
+			else
+			{
+				StrongResult->SetError(Error);
+			}
+		});
+	return Result;
+}
+
 UAsyncFunctionResultVoid* UPlayCheckSessionToolset::StopSession()
 {
 	UAsyncFunctionResultVoid* const Result = NewObject<UAsyncFunctionResultVoid>();

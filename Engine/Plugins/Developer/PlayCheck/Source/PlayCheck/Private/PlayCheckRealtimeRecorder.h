@@ -116,6 +116,8 @@ public:
 	const FString& GetMp4Status() const { return Mp4Status; }
 	// Why the mp4 failed; empty unless GetMp4Status() is "failed".
 	const FString& GetMp4Error() const { return Mp4Error; }
+	// What an "ok" mp4 is missing (frames skipped while the capture region was another size); empty when it is whole.
+	const FString& GetMp4Note() const { return Mp4Note; }
 	FString GetMp4Path() const;
 
 	// FPlatformTime::Seconds() when the backbuffer each delivered still was grabbed from was presented, by filename:
@@ -380,4 +382,5 @@ private:
 	TMap<FString, uint64> FrameEngineFrameByFilename;
 	FString Mp4Status = TEXT("skipped:no_encoder");
 	FString Mp4Error;
+	FString Mp4Note;
 };

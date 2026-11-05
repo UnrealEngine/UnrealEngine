@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "GameFramework/GameModeBase.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformTime.h"
@@ -124,6 +125,44 @@ namespace UE::PlayCheck::SessionControlPrivate
 			PlaySettings.LastSize.X, PlaySettings.LastSize.Y,
 			*FString::JoinBy(PlaySettings.MultipleInstancePositions, TEXT(" "), [](const FIntPoint& Position) { return FString::Printf(TEXT("%d,%d"), Position.X, Position.Y); }));
 	}
+
+	// Empty when a request with this warmup and timeout can complete; Subject names what would never be ready in the error.
+	FString CheckWaitSeconds(const float WarmupSeconds, const float TimeoutSeconds, const TCHAR* const Subject)
+	{
+		if (!FMath::IsFinite(WarmupSeconds) || WarmupSeconds < 0.0f || !FMath::IsFinite(TimeoutSeconds) || TimeoutSeconds <= 0.0f)
+		{
+			return FString::Printf(TEXT("WarmupSeconds must be 0 or more and TimeoutSeconds more than 0, got %g and %g"), WarmupSeconds, TimeoutSeconds);
+		}
+		// The timeout counts from the request and the warmup runs inside it, so such a request could never complete.
+		if (WarmupSeconds >= TimeoutSeconds)
+		{
+			return FString::Printf(TEXT("WarmupSeconds must be less than TimeoutSeconds, got WarmupSeconds %g and TimeoutSeconds %g: the timeout counts from the request and the warmup runs inside it, so %s could never be ready in time"),
+				WarmupSeconds, TimeoutSeconds, Subject);
+		}
+		return FString();
+	}
+
+	// A client counts as ready once its PIE context has a world, a game viewport and a local player controller.
+	bool IsReadyPIEClient(const FWorldContext& WorldContext)
+	{
+		const UWorld* const ContextWorld = WorldContext.World();
+		return WorldContext.WorldType == EWorldType::PIE && ContextWorld != nullptr && WorldContext.GameViewport != nullptr
+			&& WorldContext.OwningGameInstance != nullptr && WorldContext.OwningGameInstance->GetFirstLocalPlayerController(ContextWorld) != nullptr;
+	}
+
+	// The PIE context of PIE instance PIEInstance; null when there is none (yet).
+	const FWorldContext* FindPIEContext(const int32 PIEInstance)
+	{
+		check(GEngine);
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			if (WorldContext.WorldType == EWorldType::PIE && WorldContext.PIEInstance == PIEInstance)
+			{
+				return &WorldContext;
+			}
+		}
+		return nullptr;
+	}
 #endif
 }
 
@@ -161,6 +200,11 @@ FPlayCheckSessionControl::~FPlayCheckSessionControl()
 		StopRequest.Reset();
 		OnDone(TEXT("the PlayCheck module is shutting down"));
 	}
+	if (AddClientRequest.IsSet())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(AddClientTickHandle);
+		CompleteAddClient(FPlayCheckSessionResult(), TEXT("the PlayCheck module is shutting down"));
+	}
 	RestoreWindowFields();
 #endif
 }
@@ -195,16 +239,16 @@ void FPlayCheckSessionControl::StartSession(const FPlayCheckSessionOptions& Opti
 		Refuse(FString::Printf(TEXT("NumClients must be 1..%d, got %d"), MaxSessionClients, Options.NumClients));
 		return;
 	}
-	if (!FMath::IsFinite(Options.WarmupSeconds) || Options.WarmupSeconds < 0.0f || !FMath::IsFinite(Options.TimeoutSeconds) || Options.TimeoutSeconds <= 0.0f)
+	const FString WaitError = CheckWaitSeconds(Options.WarmupSeconds, Options.TimeoutSeconds, TEXT("the session"));
+	if (!WaitError.IsEmpty())
 	{
-		Refuse(FString::Printf(TEXT("WarmupSeconds must be 0 or more and TimeoutSeconds more than 0, got %g and %g"), Options.WarmupSeconds, Options.TimeoutSeconds));
+		Refuse(WaitError);
 		return;
 	}
-	// The timeout counts from the request and the warmup runs inside it, so such a request could never complete.
-	if (Options.WarmupSeconds >= Options.TimeoutSeconds)
+	UClass* const GameModeClass = Options.GameMode.Get();
+	if (GameModeClass != nullptr && GameModeClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
 	{
-		Refuse(FString::Printf(TEXT("WarmupSeconds must be less than TimeoutSeconds, got WarmupSeconds %g and TimeoutSeconds %g: the timeout counts from the request and the warmup runs inside it, so the session could never be ready in time"),
-			Options.WarmupSeconds, Options.TimeoutSeconds));
+		Refuse(FString::Printf(TEXT("GameMode %s is abstract, deprecated or replaced by a newer version, so no game mode can be spawned from it"), *GameModeClass->GetPathName()));
 		return;
 	}
 	TSet<int32> SetupPlayers;
@@ -254,6 +298,9 @@ void FPlayCheckSessionControl::StartSession(const FPlayCheckSessionOptions& Opti
 	Params.EditorPlaySettings = PlaySettings;
 	Params.SessionDestination = EPlaySessionDestinationType::InProcess;
 	Params.WorldType = EPlaySessionWorldType::PlayInEditor;
+	// The engine sets it on every in-process instance's world settings, late joiners included.
+	Params.GameModeOverride = Options.GameMode;
+	SessionGameMode.Reset(GameModeClass);
 
 	StartRequest.Emplace();
 	StartRequest->Options = Options;
@@ -262,9 +309,10 @@ void FPlayCheckSessionControl::StartSession(const FPlayCheckSessionOptions& Opti
 	StartRequest->PhaseStartSeconds = StartRequest->RequestSeconds;
 	bPostStartedFired = false;
 	StartTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPlayCheckSessionControl::TickStart));
-	UE_LOGF(LogPlayCheck, Log, "StartSession: requesting %ls with NumClients %d, %ls, %d client setup(s), warmup %.1f s, timeout %.0f s",
+	UE_LOGF(LogPlayCheck, Log, "StartSession: requesting %ls with NumClients %d, %ls, %ls, %d client setup(s), warmup %.1f s, timeout %.0f s",
 		GetPlayNetModeName(ToPlayNetMode(Options.NetMode)), Options.NumClients,
 		Options.bFirstClientInLevelViewport ? TEXT("the first client in the level editor viewport") : TEXT("every client in a floating window"),
+		GameModeClass != nullptr ? *FString::Printf(TEXT("game mode %s"), *GameModeClass->GetPathName()) : TEXT("the map's own game mode"),
 		Options.Clients.Num(), Options.WarmupSeconds, Options.TimeoutSeconds);
 	GEditor->RequestPlaySession(Params);
 #else
@@ -316,6 +364,112 @@ void FPlayCheckSessionControl::StopSession(TFunction<void(const FString&)> OnDon
 #else
 	UE_LOGF(LogPlayCheck, Warning, "StopSession: refused -- StopSession needs the editor");
 	OnDone(TEXT("StopSession needs the editor"));
+#endif
+}
+
+void FPlayCheckSessionControl::AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone)
+{
+	check(IsInGameThread());
+	using namespace UE::PlayCheck::SessionControlPrivate;
+	const auto Refuse = [&OnDone](const FString& Error)
+	{
+		UE_LOGF(LogPlayCheck, Warning, "AddClient: refused -- %ls", *Error);
+		OnDone(FPlayCheckSessionResult(), Error);
+	};
+#if WITH_EDITOR
+	if (GEditor == nullptr)
+	{
+		Refuse(TEXT("AddClient needs the editor"));
+		return;
+	}
+	if (AddClientRequest.IsSet())
+	{
+		Refuse(FString::Printf(TEXT("another AddClient is still waiting for player %d to join"), AddClientRequest->ExpectedPlayer));
+		return;
+	}
+	if (StartRequest.IsSet())
+	{
+		Refuse(TEXT("a StartSession is still starting its session; add the client once it has completed"));
+		return;
+	}
+	if (StopRequest.IsSet())
+	{
+		Refuse(TEXT("a StopSession is still ending the session"));
+		return;
+	}
+	const TOptional<FPlayInEditorSessionInfo> SessionInfo = GEditor->GetPlayInEditorSessionInfo();
+	if (!SessionInfo.IsSet())
+	{
+		Refuse(GEditor->IsPlaySessionRequestQueued() ? TEXT("the play session is queued but has not started yet")
+			: TEXT("no Play In Editor session is running -- StartSession starts one"));
+		return;
+	}
+	if (SessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor)
+	{
+		Refuse(TEXT("the session is Simulate In Editor, which has no clients to add to"));
+		return;
+	}
+	const ULevelEditorPlaySettings* const SessionSettings = SessionInfo->OriginalRequestParams.EditorPlaySettings;
+	check(SessionSettings);
+	bool bRunUnderOneProcess = false;
+	SessionSettings->GetRunUnderOneProcess(bRunUnderOneProcess);
+	if (SessionInfo->OriginalRequestParams.SessionDestination != EPlaySessionDestinationType::InProcess || !bRunUnderOneProcess)
+	{
+		Refuse(TEXT("the session does not run every instance in the editor's own process (Run Under One Process is off, or it plays outside the editor), so a late joiner would be a separate process PlayCheck can't reach -- StartSession starts a single-process session"));
+		return;
+	}
+	EPlayNetMode SessionNetMode = PIE_Standalone;
+	SessionSettings->GetPlayNetMode(SessionNetMode);
+	if (SessionNetMode == PIE_Standalone)
+	{
+		Refuse(TEXT("the session is Standalone: a late joiner would be one more unconnected instance, not a client of anything -- AddClient needs a Play As Client or Listen Server session"));
+		return;
+	}
+	if (SessionInfo->bUsingOnlinePlatform)
+	{
+		Refuse(TEXT("the session uses online logins: the engine creates a late joiner only after a login of its own, and does nothing when it is short of PIE logins -- turn off Use Online Logins in the editor's play settings"));
+		return;
+	}
+	const FString WaitError = CheckWaitSeconds(Options.WarmupSeconds, Options.TimeoutSeconds, TEXT("the new client"));
+	if (!WaitError.IsEmpty())
+	{
+		Refuse(WaitError);
+		return;
+	}
+	FString RectError;
+	if (Options.Window.IsSet() && !ValidateRect(Options.Window.GetValue(), TEXT("the new client's window"), RectError))
+	{
+		Refuse(RectError);
+		return;
+	}
+	// A capture picks the worlds it films when it starts, and the new window takes focus and hitches every frame it films.
+	if (FPlayCheckModule::Get().IsCapturing())
+	{
+		Refuse(TEXT("a PlayCheck capture is filming: it films only the players it started with, and the new client's window would take focus and hitch its frames -- add the client before the capture starts or after it ends"));
+		return;
+	}
+
+	// The editor numbers the late joiner's PIE instance with the session's next instance count.
+	const int32 ExpectedPlayer = SessionInfo->PIEInstanceCount;
+	FPlayCheckSessionClient Setup;
+	Setup.Player = ExpectedPlayer;
+	Setup.RenderMode = Options.RenderMode;
+	Setup.Window = Options.Window;
+	FPlayCheckModule::GetRenderModes().AddPendingSetup(Setup);
+
+	AddClientRequest.Emplace();
+	AddClientRequest->Options = Options;
+	AddClientRequest->OnDone = MoveTemp(OnDone);
+	AddClientRequest->ExpectedPlayer = ExpectedPlayer;
+	AddClientRequest->RequestSeconds = FPlatformTime::Seconds();
+	AddClientTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPlayCheckSessionControl::TickAddClient));
+	UE_LOGF(LogPlayCheck, Log, "AddClient: requesting a late-joining client of the %ls session as player %d (render mode %ls, %ls), warmup %.1f s, timeout %.0f s",
+		GetPlayNetModeName(SessionNetMode), ExpectedPlayer, UE::PlayCheck::GetRenderModeName(Options.RenderMode),
+		Options.Window.IsSet() ? *FString::Printf(TEXT("window %s"), *DescribeRect(Options.Window.GetValue())) : TEXT("the engine's window placement"),
+		Options.WarmupSeconds, Options.TimeoutSeconds);
+	GEditor->RequestLateJoin();
+#else
+	Refuse(TEXT("AddClient needs the editor"));
 #endif
 }
 
@@ -874,6 +1028,115 @@ void FPlayCheckSessionControl::CompleteStart(const FPlayCheckSessionResult& Resu
 		if (GEditor == nullptr || !GEditor->IsPlaySessionInProgress())
 		{
 			FPlayCheckModule::GetRenderModes().ClearPendingSetups(TEXT("StartSession failed and no session is running"));
+			SessionGameMode.Reset();
+		}
+	}
+	OnDone(Result, Error);
+}
+
+bool FPlayCheckSessionControl::TickAddClient(const float /*DeltaSeconds*/)
+{
+	using namespace UE::PlayCheck::SessionControlPrivate;
+	check(AddClientRequest.IsSet());
+	check(GEditor);
+	FAddClientRequest& Request = AddClientRequest.GetValue();
+	const double NowSeconds = FPlatformTime::Seconds();
+	const double ElapsedSeconds = NowSeconds - Request.RequestSeconds;
+	if (Request.bSessionShutDown || !GEditor->IsPlayingSessionInEditor())
+	{
+		CompleteAddClient(FPlayCheckSessionResult(), FString::Printf(TEXT("the play session ended before player %d was ready"), Request.ExpectedPlayer));
+		return false;
+	}
+	const FWorldContext* const ClientContext = FindPIEContext(Request.ExpectedPlayer);
+	if (ClientContext != nullptr && !Request.bContextSeen)
+	{
+		Request.bContextSeen = true;
+		UE_LOGF(LogPlayCheck, Log, "AddClient: the editor created player %d's world context after %.1f s; waiting for its world, viewport and local player controller",
+			Request.ExpectedPlayer, ElapsedSeconds);
+	}
+	if (ClientContext == nullptr || !IsReadyPIEClient(*ClientContext))
+	{
+		if (Request.WarmupStartSeconds.IsSet())
+		{
+			Request.WarmupStartSeconds.Reset();
+			UE_LOGF(LogPlayCheck, Log, "AddClient: player %d is no longer ready after %.1f s (%ls); its warmup restarts once it is",
+				Request.ExpectedPlayer, ElapsedSeconds, ClientContext == nullptr ? TEXT("its world context is gone") : TEXT("it lost its world, viewport or local player controller, as a travel does"));
+		}
+		if (ElapsedSeconds > Request.Options.TimeoutSeconds)
+		{
+			CompleteAddClient(FPlayCheckSessionResult(), Request.bContextSeen
+				? FString::Printf(TEXT("timed out after %.0f s: player %d was created but never had a world, a viewport and a local player controller at once (it may still be connecting); it is left in the session -- StopSession ends it"),
+					ElapsedSeconds, Request.ExpectedPlayer)
+				: FString::Printf(TEXT("timed out after %.0f s waiting for player %d: no such client appeared, so the client may never have been created (the editor's late join can fail with only a message log warning)"),
+					ElapsedSeconds, Request.ExpectedPlayer));
+			return false;
+		}
+		return true;
+	}
+	if (!Request.WarmupStartSeconds.IsSet())
+	{
+		Request.WarmupStartSeconds = NowSeconds;
+		UE_LOGF(LogPlayCheck, Log, "AddClient: player %d ready (a world, a viewport and a local player controller) after %.1f s; warming up for %.1f s",
+			Request.ExpectedPlayer, ElapsedSeconds, Request.Options.WarmupSeconds);
+	}
+	const double WarmupElapsedSeconds = NowSeconds - Request.WarmupStartSeconds.GetValue();
+	// As in TickStart: the deadline counts from the request, so a readiness or a warmup's end first seen past it fails.
+	if (ElapsedSeconds > Request.Options.TimeoutSeconds)
+	{
+		CompleteAddClient(FPlayCheckSessionResult(), FString::Printf(
+			TEXT("timed out after %.0f s with player %d ready (a world, a viewport and a local player controller), %.1f of the %.1f s warmup passed; it is left in the session -- StopSession ends it"),
+			ElapsedSeconds, Request.ExpectedPlayer, FMath::Min(WarmupElapsedSeconds, static_cast<double>(Request.Options.WarmupSeconds)), Request.Options.WarmupSeconds));
+		return false;
+	}
+	if (WarmupElapsedSeconds < Request.Options.WarmupSeconds)
+	{
+		return true;
+	}
+	FPlayCheckPlayer Player;
+	const bool bFound = UE::PlayCheck::FindPlayerForWorld(*ClientContext->World(), Player);
+	check(bFound);
+	// A client whose connection failed travels to the default map on its own, as a Standalone instance.
+	if (Player.Role != EPlayCheckPlayerRole::Client)
+	{
+		CompleteAddClient(FPlayCheckSessionResult(), FString::Printf(TEXT("player %d plays as %s, not as a client of the session (its connection may have failed); it is left in the session -- StopSession ends it"),
+			Request.ExpectedPlayer, UE::PlayCheck::GetPlayerRoleName(Player.Role)));
+		return false;
+	}
+	ReminimizeHeadlessClients(TEXT("AddClient"));
+	FPlayCheckSessionResult Result;
+	for (const FPlayCheckPlayer& LivePlayer : UE::PlayCheck::ListLivePlayers())
+	{
+		Result.Players.Add(UE::PlayCheck::DescribePlayerInfo(LivePlayer));
+	}
+	Result.AddedPlayer = Request.ExpectedPlayer;
+	const bool bSetupApplied = FPlayCheckModule::GetRenderModes().IsSetupFullyApplied(Request.ExpectedPlayer);
+	if (!bSetupApplied)
+	{
+		Result.UnappliedClientSetups.Add(Request.ExpectedPlayer);
+		UE_LOGF(LogPlayCheck, Warning, "AddClient: player %d's setup was not fully applied: its window was not created as a floating window", Request.ExpectedPlayer);
+	}
+	UE_LOGF(LogPlayCheck, Log, "AddClient: player %d joined as a client after %.1f s, its setup %ls; %d player(s) in the session", Request.ExpectedPlayer, ElapsedSeconds,
+		bSetupApplied ? TEXT("applied") : TEXT("not fully applied"), Result.Players.Num());
+	CompleteAddClient(Result, FString());
+	return false;
+}
+
+void FPlayCheckSessionControl::CompleteAddClient(const FPlayCheckSessionResult& Result, const FString& Error)
+{
+	check(AddClientRequest.IsSet());
+	const TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone = MoveTemp(AddClientRequest->OnDone);
+	const int32 ExpectedPlayer = AddClientRequest->ExpectedPlayer;
+	AddClientRequest.Reset();
+	AddClientTickHandle.Reset();
+	if (!Error.IsEmpty())
+	{
+		UE_LOGF(LogPlayCheck, Warning, "AddClient: failed -- %ls", *Error);
+		// A client created with that number has had its setup applied already, and keeps it (a Headless window stays one
+		// the next re-minimize covers); one never created must not leave its setup to whatever client takes the number.
+		if (!FPlayCheckModule::GetRenderModes().RemoveUnappliedAddClientSetup(ExpectedPlayer, TEXT("AddClient failed")))
+		{
+			UE_LOGF(LogPlayCheck, Log, "AddClient: player %d's setup is not removed: it was applied as that client's window was created, or the session's setups were cleared since",
+				ExpectedPlayer);
 		}
 	}
 	OnDone(Result, Error);
@@ -933,6 +1196,7 @@ bool FPlayCheckSessionControl::CancelQueuedPlaySession()
 	UE_LOGF(LogPlayCheck, Log, "StopSession: the play session was still queued, with no play world yet -- cancelled the request before the editor started it%ls",
 		bStartWaiting ? TEXT("; the StartSession waiting on it fails") : TEXT(""));
 	FPlayCheckModule::GetRenderModes().ClearPendingSetups(TEXT("StopSession cancelled the queued play session"));
+	SessionGameMode.Reset();
 	if (bStartWaiting)
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(StartTickHandle);
@@ -947,9 +1211,7 @@ int32 FPlayCheckSessionControl::CountReadyClients() const
 	int32 ReadyCount = 0;
 	for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
 	{
-		const UWorld* const ContextWorld = WorldContext.World();
-		if (WorldContext.WorldType == EWorldType::PIE && ContextWorld != nullptr && WorldContext.GameViewport != nullptr
-			&& WorldContext.OwningGameInstance != nullptr && WorldContext.OwningGameInstance->GetFirstLocalPlayerController(ContextWorld) != nullptr)
+		if (UE::PlayCheck::SessionControlPrivate::IsReadyPIEClient(WorldContext))
 		{
 			++ReadyCount;
 		}
@@ -1036,9 +1298,15 @@ void FPlayCheckSessionControl::OnShutdown(const bool /*bIsSimulating*/)
 {
 	// Broadcast at the end of EndPlayMap, after the engine saved the windows' last positions.
 	bShutdownFired = true;
+	// Failed on its next tick rather than inside the engine's shutdown broadcast.
+	if (AddClientRequest.IsSet())
+	{
+		AddClientRequest->bSessionShutDown = true;
+	}
 	RestoreWindowFields();
 	ViewportSlots.Reset();
 	FPlayCheckModule::GetRenderModes().ClearPendingSetups(TEXT("the play session shut down"));
+	SessionGameMode.Reset();
 }
 
 void FPlayCheckSessionControl::RestoreWindowFields()
@@ -1110,6 +1378,11 @@ namespace UE::PlayCheck
 	void StopSession(TFunction<void(const FString& Error)> OnDone)
 	{
 		FPlayCheckModule::GetSessionControl().StopSession(MoveTemp(OnDone));
+	}
+
+	void AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone)
+	{
+		FPlayCheckModule::GetSessionControl().AddClient(Options, MoveTemp(OnDone));
 	}
 
 	bool DescribeDesktop(FPlayCheckDesktop& OutDesktop, FString& OutError)

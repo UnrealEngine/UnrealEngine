@@ -81,7 +81,7 @@ TArray<FPlayCheckSceneWorldInfo> USceneQueryToolset::ListSceneWorlds()
 
 FPlayCheckSceneRecordingStatus USceneQueryToolset::StartSceneRecording(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 	TOptional<TArray<FString>> Properties, const FString& NamePattern, const FString& Subject, const int32 EveryNFrames, const bool bWriteJsonLines, const bool bIncludeEnvironment,
-	const FString& Name, const FString& World)
+	const bool bCaptureLogs, const EPlayCheckSceneLogVerbosity LogVerbosity, const FString& LogCategories, const FString& Name, const FString& World)
 {
 	UPlayCheckSceneRecorder* const Recorder = UE::PlayCheckSceneToolset::RequireRecorder(World);
 	if (Recorder == nullptr)
@@ -97,6 +97,9 @@ FPlayCheckSceneRecordingStatus USceneQueryToolset::StartSceneRecording(TOptional
 	Options.EveryNFrames = EveryNFrames;
 	Options.bWriteJsonLines = bWriteJsonLines;
 	Options.bIncludeEnvironment = bIncludeEnvironment;
+	Options.bCaptureLogs = bCaptureLogs;
+	Options.LogVerbosity = LogVerbosity;
+	Options.LogCategories = LogCategories.TrimStartAndEnd();
 	Options.Name = Name;
 	return UE::PlayCheckSceneToolset::ValueOrToolError(Recorder->StartRecording(Options));
 }

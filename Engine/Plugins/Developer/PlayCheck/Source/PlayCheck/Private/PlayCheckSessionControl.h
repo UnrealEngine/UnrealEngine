@@ -6,14 +6,15 @@
 #include "Containers/Ticker.h"
 #include "Misc/Optional.h"
 #include "PlayCheckSessionTypes.h"
+#include "UObject/StrongObjectPtr.h"
 
 class SWindow;
 class UGameViewportClient;
 struct FPlayCheckPlayer;
 struct FWorldContext;
 
-// Starts and stops play sessions for agents and places client windows: the editor plumbing
-// behind UE::PlayCheck::StartSession, StopSession, DescribeDesktop and ArrangeWindows.
+// Starts and stops play sessions for agents, adds late-joining clients and places client windows: the editor plumbing
+// behind UE::PlayCheck::StartSession, StopSession, AddClient, DescribeDesktop and ArrangeWindows.
 //
 // StartSession copies the editor's play settings, sets the net mode, the client count and one process on the copy, and
 // requests the session with it, so the user's own settings are never changed. Each client's setup is handed to
@@ -22,6 +23,11 @@ struct FWorldContext;
 // copied settings (Lyra forces Standalone on maps that ask for it). It completes the request once every expected client
 // has a world, a viewport and a local controller and the warmup has passed, and the roles match the net mode. A session
 // that is not the one asked for is ended and reported, never handed back as a success.
+//
+// AddClient asks the editor for a late joiner (UEditorEngine::RequestLateJoin, the Add Client button), which the editor
+// creates on its next tick as the next PIE instance, so its player number is known before the request. Its setup is
+// added to FPlayCheckRenderModes' pending setups; a watcher completes the request once that client is ready, its warmup
+// has passed and it plays as a client.
 //
 // Window positions (Pitfall 6): the engine saves every PIE window's last position and size into the play settings CDO and
 // its ini when play ends. The first time PlayCheck changes a window in a session (places, minimizes or restores it), the
@@ -43,6 +49,7 @@ public:
 
 	void StartSession(const FPlayCheckSessionOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
 	void StopSession(TFunction<void(const FString&)> OnDone);
+	void AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
 	bool DescribeDesktop(FPlayCheckDesktop& OutDesktop, FString& OutError) const;
 	bool ArrangeWindows(TConstArrayView<FPlayCheckWindowPlacement> Placements, FString& OutError);
 
@@ -131,9 +138,24 @@ private:
 		double RequestSeconds = 0.0;
 	};
 
+	struct FAddClientRequest
+	{
+		FPlayCheckAddClientOptions Options;
+		TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone;
+		// The PIE instance number the editor gives the late joiner: the session's PIEInstanceCount at the request.
+		int32 ExpectedPlayer = INDEX_NONE;
+		double RequestSeconds = 0.0;
+		TOptional<double> WarmupStartSeconds;
+		bool bContextSeen = false;
+		// Set by UE::Editor::PIE::OnShutdown: the session the client was to join has ended.
+		bool bSessionShutDown = false;
+	};
+
 	bool TickStart(float DeltaSeconds);
 	bool TickStop(float DeltaSeconds);
+	bool TickAddClient(float DeltaSeconds);
 	void CompleteStart(const FPlayCheckSessionResult& Result, const FString& Error);
+	void CompleteAddClient(const FPlayCheckSessionResult& Result, const FString& Error);
 
 	// For StopSession: cancels a play session request the editor has not started yet, which has no world for the end
 	// request, drops its pending client setups and fails the StartSession waiting on it. False, changing nothing, when no
@@ -171,6 +193,14 @@ private:
 	TOptional<FStopRequest> StopRequest;
 	FTSTicker::FDelegateHandle StopTickHandle;
 	bool bShutdownFired = false;
+
+	TOptional<FAddClientRequest> AddClientRequest;
+	FTSTicker::FDelegateHandle AddClientTickHandle;
+
+	// StartSession's GameMode, from the request until the session shuts down or its start fails with no session left. The
+	// engine holds the class in its queued request and its session info, which the garbage collector does not see, and
+	// sets it again on each late joiner's world settings; a class loaded only for the call would otherwise be collected.
+	TStrongObjectPtr<UClass> SessionGameMode;
 
 	// The pending re-minimize of a preset's Headless clients (ScheduleHeadlessReminimize).
 	FTSTicker::FDelegateHandle PresetReminimizeTickHandle;

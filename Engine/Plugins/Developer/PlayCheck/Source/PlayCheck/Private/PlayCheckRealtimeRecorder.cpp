@@ -1321,11 +1321,19 @@ void FPlayCheckRealtimeRecorder::Stop()
 			}
 			if (SizeSkippedFrameCount > 0)
 			{
-				// The file plays, but it holds the last frame before the resize over the gap, or ends there.
-				Mp4Error += FString::Printf(
-					TEXT("%s%d of %d frames were not encoded because the capture region changed size from the %dx%d NVENC opened at, so the mp4 at %s is missing that footage; the stills cover it"),
-					Mp4Error.IsEmpty() ? TEXT("") : TEXT("; "),
-					SizeSkippedFrameCount, EncodedFrameCount + SizeSkippedFrameCount, EncodeWidth, EncodeHeight, *Mp4AbsolutePath);
+				// The file plays, holding the last frame before the resize over the gap or ending there, so on its own it
+				// stays "ok": a resize must not cost the footage around it. An mp4 failed for another reason says it too.
+				const FString SkippedNote = FString::Printf(
+					TEXT("%d of %d frames were not encoded because the capture region changed size from the %dx%d NVENC opened at, so the mp4 is missing that footage; the stills cover it"),
+					SizeSkippedFrameCount, EncodedFrameCount + SizeSkippedFrameCount, EncodeWidth, EncodeHeight);
+				if (Mp4Error.IsEmpty())
+				{
+					Mp4Note = SkippedNote;
+				}
+				else
+				{
+					Mp4Error += TEXT("; ") + SkippedNote;
+				}
 			}
 		}
 		Mp4Status = Mp4Error.IsEmpty() ? TEXT("ok") : TEXT("failed");

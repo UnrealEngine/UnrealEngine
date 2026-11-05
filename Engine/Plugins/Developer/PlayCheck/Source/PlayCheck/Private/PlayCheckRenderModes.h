@@ -39,7 +39,8 @@ enum class EVisibilityBasedAnimTickOption : uint8;
 // the setting still holds PlayCheck's value; a value some other writer set since is kept. Leaving Headless while a
 // loading screen holds bDisableWorldRendering true hands back false: PlayCheck can't see a true written over its own.
 //
-// Creation-time setups: StartSession, or a saved UPlayCheckSessionPreset on a plain Play, hands over per-player setups.
+// Creation-time setups: StartSession, or a saved UPlayCheckSessionPreset on a plain Play, hands over per-player setups,
+// and AddClient adds one for the late-joining client it requests.
 // As each PIE client's viewport is created (UGameViewportClient::OnViewportCreated, before BeginPlay and before its
 // first frame) its render mode is applied -- a Headless client's world rendering goes off at once, with no tiny frames,
 // since it never rendered -- then its window is placed and, when Headless, minimized. Windows are never closed.
@@ -64,6 +65,19 @@ public:
 
 	// StartSession's setups for the session it is about to request, applied to each client as its window is created.
 	void SetPendingSetups(TConstArrayView<FPlayCheckSessionClient> Setups);
+
+	// AddClient's setup for the late-joining client it is about to request, applied as that client's window is created.
+	// Added to the pending setups, replacing any for the same player, without touching what is already applied.
+	void AddPendingSetup(const FPlayCheckSessionClient& Setup);
+
+	// Whether Player's pending setup has been fully applied: its client's window was created, and any rect it had was
+	// for a floating window.
+	bool IsSetupFullyApplied(int32 Player) const;
+
+	// For an AddClient that failed: drops its pending setup for Player while no client with that number has had its
+	// window created, so a client that arrives later with that number (a late joiner, the toolbar's Add Client) doesn't
+	// inherit it. A setup already applied, or one AddClient did not add, is left. True when one was dropped.
+	bool RemoveUnappliedAddClientSetup(int32 Player, const TCHAR* Reason);
 
 	// Forgets the pending setups (StartSession's or the preset's); the play session ended or never started.
 	void ClearPendingSetups(const TCHAR* Reason);
@@ -196,10 +210,14 @@ private:
 	{
 		None,
 		StartSession,
-		Preset
+		Preset,
+		// Only AddClient's setups: the session itself started with none.
+		AddClient
 	};
 	EPendingSetupSource PendingSetupSource = EPendingSetupSource::None;
 	TArray<FPlayCheckSessionClient> PendingSetups;
 	TSet<int32> FullyAppliedSetupPlayers;
+	// The players whose pending setup AddClient added, whatever the session's own setups came from.
+	TSet<int32> AddClientSetupPlayers;
 	FDelegateHandle ViewportCreatedHandle;
 };
