@@ -317,15 +317,23 @@ void FIKRetargetRuntimeOverrideManager::RebuildCache(FIKRetargetProcessor& Proce
 					
 					const int32 CurrentOffset = CachedValuePool.Num();
 					CachedValuePool.AddUninitialized(ValueSize);
-							
+					
 					uint8* PoolEntryAddress = CachedValuePool.GetData() + CurrentOffset;
-							
+					
 					const TCHAR* ImportResult = LeafProp->ImportText_Direct(*PropOverride.GetValueString(), PoolEntryAddress, nullptr, PPF_None);
 					if (!ensure(ImportResult))
 					{
 						CompiledOverrides.Pop();
 						CachedValuePool.ShrinkToNum(CurrentOffset, EAllowShrinking::No);
 						continue; 
+					}
+					
+					// TODO: Handle bitfields here as well
+					const FBoolProperty* BoolProp = CastField<FBoolProperty>(LeafProp);
+					if (BoolProp && BoolProp->IsNativeBool())
+					{
+						// ImportText ORs True into the existing byte; the slot is uninitialized, so store a clean 0/1
+						*PoolEntryAddress = BoolProp->GetPropertyValue(PoolEntryAddress) ? 1 : 0;
 					}
 
 					NewMove.SourcePoolOffset = CurrentOffset;
