@@ -5,12 +5,12 @@
 #include "Containers/Ticker.h"
 #include "EditorValidatorSubsystem.h"
 #include "Internationalization/Regex.h"
-#include "ISourceControlWindowsModule.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
 #include "SourceControlOperations.h"
+#include "SourceControlSubmitOverride.h"
 #include "SubmitToolEditorSettings.h"
 
 #define LOCTEXT_NAMESPACE "FSubmitToolEditor"
@@ -79,8 +79,8 @@ void FSubmitToolEditorModule::ShutdownModule()
 
 void FSubmitToolEditorModule::RegisterSubmitOverrideDelegate(const USubmitToolEditorSettings* InSettings)
 {
-	ISourceControlWindowsModule& SourceControlWindowsModule = ISourceControlWindowsModule::Get();
-	if (!SourceControlWindowsModule.SubmitOverrideDelegate.IsBound())
+	FSourceControlSubmitOverrides& SubmitOverrides = ISourceControlModule::GetSubmitOverrides();
+	if (!SubmitOverrides.SubmitOverrideDelegate.IsBound())
 	{
 		UE_LOGF(LogSubmitToolEditor, Display, "Registering SubmitTool to handle submissions from the editor");
 
@@ -97,19 +97,19 @@ void FSubmitToolEditorModule::RegisterSubmitOverrideDelegate(const USubmitToolEd
 		}
 
 		UE_LOGF(LogSubmitToolEditor, Display, "Registering Submit Tool with Path:'%ls' and Args: '%ls'", *InSettings->SubmitToolPath, *InSettings->SubmitToolArguments);
-		ISourceControlWindowsModule::Get().CanSubmitOverrideDelegate.BindRaw(this, &FSubmitToolEditorModule::OnCanSubmitToolOverrideCallback);
-		ISourceControlWindowsModule::Get().SubmitOverrideDelegate.BindRaw(this, &FSubmitToolEditorModule::OnSubmitToolOverrideCallback);
+		SubmitOverrides.CanSubmitOverrideDelegate.BindRaw(this, &FSubmitToolEditorModule::OnCanSubmitToolOverrideCallback);
+		SubmitOverrides.SubmitOverrideDelegate.BindRaw(this, &FSubmitToolEditorModule::OnSubmitToolOverrideCallback);
 	}
 }
 
 void FSubmitToolEditorModule::UnregisterSubmitOverrideDelegate()
 {
-	ISourceControlWindowsModule* SourceControlModule = ISourceControlWindowsModule::TryGet();
+	FSourceControlSubmitOverrides& SubmitOverrides = ISourceControlModule::GetSubmitOverrides();
 
-	if (SourceControlModule != nullptr && SourceControlModule->SubmitOverrideDelegate.IsBound())
+	if (SubmitOverrides.SubmitOverrideDelegate.IsBound())
 	{
 		UE_LOGF(LogSubmitToolEditor, Display, "Unregistering Submit Tool.");
-		SourceControlModule->SubmitOverrideDelegate.Unbind();
+		SubmitOverrides.SubmitOverrideDelegate.Unbind();
 	}
 }
 

@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "ISourceControlChangelist.h"
 #include "ISourceControlChangelistState.h"
+#include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlRevision.h"
 #include "ISourceControlState.h"
@@ -16,7 +17,7 @@
 #include "Widgets/SNullWidget.h"
 #endif
 
-namespace UE::EditorToolset::Testing
+namespace UE::SourceControl::Testing
 {
 	/// Local alias for the spelling ISourceControlRevision uses everywhere it's
 	/// passed around (the upstream SourceControl module defines the equivalent
@@ -42,7 +43,7 @@ namespace UE::EditorToolset::Testing
 		/// means Get() returns false (the default — a fake can't produce real
 		/// revision bytes). Set this to the local path of an existing package to
 		/// exercise paths that load the revision as a UPackage (e.g.
-		/// USourceControlToolset::LoadAssetRevision's success branch).
+		/// USourceControlHelpers::LoadAssetRevision's success branch).
 		FString MockGetFilePath;
 	};
 
@@ -69,7 +70,7 @@ namespace UE::EditorToolset::Testing
 	/// ISourceControlChangelist returned by the fake provider after a successful
 	/// FNewChangelist operation. The identifier is set by the fake provider from
 	/// FFakeSourceControlProvider::NextChangelistIdentifier so tests can control
-	/// the value the toolset returns to its caller.
+	/// the value the code under test returns to its caller.
 	class FFakeSourceControlChangelist : public ISourceControlChangelist
 	{
 	public:
@@ -129,14 +130,14 @@ namespace UE::EditorToolset::Testing
 	};
 
 	/// ISourceControlRevision that exposes a FFakeAssetRevisionData. Only the fields
-	/// USourceControlToolset reads are wired to caller-controlled data; Get/GetAnnotated
+	/// the changelist and revision helpers read are wired to caller-controlled data; Get/GetAnnotated
 	/// return false (a fake can't materialize real revision bytes).
 	class FFakeSourceControlRevision : public ISourceControlRevision
 	{
 	public:
 		explicit FFakeSourceControlRevision(FFakeAssetRevisionData InData) : Data(MoveTemp(InData)) {}
 
-		// Fields that matter to USourceControlToolset.
+		// Fields that matter to the changelist and revision helpers.
 		virtual const FString& GetRevision() const override                                              { return Data.Revision; }
 		virtual int32 GetRevisionNumber() const override                                                 { return Data.RevisionNumber; }
 		virtual int32 GetCheckInIdentifier() const override                                              { return Data.Changelist; }
@@ -148,7 +149,7 @@ namespace UE::EditorToolset::Testing
 		virtual const FString& GetClientSpec() const override                                            { return Data.ClientSpec; }
 		virtual int32 GetFileSize() const override                                                       { return Data.FileSize; }
 
-		// If MockGetFilePath is set, point Get() at it so DiffUtils::LoadPackageForDiff
+		// If MockGetFilePath is set, point Get() at it so USourceControlHelpers::LoadPackageForDiff
 		// can load that file as a package; otherwise Get() returns false (a fake can't
 		// produce real revision bytes on its own).
 		virtual bool Get(FString& InOutFilename, EConcurrency::Type InConcurrency = EConcurrency::Synchronous) const override;
@@ -161,14 +162,14 @@ namespace UE::EditorToolset::Testing
 	};
 
 	/// ISourceControlState that exposes a FFakeSourceControlStateData. Most accessors
-	/// are no-op stubs — only the fields USourceControlToolset reads (Filename,
+	/// are no-op stubs, only the fields the helpers read (Filename,
 	/// IsCheckedOut, IsCheckedOutOther, history) are wired up to caller-controlled data.
 	class FFakeSourceControlState : public ISourceControlState
 	{
 	public:
 		explicit FFakeSourceControlState(FFakeSourceControlStateData InData) : Data(MoveTemp(InData)), TimeStamp(FDateTime::UtcNow()) {}
 
-		// Fields that matter to USourceControlToolset.
+		// Fields that matter to the changelist and revision helpers.
 		virtual bool IsCheckedOut() const override                                                       { return Data.bIsCheckedOut; }
 		virtual bool IsCheckedOutOther(FString* Who = nullptr) const override
 		{
@@ -231,7 +232,7 @@ namespace UE::EditorToolset::Testing
 
 		/// Configures the state returned for a given local file path. Pass the value
 		/// returned by USourceControlHelpers::PackageFilename(AssetPath) so it matches
-		/// the lookup key used by USourceControlToolset.
+		/// the lookup key used by the code under test.
 		void SetStateFor(const FString& LocalFilePath, FFakeSourceControlStateData InState);
 
 		/// When true, Execute() returns Failed for async dispatch without firing the
@@ -244,14 +245,17 @@ namespace UE::EditorToolset::Testing
 		/// dispatches successfully and then fails server-side.
 		bool bAsyncOperationFails = false;
 
-		/// Error messages the fake records on an operation it fails because of bAsyncOperationFails,
+		/// Error messages the fake records on an operation it fails because of bAsyncOperationFails or bSyncOperationFails,
 		/// as a provider does with the server's reason. Read back via ISourceControlOperation::GetResultInfo.
 		TArray<FText> FailureErrorMessages;
 
-		/// When true, Execute() returns Failed for synchronous dispatch. Mirrors a
-		/// provider rejecting or failing a synchronous request (e.g. status refresh
-		/// during FetchAssetState).
+		/// When true, Execute() fires the completion delegate with Failed and returns Failed for synchronous
+		/// dispatch. Mirrors a provider failing a synchronous request (e.g. a status refresh).
 		bool bSyncOperationFails = false;
+
+		/// When true, async Execute() fires the completion delegate with Failed and also returns Failed,
+		/// as the Perforce provider does. A caller must complete its result only once.
+		bool bAsyncOperationFailsAndDispatchFails = false;
 
 		/// Whether the provider reports IsEnabled/IsAvailable. Flip to false to
 		/// exercise the "source control not available" branches in callers.
@@ -263,7 +267,7 @@ namespace UE::EditorToolset::Testing
 		bool bUsesChangelists = true;
 
 		/// Registers a pending changelist so GetChangelists() and GetState(changelists) report it.
-		void AddChangelist(FFakeChangelistData InChangelist);
+		SOURCECONTROL_API void AddChangelist(FFakeChangelistData InChangelist);
 
 		/// Identifier and description of the most recent successful FEditChangelist op.
 		FString LastEditedChangelistId;
@@ -304,7 +308,7 @@ namespace UE::EditorToolset::Testing
 			TArray<FSourceControlChangelistStateRef>& OutState,
 			EStateCacheUsage::Type InStateCacheUsage) override;
 		virtual TArray<FSourceControlStateRef> GetCachedStateByPredicate(
-			TFunctionRef<bool(const FSourceControlStateRef&)>) const override                            { return {}; }
+			TFunctionRef<bool(const FSourceControlStateRef&)> Predicate) const override;
 
 		// Operations.
 		virtual ECommandResult::Type Execute(
@@ -369,8 +373,8 @@ namespace UE::EditorToolset::Testing
 	class FScopedFakeSourceControl
 	{
 	public:
-		FScopedFakeSourceControl();
-		~FScopedFakeSourceControl();
+		SOURCECONTROL_API FScopedFakeSourceControl();
+		SOURCECONTROL_API ~FScopedFakeSourceControl();
 
 		FScopedFakeSourceControl(const FScopedFakeSourceControl&) = delete;
 		FScopedFakeSourceControl& operator=(const FScopedFakeSourceControl&) = delete;
@@ -380,6 +384,36 @@ namespace UE::EditorToolset::Testing
 	private:
 		TUniquePtr<FFakeSourceControlProvider> Fake;
 		FName PreviousProviderName;
+	};
+
+	/// RAII helper that replaces the registered pre-submit changelist validation delegate for its lifetime and restores
+	/// the previous one on destruction, so a test does not depend on the validators the editor has installed.
+	class FScopedFakeChangelistValidation
+	{
+	public:
+		/// Registers a validator that reports InResult and InErrors for every changelist.
+		explicit FScopedFakeChangelistValidation(EDataValidationResult InResult, TArray<FText> InErrors = {});
+
+		/// Registers no validator.
+		FScopedFakeChangelistValidation();
+
+		~FScopedFakeChangelistValidation();
+
+		FScopedFakeChangelistValidation(const FScopedFakeChangelistValidation&) = delete;
+		FScopedFakeChangelistValidation& operator=(const FScopedFakeChangelistValidation&) = delete;
+
+		/// Identifiers of the changelists the fake validator was asked to validate.
+		TArray<FString> ValidatedChangelistIds;
+
+		/// Whether the most recent validation request asked for a silent run.
+		bool bLastValidationWasSilent = false;
+
+	private:
+		void Validate(FSourceControlChangelistPtr Changelist, FSourceControlValidationDelegateResult& OutResult);
+
+		FSourceControlPreSubmitChangelistValidationExDelegate PreviousDelegate;
+		EDataValidationResult Result = EDataValidationResult::NotValidated;
+		TArray<FText> Errors;
 	};
 }
 

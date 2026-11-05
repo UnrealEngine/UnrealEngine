@@ -2,8 +2,9 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "EditorValidatorBase.h"
+#include "HAL/Platform.h"
+#include "Internationalization/Text.h"
 
 #include "TestChangelistValidator.generated.h"
 

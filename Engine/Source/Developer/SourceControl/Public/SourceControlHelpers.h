@@ -17,12 +17,19 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include "ToolsetCore/ToolsetProvider.h"
+
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
+
 #include "SourceControlHelpers.generated.h"
 
 #define UE_API SOURCECONTROL_API
 
 class FAnnotationLine;
 class FName;
+class FPackagePath;
 class ISourceControlProvider;
 class UPackage;
 class USourceControlHelpers;
@@ -211,6 +218,154 @@ public:
 	FString PreviousUser;
 };  // FSourceControlState
 
+/** Snapshot of an asset's source-control state. Returned by USourceControlHelpers::GetAssetSourceControlState. */
+USTRUCT(BlueprintType)
+struct FSourceControlAssetState
+{
+	GENERATED_BODY()
+
+	/** Whether the asset is tracked by source control. False for local-only files (not yet submitted, or outside source-controlled directories). */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	bool bIsSourceControlled = false;
+
+	/** Whether the asset can be edited and saved. False only when another user holds an exclusive lock. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	bool bCanEdit = true;
+
+	/** Name of the user holding the lock when bCanEdit is false. Empty otherwise. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString CheckedOutBy;
+};
+
+/** Metadata for a single source-control revision of an asset. Returned by USourceControlHelpers::ListAssetRevisions. */
+USTRUCT(BlueprintType)
+struct FSourceControlRevisionInfo
+{
+	GENERATED_BODY()
+
+	/** Provider-specific revision identifier. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString Revision;
+
+	/**
+	 * Changelist or commit identifier as an integer (-1 if not applicable).
+	 * For Perforce this is the changelist number; for Git the abbreviated hash int.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	int32 Changelist = -1;
+
+	/** User who submitted the revision. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString UserName;
+
+	/** When the revision was submitted. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FDateTime Date;
+
+	/** Changelist description or commit message. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString Description;
+
+	/** Provider-specific action of the revision, such as "edit", "branch", "integrate" or "delete". */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString Action;
+};
+
+/** A pending changelist. Returned by USourceControlHelpers::ListChangelists. */
+USTRUCT(BlueprintType)
+struct FSourceControlChangelistInfo
+{
+	GENERATED_BODY()
+
+	/** Provider-specific identifier (e.g. the Perforce changelist number as a string). */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString Identifier;
+
+	/** Changelist description. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString Description;
+
+	/** Whether this is the default changelist, which collects files not placed in another changelist. Its description cannot be edited. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	bool bIsDefault = false;
+
+	/** Number of files in the changelist. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	int32 NumFiles = 0;
+};
+
+/** A file in a pending changelist. Returned by USourceControlHelpers::GetChangelistFiles. */
+USTRUCT(BlueprintType)
+struct FSourceControlChangelistFileInfo
+{
+	GENERATED_BODY()
+
+	/** Absolute local path of the file. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString FilePath;
+
+	/** Content path of the asset in the file. Empty for files that are not content, such as source or config. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString ContentPath;
+
+	/** What is pending for the file: "edit", "add", "delete" or "other". */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FString Action;
+};
+
+/** The outcome of validating a pending changelist. Returned by USourceControlHelpers::ValidateChangelist. */
+USTRUCT(BlueprintType)
+struct FSourceControlChangelistValidationResult
+{
+	GENERATED_BODY()
+
+	/** Overall outcome across the changelist itself and every asset validated for it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	EDataValidationResult Verdict = EDataValidationResult::NotValidated;
+
+	/** Errors found in the changelist or any of its assets. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	TArray<FString> Errors;
+
+	/** Warnings found in the changelist or any of its assets. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	TArray<FString> Warnings;
+};
+
+/** Async result that completes with a file's revision history. */
+UCLASS(MinimalAPI)
+class UAsyncFunctionResultSourceControlRevisions : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** The revisions, newest first. Valid once the result completes without an error. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	TArray<FSourceControlRevisionInfo> Value;
+
+	bool SetValue(TArray<FSourceControlRevisionInfo> InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
+/** Async result that completes with the outcome of validating a changelist. */
+UCLASS(MinimalAPI)
+class UAsyncFunctionResultSourceControlChangelistValidation : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** The validation outcome. Valid once the result completes without an error. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	FSourceControlChangelistValidationResult Value;
+
+	bool SetValue(FSourceControlChangelistValidationResult InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
 
 /**
  * Snapshot of a single revision from a file's source control history
@@ -299,6 +454,7 @@ typedef class USourceControlHelpers SourceControlHelpers;
 
 /**
  * Editor source control common functionality.
+ * Functions tagged AICallable are also exposed over MCP as the toolset "SourceControl.SourceControlHelpers".
  *
  * @note Many of these source control methods use *smart* file strings which can be one of:
  *   - fully qualified path
@@ -315,13 +471,17 @@ typedef class USourceControlHelpers SourceControlHelpers;
  *	 - AnimSequence'/Game/Mannequin/Animations/ThirdPersonIdle.ThirdPersonIdle'
  */
 UCLASS(MinimalAPI, Abstract, Transient, meta = (ScriptName = "SourceControl"))
-class USourceControlHelpers : public UObject
+class USourceControlHelpers : public UObject, public IToolsetProvider
 {	// Note - would use UBlueprintFunctionLibrary however it requires Engine module which breaks some
 	// other modules that depend on the SourceControl module and expect to be Engine independent.
 
 	GENERATED_BODY()
 
 public:
+	//~ Begin IToolsetProvider
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End IToolsetProvider
+
 	/**
 	 * Determine the name of the current source control provider.
 	 * @return	the name of the current source control provider. If one is not set then "None" is returned.
@@ -576,7 +736,7 @@ public:
 
 	/**
 	 * Use currently set source control provider to check in specified files.
-	 * @note	Blocks until action is complete.
+	 * @note	Blocks until action is complete. To submit a pending changelist after validating it, use SubmitChangelist.
 	 *
 	 * @param	InFiles			Files to check out - can be either fully qualified path, relative path, long package name, asset path or export text path (often stored on clipboard)
 	 * @param	InDescription	Description for check in
@@ -670,6 +830,139 @@ public:
 	 */
 	static UE_API bool GetFileHistoryInDateRange(const TArray<FString>& InFiles, const FDateTime& InStartDate, const FDateTime& InEndDate, TMap<FString, TArray<TSharedRef<ISourceControlRevision, ESPMode::ThreadSafe>>>& OutRevisions, bool bSilent = false);
 
+	/**
+	 * Returns the source-control state for an asset. Blocks until the provider answers. Does not write to the message log.
+	 * Raises when the asset does not exist or when the state cannot be read, for example when source control is disabled or unavailable.
+	 * A file that is not tracked by source control is not an error: bIsSourceControlled is false.
+	 *
+	 * @param AssetPath Content path of the asset.
+	 * @return The asset's source-control state.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API FSourceControlAssetState GetAssetSourceControlState(const FString& AssetPath);
+
+	/**
+	 * Returns the source-control revision history for an asset, newest first. Async: await the result.
+	 *
+	 * @param AssetPath Content path of the asset (e.g. "/Game/Foo/MyAsset").
+	 * @return Awaits the revision history in newest-first order. Fails when the asset does not exist, source control is unavailable or the asset has no checked-in version.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlRevisions* ListAssetRevisions(const FString& AssetPath);
+
+	/**
+	 * Returns the content paths of all assets you currently have open in source control
+	 * (checked out, marked for add, or marked for delete).
+	 *
+	 * Non-content files (source, config, etc.) and anything that doesn't map to a mounted
+	 * content root are omitted. Files marked for delete are still listed.
+	 * Raises when source control is not enabled or the status refresh fails.
+	 *
+	 * @return Content paths of the opened assets. Empty when none are open.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FString> GetCheckedOutAssets();
+
+	/**
+	 * Lists the pending changelists, including the default changelist.
+	 * Raises when source control is unavailable, the provider does not use changelists or the refresh fails.
+	 *
+	 * @return The pending changelists.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FSourceControlChangelistInfo> ListChangelists();
+
+	/**
+	 * Lists the files in a pending changelist, including files that are not content.
+	 * Raises when source control is unavailable or the changelist does not exist.
+	 *
+	 * @param ChangelistId The identifier of a pending changelist.
+	 * @return The files in the changelist. Empty for an empty changelist.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FSourceControlChangelistFileInfo> GetChangelistFiles(const FString& ChangelistId);
+
+	/**
+	 * Creates a new pending changelist and moves the specified files into it. Async: await the result.
+	 *
+	 * @param AssetPaths Files to move into the new changelist, as content paths or absolute local file
+	 *        paths. Each must have something pending. May be empty to create an empty changelist.
+	 * @param Description Description for the changelist. Must not be empty.
+	 * @return Awaits the provider-specific identifier for the new changelist (e.g. the Perforce changelist number as a string). Fails when an argument is invalid or an operation fails.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultString* CreateChangelist(const TArray<FString>& AssetPaths, const FString& Description);
+
+	/**
+	 * Moves files into an existing pending changelist. Async: await the result.
+	 *
+	 * @param ChangelistId The identifier of the changelist to move the files into.
+	 * @param Files Files to move, as content paths or absolute local file paths. Each must have something pending. Must not be empty.
+	 * @return Awaits no value. Fails when an argument is invalid or the move fails.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* MoveFilesToChangelist(const FString& ChangelistId, const TArray<FString>& Files);
+
+	/**
+	 * Replaces the description of a pending changelist. Async: await the result.
+	 * The default changelist's description cannot be edited; to give its files a description, create
+	 * a changelist with CreateChangelist and move the files into it with MoveFilesToChangelist.
+	 *
+	 * @param ChangelistId The identifier of a pending changelist.
+	 * @param Description The new description. Must not be empty.
+	 * @return Awaits no value. Fails when an argument is invalid or the edit fails.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* EditChangelistDescription(const FString& ChangelistId, const FString& Description);
+
+	/**
+	 * Validates a pending changelist the way the submit check does: the registered validators run on the changelist and on its assets.
+	 * Waits for the asset registry to finish scanning first. Async: await the result.
+	 *
+	 * @param ChangelistId The identifier of a pending changelist.
+	 * @return Awaits the verdict with the errors and warnings found. An Invalid verdict is a normal value. Only a Valid verdict passes SubmitChangelist; NotValidated does not. Fails only when validation cannot run, for example when no validator is registered.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlChangelistValidation* ValidateChangelist(const FString& ChangelistId);
+
+#if WITH_EDITOR
+	/**
+	 * Submits a pending changelist after validating it, and fails with the validation errors if it
+	 * does not pass. Waits for the asset registry to finish scanning first. Invokes the Submit Tool
+	 * when one is available, as the Submit action in the Changelists window does; the user completes
+	 * the submit there, so the changelist is not yet submitted when the result completes.
+	 * Otherwise submits it directly. Async: await the result. Use this rather than submitting by
+	 * any other route.
+	 *
+	 * @param ChangelistId The identifier of a pending changelist.
+	 * @return Awaits a message that starts with "Submitted changelist" when the changelist was submitted, or with "Invoked the Submit Tool" when the Submit Tool was started and the user must finish the submit there. Fails when validation does not pass or the submit fails.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
+	static UE_API UAsyncFunctionResultString* SubmitChangelist(const FString& ChangelistId);
+
+	/**
+	 * Loads a historical revision of an asset alongside the currently loaded one. Async: await the result.
+	 * Treat the loaded package as read-only. It stays in memory until garbage collection runs.
+	 *
+	 * @param AssetPath Content path of the asset, such as "/Game/Foo/MyAsset".
+	 * @param Revision The value of the revision field of an entry returned by ListAssetRevisions. Empty loads the latest checked-in revision.
+	 * @return Awaits the object path of the asset inside a temporary package, not the content path of the asset. Pass it to load_object to get the object. Fails when the asset or revision does not exist or the load fails.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultString* LoadAssetRevision(const FString& AssetPath, const FString& Revision = TEXT(""));
+
+	/**
+	 * Loads an asset file from disk as a temporary copy, such as a file written by "p4 print" from another branch.
+	 * Treat the loaded asset as read-only. Raises when the file is not a .uasset or .umap, does not exist, or fails to load.
+	 *
+	 * @param FilePath Absolute path of a .uasset or .umap file.
+	 * @param OriginalAssetPath Content path the file is a version of. Empty when unknown.
+	 * @return The object path of the asset inside a temporary package. Pass it to load_object to get the object.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API FString LoadAssetFromFile(const FString& FilePath, const FString& OriginalAssetPath);
+#endif
+	
 	/**
 	 * Use currently set source control provider to query the list of files in the depot under a certain path.
 	 * @note	Blocks until action is complete.
@@ -823,6 +1116,40 @@ public:
 	 * @param	bContentOnly	True to only include content directories.
 	 */
 	static UE_API TArray<FString> GetSourceControlLocations(const bool bContentOnly = false);
+
+	/**
+	 * Runs the steps the Changelists window performs before it submits the given files: notifies the pre-submit finalize
+	 * listeners and virtualizes payloads. Virtualization may append description tags to InOutDescription.
+	 * Does nothing and succeeds when virtualization is disabled. Game thread only.
+	 *
+	 * @param FileStates The states of the files about to be submitted.
+	 * @param InOutDescription The submit description; updated with the tags virtualization adds.
+	 * @param OutFailureMsg Set to the reason when this returns false.
+	 * @return false when the submit must not go ahead.
+	 */
+	static UE_API bool RunPreSubmitSteps(const TArray<FSourceControlStateRef>& FileStates, FText& InOutDescription, FText& OutFailureMsg);
+
+	/** Same as above for files named by path; looks up their states first and fails when that lookup fails. */
+	static UE_API bool RunPreSubmitSteps(const TArray<FString>& FilesToSubmit, FText& InOutDescription, FText& OutFailureMsg);
+
+#if WITH_EDITOR
+	/**
+	 * Loads a package that is a temporary copy of a file revision, for diffing or inspection. A package that is
+	 * not temporary is loaded normally. The load is instanced so it does not collide with the live package.
+	 *
+	 * @param InTempPackagePath Path of the file to load.
+	 * @param InOriginalPackagePath Path of the live package the file is a revision of. Empty when there is none.
+	 * @return The loaded package, or null when the load fails.
+	 */
+	static UE_API UPackage* LoadPackageForDiff(const FPackagePath& InTempPackagePath, const FPackagePath& InOriginalPackagePath);
+
+	/**
+	 * Fetches a revision to a temporary file and loads it as in the overload above.
+	 *
+	 * @return The loaded package, or null when Revision is null, cannot be fetched or fails to load.
+	 */
+	static UE_API UPackage* LoadPackageForDiff(TSharedPtr<ISourceControlRevision> Revision);
+#endif
 
 };  // USourceControlHelpers
 

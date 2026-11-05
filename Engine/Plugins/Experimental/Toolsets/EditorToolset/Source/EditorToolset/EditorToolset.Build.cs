@@ -56,7 +56,6 @@ public class EditorToolset : ModuleRules
 				"SlateCore",
 				"SkeletalMeshEditor",
 				"SourceControl",
-				"SourceControlWindows",
 				"StaticMeshEditor",
 				"StatusBar",
 				"SubobjectDataInterface",

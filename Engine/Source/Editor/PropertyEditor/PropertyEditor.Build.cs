@@ -45,6 +45,7 @@ public class PropertyEditor : ModuleRules
 			"WidgetRegistration",
 			"Json",
 			"ToolMenus",
+			"SourceControl",
         ]);
 
 

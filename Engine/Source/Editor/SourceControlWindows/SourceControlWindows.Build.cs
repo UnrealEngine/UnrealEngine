@@ -7,6 +7,12 @@ public class SourceControlWindows : ModuleRules
 {
 	public SourceControlWindows(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"SourceControl",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ApplicationCore",
@@ -17,7 +23,6 @@ public class SourceControlWindows : ModuleRules
 				"Projects",
 				"Slate",
 				"SlateCore",
-				"SourceControl", 
 				"UncontrolledChangelists",
 				"UnsavedAssetsTracker",
 				"AssetDefinition",

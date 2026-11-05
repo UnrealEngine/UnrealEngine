@@ -22,7 +22,7 @@
 #include "SourceControlHelpers.h"
 #include "SourceControlWindows.h"
 #include "ISourceControlModule.h"
-#include "ISourceControlWindowsModule.h"
+#include "SourceControlSubmitOverride.h"
 #include "Internationalization/TextKey.h"
 #include "Framework/Application/SlateApplication.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
@@ -1264,13 +1264,11 @@ void FLoreSourceControlProvider::RegisterHandlers()
 
 	if (!bTitleOverrideRegistered)
 	{
-		if (ISourceControlWindowsModule* SourceControlModule = ISourceControlWindowsModule::TryGet())
+		FSubmitTitleOverrideDelegate& SubmitTitleOverrideDelegate = ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate;
+		if (!SubmitTitleOverrideDelegate.IsBound())
 		{
-			if (!SourceControlModule->SubmitTitleOverrideDelegate.IsBound())
-			{
-				SourceControlModule->SubmitTitleOverrideDelegate.BindRaw(this, &FLoreSourceControlProvider::OnSubmitTitleOverrideCallback);
-				bTitleOverrideRegistered = true;
-			}
+			SubmitTitleOverrideDelegate.BindRaw(this, &FLoreSourceControlProvider::OnSubmitTitleOverrideCallback);
+			bTitleOverrideRegistered = true;
 		}
 	}
 }
@@ -1279,12 +1277,10 @@ void FLoreSourceControlProvider::UnregisterHandlers()
 {
 	if (bTitleOverrideRegistered)
 	{
-		if (ISourceControlWindowsModule* SourceControlModule = ISourceControlWindowsModule::TryGet())
+		FSubmitTitleOverrideDelegate& SubmitTitleOverrideDelegate = ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate;
+		if (SubmitTitleOverrideDelegate.IsBound())
 		{
-			if (SourceControlModule->SubmitTitleOverrideDelegate.IsBound())
-			{
-				SourceControlModule->SubmitTitleOverrideDelegate.Unbind();
-			}
+			SubmitTitleOverrideDelegate.Unbind();
 		}
 
 		bTitleOverrideRegistered = false;

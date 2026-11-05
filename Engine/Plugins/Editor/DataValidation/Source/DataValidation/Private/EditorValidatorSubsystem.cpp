@@ -1503,7 +1503,7 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	FSourceControlChangelistPtr InChangelist,
 	FSourceControlValidationDelegateResult& OutResult) const
 {
-	ValidateChangelistForSubmit(InChangelist, FApp::IsUnattended(), OutResult);
+	ValidateChangelistForSubmit(InChangelist, FApp::IsUnattended() || OutResult.bSilent, OutResult);
 }
 
 void UEditorValidatorSubsystem::ValidateChangelistForSubmit(

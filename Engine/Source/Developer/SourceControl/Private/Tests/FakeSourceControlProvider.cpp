@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "FakeSourceControlProvider.h"
+#include "Tests/FakeSourceControlProvider.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -9,7 +9,7 @@
 #include "Misc/Guid.h"
 #include "SourceControlOperations.h"
 
-namespace UE::EditorToolset::Testing
+namespace UE::SourceControl::Testing
 {
 	// The modular feature name SourceControlModule uses to enumerate providers.
 	// Defined privately inside SourceControl, so we re-declare the same literal here.
@@ -151,6 +151,21 @@ namespace UE::EditorToolset::Testing
 		return ECommandResult::Succeeded;
 	}
 
+	TArray<FSourceControlStateRef> FFakeSourceControlProvider::GetCachedStateByPredicate(
+		TFunctionRef<bool(const FSourceControlStateRef&)> Predicate) const
+	{
+		TArray<FSourceControlStateRef> States;
+		for (const TPair<FString, FFakeSourceControlStateData>& Entry : StateByFile)
+		{
+			const FSourceControlStateRef State = MakeShared<FFakeSourceControlState, ESPMode::ThreadSafe>(Entry.Value);
+			if (Predicate(State))
+			{
+				States.Add(State);
+			}
+		}
+		return States;
+	}
+
 	void FFakeSourceControlProvider::AddChangelist(FFakeChangelistData InChangelist)
 	{
 		ChangelistData.Add(MoveTemp(InChangelist));
@@ -211,6 +226,18 @@ namespace UE::EditorToolset::Testing
 		}
 		if (InConcurrency == EConcurrency::Synchronous && bSyncOperationFails)
 		{
+			if (!FailureErrorMessages.IsEmpty())
+			{
+				FSourceControlResultInfo ResultInfo;
+				ResultInfo.ErrorMessages = FailureErrorMessages;
+				InOperation->AppendResultInfo(ResultInfo);
+			}
+			InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
+			return ECommandResult::Failed;
+		}
+		if (InConcurrency == EConcurrency::Asynchronous && bAsyncOperationFailsAndDispatchFails)
+		{
+			InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
 			return ECommandResult::Failed;
 		}
 		const ECommandResult::Type Outcome =
@@ -286,6 +313,38 @@ namespace UE::EditorToolset::Testing
 		// the editor lifetime).
 		Module.SetProvider(PreviousProviderName);
 		IModularFeatures::Get().UnregisterModularFeature(SourceControlFeatureName, Fake.Get());
+	}
+
+	//
+	// FScopedFakeChangelistValidation
+	//
+
+	FScopedFakeChangelistValidation::FScopedFakeChangelistValidation(EDataValidationResult InResult, TArray<FText> InErrors)
+		: PreviousDelegate(ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidationEx())
+		, Result(InResult)
+		, Errors(MoveTemp(InErrors))
+	{
+		ISourceControlModule::Get().RegisterPreSubmitChangelistValidationEx(
+			FSourceControlPreSubmitChangelistValidationExDelegate::CreateRaw(this, &FScopedFakeChangelistValidation::Validate));
+	}
+
+	FScopedFakeChangelistValidation::FScopedFakeChangelistValidation()
+		: PreviousDelegate(ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidationEx())
+	{
+		ISourceControlModule::Get().UnregisterPreSubmitChangelistValidation();
+	}
+
+	FScopedFakeChangelistValidation::~FScopedFakeChangelistValidation()
+	{
+		ISourceControlModule::Get().RegisterPreSubmitChangelistValidationEx(PreviousDelegate);
+	}
+
+	void FScopedFakeChangelistValidation::Validate(FSourceControlChangelistPtr Changelist, FSourceControlValidationDelegateResult& OutResult)
+	{
+		ValidatedChangelistIds.Add(Changelist.IsValid() ? Changelist->GetIdentifier() : FString());
+		bLastValidationWasSilent = OutResult.bSilent;
+		OutResult.Result = Result;
+		OutResult.Errors = Errors;
 	}
 }
 

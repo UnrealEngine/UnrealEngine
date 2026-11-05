@@ -3,9 +3,19 @@
 #include "SourceControlHelpers.h"
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Containers/Ticker.h"
+#include "Templates/ValueOrError.h"
+#include "HAL/PlatformTime.h"
+#include "ISourceControlChangelist.h"
+#include "ISourceControlChangelistState.h"
+#include "ISourceControlRevision.h"
 #include "ISourceControlState.h"
+#include "SourceControlSubmitOverride.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+#include "Internationalization/Text.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ISourceControlOperation.h"
@@ -15,11 +25,15 @@
 #include "ISourceControlLabel.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
+#include "UObject/Stack.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 #include "Misc/PackageName.h"
 #include "Logging/MessageLog.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Internationalization/PackageLocalizationUtil.h"
+#include "ToolsetCore/ToolsetPermissionProvider.h"
+#include "Virtualization/VirtualizationSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SourceControlHelpers)
 
@@ -28,6 +42,9 @@
 #include "Interfaces/IAnalyticsProvider.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackagePath.h"
+#include "UObject/LinkerInstancingContext.h"
 #endif
 
 FSourceControlFindSubmittablePackagesDelegate& GetSourceControlFindSubmittablePackagesDelegate()
@@ -331,8 +348,23 @@ void RunQueryFileStates(TConstArrayView<FString> InFiles, EConcurrency::Type InC
 			UpdateStatusOperation,
 			SCFilesToUpdate,
 			InConcurrencyType,
-			FSourceControlOperationComplete::CreateLambda([FileStateCallback, Provider, SCFilesToUpdate, SetStatusAndRunCallback](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
+			FSourceControlOperationComplete::CreateLambda([FileStateCallback, Provider, SCFilesToUpdate, SetStatusAndRunCallback, bSilent](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
 			{
+				if (InResult != ECommandResult::Succeeded)
+				{
+					const TArray<FText>& ErrorMessages = InOperation->GetResultInfo().ErrorMessages;
+					LogError(ErrorMessages.IsEmpty()
+						? LOCTEXT("RefreshFileStatesFailed", "Could not refresh the source control status of the files.")
+						: FText::Join(FText::FromString(TEXT("\n")), ErrorMessages), bSilent);
+
+					for (const FString& File : SCFilesToUpdate)
+					{
+						FSourceControlState InvalidState;
+						InvalidState.Filename = File;
+						FileStateCallback(InvalidState);
+					}
+					return;
+				}
 				SetStatusAndRunCallback(SCFilesToUpdate, Provider, FileStateCallback);
 			}));
 	}
@@ -344,6 +376,11 @@ void RunQueryFileStates(TConstArrayView<FString> InFiles, EConcurrency::Type InC
 
 }  // namespace SourceControlHelpersInternal
 
+
+bool USourceControlHelpers::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return !Provider.GetInterface() || Provider->IsRestricted();
+}
 
 FString USourceControlHelpers::CurrentProvider()
 {
@@ -1949,6 +1986,917 @@ bool USourceControlHelpers::GetFileHistoryInDateRange(const TArray<FString>& InF
 	return OutRevisions.Num() > 0;
 }
 
+namespace
+{
+	void RaiseScriptError(const FString& Message)
+	{
+#if WITH_EDITOR
+		UKismetSystemLibrary::RaiseScriptError(Message);
+#else
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
+		}
+#endif
+	}
+
+	FString WithOperationErrors(const FString& Message, const FSourceControlOperationRef& Operation)
+	{
+		const TArray<FText>& ErrorMessages = Operation->GetResultInfo().ErrorMessages;
+		if (ErrorMessages.IsEmpty())
+		{
+			return Message;
+		}
+
+		FString Result = Message + TEXT(":");
+		for (const FText& Error : ErrorMessages)
+		{
+			Result += TEXT("\n  ") + Error.ToString();
+		}
+		return Result;
+	}
+
+	void FailUnlessComplete(UAsyncFunctionResult& Result, const FString& Error)
+	{
+		if (!Result.bIsComplete)
+		{
+			Result.SetError(Error);
+		}
+	}
+
+	template <typename ResultType, typename OperationType, typename SucceededFunc>
+	void ExecuteAsync(
+		ResultType& Result,
+		ISourceControlProvider& Provider,
+		const TSharedRef<OperationType, ESPMode::ThreadSafe>& Operation,
+		FSourceControlChangelistPtr Changelist,
+		const TArray<FString>& Files,
+		const FString& FailureMessage,
+		SucceededFunc OnSucceeded)
+	{
+		const ECommandResult::Type Dispatch = Provider.Execute(
+			Operation, Changelist, Files, EConcurrency::Asynchronous,
+			FSourceControlOperationComplete::CreateLambda(
+				[ResultRef = TStrongObjectPtr<ResultType>(&Result), FailureMessage, OnSucceeded](const FSourceControlOperationRef& CompletedOperation, ECommandResult::Type Outcome)
+				{
+					if (Outcome != ECommandResult::Succeeded)
+					{
+						ResultRef->SetError(WithOperationErrors(FailureMessage, CompletedOperation));
+						return;
+					}
+					OnSucceeded(*ResultRef, StaticCastSharedRef<OperationType>(CompletedOperation));
+				}));
+		if (Dispatch != ECommandResult::Succeeded)
+		{
+			FailUnlessComplete(Result, FailureMessage);
+		}
+	}
+
+	void RunWhenAssetRegistryReady(UAsyncFunctionResult& Result, const FString& TimeoutError, TFunction<void()>&& Action)
+	{
+		constexpr double TimeoutSeconds = 60.0;
+		constexpr float PollIntervalSeconds = 0.25f;
+
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		if (!AssetRegistry || !AssetRegistry->IsLoadingAssets())
+		{
+			Action();
+			return;
+		}
+
+		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
+		FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateLambda(
+				[ResultRef = TStrongObjectPtr<UAsyncFunctionResult>(&Result), TimeoutError, Action = MoveTemp(Action), Deadline](float)
+				{
+					IAssetRegistry* Registry = IAssetRegistry::Get();
+					if (Registry && Registry->IsLoadingAssets())
+					{
+						if (FPlatformTime::Seconds() < Deadline)
+						{
+							return true;
+						}
+						ResultRef->SetError(TimeoutError);
+						return false;
+					}
+					Action();
+					return false;
+				}),
+			PollIntervalSeconds);
+	}
+
+	bool IsExistingAsset(const FString& AssetPath)
+	{
+		if (AssetPath.IsEmpty())
+		{
+			return false;
+		}
+		// Package existence also covers packages the asset registry does not index, such as external actors.
+		return FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(AssetPath));
+	}
+
+	// Unlike TryConvertFilenameToLongPackageName, fails for a path outside every mounted content root instead of returning it unchanged.
+	bool TryGetMountedPackageName(const FString& FilePath, FString& OutPackageName)
+	{
+		return FPackageName::TryConvertToMountedPath(FilePath, nullptr, &OutPackageName, nullptr, nullptr, nullptr);
+	}
+
+	ISourceControlProvider* GetChangelistProvider(FString& OutError)
+	{
+		ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+		if (!Provider.IsEnabled() || !Provider.IsAvailable())
+		{
+			OutError = TEXT("source control is not enabled or available");
+			return nullptr;
+		}
+		if (!Provider.UsesChangelists())
+		{
+			OutError = TEXT("the active source-control provider does not use changelists");
+			return nullptr;
+		}
+		return &Provider;
+	}
+
+	bool RefreshChangelists(ISourceControlProvider& Provider, TArray<FSourceControlChangelistRef>& OutChangelists)
+	{
+		TSharedRef<FUpdatePendingChangelistsStatus, ESPMode::ThreadSafe> UpdateOp =
+			ISourceControlOperation::Create<FUpdatePendingChangelistsStatus>();
+		UpdateOp->SetUpdateAllChangelists(true);
+		UpdateOp->SetUpdateFilesStates(true);
+		UpdateOp->SetUpdateShelvedFilesStates(true);
+		if (Provider.Execute(UpdateOp, EConcurrency::Synchronous) != ECommandResult::Succeeded)
+		{
+			return false;
+		}
+		OutChangelists = Provider.GetChangelists(EStateCacheUsage::Use);
+		return true;
+	}
+
+	struct FPendingChangelist
+	{
+		ISourceControlProvider* Provider = nullptr;
+		FSourceControlChangelistPtr Changelist;
+		FSourceControlChangelistStatePtr State;
+	};
+
+	// State is null when the provider cannot report it; callers that need it check it themselves.
+	TValueOrError<FPendingChangelist, FString> ResolvePendingChangelist(const FString& ChangelistId)
+	{
+		FString ProviderError;
+		ISourceControlProvider* Provider = GetChangelistProvider(ProviderError);
+		if (!Provider)
+		{
+			return MakeError(ProviderError);
+		}
+
+		TArray<FSourceControlChangelistRef> Changelists;
+		if (!RefreshChangelists(*Provider, Changelists))
+		{
+			return MakeError(FString(TEXT("failed to refresh the pending changelists")));
+		}
+		const FSourceControlChangelistRef* Found = Changelists.FindByPredicate(
+			[&ChangelistId](const FSourceControlChangelistRef& Candidate)
+			{
+				return Candidate->GetIdentifier() == ChangelistId;
+			});
+		if (!Found)
+		{
+			return MakeError(FString::Printf(TEXT("changelist does not exist: %s"), *ChangelistId));
+		}
+
+		FPendingChangelist Pending;
+		Pending.Provider = Provider;
+		Pending.Changelist = *Found;
+		Pending.State = Provider->GetState(*Found, EStateCacheUsage::Use);
+		return MakeValue(MoveTemp(Pending));
+	}
+
+	bool ValidateChangelistNow(const FSourceControlChangelistRef& Changelist, FSourceControlChangelistValidationResult& OutResult, FString& OutError)
+	{
+		const FSourceControlPreSubmitChangelistValidationExDelegate Validation = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidationEx();
+		if (!Validation.IsBound())
+		{
+			OutError = TEXT("no changelist validator is registered");
+			return false;
+		}
+
+		FSourceControlValidationDelegateResult ValidationResult;
+		ValidationResult.bSilent = true;
+		Validation.Execute(Changelist, ValidationResult);
+
+		OutResult.Verdict = ValidationResult.Result;
+		for (const FText& Error : ValidationResult.Errors)
+		{
+			OutResult.Errors.Add(Error.ToString());
+		}
+		for (const FText& Warning : ValidationResult.Warnings)
+		{
+			OutResult.Warnings.Add(Warning.ToString());
+		}
+		return true;
+	}
+
+	// A clean tracked file has nothing to move, so moving it would silently no-op or fail provider-side; reporting it here gives the caller a clear error.
+	bool ResolvePendingFiles(const TArray<FString>& Entries, TArray<FString>& OutLocalFiles, FString& OutError)
+	{
+		OutLocalFiles.Reset(Entries.Num());
+		for (const FString& Entry : Entries)
+		{
+			const FSourceControlState State = USourceControlHelpers::QueryFileState(Entry, /*bSilent=*/true);
+			if (!State.bIsValid)
+			{
+				OutError = FString::Printf(
+					TEXT("cannot resolve '%s' to a file or query its source-control state"), *Entry);
+				return false;
+			}
+			if (!State.bIsCheckedOut && !State.bIsAdded && !State.bIsDeleted)
+			{
+				OutError = FString::Printf(
+					TEXT("%s has nothing pending to move into a changelist"), *Entry);
+				return false;
+			}
+			OutLocalFiles.Add(State.Filename);
+		}
+		return true;
+	}
+}
+
+FSourceControlAssetState USourceControlHelpers::GetAssetSourceControlState(const FString& AssetPath)
+{
+	FSourceControlAssetState Result;
+	if (!IsExistingAsset(AssetPath))
+	{
+		RaiseScriptError(FString::Printf(TEXT("Asset does not exist: '%s'"), *AssetPath));
+		return Result;
+	}
+
+	const FSourceControlState State = QueryFileState(FPackageName::ObjectPathToPackageName(AssetPath), /*bSilent=*/true);
+	if (!State.bIsValid)
+	{
+		const FString Reason = SourceControlHelpersInternal::LastErrorText.IsEmpty()
+			? FString(TEXT("the provider returned no state"))
+			: SourceControlHelpersInternal::LastErrorText.ToString();
+		RaiseScriptError(FString::Printf(TEXT("cannot read the source-control state of '%s': %s"), *AssetPath, *Reason));
+		return Result;
+	}
+
+	Result.bIsSourceControlled = State.bIsSourceControlled;
+	Result.bCanEdit = !State.bIsCheckedOutOther;
+	Result.CheckedOutBy = State.CheckedOutOther;
+	return Result;
+}
+
+UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::ListAssetRevisions(const FString& AssetPath)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (!IsExistingAsset(AssetPath))
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(FString::Printf(
+			TEXT("Asset does not exist: '%s'"), *AssetPath));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(TEXT(
+			"source control is not enabled or available"));
+	}
+
+	const FString LocalFilePath = SourceControlHelpersInternal::ConvertFileToQualifiedPath(FPackageName::ObjectPathToPackageName(AssetPath), /*bSilent=*/true);
+	if (LocalFilePath.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(FString::Printf(
+			TEXT("cannot resolve content path to file: %s"), *AssetPath));
+	}
+
+	UAsyncFunctionResultSourceControlRevisions* AsyncResult = NewObject<UAsyncFunctionResultSourceControlRevisions>();
+
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateOp->SetUpdateHistory(true);
+
+	ExecuteAsync(*AsyncResult, Provider, UpdateOp, nullptr, TArray<FString>{ LocalFilePath },
+		FString::Printf(TEXT("failed to query source control history for %s"), *AssetPath),
+		[AssetPath, LocalFilePath](UAsyncFunctionResultSourceControlRevisions& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+		{
+			FSourceControlStatePtr State = ISourceControlModule::Get().GetProvider().GetState(LocalFilePath, EStateCacheUsage::Use);
+			if (!State.IsValid() || State->GetHistorySize() == 0)
+			{
+				Result.SetError(FString::Printf(TEXT("no checked-in version on file for %s"), *AssetPath));
+				return;
+			}
+
+			const int32 Count = State->GetHistorySize();
+			TArray<FSourceControlRevisionInfo> Revisions;
+			Revisions.Reserve(Count);
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> Item = State->GetHistoryItem(Index);
+				if (!Item.IsValid())
+				{
+					continue;
+				}
+				FSourceControlRevisionInfo& Info = Revisions.AddDefaulted_GetRef();
+				Info.Revision = Item->GetRevision();
+				Info.Changelist = Item->GetCheckInIdentifier();
+				Info.UserName = Item->GetUserName();
+				Info.Date = Item->GetDate();
+				Info.Description = Item->GetDescription();
+				Info.Action = Item->GetAction();
+			}
+			Result.SetValue(MoveTemp(Revisions));
+		});
+
+	return AsyncResult;
+}
+
+TArray<FString> USourceControlHelpers::GetCheckedOutAssets()
+{
+	TArray<FString> Result;
+
+	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+	if (!SourceControlModule.IsEnabled())
+	{
+		RaiseScriptError(TEXT("source control is not enabled"));
+		return Result;
+	}
+	ISourceControlProvider& Provider = SourceControlModule.GetProvider();
+
+	// A failed refresh leaves a cache that looks up to date, so fail instead of reporting a possibly stale set.
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateOp->SetGetOpenedOnly(true);
+	if (Provider.Execute(UpdateOp, EConcurrency::Synchronous) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(TEXT("failed to refresh source control status"));
+		return Result;
+	}
+
+	const TArray<FSourceControlStateRef> OpenedFiles = Provider.GetCachedStateByPredicate(
+		[](const FSourceControlStateRef& State)
+		{
+			return State->IsCheckedOut() || State->IsAdded() || State->IsDeleted() || State->CanCheckIn();
+		});
+
+	Result.Reserve(OpenedFiles.Num());
+	for (const FSourceControlStateRef& State : OpenedFiles)
+	{
+		FString PackageName;
+		if (TryGetMountedPackageName(State->GetFilename(), PackageName))
+		{
+			Result.Add(MoveTemp(PackageName));
+		}
+	}
+	return Result;
+}
+
+TArray<FSourceControlChangelistInfo> USourceControlHelpers::ListChangelists()
+{
+	TArray<FSourceControlChangelistInfo> Result;
+
+	FString ProviderError;
+	ISourceControlProvider* Provider = GetChangelistProvider(ProviderError);
+	if (!Provider)
+	{
+		RaiseScriptError(ProviderError);
+		return Result;
+	}
+
+	TArray<FSourceControlChangelistRef> Changelists;
+	if (!RefreshChangelists(*Provider, Changelists))
+	{
+		RaiseScriptError(TEXT("failed to refresh the pending changelists"));
+		return Result;
+	}
+	TArray<FSourceControlChangelistStateRef> States;
+	if (Provider->GetState(Changelists, States, EStateCacheUsage::Use) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(TEXT("failed to query the state of the pending changelists"));
+		return Result;
+	}
+
+	Result.Reserve(States.Num());
+	for (const FSourceControlChangelistStateRef& State : States)
+	{
+		const FSourceControlChangelistRef Changelist = State->GetChangelist();
+		FSourceControlChangelistInfo& Info = Result.AddDefaulted_GetRef();
+		Info.Identifier = Changelist->GetIdentifier();
+		Info.Description = State->GetDescriptionText().ToString();
+		Info.bIsDefault = Changelist->IsDefault();
+		Info.NumFiles = State->GetFilesStatesNum();
+	}
+	return Result;
+}
+
+namespace
+{
+	FString GetPendingAction(const ISourceControlState& FileState)
+	{
+		return FileState.IsDeleted() ? TEXT("delete")
+			: FileState.IsAdded() ? TEXT("add")
+			: FileState.IsCheckedOut() ? TEXT("edit")
+			: TEXT("other");
+	}
+}
+
+TArray<FSourceControlChangelistFileInfo> USourceControlHelpers::GetChangelistFiles(const FString& ChangelistId)
+{
+	TArray<FSourceControlChangelistFileInfo> Result;
+
+	TValueOrError<FPendingChangelist, FString> Pending = ResolvePendingChangelist(ChangelistId);
+	if (Pending.HasError())
+	{
+		RaiseScriptError(Pending.GetError());
+		return Result;
+	}
+
+	const FSourceControlChangelistStatePtr& ChangelistState = Pending.GetValue().State;
+	if (!ChangelistState.IsValid())
+	{
+		RaiseScriptError(FString::Printf(TEXT("cannot query the state of changelist %s"), *ChangelistId));
+		return Result;
+	}
+
+	for (const FSourceControlStateRef& FileState : ChangelistState->GetFilesStates())
+	{
+		FSourceControlChangelistFileInfo& Info = Result.AddDefaulted_GetRef();
+		Info.FilePath = FileState->GetFilename();
+		FString PackageName;
+		if (TryGetMountedPackageName(Info.FilePath, PackageName))
+		{
+			Info.ContentPath = MoveTemp(PackageName);
+		}
+		Info.Action = GetPendingAction(*FileState);
+	}
+	return Result;
+}
+
+UAsyncFunctionResultString* USourceControlHelpers::CreateChangelist(const TArray<FString>& AssetPaths, const FString& Description)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (Description.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("description must not be empty"));
+	}
+
+	FString ProviderError;
+	ISourceControlProvider* Provider = GetChangelistProvider(ProviderError);
+	if (!Provider)
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(ProviderError);
+	}
+
+	TArray<FString> LocalFiles;
+	FString FilesError;
+	if (!ResolvePendingFiles(AssetPaths, LocalFiles, FilesError))
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(FilesError);
+	}
+
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+
+	TSharedRef<FNewChangelist, ESPMode::ThreadSafe> NewOp = ISourceControlOperation::Create<FNewChangelist>();
+	NewOp->SetDescription(FText::FromString(Description));
+
+	ExecuteAsync(*AsyncResult, *Provider, NewOp, nullptr, TArray<FString>(), TEXT("failed to create new changelist"),
+		[LocalFiles](UAsyncFunctionResultString& Result, const TSharedRef<FNewChangelist, ESPMode::ThreadSafe>& CreatedOp)
+		{
+			FSourceControlChangelistPtr NewChangelist = CreatedOp->GetNewChangelist();
+			if (!NewChangelist.IsValid())
+			{
+				Result.SetError(TEXT("provider did not return a changelist handle"));
+				return;
+			}
+			const FString ChangelistId = NewChangelist->GetIdentifier();
+			if (LocalFiles.IsEmpty())
+			{
+				Result.SetValue(ChangelistId);
+				return;
+			}
+
+			// The empty changelist stays in the workspace for the caller to clean up if the move fails.
+			ExecuteAsync(Result, ISourceControlModule::Get().GetProvider(), ISourceControlOperation::Create<FMoveToChangelist>(),
+				NewChangelist, LocalFiles,
+				FString::Printf(TEXT("failed to move files into new changelist %s, which was created and is still empty"), *ChangelistId),
+				[ChangelistId](UAsyncFunctionResultString& MoveResult, const TSharedRef<FMoveToChangelist, ESPMode::ThreadSafe>&)
+				{
+					MoveResult.SetValue(ChangelistId);
+				});
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::MoveFilesToChangelist(const FString& ChangelistId, const TArray<FString>& Files)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (Files.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("at least one file required"));
+	}
+
+	TValueOrError<FPendingChangelist, FString> Pending = ResolvePendingChangelist(ChangelistId);
+	if (Pending.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Pending.GetError());
+	}
+
+	TArray<FString> LocalFiles;
+	FString FilesError;
+	if (!ResolvePendingFiles(Files, LocalFiles, FilesError))
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FilesError);
+	}
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	ExecuteAsync(*AsyncResult, *Pending.GetValue().Provider, ISourceControlOperation::Create<FMoveToChangelist>(),
+		Pending.GetValue().Changelist, LocalFiles,
+		FString::Printf(TEXT("failed to move files into changelist %s"), *ChangelistId),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FMoveToChangelist, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::EditChangelistDescription(const FString& ChangelistId, const FString& Description)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (Description.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("description must not be empty"));
+	}
+
+	TValueOrError<FPendingChangelist, FString> Pending = ResolvePendingChangelist(ChangelistId);
+	if (Pending.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(Pending.GetError());
+	}
+
+	// Mirrors the Changelists window, which moves the files of a changelist that cannot hold a
+	// description (the default Perforce changelist) to a new changelist instead.
+	const FSourceControlChangelistStatePtr& ChangelistState = Pending.GetValue().State;
+	if (ChangelistState.IsValid() && !ChangelistState->SupportsPersistentDescription())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(
+			TEXT("changelist %s cannot hold a description; create a changelist with CreateChangelist and move its files into it with MoveFilesToChangelist (list the changelist's files first)"),
+			*ChangelistId));
+	}
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	TSharedRef<FEditChangelist, ESPMode::ThreadSafe> EditOp = ISourceControlOperation::Create<FEditChangelist>();
+	EditOp->SetDescription(FText::FromString(Description));
+
+	ExecuteAsync(*AsyncResult, *Pending.GetValue().Provider, EditOp, Pending.GetValue().Changelist, TArray<FString>(),
+		FString::Printf(TEXT("failed to update the description of changelist %s"), *ChangelistId),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FEditChangelist, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+namespace
+{
+	void ValidateChangelistWhenReady(UAsyncFunctionResultSourceControlChangelistValidation& Result, const FString& ChangelistId)
+	{
+		const TValueOrError<FPendingChangelist, FString> Pending = ResolvePendingChangelist(ChangelistId);
+		if (Pending.HasError())
+		{
+			Result.SetError(Pending.GetError());
+			return;
+		}
+
+		FSourceControlChangelistValidationResult ValidationResult;
+		FString ValidationError;
+		if (!ValidateChangelistNow(Pending.GetValue().Changelist.ToSharedRef(), ValidationResult, ValidationError))
+		{
+			Result.SetError(ValidationError);
+			return;
+		}
+		Result.SetValue(MoveTemp(ValidationResult));
+	}
+}
+
+UAsyncFunctionResultSourceControlChangelistValidation* USourceControlHelpers::ValidateChangelist(const FString& ChangelistId)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (ChangelistId.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlChangelistValidation>(TEXT("changelist identifier must not be empty"));
+	}
+
+	UAsyncFunctionResultSourceControlChangelistValidation* AsyncResult = NewObject<UAsyncFunctionResultSourceControlChangelistValidation>();
+	RunWhenAssetRegistryReady(*AsyncResult,
+		TEXT("timed out waiting for the asset registry to finish scanning, which validation needs"),
+		[ResultRef = TStrongObjectPtr<UAsyncFunctionResultSourceControlChangelistValidation>(AsyncResult), ChangelistId]()
+		{
+			ValidateChangelistWhenReady(*ResultRef, ChangelistId);
+		});
+
+	return AsyncResult;
+}
+
+#if WITH_EDITOR
+namespace
+{
+	void SubmitDirectly(
+		UAsyncFunctionResultString& Result,
+		ISourceControlProvider& Provider,
+		const FSourceControlChangelistPtr& Changelist,
+		const FSourceControlChangelistStateRef& ChangelistState,
+		const FString& ChangelistId)
+	{
+		const FString Description = ChangelistState->GetDescriptionText().ToString();
+		if (Description.IsEmpty())
+		{
+			Result.SetError(FString::Printf(
+				TEXT("changelist %s has no description; give the changelist a description first"),
+				*ChangelistId));
+			return;
+		}
+
+		// Same pre-submit steps the Changelists window runs before it submits; they may add description tags.
+		FText SubmitDescription = FText::FromString(Description);
+		FText PreSubmitFailure;
+		if (!USourceControlHelpers::RunPreSubmitSteps(ChangelistState->GetFilesStates(), SubmitDescription, PreSubmitFailure))
+		{
+			Result.SetError(FString::Printf(
+				TEXT("changelist %s was not submitted: %s"), *ChangelistId, *PreSubmitFailure.ToString()));
+			return;
+		}
+
+		TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOp = ISourceControlOperation::Create<FCheckIn>();
+		CheckInOp->SetDescription(SubmitDescription);
+
+		ExecuteAsync(Result, Provider, CheckInOp, Changelist, TArray<FString>(),
+			FString::Printf(TEXT("failed to submit changelist %s"), *ChangelistId),
+			[ChangelistId](UAsyncFunctionResultString& SubmitResult, const TSharedRef<FCheckIn, ESPMode::ThreadSafe>& SubmittedOp)
+			{
+				SubmitResult.SetValue(FString::Printf(
+					TEXT("Submitted changelist %s. %s"), *ChangelistId, *SubmittedOp->GetSuccessMessage().ToString()));
+			});
+	}
+
+	void SubmitChangelistWhenReady(UAsyncFunctionResultString& Result, const FString& ChangelistId)
+	{
+		const TValueOrError<FPendingChangelist, FString> Pending = ResolvePendingChangelist(ChangelistId);
+		if (Pending.HasError())
+		{
+			Result.SetError(Pending.GetError());
+			return;
+		}
+		ISourceControlProvider& Provider = *Pending.GetValue().Provider;
+		const FSourceControlChangelistPtr& Changelist = Pending.GetValue().Changelist;
+
+		// The changelists were just refreshed with their files; a ForceUpdate read would clear them.
+		const FSourceControlChangelistStatePtr& ChangelistState = Pending.GetValue().State;
+		if (!ChangelistState.IsValid())
+		{
+			Result.SetError(FString::Printf(
+				TEXT("cannot query the state of changelist %s"), *ChangelistId));
+			return;
+		}
+		if (ChangelistState->GetFilesStatesNum() <= 0)
+		{
+			Result.SetError(FString::Printf(
+				TEXT("changelist %s has no files to submit"), *ChangelistId));
+			return;
+		}
+
+		// The Submit Tool override reports Handled without launching when validation fails, so validate here to report it.
+		FSourceControlChangelistValidationResult ValidationResult;
+		FString ValidationError;
+		if (!ValidateChangelistNow(Changelist.ToSharedRef(), ValidationResult, ValidationError))
+		{
+			Result.SetError(ValidationError);
+			return;
+		}
+		if (ValidationResult.Verdict != EDataValidationResult::Valid)
+		{
+			FString Errors;
+			for (const FString& Error : ValidationResult.Errors)
+			{
+				Errors += TEXT("\n  ") + Error;
+			}
+			if (Errors.IsEmpty())
+			{
+				Errors = TEXT("\n  validation did not complete, or no validator applied to this changelist");
+			}
+			Result.SetError(FString::Printf(
+				TEXT("changelist %s did not pass validation and was not submitted:%s"),
+				*ChangelistId, *Errors));
+			return;
+		}
+
+		const FSubmitOverrideDelegate& SubmitOverrideDelegate = ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate;
+		if (SubmitOverrideDelegate.IsBound())
+		{
+			SSubmitOverrideParameters Parameters;
+			Parameters.Description = ChangelistState->GetDescriptionText().ToString();
+			Parameters.ToSubmit.SetSubtype<FString>(ChangelistId);
+
+			switch (SubmitOverrideDelegate.Execute(Parameters))
+			{
+				case FSubmitOverrideReply::Handled:
+					Result.SetValue(FString::Printf(
+						TEXT("Invoked the Submit Tool for changelist %s. It is not submitted yet: the user completes the submit there."),
+						*ChangelistId));
+					return;
+
+				case FSubmitOverrideReply::Error:
+					Result.SetError(FString::Printf(
+						TEXT("the Submit Tool failed to start for changelist %s; see the log for details"),
+						*ChangelistId));
+					return;
+
+				case FSubmitOverrideReply::ProviderNotSupported:
+				default:
+					break;
+			}
+		}
+
+		SubmitDirectly(Result, Provider, Changelist, ChangelistState.ToSharedRef(), ChangelistId);
+	}
+}
+
+UAsyncFunctionResultString* USourceControlHelpers::SubmitChangelist(const FString& ChangelistId)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (ChangelistId.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("changelist identifier must not be empty"));
+	}
+
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	RunWhenAssetRegistryReady(*AsyncResult,
+		TEXT("timed out waiting for the asset registry to finish scanning, which validation needs"),
+		[ResultRef = TStrongObjectPtr<UAsyncFunctionResultString>(AsyncResult), ChangelistId]()
+		{
+			SubmitChangelistWhenReady(*ResultRef, ChangelistId);
+		});
+
+	return AsyncResult;
+}
+
+namespace
+{
+	TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> FindRevision(const FSourceControlStatePtr& State, const FString& Revision)
+	{
+		if (!State.IsValid() || State->GetHistorySize() == 0)
+		{
+			return nullptr;
+		}
+		if (Revision.IsEmpty())
+		{
+			return State->GetHistoryItem(0);
+		}
+		for (int32 Index = 0; Index < State->GetHistorySize(); ++Index)
+		{
+			TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> Item = State->GetHistoryItem(Index);
+			if (Item.IsValid() && Item->GetRevision() == Revision)
+			{
+				return Item;
+			}
+		}
+		return nullptr;
+	}
+
+	void LoadAssetRevisionWhenHistoryReady(
+		UAsyncFunctionResultString& Result,
+		const FString& AssetPath,
+		const FString& Revision,
+		const FString& LocalFilePath)
+	{
+		FSourceControlStatePtr State = ISourceControlModule::Get().GetProvider().GetState(LocalFilePath, EStateCacheUsage::Use);
+		if (!State.IsValid() || State->GetHistorySize() == 0)
+		{
+			Result.SetError(FString::Printf(TEXT("no checked-in version on file for %s"), *AssetPath));
+			return;
+		}
+
+		TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> TargetRevision = FindRevision(State, Revision);
+		if (!TargetRevision.IsValid())
+		{
+			Result.SetError(FString::Printf(
+				TEXT("revision '%s' not found in history for %s"),
+				*(Revision.IsEmpty() ? FString(TEXT("latest")) : Revision), *AssetPath));
+			return;
+		}
+
+		UPackage* Package = USourceControlHelpers::LoadPackageForDiff(TargetRevision);
+		if (!Package)
+		{
+			Result.SetError(FString::Printf(
+				TEXT("failed to load package for revision '%s' of %s"),
+				*(Revision.IsEmpty() ? FString(TEXT("latest")) : Revision), *AssetPath));
+			return;
+		}
+		UObject* Asset = Package->FindAssetInPackage();
+		if (!Asset)
+		{
+			Result.SetError(FString::Printf(TEXT("package loaded but no asset found for %s"), *AssetPath));
+			return;
+		}
+		Result.SetValue(Asset->GetPathName());
+	}
+}
+
+UAsyncFunctionResultString* USourceControlHelpers::LoadAssetRevision(const FString& AssetPath, const FString& Revision)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	const FString PackageName = FPackageName::ObjectPathToPackageName(AssetPath);
+	if (AssetPath.IsEmpty() || !FPackageName::DoesPackageExist(PackageName))
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(FString::Printf(
+			TEXT("asset does not exist: '%s'"), *AssetPath));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("source control is not enabled or available"));
+	}
+
+	const FString LocalFilePath = USourceControlHelpers::PackageFilename(PackageName);
+	if (LocalFilePath.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(FString::Printf(
+			TEXT("cannot resolve content path to file: %s"), *AssetPath));
+	}
+
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateOp->SetUpdateHistory(true);
+
+	ExecuteAsync(*AsyncResult, Provider, UpdateOp, nullptr, TArray<FString>{ LocalFilePath },
+		FString::Printf(TEXT("failed to query source control history for %s"), *AssetPath),
+		[AssetPath, Revision, LocalFilePath](UAsyncFunctionResultString& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+		{
+			LoadAssetRevisionWhenHistoryReady(Result, AssetPath, Revision, LocalFilePath);
+		});
+
+	return AsyncResult;
+}
+
+FString USourceControlHelpers::LoadAssetFromFile(const FString& FilePath, const FString& OriginalAssetPath)
+{
+	const FString Extension = FPaths::GetExtension(FilePath, /*bIncludeDot=*/true);
+	if (!FPackageName::IsPackageExtension(*Extension))
+	{
+		RaiseScriptError(FString::Printf(TEXT("LoadAssetFromFile: '%s' is not a .uasset or .umap file"), *FilePath));
+		return FString();
+	}
+	if (!IFileManager::Get().FileExists(*FilePath))
+	{
+		RaiseScriptError(FString::Printf(TEXT("LoadAssetFromFile: file does not exist: '%s'"), *FilePath));
+		return FString();
+	}
+
+	// Package names cannot contain these characters, so the copy gets a sanitized file name.
+	// The view excludes the literal's terminator; ReplaceCharInline would otherwise overwrite the string's own.
+	FString BaseName = FPaths::GetBaseFilename(FilePath) + TEXT("-");
+	for (const TCHAR Char : FStringView(TEXT("#(){}[].")))
+	{
+		BaseName.ReplaceCharInline(Char, TEXT('-'));
+	}
+	IFileManager::Get().MakeDirectory(*FPaths::DiffDir(), /*Tree=*/true);
+	const FString TempFilePath = FPaths::ConvertRelativePathToFull(
+		FPaths::CreateTempFilename(*FPaths::DiffDir(), *BaseName, *Extension));
+	// An uncooked package is one file. The .uexp and .ubulk sidecars only exist in cooked output, so this copy is complete.
+	if (IFileManager::Get().Copy(*TempFilePath, *FilePath) != COPY_OK)
+	{
+		RaiseScriptError(FString::Printf(TEXT("LoadAssetFromFile: failed to copy '%s' to '%s'"), *FilePath, *TempFilePath));
+		return FString();
+	}
+
+	FPackagePath OriginalPackagePath;
+	if (!OriginalAssetPath.IsEmpty())
+	{
+		const FString OriginalPackageName = FPackageName::ObjectPathToPackageName(OriginalAssetPath);
+		FPackagePath::TryFromPackageName(*OriginalPackageName, OriginalPackagePath);
+	}
+	UPackage* Package = LoadPackageForDiff(FPackagePath::FromLocalPath(TempFilePath), OriginalPackagePath);
+	UObject* Asset = Package ? Package->FindAssetInPackage() : nullptr;
+	if (!Asset)
+	{
+		RaiseScriptError(FString::Printf(TEXT("LoadAssetFromFile: failed to load an asset from '%s'"), *FilePath));
+		return FString();
+	}
+	return Asset->GetPathName();
+}
+#endif
+
 bool USourceControlHelpers::GetFilesInDepotAtPath(const FString& Path, TArray<FString>& OutFilesList, bool bIncludeDeleted, bool bSilent, bool bIsFileRegexSearch)
 {
 	TArray<FString> Paths;
@@ -2456,6 +3404,138 @@ bool USourceControlHelpers::GetAssetDataFromFileHistory(FSourceControlStatePtr I
 
 	return false;
 }
+
+bool USourceControlHelpers::RunPreSubmitSteps(const TArray<FString>& FilesToSubmit, FText& InOutDescription, FText& OutFailureMsg)
+{
+	if (!UE::Virtualization::IVirtualizationSystem::Get().IsEnabled())
+	{
+		return true;
+	}
+
+	TArray<FSourceControlStateRef> FileStates;
+	if (ISourceControlModule::Get().GetProvider().GetState(FilesToSubmit, FileStates, EStateCacheUsage::Use) == ECommandResult::Succeeded)
+	{
+		return RunPreSubmitSteps(FileStates, InOutDescription, OutFailureMsg);
+	}
+
+	OutFailureMsg = NSLOCTEXT("SSourceControlSubmit", "SCC_VA_GetStateFailed", "Failed to resolve the file states from revision control!");
+	return false;
+}
+
+bool USourceControlHelpers::RunPreSubmitSteps(const TArray<FSourceControlStateRef>& FileStates, FText& InOutDescription, FText& OutFailureMsg)
+{
+	using namespace UE::Virtualization;
+
+	IVirtualizationSystem& System = IVirtualizationSystem::Get();
+	if (!System.IsEnabled())
+	{
+		return true;
+	}
+
+	TArray<FString> FilesToSubmit;
+	{
+		FilesToSubmit.Reserve(FileStates.Num());
+		for (const FSourceControlStateRef& State : FileStates)
+		{
+			if (State->IsDeleted())
+			{
+				UE_LOGF(LogVirtualization, Verbose, "Ignoring package marked for delete '%ls'", *State->GetFilename());
+				continue;
+			}
+
+			if (State->IsIgnored())
+			{
+				UE_LOGF(LogVirtualization, Verbose, "Ignoring package marked for ignore '%ls'", *State->GetFilename());
+				continue;
+			}
+
+			FilesToSubmit.Add(State->GetFilename());
+		}
+	}
+
+	{
+		TArray<FText> PayloadErrors;
+		TArray<FText> DescriptionTags;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ISourceControlModule::Get().GetOnPreSubmitFinalize().Broadcast(FilesToSubmit, DescriptionTags, PayloadErrors);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	EVirtualizationOptions VirtualizationOptions = EVirtualizationOptions::None;
+
+	FVirtualizationResult Result = System.TryVirtualizePackages(FilesToSubmit, VirtualizationOptions);
+	if (Result.WasSuccessful())
+	{
+		FTextBuilder NewDescription;
+		NewDescription.AppendLine(InOutDescription);
+
+		for (const FText& Line : Result.DescriptionTags)
+		{
+			NewDescription.AppendLine(Line);
+		}
+
+		InOutDescription = NewDescription.ToText();
+
+		return true;
+	}
+	else if (System.AllowSubmitIfVirtualizationFailed())
+	{
+		for (const FText& Error : Result.Errors)
+		{
+			FMessageLog("SourceControl").Warning(Error);
+		}
+
+		// Even though the virtualization process had problems we should continue submitting
+		return true;
+	}
+	else
+	{
+		for (const FText& Error : Result.Errors)
+		{
+			FMessageLog("SourceControl").Error(Error);
+		}
+
+		OutFailureMsg = NSLOCTEXT("SSourceControlSubmit", "SCC_Virtualization_Failed", "Failed to virtualize the files being submitted!");
+
+		return false;
+	}
+}
+
+#if WITH_EDITOR
+UPackage* USourceControlHelpers::LoadPackageForDiff(TSharedPtr<ISourceControlRevision> Revision)
+{
+	FString TempFileName;
+	if (Revision.IsValid() && Revision->Get(TempFileName))
+	{
+		// Try and load that package
+		const FPackagePath TempPackagePath = FPackagePath::FromLocalPath(TempFileName);
+		const FPackagePath OriginalPackagePath = FPackagePath::FromLocalPath(Revision->GetFilename());
+		return LoadPackageForDiff(TempPackagePath, OriginalPackagePath);
+	}
+	return nullptr;
+}
+
+UPackage* USourceControlHelpers::LoadPackageForDiff(const FPackagePath& InTempPackagePath, const FPackagePath& InOriginalPackagePath)
+{
+	// if this is a local asset, load it normally
+	if (!FPackageName::IsTempPackage(InTempPackagePath.GetPackageName()))
+	{
+		return LoadPackage(nullptr, *InTempPackagePath.GetPackageName(), LOAD_None);
+	}
+
+	// set up instancing context
+	FLinkerInstancingContext Context;
+	if (!InOriginalPackagePath.GetLocalFullPath().IsEmpty())
+	{
+		Context.AddTag(ULevel::DontLoadExternalObjectsTag);
+		Context.AddPackageMapping(InOriginalPackagePath.GetPackageFName(), InTempPackagePath.GetPackageFName());
+	}
+
+	return LoadPackage(nullptr, *InTempPackagePath.GetPackageName(),
+		LOAD_ForDiff | LOAD_DisableCompileOnLoad | LOAD_DisableEngineVersionChecks, nullptr, &Context);
+}
+#endif
 
 FScopedSourceControl::FScopedSourceControl()
 {
