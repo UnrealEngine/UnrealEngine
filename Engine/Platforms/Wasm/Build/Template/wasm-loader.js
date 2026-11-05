@@ -455,6 +455,10 @@ async function swKilled() {
   // override, so Shipping needs the RHI's own present pacing)
   if (window.ueDisplayHzReady) await Promise.race([window.ueDisplayHzReady, new Promise((r) => setTimeout(r, 1000))]);
   if (window.ueDisplayHz) defaults.push('-ini:Engine:[ConsoleVariables]:t.MaxFPS=' + window.ueDisplayHz);
+  // A device profile's frame cap (wasm-profile.js fps=N, the lower of it and the display's rate) becomes a ceiling on the game's
+  // frame rate: the page bridge holds t.MaxFPS at or below it (WasmPageBridge.cpp ApplyWebStartSettings), so the game's own
+  // settings updates cannot lift it, where a t.MaxFPS value alone was undone during start-up. Shipping too
+  if (profile && profile.fps) defaults.push('-WebFrameRateLimit=' + Math.min(profile.fps, window.ueDisplayHz || profile.fps));
   // The stage's UECommandLine.txt (UAT writes it: the map and the project's arguments), as a native game reads it. The query's
   // arguments go first: UE takes a map only from the first token and reads a flag's first occurrence, so ?args=/Game/Maps/X
   // opens that map and a query flag overrides a staged one or a default. -project= is left out for a game built for its
