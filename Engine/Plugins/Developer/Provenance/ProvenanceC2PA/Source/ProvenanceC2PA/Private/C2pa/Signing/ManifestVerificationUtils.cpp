@@ -60,7 +60,8 @@ static TSet<FString> FindUrlsWithCode(const TArray<TSharedPtr<FJsonValue>>& InEn
 static bool HasNoManifestLocator(FStringView InFormat)
 {
 	// The library locates the manifest through a writer for the format, which is the list the builder reports.
-	const TArray<FString> LibraryFormats = FileFormatUtils::ReadLibraryFormats(C2paFFI::c2pa_builder_supported_mime_types);
+	// A lambda rather than the function's address, which on Linux binds before libc2pa_c.so is loaded. See ProvenanceC2PA.Build.cs.
+	const TArray<FString> LibraryFormats = FileFormatUtils::ReadLibraryFormats([](uintptr_t* OutCount) { return C2paFFI::c2pa_builder_supported_mime_types(OutCount); });
 	if (LibraryFormats.IsEmpty())
 	{
 		return false;

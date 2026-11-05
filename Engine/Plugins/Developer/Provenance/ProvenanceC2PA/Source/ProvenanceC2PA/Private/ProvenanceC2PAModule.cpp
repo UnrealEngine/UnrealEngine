@@ -64,11 +64,15 @@ void FProvenanceC2PAModule::StartupModule()
 
 void FProvenanceC2PAModule::ShutdownModule()
 {
-	if (AssetProvenance::IAssetProvenanceModule* AssetProvenanceModule = AssetProvenance::IAssetProvenanceModule::GetPtr())
+	// StartupModule registers the standard only once the library loads, so there is nothing to unregister if it did not.
+	if (ProvenanceStandard)
 	{
-		AssetProvenanceModule->UnregisterProvenanceStandard(StandardIdentifier);
+		if (AssetProvenance::IAssetProvenanceModule* AssetProvenanceModule = AssetProvenance::IAssetProvenanceModule::GetPtr())
+		{
+			AssetProvenanceModule->UnregisterProvenanceStandard(StandardIdentifier);
+		}
+		ProvenanceStandard.Reset();
 	}
-	ProvenanceStandard.Reset();
 
 	if (LibraryHandle)
 	{
