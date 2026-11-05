@@ -928,7 +928,16 @@ namespace UnrealBuildTool
 
 			ConcurrentBag<Task> resultStoreTasks = [];
 
-			scheduler.SetProcessPredictedMemoryCallback(userData => GetPredictedMemoryUsage(((ProcessUserData)userData).Action));
+			// Metrics of the previous build, read only when memory prediction is on
+			ConcurrentDictionary<LinkedAction, ActionMetrics> previousActionMetrics = new(ReferenceEqualityComparer.Instance);
+			if (UBAConfig.bPredictMemoryUsage)
+			{
+				scheduler.SetProcessPredictedMemoryCallback(userData =>
+				{
+					LinkedAction predictedAction = ((ProcessUserData)userData).Action;
+					return GetPredictedMemoryUsage(predictedAction, previousActionMetrics.TryGetValue(predictedAction, out ActionMetrics metrics) ? metrics : null);
+				});
+			}
 
 			scheduler.SetProcessFinishedCallback((info) =>
 			{
@@ -1062,7 +1071,7 @@ namespace UnrealBuildTool
 
 					case ProcessExecutionType.Cache:
 						{
-							if (VerifyOutputs)
+							if (VerifyOutputs && UBAConfig.bRerunIncompleteCacheHits)
 							{
 								List<FileItem> missingOutput = [.. action.ProducedItems.Where(x => !FileReference.Exists(x.Location))];
 								if (missingOutput.Count != 0)
@@ -1148,22 +1157,24 @@ namespace UnrealBuildTool
 				return ProcessFinishedResponse.None;
 			});
 
-			// Load metrics from previous build for actions
-			ConcurrentDictionary<LinkedAction, ActionMetrics> previousActionMetrics = new(ReferenceEqualityComparer.Instance);
-			await Parallel.ForEachAsync(inputActions, new ParallelOptions { CancellationToken = _cancellationSource.Token }, async (action, cancellationToken) =>
+			if (UBAConfig.bPredictMemoryUsage)
 			{
-				try
+				await Parallel.ForEachAsync(inputActions, new ParallelOptions { CancellationToken = _cancellationSource.Token }, async (action, cancellationToken) =>
 				{
-					ActionResult? previousResult = await resultStore.LoadResultAsync(action, cancellationToken);
-					if (previousResult is not null)
+					try
 					{
-						previousActionMetrics[action] = previousResult.Metrics;
+						ActionResult? previousResult = await resultStore.LoadResultAsync(action, cancellationToken);
+						if (previousResult is not null)
+						{
+							previousActionMetrics[action] = previousResult.Metrics;
+						}
 					}
-				}
-				catch (Exception ex) when (ex is not OperationCanceledException)
-				{
-				}
-			});
+					catch (Exception ex) when (ex is not OperationCanceledException)
+					{
+						// A missing or unreadable previous result only means no prediction for this action
+					}
+				});
+			}
 
 			foreach (ICacheClient client in cache)
 			{
@@ -1198,8 +1209,12 @@ namespace UnrealBuildTool
 
 				uint bucket = GetCacheBucket(logger, action);
 				ulong memoryGroup = GetMemoryGroup(action);
-				ActionMetrics? previousMetrics = previousActionMetrics.TryGetValue(action, out ActionMetrics loadedMetrics) ? loadedMetrics : null;
-				ulong predictedMemoryUsage = GetPredictedMemoryUsage(action, previousMetrics);
+				ulong predictedMemoryUsage = 0;
+				if (UBAConfig.bPredictMemoryUsage)
+				{
+					ActionMetrics? previousMetrics = previousActionMetrics.TryGetValue(action, out ActionMetrics loadedMetrics) ? loadedMetrics : null;
+					predictedMemoryUsage = GetPredictedMemoryUsage(action, previousMetrics);
+				}
 
 				ProcessUserData userData = new ProcessUserData() { Action = action };
 				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, canCrossArchitecture, canCrossPlatform, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
@@ -1471,9 +1486,15 @@ namespace UnrealBuildTool
 			return Math.Max(floor, objectBytes);
 		}
 
-		private static ulong GetMemoryGroup(LinkedAction action)
+		/// <summary>
+		/// The memory group of an action: compiles that share a PCH share a group, and each link has its own group when
+		/// memory prediction is on
+		/// </summary>
+		/// <param name="action">The action</param>
+		/// <returns>The group, or 0 for none</returns>
+		private ulong GetMemoryGroup(LinkedAction action)
 		{
-			if (action.ActionType == ActionType.Link)
+			if (action.ActionType == ActionType.Link && UBAConfig.bPredictMemoryUsage)
 			{
 				IoHash actionHash = ActionHasher.GetActionHash(action);
 				return actionHash.LongPrefix;
