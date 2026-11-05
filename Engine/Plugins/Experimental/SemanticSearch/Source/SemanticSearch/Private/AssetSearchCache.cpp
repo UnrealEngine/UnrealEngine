@@ -4,6 +4,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Algo/BinarySearch.h"
+#include "Async/UniqueLock.h"
 #include "Containers/StringView.h"
 #include "HAL/FileManager.h"
 #include "HAL/FileManagerGeneric.h"
@@ -894,7 +895,7 @@ bool FAssetSearchCache::Enumerate(TFunctionRef<bool(const FAssetSearchCacheMetad
 	return true;
 }
 
-bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool()> ShouldCancel, bool bAllowConcurrentReads)
+bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool()> ShouldCancel, TDynamicUniqueLock<FCriticalSection>* LockScope)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetSearchCache::SaveLocked);
 	using namespace AssetSearchCachePrivate;
@@ -959,7 +960,10 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 	}
 
 	// The memory-budget spill already runs under its caller's lock. Normal saves let reads and updates proceed.
-	FScopeUnlock UnlockScope(bAllowConcurrentReads ? &Lock : nullptr);
+	if (LockScope)
+	{
+		LockScope->Unlock();
+	}
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Destination), true);
 	const FString TemporaryPath = Destination + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
 	ON_SCOPE_EXIT
@@ -1063,7 +1067,10 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 	}
 
 	SaveReader.Reset();
-	FScopeLock CommitScope(&Lock);
+	if (LockScope)
+	{
+		LockScope->Lock();
+	}
 	// A reset or another save may have replaced the source while this snapshot was being written.
 	if (FileRevision != SavedFileRevision)
 	{
@@ -1110,8 +1117,8 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 
 bool FAssetSearchCache::Save(const FString& Destination, TFunctionRef<bool()> ShouldCancel)
 {
-	FScopeLock Scope(&Lock);
-	return SaveLocked(Destination, ShouldCancel, true);
+	TDynamicUniqueLock Scope(Lock);
+	return SaveLocked(Destination, ShouldCancel, &Scope);
 }
 
 bool FAssetSearchCache::IsCompatible(const FAssetSearchCachePolicy& ExpectedPolicy) const

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -153,7 +154,7 @@ private:
 		TFunctionRef<bool(int64)> ShouldRead,
 		bool bMetadataOnly,
 		TArray<FAssetSearchCacheRecord>* OutRecords) const;
-	bool SaveLocked(const FString& Destination, TFunctionRef<bool()> ShouldCancel = []() { return false; }, bool bAllowConcurrentReads = false);
+	bool SaveLocked(const FString& Destination, TFunctionRef<bool()> ShouldCancel = []() { return false; }, TDynamicUniqueLock<FCriticalSection>* LockScope = nullptr);
 	bool MakeRoomForUpdateLocked(int64 AdditionalBytes);
 	void CloseLocked();
 
