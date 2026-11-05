@@ -19,6 +19,7 @@
 #include "Templates/UniquePtr.h"
 #include "AssetRegistry/AssetData.h"
 #include "IO/IoHash.h"
+#include "Tasks/Task.h"
 #include "TimerManager.h"
 
 #include <atomic>
@@ -114,6 +115,8 @@ private:
 	void OnAssetRenamed(const FAssetData& NewAssetData, const FString& OldObjectPath);
 	void OnAssetRemoved(const FAssetData& AssetData);
 	void OnFilesLoaded();
+	/** Adds the shipped index to the search index in the background, when the target ships one. */
+	void ApplyShippedIndex();
 
 	void OnIndexingStarted();
 	void OnBatchIndexingStarted(int32 Count);
@@ -173,6 +176,8 @@ private:
 	/** Pre-processor failures (permanent). Progress chip shows this under "Errors" separately. */
 	int32 IndexingPreProcessorFailed = 0;
 	uint32 IndexingEpoch = 0;
+	/** Latest shipped index load. Each load waits for the previous one. */
+	UE::Tasks::FTask ShippedIndexTask;
 	FTimerHandle DismissTimerHandle;
 	FTimerHandle ProgressUpdateTimerHandle;
 	FTimerHandle PeriodicSaveTimerHandle;

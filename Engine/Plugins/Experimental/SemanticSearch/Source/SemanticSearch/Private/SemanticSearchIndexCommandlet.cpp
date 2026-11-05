@@ -7,6 +7,9 @@
 #include "HybridSearchIndex.h"
 #include "ISemanticSearchModule.h"
 #include "SemanticSearchModule.h"
+#include "ShippedSearchIndex.h"
+#include "VectorIndex/PQVectorIndex.h"
+#include "VectorIndex/VectorIndexFactory.h"
 
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -15,14 +18,252 @@
 #include "HAL/PlatformProcess.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "ShaderCompiler.h"
 #include "Containers/Ticker.h"
 
 #include <atomic>
 
 DEFINE_LOG_CATEGORY_STATIC(LogSemanticSearchCommandlet, Log, All);
+
+namespace UE::SemanticSearch::Private
+{
+
+/** Pumps the engine systems that indexing callbacks depend on until IsDone returns true. Returns false on timeout. */
+static bool PumpEngineUntil(TFunctionRef<bool()> IsDone, int32 TimeoutSeconds)
+{
+	const double StartTime = FPlatformTime::Seconds();
+	const float DeltaTime = 0.05f;
+
+	while (!IsDone())
+	{
+		if (FPlatformTime::Seconds() - StartTime > static_cast<double>(TimeoutSeconds))
+		{
+			return false;
+		}
+
+		// Drain async asset compilation (static meshes, skeletal meshes, textures) so slow-path
+		// renders see fully-built data instead of compiling placeholders.
+		FAssetCompilingManager::Get().ProcessAsyncTasks();
+
+		// Drain async shader compilation; CaptureVisuals' SceneCapture2D needs shaders ready.
+		if (GShaderCompilingManager)
+		{
+			GShaderCompilingManager->ProcessAsyncResults(false, false);
+		}
+
+		// Tick HTTP so embedding requests complete
+		FHttpModule::Get().GetHttpManager().Tick(DeltaTime);
+
+		// Tick async tasks (DDC, FCaptureVisuals callbacks scheduled via FTSTicker, etc.)
+		FTSTicker::GetCoreTicker().Tick(DeltaTime);
+
+		// Process game-thread tasks dispatched via AsyncTask(ENamedThreads::GameThread, ...)
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+		FPlatformProcess::Sleep(DeltaTime);
+	}
+	return true;
+}
+
+/**
+ * Writes a shipped index for the assets in an allow list: a text file with one object path per line (for example the
+ * assets a cooked editor exposes to its users). Reads captions and embeddings from DDC only, so assets the nightly
+ * index did not cache are left out instead of being captioned here.
+ */
+static int32 ExportShippedIndex(const FString& Params, const FString& OutputPath, int32 TimeoutSeconds)
+{
+	FString AllowedAssetListPath;
+	if (!FParse::Value(*Params, TEXT("-AllowedAssetList="), AllowedAssetListPath))
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "-ExportShippedIndex requires -AllowedAssetList=<text file with one object path per line>");
+		return 1;
+	}
+	// Fraction of indexable allowed assets that must have cached data
+	float MinCoverage = 0.0f;
+	FParse::Value(*Params, TEXT("-MinCoverage="), MinCoverage);
+	// Fraction of allowed assets that must exist in this editor's asset registry. Catches a broken list or missing content.
+	float MinRegistryCoverage = 0.0f;
+	FParse::Value(*Params, TEXT("-MinRegistryCoverage="), MinRegistryCoverage);
+
+	TArray<FString> AllowedLines;
+	if (!FFileHelper::LoadFileToStringArray(AllowedLines, *AllowedAssetListPath))
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "Failed to read allowed asset list %ls", *AllowedAssetListPath);
+		return 1;
+	}
+	TSet<FSoftObjectPath> AllowedPaths;
+	AllowedPaths.Reserve(AllowedLines.Num());
+	for (FString& Line : AllowedLines)
+	{
+		Line.TrimStartAndEndInline();
+		if (!Line.IsEmpty())
+		{
+			AllowedPaths.Add(FSoftObjectPath(Line));
+		}
+	}
+	UE_LOGF(LogSemanticSearchCommandlet, Log, "Loaded %d allowed assets from %ls", AllowedPaths.Num(), *AllowedAssetListPath);
+
+	ISemanticSearchModule& Module = ISemanticSearchModule::Get();
+	const TSharedPtr<IEmbeddingProvider> Provider = Module.GetEmbeddingProvider();
+	if (!Provider)
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "No embedding provider is registered");
+		return 1;
+	}
+	const int32 Dimension = Provider->GetEmbeddingDimension();
+
+	const FString CodebookPath = FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType::PQ);
+	TArray<uint8> CodebookData;
+	if (!FFileHelper::LoadFileToArray(CodebookData, *CodebookPath))
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "Failed to read PQ codebook %ls", *CodebookPath);
+		return 1;
+	}
+	const TSharedPtr<IVectorIndex> Codebook = DeserializeCodebook(ESemanticSearchIndexType::PQ, CodebookData, Dimension);
+	// The editor only accepts 8-bit codebooks for the shipped codebook path (see CreateShippedVectorIndex).
+	if (!Codebook || static_cast<FPQVectorIndex*>(Codebook.Get())->GetNBits() != 8)
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "PQ codebook %ls is not an 8-bit codebook for dimension %d", *CodebookPath, Dimension);
+		return 1;
+	}
+	const IQuantizedVectorIndex& Quantizer = *static_cast<const IQuantizedVectorIndex*>(Codebook.Get());
+
+	// Only assets the nightly index covers can have cached data, so apply the same folder filter.
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	const TArray<FString> IndexedPaths = ISemanticSearchModule::GetIndexedPaths();
+	TArray<FAssetData> Candidates;
+	int32 NumInRegistry = 0;
+	int32 NumOutsideIndexedFolders = 0;
+	int32 NumUnsupported = 0;
+	AssetRegistry.EnumerateAllAssets([&](const FAssetData& Asset)
+		{
+			if (Asset.IsRedirector() || !AllowedPaths.Contains(Asset.GetSoftObjectPath()))
+			{
+				return true;
+			}
+			++NumInRegistry;
+			FNameBuilder PackageName(Asset.PackageName);
+			if (!ISemanticSearchModule::IsInIndexedFolder(PackageName.ToView(), IndexedPaths))
+			{
+				++NumOutsideIndexedFolders;
+			}
+			else if (!FAssetProcessorManager::Get().GetProcessorForAsset(Asset))
+			{
+				++NumUnsupported;
+			}
+			else
+			{
+				Candidates.Add(Asset);
+			}
+			return true;
+		}, UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets);
+	UE_LOGF(LogSemanticSearchCommandlet, Log,
+		"Allowed assets: %d listed, %d in the asset registry (%d outside indexed folders, %d with no asset processor), %d to fetch",
+		AllowedPaths.Num(), NumInRegistry, NumOutsideIndexedFolders, NumUnsupported, Candidates.Num());
+
+	const float RegistryCoverage = AllowedPaths.IsEmpty() ? 0.0f : static_cast<float>(NumInRegistry) / static_cast<float>(AllowedPaths.Num());
+	if (RegistryCoverage < MinRegistryCoverage)
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "Only %.1f%% of allowed assets are in the asset registry, below -MinRegistryCoverage=%.1f%%; not writing %ls",
+			RegistryCoverage * 100.0f, MinRegistryCoverage * 100.0f, *OutputPath);
+		return 1;
+	}
+
+	struct FFetchedAsset
+	{
+		FString ObjectPath;
+		TArray<float> Embedding;
+		FString Caption;
+		TArray<FString> Keywords;
+	};
+	// Shared so DDC callbacks that land after a timeout don't touch this stack frame.
+	struct FFetchState
+	{
+		FCriticalSection Lock;
+		TArray<FFetchedAsset> Fetched;
+		std::atomic<int32> NumCompleted = 0;
+	};
+	const TSharedRef<FFetchState> State = MakeShared<FFetchState>();
+
+	const FAssetIndexingContext Context = FAssetProcessorManager::Get().CaptureIndexingContext();
+	FAssetProcessorManager::Get().BatchGetIndexingData(Candidates, Context,
+		[State, Dimension](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
+		{
+			if (Error.IsEmpty() && Result.Embedding.Num() == Dimension)
+			{
+				FScopeLock Lock(&State->Lock);
+				State->Fetched.Add({ Asset.GetObjectPathString(), MoveTemp(Result.Embedding), MoveTemp(Result.Caption), MoveTemp(Result.Keywords) });
+			}
+			State->NumCompleted.fetch_add(1, std::memory_order_release);
+		},
+		/*bBuildOnMiss=*/false);
+
+	const int32 NumCandidates = Candidates.Num();
+	if (!PumpEngineUntil([&State, NumCandidates]() { return State->NumCompleted.load(std::memory_order_acquire) >= NumCandidates; }, TimeoutSeconds))
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "Fetching cached data timed out after %d seconds", TimeoutSeconds);
+		FAssetProcessorManager::Get().CancelAllTasks();
+		return 1;
+	}
+	TArray<FFetchedAsset> Fetched;
+	{
+		FScopeLock Lock(&State->Lock);
+		Fetched = MoveTemp(State->Fetched);
+	}
+
+	const float Coverage = Candidates.IsEmpty() ? 0.0f : static_cast<float>(Fetched.Num()) / static_cast<float>(Candidates.Num());
+	UE_LOGF(LogSemanticSearchCommandlet, Log, "Found cached data for %d of %d indexable assets (%.1f%%), %.1f%% of all allowed assets",
+		Fetched.Num(), Candidates.Num(), Coverage * 100.0f,
+		AllowedPaths.IsEmpty() ? 0.0f : 100.0f * static_cast<float>(Fetched.Num()) / static_cast<float>(AllowedPaths.Num()));
+	if (Fetched.IsEmpty() || Coverage < MinCoverage)
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "Cache coverage %.1f%% is below -MinCoverage=%.1f%%; not writing %ls",
+			Coverage * 100.0f, MinCoverage * 100.0f, *OutputPath);
+		return 1;
+	}
+
+	FShippedIndexHeader Header;
+	Header.CodebookHash = Quantizer.GetCodebookHash();
+	Header.Dimension = Dimension;
+	Header.ProviderConfigHash = Provider->GetConfigHash();
+
+	TArray<FShippedIndexRecord> Records;
+	Records.Reserve(Fetched.Num());
+	for (FFetchedAsset& Asset : Fetched)
+	{
+		FShippedIndexRecord& Record = Records.AddDefaulted_GetRef();
+		Record.ObjectPath = MoveTemp(Asset.ObjectPath);
+		Record.Codes = Quantizer.Quantize(Asset.Embedding);
+		Record.Caption = MoveTemp(Asset.Caption);
+		Record.Keywords = MoveTemp(Asset.Keywords);
+	}
+	Header.CodeSize = Records[0].Codes.Num();
+
+	FShippedIndexHeader PreviousHeader;
+	TArray<FShippedIndexRecord> PreviousRecords;
+	if (ReadShippedIndex(OutputPath, PreviousHeader, PreviousRecords))
+	{
+		OrderLikePreviousIndex(PreviousRecords, Records);
+	}
+	else
+	{
+		OrderLikePreviousIndex({}, Records);
+	}
+
+	if (!WriteShippedIndex(OutputPath, Header, Records))
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "Failed to write %ls", *OutputPath);
+		return 1;
+	}
+	UE_LOGF(LogSemanticSearchCommandlet, Log, "Wrote %d assets to %ls", Records.Num(), *OutputPath);
+	return 0;
+}
+
+}
 
 USemanticSearchIndexCommandlet::USemanticSearchIndexCommandlet()
 {
@@ -85,48 +326,32 @@ int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 
 	FAssetProcessorManager::Get().SetSlowPathMode(SlowPathMode);
 
-	// 2. Kick off full indexing
 	ISemanticSearchModule& Module = ISemanticSearchModule::Get();
+	Module.Initialize();
+
+	FString ExportPath;
+	if (FParse::Value(*Params, TEXT("-ExportShippedIndex="), ExportPath))
+	{
+		const int32 Result = UE::SemanticSearch::Private::ExportShippedIndex(Params, ExportPath, TimeoutSeconds);
+		FHybridSearchIndex::Get().StopCommandQueue();
+		return Result;
+	}
+
+	// 2. Kick off full indexing
 	Module.Initialize();
 	Module.IndexAllAssets(/*bForceBuild=*/true);
 
 	// 3. Pump engine systems until indexing completes or timeout
 	const double StartTime = FPlatformTime::Seconds();
-	const float DeltaTime = 0.05f;
 
 	UE_LOGF(LogSemanticSearchCommandlet, Log, "Indexing in progress, pumping engine systems...");
 
-	while (Module.IsIndexingInProgress())
+	if (!UE::SemanticSearch::Private::PumpEngineUntil([&Module]() { return !Module.IsIndexingInProgress(); }, TimeoutSeconds))
 	{
-		const double Elapsed = FPlatformTime::Seconds() - StartTime;
-		if (Elapsed > static_cast<double>(TimeoutSeconds))
-		{
-			UE_LOGF(LogSemanticSearchCommandlet, Error, "Indexing timed out after %d seconds", TimeoutSeconds);
-			Module.CancelIndexing();
-			FHybridSearchIndex::Get().StopCommandQueue();
-			return 1;
-		}
-
-		// Drain async asset compilation (static meshes, skeletal meshes, textures) so slow-path
-		// renders see fully-built data instead of compiling placeholders.
-		FAssetCompilingManager::Get().ProcessAsyncTasks();
-
-		// Drain async shader compilation; CaptureVisuals' SceneCapture2D needs shaders ready.
-		if (GShaderCompilingManager)
-		{
-			GShaderCompilingManager->ProcessAsyncResults(false, false);
-		}
-
-		// Tick HTTP so embedding requests complete
-		FHttpModule::Get().GetHttpManager().Tick(DeltaTime);
-
-		// Tick async tasks (DDC, FCaptureVisuals callbacks scheduled via FTSTicker, etc.)
-		FTSTicker::GetCoreTicker().Tick(DeltaTime);
-
-		// Process game-thread tasks dispatched via AsyncTask(ENamedThreads::GameThread, ...)
-		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-
-		FPlatformProcess::Sleep(DeltaTime);
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "Indexing timed out after %d seconds", TimeoutSeconds);
+		Module.CancelIndexing();
+		FHybridSearchIndex::Get().StopCommandQueue();
+		return 1;
 	}
 
 	const double ElapsedTotal = FPlatformTime::Seconds() - StartTime;

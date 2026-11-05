@@ -15,6 +15,10 @@ public class SemanticSearch : ModuleRules
 		bool bUseShippedCodebook = Target.AdditionalProperties.GetProperty("SemanticSearchUseShippedCodebook") == "1";
 		PrivateDefinitions.Add("SEMANTICSEARCH_USE_SHIPPED_CODEBOOK=" + (bUseShippedCodebook ? "1" : "0"));
 
+		// The Fab provider is only available when the target supplies a backend URL.
+		string FabBaseUrl = Target.AdditionalProperties.GetProperty("SemanticSearchFabBaseUrl") ?? "";
+		PrivateDefinitions.Add("SEMANTICSEARCH_FAB_BASE_URL=\"" + FabBaseUrl + "\"");
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

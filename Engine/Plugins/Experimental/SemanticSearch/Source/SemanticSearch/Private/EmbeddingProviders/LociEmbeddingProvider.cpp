@@ -22,9 +22,14 @@ uint32 FLociEmbeddingConfig::GetHash() const
 	return Hash;
 }
 
+FString GetLociConfigPath()
+{
+	return FPaths::EngineDir() / TEXT("Restricted/NotForLicensees/Config/SemanticSearch.json");
+}
+
 static FLociEmbeddingConfig ReadConfigFromFile()
 {
-	const FString ConfigPath = FPaths::EngineDir() / TEXT("Restricted/NotForLicensees/Config/SemanticSearch.json");
+	const FString ConfigPath = GetLociConfigPath();
 	FString FileContents;
 	if (!FFileHelper::LoadFileToString(FileContents, *ConfigPath))
 	{
@@ -99,9 +104,14 @@ static FLociEmbeddingConfig ReadConfigFromFile()
 }
 
 FLociEmbeddingProvider::FLociEmbeddingProvider()
-	: HttpClient(FSemanticHttpClient::CreateFromSettings())
+	: FLociEmbeddingProvider(ReadConfigFromFile())
 {
-	Config = ReadConfigFromFile();
+}
+
+FLociEmbeddingProvider::FLociEmbeddingProvider(FLociEmbeddingConfig InConfig)
+	: Config(MoveTemp(InConfig))
+	, HttpClient(FSemanticHttpClient::CreateFromSettings())
+{
 	UE_LOGF(LogSemanticSearch, Log, "LociEmbeddingProvider created (Embed: %ls, Caption: %ls, Dim: %d, EmbedModel: %ls, CaptionModel: %ls)",
 		*Config.EmbedURL, *Config.CaptionURL, Config.EmbeddingDimension, *Config.EmbeddingModelVersion, *Config.CaptionModelVersion);
 }
@@ -189,6 +199,12 @@ void FLociEmbeddingProvider::GenerateCaptionAsync(
 					}
 				}
 			}
+
+			// The content filter returns 200 with an empty caption and no tags
+			if (Response.Caption.IsEmpty() && Response.Keywords.IsEmpty())
+			{
+				Response.ErrorMessage = TEXT("Empty caption and tags (possible content filter hit)");
+			}
 		},
 		TokenCost);
 }
@@ -212,12 +228,17 @@ void FLociEmbeddingProvider::GenerateEmbeddingAsync(
 	Http->SetContentAsString(PayloadStr);
 
 	DispatchHttpJsonRequest<FEmbeddingResponse>(Http, HttpClient.GetEmbedQueue(), RequestOwner, MoveTemp(InOnComplete),
-		[](const TSharedRef<FJsonObject>& Json, FEmbeddingResponse& Response)
+		[Dimension = Config.EmbeddingDimension](const TSharedRef<FJsonObject>& Json, FEmbeddingResponse& Response)
 		{
 			const TArray<TSharedPtr<FJsonValue>>* EmbArray;
 			if (!Json->TryGetArrayField(TEXT("embedding"), EmbArray))
 			{
 				Response.ErrorMessage = TEXT("Missing 'embedding' in response");
+				return;
+			}
+			if (EmbArray->Num() != Dimension)
+			{
+				Response.ErrorMessage = FString::Printf(TEXT("Embedding has %d values, expected %d"), EmbArray->Num(), Dimension);
 				return;
 			}
 

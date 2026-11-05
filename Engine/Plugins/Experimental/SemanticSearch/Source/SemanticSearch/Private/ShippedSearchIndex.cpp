@@ -1,0 +1,255 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ShippedSearchIndex.h"
+
+#include "AssetRegistry/IAssetRegistry.h"
+#include "HybridSearchIndex.h"
+#include "ISemanticSearchModule.h"
+#include "SemanticSearchModule.h"
+
+#include "Containers/Map.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Tasks/Task.h"
+#include "UObject/ObjectMacros.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "UObject/SoftObjectPath.h"
+
+namespace UE::SemanticSearch::Private
+{
+
+static constexpr uint32 ShippedIndexMagic = 0x58495353; // "SSIX"
+static constexpr uint32 ShippedIndexVersion = 1;
+
+static void SerializeHeader(FArchive& Ar, FShippedIndexHeader& Header)
+{
+	Ar << Header.CodebookHash;
+	Ar << Header.Dimension;
+	Ar << Header.CodeSize;
+	Ar << Header.ProviderConfigHash;
+}
+
+static void SerializeRecord(FArchive& Ar, FShippedIndexRecord& Record)
+{
+	Ar << Record.ObjectPath;
+	Ar << Record.Codes;
+	Ar << Record.Caption;
+	Ar << Record.Keywords;
+}
+
+FString GetShippedIndexPath()
+{
+	return FPaths::ProjectConfigDir() / TEXT("SemanticSearch") / TEXT("ShippedSearchIndex.bin");
+}
+
+bool WriteShippedIndex(const FString& Path, const FShippedIndexHeader& Header, TConstArrayView<FShippedIndexRecord> Records)
+{
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes, /*bIsPersistent=*/true);
+
+	uint32 Magic = ShippedIndexMagic;
+	uint32 Version = ShippedIndexVersion;
+	Writer << Magic;
+	Writer << Version;
+
+	FShippedIndexHeader HeaderCopy = Header;
+	SerializeHeader(Writer, HeaderCopy);
+
+	int32 RecordCount = Records.Num();
+	Writer << RecordCount;
+	for (const FShippedIndexRecord& Record : Records)
+	{
+		SerializeRecord(Writer, const_cast<FShippedIndexRecord&>(Record));
+	}
+
+	// The file is checked in, so it is read-only in a synced workspace until the submit step opens it.
+	return FFileHelper::SaveArrayToFile(Bytes, *Path, &IFileManager::Get(), FILEWRITE_EvenIfReadOnly);
+}
+
+bool ReadShippedIndex(const FString& Path, FShippedIndexHeader& OutHeader, TArray<FShippedIndexRecord>& OutRecords)
+{
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent))
+	{
+		return false;
+	}
+
+	FMemoryReader Reader(Bytes, /*bIsPersistent=*/true);
+
+	uint32 Magic = 0;
+	uint32 Version = 0;
+	Reader << Magic;
+	Reader << Version;
+	if (Magic != ShippedIndexMagic || Version != ShippedIndexVersion)
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Shipped index %ls has an unknown format (magic=0x%08x, version=%u)", *Path, Magic, Version);
+		return false;
+	}
+
+	SerializeHeader(Reader, OutHeader);
+
+	// Every record serializes at least four 32-bit lengths, which bounds the count by the bytes left
+	static constexpr int64 MinRecordBytes = 4 * sizeof(int32);
+	int32 RecordCount = 0;
+	Reader << RecordCount;
+	if (Reader.IsError() || RecordCount < 0 || RecordCount > (Reader.TotalSize() - Reader.Tell()) / MinRecordBytes)
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Shipped index %ls has a corrupt header", *Path);
+		return false;
+	}
+
+	OutRecords.SetNum(RecordCount);
+	for (FShippedIndexRecord& Record : OutRecords)
+	{
+		SerializeRecord(Reader, Record);
+		if (Reader.IsError())
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "Shipped index %ls is truncated or corrupt", *Path);
+			OutRecords.Reset();
+			return false;
+		}
+	}
+	return true;
+}
+
+void OrderLikePreviousIndex(TConstArrayView<FShippedIndexRecord> Previous, TArray<FShippedIndexRecord>& InOutRecords)
+{
+	TMap<FString, int32> PreviousPositions;
+	PreviousPositions.Reserve(Previous.Num());
+	for (int32 Index = 0; Index < Previous.Num(); ++Index)
+	{
+		PreviousPositions.Add(Previous[Index].ObjectPath, Index);
+	}
+
+	InOutRecords.Sort([&PreviousPositions](const FShippedIndexRecord& A, const FShippedIndexRecord& B)
+		{
+			const int32* PositionA = PreviousPositions.Find(A.ObjectPath);
+			const int32* PositionB = PreviousPositions.Find(B.ObjectPath);
+			if (PositionA && PositionB)
+			{
+				return *PositionA < *PositionB;
+			}
+			if (PositionA || PositionB)
+			{
+				return PositionA != nullptr;
+			}
+			return A.ObjectPath.Compare(B.ObjectPath, ESearchCase::CaseSensitive) < 0;
+		});
+}
+
+static void AddShippedIndex(int32 ExpectedDimension)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AddShippedIndex);
+
+	const FString Path = GetShippedIndexPath();
+	if (!FPaths::FileExists(Path))
+	{
+		UE_LOGF(LogSemanticSearch, Log, "No shipped index at %ls", *Path);
+		return;
+	}
+
+	FShippedIndexHeader Header;
+	TArray<FShippedIndexRecord> Records;
+	if (!ReadShippedIndex(Path, Header, Records))
+	{
+		return;
+	}
+
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	const FIoHash CodebookHash = Index.GetCachedCodebookHash();
+	if (Header.CodebookHash != CodebookHash || Header.Dimension != ExpectedDimension)
+	{
+		UE_LOGF(LogSemanticSearch, Warning,
+			"Ignoring shipped index %ls: it was built for codebook %ls with dimension %d, but the live index uses codebook %ls with dimension %d",
+			*Path, *LexToString(Header.CodebookHash), Header.Dimension, *LexToString(CodebookHash), ExpectedDimension);
+		return;
+	}
+	if (Header.CodeSize <= 0)
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Ignoring shipped index %ls: invalid code size %d", *Path, Header.CodeSize);
+		return;
+	}
+
+	// Records for an index that replaces this one (e.g. after a provider change) are dropped by the index
+	const uint32 IndexId = Index.GetIndexId();
+
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	int32 NumMissing = 0;
+	int32 NumMalformed = 0;
+	TSet<int64> AddedIDs;
+	AddedIDs.Reserve(Records.Num());
+	for (FShippedIndexRecord& Record : Records)
+	{
+		if (IsEngineExitRequested() || !ISemanticSearchModule::IsEnabled())
+		{
+			return;
+		}
+
+		// On-disk data only: in-memory lookups aren't safe off the game thread.
+		FAssetData Asset = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(Record.ObjectPath), /*bIncludeOnlyOnDiskAssets=*/true);
+		if (!Asset.IsValid())
+		{
+			++NumMissing;
+			continue;
+		}
+		if (Record.Codes.Num() != Header.CodeSize)
+		{
+			++NumMalformed;
+			continue;
+		}
+
+		AddedIDs.Add(GetAssetIndexID(Asset));
+		// Shipped records always target the live index. AddQuantized replaces the cached entry for the same asset, and
+		// the index keeps only visible entries resident, so hidden records are added too and appear when visibility changes.
+		Index.AddQuantized(MoveTemp(Asset), MoveTemp(Record.Codes), MoveTemp(Record.Caption), MoveTemp(Record.Keywords), IndexId);
+	}
+
+	UE_LOGF(LogSemanticSearch, Log, "Added %d assets from shipped index %ls (%d not in the asset registry, %d malformed)",
+		AddedIDs.Num(), *Path, NumMissing, NumMalformed);
+
+	// The cache keeps records added from earlier shipped files. Cooked assets can't be indexed locally, so a
+	// cooked asset in the index that this file didn't add is left over from an older file, and is removed.
+	TArray<int64> StaleCandidates;
+	AssetRegistry.EnumerateAllAssets([&AddedIDs, &StaleCandidates](const FAssetData& Asset)
+		{
+			if (Asset.HasAnyPackageFlags(PKG_Cooked))
+			{
+				const int64 ID = GetAssetIndexID(Asset);
+				if (!AddedIDs.Contains(ID))
+				{
+					StaleCandidates.Add(ID);
+				}
+			}
+			return true;
+		}, UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets);
+
+	Index.ContainsAsync(MoveTemp(StaleCandidates), [](TSet<int64>&& StaleIDs)
+		{
+			for (int64 ID : StaleIDs)
+			{
+				FHybridSearchIndex::Get().RemoveById(ID);
+			}
+			if (!StaleIDs.IsEmpty())
+			{
+				UE_LOGF(LogSemanticSearch, Log, "Removed %d saved entries left over from an older shipped index", StaleIDs.Num());
+			}
+		});
+}
+
+UE::Tasks::FTask LaunchAddShippedIndex(int32 ExpectedDimension, const UE::Tasks::FTask& Prerequisite)
+{
+	check(IsInGameThread());
+
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[ExpectedDimension]()
+		{
+			AddShippedIndex(ExpectedDimension);
+		},
+		Prerequisite, UE::Tasks::ETaskPriority::BackgroundNormal);
+}
+
+}

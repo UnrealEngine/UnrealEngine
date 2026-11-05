@@ -11,6 +11,9 @@
 namespace UE::SemanticSearch::Private
 {
 
+/** Path to the Restricted SemanticSearch.json that configures the Loci provider. */
+FString GetLociConfigPath();
+
 /** Per-media-type model parameters, loaded from the "models" section of SemanticSearch.json. */
 struct FLociModelParams
 {
@@ -42,7 +45,11 @@ struct FLociEmbeddingConfig
 class FLociEmbeddingProvider : public IEmbeddingProvider
 {
 public:
+	/** Reads the configuration from the Restricted SemanticSearch.json. */
 	FLociEmbeddingProvider();
+
+	/** For services that use the same API as Loci with their own configuration (see FFabEmbeddingProvider). */
+	explicit FLociEmbeddingProvider(FLociEmbeddingConfig InConfig);
 
 	virtual int32 GetEmbeddingDimension() const override;
 	virtual void GenerateCaptionAsync(FCaptionRequest&& Request, FOnCaptionComplete&& OnComplete, DerivedData::FRequestOwner* RequestOwner) override;

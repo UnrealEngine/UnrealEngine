@@ -16,7 +16,8 @@ UENUM()
 enum class ESemanticSearchEmbeddingProvider : uint8
 {
 	Loci    UMETA(DisplayName = "Loci (Internal Epic services)"),
-	OpenAI  UMETA(DisplayName = "OpenAI-compatible API")
+	OpenAI  UMETA(DisplayName = "OpenAI-compatible API"),
+	Fab     UMETA(DisplayName = "Fab (Epic public services)")
 };
 
 UENUM()
@@ -41,7 +42,17 @@ public:
 	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
 	virtual FName GetSectionName() const override { return TEXT("Semantic Search"); }
 
+	SEMANTICSEARCH_API virtual void PostInitProperties() override;
 	SEMANTICSEARCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	// True when the Restricted config used by the Loci provider exists.
+	static SEMANTICSEARCH_API bool IsLociAvailable();
+
+	// True when the build target supplied a Fab backend URL.
+	static SEMANTICSEARCH_API bool IsFabAvailable();
+
+	// The configured provider, or the first available fallback if it isn't available in this build.
+	SEMANTICSEARCH_API ESemanticSearchEmbeddingProvider GetEffectiveProvider() const;
 
 	bool ShouldAutoIndexCachedOnStartup() const
 	{

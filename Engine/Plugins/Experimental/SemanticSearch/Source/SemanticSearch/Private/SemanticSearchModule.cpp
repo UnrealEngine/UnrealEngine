@@ -8,12 +8,14 @@
 #include "AssetVisibilityFilter.h"
 #include "AssetProcessors/AssetProcessorUtils.h"
 #include "HybridSearchIndex.h"
+#include "ShippedSearchIndex.h"
 #include "TextIndex/BM25Index.h"
 #include "Interfaces/IQuantizedVectorIndex.h"
 #include "VectorIndex/VectorIndexFactory.h"
 #include "VectorIndex/PQVectorIndex.h"
 
 #include "Modules/ModuleManager.h"
+#include "EmbeddingProviders/FabEmbeddingProvider.h"
 #include "EmbeddingProviders/LociEmbeddingProvider.h"
 #include "EmbeddingProviders/OpenAIEmbeddingProvider.h"
 #include "Async/Async.h"
@@ -149,16 +151,97 @@ static TUniquePtr<UE::SemanticSearch::IEmbeddingProvider> CreateConfiguredEmbedd
 	using namespace UE::SemanticSearch;
 	using namespace UE::SemanticSearch::Private;
 
-	const ESemanticSearchEmbeddingProvider ProviderType = USemanticSearchSettings::Get()
-		? USemanticSearchSettings::Get()->Provider
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	const ESemanticSearchEmbeddingProvider ProviderType = Settings
+		? Settings->GetEffectiveProvider()
 		: ESemanticSearchEmbeddingProvider::Loci;
 	switch (ProviderType)
 	{
 		case ESemanticSearchEmbeddingProvider::OpenAI:
 			return MakeUnique<FOpenAIEmbeddingProvider>();
+		case ESemanticSearchEmbeddingProvider::Fab:
+			return MakeUnique<FFabEmbeddingProvider>();
 		case ESemanticSearchEmbeddingProvider::Loci:
 		default:
 			return MakeUnique<FLociEmbeddingProvider>();
+	}
+}
+
+bool USemanticSearchSettings::IsLociAvailable()
+{
+	return FPaths::FileExists(UE::SemanticSearch::Private::GetLociConfigPath());
+}
+
+bool USemanticSearchSettings::IsFabAvailable()
+{
+	return UE::SemanticSearch::Private::IsFabConfigured();
+}
+
+ESemanticSearchEmbeddingProvider USemanticSearchSettings::GetEffectiveProvider() const
+{
+	if ((Provider == ESemanticSearchEmbeddingProvider::Loci && IsLociAvailable())
+		|| (Provider == ESemanticSearchEmbeddingProvider::Fab && IsFabAvailable())
+		|| Provider == ESemanticSearchEmbeddingProvider::OpenAI)
+	{
+		return Provider;
+	}
+
+	// Fallback order: Loci, then Fab, then OpenAI, which works anywhere given an API key.
+	if (IsLociAvailable())
+	{
+		return ESemanticSearchEmbeddingProvider::Loci;
+	}
+	if (IsFabAvailable())
+	{
+		return ESemanticSearchEmbeddingProvider::Fab;
+	}
+	return ESemanticSearchEmbeddingProvider::OpenAI;
+}
+
+void USemanticSearchSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+#if WITH_EDITORONLY_DATA
+	TArray<FString, TInlineAllocator<2>> UnavailableProviders;
+	if (!IsLociAvailable())
+	{
+		UnavailableProviders.Add(TEXT("Loci"));
+	}
+	if (!IsFabAvailable())
+	{
+		UnavailableProviders.Add(TEXT("Fab"));
+	}
+	if (UnavailableProviders.Num() > 0)
+	{
+		if (FProperty* ProviderProperty = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, Provider)))
+		{
+			ProviderProperty->SetMetaData(TEXT("InvalidEnumValues"), *FString::Join(UnavailableProviders, TEXT(",")));
+		}
+	}
+#endif
+	Provider = GetEffectiveProvider();
+
+	if (!IsLociAvailable())
+	{
+		constexpr int32 PublicMaxConcurrent = 150;
+#if WITH_EDITORONLY_DATA
+		for (const FName PropertyName : { GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, MaxConcurrentCaptionRequests),
+										  GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, MaxConcurrentEmbedRequests) })
+		{
+			if (FProperty* Property = GetClass()->FindPropertyByName(PropertyName))
+			{
+				Property->SetMetaData(TEXT("ClampMax"), *LexToString(PublicMaxConcurrent));
+			}
+		}
+#endif
+		MaxConcurrentCaptionRequests = FMath::Min(MaxConcurrentCaptionRequests, PublicMaxConcurrent);
+		MaxConcurrentEmbedRequests = FMath::Min(MaxConcurrentEmbedRequests, PublicMaxConcurrent);
 	}
 }
 
@@ -736,9 +819,16 @@ void FSemanticSearchModule::UpdateEnabledState()
 			RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(Provider.Release());
 			RegisterDefaultAssetProcessors();
 		}
+		const bool bWasFilesLoaded = bFilesLoaded;
 		if (!GSemanticSearchDelayInitialization)
 		{
 			Initialize();
+		}
+		// Disabling cancels pending index updates, which can include shipped records. Until files are
+		// loaded, OnFilesLoaded applies the shipped index instead.
+		if (bWasFilesLoaded)
+		{
+			ApplyShippedIndex();
 		}
 		StartTrackingEvents();
 		OnEnabledChanged().Broadcast();
@@ -1013,6 +1103,7 @@ void FSemanticSearchModule::ShutdownModule()
 		CancelIndexing();
 	}
 	FAssetProcessorManager::Get().WaitForCancellation();
+	ShippedIndexTask.Wait();
 
 	// Flush while the file system and task scheduler are still available, including failed disable saves.
 	FHybridSearchIndex::Get().Shutdown();
@@ -1469,6 +1560,12 @@ void FSemanticSearchModule::RebuildVectorIndexForProvider(int32 NewDimension)
 	Index.ClearBM25();
 	Index.ResetBM25AndFailedState();
 
+	// The reset drops shipped records. Until files are loaded, OnFilesLoaded applies them.
+	if (bFilesLoaded)
+	{
+		ApplyShippedIndex();
+	}
+
 	USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
 	if (!ShouldUseShippedCodebook() && MutableSettings && MutableSettings->IndexType != ESemanticSearchIndexType::Flat)
 	{
@@ -1697,6 +1794,14 @@ void FSemanticSearchModule::ResetProgressState()
 	IndexingPreProcessorFailed = 0;
 }
 
+void FSemanticSearchModule::ApplyShippedIndex()
+{
+	if (ShouldUseShippedCodebook() && RegisteredEmbeddingProvider && IsEnabled() && !IsEngineExitRequested())
+	{
+		ShippedIndexTask = LaunchAddShippedIndex(RegisteredEmbeddingProvider->GetEmbeddingDimension(), ShippedIndexTask);
+	}
+}
+
 void FSemanticSearchModule::OnFilesLoaded()
 {
 	MarkVisibilityFilterStale();
@@ -1717,6 +1822,8 @@ void FSemanticSearchModule::OnFilesLoaded()
 	{
 		SaveIndex();
 	}
+	ApplyShippedIndex();
+
 	// Start periodic save timer
 	if (GEditor)
 	{
@@ -1813,6 +1920,8 @@ void FSemanticSearchModule::CancelIndexing()
 	FHybridSearchIndex::Get().InvalidateIndexId();
 
 	FHybridSearchIndex::Get().DiscardPendingMutations();
+	// The discarded mutations can include shipped records that weren't applied yet.
+	ApplyShippedIndex();
 
 	FAssetProcessorManager::Get().CancelAllTasks();
 
@@ -2141,6 +2250,9 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 			}
 			Index.SetVectorIndex(NewIndex);
 		}
+
+		// The rebuild empties the index, and cooked assets can't be rebuilt from DDC.
+		ApplyShippedIndex();
 	}
 
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();

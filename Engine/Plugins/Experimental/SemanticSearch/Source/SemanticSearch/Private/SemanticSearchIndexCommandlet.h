@@ -18,6 +18,16 @@
  *
  * The generated index is written to <ProjectDir>/Config/SemanticSearch/SearchIndex.bin
  * and is intended to be submitted to source control by a BuildGraph Submit step.
+ *
+ * Export mode writes a shipped index for a cooked editor from data already cached in DDC:
+ *   UnrealEditor-Cmd <Project> -run=SemanticSearchIndex -ExportShippedIndex=<file>
+ *     -AllowedAssetList=<text file, one object path per line> [-MinCoverage=<0..1>] [-MinRegistryCoverage=<0..1>]
+ *     [-Timeout=<seconds>]
+ *
+ * Only assets in the allowed asset list are exported. If <file> already exists, records keep its
+ * order so the new file differs from it in as few places as possible. The commandlet fails without writing
+ * when the fraction of allowed assets found in the asset registry is below -MinRegistryCoverage, or the fraction of
+ * indexable allowed assets with cached data is below -MinCoverage.
  */
 UCLASS()
 class USemanticSearchIndexCommandlet : public UCommandlet
