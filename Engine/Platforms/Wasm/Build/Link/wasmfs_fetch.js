@@ -21,6 +21,11 @@
  *    chunks whole when it was mounted, before anything read its data, and the first two chunks of every larger one.
  * 5. UE 5.9 change: a write to a fetch-backed file returns EROFS instead of undefined (the write hook, below), so writing below
  *    a read-only root fails softly instead of aborting the calling thread.
+ * 6. UE 5.9 change: a read whose fetch fails for any reason but a 404 is tried again twice (after 0.25 and 0.5 s), and a read
+ *    that still fails logs why. The engine's IoStore retries a failed read at once (GenericPlatformIoDispatcher.cpp,
+ *    ReadFromFile: 10 tries), so a passing failure (a dropped connection, the service worker restarting, a fetch the browser
+ *    refused under memory pressure) failed all of them within a few ms, and the game stopped with "I/O Error '(Read Error)'"
+ *    and no cause in the log. An iPhone going into a match reported that error for a ShaderCode chunk; its cause is unknown.
  */
 
 addToLibrary({
@@ -158,10 +163,22 @@ addToLibrary({
         if (offset < 0 || length <= 0) {
           return 0;
         }
-        try {
-          await getFileRange(file, offset || 0, length);
-        } catch (failedResponse) {
-          return failedResponse.status === 404 ? -{{{ cDefs.ENOENT }}} : -{{{ cDefs.EBADF }}};
+        // Change 6: a failure other than a 404 is tried again twice before the read fails
+        for (var attempt = 0; ; attempt++) {
+          try {
+            await getFileRange(file, offset || 0, length);
+            break;
+          } catch (failedResponse) {
+            if (failedResponse.status === 404) {
+              return -{{{ cDefs.ENOENT }}};
+            }
+            var why = failedResponse && failedResponse.status !== undefined ? `status ${failedResponse.status}` : String(failedResponse);
+            if (attempt >= 2) {
+              console.warn(`WasmFS fetch: read of ${UTF8ToString(__wasmfs_fetch_get_file_url(file))} at ${offset}+${length} failed (${why}) after ${attempt + 1} tries`);
+              return -{{{ cDefs.EBADF }}};
+            }
+            await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+          }
         }
         var info = wasmFS$JSMemoryRanges[file];
         length = Math.min(length, info.size - offset);

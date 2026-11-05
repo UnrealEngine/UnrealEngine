@@ -6,6 +6,9 @@
 #include "CoreGlobals.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigUtilities.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Guid.h"
 #include "Misc/Parse.h"
@@ -28,9 +31,37 @@ void FWasmPlatformMisc::PlatformPreInit()
 	FGenericPlatformMisc::PlatformPreInit();
 }
 
+/** The renderer tier the page picked: -WebGPUNoSM5 the mobile tier, -WebGPUSM5 the desktop tier, else the project's
+ *  bTargetDesktopTier (the rule WebGPUDevice.cpp's WebGPUWantsDesktopTier follows; the device can still fall back to mobile) */
+static bool WasmWantsMobileTier()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoSM5")))
+	{
+		return true;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUSM5")))
+	{
+		return false;
+	}
+	bool bDesktop = false;
+	if (GConfig)
+	{
+		GConfig->GetBool(TEXT("/Script/WasmTargetPlatform.WasmTargetSettings"), TEXT("bTargetDesktopTier"), bDesktop, GEngineIni);
+	}
+	return !bDesktop;
+}
+
 void FWasmPlatformMisc::PlatformInit()
 {
 	UE_LOGF(LogInit, Log, "Wasm: %d logical cores reported by the browser, %d worker threads", NumberOfCoresIncludingHyperthreads(), NumberOfWorkerThreadsToSpawn());
+	// The mobile tier's start-up settings, the [WebGPU.ES3_1.Startup] section of the engine ini, at device-profile priority (a
+	// project overrides them in its own Config/Wasm/WasmEngine.ini section of that name). FEngineLoop calls PlatformInit after
+	// the ini's console variables and before the IoDispatcher, the RHI and the device profiles start, so settings those read
+	// once at start-up (s.IoDispatcherCacheSizeMB) apply; the desktop tier's own section, [WebGPU.SM5], applies at RHI init
+	if (GConfig && WasmWantsMobileTier())
+	{
+		UE::ConfigUtilities::ApplyCVarSettingsFromIni(TEXT("WebGPU.ES3_1.Startup"), *GEngineIni, ECVF_SetByDeviceProfile);
+	}
 }
 
 int32 FWasmPlatformMisc::NumberOfCoresIncludingHyperthreads()
