@@ -454,10 +454,68 @@ async function prune(map) {
 
 // A file is stored as authoritative (its index entry) only when its bytes hash to the list's sha1; a stale CDN
 // body or a padded one is read this once and fetched again next time. Skipped without WebCrypto or over 1 GiB
-async function sha1Matches(blob, sha1) {
-  if (!sha1 || !/^[0-9a-f]{40}$/i.test(sha1) || !self.crypto || !self.crypto.subtle || blob.size > (1 << 30)) return true;
-  const digest = new Uint8Array(await self.crypto.subtle.digest('SHA-1', await blob.arrayBuffer()));
-  return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('') === sha1.toLowerCase();
+// The stored file's SHA-1, one stored piece (CACHE_PART_BYTES, a disk-backed Blob) at a time: reading the whole file into one
+// ArrayBuffer for crypto.subtle.digest (which copies its input again) held two more copies of each file in this worker while
+// the download's own chunks were still alive (Lyra's 258 MB wasm and 192 MB pakchunk0). With memoryFile's release(), Lyra
+// Development cold visits (4 each, mobile tier): renderer Pss at READY 2541 -> 2065 MiB, peak 2541 -> 2342, READY unchanged.
+// WebCrypto has no incremental digest, so this is SHA-1 in JS (about 200 MB/s)
+async function sha1Matches(pieces, sha1) {
+  if (!sha1 || !/^[0-9a-f]{40}$/i.test(sha1)) return true;
+  const h = new Sha1();
+  for (const piece of pieces) {
+    const bytes = new Uint8Array(await piece.arrayBuffer());
+    for (let at = 0; at < bytes.byteLength; at += 1 << 20) {   // about 5 ms each, so the engine's reads are not held up
+      h.update(bytes.subarray(at, Math.min(bytes.byteLength, at + (1 << 20))));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+  return h.hex() === sha1.toLowerCase();
+}
+class Sha1 {
+  constructor() {
+    this.h = new Int32Array([0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0]);
+    this.w = new Int32Array(80);
+    this.tail = new Uint8Array(64);
+    this.tailBytes = 0;
+    this.bytes = 0;
+  }
+  block(v, at) {
+    const w = this.w, h = this.h;
+    for (let i = 0, j = at; i < 16; i++, j += 4) w[i] = (v[j] << 24) | (v[j + 1] << 16) | (v[j + 2] << 8) | v[j + 3];
+    for (let i = 16; i < 80; i++) { const x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]; w[i] = (x << 1) | (x >>> 31); }
+    let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], t = 0, i = 0;
+    for (; i < 20; i++) { t = (((a << 5) | (a >>> 27)) + ((b & c) | (~b & d)) + 0x5A827999 + e + w[i]) | 0; e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = t; }
+    for (; i < 40; i++) { t = (((a << 5) | (a >>> 27)) + (b ^ c ^ d) + 0x6ED9EBA1 + e + w[i]) | 0; e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = t; }
+    for (; i < 60; i++) { t = (((a << 5) | (a >>> 27)) + ((b & c) | (b & d) | (c & d)) + 0x8F1BBCDC + e + w[i]) | 0; e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = t; }
+    for (; i < 80; i++) { t = (((a << 5) | (a >>> 27)) + (b ^ c ^ d) + 0xCA62C1D6 + e + w[i]) | 0; e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = t; }
+    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
+  }
+  update(data) {
+    this.bytes += data.byteLength;
+    let at = 0;
+    if (this.tailBytes) {
+      const take = Math.min(64 - this.tailBytes, data.byteLength);
+      this.tail.set(data.subarray(0, take), this.tailBytes);
+      this.tailBytes += take;
+      at = take;
+      if (this.tailBytes < 64) return;
+      this.block(this.tail, 0);
+      this.tailBytes = 0;
+    }
+    for (; at + 64 <= data.byteLength; at += 64) this.block(data, at);
+    this.tail.set(data.subarray(at), 0);
+    this.tailBytes = data.byteLength - at;
+  }
+  hex() {
+    const bits = this.bytes * 8;
+    const pad = new Uint8Array(((this.tailBytes + 8) >> 6) * 64 + 64 - this.tailBytes);
+    pad[0] = 0x80;
+    const v = new DataView(pad.buffer);
+    v.setUint32(pad.length - 8, Math.floor(bits / 0x100000000));
+    v.setUint32(pad.length - 4, bits >>> 0);
+    this.update(pad);
+    return [...this.h].map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+  }
 }
 
 // a file over a host's per-file limit (Cloudflare Pages: 25 MiB) is listed with its parts (by the stage tool);
@@ -686,6 +744,21 @@ function memoryFile(parts, size) {
       offset = end;
     }
   };
+  // release(): the file is stored and reads have moved to its disk-backed Blob, so the download's buffers are detached at once
+  // instead of when this worker's GC gets to them (Lyra cold visits: the 258 MB wasm's and 192 MB pakchunk0's chunks were
+  // still alive at READY in some visits and not in others). Nothing handed out shares them: copy() copies, and stream()
+  // hands out a copy of one piece per pull; a whole-file stream still open when the file is released detaches them at its end
+  let streams = 0;
+  let released = false;
+  const drop = () => {
+    const seen = new Set();
+    for (const part of parts) {
+      if (seen.has(part.buffer)) continue;
+      seen.add(part.buffer);
+      try { part.buffer.transfer(0); } catch (e) { /* no ArrayBuffer.prototype.transfer: left to the GC */ }
+    }
+    parts.length = 0;
+  };
   return {
     memory: true,
     size,
@@ -695,7 +768,25 @@ function memoryFile(parts, size) {
       each(first, last, (piece) => { out.set(piece, at); at += piece.byteLength; });
       return out;
     },
-    stream() { return new ReadableStream({ start(controller) { each(0, size - 1, (piece) => controller.enqueue(piece)); controller.close(); } }); },
+    stream() {
+      const pieces = [];
+      each(0, size - 1, (piece) => pieces.push(piece));
+      let next = 0;
+      let open = true;
+      ++streams;
+      const end = () => { if (open) { open = false; if (--streams === 0 && released) drop(); } };
+      return new ReadableStream({
+        pull(controller) {
+          if (next < pieces.length) controller.enqueue(pieces[next++].slice());
+          if (next >= pieces.length) { controller.close(); end(); }
+        },
+        cancel() { end(); },
+      });
+    },
+    release() {
+      released = true;
+      if (!streams) drop();
+    },
   };
 }
 
@@ -804,7 +895,7 @@ function fill(url, entry) {
         if (!piece) throw new Error('piece ' + i + ' of ' + count + ' is not stored');
         stored.push(await piece.blob());
       }
-      if (!(await sha1Matches(new Blob(stored), entry.sha1))) throw new Error('sha1 differs from the list (' + entry.sha1 + ')');
+      if (!(await sha1Matches(stored, entry.sha1))) throw new Error('sha1 differs from the list (' + entry.sha1 + ')');
       await cache.put(key + '&parts', new Response(JSON.stringify({ parts: count, size: loaded })));
     });
     // a read's fetch event holds these writes too (holdFor in the fetch handler)
@@ -824,7 +915,7 @@ function fill(url, entry) {
       try {
         const disk = await cachedResponse(cache, key);
         const diskBlob = disk ? await disk.blob() : null;
-        if (diskBlob && diskBlob.size === blob.size) afterWrites(() => { if (blobs.get(key) === blob) blobs.set(key, diskBlob); });
+        if (diskBlob && diskBlob.size === blob.size) afterWrites(() => { if (blobs.get(key) === blob) { blobs.set(key, diskBlob); blob.release(); } });
       } catch (e) { post({ type: 'log', text: 'SW STORED_UNREADABLE ' + key + ': ' + e + ' (reads stay on the downloaded copy)' }); }
       // older versions go through prune(), which keeps what the current list and every live page's build name
       // (a fill of an older build finishing after a newer one no longer deletes the newer file)
