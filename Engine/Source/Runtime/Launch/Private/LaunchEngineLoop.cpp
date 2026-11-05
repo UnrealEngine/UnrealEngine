@@ -5388,15 +5388,6 @@ void FEngineLoop::Exit()
 	// close all windows
 	FSlateApplication::Shutdown();
 
-#if !UE_SERVER
-	if ( FEngineFontServices::IsInitialized() )
-	{
-		FEngineFontServices::Destroy();
-	}
-#endif
-
-
-
 #if WITH_EDITOR
 	// These module must be shut down first because other modules may try to access them during shutdown.
 	// Accessing these modules at shutdown causes instability since the object system will have been shut down and these modules uses uobjects internally.
@@ -5415,6 +5406,14 @@ void FEngineLoop::Exit()
 	PipelineStateCache::WaitForAllTasks();
 
 	AppPreExit();
+
+#if !UE_SERVER
+	// Must outlive AppPreExit: OnPreExit/OnExit listeners can run a regular GC whose dying components still measure text through UFont.
+	if ( FEngineFontServices::IsInitialized() )
+	{
+		FEngineFontServices::Destroy();
+	}
+#endif
 
 	TermGamePhys();
 

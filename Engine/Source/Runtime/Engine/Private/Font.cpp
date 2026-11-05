@@ -15,6 +15,15 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Font)
 
+namespace UE::Font::Private
+{
+	/** Engine font services are never created on a dedicated server, so runtime fonts have no cache to measure with there */
+	TSharedPtr<FSlateFontCache> GetRuntimeFontCache()
+	{
+		return FEngineFontServices::IsInitialized() ? FEngineFontServices::Get().GetFontCache() : nullptr;
+	}
+}
+
 UFontImportOptions::UFontImportOptions(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -217,7 +226,7 @@ void UFont::GetCharSize(TCHAR InCh, float& Width, float& Height) const
 
 	case EFontCacheType::Runtime:
 		{
-			TSharedPtr<FSlateFontCache> FontCache = FEngineFontServices::Get().GetFontCache();
+			TSharedPtr<FSlateFontCache> FontCache = UE::Font::Private::GetRuntimeFontCache();
 
 			if (FontCache.IsValid())
 			{
@@ -250,7 +259,7 @@ int8 UFont::GetCharKerning(TCHAR First, TCHAR Second) const
 
 	case EFontCacheType::Runtime:
 		{
-			TSharedPtr<FSlateFontCache> FontCache = FEngineFontServices::Get().GetFontCache();
+			TSharedPtr<FSlateFontCache> FontCache = UE::Font::Private::GetRuntimeFontCache();
 
 			if (FontCache.IsValid())
 			{
@@ -274,7 +283,7 @@ int16 UFont::GetCharHorizontalOffset(TCHAR InCh) const
 {
 	if(FontCacheType == EFontCacheType::Runtime)
 	{
-		TSharedPtr<FSlateFontCache> FontCache = FEngineFontServices::Get().GetFontCache();
+		TSharedPtr<FSlateFontCache> FontCache = UE::Font::Private::GetRuntimeFontCache();
 
 		if (FontCache.IsValid())
 		{
@@ -325,7 +334,7 @@ float UFont::GetMaxCharHeight() const
 
 	case EFontCacheType::Runtime:
 		{
-			TSharedPtr<FSlateFontCache> FontCache = FEngineFontServices::Get().GetFontCache();
+			TSharedPtr<FSlateFontCache> FontCache = UE::Font::Private::GetRuntimeFontCache();
 			
 			if (FontCache.IsValid())
 			{
