@@ -1142,74 +1142,34 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FLaunchOnTest, "Project.Editor.Launch On Test"
 
 void FLaunchOnTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands) const
 {
+	UAutomationTestSettings const* AutomationTestSettings = GetDefault<UAutomationTestSettings>();
+	check(AutomationTestSettings);
+
+	for (const FLaunchOnTestSettings& LaunchOnSettings : AutomationTestSettings->LaunchOnSettings)
 	{
-		UAutomationTestSettings const* AutomationTestSettings = GetDefault<UAutomationTestSettings>();
-		check(AutomationTestSettings);
-
-		TArray<FString> MapToLaunch;
-		TArray<FString> DeviceToUse;
-		for (auto Iter = AutomationTestSettings->LaunchOnSettings.CreateConstIterator(); Iter; ++Iter)
+		// LaunchOnTestmap accepts a LongPackageName or a filename.
+		const FString& ConfiguredMap = LaunchOnSettings.LaunchOnTestmap.FilePath;
+		if (ConfiguredMap.IsEmpty())
 		{
-			if (Iter->LaunchOnTestmap.FilePath.Len() > 0 && !Iter->DeviceID.IsEmpty())
-			{
-				MapToLaunch.Add(Iter->LaunchOnTestmap.FilePath);
-				DeviceToUse.Add(Iter->DeviceID);
-			}
-
-			for (int32 i = 0; i < MapToLaunch.Num(); ++i)
-			{
-				//Get the location of the map being used.
-				FString Filename = FPaths::ConvertRelativePathToFull(MapToLaunch[i]);
-
-				//Get the DeviceID
-				FString DeviceID;
-				FAutomationEditorCommonUtils::GetLaunchOnDeviceID(DeviceID, FPaths::GetBaseFilename(MapToLaunch[i]), DeviceToUse[i]);
-
-				if (!DeviceID.IsEmpty() && !DeviceID.Equals(TEXT("None")))
-				{
-					if (Filename.Contains(TEXT("/Engine/"), ESearchCase::IgnoreCase, ESearchDir::FromStart))
-					{
-						//If true it will proceed to add the asset to the test list.
-						//This will be false if the map is on a different drive.
-						if (FPaths::MakePathRelativeTo(Filename, *FPaths::EngineContentDir()))
-						{
-							FString ShortName = FPaths::GetBaseFilename(Filename);
-							FString PathName = FPaths::GetPath(Filename);
-							FString AssetName = FString::Printf(TEXT("/Game/%s/%s.%s %s"), *PathName, *ShortName, *ShortName, *DeviceID);
-
-							ShortName += (TEXT(" ( ") + DeviceID.Left(DeviceID.Find(TEXT("@"))) + TEXT(" ) "));
-
-							OutBeautifiedNames.Add(ShortName);
-							OutTestCommands.Add(AssetName);
-						}
-						else
-						{
-							UE_LOGF(LogEditorAutomationTests, Error, "Invalid asset path: %ls.", *Filename);
-						}
-					}
-					else
-					{
-						//If true it will proceed to add the asset to the test list.
-						//This will be false if the map is on a different drive.
-						if (FPaths::MakePathRelativeTo(Filename, *FPaths::ProjectContentDir()))
-						{
-							FString ShortName = FPaths::GetBaseFilename(Filename);
-							FString PathName = FPaths::GetPath(Filename);
-							FString AssetName = FString::Printf(TEXT("/Game/%s/%s.%s %s"), *PathName, *ShortName, *ShortName, *DeviceID);
-
-							ShortName += (TEXT(" (") + DeviceID.Left(DeviceID.Find(TEXT("@"))) + TEXT(") "));
-
-							OutBeautifiedNames.Add(ShortName);
-							OutTestCommands.Add(AssetName);
-						}
-						else
-						{
-							UE_LOGF(LogEditorAutomationTests, Error, "Invalid asset path: %ls.", *Filename);
-						}
-					}
-				}
-			}
+			continue;
 		}
+		FString MapPackageName;
+		if (!FPackageName::TryConvertFilenameToLongPackageName(ConfiguredMap, MapPackageName))
+		{
+			UE_LOGF(LogEditorAutomationTests, Error, "Invalid LaunchOnTestmap: %ls.", *ConfiguredMap);
+			continue;
+		}
+		const FString ShortName = FPackageName::GetShortName(MapPackageName);
+
+		FString DeviceID;
+		FAutomationEditorCommonUtils::GetLaunchOnDeviceID(DeviceID, ShortName, LaunchOnSettings.DeviceID);
+		if (DeviceID.IsEmpty() || DeviceID.Equals(TEXT("None")))
+		{
+			continue;
+		}
+
+		OutBeautifiedNames.Add(FString::Printf(TEXT("%s (%s)"), *ShortName, *DeviceID.Left(DeviceID.Find(TEXT("@")))));
+		OutTestCommands.Add(FString::Printf(TEXT("%s.%s %s"), *MapPackageName, *ShortName, *DeviceID));
 	}
 }
 
@@ -1233,13 +1193,22 @@ bool FLaunchOnTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(MapName));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.0f));
 
+	// Save a copy of the map to the automation temp map folder and switch the editor to it before modifying it.
+	// FSaveLevelCommand saves a duplicate and leaves the original loaded. Editing the original would leave it dirty,
+	// and launching saves dirty packages first; during automation that save is canceled, which cancels the launch.
+	const FString ShortMapName = FPaths::GetBaseFilename(MapName);
+	const FString CopyMapName = FString::Printf(TEXT("/Game/Maps/Automation_TEMP/%s_Copy.%s_Copy"), *ShortMapName, *ShortMapName);
+	ADD_LATENT_AUTOMATION_COMMAND(FSaveLevelCommand(ShortMapName));
+	ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(CopyMapName));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.0f));
+
 	//Make an adjustment to the map and rebuild its lighting.
 	ADD_LATENT_AUTOMATION_COMMAND(FAddStaticMeshCommand);
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FBuildLightingCommand);
 
-	//Save a copy of the map to the automation temp map folder location once the lighting build has finish.
-	ADD_LATENT_AUTOMATION_COMMAND(FSaveLevelCommand(FPaths::GetBaseFilename(MapName)));
+	//Save the modified copy once the lighting build has finished.
+	ADD_LATENT_AUTOMATION_COMMAND(FSaveLevelCommand(ShortMapName));
 
 	//Launch onto device and get launch on times and cook times
 	ADD_LATENT_AUTOMATION_COMMAND(FLaunchOnCommand(DeviceID));

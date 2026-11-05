@@ -145,14 +145,16 @@ public:
 	static UNREALED_API void GetLaunchOnDeviceID(FString& OutDeviceID, const FString& InMapName);
 
 	/**
-	* Returns the DeviceID 'Platform@Device'
-	* Searches the automation preferences for the platform to use.
+	* Returns the DeviceID 'Platform@MachineName' if it exists and is connectable.
+	* Searches the automation preferences for the platform and machine to use.
 
 	* @param OutDeviceID - The variable that will hold the device ID.
 	* @param InMapName - The map name to check against in the automation preferences.
-	* @param InDeviceName - Device Name
+	* @param InDeviceID - PlatformName or full DeviceID ('PlatformName@MachineName').
+	*                     Empty or "None" selects the machine that is running the editor.
 	*/
-	static UNREALED_API void GetLaunchOnDeviceID(FString& OutDeviceID, const FString& InMapName, const FString& InDeviceName);
+	static UNREALED_API void GetLaunchOnDeviceID(FString& OutDeviceID, const FString& InMapName,
+		const FString& InDeviceID);
 
 	/**
 	* Sets the first found ortho viewport camera to the desired location and rotation.
@@ -280,7 +282,8 @@ DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(UNREALED_API, FSaveLevel
 DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(UNREALED_API, FLaunchOnCommand, FString, InLauncherDeviceID);
 
 /**
-* Wait for a cook by the book to finish.  Will time out after 3600 seconds (1 hr).
+* Wait for the cook by the book run by the editor's current launcher session to finish. Finishes immediately if the
+* session does not cook by the book. Cancels the session and fails after 3600 seconds (1 hr).
 */
 DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND(UNREALED_API, FWaitToFinishCookByTheBookCommand);
 

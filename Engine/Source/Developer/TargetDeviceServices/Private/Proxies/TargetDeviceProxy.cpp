@@ -136,73 +136,86 @@ FName FTargetDeviceProxy::GetTargetDeviceVariant(const FString& InDeviceId) cons
 	return NAME_None;
 }
 
+static const TSet<FString>& GetEmptySetOfStrings()
+{
+	static TSet<FString> EmptySetOfStrings;
+	return EmptySetOfStrings;
+}
 
 // for an aggregate (All_<platform>_devices_on_<host>) proxy we have a list of associated devices
 const TSet<FString>& FTargetDeviceProxy::GetTargetDeviceIds(FName InVariant) const
 {
-	if (InVariant == NAME_None)
+	FName VariantName = (InVariant == NAME_None) ? DefaultVariant : InVariant;
+	const FTargetDeviceProxyVariant* DataForVariant = TargetDeviceVariants.Find(VariantName);
+	if (DataForVariant)
 	{
-		return TargetDeviceVariants[DefaultVariant].DeviceIDs;
+		return DataForVariant->DeviceIDs;
 	}
-
-	return TargetDeviceVariants[InVariant].DeviceIDs;
+	return GetEmptySetOfStrings();
 }
 
 // get the device id for the variant
 const FString FTargetDeviceProxy::GetTargetDeviceId(FName InVariant) const
 {
-	FString Variant;
-	// for an aggregate (All_<platform>_devices_on_<host>) proxy we have a list of associated devices
-	if (TSet<FString>::TConstIterator ItVariant(TargetDeviceVariants[(InVariant == NAME_None) ? DefaultVariant : InVariant].DeviceIDs); ItVariant)
+	FName VariantName = (InVariant == NAME_None) ? DefaultVariant : InVariant;
+	const FTargetDeviceProxyVariant* DataForVariant = TargetDeviceVariants.Find(VariantName);
+	if (DataForVariant)
 	{
-		// should return the first device
-		// this method is designed for physical devices, not aggregate proxies
-		Variant = *ItVariant;
+		// For an aggregate (All_<platform>_devices_on_<host>) proxy we have a list of associated devices.
+		// In that case, return the first device. This method is designed for physical devices, not aggregate proxies.
+		if (TSet<FString>::TConstIterator ItDeviceID(DataForVariant->DeviceIDs); ItDeviceID)
+		{
+			return *ItDeviceID;
+		}
 	}
-	return Variant;
+	return FString();
 }
 
 FString FTargetDeviceProxy::GetTargetPlatformName(FName InVariant) const
 {
-	if (InVariant == NAME_None)
+	FName VariantName = (InVariant == NAME_None) ? DefaultVariant : InVariant;
+	const FTargetDeviceProxyVariant* DataForVariant = TargetDeviceVariants.Find(VariantName);
+	if (DataForVariant)
 	{
-		return TargetDeviceVariants[DefaultVariant].TargetPlatformName;
+		return DataForVariant->TargetPlatformName;
 	}
-
-	return TargetDeviceVariants[InVariant].TargetPlatformName;
+	return FString();
 }
 
 
 FName FTargetDeviceProxy::GetTargetPlatformId(FName InVariant) const
 {
-	if (InVariant == NAME_None)
+	FName VariantName = (InVariant == NAME_None) ? DefaultVariant : InVariant;
+	const FTargetDeviceProxyVariant* DataForVariant = TargetDeviceVariants.Find(VariantName);
+	if (DataForVariant)
 	{
-		return TargetDeviceVariants[DefaultVariant].TargetPlatformId;
+		return DataForVariant->TargetPlatformId;
 	}
-
-	return TargetDeviceVariants[InVariant].TargetPlatformId;
+	return NAME_None;
 }
 
 
 FName FTargetDeviceProxy::GetVanillaPlatformId(FName InVariant) const
 {
-	if (InVariant == NAME_None)
+	FName VariantName = (InVariant == NAME_None) ? DefaultVariant : InVariant;
+	const FTargetDeviceProxyVariant* DataForVariant = TargetDeviceVariants.Find(VariantName);
+	if (DataForVariant)
 	{
-		return TargetDeviceVariants[DefaultVariant].VanillaPlatformId;
+		return DataForVariant->VanillaPlatformId;
 	}
-
-	return TargetDeviceVariants[InVariant].VanillaPlatformId;
+	return NAME_None;
 }
 
 
 FText FTargetDeviceProxy::GetPlatformDisplayName(FName InVariant) const
 {
-	if (InVariant == NAME_None)
+	FName VariantName = (InVariant == NAME_None) ? DefaultVariant : InVariant;
+	const FTargetDeviceProxyVariant* DataForVariant = TargetDeviceVariants.Find(VariantName);
+	if (DataForVariant)
 	{
-		return TargetDeviceVariants[DefaultVariant].PlatformDisplayName;
+		return DataForVariant->PlatformDisplayName;
 	}
-
-	return TargetDeviceVariants[InVariant].PlatformDisplayName;
+	return FText::GetEmpty();
 }
 
 

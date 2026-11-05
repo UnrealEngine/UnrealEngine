@@ -4,6 +4,8 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "UObject/UnrealType.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformProperties.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -39,6 +41,7 @@
 #include "AssetSelection.h"
 #include "ITargetDeviceProxy.h"
 #include "ITargetDeviceServicesModule.h"
+#include "ILauncherTask.h"
 #include "ILauncherWorker.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "LightingBuildOptions.h"
@@ -502,7 +505,8 @@ void FAutomationEditorCommonUtils::GetLaunchOnDeviceID(FString& OutDeviceID, con
 	}
 }
 
-void FAutomationEditorCommonUtils::GetLaunchOnDeviceID(FString& OutDeviceID, const FString& InMapName, const FString& InDeviceName)
+void FAutomationEditorCommonUtils::GetLaunchOnDeviceID(FString& OutDeviceID, const FString& InMapName,
+	const FString& InDeviceID)
 {
 	UAutomationTestSettings const* AutomationTestSettings = GetDefault<UAutomationTestSettings>();
 	check(AutomationTestSettings);
@@ -510,19 +514,64 @@ void FAutomationEditorCommonUtils::GetLaunchOnDeviceID(FString& OutDeviceID, con
 	//Output device name will default to "None".
 	OutDeviceID = "None";
 
+	// Treat empty or "None" DeviceID as the machine running the editor.
+	const bool bUseEditorDevice = InDeviceID.IsEmpty() || InDeviceID.Equals(TEXT("None"));
+	FString PlatformName;
+	FString DeviceID;
+	if (!bUseEditorDevice)
+	{
+		FString MachineName;
+		if (InDeviceID.Split(TEXT("@"), &PlatformName, &MachineName))
+		{
+			DeviceID = InDeviceID;
+		}
+		else
+		{
+			PlatformName = InDeviceID;
+		}
+	}
+	else
+	{
+		// The machine running the editor is a device of its platform's game target platform (e.g. Windows, not
+		// WindowsEditor), and that device is named after the computer.
+		PlatformName = FString(FPlatformProperties::IniPlatformName());
+		DeviceID = FString::Printf(TEXT("%s@%s"), *PlatformName, FPlatformProcess::ComputerName());
+	}
+	FName PlatformFName(*PlatformName, FNAME_Find);
+	if (PlatformFName.IsNone())
+	{
+		return;
+	}
+
 	// shared devices section
 	ITargetDeviceServicesModule* TargetDeviceServicesModule = static_cast<ITargetDeviceServicesModule*>(FModuleManager::Get().LoadModule(TEXT("TargetDeviceServices")));
-	// for each platform...
+	// get the proxies for the devices of the desired platform...
 	TArray<TSharedPtr<ITargetDeviceProxy>> DeviceProxies;
-	TargetDeviceServicesModule->GetDeviceProxyManager()->GetProxies(FName(*InDeviceName), true, DeviceProxies);
+	TargetDeviceServicesModule->GetDeviceProxyManager()->GetProxies(PlatformFName, true, DeviceProxies);
 	// for each proxy...
 	for (auto DeviceProxyIt = DeviceProxies.CreateIterator(); DeviceProxyIt; ++DeviceProxyIt)
 	{
 		TSharedPtr<ITargetDeviceProxy> DeviceProxy = *DeviceProxyIt;
-		if (DeviceProxy->IsConnected())
+		if (!DeviceProxy->IsConnected())
 		{
-			OutDeviceID = DeviceProxy->GetTargetDeviceId((FName)*InDeviceName);
-			break;
+			continue;
+		}
+		if (!DeviceID.IsEmpty())
+		{
+			if (DeviceProxy->HasDeviceId(DeviceID))
+			{
+				OutDeviceID = DeviceID;
+				break;
+			}
+		}
+		else
+		{
+			// MachineName not specified, return the preferred MachineName for the given platform.
+			OutDeviceID = DeviceProxy->GetTargetDeviceId(PlatformFName);
+			if (!OutDeviceID.IsEmpty())
+			{
+				break;
+			}
 		}
 	}
 }
@@ -1079,10 +1128,21 @@ bool FLaunchOnCommand::Update()
 {
 	FRequestPlaySessionParams::FLauncherDeviceInfo LaunchedDeviceInfo;
 	LaunchedDeviceInfo.DeviceId = InLauncherDeviceID;
-	LaunchedDeviceInfo.DeviceName = InLauncherDeviceID.Right(InLauncherDeviceID.Find(TEXT("@")));
+	LaunchedDeviceInfo.DeviceName = InLauncherDeviceID.RightChop(InLauncherDeviceID.Find(TEXT("@")) + 1);
 
 	FRequestPlaySessionParams Params;
+	Params.SessionDestination = EPlaySessionDestinationType::Launcher;
 	Params.LauncherTargetDevice = LaunchedDeviceInfo;
+
+	// Launching saves dirty packages first, and during automation that save is treated as unattended and canceled,
+	// which cancels the launch. Report the packages so the failure is diagnosable.
+	TArray<UPackage*> DirtyPackages;
+	FEditorFileUtils::GetDirtyPackages(DirtyPackages);
+	for (const UPackage* DirtyPackage : DirtyPackages)
+	{
+		UE_LOGF(LogEditorAutomationTests, Error, "Package %ls is dirty; launching will try to save it, which cancels the launch during automation.",
+			*DirtyPackage->GetName());
+	}
 
 	GUnrealEd->RequestPlaySession(Params);
 
@@ -1094,19 +1154,71 @@ bool FLaunchOnCommand::Update()
 
 bool FWaitToFinishCookByTheBookCommand::Update()
 {
-	if ( !GUnrealEd->CookServer->IsCookByTheBookRunning() )
+	const TSharedPtr<ILauncherWorker> LauncherWorker = GEditor->LauncherWorker;
+	if (!LauncherWorker.IsValid())
 	{
-		if ( GUnrealEd->IsCookByTheBookInEditorFinished() )
-		{
-			UE_LOGF(LogEditorAutomationTests, Log, "The cook by the book operation has finished.");
-		}
+		UE_LOGF(LogEditorAutomationTests, Error, "There is no launcher session, so there is no cook by the book to wait for.");
 		return true;
 	}
-	else if ( ( FPlatformTime::Seconds() - StartTime ) == COOK_TIMEOUT )
+
+	if (GEditor->LauncherWorker->GetLauncherProfile()->GetFirstBuildCookRun()->GetCookMode() ==
+		     ELauncherProfileCookModes::ByTheBookInEditor)
 	{
-		GUnrealEd->CancelCookByTheBookInEditor();
-		UE_LOGF(LogEditorAutomationTests, Error, "It has been an hour or more since the cook has started.");
+		if (!GUnrealEd->CookServer)
+		{
+			UE_LOGF(LogEditorAutomationTests, Error, "CookServer is null, unexpected for CookByTheBookInEditor.");
+			return true;
+		}
+		if ( !GUnrealEd->CookServer->IsCookByTheBookRunning() )
+		{
+			if ( GUnrealEd->IsCookByTheBookInEditorFinished() )
+			{
+				UE_LOGF(LogEditorAutomationTests, Log, "The cook by the book operation has finished.");
+			}
+			return true;
+		}
+		else if ((FPlatformTime::Seconds() - StartTime) >= COOK_TIMEOUT)
+		{
+			GUnrealEd->CancelCookByTheBookInEditor();
+			UE_LOGF(LogEditorAutomationTests, Error, "It has been an hour or more since the cook has started.");
+			return true;
+		}
 		return false;
+	}
+
+	// FLauncherWorker names the BuildCookRun cook by the book step "Cook Task", and completes it when UAT reports
+	// that the cook commandlet has finished. The task list is complete as soon as the worker is constructed, so a
+	// missing task means the session does not cook by the book.
+	TArray<ILauncherTaskPtr> Tasks;
+	LauncherWorker->GetTasks(Tasks);
+	const ILauncherTaskPtr* CookTask = Tasks.FindByPredicate(
+		[](const ILauncherTaskPtr& Task) { return Task->GetName() == TEXT("Cook Task"); });
+	if (!CookTask)
+	{
+		UE_LOGF(LogEditorAutomationTests, Log, "The launcher session does not cook by the book; there is no cook to wait for.");
+		return true;
+	}
+
+	switch ((*CookTask)->GetStatus())
+	{
+	case ELauncherTaskStatus::Completed:
+		UE_LOGF(LogEditorAutomationTests, Log, "The cook by the book operation has finished.");
+		return true;
+	case ELauncherTaskStatus::Failed:
+		UE_LOGF(LogEditorAutomationTests, Error, "The cook by the book operation failed.");
+		return true;
+	case ELauncherTaskStatus::Canceled:
+		UE_LOGF(LogEditorAutomationTests, Warning, "The cook by the book operation was canceled.");
+		return true;
+	default:
+		break;
+	}
+
+	if ((FPlatformTime::Seconds() - StartTime) >= COOK_TIMEOUT)
+	{
+		LauncherWorker->Cancel();
+		UE_LOGF(LogEditorAutomationTests, Error, "It has been an hour or more since the cook has started.");
+		return true;
 	}
 	return false;
 }
@@ -1123,6 +1235,11 @@ return true;
 
 bool FWaitToFinishBuildDeployCommand::Update()
 {
+	if (!GEditor->LauncherWorker.IsValid())
+	{
+		UE_LOGF(LogEditorAutomationTests, Error, "There is no launcher session, so there is no build and deploy to wait for.");
+		return true;
+	}
 	if (GEditor->LauncherWorker->GetStatus() == ELauncherWorkerStatus::Completed)
 	{
 		UE_LOGF(LogEditorAutomationTests, Log, "The build game and deploy operation has finished.");
