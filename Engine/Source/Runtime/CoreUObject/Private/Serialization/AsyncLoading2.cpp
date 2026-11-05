@@ -1839,12 +1839,6 @@ private:
 public:
 	FLoadedPackageCellsRef(EInPlace) {}
 
-	void RemoveUnreferencedObsoletePackage()
-	{
-		UE::TUniqueLock Lock(Mutex);
-		PublicExportMap.Empty();
-	}
-
 	void StorePublicCellExport(uint64 ExportHash, Verse::VCell* Cell)
 	{
 		AutoRTFM::UnreachableIfClosed();
@@ -2436,12 +2430,7 @@ public:
 
 		CleanupPublicExportMap(PackageRef);
 
-		PackageCells.FindAndApply(OldPackage->GetPackageId(),
-			[](FLoadedPackageCellsRef& PackageCellsRef)
-			{
-				PackageCellsRef.RemoveUnreferencedObsoletePackage();
-			}
-		);
+		PackageCells.Remove(OldPackage->GetPackageId());
 
 		PackageRef->RemoveUnreferencedObsoletePackage();
 		// Reset PackageId to prevent a double remove from GC NotifyUnreachableObjects
