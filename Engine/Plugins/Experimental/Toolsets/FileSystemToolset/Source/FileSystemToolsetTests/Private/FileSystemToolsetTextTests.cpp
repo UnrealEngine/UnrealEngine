@@ -1044,14 +1044,40 @@ void FFileSystemToolsetTextSpec::Define()
 		{
 			const FString UpperPath = FPaths::Combine(TemporaryDirectory, TEXT("CaseCursor.txt"));
 			const FString LowerPath = FPaths::Combine(TemporaryDirectory, TEXT("casecursor.txt"));
-			TestTrue(TEXT("Upper fixture written"), UFileSystemToolset::WriteTextFile(UpperPath, TEXT("one\nAAA\n"), false));
-			TestTrue(TEXT("Lower fixture written"), UFileSystemToolset::WriteTextFile(LowerPath, TEXT("one\nBBB\n"), false));
-			TestTrue(TEXT("Matching timestamps set"), IFileManager::Get().SetTimeStamp(*LowerPath, IFileManager::Get().GetTimeStamp(*UpperPath)));
-			const FFileSystemTextReadResult First = UE::FileSystemToolset::Tests::Text::ReadTextFile(*this, UpperPath, 1, 1);
-			TStrongObjectPtr<UToolCallAsyncResultFileSystemTextRead> Result(UFileSystemToolset::ReadTextFile(LowerPath, 1, 1000, First.NextCursor));
-			UE::FileSystemToolset::Tests::Text::WaitForAsyncCompletion(*this, Result.Get());
-			TestFalse(TEXT("Case-distinct cross-file cursor rejected"), Result->Error.IsEmpty());
-			TestTrue(TEXT("No contents on path mismatch"), Result->Value.Contents.IsEmpty());
+			// Linux FileExists can match the other case, so do not use WriteTextFile's no-overwrite check for these fixtures.
+			if (!TestTrue(TEXT("Upper fixture written"), FFileHelper::SaveStringToFile(TEXT("one\nAAA\n"), *UpperPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))) { return; }
+			if (!TestTrue(TEXT("Lower fixture written"), FFileHelper::SaveStringToFile(TEXT("one\nBBB\n"), *LowerPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))) { return; }
+			struct stat UpperInfo = {};
+			struct stat LowerInfo = {};
+			if (!TestEqual(TEXT("Upper fixture exists with exact case"), stat(TCHAR_TO_UTF8(*UpperPath), &UpperInfo), 0)) { return; }
+			if (!TestEqual(TEXT("Lower fixture exists with exact case"), stat(TCHAR_TO_UTF8(*LowerPath), &LowerInfo), 0)) { return; }
+			if (!TestTrue(TEXT("Fixtures are distinct files"), UpperInfo.st_dev != LowerInfo.st_dev || UpperInfo.st_ino != LowerInfo.st_ino)) { return; }
+			TestEqual(TEXT("Upper fixture byte count"), static_cast<int64>(UpperInfo.st_size), int64(8));
+			TestEqual(TEXT("Matching fixture sizes"), static_cast<int64>(LowerInfo.st_size), static_cast<int64>(UpperInfo.st_size));
+			TestEqual(TEXT("Upper fixture contents"), UE::FileSystemToolset::Tests::Text::ReadTextFileContents(*this, UpperPath), FString(TEXT("one\nAAA\n")));
+			TestEqual(TEXT("Lower fixture contents"), UE::FileSystemToolset::Tests::Text::ReadTextFileContents(*this, LowerPath), FString(TEXT("one\nBBB\n")));
+			if (!TestTrue(TEXT("Matching timestamps set"), IFileManager::Get().SetTimeStamp(*LowerPath, IFileManager::Get().GetTimeStamp(*UpperPath)))) { return; }
+			TestEqual(TEXT("Matching fixture timestamps"), IFileManager::Get().GetTimeStamp(*LowerPath), IFileManager::Get().GetTimeStamp(*UpperPath));
+			for (const bool bUpperSource : { true, false })
+			{
+				const FString& SourcePath = bUpperSource ? UpperPath : LowerPath;
+				const FString& OtherPath = bUpperSource ? LowerPath : UpperPath;
+				TStrongObjectPtr<UToolCallAsyncResultFileSystemTextRead> First(UFileSystemToolset::ReadTextFile(SourcePath, 1, 1));
+				if (!UE::FileSystemToolset::Tests::Text::WaitForAsyncCompletion(*this, First.Get())) { return; }
+				if (!TestTrue(TEXT("First page succeeds"), First->Error.IsEmpty())) { return; }
+				TestEqual(TEXT("First page contents"), First->Value.Contents, FString(TEXT("one\n")));
+				if (!TestFalse(TEXT("First page issues a cursor"), First->Value.NextCursor.IsEmpty())) { return; }
+				TStrongObjectPtr<UToolCallAsyncResultFileSystemTextRead> Same(UFileSystemToolset::ReadTextFile(SourcePath, 1, 1000, First->Value.NextCursor));
+				if (!UE::FileSystemToolset::Tests::Text::WaitForAsyncCompletion(*this, Same.Get())) { return; }
+				if (!TestTrue(TEXT("Same-file cursor succeeds"), Same->Error.IsEmpty())) { return; }
+				TestEqual(TEXT("Same-file continuation contents"), Same->Value.Contents, FString(bUpperSource ? TEXT("AAA\n") : TEXT("BBB\n")));
+				TestTrue(TEXT("Same-file continuation reaches EOF"), Same->Value.NextCursor.IsEmpty());
+				TStrongObjectPtr<UToolCallAsyncResultFileSystemTextRead> Other(UFileSystemToolset::ReadTextFile(OtherPath, 1, 1000, First->Value.NextCursor));
+				if (!UE::FileSystemToolset::Tests::Text::WaitForAsyncCompletion(*this, Other.Get())) { return; }
+				TestTrue(TEXT("Case-distinct cross-file cursor rejected"), Other->Error.Contains(TEXT("Invalid text read continuation cursor")));
+				TestTrue(TEXT("No contents on path mismatch"), Other->Value.Contents.IsEmpty());
+				TestTrue(TEXT("No continuation on path mismatch"), Other->Value.NextCursor.IsEmpty());
+			}
 		});
 #endif
 
