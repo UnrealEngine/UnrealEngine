@@ -47,7 +47,7 @@ private:
 
 public:
 	//~ UObject interface
-	MEDIAASSETS_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext);
+	MEDIAASSETS_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	MEDIAASSETS_API virtual void Serialize(FArchive& Ar) override;
 
 	//~ UMediaSource interface

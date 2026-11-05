@@ -39,7 +39,7 @@ class FPCGGetLoopIndexElement : public IPCGElement
 {
 public:
 	// A loop index node is never cacheable because it needs to execute for every iteration
-	virtual bool IsCacheable(const UPCGSettings* InSettings) const { return false; }
+	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;

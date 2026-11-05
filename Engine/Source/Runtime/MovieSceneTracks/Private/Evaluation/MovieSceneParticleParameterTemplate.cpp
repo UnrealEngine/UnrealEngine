@@ -89,7 +89,7 @@ struct FParticleParameterExecutionToken : IMovieSceneExecutionToken
 	FParticleParameterExecutionToken(const FParticleParameterExecutionToken&) = delete;
 	FParticleParameterExecutionToken& operator=(const FParticleParameterExecutionToken&) = delete;
 
-	virtual void Execute(const FMovieSceneContext& Context, const FMovieSceneEvaluationOperand& Operand, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player)
+	virtual void Execute(const FMovieSceneContext& Context, const FMovieSceneEvaluationOperand& Operand, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) override
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_ParticleParameterTrack_TokenExecute)
 

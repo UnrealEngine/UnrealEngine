@@ -65,7 +65,7 @@ public:
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void GatherPermutations(FPermutationData& InOutPermutationData) const override;
-	void GatherDispatchData(FDispatchData const& InDispatchData);
+	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 private:

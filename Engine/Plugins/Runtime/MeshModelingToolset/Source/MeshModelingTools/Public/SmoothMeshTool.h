@@ -139,7 +139,7 @@ public:
 
 	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
-	virtual bool RequiresInitialVtxNormals() const { return true; }
+	virtual bool RequiresInitialVtxNormals() const override { return true; }
 	UE_API virtual bool HasMeshTopologyChanged() const override;
 
 	UE_API virtual FText GetToolMessageString() const override;

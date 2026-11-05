@@ -641,7 +641,7 @@ TAutoConsoleVariable<bool> CVarAllowExtraDevMemoryMessageDisplayed(
 #if !UE_BUILD_SHIPPING
 class FDisplayCVarListExecHelper : public FSelfRegisteringExec
 {
-	virtual bool Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
+	virtual bool Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override
 	{
 		if (FParse::Command(&Cmd, TEXT("DisplayCVarList")))
 		{
@@ -1450,7 +1450,7 @@ public:
 	*
 	* @return	true if the image was compressed successfully, otherwise false if an error occurred
 	*/
-	virtual bool CompressImage( const TArray< uint8 >& InUncompressedData, const int32 InWidth, const int32 InHeight, TArray< uint8 >& OutCompressedData )
+	virtual bool CompressImage( const TArray< uint8 >& InUncompressedData, const int32 InWidth, const int32 InHeight, TArray< uint8 >& OutCompressedData ) override
 	{
 		// This incorrectly treats the colors as being RGBA order, not BGRA , eg. NOT FColor
 		//	that is benign as long as CompressImage/DecompressImage do the same thing
@@ -1483,7 +1483,7 @@ public:
 	*
 	* @return	true if the image was decompressed successfully, otherwise false if an error occurred
 	*/
-	virtual bool DecompressImage( const TArray< uint8 >& InCompressedData, const int32 InWidth, const int32 InHeight, TArray< uint8 >& OutUncompressedData )
+	virtual bool DecompressImage( const TArray< uint8 >& InCompressedData, const int32 InWidth, const int32 InHeight, TArray< uint8 >& OutUncompressedData ) override
 	{
 		// This incorrectly treats the colors as being RGBA order, not BGRA , eg. NOT FColor
 		//	that is benign as long as CompressImage/DecompressImage do the same thing
@@ -1551,7 +1551,7 @@ public:
 	*
 	* @return	true if the image was compressed successfully, otherwise false if an error occurred
 	*/
-	virtual bool CompressImage( const TArray< uint8 >& InUncompressedData, const int32 InWidth, const int32 InHeight, TArray< uint8 >& OutCompressedData )
+	virtual bool CompressImage( const TArray< uint8 >& InUncompressedData, const int32 InWidth, const int32 InHeight, TArray< uint8 >& OutCompressedData ) override
 	{
 		// This incorrectly treats the colors as being RGBA order, not BGRA , eg. NOT FColor
 		//	that is benign as long as CompressImage/DecompressImage do the same thing
@@ -1587,7 +1587,7 @@ public:
 	*
 	* @return	true if the image was decompressed successfully, otherwise false if an error occurred
 	*/
-	virtual bool DecompressImage( const TArray< uint8 >& InCompressedData, const int32 InWidth, const int32 InHeight, TArray< uint8 >& OutUncompressedData )
+	virtual bool DecompressImage( const TArray< uint8 >& InCompressedData, const int32 InWidth, const int32 InHeight, TArray< uint8 >& OutUncompressedData ) override
 	{
 		// This incorrectly treats the colors as being RGBA order, not BGRA , eg. NOT FColor
 		//	that is benign as long as CompressImage/DecompressImage do the same thing
@@ -4663,7 +4663,7 @@ public:
 
 	virtual bool EnableStereo(bool stereo = true) override { return true; }
 
-	virtual int32 GetDesiredNumberOfViews(bool bStereoRequested) const { return (bStereoRequested) ? NumViews : 1; }
+	virtual int32 GetDesiredNumberOfViews(bool bStereoRequested) const override { return (bStereoRequested) ? NumViews : 1; }
 
 	virtual EStereoscopicPass GetViewPassForIndex(bool bStereoRequested, int32 ViewIndex) const override
 	{
@@ -4797,7 +4797,7 @@ public:
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
-	virtual void RenderTexture_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const
+	virtual void RenderTexture_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const override
 	{
 		check(IsInRenderingThread());
 		checkf(bLayeredRTs, TEXT("Non-layered stereo can use the backbuffer directly"));
@@ -4852,9 +4852,9 @@ public:
 
 	virtual IStereoRenderTargetManager* GetRenderTargetManager() override { return this; }
 
-	virtual bool ShouldUseSeparateRenderTarget() const { return bLayeredRTs && IsStereoEnabled(); };
+	virtual bool ShouldUseSeparateRenderTarget() const override { return bLayeredRTs && IsStereoEnabled(); };
 
-	virtual bool AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1)
+	virtual bool AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1) override
 	{ 
 		check(IsInRenderingThread());
 		checkf(bLayeredRTs, TEXT("Non-layered stereo can use the backbuffer directly"));
@@ -4906,13 +4906,13 @@ public:
 
 	}
 
-	virtual void CalculateRenderTargetSize(const class FViewport& Viewport, uint32& InOutSizeX, uint32& InOutSizeY)
+	virtual void CalculateRenderTargetSize(const class FViewport& Viewport, uint32& InOutSizeX, uint32& InOutSizeY) override
 	{ 
 		InOutSizeX = Width;
 		InOutSizeY = Height;
 	}
 
-	virtual bool NeedReAllocateViewportRenderTarget(const class FViewport& Viewport) { return false; };
+	virtual bool NeedReAllocateViewportRenderTarget(const class FViewport& Viewport) override { return false; };
 
 	/** max(HFOV, VFOV) in degrees of imaginable HMD */
 	float FOVInDegrees;
@@ -11272,10 +11272,10 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				: CrashDelay(InCrashDelay)
 			{
 			}
-			void Abandon()
+			void Abandon() override
 			{
 			}
-			void DoThreadedWork()
+			void DoThreadedWork() override
 			{
 				double CrashTime = FPlatformTime::Seconds() + CrashDelay;
 				do 
@@ -11313,10 +11313,10 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				: CrashDelay(InCrashDelay)
 			{
 			}
-			void Abandon()
+			void Abandon() override
 			{
 			}
-			void DoThreadedWork()
+			void DoThreadedWork() override
 			{
 				double CrashTime = FPlatformTime::Seconds() + CrashDelay;
 				do
@@ -18374,7 +18374,7 @@ public:
 		this->SerializeSearchObject();
 	}
 
-	FArchive& operator<<(UObject*& Obj)
+	FArchive& operator<<(UObject*& Obj) override
 	{
 		UObject* PreResolveObj = Obj;
 		TSuper::operator<<(Obj);

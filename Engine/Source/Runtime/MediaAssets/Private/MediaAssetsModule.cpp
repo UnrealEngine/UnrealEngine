@@ -97,7 +97,7 @@ public:
 		CreateMediaSourceRendererDelegate = Delegate;
 	}
 
-	virtual void UnregisterCreateMediaSourceRenderer()
+	virtual void UnregisterCreateMediaSourceRenderer() override
 	{
 		CreateMediaSourceRendererDelegate.Unbind();
 	}

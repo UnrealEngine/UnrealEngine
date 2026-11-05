@@ -139,7 +139,7 @@ FMovieSceneUMGComponentTypes::FMovieSceneUMGComponentTypes()
 			: TChildEntityInitializer<FWidgetMaterialPath, FWidgetMaterialHandle>(Path, Handle)
 		{}
 
-		virtual void Run(const FEntityRange& ChildRange, const FEntityAllocation* ParentAllocation, TArrayView<const int32> ParentAllocationOffsets)
+		virtual void Run(const FEntityRange& ChildRange, const FEntityAllocation* ParentAllocation, TArrayView<const int32> ParentAllocationOffsets) override
 		{
 			TComponentReader<FWidgetMaterialPath>   PathComponents        = ParentAllocation->ReadComponents(this->GetParentComponent());
 			TComponentWriter<FWidgetMaterialHandle> HandleComponents      = ChildRange.Allocation->WriteComponents(this->GetChildComponent(), FEntityAllocationWriteContext::NewAllocation());

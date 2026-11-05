@@ -48,7 +48,7 @@ class FGameplayAbilitiesModule : public IGameplayAbilitiesModule
 		return AbilitySystemGlobals != nullptr;
 	}
 
-	void CallOrRegister_OnAbilitySystemGlobalsReady(FSimpleMulticastDelegate::FDelegate Delegate)
+	void CallOrRegister_OnAbilitySystemGlobalsReady(FSimpleMulticastDelegate::FDelegate Delegate) override
 	{
 		if (AbilitySystemGlobals)
 		{

@@ -154,7 +154,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FMutableSubsystemAccess<UMassTestWorldSubsystem>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
 			{
@@ -178,7 +178,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FMutableFragmentAccess<FTestFragment_Int>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ParallelForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
 			{
@@ -198,7 +198,7 @@ namespace FMassQueryExecutorTest
 
 		std::atomic<int64> Sum = 0;
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ParallelForEachEntityChunk(Context, Accessors, [&Sum = Sum](FMassExecutionContext& Context, auto& Data)
 			{
@@ -222,7 +222,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FConstFragmentAccess<FTestFragment_Array>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
 			{
@@ -280,7 +280,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FConstFragmentAccess<FTestFragment_Array>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ParallelForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
 			{
@@ -338,7 +338,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FConstFragmentAccess<FTestFragment_Array>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ForEachEntity(Context, Accessors, [](FMassExecutionContext& Context, auto& Data, uint32 EntityIndex)
 			{
@@ -393,7 +393,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FConstFragmentAccess<FTestFragment_Array>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ParallelForEachEntity(Context, Accessors, [](FMassExecutionContext& Context, auto& Data, uint32 EntityIndex)
 			{
@@ -446,7 +446,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FConstFragmentAccess<FTestFragment_Float>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ForEachEntity(Context, Accessors, [this](FMassExecutionContext& Context, auto& Data, uint32 EntityIndex)
 			{
@@ -464,7 +464,7 @@ namespace FMassQueryExecutorTest
 
 		int32 EntityCount = 0;
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ForEachEntity(Context, Accessors, [this](FMassExecutionContext& Context, auto& Data, uint32 EntityIndex)
 			{
@@ -482,7 +482,7 @@ namespace FMassQueryExecutorTest
 
 		int32 EntityCount = 0;
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ForEachEntity(Context, Accessors, [this](FMassExecutionContext& Context, auto& Data, uint32 EntityIndex)
 			{
@@ -577,7 +577,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FMutableFragmentAccess<FTestFragment_Int>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ParallelForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
 			{
@@ -603,7 +603,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FConstFragmentAccess<FTestFragment_Bool>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ParallelForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
 			{
@@ -629,7 +629,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FConstFragmentAccess<FTestFragment_Large>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ParallelForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
 			{
@@ -657,7 +657,7 @@ namespace FMassQueryExecutorTest
 			UE::Mass::FConstFragmentAccess<FTestFragment_Array>
 		> Accessors{ *this };
 
-		virtual void Execute(FMassExecutionContext& Context)
+		virtual void Execute(FMassExecutionContext& Context) override
 		{
 			ParallelForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
 			{

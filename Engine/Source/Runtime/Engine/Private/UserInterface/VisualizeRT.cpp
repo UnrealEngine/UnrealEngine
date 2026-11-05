@@ -272,7 +272,7 @@ public:
 			SMultiColumnTableRow< TSharedPtr<FRTInfo> >::Construct( FSuperRowType::FArguments(), InOwnerTable );
 		}
 
-		TSharedRef<SWidget> GenerateWidgetForColumn( const FName& Column )
+		TSharedRef<SWidget> GenerateWidgetForColumn( const FName& Column ) override
 		{
 			FText Label;
 			if ( Column == ColumnName )

@@ -44,13 +44,13 @@ struct FAnimationHierarchy : public FNodeHierarchyWithUserData
 
 	virtual ~FAnimationHierarchy() = default;
 
-	virtual const void* GetUserDataImpl(int32 Index) const { return &UserData[Index]; }
-	virtual void* GetUserDataImpl(int32 Index) { return &UserData[Index]; }
-	virtual int32 AddUserDataImpl(const void* InData) { return UserData.Add(*reinterpret_cast<const FConstraintNodeData*>(InData)); }
-	virtual int32 GetNumUserData() const { return UserData.Num(); }
-	virtual void EmptyUserData(int32 Size = 0) { UserData.Empty(Size); }
-	virtual void RemoveUserData(int32 Index) { UserData.RemoveAt(Index); }
-	virtual bool HasUserData() const { return true; }
+	virtual const void* GetUserDataImpl(int32 Index) const override { return &UserData[Index]; }
+	virtual void* GetUserDataImpl(int32 Index) override { return &UserData[Index]; }
+	virtual int32 AddUserDataImpl(const void* InData) override { return UserData.Add(*reinterpret_cast<const FConstraintNodeData*>(InData)); }
+	virtual int32 GetNumUserData() const override { return UserData.Num(); }
+	virtual void EmptyUserData(int32 Size = 0) override { UserData.Empty(Size); }
+	virtual void RemoveUserData(int32 Index) override { UserData.RemoveAt(Index); }
+	virtual bool HasUserData() const override { return true; }
 
 	virtual const FTransform& GetLocalTransform(int32 Index) const override
 	{

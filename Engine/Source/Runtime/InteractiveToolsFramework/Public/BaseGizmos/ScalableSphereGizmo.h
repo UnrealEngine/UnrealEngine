@@ -37,8 +37,8 @@ public:
 	// IHoverBehaviorTarget interface
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override { }
-	INTERACTIVETOOLSFRAMEWORK_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos);
-	INTERACTIVETOOLSFRAMEWORK_API virtual void OnEndHover();
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual void OnEndHover() override;
 	
 	/**
 	 * Set the Target to which the gizmo will be attached

@@ -1683,7 +1683,7 @@ protected:
 	///  @param[in]		category	The category of the message.
 	///  @param[in]		Msg			The formatted message.
 	///  @param[in]		len			The length of the formatted message.
-	virtual void doLog(const rcLogCategory category, const char* Msg, const int32 /*len*/) 
+	virtual void doLog(const rcLogCategory category, const char* Msg, const int32 /*len*/) override 
 	{
 		switch (category) 
 		{
@@ -1699,7 +1699,7 @@ protected:
 		}
 	}
 
-	virtual void doDtLog(const char* Msg, const int32 /*len*/)
+	virtual void doDtLog(const char* Msg, const int32 /*len*/) override
 	{
 		UE_LOGF(LogNavigation, Error, "Recast: %s", Msg);
 	}
@@ -1713,7 +1713,7 @@ struct FTileCacheCompressor : public dtTileCacheCompressor
 		int32 UncompressedSize;
 	};
 
-	virtual int32 maxCompressedSize(const int32 bufferSize)
+	virtual int32 maxCompressedSize(const int32 bufferSize) override
 	{
 		if (GNavmeshUseOodleCompression)
 		{
@@ -1726,7 +1726,7 @@ struct FTileCacheCompressor : public dtTileCacheCompressor
 	}
 
 	virtual dtStatus compress(const uint8* buffer, const int32 bufferSize,
-		uint8* compressed, const int32 maxCompressedSize, int32* outCompressedSize)
+		uint8* compressed, const int32 maxCompressedSize, int32* outCompressedSize) override
 	{
 		const int32 HeaderSize = sizeof(FCompressedCacheHeader);
 
@@ -1766,7 +1766,7 @@ struct FTileCacheCompressor : public dtTileCacheCompressor
 	}
 
 	virtual dtStatus decompress(const uint8* compressed, const int32 compressedSize,
-		uint8* buffer, const int32 maxBufferSize, int32* outDecompressedSize)
+		uint8* buffer, const int32 maxBufferSize, int32* outDecompressedSize) override
 	{
 		const int32 HeaderSize = sizeof(FCompressedCacheHeader);
 		
@@ -1805,17 +1805,17 @@ struct FTileCacheCompressor : public dtTileCacheCompressor
 
 struct FTileCacheAllocator : public dtTileCacheAlloc
 {
-	virtual void reset()
+	virtual void reset() override
 	{
 		 check(0 && "dtTileCacheAlloc.reset() is not supported!");
 	}
 
-	virtual void* alloc(const int32 Size)
+	virtual void* alloc(const int32 Size) override
 	{
 		return dtAlloc(Size, DT_ALLOC_TEMP);
 	}
 
-	virtual void free(void* Data)
+	virtual void free(void* Data) override
 	{
 		dtFree(Data, DT_ALLOC_TEMP);
 	}

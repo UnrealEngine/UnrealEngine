@@ -344,7 +344,7 @@ public:
 		return true;
 	}
 
-	virtual bool IsTickableInEditor() const
+	virtual bool IsTickableInEditor() const override
 	{
 		return true;
 	}

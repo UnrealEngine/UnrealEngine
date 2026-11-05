@@ -460,8 +460,8 @@ protected:
 	//~ End UActorComponent interface.
 
 	//~ Begin USceneComponent Interface.
-	WATER_API virtual void OnVisibilityChanged();
-	WATER_API virtual void OnHiddenInGameChanged();
+	WATER_API virtual void OnVisibilityChanged() override;
+	WATER_API virtual void OnHiddenInGameChanged() override;
 	//~ End USceneComponent Interface.
 
 	/** Returns whether the body has a flat surface or not */

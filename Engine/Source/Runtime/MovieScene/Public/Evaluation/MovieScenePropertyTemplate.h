@@ -115,7 +115,7 @@ namespace PropertyTemplate
 	{
 		FTokenProducer(FTrackInstancePropertyBindings& InPropertyBindings) : PropertyBindings(InPropertyBindings) {}
 
-		virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const
+		virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
 		{
 			return PropertyTemplate::CacheExistingState<PropertyValueType>(Object, PropertyBindings);
 		}

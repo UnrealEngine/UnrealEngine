@@ -1319,7 +1319,7 @@ namespace UE::Mutable::Private
 		{}
 
 		// FIssuedTask interface
-		virtual bool Prepare(CodeRunner*, bool& bOutFailed);
+		virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
 		virtual void DoWork() override;
 		virtual bool Complete(CodeRunner*) override;
 

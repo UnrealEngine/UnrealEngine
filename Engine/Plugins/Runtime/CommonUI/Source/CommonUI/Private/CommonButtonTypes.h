@@ -115,7 +115,7 @@ public:
 
 	UE_API void SetIsInteractionEnabled(bool bInIsInteractionEnabled);
 
-	UE_API bool IsInteractable() const;
+	UE_API bool IsInteractable() const override;
 
 	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyClippingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 

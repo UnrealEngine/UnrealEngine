@@ -74,7 +74,7 @@ public:
 	// GetTestFlags() changed return type between branches. Support old and new types.
 	using GetTestFlagsReturnType = decltype(std::declval<FAutomationTestBase>().GetTestFlags());
 
-	GetTestFlagsReturnType GetTestFlags() const
+	GetTestFlagsReturnType GetTestFlags() const override
 	{
 		return EAutomationTestFlags::EngineFilter |
 			EAutomationTestFlags::ClientContext |

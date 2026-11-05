@@ -252,7 +252,7 @@ public:
 
 
 	// Update global scale applied to Laplacian vectors before solve.
-	UE_API virtual void UpdateLaplacianScale(double UniformScale);
+	UE_API virtual void UpdateLaplacianScale(double UniformScale) override;
 
 
 public:

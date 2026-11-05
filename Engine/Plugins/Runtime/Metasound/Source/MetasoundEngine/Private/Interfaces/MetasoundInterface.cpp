@@ -98,7 +98,7 @@ namespace Metasound::Engine
 
 			virtual ~FDefaultBuilderTransform() = default;
 
-			virtual const FMetasoundFrontendVersion& GetVersion() const
+			virtual const FMetasoundFrontendVersion& GetVersion() const override
 			{
 				return Version;
 			}

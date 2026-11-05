@@ -89,10 +89,10 @@ public:
 	UE_API void PairToCounterpartNode(const IOptimusNodePairProvider* NodePairProvider) override;
 
 	// IOptimusParameterBindingProvider
-	UE_API FString GetBindingDeclaration(FName BindingName) const;
-	UE_API bool GetBindingSupportAtomicCheckBoxVisibility(FName BindingName) const;
-	UE_API bool GetBindingSupportReadCheckBoxVisibility(FName BindingName) const;
-	UE_API EOptimusDataTypeUsageFlags GetTypeUsageFlags(const FOptimusDataDomain& InDataDomain) const;
+	UE_API FString GetBindingDeclaration(FName BindingName) const override;
+	UE_API bool GetBindingSupportAtomicCheckBoxVisibility(FName BindingName) const override;
+	UE_API bool GetBindingSupportReadCheckBoxVisibility(FName BindingName) const override;
+	UE_API EOptimusDataTypeUsageFlags GetTypeUsageFlags(const FOptimusDataDomain& InDataDomain) const override;
 	
 	UE_API UOptimusNodePin* GetPinCounterpart(const UOptimusNodePin* InNodePin, EOptimusTerminalType InTerminalType, TOptional<EOptimusNodePinDirection> InDirection = {}) const;
 	UE_API UOptimusNode_LoopTerminal* GetOtherTerminal() const;

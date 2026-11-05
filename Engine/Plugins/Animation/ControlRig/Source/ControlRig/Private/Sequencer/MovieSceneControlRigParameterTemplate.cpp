@@ -716,7 +716,7 @@ struct FControlRigSkeletalMeshComponentBindingTokenProducer : IMovieScenePreAnim
 		return TMovieSceneAnimTypeID<FControlRigSkeletalMeshComponentBindingTokenProducer>();
 	}
 
-	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const
+	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
 	{
 		struct FToken : IMovieScenePreAnimatedToken
 		{
@@ -760,7 +760,7 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 		: SequenceID(InSequenceID)
 	{}
 
-	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const
+	virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
 	{
 
 		struct FToken : IMovieScenePreAnimatedToken
@@ -1269,7 +1269,7 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 	FControlRigParameterExecutionToken(const FControlRigParameterExecutionToken&) = delete;
 	FControlRigParameterExecutionToken& operator=(const FControlRigParameterExecutionToken&) = delete;
 
-	virtual void Execute(const FMovieSceneContext& Context, const FMovieSceneEvaluationOperand& Operand, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player)
+	virtual void Execute(const FMovieSceneContext& Context, const FMovieSceneEvaluationOperand& Operand, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) override
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_ControlRigParameterTrack_TokenExecute)
 		
@@ -1663,7 +1663,7 @@ struct TControlRigParameterActuatorFloat : TMovieSceneBlendingActuator<FControlR
 	{}
 
 
-	FControlRigTrackTokenFloat RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const
+	FControlRigTrackTokenFloat RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const override
 	{
 		const UMovieSceneControlRigParameterSection* Section = SectionData.Get();
 
@@ -1687,7 +1687,7 @@ struct TControlRigParameterActuatorFloat : TMovieSceneBlendingActuator<FControlR
 		return FControlRigTrackTokenFloat();
 	}
 
-	void Actuate(UObject* InObject, const FControlRigTrackTokenFloat& InFinalValue, const TBlendableTokenStack<FControlRigTrackTokenFloat>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player)
+	void Actuate(UObject* InObject, const FControlRigTrackTokenFloat& InFinalValue, const TBlendableTokenStack<FControlRigTrackTokenFloat>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) override
 	{
 		const UMovieSceneControlRigParameterSection* Section = SectionData.Get();
 		
@@ -1743,7 +1743,7 @@ struct TControlRigParameterActuatorVector2D : TMovieSceneBlendingActuator<FContr
 
 
 
-	FControlRigTrackTokenVector2D RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const
+	FControlRigTrackTokenVector2D RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const override
 	{
 		const UMovieSceneControlRigParameterSection* Section = SectionData.Get();
 
@@ -1766,7 +1766,7 @@ struct TControlRigParameterActuatorVector2D : TMovieSceneBlendingActuator<FContr
 		return FControlRigTrackTokenVector2D();
 	}
 
-	void Actuate(UObject* InObject, const FControlRigTrackTokenVector2D& InFinalValue, const TBlendableTokenStack<FControlRigTrackTokenVector2D>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player)
+	void Actuate(UObject* InObject, const FControlRigTrackTokenVector2D& InFinalValue, const TBlendableTokenStack<FControlRigTrackTokenVector2D>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) override
 	{
 		const UMovieSceneControlRigParameterSection* Section = SectionData.Get();
 
@@ -1822,7 +1822,7 @@ struct TControlRigParameterActuatorVector : TMovieSceneBlendingActuator<FControl
 
 
 
-	FControlRigTrackTokenVector RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const
+	FControlRigTrackTokenVector RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const override
 	{
 		const UMovieSceneControlRigParameterSection* Section = SectionData.Get();
 
@@ -1850,7 +1850,7 @@ struct TControlRigParameterActuatorVector : TMovieSceneBlendingActuator<FControl
 		return FControlRigTrackTokenVector();
 	}
 
-	void Actuate(UObject* InObject, const FControlRigTrackTokenVector& InFinalValue, const TBlendableTokenStack<FControlRigTrackTokenVector>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player)
+	void Actuate(UObject* InObject, const FControlRigTrackTokenVector& InFinalValue, const TBlendableTokenStack<FControlRigTrackTokenVector>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) override
 	{
 		const UMovieSceneControlRigParameterSection* Section = SectionData.Get();
 		
@@ -1914,7 +1914,7 @@ struct TControlRigParameterActuatorTransform : TMovieSceneBlendingActuator<FCont
 		, SectionData(InSection)
 	{}
 
-	FControlRigTrackTokenTransform RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const
+	FControlRigTrackTokenTransform RetrieveCurrentValue(UObject* InObject, IMovieScenePlayer* Player) const override
 	{
 		const UMovieSceneControlRigParameterSection* Section = SectionData.Get();
 
@@ -1960,7 +1960,7 @@ struct TControlRigParameterActuatorTransform : TMovieSceneBlendingActuator<FCont
 		return FControlRigTrackTokenTransform();
 	}
 
-	void Actuate(UObject* InObject, const FControlRigTrackTokenTransform& InFinalValue, const TBlendableTokenStack<FControlRigTrackTokenTransform>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player)
+	void Actuate(UObject* InObject, const FControlRigTrackTokenTransform& InFinalValue, const TBlendableTokenStack<FControlRigTrackTokenTransform>& OriginalStack, const FMovieSceneContext& Context, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) override
 	{
 		const UMovieSceneControlRigParameterSection* Section = SectionData.Get();
 		if (Section)

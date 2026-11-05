@@ -384,7 +384,7 @@ public:
 	}
 
 	// Abstract class :
-	virtual const FName& GetTypeName() const PURE_VIRTUAL(FWaterInfoCustomRenderPassBase::GetTypeName, static FName Name; return Name;);
+	virtual const FName& GetTypeName() const override PURE_VIRTUAL(FWaterInfoCustomRenderPassBase::GetTypeName, static FName Name; return Name;);
 };
 
 

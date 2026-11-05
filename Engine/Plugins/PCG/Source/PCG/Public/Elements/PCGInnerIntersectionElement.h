@@ -26,7 +26,7 @@ public:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 
 	// If node disabled, don't intersect - pass through first edge
-	virtual bool OnlyPassThroughOneEdgeWhenDisabled() const { return true; }
+	virtual bool OnlyPassThroughOneEdgeWhenDisabled() const override { return true; }
 
 protected:
 	virtual FPCGElementPtr CreateElement() const override;

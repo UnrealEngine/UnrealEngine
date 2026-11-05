@@ -20,7 +20,7 @@ struct FRigUnit_GenerateMoverTrajectory : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The mover component to generate the trajectory for
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
