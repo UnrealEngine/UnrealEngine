@@ -54,9 +54,11 @@ def ready_ms_of(console: str, marker_files: list[str]) -> int | None:
     shrank to its first seconds; result_v1's markers_s.ready is the first READY too).
     The console's first READY wins; without one, the marker file's last run (a file appends across the loads of one
     profile: its last `BOOT page` block is this load's) gives its first READY."""
-    readies = [m for m in M.parse(console, None) if m["kind"] == "READY" and m["fields"]]
+    # The engine's page bridge prints a bare `UE_RUN READY` (no ms): its time is the line's console stamp from the page's
+    # origin, as result_v1 reads it. Without this every byte of the load counted as before READY
+    readies = [m for m in M.parse(console, M.console_origin(console)) if m["kind"] == "READY" and m["t"] is not None]
     if readies:
-        return round(readies[0]["fields"][0])
+        return round(readies[0]["fields"][0] if readies[0]["fields"] else readies[0]["t"] * 1000)
     for text in marker_files:
         lines = text.splitlines()
         starts = [i for i, line in enumerate(lines)

@@ -167,6 +167,8 @@ class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep-alive: the fetch backend issues many small range requests
     immutable = False
     log_json = None  # an open file: one JSON line per response, for load_report.py
+    in_flight = 0  # responses between their request and their last byte (heartbeat())
+    in_flight_lock = threading.Lock()
     log_lock = threading.Lock()
     shaper: Shaper | None = None
     sessions: Sessions | None = None
@@ -267,12 +269,16 @@ class Handler(SimpleHTTPRequestHandler):
             self._log_response(path, range_header, 0, encoding, 0)
             return
         started = time.time()
-        if self.shaper is not None:
-            time.sleep(self.shaper.rtt)  # the request's round trip, before the first byte
         sent = 0
+        with Handler.in_flight_lock:
+            Handler.in_flight += 1  # the log heartbeat (heartbeat()) runs while this is above zero
         try:
+            if self.shaper is not None:
+                time.sleep(self.shaper.rtt)  # the request's round trip, before the first byte
             sent = self._send_body(body_path, first, length)
         finally:
+            with Handler.in_flight_lock:
+                Handler.in_flight -= 1
             self._log_response(path, range_header, sent, encoding, started)
 
     def _log_response(self, path: Path, range_header: str | None, sent: int, encoding: str | None, started: float):
@@ -300,6 +306,20 @@ class Handler(SimpleHTTPRequestHandler):
                     break
                 remaining -= len(chunk)
         return length - remaining
+
+
+def heartbeat(log_path: str) -> None:
+    """While any response is in flight (its round trip, a shaper wait, a blocked write), touch the log file once a second,
+    so a reader waiting for the server to go quiet (run_page.py --settle-log) sees a long whole-file load: the log gets
+    its line only when a response ends, and at 50 Mbit/s one container takes longer than the quiet period (cold visits
+    of a pair ended mid-download and the warm visit fetched the rest again)"""
+    while True:
+        time.sleep(1.0)
+        if Handler.in_flight > 0:
+            try:
+                os.utime(log_path)
+            except OSError:
+                pass
 
 
 class StageServer(ThreadingHTTPServer):
@@ -405,6 +425,7 @@ def main(argv=None) -> int:
     Handler.immutable = args.immutable
     if args.log_json:
         Handler.log_json = open(args.log_json, "a", encoding="utf-8")
+        threading.Thread(target=heartbeat, args=(args.log_json,), daemon=True).start()
 
     def factory(*handler_args, **handler_kwargs):
         return Handler(*handler_args, directory=root, **handler_kwargs)
