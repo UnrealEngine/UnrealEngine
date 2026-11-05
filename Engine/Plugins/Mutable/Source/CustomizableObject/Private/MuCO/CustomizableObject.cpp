@@ -485,6 +485,21 @@ bool UCustomizableObject::IsCachedCookedPlatformDataLoaded(const ITargetPlatform
 }
 
 
+void UCustomizableObject::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	// The cooked model is the compiler's output, so a change to the compiler version inputs of the derived data key recooks
+	// every package holding a CustomizableObject instead of leaving the previous compiler's model in the cooked data.
+	const uint32 VersionsHash = GetECustomizableObjectVersionEnumHash();
+	Context.Update(&VersionsHash, sizeof(VersionsHash));
+	const int32 DerivedDataVersion = UCustomizableObjectPrivate::DerivedDataVersion;
+	Context.Update(&DerivedDataVersion, sizeof(DerivedDataVersion));
+	const int32 LatestCustomVersion = FCustomizableObjectCustomVersion::LatestVersion;
+	Context.Update(&LatestCustomVersion, sizeof(LatestCustomVersion));
+}
+
+
 void UCustomizableObject::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
 	Super::OnCookEvent(CookEvent, CookContext);
