@@ -44,11 +44,12 @@ extern "C" {
 /// The C API version. A loader checks UETint_ApiVersion() == UETINT_API_VERSION.
 /// 2: UETINT_FLAG_SHORT_INTERNAL_NAMES; a flag bit the library does not know is rejected
 /// (UETINT_STATUS_INTERNAL) instead of ignored.
-#define UETINT_API_VERSION 2
+/// 3: UETINT_FLAG_SKIP_REDUNDANT_IR_VALIDATION.
+#define UETINT_API_VERSION 3
 
 /// The kit this header ships with: the Dawn release and the patch sets the library was built from. Every kit
 /// update that changes the library edits it, so whatever includes this header rebuilds with the new library.
-#define UETINT_KIT_VERSION "chromium/8059 + dawn-tint 0001-0020 0022-0025 + dawn-spirv-tools 0001"
+#define UETINT_KIT_VERSION "chromium/8059 + dawn-tint 0001-0032 + dawn-spirv-tools 0001"
 
 /// Option flags (UETintOptions::flags)
 /// --allow-non-uniform-derivatives true
@@ -63,11 +64,17 @@ extern "C" {
 /// --short-internal-names true (dawn-tint-0018): parameters, locals and private helpers get the
 /// shortest free names
 #define UETINT_FLAG_SHORT_INTERNAL_NAMES (1u << 4)
+/// Translate only, --skip-redundant-ir-validation true (dawn-tint-0032): the WGSL writer does not
+/// validate the IR the SPIR-V reader hands it. The reader validates its output either way; the
+/// skipped check only re-validates that IR after the writer's own raise transforms, about a tenth
+/// of the translate time. The result is the same as without the flag unless those transforms
+/// produce IR that is not valid (a Tint bug), which then ends in another error or an ICE.
+#define UETINT_FLAG_SKIP_REDUNDANT_IR_VALIDATION (1u << 5)
 /// Every flag this version of the library knows
 #define UETINT_KNOWN_FLAGS                                                                         \
     (UETINT_FLAG_ALLOW_NON_UNIFORM_DERIVATIVES | UETINT_FLAG_ALLOW_NON_UNIFORM_SUBGROUPS |          \
      UETINT_FLAG_DISABLE_IR_VALIDATION_ASSERTS | UETINT_FLAG_VALIDATE_SKIP_GENERATE |               \
-     UETINT_FLAG_SHORT_INTERNAL_NAMES)
+     UETINT_FLAG_SHORT_INTERNAL_NAMES | UETINT_FLAG_SKIP_REDUNDANT_IR_VALIDATION)
 
 typedef struct UETintOptions {
     /// sizeof(UETintOptions), for forward compatibility
