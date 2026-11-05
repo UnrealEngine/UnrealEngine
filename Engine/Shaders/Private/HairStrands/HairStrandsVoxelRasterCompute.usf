@@ -846,7 +846,8 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const uint LinearVoxelCoord = DispatchThreadId.x;
 	const uint AllocatedPageIndex = DispatchThreadId.z;
 	const uint VoxelCountPerPage = VirtualVoxelParams_PageResolution.x * VirtualVoxelParams_PageResolution.x * VirtualVoxelParams_PageResolution.x;
-	const bool bValidVoxel = AllocatedPageIndex < VirtualVoxelParams_AllocatedPageCountBuffer[0] && LinearVoxelCoord < VirtualVoxelParams_PageCount * VoxelCountPerPage;
+	// The dispatch covers this macro group's allocated pages (args slot 1 + MacroGroupId): bound by its own count, not the global one
+	const bool bValidVoxel = AllocatedPageIndex < VirtualVoxelParams_AllocatedPageCountBuffer[GROUPS_PAGE_COUNTER_INDEX + MacroGroupId] && LinearVoxelCoord < VirtualVoxelParams_PageCount * VoxelCountPerPage;
 	if (!bValidVoxel)
 	{
 		return;
