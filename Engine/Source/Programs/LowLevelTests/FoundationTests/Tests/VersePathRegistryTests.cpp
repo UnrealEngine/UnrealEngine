@@ -46,6 +46,19 @@ public:
 	void RunSerializedPathLoadResaveTests();
 	void RunSerializedPathOverwriteStabilityTests();
 	void RunSerializedPathResetClearsCacheTests();
+	void RunSerializedPathStripDataTests();
+	void RunSerializedPathReferenceCollectorTests();
+	void RunStrippedIndexRankTests();
+	void RunEditorOptionalDeltaResolutionTests();
+	void RunEditorOptionalRegistrationTests();
+
+private:
+	// Shared fixture for the editor-optional delta tests.
+	// Full order: [0]=Module(sv) [1]=Class(sv) [2]=Data_A(stripped) [3]=Fn(sv) [4]=Data_B(stripped)
+	static UE::VersePathRegistry::FRegistryBuilder MakeFullFixture();
+	// Round-trips a builder through a memory archive using the given strip mode (mirrors the cook -> load path). Needs
+	// friend access to FRegistryBuilder's private default constructor, so it lives here rather than as a free function.
+	static UE::VersePathRegistry::FRegistryBuilder RoundTripBuilder(UE::VersePathRegistry::FRegistryBuilder& In, UE::VersePathRegistry::ESerializeStripMode StripMode);
 };
 
 void FVersePathRegistryTestsBase::VerifyAppendEvents(const UE::VersePathRegistry::FVersePathRegistry& Registry, const UE::VersePathRegistry::FRegistryEvents& Events,
@@ -3108,6 +3121,279 @@ void FVersePathRegistryTestsBase::RunSerializedPathResetClearsCacheTests()
 	TestTrue(TEXT("Serialized index cleared after ResetAfterLoad()"), Builder.GetSerializedPathIndex(FunctionPath) == INDEX_NONE);
 }
 
+// A client/server cook strips Kind::Data paths from the serialized builder to save runtime memory, but the published blob
+// indices (recorded in VM objects at cook time, identically for every target) must stay valid/be reconcilable even if that means we return InvalidVersePathHandle
+// Specifically, surviving paths must keep their original index and be resolvable to the proper serialized verse path, while a stripped path's index resolves to an invalid handle.
+void FVersePathRegistryTestsBase::RunSerializedPathStripDataTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath Module("/me@fortnite.com");
+	const FStrongVersePath ClassPath("/me@fortnite.com/Class");
+	const FStrongVersePath DataPath("/me@fortnite.com/Class/Data");
+	const FStrongVersePath FunctionPath("/me@fortnite.com/Class/Function");
+
+	// Round-trips a builder through a memory archive using the given strip mode, carrying the custom versions the package
+	// linker embeds. Loading always auto-detects the format from the stream, so the reader uses operator<<.
+	const auto RoundTrip = [](FRegistryBuilder& In, ESerializeStripMode StripMode) -> FRegistryBuilder
+	{
+		TArray<uint8> Buffer;
+		FCustomVersionContainer WrittenVersions;
+		{
+			FMemoryWriter Writer(Buffer);
+			In.Serialize(Writer, StripMode);
+			WrittenVersions = Writer.GetCustomVersions();
+		}
+
+		FRegistryBuilder Out;
+		FMemoryReader Reader(Buffer);
+		Reader.SetCustomVersions(WrittenVersions);
+		Reader << Out;
+		return Out;
+	};
+
+	FRegistryBuilder Saved(TEXT("me@fortnite.com-PackageA"));
+	Saved.RegisterPath({ .Path { Module }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Saved.RegisterPath({ .Path { ClassPath }, .Parent { Module }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Saved.RegisterPath({ .Path { DataPath }, .Parent { ClassPath }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public });
+	Saved.RegisterPath({ .Path { FunctionPath }, .Parent { ClassPath }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+	Saved.BuildSerializedPaths();
+
+	const int32 ClassIndex = Saved.GetSerializedPathIndex(ClassPath);
+	const int32 DataIndex = Saved.GetSerializedPathIndex(DataPath);
+	const int32 FunctionIndex = Saved.GetSerializedPathIndex(FunctionPath);
+	TestTrue(TEXT("Class path has a serialized blob index"), ClassIndex != INDEX_NONE);
+	TestTrue(TEXT("Data path has a serialized blob index"), DataIndex != INDEX_NONE);
+	TestTrue(TEXT("Function path has a serialized blob index"), FunctionIndex != INDEX_NONE);
+
+	// The Data path is registered before the Function, so a compacting strip (one that renumbered) would shift the
+	// Function's index down. The stripped format must preserve it instead.
+	TestTrue(TEXT("Data path precedes the Function path in registration order"), DataIndex < FunctionIndex);
+
+	// Full serialization keeps every path, including Data.
+	{
+		FRegistryBuilder Loaded = RoundTrip(Saved, ESerializeStripMode::None);
+		TestEqual(TEXT("Full load keeps every path"), Loaded.Num(), Saved.Num());
+		TestEqual(TEXT("Full: class index resolves"), Loaded.GetCommittedPath(ClassIndex), ClassPath.ToWeak());
+		TestEqual(TEXT("Full: data index resolves"), Loaded.GetCommittedPath(DataIndex), DataPath.ToWeak());
+		TestEqual(TEXT("Full: function index resolves"), Loaded.GetCommittedPath(FunctionIndex), FunctionPath.ToWeak());
+	}
+
+	// Stripped serialization drops Kind::Data paths but preserves the surviving indices.
+	{
+		FRegistryBuilder Loaded = RoundTrip(Saved, ESerializeStripMode::StripData);
+		TestEqual(TEXT("Stripped load drops the single Data path"), Loaded.Num(), Saved.Num() - 1);
+
+		// Survivors resolve at their ORIGINAL indices (no renumbering).
+		TestEqual(TEXT("Stripped: class index still resolves to the class path"), Loaded.GetCommittedPath(ClassIndex), ClassPath.ToWeak());
+		TestEqual(TEXT("Stripped: function index still resolves to the function path"), Loaded.GetCommittedPath(FunctionIndex), FunctionPath.ToWeak());
+
+		// The stripped Data path's index resolves to an invalid handle rather than another survivor.
+		TestFalse(TEXT("Stripped: data index resolves to an invalid handle"), Loaded.GetCommittedPath(DataIndex).IsValidHandle());
+	}
+}
+
+// A reference-collecting pass (FArchiveHasReferences and friends) invokes Serialize with an archive that is neither saving
+// nor loading. The builder holds no object references, so such a pass must leave its committed path tables intact -- otherwise
+// a loaded payload's VM objects could no longer resolve the blob indices they recorded at cook time.
+void FVersePathRegistryTestsBase::RunSerializedPathReferenceCollectorTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// Stands in for FArchiveHasReferences-style archives: an object-reference collector that is neither saving nor loading.
+	class FReferenceCollectorStandInArchive : public FArchive
+	{
+	public:
+		FReferenceCollectorStandInArchive() { ArIsObjectReferenceCollector = true; }
+		virtual FString GetArchiveName() const override { return TEXT("FReferenceCollectorStandInArchive"); }
+	};
+
+	const FStrongVersePath Module("/me@fortnite.com");
+	const FStrongVersePath ClassPath("/me@fortnite.com/Class");
+	const FStrongVersePath FunctionPath("/me@fortnite.com/Class/Function");
+
+	FRegistryBuilder Saved(TEXT("me@fortnite.com-PackageA"));
+	Saved.RegisterPath({ .Path { Module }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Saved.RegisterPath({ .Path { ClassPath }, .Parent { Module }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Saved.RegisterPath({ .Path { FunctionPath }, .Parent { ClassPath }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+	Saved.BuildSerializedPaths();
+	const int32 FunctionIndex = Saved.GetSerializedPathIndex(FunctionPath);
+	TestTrue(TEXT("Function path has a serialized blob index"), FunctionIndex != INDEX_NONE);
+
+	// Load a builder so it holds committed path tables, mirroring a cooked payload after load.
+	TArray<uint8> Buffer;
+	FCustomVersionContainer WrittenVersions;
+	{
+		FMemoryWriter Writer(Buffer);
+		Writer << Saved;
+		WrittenVersions = Writer.GetCustomVersions();
+	}
+	FRegistryBuilder Loaded;
+	{
+		FMemoryReader Reader(Buffer);
+		Reader.SetCustomVersions(WrittenVersions);
+		Reader << Loaded;
+	}
+	TestEqual(TEXT("Committed path resolves after load"), Loaded.GetCommittedPath(FunctionIndex), FunctionPath.ToWeak());
+
+	// A non-saving, non-loading reference scan must not disturb the loaded builder's committed tables.
+	{
+		FReferenceCollectorStandInArchive ReferenceCollector;
+		ReferenceCollector << Loaded;
+	}
+	TestEqual(TEXT("Committed path still resolves after a reference-collecting pass"), Loaded.GetCommittedPath(FunctionIndex), FunctionPath.ToWeak());
+	TestEqual(TEXT("Reference-collecting pass preserves the loaded path count"), Loaded.Num(), Saved.Num());
+}
+
+UE::VersePathRegistry::FRegistryBuilder FVersePathRegistryTestsBase::MakeFullFixture()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// Full order: [0]=Module(sv) [1]=Class(sv) [2]=Data_A(stripped) [3]=Fn(sv) [4]=Data_B(stripped)
+	FRegistryBuilder Full(TEXT("me@fortnite.com-PkgA"));
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com") }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/C") }, .Parent { FStrongVersePath("/me@fortnite.com") }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/C/A") }, .Parent { FStrongVersePath("/me@fortnite.com/C") }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public, .WriteAccess = EAccess::Public, .Flags = EFlags::Var });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/C/Fn") }, .Parent { FStrongVersePath("/me@fortnite.com/C") }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/C/B") }, .Parent { FStrongVersePath("/me@fortnite.com/C") }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public });
+	Full.BuildSerializedPaths();
+	return Full;
+}
+
+UE::VersePathRegistry::FRegistryBuilder FVersePathRegistryTestsBase::RoundTripBuilder(UE::VersePathRegistry::FRegistryBuilder& In, UE::VersePathRegistry::ESerializeStripMode StripMode)
+{
+	using namespace UE::VersePathRegistry;
+
+	TArray<uint8> Buffer;
+	FCustomVersionContainer WrittenVersions;
+	{
+		FMemoryWriter Writer(Buffer);
+		In.Serialize(Writer, StripMode);
+		WrittenVersions = Writer.GetCustomVersions();
+	}
+
+	FRegistryBuilder Out;
+	FMemoryReader Reader(Buffer);
+	Reader.SetCustomVersions(WrittenVersions);
+	Reader << Out;
+	return Out;
+}
+
+// GetStrippedIndexRank maps a full (pre-strip) index to its position in the editor-optional Data delta: INDEX_NONE for a
+// survivor/dense/out-of-range index, and the clear-rank (count of clear bits before it) for a stripped Data index.
+void FVersePathRegistryTestsBase::RunStrippedIndexRankTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	FRegistryBuilder Full = MakeFullFixture();
+	FRegistryBuilder Stripped = RoundTripBuilder(Full, ESerializeStripMode::StripData);
+
+	const auto Idx = [&Full](const TCHAR* Path) { return Full.GetSerializedPathIndex(FStrongVersePath(Path)); };
+
+	// Survivors / dense / out-of-range have no rank in the delta.
+	TestEqual(TEXT("Module survivor has no stripped rank"), Stripped.GetStrippedIndexRank(Idx(TEXT("/me@fortnite.com"))), (int32)INDEX_NONE);
+	TestEqual(TEXT("Class survivor has no stripped rank"), Stripped.GetStrippedIndexRank(Idx(TEXT("/me@fortnite.com/C"))), (int32)INDEX_NONE);
+	TestEqual(TEXT("Fn survivor has no stripped rank"), Stripped.GetStrippedIndexRank(Idx(TEXT("/me@fortnite.com/C/Fn"))), (int32)INDEX_NONE);
+	TestEqual(TEXT("Out-of-range index has no stripped rank"), Stripped.GetStrippedIndexRank(9999), (int32)INDEX_NONE);
+
+	// Stripped Data slots resolve to their clear-ranks, 0 and 1.
+	TestEqual(TEXT("Data_A clear-rank"), Stripped.GetStrippedIndexRank(Idx(TEXT("/me@fortnite.com/C/A"))), 0);
+	TestEqual(TEXT("Data_B clear-rank"), Stripped.GetStrippedIndexRank(Idx(TEXT("/me@fortnite.com/C/B"))), 1);
+}
+
+// Validates the exact math UVersePathRegistryPayload::GetCommittedPath performs, without UObjects. The delta stands in for
+// UVersePathRegistryEditorOptionalData::StrippedDataPaths (the Data paths in clear-bit order).
+void FVersePathRegistryTestsBase::RunEditorOptionalDeltaResolutionTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	FRegistryBuilder Full = MakeFullFixture();
+	FRegistryBuilder Stripped = RoundTripBuilder(Full, ESerializeStripMode::StripData);
+
+	TArray<FWeakVersePath> Delta; // == UVersePathRegistryEditorOptionalData::StrippedDataPaths
+	for (const FRegistryBuilder::FPathDesc* Desc : Full.GetPathDescsInRegistrationOrder())
+	{
+		if (Desc->Kind == EPathKind::Data)
+		{
+			Delta.Add(Desc->Path.ToWeak());
+		}
+	}
+
+	// Client: the stripped payload alone.
+	const auto ResolveClient = [&Stripped](int32 Index) { return Stripped.GetCommittedPath(Index); };
+	// Editor: the delta covers a stripped index, otherwise fall back to the stripped payload (survivor/dense).
+	const auto ResolveEditor = [&Stripped, &Delta](int32 Index)
+	{
+		const int32 ClearRank = Stripped.GetStrippedIndexRank(Index);
+		return (ClearRank != INDEX_NONE) ? Delta[ClearRank] : Stripped.GetCommittedPath(Index);
+	};
+
+	for (const FRegistryBuilder::FPathDesc* Desc : Full.GetPathDescsInRegistrationOrder())
+	{
+		const FWeakVersePath Expected = Desc->Path.ToWeak();
+		const int32 Index = Full.GetSerializedPathIndex(Expected);
+		TestEqual(TEXT("Editor resolves the full pre-strip path"), ResolveEditor(Index), Expected);
+		if (Desc->Kind == EPathKind::Data)
+		{
+			TestFalse(TEXT("Client: a stripped Data index resolves to an invalid handle"), ResolveClient(Index).IsValidHandle());
+		}
+		else
+		{
+			TestEqual(TEXT("Client: a survivor index resolves"), ResolveClient(Index), Expected);
+		}
+	}
+}
+
+// Validates the single-builder co-registration (survivors + appended Data in one call) and documents the two-call wipe pitfall.
+void FVersePathRegistryTestsBase::RunEditorOptionalRegistrationTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	FRegistryBuilder Full = MakeFullFixture();
+
+	// The Data descriptors the sidecar would carry.
+	TArray<FRegistryBuilder::FPathDesc> DataDescs;
+	for (const FRegistryBuilder::FPathDesc* Desc : Full.GetPathDescsInRegistrationOrder())
+	{
+		if (Desc->Kind == EPathKind::Data)
+		{
+			DataDescs.Add(*Desc);
+		}
+	}
+
+	// Correct path: stripped survivors + appended Data, ONE registration.
+	{
+		FRegistryBuilder Stripped = RoundTripBuilder(Full, ESerializeStripMode::StripData);
+		for (const FRegistryBuilder::FPathDesc& Desc : DataDescs)
+		{
+			Stripped.RegisterPath(Desc);
+		}
+
+		FVersePathRegistry Registry;
+		Registry.RegisterPackagePaths(Stripped);
+
+		FPathData Tmp;
+		TestTrue(TEXT("Survivor class registered"), Registry.TryGetPathData(FStrongVersePath("/me@fortnite.com/C"), Tmp));
+		TestTrue(TEXT("Data_A registered"), Registry.TryGetPathData(FStrongVersePath("/me@fortnite.com/C/A"), Tmp));
+		TestFalse(TEXT("Data_A has a parent"), Tmp.Parent.IsNull());
+		// A write to the var Data path from a same-scope function is allowed (parent chain + access intact).
+		TestTrue(TEXT("CanWrite Data_A from the sibling function"),
+			Registry.CanWrite(FStrongVersePath("/me@fortnite.com/C/Fn"), FStrongVersePath("/me@fortnite.com/C/A")));
+	}
+
+	// This is why the load path appends Data into the survivor builder and registers ONCE, rather than registering the Data
+	// separately under the same package name: a registry package root must be a module (CollectPackageRoots asserts
+	// ParentDesc.Kind == EPathKind::Module). A Data-only builder's roots are the Data paths (their class parent is absent),
+	// so a second RegisterPackagePaths for the same package would not merely wipe the survivors -- it would assert. The
+	// single-registration contract in UVersePathRegistryPayload::Serialize is therefore required, not just preferred.
+}
+
 TEST_CASE("VersePathRegistry::Builder", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
@@ -3228,4 +3514,34 @@ TEST_CASE("VersePathRegistry::SerializedPathResetClearsCache", "[VersePathRegist
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunSerializedPathResetClearsCacheTests();
+}
+
+TEST_CASE("VersePathRegistry::SerializedPathStripData", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSerializedPathStripDataTests();
+}
+
+TEST_CASE("VersePathRegistry::SerializedPathReferenceCollector", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSerializedPathReferenceCollectorTests();
+}
+
+TEST_CASE("VersePathRegistry::StrippedIndexRank", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunStrippedIndexRankTests();
+}
+
+TEST_CASE("VersePathRegistry::EditorOptionalDeltaResolution", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunEditorOptionalDeltaResolutionTests();
+}
+
+TEST_CASE("VersePathRegistry::EditorOptionalRegistration", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunEditorOptionalRegistrationTests();
 }

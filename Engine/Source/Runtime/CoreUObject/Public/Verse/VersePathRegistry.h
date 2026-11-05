@@ -6,6 +6,7 @@
 #include "Async/TransactionallySafeSharedMutex.h"
 #include "AutoRTFM/Defines.h"
 #include "Containers/ArrayView.h"
+#include "Containers/BitArray.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -33,6 +34,7 @@ class FVersePathRegistryBenchmarksBase;
 namespace UE::VersePathRegistry
 {
 class FRegistryBuilder;
+class UVersePathRegistryEditorOnlyData;
 
 enum class EPathKind : uint8
 {
@@ -151,6 +153,13 @@ struct FRegistryEvents
 };
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVersePathRegistryUpdated, const FRegistryEvents&);
 
+/** Controls how much of a builder is written by FRegistryBuilder::Serialize when saving. */
+enum class ESerializeStripMode : uint8
+{
+	None,      // Keep every registered path
+	StripData, // Drop EPathKind::Data paths
+};
+
 /**
 * Builder allowing for a FVersePathRegistry to be constructed for later appending to the global registry.
 */
@@ -221,7 +230,7 @@ public:
 		return Lhs.GetPackageName() == Rhs.GetPackageName();
 	}
 
-	COREUOBJECT_API FArchive& Serialize(FArchive& Ar);
+	COREUOBJECT_API FArchive& Serialize(FArchive& Ar, ESerializeStripMode StripMode = ESerializeStripMode::None);
 
 	template<typename ArchiveT>
 	friend auto operator <<(ArchiveT& Ar, FRegistryBuilder& Builder)
@@ -236,6 +245,11 @@ public:
 	/** Returns the committed weak path for an index produced by GetSerializedPathIndex, or an invalid path if the index is out of range. */
 	[[nodiscard]] COREUOBJECT_API UE::Core::FWeakVersePath GetCommittedPath(const int32 Index) const;
 
+	/**
+	* For a stripped builder gets the rank of SerializedIndex among the stripped (clear-bit) slots. This is the position in non-stripped editor-optional Data.
+	* Returns INDEX_NONE if SerializedIndex was not stripped or if SerializedIndex is out of range.
+	*/
+	[[nodiscard]] COREUOBJECT_API int32 GetStrippedIndexRank(const int32 SerializedIndex) const;
 private:
 	bool ValidatePath(const FPathDesc& PathDesc);
 	void BuildHierarchy();
@@ -254,6 +268,7 @@ private:
 	friend struct ::FVersePathVisitor;
 	friend class FVersePathRegistry;
 	friend class UVersePathRegistryPayload;
+	friend class UVersePathRegistryEditorOnlyData;
 	
 	struct FPathDescKeyFuncs : BaseKeyFuncs<FPathDesc, UE::Core::FStrongVersePath, /*bInAllowDuplicateKeys*/false>
 	{
@@ -325,6 +340,14 @@ private:
 	// objects can resolve their recorded index back to a path. Weak paths will be held alive by the Registry
 	// which will remain valid for serialized data until the UVersePathRegistryPayload holding this builder is GC'd
 	TArray<UE::Core::FWeakVersePath> CommittedPaths;
+	// Presence of each full (pre-strip) registration index, used only by Data-stripped (sparse) builders loaded at
+	// runtime. Empty for full/dense builders, where CommittedPaths is indexed directly by the published index. When
+	// non-empty, bit I is set iff published index I survived stripping, and CommittedPaths holds the survivors compacted
+	// in ascending-index order; GetCommittedPath maps a set bit to its survivor via the bit's rank.
+	// Indicates which paths survived stripping during serialization. Each set bit position indicates which serialized indices 
+	// from [0, RegistrationOrder.Num()) are valid in a stripped builder. Since CommittedPaths are all non-stripped paths, 
+	// the bitcount left of a set bit indicates the index in CommittedPaths for a given path.
+	TBitArray<> CommittedIndices;
 };
 
 /**
@@ -739,6 +762,8 @@ public:
 	static inline const TCHAR* PayloadObjectName = TEXT("VersePathRegistryPayload");
 
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
+	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	COREUOBJECT_API virtual void BeginDestroy() override;
 	COREUOBJECT_API void SetBuilder(const FRegistryBuilder& InBuilder);
 
@@ -757,6 +782,60 @@ public:
 
 private:
 	FRegistryBuilder Builder;
+#if WITH_EDITORONLY_DATA
+	// Editor-only sub-object carrying the stripped Kind::Data delta. It is stripped from client/server cooks (it overrides
+	// NeedsLoadForClient/Server to return false) and kept inline for editor-allowing cooks (CookedEditor). This reference is
+	// not relied upon at load time (it does not reliably restore for cooked data); the delta is recovered by outer instead.
+	UPROPERTY()
+	TObjectPtr<UVersePathRegistryEditorOnlyData> EditorOnlyData;
+#endif
+};
+
+/*
+* Holds all stripped paths that are removed from the runtime UVersePathRegistryPayload.
+* Lets a cooked editor register and resolve the full (pre-strip) Verse paths for a verse plugin
+* while the runtime payload keeps only data needed for access checks. FVersePathStorage indices are from
+* the full pre-strip index space, so a stripped index resolves here via the owning payload's CommittedIndices clear-rank (see GetStrippedPath).
+*
+* This is editor-only data, not an editor-optional (.o) object. It overrides NeedsLoadForClient/NeedsLoadForServer to return
+* false, which marks it implicitly editor-only: a client/server cook strips it (on every harvest path, including preload
+* dependencies), while an editor-allowing cook (CookedEditor) keeps it inline in the package.
+* It is deliberately not UCLASS(Optional) since a runtime object (the payload, needed for client/server) may not reference an
+* optional object, so the editor-optional realm cannot carry a delta that the runtime payload points at (SavePackage's
+* PackageHarvester rejects a non-optional -> optional reference).
+*/
+UCLASS(Within = VersePathRegistryPayload, MinimalAPI, notplaceable, hidedropdown, noteditinlinenew)
+class UVersePathRegistryEditorOnlyData : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
+
+	// Marks this delta as not needed by client/server runtimes so cooks for those targets strip it regardless of how it is
+	// referenced. -editoroptional cooks (CookedEditor) still keeps it.
+	virtual bool NeedsLoadForClient() const override { return false; }
+	virtual bool NeedsLoadForServer() const override { return false; }
+
+#if WITH_EDITORONLY_DATA
+	/** Snapshots the Kind::Data descriptors from a full builder at save time, in registration (== clear-bit) order. */
+	void InitFromBuilder(const FRegistryBuilder& SourceBuilder);
+#endif
+
+	/** Appends the stripped-away path descriptors to TargetBuilder so they register alongside the survivors. */
+	void AppendDataDescsTo(FRegistryBuilder& TargetBuilder) const;
+
+	/** Resolves the ClearRank-th stripped Data path, or an invalid path if ClearRank is out of range. */
+	[[nodiscard]] COREUOBJECT_API UE::Core::FWeakVersePath GetStrippedPath(const int32 ClearRank) const;
+
+	/** Drops the StrippedDataDescs once registered. Keeps StrippedDataPaths (registry-backed) for resolution. */
+	void ResetAfterLoad();
+
+private:
+	// The stripped Data paths in clear-bit order, used to resolve a stripped index via its clear-rank.
+	TArray<UE::Core::FWeakVersePath> StrippedDataPaths;
+	// The same Data paths' full descriptors, used to register them alongside the survivors, then dropped after load.
+	TArray<FRegistryBuilder::FPathDesc> StrippedDataDescs;
 };
 
 /**
@@ -991,6 +1070,7 @@ inline void FRegistryBuilder::Empty()
 	ParentToChildren.Empty();
 	PathToSerializedIndex.Empty();
 	CommittedPaths.Empty();
+	CommittedIndices.Empty();
 	bRebuildHierarchy = false;
 }
 
@@ -1002,8 +1082,9 @@ inline void FRegistryBuilder::ResetAfterLoad()
 	ParentToChildren.Empty();
 	PathToSerializedIndex.Empty();
 	bRebuildHierarchy = false;
-	// Note: CommittedPaths is intentionally not cleared. A UVersePathRegistryPayload calls ResetAfterLoad() on load after
-	// registering its paths, but we want payload referencers to still be able to resolve paths via a CommittedPaths index.
+	// Note: CommittedPaths and CommittedIndices are intentionally not cleared. A UVersePathRegistryPayload calls
+	// ResetAfterLoad() after registering its paths, but payload referencers must still resolve a CommittedPaths index
+	// (including testing the index map for stripped Data indices).
 }
 
 inline const FName FRegistryBuilder::GetPackageName() const

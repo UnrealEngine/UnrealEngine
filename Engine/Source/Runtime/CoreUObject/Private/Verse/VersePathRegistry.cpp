@@ -16,9 +16,17 @@
 #include "Serialization/Archive.h"
 #include "Serialization/CustomVersion.h"
 #include "Templates/Casts.h"
+#include "UObject/LinkerLoad.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectHash.h"
+
+#if WITH_EDITOR
+#include "Interfaces/ITargetPlatform.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogVersePathRegistry);
+LLM_DEFINE_STATIC_TAG(VersePathRegistry);
 
 struct FVersePathRegistrySerializationVersion
 {
@@ -26,6 +34,7 @@ struct FVersePathRegistrySerializationVersion
 	{
 		Empty = 0,
 		Initial,
+		StrippableData, // Allows data to be stripped during serialization (e.g. editor vs client/server)
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -210,6 +219,7 @@ FVersePathRegistry& FVersePathRegistry::Get()
 
 FVersePathRegistry::FVersePathRegistry()
 {
+	LLM_SCOPE_BYTAG(VersePathRegistry);
 	// Reserve 0 as invalid
 	AllocateHandleNoLock();
 
@@ -1563,6 +1573,7 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(VersePathRegistry);
 	FRegistryEvents LocalEvents;
 	FRegistryEvents* Events = OutEvents ? OutEvents : &LocalEvents;
 
@@ -2497,12 +2508,49 @@ int32 FRegistryBuilder::GetSerializedPathIndex(const UE::Core::FWeakVersePath Pa
 	return PathToSerializedIndex.FindRef(Path, INDEX_NONE);
 }
 
-UE::Core::FWeakVersePath FRegistryBuilder::GetCommittedPath(const int32 Index) const
+UE::Core::FWeakVersePath FRegistryBuilder::GetCommittedPath(const int32 SerializedIndex) const
 {
-	return CommittedPaths.IsValidIndex(Index) ? CommittedPaths[Index] : UE::Core::InvalidVersePathHandle;
+	if (SerializedIndex < 0)
+	{
+		return UE::Core::InvalidVersePathHandle;
+	}
+
+	// No stripped data
+	if (CommittedIndices.Num() == 0)
+	{
+		// The serialized index provided maps directly in CommittedPaths
+		return CommittedPaths.IsValidIndex(SerializedIndex) ? CommittedPaths[SerializedIndex] : UE::Core::InvalidVersePathHandle;
+	}
+
+	// Stripped data
+	// The serialized index is from the pre-strip index space. A clear bit in CommittedIndices means the path was stripped
+	if (SerializedIndex >= CommittedIndices.Num() || !CommittedIndices[SerializedIndex])
+	{
+		return UE::Core::InvalidVersePathHandle;
+	}
+	
+	// A set bit's rank resolves to the committed path that wasn't stripped
+	const int32 SurvivorPos = CommittedIndices.CountSetBits(0, SerializedIndex);
+	return CommittedPaths.IsValidIndex(SurvivorPos) ? CommittedPaths[SurvivorPos] : UE::Core::InvalidVersePathHandle;
 }
 
-FArchive& FRegistryBuilder::Serialize(FArchive& Ar)
+int32 FRegistryBuilder::GetStrippedIndexRank(const int32 SerializedIndex) const
+{
+	// Only a stripped builder has an index map. A set bit, a non-stripped builder (empty CommittedIndices), or an
+	// out-of-range index is not a stripped slot, so it has no rank in the editor optional builder.
+	if (CommittedIndices.Num() == 0
+		|| SerializedIndex < 0
+		|| SerializedIndex >= CommittedIndices.Num()
+		|| CommittedIndices[SerializedIndex])
+	{
+		return INDEX_NONE;
+	}
+
+	// The clear-rank (count of clear bits before SerializedIndex) is the path's position in the editor optional's Data array.
+	return SerializedIndex - CommittedIndices.CountSetBits(0, SerializedIndex);
+}
+
+FArchive& FRegistryBuilder::Serialize(FArchive& Ar, ESerializeStripMode StripMode)
 {
 	Ar.UsingCustomVersion(FVersePathRegistrySerializationVersion::GUID);
 
@@ -2513,51 +2561,296 @@ FArchive& FRegistryBuilder::Serialize(FArchive& Ar)
 
 	if (Ar.IsSaving())
 	{
+		const TArray<const FPathDesc*> OrderedDescs = GetPathDescsInRegistrationOrder();
+
+		// CommittedIndices is both the format discriminator and the index map. Empty means no stripping has occurred
+		// and any FVersePathStorage index is a path's position in registration order in CommittedPaths. Non-empty means stripping has occurred.
+		// A set bit in CommittedIndices records whether the path at index I survived stripping, and only survivors are written to CommittedPaths.
+		// We never renumber FVersePathStorage indices, so a published index stays valid and can be checked against CommittedIndices for path existence.
+		TBitArray<> PresentIndices;
+		TArray<const FPathDesc*> PathDescsToWrite;
+		if (StripMode == ESerializeStripMode::StripData)
+		{
+			PresentIndices.Init(false, OrderedDescs.Num());
+			PathDescsToWrite.Reserve(OrderedDescs.Num());
+			for (int32 Index = 0; Index < OrderedDescs.Num(); ++Index)
+			{
+				if (OrderedDescs[Index]->Kind != EPathKind::Data)
+				{
+					PresentIndices[Index] = true;
+					PathDescsToWrite.Add(OrderedDescs[Index]);
+				}
+			}
+		}
+		else
+		{
+			// No stripping so leave PresentIndices empty so the loader indexes CommittedPaths directly by the published index.
+			PathDescsToWrite = OrderedDescs;
+		}
+
 		UE::Core::FVersePathBlob::FBuilder PathBlobBuilder;
-		SerializedPathDescs = BuildSerializedPathDescs(GetPathDescsInRegistrationOrder(), PathBlobBuilder);
+		SerializedPathDescs = BuildSerializedPathDescs(PathDescsToWrite, PathBlobBuilder);
 		PathBlob = PathBlobBuilder.Build();
+
+		Ar << PresentIndices;
+		Ar << PathBlob;
+		Ar << SerializedPathDescs;
+
+		return Ar;
+	}
+
+	// A non-saving, non-loading archive (e.g. a reference collector such as FArchiveHasReferences) also reaches this point. 
+	// The builder holds no object references, and its committed path tables must survive such a pass so a loaded payload's VM 
+	// objects keep resolving their recorded indices. Only a genuine load reconstructs below.
+	if (!Ar.IsLoading())
+	{
+		return Ar;
+	}
+
+	// Loading
+	// Archives older than StrippableData predate the index map and have no stripping (i.e. empty CommittedIndices)
+	CommittedIndices.Empty();
+	if (Ar.CustomVer(FVersePathRegistrySerializationVersion::GUID) >= FVersePathRegistrySerializationVersion::StrippableData)
+	{
+		Ar << CommittedIndices;
 	}
 
 	Ar << PathBlob;
 	Ar << SerializedPathDescs;
 
-	if (Ar.IsLoading())
-	{
-		// The blob is the on-disk dependency table whose indices are only used to rebuild descriptor cross-references.
-		const TArray<UE::Core::FStrongVersePath> BlobPaths = PathBlob.Commit();
+	// The blob is the on-disk dependency table whose indices are only used to rebuild descriptor cross-references.
+	const TArray<UE::Core::FStrongVersePath> BlobPaths = PathBlob.Commit();
 
-		PathDescs.Empty(SerializedPathDescs.Num());
-		// Rebuild RegistrationOrder from the serialized order (which is itself registration order) so a loaded builder can be
-		// re-serialized (editor re-save / incremental cook) without losing paths. CommittedPaths is the registration-ordered 
-		// path table that FVersePathStorage indices address.
-		RegistrationOrder.Empty(SerializedPathDescs.Num());
-		CommittedPaths.Reset(SerializedPathDescs.Num());
-		for (const FSerializedPathDesc& SerializedPathDesc : SerializedPathDescs)
-		{
-			FPathDesc PathDesc = SerializedPathDesc.ToPathDesc(BlobPaths);
-			RegistrationOrder.Add(PathDesc.Path);
-			CommittedPaths.Add(PathDesc.Path);
-			PathDescs.Add(MoveTemp(PathDesc));
-		}
-		bRebuildHierarchy = true;
+	// Rebuild RegistrationOrder from the serialized order (which is itself registration order) so a loaded builder can be
+	// re-serialized (editor re-save / incremental cook) without losing paths. CommittedPaths is the registration-ordered 
+	// path table that FVersePathStorage indices address.
+	// A stripped builder has dropped its Data descriptors, so it is intentionally lossy and is never re-serialized at runtime. 
+	// CommittedPaths is the registration-ordered path table that FVersePathStorage indices address (contains survivors only when stripping enabled).
+	PathDescs.Empty(SerializedPathDescs.Num());
+	RegistrationOrder.Empty(SerializedPathDescs.Num());
+	CommittedPaths.Reset(SerializedPathDescs.Num());
+	for (const FSerializedPathDesc& SerializedPathDesc : SerializedPathDescs)
+	{
+		FPathDesc PathDesc = SerializedPathDesc.ToPathDesc(BlobPaths);
+		RegistrationOrder.Add(PathDesc.Path);
+		CommittedPaths.Add(PathDesc.Path);
+		PathDescs.Add(MoveTemp(PathDesc));
 	}
 
+	// A non-empty index map is the stripped format. Each set bit must correspond to exactly one written survivor path.
+	checkf(CommittedIndices.Num() == 0 || CommittedIndices.CountSetBits() == CommittedPaths.Num(),
+		TEXT("VersePathRegistry: %d present bits but %d committed survivor paths"),
+		CommittedIndices.CountSetBits(), CommittedPaths.Num());
+
+	bRebuildHierarchy = true;
 	return Ar;
 }
 
+#if WITH_EDITORONLY_DATA
+void UVersePathRegistryEditorOnlyData::InitFromBuilder(const FRegistryBuilder& SourceBuilder)
+{
+	StrippedDataDescs.Reset();
+	StrippedDataPaths.Reset();
+	for (const FRegistryBuilder::FPathDesc* Desc : SourceBuilder.GetPathDescsInRegistrationOrder())
+	{
+		if (Desc->Kind == EPathKind::Data)
+		{
+			StrippedDataPaths.Add(Desc->Path.ToWeak());
+			StrippedDataDescs.Add(*Desc);
+		}
+	}
+}
+#endif
+
+void UVersePathRegistryEditorOnlyData::AppendDataDescsTo(FRegistryBuilder& TargetBuilder) const
+{
+	// RegisterPath adds to PathDescs/RegistrationOrder (and flags BuildHierarchy) but never touches CommittedPaths, so the
+	// resolution table stays stripped. Data paths are leaves, so appending them after the survivors keeps parents resolvable.
+	for (const FRegistryBuilder::FPathDesc& Desc : StrippedDataDescs)
+	{
+		TargetBuilder.RegisterPath(Desc);
+	}
+}
+
+UE::Core::FWeakVersePath UVersePathRegistryEditorOnlyData::GetStrippedPath(const int32 ClearRank) const
+{
+	return StrippedDataPaths.IsValidIndex(ClearRank) ? StrippedDataPaths[ClearRank] : UE::Core::InvalidVersePathHandle;
+}
+
+void UVersePathRegistryEditorOnlyData::ResetAfterLoad()
+{
+	// The descriptors are registered now so get rid of the data. 
+	// The registry keeps the weak paths alive so StrippedDataPaths stay valid for resolution.
+	StrippedDataDescs.Empty();
+}
+
+void UVersePathRegistryEditorOnlyData::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	UE::Core::FVersePathBlob PathBlob;
+	TArray<FSerializedPathDesc> SerializedDataDescs;
+
+	if (Ar.IsSaving())
+	{
+		UE::Core::FVersePathBlob::FBuilder PathBlobBuilder;
+		SerializedDataDescs.Reserve(StrippedDataDescs.Num());
+		for (const FRegistryBuilder::FPathDesc& Desc : StrippedDataDescs)
+		{
+			SerializedDataDescs.Emplace(Desc, PathBlobBuilder);
+		}
+		PathBlob = PathBlobBuilder.Build();
+
+		Ar << PathBlob;
+		Ar << SerializedDataDescs;
+		return;
+	}
+	if (!Ar.IsLoading())
+	{
+		return;
+	}
+
+	Ar << PathBlob;
+	Ar << SerializedDataDescs;
+	const TArray<UE::Core::FStrongVersePath> BlobPaths = PathBlob.Commit();
+
+	StrippedDataDescs.Reset(SerializedDataDescs.Num());
+	StrippedDataPaths.Reset(SerializedDataDescs.Num());
+	for (const FSerializedPathDesc& Serialized : SerializedDataDescs)
+	{
+		FRegistryBuilder::FPathDesc Desc = Serialized.ToPathDesc(BlobPaths);
+		StrippedDataPaths.Add(Desc.Path.ToWeak()); // grab the weak handle before the move
+		StrippedDataDescs.Add(MoveTemp(Desc));
+	}
+}
+
+#if WITH_EDITORONLY_DATA
+static bool ShouldWriteEditorOnlyData(const FObjectPreSaveContext& ObjectSaveContext)
+{
+#if WITH_EDITOR
+	// Create the editor-only delta for any non-server cook. The runtime payload is stripped for every cook target, and a
+	// cooked editor recovers the stripped Data from this delta. Server runtimes never need it. The delta is editor-only
+	// data: a client/server cook filters the reference and strips it, while an editor-allowing cook keeps it inline.
+	const ITargetPlatform* CookTarget = ObjectSaveContext.GetTargetPlatform();
+	return CookTarget && !CookTarget->IsServerOnly();
+#else
+	return false;
+#endif
+}
+#endif
+
 void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 {
-	Ar << Builder;
+	// Serialize the editor-only EditorOnlyData reference the cooked editor loads. This must be an unconditional Super call,
+	// instead of a WITH_EDITORONLY_DATA special case. The cooker always runs with editor-only data compiled in, so only
+	// Super::Serialize's editor-only property filtering keeps the stream aligned between the cooker (writes the delta for
+	// editor-allowing targets, filters it for client/server) and the runtime that reads it.
+	//
+	// Adding this call changes the payload's serialized layout. This is safe here because the payload
+	// is only ever persisted during a cook -- it is created with a transient outer at compile time and is re-outered into the
+	// Verse UPackage and made saveable solely when IsRunningCookCommandlet()/IsRunningCookOnTheFly() (SolarisIde.cpp). There
+	// are no versioned/uncooked payloads on disk, and cooked packages are unversioned (CustomVer returns the current binary's
+	// LatestVersion), so a custom-version gate cannot distinguish old cooked data from new. The standard mitigation for any
+	// cooked-serialization change therefore applies: re-cook.
+	Super::Serialize(Ar);
+
+	if (Ar.IsSaving())
+	{
+		// Any cook strips Kind::Data from the runtime payload so its resident FWeakVersePaths and path strings are dropped and
+		// a cooked editor recovers them from the editor-only delta. In-editor saves, duplication, and transactions are not
+		// cooking, so they keep the full registry inline (there is no delta to recover from). Published indices are unchanged
+		// either way. The payload is never itself an optional object, so !IsSavingOptionalObject() is defensive.
+		const ESerializeStripMode StripMode = (Ar.IsCooking() && !Ar.IsSavingOptionalObject())
+			? ESerializeStripMode::StripData
+			: ESerializeStripMode::None;
+		Builder.Serialize(Ar, StripMode);
+	}
+	else
+	{
+		Ar << Builder;
+	}
 
 	if (Ar.IsLoading())
 	{
-		// Registration happens during serialize as Verse code can execute during PostLoad and we need the registry to be populated by the time
-		// Verse code from this package can be executed since it may rely on the registry for access checks
+#if WITH_EDITORONLY_DATA
+		// The editor-only forward pointer does not reliably restore on load for cooked data -- Super::Serialize can leave
+		// EditorOnlyData null even though the delta sub-object itself loaded. Recover it by its outer instead of trusting the
+		// forward pointer (UVerseDigest likewise links its editor-only sub-object via GetOuter rather than the owner pointer).
+		if (!EditorOnlyData)
+		{
+			ForEachObjectWithOuter(this, [this](UObject* Inner)
+			{
+				if (UVersePathRegistryEditorOnlyData* Delta = Cast<UVersePathRegistryEditorOnlyData>(Inner))
+				{
+					EditorOnlyData = Delta;
+				}
+			}, EGetObjectsFlags::None);
+		}
+		if (EditorOnlyData)
+		{
+			// GetPreloadDependencies declares the delta as a serialize-before-serialize dependency, so every loader has fully
+			// deserialized its descriptors by now. The explicit Preload is a belt for the FLinkerLoad path only; it is a no-op
+			// under AsyncLoading2 (GetLinker() is null there), which relies on that preload dependency for the ordering instead.
+			if (FLinkerLoad* Linker = GetLinker())
+			{
+				Linker->Preload(EditorOnlyData);
+			}
+			EditorOnlyData->AppendDataDescsTo(Builder);
+		}
+#endif
+		// Registration happens during serialize as Verse code can execute during PostLoad and we need the registry to be
+		// populated by the time Verse code from this package can be executed since it may rely on the registry for access checks.
+		// A single registration covers survivors (and the appended Data in a cooked editor) so parents resolve before children.
 		FVersePathRegistry::Get().RegisterPackagePaths(Builder);
 
-		// Drop the path data now that it is registered, but keep the package name so BeginDestroy can unregister on unmount. 
+		// Drop the path data now that it is registered, but keep the package name so BeginDestroy can unregister on unmount.
 		Builder.ResetAfterLoad();
+#if WITH_EDITORONLY_DATA
+		if (EditorOnlyData)
+		{
+			EditorOnlyData->ResetAfterLoad();
+		}
+#endif
 	}
+}
+
+void UVersePathRegistryPayload::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+#if WITH_EDITORONLY_DATA
+	// Plain editor saves keep the full builder inline, so no delta is needed; only non-server cooks carry the delta.
+	if (ObjectSaveContext.IsCooking() && ShouldWriteEditorOnlyData(ObjectSaveContext))
+	{
+		if (!EditorOnlyData)
+		{
+			// Create the delta as an editor-only sub-object of this payload. It is not RF_Standalone as it must be kept only
+			// by the editor-only EditorOnlyData reference so that a client/server cook (which filters that reference) strips
+			// it, while an editor-allowing cook keeps it inline. A stable name lets it round-trip as a package sub-object.
+			const EObjectFlags DeltaFlags = GetMaskedFlags(RF_PropagateToSubObjects) & ~RF_Standalone;
+			EditorOnlyData = NewObject<UVersePathRegistryEditorOnlyData>(this, TEXT("EditorOnlyData"), DeltaFlags);
+		}
+		// Always re-snapshot the stripped data from the current builder. SetBuilder can change the paths after the delta
+		// was first created (e.g. a prefab/link pass or a recompile before a later cook); a stale snapshot would describe a
+		// different path set than the builder being serialized here, so the stripped-index clear-ranks would resolve wrongly.
+		EditorOnlyData->InitFromBuilder(Builder);
+	}
+#endif
+}
+
+void UVersePathRegistryPayload::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+{
+	Super::GetPreloadDependencies(OutDeps);
+#if WITH_EDITORONLY_DATA
+	// Declare the editor-only delta as a serialize-before-serialize preload dependency. This guarantees every loader fully 
+	// deserializes the delta's descriptors before this payload runs its single RegisterPackagePaths. 
+	ForEachObjectWithOuter(this, [&OutDeps](UObject* Inner)
+	{
+		if (Inner->IsA<UVersePathRegistryEditorOnlyData>())
+		{
+			OutDeps.Add(Inner);
+		}
+	}, EGetObjectsFlags::None);
+#endif
 }
 
 void UVersePathRegistryPayload::BeginDestroy()
@@ -2589,6 +2882,18 @@ int32 UVersePathRegistryPayload::GetPathIndex(const UE::Core::FWeakVersePath Pat
 
 UE::Core::FWeakVersePath UVersePathRegistryPayload::GetCommittedPath(const int32 Index) const
 {
+#if WITH_EDITORONLY_DATA
+	if (EditorOnlyData)
+	{
+		// In a cooked editor, a stripped index resolves from the editor-optional instead of to an invalid path.
+		const int32 ClearRank = Builder.GetStrippedIndexRank(Index);
+		if (ClearRank != INDEX_NONE)
+		{
+			return EditorOnlyData->GetStrippedPath(ClearRank);
+		}
+	}
+#endif
+	// Survivor/dense index, or invalid (stripped on client / out of range).
 	return Builder.GetCommittedPath(Index);
 }
 
