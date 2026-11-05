@@ -680,6 +680,11 @@ FName USkeletalMeshBackedDynamicMeshComponent::RenameMorphTargetDirect(FDynamicM
 	{
 		return InNewName;
 	}
+	// Morph targets must have a name; refuse the rename and keep the old one.
+	if (InNewName.IsNone())
+	{
+		return InOldName;
+	}
 	if (!GetMorphTargetChangeTracker().GetCurrentMorphTargetNames().Contains(InOldName))
 	{
 		return NAME_None;
@@ -687,7 +692,19 @@ FName USkeletalMeshBackedDynamicMeshComponent::RenameMorphTargetDirect(FDynamicM
 
 	const FName ActualNewName = GetAvailableMorphTargetName(InNewName, InOldName);
 
+	// InOldName is excluded from the taken list, so renaming onto another existing morph (e.g. "Foo_0" -> "Foo")
+	// can resolve back to InOldName. Treat that as a no-op; otherwise the attach below would be immediately undone
+	// by RemoveMorphTargetAttribute(InOldName), deleting the morph's data while the tracker still lists it.
+	if (ActualNewName == InOldName)
+	{
+		return InOldName;
+	}
+
 	FDynamicMeshMorphTargetAttribute* OldMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(InOldName);
+	if (!ensure(OldMorphTargetAttribute))
+	{
+		return NAME_None;
+	}
 
 	FDynamicMeshMorphTargetAttribute* NewMorphTargetAttribute = new FDynamicMeshMorphTargetAttribute(&Mesh);
 	NewMorphTargetAttribute->SetName(ActualNewName);
@@ -706,7 +723,11 @@ FName USkeletalMeshBackedDynamicMeshComponent::RenameMorphTarget(FName InOldName
 	FChangeScope ChangeScope(this);
 	FName Result = NAME_None;
 	EditMesh([&](FDynamicMesh3& Mesh) { Result = RenameMorphTargetDirect(Mesh, InOldName, InNewName); });
-	MarkDirtyDirect();
+	// No-op or failed renames leave the mesh untouched; don't bump ChangeCount, which would trigger a full preview rebuild.
+	if (!Result.IsNone() && Result != InOldName)
+	{
+		MarkDirtyDirect();
+	}
 	return Result;
 }
 
@@ -768,10 +789,14 @@ TArray<FName> USkeletalMeshBackedDynamicMeshComponent::DuplicateMorphTargetsDire
 	NewMorphs.Reserve(MorphsToDuplicate.Num());
 	for (const FName& Name : MorphsToDuplicate)
 	{
+		FDynamicMeshMorphTargetAttribute* SourceMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(Name);
+		if (!ensure(SourceMorphTargetAttribute))
+		{
+			continue;
+		}
+
 		const FName DuplicateName = GetAvailableMorphTargetName(Name);
 		NewMorphs.Add(DuplicateName);
-
-		FDynamicMeshMorphTargetAttribute* SourceMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(Name);
 
 		FDynamicMeshMorphTargetAttribute* DuplicatedMorphTargetAttribute = new FDynamicMeshMorphTargetAttribute(&Mesh);
 		DuplicatedMorphTargetAttribute->Copy(*SourceMorphTargetAttribute);
@@ -856,6 +881,10 @@ void USkeletalMeshBackedDynamicMeshComponent::FlipMorphTargetsDirect(FDynamicMes
 	for (const FName& Name : MorphsToEdit)
 	{
 		FDynamicMeshMorphTargetAttribute* SourceMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(Name);
+		if (!ensure(SourceMorphTargetAttribute))
+		{
+			continue;
+		}
 
 		ParallelFor(Mesh.MaxVertexID(), [&](int32 VertID)
 		{
