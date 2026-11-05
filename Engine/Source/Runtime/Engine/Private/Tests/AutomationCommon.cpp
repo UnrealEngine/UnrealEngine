@@ -412,6 +412,22 @@ void FScopedTestEnvironment::Restore()
 namespace AutomationCommon
 {
 #if WITH_AUTOMATION_TESTS
+	/**
+	 * The feature-level part of a screenshot's key (its approved-image folder). The web platform's mobile tiers both run the
+	 * ES3_1 feature level: the deferred one gets "ES3_1_Deferred", so its shots are never compared with the forward tier's
+	 * images. Every other platform and tier keeps the feature level name.
+	 */
+	static void GetScreenshotFeatureLevelName(FString& OutFeatureLevelName)
+	{
+		GetFeatureLevelName(GMaxRHIFeatureLevel, OutFeatureLevelName);
+#if PLATFORM_WASM
+		if (GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 && IsMobileDeferredShadingEnabled(GMaxRHIShaderPlatform))
+		{
+			OutFeatureLevelName += TEXT("_Deferred");
+		}
+#endif
+	}
+
 	FString GetRenderDetailsString()
 	{
 		FString HardwareDetailsString;
@@ -441,7 +457,7 @@ namespace AutomationCommon
 		}
 
 		FString FeatureLevelString;
-		GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelString);
+		GetScreenshotFeatureLevelName(FeatureLevelString);
 		{
 			HardwareDetailsString = ( HardwareDetailsString + TEXT("_") ) + FeatureLevelString;
 		}
@@ -487,7 +503,7 @@ namespace AutomationCommon
 		Data.Height = Height;
 		Data.Platform = FPlatformProperties::IniPlatformName();
 		Data.Rhi = FHardwareInfo::GetHardwareInfo(NAME_RHI);
-		GetFeatureLevelName(GMaxRHIFeatureLevel, Data.FeatureLevel);
+		GetScreenshotFeatureLevelName(Data.FeatureLevel);
 		Data.bIsStereo = GEngine->StereoRenderingDevice.IsValid() ? GEngine->StereoRenderingDevice->IsStereoEnabled() : false;
 		Data.bIsSubstrate = Substrate::IsSubstrateEnabled();
 		Data.Vendor = RHIVendorIdToString();
