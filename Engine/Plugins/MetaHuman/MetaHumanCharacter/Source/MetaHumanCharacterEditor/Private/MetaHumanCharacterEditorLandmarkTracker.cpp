@@ -42,8 +42,6 @@ void UMetaHumanCharacterEditorLandmarkTracker::LoadTrackers()
 
 FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(const TArray<FColor>& InImageData, int32 InWidth, int32 InHeight)
 {
-	InitializeContourData(InWidth, InHeight);
-
 	FFrameTrackingContourData TrackingDataResult;
 
 	if (!FaceContourTracker || !FaceContourTracker->CanProcess())
@@ -129,6 +127,12 @@ FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(c
 
 	TrackPipeline->Run(PipelineRunParameters);
 
+	// Only reset the contour data once tracking has succeeded, so a failed track leaves the existing curves untouched
+	if (TrackingDataResult.ContainsData())
+	{
+		InitializeContourData(InWidth, InHeight);
+	}
+
 	return TrackingDataResult;
 }
 
@@ -148,7 +152,13 @@ void UMetaHumanCharacterEditorLandmarkTracker::InitializeContourData(int32 InWid
 {
 	/*RF_Transactional so that ContourData->Modify() calls(used by the shared STrackerImageViewer / FMetaHumanPointDragOperation to scope drag - based undo)
 	actually record the object state into the transaction buffer. Without this flag, those Modify() calls are silently dropped.*/
-	ContourData = NewObject<UMetaHumanContourData>(this, NAME_None, RF_Transactional);
+	// Reuse the existing contour data rather than replacing it. Controllers hold a non-owning pointer to it and a viewer can
+	// stay bound to an old controller until it is told to rebind, so a replaced object could be garbage collected under it.
+	// InitializeContoursFromConfig below resets all of its state.
+	if (!ContourData)
+	{
+		ContourData = NewObject<UMetaHumanContourData>(this, NAME_None, RF_Transactional);
+	}
 	CurveDataController = MakeShared<FMetaHumanCurveDataController>(ContourData);
 	const FVector2D ImageSize = FVector2D(InWidth, InHeight);
 	TrackingImageSize = ImageSize;

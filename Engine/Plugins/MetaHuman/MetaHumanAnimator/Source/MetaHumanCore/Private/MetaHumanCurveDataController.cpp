@@ -103,8 +103,11 @@ void FMetaHumanCurveDataController::ResolveCurveSelectionFromSelectedPoints(cons
 
 	for (const int32 Id : InSelectedPoints)
 	{
-		const FControlVertex* Vert = ContourData->GetControlVertexFromPointId(Id);
-		AllCurveNamesFromSelection.Append(Vert->CurveNames);
+		// The selection can hold IDs that no longer exist, since adding or removing a point renumbers all IDs
+		if (const FControlVertex* Vert = ContourData->GetControlVertexFromPointId(Id))
+		{
+			AllCurveNamesFromSelection.Append(Vert->CurveNames);
+		}
 	}
 
 	for (const FString& Name : AllCurveNamesFromSelection)
@@ -239,8 +242,9 @@ void FMetaHumanCurveDataController::UpdateDensePointsAfterDragging(const TSet<in
 {
 	for (const int32 Id : InDraggedIds)
 	{
+		// The dragged selection can hold IDs that no longer exist, since adding or removing a point renumbers all IDs
 		const FControlVertex* Vertex = ContourData->GetControlVertexFromPointId(Id);
-		if (Vertex->bIsSinglePointCurve)
+		if (Vertex && Vertex->bIsSinglePointCurve)
 		{
 			const FString CurveName = Vertex->CurveNames.Last();
 			FTrackingContour* Contour = ContourData->FrameTrackingContourData.TrackingContours.Find(CurveName);
