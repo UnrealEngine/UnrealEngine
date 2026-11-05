@@ -56,6 +56,12 @@ MIME = {
     ".css": "text/css",
     ".png": "image/png",
     ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
     ".wgsl": "text/plain; charset=utf-8",
     ".txt": "text/plain; charset=utf-8",
 }
