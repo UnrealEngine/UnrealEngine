@@ -140,6 +140,7 @@ private:
 		Failed
 	};
 	void CheckForStateChanges();
+	void UpdateStateForRate(float InRate);
 
 
 	TSharedPtr<FImpl, ESPMode::ThreadSafe> CurrentPlayer;
