@@ -53,22 +53,22 @@ void URigVMEditorBlueprintLibrary::RequestAutoVMRecompilation(URigVMBlueprint* I
 	InBlueprint->RequestAutoVMRecompilation();
 }
 
-URigVMGraph* URigVMEditorBlueprintLibrary::GetModel(URigVMBlueprint* InBlueprint)
+URigVMGraph* URigVMEditorBlueprintLibrary::GetModel(UObject* InBlueprint)
 {
-	if(InBlueprint == nullptr)
+	if (const IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(InBlueprint))
 	{
-		return nullptr;
+		return EditorAsset->GetDefaultModel();
 	}
-	return InBlueprint->GetDefaultModel();
+	return nullptr;
 }
 
-URigVMController* URigVMEditorBlueprintLibrary::GetController(URigVMBlueprint* InBlueprint)
+URigVMController* URigVMEditorBlueprintLibrary::GetController(UObject* InBlueprint)
 {
-	if(InBlueprint == nullptr)
+	if (const IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(InBlueprint))
 	{
-		return nullptr;
+		return EditorAsset->GetController();
 	}
-	return InBlueprint->GetController();
+	return nullptr;
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssets()
