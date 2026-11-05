@@ -12,6 +12,8 @@ VERSENATIVE_API extern TAutoConsoleVariable<bool> CVarCheckAutoRTFMForTaskGroups
 
 VERSENATIVE_API extern TAutoConsoleVariable<int> CVarPredictsEnabled;
 
+VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsClientLoadRetryDelaySeconds;
+
 VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsClientCallTimeoutSeconds;
 VERSENATIVE_API extern TAutoConsoleVariable<int32> CVarPredictsClientCallMaxLoopIterations;
 

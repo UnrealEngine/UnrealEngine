@@ -739,6 +739,11 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 {
 	PREDICTS_LOG_SCOPE(Verbose, NodeID(), "%s", __FUNCTION__);
 
+	if (State == EState::Stale)
+	{
+		return;
+	}
+
 	for (;;)
 	{
 		if (CurrentPayload.Pos >= CurrentPayload.Data.Num())
@@ -809,19 +814,7 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 
 		VersePredictsNet::FValueRef DestRef;
 		RepContext.GetObjectField(ObjectCellID, FieldName, DestRef);
-		if (!DestRef.IsValid())
-		{
-			FPredictsCell* HeaderCell = RepContext.Cells->Find(HeaderCellIDFrom(ObjectCellID));
-			check(HeaderCell);
-
-			FPredictsCell* ClassCell = RepContext.Cells->Find(HeaderCell->ObjectHeader.ClassCellID);
-			check(ClassCell);
-			UClass* Class = ClassCell->Class.Ptr.Get();
-			check(Class);
-			DestRef.Prop = RepContext.GetFieldProperty(Class, FieldName);
-			check(DestRef.Prop);
-			DestRef.Data = nullptr;
-		}
+		check(DestRef.IsValid());
 
 		VersePredictsNet::FValueRef& TempRef = PendingClientUpdate.AllPredictsVars.FindOrAdd(ObjectCellID).FindOrAdd(FieldName);
 		if (!TempRef.IsValid())
@@ -846,8 +839,9 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 		// !AtEnd means, "found some object ref we can't load yet"; schedule retry
 		if (!bRetryScheduled)
 		{
+			const float RetryDelaySeconds = FMath::Max(0.0f, Verse::CVarPredictsClientLoadRetryDelaySeconds.GetValueOnAnyThread());
 			bRetryScheduled = true;
-			PredictsHooks::CallAfterNextTick(1, NodeID(), [WeakThis = MakeWeakObjectPtr(this)]
+			PredictsHooks::CallAfterNextTick(RetryDelaySeconds, NodeID(), [WeakThis = MakeWeakObjectPtr(this)]
 			{
 				if (AVersePredictsClientConnection* This = WeakThis.Get())
 				{
@@ -860,6 +854,7 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 	}
 
 	ApplyPendingClientUpdateTo(RepContext);
+	RepContext.ClientReleaseClassPins();
 	PendingClientUpdate = {};
 	CurrentPayload = {};
 }

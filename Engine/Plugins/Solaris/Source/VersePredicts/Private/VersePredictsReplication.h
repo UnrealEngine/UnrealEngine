@@ -130,6 +130,15 @@ public:
 		State = EState::Stale;
 	}
 
+	void DebugAssertNoStagedFields(bool bExpectPendingPayload) const
+	{
+		checkf(PendingClientUpdate.AllPredictsVars.IsEmpty(), TEXT("Client has staged predicts fields"));
+
+		const bool bPayloadPending = CurrentPayload.Pos < CurrentPayload.Data.Num();
+		checkf(bPayloadPending == bExpectPendingPayload,
+			TEXT("Unexpected pending payload state: expected %d, got %d"), bExpectPendingPayload, bPayloadPending);
+	}
+
 private:
 	enum class EState
 	{

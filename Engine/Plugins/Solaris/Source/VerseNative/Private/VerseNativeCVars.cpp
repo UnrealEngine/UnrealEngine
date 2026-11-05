@@ -14,6 +14,11 @@ TAutoConsoleVariable<int> CVarPredictsEnabled(
 	0,
 	TEXT("Enable <predicts> runtime functionality."));
 
+TAutoConsoleVariable<float> CVarPredictsClientLoadRetryDelaySeconds(
+	TEXT("Verse.Predicts.ClientLoadRetryDelaySeconds"),
+	1.0f,
+	TEXT("Seconds to wait before retrying a client replication payload with unavailable data. 0 retries on the next tick."));
+
 TAutoConsoleVariable<float> CVarPredictsClientCallTimeoutSeconds(
 	TEXT("Verse.Predicts.ClientCallTimeoutSeconds"),
 	0.010f,

@@ -5,6 +5,7 @@
 #include "Async/TransactionallySafeRecursiveMutex.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Containers/SparseArray.h"
+#include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Hash/CityHash.h"
@@ -14,9 +15,13 @@
 #include "Modules/ModuleManager.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/ObjectInstancingGraph.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/Script.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
 #if WITH_VERSE_BPVM
@@ -340,8 +345,11 @@ struct FNodeState
 				return;
 			}
 
+			const bool bScheduledOnGameThread = IsInGameThread();
+			const uint64 ScheduledFrame = bScheduledOnGameThread ? GFrameCounter : uint64{0};
+
 			Thunks.Timer = FTSTicker::GetCoreTicker().AddTicker(
-				FTickerDelegate::CreateLambda([NodeID = NodeID](float DeltaTime)
+				FTickerDelegate::CreateLambda([NodeID = NodeID, bScheduledOnGameThread, ScheduledFrame](float DeltaTime)
 				{
 					if (!GVersePredictsModule)
 					{
@@ -352,6 +360,12 @@ struct FNodeState
 					{
 						return false;
 					}
+					// The core ticker can execute newly added zero-delay delegates in the current frame.
+					if (bScheduledOnGameThread && GFrameCounter == ScheduledFrame)
+					{
+						return true;
+					}
+
 					Node->PendingNextTickThunks.LockRW([&](FPendingNextTickThunks& Thunks)
 					{
 						Thunks.Timer.Reset(); // nb: reset before RunPendingNextTickThunks in case
@@ -1691,6 +1705,58 @@ static bool IsInMountPoints(const UObject* Obj, const TSet<FName>& MountPoints)
 	return MountPoints.Contains(MountPoint);
 }
 
+static UClass* FindLoadedClass(const FSoftObjectPath& ClassObjectPath)
+{
+	constexpr EObjectFlags PendingLoadFlags{RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects | RF_WillBeLoaded};
+
+	UObject* ResolvedObject = FindObject<UObject>(nullptr, *ClassObjectPath.ToString());
+	if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(ResolvedObject))
+	{
+		if (!Redirector->HasAnyFlags(PendingLoadFlags) && !Redirector->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
+		{
+			ResolvedObject = Redirector->DestinationObject;
+		}
+	}
+
+	UClass* Class = Cast<UClass>(ResolvedObject);
+	if (Class && !Class->HasAnyFlags(PendingLoadFlags) && !Class->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
+	{
+		return Class;
+	}
+	return nullptr;
+}
+
+struct FClassLoadState
+{
+	TMap<FName, TSet<FSoftObjectPath>> PendingPackageClassPaths;
+	// The completed async request does not keep its classes alive.
+	TSet<TObjectPtr<UClass>> PinnedClasses;
+};
+
+static FLoadPackageAsyncDelegate MakeClassPackageLoadDelegate(const TSharedRef<FClassLoadState>& ClassLoadState, FName PackageName)
+{
+	return FLoadPackageAsyncDelegate::CreateLambda(
+		[ClassLoadState, PackageName](const FName&, UPackage*, EAsyncLoadingResult::Type Result)
+		{
+			check(IsInGameThread());
+
+			TSet<FSoftObjectPath> ClassPaths;
+			ClassLoadState->PendingPackageClassPaths.RemoveAndCopyValue(PackageName, ClassPaths);
+			if (Result != EAsyncLoadingResult::Succeeded)
+			{
+				return;
+			}
+
+			for (const FSoftObjectPath& ClassPath : ClassPaths)
+			{
+				if (UClass* Class = FindLoadedClass(ClassPath))
+				{
+					ClassLoadState->PinnedClasses.Add(Class);
+				}
+			}
+		});
+}
+
 static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UObject* Outer)
 {
 	check(Class);
@@ -1797,6 +1863,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	TMap<FVersePredictsID, bool> ObjectRelevancy;
 	TSet<TObjectPtr<UObject>> KeepAliveObjects;
+	TSharedRef<FClassLoadState> ClassLoadState{MakeShared<FClassLoadState>()};
 
 	TWeakObjectPtr<UObject> WorldContext;
 	TWeakObjectPtr<AVersePredictsClientConnection> Connection;
@@ -1953,27 +2020,14 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 
 		{
-			UObject* const Context = WorldContext.Get();
-			AVersePredictsClientConnection* const Conn = Connection.Get();
-			/**
-			 * Stopping PIE collects garbage after the client world began tearing down and its player controller, the
-			 * connection's owner, was destroyed: nothing of a dying world is worth keeping alive, and asking the handler
-			 * would read the net connection through that dead owner. Returning false lets AddReferencedObjects drop and
-			 * unlink the object; a check here would fail inside the GC. The world is judged first, so the owner of a dying
-			 * world's connection is never read.
-			 */
-#if WITH_ENGINE
-			const UWorld* const World = Context ? Context->GetWorld() : nullptr;
-			const bool bWorldOrConnectionGone = !World || World->bIsTearingDown || !Conn || !::IsValid(Conn->GetOwner());
-#else
-			const bool bWorldOrConnectionGone = !Context || !Conn;
-#endif
-			if (bWorldOrConnectionGone)
+			if (!IsConnectionContextValid())
 			{
 				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (world tearing down / connection gone)");
 				return false;
 			}
 
+			UObject* const Context = WorldContext.Get();
+			AVersePredictsClientConnection* const Conn = Connection.Get();
 			TArray<uint8> EmptyManagedID;
 			FVersePredictsManagedObjectClient Info{
 				Context, Conn->GetNetConnection(), Node.NodeID,
@@ -2002,7 +2056,6 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		FuncRegListeners.Remove(DeadID);
 
 		Node.RemoveCell(DeadID);
-		ObjectRelevancy.Remove(DeadID);
 	}
 
 	void UnlinkCell(FVersePredictsID DeadID)
@@ -2012,6 +2065,9 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		{
 		case EPredictsKind::Object:
 			UnlinkObject(DeadID, Node.FindObjectWithID(DeadID));
+			// Only the server's tombstone ends relevance; a queued payload can still carry the header of an
+			// object the client unlinked on its own.
+			ObjectRelevancy.Remove(DeadID);
 			break;
 		case EPredictsKind::ObjectHeader:
 			// ObjectHeader death is handled via the Object cell's death
@@ -2025,17 +2081,44 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 	}
 
+	UClass* TryLoadClass(const FString& ClassPath)
+	{
+		FSoftObjectPath ClassObjectPath{ClassPath};
+		ClassObjectPath.FixupCoreRedirects();
+
+		if (UClass* Class = FindLoadedClass(ClassObjectPath))
+		{
+			ClassLoadState->PinnedClasses.Add(Class);
+			return Class;
+		}
+
+		const FName PackageName{ClassObjectPath.GetLongPackageFName()};
+		if (TSet<FSoftObjectPath>* PendingClassPaths = ClassLoadState->PendingPackageClassPaths.Find(PackageName))
+		{
+			PendingClassPaths->Add(ClassObjectPath);
+			return nullptr;
+		}
+
+		ClassLoadState->PendingPackageClassPaths.Add(PackageName, TSet<FSoftObjectPath>{ClassObjectPath});
+		LoadPackageAsync(PackageName.ToString(), MakeClassPackageLoadDelegate(ClassLoadState, PackageName));
+
+		return nullptr;
+	}
+
 	UClass* ResolveClass(FVersePredictsID ClassCellID)
 	{
 		check(ClassCellID.Kind() == EPredictsKind::Class);
 		FPredictsCell* ClassCell = Node.Cells.Find(ClassCellID);
 		check(ClassCell);
+
 		if (UClass* Class = ClassCell->Class.Ptr.Get())
 		{
+			ClassLoadState->PinnedClasses.Add(Class);
 			return Class;
 		}
+
 		const FAnsiString& ClassPath = StringCellValue(Node.Cells, ClassCell->Class.PathStringID);
-		UClass* LoadedClass = LoadObject<UClass>(nullptr, StringCast<TCHAR>(*ClassPath).Get());
+		UClass* LoadedClass = TryLoadClass(StringCast<TCHAR>(*ClassPath).Get());
 		ClassCell->Class.Ptr = LoadedClass;
 		return LoadedClass;
 	}
@@ -2111,12 +2194,43 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		return Shell;
 	}
 
+	bool IsConnectionContextValid() const
+	{
+		UObject* const Context = WorldContext.Get();
+		AVersePredictsClientConnection* const Conn = Connection.Get();
+		/**
+		 * Stopping PIE collects garbage after the client world began tearing down and its player controller, the
+		 * connection's owner, was destroyed: nothing of a dying world is worth keeping alive, and asking the handler
+		 * would read the net connection through that dead owner. Returning false lets AddReferencedObjects drop and
+		 * unlink the object; a check here would fail inside the GC. The world is judged first, so the owner of a dying
+		 * world's connection is never read.
+		 */
+#if WITH_ENGINE
+		const UWorld* const World = Context ? Context->GetWorld() : nullptr;
+		return World && !World->bIsTearingDown && Conn && ::IsValid(Conn->GetOwner());
+#else
+		return Context && Conn;
+#endif
+	}
+
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
 		PREDICTS_LOG_SCOPE(Verbose, Node.NodeID, "AddReferencedObjects");
 
 		Collector.AllowEliminatingReferences(false);
 		ON_SCOPE_EXIT { Collector.AllowEliminatingReferences(true); };
+
+		if (IsConnectionContextValid())
+		{
+			for (TObjectPtr<UClass>& PinnedClass : ClassLoadState->PinnedClasses)
+			{
+				Collector.AddReferencedObject(PinnedClass);
+			}
+		}
+		else
+		{
+			ClassLoadState->PinnedClasses.Empty();
+		}
 
 		TArray<UObject*> DeadObjects;
 		for (auto It = KeepAliveObjects.CreateIterator(); It; ++It)
@@ -2162,6 +2276,14 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 					UnlinkObject(*ID, Obj);
 				}
 				++NumReleased;
+			}
+		}
+
+		for (auto It = ClassLoadState->PinnedClasses.CreateIterator(); It; ++It)
+		{
+			if (IsInMountPoints(It->Get(), DismountedMountPoints))
+			{
+				It.RemoveCurrent();
 			}
 		}
 
@@ -2334,6 +2456,14 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	void SetupReplicationContext(VersePredictsNet::FReplicationContext& RepContext)
 	{
+		RepContext.ClientTryLoadClass = [this](const FString& ClassPath)
+		{
+			return TryLoadClass(ClassPath);
+		};
+		RepContext.ClientReleaseClassPins = [this]
+		{
+			ClassLoadState->PinnedClasses.Empty();
+		};
 		RepContext.ClientTryLoadObject = [this, &RepContext](FVersePredictsID ObjectCellID)
 		{
 			return TryLoadObject(RepContext, ObjectCellID);
@@ -2826,6 +2956,53 @@ UObject* IVersePredictsModule::DebugFindObjectWithID(FVersePredictsID SelfID)
 #endif
 }
 
+UClass* IVersePredictsModule::DebugClientTryLoadClass(const FString& ClassPath, int32* OutPendingLoadCount)
+{
+#if WITH_ENGINE
+	unimplemented();
+	return nullptr;
+#else
+	FClientState* ClientState = GetOrCreateClient(FVersePredictsNode{TestEnv::NodeID});
+	UClass* Class = ClientState->TryLoadClass(ClassPath);
+	if (OutPendingLoadCount)
+	{
+		*OutPendingLoadCount = ClientState->ClassLoadState->PendingPackageClassPaths.Num();
+	}
+	return Class;
+#endif
+}
+
+void IVersePredictsModule::DebugClientCompleteClassPackageLoad(const FString& ClassPath)
+{
+#if WITH_ENGINE
+	unimplemented();
+#else
+	FClientState* ClientState = GetOrCreateClient(FVersePredictsNode{TestEnv::NodeID});
+	const FSoftObjectPath ClassObjectPath{ClassPath};
+	const FName PackageName{ClassObjectPath.GetLongPackageFName()};
+	ClientState->ClassLoadState->PendingPackageClassPaths.FindOrAdd(PackageName).Add(ClassObjectPath);
+	MakeClassPackageLoadDelegate(ClientState->ClassLoadState, PackageName).Execute(PackageName, nullptr, EAsyncLoadingResult::Succeeded);
+#endif
+}
+
+UClass* IVersePredictsModule::DebugClientTryLoadClassInWorld(const UWorld* ClientWorld, const FString& ClassPath)
+{
+#if WITH_ENGINE
+	for (auto& [NodeID, ClientState] : _Clients.Nodes)
+	{
+		const UObject* Context = ClientState ? ClientState->WorldContext.Get() : nullptr;
+		if (Context && Context->GetWorld() == ClientWorld && ClientState->IsConnectionContextValid())
+		{
+			return ClientState->TryLoadClass(ClassPath);
+		}
+	}
+	return nullptr;
+#else
+	unimplemented();
+	return nullptr;
+#endif
+}
+
 #if !WITH_ENGINE
 static void FlushPendingPredictsWrites()
 {
@@ -2835,13 +3012,44 @@ static void FlushPendingPredictsWrites()
 }
 #endif
 
-void IVersePredictsModule::DebugCallPendingNextTickFunctions()
+void IVersePredictsModule::DebugCallAfterNextTick(FVersePredictsNode NodeID, float Delay, TFunction<void()> Func)
+{
+	NodeState(NodeID).CallAfterNextTick(Delay, MoveTemp(Func));
+}
+
+bool IVersePredictsModule::DebugCallPendingNextTickFunctions()
+{
+#if WITH_ENGINE
+	unimplemented();
+	return false;
+#else
+	FlushPendingPredictsWrites();
+	return NodeState(FVersePredictsNode{TestEnv::NodeID}).RunPendingNextTickThunks();
+#endif
+}
+
+void IVersePredictsModule::DebugClientMarkConnectionStale()
 {
 #if WITH_ENGINE
 	unimplemented();
 #else
-	FlushPendingPredictsWrites();
-	NodeState(FVersePredictsNode{TestEnv::NodeID}).RunPendingNextTickThunks();
+	FClientState* ClientState = GetOrCreateClient(FVersePredictsNode{TestEnv::NodeID});
+	AVersePredictsClientConnection* Connection = ClientState->Connection.Get();
+	check(Connection);
+	Connection->MarkStale();
+#endif
+}
+
+void IVersePredictsModule::DebugClientAssertNoStagedFields(FVersePredictsNode ClientNode, bool bExpectPendingPayload)
+{
+#if WITH_ENGINE
+	unimplemented();
+#else
+	FClientState* ClientState = FindClient(ClientNode);
+	check(ClientState);
+	AVersePredictsClientConnection* Connection = ClientState->Connection.Get();
+	check(Connection);
+	Connection->DebugAssertNoStagedFields(bExpectPendingPayload);
 #endif
 }
 

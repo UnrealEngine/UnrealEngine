@@ -267,8 +267,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			PredictsSerialize(PathStringID, RepContext);
 
 			FString ClassPath = StringCast<TCHAR>(*StringCellValue(*RepContext.Cells, PathStringID)).Get();
-			// TODO: schedule an async load and use FindObject instead
-			UClass* LoadedClass = LoadObject<UClass>(nullptr, *ClassPath);
+			UClass* LoadedClass = RepContext.ClientTryLoadClass(ClassPath);
 			if (!LoadedClass)
 			{
 				PREDICTS_LOG(Log, RepContext.CallerNode, "%ls: not available, waiting (%ls)",
@@ -329,6 +328,15 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 				bNetRelevant && !*bNetRelevant)
 			{
 				PREDICTS_LOG(Verbose, RepContext.CallerNode, "%ls: irrelevant, skipping fields",
+					*DebugStr(CellID));
+				Ar.Seek(SkipFieldsOffset);
+				break;
+			}
+
+			// The server resends the header and fields once the object is relevant to this client again.
+			if (!RepContext.FindObjectWithID(CellID))
+			{
+				PREDICTS_LOG(Verbose, RepContext.CallerNode, "%ls: no client object, skipping fields",
 					*DebugStr(CellID));
 				Ar.Seek(SkipFieldsOffset);
 				break;

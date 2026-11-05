@@ -45,7 +45,16 @@ TestPredictsManagedObjects<public> := module:
     RelevancySourceCount<public><native>()<transacts>:int
 
     ClientPretendManagedObjectsHaventReplicatedYet<public><native>(Pretend:logic)<transacts>:void
+    ClientPretendManagedClassIsLoading<public><native>(Loading:logic)<transacts>:void
     ClientCallPredictsReplicationRetryFunc<public><native>()<transacts>:void
+    ClientAssertNoStagedFields<public><native>(PayloadPending:logic)<transacts>:void
+    ClientTestAsyncClassLoading<public><native>()<transacts>:void
+    ClientPinTestCreateClass<public><native>()<transacts>:void
+    ClientPinTestResolveClass<public><native>()<transacts>:void
+    ClientPinTestCompleteClassLoad<public><native>()<transacts>:void
+    ClientPinTestIsClassAlive<public><native>()<transacts>:logic
+    ClientPinTestMountContent<public><native>()<transacts>:void
+    ClientPinTestDismountContent<public><native>()<transacts>:void
 
 TestPredictsNativeEvent<public> := module:
     some_class<public><native> := class:

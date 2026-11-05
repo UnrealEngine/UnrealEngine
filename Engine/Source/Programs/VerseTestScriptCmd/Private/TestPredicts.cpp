@@ -13,9 +13,18 @@
 #include "VerseTestScriptCmd.TestPredictsPredictedBool.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsPredictedBool.predicted_bool_test_class.gen.ipp"
 
+#include "AutoRTFM.h"
 #include "IVersePredictsModule.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/ObjectRedirector.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 #include "VerseEvent.h"
 #include "VersePredicts.h"
+#include "VersePredictsTesting.h"
 #include "VerseVM/VVMRuntimeError.h"
 
 namespace verse {
@@ -128,6 +137,173 @@ static some_managed_class* SomeManagedObject;
 static TArray<func_listener_test_class*> FuncListenerTestObjects_Server;
 static TMap<FVersePredictsNode, TMap<int32, func_listener_test_class*>> FuncListenerTestObjects_Client;
 void ClientCallPredictsReplicationRetryFunc() { VersePredicts().DebugCallPendingNextTickFunctions(); }
+
+void ClientAssertNoStagedFields(bool bExpectPendingPayload)
+{
+    VersePredicts().DebugClientAssertNoStagedFields(FVersePredictsNode{Verse::Predicts::Testing::NodeID}, bExpectPendingPayload);
+}
+
+void ClientTestAsyncClassLoading()
+{
+    // The async loader defers requests in active transactions.
+    AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([]
+    {
+        IVersePredictsModule& Predicts = VersePredicts();
+        UClass* Class = some_managed_class::StaticClass();
+        const FString ClassPath{Class->GetPathName()};
+        int32 PendingLoadCount = 0;
+        checkf(!Predicts.DebugCallPendingNextTickFunctions(), TEXT("Unexpected initial payload retry"));
+        checkf(Predicts.DebugClientTryLoadClass(ClassPath, &PendingLoadCount) == Class && PendingLoadCount == 0,
+            TEXT("Initial class lookup failed; pending packages: %d"), PendingLoadCount);
+
+        {
+            Class->SetInternalFlags(EInternalObjectFlags_AsyncLoading);
+            ON_SCOPE_EXIT
+            {
+                Class->ClearInternalFlags(EInternalObjectFlags_AsyncLoading);
+            };
+
+            for (int32 AttemptIndex = 0; AttemptIndex < 8; ++AttemptIndex)
+            {
+                checkf(!Predicts.DebugClientTryLoadClass(ClassPath, &PendingLoadCount) && PendingLoadCount == 1,
+                    TEXT("Async class lookup attempt %d failed; pending packages: %d"), AttemptIndex, PendingLoadCount);
+            }
+        }
+
+        checkf(Predicts.DebugClientTryLoadClass(ClassPath) == Class, TEXT("Loaded class lookup failed"));
+        FlushAsyncLoading();
+        checkf(Predicts.DebugClientTryLoadClass(ClassPath, &PendingLoadCount) == Class && PendingLoadCount == 0,
+            TEXT("Class load completion failed; pending packages: %d"), PendingLoadCount);
+        checkf(!Predicts.DebugCallPendingNextTickFunctions(), TEXT("Class load completion scheduled a payload retry"));
+
+        Predicts.DebugClientCompleteClassPackageLoad(ClassPath);
+        checkf(!Predicts.DebugCallPendingNextTickFunctions(), TEXT("Successful class load scheduled a payload retry"));
+
+        UPackage* ReadinessPackage = CreatePackage(TEXT("/PredictsAsyncLoadTests/Readiness"));
+        TStrongObjectPtr<UClass> ReadinessClass{NewObject<UClass>(ReadinessPackage,
+            MakeUniqueObjectName(ReadinessPackage, UClass::StaticClass(), TEXT("ReadinessClass")))};
+        TStrongObjectPtr<UObjectRedirector> ClassRedirector{NewObject<UObjectRedirector>(ReadinessPackage,
+            MakeUniqueObjectName(ReadinessPackage, UObjectRedirector::StaticClass(), TEXT("ClassRedirector")))};
+        ClassRedirector->DestinationObject = ReadinessClass.Get();
+
+        const EObjectFlags PendingLoadFlags[]{RF_NeedLoad, RF_NeedPostLoad, RF_NeedPostLoadSubobjects, RF_WillBeLoaded};
+        UObject* const LoadTargets[]{ReadinessClass.Get(), ClassRedirector.Get()};
+        for (UObject* LoadTarget : LoadTargets)
+        {
+            const FString LoadTargetPath{LoadTarget->GetPathName()};
+            for (EObjectFlags PendingLoadFlag : PendingLoadFlags)
+            {
+                LoadTarget->SetFlags(PendingLoadFlag);
+                ON_SCOPE_EXIT
+                {
+                    LoadTarget->ClearFlags(PendingLoadFlag);
+                };
+                checkf(!Predicts.DebugClientTryLoadClass(LoadTargetPath, &PendingLoadCount) && PendingLoadCount == 1,
+                    TEXT("Class lookup accepted pending load flags: %s (flags: 0x%x; pending packages: %d)"),
+                    *LoadTargetPath, static_cast<uint32>(PendingLoadFlag), PendingLoadCount);
+            }
+            checkf(Predicts.DebugClientTryLoadClass(LoadTargetPath) == ReadinessClass.Get(),
+                TEXT("Class lookup failed after clearing pending load flags: %s"), *LoadTargetPath);
+        }
+        FlushAsyncLoading();
+        checkf(Predicts.DebugClientTryLoadClass(ClassPath, &PendingLoadCount) == Class && PendingLoadCount == 0,
+            TEXT("Class readiness load requests did not complete; pending packages: %d"), PendingLoadCount);
+
+        const FString MissingClassPath{TEXT("/PredictsAsyncLoadTests/MissingClass.MissingClass")};
+        for (int32 AttemptIndex = 0; AttemptIndex < 8; ++AttemptIndex)
+        {
+            checkf(!Predicts.DebugClientTryLoadClass(MissingClassPath, &PendingLoadCount) && PendingLoadCount == 1,
+                TEXT("Missing class lookup attempt %d failed; pending packages: %d"), AttemptIndex, PendingLoadCount);
+        }
+
+        FlushAsyncLoading();
+        checkf(Predicts.DebugClientTryLoadClass(ClassPath, &PendingLoadCount) == Class && PendingLoadCount == 0,
+            TEXT("Failed load completion failed; pending packages: %d"), PendingLoadCount);
+        checkf(!Predicts.DebugCallPendingNextTickFunctions(), TEXT("Failed class load scheduled a payload retry"));
+        checkf(!Predicts.DebugClientTryLoadClass(MissingClassPath, &PendingLoadCount) && PendingLoadCount == 1,
+            TEXT("Failed load retry failed; pending packages: %d"), PendingLoadCount);
+
+        // The synthetic payload needs both server and client in this process.
+        if (!Verse::Predicts::Testing::IsFrankenClient())
+        {
+            Predicts.DebugNetModeOverrideServer();
+            Setup();
+            SomeManagedObject = NewObject<some_managed_class>();
+            const FVersePredictsID ObjectID = Predicts.ServerRegisterObject(nullptr, SomeManagedObject);
+            checkf(ObjectID.IsValid(), TEXT("Stale retry test object registration failed"));
+            bClientPretendManagedObjectsHaventReplicatedYet = true;
+            Predicts.DebugReplicateToClients();
+
+            Predicts.DebugNetModeOverrideClient(1);
+            bClientPretendManagedObjectsHaventReplicatedYet = false;
+            Predicts.DebugClientMarkConnectionStale();
+            checkf(Predicts.DebugCallPendingNextTickFunctions(), TEXT("Stale retry test did not schedule a retry"));
+            checkf(!Predicts.DebugFindObjectWithID(ObjectID), TEXT("Stale connection resumed its queued payload"));
+        }
+
+        Predicts.ResetAllDataAndCallbacks();
+        FlushAsyncLoading();
+    });
+}
+
+static TWeakObjectPtr<UClass> PinTestClass;
+static FString PinTestClassPath;
+
+void ClientPinTestCreateClass()
+{
+    AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([]
+    {
+        UPackage* Package = CreatePackage(TEXT("/PredictsClassPinTests/PinnedClass"));
+        UClass* Class = NewObject<UClass>(Package, MakeUniqueObjectName(Package, UClass::StaticClass(), TEXT("PinnedClass")));
+        PinTestClass = Class;
+        PinTestClassPath = Class->GetPathName();
+    });
+}
+
+void ClientPinTestResolveClass()
+{
+    AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([]
+    {
+        checkf(VersePredicts().DebugClientTryLoadClass(PinTestClassPath) == PinTestClass.Get(),
+            TEXT("Class lookup failed: %s"), *PinTestClassPath);
+    });
+}
+
+void ClientPinTestCompleteClassLoad()
+{
+    AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([]
+    {
+        VersePredicts().DebugClientCompleteClassPackageLoad(PinTestClassPath);
+    });
+}
+
+bool ClientPinTestIsClassAlive()
+{
+    return PinTestClass.IsValid();
+}
+
+static const TCHAR* const PinTestMountRoot = TEXT("/PredictsClassPinTests/");
+
+static FString PinTestContentPath()
+{
+    return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PredictsClassPinTests/"));
+}
+
+void ClientPinTestMountContent()
+{
+    AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([]
+    {
+        FPackageName::RegisterMountPoint(PinTestMountRoot, PinTestContentPath());
+    });
+}
+
+void ClientPinTestDismountContent()
+{
+    AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([]
+    {
+        FPackageName::UnRegisterMountPoint(PinTestMountRoot, PinTestContentPath());
+    });
+}
 
 void Setup()
 {
@@ -344,6 +520,22 @@ TNonNullPtr<func_listener_test_class> ServerMakeFuncListenerTestObject()
 void ClientPretendManagedObjectsHaventReplicatedYet(bool Value)
 {
     bClientPretendManagedObjectsHaventReplicatedYet = Value;
+}
+
+void ClientPretendManagedClassIsLoading(bool bLoading)
+{
+    AutoRTFM::Open([bLoading]
+    {
+        UClass* Class = some_managed_class::StaticClass();
+        if (bLoading)
+        {
+            Class->SetInternalFlags(EInternalObjectFlags_AsyncLoading);
+        }
+        else
+        {
+            Class->ClearInternalFlags(EInternalObjectFlags_AsyncLoading);
+        }
+    });
 }
 }
 

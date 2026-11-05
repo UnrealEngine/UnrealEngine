@@ -569,6 +569,8 @@ namespace VersePredictsNet
 		TMap<FVersePredictsID, TArray<FVersePredictsID>>* ClientFuncIDsByContext = {};
 
 		// client-only callbacks
+		TFunction<UClass*(const FString&)> ClientTryLoadClass;
+		TFunction<void()> ClientReleaseClassPins;
 		TFunction<UObject*(FVersePredictsID)> ClientTryLoadObject;
 		TFunction<void(FVersePredictsID, UObject*)> ClientDeferSetManagedObjectID;
 		TFunction<void(FVersePredictsID)> ClientUnlinkCell;

@@ -320,6 +320,7 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndC
 	};
 	Verse::CVarPredictsClientCallTimeoutSeconds->Set(9999.0f, ECVF_SetByCode);
 	Verse::CVarPredictsClientCallMaxLoopIterations->Set(INT32_MAX, ECVF_SetByCode);
+	ResetCVarToDefault(Verse::CVarPredictsClientLoadRetryDelaySeconds.AsVariable());
 	ResetCVarToDefault(Verse::CVarPredictsCircuitBreakerCapacity.AsVariable());
 	ResetCVarToDefault(Verse::CVarPredictsCircuitBreakerLeakRate.AsVariable());
 	ResetCVarToDefault(Verse::CVarPredictsClientErrorReportMaxUncompressedSize.AsVariable());
