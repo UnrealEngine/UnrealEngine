@@ -15,6 +15,7 @@
 #include "MuR/MeshBufferSet.h"
 #include "MuR/MeshBufferUtils.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "Animation/Skeleton.h"
 #include "Containers/StaticArray.h"
 #include "Engine/SkeletalMesh.h"
@@ -951,6 +952,7 @@ namespace UnrealConversionUtils
 				OutResult->Surfaces[0].Id = MaterialIndex;
 				OutResult->Surfaces[0].bCastShadow = Section.bCastShadow;
 				OutResult->Surfaces[0].bRecomputeTangent = Section.bRecomputeTangent;
+				OutResult->Surfaces[0].RecomputeTangentsVertexMaskChannel = UE::Mutable::Private::SkeletalMeshConversionUtils::ConvertRecomputeTangentsVertexMaskChannel(Section.RecomputeTangentsVertexMaskChannel);
 			}
 
 			// Cloth

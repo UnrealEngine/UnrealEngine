@@ -6,6 +6,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/DynamicRHIResourceArray.h"
 #include "Containers/Map.h"
 #include "Misc/Optional.h"
 #include "BoneIndices.h"
@@ -22,6 +23,7 @@ class USkeletalMesh;
 class FSkeletalMeshLODRenderData;
 struct FMorphTargetLODModel;
 struct FMorphTargetCompressedLODModel;
+enum class ESkinVertexColorChannel : uint8;
 
 namespace UE::Mutable::Private
 {
@@ -29,9 +31,13 @@ namespace UE::Mutable::Private
 	class FLOD;
 	class FMesh;
 	enum class EMorphUsageFlags : uint8;
+	enum class ERecomputeTangentsVertexMaskChannel : uint8;
 
 namespace SkeletalMeshConversionUtils
 {
+	/** Conversions between the Mutable and the engine recompute tangents vertex color mask channels. */
+	UE_API ERecomputeTangentsVertexMaskChannel ConvertRecomputeTangentsVertexMaskChannel(ESkinVertexColorChannel Channel);
+	ESkinVertexColorChannel ConvertRecomputeTangentsVertexMaskChannel(ERecomputeTangentsVertexMaskChannel Channel);
 
 	/*
 	* Shared methods between mutable instance update and viewport mesh generation
@@ -168,6 +174,55 @@ namespace SkeletalMeshConversionUtils
 	void MeshMergeSkinWeightProfiles(
 		FMesh& Result,
 		const TArray<TManagedPtr<const FMesh>>& Meshes);
+
+	/** Half edge data of a LOD, see SkeletalMeshHalfEdgeBuilder. Indices are LOD global vertices and edges, -1 meaning none. */
+	struct FHalfEdgeData
+	{
+		/** Head edge of each vertex of the LOD. */
+		TResourceArray<int32> VertexToEdge;
+
+		/** Twin of each triangle edge. May end before the LOD index buffer does, InitHalfEdgeBuffer pads it. */
+		TResourceArray<int32> EdgeToTwinEdge;
+	};
+
+	/**
+	 * Whether the GPU skin cache would use a half edge buffer for a LOD: mutable.BuildHalfEdgeBuffers is set, the skin cache is
+	 * enabled, it recomputes tangents with the half edge gather method (r.SkinCache.RecomputeTangents.Method=1) and the LOD
+	 * recomputes tangents (all sections with r.SkinCache.RecomputeTangents=1, flagged sections with 2). Can be called from any thread.
+	 */
+	UE_API bool ShouldBuildHalfEdgeBuffer(bool bAnySectionRecomputesTangents);
+
+	/**
+	 * Builds the half edge data of meshes whose surfaces are the render sections of a LOD, with the vertex and index layout
+	 * of CopyMutableVertexBuffers and CopyMutableIndexBuffers. Does not use any engine object, so it can run on any thread.
+	 * The meshes must not be descriptors. With r.SkinCache.RecomputeTangents=2, only the surfaces with bRecomputeTangent are
+	 * built, the skin cache doesn't recompute tangents for the rest. The sections of all the meshes are built in parallel
+	 * together, so the workers get similar amounts of work even if each mesh has few sections.
+	 * @return The data of each mesh, in the same order. Unset, with a warning, for the meshes with a surface index outside
+	 *         its vertices.
+	 */
+	UE_API TArray<TOptional<FHalfEdgeData>> BuildHalfEdgeData(TConstArrayView<const FMesh*> Meshes);
+
+	/**
+	 * Builds the half edge data of a LOD made of one mesh per render section. Used by InitSkeletalMeshLODRenderData for
+	 * streamed LODs. The section ranges are read from LODResource, which must have been initialized from the same meshes.
+	 * With r.SkinCache.RecomputeTangents=2, only the render sections with bRecomputeTangent are built.
+	 * @param RenderToMutableMeshIndexMap - Mesh of each render section. Sections without a mesh with geometry are skipped.
+	 * The meshes must not be descriptors.
+	 * @return Unset, with a warning, if a mesh has an index outside its vertices.
+	 */
+	TOptional<FHalfEdgeData> BuildHalfEdgeData(
+		const FSkeletalMeshLODRenderData& LODResource,
+		TConstArrayView<TManagedPtr<const FMesh>> Meshes,
+		TConstArrayView<int32> RenderToMutableMeshIndexMap);
+
+	/**
+	 * Sets the data as the CPU data of LODResource.HalfEdgeBuffer, replacing any previous data. The twins are padded to the
+	 * size of the LOD index buffer, which may end with the collapsed triangle of the missing sections.
+	 * The data must have been built from the meshes LODResource was initialized from.
+	 * Does not initialize the RHI resource. The regular LOD resource initialization or the LOD streaming will do it.
+	 */
+	UE_API void InitHalfEdgeBuffer(FSkeletalMeshLODRenderData& LODResource, FHalfEdgeData&& Data);
 }
 }
 

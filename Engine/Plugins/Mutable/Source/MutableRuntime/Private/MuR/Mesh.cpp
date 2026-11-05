@@ -859,6 +859,8 @@ MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FSurfaceSubMesh);
 MUTABLE_IMPLEMENT_POD_SERIALISABLE(EMorphUsageFlags);
 MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(EMorphUsageFlags);
 
+MUTABLE_IMPLEMENT_POD_SERIALISABLE(ERecomputeTangentsVertexMaskChannel);
+
 void FMeshSurface::Serialise(FOutputArchive& Arch) const
 {
 	Arch << SubMeshes;
@@ -868,6 +870,7 @@ void FMeshSurface::Serialise(FOutputArchive& Arch) const
 	Arch << Id;
 	Arch << bCastShadow;
 	Arch << bRecomputeTangent;
+	Arch << RecomputeTangentsVertexMaskChannel;
 }
 
 
@@ -880,6 +883,7 @@ void FMeshSurface::Unserialise(FInputArchive& Arch)
 	Arch >> Id;
 	Arch >> bCastShadow;
 	Arch >> bRecomputeTangent;
+	Arch >> RecomputeTangentsVertexMaskChannel;
 }
 
 

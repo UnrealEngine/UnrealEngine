@@ -1075,6 +1075,7 @@ namespace OpMeshMergeClothInternal
 				Result->ClothSections.AddDefaulted();
 				NewSurface.BoneMapCount = Result->BoneMap.Num();
 
+				// A render section has a single recompute tangents mask channel. The first surface that recomputes tangents with one sets it.
 				int32 NumFirstSubMeshes = 0;
 				for (const FMeshSurface& Surf : pFirst->Surfaces)
 				{
@@ -1082,6 +1083,11 @@ namespace OpMeshMergeClothInternal
 					NumFirstSubMeshes += Surf.SubMeshes.Num();
 					NewSurface.bCastShadow |= Surf.bCastShadow;
 					NewSurface.bRecomputeTangent |= Surf.bRecomputeTangent;
+
+					if (Surf.bRecomputeTangent && NewSurface.RecomputeTangentsVertexMaskChannel == ERecomputeTangentsVertexMaskChannel::None)
+					{
+						NewSurface.RecomputeTangentsVertexMaskChannel = Surf.RecomputeTangentsVertexMaskChannel;
+					}
 				}
 
 				for (const FMeshSurface& Surf : pSecond->Surfaces)
@@ -1089,6 +1095,11 @@ namespace OpMeshMergeClothInternal
 					NewSurface.SubMeshes.Append(Surf.SubMeshes);
 					NewSurface.bCastShadow |= Surf.bCastShadow;
 					NewSurface.bRecomputeTangent |= Surf.bRecomputeTangent;
+
+					if (Surf.bRecomputeTangent && NewSurface.RecomputeTangentsVertexMaskChannel == ERecomputeTangentsVertexMaskChannel::None)
+					{
+						NewSurface.RecomputeTangentsVertexMaskChannel = Surf.RecomputeTangentsVertexMaskChannel;
+					}
 				}
 
 

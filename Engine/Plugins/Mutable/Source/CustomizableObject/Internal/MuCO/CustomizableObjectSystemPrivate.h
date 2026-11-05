@@ -21,6 +21,7 @@
 #include "MuR/Image.h"
 #include "MuR/Material.h"
 #include "MuR/ResourceID.h"
+#include "MuR/SkeletalMeshConversionUtils.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "MuR/MutableTaskGraph.h"
 #include "ContentStreaming.h"
@@ -128,6 +129,9 @@ struct FInstanceUpdateData
 	struct FLOD
 	{		
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh;
+
+		/** Half edge data of Mesh, built by Task_Mutable_GetLODs. Unset if the LOD doesn't need it or the build failed. */
+		TOptional<UE::Mutable::Private::SkeletalMeshConversionUtils::FHalfEdgeData> HalfEdgeData;
 
 		/** Range in the Surfaces array */
 		uint16 FirstSurface = 0;

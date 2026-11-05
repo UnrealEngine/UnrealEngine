@@ -77,6 +77,20 @@ namespace UE::Mutable::Private
 	MUTABLE_DEFINE_POD_SERIALISABLE(EMorphUsageFlags);
 	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(EMorphUsageFlags);
 
+	/**
+	 * Vertex color channel used as mask to blend the recomputed tangents with the skinned ones in the GPU skin cache.
+	 * Same values as ESkinVertexColorChannel.
+	 */
+	enum class ERecomputeTangentsVertexMaskChannel : uint8
+	{
+		Red = 0,
+		Green = 1,
+		Blue = 2,
+		None = 3,
+	};
+
+	MUTABLE_DEFINE_POD_SERIALISABLE(ERecomputeTangentsVertexMaskChannel);
+
 	struct FMeshSurface
 	{
 		TArray<FSurfaceSubMesh, TInlineAllocator<1>> SubMeshes; 
@@ -86,6 +100,7 @@ namespace UE::Mutable::Private
 		uint32 Id = 0;
 		bool bCastShadow = false;
 		bool bRecomputeTangent = false;
+		ERecomputeTangentsVertexMaskChannel RecomputeTangentsVertexMaskChannel = ERecomputeTangentsVertexMaskChannel::None;
 
 
 		friend bool operator==(const FMeshSurface& Lhs, const FMeshSurface& Rhs)
@@ -96,7 +111,8 @@ namespace UE::Mutable::Private
 				Lhs.BoneMapCount == Rhs.BoneMapCount &&
 				Lhs.SubMeshes == Rhs.SubMeshes &&
 				Lhs.bCastShadow == Rhs.bCastShadow &&
-				Lhs.bRecomputeTangent == Rhs.bRecomputeTangent;
+				Lhs.bRecomputeTangent == Rhs.bRecomputeTangent &&
+				Lhs.RecomputeTangentsVertexMaskChannel == Rhs.RecomputeTangentsVertexMaskChannel;
 		}
 
 		inline void Serialise(FOutputArchive& Arch) const;

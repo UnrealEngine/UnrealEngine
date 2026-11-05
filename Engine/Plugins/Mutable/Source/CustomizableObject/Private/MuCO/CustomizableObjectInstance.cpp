@@ -3321,6 +3321,13 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 				return false;
 			}
 
+			// Built from LOD->Mesh in Task_Mutable_GetLODs. Set here because it needs the final index count.
+			if (LOD->HalfEdgeData)
+			{
+				UE::Mutable::Private::SkeletalMeshConversionUtils::InitHalfEdgeBuffer(LODResource, MoveTemp(*LOD->HalfEdgeData));
+				LOD->HalfEdgeData.Reset();
+			}
+
 			// Copy SkinWeightProfiles
 			UE::Mutable::Private::SkeletalMeshConversionUtils::CopyMutableSkinWeightProfilesBuffers(
 				LODResource,
@@ -4865,6 +4872,7 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 				FSkelMeshSourceSectionUserData& SectionUserData = LODModel.UserSectionsData.FindOrAdd(ImportedSection.OriginalDataSectionIndex);
 				SectionUserData.bCastShadow = RenderSection.bCastShadow;
 				SectionUserData.bRecomputeTangent = RenderSection.bRecomputeTangent;
+				SectionUserData.RecomputeTangentsVertexMaskChannel = RenderSection.RecomputeTangentsVertexMaskChannel;
 				SectionUserData.bDisabled = RenderSection.bDisabled;
 
 				SectionUserData.CorrespondClothAssetIndex = RenderSection.CorrespondClothAssetIndex;

@@ -1263,6 +1263,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	MeshSurface.BoneMapCount = MutableMesh->BoneMap.Num();
 	MeshSurface.bCastShadow = MeshSection.bCastShadow;
 	MeshSurface.bRecomputeTangent = MeshSection.bRecomputeTangent;
+	MeshSurface.RecomputeTangentsVertexMaskChannel = UE::Mutable::Private::SkeletalMeshConversionUtils::ConvertRecomputeTangentsVertexMaskChannel(MeshSection.RecomputeTangentsVertexMaskChannel);
 
 	MeshSurface.SubMeshes.Emplace(
 		UE::Mutable::Private::FSurfaceSubMesh

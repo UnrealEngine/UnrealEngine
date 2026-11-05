@@ -13,6 +13,15 @@
 #include "MuR/Platform.h"
 #include "MuR/ParallelExecutionUtils.h"
 #include "MuR/MutableRuntimeModule.h"
+#include "MuR/SkeletalMeshHalfEdgeBuilder.h"
+
+#include "Algo/AnyOf.h"
+#include "Algo/Sort.h"
+#include "Async/ParallelFor.h"
+#include "GPUSkinCache.h"
+#include "HAL/IConsoleManager.h"
+#include "RHIFeatureLevel.h"
+#include "Templates/Greater.h"
 
 #include "UObject/StrongObjectPtr.h"
 #include "Containers/Map.h"
@@ -40,6 +49,22 @@ namespace UE::Mutable::Private
 {
 namespace SkeletalMeshConversionUtils
 {
+	static_assert(static_cast<uint8>(ERecomputeTangentsVertexMaskChannel::Red) == static_cast<uint8>(ESkinVertexColorChannel::Red));
+	static_assert(static_cast<uint8>(ERecomputeTangentsVertexMaskChannel::Green) == static_cast<uint8>(ESkinVertexColorChannel::Green));
+	static_assert(static_cast<uint8>(ERecomputeTangentsVertexMaskChannel::Blue) == static_cast<uint8>(ESkinVertexColorChannel::Blue));
+	static_assert(static_cast<uint8>(ERecomputeTangentsVertexMaskChannel::None) == static_cast<uint8>(ESkinVertexColorChannel::None));
+
+	ERecomputeTangentsVertexMaskChannel ConvertRecomputeTangentsVertexMaskChannel(ESkinVertexColorChannel Channel)
+	{
+		// Alpha is not supported by the skin cache, it is the same value as None.
+		return static_cast<ERecomputeTangentsVertexMaskChannel>(FMath::Min(static_cast<uint8>(Channel), static_cast<uint8>(ESkinVertexColorChannel::None)));
+	}
+
+	ESkinVertexColorChannel ConvertRecomputeTangentsVertexMaskChannel(ERecomputeTangentsVertexMaskChannel Channel)
+	{
+		return static_cast<ESkinVertexColorChannel>(Channel);
+	}
+
 	/**
 	 * Initializes the static mesh vertex buffers object provided with the data found on the mutable buffers
 	 * @param OutVertexBuffers - The Unreal's vertex buffers container to be updated with the mutable data.
@@ -316,7 +341,8 @@ namespace SkeletalMeshConversionUtils
 			InMutableMesh->GetSurface(SurfaceIndex, FirstVertex, VertexCount, FirstIndex, IndexCount, FirstBone, BoneCount);
 			FSkelMeshRenderSection& Section = LODResource.RenderSections[SurfaceIndex];
 
-			Section.DuplicatedVerticesBuffer.Init(1, TMap<int, TArray<int32>>());
+			// DuplicatedVerticesBuffer is left empty. A dummy buffer would make the skin cache recompute tangents scatter
+			// path read it out of bounds. Recompute tangents uses the half edge buffer instead, see SkeletalMeshHalfEdgeBuilder.
 
 			if (!InMutableMesh->Surfaces.IsValidIndex(SurfaceIndex) || VertexCount == 0 || IndexCount == 0)
 			{
@@ -331,6 +357,7 @@ namespace SkeletalMeshConversionUtils
 			Section.NumVertices = VertexCount;
 			Section.bCastShadow = InMutableMesh->Surfaces[SurfaceIndex].bCastShadow;
 			Section.bRecomputeTangent = InMutableMesh->Surfaces[SurfaceIndex].bRecomputeTangent;
+			Section.RecomputeTangentsVertexMaskChannel = ConvertRecomputeTangentsVertexMaskChannel(InMutableMesh->Surfaces[SurfaceIndex].RecomputeTangentsVertexMaskChannel);
 
 			// InBoneMap contains the bones of all the sections of this LOD. Copy the bones belonging to this section.
 			if (InBoneMap.IsValidIndex(FirstBone + BoneCount - 1))
@@ -1109,6 +1136,14 @@ namespace SkeletalMeshConversionUtils
 		if (LODResource.MultiSizeIndexContainer.IsIndexBufferValid())
 		{
 			LODResource.BuffersSize += LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetResourceDataSize();
+		}
+
+		// Add HalfEdgeBuffer's size, one entry per vertex and per index. Descriptor LODs build it when they are streamed in. Like
+		// the vertex buffers, their size comes from the descriptor counts, which are an upper bound if the mesh is clipped.
+		if (ShouldBuildHalfEdgeBuffer(Algo::AnyOf(LODResource.RenderSections, &FSkelMeshRenderSection::bRecomputeTangent)))
+		{
+			const uint32 NumIndices = LODResource.MultiSizeIndexContainer.IsIndexBufferValid() ? LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Num() : 0;
+			LODResource.BuffersSize += (LODResource.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices() + NumIndices) * sizeof(int32);
 		}
 	}
 
@@ -2671,6 +2706,7 @@ namespace SkeletalMeshConversionUtils
 					{
 						Section.bCastShadow = Mesh->Surfaces[0].bCastShadow;
 						Section.bRecomputeTangent = Mesh->Surfaces[0].bRecomputeTangent;
+						Section.RecomputeTangentsVertexMaskChannel = ConvertRecomputeTangentsVertexMaskChannel(Mesh->Surfaces[0].RecomputeTangentsVertexMaskChannel);
 						Section.MaxBoneInfluences = SkeletalMeshConversionInfo.NumBoneInfluences; // TODO: Replace with when initial generation goes through this same path. SkeletalMeshConversionInfo.NumBoneInfluencesPerMesh[MeshIndex];
 					}
 				}
@@ -3507,6 +3543,16 @@ namespace SkeletalMeshConversionUtils
 		// Skin Weight Profiles
 		InitSkinWeightProfiles(OutSkeletalMesh, LODResource, *LOD.Get(), LODIndex, SkeletalMeshConversionInfo.NumBoneInfluences, SkeletalMeshConversionInfo.bUse16BitBoneIndex, SkeletalMeshConversionInfo.bUse16BitBoneWeight, SkeletalMeshConversionInfo.bIsDescriptor);
 
+		// Half edges. Data left from a previous stream in may not match the new buffers. Uploaded with the rest of the buffers.
+		LODResource.HalfEdgeBuffer.CleanUp();
+		if (!SkeletalMeshConversionInfo.bIsDescriptor && ShouldBuildHalfEdgeBuffer(Algo::AnyOf(LODResource.RenderSections, &FSkelMeshRenderSection::bRecomputeTangent)))
+		{
+			if (TOptional<FHalfEdgeData> HalfEdgeData = BuildHalfEdgeData(LODResource, LOD->Meshes, RenderToMutableMeshIndexMap))
+			{
+				InitHalfEdgeBuffer(LODResource, MoveTemp(*HalfEdgeData));
+			}
+		}
+
 		UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
 
 		return true;
@@ -3910,6 +3956,319 @@ namespace SkeletalMeshConversionUtils
 				SkeletalMesh.SetSkinWeightProfilesData(LODIndex, LODResource.SkinWeightProfilesData);
 			}
 		}
+	}
+
+	static bool bBuildHalfEdgeBuffers = true;
+	static FAutoConsoleVariableRef CVarBuildHalfEdgeBuffers(
+		TEXT("mutable.BuildHalfEdgeBuffers"),
+		bBuildHalfEdgeBuffers,
+		TEXT("Build the half edge buffer of generated skeletal mesh LODs that the GPU skin cache recomputes tangents for with r.SkinCache.RecomputeTangents.Method=1."),
+		ECVF_Default);
+
+	/** r.SkinCache.RecomputeTangents: 0 recomputes no section, 1 every section, 2 the sections with bRecomputeTangent. */
+	int32 GetRecomputeTangentsMode()
+	{
+		static const IConsoleVariable* CVarRecomputeTangents = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.RecomputeTangents"));
+		return CVarRecomputeTangents ? CVarRecomputeTangents->GetInt() : 0;
+	}
+
+	bool ShouldBuildHalfEdgeBuffer(bool bAnySectionRecomputesTangents)
+	{
+		// TODO: Generated LODs don't support FSkeletalMeshLODInfo::SkinCacheUsage yet. When they do, LODs that don't use the
+		// skin cache won't need the buffer.
+		if (!bBuildHalfEdgeBuffers || !FGPUSkinCache::IsGPUSkinCacheEnabled(GMaxRHIFeatureLevel))
+		{
+			return false;
+		}
+
+		static const IConsoleVariable* CVarRecomputeTangentsMethod = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.RecomputeTangents.Method"));
+		if (!CVarRecomputeTangentsMethod || CVarRecomputeTangentsMethod->GetInt() != 1)
+		{
+			return false;
+		}
+
+		const int32 RecomputeTangentsMode = GetRecomputeTangentsMode();
+		return RecomputeTangentsMode == 1 || (RecomputeTangentsMode == 2 && bAnySectionRecomputesTangents);
+	}
+
+	/** Render section to build, with its positions and indices in the layout copied to the render buffers. */
+	struct FHalfEdgeSection
+	{
+		TConstArrayView<FVector3f> Positions;
+		SkeletalMeshHalfEdgeBuilder::FSectionIndices Indices;
+
+		/** Index value of Positions[0]. */
+		uint32 SourceBaseVertex = 0;
+
+		/** First vertex and index of the section in the LOD buffers. */
+		uint32 BaseVertex = 0;
+		uint32 BaseIndex = 0;
+	};
+
+	/** Sections of a LOD and the size of its buffers. */
+	struct FHalfEdgeLOD
+	{
+		TArray<FHalfEdgeSection, TInlineAllocator<16>> Sections;
+		uint32 NumVertices = 0;
+		uint32 NumIndices = 0;
+	};
+
+	/** Positions of a range of vertices of the mesh, used in place. CopyMutableVertexBuffers copies them as they are to the position buffer. */
+	TConstArrayView<FVector3f> GetHalfEdgePositions(const FMesh& Mesh, int32 FirstVertex, int32 VertexCount)
+	{
+		const FMeshBufferSet& VertexBuffers = Mesh.GetVertexBuffers();
+		check(!VertexBuffers.IsDescriptor());
+		check(VertexBuffers.GetElementSize(MUTABLE_VERTEXBUFFER_POSITION) == static_cast<int32>(sizeof(FVector3f)));
+
+		const FVector3f* Positions = reinterpret_cast<const FVector3f*>(VertexBuffers.GetBufferData(MUTABLE_VERTEXBUFFER_POSITION));
+		return TConstArrayView<FVector3f>(Positions + FirstVertex, VertexCount);
+	}
+
+	/** 16 or 32 bit indices of a range of the mesh, used in place. CopyMutableIndexBuffers copies them as they are to the index buffer. */
+	SkeletalMeshHalfEdgeBuilder::FSectionIndices GetHalfEdgeIndices(const FMesh& Mesh, int32 FirstIndex, int32 IndexCount)
+	{
+		using SkeletalMeshHalfEdgeBuilder::FSectionIndices;
+
+		const FMeshBufferSet& IndexBuffers = Mesh.GetIndexBuffers();
+		check(!IndexBuffers.IsDescriptor());
+
+		const uint8* IndexData = IndexBuffers.GetBufferData(0);
+		if (IndexBuffers.GetElementSize(0) == static_cast<int32>(sizeof(uint16)))
+		{
+			return FSectionIndices(TInPlaceType<TConstArrayView<uint16>>(), reinterpret_cast<const uint16*>(IndexData) + FirstIndex, IndexCount);
+		}
+
+		return FSectionIndices(TInPlaceType<TConstArrayView<uint32>>(), reinterpret_cast<const uint32*>(IndexData) + FirstIndex, IndexCount);
+	}
+
+	/** A section of one of the LODs built together, with the data of its LOD. */
+	struct FHalfEdgeSectionBuild
+	{
+		const FHalfEdgeSection* Section = nullptr;
+		FHalfEdgeData* Data = nullptr;
+		int32 LODIndex = 0;
+		int32 NumIndices = 0;
+
+		/** Only written by the worker that builds the section. */
+		bool bSuccess = false;
+	};
+
+	void BuildHalfEdgeSection(FHalfEdgeSectionBuild& Build)
+	{
+		const FHalfEdgeSection& Section = *Build.Section;
+		Build.bSuccess = SkeletalMeshHalfEdgeBuilder::BuildHalfEdges(Section.Positions, Section.Indices, Section.SourceBaseVertex, Section.BaseIndex,
+			TArrayView<int32>(Build.Data->VertexToEdge.GetData() + Section.BaseVertex, Section.Positions.Num()),
+			TArrayView<int32>(Build.Data->EdgeToTwinEdge.GetData() + Section.BaseIndex, Build.NumIndices));
+	}
+
+	/**
+	 * Builds the sections of all the LODs in parallel, each LOD into arrays sized for it. Vertices and edges outside the
+	 * sections have no half edges.
+	 * @return The data of each LOD. Unset, with a warning, if a section of the LOD has an index outside its vertices.
+	 *         Recompute tangents falls back to the scatter path, without seam welding. It is not an error of the generated mesh.
+	 */
+	TArray<TOptional<FHalfEdgeData>> BuildHalfEdgeLODs(TConstArrayView<FHalfEdgeLOD> LODs)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(BuildHalfEdgeBuffers);
+
+		TArray<TOptional<FHalfEdgeData>> Result;
+		Result.SetNum(LODs.Num());
+
+		TArray<FHalfEdgeSectionBuild> Builds;
+
+		{
+			MUTABLE_CPUPROFILER_SCOPE(BuildHalfEdgeBuffers_Allocate);
+
+			for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
+			{
+				const FHalfEdgeLOD& LOD = LODs[LODIndex];
+
+				// Each section overwrites its own ranges. The ranges of the render sections never overlap, so the sections can be
+				// built in parallel.
+				FHalfEdgeData& Data = Result[LODIndex].Emplace();
+				Data.VertexToEdge.SetNumUninitialized(LOD.NumVertices);
+				Data.EdgeToTwinEdge.SetNumUninitialized(LOD.NumIndices);
+				FMemory::Memset(Data.VertexToEdge.GetData(), 0xFF, LOD.NumVertices * sizeof(int32));
+				FMemory::Memset(Data.EdgeToTwinEdge.GetData(), 0xFF, LOD.NumIndices * sizeof(int32));
+				static_assert(INDEX_NONE == -1);
+
+				for (const FHalfEdgeSection& Section : LOD.Sections)
+				{
+					Builds.Add(FHalfEdgeSectionBuild
+					{
+						.Section    = &Section,
+						.Data       = &Data,
+						.LODIndex   = LODIndex,
+						.NumIndices = SkeletalMeshHalfEdgeBuilder::GetNumIndices(Section.Indices)
+					});
+				}
+			}
+		}
+
+		{
+			MUTABLE_CPUPROFILER_SCOPE(BuildHalfEdgeBuffers_Sections);
+
+			// Sections differ a lot in size. Workers take them largest first, whatever their LOD, so they end with similar amounts
+			// of work. This thread builds the largest one while the others are built in parallel, so it rarely waits for a large
+			// section of another worker, which makes the scheduler start oversubscription threads.
+			Algo::SortBy(Builds, &FHalfEdgeSectionBuild::NumIndices, TGreater<>());
+
+			if (!Builds.IsEmpty())
+			{
+				ParallelForWithPreWork(Builds.Num() - 1,
+					[&Builds](int32 BuildIndex)
+					{
+						BuildHalfEdgeSection(Builds[BuildIndex + 1]);
+					},
+					[&Builds]()
+					{
+						BuildHalfEdgeSection(Builds[0]);
+					},
+					EParallelForFlags::Unbalanced);
+			}
+		}
+
+		for (const FHalfEdgeSectionBuild& Build : Builds)
+		{
+			if (!Build.bSuccess && Result[Build.LODIndex].IsSet())
+			{
+				UE_LOGF(LogMutableCore, Warning, "Failed to build the half edge buffer of a generated skeletal mesh LOD. Recompute tangents will fall back to the scatter path, without seam welding.");
+				Result[Build.LODIndex].Reset();
+			}
+		}
+
+		return Result;
+	}
+
+	/** A section per surface with geometry that the skin cache recomputes tangents for, using the mesh buffers in place. */
+	FHalfEdgeLOD GetHalfEdgeLOD(const FMesh& Mesh)
+	{
+		FHalfEdgeLOD LOD;
+		LOD.NumVertices = static_cast<uint32>(Mesh.GetVertexCount());
+		LOD.NumIndices = static_cast<uint32>(Mesh.GetIndexCount());
+
+		const bool bOnlyRecomputeTangentSections = GetRecomputeTangentsMode() == 2;
+
+		for (int32 SurfaceIndex = 0; SurfaceIndex < Mesh.GetSurfaceCount(); ++SurfaceIndex)
+		{
+			int32 FirstVertex;
+			int32 VertexCount;
+			int32 FirstIndex;
+			int32 IndexCount;
+			int32 FirstBone;
+			int32 BoneCount;
+			Mesh.GetSurface(SurfaceIndex, FirstVertex, VertexCount, FirstIndex, IndexCount, FirstBone, BoneCount);
+
+			// Same ranges and condition as SetupRenderSections. Surfaces without geometry are disabled sections.
+			if (!Mesh.Surfaces.IsValidIndex(SurfaceIndex) || VertexCount == 0 || IndexCount == 0)
+			{
+				continue;
+			}
+
+			if (bOnlyRecomputeTangentSections && !Mesh.Surfaces[SurfaceIndex].bRecomputeTangent)
+			{
+				continue;
+			}
+
+			// The indices of a mesh with several surfaces refer to the vertices of the whole mesh.
+			LOD.Sections.Add(FHalfEdgeSection
+			{
+				.Positions        = GetHalfEdgePositions(Mesh, FirstVertex, VertexCount),
+				.Indices          = GetHalfEdgeIndices(Mesh, FirstIndex, IndexCount),
+				.SourceBaseVertex = static_cast<uint32>(FirstVertex),
+				.BaseVertex       = static_cast<uint32>(FirstVertex),
+				.BaseIndex        = static_cast<uint32>(FirstIndex) 
+			});
+		}
+
+		return LOD;
+	}
+
+	/** A section per render section with a mesh that the skin cache recomputes tangents for, using each mesh's buffers in place. */
+	FHalfEdgeLOD GetHalfEdgeLOD(
+		const FSkeletalMeshLODRenderData& LODResource,
+		TConstArrayView<TManagedPtr<const FMesh>> Meshes,
+		TConstArrayView<int32> RenderToMutableMeshIndexMap)
+	{
+		FHalfEdgeLOD LOD;
+		LOD.NumVertices = LODResource.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+		LOD.NumIndices = static_cast<uint32>(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Num());
+
+		const bool bOnlyRecomputeTangentSections = GetRecomputeTangentsMode() == 2;
+
+		for (int32 SectionIndex = 0; SectionIndex < LODResource.RenderSections.Num(); ++SectionIndex)
+		{
+			const FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
+			const int32 MeshIndex = RenderToMutableMeshIndexMap[SectionIndex];
+
+			// Same condition as InitSkeletalMeshLODRenderData. Sections without a mesh point to the collapsed triangle.
+			const FMesh* Mesh = Meshes.IsValidIndex(MeshIndex) ? Meshes[MeshIndex].Get() : nullptr;
+			if (!Mesh || !Mesh->GetVertexCount() || !Mesh->GetIndexCount())
+			{
+				continue;
+			}
+
+			if (bOnlyRecomputeTangentSections && !RenderSection.bRecomputeTangent)
+			{
+				continue;
+			}
+
+			// Each mesh has its own vertices, its indices are offset by the section base vertex when they are copied.
+			// InitSkeletalMeshLODRenderData sets the section ranges from the same meshes.
+			LOD.Sections.Add(FHalfEdgeSection
+			{
+				.Positions        = GetHalfEdgePositions(*Mesh, 0, Mesh->GetVertexCount()),
+				.Indices          = GetHalfEdgeIndices(*Mesh, 0, Mesh->GetIndexCount()),
+				.SourceBaseVertex = 0,
+				.BaseVertex       = RenderSection.BaseVertexIndex,
+				.BaseIndex        = RenderSection.BaseIndex 
+			});
+		}
+
+		return LOD;
+	}
+
+	TArray<TOptional<FHalfEdgeData>> BuildHalfEdgeData(TConstArrayView<const FMesh*> Meshes)
+	{
+		TArray<FHalfEdgeLOD> LODs;
+		LODs.Reserve(Meshes.Num());
+		for (const FMesh* Mesh : Meshes)
+		{
+			LODs.Add(GetHalfEdgeLOD(*Mesh));
+		}
+
+		return BuildHalfEdgeLODs(LODs);
+	}
+
+	TOptional<FHalfEdgeData> BuildHalfEdgeData(
+		const FSkeletalMeshLODRenderData& LODResource,
+		TConstArrayView<TManagedPtr<const FMesh>> Meshes,
+		TConstArrayView<int32> RenderToMutableMeshIndexMap)
+	{
+		const FHalfEdgeLOD LOD = GetHalfEdgeLOD(LODResource, Meshes, RenderToMutableMeshIndexMap);
+		return MoveTemp(BuildHalfEdgeLODs(MakeArrayView(&LOD, 1))[0]);
+	}
+
+	void InitHalfEdgeBuffer(FSkeletalMeshLODRenderData& LODResource, FHalfEdgeData&& Data)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(InitHalfEdgeBuffer);
+
+		// The CPU data may still be there from a previous build. In editor it is not discarded when the RHI resource is created.
+		LODResource.HalfEdgeBuffer.CleanUp();
+
+		// Built from the same meshes as the LOD buffers.
+		const int32 NumIndices = LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Num();
+		check(Data.VertexToEdge.Num() == static_cast<int32>(LODResource.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices()));
+		check(Data.EdgeToTwinEdge.Num() <= NumIndices);
+
+		const int32 NumBuiltEdges = Data.EdgeToTwinEdge.Num();
+		if (NumBuiltEdges < NumIndices)
+		{
+			Data.EdgeToTwinEdge.AddUninitialized(NumIndices - NumBuiltEdges);
+			FMemory::Memset(Data.EdgeToTwinEdge.GetData() + NumBuiltEdges, 0xFF, (NumIndices - NumBuiltEdges) * sizeof(int32));
+		}
+
+		LODResource.HalfEdgeBuffer.Init(MoveTemp(Data.VertexToEdge), MoveTemp(Data.EdgeToTwinEdge));
 	}
 }
 }

@@ -1242,6 +1242,8 @@ enum class ECustomizableObjectVersions : int32
 
 	SK_COLLAPSEMESHSECTIONS,
 
+	MeshSurfaceRecomputeTangentsVertexMaskChannel,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

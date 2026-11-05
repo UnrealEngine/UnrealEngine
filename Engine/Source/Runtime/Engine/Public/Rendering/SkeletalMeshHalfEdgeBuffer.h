@@ -22,6 +22,9 @@ class FSkeletalMeshHalfEdgeBuffer : public FRenderResource
 public:
 	void ENGINE_API Init(const FSkeletalMeshLODRenderData& InLodRenderData);
 
+	/** Init from externally built half edge data. */
+	void ENGINE_API Init(TResourceArray<int32>&& InVertexToEdge, TResourceArray<int32>&& InEdgeToTwinEdge);
+
 	struct FRHIInfo
 	{
 		FBufferRHIRef VertexToEdgeBufferRHI;

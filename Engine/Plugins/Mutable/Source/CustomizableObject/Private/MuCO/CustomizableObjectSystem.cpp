@@ -3,6 +3,7 @@
 #include "MuCO/CustomizableObjectSystem.h"
 
 #include "Tasks/Task.h"
+#include "Algo/AnyOf.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "Misc/PackageAccessTracking.h"
@@ -22,6 +23,7 @@
 #include "MuR/MutableTaskGraph.h"
 #include "MuR/Settings.h"
 #include "MuR/Material.h"
+#include "MuR/Mesh.h"
 #include "MuR/SkeletalMeshConversionUtils.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -2174,6 +2176,10 @@ namespace impl
 		
 		UE::Tasks::FTask LastTask;
 
+		// Built together after the loop, so the sections of all the LODs share the workers.
+		TArray<const UE::Mutable::Private::FMesh*> HalfEdgeMeshes;
+		TArray<FInstanceUpdateData::FLOD*> HalfEdgeLODs;
+
 		const int32 NumComponents = OperationData->MutableInstance->GetComponentCount();
 		for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
 		{
@@ -2226,7 +2232,23 @@ namespace impl
 				TSharedRef<FInstanceUpdateData::FLOD>& LOD = OperationData->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 				LOD->Mesh = Component->SkeletalMesh->LODs[LODIndex]->Meshes[0];
 				// TODO SKMPIN
+
+				// BuildOrCopyRenderData only uses it for resident LODs. Streamed LODs are descriptors here, they are built when streamed in.
+				// Components reusing a cached skeletal mesh skip BuildOrCopyRenderData.
+				const UE::Mutable::Private::FMesh* Mesh = LOD->Mesh.Get();
+				if (!Component->SkeletalMeshObjectReuse && LODIndex >= SkeletalMesh->FirstLODResident && Mesh &&
+					UE::Mutable::Private::SkeletalMeshConversionUtils::ShouldBuildHalfEdgeBuffer(Algo::AnyOf(Mesh->Surfaces, &UE::Mutable::Private::FMeshSurface::bRecomputeTangent)))
+				{
+					HalfEdgeMeshes.Add(Mesh);
+					HalfEdgeLODs.Add(&LOD.Get());
+				}
 			}
+		}
+
+		TArray<TOptional<UE::Mutable::Private::SkeletalMeshConversionUtils::FHalfEdgeData>> HalfEdgeData = UE::Mutable::Private::SkeletalMeshConversionUtils::BuildHalfEdgeData(HalfEdgeMeshes);
+		for (int32 Index = 0; Index < HalfEdgeLODs.Num(); ++Index)
+		{
+			HalfEdgeLODs[Index]->HalfEdgeData = MoveTemp(HalfEdgeData[Index]);
 		}
 	}
 

@@ -224,6 +224,13 @@ void FSkeletalMeshHalfEdgeBuffer::Init(const FSkeletalMeshLODRenderData& InLodRe
 	SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(InLodRenderData, VertexToEdgeData, EdgeToTwinEdgeData);	
 }
 
+void FSkeletalMeshHalfEdgeBuffer::Init(TResourceArray<int32>&& InVertexToEdge, TResourceArray<int32>&& InEdgeToTwinEdge)
+{
+	check(VertexToEdgeData.Num() == 0);
+	VertexToEdgeData = MoveTemp(InVertexToEdge);
+	EdgeToTwinEdgeData = MoveTemp(InEdgeToTwinEdge);
+}
+
 FSkeletalMeshHalfEdgeBuffer::FRHIInfo FSkeletalMeshHalfEdgeBuffer::CreateRHIBuffer(FRHICommandListBase& RHICmdList)
 {
 	FRHIInfo Buffers;
