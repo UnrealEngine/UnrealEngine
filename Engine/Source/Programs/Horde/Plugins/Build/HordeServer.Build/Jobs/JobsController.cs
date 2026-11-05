@@ -1376,6 +1376,10 @@ namespace HordeServer.Jobs
 			{
 				return BadRequest($"{ex.Message}. Narrow the search, for example with a template, minChange or minCreateTime.");
 			}
+			catch (StreamNotFoundException ex)
+			{
+				return NotFound(ex.StreamId);
+			}
 
 			return await CreateAuthorizedJobResponsesAsync(jobs, filter, cancellationToken);
 		}
