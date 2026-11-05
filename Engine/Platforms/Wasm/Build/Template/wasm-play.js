@@ -74,6 +74,9 @@ function fail(message, stop) {
   if (failed || recovering) return;
   const kind = classifyLine(String(message));
   if (kind) { failKind(kind, String(message)); return; }
+  // on iOS the fix is the device or its system, never another browser: a browser stop there is a device stop in the
+  // UE_RUN ERROR line and the report as well as on the card
+  if (stop === 'browser' && window.ueCompat && window.ueCompat.browser && window.ueCompat.browser().os === 'iOS') stop = 'device';
   const detail = { kind: 'page', message: String(message), ...(unsupportedTitles[stop] ? { stop } : {}) };
   console.log('UE_RUN ERROR ' + JSON.stringify(detail));
   window.dispatchEvent(new CustomEvent('ue-error', { detail }));
@@ -288,6 +291,7 @@ const frameCritical = [
   { kind: 'render', entry: /^/, count: 3, what: 'the base pass' },
 ];
 const pipelineFailures = { render: 0, compute: 0 };
+const appleShaderFixes = 27;   // the Safari and iOS version with the shader validation fixes named below
 window.ueOnWebGPUPipelineFailed = (kind, entry, message, desktop) => {
   const test = /TestFailPipeline/.test((window.Module && window.Module.arguments || []).join(' '));   // the RHI's repro switch
   pipelineFailures[kind] = (pipelineFailures[kind] || 0) + 1;
@@ -299,6 +303,26 @@ window.ueOnWebGPUPipelineFailed = (kind, entry, message, desktop) => {
   }
   if (critical && !desktop) {
     const game = document.title && !document.title.includes('%') ? document.title : 'the game';
+    // Safari and iOS before 27 reject some valid web shaders (WebKit 176473479 binary arithmetic, 177008615 identifiers,
+    // 177012957 short-circuit && and ||, fixed in 27.0), so there the likely cause is the system, not the GPU: the stop names the
+    // update (a browser stop, which fail() shows as a device stop on iOS); a Mac can also play now in another browser
+    // An iOS browser other than Safari (Chrome's CriOS, ...) names no version (webkit 0): every iOS browser is WebKit, so the
+    // system is still the likely cause; the stop names the update for a system older than 27 without guessing this one's version
+    const who = window.ueCompat && window.ueCompat.browser ? window.ueCompat.browser() : {};
+    // (an iPad in desktop mode whose user agent names a Safari version below 26 is not telling the system's: it runs WebGPU)
+    const iosUnknown = who.os === 'iOS' && (!(who.webkit > 0) || (/Macintosh/.test(who.ua || '') && who.webkit < 26));
+    if ((who.os === 'iOS' || (who.name === 'Safari' && who.os === 'macOS')) && ((who.webkit > 0 && who.webkit < appleShaderFixes) || iosUnknown)) {
+      const ios = who.os === 'iOS';
+      const what = ios ? (who.device === 'tablet' ? 'iPadOS' : 'iOS') : 'Safari';
+      const where = ios ? 'Settings > General > Software Update' : 'System Settings > General > Software Update';
+      const device = who.device === 'tablet' ? 'iPad' : 'iPhone';
+      fail(iosUnknown
+        ? `This ${device} could not build ${critical.what} (${entry || kind}). ${what} ${appleShaderFixes} fixed shader bugs that can cause this: `
+          + `if this ${device} has an older version, update it in ${where}.` + (test ? ' [test]' : '')
+        : `${what} ${Math.floor(who.webkit)} could not build ${critical.what} (${entry || kind}). ${what} ${appleShaderFixes} fixed shader bugs that `
+          + `can cause this: update it in ${where}` + (ios ? '.' : ', or play it now in Chrome.') + (test ? ' [test]' : ''), 'browser');
+      return;
+    }
     fail("This GPU can't run " + game + ': it could not build ' + critical.what + ' (' + (entry || kind) + ').' + (test ? ' [test]' : ''), 'gpu');
   }
 };

@@ -58,6 +58,15 @@
 <meta name="ue-min-gpu-limits" content="">
 <meta name="ue-browser-advice" content="">
 <meta name="ue-args-firefox" content="">
+<!-- The lowest Safari and iOS version let in, for a build that runs there (Memory64 lowered at link); 0: no version test -->
+<meta name="ue-min-apple-version" content="26">
+<!-- Device profiles (wasm-profile.js: ios on iPhone and iPad, android, desktop): a fixed wasm memory in MB ("memory=1536/1024": each
+     size in turn until the browser reserves one) and the pthread pool ("pool=32"), space-separated, and the profile's engine
+     arguments (ue-args-<profile>). Empty: the link's memory and pool -->
+<meta name="ue-profile-ios" content="">
+<meta name="ue-profile-android" content="">
+<meta name="ue-args-ios" content="">
+<meta name="ue-args-android" content="">
 <!-- Data cache (sw.js): when to ask for persistent storage (load|ready|never). The host turns the cache off for everyone by
      serving wasm-cache.json as {"sw": "off"} -->
 <meta name="ue-persist" content="load">
@@ -273,6 +282,7 @@ for (const level of ['log', 'warn', 'error']) {
   };
 }
 </script>
+<script src="wasm-profile.js"></script>
 <script src="wasm-harness.js"></script>
 <script src="wasm-compat.js"></script>
 <script src="wasm-prewarm.js"></script>

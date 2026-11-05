@@ -207,10 +207,18 @@ async function swKilled() {
   // exposure where pipelines compile one at a time: "-ini:Engine:[ConsoleVariables]:r.EyeAdaptation.MethodOverride=2"
   const browserName = (window.ueCompat && window.ueCompat.browser ? window.ueCompat.browser().name : '').toLowerCase();
   if (browserName) defaults.push(...splitArgs(pageMeta('ue-args-' + browserName)));
+  // The device profile's arguments (wasm-profile.js: <meta name="ue-args-ios">, -android, -desktop) and its settings in the log.
+  // They win over the page's and the browser's: UE reads a flag's first occurrence, so the profile's flags go first, and it applies
+  // -ini: overrides in order (the last one wins; +Key adds to an array), so the profile's -ini: arguments go after every default
+  const profile = window.ueProfile || null;
+  const profileArgs = profile ? splitArgs(pageMeta('ue-args-' + profile.name)) : [];
+  const profileIni = profileArgs.filter((a) => /^-ini:/i.test(a));
+  defaults.unshift(...profileArgs.filter((a) => !/^-ini:/i.test(a)));
   // iOS (iPadOS asks for desktop pages as a Mac with touch): WebKit copies the module's data and table into every pthread and the
   // tab's memory limit allows few, so the engine runs single-threaded; the WebAudio feeder needs a thread, so no sound.
-  // ?threads=1 keeps threading there
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  // ?threads=1 keeps threading there. The profile's name follows the same rule (and ?profile=ios tries it on a desktop)
+  const ios = profile ? profile.name === 'ios'
+    : /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   if (ios && query.get('threads') !== '1') defaults.push('-nothreading', '-nosound');
   // Cache priming: a game that can start from a pre-baked file instead of building that data on its first start (a cache it
   // writes later, data that takes many pipelines to make) names it here. On a priming load the page passes the game its switches
@@ -345,10 +353,11 @@ async function swKilled() {
           // the engine reads none of these files before its runtime is up
           const controller = navigator.serviceWorker.controller;
           const codeIn = Promise.race([marked('wasm_compiled'), marked('runtime')]);
+          // (the mobile tier's own start file, its pipeline list, loads the same way)
           Promise.all([startArgs, codeIn]).then(([args]) => {
-            if (!(args || []).includes('-WebGPUSM5')) return;
-            console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
-            controller.postMessage({ type: 'prefetch-tier', tier: 'desktop' });
+            const tier = (args || []).includes('-WebGPUSM5') ? 'desktop' : 'mobile';
+            if (tier === 'desktop') console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
+            controller.postMessage({ type: 'prefetch-tier', tier });
           }, () => {});
         } else {
           console.log('service worker not controlling this load (a hard reload): uncached');
@@ -467,7 +476,7 @@ async function swKilled() {
   // An intro shell sets window.ueExtraArgs; wait for its script (at most 3 s) so a cached load does not
   // build the command line before it ran
   if (window.ueShellReady) await Promise.race([window.ueShellReady, new Promise((r) => setTimeout(r, 3000))]);
-  const args = (map ? [map] : []).concat(queryArgs, stagedArgs, window.ueExtraArgs || [], defaults,
+  const args = (map ? [map] : []).concat(queryArgs, stagedArgs, window.ueExtraArgs || [], defaults, profileIni,
     // -ForceRes: the display metrics report r.SetRes' 1280x720, so without it the engine picked a smaller window (888x500);
     // the canvas is already at most ue-max-dpr device pixels per CSS pixel
     ['-resx=' + canvas.width, '-resy=' + canvas.height, '-windowed', '-ForceRes'],
@@ -523,7 +532,7 @@ async function swKilled() {
   window.addEventListener('error', (event) => { if (event.message && /Aborted|RuntimeError/.test(event.message)) fail(event.message); });
   const gpu = await gpuProbe;
   if (gpu.message) {
-    fail(gpu.message, window.ueBench ? undefined : 'gpu');   // (a bench page's own message is no GPU stop)
+    fail(gpu.message, window.ueBench ? undefined : (gpu.kind || 'gpu'));   // (a bench page's own message is no GPU stop)
 
     return;
   }
@@ -540,11 +549,12 @@ async function swKilled() {
   // Fetch the game script once and hand the same Blob URL to every pthread Worker (Module.mainScriptUrlOrBlob): the pool
   // otherwise refetches it per Worker (56 x 273 KB on one game). ?blob=0 loads it by URL
   script.src = scriptUrl;
+  let scriptText = null;   // the game script, where the page read it (a device profile's memory checks the glue takes it)
   if (query.get('blob') !== '0') {
     try {
       const response = await fetch(scriptUrl);
       if (!response.ok) throw new Error('HTTP ' + response.status);
-      const text = await response.text();
+      const text = scriptText = await response.text();
       // A script linked without mainScriptUrlOrBlob in INCOMING_MODULE_JS_API does not read it, and its ASSERTIONS build aborts
       // when the property is set (ignoredModuleProp("mainScriptUrlOrBlob")): use the Blob only for a script that reads it
       const readsBlob = /Module\[["']mainScriptUrlOrBlob["']\]|Module\.mainScriptUrlOrBlob\b/.test(text)
@@ -572,6 +582,15 @@ async function swKilled() {
       const device = await window.uePrewarm.device(2000);
       if (device) window.Module.preinitializedWebGPUDevice = device;
     }
+    // A device profile's fixed memory (wasm-profile.js), only for a game script the page read that takes it: a glue linked with
+    // wasmMemory in INCOMING_MODULE_JS_API reads it (wasmMemory = Module["wasmMemory"]); one linked without it ignores it (with
+    // ASSERTIONS it aborts), so any other glue gets none and makes its own memory, as before
+    if (profile && profile.memoryPages.length) {
+      const takes = scriptText !== null && /\bwasmMemory\s*=\s*Module\s*(?:\[\s*["']wasmMemory["']\s*\]|\.wasmMemory\b)/.test(scriptText);
+      if (!takes) console.log('PAGE PROFILE memory not applied: ' + (scriptText === null ? 'the page did not read the game script (?blob=0)' : 'this build does not take a page memory'));
+      else profile.applyMemory(window.Module, { lowered: pageMeta('ue-memory64') === 'lowered' });
+    }
+    if (profile && (profile.configured || profile.forced)) console.log(profile.describe());
     try { createUEModule(window.Module).catch(e => fail(String(e))); } catch (e) { fail(String(e)); }
   };
   script.onerror = () => fail('The game script could not be loaded: ' + script.src);
