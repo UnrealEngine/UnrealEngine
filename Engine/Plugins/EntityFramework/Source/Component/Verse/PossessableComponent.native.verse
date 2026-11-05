@@ -15,9 +15,17 @@ agent_changed_result<native><epic_internal> := struct:
 possessable_component<native><public> := class<final_super><epic_internal>(component):
     @doc("Which agent is this entity currently possessed by.")
     # Replicated so every client knows whose input drives the entity, the owner and every observer alike.
-    @replicated("")
+    @replicated("RepNotify")
     var<private> Agent<native><public><final>:?agent = false
-    
+
+    # Local snapshot for the previous-agent payload of client replication notifications.
+    var LastReplicatedAgent<private>:?agent = false
+
+    OnRep_Agent<private>():void =
+        PreviousAgent := LastReplicatedAgent
+        set LastReplicatedAgent = Agent
+        SignalAgentChangeEvent(PreviousAgent)
+
     OnEndSimulation<override>():void=
         (super:)OnEndSimulation()
         if(PossessorComponent := Agent?.GetComponent[possessor_component]):
