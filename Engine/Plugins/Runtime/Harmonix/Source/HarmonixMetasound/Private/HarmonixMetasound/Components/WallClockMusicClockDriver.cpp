@@ -17,17 +17,21 @@ bool FWallClockMusicClockDriver::RefreshCurrentSongPos()
 	check(IsInGameThread());
 	double RunTime = GetWallClockTime() - StartTimeSecs;
 
-	const ISongMapEvaluator* Maps = GetCurrentSongMapEvaluator();
-	check(Maps);
+	const ISongMapEvaluator& Maps = GetCurrentSongMapEvaluator();
 
-	// Set Experienced time here, as this code is running on the GameThread, near the same time as input is processed
-	SetCurrentSongPosByTime(ECalibratedMusicTimebase::ExperiencedTime, (float)(RunTime * 1000.0), *Maps);
-	SetCurrentSongPosByTime(ECalibratedMusicTimebase::RawAudioRenderTime, GetCurrentPlayerExperiencedSongPos().SecondsIncludingCountIn * 1000.0f + FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs(), *Maps);
-	SetCurrentSongPosByTime(ECalibratedMusicTimebase::VideoRenderTime, GetCurrentRawAudioRenderSongPos().SecondsIncludingCountIn * 1000.0f - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs(), *Maps);
-	SetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime, GetCurrentRawAudioRenderSongPos());
+	// Experienced time is the wall clock here, as this code is running on the GameThread, near the same time as input is processed
+	const float ExperiencedMs = (float)(RunTime * 1000.0);
+	const float AudioRenderMs = ExperiencedMs + FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs();
 
-	const FMidiSongPos& CurrentSmoothedAudioRenderSongPos = GetCurrentSmoothedAudioRenderSongPos();
-	UpdateMusicPlaybackRate(CurrentSmoothedAudioRenderSongPos.Tempo, CurrentClockAdvanceRate, CurrentSmoothedAudioRenderSongPos.TimeSigNumerator, CurrentSmoothedAudioRenderSongPos.TimeSigDenominator);
+	// The raw and smoothed audio render positions are the same.
+	FMidiSongPos AudioRenderSongPos;
+	AudioRenderSongPos.SetByTime(AudioRenderMs, Maps);
+	SetCurrentSongPosByTime(ECalibratedMusicTimebase::ExperiencedTime, ExperiencedMs);
+	SetCurrentSongPos(ECalibratedMusicTimebase::RawAudioRenderTime, AudioRenderSongPos);
+	SetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime, AudioRenderSongPos);
+	SetCurrentSongPosByTime(ECalibratedMusicTimebase::VideoRenderTime, AudioRenderMs - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs());
+
+	UpdateMusicPlaybackRate(AudioRenderSongPos.Tempo, CurrentClockAdvanceRate, AudioRenderSongPos.TimeSigNumerator, AudioRenderSongPos.TimeSigDenominator);
 
 	return true;
 }
@@ -55,14 +59,14 @@ void FWallClockMusicClockDriver::OnContinue()
 	RefreshCurrentSongPos();
 }
 
-const ISongMapEvaluator* FWallClockMusicClockDriver::GetCurrentSongMapEvaluator() const
+const ISongMapEvaluator& FWallClockMusicClockDriver::GetCurrentSongMapEvaluator() const
 {
 	check(IsInGameThread());
 	if (TempoMapMidi.IsValid())
 	{
-		return TempoMapMidi->GetSongMaps();
+		return *TempoMapMidi->GetSongMaps();
 	}
-	return &DefaultMaps;
+	return DefaultMaps;
 }
 
 #if !UE_BUILD_SHIPPING

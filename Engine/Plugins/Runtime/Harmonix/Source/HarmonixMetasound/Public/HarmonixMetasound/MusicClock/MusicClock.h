@@ -52,7 +52,7 @@ public:
 
 	// ---- Calibration Offset ----
 
-	/** Set a constant millisecond offset applied to the source's time. Positive = ahead, negative = behind. */
+	/** Set a constant real-time (wall-clock) offset in milliseconds applied to the source's time. Positive = ahead, negative = behind. */
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	UE_API void SetOffsetMs(float InOffsetMs);
 
@@ -110,13 +110,21 @@ public:
 
 	// ---- Position ----
 
-	/** Get the current musical position for this frame. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API const FMidiSongPos& GetCurrentSongPos() const;
+	/** Get the current musical position for this frame. Unset until the source has one. */
+	UE_API const TOptional<FMidiSongPos>& TryGetCurrentSongPos() const;
 
-	/** Get the previous frame's musical position. */
+	/** Get the previous frame's musical position. Unset when there was none. */
+	UE_API const TOptional<FMidiSongPos>& TryGetPreviousSongPos() const;
+
+	/** The song position. Is Valid is false until the song has started and a position is known; unknown positions are empty, all zero. */
+	//~ Blueprint only; C++ calls TryGetCurrentSongPos.
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API const FMidiSongPos& GetPreviousSongPos() const;
+	UE_API FMidiSongPos GetCurrentSongPos(bool& bIsValid) const;
+
+	/** The song position on the previous frame. Is Valid is false when no position was known then, such as before the song started; unknown positions are empty, all zero. */
+	//~ Blueprint only; C++ calls TryGetPreviousSongPos.
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	UE_API FMidiSongPos GetPreviousSongPos(bool& bIsValid) const;
 
 	/** Time from the beginning of the authored music content, including count-in/pickup bars. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
@@ -277,6 +285,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
 	FMusicClockPlayStateEvent PlayStateEvent;
 	
+	/** Broadcast on a seek or loop with the position before the jump (PreviousPos) and after it (NewPos). PreviousPos is FMidiSongPos::NoSongPos when there was none. */
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
 	FMusicClockTimeDiscontinuityEvent MusicTimeDiscontinuityEvent;
 
@@ -308,8 +317,8 @@ protected:
 
 	/** Get the source if still alive, or nullptr. */
 	IMusicSource* GetValidSource() const;
-	FMidiSongPos CurrentPos;
-	FMidiSongPos PrevPos;
+	TOptional<FMidiSongPos> CurrentPos;
+	TOptional<FMidiSongPos> PrevPos;
 
 	float DeltaBarF = 0.f;
 	float DeltaBeatF = 0.f;
@@ -322,8 +331,13 @@ protected:
 	float ClockAdvanceRate = 1.f;
 
 	// Event broadcasting state
-	int32 LastBroadcastBar = -1;
-	int32 LastBroadcastBeat = -1;
+	// The bar and beat last broadcast. Unset until the first broadcast, and after a reset.
+	struct FBroadcastBarBeat
+	{
+		int32 Bar = 0;
+		int32 Beat = 0;
+	};
+	TOptional<FBroadcastBarBeat> LastBroadcastBarBeat;
 	FSongSection LastBroadcastSection;
 
 	uint64 LastUpdateFrame = 0;
@@ -337,7 +351,8 @@ protected:
 
 	// ---- Calibration Offset ----
 
-	float OffsetMs = 0.f;
+	// Real (wall-clock) milliseconds, not song time.
+	float RealTimeOffsetMs = 0.f;
 
 	/**
 	 * Whether the source has looped at least once since binding (reset on seek).
@@ -350,15 +365,19 @@ protected:
 	TOptional<HarmonixMetasound::Analysis::FJumpCounts> LastOffsetJumpCounts;
 
 	/**
-	 * Apply OffsetMs (with loop wrapping) to the source's current position.
+	 * The song position RealTimeOffsetMs of real time from the source's current position, ParentPos, with loop wrapping.
+	 * AnchoredSongSecondsAcrossOffset, when set, is how much song time passes across that real-time offset, read off the
+	 * anchors; without it the real-time offset is added as song time, which is exact only at speed 1.
 	 * Sets bOutLooped if the offset position crossed a loop boundary this frame.
-	 * AnchoredOffsetSeconds, when set, is how far the song moves across OffsetMs, read off the anchors.
 	 */
-	UE_API FMidiSongPos ComputeOffsetSongPos(const IMusicSource* Source, TOptional<double> AnchoredOffsetSeconds,
-		bool& bOutLooped) const;
+	UE_API TOptional<FMidiSongPos> ComputeSongPosAtRealTimeOffset(const IMusicSource* Source, const FMidiSongPos& ParentPos,
+		TOptional<double> AnchoredSongSecondsAcrossOffset, bool& bOutLooped) const;
 
 	/** Update cached tempo, time signature, and derived rates when the song position changes. */
 	UE_API void UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockAdvanceRate);
+
+	/** Clear tempo, time signature, and derived rates to what a clock with no position reports. */
+	UE_API void ClearPlaybackRate();
 
 	/** Clear position, deltas, tempo, time signature, rates, and loop/seek tracking to what a stopped clock reports. */
 	UE_API void ResetPlayback();

@@ -65,8 +65,8 @@ public:
 	virtual Harmonix::ESourceState GetSourceState() const override;
 	virtual Harmonix::ESourceEvent GetLatestSourceEvent() const override;
 
-	virtual const FMidiSongPos& GetCurrentSongPos() const override;
-	virtual const FMidiSongPos& GetPreviousSongPos() const override;
+	virtual const TOptional<FMidiSongPos>& TryGetCurrentSongPos() const override;
+	virtual const TOptional<FMidiSongPos>& TryGetPreviousSongPos() const override;
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const override;
 	virtual float GetCurrentClockAdvanceRate() const override;
 
@@ -104,8 +104,8 @@ private:
 	/** Default maps used when no external maps are provided. */
 	FSongMaps DefaultMaps;
 
-	FMidiSongPos CurrentPos;
-	FMidiSongPos PrevPos;
+	TOptional<FMidiSongPos> CurrentPos;
+	TOptional<FMidiSongPos> PrevPos;
 
 	/** The requested loop region, as musical time. */
 	TOptional<Harmonix::FMusicTimeRange> LoopRange = {};

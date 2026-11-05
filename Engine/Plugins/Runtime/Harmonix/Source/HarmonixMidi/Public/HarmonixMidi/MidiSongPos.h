@@ -95,7 +95,6 @@ public:
 		BeatsIncludingCountIn = 0.0f;
 		BeatType = EMusicalBeatType::Normal;
 		CurrentSongSection = FSongSection();
-		IsSet = false;
 	}
 
 	/** Tempo converted from Quarter Notes to our Beats, only valid if TimeSigDenominator is set. */
@@ -103,8 +102,8 @@ public:
 
 	float GetBeatsPerSecond() const { return GetBeatsPerMinute() / 60.0f; }
 
-	// Has this been set by a system yet, or is it in the default state? 
-	bool IsValid() const { return IsSet; }
+	// What a missing position reads as: a default FMidiSongPos.
+	static const FMidiSongPos NoSongPos;
 
 	// operators
 	UE_API bool operator<(const FMidiSongPos& rhs) const;
@@ -116,10 +115,8 @@ public:
 	static UE_API FMidiSongPos Lerp(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
 
 	UE_API void SetByTimeAndTick(float Ms, float Tick, const ISongMapEvaluator& Map);
-
-private:
-	// Has anyone explicitly set this, or is this just the defaults.
-	bool IsSet = false;
 };
+
+inline const FMidiSongPos FMidiSongPos::NoSongPos;
 
 #undef UE_API

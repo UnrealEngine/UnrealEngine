@@ -172,7 +172,7 @@ void FMusicClockHistoryDebugLog::WriteTraces(const FString& DisplayName, bool bC
 void FMusicClockHistoryDebugLog::Capture(
 	bool bHadUsableHistory,
 	const HarmonixMetasound::Analysis::FMidiClockSongPositionHistory& History,
-	const TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count>& SongPositions,
+	const TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count>& SongPositions,
 	const HarmonixMetasound::Analysis::FSongMapChain* MapChain,
 	const FString& DisplayName,
 	const UObject* WorldContext,
@@ -225,8 +225,8 @@ void FMusicClockHistoryDebugLog::Capture(
 	}
 	bPrevLogHistoryCVar = bLogHistoryNow;
 
-	if (bHadUsableHistory && !bCaptureStarted &&
-		SongPositions[(int32)ECalibratedMusicTimebase::RawAudioRenderTime].BeatsIncludingCountIn > kCaptureStartBeats)
+	const TOptional<FMidiSongPos>& RawPos = SongPositions[(int32)ECalibratedMusicTimebase::RawAudioRenderTime];
+	if (bHadUsableHistory && !bCaptureStarted && RawPos && RawPos->BeatsIncludingCountIn > kCaptureStartBeats)
 	{
 		bCaptureStarted = true;
 		if (bLogHistoryNow)
@@ -242,7 +242,8 @@ void FMusicClockHistoryDebugLog::Capture(
 		for (ECalibratedMusicTimebase Timebase : TEnumRange<ECalibratedMusicTimebase>())
 		{
 			const int32 TimebaseIndex = static_cast<int32>(Timebase);
-			DebugTime.Timelines[TimebaseIndex] = SongPositions[TimebaseIndex].SecondsIncludingCountIn;
+			const TOptional<FMidiSongPos>& Pos = SongPositions[TimebaseIndex];
+			DebugTime.Timelines[TimebaseIndex] = Pos ? Pos->SecondsIncludingCountIn : 0.0f;
 		}
 
 		DebugTime.SampleCountSeconds = 0.0;

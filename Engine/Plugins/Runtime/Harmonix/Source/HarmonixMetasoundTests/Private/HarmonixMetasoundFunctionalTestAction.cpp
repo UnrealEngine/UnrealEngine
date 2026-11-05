@@ -40,7 +40,7 @@ void UHarmonixMetasoundFunctionalTestActionSetWaitForAudioFinished::OnAudioFinis
 	Finish(true);
 }
 
-void UHarmonixMetasoundFunctonalTestActionRecordClockOutput::Tick_Implementation(AFunctionalTest* Test, float DeltaSeconds)
+void UHarmonixMetasoundFunctionalTestActionRecordClockOutput::Tick_Implementation(AFunctionalTest* Test, float DeltaSeconds)
 {
 	if (IsFinished())
 	{
@@ -62,7 +62,7 @@ void UHarmonixMetasoundFunctonalTestActionRecordClockOutput::Tick_Implementation
 				bClockStarted = true;
 				StartTime = TotalTime;
 			}
-			FMidiSongPos SongPos = MusicClock->GetSongPos();
+			FMidiSongPos SongPos = MusicClock->TryGetSongPos().Get(FMidiSongPos::NoSongPos);
 			// TODO: uncomment these
 			float BarDuration = -1.0f; // MusicClock->GetCurrentSecondsPerBar();
 			float BeatDuration = -1.0f; //MusicClock->GetCurrentSecondsPerBeat();
@@ -77,7 +77,7 @@ void UHarmonixMetasoundFunctonalTestActionRecordClockOutput::Tick_Implementation
 	
 }
 
-void UHarmonixMetasoundFunctonalTestActionRecordClockOutput::OnFinished_Implementation()
+void UHarmonixMetasoundFunctionalTestActionRecordClockOutput::OnFinished_Implementation()
 {
 	IConsoleVariable* WriteOutputToFileCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("harmonix.tests.WriteOutputToFile"));
 	int32 CVarValue = WriteOutputToFileCVar ? WriteOutputToFileCVar->GetInt() : 0;

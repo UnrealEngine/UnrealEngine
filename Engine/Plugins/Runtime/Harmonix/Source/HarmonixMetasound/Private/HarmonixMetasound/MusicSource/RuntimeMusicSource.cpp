@@ -94,12 +94,12 @@ Harmonix::ESourceEvent URuntimeMusicSource::GetLatestSourceEvent() const
 	return Harmonix::ESourceEvent::None;
 }
 
-const FMidiSongPos& URuntimeMusicSource::GetCurrentSongPos() const
+const TOptional<FMidiSongPos>& URuntimeMusicSource::TryGetCurrentSongPos() const
 {
 	return CurrentPos;
 }
 
-const FMidiSongPos& URuntimeMusicSource::GetPreviousSongPos() const
+const TOptional<FMidiSongPos>& URuntimeMusicSource::TryGetPreviousSongPos() const
 {
 	return PrevPos;
 }
@@ -295,7 +295,8 @@ void URuntimeMusicSource::Update()
 	double SourceTimeSeconds = TimeSource->GetCurrentTime();
 	float SourceTimeMs = static_cast<float>(SourceTimeSeconds * 1000.0);
 
-	CurrentPos.SetByTime(SourceTimeMs, *Maps);
+	CurrentPos.Emplace();
+	CurrentPos->SetByTime(SourceTimeMs, *Maps);
 }
 
 #if !UE_BUILD_SHIPPING

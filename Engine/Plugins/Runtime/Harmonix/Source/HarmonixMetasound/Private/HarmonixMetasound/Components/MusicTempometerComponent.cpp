@@ -132,9 +132,9 @@ void UMusicTempometerComponent::UpdateCachedSongPos() const
 {
 	LastFrameCounter = GFrameCounter;
 
-	PreviousFrameSongPos = SongPos;
+	PreviousSongPos = CurrentSongPos;
 
-	SongPos = MusicTempometerUtilities::UpdateMaterialParameterCollectionFromClock(GetMutableClockNoMutex(), PreviousFrameSongPos, MaterialParameterCollection, MPCParameters, MaterialParameterCollectionInstance);
+	CurrentSongPos = MusicTempometerUtilities::UpdateMaterialParameterCollectionFromClock(GetMutableClockNoMutex(), PreviousSongPos, MaterialParameterCollection, MPCParameters, MaterialParameterCollectionInstance);
 }
 
 void UMusicTempometerComponent::UpdateCachedSongPosIfNeeded() const

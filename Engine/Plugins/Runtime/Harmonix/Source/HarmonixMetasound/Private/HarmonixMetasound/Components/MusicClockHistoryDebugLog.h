@@ -93,7 +93,7 @@ struct FMusicClockHistoryDebugLog
 	void Capture(
 		bool bHadUsableHistory,
 		const HarmonixMetasound::Analysis::FMidiClockSongPositionHistory& History,
-		const TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count>& SongPositions,
+		const TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count>& SongPositions,
 		const HarmonixMetasound::Analysis::FSongMapChain* MapChain,
 		const FString& DisplayName,
 		const UObject* WorldContext,

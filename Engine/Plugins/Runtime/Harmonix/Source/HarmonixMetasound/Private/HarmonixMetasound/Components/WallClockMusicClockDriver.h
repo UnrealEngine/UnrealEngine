@@ -20,7 +20,7 @@ public:
 	virtual void OnPause() override;
 	virtual void OnContinue() override;
 	virtual void OnStop() override {}
-	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const override;
+	virtual const ISongMapEvaluator& GetCurrentSongMapEvaluator() const override;
 	
 	virtual bool LoopedThisFrame(ECalibratedMusicTimebase Timebase) const override { return false; }
 	virtual bool SeekedThisFrame(ECalibratedMusicTimebase Timebase) const override { return false; }

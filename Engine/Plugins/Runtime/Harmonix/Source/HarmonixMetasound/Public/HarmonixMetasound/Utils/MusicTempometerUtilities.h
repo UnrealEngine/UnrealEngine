@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
+
 #include "MusicTempometerUtilities.generated.h"
 
 class UMaterialParameterCollection;
@@ -167,24 +169,14 @@ struct FMusicTempometerMPCParameters
 namespace MusicTempometerUtilities
 {
 	/**
-	 * Update the supplied material parameter collection instance (create if null) with song position data extracted from the supplied clock
-	 */
-	UE_DEPRECATED(5.6, "This implementation of UpdateMaterialParameterCollectionFromClock() is deprecated.  Please use the implementation with an 'InPreviousFrameMidiSongPos' argument instead.")
-	void HARMONIXMETASOUND_API UpdateMaterialParameterCollectionFromClock(const UObject* InWorldContextObject, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance, const TObjectPtr<UMaterialParameterCollection>& InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMCPParameters, const UMusicClockComponent* InClockComponent);
-	
-	/**
-	 * Update the supplied material parameter collection instance (create if null) with data from the supplied song position
-	 */
-	UE_DEPRECATED(5.6, "This implementation of UpdateMaterialParameterCollectionFromSongPos() is deprecated.  Please use the implementation with an 'InPreviousFrameMidiSongPos' argument instead.")
-	void HARMONIXMETASOUND_API UpdateMaterialParameterCollectionFromSongPos(const UObject* InWorldContextObject, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance, const TObjectPtr<UMaterialParameterCollection>& InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMCPParameters, const FMidiSongPos& InMidiSongPos);
-
-	/**
 	 * Update the supplied material parameter collection instance (create from the supplied material parameter collection if null) from the supplied clock and song position, and return the current song position according to the supplied clock.
+	 * Unset positions write zeros and an invalid timestamp.
 	 */
-	FMidiSongPos HARMONIXMETASOUND_API UpdateMaterialParameterCollectionFromClock(const UMusicClockComponent* InClockComponent, const FMidiSongPos& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance);
+	TOptional<FMidiSongPos> HARMONIXMETASOUND_API UpdateMaterialParameterCollectionFromClock(const UMusicClockComponent* InClockComponent, const TOptional<FMidiSongPos>& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance);
 
 	/**
 	 * Update the supplied material parameter collection instance (create from the supplied material parameter collection if null) from the supplied song positions.
+	 * Unset positions write zeros and an invalid timestamp.
 	 */
-	void HARMONIXMETASOUND_API UpdateMaterialParameterCollectionFromSongPos(const UObject* InWorldContextObject, const FMidiSongPos& InCurrentFrameMidiSongPos, const FMidiSongPos& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance);
+	void HARMONIXMETASOUND_API UpdateMaterialParameterCollectionFromSongPos(const UObject* InWorldContextObject, const TOptional<FMidiSongPos>& InCurrentFrameMidiSongPos, const TOptional<FMidiSongPos>& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance);
 };

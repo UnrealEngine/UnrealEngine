@@ -34,8 +34,7 @@ void UMusicClock::SetSource(const TScriptInterface<IMusicSource>& InSource)
 	const EMusicClockState PrevClockState = CachedClockState;
 	CachedClockState = EMusicClockState::Stopped;
 	ResetPlayback();
-	LastBroadcastBar = -1;
-	LastBroadcastBeat = -1;
+	LastBroadcastBarBeat.Reset();
 	LastBroadcastSection = FSongSection();
 	bPlayStateChangedThisFrame = false;
 
@@ -62,14 +61,14 @@ IMusicSource* UMusicClock::GetValidSource() const
 
 void UMusicClock::SetOffsetMs(float InOffsetMs)
 {
-	OffsetMs = InOffsetMs;
+	RealTimeOffsetMs = InOffsetMs;
 	// A new offset moves this clock's view, which is neither a seek nor a loop, even across one.
 	LastOffsetJumpCounts.Reset();
 }
 
 float UMusicClock::GetOffsetMs() const
 {
-	return OffsetMs;
+	return RealTimeOffsetMs;
 }
 
 void UMusicClock::BroadcastEventsForGameFrame()
@@ -85,7 +84,11 @@ void UMusicClock::BroadcastEventsForGameFrame()
 	}
 	LastBroadcastFrame = GFrameCounter;
 	
-	UpdateTimers(CurrentPos);
+	if (CurrentPos)
+	{
+		// A copy: a timer's delegate may reset this clock mid-update.
+		UpdateTimers(FMidiSongPos(*CurrentPos));
+	}
 	BroadcastSongPosChanges();
 	BroadcastTimeDiscontinuities();
 
@@ -172,14 +175,15 @@ void UMusicClock::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
 		return;
 	}
 	
-	const FMusicTimestamp CurrentTimestamp = CurrentPos.Timestamp;
+	const FMidiSongPos& SongPos = CurrentPos.Get(FMidiSongPos::NoSongPos);
+	const FMusicTimestamp CurrentTimestamp = SongPos.Timestamp;
 	if (bPause)
 	{
 		Timer->PausedTime = CurrentTimestamp;
 	}
 	else
 	{
-		const FTimeSignature LastFrameTimeSignature(CurrentPos.TimeSigNumerator, CurrentPos.TimeSigDenominator);
+		const FTimeSignature LastFrameTimeSignature(SongPos.TimeSigNumerator, SongPos.TimeSigDenominator);
 
 		const FMusicTimestamp& PausedTime = Timer->PausedTime.GetValue();
 		const int32 BeatsPerBar = LastFrameTimeSignature.Numerator;
@@ -217,6 +221,12 @@ void UMusicClock::UpdateTimers(const FMidiSongPos& SongPos)
 		if (CurrentTimer->Update(CurrentMusicalTimestamp, TimeSignature))
 		{
 			Iter.RemoveCurrentSwap();
+		}
+
+		// A delegate reset this clock: the rest wait for its next position.
+		if (!CurrentPos)
+		{
+			return;
 		}
 	}
 }
@@ -288,26 +298,26 @@ void UMusicClock::UpdateForGameFrame()
 		// Only a MetaSound source tracks anchors; any other, or one with no answer yet, keeps the old arithmetic.
 		// TODO - put GetSongTimeAtPlatformTime on IMusicSource instead. URuntimeMusicSource could answer it too,
 		// wherever its ITimeSource can relate its own time to platform time.
-		TOptional<double> AnchoredOffsetSeconds;
+		TOptional<double> AnchoredSongSecondsAcrossOffset;
 		TOptional<HarmonixMetasound::Analysis::FJumpCounts> OffsetJumpCounts;
 		TOptional<bool> AnchoredLooped;
 		const UMetasoundMusicSource* AnchoredSource = Cast<const UMetasoundMusicSource>(SourcePtr);
-		if (OffsetMs != 0.f && MetasoundMusicClockDriver::bUseAnchoredAudioTime && AnchoredSource)
+		if (RealTimeOffsetMs != 0.f && MetasoundMusicClockDriver::bUseAnchoredAudioTime && AnchoredSource)
 		{
 			// How far the song moves across that much real time, and whether a seek or loop was crossed, all at
-			// this clock's own lookup. A negative OffsetMs then sees one when its position jumps, not before.
+			// this clock's own lookup. A negative RealTimeOffsetMs then sees one when its position jumps, not before.
 			const double NowSeconds = FPlatformTime::Seconds();
 			const TOptional<FMetasoundMusicSourceTime> SongNow = AnchoredSource->GetSongTimeAtPlatformTime(NowSeconds);
 			const TOptional<FMetasoundMusicSourceTime> SongAtOffset =
-				AnchoredSource->GetSongTimeAtPlatformTime(NowSeconds, OffsetMs / 1000.0);
+				AnchoredSource->GetSongTimeAtPlatformTime(NowSeconds, RealTimeOffsetMs / 1000.0);
 			if (SongNow.IsSet() && SongAtOffset.IsSet())
 			{
-				AnchoredOffsetSeconds = SongAtOffset->SongSeconds - SongNow->SongSeconds;
+				AnchoredSongSecondsAcrossOffset = SongAtOffset->SongSeconds - SongNow->SongSeconds;
 				if (LastOffsetJumpCounts.IsSet())
 				{
 					bSeekedThisFrame = LastOffsetJumpCounts->Seek != SongAtOffset->JumpCounts.Seek;
-					// A lookahead reaches a loop before it renders, so ComputeOffsetSongPos's position check stands.
-					if (OffsetMs < 0.f)
+					// A lookahead reaches a loop before it renders, so ComputeSongPosAtRealTimeOffset's position check stands.
+					if (RealTimeOffsetMs < 0.f)
 					{
 						AnchoredLooped = LastOffsetJumpCounts->Loop != SongAtOffset->JumpCounts.Loop;
 					}
@@ -317,7 +327,7 @@ void UMusicClock::UpdateForGameFrame()
 					// With nothing to compare yet: a lagging clock reaches any jump later through its counts,
 					// so it reports none now. A lookahead already passed the source's seek, so that flag stands.
 					AnchoredLooped = false;
-					if (OffsetMs < 0.f)
+					if (RealTimeOffsetMs < 0.f)
 					{
 						bSeekedThisFrame = false;
 					}
@@ -342,24 +352,45 @@ void UMusicClock::UpdateForGameFrame()
 			}
 		}
 
-		if (OffsetMs == 0.f)
+		if (RealTimeOffsetMs == 0.f)
 		{
-			CurrentPos = SourcePtr->GetCurrentSongPos();
+			CurrentPos = SourcePtr->TryGetCurrentSongPos();
 			bLoopedThisFrame = SourcePtr->LoopedThisFrame();
 		}
-		else
+		else if (const TOptional<FMidiSongPos> ParentPos = SourcePtr->TryGetCurrentSongPos())
 		{
-			CurrentPos = ComputeOffsetSongPos(SourcePtr, AnchoredOffsetSeconds, bLoopedThisFrame);
+			CurrentPos = ComputeSongPosAtRealTimeOffset(SourcePtr, *ParentPos, AnchoredSongSecondsAcrossOffset, bLoopedThisFrame);
 			if (AnchoredLooped.IsSet())
 			{
 				bLoopedThisFrame = *AnchoredLooped;
 			}
 		}
+		else
+		{
+			// No parent time means no offset time either.
+			CurrentPos.Reset();
+			bLoopedThisFrame = false;
+		}
 
-		DeltaBarF = CurrentPos.BarsIncludingCountIn - PrevPos.BarsIncludingCountIn;
-		DeltaBeatF = CurrentPos.BeatsIncludingCountIn - PrevPos.BeatsIncludingCountIn;
+		if (CurrentPos && PrevPos)
+		{
+			DeltaBarF = CurrentPos->BarsIncludingCountIn - PrevPos->BarsIncludingCountIn;
+			DeltaBeatF = CurrentPos->BeatsIncludingCountIn - PrevPos->BeatsIncludingCountIn;
+		}
+		else
+		{
+			DeltaBarF = 0.f;
+			DeltaBeatF = 0.f;
+		}
 
-		UpdatePlaybackRate(CurrentPos, SourcePtr->GetCurrentClockAdvanceRate());
+		if (CurrentPos)
+		{
+			UpdatePlaybackRate(*CurrentPos, SourcePtr->GetCurrentClockAdvanceRate());
+		}
+		else
+		{
+			ClearPlaybackRate();
+		}
 	}
 	else if (SourceState == Harmonix::ESourceState::Stopped)
 	{
@@ -408,39 +439,53 @@ EMusicClockState UMusicClock::GetState() const
 	return CachedClockState;
 }
 
-const FMidiSongPos& UMusicClock::GetCurrentSongPos() const
+const TOptional<FMidiSongPos>& UMusicClock::TryGetCurrentSongPos() const
 {
 	return CurrentPos;
 }
 
-const FMidiSongPos& UMusicClock::GetPreviousSongPos() const
+const TOptional<FMidiSongPos>& UMusicClock::TryGetPreviousSongPos() const
 {
 	return PrevPos;
 }
 
+// Blueprint only; C++ calls TryGetCurrentSongPos.
+FMidiSongPos UMusicClock::GetCurrentSongPos(bool& bIsValid) const
+{
+	bIsValid = CurrentPos.IsSet();
+	return CurrentPos.Get(FMidiSongPos::NoSongPos);
+}
+
+// Blueprint only; C++ calls TryGetPreviousSongPos.
+FMidiSongPos UMusicClock::GetPreviousSongPos(bool& bIsValid) const
+{
+	bIsValid = PrevPos.IsSet();
+	return PrevPos.Get(FMidiSongPos::NoSongPos);
+}
+
 float UMusicClock::GetSecondsIncludingCountIn() const
 {
-	return CurrentPos.SecondsIncludingCountIn;
+	return CurrentPos.Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
 }
 
 float UMusicClock::GetSecondsFromBarOne() const
 {
-	return CurrentPos.SecondsFromBarOne;
+	return CurrentPos.Get(FMidiSongPos::NoSongPos).SecondsFromBarOne;
 }
 
 float UMusicClock::GetBarsIncludingCountIn() const
 {
-	return CurrentPos.BarsIncludingCountIn;
+	return CurrentPos.Get(FMidiSongPos::NoSongPos).BarsIncludingCountIn;
 }
 
 float UMusicClock::GetBeatsIncludingCountIn() const
 {
-	return CurrentPos.BeatsIncludingCountIn;
+	return CurrentPos.Get(FMidiSongPos::NoSongPos).BeatsIncludingCountIn;
 }
 
 FMusicTimestamp UMusicClock::GetCurrentTimestamp() const
 {
-	return CurrentPos.Timestamp;
+	return CurrentPos.Get(FMidiSongPos::NoSongPos).Timestamp;
 }
 
 float UMusicClock::GetCurrentTempo() const
@@ -477,15 +522,15 @@ void UMusicClock::GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator
 
 FString UMusicClock::GetCurrentSectionName() const
 {
-	return CurrentPos.CurrentSongSection.Name;
+	return CurrentPos.Get(FMidiSongPos::NoSongPos).CurrentSongSection.Name;
 }
 
 int32 UMusicClock::GetCurrentSectionIndex() const
 {
 	const ISongMapEvaluator* Maps = GetSongMaps();
-	if (Maps)
+	if (Maps && CurrentPos)
 	{
-		return Maps->GetSectionIndexAtTick(CurrentPos.CurrentSongSection.StartTick);
+		return Maps->GetSectionIndexAtTick(CurrentPos->CurrentSongSection.StartTick);
 	}
 	return -1;
 }
@@ -495,7 +540,7 @@ float UMusicClock::GetCurrentSectionStartMs() const
 	const ISongMapEvaluator* Maps = GetSongMaps();
 	if (Maps)
 	{
-		return Maps->TickToMs(CurrentPos.CurrentSongSection.StartTick);
+		return Maps->TickToMs(CurrentPos.Get(FMidiSongPos::NoSongPos).CurrentSongSection.StartTick);
 	}
 	return 0.f;
 }
@@ -505,14 +550,15 @@ float UMusicClock::GetCurrentSectionLengthMs() const
 	const ISongMapEvaluator* Maps = GetSongMaps();
 	if (Maps)
 	{
-		return Maps->TickToMs(CurrentPos.CurrentSongSection.LengthTicks);
+		return Maps->TickToMs(CurrentPos.Get(FMidiSongPos::NoSongPos).CurrentSongSection.LengthTicks);
 	}
 	return 0.f;
 }
 
 float UMusicClock::GetDistanceFromCurrentBeat() const
 {
-	return CurrentPos.BeatsIncludingCountIn - FMath::FloorToFloat(CurrentPos.BeatsIncludingCountIn);
+	const float Beats = GetBeatsIncludingCountIn();
+	return Beats - FMath::FloorToFloat(Beats);
 }
 
 float UMusicClock::GetDistanceToNextBeat() const
@@ -528,7 +574,8 @@ float UMusicClock::GetDistanceToClosestBeat() const
 
 float UMusicClock::GetDistanceFromCurrentBar() const
 {
-	return CurrentPos.BarsIncludingCountIn - FMath::FloorToFloat(CurrentPos.BarsIncludingCountIn);
+	const float Bars = GetBarsIncludingCountIn();
+	return Bars - FMath::FloorToFloat(Bars);
 }
 
 float UMusicClock::GetDistanceToNextBar() const
@@ -595,7 +642,7 @@ float UMusicClock::GetSongRemainingMs() const
 	{
 		return 0.f;
 	}
-	return FMath::Max(0.f, LengthMs - (CurrentPos.SecondsIncludingCountIn * 1000.f));
+	return FMath::Max(0.f, LengthMs - (GetSecondsIncludingCountIn() * 1000.f));
 }
 
 TOptional<FVector> UMusicClock::TryGetAudioSourceLocation() const
@@ -620,17 +667,10 @@ FString UMusicClock::GetDisplayName() const
 }
 #endif
 
-FMidiSongPos UMusicClock::ComputeOffsetSongPos(const IMusicSource* Source, TOptional<double> AnchoredOffsetSeconds,
-	bool& bOutLooped) const
+TOptional<FMidiSongPos> UMusicClock::ComputeSongPosAtRealTimeOffset(const IMusicSource* Source, const FMidiSongPos& ParentPos,
+	TOptional<double> AnchoredSongSecondsAcrossOffset, bool& bOutLooped) const
 {
 	bOutLooped = false;
-
-	const FMidiSongPos& ParentPos = Source->GetCurrentSongPos();
-	if (!ParentPos.IsValid())
-	{
-		// No parent time means no offset time either.
-		return FMidiSongPos();
-	}
 
 	const ISongMapEvaluator* Maps = Source->GetCurrentSongMapEvaluator();
 	if (!Maps)
@@ -640,12 +680,12 @@ FMidiSongPos UMusicClock::ComputeOffsetSongPos(const IMusicSource* Source, TOpti
 	}
 
 	const float ParentMs = ParentPos.SecondsIncludingCountIn * 1000.f;
-	// Old path: OffsetMs is real elapsed time but lands on a song-time position, so at any speed but 1
-	// it is off by OffsetMs times (1 - speed). The anchored path measures the offset in song time instead.
-	float OffsetTimeMs = ParentMs + OffsetMs;
-	if (AnchoredOffsetSeconds.IsSet())
+	// Old path: the real-time offset is added as song time, so at any speed but 1 it is off by
+	// RealTimeOffsetMs times (1 - speed). The anchored path measures the offset in song time instead.
+	float SongMs = ParentMs + RealTimeOffsetMs;
+	if (AnchoredSongSecondsAcrossOffset.IsSet())
 	{
-		OffsetTimeMs = ParentMs + static_cast<float>(*AnchoredOffsetSeconds * 1000.0);
+		SongMs = ParentMs + static_cast<float>(*AnchoredSongSecondsAcrossOffset * 1000.0);
 	}
 
 	TOptional<Harmonix::FMusicTimeRange> LoopRange = Source->GetLoopRegion();
@@ -658,24 +698,24 @@ FMidiSongPos UMusicClock::ComputeOffsetSongPos(const IMusicSource* Source, TOpti
 		if (LoopLengthMs > 0.f)
 		{
 			// A negative (sub-loop-start) offset only wraps once the source has looped.
-			if (bSourceHasLooped || OffsetTimeMs >= LoopStartMs)
+			if (bSourceHasLooped || SongMs >= LoopStartMs)
 			{
-				const float RelativeMs = FMath::Fmod((OffsetTimeMs - LoopStartMs) + LoopLengthMs, LoopLengthMs);
-				OffsetTimeMs = LoopStartMs + RelativeMs;
+				const float RelativeMs = FMath::Fmod((SongMs - LoopStartMs) + LoopLengthMs, LoopLengthMs);
+				SongMs = LoopStartMs + RelativeMs;
 			}
 
 			// Detect a loop crossing as a jump back in time — but only once we have a
 			// previous position to compare against, and not as the result of a seek.
-			if (PrevPos.IsValid() && !bSeekedThisFrame)
+			if (PrevPos && !bSeekedThisFrame)
 			{
-				const float PrevMs = PrevPos.SecondsIncludingCountIn * 1000.f;
-				bOutLooped = PrevMs > OffsetTimeMs;
+				const float PrevMs = PrevPos->SecondsIncludingCountIn * 1000.f;
+				bOutLooped = PrevMs > SongMs;
 			}
 		}
 	}
 
 	FMidiSongPos Result;
-	Result.SetByTime(OffsetTimeMs, *Maps);
+	Result.SetByTime(SongMs, *Maps);
 	return Result;
 }
 
@@ -685,16 +725,21 @@ void UMusicClock::ResetPlayback()
 	PrevPos.Reset();
 	DeltaBarF = 0.f;
 	DeltaBeatF = 0.f;
+	ClearPlaybackRate();
+	bLoopedThisFrame = false;
+	bSeekedThisFrame = false;
+	bSourceHasLooped = false;
+	LastOffsetJumpCounts.Reset();
+}
+
+void UMusicClock::ClearPlaybackRate()
+{
 	Tempo = 0.f;
 	TimeSignatureNum = 0;
 	TimeSignatureDenom = 0;
 	CurrentBeatsPerSecondCached = 0.f;
 	CurrentBarsPerSecondCached = 0.f;
 	ClockAdvanceRate = 1.f;
-	bLoopedThisFrame = false;
-	bSeekedThisFrame = false;
-	bSourceHasLooped = false;
-	LastOffsetJumpCounts.Reset();
 }
 
 void UMusicClock::UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockAdvanceRate)
@@ -728,45 +773,67 @@ void UMusicClock::UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockA
 
 void UMusicClock::BroadcastTimeDiscontinuities()
 {
-	if (!bSeekedThisFrame && !bLoopedThisFrame)
+	if (!CurrentPos || (!bSeekedThisFrame && !bLoopedThisFrame))
 	{
 		return;
 	}
 
+	// A listener may reset this clock mid-broadcast: work from copies, and stop once a reset has cleared the position.
+	const FMidiSongPos Previous = PrevPos.Get(FMidiSongPos::NoSongPos);
+	const FMidiSongPos Current(*CurrentPos);
+	const bool bLooped = bLoopedThisFrame;
 	if (bSeekedThisFrame)
 	{
-		MusicTimeDiscontinuityEvent.Broadcast(EMusicTimeDiscontinuityType::Seek, PrevPos, CurrentPos);
+		MusicTimeDiscontinuityEvent.Broadcast(EMusicTimeDiscontinuityType::Seek, Previous, Current);
+		if (!CurrentPos)
+		{
+			return;
+		}
 	}
-	if (bLoopedThisFrame)
+	if (bLooped)
 	{
-		MusicTimeDiscontinuityEvent.Broadcast(EMusicTimeDiscontinuityType::Loop, PrevPos, CurrentPos);
+		MusicTimeDiscontinuityEvent.Broadcast(EMusicTimeDiscontinuityType::Loop, Previous, Current);
 	}
 }
 
 void UMusicClock::BroadcastSongPosChanges()
 {
-	if (!CurrentPos.IsValid())
+	if (!CurrentPos)
 	{
 		return;
 	}
+	// A listener may reset this clock mid-broadcast: work from a copy, record the bar and beat before broadcasting,
+	// and stop once a reset has cleared the record.
+	const FMidiSongPos Pos = *CurrentPos;
 
-	const int32 CurrBar = FMath::FloorToInt32(CurrentPos.BarsIncludingCountIn);
-	if (LastBroadcastBar != CurrBar)
+	const int32 CurrBar = FMath::FloorToInt32(Pos.BarsIncludingCountIn);
+	const int32 CurrBeat = FMath::FloorToInt32(Pos.BeatsIncludingCountIn);
+	const bool bNewBar = !LastBroadcastBarBeat || LastBroadcastBarBeat->Bar != CurrBar;
+	const bool bNewBeat = !LastBroadcastBarBeat || LastBroadcastBarBeat->Beat != CurrBeat;
+	LastBroadcastBarBeat = FBroadcastBarBeat{ CurrBar, CurrBeat };
+
+	if (bNewBar)
 	{
-		BarEvent.Broadcast(CurrentPos.Timestamp.Bar);
-		LastBroadcastBar = CurrBar;
+		BarEvent.Broadcast(Pos.Timestamp.Bar);
+		if (!LastBroadcastBarBeat)
+		{
+			return;
+		}
 	}
 
-	const int32 CurrBeat = FMath::FloorToInt32(CurrentPos.BeatsIncludingCountIn);
-	if (LastBroadcastBeat != CurrBeat)
+	if (bNewBeat)
 	{
-		BeatEvent.Broadcast(CurrBeat, FMath::FloorToInt32(CurrentPos.Timestamp.Beat));
-		LastBroadcastBeat = CurrBeat;
+		BeatEvent.Broadcast(CurrBeat, FMath::FloorToInt32(Pos.Timestamp.Beat));
+		if (!LastBroadcastBarBeat)
+		{
+			return;
+		}
 	}
 
-	const FSongSection& SongSection = CurrentPos.CurrentSongSection;
+	const FSongSection& SongSection = Pos.CurrentSongSection;
 	if (LastBroadcastSection.StartTick != SongSection.StartTick || LastBroadcastSection.LengthTicks != SongSection.LengthTicks)
 	{
+		LastBroadcastSection = FSongSection(SongSection.Name, SongSection.StartTick, SongSection.LengthTicks);
 		const ISongMapEvaluator* Maps = GetSongMaps();
 		if (Maps)
 		{
@@ -774,6 +841,5 @@ void UMusicClock::BroadcastSongPosChanges()
 			float SectionLengthMs = Maps->TickToMs(SongSection.LengthTicks);
 			SectionEvent.Broadcast(SongSection.Name, SectionStartMs, SectionLengthMs);
 		}
-		LastBroadcastSection = FSongSection(SongSection.Name, SongSection.StartTick, SongSection.LengthTicks);
 	}
 }

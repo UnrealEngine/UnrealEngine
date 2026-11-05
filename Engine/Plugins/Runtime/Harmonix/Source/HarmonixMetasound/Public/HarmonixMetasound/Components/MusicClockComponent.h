@@ -296,11 +296,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API float GetDeltaBeat(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
+	/** The song position for the timebase. Is Valid is false until the song has started and a position is known; unknown positions are empty, all zero. */
+	//~ Blueprint only; C++ calls TryGetSongPos.
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API const FMidiSongPos& GetSongPos(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
+	UE_API FMidiSongPos GetSongPos(bool& bIsValid, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
+	/** The song position for the timebase on the previous frame. Is Valid is false when no position was known then, such as before the song started; unknown positions are empty, all zero. */
+	//~ Blueprint only; C++ calls TryGetPreviousSongPos.
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API const FMidiSongPos& GetPreviousSongPos(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
+	UE_API FMidiSongPos GetPreviousSongPos(bool& bIsValid, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
+
+	/** Unset until the clock has a position. */
+	UE_API const TOptional<FMidiSongPos>& TryGetSongPos(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
+
+	/** Unset when there was none. */
+	UE_API const TOptional<FMidiSongPos>& TryGetPreviousSongPos(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
 	/** Returns the remaining time until the end of the MIDI in milliseconds based on the timestamp corresponding to the passed Timebase */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
@@ -484,28 +494,6 @@ protected:
 	bool RunPastMusicEnd = false;
 
 public:
-	// Getter functions for the Blueprint properties exposed above...
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MusicClock")
-	UE_API FMidiSongPos GetCurrentSmoothedAudioRenderSongPos() const;
-
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MusicClock")
-	UE_API FMidiSongPos GetPreviousSmoothedAudioRenderSongPos() const;
-
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MusicClock")
-	UE_API FMidiSongPos GetCurrentVideoRenderSongPos() const;
-
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MusicClock")
-	UE_API FMidiSongPos GetPreviousVideoRenderSongPos() const;
-
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MusicClock")
-	UE_API FMidiSongPos GetCurrentPlayerExperiencedSongPos() const;
-
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MusicClock")
-	UE_API FMidiSongPos GetPreviousPlayerExperiencedSongPos() const;
-
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MusicClock")
-	UE_API FMidiSongPos GetCurrentRawAudioRenderSongPos() const;
-
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API float MeasureSpanProgress(const FMusicalTimeSpan& Span, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
@@ -539,9 +527,9 @@ public:
 		ConnectToCustomClockWithSettings(TInstancedStruct<FMusicClockSettingsBase>::Make(InMusicClockSettings));
 	}
 
-	UE_API FMidiSongPos CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
-
-	UE_API const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const;
+	/** The position SongTimeOffsetMs of song time (tempo-map time, not wall-clock time) past the current one. */
+	UE_DEPRECATED(6.0, "The offset is song time, not wall-clock time, and callers misread it. Use TryGetSongPos.")
+	UE_API FMidiSongPos CalculateSongPosWithOffset(float SongTimeOffsetMs, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
 	UE_API virtual float GetPositionSeconds() const override;
@@ -584,8 +572,13 @@ private:
 
 	FSongMaps DefaultMaps;
 	
-	int32 LastBroadcastBar = -1;
-	int32 LastBroadcastBeat = -1;
+	// The bar and beat last broadcast. Unset until the first broadcast, and after a reset.
+	struct FBroadcastBarBeat
+	{
+		int32 Bar = 0;
+		int32 Beat = 0;
+	};
+	TOptional<FBroadcastBarBeat> LastBroadcastBarBeat;
 	FSongSection LastBroadcastSongSection;
 #if !UE_BUILD_SHIPPING
 	// Holds a name for display, ideally shows the original source for the clock.
@@ -661,8 +654,10 @@ private:
 	UE_API void BindMusicSourceEvents();
 
 	UE_API void UpdateClock();
-	UE_API const FMidiSongPos& GetCurrentSongPosInternal(ECalibratedMusicTimebase Timebase) const;
-	UE_API const FMidiSongPos& GetPreviousSongPosInternal(ECalibratedMusicTimebase Timebase) const;
+
+	// The position, or what a clock with none reads as.
+	UE_API const FMidiSongPos& GetSongPosOrNone(ECalibratedMusicTimebase Timebase) const;
+	UE_API const FMidiSongPos& GetPreviousSongPosOrNone(ECalibratedMusicTimebase Timebase) const;
 };
 
 #undef UE_API

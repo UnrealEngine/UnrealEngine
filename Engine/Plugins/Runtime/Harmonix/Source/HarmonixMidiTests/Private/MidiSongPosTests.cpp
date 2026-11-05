@@ -1,0 +1,100 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+#include "HarmonixMidi/MidiConstants.h"
+#include "HarmonixMidi/MidiSongPos.h"
+#include "HarmonixMidi/SongMaps.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace HarmonixMidiTests::MidiSongPosTests
+{
+	// 120 BPM in 4/4 from bar 1, so a quarter note is a beat and every half second is a beat.
+	FSongMaps MakeMaps()
+	{
+		FSongMaps Maps;
+		Maps.AddTimeSignatureAtBarIncludingCountIn(0, 4, 4);
+		Maps.AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(120.0f), 0);
+		return Maps;
+	}
+
+	void CheckSongPos(FAutomationTestBase& Test, const FMidiSongPos& SongPos, float ExpectedSeconds, float ExpectedBars,
+		float ExpectedBeats, int32 ExpectedBar, float ExpectedBeat, const TCHAR* What)
+	{
+		Test.TestEqual(FString::Printf(TEXT("%s: SecondsIncludingCountIn"), What), SongPos.SecondsIncludingCountIn, ExpectedSeconds, 0.001f);
+		Test.TestEqual(FString::Printf(TEXT("%s: BarsIncludingCountIn"), What), SongPos.BarsIncludingCountIn, ExpectedBars, 0.001f);
+		Test.TestEqual(FString::Printf(TEXT("%s: BeatsIncludingCountIn"), What), SongPos.BeatsIncludingCountIn, ExpectedBeats, 0.001f);
+		Test.TestEqual(FString::Printf(TEXT("%s: Timestamp.Bar"), What), SongPos.Timestamp.Bar, ExpectedBar);
+		Test.TestEqual(FString::Printf(TEXT("%s: Timestamp.Beat"), What), SongPos.Timestamp.Beat, ExpectedBeat, 0.001f);
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiSongPosSetByTimeWithMapsTest,
+		"Harmonix.Midi.MidiSongPos.SetByTime.WithSongMaps",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiSongPosSetByTimeWithMapsTest,
+		"Harmonix.Midi.MidiSongPos.SetByTime.WithSongMaps",
+		"[MustPass]")
+	bool FMidiSongPosSetByTimeWithMapsTest::RunTest(const FString&)
+	{
+		const FSongMaps Maps = MakeMaps();
+
+		// 2.5 seconds at 120 BPM is 5 beats: bar 2, beat 2.
+		FMidiSongPos SongPos;
+		SongPos.SetByTime(2500.0f, Maps);
+		CheckSongPos(*this, SongPos, 2.5f, 1.25f, 5.0f, 2, 2.0f, TEXT("SetByTime 2500 ms"));
+
+		// Setting a reused position must overwrite every field, not keep the earlier one's.
+		SongPos.SetByTime(1000.0f, Maps);
+		CheckSongPos(*this, SongPos, 1.0f, 0.5f, 2.0f, 1, 3.0f, TEXT("SetByTime 1000 ms after 2500 ms"));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiSongPosSetByTickTest,
+		"Harmonix.Midi.MidiSongPos.SetByTick.WithSongMaps",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiSongPosSetByTickTest,
+		"Harmonix.Midi.MidiSongPos.SetByTick.WithSongMaps",
+		"[MustPass]")
+	bool FMidiSongPosSetByTickTest::RunTest(const FString&)
+	{
+		const FSongMaps Maps = MakeMaps();
+		const float TicksPerBeat = (float)Maps.GetTicksPerQuarterNote();
+
+		// 5 beats in is 2.5 seconds: bar 2, beat 2.
+		FMidiSongPos SongPos;
+		SongPos.SetByTick(5.0f * TicksPerBeat, Maps);
+		CheckSongPos(*this, SongPos, 2.5f, 1.25f, 5.0f, 2, 2.0f, TEXT("SetByTick 5 beats"));
+
+		// Setting a reused position must overwrite every field, not keep the earlier one's.
+		SongPos.SetByTick(9.0f * TicksPerBeat, Maps);
+		CheckSongPos(*this, SongPos, 4.5f, 2.25f, 9.0f, 3, 2.0f, TEXT("SetByTick 9 beats after 5 beats"));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiSongPosSetByTimeWithoutMapsTest,
+		"Harmonix.Midi.MidiSongPos.SetByTime.WithoutSongMaps",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiSongPosSetByTimeWithoutMapsTest,
+		"Harmonix.Midi.MidiSongPos.SetByTime.WithoutSongMaps",
+		"[MustPass]")
+	bool FMidiSongPosSetByTimeWithoutMapsTest::RunTest(const FString&)
+	{
+		// 1 second at 60 BPM in 4/4 is 1 beat: bar 1, beat 2.
+		FMidiSongPos SongPos;
+		SongPos.SetByTime(1000.0f, 60.0f, 4, 4, 1);
+		CheckSongPos(*this, SongPos, 1.0f, 0.25f, 1.0f, 1, 2.0f, TEXT("SetByTime 1000 ms at 60 BPM"));
+
+		// 7 seconds at 60 BPM is 7 beats: bar 2, beat 4.
+		SongPos.SetByTime(7000.0f, 60.0f, 4, 4, 1);
+		CheckSongPos(*this, SongPos, 7.0f, 1.75f, 7.0f, 2, 4.0f, TEXT("SetByTime 7000 ms at 60 BPM after 1000 ms"));
+		return true;
+	}
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

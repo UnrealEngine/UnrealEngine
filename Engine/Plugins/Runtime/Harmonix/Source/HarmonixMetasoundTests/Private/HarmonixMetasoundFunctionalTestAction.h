@@ -32,7 +32,7 @@ protected:
 };
 
 UCLASS(NotBlueprintable, meta=(DisplayName="Record Clock Output"))
-class UHarmonixMetasoundFunctonalTestActionRecordClockOutput : public UHarmonixFunctionalTestAction
+class UHarmonixMetasoundFunctionalTestActionRecordClockOutput : public UHarmonixFunctionalTestAction
 {
 	GENERATED_BODY()
 public:

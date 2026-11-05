@@ -25,7 +25,7 @@ FMusicTimerHandle UMusicTimerManager::AddTimerNative(const FMusicTimeInterval& T
 	return Handle;
 }
 
-void UMusicTimerManager::UpdateForGameFrame(const TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count>& CurrentSongPositions)
+void UMusicTimerManager::UpdateForGameFrame(const TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count>& CurrentSongPositions)
 {
 	if (GFrameCounter == LastUpdateFrame)
 	{
@@ -49,7 +49,7 @@ void UMusicTimerManager::UpdateForGameFrame(const TStaticArray<FMidiSongPos, (in
 			continue;
 		}
 
-		const FMidiSongPos& MidiSongPos = CurrentSongPositions[static_cast<int32>(CurrentTimer->GetTimebase())];
+		const FMidiSongPos& MidiSongPos = CurrentSongPositions[static_cast<int32>(CurrentTimer->GetTimebase())].Get(FMidiSongPos::NoSongPos);
 		const FMusicTimestamp& CurrentMusicalTimestamp = MidiSongPos.Timestamp;
 		FTimeSignature TimeSignature(MidiSongPos.TimeSigNumerator, MidiSongPos.TimeSigDenominator);
 		if(bool bDone = CurrentTimer->Update(CurrentMusicalTimestamp, TimeSignature))
@@ -97,14 +97,14 @@ void UMusicTimerManager::PauseTimer(const FMusicTimerHandle& Handle, bool bPause
 		return;
 	}
 
-	const FMusicTimestamp LastFrameMusicalTimestamp = LastUpdateFrameSongPositions[static_cast<int32>(Timer->GetTimebase())].Timestamp;
+	const FMusicTimestamp LastFrameMusicalTimestamp = LastUpdateFrameSongPositions[static_cast<int32>(Timer->GetTimebase())].Get(FMidiSongPos::NoSongPos).Timestamp;
 	if (bPause)
 	{
 		Timer->PausedTime = LastFrameMusicalTimestamp;
 	}
 	else
 	{
-		const FMidiSongPos& LastFrameMidiSongPos = LastUpdateFrameSongPositions[static_cast<int32>(Timer->GetTimebase())];
+		const FMidiSongPos& LastFrameMidiSongPos = LastUpdateFrameSongPositions[static_cast<int32>(Timer->GetTimebase())].Get(FMidiSongPos::NoSongPos);
 		FTimeSignature LastFrameTimeSignature(LastFrameMidiSongPos.TimeSigNumerator, LastFrameMidiSongPos.TimeSigDenominator);
 
 		const FMusicTimestamp& PausedTime = Timer->PausedTime.GetValue();

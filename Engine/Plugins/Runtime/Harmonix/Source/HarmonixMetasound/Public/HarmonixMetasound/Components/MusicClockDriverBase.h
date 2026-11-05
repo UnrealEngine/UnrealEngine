@@ -23,8 +23,6 @@ public:
 
 	UE_API void UpdateClockForGameFrame();
 
-	UE_API virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const;
-
 	// Maps a raw FPlatformTime::Seconds() value, plus OffsetSeconds, to song seconds on the clock's own ticks.
 	// Anchor-aware overrides interpolate between anchors; unset here, and until the first anchor.
 	virtual TOptional<double> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const
@@ -35,22 +33,19 @@ public:
 	UE_API double GetWallClockTime() const;
 
 	EMusicClockState GetState() const { return MusicClockState; }
-	UE_API const FMidiSongPos& GetCurrentSongPos(ECalibratedMusicTimebase Timebase) const;
-	UE_API const FMidiSongPos& GetPreviousSongPos(ECalibratedMusicTimebase Timebase) const;
+	// Unset until the timebase has a position.
+	UE_API const TOptional<FMidiSongPos>& TryGetCurrentSongPos(ECalibratedMusicTimebase Timebase) const;
+	UE_API const TOptional<FMidiSongPos>& TryGetPreviousSongPos(ECalibratedMusicTimebase Timebase) const;
 	UE_API float GetDeltaBarF(ECalibratedMusicTimebase Timebase) const;
 	UE_API float GetDeltaBeatF(ECalibratedMusicTimebase Timebase) const;
-
-	const FMidiSongPos& GetCurrentSmoothedAudioRenderSongPos() const { return CurrentSongPos[(int32)ECalibratedMusicTimebase::AudioRenderTime]; }
-	const FMidiSongPos& GetCurrentPlayerExperiencedSongPos() const { return CurrentSongPos[(int32)ECalibratedMusicTimebase::ExperiencedTime]; }
-	const FMidiSongPos& GetCurrentVideoRenderSongPos() const { return CurrentSongPos[(int32)ECalibratedMusicTimebase::VideoRenderTime]; }
-	const FMidiSongPos& GetCurrentRawAudioRenderSongPos() const { return CurrentSongPos[(int32)ECalibratedMusicTimebase::RawAudioRenderTime]; }
 
 	UE_API void Start();
 	UE_API void Pause();
 	UE_API void Continue();
 	UE_API void Stop();
 	
-	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const = 0;
+	// A driver without song maps of its own answers with its DefaultMaps.
+	virtual const ISongMapEvaluator& GetCurrentSongMapEvaluator() const = 0;
 
 	virtual bool LoopedThisFrame(ECalibratedMusicTimebase Timebase) const = 0;
 	virtual bool SeekedThisFrame(ECalibratedMusicTimebase Timebase) const = 0;
@@ -78,8 +73,8 @@ public:
 	float CurrentBarsPerSecond = 0.0f;
 	float CurrentClockAdvanceRate = 1.0f;
 
-	TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count> CurrentSongPos;
-	TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count> PrevSongPos;
+	TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count> CurrentSongPos;
+	TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count> PrevSongPos;
 
 	// TODO shouldn't these deltas be rolled into the MidiSongPos?
 	float DeltaBarF[(int32)ECalibratedMusicTimebase::Count];
@@ -94,9 +89,9 @@ protected:
 	
 	UE_API int32 GetArrayIndexForTimebase(ECalibratedMusicTimebase Timebase) const;
 
-	UE_API void SetCurrentSongPos(ECalibratedMusicTimebase Timebase, const FMidiSongPos& InSongPos);
-	UE_API void SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs, const ISongMapEvaluator& Map);
-	UE_API void SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick, const ISongMapEvaluator& Map);
+	UE_API void SetCurrentSongPos(ECalibratedMusicTimebase Timebase, const TOptional<FMidiSongPos>& InSongPos);
+	UE_API void SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs);
+	UE_API void SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick);
 
 private:
 

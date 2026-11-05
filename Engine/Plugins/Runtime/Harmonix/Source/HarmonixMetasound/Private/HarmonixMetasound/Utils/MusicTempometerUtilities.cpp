@@ -8,32 +8,19 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MusicTempometerUtilities)
 
-void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromClock(const UObject* InWorldContextObject, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance, const TObjectPtr<UMaterialParameterCollection>& InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMCPParameters, const UMusicClockComponent* InClockComponent)
+TOptional<FMidiSongPos> MusicTempometerUtilities::UpdateMaterialParameterCollectionFromClock(const UMusicClockComponent* InClockComponent, const TOptional<FMidiSongPos>& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance)
 {
-	if (InClockComponent)
+	if (!InClockComponent)
 	{
-		const FMidiSongPos MidiSongPos = InClockComponent->GetCurrentVideoRenderSongPos();
-		UpdateMaterialParameterCollectionFromSongPos(InWorldContextObject, MidiSongPos, MidiSongPos, InMaterialParameterCollection, InMCPParameters, InOutMaterialParameterCollectionInstance);
+		return {};
 	}
-}
-	
-void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(const UObject* InWorldContextObject, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance, const TObjectPtr<UMaterialParameterCollection>& InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMCPParameters, const FMidiSongPos& InMidiSongPos)
-{
-	UpdateMaterialParameterCollectionFromSongPos(InWorldContextObject, InMidiSongPos, InMidiSongPos, InMaterialParameterCollection, InMCPParameters, InOutMaterialParameterCollectionInstance);
-}
 
-FMidiSongPos MusicTempometerUtilities::UpdateMaterialParameterCollectionFromClock(const UMusicClockComponent* InClockComponent, const FMidiSongPos& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance)
-{
-	FMidiSongPos MidiSongPos;
-	if (InClockComponent)
-	{
-		MidiSongPos = InClockComponent->GetCurrentVideoRenderSongPos();
-		UpdateMaterialParameterCollectionFromSongPos(InClockComponent, MidiSongPos, InPreviousFrameMidiSongPos, InMaterialParameterCollection, InMPCParameters, InOutMaterialParameterCollectionInstance);
-	}
+	TOptional<FMidiSongPos> MidiSongPos = InClockComponent->TryGetSongPos(ECalibratedMusicTimebase::VideoRenderTime);
+	UpdateMaterialParameterCollectionFromSongPos(InClockComponent, MidiSongPos, InPreviousFrameMidiSongPos, InMaterialParameterCollection, InMPCParameters, InOutMaterialParameterCollectionInstance);
 	return MidiSongPos;
 }
 
-void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(const UObject* InWorldContextObject, const FMidiSongPos& InCurrentFrameMidiSongPos, const FMidiSongPos& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance)
+void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(const UObject* InWorldContextObject, const TOptional<FMidiSongPos>& InCurrentFrameMidiSongPos, const TOptional<FMidiSongPos>& InPreviousFrameMidiSongPos, const UMaterialParameterCollection* InMaterialParameterCollection, const FMusicTempometerMPCParameters& InMPCParameters, TWeakObjectPtr<UMaterialParameterCollectionInstance>& InOutMaterialParameterCollectionInstance)
 {
 	// Find a MaterialParameterCollectionInstance to update.
 	UMaterialParameterCollectionInstance* MaterialParameterCollectionInstance = InOutMaterialParameterCollectionInstance.Get();
@@ -54,13 +41,14 @@ void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(cons
 		}
 	}
 
-	// Update the parameters for each frame.
-	TTuple<const FMidiSongPos*, const FMusicTempometerMPCParameterNames*> Frames[] = {
+	// Update the parameters for each frame. A frame with no position writes zeros and an invalid timestamp.
+	TTuple<const TOptional<FMidiSongPos>*, const FMusicTempometerMPCParameterNames*> Frames[] = {
 		{ &InCurrentFrameMidiSongPos, &InMPCParameters.CurrentFrameParameterNames },
 		{ &InPreviousFrameMidiSongPos, &InMPCParameters.PreviousFrameParameterNames } };
 	for (auto& Frame : Frames)
 	{
-		const FMidiSongPos& MidiSongPos = *get<0>(Frame);
+		const TOptional<FMidiSongPos>& OptionalSongPos = *get<0>(Frame);
+		const FMidiSongPos& MidiSongPos = OptionalSongPos.Get(FMidiSongPos::NoSongPos);
 		const FMusicTempometerMPCParameterNames& MPCParameterNames = *get<1>(Frame);
 
 		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.SecondsIncludingCountInParameterName, MidiSongPos.SecondsIncludingCountIn);
@@ -77,6 +65,6 @@ void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(cons
 		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TimeSignatureNumeratorParameterName, MidiSongPos.TimeSigNumerator);
 		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TimeSignatureDenominatorParameterName, MidiSongPos.TimeSigDenominator);
 		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TempoParameterName, MidiSongPos.Tempo);
-		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TimestampValidParameterName, MidiSongPos.IsValid() ? 1.0f : 0.0f);
+		MaterialParameterCollectionInstance->SetScalarParameterValue(MPCParameterNames.TimestampValidParameterName, OptionalSongPos.IsSet() ? 1.0f : 0.0f);
 	}
 }

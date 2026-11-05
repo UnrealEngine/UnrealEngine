@@ -22,15 +22,13 @@ public:
 
 	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
 
-	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const override;
-
 	virtual void Disconnect() override;
 	virtual bool RefreshCurrentSongPos() override;
 	virtual void OnStart() override;
 	virtual void OnPause() override;
 	virtual void OnContinue() override;
 	virtual void OnStop() override;
-	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const override;
+	virtual const ISongMapEvaluator& GetCurrentSongMapEvaluator() const override;
 	
 	virtual bool LoopedThisFrame(ECalibratedMusicTimebase Timebase) const override;
 	virtual bool SeekedThisFrame(ECalibratedMusicTimebase Timebase) const override;
@@ -102,11 +100,14 @@ private:
 		float TempoMapMs = 0.0f;
 		float TempoMapTick = 0.0f;
 		float LocalTick = 0.0f;
+		bool bSeekDetected = false;
+		bool bLoopDetected = false;
 	};
 
-	FPerTimebaseSmoothedClockState AudioRenderState;
-	FPerTimebaseSmoothedClockState PlayerExperienceState;
-	FPerTimebaseSmoothedClockState VideoRenderState;
+	// Indexed by timebase. Raw audio render time reads the audio render entry, so its own is unused.
+	TStaticArray<FPerTimebaseSmoothedClockState, (int32)ECalibratedMusicTimebase::Count> SmoothedClockStates;
+	FPerTimebaseSmoothedClockState& GetSmoothedClockState(ECalibratedMusicTimebase Timebase);
+	const FPerTimebaseSmoothedClockState& GetSmoothedClockState(ECalibratedMusicTimebase Timebase) const;
 
 	UMetasoundGeneratorHandle::FOnAttached::FDelegate OnAttachedDelegate;
 	UMetasoundGeneratorHandle::FOnDetached::FDelegate OnDetachedDelegate;
@@ -116,15 +117,8 @@ private:
 	FDelegateHandle GeneratorIOUpdatedCallbackHandle;
 	FDelegateHandle GraphChangedCallbackHandle;
 	
-	bool AudioRenderSeekDetected = false;
-	bool AudioRenderLoopDetected = false;
-	bool PlayerExperiencedSeekDetected = false;
-	bool PlayerExperiencedLoopDetected = false;
-	bool VideoRenderSeekDetected = false;
-	bool VideoRenderLoopDetected = false;
-
-	FMidiSongPos CalculateSongPosAtMsForLoopingOrMonotonicClock(float AbsoluteMs, float& PositionTick, bool& SeekDetected, bool& LoopDetected) const;
-	FMidiSongPos CalculateSongPosAtMsForOffsetClock(float PositionMs, float ClockTickOffsetFromDrivingClock, float& PositionTick, bool& SeekDetected) const;
+	TOptional<FMidiSongPos> CalculateSongPosAtMsForLoopingOrMonotonicClock(float AbsoluteMs, float& PositionTick, bool& SeekDetected, bool& LoopDetected) const;
+	TOptional<FMidiSongPos> CalculateSongPosAtMsForOffsetClock(float PositionMs, float ClockTickOffsetFromDrivingClock, float& PositionTick, bool& SeekDetected) const;
 	bool CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const;
 
 	void UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick);

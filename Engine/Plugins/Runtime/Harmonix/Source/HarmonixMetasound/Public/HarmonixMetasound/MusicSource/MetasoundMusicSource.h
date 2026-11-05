@@ -92,9 +92,9 @@ public:
 	virtual Harmonix::ESourceState GetSourceState() const override;
 	virtual Harmonix::ESourceEvent GetLatestSourceEvent() const override;
 
-	virtual const FMidiSongPos& GetCurrentSongPos() const override;
-	virtual const FMidiSongPos& GetCurrentRawSongPos() const override;
-	virtual const FMidiSongPos& GetPreviousSongPos() const override;
+	virtual const TOptional<FMidiSongPos>& TryGetCurrentSongPos() const override;
+	virtual const TOptional<FMidiSongPos>& TryGetCurrentRawSongPos() const override;
+	virtual const TOptional<FMidiSongPos>& TryGetPreviousSongPos() const override;
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const override;
 	virtual float GetCurrentClockAdvanceRate() const override;
 
@@ -114,7 +114,7 @@ public:
 
 	// ---- Anchored time ----
 
-	// Song seconds as GetCurrentSongPos reports them, minus the loop wrap, at a real time plus delta OffsetSeconds.
+	// Song seconds as TryGetCurrentSongPos reports them, minus the loop wrap, at a real time plus delta OffsetSeconds.
 	// Unset before the first anchor.
 	UE_API TOptional<FMetasoundMusicSourceTime> GetSongTimeAtPlatformTime(double PlatformTimeSeconds, double OffsetSeconds = 0.0) const;
 
@@ -164,11 +164,11 @@ private:
 
 	// ---- Position State ----
 
-	FMidiSongPos CurrentPos;
-	FMidiSongPos PrevPos;
+	TOptional<FMidiSongPos> CurrentPos;
+	TOptional<FMidiSongPos> PrevPos;
 
 	/** The audio renderer's position as read from the history ring, before smoothing. */
-	FMidiSongPos RawPos;
+	TOptional<FMidiSongPos> RawPos;
 
 	// Created on first use, and only when WITH_MUSIC_CLOCK_HISTORY_DEBUG is on.
 	TSharedPtr<FMusicClockHistoryDebugLog> HistoryDebugLog;
@@ -214,12 +214,12 @@ private:
 	UE_API void UpdateSmoothedPositionForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick);
 
 	/** Song position with loop wrapping or monotonic advancement. bInferJumps false skips seek and loop detection. */
-	UE_API FMidiSongPos CalculateSongPosForLoopingOrMonotonic(float AbsoluteMs, float& InOutPositionTick, bool& OutSeekDetected, bool& OutLoopDetected,
-		bool bInferJumps = true) const;
+	UE_API FMidiSongPos CalculateSongPosForLoopingOrMonotonic(const HarmonixMetasound::Analysis::FSongMapChain& MapChain, float AbsoluteMs,
+		float& InOutPositionTick, bool& OutSeekDetected, bool& OutLoopDetected, bool bInferJumps = true) const;
 
 	/** Song position for an offset clock, ticks shifted from the tempo map. bInferJumps false skips seek detection. */
-	UE_API FMidiSongPos CalculateSongPosForOffsetClock(float PositionMs, float ClockTickOffset, float& InOutPositionTick, bool& OutSeekDetected,
-		bool bInferJumps = true) const;
+	UE_API FMidiSongPos CalculateSongPosForOffsetClock(const ISongMapEvaluator& Maps, float PositionMs, float ClockTickOffset,
+		float& InOutPositionTick, bool& OutSeekDetected, bool bInferJumps = true) const;
 
 	/** Detect a seek by comparing actual tick delta to expected delta based on tempo and frame time. */
 	UE_API bool CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const;

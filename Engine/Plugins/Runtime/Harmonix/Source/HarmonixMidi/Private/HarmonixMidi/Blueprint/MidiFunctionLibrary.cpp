@@ -67,11 +67,6 @@ float UMusicalTickFunctionLibrary::QuarterNoteToTick(float InQuarterNote)
 	return InQuarterNote * Harmonix::Midi::Constants::GTicksPerQuarterNote;
 }
 
-bool UMidiSongPosFunctionLibrary::IsSongPosValid(const FMidiSongPos& SongPos)
-{
-	return SongPos.IsValid();
-}
-
 FMidiSongPos UMidiSongPosFunctionLibrary::LerpSongPos(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha)
 {
 	return FMidiSongPos::Lerp(A, B, Alpha);

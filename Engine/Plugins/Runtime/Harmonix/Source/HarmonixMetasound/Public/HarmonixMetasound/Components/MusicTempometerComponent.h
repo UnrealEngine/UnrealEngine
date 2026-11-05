@@ -99,22 +99,41 @@ public:
 
 	/**
 	 * The FSongPos for which the game thread is currently issuing graphics rendering commands, according to calibration data.
+	 * Unset until the clock has a position.
 	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	const FMidiSongPos& GetSongPos() const
+	const TOptional<FMidiSongPos>& TryGetSongPos() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return SongPos;
+		return CurrentSongPos;
 	}
 
 	/**
-	 * The FSongPos for which the game thread previously issued graphics rendering commands.
+	 * The FSongPos for which the game thread previously issued graphics rendering commands. Unset when there was none.
 	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	const FMidiSongPos& GetPreviousFrameSongPos() const
+	const TOptional<FMidiSongPos>& TryGetPreviousFrameSongPos() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return PreviousFrameSongPos;
+		return PreviousSongPos;
+	}
+
+	/** The song position. Is Valid is false until the song has started and a position is known; unknown positions are empty, all zero. */
+	//~ Blueprint only; C++ calls TryGetSongPos.
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	FMidiSongPos GetSongPos(bool& bIsValid) const
+	{
+		const TOptional<FMidiSongPos>& SongPos = TryGetSongPos();
+		bIsValid = SongPos.IsSet();
+		return SongPos.Get(FMidiSongPos::NoSongPos);
+	}
+
+	/** The song position on the previous frame. Is Valid is false when no position was known then, such as before the song started; unknown positions are empty, all zero. */
+	//~ Blueprint only; C++ calls TryGetPreviousFrameSongPos.
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	FMidiSongPos GetPreviousFrameSongPos(bool& bIsValid) const
+	{
+		const TOptional<FMidiSongPos>& SongPos = TryGetPreviousFrameSongPos();
+		bIsValid = SongPos.IsSet();
+		return SongPos.Get(FMidiSongPos::NoSongPos);
 	}
 
 	/**
@@ -126,7 +145,7 @@ public:
 	float GetSecondsIncludingCountIn() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return SongPos.SecondsIncludingCountIn;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
 	}
 
 	/**
@@ -138,7 +157,7 @@ public:
 	float GetBarsIncludingCountIn() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return SongPos.BarsIncludingCountIn;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).BarsIncludingCountIn;
 	}
 
 	/**
@@ -150,7 +169,7 @@ public:
 	float GetBeatsIncludingCountIn() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return SongPos.BeatsIncludingCountIn;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).BeatsIncludingCountIn;
 	}
 
 	/**
@@ -161,7 +180,7 @@ public:
 	float GetSecondsFromBarOne() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return SongPos.SecondsFromBarOne;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).SecondsFromBarOne;
 	}
 
 	/**
@@ -174,7 +193,7 @@ public:
 	FMusicTimestamp GetTimestamp() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return SongPos.Timestamp;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).Timestamp;
 	}
 
 	/**
@@ -184,7 +203,7 @@ public:
 	float GetBarProgress() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return FMath::Fractional(SongPos.BarsIncludingCountIn);
+		return FMath::Fractional(CurrentSongPos.Get(FMidiSongPos::NoSongPos).BarsIncludingCountIn);
 	}
 
 	/**
@@ -194,7 +213,7 @@ public:
 	float GetBeatProgress() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return FMath::Fractional(SongPos.BeatsIncludingCountIn);
+		return FMath::Fractional(CurrentSongPos.Get(FMidiSongPos::NoSongPos).BeatsIncludingCountIn);
 	}
 
 	/**
@@ -204,7 +223,7 @@ public:
 	float GetTimeSignatureNumerator() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return SongPos.TimeSigNumerator;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).TimeSigNumerator;
 	}
 
 	/**
@@ -214,7 +233,7 @@ public:
 	float GetTimeSignatureDenominator() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return SongPos.TimeSigDenominator;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).TimeSigDenominator;
 	}
 
 	/**
@@ -224,7 +243,7 @@ public:
 	float GetTempo() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return SongPos.Tempo;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).Tempo;
 	}
 
 	/**
@@ -308,11 +327,8 @@ private:
 	UE_API void UpdateCachedSongPos() const;
 	UE_API void UpdateCachedSongPosIfNeeded() const;
 
-	UPROPERTY(BlueprintGetter = GetSongPos, Transient, Category = "MusicClock")
-	mutable FMidiSongPos SongPos;
-
-	UPROPERTY(BlueprintGetter = GetPreviousFrameSongPos, Transient, Category = "MusicClock")
-	mutable FMidiSongPos PreviousFrameSongPos;
+	mutable TOptional<FMidiSongPos> CurrentSongPos;
+	mutable TOptional<FMidiSongPos> PreviousSongPos;
 
 	mutable FCriticalSection SongPosUpdateMutex;
 	mutable uint64 LastFrameCounter;

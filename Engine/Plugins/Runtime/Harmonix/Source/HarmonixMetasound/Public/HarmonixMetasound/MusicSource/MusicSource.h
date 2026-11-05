@@ -77,17 +77,17 @@ public:
 
 	// ---- Time Production ----
 
-	/** The current musical position, updated once per frame via Update(). */
-	virtual const FMidiSongPos& GetCurrentSongPos() const = 0;
+	/** The current musical position, updated once per frame via Update(). Unset until the source has one. */
+	virtual const TOptional<FMidiSongPos>& TryGetCurrentSongPos() const = 0;
 
 	/**
 	 * The audio renderer's jittery position before smoothing into something stable
-	 * Prefer GetCurrentSongPos unless you know you need the raw audio render time.
+	 * Prefer TryGetCurrentSongPos unless you know you need the raw audio render time.
 	 */
-	virtual const FMidiSongPos& GetCurrentRawSongPos() const { return GetCurrentSongPos(); }
+	virtual const TOptional<FMidiSongPos>& TryGetCurrentRawSongPos() const { return TryGetCurrentSongPos(); }
 
-	/** The previous frame's musical position. */
-	virtual const FMidiSongPos& GetPreviousSongPos() const = 0;
+	/** The previous frame's musical position. Unset when there was none. */
+	virtual const TOptional<FMidiSongPos>& TryGetPreviousSongPos() const = 0;
 
 	/** The song maps used to convert between time and musical position. */
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const = 0;

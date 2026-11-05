@@ -7,7 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
-#include "Misc/ScopeExit.h"
+#include "Misc/ScopedCVar.h"
 #include "HarmonixMetasound/MusicClock/MusicClock.h"
 #include "HarmonixMetasound/MusicClock/TimeSource.h"
 #include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
@@ -261,17 +261,23 @@ namespace HarmonixMetasound::MusicClock::Tests
 		Source->Update();
 
 		UTEST_EQUAL("State is Running after start", Source->GetSourceState(), Harmonix::ESourceState::Running);
-		UTEST_GREATER("Position advanced past 0", Source->GetCurrentSongPos().SecondsIncludingCountIn, 0.f);
+		const TOptional<FMidiSongPos> First = Source->TryGetCurrentSongPos();
+		UTEST_TRUE("Position is set", First.IsSet());
+		UTEST_GREATER("Position advanced past 0", First->SecondsIncludingCountIn, 0.f);
 
-		float FirstPos = Source->GetCurrentSongPos().SecondsIncludingCountIn;
+		float FirstPos = First->SecondsIncludingCountIn;
 
 		TimeSource->AdvanceBy(0.5);
 		Source->Update();
 
+		const TOptional<FMidiSongPos> Previous = Source->TryGetPreviousSongPos();
+		const TOptional<FMidiSongPos> Current = Source->TryGetCurrentSongPos();
+		UTEST_TRUE("Previous pos is set", Previous.IsSet());
+		UTEST_TRUE("Current pos is set", Current.IsSet());
 		UTEST_NEARLY_EQUAL("Previous pos holds prior frame's value",
-			Source->GetPreviousSongPos().SecondsIncludingCountIn, FirstPos, 0.01f);
+			Previous->SecondsIncludingCountIn, FirstPos, 0.01f);
 		UTEST_GREATER("Current pos advanced further",
-			Source->GetCurrentSongPos().SecondsIncludingCountIn, FirstPos);
+			Current->SecondsIncludingCountIn, FirstPos);
 
 		return true;
 	}
@@ -300,7 +306,9 @@ namespace HarmonixMetasound::MusicClock::Tests
 		TimeSource->AdvanceBy(2.0);
 		Source->Update();
 
-		const FMidiSongPos& Pos = Source->GetCurrentSongPos();
+		const TOptional<FMidiSongPos> SongPos = Source->TryGetCurrentSongPos();
+		UTEST_TRUE("Position is set", SongPos.IsSet());
+		const FMidiSongPos& Pos = *SongPos;
 		UTEST_GREATER("Position advanced", Pos.SecondsIncludingCountIn, 0.f);
 		UTEST_EQUAL("Time sig numerator is 3", Pos.TimeSigNumerator, 3);
 		UTEST_EQUAL("Time sig denominator is 4", Pos.TimeSigDenominator, 4);
@@ -592,7 +600,9 @@ namespace HarmonixMetasound::MusicClock::Tests
 
 		UTEST_EQUAL("Source did not loop this frame", Source->LoopedThisFrame(), false);
 
-		const float PosMs = Source->GetCurrentSongPos().SecondsIncludingCountIn * 1000.f;
+		const TOptional<FMidiSongPos> SongPos = Source->TryGetCurrentSongPos();
+		UTEST_TRUE("Position is set", SongPos.IsSet());
+		const float PosMs = SongPos->SecondsIncludingCountIn * 1000.f;
 		UTEST_TRUE("Time ran unbounded past the loop end (no wrap)", PosMs > 4000.f);
 
 		return true;
@@ -932,7 +942,9 @@ namespace HarmonixMetasound::MusicClock::Tests
 		// Tick subsystem — should update source and clock
 		Subsystem->TickForTesting();
 
-		UTEST_GREATER("Source position advanced", Source->GetCurrentSongPos().SecondsIncludingCountIn, 0.f);
+		const TOptional<FMidiSongPos> SourcePos = Source->TryGetCurrentSongPos();
+		UTEST_TRUE("Source position is set", SourcePos.IsSet());
+		UTEST_GREATER("Source position advanced", SourcePos->SecondsIncludingCountIn, 0.f);
 		UTEST_GREATER("Clock position advanced", Clock->GetSecondsIncludingCountIn(), 0.f);
 
 		// Unregister
@@ -962,9 +974,9 @@ namespace HarmonixMetasound::MusicClock::Tests
 
 		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
 		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		const bool bWasAnchored = AnchoredCVar->GetBool();
-		AnchoredCVar->Set(true);
-		ON_SCOPE_EXIT { AnchoredCVar->Set(bWasAnchored); };
+		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
+		// A value set from the console outranks this one.
+		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
 
 		const TSharedPtr<FSongMaps> Maps = MakeShared<FSongMaps>(120.0f, 4, 4);
 		const UMidiClockUpdateSubsystem::FClockHistoryPtr History = MakeShared<FMidiClockSongPositionHistory>(64);
@@ -992,7 +1004,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 		Source->Update();
 		UTEST_FALSE("Attaching is not a seek", Source->SeekedThisFrame());
 		UTEST_FALSE("Attaching is not a loop", Source->LoopedThisFrame());
-		UTEST_TRUE("Anchored position is set", Source->GetCurrentSongPos().IsValid());
+		UTEST_TRUE("Anchored position is set", Source->TryGetCurrentSongPos().IsSet());
 
 		Write(Now - 0.10, 2.00, true, { 0, 1 });
 		Source->Update();
@@ -1008,6 +1020,57 @@ namespace HarmonixMetasound::MusicClock::Tests
 		UTEST_FALSE("A seek is not a loop", Source->LoopedThisFrame());
 		return true;
 	}
+
+	// =========================================================================
+	// A playing history with no anchor yet: the source runs with no position, and so does a clock offset from it.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundMusicSourceOffsetClockBeforeFirstAnchorTest,
+		"Harmonix.Metasound.MusicClock.UMetasoundMusicSource.OffsetClockHasNoPositionBeforeTheFirstAnchor",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundMusicSourceOffsetClockBeforeFirstAnchorTest::RunTest(const FString&)
+	{
+		using namespace HarmonixMetasound::Analysis;
+
+		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
+		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
+		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
+		// A value set from the console outranks this one.
+		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
+
+		const TSharedPtr<FSongMaps> Maps = MakeShared<FSongMaps>(120.0f, 4, 4);
+		const UMidiClockUpdateSubsystem::FClockHistoryPtr History = MakeShared<FMidiClockSongPositionHistory>(64);
+		History->UpdateMaps(Maps, 0, 0);
+		{
+			const int32 Tick = FMath::RoundToInt32(Maps->MsToTick(1000.0f));
+			FMidiClockSongPositionHistory::FScopedItemWriteRef Slot = History->Positions.GetNextAtomicWriteSlot();
+			Slot->UpToTick = Tick;
+			Slot->TempoMapTick = Tick;
+			Slot->CurrentSpeed = 1.0f;
+			Slot->CurrentTransportState = HarmonixMetasound::EMusicPlayerTransportState::Playing;
+			Slot->AnchorPlatformTime = 0.0; // Not an anchor.
+		}
+
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, History);
+
+		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Source));
+		OffsetClock->SetOffsetMs(-100.f);
+
+		++GFrameCounter;
+		Source->Update();
+		OffsetClock->UpdateForGameFrame();
+
+		UTEST_EQUAL("Source is running", Source->GetSourceState(), Harmonix::ESourceState::Running);
+		UTEST_FALSE("Source has no position", Source->TryGetCurrentSongPos().IsSet());
+		UTEST_EQUAL("Offset clock is running", OffsetClock->GetState(), EMusicClockState::Running);
+		UTEST_FALSE("Offset clock has no position", OffsetClock->TryGetCurrentSongPos().IsSet());
+		UTEST_EQUAL("Offset clock reads zero seconds", OffsetClock->GetSecondsIncludingCountIn(), 0.f);
+		UTEST_EQUAL("Offset clock has no delta", OffsetClock->GetDeltaBeat(), 0.f);
+		return true;
+	}
+
 }
 
 #endif
