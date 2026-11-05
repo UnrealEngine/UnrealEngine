@@ -136,14 +136,19 @@ struct FVniTypeAutoRegistrar
 	}
 };
 
-/** 
-Registrar declaration, specialized by each type to specify its binding func pointer. 
+/**
+Registrar declaration, specialized by each type to specify its binding func pointer.
 The function is included for cases when the type is defined only in a CPP file and the
 ipp file is getting included before it.  As the macros are currently setup, specialization
 is created inside the type definition and thus has access to the bind function regardless
 of it is is defined in the H or CPP file.
+
+TBindAccess is a type with a static Get() returning the binding function, rather than the
+function pointer itself. A function pointer template argument forces clang (CodeView debug
+info) to emit the inline binding function, and everything it references, in every TU that
+names the Registrar typedef.
 */
-template<typename T, BindingFuncPtr BindPtr>
+template<typename T, typename TBindAccess>
 struct TBindingAutoRegistrar;
 
 #if WITH_VERSE_BPVM

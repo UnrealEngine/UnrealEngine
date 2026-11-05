@@ -101,9 +101,9 @@
 // macro. On ELF/Mach-O platforms with merged modules the API macros are empty and the members instead get
 // promoted into the dynamic symbol table when another binary imports them - but that requires the symbols
 // to have default visibility, and -fvisibility-inlines-hidden poisons the instantiation's computed
-// visibility (the BindStruct non-type template argument is an inline member function, and an
-// instantiation's visibility is the minimum across its template arguments). Force default visibility
-// explicitly so cross-binary references can resolve.
+// visibility (an instantiation's visibility is the minimum across its template arguments, and the
+// binding accessor type's only member is an inline function). Force default visibility explicitly so
+// cross-binary references can resolve.
 #if defined(_MSC_VER)
 	#define V_AUTOBINDING_MEMBER_VISIBILITY
 #else
@@ -115,8 +115,8 @@
 	{ \
 		APIMacro bool GetRegistrationSingleton(_Verse_Private___::BindingFuncPtr, FVniTypeRegistration*& OutRegistration); \
 	} \
-	template<::_Verse_Private___::BindingFuncPtr BindPtr> \
-	struct ::_Verse_Private___::TBindingAutoRegistrar<::CppName, BindPtr> \
+	template<typename TBindAccess> \
+	struct ::_Verse_Private___::TBindingAutoRegistrar<::CppName, TBindAccess> \
 	{ \
 		static APIMacro V_AUTOBINDING_MEMBER_VISIBILITY bool bRegistered; \
 		static APIMacro V_AUTOBINDING_MEMBER_VISIBILITY FVniTypeRegistration* Registration; \
@@ -143,14 +143,20 @@
 			return true; \
 		} \
 	} \
-	template<::_Verse_Private___::BindingFuncPtr BindPtr> \
-	FVniTypeRegistration* ::_Verse_Private___::TBindingAutoRegistrar<::CppName, BindPtr>::Registration; \
-	template<::_Verse_Private___::BindingFuncPtr BindPtr> \
-	bool ::_Verse_Private___::TBindingAutoRegistrar<::CppName, BindPtr>::bRegistered \
-		= _V_AUTO_REGISTER_NAMESPACE_NAME::CppName::GetRegistrationSingleton(BindPtr, Registration);
+	template<typename TBindAccess> \
+	FVniTypeRegistration* ::_Verse_Private___::TBindingAutoRegistrar<::CppName, TBindAccess>::Registration; \
+	template<typename TBindAccess> \
+	bool ::_Verse_Private___::TBindingAutoRegistrar<::CppName, TBindAccess>::bRegistered \
+		= _V_AUTO_REGISTER_NAMESPACE_NAME::CppName::GetRegistrationSingleton(TBindAccess::Get(), Registration);
 
+// The binding function is passed through an accessor type instead of as a function pointer template
+// argument; see TBindingAutoRegistrar.
 #define V_DEFINE_AUTOBINDING_REGISTRAR() \
-	using Registrar = ::_Verse_Private___::TBindingAutoRegistrar<ThisClass, &ThisClass::_V_STRUCT_BINDING_FUNC_NAME>; \
+	struct _V_BindAccess___ \
+	{ \
+		static ::_Verse_Private___::BindingFuncPtr Get() { return &ThisClass::_V_STRUCT_BINDING_FUNC_NAME; } \
+	}; \
+	using Registrar = ::_Verse_Private___::TBindingAutoRegistrar<ThisClass, _V_BindAccess___>; \
 	friend class ::_Verse_Private___::FInteropUtils
 
 #define V_IMPLEMENT_STRUCT(CppModuleName, VStructName, VStructNameString, UStructNameString) \
@@ -734,7 +740,11 @@ struct TStructOpsTypeTraits<CppStruct> : TStructOpsTypeTraitsBase2<CppStruct>
 	namespace _V_AUTO_REGISTER_NAMESPACE_NAME::CppName \
 	{ \
 		APIMacro bool _V_ENUM_BINDING_FUNC_NAME(UField*, const TSharedRef<ISolarisRuntime>&); \
-		using Registrar = ::_Verse_Private___::TBindingAutoRegistrar<::CppName, &_V_ENUM_BINDING_FUNC_NAME>; \
+		struct _V_BindAccess___ \
+		{ \
+			static ::_Verse_Private___::BindingFuncPtr Get() { return &_V_ENUM_BINDING_FUNC_NAME; } \
+		}; \
+		using Registrar = ::_Verse_Private___::TBindingAutoRegistrar<::CppName, _V_BindAccess___>; \
 	} \
 	template<> inline UEnum* StaticEnum<::CppName>() \
 	{ \
