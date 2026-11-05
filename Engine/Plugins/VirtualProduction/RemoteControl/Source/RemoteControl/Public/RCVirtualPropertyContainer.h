@@ -84,7 +84,7 @@ public:
 	virtual URCVirtualPropertyInContainer* DuplicatePropertyWithCopy(const FName& InPropertyName, const FProperty* InSourceProperty, const uint8* InSourceContainerPtr, TSubclassOf<URCVirtualPropertyInContainer> InPropertyClass);
 
 	/**
-	 * Given a virtual property this funciton duplicates it (via DuplicateObject)
+	 * Given a virtual property this function duplicates it (via DuplicateObject)
 	 * and syncs the internal Controller Container and PropertyBag containers as well.
 	 *
 	 * @param InVirtualProperty				Virtual Property to be duplicated
