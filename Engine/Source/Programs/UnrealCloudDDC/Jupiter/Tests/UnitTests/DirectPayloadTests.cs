@@ -410,32 +410,51 @@ public class DirectPayloadTests
 	[TestMethod]
 	public async Task SynchronousDeliveryDoesNotAllocatePerRecordAsync()
 	{
-		foreach (int count in new[] { 20, 5000 })
+		const int SmallRecordCount = 20;
+		const int LargeRecordCount = 5000;
+		// Warm up the full delivery loop before measuring either input size.
+		for (int warmup = 0; warmup < 3; warmup++)
 		{
-			List<(DataStorePartitionKey Key, byte[] Payload)> entries = new List<(DataStorePartitionKey, byte[])>();
-			for (int index = 0; index < count; index++)
-			{
-				entries.Add((Key(index), new byte[] { 42 }));
-			}
-			await using TestFile stream = new TestFile(Segment(entries)) { SynchronousReads = true };
-			await using DataStoreObjectStreamReader reader = new DataStoreObjectStreamReader(stream, 128 * 1024, new KeyspaceId("test"), TableType.Blob, "00", DataStoreSegmentId.Zero);
-			await using DataStoreObjectStreamReader.PreparedPayloadRead prepared = reader.PreparePayloadRead(default);
-			int delivered = 0;
-			DataStorePayloadSink sink = new DataStorePayloadSink((DataStoreSegmentId _, DataStorePartitionKey key, ReadOnlySpan<byte> payload) => delivered++);
-			// The file reads completed synchronously before measurement. This measures only delivery on this thread,
-			// independently of the profiler's unreliable process-wide server-GC allocation counter.
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			Task replay = prepared.ReplayAsync(sink);
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-			Assert.IsTrue(replay.IsCompletedSuccessfully);
-			await replay;
-			Assert.AreEqual(count, delivered);
-			if (count == 5000)
-			{
-				Assert.IsTrue(allocated < 2048, $"Delivery allocated {allocated} bytes for {count} records.");
-			}
-			Console.WriteLine($"Synchronous payload delivery: {count} records, {allocated} allocated bytes.");
+			await MeasureSynchronousDeliveryAllocationAsync(LargeRecordCount);
 		}
+
+		long minimumSmallAllocation = long.MaxValue;
+		long minimumLargeAllocation = long.MaxValue;
+		// Minimum samples exclude isolated allocation spikes; the difference excludes fixed per-replay overhead.
+		for (int sample = 0; sample < 5; sample++)
+		{
+			long smallAllocation = await MeasureSynchronousDeliveryAllocationAsync(SmallRecordCount);
+			long largeAllocation = await MeasureSynchronousDeliveryAllocationAsync(LargeRecordCount);
+			minimumSmallAllocation = Math.Min(minimumSmallAllocation, smallAllocation);
+			minimumLargeAllocation = Math.Min(minimumLargeAllocation, largeAllocation);
+			Console.WriteLine($"Synchronous payload delivery sample {sample + 1}: {SmallRecordCount} records, {smallAllocation} bytes; {LargeRecordCount} records, {largeAllocation} bytes.");
+		}
+		long allocationGrowth = minimumLargeAllocation - minimumSmallAllocation;
+		Console.WriteLine($"Minimum delivery allocations: {minimumSmallAllocation} / {minimumLargeAllocation} bytes; growth: {allocationGrowth} bytes.");
+		Assert.IsTrue(allocationGrowth < 2048, $"Delivery allocation grew by {allocationGrowth} bytes between {SmallRecordCount} and {LargeRecordCount} records.");
+	}
+
+	private static async Task<long> MeasureSynchronousDeliveryAllocationAsync(int count)
+	{
+		List<(DataStorePartitionKey Key, byte[] Payload)> entries = new List<(DataStorePartitionKey, byte[])>();
+		for (int index = 0; index < count; index++)
+		{
+			entries.Add((Key(index), new byte[] { 42 }));
+		}
+		await using TestFile stream = new TestFile(Segment(entries)) { SynchronousReads = true };
+		await using DataStoreObjectStreamReader reader = new DataStoreObjectStreamReader(stream, 128 * 1024, new KeyspaceId("test"), TableType.Blob, "00", DataStoreSegmentId.Zero);
+		await using DataStoreObjectStreamReader.PreparedPayloadRead prepared = reader.PreparePayloadRead(default);
+		int delivered = 0;
+		DataStorePayloadSink sink = new DataStorePayloadSink((DataStoreSegmentId _, DataStorePartitionKey key, ReadOnlySpan<byte> payload) => delivered++);
+		// The file reads completed synchronously before measurement. This measures only delivery on this thread,
+		// independently of the profiler's unreliable process-wide server-GC allocation counter.
+		long before = GC.GetAllocatedBytesForCurrentThread();
+		Task replay = prepared.ReplayAsync(sink);
+		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+		Assert.IsTrue(replay.IsCompletedSuccessfully);
+		await replay;
+		Assert.AreEqual(count, delivered);
+		return allocated;
 	}
 
 	[TestMethod]
