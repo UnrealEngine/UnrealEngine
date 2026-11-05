@@ -3,6 +3,7 @@
 #include "RigVMRuntimeAsset.h"
 
 #include "RigVMHost.h"
+#include "RigVMModule.h"
 #include "RigVMCore/RigVMMemoryStorage.h"
 #include "StructUtils/PropertyBag.h"
 #include "Misc/StringOutputDevice.h"
@@ -397,6 +398,58 @@ FProperty* URigVMRuntimeAsset::FindGeneratedPropertyByName(const FName& InName)
 
 namespace UE::RigVM::Private
 {
+	// variables live in a property bag, which supports a single array level of a primitive, struct, enum or object type
+	static bool IsSupportedVariableType(const FString& InCPPType, const UObject* InCPPTypeObject)
+	{
+		// IsArrayType only checks the prefix, and FRigVMPropertyDescription verifies the closing bracket
+		const bool bIsArray = RigVMTypeUtils::IsArrayType(InCPPType);
+		if (bIsArray && !InCPPType.EndsWith(TEXT(">")))
+		{
+			return false;
+		}
+
+		const FString BaseCPPType = bIsArray ? RigVMTypeUtils::BaseTypeFromArrayType(InCPPType) : InCPPType;
+		if (BaseCPPType.IsEmpty() || RigVMTypeUtils::IsArrayType(BaseCPPType))
+		{
+			return false;
+		}
+
+		if (InCPPTypeObject)
+		{
+			// mirrors the check in the FRigVMPropertyDescription constructor
+			if (const UClass* Class = Cast<UClass>(InCPPTypeObject))
+			{
+				const bool bIsSupportedInterface = ::RigVMCore::SupportsUInterfaces() && Class->IsChildOf<UInterface>();
+				return bIsSupportedInterface || ::RigVMCore::SupportsUObjects();
+			}
+			return true;
+		}
+
+		// FText is left out, since CheckCPPTypeIntegrity requires a type object for it
+		static const FLazyName* const PrimitiveTypeNames[] = {
+			&RigVMTypeUtils::BoolTypeName,
+			&RigVMTypeUtils::UInt8TypeName,
+			&RigVMTypeUtils::IntTypeName,
+			&RigVMTypeUtils::Int32TypeName,
+			&RigVMTypeUtils::UInt32TypeName,
+			&RigVMTypeUtils::Int64TypeName,
+			&RigVMTypeUtils::UInt64TypeName,
+			&RigVMTypeUtils::FloatTypeName,
+			&RigVMTypeUtils::DoubleTypeName,
+			&RigVMTypeUtils::FNameTypeName,
+			&RigVMTypeUtils::FStringTypeName
+		};
+		const FName BaseCPPTypeName(*BaseCPPType);
+		for (const FLazyName* PrimitiveTypeName : PrimitiveTypeNames)
+		{
+			if (BaseCPPTypeName == PrimitiveTypeName->Resolve())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * Returns every metadata key currently on a variable's property.
 	 *
@@ -505,6 +558,48 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
 	if (!Variable.Name.IsNone())
 	{
+		FString NewCPPType = InCPPType;
+		TObjectPtr<UObject> NewCPPTypeObject = nullptr;
+
+		// scripting passes object paths as well as cpp types, and FixCPPTypeAndObject only resolves cpp types.
+		// build the type from the object directly, since a lookup by its short name could find a different object.
+		const bool bIsArray = RigVMTypeUtils::IsArrayType(InCPPType);
+		const FString InBaseCPPType = bIsArray ? RigVMTypeUtils::BaseTypeFromArrayType(InCPPType) : InCPPType;
+		const bool bIsObjectPath = InBaseCPPType.StartsWith(TEXT("/"));
+		if (bIsObjectPath)
+		{
+			NewCPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(InBaseCPPType);
+			if (NewCPPTypeObject)
+			{
+				NewCPPType = RigVMTypeUtils::CPPTypeFromObject(NewCPPTypeObject);
+				if (bIsArray)
+				{
+					NewCPPType = RigVMTypeUtils::ArrayTypeFromBaseType(NewCPPType);
+				}
+			}
+		}
+		else
+		{
+			// an unresolved type comes back empty from FixCPPTypeAndObject
+			RigVMTypeUtils::FixCPPTypeAndObject(NewCPPType, NewCPPTypeObject);
+		}
+		const FString NewBaseCPPType = RigVMTypeUtils::IsArrayType(NewCPPType) ? RigVMTypeUtils::BaseTypeFromArrayType(NewCPPType) : NewCPPType;
+		if ((bIsObjectPath && NewCPPTypeObject == nullptr) || NewCPPType.IsEmpty() ||
+			(NewCPPTypeObject == nullptr && RigVMTypeUtils::RequiresCPPTypeObject(NewBaseCPPType)))
+		{
+			UE_LOGF(LogRigVM, Warning, "Cannot change type of variable '%ls': type '%ls' could not be found.", *InName.ToString(), *InCPPType);
+			return false;
+		}
+
+		// reject types the property bag can't store, as the variable would be removed and not re-added
+		if (!UE::RigVM::Private::IsSupportedVariableType(NewCPPType, NewCPPTypeObject))
+		{
+			UE_LOGF(LogRigVM, Warning, "Cannot change type of variable '%ls': type '%ls' is not supported.", *InName.ToString(), *InCPPType);
+			return false;
+		}
+
+		const FRigVMGraphVariableDescription OldVariable = Variable;
+
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
@@ -512,18 +607,30 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		Modify();
-		RemoveMemberVariable(InName);
+		if (!RemoveMemberVariable(InName))
+		{
+			return false;
+		}
 
-		Variable.CPPType = InCPPType;
-		Variable.CPPTypeObject = nullptr;
+		Variable.CPPType = NewCPPType;
+		Variable.CPPTypeObject = NewCPPTypeObject;
 		Variable.CPPTypeObjectPath = NAME_None;
-		RigVMTypeUtils::FixCPPTypeAndObject(Variable.CPPType, Variable.CPPTypeObject);
 		Variable.bPublic = bIsPublic;
 		Variable.bPrivate = bIsReadOnly;
 		Variable.DefaultValue = InDefaultValue;
-		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
+		// copied, since the restore below may need the metadata again
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, PriorMetaData);
 
+		const int32 NumVariablesBeforeAdd = Variables.Num();
 		Variables.AddProperties({Description});
+
+		// never lose the variable: if the new type couldn't be added, put the old one back
+		const bool bChanged = Variables.Num() > NumVariablesBeforeAdd;
+		if (!bChanged)
+		{
+			UE_LOGF(LogRigVM, Warning, "Cannot change type of variable '%ls': type '%ls' could not be added.", *InName.ToString(), *InCPPType);
+			Variables.AddProperties({UE::RigVM::Private::MakeRebuildDescription(OldVariable, MoveTemp(PriorMetaData))});
+		}
 
 		// Restore original index
 		if (OriginalIndex != INDEX_NONE)
@@ -531,7 +638,7 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 			SetVariableIndex(Variable.Name, OriginalIndex);
 		}
 
-		return true;
+		return bChanged;
 	}
 	return false;
 }
@@ -809,6 +916,15 @@ bool URigVMRuntimeAsset::SetVariablePublic(const FName& InName, const bool bIsPu
 
 FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue)
 {
+	FString CPPType;
+	UObject* CPPTypeObject = nullptr;
+	RigVMTypeUtils::CPPTypeFromExternalVariable(InVariableToCreate, CPPType, &CPPTypeObject);
+	if (!UE::RigVM::Private::IsSupportedVariableType(CPPType, CPPTypeObject))
+	{
+		UE_LOGF(LogRigVM, Warning, "Cannot create variable '%ls': type '%ls' is not supported.", *InVariableToCreate.GetName().ToString(), *InVariableToCreate.GetExtendedCPPType().ToString());
+		return NAME_None;
+	}
+
 	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InVariableToCreate.GetName());
 	Modify();
 	
@@ -842,10 +958,6 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 		VariableName = FString::Printf(TEXT("%s_%d"), *BaseName, SuffixIndex++);
 		FRigVMPropertyDescription::SanitizeName(VariableName, true);
 	}
-	
-	FString CPPType;
-	UObject* CPPTypeObject = nullptr;
-	RigVMTypeUtils::CPPTypeFromExternalVariable(InVariableToCreate, CPPType, &CPPTypeObject);
 
 	FRigVMPropertyDescription Description(*VariableName, CPPType, CPPTypeObject, InDefaultValue, true);
 	Description.Guid = InVariableToCreate.GetGuid();
