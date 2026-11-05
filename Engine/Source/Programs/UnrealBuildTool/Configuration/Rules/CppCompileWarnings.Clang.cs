@@ -306,6 +306,27 @@ namespace UnrealBuildTool
 		private WarningLevel _inconsistentMissingOverrideWarningLevel;
 
 		/// <summary>
+		/// Indicates what warning/error level to treat virtual functions that override a base class function but are not marked override.
+		/// Clang -
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wsuggest-override
+		/// </summary>
+		/// <remarks>
+		/// Clang leaves this warning off by default, so <see cref="WarningLevel.Off"/> emits no arguments and leaves existing compile command lines unchanged.
+		/// Enable per target or module, e.g. CppCompileWarningSettings.SuggestOverrideWarningLevel = WarningLevel.Warning;
+		/// </remarks>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
+		[WarningsClangToolChain(null, ["-Wsuggest-override", "-Wno-error=suggest-override"], ["-Wsuggest-override"])]
+		[WarningsVCClang(null, ["-Wsuggest-override", "-Wno-error=suggest-override"], ["-Wsuggest-override"])]
+		[BasicWarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel SuggestOverrideWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.SuggestOverrideWarningLevel, _suggestOverrideWarningLevel);
+			set => _suggestOverrideWarningLevel = value;
+		}
+		private WarningLevel _suggestOverrideWarningLevel;
+
+		/// <summary>
 		/// Indicates what warning/error level to treat incorrect usages of std::offsetof, such as with non-POD types, where behavior is undefined.
 		/// Clang -
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#winvalid-offsetof
