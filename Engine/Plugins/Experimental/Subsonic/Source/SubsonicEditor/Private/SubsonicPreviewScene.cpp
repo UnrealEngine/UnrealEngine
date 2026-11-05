@@ -4,12 +4,14 @@
 
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
+#include "AudioModulation.h"
 #include "Components/SceneComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
 #include "Sound/SoundSubmix.h"
+#include "StandardActions/SubsonicAction_ControlBusMix.h"
 #include "SubsonicCoreLog.h"
 
 
@@ -185,6 +187,14 @@ namespace UE::Subsonic::Editor
 		{
 			Device->StopAllSounds(true /* bShouldStopUISounds */);
 			Device->Flush(GetWorld());
+		}
+
+		// Stopping sounds leaves Control Bus Mixes active, so an untimed one would carry into the next audition.
+		AudioModulation::FAudioModulationManager* Modulation = ControlBusMixAction::FindModulationManager(GetAudioDeviceId());
+		if (Modulation)
+		{
+			ControlBusMixAction::DeactivateInstancedMixes(GetAudioDeviceId());
+			Modulation->DeactivateAllBusMixes();
 		}
 	}
 

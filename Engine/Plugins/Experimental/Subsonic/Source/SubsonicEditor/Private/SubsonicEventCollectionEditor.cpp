@@ -29,6 +29,7 @@
 #include "ScopedTransaction.h"
 #include "Settings/LevelEditorMiscSettings.h"
 #include "Sound/SoundWave.h"
+#include "SoundControlBusMix.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "StructUtils/InstancedStruct.h"
@@ -79,6 +80,18 @@ namespace UE::Subsonic::Editor
 		TransactionFunc(Collection.GetMutableDefinition());
 	}
 
+	void CallOnPostDuplicate(USubsonicEventCollection& Collection, TConstArrayView<Core::FSubsonicEventActionDefinition*> CopiedActions)
+	{
+		for (Core::FSubsonicEventActionDefinition* CopiedAction : CopiedActions)
+		{
+			Core::FSubsonicEventActionBase* Action = CopiedAction->GetMutableActionBase();
+			if (Action)
+			{
+				Action->OnPostDuplicate(CopiedActions, &Collection);
+			}
+		}
+	}
+
 	namespace EventCollectionEditorPrivate
 	{
 		const FName TabName_Analyzers = "SubsonicEventCollectionEditor_Analyzers";
@@ -89,6 +102,26 @@ namespace UE::Subsonic::Editor
 		const FName TabName_Viewport = "SubsonicEventCollectionEditor_Viewport";
 
 		constexpr double IconLerpDuration = 0.5;
+
+		// Every action of the named events. Call after the edit's inserts, which can reallocate action arrays.
+		TArray<Core::FSubsonicEventActionDefinition*> GetMutableEventActions(Core::FSubsonicEventCollectionDefinition& Definition, TConstArrayView<FName> EventNames)
+		{
+			TArray<Core::FSubsonicEventActionDefinition*> Actions;
+			for (const FName EventName : EventNames)
+			{
+				Core::FSubsonicEvent* Event = Definition.GetMutableEvents().Find(EventName);
+				if (!Event)
+				{
+					continue;
+				}
+
+				for (Core::FSubsonicEventActionDefinition& Action : Event->GetMutableActionCollection())
+				{
+					Actions.Add(&Action);
+				}
+			}
+			return Actions;
+		}
 
 		class FActionDragDropOp : public FDragDropOperation
 		{
@@ -411,6 +444,8 @@ namespace UE::Subsonic::Editor
 				{
 					ActionBodyExpansionOverrides.Add(ExpansionKey, true);
 				}
+
+				RefreshEventListLayout();
 			}
 
 			return Reply;
@@ -591,9 +626,6 @@ namespace UE::Subsonic::Editor
 					const FSubsonicEventActionDefinition* ReplacedAction = NamedCollection ? FindEffectiveAction(*NamedCollection, HandleRef->GetAction()) : nullptr;
 					const TArray<FName> Names = NameTypes::GetCarriedNames(ActionStruct, ReplacedAction ? &ReplacedAction->GetAction() : nullptr);
 
-					// A name that does not carry over is asked for on the card, and the open list or text box closes when
-					// it loses keyboard focus, so the selected row must not take it.
-					const bool bNeedsName = Names.Contains(NAME_None);
 					bool bIsTypeSet = false;
 					TransactEventCollection(FText::Format(LOCTEXT("SetActionDescription", "Set action type to '{0}'"), ActionStruct.GetDisplayNameText()), [&HandleRef, &ActionStruct, &Names, &bIsTypeSet](FSubsonicEventCollectionDefinition& Definition)
 					{
@@ -601,13 +633,10 @@ namespace UE::Subsonic::Editor
 						{
 							TInstancedStruct<FSubsonicEventActionBase> NewConfig;
 							NewConfig.InitializeAsScriptStruct(&ActionStruct);
-							if (Names.IsEmpty())
+							NameTypes::SetSlotNames(ActionStruct, NewConfig.GetMutableMemory(), Names);
+							if (NameTypes::FindUsedNameSlots(ActionStruct, NewConfig.Get()).IsEmpty())
 							{
 								FSubsonicEventActionBase::InitializeDefaultActionName(NewConfig, HandleRef->GetEvent());
-							}
-							else
-							{
-								NameTypes::SetSlotNames(ActionStruct, NewConfig.GetMutableMemory(), Names);
 							}
 							Action->SetAction(MoveTemp(NewConfig));
 							bIsTypeSet = true;
@@ -617,12 +646,9 @@ namespace UE::Subsonic::Editor
 					if (bIsTypeSet)
 					{
 						// Asked before the rebuild, which then keeps the action's event in view when the new type takes it
-						// out of the tree's filter.
-						if (bNeedsName)
-						{
-							BeginActionNameRequest(HandleRef->GetAction());
-						}
-
+						// out of the tree's filter. The open list or text box closes when it loses keyboard focus, so the
+						// selected row must not take it.
+						const bool bNeedsName = BeginActionNameRequest(HandleRef->GetAction());
 						RebuildEventTree(true /* bRebuildListView */);
 						SelectActionInTree(HandleRef->GetAction(), !bNeedsName /* bTakeKeyboardFocus */);
 					}
@@ -633,12 +659,40 @@ namespace UE::Subsonic::Editor
 				SNew(STextBlock).Text(ActionDisplayName)
 			];
 
+			// The view's prefix reads right after the type, as part of the header's sentence.
+			TSharedRef<SWidget> TypePicker = ComboBox.ToSharedRef();
+			const TSharedPtr<ISubsonicActionEventViewCustomization>& PrefixCustomization = HandleVariant->GetCustomization();
+			if (PrefixCustomization.IsValid())
+			{
+				TypePicker = SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						ComboBox.ToSharedRef()
+					]
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SBox)
+						.Visibility_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+						{
+							return IsActionEventViewActive(*HandleRef) ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+						[
+							PrefixCustomization->BuildRowPrefix(HandleVariant->GetCustomizationContext())
+						]
+					];
+			}
+
 			TSharedRef<SHorizontalBox> ActionNameBox = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.AutoWidth()
 			[
-				BuildActionHeader(HandleVariant.ToSharedRef(), ComboBox.ToSharedRef())
+				BuildActionHeader(HandleVariant.ToSharedRef(), TypePicker)
 			]
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
@@ -647,6 +701,17 @@ namespace UE::Subsonic::Editor
 			[
 				SNew(STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
+				.Visibility_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+				{
+					const TSharedPtr<ISubsonicActionEventViewCustomization>& Customization = HandleRef->GetCustomization();
+					if (!Customization.IsValid() || !IsActionEventViewActive(*HandleRef))
+					{
+						return EVisibility::Visible;
+					}
+
+					const bool bShowsInfo = Customization->ShowsDisplayInfo(HandleRef->GetCustomizationContext());
+					return bShowsInfo ? EVisibility::Visible : EVisibility::Collapsed;
+				})
 				.Text_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
 				{
 					if (const USubsonicEventCollection* Collection = GetEventCollection())
@@ -728,6 +793,8 @@ namespace UE::Subsonic::Editor
 						{
 							ActionBodyExpansionOverrides.Add(ExpansionKey, !IsActionBodyVisible(*HandleRef));
 						}
+
+						RefreshEventListLayout();
 						return FReply::Handled();
 					})
 					[
@@ -1138,6 +1205,7 @@ namespace UE::Subsonic::Editor
 							if (const FSubsonicEvent* Inherited = Definition.FindEffectiveEvent(EventName))
 							{
 								Definition.AddEvent(EventName, CollectionUtilities::DuplicateEvent(*Inherited));
+								CallOnPostDuplicate(*GetEventCollection(), EventCollectionEditorPrivate::GetMutableEventActions(Definition, { EventName }));
 							}
 							Definition.SetAutoAudition(EventName, bInheritedAutoAudition);
 						});
@@ -1321,6 +1389,8 @@ namespace UE::Subsonic::Editor
 				{
 					CollapsedEventNames.Add(EventName);
 				}
+
+				RefreshEventListLayout();
 				return FReply::Handled();
 			})
 			[
@@ -1569,6 +1639,7 @@ namespace UE::Subsonic::Editor
 			.OnSelectionChanged(this, &FEventCollectionEditor::OnActionList_SelectionChanged)
 			.OnContextMenuOpening(this, &FEventCollectionEditor::BuildEventTreeContextMenu)
 			.OnKeyDownHandler(this, &FEventCollectionEditor::HandleEventTreeKeyDown)
+			.OnItemsRebuilt(this, &FEventCollectionEditor::OnActionListRowsGenerated)
 			.SelectionMode(ESelectionMode::Single);
 
 		ActionListViews.Add(EventName, ActionList);
@@ -1759,6 +1830,9 @@ namespace UE::Subsonic::Editor
 			{
 				EventListView->SetSelection(Handle, ESelectInfo::Direct);
 				EventListView->RequestScrollIntoView(Handle);
+
+				// The pending restore would otherwise scroll back from the first card.
+				PendingEventListScrollOffset.Reset();
 				return;
 			}
 		}
@@ -1785,6 +1859,41 @@ namespace UE::Subsonic::Editor
 				}
 			}
 		}
+
+		RefreshEventListLayout();
+	}
+
+	void FEventCollectionEditor::RefreshEventListLayout()
+	{
+		// A user's expand or collapse keeps whatever offset results.
+		PendingEventListScrollOffset.Reset();
+		if (EventListView.IsValid())
+		{
+			EventListView->RequestListRefresh();
+		}
+	}
+
+	void FEventCollectionEditor::OnActionListRowsGenerated()
+	{
+		if (!EventListView.IsValid())
+		{
+			return;
+		}
+
+		const bool bWasSnappedToTop = EventListView->GetScrollOffset() == 0.0f;
+		if (bWasSnappedToTop && PendingEventListScrollOffset.IsSet())
+		{
+			EventListView->SetScrollOffset(PendingEventListScrollOffset.GetValue());
+		}
+		EventListView->RequestListRefresh();
+	}
+
+	void FEventCollectionEditor::OnEventListRowsGenerated()
+	{
+		if (EventListView.IsValid() && EventListView->GetScrollOffset() > 0.0f)
+		{
+			PendingEventListScrollOffset.Reset();
+		}
 	}
 
 	void FEventCollectionEditor::CollapseAllEvents()
@@ -1809,6 +1918,8 @@ namespace UE::Subsonic::Editor
 				}
 			}
 		}
+
+		RefreshEventListLayout();
 	}
 
 	void FEventCollectionEditor::ForegroundTab(FName TabName) const
@@ -2035,6 +2146,14 @@ namespace UE::Subsonic::Editor
 					Context.OnMutated = FOnActionEventViewMutated::CreateSP(this, &FEventCollectionEditor::HandleActionEventViewMutated);
 					Context.OnRequestRefresh = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::RequestActionEventViewRefresh);
 					Context.OnRequestSelectRow = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::SelectActionRowInList, ActionPtr.ToWeakPtr());
+					Context.OnGetAuditionDeviceId = FOnGetAuditionDeviceId::CreateSPLambda(this, [this]()
+					{
+						return PreviewScene.IsValid() ? PreviewScene->GetAudioDeviceId() : static_cast<::Audio::FDeviceId>(INDEX_NONE);
+					});
+					Context.OnRequestName = FSimpleDelegate::CreateSPLambda(this, [this, ActionHandle]()
+					{
+						BeginActionNameRequest(ActionHandle);
+					});
 					ActionPtr->SetCustomization(MoveTemp(Customization), MoveTemp(Context));
 				}
 
@@ -2047,6 +2166,15 @@ namespace UE::Subsonic::Editor
 		if (bRebuildListView && EventListView.IsValid())
 		{
 			EventListView->RequestListRefresh();
+
+			// Fresh cards are measured before their nested action lists generate rows, so the first pass under-sizes them
+			// and can snap the list to the top; OnActionListRowsGenerated re-measures and restores the offset.
+			PendingEventListScrollOffset.Reset();
+			const float ScrollOffset = EventListView->GetScrollOffset();
+			if (ScrollOffset > 0.0f)
+			{
+				PendingEventListScrollOffset = ScrollOffset;
+			}
 		}
 	}
 
@@ -2231,6 +2359,28 @@ namespace UE::Subsonic::Editor
 			});
 		});
 
+		// A card edit to a mix, or another subobject of the collection, goes through no action edit, so the row
+		// diagnostics refresh here.
+		FCoreUObjectDelegates::OnObjectPropertyChanged.AddSPLambda(this, [this](UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+		{
+			const bool bIsInteractive = (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) != 0;
+			const USubsonicEventCollection* EditedCollection = GetEventCollection();
+			if (bIsInteractive || !Object || !EditedCollection)
+			{
+				return;
+			}
+
+			const UObject* Outer = Object->GetOuter();
+			const bool bIsCollectionSubobject = Outer == EditedCollection;
+			const bool bIsMix = Object->IsA<USoundControlBusMix>();
+			if (!bIsCollectionSubobject && !bIsMix)
+			{
+				return;
+			}
+
+			RefreshValidationDiagnostics();
+		});
+
 		// Register handler to show a confirmation dialog when a structural parameter change
 		// (type or name change) would invalidate editor property bindings.
 		StaleBindingsDelegateHandle = StaleBindingsDelegate.AddLambda([WeakCol = TWeakObjectPtr<USubsonicEventCollection>(Collection)](const FStaleBindingsMap& StaleBindings, EStaleBindingResponse& OutResponse)
@@ -2387,6 +2537,7 @@ namespace UE::Subsonic::Editor
 			.OnSelectionChanged(this, &FEventCollectionEditor::OnEventList_SelectionChanged)
 			.OnContextMenuOpening(this, &FEventCollectionEditor::BuildEventTreeContextMenu)
 			.OnKeyDownHandler(this, &FEventCollectionEditor::HandleEventTreeKeyDown)
+			.OnItemsRebuilt(this, &FEventCollectionEditor::OnEventListRowsGenerated)
 			.SelectionMode(ESelectionMode::Single);
 		EventList->OnBackgroundClicked = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::ClearEventTreeSelection);
 		EventListView = EventList;
@@ -2736,30 +2887,41 @@ namespace UE::Subsonic::Editor
 			ActionStruct->GetDisplayNameText(),
 			FText::FromName(EventHandle.EventName));
 
-		// An action with a name member is named by the user rather than by default.
-		const bool bHasNameMember = !NameTypes::FindNameSlots(*ActionStruct).IsEmpty();
 		int32 NewActionIndex = INDEX_NONE;
-		TransactEventCollection(TransactionDesc, [&EventHandle, ActionStruct, bHasNameMember, &NewActionIndex](FSubsonicEventCollectionDefinition& Definition)
+		TransactEventCollection(TransactionDesc, [&EventHandle, ActionStruct, &NewActionIndex](FSubsonicEventCollectionDefinition& Definition)
 		{
 			if (FSubsonicEventActionDefinition* NewAction = Definition.AddAction(EventHandle, INDEX_NONE))
 			{
 				TInstancedStruct<FSubsonicEventActionBase> NewConfig;
 				NewConfig.InitializeAsScriptStruct(ActionStruct);
-				if (!bHasNameMember)
+
+				// An action that uses a name member is named by the user rather than by default.
+				const bool bUsesName = !NameTypes::FindUsedNameSlots(*ActionStruct, NewConfig.Get()).IsEmpty();
+				if (!bUsesName)
 				{
 					FSubsonicEventActionBase::InitializeDefaultActionName(NewConfig, EventHandle);
 				}
 				NewAction->SetAction(MoveTemp(NewConfig));
-				NewActionIndex = Definition.FindMutableEvent(EventHandle)->GetActionCollection().Num() - 1;
+
+				// Appended, so it's the last action.
+				const FSubsonicEvent* Event = Definition.FindEvent(EventHandle);
+				if (Event)
+				{
+					NewActionIndex = Event->GetActionCollection().Num() - 1;
+				}
 			}
 		});
 
-		if (NewActionIndex != INDEX_NONE)
+		if (NewActionIndex == INDEX_NONE)
 		{
-			BeginActionNameRequest({ .Event = EventHandle, .Index = NewActionIndex });
+			RebuildEventTree(true /* bRebuildListView */);
+			return;
 		}
 
-		RebuildEventTree(true /* bRebuildListView */);
+		// Move the Inspector off any prior selection onto the new action, leaving focus to a name request.
+		const FActionHandle NewActionHandle { .Event = EventHandle, .Index = NewActionIndex };
+		const bool bNeedsName = BeginActionNameRequest(NewActionHandle);
+		SelectActionInTree(NewActionHandle, !bNeedsName /* bTakeKeyboardFocus */);
 	}
 
 	bool FEventCollectionEditor::BeginActionNameRequest(const Core::FActionHandle& ActionHandle)
@@ -2773,7 +2935,7 @@ namespace UE::Subsonic::Editor
 		}
 
 		// One member is asked for at a time; any other member without a name is left for the user to fill on the card.
-		const TArray<NameTypes::FNameSlot> Slots = NameTypes::FindNameSlots(*ActionStruct);
+		const TArray<NameTypes::FNameSlot> Slots = NameTypes::FindUsedNameSlots(*ActionStruct, ActionDefinition->GetAction().Get());
 		const NameTypes::FNameSlot* UnnamedSlot = Slots.FindByPredicate([ActionDefinition, ActionStruct](const NameTypes::FNameSlot& Slot)
 		{
 			return NameTypes::GetSlotName(*ActionStruct, ActionDefinition->GetAction().GetMemory(), Slot.PropertyName).IsNone();
@@ -2981,6 +3143,7 @@ namespace UE::Subsonic::Editor
 			if (FSubsonicEventActionDefinition* NewAction = Definition.AddAction(ActionHandle.Event, ActionHandle.Index + 1))
 			{
 				*NewAction = ActionCopy;
+				CallOnPostDuplicate(*GetEventCollection(), { NewAction });
 			}
 		});
 
@@ -3002,9 +3165,10 @@ namespace UE::Subsonic::Editor
 		// same parameter surface, so nothing it referenced can have become unresolvable.
 		FSubsonicEvent Instance = CollectionUtilities::DuplicateEvent(*SourceEvent);
 		const FName NewEventName = GenerateUniqueEventName(EventName);
-		TransactEventCollection(LOCTEXT("DuplicateEventDescription", "Duplicate Subsonic event"), [NewEventName, &Instance](FSubsonicEventCollectionDefinition& Definition)
+		TransactEventCollection(LOCTEXT("DuplicateEventDescription", "Duplicate Subsonic event"), [this, NewEventName, &Instance](FSubsonicEventCollectionDefinition& Definition)
 		{
 			Definition.AddEvent(NewEventName, MoveTemp(Instance));
+			CallOnPostDuplicate(*GetEventCollection(), EventCollectionEditorPrivate::GetMutableEventActions(Definition, { NewEventName }));
 		});
 
 		SyncCollectionToRegistry();
@@ -3165,6 +3329,9 @@ namespace UE::Subsonic::Editor
 		TSharedRef<FHandleVariant> ActionVariant = MakeShared<FHandleVariant>();
 		ActionVariant->Set(ActionHandle);
 		OnEventTree_RowSelected(ActionVariant, ESelectInfo::Direct);
+
+		// Expand the card so the selected row is visible.
+		CollapsedEventNames.Remove(ActionHandle.Event.EventName);
 
 		PendingActionSelection = ActionHandle;
 		RebuildEventTree(true /* bRebuildListView */);
@@ -3386,7 +3553,7 @@ namespace UE::Subsonic::Editor
 		USubsonicEventCollection* Collection = GetEventCollection();
 		FSubsonicEventActionDefinition* ActionDef = Collection ? Collection->GetMutableDefinition().FindMutableAction(ActionHandle) : nullptr;
 		FSubsonicEventActionBase* Action = ActionDef ? ActionDef->GetMutableActionBase() : nullptr;
-		if (Action && Action->OnPostEditChange(ActionHandle, bIsInteractive))
+		if (Action && Action->OnPostEditChange(ActionHandle, bIsInteractive, Collection))
 		{
 			// The hook ran after this edit's own rebind and propagation, so its changes need another pass.
 			FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
@@ -3501,9 +3668,10 @@ namespace UE::Subsonic::Editor
 
 		FSubsonicEvent Instance = CollectionUtilities::DuplicateEventForReuse(*SourceEvent);
 		const FName NewEventName = GenerateUniqueEventName(EventName);
-		TransactEventCollection(LOCTEXT("AddPickedEventDescription", "Add event copied from collection"), [NewEventName, &Instance](FSubsonicEventCollectionDefinition& Definition)
+		TransactEventCollection(LOCTEXT("AddPickedEventDescription", "Add event copied from collection"), [this, NewEventName, &Instance](FSubsonicEventCollectionDefinition& Definition)
 		{
 			Definition.AddEvent(NewEventName, MoveTemp(Instance));
+			CallOnPostDuplicate(*GetEventCollection(), EventCollectionEditorPrivate::GetMutableEventActions(Definition, { NewEventName }));
 		});
 
 		SyncCollectionToRegistry();
@@ -3999,6 +4167,7 @@ namespace UE::Subsonic::Editor
 		FName FirstPastedName;
 		TransactEventCollection(LOCTEXT("PasteEventsDescription", "Paste Subsonic events"), [this, &ClipboardData, &FirstPastedName, Collection](FSubsonicEventCollectionDefinition& Definition)
 		{
+			TArray<FName> PastedEventNames;
 			for (int32 EventIndex = 0; EventIndex < ClipboardData.Events.Num(); ++EventIndex)
 			{
 				const FName NewEventName = GenerateUniqueEventName(ClipboardData.EventNames[EventIndex]);
@@ -4017,12 +4186,14 @@ namespace UE::Subsonic::Editor
 					}
 				}
 
+				PastedEventNames.Add(NewEventName);
 				if (FirstPastedName.IsNone())
 				{
 					FirstPastedName = NewEventName;
 				}
 			}
 
+			CallOnPostDuplicate(*Collection, EventCollectionEditorPrivate::GetMutableEventActions(Definition, PastedEventNames));
 			Definition.RemoveStaleBindings(Collection->GetHandle());
 			Definition.BindAllParameters();
 		});
@@ -4076,6 +4247,19 @@ namespace UE::Subsonic::Editor
 
 				++NumPasted;
 			}
+
+			// Gathered after the inserts, which can reallocate the action array.
+			TArray<FSubsonicEventActionDefinition*> PastedActions;
+			FSubsonicEvent* PastedToEvent = Definition.GetMutableEvents().Find(EventHandle.EventName);
+			if (PastedToEvent)
+			{
+				TArray<FSubsonicEventActionDefinition>& PastedToActions = PastedToEvent->GetMutableActionCollection();
+				for (int32 PastedIndex = FirstPastedIndex; PastedIndex < FirstPastedIndex + NumPasted; ++PastedIndex)
+				{
+					PastedActions.Add(&PastedToActions[PastedIndex]);
+				}
+			}
+			CallOnPostDuplicate(*Collection, PastedActions);
 
 			Definition.RemoveStaleBindings(Collection->GetHandle());
 			Definition.BindAllParameters();

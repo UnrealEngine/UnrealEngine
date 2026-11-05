@@ -28,13 +28,12 @@
 #include "Misc/Attribute.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/Optional.h"
-#include "PropertyCustomizationHelpers.h"
-#include "Rendering/DrawElements.h"
 #include "Settings/AudioToolkitFillPainterSettings.h"
 #include "Settings/AudioToolkitKnobWidgetSettings.h"
 #include "Settings/AudioToolkitValueControlSettings.h"
 #include "Sound/SoundWave.h"
 #include "SoundWaveLaneDataCache.h"
+#include "SSubsonicAssetSlot.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
@@ -46,12 +45,10 @@
 #include "SubsonicPlayActionEventViewCustomization.h"
 #include "SWaveformLane.h"
 #include "Textures/SlateIcon.h"
-#include "Types/PaintArgs.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "WaveformLaneData.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/InvalidateWidgetReason.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
@@ -204,6 +201,16 @@ namespace UE::Subsonic::Editor
 			return Action && PlayActionCardModel::CanAcceptWave(*Action, Context.bIsReadOnly);
 		}
 
+		// Live, so an asset rename shows without a rebuild.
+		TAttribute<FText> MakeWaveNameText(const USoundWave* Wave)
+		{
+			return TAttribute<FText>::CreateLambda([WeakWave = TWeakObjectPtr<const USoundWave>(Wave)]()
+			{
+				const USoundWave* LiveWave = WeakWave.Get();
+				return LiveWave ? FText::FromName(LiveWave->GetFName()) : LOCTEXT("EmptyWaveEntry", "None");
+			});
+		}
+
 		// The edited color while the knob's field is edited, InUneditedColor otherwise. Re-reads the action each frame.
 		// ColorType is FLinearColor for the painted layers and FSlateColor for the text.
 		template <typename ColorType>
@@ -289,239 +296,6 @@ namespace UE::Subsonic::Editor
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				.Text(Hint);
 		}
-
-		// A one pixel dashed, rounded outline painted over its content. While IsMarching holds, the dashes walk
-		// the outline.
-		class SDashedBorder : public SCompoundWidget
-		{
-		public:
-			SLATE_BEGIN_ARGS(SDashedBorder)
-				: _CornerRadius(0.0f)
-			{ }
-				SLATE_DEFAULT_SLOT(FArguments, Content)
-				SLATE_ATTRIBUTE(FSlateColor, BorderColor)
-				SLATE_ARGUMENT(float, CornerRadius)
-				SLATE_ATTRIBUTE(bool, IsMarching)
-			SLATE_END_ARGS()
-
-			void Construct(const FArguments& InArgs)
-			{
-				BorderColor = InArgs._BorderColor;
-				CornerRadius = InArgs._CornerRadius;
-				IsMarching = InArgs._IsMarching;
-
-				SetCanTick(IsMarching.IsSet());
-
-				ChildSlot
-				[
-					InArgs._Content.Widget
-				];
-			}
-
-			virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
-			{
-				// A cached paint would otherwise hold the dashes still, or keep them marching after the last frame.
-				const bool bIsMarchingNow = IsMarching.Get(false);
-				if (bIsMarchingNow || bWasMarching)
-				{
-					Invalidate(EInvalidateWidgetReason::Paint);
-				}
-				bWasMarching = bIsMarchingNow;
-			}
-
-			virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
-			{
-				constexpr float DashLength = 3.0f;
-				constexpr float MarchSpeed = 16.0f;
-
-				const int32 ContentLayerId = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-
-				const FVector2f Size = AllottedGeometry.GetLocalSize();
-				if (Size.X < 1.0f || Size.Y < 1.0f)
-				{
-					return ContentLayerId;
-				}
-
-				float DashOffset = 0.0f;
-				if (IsMarching.Get(false))
-				{
-					DashOffset = FMath::Fmod(static_cast<float>(Args.GetCurrentTime()) * MarchSpeed, 2.0f * DashLength);
-				}
-
-				const ESlateDrawEffect DrawEffects = ShouldBeEnabled(bParentEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-				const FLinearColor Tint = BorderColor.Get().GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint();
-				FSlateDrawElement::MakeDashedLines(OutDrawElements, ContentLayerId + 1, AllottedGeometry.ToPaintGeometry(), MakeOutline(Size), DrawEffects, Tint, 1.0f, DashLength, DashOffset);
-
-				return ContentLayerId + 1;
-			}
-
-		private:
-			// Closed and clockwise, inset half a pixel so the line lands on pixel centers. Each corner is a few
-			// chords of its arc.
-			TArray<FVector2f> MakeOutline(const FVector2f& Size) const
-			{
-				constexpr int32 ChordsPerCorner = 4;
-
-				const float Left = 0.5f;
-				const float Top = 0.5f;
-				const float Right = Size.X - 0.5f;
-				const float Bottom = Size.Y - 0.5f;
-				const float Radius = FMath::Clamp(CornerRadius, 0.0f, FMath::Min(Right - Left, Bottom - Top) * 0.5f);
-
-				// A zero radius collapses each arc to its corner, which must stay a single point: the line builder
-				// has no direction for a zero-length segment.
-				const int32 NumChords = Radius > 0.0f ? ChordsPerCorner : 0;
-				const float ChordAngle = NumChords > 0 ? HALF_PI / NumChords : 0.0f;
-
-				// Starting top right, each arc begins where the previous edge ends.
-				const FVector2f ArcCenters[] =
-				{
-					FVector2f(Right - Radius, Top + Radius),
-					FVector2f(Right - Radius, Bottom - Radius),
-					FVector2f(Left + Radius, Bottom - Radius),
-					FVector2f(Left + Radius, Top + Radius)
-				};
-
-				TArray<FVector2f> Points;
-				Points.Reserve(static_cast<int32>(UE_ARRAY_COUNT(ArcCenters)) * (NumChords + 1) + 1);
-
-				float StartAngle = -HALF_PI;
-				for (const FVector2f& ArcCenter : ArcCenters)
-				{
-					for (int32 Chord = 0; Chord <= NumChords; ++Chord)
-					{
-						const float Angle = StartAngle + Chord * ChordAngle;
-						Points.Add(ArcCenter + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
-					}
-					StartAngle += HALF_PI;
-				}
-				// Copied first: Add refuses an element of the array it grows, which a reallocation would free.
-				const FVector2f Start = Points[0];
-				Points.Add(Start);
-
-				return Points;
-			}
-
-			TAttribute<FSlateColor> BorderColor;
-			TAttribute<bool> IsMarching;
-			float CornerRadius = 0.0f;
-			bool bWasMarching = false;
-		};
-
-		// Takes a picked or dropped sound: the Sound while a Single action has none, or another wave for a selector. A
-		// click opens a picker of the sounds it takes, and the outline marches while the slot is hovered or its picker
-		// open, or while the card is taking a drag.
-		class SEmptySoundSlot : public SCompoundWidget
-		{
-		public:
-			SLATE_BEGIN_ARGS(SEmptySoundSlot) { }
-				SLATE_ARGUMENT(FText, Hint)
-				SLATE_ATTRIBUTE(bool, IsDropTarget)
-				SLATE_ARGUMENT(FText, PickerToolTipText)
-				SLATE_EVENT(FOnShouldFilterAsset, OnShouldFilterAsset)
-				SLATE_EVENT(FOnAssetSelected, OnSoundPicked)
-			SLATE_END_ARGS()
-
-			void Construct(const FArguments& InArgs)
-			{
-				IsDropTarget = InArgs._IsDropTarget;
-				OnShouldFilterAsset = InArgs._OnShouldFilterAsset;
-				OnSoundPicked = InArgs._OnSoundPicked;
-
-				AccentColor = GetColor("SubsonicEditor.Color.Accent");
-				DropTargetBrush = GetBrush("SubsonicEventCollection.DropZone.DropTarget");
-				OutlineColor = GetColor("SubsonicEventCollection.DropZone.Outline");
-
-				ChildSlot
-				[
-					SAssignNew(PickerButton, SComboButton)
-					.ButtonStyle(FAppStyle::Get(), "NoBorder")
-					.ContentPadding(0.0f)
-					.Cursor(EMouseCursor::Hand)
-					.HasDownArrow(false)
-					.IsFocusable(false)
-					.ToolTipText(InArgs._PickerToolTipText)
-					.OnGetMenuContent(this, &SEmptySoundSlot::MakePickerMenu)
-					.ButtonContent()
-					[
-						SNew(SDashedBorder)
-						.BorderColor_Lambda([this]()
-						{
-							return IsHighlighted() ? AccentColor : OutlineColor;
-						})
-						.CornerRadius(5.0f)
-						.IsMarching(this, &SEmptySoundSlot::IsHighlighted)
-						[
-							SNew(SBorder)
-							.BorderImage_Lambda([this]()
-							{
-								return IsDropTarget.Get(false) ? DropTargetBrush : FAppStyle::GetNoBrush();
-							})
-							.Padding(FMargin(10.0f, 8.0f))
-							[
-								SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								[
-									SNew(SImage)
-									.Image(FAppStyle::GetBrush("Icons.PlusCircle"))
-									.DesiredSizeOverride(FVector2D(14.0f, 14.0f))
-									.ColorAndOpacity(this, &SEmptySoundSlot::GetContentColor)
-								]
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								.Padding(6.0f, 0.0f, 0.0f, 0.0f)
-								[
-									SNew(STextBlock)
-									.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-									.ColorAndOpacity(this, &SEmptySoundSlot::GetContentColor)
-									.Text(InArgs._Hint)
-								]
-							]
-						]
-					]
-				];
-			}
-
-		private:
-			void ClosePicker()
-			{
-				if (PickerButton.IsValid())
-				{
-					PickerButton->SetIsOpen(false);
-				}
-			}
-
-			FSlateColor GetContentColor() const
-			{
-				return IsHighlighted() ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground();
-			}
-
-			bool IsHighlighted() const
-			{
-				return IsHovered() || IsDropTarget.Get(false) || (PickerButton.IsValid() && PickerButton->IsOpen());
-			}
-
-			TSharedRef<SWidget> MakePickerMenu()
-			{
-				const TArray<const UClass*> AllowedClasses = { USoundWave::StaticClass() };
-				const TArray<UFactory*> NoFactories;
-
-				return PropertyCustomizationHelpers::MakeAssetPickerWithMenu(FAssetData(), false /* AllowClear */, AllowedClasses, NoFactories,
-					OnShouldFilterAsset, OnSoundPicked, FSimpleDelegate::CreateSP(this, &SEmptySoundSlot::ClosePicker));
-			}
-
-			TAttribute<bool> IsDropTarget;
-			FOnShouldFilterAsset OnShouldFilterAsset;
-			FOnAssetSelected OnSoundPicked;
-			TSharedPtr<SComboButton> PickerButton;
-
-			FSlateColor AccentColor;
-			const FSlateBrush* DropTargetBrush = nullptr;
-			FSlateColor OutlineColor;
-		};
 	} // namespace PlayActionCardPrivate
 
 	void SSubsonicPlayActionCard::Construct(const FArguments& InArgs)
@@ -862,14 +636,15 @@ namespace UE::Subsonic::Editor
 		using namespace PlayActionCardPrivate;
 
 		// A selector's waves bind to no parameter, so only a read-only row keeps it from adding one.
-		return SNew(SEmptySoundSlot)
+		return SNew(SSubsonicAssetSlot)
+			.AllowedClass(USoundWave::StaticClass())
 			.Hint(bIsSelector ? LOCTEXT("AddWavesSlotHint", "drop sounds here") : LOCTEXT("EmptySoundSlotHint", "drop a sound here"))
 			.IsDropTarget_Lambda([this]()
 			{
 				return bIsAcceptingSoundDrag;
 			})
 			.OnShouldFilterAsset_Static(bIsSelector ? &ShouldFilterSelectorAsset : &ShouldFilterSoundAsset)
-			.OnSoundPicked(this, bIsSelector ? &SSubsonicPlayActionCard::OnWavePicked : &SSubsonicPlayActionCard::OnSoundPicked)
+			.OnAssetPicked(this, bIsSelector ? &SSubsonicPlayActionCard::OnWavePicked : &SSubsonicPlayActionCard::OnSoundPicked)
 			.PickerToolTipText(bIsSelector
 				? LOCTEXT("AddWaveTooltip", "Pick a SoundWave to add, or drop several here")
 				: LOCTEXT("PickSoundTooltip", "Pick a SoundWave or a MetaSound, or drop one here. Several SoundWaves dropped together make a Selector."))
@@ -1039,7 +814,7 @@ namespace UE::Subsonic::Editor
 					[
 						SNew(STextBlock)
 						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-						.Text(FText::FromName(Wave.GetFName()))
+						.Text(MakeWaveNameText(&Wave))
 					]
 					+ SHorizontalBox::Slot()
 					.FillWidth(1.0f)
@@ -1141,7 +916,7 @@ namespace UE::Subsonic::Editor
 			[
 				SNew(STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-				.Text(Wave ? FText::FromName(Wave->GetFName()) : LOCTEXT("EmptyWaveEntry", "None"))
+				.Text(MakeWaveNameText(Wave))
 			];
 
 		if (bHasLane)
@@ -1391,7 +1166,7 @@ namespace UE::Subsonic::Editor
 			[
 				SNew(STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-				.Text(FText::FromName(FirstWave->GetFName()))
+				.Text(MakeWaveNameText(FirstWave))
 			];
 
 		if (Waves.Num() > 1)

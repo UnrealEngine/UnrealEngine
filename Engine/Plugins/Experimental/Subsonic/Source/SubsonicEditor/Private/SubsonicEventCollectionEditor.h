@@ -44,6 +44,9 @@ namespace UE::Subsonic
 			struct FNameSlot;
 		} // namespace NameTypes
 
+		// Calls OnPostDuplicate on each action an edit copied into Collection. Call it inside that edit's transaction.
+		void CallOnPostDuplicate(USubsonicEventCollection& Collection, TConstArrayView<Core::FSubsonicEventActionDefinition*> CopiedActions);
+
 		/**
 		 * Asset editor toolkit for a collection: tabs for the event tree, details, variables,
 		 * references, preview viewport and submix analyzer, an audition transport, a cross-collection
@@ -296,8 +299,8 @@ namespace UE::Subsonic
 			// Reselects the event row and returns keyboard focus to the event list, deferred one tick.
 			void RestoreEventTreeFocus(FName EventName);
 
-			// Points the Inspector at the action with the given handle and selects its row in the Event Tab, giving the
-			// row's list keyboard focus when bTakeKeyboardFocus is set.
+			// Points the Inspector at the action with the given handle, expands its card, and selects its row in the Event Tab,
+			// giving the row's list keyboard focus when bTakeKeyboardFocus is set.
 			void SelectActionInTree(const Core::FActionHandle& ActionHandle, bool bTakeKeyboardFocus = true);
 
 			// Selects PendingActionSelection's row once its card and nested list are realized, giving up
@@ -444,6 +447,15 @@ namespace UE::Subsonic
 			void ExpandAllEvents();
 			void CollapseAllEvents();
 
+			// Re-measures the event list after a card height change, so its scrollbar updates.
+			void RefreshEventListLayout();
+
+			// A card's action list generated its rows, so the cards are re-measured at their real height.
+			void OnActionListRowsGenerated();
+
+			// Drops PendingEventListScrollOffset once the list holds a scroll offset of its own.
+			void OnEventListRowsGenerated();
+
 			void RebuildEventTree(bool bRebuildListView = false);
 
 			// Rebuilds the event tree and force-refreshes the Variables, Details and References views so
@@ -541,6 +553,9 @@ namespace UE::Subsonic
 
 			// Unset while no name is being asked for.
 			TOptional<FActionNameRequest> ActionNameRequest;
+
+			// The scroll offset from before a rebuild, restored if the under-sized first pass snapped the list to the top.
+			TOptional<float> PendingEventListScrollOffset;
 
 			TSharedPtr<FUICommandList> EventTreeCommands;
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioDefines.h"
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
 #include "Input/Reply.h"
@@ -43,6 +44,7 @@ namespace UE::Subsonic::Editor
 	};
 
 	DECLARE_DELEGATE_TwoParams(FOnActionEventViewMutated, const Core::FActionHandle& /* ActionHandle */, EActionEventViewMutation /* Mutation */);
+	DECLARE_DELEGATE_RetVal(::Audio::FDeviceId, FOnGetAuditionDeviceId);
 
 	/**
 	 * Everything an event view customization needs to read and edit one action row. Copied by value into
@@ -68,6 +70,12 @@ namespace UE::Subsonic::Editor
 		// Asks the owner to select this action's row so the Inspector follows the card. Call it from a
 		// click or a press, never per value change: selecting refreshes the Inspector synchronously.
 		FSimpleDelegate OnRequestSelectRow;
+
+		// The audio device the editor auditions on, or INDEX_NONE while it has none.
+		FOnGetAuditionDeviceId OnGetAuditionDeviceId;
+
+		// Asks for a name the action uses but has none for, on its row. Declining undoes the last edit.
+		FSimpleDelegate OnRequestName;
 
 		// Resolves from the effective set, so inherited rows read their ancestor's action. Null when the
 		// handle resolves nothing or the action is not an ActionType.
@@ -140,6 +148,9 @@ namespace UE::Subsonic::Editor
 		// Shown in the header in place of the body while the body is collapsed.
 		virtual TSharedRef<SWidget> BuildCollapsedSummary(const FActionEventViewContext& Context);
 
+		// Shown in the header right after the action's type, before its name members, whenever the view is active.
+		virtual TSharedRef<SWidget> BuildRowPrefix(const FActionEventViewContext& Context);
+
 		// Shown in the header after the action's display info whenever the view is active.
 		virtual TSharedRef<SWidget> BuildRowExtension(const FActionEventViewContext& Context);
 
@@ -149,6 +160,9 @@ namespace UE::Subsonic::Editor
 		// Whether the available view shows a body for the action as it stands; evaluated per frame. While it does
 		// not, the row keeps its header content and View menu but has no chevron, body or collapsed summary.
 		virtual bool HasBody(const FActionEventViewContext& Context) const;
+
+		// Whether the row still shows the action's display info while the view is active.
+		virtual bool ShowsDisplayInfo(const FActionEventViewContext& Context) const;
 
 		// Whether the view applies to the action as it stands; evaluated per frame. While it does not, the row
 		// is a plain row: no chevron, header content, body or View menu.

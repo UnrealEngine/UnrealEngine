@@ -47,6 +47,16 @@ namespace UE::Subsonic::Editor::NameTypes
 		return Slots;
 	}
 
+	TArray<FNameSlot> FindUsedNameSlots(const UScriptStruct& ActionStruct, const Core::FSubsonicEventActionBase& Action)
+	{
+		TArray<FNameSlot> Slots = FindNameSlots(ActionStruct);
+		Slots.RemoveAll([&Action](const FNameSlot& Slot)
+		{
+			return !Action.IsPropertyVisible(Slot.PropertyName);
+		});
+		return Slots;
+	}
+
 	FName GetSlotName(const UScriptStruct& ActionStruct, const void* ActionMemory, FName PropertyName)
 	{
 		if (const FNameProperty* Property = NameTypesPrivate::FindNameProperty(ActionStruct, PropertyName))
@@ -89,12 +99,13 @@ namespace UE::Subsonic::Editor::NameTypes
 			{
 				const TInstancedStruct<Core::FSubsonicEventActionBase>& Action = ActionDefinition.GetAction();
 				const UScriptStruct* ActionStruct = Action.GetScriptStruct();
-				if (!ActionStruct)
+				const Core::FSubsonicEventActionBase* ActionBase = Action.GetPtr();
+				if (!ActionStruct || !ActionBase)
 				{
 					continue;
 				}
 
-				for (const FNameSlot& Slot : FindNameSlots(*ActionStruct))
+				for (const FNameSlot& Slot : FindUsedNameSlots(*ActionStruct, *ActionBase))
 				{
 					if (Slot.NameType != NameType)
 					{
@@ -234,7 +245,7 @@ namespace UE::Subsonic::Editor::NameTypes
 					continue;
 				}
 
-				for (const FNameSlot& Slot : FindNameSlots(*ActionStruct))
+				for (const FNameSlot& Slot : FindUsedNameSlots(*ActionStruct, *Action))
 				{
 					// FName equality ignores case, as the pool does, so every spelling of the old name follows.
 					if (Slot.NameType == NameType && GetSlotName(*ActionStruct, Action, Slot.PropertyName) == OldName)

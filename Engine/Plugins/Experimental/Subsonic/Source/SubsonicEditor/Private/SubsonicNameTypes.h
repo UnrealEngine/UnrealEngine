@@ -54,6 +54,9 @@ namespace UE::Subsonic::Editor::NameTypes
 	// The marked FName members of ActionStruct, those of its super structs included.
 	TArray<FNameSlot> FindNameSlots(const UScriptStruct& ActionStruct);
 
+	// The slots of FindNameSlots(ActionStruct) that Action shows as configured (see IsPropertyVisible).
+	TArray<FNameSlot> FindUsedNameSlots(const UScriptStruct& ActionStruct, const Core::FSubsonicEventActionBase& Action);
+
 	// The name PropertyName holds in the action at ActionMemory; NAME_None when ActionStruct has no such FName member.
 	FName GetSlotName(const UScriptStruct& ActionStruct, const void* ActionMemory, FName PropertyName);
 
@@ -67,7 +70,7 @@ namespace UE::Subsonic::Editor::NameTypes
 	FText GetDisplayName(FName NameType);
 
 	// The names of NameType that the actions of Definition's effective events author, in the order first met and
-	// without repeats. Actions with no name set author none.
+	// without repeats. Actions with no name set, or that hide it, author none.
 	TArray<FName> CollectNames(const Core::FSubsonicEventCollectionDefinition& Definition, FName NameType);
 
 	// The names CollectNames finds in Collection, ordered for listing: the editor's most recently used first.
@@ -91,8 +94,8 @@ namespace UE::Subsonic::Editor::NameTypes
 	// ExistingNames holds other than OldName itself in any case. Creates no FName, as it runs for every keystroke.
 	FText GetRenameError(const FString& Text, FName OldName, TConstArrayView<FName> ExistingNames);
 
-	// Sets NewName on every NameType member holding OldName, in any case, of the actions of Definition's own events.
-	// Returns how many members it set.
+	// Sets NewName on every shown NameType member holding OldName, in any case, of the actions of Definition's own
+	// events. Returns how many members it set.
 	int32 RenameName(Core::FSubsonicEventCollectionDefinition& Definition, FName NameType, FName OldName, FName NewName);
 
 	// RenameName on Collection's definition as one undoable edit that also refreshes the loaded collections referencing

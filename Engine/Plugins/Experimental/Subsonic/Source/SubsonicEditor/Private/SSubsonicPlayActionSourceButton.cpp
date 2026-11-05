@@ -5,34 +5,18 @@
 #include "Algo/Count.h"
 #include "AssetRegistry/AssetData.h"
 #include "ContentBrowserDelegates.h"
-#include "ContentBrowserModule.h"
-#include "Fonts/SlateFontInfo.h"
-#include "Framework/Text/TextLayout.h"
-#include "GenericPlatform/ICursor.h"
 #include "IContentBrowserSingleton.h"
-#include "Input/Events.h"
-#include "InputCoreTypes.h"
-#include "Layout/Margin.h"
-#include "Math/Vector2D.h"
 #include "Misc/Attribute.h"
-#include "Modules/ModuleManager.h"
 #include "Sound/SoundWave.h"
 #include "SSubsonicPlayActionCard.h"
+#include "SSubsonicSourceDropdown.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "Styling/AppStyle.h"
-#include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
-#include "Styling/SlateTypes.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
 #include "UObject/Class.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SComboButton.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/SNullWidget.h"
-#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SubsonicPlayActionSourceButton"
 
@@ -41,41 +25,11 @@ namespace UE::Subsonic::Editor
 {
 	namespace PlayActionSourceButtonPrivate
 	{
-		// The width of the wave picker the drop-down replaced, so rows keep their layout, and an input field's height.
-		constexpr float ButtonWidth = 182.0f;
-		constexpr float ButtonHeight = 26.0f;
-
-		// The menu's width, and the Sound page's, which makes room for the asset picker's search box and list.
-		constexpr float MenuWidth = 240.0f;
-		constexpr float AssetPickerWidth = 320.0f;
-		constexpr float AssetPickerHeight = 300.0f;
-
-		// Keeps the bound-Sound note from widening the menu to one long line.
-		constexpr float NoteWrapWidth = 220.0f;
-
-		const ISlateStyle* GetSubsonicStyle()
+		const FSlateBrush* GetBrush(FName Name)
 		{
 			const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
 			ensureMsgf(Style, TEXT("Missing slate style 'SubsonicStyle'"));
-			return Style;
-		}
-
-		const FSlateBrush* GetBrush(FName Name)
-		{
-			const ISlateStyle* Style = GetSubsonicStyle();
 			return Style ? Style->GetBrush(Name) : FAppStyle::GetNoBrush();
-		}
-
-		FSlateColor GetColor(FName Name)
-		{
-			const ISlateStyle* Style = GetSubsonicStyle();
-			return Style ? Style->GetSlateColor(Name) : FSlateColor::UseForeground();
-		}
-
-		const FComboButtonStyle* GetComboButtonStyle()
-		{
-			const ISlateStyle* Style = GetSubsonicStyle();
-			return Style ? &Style->GetWidgetStyle<FComboButtonStyle>("SubsonicEditor.SourceComboButton") : &FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton");
 		}
 
 		const FSubsonicEventAction_GeneratorSourcePlay* FindPlayAction(const FActionEventViewContext& Context)
@@ -98,188 +52,22 @@ namespace UE::Subsonic::Editor
 		{
 			return !PlayActionCardModel::IsPlayableSoundAsset(Asset);
 		}
-
-		TSharedRef<SWidget> MakeDivider()
-		{
-			return SNew(SBox)
-				.HeightOverride(1.0f)
-				[
-					SNew(SImage)
-					.Image(GetBrush("SubsonicEditor.SourceMenu.Divider"))
-				];
-		}
-
-		// A menu entry, filled while hovered and while IsChecked holds, which marks the current choice.
-		class SSourceMenuEntry : public SCompoundWidget
-		{
-		public:
-			SLATE_BEGIN_ARGS(SSourceMenuEntry)
-				: _Padding(FMargin(10.0f, 5.0f))
-			{ }
-				SLATE_DEFAULT_SLOT(FArguments, Content)
-				SLATE_ATTRIBUTE(bool, IsChecked)
-				SLATE_EVENT(FSimpleDelegate, OnClicked)
-				SLATE_ARGUMENT(FMargin, Padding)
-			SLATE_END_ARGS()
-
-			void Construct(const FArguments& InArgs)
-			{
-				IsChecked = InArgs._IsChecked;
-				OnClicked = InArgs._OnClicked;
-				HoveredBrush = GetBrush("SubsonicEditor.SourceMenu.Hovered");
-				SelectedBrush = GetBrush("SubsonicEditor.SourceMenu.Selected");
-
-				SetCursor(EMouseCursor::Hand);
-
-				ChildSlot
-				[
-					SNew(SBorder)
-					.BorderImage(this, &SSourceMenuEntry::GetBackground)
-					.Padding(InArgs._Padding)
-					[
-						InArgs._Content.Widget
-					]
-				];
-			}
-
-			virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
-			{
-				if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
-				{
-					return FReply::Unhandled();
-				}
-
-				OnClicked.ExecuteIfBound();
-				return FReply::Handled();
-			}
-
-		private:
-			const FSlateBrush* GetBackground() const
-			{
-				if (IsChecked.Get(false))
-				{
-					return SelectedBrush;
-				}
-
-				return IsHovered() ? HoveredBrush : FAppStyle::GetNoBrush();
-			}
-
-			TAttribute<bool> IsChecked;
-			FSimpleDelegate OnClicked;
-			const FSlateBrush* HoveredBrush = nullptr;
-			const FSlateBrush* SelectedBrush = nullptr;
-		};
-
-		// A two-line entry: a title over a dim subtitle, with a chevron when the entry opens a page.
-		TSharedRef<SWidget> MakeEntryContent(const FText& Title, const TAttribute<FText>& Subtitle, bool bOpensPage)
-		{
-			TSharedRef<SHorizontalBox> Content = SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.Text"))
-						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
-						.Text(Title)
-					]
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.Padding(0.0f, 1.0f, 0.0f, 0.0f)
-					[
-						SNew(STextBlock)
-						.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.TextDim"))
-						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-						.Text(Subtitle)
-					]
-				];
-
-			if (bOpensPage)
-			{
-				Content->AddSlot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(6.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SImage)
-					.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.TextDim"))
-					.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
-					.Image(FAppStyle::GetBrush("Icons.ChevronRight"))
-				];
-			}
-
-			return Content;
-		}
 	} // namespace PlayActionSourceButtonPrivate
 
 	void SSubsonicPlayActionSourceButton::Construct(const FArguments& InArgs)
 	{
-		using namespace PlayActionSourceButtonPrivate;
-
 		Context = InArgs._Context;
 
 		ChildSlot
 		[
-			SNew(SBox)
-			.HeightOverride(ButtonHeight)
-			.WidthOverride(ButtonWidth)
-			[
-				SAssignNew(ComboButton, SComboButton)
-				.ComboButtonStyle(GetComboButtonStyle())
-				.ContentPadding(FMargin(8.0f, 0.0f))
-				.HasDownArrow(false)
-				.IsEnabled(!Context.bIsReadOnly)
-				.OnGetMenuContent(this, &SSubsonicPlayActionSourceButton::MakeMenu)
-				.OnMenuOpenChanged(this, &SSubsonicPlayActionSourceButton::OnMenuOpenChanged)
-				.ToolTipText(this, &SSubsonicPlayActionSourceButton::GetButtonToolTipText)
-				.ButtonContent()
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-						.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.Icon"))
-						.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
-						.Image(this, &SSubsonicPlayActionSourceButton::GetButtonIcon)
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.0f)
-					.VAlign(VAlign_Center)
-					.Padding(6.0f, 0.0f)
-					[
-						SNew(STextBlock)
-						.ColorAndOpacity(this, &SSubsonicPlayActionSourceButton::GetButtonTextColor)
-						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
-						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-						.Text(this, &SSubsonicPlayActionSourceButton::GetButtonText)
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-						.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.Icon"))
-						.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
-						.Image(FAppStyle::GetBrush("Icons.ChevronDown"))
-					]
-				]
-			]
+			SAssignNew(Dropdown, SSubsonicSourceDropdown)
+			.Icon(this, &SSubsonicPlayActionSourceButton::GetButtonIcon)
+			.Text(this, &SSubsonicPlayActionSourceButton::GetButtonText)
+			.IsTextDim(this, &SSubsonicPlayActionSourceButton::IsButtonTextDim)
+			.ButtonToolTipText(this, &SSubsonicPlayActionSourceButton::GetButtonToolTipText)
+			.IsReadOnly(Context.bIsReadOnly)
+			.OnGetRootPage(this, &SSubsonicPlayActionSourceButton::MakeSourcePage)
 		];
-	}
-
-	void SSubsonicPlayActionSourceButton::CloseMenu()
-	{
-		if (ComboButton.IsValid())
-		{
-			ComboButton->SetIsOpen(false);
-		}
 	}
 
 	const FSlateBrush* SSubsonicPlayActionSourceButton::GetButtonIcon() const
@@ -305,16 +93,6 @@ namespace UE::Subsonic::Editor
 
 		const USoundWave* Sound = Action->Context.GetSound();
 		return Sound ? FText::FromName(Sound->GetFName()) : LOCTEXT("NoSoundButtonText", "None");
-	}
-
-	FSlateColor SSubsonicPlayActionSourceButton::GetButtonTextColor() const
-	{
-		using namespace PlayActionSourceButtonPrivate;
-
-		// Dim while there is nothing to name, so the "None" placeholder reads as empty.
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
-		const bool bNamesNothing = !Action || (Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>() && !Action->Context.GetSound());
-		return GetColor(bNamesNothing ? "SubsonicEditor.SourceMenu.TextDim" : "SubsonicEditor.SourceMenu.Text");
 	}
 
 	FText SSubsonicPlayActionSourceButton::GetButtonToolTipText() const
@@ -348,80 +126,23 @@ namespace UE::Subsonic::Editor
 		return Sound ? FText::FromName(Sound->GetFName()) : LOCTEXT("SoundSubtitle", "One SoundWave or MetaSound");
 	}
 
+	bool SSubsonicPlayActionSourceButton::IsButtonTextDim() const
+	{
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionSourceButtonPrivate::FindPlayAction(Context);
+		if (!Action)
+		{
+			return true;
+		}
+
+		const bool bIsEmptySoundMode = Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>() && !Action->Context.GetSound();
+		return bIsEmptySoundMode;
+	}
+
 	bool SSubsonicPlayActionSourceButton::IsSoundModeChosen(const UScriptStruct* ModeType) const
 	{
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionSourceButtonPrivate::FindPlayAction(Context);
 		const UScriptStruct* CurrentType = Action ? Action->Context.SoundMode.GetScriptStruct() : nullptr;
 		return CurrentType && CurrentType->IsChildOf(ModeType);
-	}
-
-	TSharedRef<SWidget> SSubsonicPlayActionSourceButton::MakeMenu()
-	{
-		using namespace PlayActionSourceButtonPrivate;
-
-		// Inset by the panel's one pixel outline, so a filled entry never covers it.
-		return SNew(SBorder)
-			.BorderImage(GetBrush("SubsonicEditor.SourceMenu.Panel"))
-			.Padding(1.0f)
-			[
-				SAssignNew(MenuPageBox, SBox)
-				.MinDesiredWidth(MenuWidth)
-				[
-					MakeMenuPage(EMenuPage::Source)
-				]
-			];
-	}
-
-	TSharedRef<SWidget> SSubsonicPlayActionSourceButton::MakeMenuPage(EMenuPage Page)
-	{
-		using namespace PlayActionSourceButtonPrivate;
-
-		if (Page == EMenuPage::Source)
-		{
-			return MakeSourcePage();
-		}
-
-		// A page under Source opens with a Back entry that returns to it.
-		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSourceMenuEntry)
-				.OnClicked(this, &SSubsonicPlayActionSourceButton::ShowMenuPage, EMenuPage::Source)
-				.Padding(FMargin(10.0f, 5.0f))
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-						.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.TextDim"))
-						.DesiredSizeOverride(FVector2D(14.0f, 14.0f))
-						.Image(FAppStyle::GetBrush("Icons.ChevronLeft"))
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(6.0f, 0.0f, 0.0f, 0.0f)
-					[
-						SNew(STextBlock)
-						.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.TextDim"))
-						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-						.Text(LOCTEXT("BackEntry", "Back"))
-					]
-				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				MakeDivider()
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				Page == EMenuPage::Sound ? MakeSoundPage() : MakeSelectorPage()
-			];
 	}
 
 	TSharedRef<SWidget> SSubsonicPlayActionSourceButton::MakeSelectorPage()
@@ -433,15 +154,7 @@ namespace UE::Subsonic::Editor
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
 		if (Action && Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>() && PlayActionCardModel::IsSoundBound(*Action))
 		{
-			return SNew(SBox)
-				.Padding(FMargin(10.0f, 6.0f))
-				[
-					SNew(STextBlock)
-					.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.TextDim"))
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-					.Text(LOCTEXT("SelectorBoundNote", "A parameter binding drives the Sound; unbind it in the Inspector to make this action a selector."))
-					.WrapTextAt(NoteWrapWidth)
-				];
+			return SSubsonicSourceDropdown::MakeNote(LOCTEXT("SelectorBoundNote", "A parameter binding drives the Sound; unbind it in the Inspector to make this action a selector."));
 		}
 
 		TSharedRef<SVerticalBox> Page = SNew(SVerticalBox);
@@ -450,12 +163,12 @@ namespace UE::Subsonic::Editor
 			Page->AddSlot()
 			.AutoHeight()
 			[
-				SNew(SSourceMenuEntry)
-				.IsChecked(this, &SSubsonicPlayActionSourceButton::IsSoundModeChosen, RuleType)
-				.OnClicked(this, &SSubsonicPlayActionSourceButton::OnSelectionChosen, RuleType)
-				[
-					MakeEntryContent(RuleType->GetDisplayNameText(), RuleType->GetToolTipText(), false)
-				]
+				SSubsonicSourceDropdown::MakeEntry(
+					RuleType->GetDisplayNameText(),
+					RuleType->GetToolTipText(),
+					false,
+					TAttribute<bool>::CreateSP(this, &SSubsonicPlayActionSourceButton::IsSoundModeChosen, RuleType),
+					FSimpleDelegate::CreateSP(this, &SSubsonicPlayActionSourceButton::OnSelectionChosen, RuleType))
 			];
 		}
 
@@ -469,15 +182,7 @@ namespace UE::Subsonic::Editor
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
 		if (Action && PlayActionCardModel::IsSoundBound(*Action))
 		{
-			return SNew(SBox)
-				.Padding(FMargin(10.0f, 6.0f))
-				[
-					SNew(STextBlock)
-					.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.TextDim"))
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-					.Text(LOCTEXT("SoundBoundNote", "A parameter binding drives the Sound; unbind it in the Inspector to pick one here."))
-					.WrapTextAt(NoteWrapWidth)
-				];
+			return SSubsonicSourceDropdown::MakeNote(LOCTEXT("SoundBoundNote", "A parameter binding drives the Sound; unbind it in the Inspector to pick one here."));
 		}
 
 		FAssetPickerConfig PickerConfig;
@@ -497,75 +202,39 @@ namespace UE::Subsonic::Editor
 			PickerConfig.InitialAssetSelection = FAssetData(Sound);
 		}
 
-		IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
-		return SNew(SBox)
-			.HeightOverride(AssetPickerHeight)
-			.WidthOverride(AssetPickerWidth)
-			[
-				ContentBrowser.CreateAssetPicker(PickerConfig)
-			];
+		return SSubsonicSourceDropdown::MakeAssetPicker(PickerConfig);
 	}
 
 	TSharedRef<SWidget> SSubsonicPlayActionSourceButton::MakeSourcePage()
 	{
-		using namespace PlayActionSourceButtonPrivate;
-
-		FSlateFontInfo HeaderFont = FCoreStyle::GetDefaultFontStyle("Bold", 8);
-		HeaderFont.LetterSpacing = 50;
-
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SNew(SBox)
-				.Padding(FMargin(8.0f, 4.0f))
-				[
-					SNew(STextBlock)
-					.ColorAndOpacity(GetColor("SubsonicEditor.SourceMenu.TextDim"))
-					.Font(HeaderFont)
-					.Text(LOCTEXT("SourceMenuHeader", "Source"))
-				]
+				SSubsonicSourceDropdown::MakeHeader(LOCTEXT("SourceMenuHeader", "Source"))
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				MakeDivider()
+				SSubsonicSourceDropdown::MakeEntry(
+					LOCTEXT("SoundEntry", "Sound"),
+					TAttribute<FText>::CreateSP(this, &SSubsonicPlayActionSourceButton::GetSoundSubtitle),
+					true,
+					TAttribute<bool>::CreateSP(this, &SSubsonicPlayActionSourceButton::IsSoundModeChosen, static_cast<const UScriptStruct*>(FGeneratorSourceSoundMode_Sound::StaticStruct())),
+					FSimpleDelegate::CreateSP(this, &SSubsonicPlayActionSourceButton::ShowSoundPage),
+					LOCTEXT("SoundEntryTooltip", "Play one Sound: a SoundWave, shaped on the card, or a MetaSound, whose parameters are set in the Inspector."))
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SNew(SSourceMenuEntry)
-				.IsChecked(this, &SSubsonicPlayActionSourceButton::IsSoundModeChosen, static_cast<const UScriptStruct*>(FGeneratorSourceSoundMode_Sound::StaticStruct()))
-				.OnClicked(this, &SSubsonicPlayActionSourceButton::ShowMenuPage, EMenuPage::Sound)
-				.ToolTipText(LOCTEXT("SoundEntryTooltip", "Play one Sound: a SoundWave, shaped on the card, or a MetaSound, whose parameters are set in the Inspector."))
-				[
-					MakeEntryContent(LOCTEXT("SoundEntry", "Sound"), TAttribute<FText>::CreateSP(this, &SSubsonicPlayActionSourceButton::GetSoundSubtitle), true)
-				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSourceMenuEntry)
-				.IsChecked(this, &SSubsonicPlayActionSourceButton::IsSoundModeChosen, static_cast<const UScriptStruct*>(FGeneratorSourceSoundMode_Selector::StaticStruct()))
-				.OnClicked(this, &SSubsonicPlayActionSourceButton::ShowMenuPage, EMenuPage::Selector)
-				.ToolTipText(LOCTEXT("SelectorEntryTooltip", "Pick one of several SoundWaves each time the action plays, by the rule chosen here. Waves dropped on the card are added to it."))
-				[
-					MakeEntryContent(LOCTEXT("SelectorEntry", "Selector"), TAttribute<FText>::CreateSP(this, &SSubsonicPlayActionSourceButton::GetSelectorSubtitle), true)
-				]
+				SSubsonicSourceDropdown::MakeEntry(
+					LOCTEXT("SelectorEntry", "Selector"),
+					TAttribute<FText>::CreateSP(this, &SSubsonicPlayActionSourceButton::GetSelectorSubtitle),
+					true,
+					TAttribute<bool>::CreateSP(this, &SSubsonicPlayActionSourceButton::IsSoundModeChosen, static_cast<const UScriptStruct*>(FGeneratorSourceSoundMode_Selector::StaticStruct())),
+					FSimpleDelegate::CreateSP(this, &SSubsonicPlayActionSourceButton::ShowSelectorPage),
+					LOCTEXT("SelectorEntryTooltip", "Pick one of several SoundWaves each time the action plays, by the rule chosen here. Waves dropped on the card are added to it."))
 			];
-	}
-
-	void SSubsonicPlayActionSourceButton::OnMenuOpenChanged(bool bIsOpen)
-	{
-		// The combo button keeps a closed menu's content until it next opens, so the page goes now, and an asset picker
-		// with it.
-		if (!bIsOpen)
-		{
-			if (const TSharedPtr<SBox> PageBox = MenuPageBox.Pin())
-			{
-				PageBox->SetContent(SNullWidget::NullWidget);
-			}
-		}
 	}
 
 	void SSubsonicPlayActionSourceButton::OnSelectionChosen(const UScriptStruct* RuleType)
@@ -574,7 +243,7 @@ namespace UE::Subsonic::Editor
 		{
 			SSubsonicPlayActionCard::SetSoundMode(Context, *RuleType);
 		}
-		CloseMenu();
+		Dropdown->CloseMenu();
 	}
 
 	void SSubsonicPlayActionSourceButton::OnSoundPicked(const FAssetData& Asset)
@@ -583,16 +252,18 @@ namespace UE::Subsonic::Editor
 		if (USoundWave* Sound = Cast<USoundWave>(Asset.GetAsset()))
 		{
 			SSubsonicPlayActionCard::SetSound(Context, Sound);
-			CloseMenu();
+			Dropdown->CloseMenu();
 		}
 	}
 
-	void SSubsonicPlayActionSourceButton::ShowMenuPage(EMenuPage Page)
+	void SSubsonicPlayActionSourceButton::ShowSelectorPage()
 	{
-		if (const TSharedPtr<SBox> PageBox = MenuPageBox.Pin())
-		{
-			PageBox->SetContent(MakeMenuPage(Page));
-		}
+		Dropdown->ShowPage(MakeSelectorPage());
+	}
+
+	void SSubsonicPlayActionSourceButton::ShowSoundPage()
+	{
+		Dropdown->ShowPage(MakeSoundPage());
 	}
 } // namespace UE::Subsonic::Editor
 

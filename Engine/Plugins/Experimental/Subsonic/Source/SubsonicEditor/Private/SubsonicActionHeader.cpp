@@ -83,7 +83,7 @@ namespace UE::Subsonic::Editor::ActionHeader
 			Segments = ParseFormat(Format);
 		}
 
-		for (const NameTypes::FNameSlot& Slot : NameTypes::FindNameSlots(ActionStruct))
+		for (const NameTypes::FNameSlot& Slot : NameTypes::FindUsedNameSlots(ActionStruct, Action))
 		{
 			const bool bIsPlaced = Algo::AnyOf(Segments, [&Slot](const FSegment& Segment)
 			{

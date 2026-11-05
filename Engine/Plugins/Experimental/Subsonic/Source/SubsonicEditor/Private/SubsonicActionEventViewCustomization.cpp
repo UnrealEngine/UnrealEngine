@@ -101,6 +101,11 @@ namespace UE::Subsonic::Editor
 		return SNullWidget::NullWidget;
 	}
 
+	TSharedRef<SWidget> ISubsonicActionEventViewCustomization::BuildRowPrefix(const FActionEventViewContext& Context)
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	TSharedRef<SWidget> ISubsonicActionEventViewCustomization::BuildRowExtension(const FActionEventViewContext& Context)
 	{
 		return SNullWidget::NullWidget;
@@ -112,6 +117,11 @@ namespace UE::Subsonic::Editor
 	}
 
 	bool ISubsonicActionEventViewCustomization::HasBody(const FActionEventViewContext& Context) const
+	{
+		return true;
+	}
+
+	bool ISubsonicActionEventViewCustomization::ShowsDisplayInfo(const FActionEventViewContext& Context) const
 	{
 		return true;
 	}
