@@ -166,7 +166,7 @@ private:
 	/** Ticks prefetch operation */
 	void TickPrefetch();
 
-	/** Update SourceControlVars to enable/disable SSourceControlControls components */
+	/** Update SourceControlCvars necessary for Lore */
 	void UpdateCVars(const bool bInIsLore);
 
 	/** Update the cached source control projects, locations and repositories */

@@ -87,6 +87,16 @@ TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeSoftRevertOnDelete(
 
 }
 
+namespace
+{
+	TOptional<bool> PreviousDisplaySyncStatus;
+	TOptional<bool> PreviousDisplayCheckInStatus;
+	TOptional<bool> PreviousEnableWorldReload;
+	TOptional<bool> PreviousRevertEnableFromSceneOutliner;
+	TOptional<bool> PreviousRevertEnableFromSubmitWidget;
+	TOptional<bool> PreviousRevertUnsavedEnable;
+}
+
 static EConflictResults::Type ShowConflictDialog(FLoreSourceControlProvider* InLoreSourceControlProvider, FLoreSourceControlCommand& InCommand)
 {
 	bool bSync = (InCommand.Operation->GetName() == TEXT("Sync"));
@@ -1227,13 +1237,46 @@ void FLoreSourceControlProvider::TickPrefetch()
 
 void FLoreSourceControlProvider::UpdateCVars(const bool bInIsLore)
 {
+	auto UpdateCVar = [bInIsLore](IConsoleVariable* CVar, TOptional<bool>& PreviousValue)
+	{
+		if (bInIsLore)
+		{
+			if (!PreviousValue.IsSet())
+			{
+				PreviousValue = CVar->GetBool();
+			}
+			CVar->Set(true);
+		}
+		else if (PreviousValue.IsSet())
+		{
+			CVar->Set(PreviousValue.GetValue());
+			PreviousValue.Reset();
+		}
+	};
+
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SourceControl.DisplaySyncStatus")); ensure(CVar))
 	{
-		CVar->Set(bInIsLore);
+		UpdateCVar(CVar, PreviousDisplaySyncStatus);
 	}
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SourceControl.DisplayCheckInStatus")); ensure(CVar))
 	{
-		CVar->Set(bInIsLore);
+		UpdateCVar(CVar, PreviousDisplayCheckInStatus);
+	}
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SourceControl.EnableWorldReload")); ensure(CVar))
+	{
+		UpdateCVar(CVar, PreviousEnableWorldReload);
+	}
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SourceControl.Revert.EnableFromSceneOutliner")); ensure(CVar))
+	{
+		UpdateCVar(CVar, PreviousRevertEnableFromSceneOutliner);
+	}
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SourceControl.Revert.EnableFromSubmitWidget")); ensure(CVar))
+	{
+		UpdateCVar(CVar, PreviousRevertEnableFromSubmitWidget);
+	}
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SourceControl.RevertUnsaved.Enable")); ensure(CVar))
+	{
+		UpdateCVar(CVar, PreviousRevertUnsavedEnable);
 	}
 }
 
