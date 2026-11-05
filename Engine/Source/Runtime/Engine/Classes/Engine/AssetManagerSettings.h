@@ -62,7 +62,7 @@ struct FPrimaryAssetRulesCustomOverride
 	FPrimaryAssetRules Rules;
 };
 
-/** UE59 TRIM-8a: a list file of packages to put in one chunk (one long package name per line; '#' starts a comment) */
+/** A list file of packages to put in one chunk (one long package name per line; '#' starts a comment) */
 USTRUCT()
 struct FPackageChunkListFile
 {
@@ -146,7 +146,7 @@ public:
 	TArray<FAssetManagerRedirect> AssetPathRedirects;
 
 	/**
-	 * UE59 TRIM-8a: chunk assignments from list files, applied at cook time in UAssetManager::GetPackageChunkIds: a listed
+	 * Chunk assignments from list files, applied at cook time in UAssetManager::GetPackageChunkIds: a listed
 	 * package goes to its file's chunk only (a late chunk without project code; the trim skill's trim_usedset.py phases
 	 * writes the list). Empty by default: chunks come from the asset rules as before. Needs bGenerateChunks.
 	 */

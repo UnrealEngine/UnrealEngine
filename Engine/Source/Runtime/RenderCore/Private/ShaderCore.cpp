@@ -3804,7 +3804,7 @@ namespace UE::LateShaderRegistration::Private
 
 		void Add(RegisteredType* Type, TUniqueFunction<void()>&& Publish)
 		{
-			// UE 5.9 (R5): any thread (a DLL's static initialization); callers hold GetStagedLateTypesLock()
+			// UE 5.9: any thread (a DLL's static initialization); callers hold GetStagedLateTypesLock()
 			checkf(!Algo::AnyOf(Types, [Type](const RegisteredType* Other) { return Other->GetHashedName() == Type->GetHashedName(); }),
 				TEXT("Two late types with the same name %s found!"), Type->GetName());
 			Types.Add(Type);
@@ -3876,7 +3876,7 @@ namespace UE::LateShaderRegistration::Private
 		return *Staged;
 	}
 
-	// UE 5.9 (R5): guards the staged lists; recursive, so a publisher that stages more types on the same thread is fine
+	// UE 5.9: guards the staged lists; recursive, so a publisher that stages more types on the same thread is fine
 	FCriticalSection& GetStagedLateTypesLock()
 	{
 		static FCriticalSection* Lock = new FCriticalSection;

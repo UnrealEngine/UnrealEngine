@@ -2468,7 +2468,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		if (TSRPrevAtomicsInBuffer(View.GetShaderPlatform()))
 		{
 			const FIntPoint Tiles = FIntPoint::DivideAndRoundUp(InputExtent, 8);
-			// UE59 R5 (review R2 sm5-l43 #7): two slices always: the shaders read and clear slice 1 whatever the projection
+			// UE 5.9: two slices always: the shaders read and clear slice 1 whatever the projection
 			// (CONFIG_SUPPORT_ORTHO_VIEW is 1), and a storage buffer does not drop out-of-range accesses as the texture array did
 			PrevAtomicBuffer = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), Tiles.X * Tiles.Y * 64 * 2), TEXT("TSR.PrevAtomics"));

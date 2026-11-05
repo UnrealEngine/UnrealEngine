@@ -1554,7 +1554,7 @@ FServiceSettings::ReadFromConfig()
 			if (bDesiredPortFromDataPath && !AutoLaunchSettings.bIsDefaultDataPath && !AutoLaunchSettings.DataPath.IsEmpty())
 			{
 				AutoLaunchSettings.DesiredPort = UE::PortFromPath(AutoLaunchSettings.DataPath, 8560, 8999);
-				// UE59 R4 G4: two data paths can hash to one port, and AutoLaunch shuts down a server on its desired port that uses another
+				// UE 5.9: two data paths can hash to one port, and AutoLaunch shuts down a server on its desired port that uses another
 				// data directory. Reuse the port of a server already on our data path; otherwise skip ports another server holds.
 				uint16 RunningOnOurPath = 0;
 				if (IsLocalServiceRunning(*AutoLaunchSettings.DataPath, &RunningOnOurPath) && RunningOnOurPath != 0)
