@@ -77,6 +77,14 @@ int32 FWasmPlatformMisc::NumberOfCores()
 
 int32 FWasmPlatformMisc::NumberOfWorkerThreadsToSpawn()
 {
+	// Every pthread is a Worker, and WebKit copies the module's data and table into each one: -WebWorkerThreads=<n> caps the
+	// task-graph workers (the page passes 2 on the mobile tier, wasm-compat.js; the engine's Workers see the host's logical
+	// cores, whatever the page emulates)
+	int32 Override = 0;
+	if (FCommandLine::IsInitialized() && FParse::Value(FCommandLine::Get(), TEXT("-WebWorkerThreads="), Override) && Override > 0)
+	{
+		return FMath::Clamp(Override, 1, 12);
+	}
 	// The pthread pool is min(hardwareConcurrency, 16) + 4; leave room for the named threads (render, audio, IO, physics)
 	return FMath::Clamp(NumberOfCoresIncludingHyperthreads() - 4, 2, 12);
 }

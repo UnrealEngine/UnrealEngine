@@ -43,15 +43,20 @@ namespace UnrealBuildTool
 
 		/// <summary>The pthread pool size expression (JavaScript, evaluated at start-up). A large game starts about 51 pthreads
 		/// (2x the task-graph workers, which Wasm creates up front, plus about 28 fixed threads); each one past the pool waits
-		/// serially for a new Worker to load. The engine's threads peak at W+29 with sound (W+26 without) on both tiers, all started
-		/// before READY, so W+33 covers them with 4 to spare; each idle pool Worker costs about 22 MiB of renderer memory, so W+33
-		/// instead of 2W+32 saves 270-300 MiB at 16+ cores in Chrome with READY unchanged (and a pool below the peak costs 0.4-1 s).
-		/// iOS gets 3 (the engine's pthread and WasmFS's two fetch threads): the pool loads before main, every Worker holds its own
-		/// copy of the module's data and table there, and the page runs the engine with -nothreading (wasm-loader.js). A page's
-		/// device profile (Build/Template/wasm-profile.js, window.ueProfile.poolSize from the page's ue-profile-ios meta, content "pool=N")
-		/// comes first; without one the rule above applies (bracket names: the closure pass keeps them)</summary>
+		/// serially for a new Worker to load. Lyra's threads peaked at W+21 with sound (W+18 without) at 4-16 cores, all started
+		/// before READY (EMA run-f7cbb2e1d5e53c5e, with two of them WasmFS fetch threads, which now run on the page's IO worker:
+		/// WasmIoWorker.h), and the task graph's standby workers (-oversubscriptionratio above 1) add 2-3 later, so W+27 covers them;
+		/// each idle pool Worker costs about 20 MiB of renderer memory in Chrome (and a pool below the peak costs 0.4-1 s of READY).
+		/// iOS gets 1 (the engine's pthread): the pool loads before main, every Worker holds its own instance of the module there
+		/// (WebKit: a copy of its function table each), the page runs the engine with -nothreading (wasm-loader.js), and its file
+		/// reads run on the page's IO worker, a plain Worker with no instance. With ?threads=1 iOS gets 3 and starts more on demand.
+		/// Android gets 26: the page runs the mobile tier there with 2 task-graph workers (wasm-compat.js: -WebWorkerThreads=2),
+		/// which peak at 23 pthreads with sound (20 without), plus the standby workers, while W+33 made 37 at 8 cores and 45 at 16.
+		/// An Android device on the desktop tier starts its threads past the pool one Worker load at a time. A page's device profile
+		/// (Build/Template/wasm-profile.js, window.ueProfile.poolSize from the page's ue-profile-<class> meta, content "pool=N") comes
+		/// first; without one the rules above apply (bracket names: the closure pass keeps them)</summary>
 		[CommandLine("-WasmPthreadPoolSize=")]
-		public string PthreadPoolSize = "((globalThis['ueProfile']||{})['poolSize']||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?3:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+33))";
+		public string PthreadPoolSize = "((globalThis['ueProfile']||{})['poolSize']||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?(/[?&]threads=1(?![^&])/.test(location.search)?3:1):/Android/.test(navigator.userAgent)?26:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+27))";
 
 		/// <summary>Emscripten's allocator (-sMALLOC=): mimalloc, or dlmalloc (mimalloc grew wasm memory from
 		/// 1.07 to 2.89 GB during the load and kept it, dlmalloc stayed at 1 GiB at equal speed; emmalloc by default
