@@ -211,21 +211,7 @@ void FElectraProtronPlayer::CheckForStateChanges()
 		}
 
 		// Rate changes?
-		float CurrentRate = Player->GetRate();
-		if (CurrentRate == 0.0f && (CurrentState == EMediaState::Playing || CurrentState == EMediaState::Stopped))
-		{
-			const EMediaState PreviousState = CurrentState;
-			CurrentState = EMediaState::Paused;
-			if (PreviousState == EMediaState::Playing)
-			{
-				EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackSuspended);
-			}
-		}
-		else if (CurrentRate != 0.0f && (CurrentState == EMediaState::Paused || CurrentState == EMediaState::Stopped))
-		{
-			CurrentState = EMediaState::Playing;
-			EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackResumed);
-		}
+		UpdateStateForRate(Player->GetRate());
 
 		// Reached end of playback?
 		if (CurrentState == EMediaState::Playing)
@@ -364,7 +350,35 @@ bool FElectraProtronPlayer::SetLooping(bool bInLooping)
 bool FElectraProtronPlayer::SetRate(float InRate)
 {
 	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
-	return Player.IsValid() ? Player->SetRate(InRate) : false;
+	if (!Player.IsValid() || !Player->SetRate(InRate))
+	{
+		return false;
+	}
+	// Update the state now rather than on the next tick, so a caller checking it in the same frame sees the new rate.
+	// The end of playback is still only checked on the tick, as it may be stale until a pending seek is handled.
+	if (CurrentInternalState == EInternalState::Ready && LastError.IsEmpty())
+	{
+		UpdateStateForRate(Player->GetRate());
+	}
+	return true;
+}
+
+void FElectraProtronPlayer::UpdateStateForRate(float InRate)
+{
+	if (InRate == 0.0f && (CurrentState == EMediaState::Playing || CurrentState == EMediaState::Stopped))
+	{
+		const EMediaState PreviousState = CurrentState;
+		CurrentState = EMediaState::Paused;
+		if (PreviousState == EMediaState::Playing)
+		{
+			EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackSuspended);
+		}
+	}
+	else if (InRate != 0.0f && (CurrentState == EMediaState::Paused || CurrentState == EMediaState::Stopped))
+	{
+		CurrentState = EMediaState::Playing;
+		EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackResumed);
+	}
 }
 
 TRange<FTimespan> FElectraProtronPlayer::GetPlaybackTimeRange(EMediaTimeRangeType InRangeToGet) const
