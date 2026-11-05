@@ -27,6 +27,7 @@
 
 #include "GameViewportClient.generated.h"
 
+class APlayerController;
 class FCanvas;
 class FSceneView;
 class FSceneViewport;
@@ -41,6 +42,7 @@ class UCanvas;
 class UGameInstance;
 class ULocalPlayer;
 class UNetDriver;
+class UWorld;
 struct FMargin;
 struct FInputKeyEventArgs;
 
@@ -214,6 +216,9 @@ public:
 	/** make any adjustments to the views after they've been completely set up */
 	virtual void FinalizeViews(class FSceneViewFamily* ViewFamily, const TMap<ULocalPlayer*, FSceneView*>& PlayerViewMap)
 	{}
+
+	/** Sets audio listener ListenerIndex for PlayerController's primary View. */
+	ENGINE_API virtual void UpdateAudioListener(const APlayerController& PlayerController, const FSceneView& View, int32 ListenerIndex);
 
 	//~ Begin FExec Interface.
 #if UE_ALLOW_EXEC_COMMANDS
@@ -692,6 +697,9 @@ protected:
 
 	/** Updates CSVProfiler camera stats */
 	ENGINE_API void UpdateCsvCameraStats(const TMap<ULocalPlayer*, FSceneView*>& PlayerViewMap);
+
+	/** Sets audio listener ListenerIndex from Source's listener and attenuation positions, tagged with ListenerWorld. */
+	ENGINE_API void SetAudioListenerFromController(UWorld& ListenerWorld, const APlayerController& Source, bool bCameraCut, int32 ListenerIndex);
 
 protected:
 	/** FCommonViewportClient interface */

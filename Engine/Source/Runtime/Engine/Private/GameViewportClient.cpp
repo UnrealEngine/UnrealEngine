@@ -1881,35 +1881,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 							if (bUpdateListenerPosition)
 							{
-								FVector Location;
-								FVector ProjFront;
-								FVector ProjRight;
-								PlayerController->GetAudioListenerPosition(/*out*/ Location, /*out*/ ProjFront, /*out*/ ProjRight);
-
-								FTransform ListenerTransform(FRotationMatrix::MakeFromXY(ProjFront, ProjRight));
-
-								// Allow the HMD to adjust based on the head position of the player, as opposed to the view location
-								if (GEngine->XRSystem.IsValid() && GEngine->StereoRenderingDevice.IsValid() && GEngine->StereoRenderingDevice->IsStereoEnabled())
-								{
-									const FVector Offset = GEngine->XRSystem->GetAudioListenerOffset();
-									Location += ListenerTransform.TransformPositionNoScale(Offset);
-								}
-
-								ListenerTransform.SetTranslation(Location);
-								ListenerTransform.NormalizeRotation();
-
-								uint32 ViewportIndex = PlayerViewMap.Num() - 1;
-								AudioDevice->SetListener(MyWorld, ViewportIndex, ListenerTransform, (View->bCameraCut ? 0.f : MyWorld->GetDeltaSeconds()));
-
-								FVector OverrideAttenuation;
-								if (PlayerController->GetAudioListenerAttenuationOverridePosition(OverrideAttenuation))
-								{
-									AudioDevice->SetListenerAttenuationOverride(ViewportIndex, OverrideAttenuation);
-								}
-								else
-								{
-									AudioDevice->ClearListenerAttenuationOverride(ViewportIndex);
-								}
+								UpdateAudioListener(*PlayerController, *View, PlayerViewMap.Num() - 1);
 							}
 						}
 					}
@@ -2339,6 +2311,52 @@ bool ProcessScreenshotData(TArray<FColorType>& Bitmap, FIntVector Size, TChannel
 	}
 
 	return bIsScreenshotSaved;
+}
+
+void UGameViewportClient::UpdateAudioListener(const APlayerController& PlayerController, const FSceneView& View, const int32 ListenerIndex)
+{
+	UWorld* const MyWorld = GetWorld();
+	if (MyWorld != nullptr)
+	{
+		SetAudioListenerFromController(*MyWorld, PlayerController, View.bCameraCut, ListenerIndex);
+	}
+}
+
+void UGameViewportClient::SetAudioListenerFromController(UWorld& ListenerWorld, const APlayerController& Source, const bool bCameraCut, const int32 ListenerIndex)
+{
+	if (!AudioDevice)
+	{
+		return;
+	}
+
+	FVector Location = FVector::ZeroVector;
+	FVector ProjFront = FVector::ZeroVector;
+	FVector ProjRight = FVector::ZeroVector;
+	Source.GetAudioListenerPosition(/*out*/ Location, /*out*/ ProjFront, /*out*/ ProjRight);
+
+	FTransform ListenerTransform(FRotationMatrix::MakeFromXY(ProjFront, ProjRight));
+
+	// Allow the HMD to adjust based on the head position of the player, as opposed to the view location
+	if (GEngine->XRSystem.IsValid() && GEngine->StereoRenderingDevice.IsValid() && GEngine->StereoRenderingDevice->IsStereoEnabled())
+	{
+		const FVector Offset = GEngine->XRSystem->GetAudioListenerOffset();
+		Location += ListenerTransform.TransformPositionNoScale(Offset);
+	}
+
+	ListenerTransform.SetTranslation(Location);
+	ListenerTransform.NormalizeRotation();
+
+	AudioDevice->SetListener(&ListenerWorld, ListenerIndex, ListenerTransform, bCameraCut ? 0.f : ListenerWorld.GetDeltaSeconds());
+
+	FVector OverrideAttenuation = FVector::ZeroVector;
+	if (Source.GetAudioListenerAttenuationOverridePosition(OverrideAttenuation))
+	{
+		AudioDevice->SetListenerAttenuationOverride(ListenerIndex, OverrideAttenuation);
+	}
+	else
+	{
+		AudioDevice->ClearListenerAttenuationOverride(ListenerIndex);
+	}
 }
 
 bool UGameViewportClient::ProcessScreenShots(FViewport* InViewport)
