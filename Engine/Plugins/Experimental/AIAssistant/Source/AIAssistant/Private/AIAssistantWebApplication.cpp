@@ -12,6 +12,7 @@
 #include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantAgentProcess.h"
+#include "AIAssistantAgentProcessDelegate.h"
 #include "AIAssistantAgentProcessHost.h"
 #include "AIAssistantBackgroundableToolCall.h"
 #include "AIAssistantConfig.h"
@@ -487,9 +488,11 @@ namespace UE::AIAssistant
 		LoadState = ELoadState::NotLoaded;
 	}
 
-	void FWebApplication::OnPageLoadComplete()
+	void FWebApplication::OnPageLoadComplete(bool bAllowAgentProcessBridge)
 	{
 		EnsureInitialized();
+		// The page polls for the bridge, so a host created after ue:ready is still found.
+		UpdateAgentProcessBinding(bAllowAgentProcessBridge);
 		bPageLoaded = true;
 
 		UE_LOGF(LogAIAssistant, Log, "Page load complete, waiting...");
@@ -1239,6 +1242,29 @@ namespace UE::AIAssistant
 			});
 	}
 
+	void FWebApplication::UpdateAgentProcessBinding(bool bAllowAgentProcessBridge)
+	{
+		// The page object checks the browser's current page on each call, so it refuses this
+		// page's calls. Agents started by an earlier page would still send their output to it,
+		// because a redirect can replace the page without a navigation callback to close them.
+		if (!bAllowAgentProcessBridge)
+		{
+			if (AgentProcessHost.IsValid())
+			{
+				UE_LOGF(LogAIAssistant, Warning, "The assistant panel loaded a page outside main_url, so agents are off until it returns to main_url");
+				AgentProcessHost->CloseAllChannels();
+			}
+			return;
+		}
+		// Create the host only once a page has loaded, because the application can be constructed
+		// during browser destruction. See UAIAssistantAgentProcessDelegate for the page calls made
+		// before then.
+		if (!AgentProcessHost.IsValid() && HostServices.CreateAgentProcessHost)
+		{
+			AgentProcessHost = HostServices.CreateAgentProcessHost();
+		}
+	}
+
 	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
 	{
 		{
@@ -1419,13 +1445,6 @@ namespace UE::AIAssistant
 						}
 					});
 			}
-		}
-
-		// Defer binding until initialization because construction can occur during browser
-		// destruction. A permanent binding also becomes available to an already-loaded page.
-		if (!AgentProcessHost.IsValid() && HostServices.CreateAgentProcessHost)
-		{
-			AgentProcessHost = HostServices.CreateAgentProcessHost();
 		}
 
 		// Register for toolset changes.
@@ -1955,16 +1974,16 @@ namespace UE::AIAssistant
 
 	TFunction<TUniquePtr<FAgentProcessHost>()> FWebApplication::CreateAgentProcessHostFactory(
 		IWebJavaScriptExecutor& JavaScriptExecutor,
-		IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder,
+		FAgentProcessDelegateOwner& AgentProcessDelegateOwner,
 		const FConfig& Config,
 		FSimpleMulticastDelegate& UnbindDelegate,
 		TFunction<TOptional<FString>()> FindEditorMcpServers)
 	{
-		return [&JavaScriptExecutor, &JavaScriptDelegateBinder, Config, &UnbindDelegate,
+		return [&JavaScriptExecutor, &AgentProcessDelegateOwner, Config, &UnbindDelegate,
 				FindEditorMcpServers = MoveTemp(FindEditorMcpServers)]() -> TUniquePtr<FAgentProcessHost>
 			{
 				return MakeUnique<FAgentProcessHost>(
-					JavaScriptExecutor, JavaScriptDelegateBinder, Config,
+					JavaScriptExecutor, AgentProcessDelegateOwner.Get(), Config,
 					&LaunchAgentProcess, UnbindDelegate, FindEditorMcpServers);
 			};
 	}

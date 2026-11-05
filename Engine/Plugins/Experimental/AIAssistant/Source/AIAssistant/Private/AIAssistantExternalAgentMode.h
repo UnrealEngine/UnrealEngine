@@ -25,9 +25,13 @@ namespace UE::AIAssistant
 		Refuse,
 	};
 
-	// Permanent bindings are replayed across navigation, so a bridged panel must stay inside the
-	// directory of its main page on the configured origin. Allow about:blank, launch other
-	// HTTP(S) and mailto links in the system browser, and reject other schemes. Unbridged panels
-	// retain their navigation policy.
+	// The agent bridge answers only the assistant's own pages, so a bridged panel must stay
+	// inside the directory of its main page on the configured origin. Allow about:blank, launch
+	// other HTTP(S) and mailto links in the system browser, and reject other schemes. Unbridged
+	// panels retain their navigation policy.
 	EMainFrameNavigation GetMainFrameNavigation(const FConfig& Config, const FString& Url);
+
+	// Whether Url is one of the assistant's own pages: inside the main page's directory on its site,
+	// or the main page itself outside the web.
+	bool IsMainPageUrl(const FString& MainUrl, const FString& Url);
 }

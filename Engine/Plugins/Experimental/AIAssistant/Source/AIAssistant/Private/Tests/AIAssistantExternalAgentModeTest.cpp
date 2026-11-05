@@ -146,6 +146,55 @@ void FAIAssistantExternalAgentModeTest::Define()
 		});
 	});
 
+	Describe(TEXT("IsMainPageUrl"), [this]() -> void
+	{
+		const FString MainUrl = TEXT("https://assistant.example/embed-view/assistant/?force_v2=1");
+
+		It(TEXT("Accepts pages inside the main page's directory on its site"), [this, MainUrl]() -> void
+		{
+			for (const TCHAR* Url : {
+					TEXT("https://assistant.example/embed-view/assistant/unreal-engine/conversation/1"),
+					TEXT("https://assistant.example/embed-view/assistant"),
+					TEXT("https://ASSISTANT.example/embed-view/assistant/")})
+			{
+				TestTrue(Url, IsMainPageUrl(MainUrl, Url));
+			}
+		});
+
+		It(TEXT("Rejects other directories, sites and schemes"), [this, MainUrl]() -> void
+		{
+			for (const TCHAR* Url : {
+					TEXT("https://assistant.example/embed-view/documentation/page"),
+					TEXT("https://assistant.example/EMBED-VIEW/assistant/"),
+					TEXT("https://elsewhere.example/embed-view/assistant/"),
+					TEXT("http://assistant.example/embed-view/assistant/"),
+					TEXT("about:blank"),
+					TEXT("")})
+			{
+				TestFalse(Url, IsMainPageUrl(MainUrl, Url));
+			}
+		});
+
+		It(TEXT("Applies the directory rule to a secure scheme written in capitals"), [this]() -> void
+		{
+			const FString CapitalMainUrl = TEXT("HTTPS://assistant.example/embed-view/assistant/");
+			TestTrue(TEXT("Inside"), IsMainPageUrl(CapitalMainUrl, TEXT("https://assistant.example/embed-view/assistant/page")));
+			TestFalse(TEXT("Outside"), IsMainPageUrl(CapitalMainUrl, TEXT("https://assistant.example/community/forums")));
+		});
+
+		It(TEXT("Accepts only the main page itself outside the web"), [this]() -> void
+		{
+			const FString FileMainUrl = TEXT("file:///C:/assistant/embed.html?force_v2=1");
+			TestTrue(TEXT("MainPage"), IsMainPageUrl(FileMainUrl, TEXT("file:///C:/assistant/embed.html#chat")));
+			TestFalse(TEXT("OtherFile"), IsMainPageUrl(FileMainUrl, TEXT("file:///C:/assistant/other.html")));
+			TestFalse(TEXT("OtherCase"), IsMainPageUrl(FileMainUrl, TEXT("file:///C:/assistant/EMBED.html")));
+			TestTrue(TEXT("DriveLetterCase"), IsMainPageUrl(FileMainUrl, TEXT("file:///c:/assistant/embed.html")));
+			TestTrue(TEXT("LowerCaseDriveInMainUrl"),
+				IsMainPageUrl(TEXT("file:///c:/assistant/embed.html"), TEXT("file:///C:/assistant/embed.html")));
+			TestTrue(TEXT("SchemeCase"), IsMainPageUrl(FileMainUrl, TEXT("FILE:///C:/assistant/embed.html")));
+		});
+	});
+
 	Describe(TEXT("GetMainFrameNavigation"), [this]() -> void
 	{
 		const auto MakeBridgedConfig = []() -> FConfig

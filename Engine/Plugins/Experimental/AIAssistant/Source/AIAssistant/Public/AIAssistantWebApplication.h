@@ -31,6 +31,7 @@ class SAIAssistantWebBrowser;
 
 namespace UE::AIAssistant
 {
+	class FAgentProcessDelegateOwner;
 	class FAgentProcessHost;
 	struct FConfig;
 	class FConversationReadyExecutor;
@@ -202,8 +203,10 @@ namespace UE::AIAssistant
 		// Should be called before navigation to a new webpage occurs.
 		AIASSISTANT_API void OnBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
 
-		// Should be called to notify that a page load is complete.
-		AIASSISTANT_API void OnPageLoadComplete();
+		// Should be called to notify that a page load is complete. bAllowAgentProcessBridge says
+		// whether the loaded page may use agents, which decides whether to create the agent host.
+		// Page calls are authorized against the browser's current page as they arrive, not here.
+		AIASSISTANT_API void OnPageLoadComplete(bool bAllowAgentProcessBridge = true);
 
 		// Notify the application that a page load error occurred.
 		AIASSISTANT_API void OnPageLoadError();
@@ -222,8 +225,9 @@ namespace UE::AIAssistant
 		TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
 		void ScheduleAgentEnvironmentUpdate();
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactory(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, FSimpleMulticastDelegate& UnbindDelegate);
-		// Create a factory for agent process hosts, starting real child processes.
-		static TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHostFactory(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, const FConfig& Config, FSimpleMulticastDelegate& UnbindDelegate, TFunction<TOptional<FString>()> FindEditorMcpServers);
+		// Create a factory for agent process hosts, starting real child processes. Every host attaches to the browser
+		// window's one page object, which AgentProcessDelegateOwner binds when the first host is made.
+		static TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHostFactory(IWebJavaScriptExecutor& JavaScriptExecutor, FAgentProcessDelegateOwner& AgentProcessDelegateOwner, const FConfig& Config, FSimpleMulticastDelegate& UnbindDelegate, TFunction<TOptional<FString>()> FindEditorMcpServers);
 		friend class ::SAIAssistantWebBrowser;
 		friend class FSpyWebApplication;
 
@@ -256,6 +260,10 @@ namespace UE::AIAssistant
 
 		// Handle a sign-in request from the frontend.
 		void OnHostSignInRequest();
+
+		// Create the agent host when a page that may use agents has loaded, the application has a
+		// factory and no host exists yet.
+		void UpdateAgentProcessBinding(bool bAllowAgentProcessBridge);
 
 		// Get / create the web API.
 		TSharedPtr<FWebApi> EnsureWebApi();
@@ -515,8 +523,8 @@ namespace UE::AIAssistant
 		// control) is chosen in EnsureInitialized() from the dev options.
 		TSharedPtr<IAgentStagingBackend> StagingBackend;
 
-		// Retain the host across page loads because its binding is permanent. OnBeforeNavigation()
-		// closes the previous page's channels. Null when no agent host factory was supplied.
+		// Retain the host across page loads. OnBeforeNavigation() closes the previous page's
+		// channels. Null when no agent host factory was supplied.
 		// The browser calls OnPageLoadComplete() and OnBeforeNavigation() on the game thread, where
 		// the host runs, so neither mutex guards this member.
 		TUniquePtr<FAgentProcessHost> AgentProcessHost;

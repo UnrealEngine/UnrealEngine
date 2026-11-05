@@ -11,11 +11,10 @@
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "ToolsetRegistry/DelegateHandle.h"
-#include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 
 #include "AIAssistantAgentProcess.h"
 #include "AIAssistantConfig.h"
-#include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
 
 class UAIAssistantAgentProcessDelegate;
@@ -68,7 +67,8 @@ namespace UE::AIAssistant
 	// no credentials.
 	using FEditorMcpServersFinder = TFunction<TOptional<FString>()>;
 
-	// Starts the configured agent and forwards its output to the web page.
+	// Starts the configured agent and forwards its output to the web page. Page calls arrive through
+	// the browser window's page object, which the host attaches to while it exists.
 	// Use only on the game thread. Page callbacks and the flush ticker run there, so the channel
 	// map takes no lock.
 	class FAgentProcessHost
@@ -76,7 +76,7 @@ namespace UE::AIAssistant
 	public:
 		FAgentProcessHost(
 			IWebJavaScriptExecutor& InWebJavaScriptExecutor,
-			IWebJavaScriptDelegateBinder& InWebJavaScriptDelegateBinder,
+			UAIAssistantAgentProcessDelegate& InAgentProcessDelegate,
 			FConfig InConfig,
 			FAgentProcessFactory InProcessFactory,
 			FSimpleMulticastDelegate& UnbindDelegate = FCoreDelegates::OnPreExit,
@@ -94,7 +94,7 @@ namespace UE::AIAssistant
 		void FlushOutput();
 
 		// Close all channels without output or exit events. Use when replacing a page whose
-		// in-memory channel IDs will be lost. The binding remains available to the next page.
+		// in-memory channel IDs will be lost.
 		void CloseAllChannels();
 
 		// Cap bytes per agent per flush to bound encoding and marshaling work on the game thread.
@@ -117,8 +117,8 @@ namespace UE::AIAssistant
 		// caller drops the channel.
 		bool FlushChannel(const FString& ChannelId, IAgentProcess& Process);
 
-		// Release the binding and its strong UObject reference before editor shutdown destroys
-		// UObjects. Also safe to call from the host destructor after that release.
+		// Detach from the page object before editor shutdown destroys UObjects. Also safe to call
+		// from the host destructor after that.
 		void Shutdown();
 
 		void PushEvent(const FAgentProcessEvent& Event);
@@ -131,7 +131,9 @@ namespace UE::AIAssistant
 		FEditorMcpServersFinder FindEditorMcpServers;
 		// Log MCP discovery once per host, although each session requests settings again.
 		bool bLoggedMcpServers = false;
-		TStrongObjectPtr<UAIAssistantAgentProcessDelegate> AgentProcessDelegate;
+		// The browser window owns the page object, and it can be collected first during shutdown.
+		TWeakObjectPtr<UAIAssistantAgentProcessDelegate> AgentProcessDelegate;
+		uint64 AgentProcessDelegateAttachment = 0;
 		TMap<FString, TSharedRef<IAgentProcess>> ChannelsById;
 		FTSTicker::FDelegateHandle FlushTickerHandle;
 		UE::ToolsetRegistry::FDelegateHandleRaii UnbindDelegateHandle;

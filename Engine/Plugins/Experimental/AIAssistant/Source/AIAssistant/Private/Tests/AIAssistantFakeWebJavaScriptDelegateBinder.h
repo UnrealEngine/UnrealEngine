@@ -24,6 +24,8 @@ namespace UE::AIAssistant
 
 		void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override
 		{
+			// Count every request, so tests can check that an object is bound once for the browser window.
+			++NumBinds;
 			if (BoundObjects.Find(Name))
 			{
 				UE_LOGF(
@@ -54,8 +56,11 @@ namespace UE::AIAssistant
 				return;
 			}
 			BoundObjects.Remove(Name);
+			++NumUnbinds;
 		}
 
 		TMap<FString, BoundObject> BoundObjects;
+		int32 NumBinds = 0;
+		int32 NumUnbinds = 0;
 	};
 }

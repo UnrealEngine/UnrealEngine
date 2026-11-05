@@ -36,7 +36,7 @@ namespace UE::AIAssistant
 
 	FAgentProcessHost::FAgentProcessHost(
 		IWebJavaScriptExecutor& InWebJavaScriptExecutor,
-		IWebJavaScriptDelegateBinder& InWebJavaScriptDelegateBinder,
+		UAIAssistantAgentProcessDelegate& InAgentProcessDelegate,
 		FConfig InConfig,
 		FAgentProcessFactory InProcessFactory,
 		FSimpleMulticastDelegate& UnbindDelegate,
@@ -45,29 +45,31 @@ namespace UE::AIAssistant
 		Config(MoveTemp(InConfig)),
 		ProcessFactory(MoveTemp(InProcessFactory)),
 		FindEditorMcpServers(MoveTemp(InFindEditorMcpServers)),
-		AgentProcessDelegate(NewObject<UAIAssistantAgentProcessDelegate>())
+		AgentProcessDelegate(&InAgentProcessDelegate)
 	{
-		AgentProcessDelegate->OnEnvironment =
+		UAIAssistantAgentProcessDelegate::FHandlers Handlers;
+		Handlers.OnEnvironment =
 			[this](const FString& RequestId) -> void
 			{
 				HandleEnvironment(RequestId);
 			};
-		AgentProcessDelegate->OnOpen =
+		Handlers.OnOpen =
 			[this](const FString& RequestId) -> void
 			{
 				HandleOpen(RequestId);
 			};
-		AgentProcessDelegate->OnWrite =
+		Handlers.OnWrite =
 			[this](const FString& ChannelId, const FString& Payload) -> void
 			{
 				HandleWrite(ChannelId, Payload);
 			};
-		AgentProcessDelegate->OnClose =
+		Handlers.OnClose =
 			[this](const FString& ChannelId) -> void
 			{
 				HandleClose(ChannelId);
 			};
-		AgentProcessDelegate->Bind(InWebJavaScriptDelegateBinder);
+		// The page object decides on each call whether the page the browser shows may use agents.
+		AgentProcessDelegateAttachment = InAgentProcessDelegate.Attach(MoveTemp(Handlers));
 		UnbindDelegateHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 			UnbindDelegate, UnbindDelegate.AddRaw(this, &FAgentProcessHost::Shutdown));
 
@@ -91,11 +93,12 @@ namespace UE::AIAssistant
 		FTSTicker::GetCoreTicker().RemoveTicker(FlushTickerHandle);
 		FlushTickerHandle.Reset();
 		// Clear page callbacks before closing channels so they cannot call this host during shutdown.
-		if (AgentProcessDelegate.IsValid())
+		// The page object stays bound to the browser window, inert until another host attaches.
+		if (UAIAssistantAgentProcessDelegate* Delegate = AgentProcessDelegate.Get())
 		{
-			AgentProcessDelegate->Unbind();
-			AgentProcessDelegate.Reset();
+			Delegate->Detach(AgentProcessDelegateAttachment);
 		}
+		AgentProcessDelegate.Reset();
 		CloseAllChannels();
 	}
 
@@ -249,6 +252,20 @@ namespace UE::AIAssistant
 
 	void FAgentProcessHost::FlushOutput()
 	{
+		if (ChannelsById.IsEmpty())
+		{
+			return;
+		}
+		// Output goes to whatever page the browser shows, and a redirect can replace the page and
+		// run its scripts before its load completes, so check the page before each flush. A host
+		// that another host replaced can no longer receive the page's writes or closes.
+		const UAIAssistantAgentProcessDelegate* Delegate = AgentProcessDelegate.Get();
+		if (!Delegate || !Delegate->IsAttached(AgentProcessDelegateAttachment)
+			|| !Delegate->IsShowingAllowedPage())
+		{
+			CloseAllChannels();
+			return;
+		}
 		for (auto ChannelIterator = ChannelsById.CreateIterator();
 			ChannelIterator;
 			++ChannelIterator)

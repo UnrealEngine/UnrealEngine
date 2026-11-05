@@ -210,6 +210,8 @@ private:
 	TSharedPtr<UE::AIAssistant::FWebApplication> CreateWebApplication();
 	// The configuration the agent process bridge was built from, or null when there is no bridge.
 	TSharedPtr<const UE::AIAssistant::FConfig> GetAgentProcessBridgeConfig() const;
+	// Whether the page at Url may use agents: it is under the bridge configuration's main_url.
+	bool IsAgentProcessBridgePage(const FString& Url) const;
 #if WITH_DEV_AUTOMATION_TESTS
 	// Tests only, defined in AIAssistantWebBrowserTest.cpp: makes a web application as CreateWebApplication does, with
 	// this browser's development options and host services, but on the web API that WebApiFactory makes.
@@ -294,7 +296,7 @@ private:
 	// Web application used by the widget.
 	TSharedPtr<UE::AIAssistant::FWebApplication> MaybeWebApplication;
 	// Navigation uses the bridge's configuration snapshot so later config reloads cannot remove
-	// restrictions from a page with an active binding.
+	// restrictions from a page that may use agents.
 	TSharedPtr<const UE::AIAssistant::FConfig> AgentProcessBridgeConfig;
 	FDelegateHandle ConversationUpdatedDelegateHandle;
 	FDelegateHandle NotificationCountsDelegateHandle;
