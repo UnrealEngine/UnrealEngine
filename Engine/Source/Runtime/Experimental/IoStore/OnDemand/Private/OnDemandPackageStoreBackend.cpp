@@ -15,6 +15,7 @@
 #include "IO/PackageId.h"
 #include "Internationalization/PackageLocalizationManager.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/PackagePath.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandMisc.h"
 
@@ -51,6 +52,11 @@ class FOnDemandPackageStoreBackend final
 		FRedirectMap				RedirectMap;
 		FSoftPackageReferenceMap	SoftRefs;
 		FSoftPackageReferenceMap	RefOnlySoftRefs;
+#if WITH_EDITORONLY_DATA
+		/** For an optional segment (.o) container, the index in Containers of its base container in the same mount. */
+		int32						BaseContainerIndex = INDEX_NONE;
+		bool						bIsOptionalSegment = false;
+#endif // WITH_EDITORONLY_DATA
 	};
 
 public:
@@ -74,6 +80,9 @@ public:
 	virtual EPackageStoreEntryStatus GetPackageStoreEntryInternal(
 							FPackageId PackageId,
 							FPackageStoreEntry& OutPackageStoreEntry) override;
+#if WITH_EDITORONLY_DATA
+	virtual bool GetBasePackageStoreEntry(FPackageId PackageId, FPackageStoreEntry& OutBaseEntry) const override;
+#endif // WITH_EDITORONLY_DATA
 	virtual TConstArrayView<uint32> GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds) override;
 #if !UE_BUILD_SHIPPING
 	virtual FString GetContainerNameForPackage(FPackageId PackageId) const override;
@@ -85,6 +94,10 @@ private:
 							FPackageStoreEntry& OutPackageStoreEntry,
 							bool* bIsReferenced = nullptr) const;
 	void				UpdateLookupTables(const TArray<FSharedOnDemandContainer>& MountedContainers);
+#if WITH_EDITORONLY_DATA
+	/** Returns PackageId's entry in the base container that OptionalContainer is the optional segment of, if it has one. */
+	const FFilePackageStoreEntry* FindBaseStoreEntry(const FContainer& OptionalContainer, const FPackageId& PackageId) const;
+#endif // WITH_EDITORONLY_DATA
 
 	TWeakPtr<FOnDemandIoStore>	OnDemandIoStore;
 	TArray<FContainer>			Containers;
@@ -246,6 +259,50 @@ bool FOnDemandPackageStoreBackend::GetPackageRedirectInfo(
 	return false;
 }
 
+#if WITH_EDITORONLY_DATA
+bool FOnDemandPackageStoreBackend::GetBasePackageStoreEntry(FPackageId PackageId, FPackageStoreEntry& OutBaseEntry) const
+{
+	// Same container FindPackageEntry would answer from
+	const FContainer* AnsweringContainer = Algo::FindByPredicate(Containers, [&PackageId](const FContainer& Container)
+		{
+			return Container.EntryMap.Contains(PackageId) || Container.RefOnlySoftRefs.Contains(PackageId);
+		});
+	if (AnsweringContainer == nullptr || !AnsweringContainer->bIsOptionalSegment)
+	{
+		return false;
+	}
+
+	const FFilePackageStoreEntry* BaseStoreEntry = FindBaseStoreEntry(*AnsweringContainer, PackageId);
+	if (BaseStoreEntry == nullptr)
+	{
+		return false;
+	}
+
+	OutBaseEntry.ImportedPackageIds = MakeArrayView(BaseStoreEntry->ImportedPackages.Data(), BaseStoreEntry->ImportedPackages.Num());
+	OutBaseEntry.ShaderMapHashes = MakeArrayView(BaseStoreEntry->ShaderMapHashes.Data(), BaseStoreEntry->ShaderMapHashes.Num());
+	return true;
+}
+
+const FFilePackageStoreEntry* FOnDemandPackageStoreBackend::FindBaseStoreEntry(const FContainer& OptionalContainer, const FPackageId& PackageId) const
+{
+	if (OptionalContainer.BaseContainerIndex == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	const FContainer& BaseContainer = Containers[OptionalContainer.BaseContainerIndex];
+	const FOnDemandPackageStoreEntry* PackageEntry = BaseContainer.EntryMap.Find(PackageId);
+	if (PackageEntry == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FIoContainerHeader& ContainerHeader			= *BaseContainer.Container->Header;
+	const FFilePackageStoreEntry* PackageStoreEntries	= reinterpret_cast<const FFilePackageStoreEntry*>(ContainerHeader.StoreEntries.GetData());
+	return PackageStoreEntries + PackageEntry->PackageEntryIndex;
+}
+#endif // WITH_EDITORONLY_DATA
+
 TConstArrayView<uint32> FOnDemandPackageStoreBackend::GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds) 
 {
 	for (const FContainer& Container : Containers)
@@ -298,6 +355,18 @@ bool FOnDemandPackageStoreBackend::FindPackageEntry(
 			OutPackageStoreEntry.ShaderMapHashes =
 				MakeArrayView(PackageStoreEntry.ShaderMapHashes.Data(), PackageStoreEntry.ShaderMapHashes.Num());
 
+#if WITH_EDITORONLY_DATA
+			// An optional segment entry carries no shader maps; the same package's entry in its base container does
+			if (Container.bIsOptionalSegment && OutPackageStoreEntry.ShaderMapHashes.IsEmpty())
+			{
+				if (const FFilePackageStoreEntry* BaseStoreEntry = FindBaseStoreEntry(Container, PackageId))
+				{
+					OutPackageStoreEntry.ShaderMapHashes =
+						MakeArrayView(BaseStoreEntry->ShaderMapHashes.Data(), BaseStoreEntry->ShaderMapHashes.Num());
+				}
+			}
+#endif // WITH_EDITORONLY_DATA
+
 			if (bIsReferenced != nullptr)
 			{
 				*bIsReferenced = Container.Container->IsReferenced(PackageEntry->ChunkEntryIndex);
@@ -326,6 +395,9 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 	{
 		FContainer& Container			= Containers.AddDefaulted_GetRef();
 		Container.Container				= MountedContainer;
+#if WITH_EDITORONLY_DATA
+		Container.bIsOptionalSegment	= IsOptionalSegmentContainer(*MountedContainer);
+#endif // WITH_EDITORONLY_DATA
 		FEntryMap& EntryMap				= Container.EntryMap;
 		const FIoContainerHeader& Hdr	= *MountedContainer->Header;
 	
@@ -418,6 +490,32 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 
 		++ContainerIdx;
 	}
+
+#if WITH_EDITORONLY_DATA
+	// Pair each optional segment container with its base once here, since package lookups need the base on every call
+	const FStringView OptionalSegmentModifier = FPackagePath::GetOptionalSegmentExtensionModifier();
+	TMap<TPair<FString, FString>, int32> BaseContainerIndexByMountAndName;
+	for (int32 ContainerIndex = 0; ContainerIndex < Containers.Num(); ++ContainerIndex)
+	{
+		const FContainer& Container = Containers[ContainerIndex];
+		if (!Container.bIsOptionalSegment)
+		{
+			BaseContainerIndexByMountAndName.Add({ Container.Container->MountId, Container.Container->Name() }, ContainerIndex);
+		}
+	}
+
+	for (FContainer& Container : Containers)
+	{
+		if (Container.bIsOptionalSegment)
+		{
+			const FString BaseName = Container.Container->Name().LeftChop(OptionalSegmentModifier.Len());
+			if (const int32* BaseContainerIndex = BaseContainerIndexByMountAndName.Find({ Container.Container->MountId, BaseName }))
+			{
+				Container.BaseContainerIndex = *BaseContainerIndex;
+			}
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
 }
 
 ///////////////////////////////////////////////////////////////////////////////

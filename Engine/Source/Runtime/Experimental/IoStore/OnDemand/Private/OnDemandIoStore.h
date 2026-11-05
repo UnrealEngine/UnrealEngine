@@ -184,6 +184,8 @@ inline FString FOnDemandContainer::Name() const
 	return FString(HeaderView.ContainerName());
 }
 
+/** Returns true for an optional segment (.o) container, whose packages replace the same packages of its base container. */
+bool IsOptionalSegmentContainer(const FOnDemandContainer& Container);
 int32 FOnDemandContainer::GetNumChunks() const
 {
 	return ChunkIds.Num();

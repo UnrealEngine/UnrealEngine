@@ -10,6 +10,8 @@
 #include "Algo/Transform.h"
 #include "Algo/IsSorted.h"
 #include "Async/UniqueLock.h"
+#include "Containers/BitArray.h"
+#include "Containers/Map.h"
 #include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
 #include "DebugCommands.h"
@@ -42,6 +44,7 @@
 #include "Misc/CoreDelegatesInternal.h"
 #include "Misc/EncryptionKeyManager.h"
 #include "Misc/Guid.h"
+#include "Misc/PackagePath.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -913,7 +916,7 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 		TUniqueLock Lock(ContainerMutex);
 
 		bool bRemoved = false;
-		Containers.SetNum(Algo::RemoveIf(Containers, [this, &MountId, &bRemoved](const FSharedOnDemandContainer& Container)
+		Containers.SetNum(Algo::StableRemoveIf(Containers, [this, &MountId, &bRemoved](const FSharedOnDemandContainer& Container)
 		{
 			if (Container->MountId == MountId)
 			{
@@ -1664,6 +1667,10 @@ void FOnDemandIoStore::EnqueueMountRequest(FOnDemandMountArgs&& Args, FOnDemandM
 	TryEnterTickLoop();
 }
 
+bool IsOptionalSegmentContainer(const FOnDemandContainer& Container)
+{
+	return Container.Name().EndsWith(FPackagePath::GetOptionalSegmentExtensionModifier());
+}
 FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 {
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Processing mount request, MountId='%ls'", *MountRequest.Args.MountId);
@@ -1733,7 +1740,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 	}
 
 	{
-		RequestedContainers.SetNum(Algo::RemoveIf(
+		RequestedContainers.SetNum(Algo::StableRemoveIf(
 			RequestedContainers, [](const FSharedOnDemandContainer& Container)
 			{
 				if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand) && !IsIasEnabled())
@@ -1744,6 +1751,66 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 				return false;
 			}));
 	}
+
+#if WITH_EDITOR
+	// The file package store mounts an optional segment container (.o) with its own base container at a higher priority,
+	// so the editor reads the auto-optional copy of a package, which keeps its editor-only data, in place of the runtime
+	// copy. Package lookups return the first container that holds the package, so put each optional container directly
+	// ahead of its base instead of depending on the order the TOC happens to list them in.
+	{
+		const FStringView OptionalSegmentModifier = FPackagePath::GetOptionalSegmentExtensionModifier();
+
+		// All containers of one request share its mount ID, so a base name is enough to pair them
+		TArray<FString> ContainerNames;
+		ContainerNames.Reserve(RequestedContainers.Num());
+		TMap<FString, int32> OptionalIndexByBaseName;
+		for (int32 Index = 0; Index < RequestedContainers.Num(); ++Index)
+		{
+			FString& ContainerName = ContainerNames.Add_GetRef(RequestedContainers[Index]->Name());
+			if (ContainerName.EndsWith(OptionalSegmentModifier))
+			{
+				OptionalIndexByBaseName.Add(ContainerName.LeftChop(OptionalSegmentModifier.Len()), Index);
+			}
+		}
+
+		if (OptionalIndexByBaseName.IsEmpty() == false)
+		{
+			TArray<FSharedOnDemandContainer> OrderedContainers;
+			OrderedContainers.Reserve(RequestedContainers.Num());
+			TBitArray<> bPlaced(false, RequestedContainers.Num());
+			for (int32 BaseIndex = 0; BaseIndex < RequestedContainers.Num(); ++BaseIndex)
+			{
+				if (ContainerNames[BaseIndex].EndsWith(OptionalSegmentModifier))
+				{
+					continue;
+				}
+
+				if (const int32* OptionalIndex = OptionalIndexByBaseName.Find(ContainerNames[BaseIndex]))
+				{
+					OrderedContainers.Add(RequestedContainers[*OptionalIndex]);
+					bPlaced[*OptionalIndex] = true;
+				}
+				OrderedContainers.Add(RequestedContainers[BaseIndex]);
+				bPlaced[BaseIndex] = true;
+			}
+
+			for (int32 Index = 0; Index < RequestedContainers.Num(); ++Index)
+			{
+				if (!bPlaced[Index])
+				{
+					OrderedContainers.Add(RequestedContainers[Index]);
+				}
+			}
+			RequestedContainers = MoveTemp(OrderedContainers);
+		}
+	}
+#else
+	// Like the file package store, only editor builds mount optional segment (.o) containers
+	RequestedContainers.SetNum(Algo::StableRemoveIf(RequestedContainers, [](const FSharedOnDemandContainer& Container)
+		{
+			return IsOptionalSegmentContainer(*Container);
+		}));
+#endif // WITH_EDITOR
 
 	for (FSharedOnDemandContainer& Container : RequestedContainers)
 	{

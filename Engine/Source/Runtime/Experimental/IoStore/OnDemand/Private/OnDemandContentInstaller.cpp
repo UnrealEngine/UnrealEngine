@@ -99,6 +99,15 @@ namespace UE::IoStore
 			TEXT("Allow missing dependencies when attempting to download assets, can cause silent failures.")
 			);
 
+#if WITH_EDITORONLY_DATA
+		// Read on the installer thread, so read it with GetValueOnAnyThread rather than through a plain bool reference
+		static TAutoConsoleVariable<bool> CVarAllowMissingEditorOnlyDependencies(
+			TEXT("iostore.AllowMissingEditorOnlyDependencies"),
+			true,
+			TEXT("Skip, with a warning, a missing package that only the editor-only imports of an optional segment (.o) package reference, instead of failing the install. The file package store tolerates these the same way.")
+			);
+#endif // WITH_EDITORONLY_DATA
+
 		static bool bLogInstallRequests = false;
 		static FAutoConsoleVariableRef CVar_LogInstallRequests(
 			TEXT("iostore.LogInstallRequests"),
@@ -212,6 +221,28 @@ int32 SecondsToMillicseconds(double Seconds)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+/** Returns true if a package store backend reported the package as not found. */
+static bool IsMissingPackageStoreEntryStatus(EPackageStoreEntryStatus EntryStatus)
+{
+	return EntryStatus == EPackageStoreEntryStatus::None || EntryStatus == EPackageStoreEntryStatus::Missing;
+}
+
+/**
+ * Returns true if the dependency walk should treat the package as missing. Call it once per visited package: in
+ * non-shipping builds it can also report a found package as missing, on a random roll (iostore.ChunksMissingRandomErrorChance).
+ */
+static bool IsPackageStoreEntryMissing(EPackageStoreEntryStatus EntryStatus)
+{
+#if !UE_BUILD_SHIPPING
+	const float ErrorChance = UE::IoStore::CVars::IoStoreChunkMissingErrorChance;
+	if (ErrorChance > 0.0f && (FMath::RandRange(0.0f, 100.0f) < ErrorChance))
+	{
+		return true;
+	}
+#endif
+	return IsMissingPackageStoreEntryStatus(EntryStatus);
+}
+
 /** Inputs and outputs for GetPackageStoreEntry. */
 struct FGetPackageStoreEntryParams
 {
@@ -264,7 +295,7 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 				EntryStatus = Backend.GetPackageStoreEntry(Params.PackageId, NAME_None, Params.OutPackageStoreEntry);
 			}
 
-			const bool bMissing = EntryStatus == EPackageStoreEntryStatus::None || EntryStatus == EPackageStoreEntryStatus::Missing;
+			const bool bMissing = IsMissingPackageStoreEntryStatus(EntryStatus);
 			if (!bMissing && Params.OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
 			{
 				LinkerLoadEntry = Params.OutPackageStoreEntry;
@@ -278,7 +309,7 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 			return bMissing;
 		});
 
-	if (LinkerLoadEntry.IsSet() && (EntryStatus == EPackageStoreEntryStatus::None || EntryStatus == EPackageStoreEntryStatus::Missing))
+	if (LinkerLoadEntry.IsSet() && IsMissingPackageStoreEntryStatus(EntryStatus))
 	{
 		Params.OutPackageStoreEntry = LinkerLoadEntry.GetValue();
 		EntryStatus = LinkerLoadStatus;
@@ -312,17 +343,21 @@ static const TCHAR* PackageVisitReasonToString(EPackageVisitReason Reason)
 
 struct FQueuedPackage
 {
+	/** The package to visit, after its redirect, if any, is followed. */
 	FPackageId			PackageId;
 #if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
 	FPackageId			ReachedFrom;
-	EPackageVisitReason	Reason = EPackageVisitReason::Root;
+	/** The ID the package was referenced by, when that ID redirects to PackageId. */
+	FPackageId			RedirectedFrom;
+	EPackageVisitReason	Reason = EPackageVisitReason::Root;	
 #endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+#if WITH_EDITORONLY_DATA
+	/** Set when the package was queued only as an editor-only import of this optional segment package. */
+	FPackageId			EditorOnlyReferencer;
+#endif // WITH_EDITORONLY_DATA
 };
 
-/**
- * Emits one line per visited package.
- * PackageId is the visited package after resolving redirects, which may differ from the queued Package.PackageId.
- */
+/** Emits one line per visited package. */
 void LogVisitedPackage(
 	const IOnDemandPackageStoreBackend* OnDemandPackageStore,
 	const FQueuedPackage& Package,
@@ -334,9 +369,9 @@ void LogVisitedPackage(
 #if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
 	TStringBuilder<512> Sb;
 	Sb << TEXT("visit '") << GetPackageIdDebugString(PackageId) << TEXT("'");
-	if (PackageId != Package.PackageId)
+	if (Package.RedirectedFrom.IsValid())
 	{
-		Sb << TEXT(" redirectedFrom='") << GetPackageIdDebugString(Package.PackageId) << TEXT("'");
+		Sb << TEXT(" redirectedFrom='") << GetPackageIdDebugString(Package.RedirectedFrom) << TEXT("'");
 	}
 	Sb << TEXT(" via=") << PackageVisitReasonToString(Package.Reason);
 	if (Package.Reason != EPackageVisitReason::Root)
@@ -400,13 +435,11 @@ void VisitPackageDependencies(
 
 	TRingBuffer<FQueuedPackage> Queue;
 	TSet<FPackageId>            Visited;
-
-	Visited.Reserve(PackageIds.Num());
-	Queue.Reserve(PackageIds.Num());
-	for (const FPackageId& PackageId : PackageIds)
-	{
-		Queue.Add(FQueuedPackage{ .PackageId = PackageId });
-	}
+#if WITH_EDITORONLY_DATA
+	TSet<FPackageId>            EditorOnlyMissing;
+	// Read once so the whole walk sees one value
+	const bool bAllowMissingEditorOnlyDependencies = UE::IoStore::CVars::CVarAllowMissingEditorOnlyDependencies.GetValueOnAnyThread();
+#endif // WITH_EDITORONLY_DATA
 
 	const bool bLogVisits = UE_LOG_ACTIVE(LogIoStoreOnDemandGraphAudit, Log);
 
@@ -417,20 +450,63 @@ void VisitPackageDependencies(
 		ReadScope.Emplace(PackageStore);
 	}
 
+	// Packages are queued by their redirect target, so Visited and EditorOnlyMissing only ever hold IDs the walk visits.
+	// Redirects are a single level: a redirect target is always a cooked package, never another redirect.
+	auto ResolveRedirect = [&PackageStore](FQueuedPackage& Queued) -> bool
+	{
+		FName		SourcePackageName;
+		FPackageId	RedirectedToPackageId;
+		if (!PackageStore.GetPackageRedirectInfo(Queued.PackageId, SourcePackageName, RedirectedToPackageId))
+		{
+			return false;
+		}
+
+		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Dependency walk redirected '%ls' to '%ls'",
+			*GetPackageIdDebugString(Queued.PackageId), *GetPackageIdDebugString(RedirectedToPackageId));
+#if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+		Queued.RedirectedFrom = Queued.PackageId;
+#endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+		Queued.PackageId = RedirectedToPackageId;
+		return true;
+	};
+
+	auto Enqueue = [&Queue, &Visited, &ResolveRedirect
+#if WITH_EDITORONLY_DATA
+		, &EditorOnlyMissing
+#endif // WITH_EDITORONLY_DATA
+		](FQueuedPackage&& Queued, bool bRedirectResolved = false)
+	{
+		if (!bRedirectResolved)
+		{
+			ResolveRedirect(Queued);
+		}
+
+		if (Visited.Contains(Queued.PackageId))
+		{
+			return;
+		}
+
+#if WITH_EDITORONLY_DATA
+		if (Queued.EditorOnlyReferencer.IsValid() && EditorOnlyMissing.Contains(Queued.PackageId))
+		{
+			return;
+		}
+#endif // WITH_EDITORONLY_DATA
+
+		Queue.Add(MoveTemp(Queued));
+	};
+
+	Visited.Reserve(PackageIds.Num());
+	Queue.Reserve(PackageIds.Num());
+	for (const FPackageId& PackageId : PackageIds)
+	{
+		Enqueue(FQueuedPackage{ .PackageId = PackageId });
+	}
+
 	while (!Queue.IsEmpty())
 	{
-		FQueuedPackage Queued = Queue.PopFrontValue();
-		FPackageId PackageId = Queued.PackageId;
-		{
-			FName		SourcePackageName;
-			FPackageId	RedirectedToPackageId;
-			if (PackageStore.GetPackageRedirectInfo(PackageId, SourcePackageName, RedirectedToPackageId))
-			{
-				UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Dependency walk redirected '%ls' to '%ls'",
-					*GetPackageIdDebugString(PackageId), *GetPackageIdDebugString(RedirectedToPackageId));
-				PackageId = RedirectedToPackageId;
-			}
-		}
+		const FQueuedPackage Queued = Queue.PopFrontValue();
+		const FPackageId PackageId = Queued.PackageId;
 
 		bool bIsAlreadyInSet = false;
 		Visited.Add(PackageId, &bIsAlreadyInSet);
@@ -441,13 +517,23 @@ void VisitPackageDependencies(
 
 		FPackageStoreEntry PackageStoreEntry;
 		bool bOnDemand = false;
-		const EPackageStoreEntryStatus EntryStatus = GetPackageStoreEntry({
+		EPackageStoreEntryStatus EntryStatus = GetPackageStoreEntry({
 			PackageStore,
 			OnDemandPackageStore.Get(),
 			PackageId,
 			PackageStoreEntry,
 			bOnDemand,
 			bPreferOnDemandPackageStore });
+
+		// Decided once per package so the walk, the visitor and the logs agree, including on an injected failure. A
+		// reference-only entry is never missing: the visitor counts it before checking the status, so an injected
+		// failure there would only stop the walk from following its soft references.
+		const bool bIsMissing = !EnumHasAnyFlags(PackageStoreEntry.Flags, UE::Serialization::EPackageStoreEntryRuntimeFlags::ReferenceOnly)
+			&& IsPackageStoreEntryMissing(EntryStatus);
+		if (bIsMissing)
+		{
+			EntryStatus = EPackageStoreEntryStatus::Missing;
+		}
 
 		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Dependency walk visited '%ls', Status=%ls, OnDemand=%d, Imports=%d",
 			*GetPackageIdDebugString(PackageId), LexToString(EntryStatus), bOnDemand ? 1 : 0, PackageStoreEntry.ImportedPackageIds.Num());
@@ -457,31 +543,66 @@ void VisitPackageDependencies(
 			LogVisitedPackage(OnDemandPackageStore.Get(), Queued, PackageId, EntryStatus, PackageStoreEntry, bOnDemand);
 		}
 
+#if WITH_EDITORONLY_DATA
+		if (bIsMissing && Queued.EditorOnlyReferencer.IsValid())
+		{
+			// The file package store only fails on such an import if the editor reads that editor-only data, so do not fail
+			// the install for it. Leave the package unvisited so that a runtime import later in the walk still requires it.
+			Visited.Remove(PackageId);
+			EditorOnlyMissing.Add(PackageId);
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Skipping missing package '%ls', imported only by editor-only data of optional segment package '%ls'",
+				*GetPackageIdDebugString(PackageId), *GetPackageIdDebugString(Queued.EditorOnlyReferencer));
+			continue;
+		}
+#endif // WITH_EDITORONLY_DATA
+
 		const bool bContinue = Visitor(PackageId, EntryStatus, PackageStoreEntry, bOnDemand);
 		if (bContinue == false)
 		{
 			break;
 		}
 
-		if (EntryStatus != EPackageStoreEntryStatus::Missing)
+		if (!bIsMissing)
 		{
+#if WITH_EDITORONLY_DATA
+			FPackageStoreEntry BasePackageStoreEntry;
+			const bool bHasEditorOnlyImports = bAllowMissingEditorOnlyDependencies
+				&& bOnDemand
+				&& OnDemandPackageStore.IsValid()
+				&& OnDemandPackageStore->GetBasePackageStoreEntry(PackageId, BasePackageStoreEntry);
+			TSet<FPackageId> BaseImportedPackageIds;
+			if (bHasEditorOnlyImports)
+			{
+				BaseImportedPackageIds.Append(BasePackageStoreEntry.ImportedPackageIds);
+			}
+#endif // WITH_EDITORONLY_DATA
+
 			for (const FPackageId& ImportedPackageId : PackageStoreEntry.ImportedPackageIds)
 			{
-				if (!Visited.Contains(ImportedPackageId))
+				FQueuedPackage Import
 				{
-					Queue.Add(FQueuedPackage
-					{
-						.PackageId   = ImportedPackageId,
+					.PackageId   = ImportedPackageId,
 #if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
-						.ReachedFrom = PackageId,
-						.Reason      = EPackageVisitReason::Import
+					.ReachedFrom = PackageId,
+					.Reason      = EPackageVisitReason::Import
 #endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
-					});
+				};
+#if WITH_EDITORONLY_DATA
+				if (bHasEditorOnlyImports && !BaseImportedPackageIds.Contains(ImportedPackageId))
+				{
+					Import.EditorOnlyReferencer = PackageId;
 				}
+#endif // WITH_EDITORONLY_DATA
+				Enqueue(MoveTemp(Import));
 			}
 
 			if (bIncludeSoftReferences)
 			{
+				// Soft references get no editor-only handling: IoStore writes no soft reference graph into optional segment (.o)
+				// container headers, and the store entry only records the runtime package's soft references, so these always
+				// come from a base container even when the package's imports come from a .o entry. Soft references made only
+				// by editor-only data are never recorded. Whether the cook should record them is an open question; if it
+				// starts to, they need the same editor-only tolerance as imports.
 				TConstArrayView<FPackageId> SoftReferences;
 				TConstArrayView<uint32> Indices = PackageStore.GetSoftReferences(PackageId, SoftReferences);
 				for (uint32 Idx : Indices)
@@ -492,21 +613,7 @@ void VisitPackageDependencies(
 						continue;
 					}
 
-					if (SoftRefFilter)
-					{
-						// Filter the redirect target as well, filters match the packages that are actually installed
-						FName		SourcePackageName;
-						FPackageId	RedirectedToPackageId;
-						const bool	bIsRedirected = PackageStore.GetPackageRedirectInfo(SoftRef, SourcePackageName, RedirectedToPackageId);
-						if (!(*SoftRefFilter)(SoftRef, PackageId) || (bIsRedirected && !(*SoftRefFilter)(RedirectedToPackageId, PackageId)))
-						{
-							UE_LOGF(LogIoStoreOnDemandGraphAudit, Log, "skip '%ls' via=softref('%ls') reason=filtered",
-								*GetPackageIdDebugString(SoftRef), *GetPackageIdDebugString(PackageId));
-							continue;
-						}
-					}
-
-					Queue.Add(FQueuedPackage
+					FQueuedPackage SoftRefPackage
 					{
 						.PackageId   = SoftRef,
 #if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
@@ -516,7 +623,23 @@ void VisitPackageDependencies(
 										? EPackageVisitReason::ReferenceOnly
 										: EPackageVisitReason::SoftReference
 #endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
-					});
+					};
+
+					bool bRedirectResolved = false;
+					if (SoftRefFilter)
+					{
+						// Filter the redirect target as well, filters match the packages that are actually installed
+						const bool bIsRedirected = ResolveRedirect(SoftRefPackage);
+						bRedirectResolved = true;
+						if (!(*SoftRefFilter)(SoftRef, PackageId) || (bIsRedirected && !(*SoftRefFilter)(SoftRefPackage.PackageId, PackageId)))
+						{
+							UE_LOGF(LogIoStoreOnDemandGraphAudit, Log, "skip '%ls' via=softref('%ls') reason=filtered",
+								*GetPackageIdDebugString(SoftRef), *GetPackageIdDebugString(PackageId));
+							continue;
+						}
+					}
+
+					Enqueue(MoveTemp(SoftRefPackage), bRedirectResolved);
 				}
 			}
 		}
@@ -564,18 +687,6 @@ struct FInstallSoftRefFilter
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-static bool IsPackageStoreEntryMissing(EPackageStoreEntryStatus EntryStatus)
-{
-#if !UE_BUILD_SHIPPING
-	const float ErrorChance = UE::IoStore::CVars::IoStoreChunkMissingErrorChance;
-	if (ErrorChance > 0.0f && (FMath::RandRange(0.0f, 100.0f) < ErrorChance))
-	{
-		EntryStatus = EPackageStoreEntryStatus::Missing;
-	}
-#endif
-	return EntryStatus == EPackageStoreEntryStatus::Missing;
-}
-
 namespace
 {
 
@@ -777,7 +888,7 @@ void ResolveChunksToInstall(
 				{
 					++AuditCounts.RefsOnly;
 				}
-				else if (IsPackageStoreEntryMissing(EntryStatus))
+				else if (EntryStatus == EPackageStoreEntryStatus::Missing)
 				{
 					++AuditCounts.MissingEntries;
 					OutMissing.Add(CreatePackageDataChunkId(PackageId));
@@ -1754,8 +1865,7 @@ void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Req
 				}
 
 				// Check if missing dependencies are okay and see if the package is a dependency.
-				const bool bIsMissing =
-					EntryStatus == EPackageStoreEntryStatus::Missing || EntryStatus == EPackageStoreEntryStatus::None;
+				const bool bIsMissing = EntryStatus == EPackageStoreEntryStatus::Missing;
 				if (bIsMissing && bAllowMissingDependencies && !RequestedPackageIds.Contains(PackageId))
 				{
 					return true;
