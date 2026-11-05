@@ -413,20 +413,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		// Pre-tick
 
-		if (this.edgesQueuedToUnblock.size > 0) {
-			for (const edgeName of this.edgesQueuedToUnblock) {
-				const edge = this.getImmediateEdge(edgeName)
-				if (edge) {
-					edge.unblock('queued unblock')
-				}
-				else {
-					// could have been removed
-					this.nodeBotLogger.warn(`Couldn't find edge ${edgeName} to unblock`)
-				}
-			}
-			this.edgesQueuedToUnblock.clear()
-			this.persistQueuedChanges()
-		}
+		this.applyQueuedUnblocks()
 
 		// Find the changelist # to start our p4 changes command at
 		let minCl = this.lastCl
@@ -540,6 +527,36 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	queueEdgeUnblock(targetUpperName: string) {
 		this.edgesQueuedToUnblock.add(targetUpperName)
+	}
+
+	recordResolvingChange(targetBranch: Branch, sourceCl: number, resolvingCl: number, resolvingAuthor: string) {
+		this.conflicts.recordResolvingChange(targetBranch, sourceCl, resolvingCl, resolvingAuthor)
+	}
+
+	get hasQueuedUnblocks() {
+		return this.edgesQueuedToUnblock.size > 0
+	}
+
+	// Only between this node's ticks, as the pre-tick did
+	applyQueuedUnblocks() {
+		if (this.edgesQueuedToUnblock.size === 0) {
+			return
+		}
+		for (const edgeName of this.edgesQueuedToUnblock) {
+			const edge = this.getImmediateEdge(edgeName)
+			if (edge) {
+				edge.unblock('queued unblock')
+			}
+			else {
+				// could have been removed
+				this.nodeBotLogger.warn(`Couldn't find edge ${edgeName} to unblock`)
+			}
+		}
+		this.edgesQueuedToUnblock.clear()
+		this.persistQueuedChanges()
+		// the unblocked edge has changes to catch up on, so don't skip ticks as if the branch were idle
+		this.skipTickCounter = 0
+		this.ticksSinceLastNewP4Commit = 0
 	}
 
 	// The merge result, or why the request did not get as far as merging
@@ -899,13 +916,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	}
 
 	// A request already merged the CL this edge is blocked on; the edge unblocks once the
-	// target branch picks up the merge. Callers have checked the edge is blocked on changeCl.
+	// request finishes and the node is between ticks. Callers have checked the edge is blocked on changeCl.
 	private blockageAlreadyMerged(edge: EdgeBot, changeCl: number, targetBranch: Branch) {
 		const merged = edge.blockageMerged
 		if (!merged || merged.cl !== changeCl) {
 			return null
 		}
-		return `CL ${changeCl} was already merged to ${targetBranch.name} by ${merged.by}. The blockage clears once ${targetBranch.name} picks up the merge.`
+		return `CL ${changeCl} was already merged to ${targetBranch.name} by ${merged.by}. The blockage clears shortly.`
 	}
 
 	get queuedRequests(): readonly QueuedChange[] {

@@ -465,10 +465,15 @@ export class Conflicts {
 
 	// called for changes relating to all *other* bots
 	onGlobalChange(change: ChangeInfo) {
-		const existing = this.find(change.branch, change.source_cl)
+		this.recordResolvingChange(change.branch, change.source_cl, change.cl, change.author)
+	}
+
+	// Also called when a request merges a blockage, as the conflict can resolve before the target branch parses the merge
+	recordResolvingChange(targetBranch: Branch, sourceCl: number, resolvingCl: number, resolvingAuthor: string) {
+		const existing = this.find(targetBranch, sourceCl)
 		if (existing) {
-			existing.resolvingCl = change.cl
-			existing.resolvingAuthor = change.author
+			existing.resolvingCl = resolvingCl
+			existing.resolvingAuthor = resolvingAuthor
 			setResolvedTimeAsNow(existing)
 		}
 	}

@@ -1726,12 +1726,17 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		// log that this was done
 		this.edgeBotLogger.info(`Submitted CL ${finalCl} to ${this.targetBranch.name}`);
 
-		// A request (e.g. stomp, approve) merged the CL we're blocked on. The edge stays blocked until
-		// the target node parses the merge; until then a late stomp or approve is refused. A resolver's
-		// shelf was checked against the blockage when it started, so it counts even if the edge unblocked
-		// meanwhile: integrating the CL again would merge what an acceptPartial shelf left out.
-		if (info.resolverShelf || (this.pauseState.isBlocked() && this.pauseState.blockagePauseInfo!.change === info.cl)) {
+		// A request (e.g. stomp, approve) merged the CL we're blocked on: unblock without waiting for the
+		// target node to parse the merge. A late stomp or approve is still refused. A resolver's shelf was
+		// checked against the blockage when it started, so it counts even if the edge unblocked meanwhile:
+		// integrating the CL again would merge what an acceptPartial shelf left out.
+		const mergedBlockage = this.pauseState.isBlocked() && this.pauseState.blockagePauseInfo!.change === info.cl
+		if (info.resolverShelf || mergedBlockage) {
 			this.blockageMerged = {cl: info.cl, by: getIntegrationOwner(pending) || info.author}
+		}
+		if (mergedBlockage) {
+			this.sourceNode.recordResolvingChange(this.targetBranch, info.source_cl, finalCl, info.author)
+			this.queueUnblock()
 		}
 
 		if (info.resolverShelf) {

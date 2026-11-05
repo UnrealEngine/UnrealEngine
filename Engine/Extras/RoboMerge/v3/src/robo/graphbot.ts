@@ -526,6 +526,14 @@ export class GraphBot implements BotEventHandler {
 				// the exception is logged by handleNodebotError; the outcome can end up in a status anyone reads
 				outcome = { error: 'RoboMerge failed while running the request (see the RoboMerge log)' }
 			}
+			// e.g. the request merged a blockage: unblock now if the node is between ticks, else its
+			// next tick does, and start that tick without waiting out checkIntervalSecs
+			else if (!outcome.error && node.hasQueuedUnblocks) {
+				if (!node.isActive) {
+					node.applyQueuedUnblocks()
+				}
+				this.tickSoon()
+			}
 			// also on error, so a request that crashed the bot does not run again after a restart
 			node.persistQueuedChanges()
 			return outcome
@@ -536,6 +544,14 @@ export class GraphBot implements BotEventHandler {
 		}
 		finally {
 			this.dispatchedRequests.delete(request)
+		}
+	}
+
+	// Starts the next tick as soon as the current one finishes, or now if the loop is waiting
+	private tickSoon() {
+		this.tickRequested = true
+		if (this.wakeTickLoop) {
+			this.wakeTickLoop()
 		}
 	}
 
@@ -631,6 +647,7 @@ export class GraphBot implements BotEventHandler {
 			const activity = new Map<string, TickJournal>()
 
 			const startTime = Date.now()
+			this.tickRequested = false
 
 			let tickBot = async function(bot: Bot): Promise<[Bot,boolean|Error]> {		
 				bot.isActive = true
@@ -716,9 +733,16 @@ export class GraphBot implements BotEventHandler {
 			}
 
 			const duration = Date.now() - startTime;
-			if (duration < this.waitTime!)
+			if (duration < this.waitTime! && !this.tickRequested)
 			{
-				await new Promise(done => setTimeout(done, this.waitTime!-duration))
+				await new Promise<void>(done => {
+					const timer = setTimeout(done, this.waitTime!-duration)
+					this.wakeTickLoop = () => {
+						clearTimeout(timer)
+						done()
+					}
+				})
+				this.wakeTickLoop = null
 			}
 		}
 	}
@@ -887,6 +911,8 @@ export class GraphBot implements BotEventHandler {
 	private _runningBots = false
 	private tickLoopDone: Promise<void> = Promise.resolve()
 	private tickLoopRunning = false
+	private tickRequested = false
+	private wakeTickLoop: (() => void) | null = null
 	private restartInProgress = false
 	// set when the branchmap updater stops the bot to reload it, cleared once the reload is done
 	private reloadPending = false

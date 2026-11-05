@@ -488,6 +488,35 @@ export class SubmitShelfAcceptPartial extends SubmitShelfTestBase {
 	}
 }
 
+// With a long check interval, the edge unblocks and integrates the next Release change as soon as
+// the merge lands, rather than after the ticks that pick up the merge in Main
+export class SubmitShelfUnblocksAtOnce extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		const shelfCl = await this.createResolverShelf(cl)
+
+		const release = this.getClient('Release')
+		await P4Util.editFile(release, 'unrelated.txt', 'Unrelated content\n\nedited in Release\n')
+		const nextCl = await P4Util.submit(release, 'Edited unrelated.txt')
+
+		const start = Date.now()
+		await this.expectQueued(cl, shelfCl, 'ART')
+		await retryWithBackoff('Release -> Main did not integrate the next change', async () => {
+			const edgeState = await this.getEdgeState('Release', 'Main')
+			return !edgeState.isBlocked() && edgeState.getLastCL() >= nextCl || null
+		})
+		const seconds = (Date.now() - start) / 1000
+		if (seconds > 20) {
+			throw new Error(`Release -> Main took ${seconds}s to integrate the next change after the shelf was submitted`)
+		}
+		await this.checkHeadRevision('Main', 'unrelated.txt', 2)
+	}
+
+	getBotSettings() {
+		return { checkIntervalSecs: 60 }
+	}
+}
+
 // An automated resolver (resolvedBy) is not a requester, so the edge's changelistFilter checks the
 // author. testuser2, the only allowlist member, authors the Release change; testuser1 sends the
 // request and is not a member.
