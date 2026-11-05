@@ -17,6 +17,27 @@
 #include "SceneInterface.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
+#include "ComponentRecreateRenderStateContext.h"
+
+static TAutoConsoleVariable<float> CVarLightFunctionDistanceScale(
+	TEXT("r.LightFunctionDistanceScale"),
+	1.0f,
+	TEXT("Defines the global scale applied to LightFunctionFadeDistance, which enables better per platform control of light functions of light function fade out to reduce aliasing. The minimum value is 0.01.")
+	TEXT("Please note that as of today this control does not result in performance benefit."), // Ideas to get performance result: skip GetLightFunctionColor when fully fade out, could skip light function on CPU but less benefit when using the light function atlas.
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		if (!GIsRHIInitialized)
+		{
+			return;
+		}
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static float GetLightFunctionDistanceScale()
+{
+	return FMath::Max(0.01f, CVarLightFunctionDistanceScale.GetValueOnAnyThread());
+}
 
 FLightSceneProxy::FLightSceneProxy(const ULightComponent* InLightComponent)
 	: FLightSceneProxy(ULightComponent::BuildSceneProxyDesc(*InLightComponent))
@@ -45,7 +66,7 @@ FLightSceneProxy::FLightSceneProxy(const FLightSceneProxyDesc& InLightDesc)
 	, RayStartOffsetDepthScale(InLightDesc.RayStartOffsetDepthScale)
 	, StaticShadowDepthMap(InLightDesc.GetStaticShadowDepthMap())
 	, LightFunctionScale(InLightDesc.LightFunctionScale)
-	, LightFunctionFadeDistance(InLightDesc.LightFunctionFadeDistance)
+	, LightFunctionFadeDistance(InLightDesc.LightFunctionFadeDistance * GetLightFunctionDistanceScale())
 	, LightFunctionDisabledBrightness(InLightDesc.LightFunctionDisabledBrightness)
 	, LightFunctionMaterial(nullptr) // Initialized below
 	, IESTexture(InLightDesc.IESTexture)
