@@ -2,10 +2,9 @@
 
 import { CommandBar, CommandBarButton, ICommandBarItemProps, IContextualMenuItem, Stack } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArtifactContextType, JobState, JobStepOutcome, JobStepState, StepData } from '../../backend/Api';
-import { getSiteConfig } from '../../backend/Config';
 import dashboard from '../../backend/Dashboard';
 import { getHordeStyling } from '../../styles/Styles';
 import { EditJobModal } from '../EditJobModal';
@@ -22,6 +21,11 @@ import { AbortJobModal } from './AbortJobModal';
 import { JobDetailsV2 } from './JobDetailsViewCommon';
 import { RetryStepsModal, StepRetryModal, StepRetryType } from './StepRetryModal';
 import { JobSearchSimpleModal } from '../JobSearchSimple';
+import { GRAPH_OPENED_STATE, isGraphOpen, withGraphParams } from '../jobDependencyGraph/routing/JobDependencyGraphUrl';
+
+// The graph is a large, rarely opened feature, so it's loaded on first use.
+const JobDetailsDependencyGraphModal = React.lazy(() => import('./JobDetailsDependencyGraph')
+   .then(module => ({ default: module.JobDetailsDependencyGraphModal })));
 
 enum ParameterState {
    Hidden,
@@ -32,6 +36,7 @@ enum ParameterState {
 export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDetails }) => {
 
    const query = useQuery();
+   const location = useLocation();
    const navigate = useNavigate();
    const [abortShown, setAbortShown] = useState(false);
    const [editShown, setEditShown] = useState(false);
@@ -55,6 +60,43 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
 
    const jobId = jobDetails.jobId;
    const jobData = jobDetails.jobData;
+
+   // The URL decides whether the dependency graph is open, so links and Back/Forward work.
+   const graphOpen = isGraphOpen(location.search);
+   const commandBarRef = useRef<HTMLDivElement>(null);
+   const graphClosingRef = useRef(false);
+   const restoreGraphFocusRef = useRef(false);
+   useEffect(() => {
+      if (graphOpen) {
+         return;
+      }
+      graphClosingRef.current = false;
+      if (restoreGraphFocusRef.current) {
+         // The menu item that opened the graph no longer exists; return focus to the Job command.
+         restoreGraphFocusRef.current = false;
+         commandBarRef.current?.querySelector<HTMLElement>("button")?.focus();
+      }
+   }, [graphOpen]);
+
+   const openGraph = () => {
+      navigate(
+         { pathname: location.pathname, search: withGraphParams(location.search, {}), hash: location.hash },
+         { state: { [GRAPH_OPENED_STATE]: true } });
+   };
+   const closeGraph = () => {
+      // Ignore repeated requests until the URL change lands, so one close never navigates twice.
+      if (graphClosingRef.current) {
+         return;
+      }
+      graphClosingRef.current = true;
+      restoreGraphFocusRef.current = true;
+      if ((location.state as Record<string, unknown> | null)?.[GRAPH_OPENED_STATE]) {
+         // Opened from this page: go back rather than leaving a duplicate history entry.
+         navigate(-1);
+      } else {
+         navigate({ pathname: location.pathname, search: withGraphParams(location.search), hash: location.hash }, { replace: true });
+      }
+   };
 
    if (!jobId || !jobData) {
       return null;
@@ -166,6 +208,13 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
    });
 
    opsList.push({
+      key: 'jobops_dependency_graph',
+      text: "Dependency Graph",
+      iconProps: { iconName: "Org" },
+      onClick: openGraph
+   });
+
+   opsList.push({
       key: 'jobops_audit',
       text: "Audit",
       iconProps: { iconName: "SearchTemplate" },
@@ -208,6 +257,9 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
 
    return <Stack>
       {retryStepsShown && <RetryStepsModal stepIds={failedSteps.map(s => s.id)} jobDetails={jobDetails} onClose={() => { setRetryStepsShown(false); }} />}
+      {graphOpen && <React.Suspense fallback={null}>
+         <JobDetailsDependencyGraphModal jobDetails={jobDetails} onDismiss={closeGraph} />
+      </React.Suspense>}
       <AbortJobModal jobDetails={jobDetails} show={abortShown} onClose={() => { setAbortShown(false); }} />
       <EditJobModal jobData={jobDetails.jobData} show={editShown} onClose={() => { setEditShown(false); }} />
       {showNewBuildV1 && <NewBuild streamId={jobDetails.stream!.id} jobDetails={jobDetails} readOnly={parametersState === ParameterState.Parameters}
@@ -255,9 +307,11 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
             </Stack>
 
             <Stack className={hordeClasses.commandBarSmall} styles={{ root: { paddingTop: 4 } }}>
-               <CommandBar
-                  items={opsItems}
-                  onReduceData={() => undefined} />
+               <div ref={commandBarRef}>
+                  <CommandBar
+                     items={opsItems}
+                     onReduceData={() => undefined} />
+               </div>
             </Stack>
 
             {!!stepId && <Stack styles={{ root: { paddingTop: 4 } }}>

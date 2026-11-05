@@ -1263,6 +1263,26 @@ export type CreateAggregateResponse = {
 	firstIndex: number;
 }
 
+/** Information about an aggregate in a job's graph */
+export type GetAggregateResponse = {
+
+	/** Name of the aggregate */
+	name: string;
+
+	/** Nodes which must be part of the job for the aggregate to be shown */
+	nodes: string[];
+}
+
+/** Information about a job's graph. Fields not requested through the property filter are omitted. */
+export type GetGraphResponse = {
+
+	/** Hash of the graph */
+	hash: string;
+
+	/** Aggregates defined by the graph */
+	aggregates?: GetAggregateResponse[];
+}
+
 /**Information about a group of nodes */
 export type CreateLabelRequest = {
 
@@ -1451,7 +1471,7 @@ export type GetJobResponse = {
 	templateHash?: string;
 
 	/** Hash of the graph for this job */
-	// graphHash?: string;
+	graphHash?: string;
 
 	/** The user that started this job */
 	startedByUserInfo?: GetThinUserInfoResponse;
