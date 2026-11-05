@@ -397,9 +397,11 @@ TSharedRef<FNiagaraCurveSelectionTreeNode> UNiagaraCurveSelectionViewModel::Crea
 	else
 	{
 		TArray<TSharedRef<FNiagaraCurveSelectionTreeNode>> CurveNodes;
-		int32 CurveComponentIndex = 0;
-		for (UNiagaraDataInterfaceCurveBase::FCurveData& CurveData : InterfaceCurveData)
+		for (int32 DisplayPosition = 0; DisplayPosition < InterfaceCurveData.Num(); DisplayPosition++)
 		{
+			const int32 CurveComponentIndex = FNiagaraEditorUtilities::DisplayPositionToVectorComponent(InterfaceCurveData.Num(), DisplayPosition);
+			UNiagaraDataInterfaceCurveBase::FCurveData& CurveData = InterfaceCurveData[CurveComponentIndex];
+
 			FText CurveDisplayName;
 			FText CurveToolTipText;
 			FLinearColor CurveDisplayColor;
@@ -408,7 +410,7 @@ TSharedRef<FNiagaraCurveSelectionTreeNode> UNiagaraCurveSelectionViewModel::Crea
 			if (CurveAxis != EAxisList::None)
 			{
 				CurveDisplayName = AxisDisplayInfo::GetAxisDisplayNameShort(CurveAxis);
-				CurveToolTipText = AxisDisplayInfo::GetAxisDisplayName(CurveAxis);
+				CurveToolTipText = AxisDisplayInfo::GetAxisToolTip(CurveAxis);
 				CurveDisplayColor = AxisDisplayInfo::GetAxisColor(CurveAxis);
 			}
 			else
@@ -427,7 +429,6 @@ TSharedRef<FNiagaraCurveSelectionTreeNode> UNiagaraCurveSelectionViewModel::Crea
 			CurveNode->SetShowInTree(true);
 			CurveNode->GetOnCurveChanged().AddUObject(this, &UNiagaraCurveSelectionViewModel::DataInterfaceCurveChanged, TWeakObjectPtr<UNiagaraDataInterfaceCurveBase>(&CurveDataInterface));
 			CurveNodes.Add(CurveNode);
-			CurveComponentIndex++;
 		}
 		DataInterfaceNode->SetChildNodes(CurveNodes);
 	}

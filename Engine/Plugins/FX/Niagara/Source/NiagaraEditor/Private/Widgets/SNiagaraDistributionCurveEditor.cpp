@@ -792,8 +792,9 @@ void SNiagaraDistributionCurveEditor::Construct(const FArguments& InArgs, TShare
 		];
 
 	TArray<FCurveEditorTreeItemID> TreeItemIds;
-	for (int iChannel=0; iChannel < NumChannels; ++iChannel)
+	for (int iDisplayPosition=0; iDisplayPosition < NumChannels; ++iDisplayPosition)
 	{
+		const int iChannel = FNiagaraEditorUtilities::DisplayPositionToVectorComponent(NumChannels, iDisplayPosition);
 		TSharedRef<FNiagaraDistributionCurveEditorDetailsTreeItem> TreeItem = MakeShared<FNiagaraDistributionCurveEditorDetailsTreeItem>();
 		TreeItem->Initialize(DistributionAdapter.ToSharedRef(), iChannel);
 		FCurveEditorTreeItem* NewItem = CurveEditor->AddTreeItem(FCurveEditorTreeItemID::Invalid());

@@ -79,25 +79,22 @@ struct FNiagaraCurveDetailsTreeItem : public ICurveEditorTreeItem, TSharedFromTh
 		return CurveOwnerObject.IsValid() ? CurveData.Curve : nullptr;
 	}
 
+	FText GetCurveDisplayName() const
+	{
+		return CurveAxis != EAxisList::None ? AxisDisplayInfo::GetAxisDisplayNameShort(CurveAxis) : FText::FromName(CurveData.Name);
+	}
+
+	FLinearColor GetCurveDisplayColor() const
+	{
+		return CurveAxis != EAxisList::None ? AxisDisplayInfo::GetAxisColor(CurveAxis) : CurveData.Color;
+	}
+
 	virtual TSharedPtr<SWidget> GenerateCurveEditorTreeWidget(const FName& InColumnName, TWeakPtr<FCurveEditor> InCurveEditor, FCurveEditorTreeItemID InTreeItemID, const TSharedRef<ITableRow>& TableRow) override
 	{
 		if (InColumnName == ColumnNames.Label)
 		{
-			FText CurveDisplayName;
-			FText CurveToolTipText;
-			FLinearColor CurveDisplayColor;
-
-			if (CurveAxis != EAxisList::None)
-			{
-				CurveDisplayName = AxisDisplayInfo::GetAxisDisplayNameShort(CurveAxis);
-				CurveToolTipText = AxisDisplayInfo::GetAxisDisplayName(CurveAxis);
-				CurveDisplayColor = AxisDisplayInfo::GetAxisColor(CurveAxis);
-			}
-			else
-			{
-				CurveDisplayName = FText::FromName(CurveData.Name);
-				CurveDisplayColor = CurveData.Color;
-			}
+			const FText CurveDisplayName = GetCurveDisplayName();
+			const FText CurveToolTipText = CurveAxis != EAxisList::None ? AxisDisplayInfo::GetAxisToolTip(CurveAxis) : FText();
 
 			TSharedRef<SHorizontalBox> LabelBox = SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -108,7 +105,7 @@ struct FNiagaraCurveDetailsTreeItem : public ICurveEditorTreeItem, TSharedFromTh
 					SNew(STextBlock)
 					.Font(FAppStyle::Get().GetFontStyle("FontAwesome.8"))
 					.Text(FEditorFontGlyphs::Circle)
-					.ColorAndOpacity(FSlateColor(CurveDisplayColor))
+					.ColorAndOpacity(FSlateColor(GetCurveDisplayColor()))
 				]
 				+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
@@ -148,10 +145,10 @@ struct FNiagaraCurveDetailsTreeItem : public ICurveEditorTreeItem, TSharedFromTh
 		TUniquePtr<FRichCurveEditorModelRaw> NewCurve = MakeUnique<FRichCurveEditorModelRaw>(CurveData.Curve, CurveOwnerObject.Get());
 		if(CurveData.Name != NAME_None)
 		{
-			NewCurve->SetShortDisplayName(FText::FromName(CurveData.Name));
+			NewCurve->SetShortDisplayName(GetCurveDisplayName());
 			NewCurve->SetChannelName(CurveData.Name);
 		}
-		NewCurve->SetColor(CurveData.Color);
+		NewCurve->SetColor(GetCurveDisplayColor());
 		NewCurve->OnCurveModified().AddSP(this, &FNiagaraCurveDetailsTreeItem::CurveChanged);
 		OutCurveModels.Add(MoveTemp(NewCurve));
 	}
@@ -264,9 +261,10 @@ public:
 		TArray<UNiagaraDataInterfaceCurveBase::FCurveData> CurveDatas;
 		CurveOwnerObject->GetCurveData(CurveDatas);
 		TArray<FCurveEditorTreeItemID> TreeItemIds;
-		int32 CurveComponentIndex = 0;
-		for (const UNiagaraDataInterfaceCurveBase::FCurveData& CurveData : CurveDatas)
+		for (int32 DisplayPosition = 0; DisplayPosition < CurveDatas.Num(); DisplayPosition++)
 		{
+			const int32 CurveComponentIndex = FNiagaraEditorUtilities::DisplayPositionToVectorComponent(CurveDatas.Num(), DisplayPosition);
+			const UNiagaraDataInterfaceCurveBase::FCurveData& CurveData = CurveDatas[CurveComponentIndex];
 			EAxisList::Type CurveAxis = FNiagaraEditorUtilities::VectorComponentToAxis(CurveDatas.Num(), CurveComponentIndex);
 			TSharedRef<FNiagaraCurveDetailsTreeItem> TreeItem = MakeShared<FNiagaraCurveDetailsTreeItem>(CurveOwnerObject, CurveData, CurveAxis);
 			TreeItem->OnCurveChanged().AddSP(this, &SNiagaraDataInterfaceCurveEditor::CurveChanged, TWeakPtr<FNiagaraCurveDetailsTreeItem>(TreeItem));
@@ -277,7 +275,6 @@ public:
 			{
 				CurveEditor->PinCurve(CurveModel);
 			}
-			CurveComponentIndex++;
 		}
 
 		float KeySelectorLeftPadding = CurveProperties.Num() == 1 ? 0 : 7;

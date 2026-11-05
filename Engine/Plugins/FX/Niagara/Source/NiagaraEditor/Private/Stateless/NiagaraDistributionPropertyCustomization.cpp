@@ -141,7 +141,7 @@ public:
 			const EAxisList::Type ComponentAxis = FNiagaraEditorUtilities::VectorComponentToAxis(EditorNumChannels, ChannelIndex);
 			if (ComponentAxis != EAxisList::None)
 			{
-				return AxisDisplayInfo::GetAxisDisplayName(ComponentAxis);
+				return AxisDisplayInfo::GetAxisToolTip(ComponentAxis);
 			}
 		}
 

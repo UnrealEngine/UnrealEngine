@@ -83,6 +83,7 @@
 #include "ScopedTransaction.h"
 #include "Selection.h"
 #include "UpgradeNiagaraScriptResults.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
@@ -5189,14 +5190,23 @@ EAxisList::Type FNiagaraEditorUtilities::VectorComponentToAxis(int32 NumComponen
 		switch (ComponentIndex)
 		{
 		case 0:
-			return EAxisList::X;
+			return EAxisList::Forward;
 		case 1:
-			return EAxisList::Y;
+			return EAxisList::Left;
 		case 2:
-			return EAxisList::Z;
+			return EAxisList::Up;
 		}
 	}
 	return EAxisList::None;
+}
+
+int32 FNiagaraEditorUtilities::DisplayPositionToVectorComponent(int32 NumComponents, int32 DisplayPosition)
+{
+	if (NumComponents == 3 && DisplayPosition >= 0 && DisplayPosition < 3)
+	{
+		return AxisDisplayInfo::GetTransformAxisSwizzle()[DisplayPosition];
+	}
+	return DisplayPosition;
 }
 
 TOptional<FSoftObjectPath> FNiagaraEditorUtilities::Preview::GetPreviewMovieObjectPath(const FAssetData& AssetData)

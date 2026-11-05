@@ -463,7 +463,11 @@ namespace FNiagaraEditorUtilities
 
 	NIAGARAEDITOR_API UNiagaraDataInterface* GetResolvedRuntimeInstanceForEditorDataInterfaceInstance(const UNiagaraSystem& OwningSystem, UNiagaraDataInterface& EditorDataInterfaceInstance);
 
+	/** Returns semantic axes; do not permute them, AxisDisplayInfo already maps them per display coordinate system. */
 	NIAGARAEDITOR_API EAxisList::Type VectorComponentToAxis(int32 NumComponents, int32 ComponentIndex);
+
+	/** Orders channel lists like the vector input widgets. Identity wherever VectorComponentToAxis returns None. */
+	NIAGARAEDITOR_API int32 DisplayPositionToVectorComponent(int32 NumComponents, int32 DisplayPosition);
 
 	namespace UserParameters
 	{

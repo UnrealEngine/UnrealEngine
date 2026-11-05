@@ -5,7 +5,9 @@
 #include "NiagaraEditorModule.h"
 #include "Curves/CurveOwnerInterface.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "NiagaraEditorStyle.h"
+#include "NiagaraEditorUtilities.h"
 #include "SColorGradientEditor.h"
 #include "SNiagaraParameterEditor.h"
 #include "TypeEditorUtilities/NiagaraFloatTypeEditorUtilities.h"
@@ -422,6 +424,7 @@ private:
 					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
 					.AllowSpin(true)
 					.bColorAxisLabels(true)
+					.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
 					.X(this, &SNiagaraDistributionValueEditor::GetValue, 0, ValueIndex)
 					.XDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 0)
 					.OnXChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 0, ValueIndex)
@@ -765,8 +768,9 @@ TSharedRef<SWidget> SNiagaraDistributionEditor::ConstructContentForMode()
 		if (SNiagaraDistributionEditorPrivate::GUseCompactEditor)
 		{
 			int32 NumberOfChannels = FNiagaraDistributionEditorUtilities::IsUniform(Mode) ? 1 : DistributionAdapter->GetNumChannels();
-			for (int32 ChannelIndex = 0; ChannelIndex < NumberOfChannels; ChannelIndex++)
+			for (int32 DisplayPosition = 0; DisplayPosition < NumberOfChannels; DisplayPosition++)
 			{
+				const int32 ChannelIndex = FNiagaraEditorUtilities::DisplayPositionToVectorComponent(NumberOfChannels, DisplayPosition);
 				CurveBox->AddSlot()
 				.AutoHeight()
 				.Padding(0, 0, 0, 3)
