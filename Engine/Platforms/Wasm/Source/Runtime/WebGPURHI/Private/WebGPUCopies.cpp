@@ -63,6 +63,20 @@ namespace UE::WebGPU
 			wgpuQueueWriteTexture(GWebGPU.Queue, &Destination, Converted.GetData(), size_t(Bytes * 2), &Layout, &Extent);
 			return;
 		}
+		if (WebGPUGetFormat(Desc.Format).bSnorm16AsFloat)
+		{
+			// 16-bit snorm data into a 32-bit float texture, as D3D decodes snorm (-32768 and -32767 both -1)
+			TArray<float> Converted;
+			Converted.SetNumUninitialized(int32(Bytes / 2));
+			const int16* Source = reinterpret_cast<const int16*>(Data);
+			for (int32 Index = 0; Index < Converted.Num(); ++Index)
+			{
+				Converted[Index] = FMath::Max(float(Source[Index]) / 32767.0f, -1.0f);
+			}
+			Layout.bytesPerRow = RowPitch * 2;
+			wgpuQueueWriteTexture(GWebGPU.Queue, &Destination, Converted.GetData(), size_t(Bytes * 2), &Layout, &Extent);
+			return;
+		}
 		if (WebGPUGetFormat(Desc.Format).bUnorm16AsHalf)
 		{
 			// 16-bit unorm data into a 16-bit float texture (no unorm16 formats on this adapter): same size, converted per component

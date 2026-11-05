@@ -142,7 +142,7 @@ uint32 UE::WebGPU::WebGPUStoredBlockBytes(EPixelFormat Format)
 {
 	const FWebGPUFormatInfo& Stored = WebGPUGetFormat(Format);
 	const uint32 Bytes = GPixelFormats[Format].BlockBytes;
-	return Stored.bA8AsRGBA ? 4u : Stored.bUnorm16AsFloat ? Bytes * 2u : Bytes;
+	return Stored.bA8AsRGBA ? 4u : (Stored.bUnorm16AsFloat || Stored.bSnorm16AsFloat) ? Bytes * 2u : Bytes;
 }
 
 void UE::WebGPU::WebGPUStoredToTexels(EPixelFormat Format, const uint8* Stored, uint8* Out, uint32 NumBlocks)
@@ -154,13 +154,14 @@ void UE::WebGPU::WebGPUStoredToTexels(EPixelFormat Format, const uint8* Stored, 
 	{
 		for (uint32 Index = 0; Index < NumBlocks; ++Index) { Out[Index] = Stored[Index * 4 + 3]; }
 	}
-	else if (Info.bUnorm16AsFloat)
+	else if (Info.bUnorm16AsFloat || Info.bSnorm16AsFloat)
 	{
 		for (uint32 Index = 0; Index < Values; ++Index)
 		{
 			float Value;
 			FMemory::Memcpy(&Value, Stored + Index * 4, 4);
-			Put16(Index, uint16(FMath::Clamp(FMath::RoundToInt(Value * 65535.0f), 0, 65535)));
+			Put16(Index, Info.bSnorm16AsFloat ? uint16(int16(FMath::RoundToInt(FMath::Clamp(Value, -1.0f, 1.0f) * 32767.0f)))
+				: uint16(FMath::RoundToInt(FMath::Clamp(Value, 0.0f, 1.0f) * 65535.0f)));
 		}
 	}
 	else if (Info.bUnorm16AsHalf || Info.bSnorm16AsHalf)
@@ -169,8 +170,8 @@ void UE::WebGPU::WebGPUStoredToTexels(EPixelFormat Format, const uint8* Stored, 
 		{
 			FFloat16 Half;
 			FMemory::Memcpy(&Half.Encoded, Stored + Index * 2, 2);
-			Put16(Index, Info.bSnorm16AsHalf ? uint16(int16(FMath::Clamp(FMath::RoundToInt(Half.GetFloat() * 32767.0f), -32767, 32767)))
-				: uint16(FMath::Clamp(FMath::RoundToInt(Half.GetFloat() * 65535.0f), 0, 65535)));
+			Put16(Index, Info.bSnorm16AsHalf ? uint16(int16(FMath::RoundToInt(FMath::Clamp(Half.GetFloat(), -1.0f, 1.0f) * 32767.0f)))
+				: uint16(FMath::RoundToInt(FMath::Clamp(Half.GetFloat(), 0.0f, 1.0f) * 65535.0f)));
 		}
 	}
 	else
