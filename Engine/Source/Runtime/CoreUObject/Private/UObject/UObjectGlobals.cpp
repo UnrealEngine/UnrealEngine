@@ -475,7 +475,7 @@ FString LexToString(EObjectFlags Flags)
 		TEXT("TagGarbageTemp"),
 		TEXT("NeedInitialization"),
 		TEXT("NeedLoad"),
-		TEXT("KeepForCooker"),
+		TEXT("GeneratePublicHash"),
 		TEXT("NeedPostLoad"),
 		TEXT("NeedPostLoadSubobjects"),
 		TEXT("NewerVersionExists"),
@@ -490,12 +490,12 @@ FString LexToString(EObjectFlags Flags)
 		TEXT("DuplicateTransient"),
 		TEXT("StrongRefOnFrame"),
 		TEXT("NonPIEDuplicateTransient"),
-		TEXT("Dynamic"),
+		TEXT("ImmutableDefaultObject"),
 		TEXT("WillBeLoaded"),
 		TEXT("HasExternalPackage"),
 		TEXT("MigratingAsset"),
 		TEXT("Garbage"),
-		TEXT("AllocatedInSharedPage"),
+		TEXT("HasDynamicImports"),
 	};
 
 	TStringBuilder<1024> Builder;
