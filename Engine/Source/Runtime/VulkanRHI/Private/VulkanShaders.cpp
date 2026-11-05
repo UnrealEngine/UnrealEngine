@@ -14,6 +14,7 @@
 #include "RHICoreShader.h"
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanShaderObjectManager.h"
+#include "VulkanGeneratedCommands.h"
 #include "VulkanPipelineBinaryCache.h"
 
 
@@ -602,6 +603,10 @@ FVulkanShader::~FVulkanShader()
 	{
 		Device.GetDeferredDeletionQueue().EnqueueFunc([Handle=ShaderObject](FVulkanDevice& Device)
 		{
+			if (FVulkanGeneratedCommandsManager* GeneratedCommandsManager = Device.GetGeneratedCommandsManager())
+			{
+				GeneratedCommandsManager->OnShaderObjectDestroyed(Handle);
+			}
 			VulkanRHI::vkDestroyShaderEXT(Device.GetHandle(), Handle, VULKAN_CPU_ALLOCATOR);
 		});
 		ShaderObject = VK_NULL_HANDLE;
@@ -610,6 +615,10 @@ FVulkanShader::~FVulkanShader()
 	{
 		Device.GetDeferredDeletionQueue().EnqueueFunc([Handle= Pair.Value](FVulkanDevice& Device)
 		{
+			if (FVulkanGeneratedCommandsManager* GeneratedCommandsManager = Device.GetGeneratedCommandsManager())
+			{
+				GeneratedCommandsManager->OnShaderObjectDestroyed(Handle);
+			}
 			VulkanRHI::vkDestroyShaderEXT(Device.GetHandle(), Handle, VULKAN_CPU_ALLOCATOR);
 		});
 	}

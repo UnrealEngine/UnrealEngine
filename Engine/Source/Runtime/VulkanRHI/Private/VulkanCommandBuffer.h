@@ -175,6 +175,9 @@ public:
 	void SetStaticUniformBufferPushConstants(TConstArrayView<uint32> StaticUniformBuffers);
 	void SetBindingPushConstants(EShaderFrequency Frequency, uint64 GlobalsAddressOrFirstBinding, TConstArrayView<uint32> Bindings);
 
+	// Executing generated commands leaves the bound shaders of the bind point and push data undefined
+	void InvalidateGeneratedCommandsState(VkPipelineBindPoint BindPoint);
+
 private:
 	VkCommandBuffer CommandBufferHandle = VK_NULL_HANDLE;
 	double SubmittedTime = 0.0f;

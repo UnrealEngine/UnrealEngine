@@ -21,6 +21,7 @@ class FVulkanDescriptorSetCache;
 class FVulkanDescriptorPool;
 class FVulkanDescriptorPoolsManager;
 class FVulkanBindlessDescriptorManager;
+class FVulkanGeneratedCommandsManager;
 class FVulkanTransientHeapCache;
 class FVulkanDeviceExtension;
 class FVulkanRenderPassManager;
@@ -664,6 +665,12 @@ public:
 
 	bool SupportsShaderObjects() const;
 
+	// Null when native shader bundles aren't supported
+	FVulkanGeneratedCommandsManager* GetGeneratedCommandsManager()
+	{
+		return GeneratedCommandsManager;
+	}
+
 	void SetupPresentQueue(VkSurfaceKHR Surface);
 
 	const TArray<VkQueueFamilyProperties>& GetQueueFamilyProps()
@@ -744,6 +751,7 @@ private:
 
 	FVulkanShaderFactory ShaderFactory;
 	FVulkanShaderObjectManager* ShaderObjectManager = nullptr;
+	FVulkanGeneratedCommandsManager* GeneratedCommandsManager = nullptr;
 
 	const VkPhysicalDevice PhysicalDevice;
 

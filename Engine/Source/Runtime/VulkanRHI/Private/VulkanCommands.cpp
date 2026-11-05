@@ -651,24 +651,29 @@ void FVulkanCommandListContext::RHISetGraphicsPipelineState(FRHIGraphicsPipeline
 
 	if (bApplyAdditionalState)
 	{
-		auto ApplyStaticUniformBuffers = [this, Pipeline](ShaderStage::EStage Stage)
-		{
-			const EShaderFrequency Frequency = ShaderStage::GetFrequencyForGfxStage(Stage);
-			const FVulkanShader* Shader = Pipeline->GetVulkanShader(Frequency);
-			const FRHIShader* ShaderRHI = RHIShaderFromVulkanShader(Shader, Frequency);
-			ApplyStaticUniformBuffersOnContext(*this, PendingGfxState->GetCurrentState(), ShaderRHI, Shader, Frequency, Stage);
-		};
+		ApplyGraphicsStaticUniformBuffers(Pipeline);
+	}
+}
 
-		ApplyStaticUniformBuffers(ShaderStage::Vertex);
+void FVulkanCommandListContext::ApplyGraphicsStaticUniformBuffers(FVulkanGraphicsPipelineState* Pipeline)
+{
+	auto ApplyStaticUniformBuffers = [this, Pipeline](ShaderStage::EStage Stage)
+	{
+		const EShaderFrequency Frequency = ShaderStage::GetFrequencyForGfxStage(Stage);
+		const FVulkanShader* Shader = Pipeline->GetVulkanShader(Frequency);
+		const FRHIShader* ShaderRHI = RHIShaderFromVulkanShader(Shader, Frequency);
+		ApplyStaticUniformBuffersOnContext(*this, PendingGfxState->GetCurrentState(), ShaderRHI, Shader, Frequency, Stage);
+	};
+
+	ApplyStaticUniformBuffers(ShaderStage::Vertex);
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-		ApplyStaticUniformBuffers(ShaderStage::Mesh);
-		ApplyStaticUniformBuffers(ShaderStage::Task);
+	ApplyStaticUniformBuffers(ShaderStage::Mesh);
+	ApplyStaticUniformBuffers(ShaderStage::Task);
 #endif
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-		ApplyStaticUniformBuffers(ShaderStage::Geometry);
+	ApplyStaticUniformBuffers(ShaderStage::Geometry);
 #endif
-		ApplyStaticUniformBuffers(ShaderStage::Pixel);
-	}
+	ApplyStaticUniformBuffers(ShaderStage::Pixel);
 }
 
 void FVulkanCommandListContext::RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState)

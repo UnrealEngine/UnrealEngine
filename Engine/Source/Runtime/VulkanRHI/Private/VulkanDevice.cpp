@@ -24,6 +24,7 @@
 #include "VulkanPipelineBinaryCache.h"
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanShaderObjectManager.h"
+#include "VulkanGeneratedCommands.h"
 
 static TAutoConsoleVariable<int32> GRHIAllowAsyncComputeCvar(
 	TEXT("r.Vulkan.AllowAsyncCompute"),
@@ -1570,6 +1571,11 @@ void FVulkanDevice::InitGPU()
 			BufferUsageFlags |= VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
 			BlockAlignment = FMath::Max<uint32>(GetOptionalExtensionProperties().RayTracingPipelineProps.shaderGroupBaseAlignment, BlockAlignment);
 		}
+		if (GetOptionalExtensions().HasEXTDeviceGeneratedCommands)
+		{
+			// Generated command streams, written by the CPU and patched with copied indirect arguments
+			BufferUsageFlags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+		}
 
 		const int32 VulkanTempBlockSize = GCVarVulkanTempBlockSizeKB.GetValueOnAnyThread() * 1024;
 		TempBlockAllocator = new VulkanRHI::FTempBlockAllocator(*this, VulkanTempBlockSize, BlockAlignment, BufferUsageFlags);
@@ -1589,6 +1595,11 @@ void FVulkanDevice::InitGPU()
 
 	ShaderObjectManager = new FVulkanShaderObjectManager(*this);
 	ShaderObjectManager->InitAndLoad();
+
+	if (OptionalDeviceExtensions.HasEXTDeviceGeneratedCommands && SupportsShaderObjects())
+	{
+		GeneratedCommandsManager = new FVulkanGeneratedCommandsManager(*this);
+	}
 
 	InitGlobalSamplers();
 
@@ -1650,6 +1661,12 @@ void FVulkanDevice::ReleasePendingResources()
 		delete TransientHeapCache;
 		TransientHeapCache = nullptr;
 	}
+
+	// The initial shaders are RHI resources, they need to be deleted with the last pending deletes
+	if (GeneratedCommandsManager)
+	{
+		GeneratedCommandsManager->ReleaseInitialShaders();
+	}
 }
 
 void FVulkanDevice::Destroy()
@@ -1696,6 +1713,9 @@ void FVulkanDevice::Destroy()
 	PipelineBinaryCacheManager = nullptr;
 
 	StagingManager.Deinit();
+
+	delete GeneratedCommandsManager;
+	GeneratedCommandsManager = nullptr;
 
 	DeferredDeletionQueue.Clear();
 

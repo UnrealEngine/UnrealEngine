@@ -36,6 +36,7 @@
 #include "VulkanPipelineBinaryCache.h"
 #include "VulkanShaderObjectManager.h"
 #include "VulkanBindlessDescriptorManager.h"
+#include "VulkanGeneratedCommands.h"
 #if PLATFORM_ANDROID
 #include "Android/AndroidPlatformMisc.h"
 #endif
@@ -140,6 +141,15 @@ static TAutoConsoleVariable<bool> GCVarVulkanSupportsDedicatedSRVGraphicsNonPixe
 	TEXT("r.Vulkan.SupportsDedicatedSRVGraphicsNonPixelAccess"),
 	false,
 	TEXT("Enable to use dedicated SRVGraphicsPixel/SRVGraphicsNonPixel access for texture srv parameters instead of using the SRVGraphics mask everywhere. (default:0)"),
+	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<bool> CVarVulkanShaderBundlesAllowEmulation(
+	TEXT("r.Vulkan.ShaderBundles.AllowEmulation"),
+	true,
+	TEXT("Shader bundle dispatch emulation support:\n")
+	TEXT(" 0: Do not allow shader bundle emulation\n")
+	TEXT(" 1: Allow shader bundle emulation (default)\n"),
 	ECVF_ReadOnly
 );
 
@@ -1061,6 +1071,10 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHIMaxDispatchThreadGroupsPerDimension.Z = FMath::Min<uint32>(Limits.maxComputeWorkGroupCount[2], 0x7fffffff);
 		GRHISupportsBindingTexArrayPerSlice = true;
 
+		GRHISupportsShaderBundleDispatch = 
+			GRHIGlobals.bSupportsBindless && RHISupportsShaderBundleDispatch(GMaxRHIShaderPlatform) && 
+			(Device->GetOptionalExtensions().HasEXTDeviceGeneratedCommands || CVarVulkanShaderBundlesAllowEmulation.GetValueOnAnyThread());
+
 		// Check a few extra things to ensure ease of use (currently met by all vendors)
 		const uint32 GraphicsQueueFamilyIndex = Device->GetGraphicsQueue()->GetFamilyIndex();
 		const VkQueueFlags GraphicsQueueFlags = Device->GetQueueFamilyProps()[GraphicsQueueFamilyIndex].queueFlags;
@@ -1270,6 +1284,11 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 		Context.Device.GetPipelineStateCache()->TickLRU();
 
 		Context.Device.GetTempBlockAllocator().UpdateBlocks();
+
+		if (FVulkanGeneratedCommandsManager* GeneratedCommandsManager = Context.Device.GetGeneratedCommandsManager())
+		{
+			GeneratedCommandsManager->UpdatePreprocessBlocks();
+		}
 	});
 
 	FDynamicRHI::RHIEndFrame_RenderThread(RHICmdList);

@@ -691,6 +691,21 @@ void FVulkanCommandBuffer::SetBindingPushConstants(EShaderFrequency Frequency, u
 	VulkanRHI::vkCmdPushDataEXT(CommandBufferHandle, &PushDataInfo);
 }
 
+void FVulkanCommandBuffer::InvalidateGeneratedCommandsState(VkPipelineBindPoint BindPoint)
+{
+	CurrentPipelineHandle = VK_NULL_HANDLE;
+	CurrentComputeShaderObject = VK_NULL_HANDLE;
+	FMemory::Memset(CurrentPushConstants.GetData(), 0xFF, CurrentPushConstants.NumBytes());
+
+	if (BindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS)
+	{
+		// Forces the next graphics pipeline to bind again, every stage may have changed
+		bHasPipeline = false;
+		CurrentGraphicsShaderObjects.Reset();
+		CurrentGraphicsShaderObjectStages = GetAllGraphicsShaderObjectStages(Device);
+	}
+}
+
 
 
 
