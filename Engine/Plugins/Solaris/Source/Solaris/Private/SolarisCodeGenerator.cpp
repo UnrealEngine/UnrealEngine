@@ -246,6 +246,10 @@ FCodeGenerator::FCodeGenerator(
 		{
 			bCanRunOnClient = Func->CanBeCalledFromPredicts();
 		}
+		else if (const uLang::CClass* DefinitionClass = InDefinition->AsNullable<uLang::CClass>())
+		{
+			bCanRunOnClient = !DefinitionClass->_ConstructorEffects[uLang::EEffect::dictates];
+		}
 	}
 
 	// Recorded even when the AutoRTFM guard below is not emitted, so client cooks other than Windows and Linux can strip the bytecode.
