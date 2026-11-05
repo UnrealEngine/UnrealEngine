@@ -14,6 +14,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/OutputDeviceNull.h"
 #include "UObject/UnrealType.h"
+#include "UObject/CoreNet.h"
 
 // Tags a test as allowed to fail in constinit builds, for known gaps that only exist with constinit UObjects
 #if UE_WITH_CONSTINIT_UOBJECT
@@ -1937,6 +1938,32 @@ TEST_CASE("Partials Replication", "[CoreUObject][Partials][Replication]")
 		CHECK(OwnerClass->NetFields.Contains(ServerFunc));
 		CHECK(OwnerClass->NetFields.Contains(ClientFunc));
 	}
+	SECTION("The legacy net cache finds partial RPCs on the owner and its subclasses")
+	{
+		UFunction* ServerFunc = OwnerClass->FindFunctionByName(FName("ServerSetValue"));
+		UFunction* ClientFunc = OwnerClass->FindFunctionByName(FName("ClientNotify"));
+		REQUIRE(ServerFunc != nullptr);
+		REQUIRE(ClientFunc != nullptr);
+		// Subclasses find the RPCs, like instances of subclasses of the owner do when they send them
+		CHECK(DerivedClass->FindFunctionByName(FName("ServerSetValue")) == ServerFunc);
+		CHECK(DerivedClass->FindFunctionByName(FName("ClientNotify")) == ClientFunc);
+
+		// Sending looks the RPC up by field, receiving by index or checksum
+		FClassNetCacheMgr NetCacheMgr;
+		for (UClass* Class : { OwnerClass, DerivedClass })
+		{
+			const FClassNetCache* NetCache = NetCacheMgr.GetClassNetCache(Class);
+			REQUIRE(NetCache != nullptr);
+			for (UFunction* Func : { ServerFunc, ClientFunc })
+			{
+				const FFieldNetCache* FieldCache = NetCache->GetFromField(Func);
+				REQUIRE(FieldCache != nullptr);
+				CHECK(FieldCache->Field.Get<UFunction>() == Func);
+				CHECK(NetCache->GetFromIndex(FieldCache->FieldNetIndex) == FieldCache);
+				CHECK(NetCache->GetFromChecksum(FieldCache->FieldChecksum) == FieldCache);
+			}
+		}
+	}
 	SECTION("RPC wrappers reach the implementation through the owner")
 	{
 		// Objects run RPCs locally when nothing routes them remotely
@@ -1949,6 +1976,41 @@ TEST_CASE("Partials Replication", "[CoreUObject][Partials][Replication]")
 
 		Partial.ClientNotify(TEXT("Hello"));
 		CHECK(Partial.LastClientMessage == TEXT("Hello"));
+	}
+	SECTION("RPC wrappers and thunks work on instances of subclasses of the owner")
+	{
+		UDerivedPartialReplicationOwnerObject* DerivedObj = NewObject<UDerivedPartialReplicationOwnerObject>();
+		FReplicatedPartial& DerivedPartial = DerivedObj->GetPartial<FReplicatedPartial>();
+		CHECK(&DerivedPartial.GetOwner() == DerivedObj);
+
+		DerivedPartial.ServerSetValue(30);
+		CHECK(DerivedPartial.PartialReplicatedValue == 30);
+		DerivedPartial.ServerSetValue(-1);
+		CHECK(DerivedPartial.PartialReplicatedValue == 30);
+		DerivedPartial.ClientNotify(TEXT("Derived"));
+		CHECK(DerivedPartial.LastClientMessage == TEXT("Derived"));
+
+		// Received RPCs run through ProcessEvent with the function found on the class of the instance
+		UFunction* ServerFunc = DerivedObj->FindFunctionChecked(FName("ServerSetValue"));
+		struct FServerSetValueParams
+		{
+			int32 NewValue = 0;
+		};
+		FServerSetValueParams ServerParams{ 40 };
+		DerivedObj->ProcessEvent(ServerFunc, &ServerParams);
+		CHECK(DerivedPartial.PartialReplicatedValue == 40);
+
+		UFunction* ClientFunc = DerivedObj->FindFunctionChecked(FName("ClientNotify"));
+		struct FClientNotifyParams
+		{
+			FString Message;
+		};
+		FClientNotifyParams ClientParams{ TEXT("Received") };
+		DerivedObj->ProcessEvent(ClientFunc, &ClientParams);
+		CHECK(DerivedPartial.LastClientMessage == TEXT("Received"));
+
+		// The partial of the base object is untouched
+		CHECK(Partial.PartialReplicatedValue != 40);
 	}
 	SECTION("BlueprintNativeEvent wrapper and thunk call the implementation")
 	{
@@ -2202,6 +2264,33 @@ TEST_CASE("Partials DelegateBindings", "[CoreUObject][Partials][UHT]")
 		TDelegate<void()> Raw = TDelegate<void()>::CreateRaw(&Partial, &FFunctionKindsPartial::NativeHandleSimple);
 		Raw.Execute();
 		CHECK(Partial.CallCount == 4);
+	}
+	SECTION("Native UObject delegates bound to partials key timers by the owner")
+	{
+		// FTimerManager files timers under GetObjectForTimerManager, and ClearAllTimersForObject(Owner) looks them up with the owner
+		TDelegate<void()> Simple = TDelegate<void()>::CreateUObject(&Partial, &FFunctionKindsPartial::NativeHandleSimple);
+		CHECK(Simple.GetObjectForTimerManager() == Obj);
+
+		TDelegate<void(int32)> WithPayload = TDelegate<void(int32)>::CreateUObject(&Partial, &FFunctionKindsPartial::NativeHandleValue, 3);
+		CHECK(WithPayload.GetObjectForTimerManager() == Obj);
+
+		const FFunctionKindsPartial& ConstPartial = Partial;
+		TDelegate<int32()> Getter = TDelegate<int32()>::CreateUObject(&ConstPartial, &FFunctionKindsPartial::NativeGetValue);
+		CHECK(Getter.GetObjectForTimerManager() == Obj);
+
+		// Input components keep their bindings in shared delegates, which match the owner the same way
+		TSharedPtr<TDelegate<void()>> Shared = MakeShared<TDelegate<void()>>(TDelegate<void()>::CreateUObject(&Partial, &FFunctionKindsPartial::NativeHandleSimple));
+		CHECK(Shared->IsBoundToObject(Obj));
+		CHECK(Shared->GetUObject() == Obj);
+		CHECK(Shared->ExecuteIfBound());
+		CHECK(Partial.CallCount == 1);
+
+		UPartialFunctionKindsObject* TempObj = NewObject<UPartialFunctionKindsObject>();
+		TDelegate<void()> TempDelegate = TDelegate<void()>::CreateUObject(&TempObj->GetPartial<FFunctionKindsPartial>(), &FFunctionKindsPartial::NativeHandleSimple);
+		CHECK(TempDelegate.GetObjectForTimerManager() == TempObj);
+		TempObj->MarkAsGarbage();
+		CollectGarbage(RF_NoFlags);
+		CHECK(TempDelegate.GetObjectForTimerManager() == nullptr);
 	}
 	SECTION("Native UObject delegates unbind when the owner is collected")
 	{
