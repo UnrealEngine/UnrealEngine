@@ -2292,7 +2292,7 @@ FBoxSphereBounds USkinnedMeshComponent::CalcBounds(const FTransform& LocalToWorl
 	SCOPE_CYCLE_COUNTER(STAT_CalcSkelMeshBounds);
 
 	return bIncludeComponentLocationIntoBounds ?
-		CalcMeshBound(FVector3f::ZeroVector, false, LocalToWorld) + FBoxSphereBounds(GetComponentLocation(), FVector(1.0f), 1.0f) :
+		CalcMeshBound(FVector3f::ZeroVector, false, LocalToWorld) + FBoxSphereBounds(LocalToWorld.GetLocation(), FVector(1.0f), 1.0f) :
 		CalcMeshBound(FVector3f::ZeroVector, false, LocalToWorld);
 }
 

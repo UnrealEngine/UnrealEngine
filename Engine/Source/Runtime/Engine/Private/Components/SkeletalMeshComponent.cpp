@@ -3509,7 +3509,7 @@ FBoxSphereBounds USkeletalMeshComponent::CalcBounds(const FTransform& LocalToWor
 
 		if (bIncludeComponentLocationIntoBounds)
 		{
-			const FVector ComponentLocation = GetComponentLocation();
+			const FVector ComponentLocation = LocalToWorld.GetLocation();
 			return Result + FBoxSphereBounds(ComponentLocation, FVector(1.0f), 1.0f);
 		}
 		else
@@ -3545,7 +3545,7 @@ FBoxSphereBounds USkeletalMeshComponent::CalcBounds(const FTransform& LocalToWor
 
 		if (bIncludeComponentLocationIntoBounds)
 		{
-			const FVector ComponentLocation = GetComponentLocation();
+			const FVector ComponentLocation = LocalToWorld.GetLocation();
 			const FBoxSphereBounds ComponentLocationBounds(ComponentLocation, FVector(1.0f), 1.0f);
 			if (bCacheLocalSpaceBounds)
 			{
