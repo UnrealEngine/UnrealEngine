@@ -30,11 +30,23 @@ UChaosCharacterMoverComponent::UChaosCharacterMoverComponent()
 	BackendClass = UChaosMoverBackendComponent::StaticClass();
 }
 
+TConstArrayView<FTrajectorySampleInfo> UChaosCharacterMoverComponent::GetCachedPredictedTrajectoryDeltas() const
+{
+	if (const FChaosMoverPredictedTrajectoryData* PredictedTraj = GetAdditionalSimulationOutput<FChaosMoverPredictedTrajectoryData>())
+	{
+		return PredictedTraj->Deltas;
+	}
+	return {};
+}
+
 TArray<FTrajectorySampleInfo> UChaosCharacterMoverComponent::GetPredictedTrajectory(FMoverPredictTrajectoryParams PredictionParams)
 {
 	const int32 NumSamples = FMath::Max(1, PredictionParams.NumPredictionSamples);
 	const float DtSeconds = FMath::Max(0.001f, PredictionParams.SecondsPerSample);
-	const TArray<FTrajectorySampleInfo>& CachedDeltas = LatestPredictedTrajectoryData.Deltas;
+	// Game thread only
+	const FChaosMoverPredictedTrajectoryData* PredictedTrajectory = GetAdditionalSimulationOutput<FChaosMoverPredictedTrajectoryData>();
+	const TConstArrayView<FTrajectorySampleInfo> CachedDeltas = PredictedTrajectory ? TConstArrayView<FTrajectorySampleInfo>(PredictedTrajectory->Deltas) : TConstArrayView<FTrajectorySampleInfo>();
+	const FTransform CachedBaseTransform = PredictedTrajectory ? PredictedTrajectory->BaseTransform : FTransform::Identity;
 
 	SetPredictedTrajectoryParams(NumSamples - 1, DtSeconds, /*bInEnableTrajectoryPrediction*/ true);
 
@@ -70,7 +82,7 @@ TArray<FTrajectorySampleInfo> UChaosCharacterMoverComponent::GetPredictedTraject
 			Out[0] = BaseSample;
 
 			Out[1] = CachedDeltas[0];
-			Out[1].Transform = LatestPredictedTrajectoryData.BaseTransform;
+			Out[1].Transform = CachedBaseTransform;
 			for (int32 i = 1; i < NumDeltaSamples; ++i)
 			{
 				Out[i + 1] = CachedDeltas[i];
@@ -195,34 +207,11 @@ void UChaosCharacterMoverComponent::ClearQueuedMode()
 	QueuedModeTransitionName = NAME_None;
 }
 
-void UChaosCharacterMoverComponent::SetAdditionalSimulationOutput(const FMoverDataCollection& Data)
-{
-	Super::SetAdditionalSimulationOutput(Data);
-
-	if (const FFloorResultData* FloorData = Data.FindDataByType<FFloorResultData>())
-	{
-		bFloorResultSet = true;
-		LatestFloorResult = FloorData->FloorResult;
-	}
-
-	if (const FChaosWaterResultData* WaterData = Data.FindDataByType<FChaosWaterResultData>())
-	{
-		bWaterResultSet = true;
-		LatestWaterResult = WaterData->WaterResult;
-	}
-
-	if (const FChaosMoverPredictedTrajectoryData* PredictedTraj = Data.FindDataByType<FChaosMoverPredictedTrajectoryData>())
-	{
-		bPredictedTrajectorySet = true;
-		LatestPredictedTrajectoryData = *PredictedTraj;
-	}
-}
-
 bool UChaosCharacterMoverComponent::TryGetLastWaterResult(FWaterCheckResult& OutWaterResult) const
 {
-	if (bWaterResultSet)
+	if (const FChaosWaterResultData* WaterData = GetAdditionalSimulationOutput<FChaosWaterResultData>())
 	{
-		OutWaterResult = LatestWaterResult;
+		OutWaterResult = WaterData->WaterResult;
 		return true;
 	}
 	return false;
@@ -230,9 +219,9 @@ bool UChaosCharacterMoverComponent::TryGetLastWaterResult(FWaterCheckResult& Out
 
 bool UChaosCharacterMoverComponent::TryGetFloorCheckHitResult(FHitResult& OutHitResult) const
 {
-	if (bFloorResultSet)
+	if (const FFloorResultData* FloorData = GetAdditionalSimulationOutput<FFloorResultData>())
 	{
-		OutHitResult = LatestFloorResult.HitResult;
+		OutHitResult = FloorData->FloorResult.HitResult;
 		return true;
 	}
 	else

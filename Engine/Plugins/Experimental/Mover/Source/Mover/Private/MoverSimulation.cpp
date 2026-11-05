@@ -4,10 +4,12 @@
 
 #include "MovementModifierLogic.h"
 #include "LayeredMoveBase.h"
+#include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "MoverLog.h"
+#include "MoverSimulationExtension.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverSimulation)
 
@@ -15,6 +17,7 @@ UMoverSimulation::UMoverSimulation()
 {
 	Blackboard = CreateDefaultSubobject<UMoverBlackboard>(TEXT("MoverSimulationBlackboard"));
 	RollbackBlackboard = CreateDefaultSubobject<URollbackBlackboard>(TEXT("MoverSimulationRollbackBlackboard"));
+	DefaultMovementMixer = MakeShared<FMovementMixer>();
 
 	// TODO: this should be set up depending on whether the simulation is real or purely for prediction 
 	RollbackBlackboardSimWrapper = FRollbackBlackboardSimWrapper(*RollbackBlackboard, /*bIsPredictive*/ false);
@@ -87,10 +90,221 @@ bool UMoverSimulation::CanReconcile() const
 	return IsActive();
 }
 
-void UMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
+void UMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
-	ProcessPendingRegistrations();
+	// Pick the collection that this step writes its additional output to:
+	// - If the backend provided one, use it.
+	// - Otherwise, use the simulation's own collection. Empty it first, so that it only holds what this step writes.
+	const bool bOwnsStepOutput = StepAdditionalOutputData == nullptr;
+	if (bOwnsStepOutput)
+	{
+		OwnedStepAdditionalOutputData.Empty();
+		StepAdditionalOutputData = &OwnedStepAdditionalOutputData;
+	}
+	++LifetimeStepCount;
+
+	// BeginStep:
+	// - Captures the operational mode for this step.
+	// - Applies the pending extension set, mixer and move registrations.
+	// - Returns early if the step is inactive and the simulation does not run while inactive.
+	// - Otherwise, calls PrepareStartData (virtual) to update the start state from the world. For example, it reads the
+	//   transform the body has now, which may differ from where the last step left it.
+	// - Opens the rollback blackboard frame for this step.
+	// - Calls the extensions' OnPreStep on the start state.
+	BeginStep(TimeStep, StartData);
+
+	// DoSimulationTick (virtual): the simulation's own step. It produces the end state from the start state.
 	DoSimulationTick(TimeStep, StartData, EndData);
+
+	// EndStep: calls the extensions' OnPostStep on the end state, then closes the blackboard frame. Does nothing if
+	// BeginStep did not open a frame.
+	EndStep(TimeStep, EndData.SyncState, EndData.AuxState);
+
+	// OnStepFinished (virtual): lets the simulation act on the final end state, including what the extensions wrote.
+	OnStepFinished(TimeStep, EndData);
+
+	if (bOwnsStepOutput)
+	{
+		StepAdditionalOutputData = nullptr;
+	}
+}
+
+FMoverSimContext UMoverSimulation::MakeSimContext() const
+{
+	FMoverSimContext SimContext;
+	SimContext.Simulation = const_cast<UMoverSimulation*>(this);
+	SimContext.Blackboard = GetRollbackBlackboardSimWrapper();
+	SimContext.SimulationOwner = nullptr;
+	return SimContext;
+}
+
+void UMoverSimulation::BeginStep(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData)
+{
+	// Apply what the game thread changed since the last step. This only happens here, at the start of a step, and never
+	// in the middle of one:
+	// - the requested operational mode
+	// - the extension set and the extension data
+	// - the movement mixer
+	// - the move registrations
+	StepOperationalMode = GetOperationalMode();
+	ApplyPendingExtensions();
+	ApplyPendingMovementMixer();
+	ProcessPendingRegistrations();
+
+	// Stop here if the step is inactive and this simulation does not run while inactive. The step then only passes its
+	// state through: no start state to prepare, no blackboard frame to record, and no extension calls.
+	if (!IsStepActive() && !RunsStepWhileInactive())
+	{
+		return;
+	}
+
+	PrepareStartData(TimeStep, StartData);
+
+	// Open the rollback blackboard frame for the whole step, so that the simulation and its extensions can use the
+	// blackboard at any point during the step.
+	RollbackBlackboard->BeginSimulationFrame(TimeStep);
+	bStepFrameOpen = true;
+
+	// Call the extensions' OnPreStep before anything else reads the start state. Any change they make is what the step
+	// starts from.
+	if (FMoverDataCollection* StepOutputData = HasSimulationExtensions() ? GetStepAdditionalOutputData() : nullptr)
+	{
+		const FMoverSimContext SimContext = MakeSimContext();
+		FMoverPreStepContext Context{ TimeStep, StartData.InputCmd, StartData.SyncState, StartData.AuxState, *StepOutputData, GetSimulationExtensionData(), SimContext };
+		DispatchPreStep(Context);
+	}
+}
+
+void UMoverSimulation::EndStep(const FMoverTimeStep& TimeStep, FMoverSyncState& SyncState, FMoverAuxStateContext& AuxState)
+{
+	if (!bStepFrameOpen)
+	{
+		return;
+	}
+
+	// Call the extensions' OnPostStep on the step's final state. The movement for this step is already done, so a write
+	// here is first seen by the next step.
+	if (FMoverDataCollection* StepOutputData = HasSimulationExtensions() ? GetStepAdditionalOutputData() : nullptr)
+	{
+		const FMoverSimContext SimContext = MakeSimContext();
+		FMoverPostStepContext Context{ TimeStep, SyncState, AuxState, *StepOutputData, GetSimulationExtensionData(), SimContext };
+		DispatchPostStep(Context);
+	}
+
+	RollbackBlackboard->EndSimulationFrame();
+	bStepFrameOpen = false;
+}
+
+void UMoverSimulation::SetPendingExtensions(TArray<TSharedRef<IMoverSimulationExtension>> InExtensions, const FMoverDataCollection& InExtensionData)
+{
+	// Destroy the old pending set only after releasing the lock.
+	// Destroying it may drop the last reference to an extension, which runs the extension's destructor. That destructor
+	// is user code, and it must not run while we hold RegistrationLock: garbage collection and the registry queries
+	// take the same lock, so a destructor that waits on either one would deadlock.
+	TOptional<TArray<TSharedRef<IMoverSimulationExtension>>> Replaced;
+	{
+		UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+		Replaced = MoveTemp(PendingExtensions);
+		PendingExtensions.Emplace(MoveTemp(InExtensions));
+		// Use assignment to deep-copy the collection. The copy constructor would share the struct instances with the
+		// caller.
+		PendingExtensionData = InExtensionData;
+		bHasPendingExtensionData = true;
+		bHasPendingExtensions.store(true, std::memory_order_release);
+	}
+}
+
+void UMoverSimulation::ApplyPendingExtensions()
+{
+	// On most steps, nothing is pending. Check the flag first, so that those steps never take the lock.
+	if (!bHasPendingExtensions.load(std::memory_order_acquire))
+	{
+		return;
+	}
+
+	// As in SetPendingExtensions, destroy the outgoing active set only after releasing the lock.
+	TArray<TSharedRef<IMoverSimulationExtension>> Outgoing;
+	{
+		UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+		if (PendingExtensions.IsSet())
+		{
+			Outgoing = MoveTemp(ActiveExtensions);
+			ActiveExtensions = MoveTemp(PendingExtensions.GetValue());
+			PendingExtensions.Reset();
+		}
+		if (bHasPendingExtensionData)
+		{
+			ActiveExtensionData = PendingExtensionData;
+			bHasPendingExtensionData = false;
+		}
+		bHasPendingExtensions.store(false, std::memory_order_release);
+	}
+}
+
+void UMoverSimulation::SetPendingMovementMixer(TSharedPtr<FMovementMixer> InMixer)
+{
+	// As in SetPendingExtensions, destroy a replaced pending mixer only after releasing the lock.
+	TSharedPtr<FMovementMixer> Replaced;
+	{
+		UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+		if (PendingMovementMixer.IsSet())
+		{
+			Replaced = MoveTemp(PendingMovementMixer.GetValue());
+		}
+		PendingMovementMixer.Emplace(MoveTemp(InMixer));
+		bHasPendingMovementMixer.store(true, std::memory_order_release);
+	}
+}
+
+void UMoverSimulation::ApplyPendingMovementMixer()
+{
+	if (!bHasPendingMovementMixer.load(std::memory_order_acquire))
+	{
+		return;
+	}
+
+	TSharedPtr<FMovementMixer> Outgoing;
+	{
+		UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+		if (PendingMovementMixer.IsSet())
+		{
+			Outgoing = MoveTemp(ActiveMovementMixer);
+			ActiveMovementMixer = MoveTemp(PendingMovementMixer.GetValue());
+			PendingMovementMixer.Reset();
+		}
+		bHasPendingMovementMixer.store(false, std::memory_order_release);
+	}
+}
+
+FMovementMixer& UMoverSimulation::GetMovementMixer()
+{
+	return ActiveMovementMixer ? *ActiveMovementMixer : *DefaultMovementMixer;
+}
+
+void UMoverSimulation::ClearExtensions()
+{
+	// Only touch the pending set. A step may still be running on the simulation thread, because the async callback
+	// keeps the backend alive for the whole step. That step reads ActiveExtensions and ActiveExtensionData without a
+	// lock.
+	// Staging an empty set releases the pending references right away. The active references are released when a step
+	// applies the empty set, or when the simulation is destroyed.
+	SetPendingExtensions({}, FMoverDataCollection());
+}
+
+void UMoverSimulation::DispatchPreStep(FMoverPreStepContext& Context) const
+{
+	for (const TSharedRef<IMoverSimulationExtension>& Extension : ActiveExtensions)
+	{
+		Extension->OnPreStep(Context);
+	}
+}
+
+void UMoverSimulation::DispatchPostStep(FMoverPostStepContext& Context) const
+{
+	for (const TSharedRef<IMoverSimulationExtension>& Extension : ActiveExtensions)
+	{
+		Extension->OnPostStep(Context);
+	}
 }
 
 void UMoverSimulation::ProcessPendingRegistrations()

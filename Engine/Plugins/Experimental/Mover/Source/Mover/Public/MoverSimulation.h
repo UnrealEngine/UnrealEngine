@@ -8,14 +8,21 @@
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "MovementModifier.h"
 #include "MoverSimulationTypes.h"
+
+#include <atomic>
+
 #include "MoverSimulation.generated.h"
 
 #define UE_API MOVER_API
 
+class FMovementMixer;
 class UMoverBlackboard;
 class ULayeredMoveLogic;
 class UMovementModifierLogic;
+class IMoverSimulationExtension;
 struct FLayeredMoveInstance;
+struct FMoverPreStepContext;
+struct FMoverPostStepContext;
 struct FMoverSyncState;
 struct FMoverSimulationEventData;
 
@@ -61,15 +68,18 @@ public:
 	virtual void CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch = false) {}
 
 	/** Returns the current operational mode */
-	EMoverOperationalMode GetOperationalMode() const { return OperationalMode; }
+	EMoverOperationalMode GetOperationalMode() const { return RequestedOperationalMode.load(std::memory_order_relaxed); }
 
-	/** Sets the operational mode. Calls OnOperationalModeChanged if the mode changes. */
+	/**
+	 * Requests an operational mode. Game thread only.
+	 * If the mode changes, calls OnOperationalModeChanged right away, to handle the game thread side of the change.
+	 * The simulation itself only switches to the new mode at the start of its next step.
+	 */
 	void SetOperationalMode(const EMoverOperationalMode InState)
 	{
-		if (OperationalMode != InState)
+		const EMoverOperationalMode PrevMode = RequestedOperationalMode.exchange(InState, std::memory_order_relaxed);
+		if (PrevMode != InState)
 		{
-			const EMoverOperationalMode PrevMode = OperationalMode;
-			OperationalMode = InState;
 			OnOperationalModeChanged(PrevMode, InState);
 		}
 	}
@@ -77,8 +87,19 @@ public:
 	/** Called when OperationalMode changes. Override to react to mode transitions. */
 	virtual void OnOperationalModeChanged(EMoverOperationalMode OldMode, EMoverOperationalMode NewMode) {}
 
-	/** Returns true if OperationalMode is set to Active */
-	bool IsActive() const { return OperationalMode == EMoverOperationalMode::Active; }
+	/**
+	 * True if the requested operational mode is Active. For game thread code: code that runs inside a step should use
+	 * IsStepActive instead.
+	 */
+	bool IsActive() const { return GetOperationalMode() == EMoverOperationalMode::Active; }
+
+	/**
+	 * The operational mode of the step in progress. BeginStep reads it from the last request, and it does not change
+	 * until the step ends.
+	 * Simulation thread only, during a step.
+	 */
+	EMoverOperationalMode GetStepOperationalMode() const { return StepOperationalMode; }
+	bool IsStepActive() const { return StepOperationalMode == EMoverOperationalMode::Active; }
 
 	/** Sets the normalized up direction the simulation should use. Backends set this before each simulation tick. */
 	void SetUpDirection(const FVector& InUpDirection) { UpDirection = InUpDirection; }
@@ -90,10 +111,11 @@ public:
 	UE_API virtual bool CanReconcile() const;
 
 	/**
-	* Advances the simulation by one frame. Backends call this rather than DoSimulationTick so that work common to all
+	* Advances the simulation by one step. Backends call this rather than DoSimulationTick so that work common to all
 	* simulations can run first. May be called from any thread, depending on the backend.
+	 * The backend sets the time step flags (such as bIsResimulating), because it knows whether it is replaying a frame.
 	*/
-	UE_API void SimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
+	UE_API void SimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData);
 
 	// Registers a new movement mode for use in the simulation.
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (BlueprintThreadSafe))
@@ -163,6 +185,59 @@ public:
 	* Fires OnRegistered / OnUnregistered on modifier logic whose registration changed, after releasing the registration lock.
 	*/
 	UE_API void ProcessPendingRegistrations();
+
+	/**
+	 * Stages a complete new extension set and extension data. The simulation applies them at the start of its next
+	 * step.
+	 * Replaces any pending values that were not applied yet. Game thread only.
+	 */
+	UE_API void SetPendingExtensions(TArray<TSharedRef<IMoverSimulationExtension>> InExtensions, const FMoverDataCollection& InExtensionData);
+
+	/** Swap in the pending set and data, if any. Simulation thread only. */
+	UE_API void ApplyPendingExtensions();
+
+	/** Stage an empty extension set and data. */
+	UE_API void ClearExtensions();
+
+	/**
+	 * Stages the mixer that the simulation uses from its next step. Pass null to use the default mixer. Game thread
+	 * only.
+	 */
+	UE_API void SetPendingMovementMixer(TSharedPtr<FMovementMixer> InMixer);
+
+	/**
+	 * Returns the mixer for the step in progress: the last applied mixer if there is one, otherwise the default mixer.
+	 * Simulation thread only.
+	 */
+	UE_API FMovementMixer& GetMovementMixer();
+
+	/** The active extension set. Simulation thread only. */
+	const TArray<TSharedRef<IMoverSimulationExtension>>& GetSimulationExtensions() const { return ActiveExtensions; }
+	bool HasSimulationExtensions() const { return !ActiveExtensions.IsEmpty(); }
+
+	/** The active extension data. Each extension looks up its struct in it by type. Simulation thread only. */
+	const FMoverDataCollection& GetSimulationExtensionData() const { return ActiveExtensionData; }
+
+	/**
+	 * The AdditionalOutputData of the step in progress, where the step writes its results for the game thread.
+	 * Only set during SimulationTick, and null outside a step. Simulation thread only.
+	 */
+	FMoverDataCollection* GetStepAdditionalOutputData() const { return StepAdditionalOutputData; }
+	void SetStepAdditionalOutputData(FMoverDataCollection* InOutputData) { StepAdditionalOutputData = InOutputData; }
+
+	/**
+	 * Returns the simulation's own output collection. It holds the last step's output when the backend did not provide
+	 * a collection for the step.
+	 */
+	const FMoverDataCollection& GetLastStepAdditionalOutputData() const { return OwnedStepAdditionalOutputData; }
+
+	/**
+	 * Number of SimulationTick calls so far, including inactive steps and resimulated steps.
+	 * This counter only ever goes up: it does not roll back.
+	 * Consumers of GetLastStepAdditionalOutputData compare it between frames to know whether a new step ran, so that
+	 * they see each step's output only once.
+	 */
+	uint64 GetLifetimeStepCount() const { return LifetimeStepCount; }
 
 	// Registry queries. Safe to call from any thread. They answer as if all staged changes had already been applied: a
 	// registration is reported as soon as it is staged, and is applied before any move queued after it is bound.
@@ -318,8 +393,14 @@ protected:
 
 	FRollbackBlackboardSimWrapper RollbackBlackboardSimWrapper;
 
-	/** The current operational mode for this simulation */
-	EMoverOperationalMode OperationalMode = EMoverOperationalMode::Active;
+	/**
+	 * The operational mode last requested by the game thread. Each step reads it once, at its start (BeginStep).
+	 * It is atomic because the game thread writes it while the simulation thread reads it. See GetOperationalMode.
+	 */
+	std::atomic<EMoverOperationalMode> RequestedOperationalMode{ EMoverOperationalMode::Active };
+
+	/** The operational mode of the step in progress. See GetStepOperationalMode. */
+	EMoverOperationalMode StepOperationalMode = EMoverOperationalMode::Active;
 
 	/** Up direction for this simulation. See SetUpDirection. */
 	FVector UpDirection = FVector::UpVector;
@@ -342,8 +423,46 @@ protected:
 	*/
 	virtual bool CanRunModifierLogic(const UMovementModifierLogic& Logic) const { return true; }
 
-	/** Override to perform this simulation's work for a frame. Only called via SimulationTick. */
-	virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData) {}
+	/**
+	 * Builds the sim context passed to the movement modes and the extensions during a step.
+	 * It holds this simulation and the simulation thread view of its rollback blackboard. The owner is null: override
+	 * this function to set one.
+	 */
+	UE_API virtual FMoverSimContext MakeSimContext() const;
+
+	/**
+	 * Return true to run the step even when the simulation is not active (when the step's operational mode is not
+	 * Active).
+	 * By default, an inactive step only passes its state through.
+	 */
+	virtual bool RunsStepWhileInactive() const { return false; }
+
+	/**
+	 * True between BeginStep and EndStep, while the rollback blackboard has a frame open for this step.
+	 * That is the case for every step the simulation runs: when IsStepActive is true, or when RunsStepWhileInactive
+	 * returns true.
+	 * DoSimulationTick should check this to tell a step that runs apart from a step that only passes its state through.
+	 */
+	bool IsStepFrameOpen() const { return bStepFrameOpen; }
+
+	/**
+	 * Override to update the step's start state from the world, before anything else in the step runs.
+	 * For example, read the transform the body has now. It may differ from where the last step left it, if something
+	 * outside the simulation or physics moved the body.
+	 * BeginStep calls this once it has decided that the step runs.
+	 */
+	virtual void PrepareStartData(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData) {}
+
+	/**
+	 * Override to perform this simulation's work for a step. Called on every step via SimulationTick.
+	 */
+	virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData) {}
+
+	/**
+	 * Override to act on the step's final state.
+	 * Called after EndStep, so the state includes everything that the step and its extensions wrote.
+	 */
+	virtual void OnStepFinished(const FMoverTimeStep& TimeStep, const FMoverTickEndData& EndData) {}
 
 // TODO: These friend clases are temporary until the control flow changes to include a Simulation object consistently
 friend class UMoverComponent;
@@ -446,6 +565,72 @@ private:
 
 	/** Registered modifier logic. Same access and GC rules as RegisteredMoves. */
 	TArray<TObjectPtr<UMovementModifierLogic>> RegisteredModifierLogic;
+
+	/**
+	 * The extension set and data that the game thread staged, and that no step has applied yet. Protected by
+	 * RegistrationLock.
+	 * The data is a deep copy owned by the simulation. It never shares struct instances with the component's collection
+	 * (see SetPendingExtensions).
+	 */
+	TOptional<TArray<TSharedRef<IMoverSimulationExtension>>> PendingExtensions;
+	FMoverDataCollection PendingExtensionData;
+	bool bHasPendingExtensionData = false;
+
+	/**
+	 * True while a pending set or pending data is waiting. Lets ApplyPendingExtensions skip the lock when there is
+	 * nothing to apply.
+	 */
+	std::atomic<bool> bHasPendingExtensions{false};
+
+	/** Mixer staged by the game thread and not yet applied. Protected by RegistrationLock. */
+	TOptional<TSharedPtr<FMovementMixer>> PendingMovementMixer;
+	std::atomic<bool> bHasPendingMovementMixer{false};
+
+	/** Applies the staged mixer, if any. Simulation thread only. BeginStep calls this. */
+	UE_API void ApplyPendingMovementMixer();
+
+	/** See GetMovementMixer. */
+	TSharedPtr<FMovementMixer> ActiveMovementMixer;
+	TSharedPtr<FMovementMixer> DefaultMovementMixer;
+
+	// -------------------------------------------------------------------------
+	// The step protocol: BeginStep and EndStep. SimulationTick runs them around DoSimulationTick
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Called at the start of each step. Simulation thread only.
+	 * - Captures the operational mode for the step.
+	 * - Applies what the game thread staged since the last step.
+	 * Then, if the step is active, or if the simulation runs while inactive:
+	 * - Updates the start state (PrepareStartData).
+	 * - Opens the rollback blackboard frame for the step.
+	 * - Calls the extensions' OnPreStep, which may change the start state.
+	 */
+	void BeginStep(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData);
+
+	/**
+	 * Called once the step has produced its final state. Simulation thread only.
+	 * Calls the extensions' OnPostStep, which may write to that state, then closes the blackboard frame that BeginStep
+	 * opened.
+	 */
+	void EndStep(const FMoverTimeStep& TimeStep, FMoverSyncState& SyncState, FMoverAuxStateContext& AuxState);
+
+	/** Call OnPreStep or OnPostStep on every active extension, in registration order. Simulation thread only. */
+	void DispatchPreStep(FMoverPreStepContext& Context) const;
+	void DispatchPostStep(FMoverPostStepContext& Context) const;
+
+	/** True when BeginStep opened a rollback blackboard frame, which EndStep must close. */
+	bool bStepFrameOpen = false;
+
+	/** The extension set and data that the steps currently use. */
+	TArray<TSharedRef<IMoverSimulationExtension>> ActiveExtensions;
+	FMoverDataCollection ActiveExtensionData;
+
+	/** See GetStepAdditionalOutputData and GetLastStepAdditionalOutputData. */
+	FMoverDataCollection* StepAdditionalOutputData = nullptr;
+	FMoverDataCollection OwnedStepAdditionalOutputData;
+	/** See GetLifetimeStepCount. */
+	uint64 LifetimeStepCount = 0;
 };
 
 #undef UE_API

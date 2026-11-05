@@ -18,8 +18,10 @@
 #include "GameFramework/MovementInterface.h"
 #include "MoverObjectInterface.h"
 #include "DefaultMovementSet/MoverMontageSimulationTypes.h"
+#include "MoverSimulationExtension.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Templates/SharedPointer.h"
+#include "HAL/CriticalSection.h"
 
 #include "MoverComponent.generated.h"
 
@@ -27,8 +29,10 @@ struct FMoverTimeStep;
 struct FInstantMovementEffect;
 struct FMoverSimulationEventData;
 struct FMovementBaseTransformDelta;
+class FMovementMixer;
 class UAnimInstance;
 class UAnimMontage;
+class UMovementMixerProvider;
 class UMovementModeStateMachine;
 class URollbackBlackboard;
 
@@ -74,6 +78,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnPostFinalize, const FMover
 // Fired when a new event has been received from the simulation. This is a C++ only dispatch of the generic event. To dispatch the event to BP, prefer exposing the concrete event
 // via a dedicated dynamic delegate (like OnMovementModeChanged).
 DECLARE_MULTICAST_DELEGATE_OneParam(FMover_OnPostSimEventReceived, const FMoverSimulationEventData&);
+
+// Broadcast on the game thread each time a finalized frame of simulation output arrives.
+// Passes the frame's time step and its AdditionalOutputData. On backends that interpolate their output, such as
+// ChaosMover, that data is interpolated.
+DECLARE_MULTICAST_DELEGATE_TwoParams(FMover_OnAdditionalSimulationOutput, const FMoverTimeStep&, const FMoverDataCollection&);
 
 // Fired after based movement is applied to this MoverComponent. TransformDelta is this component's cumulative transform change in world space during the most recent movement simulation tick.  (See @bSupportsKinematicBasedMovement)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnBasedMovementApplied, const FTransform&, TransformDelta, const FMoverTimeStep&, TimeStep);
@@ -149,7 +158,14 @@ public:
 	// This happens after the event had been processed at the mover component level, which may
 	// have caused a dedicated delegate, e.g. OnMovementModeChanged, to fire prior to this broadcast.
 	FMover_OnPostSimEventReceived OnPostSimEventReceived;
-	
+
+	// Broadcast after the component has stored a finalized frame's AdditionalOutputData. Works with every backend that
+	// produces it.
+	// Game thread code can subscribe to receive each frame's output, without the component having to know the data
+	// types.
+	// To read the output on demand instead, use GetAdditionalSimulationOutput.
+	FMover_OnAdditionalSimulationOutput OnAdditionalSimulationOutput;
+
 	// Callbacks
 	UFUNCTION()
 	virtual void OnBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult) { }
@@ -161,11 +177,20 @@ public:
 	// Get latest local input prior to simulation step. Called by backend system on owner's instance (autonomous or authority).
 	MOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
 
-	// Take output for simulation. Called by backend system.
-	MOVER_API void FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
+	// Takes the simulation output for a frame. Called by the backend.
+	// AdditionalOutput is this frame's AdditionalOutputData. A backend that does not keep its own passes null, and the
+	// simulation's last step output is used instead.
+	// The order is:
+	// 1. Apply the sync state and dispatch its events.
+	// 2. Store the additional output.
+	// 3. Broadcast OnPostFinalize.
+	// SetSimulationOutput uses the same order. So a handler of OnAdditionalSimulationOutput or OnPostFinalize always
+	// sees the sync state and the additional output of the same frame.
+	MOVER_API void FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverDataCollection* AdditionalOutput = nullptr);
 
 	// Take output for simulation when no simulation state changes have occurred. Called by backend system.
-	MOVER_API void FinalizeUnchangedFrame();
+	// AdditionalOutput as in FinalizeFrame.
+	MOVER_API void FinalizeUnchangedFrame(const FMoverDataCollection* AdditionalOutput = nullptr);
 
 	// Take smoothed simulation state. Called by backend system, if supported.
 	MOVER_API void FinalizeSmoothingFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
@@ -191,6 +216,13 @@ public:
 	// Transition checks that are always evaluated regardless of mode. Evaluated in order, stopping at the first successful transition check. Mode-owned transitions take precedence. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category=Mover)
 	TArray<TObjectPtr<UBaseMovementModeTransition>> Transitions;
+
+	/**
+	 * Creates the movement mixer that the simulation uses (see FMovementMixer::FinalizeMoveMix). Leave empty to use the
+	 * default mixer.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = Mover)
+	TObjectPtr<UMovementMixerProvider> MovementMixerProvider;
 
 	/** List of types that should always be present in this actor's sync state */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Mover)
@@ -602,6 +634,39 @@ public:	// Queries
 	UFUNCTION(BlueprintPure, Category = Mover)
 	MOVER_API const FMoverSyncState& GetSyncState() const;
 
+	// Returns one entry of the AdditionalOutputData from the last frame that the backend handed to the game thread.
+	// That data holds per-step results for the game thread, produced by the simulation or by a simulation extension.
+	// Returns null if the frame has no entry of that type, or if no frame has arrived yet.
+	// Game thread only. The pointer is only valid until the next frame arrives: read from it right away, and do not
+	// keep it.
+	// To have the output pushed to you instead, subscribe to OnAdditionalSimulationOutput.
+	MOVER_API const FMoverDataStructBase* GetAdditionalSimulationOutput(const UScriptStruct* DataStructType) const;
+
+	template <typename T>
+	const T* GetAdditionalSimulationOutput() const
+	{
+		return static_cast<const T*>(GetAdditionalSimulationOutput(T::StaticStruct()));
+	}
+
+	// Thread-safe version of GetAdditionalSimulationOutput. Can be called from any thread while this component is in
+	// play.
+	// Calls Reader with the most recent frame's time step and AdditionalOutputData, while holding this component's read
+	// lock on that frame. So everything Reader copies out comes from the same frame.
+	// Reader must only copy data out and return. While it runs, it blocks the next frame's ingest and this component's
+	// EndPlay.
+	// Returns false if there is no frame yet, or if the component has ended play.
+	// This is the only reader for other threads, on purpose. Separate per-entry reads would each be atomic, but two of
+	// them could return entries from two different frames.
+	MOVER_API bool ReadAdditionalSimulationOutputFrame(TFunctionRef<void(const FMoverTimeStep& TimeStep, const FMoverDataCollection& AdditionalOutputData)> Reader) const;
+
+	// For backends. Passes a finalized frame's AdditionalOutputData to the component, which then:
+	// 1. Stores a copy for the two readers above.
+	// 2. Calls SetAdditionalSimulationOutput, which subclasses override to cache what they need.
+	// 3. Broadcasts OnAdditionalSimulationOutput.
+	// 4. Updates montage playback if the data contains FMoverSimDrivenMontageData.
+	// Game thread only.
+	MOVER_API void IngestAdditionalSimulationOutput(const FMoverTimeStep& TimeStep, const FMoverDataCollection& Data);
+
 	// Signals whether we have input data saved yet. If not, input queries will not be meaningful.
 	UE_DEPRECATED(5.6, "HasValidCachedInputCmd has been deprecated, and is not needed since we no longer wait until movement simulation begins before providing a valid input cmd.")
 	UFUNCTION(BlueprintPure, Category = Mover, meta = (DeprecatedFunction, DeprecationMessage = "HasValidCachedInputCmd has been deprecated, and is not needed since we no longer wait until movement simulation begins before providing a valid input cmd."))
@@ -720,6 +785,49 @@ public:	// Queries
 	// It's fine to use the returned tick function to add tick dependencies, but don't enable or disable it manually: the backend manages that,
 	// and may rely on its tick functions being enabled together.
 	MOVER_API FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) const;
+
+	// Simulation extensions are code that runs inside each simulation step, during the SimulateMovement phase, on
+	// whatever thread the backend uses.
+	// See IMoverSimulationExtension for the rules, including what an extension may write. In short, every write must be
+	// a deterministic function of the step's data, and must be identical on the server and on clients.
+	// - Each extension is registered under a unique name. Adding a name that is already registered fails and returns
+	//   false.
+	// - Extensions run in registration order. Use InsertAfter or InsertBefore to place an extension relative to another
+	//   one, by name. If that name is not registered, a warning is logged and the extension is added at the end.
+	// - Changes take effect at the start of the simulation's next step.
+	MOVER_API bool AddSimulationExtension(FName Name, TSharedRef<IMoverSimulationExtension> Extension, FName InsertAfter = NAME_None);
+	MOVER_API bool AddSimulationExtensionBefore(FName Name, TSharedRef<IMoverSimulationExtension> Extension, FName InsertBefore);
+	MOVER_API bool RemoveSimulationExtension(FName Name);
+	MOVER_API TSharedPtr<IMoverSimulationExtension> FindSimulationExtension(FName Name) const;
+
+	// Extension data: per-simulation structs that the extensions read during the step. Each struct is looked up by type
+	// (see IMoverSimulationExtension).
+	// SetSimulationExtensionData replaces the struct of the same type, or adds it if there is none. Changes reach the
+	// simulation at its next step. Game thread only.
+	// The simulation keeps its own copies of these structs, and the garbage collector does not see those copies. So:
+	// - Hold object references as TWeakObjectPtr, and have the extension pin them during a call. A strong reference
+	//   would not keep the object alive, and the object could be collected while it is in use.
+	// - A struct's destructor runs when its copy is replaced, while the simulation holds its registration lock.
+	//   Destructors must not block or call back into the simulation.
+	MOVER_API void SetSimulationExtensionData(const FMoverDataStructBase& Data);
+	MOVER_API bool RemoveSimulationExtensionData(const UScriptStruct* DataStructType);
+	template <typename T>
+	const T* FindSimulationExtensionData() const { return SimulationExtensionData.FindDataByType<T>(); }
+	const FMoverDataCollection& GetSimulationExtensionData() const { return SimulationExtensionData; }
+
+	/**
+	 * Replaces the mixer provider. Removes the mixer of the current provider.
+	 * If BeginPlay has already run, also creates a mixer from the new provider. Otherwise, BeginPlay creates it.
+	 * Game thread only.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mover|Simulation")
+	MOVER_API void SetMovementMixerProvider(UMovementMixerProvider* Provider);
+
+	/**
+	 * Sets the mixer the simulation uses, starting from its next step. Pass null to go back to the default mixer. Game
+	 * thread only.
+	 */
+	MOVER_API void SetMovementMixer(TSharedPtr<FMovementMixer> Mixer);
 
 	// Get the gameplay tags currently active, combining simulation-reported tags and externally-added tags.
 	// In the async backend (ChaosMover), or when mover.UseSnapshotGameplayTagsForSyncBackend is set,
@@ -897,6 +1005,41 @@ protected:
 	UPROPERTY(Transient)
 	TScriptInterface<IMoverBackendLiaisonInterface> BackendLiaisonComp;
 
+	// The AdditionalOutputData of the last ingested frame, and the time step it was ingested for. Two readers use it:
+	// - GetAdditionalSimulationOutput, on the game thread. The game thread is also the only writer.
+	// - ReadAdditionalSimulationOutputFrame, from any thread, under the lock.
+	// Cleared at EndPlay. It is a UPROPERTY so that the objects its entries reference stay alive.
+	UPROPERTY(Transient)
+	FMoverDataCollection LastAdditionalOutputFrame;
+	FMoverTimeStep LastAdditionalOutputFrameTimeStep;
+	bool bHasAdditionalOutputFrame = false;
+	mutable FRWLock AdditionalOutputFrameLock;
+
+	// The simulation's step count the last time we ingested its own output collection (see DispatchFrameOutputs).
+	// A frame finalized without a new step then does not ingest the same output twice.
+	uint64 LastIngestedStepCount = 0;
+
+	// The game thread's copy of the extension set (in dispatch order) and of the extension data.
+	// PushExtensionsToSimulation sends copies of them to the simulation.
+	TArray<FMoverSimulationExtensionEntry> SimulationExtensions;
+	UPROPERTY(Transient)
+	FMoverDataCollection SimulationExtensionData;
+
+	// Sends SimulationExtensions and SimulationExtensionData to the simulation as pending changes
+	// (UMoverSimulation::SetPendingExtensions). The simulation applies them at the start of its next step.
+	// Called after every change, and by SetSimulation when the component receives a new simulation after extensions
+	// were registered.
+	void PushExtensionsToSimulation();
+
+	// The mixer in use. SetSimulation sends it to the new simulation when the backend replaces the simulation.
+	TSharedPtr<FMovementMixer> MovementMixer;
+	// The provider that created the mixer in use. It is notified (OnMixerRemoved) when its mixer is removed.
+	UPROPERTY(Transient)
+	TObjectPtr<UMovementMixerProvider> ActiveMixerProvider;
+
+	void CreateMixerFromProvider();
+	void RemoveProviderMixer();
+
 	/** Tick function that may be called anytime after this actor's movement step, useful as a way to support based movement on objects that are not */
 	FMoverDynamicBasedMovementTickFunction BasedMovementTickFunction;
 
@@ -1025,6 +1168,10 @@ private:
 	// Called only from FinalizeFrame / FinalizeUnchangedFrame on the synchronous (NetworkPrediction / Standalone)
 	// backends. The asynchronous (ChaosMover) backend instead routes events through SetSimulationOutput -> DispatchSimulationEvents.
 	void DispatchPendingSimulationEvents();
+
+	// Called at the end of both FinalizeFrame and FinalizeUnchangedFrame. Dispatches the simulation events, ingests the
+	// additional output, and broadcasts OnPostFinalize.
+	void DispatchFrameOutputs(const FMoverDataCollection* AdditionalOutput);
 
 	// Whether to override the up direction with a fixed value instead of using gravity to deduce it
 	UPROPERTY(EditDefaultsOnly, Category="Mover|UpDirection")

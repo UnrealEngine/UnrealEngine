@@ -11,11 +11,14 @@
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "DefaultMovementSet/Modes/FlyingMode.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/MovementMixer.h"
+#include "MoveLibrary/MovementMixerProvider.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/MoverGameplayTagUtils.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "InputContainerStruct.h"
 #include "MoverLog.h"
+#include "MoverSimulationExtension.h"
 #include "InstantMovementEffect.h"
 #include "Backends/MoverNetworkPredictionLiaison.h"
 #include "Animation/AnimInstance.h"
@@ -26,6 +29,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PhysicsVolume.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "UObject/ObjectSaveContext.h"
@@ -167,6 +171,8 @@ void UMoverComponent::InitializeComponent()
 					// existed (e.g. it outlived a previous MoverComponent) must be asked to set one up for us.
 					BackendLiaisonComp->ResetSimulation();
 				}
+
+				PushExtensionsToSimulation();
 			}
 			else
 			{
@@ -190,14 +196,15 @@ void UMoverComponent::UninitializeComponent()
 	SaveRegisteredMovesForNextSimulation();
 	SaveRegisteredModifierLogicForNextSimulation();
 
+	TScriptInterface<IMoverBackendLiaisonInterface> DetachedLiaison = BackendLiaisonComp;
+	BackendLiaisonComp = nullptr;
 	if (ShouldCreateBackend())
 	{
-		if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(BackendLiaisonComp.GetObject()))
+		if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(DetachedLiaison.GetObject()))
 		{
 			LiaisonAsComp->DestroyComponent();
 		}
 	}
-	BackendLiaisonComp = nullptr;
 	Simulation = nullptr;
 
 	if (SimBlackboard)
@@ -270,6 +277,8 @@ void UMoverComponent::BeginPlay()
 	Super::BeginPlay();
 
 	ensureMsgf(Simulation != nullptr, TEXT("MoverComponent requires a Simulation to be set during initialization. The backend should have done this already."));
+
+	CreateMixerFromProvider();
 
 	static URollbackBlackboard::EntrySettings ModeChangeRecordSettings;
 	ModeChangeRecordSettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
@@ -347,6 +356,25 @@ void UMoverComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
 	SaveRegisteredMovesForNextSimulation();
 	SaveRegisteredModifierLogicForNextSimulation();
+	
+	if (!SimulationExtensions.IsEmpty() || !SimulationExtensionData.GetDataArray().IsEmpty())
+	{
+		SimulationExtensions.Empty();
+		SimulationExtensionData.Empty();
+		PushExtensionsToSimulation();
+	}
+	RemoveProviderMixer();
+	SetMovementMixer(nullptr);
+
+	// Clear the stored output frame under the write lock.
+	// A worker thread that is already inside ReadAdditionalSimulationOutputFrame finishes its read first. Readers that
+	// come after this see no frame.
+	{
+		FRWScopeLock Lock(AdditionalOutputFrameLock, SLT_Write);
+		LastAdditionalOutputFrame.Empty();
+		bHasAdditionalOutputFrame = false;
+	}
+
 	Simulation = nullptr;
 	SimBlackboard = nullptr;
 
@@ -369,7 +397,7 @@ void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContex
 }
 
 
-void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
+void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverDataCollection* AdditionalOutput)
 {
 	const FMoverDefaultSyncState* MoverState = SyncState->SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 
@@ -400,10 +428,6 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 		DispatchGameplayTagTransitionEvents(PreviousGameplayTags, InternalGameplayTags, {}, CachedLastSimTickTimeStep);
 	}
 
-	// Drain simulation events emitted during the sim tick (e.g. landing, movement-mode-changed) and dispatch them
-	// on the game thread
-	DispatchPendingSimulationEvents();
-
 	if (PrimaryVisualComponent)
 	{
 		if (!PrimaryVisualComponent->GetRelativeTransform().Equals(BaseVisualComponentTransform))
@@ -412,20 +436,38 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 		}
 	}
 
-	if (OnPostFinalize.IsBound())
-	{
-		OnPostFinalize.Broadcast(MoverSyncStateDoubleBuffer.GetReadable(), CachedLastAuxState);
-	}
+	DispatchFrameOutputs(AdditionalOutput);
 }
 
-void UMoverComponent::FinalizeUnchangedFrame()
+void UMoverComponent::FinalizeUnchangedFrame(const FMoverDataCollection* AdditionalOutput)
 {
 	CachedLastSimTickTimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
 	CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
 
-	// Drain simulation events emitted during the sim tick (e.g. landing, movement-mode-changed) and dispatch them
-	// on the game thread
+	DispatchFrameOutputs(AdditionalOutput);
+}
+
+void UMoverComponent::DispatchFrameOutputs(const FMoverDataCollection* AdditionalOutput)
+{
+	// Dispatch simulation events accumulated this tick (e.g. landing, mode changes) on the game thread.
 	DispatchPendingSimulationEvents();
+
+	// If the caller did not pass any additional output, take it from the simulation:
+	// - ChaosMover passes its output in directly.
+	// - Standalone and NetworkPrediction pass null, and the simulation holds the output.
+	// The step count check makes sure that we ingest each step's output only once.
+	// NetworkPrediction calls FinalizeUnchangedFrame on every game thread frame, even when no new step ran. Without the
+	// check, consumers would receive the same output again. For example, the montage system would stop a montage that
+	// has already finished.
+	if (!AdditionalOutput && Simulation && Simulation->GetLifetimeStepCount() != LastIngestedStepCount)
+	{
+		LastIngestedStepCount = Simulation->GetLifetimeStepCount();
+		AdditionalOutput = &Simulation->GetLastStepAdditionalOutputData();
+	}
+	if (AdditionalOutput)
+	{
+		IngestAdditionalSimulationOutput(CachedLastSimTickTimeStep, *AdditionalOutput);
+	}
 
 	if (OnPostFinalize.IsBound())
 	{
@@ -1026,6 +1068,12 @@ void UMoverComponent::SetSimulation(UMoverSimulation& InSimulation)
 	UMoverSimulation* PreviousSimulation = Simulation;
 	Simulation = &InSimulation;
 	check(Simulation->RollbackBlackboard != nullptr);
+
+	// Reset the ingested step count, because a new simulation counts its steps from zero.
+	if (PreviousSimulation != Simulation)
+	{
+		LastIngestedStepCount = 0;
+	}
 	
 	SimBlackboard = InSimulation.GetBlackboard_Mutable();
 
@@ -1063,6 +1111,13 @@ void UMoverComponent::SetSimulation(UMoverSimulation& InSimulation)
 
 	Simulation->RegisterMissingModifierLogicObjects(ModifierLogicAwaitingSimulation);
 	ModifierLogicAwaitingSimulation.Reset();
+
+	PushExtensionsToSimulation();
+
+	if (MovementMixer)
+	{
+		Simulation->SetPendingMovementMixer(MovementMixer);
+	}
 }
 
 void UMoverComponent::SaveRegisteredModifierLogicForNextSimulation()
@@ -2827,6 +2882,55 @@ const FMoverSyncState& UMoverComponent::GetSyncState() const
 	return MoverSyncStateDoubleBuffer.GetReadable();
 }
 
+void UMoverComponent::IngestAdditionalSimulationOutput(const FMoverTimeStep& TimeStep, const FMoverDataCollection& Data)
+{
+	{
+		// Store a deep copy of the data under the write lock. The copy is independent of the backend's collection,
+		// which the backend overwrites on the next frame.
+		// Release the lock before the delegates below fire, because a handler may read the frame back from this
+		// component, from any thread.
+		FRWScopeLock Lock(AdditionalOutputFrameLock, SLT_Write);
+		LastAdditionalOutputFrame = Data;
+		LastAdditionalOutputFrameTimeStep = TimeStep;
+		bHasAdditionalOutputFrame = true;
+	}
+
+	SetAdditionalSimulationOutput(Data);
+	OnAdditionalSimulationOutput.Broadcast(TimeStep, Data);
+
+	// Update montage playback right after the output is set:
+	// - In sim-master mode, this drives the authoritative animation position.
+	// - In predictive mode, this corrects drift for montages that the game thread started early.
+	if (const FMoverSimDrivenMontageData* MontageData = Data.FindDataByType<FMoverSimDrivenMontageData>())
+	{
+		FlushMontageStates(*MontageData);
+	}
+}
+
+bool UMoverComponent::ReadAdditionalSimulationOutputFrame(TFunctionRef<void(const FMoverTimeStep& TimeStep, const FMoverDataCollection& AdditionalOutputData)> Reader) const
+{
+	// Hold the read lock while Reader runs, so that an ingest or EndPlay cannot replace the frame in the middle of the
+	// read.
+	FRWScopeLock Lock(AdditionalOutputFrameLock, SLT_ReadOnly);
+	if (!bHasAdditionalOutputFrame)
+	{
+		return false;
+	}
+	Reader(LastAdditionalOutputFrameTimeStep, LastAdditionalOutputFrame);
+	return true;
+}
+
+const FMoverDataStructBase* UMoverComponent::GetAdditionalSimulationOutput(const UScriptStruct* DataStructType) const
+{
+	// No lock needed here: only the game thread writes the frame, and this function only runs on the game thread.
+	// From other threads, use ReadAdditionalSimulationOutputFrame, which takes the read lock.
+	if (!ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread; use ReadAdditionalSimulationOutputFrame from other threads"), __FUNCTION__))
+	{
+		return nullptr;
+	}
+	return bHasAdditionalOutputFrame ? LastAdditionalOutputFrame.FindDataByType(DataStructType) : nullptr;
+}
+
 bool UMoverComponent::TryGetFloorCheckHitResult(FHitResult& OutHitResult) const
 {
 	FFloorCheckResult FloorCheck;
@@ -3048,14 +3152,7 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 
 	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
 	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
-	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
-
-	// Flush montage states immediately after additional output is set, this drives the position of animation progress (in sim master mode)
-	// or adjusts their position to prevent drift (when GT is allowed to predictively start playing montages, non sim master mode)
-	if (const FMoverSimDrivenMontageData* MontageData = OutputData.AdditionalOutputData.FindDataByType<FMoverSimDrivenMontageData>())
-	{
-		FlushMontageStates(*MontageData);
-	}
+	IngestAdditionalSimulationOutput(TimeStep, OutputData.AdditionalOutputData);
 }
 
 void UMoverComponent::DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData)
@@ -3309,8 +3406,159 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 }
 
 FMoverTickFunctionRef UMoverComponent::FindTickFunction(EMoverTickPhase MoverTickPhase) const
-{ 
-	return BackendLiaisonComp ? BackendLiaisonComp->FindTickFunction(MoverTickPhase) : FMoverTickFunctionRef(); 
+{
+	return BackendLiaisonComp ? BackendLiaisonComp->FindTickFunction(MoverTickPhase) : FMoverTickFunctionRef();
+}
+
+namespace
+{
+	int32 FindSimulationExtensionIndex(const TArray<FMoverSimulationExtensionEntry>& Extensions, FName Name)
+	{
+		return Extensions.IndexOfByPredicate([Name](const FMoverSimulationExtensionEntry& Entry) { return Entry.Name == Name; });
+	}
+
+}
+
+bool UMoverComponent::AddSimulationExtension(FName Name, TSharedRef<IMoverSimulationExtension> Extension, FName InsertAfter)
+{
+	if (Name.IsNone() || FindSimulationExtensionIndex(SimulationExtensions, Name) != INDEX_NONE)
+	{
+		UE_LOGF(LogMover, Warning, "%ls: simulation extension '%ls' is %ls; not added.", *GetNameSafe(GetOwner()), *Name.ToString(), Name.IsNone() ? TEXT("unnamed") : TEXT("already registered"));
+		return false;
+	}
+
+	int32 InsertIndex = SimulationExtensions.Num();
+	if (!InsertAfter.IsNone())
+	{
+		const int32 AnchorIndex = FindSimulationExtensionIndex(SimulationExtensions, InsertAfter);
+		if (AnchorIndex != INDEX_NONE)
+		{
+			InsertIndex = AnchorIndex + 1;
+		}
+		else
+		{
+			UE_LOGF(LogMover, Warning, "%ls: no simulation extension named '%ls' to insert '%ls' after; appending.", *GetNameSafe(GetOwner()), *InsertAfter.ToString(), *Name.ToString());
+		}
+	}
+	SimulationExtensions.Insert({ Name, MoveTemp(Extension) }, InsertIndex);
+	PushExtensionsToSimulation();
+	return true;
+}
+
+bool UMoverComponent::AddSimulationExtensionBefore(FName Name, TSharedRef<IMoverSimulationExtension> Extension, FName InsertBefore)
+{
+	if (Name.IsNone() || FindSimulationExtensionIndex(SimulationExtensions, Name) != INDEX_NONE)
+	{
+		UE_LOGF(LogMover, Warning, "%ls: simulation extension '%ls' is %ls; not added.", *GetNameSafe(GetOwner()), *Name.ToString(), Name.IsNone() ? TEXT("unnamed") : TEXT("already registered"));
+		return false;
+	}
+
+	int32 InsertIndex = SimulationExtensions.Num();
+	const int32 AnchorIndex = FindSimulationExtensionIndex(SimulationExtensions, InsertBefore);
+	if (AnchorIndex != INDEX_NONE)
+	{
+		InsertIndex = AnchorIndex;
+	}
+	else
+	{
+		UE_LOGF(LogMover, Warning, "%ls: no simulation extension named '%ls' to insert '%ls' before; appending.", *GetNameSafe(GetOwner()), *InsertBefore.ToString(), *Name.ToString());
+	}
+	SimulationExtensions.Insert({ Name, MoveTemp(Extension) }, InsertIndex);
+	PushExtensionsToSimulation();
+	return true;
+}
+
+bool UMoverComponent::RemoveSimulationExtension(FName Name)
+{
+	const int32 Index = FindSimulationExtensionIndex(SimulationExtensions, Name);
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+	SimulationExtensions.RemoveAt(Index);
+	PushExtensionsToSimulation();
+	return true;
+}
+
+TSharedPtr<IMoverSimulationExtension> UMoverComponent::FindSimulationExtension(FName Name) const
+{
+	const int32 Index = FindSimulationExtensionIndex(SimulationExtensions, Name);
+	return Index != INDEX_NONE ? TSharedPtr<IMoverSimulationExtension>(SimulationExtensions[Index].Extension) : nullptr;
+}
+
+void UMoverComponent::SetSimulationExtensionData(const FMoverDataStructBase& Data)
+{
+	SimulationExtensionData.AddDataByCopy(&Data);
+	PushExtensionsToSimulation();
+}
+
+bool UMoverComponent::RemoveSimulationExtensionData(const UScriptStruct* DataStructType)
+{
+	if (!SimulationExtensionData.RemoveDataByType(DataStructType))
+	{
+		return false;
+	}
+	PushExtensionsToSimulation();
+	return true;
+}
+
+void UMoverComponent::PushExtensionsToSimulation()
+{
+	if (Simulation)
+	{
+		TArray<TSharedRef<IMoverSimulationExtension>> Extensions;
+		Extensions.Reserve(SimulationExtensions.Num());
+		for (const FMoverSimulationExtensionEntry& Entry : SimulationExtensions)
+		{
+			Extensions.Add(Entry.Extension);
+		}
+		Simulation->SetPendingExtensions(MoveTemp(Extensions), SimulationExtensionData);
+	}
+}
+
+void UMoverComponent::SetMovementMixer(TSharedPtr<FMovementMixer> Mixer)
+{
+	MovementMixer = MoveTemp(Mixer);
+	if (Simulation)
+	{
+		Simulation->SetPendingMovementMixer(MovementMixer);
+	}
+}
+
+void UMoverComponent::SetMovementMixerProvider(UMovementMixerProvider* Provider)
+{
+	// Compare against the configured provider. The active provider is only set once BeginPlay has created its mixer.
+	if (Provider == MovementMixerProvider)
+	{
+		return;
+	}
+	RemoveProviderMixer();
+	MovementMixerProvider = Provider;
+	if (HasBegunPlay())
+	{
+		CreateMixerFromProvider();
+	}
+}
+
+void UMoverComponent::CreateMixerFromProvider()
+{
+	if (MovementMixerProvider == nullptr)
+	{
+		return;
+	}
+	ActiveMixerProvider = MovementMixerProvider;
+	SetMovementMixer(ActiveMixerProvider->CreateMixer(*this));
+}
+
+void UMoverComponent::RemoveProviderMixer()
+{
+	if (ActiveMixerProvider == nullptr)
+	{
+		return;
+	}
+	ActiveMixerProvider->OnMixerRemoved(*this);
+	ActiveMixerProvider = nullptr;
+	SetMovementMixer(nullptr);
 }
 
 FGameplayTagContainer UMoverComponent::GetGameplayTags() const

@@ -9,7 +9,6 @@
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "InstantMovementEffect.h"
 #include "MoverSimulationTypes.h"
-#include "MoveLibrary/MovementMixer.h"
 #include "MovementModeStateMachine.generated.h"
 
 #define UE_API MOVER_API
@@ -95,9 +94,6 @@ protected:
 	UE_API void SetModeImmediatelyInternal(FName DesiredModeName, bool bShouldReenter=false, bool bIsFromRollback=false);
 
 	UE_API virtual void PostInitProperties() override;
-
-	/** The movement mixer, owned by this state machine. */
-	FMovementMixer MovementMixer;
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UBaseMovementMode>> Modes;

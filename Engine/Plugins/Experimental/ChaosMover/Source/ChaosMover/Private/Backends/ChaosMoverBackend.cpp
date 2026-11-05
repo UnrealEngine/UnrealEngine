@@ -454,6 +454,9 @@ void UChaosMoverBackend::InitSimulation()
 	FMoverAuxStateContext UnusedAuxState;
 	MoverComp.GetDefaultInputAndState(OUT UnusedInputCmd, OUT OutputData.SyncState, OUT UnusedAuxState);
 	MoverComp.OnSimulationStateInitialized(OutputData.SyncState, UnusedAuxState);
+	// Mark the initial output as valid. The game thread interpolates between two outputs, and the result is only valid
+	// if both of them are.
+	OutputData.bIsValid = true;
 
 	FMoverTimeStep TimeStep;
 	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())

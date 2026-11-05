@@ -103,6 +103,14 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UKinematicActorSimulation> Simulation;
+
+	// Network Prediction does not tell us whether a tick is a replay, so we work it out ourselves. We remember the
+	// newest frame we have ticked; any tick at or before that time is a resimulation.
+	FMoverTimeStep NewestTickedTimeStep;
+
+	// Set when Network Prediction rolls us back. The next SimulationTick is the first frame of the resimulation: it
+	// reports bIsFirstResimFrame and clears this flag.
+	bool bFirstResimFramePending = false;
 };
 
 #undef UE_API

@@ -7,7 +7,6 @@
 #include "InstantMovementEffect.h"
 #include "MovementMode.h"
 #include "Templates/SubclassOf.h"
-#include "MoveLibrary/MovementMixer.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "MovementModifierLogic.h"
 
@@ -152,9 +151,6 @@ namespace UE::ChaosMover
 		FMoverTickEndData* WorkingSimTickEndData = nullptr;	// Only valid during OnSimulationTick and null otherwise
 
 		TWeakObjectPtr<UChaosMoverSimulation> Simulation;
-
-		/** Movement mixer owned by this state machine. */
-		FMovementMixer MovementMixer;
 
 		/** Last set of simulation tags that were diffed and emitted. Used to detect tag changes between substeps and on rollback. */
 		FGameplayTagContainer LastKnownGameplayTags;

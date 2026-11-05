@@ -63,7 +63,9 @@ public:
 	// End UMoverSimulation overrides
 
 protected:
-	UE_API virtual void DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, OUT FMoverTickEndData& EndData) override;
+	UE_API virtual void PrepareStartData(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData) override;
+	UE_API virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, OUT FMoverTickEndData& EndData) override;
+	UE_API virtual void OnStepFinished(const FMoverTimeStep& TimeStep, const FMoverTickEndData& EndData) override;
 
 	// Setup functions
 	UE_API void RegisterMovementModes(const TMap<FName, TWeakObjectPtr<UBaseMovementMode>>& ModeMap, FName StartingModeName);
@@ -81,6 +83,10 @@ protected:
 	//UE_API virtual void OnDeinit();
 	UE_API virtual void OnPreSimulationAdvance(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
 	UE_API void AdvanceSimulation(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
+
+	// Builds the sim context passed to the movement modes and the extensions. It holds this simulation, its rollback
+	// blackboard, and the mover component as the owner.
+	UE_API virtual FMoverSimContext MakeSimContext() const override;
 	UE_API virtual void OnPostSimulationAdvance(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
 	//UE_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
 	//UE_API virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
@@ -119,10 +125,6 @@ protected:
 
 	FMoverSyncState LastSyncState;
 	FMoverAuxStateContext LastAuxState;
-
-	FMoverTimeStep LastSimTickTimeStep;		// Saved timestep info from our last simulation tick, used during rollback handling. This will rewind during corrections.
-	FMoverTimeStep NewestSimTickTimeStep;	// Saved timestep info from the newest (farthest-advanced) simulation tick. This will not rewind during corrections.
-	bool bJustStartedResim = false;
 
 private: 
 	FString GetContextNameSafe() const;	// internally used for logging actor owner name

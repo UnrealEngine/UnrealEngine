@@ -514,6 +514,8 @@ namespace UE::ChaosMover
 
 		InternalSimTime = TimeStep;
 
+		FMovementMixer& MovementMixer = Simulation->GetMovementMixer();
+
 		// Receive all sim commands (instant movement effects, queued layered moves, etc). Some may be scheduled to happen in the future.
 
 		// Copy queued instant movement effects from the input to the state machine
@@ -794,6 +796,9 @@ namespace UE::ChaosMover
 
 						bHasModeMoveContribution = true;
 					}
+					// Keep a copy of the mode's own move before the layered moves are mixed into it. The final mix
+					// below receives it.
+					const FProposedMove ModeMove = CombinedMove;
 
 					if (bHasModeMoveContribution && bHasLayeredMoveContributions)
 					{
@@ -814,6 +819,16 @@ namespace UE::ChaosMover
 						CombinedMove.LinearVelocity = CombinedMove.LinearVelocity.GetClampedToMaxSize(CurrentLayeredMoves.ResidualClamping);
 					}
 					CurrentLayeredMoves.ResetResidualVelocity();
+
+					{
+						const FMoverFinalMixContext FinalMixContext{
+							WorkingSubstepStartData,
+							SubTimeStep,
+							SimContext,
+							bHasModeMoveContribution ? &ModeMove : nullptr,
+							bHasLayeredMoveContributions ? &CombinedLayeredMove : nullptr };
+						MovementMixer.FinalizeMoveMix(FinalMixContext, CombinedMove);
+					}
 
 					// Execute the combined proposed move
 					{

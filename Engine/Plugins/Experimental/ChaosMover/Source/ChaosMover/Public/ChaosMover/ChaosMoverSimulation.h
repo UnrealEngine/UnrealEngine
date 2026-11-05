@@ -160,7 +160,7 @@ public:
 	CHAOSMOVER_API void Deinit();
 
 	CHAOSMOVER_API void ProcessInputs(int32 PhysicsStep, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
-	CHAOSMOVER_API void SimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API void SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
 	CHAOSMOVER_API void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier);
 
 
@@ -186,11 +186,21 @@ public:
 	//~ End of Debugging Util functions
 
 protected:
-	// Chaos uses SimulationTick(FMoverSimContext, Chaos input/output), not the kinematic DoSimulationTick path.
-	virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData) override
-	{
-		checkNoEntry();
-	}
+	// Runs before each step and updates the start state from the character's physics body.
+	// Between two steps, the physics solver may have moved the body: collisions with other bodies, constraints, or a
+	// correction from the server. So the body is not necessarily where the last step left it.
+	// This function:
+	// - Copies the body's current position, rotation and velocities into the start state.
+	// - Clears the movement base. The step finds it again.
+	// - Sets the step's up direction from the game thread input.
+	CHAOSMOVER_API virtual void PrepareStartData(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData) override;
+
+	CHAOSMOVER_API virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData) override;
+
+	// Run the state machine on every step, whatever the operational mode:
+	// - An inactive simulation still keeps its movement modes up to date while something else drives the body.
+	// - The state machine records mode changes in the rollback blackboard, so every step needs a blackboard frame.
+	virtual bool RunsStepWhileInactive() const override { return true; }
 
 	CHAOSMOVER_API virtual void OnInit();
 	CHAOSMOVER_API virtual void OnDeinit();
@@ -199,7 +209,7 @@ protected:
 	CHAOSMOVER_API virtual bool CanRunModifierLogic(const UMovementModifierLogic& Logic) const override;
 
 	CHAOSMOVER_API virtual void OnPreSimulationTick(FChaosMoverPreSimContext& Context);
-	CHAOSMOVER_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
 	CHAOSMOVER_API virtual void OnPostSimulationTick(FChaosMoverPostSimContext& Context);
 	CHAOSMOVER_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier);
 	CHAOSMOVER_API virtual void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState);
@@ -213,10 +223,16 @@ protected:
 	// Trajectory Prediction
 	CHAOSMOVER_API void BackupState(FChaosMoverPredictionStateBackup& Out) const;
 	CHAOSMOVER_API void RestoreState(const FChaosMoverPredictionStateBackup& In);
-	CHAOSMOVER_API void PredictTrajectory(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const FChaosMoverTrajectoryPredictionInputs* PredInputs, const FMoverSyncState& StartSyncState, UE::ChaosMover::FSimulationOutputData& OutputData) const;
+	CHAOSMOVER_API void DoPredictTrajectory(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd, const FMoverSyncState& StartSyncState, const FMoverAuxStateContext& AuxState, const FChaosMoverTrajectoryPredictionInputs& PredInputs, FMoverDataCollection& OutAdditionalOutputData) const;
+
+public:
+	// Predicts the trajectory by calling the current mode's GenerateMove repeatedly, one physics step at a time, up to
+	// the requested horizon.
+	// Writes the result as FChaosMoverPredictedTrajectoryData into OutAdditionalOutputData. The simulation state is
+	// saved before the prediction and restored after it.
+	CHAOSMOVER_API void PredictTrajectory(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd, const FMoverSyncState& StartSyncState, const FMoverAuxStateContext& AuxState, const FChaosMoverTrajectoryPredictionInputs& PredInputs, FMoverDataCollection& OutAdditionalOutputData);
 
 	// Teleportation (internal functions)
-public:
 	// Attempt to teleport. This will first check CanTeleport and broadcast simulation events to indicate success or failure.
 	CHAOSMOVER_API virtual void AttemptTeleport(const FMoverTimeStep& TimeStep, const FTransform& TargetTransform, bool bUseActorRotation, FMoverSyncState& OutputState) override;
 protected:
@@ -229,7 +245,7 @@ public:
 	// Trace mover data to Chaos Visual Debugger
 	CHAOSMOVER_API void TraceMoverData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData);
 
-	const FMoverSyncState& GetCurrentSyncState() const { return CurrentSyncState; }
+	const FMoverSyncState& GetCurrentSyncState() const { return CurrentState.SyncState; }
 
 	// Local simulation state: per-frame, never replicated. The step writes this frame's collection and reads the previous frame's.
 	FMoverDataCollection& GetLocalSimState_Mutable() { return LocalSimStateHistory.Current(); }
@@ -267,8 +283,7 @@ protected:
 	CHAOSMOVER_API bool IsActuationConstraintEnabled() const;
 	CHAOSMOVER_API void TeleportActuationTarget(const FTransform& TargetTransform, bool AlsoTeleportControlledParticle = false);
 	
-	// State structs
-	FMoverSyncState CurrentSyncState;
+	FMoverTickStartData CurrentState;
 
 	// See GetLocalSimState
 	FMoverDataCollectionHistory LocalSimStateHistory;
@@ -303,7 +318,7 @@ protected:
 	UWorld* World = nullptr;
 
 private:
-	void FinalizeStepOutput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	void FinalizeStepOutput(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, FMoverDataCollection& AdditionalOutputData);
 	void UpdateMontageOutput(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, FMoverDataCollection& AdditionalOutputData);
 	void UpdateEvents(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 
@@ -321,7 +336,12 @@ private:
 	bool bIsUsingAsyncPhysics = true;
 
 	int32 InternalServerFrame = 0;
-
+	// The server frame that last copied InputData into CurrentState.
+	// Later substeps of the same frame keep the input in CurrentState instead of copying the game thread input again.
+	int32 LastInputConsumedServerFrame = INDEX_NONE;
+	// Set by ProcessInputs when it writes a network override into CurrentState.InputCmd.
+	// Tells SimulationTick not to overwrite that override with the game thread input from InputData.
+	bool bNetInputCmdInCurrentState = false;
 	bool bInitialized = false;
 
 	// Cached from UChaosMoverSubsystem during OnInit (GT). Read on the worker thread

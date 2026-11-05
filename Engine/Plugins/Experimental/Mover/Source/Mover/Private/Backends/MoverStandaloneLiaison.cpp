@@ -5,6 +5,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
 #include "MoverComponent.h"
+#include "MoverSimulationExtension.h"
 #include "KinematicActorSimulation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverStandaloneLiaison)
@@ -518,7 +519,8 @@ void UMoverStandaloneLiaisonComponent::FinishSimulationTick()
 		MoverComp->OnPostSimulate(WorkingTimeStep, WorkingStartData, WorkingEndData);
 	}
 
-	if (!CachedLastSyncState.HasSameContents(WorkingEndData.SyncState) ||
+	if (Simulation->HasSimulationExtensions() ||
+		!CachedLastSyncState.HasSameContents(WorkingEndData.SyncState) ||
 		!WorkingEndData.MovementEndState.bEndedWithNoChanges)
 	{
 		FRWScopeLock Lock(StateDataLock, SLT_Write);
@@ -527,7 +529,6 @@ void UMoverStandaloneLiaisonComponent::FinishSimulationTick()
 		bIsCachedStateDirty = true;
 	}
 }
-
 
 void UMoverStandaloneLiaisonComponent::TickApplySimulationState(float DeltaSeconds)
 {
@@ -542,20 +543,12 @@ void UMoverStandaloneLiaisonComponent::TickApplySimulationState(float DeltaSecon
 	{
 		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_FinalizeFrame, FColor::Green);
 
-		bool bNeedsFinalizeUnchanged = true;
-
+		if (bIsCachedStateDirty)
 		{
-			FRWScopeLock Lock(StateDataLock, SLT_ReadOnly);
-			if (bIsCachedStateDirty)
-			{
-				MoverComp->FinalizeFrame(&CachedLastSyncState, &CachedLastAuxState);
-
-				bIsCachedStateDirty = false;
-				bNeedsFinalizeUnchanged = false;
-			}
+			bIsCachedStateDirty = false;
+			MoverComp->FinalizeFrame(&CachedLastSyncState, &CachedLastAuxState);
 		}
-
-		if (bNeedsFinalizeUnchanged)
+		else
 		{
 			MoverComp->FinalizeUnchangedFrame();
 		}

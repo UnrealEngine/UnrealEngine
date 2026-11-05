@@ -221,6 +221,10 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 	WorkingSimTickEndData = &OutputState;
 	ON_SCOPE_EXIT { WorkingSimTickEndData = nullptr; };
 
+	// Use the simulation's mixer. Without a simulation, use a default mixer that only lives for this call.
+	TOptional<FMovementMixer> FallbackMovementMixer;
+	FMovementMixer& MovementMixer = SimContext.Simulation ? SimContext.Simulation->GetMovementMixer() : FallbackMovementMixer.Emplace();
+
 	WorkingSubstepStartData = StartState;
 	bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
 
@@ -488,6 +492,9 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 
 				bHasModeMoveContribution = true;
 			}
+			// Keep a copy of the mode's own move before the layered moves are mixed into it. The final mix below
+			// receives it.
+			const FProposedMove ModeMove = CombinedMove;
 
 			if (bHasModeMoveContribution && bHasLayeredMoveContributions)
 			{
@@ -509,6 +516,16 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 				CombinedMove.LinearVelocity = CombinedMove.LinearVelocity.GetClampedToMaxSize(CurrentLayeredMoves.ResidualClamping);
 			}
 			CurrentLayeredMoves.ResetResidualVelocity();
+
+			{
+				const FMoverFinalMixContext FinalMixContext{
+					WorkingSubstepStartData,
+					SubTimeStep,
+					SimContext,
+					bHasModeMoveContribution ? &ModeMove : nullptr,
+					bHasLayeredMoveContributions ? &CombinedLayeredMove : nullptr };
+				MovementMixer.FinalizeMoveMix(FinalMixContext, CombinedMove);
+			}
 
 			// Execute the combined proposed move
 			{

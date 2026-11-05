@@ -33,9 +33,9 @@ namespace UE::ChaosMover
 			{
 				TWeakObjectPtr<UChaosMoverBackend>& Backend = Backends[Idx];
 				AsyncInput->Backends.Add(Backend);
-				if (Backend.Get())
+				if (UChaosMoverBackend* BackendPtr = Backend.Get())
 				{
-					Backend->ProduceInputData(PhysicsStep, NumSteps, TimeStep, AsyncInput->InputData[Idx]);
+					BackendPtr->ProduceInputData(PhysicsStep, NumSteps, TimeStep, AsyncInput->InputData[Idx]);
 				}
 			}
 		}
@@ -106,17 +106,12 @@ namespace UE::ChaosMover
 			AsyncOutput.TimeStep[BackendIndex] = TimeStep;
 			if (TStrongObjectPtr<UChaosMoverBackend> Backend = AsyncInput->Backends[BackendIndex].Pin())
 			{
-				FMoverSimContext SimContext;
-				SimContext.Simulation = Backend->GetSimulation();
-				SimContext.Blackboard = SimContext.Simulation->GetRollbackBlackboardSimWrapper();
-				SimContext.SimulationOwner = nullptr;	// Not required for ChaosMover modes
-
 				if (TimeStep.bIsFirstResimFrame)
 				{
 					AsyncOutput.RollbackNewSyncState[BackendIndex] = Backend->GetSimulation()->GetCurrentSyncState();
 				}
 
-				Backend->GetSimulation()->SimulationTick(SimContext, TimeStep, AsyncInput->InputData[BackendIndex], AsyncOutput.OutputData[BackendIndex]);
+				Backend->GetSimulation()->SimulationTick(TimeStep, AsyncInput->InputData[BackendIndex], AsyncOutput.OutputData[BackendIndex]);
 			}
 		};
 

@@ -3,14 +3,39 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MoverTypes.h"
 
 struct FLayeredMoveBase;
 struct FLayeredMoveInstance;
+struct FMoverSimContext;
+struct FMoverTickStartData;
 struct FProposedMove;
 
 /**
- * Class in charge of mixing various moves when evaluating/combining moves.
- * The mixer is owned by the state machine that uses it (UMovementModeStateMachine or UE::ChaosMover::FMoverStateMachine).
+ * The data passed to FMovementMixer::FinalizeMoveMix for one substep:
+ * - StartState: the substep's start state.
+ * - TimeStep: the substep's time step, which is the time that the moves cover.
+ * - SimContext: the simulation.
+ * - ModeMove and StackMove: the two moves that were mixed together. Each one is null when that side contributed
+ *   nothing.
+ */
+struct FMoverFinalMixContext
+{
+	const FMoverTickStartData& StartState;
+	FMoverTimeStep TimeStep;
+	const FMoverSimContext& SimContext;
+	// The current mode's move
+	const FProposedMove* ModeMove = nullptr;
+	// The result of mixing all the layered moves together, without the current mode's move.
+	const FProposedMove* StackMove = nullptr;
+};
+
+/**
+ * Mixes the moves of each substep, in three stages:
+ * 1. Mixes all the layered moves into one stack move.
+ * 2. Mixes the stack move into the current mode's move.
+ * 3. Runs a final pass on the result (FinalizeMoveMix).
+ * The simulation owns the mixer (UMoverSimulation::GetMovementMixer). Its state machine uses it on every substep.
  */
 class FMovementMixer
 {
@@ -29,6 +54,15 @@ public:
 
 	/** Resets all state used for mixing. Should be called before or after finished mixing moves. */
 	MOVER_API virtual void ResetMixerState();
+
+	/**
+	 * Final pass over the substep's move, just before the move is executed. Runs once per substep.
+	 * InOutMove is the result of mixing the mode's move with the layered move stack, after applying the layered moves'
+	 * residual velocity and clamping.
+	 * Override this and write to InOutMove to replace the result with your own final mix. The default implementation
+	 * leaves the move unchanged.
+	 */
+	virtual void FinalizeMoveMix(const FMoverFinalMixContext& Context, FProposedMove& InOutMove) {}
 
 protected:
 	// Stores the current highest priority we've hit during this round of mixing. Will get reset. Note: Currently only used for mixing layered moves

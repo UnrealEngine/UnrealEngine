@@ -39,12 +39,12 @@ namespace UE::ChaosMover
 		void Reset()
 		{
 			InputCmd.Reset();
-			AuxInputState.AuxStateCollection.Empty();
 			bInputProduced = false;
 		}
 
-		mutable FMoverInputCmdContext InputCmd; // Can be overridden by network physics
-		FMoverAuxStateContext AuxInputState; // Optional aux input state. Not networked
+		// The input produced on the game thread for this frame. The simulation copies it into its own state on the
+		// first substep of the frame, and never modifies it.
+		FMoverInputCmdContext InputCmd;
 		// Set by the backend once it has produced this step's input on the game thread. False when the backend
 		// had no simulation to produce for (pending creation or destruction) or no longer exists. Not networked
 		bool bInputProduced = false;

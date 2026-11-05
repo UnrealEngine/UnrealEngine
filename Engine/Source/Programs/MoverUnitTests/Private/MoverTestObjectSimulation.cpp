@@ -55,7 +55,16 @@ void UMoverTestObjectSimulation::InitializeSimulationState(FMoverSyncState& OutS
 	OutSync.MovementMode = LastMovementMode;
 }
 
-void UMoverTestObjectSimulation::DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
+FMoverSimContext UMoverTestObjectSimulation::MakeSimContext() const
+{
+	// There is no UMoverComponent for a standalone test object, so SimulationOwner is the test object (or null); the
+	// state machine tolerates a non-UMoverComponent owner
+	FMoverSimContext SimContext = Super::MakeSimContext();
+	SimContext.SimulationOwner = InitParams.SimulationOwner.Get();
+	return SimContext;
+}
+
+void UMoverTestObjectSimulation::DoSimulationTick(const FMoverTimeStep& InTimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
 	if (!ModeFSM)
 	{
@@ -73,27 +82,15 @@ void UMoverTestObjectSimulation::DoSimulationTick(const FMoverTimeStep& InTimeSt
 		EndData.SyncState.SyncStateCollection.AddDataByCopy(PriorDefaultSyncState);
 	}
 
-	// Build the sim context. There is no UMoverComponent for a standalone test object,
-	// so SimulationOwner is the test object (or null); the state machine tolerates a
-	// non-UMoverComponent owner.
-	FMoverSimContext SimContext;
-	SimContext.Simulation = this;
-	SimContext.Blackboard = GetRollbackBlackboardSimWrapper();
-	SimContext.SimulationOwner = InitParams.SimulationOwner.Get();
-
-	RollbackBlackboard->BeginSimulationFrame(InTimeStep);
-
 	// Tick the state machine. No scene components in the standalone test path.
 	ModeFSM->OnSimulationTick(
 		GetBlackboard_Mutable(),
-		SimContext,
+		MakeSimContext(),
 		StartData,
 		InTimeStep,
 		OUT EndData);
 
 	EndData.SyncState.MovementMode = ModeFSM->GetCurrentModeName();
-
-	RollbackBlackboard->EndSimulationFrame();
 
 	// Save the current mode for the next frame's seed
 	LastMovementMode = ModeFSM->GetCurrentModeName();

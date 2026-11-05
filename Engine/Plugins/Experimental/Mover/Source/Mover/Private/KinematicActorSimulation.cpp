@@ -5,6 +5,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "MovementModeStateMachine.h"
 #include "MoverComponent.h"
+#include "MoverSimulationExtension.h"
 
 
 UKinematicActorSimulation::UKinematicActorSimulation()
@@ -57,6 +58,9 @@ void UKinematicActorSimulation::Uninit()
 	// Pairs every OnRegistered this simulation fired with an OnUnregistered, like the state machine does for movement modes.
 	UnregisterAllModifierLogic();
 
+	// Clear the extensions. See UMoverSimulation::ClearExtensions for why this only takes effect at the next step.
+	ClearExtensions();
+
 	MoverComp = nullptr;
 	ModeFSM = nullptr;
 }
@@ -99,36 +103,30 @@ void UKinematicActorSimulation::InitializeSimulationState(FMoverSyncState& OutSy
 	LastAuxState = OutAux;
 }
 
-void UKinematicActorSimulation::DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, OUT FMoverTickEndData& EndData)
+void UKinematicActorSimulation::PrepareStartData(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData)
 {
-	// Pre-simulate
-	
-	// TODO: Determination of bIsResimulating and bIsFirstResimFrame should be the responsibility of the liaison / backend
-	const bool bIsResimulating = InTimeStep.BaseSimTimeMs <= NewestSimTickTimeStep.BaseSimTimeMs;
+	// BeginStep only calls this for a step that runs, so there is no need to check the operational mode here.
+	CheckForExternalChanges(StartData);
+}
 
-	FMoverTimeStep MoverTimeStep(InTimeStep);
-	MoverTimeStep.bIsResimulating = bIsResimulating;
-	MoverTimeStep.bIsFirstResimFrame = bJustStartedResim;
-	bJustStartedResim = false;
-
-	PrepareStateDataForNewFrame(MoverTimeStep, StartData, OUT EndData);
-
-	if (IsActive())
+void UKinematicActorSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, OUT FMoverTickEndData& EndData)
+{
+	if (IsStepFrameOpen())
 	{
-		CheckForExternalChanges(StartData);
+		PrepareStateDataForNewFrame(TimeStep, StartData, OUT EndData);
 
-		OnPreSimulationAdvance(MoverTimeStep, StartData, OUT EndData);
+		OnPreSimulationAdvance(TimeStep, StartData, OUT EndData);
 
-	
 		// Perform simulation step
-		AdvanceSimulation(MoverTimeStep, StartData, OUT EndData);
-
+		AdvanceSimulation(TimeStep, StartData, OUT EndData);
 
 		// Post-simulate
-		OnPostSimulationAdvance(MoverTimeStep, StartData, OUT EndData);
+		OnPostSimulationAdvance(TimeStep, StartData, OUT EndData);
 	}
 	else
 	{
+		PrepareStateDataForNewFrame(TimeStep, StartData, OUT EndData);
+
 		// Simulation is disabled. Take the actor's component as the truth of movement.
 		
 		if (USceneComponent* UpdatedComp = InitParams.UpdatedComp.Get())
@@ -157,17 +155,12 @@ void UKinematicActorSimulation::DoSimulationTick(const FMoverTimeStep& InTimeSte
 			UpdatedComp->ComponentVelocity = OutputSyncState.GetVelocity_WorldSpace();
 		}
 	}
+}
 
-
-
-	if (MoverTimeStep.ServerFrame > NewestSimTickTimeStep.ServerFrame || MoverTimeStep.BaseSimTimeMs > NewestSimTickTimeStep.BaseSimTimeMs)
-	{
-		NewestSimTickTimeStep = MoverTimeStep;
-	}
-
+void UKinematicActorSimulation::OnStepFinished(const FMoverTimeStep& TimeStep, const FMoverTickEndData& EndData)
+{
 	LastSyncState = EndData.SyncState;
 	LastAuxState = EndData.AuxState;
-
 }
 
 void UKinematicActorSimulation::RollbackToPriorState(const FMoverTimeStep& NewBaseTimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
@@ -184,11 +177,8 @@ void UKinematicActorSimulation::RollbackToPriorState(const FMoverTimeStep& NewBa
 
 	RollbackBlackboard->EndRollback();
 
-	LastSimTickTimeStep = NewBaseTimeStep;
 	LastSyncState = SyncState;
 	LastAuxState = AuxState;
-
-	bJustStartedResim = true;
 
 	// TODO (NPP resim dedup): SimEvents accumulated via AddEvent are not cleared here, so events emitted during the
 	// replayed ticks of a resim can be dispatched more than once at the next FinalizeFrame. See the matching TODO in
@@ -414,14 +404,18 @@ void UKinematicActorSimulation::OnPreSimulationAdvance(const FMoverTimeStep& Tim
 	}
 }
 
-void UKinematicActorSimulation::AdvanceSimulation(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
+FMoverSimContext UKinematicActorSimulation::MakeSimContext() const
 {
 	FMoverSimContext SimContext;
-	SimContext.Simulation = this;
+	SimContext.Simulation = const_cast<UKinematicActorSimulation*>(this);
 	SimContext.Blackboard = GetRollbackBlackboardSimWrapper();
 	SimContext.SimulationOwner = MoverComp;
+	return SimContext;
+}
 
-	RollbackBlackboard->BeginSimulationFrame(TimeStep);
+void UKinematicActorSimulation::AdvanceSimulation(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
+{
+	const FMoverSimContext SimContext = MakeSimContext();
 
 	USceneComponent* UpdatedComp = MoverComp ? MoverComp->GetUpdatedComponent() : nullptr;
 
@@ -439,9 +433,6 @@ void UKinematicActorSimulation::AdvanceSimulation(const FMoverTimeStep& TimeStep
 
 	const FName MovementModeAfterTick = ModeFSM->GetCurrentModeName();
 	EndData.SyncState.MovementMode = MovementModeAfterTick;
-
-
-	RollbackBlackboard->EndSimulationFrame();
 }
 
 void UKinematicActorSimulation::OnPostSimulationAdvance(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
@@ -465,4 +456,4 @@ FString UKinematicActorSimulation::GetContextNameSafe() const
 	}
 
 	return TEXT("None");
-}
+}

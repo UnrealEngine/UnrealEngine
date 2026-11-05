@@ -65,7 +65,20 @@ public:
 
 protected:
 	/** Run one simulation tick. Mirrors UKinematicActorSimulation::DoSimulationTick. */
-	virtual void DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData) override;
+	virtual void DoSimulationTick(const FMoverTimeStep& InTimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData) override;
+
+	/**
+	 * Run the state machine on every step, whatever the operational mode. The base class then opens a blackboard frame
+	 * for every step.
+	 */
+	virtual bool RunsStepWhileInactive() const override { return true; }
+
+	/**
+	 * Builds the sim context for the state machine, the modes and the extensions. There is no mover component here, so
+	 * the owner is the test object.
+	 */
+	virtual FMoverSimContext MakeSimContext() const override;
+
 	virtual bool CanRunModifierLogic(const UMovementModifierLogic& Logic) const override;
 
 	void RegisterMovementModes(const TMap<FName, TObjectPtr<UBaseMovementMode>>& ModeMap, FName StartingModeName);
