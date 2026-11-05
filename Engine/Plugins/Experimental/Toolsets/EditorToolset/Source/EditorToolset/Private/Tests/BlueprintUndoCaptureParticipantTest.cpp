@@ -13,6 +13,8 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
+#include "Templates/UniquePtr.h"
+#include "Tests/TestAssetSandbox.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -23,6 +25,7 @@ BEGIN_DEFINE_SPEC(FBlueprintUndoCaptureParticipantSpec,
 	| EAutomationTestFlags::CriticalPriority)
 
 	UE::EditorToolset::FBlueprintUndoCaptureParticipant Participant;
+	TUniquePtr<FTestAssetSandbox> Sandbox;
 	TStrongObjectPtr<UBlueprint> Blueprint;
 	int32 NumCompiles = 0;
 	FDelegateHandle CompiledHandle;
@@ -34,11 +37,9 @@ BEGIN_DEFINE_SPEC(FBlueprintUndoCaptureParticipantSpec,
 			FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 		UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
 		Factory->ParentClass = AActor::StaticClass();
-		const FString Name = FString::Printf(
-			TEXT("BP_BlueprintUndoCaptureParticipantTest_%s"),
-			*FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		const FString Name = FTestAssetSandbox::UniqueName(TEXT("BP_BlueprintUndoCaptureParticipantTest"));
 		UBlueprint* Created = Cast<UBlueprint>(AssetTools.CreateAsset(
-			Name, TEXT("/Engine/Transient"), UBlueprint::StaticClass(), Factory));
+			Name, Sandbox->Folder(), UBlueprint::StaticClass(), Factory));
 		if (Created && Created->SimpleConstructionScript)
 		{
 			USCS_Node* Node = Created->SimpleConstructionScript->CreateNode(
@@ -58,6 +59,16 @@ END_DEFINE_SPEC(FBlueprintUndoCaptureParticipantSpec)
 
 void FBlueprintUndoCaptureParticipantSpec::Define()
 {
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("BlueprintUndoCaptureParticipantSpecTemp"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
 	BeforeEach([this]()
 	{
 		NumCompiles = 0;
@@ -69,8 +80,6 @@ void FBlueprintUndoCaptureParticipantSpec::Define()
 		if (Blueprint.IsValid())
 		{
 			Blueprint->OnCompiled().Remove(CompiledHandle);
-			Blueprint->ClearFlags(RF_Public | RF_Standalone);
-			Blueprint->MarkAsGarbage();
 		}
 		Blueprint.Reset();
 	});
@@ -143,6 +152,8 @@ void FBlueprintUndoCaptureParticipantSpec::Define()
 			Blueprint->MarkAsGarbage();
 
 			Participant.PostRollback({RestoredAsset});
+			// The sandbox can't delete a garbage asset, which would leave GC to collect it.
+			Blueprint->ClearGarbage();
 
 			TestEqual(TEXT("Compiles"), NumCompiles, 0);
 		});
