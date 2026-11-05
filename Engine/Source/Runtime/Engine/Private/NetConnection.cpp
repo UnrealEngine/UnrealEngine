@@ -681,12 +681,22 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 
 	if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
 	{
-		ReplicationSystem->AddConnection(GetConnectionHandle().GetParentConnectionId());
-		ReplicationSystem->SetConnectionUserData(GetConnectionHandle().GetParentConnectionId(), this);
+		const uint32 ConnectionId = GetConnectionHandle().GetParentConnectionId();
+		ReplicationSystem->AddConnection(ConnectionId);
+
+		// AddConnection can reject the id.
+		if (!ReplicationSystem->IsValidConnection(ConnectionId))
+		{
+			UE_CLOGF(!Driver->DDoS.CheckLogRestrictions(), LogNet, Warning, "UNetConnection::InitBase: ReplicationSystem failed to add ConnectionId %u, closing connection. %ls", ConnectionId, *Describe());
+			Close(ENetCloseResult::PendingConnectionFailure);
+			return;
+		}
+
+		ReplicationSystem->SetConnectionUserData(ConnectionId, this);
 
 		if (RPCDoS.IsValid())
 		{
-			ReplicationSystem->SetConnectionRPCDoS(GetConnectionHandle().GetParentConnectionId(), RPCDoS.Get());
+			ReplicationSystem->SetConnectionRPCDoS(ConnectionId, RPCDoS.Get());
 		}
 	}
 }

@@ -74,12 +74,14 @@ void UDataStreamChannel::InitDataStreamManager()
 {
 	check(Connection);
 
-	if (UReplicationSystem* ReplicationSystem = Connection->Driver->GetReplicationSystem())
+	UReplicationSystem* ReplicationSystem = Connection->Driver->GetReplicationSystem();
+	const uint32 ConnectionId = Connection->GetConnectionHandle().GetParentConnectionId();
+	if (ReplicationSystem && ReplicationSystem->IsValidConnection(ConnectionId))
 	{
 		DataStreamManager = NewObject<UDataStreamManager>();
 
 		// Make ReplicationSystem aware of new DataStreamManager associated with connection.
-		ReplicationSystem->InitDataStreamManager(Connection->GetConnectionHandle().GetParentConnectionId(), DataStreamManager);
+		ReplicationSystem->InitDataStreamManager(ConnectionId, DataStreamManager);
 
 		bIsReadyToHandshake = 1U;
 	}
@@ -128,6 +130,14 @@ void UDataStreamChannel::ReceivedBunch(FInBunch& Bunch)
 
 	// We do not support partial bunches.
 	if (Bunch.bPartial)
+	{
+		Bunch.SetAtEnd();
+		Bunch.SetError();
+		return;
+	}
+
+	// We only create a DataStreamManager when Iris is enabled.
+	if (!DataStreamManager)
 	{
 		Bunch.SetAtEnd();
 		Bunch.SetError();

@@ -8,6 +8,7 @@
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/ReplicationReader.h"
+#include "Iris/ReplicationSystem/ReplicationView.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Logging/LogScopedVerbosityOverride.h"
@@ -1080,6 +1081,32 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, AddRemoveFromConn
 
 	// Verify that the object got created again
 	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestAddConnectionWithOutOfRangeId)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	const uint32 OutOfRangeConnectionId = ReplicationSystem->GetMaxConnectionCount();
+
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Fatal);
+
+		ReplicationSystem->AddConnection(OutOfRangeConnectionId);
+		UE_NET_ASSERT_FALSE(ReplicationSystem->IsValidConnection(OutOfRangeConnectionId));
+
+		// Verify that calls with the rejected id are ignored
+		ReplicationSystem->SetReplicationView(OutOfRangeConnectionId, FReplicationView());
+		FNetObjectGroupHandle Group = ReplicationSystem->CreateGroup(NAME_None);
+		ReplicationSystem->AddExclusionFilterGroup(Group);
+		ReplicationSystem->SetGroupFilterStatus(Group, OutOfRangeConnectionId + 1U, ENetFilterStatus::Allow);
+		ReplicationSystem->RemoveConnection(OutOfRangeConnectionId);
+	}
+
+	// Verify that valid connections still replicate
+	FReplicationSystemTestClient* Client = CreateClient();
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject();
+	Server->UpdateAndSend({Client});
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObject->NetRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNetTemporary)

@@ -7345,11 +7345,17 @@ void UNetDriver::UpdateGroupFilterStatusForLevel(const ULevel* Level, UE::Net::F
 		
 	for (const UNetConnection* Connection : ClientConnections)
 	{
+		const uint32 ConnectionId = Connection->GetConnectionHandle().GetParentConnectionId();
+		if (!ReplicationSystem->IsValidConnection(ConnectionId))
+		{
+			continue;
+		}
+
 		// For a level to be visible the client world need to match ours. 
 		const bool bIsSameWorld = (WorldPackageName == Connection->GetClientWorldPackageName());
 		// If the world matches then the level is loaded if it's persistent or if the client has streamed it in.
 		const bool bIsVisible = bIsSameWorld && (bIsPersistentLevel || Connection->ClientVisibleLevelNames.Contains(LevelPackageName));
-		ConnectionMask.SetBitValue(Connection->GetConnectionHandle().GetParentConnectionId(), bIsVisible);
+		ConnectionMask.SetBitValue(ConnectionId, bIsVisible);
 	}
 
 	// Set group filter status

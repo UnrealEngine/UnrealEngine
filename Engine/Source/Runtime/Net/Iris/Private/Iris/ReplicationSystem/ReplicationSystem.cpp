@@ -800,6 +800,7 @@ public:
 		if (!Connections.IsValidConnection(ConnectionId))
 		{
 			UE_LOGF(LogIris, Error, "UReplicationSystem::RemoveConnection called for connection ID that isn't added: %u.", ConnectionId);
+			return;
 		}
 
 		{
@@ -1407,7 +1408,10 @@ void UReplicationSystem::SetReplicationEnabledForConnection(uint32 ConnectionId,
 void UReplicationSystem::SetReplicationView(uint32 ConnectionId, const UE::Net::FReplicationView& View)
 {
 	UE::Net::Private::FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
-	Connections.SetReplicationView(ConnectionId, View);
+	if (Connections.IsValidConnection(ConnectionId))
+	{
+		Connections.SetReplicationView(ConnectionId, View);
+	}
 }
 
 void UReplicationSystem::SetStaticPriority(FNetRefHandle Handle, float Priority)
@@ -2199,6 +2203,11 @@ void UReplicationSystem::SetGroupFilterStatus(FNetObjectGroupHandle GroupHandle,
 {
 	// Early out if this is invalid group
 	if (!ensure(IsValidGroup(GroupHandle)))
+	{
+		return;
+	}
+
+	if (ConnectionId >= GetMaxConnectionCount())
 	{
 		return;
 	}

@@ -50,7 +50,7 @@ public:
 
 	const FReplicationConnection* GetConnection(uint32 ConnectionId) const
 	{
-		if (ValidConnections.GetBit(ConnectionId))
+		if (IsValidConnection(ConnectionId))
 		{
 			return &Connections[ConnectionId];
 		}
@@ -60,7 +60,7 @@ public:
 
 	FReplicationConnection* GetConnection(uint32 ConnectionId)
 	{
-		if (ValidConnections.GetBit(ConnectionId))
+		if (IsValidConnection(ConnectionId))
 		{
 			return &Connections[ConnectionId];
 		}
