@@ -2888,8 +2888,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 			const bool bMegaLightsNeedsRTData = MegaLights::UseHardwareRayTracing(ViewFamily) && MegaLights::VolumeUseAsyncCompute(MegaLightsContext);
 
-			// Lumen scene lighting requires ray tracing scene to be ready if HWRT shadows are desired
-			if (bNeedToSetupRayTracingRenderingData && (Lumen::UseHardwareRayTracing(ViewFamily) || bMegaLightsNeedsRTData))
+			// LumenWorldCache and LumenSurfaceCache require ray tracing scene to be ready
+			if (bNeedToSetupRayTracingRenderingData && (Lumen::UseHardwareRayTracing(ViewFamily) || LumenWorldCache::IsEnabled(ViewFamily) || bMegaLightsNeedsRTData))
 			{
 				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
@@ -2899,6 +2899,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				LLM_SCOPE_BYTAG(Lumen);
 				BeginGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries);
 				RenderLumenSceneLighting(GraphBuilder, LumenFrameTemporaries, InitViewTaskDatas.LumenDirectLighting);
+				RenderLumenWorldCache(GraphBuilder, LumenFrameTemporaries);
 			}
 
 			MarkLumenRadianceCacheForTranslucencyReflections(GraphBuilder, SceneTextures, LumenFrameTemporaries);
@@ -3101,13 +3102,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 #if RHI_RAYTRACING
 			// When Lumen HWRT is running async we need to wait for ray tracing scene before dispatching the work
-			if (bNeedToSetupRayTracingRenderingData && (LumenWorldCache::IsEnabled(ViewFamily) || Lumen::UseAsyncCompute(ViewFamily)))
+			if (bNeedToSetupRayTracingRenderingData && Lumen::UseAsyncCompute(ViewFamily))
 			{
 				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
 			}
-
-			RenderLumenWorldCache(GraphBuilder, SceneTextures, LumenFrameTemporaries);
 #endif // RHI_RAYTRACING
 
 			DispatchAsyncLumenIndirectLightingWork(

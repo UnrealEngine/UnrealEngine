@@ -83,7 +83,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GlobalDistanceFieldPageObjectGridBuffer)
 	SHADER_PARAMETER(uint32, GlobalDistanceFieldPageObjectGridBufferSize)
 	SHADER_PARAMETER(uint32, NumGlobalSDFClipmaps)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheParameters, WorldCache)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheSamplingParameters, WorldCache)
 END_SHADER_PARAMETER_STRUCT()
 
 extern void GetLumenCardTracingParameters(

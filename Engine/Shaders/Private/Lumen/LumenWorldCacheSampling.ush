@@ -1,0 +1,133 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "../MonteCarlo.ush"
+#include "LumenWorldCache.ush"
+
+#ifndef LUMEN_WORLD_CACHE_ALLOW_FILTERING
+	#define LUMEN_WORLD_CACHE_ALLOW_FILTERING 0
+#endif
+
+#ifndef LUMEN_WORLD_CACHE_ALLOW_MARK
+	#define LUMEN_WORLD_CACHE_ALLOW_MARK 1
+#endif
+
+struct FWorldCacheSample
+{
+	bool bValid;
+	bool bCollision;
+	uint EntryIndex;
+	float3 Lighting;
+};
+
+FWorldCacheSample InitWorldCacheSample()
+{
+	FWorldCacheSample Sample;
+	Sample.bValid = false;
+	Sample.bCollision = false;
+	Sample.EntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+	Sample.Lighting = 0.0f;
+	return Sample;
+}
+
+void SampleWorldCacheLighting(uint EntryIndex, inout FWorldCacheSample Sample)
+{
+	Sample.EntryIndex = EntryIndex;
+	Sample.bValid = true;
+	Sample.Lighting = LoadWorldCacheLighting(Sample.EntryIndex);
+}
+
+FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldNormal)
+{
+	FWorldCacheSample Sample = InitWorldCacheSample();
+
+	if (LumenWorldCacheMaxEntries == 0)
+	{
+		return Sample;
+	}
+
+	const uint HashKey = GetWorldCacheHashKey(TranslatedWorldPosition, WorldNormal);
+	const uint EntryIndex = FindWorldCacheEntry(HashKey, Sample.bCollision);
+
+	if (EntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+	{
+		SampleWorldCacheLighting(EntryIndex, Sample);
+	}
+
+	return Sample;
+}
+
+#if LUMEN_WORLD_CACHE_RW_HASH_KEYS && LUMEN_WORLD_CACHE_RW_ENTRY_STATES
+
+/**
+ * Sample lighting and mark given entry as used for a given ray hit
+ */
+FWorldCacheSample SampleAndMarkWorldCache(float3 TranslatedWorldPosition, float3 WorldNormal, float2 Random)
+{
+	FWorldCacheSample Sample = InitWorldCacheSample();
+
+	if (LumenWorldCacheMaxEntries == 0)
+	{
+		return Sample;
+	}
+
+#if LUMEN_WORLD_CACHE_ALLOW_FILTERING
+	if (LumenWorldCacheFilterLookup != 0)
+	{
+		const uint ClipmapIndex = GetWorldCacheClipmapIndex(TranslatedWorldPosition + LUMEN_WORLD_CACHE_POSITION_BIAS + LumenWorldCacheTranslatedWorldToCacheOffset);
+		const float CellSize = GetWorldCacheCellSize(ClipmapIndex);
+
+		const float3x3 TangentBasis = GetTangentBasis(WorldNormal);
+		const float3 JitteredTranslatedWorldPosition = TranslatedWorldPosition + (TangentBasis[0] * (Random.x - 0.5f) + TangentBasis[1] * (Random.y - 0.5f)) * CellSize;
+
+		Sample = SampleWorldCache(JitteredTranslatedWorldPosition, WorldNormal);
+	}
+#endif
+
+	const uint HashKey = GetWorldCacheHashKey(TranslatedWorldPosition, WorldNormal);
+
+	uint EntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+
+#if LUMEN_WORLD_CACHE_ALLOW_MARK
+	if (LumenWorldCacheMark != 0)
+	{
+		EntryIndex = FindOrInsertWorldCacheEntry(HashKey, Sample.bCollision);
+	}
+	else
+#endif
+	{
+		EntryIndex = FindWorldCacheEntry(HashKey, Sample.bCollision);
+	}
+
+	if (EntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+	{
+#if LUMEN_WORLD_CACHE_ALLOW_MARK
+		if (LumenWorldCacheMark != 0)
+		{
+			if (!IsWorldCacheEntryStateMarked(RWLumenWorldCacheEntryStates[EntryIndex]))
+			{
+				uint PrevPackedEntryState = 0;
+				InterlockedOr(RWLumenWorldCacheEntryStates[EntryIndex], LUMEN_WORLD_CACHE_ENTRY_STATE_MARKED_BIT, PrevPackedEntryState);
+
+				if (!IsWorldCacheEntryStateMarked(PrevPackedEntryState))
+				{
+					FWorldCacheSurfacePoint SurfacePoint;
+					SurfacePoint.TranslatedWorldPosition = TranslatedWorldPosition;
+					SurfacePoint.WorldNormal = WorldNormal;
+					RWLumenWorldCacheSurfacePoints[EntryIndex] = PackWorldCacheSurfacePoint(SurfacePoint, HashKey);
+				}
+			}
+		}
+#endif
+
+		if (!Sample.bValid)
+		{
+			SampleWorldCacheLighting(EntryIndex, Sample);
+		}
+	}
+
+	return Sample;
+}
+
+#endif // LUMEN_WORLD_CACHE_RW_HASH_KEYS && LUMEN_WORLD_CACHE_RW_ENTRY_STATES

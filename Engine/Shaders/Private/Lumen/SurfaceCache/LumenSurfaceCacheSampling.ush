@@ -187,7 +187,6 @@ struct FCardSampleAccumulator
 	// Single stochastically selected sample
 	FLumenCardSample CardSample;
 
-	bool bHeightfield;
 	bool bValidMeshCardsIndex;
 	float MaxSampleWeight;
 
@@ -208,7 +207,6 @@ void InitCardSampleAccumulator(inout FCardSampleAccumulator CardSampleAccumulato
 
 	CardSampleAccumulator.CardSample = (FLumenCardSample) 0;
 	CardSampleAccumulator.CardSample.bValid = false;
-	CardSampleAccumulator.bHeightfield = false;
 	CardSampleAccumulator.bValidMeshCardsIndex = false;
 }
 
@@ -519,7 +517,6 @@ void SampleLumenMeshCards(
 			}
 		}
 
-		CardSampleAccumulator.bHeightfield = CardSampleAccumulator.bHeightfield || MeshCardsData.bHeightfield;
 		CardSampleAccumulator.bValidMeshCardsIndex = true;
 
 	// Debug visualization
@@ -554,7 +551,6 @@ struct FSurfaceCacheSample
 	float3 DirectLighting;
 	float3 IndirectLighting;
 	bool bValid;
-	bool bHeightfield;
 };
 
 FSurfaceCacheSample InitSurfaceCacheSample()
@@ -564,7 +560,6 @@ FSurfaceCacheSample InitSurfaceCacheSample()
 	SurfaceCacheSample.DirectLighting = 0.0f;
 	SurfaceCacheSample.IndirectLighting = 0.0f;
 	SurfaceCacheSample.bValid = false;
-	SurfaceCacheSample.bHeightfield = false;
 	return SurfaceCacheSample;
 }
 
@@ -575,7 +570,6 @@ FSurfaceCacheSample EvaluateRayHitFromCardSampleAccumulator(
 	FCardSampleAccumulator CardSampleAccumulator)
 {
 	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
-	SurfaceCacheSample.bHeightfield = CardSampleAccumulator.bHeightfield;
 
 	if (CardSampleAccumulator.SampleWeightSum > 0.0f)
 	{

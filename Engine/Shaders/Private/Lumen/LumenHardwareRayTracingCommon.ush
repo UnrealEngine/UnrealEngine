@@ -52,7 +52,9 @@
 #include "SurfaceCache/LumenSurfaceCacheSampling.ush"
 
 #if LUMEN_WORLD_CACHE
-	#include "LumenWorldCache.ush"
+	#define LUMEN_WORLD_CACHE_RW_HASH_KEYS 1
+	#define LUMEN_WORLD_CACHE_RW_ENTRY_STATES 1
+	#include "LumenWorldCacheSampling.ush"
 #endif
 
 float3 CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(float3 TranslatedWorldPosition, uint GPUSceneInstanceIndex)
@@ -606,17 +608,43 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 	uint SceneInstanceIndex
 )
 {
-#if LUMEN_WORLD_CACHE
-	// World cache replaces the surface cache: outgoing radiance is stored per world space cell instead of per card
-	const FWorldCacheSample WorldCacheSample = SampleWorldCache(RayHitTranslatedWorldPosition, RayHitWorldNormal, Context.Random2D);
+	// Surface cache has limited resolution. Make sure we don't self-intersect and cause leaking or GI feedback loop
+	if (HitDistance < Context.MinTraceDistanceToSampleSurfaceCache)
+	{
+		// Valid black hit, so that callers don't send the discarded hit to a fallback shading pass
+		FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
+		SurfaceCacheSample.bValid = true;
+		return SurfaceCacheSample;
+	}
 
+#if LUMEN_WORLD_CACHE
 	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
+
+	const FWorldCacheSample WorldCacheSample = SampleAndMarkWorldCache(RayHitTranslatedWorldPosition, RayHitWorldNormal, Context.Random2D);
 	SurfaceCacheSample.bValid = WorldCacheSample.bValid;
 	SurfaceCacheSample.Radiance = WorldCacheSample.Lighting;
 
 	#if ENABLE_VISUALIZE_MODE == 1
 	{
-		if ((VisualizeMode == VISUALIZE_MODE_LUMEN_SCENE || VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE) && !SurfaceCacheSample.bValid)
+		const bool bVisualizeEntryAttribute = VisualizeMode == VISUALIZE_MODE_NORMALS || VisualizeMode == VISUALIZE_MODE_CARD_WEIGHTS;
+
+		if (bVisualizeEntryAttribute && SurfaceCacheSample.bValid)
+		{
+			const uint EntryIndex = WorldCacheSample.EntryIndex;
+			const uint HashKey = LoadWorldCacheEntryHashKey(EntryIndex);
+
+			if (VisualizeMode == VISUALIZE_MODE_NORMALS)
+			{
+				const FWorldCacheSurfacePoint SurfacePoint = UnpackWorldCacheSurfacePoint(RWLumenWorldCacheSurfacePoints[EntryIndex], HashKey);
+				SurfaceCacheSample.Radiance = (SurfacePoint.WorldNormal * 0.5f + 0.5f) * View.OneOverPreExposure;
+			}
+			else
+			{
+				SurfaceCacheSample.Radiance = IntToColor(HashKey) * View.OneOverPreExposure;
+			}
+		}
+
+		if ((VisualizeMode == VISUALIZE_MODE_LUMEN_SCENE || VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE || bVisualizeEntryAttribute) && !SurfaceCacheSample.bValid)
 		{
 			// Pink - hash collision, yellow - missing entry
 			SurfaceCacheSample.Radiance = (WorldCacheSample.bCollision ? float3(1, 0, 1) : float3(1, 1, 0)) * View.OneOverPreExposure;
@@ -646,14 +674,6 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 	);
 #endif
 
-	// Surface cache has limited resolution. Make sure we don't self-intersect and cause leaking or GI feedback loop
-	if (HitDistance < Context.MinTraceDistanceToSampleSurfaceCache)
-	{
-		SurfaceCacheSample.Radiance = float3(0, 0, 0);
-		SurfaceCacheSample.DirectLighting = float3(0, 0, 0);
-		SurfaceCacheSample.IndirectLighting = float3(0, 0, 0);
-	}
-
 	return SurfaceCacheSample;
 }
 
@@ -662,33 +682,22 @@ FSurfaceCacheSample SampleLumenMinimalRayHit(
 	FRayTracedLightingContext Context,
 	FLumenMinimalRayResult MinimalRayResult)
 {
+	// Skip backface hits if we forced two-sided to minimize leaking
+	if (!(MinimalRayResult.bFrontFace || MinimalRayResult.bTwoSided))
+	{
+		return InitSurfaceCacheSample();
+	}
+
 	float3 RayHitWorldNormal = MinimalRayResult.HitNormal;
 	float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * MinimalRayResult.HitT;
 
-	FSurfaceCacheSample SurfaceCacheSample = CalculateSurfaceCacheLighting(
+	return CalculateSurfaceCacheLighting(
 		Ray,
 		Context,
 		RayHitTranslatedWorldPosition,
 		RayHitWorldNormal,
 		MinimalRayResult.HitT,
 		MinimalRayResult.SceneInstanceIndex);
-
-	// Skip backface hits if we forced two-sided to minimize leaking
-	if (!(MinimalRayResult.bFrontFace || MinimalRayResult.bTwoSided))
-	{
-		if (SurfaceCacheSample.bHeightfield)
-		{
-			// Reuse alpha from the other side of the heightfield, so that Landscape opacity works correctly when viewed from the other side
-			SurfaceCacheSample.Radiance = 0.0f;
-		}
-		else
-		{
-			SurfaceCacheSample.Radiance = 0.0f;
-			SurfaceCacheSample.bValid = false;
-		}
-	}
-
-	return SurfaceCacheSample;
 }
 
 #if !COMPUTESHADER

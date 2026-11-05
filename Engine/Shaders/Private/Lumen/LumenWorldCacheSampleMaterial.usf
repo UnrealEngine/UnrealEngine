@@ -1,0 +1,97 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#define LUMEN_WORLD_CACHE_RW_HASH_KEYS 0
+#define LUMEN_WORLD_CACHE_RW_ENTRY_STATES 0
+#define LUMEN_WORLD_CACHE_RW_LIGHTING 0
+
+#define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
+#define SUBSTRATE_COMPLEXSPECIALPATH 0
+#define SUBSTRATE_GLINTS_ALLOWED 0
+
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 0
+	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+#endif
+
+#include "/Engine/Shared/RayTracingTypes.h"
+#include "../Common.ush"
+#include "../SceneTextureParameters.ush"
+#include "../RayTracing/RayTracingCommon.ush"
+#include "../RayTracing/RayTracingDeferredShadingCommon.ush"
+#include "LumenHardwareRayTracingPayloadCommon.ush"
+#include "LumenHardwareRayTracingCommon.ush"
+#include "LumenWorldCache.ush"
+
+RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
+
+StructuredBuffer<uint> EntryUpdateList;
+StructuredBuffer<uint> EntryUpdateCount;
+RWBuffer<float3> RWEntryUpdateAlbedo;
+RWBuffer<float3> RWEntryUpdateEmissive;
+
+uint MaxTraversalIterations;
+uint MeshSectionVisibilityTest;
+float MaterialRayBias;
+
+/**
+ * Runs one thread per updated entry
+ * Traces a short material ray through the surface point in order to cache material for the lighting pass
+ */
+LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheSampleMaterial)
+{
+	const uint EntryUpdateListIndex = DispatchThreadIndex.x;
+	if (EntryUpdateListIndex >= EntryUpdateCount[0])
+	{
+		return;
+	}
+
+	const uint EntryIndex = EntryUpdateList[EntryUpdateListIndex];
+	if (EntryIndex == LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+	{
+		return;
+	}
+
+	const uint HashKey = LoadWorldCacheEntryHashKey(EntryIndex);
+	const FWorldCacheSurfacePoint SurfacePoint = UnpackWorldCacheSurfacePoint(LumenWorldCacheSurfacePoints[EntryIndex], HashKey);
+
+	FRayDesc Ray;
+	Ray.Origin = SurfacePoint.TranslatedWorldPosition + SurfacePoint.WorldNormal * MaterialRayBias;
+	Ray.Direction = -SurfacePoint.WorldNormal;
+	Ray.TMin = 0.0f;
+	Ray.TMax = 2.0f * MaterialRayBias;
+
+	FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
+	Payload.SetLumenPayload();
+	Payload.SetIgnoreTranslucentMaterials();
+	Payload.SetIndirectLightingRay();
+	Payload.SetRandom(0.5f);
+
+	TraceLumenShadingRay(TLAS, RAY_FLAG_FORCE_OPAQUE, RAY_TRACING_MASK_OPAQUE_GI, RAY_TRACING_SHADER_SLOT_MATERIAL, RAY_TRACING_NUM_SHADER_SLOTS, 0, Ray.GetNativeDesc(), Payload);
+
+	float3 Albedo = 0.0f;
+	float3 Emissive = 0.0f;
+
+	if (Payload.IsHit() && (Payload.IsFrontFace() || Payload.IsTwoSided()))
+	{
+	#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+		Albedo = ApplyDiffuseColorBoost(Payload.GetAlbedo(), DiffuseColorBoost);
+	#else
+		FRayCone RayCone = (FRayCone)0;
+		FRayTracedLightingContext Context = CreateRayTracedLightingContext(
+			RayCone,
+			uint2(0, 0),
+			0,
+			RAY_FLAG_NONE,
+			MaxTraversalIterations,
+			MeshSectionVisibilityTest != 0);
+
+		const FLumenHitLightingMaterial LumenMaterial = GetLumenHitLightingMaterial(Context, Payload, Ray);
+		Albedo = LumenMaterial.ApproxFullyRoughDiffuseColor;
+	#endif
+
+		Emissive = Payload.GetRadiance();
+	}
+
+	RWEntryUpdateAlbedo[EntryUpdateListIndex] = sqrt(Albedo);
+	RWEntryUpdateEmissive[EntryUpdateListIndex] = Emissive * LumenWorldCachePreExposure;
+}

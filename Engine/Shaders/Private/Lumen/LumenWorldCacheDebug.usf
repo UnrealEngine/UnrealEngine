@@ -1,0 +1,186 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Shared/LumenDefinitions.h"
+#include "../Common.ush"
+#include "../ShaderPrint.ush"
+#include "LumenWorldCacheUpdate.ush"
+
+StructuredBuffer<uint> DebugStats;
+StructuredBuffer<uint> EntryUpdateCount;
+StructuredBuffer<uint> BrickSelectionState;
+StructuredBuffer<uint> ActiveBrickCount;
+StructuredBuffer<uint> PriorityHistogram;
+uint MaxEntries;
+uint MaxBricks;
+uint UpdateBudget;
+
+void BeginSection(inout FShaderPrintContext Context, FShaderPrintText Title)
+{
+	BeginTextBackground(Context);
+	Print(Context, Title, FontEmerald);
+	Newline(Context);
+}
+
+void EndSection(inout FShaderPrintContext Context)
+{
+	AddTextBackground(Context, float4(0.0f, 0.0f, 0.0f, 0.25f));
+	Newline(Context);
+}
+
+void PrintLabel(inout FShaderPrintContext Context, FShaderPrintText Label)
+{
+	const float StartX = Context.Pos.x;
+	Print(Context, Label, FontWhite);
+	Context.Pos.x = StartX + Context.Config.FontSpacing.x * 16;
+}
+
+float GetPercent(uint Value, uint Total)
+{
+	return Total > 0 ? Value * 100.0f / Total : 0.0f;
+}
+
+void PrintCount(inout FShaderPrintContext Context, FShaderPrintText Label, uint Value)
+{
+	PrintLabel(Context, Label);
+	Print(Context, Value, FontWhite);
+	Newline(Context);
+}
+
+void PrintAverage(inout FShaderPrintContext Context, FShaderPrintText Label, float Value)
+{
+	PrintLabel(Context, Label);
+	Print(Context, Value, FontWhite, MAX_DIGIT_COUNT, 1);
+	Newline(Context);
+}
+
+void PrintPercent(inout FShaderPrintContext Context, FShaderPrintText Label, float Percent)
+{
+	PrintLabel(Context, Label);
+	Print(Context, Percent, FontWhite, MAX_DIGIT_COUNT, 1);
+	Print(Context, TEXT("%"), FontWhite);
+	Newline(Context);
+}
+
+float2 ReserveSpace(inout FShaderPrintContext Context, float2 PixelSize)
+{
+	const float2 Resolution = float2(Context.Config.Resolution);
+	const float2 BlockMin = float2(Context.StartPos.x, Context.Pos.y) - Context.Config.FontSize;
+	const float2 BlockMax = BlockMin + PixelSize / Resolution;
+
+	Context.Pos.x = Context.StartPos.x;
+	Context.Pos.y = BlockMax.y + 2.0f * (Context.Config.FontSpacing.y - Context.Config.FontSize.y);
+
+	return BlockMin * Resolution;
+}
+
+#define PRIORITY_CHART_BAR_WIDTH		0.25f
+#define PRIORITY_CHART_HEIGHT			16.0f
+#define PRIORITY_CHART_LINE_THICKNESS	0.125f
+#define PRIORITY_CHART_BUDGET_FRACTION	0.75f
+
+// Linear up to PRIORITY_CHART_BUDGET_FRACTION and then log2
+float GetPriorityChartHeight(float NumEntries, float ChartHeight)
+{
+	const float Budget = UpdateBudget;
+
+	if (NumEntries <= Budget)
+	{
+		return ChartHeight * PRIORITY_CHART_BUDGET_FRACTION * NumEntries / Budget;
+	}
+
+	const float LogRange = max(log2(MaxEntries / Budget), 1.0f);
+	const float LogFraction = saturate(log2(NumEntries / Budget) / LogRange);
+	return ChartHeight * (PRIORITY_CHART_BUDGET_FRACTION + (1.0f - PRIORITY_CHART_BUDGET_FRACTION) * LogFraction);
+}
+
+void DrawPriorityHistogram(inout FShaderPrintContext Context, uint ThresholdBin)
+{
+	const float FontSizeInPixels = Context.Config.FontSize.y * Context.Config.Resolution.y;
+	const float BarWidth = max(round(PRIORITY_CHART_BAR_WIDTH * FontSizeInPixels), 1.0f);
+	const float ChartHeight = round(PRIORITY_CHART_HEIGHT * FontSizeInPixels);
+	const float LineThickness = max(round(PRIORITY_CHART_LINE_THICKNESS * FontSizeInPixels), 1.0f);
+
+	const float2 ChartMin = ReserveSpace(Context, float2(BarWidth * LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE, ChartHeight));
+	const float2 ChartMax = ChartMin + float2(BarWidth * LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE, ChartHeight);
+
+	AddFilledQuadSS(Context, ChartMin, ChartMax, float4(0.0f, 0.0f, 0.0f, 0.25f));
+
+	LOOP
+	for (uint BinIndex = 0; BinIndex < LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE; ++BinIndex)
+	{
+		const uint NumEntriesInBin = PriorityHistogram[BinIndex];
+
+		if (NumEntriesInBin > 0)
+		{
+			const float BarHeight = GetPriorityChartHeight(NumEntriesInBin, ChartHeight);
+			const float BarMinX = ChartMin.x + BarWidth * (LUMEN_WORLD_CACHE_PRIORITY_HISTOGRAM_SIZE - 1 - BinIndex);
+
+			float4 BarColor = float4(0.5f, 0.5f, 0.5f, 1.0f);
+			if (BinIndex > ThresholdBin)
+			{
+				BarColor = float4(0.2f, 1.0f, 0.2f, 1.0f);
+			}
+			else if (BinIndex == ThresholdBin)
+			{
+				BarColor = float4(1.0f, 1.0f, 0.2f, 1.0f);
+			}
+
+			AddFilledQuadSS(Context, float2(BarMinX, ChartMax.y - BarHeight), float2(BarMinX + BarWidth, ChartMax.y), BarColor);
+		}
+	}
+
+	const float BudgetLineY = ChartMax.y - GetPriorityChartHeight(UpdateBudget, ChartHeight);
+	AddFilledQuadSS(Context, float2(ChartMin.x, BudgetLineY), float2(ChartMax.x, BudgetLineY + LineThickness), float4(1.0f, 1.0f, 1.0f, 0.75f));
+}
+
+/**
+ * Run as a single thread once per frame.
+ * Prints various debug statistics of LumenWorldCache
+ */
+[numthreads(1, 1, 1)]
+void LumenWorldCacheDebugStatsCS()
+{
+	FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.7, 0.05));
+
+	if (Context.IsDrawLocked())
+	{
+		return;
+	}
+
+	const uint NumEntries = DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_ENTRIES];
+	const uint NumActiveBricks = ActiveBrickCount[0];
+	const uint ThresholdBin = BrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_THRESHOLD_BIN];
+
+	// Entry hash table
+	BeginSection(Context, TEXT("World Cache Entries"));
+	PrintCount(Context, TEXT("Capacity"), MaxEntries);
+	PrintCount(Context, TEXT("Allocated"), NumEntries);
+	PrintPercent(Context, TEXT("Occupancy"), GetPercent(NumEntries, MaxEntries));
+	PrintPercent(Context, TEXT("Updated"), GetPercent(EntryUpdateCount[0], NumEntries));
+	PrintCount(Context, TEXT("New"), DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW]);
+	PrintCount(Context, TEXT("Evicted"), DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED]);
+	EndSection(Context);
+
+	// Brick hash table
+	BeginSection(Context, TEXT("World Cache Bricks"));
+	PrintCount(Context, TEXT("Capacity"), MaxBricks);
+	PrintCount(Context, TEXT("Active"), NumActiveBricks);
+	PrintPercent(Context, TEXT("Occupancy"), GetPercent(NumActiveBricks, MaxBricks));
+	PrintPercent(Context, TEXT("Updated"), GetPercent(BrickSelectionState[LUMEN_WORLD_CACHE_BRICK_SELECTION_NUM_SELECTED_BRICKS], NumActiveBricks));
+	PrintCount(Context, TEXT("InsertFailed"), DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_BRICK_INSERT_FAILURES]);
+	PrintAverage(Context, TEXT("EntriesPerBrick"), NumActiveBricks > 0 ? float(NumEntries) / NumActiveBricks : 0.0f);
+	PrintCount(Context, TEXT("ThresholdBin"), ThresholdBin);
+	EndSection(Context);
+
+	// Brick priority histogram
+	BeginSection(Context, TEXT("Brick Priority Histogram"));
+	Print(Context, TEXT("X: brick priority, 255 ... 0"), FontWhite);
+	Newline(Context);
+	Print(Context, TEXT("Y: num entries, linear to budget, log2 above"), FontWhite);
+	Newline(Context);
+	Print(Context, TEXT("White line: update budget"), FontWhite);
+	Newline(Context);
+	EndSection(Context);
+
+	DrawPriorityHistogram(Context, ThresholdBin);
+}
