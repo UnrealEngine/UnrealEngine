@@ -12,21 +12,21 @@ member_info_interface<public><native> := interface{}
 agent_group_interface<public><native>(member_info:subtype(member_info_interface)) := interface<unique>:
     
     @doc("Get the members of this agent group with their member info")
-    GetMemberMap<public>()<reads> : [agent]member_info
+    GetMemberMap<public><native_callable>()<reads> : [agent]member_info
 
-    @doc("Signalled whenever an agent successfully joins this agent group.{
+    @doc("Signalled whenever an agent successfully joins this agent group. {
     }Passes in the agent that joined along with their member_info.")
     AddMemberEvent<public> : listenable(tuple(agent, member_info))
 
-    @doc("Signalled whenever an agent successfully leaves this agent group.{
+    @doc("Signalled whenever an agent successfully leaves this agent group. {
     }Passes in the agent that left along with their member_info.")
     RemoveMemberEvent<public> : listenable(tuple(agent, member_info))
 
-    @doc("Signalled whenever the MemberInfo class is re-instantiated for a given agent.{
+    @doc("Signalled whenever the MemberInfo class is re-instantiated for a given agent. {
     }Passes in the agent that was updated along with their new member_info.")
     MemberInfoChangeEvent<public> : listenable(tuple(agent, member_info))
 
-@doc("An agent group is defined as a set of agents that share a common ownership.{
+@doc("An agent group is defined as a set of agents that share a common ownership. {
 }This class stores agents and specific information about each member via the member_info type provided.")
 @available{MinUploadedAtFNVersion := 4000}
 agent_group<public><native>(member_info:subtype(member_info_interface)) := class<unique>(agent_group_interface(member_info)):
@@ -39,8 +39,9 @@ agent_group<public><native>(member_info:subtype(member_info_interface)) := class
     @doc("Get the members of this agent group with their member info")
     GetMemberMap<override><native_callable>()<reads> : [agent]member_info = MemberMap
 
-    @doc("Attempt to add the given agent to this agent group.{
-    }This function returns a result that will either succeed or return an error.")
+    @doc("Adds `Agent` to this agent group with `MemberInfo`, and signals `AddMemberEvent`. {
+    }If `Agent` is already a member, replaces its member info with `MemberInfo` and signals `MemberInfoChangeEvent`. {
+    }Returns `void` if the add or replacement is successful, or an error if it fails.")
     AddMember<public>(Agent:agent, MemberInfo:member_info)<transacts> : result(void, add_member_error) =
         if:
             # Already a member, so this is a member_info replacement rather than a join.
@@ -59,7 +60,7 @@ agent_group<public><native>(member_info:subtype(member_info_interface)) := class
     AddMemberInternal<epic_internal><final><native_callable>(Agent:agent, MemberInfo:member_info)<transacts> : result(void, add_member_error) =
         AddMember(Agent, MemberInfo)
 
-    @doc("Attempt to remove the given agent from this agent group.{
+    @doc("Attempt to remove the given agent from this agent group. {
     }This function returns a result that will either succeed or return an error.")
     RemoveMember<public>(Agent:agent)<transacts> : result(void, remove_member_error) =
         if (ExistingMemberInfo := MemberMap[Agent]):
@@ -72,15 +73,15 @@ agent_group<public><native>(member_info:subtype(member_info_interface)) := class
     RemoveMemberInternal<epic_internal><final><native_callable>(Agent:agent)<transacts> : result(void, remove_member_error) =
         RemoveMember(Agent)
 
-    @doc("Signalled whenever an agent successfully joins this agent group.{
+    @doc("Signalled whenever an agent successfully joins this agent group. {
     }Passes in the agent that joined along with their member_info.")
     AddMemberEvent<override><native><final> : listenable(tuple(agent, member_info)) = subscribable_event_intrnl(tuple(agent, member_info)){}
 
-    @doc("Signalled whenever an agent successfully leaves this agent group.{
+    @doc("Signalled whenever an agent successfully leaves this agent group. {
     }Passes in the agent that left along with their member_info.")
     RemoveMemberEvent<override><native><final> : listenable(tuple(agent, member_info)) = subscribable_event_intrnl(tuple(agent, member_info)){}
 
-    @doc("Signalled whenever the MemberInfo class is re-instantiated for a given agent.{
+    @doc("Signalled whenever the MemberInfo class is re-instantiated for a given agent. {
     }Passes in the agent that was updated along with their new member_info.")
     MemberInfoChangeEvent<override><native><final> : listenable(tuple(agent, member_info)) = subscribable_event_intrnl(tuple(agent, member_info)){}
 

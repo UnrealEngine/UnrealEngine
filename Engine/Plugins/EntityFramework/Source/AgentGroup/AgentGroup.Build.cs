@@ -4,32 +4,32 @@ using UnrealBuildTool;
 
 public class AgentGroup : ModuleRules
 {
-    public AgentGroup(ReadOnlyTargetRules Target) : base(Target)
-    {
-        PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-        
-        SetupVerse("/Verse.org/AgentGroup", VerseScope.PublicAPI);
+	public AgentGroup(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-        PublicDependencyModuleNames.AddRange(
-            new string[]
-            {
-                "Core",
-                "Verse",
-                "VerseNative",
-                "VerseSimulation"
-            }
-        );
+		SetupVerse("/Verse.org/AgentGroup", VerseScope.PublicAPI);
 
-        PrivateDependencyModuleNames.AddRange(
-            new string[]
-            {
-                "CoreUObject",
-                "Entity",
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"Entity",
+				"Verse",
+				"VerseNative",
+				"VerseSimulation"
+			}
+		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"CoreUObject",
 				"EntitySimulation",
 				"Solaris",
-                "uLangCore",
+				"uLangCore",
 				"VerseEngine",
-            }
-        );
-    }
+			}
+		);
+	}
 }
