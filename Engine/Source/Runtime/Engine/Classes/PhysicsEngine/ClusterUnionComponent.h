@@ -428,6 +428,16 @@ private:
 	// where the component hasn't been added to the cluster union on the GT causing a mismatch in behavior.
 	TMap<TObjectKey<UPrimitiveComponent>, FClusterUnionPendingAddData> PendingComponentSync;
 
+	// Client GT geometry merges deferred during network receive, so a burst of replicated adds rebuilds the geometry once.
+	struct FPendingGTGeometry
+	{
+		TArray<int32> BoneIds;
+		TArray<FTransform> ChildToParents;
+	};
+	TMap<TObjectKey<UPrimitiveComponent>, FPendingGTGeometry> PendingGTGeometry;
+	FDelegateHandle PendingGTGeometryFlushHandle;
+	FDelegateHandle PendingGTGeometryPhysicsFlushHandle;
+
 	// At every physics sync, we keep track of which shape index matches which child primitive component and bone.
 	TArray<FSafePhysicsObjectHandle> PerShapeComponentBone;
 
@@ -492,10 +502,14 @@ private:
 	ENGINE_API void VisitAllCurrentChildComponentsForCollision(ECollisionChannel TraceChannel, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParams, const struct FCollisionObjectQueryParams& ObjectParams, const TFunction<bool(UPrimitiveComponent*)>& Lambda) const;
 
 	// Merge all the physics objects geometries into the cluster union
-	ENGINE_API void AddGTParticleGeometry(const TArray<Chaos::FPhysicsObjectHandle>& PhysicsObjects);
+	ENGINE_API void AddGTParticleGeometry(const TArray<Chaos::FPhysicsObjectHandle>& PhysicsObjects, TConstArrayView<FTransform> ChildToParents = {});
 
 	// Remove all the physics objects geometries from the cluster union
 	ENGINE_API void RemoveGTParticleGeometry(const TSet<Chaos::FPhysicsObjectHandle>& PhysicsObjects);
+
+	void QueueGTParticleGeometry(TObjectKey<UPrimitiveComponent> ComponentKey, const TArray<int32>& BoneIds, const TArray<FTransform>& ChildToParents);
+	void FlushPendingGTParticleGeometry();
+	void ResetPendingGTParticleGeometry();
 
 	//~ Begin UActorComponent Interface
 public:

@@ -4,6 +4,7 @@
 #include "Chaos/ImplicitObject.h"
 #include "Chaos/Serializable.h"
 #include "Chaos/ShapeInstance.h"
+#include "Engine/NetDriver.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -49,6 +50,9 @@ namespace
 
 	bool GSkipZeroStateInOnRep = true;
 	FAutoConsoleVariableRef CVarSkipZeroState(TEXT("ClusterUnion.SkipZeroStateInOnRep"), GSkipZeroStateInOnRep, TEXT("Whether we skip 0 (uninitialized) states when running the onrep for the replicated rigid state of the cluster union"));
+
+	bool bDeferClientGeometryDuringNetReceive = false;
+	FAutoConsoleVariableRef CVarDeferClientGeometryDuringNetReceive(TEXT("ClusterUnion.DeferClientGeometryDuringNetReceive"), bDeferClientGeometryDuringNetReceive, TEXT("On clients, merge the game thread geometry of components added during network receive once afterwards instead of once per added component."));
 
 	template<typename PayloadType>
 	struct TClusterUnionAABBTreeStorageTraits
@@ -257,17 +261,27 @@ void UClusterUnionComponent::AddComponentToCluster(UPrimitiveComponent* InCompon
 		// This technically is giving us a false sense of security because when we get this notification, the primitive component will already have no physics proxy on it so we can't actually grab physics objects/particles from it.
 		InComponent->OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &UClusterUnionComponent::HandleComponentPhysicsStateChangePostAddIntoClusterUnion);
 
+		TArray<int32> BoneIDs;
+		GetBoneIDsFromComponentData(BoneIDs, PendingData);
+
 		if (bRebuildGeometry)
 		{
-			AddGTParticleGeometry(Objects);
+			const UNetDriver* NetDriver = GetWorld() ? GetWorld()->GetNetDriver() : nullptr;
+			const bool bHasShapes = PhysicsProxy->GetParticle_External() && !PhysicsProxy->GetParticle_External()->ShapesArray().IsEmpty();
+			if (bDeferClientGeometryDuringNetReceive && bHasShapes && BoneIDs.Num() == ChildToParents.Num() && NetDriver && NetDriver->IsInTick() && !IsAuthority())
+			{
+				QueueGTParticleGeometry(ComponentKey, BoneIDs, ChildToParents);
+			}
+			else
+			{
+				AddGTParticleGeometry(Objects);
+			}
 		}
 
 		PendingComponentSync.Add(ComponentKey, PendingData);
 
 		PhysicsProxy->AddPhysicsObjects_External(Objects);
 
-		TArray<int32> BoneIDs;
-		GetBoneIDsFromComponentData(BoneIDs, PendingData);
 		ForceSetChildToParent(InComponent, BoneIDs, ChildToParents);
 	}
 }
@@ -283,6 +297,7 @@ void UClusterUnionComponent::RemoveComponentFromCluster(UPrimitiveComponent* InC
 	}
 
 	const TObjectKey<UPrimitiveComponent> RemovedComponentKey(InComponent);
+	PendingGTGeometry.Remove(RemovedComponentKey);
 	const int32 NumRemoved = PendingComponentsToAdd.Remove(RemovedComponentKey);
 	if (NumRemoved > 0)
 	{
@@ -369,6 +384,18 @@ void UClusterUnionComponent::RemoveComponentBonesFromCluster(UPrimitiveComponent
 	}
 
 	TObjectKey<UPrimitiveComponent> ComponentKey(InComponent);
+
+	if (FPendingGTGeometry* PendingGeometry = PendingGTGeometry.Find(ComponentKey))
+	{
+		for (int32 Index = PendingGeometry->BoneIds.Num() - 1; Index >= 0; --Index)
+		{
+			if (BoneIds.Contains(PendingGeometry->BoneIds[Index]))
+			{
+				PendingGeometry->BoneIds.RemoveAtSwap(Index);
+				PendingGeometry->ChildToParents.RemoveAtSwap(Index);
+			}
+		}
+	}
 
 	// If we're removing bones from a component and it hasn't been added into the component yet, then we want to make sure 
 	// the set we actually want to add doesn't have the remove bones in it.
@@ -469,8 +496,10 @@ void UClusterUnionComponent::RemoveComponentBonesFromCluster(UPrimitiveComponent
 	}
 }
 
-void UClusterUnionComponent::AddGTParticleGeometry(const TArray<Chaos::FPhysicsObjectHandle>& PhysicsObjects)
+void UClusterUnionComponent::AddGTParticleGeometry(const TArray<Chaos::FPhysicsObjectHandle>& PhysicsObjects, TConstArrayView<FTransform> ChildToParents)
 {
+	check(ChildToParents.IsEmpty() || ChildToParents.Num() == PhysicsObjects.Num());
+
 	if (!PhysicsProxy)
 	{
 		return;
@@ -483,8 +512,9 @@ void UClusterUnionComponent::AddGTParticleGeometry(const TArray<Chaos::FPhysicsO
 	TArray<Chaos::FPBDRigidParticle*> ShapeParticles;
 	
 	const FTransform ClusterWorldTM = GetComponentTransform();
-	for (Chaos::FPhysicsObjectHandle PhysicsObject : PhysicsObjects)
+	for (int32 Index = 0; Index < PhysicsObjects.Num(); ++Index)
 	{
+		const Chaos::FPhysicsObjectHandle PhysicsObject = PhysicsObjects[Index];
 		const int32 BoneId = Chaos::FPhysicsObjectInterface::GetId(PhysicsObject);
 		if (BoneId == INDEX_NONE)
 		{
@@ -495,7 +525,7 @@ void UClusterUnionComponent::AddGTParticleGeometry(const TArray<Chaos::FPhysicsO
 		if (RigidParticle && RigidParticle->GetGeometry())
 		{
 			const FTransform ChildWorldTM{ RigidParticle->R(), RigidParticle->X() };
-			const FTransform Frame = ChildWorldTM.GetRelativeTransform(ClusterWorldTM);
+			const FTransform Frame = ChildToParents.IsEmpty() ? ChildWorldTM.GetRelativeTransform(ClusterWorldTM) : ChildToParents[Index];
 			ImplicitObjects.Add(Chaos::FImplicitObjectPtr(Chaos::FClusterUnionManager::CreateTransformGeometryForClusterUnion<Chaos::EThreadContext::External>(RigidParticle, Frame)));
 			ShapeParticles.Add(RigidParticle);
 		}
@@ -556,12 +586,84 @@ void UClusterUnionComponent::RemoveGTParticleGeometry(const TSet<Chaos::FPhysics
 	}
 }
 
+void UClusterUnionComponent::QueueGTParticleGeometry(TObjectKey<UPrimitiveComponent> ComponentKey, const TArray<int32>& BoneIds, const TArray<FTransform>& ChildToParents)
+{
+	FPendingGTGeometry& Pending = PendingGTGeometry.FindOrAdd(ComponentKey);
+	Pending.BoneIds.Append(BoneIds);
+	Pending.ChildToParents.Append(ChildToParents);
+
+	if (!PendingGTGeometryFlushHandle.IsValid())
+	{
+		PendingGTGeometryFlushHandle = GetWorld()->OnPostTickDispatch().AddUObject(this, &UClusterUnionComponent::FlushPendingGTParticleGeometry);
+	}
+
+	// Catches adds that miss the flush above, such as packets replayed during the net driver's own PostTickDispatch.
+	if (!PendingGTGeometryPhysicsFlushHandle.IsValid())
+	{
+		if (FPhysScene_Chaos* Scene = GetChaosScene())
+		{
+			PendingGTGeometryPhysicsFlushHandle = Scene->OnPhysScenePreTick.AddWeakLambda(this, [this](FPhysScene_Chaos*, float)
+			{
+				FlushPendingGTParticleGeometry();
+			});
+		}
+	}
+}
+
+void UClusterUnionComponent::FlushPendingGTParticleGeometry()
+{
+	TMap<TObjectKey<UPrimitiveComponent>, FPendingGTGeometry> Pending = MoveTemp(PendingGTGeometry);
+	ResetPendingGTParticleGeometry();
+
+	TArray<Chaos::FPhysicsObjectHandle> Objects;
+	TArray<FTransform> ChildToParents;
+	for (const TPair<TObjectKey<UPrimitiveComponent>, FPendingGTGeometry>& Entry : Pending)
+	{
+		UPrimitiveComponent* Component = Entry.Key.ResolveObjectPtr();
+		if (Component && Component->HasValidPhysicsState())
+		{
+			Objects.Append(GetAllPhysicsObjectsById(Component, Entry.Value.BoneIds));
+			ChildToParents.Append(Entry.Value.ChildToParents);
+		}
+	}
+
+	if (!Objects.IsEmpty())
+	{
+		AddGTParticleGeometry(Objects, ChildToParents);
+	}
+}
+
+void UClusterUnionComponent::ResetPendingGTParticleGeometry()
+{
+	PendingGTGeometry.Reset();
+
+	if (PendingGTGeometryFlushHandle.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->OnPostTickDispatch().Remove(PendingGTGeometryFlushHandle);
+		}
+		PendingGTGeometryFlushHandle.Reset();
+	}
+
+	if (PendingGTGeometryPhysicsFlushHandle.IsValid())
+	{
+		if (FPhysScene_Chaos* Scene = GetChaosScene())
+		{
+			Scene->OnPhysScenePreTick.Remove(PendingGTGeometryPhysicsFlushHandle);
+		}
+		PendingGTGeometryPhysicsFlushHandle.Reset();
+	}
+}
+
 void UClusterUnionComponent::ForceRebuildGTParticleGeometry()
 {
 	if (!PhysicsProxy)
 	{
 		return;
 	}
+
+	FlushPendingGTParticleGeometry();
 
 	// This is an assumption that all the physics objects are part of this scene and thus this is the right thing to lock.
 	FLockedReadPhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockRead(GetWorld()->GetPhysicsScene());
@@ -811,6 +913,8 @@ void UClusterUnionComponent::OnDestroyPhysicsState()
 
 	// Mirror the OnCreatePhysicsState registration. Safe no op for non replicating actors.
 	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
+
+	ResetPendingGTParticleGeometry();
 
 	if (!PhysicsProxy)
 	{
