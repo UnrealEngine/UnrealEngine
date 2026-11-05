@@ -14,6 +14,7 @@
 #include "Provenance/Settings/EngineIdentitySettings.h"
 #include "Provenance/Settings/ProvenanceSettings.h"
 #include "Provenance/Settings/ProvenanceThumbnailSettings.h"
+#include "Provenance/Signing/StandardSigningSetupC2PA.h"
 #include "Settings/ProvenanceSettingsPerUserC2PA.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -58,7 +59,11 @@ void FProvenanceC2PAModule::StartupModule()
 		TAttribute<FProvenanceThumbnailSettings>::CreateLambda([] { return GetDefault<UProvenanceSettings>()->Thumbnails; }),
 		TAttribute<AssetProvenance::FSensitiveDataSettings>::CreateLambda([] { return GetDefault<UProvenanceSettings>()->SensitiveData; })
 		);
-	AssetProvenance::IAssetProvenanceModule::Get().RegisterProvenanceStandard(StandardIdentifier, ProvenanceStandard.ToSharedRef());
+	const AssetProvenance::FProvenanceStandardRegistration Registration{
+		.Standard = ProvenanceStandard.ToSharedRef(),
+		.SigningSetup = MakeShared<FStandardSigningSetupC2PA>()
+	};
+	AssetProvenance::IAssetProvenanceModule::Get().RegisterProvenanceStandard(StandardIdentifier, Registration);
 #endif
 }
 

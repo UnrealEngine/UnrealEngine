@@ -51,9 +51,12 @@ static TSharedRef<FUnrealAssetProvenance> AddEntry(
 	FObjectKey InPackageKey,
 	UObject& InAsset,
 	FName InStandardIdentifier,
-	TUniquePtr<IDataProvenance> InProvenance)
+	TUniquePtr<IDataProvenance> InProvenance,
+	const TSharedRef<FSigningSetupWorkflow>& InSigningSetupWorkflow)
 {
-	const TSharedRef<FUnrealAssetProvenance> Entry = MakeShared<FUnrealAssetProvenance>(InAsset, InStandardIdentifier, MoveTemp(InProvenance));
+	const TSharedRef<FUnrealAssetProvenance> Entry = MakeShared<FUnrealAssetProvenance>(
+		InAsset, InStandardIdentifier, MoveTemp(InProvenance), InSigningSetupWorkflow
+		);
 	InOutMap.Add(InPackageKey, Entry);
 	return Entry;
 }
@@ -177,7 +180,8 @@ static bool HasOpenEdit(const FProvenanceMap& InMap)
 
 namespace UE::AssetProvenance
 {
-FUnrealAssetProvenanceManager::FUnrealAssetProvenanceManager()
+FUnrealAssetProvenanceManager::FUnrealAssetProvenanceManager(TSharedRef<FSigningSetupWorkflow> InSigningSetupWorkflow)
+	: SigningSetupWorkflow(MoveTemp(InSigningSetupWorkflow))
 {
 	FCoreUObjectDelegates::OnObjectRenamed.AddRaw(this, &FUnrealAssetProvenanceManager::OnObjectRenamed);
 	FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FUnrealAssetProvenanceManager::OnPackageReloaded);
@@ -250,7 +254,7 @@ TValueOrError<TSharedRef<IUnrealAssetProvenance>, FFindProvenanceError> FUnrealA
 	UAssetProvenanceStorage::RecordAssetPath(InAsset, *Found.Provenance);
 
 	const TSharedRef<FUnrealAssetProvenance> Entry = AccessDetail::AddEntry(
-		ProvenanceByPackage, PackageKey, InAsset, Found.Identifier, MoveTemp(Found.Provenance)
+		ProvenanceByPackage, PackageKey, InAsset, Found.Identifier, MoveTemp(Found.Provenance), SigningSetupWorkflow
 		);
 	Entry->OnSensitiveDataUnstorable().AddRaw(this, &FUnrealAssetProvenanceManager::HandleSensitiveDataUnstorable);
 	return MakeValue(StaticCastSharedRef<IUnrealAssetProvenance>(Entry));
@@ -295,7 +299,7 @@ TValueOrError<TSharedRef<IUnrealAssetProvenance>, FAttachProvenanceError> FUnrea
 	}
 
 	const TSharedRef<FUnrealAssetProvenance> Entry = AccessDetail::AddEntry(
-		ProvenanceByPackage, FObjectKey(Package), InAsset, InStandard.Identifier, MoveTemp(InProvenance)
+		ProvenanceByPackage, FObjectKey(Package), InAsset, InStandard.Identifier, MoveTemp(InProvenance), SigningSetupWorkflow
 		);
 	Entry->OnSensitiveDataUnstorable().AddRaw(this, &FUnrealAssetProvenanceManager::HandleSensitiveDataUnstorable);
 	return MakeValue(StaticCastSharedRef<IUnrealAssetProvenance>(Entry));

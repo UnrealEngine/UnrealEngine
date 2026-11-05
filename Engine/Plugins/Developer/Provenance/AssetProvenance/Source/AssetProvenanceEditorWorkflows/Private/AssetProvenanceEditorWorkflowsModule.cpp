@@ -10,6 +10,8 @@ namespace UE::AssetProvenanceEditorWorkflows
 {
 void FAssetProvenanceEditorWorkflowsModule::StartupModule()
 {
+	DefaultSigningSetUpNotifier = MakeUnique<FDefaultSigningSetUpNotifier>();
+
 	if (GEngine && GEngine->IsInitialized())
 	{
 		OnPostEngineInit();
@@ -24,6 +26,7 @@ void FAssetProvenanceEditorWorkflowsModule::ShutdownModule()
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	ExportProvenanceFeature.Reset();
 	ImportProvenanceWorkflow.Reset();
+	DefaultSigningSetUpNotifier.Reset();
 }
 
 void FAssetProvenanceEditorWorkflowsModule::OnPostEngineInit()
