@@ -4,6 +4,8 @@
 
 #include "CanvasTypes.h"
 
+struct FPSOPrecacheVertexFactoryData;
+
 /**
 * Info needed to render a single FTileRenderer
 */
@@ -72,6 +74,12 @@ public:
 	* @param return number of tiles added
 	*/
 	int32 AddTile(float X, float Y, float SizeX, float SizeY, float U, float V, float SizeU, float SizeV, FHitProxyId HitProxyId, FColor InColor);
+
+	/**
+	 * Vertex factory data for PSO precaching of materials drawn as canvas tiles, e.g. with UCanvas::K2_DrawMaterial.
+	 * Includes the tile vertex declaration on platforms without manual vertex fetch.
+	 */
+	static ENGINE_API FPSOPrecacheVertexFactoryData GetPSOPrecacheVertexFactoryData();
 
 private:
 	class FTileVertexFactory;

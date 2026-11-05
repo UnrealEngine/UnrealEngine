@@ -11,6 +11,7 @@
 #include "RHIStaticStates.h"
 #include "EngineModule.h"
 #include "MeshPassProcessor.h"
+#include "PSOPrecache.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
 #include "SceneView.h"
@@ -24,6 +25,24 @@ DECLARE_GPU_STAT_NAMED(CanvasDrawTiles, TEXT("CanvasDrawTiles"));
 
 static const uint32 CanvasTileVertexCount = 4;
 static const uint32 CanvasTileIndexCount = 6;
+
+// CPU side of the tile vertex buffers: sets the formats and strides the vertex declaration is built from.
+static void InitTileVertexBuffers(FStaticMeshVertexBuffers& VertexBuffers, uint32 NumVertices)
+{
+	VertexBuffers.PositionVertexBuffer.Init(NumVertices);
+	VertexBuffers.StaticMeshVertexBuffer.Init(NumVertices, 1);
+	VertexBuffers.ColorVertexBuffer.Init(NumVertices);
+}
+
+// The tile vertex factory's stream binds, shared with the PSO precache vertex declaration.
+static void BindTileVertexData(const FStaticMeshVertexBuffers& VertexBuffers, const FVertexFactory* VertexFactory, FLocalVertexFactory::FDataType& Data)
+{
+	VertexBuffers.PositionVertexBuffer.BindPositionVertexBuffer(VertexFactory, Data);
+	VertexBuffers.StaticMeshVertexBuffer.BindTangentVertexBuffer(VertexFactory, Data);
+	VertexBuffers.StaticMeshVertexBuffer.BindPackedTexCoordVertexBuffer(VertexFactory, Data);
+	VertexBuffers.StaticMeshVertexBuffer.BindLightMapVertexBuffer(VertexFactory, Data, 0);
+	VertexBuffers.ColorVertexBuffer.BindColorVertexBuffer(VertexFactory, Data);
+}
 
 class FCanvasTileRendererItem::FTileVertexFactory : public FLocalVertexFactory
 {
@@ -45,11 +64,7 @@ FCanvasTileRendererItem::FTileVertexFactory::FTileVertexFactory(
 void FCanvasTileRendererItem::FTileVertexFactory::InitResource(FRHICommandListBase& RHICmdList)
 {
 	FLocalVertexFactory::FDataType VertexData;
-	VertexBuffers->PositionVertexBuffer.BindPositionVertexBuffer(this, VertexData);
-	VertexBuffers->StaticMeshVertexBuffer.BindTangentVertexBuffer(this, VertexData);
-	VertexBuffers->StaticMeshVertexBuffer.BindPackedTexCoordVertexBuffer(this, VertexData);
-	VertexBuffers->StaticMeshVertexBuffer.BindLightMapVertexBuffer(this, VertexData, 0);
-	VertexBuffers->ColorVertexBuffer.BindColorVertexBuffer(this, VertexData);
+	BindTileVertexData(*VertexBuffers, this, VertexData);
 	SetData(RHICmdList, VertexData);
 
 	FLocalVertexFactory::InitResource(RHICmdList);
@@ -159,9 +174,7 @@ void FCanvasTileRendererItem::FRenderData::InitTileMesh(FRHICommandListBase& RHI
 	const uint32 TotalVertexCount = GetNumVertices();
 	const uint32 TotalIndexCount = GetNumIndices();
 
-	StaticMeshVertexBuffers.PositionVertexBuffer.Init(TotalVertexCount);
-	StaticMeshVertexBuffers.StaticMeshVertexBuffer.Init(TotalVertexCount, 1);
-	StaticMeshVertexBuffers.ColorVertexBuffer.Init(TotalVertexCount);
+	InitTileVertexBuffers(StaticMeshVertexBuffers, TotalVertexCount);
 	
 	IndexBuffer.Indices.SetNum(TotalIndexCount);
 	// Make sure the index buffer is using the appropriate size :
@@ -321,6 +334,23 @@ bool FCanvasTileRendererItem::Render_RenderThread(FCanvasRenderContext& RenderCo
 	}
 
 	return true;
+}
+
+FPSOPrecacheVertexFactoryData FCanvasTileRendererItem::GetPSOPrecacheVertexFactoryData()
+{
+	if (FLocalVertexFactory::StaticType.SupportsManualVertexFetch(GMaxRHIFeatureLevel))
+	{
+		return FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType);
+	}
+
+	// Without manual vertex fetch the PSO needs the vertex declaration, so build the one the tile vertex factory uses.
+	FStaticMeshVertexBuffers VertexBuffers;
+	InitTileVertexBuffers(VertexBuffers, CanvasTileVertexCount);
+	FLocalVertexFactory::FDataType VertexData;
+	BindTileVertexData(VertexBuffers, nullptr, VertexData);
+	FVertexDeclarationElementList Elements;
+	FLocalVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, false, VertexData, Elements);
+	return FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType, Elements);
 }
 
 bool FCanvasTileRendererItem::IsMatch(const FMaterialRenderProxy* InMaterialRenderProxy, const FCanvas::FTransformEntry& InTransform)
