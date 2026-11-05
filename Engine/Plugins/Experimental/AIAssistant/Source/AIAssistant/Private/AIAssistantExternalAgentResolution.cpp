@@ -10,18 +10,21 @@ namespace UE::AIAssistant
 {
 	FConfig ResolveExternalAgent(FConfig Config, const TOptional<FExternalAgentLaunch>& SettingsAgent)
 	{
-		if (Config.Agent.IsSet())
-		{
-			return Config;
-		}
-		if (SettingsAgent.IsSet())
+		if (!Config.Agent.IsSet() && SettingsAgent.IsSet())
 		{
 			FAgentConfig Agent;
 			Agent.Command = SettingsAgent->Command;
 			Agent.Arguments = SettingsAgent->Arguments;
 			Config.Agent = MoveTemp(Agent);
 		}
-		Config.MainUrl = SetExternalAgentModeUrlParameter(Config.MainUrl, SettingsAgent.IsSet());
+		// The agent alone decides the mode, so the URL tells pages that boot from it the same.
+		// A main_url that already asks for the right mode stays as written, so the order of its
+		// query is kept.
+		const bool bEnabled = IsAgentProcessHostEnabled(Config);
+		if (IsExternalAgentModeRequested(Config.MainUrl) != bEnabled)
+		{
+			Config.MainUrl = SetExternalAgentModeUrlParameter(Config.MainUrl, bEnabled);
+		}
 		return Config;
 	}
 

@@ -51,12 +51,27 @@ void FAIAssistantExternalAgentResolutionTest::Define()
 			TestTrue(TEXT("Bridge"), IsAgentProcessHostEnabled(Config));
 		});
 
-		It(TEXT("Uses a file that names an agent as it is, without its mode parameter"), [this]() -> void
+		It(TEXT("Turns the mode on for a file that names an agent without the mode parameter"), [this]() -> void
 		{
 			const FConfig Config = ResolveExternalAgent(
 				MakeConfig(TEXT("https://assistant.example/a/"), TEXT("file-agent")), SettingsAgent);
-			TestEqual(TEXT("main_url"), Config.MainUrl, TEXT("https://assistant.example/a/"));
+			TestEqual(TEXT("main_url"), Config.MainUrl, TEXT("https://assistant.example/a/?externalAgent=1"));
 			TestEqual(TEXT("Agent"), DescribeAgent(Config), TEXT("file-agent []"));
+			TestTrue(TEXT("Bridge"), IsAgentProcessHostEnabled(Config));
+		});
+
+		It(TEXT("Keeps a main_url that already asks for the mode as written"), [this]() -> void
+		{
+			const FConfig Config = ResolveExternalAgent(
+				MakeConfig(TEXT("https://assistant.example/a/?externalAgent=1&sig=abc"), TEXT("file-agent")), SettingsAgent);
+			TestEqual(TEXT("main_url"), Config.MainUrl, TEXT("https://assistant.example/a/?externalAgent=1&sig=abc"));
+		});
+
+		It(TEXT("Leaves the mode off for an agent on a main_url that cannot use agents"), [this]() -> void
+		{
+			const FConfig Config = ResolveExternalAgent(
+				MakeConfig(TEXT("http://assistant.example/a/?externalAgent=1"), TEXT("file-agent")), SettingsAgent);
+			TestEqual(TEXT("main_url"), Config.MainUrl, TEXT("http://assistant.example/a/"));
 			TestFalse(TEXT("Bridge"), IsAgentProcessHostEnabled(Config));
 		});
 

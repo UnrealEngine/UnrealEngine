@@ -135,7 +135,41 @@ namespace UE::AIAssistant
 
 	bool IsAgentProcessHostEnabled(const FConfig& Config)
 	{
-		return IsExternalAgentModeRequested(Config.MainUrl) && Config.Agent.IsSet();
+		return Config.Agent.IsSet() && CanMainUrlUseAgents(Config.MainUrl);
+	}
+
+	bool CanMainUrlUseAgents(const FString& MainUrl)
+	{
+		// IsSecureProtocol compares the scheme ignoring case.
+		const TOptional<bool> bIsSecure = FPlatformHttp::IsSecureProtocol(MainUrl);
+		if (bIsSecure.IsSet())
+		{
+			if (bIsSecure.GetValue())
+			{
+				return true;
+			}
+			// Plain HTTP is safe only from this machine, where nothing on the network can change
+			// the page on its way to the panel. GetUrlDomain keeps user information such as
+			// localhost:pw@ in http://localhost:pw@example.com/, which the browser would send to
+			// example.com, so read the authority here and refuse any with user information.
+			const int32 AuthorityStart = MainUrl.Find(TEXT("://")) + 3;
+			int32 AuthorityEnd = AuthorityStart;
+			while (AuthorityEnd < MainUrl.Len() && MainUrl[AuthorityEnd] != TEXT('/')
+				&& MainUrl[AuthorityEnd] != TEXT('?') && MainUrl[AuthorityEnd] != TEXT('#'))
+			{
+				++AuthorityEnd;
+			}
+			const FString Authority = MainUrl.Mid(AuthorityStart, AuthorityEnd - AuthorityStart);
+			if (Authority.Contains(TEXT("@")))
+			{
+				return false;
+			}
+			FString Host = Authority;
+			Authority.Split(TEXT(":"), &Host, nullptr);
+			return Host.Equals(TEXT("localhost"), ESearchCase::IgnoreCase) || Host == TEXT("127.0.0.1");
+		}
+		// Not file URLs: a path can name a network drive or share whose pages others can change.
+		return false;
 	}
 
 	bool IsMainPageUrl(const FString& MainUrl, const FString& Url)

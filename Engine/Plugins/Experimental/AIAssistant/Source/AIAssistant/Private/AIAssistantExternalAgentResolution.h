@@ -9,8 +9,8 @@
 
 namespace UE::AIAssistant
 {
-	// Preserves Config, including its URL, when it names an agent. Otherwise, SettingsAgent
-	// supplies the command and determines whether the URL enables external-agent mode.
+	// Preserves the agent Config names, and otherwise takes the command from SettingsAgent. Sets
+	// the URL's external-agent mode parameter to whether an agent runs, for pages that boot from it.
 	FConfig ResolveExternalAgent(FConfig Config, const TOptional<FExternalAgentLaunch>& SettingsAgent);
 
 	// Removes every external-agent mode parameter from the query, then appends one set to "1"

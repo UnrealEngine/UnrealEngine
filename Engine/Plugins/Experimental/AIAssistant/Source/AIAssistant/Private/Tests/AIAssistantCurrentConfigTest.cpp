@@ -12,6 +12,7 @@
 #include "AIAssistantConfig.h"
 #include "AIAssistantCurrentConfig.h"
 #include "AIAssistantExternalAgentMode.h"
+#include "AIAssistantExternalAgentResolution.h"
 #include "AIAssistantTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -62,7 +63,8 @@ void AIAssistantCurrentConfig::Define()
 		{
 			It(TEXT("Should load the configuration"), [this]
 				{
-					FConfig ExpectedConfig = FConfig::Load();
+					// Load resolves the agent, which can change main_url.
+					const FConfig ExpectedConfig = ResolveExternalAgent(FConfig::Load(), {});
 					FCurrentConfig CurrentConfig;
 					auto LoadedConfig = CurrentConfig.Load();
 					if (!TestTrue(TEXT("Config is loaded"), LoadedConfig.IsValid())) return;
@@ -120,7 +122,8 @@ void AIAssistantCurrentConfig::Define()
 		{
 			It(TEXT("Should load the configuration"), [this]
 				{
-					FConfig ExpectedConfig = FConfig::Load();
+					// Load resolves the agent, which can change main_url.
+					const FConfig ExpectedConfig = ResolveExternalAgent(FConfig::Load(), {});
 					FCurrentConfig CurrentConfig;
 					auto LoadedConfig = CurrentConfig.GetOrLoad();
 					if (!TestTrue(TEXT("Config is loaded"), LoadedConfig.IsValid())) return;
