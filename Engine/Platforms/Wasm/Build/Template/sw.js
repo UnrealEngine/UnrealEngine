@@ -85,22 +85,54 @@ const isDesktopTierFile = (url) => /[-_.]S[FP]_WEBGPU_SM5(?:[-_.]|$)/i.test(url.
 // start files are still prefetched as early as before, since the global library is on the engine's critical path (waiting
 // for the start-up containers before loading them put the ready line 1.3 s later at 300 Mbit/s)
 const isDesktopTierBootFile = (url) => /^(?:GlobalShaderCache-|ShaderArchive-Global-|PipelinePrewarm-)/i.test(url.split('/').pop());
+// The mobile tier's start file is its pipeline prewarm list (WasmPipelinePrewarm.cpp reads the running tier's list at the end of
+// engine init); without this it loaded only when the engine read it. The same bytes, read on every start, only sooner
+const isMobileTierBootFile = (url) => /^PipelinePrewarm-/i.test(url.split('/').pop()) && !isDesktopTierFile(url);
 async function prefetchTier(clientId, tier) {
-  if (tier !== 'desktop') return;
+  if (tier !== 'desktop' && tier !== 'mobile') return;
   const map = await manifestFor(clientId);
   // the game's script and wasm loads end first (Chrome failed the wasm read with net::ERR_BLOB_OUT_OF_MEMORY when these files
   // loaded alongside it); the page posts after the wasm compiled, so this only holds a page that posts earlier
   const code = [...map.entries()].filter(([url]) => /\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(url))
     .map(([url, entry]) => pending.get(url + '?v=' + entry.sha1)).filter(Boolean);
   if (code.length) {
-    post({ type: 'log', text: `SW TIER desktop waits for ${code.length} code loads` });
+    post({ type: 'log', text: `SW TIER ${tier} waits for ${code.length} code loads` });
     await Promise.all(code);
+  }
+  if (tier === 'mobile') {
+    const lists = [...map.entries()].filter(([url, entry]) => isMobileTierBootFile(url) && cacheable(url, entry));
+    if (!lists.length) return;
+    post({ type: 'log', text: `SW TIER mobile: ${lists.length} start files (${lists.map(([url]) => url.split('/').pop()).join(', ')})` });
+    await Promise.all(lists.map(([url, entry]) => fillIfRoom(url, entry)));
+    return;
   }
   const tierFiles = [...map.entries()].filter(([url]) => isDesktopTierFile(url));
   const files = tierFiles.filter(([url, entry]) => isDesktopTierBootFile(url) && cacheable(url, entry));
   post({ type: 'log', text: `SW TIER desktop: ${files.length} loose files (${files.map(([url]) => url.split('/').pop()).join(', ')}); ` +
     `${tierFiles.length - files.length} more load when read` });
-  await Promise.all(files.map(async ([url, entry]) => { if (await fits(entry.size)) await fill(url, entry); }));
+  await Promise.all(files.map(([url, entry]) => fillIfRoom(url, entry)));
+}
+// A tier's start file loads when it is stored already or its load is under way or done in this worker (no room needed), or when
+// it fits. The room check only asks (fits(..., false)): a prefetch that finds no room skips the file, which then loads when read,
+// and never marks the storage low for every later file (an estimate taken while another load writes can be stale). It resolves
+// once the file's cache writes are done too, so the message event that waits for it (waitUntil) holds the worker until then
+async function fillIfRoom(url, entry) {
+  const key = url + '?v=' + entry.sha1;
+  const loading = () => pending.has(key) || blobs.has(key);   // asked again after each wait: a read may start the load meanwhile
+  const cache = loading() ? null : await caches.open(CACHE);
+  const lookup = !!cache && !loading() && await mayBeStored(key);
+  const stored = lookup && !loading() && !!(await cachedResponse(cache, key));
+  if (!loading() && !stored) {
+    // a load an earlier visit cut off resumes after the pieces it stored: only the rest needs room
+    const kept = lookup && !entry.parts && entry.size ? (await storedPieces(cache, key)).length * CACHE_PART_BYTES : 0;
+    if (!loading() && !(await fits(Math.max(0, entry.size - kept), false))) {
+      post({ type: 'log', text: `SW TIER ${url.split('/').pop()} not prefetched: no room now (it loads when read)` });
+      return;
+    }
+  }
+  await fill(url, entry);
+  const writing = writes.get(key);
+  if (writing) await writing;
 }
 
 // Each page reads the build it booted with. The page posts the wasm-cache.json it read ('bind'); its requests,
@@ -414,11 +446,13 @@ function cacheable(url, entry) {
   }
   return false;
 }
-async function fits(bytes) {
+// mark: false asks only (a prefetch's own decision): no room then does not mark the storage low for every later file
+async function fits(bytes, mark = true) {
   if (storageLow) return false;
   try {
     const { quota, usage } = await self.navigator.storage.estimate();
     if (quota && usage !== undefined && usage + bytes > quota * 0.95) {
+      if (!mark) return false;
       storageLow = true;
       post({ type: 'log', text: `SW STORAGE_LOW usage ${usage} + ${bytes} of quota ${quota}: reading from the network` });
       post({ type: 'storage-low', usage, quota, bytes });
@@ -1121,7 +1155,9 @@ self.addEventListener('fetch', (event) => {
     // Not cached yet: wait for the whole file. The game reads nearly all of each container before the site is ready
     // (58.7 of 60.6 MB of the main .ucas), so one Brotli load of the whole file is about a third of the bytes of
     // the reads
-    if (!cacheable(url, entry) || !(await fits(entry.size))) return toNetwork(url, range);
+    // (a file whose load is under way, a tier prefetch's for one, joins that load: its bytes are being stored already and never
+    // count against the room again)
+    if (!cacheable(url, entry) || (!pending.has(key) && !(await fits(entry.size)))) return toNetwork(url, range);
     // The event holds the worker until the whole-file load and its cache writes (pieces, sha1 check, index) are done
     const filling = fill(url, entry);
     holdFor(event, filling.then(() => writes.get(key)).catch(() => {}));
