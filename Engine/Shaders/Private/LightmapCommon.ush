@@ -108,7 +108,7 @@ void GetLightMapColorLQ( VTPageTableResult LightmapVTPageTableResult, LightmapUV
 	{
 		half SubsurfaceDirectionality = max(0.0, dot(SH, float4(-WorldNormal.yzx, 1)));
 		half SubsurfaceLuma = L * SubsurfaceDirectionality;
-		OutSubsurfaceLighting = LogRGB * (SubsurfaceLuma / LogL);
+		OutSubsurfaceLighting = LogRGB * (SubsurfaceLuma / max(0.00001f, LogL));
 	}
 	#endif
 #else
@@ -118,7 +118,7 @@ void GetLightMapColorLQ( VTPageTableResult LightmapVTPageTableResult, LightmapUV
 	if (bEvaluateBackface)
 	{
 		half SubsurfaceLuma = L * Directionality;
-		OutSubsurfaceLighting = LogRGB * (SubsurfaceLuma / LogL);
+		OutSubsurfaceLighting = LogRGB * (SubsurfaceLuma / max(0.00001f, LogL));
 	}
 	#endif
 #endif
