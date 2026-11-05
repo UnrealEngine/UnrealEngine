@@ -835,7 +835,9 @@ namespace  UE::Mutable::Private
     	// Dereference optimization. LiveInstance keeps them alive.
 		FModel& Model;
 		const FProgram& Program;
-		const FParameters& Parameters;
+
+		/** Null if the program has no parameters, e.g. when evaluating constants during compilation. */
+		const FParameters* Parameters;
     	
     	TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
     

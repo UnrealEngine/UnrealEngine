@@ -547,6 +547,7 @@ namespace UE::Mutable::Private
 
 		check(Program.Parameters.IsEmpty());
 		Program.Parameters = Parameters;
+		Program.RebuildParameterIndices();
 
 		// Preallocate ample memory
 		Program.ByteCode.Reserve(16 * 1024 * 1024);

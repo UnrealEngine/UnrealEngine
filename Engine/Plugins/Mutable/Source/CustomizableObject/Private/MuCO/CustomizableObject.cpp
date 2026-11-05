@@ -30,6 +30,7 @@
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 #include "MuR/Model.h"
 #include "MuR/Operations.h"
+#include "MuR/Parameters.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -981,9 +982,15 @@ int32 UCustomizableObject::GetStateParameterCount(const FString& StateName) cons
 
 FString UCustomizableObject::GetStateParameterName(const FString& StateName, int32 ParameterIndex) const
 {
-	int32 StateIndex = GetPrivate()->FindState(StateName);
+	const TSharedPtr<const UE::Mutable::Private::FModel> Model = GetPrivate()->GetModel();
+	if (!Model)
+	{
+		UE_LOGF(LogMutable, Error, "Tried to get the state [%ls] parameter [%d] of the Customizable Object [%ls] without a model.", *StateName, ParameterIndex, *GetName());
+		return FString();
+	}
 
-	return GetParameterName(GetPrivate()->GetStateParameterIndex(StateIndex, ParameterIndex));
+	const int32 StateIndex = Model->FindState(StateName);
+	return GetParameterName(Model->GetStateParameterIndex(StateIndex, ParameterIndex));
 }
 
 
@@ -1125,13 +1132,15 @@ bool UCustomizableObjectPrivate::ShouldUseLegacyLayouts() const
 #endif
 
 
-const FString& UCustomizableObjectPrivate::GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const
+FString UCustomizableObjectPrivate::GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const
 {
-	if (ParamIndex >= 0 && ParamIndex < ParameterProperties.Num())
+	const TSharedPtr<const UE::Mutable::Private::FModel> Model = GetModel();
+	if (Model && Model->GetProgram().Parameters.IsValidIndex(ParamIndex))
 	{
-		if (K >= 0 && K < GetEnumParameterNumValues(ParamIndex))
+		const TArray<UE::Mutable::Private::FParameterDesc::FIntValueDesc>& PossibleValues = Model->GetProgram().Parameters[ParamIndex].PossibleValues;
+		if (PossibleValues.IsValidIndex(K))
 		{
-			return ParameterProperties[ParamIndex].PossibleValues[K].Name;
+			return PossibleValues[K].Name;
 		}
 		else
 		{
@@ -1140,22 +1149,23 @@ const FString& UCustomizableObjectPrivate::GetIntParameterAvailableOption(int32 
 	}
 	else
 	{
-		UE_LOGF(LogMutable, Warning, "Index [%d] out of ParameterProperties bounds at GetIntParameterAvailableOption at CO %ls.", ParamIndex, *GetName());
+		UE_LOGF(LogMutable, Warning, "Index [%d] out of parameters bounds at GetIntParameterAvailableOption at CO %ls.", ParamIndex, *GetName());
 	}
 
-	return s_EmptyString;
+	return FString();
 }
 
 
 int32 UCustomizableObjectPrivate::GetEnumParameterNumValues(int32 ParamIndex) const
 {
-	if (ParamIndex >= 0 && ParamIndex < ParameterProperties.Num())
+	const TSharedPtr<const UE::Mutable::Private::FModel> Model = GetModel();
+	if (Model && Model->GetProgram().Parameters.IsValidIndex(ParamIndex))
 	{
-		return ParameterProperties[ParamIndex].PossibleValues.Num();
+		return Model->GetProgram().Parameters[ParamIndex].PossibleValues.Num();
 	}
 	else
 	{
-		UE_LOGF(LogMutable, Warning, "Index [%d] out of ParameterProperties bounds at GetIntParameterNumOptions at CO %ls.", ParamIndex, *GetName());
+		UE_LOGF(LogMutable, Warning, "Index [%d] out of parameters bounds at GetIntParameterNumOptions at CO %ls.", ParamIndex, *GetName());
 	}
 
 	return 0;
@@ -1164,9 +1174,10 @@ int32 UCustomizableObjectPrivate::GetEnumParameterNumValues(int32 ParamIndex) co
 
 FString UCustomizableObjectPrivate::FindIntParameterValueName(int32 ParamIndex, int32 ParamValue) const
 {
-	if (ParamIndex >= 0 && ParamIndex < ParameterProperties.Num())
+	const TSharedPtr<const UE::Mutable::Private::FModel> Model = GetModel();
+	if (Model && Model->GetProgram().Parameters.IsValidIndex(ParamIndex))
 	{
-		const TArray<FMutableModelParameterValue> & PossibleValues = ParameterProperties[ParamIndex].PossibleValues;
+		const TArray<UE::Mutable::Private::FParameterDesc::FIntValueDesc>& PossibleValues = Model->GetProgram().Parameters[ParamIndex].PossibleValues;
 
 		const int32 MinValueIndex = !PossibleValues.IsEmpty() ? PossibleValues[0].Value : 0;
 		ParamValue = ParamValue - MinValueIndex;
@@ -1178,7 +1189,7 @@ FString UCustomizableObjectPrivate::FindIntParameterValueName(int32 ParamIndex, 
 	}
 	else
 	{
-		UE_LOGF(LogMutable, Warning, "Index [%d] out of ParameterProperties bounds at FindIntParameterValueName at CO %ls.", ParamIndex, *GetName());
+		UE_LOGF(LogMutable, Warning, "Index [%d] out of parameters bounds at FindIntParameterValueName at CO %ls.", ParamIndex, *GetName());
 	}
 
 	return FString();
@@ -1197,16 +1208,10 @@ int32 UCustomizableObjectPrivate::FindState(const FString& Name) const
 }
 
 
-int32 UCustomizableObjectPrivate::GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const
+int32 UCustomizableObjectPrivate::FindUpdateState(const FString& Name) const
 {
-	int32 Result = 0;
-
-	if (GetModel())
-	{
-		Result = GetModel()->GetStateParameterIndex(StateIndex, ParameterIndex);
-	}
-
-	return Result;
+	const int32 State = FindState(Name);
+	return State != INDEX_NONE ? State : 0;
 }
 
 
@@ -1218,19 +1223,72 @@ FName UCustomizableObject::GetComponentName(int32 ComponentIndex) const
 
 int32 UCustomizableObject::GetParameterCount() const
 {
-	return GetPrivate()->ParameterProperties.Num();
+	const TSharedPtr<const UE::Mutable::Private::FModel> Model = GetPrivate()->GetModel();
+	return Model ? Model->GetProgram().Parameters.Num() : 0;
+}
+
+
+namespace
+{
+	EMutableParameterType GetEquivalentParameterType(UE::Mutable::Private::EParameterType ParameterType)
+	{
+		switch (ParameterType)
+		{
+		case UE::Mutable::Private::EParameterType::Bool:
+			return EMutableParameterType::Bool;
+
+		case UE::Mutable::Private::EParameterType::Int:
+			return EMutableParameterType::Enum;
+
+		case UE::Mutable::Private::EParameterType::Float:
+			return EMutableParameterType::Float;
+
+		case UE::Mutable::Private::EParameterType::Color:
+			return EMutableParameterType::Color;
+
+		case UE::Mutable::Private::EParameterType::Projector:
+			return EMutableParameterType::Projector;
+
+		case UE::Mutable::Private::EParameterType::Matrix:
+			return EMutableParameterType::Transform;
+
+		case UE::Mutable::Private::EParameterType::Texture:
+			return EMutableParameterType::Texture;
+
+		case UE::Mutable::Private::EParameterType::SkeletalMesh:
+			return EMutableParameterType::SkeletalMesh;
+
+		case UE::Mutable::Private::EParameterType::AnimClass:
+			return EMutableParameterType::AnimClass;
+
+		case UE::Mutable::Private::EParameterType::Material:
+			return EMutableParameterType::Material;
+
+		case UE::Mutable::Private::EParameterType::InstancedStruct:
+			return EMutableParameterType::InstancedStruct;
+
+		case UE::Mutable::Private::EParameterType::Primitive:
+			return EMutableParameterType::Primitive;
+
+		default:
+			// Unhandled type?
+			check(false);
+			return EMutableParameterType::None;
+		}
+	}
 }
 
 
 EMutableParameterType UCustomizableObjectPrivate::GetParameterType(int32 ParamIndex) const
 {
-	if (ParamIndex >= 0 && ParamIndex < ParameterProperties.Num())
+	const TSharedPtr<const UE::Mutable::Private::FModel> Model = GetModel();
+	if (Model && Model->GetProgram().Parameters.IsValidIndex(ParamIndex))
 	{
-		return ParameterProperties[ParamIndex].Type;
+		return GetEquivalentParameterType(Model->GetProgram().Parameters[ParamIndex].Type);
 	}
 	else
 	{
-		UE_LOGF(LogMutable, Error, "Index [%d] out of ParameterProperties bounds at GetParameterType.", ParamIndex);
+		UE_LOGF(LogMutable, Error, "Index [%d] out of parameters bounds at GetParameterType.", ParamIndex);
 	}
 
 	return EMutableParameterType::None;
@@ -1239,161 +1297,31 @@ EMutableParameterType UCustomizableObjectPrivate::GetParameterType(int32 ParamIn
 
 EMutableParameterType UCustomizableObject::GetParameterTypeByName(const FString& Name) const
 {
-	const int32 Index = GetPrivate()->FindParameter(Name); 
-	if (GetPrivate()->ParameterProperties.IsValidIndex(Index))
+	const int32 Index = GetPrivate()->FindParameter(Name);
+	if (Index != INDEX_NONE)
 	{
-		return GetPrivate()->ParameterProperties[Index].Type;
+		return GetPrivate()->GetParameterType(Index);
 	}
 
-	UE_LOGF(LogMutable, Warning, "Name '%ls' does not exist in ParameterProperties lookup table at GetParameterTypeByName at CO %ls.", *Name, *GetName());
-
-	for (int32 ParamIndex = 0; ParamIndex < GetPrivate()->ParameterProperties.Num(); ++ParamIndex)
-	{
-		if (GetPrivate()->ParameterProperties[ParamIndex].Name == Name)
-		{
-			return GetPrivate()->ParameterProperties[ParamIndex].Type;
-		}
-	}
-
-	UE_LOGF(LogMutable, Warning, "Name '%ls' does not exist in ParameterProperties at GetParameterTypeByName at CO %ls.", *Name, *GetName());
+	UE_LOGF(LogMutable, Warning, "Name '%ls' does not exist in the parameters at GetParameterTypeByName at CO %ls.", *Name, *GetName());
 
 	return EMutableParameterType::None;
 }
 
 
-const FString& UCustomizableObject::GetParameterName(int32 ParamIndex) const
+FString UCustomizableObject::GetParameterName(int32 ParamIndex) const
 {
-	if (ParamIndex >= 0 && ParamIndex < GetPrivate()->ParameterProperties.Num())
+	const TSharedPtr<const UE::Mutable::Private::FModel> Model = GetPrivate()->GetModel();
+	if (Model && Model->GetProgram().Parameters.IsValidIndex(ParamIndex))
 	{
-		return GetPrivate()->ParameterProperties[ParamIndex].Name;
+		return Model->GetProgram().Parameters[ParamIndex].Name;
 	}
 	else
 	{
-		UE_LOGF(LogMutable, Warning, "Index [%d] out of ParameterProperties bounds at GetParameterName at CO %ls.", ParamIndex, *GetName());
+		UE_LOGF(LogMutable, Warning, "Index [%d] out of parameters bounds at GetParameterName at CO %ls.", ParamIndex, *GetName());
 	}
 
-	return s_EmptyString;
-}
-
-
-void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model)
-{
-	if (Model)
-	{
-		TSharedPtr<UE::Mutable::Private::FParameters> MutableParameters = UE::Mutable::Private::FModel::NewParameters(Model);
-		const int32 NumParameters = MutableParameters->GetCount();
-
-		TArray<int32> TypedParametersCount;
-		TypedParametersCount.SetNum(static_cast<int32>(UE::Mutable::Private::EParameterType::Count));
-		
-		ParameterProperties.Reset(NumParameters);
-		ParameterPropertiesLookupTable.Empty(NumParameters);
-		for (int32 Index = 0; Index < NumParameters; ++Index)
-		{
-			FMutableModelParameterProperties Data;
-
-			Data.Name = MutableParameters->GetName(Index);
-			Data.Type = EMutableParameterType::None;
-
-			UE::Mutable::Private::EParameterType ParameterType = MutableParameters->GetType(Index);
-			switch (ParameterType)
-			{
-			case UE::Mutable::Private::EParameterType::Bool:
-			{
-				Data.Type = EMutableParameterType::Bool;
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::Int:
-			{
-				Data.Type = EMutableParameterType::Enum;
-
-				const int32 ValueCount = MutableParameters->GetIntPossibleValueCount(Index);
-				Data.PossibleValues.Reserve(ValueCount);
-				for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
-				{
-					FMutableModelParameterValue& ValueData = Data.PossibleValues.AddDefaulted_GetRef();
-					ValueData.Name = MutableParameters->GetIntPossibleValueName(Index, ValueIndex);
-					ValueData.Value = MutableParameters->GetIntPossibleValue(Index, ValueIndex);
-				}
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::Float:
-			{
-				Data.Type = EMutableParameterType::Float;
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::Color:
-			{
-				Data.Type = EMutableParameterType::Color;
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::Projector:
-			{
-				Data.Type = EMutableParameterType::Projector;
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::Matrix:
-			{
-				Data.Type = EMutableParameterType::Transform;
-				break;
-			}
-				
-			case UE::Mutable::Private::EParameterType::Texture:
-			{
-				Data.Type = EMutableParameterType::Texture;
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::SkeletalMesh:
-			{
-				Data.Type = EMutableParameterType::SkeletalMesh;
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::AnimClass:
-			{
-				Data.Type = EMutableParameterType::AnimClass;
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::Material:
-			{
-				Data.Type = EMutableParameterType::Material;
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::InstancedStruct:
-			{
-				Data.Type = EMutableParameterType::InstancedStruct;
-				break;
-			}
-
-			case UE::Mutable::Private::EParameterType::Primitive:
-			{
-				Data.Type = EMutableParameterType::Primitive;
-				break;
-			}
-
-			default:
-				// Unhandled type?
-				check(false);
-				break;
-			}
-
-			ParameterProperties.Add(Data);
-			ParameterPropertiesLookupTable.Add(Data.Name, FMutableParameterIndex(Index, TypedParametersCount[static_cast<int32>(ParameterType)]++));
-		}
-	}
-	else
-	{
-		ParameterProperties.Empty();
-		ParameterPropertiesLookupTable.Empty();
-	}
+	return FString();
 }
 
 
@@ -1411,7 +1339,7 @@ int32 UCustomizableObject::GetEnumParameterNumValues(const FString& ParamName) c
 }
 
 
-const FString& UCustomizableObject::GetEnumParameterValue(const FString& ParamName, int32 ValueIndex) const
+FString UCustomizableObject::GetEnumParameterValue(const FString& ParamName, int32 ValueIndex) const
 {
 	const int32 ParamIndex = GetPrivate()->FindParameter(ParamName);
 	if (ParamIndex != INDEX_NONE)
@@ -1420,7 +1348,7 @@ const FString& UCustomizableObject::GetEnumParameterValue(const FString& ParamNa
 	}
 	else
 	{
-		return s_EmptyString;
+		return FString();
 	}
 }
 
@@ -1433,7 +1361,7 @@ bool UCustomizableObject::ContainsEnumParameterValue(const FString& ParameterNam
 		return false;
 	}
 
-	return GetPrivate()->FindIntParameterValue(ParamIndex, Value) != INDEX_NONE;
+	return GetPrivate()->ContainsIntParameterValue(ParamIndex, Value);
 }
 
 
@@ -1445,55 +1373,32 @@ bool UCustomizableObject::ContainsParameter(const FString& ParameterName) const
 
 int32 UCustomizableObjectPrivate::FindParameter(const FString& Name) const
 {
-	if (const FMutableParameterIndex* Found = ParameterPropertiesLookupTable.Find(Name))
+	const TSharedPtr<const UE::Mutable::Private::FModel> Model = GetModel();
+	if (!Model)
 	{
-		return Found->Index;
+		return INDEX_NONE;
 	}
 
-	return INDEX_NONE;
+	const int32* Found = Model->GetProgram().ParameterIndices.Find(Name);
+	return Found ? *Found : INDEX_NONE;
 }
 
 
-int32 UCustomizableObjectPrivate::FindParameterTyped(const FString& Name, EMutableParameterType Type) const
+bool UCustomizableObjectPrivate::ContainsIntParameterValue(int32 ParamIndex, const FString& Value) const
 {
-	if (const FMutableParameterIndex* Found = ParameterPropertiesLookupTable.Find(Name))
+	const TSharedPtr<const UE::Mutable::Private::FModel> Model = GetModel();
+	if (Model && Model->GetProgram().Parameters.IsValidIndex(ParamIndex))
 	{
-		if (ParameterProperties[Found->Index].Type == Type)
+		for (const UE::Mutable::Private::FParameterDesc::FIntValueDesc& PossibleValue : Model->GetProgram().Parameters[ParamIndex].PossibleValues)
 		{
-			return Found->TypedIndex;
-		}
-	}
-
-	return INDEX_NONE;
-}
-
-
-int32 UCustomizableObjectPrivate::FindIntParameterValue(int32 ParamIndex, const FString& Value) const
-{
-	int32 MinValueIndex = INDEX_NONE;
-	
-	if (ParamIndex >= 0 && ParamIndex < ParameterProperties.Num())
-	{
-		const TArray<FMutableModelParameterValue>& PossibleValues = ParameterProperties[ParamIndex].PossibleValues;
-		if (PossibleValues.Num())
-		{
-			MinValueIndex = PossibleValues[0].Value;
-
-			for (int32 OrderValue = 0; OrderValue < PossibleValues.Num(); ++OrderValue)
+			if (PossibleValue.Name == Value)
 			{
-				const FString& Name = PossibleValues[OrderValue].Name;
-
-				if (Name == Value)
-				{
-					int32 CorrectedValue = OrderValue + MinValueIndex;
-					check(PossibleValues[OrderValue].Value == CorrectedValue);
-					return CorrectedValue;
-				}
+				return true;
 			}
 		}
 	}
-	
-	return MinValueIndex;
+
+	return false;
 }
 
 
@@ -1727,7 +1632,17 @@ FCustomizableObjectProjector UCustomizableObject::GetProjectorParameterDefaultVa
 	UE::Mutable::Private::EProjectorType Type;
 	Model->GetProjectorDefaultValue(ParameterIndex, &Type, &Value.Position, &Value.Direction, &Value.Up, &Value.Scale, &Value.Angle);
 	Value.ProjectionType = ProjectorUtils::GetEquivalentProjectorType(Type);
-	
+
+	if (Value.ProjectionType == ECustomizableObjectProjectorType::Cylindrical)
+	{
+		// Undo the swizzle applied when converting to a Mutable projector (see FCustomizableObjectParameters::GetProjectorValue).
+		Value.Direction = -Value.Direction;
+		Value.Up = -Value.Up;
+		const float Radius = Value.Scale[1];
+		Value.Scale[2] = -Value.Scale[0];
+		Value.Scale[0] = Value.Scale[1] = Radius * 2.0f;
+	}
+
 	return Value;
 }
 
@@ -1847,26 +1762,37 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 		return;
 	}
 
-	const FString& StateName = Descriptor.GetCurrentState();
-	const FMutableStateData* StateData = LocalModelResources->StateUIDataMap.Find(StateName);
+	const FMutableStateData* StateData = LocalModelResources->StateUIDataMap.Find(Descriptor.GetCurrentState());
 	if (!StateData)
 	{
 		return;
 	}
 
-	for (FCustomizableObjectIntParameterValue& IntParameter : Descriptor.IntParameters)
+	// Iterate the forced values rather than the descriptor since the descriptor only contains the parameters that have been set.
+	for (const TPair<FString, FString>& ForcedParameterValue : StateData->ForcedParameterValues)
 	{
-		if (const FString* Result = StateData->ForcedParameterValues.Find(IntParameter.ParameterName))
+		const int32 ParameterIndex = FindParameter(ForcedParameterValue.Key);
+		if (ParameterIndex == INDEX_NONE)
 		{
-			IntParameter.ParameterValueName = *Result;
+			continue;
 		}
-	}
 
-	for (FCustomizableObjectBoolParameterValue& BoolParameter : Descriptor.BoolParameters)
-	{
-		if (const FString* Result = StateData->ForcedParameterValues.Find(BoolParameter.ParameterName))
+		switch (GetParameterType(ParameterIndex))
 		{
-			BoolParameter.ParameterValue = Result->ToBool();
+		case EMutableParameterType::Enum:
+		{
+			Descriptor.IntParameterValues.FindOrAdd(ForcedParameterValue.Key).Value = ForcedParameterValue.Value;
+			break;
+		}
+
+		case EMutableParameterType::Bool:
+		{
+			Descriptor.BoolParameterValues.FindOrAdd(ForcedParameterValue.Key).Value = ForcedParameterValue.Value.ToBool();
+			break;
+		}
+
+		default:
+			break;
 		}
 	}
 }
@@ -2117,9 +2043,6 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 		}
 	}
 	
-	// Create parameter properties
-	UpdateParameterPropertiesFromModel(Model);
-
 	using EState = FCustomizableObjectStatus::EState;
 	{
 		// Listeners include every loaded instance of this object; their reads are not inputs of the package being cooked.

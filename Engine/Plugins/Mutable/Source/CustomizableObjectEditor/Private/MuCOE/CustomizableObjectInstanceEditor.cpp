@@ -325,7 +325,8 @@ void FCustomizableObjectInstanceEditor::InitCustomizableObjectInstanceEditor( co
 		CustomizableObjectPrivate->Status.GetOnStateChangedDelegate().AddRaw(this, &FCustomizableObjectInstanceEditor::OnCustomizableObjectStatusChanged);
 		OnCustomizableObjectStatusChanged(FCustomizableObjectStatusTypes::EState::Loading, CustomizableObjectPrivate->Status.Get()); // Fake we are still in the loading phase.
 
-		int32 StateParameterCount = CustomizableObject->GetStateParameterCount(CustomizableObjectInstance->GetCurrentState());
+		// States are defined by the compiled Customizable Object.
+		const int32 StateParameterCount = CustomizableObject->IsCompiled() ? CustomizableObject->GetStateParameterCount(CustomizableObjectInstance->GetCurrentState()) : 0;
 
 		if (StateParameterCount == 0)
 		{

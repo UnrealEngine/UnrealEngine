@@ -201,7 +201,7 @@ namespace UE::Mutable::Private
 		, System(InSystem)
 		, Model(*InLiveInstance->Model.Get())
 		, Program(InLiveInstance->Model->GetProgram())
-		, Parameters(*InLiveInstance->Parameters)
+		, Parameters(InLiveInstance->Parameters.Get())
 		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
@@ -736,7 +736,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					const FMaterialId MaterialId = FSystem::GetMaterialId(Model, Parameters, Args.Material);
+        					const FMaterialId MaterialId = FSystem::GetMaterialId(Model, *Parameters, Args.Material);
         					
         					const FName SlotName = Args.SlotName == TNumericLimits<uint32>::Max() ? FName() : FName(Program.ConstantNames[Args.SlotName]);
         					if (SlotName.IsNone())
@@ -789,7 +789,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(Model, Parameters, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(Model, *Parameters, Args.Material);
         					const FString& SlotName = Program.ConstantStrings[Args.SlotName];
         					Result->AddOverrideMaterial(0, FName(SlotName), MaterialId);
         				}
@@ -840,10 +840,10 @@ namespace UE::Mutable::Private
 
         				if (Args.value)
         				{
-        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(Model, Parameters, Args.value);
+        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(Model, *Parameters, Args.value);
         					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
 
-        					FSkeletalMeshGeometryId SkeletalMeshGeometryId = FSystem::GetSkeletalMeshGeometryId(Model, Parameters, Args.value);
+        					FSkeletalMeshGeometryId SkeletalMeshGeometryId = FSystem::GetSkeletalMeshGeometryId(Model, *Parameters, Args.value);
         					Instance->SetSkeletalMeshGeometryId(0, SkeletalMeshGeometryId);
         				}
 						
@@ -892,7 +892,7 @@ namespace UE::Mutable::Private
 
         				if (Args.value)
         				{
-        					FAnimClassId AnimClassId = FSystem::GetAnimClassId(Model, Parameters, Args.value);
+        					FAnimClassId AnimClassId = FSystem::GetAnimClassId(Model, *Parameters, Args.value);
         					Instance->SetAnimClassId(0, AnimClassId);
         				}
 
@@ -5365,7 +5365,7 @@ namespace UE::Mutable::Private
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
             bool result = false;
-            result = Parameters.GetBoolValue( Args.variable);
+            result = Parameters->GetBoolValue( Args.variable);
             StoreBool( Item, result );
             break;
         }
@@ -5627,15 +5627,15 @@ namespace UE::Mutable::Private
         case EOpType::NU_PARAMETER:
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-            int32 result = Parameters.GetIntValue( Args.variable);
+            int32 result = Parameters->GetIntValue( Args.variable);
 
             // Check that the value is actually valid. Otherwise set the default.
-            if ( Parameters.GetIntPossibleValueCount( Args.variable ) )
+            if ( Parameters->GetIntPossibleValueCount( Args.variable ) )
             {
                 bool valid = false;
-                for (int32 ValueIndex = 0; !valid && ValueIndex < Parameters.GetIntPossibleValueCount(Args.variable); ++ValueIndex)
+                for (int32 ValueIndex = 0; !valid && ValueIndex < Parameters->GetIntPossibleValueCount(Args.variable); ++ValueIndex)
                 {
-                    if ( result == Parameters.GetIntPossibleValue( Args.variable, ValueIndex ))
+                    if ( result == Parameters->GetIntPossibleValue( Args.variable, ValueIndex ))
                     {
                         valid = true;
                     }
@@ -5643,7 +5643,7 @@ namespace UE::Mutable::Private
 
                 if (!valid)
                 {
-                    result = Parameters.GetIntPossibleValue( Args.variable, 0 );
+                    result = Parameters->GetIntPossibleValue( Args.variable, 0 );
                 }
             }
 
@@ -5677,7 +5677,7 @@ namespace UE::Mutable::Private
         case EOpType::SC_PARAMETER:
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-            float result = Parameters.GetFloatValue( Args.variable);
+            float result = Parameters->GetFloatValue( Args.variable);
             StoreScalar( Item, result );
             break;
         }
@@ -5933,7 +5933,7 @@ namespace UE::Mutable::Private
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>( Item.At );
 			FString Result;
-			Parameters.GetStringValue(Args.variable, Result);
+			Parameters->GetStringValue(Args.variable, Result);
             StoreString( Item, MakeManaged<String>(Result) );
             break;
         }
@@ -5966,7 +5966,7 @@ namespace UE::Mutable::Private
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
             FVector4f V;
-            Parameters.GetColorValue( Args.variable, V);
+            Parameters->GetColorValue( Args.variable, V);
             StoreColor( Item, V );
             break;
         }
@@ -6273,7 +6273,7 @@ namespace UE::Mutable::Private
         case EOpType::PR_PARAMETER:
         {
 			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-            FProjector Result = Parameters.GetProjectorValue(Args.variable);
+            FProjector Result = Parameters->GetProjectorValue(Args.variable);
 
             // The type cannot be changed, take it from the default value
             const FProjector& def = Program.Parameters[Args.variable].DefaultValue.Get<FParamProjectorType>();
@@ -6309,7 +6309,7 @@ namespace UE::Mutable::Private
 			{
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 				FMatrix44f Value;
-				Parameters.GetMatrixValue( Args.variable, Value);
+				Parameters->GetMatrixValue( Args.variable, Value);
 				StoreMatrix( Item, Value );
 				break;
 			}
@@ -7206,7 +7206,7 @@ namespace UE::Mutable::Private
 		case EOpType::IS_PARAMETER:
 			{
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-				TManagedPtr<const FInstancedStruct> Result = Parameters.GetInstancedStructValue(Args.variable);
+				TManagedPtr<const FInstancedStruct> Result = Parameters->GetInstancedStructValue(Args.variable);
 				StoreInstancedStruct(Item, Result);
 
 				break;
@@ -7216,7 +7216,7 @@ namespace UE::Mutable::Private
 			{
 				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 
-				StoreSoftObject(Item, Parameters.GetSoftObjectValue(Args.variable));
+				StoreSoftObject(Item, Parameters->GetSoftObjectValue(Args.variable));
 				break;
 			}
 
@@ -8987,7 +8987,7 @@ namespace UE::Mutable::Private
             
 			TManagedPtr<FPrimitiveExpr> V = MakeManaged<FPrimitiveExpr>();
 
-            Parameters.GetPrimitiveValue(Args.variable, *V);
+            Parameters->GetPrimitiveValue(Args.variable, *V);
 
             GetMemory().StorePrimitiveExpr(Item, V);
 

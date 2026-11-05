@@ -34,6 +34,8 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
+#include "MuCO/CustomizableObjectParameters.h"
+#include "MuCO/DescriptorWrapper.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
 #include "MuR/PassthroughObject.h"
@@ -242,17 +244,17 @@ void FUpdateContextPrivate::Init(bool bUseCommitedDescriptor)
 
 	Object = StrongObject;
 
-	const FDescriptorHash& CommittedHash = StrongInstance->GetPrivate()->CommittedDescriptorHash;
-	if (bUseCommitedDescriptor && CommittedHash != FDescriptorHash())
+	UCustomizableInstancePrivate* InstancePrivate = StrongInstance->GetPrivate();
+	if (bUseCommitedDescriptor && InstancePrivate->CommittedDescriptor)
 	{
-		CapturedDescriptor = StrongInstance->GetPrivate()->CommittedDescriptor;
-		CapturedDescriptorHash = CommittedHash;
+		CapturedDescriptor = TStrongObjectPtr<UDescriptorWrapper>(InstancePrivate->CommittedDescriptor);
+		CapturedDescriptorHash = InstancePrivate->CommittedDescriptorHash;
 	}
 	else
 	{
-		CapturedDescriptor = StrongInstance->GetPrivate()->GetDescriptor();
-		StrongObject->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor);
-		CapturedDescriptorHash = FDescriptorHash(CapturedDescriptor);
+		CapturedDescriptor = TStrongObjectPtr<UDescriptorWrapper>(NewObject<UDescriptorWrapper>());
+		CapturedDescriptor->Descriptor = InstancePrivate->GetDescriptor();
+		CapturedDescriptorHash = FDescriptorHash(CapturedDescriptor->Descriptor);
 	}
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
@@ -478,19 +480,14 @@ bool TickWarnings(float DeltaTime)
 
 const FCustomizableObjectInstanceDescriptor& FUpdateContextPrivate::GetCapturedDescriptor() const
 {
-	return CapturedDescriptor;
+	check(CapturedDescriptor); // Captured in Init.
+	return CapturedDescriptor->Descriptor;
 }
 
 
 const FDescriptorHash& FUpdateContextPrivate::GetCapturedDescriptorHash() const
 {
 	return CapturedDescriptorHash;
-}
-
-
-const FCustomizableObjectInstanceDescriptor&& FUpdateContextPrivate::MoveCommittedDescriptor()
-{
-	return MoveTemp(CapturedDescriptor);
 }
 
 
@@ -759,7 +756,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 		case EUpdateResult::Warning:
 			InstancePrivate->SkeletalMeshStatus = ESkeletalMeshStatus::Success;
 			
-			InstancePrivate->CommittedDescriptor = Context->MoveCommittedDescriptor();
+			InstancePrivate->CommittedDescriptor = Context->CapturedDescriptor.Get();
 			InstancePrivate->CommittedDescriptorHash = Context->GetCapturedDescriptorHash();
 			
 			// Delegates must be called only after updating the Instance flags.
@@ -2763,8 +2760,23 @@ namespace impl
 		UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 		check(InstancePrivate); // Already checked in GetPrivate. Make static analyzer happy.
 
-		const int32 State = InstancePrivate->GetState();
-		const FString& StateName = ObjectPrivate->GetStateName(State);
+		const FString CapturedStateName = Operation->GetCapturedDescriptor().GetCurrentState();
+		const int32 State = ObjectPrivate->FindUpdateState(CapturedStateName);
+		const FString StateName = ObjectPrivate->GetStateName(State);
+
+		// Only the captured descriptor is updated. The state of the instance descriptor is left as it was set.
+		if (CapturedStateName != StateName)
+		{
+			if (!CapturedStateName.IsEmpty())
+			{
+				UE_LOGF(LogMutable, Warning, "State [%ls] does not exist in Customizable Object [%ls]. Using the first state instead.", *CapturedStateName, *Object->GetName());
+			}
+
+			Operation->CapturedDescriptor->Descriptor.SetCurrentState(StateName);
+		}
+
+		ObjectPrivate->ApplyStateForcedValuesToParameters(Operation->CapturedDescriptor->Descriptor);
+
 		const FMutableStateData* StateData = ModelResources.StateUIDataMap.Find(StateName);
 		
 		// Streaming disabled from platform settings or from platform CustomizableObjectSystem properties?
@@ -2858,7 +2870,8 @@ namespace impl
 			TSharedPtr<UE::Mutable::Private::FLiveInstanceLogger> UpdateInstanceLogger = MakeShared<UE::Mutable::Private::FLiveInstanceLogger>();
 			UpdateInstanceLogger->SetLogger(InstancePrivate->UpdateLogger);
 
-			Operation->Parameters = Operation->GetCapturedDescriptor().GetParameters();
+			// The captured descriptor is not modified from now on, so it is shared instead of copied.
+			Operation->Parameters = MakeShared<FCustomizableObjectParameters>(Operation->CapturedDescriptor, Operation->Model);
 
 			// Ensure that in the case of running with the live update enabled we have mesh and mip streaming disabled
 			check(!Operation->bLiveUpdateMode || Operation->bNeverStreamMips);
@@ -2871,7 +2884,7 @@ namespace impl
 				UpdateInstanceLogger);
 
 			Operation->LiveInstance->Parameters = Operation->Parameters;
-			Operation->LiveInstance->State = Operation->GetCapturedDescriptor().GetState();
+			Operation->LiveInstance->State = State;
 			
 			if (Operation->bLiveUpdateMode)
 			{

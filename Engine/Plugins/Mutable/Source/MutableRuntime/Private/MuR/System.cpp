@@ -1114,11 +1114,10 @@ namespace UE::Mutable::Private
     }
 	
 
-
 	void GetResourceKey(const FModel& Model, const FParameters& Params, uint32 ParamListIndex, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetResourceKey);
-    	
+
 		const FProgram& Program = Model.GetProgram();
 
 		// Find the list of relevant parameters
@@ -1127,93 +1126,101 @@ namespace UE::Mutable::Private
 		{
 			RelevantParams = &Program.ParameterLists[ParamListIndex];
 		}
-    	
+
 		if (!RelevantParams)
 		{
 			return;
 		}
 
-		// Generate the relevant parameters blob
+		// Generate the relevant parameters blob: a mask with a bit for each relevant parameter, followed by the values of the parameters
+		// in the mask. A parameter is excluded from the blob if it has the default value.
+		// Each value is read once. The values are written to their own blob since the mask goes first.
 		FBitWriterResourceKey Blob(2048*8, true);
+		FBitWriterResourceKey ValuesBlob(2048*8, true);
 
 		const TArray<FParameterDesc>& ParamDescs = Program.Parameters;
 
-		// First make a mask with a bit for each relevant parameter. It will be on for parameters included in the blob.
-		// A parameter will be excluded from the blob if it has the default value.
 		TBitArray IncludedParameters(0, RelevantParams->Num());
-		if (RelevantParams->Num())
-		{
-			for (int32 IndexIndex = 0; IndexIndex < RelevantParams->Num(); ++IndexIndex)
-			{
-				int32 ParamIndex = (*RelevantParams)[IndexIndex];
-				const bool bInclude = !(
-					Params.Values[ParamIndex]
-					==
-					ParamDescs[ParamIndex].DefaultValue
-					);
-
-				IncludedParameters[IndexIndex] = bInclude;
-			}
-			Blob.SerializeBits(IncludedParameters.GetData(), IncludedParameters.Num());
-		}
-
-		// Second: serialize the value of the selected parameters.
 		for (int32 IndexIndex = 0; IndexIndex < RelevantParams->Num(); ++IndexIndex)
 		{
-			int32 ParamIndex = (*RelevantParams)[IndexIndex];
-			if (!IncludedParameters[IndexIndex])
-			{
-				continue;
-			}
+			const int32 ParamIndex = (*RelevantParams)[IndexIndex];
+			const FParameterValue& DefaultValue = ParamDescs[ParamIndex].DefaultValue;
 
-			int32 DataSize = 0;
-
-			switch (Program.Parameters[ParamIndex].Type)
+			switch (ParamDescs[ParamIndex].Type)
 			{
 			case EParameterType::Bool:
-				Blob.WriteBit(Params.Values[ParamIndex].Get<FParamBoolType>() ? 1 : 0);
+			{
+				const bool Value = Params.GetBoolValue(ParamIndex);
+				if (Value != DefaultValue.Get<FParamBoolType>())
+				{
+					IncludedParameters[IndexIndex] = true;
+					ValuesBlob.WriteBit(Value ? 1 : 0);
+				}
 				break;
+			}
 
 			case EParameterType::Int:
 			{
-				int32 MaxValue = ParamDescs[ParamIndex].PossibleValues.Num();
-				int32 Value = Params.Values[ParamIndex].Get<FParamIntType>();
-				if (MaxValue)
+				int32 Value = Params.GetIntValue(ParamIndex);
+				if (Value != DefaultValue.Get<FParamIntType>())
 				{
-					// It is an enum
-					uint32 LimitedValue = FMath::Clamp( Params.GetIntValueIndex(ParamIndex,Value), 0, MaxValue-1 );
-					Blob.SerializeInt(LimitedValue, uint32(MaxValue));
-				}
-				else
-				{
-					// It may have any value
-					DataSize = sizeof(FParamIntType);
-					Blob.Serialize(&Value, DataSize);
+					IncludedParameters[IndexIndex] = true;
+
+					const int32 MaxValue = ParamDescs[ParamIndex].PossibleValues.Num();
+					if (MaxValue)
+					{
+						// It is an enum
+						uint32 LimitedValue = FMath::Clamp(Params.GetIntValueIndex(ParamIndex, Value), 0, MaxValue - 1);
+						ValuesBlob.SerializeInt(LimitedValue, uint32(MaxValue));
+					}
+					else
+					{
+						// It may have any value
+						ValuesBlob.Serialize(&Value, sizeof(FParamIntType));
+					}
 				}
 				break;
 			}
 
 			case EParameterType::Float:
-				DataSize = sizeof(FParamFloatType);
-				Blob.Serialize(&const_cast<FParameters*>(&Params)->Values[ParamIndex].Get<FParamFloatType>(), DataSize);
+			{
+				float Value = Params.GetFloatValue(ParamIndex);
+				if (Value != DefaultValue.Get<FParamFloatType>())
+				{
+					IncludedParameters[IndexIndex] = true;
+					ValuesBlob.Serialize(&Value, sizeof(FParamFloatType));
+				}
 				break;
+			}
 
 			case EParameterType::Color:
-				DataSize = sizeof(FParamColorType);
-				Blob.Serialize(&const_cast<FParameters*>(&Params)->Values[ParamIndex].Get<FParamColorType>(), DataSize);
+			{
+				FVector4f Value;
+				Params.GetColorValue(ParamIndex, Value);
+				if (Value != DefaultValue.Get<FParamColorType>())
+				{
+					IncludedParameters[IndexIndex] = true;
+					ValuesBlob.Serialize(&Value, sizeof(FParamColorType));
+				}
 				break;
+			}
 
 			case EParameterType::Projector:
 			{
-				FPackedNormal TempVec;
-				const FProjector& Value = Params.Values[ParamIndex].Get<FParamProjectorType>();
-				Blob.Serialize((void*)&Value.position, sizeof(FVector3f));
-				TempVec = FPackedNormal(Value.direction);
-				Blob.Serialize(&TempVec, sizeof(FPackedNormal));
-				TempVec = FPackedNormal(Value.up);
-				Blob.Serialize(&TempVec, sizeof(FPackedNormal));
-				Blob.Serialize((void*)&Value.scale, sizeof(FVector3f));
-				Blob.Serialize((void*)&Value.projectionAngle, sizeof(float));
+				FProjector Value = Params.GetProjectorValue(ParamIndex);
+				if (!(Value == DefaultValue.Get<FParamProjectorType>().Get()))
+				{
+					IncludedParameters[IndexIndex] = true;
+
+					FPackedNormal TempVec;
+					ValuesBlob.Serialize(&Value.position, sizeof(FVector3f));
+					TempVec = FPackedNormal(Value.direction);
+					ValuesBlob.Serialize(&TempVec, sizeof(FPackedNormal));
+					TempVec = FPackedNormal(Value.up);
+					ValuesBlob.Serialize(&TempVec, sizeof(FPackedNormal));
+					ValuesBlob.Serialize(&Value.scale, sizeof(FVector3f));
+					ValuesBlob.Serialize(&Value.projectionAngle, sizeof(float));
+				}
 				break;
 			}
 
@@ -1222,42 +1229,68 @@ namespace UE::Mutable::Private
 			case EParameterType::AnimClass:
 			case EParameterType::Material:
 			{
-				// Use the soft path: a soft value may not be resident, and hashing the resident object
-				// would make every unloaded object collide on the same key.
-				FString Path = Params.Values[ParamIndex].Get<FParamSoftObjectType>().ToString();
-				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
+				const TSoftObjectPtr<UObject> Value = Params.GetSoftObjectValue(ParamIndex);
+				if (!(Value == DefaultValue.Get<FParamSoftObjectType>()))
+				{
+					IncludedParameters[IndexIndex] = true;
+
+					// Use the soft path: a soft value may not be resident, and hashing the resident object
+					// would make every unloaded object collide on the same key.
+					FString Path = Value.ToString();
+					ValuesBlob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
+				}
+				break;
+			}
+
+			case EParameterType::String:
+			{
+				// Strings are not supported in resource keys.
+				FString Value;
+				Params.GetStringValue(ParamIndex, Value);
+				check(Value == DefaultValue.Get<FParamStringType>().Get());
 				break;
 			}
 
 			case EParameterType::Matrix:
 			{
-				DataSize = sizeof(FMatrix44f);
-
-				const FMatrix44f& Value = Params.Values[ParamIndex].Get<FParamMatrixType>();
-				Blob.Serialize((void*)&Value, DataSize);
+				FMatrix44f Value;
+				Params.GetMatrixValue(ParamIndex, Value);
+				if (!(Value == DefaultValue.Get<FParamMatrixType>().Get()))
+				{
+					IncludedParameters[IndexIndex] = true;
+					ValuesBlob.Serialize(&Value, sizeof(FMatrix44f));
+				}
 				break;
 			}
 
 			case EParameterType::InstancedStruct:
 			{
-				const FParamInstancedStructType& Value = Params.Values[ParamIndex].Get<FParamInstancedStructType>();
-
-				FInstancedStruct* ValueInstancedStruct = const_cast<FInstancedStruct*>(Value.Get());
-				ValueInstancedStruct->Serialize(Blob);
+				// Compared by value since the values may be different copies.
+				const TManagedPtr<const FInstancedStruct> Value = Params.GetInstancedStructValue(ParamIndex);
+				const FParamInstancedStructType& Default = DefaultValue.Get<FParamInstancedStructType>();
+				const bool bIsDefault = (!Value || !Default) ? (!Value && !Default) : (*Value.Get() == *Default.Get());
+				if (!bIsDefault)
+				{
+					IncludedParameters[IndexIndex] = true;
+					const_cast<FInstancedStruct*>(Value.Get())->Serialize(ValuesBlob);
+				}
 				break;
 			}
-			
+
 			case EParameterType::Primitive:
 			{
-				TArray<uint8, TInlineAllocator<256>> ScratchBuffer;
+				FPrimitiveExpr Value;
+				Params.GetPrimitiveValue(ParamIndex, Value);
+				if (!(Value == DefaultValue.Get<FParamPrimitiveType>().Get()))
+				{
+					IncludedParameters[IndexIndex] = true;
 
-				const FParamPrimitiveType& SingleValue = Params.Values[ParamIndex].Get<FParamPrimitiveType>().Get();
+					TArray<uint8, TInlineAllocator<256>> ScratchBuffer;
+					ScratchBuffer.SetNumUninitialized(BufferSizeSerialize(Value));
+					BufferSerialize(ScratchBuffer, Value);
 
-				ScratchBuffer.SetNumUninitialized(BufferSizeSerialize(SingleValue.Get()));
-				BufferSerialize(ScratchBuffer, SingleValue);
-
-				Blob.Serialize(ScratchBuffer.GetData(), ScratchBuffer.Num());
-
+					ValuesBlob.Serialize(ScratchBuffer.GetData(), ScratchBuffer.Num());
+				}
 				break;
 			}
 
@@ -1266,13 +1299,19 @@ namespace UE::Mutable::Private
 				check(false);
 			}
 		}
-    	
+
+		if (RelevantParams->Num())
+		{
+			Blob.SerializeBits(IncludedParameters.GetData(), IncludedParameters.Num());
+			Blob.SerializeBits(ValuesBlob.GetData(), ValuesBlob.GetNumBits());
+		}
+
 		int32 BlobBytes = Blob.GetNumBytes();
 		ParameterValuesBlob.SetNum(BlobBytes);
 		FMemory::Memcpy(ParameterValuesBlob.GetData(), Blob.GetData(), BlobBytes);
 	}
-	
-    	
+
+
 	FImageId FSystem::GetImageId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
     {
     	FGeneratedImageKey NewKey;

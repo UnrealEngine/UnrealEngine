@@ -177,8 +177,22 @@ namespace UE::Mutable::Private
 		PostLoad();
 	}
 	
+	
+	void FProgram::RebuildParameterIndices()
+	{
+		ParameterIndices.Empty(Parameters.Num());
+
+		for (int32 ParameterIndex = 0; ParameterIndex < Parameters.Num(); ++ParameterIndex)
+		{
+			ParameterIndices.Add(Parameters[ParameterIndex].Name, ParameterIndex);
+		}
+	}
+
+
 	void FProgram::PostLoad()
 	{
+		RebuildParameterIndices();
+		
 		// Convert Skeletons' BoneIds to FNames for runtime operations
 		const int32 NumSkeletons = ConstantSkeletons.Num();
 		for (int32 Index = 0; Index < NumSkeletons; ++Index)
@@ -817,94 +831,6 @@ namespace UE::Mutable::Private
 	}
 
 	
-    TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-        TSharedPtr<FParameters> pRes = MakeShared<FParameters>();
-
-        pRes->Model = Model;
-
-		const FProgram& Program = Model->Program;
-        pRes->Values.SetNum(Program.Parameters.Num());
-        for ( int32 p=0; p< Program.Parameters.Num(); ++p )
-        {
-            pRes->Values[p] = Program.Parameters[p].DefaultValue;
-        }
-
-        // Copy old values
-        if ( OldParameters )
-        {
-            for ( int32 p=0; p<OldParameters->GetCount(); ++p )
-            {
-                int32 thisP = pRes->Find( OldParameters->GetName(p) );
-
-                if ( thisP>=0 )
-                {
-                    if ( OldParameters->GetType(p)==pRes->GetType(thisP) )
-                    {
-                        switch ( pRes->GetType(thisP) )
-                        {
-						case EParameterType::Bool:
-                            pRes->SetBoolValue( thisP, OldParameters->GetBoolValue(p) );
-                            break;
-
-                        case EParameterType::Int:
-                            pRes->SetIntValue( thisP, OldParameters->GetIntValue(p) );
-                            break;
-
-                        case EParameterType::Float:
-                            pRes->SetFloatValue( thisP, OldParameters->GetFloatValue(p) );
-                            break;
-
-                        case EParameterType::Color:
-                        {
-                            FVector4f V;
-                            OldParameters->GetColorValue( p, V );
-                            pRes->SetColorValue( thisP, V );
-                            break;
-                        }
-
-                        case EParameterType::Projector:
-                        {
-//							float m[16];
-//							Parameters->GetProjectorValue( p, m );
-                            pRes->Values[thisP].Set<FParamProjectorType>(OldParameters->Values[p].Get<FParamProjectorType>());
-                            break;
-                        }
-
-                        case EParameterType::Texture:
-                        case EParameterType::SkeletalMesh:
-                        case EParameterType::AnimClass:
-	        			case EParameterType::Material:
-                            pRes->SetSoftObjectValue(thisP, OldParameters->GetSoftObjectValue(p));
-                            break;
-                        	
-	        			case EParameterType::InstancedStruct:
-	        				pRes->SetInstancedStructValue(thisP, OldParameters->GetInstancedStructValue(p));
-	        				break;
-
-	        			case EParameterType::Primitive:
-	        			{
-	        				FPrimitiveExpr Primitive;
-	        				OldParameters->GetPrimitiveValue(p, Primitive);
-	        				pRes->SetPrimitiveValue(thisP, Primitive);
-	        				break;
-	        			}
-
-                        default:
-                            check(false);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        return pRes;
-    }
-
-
 	
 
     int32 FModel::GetStateCount() const

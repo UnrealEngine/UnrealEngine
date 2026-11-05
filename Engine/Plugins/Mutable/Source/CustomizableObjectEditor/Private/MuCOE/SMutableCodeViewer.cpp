@@ -41,6 +41,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Internationalization/Regex.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
+#include "MuCO/CustomizableObjectParameters.h"
 #include "MuR/PassthroughObject.h"
 
 class FExtender;
@@ -300,11 +301,7 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 	MutableModel = InMutableModel;
 	ExternalResourceProvider = InArgs._ExternalResourceProvider;
 
-	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
-	if (!PreviewParameters)
-	{
-		PreviewParameters = UE::Mutable::Private::FModel::NewParameters(MutableModel);
-	}
+	PreviewParameters = MakeShared<FCustomizableObjectParameters>(Instance->GetPrivate()->GetDescriptor(), MutableModel);
 	
 	RootNodes.Empty();
 	RootNodeAddresses.Empty();
@@ -699,11 +696,7 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 
 FReply SMutableCodeViewer::UpdateParameters()
 {
-	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
-	if (!PreviewParameters)
-	{
-		PreviewParameters = UE::Mutable::Private::FModel::NewParameters(MutableModel);
-	}
+	PreviewParameters = MakeShared<FCustomizableObjectParameters>(Instance->GetPrivate()->GetDescriptor(), MutableModel);
 
 	bIsPreviewPendingUpdate = true;
 

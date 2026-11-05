@@ -362,7 +362,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool HasAnySkeletalMesh() const;
 	
-	/** Return true if the instance has any parameters. */
+	/** Return true if the Customizable Object has any parameters. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool HasAnyParameters() const;
 	
@@ -438,7 +438,7 @@ public:
 
 	/** Return the name of the option currently set in the given parameter. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API const FString& GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API FString GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 	
 	/** Set the currently selected option value for the given parameter, by parameter name and option name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
@@ -620,55 +620,55 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjectorParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 	
-	/** Return true if the Enum Parameter exists. */
+	/** Return true if the Enum Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsEnumParameter(const FString& ParameterName) const;
 	
-	/** Return true if the Float Parameter exists. */
+	/** Return true if the Float Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsFloatParameter(const FString& ParameterName) const;
 
-	/** Return true if the Texture Parameter exists. */
+	/** Return true if the Texture Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsTextureParameter(const FString& ParameterName) const;
 	
-	/** Return true if the Skeletal Mesh Parameter exists. */
+	/** Return true if the Skeletal Mesh Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsSkeletalMeshParameter(const FString& ParameterName) const;
 
-	/** Return true if the Anim Class Parameter exists. */
+	/** Return true if the Anim Class Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsAnimClassParameter(const FString& ParameterName) const;
 	
-	/** Return true if the Material Parameter exists. */
+	/** Return true if the Material Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsMaterialParameter(const FString& ParameterName) const;
 
-	/** Return true if the External Type Parameter exists. */
+	/** Return true if the External Type Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsExternalTypeParameter(const FString& ParameterName) const;
 
-	/** Return true if the Primitive Parameter exists. */
+	/** Return true if the Primitive Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsPrimitiveParameter(const FString& ParameterName) const;
 
-	/** Return true if the Bool Parameter exists. */
+	/** Return true if the Bool Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsBoolParameter(const FString& ParameterName) const;
 
-	/** Return true if the Color Parameter exists. */
+	/** Return true if the Color Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsColorParameter(const FString& ParameterName) const;
 	
-	/** Return true if the Vector Parameter exists. */
+	/** Return true if the Vector Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsVectorParameter(const FString& ParameterName) const;
 
-	/** Return true if the Projector Parameter exists. */
+	/** Return true if the Projector Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsProjectorParameter(const FString& ParameterName) const;
 
-	/** Return true if the Transform Parameter exists. */
+	/** Return true if the Transform Parameter exists in the Customizable Object. Requires the Customizable Object to be compiled. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsTransformParameter(const FString& ParameterName) const;
 
@@ -746,10 +746,22 @@ public:
 
 	CUSTOMIZABLEOBJECT_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
 
-	/** See FCustomizableObjectInstanceDescriptor::SaveDescriptor. */
+	/** Serialize the parameter values and state of this instance.
+	 *
+	 * Backwards compatibility is not guaranteed.
+	 *
+	 * @param bUseCompactDescriptor If true only the values set in the instance are saved, without their names nor the default values,
+	 * in the order of the parameters of the compiled Customizable Object, which must be the same on both ends of the serialisation.
+	 * If false every parameter is saved by name, including the default values of the parameters that have not been set. Does not
+	 * require the Customizable Object, but without a compiled one only the values set in the instance are saved.
+	 *
+	 * External type (FInstancedStruct) parameter values are not supported and are not saved. */
 	CUSTOMIZABLEOBJECT_API void SaveDescriptor(FArchive &CustomizableObjectDescriptor, bool bUseCompactDescriptor);
 
-	/** See FCustomizableObjectInstanceDescriptor::LoadDescriptor. */
+	/** Deserialize the parameter values and state of this instance. The loaded values replace the current ones.
+	 *
+	 * Backwards compatibility is not guaranteed.
+	 * Compact descriptors require the same compiled Customizable Object used to save them. */
 	CUSTOMIZABLEOBJECT_API void LoadDescriptor(FArchive &CustomizableObjectDescriptor);
 
 	/** Enable physics asset replacement so that generated skeletal meshes have the merged physics assets of their skeletal mesh parts and reference mesh. */

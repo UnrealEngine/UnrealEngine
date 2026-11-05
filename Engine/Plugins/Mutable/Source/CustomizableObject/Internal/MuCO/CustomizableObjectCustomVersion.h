@@ -318,6 +318,8 @@ struct FCustomizableObjectCustomVersion
 
 		MaterialModifyNodeParameterNamePins, // Each Material Modify node parameter pin is paired with a String pin that can provide the parameter name.
 
+		DescriptorParametersMap,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

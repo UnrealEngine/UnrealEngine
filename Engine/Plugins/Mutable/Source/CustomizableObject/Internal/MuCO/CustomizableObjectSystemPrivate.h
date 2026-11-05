@@ -13,6 +13,7 @@
 #include "MuR/MutableMeshUVChannelInfo.h"
 
 #include "MuCO/CustomizableObjectInstanceDescriptor.h"
+#include "MuCO/DescriptorWrapper.h"
 #include "MuR/GeneratedResourceCache.h"
 #include "MuR/Mesh.h"
 #include "MuR/Parameters.h"
@@ -41,7 +42,6 @@ class FMutableUpdateImageContext;
 class FUnrealMutableResourceProvider;
 class UEditorImageProvider;
 class UCustomizableObjectSystem;
-struct FParameters;
 namespace LowLevelTasks { enum class ETaskPriority : int8; }
 struct FTexturePlatformData;
 
@@ -221,16 +221,14 @@ public:
 
 	const FDescriptorHash& GetCapturedDescriptorHash() const;
 
-	const FCustomizableObjectInstanceDescriptor&& MoveCommittedDescriptor();
-	
+	/** Descriptor which the update will be performed on. Becomes the instance committed descriptor if the update succeeds. */
+	TStrongObjectPtr<UDescriptorWrapper> CapturedDescriptor;
+
 	UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc PixelFormatOverride;
 
 	FInstanceUpdateData InstanceUpdateData;
 
 private:
-	/** Descriptor which the update will be performed on. */
-	FCustomizableObjectInstanceDescriptor CapturedDescriptor;
-
 	/** Hash of the descriptor. */
 	FDescriptorHash CapturedDescriptorHash;
 

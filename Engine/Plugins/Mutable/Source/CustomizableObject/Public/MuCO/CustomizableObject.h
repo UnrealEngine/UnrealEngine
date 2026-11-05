@@ -290,7 +290,7 @@ public:
 	CUSTOMIZABLEOBJECT_API EMutableParameterType GetParameterTypeByName(const FString& Name) const; // TODO >5.6 rename to GetParameterType (with redirector). Name -> ParameterName (create redirector)
 	
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	CUSTOMIZABLEOBJECT_API const FString& GetParameterName(int32 ParamIndex) const;
+	CUSTOMIZABLEOBJECT_API FString GetParameterName(int32 ParamIndex) const;
 	
 	/** If the given parameter is enum int parameter, return how many possible values an enum parameter has. Otherwise, return 0. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
@@ -298,7 +298,7 @@ public:
 
 	/** Gets the Name of the value at position ValueIndex in the list of available values for the int parameter. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	CUSTOMIZABLEOBJECT_API const FString& GetEnumParameterValue(const FString& ParameterName, int32 ValueIndex) const;
+	CUSTOMIZABLEOBJECT_API FString GetEnumParameterValue(const FString& ParameterName, int32 ValueIndex) const;
 
 	/** Return true if the enum parameter contains this value a possible option. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)

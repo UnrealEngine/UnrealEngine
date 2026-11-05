@@ -200,9 +200,8 @@ namespace UE::Mutable::Private
 			state.Root = at;
 			Model->GetProgram().States.Add(state);
 
-			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
-
-			TSharedRef<FLiveInstance> TempLiveInstance = System->NewBuildInstance(Model, LocalParams,  nullptr);
+			// Constant subtrees have no parameter operations, so no parameters are needed.
+			TSharedRef<FLiveInstance> TempLiveInstance = System->NewBuildInstance(Model, nullptr, nullptr);
 			TempLiveInstance->PixelFormatOverride = ImOp.FormatImageOverride;
 
 			// Calculate the value and replace this op by a constant

@@ -16,6 +16,8 @@
 
 #include "CustomizableObjectInstancePrivate.generated.h"
 
+class UDescriptorWrapper;
+
 #define UE_API CUSTOMIZABLEOBJECT_API
 
 namespace UE::Mutable::Private
@@ -203,29 +205,10 @@ public:
 	
 	UE_API void InvalidateGeneratedData();
 	
-	UE_API int32 GetState() const;
-
-	UE_API void SetState(int32 InState);
-
 	UE_API FCustomizableObjectInstanceDescriptor& GetDescriptor() const;
 
 	UE_API void CopyParametersFromInstance(UCustomizableObjectInstance* Instance);
-	
-	/** Finds in IntParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindIntParameterNameIndex(const FString& ParamName) const;
 
-	/** Finds in FloatParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindFloatParameterNameIndex(const FString& ParamName) const;
-
-	/** Finds in BoolParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindBoolParameterNameIndex(const FString& ParamName) const;
-
-	/** Finds in VectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindVectorParameterNameIndex(const FString& ParamName) const;
-
-	/** Finds in ProjectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	UE_API int32 FindProjectorParameterNameIndex(const FString& ParamName) const;
-	
 	UE_API bool IsParameterRelevant(uint32 ParameterIndex) const;
 
 	UE_API UCustomizableObjectInstance* GetPublic() const;
@@ -240,9 +223,9 @@ private:
 	ECOInstanceFlags InstanceFlagsPrivate = ECOInstanceFlags::ECONone;
 
 public:
-	/** Copy of the descriptor of the latest successful update. */
+	/** Descriptor of the latest successful update. Null until the first successful update. */
 	UPROPERTY(Transient)
-	FCustomizableObjectInstanceDescriptor CommittedDescriptor;
+	TObjectPtr<UDescriptorWrapper> CommittedDescriptor;
 
 	/** Hash of the descriptor copy of the latest successful update. */
 	FDescriptorHash CommittedDescriptorHash;

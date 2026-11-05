@@ -136,6 +136,17 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 
 	CustomizableObject->GetPostCompileDelegate().AddSP(this, &FCustomizableInstanceDetails::ObjectCompiled);
 
+	// States and parameters are defined by the compiled Customizable Object. The details are refreshed once the instance is updated.
+	if (!CustomizableObject->IsCompiled())
+	{
+		VisibilitySettingsCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_NotCompiledMessage", "Instance Parameters"))
+		[
+			SNew(STextBlock).Text(LOCTEXT("Model not compiled", "Model not compiled"))
+		];
+
+		return;
+	}
+
 	TArray<UObject*> Private;
 	Private.Add(CustomInstance->GetPrivate());
 
@@ -345,7 +356,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateStateSelector()
 
 	// States selector options
 	const int NumStates = CustomizableObject->GetStateCount();
-	const int CurrentState = CustomInstance->GetPrivate()->GetState();
+	const int32 CurrentState = CustomizableObject->GetPrivate()->FindState(CustomInstance->GetCurrentState());
 	TSharedPtr<FString> CurrentStateName = nullptr;
 	
 	//I think that this is not necessary. There is always a "Default" state
@@ -375,7 +386,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateStateSelector()
 
 	return SNew(STextComboBox)
 		.OptionsSource(&StateNames)
-		.InitiallySelectedItem((CustomInstance->GetPrivate()->GetState() != -1) ? CurrentStateName : StateNames[0])
+		.InitiallySelectedItem(CurrentStateName.IsValid() ? CurrentStateName : StateNames[0])
 		.OnSelectionChanged(this, &FCustomizableInstanceDetails::OnStateComboBoxSelectionChanged);
 }
 
@@ -537,7 +548,8 @@ bool FCustomizableInstanceDetails::GenerateParametersView(IDetailCategoryBuilder
 
 	if (CustomInstance->GetPrivate()->bShowOnlyRuntimeParameters)
 	{
-		const int32 NumStateParameters = CustomizableObject->GetStateParameterCount(CustomInstance->GetCurrentState());
+		const FString CurrentStateName = CustomInstance->GetCurrentState();
+		const int32 NumStateParameters = CustomizableObject->GetStateParameterCount(CurrentStateName);
 
 		if (NumStateParameters < CustomizableObject->GetParameterCount())
 		{
@@ -547,7 +559,7 @@ bool FCustomizableInstanceDetails::GenerateParametersView(IDetailCategoryBuilder
 		for (int32 ParamIndexInState = 0; ParamIndexInState < NumStateParameters; ++ParamIndexInState)
 		{
 			FParameterInfo ParameterSortInfo;
-			ParameterSortInfo.ParamIndexInObject = CustomizableObject->GetPrivate()->GetStateParameterIndex(CustomInstance->GetPrivate()->GetState(), ParamIndexInState);
+			ParameterSortInfo.ParamIndexInObject = CustomizableObject->GetPrivate()->FindParameter(CustomizableObject->GetStateParameterName(CurrentStateName, ParamIndexInState));
 
 			if (CustomInstance->GetPrivate()->IsParameterRelevant(ParameterSortInfo.ParamIndexInObject) && IsVisible(ParameterSortInfo.ParamIndexInObject))
 			{
@@ -1983,6 +1995,12 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateTransformWidget(const 
 
 FTransform FCustomizableInstanceDetails::GetTransformParameterValue(const FString ParamName) const
 {
+	// Polled every frame by the widgets. During compilation the default value of the parameter is not available.
+	if (CustomInstance->GetCustomizableObject()->GetPrivate()->IsLocked())
+	{
+		return FTransform::Identity;
+	}
+
 	return CustomInstance->GetTransformParameterSelectedOption(ParamName);
 }
 
@@ -2119,14 +2137,11 @@ FReply FCustomizableInstanceDetails::OnProjectorSelectChanged(const FString Para
 FReply FCustomizableInstanceDetails::OnProjectorCopyTransform(const FString ParamName) const
 {
 	const int32 ParameterIndexInObject = CustomInstance->GetCustomizableObject()->GetPrivate()->FindParameter(ParamName);
-	const int32 ProjectorParamIndex = CustomInstance->GetPrivate()->FindProjectorParameterNameIndex(ParamName);
+	const FCustomizableObjectInstanceDescriptor& Descriptor = CustomInstance->GetPrivate()->GetDescriptor();
 
-	if ((ParameterIndexInObject >= 0) && (ProjectorParamIndex >= 0))
+	if ((ParameterIndexInObject >= 0) && CustomInstance->ContainsProjectorParameter(ParamName))
 	{
-		const TArray<FCustomizableObjectProjectorParameterValue>& ProjectorParameters = CustomInstance->GetPrivate()->GetDescriptor().ProjectorParameters;
-		FCustomizableObjectProjector Value;
-
-		Value = ProjectorParameters[ProjectorParamIndex].Value;
+		const FCustomizableObjectProjector Value = Descriptor.GetProjectorParameterSelectedOption(ParamName);
 
 		const UScriptStruct* Struct = Value.StaticStruct();
 		FString Output = TEXT("");

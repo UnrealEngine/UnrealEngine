@@ -403,6 +403,7 @@ namespace UE::Mutable::Private
 		 * Create a ready to use new FLiveInstance to be used during the mutable build operations. It will not be taken into consideration for any update operation
 		 * as the life cycle of the returned object is expected to be short and contained during the compilation operation.
 		 * It does not require further initialization as it is fully capable of operating as is.
+		 * InParameters can be null if the program has no parameters.
 		 */
 		UE_API TSharedRef<FLiveInstance> NewBuildInstance(const TSharedPtr<FModel>& InModel, 
 			const TSharedPtr<const FParameters>& InParameters,

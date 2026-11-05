@@ -26,6 +26,7 @@
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuR/CustomizableObjectSkeletalMesh.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
+#include "MuCO/DescriptorWrapper.h"
 #include "MuCO/CustomizableObjectExtension.h"
 #include "MuCO/CustomizableObjectMipDataProvider.h"
 #include "MuCO/CustomizableObjectPrivate.h"
@@ -125,7 +126,7 @@ void UCustomizableInstancePrivate::InvalidateGeneratedData()
 	ExtensionData.Empty();
 	UserDataAssets.Empty();
 	
-	CommittedDescriptor = {};
+	CommittedDescriptor = nullptr;
 	CommittedDescriptorHash = {};
 
 	ComponentsData.Empty();
@@ -378,13 +379,49 @@ void UCustomizableObjectInstance::Serialize(FArchive& Ar)
 	{
 		Descriptor.CustomizableObject = CustomizableObject_DEPRECATED;
 
-		Descriptor.BoolParameters = BoolParameters_DEPRECATED;
-		Descriptor.IntParameters = IntParameters_DEPRECATED;
-		Descriptor.FloatParameters = FloatParameters_DEPRECATED;
-		Descriptor.TextureParameters = TextureParameters_DEPRECATED;
-		Descriptor.VectorParameters = VectorParameters_DEPRECATED;
-		Descriptor.ProjectorParameters = ProjectorParameters_DEPRECATED;
+#if WITH_EDITORONLY_DATA
+		Descriptor.BoolParameters_DEPRECATED = BoolParameters_DEPRECATED;
+		Descriptor.IntParameters_DEPRECATED = IntParameters_DEPRECATED;
+		Descriptor.FloatParameters_DEPRECATED = FloatParameters_DEPRECATED;
+		Descriptor.TextureParameters_DEPRECATED = TextureParameters_DEPRECATED;
+		Descriptor.VectorParameters_DEPRECATED = VectorParameters_DEPRECATED;
+		Descriptor.ProjectorParameters_DEPRECATED = ProjectorParameters_DEPRECATED;
+#endif
 	}
+
+#if WITH_EDITORONLY_DATA
+	if (CustomizableObjectCustomVersion < FCustomizableObjectCustomVersion::DescriptorParametersMap)
+	{
+		// Range values of the deprecated parameters are discarded since ranges are no longer supported.
+		auto ConvertDeprecatedDescriptorParameters = []<typename OldParameterType, typename WrapperType, typename ValueType>(
+			TArray<OldParameterType>& OldParameters,
+			TMap<FString, WrapperType>& OutParameters,
+			ValueType OldParameterType::* ValueMember)
+		{
+			for (OldParameterType& OldParameter : OldParameters)
+			{
+				WrapperType& Parameter = OutParameters.FindOrAdd(OldParameter.ParameterName);
+				Parameter.Id = OldParameter.Id;
+				Parameter.Value = MoveTemp(OldParameter.*ValueMember);
+			}
+
+			OldParameters.Empty();
+		};
+
+		ConvertDeprecatedDescriptorParameters(Descriptor.BoolParameters_DEPRECATED, Descriptor.BoolParameterValues, &FCustomizableObjectBoolParameterValue::ParameterValue);
+		ConvertDeprecatedDescriptorParameters(Descriptor.IntParameters_DEPRECATED, Descriptor.IntParameterValues, &FCustomizableObjectIntParameterValue::ParameterValueName);
+		ConvertDeprecatedDescriptorParameters(Descriptor.FloatParameters_DEPRECATED, Descriptor.FloatParameterValues, &FCustomizableObjectFloatParameterValue::ParameterValue);
+		ConvertDeprecatedDescriptorParameters(Descriptor.TextureParameters_DEPRECATED, Descriptor.TextureParameterValues, &FCustomizableObjectTextureParameterValue::ParameterValue);
+		ConvertDeprecatedDescriptorParameters(Descriptor.SkeletalMeshParameters_DEPRECATED, Descriptor.SkeletalMeshParameterValues, &FCustomizableObjectSkeletalMeshParameterValue::ParameterValue);
+		ConvertDeprecatedDescriptorParameters(Descriptor.AnimClassParameters_DEPRECATED, Descriptor.AnimClassParameterValues, &FCustomizableObjectAnimClassParameterValue::ParameterValue);
+		ConvertDeprecatedDescriptorParameters(Descriptor.MaterialParameters_DEPRECATED, Descriptor.MaterialParameterValues, &FCustomizableObjectMaterialParameterValue::ParameterValue);
+		ConvertDeprecatedDescriptorParameters(Descriptor.VectorParameters_DEPRECATED, Descriptor.VectorParameterValues, &FCustomizableObjectVectorParameterValue::ParameterValue);
+		ConvertDeprecatedDescriptorParameters(Descriptor.ProjectorParameters_DEPRECATED, Descriptor.ProjectorParameterValues, &FCustomizableObjectProjectorParameterValue::Value);
+		ConvertDeprecatedDescriptorParameters(Descriptor.TransformParameters_DEPRECATED, Descriptor.TransformParameterValues, &FCustomizableObjectTransformParameterValue::ParameterValue);
+		ConvertDeprecatedDescriptorParameters(Descriptor.PrimitiveParameters_DEPRECATED, Descriptor.PrimitiveParameterValues, &FCustomizableObjectPrimitiveParameterValue::ParameterValue);
+		ConvertDeprecatedDescriptorParameters(Descriptor.ExternalTypeParameters_DEPRECATED, Descriptor.ExternalTypeParameterValues, &FCustomizableObjectExternalTypeParameterValue::ParameterValue);
+	}
+#endif
 }
 
 
@@ -392,13 +429,19 @@ void UCustomizableObjectInstance::PostLoad()
 {
 	Super::PostLoad();
 
+	// The Customizable Object is not guaranteed to be post loaded before the instance.
+	if (UCustomizableObject* CustomizableObject = GetCustomizableObject())
+	{
+		CustomizableObject->ConditionalPostLoad();
+	}
+
 #if WITH_EDITOR
 	PrivateData->BindObjectDelegates(nullptr, GetCustomizableObject());
 #endif
 
-	// Skip the cost of ReloadParameters in the cook commandlet; it will be reloaded during PreSave. For cooked runtime
-	// and editor UI, reload on load because it will not otherwise reload unless the CustomizableObject recompiles.
+	// The Customizable Object may have been recompiled since the instance was saved. Skipped in the cook commandlet (see ReloadParameters).
 	Descriptor.ReloadParameters();
+
 	GetPrivate()->InvalidateGeneratedData();
 }
 
@@ -465,18 +508,6 @@ bool UCustomizableObjectInstance::GetBuildParameterRelevancy() const
 void UCustomizableObjectInstance::SetBuildParameterRelevancy(bool Value)
 {
 	Descriptor.SetBuildParameterRelevancy(Value);
-}
-
-
-int32 UCustomizableInstancePrivate::GetState() const
-{
-	return GetPublic()->Descriptor.GetState();
-}
-
-
-void UCustomizableInstancePrivate::SetState(const int32 InState)
-{
-	GetPublic()->Descriptor.SetState(InState);
 }
 
 
@@ -547,145 +578,95 @@ bool UCustomizableObjectInstance::IsParameterRelevant(const FString& ParamName) 
 
 bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, const int32 RangeIndex) const
 {
-	switch (Descriptor.CustomizableObject->GetParameterTypeByName(ParamName))
+	// Nothing has been committed before the first successful update.
+	const FCustomizableObjectInstanceDescriptor* CommittedDescriptor = GetPrivate()->CommittedDescriptor ? &GetPrivate()->CommittedDescriptor->Descriptor : nullptr;
+
+	// Member pointer to the same map in both descriptors, so only the map matching the parameter type is searched.
+	auto IsParameterValueDirty = [this, &ParamName, CommittedDescriptor]<typename WrapperType>(TMap<FString, WrapperType> FCustomizableObjectInstanceDescriptor::* Map)
 	{
-	case EMutableParameterType::None:
-		return false;
+		const WrapperType* Parameter = (Descriptor.*Map).Find(ParamName);
+		const WrapperType* CommittedParameter = CommittedDescriptor ? (CommittedDescriptor->*Map).Find(ParamName) : nullptr;
 
-	case EMutableParameterType::Projector:
+		if (!Parameter || !CommittedParameter)
 		{
-			const FCustomizableObjectProjectorParameterValue* Result = Descriptor.ProjectorParameters.FindByPredicate([&](const FCustomizableObjectProjectorParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			const FCustomizableObjectProjectorParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.ProjectorParameters.FindByPredicate([&](const FCustomizableObjectProjectorParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			if (Result && ResultCommited)
-			{
-				return Result->Value == ResultCommited->Value;
-			}
-			else
-			{
-				return Result != ResultCommited;
-			}
-		}		
-	case EMutableParameterType::Texture:
-		{
-			const FCustomizableObjectTextureParameterValue* Result = Descriptor.TextureParameters.FindByPredicate([&](const FCustomizableObjectTextureParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			const FCustomizableObjectTextureParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.TextureParameters.FindByPredicate([&](const FCustomizableObjectTextureParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			if (Result && ResultCommited)
-			{
-				return Result->ParameterValue == ResultCommited->ParameterValue;
-			}
-			else
-			{
-				return Result != ResultCommited;
-			}
+			return Parameter != CommittedParameter;
 		}
 
-	case EMutableParameterType::Bool:
+		if constexpr (std::is_same_v<typename WrapperType::ValueType, FTransform>)
 		{
-			const FCustomizableObjectBoolParameterValue* Result = Descriptor.BoolParameters.FindByPredicate([&](const FCustomizableObjectBoolParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			const FCustomizableObjectBoolParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.BoolParameters.FindByPredicate([&](const FCustomizableObjectBoolParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			if (Result && ResultCommited)
+			// FTransform does not define an equality operator.
+			return !Parameter->Value.Equals(CommittedParameter->Value, 0.0);
+		}
+		else
+		{
+			return !(Parameter->Value == CommittedParameter->Value);
+		}
+	};
+
+	// If the Customizable Object is compiled, the parameter type is known and only its map needs to be checked.
+	if (const UCustomizableObject* CustomizableObject = GetCustomizableObject())
+	{
+		const UCustomizableObjectPrivate* ObjectPrivate = CustomizableObject->GetPrivate();
+
+		if (const int32 ParameterIndex = ObjectPrivate->FindParameter(ParamName); ParameterIndex != INDEX_NONE)
+		{
+			// The update applies the forced values of the state to the descriptor it commits (see ApplyStateForcedValuesToParameters).
+			// Compare the forced value instead of the instance value, which the update would ignore. Only Int and Bool parameters can be forced.
+			auto FindForcedValue = [&]() -> const FString*
 			{
-				return Result->ParameterValue == ResultCommited->ParameterValue;
-			}
-			else
+				const UModelResources* ModelResources = ObjectPrivate->GetModelResources();
+				const FMutableStateData* StateData = ModelResources ? ModelResources->StateUIDataMap.Find(ObjectPrivate->GetStateName(ObjectPrivate->FindUpdateState(Descriptor.GetCurrentState()))) : nullptr;
+				return StateData ? StateData->ForcedParameterValues.Find(ParamName) : nullptr;
+			};
+
+			switch (ObjectPrivate->GetParameterType(ParameterIndex))
 			{
-				return Result != ResultCommited;
+			case EMutableParameterType::Bool:
+				if (const FString* ForcedValue = FindForcedValue())
+				{
+					const FMutableBoolParameterValues* CommittedParameter = CommittedDescriptor ? CommittedDescriptor->BoolParameterValues.Find(ParamName) : nullptr;
+					return !CommittedParameter || CommittedParameter->Value != ForcedValue->ToBool();
+				}
+				return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::BoolParameterValues);
+
+			case EMutableParameterType::Enum:
+				if (const FString* ForcedValue = FindForcedValue())
+				{
+					const FMutableIntParameterValues* CommittedParameter = CommittedDescriptor ? CommittedDescriptor->IntParameterValues.Find(ParamName) : nullptr;
+					return !CommittedParameter || CommittedParameter->Value != *ForcedValue;
+				}
+				return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::IntParameterValues);
+
+			case EMutableParameterType::Float:			return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::FloatParameterValues);
+			case EMutableParameterType::Color:			return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::VectorParameterValues);
+			case EMutableParameterType::Projector:		return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::ProjectorParameterValues);
+			case EMutableParameterType::Texture:		return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::TextureParameterValues);
+			case EMutableParameterType::Transform:		return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::TransformParameterValues);
+			case EMutableParameterType::SkeletalMesh:	return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::SkeletalMeshParameterValues);
+			case EMutableParameterType::Material:		return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::MaterialParameterValues);
+			case EMutableParameterType::InstancedStruct:return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::ExternalTypeParameterValues);
+			case EMutableParameterType::AnimClass:		return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::AnimClassParameterValues);
+			case EMutableParameterType::Primitive:		return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::PrimitiveParameterValues);
+
+			default:
+				break;
 			}
 		}
-	case EMutableParameterType::Enum:
-		{
-			const FCustomizableObjectIntParameterValue* Result = Descriptor.IntParameters.FindByPredicate([&](const FCustomizableObjectIntParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			const FCustomizableObjectIntParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.IntParameters.FindByPredicate([&](const FCustomizableObjectIntParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			if (Result && ResultCommited)
-			{
-				return Result->ParameterValueName == ResultCommited->ParameterValueName;
-			}
-			else
-			{
-				return Result != ResultCommited;
-			}
-		}
-		
-	case EMutableParameterType::Float:
-		{
-			const FCustomizableObjectFloatParameterValue* Result = Descriptor.FloatParameters.FindByPredicate([&](const FCustomizableObjectFloatParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			const FCustomizableObjectFloatParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.FloatParameters.FindByPredicate([&](const FCustomizableObjectFloatParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			if (Result && ResultCommited)
-			{
-				return Result->ParameterValue == ResultCommited->ParameterValue;
-			}
-			else
-			{
-				return Result != ResultCommited;
-			}
-		}
-		
-	case EMutableParameterType::Color:
-		{
-			const FCustomizableObjectVectorParameterValue* Result = Descriptor.VectorParameters.FindByPredicate([&](const FCustomizableObjectVectorParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			const FCustomizableObjectVectorParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.VectorParameters.FindByPredicate([&](const FCustomizableObjectVectorParameterValue& Value)
-				{
-					return Value.ParameterName == ParamName;
-				});
-			
-			if (Result && ResultCommited)
-			{
-				return Result->ParameterValue == ResultCommited->ParameterValue;
-			}
-			else
-			{
-				return Result != ResultCommited;
-			}
-		}
-		
-	default:
-		unimplemented();
-		return false;
 	}
+
+	// Not compiled or unknown parameter: the type is unknown, check every map.
+	return IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::BoolParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::IntParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::FloatParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::TextureParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::SkeletalMeshParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::AnimClassParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::MaterialParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::VectorParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::ProjectorParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::TransformParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::PrimitiveParameterValues) ||
+		IsParameterValueDirty(&FCustomizableObjectInstanceDescriptor::ExternalTypeParameterValues);
 }
 
 
@@ -1733,7 +1714,7 @@ void UCustomizableObjectInstance::LoadDescriptor(FArchive &Ar)
 }
 
 
-const FString& UCustomizableObjectInstance::GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex) const
+FString UCustomizableObjectInstance::GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex) const
 {
 	return Descriptor.GetIntParameterSelectedOption(ParamName, RangeIndex);
 }
@@ -1986,111 +1967,99 @@ FCustomizableObjectProjector UCustomizableObjectInstance::GetProjectorParameterS
 }
 
 
+namespace
+{
+	/** Whether the compiled Customizable Object has the parameter. */
+	bool ContainsParameter(const FCustomizableObjectInstanceDescriptor& Descriptor, const FString& ParameterName, const EMutableParameterType Type)
+	{
+		const UCustomizableObject* CustomizableObject = Descriptor.GetCustomizableObject();
+		if (!CustomizableObject || !CustomizableObject->IsCompiled())
+		{
+			UE_LOGF(LogMutable, Warning, "Can not check if parameter [%ls] exists without a compiled Customizable Object [%ls].", *ParameterName, *GetNameSafe(CustomizableObject));
+			return false;
+		}
+
+		const int32 ParameterIndex = CustomizableObject->GetPrivate()->FindParameter(ParameterName);
+		return ParameterIndex != INDEX_NONE && CustomizableObject->GetPrivate()->GetParameterType(ParameterIndex) == Type;
+	}
+}
+
+
 bool UCustomizableObjectInstance::ContainsEnumParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Enum) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Enum);
 }
 
 
 bool UCustomizableObjectInstance::ContainsFloatParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Float) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Float);
 }
 
 
 bool UCustomizableObjectInstance::ContainsTextureParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Texture) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Texture);
 }
 
 
 bool UCustomizableObjectInstance::ContainsSkeletalMeshParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::SkeletalMesh) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::SkeletalMesh);
 }
 
 
 bool UCustomizableObjectInstance::ContainsAnimClassParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::AnimClass) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::AnimClass);
 }
 
 
 bool UCustomizableObjectInstance::ContainsMaterialParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Material) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Material);
 }
 
 
 bool UCustomizableObjectInstance::ContainsExternalTypeParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::InstancedStruct) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::InstancedStruct);
 }
 
 
 bool UCustomizableObjectInstance::ContainsPrimitiveParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Primitive) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Primitive);
 }
 
 
 bool UCustomizableObjectInstance::ContainsBoolParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Bool) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Bool);
 }
 
 
 bool UCustomizableObjectInstance::ContainsColorParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Color) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Color);
 }
 
 
 bool UCustomizableObjectInstance::ContainsVectorParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Color) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Color);
 }
 
 
 bool UCustomizableObjectInstance::ContainsProjectorParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Projector) != INDEX_NONE;
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Projector);
 }
 
 
 bool UCustomizableObjectInstance::ContainsTransformParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Transform) != INDEX_NONE;
-}
-
-
-int32 UCustomizableInstancePrivate::FindIntParameterNameIndex(const FString& ParamName) const
-{
-	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Enum);
-}
-
-
-int32 UCustomizableInstancePrivate::FindFloatParameterNameIndex(const FString& ParamName) const
-{
-	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Float);
-}
-
-
-int32 UCustomizableInstancePrivate::FindBoolParameterNameIndex(const FString& ParamName) const
-{
-	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Bool);
-}
-
-
-int32 UCustomizableInstancePrivate::FindVectorParameterNameIndex(const FString& ParamName) const
-{
-	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Color);
-}
-
-
-int32 UCustomizableInstancePrivate::FindProjectorParameterNameIndex(const FString& ParamName) const
-{
-	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
+	return ContainsParameter(Descriptor, ParameterName, EMutableParameterType::Transform);
 }
 
 
@@ -2106,13 +2075,7 @@ void UCustomizableObjectInstance::SetRandomValuesFromStream(const FRandomStream&
 
 void UCustomizableObjectInstance::SetDefaultValue(const FString& ParamName)
 {
-	UCustomizableObject* CustomizableObject = GetCustomizableObject();
-	if (!CustomizableObject)
-	{
-		return;
-	}
-
-	Descriptor.SetDefaultValue(CustomizableObject->GetPrivate()->FindParameter(ParamName));
+	Descriptor.SetDefaultValue(ParamName);
 }
 
 void UCustomizableObjectInstance::SetDefaultValues()
@@ -3361,10 +3324,10 @@ namespace CustomizableObjectInstanceInternal
 
 void CollectExternalTypeParameterAssets(const FCustomizableObjectInstanceDescriptor& Descriptor, TAdderReserverRef<FSoftObjectPath> OutAssets)
 {
-	for (const FCustomizableObjectExternalTypeParameterValue& Param : Descriptor.ExternalTypeParameters)
+	for (const TPair<FString, FMutableExternalTypeParameterValues>& Param : Descriptor.ExternalTypeParameterValues)
 	{
-		if (const FCustomizableObjectExternalAssetCollector* AssetCollector = 
-				Param.ParameterValue.GetPtr<FCustomizableObjectExternalAssetCollector>())
+		if (const FCustomizableObjectExternalAssetCollector* AssetCollector =
+				Param.Value.Value.GetPtr<FCustomizableObjectExternalAssetCollector>())
 		{
 			AssetCollector->CollectAssets(OutAssets);
 		}

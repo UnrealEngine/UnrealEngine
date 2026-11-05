@@ -223,13 +223,37 @@ int32 ConvertOptimizationLevel(ECustomizableObjectOptimizationLevel Optimization
 TMap<FString, FString> GetCompileOnlySelectedParameters(const UCustomizableObjectInstance& Instance)
 {
 	TMap<FString, FString> Parameters;
-	
-	const TArray<FCustomizableObjectIntParameterValue>& IntParameters = Instance.GetPrivate()->GetDescriptor().IntParameters;
-	Parameters.Reserve(IntParameters.Num());
 
-	for (const FCustomizableObjectIntParameterValue& IntParam : IntParameters)
+	// The options are validated against the last compiled data. Without it, return an empty map, which compiles everything.
+	const UCustomizableObject* Object = Instance.GetCustomizableObject();
+	if (!Object || !Object->IsCompiled())
 	{
-		Parameters.Add(IntParam.ParameterName, IntParam.ParameterValueName);
+		return Parameters;
+	}
+
+	const UCustomizableObjectPrivate* ObjectPrivate = Object->GetPrivate();
+	const TMap<FString, FMutableIntParameterValues>& IntParameters = Instance.GetPrivate()->GetDescriptor().IntParameterValues;
+
+	const int32 NumParameters = Object->GetParameterCount();
+	for (int32 ParamIndex = 0; ParamIndex < NumParameters; ++ParamIndex)
+	{
+		if (ObjectPrivate->GetParameterType(ParamIndex) != EMutableParameterType::Enum)
+		{
+			continue;
+		}
+
+		const FString ParamName = Object->GetParameterName(ParamIndex);
+
+		// Use the value set by the user if it is still a valid option. Otherwise use the default option, which is what the update would use.
+		const FMutableIntParameterValues* Value = IntParameters.Find(ParamName);
+		if (Value && ObjectPrivate->ContainsIntParameterValue(ParamIndex, Value->Value))
+		{
+			Parameters.Add(ParamName, Value->Value);
+		}
+		else
+		{
+			Parameters.Add(ParamName, ObjectPrivate->FindIntParameterValueName(ParamIndex, Object->GetEnumParameterDefaultValue(ParamName)));
+		}
 	}
 
 	return Parameters;

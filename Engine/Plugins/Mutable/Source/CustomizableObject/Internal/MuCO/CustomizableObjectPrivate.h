@@ -109,37 +109,6 @@ struct FMutableRemappedBone
 };
 
 
-USTRUCT()
-struct FMutableModelParameterValue
-{
-	GENERATED_USTRUCT_BODY()
-
-	FMutableModelParameterValue() = default;
-
-	UPROPERTY()
-	FString Name;
-
-	UPROPERTY()
-	int Value = 0;
-};
-
-
-USTRUCT()
-struct FMutableModelParameterProperties
-{
-	GENERATED_USTRUCT_BODY()
-
-	FMutableModelParameterProperties() = default;
-	FString Name;
-
-	UPROPERTY()
-	EMutableParameterType Type = EMutableParameterType::None;
-
-	UPROPERTY()
-	TArray<FMutableModelParameterValue> PossibleValues;
-};
-
-
 struct FCustomizableObjectStatusTypes
 {
 	enum class EState : uint8
@@ -260,19 +229,6 @@ struct FMutableStreamableBlock
 };
 static_assert(sizeof(FMutableStreamableBlock) == 8 * 2);
 
-
-struct FMutableParameterIndex
-{
-
-	FMutableParameterIndex(int32 InIndex, int32 InTypedIndex)
-	{
-		Index = InIndex;
-		TypedIndex = InTypedIndex;
-	}
-
-	int32 Index = INDEX_NONE;
-	int32 TypedIndex = INDEX_NONE;
-};
 
 
 USTRUCT()
@@ -1312,11 +1268,11 @@ public:
 	CUSTOMIZABLEOBJECT_API void ApplyStateForcedValuesToParameters(FCustomizableObjectInstanceDescriptor& Descriptor);
 
 	CUSTOMIZABLEOBJECT_API int32 FindParameter(const FString& Name) const;
-	CUSTOMIZABLEOBJECT_API int32 FindParameterTyped(const FString& Name, EMutableParameterType Type) const;
 
 	CUSTOMIZABLEOBJECT_API EMutableParameterType GetParameterType(int32 ParamIndex) const;
 
-	CUSTOMIZABLEOBJECT_API int32 FindIntParameterValue(int32 ParamIndex, const FString& Value) const;
+	/** Return true if the given option exists in an Int parameter, including the "None" option of one-or-none groups. */
+	CUSTOMIZABLEOBJECT_API bool ContainsIntParameterValue(int32 ParamIndex, const FString& Value) const;
 
 	CUSTOMIZABLEOBJECT_API FString GetStateName(int32 StateIndex) const;
 
@@ -1339,9 +1295,6 @@ public:
 	CUSTOMIZABLEOBJECT_API void LogMemory();
 #endif
 	
-	/** Rebuild ParameterProperties from the current compiled model. */
-	CUSTOMIZABLEOBJECT_API void UpdateParameterPropertiesFromModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model);
-
 	CUSTOMIZABLEOBJECT_API void AddUncompiledCOWarning(const FString& AdditionalLoggingInfo);
 
 #if WITH_EDITOR
@@ -1416,7 +1369,7 @@ public:
 	CUSTOMIZABLEOBJECT_API bool ShouldUseLegacyLayouts() const;
 #endif
 	
-	CUSTOMIZABLEOBJECT_API const FString& GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;
+	CUSTOMIZABLEOBJECT_API FString GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;
 
 	CUSTOMIZABLEOBJECT_API int32 GetEnumParameterNumValues(int32 ParamIndex) const;
 
@@ -1424,7 +1377,8 @@ public:
 
 	CUSTOMIZABLEOBJECT_API int32 FindState(const FString& Name) const;
 
-	CUSTOMIZABLEOBJECT_API int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
+	/** Return the index of the state an update uses for the given descriptor state name. Unknown states use the first state. */
+	CUSTOMIZABLEOBJECT_API int32 FindUpdateState(const FString& Name) const;
 
 	TSharedPtr<UE::Mutable::Private::FModel> SerializedModel;
 	
@@ -1452,18 +1406,10 @@ public:
 
 	FCustomizableObjectStatus Status;
 
-	// This is information about the parameters in the model that is generated at model compile time.
-	UPROPERTY(Transient)
-	TArray<FMutableModelParameterProperties> ParameterProperties;
-
 	/** Reference to all UObject used in game. Only updated during the compilation if the user explicitly wants to save all references. */
 	UPROPERTY()
 	TObjectPtr<UModelResources> ReferencedObjects;
 	
-	// Map of name to index of ParameterProperties.
-	// use this to lookup fast by Name
-	TMap<FString, FMutableParameterIndex> ParameterPropertiesLookupTable;
-
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	ECustomizableObjectTextureCompression TextureCompression = ECustomizableObjectTextureCompression::Fast;

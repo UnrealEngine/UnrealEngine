@@ -298,6 +298,8 @@ namespace UE::Mutable::Private
         /** The value stored here is the default value. */
 		TArray<FParameterDesc> Parameters;
 
+		/** Index in Parameters of every parameter, by name. Not serialized, \see RebuildParameterIndices. */
+		TMap<FString, int32> ParameterIndices;
 
         /** 
 		 * List of parameter lists. These are used in several places, like storing the
@@ -337,6 +339,9 @@ namespace UE::Mutable::Private
         void Unserialise(FInputArchive& Arch);
 
 		void PostLoad();
+
+		/** Rebuild ParameterIndices from Parameters. Must be called every time Parameters changes. */
+		UE_API void RebuildParameterIndices();
 
         /** Debug method that logs the top used instruction types. */
         void LogHistogram() const;
@@ -466,11 +471,6 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
-
-		//! Create a set of new parameters of the model with the default values.
-		//! If old parameters are provided, they will be reused when possible instead of the
-		//! default values.
-        static UE_API TSharedPtr<FParameters> NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters = nullptr);
 
 
 		//! Get the number of states in the model.

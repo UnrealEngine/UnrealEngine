@@ -14,7 +14,6 @@
 #include "CustomizableObjectMipDataProvider.generated.h"
 
 enum EPixelFormat : uint8;
-namespace UE::Mutable::Private { class FParameters; }
 namespace UE::Mutable::Private { class System; }
 
 class FThreadSafeCounter;

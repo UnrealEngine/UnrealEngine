@@ -4,15 +4,10 @@
 #include "MuR/Parameters.h"
 
 #include "HAL/LowLevelMemTracker.h"
-#include "HAL/PlatformMath.h"
-#include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Model.h"
-#include "MuR/Material.h"
-#include "MuR/Parameters.h"
 #include "MuR/Serialisation.h"
-#include "MuR/Serialisation.h"
-#include "MuR/System.h"
+#include "StructUtils/InstancedStruct.h"
 
 
 namespace UE::Mutable::Private
@@ -21,50 +16,98 @@ namespace UE::Mutable::Private
     MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EProjectorType)
 
 
-	void FParameters::Serialise( const FParameters* p, FOutputArchive& arch )
+	namespace
 	{
-		arch << *p;
-    }
+		/** Whether the value of a parameter is the same in both parameter sets. */
+		bool IsSameValue(const FParameters& A, int32 IndexA, const FParameters& B, int32 IndexB)
+		{
+			switch (A.GetType(IndexA))
+			{
+			case EParameterType::Bool:
+				return A.GetBoolValue(IndexA) == B.GetBoolValue(IndexB);
 
+			case EParameterType::Int:
+				return A.GetIntValue(IndexA) == B.GetIntValue(IndexB);
 
-	TSharedPtr<FParameters> FParameters::StaticUnserialise( FInputArchive& arch )
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+			case EParameterType::Float:
+				return A.GetFloatValue(IndexA) == B.GetFloatValue(IndexB);
 
-		TSharedPtr<FParameters> pResult = MakeShared<FParameters>();
-		arch >> *pResult;
-		return pResult;
+			case EParameterType::Color:
+			{
+				FVector4f ValueA;
+				FVector4f ValueB;
+				A.GetColorValue(IndexA, ValueA);
+				B.GetColorValue(IndexB, ValueB);
+				return ValueA == ValueB;
+			}
+
+			case EParameterType::Projector:
+				return A.GetProjectorValue(IndexA) == B.GetProjectorValue(IndexB);
+
+			case EParameterType::Texture:
+			case EParameterType::SkeletalMesh:
+			case EParameterType::Material:
+			case EParameterType::AnimClass:
+				return A.GetSoftObjectValue(IndexA) == B.GetSoftObjectValue(IndexB);
+
+			case EParameterType::String:
+			{
+				FString ValueA;
+				FString ValueB;
+				A.GetStringValue(IndexA, ValueA);
+				B.GetStringValue(IndexB, ValueB);
+				return ValueA == ValueB;
+			}
+
+			case EParameterType::Matrix:
+			{
+				FMatrix44f ValueA;
+				FMatrix44f ValueB;
+				A.GetMatrixValue(IndexA, ValueA);
+				B.GetMatrixValue(IndexB, ValueB);
+				return ValueA == ValueB;
+			}
+
+			case EParameterType::InstancedStruct:
+			{
+				// Compared by value since the values may be different copies.
+				const TManagedPtr<const FInstancedStruct> ValueA = A.GetInstancedStructValue(IndexA);
+				const TManagedPtr<const FInstancedStruct> ValueB = B.GetInstancedStructValue(IndexB);
+				if (!ValueA || !ValueB)
+				{
+					return !ValueA && !ValueB;
+				}
+
+				return *ValueA.Get() == *ValueB.Get();
+			}
+
+			case EParameterType::Primitive:
+			{
+				FPrimitiveExpr ValueA;
+				FPrimitiveExpr ValueB;
+				A.GetPrimitiveValue(IndexA, ValueA);
+				B.GetPrimitiveValue(IndexB, ValueB);
+				return ValueA == ValueB;
+			}
+
+			default:
+				check(false);
+				return false;
+			}
+		}
 	}
 
 
-	void FParameters::Serialise(FOutputArchive& Arch) const
+	FParameters::FParameters(const TSharedPtr<const FModel>& InModel)
+		: Model(InModel)
 	{
-    	Arch << Values;
-	}
-
-
-	void FParameters::Unserialise(FInputArchive& Arch)
-	{
-		Arch >> Values;
-	}
-
-
-	TSharedPtr<FParameters> FParameters::Clone() const
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-		TSharedPtr<FParameters> pRes = MakeShared<FParameters>();
-
-		pRes->Model = Model;
-		pRes->Values = Values;
-
-		return pRes;
+		check(Model);
 	}
 
 
 	int32 FParameters::GetCount() const
 	{
-		return (int32)Values.Num();
+		return Model->GetProgram().Parameters.Num();
 	}
 
 
@@ -86,70 +129,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	int32 FParameters::Find( const FString& Name ) const
-	{
-    	const FProgram& Program = Model->GetProgram();
-
-    	int32 result = -1;
-
-    	for( int32 i=0; result<0 && i<(int32)Program.Parameters.Num(); ++i )
-    	{
-    		const FParameterDesc& p = Program.Parameters[i];
-
-    		if (p.Name == Name)
-    		{
-    			result = i;
-    		}
-    	}
-
-    	return result;
-	}
-
-
 	EParameterType FParameters::GetType( int32 Index ) const
 	{
 		const FProgram& Program = Model->GetProgram();
 		check( Index>=0 && Index<Program.Parameters.Num() );
 
 		return Program.Parameters[Index].Type;
-	}
-
-
-    bool FParameters::GetBoolValue( int32 Index ) const
-	{
-		check( Index>=0 && Index<(int32)Values.Num() );
-        check( GetType(Index)==EParameterType::Bool );
-
-        // Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= (int32)Values.Num()
-             ||
-             GetType(Index) != EParameterType::Bool )
-        {
-            return false;
-        }
-
-        return Values[Index].Get<FParamBoolType>();
-	}
-
-
-    void FParameters::SetBoolValue( int32 Index, bool value )
-	{
-		check( Index>=0 && Index<(int32)Values.Num() );
-		check( GetType(Index)== EParameterType::Bool );
-
-        // Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= (int32)Values.Num()
-             ||
-             GetType(Index) != EParameterType::Bool )
-        {
-            return;
-        }
-
-        Values[Index].Set<FParamBoolType>(value);
 	}
 
 
@@ -221,396 +206,87 @@ namespace UE::Mutable::Private
 	}
 
 
-    int32 FParameters::GetIntValue( int32 Index ) const
+	bool FParameters::IsDefaultValue(int32 ParamIndex) const
 	{
-		check( Index>=0 && Index<(int32)Values.Num() );
-		check( GetType(Index)== EParameterType::Int );
+		const FParameterDesc& ParameterDesc = Model->GetProgram().Parameters[ParamIndex];
+		const FParameterValue& DefaultValue = ParameterDesc.DefaultValue;
 
-        // Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= (int32)Values.Num()
-             ||
-             GetType(Index) != EParameterType::Int )
-        {
-            return 0;
-        }
-
-        return Values[Index].Get<FParamIntType>();
-    }
-
-
-    void FParameters::SetIntValue( int32 Index, int32 value )
-	{
-		check( Index>=0 && Index<(int32)Values.Num() );
-		check( GetType(Index)== EParameterType::Int );
-
-        // Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= (int32)Values.Num()
-             ||
-             GetType(Index) != EParameterType::Int )
-        {
-            return;
-        }
-
-        Values[Index].Set<FParamIntType>(value);
-    }
-
-
-    float FParameters::GetFloatValue( int32 Index ) const
-	{
-		check( Index>=0 && Index<(int32)Values.Num() );
-		check( GetType(Index)== EParameterType::Float );
-
-        // Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= (int32)Values.Num()
-             ||
-             GetType(Index) != EParameterType::Float )
-        {
-            return 0.0f;
-        }
-
-        return Values[Index].Get<FParamFloatType>();
-    }
-
-
-    void FParameters::SetFloatValue( int32 Index, float value )
-	{
-		check( Index>=0 && Index<(int32)Values.Num() );
-		check( GetType(Index)== EParameterType::Float );
-
-        // Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= (int32)Values.Num()
-             ||
-             GetType(Index) != EParameterType::Float )
-        {
-            return;
-        }
-
-        Values[Index].Set<FParamFloatType>(value);
-    }
-
-
-    void FParameters::GetColorValue( int32 Index, FVector4f& OutValue ) const
-    {
-        check( Index>=0 && Index<(int32)Values.Num() );
-        check( GetType(Index)== EParameterType::Color );
-
-        // Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= (int32)Values.Num()
-             ||
-             GetType(Index) != EParameterType::Color )
-        {
-            return;
-        }
-
-		OutValue = Values[Index].Get<FParamColorType>();
-    }
-
-
-    void FParameters::SetColorValue( int32 Index, FVector4f InValue )
-    {
-        check( Index>=0 && Index<(int32)Values.Num() );
-        check( GetType(Index)== EParameterType::Color );
-
-        // Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= (int32)Values.Num()
-             ||
-             GetType(Index) != EParameterType::Color )
-        {
-            return;
-        }
-
-        Values[Index].Set<FParamColorType>(InValue);
-    }
-
-
-	TSoftObjectPtr<UObject> FParameters::GetSoftObjectValue(int32 Index) const
-	{
-		check(Index >= 0 && Index < (int32)Values.Num());
-		check(IsSoftObjectParameterType(GetType(Index)));
-
-		// Early out in case of invalid parameters
-		if (Index < 0
-			||
-			Index >= (int32)Values.Num()
-			||
-			!IsSoftObjectParameterType(GetType(Index)))
+		switch (ParameterDesc.Type)
 		{
-			return {};
+		case EParameterType::Bool:
+			return GetBoolValue(ParamIndex) == DefaultValue.Get<FParamBoolType>();
+
+		case EParameterType::Int:
+			return GetIntValue(ParamIndex) == DefaultValue.Get<FParamIntType>();
+
+		case EParameterType::Float:
+			return GetFloatValue(ParamIndex) == DefaultValue.Get<FParamFloatType>();
+
+		case EParameterType::Color:
+		{
+			FVector4f Value;
+			GetColorValue(ParamIndex, Value);
+			return Value == DefaultValue.Get<FParamColorType>();
 		}
 
-		return Values[Index].Get<FParamSoftObjectType>();
-	}
+		case EParameterType::Projector:
+			return GetProjectorValue(ParamIndex) == DefaultValue.Get<FParamProjectorType>().Get();
 
+		case EParameterType::Texture:
+		case EParameterType::SkeletalMesh:
+		case EParameterType::Material:
+		case EParameterType::AnimClass:
+			return GetSoftObjectValue(ParamIndex) == DefaultValue.Get<FParamSoftObjectType>();
 
-	void FParameters::SetSoftObjectValue(int32 Index, const TSoftObjectPtr<UObject>& Value)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-		check(Index >= 0 && Index < (int32)Values.Num());
-		check(IsSoftObjectParameterType(GetType(Index)));
-
-		// Early out in case of invalid parameters
-		if (Index < 0
-			||
-			Index >= (int32)Values.Num()
-			||
-			!IsSoftObjectParameterType(GetType(Index)))
+		case EParameterType::String:
 		{
-			return;
+			FString Value;
+			GetStringValue(ParamIndex, Value);
+			return Value == DefaultValue.Get<FParamStringType>().Get();
 		}
 
-		Values[Index].Set<FParamSoftObjectType>(Value);
-	}
+		case EParameterType::Matrix:
+		{
+			FMatrix44f Value;
+			GetMatrixValue(ParamIndex, Value);
+			return Value == DefaultValue.Get<FParamMatrixType>().Get();
+		}
 
+		case EParameterType::InstancedStruct:
+		{
+			// Compared by value since the values may be different copies.
+			const TManagedPtr<const FInstancedStruct> Value = GetInstancedStructValue(ParamIndex);
+			const FParamInstancedStructType& Default = DefaultValue.Get<FParamInstancedStructType>();
+			if (!Value || !Default)
+			{
+				return !Value && !Default;
+			}
 
-    void FParameters::GetStringValue( int32 Index, FString& OutValue ) const
-    {
-        check( Index >= 0 && Index < (int32)Values.Num() );
-        check( GetType( Index ) == EParameterType::String );
+			return *Value.Get() == *Default.Get();
+		}
 
-        // Early out in case of invalid parameters
-        if ( Index < 0 || Index >= (int32)Values.Num() ||
-             GetType( Index ) != EParameterType::String )
-        {
-            OutValue = TEXT("");
-			return;
-        }
+		case EParameterType::Primitive:
+		{
+			FPrimitiveExpr Value;
+			GetPrimitiveValue(ParamIndex, Value);
+			return Value == DefaultValue.Get<FParamPrimitiveType>().Get();
+		}
 
-		OutValue = Values[Index].Get<FParamStringType>();
-    }
-
-
-    void FParameters::SetStringValue( int32 Index, const FString& Value )
-    {
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-        check( Index >= 0 && Index < (int32)Values.Num() );
-        check( GetType( Index ) == EParameterType::String );
-
-        // Early out in case of invalid parameters
-        if ( Index < 0 || Index >= (int32)Values.Num() ||
-             GetType( Index ) != EParameterType::String )
-        {
-            return;
-        }
-
-        Values[Index].Set<FParamStringType>(Value);
-    }
-
-    void FParameters::GetMatrixValue(int32 Index, FMatrix44f& OutValue) const
-    {
-    	check( Index >= 0 && Index < (int32)Values.Num() );
-    	check( GetType( Index ) == EParameterType::Matrix );
-
-    	// Early out in case of invalid parameters
-    	if ( Index < 0 || Index >= (int32)Values.Num() ||
-			 GetType( Index ) != EParameterType::Matrix )
-    	{
-    		OutValue = FMatrix44f::Identity;
-    		return;
-    	}
-
-    	OutValue = Values[Index].Get<FParamMatrixType>();
-    }
-
-    void FParameters::SetMatrixValue(int32 Index, const FMatrix44f& Value)
-    {
-    	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-    	check( Index >= 0 && Index < (int32)Values.Num() );
-    	check( GetType( Index ) == EParameterType::Matrix );
-
-    	// Early out in case of invalid parameters
-    	if ( Index < 0 || Index >= (int32)Values.Num() ||
-			 GetType( Index ) != EParameterType::Matrix )
-    	{
-    		return;
-    	}
-
-    	Values[Index].Set<FParamMatrixType>(Value);
-    }
-
-
-	TManagedPtr<const FInstancedStruct> FParameters::GetInstancedStructValue(int32 Index) const
-	{
-    	check(Index >= 0 && Index < (int32)Values.Num());
-    	check(GetType(Index) == EParameterType::InstancedStruct);
-
-    	// Early out in case of invalid parameters
-    	if (Index < 0 || Index >= (int32)Values.Num() ||
-			GetType(Index) != EParameterType::InstancedStruct)
-    	{
-    		return {};
-    	}
-
-    	return Values[Index].Get<FParamInstancedStructType>();
-	}
-
-
-	void FParameters::SetInstancedStructValue(int32 Index, const TManagedPtr<const FInstancedStruct>& Value)
-	{
-    	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-    	check(Index >= 0 && Index < (int32)Values.Num());
-    	check(GetType(Index) == EParameterType::InstancedStruct);
-
-    	// Early out in case of invalid parameters
-    	if (Index < 0 || Index >= (int32)Values.Num() ||
-			GetType(Index) != EParameterType::InstancedStruct)
-    	{
-    		return;
-    	}
-
-    	Values[Index].Set<FParamInstancedStructType>(Value);
-	}
-
-	void FParameters::GetPrimitiveValue(int32 Index, FPrimitiveExpr& OutValue) const
-	{
-    	check(Index >= 0 && Index < (int32)Values.Num());
-    	check(GetType(Index) == EParameterType::Primitive);
-
-    	// Early out in case of invalid parameters
-    	if (Index < 0 || Index >= (int32)Values.Num() || GetType(Index) != EParameterType::Primitive)
-    	{
-    		return;
-    	}
-
-    	OutValue = Values[Index].Get<FParamPrimitiveType>().Get();
-	}
-
-	void FParameters::SetPrimitiveValue(int32 Index, const FPrimitiveExpr& Value)
-	{
-    	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-    	check(Index >= 0 && Index < (int32)Values.Num());
-    	check(GetType(Index) == EParameterType::Primitive);
-
-    	// Early out in case of invalid parameters
-    	if (Index < 0 || Index >= (int32)Values.Num() || GetType(Index) != EParameterType::Primitive)
-    	{
-    		return;
-    	}
-
-    	Values[Index].Set<FParamPrimitiveType>(Value);
-	}
-
-	FProjector FParameters::GetProjectorValue( int32 Index ) const
-    {
-        const FProgram& Program = Model->GetProgram();
-
-        // Early out in case of invalid parameters
-        if ( Index < 0
-             ||
-             Index >= Values.Num()
-			 ||
-			 Index >= Program.Parameters.Num()
-             ||
-             Program.Parameters[Index].Type != EParameterType::Projector )
-        {
+		default:
 			check(false);
-            return FProjector();
-        }
-
-		return Values[Index].Get<FParamProjectorType>();
-    }
-
-	void FParameters::GetProjectorValue( int32 ParameterIndex,
-		EProjectorType* OutType,
-		FVector3f* OutPos,
-		FVector3f* OutDir,
-		FVector3f* OutUp,
-		FVector3f* OutScale,
-		float* OutProjectionAngle ) const
-	{
-		check(ParameterIndex >=0 && ParameterIndex <Values.Num() );
-		check( GetType(ParameterIndex)== EParameterType::Projector );
-
-        // Early out in case of invalid parameters
-        if (ParameterIndex < 0
-             ||
-			ParameterIndex >= Values.Num()
-             ||
-             GetType(ParameterIndex) != EParameterType::Projector )
-        {
-            return;
-        }
-
-        FProjector result = GetProjectorValue(ParameterIndex);
-
-        // Copy results
-        if (OutType) *OutType = result.type;
-
-        if (OutPos) *OutPos = result.position;
-        if (OutDir) *OutDir = result.direction;
-        if (OutUp) *OutUp = result.up;
-        if (OutScale) *OutScale = result.scale;
-
-        if (OutProjectionAngle) *OutProjectionAngle = result.projectionAngle;
-    }
+			return false;
+		}
+	}
 
 
-	void FParameters::SetProjectorValue( int32 ParameterIndex,
-		const FVector3f& Pos,
-		const FVector3f& dir,
-		const FVector3f& up,
-		const FVector3f& scale,
-        float projectionAngle )
-	{
-		check(ParameterIndex >=0 && ParameterIndex <Values.Num() );
-		check( GetType(ParameterIndex)== EParameterType::Projector );
-
-        // Early out in case of invalid parameters
-        if (ParameterIndex < 0
-             ||
-			ParameterIndex >= Values.Num()
-             ||
-             GetType(ParameterIndex) != EParameterType::Projector )
-        {
-            return;
-        }
-
-	    // FParameters cannot change the projector type anymore
-		FProjector Value;
-        Value.type = EProjectorType::Count;
-        if (Model)
-        {
-            const FProgram& Program = Model->GetProgram();
-            const FProjector& Projector = Program.Parameters[ParameterIndex].DefaultValue.Get<FParamProjectorType>();
-            Value.type = Projector.type;
-        }
-
-        Value.position = Pos;
-        Value.direction = dir;
-        Value.up = up;
-        Value.scale = scale;
-
-        Value.projectionAngle = projectionAngle;
-
-        Values[ParameterIndex].Set<FParamProjectorType>(Value);
-    }
-
-
-    bool FParameters::HasSameValue( int32 thisParamIndex,
-                                   const TSharedPtr<const FParameters>& other,
-                                   int32 otherParamIndex ) const
+    bool FParameters::HasSameValue( int32 ThisParamIndex, const TSharedPtr<const FParameters>& Other, int32 OtherParamIndex ) const
     {
-        if ( GetType(thisParamIndex) != other->GetType(otherParamIndex) )
+        if ( GetType(ThisParamIndex) != Other->GetType(OtherParamIndex) )
         {
             return false;
         }
 
-        return Values[thisParamIndex]==other->Values[otherParamIndex];
+		return IsSameValue(*this, ThisParamIndex, *Other, OtherParamIndex);
     }
+
 }

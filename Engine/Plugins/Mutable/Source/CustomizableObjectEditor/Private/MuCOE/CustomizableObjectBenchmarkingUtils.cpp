@@ -43,7 +43,7 @@ bool CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(UC
 			for (uint32 State = 0; State < StateCount; State++)
 			{
 				// Set the state for the instance and store it for later update.
-				GeneratedInstance->GetPrivate()->SetState(State);
+				GeneratedInstance->SetCurrentState(TargetCustomizableObject.GetPrivate()->GetStateName(State));
 				OutGeneratedInstances.Enqueue(GeneratedInstance->Clone());
 				OutSuccesfullyGeneratedInstanceCount++;
 			}

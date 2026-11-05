@@ -19,7 +19,6 @@ class UCustomizableObjectSkeletalMesh;
 
 namespace UE::Mutable::Private 
 { 
-	class FParameters;
 	class FLOD;
 	class FSkeletalMesh;
 }

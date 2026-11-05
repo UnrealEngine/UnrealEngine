@@ -370,12 +370,14 @@ namespace UE::Mutable::Private
 
     struct FParameterDesc
     {
+		// Name, Type and Ranges are read every time a parameter value is read, so they are kept together.
+
         FString Name;
+
+        EParameterType Type = EParameterType::None;
 
         //! Unique id (provided externally, so no actual guarantee that it is unique.)
 		FGuid UID;
-
-        EParameterType Type = EParameterType::None;
 
         FParameterValue DefaultValue;
 
@@ -441,8 +443,9 @@ namespace UE::Mutable::Private
     };
 
 
-    /** This class represents the parameters of a model including description, type and
-    * value, and additional resources associated to the parameter.
+    /** Read-only access to the parameter values used by an update. The values are owned by the implementation, which
+    * lives outside the Mutable runtime. The description of the parameters (names, types, possible values...) comes from
+    * the model.
     *
     * \warning Every object of this class holds a reference to the model that it was created from.
     * This implies that while any instance of a FParameters object is alive, its model will not
@@ -452,22 +455,12 @@ namespace UE::Mutable::Private
 	{
 	public:
 
-		//-----------------------------------------------------------------------------------------
-		// Life cycle
-		//-----------------------------------------------------------------------------------------
-		
-        //! Serialisation
-        static UE_API void Serialise( const FParameters*, FOutputArchive& );
-        static UE_API TSharedPtr<FParameters> StaticUnserialise( FInputArchive& );
+		UE_API explicit FParameters(const TSharedPtr<const FModel>& InModel);
 
-		void Serialise(FOutputArchive& Arch) const;
-		void Unserialise(FInputArchive& Arch);
-		
-		//! Deep clone this object.
-		UE_API TSharedPtr<FParameters> Clone() const;
-		
+		virtual ~FParameters() = default;
+
 		//-----------------------------------------------------------------------------------------
-		// Own interface
+		// Description of the parameters
 		//-----------------------------------------------------------------------------------------
 
 		//! Return the number of parameters
@@ -481,24 +474,9 @@ namespace UE::Mutable::Private
 		//! \param index Index of the parameter from 0 to GetCount()-1
 		UE_API const FGuid& GetUid( int32 Index) const;
 
-		//! Find the parameter index by name.
-		//! It returns -1 if the parameter doesn't exist.
-		UE_API int32 Find( const FString& Name ) const;
-
 		//! Return the type of the parameter.
 		//! \param index Index of the parameter from 0 to GetCount()-1
 		UE_API EParameterType GetType( int32 Index) const;
-
-		//! Return the value of a boolean parameter.
-		//! \pre The parameter specified by index is a T_BOOL.
-		//! \param index Index of the parameter from 0 to GetCount()-1
-        UE_API bool GetBoolValue( int32 Index) const;
-
-		//! Set the value of a parameter of type boolean.
-		//! \pre The parameter specified by index is a T_BOOL.
-		//! \param index Index of the parameter from 0 to GetCount()-1
-		//! \param value new value of the parameter
-        UE_API void SetBoolValue( int32 Index, bool bValue);
 
 		//! Get the number of possible values for this integer parameter.
 		//! If the number is zero, it means any integer value is accepted.
@@ -520,138 +498,72 @@ namespace UE::Mutable::Private
 		//! The paramIndex is in the range of 0 to GetIntPossibleValueCount()-1
 		UE_API int32 GetIntValueIndex(int32 ParamIndex, int32 Value) const;
 
+		//-----------------------------------------------------------------------------------------
+		// Values. Parameters without a value return the default value of the model.
+		//-----------------------------------------------------------------------------------------
+
+		//! Return the value of a boolean parameter.
+		//! \pre The parameter specified by index is a T_BOOL.
+		//! \param index Index of the parameter from 0 to GetCount()-1
+        virtual bool GetBoolValue( int32 Index ) const = 0;
+
 		//! Return the value of a integer parameter.
 		//! \pre The parameter specified by index is a T_INT.
 		//! \param index Index of the parameter from 0 to GetCount()-1
-        UE_API int32 GetIntValue( int32 Index) const;
-
-		//! If the parameter is of the integer type, set its value.
-		//! \param index Index of the parameter from 0 to GetCount()-1
-		//! \param value new value of the parameter. It must be in the possible values for this
-		//! parameter (see GetIntPossibleValue), or the method will leave the value unchanged.
-        UE_API void SetIntValue( int32 Index, int32 Value);
+        virtual int32 GetIntValue( int32 Index ) const = 0;
 
 		//! Return the value of a float parameter.
 		//! \pre The parameter specified by index is a T_FLOAT.
 		//! \param index Index of the parameter from 0 to GetCount()-1
-        UE_API float GetFloatValue( int32 Index) const;
-
-		//! If the parameter is of the float type, set its value.
-		//! \param index Index of the parameter from 0 to GetCount()-1
-		//! \param value new value of the parameter
-        UE_API void SetFloatValue( int32 Index, float Value);
+        virtual float GetFloatValue( int32 Index ) const = 0;
 
 		//! Return the value of a color parameter.
 		//! \pre The parameter specified by index is a T_FLOAT.
         //! \param index Index of the parameter from 0 to GetCount()-1
         //! \param OutColor Values where every resulting color channel will be stored
-        UE_API void GetColorValue( int32 Index, FVector4f& OutColor) const;
+        virtual void GetColorValue( int32 Index, FVector4f& OutColor ) const = 0;
 
-		//! If the parameter is of the color type, set its value.
+		//! Return the value of a projector parameter. The projector type is always the one of the model.
 		//! \param index Index of the parameter from 0 to GetCount()-1
-        //! \param r,g,b new value of the parameter
-        UE_API void SetColorValue( int32 Index, FVector4f Color);
-
-		//! Return the value of a projector parameter, as a 4x4 matrix. The matrix is supposed to be
-		//! a linear transform in column-major.
-		//! \pre The parameter specified by index is a T_PROJECTOR.
-        //! \param ParameterIndex Index of the parameter from 0 to GetCount()-1
-        //! \param OutPos Pointer to where the object-space position coordinates of the projector will be stored.
-        //! \param OutDir Pointer to where the object-space direction vector of the projector will be stored.
-        //! \param OutUp Pointer to where the object-space vertically up direction vector
-        //!         of the projector will be stored. This controls the "roll" angle of the
-        //!         projector.
-        //! \param OutScale Pointer to the projector-space scaling of the projector.
-        UE_API void GetProjectorValue( int32 ParameterIndex,
-                                EProjectorType* OutProjectionType,
-								FVector3f* OutPos,
-								FVector3f* OutDir,
-								FVector3f* OutUp,
-								FVector3f* OutScale,
-                                float* OutProjectionAngle ) const;
-
-		//! If the parameter is of the projector type, set its value.
-		//! \param ParameterIndex Index of the parameter from 0 to GetCount()-1
-        //! \param pos Object-space position coordinates of the projector.
-        //! \param dir Object-space direction vector of the projector.
-        //! \param up Object-space vertically up direction vector of the projector.
-        //! \param scale Projector-space scaling of the projector.
-        //! \param projectionAngle [only for Cylindrical projectors], the angle in radians of the
-        //! projection area on the cylinder surface.
-        UE_API void SetProjectorValue( int32 ParameterIndex,
-								const FVector3f& Pos,
-								const FVector3f& Dir,
-								const FVector3f& Up,
-								const FVector3f& Scale,
-								float ProjectionAngle );
+		virtual FProjector GetProjectorValue( int32 Index ) const = 0;
 
         //! Return the value of a soft object parameter.
         //! \pre The parameter specified by index is a soft object parameter (\see IsSoftObjectParameterType)
         //! \param Index Index of the parameter from 0 to GetCount()-1
-	    //! \return The object specified when setting the value (\see SetSoftObjectValue). The class of the
-	    //! referenced object is the one matching the parameter type, so callers that need a specific class
-	    //! can cast the soft pointer once they know GetType(Index).
-		UE_API TSoftObjectPtr<UObject> GetSoftObjectValue(int32 Index) const;
-
-        //! If the parameter is of a soft object type, set its value.
-        //! \param Index Index of the parameter from 0 to GetCount()-1
-        //! \param Value Object to reference. It must match the class expected by the parameter type.
-		UE_API void SetSoftObjectValue(int32 Index, const TSoftObjectPtr<UObject>& Value);
+	    //! \return The class of the referenced object is the one matching the parameter type, so callers that need
+	    //! a specific class can cast the soft pointer once they know GetType(Index).
+		virtual TSoftObjectPtr<UObject> GetSoftObjectValue(int32 Index) const = 0;
 
         //! Return the value of a string parameter.
         //! \pre The parameter specified by index is a T_STRING.
         //! \param index Index of the parameter from 0 to GetCount()-1
-        UE_API void GetStringValue( int32 Index, FString& OutValue) const;
-
-        //! If the parameter is of the string type, set its value.
-        //! \param index Index of the parameter from 0 to GetCount()-1
-        //! \param value new value of the parameter
-        UE_API void SetStringValue( int32 Index, const FString& Value);
+        virtual void GetStringValue( int32 Index, FString& OutValue ) const = 0;
 
 		//! Return the value of a matrix parameter.
 		//! \pre The parameter specified by index is a T_MATRIX.
 		//! \param index Index of the parameter from 0 to GetCount()-1
-		UE_API void GetMatrixValue( int32 Index, FMatrix44f& OutValue) const;
-
-		//! If the parameter is of the matrix type, set its value.
-		//! \param index Index of the parameter from 0 to GetCount()-1
-		//! \param value new value of the parameter
-		UE_API void SetMatrixValue( int32 Index, const FMatrix44f& Value);
+		virtual void GetMatrixValue( int32 Index, FMatrix44f& OutValue ) const = 0;
 
 		/** Return the value of a Instanced Struct parameter.
 		* @pre The parameter specified by index is a T_INSTANCEDSTRUCT.
-		* @param Index Index of the parameter from 0 to GetCount()-1
-		* @return The Instanced Struct interface specified when setting the Instanced Struct value (\see SetInstancedStructValue) */
-		UE_API TManagedPtr<const FInstancedStruct> GetInstancedStructValue(int32 Index) const;
-
-		//! If the parameter is of the Instanced Struct type, set its value.
-		//! \param Index Index of the parameter from 0 to GetCount()-1
-		//! \param Value Instanced Struct interface to set as value.
-		UE_API void SetInstancedStructValue(int32 Index, const TManagedPtr<const FInstancedStruct>& Value);
+		* @param Index Index of the parameter from 0 to GetCount()-1 */
+		virtual TManagedPtr<const FInstancedStruct> GetInstancedStructValue(int32 Index) const = 0;
 
 		//! Return the value of an Primitive parameter.
 		//! \param Index Index of the parameter from 0 to GetCount()-1
-		//! \param OutValue Primitive where the value will be stored. Left empty if the parameter has no value set.
-		UE_API void GetPrimitiveValue(int32 Index, FPrimitiveExpr& OutValue) const;
+		//! \param OutValue Primitive where the value will be stored.
+		virtual void GetPrimitiveValue(int32 Index, FPrimitiveExpr& OutValue) const = 0;
 
-		//! If the parameter is of the Primitive type, set its value.
-		//! \param Index Index of the parameter from 0 to GetCount()-1
-		//! \param Value Primitive to set as value.
-		UE_API void SetPrimitiveValue(int32 Index, const FPrimitiveExpr& Value);
+		/** Return true if the value of the parameter is the default value of the model. */
+		UE_API bool IsDefaultValue(int32 ParamIndex) const;
 
         //! Utility method to compare the values of a specific parameter with the values of another
         //! FParameters object. It returns false if type or values are different.
         UE_API bool HasSameValue( int32 ThisParamIndex, const TSharedPtr<const FParameters>& Other, int32 OtherParamIndex ) const;
 
-		UE_API FProjector GetProjectorValue( int32 Index ) const;
-		
-		//! Run-time data
-		TSharedPtr<const FModel> Model;
- 
-		//! Values for the parameters.
-		TArray<FParameterValue> Values;
-		
+	protected:
 
+		TSharedPtr<const FModel> Model;
 	};
 
 
