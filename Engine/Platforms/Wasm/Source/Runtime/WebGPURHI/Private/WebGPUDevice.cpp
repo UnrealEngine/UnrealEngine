@@ -612,6 +612,15 @@ namespace
 		{
 			PoolMB = FMath::Min(PoolMB, BufferCapMB);
 		}
+		// The mobile tier runs on phones whose tab has one memory budget for the heap, the JS and the GPU: the pool fills with
+		// mips nobody wants any more up to its size, so a large pool is memory that grows over a session. Lyra's L_Expanse on
+		// the mobile tier wants 60-95 MB in a match (237 MB once, while the next match loads); with the 512 MB pool its
+		// streamed textures grew from 182 to 334 MB over ten minutes, with 200 MB from 182 to 192 MB, never over budget
+		const int64 MobileCapMB = 192;
+		if (!bDesktopTier)
+		{
+			PoolMB = FMath::Min(PoolMB, MobileCapMB);
+		}
 		PoolMB = FMath::Clamp<int64>(PoolMB & ~int64(15), 128, 2048);
 		GTexturePoolSize = PoolMB * 1024 * 1024;
 
@@ -621,9 +630,9 @@ namespace
 		{
 			CVarPoolSize->Set(int32(PoolMB), ECVF_SetByDeviceProfile);
 		}
-		UE_LOGF(LogWebGPU, Display, "WebGPU: texture streaming pool %lld MB (%ls tier; device memory %.2f GB: %lld MB; wasm heap cap %lld MB; adapter maxBufferSize %llu MB: cap %lld MB)",
+		UE_LOGF(LogWebGPU, Display, "WebGPU: texture streaming pool %lld MB (%ls tier; device memory %.2f GB: %lld MB; wasm heap cap %lld MB; adapter maxBufferSize %llu MB: cap %lld MB%ls)",
 			PoolMB, bDesktopTier ? TEXT("desktop") : TEXT("mobile"), DeviceGB, DeviceMB, HeapCapMB,
-			(unsigned long long)(GWebGPU.Limits.maxBufferSize / (1024 * 1024)), BufferCapMB);
+			(unsigned long long)(GWebGPU.Limits.maxBufferSize / (1024 * 1024)), BufferCapMB, bDesktopTier ? TEXT("") : TEXT("; mobile tier cap 192 MB"));
 	}
 
 #if PLATFORM_WASM
@@ -1213,6 +1222,23 @@ void FWebGPUDynamicRHI::Init()
 		(unsigned long long)GWebGPU.Limits.maxStorageBufferBindingSize);
 	// After the tier and its [WebGPU.SM5] settings: a pool size set there wins too
 	WebGPUChooseTexturePool();
+
+	// -nothreading (the iOS page's default): the PSO cache's asynchronous consolidation is a task meant to run beside the
+	// rendering thread; with no task workers it ran while a pipeline lookup was still in progress, and a Development build
+	// stopped at its thread-safety check ("Consolidate was hit while Get/SetPSO was running", at the first
+	// frame). Consolidating synchronously at the frame's end is what the setting's 0 does. A value set higher (ini, command
+	// line, console) is left alone.
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		if (IConsoleVariable* CVarAsyncConsolidation = IConsoleManager::Get().FindConsoleVariable(TEXT("r.pso.EnableAsyncCacheConsolidation")))
+		{
+			if ((uint32(CVarAsyncConsolidation->GetFlags()) & ECVF_SetByMask) <= uint32(ECVF_SetByDeviceProfile))
+			{
+				CVarAsyncConsolidation->Set(0, ECVF_SetByDeviceProfile);
+				UE_LOGF(LogWebGPU, Display, "WebGPU: no threading, so the PSO cache consolidates at the frame's end (r.pso.EnableAsyncCacheConsolidation=0)");
+			}
+		}
+	}
 
 	// Capabilities (A.6)
 	GRHIAdapterName = GWebGPU.AdapterName;
