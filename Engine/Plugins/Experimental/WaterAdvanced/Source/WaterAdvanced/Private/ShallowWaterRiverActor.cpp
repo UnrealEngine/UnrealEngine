@@ -42,10 +42,12 @@
 #include "Async/ParallelFor.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "Internationalization/Text.h"
 #include "Math/UnrealMathUtility.h"
 #include "UObject/UnrealType.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Templates/UnrealTemplate.h"
 #include "ShallowWaterCommon.h"
 #include "FFTOceanPatchSubsystem.h"
 #include "Engine/World.h"
@@ -824,6 +826,13 @@ void UShallowWaterRiverComponent::Rebuild()
 	// Had the transaction restored them instead, it would hand back the system an earlier Rebuild() destroyed and
 	// leave the live one registered under the actor with nothing referencing it, still simulating and rendering
 	// the pre-undo capture setup - and no later Rebuild() could reach it.
+	//
+	// For the same reason none of it may be recorded in the caller's transaction. The system's data interfaces are
+	// transactional, so an edit would record them as created by it; undo then marks them garbage under the live
+	// system instance, which skips destroying their per-instance data, and redo's PostEditChange() on them walks
+	// the freed memory.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+
 	if (RiverSimSystem != nullptr)
 	{
 		RiverSimSystem->SetActive(false);
