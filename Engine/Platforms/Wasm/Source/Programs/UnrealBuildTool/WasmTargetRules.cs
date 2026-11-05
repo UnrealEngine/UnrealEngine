@@ -47,9 +47,11 @@ namespace UnrealBuildTool
 		/// before READY, so W+33 covers them with 4 to spare; each idle pool Worker costs about 22 MiB of renderer memory, so W+33
 		/// instead of 2W+32 saves 270-300 MiB at 16+ cores in Chrome with READY unchanged (and a pool below the peak costs 0.4-1 s).
 		/// iOS gets 3 (the engine's pthread and WasmFS's two fetch threads): the pool loads before main, every Worker holds its own
-		/// copy of the module's data and table there, and the page runs the engine with -nothreading (wasm-loader.js)</summary>
+		/// copy of the module's data and table there, and the page runs the engine with -nothreading (wasm-loader.js). A page's
+		/// device profile (Build/Template/wasm-profile.js, window.ueProfile.poolSize from the page's ue-profile-ios meta, content "pool=N")
+		/// comes first; without one the rule above applies (bracket names: the closure pass keeps them)</summary>
 		[CommandLine("-WasmPthreadPoolSize=")]
-		public string PthreadPoolSize = "(/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?3:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+33";
+		public string PthreadPoolSize = "((globalThis['ueProfile']||{})['poolSize']||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?3:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+33))";
 
 		/// <summary>Emscripten's allocator (-sMALLOC=): mimalloc, or dlmalloc (mimalloc grew wasm memory from
 		/// 1.07 to 2.89 GB during the load and kept it, dlmalloc stayed at 1 GiB at equal speed; emmalloc by default
