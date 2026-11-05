@@ -41,6 +41,6 @@ the native-build link), persistent storage, the desktop tier, Brotli quality, co
 ## Size
 
 The first visit downloads everything the boot reads; later visits read from the service worker's cache. To cut it, follow the
-trim skill (`Engine/Plugins/Experimental/Toolsets/SizeToolset/Skills/unreal-trim/SKILL.md`): cut plugins and modules the game
+trim skill (`Engine/Extras/AgentTools/Skills/unreal-trim/SKILL.md`): cut plugins and modules the game
 does not use, cook only the maps it ships, drop unread content, order containers so what boot needs comes first
 (`-WasmRelayoutDir=` takes the skill's relaid containers at staging).

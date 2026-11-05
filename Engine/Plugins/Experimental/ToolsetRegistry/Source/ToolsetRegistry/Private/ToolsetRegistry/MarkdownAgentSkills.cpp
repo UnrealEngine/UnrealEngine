@@ -29,6 +29,15 @@ namespace UE::ToolsetRegistry::MarkdownSkills
 			{
 				Roots.Add({ FPaths::Combine(Plugin->GetBaseDir(), TEXT("Skills")), Plugin->GetName() });
 			}
+			// Platform skills: Engine/Platforms/<Platform>/Skills/<name>/SKILL.md -> /Skills/Platforms/<Platform>/<name>. A platform
+			// is not a plugin, so its skills need their own root; keeping them under the platform keeps platforms separable.
+			TArray<FString> PlatformDirs;
+			IFileManager::Get().FindFiles(PlatformDirs, *FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms"), TEXT("*")), /*Files*/ false, /*Directories*/ true);
+			PlatformDirs.Sort();
+			for (const FString& Platform : PlatformDirs)
+			{
+				Roots.Add({ FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms"), Platform, TEXT("Skills")), FString::Printf(TEXT("Platforms/%s"), *Platform) });
+			}
 			// Engine skills (A3b): Engine/Extras/AgentTools/Skills/<name>/SKILL.md -> /Skills/Engine/<name>; listed before the
 			// AgentTools root so a file is listed once, under its short key.
 			Roots.Add({ FPaths::Combine(FPaths::EngineDir(), TEXT("Extras"), TEXT("AgentTools"), TEXT("Skills")), TEXT("Engine") });

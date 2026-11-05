@@ -43,7 +43,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// UE 5.9: write what the trim skill's code attribution needs next to the binary: on Windows the linker map
 		/// (sets <see cref="bCreateMapFile"/>), on Wasm the wasm-ld map (<c>&lt;Target&gt;.wasm-ld.map</c>) and the symbol map in every
-		/// configuration. Inspect with <c>SizeToolset/Skills/unreal-trim/scripts/trim_code.py</c>. Default false.
+		/// configuration. Inspect with <c>Engine/Extras/AgentTools/Skills/unreal-trim/scripts/trim_code.py</c>. Default false.
 		/// </summary>
 		[CommandLine("-WriteSizeReport")]
 		public bool bWriteSizeReport
