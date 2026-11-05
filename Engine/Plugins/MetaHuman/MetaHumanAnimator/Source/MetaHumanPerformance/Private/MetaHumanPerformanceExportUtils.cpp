@@ -15,6 +15,7 @@
 #include "MetaHumanTrace.h"
 #include "MetaHumanDepthMeshComponent.h"
 #include "ImageSequenceUtils.h"
+#include "MetaHumanComponentBase.h"
 
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -107,8 +108,14 @@ namespace
 	static const FName HeadBoneName = TEXT("head");
 	static const FName BackwardsSolveEventName = TEXT("Backwards Solve");
 	static const FName HeadIKCurveSwitchName = TEXT("HeadControlSwitch");
-	static const FName MetaHumanFaceComponentName = TEXT("Face");
-	static const FName MetaHumanBodyComponentName = TEXT("Body");
+
+	TAutoConsoleVariable<bool> CVarExportFootContacts
+	{
+		TEXT("mh.BodyTracker.ExportFootContacts"),
+		false,
+		TEXT("Controls whether foot contact information is exported as animation curves"),
+		ECVF_Default
+	};
 }
 
 /** Utility function to delete an asset */
@@ -532,7 +539,7 @@ public:
 				{
 					MissingCurves.RemoveAll([](const FString& InMissingCurveName)
 					{
-						return InMissingCurveName.Contains(TEXT("CTRL_expressions_"));
+						return InMissingCurveName.Contains(TEXT("CTRL_expressions_")) || InMissingCurveName.StartsWith(TEXT("FootContact"));
 					});
 				}
 
@@ -1516,6 +1523,38 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 			{
 				// First set the MetaHuman offset transform
 				Add3DTransformTrackToBinding(NewMovieScene, MetaHumanBinding, ReferenceFramePose * OffsetTransform);
+
+				// Find names of face and body components
+				FName MetaHumanFaceComponentName = TEXT("Face");
+				FName MetaHumanBodyComponentName = TEXT("Body");
+
+				for (UActorComponent* Component : SpawnedMetaHuman->GetComponents())
+				{
+					if (Component->IsA(UMetaHumanComponentBase::StaticClass()))
+					{
+						UMetaHumanComponentBase* MetaHumanComponentBase = Cast<UMetaHumanComponentBase>(Component);
+
+						if (FProperty* Property = MetaHumanComponentBase->GetClass()->FindPropertyByName(FName("FaceComponentName")))
+						{
+							if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
+							{
+								FString FaceComponentName;
+								StringProperty->GetValue_InContainer(MetaHumanComponentBase, &FaceComponentName);
+								MetaHumanFaceComponentName = FName(FaceComponentName);
+							}
+						}
+
+						if (FProperty* Property = MetaHumanComponentBase->GetClass()->FindPropertyByName(FName("BodyComponentName")))
+						{
+							if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
+							{
+								FString BodyComponentName;
+								StringProperty->GetValue_InContainer(MetaHumanComponentBase, &BodyComponentName);
+								MetaHumanBodyComponentName = FName(BodyComponentName);
+							}
+						}
+					}
+				}
 
 				// Update offset transform
 				if (USkeletalMeshComponent* FaceComponent = GetComponentByNameOrClass<USkeletalMeshComponent>(SpawnedMetaHuman, MetaHumanFaceComponentName))
@@ -2585,6 +2624,11 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 
 			for (const TPair<FString, float>& Sample : FrameAnimData.AnimationData)
 			{
+				if (!CVarExportFootContacts.GetValueOnAnyThread() && Sample.Key.StartsWith(TEXT("FootContact")))
+				{
+					continue;
+				}
+
 				FName SampleCurveName { Sample.Key };
 
 				const FAnimationCurveIdentifier CurveId { SampleCurveName, ERawCurveTrackTypes::RCT_Float };

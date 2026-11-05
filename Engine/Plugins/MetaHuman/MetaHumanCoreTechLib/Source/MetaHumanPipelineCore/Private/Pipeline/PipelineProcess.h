@@ -167,4 +167,8 @@ private:
 	void DispatchMessageQueue();
 
 	bool bClearMessageQueue = false;
+
+#if !WITH_EDITOR
+	bool bLoggedAsyncUnsupportedError = false;
+#endif
 };

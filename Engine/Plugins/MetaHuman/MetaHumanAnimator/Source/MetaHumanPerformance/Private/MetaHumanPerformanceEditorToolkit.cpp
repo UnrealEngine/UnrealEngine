@@ -318,7 +318,7 @@ FString FMetaHumanPerformanceEditorToolkit::GetReferencerName() const
 
 FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameFace() const
 {
-	return TEXT("Face");
+	return FaceComponentName;
 }
 
 FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameEffectiveBody() const
@@ -328,7 +328,7 @@ FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameEffectiveBody() co
 
 FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameRealBody() const
 {
-	return TEXT("Body");
+	return BodyComponentName;
 }
 
 FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameActor() const
@@ -338,6 +338,9 @@ FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameActor() const
 
 void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVisualizeObject)
 {
+	FaceComponentName = TEXT("Face");
+	BodyComponentName = TEXT("Body");
+
 	if (VisualizationObjectComponent)
 	{
 		PreviewActor->RemoveInstanceComponent(VisualizationObjectComponent);
@@ -440,6 +443,31 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVi
 
 			AActor* BlueprintActor = BlueprintComponent->GetChildActor();
 			check(BlueprintActor);
+
+			// Find names of face and body components
+			for (UActorComponent* Component : BlueprintActor->GetComponents())
+			{
+				if (Component->IsA(UMetaHumanComponentBase::StaticClass()))
+				{
+					UMetaHumanComponentBase* MetaHumanComponentBase = Cast<UMetaHumanComponentBase>(Component);
+
+					if (FProperty* Property = MetaHumanComponentBase->GetClass()->FindPropertyByName(FName("FaceComponentName")))
+					{
+						if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
+						{
+							StringProperty->GetValue_InContainer(MetaHumanComponentBase, &FaceComponentName);
+						}
+					}
+
+					if (FProperty* Property = MetaHumanComponentBase->GetClass()->FindPropertyByName(FName("BodyComponentName")))
+					{
+						if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
+						{
+							StringProperty->GetValue_InContainer(MetaHumanComponentBase, &BodyComponentName);
+						}
+					}
+				}
+			}
 
 			USkeletalMeshComponent* Driver = NewObject<USkeletalMeshComponent>(BlueprintActor, *GetPossessableNameEffectiveBody());
 			BlueprintActor->AddInstanceComponent(Driver);
@@ -2859,6 +2887,11 @@ USkeletalMeshComponent* FMetaHumanPerformanceEditorToolkit::GetFaceSkeletalMeshC
 					FaceSkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component);
 				}
 			}
+
+			if (!FaceSkeletalMeshComponent)
+			{
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Face skel mesh not found");
+			}
 		}
 	}
 
@@ -2880,6 +2913,11 @@ USkeletalMeshComponent* FMetaHumanPerformanceEditorToolkit::GetBodySkeletalMeshC
 			{
 				BodySkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component);
 			}
+		}
+
+		if (!BodySkeletalMeshComponent)
+		{
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Body skel mesh not found");
 		}
 	}
 
