@@ -18,6 +18,16 @@ public:
 
 	bool IsLibraryLoaded() const { return LibraryHandle != nullptr; }
 
+	/**
+	 * @return Whether the module is loaded and has loaded the C2PA library. On Linux the c2pa_* calls bind lazily, so calling
+	 * one without the library aborts the process: an entry point reachable while the library failed to load must check this.
+	 */
+	static bool IsLibraryAvailable()
+	{
+		const FProvenanceC2PAModule* const Module = static_cast<FProvenanceC2PAModule*>(IProvenanceC2PAModule::GetPtr());
+		return Module && Module->IsLibraryLoaded();
+	}
+
 private:
 
 	void* LibraryHandle = nullptr;

@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "LogProvenanceC2PA.h"
 #include "Misc/ScopeExit.h"
+#include "ProvenanceC2PAModule.h"
 
 namespace UE::ProvenanceC2PA::FileFormatDetail
 {
@@ -89,6 +90,13 @@ static void LogFormats(const TCHAR* InHeading, const TArray<AssetProvenance::FFi
 
 static void PrintSupportedFormats()
 {
+	// Registered whether or not the library loaded, so it must not reach the library when it did not.
+	if (!FProvenanceC2PAModule::IsLibraryAvailable())
+	{
+		UE_LOGF(LogProvenanceC2PA, Warning, "The C2PA library is not loaded; content credentials are unavailable.");
+		return;
+	}
+
 	LogFormats(TEXT("Reading embedded provenance data"), FileFormatUtils::GetReadableFormats());
 	LogFormats(TEXT("Embedding provenance data"), FileFormatUtils::GetEmbeddableFormats());
 }
@@ -104,13 +112,15 @@ namespace UE::ProvenanceC2PA::FileFormatUtils
 {
 TArray<AssetProvenance::FFileFormat> GetReadableFormats()
 {
-	const TArray<FString> LibraryFormats = ReadLibraryFormats(C2paFFI::c2pa_reader_supported_mime_types);
+	// Wrapped in lambdas rather than passed by address: on Linux the address binds when the module loads, before
+	// libc2pa_c.so is there, and the module fails to load. See ProvenanceC2PA.Build.cs.
+	const TArray<FString> LibraryFormats = ReadLibraryFormats([](uintptr_t* OutCount) { return C2paFFI::c2pa_reader_supported_mime_types(OutCount); });
 	return FileFormatDetail::FilterKnownFormats(LibraryFormats);
 }
 
 TArray<AssetProvenance::FFileFormat> GetEmbeddableFormats()
 {
-	const TArray<FString> LibraryFormats = ReadLibraryFormats(C2paFFI::c2pa_builder_supported_mime_types);
+	const TArray<FString> LibraryFormats = ReadLibraryFormats([](uintptr_t* OutCount) { return C2paFFI::c2pa_builder_supported_mime_types(OutCount); });
 	return FileFormatDetail::FilterKnownFormats(LibraryFormats);
 }
 
