@@ -767,10 +767,10 @@ namespace
 
 	/** Starts waiting prewarms while the cap allows; render ones only once every compute one has started (a dispatch cannot
 	 *  be skipped: one that comes before its pipeline makes it synchronously). Executor; a prewarm it starts that re-enters
-	 *  returns at once */
+	 *  returns at once. Nothing once the RHI's shutdown has released the device: earlier prewarms' callbacks still run then */
 	void PumpPrewarms()
 	{
-		if (GPrewarmPumping)
+		if (GPrewarmPumping || !GWebGPU.Device)
 		{
 			return;
 		}
