@@ -454,7 +454,7 @@ UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& A
 	using namespace UE::AsyncFunctionResult;
 
 	const FString ObjectPath = NormalizeAssetPath(AssetPath).ToString();
-	// UE59 (tools-4): a loaded level that was never saved (no asset registry entry) is still a level.
+	// UE 5.9: a loaded level that was never saved (no asset registry entry) is still a level.
 	if (UPackage* LoadedPackage = FindPackage(nullptr, *FSoftObjectPath(ObjectPath).GetLongPackageName());
 		LoadedPackage && UWorld::FindWorldInPackage(LoadedPackage))
 	{

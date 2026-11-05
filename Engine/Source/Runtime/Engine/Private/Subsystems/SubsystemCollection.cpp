@@ -265,7 +265,7 @@ void FSubsystemCollectionBase::Initialize(UObject* NewOuter)
 			{
 				SubsystemClasses.RemoveAll([](UClass* SubsystemClass)
 				{
-					// Only native classes live in a module's /Script package (R3 U17: keep Blueprint subsystems)
+					// Only native classes live in a module's /Script package (Blueprint subsystems are kept)
 					if (!SubsystemClass->HasAnyClassFlags(CLASS_Native))
 					{
 						return false;

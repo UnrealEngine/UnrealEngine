@@ -98,7 +98,7 @@ namespace UE::DumpAsset
 			Collect(Import.ClassPackage);
 		}
 
-		// UE59 (R3 U11): a module that failed to load once is not tried again in this process: in a long-lived host (the
+		// UE 5.9: a module that failed to load once is not tried again in this process: in a long-lived host (the
 		// Unreal Console daemon runs this commandlet many times) a second attempt re-registers its classes, which is fatal
 		static TSet<FName> FailedModules;
 		int32 Loaded = 0;

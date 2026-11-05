@@ -464,7 +464,7 @@ namespace UE::UnrealConsole::OnDemandModules
 			FCoreUObjectDelegates::OnImportScriptPackage.Remove(ImportHandle);
 			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 			GCheckedPackages.Empty();
-			// UE59 (R3 U14): abandoned, not destroyed: by now their modules' DLLs may be gone, and destroying a binding runs
+			// UE 5.9: abandoned, not destroyed: by now their modules' DLLs may be gone, and destroying a binding runs
 			// its module's code
 			for (TPair<FName, FSimpleMulticastDelegate>& Entry : GPendingPostEngineInit)
 			{

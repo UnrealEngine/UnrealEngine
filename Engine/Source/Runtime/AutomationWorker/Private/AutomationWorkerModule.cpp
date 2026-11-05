@@ -796,7 +796,7 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 	FAutomationTestFramework::Get().StartTestByName(Message.TestName, Message.RoleIndex, Message.FullTestPath);
 }
 
-// UE59_SECTION_BOUNDARY (5.9 fix, review R5 P20): Section is Path or one of its dotted ancestors. 5.8 used a plain
+// UE59_SECTION_BOUNDARY (UE 5.9): Section is Path or one of its dotted ancestors. 5.8 used a plain
 // StartsWith, so a sibling whose name extends another's ("X.A" and "X.AB") was taken for the same section and its
 // entering/leaving notifications (spec BeforeAll/AfterAll) were skipped.
 static bool UE59IsWithinSection(const FString& Path, const FString& Section)

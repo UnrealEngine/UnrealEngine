@@ -1437,7 +1437,7 @@ bool FWindowsPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params,
 		}
 		else if (HANDLE AgentChildJob = UE::AgentMode::Private::GetChildJob())
 		{
-			// UE59 R4 A15: ExecProcess children (p4, git, platform tools) are in the agent job too
+			// UE 5.9: ExecProcess children (p4, git, platform tools) are in the agent job too
 			::AssignProcessToJobObject(AgentChildJob, ProcInfo.hProcess);
 		}
 		if (hStdOutRead != NULL)

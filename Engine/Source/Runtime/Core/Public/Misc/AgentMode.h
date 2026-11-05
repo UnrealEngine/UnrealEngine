@@ -25,7 +25,7 @@ namespace UE::AgentMode
 	CORE_API bool IsEnabled();
 
 	/**
-	 * R4 A10: true when this process only inherited agent mode from an agent-mode parent (UE_AGENT_MODE=1 with
+	 * True when this process only inherited agent mode from an agent-mode parent (UE_AGENT_MODE=1 with
 	 * UE_AGENT_MODE_PARENT set, no -AgentMode of its own): dialogs and error boxes stay suppressed, but it gets no implied
 	 * switches, no result or instance file, no hang default and no mangled-argument exit. -NoAgentMode or UE_AGENT_MODE=0
 	 * turns agent mode off entirely.

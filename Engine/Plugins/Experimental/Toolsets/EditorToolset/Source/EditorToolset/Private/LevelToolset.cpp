@@ -1229,7 +1229,7 @@ ULevelInstanceAsyncResult* ULevelToolset::CreateLevelInstance(
 
 namespace
 {
-	// UE59 (tools-4): a destroyed actor, or one whose world is being torn down, is refused like a non-level-instance
+	// UE 5.9: a destroyed actor, or one whose world is being torn down, is refused like a non-level-instance
 	// actor: the level instance subsystem of a world being unloaded must not be asked to load, unload or edit it.
 	template <typename ActorType>
 	auto CastUsableLevelInstance(ActorType* LevelInstance) -> decltype(Cast<ILevelInstanceInterface>(LevelInstance))

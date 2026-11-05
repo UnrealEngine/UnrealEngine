@@ -39,7 +39,7 @@ void URichCurveScriptMethods::AddKey(FRichCurve& Curve, const float Time, const 
 	FRichCurveKey Key(Time, Value);
 	Key.InterpMode = InterpMode;
 
-	// UE59 (5.9 fix, review R5 P25): check and insert only the new key (UE6 re-checked and rebuilt them all)
+	// UE 5.9: check and insert only the new key (UE6 re-checked and rebuilt them all)
 	if (ValidateNewKey(Curve.GetConstRefOfKeys(), Key))
 	{
 		const FKeyHandle Handle = Curve.AddKey(Time, Value);

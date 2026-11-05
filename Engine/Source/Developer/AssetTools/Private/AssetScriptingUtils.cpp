@@ -84,7 +84,7 @@ namespace AssetScriptingUtils
 				{
 					return false;
 				}
-				// UE59 (5.9 fix, review R5 P12): an instanced subobject's own references are the value's too
+				// UE 5.9: an instanced subobject's own references are the value's too
 				bool bAlreadyVisited = false;
 				if (Object && Property.HasAnyPropertyFlags(CPF_InstancedReference | CPF_PersistentInstance))
 				{
@@ -102,13 +102,13 @@ namespace AssetScriptingUtils
 			}
 			if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
 			{
-				// UE59 (5.9 fix, review R5 P12)
+				// UE 5.9: an optional's set value is visited like any other
 				const void* SetValue = OptionalProperty->GetValuePointerForReadIfSet(Value);
 				return !SetValue || ForEachReference(*OptionalProperty->GetValueProperty(), SetValue, Visit, VisitedInstances);
 			}
 			if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
 			{
-				// UE59 (5.9 fix, review R5 P12): the structs an instanced struct or a property bag hold are not members
+				// UE 5.9: the structs an instanced struct or a property bag hold are not members
 				if (StructProperty->Struct == FInstancedStruct::StaticStruct())
 				{
 					const FInstancedStruct& Instanced = *static_cast<const FInstancedStruct*>(Value);
@@ -198,10 +198,10 @@ namespace AssetScriptingUtils
 		const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(ObjectPath);
 		if (!AssetData.IsValid())
 		{
-			// UE59 (5.9 fix, review R5 P13): a path the registry does not know (in memory only, or still being scanned) gets
+			// UE 5.9: a path the registry does not know (in memory only, or still being scanned) gets
 			// the package-path checks visibility and writability make, instead of passing unchecked.
 			const FString PackageName = ObjectPath.GetLongPackageName();
-			// UE59 (review r5 P6-3): native classes (/Script/...) and transient packages are never content-browser
+			// UE 5.9: native classes (/Script/...) and transient packages are never content-browser
 			// folders; they pass as in 5.8, or an allow-list folder filter would refuse every class looked up by path.
 			if (PackageName.StartsWith(TEXT("/Script/")) || PackageName.StartsWith(TEXT("/Temp/"))
 				|| PackageName == TEXT("/Engine/Transient"))
@@ -285,7 +285,7 @@ namespace AssetScriptingUtils
 		FString ObjectPath;
 		if (!TryConvertToInternalPath(Path, ObjectPath))
 		{
-			return nullptr; // UE59 (5.9 fix, review R5 P11): a ".." that could not be collapsed
+			return nullptr; // UE 5.9: a ".." that could not be collapsed
 		}
 		if (!ObjectPath.Contains(TEXT(".")))
 		{
@@ -295,7 +295,7 @@ namespace AssetScriptingUtils
 		{
 			return nullptr;
 		}
-		// UE59 (5.9 fix, review R5 P11): refuse what the registry already denies before loading it, as a load runs
+		// UE 5.9: refuse what the registry already denies before loading it, as a load runs
 		// PostLoad and keeps the package resident; the check after the load covers objects the registry does not list.
 		if (const EAssetAccess KnownAccess = GetAssetAccess(FSoftObjectPath(ObjectPath).GetWithoutSubPath(), /* bRequireWritable */ false);
 			KnownAccess != EAssetAccess::Allowed)
@@ -382,7 +382,7 @@ namespace AssetScriptingUtils
 		FPaths::RemoveDuplicateSlashes(OutInternalPath);
 		// An uncollapsed ".." can hide a real mount boundary from the virtual path resolver below
 		const bool bCollapsed = FPaths::CollapseRelativeDirectories(OutInternalPath);
-		FPaths::RemoveDuplicateSlashes(OutInternalPath); // UE59 (5.9 fix, review R5 P14): and the "//" the collapse leaves
+		FPaths::RemoveDuplicateSlashes(OutInternalPath); // UE 5.9: and the "//" the collapse leaves
 		if (UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem())
 		{
 			FString InternalPath;

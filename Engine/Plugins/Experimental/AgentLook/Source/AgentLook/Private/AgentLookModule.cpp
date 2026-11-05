@@ -15,7 +15,7 @@
 // Each view: the player's view moves to a camera at loc/rot (pitch, yaw, roll in degrees) with fov, or to an actor of the
 // level whose name or tag matches "actor"; the view's cvars apply; after settle_frames the view is captured ("engine": a
 // screenshot to <Saved>/Screenshots/<name>.png; "page": the line `HARNESS SHOT <name>`, which the web harness's run_page.py
-// answers with a page screenshot; "both"), held hold_frames, then the next view. Markers (PLAN.md 2.10):
+// answers with a page screenshot; "both"), held hold_frames, then the next view. Markers:
 // `UE_RUN LOOK_SHOT <name> <file>` per view, `UE_RUN LOOK_DONE <count>` at the end, and with "exit" (or -LookExit)
 // `UE_RUN DONE 0` before the process exits. Default capture: "page" on Wasm (no readback needed), "engine" elsewhere.
 
