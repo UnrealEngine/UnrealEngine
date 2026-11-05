@@ -245,9 +245,9 @@ namespace UnrealBuildTool.GDK
 			if (GDKEdition >= 230300)
 			{
 				// if there's multiple executables in the build, need to specify which one to associate with the protocol. it must use back-slashes
-				// documentation for newer GDKs indicate that this element is optional and it will use the default executable in ExecutableList if it is not specified
+				// GDK documentation is misleading: the executable is not optional when there are multiple executables
 				string? defaultExecutable = null;
-				if (inExecutables.Count() > 1 && GDKEdition < 251000)
+				if (inExecutables.Count() > 1)
 				{
 					AppXManifestExecutable maxExecutable = inExecutables.MaxBy( x => x.Configuration ); // select the most optimized exe
 					defaultExecutable = maxExecutable.ExecutablePath.Replace('/', '\\');
