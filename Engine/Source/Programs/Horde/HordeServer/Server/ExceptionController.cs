@@ -129,6 +129,14 @@ namespace HordeServer.Server
 		{
 			IExceptionHandlerPathFeature? feature = HttpContext.Features.Get<IExceptionHandlerPathFeature>();
 			bool wasAlreadyLogged = HttpContext.Items.ContainsKey(ExceptionLoggingMiddleware.LoggedContextKey);
+
+			// The exception handler re-executes the request on this route, and the request metrics and spans take their
+			// route from the endpoint the request ends on. Put back the endpoint that failed, so the request is reported
+			// under its own route rather than this one.
+			if (feature != null)
+			{
+				HttpContext.SetEndpoint(feature.Endpoint);
+			}
 			int statusCode = (int)HttpStatusCode.InternalServerError;
 
 			LogEvent logEvent;
