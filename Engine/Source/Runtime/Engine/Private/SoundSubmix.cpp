@@ -5,6 +5,7 @@
 #include "AudioDeviceManager.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Sound/SampleBufferIO.h"
 #include "Stats/Stats.h"
 
@@ -64,6 +65,20 @@ namespace SoundSubmixPrivate
 		}
 	}
 #endif // WITH_EDITOR
+
+	// The device uses the Main Submix in place of one it doesn't have, which would pass off Main's results as this submix's.
+	// Stopping goes through, since the device only stops Main for None; removing a delegate is skipped (see below).
+	static bool ValidateIsRunning(const ANSICHAR* FunctionName, const FAudioDevice& AudioDevice, const USoundSubmix& SoundSubmix)
+	{
+		if (AudioDevice.IsSubmixRunning(&SoundSubmix))
+		{
+			return true;
+		}
+		const FString Message = FString::Printf(TEXT("%hs: '%s' isn't running on this audio device"), FunctionName, *SoundSubmix.GetPathName());
+		UE_LOGF(LogAudio, Warning, "%ls", *Message);
+		UKismetSystemLibrary::RaiseScriptError(Message);
+		return false;
+	}
 }
 
 USoundSubmixWithParentBase::USoundSubmixWithParentBase(const FObjectInitializer& ObjectInitializer)
@@ -234,7 +249,10 @@ void USoundSubmix::StartEnvelopeFollowing(const UObject* WorldContextObject)
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
-		StartEnvelopeFollowing(AudioDevice);
+		if (SoundSubmixPrivate::ValidateIsRunning("StartEnvelopeFollowing", *AudioDevice, *this))
+		{
+			StartEnvelopeFollowing(AudioDevice);
+		}
 	}
 }
 
@@ -266,13 +284,18 @@ void USoundSubmix::AddEnvelopeFollowerDelegate(const UObject* WorldContextObject
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
-		AudioDevice->AddEnvelopeFollowerDelegate(this, OnSubmixEnvelopeBP);
+		if (SoundSubmixPrivate::ValidateIsRunning("AddEnvelopeFollowerDelegate", *AudioDevice, *this))
+		{
+			AudioDevice->AddEnvelopeFollowerDelegate(this, OnSubmixEnvelopeBP);
+		}
 	}
 }
 
 void USoundSubmix::RemoveEnvelopeFollowerDelegate(const UObject* WorldContextObject, const FOnSubmixEnvelopeBP& OnSubmixEnvelopeBP)
 {
-	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
+	// A submix that isn't running has no delegates to remove, and the device would remove the delegate from the Main Submix.
+	FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject);
+	if (AudioDevice && AudioDevice->IsSubmixRunning(this))
 	{
 		AudioDevice->RemoveEnvelopeFollowerDelegate(this, OnSubmixEnvelopeBP);
 	}
@@ -282,14 +305,19 @@ void USoundSubmix::AddSpectralAnalysisDelegate(const UObject* WorldContextObject
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
-		FSoundSpectrumAnalyzerDelegateSettings DelegateSettings = USoundSubmix::GetSpectrumAnalysisDelegateSettings(InBandSettings, UpdateRate, DecibelNoiseFloor, bDoNormalize, bDoAutoRange, AutoRangeAttackTime, AutoRangeReleaseTime);
-		AudioDevice->AddSpectralAnalysisDelegate(this, DelegateSettings, OnSubmixSpectralAnalysisBP);
+		if (SoundSubmixPrivate::ValidateIsRunning("AddSpectralAnalysisDelegate", *AudioDevice, *this))
+		{
+			FSoundSpectrumAnalyzerDelegateSettings DelegateSettings = USoundSubmix::GetSpectrumAnalysisDelegateSettings(InBandSettings, UpdateRate, DecibelNoiseFloor, bDoNormalize, bDoAutoRange, AutoRangeAttackTime, AutoRangeReleaseTime);
+			AudioDevice->AddSpectralAnalysisDelegate(this, DelegateSettings, OnSubmixSpectralAnalysisBP);
+		}
 	}
 }
 
 void USoundSubmix::RemoveSpectralAnalysisDelegate(const UObject* WorldContextObject, const FOnSubmixSpectralAnalysisBP& OnSubmixSpectralAnalysisBP)
 {
-	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
+	// A submix that isn't running has no delegates to remove, and the device would remove the delegate from the Main Submix.
+	FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject);
+	if (AudioDevice && AudioDevice->IsSubmixRunning(this))
 	{
 		AudioDevice->RemoveSpectralAnalysisDelegate(this, OnSubmixSpectralAnalysisBP);
 	}
@@ -299,7 +327,10 @@ void USoundSubmix::StartSpectralAnalysis(const UObject* WorldContextObject, EFFT
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
-		StartSpectralAnalysis(AudioDevice, FFTSize, InterpolationMethod, WindowType, HopSize, SpectrumType);
+		if (SoundSubmixPrivate::ValidateIsRunning("StartSpectralAnalysis", *AudioDevice, *this))
+		{
+			StartSpectralAnalysis(AudioDevice, FFTSize, InterpolationMethod, WindowType, HopSize, SpectrumType);
+		}
 	}
 }
 

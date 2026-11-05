@@ -69,6 +69,13 @@ namespace UE::Audio::MixerBlueprintLibraryPrivate
 		}
 		return true;
 	}
+
+	// The device analyses the Main Submix in place of one it doesn't have, which would pass off Main's results as that
+	// Submix's, so only None means Main here.
+	static bool ValidateAnalyzedSubmix(const ANSICHAR* FunctionName, const ::Audio::FMixerDevice& MixerDevice, const USoundSubmix* SoundSubmix)
+	{
+		return !SoundSubmix || ValidateSubmixIsRunning(FunctionName, MixerDevice, *SoundSubmix);
+	}
 }
 
 namespace UE::Audio::OutputDevicePrivate
@@ -656,8 +663,15 @@ void UAudioMixerBlueprintLibrary::ResumeRecordingOutput(const UObject* WorldCont
 
 void UAudioMixerBlueprintLibrary::StartAnalyzingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToAnalyze, EFFTSize FFTSize, EFFTPeakInterpolationMethod InterpolationMethod, EFFTWindowType WindowType, float HopSize, EAudioSpectrumType AudioSpectrumType)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
+		if (!ValidateAnalyzedSubmix("StartAnalyzingOutput", *MixerDevice, SubmixToAnalyze))
+		{
+			return;
+		}
+
 		FSoundSpectrumAnalyzerSettings Settings = USoundSubmix::GetSpectrumAnalyzerSettings(FFTSize, InterpolationMethod, WindowType, HopSize, AudioSpectrumType);
 		MixerDevice->StartSpectrumAnalysis(SubmixToAnalyze, Settings);
 	}
@@ -787,9 +801,14 @@ TArray<FSoundSubmixSpectralAnalysisBandSettings> UAudioMixerBlueprintLibrary::Ma
 
 void UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(const UObject* WorldContextObject, const TArray<float>& Frequencies, TArray<float>& Magnitudes, USoundSubmix* SubmixToAnalyze /*= nullptr*/)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
-		MixerDevice->GetMagnitudesForFrequencies(SubmixToAnalyze, Frequencies, Magnitudes);
+		if (ValidateAnalyzedSubmix("GetMagnitudeForFrequencies", *MixerDevice, SubmixToAnalyze))
+		{
+			MixerDevice->GetMagnitudesForFrequencies(SubmixToAnalyze, Frequencies, Magnitudes);
+		}
 	}
 	else
 	{
@@ -799,13 +818,18 @@ void UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(const UObject* Worl
 
 void UAudioMixerBlueprintLibrary::GetPhaseForFrequencies(const UObject* WorldContextObject, const TArray<float>& Frequencies, TArray<float>& Phases, USoundSubmix* SubmixToAnalyze /*= nullptr*/)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
-		MixerDevice->GetPhasesForFrequencies(SubmixToAnalyze, Frequencies, Phases);
+		if (ValidateAnalyzedSubmix("GetPhaseForFrequencies", *MixerDevice, SubmixToAnalyze))
+		{
+			MixerDevice->GetPhasesForFrequencies(SubmixToAnalyze, Frequencies, Phases);
+		}
 	}
 	else
 	{
-		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
+		UE_LOGF(LogAudioMixer, Error, "Getting phase for frequencies is an audio mixer only feature.");
 	}
 }
 

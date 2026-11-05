@@ -2966,6 +2966,11 @@ namespace Audio
 		return nullptr;
 	}
 
+	bool FMixerDevice::IsSubmixRunning(const USoundSubmixBase* SoundSubmix) const
+	{
+		return GetSubmixInstance(SoundSubmix).IsValid();
+	}
+
 	ISoundfieldFactory* FMixerDevice::GetFactoryForSubmixInstance(USoundSubmix* SoundSubmix)
 	{
 		FMixerSubmixWeakPtr WeakSubmixPtr = GetSubmixInstance(SoundSubmix);
@@ -3363,13 +3368,14 @@ namespace Audio
 			return;
 		}
 
-		// if we can find the submix here, record that submix. Otherwise, just record the master submix.
+		// Only None means the Main Submix. A submix that isn't running has nothing to stop, and falling back would stop Main's
+		// envelope following instead.
 		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
 		if (FoundSubmix.IsValid())
 		{
 			FoundSubmix->StopEnvelopeFollowing();
 		}
-		else
+		else if (!InSubmix)
 		{
 			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
 			FMixerSubmixPtr MainSubmixPtr = MainSubmix.Pin();
@@ -3486,12 +3492,14 @@ namespace Audio
 			return;
 		}
 
+		// Only None means the Main Submix. A submix that isn't running has nothing to stop, and falling back would stop Main's
+		// analysis instead.
 		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
 		if (FoundSubmix.IsValid())
 		{
 			FoundSubmix->StopSpectrumAnalysis();
 		}
-		else
+		else if (!InSubmix)
 		{
 			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
 			FMixerSubmixPtr MainSubmixPtr = MainSubmix.Pin();
