@@ -13,8 +13,8 @@ namespace Chaos
 		FAutoConsoleVariableRef CVarNumWorkerCollisionFactor(TEXT("p.Chaos.NumWorkerCollisionFactor"), NumWorkerCollisionFactor, TEXT("Set the number of tasks created for collision detection per worker."));
 
 		// midphase balance: the narrow phase's straggler is one particle with many expensive
-		// midphases (a many-shape body against 160-box tiles: 130-190 Generic midphases), all in the context that owns the
-		// particle, so one collision task runs 3-7 ms while the others finish in a fraction of that. With this on, each
+		// midphases (a body with many shapes against static geometry made of many boxes can own over a hundred Generic midphases),
+		// all in the context that owns the particle, so one collision task runs much longer than the others. With this on, each
 		// assignment task moves its midphases whose estimated cost is at least ChaosMidPhaseBalanceHeavyCost to a side list, and
 		// before the process tasks start, those midphases are dealt longest first to the context with the least estimated work.
 		// The estimate is deterministic (the midphase's type and the constraints it kept active in its last update), so the
@@ -23,7 +23,7 @@ namespace Chaos
 		// otherwise only the order in which new constraints are gathered changes. 0 = off (the 5.8.3 behaviour).
 		int32 ChaosMidPhaseBalance = 0;
 		FAutoConsoleVariableRef CVarChaosMidPhaseBalance(TEXT("p.Chaos.BroadPhase.MidPhaseBalance"), ChaosMidPhaseBalance,
-			TEXT("1 = deal the expensive midphases (estimated cost >= p.Chaos.BroadPhase.MidPhaseBalanceHeavyCost) to the least loaded collision contexts before the narrow phase; 0 = off."));
+			TEXT("1 = deal the expensive midphases (estimated cost >= p.Chaos.BroadPhase.MidPhaseBalanceHeavyCost) to the least loaded collision contexts before the narrow phase; 0 = off. Trades a small scheduling cost per step for a shorter narrow phase when a few bodies own most of the expensive midphases; without p.Chaos.Solver.Deterministic the order of new constraints changes."));
 		int32 ChaosMidPhaseBalanceHeavyCost = 16;
 		FAutoConsoleVariableRef CVarChaosMidPhaseBalanceHeavyCost(TEXT("p.Chaos.BroadPhase.MidPhaseBalanceHeavyCost"), ChaosMidPhaseBalanceHeavyCost,
 			TEXT("The estimated cost at and above which a midphase is balanced (1 + 2 x its active constraints, + p.Chaos.BroadPhase.MidPhaseBalanceGenericCost for a Generic midphase)."));
@@ -77,7 +77,7 @@ namespace Chaos
 		}
 
 		// ordered sub-chunks: the sub-chunk estimate (scheduling only): the midphase balance estimate, plus p.Chaos.Collision.OrderedSubChunks.MeshCost
-		// when either particle is a height field or a triangle mesh (a convex against the soil field is one ShapePair midphase that
+		// when either particle is a height field or a triangle mesh (a convex against a height field is one ShapePair midphase that
 		// the midphase balance estimate rates as cheap).
 		bool IsMeshParticle(const FGeometryParticleHandle* Particle)
 		{

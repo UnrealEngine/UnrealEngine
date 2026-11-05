@@ -14,7 +14,7 @@ namespace Chaos
 		// and solver data. 0 = the 5.8.3 code (default).
 		bool bChaosSolverFastBodyBinding = false;
 		FAutoConsoleVariableRef CVarChaosSolverFastBodyBinding(TEXT("p.Chaos.Solver.FastBodyBinding"), bChaosSolverFastBodyBinding,
-			TEXT("1 = bind constraints to solver bodies in one prefetched walk and look non-dynamic particles up in a direct table (exact); 0 = the 5.8.3 code (default)."));
+			TEXT("1 = bind constraints to solver bodies in one prefetched walk and look non-dynamic particles up in a direct table (exact); 0 = the 5.8.3 code (default). Trades a table sized by the largest particle index for faster binding when containers hold many constraints."));
 	}
 
 	inline void UpdateSolverBodyFromParticle(FSolverBody& SolverBody, const FGeometryParticleHandle* Particle, const FReal Dt)

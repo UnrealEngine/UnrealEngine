@@ -15,7 +15,7 @@ namespace Chaos
 		// when it runs out). Pools never shrink, so this is the high-water mark plus a margin.
 		int32 ChaosCollisionConstraintPoolWarmItems = 0;
 		FAutoConsoleVariableRef CVarChaosCollisionConstraintPoolWarmItems(TEXT("p.Chaos.Collision.ConstraintPoolWarmItems"), ChaosCollisionConstraintPoolWarmItems,
-			TEXT("Free collision constraints to keep ready (pages touched) in every per-thread pool after collision detection (0 = off, the engine's grow-on-demand)."));
+			TEXT("Free collision constraints to keep ready (pages touched) in every per-thread pool after collision detection (0 = off, the engine's grow-on-demand). Trades memory that is never returned (pools keep their high-water mark plus this margin) for fewer page faults in bursts of new contacts."));
 	}
 
 
