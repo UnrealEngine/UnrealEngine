@@ -29,6 +29,7 @@
 #include "GPUScene.h"
 #include "HairStrands/HairStrandsData.h"
 #include "HAL/IConsoleManager.h"
+#include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "InstanceCulling/InstanceLODOverrides.h"
@@ -1481,6 +1482,7 @@ FProjectedShadowInfo::FProjectedShadowInfo()
 	, bVolumetricShadow(false)
 	, bIsDynamicOnly(false)
 	, bCSMDepthReusedThisFrame(false)
+	, bCSMCastersDeferred(false)
 	, CSMShadowDepthReuseIndex(-1)
 	, PerObjectShadowFadeStart(UE_OLD_WORLD_MAX)		// LWC_TODO: Upgrade to double? Should have been HALF_WORLD_MAX to match precision.
 	, InvPerObjectShadowFadeLength(0.0f)
@@ -5663,7 +5665,15 @@ void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& Ta
 
 	for (int32 AtlasIndex = 0; AtlasIndex < SortedShadowsForShadowDepthPass.ShadowMapAtlases.Num(); AtlasIndex++)
 	{
-		TaskData.ShadowsToGather.Append(SortedShadowsForShadowDepthPass.ShadowMapAtlases[AtlasIndex].Shadows);
+		// Cascades reusing frozen depth with deferred casters have nothing to draw
+		for (FProjectedShadowInfo* ProjectedShadowInfo : SortedShadowsForShadowDepthPass.ShadowMapAtlases[AtlasIndex].Shadows)
+		{
+			check(!ProjectedShadowInfo->bCSMCastersDeferred || ProjectedShadowInfo->bCSMDepthReusedThisFrame);
+			if (!ProjectedShadowInfo->bCSMCastersDeferred)
+			{
+				TaskData.ShadowsToGather.Add(ProjectedShadowInfo);
+			}
+		}
 	}
 
 	for (int32 AtlasIndex = 0; AtlasIndex < SortedShadowsForShadowDepthPass.ShadowMapCubemaps.Num(); AtlasIndex++)
@@ -6312,6 +6322,11 @@ struct FGatherShadowPrimitivesPrepareTask
 	{
 		SceneData::FTaskAccessScope AccessScope(TaskData.SceneDataAccessHandle);
 
+		if (TaskData.PreShadows.IsEmpty() && TaskData.ViewDependentWholeSceneShadows.IsEmpty())
+		{
+			return;
+		}
+
 		TaskData.GatherStats.AddDefaulted(TaskData.ViewDependentWholeSceneShadows.Num());
 
 		if (TaskData.bUseOctreeForShadowCulling)
@@ -6391,6 +6406,34 @@ struct FGatherShadowPrimitivesPrepareTask
 		}
 	}
 };
+
+// Gathers casters for cascades whose predicted depth reuse the final atlas placement overturned. Reruns the gather over just these cascades
+static void GatherDeferredCSMCasters(FDynamicShadowsTaskData& TaskData, TArray<FProjectedShadowInfo*, SceneRenderingAllocator>&& Shadows)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GatherDeferredCSMCasters);
+	check(TaskData.Packets.IsEmpty());
+
+	TaskData.PreShadows.Reset();
+	TaskData.GatherStats.Reset();
+	TaskData.LiveChunks.Reset();
+	TaskData.ViewDependentWholeSceneShadows = MoveTemp(Shadows);
+
+	FGatherShadowPrimitivesPrepareTask(TaskData).AnyThreadTask();
+	ParallelFor(TaskData.Packets.Num(),
+		[&TaskData](int32 Index)
+		{
+			TaskData.Packets[Index]->AnyThreadTask(TaskData);
+		},
+		!TaskData.bMultithreaded);
+
+	TaskData.PresizeViewDependentWholeSceneShadows();
+	for (FGatherShadowPrimitivesPacket* Packet : TaskData.Packets)
+	{
+		Packet->AnyThreadFinalize(TaskData);
+		delete Packet;
+	}
+	TaskData.Packets.Empty();
+}
 
 void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskData, IVisibilityTaskData* VisibilityTaskData)
 {
@@ -6517,8 +6560,9 @@ void FSceneRenderer::FinishGatherShadowPrimitives(FDynamicShadowsTaskData* TaskD
 		TaskData->TaskEvent = nullptr;
 	}
 
-	// All gather tasks (and their octree reads) have completed on every path that reaches this point. The GDME
-	// mesh pass setup tasks read the declared static mesh data through the same handle and may still be running
+	// All main gather tasks (and their octree reads) have completed on every path that reaches this point. 
+	// A late CSM caster gather may still read in FilterDynamicShadows, before GDME.
+	// The GDME mesh pass setup tasks read the declared static mesh data through the same handle and may still be running
 	// (or, single-threaded, run below): hold the declared-access window open until they complete. SetupMeshPassTask
 	// is triggered on every path that reaches the wait in FinishDynamicShadowMeshPassSetup, so this cannot stall
 	// the writers.
@@ -6967,9 +7011,32 @@ void FSceneRenderer::AllocateShadowDepthTargets(FDynamicShadowsTaskData& TaskDat
 	AllocateTranslucentShadowDepthTargets(RHICmdList, ShadowArrays.TranslucentShadows);
 
 	// Latch now atlas assignment is final: clear-skip reads it before the depth passes and Nanite after, and RenderDepth rewrites what it derives from.
+	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> DeferredCastersToGather;
+	int32 NumCSMCascadesDeferred = 0;
 	for (FProjectedShadowInfo* ProjectedShadowInfo : ShadowArrays.WholeSceneDirectionalShadows)
 	{
 		ProjectedShadowInfo->UpdateCSMDepthReuseDecision(Scene);
+		check(!ProjectedShadowInfo->bAllocated || ProjectedShadowInfo->RenderTargets.DepthTarget != nullptr || !ProjectedShadowInfo->IsCSMDepthReuseCandidate());
+		ProjectedShadowInfo->bCSMDepthReusedThisFrame &= ProjectedShadowInfo->bAllocated;
+
+		if (ProjectedShadowInfo->bCSMCastersDeferred && !ProjectedShadowInfo->bCSMDepthReusedThisFrame)
+		{
+			ProjectedShadowInfo->bCSMCastersDeferred = false;
+			if (ProjectedShadowInfo->bAllocated)
+			{
+				DeferredCastersToGather.Add(ProjectedShadowInfo);
+			}
+		}
+		NumCSMCascadesDeferred += ProjectedShadowInfo->bCSMCastersDeferred;
+	}
+	if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0)
+	{
+		CSV_CUSTOM_STAT(LightCount, CSMCascadesDeferred, NumCSMCascadesDeferred, ECsvCustomStatOp::Accumulate);
+		CSV_CUSTOM_STAT(LightCount, CSMCascadesGatheredLate, DeferredCastersToGather.Num(), ECsvCustomStatOp::Accumulate);
+	}
+	if (!DeferredCastersToGather.IsEmpty())
+	{
+		GatherDeferredCSMCasters(TaskData, MoveTemp(DeferredCastersToGather));
 	}
 
 	// Update translucent shadow map uniform buffers.
@@ -7640,6 +7707,28 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 		// Remove cache entries that haven't been used in a while
 		Scene->GetExtension<FCSMSceneExtension>().RemoveExpiredCacheEntries(ViewFamily.Time.GetRealTimeSeconds());
 
+		// Depth reuse only replaces the opaque depth raster. Heterogeneous-volume shadows consume this frame's gathered
+		// volume subjects and mesh elements from the same projected shadow, so their casters must still be gathered.
+		const bool bHeterogeneousVolumeShadowsNeedCasters = ShouldRenderHeterogeneousVolumes(Scene) && ShouldHeterogeneousVolumesCastShadows();
+
+		ViewDependentWholeSceneShadowsThatNeedCulling.RemoveAll([this, bMobile, bHeterogeneousVolumeShadowsNeedCasters](FProjectedShadowInfo* ProjectedShadowInfo) -> bool
+		{
+			if (bMobile && ProjectedShadowInfo->GetLightSceneInfo().ShouldRecordShadowSubjectsForMobile())
+			{
+				return false;
+			}
+
+			if (bHeterogeneousVolumeShadowsNeedCasters && ProjectedShadowInfo->bVolumetricShadow)
+			{
+				return false;
+			}
+
+			ProjectedShadowInfo->UpdateCSMDepthReuseDecision(Scene);
+			ProjectedShadowInfo->bCSMCastersDeferred = ProjectedShadowInfo->bCSMDepthReusedThisFrame;
+			ProjectedShadowInfo->bCSMDepthReusedThisFrame = false;
+			return ProjectedShadowInfo->bCSMCastersDeferred;
+		});
+
 		CSV_CUSTOM_STAT(LightCount, UpdatedShadowMaps, float(NumPointShadowCachesUpdatedThisFrame + NumSpotShadowCachesUpdatedThisFrame + NumCSMCachesUpdatedThisFrame), ECsvCustomStatOp::Set);
 
 		// Calculate visibility of the projected shadows.
@@ -7898,7 +7987,7 @@ void FSceneRenderer::FilterDynamicShadows(FDynamicShadowsTaskData& TaskData)
 					break;
 				}
 
-				bAnyHasSubjectPrims |= ProjectedShadowInfo->HasSubjectPrims();
+				bAnyHasSubjectPrims |= ProjectedShadowInfo->HasSubjectPrims() || ProjectedShadowInfo->bCSMCastersDeferred;
 			}
 			if (bAnyHasSubjectPrims)
 			{

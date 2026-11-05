@@ -178,9 +178,7 @@ bool FCSMDepthReuse::IsCaptureResourceStale(const FCSMDepthReuseFrameState& Curr
 
 	return StateIndex != GetCSMDepthReuseStateIndex()
 		|| !PreviousAtlas.IsValid()
-		|| PreviousAtlas.DepthTarget.GetReference() != Current.AtlasDepthTarget
-		|| X != Current.X
-		|| Y != Current.Y
+		|| (Current.AtlasDepthTarget != nullptr && (PreviousAtlas.DepthTarget.GetReference() != Current.AtlasDepthTarget || X != Current.X || Y != Current.Y))
 		|| ResolutionX != Current.ResolutionX
 		|| ResolutionY != Current.ResolutionY
 		|| BorderSize != Current.BorderSize;

@@ -493,6 +493,10 @@ public:
 	 *  than re-deriving, since RenderDepth rewrites the state the decision comes from and re-deriving mid-frame flips the answer. */
 	uint32 bCSMDepthReusedThisFrame : 1;
 
+	/** Set before the caster gather when depth reuse is predicted, so the gather and mesh pass setup skip this cascade
+	 *  Cleared (and casters gathered late) if the final atlas placement forces a re-render */
+	uint32 bCSMCastersDeferred : 1;
+
 	/** Densely-packed slot key into CSMDepthReuseData for this cascade; negative falls back to CascadeSettings.ShadowSplitIndex. */
 	int32 CSMShadowDepthReuseIndex;
 
@@ -931,7 +935,7 @@ public:
 		return CascadeSettings.ShadowSplitIndex;
 	}
 
-	/** Evaluates the reuse decision and latches it into bCSMDepthReusedThisFrame. Call after atlas allocation, before any depth pass. */
+	/** Evaluates the reuse decision and latches it into bCSMDepthReusedThisFrame. Authoritative after atlas allocation, before any depth pass */
 	void UpdateCSMDepthReuseDecision(const FScene* Scene);
 
 	/** True when reuse is enabled and this is a directional, uncached, non-VSM cascade with a split index in [0, 32). */
