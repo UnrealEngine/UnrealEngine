@@ -348,10 +348,20 @@ namespace UnrealBuildTool
 		public async Task<int> SweepOrphansAsync(CancellationToken cancellationToken)
 		{
 			List<UbaCloudHelper> found = await ListAsync($"labels.uba-cloud-install={LabelValue(_config.InstallId)}", cancellationToken) ?? [];
-			List<UbaCloudHelper> expired = found.Where(h => h.State != UbaCloudHelperState.Terminated && h.ExpiresUtc != null && h.ExpiresUtc < DateTime.UtcNow).ToList();
+			List<UbaCloudHelper> expired = ExpiredHelpers(found, DateTime.UtcNow);
 			await TerminateAsync(expired, cancellationToken);
 			return expired.Count;
 		}
+
+		/// <summary>
+		/// The helpers whose expiry has passed, in any state: a helper whose agent idled out powers itself off (TERMINATED)
+		/// but keeps its disk, which bills until the instance is deleted.
+		/// </summary>
+		/// <param name="helpers">The install's listed helpers</param>
+		/// <param name="nowUtc">The current time</param>
+		/// <returns>The helpers to delete</returns>
+		internal static List<UbaCloudHelper> ExpiredHelpers(IEnumerable<UbaCloudHelper> helpers, DateTime nowUtc)
+			=> [.. helpers.Where(h => h.ExpiresUtc != null && h.ExpiresUtc < nowUtc)];
 
 		/// <inheritdoc/>
 		public async Task<IReadOnlyList<UbaCloudHelper>> LaunchAsync(int count, UbaCloudSecret sessionCrypto, CancellationToken cancellationToken)
