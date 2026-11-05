@@ -334,6 +334,33 @@ namespace VerseAssetCustomizationBasePrivate
 
 		return AssetPath;
 	}
+
+	/**
+	 * The asset registry lists a Blueprint but not its generated class, so a path naming the class ("BP_Name.BP_Name_C"), which
+	 * UEFN validation requires for Blueprints exposed only as their class, would display as None until the class loads.
+	 *
+	 * @return The Blueprint's path for such a class path, otherwise AssetPath unchanged
+	 */
+	static FString GetDisplayedAssetPath(const FString& AssetPath)
+	{
+		const FSoftObjectPath SoftPath(AssetPath);
+		const FString AssetName = SoftPath.GetAssetName();
+		if (SoftPath.IsSubobject() || !AssetName.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive))
+		{
+			return AssetPath;
+		}
+
+		// On-disk data only: the entry box reads this every frame, and for a loaded class the default lookup would gather the
+		// Blueprint's registry tags each time.
+		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		if (AssetRegistry.GetAssetByObjectPath(SoftPath, /*bIncludeOnlyOnDiskAssets*/ true).IsValid())
+		{
+			return AssetPath;
+		}
+
+		const FSoftObjectPath BlueprintPath(FTopLevelAssetPath(SoftPath.GetLongPackageFName(), FName(AssetName.LeftChop(2))));
+		return AssetRegistry.GetAssetByObjectPath(BlueprintPath, /*bIncludeOnlyOnDiskAssets*/ true).IsValid() ? BlueprintPath.ToString() : AssetPath;
+	}
 } // namespace VerseAssetCustomizationBasePrivate
 
 FVerseAssetCustomizationBase::~FVerseAssetCustomizationBase()
@@ -430,7 +457,7 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 			.OnObjectChanged(FOnSetObject::CreateSP(this, &FVerseAssetCustomizationBase::OnAssetPicked))
 			.ObjectPath(TAttribute<FString>::CreateLambda([WeakPropertyHandle = TWeakPtr<IPropertyHandle>(PropertyHandle)]
 			{
-				return VerseAssetCustomizationBasePrivate::GetAssetPathFromRawData(WeakPropertyHandle.Pin());
+				return VerseAssetCustomizationBasePrivate::GetDisplayedAssetPath(VerseAssetCustomizationBasePrivate::GetAssetPathFromRawData(WeakPropertyHandle.Pin()));
 			}))
 		]
 		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FVerseAssetCustomizationBase::OnCopy)))
