@@ -836,6 +836,9 @@ void FWebGPUDynamicRHI::Init()
 				return false;
 			};
 			GWebGPU.bFloat32Filterable = Want(WGPUFeatureName_Float32Filterable);
+			// Blending into 32-bit float targets: needed on the desktop tier (below), and wherever 16-bit normalized formats are
+			// stored as 32-bit floats (WebGPUFormats.cpp), since some of those are blended into
+			GWebGPU.bFloat32Blendable = Want(WGPUFeatureName_Float32Blendable);
 			// Chrome exposes the tier 1 unorm16 formats as unfilterable-float (UE samples SSProfiles through a filtering sampler):
 			// the browser keeps tier 1 for its other formats and stores unorm16 data as half floats (bUnorm16AsHalf)
 			const bool bTier1 = Want(WGPUFeatureName_TextureFormatsTier1);
@@ -898,7 +901,7 @@ void FWebGPUDynamicRHI::Init()
 				}
 				// Blending into 32-bit float targets: hair strands accumulate their view transmittance (r32float) and hair count
 				// (rg32float) additively
-				if (!Want(WGPUFeatureName_Float32Blendable))
+				if (!GWebGPU.bFloat32Blendable)
 				{
 					UE_LOGF(LogWebGPU, Error, "-WebGPUSM5: the adapter has no float32-blendable; pipelines blending into 32-bit float targets will fail");
 				}
