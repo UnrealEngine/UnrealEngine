@@ -140,7 +140,7 @@ bool FSourceControlWindowsModule::CanShowChangelistsTab() const
 
 void FSourceControlWindowsModule::ShowSnapshotHistoryTab()
 {
-	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchHistory")))
+	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusBranchHistory")))
 	{
 		CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 	}
@@ -155,7 +155,7 @@ bool FSourceControlWindowsModule::CanShowSnapshotHistoryTab() const
 
 void FSourceControlWindowsModule::ShowConflictResolutionTab()
 {
-	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusConflictResolution")))
+	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusConflictResolution")))
 	{
 		CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 	}
@@ -170,7 +170,7 @@ bool FSourceControlWindowsModule::CanShowConflictResolutionTab() const
 
 void FSourceControlWindowsModule::ShowBranchExplorerTab()
 {
-	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchExplorer")))
+	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusBranchExplorer")))
 	{
 		CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 	}
@@ -185,7 +185,7 @@ bool FSourceControlWindowsModule::CanShowBranchExplorerTab() const
 
 bool FSourceControlWindowsModule::IsVisibleBranchExplorerTab() const
 {
-	if (IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchExplorer")) == nullptr)
+	if (IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusBranchExplorer")) == nullptr)
 	{
 		return false;
 	}

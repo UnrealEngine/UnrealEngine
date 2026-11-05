@@ -184,7 +184,7 @@ bool FSourceControlCommands::ViewBranchExplorer_CanExecute()
 
 bool FSourceControlCommands::ViewBranchExplorer_IsVisible()
 {
-	if (IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchExplorer")) == nullptr)
+	if (IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusBranchExplorer")) == nullptr)
 	{
 		return false;
 	}
