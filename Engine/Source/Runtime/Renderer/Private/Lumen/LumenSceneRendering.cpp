@@ -2683,6 +2683,9 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 	FrameTemporaries.UpdateSceneTask.Wait();
 
+	// Card captures, their copies into the surface cache and page resamples are kept: none of their draws may be dropped
+	Lumen::FSurfaceCacheKeptWorkScope KeptWorkScope(GraphBuilder);
+
 	if (FrameTemporaries.SurfaceCacheFeedbackBuffer)
 	{
 		FrameTemporaries.SurfaceCacheFeedbackBuffer->Unlock();
