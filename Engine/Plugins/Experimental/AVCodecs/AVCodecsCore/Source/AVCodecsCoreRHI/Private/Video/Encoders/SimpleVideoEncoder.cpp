@@ -276,8 +276,9 @@ bool USimpleVideoEncoder::SendFrame(FTextureRHIRef const& Resource, double Times
 
 		if (!ResourceRHI.IsValid())
 		{
-			// NVENC on D3D12 cannot register the default sRGB, render-target-only pool texture
-			if (RHIGetInterfaceType() == ERHIInterfaceType::D3D12)
+			// NVENC rejects the default sRGB pool texture (and, on D3D12, its render-target-only flags)
+			ERHIInterfaceType const InterfaceType = RHIGetInterfaceType();
+			if (InterfaceType == ERHIInterfaceType::D3D11 || InterfaceType == ERHIInterfaceType::D3D12)
 			{
 				ResourceRHI = FVideoResourceRHI::Create(Child->GetDevice().ToSharedRef(), ResourceDescriptor, ETextureCreateFlags::ShaderResource, false);
 			}
