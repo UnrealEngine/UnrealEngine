@@ -21,6 +21,7 @@ class UObject;
 
 namespace UE::AssetProvenance
 {
+class FSigningSetupWorkflow;
 class IManifestBuilder;
 
 /**
@@ -44,8 +45,14 @@ public:
 	 * @param InOwner The asset the data was read from or is about to be written to.
 	 * @param InStandardIdentifier Which standard produced InProvenance, which is the key its payload is stored under.
 	 * @param InProvenance The data. Must not be null.
+	 * @param InSigningSetupWorkflow Sets up signing before sensitive data is stored.
 	 */
-	FUnrealAssetProvenance(UObject& InOwner, FName InStandardIdentifier, TUniquePtr<IDataProvenance> InProvenance);
+	FUnrealAssetProvenance(
+		UObject& InOwner,
+		FName InStandardIdentifier,
+		TUniquePtr<IDataProvenance> InProvenance,
+		TSharedRef<FSigningSetupWorkflow> InSigningSetupWorkflow
+		);
 	~FUnrealAssetProvenance();
 
 	//~ Begin IUnrealAssetProvenance Interface
@@ -101,6 +108,9 @@ private:
 	FString OwnerPath;
 
 	FName StandardIdentifier;
+
+	/** Sets up signing, and says whether it works, before sensitive data is stored. Also handed to every edit scope. */
+	const TSharedRef<FSigningSetupWorkflow> SigningSetupWorkflow;
 
 	/** Weakly referenced by every edit scope opened on this object, so a lambda holding this can check the object is still alive before using it. */
 	const TSharedRef<UAssetProvenanceDetail::FToken> LivenessToken;

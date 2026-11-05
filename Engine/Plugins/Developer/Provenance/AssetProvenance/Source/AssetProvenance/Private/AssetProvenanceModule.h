@@ -6,7 +6,9 @@
 #include "IAssetProvenanceModule.h"
 #include "Modules/ModuleManager.h"
 #include "Provenance/Interface/Asset/UnrealAssetProvenanceManager.h"
+#include "Provenance/Signing/SigningSetupWorkflow.h"
 #include "Sensitivity/SensitiveDataServiceRegistry.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 namespace UE::AssetProvenance
@@ -21,8 +23,9 @@ public:
 	//~ End IModuleInterface Interface
 
 	//~ Begin IAssetProvenanceModule Interface
-	virtual void RegisterProvenanceStandard(FName InIdentifier, const TSharedRef<IProvenanceStandard>& InProvenanceStandard) override;
+	virtual void RegisterProvenanceStandard(FName InIdentifier, const FProvenanceStandardRegistration& InRegistration) override;
 	virtual void UnregisterProvenanceStandard(FName InIdentifier) override;
+	virtual ISigningSetupWorkflow& GetSigningSetupWorkflow() override { return *SigningSetupWorkflow; }
 	virtual TArray<FProvenanceStandardRef> GetStandards() const override { return RegisteredStandards; }
 	virtual TOptional<FProvenanceStandardRef> GetDefaultStandard() const override;
 	virtual IUnrealAssetProvenanceManager& GetProvenanceAccess() override { return *ProvenanceAccess; }
@@ -31,10 +34,13 @@ public:
 
 private:
 
-	/** The standards registered to this module. */
+	/** The standards registered to this module, each wrapped in an FProxyProvenanceStandard. */
 	TArray<FProvenanceStandardRef> RegisteredStandards;
 
 	Sensitivity::FSensitiveDataServiceRegistry SensitiveDataServiceRegistry;
+
+	/** Shared with every proxy, which may outlive the module during shutdown. */
+	const TSharedRef<FSigningSetupWorkflow> SigningSetupWorkflow = MakeShared<FSigningSetupWorkflow>();
 
 	/** Lives exactly as long as the module does, because it watches engine-wide delegates while it exists. */
 	TUniquePtr<FUnrealAssetProvenanceManager> ProvenanceAccess;

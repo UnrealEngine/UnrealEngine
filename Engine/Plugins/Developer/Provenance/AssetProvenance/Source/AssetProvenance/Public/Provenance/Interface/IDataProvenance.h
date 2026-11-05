@@ -44,6 +44,11 @@ class ISensitivityAnalyzer;
  * Certain actions requires merging the actions into a manifest, which is appended to the provenance data. Such actions include:
  * - the user chooses to export the .uasset (e.g. a UTexture2D asset to a png).
  * - changes have been made to .uasset A and .uasset B wants to use A as ingredient.
+ *
+ * On data created by a standard from IAssetProvenanceModule, the signing functions may first set up default signing.
+ * Setup only runs on the game thread: off it, they ensure and use the current settings.
+ *
+ * @see ISigningSetupWorkflow
  */
 class IDataProvenance
 {
@@ -107,16 +112,13 @@ public:
 	/**
 	 * Hands every sensitive value of the working manifest to InCollector. Signed manifests are not looked at.
 	 * A value is sensitive when it was marked while recording, when the project settings make it so, or when InAnalyzer says so.
-	 * Check CanSign before storing what it finds, so a signer that cannot be created does not cost an upload.
+	 * Check IProvenanceStandardSigningSetup::CanSign before storing what it finds, so a signer that cannot be created does not cost an upload.
 	 * @param InAnalyzer Optional. Null adds nothing to the marks and the settings.
 	 * @return Pass to the signing call that follows, inside the FSensitivitySignArgs of its FSensitiveDataPolicy, or to FSensitiveDataPolicy::Drop.
 	 */
 	virtual FSensitiveDataCollection CollectSensitiveInfo(
 		ISensitiveDataCollector& InCollector, const ISensitivityAnalyzer* InAnalyzer = nullptr
 		) const = 0;
-
-	/** @return Whether signing could create its signer from the current settings. Logs why not. */
-	virtual bool CanSign() const = 0;
 
 	/**
 	 * Signs the work-in-progress manifest and writes InSourceFile's content, with that manifest embedded, to InDestinationFile.
