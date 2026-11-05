@@ -487,12 +487,25 @@ window.ueCompat = (() => {
   function pick() { return picked; }
 
   // Every browser but Chrome gets a line that says to try Chrome (no other browser is named); Firefox also hears why (it
-  // compiles one WebGPU pipeline at a time). The game's name is the page title. The text is a project setting
+  // compiles one WebGPU pipeline at a time). The game's name is the page title. The text is a project setting, shown as
+  // before. The built-in line is not shown on Apple devices: on iOS and iPadOS every browser is WebKit (Chrome there
+  // reports CriOS and runs like Safari), and on a Mac Chrome runs the mobile tier, so it says so instead
   function advice() {
-    const name = browser().name;
-    if (name === 'Chrome' || policy.browserAdvice === 'none') return null;
-    if (policy.browserAdvice) return policy.browserAdvice;
+    const b = browser();
+    const name = b.name;
+    if (policy.browserAdvice === 'none') return null;
     const game = document.title && !document.title.includes('%') ? document.title : 'This game';
+    // Chrome on a Mac (and Edge, the same engine) gets 10 storage buffers per stage, short of the desktop tier's 16, so the
+    // RHI runs the mobile tier there for now. Safari is named only when it can run this build (a lowered Memory64 link)
+    if (b.os === 'macOS' && (name === 'Chrome' || name === 'Chromium' || name === 'Edge')) {
+      if (policy.browserAdvice) return name === 'Chrome' ? null : policy.browserAdvice;   // a project's own advice, as before
+      return game + ' runs at mobile quality in this browser on a Mac for now'
+        + (setting('ue-memory64', '') === 'lowered' ? ': Safari gives the full quality.' : '.');
+    }
+    if (name === 'Chrome') return null;
+    if (policy.browserAdvice) return policy.browserAdvice;
+    // The built-in line is not shown on Apple devices: there Chrome is no better (see above)
+    if (b.os === 'iOS' || b.os === 'macOS') return null;
     return name === 'Firefox'
       ? game + ' plays much better in Chrome: try it there. Firefox compiles its shaders one at a time, so this first start takes longer.'
       : game + ' plays best in Chrome: try it there.';
