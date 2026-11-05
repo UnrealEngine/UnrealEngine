@@ -1863,8 +1863,6 @@ void FLODUtilities::RefreshLODChange(const USkeletalMesh* SkeletalMesh)
 
 bool ValidateAlternateSkeleton(const FSkeletalMeshImportData& ImportDataSrc, const FSkeletalMeshImportData& ImportDataDest, const FString& SkeletalMeshDestName, const int32 LODIndexDest)
 {
-	bool bIsunattended = GIsRunningUnattendedScript || FApp::IsUnattended();
-
 	int32 BoneNumberDest = ImportDataDest.RefBonesBinary.Num();
 	int32 BoneNumberSrc = ImportDataSrc.RefBonesBinary.Num();
 	//We also want to report any missing bone, because skinning quality will be impacted if bones are missing
@@ -1907,61 +1905,38 @@ bool ValidateAlternateSkeleton(const FSkeletalMeshImportData& ImportDataSrc, con
 		}
 	}
 
+	// Bones the LOD does not have cannot be weighted by the profile, so the import fails.
 	if (SrcBonesNotUsedByDest.Num() > 0)
 	{
-		//Let the user know
-		if (!bIsunattended)
+		FString BoneList;
+		for (const FString& BoneName : SrcBonesNotUsedByDest)
 		{
-			FString BoneList;
-			for (FString& BoneName : SrcBonesNotUsedByDest)
-			{
-				BoneList += BoneName;
-				BoneList += TEXT("\n");
-			}
+			BoneList += BoneName;
+			BoneList += TEXT("\n");
+		}
 
+		UE_LOGF(LogLODUtilities, Error,
+			"Alternate skinning import for skeletal mesh '%ls' LOD %d failed: the alternate mesh has bones that are not in the LOD skeleton. Bones:\n%ls",
+			*SkeletalMeshDestName, LODIndexDest, *BoneList);
+
+		if (!(GIsRunningUnattendedScript || FApp::IsUnattended()))
+		{
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("SkeletalMeshName"), FText::FromString(SkeletalMeshDestName));
 			Args.Add(TEXT("LODIndex"), FText::AsNumber(LODIndexDest));
 			Args.Add(TEXT("BoneList"), FText::FromString(BoneList));
-			FText Message = FText::Format(NSLOCTEXT("UnrealEd", "AlternateSkinningImport_SourceBoneNotUseByDestination", "Not all the alternate mesh bones are used by the LOD {LODIndex} when importing alternate weights for skeletal mesh '{SkeletalMeshName}'.\nBones List:\n{BoneList}"), Args);
-			if(FMessageDialog::Open(EAppMsgType::OkCancel, Message) == EAppReturnType::Cancel)
-			{
-				return false;
-			}
+			FText Message = FText::Format(NSLOCTEXT("UnrealEd", "AlternateSkinningImport_SourceBoneNotInDestination", "The alternate skin weights for skeletal mesh '{SkeletalMeshName}' use bones that are not in the LOD {LODIndex} skeleton. The import failed.\nBones List:\n{BoneList}"), Args);
+			FMessageDialog::Open(EAppMsgType::Ok, Message);
 		}
-		else
-		{
-			UE_LOGF(LogLODUtilities, Error, "Alternate skinning import: Not all the alternate mesh bones are used by the mesh.");
-			return false;
-		}
+		return false;
 	}
-	else if (DestBonesNotUsedBySrc.Num() > 0) //Do a else here since the DestBonesNotUsedBySrc is less prone to give a bad alternate influence result.
-	{
-		//Let the user know
-		if (!bIsunattended)
-		{
-			FString BoneList;
-			for (FString& BoneName : DestBonesNotUsedBySrc)
-			{
-				BoneList += BoneName;
-				BoneList += TEXT("\n");
-			}
 
-			FFormatNamedArguments Args;
-			Args.Add(TEXT("SkeletalMeshName"), FText::FromString(SkeletalMeshDestName));
-			Args.Add(TEXT("LODIndex"), FText::AsNumber(LODIndexDest));
-			Args.Add(TEXT("BoneList"), FText::FromString(BoneList));
-			FText Message = FText::Format(NSLOCTEXT("UnrealEd", "AlternateSkinningImport_DestinationBoneNotUseBySource", "Not all the LOD {LODIndex} bones are used by the alternate mesh when importing alternate weights for skeletal mesh '{SkeletalMeshName}'.\nBones List:\n{BoneList}"), Args);
-			if (FMessageDialog::Open(EAppMsgType::OkCancel, Message) == EAppReturnType::Cancel)
-			{
-				return false;
-			}
-		}
-		else
-		{
-			UE_LOGF(LogLODUtilities, Display, "Alternate skinning import: Not all the mesh bones are used by the alternate mesh.");
-			return false;
-		}
+	// An alternate mesh with fewer bones than the LOD is expected.
+	if (DestBonesNotUsedBySrc.Num() > 0)
+	{
+		UE_LOGF(LogLODUtilities, Display,
+			"Alternate skinning import for skeletal mesh '%ls' LOD %d: the alternate mesh uses %d of the LOD's %d bones.",
+			*SkeletalMeshDestName, LODIndexDest, BoneNumberDest - DestBonesNotUsedBySrc.Num(), BoneNumberDest);
 	}
 
 	return true;
