@@ -516,7 +516,8 @@ UMovieGraphVideoOutputNode::FMovieGraphCodecWriterWithPromise* UMovieGraphVideoO
 	
 	for (int32 Index = 0; Index < AllWriters.Num(); Index++)
 	{
-		if (AllWriters[Index].CodecWriter->StableFileName == StableFilePath)
+		// AllWriters is shared by all video output node types, and each type casts the writer to its own writer class.
+		if (AllWriters[Index].NodeType == GetClass() && AllWriters[Index].CodecWriter->StableFileName == StableFilePath)
 		{
 			OutputWriter = &AllWriters[Index];
 			break;

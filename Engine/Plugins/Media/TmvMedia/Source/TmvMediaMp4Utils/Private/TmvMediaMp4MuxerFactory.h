@@ -16,3 +16,17 @@ public:
 	virtual FString GetFileExtension() const override;
 	virtual TSharedPtr<ITmvMediaMuxer, ESPMode::ThreadSafe> CreateMuxer() override;
 };
+
+/**
+ * Same container as TMV, written as .mp4 so that other applications open it. Mips, if enabled, are non-primary APV
+ * frames, which decoders that don't use them skip; they only make the file larger.
+ */
+class FTmvMediaApvMp4MuxerFactory : public FTmvMediaMp4MuxerFactory
+{
+public:
+	// ITmvMediaMuxerFactory interface
+	virtual FName GetName() const override;
+	virtual FText GetDisplayName() const override;
+	virtual TArray<FString> GetSupportedContainerFormats() const override;
+	virtual FString GetFileExtension() const override;
+};

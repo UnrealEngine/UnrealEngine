@@ -30,3 +30,24 @@ TSharedPtr<ITmvMediaMuxer, ESPMode::ThreadSafe> FTmvMediaMp4MuxerFactory::Create
 {
 	return MakeShared<UE::TmvMedia::FTmvMediaMp4Muxer, ESPMode::ThreadSafe>();
 }
+
+FName FTmvMediaApvMp4MuxerFactory::GetName() const
+{
+	static const FName Name(TEXT("ApvMp4"));
+	return Name;
+}
+
+FText FTmvMediaApvMp4MuxerFactory::GetDisplayName() const
+{
+	return NSLOCTEXT("TmvMediaMp4Utils", "ApvMp4MuxerDisplayName", "APV MP4");
+}
+
+TArray<FString> FTmvMediaApvMp4MuxerFactory::GetSupportedContainerFormats() const
+{
+	return { TEXT("mp4") };
+}
+
+FString FTmvMediaApvMp4MuxerFactory::GetFileExtension() const
+{
+	return TEXT("mp4");
+}

@@ -19,6 +19,9 @@ public:
 		MuxerFactory = MakeShared<FTmvMediaMp4MuxerFactory>();
 		ITmvMediaModule::GetOrLoad().RegisterMuxerFactory(MuxerFactory);
 
+		ApvMp4MuxerFactory = MakeShared<FTmvMediaApvMp4MuxerFactory>();
+		ITmvMediaModule::GetOrLoad().RegisterMuxerFactory(ApvMp4MuxerFactory);
+
 		DemuxerFactory = MakeShared<FTmvMediaMp4DemuxerFactory>();
 		ITmvMediaModule::GetOrLoad().RegisterDemuxerFactory(DemuxerFactory);
 	}
@@ -28,15 +31,18 @@ public:
 		if (ITmvMediaModule* TmvMediaModule = ITmvMediaModule::Get())
 		{
 			TmvMediaModule->UnregisterMuxerFactory(MuxerFactory);
+			TmvMediaModule->UnregisterMuxerFactory(ApvMp4MuxerFactory);
 			TmvMediaModule->UnregisterDemuxerFactory(DemuxerFactory);
 		}
 		MuxerFactory.Reset();
+		ApvMp4MuxerFactory.Reset();
 		DemuxerFactory.Reset();
 	}
 	//~ End IModuleInterface
 
 private:
 	TSharedPtr<FTmvMediaMp4MuxerFactory, ESPMode::ThreadSafe> MuxerFactory;
+	TSharedPtr<FTmvMediaApvMp4MuxerFactory, ESPMode::ThreadSafe> ApvMp4MuxerFactory;
 	TSharedPtr<FTmvMediaMp4DemuxerFactory, ESPMode::ThreadSafe> DemuxerFactory;
 };
 
