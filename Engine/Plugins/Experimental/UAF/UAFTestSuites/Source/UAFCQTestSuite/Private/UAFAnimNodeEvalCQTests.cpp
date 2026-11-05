@@ -28,6 +28,7 @@
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMController.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/UAFBlendLayerNode.h"
 #include "UAF/AnimNodes/UAFModifyCurveNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UncookedOnlyUtils.h"
@@ -368,6 +369,31 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 
 		ASSERT_THAT(IsTrue(bCurveFound));
 		ASSERT_THAT(IsNear(0.75f, CurveValue, UE_KINDA_SMALL_NUMBER));
+	}
+
+	// QMetry Test Case:  UE-TC-19393
+	TEST_METHOD(RunAnimNode_BlendLayer_CompilesWithBaseAndLayerInputs)
+	{
+		using namespace UE::UAF::Tests::AnimNodeEval;
+
+		USkeletalMesh* SkeletalMesh = LoadTestSkeletalMesh();
+		ASSERT_THAT(IsNotNull(SkeletalMesh));
+		UAnimSequence* BaseSequence = MakeTestSequence(SkeletalMesh->GetSkeleton());
+		UAnimSequence* LayerSequence = MakeTestSequence(SkeletalMesh->GetSkeleton());
+		ASSERT_THAT(IsNotNull(BaseSequence));
+		ASSERT_THAT(IsNotNull(LayerSequence));
+
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Tree;
+		Tree.InitializeAs<UE::UAF::FUAFBlendLayerNodeDesc>();
+		UE::UAF::FUAFBlendLayerNodeDesc& BlendLayer = Tree.GetMutable<UE::UAF::FUAFBlendLayerNodeDesc>();
+		BlendLayer.BaseNode.Build(MakeSequencePlayerDesc(BaseSequence), {});
+		BlendLayer.LayerNode.Build(MakeSequencePlayerDesc(LayerSequence), {});
+		BlendLayer.LayerNodeWeight = 0.5f;
+
+		UUAFSystem* System = nullptr;
+		ASSERT_THAT(AreEqual(FString(), BuildAnimNodeTestSystem(Tree, System)));
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System),
+			TEXT("Run Anim Node with Blend Layer compiles with no warnings or errors")));
 	}
 };
 
