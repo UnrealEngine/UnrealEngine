@@ -47,7 +47,8 @@
 		},
 		{
 			"Name": "MassAIDebug",
-			"Type": "Runtime"
+			"Type": "Runtime",
+			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
 		},
 		{
 			"Name": "MassAITestSuite",
