@@ -879,31 +879,49 @@ namespace DistanceFieldMipPackCodec
 				uint32_t BX, BY, BZ;
 				uint64_t FaceOffset;
 			};
-			FBrickInfo* Info = new FBrickInfo[NumBricks];
+			// Level is UnseenLevel until a cell names the brick: every brick must be named by exactly one cell
+			constexpr uint32_t UnseenLevel = ~0u;
+			FBrickInfo* Info = new FBrickInfo[NumBricks]();
+			for (uint32_t Index = 0; Index < NumBricks; ++Index)
+			{
+				Info[Index].Level = UnseenLevel;
+			}
 			uint32_t* Order = new uint32_t[NumBricks];
 			const uint32_t NumLevels = Shape.SizeX + Shape.SizeY + Shape.SizeZ - 2;
 			uint32_t* LevelStart = new uint32_t[NumLevels + 1];
 			memset(LevelStart, 0, sizeof(uint32_t) * (NumLevels + 1));
 			uint64_t FaceOffset = 0;
+			uint32_t NumSeen = 0;
+			bool bOk = true;
 			{
 				const uint32_t SX = Shape.SizeX, SY = Shape.SizeY;
 				const uint64_t SliceCells = uint64_t(SX) * SY;
 				uint64_t Cell = 0;
-				for (uint32_t BZ = 0; BZ < Shape.SizeZ; ++BZ)
+				for (uint32_t BZ = 0; BZ < Shape.SizeZ && bOk; ++BZ)
 				{
-					for (uint32_t BY = 0; BY < SY; ++BY)
+					for (uint32_t BY = 0; BY < SY && bOk; ++BY)
 					{
-						for (uint32_t BX = 0; BX < SX; ++BX, ++Cell)
+						for (uint32_t BX = 0; BX < SX && bOk; ++BX, ++Cell)
 						{
 							const uint32_t Index = ReadU32(Out + Cell * 4);
 							if (Index == InvalidBrick)
 							{
 								continue;
 							}
+							if (Index >= NumBricks || Info[Index].Level != UnseenLevel)
+							{
+								bOk = false;
+								break;
+							}
 							FBrickInfo& B = Info[Index];
 							B.Neighbour[0] = BX > 0 ? ReadU32(Out + (Cell - 1) * 4) : InvalidBrick;
 							B.Neighbour[1] = BY > 0 ? ReadU32(Out + (Cell - SX) * 4) : InvalidBrick;
 							B.Neighbour[2] = BZ > 0 ? ReadU32(Out + (Cell - SliceCells) * 4) : InvalidBrick;
+							for (const uint32_t Neighbour : B.Neighbour)
+							{
+								bOk &= Neighbour == InvalidBrick || Neighbour < NumBricks;
+							}
+							++NumSeen;
 							B.Level = BX + BY + BZ;
 							B.BX = BX; B.BY = BY; B.BZ = BZ;
 							B.FaceOffset = FaceOffset;
@@ -915,7 +933,7 @@ namespace DistanceFieldMipPackCodec
 					}
 				}
 			}
-			bool bOk = FaceOffset == uint64_t(Ctx.FaceEnd - Ctx.Face);
+			bOk = bOk && NumSeen == NumBricks && FaceOffset == uint64_t(Ctx.FaceEnd - Ctx.Face);
 			if (bOk)
 			{
 				for (uint32_t L = 0; L < NumLevels; ++L)
