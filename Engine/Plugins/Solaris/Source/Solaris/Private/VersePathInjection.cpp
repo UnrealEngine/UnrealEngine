@@ -16,6 +16,8 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "ULangUEUtils.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogVersePathInjection, Log, All);
+
 static bool GEnableVersePathRegistryPopulation = true;
 static FAutoConsoleVariableRef CVarEnableVersePathRegistryPopulation(
 	TEXT("Verse.EnableVersePathRegistryPopulation"),
@@ -280,8 +282,8 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessModule(const uLang::CModule
 	CScope* EnclosingScope = &Module->_EnclosingScope;
 	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingScopePath(EnclosingScope));
 
-	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
-	check(bResult);
+	const bool bResult = RegistryBuilder.RegisterPath(PathDesc);
+	UE_CLOGF(!bResult, LogVersePathInjection, Warning, "Failed to register verse definition '%s'. This definition will not appear in the registry.", (UTF8CHAR*) Module->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsUTF8());
 
 	return PathDesc.Path;
 }
@@ -311,7 +313,7 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 		// Since verse lets users define types in any order, 
 		// we can't be certain if we have seen the type yet
 		UE::Core::FStrongVersePath SuperInterfacePath = ProcessClass(SuperInterface);
-		check(SuperInterfacePath.IsValidHandle());
+		UE_CLOGF(!SuperInterfacePath.IsValidHandle(), LogVersePathInjection, Warning, "Class '%s' has invalid interface class path and the interface class will not be registered.", (UTF8CHAR*) ClassDefinition->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsUTF8());
 		SuperInterfacePaths.Emplace(MoveTemp(SuperInterfacePath));
 	}
 
@@ -321,7 +323,7 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 		// Since verse lets users define types in any order, 
 		// we can't be certain if we have seen the type yet
 		SuperPath = ProcessClass(Class->_Superclass);
-		check(SuperPath.IsValidHandle());
+		UE_CLOGF(!SuperPath.IsValidHandle(), LogVersePathInjection, Warning, "Class '%s' has invalid super class path and the super class will not be registered.", (UTF8CHAR*) ClassDefinition->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsUTF8());
 	}
 
 	FRegistryBuilder::FPathDesc PathDesc;
@@ -353,8 +355,8 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(ClassDefinition));
 	check(PathDesc.Parent.IsValidHandle());
 
-	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
-	check(bResult);
+	const bool bResult = RegistryBuilder.RegisterPath(PathDesc);
+	UE_CLOGF(!bResult, LogVersePathInjection, Warning, "Failed to register verse definition '%s'. This definition will not appear in the registry.", (UTF8CHAR*) ClassDefinition->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsUTF8());
 
 	// If this class has an import_as attribute enqueue a scan of that import as we likely need to generate verse paths for it
 	if (!bIsInterface)
@@ -415,8 +417,9 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessFunction(const uLang::CFunc
 	PathDesc.Parent = MoveTemp(FunctionParent);
 	check(PathDesc.Parent.IsValidHandle());
 
-	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
-	check(bResult);
+	const bool bResult = RegistryBuilder.RegisterPath(PathDesc);
+	UE_CLOGF(!bResult, LogVersePathInjection, Warning, "Failed to register verse definition '%s'. This definition will not appear in the registry.", (UTF8CHAR*) Function->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsUTF8());
+
 	return PathDesc.Path;
 }
 
@@ -456,8 +459,8 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefi
 	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(DataDefinition));
 	check(PathDesc.Parent.IsValidHandle());
 	
-	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
-	check(bResult);
+	const bool bResult = RegistryBuilder.RegisterPath(PathDesc);
+	UE_CLOGF(!bResult, LogVersePathInjection, Warning, "Failed to register verse definition '%s'. This definition will not appear in the registry.", (UTF8CHAR*) DataDefinition->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsUTF8());
 
 	return PathDesc.Path;
 }
@@ -485,7 +488,7 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTyp
 
 	const uLang::CClass* TargetClass = static_cast<const uLang::CClass*>(&ConcreteType);
 	UE::Core::FStrongVersePath TargetPath = ProcessClass(TargetClass);
-	check(TargetPath.IsValidHandle());
+	UE_CLOGF(!TargetPath.IsValidHandle(), LogVersePathInjection, Warning, "TypeAlias '%s' has invalid class path and the class will not be registered.", (UTF8CHAR*) TypeDefinition.GetPath('/', CScope::EPathMode::PrefixSeparator).AsUTF8());
 
 	FRegistryBuilder::FPathDesc PathDesc;
 	SetAccessLevel(TypeDefinition.DerivedAccessLevel(), PathDesc.ReadAccess, PathDesc.ReadScopeAccessPaths);
@@ -496,8 +499,8 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTyp
 	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(TypeAlias));
 	check(PathDesc.Parent.IsValidHandle());
 	
-	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
-	check(bResult);
+	const bool bResult = RegistryBuilder.RegisterPath(PathDesc);
+	UE_CLOGF(!bResult, LogVersePathInjection, Warning, "Failed to register verse definition '%s'. This definition will not appear in the registry.", (UTF8CHAR*) TypeDefinition.GetPath('/', CScope::EPathMode::PrefixSeparator).AsUTF8());
 
 	return PathDesc.Path;
 }
@@ -661,7 +664,7 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 		UStruct* Struct = FindObject<UStruct>(nullptr, ImportedClassPath);
 		if (!Struct)
 		{
-			UE_LOGF(LogTemp, Warning, "Expected imported class '%ls' to be loaded during VPR population, but FindObject returned null. Skipping.", *ImportedClassPath);
+			UE_LOGF(LogVersePathInjection, Warning, "Expected imported class '%ls' to be loaded during VPR population, but FindObject returned null. Skipping.", *ImportedClassPath);
 			continue;
 		}
 
@@ -672,7 +675,7 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 		}
 		if (ClassScopePath != AsClass->GetVersePath().ToString())
 		{
-			UE_LOGF(LogTemp, Warning, "VersePath mismatch for '%ls': expected '%ls', got '%ls'. Skipping.", *ImportedClassPath, *ClassScopePath, *AsClass->GetVersePath().ToString());
+			UE_LOGF(LogVersePathInjection, Warning, "VersePath mismatch for '%ls': expected '%ls', got '%ls'. Skipping.", *ImportedClassPath, *ClassScopePath, *AsClass->GetVersePath().ToString());
 			continue;
 		}
 
