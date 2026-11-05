@@ -7,6 +7,7 @@
 #include "Containers/Ticker.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "LevelEditorViewport.h"
@@ -17,10 +18,12 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "ImageCore.h"
+#include "ImageUtils.h"
 #include "Math/Color.h"
 #include "MediaToolsetVideo/VideoFrameReader.h"
 #include "MediaToolsetVideo/VideoRecording.h"
 #include "Misc/App.h"
+#include "Misc/Base64.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "PlayInEditorDataTypes.h"
@@ -38,6 +41,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SNullWidget.h"
@@ -669,6 +673,69 @@ void FSceneCaptureRecordingLiveSpec::Define()
 		{
 			Cleanup();
 		}
+	});
+
+	LatentIt(TEXT("CaptureGameViewportIncludesTheUIOverTheViewport"), FTimespan::FromSeconds(300.0), [this](const FDoneDelegate& Done)
+	{
+		if (!bLive)
+		{
+			Done.Execute();
+			return;
+		}
+		StartPIE([this, Done]()
+		{
+			// A red block over the whole viewport, added the way UMG adds a widget to the viewport
+			const TSharedRef<SWidget> RedBlock = SNew(SColorBlock).Color(FLinearColor::Red);
+			GEditor->PlayWorld->GetGameViewport()->AddViewportWidgetContent(RedBlock, 10000);
+			// Ending PIE right after it starts cancels the network service registration, which logs an error
+			WaitSeconds(2.0, [this, Done, RedBlock]()
+			{
+				const FSceneCaptureResult Capture = USceneCaptureToolset::CaptureGameViewport(GEditor->PlayWorld);
+				GEditor->PlayWorld->GetGameViewport()->RemoveViewportWidgetContent(RedBlock);
+
+				TArray<uint8> Png;
+				FImage Image;
+				if (TestTrue(TEXT("Capture decodes"),
+					FBase64::Decode(Capture.Image.Data, Png) && FImageUtils::DecompressImage(Png.GetData(), Png.Num(), Image)))
+				{
+					const FColor Center = Image.AsBGRA8()[Image.SizeY / 2 * Image.SizeX + Image.SizeX / 2];
+					TestTrue(FString::Printf(TEXT("Center pixel %s is the red block"), *Center.ToString()),
+						Center.R > 200 && Center.G < 50 && Center.B < 50);
+				}
+				Done.Execute();
+			}, Done);
+		}, Done);
+	});
+
+	LatentIt(TEXT("CaptureGameViewportWithoutAVisibleWidgetPathCapturesTheScene"), FTimespan::FromSeconds(300.0), [this](const FDoneDelegate& Done)
+	{
+		if (!bLive)
+		{
+			Done.Execute();
+			return;
+		}
+		StartPIE([this, Done]()
+		{
+			WaitSeconds(2.0, [this, Done]()
+			{
+				// A collapsed viewport has no visible widget path, like one in a background tab
+				const TSharedPtr<SViewport> ViewportWidget = GEditor->PlayWorld->GetGameViewport()->GetGameViewportWidget();
+				if (!TestNotNull(TEXT("PIE viewport widget"), ViewportWidget.Get()))
+				{
+					Done.Execute();
+					return;
+				}
+				const EVisibility Visibility = ViewportWidget->GetVisibility();
+				ViewportWidget->SetVisibility(EVisibility::Collapsed);
+				const FSceneCaptureResult Capture = USceneCaptureToolset::CaptureGameViewport(GEditor->PlayWorld);
+				ViewportWidget->SetVisibility(Visibility);
+
+				TestFalse(TEXT("Capture has an image"), Capture.Image.Data.IsEmpty());
+				TestTrue(TEXT("Capture warns that the UI is left out"), Capture.Warnings.ContainsByPredicate(
+					[](const FString& Warning) { return Warning.Contains(TEXT("could not be captured")); }));
+				Done.Execute();
+			}, Done);
+		}, Done);
 	});
 
 	LatentIt(TEXT("RecordsPIEViewport"), FTimespan::FromSeconds(300.0), [this](const FDoneDelegate& Done)
