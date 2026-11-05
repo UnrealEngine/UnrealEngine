@@ -91,7 +91,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	FRISContext VolSample = InitRISContext(RISRandSample.y);
 
 	float3 PayloadThroughput = 0;
-	FPackedPathTracingPayload Payload = (FPackedPathTracingPayload)0;
+	FPackedPathTracingPayload Payload;
 	Payload.SetMiss();
 	if (bLastBounce && !PathState.ShouldAccumulateEmissive())
 	{
