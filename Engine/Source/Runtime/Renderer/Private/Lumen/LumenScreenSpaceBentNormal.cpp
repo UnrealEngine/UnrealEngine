@@ -9,6 +9,7 @@
 #include "ShaderPrint.h"
 #include "HairStrands/HairStrandsData.h"
 #include "SceneRendering.h"
+#include "RenderUtils.h"
 
 static TAutoConsoleVariable<int32> CVarLumenShortRangeAODownsampleFactor(
 	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),
@@ -203,6 +204,11 @@ namespace LumenShortRangeAO
 
 	uint32 GetRequestedDownsampleFactor()
 	{
+		// Full resolution in the reduced web shader set (FScreenSpaceShortRangeAOCS::ShouldCompilePermutation)
+		if (IsWebReducedGlobalShaderPlatform(GMaxRHIShaderPlatform))
+		{
+			return 1;
+		}
 		return FMath::Clamp(CVarLumenShortRangeAODownsampleFactor.GetValueOnAnyThread(), 1, 2);
 	}
 
@@ -326,6 +332,12 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (RemapPermutation(PermutationVector, Parameters.Platform) != PermutationVector)
+		{
+			return false;
+		}
+
+		// The reduced web shader set runs short-range AO at full resolution (LumenShortRangeAO::GetRequestedDownsampleFactor)
+		if (PermutationVector.Get<FDownsampleFactor>() != 1 && IsWebReducedGlobalShaderPlatform(Parameters.Platform))
 		{
 			return false;
 		}

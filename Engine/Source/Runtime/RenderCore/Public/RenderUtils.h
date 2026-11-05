@@ -298,6 +298,16 @@ RENDERCORE_API bool AllowPerPixelShadingModels(const FStaticShaderPlatform Platf
 
 RENDERCORE_API uint32 GetPlatformShadingModelsMask(const FStaticShaderPlatform Platform);
 
+/**
+ * Whether Platform is a web shader platform (IsWebGPUShaderPlatform) cooked with r.Shaders.WebReducedGlobalShaders 1: its
+ * global shaders leave out the permutations and passes that option lists, and the renderer never selects them there.
+ * Always false on every other shader platform, whatever the option says.
+ */
+RENDERCORE_API bool IsWebReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform);
+
+/** IsWebReducedGlobalShaderPlatform on the web mobile (ES3.1) shader platform only. */
+RENDERCORE_API bool IsWebMobileReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform);
+
 /** Returns whether AO is enabled. Only valid for a mobile forward shading. */
 RENDERCORE_API bool IsMobileAmbientOcclusionEnabled(const FStaticShaderPlatform Platform);
 

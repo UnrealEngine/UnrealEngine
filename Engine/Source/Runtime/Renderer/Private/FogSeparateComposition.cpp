@@ -9,6 +9,7 @@
 #include "PixelShaderUtils.h"
 #include "ScenePrivate.h"
 #include "SceneCore.h"
+#include "RenderUtils.h"
 
 
 static TAutoConsoleVariable<int32> CVarFogSeparateComposition(
@@ -68,6 +69,11 @@ bool SceneRequestsFSSS(const FScene* Scene)
 
 bool ShouldRenderFogUsingSeparateComposition(const FScene* Scene)
 {
+	// The reduced web shader set has no fog separate composition (r.Shaders.WebReducedGlobalShaders)
+	if (Scene && IsWebReducedGlobalShaderPlatform(Scene->GetShaderPlatform()))
+	{
+		return false;
+	}
 	const bool SceneRequestFSSS = SceneRequestsFSSS(Scene);
 
 	const int32 CVarValue = CVarFogSeparateComposition.GetValueOnAnyThread();

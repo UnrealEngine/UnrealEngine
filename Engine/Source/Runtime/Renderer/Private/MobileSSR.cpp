@@ -8,6 +8,7 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "SystemTextures.h"
 #include "SceneViewState.h"
+#include "RenderUtils.h"
 
 int32 GMobileScreenSpaceReflectionsSupported = 0;
 static FAutoConsoleVariableRef CVarMobileScreenSpaceReflections(
@@ -28,6 +29,10 @@ static FAutoConsoleVariableRef CVarMobileMobileSSRIntensity(
 bool IsMobileSSREnabled(const FViewInfo& View)
 {
 	const EShaderPlatform Platform = View.GetShaderPlatform();
+	if (IsWebMobileReducedGlobalShaderPlatform(Platform))
+	{
+		return false; // The reduced web shader set builds no HZB (r.Shaders.WebReducedGlobalShaders)
+	}
 	
 	bool bDeferredWithFullDepth = false;
 	if (IsMobileDeferredShadingEnabled(Platform))

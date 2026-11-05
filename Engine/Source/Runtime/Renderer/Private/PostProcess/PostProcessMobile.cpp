@@ -18,6 +18,7 @@
 #include "ClearQuad.h"
 #include "PostProcess/PostProcessing.h"
 #include "TextureResource.h"
+#include "RenderUtils.h"
 
 static TAutoConsoleVariable<int32> CVarMobileSupportBloomSetupRareCases(
 	TEXT("r.Mobile.MobileSupportBloomSetupRareCases"),
@@ -242,6 +243,12 @@ public:
 		auto bUseMetalMSAAHDRDecodeDim = PermutationVector.Get<FUseMetalMSAAHDRDecodeDim>();
 
 		bool bValidVariation = IsValidBloomSetupVariation(bUseBloomDim, bUseSunDim, bUseDofDim, bUseEyeAdaptationDim);
+
+		// The reduced web shader set has no light shafts or depth of field (AddMobilePostProcessingPasses)
+		if ((bUseSunDim || bUseDofDim) && IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
 
 		return IsMobilePlatform(Parameters.Platform) && 
 			// Exclude rare cases if CVarMobileSupportBloomSetupRareCases is 0
@@ -1147,6 +1154,11 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// The reduced web shader set has no light shafts (AddMobilePostProcessingPasses)
+		if (FPermutationDomain(Parameters.PermutationId).Get<FUseSunDim>() && IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
 		return IsMobilePlatform(Parameters.Platform);
 	}
 
