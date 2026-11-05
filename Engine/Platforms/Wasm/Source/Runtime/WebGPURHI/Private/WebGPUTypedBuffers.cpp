@@ -784,7 +784,7 @@ namespace
 	 *  is element first + i of the twin, the components the format lacks 0 and alpha one (1.0, or 1 for integer formats), and an
 	 *  alpha-only format's value in alpha, as typed loads give them on other platforms */
 	const char* RestrideWGSL = R"WGSL(
-struct Params { count: u32, srcComps: u32, dstWords: u32, srcFirst: u32, one: u32, rowElems: u32, alphaOnly: u32, pad0: u32 }
+struct Params { count: u32, srcComps: u32, dstWords: u32, srcFirst: u32, one: u32, rowElems: u32, alphaOnly: u32, channels: u32 }
 @group(0) @binding(0) var<storage, read> src: array<u32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<u32>;
 @group(0) @binding(2) var<uniform> p: Params;
@@ -798,7 +798,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 		var v = 0u;
 		if (p.alphaOnly != 0u) {
 			if (c == 3u) { v = src[s]; }
-		} else if (c < p.srcComps) {
+		} else if (c < p.channels) {
 			v = src[s + c];
 		} else if (c == 3u) {
 			v = p.one;
@@ -824,6 +824,22 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 		return R;
 	}
 
+	/** The channels a narrow format really has (the pixel format table counts 4 for R16G16_UINT and R16G16_SINT, whose twins
+	 *  therefore hold 4 words per element: twin stride and channel count differ there) */
+	uint32 KindChannels(EPacked Kind)
+	{
+		switch (Kind)
+		{
+		case EPacked::R8Unorm: case EPacked::R8Uint: case EPacked::R16Float: case EPacked::R16Uint: case EPacked::R16Sint:
+		case EPacked::R16Unorm:
+			return 1;
+		case EPacked::RG8Unorm: case EPacked::RG16Float: case EPacked::RG16Uint: case EPacked::RG16Sint: case EPacked::RG16Unorm:
+			return 2;
+		default:
+			return 4;   // RGBA8 unorm/snorm/uint, BGRA8, RGBA16 float/uint/sint/snorm/unorm
+		}
+	}
+
 	/** The words per element of a shader element of Components (a vec3 array has a 16-byte stride) */
 	uint32 ShaderWords(uint32 Components)
 	{
@@ -835,11 +851,14 @@ bool WebGPUComputeTypedWindow(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64
 	uint32 ShaderComponents, FWebGPUTypedWindow& OutWindow, WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize)
 {
 	const EPacked Kind = PackedKind(Format);
-	const uint32 FormatComps = GPixelFormats[Format].NumComponents;
+	const uint32 FormatComps = GPixelFormats[Format].NumComponents;   // the twin's words per element
 	const uint32 Words = ShaderWords(ShaderComponents);
-	if (Kind == EPacked::None || !Buffer || !Buffer->Buffer || ShaderComponents == 0 || ShaderComponents > 4 || Words == FormatComps)
+	// the twin path as before when the shader's width is the twin's stride or the format's real channel count (a Buffer<uint2>
+	// of an R16G16_UINT view, whose twin the shaders that write it also use at their own width), or the element is unknown
+	if (Kind == EPacked::None || !Buffer || !Buffer->Buffer || ShaderComponents == 0 || ShaderComponents > 4 || Words == FormatComps
+		|| Words == KindChannels(Kind))
 	{
-		return false;   // the twin's stride is the shader's, or the element type is unknown: the twin path, as before
+		return false;
 	}
 	const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
 	const uint64 Elems = uint64(Buffer->GetSize()) / BlockBytes;
@@ -926,7 +945,8 @@ void WebGPUFillTypedWindow(const FWebGPUTypedWindow& Window, WGPUCommandEncoder 
 	const EType Type = ComponentType(PackedKind(Window.Format), Bits);
 	const uint32 RowElems = 64 * 65535;
 	const uint32 Params[8] = { Window.NumElems, GPixelFormats[Window.Format].NumComponents, Window.Words, Window.FirstElem,
-		(Type == EType::Uint || Type == EType::Sint) ? 1u : 0x3f800000u, RowElems, Window.Format == PF_A8 ? 1u : 0u, 0 };
+		(Type == EType::Uint || Type == EType::Sint) ? 1u : 0x3f800000u, RowElems, Window.Format == PF_A8 ? 1u : 0u,
+		KindChannels(PackedKind(Window.Format)) };
 	WGPUBufferDescriptor ParamsDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
 	ParamsDesc.size = sizeof(Params);
 	ParamsDesc.usage = WGPUBufferUsage_Uniform;
