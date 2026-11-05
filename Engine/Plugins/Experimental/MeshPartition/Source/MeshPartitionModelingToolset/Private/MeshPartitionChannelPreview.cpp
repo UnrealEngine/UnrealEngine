@@ -88,6 +88,7 @@ void FMeshPartitionChannelPreview::UpdateRenderTexture(const FDynamicMesh3& 			I
 		bDownloadToAsset,
 		ChannelMap,
 		ChannelTextureGroup,
+		Definition->GetChannelMaxSupersampleResolution(),
 		PreviousChannelTexture);
 
 	{

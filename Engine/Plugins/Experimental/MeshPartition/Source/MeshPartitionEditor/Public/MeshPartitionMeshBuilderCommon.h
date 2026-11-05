@@ -100,6 +100,7 @@ struct FBuilderSettings
 				.ChannelMap = InDefinition.GetChannelMap(),
 				.TexelSize = InDefinition.GetChannelTexelSize(),
 				.ChannelTextureGroup = InDefinition.GetChannelTextureGroup(),
+				.MaxSupersampleResolution = InDefinition.GetChannelMaxSupersampleResolution(),
 				.bDownloadToAsset = bInDownloadToAsset,
 			};
 		}
@@ -108,6 +109,9 @@ struct FBuilderSettings
 		float TexelSize;
 
 		TextureGroup ChannelTextureGroup = TEXTUREGROUP_Terrain_Weightmap;
+
+		// Largest resolution of supersampled channel texture bakes. 0 disables supersampling.
+		int32 MaxSupersampleResolution = 0;
 
 		// If true, read the rendered channel texels back into the texture's serializable Source data.
 		// Required when rendered data needs to be persisted to disk.

@@ -218,6 +218,8 @@ public:
 
 	float GetChannelTexelSize() const { return ChannelTexelSize; }
 	TextureGroup GetChannelTextureGroup() const { return ChannelTextureGroup; }
+	/** @return Largest resolution of supersampled channel texture bakes, or 0 if supersampling is off */
+	int32 GetChannelMaxSupersampleResolution() const { return bChannelSupersampling ? ChannelMaxSupersampleResolution : 0; }
 	float GetMaterialCacheTexelSize() const { return MaterialCacheTexelSize; }
 	EChannelCollectionUVLayoutMethod GetChannelUVLayoutMethod() const { return ChannelUVLayoutMethod; }
 	void SetChannelUVLayoutMethod(EChannelCollectionUVLayoutMethod InChannelUVLayoutMethod) { ChannelUVLayoutMethod = InChannelUVLayoutMethod; }
@@ -327,6 +329,14 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(DisplayName="Channel Texture Group"))
 	TEnumAsByte<TextureGroup> ChannelTextureGroup = TEXTUREGROUP_Terrain_Weightmap;
 	
+	// Bake low-resolution channel textures at up to 4x resolution, then average down to the final resolution.
+	UPROPERTY(EditAnywhere, Category = "Material")
+	bool bChannelSupersampling = true;
+
+	// Largest resolution of supersampled channel texture bakes. Textures larger than half of this value aren't supersampled.
+	UPROPERTY(EditAnywhere, Category = "Material", meta=(EditCondition="bChannelSupersampling", ClampMin="1", ClampMax="8192"))
+	int32 ChannelMaxSupersampleResolution = 2048;
+
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(ClampMin="0.05"))
 	float MaterialCacheTexelSize = 0.25f;
 

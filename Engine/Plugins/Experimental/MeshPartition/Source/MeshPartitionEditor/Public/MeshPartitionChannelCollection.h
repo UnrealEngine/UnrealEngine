@@ -146,11 +146,13 @@ public:
 	* @param InChannels Channel to attribute id mapping.
 	* @param InTexelSize worldspace size of a texel in the output channel textures.
 	* @param InTextureGroup Texture group assigned to the output channel textures.
+	* @param InMaxSupersampleResolution Largest resolution of the supersampled bake. Textures larger than half of this value aren't supersampled.
 	*/
-	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bInDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup);
+	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bInDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup, int32 InMaxSupersampleResolution);
 
 	/**
 	* Builds the channel texture for a mesh whose UV topology was cached with GenerateUVMeshTopology.
+	* @param InMaxSupersampleResolution Largest resolution of the supersampled bake. Textures larger than half of this value aren't supersampled.
 	* @param InReuseTexture Optional texture from a previous build of the same target. When possible it is rendered in-place, instead of
 	*  allocating a new texture (same size/format/texture group/etc).
 	* @param InTextureGroup Texture group assigned to the output channel texture.
@@ -162,6 +164,7 @@ public:
 		bool bInDownloadToAsset,
 		const MeshPartition::FChannelMap& InChannels,
 		TextureGroup InTextureGroup,
+		int32 InMaxSupersampleResolution,
 		UTexture* InReuseTexture = nullptr);
 
 	static UE_API FChannelRenderUVMeshTopology GenerateUVMeshTopology(const Geometry::FDynamicMesh3& InSectionMesh, FVector InScale, float InTexelResolution); 
@@ -208,6 +211,7 @@ public:
 		TArray<uint8>			ChannelOffsetTable;
 
 		FUint32Vector2			RasterResolution;
+		int32					MaxSupersampleResolution = 0;
 		FVector2f				TexcoordMetrics;
 		FVector2f				TexcoordROIMax = FVector2f::One();
 

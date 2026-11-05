@@ -44,6 +44,9 @@ private:
 	/** Texture group assigned to the rendered channel textures */
 	TextureGroup ChannelTextureGroup = TEXTUREGROUP_Terrain_Weightmap;
 
+	/** Largest resolution of supersampled channel texture bakes. 0 disables supersampling. */
+	int32 ChannelMaxSupersampleResolution = 0;
+
 	/** Material cache texel size in world units */
 	float MaterialCacheTexelSize = 0.0f;
 

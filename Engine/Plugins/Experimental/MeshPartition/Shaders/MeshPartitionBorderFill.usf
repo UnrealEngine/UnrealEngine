@@ -127,3 +127,35 @@ void PushCS(uint2 DTid : SV_DispatchThreadID)
 	SectionMipOut[DTid] = Source;
 }
 
+uint SupersampleFactor;
+uint2 ResolveResolution;
+Texture2D<float4> SupersampledSection;
+Texture2D<float> SupersampledMask;
+RWTexture2D<float4> RWResolvedSection;
+RWTexture2D<float> RWResolvedMask;
+
+[numthreads(8, 8, 1)]
+void SupersampleResolveCS(uint2 DTid : SV_DispatchThreadID)
+{
+	if (any(DTid >= ResolveResolution))
+	{
+		return;
+	}
+
+	// Skip uncovered samples so island edges don't blend with the empty background
+	float4 Sum = 0;
+	float Coverage = 0;
+	for (uint SampleY = 0; SampleY < SupersampleFactor; ++SampleY)
+	{
+		for (uint SampleX = 0; SampleX < SupersampleFactor; ++SampleX)
+		{
+			const int3 SampleCoord = int3(DTid * SupersampleFactor + uint2(SampleX, SampleY), 0);
+			const float SampleMask = SupersampledMask.Load(SampleCoord);
+			Sum += SampleMask * SupersampledSection.Load(SampleCoord);
+			Coverage += SampleMask;
+		}
+	}
+
+	RWResolvedSection[DTid] = Coverage > 0 ? Sum / Coverage : 0;
+	RWResolvedMask[DTid] = Coverage > 0 ? 1 : 0;
+}

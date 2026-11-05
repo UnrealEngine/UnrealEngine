@@ -84,6 +84,28 @@ public:
 	}
 };
 
+/** Downsamples a supersampled channel bake, averaging only the covered samples of each texel */
+class FMeshPartition_SupersampleResolveCS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FMeshPartition_SupersampleResolveCS, UE_API);
+	SHADER_USE_PARAMETER_STRUCT(FMeshPartition_SupersampleResolveCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, SupersampleFactor)
+		SHADER_PARAMETER(FUintVector2, ResolveResolution)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, SupersampledSection)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, SupersampledMask)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWResolvedSection)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWResolvedMask)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+	}
+};
+
 class FMeshPartition_FillPushCS : public FGlobalShader
 {
 public:

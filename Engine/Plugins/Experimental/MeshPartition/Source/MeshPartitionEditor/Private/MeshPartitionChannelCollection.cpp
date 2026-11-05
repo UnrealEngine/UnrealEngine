@@ -423,14 +423,15 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::LaunchRen
 	);
 }
 
-Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup)
+Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup, int32 InMaxSupersampleResolution)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::BuildTextureForSection);
 
 	Tasks::TTask<FSection> BuildSection = Tasks::Launch(TEXT("Generate UV Mesh"),
-		[&SectionMesh = InSectionMesh, ChannelMap = InChannels, InTexelResolution]()
+		[&SectionMesh = InSectionMesh, ChannelMap = InChannels, InTexelResolution, InMaxSupersampleResolution]()
 		{
 			FSection Section;
+			Section.MaxSupersampleResolution = InMaxSupersampleResolution;
 
 			// Generate the UV domain for the section that unifies the bases in the section
 			// This populates the UVMesh in the Section struct, ready to be uploaded to gpu and rendered 
@@ -455,6 +456,7 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 	bool bDownloadToAsset,
 	const MeshPartition::FChannelMap& InChannels,
 	TextureGroup InTextureGroup,
+	int32 InMaxSupersampleResolution,
 	UTexture* InReuseTexture
 )
 {
@@ -472,10 +474,11 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 	}
 
 	Tasks::TTask<FSection> BuildSection = Tasks::Launch(TEXT("BuildSectionFromCache"),
-		[&SectionMesh = InSectionMesh, &CachedTopology = InCachedTopology, ChannelMap = InChannels]() mutable
+		[&SectionMesh = InSectionMesh, &CachedTopology = InCachedTopology, ChannelMap = InChannels, InMaxSupersampleResolution]() mutable
 		{
 			// Apply cached topology
 			FSection Section = BuildSectionFromCachedTopology(CachedTopology);
+			Section.MaxSupersampleResolution = InMaxSupersampleResolution;
 
 			// Generate just the channels data from current mesh data
 			GenerateSectionMeshChannels(SectionMesh, Section, ChannelMap);
@@ -763,7 +766,16 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 		return;
 	}
 
-	ENQUEUE_RENDER_COMMAND(MegaMeshRenderRenderProceduralPainting)([DestSectionTexture = InOutSectionTexture, Section = MoveTemp(InSection)](FRHICommandListImmediate& RHICmdList)
+	// Largest power-of-two factor that keeps bake resolution below max supersample resolution
+	constexpr int32 MaxSupersampleFactor = 4;
+	const int32 TextureSize = (int32)FMath::Max(InSection.RasterResolution.X, InSection.RasterResolution.Y);
+	int32 SupersampleFactor = 1;
+	while (SupersampleFactor < MaxSupersampleFactor && TextureSize * SupersampleFactor * 2 <= InSection.MaxSupersampleResolution)
+	{
+		SupersampleFactor *= 2;
+	}
+
+	ENQUEUE_RENDER_COMMAND(MegaMeshRenderRenderProceduralPainting)([DestSectionTexture = InOutSectionTexture, Section = MoveTemp(InSection), SupersampleFactor](FRHICommandListImmediate& RHICmdList)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::Render_Command_MegaMeshRenderRenderProceduralPainting);
 			
@@ -882,6 +894,26 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 				DestTexture->GetDesc().NumMips
 			), TEXT("MeshPartition_SectionMask_PassRenderTarget"));
 
+			// Supersampled bake targets, resolved into mip 0 of the render target and mask
+			FRDGTextureRef RDGSupersampledTarget = RDGRenderTarget;
+			FRDGTextureRef RDGSupersampledMask = RDGMaskTexture;
+			if (SupersampleFactor > 1)
+			{
+				const FIntPoint SupersampledExtent = DestTexture->GetDesc().Extent * SupersampleFactor;
+				RDGSupersampledTarget = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(
+					SupersampledExtent,
+					DestTexture->GetDesc().Format,
+					FClearValueBinding::Black,
+					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable
+				), TEXT("MeshPartition_SectionTexture_SupersampledRenderTarget"));
+				RDGSupersampledMask = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(
+					SupersampledExtent,
+					PF_R8,
+					FClearValueBinding::Black,
+					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable
+				), TEXT("MeshPartition_SectionMask_SupersampledRenderTarget"));
+			}
+
 			for (int32 Page = 0; Page < Section.NumActivePages(); ++Page)
 			{
 				// Get definition channel index for this Page
@@ -899,21 +931,21 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 				ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
 				ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
 
-				PassParameters->PS.RenderTargets[0] = FRenderTargetBinding(RDGRenderTarget, ERenderTargetLoadAction::EClear);
-				PassParameters->PS.RenderTargets[1] = FRenderTargetBinding(RDGMaskTexture, ERenderTargetLoadAction::EClear);
+				PassParameters->PS.RenderTargets[0] = FRenderTargetBinding(RDGSupersampledTarget, ERenderTargetLoadAction::EClear);
+				PassParameters->PS.RenderTargets[1] = FRenderTargetBinding(RDGSupersampledMask, ERenderTargetLoadAction::EClear);
 
 				// Cue Pass
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("MeshPartition_MakeSectionChannels"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[PassParameters, Page, &Section, ShaderMap, VertexShader, PixelShader, bShouldRenderOutlines](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[PassParameters, Page, &Section, ShaderMap, VertexShader, PixelShader, bShouldRenderOutlines, SupersampleFactor](FRDGAsyncTask, FRHICommandList& RHICmdList)
 					{
 						// Pass PSO
 						FGraphicsPipelineStateInitializer GraphicsPSOInit;
 						RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
-						FIntPoint ViewportSize(Section.RasterResolution.X, Section.RasterResolution.Y);
+						FIntPoint ViewportSize(Section.RasterResolution.X * SupersampleFactor, Section.RasterResolution.Y * SupersampleFactor);
 						RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)ViewportSize.X, (float)ViewportSize.Y, 1.0f);
 
 						GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
@@ -961,6 +993,26 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 							RHICmdList.DrawPrimitive(0, NumPrimitives, 1);
 						}
 					});
+
+				if (SupersampleFactor > 1)
+				{
+					FMeshPartition_SupersampleResolveCS::FParameters* ResolveParams = GraphBuilder.AllocParameters<FMeshPartition_SupersampleResolveCS::FParameters>();
+					ResolveParams->SupersampleFactor = (uint32)SupersampleFactor;
+					ResolveParams->ResolveResolution = FUintVector2(RDGRenderTarget->Desc.Extent.X, RDGRenderTarget->Desc.Extent.Y);
+					ResolveParams->SupersampledSection = GraphBuilder.CreateSRV(RDGSupersampledTarget);
+					ResolveParams->SupersampledMask = GraphBuilder.CreateSRV(RDGSupersampledMask);
+					ResolveParams->RWResolvedSection = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RDGRenderTarget, 0));
+					ResolveParams->RWResolvedMask = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RDGMaskTexture, 0));
+
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("MeshPartition_SupersampleResolve"),
+						ERDGPassFlags::Compute,
+						ShaderMap->GetShader<FMeshPartition_SupersampleResolveCS>(),
+						ResolveParams,
+						FIntVector::DivideAndRoundUp(FIntVector(RDGRenderTarget->Desc.Extent.X, RDGRenderTarget->Desc.Extent.Y, 1), FIntVector(8, 8, 1))
+					);
+				}
 
 				// Border fill
 				if (CVarMeshPartition_BorderFillMethod->GetInt() == 1)
