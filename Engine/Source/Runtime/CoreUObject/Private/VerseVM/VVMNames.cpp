@@ -318,6 +318,12 @@ TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForCont
 template TUtf8StringBuilder<DefaultNameLength> GetVersePackageNameForContent(FUtf8StringView MountPointName);
 template TStringBuilder<DefaultNameLength> GetVersePackageNameForContent(FStringView MountPointName);
 
+FName GetVersePackageNameForContent(FName MountPointName)
+{
+	// Must agree with the string overload above.
+	return MountPointName;
+}
+
 template <typename CharType>
 TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForPublishedContent(TStringView<CharType> MountPointName)
 {

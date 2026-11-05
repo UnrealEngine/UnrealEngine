@@ -95,6 +95,8 @@ template <typename CharType>
 TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForContent(TStringView<CharType> MountPointName);
 extern template COREUOBJECT_API TUtf8StringBuilder<DefaultNameLength> GetVersePackageNameForContent(FUtf8StringView MountPointName);
 extern template COREUOBJECT_API TStringBuilder<DefaultNameLength> GetVersePackageNameForContent(FStringView MountPointName);
+/** For callers that hold and want FNames, without a round trip through a string. */
+COREUOBJECT_API FName GetVersePackageNameForContent(FName MountPointName);
 
 template <typename CharType>
 TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForPublishedContent(TStringView<CharType> MountPointName);

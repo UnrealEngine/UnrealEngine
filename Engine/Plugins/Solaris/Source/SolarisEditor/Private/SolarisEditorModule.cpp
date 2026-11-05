@@ -36,6 +36,7 @@
 
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMInstantiationContext.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -2384,6 +2385,8 @@ TSharedRef<SDockTab> FSolarisEditorModule::OpenVerseExplorerTabCallback(const FS
 
 void FSolarisEditorModule::OnUnloadPackages(const TSet<UPackage*> PackagesToUnload)
 {
+	using namespace ::Verse::Names;
+
 	// TODO: (yiliang.siew)
 	// In the future, we should also respond to FCoreDelegates::CleanupUnloadingObjects as well to patch any references
 	// to those UObjects in existing `UVerseClass`es.  and then release the packages that correspond to those objects.
@@ -2403,7 +2406,7 @@ void FSolarisEditorModule::OnUnloadPackages(const TSet<UPackage*> PackagesToUnlo
 		if (const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(PackageToUnload->GetFName()); VersePackageName != NAME_None)
 		{
 			Runtime->ReleasePackage(VersePackageName);
-			Runtime->ReleasePackage(FName{Verse::FPackageName::GetVersePackageNameForAssets(*PackageToUnload->GetName())});
+			Runtime->ReleasePackage(FName(GetVersePackageNameForAssets(FStringView(PackageToUnload->GetName()))));
 		}
 	}
 }

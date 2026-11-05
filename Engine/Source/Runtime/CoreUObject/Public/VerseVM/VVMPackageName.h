@@ -18,12 +18,17 @@ namespace Verse
 class FPackageName
 {
 public:
-	// The following methods are being deprecated and should use Verse::Names methods found in VVMNames.h
+	UE_DEPRECATED(6.0, "Use Verse::Names::GetVersePackageNameForVni (VerseVM/VVMNames.h) instead.")
 	static UE_API FString GetVersePackageNameForVni(const TCHAR* MountPointName, const TCHAR* CppModuleName);
+	UE_DEPRECATED(6.0, "Use Verse::Names::GetVersePackageNameForContent (VerseVM/VVMNames.h) instead.")
 	static UE_API FString GetVersePackageNameForContent(const TCHAR* MountPointName);
+	UE_DEPRECATED(6.0, "Use Verse::Names::GetVersePackageNameForPublishedContent (VerseVM/VVMNames.h) instead.")
 	static UE_API FString GetVersePackageNameForPublishedContent(const TCHAR* MountPointName);
+	UE_DEPRECATED(6.0, "Use Verse::Names::GetVersePackageNameForAssets (VerseVM/VVMNames.h) instead.")
 	static UE_API FString GetVersePackageNameForAssets(const TCHAR* MountPointName);
+	UE_DEPRECATED(6.0, "Use Verse::Names::GetVersePackageDirForContent (VerseVM/VVMNames.h) instead.")
 	static UE_API FString GetVersePackageDirForContent(const TCHAR* MountPointName);
+	UE_DEPRECATED(6.0, "Use Verse::Names::GetVersePackageDirForAssets (VerseVM/VVMNames.h) instead.")
 	static UE_API FString GetVersePackageDirForAssets(const TCHAR* MountPointName);
 
 	// The following methods don't have a Verse::Names version yet

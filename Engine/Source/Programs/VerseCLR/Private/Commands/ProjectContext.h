@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "VerseVM/VVMPackageName.h"
-
+#include "VerseVM/VVMNames.h"
 #include "AutoRTFM/Defines.h"
 #include "uLang/Common/Text/UTF8String.h"
 
@@ -98,6 +97,8 @@ private:
 
     void InjectVNIPackagesIntoProject(uLang::TSRef<uLang::CSourceProject> Project)
     {
+        using namespace ::Verse::Names;
+
         // Query all VNI packages from VerseNativeModule and insert them into the source project
         IVerseNativeModule& VerseNativeModule = IVerseNativeModule::Get();
         const TArray<const FVniPackageDesc*> AllVNIPackages = VerseNativeModule.GetAllVniPackages();
@@ -105,8 +106,8 @@ private:
         {
             // Convert VNI package descriptor to Verse toolchain package descriptor
             const uLang::SPackageDesc PackageDesc{
-                ._Name = FULangConversionUtils::FStringToULangStr(Verse::FPackageName::GetVersePackageNameForVni(
-                    VNIPackageDesc->Name.MountPointName, VNIPackageDesc->Name.CppModuleName)),
+                ._Name = FULangConversionUtils::TCharToULangStr(*GetVersePackageNameForVni(
+                    FStringView(VNIPackageDesc->Name.MountPointName), FStringView(VNIPackageDesc->Name.CppModuleName))),
                 ._PublicName = "",
                 ._DirPath = FULangConversionUtils::FStringToULangStr(VniVerseDirectory(VNIPackageDesc->VerseDirectoryPath)),
                 ._FilePaths = {},
@@ -133,8 +134,8 @@ private:
                  MakeArrayView(VNIPackageDesc->Dependencies, static_cast<size_t>(VNIPackageDesc->NumDependencies)))
             {
                 Package._Package->AddDependencyPackage(
-                    FULangConversionUtils::FStringToULangStr(Verse::FPackageName::GetVersePackageNameForVni(
-                        DependencyName.MountPointName, DependencyName.CppModuleName)));
+                    FULangConversionUtils::TCharToULangStr(*GetVersePackageNameForVni(
+                        FStringView(DependencyName.MountPointName), FStringView(DependencyName.CppModuleName))));
             }
         }
 

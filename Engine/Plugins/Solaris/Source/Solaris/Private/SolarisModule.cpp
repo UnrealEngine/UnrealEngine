@@ -138,9 +138,12 @@ void USolarisGameFeatureObserver::OnGameFeatureRegistering(const UGameFeatureDat
 
 void USolarisGameFeatureObserver::OnGameFeatureUnregistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FString& PluginURL)
 {
+	using namespace ::Verse::Names;
+
 	AutoRTFM::UnreachableIfClosed();
 
 	TSharedRef<ISolarisRuntime> SolarisRuntime = ISolarisModule::Get().GetRuntime();
+	FStringView PluginNameView(PluginName);
 
 	// TODO: Should VerseNative be responsible for this, or should Solaris be more responsible for VNI?
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(*PluginName);
@@ -148,21 +151,20 @@ void USolarisGameFeatureObserver::OnGameFeatureUnregistering(const UGameFeatureD
 	{
 		for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
 		{
-			const FString VersePackageModuleName = Verse::FPackageName::GetVersePackageNameForVni(*PluginName, *Module.Name.ToString());
-			if (!VersePackageModuleName.IsEmpty())
+			const TStringBuilder<DefaultNameLength> VersePackageModuleName =
+				GetVersePackageNameForVni(PluginNameView, FStringView(Module.Name.ToString()));
+			if (VersePackageModuleName.Len() > 0)
 			{
-				SolarisRuntime->ReleasePackage(*VersePackageModuleName);
+				SolarisRuntime->ReleasePackage(FName(VersePackageModuleName));
 			}
 		}
 	}
 
-	const FString VersePackagePluginName = Verse::FPackageName::GetVersePackageNameForContent(*PluginName);
-	SolarisRuntime->ReleasePackage(*VersePackagePluginName);
+	SolarisRuntime->ReleasePackage(FName(GetVersePackageNameForContent(PluginNameView)));
 
 	// NOTE: We make sure that we also unload the other corresponding package so that
 	// we don't trip the `ensure` in `GameFeaturePluginStateMachine` when its update loop calls `VerifyAssetsUnloaded`.
-	const FString AssetsPackageName = Verse::FPackageName::GetVersePackageNameForAssets(*PluginName);
-	SolarisRuntime->ReleasePackage(*AssetsPackageName);
+	SolarisRuntime->ReleasePackage(FName(GetVersePackageNameForAssets(PluginNameView)));
 }
 #endif
 
@@ -2271,6 +2273,8 @@ void FSolarisModule::InvalidateCachedAllVersePackages() const
 
 TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVerseProjectContainer& InPackagesToRecompile) const
 {
+	using namespace ::Verse::Names;
+
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	const double StartTime = FPlatformTime::Seconds();
 
@@ -2805,8 +2809,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 
 		if (MountPointRecord.Value.bPublished)
 		{
-			FString PublishedPackageName = Verse::FPackageName::GetVersePackageNameForPublishedContent(*MountPointRecord.Key);
-			FString PublishedAssetsPackageName = Verse::FPackageName::GetVersePackageNameForAssets(*PublishedPackageName);
+			FString PublishedPackageName(GetVersePackageNameForPublishedContent(FStringView(MountPointRecord.Key)));
+			FString PublishedAssetsPackageName(GetVersePackageNameForAssets(FStringView(PublishedPackageName)));
 
 			// Initialize the published content package with the available
 			// VNI dependencies.  Additional dependencies for both the
@@ -3025,6 +3029,8 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics,
 	const FVerseProjectContainer* AdditionalPackages /*= nullptr*/) const
 {
+	using namespace ::Verse::Names;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::CreateProjectSource);
 
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
@@ -3289,7 +3295,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 			if (ShouldRunAssetReflection(DescIndex, bEnableAssetRedirectorReflection))
 			{
 				FString PackageName = FULangConversionUtils::ULangStrToFString(Package.GetName());
-				FString AssetPackageName = Verse::FPackageName::GetVersePackageNameForAssets(*PackageName);
+				FString AssetPackageName(GetVersePackageNameForAssets(FStringView(PackageName)));
 				FName AssetPackageFName(AssetPackageName);
 
 				bool bAddAssetPackage = false;
@@ -3775,9 +3781,13 @@ void FSolarisModule::JitVniPackages(TArrayView<const FVniPackageDesc*> PackageDe
 
 void FSolarisModule::PurgeVniPackage(const FVniPackageDesc* VniPackage)
 {
+	using namespace ::Verse::Names;
+
 	InvalidateCachedAllVersePackages();
 
-	SolRuntime->ReleasePackage(*Verse::FPackageName::GetVersePackageNameForVni(VniPackage->Name.MountPointName, VniPackage->Name.CppModuleName));
+	FName PackageName(GetVersePackageNameForVni(
+		FStringView(VniPackage->Name.MountPointName), FStringView(VniPackage->Name.CppModuleName)));
+	SolRuntime->ReleasePackage(PackageName);
 }
 
 bool FSolarisModule::IsValidVerseDirectory(const FString& DirectoryPath) const

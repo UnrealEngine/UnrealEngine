@@ -18,6 +18,7 @@
 #include "SolarisStringKey.h"
 #include "String/ParseTokens.h"
 #include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseAsset.h"
 #include "VerseAssetsConfig.h"
@@ -1052,6 +1053,8 @@ private:
 
 void FKnownAssetTypesImpl::Refresh(FSolarisRuntime& Runtime)
 {
+	using namespace ::Verse::Names;
+
 	IVerseNativeModule& NativeModule = IVerseNativeModule::Get();
 
 	TArray<UClass*> VerseAssetClasses;
@@ -1152,8 +1155,9 @@ void FKnownAssetTypesImpl::Refresh(FSolarisRuntime& Runtime)
 			Runtime.AllowCookedEpicInternalDigestForPackage(BaseAssetType->ClassDesc.VersePackageName);
 			for (int32 Index = 0; Index < PackageDesc->NumDependencies; ++Index)
 			{
-				Runtime.AllowCookedEpicInternalDigestForPackage(
-					*Verse::FPackageName::GetVersePackageNameForVni(PackageDesc->Dependencies[Index].MountPointName, PackageDesc->Dependencies[Index].CppModuleName));
+				const FVniPackageName& Dependency = PackageDesc->Dependencies[Index];
+				Runtime.AllowCookedEpicInternalDigestForPackage(FName(GetVersePackageNameForVni(
+					FStringView(Dependency.MountPointName), FStringView(Dependency.CppModuleName))));
 			}
 		}
 	}

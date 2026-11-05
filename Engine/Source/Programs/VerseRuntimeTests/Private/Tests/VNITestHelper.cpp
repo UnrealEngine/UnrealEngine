@@ -8,8 +8,8 @@
 #include "VerseContentScope.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMIntrinsics.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackage.h"
-#include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProgram.h"
 
 // VNI specific includes
@@ -33,6 +33,7 @@ static TOptional<verse::FTransientContentScopeGuard> ScopeGuard;
 void FVNITestHelper::Begin()
 {
 	using namespace uLang;
+	using namespace ::Verse::Names;
 
 	// Enable Franken GC just for these tests. This mirrors FHeap::Initialize.
 	Verse::FIOContext Context = Verse::FIOContext::CreateForManualStackScanning();
@@ -64,8 +65,10 @@ void FVNITestHelper::Begin()
 	const TSRef<CDiagnostics> Diagnostics = TSRef<CDiagnostics>::New();
 	for (const FVniPackageDesc* VNIPackageDesc : AllVNIPackages)
 	{
+		const FVniPackageName& PackageName = VNIPackageDesc->Name;
 		const SPackageDesc PackageDesc{
-			._Name = FULangConversionUtils::FStringToULangStr(Verse::FPackageName::GetVersePackageNameForVni(VNIPackageDesc->Name.MountPointName, VNIPackageDesc->Name.CppModuleName)),
+			._Name = FULangConversionUtils::TCharToULangStr(*GetVersePackageNameForVni(
+				FStringView(PackageName.MountPointName), FStringView(PackageName.CppModuleName))),
 			._PublicName = "",
 			._DirPath = FULangConversionUtils::FStringToULangStr(FPaths::ConvertRelativePathToFull(VNIPackageDesc->VerseDirectoryPath)),
 			._FilePaths = {},
@@ -87,7 +90,8 @@ void FVNITestHelper::Begin()
 		Package._Package = TSRef<CSourceFilePackage>::New(PackageDesc, FileSystem, Diagnostics);
 		for (const FVniPackageName& DependencyName : MakeArrayView(VNIPackageDesc->Dependencies, VNIPackageDesc->NumDependencies))
 		{
-			Package._Package->AddDependencyPackage(FULangConversionUtils::FStringToULangStr(Verse::FPackageName::GetVersePackageNameForVni(DependencyName.MountPointName, DependencyName.CppModuleName)));
+			Package._Package->AddDependencyPackage(FULangConversionUtils::TCharToULangStr(*GetVersePackageNameForVni(
+				FStringView(DependencyName.MountPointName), FStringView(DependencyName.CppModuleName))));
 		}
 	}
 

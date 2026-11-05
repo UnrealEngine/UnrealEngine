@@ -491,9 +491,10 @@ TArray<FName> FSolarisLoadCompilerModule::GetUsedPluginDependencies(const FName 
 TArray<FName> FSolarisLoadCompilerModule::GetUsedAssetDependencies(const FName PluginName) const
 {
 	using namespace UE::VersePackage;
+	using namespace ::Verse::Names;
 
 	TArray<FName> AssetsDependencies;
-	GetWorkingRuntime()->ForEachSoftObjectPathReachableFrom(FPackageSet(PluginName),
+	GetWorkingRuntime()->ForEachSoftObjectPathReachableFrom(FPackageSet(GetVersePackageNameForContent(PluginName)),
 		[&AssetsDependencies](const FSoftObjectPath& Path)
 		{
 			const FName AssetPackage = Path.GetLongPackageFName();
@@ -509,14 +510,18 @@ TArray<FName> FSolarisLoadCompilerModule::GetUsedAssetDependencies(const FName P
 bool FSolarisLoadCompilerModule::IsAssetPackageReachableFrom(const FName PluginName, const FName AssetPackageName) const
 {
 	using namespace UE::VersePackage;
+	using namespace ::Verse::Names;
 
-	return GetWorkingRuntime()->IsAssetPackageReachableFrom(FPackageSet(PluginName), AssetPackageName);
+	return GetWorkingRuntime()->
+		IsAssetPackageReachableFrom(FPackageSet(GetVersePackageNameForContent(PluginName)), AssetPackageName);
 }
 
 TSet<FPrimaryAssetId> FSolarisLoadCompilerModule::GetPreloadAssetDependencies(const FName PluginName) const
 {
+	using namespace ::Verse::Names;
+
 	TSet<FPrimaryAssetId> PreloadDependencies;
-	GetWorkingRuntime()->GetPackagePreloadDependencies(PluginName, PreloadDependencies);
+	GetWorkingRuntime()->GetPackagePreloadDependencies(GetVersePackageNameForContent(PluginName), PreloadDependencies);
 	return PreloadDependencies;
 }
 
@@ -638,6 +643,8 @@ static TOptional<uint8> GetExitOnVerseFailureReturnCode()
 
 void FSolarisLoadCompilerModule::BuildAllPackages(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params)
 {
+	using namespace ::Verse::Names;
+
 	const uint32 NumPackagesCompiled = BuildAllPackagesInternal(BuildResults, Params);
 
 	DumpMissingEntitlements(*BuildResults);
@@ -663,10 +670,11 @@ void FSolarisLoadCompilerModule::BuildAllPackages(const TSharedRef<FSolBuildResu
 		{
 			ULANG_ASSERT(Packages.Num() == 1);
 			const FVersePackageContainer& UserPackage = Packages[0];
-			FString AssetsPackageName(Verse::FPackageName::GetVersePackageNameForAssets(*UserPackage.Name));
+			const FName AssetsPackageName(GetVersePackageNameForAssets(FStringView(UserPackage.Name)));
 			TSharedPtr<ISolarisRuntime> Runtime = GetWorkingRuntime();
 			ULANG_ASSERT(Runtime);
-			if (TOptional<FVersionedDigestCode> DigestCode = Runtime->GetPublicAndEpicInternalDigestCodeForPackage(*AssetsPackageName))
+			if (TOptional<FVersionedDigestCode> DigestCode =
+				Runtime->GetPublicAndEpicInternalDigestCodeForPackage(AssetsPackageName))
 			{
 				if (!FFileHelper::SaveArrayToFile(DigestCode->Code, *AssetDigestFileName))
 				{
@@ -895,6 +903,8 @@ void FSolarisLoadCompilerModule::QueueDeprecatedDefinitionUsageBroadcast(const T
 
 void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBuildResults>& BuildResults)
 {
+	using namespace ::Verse::Names;
+
 #if WITH_EDITOR
 	FString CompileDiagnosticsFileName;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("VerseCompileDiagnosticsFile="), CompileDiagnosticsFileName))
@@ -959,7 +969,7 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 			TArray<FName> PersistentWeakMaps;
 			TArray<FName> PersistentExternalWriteWeakMaps;
 			const bool bGotWeakMaps = ISolarisModule::Get().GetRuntime()->GetPackagePersistentWeakMaps(
-				FName(Verse::FPackageName::GetVersePackageNameForContent(*DLCPluginName)),
+				GetVersePackageNameForContent(*DLCPluginName),
 				PersistentWeakMaps,
 				PersistentExternalWriteWeakMaps);
 
