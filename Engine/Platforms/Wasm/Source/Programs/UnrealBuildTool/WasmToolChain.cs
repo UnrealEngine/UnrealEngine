@@ -219,6 +219,20 @@ namespace UnrealBuildTool
 			return (Argument.Contains(' ', StringComparison.Ordinal) && !Argument.StartsWith('"')) ? $"\"{Argument}\"" : Argument;
 		}
 
+		/// <summary>
+		/// em++ splits response-file arguments at spaces, so a pass-through setting such as --use-port=path needs its value quoted
+		/// when the path has one (an installed engine under Program Files)
+		/// </summary>
+		static string QuotePassThrough(string Argument)
+		{
+			if (!Argument.Contains(' ', StringComparison.Ordinal) || Argument.Contains('"', StringComparison.Ordinal))
+			{
+				return Argument;
+			}
+			int EqualsIndex = Argument.IndexOf('=', StringComparison.Ordinal);
+			return EqualsIndex < 0 ? $"\"{Argument}\"" : $"{Argument[..(EqualsIndex + 1)]}\"{Argument[(EqualsIndex + 1)..]}\"";
+		}
+
 		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			Arguments.Add("--driver-mode=g++");
@@ -421,7 +435,7 @@ namespace UnrealBuildTool
 			{
 				if (SystemLibrary.StartsWith("-", StringComparison.Ordinal))
 				{
-					PassThrough.Add(SystemLibrary); // Emscripten settings and ports (-sUSE_ZLIB=1, --use-port=...)
+					PassThrough.Add(QuotePassThrough(SystemLibrary)); // Emscripten settings and ports (-sUSE_ZLIB=1, --use-port=...)
 				}
 				else if (Path.IsPathRooted(SystemLibrary))
 				{
