@@ -947,7 +947,8 @@ uint4 BC3YCoCgCompressBlock(in float3 BlockRGB[16], uint Quality)
 
 // ------------------------------------------------------------------------------------------------------------------------
 // Fixes to the encoders that the realtime BCn encoders above (taken from UE6) leave as 5.8 had them, chosen per shader by the bit mask BC_COMPRESSION_FIXES. Undefined
-// is 17, the two fixes (bits 1 and 16); 0 compiles the encoders as 5.8 had them. A project can set another value, such as the
+// is 17, the two fixes (bits 1 and 16), on the web (COMPILER_WGSL) and 0 elsewhere; 0 compiles the encoders as 5.8 had them,
+// so native output and cost stay as in 5.8 unless a project opts in. A project can set another value, such as the
 // quality searches, for the global shaders that want it with [GlobalShaderDefines] in its Engine.ini (per shader type, so only
 // those shaders recompile):
 //   [GlobalShaderDefines]
@@ -967,7 +968,11 @@ uint4 BC3YCoCgCompressBlock(in float3 BlockRGB[16], uint Quality)
 // ------------------------------------------------------------------------------------------------------------------------
 
 #ifndef BC_COMPRESSION_FIXES
+#if COMPILER_WGSL
 #define BC_COMPRESSION_FIXES 17	// the BC7 and BC6H fixes (bits 1 and 16); the quality searches (64, 128) are opt-in
+#else
+#define BC_COMPRESSION_FIXES 0	// 5.8's encoders; set 17 per shader type with [GlobalShaderDefines] for the fixes
+#endif
 #endif
 
 #if BC_COMPRESSION_FIXES != 0
@@ -1069,7 +1074,7 @@ float BCSearchAlpha(in float Texels[16], float A0, float A1, bool bSix, out uint
 	float BestErr = 1e30f;
 	BestQ0 = 0u;
 	BestQ1 = 0u;
-	for (uint Pass = 0; Pass < 3; ++Pass)
+	for (uint Iter = 0; Iter < 3; ++Iter)
 	{
 		uint Q0 = uint(round(saturate(A0) * 255.0f));
 		uint Q1 = uint(round(saturate(A1) * 255.0f));
@@ -1110,7 +1115,7 @@ float BCSearchAlpha(in float Texels[16], float A0, float A1, bool bSix, out uint
 			BestQ1 = Q1;
 		}
 		const float Det = S00 * S11 - S01 * S01;
-		if (Pass == 2 || Det <= 1e-3f * S00 * S11)
+		if (Iter == 2 || Det <= 1e-3f * S00 * S11)
 		{
 			break;
 		}
@@ -1563,7 +1568,7 @@ uint4 BCCompressBC7Fixed(in float4 Block[16], bool bAlpha)
 #else
 	const uint NumPasses = 1u;
 #endif
-	for (uint Pass = 0; Pass < NumPasses; ++Pass)
+	for (uint Iter = 0; Iter < NumPasses; ++Iter)
 	{
 		uint P0, P1;
 		const uint4 Q0 = BCQuantize7P(Lo, bAlpha, P0);
@@ -1580,7 +1585,7 @@ uint4 BCCompressBC7Fixed(in float4 Block[16], bool bAlpha)
 			BestLo = Lo;
 			BestHi = Hi;
 		}
-		if (Pass + 1u == NumPasses || !BC7Refit(Texels, Idx, bAlpha, Lo, Hi))
+		if (Iter + 1u == NumPasses || !BC7Refit(Texels, Idx, bAlpha, Lo, Hi))
 		{
 			break;
 		}
