@@ -244,6 +244,9 @@ struct FWebGPUDeviceState
 	bool bBGRA8Storage = false;   // Bgra8unorm-storage, so PF_B8G8R8A8 reports typed UAV stores (the proctex bake's noise masks)
 	// The desktop tier (SP_WEBGPU_SM5), asked for with -WebGPUSM5 and used only when the device has what it needs
 	bool bSM5 = false;
+	// The mobile deferred tier (SP_WEBGPU_ES3_1_DEFERRED), wanted by the project or -WebGPUMobileDeferred and used only when the
+	// device and the build have what it needs
+	bool bMobileDeferred = false;
 	// the implementation tracks texture usage per aspect (Dawn: Chrome, Edge, native), so a pass that writes only
 	// stencil may sample its depth aspect; false for Firefox's wgpu, which keeps the whole-texture rule
 	bool bPerAspectUsage = true;

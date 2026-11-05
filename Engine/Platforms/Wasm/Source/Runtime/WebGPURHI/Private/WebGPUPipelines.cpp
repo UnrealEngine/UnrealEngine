@@ -15,7 +15,8 @@
 #include <emscripten/em_js.h>
 
 // The page's failed-pipeline hook (Build/Template/wasm-play.js, globalThis.ueOnWebGPUPipelineFailed(kind, entry, message, desktop)),
-// once per pipeline whose creation failed validation, so the page can start the mobile renderer or say why the game stops.
+// once per pipeline whose creation failed validation, so the page can start the forward tier or say why the game stops. The
+// last argument is true on every tier above forward (desktop or mobile deferred): the page can fall back from it
 // Nothing happens on a page without it. EM_JS passes a pointer as a BigInt on wasm64, so it is made a Number for UTF8ToString
 EM_JS(void, WebGPUCallPagePipelineFailed, (int bCompute, const char* Entry, const char* Message, int bDesktop), {
 	if (typeof globalThis["ueOnWebGPUPipelineFailed"] !== "function") {
@@ -704,10 +705,10 @@ namespace
 		UE_LOGF(LogWebGPU, Warning, "%ls", *Line);
 		FPlatformMisc::LocalPrint(*(Line + TEXT("\n")));   // Shipping: the page console
 #if PLATFORM_WASM
-		// and the page's hook, which may start the mobile renderer or stop with a message (wasm-play.js)
+		// and the page's hook, which may start the forward tier or stop with a message (wasm-play.js)
 		const FTCHARToUTF8 EntryText(*What);
 		const FTCHARToUTF8 MessageText(*Text);
-		WebGPUCallPagePipelineFailed(bCompute ? 1 : 0, EntryText.Get(), MessageText.Get(), GWebGPU.bSM5 ? 1 : 0);
+		WebGPUCallPagePipelineFailed(bCompute ? 1 : 0, EntryText.Get(), MessageText.Get(), (GWebGPU.bSM5 || GWebGPU.bMobileDeferred) ? 1 : 0);
 #endif
 	}
 

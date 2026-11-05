@@ -129,6 +129,38 @@ static bool WebGPUWantsDesktopTier()
 	return bWant;
 }
 
+// UE 5.9: the mobile deferred tier (SP_WEBGPU_ES3_1_DEFERRED: the mobile renderer with its deferred shading path) is wanted
+// with -WebGPUMobileDeferred, or, with neither deferred switch, when the project targets it ([/Script/WasmTargetPlatform.
+// WasmTargetSettings] bTargetMobileDeferredTier, the key the cook reads). -WebGPUNoMobileDeferred keeps the forward tier and
+// wins when both switches are given (a link's arguments plus the page's pick). The desktop tier goes first when it runs, and
+// the device and the build still decide. Read on native Dawn runs too
+enum class EWebGPUDeferredAsk : uint8 { ProjectDefault, Deferred, Forward, Both };
+static EWebGPUDeferredAsk WebGPUMobileDeferredAsk()
+{
+	const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("WebGPUMobileDeferred"));
+	const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoMobileDeferred"));
+	return bOn && bOff ? EWebGPUDeferredAsk::Both : bOff ? EWebGPUDeferredAsk::Forward : bOn ? EWebGPUDeferredAsk::Deferred : EWebGPUDeferredAsk::ProjectDefault;
+}
+static bool WebGPUProjectTargetsMobileDeferredTier()
+{
+	bool bValue = false;
+#if PLATFORM_WASM
+	FConfigCacheIni* Config = GConfig;
+#else
+	// A native Dawn run reads the Wasm config hierarchy, as for the desktop tier
+	FConfigCacheIni* Config = FConfigCacheIni::ForPlatform(FName(TEXT("Wasm")));
+	if (!Config)
+	{
+		Config = GConfig;
+	}
+#endif
+	if (Config)
+	{
+		Config->GetBool(TEXT("/Script/WasmTargetPlatform.WasmTargetSettings"), TEXT("bTargetMobileDeferredTier"), bValue, GEngineIni);
+	}
+	return bValue;
+}
+
 std::atomic<int32> GWebGPUErrorCount{0};
 // What the executor is creating, named in the error it causes (Dawn reports validation errors during the call)
 const TCHAR* GWebGPUErrorContext = nullptr;
@@ -631,7 +663,7 @@ namespace
 			CVarPoolSize->Set(int32(PoolMB), ECVF_SetByDeviceProfile);
 		}
 		UE_LOGF(LogWebGPU, Display, "WebGPU: texture streaming pool %lld MB (%ls tier; device memory %.2f GB: %lld MB; wasm heap cap %lld MB; adapter maxBufferSize %llu MB: cap %lld MB%ls)",
-			PoolMB, bDesktopTier ? TEXT("desktop") : TEXT("mobile"), DeviceGB, DeviceMB, HeapCapMB,
+			PoolMB, bDesktopTier ? TEXT("desktop") : GWebGPU.bMobileDeferred ? TEXT("deferred") : TEXT("forward"), DeviceGB, DeviceMB, HeapCapMB,
 			(unsigned long long)(GWebGPU.Limits.maxBufferSize / (1024 * 1024)), BufferCapMB, bDesktopTier ? TEXT("") : TEXT("; mobile tier cap 192 MB"));
 	}
 
@@ -1117,6 +1149,8 @@ void FWebGPUDynamicRHI::Init()
 	}
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = ShaderPlatform;
 
+	// Why the running tier runs, for the tier line below
+	FString TierReason;
 	// The desktop tier, when asked for (WebGPUWantsDesktopTier) and the device has it; otherwise the
 	// mobile tier as before
 	if (WebGPUWantsDesktopTier())
@@ -1206,7 +1240,113 @@ void FWebGPUDynamicRHI::Init()
 		else
 		{
 			UE_LOGF(LogWebGPU, Warning, "-WebGPUSM5: the device lacks%ls so the mobile tier (SP_WEBGPU_ES3_1) runs", *Missing);
+			TierReason = TEXT("the device lacks") + Missing.LeftChop(1);
 		}
+	}
+
+	// The mobile deferred tier, when wanted (WebGPUMobileDeferredAsk, WebGPUProjectTargetsMobileDeferredTier), the desktop tier
+	// does not run, and the device and the build have what it needs; otherwise the forward tier. Set here, before
+	// RenderUtilsInit caches the shading path from GMaxRHIShaderPlatform (FReadOnlyCVARCache::Initialize). WebGPU has no
+	// framebuffer fetch, so the mobile renderer shades in several passes (FMobileSceneRenderer::RequiresMultiPass): the base
+	// pass writes the GBuffer as render targets and the lighting passes read it as textures, with the scene depth read-only
+	// and the stencil tested. It needs no feature or limit request beyond the forward tier's
+	const EWebGPUDeferredAsk DeferredAsk = WebGPUMobileDeferredAsk();
+	if (DeferredAsk == EWebGPUDeferredAsk::Both)
+	{
+		UE_LOGF(LogWebGPU, Warning, "WebGPU: both -WebGPUMobileDeferred and -WebGPUNoMobileDeferred were given; -WebGPUNoMobileDeferred wins (the forward tier)");
+	}
+	const bool bWantDeferred = DeferredAsk == EWebGPUDeferredAsk::Deferred
+		|| (DeferredAsk == EWebGPUDeferredAsk::ProjectDefault && WebGPUProjectTargetsMobileDeferredTier());
+	if (!GWebGPU.bSM5 && bWantDeferred)
+	{
+		const EShaderPlatform DeferredPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(FName(TEXT("SP_WEBGPU_ES3_1_DEFERRED")));
+		FString MissingBuild, MissingDevice;
+		// Its DataDrivenPlatformInfo section also gives it the deferred shading path (the read-only cvar cache reads that for
+		// GMaxRHIShaderPlatform), so a registered platform is one the renderer runs deferred
+		if (DeferredPlatform == SP_NumPlatforms)
+		{
+			MissingBuild += TEXT(" SP_WEBGPU_ES3_1_DEFERRED (not registered),");
+		}
+		// The renderer shades deferred only in HDR (IsMobileDeferredShadingEnabled): with r.MobileHDR=0 it would run its forward path
+		// on the deferred platform's shaders. Read from the cvar, as the read-only cvar cache is filled after the RHI starts
+		{
+			const IConsoleVariable* MobileHDR = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MobileHDR"));
+			if (MobileHDR && MobileHDR->GetInt() == 0)
+			{
+				MissingBuild += TEXT(" mobile HDR (r.MobileHDR=0),");
+			}
+		}
+		// A cooked build has the deferred tier's global shaders only when it was cooked with that tier; without them the engine
+		// would stop at start (no global shader map)
+		if (FPlatformProperties::RequiresCookedData() && !IFileManager::Get().FileExists(*(FPaths::EngineDir() / TEXT("GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin"))))
+		{
+			MissingBuild += TEXT(" GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin (not cooked with the deferred tier),");
+		}
+		// The base pass's render targets: scene color and GBufferA-C, plus GBufferD with r.Mobile.ExtendedGBuffer (no SceneDepthAux
+		// without framebuffer fetch). Each format the mobile GBuffer can take (rgba16float or rg11b10ufloat scene color,
+		// rgb10a2unorm, rgba8unorm(-srgb) or rgba16float GBuffers) costs 8 bytes per sample in WebGPU's render target byte-cost
+		// table: 32 is WebGPU's default limit, 40 needs an adapter above it (the device request asks for the adapter's value)
+		{
+			const IConsoleVariable* ExtendedGBuffer = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.ExtendedGBuffer"));
+			const uint32 Targets = (ExtendedGBuffer && ExtendedGBuffer->GetInt() != 0) ? 5u : 4u;
+			if (GWebGPU.Limits.maxColorAttachments < Targets)
+			{
+				MissingDevice += FString::Printf(TEXT(" maxColorAttachments %u < %u,"), GWebGPU.Limits.maxColorAttachments, Targets);
+			}
+			if (GWebGPU.Limits.maxColorAttachmentBytesPerSample < Targets * 8u)
+			{
+				MissingDevice += FString::Printf(TEXT(" maxColorAttachmentBytesPerSample %u < %u,"), GWebGPU.Limits.maxColorAttachmentBytesPerSample, Targets * 8u);
+			}
+		}
+		// No check for per-aspect texture usage: where the implementation tracks usage for the whole texture (GWebGPU.bPerAspectUsage
+		// false), a pass that writes the stencil and samples the depth, as the deferred lighting and decal passes do, samples a
+		// copy of the depth aspect (WebGPUDepthAspectCopy.cpp), as on the forward tier
+		// -WebGPUMobileDeferredForceFallback (a test switch): the path a device short of the deferred tier takes, on one that has
+		// everything; it only adds to what is missing
+		if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUMobileDeferredForceFallback")))
+		{
+			MissingDevice += TEXT(" -WebGPUMobileDeferredForceFallback,");
+		}
+		if (MissingBuild.IsEmpty() && MissingDevice.IsEmpty())
+		{
+			GWebGPU.bMobileDeferred = true;
+			GMaxRHIShaderPlatform = DeferredPlatform;
+			GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = DeferredPlatform;
+			TierReason = DeferredAsk == EWebGPUDeferredAsk::Deferred ? TEXT("-WebGPUMobileDeferred") : TEXT("project setting bTargetMobileDeferredTier");
+		}
+		else
+		{
+			TierReason.Reset();
+			if (!MissingBuild.IsEmpty())
+			{
+				TierReason += TEXT("the build lacks") + MissingBuild.LeftChop(1);
+			}
+			if (!MissingDevice.IsEmpty())
+			{
+				TierReason += (TierReason.IsEmpty() ? TEXT("") : TEXT(", and ")) + FString(TEXT("the device lacks")) + MissingDevice.LeftChop(1);
+			}
+			UE_LOGF(LogWebGPU, Warning, "WebGPU mobile deferred: %ls, so the forward tier (SP_WEBGPU_ES3_1) runs", *TierReason);
+		}
+	}
+	else if (!GWebGPU.bSM5 && TierReason.IsEmpty())
+	{
+		TierReason = DeferredAsk == EWebGPUDeferredAsk::Both ? TEXT("both deferred switches given; -WebGPUNoMobileDeferred wins")
+			: DeferredAsk == EWebGPUDeferredAsk::Forward ? TEXT("-WebGPUNoMobileDeferred")
+			: TEXT("the project does not target the mobile deferred tier");
+	}
+	// The running tier, once, after the pick and any fallback; the run harness parses this line
+	{
+		const bool bAskedDesktop = FParse::Param(FCommandLine::Get(), TEXT("WebGPUSM5"));
+		const TCHAR* Asked = bAskedDesktop ? TEXT("desktop")
+			: DeferredAsk == EWebGPUDeferredAsk::Deferred ? TEXT("deferred")
+			: (DeferredAsk == EWebGPUDeferredAsk::Forward || DeferredAsk == EWebGPUDeferredAsk::Both) ? TEXT("forward")
+			: TEXT("project default");
+		if (GWebGPU.bSM5)
+		{
+			TierReason = bAskedDesktop ? TEXT("-WebGPUSM5") : TEXT("project setting bTargetDesktopTier");
+		}
+		const TCHAR* Tier = GWebGPU.bSM5 ? TEXT("desktop") : GWebGPU.bMobileDeferred ? TEXT("deferred") : TEXT("forward");
+		UE_LOGF(LogWebGPU, Display, "WebGPU tier: %ls (shader platform %ls; asked %ls; %ls)", Tier, *LexToString(GMaxRHIShaderPlatform), Asked, *TierReason);
 	}
 	ShaderPlatform = GMaxRHIShaderPlatform;
 	UE_LOGF(LogWebGPU, Display, "WebGPU RHI on %ls (vendor 0x%04x, backend %d); shader platform %ls (%ls), mobile %d; float32-filterable %d, unorm16 %d",
