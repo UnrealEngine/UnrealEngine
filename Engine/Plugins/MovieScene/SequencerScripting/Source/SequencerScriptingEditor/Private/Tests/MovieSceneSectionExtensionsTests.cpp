@@ -12,6 +12,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Channels/MovieSceneBoolChannel.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
@@ -274,14 +275,16 @@ void FMovieSceneSectionExtensionsSpec::Define()
 			TEXT("SetSectionRowIndex"), TEXT("SetSkeletalAnimation"),
 			TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("RemoveKey"), TEXT("SetKeyTime"), TEXT("SetFloatKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey"), TEXT("SetShowCurve"),
 			TEXT("MatchSkeletalAnimationSection"), TEXT("ClearSkeletalAnimationMatch"), TEXT("SetTransformMask"), TEXT("SetOriginOverrideMask"), TEXT("SetThumbnailReferenceOffset"),
-			TEXT("AddChannelOverride"), TEXT("RemoveChannelOverride"), TEXT("SetPerlinNoiseParams") };
+			TEXT("AddChannelOverride"), TEXT("RemoveChannelOverride"), TEXT("SetPerlinNoiseParams"),
+			TEXT("SplitSection"), TEXT("TrimSection") };
 		const TArray<FString> PythonOnlyNames = { TEXT("SetCameraCutBinding"), TEXT("GetChannelNames"), TEXT("GetChannelKeys"), TEXT("GetChannelKeysByIndex"), TEXT("EvaluateChannelKeys"), TEXT("RemoveChannelKeyAtFrame"), TEXT("GetPreRollFrames"), TEXT("SetPreRollFrames"), TEXT("GetPostRollFrames"),
 			TEXT("SetPostRollFrames"), TEXT("GetBlendType"), TEXT("SetBlendType"), TEXT("GetCompletionMode"), TEXT("SetCompletionMode"),
 			TEXT("SetSectionRowIndex"), TEXT("GetSectionRowIndex"), TEXT("SetSkeletalAnimation"),
 			TEXT("GetNumericChannels"), TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("GetKeys"), TEXT("RemoveKey"), TEXT("GetKeyTime"), TEXT("SetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("SetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey"), TEXT("GetShowCurve"), TEXT("SetShowCurve"),
 			TEXT("GetSkeletalAnimationMatchSettings"), TEXT("MatchSkeletalAnimationSection"), TEXT("ClearSkeletalAnimationMatch"), TEXT("GetTransformMask"), TEXT("SetTransformMask"),
 			TEXT("GetOriginOverrideMask"), TEXT("SetOriginOverrideMask"), TEXT("GetThumbnailReferenceOffset"), TEXT("SetThumbnailReferenceOffset"),
-			TEXT("GetOverriddenChannelNames"), TEXT("GetChannelOverrideClasses"), TEXT("GetChannelOverrideClass"), TEXT("AddChannelOverride"), TEXT("RemoveChannelOverride"), TEXT("GetPerlinNoiseParams"), TEXT("SetPerlinNoiseParams") };
+			TEXT("GetOverriddenChannelNames"), TEXT("GetChannelOverrideClasses"), TEXT("GetChannelOverrideClass"), TEXT("AddChannelOverride"), TEXT("RemoveChannelOverride"), TEXT("GetPerlinNoiseParams"), TEXT("SetPerlinNoiseParams"),
+			TEXT("SplitSection"), TEXT("TrimSection") };
 		int32 ToolCount = 0;
 		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
 		{
@@ -297,7 +300,7 @@ void FMovieSceneSectionExtensionsSpec::Define()
 				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), bRead ? FString(TEXT("Read")) : FString(TEXT("Write")));
 			}
 		}
-		TestEqual(TEXT("Tool count"), ToolCount, 63);
+		TestEqual(TEXT("Tool count"), ToolCount, ReadNames.Num() + WriteNames.Num());
 	});
 
 	It("reports a section as deactivated through its own flag, its row or its track", [this]()
@@ -353,10 +356,202 @@ void FMovieSceneSectionExtensionsSpec::Define()
 		{
 			UMovieSceneSectionExtensions::SetRange(Section.Get(), 0, 2000000000);
 			UMovieSceneSectionExtensions::SetRange(Section.Get(), -2000000000, 0);
+			TestNull(TEXT("Overflowing split"), UMovieSceneSectionExtensions::SplitSection(Section.Get(), 2000000000));
+			UMovieSceneSectionExtensions::TrimSection(Section.Get(), 2000000000, false);
 		});
-		TestEqual(TEXT("One error per overflowing range"), Errors.Num(), 2);
+		TestEqual(TEXT("One error per overflowing frame"), Errors.Num(), 4);
 		TestTrue(TEXT("Overflow diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("The frame range is too large for the sequence tick resolution")));
 		TestTrue(TEXT("Range unchanged"), Section->GetRange() == OriginalRange);
+	});
+
+	It("splits a section at a display frame and keeps every key in both parts", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		UMovieSceneSectionExtensions::AddBoolKey(Section.Get(), NAME_None, 12, true);
+		UMovieSceneSectionExtensions::AddBoolKey(Section.Get(), NAME_None, 18, false);
+		UMovieSceneSection* const Tail = UMovieSceneSectionExtensions::SplitSection(Section.Get(), 15);
+		if (!TestNotNull(TEXT("Tail"), Tail))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Head start"), UMovieSceneSectionExtensions::GetStartFrame(Section.Get()), 10);
+		TestEqual(TEXT("Head end"), UMovieSceneSectionExtensions::GetEndFrame(Section.Get()), 15);
+		TestEqual(TEXT("Tail start"), UMovieSceneSectionExtensions::GetStartFrame(Tail), 15);
+		TestEqual(TEXT("Tail end"), UMovieSceneSectionExtensions::GetEndFrame(Tail), 20);
+		TestEqual(TEXT("Tail row"), Tail->GetRowIndex(), Section->GetRowIndex());
+		TestEqual(TEXT("Two sections"), Track->GetAllSections().Num(), 2);
+		TestTrue(TEXT("Tail on track"), Track->GetAllSections().Contains(Tail));
+		TestEqual(TEXT("Head keys"), CastChecked<UMovieSceneBoolSection>(Section.Get())->GetChannel().GetNumKeys(), 2);
+		TestEqual(TEXT("Tail keys"), CastChecked<UMovieSceneBoolSection>(Tail)->GetChannel().GetNumKeys(), 2);
+	});
+
+	It("keys each part at the split frame and drops the keys beyond it when a split deletes keys", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		UMovieSceneSectionExtensions::AddBoolKey(Section.Get(), NAME_None, 12, true);
+		UMovieSceneSectionExtensions::AddBoolKey(Section.Get(), NAME_None, 18, false);
+		UMovieSceneSection* const Tail = UMovieSceneSectionExtensions::SplitSection(Section.Get(), 15, true);
+		if (!TestNotNull(TEXT("Tail"), Tail))
+		{
+			return;
+		}
+
+		const FMovieSceneBoolChannel& HeadChannel = CastChecked<UMovieSceneBoolSection>(Section.Get())->GetChannel();
+		const FMovieSceneBoolChannel& TailChannel = CastChecked<UMovieSceneBoolSection>(Tail)->GetChannel();
+		const int32 HeadKeys = HeadChannel.GetNumKeys();
+		const int32 TailKeys = TailChannel.GetNumKeys();
+		TestEqual(TEXT("Head keys"), HeadKeys, 2);
+		TestEqual(TEXT("Tail keys"), TailKeys, 2);
+		if (HeadKeys == 2 && TailKeys == 2)
+		{
+			TestEqual(TEXT("Head first key tick"), HeadChannel.GetTimes()[0].Value, 12000);
+			TestEqual(TEXT("Head split key tick"), HeadChannel.GetTimes()[1].Value, 15000);
+			TestEqual(TEXT("Tail split key tick"), TailChannel.GetTimes()[0].Value, 15000);
+			TestEqual(TEXT("Tail last key tick"), TailChannel.GetTimes()[1].Value, 18000);
+		}
+	});
+
+	It("trims either edge of a section and replaces the keys beyond the cut when asked", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		UMovieSceneSectionExtensions::AddBoolKey(Section.Get(), NAME_None, 12, true);
+		UMovieSceneSectionExtensions::AddBoolKey(Section.Get(), NAME_None, 18, false);
+		const FMovieSceneBoolChannel& Channel = CastChecked<UMovieSceneBoolSection>(Section.Get())->GetChannel();
+		UMovieSceneSectionExtensions::TrimSection(Section.Get(), 14, true);
+		TestEqual(TEXT("Trimmed start"), UMovieSceneSectionExtensions::GetStartFrame(Section.Get()), 14);
+		TestEqual(TEXT("End kept"), UMovieSceneSectionExtensions::GetEndFrame(Section.Get()), 20);
+		TestEqual(TEXT("Keys kept"), Channel.GetNumKeys(), 2);
+		UMovieSceneSectionExtensions::TrimSection(Section.Get(), 17, false, true);
+		TestEqual(TEXT("Start kept"), UMovieSceneSectionExtensions::GetStartFrame(Section.Get()), 14);
+		TestEqual(TEXT("Trimmed end"), UMovieSceneSectionExtensions::GetEndFrame(Section.Get()), 17);
+		const int32 TrimmedKeys = Channel.GetNumKeys();
+		TestEqual(TEXT("Key after the end replaced by one at the end"), TrimmedKeys, 2);
+		if (TrimmedKeys == 2)
+		{
+			TestEqual(TEXT("End key tick"), Channel.GetTimes()[1].Value, 17000);
+		}
+
+		TestEqual(TEXT("Single section"), Track->GetAllSections().Num(), 1);
+	});
+
+	It("splits a skeletal animation section and offsets the new part into its animation", [this]()
+	{
+		UE::SequencerScripting::Tests::FRootMotionMatchFixture Fixture(Sequence->GetMovieScene());
+		UMovieSceneSkeletalAnimationSection* const Tail = Cast<UMovieSceneSkeletalAnimationSection>(UMovieSceneSectionExtensions::SplitSection(Fixture.First, 12));
+		if (!TestNotNull(TEXT("Tail"), Tail))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Head end"), UMovieSceneSectionExtensions::GetEndFrame(Fixture.First), 12);
+		TestEqual(TEXT("Tail start"), UMovieSceneSectionExtensions::GetStartFrame(Tail), 12);
+		TestEqual(TEXT("Head offset"), Fixture.First->Params.FirstLoopStartFrameOffset.Value, 0);
+		TestEqual(TEXT("Tail offset"), Tail->Params.FirstLoopStartFrameOffset.Value, 12000);
+		TestEqual(TEXT("Three sections"), Fixture.Track->GetAllSections().Num(), 3);
+	});
+
+	It("rejects a split or trim at a frame outside the section without changing it", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		const TRange<FFrameNumber> OriginalRange = Section->GetRange();
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			TestNull(TEXT("Split at start"), UMovieSceneSectionExtensions::SplitSection(Section.Get(), 10));
+			TestNull(TEXT("Split at end"), UMovieSceneSectionExtensions::SplitSection(Section.Get(), 20));
+			TestNull(TEXT("Split past end"), UMovieSceneSectionExtensions::SplitSection(Section.Get(), 25));
+			UMovieSceneSectionExtensions::TrimSection(Section.Get(), 20, false);
+			UMovieSceneSectionExtensions::TrimSection(Section.Get(), 10, false);
+			UMovieSceneSectionExtensions::TrimSection(Section.Get(), 5, true);
+		});
+		TestEqual(TEXT("One error per rejected call"), Errors.Num(), 6);
+		TestTrue(TEXT("Range diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("the section's range")));
+		TestTrue(TEXT("Range unchanged"), Section->GetRange() == OriginalRange);
+		TestEqual(TEXT("Single section"), Track->GetAllSections().Num(), 1);
+	});
+
+	It("rejects a split or trim of a section open on either side before the skeletal offset is computed", [this]()
+	{
+		UE::SequencerScripting::Tests::FRootMotionMatchFixture Fixture(Sequence->GetMovieScene());
+		UMovieSceneSectionExtensions::SetStartFrameBounded(Fixture.First, false);
+		UMovieSceneSectionExtensions::SetEndFrameBounded(Fixture.Second, false);
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, &Fixture]()
+		{
+			TestNull(TEXT("Open start split"), UMovieSceneSectionExtensions::SplitSection(Fixture.First, 12));
+			UMovieSceneSectionExtensions::TrimSection(Fixture.First, 12, true);
+			TestNull(TEXT("Open end split"), UMovieSceneSectionExtensions::SplitSection(Fixture.Second, 36));
+			UMovieSceneSectionExtensions::TrimSection(Fixture.Second, 36, false);
+		});
+		TestEqual(TEXT("One error per open section call"), Errors.Num(), 4);
+		TestTrue(TEXT("Bound diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("The section must have a start and end frame")));
+		TestFalse(TEXT("Start still open"), Fixture.First->HasStartFrame());
+		TestFalse(TEXT("End still open"), Fixture.Second->HasEndFrame());
+		TestEqual(TEXT("Two sections"), Fixture.Track->GetAllSections().Num(), 2);
+	});
+
+	It("rejects a split at an inclusive end frame", [this]()
+	{
+		Section->SetRange(TRange<FFrameNumber>::Inclusive(FFrameNumber(10000), FFrameNumber(20000)));
+		const TRange<FFrameNumber> OriginalRange = Section->GetRange();
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			TestNull(TEXT("Split at inclusive end"), UMovieSceneSectionExtensions::SplitSection(Section.Get(), 20));
+		});
+		TestTrue(TEXT("Range diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("does not lie strictly inside the section's range")));
+		TestTrue(TEXT("Range unchanged"), Section->GetRange() == OriginalRange);
+		TestEqual(TEXT("Single section"), Track->GetAllSections().Num(), 1);
+	});
+
+	It("rejects a split or end trim at the first frame after an exclusive start", [this]()
+	{
+		// The bound sits one tick before frame 10, so frame 10 is the first tick the section includes
+		Section->SetRange(TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Exclusive(FFrameNumber(9999)), TRangeBound<FFrameNumber>::Exclusive(FFrameNumber(20000))));
+		const TRange<FFrameNumber> OriginalRange = Section->GetRange();
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			TestNull(TEXT("Split at first frame"), UMovieSceneSectionExtensions::SplitSection(Section.Get(), 10));
+			UMovieSceneSectionExtensions::TrimSection(Section.Get(), 10, false);
+		});
+		TestEqual(TEXT("One error per rejected call"), Errors.Num(), 2);
+		TestTrue(TEXT("Range diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("the section's range")));
+		TestTrue(TEXT("Range unchanged"), Section->GetRange() == OriginalRange);
+		TestEqual(TEXT("Single section"), Track->GetAllSections().Num(), 1);
+	});
+
+	It("raises for split and trim on null and orphan sections", [this]()
+	{
+		const TStrongObjectPtr<UMovieSceneBoolSection> Orphan(NewObject<UMovieSceneBoolSection>(GetTransientPackage()));
+		Orphan->SetRange(TRange<FFrameNumber>(FFrameNumber(1000), FFrameNumber(3000)));
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Orphan]()
+		{
+			UMovieSceneSectionExtensions::SplitSection(nullptr, 2);
+			UMovieSceneSectionExtensions::TrimSection(nullptr, 2, true);
+			UMovieSceneSectionExtensions::SplitSection(Orphan.Get(), 2);
+			UMovieSceneSectionExtensions::TrimSection(Orphan.Get(), 2, true);
+		});
+		TestEqual(TEXT("One error per invalid call"), Errors.Num(), 4);
+		for (int32 Index = 0; Index < Errors.Num(); ++Index)
+		{
+			TestTrue(TEXT("Null or orphan diagnostic"), Errors[Index].Contains(Index < 2
+				? TEXT("on a null section")
+				: TEXT("Section does not belong to a movie scene")));
+		}
+	});
+
+	It("raises when the section's owner cannot hold the new section", [this]()
+	{
+		// A section outered to the movie scene itself passes the access and orphan checks but has no track or section provider to receive the second half
+		const TStrongObjectPtr<UMovieSceneBoolSection> Unowned(NewObject<UMovieSceneBoolSection>(Sequence->GetMovieScene()));
+		Unowned->SetRange(TRange<FFrameNumber>(FFrameNumber(10000), FFrameNumber(20000)));
+		const TRange<FFrameNumber> OriginalRange = Unowned->GetRange();
+		const bool bWasDirty = Unowned->GetOutermost()->IsDirty();
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, &Unowned]()
+		{
+			TestNull(TEXT("No split section"), UMovieSceneSectionExtensions::SplitSection(Unowned.Get(), 15));
+		});
+		TestTrue(TEXT("Owner diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("The section's owner cannot hold the new section")));
+		TestTrue(TEXT("Range unchanged"), Unowned->GetRange() == OriginalRange);
+		TestEqual(TEXT("Rejected split leaves the package as it was"), Unowned->GetOutermost()->IsDirty(), bWasDirty);
 	});
 
 	It("returns false without an error when no key is at the requested frame", [this]()
@@ -507,12 +702,15 @@ void FMovieSceneSectionExtensionsSpec::Define()
 				UMovieSceneSectionExtensions::SetRange(Section.Get(), 30, 40);
 				UMovieSceneSectionExtensions::SetStartFrameBounded(Section.Get(), false);
 				UMovieSceneSectionExtensions::SetEndFrameBounded(Section.Get(), false);
+				UMovieSceneSectionExtensions::SplitSection(Section.Get(), 15);
+				UMovieSceneSectionExtensions::TrimSection(Section.Get(), 15, true);
 			});
-			TestEqual(TEXT("Three read-only errors"), Errors.Num(), 3);
+			TestEqual(TEXT("Five read-only errors"), Errors.Num(), 5);
 			TestTrue(TEXT("Read-only diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, bLockSection
 				? TEXT("The owning section is locked and read-only")
 				: TEXT("The owning movie scene is read-only")));
 			TestTrue(TEXT("Range unchanged"), Section->GetRange() == OriginalRange);
+			TestEqual(TEXT("Single section"), Track->GetAllSections().Num(), 1);
 		});
 	}
 
@@ -536,12 +734,15 @@ void FMovieSceneSectionExtensionsSpec::Define()
 				UMovieSceneSectionExtensions::SetRange(Asset.Section.Get(), 30, 40);
 				UMovieSceneSectionExtensions::SetStartFrameBounded(Asset.Section.Get(), false);
 				UMovieSceneSectionExtensions::SetEndFrameBounded(Asset.Section.Get(), false);
+				UMovieSceneSectionExtensions::SplitSection(Asset.Section.Get(), 15);
+				UMovieSceneSectionExtensions::TrimSection(Asset.Section.Get(), 15, true);
 			});
-			TestEqual(TEXT("Permission errors"), Errors.Num(), bHidden ? 7 : 3);
+			TestEqual(TEXT("Permission errors"), Errors.Num(), bHidden ? 9 : 5);
 			TestTrue(TEXT("Permission diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, bHidden
 				? TEXT("The owning asset is not visible in this editor")
 				: TEXT("The owning asset is read-only in this editor")));
 			TestTrue(TEXT("Range unchanged"), Asset.Section->GetRange() == OriginalRange);
+			TestEqual(TEXT("Single section"), Asset.Track->GetAllSections().Num(), 1);
 			TestFalse(TEXT("Package stays clean"), Asset.Sequence->GetOutermost()->IsDirty());
 		});
 	}
@@ -1057,6 +1258,34 @@ void FMovieSceneSectionExtensionsSpec::Define()
 		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
 		TestFalse(TEXT("Redo start open"), Section->HasStartFrame());
 		TestFalse(TEXT("Redo end open"), Section->HasEndFrame());
+	});
+
+	It("records a split in the caller's transaction", [this]()
+	{
+		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+		{
+			return;
+		}
+
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		const TRange<FFrameNumber> OriginalRange = Section->GetRange();
+		// Keeps the original undo buffer referenced while the guard swaps it out
+		const TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		const TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneSectionExtensionsTests", "SplitSection", "Split section"));
+			UMovieSceneSectionExtensions::SplitSection(Section.Get(), 15);
+		}
+
+		TestEqual(TEXT("Split sections"), Track->GetAllSections().Num(), 2);
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Undo sections"), Track->GetAllSections().Num(), 1);
+		TestTrue(TEXT("Range restored"), Section->GetRange() == OriginalRange);
+		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
+		TestEqual(TEXT("Redo sections"), Track->GetAllSections().Num(), 2);
+		TestEqual(TEXT("Redo head end"), UMovieSceneSectionExtensions::GetEndFrame(Section.Get()), 15);
 	});
 
 	It("reads and writes the channels a transform section animates", [this]()
