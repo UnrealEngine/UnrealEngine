@@ -320,7 +320,10 @@ void FDisplayClusterUndoRedoSpec::Define()
 		{
 			UDisplayClusterConfigurationData* InstanceConfig = RootActor ? RootActor->GetConfigData() : nullptr;
 			UDisplayClusterConfigurationCluster* InstanceCluster = InstanceConfig ? InstanceConfig->Cluster.Get() : nullptr;
-			if (!TestNotNull(TEXT("Level instance cluster"), InstanceCluster))
+
+			// The null test is redundant with TestNotNull(), but static analysis cannot see through it and reports C6011 on
+			// the dereferences below without it.
+			if (!TestNotNull(TEXT("Level instance cluster"), InstanceCluster) || !InstanceCluster)
 			{
 				return;
 			}
@@ -346,14 +349,17 @@ void FDisplayClusterUndoRedoSpec::Define()
 		{
 			UDisplayClusterConfigurationData* InstanceConfig = RootActor ? RootActor->GetConfigData() : nullptr;
 			UDisplayClusterConfigurationCluster* InstanceCluster = InstanceConfig ? InstanceConfig->Cluster.Get() : nullptr;
-			if (!TestNotNull(TEXT("Level instance cluster"), InstanceCluster))
+
+			// The null tests are redundant with TestNotNull(), but static analysis cannot see through it and reports C6011 on
+			// the dereferences below without them.
+			if (!TestNotNull(TEXT("Level instance cluster"), InstanceCluster) || !InstanceCluster)
 			{
 				return;
 			}
 
 			TObjectPtr<UDisplayClusterConfigurationClusterNode>* Value = InstanceCluster->Nodes.Find(TEXT("Node_2"));
 			UDisplayClusterConfigurationClusterNode* Existing = Value ? Value->Get() : nullptr;
-			if (!TestNotNull(TEXT("Level instance node 'Node_2'"), Existing))
+			if (!TestNotNull(TEXT("Level instance node 'Node_2'"), Existing) || !Value)
 			{
 				return;
 			}
@@ -528,7 +534,10 @@ void FDisplayClusterUndoRedoSpec::Define()
 				{
 					const UDisplayClusterConfigurationData* InstanceConfig = RootActor->GetConfigData();
 					const UDisplayClusterConfigurationCluster* InstanceCluster = InstanceConfig ? InstanceConfig->Cluster.Get() : nullptr;
-					if (TestNotNull(TEXT("After saving and reloading: level instance cluster"), InstanceCluster))
+
+					// The null test is redundant with TestNotNull(), but static analysis cannot see through it and reports
+					// C6011 on the dereference below without it.
+					if (TestNotNull(TEXT("After saving and reloading: level instance cluster"), InstanceCluster) && InstanceCluster)
 					{
 						TestEqual(TEXT("After saving and reloading: number of cluster nodes in the level instance"), InstanceCluster->Nodes.Num(), Expected.Nodes.Num());
 					}
@@ -1586,7 +1595,10 @@ void FDisplayClusterUndoRedoSpec::CheckLevelInstance(const FString& Step, const 
 
 	const UDisplayClusterConfigurationData* InstanceConfig = RootActor->GetConfigData();
 	const UDisplayClusterConfigurationCluster* InstanceCluster = InstanceConfig ? InstanceConfig->Cluster.Get() : nullptr;
-	if (!TestNotNull(FString::Printf(TEXT("%s: level instance cluster"), *Step), InstanceCluster))
+
+	// The null test is redundant with TestNotNull(), but static analysis cannot see through it and reports C6011 on the
+	// dereferences below without it.
+	if (!TestNotNull(FString::Printf(TEXT("%s: level instance cluster"), *Step), InstanceCluster) || !InstanceCluster)
 	{
 		return;
 	}
