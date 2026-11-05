@@ -18,7 +18,7 @@ namespace UnrealBuildTool.Rules
 			bRequiresPlatformSDK = true;
 
             // Currently experimental only.
-            bool bEnableBandwidthAllocator = false;
+            bool bEnableBandwidthAllocator = true;
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {

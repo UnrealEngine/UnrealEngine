@@ -40,7 +40,7 @@ static TAutoConsoleVariable<bool> CVarElectraABRVODMethod(
 // This cvar is intended to be changed during startup only, not during playback.
 static TAutoConsoleVariable<bool> CVarElectraABREnableBA(
 	TEXT("Electra.ABR.bEnableBA"),
-	false,
+	true,
 	TEXT("true to enable bandwidth allocator, false to ignore it."),
 	ECVF_Default);
 
