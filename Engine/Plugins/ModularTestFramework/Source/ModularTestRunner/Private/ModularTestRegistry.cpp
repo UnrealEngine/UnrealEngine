@@ -31,6 +31,11 @@ void FModularTestRegistry::AddDiscoveredTest(const FString& PluginName, const FS
 		return;
 	}
 
+	if (DiscoveryErrors.Contains(TestCompanion))
+	{
+		return;
+	}
+
 	FModularTestRegistration& Registration = Registrations.FindOrAdd(PluginName);
 	Registration.PluginName = PluginName;
 
@@ -59,6 +64,59 @@ void FModularTestRegistry::Clear()
 	Registrations.Empty();
 	PluginDependencies.Empty();
 	CompanionDependencies.Empty();
+	DiscoveryErrors.Empty();
+}
+
+void FModularTestRegistry::RecordDiscoveryError(const FString& TestCompanionName, const FString& Source, const FString& Message)
+{
+	DiscoveryErrors.FindOrAdd(TestCompanionName).Add(Source, Message);
+	RemoveCompanionRegistrations(TestCompanionName);
+}
+
+const TMap<FString, TMap<FString, FString>>& FModularTestRegistry::GetDiscoveryErrors() const
+{
+	return DiscoveryErrors;
+}
+
+void FModularTestRegistry::RemoveCompanionRegistrations(const FString& TestCompanionName)
+{
+	for (TMap<FString, FModularTestRegistration>::TIterator ParentIt(Registrations); ParentIt; ++ParentIt)
+	{
+		FModularTestRegistration& Registration = ParentIt.Value();
+		Registration.TestClasses.RemoveAll([&TestCompanionName](const FRegisteredTestClass& Entry)
+		{
+			return Entry.TestCompanion == TestCompanionName;
+		});
+
+		// An empty registration would still be walked when buckets are built, so drop the parent too.
+		if (Registration.TestClasses.IsEmpty())
+		{
+			ParentIt.RemoveCurrent();
+		}
+	}
+}
+
+void FModularTestRegistry::RemoveCompanion(const FString& TestCompanionName)
+{
+	check(IsInGameThread());
+
+	RemoveCompanionRegistrations(TestCompanionName);
+
+	// An unmounted companion's discovery failure must not fail a later, unrelated run
+	DiscoveryErrors.Remove(TestCompanionName);
+
+	CompanionDependencies.Remove(TestCompanionName);
+
+	for (TMap<FString, TSet<FString>>::TIterator DependencyIt(CompanionDependencies); DependencyIt; ++DependencyIt)
+	{
+		TSet<FString>& Prerequisites = DependencyIt.Value();
+		Prerequisites.Remove(TestCompanionName);
+
+		if (Prerequisites.IsEmpty())
+		{
+			DependencyIt.RemoveCurrent();
+		}
+	}
 }
 
 bool FModularTestRegistry::HasPythonFileChanged(const FString& PyFile, const FPythonFileFingerprint& Current) const

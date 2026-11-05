@@ -5,16 +5,98 @@
 #include "Algo/TopologicalSort.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "IModularTestContentPreparer.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "ModularTestLog.h"
 #include "ModuleDescriptor.h"
 #include "Modules/ModuleManager.h"
+#include "MTFPluginMountGameFeatureObserver.h"
+#include "MTFProgressNotification.h"
+#include "MTFResolutionPreference.h"
 #include "MTFResolverWaterfall.h"
+
+const FName IModularTestContentPreparer::FeatureName(TEXT("ModularTestContentPreparer"));
 
 namespace UE::MTF
 {
+	bool IsTestCompanionPlugin(const IPlugin& Plugin)
+	{
+		if (!Plugin.GetDescriptor().bExplicitlyLoaded)
+		{
+			return false;
+		}
+
+		for (const FPluginReferenceDescriptor& DepRef : Plugin.GetDescriptor().Plugins)
+		{
+			if (DepRef.bEnabled && DepRef.Name == TEXT("ModularTestFramework"))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	bool PrepareTestCompanionContent(const IPlugin& Plugin, FString& OutError)
+	{
+		check(IsInGameThread());
+		OutError.Reset();
+
+		const TArray<IModularTestContentPreparer*> Preparers = IModularFeatures::Get()
+			.GetModularFeatureImplementations<IModularTestContentPreparer>(IModularTestContentPreparer::FeatureName);
+
+		for (int32 Index = 0; Index < Preparers.Num(); ++Index)
+		{
+			if (!Preparers[Index]->PrepareTestCompanion(Plugin, OutError))
+			{
+				if (OutError.IsEmpty())
+				{
+					OutError = FString::Printf(TEXT("content preparation failed for '%s'"), *Plugin.GetName());
+				}
+
+				// Undo whatever earlier preparers already did - the caller never learns which ones ran, so nothing else can.
+				for (int32 UndoIndex = 0; UndoIndex < Index; ++UndoIndex)
+				{
+					Preparers[UndoIndex]->ReleaseTestCompanion(Plugin);
+				}
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	void ReleaseTestCompanionContent(const IPlugin& Plugin)
+	{
+		check(IsInGameThread());
+
+		const TArray<IModularTestContentPreparer*> Preparers = IModularFeatures::Get()
+			.GetModularFeatureImplementations<IModularTestContentPreparer>(IModularTestContentPreparer::FeatureName);
+
+		for (IModularTestContentPreparer* Preparer : Preparers)
+		{
+			Preparer->ReleaseTestCompanion(Plugin);
+		}
+	}
+
+	void ResolvePlugins(const TArray<FModularTestUnresolvedPluginRef>& PluginNames, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled)
+	{
+		const TFunction<bool()> IsCancelledForWait = IsCancelled;
+
+		// Gated here, not just at the controller's RegisterWithAutomation: worker processes call this same
+		// function (via MountTestCompanions) with no controller-side gate in scope, and IModularFeatures is
+		// process-local, so a controller-only wait never runs there.
+		Private::WaitForResolversReady(
+			[PluginNames, OnComplete = MoveTemp(OnComplete), IsCancelled = MoveTemp(IsCancelled)]() mutable
+			{
+				Private::RunResolvePluginsWaterfall(PluginNames, MoveTemp(OnComplete), MoveTemp(IsCancelled), GetRequestedResolutionPreference());
+			},
+			IsCancelledForWait);
+	}
+
 	void TopoSortPlugins(TArray<FString>& InOutNames, const TSet<FString>& AllowedSet, TMap<FString, TSet<FString>>* OutFullDeps)
 	{
 		IPluginManager& PluginManager = IPluginManager::Get();
@@ -524,18 +606,41 @@ namespace UE::MTF
 		return GCompanionSkipReasons;
 	}
 
+	void RemoveCompanionSkipReason(const FString& UnresolvedRef)
+	{
+		check(IsInGameThread());
+		GCompanionSkipReasons.Remove(UnresolvedRef);
+	}
+
 	static TMap<FString, FString> GCompanionFailureReasons;
+
+	// Callers key this map on the requested plugin, on the companion, or on a discovery-failed entry, so several key
+	// spaces share it. Only the refs recorded here were written by a mount and are refuted by a later successful one.
+	static TSet<FString> GMountRecordedFailureRefs;
 
 	void ResetCompanionFailureReasons()
 	{
 		check(IsInGameThread());
 		GCompanionFailureReasons.Reset();
+		GMountRecordedFailureRefs.Reset();
 	}
 
 	void RecordCompanionFailureReason(const FString& UnresolvedRef, const FString& Reason)
 	{
 		check(IsInGameThread());
+
 		GCompanionFailureReasons.Add(UnresolvedRef, Reason);
+
+		// This overwrote whatever was there, so the mount phase no longer owns the stored reason.
+		GMountRecordedFailureRefs.Remove(UnresolvedRef);
+	}
+
+	static void RecordMountPhaseFailureReason(const FString& UnresolvedRef, const FString& Reason)
+	{
+		check(IsInGameThread());
+
+		RecordCompanionFailureReason(UnresolvedRef, Reason);
+		GMountRecordedFailureRefs.Add(UnresolvedRef);
 	}
 
 	bool FindCompanionFailureReason(const FString& UnresolvedRef, FString& OutReason)
@@ -560,7 +665,9 @@ namespace UE::MTF
 	void RemoveCompanionFailureReason(const FString& UnresolvedRef)
 	{
 		check(IsInGameThread());
+
 		GCompanionFailureReasons.Remove(UnresolvedRef);
+		GMountRecordedFailureRefs.Remove(UnresolvedRef);
 	}
 
 	void MountTestCompanions(
@@ -569,24 +676,24 @@ namespace UE::MTF
 		TFunction<bool()> IsCancelled,
 		const TCHAR* InLogContextPrefix)
 	{
+		check(IsInGameThread());
+
 		if (CompanionNames.IsEmpty())
 		{
 			OnComplete({});
 			return;
 		}
 
+		// Registers the GFP mount observer on first use, not at boot - a process that never touches MTF never pays for it at all.
+		UMTFPluginMountGameFeatureObserver::EnsureRegistered();
+
 		// Run all companions through the resolver waterfall in one batch.
-		// Each resolver is responsible for the full loading sequence (dep mounting + plugin mount).
+		// Resolvers own the root's load mechanism; validate its dependencies before discovery.
 		// Lower-priority resolvers handle inputs not claimed by higher-priority ones.
 		const FString LogPrefix(InLogContextPrefix);
 		const TFunction<bool()> IsCancelledForCompletion = IsCancelled;
-		UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
-			NSLOCTEXT("ModularTestFramework", "MountTestCompanions.Title", "Resolving Test Plugins"),
+		ResolvePlugins(
 			CompanionNames,
-			[](IModularTestResolver* R, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedPluginResult>)> Callback)
-			{
-				R->ResolvePlugins(Inputs, MoveTemp(Callback));
-			},
 			[RequestedNames = CompanionNames, LogPrefix, OnComplete = MoveTemp(OnComplete), IsCancelledForCompletion](TArray<FModularTestResolvedPluginResult> PluginResults) mutable
 			{
 				// A superseded run's own deferred resolver completion must not record into the run that replaced it.
@@ -603,8 +710,9 @@ namespace UE::MTF
 						UE_LOGF(LogModularTest, Error, "%ls Resolver returned an error for '%ls': %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *Reason);
 						if (!bStaleRun)
 						{
-							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), Reason);
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), Reason);
 						}
+
 						continue;
 					}
 
@@ -617,8 +725,48 @@ namespace UE::MTF
 						UE_LOGF(LogModularTest, Error, "%ls Resolver claimed success for '%ls' (as '%ls') but plugin is not mounted.", *LogPrefix, *Result.UnresolvedName.ToString(), *ResolvedName);
 						if (!bStaleRun)
 						{
-							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), FString::Printf(TEXT("resolver claimed success (as '%s') but the plugin is not mounted"), *ResolvedName));
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), FString::Printf(TEXT("resolver claimed success (as '%s') but the plugin is not mounted"), *ResolvedName));
 						}
+
+						continue;
+					}
+
+					// Always validated, even for a stale run: skipping this check let an earlier run report a
+					// companion as loaded without its dependencies ever being mounted. Only the bookkeeping below is stale-gated.
+					FString BlockingReason;
+					if (!MountRequiredPlugins(ResolvedName, &BlockingReason, *LogPrefix))
+					{
+						UE_LOGF(LogModularTest, Error, "%ls TestCompanion '%ls' dependencies are not ready: %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *BlockingReason);
+						if (!bStaleRun)
+						{
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), BlockingReason);
+						}
+
+						continue;
+					}
+
+					FString UnloadedModule;
+					if (!AreMountedModulesLoaded(ResolvedName, &UnloadedModule))
+					{
+						const FString Reason = FString::Printf(TEXT("resolved plugin '%s' has an unloaded module '%s'"), *ResolvedName, *UnloadedModule);
+						UE_LOGF(LogModularTest, Error, "%ls %ls", *LogPrefix, *Reason);
+						if (!bStaleRun)
+						{
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), Reason);
+						}
+
+						continue;
+					}
+
+					// Always validated, even for a stale run: skipping this would let a stale run mark a companion ready before its content was ever prepared.
+					if (!PrepareTestCompanionContent(*Plugin, BlockingReason))
+					{
+						UE_LOGF(LogModularTest, Error, "%ls TestCompanion '%ls' content is not ready: %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *BlockingReason);
+						if (!bStaleRun)
+						{
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), BlockingReason);
+						}
+
 						continue;
 					}
 
@@ -626,8 +774,17 @@ namespace UE::MTF
 
 					if (!bStaleRun)
 					{
-						// A companion re-mounted in a later dependency batch this run must not stay classified by an earlier batch's failure.
-						RemoveCompanionFailureReason(Result.UnresolvedName.ToString());
+						// A companion re-mounted in a later dependency batch this run must not stay classified by an earlier
+						// batch's failure. Only this phase's own records though: a config-phase failure is about the
+						// request's scope, which mounting does not refute.
+						if (GMountRecordedFailureRefs.Contains(Result.UnresolvedName.ToString()))
+						{
+							RemoveCompanionFailureReason(Result.UnresolvedName.ToString());
+						}
+
+						// The config waterfall runs separately and a resolver need not answer both phases, so a companion
+						// mounted here may carry a skip recorded when it was still undownloaded. It did run; drop it.
+						RemoveCompanionSkipReason(Result.UnresolvedName.ToString());
 					}
 
 					LoadedTestCompanions.Add(Result.UnresolvedName, Handle);
@@ -657,7 +814,7 @@ namespace UE::MTF
 					FString ExistingReason;
 					if (!bStaleRun && !FindCompanionFailureReason(Unresolved.ToString(), ExistingReason))
 					{
-						RecordCompanionFailureReason(Unresolved.ToString(), Reason);
+						RecordMountPhaseFailureReason(Unresolved.ToString(), Reason);
 					}
 				}
 
@@ -679,7 +836,7 @@ namespace UE::MTF
 			TArray<FModularTestUnloadPluginResult> AllResults;
 			TFunction<void(TArray<FModularTestUnloadPluginResult>)> OnComplete;
 			TFunction<bool()> IsCancelled;
-			TUniquePtr<FAsyncTaskNotification> Notification;
+			FMTFProgressScope ProgressScope;
 			int32 CurrentIndex = 0;
 			int32 NumPending = 0;
 		};
@@ -688,35 +845,27 @@ namespace UE::MTF
 		{
 			if (State->IsCancelled && State->IsCancelled())
 			{
-				if (State->Notification)
-				{
-					State->Notification->SetProgressText(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Canceled", "Canceled"));
-					State->Notification->SetComplete(false);
-				}
+				State->ProgressScope.Complete(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Canceled", "Unloading Test Plugins: Canceled"), /*bSuccess*/ false);
 				State->OnComplete(MoveTemp(State->AllResults));
 				return;
 			}
 
 			if (State->CurrentIndex >= State->PluginsToUnloadPerResolver.Num())
 			{
-				if (State->Notification)
-				{
-					State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Complete", "{0} {0}|plural(one=module,other=modules) unloaded"), State->AllResults.Num()));
-					State->Notification->SetComplete(true);
-				}
+				State->ProgressScope.Complete(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Complete", "Unloading Test Plugins: {0} {0}|plural(one=module,other=modules) unloaded"), State->AllResults.Num()), /*bSuccess*/ true);
 				State->OnComplete(MoveTemp(State->AllResults));
 				return;
 			}
 
-			if (State->Notification)
-			{
-				State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.PendingModules", "{0} {0}|plural(one=module,other=modules) unloaded, {1} pending..."), State->AllResults.Num(), State->NumPending));
-			}
+			State->ProgressScope.SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.PendingModules", "Unloading Test Plugins: {0} {0}|plural(one=module,other=modules) unloaded, {1} pending..."), State->AllResults.Num(), State->NumPending));
 
 			const TTuple<TSharedRef<IModularTestResolver>, TArray<TSharedRef<IModularTestResolvedPluginHandle>>>& PluginsToUnloadForResolver = State->PluginsToUnloadPerResolver[State->CurrentIndex];
+
 			PluginsToUnloadForResolver.Key->UnloadPlugins(PluginsToUnloadForResolver.Value,
 				[State](TArray<FModularTestUnloadPluginResult> Results) mutable
 				{
+					// A resolver's claimed success is not yet trustworthy here - UnmountTestCompanions's own OnComplete
+					// re-verifies IsMounted() before treating it as real; releasing content is deferred there too.
 					State->AllResults.Append(MoveTemp(Results));
 					State->NumPending -= State->PluginsToUnloadPerResolver[State->CurrentIndex].Value.Num();
 					State->CurrentIndex++;
@@ -783,13 +932,19 @@ namespace UE::MTF
 					}
 
 					const FString& UnloadedPluginName = Result.UnloadedNameOrError.GetValue();
+					TSharedPtr<IPlugin> Plugin = PM.FindPlugin(UnloadedPluginName);
 
-					if (TSharedPtr<IPlugin> Plugin = PM.FindPlugin(UnloadedPluginName);
-						Plugin && Plugin->IsMounted())
+					if (Plugin && Plugin->IsMounted())
 					{
 						UE_LOGF(LogModularTest, Error, "%ls Resolver claimed unload success for '%ls' but plugin is still mounted.", *LogPrefix, *UnloadedPluginName);
 						Result.UnloadedNameOrError = MakeError(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Error.StillMounted", "A resolver claimed it had unloaded this plugin, but it is still mounted."));
 						continue;
+					}
+
+					// Verified above, not just claimed by the resolver, so its content is safe to unroot now.
+					if (Plugin)
+					{
+						ReleaseTestCompanionContent(*Plugin);
 					}
 
 					UE_LOGF(LogModularTest, Display, "%ls Successfully unloaded TestCompanion '%ls'.", *LogPrefix, *UnloadedPluginName);
@@ -815,11 +970,10 @@ namespace UE::MTF
 				OnComplete(MoveTemp(UnloadedPluginNames), MoveTemp(UnloadResults));
 			};
 
+		// A stage started after its operation was canceled would otherwise open a fresh toast only to close it as a failure.
+		if (!(State->IsCancelled && State->IsCancelled()))
 		{
-			FAsyncTaskNotificationConfig NotificationConfig;
-			NotificationConfig.TitleText = NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Title", "Unloading Test Plugins");
-			NotificationConfig.bKeepOpenOnFailure = true;
-			State->Notification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+			State->ProgressScope = FMTFProgressScope::Acquire(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Title", "Unloading Test Plugins"));
 		}
 
 		Private::AdvanceUnmountTestCompanions(State);

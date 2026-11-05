@@ -10,6 +10,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularTestSuite)
 
+void UModularTestSuite::SetTestConfigOwner(const FString& Owner)
+{
+	TestConfigOwner = Owner;
+}
+
+FString UModularTestSuite::GetTestConfigOwner() const
+{
+	return TestConfigOwner;
+}
+
 void UModularTestSuite::SetupTestSuite_Implementation()
 {
 }
@@ -81,6 +91,11 @@ FGuid UModularTestSuite::GetWorkerConfigurationGuid_Implementation() const
 FString UModularTestSuite::GetLiveStatusText_Implementation() const
 {
 	return FString();
+}
+
+bool UModularTestSuite::AreWorkerCompanionsPending() const
+{
+	return false;
 }
 
 void UModularTestSuite::OnBeforeTest(UModularTest* Test)

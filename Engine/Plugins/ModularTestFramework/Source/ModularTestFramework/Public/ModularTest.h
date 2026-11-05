@@ -148,6 +148,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API void AddExpectedError(const FString& Pattern, int32 Occurrences = 0);
 
+	/** True when an AddExpectedError pattern covers this message. Thread-safe: reads MTF's mirror of the patterns. */
+	MODULARTESTFRAMEWORK_API bool IsExpectedErrorMessage(const FString& Message) const;
+
 	/** True if any recorded error doesn't match an expected pattern. Run BEFORE HasMetExpectedErrors. */
 	MODULARTESTFRAMEWORK_API bool HasUnexpectedErrors();
 

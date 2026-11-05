@@ -5,6 +5,7 @@
 #include "E2E/MTFBackendRequirement.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFRoles.h"
+#include "GameFramework/GameModeBase.h"
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
 #include "ModularTestLiveEvents.h"
@@ -21,15 +22,41 @@ namespace UE::MTF::E2E
 			return FMTFBackendRequirement();
 		}
 
-		// This const_cast is safe only by the pure-builder contract DeclareTopology's declaration carries; a const virtual would put that guarantee in the signature instead.
 		FMTFEnvBuilder Builder;
-		const_cast<UE2EModularTestSuite*>(E2ESuite)->DeclareTopology(Builder);
+		E2ESuite->BuildEffectiveTopology(Builder);
 
 		FMTFBackendRequirement Requirement;
 		Requirement.RequiredBackend = Builder.GetRequiredBackend();
 		Requirement.Applicability = Requirement.RequiredBackend.IsSet() ? EMTFBackendApplicability::Requires : EMTFBackendApplicability::Agnostic;
 
 		return Requirement;
+	}
+
+	bool DoesTopologyRequireRendering(const FMTFEnvBuilder& Builder)
+	{
+		for (const FMTFRoleSpec& Role : Builder.GetRoles())
+		{
+			if (Role.UsesRendering())
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	bool DoesSuiteRequireRendering(const UModularTestSuite* Suite)
+	{
+		const UE2EModularTestSuite* E2ESuite = Cast<UE2EModularTestSuite>(Suite);
+		if (E2ESuite == nullptr)
+		{
+			return false;
+		}
+
+		FMTFEnvBuilder Builder;
+		E2ESuite->BuildEffectiveTopology(Builder);
+
+		return DoesTopologyRequireRendering(Builder);
 	}
 }
 
@@ -45,12 +72,45 @@ void UE2EModularTestSuite::DeclareTopology(FMTFEnvBuilder& Builder)
 	Builder.RequireClient();
 }
 
+void UE2EModularTestSuite::BuildEffectiveTopology(FMTFEnvBuilder& Builder) const
+{
+	// This const_cast is safe only by the pure-builder contract DeclareTopology's declaration carries; a const virtual would put that guarantee in the signature instead.
+	const_cast<UE2EModularTestSuite*>(this)->DeclareTopology(Builder);
+
+	Builder.RequireClientsAtLeast(GetDeclaredClientCount());
+	Builder.RequireServerMapWhereUnset(GetDeclaredMap());
+	Builder.RequireServerGameModeWhereUnset(GetDeclaredGameMode());
+
+	const EMTFBackend DeclaredBackend = GetDeclaredBackend();
+	if (DeclaredBackend != EMTFBackend::Unknown && !Builder.GetRequiredBackend().IsSet())
+	{
+		Builder.RequireBackend(DeclaredBackend);
+	}
+
+	int32 ClientCount = 0;
+	for (const FMTFRoleSpec& Role : Builder.GetRoles())
+	{
+		if (!Role.IsServer())
+		{
+			++ClientCount;
+		}
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < ClientCount; ++ClientIndex)
+	{
+		if (RequiresClientRendering(ClientIndex))
+		{
+			Builder.RequireClientRendering(ClientIndex);
+		}
+	}
+}
+
 void UE2EModularTestSuite::SetupTestSuite_Implementation()
 {
 	Super::SetupTestSuite_Implementation();
 
 	FMTFEnvBuilder Builder;
-	DeclareTopology(Builder);
+	BuildEffectiveTopology(Builder);
 
 	const TOptional<EMTFBackend> Required = Builder.GetRequiredBackend();
 	if (Required.IsSet())
@@ -69,6 +129,29 @@ void UE2EModularTestSuite::SetupTestSuite_Implementation()
 			bSetupComplete = true;
 			return;
 		}
+	}
+
+	const bool bRequiresRendering = UE::MTF::E2E::DoesTopologyRequireRendering(Builder);
+
+	// Ahead of InitBackend: a rendering role cannot claim a prewarmed -NullRHI slot, so letting setup proceed cold-spawns the worker this skip exists to avoid.
+	if (bRequiresRendering && !UE::MTF::E2E::HostAllowsWorkerRendering())
+	{
+		const FString Reason = FString::Printf(TEXT("Suite %ls declares a rendering role; this host has no renderer. Pass -MTF.E2E.WorkerRendering=1 on cmdline to run this suite."), *GetClass()->GetName());
+		UE_LOGF(LogMTFE2ESuite, Display, "%ls", *Reason);
+		SetShouldSkipTests(true, Reason);
+		bSetupComplete = true;
+		return;
+	}
+
+	const TSubclassOf<AGameModeBase> DeclaredGameMode = GetDeclaredGameMode();
+	if (DeclaredGameMode != nullptr && DeclaredGameMode->HasAnyClassFlags(CLASS_Abstract))
+	{
+		UE_LOGF(LogMTFE2ESuite, Warning, "Suite %ls declared abstract game mode %ls; ignored, so the server falls through to the default layers.", *GetClass()->GetName(), *DeclaredGameMode->GetPathName());
+	}
+
+	if (bRequiresRendering && UMTFEnv::GetRequestedBackend() == EMTFBackend::InProcess)
+	{
+		UE_LOGF(LogMTFE2ESuite, Warning, "Suite %ls declares a rendering role, but the resolved backend is InProcess, which ignores it. Declare MultiProcess to get a rendering client.", *GetClass()->GetName());
 	}
 
 	Env = NewObject<UMTFEnv>(this);
@@ -103,6 +186,17 @@ FString UE2EModularTestSuite::BuildRoleStatusText() const
 	}
 
 	return RoleStatus;
+}
+
+bool UE2EModularTestSuite::AreWorkerCompanionsPending() const
+{
+	// A suite that has already failed or been told to skip runs no tests, so there is nothing left to hold back.
+	if (HasErrors() || ShouldSkipTests())
+	{
+		return false;
+	}
+
+	return Env != nullptr && Env->AreWorkerCompanionsPending();
 }
 
 FString UE2EModularTestSuite::GetLiveStatusText_Implementation() const
@@ -353,4 +447,29 @@ int32 UE2EModularTestSuite::GetAdditionalClientPrewarmCount_Implementation() con
 bool UE2EModularTestSuite::AllowSharedEnvBoundary_Implementation() const
 {
 	return true;
+}
+
+int32 UE2EModularTestSuite::GetDeclaredClientCount_Implementation() const
+{
+	return 0;
+}
+
+bool UE2EModularTestSuite::RequiresClientRendering_Implementation(int32 ClientIndex) const
+{
+	return false;
+}
+
+FString UE2EModularTestSuite::GetDeclaredMap_Implementation() const
+{
+	return FString();
+}
+
+TSubclassOf<AGameModeBase> UE2EModularTestSuite::GetDeclaredGameMode_Implementation() const
+{
+	return nullptr;
+}
+
+EMTFBackend UE2EModularTestSuite::GetDeclaredBackend_Implementation() const
+{
+	return EMTFBackend::Unknown;
 }

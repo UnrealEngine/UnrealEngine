@@ -19,6 +19,11 @@ class UModularTestSuite : public UObject
 	GENERATED_BODY()
 
 public:
+	MODULARTESTFRAMEWORK_API void SetTestConfigOwner(const FString& Owner);
+
+	UFUNCTION(BlueprintPure, Category = "Modular Test Suite")
+	MODULARTESTFRAMEWORK_API FString GetTestConfigOwner() const;
+
 	UFUNCTION(BlueprintNativeEvent, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API void SetupTestSuite();
 
@@ -40,8 +45,8 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API float GetPhaseTimeout() const;
 
-	/** When false, tests in this suite are skipped by bare -ModularTest.RunAll. Explicit
-	 *  -ModularTest.Run=<plugin>, -ModularTest.Tags=, or -ModularTest.ExcludeTags= still run them. */
+	/** When false, tests in this suite are skipped by unselected sweeps (-ModularTest.Run=<plugin> and -ModularTest.RunAll).
+	 *  A matching -ModularTest.Filter=<name> or a positively-matching -TagFilter= expression still runs them. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API bool ShouldRunByDefault() const;
 
@@ -79,6 +84,8 @@ public:
 	/** One-line live diagnostic for the phase currently in flight; empty means nothing to report. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API FString GetLiveStatusText() const;
+
+	MODULARTESTFRAMEWORK_API virtual bool AreWorkerCompanionsPending() const;
 
 	/** Called by the runner before each test's Setup phase. Override to take
 	 *  per-test snapshots or start per-test capture (e.g. leak detection). */
@@ -128,6 +135,7 @@ private:
 	bool bShouldSkip = false;
 	bool bSkipFromFailure = false;
 	FString SkipReason;
+	FString TestConfigOwner;
 };
 
 /**

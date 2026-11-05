@@ -10,6 +10,7 @@
 #include "HAL/CriticalSection.h"
 #include "IModularTestResolver.h"
 #include "MTFAutomationShim.h"
+#include "MTFPluginMountGameFeatureObserver.h"
 #include "ModularTestLiveEvents.h"
 #include "ModularTestSuite.h"
 #include "ModularTestLog.h"
@@ -72,6 +73,7 @@ void FModularTestFrameworkModule::StartupModule()
 	FCoreDelegates::OnEnginePreExit.AddLambda([]()
 	{
 		FMTFWorkerEndpoint::StopBootstrapListener();
+		UMTFPluginMountGameFeatureObserver::Shutdown();
 	});
 
 	FString IgnoredRunFilter;
@@ -118,6 +120,7 @@ void FModularTestFrameworkModule::ShutdownModule()
 	Pool.Reset();
 #endif
 
+	UMTFPluginMountGameFeatureObserver::Shutdown();
 	FModularTestLiveEvents::Shutdown();
 }
 
@@ -354,6 +357,16 @@ void UModularTest::AddExpectedError(const FString& Pattern, int32 Occurrences)
 	// FAutomationTestBase::AddExpectedError shares our occurrence semantics verbatim:
 	// >0 = exact count, 0 = at least once, <0 = silently ignore.
 	Shim->AddExpectedError(Pattern, EAutomationExpectedErrorFlags::Contains, Occurrences);
+	Shim->MirrorExpectedError(Pattern, EAutomationExpectedErrorFlags::Contains, Occurrences);
+#endif
+}
+
+bool UModularTest::IsExpectedErrorMessage(const FString& Message) const
+{
+#if WITH_MODULAR_TEST_RUNNER
+	return Shim->IsExpectedErrorThreadSafe(Message);
+#else
+	return false;
 #endif
 }
 

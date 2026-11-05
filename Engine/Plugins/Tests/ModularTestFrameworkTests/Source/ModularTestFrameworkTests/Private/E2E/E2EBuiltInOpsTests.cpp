@@ -222,3 +222,145 @@ void UMTFAcc_BuiltIn_RunInlineSpawn_ObjectHandle_Roundtrip::RunTest_E2E_Implemen
 		[ClientOps, &ServerPawn]() { return !ClientOps->ObjectExists(ServerPawn); });
 	TEST_ASSERT_TRUE(TEXT("ObjectExists false after destroy replicates"), bGone);
 }
+
+void UMTFAcc_BuiltIn_SetActorObjectProperty_RoundTrip::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
+{
+	UMTFBuiltInServerOps* Ops = RequireServerOps<UMTFBuiltInServerOps>(Server);
+	if (HasFatalFailure())
+	{
+		return;
+	}
+
+	const FActorHandle Target = Ops->SpawnActor(AMTFAcc_ObjectPropertyTarget::StaticClass(), FTransform::Identity);
+	const FActorHandle Linked = Ops->SpawnActor(ADefaultPawn::StaticClass(), FTransform::Identity);
+	TEST_REQUIRE_TRUE(TEXT("Target handle valid"), Target.IsValid());
+	TEST_REQUIRE_TRUE(TEXT("Linked handle valid"), Linked.IsValid());
+
+	const bool bWrote = Ops->SetActorObjectProperty(Target, TEXT("LinkedActor"), Linked);
+	TEST_ASSERT_TRUE(TEXT("SetActorObjectProperty reports success"), bWrote);
+
+	const FActorHandle ReadBack = Ops->GetActorObjectProperty(Target, TEXT("LinkedActor"));
+	TEST_ASSERT_TRUE(TEXT("Read-back handle valid"), ReadBack.IsValid());
+	TEST_ASSERT_TRUE(TEXT("Read-back resolves to the same actor that was written"), ReadBack.ServerActorPath == Linked.ServerActorPath);
+
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Target));
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Linked));
+}
+
+void UMTFAcc_BuiltIn_SetActorObjectProperty_UnknownProperty::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
+{
+	UMTFBuiltInServerOps* Ops = RequireServerOps<UMTFBuiltInServerOps>(Server);
+	if (HasFatalFailure())
+	{
+		return;
+	}
+
+	const FActorHandle Target = Ops->SpawnActor(AMTFAcc_ObjectPropertyTarget::StaticClass(), FTransform::Identity);
+	const FActorHandle Linked = Ops->SpawnActor(ADefaultPawn::StaticClass(), FTransform::Identity);
+	TEST_REQUIRE_TRUE(TEXT("Target handle valid"), Target.IsValid());
+	TEST_REQUIRE_TRUE(TEXT("Linked handle valid"), Linked.IsValid());
+
+	const bool bWrote = Ops->SetActorObjectProperty(Target, TEXT("NoSuchProperty"), Linked);
+	TEST_ASSERT_FALSE(TEXT("Unknown property name is rejected, not silently ignored"), bWrote);
+
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Target));
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Linked));
+}
+
+void UMTFAcc_BuiltIn_SetActorObjectProperty_UnresolvableValue::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
+{
+	UMTFBuiltInServerOps* Ops = RequireServerOps<UMTFBuiltInServerOps>(Server);
+	if (HasFatalFailure())
+	{
+		return;
+	}
+
+	const FActorHandle Target = Ops->SpawnActor(AMTFAcc_ObjectPropertyTarget::StaticClass(), FTransform::Identity);
+	TEST_REQUIRE_TRUE(TEXT("Target handle valid"), Target.IsValid());
+
+	const FActorHandle Invalid;
+	const bool bWrote = Ops->SetActorObjectProperty(Target, TEXT("LinkedActor"), Invalid);
+	TEST_ASSERT_FALSE(TEXT("An unresolvable value handle is rejected, not written as null"), bWrote);
+
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Target));
+}
+
+void UMTFAcc_BuiltIn_SetActorObjectProperty_MangledVerseName::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
+{
+	UMTFBuiltInServerOps* Ops = RequireServerOps<UMTFBuiltInServerOps>(Server);
+	if (HasFatalFailure())
+	{
+		return;
+	}
+
+	const FActorHandle Target = Ops->SpawnActor(AMTFAcc_ObjectPropertyTarget::StaticClass(), FTransform::Identity);
+	const FActorHandle Linked = Ops->SpawnActor(ADefaultPawn::StaticClass(), FTransform::Identity);
+	TEST_REQUIRE_TRUE(TEXT("Target handle valid"), Target.IsValid());
+	TEST_REQUIRE_TRUE(TEXT("Linked handle valid"), Linked.IsValid());
+
+	const bool bWrote = Ops->SetActorObjectProperty(Target, TEXT("MangledStyleLinkedActor"), Linked);
+	TEST_ASSERT_TRUE(TEXT("Lookup by the unmangled Verse source name succeeds against a CRC-mangled UPROPERTY"), bWrote);
+
+	const FActorHandle ReadBack = Ops->GetActorObjectProperty(Target, TEXT("MangledStyleLinkedActor"));
+	TEST_ASSERT_TRUE(TEXT("Read-back resolves to the same actor that was written"), ReadBack.ServerActorPath == Linked.ServerActorPath);
+
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Target));
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Linked));
+}
+
+void UMTFAcc_BuiltIn_SetActorAssetProperty_RoundTrip::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
+{
+	UMTFBuiltInServerOps* Ops = RequireServerOps<UMTFBuiltInServerOps>(Server);
+	if (HasFatalFailure())
+	{
+		return;
+	}
+
+	const FActorHandle Target = Ops->SpawnActor(AMTFAcc_ObjectPropertyTarget::StaticClass(), FTransform::Identity);
+	TEST_REQUIRE_TRUE(TEXT("Target handle valid"), Target.IsValid());
+
+	const FSoftObjectPath LinkedAsset(GetMutableDefault<UMTFAcc_AssetPropertyValue>());
+	const bool bWrote = Ops->SetActorAssetProperty(Target, TEXT("LinkedAsset"), LinkedAsset);
+	TEST_ASSERT_TRUE(TEXT("SetActorAssetProperty reports success"), bWrote);
+
+	const FSoftObjectPath ReadBack = Ops->GetActorAssetProperty(Target, TEXT("LinkedAsset"));
+	TEST_ASSERT_TRUE(TEXT("Read-back path matches the asset that was written"), ReadBack == LinkedAsset);
+
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Target));
+}
+
+void UMTFAcc_BuiltIn_SetActorAssetProperty_UnknownProperty::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
+{
+	UMTFBuiltInServerOps* Ops = RequireServerOps<UMTFBuiltInServerOps>(Server);
+	if (HasFatalFailure())
+	{
+		return;
+	}
+
+	const FActorHandle Target = Ops->SpawnActor(AMTFAcc_ObjectPropertyTarget::StaticClass(), FTransform::Identity);
+	TEST_REQUIRE_TRUE(TEXT("Target handle valid"), Target.IsValid());
+
+	const FSoftObjectPath LinkedAsset(GetMutableDefault<UMTFAcc_AssetPropertyValue>());
+	const bool bWrote = Ops->SetActorAssetProperty(Target, TEXT("NoSuchProperty"), LinkedAsset);
+	TEST_ASSERT_FALSE(TEXT("Unknown property name is rejected, not silently ignored"), bWrote);
+
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Target));
+}
+
+void UMTFAcc_BuiltIn_SetActorAssetProperty_UnresolvableValue::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
+{
+	UMTFBuiltInServerOps* Ops = RequireServerOps<UMTFBuiltInServerOps>(Server);
+	if (HasFatalFailure())
+	{
+		return;
+	}
+
+	const FActorHandle Target = Ops->SpawnActor(AMTFAcc_ObjectPropertyTarget::StaticClass(), FTransform::Identity);
+	TEST_REQUIRE_TRUE(TEXT("Target handle valid"), Target.IsValid());
+
+	const FSoftObjectPath Unresolvable(TEXT("/Game/MTFAcc_NoSuchAsset.MTFAcc_NoSuchAsset"));
+	const bool bWrote = Ops->SetActorAssetProperty(Target, TEXT("LinkedAsset"), Unresolvable);
+	TEST_ASSERT_FALSE(TEXT("An unresolvable soft path is rejected, not written as null"), bWrote);
+
+	TEST_ASSERT_TRUE(TEXT("DestroyActor cleanup"), Ops->DestroyActor(Target));
+}

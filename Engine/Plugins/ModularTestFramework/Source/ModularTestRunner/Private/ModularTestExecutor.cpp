@@ -29,8 +29,6 @@
 #include "IAutomationControllerModule.h"
 #include "IAutomationControllerManager.h"
 #include "Logging/StructuredLog.h"
-#include "Misc/App.h"
-#include "Misc/AsyncTaskNotification.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -40,8 +38,12 @@
 #include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
+#include "IPythonScriptPlugin.h"
 #include "MessageLogModule.h"
 #endif
+
+// Matches the core state-trace lines in AutomationTest.cpp; parsed for crash attribution, so emitted unconditionally.
+DEFINE_LOG_CATEGORY_STATIC(LogAutomationTestStateTrace, Log, All);
 
 #define LOCTEXT_NAMESPACE "ModularTestExecutor"
 
@@ -61,16 +63,6 @@ namespace
 	constexpr double ToastElapsedMinSeconds = 5.0;
 
 	constexpr int32 ToastActivityMaxChars = 96;
-
-	// Each SetProgressText queues its own game-thread ticker carrying a text snapshot, so pushing one per tick
-	// builds a backlog that keeps replaying stale lines long after the run ends. Cap the refresh instead.
-	constexpr double ToastRefreshSeconds = 0.25;
-
-	bool CanRenderRunNotification()
-	{
-		// Without a Slate app FAsyncTaskNotification falls back to the logging impl, which prints every progress update; headless belongs to the log heartbeat.
-		return FApp::CanEverRender() && !IsRunningCommandlet();
-	}
 
 	void LogModularTestResult(const FString& TestName, const TCHAR* Outcome, double DurationSeconds)
 	{
@@ -142,7 +134,12 @@ namespace UE::MTF
 	static bool GRunOverridesApplied = false;
 
 #if WITH_EDITOR
+	// Ref-counted so nested Apply/Release pairs (eg, the run-override self-test inside a run) leave the enclosing run's holds in place.
+	static int32 GRunHoldCount = 0;
+
 	static TOptional<bool> GSavedMessageLogPopupDisabled;
+
+	static const FName GPythonContentAllowAllOwner = "ModularTestFramework";
 #endif
 
 	void ApplyRunOverrides(const FModularTestRunOverrides& Overrides)
@@ -150,16 +147,30 @@ namespace UE::MTF
 		check(IsInGameThread());
 
 #if WITH_EDITOR
-		// A popup mid-run steals focus, and the CVar holds against modules that re-enable the display mid-run; the log still accumulates for inspection afterwards.
-		if (!GSavedMessageLogPopupDisabled.IsSet())
+		// Counted before acquiring: registering the Python override may synchronously run Python that re-enters the run-override lifecycle.
+		if (++GRunHoldCount == 1)
 		{
+			// A popup mid-run steals focus, and the CVar holds against modules that re-enable the display mid-run; the log still accumulates for inspection afterwards.
 			if (IConsoleVariable* DisableMessageLogPopup = IConsoleManager::Get().FindConsoleVariable(TEXT("MessageLog.DisablePopup")))
 			{
 				GSavedMessageLogPopupDisabled = DisableMessageLogPopup->GetBool();
 				DisableMessageLogPopup->Set(true);
 			}
+
+			// Shipping Python (eg, a locked-down editor build) denies content Python by default; held until the run boundary so Python tests stay admitted from discovery through the run.
+			if (IPythonScriptPlugin* PythonPlugin = IPythonScriptPlugin::Get())
+			{
+				PythonPlugin->RegisterPythonContentAllowAllOverride(GPythonContentAllowAllOwner);
+			}
 		}
 #endif
+
+		ApplyRunOverrideKnobs(Overrides);
+	}
+
+	void ApplyRunOverrideKnobs(const FModularTestRunOverrides& Overrides)
+	{
+		check(IsInGameThread());
 
 		// All-unset means the run carries no overrides; skipping keeps hosts that push the setters directly untouched.
 		if (!Overrides.SuspendTimeouts.IsSet() && !Overrides.TimeoutScale.IsSet() && !Overrides.RecycleEnv.IsSet())
@@ -180,15 +191,25 @@ namespace UE::MTF
 		check(IsInGameThread());
 
 #if WITH_EDITOR
-		// Restored ahead of the knob gate: the suppression applies even to runs that carry no knob overrides.
-		if (GSavedMessageLogPopupDisabled.IsSet())
+		// Released ahead of the knob gate: the holds apply even to runs that carry no knob overrides.
+		// A release with nothing held is a no-op, so the registration and cancel paths can release a replaced run's leftovers unconditionally.
+		// Counted before releasing: unregistering the Python override may synchronously run Python that re-enters the run-override lifecycle.
+		if (GRunHoldCount > 0 && --GRunHoldCount == 0)
 		{
-			if (IConsoleVariable* DisableMessageLogPopup = IConsoleManager::Get().FindConsoleVariable(TEXT("MessageLog.DisablePopup")))
+			if (GSavedMessageLogPopupDisabled.IsSet())
 			{
-				DisableMessageLogPopup->Set(GSavedMessageLogPopupDisabled.GetValue());
+				if (IConsoleVariable* DisableMessageLogPopup = IConsoleManager::Get().FindConsoleVariable(TEXT("MessageLog.DisablePopup")))
+				{
+					DisableMessageLogPopup->Set(GSavedMessageLogPopupDisabled.GetValue());
+				}
+
+				GSavedMessageLogPopupDisabled.Reset();
 			}
 
-			GSavedMessageLogPopupDisabled.Reset();
+			if (IPythonScriptPlugin* PythonPlugin = IPythonScriptPlugin::Get())
+			{
+				PythonPlugin->UnregisterPythonContentAllowAllOverride(GPythonContentAllowAllOwner);
+			}
 		}
 #endif
 
@@ -350,7 +371,7 @@ void FModularTestExecutor::TickLiveFeedback()
 		Activity = Status.CurrentTestPath.IsEmpty() ? Status.PhaseDisplayName : Status.CurrentTestPath;
 	}
 
-	if (RunNotification.IsValid() && !Activity.IsEmpty() && CanRenderRunNotification())
+	if (RunNotification.IsValid() && !Activity.IsEmpty())
 	{
 		FString TimeText;
 
@@ -364,16 +385,7 @@ void FModularTestExecutor::TickLiveFeedback()
 		const FString ActivityText = Activity.Len() > ToastActivityMaxChars ? FString(TEXT("...")) + Activity.Right(ToastActivityMaxChars - 3) : Activity;
 
 		const FString ProgressText = FString::Printf(TEXT("(%d/%d) %ls%ls"), FMath::Min(Status.CompletedTests, Status.TotalTests), Status.TotalTests, *ActivityText, *TimeText);
-
-		const bool bTextChanged = ProgressText != LastToastProgressText;
-		const bool bRefreshWindowElapsed = NowSeconds - LastToastPushSeconds >= ToastRefreshSeconds;
-
-		if (bTextChanged && bRefreshWindowElapsed)
-		{
-			LastToastProgressText = ProgressText;
-			LastToastPushSeconds = NowSeconds;
-			RunNotification->SetProgressText(FText::FromString(ProgressText));
-		}
+		RunNotification.SetProgressText(FText::FromString(ProgressText));
 	}
 
 	// The heartbeat reports a wait; a skip cascade has none.
@@ -546,6 +558,43 @@ FModularTestExecutor::~FModularTestExecutor()
 	Cleanup();
 }
 
+void FModularTestExecutor::SetDiscoveryFailures(TSet<FString> Companions, TSet<FString> Plugins, const TMap<FString, TSet<FString>>& InNonOwnerClaimantsByCompanion)
+{
+	DiscoveryFailedCompanions = MoveTemp(Companions);
+	DiscoveryFailedPlugins = MoveTemp(Plugins);
+	NonOwnerClaimantsByCompanion = InNonOwnerClaimantsByCompanion;
+
+	// A discovery failure blames only the elected owner, and it leaves every claimant of that companion with no tests at
+	// all, so nothing else can ever mark them; this is the one fan-out the partition does not make redundant.
+	if (bTestDependenciesEnabled)
+	{
+		for (const FString& FailedCompanion : DiscoveryFailedCompanions)
+		{
+			if (const TSet<FString>* NonOwnerClaimants = NonOwnerClaimantsByCompanion.Find(FailedCompanion))
+			{
+				DiscoveryFailedPlugins.Append(*NonOwnerClaimants);
+			}
+		}
+	}
+
+	FailedCompanions = DiscoveryFailedCompanions;
+	FailedPlugins = DiscoveryFailedPlugins;
+}
+
+void FModularTestExecutor::SetUnhostedPrerequisites(TSet<FString> Refused, TSet<FString> Failed)
+{
+	UnhostedRefusedPrerequisites = MoveTemp(Refused);
+	UnhostedFailedPrerequisites = MoveTemp(Failed);
+
+	SkippedCompanions.Append(UnhostedRefusedPrerequisites);
+	FailedCompanions.Append(UnhostedFailedPrerequisites);
+}
+
+bool FModularTestExecutor::HasRunFailures() const
+{
+	return NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0 || !DiscoveryFailedCompanions.IsEmpty();
+}
+
 void FModularTestExecutor::RegisterBucket(const FString& BucketKey, TSharedRef<FModularTestBucket> Bucket, const TArray<FString>& TestPaths, const TArray<UModularTest*>& Tests, const TArray<FString>& InnerSpecPaths, int32 SortPriority)
 {
 	check(TestPaths.Num() == Tests.Num());
@@ -622,6 +671,35 @@ bool FModularTestExecutor::ShouldSkipForUnsatisfiedPrereq(const FString& Compani
 	return false;
 }
 
+void FModularTestExecutor::RecordFailedPlugin(const FString& PluginName, TSet<FString>& OutFailedPlugins)
+{
+	if (PluginName.IsEmpty())
+	{
+		return;
+	}
+
+	OutFailedPlugins.Add(PluginName);
+}
+
+bool FModularTestExecutor::ShouldSkipForFailedPluginDependency(const TSet<FString>* Deps, const TSet<FString>& InFailedPlugins, FString& OutFailedDep)
+{
+	if (!Deps)
+	{
+		return false;
+	}
+
+	for (const FString& FailedPlugin : InFailedPlugins)
+	{
+		if (Deps->Contains(FailedPlugin))
+		{
+			OutFailedDep = FailedPlugin;
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FModularTestExecutor::RecordPrereqSuiteFailure(const FString& Companion, const FString& PluginName, bool bTestDependenciesEnabled, TSet<FString>& OutFailedCompanions, TSet<FString>& OutFailedPlugins)
 {
 	if (!Companion.IsEmpty())
@@ -629,9 +707,9 @@ void FModularTestExecutor::RecordPrereqSuiteFailure(const FString& Companion, co
 		OutFailedCompanions.Add(Companion);
 	}
 
-	if (bTestDependenciesEnabled && !PluginName.IsEmpty())
+	if (bTestDependenciesEnabled)
 	{
-		OutFailedPlugins.Add(PluginName);
+		RecordFailedPlugin(PluginName, OutFailedPlugins);
 	}
 }
 
@@ -666,19 +744,8 @@ bool FModularTestExecutor::ShouldSkipEntireBucket(const FModularTestBucket& Buck
 			continue;
 		}
 
-		const TSet<FString>* Deps = DepMap.Find(BucketTest->GetPluginName());
-		bool bThisTestSkips = false;
-		if (Deps)
-		{
-			for (const FString& FailedPlugin : FailedPlugins)
-			{
-				if (Deps->Contains(FailedPlugin))
-				{
-					bThisTestSkips = true;
-					break;
-				}
-			}
-		}
+		FString UnusedFailedDep;
+		const bool bThisTestSkips = ShouldSkipForFailedPluginDependency(DepMap.Find(BucketTest->GetPluginName()), FailedPlugins, UnusedFailedDep);
 
 		if (!bThisTestSkips)
 		{
@@ -817,9 +884,10 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 
 		TeardownCurrentHotBucket();
 		RebuildBucketsForPassBoundary();
-		FailedPlugins.Reset();
-		FailedCompanions.Reset();
-		SkippedCompanions.Reset();
+		FailedPlugins = DiscoveryFailedPlugins;
+		FailedCompanions = DiscoveryFailedCompanions;
+		FailedCompanions.Append(UnhostedFailedPrerequisites);
+		SkippedCompanions = UnhostedRefusedPrerequisites;
 		SetupFailedBucketsThisRun.Reset();
 		DispatchedPathsThisPass.Reset();
 
@@ -837,9 +905,9 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	if (!bRunStarted)
 	{
 		// A tally here means a dispatch bypassed the runner and is backing out the prior run's deferred close, knob release included.
-		if (bTallyEmitted)
+		if (bTallyEmitted && !bRunAbandoned)
 		{
-			UE::MTF::ReleaseAppliedRunOverrides();
+			ReleaseOwnedRunOverrides();
 		}
 
 		bRunStarted = true;
@@ -855,15 +923,26 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 
 		UE_LOGF(LogModularTest, Display, "[Executor] Starting %d test(s)", RunApplicableTestCount);
 
-		// No LogCategory: the notification impl echoes every SetProgressText to the log, once per refresh.
-		FAsyncTaskNotificationConfig NotificationConfig;
-		NotificationConfig.TitleText = LOCTEXT("RunTitle", "Modular tests");
-		NotificationConfig.ProgressText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), RunApplicableTestCount);
-		RunNotification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+		bRunDispatchQueued = false;
+		const FText RunStartingText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), RunApplicableTestCount);
+		if (RunNotification.IsValid())
+		{
+			RunNotification.SetProgressText(RunStartingText);
+		}
+		else
+		{
+			// A dispatch that bypassed RunTests (e.g. the Session Frontend after a mount) has no toast handed over.
+			RunNotification = UE::MTF::FMTFProgressScope::Acquire(RunStartingText);
+			if (RunNotification.IsOwner())
+			{
+				RunNotification.SetCancelHandler([]()
+				{
+					FModularTestRunner::CancelTests();
+				});
+			}
+		}
 
 		bFinalTeardownPending = false;
-		LastToastProgressText.Reset();
-		LastToastPushSeconds = 0.0;
 
 		bLiveRunCompletedEmitted = false;
 		EmitLivePhaseEvent(EModularTestPhaseEventType::RunStarted, FString(), FString(), FString(), FString(), 0.0, EModularTestPhaseOutcome::Completed);
@@ -956,6 +1035,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	const EAutomationTestFlags ShimFlags = UE::MTF::MakeFullFlags(Test->GetRequiredContext());
 	Test->Shim = MakeUnique<FMTFAutomationShim>(FullTestPath, ShimFlags);
 
+	UE_LOGF(LogAutomationTestStateTrace, Log, "Test is about to start. Name={%ls}", *FullTestPath);
 	FAutomationTestFramework::Get().OnTestStartEvent.Broadcast(Test->Shim.Get());
 	bStartBroadcast = true;
 
@@ -1076,28 +1156,15 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 
 			if (bTestDependenciesEnabled)
 			{
-				const TSet<FString>* Deps = FModularTestRegistry::Get().GetPluginDependencies().Find(Test->GetPluginName());
-				if (Deps)
+				FString FailedDep;
+				if (ShouldSkipForFailedPluginDependency(FModularTestRegistry::Get().GetPluginDependencies().Find(Test->GetPluginName()), FailedPlugins, FailedDep))
 				{
-					FString FailedDep;
-					for (const FString& FailedPlugin : FailedPlugins)
-					{
-						if (Deps->Contains(FailedPlugin))
-						{
-							FailedDep = FailedPlugin;
-							break;
-						}
-					}
-					if (!FailedDep.IsEmpty())
-					{
-						bCurrentSkipFromFailure = true;
-						CurrentSkipReason = FString::Printf(TEXT("dependency '%ls' failed"), *FailedDep);
-						UE_LOGF(LogModularTest, Display, "SKIP: %ls - dependency '%ls' failed",
-							*Test->GetDisplayName().ToString(), *FailedDep);
-						FailedPlugins.Add(Test->GetPluginName());
-						bSkipped = true;
-						return;
-					}
+					bCurrentSkipFromFailure = true;
+					CurrentSkipReason = FString::Printf(TEXT("dependency '%ls' failed"), *FailedDep);
+					UE_LOGF(LogModularTest, Display, "SKIP: %ls - dependency '%ls' failed", *Test->GetDisplayName().ToString(), *FailedDep);
+					RecordFailedPlugin(Test->GetPluginName(), FailedPlugins);
+					bSkipped = true;
+					return;
 				}
 			}
 			FString UnsatisfiedPrereqCompanion;
@@ -1274,6 +1341,10 @@ void FModularTestExecutor::Cleanup()
 
 	TeardownCurrentHotBucket();
 
+	// A run RunTests queued that never reached its first dispatch still owes the UI its run boundary.
+	const bool bCanceledBeforeFirstDispatch = bRunDispatchQueued;
+	bRunDispatchQueued = false;
+
 	if (RunNotification.IsValid())
 	{
 		// A run whose tally emitted at its natural end was not cancelled: its outcome is read after the synchronous
@@ -1284,7 +1355,7 @@ void FModularTestExecutor::Cleanup()
 		}
 		else
 		{
-			RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), LOCTEXT("RunCancelled", "Run cancelled"), /*bSuccess*/ false);
+			RunNotification.Complete(LOCTEXT("RunCanceled", "Run canceled"), /*bSuccess*/ false);
 			RunNotification.Reset();
 		}
 	}
@@ -1305,14 +1376,15 @@ void FModularTestExecutor::Cleanup()
 
 	// bTallyEmitted also closes a run destroyed after its summary but before the deferred final report ran; that
 	// run finished its tests, so it reports its real outcome. A mid-run destruction or a tally forced by the
-	// controller disabling reads cancelled.
-	if ((bRunStarted || bTallyEmitted) && !bLiveRunCompletedEmitted)
+	// controller disabling reads cancelled. A run canceled before its first dispatch still has a start time:
+	// registration seeds RunStartTime (SeedRunStartTime) before RunTests queues the dispatch.
+	if ((bRunStarted || bTallyEmitted || bCanceledBeforeFirstDispatch) && !bLiveRunCompletedEmitted)
 	{
 		bLiveRunCompletedEmitted = true;
 
 		const bool bNaturalEnd = bTallyEmitted && !bTallyFromControllerDisable;
-		const bool bHasFailures = NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0;
-		const EModularTestPhaseOutcome RunOutcome = bNaturalEnd ? (bHasFailures ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed) : EModularTestPhaseOutcome::Cancelled;
+		const bool bHasFailures = HasRunFailures();
+		const EModularTestPhaseOutcome RunOutcome = bNaturalEnd ? (bHasFailures || DispatchedNothing() ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed) : EModularTestPhaseOutcome::Cancelled;
 
 		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, RunOutcome);
 	}
@@ -1322,7 +1394,10 @@ void FModularTestExecutor::Cleanup()
 	bFinalTeardownPending = false;
 
 	// Cleanup runs after the deferred teardown report on every ending - completion, cancel, destruction - so the run's knobs cover all its work.
-	UE::MTF::ReleaseAppliedRunOverrides();
+	if (!bRunAbandoned)
+	{
+		ReleaseOwnedRunOverrides();
+	}
 
 	UnbindOnTestsComplete();
 }
@@ -1527,9 +1602,48 @@ void FModularTestExecutor::QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UM
 			const float SuiteTimeout = SuiteNow != nullptr ? SuiteNow->GetPhaseTimeout() : 0.0f;
 			SetLivePhaseBudget(SuiteTimeout * static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()));
 
+			const double ScaledSuiteTimeout = SuiteTimeout * UE::MTF::GetEffectiveTimeoutScale();
+			const double CompanionWaitSeconds = UMTFTimeoutSettings::Get()->CompanionRetrySeconds * UE::MTF::GetEffectiveTimeoutScale();
+			TSharedRef<double> PollStartSeconds = MakeShared<double>(FPlatformTime::Seconds());
+			TSharedRef<double> CompanionWaitStartSeconds = MakeShared<double>(0.0);
+
 			PollUntilComplete(
 				FlowHandle,
-				[WeakSuite]() { UModularTestSuite* Suite = WeakSuite.Get(); return !Suite || Suite->IsSetupTestSuiteComplete(); },
+				// Companions are waited on AFTER setup, never inside it: a worker can only resolve them once
+				// preconditions that suite setup itself drives have been met.
+				[WeakSuite, PollStartSeconds, CompanionWaitStartSeconds, CompanionWaitSeconds, ScaledSuiteTimeout]()
+				{
+					UModularTestSuite* Suite = WeakSuite.Get();
+					if (Suite == nullptr)
+					{
+						return true;
+					}
+
+					if (*CompanionWaitStartSeconds == 0.0)
+					{
+						if (!Suite->IsSetupTestSuiteComplete())
+						{
+							return false;
+						}
+
+						// Only wait when the phase budget can absorb the whole wait, so this gate can never be what times a suite out.
+						// Suppressed timeouts have no budget to protect, so the wait is neither cut short nor bounded there.
+						if (!UE::MTF::AreTimeoutsSuppressed() && ScaledSuiteTimeout - (FPlatformTime::Seconds() - *PollStartSeconds) <= CompanionWaitSeconds)
+						{
+							return true;
+						}
+
+						*CompanionWaitStartSeconds = FPlatformTime::Seconds();
+					}
+
+					if (!Suite->AreWorkerCompanionsPending())
+					{
+						return true;
+					}
+
+					// Dispatching costs only the tests from a companion still mounting; holding the suite costs all of them.
+					return !UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - *CompanionWaitStartSeconds >= CompanionWaitSeconds;
+				},
 				SuiteTimeout,
 				[WeakSuite, WeakSelf = AsWeak()]()
 				{
@@ -1694,6 +1808,7 @@ void FModularTestExecutor::EmitEndAndReport(FAutomationTestExecutionInfo&& Info)
 		ErrorCapture->SetCurrentTest(nullptr);
 		Test->Shim->FinalizeForReporting(Info);
 		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
+		UE_LOGF(LogAutomationTestStateTrace, Log, "Test has stopped execution. Name={%ls}", *Test->Shim->GetTestName());
 		bStartBroadcast = false;
 	}
 	FireAndReset(MoveTemp(Info));
@@ -1713,6 +1828,7 @@ void FModularTestExecutor::EmitCancelledEnd()
 		const double Duration = FPlatformTime::Seconds() - TestStartTime;
 		Test->Shim->FinalizeForReporting(false, Duration);
 		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
+		UE_LOGF(LogAutomationTestStateTrace, Log, "Test has stopped execution. Name={%ls}", *Test->Shim->GetTestName());
 	}
 	bStartBroadcast = false;
 }
@@ -1851,17 +1967,17 @@ void FModularTestExecutor::FinishAndReport()
 		++NumPassed;
 	}
 
+	const TSharedRef<FModularTestBucket>* HotBucket = Buckets.Find(CurrentHotBucketKey);
+	const FString HotBucketCompanion = HotBucket ? (*HotBucket)->TestCompanion : FString();
+
 	if (bTestDependenciesEnabled && !Info.bSuccessful)
 	{
-		FailedPlugins.Add(Test->GetPluginName());
+		RecordFailedPlugin(Test->GetPluginName(), FailedPlugins);
 	}
 
-	if (!Info.bSuccessful)
+	if (!Info.bSuccessful && HotBucket)
 	{
-		if (const TSharedRef<FModularTestBucket>* HotBucket = Buckets.Find(CurrentHotBucketKey))
-		{
-			FailedCompanions.Add((*HotBucket)->TestCompanion);
-		}
+		FailedCompanions.Add(HotBucketCompanion);
 	}
 
 	LogModularTestResult(TestName, Outcome, Info.Duration);
@@ -2148,6 +2264,9 @@ void FModularTestExecutor::HandleOnTestsComplete()
 	}
 	bTallyEmitted = true;
 	bRunStarted = false;
+
+	// A run that completes with zero dispatches never reaches the run-start block that normally clears this.
+	bRunDispatchQueued = false;
 	DispatchedPathsThisPass.Reset();
 	LastExclusionSignature.Reset();
 
@@ -2164,12 +2283,12 @@ void FModularTestExecutor::HandleOnTestsComplete()
 	// Field order is a scraped contract; append only. total/passed/failed/skipped include suite phases, and
 	// suite-phases breaks that share out; suite-teardown-failed failures landed on no row, so total excludes them.
 	UE_LOGF(LogModularTest, Display,
-		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed, %d warn (%.1fs), %d suite-phases, %d suite-phase-failed",
-		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, NumWarn, SummaryElapsedSeconds, NumLifecycleOutcomes, SummaryNumSuitePhaseFailed);
+		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed, %d warn (%.1fs), %d suite-phases, %d suite-phase-failed, %d discovery-failed",
+		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, NumWarn, SummaryElapsedSeconds, NumLifecycleOutcomes, SummaryNumSuitePhaseFailed, DiscoveryFailedCompanions.Num());
 
 	// Structured mirror of the aggregate summary for machine consumers.
 	UE_LOGFMT(LogModularTest, Display,
-		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed, {Warn} warn, {SuitePhases} suite-phases, {SuitePhaseFailed} suite-phase-failed in {ElapsedSeconds}s",
+		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed, {Warn} warn, {SuitePhases} suite-phases, {SuitePhaseFailed} suite-phase-failed in {ElapsedSeconds}s, {DiscoveryFailed} discovery-failed",
 		("SchemaVersion", MTFResultsSchemaVersion),
 		("Total", SummaryNumTotal),
 		("Passed", NumPassed),
@@ -2181,7 +2300,8 @@ void FModularTestExecutor::HandleOnTestsComplete()
 		("Warn", NumWarn),
 		("SuitePhases", NumLifecycleOutcomes),
 		("SuitePhaseFailed", SummaryNumSuitePhaseFailed),
-		("ElapsedSeconds", SummaryElapsedSeconds));
+		("ElapsedSeconds", SummaryElapsedSeconds),
+		("DiscoveryFailed", DiscoveryFailedCompanions.Num()));
 
 	for (const TPair<FString, int32>& PrereqSkip : PrereqSkipCounts)
 	{
@@ -2270,14 +2390,24 @@ void FModularTestExecutor::CompleteRunNotification()
 	// Formatted at close so every outcome the success flag reads - late teardown failures and xpass included -
 	// shows in the text, not just the color.
 	const int32 SuitePhaseFailed = NumLifecycleFailed + NumSuiteTeardownFailed;
-	const bool bRunSucceeded = NumFailed == 0 && NumXPass == 0 && NumSuiteTeardownFailed == 0;
+	const bool bRunSucceeded = !HasRunFailures();
+
+	// RunTests hands over its toast before the first dispatch, so a run the controller ends without dispatching anything
+	// reaches here too; a green all-zero tally would read as a pass.
+	if (DispatchedNothing())
+	{
+		RunNotification.Complete(LOCTEXT("RunNoTests", "No tests were run"), /*bSuccess*/ false);
+		RunNotification.Reset();
+		return;
+	}
 
 	const FText XPassText = NumXPass > 0 ? FText::Format(LOCTEXT("RunCompleteXPassSegment", ", {0} xpass"), NumXPass) : FText::GetEmpty();
 	const FText PhaseFailedText = SuitePhaseFailed > 0 ? FText::Format(LOCTEXT("RunCompletePhaseFailedSegment", ", {0} suite phases failed"), SuitePhaseFailed) : FText::GetEmpty();
+	const FText DiscoveryFailedText = DiscoveryFailedCompanions.IsEmpty() ? FText::GetEmpty() : FText::Format(LOCTEXT("RunCompleteDiscoveryFailedSegment", ", {0} companions failed discovery"), DiscoveryFailedCompanions.Num());
 	const FText ElapsedText = FText::FromString(FString::Printf(TEXT("%.1f"), FPlatformTime::Seconds() - RunStartTime));
-	const FText CompletionText = FText::Format(LOCTEXT("RunComplete", "{0} passed, {1} warn, {2} failed, {3} skipped{4}{5} ({6}s)"), NumPassed, NumWarn, NumFailed, NumSkipped, XPassText, PhaseFailedText, ElapsedText);
+	const FText CompletionText = FText::Format(LOCTEXT("RunComplete", "{0} passed, {1} warn, {2} failed, {3} skipped{4}{5}{7} ({6}s)"), NumPassed, NumWarn, NumFailed, NumSkipped, XPassText, PhaseFailedText, ElapsedText, DiscoveryFailedText);
 
-	RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), CompletionText, bRunSucceeded);
+	RunNotification.Complete(CompletionText, bRunSucceeded);
 	RunNotification.Reset();
 }
 
@@ -2285,13 +2415,13 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 {
 	// A dispatch racing this deferred close re-enters the run-start block first and clears bTallyEmitted; the new
 	// run then owns the live ticker, the toast and the RunCompleted boundary, so the stale close backs out whole.
-	if (!bTallyEmitted)
+	if (!bTallyEmitted || bRunAbandoned)
 	{
 		return;
 	}
 
 	// The deferred suite teardown above ran under the run's knobs, and the executor outlives the run for re-dispatch.
-	UE::MTF::ReleaseAppliedRunOverrides();
+	ReleaseOwnedRunOverrides();
 
 	FTSTicker::RemoveTicker(LiveTickerHandle);
 	LiveTickerHandle.Reset();
@@ -2316,7 +2446,7 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 			("LateSuitePhaseFailed", LateSuitePhaseFailed));
 	}
 
-	const bool bHasFailures = (NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0);
+	const bool bHasFailures = HasRunFailures();
 
 	// The run ends here, so the progress surface retires here: the final teardown above is the last work it covers.
 	bFinalTeardownPending = false;
@@ -2328,7 +2458,7 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 		// A tally the controller-disable fallback forced is an abort snapshot, so its counters cannot claim completion.
 		if (bTallyFromControllerDisable)
 		{
-			RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), LOCTEXT("RunCancelled", "Run cancelled"), /*bSuccess*/ false);
+			RunNotification.Complete(LOCTEXT("RunCanceled", "Run canceled"), /*bSuccess*/ false);
 			RunNotification.Reset();
 		}
 		else
@@ -2341,7 +2471,7 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 	{
 		bLiveRunCompletedEmitted = true;
 
-		const EModularTestPhaseOutcome RunOutcome = bTallyFromControllerDisable ? EModularTestPhaseOutcome::Cancelled : (bHasFailures ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed);
+		const EModularTestPhaseOutcome RunOutcome = bTallyFromControllerDisable ? EModularTestPhaseOutcome::Cancelled : (bHasFailures || DispatchedNothing() ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed);
 
 		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, RunOutcome);
 	}
@@ -2364,6 +2494,71 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 		const uint8 ExitCode = GIsCriticalError ? 1 : 0;
 		UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code %u.", ExitCode);
 		FPlatformMisc::RequestExitWithStatus(true, ExitCode);
+	}
+}
+
+void FModularTestExecutor::OnRunDispatchQueued(UE::MTF::FMTFProgressScope&& RunProgressScope)
+{
+	RunNotification = MoveTemp(RunProgressScope);
+	bRunDispatchQueued = true;
+}
+
+bool FModularTestExecutor::IsRunDispatchQueued() const
+{
+	return bRunDispatchQueued;
+}
+
+bool FModularTestExecutor::DispatchedNothing() const
+{
+	return CompletedPassCount == 0 && DispatchedPathsThisRun.IsEmpty();
+}
+
+void FModularTestExecutor::AbandonRun()
+{
+	const bool bNaturalEnd = bTallyEmitted && !bTallyFromControllerDisable;
+
+	if (RunNotification.IsValid())
+	{
+		if (bNaturalEnd)
+		{
+			CompleteRunNotification();
+		}
+		else
+		{
+			RunNotification.Complete(LOCTEXT("RunCanceled", "Run canceled"), /*bSuccess*/ false);
+			RunNotification.Reset();
+		}
+	}
+
+	if ((bRunStarted || bRunDispatchQueued || bTallyEmitted) && !bLiveRunCompletedEmitted)
+	{
+		bLiveRunCompletedEmitted = true;
+		const EModularTestPhaseOutcome RunOutcome = bNaturalEnd ? (HasRunFailures() || DispatchedNothing() ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed) : EModularTestPhaseOutcome::Cancelled;
+		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, RunOutcome);
+	}
+
+	bRunDispatchQueued = false;
+	bRunAbandoned = true;
+
+	// The replacing registration releases a replaced run's leftovers itself, so the hold is no longer this executor's to release.
+	bOwnsRunOverrides = false;
+
+	FTSTicker::RemoveTicker(LiveTickerHandle);
+	LiveTickerHandle.Reset();
+}
+
+void FModularTestExecutor::AdoptRunOverrides()
+{
+	bOwnsRunOverrides = true;
+}
+
+void FModularTestExecutor::ReleaseOwnedRunOverrides()
+{
+	if (bOwnsRunOverrides)
+	{
+		// Cleared before the call: releasing may synchronously run Python that re-enters the executor.
+		bOwnsRunOverrides = false;
+		UE::MTF::ReleaseAppliedRunOverrides();
 	}
 }
 

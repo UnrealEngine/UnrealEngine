@@ -93,6 +93,9 @@ struct FMTFResolvedRoleConfig
 	bool bOnlineServices = false;
 
 	UPROPERTY()
+	bool bRendering = false;
+
+	UPROPERTY()
 	FString WorkerExecutable;
 
 	UPROPERTY()
@@ -113,8 +116,10 @@ struct FMTFContentDefaults
 	TOptional<FSoftClassPath> GameMode;
 };
 
+class FMTFEnvBuilder;
 class FMTFRoleSpec;
 class UModularTestFrameworkProjectSettings;
+class UModularTestSuite;
 
 namespace UE::MTF::E2E
 {
@@ -129,8 +134,22 @@ namespace UE::MTF::E2E
 
 	MODULARTESTFRAMEWORK_API FMTFResolvedRoleConfig ResolveMTFRoleConfig(const FMTFRoleSpec& Spec);
 
+	// Extra worker cmdline args freeze at spawn like launch state does; folding them keeps two suites that differ only in extra args from warm re-attaching each other's workers. All-empty args return the guid untouched so the default pre-spawn family is preserved.
+	MODULARTESTFRAMEWORK_API FGuid FoldExtraWorkerArgsIntoConfigGuid(const FGuid& ConfigGuid, const FString& ExtraServerArgs, const TArray<FString>& ExtraClientArgs);
+
+	// The claim identity a suite's MultiProcess backend uses: worker-config guid folded with timeout state, role launch state, and extra worker args. Every prewarm stamp must come from this same computation or the prewarmed worker dies at first claim.
+	MODULARTESTFRAMEWORK_API FGuid ComputeSuiteClaimIdentity(const UModularTestSuite* Suite, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients);
+
 	// Spec-declared role launch state freezes at spawn; folding it into the claim identity makes a suite with different launch modes respawn instead of re-attaching a mismatched warm worker. Identity is unchanged when every role is in the default state.
 	MODULARTESTFRAMEWORK_API FGuid FoldRoleLaunchStateIntoConfigGuid(const FGuid& ConfigGuid, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients);
+
+	// The spawn arg and the rendering skip must share one answer: a worker given a real RHI dies selecting an adapter on a GPU-less host.
+	MODULARTESTFRAMEWORK_API bool HostAllowsWorkerRendering();
+
+	MODULARTESTFRAMEWORK_API bool DoesSuiteRequireRendering(const UModularTestSuite* Suite);
+
+	// For a caller that already built the suite's effective topology; rebuilding it would run the suite's declarations a second time.
+	MODULARTESTFRAMEWORK_API bool DoesTopologyRequireRendering(const FMTFEnvBuilder& Builder);
 }
 
 struct FMTFRoleSetupOp
@@ -183,6 +202,8 @@ public:
 
 	// One-line detail on whatever this backend is currently blocked on; empty means nothing to report.
 	virtual FString GetLiveStatusText() const { return FString(); }
+
+	virtual bool AreWorkerCompanionsPending() const { return false; }
 
 	// 1.0 for in-process; backends with IPC override.
 	virtual double GetCostMultiplier() const = 0;
@@ -260,6 +281,9 @@ public:
 	// Keep the platform online stack up in the worker; suppresses the default -nomcp.
 	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithOnlineServices();
 
+	// Spawn this role's worker with a real RHI drawing off-screen, but only where the controller has one itself. Required for anything that reads the viewport.
+	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithRendering();
+
 	// Spawn this role from a standalone binary instead of the controller's own executable. BaseDir is optional staged content for it to mount.
 	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithWorkerExecutable(const FString& ExePath, const FString& BaseDir = FString());
 
@@ -285,6 +309,7 @@ public:
 	const FMTFRoleSetupOp& GetCleanupOp() const { return CleanupOp; }
 	EMTFSessionAuthority GetSessionAuthority() const { return SessionAuthority; }
 	bool UsesOnlineServices() const { return bOnlineServices; }
+	bool UsesRendering() const { return bRendering; }
 	const FString& GetWorkerExecutable() const { return WorkerExecutable; }
 	const FString& GetWorkerBaseDir() const { return WorkerBaseDir; }
 
@@ -294,6 +319,7 @@ private:
 	bool bIsServer = false;
 	EMTFSessionAuthority SessionAuthority = EMTFSessionAuthority::Framework;
 	bool bOnlineServices = false;
+	bool bRendering = false;
 	FString WorkerExecutable;
 	FString WorkerBaseDir;
 	TSubclassOf<AGameModeBase> GameModeClass;
@@ -311,6 +337,18 @@ public:
 	// Adds N clients with default config. Returns void: each client gets the same default
 	// because chaining .WithMap on a returned ref would only configure the last of N.
 	MODULARTESTFRAMEWORK_API void RequireClients(int32 Count);
+
+	// Tops the client count up to Count; never removes a client the suite already declared.
+	MODULARTESTFRAMEWORK_API void RequireClientsAtLeast(int32 Count);
+
+	// Marks one client rendering by client index, not role index. An index with no client is ignored.
+	MODULARTESTFRAMEWORK_API void RequireClientRendering(int32 ClientIndex);
+
+	// Fills the server's initial map when it has none. Server-only because only the server's map travels the pool; a client map just costs a wasted boot load.
+	MODULARTESTFRAMEWORK_API void RequireServerMapWhereUnset(const FString& Map);
+
+	// Fills the server's game mode when it has none. Ignores an abstract class rather than asserting, because this carries script input.
+	MODULARTESTFRAMEWORK_API void RequireServerGameModeWhereUnset(TSubclassOf<AGameModeBase> GameModeClass);
 
 	// Suite setup fails fast when the runner-resolved backend differs.
 	MODULARTESTFRAMEWORK_API FMTFEnvBuilder& RequireBackend(EMTFBackend Backend);
@@ -477,9 +515,10 @@ public:
 
 		TFuture<FMTFOpReplyResult> Inflight = Dispatch();
 		FString UnmarshalFailure;
+		FString WorkerDeathReason;
 		TArray<FMTFRemoteFailure> LastTickFailures;
 
-		const bool bSatisfied = TickUntil(OpCallSite, [&Inflight, &Dispatch, &UnmarshalFailure, &LastTickFailures]() -> bool
+		const bool bSatisfied = TickUntil(OpCallSite, [&Inflight, &Dispatch, &UnmarshalFailure, &WorkerDeathReason, &LastTickFailures]() -> bool
 		{
 			if (!Inflight.IsReady())
 			{
@@ -492,6 +531,14 @@ public:
 			// Retry-on-error keeps the poll alive across early-startup wire races; outer TickUntil bounds the loop, but a torn-down WireSession will spam Warning at tick rate until the outer deadline.
 			if (!Reply.bSucceeded)
 			{
+				if (Reply.bWorkerConfirmedDead)
+				{
+					// A confirmed-dead worker can never answer; retrying would just spin against a rejected address.
+					WorkerDeathReason = Reply.ErrorText;
+					UE_LOGF(LogModularTest, Error, "TickUntilInline: worker confirmed dead (fail-fast, no retry): %ls", *Reply.ErrorText);
+					return true;
+				}
+
 				UE_LOGF(LogModularTest, Warning, "TickUntilInline: dispatch reported failure: %ls", *Reply.ErrorText);
 				Inflight = Dispatch();
 				return false;
@@ -519,7 +566,7 @@ public:
 
 		ReportRemoteFailures(LastTickFailures, OpCallSite);
 
-		return bSatisfied && UnmarshalFailure.IsEmpty();
+		return bSatisfied && UnmarshalFailure.IsEmpty() && WorkerDeathReason.IsEmpty();
 	}
 
 	// BP/Verse/Python companion to TickUntilInline: polls a named server/client op (returning FMTFBoolResult) until bValue=true or TickUntil times out. Role is UObject* because UMTFServerRole / UMTFClientRole share no UClass base; the cpp casts to the right side.
@@ -566,6 +613,8 @@ public:
 	// Forwards to the active backend; empty when no backend is bound or the backend has nothing to report.
 	UFUNCTION(BlueprintCallable, Category = "MTF|E2E")
 	MODULARTESTFRAMEWORK_API FString GetLiveStatusText() const;
+
+	MODULARTESTFRAMEWORK_API bool AreWorkerCompanionsPending() const;
 
 	// Called by ModularTestRunner before/after each test body. Non-positive or non-finite TotalSeconds = unstamped (no per-test deadline).
 	MODULARTESTFRAMEWORK_API void StartTest(double TotalSeconds);

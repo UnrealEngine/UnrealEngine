@@ -69,6 +69,9 @@ public:
 	bool IsRoleConfigured(FName RoleTag) const;
 	bool IsRoleSettled(FName RoleTag) const;
 
+	// True only while a live role's own advertisement says so: dispatch already requires every role to have advertised, and a cleared or dead role must not hold it.
+	bool AreRoleCompanionsPending(FName RoleTag) const;
+
 	// True iff the role's most recent advertisement reported its session emptied since the last travel.
 	bool IsServerSessionEmptied(FName RoleTag) const;
 
@@ -92,6 +95,9 @@ public:
 
 	// Pool clears this when dispatching a fresh Configure: a stale content-unavailable cache from a prior suite would otherwise skip the next suite on a reused slot.
 	void ClearWorkerContentUnavailable(FName RoleTag);
+
+	// Pool calls this when a claimed worker's process exits mid-op: abandons its pending ops with Reason and refuses any further dispatch to this exact address until a new claim advertises a new one.
+	void AbandonPendingOpsForDeadWorker(const FMessageAddress& Worker, const FString& Reason);
 
 	void SendConnectToServer(const FMessageAddress& Worker, const FString& ServerURL);
 
@@ -131,8 +137,10 @@ private:
 	// Resends any pending op unacked past the resend interval (UDP is single-shot). Driven from bus-thread ping/advertisement handlers because the game thread blocks inside sync op waits; worker dedup makes re-delivery safe.
 	void ResendStalePendingOps();
 
-	// Fails any pending op targeting the worker so abandoned entries stop resending once the worker's dedup cache is gone.
-	void AbandonPendingOpsForWorker(const FMessageAddress& Worker);
+	// Fails any pending op targeting the worker with Reason so abandoned entries stop resending once the worker's dedup cache is gone. Not for confirmed worker death - use AbandonPendingOpsForDeadWorker so future dispatches to this address are refused too.
+	void AbandonPendingOpsForWorker(const FMessageAddress& Worker, const FString& Reason);
+
+	void AbandonPendingOpsForWorkerInternal(const FMessageAddress& Worker, const FString& Reason, bool bWorkerConfirmedDead);
 
 	// A dispatched op awaiting its reply; carries the original datagram fields for unacked resend under the same CorrelationId.
 	struct FPendingOpRecord
@@ -182,6 +190,8 @@ private:
 	TArray<FMTFDiscoveredWorker> DiscoveredWorkers;
 	// Most-recently-advertised bSettled per role.
 	TMap<FName, bool> WorkerSettled;
+	// Most-recently-advertised bCompanionsPending per role; cleared with the rest of a role's wire state when its worker goes away.
+	TMap<FName, bool> WorkerCompanionsPending;
 	// Server worker only: most-recently-advertised session-emptied flag + live world identity.
 	TMap<FName, bool> WorkerSessionEmptied;
 	TMap<FName, FString> WorkerCurrentMapNames;
@@ -191,4 +201,7 @@ private:
 	TMap<FName, FString> WorkerMissingContent;
 	// Killed workers' addresses; a dying worker's queued ad must not repopulate the maps. Never cleared - bounded by kills per session.
 	TSet<FMessageAddress> RejectedSenders;
+
+	// Confirmed-dead worker addresses and their classification text; DispatchOp/DispatchOpByHash refuse to send here instead of resending into the void. Never cleared, same as RejectedSenders - a respawned worker advertises a new address.
+	TMap<FMessageAddress, FString> DeadWorkerAddresses;
 };
