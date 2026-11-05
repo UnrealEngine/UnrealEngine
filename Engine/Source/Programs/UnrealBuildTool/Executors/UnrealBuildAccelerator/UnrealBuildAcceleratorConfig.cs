@@ -156,7 +156,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Deprecated = true, NewAttributeName = nameof(MaxLocalWorkerThreads))]
 		[Obsolete("Deprecated in UE6.0. Use MaxLocalWorkerThreads instead.")]
-		public int MaxWorkers { get; set; }
+		public int MaxWorkers
+		{
+			get => MaxLocalWorkerThreads;
+			set => MaxLocalWorkerThreads = value;
+		}
 
 		/// <summary>
 		/// Max size of each message sent from server to client
@@ -266,6 +270,22 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
 		[CommandLine("-UBANoWrite", Value = "false")]
 		public bool bWriteToDisk { get; set; } = true;
+
+		/// <summary>
+		/// Give each action a predicted memory use (the previous build's peak, or an estimate for links) and each link its
+		/// own memory group, so UBA waits for free memory before it spawns them locally. Off by default: actions are
+		/// queued with no prediction and links share no memory group.
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[CommandLine("-UBAPredictMemory", Value = "true")]
+		public bool bPredictMemoryUsage { get; set; } = false;
+
+		/// <summary>
+		/// Run an action again without the cache when a cache hit did not write all of the action's outputs. Off by default.
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[CommandLine("-UBARerunIncompleteCacheHits", Value = "true")]
+		public bool bRerunIncompleteCacheHits { get; set; } = false;
 
 		/// <summary>
 		/// Set to true to disable mimalloc and detouring of memory allocations.
