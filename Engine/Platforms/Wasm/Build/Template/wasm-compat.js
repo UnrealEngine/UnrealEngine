@@ -426,6 +426,13 @@ window.ueCompat = (() => {
     if (choice === 'mobile') { picked = { ...picked, tier: 'mobile', why: '?tier=mobile' }; return ['-WebGPUNoSM5']; }
     return [];
   }
+  // A stage cooked with ASTC textures (ue-texture-formats names texture-compression-astc) passes -WebGPUASTC: the RHI asks for
+  // ASTC by itself only on an adapter without BC, so on one with both (iPhones, Apple silicon Macs) every ASTC texture had
+  // a format the device lacked
+  function textureArgs(args) {
+    const list = args || [];
+    return policy.textureFormats.includes('texture-compression-astc') && !list.includes('-WebGPUASTC') ? list.concat(['-WebGPUASTC']) : list;
+  }
   function startArgs() {
     if (started) return started;
     started = (async () => {
@@ -481,7 +488,7 @@ window.ueCompat = (() => {
         try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ screen_percentage: sp, ms: bench.ms, at: Date.now() })); } catch (e) { /* private window */ }
       }
       return spArgs(sp).concat(tierArgs(tier));
-    })();
+    })().then((args) => textureArgs(args));
     return started;
   }
   function pick() { return picked; }
