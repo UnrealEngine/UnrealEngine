@@ -20,14 +20,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogCadencePredictsVarCache, Log, All);
 
 namespace UE::CadenceSceneGraph::Private
 {
-	static TAutoConsoleVariable<float> CVarPredictsVarFloatTolerance(
+	static float GPredictsVarFloatTolerance = 0.0001f;
+	static FAutoConsoleVariableRef CVarPredictsVarFloatTolerance(
 		TEXT("cadence.SceneGraph.PredictsVarFloatTolerance"),
-		0.0001f,
+		GPredictsVarFloatTolerance,
 		TEXT("Largest difference between a predicted and a received float <predicts> var that still counts as a match."));
 
-	static TAutoConsoleVariable<bool> CVarLogPredictsVarCorrections(
+	static bool GLogPredictsVarCorrections = false;
+	static FAutoConsoleVariableRef CVarLogPredictsVarCorrections(
 		TEXT("cadence.SceneGraph.LogPredictsVarCorrections"),
-		false,
+		GLogPredictsVarCorrections,
 		TEXT("Log every received <predicts> var state that differs from what the client predicted for that frame."));
 
 	/** Plain values with no pointers, so a capture can copy their bytes. */
@@ -75,7 +77,7 @@ namespace UE::CadenceSceneGraph::Private
 			FMemory::Memcpy(&ValueA, A, sizeof(double));
 			FMemory::Memcpy(&ValueB, B, sizeof(double));
 			/** Equal values agree before the subtraction: two equal infinities differ by NaN, and two NaNs never compare equal, so without this every such payload would count as a mispredict. */
-			return ValueA == ValueB || (FMath::IsNaN(ValueA) && FMath::IsNaN(ValueB)) || FMath::Abs(ValueA - ValueB) <= CVarPredictsVarFloatTolerance.GetValueOnGameThread();
+			return ValueA == ValueB || (FMath::IsNaN(ValueA) && FMath::IsNaN(ValueB)) || FMath::Abs(ValueA - ValueB) <= GPredictsVarFloatTolerance;
 		}
 		return FMemory::Memcmp(A, B, GetCapturedSize(Property)) == 0;
 	}
@@ -199,7 +201,7 @@ bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 	}
 
 	TArray<uint8> Predicted;
-	if (CVarLogPredictsVarCorrections.GetValueOnGameThread() && Cache.ReadOpaqueState(Live, LocalFrame, Predicted) && !OpaqueStatesMatch_GameThread(Predicted, ServerState))
+	if (GLogPredictsVarCorrections && Cache.ReadOpaqueState(Live, LocalFrame, Predicted) && !OpaqueStatesMatch_GameThread(Predicted, ServerState))
 	{
 		const UWorld* World = Live->GetWorld();
 		UE_LOGF(LogCadencePredictsVarCache, Log, "[%ls PIE%d] %ls mispredicted at LocalFrame=%llu: %ls",

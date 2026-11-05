@@ -108,9 +108,10 @@ namespace UE::Cadence::Private
 		UE_CADENCE_LOG(Log, "cadence.Test.HasDynamicsTier %d applied:%ls", Tier, *Applied);
 	}
 
-	static TAutoConsoleVariable<int32> CVarCadenceTestHasDynamicsTier(
+	static int32 GCadenceTestHasDynamicsTier = 0;
+	static FAutoConsoleVariableRef CVarCadenceTestHasDynamicsTier(
 		TEXT("cadence.Test.HasDynamicsTier"),
-		0,
+		GCadenceTestHasDynamicsTier,
 		TEXT("Sets every CVar of one networked physics test setup, for comparing <predicts> has_dynamics calls across setups.\n")
 		TEXT("Set the same tier on the server and every client. 0 = remove what a tier set, back to each CVar's value without the tier. A console command still overrides one CVar of a tier.\n")
 		TEXT("1 = stock async interpolated physics, Cadence off.\n")
@@ -130,6 +131,6 @@ namespace UE::Cadence::Private
 	/** A tier set from an ini can be applied before the CVars it sets exist, so apply it again once the engine is up. */
 	static FDelayedAutoRegisterHelper ApplyHasDynamicsTierAfterEngineInit(EDelayedRegisterRunPhase::EndOfEngineInit, []()
 	{
-		ApplyHasDynamicsTier(CVarCadenceTestHasDynamicsTier.GetValueOnGameThread());
+		ApplyHasDynamicsTier(GCadenceTestHasDynamicsTier);
 	});
 }

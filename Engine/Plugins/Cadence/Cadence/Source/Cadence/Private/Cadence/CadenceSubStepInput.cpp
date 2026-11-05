@@ -6,9 +6,10 @@
 
 namespace
 {
-	TAutoConsoleVariable<int32> CVarCadenceSubStepInput(
+	int32 GCadenceSubStepInput = 1;
+	FAutoConsoleVariableRef CVarCadenceSubStepInput(
 		TEXT("cadence.VariableFrame.SubStepInput"),
-		1,
+		GCadenceSubStepInput,
 		TEXT("Variable frame only. 1 (default): each client input entry says when within its physics step it happened, and the server\n")
 		TEXT("applies each part in the frame whose span holds that instant, instead of the whole step at the step's start; the\n")
 		TEXT("<predicts> payload is then stamped with the state's instant. 0: input is applied per whole step."),
@@ -17,5 +18,5 @@ namespace
 
 bool CadenceIsSubStepInputEnabled()
 {
-	return CVarCadenceSubStepInput.GetValueOnGameThread() != 0;
+	return GCadenceSubStepInput != 0;
 }

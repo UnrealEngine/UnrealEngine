@@ -131,9 +131,10 @@ namespace
 	/** cadence.Input.CumulativeActions parsed once per change: IsCumulativeAction runs per action every frame. */
 	TSet<FName> GCadenceCumulativeActionNames;
 
-	TAutoConsoleVariable<FString> CVarCadenceInputCumulativeActions(
+	FString GCadenceInputCumulativeActions;
+	FAutoConsoleVariableRef CVarCadenceInputCumulativeActions(
 		TEXT("cadence.Input.CumulativeActions"),
-		TEXT(""),
+		GCadenceInputCumulativeActions,
 		TEXT("Comma-separated input action names (e.g. IA_CursorMove) whose value is an amount per frame, like mouse movement,\n")
 		TEXT("rather than a level. The frames sharing a physics step send the sum of their values instead of the last one, and\n")
 		TEXT("a step without its own entry applies nothing instead of holding the previous value forward."),
@@ -145,7 +146,7 @@ namespace
 	/** An ini value lands before the change callback is attached; the engine calls sinks once ini settings are in. */
 	FAutoConsoleVariableSink CVarCadenceInputCumulativeActionsSink(FConsoleCommandDelegate::CreateLambda([]()
 	{
-		GCadenceCumulativeActionNames = CadenceParseActionNames(CVarCadenceInputCumulativeActions.GetValueOnGameThread());
+		GCadenceCumulativeActionNames = CadenceParseActionNames(GCadenceInputCumulativeActions);
 	}));
 
 	/** An action whose frames each add an amount (mouse): a step's frames sum and a missing step applies nothing. */
@@ -179,9 +180,10 @@ namespace
 	/** cadence.Input.ActionMaxMagnitude parsed once per change: looked up per received entry. */
 	TMap<FName, float> GCadenceActionMaxMagnitudes;
 
-	TAutoConsoleVariable<FString> CVarCadenceInputActionMaxMagnitude(
+	FString GCadenceInputActionMaxMagnitude;
+	FAutoConsoleVariableRef CVarCadenceInputActionMaxMagnitude(
 		TEXT("cadence.Input.ActionMaxMagnitude"),
-		TEXT(""),
+		GCadenceInputActionMaxMagnitude,
 		TEXT("Server: comma-separated Name:Magnitude pairs (e.g. IA_Move:1.0,IA_Look:50) bounding each axis of a client's\n")
 		TEXT("entry for that action, level or cumulative, in place of cadence.Input.MaxAxisMagnitude and MaxCumulativeAxisMagnitude."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
@@ -191,7 +193,7 @@ namespace
 
 	FAutoConsoleVariableSink CVarCadenceInputActionMaxMagnitudeSink(FConsoleCommandDelegate::CreateLambda([]()
 	{
-		GCadenceActionMaxMagnitudes = CadenceParseActionMagnitudes(CVarCadenceInputActionMaxMagnitude.GetValueOnGameThread());
+		GCadenceActionMaxMagnitudes = CadenceParseActionMagnitudes(GCadenceInputActionMaxMagnitude);
 	}));
 
 	/** The per-action bound of cadence.Input.ActionMaxMagnitude, 0 when the action has none. */
@@ -204,34 +206,38 @@ namespace
 
 namespace
 {
-	TAutoConsoleVariable<float> CVarCadenceInputLevelTolerance(
+	float GCadenceInputLevelTolerance = 0.01f;
+	FAutoConsoleVariableRef CVarCadenceInputLevelTolerance(
 		TEXT("cadence.Input.LevelTolerance"),
-		0.01f,
+		GCadenceInputLevelTolerance,
 		TEXT("Per-component tolerance when comparing an axis action's value against a prediction (observer input\n")
 		TEXT("mispredict, owner echo). Boolean actions compare on/off exactly. Only level state is compared (value and\n")
 		TEXT("Triggered/Ongoing); Started/Completed/Canceled differences never trigger a resim."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceInputMaxAxisMagnitude(
+	float GCadenceInputMaxAxisMagnitude = 1000.0f;
+	FAutoConsoleVariableRef CVarCadenceInputMaxAxisMagnitude(
 		TEXT("cadence.Input.MaxAxisMagnitude"),
-		1000.0f,
+		GCadenceInputMaxAxisMagnitude,
 		TEXT("SERVER: received axis input is clamped to +/- this per component (boolean actions are forced to 0/1).\n")
 		TEXT("A sanity bound against absurd or hostile values, not a gameplay clamp: mouse-look actions carry per-frame\n")
 		TEXT("deltas well above 1, so a tight default would break them. Per-action limits belong in\n")
 		TEXT("UCadenceInputSubsystem::ValidateServerInputHook. <= 0 disables the clamp."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceInputMaxCumulativeAxisMagnitude(
+	float GCadenceInputMaxCumulativeAxisMagnitude = 10000.0f;
+	FAutoConsoleVariableRef CVarCadenceInputMaxCumulativeAxisMagnitude(
 		TEXT("cadence.Input.MaxCumulativeAxisMagnitude"),
-		10000.0f,
+		GCadenceInputMaxCumulativeAxisMagnitude,
 		TEXT("SERVER: cadence.Input.MaxAxisMagnitude for actions listed in cadence.Input.CumulativeActions, whose received value is\n")
 		TEXT("the sum of every client frame in one physics step rather than one frame's value, so it is sized for a step.\n")
 		TEXT("<= 0 disables the clamp."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceInputMaxElapsedSeconds(
+	float GCadenceInputMaxElapsedSeconds = 3600.0f;
+	FAutoConsoleVariableRef CVarCadenceInputMaxElapsedSeconds(
 		TEXT("cadence.Input.MaxElapsedSeconds"),
-		3600.0f,
+		GCadenceInputMaxElapsedSeconds,
 		TEXT("SERVER: a received entry whose elapsed processed time exceeds this many seconds is dropped as implausible\n")
 		TEXT("(negative or non-finite elapsed times are always dropped). <= 0 disables the upper bound."),
 		ECVF_Default);
@@ -240,7 +246,7 @@ namespace
 	static double CumulativeStepBound(const UInputAction* Action)
 	{
 		const double PerAction = ActionMaxMagnitude(Action);
-		return PerAction > 0.0 ? PerAction : CVarCadenceInputMaxCumulativeAxisMagnitude.GetValueOnGameThread();
+		return PerAction > 0.0 ? PerAction : GCadenceInputMaxCumulativeAxisMagnitude;
 	}
 
 	/** Value cut per axis to what MaxAxis leaves after the magnitudes already used, which grow by what was taken. */
@@ -275,35 +281,39 @@ namespace
 		{
 			return A.Value.IsNonZero() == B.Value.IsNonZero();
 		}
-		return A.Value.Get<FVector>().Equals(B.Value.Get<FVector>(), FMath::Max(CVarCadenceInputLevelTolerance.GetValueOnGameThread(), 0.0f));
+		return A.Value.Get<FVector>().Equals(B.Value.Get<FVector>(), FMath::Max(GCadenceInputLevelTolerance, 0.0f));
 	}
 
-	TAutoConsoleVariable<int32> CVarCadenceInputEnable(
+	int32 GCadenceInputEnable = 1;
+	FAutoConsoleVariableRef CVarCadenceInputEnable(
 		TEXT("cadence.Input.Enable"),
-		1,
+		GCadenceInputEnable,
 		TEXT("Cadence input capture, replication and apply. On by default, so enabling cadence.Enable is enough; set\n")
 		TEXT("0 to opt out. Every path this gates runs only while Cadence drives the world, so with cadence.Enable 0\n")
 		TEXT("nothing is captured, sent, applied or re-fired and Enhanced Input behaves exactly as stock."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogInput(
+	int32 GCadenceDebugLogInput = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogInput(
 		TEXT("cadence.Debug.LogInput"),
-		0,
+		GCadenceDebugLogInput,
 		TEXT("When non-zero, logs the per-frame LOCAL capture and C->S send: each active action's value and trigger\n")
 		TEXT("event mask, the local frame it was captured at, and the server frame it was tagged with."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputReplicationWindow(
+	int32 GCadenceInputReplicationWindow = 4;
+	FAutoConsoleVariableRef CVarCadenceInputReplicationWindow(
 		TEXT("cadence.Input.ReplicationWindow"),
-		4,
+		GCadenceInputReplicationWindow,
 		TEXT("How many recent sim frames of input each action re-sends per Cadence frame (redundancy so a dropped\n")
 		TEXT("unreliable packet self-heals). Sizes both the C->S send window and the S->C fan-out window.\n")
 		TEXT("Larger = more resilient to loss, more bandwidth."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugDropInputPercent(
+	int32 GCadenceDebugDropInputPercent = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugDropInputPercent(
 		TEXT("cadence.Debug.DropInputPercent"),
-		0,
+		GCadenceDebugDropInputPercent,
 		TEXT("CLIENT dev override: drop this percentage of outgoing C->S input sends, as an unreliable RPC lost in\n")
 		TEXT("transit would be. Makes the redundancy window testable - each send carries\n")
 		TEXT("cadence.Input.ReplicationWindow frames, so a single drop should be invisible and only a run of them\n")
@@ -311,25 +321,28 @@ namespace
 		TEXT("Pairs with cadence.Debug.FanOutHoldbackFrames on the server side."),
 		ECVF_Cheat);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogServerInput(
+	int32 GCadenceDebugLogServerInput = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogServerInput(
 		TEXT("cadence.Debug.LogServerInput"),
-		0,
+		GCadenceDebugLogServerInput,
 		TEXT("When non-zero (server), logs each server-side Enhanced Input action fired from the replicated buffer:\n")
 		TEXT("the action, trigger event, value, fired-delegate count, and sim frame. Confirms the client's input\n")
 		TEXT("drives the same Enhanced Input bindings server-side, frame-aligned."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputReplicateToSimProxies(
+	int32 GCadenceInputReplicateToSimProxies = 1;
+	FAutoConsoleVariableRef CVarCadenceInputReplicateToSimProxies(
 		TEXT("cadence.Input.ReplicateToSimProxies"),
-		1,
+		GCadenceInputReplicateToSimProxies,
 		TEXT("Server: fan what was APPLIED for each player (explicit idle included) back out to every connection (S->C)\n")
 		TEXT("for sim-proxy prediction and the owning client's echo, plus a per-player heartbeat of the newest processed\n")
 		TEXT("frame. 0 disables the fan-out and the heartbeat (C->S + server-apply still run)."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputForwardOnAccept(
+	int32 GCadenceInputForwardOnAccept = 0;
+	FAutoConsoleVariableRef CVarCadenceInputForwardOnAccept(
 		TEXT("cadence.Input.ForwardOnAccept"),
-		0,
+		GCadenceInputForwardOnAccept,
 		TEXT("Server: 1 = a Cadence-recorded entry is forwarded to the other clients once its step is complete, with the owner's frame and step\n")
 		TEXT("fraction and before this server applies it; the per-frame fan-out of applied input then reaches only the owner, as its echo, unless\n")
 		TEXT("the server ran something other than what the owner sent. 0 (default) = the applied input is fanned out to every client after each\n")
@@ -337,9 +350,10 @@ namespace
 		TEXT("motion improves under independent frame times, but one-step taps and releases are corrected by more."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputScheduleForwardedInput(
+	int32 GCadenceInputScheduleForwardedInput = 1;
+	FAutoConsoleVariableRef CVarCadenceInputScheduleForwardedInput(
 		TEXT("cadence.Input.ScheduleForwardedInput"),
-		1,
+		GCadenceInputScheduleForwardedInput,
 		TEXT("1 = other players' Verse input reaches a client through the UCadenceInputReplicationComponent forward, with Cadence on or off.\n")
 		TEXT("Cadence raises it at its server frame and in resims. The server does not record Verse raises into the Cadence fan-out,\n")
 		TEXT("and clients ignore the fan-out heartbeat.\n")
@@ -347,32 +361,36 @@ namespace
 		TEXT("Set it on the server and the clients."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputScheduleOwnerInput(
+	int32 GCadenceInputScheduleOwnerInput = 1;
+	FAutoConsoleVariableRef CVarCadenceInputScheduleOwnerInput(
 		TEXT("cadence.Input.ScheduleOwnerInput"),
-		1,
+		GCadenceInputScheduleOwnerInput,
 		TEXT("Server, variable frame with cadence.VariableFrame.SubStepInput. 1 (default): a player's own Verse input joins the Cadence ring at its\n")
 		TEXT("server frame and step fraction and is raised through its component at the frame's parts, weighted as a level when SubStepWeightLevels is on.\n")
 		TEXT("0: the component raises it from its own frame tick, whole step."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputReconcileAutonomous(
+	int32 GCadenceInputReconcileAutonomous = 1;
+	FAutoConsoleVariableRef CVarCadenceInputReconcileAutonomous(
 		TEXT("cadence.Input.ReconcileAutonomous"),
-		1,
+		GCadenceInputReconcileAutonomous,
 		TEXT("Client: compare the owning player's echo (what the server applied) with the local prediction; on a level\n")
 		TEXT("mismatch patch the recorded frame with the server's value and queue a resim of what the player drives from\n")
 		TEXT("that frame. 0 ignores the echo (local prediction stands)."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputResimOnRemoteMispredict(
+	int32 GCadenceInputResimOnRemoteMispredict = 1;
+	FAutoConsoleVariableRef CVarCadenceInputResimOnRemoteMispredict(
 		TEXT("cadence.Input.ResimOnRemoteMispredict"),
-		1,
+		GCadenceInputResimOnRemoteMispredict,
 		TEXT("Client: when another player's real input differs from the level the forward pass held for it, queue a resim of what that\n")
 		TEXT("player drives from the mispredicted frame. 0 leaves those resims to the server's state corrections."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputMaxHeldForwardFrames(
+	int32 GCadenceInputMaxHeldForwardFrames = 8;
+	FAutoConsoleVariableRef CVarCadenceInputMaxHeldForwardFrames(
 		TEXT("cadence.Input.MaxHeldForwardFrames"),
-		8,
+		GCadenceInputMaxHeldForwardFrames,
 		TEXT("SERVER APPLY ONLY. How many fixed frames a client's last received input may be held forward when the input\n")
 		TEXT("for the current frame has not arrived. Past this the frame is treated as having no input, so a held key\n")
 		TEXT("releases instead of repeating for the whole ring depth. Should cover the expected jitter spike at the\n")
@@ -410,9 +428,10 @@ namespace
 			}
 		}));
 
-	TAutoConsoleVariable<int32> CVarCadenceInputFilterBySubscription(
+	int32 GCadenceInputFilterBySubscription = 1;
+	FAutoConsoleVariableRef CVarCadenceInputFilterBySubscription(
 		TEXT("cadence.Input.FilterBySubscription"),
-		1,
+		GCadenceInputFilterBySubscription,
 		TEXT("Client: send only the input actions the server subscribed this connection to (the actions bound on the\n")
 		TEXT("input sinks the server fires, plus UCadenceInputSubsystem::AddServerInputSubscription). 0 sends every\n")
 		TEXT("captured action, by object reference where it is not subscribed.\n")
@@ -421,59 +440,69 @@ namespace
 		TEXT("subscription arrives, about one property replication round trip."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputMeasureBandwidth(
+	int32 GCadenceInputMeasureBandwidth = 0;
+	FAutoConsoleVariableRef CVarCadenceInputMeasureBandwidth(
 		TEXT("cadence.Input.MeasureBandwidth"),
-		0,
+		GCadenceInputMeasureBandwidth,
 		TEXT("When non-zero, every sent input batch is serialized a second time into a scratch writer to count its\n")
 		TEXT("payload bytes for cadence.Input.DumpState. Costs a serialization per send."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogSimProxyInput(
+	int32 GCadenceDebugLogSimProxyInput = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogSimProxyInput(
 		TEXT("cadence.Debug.LogSimProxyInput"),
-		0,
+		GCadenceDebugLogSimProxyInput,
 		TEXT("When non-zero (client), logs each sim-proxy Enhanced Input action fired from another player's replicated\n")
 		TEXT("input: the action, source PlayerId, value, and the newest-landed vs predicted server frame."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogReconcile(
+	int32 GCadenceDebugLogReconcile = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogReconcile(
 		TEXT("cadence.Debug.LogReconcile"),
-		0,
+		GCadenceDebugLogReconcile,
 		TEXT("When non-zero (client), logs autonomous-proxy reconcile events: local predicted vs server-corrected\n")
 		TEXT("input at the matching local frame, and whether the server value was adopted."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogResimInput(
+	int32 GCadenceDebugLogResimInput = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogResimInput(
 		TEXT("cadence.Debug.LogResimInput"),
-		0,
+		GCadenceDebugLogResimInput,
 		TEXT("When non-zero (client), logs each Enhanced Input action re-fired during a Cadence game-thread resim: the\n")
 		TEXT("action, source PlayerId, role, value, the replayed frame, and the frame the applied entry came from."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugForceInputCorrection(
+	int32 GCadenceDebugForceInputCorrection = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugForceInputCorrection(
 		TEXT("cadence.Debug.ForceInputCorrection"),
-		0,
+		GCadenceDebugForceInputCorrection,
 		TEXT("Server-side dev override: halve every received input value at ingest (before it is applied + echoed), so\n")
 		TEXT("the owner-echo reconcile can be exercised deterministically without a real server-authority rule. The\n")
 		TEXT("owning client should then log [reconcile] ... PATCHED and resim with the halved value."),
 		ECVF_Cheat);
 
+	int32 GCadenceInputSimProxyDecayEnable = 1;
 	/** Sim-proxy input decay: a held level applied in a resim for a step whose real input has not arrived fades with the age of the input it holds. */
-	TAutoConsoleVariable<int32> CVarCadenceInputSimProxyDecayEnable(
+	FAutoConsoleVariableRef CVarCadenceInputSimProxyDecayEnable(
 		TEXT("cadence.Input.SimProxyDecay.Enable"),
-		1,
+		GCadenceInputSimProxyDecayEnable,
 		TEXT("Client: when a step has no real input yet for a remote player, the newest level held forward is scaled by its age, linearly\n")
 		TEXT("from StartScale at age 0 to EndScale at DurationMs; an input from 50 ms earlier with a 100 ms duration is halfway. Axis values\n")
 		TEXT("only; buttons hold as they are. Which steps decay is cadence.Input.SimProxyDecay.Model's choice. The server never decays."),
 		ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceInputSimProxyDecayDurationMs(
-		TEXT("cadence.Input.SimProxyDecay.DurationMs"), 100.0f, TEXT("Milliseconds of age over which a held input decays from StartScale to EndScale."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceInputSimProxyDecayStartScale(
-		TEXT("cadence.Input.SimProxyDecay.StartScale"), 1.0f, TEXT("Scale of a held input at age 0."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceInputSimProxyDecayEndScale(
-		TEXT("cadence.Input.SimProxyDecay.EndScale"), 0.0f, TEXT("Scale of a held input at DurationMs and beyond."), ECVF_Default);
-	TAutoConsoleVariable<int32> CVarCadenceInputSimProxyDecayModel(
+	float GCadenceInputSimProxyDecayDurationMs = 100.0f;
+	FAutoConsoleVariableRef CVarCadenceInputSimProxyDecayDurationMs(
+		TEXT("cadence.Input.SimProxyDecay.DurationMs"), GCadenceInputSimProxyDecayDurationMs, TEXT("Milliseconds of age over which a held input decays from StartScale to EndScale."), ECVF_Default);
+	float GCadenceInputSimProxyDecayStartScale = 1.0f;
+	FAutoConsoleVariableRef CVarCadenceInputSimProxyDecayStartScale(
+		TEXT("cadence.Input.SimProxyDecay.StartScale"), GCadenceInputSimProxyDecayStartScale, TEXT("Scale of a held input at age 0."), ECVF_Default);
+	float GCadenceInputSimProxyDecayEndScale = 0.0f;
+	FAutoConsoleVariableRef CVarCadenceInputSimProxyDecayEndScale(
+		TEXT("cadence.Input.SimProxyDecay.EndScale"), GCadenceInputSimProxyDecayEndScale, TEXT("Scale of a held input at DurationMs and beyond."), ECVF_Default);
+	int32 GCadenceInputSimProxyDecayModel = 0;
+	FAutoConsoleVariableRef CVarCadenceInputSimProxyDecayModel(
 		TEXT("cadence.Input.SimProxyDecay.Model"),
-		0,
+		GCadenceInputSimProxyDecayModel,
 		TEXT("Client, variable frame: which passes fade a remote player's held level by its age past the instant it is known held through, as Enable describes.\n")
 		TEXT("0 (default) = resims only: the forward pass holds the newest level unscaled and a replay fades it past the known instant; with KnownAdvance the two\n")
 		TEXT("agree in steady motion, so the proxy keeps an even speed, trails its instant by the fade's deficit over the lead, and a change corrects it by\n")
@@ -481,28 +510,32 @@ namespace
 		TEXT("1 = the forward pass and resims alike: the forward step adds only the faded level and each server state re-anchors the head by the rest, an\n")
 		TEXT("uneven speed at any duration below the lead; a proxy whose stream stops slows to a halt within DurationMs."),
 		ECVF_Default);
-	TAutoConsoleVariable<int32> CVarCadenceInputSimProxyDecayKnownAdvance(
+	int32 GCadenceInputSimProxyDecayKnownAdvance = 1;
+	FAutoConsoleVariableRef CVarCadenceInputSimProxyDecayKnownAdvance(
 		TEXT("cadence.Input.SimProxyDecay.KnownAdvance"),
-		1,
+		GCadenceInputSimProxyDecayKnownAdvance,
 		TEXT("Client, variable frame: between heartbeats the instant a remote player's level is known held through advances with the local head, by at most\n")
 		TEXT("KnownAdvanceMaxMs, since a change before it would have been forwarded by now. The fade ages from a steadily moving instant instead of jumping\n")
 		TEXT("at each heartbeat, so a replay agrees with the forward pass and the proxy keeps an even speed. 0: the instant moves only when a heartbeat arrives."),
 		ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceInputSimProxyDecayKnownAdvanceMaxMs(
-		TEXT("cadence.Input.SimProxyDecay.KnownAdvanceMaxMs"), 200.0f, TEXT("The most the known instant advances past the last arrival that dated it before the fade ages on, the sign of a stalled stream."), ECVF_Default);
+	float GCadenceInputSimProxyDecayKnownAdvanceMaxMs = 200.0f;
+	FAutoConsoleVariableRef CVarCadenceInputSimProxyDecayKnownAdvanceMaxMs(
+		TEXT("cadence.Input.SimProxyDecay.KnownAdvanceMaxMs"), GCadenceInputSimProxyDecayKnownAdvanceMaxMs, TEXT("The most the known instant advances past the last arrival that dated it before the fade ages on, the sign of a stalled stream."), ECVF_Default);
 
+	int32 GCadenceInputSimProxyStaleRelease = 1;
 	/** Stale release: a remote player's held level that no forward has refreshed for ReleaseSeconds ends once, so a lost release cannot leave a proxy holding. */
-	TAutoConsoleVariable<int32> CVarCadenceInputSimProxyStaleRelease(
+	FAutoConsoleVariableRef CVarCadenceInputSimProxyStaleRelease(
 		TEXT("cadence.Input.SimProxyStaleRelease.Enable"),
-		1,
+		GCadenceInputSimProxyStaleRelease,
 		TEXT("Client, with cadence.Input.ScheduleForwardedInput: a remote player's held level ends once with a Completed (an axis at zero) when no forward\n")
 		TEXT("for it has arrived for verse.input.simproxy.ReleaseSeconds, in the forward pass and in resims alike, and the owner's own release that\n")
 		TEXT("arrives later fires nothing. 0: a held input whose release and its repeats were all lost stays held until the next forward for it."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceInputSimProxyLateEndEdges(
+	int32 GCadenceInputSimProxyLateEndEdges = 1;
+	FAutoConsoleVariableRef CVarCadenceInputSimProxyLateEndEdges(
 		TEXT("cadence.Input.SimProxyLateEndEdges"),
-		1,
+		GCadenceInputSimProxyLateEndEdges,
 		TEXT("Client: 1 (default) = a remote player's Completed or Canceled that arrives after the forward pass passed its frame fires from the next\n")
 		TEXT("forward sim-proxy apply, with a zero value, into Enhanced Input sinks and listeners alike; a replay that rewinds past the edge fires it again\n")
 		TEXT("at its instant. A server state produced in the frame that applied the release is dated after it, so when that state shares the release's\n")
@@ -541,7 +574,7 @@ namespace
 	static int32 GetCadenceReplicationWindow()
 	{
 		/** Capped at the RPC batch limit: a larger window would make an honest client fail the server's RPC validation and be disconnected. */
-		return FMath::Clamp(CVarCadenceInputReplicationWindow.GetValueOnGameThread(), 1, UE::Cadence::MaxInputEntriesPerRPC);
+		return FMath::Clamp(GCadenceInputReplicationWindow, 1, UE::Cadence::MaxInputEntriesPerRPC);
 	}
 
 	/** Maps local frame to server frame using the resolved tick offset; caller handles unresolved offset. */
@@ -583,7 +616,7 @@ bool UCadenceInputSubsystem::SanitizeClientInput(const UInputAction& Action, FVe
 		return false;
 	}
 
-	const float MaxElapsedSeconds = CVarCadenceInputMaxElapsedSeconds.GetValueOnGameThread();
+	const float MaxElapsedSeconds = GCadenceInputMaxElapsedSeconds;
 	if (InOutElapsedProcessedTime < 0.0f || InOutElapsedTriggeredTime < 0.0f
 		|| (MaxElapsedSeconds > 0.0f && InOutElapsedProcessedTime > MaxElapsedSeconds))
 	{
@@ -605,8 +638,8 @@ bool UCadenceInputSubsystem::SanitizeClientInput(const UInputAction& Action, FVe
 		/** An action named in cadence.Input.ActionMaxMagnitude takes its own bound; otherwise a cumulative action's value is a whole step's frames summed, so its bound is sized for a step, not a frame. */
 		const double PerAction = ActionMaxMagnitude(&Action);
 		const double MaxAxis = PerAction > 0.0 ? PerAction : (IsCumulativeAction(&Action)
-			? CVarCadenceInputMaxCumulativeAxisMagnitude.GetValueOnGameThread()
-			: CVarCadenceInputMaxAxisMagnitude.GetValueOnGameThread());
+			? GCadenceInputMaxCumulativeAxisMagnitude
+			: GCadenceInputMaxAxisMagnitude);
 		if (MaxAxis > 0.0)
 		{
 			Value = Value.BoundToCube(MaxAxis);
@@ -638,7 +671,7 @@ bool UCadenceInputSubsystem::SanitizeReceivedInput(const UInputAction& Action, F
 	}
 	const bool bCumulativeParts = IsCumulativeAction(&Action);
 	const double PerAction = ActionMaxMagnitude(&Action);
-	const double MaxLevel = PerAction > 0.0 ? PerAction : CVarCadenceInputMaxAxisMagnitude.GetValueOnGameThread();
+	const double MaxLevel = PerAction > 0.0 ? PerAction : GCadenceInputMaxAxisMagnitude;
 	FVector PartSum = FVector::ZeroVector;
 	for (FVector& PartValue : InOutEntry.SubStepPartValues)
 	{
@@ -654,7 +687,7 @@ bool UCadenceInputSubsystem::SanitizeReceivedInput(const UInputAction& Action, F
 		/** Magnitudes, so opposite-signed parts cannot cancel their way under the bound. */
 		PartSum += PartValue.GetAbs();
 	}
-	const double MaxCumulative = PerAction > 0.0 ? PerAction : CVarCadenceInputMaxCumulativeAxisMagnitude.GetValueOnGameThread();
+	const double MaxCumulative = PerAction > 0.0 ? PerAction : GCadenceInputMaxCumulativeAxisMagnitude;
 	const double LargestSum = PartSum.GetAbsMax();
 	if (bCumulativeParts && MaxCumulative > 0.0 && LargestSum > MaxCumulative)
 	{
@@ -930,7 +963,7 @@ void UCadenceInputSubsystem::IngestEntry(int32 SourcePlayerId, uint64 Frame, con
 	if (Slot.Frame != Frame)
 	{
 		const UWorld* World = GetWorld();
-		const bool bReadsArrivedAt = World && World->GetNetMode() == NM_Client && SchedulesForwardedInput() && CVarCadenceInputSimProxyStaleRelease.GetValueOnGameThread() != 0;
+		const bool bReadsArrivedAt = World && World->GetNetMode() == NM_Client && SchedulesForwardedInput() && GCadenceInputSimProxyStaleRelease != 0;
 		Slot.ArrivedAt = bReadsArrivedAt ? ToRingFrame(SourcePlayerId, UCadenceSubsystem::GetCadenceFrameNumber(World)) : TNumericLimits<uint64>::Max();
 	}
 	Slot.Frame = Frame;
@@ -1069,8 +1102,8 @@ bool UCadenceInputSubsystem::ResolveInputForRingFrame(int32 SourcePlayerId, uint
 		*OutDecayScale = 1.0f;
 	}
 
-	const int32 DecayModel = CVarCadenceInputSimProxyDecayModel.GetValueOnGameThread();
-	const bool bStaleRelease = Extrapolation == ECadenceInputExtrapolation::Unbounded && SchedulesForwardedInput() && CVarCadenceInputSimProxyStaleRelease.GetValueOnGameThread() != 0;
+	const int32 DecayModel = GCadenceInputSimProxyDecayModel;
+	const bool bStaleRelease = Extrapolation == ECadenceInputExtrapolation::Unbounded && SchedulesForwardedInput() && GCadenceInputSimProxyStaleRelease != 0;
 
 	/** Authoritative: the real input for this frame always wins, edges included. */
 	if (const FCadenceInputEntry* Exact = ReadEntry(SourcePlayerId, RingFrame, Action))
@@ -1113,7 +1146,7 @@ bool UCadenceInputSubsystem::ResolveInputForRingFrame(int32 SourcePlayerId, uint
 	/** Bounded hold: drop (never decay) stale entries; staleness only means age in server-apply, not offset+latency in sim-proxy. */
 	if (Extrapolation == ECadenceInputExtrapolation::Bounded)
 	{
-		const int32 MaxHeldForward = CVarCadenceInputMaxHeldForwardFrames.GetValueOnGameThread();
+		const int32 MaxHeldForward = GCadenceInputMaxHeldForwardFrames;
 		if (MaxHeldForward >= 0 && RingFrame > HeldFrame && (RingFrame - HeldFrame) > static_cast<uint64>(MaxHeldForward))
 		{
 			/** Count only dropped active entries; idle drops would spam counters every frame for inactive players. */
@@ -1176,7 +1209,7 @@ double UCadenceInputSubsystem::HeldKnownInstant(int32 SourcePlayerId, double Ent
 		Reported = FMath::Max(Reported, static_cast<double>(SourceBuffer->NewestAcceptedOwnerFrame));
 	}
 	/** Between arrivals the level stays known held: a change before the present less the transport would have arrived, so the instant moves with the head at its filtered offset, until a stalled stream's bound. */
-	if (SourceBuffer != nullptr && SourceBuffer->KnownInstantHeadStamp >= 0.0 && PresentHeadInstant >= 0.0 && CVarCadenceInputSimProxyDecayKnownAdvance.GetValueOnGameThread() != 0)
+	if (SourceBuffer != nullptr && SourceBuffer->KnownInstantHeadStamp >= 0.0 && PresentHeadInstant >= 0.0 && GCadenceInputSimProxyDecayKnownAdvance != 0)
 	{
 		const double Present = FMath::Min(PresentHeadInstant, SourceBuffer->KnownInstantHeadStamp + KnownAdvanceMaxSteps());
 		Reported = FMath::Max(Reported, Present + SourceBuffer->KnownInstantOffset);
@@ -1191,7 +1224,7 @@ double UCadenceInputSubsystem::KnownAdvanceMaxSteps() const
 	{
 		StepSeconds = 1.0 / 30.0;
 	}
-	return FMath::Max(static_cast<double>(CVarCadenceInputSimProxyDecayKnownAdvanceMaxMs.GetValueOnGameThread()), 0.0) / 1000.0 / StepSeconds;
+	return FMath::Max(static_cast<double>(GCadenceInputSimProxyDecayKnownAdvanceMaxMs), 0.0) / 1000.0 / StepSeconds;
 }
 
 void UCadenceInputSubsystem::DateKnownInstant(FSourceBuffer& SourceBuffer, double ReportedInstant)
@@ -1218,9 +1251,9 @@ void UCadenceInputSubsystem::DateKnownInstant(FSourceBuffer& SourceBuffer, doubl
 float UCadenceInputSubsystem::HeldDecayScale(double AgeFromSteps, double AgeToSteps, ECadenceInputExtrapolation Extrapolation, bool bDecayHeld) const
 {
 	/** Variable frame only: the fixed model keeps its replay a reproduction of the forward pass. */
-	const int32 DecayModel = CVarCadenceInputSimProxyDecayModel.GetValueOnGameThread();
+	const int32 DecayModel = GCadenceInputSimProxyDecayModel;
 	if (!(bDecayHeld || DecayModel == 1) || Extrapolation != ECadenceInputExtrapolation::Unbounded || !UCadenceSubsystem::IsVariableFrame(GetWorld())
-		|| CVarCadenceInputSimProxyDecayEnable.GetValueOnGameThread() == 0)
+		|| GCadenceInputSimProxyDecayEnable == 0)
 	{
 		return 1.0f;
 	}
@@ -1229,9 +1262,9 @@ float UCadenceInputSubsystem::HeldDecayScale(double AgeFromSteps, double AgeToSt
 	{
 		StepSeconds = 1.0 / 30.0;
 	}
-	const double Duration = FMath::Max(static_cast<double>(CVarCadenceInputSimProxyDecayDurationMs.GetValueOnGameThread()), 1.0) / 1000.0;
-	const double Start = CVarCadenceInputSimProxyDecayStartScale.GetValueOnGameThread();
-	const double End = CVarCadenceInputSimProxyDecayEndScale.GetValueOnGameThread();
+	const double Duration = FMath::Max(static_cast<double>(GCadenceInputSimProxyDecayDurationMs), 1.0) / 1000.0;
+	const double Start = GCadenceInputSimProxyDecayStartScale;
+	const double End = GCadenceInputSimProxyDecayEndScale;
 	/** The ramp's integral from age 0: linear to Duration, flat after. */
 	auto Integral = [Duration, Start, End](double Age) -> double
 	{
@@ -1524,7 +1557,7 @@ uint64 UCadenceInputSubsystem::GetHeldStaleFrames(int32 SourcePlayerId, uint64 R
 
 bool UCadenceInputSubsystem::IsStaleReleased(int32 SourcePlayerId, uint64 RingFrame, const UInputAction* Action) const
 {
-	if (!SchedulesForwardedInput() || CVarCadenceInputSimProxyStaleRelease.GetValueOnGameThread() == 0)
+	if (!SchedulesForwardedInput() || GCadenceInputSimProxyStaleRelease == 0)
 	{
 		return false;
 	}
@@ -1721,7 +1754,7 @@ void UCadenceInputSubsystem::SyncServerInputSubscriptions()
 
 uint64 UCadenceInputSubsystem::MeasurePayloadBytes(const FCadenceNetInputBatch& Batch)
 {
-	if (CVarCadenceInputMeasureBandwidth.GetValueOnGameThread() == 0)
+	if (GCadenceInputMeasureBandwidth == 0)
 	{
 		return 0;
 	}
@@ -1744,7 +1777,7 @@ void UCadenceInputSubsystem::FireServerInputForFrame(uint64 CadenceFrame)
 	UE::Cadence::FCadencePerfScope ApplyScope(PerfCounters, UE::Cadence::EPerfPhase::InputApply);
 
 	/** Main gate shared with client capture/replication; RunFixedTicks restricts to server authority. */
-	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0)
+	if (GCadenceInputEnable == 0)
 	{
 		return;
 	}
@@ -1761,7 +1794,7 @@ void UCadenceInputSubsystem::FireServerInputForFrame(uint64 CadenceFrame)
 	LastServerAppliedFrame = CadenceFrame;
 
 	/** CadenceFrame is solver-frame basis; client stamped each entry at its target server frame. */
-	const bool bLog = CVarCadenceDebugLogServerInput.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogServerInput != 0;
 
 	TArray<TWeakObjectPtr<APlayerState>> SourceStates;
 	SnapshotPlayerStates(SourceStates);
@@ -1898,7 +1931,7 @@ void UCadenceInputSubsystem::FireDueSubStepInput(double FrameStartInstant, int64
 	{
 		return;
 	}
-	const bool bLog = CVarCadenceDebugLogServerInput.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogServerInput != 0;
 
 	/** Taken out first: a fired handler can queue more or reach this subsystem again. */
 	TArray<FPendingSubStepInput> Due;
@@ -1997,7 +2030,7 @@ void UCadenceInputSubsystem::FireSubStepFrameEndLevels()
 {
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope ApplyScope(PerfCounters, UE::Cadence::EPerfPhase::InputApply);
-	const bool bLog = CVarCadenceDebugLogServerInput.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogServerInput != 0;
 	for (TPair<FSubStepLevelKey, FSubStepLevel>& Pair : SubStepLevels)
 	{
 		if (Pair.Value.bFrameEndPending)
@@ -2123,7 +2156,7 @@ void UCadenceInputSubsystem::ServerRecordExternallyAppliedInput(const APlayerCon
 
 	const UWorld* World = GetWorld();
 	const APlayerState* PS = SourcePC.PlayerState;
-	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0 || World == nullptr || World->GetNetMode() == NM_Client || Action == nullptr
+	if (GCadenceInputEnable == 0 || World == nullptr || World->GetNetMode() == NM_Client || Action == nullptr
 		|| !IsInputSourcePlayer(PS) || SourcePC.IsLocalController() || LastServerAppliedFrame == TNumericLimits<uint64>::Max())
 	{
 		return;
@@ -2167,7 +2200,7 @@ void UCadenceInputSubsystem::ServerRecordExternallyAppliedInput(const APlayerCon
 		}
 	}
 
-	if (CVarCadenceDebugLogServerInput.GetValueOnGameThread() != 0)
+	if (GCadenceDebugLogServerInput != 0)
 	{
 		UE_CADENCE_LOG(Log, "[server] external %ls pid=%d sf=%llu trigger=%ls value=%ls", *GetNameSafe(Action), SourcePlayerId, (unsigned long long)Frame, *UE::Input::LexToString(TriggerEvent), *Value.ToString());
 	}
@@ -2259,7 +2292,7 @@ void UCadenceInputSubsystem::FanOutServerInput(uint64 ServerFrame)
 	UE::Cadence::FCadencePerfScope FanOutScope(PerfCounters, UE::Cadence::EPerfPhase::InputFanOut);
 	UWorld* World = GetWorld();
 	UCadenceSubsystem* Cadence = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr;
-	if (Cadence == nullptr || CVarCadenceInputReplicateToSimProxies.GetValueOnGameThread() == 0)
+	if (Cadence == nullptr || GCadenceInputReplicateToSimProxies == 0)
 	{
 		return;
 	}
@@ -2416,7 +2449,7 @@ void UCadenceInputSubsystem::FlushAcceptForwards(int32 SourcePlayerId, const ACa
 		return;
 	}
 	UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(GetWorld());
-	if (Cadence == nullptr || CVarCadenceInputReplicateToSimProxies.GetValueOnGameThread() == 0)
+	if (Cadence == nullptr || GCadenceInputReplicateToSimProxies == 0)
 	{
 		SourceBuffer->PendingAcceptForwards.Reset();
 		return;
@@ -2485,7 +2518,7 @@ void UCadenceInputSubsystem::CarryLateEdges(int32 SourcePlayerId, uint64 ServerF
 	}
 
 	/** An edge older than the hold-forward bound is dropped rather than fired long after the fact. */
-	const int32 MaxHeldForward = CVarCadenceInputMaxHeldForwardFrames.GetValueOnGameThread();
+	const int32 MaxHeldForward = GCadenceInputMaxHeldForwardFrames;
 	const uint64 LastAppliedFrame = SourceBuffer->LastAppliedFrame;
 	if (MaxHeldForward >= 0 && (LastAppliedFrame - ServerFrame) > static_cast<uint64>(MaxHeldForward))
 	{
@@ -2518,7 +2551,7 @@ void UCadenceInputSubsystem::CarryLateEdges(int32 SourcePlayerId, uint64 ServerF
 	Ring->PendingLateEdges |= NewEdges;
 	Slot.CarriedLateEdges |= NewEdges;
 
-	if (CVarCadenceDebugLogServerInput.GetValueOnGameThread() != 0)
+	if (GCadenceDebugLogServerInput != 0)
 	{
 		UE_CADENCE_LOG(Log, "[server] late edge %ls pid=%d sf=%llu lastApplied=%llu edges=%ls -> carried to the next applied frame",
 			*GetNameSafe(Action), SourcePlayerId, (unsigned long long)ServerFrame, (unsigned long long)LastAppliedFrame, *UE::Input::LexToString(NewEdges));
@@ -2568,7 +2601,7 @@ void UCadenceInputSubsystem::FireSimProxyInputForFrame(uint64 ClientFrame, const
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope ApplyScope(PerfCounters, UE::Cadence::EPerfPhase::InputApply);
 
-	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0)
+	if (GCadenceInputEnable == 0)
 	{
 		return;
 	}
@@ -2580,7 +2613,7 @@ void UCadenceInputSubsystem::FireSimProxyInputForFrame(uint64 ClientFrame, const
 
 	PruneApplyContexts();
 
-	const bool bLog = CVarCadenceDebugLogSimProxyInput.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogSimProxyInput != 0;
 
 	/** The present: what this frame's heartbeats are dated by and what the next frame's replay judges the known instant from. */
 	if (Span != nullptr)
@@ -2877,16 +2910,16 @@ void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer&
 	UE::Cadence::FCadencePerfScope RefireScope(PerfCounters, UE::Cadence::EPerfPhase::InputRefire);
 
 	const APlayerState* PS = ReplayPlayer.Player.Get();
-	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0 || GetWorld() == nullptr || !IsInputSourcePlayer(PS))
+	if (GCadenceInputEnable == 0 || GetWorld() == nullptr || !IsInputSourcePlayer(PS))
 	{
 		/** Unregistered or a bot: nothing is keyed under its id to replay. */
 		return;
 	}
 	const int32 SourcePlayerId = PS->GetPlayerId();
-	const bool bLog = CVarCadenceDebugLogResimInput.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogResimInput != 0;
 
 	/** The restored server state vouches for the input the server had applied through its instant: the level was known held through it. */
-	if (Span != nullptr && Span->EdgesFrom >= 0.0 && CVarCadenceInputSimProxyDecayKnownAdvance.GetValueOnGameThread() != 0 && !IsLocalSourcePlayerId(SourcePlayerId))
+	if (Span != nullptr && Span->EdgesFrom >= 0.0 && GCadenceInputSimProxyDecayKnownAdvance != 0 && !IsLocalSourcePlayerId(SourcePlayerId))
 	{
 		if (FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId))
 		{
@@ -2974,7 +3007,7 @@ void UCadenceInputSubsystem::GatherInputReceivers(const APlayerState* PS, FCaden
 
 bool UCadenceInputSubsystem::SchedulesForwardedInput()
 {
-	return CVarCadenceInputScheduleForwardedInput.GetValueOnGameThread() != 0;
+	return GCadenceInputScheduleForwardedInput != 0;
 }
 
 bool UCadenceInputSubsystem::ScheduleRemoteInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input)
@@ -3129,17 +3162,17 @@ bool UCadenceInputSubsystem::ScheduleRemoteInput(const APlayerState& Source, con
 
 bool UCadenceInputSubsystem::SchedulesOwnerInput()
 {
-	return CVarCadenceInputScheduleOwnerInput.GetValueOnGameThread() != 0;
+	return GCadenceInputScheduleOwnerInput != 0;
 }
 
 bool UCadenceInputSubsystem::ForwardsOnAccept()
 {
-	return CVarCadenceInputForwardOnAccept.GetValueOnGameThread() != 0;
+	return GCadenceInputForwardOnAccept != 0;
 }
 
 bool UCadenceInputSubsystem::CarriesLateEndEdges()
 {
-	return CVarCadenceInputSimProxyLateEndEdges.GetValueOnGameThread() != 0;
+	return GCadenceInputSimProxyLateEndEdges != 0;
 }
 
 bool UCadenceInputSubsystem::GetLocalInputStepFraction(const UWorld& World, float& OutFraction)
@@ -3454,11 +3487,11 @@ void UCadenceInputSubsystem::PatchOwnerInput(const APlayerState& Source, const U
 
 void UCadenceInputSubsystem::PatchVerseOwnerInput(APlayerController* LocalPC, int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry, bool bRejected)
 {
-	if (CVarCadenceInputReconcileAutonomous.GetValueOnGameThread() == 0 || !PatchLocalVerseInputHook.IsBound())
+	if (GCadenceInputReconcileAutonomous == 0 || !PatchLocalVerseInputHook.IsBound())
 	{
 		return;
 	}
-	const bool bLog = CVarCadenceDebugLogReconcile.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogReconcile != 0;
 
 	/** The stamp names the frame the owner acted in only through the mapping; the recorder finds the record near it. */
 	uint64 LocalFrame = 0;
@@ -3532,13 +3565,13 @@ void UCadenceInputSubsystem::OnClientReceivedHeartbeat(int32 SourcePlayerId, uin
 
 void UCadenceInputSubsystem::ReconcileOwnerEcho(APlayerController* LocalPC, int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)
 {
-	if (CVarCadenceInputReconcileAutonomous.GetValueOnGameThread() == 0)
+	if (GCadenceInputReconcileAutonomous == 0)
 	{
 		return;
 	}
 
 	UWorld* World = GetWorld();
-	const bool bLog = CVarCadenceDebugLogReconcile.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogReconcile != 0;
 
 	/** An action Cadence does not send for this player (Verse input rides its own RPC) has no prediction here to reconcile; its echo is for the observers. */
 	if (!SendsActionFor(LocalPC, Action))
@@ -3640,7 +3673,7 @@ void UCadenceInputSubsystem::ReconcileOwnerEcho(APlayerController* LocalPC, int3
 
 void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry, bool bResolveUnpredicted)
 {
-	if (CVarCadenceInputResimOnRemoteMispredict.GetValueOnGameThread() == 0)
+	if (GCadenceInputResimOnRemoteMispredict == 0)
 	{
 		return;
 	}
@@ -3719,7 +3752,7 @@ void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, ui
 	{
 		Ring->ReplayedFromFrame = FMath::Min(Ring->ReplayedFromFrame, ServerFrame);
 	}
-	if (CVarCadenceDebugLogResimInput.GetValueOnGameThread() != 0)
+	if (GCadenceDebugLogResimInput != 0)
 	{
 		UE_CADENCE_LOG(Log, "[resim] input MISPREDICT %ls pid=%d sf=%llu lf=%llu predicted=(%ls|%ls) real=(%ls|%ls) -> %d object(s) queued",
 			*GetNameSafe(Action), SourcePlayerId, (unsigned long long)ServerFrame, (unsigned long long)LocalFrame,
@@ -3773,7 +3806,7 @@ void UCadenceInputSubsystem::CarryLateEndEdges(int32 SourcePlayerId, uint64 Serv
 		Ring->PendingLateInput = Late;
 	}
 	Ring->PendingLateInputFrame = (Ring->PendingLateInputFrame == TNumericLimits<uint64>::Max()) ? ServerFrame : FMath::Max(Ring->PendingLateInputFrame, ServerFrame);
-	UE_CLOGF(CVarCadenceDebugLogSimProxyInput.GetValueOnGameThread() != 0, LogCadence, Log, "[simproxy] late end edge carried %ls pid=%d sf=%llu edges=%ls",
+	UE_CLOGF(GCadenceDebugLogSimProxyInput != 0, LogCadence, Log, "[simproxy] late end edge carried %ls pid=%d sf=%llu edges=%ls",
 		*GetNameSafe(Action), SourcePlayerId, (unsigned long long)ServerFrame, *UE::Input::LexToString(MissedEnds));
 }
 
@@ -3784,7 +3817,7 @@ void UCadenceInputSubsystem::StageLateInput(int32 SourcePlayerId, uint64 ClientF
 	{
 		return;
 	}
-	const bool bLog = CVarCadenceDebugLogSimProxyInput.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogSimProxyInput != 0;
 	for (TPair<TObjectKey<const UInputAction>, FActionRing>& Pair : SourceBuffer->Actions)
 	{
 		FActionRing& Ring = Pair.Value;
@@ -3837,7 +3870,7 @@ bool UCadenceInputSubsystem::ValidateServerInput(int32 SourcePlayerId, const UIn
 	}
 
 	/** ForceInputCorrection (dev override) halves values for reconcile path testing. */
-	if (CVarCadenceDebugForceInputCorrection.GetValueOnGameThread() != 0 && IsEntryActive(InOutEntry))
+	if (GCadenceDebugForceInputCorrection != 0 && IsEntryActive(InOutEntry))
 	{
 		const FVector Halved = InOutEntry.Value.Get<FVector>() * 0.5f;
 		InOutEntry.Value = FInputActionValue(InOutEntry.Value.GetValueType(), Halved);
@@ -3920,7 +3953,7 @@ void UCadenceInputSubsystem::CaptureAndSendLocalInput(uint64 CadenceFrame)
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope SendScope(PerfCounters, UE::Cadence::EPerfPhase::InputSend);
 
-	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0)
+	if (GCadenceInputEnable == 0)
 	{
 		return;
 	}
@@ -3944,7 +3977,7 @@ void UCadenceInputSubsystem::CaptureAndSendLocalInput(uint64 CadenceFrame)
 
 bool UCadenceInputSubsystem::IsInputEnabled()
 {
-	return CVarCadenceInputEnable.GetValueOnGameThread() != 0;
+	return GCadenceInputEnable != 0;
 }
 
 bool UCadenceInputSubsystem::SendsInputFor(const APlayerController* PC) const
@@ -3961,7 +3994,7 @@ bool UCadenceInputSubsystem::SendsActionFor(const APlayerController* PC, const U
 	{
 		return false;
 	}
-	if (CVarCadenceInputFilterBySubscription.GetValueOnGameThread() == 0)
+	if (GCadenceInputFilterBySubscription == 0)
 	{
 		return true;
 	}
@@ -3973,7 +4006,7 @@ bool UCadenceInputSubsystem::SendsActionFor(const APlayerController* PC, const U
 
 ACadenceClientManager* UCadenceInputSubsystem::ResolveInputSendChannel(const APlayerController* PC, int32& OutTickOffset) const
 {
-	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0 || PC == nullptr || !PC->IsLocalController())
+	if (GCadenceInputEnable == 0 || PC == nullptr || !PC->IsLocalController())
 	{
 		return nullptr;
 	}
@@ -4101,7 +4134,7 @@ void UCadenceInputSubsystem::CaptureAndSendForController(APlayerController* PC, 
 		return;
 	}
 
-	const bool bLog = CVarCadenceDebugLogInput.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogInput != 0;
 	const int32 ReplWindow = GetCadenceReplicationWindow();
 	const uint64 WindowSpan = static_cast<uint64>(ReplWindow) - 1;
 	uint64 FirstFrame = (CadenceFrame > WindowSpan) ? (CadenceFrame - WindowSpan) : 0;
@@ -4132,7 +4165,7 @@ void UCadenceInputSubsystem::CaptureAndSendForController(APlayerController* PC, 
 	}
 
 	/** Read window from ring (not side buffer); each frame keeps the stamp it was first sent with. */
-	const bool bFilter = CVarCadenceInputFilterBySubscription.GetValueOnGameThread() != 0;
+	const bool bFilter = GCadenceInputFilterBySubscription != 0;
 	const FCadenceInputSubscriptionArray& Subscriptions = Manager->GetInputSubscriptions();
 	FCadenceNetInputBatch Batch;
 	for (const TPair<const UInputAction*, FCadenceInputEntry>& Pair : Captured)
@@ -4237,7 +4270,7 @@ void UCadenceInputSubsystem::CaptureAndSendForController(APlayerController* PC, 
 	}
 
 	/** Network-side drop forcing: simulate unreliable packet loss to test redundancy window. */
-	const int32 DropPercent = FMath::Clamp(CVarCadenceDebugDropInputPercent.GetValueOnGameThread(), 0, 100);
+	const int32 DropPercent = FMath::Clamp(GCadenceDebugDropInputPercent, 0, 100);
 	if (DropPercent > 0 && FMath::RandRange(1, 100) <= DropPercent)
 	{
 		return;

@@ -49,9 +49,10 @@ namespace UE::CadenceSceneGraph::Private
 	constexpr uint64 PredictedAccessKeepFrames = 300;
 	static_assert(PredictedAccessKeepFrames > static_cast<uint64>(UE::Cadence::HistoryFrames), "a predicted access must outlive the state ring");
 
-	static TAutoConsoleVariable<bool> CVarLogPredictedAccessTracking(
+	static bool GLogPredictedAccessTracking = false;
+	static FAutoConsoleVariableRef CVarLogPredictedAccessTracking(
 		TEXT("cadence.SceneGraph.LogPredictedAccessTracking"),
-		false,
+		GLogPredictedAccessTracking,
 		TEXT("Log, once per tracked-object sync, how many transforms predicted accesses offer for tracking and how many aged out."));
 }
 
@@ -824,7 +825,7 @@ void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray
 		}
 		UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Transform, Offered, OutCandidates);
 	}
-	if (UE::CadenceSceneGraph::Private::CVarLogPredictedAccessTracking.GetValueOnGameThread())
+	if (UE::CadenceSceneGraph::Private::GLogPredictedAccessTracking)
 	{
 		UE_LOGF(LogCadenceSceneGraph, Log, "[%ls] predicted accesses offer %d transform(s) for tracking at frame %llu, %d aged out", *GetNameSafe(&World), PredictedAccesses.Num(), (unsigned long long)HeadFrame, AgedOut);
 	}

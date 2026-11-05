@@ -97,79 +97,90 @@ namespace
 	/** How long a client with cadence.Enable 1 waits for the server's config before concluding the server does not run Cadence. */
 	constexpr double CadenceServerConfigTimeoutSeconds = 5.0;
 
-	TAutoConsoleVariable<int32> CVarCadenceEnable(
+	int32 GCadenceEnable = 0;
+	FAutoConsoleVariableRef CVarCadenceEnable(
 		TEXT("cadence.Enable"),
-		0,
+		GCadenceEnable,
 		TEXT("Main switch for the Cadence fixed-tick networked-physics system.\n")
 		TEXT("0 = disabled (engine runs the stock single World->Tick); 1 = enabled."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceFrameModel(
+	int32 GCadenceFrameModel = 1;
+	FAutoConsoleVariableRef CVarCadenceFrameModel(
 		TEXT("cadence.FrameModel"),
-		1,
+		GCadenceFrameModel,
 		TEXT("How Cadence advances the game thread while enabled. Set the same value on the server and every client.\n")
 		TEXT("0 = fixed sub-ticks, one per physics step, with the solver stepped synchronously by Cadence.\n")
 		TEXT("1 = variable frame: one stock World->Tick per engine frame over async fixed-step physics; prediction, capture\n")
 		TEXT("and resimulation run per frame and are stamped with the physics frame through the stock network physics tick offset."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceVariableFrameResimAlways(
+	int32 GCadenceVariableFrameResimAlways = 1;
+	FAutoConsoleVariableRef CVarCadenceVariableFrameResimAlways(
 		TEXT("cadence.VariableFrame.ResimAlways"),
-		1,
+		GCadenceVariableFrameResimAlways,
 		TEXT("Variable frame: 1 = every authoritative state a client receives rewinds and replays from its frame; 0 = only one past\n")
 		TEXT("the state cache thresholds, which per-frame prediction also trips on the sub-frame time offset of the compare."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceFixedDeltaTime(
+	float GCadenceFixedDeltaTime = 1.0f / 30.0f;
+	FAutoConsoleVariableRef CVarCadenceFixedDeltaTime(
 		TEXT("cadence.FixedDeltaTime"),
-		1.0f / 30.0f,
+		GCadenceFixedDeltaTime,
 		TEXT("Fixed simulation step (seconds) the Cadence accumulator submits per inner World->Tick.\n")
 		TEXT("Cadence pushes this onto the solver as its fixed step when it engages, so it does not depend\n")
 		TEXT("on the 'Tick Physics Async' project setting. Changing it at runtime re-pushes; if anything\n")
 		TEXT("else moves the solver's step, Cadence adopts that instead."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceMaxSubsteps(
+	int32 GCadenceMaxSubsteps = 8;
+	FAutoConsoleVariableRef CVarCadenceMaxSubsteps(
 		TEXT("cadence.MaxSubstepsPerOuterFrame"),
-		8,
+		GCadenceMaxSubsteps,
 		TEXT("Maximum fixed sub-ticks run per outer engine frame. Excess wall-clock backlog is\n")
 		TEXT("discarded when the clamp is hit (spiral-of-death guard)."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogSubticks(
+	int32 GCadenceDebugLogSubticks = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogSubticks(
 		TEXT("cadence.Debug.LogSubticks"),
-		0,
+		GCadenceDebugLogSubticks,
 		TEXT("When non-zero, logs the per-outer-frame Cadence sub-tick count, outer dt, fixed dt,\n")
 		TEXT("and remaining unspent time (with a (clamped) marker when the substep clamp is hit)."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<FString> CVarCadenceClientManagerClass(
+	FString GCadenceClientManagerClass = TEXT("/Script/Cadence.CadenceClientManager");
+	FAutoConsoleVariableRef CVarCadenceClientManagerClass(
 		TEXT("cadence.ClientManagerClass"),
-		TEXT("/Script/Cadence.CadenceClientManager"),
+		GCadenceClientManagerClass,
 		TEXT("Class the server spawns as the per-connection Cadence client manager. Must derive from ACadenceClientManager."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogClientManager(
+	int32 GCadenceDebugLogClientManager = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogClientManager(
 		TEXT("cadence.Debug.LogClientManager"),
-		0,
+		GCadenceDebugLogClientManager,
 		TEXT("When non-zero, logs ACadenceClientManager spawn/destroy/register events (per-connection lifecycle)."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogPhysicsStep(
+	int32 GCadenceDebugLogPhysicsStep = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogPhysicsStep(
 		TEXT("cadence.Debug.LogPhysicsStep"),
-		0,
+		GCadenceDebugLogPhysicsStep,
 		TEXT("When non-zero, dumps the resolved/validated Cadence physics-lockstep config when Cadence enables."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogDilation(
+	int32 GCadenceDebugLogDilation = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogDilation(
 		TEXT("cadence.Debug.LogDilation"),
-		0,
+		GCadenceDebugLogDilation,
 		TEXT("When non-zero, logs the per-outer-frame effective time dilation and resulting substep count."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceDebugForceDilation(
+	float GCadenceDebugForceDilation = -1.0f;
+	FAutoConsoleVariableRef CVarCadenceDebugForceDilation(
 		TEXT("cadence.Debug.ForceDilation"),
-		-1.0f,
+		GCadenceDebugForceDilation,
 		TEXT("Dev override: when >= 0, forces the accumulator's time dilation to this value (ignoring the server\n")
 		TEXT("ack), clamped to the same range SetCurrentDilation holds the acked value within.\n")
 		TEXT("e.g. 1.25 speeds the client up (more substeps), 0.75 slows it (fewer).\n")
@@ -177,10 +188,11 @@ namespace
 		TEXT("value you can actually ask for."),
 		ECVF_Cheat);
 
+	int32 GCadencePhysicsResimDriveFromGameThread = 0;
 	/** Must match cadence.StateReplication.Enable: suppression pairs with correction or both fail. */
-	TAutoConsoleVariable<int32> CVarCadencePhysicsResimDriveFromGameThread(
+	FAutoConsoleVariableRef CVarCadencePhysicsResimDriveFromGameThread(
 		TEXT("cadence.PhysicsResim.DriveFromGameThread"),
-		0,
+		GCadencePhysicsResimDriveFromGameThread,
 		TEXT("When non-zero (and Cadence is enabled), Cadence drives the CHAOS PHYSICS resimulation from the game\n")
 		TEXT("thread one fixed step at a time (Begin -> N x Step -> End) instead of the stock single-task PT resim.\n")
 		TEXT("This is the physics-thread resim under game-thread control - NOT the GT-native game-logic rewind/resim\n")
@@ -189,9 +201,10 @@ namespace
 		TEXT("correction to put in its place. Fixed sub-tick model only: the variable frame leaves the physics resim to the physics thread."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceResimMarshalGameThreadWrites(
+	int32 GCadenceResimMarshalGameThreadWrites = 0;
+	FAutoConsoleVariableRef CVarCadenceResimMarshalGameThreadWrites(
 		TEXT("cadence.Resim.MarshalGameThreadWrites"),
-		0,
+		GCadenceResimMarshalGameThreadWrites,
 		TEXT("When non-zero, a Cadence-driven physics resim replays the game thread once per resimulated frame,\n")
 		TEXT("interleaved with the physics steps, and marshals that frame's ordinary physics writes (transforms,\n")
 		TEXT("kinematic targets, velocities, forces, async inputs) to the physics thread FOR THAT FRAME. Gameplay needs\n")
@@ -200,9 +213,10 @@ namespace
 		TEXT("cadence.GTResim.Enable. Fixed sub-tick model only."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogPhysicsResim(
+	int32 GCadenceDebugLogPhysicsResim = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogPhysicsResim(
 		TEXT("cadence.Debug.LogPhysicsResim"),
-		0,
+		GCadenceDebugLogPhysicsResim,
 		TEXT("When non-zero, logs Cadence GT-driven PHYSICS resim activity (physics resim from/through step, frames replayed)."),
 		ECVF_Default);
 
@@ -221,55 +235,63 @@ namespace
 			ReplayPlayers.Num(), NumFullRecord, NumControllerRecord, NumRemote);
 	}
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugForceResimInterval(
+	int32 GCadenceDebugForceResimInterval = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugForceResimInterval(
 		TEXT("cadence.Debug.ForceResimInterval"),
-		0,
+		GCadenceDebugForceResimInterval,
 		TEXT("Client only. When non-zero, forces a physics resim every N Cadence frames even though nothing diverged, rewinding cadence.Debug.ForceResimDepth frames.\n")
 		TEXT("For testing input re-fire and replayed forces on bodies that never mispredict; leave it set and play normally."),
 		ECVF_Cheat);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugForceResimDepth(
+	int32 GCadenceDebugForceResimDepth = 8;
+	FAutoConsoleVariableRef CVarCadenceDebugForceResimDepth(
 		TEXT("cadence.Debug.ForceResimDepth"),
-		8,
+		GCadenceDebugForceResimDepth,
 		TEXT("How many Cadence frames a cadence.Debug.ForceResimInterval resim rewinds. Clamped to the rewind history by the solver."),
 		ECVF_Cheat);
 
-	TAutoConsoleVariable<float> CVarHistoryMaxResimDepthTime(
+	float GHistoryMaxResimDepthTime = 1.0f;
+	FAutoConsoleVariableRef CVarHistoryMaxResimDepthTime(
 		TEXT("cadence.History.MaxResimDepthTime"),
-		1.0f,
+		GHistoryMaxResimDepthTime,
 		TEXT("Seconds of history every Cadence ring covers, the deepest a correction can rewind to; latched when a world engages."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarVariableFrameCacheFractionsPerFixedStep(
+	int32 GVariableFrameCacheFractionsPerFixedStep = 4;
+	FAutoConsoleVariableRef CVarVariableFrameCacheFractionsPerFixedStep(
 		TEXT("cadence.VariableFrame.CacheFractionsPerFixedStep"),
-		4,
+		GVariableFrameCacheFractionsPerFixedStep,
 		TEXT("Variable frame: state captures per physics step. A source keeps the step depth times this many captures, spaced by the depth over that count, so its memory is fixed at any frame rate; the fixed tick captures every step."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarHistoryMaxFrameRate(
+	int32 GHistoryMaxFrameRate = 240;
+	FAutoConsoleVariableRef CVarHistoryMaxFrameRate(
 		TEXT("cadence.History.MaxFrameRate"),
-		240,
+		GHistoryMaxFrameRate,
 		TEXT("The frame rate the variable frame's per-frame records are sized to cover the depth at; above it the depth shortens."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarHistoryMaxStateCaptures(
+	int32 GHistoryMaxStateCaptures = 128;
+	FAutoConsoleVariableRef CVarHistoryMaxStateCaptures(
 		TEXT("cadence.History.MaxStateCaptures"),
-		128,
+		GHistoryMaxStateCaptures,
 		TEXT("The most state captures a source keeps, whatever the depth asks for: the variable frame spreads its captures out to keep covering cadence.History.MaxResimDepthTime, the fixed tick (one capture per step) shortens its state history to this many steps. Clamped to UE::Cadence::HistoryFrames."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceResimAlwaysStepPhysics(
+	int32 GCadenceResimAlwaysStepPhysics = 0;
+	FAutoConsoleVariableRef CVarCadenceResimAlwaysStepPhysics(
 		TEXT("cadence.Resim.AlwaysStepPhysics"),
-		0,
+		GCadenceResimAlwaysStepPhysics,
 		TEXT("When non-zero, a game-thread-only divergence also requests a physics resim from its frame, so bodies the\n")
 		TEXT("game thread moves replay their corrected writes and every resim is visible in CVD. 0 = game-thread-only divergences run\n")
 		TEXT("the game-thread resim alone and physics resimulates only when physics itself is desynced. Fixed sub-tick model only."),
 		ECVF_Default);
 
+	int32 GCadenceGTResimEnable = 1;
 	/** Must match cadence.StateReplication.Enable: suppression pairs with correction for tracked non-physics objects. */
-	TAutoConsoleVariable<int32> CVarCadenceGTResimEnable(
+	FAutoConsoleVariableRef CVarCadenceGTResimEnable(
 		TEXT("cadence.GTResim.Enable"),
-		1,
+		GCadenceGTResimEnable,
 		TEXT("When non-zero (and Cadence is enabled), run the GAME-THREAD-NATIVE rewind/resim for tracked non-physics\n")
 		TEXT("actors: the client snaps a mispredicted actor back to the authoritative state and replays the frames after\n")
 		TEXT("it by re-firing each frame's buffered input; the server pushes owner state per fixed frame. The physics\n")
@@ -278,17 +300,19 @@ namespace
 		TEXT("path for tracked non-physics actors, since it would have no correction to put in its place."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceEntityKeyframeFrames(
+	int32 GCadenceEntityKeyframeFrames = 15;
+	FAutoConsoleVariableRef CVarCadenceEntityKeyframeFrames(
 		TEXT("cadence.StateCache.EntityKeyframeFrames"),
-		15,
+		GCadenceEntityKeyframeFrames,
 		TEXT("SERVER: every N fixed frames, push each tracked non-actor object's state (e.g. a possessed SceneGraph entity)\n")
 		TEXT("to every client, so a client-only mispredict of an entity the server never moves again is still corrected.\n")
 		TEXT("0 disables the keyframe."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarStampFractionBits(
+	int32 GStampFractionBits = 8;
+	FAutoConsoleVariableRef CVarStampFractionBits(
 		TEXT("cadence.VariableFrame.StampFractionBits"),
-		8,
+		GStampFractionBits,
 		TEXT("Variable frame: bits of a step's fraction in every stamp, 6 to 12, latched when a world engages (set it before play; server and\n")
 		TEXT("clients must agree). 8 (default) rounds an instant to 1/256 of a step, about 0.08 cm of a 600 cm/s move at 30 Hz physics;\n")
 		TEXT("6 to 1/64, 10 to 1/1024. Each bit halves how long a world's stamps fit in an int32: at 30 Hz about 13 days with 6, 3 days with 8, 20 hours with 10."),
@@ -300,63 +324,71 @@ namespace
 	/** Worlds running the driver in this process: the stamp precision may change only while none does. */
 	int32 GCadenceRunningWorlds = 0;
 
-	TAutoConsoleVariable<float> CVarSkipResimWithinCm(
+	float GSkipResimWithinCm = 5.0f;
+	FAutoConsoleVariableRef CVarSkipResimWithinCm(
 		TEXT("cadence.VariableFrame.SkipResimWithinCm"),
-		5.0f,
+		GSkipResimWithinCm,
 		TEXT("Variable frame, client. > 0: a resim whose every target holds server state at the rewind slot first rewinds and aligns it to\n")
 		TEXT("the slot's instant; if every aligned state lies within this many cm (and .SkipResimWithinDeg) of the prediction it replaced, and\n")
 		TEXT("every authoritative opaque state matched, the client goes back to its head prediction and replays nothing. Default 5, the\n")
 		TEXT("stock cadence.StateCache.PosThresholdCm, so the aligned state is held to the same divergence as the raw compare. 0: never."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarSkipResimWithinDeg(
+	float GSkipResimWithinDeg = 3.0f;
+	FAutoConsoleVariableRef CVarSkipResimWithinDeg(
 		TEXT("cadence.VariableFrame.SkipResimWithinDeg"),
-		3.0f,
+		GSkipResimWithinDeg,
 		TEXT("Variable frame, client: the rotation tolerance, in degrees, that goes with cadence.VariableFrame.SkipResimWithinCm; default 3, the stock cadence.StateCache.RotThresholdDeg."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarAlignEveryAuthoritativeSlot(
+	int32 GAlignEveryAuthoritativeSlot = 1;
+	FAutoConsoleVariableRef CVarAlignEveryAuthoritativeSlot(
 		TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"),
-		1,
+		GAlignEveryAuthoritativeSlot,
 		TEXT("Variable frame, client. 1 (default): a resim also aligns every later replayed slot that holds server state, as it does the rewind\n")
 		TEXT("slot, so several server states landing in one frame (network jitter) stop correcting by up to a frame of movement.\n")
 		TEXT("0: only the rewind slot is aligned."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarStepWithPhysicsClock(
+	int32 GStepWithPhysicsClock = 1;
+	FAutoConsoleVariableRef CVarStepWithPhysicsClock(
 		TEXT("cadence.VariableFrame.StepWithPhysicsClock"),
-		1,
+		GStepWithPhysicsClock,
 		TEXT("Variable frame. 1 (default): a client's predicted handlers and every frame's replay record step by the time the physics clock advances,\n")
 		TEXT("dilation included (network time dilation on a client, catch-up on a server), so the state keeps to the instant its stamp names. 0: the\n")
 		TEXT("world delta, which dilation leaves alone, so a client's state drifts from its stamp while its clock is dilated."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceGTResimDebugLog(
+	int32 GCadenceGTResimDebugLog = 0;
+	FAutoConsoleVariableRef CVarCadenceGTResimDebugLog(
 		TEXT("cadence.GTResim.Debug.Log"),
-		0,
+		GCadenceGTResimDebugLog,
 		TEXT("When non-zero, logs each Cadence game-thread resim: the actor, the frame it was rewound to, and the\n")
 		TEXT("replayed frame span."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugOnScreen(
+	int32 GCadenceDebugOnScreen = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugOnScreen(
 		TEXT("cadence.Debug.OnScreen"),
-		0,
+		GCadenceDebugOnScreen,
 		TEXT("When non-zero, draws one on-screen line per driven world: sim frame, server frame, sub-tick count,\n")
 		TEXT("dilation, tick offset, resims/second, last resim depth, GT-replay frames, and the cumulative clamp\n")
 		TEXT("count with the simulated time it discarded. One row per world, so a dedicated server plus two clients\n")
 		TEXT("in one process each get their own."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceInputSubscriptionIdGraceSeconds(
+	float GCadenceInputSubscriptionIdGraceSeconds = 1.0f;
+	FAutoConsoleVariableRef CVarCadenceInputSubscriptionIdGraceSeconds(
 		TEXT("cadence.Input.SubscriptionIdGraceSeconds"),
-		1.0f,
+		GCadenceInputSubscriptionIdGraceSeconds,
 		TEXT("Server: seconds a new input subscription is named by object reference in the S->C fan-out before its\n")
 		TEXT("replication ID is used, so an observer that has not received the subscription yet can still resolve it."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugFanOutHoldbackFrames(
+	int32 GCadenceDebugFanOutHoldbackFrames = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugFanOutHoldbackFrames(
 		TEXT("cadence.Debug.FanOutHoldbackFrames"),
-		0,
+		GCadenceDebugFanOutHoldbackFrames,
 		TEXT("SERVER dev override: withhold the newest N frames from every S->C input fan-out window, which is what a\n")
 		TEXT("N-frame fan-out delay looks like to a client (the input heartbeat is held back by the same N). Forces sim\n")
 		TEXT("proxies onto the held-forward path on demand instead of only under real jitter; ReplicationWindow - 1 is the\n")
@@ -553,7 +585,7 @@ namespace
 
 UE::Cadence::FCadenceHistoryBudget UE::Cadence::FCadenceHistoryBudget::Compute(double InStepSeconds, bool bVariableFrame)
 {
-	return Compute(InStepSeconds, bVariableFrame, static_cast<double>(CVarHistoryMaxResimDepthTime.GetValueOnGameThread()));
+	return Compute(InStepSeconds, bVariableFrame, static_cast<double>(GHistoryMaxResimDepthTime));
 }
 
 UE::Cadence::FCadenceHistoryBudget UE::Cadence::FCadenceHistoryBudget::Compute(double InStepSeconds, bool bVariableFrame, double InDepthSeconds)
@@ -561,7 +593,7 @@ UE::Cadence::FCadenceHistoryBudget UE::Cadence::FCadenceHistoryBudget::Compute(d
 	FCadenceHistoryBudget Budget;
 	Budget.DepthSeconds = FMath::Max(0.1, InDepthSeconds);
 	Budget.StepSeconds = (InStepSeconds > 0.0) ? InStepSeconds : (1.0 / 30.0);
-	Budget.MaxFrameRate = bVariableFrame ? FMath::Clamp(CVarHistoryMaxFrameRate.GetValueOnGameThread(), 30, 1000) : FMath::Max(1, FMath::RoundToInt32(1.0 / Budget.StepSeconds));
+	Budget.MaxFrameRate = bVariableFrame ? FMath::Clamp(GHistoryMaxFrameRate, 30, 1000) : FMath::Max(1, FMath::RoundToInt32(1.0 / Budget.StepSeconds));
 	/** One record more than the depth needs: a ring reaches back its capacity less the live slot. */
 	auto Records = [](double Seconds, double RecordSeconds)
 	{
@@ -569,9 +601,9 @@ UE::Cadence::FCadenceHistoryBudget UE::Cadence::FCadenceHistoryBudget::Compute(d
 	};
 	Budget.StepRecords = Records(Budget.DepthSeconds, Budget.StepSeconds);
 	/** The fixed tick captures every step; the variable frame at most CaptureFractionsPerStep times per step, spaced by the depth over the slots, so the slots cover the depth at any frame rate. */
-	Budget.CaptureFractionsPerStep = bVariableFrame ? FMath::Clamp(CVarVariableFrameCacheFractionsPerFixedStep.GetValueOnGameThread(), 1, 16) : 1;
+	Budget.CaptureFractionsPerStep = bVariableFrame ? FMath::Clamp(GVariableFrameCacheFractionsPerFixedStep, 1, 16) : 1;
 	/** The captures a source keeps are capped on their own, below the ring ceiling: the variable frame spreads them to keep the depth, the fixed tick shortens its state history to the cap. */
-	Budget.MaxStateCaptures = FMath::Clamp(CVarHistoryMaxStateCaptures.GetValueOnGameThread(), 8, HistoryFrames);
+	Budget.MaxStateCaptures = FMath::Clamp(GHistoryMaxStateCaptures, 8, HistoryFrames);
 	Budget.StateSlots = FMath::Min(Budget.StepRecords * Budget.CaptureFractionsPerStep, Budget.MaxStateCaptures);
 	Budget.CaptureSpacingSeconds = bVariableFrame ? Budget.DepthSeconds / static_cast<double>(Budget.StateSlots) : 0.0;
 	Budget.FrameRecords = bVariableFrame ? Records(Budget.DepthSeconds, 1.0 / static_cast<double>(Budget.MaxFrameRate)) : Budget.StepRecords;
@@ -738,7 +770,7 @@ void UCadenceSubsystem::WarnIfStateCapturesCapped() const
 double UCadenceSubsystem::BudgetDepthSeconds() const
 {
 	/** A client sizes from the depth the server announced, so the stamps the server accepts always fit its rings; the server and a standalone world from the cvar. */
-	return (ServerHistoryDepthSeconds > 0.0) ? ServerHistoryDepthSeconds : static_cast<double>(CVarHistoryMaxResimDepthTime.GetValueOnGameThread());
+	return (ServerHistoryDepthSeconds > 0.0) ? ServerHistoryDepthSeconds : static_cast<double>(GHistoryMaxResimDepthTime);
 }
 
 UCadenceSubsystem* UCadenceSubsystem::GetActiveFor(const UWorld* World)
@@ -807,7 +839,7 @@ bool UCadenceSubsystem::IsVariableFrame(const UWorld* World)
 
 bool UCadenceSubsystem::IsVariableFrameResimAlways()
 {
-	return CVarCadenceVariableFrameResimAlways.GetValueOnGameThread() != 0;
+	return GCadenceVariableFrameResimAlways != 0;
 }
 
 bool UCadenceSubsystem::ReadPhysicsClock(const UWorld* World, int32& OutDispatchedSteps, double& OutCarrySeconds, double& OutStepSeconds) const
@@ -899,7 +931,7 @@ int64 UCadenceSubsystem::PredictForwardFrameEndStamp(int32 DispatchedSteps, doub
 float UCadenceSubsystem::GetForwardFrameDeltaSeconds() const
 {
 	/** Read when asked, inside the tick: a dilation acknowledged in this frame's net dispatch has reached the scene by then, where a value taken before the tick missed it. */
-	if (ForwardFrameOuterDt <= 0.0f || CVarStepWithPhysicsClock.GetValueOnGameThread() == 0)
+	if (ForwardFrameOuterDt <= 0.0f || GStepWithPhysicsClock == 0)
 	{
 		return 0.0f;
 	}
@@ -1248,7 +1280,7 @@ void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCach
 		}
 		ExecutePredictedStep(World, static_cast<float>(PartialDt), nullptr);
 
-		if (CVarCadenceGTResimDebugLog.GetValueOnGameThread() != 0)
+		if (GCadenceGTResimDebugLog != 0)
 		{
 			UE_CADENCE_LOG(Log, "Partial step at lf=%llu: %.4f s (%lld step(s)) for %d object(s) (slot stamp %lld, server %lld + %.3f, carry %.4f)",
 				(unsigned long long)RewindFrame, PartialDt, (long long)PartialSteps, PartialStepObjects.Num(), (long long)SlotStamp, (long long)ServerStep, ServerFraction, SlotCarrySeconds);
@@ -1459,7 +1491,7 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 
 	/** The end the writes were stamped with against the clock the tick reached: a scale the scene did not apply, or a clamp, shows here. */
 	const int64 PredictedEnd = (ForwardFrameStartSteps > 0) ? PredictForwardFrameEndStamp(ForwardFrameStartSteps, ForwardFrameStartCarry, ForwardFrameStepSeconds, CadenceFrameDeltaForPhysics(World, OuterDt)) : static_cast<int64>(INDEX_NONE);
-	UE_CLOGF(PredictedEnd != INDEX_NONE && PredictedEnd != static_cast<int64>(GetPhysicsStateFrame()) && CVarCadenceGTResimDebugLog.GetValueOnGameThread() != 0, LogCadence, Log,
+	UE_CLOGF(PredictedEnd != INDEX_NONE && PredictedEnd != static_cast<int64>(GetPhysicsStateFrame()) && GCadenceGTResimDebugLog != 0, LogCadence, Log,
 		"[server] frame-end stamp predicted %lld, clock %llu", (long long)PredictedEnd, (unsigned long long)GetPhysicsStateFrame());
 	/**
 	 * The end stamps on the frame's CVD frame info, and the delta the predicted handlers stepped by, with their own expression
@@ -1487,7 +1519,7 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 
 	float FrameDt = World->DeltaTimeSeconds;
 	/** StepWithPhysicsClock: the frame's record covers what the physics clock advanced, dilation included, so a replay integrates the time the stamps count. */
-	if (bHasPhysicsClock && CVarStepWithPhysicsClock.GetValueOnGameThread() != 0)
+	if (bHasPhysicsClock && GStepWithPhysicsClock != 0)
 	{
 		int32 DispatchedAfter = 0;
 		double CarryAfter = 0.0;
@@ -1781,7 +1813,7 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 
 	/** Refined below to the solver's step when there is one. */
 	double FixedDeltaTime = GetDesiredFixedDeltaTime();
-	const int32 MaxSubsteps = FMath::Max(CVarCadenceMaxSubsteps.GetValueOnGameThread(), 1);
+	const int32 MaxSubsteps = FMath::Max(GCadenceMaxSubsteps, 1);
 
 	/** UWorld::Tick multiplies its delta by the world's time dilation, so a sub-tick hands it FixedDeltaTime / Dilation and the step still gets exactly FixedDeltaTime; the dilation scales the accumulator budget instead. */
 	const AWorldSettings* WorldSettings = World->GetWorldSettings();
@@ -1794,7 +1826,7 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 	uint64 PreLoopCadenceFrame = 0;
 
 	/** Dilation lives in substep count only, not per-step dt; force override clamps through MinDilation/MaxDilation. */
-	const float ForcedDilation = CVarCadenceDebugForceDilation.GetValueOnGameThread();
+	const float ForcedDilation = GCadenceDebugForceDilation;
 	const bool bDilationForced = (ForcedDilation >= 0.0f);
 	const float EffectiveDilation = bDilationForced
 		? FMath::Clamp(ForcedDilation, MinDilation, MaxDilation)
@@ -2035,13 +2067,13 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 	}
 
 	/** Log after loop: 1 CadenceFrame : 1 sub-tick : 1 physics step visible; [GFrame] is engine frame (advances on N==0). */
-	if (CVarCadenceDebugLogSubticks.GetValueOnGameThread() != 0)
+	if (GCadenceDebugLogSubticks != 0)
 	{
 		UE_CADENCE_LOG(Log, "CadenceFrame=%llu (Server=%llu) Subticks N=%d OuterDt=%.4f FixedDt=%.4f Unspent=%.4f%ls",
 			CadenceFrameNumber, (CadenceFrameNumber + CurrentTickOffset), NumSubticks, OuterDt, FixedDeltaTime, UnspentTime, bClamped ? TEXT(" (clamped)") : TEXT(""));
 	}
 
-	if (CVarCadenceDebugLogDilation.GetValueOnGameThread() != 0)
+	if (GCadenceDebugLogDilation != 0)
 	{
 		UE_CADENCE_LOG(Log, "CadenceFrame=%llu Dilation=%.4f N=%d (per-step dt fixed at %.4f)%ls",
 			CadenceFrameNumber, EffectiveDilation, NumSubticks, FixedDeltaTime, bDilationForced ? TEXT(" (forced)") : TEXT(""));
@@ -2234,7 +2266,7 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 		CSV_CUSTOM_STAT(Cadence, HistoryHeldMs, (float)(HistoryStateCache->GetHistoryHeldSeconds() * 1000.0), ECsvCustomStatOp::Set);
 	}
 
-	if (CVarCadenceDebugOnScreen.GetValueOnGameThread() == 0 || GEngine == nullptr)
+	if (GCadenceDebugOnScreen == 0 || GEngine == nullptr)
 	{
 		return;
 	}
@@ -2372,7 +2404,7 @@ void UCadenceSubsystem::SyncPhysicsResimOwnership(UWorld* World, Chaos::FPhysics
 	check(IsInGameThread());
 
 	/** Claim keyed on this subsystem, so Release only gives back our own; the fixed sub-tick model alone drives the physics resim from the game thread, the variable frame leaves it to the physics thread. */
-	const bool bPhysicsResimEnabled = CVarCadencePhysicsResimDriveFromGameThread.GetValueOnGameThread() != 0 && EngagedFrameModel != ECadenceFrameModel::VariableFrame;
+	const bool bPhysicsResimEnabled = GCadencePhysicsResimDriveFromGameThread != 0 && EngagedFrameModel != ECadenceFrameModel::VariableFrame;
 	if (Solver->GetResimulationManager().IsDrivenBy(this) != bPhysicsResimEnabled)
 	{
 		bool bTransitioned = true;
@@ -2395,7 +2427,7 @@ void UCadenceSubsystem::SyncPhysicsResimOwnership(UWorld* World, Chaos::FPhysics
 	}
 
 	/** A game-thread divergence can only step physics if the solver records history, which otherwise only physics replication or a NetworkPhysicsComponent turns on. The async solver may still be stepping the last dispatch, which the capture must not race. */
-	if (bPhysicsResimEnabled && CVarCadenceResimAlwaysStepPhysics.GetValueOnGameThread() != 0 && Solver->GetRewindData() == nullptr)
+	if (bPhysicsResimEnabled && GCadenceResimAlwaysStepPhysics != 0 && Solver->GetRewindData() == nullptr)
 	{
 		Solver->WaitOnPendingTasks_External();
 		Solver->EnableRewindCapture(HistoryBudget.StepRecords);
@@ -2413,7 +2445,7 @@ void UCadenceSubsystem::SyncPhysicsResimOwnership(UWorld* World, Chaos::FPhysics
 	}
 
 	/** Declare before recording this frame's history; retract (never just skip) whenever nothing will replay these bodies, or a stale FullResim classification HardDesyncs them. */
-	if (bPhysicsResimEnabled && CVarCadenceResimMarshalGameThreadWrites.GetValueOnGameThread() != 0)
+	if (bPhysicsResimEnabled && GCadenceResimMarshalGameThreadWrites != 0)
 	{
 		DeclareGameThreadDrivenBodies(World, Solver);
 	}
@@ -2445,8 +2477,8 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 		return;
 	}
 
-	const bool bLog = CVarCadenceDebugLogPhysicsResim.GetValueOnGameThread() != 0;
-	const bool bMarshalGameThreadWrites = CVarCadenceResimMarshalGameThreadWrites.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogPhysicsResim != 0;
+	const bool bMarshalGameThreadWrites = GCadenceResimMarshalGameThreadWrites != 0;
 	const uint64 ResimStartCycles = UE::Cadence::Reports::IsEnabled() ? FPlatformTime::Cycles64() : 0;
 
 	/** Every tracked object's head pose before the rewind, so the report can say how far the resim moved each one. */
@@ -2459,8 +2491,8 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 	if (UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
 	{
 		/** Frame-only request, like a GT-only divergence: attributed to the last simulated frame, so it min-merges with any request made while that frame was stepped. Counted from the last forced resim since a frame advances several sub-ticks at once. */
-		const int32 ForceResimInterval = CVarCadenceDebugForceResimInterval.GetValueOnGameThread();
-		const uint64 ForceResimDepth = static_cast<uint64>(FMath::Max(1, CVarCadenceDebugForceResimDepth.GetValueOnGameThread()));
+		const int32 ForceResimInterval = GCadenceDebugForceResimInterval;
+		const uint64 ForceResimDepth = static_cast<uint64>(FMath::Max(1, GCadenceDebugForceResimDepth));
 		if (ForceResimInterval > 0 && World->GetNetMode() == NM_Client && CadenceFrameNumber > ForceResimDepth
 			&& CadenceFrameNumber >= DebugLastForcedResimFrame + static_cast<uint64>(ForceResimInterval))
 		{
@@ -2475,7 +2507,7 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 		}
 
 		/** Visibility over efficiency: a game-thread-only divergence also resimulates physics, so game-thread-driven bodies take their replayed writes and every resim shows up in CVD. */
-		if (bMarshalGameThreadWrites && CVarCadenceResimAlwaysStepPhysics.GetValueOnGameThread() != 0)
+		if (bMarshalGameThreadWrites && GCadenceResimAlwaysStepPhysics != 0)
 		{
 			const int32 GameThreadResimFrame = StateCache->PeekEarliestPendingGTResimFrame();
 			if (GameThreadResimFrame != INDEX_NONE && CanReplayGameThread(World, (uint64)GameThreadResimFrame))
@@ -2560,7 +2592,7 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 		bReplayGameThread = BeginGameThreadReplay(World, (uint64)ResimStep, /*bPhysicsRewound*/ true, Targets, ReplayContext);
 		if (bReplayGameThread)
 		{
-			if (CVarCadenceGTResimDebugLog.GetValueOnGameThread() != 0)
+			if (GCadenceGTResimDebugLog != 0)
 			{
 				UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT replay INTERLEAVED with physics resim: rewound %d actor(s) to lf=%llu, replaying %llu..%llu, %d corrected, %d skipped, input re-fired for %ls",
 					(unsigned long long)ReplayContext.LiveHeadFrame, ReplayContext.ReplayObjects.Num(), (unsigned long long)ResimStep,
@@ -2697,7 +2729,7 @@ void UCadenceSubsystem::ServerPushOwnerStates(UWorld* World, UCadenceStateCacheS
 {
 	check(IsInGameThread());
 
-	if (CVarCadenceGTResimEnable.GetValueOnGameThread() == 0 || World == nullptr || StateCache == nullptr)
+	if (GCadenceGTResimEnable == 0 || World == nullptr || StateCache == nullptr)
 	{
 		return;
 	}
@@ -2709,7 +2741,7 @@ void UCadenceSubsystem::ServerPushOwnerStates(UWorld* World, UCadenceStateCacheS
 	const int32 StateFrame = (int32)(CadenceFrameNumber + 1);
 
 	/** A tracked entity the server never moves again is never re-stamped, so its state also goes to every client at a low keyframe rate. */
-	const int32 EntityKeyframeFrames = CVarCadenceEntityKeyframeFrames.GetValueOnGameThread();
+	const int32 EntityKeyframeFrames = GCadenceEntityKeyframeFrames;
 	const bool bEntityKeyframe = EntityKeyframeFrames > 0 && (CadenceFrameNumber % (uint64)EntityKeyframeFrames) == 0;
 
 	for (const FCadenceTrackedState& Tracked : TrackedStates)
@@ -2860,7 +2892,7 @@ bool UCadenceSubsystem::CanReplayGameThread(UWorld* World, uint64 FirstReplayFra
 	check(IsInGameThread());
 
 	/** Every precondition knowable before attempting rewind; must agree with Begin to avoid single-half-rewind defect. */
-	if (CVarCadenceGTResimEnable.GetValueOnGameThread() == 0 || World == nullptr || World->GetNetMode() != NM_Client)
+	if (GCadenceGTResimEnable == 0 || World == nullptr || World->GetNetMode() != NM_Client)
 	{
 		return false;
 	}
@@ -3050,7 +3082,7 @@ void UCadenceSubsystem::DetachTrackedProxiesFromForwardProducer(Chaos::FPhysicsS
 		return;
 	}
 
-	const bool bLog = CVarCadenceDebugLogPhysicsResim.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogPhysicsResim != 0;
 
 	/** Tracked sources name their own bodies, which reaches entities as well as actors. */
 	TArray<FBodyInstance*> Bodies;
@@ -3340,7 +3372,7 @@ void UCadenceSubsystem::MarkObservedInputBodiesDirtyForMarshalling(Chaos::FPhysi
 			++NumMarked;
 		});
 
-	if (NumMarked > 0 && CVarCadenceDebugLogPhysicsResim.GetValueOnGameThread() != 0)
+	if (NumMarked > 0 && GCadenceDebugLogPhysicsResim != 0)
 	{
 		UE_CADENCE_LOG(Log, "Resim step %llu: re-pushed %d body/bodies the forward pass's input gave a force", (unsigned long long)Frame, NumMarked);
 	}
@@ -3555,7 +3587,7 @@ void UCadenceSubsystem::ReplayGameThreadFrame(const FCadenceGameThreadReplayCont
 		ReplayContext.StateCache->RecaptureFrame(ReplayFrame + 1, ReplayContext.ReplayObjects, ReplayContext.LiveHeadFrame + 1);
 
 		/** A later slot holding server state was restored at the server's instant, as the rewind slot was: same alignment. */
-		if (ReplayContext.bVariableFrame && CVarAlignEveryAuthoritativeSlot.GetValueOnGameThread() != 0)
+		if (ReplayContext.bVariableFrame && GAlignEveryAuthoritativeSlot != 0)
 		{
 			RunPartialPredictedStep(World, *ReplayContext.StateCache, ReplayFrame + 1, ReplayContext.ReplayObjects);
 		}
@@ -3650,7 +3682,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 	bGameThreadResimOwedAfterPhysics = false;
 
-	if (CVarCadenceGTResimEnable.GetValueOnGameThread() == 0 || World == nullptr)
+	if (GCadenceGTResimEnable == 0 || World == nullptr)
 	{
 		/** Drain queue (don't let it accumulate for multi-second hitches when driver re-enabled). */
 		if (World != nullptr)
@@ -3682,7 +3714,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		return;
 	}
 
-	const bool bLog = CVarCadenceGTResimDebugLog.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceGTResimDebugLog != 0;
 
 	/** Rewind to earliest divergence, replay whole registered set (rewinding one object alone breaks interactions). */
 	uint64 RewindFrame = TNumericLimits<uint64>::Max();
@@ -3780,12 +3812,12 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		{
 			RewindErrorCm = MaxPosErr;
 		}
-		const double WithinCm = CVarSkipResimWithinCm.GetValueOnGameThread();
+		const double WithinCm = GSkipResimWithinCm;
 		if (EngagedFrameModel != ECadenceFrameModel::VariableFrame || WithinCm <= 0.0 || !bJudgeable)
 		{
 			return false;
 		}
-		const double WithinDeg = CVarSkipResimWithinDeg.GetValueOnGameThread();
+		const double WithinDeg = GSkipResimWithinDeg;
 		if (MaxPosErr > WithinCm || MaxRotErrDeg > WithinDeg)
 		{
 			UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu %ls aligned server state is %.3f cm / %.3f deg from the prediction: replaying",
@@ -4125,7 +4157,7 @@ void UCadenceSubsystem::OnGameModeLogout(AGameModeBase* GameMode, AController* E
 	{
 		if (ACadenceClientManager* Manager = Found->Get())
 		{
-			if (CVarCadenceDebugLogClientManager.GetValueOnGameThread() != 0)
+			if (GCadenceDebugLogClientManager != 0)
 			{
 				UE_CADENCE_LOG(Log, "Destroying ClientManager %ls for departing connection [%ls]", *Manager->GetName(), *CadenceWorldTag(GetWorld()));
 			}
@@ -4156,7 +4188,7 @@ bool UCadenceSubsystem::DestroyManagerOwnedBy(const APlayerController* PC)
 
 		if (Manager->GetOwner() == PC)
 		{
-			if (CVarCadenceDebugLogClientManager.GetValueOnGameThread() != 0)
+			if (GCadenceDebugLogClientManager != 0)
 			{
 				UE_CADENCE_LOG(Log, "Destroying ClientManager %ls for departing connection, matched by owner %ls [%ls]",
 					*Manager->GetName(), *GetNameSafe(PC), *CadenceWorldTag(GetWorld()));
@@ -4204,7 +4236,7 @@ void UCadenceSubsystem::ReconcileSpawnedManagers()
 		Manager->Destroy();
 	}
 
-	if (NumDropped > 0 && CVarCadenceDebugLogClientManager.GetValueOnGameThread() != 0)
+	if (NumDropped > 0 && GCadenceDebugLogClientManager != 0)
 	{
 		UE_CADENCE_LOG(Log, "Reconciled ClientManagers: dropped %d stale entry/entries [%ls]", NumDropped, *CadenceWorldTag(GetWorld()));
 	}
@@ -4269,7 +4301,7 @@ void UCadenceSubsystem::EnsureManagerForController(APlayerController* PC)
 		LocalPlayerManager = Manager;
 	}
 
-	if (CVarCadenceDebugLogClientManager.GetValueOnGameThread() != 0)
+	if (GCadenceDebugLogClientManager != 0)
 	{
 		UE_CADENCE_LOG(Log, "Spawned ClientManager %ls for PC %ls (%ls connection) [%ls]",
 			*Manager->GetName(), *GetNameSafe(PC), Parent ? TEXT("remote") : TEXT("local"), *CadenceWorldTag(World));
@@ -4293,7 +4325,7 @@ UNetConnection* UCadenceSubsystem::ResolveParentConnection(APlayerController* PC
 
 UClass* UCadenceSubsystem::ResolveClientManagerClass() const
 {
-	const FString Path = CVarCadenceClientManagerClass.GetValueOnGameThread();
+	const FString Path = GCadenceClientManagerClass;
 	if (!Path.IsEmpty())
 	{
 		if (UClass* Resolved = FSoftClassPath(Path).TryLoadClass<ACadenceClientManager>())
@@ -4325,7 +4357,7 @@ void UCadenceSubsystem::NotifyClientManagerBeginPlay(ACadenceClientManager* Mana
 	if (!Manager->HasAuthority())
 	{
 		LocalManager = Manager;
-		if (CVarCadenceDebugLogClientManager.GetValueOnGameThread() != 0)
+		if (GCadenceDebugLogClientManager != 0)
 		{
 			UE_CADENCE_LOG(Log, "Client received ClientManager %ls [%ls]", *Manager->GetName(), *CadenceWorldTag(Manager->GetWorld()));
 		}
@@ -4405,7 +4437,7 @@ void UCadenceSubsystem::ServerFanOutProxyInput(int32 SourcePlayerId, const FCade
 
 	/** Windows oldest-first; the holdback withholds each window's newest N. Holdback covering whole window starves proxies (useful test case). */
 	FCadenceNetInputBatch ToSend = Batch;
-	const int32 Holdback = FMath::Max(CVarCadenceDebugFanOutHoldbackFrames.GetValueOnGameThread(), 0);
+	const int32 Holdback = FMath::Max(GCadenceDebugFanOutHoldbackFrames, 0);
 	if (Holdback > 0)
 	{
 		for (int32 Index = ToSend.Windows.Num() - 1; Index >= 0; --Index)
@@ -4428,7 +4460,7 @@ void UCadenceSubsystem::ServerFanOutProxyInput(int32 SourcePlayerId, const FCade
 	UCadenceInputSubsystem* InputSubsystem = GetWorld() ? GetWorld()->GetSubsystem<UCadenceInputSubsystem>() : nullptr;
 
 	/** A subscription replicates as a property, later than this unreliable RPC; an observer resolves its ID only once the item has arrived, so a new item travels by reference for a grace period. */
-	const double NotAddedAfterSeconds = (GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0) - FMath::Max(CVarCadenceInputSubscriptionIdGraceSeconds.GetValueOnGameThread(), 0.0f);
+	const double NotAddedAfterSeconds = (GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0) - FMath::Max(GCadenceInputSubscriptionIdGraceSeconds, 0.0f);
 
 	/** Each manager is owner-scoped so RPC reaches exact connection; subscription IDs are per connection. */
 	for (const TPair<TObjectPtr<UNetConnection>, TObjectPtr<ACadenceClientManager>>& Pair : SpawnedManagers)
@@ -4469,7 +4501,7 @@ void UCadenceSubsystem::ServerSendOwnerInputEcho(int32 PlayerId, const FCadenceN
 
 	/** An action the connection never subscribed travels by reference, the owner has it since it raised the input; a new subscription travels by reference for the grace period, as in the fan-out, since its ID replicates later than this RPC. */
 	FCadenceNetInputBatch ToSend = Batch;
-	const double NotAddedAfterSeconds = (GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0) - FMath::Max(CVarCadenceInputSubscriptionIdGraceSeconds.GetValueOnGameThread(), 0.0f);
+	const double NotAddedAfterSeconds = (GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0) - FMath::Max(GCadenceInputSubscriptionIdGraceSeconds, 0.0f);
 	Manager->FillSubscriptionIds(ToSend, NotAddedAfterSeconds);
 	Manager->ClientReceiveCadenceInput(PlayerId, ToSend);
 	if (UCadenceInputSubsystem* InputSubsystem = GetWorld()->GetSubsystem<UCadenceInputSubsystem>())
@@ -4495,7 +4527,7 @@ void UCadenceSubsystem::ServerFanOutInputHeartbeat(TArray<FCadenceInputHeartbeat
 	check(IsInGameThread());
 
 	/** The holdback withholds each window's newest frames, so the heartbeat claims only what the windows sent. */
-	const uint32 Holdback = static_cast<uint32>(FMath::Max(CVarCadenceDebugFanOutHoldbackFrames.GetValueOnGameThread(), 0));
+	const uint32 Holdback = static_cast<uint32>(FMath::Max(GCadenceDebugFanOutHoldbackFrames, 0));
 	for (int32 Index = Heartbeats.Num() - 1; Index >= 0; --Index)
 	{
 		if (Heartbeats[Index].ServerFrame < Holdback)
@@ -4533,9 +4565,9 @@ void UCadenceSubsystem::EnsureCadenceCVarHooks()
 		++GCadenceEngagementGeneration;
 	};
 
-	CVarCadenceEnable.AsVariable()->OnChangedDelegate().AddLambda(OnCadenceCVarChanged);
-	CVarCadenceFixedDeltaTime.AsVariable()->OnChangedDelegate().AddLambda(OnCadenceCVarChanged);
-	CVarCadenceFrameModel.AsVariable()->OnChangedDelegate().AddLambda(OnCadenceCVarChanged);
+	CVarCadenceEnable->OnChangedDelegate().AddLambda(OnCadenceCVarChanged);
+	CVarCadenceFixedDeltaTime->OnChangedDelegate().AddLambda(OnCadenceCVarChanged);
+	CVarCadenceFrameModel->OnChangedDelegate().AddLambda(OnCadenceCVarChanged);
 }
 
 void UCadenceSubsystem::ApplyPendingEngagementChanges()
@@ -4558,7 +4590,7 @@ void UCadenceSubsystem::ApplyPendingEngagementChanges()
 	}
 
 	if (World->GetNetMode() == NM_Client && !bServerConfigReceived && !bLoggedServerConfigTimeout && ServerConfigWaitStartSeconds > 0.0
-		&& CVarCadenceEnable.GetValueOnGameThread() != 0
+		&& GCadenceEnable != 0
 		&& FPlatformTime::Seconds() - ServerConfigWaitStartSeconds > CadenceServerConfigTimeoutSeconds)
 	{
 		bLoggedServerConfigTimeout = true;
@@ -4574,7 +4606,7 @@ double UCadenceSubsystem::GetDesiredFixedDeltaTime() const
 	{
 		return ServerFixedDeltaTime;
 	}
-	return FMath::Max((double)CVarCadenceFixedDeltaTime.GetValueOnGameThread(), CadenceMinFixedDeltaTime);
+	return FMath::Max((double)GCadenceFixedDeltaTime, CadenceMinFixedDeltaTime);
 }
 
 void UCadenceSubsystem::SendServerConfig(ACadenceClientManager* Manager)
@@ -4624,7 +4656,7 @@ void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFi
 
 	/** The models differ in who steps the solver and who owns the tick offset, so a client never runs one against a server on the other. */
 	const bool bServerVariableFrame = (InFixedDeltaTime == VariableFrameAnnouncedStep);
-	const bool bClientVariableFrame = (CVarCadenceFrameModel.GetValueOnGameThread() != 0);
+	const bool bClientVariableFrame = (GCadenceFrameModel != 0);
 	if (bServerVariableFrame != bClientVariableFrame)
 	{
 		if (!bLoggedFrameModelMismatch)
@@ -4824,7 +4856,7 @@ void UCadenceSubsystem::ReleaseFullResimDeclaration(Chaos::FPhysicsSolver* Solve
 
 bool UCadenceSubsystem::IsGameThreadResimEnabled()
 {
-	return CVarCadenceGTResimEnable.GetValueOnGameThread() != 0;
+	return GCadenceGTResimEnable != 0;
 }
 
 bool UCadenceSubsystem::IsRunning(const UWorld* World)
@@ -4900,7 +4932,7 @@ bool UCadenceSubsystem::TryEngage()
 	const UWorld* World = GetWorld();
 	const bool bClientWorld = World != nullptr && World->GetNetMode() == NM_Client;
 
-	if (CVarCadenceEnable.GetValueOnGameThread() == 0)
+	if (GCadenceEnable == 0)
 	{
 		/** Otherwise a silent degradation: this client's input goes unstamped and its state uncorrected while the server simulates at fixed frames. */
 		if (bClientWorld && bServerConfigReceived && !bLoggedClientDisabledMismatch)
@@ -4917,7 +4949,7 @@ bool UCadenceSubsystem::TryEngage()
 	/** Stamp precision is latched as the first world in the process engages, before anything is stamped, and holds while any world runs, so every stamp in flight decodes with the bits it was encoded with. */
 	if (!bRunning && GCadenceRunningWorlds == 0)
 	{
-		GCadenceStampFractionBits = FMath::Clamp(CVarStampFractionBits.GetValueOnGameThread(), 6, 12);
+		GCadenceStampFractionBits = FMath::Clamp(GStampFractionBits, 6, 12);
 	}
 
 	/** A client runs the server's config or none, so it stays stock until the server announces one it can run. */
@@ -4934,7 +4966,7 @@ bool UCadenceSubsystem::TryEngage()
 	}
 
 	/** A model change is a full re-engage: the solver's step ownership and the client handshake differ between the two. */
-	const ECadenceFrameModel DesiredFrameModel = (CVarCadenceFrameModel.GetValueOnGameThread() != 0) ? ECadenceFrameModel::VariableFrame : ECadenceFrameModel::FixedSubTick;
+	const ECadenceFrameModel DesiredFrameModel = (GCadenceFrameModel != 0) ? ECadenceFrameModel::VariableFrame : ECadenceFrameModel::FixedSubTick;
 	if (bRunning && DesiredFrameModel != EngagedFrameModel)
 	{
 		UE_CADENCE_LOG(Log, "cadence.FrameModel changed while running; re-engaging with the %ls model.", DesiredFrameModel == ECadenceFrameModel::VariableFrame ? TEXT("variable frame") : TEXT("fixed sub-tick"));
@@ -5027,7 +5059,7 @@ bool UCadenceSubsystem::TryEngage()
 				FixedDeltaTime, bClientWorld ? TEXT("the server's") : TEXT("cadence.FixedDeltaTime"));
 		}
 
-		if (CVarCadenceDebugLogPhysicsStep.GetValueOnGameThread() != 0)
+		if (GCadenceDebugLogPhysicsStep != 0)
 		{
 			const UPhysicsSettings* PhysicsSettings = UPhysicsSettings::Get();
 			const Chaos::FPhysicsSolver* Solver = CadenceResolveSolver(GetWorld());
@@ -5077,7 +5109,7 @@ TOptional<uint64> FCadenceWorldTickDriver::GetSimulationFrame(const UWorld* Worl
 			const int64 PredictedStateStamp = Cadence->GetLastServerPredictedStateStamp();
 			if (CadenceIsSubStepInputEnabled() && World != nullptr && World->GetNetMode() != NM_Client && PredictedStateStamp > 0)
 			{
-				UE_CLOGF(CVarCadenceGTResimDebugLog.GetValueOnGameThread() != 0, LogCadence, Log, "[server] predicts payload stamp %lld (physics clock now %llu)",
+				UE_CLOGF(GCadenceGTResimDebugLog != 0, LogCadence, Log, "[server] predicts payload stamp %lld (physics clock now %llu)",
 					(long long)PredictedStateStamp, (unsigned long long)Cadence->GetPhysicsStateFrame());
 				return TOptional<uint64>(static_cast<uint64>(PredictedStateStamp) - 1);
 			}

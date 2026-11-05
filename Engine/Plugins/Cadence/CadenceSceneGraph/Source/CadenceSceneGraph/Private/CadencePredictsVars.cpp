@@ -17,14 +17,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogCadencePredicts, Log, All);
 
 namespace UE::CadenceSceneGraph::Private
 {
-	static TAutoConsoleVariable<bool> CVarLogPredictsDirty(
+	static bool GLogPredictsDirty = false;
+	static FAutoConsoleVariableRef CVarLogPredictsDirty(
 		TEXT("cadence.SceneGraph.LogPredictsDirty"),
-		false,
+		GLogPredictsDirty,
 		TEXT("Log every MarkPredictsVarDirty / MarkPredictsVarsDirty call."));
 
-	static TAutoConsoleVariable<bool> CVarLogPredicts(
+	static bool GLogPredicts = false;
+	static FAutoConsoleVariableRef CVarLogPredicts(
 		TEXT("cadence.SceneGraph.LogPredicts"),
-		false,
+		GLogPredicts,
 		TEXT("Print the messages Verse passes to LogPredicts."));
 
 	static const TCHAR* GetNetModeName(const UWorld* World)
@@ -81,7 +83,7 @@ namespace verse
 			return;
 		}
 
-		UE_CLOGF(CVarLogPredictsDirty.GetValueOnGameThread(), LogCadencePredictsVars, Log, "MarkPredictsVarDirty %ls.%ls",
+		UE_CLOGF(GLogPredictsDirty, LogCadencePredictsVars, Log, "MarkPredictsVarDirty %ls.%ls",
 			*VerseObject->GetName(), *VerseStringToFString(VarName));
 		const UObject* WorldContext = verse::FContentScopeGuard::GetActiveScope()->GetWorldContext();
 		UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
@@ -92,7 +94,7 @@ namespace verse
 	{
 		using namespace UE::CadenceSceneGraph::Private;
 
-		if (!CVarLogPredicts.GetValueOnGameThread())
+		if (!GLogPredicts)
 		{
 			return;
 		}
@@ -119,7 +121,7 @@ namespace verse
 			return;
 		}
 
-		UE_CLOGF(CVarLogPredictsDirty.GetValueOnGameThread(), LogCadencePredictsVars, Log, "MarkPredictsVarsDirty %ls", *VerseObject->GetName());
+		UE_CLOGF(GLogPredictsDirty, LogCadencePredictsVars, Log, "MarkPredictsVarsDirty %ls", *VerseObject->GetName());
 
 		/** PredictsVars holds each class's own vars, so walk the hierarchy. ServerMarkObjectFieldDirty skips @predicts_extern vars itself. */
 		const UVerseClass* VerseClass = CastChecked<UVerseClass>(VerseObject->GetClass());

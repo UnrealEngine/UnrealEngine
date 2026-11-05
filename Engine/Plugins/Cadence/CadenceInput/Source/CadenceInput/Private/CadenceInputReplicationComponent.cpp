@@ -21,25 +21,35 @@ PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
 
 namespace CadenceInputCVars
 {
-	TAutoConsoleVariable<bool> CVar_RaiseInputsOnServerFrame(TEXT("VerseInput.RaiseInputsOnServerFrame"), true,
+	bool GRaiseInputsOnServerFrame = true;
+	FAutoConsoleVariableRef CVar_RaiseInputsOnServerFrame(TEXT("VerseInput.RaiseInputsOnServerFrame"), GRaiseInputsOnServerFrame,
 		TEXT("If true, the client stamps each replicated input with the server frame it acted on and the server raises the input on that frame. If false, the server raises every input when it arrives."));
-	TAutoConsoleVariable<float> CVar_InputResendSeconds(TEXT("VerseInput.InputResendSeconds"), 0.5f,
+	float GInputResendSeconds = 0.5f;
+	FAutoConsoleVariableRef CVar_InputResendSeconds(TEXT("VerseInput.InputResendSeconds"), GInputResendSeconds,
 		TEXT("The client resends each input in every send until the server acknowledges it, so that lost packets do not prevent the input arriving. This is how long after an input was queued the client keeps resending it. Started, Canceled and Completed inputs are kept until acknowledged, because losing one leaves the server's view of the input stuck. A value of 0 or lower sends each other input once."));
-	TAutoConsoleVariable<int32> CVar_MaxInputsPerSend(TEXT("VerseInput.MaxInputsPerSend"), 8,
+	int32 GMaxInputsPerSend = 8;
+	FAutoConsoleVariableRef CVar_MaxInputsPerSend(TEXT("VerseInput.MaxInputsPerSend"), GMaxInputsPerSend,
 		TEXT("The most inputs one client send carries, so that a send fits one packet. A send larger than a packet makes Iris queue the sends behind it into one huge object that every lost fragment delays, so input reaches the server later and later on a lossy connection. Past it the client drops its oldest unacknowledged inputs, Started, Canceled and Completed last, and the server ignores the rest of a send."));
-	TAutoConsoleVariable<int32> CVar_MaxPendingInputs(TEXT("VerseInput.MaxPendingInputs"), 256,
+	int32 GMaxPendingInputs = 256;
+	FAutoConsoleVariableRef CVar_MaxPendingInputs(TEXT("VerseInput.MaxPendingInputs"), GMaxPendingInputs,
 		TEXT("The most inputs the server holds for a future frame per player. Past it the oldest are raised at once."));
-	TAutoConsoleVariable<bool> CVar_ForwardInputsToSimulatedProxies(TEXT("verse.input.simproxy.Forward"), true,
+	bool GForwardInputsToSimulatedProxies = true;
+	FAutoConsoleVariableRef CVar_ForwardInputsToSimulatedProxies(TEXT("verse.input.simproxy.Forward"), GForwardInputsToSimulatedProxies,
 		TEXT("If true, the server forwards the Verse inputs it raises for a player to the clients that do not control the player, which raise them for their copy of the player's player_input and keep raising the last one while nothing new arrives (see verse.input.simproxy.ReleaseSeconds). If false, Verse input exists only on the server and the owning client."));
-	TAutoConsoleVariable<float> CVar_SimulatedProxyHeartbeatSeconds(TEXT("verse.input.simproxy.HeartbeatSeconds"), 0.1f,
+	float GSimulatedProxyHeartbeatSeconds = 0.1f;
+	FAutoConsoleVariableRef CVar_SimulatedProxyHeartbeatSeconds(TEXT("verse.input.simproxy.HeartbeatSeconds"), GSimulatedProxyHeartbeatSeconds,
 		TEXT("While the owning client keeps reporting a held input, the server forwards it again this long after it last forwarded it, even when unchanged, so the other clients know the input is still held. Nothing is forwarded for an input the owner stopped reporting, so a copy that goes stale past this releases it (verse.input.simproxy.ReleaseSeconds)."));
-	TAutoConsoleVariable<int32> CVar_SimulatedProxyReleaseResends(TEXT("verse.input.simproxy.ReleaseResends"), 2,
+	int32 GSimulatedProxyReleaseResends = 2;
+	FAutoConsoleVariableRef CVar_SimulatedProxyReleaseResends(TEXT("verse.input.simproxy.ReleaseResends"), GSimulatedProxyReleaseResends,
 		TEXT("How many times the server repeats the release of a forwarded input, one heartbeat apart, since the multicast that carries it is unreliable. A client ignores a release for an input it does not hold."));
-	TAutoConsoleVariable<int32> CVar_SimulatedProxyMaxRepeatsPerSend(TEXT("verse.input.simproxy.MaxRepeatsPerSend"), 2,
+	int32 GSimulatedProxyMaxRepeatsPerSend = 2;
+	FAutoConsoleVariableRef CVar_SimulatedProxyMaxRepeatsPerSend(TEXT("verse.input.simproxy.MaxRepeatsPerSend"), GSimulatedProxyMaxRepeatsPerSend,
 		TEXT("The most edge repeats (verse.input.simproxy.RepeatEdges) that one forward to the simulated proxies carries, oldest first. The rest go with the next forwards. On the server, Iris splits an unreliable multicast larger than 256 bytes, and then holds back every later multicast until all the parts arrive."));
-	TAutoConsoleVariable<bool> CVar_SimulatedProxyRepeatEdges(TEXT("verse.input.simproxy.RepeatEdges"), true,
+	bool GSimulatedProxyRepeatEdges = true;
+	FAutoConsoleVariableRef CVar_SimulatedProxyRepeatEdges(TEXT("verse.input.simproxy.RepeatEdges"), GSimulatedProxyRepeatEdges,
 		TEXT("If true, the server also repeats each forward that is not a release and not streaming (a Started, a one-shot Triggered). It repeats it verse.input.simproxy.ReleaseResends times, one heartbeat apart, with the original SendIndex and frame. A client that schedules by frame (Cadence) recovers a lost forward. Another client ignores a repeat once a newer forward for the action has arrived. If false, only releases are repeated."));
-	TAutoConsoleVariable<float> CVar_SimulatedProxyReleaseSeconds(TEXT("verse.input.simproxy.ReleaseSeconds"), 0.5f,
+	float GSimulatedProxyReleaseSeconds = 0.5f;
+	FAutoConsoleVariableRef CVar_SimulatedProxyReleaseSeconds(TEXT("verse.input.simproxy.ReleaseSeconds"), GSimulatedProxyReleaseSeconds,
 		TEXT("A held input that another client's copy keeps raising at its last value is released by that copy once nothing new has arrived for it for this long. Zero or less never releases by staleness."));
 }
 
@@ -56,7 +66,7 @@ namespace CadenceInputReplication_Internal
 	// or a client has not yet received the network physics tick offset.
 	static int32 GetServerFrame(const APlayerController* Controller)
 	{
-		if (!CadenceInputCVars::CVar_RaiseInputsOnServerFrame.GetValueOnGameThread())
+		if (!CadenceInputCVars::GRaiseInputsOnServerFrame)
 		{
 			return INDEX_NONE;
 		}
@@ -96,7 +106,7 @@ namespace CadenceInputReplication_Internal
 	// it is one the owner stopped reporting.
 	static double GetSimulatedProxyHeldWindowSeconds()
 	{
-		return FMath::Max(2.0 * CadenceInputCVars::CVar_SimulatedProxyHeartbeatSeconds.GetValueOnGameThread(), 0.25);
+		return FMath::Max(2.0 * CadenceInputCVars::GSimulatedProxyHeartbeatSeconds, 0.25);
 	}
 
 	// How soon after the last raise of a phase the next one makes it a stream the owner reports frame after frame (a
@@ -129,7 +139,7 @@ UCadenceInputReplicationComponent::UCadenceInputReplicationComponent()
 
 bool UCadenceInputReplicationComponent::ShouldRaiseInputsOnServerFrame()
 {
-	return CadenceInputCVars::CVar_RaiseInputsOnServerFrame.GetValueOnGameThread();
+	return CadenceInputCVars::GRaiseInputsOnServerFrame;
 }
 
 void UCadenceInputReplicationComponent::SetInputScheduler(const UWorld* World, ICadenceInputScheduler* Scheduler)
@@ -323,7 +333,7 @@ bool UCadenceInputReplicationComponent::IsSimulatedProxyCopy() const
 bool UCadenceInputReplicationComponent::Server_ShouldForwardToSimulatedProxies() const
 {
 	// A multicast from the deprecated component on the PlayerController would reach only its owner, who raised the input itself.
-	return CadenceInputCVars::CVar_ForwardInputsToSimulatedProxies.GetValueOnGameThread()
+	return CadenceInputCVars::GForwardInputsToSimulatedProxies
 		&& GetNetMode() != NM_Standalone
 		&& Cast<APlayerState>(GetOwner()) != nullptr;
 }
@@ -348,7 +358,7 @@ void UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInput(const UI
 	LLM_SCOPE_BYTAG(Cadence_Input);
 	const UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
-	const double HeartbeatSeconds = FMath::Max(0.0f, CadenceInputCVars::CVar_SimulatedProxyHeartbeatSeconds.GetValueOnGameThread());
+	const double HeartbeatSeconds = FMath::Max(0.0f, CadenceInputCVars::GSimulatedProxyHeartbeatSeconds);
 
 	const bool bRelease = TriggerEvent == ETriggerEvent::Canceled || TriggerEvent == ETriggerEvent::Completed;
 	const bool bEdgeEvent = TriggerEvent == ETriggerEvent::Started || bRelease;
@@ -420,14 +430,14 @@ void UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInput(const UI
 	Forwarded.SendIndex = ++ServerForwardSendIndex;
 	Forwarded.bForwardedStreaming = Forwarded.bStreaming;
 	Forwarded.ForwardFlags = Forwarded.bStreaming && !bEdgeEvent ? EVerseForwardedInputFlags::Streaming : EVerseForwardedInputFlags::None;
-	const int32 Resends = FMath::Max(0, CadenceInputCVars::CVar_SimulatedProxyReleaseResends.GetValueOnGameThread());
+	const int32 Resends = FMath::Max(0, CadenceInputCVars::GSimulatedProxyReleaseResends);
 	Forwarded.ReleaseResendsLeft = bRelease ? Resends : 0;
 
 	const FVerseReplicatedInputEntry& Queued = Server_QueueSimulatedProxyInputEntry(InputAction, InputValue, TriggerEvent, ElapsedTime, Forwarded.ServerFrame, Forwarded.ServerFrameFraction, Forwarded.SendIndex, Forwarded.ForwardFlags);
 
 	// Any other forward that is not streaming (an edge, a one-shot, a slow pulse) is repeated as a release is, so that one
 	// lost multicast does not lose it. A streaming forward is not repeated, because the next one follows within frames.
-	if (!bRelease && Forwarded.ForwardFlags == EVerseForwardedInputFlags::None && Resends > 0 && CadenceInputCVars::CVar_SimulatedProxyRepeatEdges.GetValueOnGameThread())
+	if (!bRelease && Forwarded.ForwardFlags == EVerseForwardedInputFlags::None && Resends > 0 && CadenceInputCVars::GSimulatedProxyRepeatEdges)
 	{
 		// A new activation replaces the repeats of the last one, as it replaces a pending release. Otherwise an input that
 		// restarts every few frames (a mouse axis between zero deltas) would go out three times over.
@@ -485,12 +495,12 @@ void UCadenceInputReplicationComponent::Server_SendSimulatedProxyInputs()
 	LLM_SCOPE_BYTAG(Cadence_Input);
 	const UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
-	const double HeartbeatSeconds = FMath::Max(0.0f, CadenceInputCVars::CVar_SimulatedProxyHeartbeatSeconds.GetValueOnGameThread());
+	const double HeartbeatSeconds = FMath::Max(0.0f, CadenceInputCVars::GSimulatedProxyHeartbeatSeconds);
 
 	// Repeats each recent edge at the heartbeat, never in the multicast that carries the first, even with a zero heartbeat.
 	// One multicast carries at most MaxRepeatsPerSend. The list is oldest first, and the rest go at the next tick.
 	bool bQueuedRepeat = false;
-	int32 RepeatBudget = FMath::Max(1, CadenceInputCVars::CVar_SimulatedProxyMaxRepeatsPerSend.GetValueOnGameThread());
+	int32 RepeatBudget = FMath::Max(1, CadenceInputCVars::GSimulatedProxyMaxRepeatsPerSend);
 	for (FServerRepeatedForward& Repeat : ServerRepeatedForwards)
 	{
 		if (Repeat.TimeSeconds == Now || Now - Repeat.TimeSeconds < HeartbeatSeconds)
@@ -617,7 +627,7 @@ void UCadenceInputReplicationComponent::Server_ForwardRelease(const UInputAction
 	Forwarded.ServerFrameFraction = 0;
 	Forwarded.SendIndex = ++ServerForwardSendIndex;
 	Forwarded.ForwardFlags = EVerseForwardedInputFlags::SilentRelease;
-	Forwarded.ReleaseResendsLeft = FMath::Max(0, CadenceInputCVars::CVar_SimulatedProxyReleaseResends.GetValueOnGameThread());
+	Forwarded.ReleaseResendsLeft = FMath::Max(0, CadenceInputCVars::GSimulatedProxyReleaseResends);
 	Server_QueueSimulatedProxyInputEntry(InputAction, FVector::ZeroVector, ETriggerEvent::Completed, Forwarded.ElapsedTime, Forwarded.ServerFrame, Forwarded.ServerFrameFraction, Forwarded.SendIndex, Forwarded.ForwardFlags);
 }
 
@@ -855,7 +865,7 @@ void UCadenceInputReplicationComponent::SimulatedProxy_ExtrapolateInputs()
 		// The last received value is raised as it is; the server corrects it when the next input arrives.
 		const float ElapsedTime = Held.ElapsedTime + StaleSeconds;
 
-		const float ReleaseSeconds = CadenceInputCVars::CVar_SimulatedProxyReleaseSeconds.GetValueOnGameThread();
+		const float ReleaseSeconds = CadenceInputCVars::GSimulatedProxyReleaseSeconds;
 		if (ReleaseSeconds > 0.0f && StaleSeconds > ReleaseSeconds)
 		{
 			UE_LOGF(LogCadenceInput, Verbose, "[SimulatedProxy] Input released %ls after %.3fs without input (verse.input.simproxy.ReleaseSeconds)", *GetNameSafe(InputAction), StaleSeconds);
@@ -895,7 +905,7 @@ void UCadenceInputReplicationComponent::ClientSendAggregatedInput()
 	// Drops the inputs the server acknowledged, and the sent ones past the resend window unless they are edge events.
 	const UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
-	const double ResendSeconds = FMath::Max(0.0f, CadenceInputCVars::CVar_InputResendSeconds.GetValueOnGameThread());
+	const double ResendSeconds = FMath::Max(0.0f, CadenceInputCVars::GInputResendSeconds);
 	for (TMap<TObjectKey<UInputAction>, TArray<FVerseReplicatedInputEntry>>::TIterator It = ClientAggregatedInputMap.CreateIterator(); It; ++It)
 	{
 		It.Value().RemoveAll([this, Now, ResendSeconds](const FVerseReplicatedInputEntry& Entry)
@@ -916,7 +926,7 @@ void UCadenceInputReplicationComponent::ClientSendAggregatedInput()
 		}
 	}
 
-	ClientTrimInputsToBudget(FMath::Max(1, CadenceInputCVars::CVar_MaxInputsPerSend.GetValueOnGameThread()));
+	ClientTrimInputsToBudget(FMath::Max(1, CadenceInputCVars::GMaxInputsPerSend));
 
 	if (ClientAggregatedInputMap.IsEmpty())
 	{
@@ -1043,7 +1053,7 @@ void UCadenceInputReplicationComponent::NotifyServerOfNewInputs_Implementation(c
 	const bool bCanHoldInput = InputFrameTick.IsTickFunctionRegistered();
 
 	// A client never sends more than this; the rest of a send that does is a modified client or a mismatched setting.
-	const int32 MaxInputsPerSend = FMath::Max(1, CadenceInputCVars::CVar_MaxInputsPerSend.GetValueOnGameThread());
+	const int32 MaxInputsPerSend = FMath::Max(1, CadenceInputCVars::GMaxInputsPerSend);
 	int32 InputBudget = MaxInputsPerSend;
 
 	const uint64 PreviousSendIndex = ServerSendIndex;
@@ -1113,7 +1123,7 @@ void UCadenceInputReplicationComponent::NotifyServerOfNewInputs_Implementation(c
 	}
 
 	// A player cannot queue up more held inputs than this; the oldest are raised late rather than kept.
-	const int32 MaxPendingInputs = FMath::Max(1, CadenceInputCVars::CVar_MaxPendingInputs.GetValueOnGameThread());
+	const int32 MaxPendingInputs = FMath::Max(1, CadenceInputCVars::GMaxPendingInputs);
 	if (PendingInputs.Num() > MaxPendingInputs)
 	{
 		const int32 Excess = PendingInputs.Num() - MaxPendingInputs;

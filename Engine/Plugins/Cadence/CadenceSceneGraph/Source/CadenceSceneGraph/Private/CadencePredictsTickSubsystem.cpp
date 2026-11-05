@@ -30,16 +30,17 @@ namespace UE::CadenceSceneGraph::Private
 		return Groups;
 	}
 
-	static TAutoConsoleVariable<bool> CVarPredictsTick(
+	static bool GPredictsTick = true;
+	static FAutoConsoleVariableRef CVarPredictsTick(
 		TEXT("cadence.PredictsTick"),
-		true,
+		GPredictsTick,
 		TEXT("Clients run the <predicts> TickEvents handlers Predicts delivered, and Cadence replays them.\n")
 		TEXT("0 = a client runs none of them and tracks nothing for them. Needs cadence.Enable."));
 
 	/** Predicted ticking runs for World: the cvar is on and Cadence is enabled there. */
 	bool IsPredictsTickEnabled(const UWorld* World)
 	{
-		return CVarPredictsTick.GetValueOnGameThread() && UCadenceSubsystem::GetActiveFor(World) != nullptr;
+		return GPredictsTick && UCadenceSubsystem::GetActiveFor(World) != nullptr;
 	}
 }
 

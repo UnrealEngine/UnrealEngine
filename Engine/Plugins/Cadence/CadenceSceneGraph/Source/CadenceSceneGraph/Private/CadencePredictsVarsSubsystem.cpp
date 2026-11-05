@@ -17,9 +17,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogCadencePredictsFields, Log, All);
 
 namespace UE::CadenceSceneGraph::Private
 {
-	static TAutoConsoleVariable<bool> CVarLogPredictsFieldsReceived(
+	static bool GLogPredictsFieldsReceived = false;
+	static FAutoConsoleVariableRef CVarLogPredictsFieldsReceived(
 		TEXT("cadence.SceneGraph.LogPredictsFieldsReceived"),
-		false,
+		GLogPredictsFieldsReceived,
 		TEXT("Log the server frame of every object's <predicts> fields a client receives, once per object per payload."));
 }
 
@@ -128,7 +129,7 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 	/** The payload holds the state server frame ServerFrame starts from; the cache names the slot that is on this client. */
 	uint64 LocalFrame = 0;
 	const bool bMapped = StateCache != nullptr && StateCache->MapServerFrameToLocal(static_cast<int64>(ServerFrame), LocalFrame);
-	UE_CLOGF(UE::CadenceSceneGraph::Private::CVarLogPredictsFieldsReceived.GetValueOnGameThread(), LogCadencePredictsFields, Log,
+	UE_CLOGF(UE::CadenceSceneGraph::Private::GLogPredictsFieldsReceived, LogCadencePredictsFields, Log,
 		"[%ls PIE%d] %ls: %d fields received, ServerFrame=%llu LocalFrame=%lld CurrentLocalFrame=%llu Tracked=%d",
 		*World->GetName(), World->GetOutermost()->GetPIEInstanceID(), *Object.GetName(), Fields.Num(), ServerFrame, bMapped ? static_cast<int64>(LocalFrame) : static_cast<int64>(INDEX_NONE),
 		UCadenceSubsystem::GetCadenceFrameNumber(World), Source.IsValid() ? 1 : 0);

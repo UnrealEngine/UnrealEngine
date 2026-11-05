@@ -22,52 +22,64 @@
 
 namespace
 {
+	int32 GCadenceTickOffsetUpdateIntervalTime = 100;
 	/** Cadence tick-offset tuning (independent mirror of classic np2.*): only one system active per cadence.Enable. */
-	TAutoConsoleVariable<int32> CVarCadenceTickOffsetUpdateIntervalTime(
-		TEXT("cadence.TickOffset.UpdateIntervalTime"), 100,
+	FAutoConsoleVariableRef CVarCadenceTickOffsetUpdateIntervalTime(
+		TEXT("cadence.TickOffset.UpdateIntervalTime"), GCadenceTickOffsetUpdateIntervalTime,
 		TEXT("Milliseconds between client->server tick-offset syncs. 0 disables syncing."), ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceTickOffsetBufferTime(
-		TEXT("cadence.TickOffset.BufferTime"), 90,
+	int32 GCadenceTickOffsetBufferTime = 90;
+	FAutoConsoleVariableRef CVarCadenceTickOffsetBufferTime(
+		TEXT("cadence.TickOffset.BufferTime"), GCadenceTickOffsetBufferTime,
 		TEXT("Milliseconds of server-side buffer added to the local->server offset."), ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceTickOffsetCorrectionSizeTimeLimit(
-		TEXT("cadence.TickOffset.CorrectionSizeTimeLimit"), 2000,
+	int32 GCadenceTickOffsetCorrectionSizeTimeLimit = 2000;
+	FAutoConsoleVariableRef CVarCadenceTickOffsetCorrectionSizeTimeLimit(
+		TEXT("cadence.TickOffset.CorrectionSizeTimeLimit"), GCadenceTickOffsetCorrectionSizeTimeLimit,
 		TEXT("Milliseconds. If the offset desyncs by more than this, snap-correct it."), ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceTickOffsetCorrectionTimeLimit(
-		TEXT("cadence.TickOffset.CorrectionTimeLimit"), 5000,
+	int32 GCadenceTickOffsetCorrectionTimeLimit = 5000;
+	FAutoConsoleVariableRef CVarCadenceTickOffsetCorrectionTimeLimit(
+		TEXT("cadence.TickOffset.CorrectionTimeLimit"), GCadenceTickOffsetCorrectionTimeLimit,
 		TEXT("Milliseconds. If the offset cannot get back in sync for this long, snap-correct it."), ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceTimeDilationAmount(
-		TEXT("cadence.TimeDilation.Amount"), 0.025f,
+	float GCadenceTimeDilationAmount = 0.025f;
+	FAutoConsoleVariableRef CVarCadenceTimeDilationAmount(
+		TEXT("cadence.TimeDilation.Amount"), GCadenceTimeDilationAmount,
 		TEXT("Per-step dilation magnitude (0.01 = 1%). 0 disables dilation."), ECVF_Default);
 
-	TAutoConsoleVariable<bool> CVarCadenceTimeDilationEscalation(
-		TEXT("cadence.TimeDilation.Escalation"), true,
+	bool GCadenceTimeDilationEscalation = true;
+	FAutoConsoleVariableRef CVarCadenceTimeDilationEscalation(
+		TEXT("cadence.TimeDilation.Escalation"), GCadenceTimeDilationEscalation,
 		TEXT("Scale dilation by the buffer-offset count to correct in one cycle."), ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceTimeDilationEscalationDecay(
-		TEXT("cadence.TimeDilation.EscalationDecay"), 0.05f,
+	float GCadenceTimeDilationEscalationDecay = 0.05f;
+	FAutoConsoleVariableRef CVarCadenceTimeDilationEscalationDecay(
+		TEXT("cadence.TimeDilation.EscalationDecay"), GCadenceTimeDilationEscalationDecay,
 		TEXT("Per escalated dilation amount, decay by this multiplier. 0 disables."), ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceTimeDilationEscalationDecayMax(
-		TEXT("cadence.TimeDilation.EscalationDecayMax"), 0.5f,
+	float GCadenceTimeDilationEscalationDecayMax = 0.5f;
+	FAutoConsoleVariableRef CVarCadenceTimeDilationEscalationDecayMax(
+		TEXT("cadence.TimeDilation.EscalationDecayMax"), GCadenceTimeDilationEscalationDecayMax,
 		TEXT("Max decay multiplier for escalated dilation."), ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceTimeDilationMax(
-		TEXT("cadence.TimeDilation.Max"), 1.25f, TEXT("Max time dilation multiplier."), ECVF_Default);
+	float GCadenceTimeDilationMax = 1.25f;
+	FAutoConsoleVariableRef CVarCadenceTimeDilationMax(
+		TEXT("cadence.TimeDilation.Max"), GCadenceTimeDilationMax, TEXT("Max time dilation multiplier."), ECVF_Default);
 
-	TAutoConsoleVariable<float> CVarCadenceTimeDilationMin(
-		TEXT("cadence.TimeDilation.Min"), 0.75f, TEXT("Min time dilation multiplier."), ECVF_Default);
+	float GCadenceTimeDilationMin = 0.75f;
+	FAutoConsoleVariableRef CVarCadenceTimeDilationMin(
+		TEXT("cadence.TimeDilation.Min"), GCadenceTimeDilationMin, TEXT("Min time dilation multiplier."), ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogTickOffset(
-		TEXT("cadence.Debug.LogTickOffset"), 0,
+	int32 GCadenceDebugLogTickOffset = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogTickOffset(
+		TEXT("cadence.Debug.LogTickOffset"), GCadenceDebugLogTickOffset,
 		TEXT("When non-zero, logs ACadenceClientManager tick-offset handshake state (offset assigned / dilation)."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceDebugForceBufferOffset(
-		TEXT("cadence.Debug.ForceBufferOffset"), 0,
+	int32 GCadenceDebugForceBufferOffset = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugForceBufferOffset(
+		TEXT("cadence.Debug.ForceBufferOffset"), GCadenceDebugForceBufferOffset,
 		TEXT("Server-side dev override: force the dilation control loop's buffer error to this many frames.\n")
 		TEXT("Positive = client appears AHEAD of the buffer target -> Dilation < 1 (client runs fewer sub-ticks,\n")
 		TEXT("sheds buffer); negative = BEHIND -> Dilation > 1 (more sub-ticks, catches up). 0 = off (use the real\n")
@@ -300,7 +312,7 @@ bool ACadenceClientManager::GetServerFrameOffset(int32& OutOffset) const
 
 void ACadenceClientManager::CadenceUpdateServerTickOffset()
 {
-	const int32 UpdateIntervalMs = CVarCadenceTickOffsetUpdateIntervalTime.GetValueOnGameThread();
+	const int32 UpdateIntervalMs = GCadenceTickOffsetUpdateIntervalTime;
 	if (UpdateIntervalMs <= 0 || TickOffsetSyncCountdown < (UpdateIntervalMs * 0.001f))
 	{
 		return;
@@ -344,7 +356,7 @@ void ACadenceClientManager::ServerCadenceSendLatestTimestamp_Implementation(int3
 
 	/** Server's current frame plus configured buffer. */
 	const int32 ServerLocalFrame = GetCadenceLocalFrame();
-	const int32 BufferTickSize = FMath::CeilToInt((CVarCadenceTickOffsetBufferTime.GetValueOnGameThread() * 0.001f) / AsyncFixedTimeStepSize);
+	const int32 BufferTickSize = FMath::CeilToInt((GCadenceTickOffsetBufferTime * 0.001f) / AsyncFixedTimeStepSize);
 	const int32 ActualServerFrame = ServerLocalFrame + BufferTickSize;
 
 	/** Per-connection offset for input replication: client frame F maps to server frame F + Offset. Widened to int64 to guard against attacker-chosen overflow. */
@@ -377,14 +389,14 @@ void ACadenceClientManager::ServerCadenceSendLatestTimestamp_Implementation(int3
 	/** What we send to the client: predicted frame unless we snap-correct. */
 	int32 SentServerFrame = PredictedServerFrame;
 	const bool bWantsSnap = !bNetworkPhysicsTickOffsetAssigned
-		|| TimestampTimeDiff > (CVarCadenceTickOffsetCorrectionSizeTimeLimit.GetValueOnGameThread() * 0.001f)
-		|| CurrentTime - NetworkPhysicsTickOffsetDesyncAccumulatedTime > (CVarCadenceTickOffsetCorrectionTimeLimit.GetValueOnGameThread() * 0.001f);
+		|| TimestampTimeDiff > (GCadenceTickOffsetCorrectionSizeTimeLimit * 0.001f)
+		|| CurrentTime - NetworkPhysicsTickOffsetDesyncAccumulatedTime > (GCadenceTickOffsetCorrectionTimeLimit * 0.001f);
 
 	/** Every reliable snap is rate-limited, the first included, so an Unreliable RPC can never buy a Reliable one at a rate the client picks. */
 	bool bMaySnap = bWantsSnap;
 	if (bWantsSnap && bTimestampSnapSent)
 	{
-		const float MinSnapInterval = FMath::Max(CVarCadenceTickOffsetUpdateIntervalTime.GetValueOnGameThread() * 0.001f, 0.1f);
+		const float MinSnapInterval = FMath::Max(GCadenceTickOffsetUpdateIntervalTime * 0.001f, 0.1f);
 		if (CurrentTime - LastTimestampSnapTime < MinSnapInterval)
 		{
 			bMaySnap = false;
@@ -409,33 +421,33 @@ void ACadenceClientManager::ServerCadenceSendLatestTimestamp_Implementation(int3
 		int32 CurrentFrameBufferOffset = SentServerFrame - ActualServerFrame;
 
 		/** Dev override: inject synthetic buffer error for deterministic testing without a latency rig; forced value bypasses escalation clamp. */
-		const int32 ForcedBufferOffset = CVarCadenceDebugForceBufferOffset.GetValueOnGameThread();
+		const int32 ForcedBufferOffset = GCadenceDebugForceBufferOffset;
 		if (ForcedBufferOffset != 0)
 		{
 			CurrentFrameBufferOffset = ForcedBufferOffset;
 		}
 
-		if (CVarCadenceTimeDilationEscalation.GetValueOnGameThread() == false)
+		if (GCadenceTimeDilationEscalation == false)
 		{
 			CurrentFrameBufferOffset = FMath::Clamp(CurrentFrameBufferOffset, -1, 1);
 		}
 
 		const float TimeDilationDecay = FMath::Clamp(
-			1.0f - (CVarCadenceTimeDilationEscalationDecay.GetValueOnGameThread() * FMath::Abs(CurrentFrameBufferOffset)),
-			CVarCadenceTimeDilationEscalationDecayMax.GetValueOnGameThread(), 1.0f);
-		float CalculatedTimeDilation = 1.0f + ((CVarCadenceTimeDilationAmount.GetValueOnGameThread() * -CurrentFrameBufferOffset) * TimeDilationDecay);
+			1.0f - (GCadenceTimeDilationEscalationDecay * FMath::Abs(CurrentFrameBufferOffset)),
+			GCadenceTimeDilationEscalationDecayMax, 1.0f);
+		float CalculatedTimeDilation = 1.0f + ((GCadenceTimeDilationAmount * -CurrentFrameBufferOffset) * TimeDilationDecay);
 		CalculatedTimeDilation = FMath::Clamp(CalculatedTimeDilation,
-			CVarCadenceTimeDilationMin.GetValueOnGameThread(), CVarCadenceTimeDilationMax.GetValueOnGameThread());
+			GCadenceTimeDilationMin, GCadenceTimeDilationMax);
 
 		ClientCadenceAckTimeDilation(CalculatedTimeDilation, ServerLocalFrame);
 
-		if (CVarCadenceDebugLogTickOffset.GetValueOnGameThread() != 0)
+		if (GCadenceDebugLogTickOffset != 0)
 		{
 			/** Server-side dilation loop: input is buffer error (Offset==0 means on target), output is Dilation multiplier; ServerFrame is the join key with client's ack. */
 			UE_CADENCE_LOG(Log, "ClientManager %ls [server %ls, owner %ls] BufferTarget=%d ServerFrame=%d Predicted=%d Actual=%d Offset=%d%ls -> Dilation=%.4f",
 				*GetName(), *CadenceWorldTag(GetWorld()), *GetNameSafe(GetOwner()),
 				BufferTickSize, ServerLocalFrame, PredictedServerFrame, ActualServerFrame, CurrentFrameBufferOffset,
-				(CVarCadenceDebugForceBufferOffset.GetValueOnGameThread() != 0) ? TEXT(" (forced)") : TEXT(""), CalculatedTimeDilation);
+				(GCadenceDebugForceBufferOffset != 0) ? TEXT(" (forced)") : TEXT(""), CalculatedTimeDilation);
 		}
 	}
 }
@@ -464,7 +476,7 @@ void ACadenceClientManager::ClientCadenceSetupTimestamp_Implementation(int32 Ser
 		OwnerPC->SetNetworkPhysicsTickOffset(NetworkPhysicsTickOffset, true, AssignedTime);
 	}
 
-	if (CVarCadenceDebugLogTickOffset.GetValueOnGameThread() != 0)
+	if (GCadenceDebugLogTickOffset != 0)
 	{
 		UE_CADENCE_LOG(Log, "ClientManager %ls offset assigned: LocalFrame=%d ServerFrame=%d Offset=%d",
 			*GetName(), LocalFrame, ServerFrame, NetworkPhysicsTickOffset);
@@ -482,7 +494,7 @@ void ACadenceClientManager::ClientCadenceAckTimeDilation_Implementation(float Ti
 		}
 	}
 
-	if (CVarCadenceDebugLogTickOffset.GetValueOnGameThread() != 0)
+	if (GCadenceDebugLogTickOffset != 0)
 	{
 		/** World-tagged to disambiguate identical manager names across clients; ServerFrame matches the server log's join key. */
 		UE_CADENCE_LOG(Log, "ClientManager %ls [%ls] dilation ack: %.4f (ServerFrame %d)",
@@ -507,9 +519,10 @@ void ACadenceClientManager::ClientCadenceConfig_Implementation(int32 InProtocolV
 
 namespace
 {
-	TAutoConsoleVariable<int32> CVarCadenceDebugLogInputRepl(
+	int32 GCadenceDebugLogInputRepl = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugLogInputRepl(
 		TEXT("cadence.Debug.LogInputRepl"),
-		0,
+		GCadenceDebugLogInputRepl,
 		TEXT("When non-zero, logs the server-side landing of replicated Cadence input (each entry's client frame\n")
 		TEXT("mapped to its server frame). Pairs with cadence.Debug.LogInput (the client-side capture/apply trace)."),
 		ECVF_Default);
@@ -582,7 +595,7 @@ void ACadenceClientManager::ServerReceiveCadenceInput_Implementation(int32 Sourc
 	APlayerController* PC = ResolveOwnedPlayerController(SourcePlayerId);
 	if (PC == nullptr)
 	{
-		if (CVarCadenceDebugLogInputRepl.GetValueOnGameThread() != 0)
+		if (GCadenceDebugLogInputRepl != 0)
 		{
 			UE_CADENCE_LOG(Warning, "[server] reject input batch: claimed source pid=%d is not a player on this connection", SourcePlayerId);
 		}
@@ -620,7 +633,7 @@ void ACadenceClientManager::ServerReceiveInputWindow(APlayerController* PC, int3
 	/** The server's current frame in the wire's domain, the physics step under the variable frame: the reference for the frame-stamp bound check and the logged lead. */
 	const UCadenceSubsystem* Cadence = GetWorld() ? GetWorld()->GetSubsystem<UCadenceSubsystem>() : nullptr;
 	const uint64 ServerNow = Cadence ? UCadenceSubsystem::GetCadenceServerFrameNumber(GetWorld()) : 0;
-	const bool bLog = CVarCadenceDebugLogInputRepl.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceDebugLogInputRepl != 0;
 
 	if (bLog)
 	{

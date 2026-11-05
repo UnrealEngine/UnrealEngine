@@ -23,121 +23,146 @@
 
 namespace
 {
+	int32 GCadenceStateReplicationEnable = 1;
 	/** Receive gate only; capture runs always to build cache independently. */
-	TAutoConsoleVariable<int32> CVarCadenceStateReplicationEnable(
+	FAutoConsoleVariableRef CVarCadenceStateReplicationEnable(
 		TEXT("cadence.StateReplication.Enable"),
-		1,
+		GCadenceStateReplicationEnable,
 		TEXT("Client: route received replicated state for Cadence-tracked objects into the Cadence state cache (compare +\n")
 		TEXT("resim), suppressing the stock correction. 0 = fall through to the stock replicated-movement apply."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceStateCacheTrackPredictedReads(
+	int32 GCadenceStateCacheTrackPredictedReads = 1;
+	FAutoConsoleVariableRef CVarCadenceStateCacheTrackPredictedReads(
 		TEXT("cadence.StateCache.TrackPredictedReads"),
-		1,
+		GCadenceStateCacheTrackPredictedReads,
 		TEXT("Client: a predicted read of an object's state registers it for tracking, with what its state depends on (IReplicatedMovementHandler::TrackPredictedState).\n")
 		TEXT("0 = only predicted writes register; a rewind then leaves what predicted code merely reads where it stands."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceStateCacheDebugLog(
+	int32 GCadenceStateCacheDebugLog = 0;
+	FAutoConsoleVariableRef CVarCadenceStateCacheDebugLog(
 		TEXT("cadence.StateCache.Debug.Log"),
-		0,
+		GCadenceStateCacheDebugLog,
 		TEXT("When non-zero, logs the Cadence state cache: per-frame capture counts and each detected mispredict\n")
 		TEXT("(server frame, local frame, per-axis error vs threshold)."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceStateForceMispredict(
+	int32 GCadenceStateForceMispredict = 0;
+	FAutoConsoleVariableRef CVarCadenceStateForceMispredict(
 		TEXT("cadence.StateCache.Debug.ForceMispredict"),
-		0,
+		GCadenceStateForceMispredict,
 		TEXT("Client dev override: treat every received authoritative state for a tracked actor as a mispredict, so the\n")
 		TEXT("GT compare -> resim-request -> Cadence-driven resim path is exercised deterministically."),
 		ECVF_Cheat);
 
-	TAutoConsoleVariable<int32> CVarCadenceStateAssumeUnchanged(
+	int32 GCadenceStateAssumeUnchanged = 1;
+	FAutoConsoleVariableRef CVarCadenceStateAssumeUnchanged(
 		TEXT("cadence.StateCache.AssumeUnchanged"),
-		1,
+		GCadenceStateAssumeUnchanged,
 		TEXT("Client: a tracked source whose predicted state left the last real server state, with nothing arriving for it although other sources\n")
 		TEXT("received states past that point and its own delivery time has passed, is corrected at the head to that real state, with no replay.\n")
 		TEXT("Transforms and <predicts> vars only replicate on change, so a change the server never made would otherwise stand. 0 = off."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceStateAssumeMarginFrames(
+	int32 GCadenceStateAssumeMarginFrames = 3;
+	FAutoConsoleVariableRef CVarCadenceStateAssumeMarginFrames(
 		TEXT("cadence.StateCache.AssumeMarginFrames"),
-		3,
+		GCadenceStateAssumeMarginFrames,
 		TEXT("Frames added to a source's measured lag and gap before a change it predicted counts as unconfirmed (AssumeUnchanged); the jitter a late arrival may have without being taken for silence."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceStateAssumeMinGapFrames(
+	int32 GCadenceStateAssumeMinGapFrames = 3;
+	FAutoConsoleVariableRef CVarCadenceStateAssumeMinGapFrames(
 		TEXT("cadence.StateCache.AssumeMinGapFrames"),
-		3,
+		GCadenceStateAssumeMinGapFrames,
 		TEXT("Floor for a source's measured interval between arrivals (AssumeUnchanged), for a source with one arrival so far."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarCadenceStateAssumeMaxGapFrames(
+	int32 GCadenceStateAssumeMaxGapFrames = 30;
+	FAutoConsoleVariableRef CVarCadenceStateAssumeMaxGapFrames(
 		TEXT("cadence.StateCache.AssumeMaxGapFrames"),
-		30,
+		GCadenceStateAssumeMaxGapFrames,
 		TEXT("Cap on a measured interval between two arrivals (AssumeUnchanged): a longer one is a silence the source came back from, not how often it sends."),
 		ECVF_Default);
 
+	float GCadenceStatePosThreshold = 5.0f;
 	/** Thresholds (above FRepMovement quantization) to avoid resinning on every packet; rotation/angular in degrees. */
-	TAutoConsoleVariable<float> CVarCadenceStatePosThreshold(
-		TEXT("cadence.StateCache.PosThresholdCm"), 5.0f, TEXT("Position divergence (cm) that triggers a resim."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceStateRotThreshold(
-		TEXT("cadence.StateCache.RotThresholdDeg"), 3.0f, TEXT("Rotation divergence (degrees) that triggers a resim."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceStateLinVelThreshold(
-		TEXT("cadence.StateCache.LinVelThresholdCmS"), 15.0f, TEXT("Linear-velocity divergence (cm/s) that triggers a resim."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceStateAngVelThreshold(
-		TEXT("cadence.StateCache.AngVelThresholdDegS"), 10.0f, TEXT("Angular-velocity divergence (deg/s) that triggers a resim."), ECVF_Default);
+	FAutoConsoleVariableRef CVarCadenceStatePosThreshold(
+		TEXT("cadence.StateCache.PosThresholdCm"), GCadenceStatePosThreshold, TEXT("Position divergence (cm) that triggers a resim."), ECVF_Default);
+	float GCadenceStateRotThreshold = 3.0f;
+	FAutoConsoleVariableRef CVarCadenceStateRotThreshold(
+		TEXT("cadence.StateCache.RotThresholdDeg"), GCadenceStateRotThreshold, TEXT("Rotation divergence (degrees) that triggers a resim."), ECVF_Default);
+	float GCadenceStateLinVelThreshold = 15.0f;
+	FAutoConsoleVariableRef CVarCadenceStateLinVelThreshold(
+		TEXT("cadence.StateCache.LinVelThresholdCmS"), GCadenceStateLinVelThreshold, TEXT("Linear-velocity divergence (cm/s) that triggers a resim."), ECVF_Default);
+	float GCadenceStateAngVelThreshold = 10.0f;
+	FAutoConsoleVariableRef CVarCadenceStateAngVelThreshold(
+		TEXT("cadence.StateCache.AngVelThresholdDegS"), GCadenceStateAngVelThreshold, TEXT("Angular-velocity divergence (deg/s) that triggers a resim."), ECVF_Default);
 
 	/** Cache and interface both carry radians/s; thresholds are degrees/s. */
 	constexpr double RadToDeg = 180.0 / 3.141592653589793;
 
+	int32 GCadenceRenderSmoothingEnable = 1;
 	/** Render smoothing of game-thread corrections: the counterpart of p.RenderInterp.ErrorCorrection* for Chaos bodies, for the objects the state cache rewinds. */
-	TAutoConsoleVariable<int32> CVarCadenceRenderSmoothingEnable(
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingEnable(
 		TEXT("cadence.RenderSmoothing.Enable"),
-		1,
+		GCadenceRenderSmoothingEnable,
 		TEXT("Client: when a game-thread correction moves a tracked object, show the pre-correction pose plus a render-only offset that\n")
 		TEXT("fades out, instead of snapping. Transform only, the object's own mesh only; the simulation state is corrected at once."),
 		ECVF_Default);
-	TAutoConsoleVariable<int32> CVarCadenceRenderSmoothingMode(
+	int32 GCadenceRenderSmoothingMode = 1;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingMode(
 		TEXT("cadence.RenderSmoothing.Mode"),
-		1,
+		GCadenceRenderSmoothingMode,
 		TEXT("1 (default) = exponential: the offset halves every cadence.RenderSmoothing.HalfLife seconds (rotation: AngularHalfLife) and clears below\n")
 		TEXT("cadence.RenderSmoothing.MinErrorCm; a run of small corrections shows as a lag of about the half-life times the speed rather than a ripple.\n")
 		TEXT("0 = linear: the offset reaches zero after cadence.RenderSmoothing.Duration seconds (rotation: AngularDuration)."),
 		ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingDuration(
-		TEXT("cadence.RenderSmoothing.Duration"), 0.1f, TEXT("Linear mode: seconds a positional correction takes to fade out of view."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingAngularDuration(
-		TEXT("cadence.RenderSmoothing.AngularDuration"), 0.07f, TEXT("Linear mode: seconds a rotational correction takes to fade out of view."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingHalfLife(
-		TEXT("cadence.RenderSmoothing.HalfLife"), 0.12f, TEXT("Exponential mode: seconds for the shown positional correction to halve."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingAngularHalfLife(
-		TEXT("cadence.RenderSmoothing.AngularHalfLife"), 0.1f, TEXT("Exponential mode: seconds for the shown rotational correction to halve."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingMinErrorCm(
-		TEXT("cadence.RenderSmoothing.MinErrorCm"), 0.5f, TEXT("A correction smaller than this (and than MinErrorDeg) is shown at once; a fading offset below it clears."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingMinErrorDeg(
-		TEXT("cadence.RenderSmoothing.MinErrorDeg"), 0.5f, TEXT("Rotation counterpart of MinErrorCm, in degrees."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingMaxErrorCm(
-		TEXT("cadence.RenderSmoothing.MaxErrorCm"), 2000.0f, TEXT("A correction larger than this snaps: fading it would show the object gliding across the map. 0 or less never snaps."), ECVF_Default);
-	TAutoConsoleVariable<int32> CVarCadenceRenderSmoothingDebugLog(
-		TEXT("cadence.RenderSmoothing.Debug.Log"), 0, TEXT("1 = log every correction the render smoothing takes over (the jump, what was still fading, the offset shown) and every snap; 2 = also log every frame of the fade."), ECVF_Default);
-	TAutoConsoleVariable<int32> CVarCadenceRenderSmoothingDebugDraw(
-		TEXT("cadence.RenderSmoothing.Debug.Draw"), 0, TEXT("Draw the smoothing like p.RenderInterp.DebugDraw: yellow box at the simulated pose, green box at the rendered pose, blue arrow for the offset; a red box at the simulated pose a correction landed on with a red arrow to where the mesh is still shown, standing for the fade; a red box alone on a snap."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingDebugDrawZOffset(
-		TEXT("cadence.RenderSmoothing.Debug.DrawZOffset"), 0.0f, TEXT("Vertical offset of the debug draw, to lift it out of the mesh."), ECVF_Default);
-	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingDebugDrawSeconds(
-		TEXT("cadence.RenderSmoothing.Debug.DrawSeconds"), 3.0f, TEXT("Seconds every debug draw element stays, so the fade leaves a trail of poses to read."), ECVF_Default);
+	float GCadenceRenderSmoothingDuration = 0.1f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingDuration(
+		TEXT("cadence.RenderSmoothing.Duration"), GCadenceRenderSmoothingDuration, TEXT("Linear mode: seconds a positional correction takes to fade out of view."), ECVF_Default);
+	float GCadenceRenderSmoothingAngularDuration = 0.07f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingAngularDuration(
+		TEXT("cadence.RenderSmoothing.AngularDuration"), GCadenceRenderSmoothingAngularDuration, TEXT("Linear mode: seconds a rotational correction takes to fade out of view."), ECVF_Default);
+	float GCadenceRenderSmoothingHalfLife = 0.12f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingHalfLife(
+		TEXT("cadence.RenderSmoothing.HalfLife"), GCadenceRenderSmoothingHalfLife, TEXT("Exponential mode: seconds for the shown positional correction to halve."), ECVF_Default);
+	float GCadenceRenderSmoothingAngularHalfLife = 0.1f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingAngularHalfLife(
+		TEXT("cadence.RenderSmoothing.AngularHalfLife"), GCadenceRenderSmoothingAngularHalfLife, TEXT("Exponential mode: seconds for the shown rotational correction to halve."), ECVF_Default);
+	float GCadenceRenderSmoothingMinErrorCm = 0.5f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingMinErrorCm(
+		TEXT("cadence.RenderSmoothing.MinErrorCm"), GCadenceRenderSmoothingMinErrorCm, TEXT("A correction smaller than this (and than MinErrorDeg) is shown at once; a fading offset below it clears."), ECVF_Default);
+	float GCadenceRenderSmoothingMinErrorDeg = 0.5f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingMinErrorDeg(
+		TEXT("cadence.RenderSmoothing.MinErrorDeg"), GCadenceRenderSmoothingMinErrorDeg, TEXT("Rotation counterpart of MinErrorCm, in degrees."), ECVF_Default);
+	float GCadenceRenderSmoothingMaxErrorCm = 2000.0f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingMaxErrorCm(
+		TEXT("cadence.RenderSmoothing.MaxErrorCm"), GCadenceRenderSmoothingMaxErrorCm, TEXT("A correction larger than this snaps: fading it would show the object gliding across the map. 0 or less never snaps."), ECVF_Default);
+	int32 GCadenceRenderSmoothingDebugLog = 0;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingDebugLog(
+		TEXT("cadence.RenderSmoothing.Debug.Log"), GCadenceRenderSmoothingDebugLog, TEXT("1 = log every correction the render smoothing takes over (the jump, what was still fading, the offset shown) and every snap; 2 = also log every frame of the fade."), ECVF_Default);
+	int32 GCadenceRenderSmoothingDebugDraw = 0;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingDebugDraw(
+		TEXT("cadence.RenderSmoothing.Debug.Draw"), GCadenceRenderSmoothingDebugDraw, TEXT("Draw the smoothing like p.RenderInterp.DebugDraw: yellow box at the simulated pose, green box at the rendered pose, blue arrow for the offset; a red box at the simulated pose a correction landed on with a red arrow to where the mesh is still shown, standing for the fade; a red box alone on a snap."), ECVF_Default);
+	float GCadenceRenderSmoothingDebugDrawZOffset = 0.0f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingDebugDrawZOffset(
+		TEXT("cadence.RenderSmoothing.Debug.DrawZOffset"), GCadenceRenderSmoothingDebugDrawZOffset, TEXT("Vertical offset of the debug draw, to lift it out of the mesh."), ECVF_Default);
+	float GCadenceRenderSmoothingDebugDrawSeconds = 3.0f;
+	FAutoConsoleVariableRef CVarCadenceRenderSmoothingDebugDrawSeconds(
+		TEXT("cadence.RenderSmoothing.Debug.DrawSeconds"), GCadenceRenderSmoothingDebugDrawSeconds, TEXT("Seconds every debug draw element stays, so the fade leaves a trail of poses to read."), ECVF_Default);
 
 	/** Fraction of a correction still shown Age seconds after it: linear mode fades both parts over the duration, exponential mode halves each by its own half-life. */
 	double VisualErrorRemaining(double Age, bool bAngular)
 	{
-		if (CVarCadenceRenderSmoothingMode.GetValueOnGameThread() == 1)
+		if (GCadenceRenderSmoothingMode == 1)
 		{
-			const float HalfLifeSetting = bAngular ? CVarCadenceRenderSmoothingAngularHalfLife.GetValueOnGameThread() : CVarCadenceRenderSmoothingHalfLife.GetValueOnGameThread();
+			const float HalfLifeSetting = bAngular ? GCadenceRenderSmoothingAngularHalfLife : GCadenceRenderSmoothingHalfLife;
 			const double HalfLife = FMath::Max(static_cast<double>(HalfLifeSetting), 0.001);
 			return FMath::Pow(0.5, Age / HalfLife);
 		}
-		const float DurationSetting = bAngular ? CVarCadenceRenderSmoothingAngularDuration.GetValueOnGameThread() : CVarCadenceRenderSmoothingDuration.GetValueOnGameThread();
+		const float DurationSetting = bAngular ? GCadenceRenderSmoothingAngularDuration : GCadenceRenderSmoothingDuration;
 		const double Duration = FMath::Max(static_cast<double>(DurationSetting), 0.001);
 		return FMath::Max(0.0, 1.0 - Age / Duration);
 	}
@@ -452,7 +477,7 @@ void UCadenceStateCacheSubsystem::TrackPredictedState(UObject* Object, IReplicat
 	 * A handler scanning many entities would track them all,
 	 * a ring each: the reads can be turned off, the writes always count.
 	 */
-	if (Access == IReplicatedMovementHandler::EPredictedAccess::Read && CVarCadenceStateCacheTrackPredictedReads.GetValueOnGameThread() == 0)
+	if (Access == IReplicatedMovementHandler::EPredictedAccess::Read && GCadenceStateCacheTrackPredictedReads == 0)
 	{
 		return;
 	}
@@ -486,7 +511,7 @@ void UCadenceStateCacheSubsystem::TrackPredictedState(UObject* Object, IReplicat
 
 void UCadenceStateCacheSubsystem::UntrackProviderObjects(const ICadenceTrackingProvider* Provider, const TCHAR* Reason)
 {
-	const bool bLog = CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceStateCacheDebugLog != 0;
 	for (TMap<TObjectKey<const UObject>, FProviderTrackedObject>::TIterator It = ProviderTrackedObjects.CreateIterator(); It; ++It)
 	{
 		if (Provider == nullptr || It.Value().Provider == Provider)
@@ -516,7 +541,7 @@ void UCadenceStateCacheSubsystem::SyncTrackedObjects()
 	}
 
 	LLM_SCOPE_BYTAG(Cadence_StateCache);
-	const bool bLog = CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceStateCacheDebugLog != 0;
 	UWorld* World = GetWorld();
 
 	/** A write to an object no provider offers stays pending no longer than the history it could have marked. */
@@ -890,7 +915,7 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 	}
 	const int64 CaptureOrdinal = CapturePoints.Open(CadenceFrame, SlotInstantSeconds);
 
-	const bool bLog = CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceStateCacheDebugLog != 0;
 	int32 NumCaptured = 0;
 
 	/** Ids snapshotted and each slot looked up again after the callouts: a source callout may register or unregister sources, which moves or frees the slot. */
@@ -961,7 +986,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope ReceiveScope(PerfCounters, UE::Cadence::EPerfPhase::Receive);
 
-	if (CVarCadenceStateReplicationEnable.GetValueOnGameThread() == 0 || Object == nullptr)
+	if (GCadenceStateReplicationEnable == 0 || Object == nullptr)
 	{
 		return false;
 	}
@@ -969,11 +994,11 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 	/** Unstamped packets (ServerFrame <= 0) cannot be mapped to history; stock path must handle them. */
 	if (ServerFrame <= 0)
 	{
-		UE_CLOGF(CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0, LogCadence, Log, "[statecache] recv %ls unstamped: the stock path applies it", *GetNameSafe(Object));
+		UE_CLOGF(GCadenceStateCacheDebugLog != 0, LogCadence, Log, "[statecache] recv %ls unstamped: the stock path applies it", *GetNameSafe(Object));
 		return false;
 	}
 
-	const bool bLog = CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0;
+	const bool bLog = GCadenceStateCacheDebugLog != 0;
 	const int32 SourceId = FindSourceIdForObject(Object);
 	FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
 	if (Reg == nullptr || !Reg->Source.IsValid())
@@ -1083,10 +1108,10 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 	/** Thresholded only on fields the source declares meaningful AND the channel carried: a source is not judged on data nobody sent. */
 	const ECadenceStateFields ComparedFields = Reg->Source->GetComparedFields();
 	bool bDiverged =
-		(EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position) && PosErr > CVarCadenceStatePosThreshold.GetValueOnGameThread())
-		|| (EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Rotation) && RotErrDeg > CVarCadenceStateRotThreshold.GetValueOnGameThread())
-		|| (LinearVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && LinVelErr > CVarCadenceStateLinVelThreshold.GetValueOnGameThread())
-		|| (AngularVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && AngVelErrDeg > CVarCadenceStateAngVelThreshold.GetValueOnGameThread());
+		(EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position) && PosErr > GCadenceStatePosThreshold)
+		|| (EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Rotation) && RotErrDeg > GCadenceStateRotThreshold)
+		|| (LinearVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && LinVelErr > GCadenceStateLinVelThreshold)
+		|| (AngularVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && AngVelErrDeg > GCadenceStateAngVelThreshold);
 
 	/** An assumption this state clears had moved the object onto the baseline; the replay from here puts it back on the restored prediction. */
 	bDiverged |= bClearedAssumed;
@@ -1116,7 +1141,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 		}
 	};
 
-	if (CVarCadenceStateForceMispredict.GetValueOnGameThread() != 0)
+	if (GCadenceStateForceMispredict != 0)
 	{
 		bDiverged = true;
 	}
@@ -1328,7 +1353,7 @@ uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint
 	if (Arrivals.LastHeadFrame != TNumericLimits<uint64>::Max() && Head > Arrivals.LastHeadFrame)
 	{
 		/** A gap past the cap is a silence the source came back from, not how often it sends. */
-		const uint64 MaxGap = static_cast<uint64>(FMath::Max(CVarCadenceStateAssumeMaxGapFrames.GetValueOnGameThread(), 1));
+		const uint64 MaxGap = static_cast<uint64>(FMath::Max(GCadenceStateAssumeMaxGapFrames, 1));
 		Arrivals.GapFrames = EaseMaximum(Arrivals.GapFrames, FMath::Min(Head - Arrivals.LastHeadFrame, MaxGap));
 	}
 	Arrivals.LastHeadFrame = Head;
@@ -1389,10 +1414,10 @@ uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint
 bool UCadenceStateCacheSubsystem::SummaryLeftBaseline(const ICadenceStateSource& Source, const FCadenceBodyState& Summary, const FCadenceBodyState& Baseline)
 {
 	const ECadenceStateFields ComparedFields = Source.GetComparedFields();
-	const bool bPosition = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position) && FVector::Dist(Summary.X, Baseline.X) > CVarCadenceStatePosThreshold.GetValueOnGameThread();
-	const bool bRotation = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Rotation) && FMath::RadiansToDegrees(Summary.R.AngularDistance(Baseline.R)) > CVarCadenceStateRotThreshold.GetValueOnGameThread();
-	const bool bLinVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && FVector::Dist(Summary.V, Baseline.V) > CVarCadenceStateLinVelThreshold.GetValueOnGameThread();
-	const bool bAngVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && FMath::RadiansToDegrees(FVector::Dist(Summary.W, Baseline.W)) > CVarCadenceStateAngVelThreshold.GetValueOnGameThread();
+	const bool bPosition = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position) && FVector::Dist(Summary.X, Baseline.X) > GCadenceStatePosThreshold;
+	const bool bRotation = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Rotation) && FMath::RadiansToDegrees(Summary.R.AngularDistance(Baseline.R)) > GCadenceStateRotThreshold;
+	const bool bLinVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && FVector::Dist(Summary.V, Baseline.V) > GCadenceStateLinVelThreshold;
+	const bool bAngVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && FMath::RadiansToDegrees(FVector::Dist(Summary.W, Baseline.W)) > GCadenceStateAngVelThreshold;
 	return bPosition || bRotation || bLinVel || bAngVel;
 }
 
@@ -1450,7 +1475,7 @@ bool UCadenceStateCacheSubsystem::StompAssumed(int32 SourceId, uint64 LiveFrame,
 	/** Read before the report goes out: a listener runs gameplay code that can unregister the source. */
 	const uint64 BaselineFrame = bSummary ? Reg->LastRealSummaryFrame : Reg->LastRealOpaqueFrame;
 	const int32 AssumedStomps = Reg->AssumedStomps;
-	if (CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0)
+	if (GCadenceStateCacheDebugLog != 0)
 	{
 		UE_CADENCE_LOG(Log, "[statecache] ASSUMED %ls at lf=%llu (%ls): the last real state (%ls lf=%llu) stands in for the prediction, pos=%.2f rotDeg=%.2f, %d assumed since the last arrival",
 			*Reg->Source->GetDebugName(), (unsigned long long)LiveFrame, Why, bSummary ? TEXT("summary") : TEXT("opaque"), (unsigned long long)BaselineFrame, PosErr, RotErrDeg, AssumedStomps);
@@ -1478,7 +1503,7 @@ int32 UCadenceStateCacheSubsystem::AssumeUnchangedStates(uint64 HeadFrame)
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope JudgeScope(PerfCounters, UE::Cadence::EPerfPhase::Judge);
 	const UWorld* World = GetWorld();
-	if (CVarCadenceStateAssumeUnchanged.GetValueOnGameThread() == 0 || World == nullptr || World->GetNetMode() != NM_Client
+	if (GCadenceStateAssumeUnchanged == 0 || World == nullptr || World->GetNetMode() != NM_Client
 		|| (NewestRealSummaryFrame == TNumericLimits<uint64>::Max() && NewestRealOpaqueFrame == TNumericLimits<uint64>::Max()) || !UCadenceSubsystem::IsGameThreadResimEnabled())
 	{
 		return 0;
@@ -1486,8 +1511,8 @@ int32 UCadenceStateCacheSubsystem::AssumeUnchangedStates(uint64 HeadFrame)
 
 	const uint64 LiveFrame = HeadFrame + 1;
 	const int64 LiveOrdinal = CapturePoints.FindOrdinal(LiveFrame);
-	const uint64 Margin = static_cast<uint64>(FMath::Max(CVarCadenceStateAssumeMarginFrames.GetValueOnGameThread(), 0));
-	const uint64 MinGap = static_cast<uint64>(FMath::Max(CVarCadenceStateAssumeMinGapFrames.GetValueOnGameThread(), 0));
+	const uint64 Margin = static_cast<uint64>(FMath::Max(GCadenceStateAssumeMarginFrames, 0));
+	const uint64 MinGap = static_cast<uint64>(FMath::Max(GCadenceStateAssumeMinGapFrames, 0));
 	int32 NumStomped = 0;
 
 	/** Ids snapshotted: a stomp's report may run code that edits the registry. */
@@ -1591,7 +1616,7 @@ int32 UCadenceStateCacheSubsystem::AssumeUnchangedStates(uint64 HeadFrame)
 		const bool bOpaqueCovered = bOpaqueLeft && Judged(LeftOpaque, NewestRealOpaqueFrame, Reg->OpaqueArrivals);
 		if (!bSummaryCovered && !bOpaqueCovered)
 		{
-			if (CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0)
+			if (GCadenceStateCacheDebugLog != 0)
 			{
 				UE_CADENCE_LOG(Log, "[statecache] unconfirmed %ls: left at summary lf=%llu opaque lf=%llu (baseline lf=%llu), head lf=%llu, lag %llu/%llu gap %llu/%llu margin %llu, newest real summary lf=%lld opaque lf=%lld, %ls%ls: waiting",
 					*Reg->Source->GetDebugName(), (unsigned long long)LeftSummary, (unsigned long long)LeftOpaque, (unsigned long long)Baseline, (unsigned long long)HeadFrame,
@@ -1730,7 +1755,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope ReceiveScope(PerfCounters, UE::Cadence::EPerfPhase::Receive);
 
-	if (CVarCadenceStateReplicationEnable.GetValueOnGameThread() == 0)
+	if (GCadenceStateReplicationEnable == 0)
 	{
 		return false;
 	}
@@ -1815,7 +1840,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 	Slot->bAssumed = Slot->bAssumedSummary;
 	CapturePoints.CommitAt(Ordinal);
 
-	if (CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0)
+	if (GCadenceStateCacheDebugLog != 0)
 	{
 		UE_CADENCE_LOG(Log, "[statecache] %ls opaque state for '%ls' at lf=%llu", bMatches ? TEXT("CONFIRMED") : TEXT("MISPREDICT"), *Reg->Source->GetDebugName(), LocalFrame);
 	}
@@ -2326,7 +2351,7 @@ void UCadenceStateCacheSubsystem::BeginVisualCorrection()
 		Reg.VisualBeforeCorrection.Reset();
 		Reg.VisualSimBeforeCorrection.Reset();
 		FTransform Simulated;
-		if (CVarCadenceRenderSmoothingEnable.GetValueOnGameThread() == 0 || !Reg.Source.IsValid() || !Reg.Source->IsValid_GameThread() || !Reg.Source->GetVisualTransform_GameThread(Simulated))
+		if (GCadenceRenderSmoothingEnable == 0 || !Reg.Source.IsValid() || !Reg.Source->IsValid_GameThread() || !Reg.Source->GetVisualTransform_GameThread(Simulated))
 		{
 			continue;
 		}
@@ -2347,14 +2372,14 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 {
 	check(IsInGameThread());
 
-	const double MinErrorCm = CVarCadenceRenderSmoothingMinErrorCm.GetValueOnGameThread();
-	const double MinErrorDeg = CVarCadenceRenderSmoothingMinErrorDeg.GetValueOnGameThread();
-	const double MaxErrorCm = CVarCadenceRenderSmoothingMaxErrorCm.GetValueOnGameThread();
-	const bool bLog = CVarCadenceRenderSmoothingDebugLog.GetValueOnGameThread() != 0;
-	const bool bDraw = CVarCadenceRenderSmoothingDebugDraw.GetValueOnGameThread() != 0;
-	const double FadeSeconds = (CVarCadenceRenderSmoothingMode.GetValueOnGameThread() == 1)
-		? 3.0 * FMath::Max(CVarCadenceRenderSmoothingHalfLife.GetValueOnGameThread(), CVarCadenceRenderSmoothingAngularHalfLife.GetValueOnGameThread())
-		: FMath::Max(CVarCadenceRenderSmoothingDuration.GetValueOnGameThread(), CVarCadenceRenderSmoothingAngularDuration.GetValueOnGameThread());
+	const double MinErrorCm = GCadenceRenderSmoothingMinErrorCm;
+	const double MinErrorDeg = GCadenceRenderSmoothingMinErrorDeg;
+	const double MaxErrorCm = GCadenceRenderSmoothingMaxErrorCm;
+	const bool bLog = GCadenceRenderSmoothingDebugLog != 0;
+	const bool bDraw = GCadenceRenderSmoothingDebugDraw != 0;
+	const double FadeSeconds = (GCadenceRenderSmoothingMode == 1)
+		? 3.0 * FMath::Max(GCadenceRenderSmoothingHalfLife, GCadenceRenderSmoothingAngularHalfLife)
+		: FMath::Max(GCadenceRenderSmoothingDuration, GCadenceRenderSmoothingAngularDuration);
 
 	for (TPair<int32, FRegisteredSource>& Pair : Sources)
 	{
@@ -2406,8 +2431,8 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 #if ENABLE_DRAW_DEBUG
 			if (bDraw && bSnap)
 			{
-				const FVector ZOffset(0.0, 0.0, CVarCadenceRenderSmoothingDebugDrawZOffset.GetValueOnGameThread());
-				DrawDebugBox(GetWorld(), ZOffset + Now.GetLocation(), FVector(4.0, 2.0, 2.0), Now.GetRotation(), FColor::Red, false, CVarCadenceRenderSmoothingDebugDrawSeconds.GetValueOnGameThread(), 0, 0.5f);
+				const FVector ZOffset(0.0, 0.0, GCadenceRenderSmoothingDebugDrawZOffset);
+				DrawDebugBox(GetWorld(), ZOffset + Now.GetLocation(), FVector(4.0, 2.0, 2.0), Now.GetRotation(), FColor::Red, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
 			}
 #endif
 			continue;
@@ -2425,9 +2450,9 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 		/** Red, as Chaos marks a resimulated state: the simulated pose the correction landed on, with an arrow to where the mesh is still shown, standing for the length of the fade. */
 		if (bDraw)
 		{
-			const FVector ZOffset(0.0, 0.0, CVarCadenceRenderSmoothingDebugDrawZOffset.GetValueOnGameThread());
-			DrawDebugBox(GetWorld(), ZOffset + Now.GetLocation(), FVector(4.0, 2.0, 2.0), Now.GetRotation(), FColor::Red, false, CVarCadenceRenderSmoothingDebugDrawSeconds.GetValueOnGameThread(), 0, 0.5f);
-			DrawDebugDirectionalArrow(GetWorld(), ZOffset + Now.GetLocation(), ZOffset + Shown.GetLocation(), 1.0f, FColor::Red, false, CVarCadenceRenderSmoothingDebugDrawSeconds.GetValueOnGameThread(), 0, 0.5f);
+			const FVector ZOffset(0.0, 0.0, GCadenceRenderSmoothingDebugDrawZOffset);
+			DrawDebugBox(GetWorld(), ZOffset + Now.GetLocation(), FVector(4.0, 2.0, 2.0), Now.GetRotation(), FColor::Red, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
+			DrawDebugDirectionalArrow(GetWorld(), ZOffset + Now.GetLocation(), ZOffset + Shown.GetLocation(), 1.0f, FColor::Red, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
 		}
 #endif
 	}
@@ -2437,11 +2462,11 @@ void UCadenceStateCacheSubsystem::DecayVisualOffsets(float DeltaSeconds)
 {
 	check(IsInGameThread());
 
-	const bool bEnabled = CVarCadenceRenderSmoothingEnable.GetValueOnGameThread() != 0;
-	const double MinErrorCm = CVarCadenceRenderSmoothingMinErrorCm.GetValueOnGameThread();
-	const double MinErrorDeg = CVarCadenceRenderSmoothingMinErrorDeg.GetValueOnGameThread();
-	const bool bLogEveryFrame = CVarCadenceRenderSmoothingDebugLog.GetValueOnGameThread() >= 2;
-	const bool bDraw = CVarCadenceRenderSmoothingDebugDraw.GetValueOnGameThread() != 0;
+	const bool bEnabled = GCadenceRenderSmoothingEnable != 0;
+	const double MinErrorCm = GCadenceRenderSmoothingMinErrorCm;
+	const double MinErrorDeg = GCadenceRenderSmoothingMinErrorDeg;
+	const bool bLogEveryFrame = GCadenceRenderSmoothingDebugLog >= 2;
+	const bool bDraw = GCadenceRenderSmoothingDebugDraw != 0;
 
 	for (TPair<int32, FRegisteredSource>& Pair : Sources)
 	{
@@ -2476,12 +2501,12 @@ void UCadenceStateCacheSubsystem::DecayVisualOffsets(float DeltaSeconds)
 		FTransform Simulated;
 		if (bDraw && Reg.Source->GetVisualTransform_GameThread(Simulated))
 		{
-			const FVector ZOffset(0.0, 0.0, CVarCadenceRenderSmoothingDebugDrawZOffset.GetValueOnGameThread());
+			const FVector ZOffset(0.0, 0.0, GCadenceRenderSmoothingDebugDrawZOffset);
 			const FVector Rendered = Simulated.GetLocation() + Translation;
 			const FQuat RenderedRotation = (Rotation * Simulated.GetRotation()).GetNormalized();
-			DrawDebugBox(GetWorld(), ZOffset + Simulated.GetLocation(), FVector(2.0, 1.0, 1.0), Simulated.GetRotation(), FColor::Yellow, false, CVarCadenceRenderSmoothingDebugDrawSeconds.GetValueOnGameThread(), 0, 0.5f);
-			DrawDebugBox(GetWorld(), ZOffset + Rendered, FVector(2.0, 1.0, 1.0), RenderedRotation, FColor::Green, false, CVarCadenceRenderSmoothingDebugDrawSeconds.GetValueOnGameThread(), 0, 0.5f);
-			DrawDebugDirectionalArrow(GetWorld(), ZOffset + Simulated.GetLocation(), ZOffset + Rendered, 1.0f, FColor::Blue, false, CVarCadenceRenderSmoothingDebugDrawSeconds.GetValueOnGameThread(), 0, 0.5f);
+			DrawDebugBox(GetWorld(), ZOffset + Simulated.GetLocation(), FVector(2.0, 1.0, 1.0), Simulated.GetRotation(), FColor::Yellow, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
+			DrawDebugBox(GetWorld(), ZOffset + Rendered, FVector(2.0, 1.0, 1.0), RenderedRotation, FColor::Green, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
+			DrawDebugDirectionalArrow(GetWorld(), ZOffset + Simulated.GetLocation(), ZOffset + Rendered, 1.0f, FColor::Blue, false, GCadenceRenderSmoothingDebugDrawSeconds, 0, 0.5f);
 		}
 #endif
 	}
