@@ -2186,7 +2186,7 @@ void UNiagaraStackFunctionInput::SetDynamicInput(UNiagaraScript* DynamicInput, F
 	FScopedTransaction ScopedTransaction(LOCTEXT("SetDynamicInput", "Make dynamic input"));
 
 	UEdGraphPin& OverridePin = GetOrCreateOverridePin();
-	RemoveNodesForOverridePin(OverridePin);
+	FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(OverridePin);
 	if (IsRapidIterationCandidate())
 	{
 		RemoveRapidIterationParametersForAffectedScripts();
@@ -2214,7 +2214,7 @@ void UNiagaraStackFunctionInput::SetCustomExpression(const FString& InCustomExpr
 	FScopedTransaction ScopedTransaction(LOCTEXT("SetCustomExpressionInput", "Make custom expression input"));
 
 	UEdGraphPin& OverridePin = GetOrCreateOverridePin();
-	RemoveNodesForOverridePin(OverridePin);
+	FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(OverridePin);
 	if (IsRapidIterationCandidate())
 	{
 		RemoveRapidIterationParametersForAffectedScripts();
@@ -2317,7 +2317,7 @@ void UNiagaraStackFunctionInput::SetLocalValue(FConstStructView InLocalValue)
 	if (OverridePin != nullptr && OverridePin->LinkedTo.Num() > 0)
 	{
 		// If there is an override pin and it's linked we'll need to remove all of the linked nodes to set a local value.
-		RemoveNodesForOverridePin(*OverridePin);
+		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*OverridePin);
 		bGraphWillNeedRelayout = true;
 	}
 
@@ -2456,7 +2456,7 @@ void UNiagaraStackFunctionInput::SetDataInterfaceValue(TSubclassOf<UNiagaraDataI
 	if (OverridePin != nullptr && OverridePin->LinkedTo.Num() > 0)
 	{
 		// If there is an override pin and it's linked we'll need to remove all of the linked nodes to set a local value.
-		RemoveNodesForOverridePin(*OverridePin);
+		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*OverridePin);
 		bGraphWillNeedRelayout = true;
 	}
 
@@ -4110,27 +4110,12 @@ void UNiagaraStackFunctionInput::UpdateValuesFromOverridePin(const FInputValues&
 	}
 }
 
-void UNiagaraStackFunctionInput::RemoveNodesForOverridePin(UEdGraphPin& OverridePin)
-{
-	TArray<TWeakObjectPtr<UNiagaraDataInterface>> RemovedDataObjects;
-	FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(OverridePin, RemovedDataObjects);
-	TArray<UObject*> RemovedObjects;
-	for (TWeakObjectPtr<UNiagaraDataInterface> RemovedDataObject : RemovedDataObjects)
-	{
-		if (RemovedDataObject.IsValid())
-		{
-			RemovedObjects.Add(RemovedDataObject.Get());
-		}
-	}
-	OnDataObjectModified().Broadcast(RemovedObjects, ENiagaraDataObjectChange::Removed);
-}
-
 void UNiagaraStackFunctionInput::RemoveOverridePin()
 {
 	UEdGraphPin* OverridePin = GetOverridePin();
 	if (OverridePin != nullptr)
 	{
-		RemoveNodesForOverridePin(*OverridePin);
+		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*OverridePin);
 		UNiagaraNodeParameterMapSet* OverrideNode = CastChecked<UNiagaraNodeParameterMapSet>(OverridePin->GetOwningNode());
 		OverrideNode->Modify();
 		OverrideNode->RemovePin(OverridePin);

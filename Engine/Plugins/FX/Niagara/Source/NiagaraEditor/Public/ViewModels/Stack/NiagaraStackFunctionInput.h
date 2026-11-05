@@ -482,9 +482,6 @@ private:
 
 	NIAGARAEDITOR_API void UpdateValuesFromOverridePin(const FInputValues& OldInputValues, FInputValues& NewInputValues, UEdGraphPin& InOverridePin) const;
 
-	/** Removes all nodes connected to the override pin which provide it's value. */
-	NIAGARAEDITOR_API void RemoveNodesForOverridePin(UEdGraphPin& OverridePin);
-
 	/** Remove the override pin and all nodes connected to it. */
 	NIAGARAEDITOR_API void RemoveOverridePin();
 

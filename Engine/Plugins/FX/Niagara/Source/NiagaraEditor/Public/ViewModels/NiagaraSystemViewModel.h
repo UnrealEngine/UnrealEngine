@@ -39,6 +39,7 @@ class ISequencer;
 class UMovieSceneNiagaraEmitterTrack;
 class UNiagaraComponent;
 class UNiagaraCurveSelectionViewModel;
+class UNiagaraDataInterface;
 class UNiagaraEditorParametersAdapter;
 class UNiagaraEditorSettings;
 class UNiagaraGraph;
@@ -663,6 +664,7 @@ private:
 	/** Called when a property on the System is changed. */
 	void SystemChanged(UNiagaraSystem* ChangedSystem);
 	void OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode, const TArray<UObject*>& RemovedDataInterfaces);
+	void OnDataInterfacesRemoved(const UNiagaraGraph& Graph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces);
 
 	/** Called when the system's emitter handles are added to or removed from outside this view model. */
 	void EmitterListChanged(UNiagaraSystem& ChangedSystem);

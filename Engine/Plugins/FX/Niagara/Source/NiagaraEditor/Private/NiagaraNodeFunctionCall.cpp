@@ -1630,8 +1630,7 @@ void UNiagaraNodeFunctionCall::UpdateOverridePins(const FNiagaraScriptVersionUpg
 					else if (InputType == nullptr)
 					{
 						// the input doesn't exist any more, delete the override pin
-						TArray<TWeakObjectPtr<UNiagaraDataInterface>> RemovedDataObjects;
-						FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*OverridePin, RemovedDataObjects);
+						FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*OverridePin);
 						OverrideNode->RemovePin(OverridePin);
 					}
 				}

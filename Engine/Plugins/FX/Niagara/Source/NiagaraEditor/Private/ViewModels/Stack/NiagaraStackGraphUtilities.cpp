@@ -2,6 +2,8 @@
 
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
+#include "AssetOperations/NiagaraScriptAssetOperations.h"
+
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraParameterMapHistory.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -68,6 +70,8 @@ DECLARE_CYCLE_STAT(TEXT("Niagara - StackGraphUtilities - GetStackFunctionStaticS
 
 namespace FNiagaraStackGraphUtilitiesImpl
 {
+
+static void RemoveNodesForStackFunctionInputOverridePin(UEdGraphPin& StackFunctionInputOverridePin, TArray<UNiagaraDataInterface*>& OutRemovedDataInterfaces);
 
 static FVersionedNiagaraEmitter GetOuterEmitter(const UNiagaraNode* Node)
 {
@@ -2041,11 +2045,16 @@ TArray<UEdGraphPin*> FNiagaraStackGraphUtilities::GetOverridePinsForFunction(UNi
 
 void FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(UEdGraphPin& StackFunctionInputOverridePin)
 {
-	TArray<TWeakObjectPtr<UNiagaraDataInterface>> RemovedDataObjects;
-	RemoveNodesForStackFunctionInputOverridePin(StackFunctionInputOverridePin, RemovedDataObjects);
+	const UNiagaraGraph& Graph = *CastChecked<UNiagaraGraph>(StackFunctionInputOverridePin.GetOwningNode()->GetGraph());
+	TArray<UNiagaraDataInterface*> RemovedDataInterfaces;
+	FNiagaraStackGraphUtilitiesImpl::RemoveNodesForStackFunctionInputOverridePin(StackFunctionInputOverridePin, RemovedDataInterfaces);
+	if (!RemovedDataInterfaces.IsEmpty())
+	{
+		UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Broadcast(Graph, RemovedDataInterfaces);
+	}
 }
 
-void FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(UEdGraphPin& StackFunctionInputOverridePin, TArray<TWeakObjectPtr<UNiagaraDataInterface>>& OutRemovedDataObjects)
+void FNiagaraStackGraphUtilitiesImpl::RemoveNodesForStackFunctionInputOverridePin(UEdGraphPin& StackFunctionInputOverridePin, TArray<UNiagaraDataInterface*>& OutRemovedDataInterfaces)
 {
 	if (StackFunctionInputOverridePin.LinkedTo.Num() == 1)
 	{
@@ -2056,7 +2065,7 @@ void FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(UE
 			UNiagaraNodeInput* InputNode = Cast<UNiagaraNodeInput>(OverrideValueNode);
 			if (InputNode != nullptr && InputNode->GetDataInterface() != nullptr)
 			{
-				OutRemovedDataObjects.Add(InputNode->GetDataInterface());
+				OutRemovedDataInterfaces.Add(InputNode->GetDataInterface());
 			}
 			Graph->RemoveNode(OverrideValueNode);
 		}
@@ -2069,10 +2078,10 @@ void FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(UE
 				UNiagaraNodeParameterMapSet* DynamicInputNodeOverrideNode = Cast<UNiagaraNodeParameterMapSet>(DynamicInputNodeInputPin->LinkedTo[0]->GetOwningNode());
 				if (DynamicInputNodeOverrideNode != nullptr)
 				{
-					TArray<UEdGraphPin*> DynamicInputOverridePins = GetOverridePinsForFunction(*DynamicInputNodeOverrideNode, *DynamicInputNode);
+					TArray<UEdGraphPin*> DynamicInputOverridePins = FNiagaraStackGraphUtilities::GetOverridePinsForFunction(*DynamicInputNodeOverrideNode, *DynamicInputNode);
 					for(UEdGraphPin* DynamicInputOverridePin : DynamicInputOverridePins)
 					{
-						RemoveNodesForStackFunctionInputOverridePin(*DynamicInputOverridePin, OutRemovedDataObjects);
+						RemoveNodesForStackFunctionInputOverridePin(*DynamicInputOverridePin, OutRemovedDataInterfaces);
 						DynamicInputNodeOverrideNode->RemovePin(DynamicInputOverridePin);
 					}
 
@@ -2102,14 +2111,14 @@ void FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(UE
 							}
 
 							// Disconnect the override node and remove it.
-							BreakAllPinLinks(InputPin);
-							BreakAllPinLinks(OutputPin);
+							FNiagaraStackGraphUtilities::BreakAllPinLinks(InputPin);
+							FNiagaraStackGraphUtilities::BreakAllPinLinks(OutputPin);
 							Graph->RemoveNode(DynamicInputNodeOverrideNode);
 
 							// Reconnect the pins which were connected to the removed override node.
 							for (UEdGraphPin* LinkedOutputPin : LinkedOutputPins)
 							{
-								MakeLinkTo(LinkedInputPin, LinkedOutputPin);
+								FNiagaraStackGraphUtilities::MakeLinkTo(LinkedInputPin, LinkedOutputPin);
 							}
 						}
 					}
