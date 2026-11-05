@@ -101,6 +101,9 @@ namespace UE::GraphDsl::BlueprintDsl
 				FString NodePath;
 				int32 IndexId = 0;
 				FString Value;
+				// A string-table entry the pin held, which Value alone would restore as text the pin owns.
+				FString StringTableId;
+				FString StringTableKey;
 			};
 			// Every node's input values: anchors are rewritten in place, and a node a form takes over is reset.
 			TArray<FAnchorPinValue> AnchorPinValues;
@@ -129,6 +132,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		void OpConnect(const FBlueprintDslPinRef& OutPin, const FBlueprintDslPinRef& InPin);
 		void OpDisconnect(const FBlueprintDslPinRef& OutPin, const FBlueprintDslPinRef& InPin);
 		void OpSetPinValue(const FBlueprintDslPinRef& Pin, const FString& Value);
+		void OpSetPinStringTableText(const FBlueprintDslPinRef& Pin, const FString& TableId, const FString& Key);
 		// True when the pin was retyped to hold Value, which reshapes the owning node.
 		bool OpRetypePinForValue(const FBlueprintDslPinRef& Pin, const FString& Value, const UScriptStruct* Struct = nullptr);
 		// True when a variable accessor's target pin is now visible, which reshapes the node.
@@ -156,6 +160,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Every member the node can show a pin for, in declaration order.
 		TArray<FString> OpOptionalPinNames(UEdGraphNode* Node);
 		bool OpGrowNodePin(UEdGraphNode* Node);
+		// True when the node took an input pin with this name, which reshapes it.
+		bool OpAddNamedArgumentPin(UEdGraphNode* Node, const FString& PinName);
 		void OpAddSwitchPin(UEdGraphNode* Node);
 		// True when the node's cases were named; false means grow anonymous pins instead.
 		bool OpSetSwitchCaseNames(UEdGraphNode* Node, const TArray<FString>& CaseNames);
@@ -253,6 +259,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		/** Validate a (stale ...) reference's shape and queue it against the destination pin.
 		 *  Owns the reference's dropped-comment warnings. */
 		void RecordStaleWire(const FDslForm& Form, const FBlueprintDslPinInfo& DstPin);
+		/** The pin a (stale ...) reference will wire from, when it is already known; unset for a read of a
+		 *  binding made later in the document. */
+		FBlueprintDslPinRef StaleSourceRef(const FDslForm& Form);
 		/** Resolve deferred cross-scope wires. A scoped write requests whole-document lowering
 		 *  when its target cannot be resolved locally. */
 		void ResolveStaleWires(bool bScopedWrite);
@@ -286,10 +295,43 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Wire queued gotos once every labeled statement's node exists.
 		void ResolveGotoWires();
 
-		/** Verify a declarative (params ...) section. Missing pins fail; metadata mismatches
-		 *  warn because parameters cannot yet be created or changed from text. */
-		void VerifyParamsSection(const FDslForm& ParamsForm, const FString& EntryHead,
-			const FString& EntryName, const TMap<FDslName, const FBlueprintDslPinInfo*>& DataPins);
+		// Where an entry's signature sections sit among its form's items; INDEX_NONE for one it omits.
+		struct FSignatureSections
+		{
+			int32 Params = INDEX_NONE;
+			int32 Returns = INDEX_NONE;
+			int32 Locals = INDEX_NONE;
+		};
+
+		// Checks each (Name :type T :default V) declaration of a header section; false once one fails.
+		bool ValidateSectionDecls(const FDslForm& Section);
+
+		/** Applies the sections an entry's header carries, before any body lowers. A signature the entry
+		 *  declares itself is written; an inherited or borrowed one is only verified. Locals are always the
+		 *  function's own. True when anything changed. */
+		bool DeclareSignature(UEdGraphNode* EntryNode, const FDslForm& Form, const FString& EntryHead,
+			const FString& EntryName, const FString& SignatureSpelling, const FSignatureSections& Sections);
+
+		// Makes one section of an editable signature exactly the declared set, then sets declared defaults.
+		bool ApplySection(UEdGraphNode* EntryNode, const FDslForm& Section, EBpSignatureSection Kind,
+			const FString& EntryHead, const FString& EntryName);
+
+		/** Verifies a section of a signature text cannot edit: a name it lacks fails, and a type or
+		 *  default that differs warns, since the graph wins. */
+		void VerifySection(UEdGraphNode* EntryNode, const FDslForm& Section, EBpSignatureSection Kind, const FString& EntryHead,
+			const FString& EntryName, const FString& InheritedFrom, const TArray<FBlueprintDslPinInfo>& Items);
+
+		/** The split pin of the section whose member Name is, or empty when Name is an item or no member. Text
+		 *  from before signature sections listed a split pin by its members, which therefore stand for it. */
+		FString SplitParentOf(UEdGraphNode* EntryNode, EBpSignatureSection Kind, const TArray<FBlueprintDslPinInfo>& Items,
+			const FString& Name);
+
+		// Warns once per split pin that a section listed by its members.
+		void WarnSplitMembers(const TMap<FString, TArray<FString>>& SplitMembers, EBpSignatureSection Kind,
+			const FString& EntryHead, const FString& EntryName);
+
+		// Warns about each declaration keyword and flag other than :type and :default.
+		void WarnUnknownDeclKeys(const FString& Context, const TMap<FDslName, const FDslForm*>& Spec, const TSet<FDslName>& Flags);
 
 		UEdGraphNode* FindEntryNode(const FString& Name);
 		TSet<FString> ReachableNodePaths(UEdGraphNode* StartNode);
@@ -304,6 +346,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		void WireByRefStruct(const FDslForm& Src, const FBlueprintDslPinInfo& Pin, FLowerCtx& Ctx);
 		// A literal on a by-ref pin: a MakeLiteral node supplies the wire K2 requires.
 		void WireByRefLiteral(const FDslForm& Src, const FBlueprintDslPinInfo& Pin, FLowerCtx& Ctx);
+		// Applies a (loctable ...) form as a typed pin's default, refusing it on any pin but by-value Text.
+		void SetStringTableText(const FDslForm& Src, const FBlueprintDslPinInfo& Pin);
 		/** SelectedOutput names the one output a (.Name ...) selector will read. A cast takes the
 		 *  form :!pure states before its exec pins would be wired. bAsValue refuses a node with
 		 *  execution outputs and no value before it joins the enclosing flow. */
@@ -421,7 +465,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	/**
 	 * Slice Form.Items[Start:] as a statement body, folding a trailing comment on the last
-	 * signature item (the entry name, a (params ...) section, a loop head, a case keyword)
+	 * signature item (the entry name, a signature section, a loop head, a case keyword)
 	 * into the first statement's leading comment lines. That way a signature-trailing
 	 * comment can still open the body's first comment-box header.
 	 */

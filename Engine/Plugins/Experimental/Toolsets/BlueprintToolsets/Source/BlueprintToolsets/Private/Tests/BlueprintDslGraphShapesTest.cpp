@@ -444,6 +444,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Switch, TEXT("3"), Knot, TEXT("InputPin"));
 			TestEqualSensitive(TEXT("the knot dissolves and the shared return follows the switch"), ReadOk(TEXT("DslPick")), FString(TEXT(
 				"(fn `DslPick`\n"
+				"  (returns (Out :type Integer))\n"
 				"  (switch `int` 2\n"
 				"    (:`0`\n"
 				"      _)\n"
@@ -977,6 +978,7 @@ void FBlueprintDslGraphShapesSpec::Define()
 			G.Exec(Entry, TEXT("then"), Ret);
 			TestEqualSensitive(TEXT("one folded return value"), ReadOk(TEXT("DslWhere")), FString(TEXT(
 				"(fn `DslWhere`\n"
+				"  (returns (ResultingLocation :type \"Vector Structure\"))\n"
 				"  (return (1.0 2.0 3.0)))\n")));
 		});
 

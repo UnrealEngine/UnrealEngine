@@ -519,6 +519,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 			// Returns inside continuation arms, each arm's return a self-contained form.
 			{ TEXT("per-arm returns beside a placeholder rejoin"), TEXT(
 				"(fn `DslPick`\n"
+				"  (returns (Out :type Integer))\n"
 				"  (switch `int` 2\n"
 				"    (:`0`\n"
 				"      _)\n"
@@ -533,6 +534,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 			// An exiting arm does not hide the join shared by the remaining live paths.
 			{ TEXT("arms joining past a guard-clause return"), TEXT(
 				"(fn `DslPick`\n"
+				"  (returns (Out :type Integer))\n"
 				"  (`|ExecutionSequence`\n"
 				"    (:`then_0`\n"
 				"      (if true\n"
@@ -546,6 +548,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 			// An impure value reads back bound by its own statement.
 			{ TEXT("an impure call as a return value"), TEXT(
 				"(fn `DslPick`\n"
+				"  (returns (Out :type Integer))\n"
 				"  (return (`self.DslImpureInt`)))\n"), true, WithImpureInt,
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
@@ -564,12 +567,14 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				},
 				TEXT("DslPick"), TEXT(
 				"(fn `DslPick`\n"
+				"  (returns (Out :type Integer))\n"
 				"  (bind _out (`self.DslImpureInt`))\n"
 				"  (return _out))\n") },
 
 			// The exiting then arm reads back with the fall-through return as its else.
 			{ TEXT("an impure call inside a return inside an if"), TEXT(
 				"(fn `DslPick`\n"
+				"  (returns (Out :type Integer))\n"
 				"  (if (`self.DslFlag`)\n"
 				"    (return (`self.DslImpureInt`)))\n"
 				"  (return 0))\n"), true, WithImpureInt,
@@ -590,6 +595,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				},
 				TEXT("DslPick"), TEXT(
 				"(fn `DslPick`\n"
+				"  (returns (Out :type Integer))\n"
 				"  (if (`self.DslFlag`)\n"
 				"    (bind _out (`self.DslImpureInt`))\n"
 				"    (return _out)\n"

@@ -461,8 +461,8 @@ void FBlueprintDslToolsetSpec::Define()
 			TestTrue(TEXT("added"), Edited.Dsl.Contains(TEXT("Added")));
 		});
 
-		// An unsupported :default edit rebuilds the entry, warns, and keeps the graph's value.
-		It(TEXT("escalates a parameter default edit to a rebuild that warns"), [this]()
+		// A :default edit has no granular op, so it rebuilds the entry, which sets a default the function declares itself.
+		It(TEXT("applies a parameter default edit through a rebuild"), [this]()
 		{
 			UBlueprint* Blueprint = Make(TEXT("Fn"));
 			AddOwnFunction(*Blueprint, TEXT("DoubleIt"), TEXT("Test"), { { TEXT("Value"), IntType() } }, { { TEXT("ReturnValue"), IntType() } });
@@ -471,8 +471,8 @@ void FBlueprintDslToolsetSpec::Define()
 			TestTrue(TEXT("declaration present"), Written.Dsl.Contains(Decl));
 			const FGraphDslWriteResult Edited = Edit(Blueprint, Decl, Decl + TEXT(" :default 7"), Written.Revision, TEXT("DoubleIt"));
 			TestTrue(TEXT("rebuild warned"), HasWarning(Edited.Warnings, FullRebuild));
-			TestTrue(TEXT("default warned"), HasWarning(Edited.Warnings, TEXT("declares :default 7"), TEXT("the graph wins")));
-			TestEqualSensitive(TEXT("text unchanged"), Edited.Dsl, Written.Dsl);
+			TestFalse(TEXT("no default warning"), HasWarning(Edited.Warnings, TEXT("declares :default 7")));
+			TestTrue(FString::Printf(TEXT("default applied (got: %s)"), *Edited.Dsl), Edited.Dsl.Contains(Decl + TEXT(" :default 7)")));
 		});
 
 		// Names resolve in text order, so a bind moved below its consumer rebuilds, fails, and rolls back.

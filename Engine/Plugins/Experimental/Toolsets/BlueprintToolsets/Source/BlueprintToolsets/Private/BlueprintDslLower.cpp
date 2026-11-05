@@ -3,6 +3,8 @@
 #include "BlueprintDslLower.h"
 
 #include "BlueprintDslShared.h"
+#include "BlueprintEditorLibrary/BlueprintReferences.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphSchema_K2.h"
@@ -13,6 +15,149 @@
 
 namespace UE::GraphDsl::BlueprintDsl
 {
+	namespace
+	{
+		const TCHAR* SectionHead(EBpSignatureSection Kind)
+		{
+			switch (Kind)
+			{
+			case EBpSignatureSection::Returns:
+				return TEXT("returns");
+			case EBpSignatureSection::Locals:
+				return TEXT("locals");
+			default:
+				return TEXT("params");
+			}
+		}
+
+		// What one item of the section is called in refusals and warnings.
+		const TCHAR* SectionNoun(EBpSignatureSection Kind)
+		{
+			switch (Kind)
+			{
+			case EBpSignatureSection::Returns:
+				return TEXT("output");
+			case EBpSignatureSection::Locals:
+				return TEXT("local");
+			default:
+				return TEXT("parameter");
+			}
+		}
+
+		// Section items match by name as the engine's pin and variable names do, ignoring case.
+		const FBlueprintDslPinInfo* FindItem(const TArray<FBlueprintDslPinInfo>& Items, const FString& Name)
+		{
+			return Items.FindByPredicate([&Name](const FBlueprintDslPinInfo& Item) { return Item.Name.Equals(Name, ESearchCase::IgnoreCase); });
+		}
+
+		bool NumericValue(const FDslForm& Form, double& Out)
+		{
+			if (Form.Kind == EDslFormKind::Int)
+			{
+				Out = static_cast<double>(Form.IntValue);
+				return true;
+			}
+			if (Form.Kind == EDslFormKind::Float)
+			{
+				Out = Form.FloatValue;
+				return true;
+			}
+			return false;
+		}
+
+		/** Whether a declared :default is what the item holds. Normalized forms compare, not stored text: 5
+		 *  matches 5.0, and a string-table entry matches by table and key. OutLive is the form a read prints. */
+		bool DeclaredDefaultMatches(const FDslForm& Declared, const FBlueprintDslPinInfo& Item, FDslForm& OutLive)
+		{
+			OutLive = Item.StringTableId.IsEmpty()
+				? PinDefaultForm(Item.Value, Item.TypeId, Item.Facts)
+				: MakeStringTableForm(Item.StringTableId, Item.StringTableKey);
+			FDslForm Normalized = Declared;
+			FString TableId;
+			FString Key;
+			FString Why;
+			FString ValueText;
+			if (ParseStringTableForm(Declared, TableId, Key, Why))
+			{
+				Normalized = MakeStringTableForm(TableId, Key);
+			}
+			else if (Forms::TryValueText(Declared, ValueText))
+			{
+				ValueText = ReferencePinText(Item.Facts, ValueText, Why).Get(ValueText);
+				Normalized = PinDefaultForm(ValueText, Item.TypeId, Item.Facts);
+			}
+			else if (IsPinValueForm(Declared))
+			{
+				// An invalid value form stays a mismatch.
+				FString Rendered;
+				if (PinValueFormText(Declared, Item.Facts, Item.TypeId, Rendered, Why))
+				{
+					Normalized = PinDefaultForm(Rendered, Item.TypeId, Item.Facts);
+				}
+			}
+			if (Normalized.Equals(OutLive))
+			{
+				return true;
+			}
+			// Two integers compare exactly; through a double, Int64 values past 2^53 would collide.
+			if (Normalized.Kind == EDslFormKind::Int && OutLive.Kind == EDslFormKind::Int)
+			{
+				return Normalized.IntValue == OutLive.IntValue;
+			}
+			double DeclaredNumber = 0.0;
+			double LiveNumber = 0.0;
+			return NumericValue(Normalized, DeclaredNumber) && NumericValue(OutLive, LiveNumber) && DeclaredNumber == LiveNumber;
+		}
+
+		// The pin text a declared :default sets, or the string-table entry it names for text.
+		bool DeclaredDefaultText(const FDslForm& Declared, const FBlueprintDslPinInfo& Item, FString& OutText,
+			FString& OutTableId, FString& OutKey, FString& OutError)
+		{
+			if (IsStringTableForm(Declared))
+			{
+				if (!ParseStringTableForm(Declared, OutTableId, OutKey, OutError))
+				{
+					return false;
+				}
+				if (!Item.Facts.IsScalar(EBpPinCategory::Text))
+				{
+					OutError = FString::Printf(TEXT("(loctable ...) sets text, and this is %s - pass a plain value instead"), *Item.TypeId);
+					return false;
+				}
+				return true;
+			}
+			if (IsPinValueForm(Declared))
+			{
+				return PinValueFormText(Declared, Item.Facts, Item.TypeId, OutText, OutError);
+			}
+			if (!Forms::TryValueText(Declared, OutText))
+			{
+				OutError = FString::Printf(TEXT("%s is not a value a default can hold"), *DescribeForm(Declared));
+				return false;
+			}
+			OutText = ReferencePinText(Item.Facts, OutText, OutError).Get(OutText);
+			return OutError.IsEmpty();
+		}
+
+		/** Whether a declared :type names the type the item has. Types compare parsed, so two spellings of
+		 *  one type agree; a type the reader cannot parse agrees only when spelled alike. */
+		bool DeclaredTypeMatches(const FDslForm& Declared, const FString& LiveTypeId)
+		{
+			FString Text;
+			if (!Forms::TryValueText(Declared, Text))
+			{
+				return false;
+			}
+			FEdGraphPinType DeclaredType;
+			FEdGraphPinType LiveType;
+			FString Ignored;
+			return Text.Equals(LiveTypeId, ESearchCase::IgnoreCase)
+				|| (UE::BlueprintReferences::PinTypeFromText(Text, DeclaredType, Ignored)
+					&& UE::BlueprintReferences::PinTypeFromText(LiveTypeId, LiveType, Ignored)
+					&& DeclaredType == LiveType);
+		}
+	}
+
 	// Top-level forms
 
 	TArray<FDslForm> SliceBody(const FDslForm& Form, int32 Start)
@@ -605,103 +750,319 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 	}
 
-	void FBlueprintDslLower::VerifyParamsSection(const FDslForm& ParamsForm, const FString& EntryHead,
-		const FString& EntryName, const TMap<FDslName, const FBlueprintDslPinInfo*>& DataPins)
+	bool FBlueprintDslLower::ValidateSectionDecls(const FDslForm& Section)
 	{
-		// Compare numeric defaults by value across Int and Float forms.
-		auto NumericValue = [](const FDslForm& Form, double& Out) -> bool
+		const FString Head = Section.Head();
+		const bool bOutputs = Head.Equals(TEXT("returns"), ESearchCase::CaseSensitive);
+		// Declared names become FNames, so declarations differing only in case collide.
+		TSet<FString> DeclNames;
+		for (int32 DeclIndex = 1; DeclIndex < Section.Items.Num(); ++DeclIndex)
 		{
-			if (Form.Kind == EDslFormKind::Int)
+			const FDslForm& Decl = Section.Items[DeclIndex];
+			const int32 Line = Decl.Line > 0 ? Decl.Line : Section.Line;
+			FString DeclName;
+			if (Decl.Kind != EDslFormKind::List || Decl.Items.IsEmpty()
+				|| Decl.Items[0].IsKeyword() || !Forms::TryNameText(Decl.Items[0], DeclName))
 			{
-				Out = static_cast<double>(Form.IntValue);
-				return true;
+				Fail(ErrorCodes::MalformedParamDecl, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(%s ...) entries must be (Name :type T :default V) declarations, got: %s"),
+					*Head, *DescribeForm(Decl)), Line);
+				return false;
 			}
-			if (Form.Kind == EDslFormKind::Float)
+			FString TooLong;
+			if (!UE::BlueprintReferences::CheckNameLength(DeclName, TooLong))
 			{
-				Out = Form.FloatValue;
-				return true;
+				Fail(ErrorCodes::MalformedParamDecl, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(%s ...) declaration %s"), *Head, *TooLong), Line);
+				return false;
 			}
-			return false;
-		};
-
-		TArray<FString> Missing;
-		for (int32 Index = 1; Index < ParamsForm.Items.Num(); ++Index)
-		{
-			FString Name;
-			TMap<FDslName, const FDslForm*> Spec;
-			TSet<FDslName> Flags;
-			Forms::ParseDecl(ParamsForm.Items[Index], Name, Spec, Flags);
-			const FBlueprintDslPinInfo* const* Pin = DataPins.Find(FDslName(Name));
-			if (!Pin)
+			if (DeclNames.Contains(DeclName))
 			{
-				Missing.Add(Name);
-				continue;
+				Fail(ErrorCodes::DuplicateParam, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("duplicate (%s ...) declaration \"%s\""), *Head, *DeclName), Line);
+				return false;
 			}
-			const FString Context = FString::Printf(TEXT("(%s %s) parameter \"%s\""), *EntryHead, *EntryName, *Name);
-			// Keyword keys compare case-insensitively (FString equality ignores case).
-			for (const TPair<FDslName, const FDslForm*>& Pair : Spec)
+			DeclNames.Add(DeclName);
+			// ParseDecl ignores positional tokens, so warn about them explicitly.
+			for (int32 TokIndex = 1; TokIndex < Decl.Items.Num(); ++TokIndex)
 			{
-				FString ValueText;
-				if (Pair.Key.Value == TEXT("type"))
+				if (Decl.Items[TokIndex].IsKeyword())
 				{
-					if (!Forms::TryValueText(*Pair.Value, ValueText)
-						|| !ValueText.Equals((*Pin)->TypeId, ESearchCase::IgnoreCase))
+					if (bOutputs && Decl.Items[TokIndex].KeywordBody().Equals(TEXT("default"), ESearchCase::CaseSensitive))
 					{
-						Diags.Warn(FString::Printf(
-							TEXT("%s declares :type %s but the entry has %s; the graph wins (parameter types are not editable from text yet)"),
-							*Context, *DescribeForm(*Pair.Value), *(*Pin)->TypeId));
+						Fail(ErrorCodes::MalformedParamDecl, EGraphDslErrorKind::BadArgs, FString::Printf(
+							TEXT("(returns ...) declaration \"%s\" takes no :default - an output's value comes from (return ...)"),
+							*DeclName), Line);
+						return false;
 					}
-				}
-				else if (Pair.Key.Value == TEXT("default"))
-				{
-					// Compare normalized forms rather than serialized pin text.
-					const FDslForm Live = PinDefaultForm((*Pin)->Value, (*Pin)->TypeId, (*Pin)->Facts);
-					FDslForm Declared = *Pair.Value;
-					if (Forms::TryValueText(*Pair.Value, ValueText))
+					if (TokIndex + 1 < Decl.Items.Num() && !Decl.Items[TokIndex + 1].IsKeyword())
 					{
-						FString Why;
-						ValueText = ReferencePinText((*Pin)->Facts, ValueText, Why).Get(ValueText);
-						Declared = PinDefaultForm(ValueText, (*Pin)->TypeId, (*Pin)->Facts);
-					}
-					else if (IsPinValueForm(*Pair.Value))
-					{
-						// Render value forms before comparison; an invalid form remains a mismatch.
-						FString Rendered;
-						FString Why;
-						if (PinValueFormText(*Pair.Value, (*Pin)->Facts, (*Pin)->TypeId, Rendered, Why))
-						{
-							Declared = PinDefaultForm(Rendered, (*Pin)->TypeId, (*Pin)->Facts);
-						}
-					}
-					double DeclaredNumber = 0.0;
-					double LiveNumber = 0.0;
-					const bool bMatches = Declared.Equals(Live)
-						|| (NumericValue(Declared, DeclaredNumber) && NumericValue(Live, LiveNumber)
-							&& DeclaredNumber == LiveNumber);
-					if (!bMatches)
-					{
-						Diags.Warn(FString::Printf(
-							TEXT("%s declares :default %s but the entry's default is %s; the graph wins (parameter defaults are not editable from text yet)"),
-							*Context, *DescribeForm(*Pair.Value), *DescribeForm(Live)));
+						++TokIndex;
 					}
 				}
 				else
 				{
-					Diags.Warn(FString::Printf(TEXT("%s: unknown declaration keyword ':%s' ignored"),
-						*Context, *Pair.Key.Value));
+					Diags.Warn(FString::Printf(
+						TEXT("(%s ...) declaration \"%s\": stray token %s ignored (declarations are (Name :type T :default V) - did you forget a ':'?)"),
+						*Head, *DeclName, *DescribeForm(Decl.Items[TokIndex])));
 				}
 			}
-			for (const FDslName& Flag : Flags)
+			// Sections are regenerated from the live signature and cannot retain comments.
+			WarnDroppedComments(Decl,
+				TEXT("is attached to a declaration and was dropped - the raise regenerates the section from the live signature"));
+			for (const FDslForm& DeclItem : Decl.Items)
 			{
-				Diags.Warn(FString::Printf(TEXT("%s: unknown declaration flag ':%s' ignored"),
-					*Context, *Flag.Value));
+				WarnDroppedComments(DeclItem,
+					TEXT("is attached to a declaration and was dropped - the raise regenerates the section from the live signature"));
 			}
 		}
+		// SliceBody preserves a section's trailing comment; leading comments drop.
+		for (const FString& Line : Section.LeadingCommentLines)
+		{
+			Diags.Warn(FString::Printf(
+				TEXT("comment \"; %s\" labels a (%s ...) section and was dropped - own-line comments label statement runs inside a body"),
+				*Line, *Head));
+		}
+		// A comment on the section's head symbol is separate from the section's own comment.
+		WarnDroppedComments(Section.Items[0],
+			TEXT("is attached inside a signature section and was dropped - the raise regenerates the section from the live signature"));
+		return true;
+	}
+
+	bool FBlueprintDslLower::DeclareSignature(UEdGraphNode* EntryNode, const FDslForm& Form, const FString& EntryHead,
+		const FString& EntryName, const FString& SignatureSpelling, const FSignatureSections& Sections)
+	{
+		const bool bEditable = SignatureSpelling.IsEmpty() && Setup.Ops->IsSignatureEditable(EntryNode);
+		// An override's label is the reference of the function it overrides.
+		const FString InheritedFrom = SignatureSpelling.IsEmpty() ? EntryName : SignatureSpelling;
+		const TPair<int32, EBpSignatureSection> Present[] = {
+			{ Sections.Params, EBpSignatureSection::Params },
+			{ Sections.Returns, EBpSignatureSection::Returns },
+			{ Sections.Locals, EBpSignatureSection::Locals },
+		};
+		bool bChanged = false;
+		for (const TPair<int32, EBpSignatureSection>& Section : Present)
+		{
+			if (Section.Key == INDEX_NONE || bFailed)
+			{
+				continue;
+			}
+			// Locals belong to the function body rather than its signature, so an override declares its own.
+			if (bEditable || Section.Value == EBpSignatureSection::Locals)
+			{
+				bChanged |= ApplySection(EntryNode, Form.Items[Section.Key], Section.Value, EntryHead, EntryName);
+			}
+			else
+			{
+				VerifySection(EntryNode, Form.Items[Section.Key], Section.Value, EntryHead, EntryName, InheritedFrom,
+					Setup.Ops->GetSectionItems(EntryNode, Section.Value));
+			}
+		}
+		return bChanged;
+	}
+
+	bool FBlueprintDslLower::ApplySection(UEdGraphNode* EntryNode, const FDslForm& Section, EBpSignatureSection Kind,
+		const FString& EntryHead, const FString& EntryName)
+	{
+		const TArray<FBlueprintDslPinInfo> Before = Setup.Ops->GetSectionItems(EntryNode, Kind);
+		TArray<FBlueprintDslDeclaration> Declarations;
+		TArray<TPair<FString, const FDslForm*>> Defaults;
+		TMap<FString, TArray<FString>> SplitMembers;
+		for (int32 Index = 1; Index < Section.Items.Num(); ++Index)
+		{
+			const FDslForm& Decl = Section.Items[Index];
+			FString DeclName;
+			TMap<FDslName, const FDslForm*> Spec;
+			TSet<FDslName> Flags;
+			Forms::ParseDecl(Decl, DeclName, Spec, Flags);
+			// A split member stands for its split pin, which keeps its place and is never added or removed for it.
+			const FString SplitParent = SplitParentOf(EntryNode, Kind, Before, DeclName);
+			if (!SplitParent.IsEmpty())
+			{
+				if (!SplitMembers.Contains(SplitParent) && !Declarations.ContainsByPredicate(
+					[&SplitParent](const FBlueprintDslDeclaration& Listed) { return FName(*Listed.Name) == FName(*SplitParent); }))
+				{
+					Declarations.AddDefaulted_GetRef().Name = SplitParent;
+				}
+				SplitMembers.FindOrAdd(SplitParent).Add(DeclName);
+				continue;
+			}
+			// A split pin listed after its members takes the place they gave it.
+			FBlueprintDslDeclaration* Placeholder = SplitMembers.Contains(DeclName) ? Declarations.FindByPredicate(
+				[&DeclName](const FBlueprintDslDeclaration& Candidate) { return FName(*Candidate.Name) == FName(*DeclName); }) : nullptr;
+			FBlueprintDslDeclaration& Declaration = Placeholder ? *Placeholder : Declarations.AddDefaulted_GetRef();
+			Declaration.Name = DeclName;
+			const FString Context = FString::Printf(TEXT("(%s %s) %s \"%s\""), *EntryHead, *EntryName, SectionNoun(Kind), *Declaration.Name);
+			WarnUnknownDeclKeys(Context, Spec, Flags);
+			const FDslForm* const* TypeForm = Spec.Find(FDslName(TEXT("type")));
+			FString TypeText;
+			const FBlueprintDslPinInfo* Live = FindItem(Before, Declaration.Name);
+			/** Older reads printed types the type words cannot spell, such as a Self reference; that spelling of the item's
+			 *  own type keeps it as it is. */
+			if (TypeForm && Live && Forms::TryValueText(**TypeForm, TypeText) && !IsWritableTypeText(TypeText)
+				&& TypeText.Equals(Live->TypeId, ESearchCase::CaseSensitive))
+			{
+				TypeForm = nullptr;
+			}
+			if (TypeForm)
+			{
+				FString Why;
+				FEdGraphPinType Type;
+				if (!Forms::TryValueText(**TypeForm, TypeText) || !UE::BlueprintReferences::PinTypeFromText(TypeText, Type, Why))
+				{
+					Fail(ErrorCodes::TypeMetaNotApplicable, EGraphDslErrorKind::BadArgs, FString::Printf(
+						TEXT("%s declares :type %s, which %s - spell a pin type as a read prints one, such as \"Integer\" or \"Actor Object Reference\""),
+						*Context, *DescribeForm(**TypeForm), Why.IsEmpty() ? TEXT("names no pin type") : *Why), Decl.Line);
+					return false;
+				}
+				Declaration.Type = Type;
+			}
+			else if (!Live)
+			{
+				Fail(ErrorCodes::DeclarationNeedsType, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("%s is new, and a new %s needs a type - declare it as (%s :type \"Integer\")"),
+					*Context, SectionNoun(Kind), *Declaration.Name), Decl.Line);
+				return false;
+			}
+			if (const FDslForm* const* Default = Spec.Find(FDslName(TEXT("default"))))
+			{
+				Defaults.Emplace(Declaration.Name, *Default);
+			}
+		}
+
+		WarnSplitMembers(SplitMembers, Kind, EntryHead, EntryName);
+
+		const FBlueprintDslBoolResult Declared = Setup.Ops->DeclareSection(EntryNode, Kind, Declarations);
+		if (!Declared.bSuccess)
+		{
+			Fail(ErrorCodes::SignatureEditFailed, EGraphDslErrorKind::ApplyFailed, FString::Printf(
+				TEXT("(%s %s) (%s ...): %s"), *EntryHead, *EntryName, SectionHead(Kind), *Declared.Error), Section.Line);
+			return false;
+		}
+
+		// Defaults compare against the refreshed items: a retyped one lost its old default, and a new one has none.
+		bool bChanged = Declared.bValue;
+		const TArray<FBlueprintDslPinInfo> After = Defaults.IsEmpty() ? TArray<FBlueprintDslPinInfo>() : Setup.Ops->GetSectionItems(EntryNode, Kind);
+		for (const TPair<FString, const FDslForm*>& Default : Defaults)
+		{
+			const FBlueprintDslPinInfo* Item = FindItem(After, Default.Key);
+			if (Item && Kind == EBpSignatureSection::Locals && Item->Facts.IsContainer())
+			{
+				Fail(ErrorCodes::PinValueRejected, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(%s %s) %s \"%s\" :default: %s has no value form a default can take - leave :default out to keep the stored default"),
+					*EntryHead, *EntryName, SectionNoun(Kind), *Default.Key, *Item->TypeId));
+				return false;
+			}
+			FDslForm Live;
+			// A local that sets no default reads without one, so declaring its type's zero still sets it.
+			const bool bUnsetLocal = Kind == EBpSignatureSection::Locals && Item && Item->bAtDefault;
+			if (!Item || (!bUnsetLocal && DeclaredDefaultMatches(*Default.Value, *Item, Live)))
+			{
+				continue;
+			}
+			FString Text;
+			FString TableId;
+			FString Key;
+			FString Why;
+			if (!DeclaredDefaultText(*Default.Value, *Item, Text, TableId, Key, Why))
+			{
+				Fail(ErrorCodes::PinValueRejected, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(%s %s) %s \"%s\" :default: %s"), *EntryHead, *EntryName, SectionNoun(Kind), *Default.Key, *Why));
+				return false;
+			}
+			const FBlueprintDslOpResult Set = Setup.Ops->SetDeclaredDefault(EntryNode, Kind, Item->Name, Text, TableId, Key);
+			if (!Set.bSuccess)
+			{
+				Fail(ErrorCodes::PinValueRejected, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(%s %s) %s \"%s\" :default: %s"), *EntryHead, *EntryName, SectionNoun(Kind), *Default.Key, *Set.Error));
+				return false;
+			}
+			bChanged = true;
+		}
+		return bChanged;
+	}
+
+	void FBlueprintDslLower::VerifySection(UEdGraphNode* EntryNode, const FDslForm& Section, EBpSignatureSection Kind,
+		const FString& EntryHead, const FString& EntryName, const FString& InheritedFrom, const TArray<FBlueprintDslPinInfo>& Items)
+	{
+		const FString GraphWins = FString::Printf(
+			TEXT("the graph wins (the signature is inherited from `%s` and is not editable from text)"), *InheritedFrom);
+		TArray<FString> Missing;
+		TMap<FString, TArray<FString>> SplitMembers;
+		for (int32 Index = 1; Index < Section.Items.Num(); ++Index)
+		{
+			FString Name;
+			TMap<FDslName, const FDslForm*> Spec;
+			TSet<FDslName> Flags;
+			Forms::ParseDecl(Section.Items[Index], Name, Spec, Flags);
+			const FString SplitParent = SplitParentOf(EntryNode, Kind, Items, Name);
+			if (!SplitParent.IsEmpty())
+			{
+				SplitMembers.FindOrAdd(SplitParent).Add(Name);
+				continue;
+			}
+			const FBlueprintDslPinInfo* Item = FindItem(Items, Name);
+			if (!Item)
+			{
+				Missing.Add(Name);
+				continue;
+			}
+			const FString Context = FString::Printf(TEXT("(%s %s) %s \"%s\""), *EntryHead, *EntryName, SectionNoun(Kind), *Name);
+			WarnUnknownDeclKeys(Context, Spec, Flags);
+			const FDslForm* const* TypeForm = Spec.Find(FDslName(TEXT("type")));
+			if (TypeForm && !DeclaredTypeMatches(**TypeForm, Item->TypeId))
+			{
+				Diags.Warn(FString::Printf(TEXT("%s declares :type %s but the entry has %s; %s"),
+					*Context, *DescribeForm(**TypeForm), *Item->TypeId, *GraphWins));
+			}
+			FDslForm Live;
+			const FDslForm* const* Default = Spec.Find(FDslName(TEXT("default")));
+			if (Default && !DeclaredDefaultMatches(**Default, *Item, Live))
+			{
+				Diags.Warn(FString::Printf(TEXT("%s declares :default %s but the entry's default is %s; %s"),
+					*Context, *DescribeForm(**Default), *DescribeForm(Live), *GraphWins));
+			}
+		}
+		WarnSplitMembers(SplitMembers, Kind, EntryHead, EntryName);
 		if (!Missing.IsEmpty())
 		{
-			Fail(ErrorCodes::UnknownParameter, EGraphDslErrorKind::Schema, FString::Printf(
-				TEXT("Parameter(s) not found on (%s %s): %s. Parameters cannot be added from text yet - declare only parameters the entry already has."),
-				*EntryHead, *EntryName, *NameListText(Missing)), ParamsForm.Line);
+			Fail(ErrorCodes::SignatureNotEditable, EGraphDslErrorKind::Schema, FString::Printf(
+				TEXT("(%s %s) declares %s(s) it does not have: %s. Its signature is inherited from `%s`, so text cannot add to it - declare only the %ss it has."),
+				*EntryHead, *EntryName, SectionNoun(Kind), *NameListText(Missing), *InheritedFrom, SectionNoun(Kind)), Section.Line);
+		}
+	}
+
+	FString FBlueprintDslLower::SplitParentOf(UEdGraphNode* EntryNode, EBpSignatureSection Kind,
+		const TArray<FBlueprintDslPinInfo>& Items, const FString& Name)
+	{
+		return FindItem(Items, Name) ? FString() : Setup.Ops->SplitParentName(EntryNode, Kind, Name);
+	}
+
+	void FBlueprintDslLower::WarnSplitMembers(const TMap<FString, TArray<FString>>& SplitMembers, EBpSignatureSection Kind,
+		const FString& EntryHead, const FString& EntryName)
+	{
+		for (const TPair<FString, TArray<FString>>& Split : SplitMembers)
+		{
+			Diags.Warn(FString::Printf(
+				TEXT("(%s %s) lists %s, the members of the split %s \"%s\", which stand for it and leave it as it is - declare (%s ...) instead"),
+				*EntryHead, *EntryName, *NameListText(Split.Value), SectionNoun(Kind), *Split.Key, *Split.Key));
+		}
+	}
+
+	void FBlueprintDslLower::WarnUnknownDeclKeys(const FString& Context, const TMap<FDslName, const FDslForm*>& Spec,
+		const TSet<FDslName>& Flags)
+	{
+		// Keyword keys compare case-insensitively (FString equality ignores case).
+		for (const TPair<FDslName, const FDslForm*>& Pair : Spec)
+		{
+			if (Pair.Key.Value != TEXT("type") && Pair.Key.Value != TEXT("default"))
+			{
+				Diags.Warn(FString::Printf(TEXT("%s: unknown declaration keyword ':%s' ignored"), *Context, *Pair.Key.Value));
+			}
+		}
+		for (const FDslName& Flag : Flags)
+		{
+			Diags.Warn(FString::Printf(TEXT("%s: unknown declaration flag ':%s' ignored"), *Context, *Flag.Value));
 		}
 	}
 
@@ -835,7 +1196,9 @@ namespace UE::GraphDsl::BlueprintDsl
 			TArray<FDslForm> BodyStmts;
 			FDslForm Form;
 			UEdGraphNode* EventNode = nullptr;
-			int32 ParamsIndex = INDEX_NONE;
+			FSignatureSections Sections;
+			// The function whose signature the entry borrows through :!signature, or empty.
+			FString SignatureSpelling;
 			// Entry keyword arguments; applied as node configuration on every write.
 			TArray<TPair<FString, FString>> Config;
 		};
@@ -964,81 +1327,51 @@ namespace UE::GraphDsl::BlueprintDsl
 				ConfigPairs.Emplace(Key, ValueText);
 				AfterConfig += 2;
 			}
-			// A declarative (params ...) section may appear only after the entry keywords.
-			int32 ParamsIndex = INDEX_NONE;
-			if (Form.Items.Num() > AfterConfig && Form.Items[AfterConfig].Kind == EDslFormKind::List
-				&& Form.Items[AfterConfig].Head().Equals(TEXT("params"), ESearchCase::CaseSensitive))
+			// Signature sections follow the entry keywords, each at most once and in this order.
+			FSignatureSections Sections;
+			int32 BodyStart = AfterConfig;
+			const TPair<const TCHAR*, int32*> SectionSlots[] = {
+				{ TEXT("params"), &Sections.Params },
+				{ TEXT("returns"), &Sections.Returns },
+				{ TEXT("locals"), &Sections.Locals },
+			};
+			for (const TPair<const TCHAR*, int32*>& Slot : SectionSlots)
 			{
-				const FDslForm& Section = Form.Items[AfterConfig];
-				TSet<FDslName> DeclNames;
-				for (int32 DeclIndex = 1; DeclIndex < Section.Items.Num(); ++DeclIndex)
+				if (Form.Items.Num() <= BodyStart || Form.Items[BodyStart].Kind != EDslFormKind::List
+					|| !Form.Items[BodyStart].Head().Equals(Slot.Key, ESearchCase::CaseSensitive))
 				{
-					const FDslForm& Decl = Section.Items[DeclIndex];
-					FString DeclName;
-					if (Decl.Kind != EDslFormKind::List || Decl.Items.IsEmpty()
-						|| Decl.Items[0].IsKeyword() || !Forms::TryNameText(Decl.Items[0], DeclName))
-					{
-						Fail(ErrorCodes::MalformedParamDecl, EGraphDslErrorKind::BadArgs, FString::Printf(
-							TEXT("(params ...) entries must be (Name :type T :default V) declarations, got: %s"),
-							*DescribeForm(Decl)), Decl.Line > 0 ? Decl.Line : Section.Line);
-						return FailAndRollback();
-					}
-					if (DeclNames.Contains(FDslName(DeclName)))
-					{
-						Fail(ErrorCodes::DuplicateParam, EGraphDslErrorKind::BadArgs, FString::Printf(
-							TEXT("duplicate parameter declaration \"%s\""), *DeclName),
-							Decl.Line > 0 ? Decl.Line : Section.Line);
-						return FailAndRollback();
-					}
-					DeclNames.Add(FDslName(DeclName));
-					// ParseDecl ignores positional tokens, so warn about them explicitly.
-					for (int32 TokIndex = 1; TokIndex < Decl.Items.Num(); ++TokIndex)
-					{
-						if (Decl.Items[TokIndex].IsKeyword())
-						{
-							if (TokIndex + 1 < Decl.Items.Num() && !Decl.Items[TokIndex + 1].IsKeyword())
-							{
-								++TokIndex;
-							}
-						}
-						else
-						{
-							Diags.Warn(FString::Printf(
-								TEXT("(params ...) declaration \"%s\": stray token %s ignored (declarations are (Name :type T :default V) - did you forget a ':'?)"),
-								*DeclName, *DescribeForm(Decl.Items[TokIndex])));
-						}
-					}
-					// Parameter sections are regenerated from pins and cannot retain comments.
-					WarnDroppedComments(Decl,
-						TEXT("is attached to a parameter declaration and was dropped - the raise regenerates the section from the live pins"));
-					for (const FDslForm& DeclItem : Decl.Items)
-					{
-						WarnDroppedComments(DeclItem,
-							TEXT("is attached to a parameter declaration and was dropped - the raise regenerates the section from the live pins"));
-					}
+					continue;
 				}
-				// SliceBody preserves a section's trailing comment; leading comments drop.
-				for (const FString& Line : Section.LeadingCommentLines)
+				if (!ValidateSectionDecls(Form.Items[BodyStart]))
 				{
-					Diags.Warn(FString::Printf(
-						TEXT("comment \"; %s\" labels a (params ...) section and was dropped - own-line comments label statement runs inside a body"),
-						*Line));
+					return FailAndRollback();
 				}
-				// A comment on the params symbol is separate from the section's own comment.
-				WarnDroppedComments(Section.Items[0],
-					TEXT("is attached inside a (params ...) section and was dropped - the raise regenerates the section from the live pins"));
-				ParamsIndex = AfterConfig;
+				*Slot.Value = BodyStart++;
 			}
-			const int32 BodyStart = ParamsIndex == INDEX_NONE ? AfterConfig : ParamsIndex + 1;
-			// params is reserved and cannot be a node call elsewhere in the body.
+			if (!Head.StringValue.Equals(TEXT("fn"), ESearchCase::CaseSensitive))
+			{
+				// An event returns nothing, and only a function graph holds local variables.
+				for (const int32 SectionIndex : { Sections.Returns, Sections.Locals })
+				{
+					if (SectionIndex != INDEX_NONE)
+					{
+						Fail(ErrorCodes::SectionNotApplicable, EGraphDslErrorKind::BadArgs, FString::Printf(
+							TEXT("(event %s ...) cannot carry a (%s ...) section - outputs and local variables belong to a function, so declare them on (fn ...)"),
+							*Name, *Form.Items[SectionIndex].Head()), Form.Items[SectionIndex].Line);
+						return FailAndRollback();
+					}
+				}
+			}
+			// The section heads are reserved and cannot be node calls elsewhere in the body.
 			for (int32 Index = BodyStart; Index < Form.Items.Num(); ++Index)
 			{
-				if (Form.Items[Index].Kind == EDslFormKind::List
-					&& Form.Items[Index].Head().Equals(TEXT("params"), ESearchCase::CaseSensitive))
+				const FDslForm& Item = Form.Items[Index];
+				if (Item.Kind == EDslFormKind::List && IsSignatureSectionHead(Item.Head()))
 				{
-					Fail(ErrorCodes::ParamsMisplaced, EGraphDslErrorKind::BadArgs,
-						TEXT("(params ...) must be the single section immediately after the entry name"),
-						Form.Items[Index].Line);
+					const bool bParams = Item.Head().Equals(TEXT("params"), ESearchCase::CaseSensitive);
+					Fail(bParams ? ErrorCodes::ParamsMisplaced : ErrorCodes::SectionMisplaced, EGraphDslErrorKind::BadArgs, FString::Printf(
+						TEXT("(%s ...) must be a single section of the entry's header: (params ...), (returns ...) and (locals ...) follow the entry name in that order, before the body"),
+						*Item.Head()), Item.Line);
 					return FailAndRollback();
 				}
 			}
@@ -1132,10 +1465,47 @@ namespace UE::GraphDsl::BlueprintDsl
 			Entry.BodyStmts = MoveTemp(BodyStmts);
 			Entry.Form = Form;
 			Entry.EventNode = EventNode;
-			Entry.ParamsIndex = ParamsIndex;
+			Entry.Sections = Sections;
+			Entry.SignatureSpelling = SignatureSpelling;
 			Entry.Config = MoveTemp(ConfigPairs);
 			Prepared.Add(MoveTemp(Entry));
 			EventY += 600; // vertical stride between newly created entry nodes
+		}
+
+		// Declarations apply before any body lowers, so a body can bind a parameter or read a local the write declares.
+		bool bDeclared = false;
+		for (const FPreparedEntry& Entry : Prepared)
+		{
+			bDeclared |= DeclareSignature(Entry.EventNode, Entry.Form, Entry.Head, Entry.Name, Entry.SignatureSpelling, Entry.Sections);
+			if (bFailed)
+			{
+				WrapEntryContext(Entry.Head, Entry.Name);
+				return FailAndRollback();
+			}
+		}
+		if (bDeclared)
+		{
+			Setup.Ops->RefreshSkeleton(Setup.Graph);
+			// Removing a local removes the nodes that read it, which the rest of the write must not visit.
+			const TArray<UEdGraphNode*> LiveNodes = OpGetNodes();
+			PreexistingNodes = PreexistingNodes.FilterByPredicate([&LiveNodes](UEdGraphNode* Node) { return LiveNodes.Contains(Node); });
+			/** A result node made for the first output is the function's own, like one the write found, so the
+			 *  cleanup removes it once the body's (return ...) places the one it reaches instead. A scoped write's
+			 *  cleanup reaches only the entry's footprint, which was captured before this node existed. */
+			if (Snapshot.IsSet())
+			{
+				for (UEdGraphNode* Node : LiveNodes)
+				{
+					if (!PreexistingNodes.Contains(Node) && NodeIsFixedKind(OpNodeInfo(Node), *UK2Node_FunctionResult::StaticClass()))
+					{
+						Snapshot->PreExistingPaths.Add(Node->GetPathName());
+						if (RestrictPaths.IsSet())
+						{
+							RestrictPaths->Add(Node->GetPathName());
+						}
+					}
+				}
+			}
 		}
 
 		/** The held nodes a form may take over are those of its own entry, found before any body severs a link: never another
@@ -1212,21 +1582,14 @@ namespace UE::GraphDsl::BlueprintDsl
 				ChildCtx.PendingExec.Add(ThenPin.GetValue());
 			}
 
-			// Parameter bindings use the decoded live pin names.
+			// Parameter bindings use the decoded live pin names, including those this write declared.
 			FBindings Bindings;
-			TMap<FDslName, const FBlueprintDslPinInfo*> DataPins;
 			for (const FBlueprintDslPinInfo& Pin : EventInfo.OutputPins)
 			{
 				if (!IsExecPin(Pin) && !Pin.Name.Equals(OutputDelegatePin, ESearchCase::CaseSensitive))
 				{
 					RegisterBinding(Bindings, Pin.Name, Pin.PinId);
-					DataPins.Add(FDslName(Pin.Name), &Pin);
 				}
-			}
-
-			if (!bFailed && Entry.ParamsIndex != INDEX_NONE)
-			{
-				VerifyParamsSection(Entry.Form.Items[Entry.ParamsIndex], Entry.Head, Entry.Name, DataPins);
 			}
 
 			if (!bFailed && !Bindings.Contains(FDslName(TEXT("self"))) && UsesSymbol(Entry.BodyStmts, TEXT("self")))
@@ -1355,6 +1718,8 @@ namespace UE::GraphDsl::BlueprintDsl
 					Value.NodePath = Path;
 					Value.IndexId = Pin.PinId.IndexId;
 					Value.Value = Pin.Value;
+					Value.StringTableId = Pin.StringTableId;
+					Value.StringTableKey = Pin.StringTableKey;
 					OutSnapshot.AnchorPinValues.Add(MoveTemp(Value));
 				}
 			}
@@ -1472,9 +1837,20 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				if (Pin.PinId.IndexId == Saved.IndexId)
 				{
-					if (!Pin.Value.Equals(Saved.Value, ESearchCase::CaseSensitive))
+					const bool bSameValue = Pin.Value.Equals(Saved.Value, ESearchCase::CaseSensitive)
+						&& Pin.StringTableId.Equals(Saved.StringTableId, ESearchCase::CaseSensitive)
+						&& Pin.StringTableKey.Equals(Saved.StringTableKey, ESearchCase::CaseSensitive);
+					if (bSameValue)
+					{
+						break;
+					}
+					if (Saved.StringTableId.IsEmpty())
 					{
 						Setup.Ops->SetPinValue(Pin.PinId, Saved.Value);
+					}
+					else
+					{
+						Setup.Ops->SetPinStringTableText(Pin.PinId, Saved.StringTableId, Saved.StringTableKey);
 					}
 					break;
 				}
@@ -1607,6 +1983,13 @@ namespace UE::GraphDsl::BlueprintDsl
 			StalePaths = StalePaths.Intersect(*RestrictPaths);
 		}
 
+		/** Outputs belong to the function rather than to a node execution reaches, so the last result node stays
+		 *  while it carries any, even when no statement runs into it. */
+		int32 ResultNodesLeft = 0;
+		for (UEdGraphNode* Node : OpGetNodes())
+		{
+			ResultNodesLeft += NodeIsFixedKind(OpNodeInfo(Node), *UK2Node_FunctionResult::StaticClass()) ? 1 : 0;
+		}
 		for (UEdGraphNode* Node : OpGetNodes())
 		{
 			if (!StalePaths.Contains(Node->GetPathName()))
@@ -1621,6 +2004,16 @@ namespace UE::GraphDsl::BlueprintDsl
 					TEXT("node \"%s\" is not referenced by the document but cannot be deleted, so it was kept"),
 					*Node->GetName()));
 				continue;
+			}
+			const FBlueprintDslNodeInfo Info = OpNodeInfo(Node);
+			if (NodeIsFixedKind(Info, *UK2Node_FunctionResult::StaticClass()))
+			{
+				const bool bCarriesOutputs = Info.InputPins.ContainsByPredicate([](const FBlueprintDslPinInfo& Pin) { return !IsExecPin(Pin); });
+				if (ResultNodesLeft == 1 && bCarriesOutputs)
+				{
+					continue;
+				}
+				--ResultNodesLeft;
 			}
 			OpDeleteNode(Node);
 		}

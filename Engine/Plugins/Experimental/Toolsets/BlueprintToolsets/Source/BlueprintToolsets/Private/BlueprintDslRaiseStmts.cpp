@@ -19,11 +19,15 @@ namespace UE::GraphDsl::BlueprintDsl
 	// Entry parameters omit empty, zero, false, null-object, and empty-container defaults.
 	bool ShouldEmitParamDefault(const FBlueprintDslPinInfo& Pin)
 	{
-		const FString& Value = Pin.Value;
-		if (Value.IsEmpty())
+		if (!Pin.HasValue())
 		{
 			return false;
 		}
+		if (!Pin.StringTableId.IsEmpty())
+		{
+			return true;
+		}
+		const FString& Value = Pin.Value;
 		const bool bStringLike = Pin.Facts.Category == EBpPinCategory::String
 			|| Pin.Facts.Category == EBpPinCategory::Text || Pin.Facts.Category == EBpPinCategory::Name;
 		if (!bStringLike && (Value.Equals(TEXT("None"), ESearchCase::CaseSensitive)
@@ -629,11 +633,11 @@ namespace UE::GraphDsl::BlueprintDsl
 				{
 					continue;
 				}
-				Call.Items.Add(KeywordName(Pin->Name));
+				Call.Items.Add(KeywordName(Pin->KeywordSpelling()));
 				Call.Items.Add(DefaultForm(*Pin));
 				continue;
 			}
-			Call.Items.Add(KeywordName(Pin->Name));
+			Call.Items.Add(KeywordName(Pin->KeywordSpelling()));
 			Call.Items.Add(EmitExpr(*Pin, Bindings));
 			if (bFailed)
 			{

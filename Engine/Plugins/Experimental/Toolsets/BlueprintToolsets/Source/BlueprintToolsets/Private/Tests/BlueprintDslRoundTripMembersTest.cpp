@@ -51,6 +51,108 @@ namespace BlueprintDslTest
 		"(event `DslDeadAnchor`\n"
 		"  (for _index (range 3)\n"
 		"    (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_BoolToString` (`KismetMathLibrary.Conv_IntToBool` _index)))))\n");
+
+	static UK2Node_FunctionEntry* FunctionEntryOf(UBlueprint& Blueprint, const TCHAR* FunctionName)
+	{
+		UEdGraph* Graph = FindFunctionGraph(Blueprint, FunctionName);
+		TArray<UK2Node_FunctionEntry*> Entries;
+		if (Graph)
+		{
+			Graph->GetNodesOfClass(Entries);
+		}
+		return Entries.IsEmpty() ? nullptr : Entries[0];
+	}
+
+	static TArray<UK2Node_FunctionResult*> ResultNodesOf(UBlueprint& Blueprint, const TCHAR* FunctionName)
+	{
+		TArray<UK2Node_FunctionResult*> Results;
+		if (UEdGraph* Graph = FindFunctionGraph(Blueprint, FunctionName))
+		{
+			Graph->GetNodesOfClass(Results);
+		}
+		return Results;
+	}
+
+	// The event-graph call to the Blueprint's own function, the caller a signature edit refreshes.
+	static UK2Node_CallFunction* CallTo(UBlueprint& Blueprint, const TCHAR* FunctionName)
+	{
+		for (UEdGraphNode* Node : PageNodes(Blueprint))
+		{
+			UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node);
+			if (Call && Call->FunctionReference.GetMemberName() == FName(FunctionName))
+			{
+				return Call;
+			}
+		}
+		return nullptr;
+	}
+
+	static const FBPVariableDescription* LocalOf(UBlueprint& Blueprint, const TCHAR* FunctionName, const TCHAR* LocalName)
+	{
+		const UK2Node_FunctionEntry* Entry = FunctionEntryOf(Blueprint, FunctionName);
+		return Entry ? Entry->LocalVariables.FindByPredicate([LocalName](const FBPVariableDescription& Local)
+		{
+			return Local.VarName == FName(LocalName);
+		}) : nullptr;
+	}
+
+	static void AddLocal(UBlueprint& Blueprint, const TCHAR* FunctionName, const TCHAR* LocalName, const FEdGraphPinType& Type)
+	{
+		FBlueprintEditorUtils::AddLocalVariable(&Blueprint, FindFunctionGraph(Blueprint, FunctionName), FName(LocalName), Type);
+	}
+
+	// A function with an Integer output whose only result node no execution reaches.
+	static void AddUnreachedOutput(UBlueprint& Blueprint)
+	{
+		AddOwnFunction(Blueprint, TEXT("DslUnreached"), TEXT("Test"), {}, { { TEXT("Total"), IntType() } });
+		UK2Node_FunctionEntry* Entry = FunctionEntryOf(Blueprint, TEXT("DslUnreached"));
+		if (UEdGraphPin* Then = Entry ? Entry->FindPin(UEdGraphSchema_K2::PN_Then, EGPD_Output) : nullptr)
+		{
+			Then->BreakAllPinLinks();
+		}
+	}
+
+	static void ExpectOutputKept(FAutomationTestBase& Test, UBlueprint& Blueprint)
+	{
+		const TArray<UK2Node_FunctionResult*> Results = ResultNodesOf(Blueprint, TEXT("DslUnreached"));
+		Test.TestTrue(TEXT("a result node still carries Total"), Results.ContainsByPredicate([](const UK2Node_FunctionResult* Node)
+		{
+			return Node->UserDefinedPinExists(FName(TEXT("Total")));
+		}));
+	}
+
+	// A function with a result node but no outputs, the shape the editor leaves after its last output is removed.
+	static void AddResultWithoutOutputs(UBlueprint& Blueprint)
+	{
+		AddOwnFunction(Blueprint, TEXT("DslFirstOut"), TEXT("Test"));
+		if (UK2Node_FunctionEntry* Entry = FunctionEntryOf(Blueprint, TEXT("DslFirstOut")))
+		{
+			FBlueprintEditorUtils::FindOrCreateFunctionResultNode(Entry);
+		}
+		FKismetEditorUtilities::CompileBlueprint(&Blueprint);
+	}
+
+	static void ExpectOneReachedResult(FAutomationTestBase& Test, UBlueprint& Blueprint)
+	{
+		const TArray<UK2Node_FunctionResult*> Results = ResultNodesOf(Blueprint, TEXT("DslFirstOut"));
+		if (!Test.TestEqual(TEXT("one result node"), Results.Num(), 1))
+		{
+			return;
+		}
+		const UEdGraphPin* Execute = Results[0]->FindPin(UEdGraphSchema_K2::PN_Execute, EGPD_Input);
+		Test.TestTrue(TEXT("execution reaches it"), Execute && !Execute->LinkedTo.IsEmpty());
+		const UEdGraphPin* Total = Results[0]->FindPin(FName(TEXT("Total")), EGPD_Input);
+		Test.TestTrue(TEXT("its Total output returns 5"), Total && Total->DefaultValue == TEXT("5"));
+	}
+
+	/** A function with an Integer parameter and an event-graph call to it, so a signature edit has a caller to refresh. The
+	 *  call leaves the argument at its default: a caller holding a value keeps a removed pin as an orphan, as in the editor. */
+	static void AddAmountWithCaller(UBlueprint& Blueprint)
+	{
+		ClearEventGraphs(Blueprint);
+		AddOwnFunction(Blueprint, TEXT("DslAmount"), TEXT("Test"), { { TEXT("Amount"), IntType() } });
+		WriteDoc(Blueprint, TEXT("(event `DslAmountCaller`\n  (`self.DslAmount`))\n"), GraphScope());
+	}
 }
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
@@ -63,6 +165,8 @@ using namespace UE::GraphDsl;
 // Round trips for members, entries, parameters, delegates, components, input events, and macros.
 BEGIN_DEFINE_SPEC(FBlueprintDslRoundTripMembersSpec, "GraphDsl.Blueprint.RoundTrip.Members", BlueprintDslTest::SpecFlags)
 	FBlueprintFixtures Fixtures;
+	// Blueprints the cases outside the round-trip table make for themselves.
+	FTempBlueprints Temp;
 
 	// Axis mappings a case added to the input settings; AfterEach removes them. Mapping names are unique, so the project's own mappings are never touched.
 	TArray<FInputAxisKeyMapping> AddedAxisMappings;
@@ -95,6 +199,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 		AfterEach([this]()
 		{
 			Fixtures.Release();
+			Temp.Release();
 			RemoveAddedAxisMappings();
 		});
 
@@ -171,19 +276,26 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				},
 				TEXT("DslDoubleIt"), DoubleItCanonical },
 
-			{ TEXT("a declaration disagreeing with the graph, which wins with warnings"), TEXT(
-				"(fn `DslDoubleIt` (params (Value :type int :default 9.0))\n"
-				"  (`self.SetActorTickInterval` Value))\n"), true, WithDoubleIt,
+			// A borrowed signature is not the entry's to edit, so its declaration only describes it.
+			{ TEXT("a declaration disagreeing with an inherited signature, which wins with warnings"), TEXT(
+				"(event `DslCueFancy` :!signature `self.SetOwner`\n"
+				"  (params (NewOwner :type \"Integer\" :default 9.0))\n"
+				"  (`KismetSystemLibrary.PrintString` \"fancy\"))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
 					const FString Joined = FString::Join(Result.Warnings, TEXT("\n"));
 					Test.TestEqual(TEXT("two warnings"), Result.Warnings.Num(), 2);
-					Test.TestTrue(TEXT("type mismatch warned"),
-						Joined.Contains(TEXT("(fn DslDoubleIt) parameter \"Value\" declares :type int but the entry has"), ESearchCase::CaseSensitive));
+					Test.TestTrue(FString::Printf(TEXT("type mismatch warned (got: %s)"), *Joined),
+						Joined.Contains(TEXT("(event DslCueFancy) parameter \"NewOwner\" declares :type \"Integer\" but the entry has Actor Object Reference"), ESearchCase::CaseSensitive));
 					Test.TestTrue(TEXT("default mismatch warned"),
-						Joined.Contains(TEXT("declares :default 9.0 but the entry's default is 5.0"), ESearchCase::CaseSensitive));
+						Joined.Contains(TEXT("declares :default 9.0 but the entry's default is null"), ESearchCase::CaseSensitive));
+					Test.TestTrue(TEXT("the warning names where the signature comes from"),
+						Joined.Contains(TEXT("inherited from `self.SetOwner`"), ESearchCase::CaseSensitive));
 				},
-				TEXT("DslDoubleIt"), DoubleItCanonical },
+				EntryScope(TEXT("DslCueFancy")), TEXT(
+				"(event `DslCueFancy` :!signature `self.SetOwner`\n"
+				"  (params (NewOwner :type \"Actor Object Reference\"))\n"
+				"  (`KismetSystemLibrary.PrintString` \"fancy\"))\n") },
 
 			{ TEXT("a numerically equal :default across the Int/Float kinds"), TEXT(
 				"(fn `DslDoubleIt` (params (Value :type \"Float (double-precision)\" :default 5))\n"
@@ -233,12 +345,263 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 
 			{ TEXT("multi-value returns"), TEXT(
 				"(fn `DslPair`\n"
+				"  (returns (A :type Integer) (B :type Integer))\n"
 				"  (return 1 2))\n"), true,
 				[](UBlueprint& Blueprint)
 				{
 					AddOwnFunction(Blueprint, TEXT("DslPair"), TEXT("Test"), {}, { { TEXT("A"), IntType() }, { TEXT("B"), IntType() } });
 				},
 				{}, TEXT("DslPair") },
+
+			// Signatures declared from text: the sections a function declares itself are the exact set.
+			{ TEXT("a param declared in text"), TEXT(
+				"(fn `DslDeclare`\n"
+				"  (params (Amount :type Integer :default 2)))\n"), true,
+				[](UBlueprint& Blueprint) { AddOwnFunction(Blueprint, TEXT("DslDeclare"), TEXT("Test")); },
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Result.Asset, TEXT("DslDeclare"));
+					const UEdGraphPin* Param = Entry ? Entry->FindPin(FName(TEXT("Amount")), EGPD_Output) : nullptr;
+					Test.TestTrue(TEXT("the entry has an Integer Amount"), Param && Param->PinType.PinCategory == UEdGraphSchema_K2::PC_Int);
+					Test.TestTrue(TEXT("its default is 2"), Param && Param->DefaultValue == TEXT("2"));
+				},
+				TEXT("DslDeclare") },
+
+			{ TEXT("a param retyped in text refreshes callers"), TEXT(
+				"(fn `DslAmount`\n"
+				"  (params (Amount :type \"Float (double-precision)\")))\n"), true, AddAmountWithCaller,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Result.Asset, TEXT("DslAmount"));
+					const UEdGraphPin* Param = Entry ? Entry->FindPin(FName(TEXT("Amount")), EGPD_Output) : nullptr;
+					Test.TestTrue(TEXT("the entry's pin is a float"), Param && Param->PinType.PinCategory == UEdGraphSchema_K2::PC_Real);
+					const UK2Node_CallFunction* Call = CallTo(*Result.Asset, TEXT("DslAmount"));
+					const UEdGraphPin* Argument = Call ? Call->FindPin(FName(TEXT("Amount")), EGPD_Input) : nullptr;
+					Test.TestTrue(TEXT("the caller's pin is a float"), Argument && Argument->PinType.PinCategory == UEdGraphSchema_K2::PC_Real);
+				},
+				TEXT("DslAmount") },
+
+			// An empty section is present, so it removes every parameter; the read omits an empty one.
+			{ TEXT("a param removed in text refreshes callers"), TEXT(
+				"(fn `DslAmount` (params))\n"), true, AddAmountWithCaller,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Result.Asset, TEXT("DslAmount"));
+					Test.TestTrue(TEXT("the entry lost the pin"), Entry && !Entry->FindPin(FName(TEXT("Amount")), EGPD_Output));
+					const UK2Node_CallFunction* Call = CallTo(*Result.Asset, TEXT("DslAmount"));
+					Test.TestTrue(TEXT("the caller lost the pin"), Call && !Call->FindPin(FName(TEXT("Amount")), EGPD_Input));
+				},
+				TEXT("DslAmount"), TEXT("(fn `DslAmount`)\n") },
+
+			// Text written before sections existed never deletes what it does not mention.
+			{ TEXT("absent sections leaving the signature alone"), TEXT(
+				"(fn `DslKeep`\n"
+				"  (return 5))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					AddOwnFunction(Blueprint, TEXT("DslKeep"), TEXT("Test"), { { TEXT("Amount"), IntType() } }, { { TEXT("Total"), IntType() } });
+					AddLocal(Blueprint, TEXT("DslKeep"), TEXT("Count"), IntType());
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Result.Asset, TEXT("DslKeep"));
+					Test.TestTrue(TEXT("the parameter remains"), Entry && Entry->FindPin(FName(TEXT("Amount")), EGPD_Output));
+					const TArray<UK2Node_FunctionResult*> Results = ResultNodesOf(*Result.Asset, TEXT("DslKeep"));
+					Test.TestTrue(TEXT("the output remains"), !Results.IsEmpty() && Results[0]->FindPin(FName(TEXT("Total")), EGPD_Input));
+					Test.TestNotNull(TEXT("the local remains"), LocalOf(*Result.Asset, TEXT("DslKeep"), TEXT("Count")));
+				},
+				TEXT("DslKeep"), TEXT(
+				"(fn `DslKeep`\n"
+				"  (params (Amount :type Integer))\n"
+				"  (returns (Total :type Integer))\n"
+				"  (locals (Count :type Integer))\n"
+				"  (return 5))\n") },
+
+			{ TEXT("an output declared in text"), TEXT(
+				"(fn `DslTotal`\n"
+				"  (returns (Total :type Integer))\n"
+				"  (return 5))\n"), true,
+				[](UBlueprint& Blueprint) { AddOwnFunction(Blueprint, TEXT("DslTotal"), TEXT("Test")); },
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const TArray<UK2Node_FunctionResult*> Results = ResultNodesOf(*Result.Asset, TEXT("DslTotal"));
+					if (!Test.TestEqual(TEXT("one result node"), Results.Num(), 1))
+					{
+						return;
+					}
+					const UEdGraphPin* Total = Results[0]->FindPin(FName(TEXT("Total")), EGPD_Input);
+					Test.TestTrue(TEXT("its Total output returns 5"), Total && Total->PinType.PinCategory == UEdGraphSchema_K2::PC_Int && Total->DefaultValue == TEXT("5"));
+				},
+				TEXT("DslTotal") },
+
+			{ TEXT("a first output declared by a write scoped to the function's entry"), TEXT(
+				"(fn `DslFirstOut`\n"
+				"  (returns (Total :type Integer))\n"
+				"  (return 5))\n"), true,
+				[](UBlueprint& Blueprint) { AddOwnFunction(Blueprint, TEXT("DslFirstOut"), TEXT("Test")); },
+				[](FAutomationTestBase& Test, const FCaseResult& Result) { ExpectOneReachedResult(Test, *Result.Asset); },
+				TEXT("DslFirstOut/DslFirstOut") },
+
+			{ TEXT("a first output declared by a scoped write onto a result node without outputs"), TEXT(
+				"(fn `DslFirstOut`\n"
+				"  (returns (Total :type Integer))\n"
+				"  (return 5))\n"), true, AddResultWithoutOutputs,
+				[](FAutomationTestBase& Test, const FCaseResult& Result) { ExpectOneReachedResult(Test, *Result.Asset); },
+				TEXT("DslFirstOut/DslFirstOut") },
+
+			// Outputs belong to the function, so a result node the body never reaches still keeps them.
+			{ TEXT("an output on an unreached result node, declared"), TEXT(
+				"(fn `DslUnreached`\n"
+				"  (returns (Total :type Integer))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), true, AddUnreachedOutput,
+				[](FAutomationTestBase& Test, const FCaseResult& Result) { ExpectOutputKept(Test, *Result.Asset); },
+				TEXT("DslUnreached") },
+
+			{ TEXT("an output on an unreached result node, with the section absent"), TEXT(
+				"(fn `DslUnreached`\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), true, AddUnreachedOutput,
+				[](FAutomationTestBase& Test, const FCaseResult& Result) { ExpectOutputKept(Test, *Result.Asset); },
+				TEXT("DslUnreached"), TEXT(
+				"(fn `DslUnreached`\n"
+				"  (returns (Total :type Integer))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n") },
+
+			// A type the type words cannot spell prints no :type, so the read still writes back; older text that spelled it still writes.
+			{ TEXT("a Self-typed event parameter whose type has no spelling"), TEXT(
+				"(event `DslSelfParam`\n"
+				"  (params (Target :type \"Self Object Reference\"))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					ClearEventGraphs(Blueprint);
+					AddCustomEvent(Blueprint, TEXT("DslSelfParam"), { { TEXT("Target"), PinType(UEdGraphSchema_K2::PC_Object, nullptr, UEdGraphSchema_K2::PSC_Self) } });
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					Test.TestTrue(TEXT("no warnings"), Result.Warnings.IsEmpty());
+					const UEdGraphNode* Event = EventOf(*Result.Asset, TEXT("DslSelfParam"));
+					const UEdGraphPin* Target = Event ? Event->FindPin(FName(TEXT("Target")), EGPD_Output) : nullptr;
+					Test.TestTrue(TEXT("Target is still a Self reference"), Target && Target->PinType.PinSubCategory == UEdGraphSchema_K2::PSC_Self);
+				},
+				EntryScope(TEXT("DslSelfParam")), TEXT(
+				"(event `DslSelfParam`\n"
+				"  (params (Target))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n") },
+
+			{ TEXT("a delegate function parameter whose type has no spelling"), TEXT(
+				"(fn `DslDelegateParam`\n"
+				"  (params (Callback)))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					// A timer callback, as a function that sets a timer takes one; the type word has no spelling for its signature.
+					FEdGraphPinType Callback = PinType(UEdGraphSchema_K2::PC_Delegate);
+					FMemberReference::FillSimpleMemberReference<UFunction>(
+						FindObject<UFunction>(nullptr, TEXT("/Script/Engine.TimerDynamicDelegate__DelegateSignature")), Callback.PinSubCategoryMemberReference);
+					AddOwnFunction(Blueprint, TEXT("DslDelegateParam"), TEXT("Test"), { { TEXT("Callback"), Callback } });
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					Test.TestTrue(TEXT("no warnings"), Result.Warnings.IsEmpty());
+					const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Result.Asset, TEXT("DslDelegateParam"));
+					Test.TestTrue(TEXT("Callback is still a delegate"), Entry && Entry->UserDefinedPins.Num() == 1
+						&& Entry->UserDefinedPins[0]->PinType.PinCategory == UEdGraphSchema_K2::PC_Delegate);
+				},
+				TEXT("DslDelegateParam") },
+
+			{ TEXT("an array-of-soft-object local with no class"), TEXT(
+				"(fn `DslSoftLocal`\n"
+				"  (locals (Assets)))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					AddOwnFunction(Blueprint, TEXT("DslSoftLocal"), TEXT("Test"));
+					FEdGraphPinType Soft = PinType(UEdGraphSchema_K2::PC_SoftObject);
+					Soft.ContainerType = EPinContainerType::Array;
+					AddLocal(Blueprint, TEXT("DslSoftLocal"), TEXT("Assets"), Soft);
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					Test.TestTrue(TEXT("no warnings"), Result.Warnings.IsEmpty());
+					const FBPVariableDescription* Assets = LocalOf(*Result.Asset, TEXT("DslSoftLocal"), TEXT("Assets"));
+					Test.TestTrue(TEXT("Assets is still an array of soft objects"), Assets
+						&& Assets->VarType.PinCategory == UEdGraphSchema_K2::PC_SoftObject && Assets->VarType.IsArray());
+				},
+				TEXT("DslSoftLocal") },
+
+			{ TEXT("an output removed in text"), TEXT(
+				"(fn `DslPair`\n"
+				"  (returns (A :type Integer))\n"
+				"  (return 1))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					AddOwnFunction(Blueprint, TEXT("DslPair"), TEXT("Test"), {}, { { TEXT("A"), IntType() }, { TEXT("B"), IntType() } });
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const TArray<UK2Node_FunctionResult*> Results = ResultNodesOf(*Result.Asset, TEXT("DslPair"));
+					Test.TestFalse(TEXT("a result node remains"), Results.IsEmpty());
+					for (const UK2Node_FunctionResult* Node : Results)
+					{
+						Test.TestNull(TEXT("no result node has B"), Node->FindPin(FName(TEXT("B")), EGPD_Input));
+						Test.TestFalse(TEXT("no result node keeps B in its signature"), Node->UserDefinedPinExists(FName(TEXT("B"))));
+					}
+				},
+				TEXT("DslPair") },
+
+			// The skeleton sees a local the write declares before the body resolves local.Count.
+			{ TEXT("a local declared and used in one write"), TEXT(
+				"(fn `DslCount`\n"
+				"  (locals (Count :type Integer :default 0))\n"
+				"  (set `local.Count` 1))\n"), true,
+				[](UBlueprint& Blueprint) { AddOwnFunction(Blueprint, TEXT("DslCount"), TEXT("Test")); },
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const FBPVariableDescription* Count = LocalOf(*Result.Asset, TEXT("DslCount"), TEXT("Count"));
+					Test.TestTrue(TEXT("an Integer local Count defaulting to 0"),
+						Count && Count->VarType.PinCategory == UEdGraphSchema_K2::PC_Int && Count->DefaultValue == TEXT("0"));
+				},
+				TEXT("DslCount") },
+
+			{ TEXT("a local retyped and a local removed"), TEXT(
+				"(fn `DslLocalEdit`\n"
+				"  (locals (Keep :type Integer) (Change :type String)))\n"), true,
+				[](UBlueprint& Blueprint)
+				{
+					AddOwnFunction(Blueprint, TEXT("DslLocalEdit"), TEXT("Test"));
+					AddLocal(Blueprint, TEXT("DslLocalEdit"), TEXT("Keep"), IntType());
+					AddLocal(Blueprint, TEXT("DslLocalEdit"), TEXT("Drop"), StringType());
+					AddLocal(Blueprint, TEXT("DslLocalEdit"), TEXT("Change"), IntType());
+				},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					Test.TestNull(TEXT("Drop is gone"), LocalOf(*Result.Asset, TEXT("DslLocalEdit"), TEXT("Drop")));
+					const FBPVariableDescription* Change = LocalOf(*Result.Asset, TEXT("DslLocalEdit"), TEXT("Change"));
+					Test.TestTrue(TEXT("Change is a String"), Change && Change->VarType.PinCategory == UEdGraphSchema_K2::PC_String);
+				},
+				TEXT("DslLocalEdit") },
+
+			{ TEXT("a custom event created with params"), TEXT(
+				"(event `DslNewEvent`\n"
+				"  (params (Amount :type Integer))\n"
+				"  (`KismetSystemLibrary.PrintString` \"new\"))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UEdGraphNode* Event = EventOf(*Result.Asset, TEXT("DslNewEvent"));
+					const UEdGraphPin* Amount = Event ? Event->FindPin(FName(TEXT("Amount")), EGPD_Output) : nullptr;
+					Test.TestTrue(TEXT("the created event has an Integer Amount"), Amount && Amount->PinType.PinCategory == UEdGraphSchema_K2::PC_Int);
+				},
+				EntryScope(TEXT("DslNewEvent")) },
+
+			// An override's parameters come from the function it overrides; its read text writes back as it is.
+			{ TEXT("an inherited signature's read text written back"), TEXT(
+				"(event `self.ReceiveTick`\n"
+				"  (params (DeltaSeconds :type \"Float (single-precision)\"))\n"
+				"  (`KismetSystemLibrary.PrintString` \"tick\"))\n"), true,
+				[](UBlueprint& Blueprint) { ClearEventGraphs(Blueprint); },
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					Test.TestTrue(TEXT("no warnings"), Result.Warnings.IsEmpty());
+				},
+				EntryScope(TEXT("self.ReceiveTick")) },
 
 			// A self reference resolves the categorized function on the skeleton, not the palette.
 			{ TEXT("a self call spelled as a reference, category notwithstanding"), TEXT(
@@ -551,6 +914,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 				},
 				{}, TEXT("WithLocals"), TEXT(
 				"(fn `WithLocals`\n"
+				"  (locals (Counter :type String) (`My Spaced` :type String))\n"
 				"  (set `local.Counter` \"x\")\n"
 				"  (set `local.My Spaced` (`local.Counter`))\n"
 				"  (`KismetSystemLibrary.PrintString` (`local.My Spaced`)))\n") },
@@ -942,13 +1306,48 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 			{ TEXT("an unknown top-level head"), TEXT("(nope Foo)\n"), BlueprintDsl::ErrorCodes::UnknownTopLevelForm, TEXT("nope"), WholeGraph, FString() },
 
 			// Parameters.
-			{ TEXT("a declared parameter the entry lacks"), TEXT(
-				"(fn `DslDoubleIt` (params (Nope))\n"
-				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::UnknownParameter, TEXT("[Nope]"), WithDoubleIt, TEXT("DslDoubleIt") },
+			{ TEXT("a new parameter without a type"), TEXT(
+				"(fn `DslDoubleIt` (params (Value) (Nope))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::DeclarationNeedsType, TEXT("\"Nope\""), WithDoubleIt, TEXT("DslDoubleIt") },
+
+			{ TEXT("a parameter type that names no type"), TEXT(
+				"(fn `DslDoubleIt` (params (Value :type \"NoSuchType Structure\"))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::TypeMetaNotApplicable, TEXT("NoSuchType"), WithDoubleIt, TEXT("DslDoubleIt") },
+
+			{ TEXT("an inherited signature given a parameter"), TEXT(
+				"(event `self.ReceiveTick` (params (DeltaSeconds) (Extra :type Integer))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::SignatureNotEditable, TEXT("inherited from `self.ReceiveTick`"),
+				[](UBlueprint& Blueprint) { ClearEventGraphs(Blueprint); }, EntryScope(TEXT("self.ReceiveTick")) },
+
+			{ TEXT("a (returns ...) section on an event"), TEXT(
+				"(event `DslBad` (returns (A :type Integer))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::SectionNotApplicable, TEXT("(returns ...)"), {}, EntryScope(TEXT("DslBad")) },
+
+			{ TEXT("a (locals ...) section in the body"), TEXT(
+				"(fn `DslDoubleIt`\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\")\n"
+				"  (locals (A :type Integer)))\n"), BlueprintDsl::ErrorCodes::SectionMisplaced, TEXT("(locals ...)"), WithDoubleIt, TEXT("DslDoubleIt") },
+
+			{ TEXT("a default on an output declaration"), TEXT(
+				"(fn `DslDoubleIt` (returns (Total :type Integer :default 1))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::MalformedParamDecl, TEXT(":default"), WithDoubleIt, TEXT("DslDoubleIt") },
 
 			{ TEXT("duplicate parameter declarations"), TEXT(
 				"(event `DslBad` (params (A) (A))\n"
 				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::DuplicateParam, TEXT("\"A\""), {}, EntryScope(TEXT("DslBad")) },
+
+			// Signature pins and locals are FNames, so declarations differing only in case collide.
+			{ TEXT("parameter declarations differing only in case"), TEXT(
+				"(fn `DslDoubleIt` (params (Speed :type Integer) (speed :type Boolean))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::DuplicateParam, TEXT("\"speed\""), WithDoubleIt, TEXT("DslDoubleIt") },
+
+			{ TEXT("output declarations differing only in case"), TEXT(
+				"(fn `DslDoubleIt` (returns (Total :type Integer) (TOTAL :type Boolean))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::DuplicateParam, TEXT("\"TOTAL\""), WithDoubleIt, TEXT("DslDoubleIt") },
+
+			{ TEXT("local declarations differing only in case"), TEXT(
+				"(fn `DslDoubleIt` (locals (Count :type Integer) (count :type Boolean))\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n"), BlueprintDsl::ErrorCodes::DuplicateParam, TEXT("\"count\""), WithDoubleIt, TEXT("DslDoubleIt") },
 
 			{ TEXT("a (params ...) that is not the leading section"), TEXT(
 				"(event `DslBad`\n"
@@ -1018,6 +1417,384 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 		};
 
 		RoundTrip.Register(*this);
+	});
+
+	Describe(TEXT("Signatures"), [this]()
+	{
+		AfterEach([this]()
+		{
+			Temp.Release();
+		});
+
+		/** Some types read back in a spelling other than the one they were declared with, so a write that
+		 *  compared spellings would retype them. A round trip must leave every pin and local as it was. */
+		It(TEXT("leaves a rich signature untouched by a round trip"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("RichSignature"));
+			FEdGraphPinType Actors = ObjectType(AActor::StaticClass());
+			Actors.ContainerType = EPinContainerType::Array;
+			AddOwnFunction(*Blueprint, TEXT("DslRich"), TEXT("Test"), {
+					{ TEXT("Where"), VectorType() },
+					{ TEXT("Target"), ObjectType(AActor::StaticClass()) },
+					{ TEXT("Targets"), Actors },
+					{ TEXT("Reason"), PinType(UEdGraphSchema_K2::PC_Byte, StaticEnum<EEndPlayReason::Type>()) } },
+				{ { TEXT("Total"), IntType() } });
+			AddLocal(*Blueprint, TEXT("DslRich"), TEXT("Count"), IntType());
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Blueprint, TEXT("DslRich"));
+			if (!TestNotNull(TEXT("the entry exists"), Entry) || !TestEqual(TEXT("one local"), Entry->LocalVariables.Num(), 1))
+			{
+				return;
+			}
+			const TArray<UEdGraphPin*> EntryPins = Entry->Pins;
+			TArray<FEdGraphPinType> ParamTypes;
+			for (const TSharedPtr<FUserPinInfo>& Pin : Entry->UserDefinedPins)
+			{
+				ParamTypes.Add(Pin->PinType);
+			}
+			const FBPVariableDescription Local = Entry->LocalVariables[0];
+
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), TEXT("DslRich"), /*bIncludePositions*/ false);
+			if (!TestFalse(TEXT("the read succeeds"), Read.HasError()))
+			{
+				return;
+			}
+			const FString Text = Read.GetValue().Dsl;
+			TestTrue(FString::Printf(TEXT("the read declares the output (got: %s)"), *Text),
+				Text.Contains(TEXT("(returns (Total :type Integer))"), ESearchCase::CaseSensitive));
+			TestTrue(TEXT("the read declares the local"), Text.Contains(TEXT("(locals (Count :type Integer))"), ESearchCase::CaseSensitive));
+
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Text, TEXT("DslRich"));
+			if (!TestFalse(FString::Printf(TEXT("the read writes back (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")),
+				Written.HasError()))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("no warnings (got: %s)"), *FString::Join(Written.GetValue().Warnings, TEXT("\n"))),
+				Written.GetValue().Warnings.IsEmpty());
+			TestTrue(TEXT("the entry was not reconstructed"), Entry->Pins == EntryPins);
+			TArray<FEdGraphPinType> ParamTypesAfter;
+			for (const TSharedPtr<FUserPinInfo>& Pin : Entry->UserDefinedPins)
+			{
+				ParamTypesAfter.Add(Pin->PinType);
+			}
+			TestTrue(TEXT("no parameter was retyped"), ParamTypesAfter == ParamTypes);
+			for (const UK2Node_FunctionResult* Result : ResultNodesOf(*Blueprint, TEXT("DslRich")))
+			{
+				const UEdGraphPin* Total = Result->FindPin(FName(TEXT("Total")), EGPD_Input);
+				TestTrue(TEXT("the output keeps its type"), Total && Total->PinType == IntType());
+			}
+			const FBPVariableDescription* LocalAfter = LocalOf(*Blueprint, TEXT("DslRich"), TEXT("Count"));
+			TestTrue(TEXT("the local is the same variable with the same type"),
+				LocalAfter && LocalAfter->VarGuid == Local.VarGuid && LocalAfter->VarType == Local.VarType);
+		});
+
+		// The write's transaction undoes what the declarations changed once the body refuses.
+		It(TEXT("rolls back the declarations of a write that fails later"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("Rollback"));
+			AddOwnFunction(*Blueprint, TEXT("DslRoll"), TEXT("Test"), { { TEXT("Amount"), IntType() } });
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, TEXT(
+				"(fn `DslRoll`\n"
+				"  (params (Amount :type Integer) (Extra :type Integer))\n"
+				"  (locals (Scratch :type Integer))\n"
+				"  (`KismetSystemLibrary.NoSuchFunction`))\n"), TEXT("DslRoll"));
+			if (!TestTrue(TEXT("the write is refused"), Written.HasError()))
+			{
+				return;
+			}
+			const FString Error = Written.GetError().FormatForModel();
+			TestTrue(FString::Printf(TEXT("for the unknown node, after the declarations applied (got: %s)"), *Error),
+				Error.Contains(TEXT("NoSuchFunction"), ESearchCase::CaseSensitive));
+			const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Blueprint, TEXT("DslRoll"));
+			if (!TestNotNull(TEXT("the entry exists"), Entry))
+			{
+				return;
+			}
+			TestEqual(TEXT("the entry keeps only its own parameter"), Entry->UserDefinedPins.Num(), 1);
+			TestNull(TEXT("the declared parameter is gone"), Entry->FindPin(FName(TEXT("Extra")), EGPD_Output));
+			TestTrue(TEXT("the declared local is gone"), Entry->LocalVariables.IsEmpty());
+
+			// The skeleton must not keep the rolled-back local for a later write to resolve against.
+			const TValueOrError<FGraphDslResult, FGraphDslError> Undeclared = WriteDoc(*Blueprint, TEXT(
+				"(fn `DslRoll`\n"
+				"  (params (Amount :type Integer))\n"
+				"  (set `local.Scratch` 1))\n"), TEXT("DslRoll"));
+			TestTrue(TEXT("a later write using the rolled-back local is refused"), Undeclared.HasError());
+		});
+
+		/** Text from before signature sections listed a split parameter by its members. Those describe the
+		 *  split pin, so writing such text back neither adds the members nor removes the pin. */
+		It(TEXT("reads a split parameter's members in older text as the split pin"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("SplitParam"));
+			AddOwnFunction(*Blueprint, TEXT("DslSplit"), TEXT("Test"), { { TEXT("Hit"), VectorType() } });
+			UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Blueprint, TEXT("DslSplit"));
+			UEdGraphPin* Hit = Entry ? Entry->FindPin(FName(TEXT("Hit")), EGPD_Output) : nullptr;
+			if (!TestNotNull(TEXT("the entry's Hit pin exists"), Hit))
+			{
+				return;
+			}
+			GetDefault<UEdGraphSchema_K2>()->SplitPin(Hit, /*bNotify*/ false);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, TEXT(
+				"(fn `DslSplit`\n"
+				"  (params (Hit_X :type \"Float (double-precision)\") (Hit_Y :type \"Float (double-precision)\") (Hit_Z :type \"Float (double-precision)\")))\n"),
+				TEXT("DslSplit"));
+			if (!TestFalse(FString::Printf(TEXT("the older text writes (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")),
+				Written.HasError()))
+			{
+				return;
+			}
+			const FString Warnings = FString::Join(Written.GetValue().Warnings, TEXT("\n"));
+			TestTrue(FString::Printf(TEXT("one warning names the split parameter (got: %s)"), *Warnings),
+				Written.GetValue().Warnings.FilterByPredicate([](const FString& Warning) { return Warning.Contains(TEXT("split parameter \"Hit\"")); }).Num() == 1);
+			TestEqual(TEXT("the entry keeps one parameter"), Entry->UserDefinedPins.Num(), 1);
+			TestTrue(TEXT("that parameter is still the Vector Hit"), Entry->UserDefinedPins.Num() == 1
+				&& Entry->UserDefinedPins[0]->PinName == FName(TEXT("Hit")) && Entry->UserDefinedPins[0]->PinType == VectorType());
+			TestTrue(TEXT("the read lists the split pin itself"),
+				Written.GetValue().Dsl.Contains(TEXT("(params (Hit :type \"Vector Structure\"))"), ESearchCase::CaseSensitive));
+		});
+
+		// An override's split parameter verifies through its members as it did before sections, rather than refusing them.
+		It(TEXT("verifies an override's split parameter through its members"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("SplitOverride"));
+			FString Error;
+			UEdGraphNode* Override = UE::BlueprintReferences::CreateEntryPoint(*FBlueprintEditorUtils::FindEventGraph(Blueprint),
+				TEXT("self.ReceiveHit"), FVector2D::ZeroVector, Error);
+			UEdGraphPin* Location = Override ? Override->FindPin(FName(TEXT("HitLocation")), EGPD_Output) : nullptr;
+			if (!TestNotNull(FString::Printf(TEXT("the override's HitLocation pin exists (%s)"), *Error), Location))
+			{
+				return;
+			}
+			GetDefault<UEdGraphSchema_K2>()->SplitPin(Location, /*bNotify*/ false);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, TEXT(
+				"(event `self.ReceiveHit`\n"
+				"  (params (HitLocation_X) (HitLocation_Y) (HitLocation_Z))\n"
+				"  (`KismetSystemLibrary.PrintString` \"hit\"))\n"), EntryScope(TEXT("self.ReceiveHit")));
+			if (!TestFalse(FString::Printf(TEXT("the older text writes (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")),
+				Written.HasError()))
+			{
+				return;
+			}
+			const FString Warnings = FString::Join(Written.GetValue().Warnings, TEXT("\n"));
+			TestTrue(FString::Printf(TEXT("a warning names the split parameter (got: %s)"), *Warnings),
+				Warnings.Contains(TEXT("split parameter \"HitLocation\""), ESearchCase::CaseSensitive));
+		});
+
+		/** A struct local whose default sets an enum field to its zero value, which differs from the constructed default
+		 *  (a brush drawn as nothing rather than an image), keeps that default text through a round trip. */
+		It(TEXT("keeps a struct local's default with a zero enum field through a round trip"), [this]()
+		{
+			// Found by path, since this module does not link SlateCore.
+			UScriptStruct* BrushStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/SlateCore.SlateBrush"));
+			if (!TestNotNull(TEXT("the brush struct is loaded"), BrushStruct))
+			{
+				return;
+			}
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("StructLocal"));
+			AddOwnFunction(*Blueprint, TEXT("DslBrush"), TEXT("Test"));
+			FBlueprintEditorUtils::AddLocalVariable(Blueprint, FindFunctionGraph(*Blueprint, TEXT("DslBrush")), FName(TEXT("Brush")),
+				StructType(BrushStruct), TEXT("(DrawAs=NoDrawType)"));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			const FBPVariableDescription* Brush = LocalOf(*Blueprint, TEXT("DslBrush"), TEXT("Brush"));
+			if (!TestNotNull(TEXT("the local exists"), Brush))
+			{
+				return;
+			}
+			const FString DefaultBefore = Brush->DefaultValue;
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), TEXT("DslBrush"), /*bIncludePositions*/ false);
+			if (!TestFalse(TEXT("the read succeeds"), Read.HasError()))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the read spells the drawn-as-nothing default (got: %s)"), *Read.GetValue().Dsl),
+				Read.GetValue().Dsl.Contains(TEXT("NoDrawType"), ESearchCase::CaseSensitive));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Read.GetValue().Dsl, TEXT("DslBrush"));
+			if (!TestFalse(FString::Printf(TEXT("the read writes back (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")),
+				Written.HasError()))
+			{
+				return;
+			}
+			Brush = LocalOf(*Blueprint, TEXT("DslBrush"), TEXT("Brush"));
+			TestEqual(TEXT("the default text is untouched"), Brush ? Brush->DefaultValue : FString(), DefaultBefore);
+			TestEqual(TEXT("the read after the write is the same"), Written.GetValue().Dsl, Read.GetValue().Dsl);
+		});
+
+		// A type the editor refuses to add is refused as a retype too, leaving the parameter as it was.
+		It(TEXT("refuses retyping a parameter to Exec"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("ExecRetype"));
+			AddOwnFunction(*Blueprint, TEXT("DslExec"), TEXT("Test"), { { TEXT("Amount"), IntType() } });
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint,
+				TEXT("(fn `DslExec` (params (Amount :type \"Exec\")))\n"), TEXT("DslExec"));
+			TestTrue(TEXT("the retype is refused"), Written.HasError());
+			const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Blueprint, TEXT("DslExec"));
+			TestTrue(TEXT("Amount is still an Integer"), Entry && Entry->UserDefinedPins.Num() == 1
+				&& Entry->UserDefinedPins[0]->PinType.PinCategory == UEdGraphSchema_K2::PC_Int);
+		});
+
+		// A Transform constructs with a unit scale, so a zero scale axis is a field that differs from it.
+		It(TEXT("keeps a zero scale axis in a Transform local's default"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("TransformLocal"));
+			AddOwnFunction(*Blueprint, TEXT("DslXform"), TEXT("Test"));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, TEXT(
+				"(fn `DslXform`\n"
+				"  (locals (Xform :type \"Transform Structure\" :default \"0,0,0|0,0,0|1,1,0\")))\n"), TEXT("DslXform"));
+			if (!TestFalse(FString::Printf(TEXT("the write succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")),
+				Written.HasError()))
+			{
+				return;
+			}
+			const FBPVariableDescription* Xform = LocalOf(*Blueprint, TEXT("DslXform"), TEXT("Xform"));
+			FTransform Stored;
+			const bool bImported = Xform && TBaseStructure<FTransform>::Get()->ImportText(*Xform->DefaultValue, &Stored, nullptr, PPF_None,
+				GLog, TBaseStructure<FTransform>::Get()->GetName()) != nullptr;
+			TestTrue(FString::Printf(TEXT("the stored default has a zero Z scale (got: %s)"), Xform ? *Xform->DefaultValue : TEXT("no local")),
+				bImported && Stored.GetScale3D().Z == 0.0);
+			TestTrue(FString::Printf(TEXT("the read spells the zero scale (got: %s)"), *Written.GetValue().Dsl),
+				Written.GetValue().Dsl.Contains(TEXT(":`Scale` (1.0 1.0 0.0)"), ESearchCase::CaseSensitive));
+		});
+
+		/** A local's default the value forms cannot spell is left out of the read rather than failing it,
+		 *  and a write of that text, which omits :default, keeps the stored default. */
+		It(TEXT("reads a local whose default has no spelling"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("UnreadableLocal"));
+			AddOwnFunction(*Blueprint, TEXT("DslOdd"), TEXT("Test"));
+			FBlueprintEditorUtils::AddLocalVariable(Blueprint, FindFunctionGraph(*Blueprint, TEXT("DslOdd")), FName(TEXT("Odd")),
+				StructType(TBaseStructure<FVector2D>::Get()), TEXT("not a vector"));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			const FBPVariableDescription* Odd = LocalOf(*Blueprint, TEXT("DslOdd"), TEXT("Odd"));
+			if (!TestNotNull(TEXT("the local exists"), Odd))
+			{
+				return;
+			}
+			const FString DefaultBefore = Odd->DefaultValue;
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), TEXT("DslOdd"), /*bIncludePositions*/ false);
+			if (!TestFalse(FString::Printf(TEXT("the read succeeds (got: %s)"), Read.HasError() ? *Read.GetError().FormatForModel() : TEXT("")),
+				Read.HasError()))
+			{
+				return;
+			}
+			TestFalse(FString::Printf(TEXT("the read leaves out the default (got: %s)"), *Read.GetValue().Dsl),
+				Read.GetValue().Dsl.Contains(TEXT(":default"), ESearchCase::CaseSensitive));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Read.GetValue().Dsl, TEXT("DslOdd"));
+			if (!TestFalse(FString::Printf(TEXT("the read writes back (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")),
+				Written.HasError()))
+			{
+				return;
+			}
+			Odd = LocalOf(*Blueprint, TEXT("DslOdd"), TEXT("Odd"));
+			TestEqual(TEXT("the stored default is untouched"), Odd ? Odd->DefaultValue : FString(), DefaultBefore);
+		});
+
+		It(TEXT("reads container locals without their stored defaults"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("ContainerLocals"));
+			AddOwnFunction(*Blueprint, TEXT("DslLists"), TEXT("Test"));
+			FEdGraphPinType Flags = BoolType();
+			Flags.ContainerType = EPinContainerType::Array;
+			FEdGraphPinType Labels = StringType();
+			Labels.ContainerType = EPinContainerType::Array;
+			UEdGraph* Graph = FindFunctionGraph(*Blueprint, TEXT("DslLists"));
+			FBlueprintEditorUtils::AddLocalVariable(Blueprint, Graph, FName(TEXT("Flags")), Flags, TEXT("(True,False)"));
+			FBlueprintEditorUtils::AddLocalVariable(Blueprint, Graph, FName(TEXT("Labels")), Labels, TEXT("(\"a\",\"b\")"));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			const FBPVariableDescription* FlagsLocal = LocalOf(*Blueprint, TEXT("DslLists"), TEXT("Flags"));
+			const FBPVariableDescription* LabelsLocal = LocalOf(*Blueprint, TEXT("DslLists"), TEXT("Labels"));
+			if (!TestNotNull(TEXT("the Flags local exists"), FlagsLocal) || !TestNotNull(TEXT("the Labels local exists"), LabelsLocal))
+			{
+				return;
+			}
+			const FString FlagsBefore = FlagsLocal->DefaultValue;
+			const FString LabelsBefore = LabelsLocal->DefaultValue;
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), TEXT("DslLists"), /*bIncludePositions*/ false);
+			if (!TestFalse(FString::Printf(TEXT("the read succeeds (got: %s)"), Read.HasError() ? *Read.GetError().FormatForModel() : TEXT("")),
+				Read.HasError()))
+			{
+				return;
+			}
+			TestFalse(FString::Printf(TEXT("the read leaves out both defaults (got: %s)"), *Read.GetValue().Dsl),
+				Read.GetValue().Dsl.Contains(TEXT(":default"), ESearchCase::CaseSensitive));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Read.GetValue().Dsl, TEXT("DslLists"));
+			if (!TestFalse(FString::Printf(TEXT("the read writes back (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")),
+				Written.HasError()))
+			{
+				return;
+			}
+			FlagsLocal = LocalOf(*Blueprint, TEXT("DslLists"), TEXT("Flags"));
+			LabelsLocal = LocalOf(*Blueprint, TEXT("DslLists"), TEXT("Labels"));
+			TestEqual(TEXT("the Flags default is untouched"), FlagsLocal ? FlagsLocal->DefaultValue : FString(), FlagsBefore);
+			TestEqual(TEXT("the Labels default is untouched"), LabelsLocal ? LabelsLocal->DefaultValue : FString(), LabelsBefore);
+			TestEqual(TEXT("the read after the write is the same"), Written.GetValue().Dsl, Read.GetValue().Dsl);
+		});
+
+		It(TEXT("refuses a declared default on a container local"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("ContainerLocalDefault"));
+			AddOwnFunction(*Blueprint, TEXT("DslLists"), TEXT("Test"));
+			FEdGraphPinType Flags = BoolType();
+			Flags.ContainerType = EPinContainerType::Array;
+			FEdGraphPinType Labels = StringType();
+			Labels.ContainerType = EPinContainerType::Array;
+			UEdGraph* Graph = FindFunctionGraph(*Blueprint, TEXT("DslLists"));
+			FBlueprintEditorUtils::AddLocalVariable(Blueprint, Graph, FName(TEXT("Flags")), Flags, TEXT("(True,False)"));
+			FBlueprintEditorUtils::AddLocalVariable(Blueprint, Graph, FName(TEXT("Labels")), Labels, TEXT("(\"a\",\"b\")"));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			for (const TCHAR* Doc : {
+				TEXT("(fn `DslLists` (locals (Flags :default false) (Labels)))\n"),
+				TEXT("(fn `DslLists` (locals (Flags) (Labels :default \"x\")))\n") })
+			{
+				const FBPVariableDescription* FlagsLocal = LocalOf(*Blueprint, TEXT("DslLists"), TEXT("Flags"));
+				const FBPVariableDescription* LabelsLocal = LocalOf(*Blueprint, TEXT("DslLists"), TEXT("Labels"));
+				const FString FlagsBefore = FlagsLocal ? FlagsLocal->DefaultValue : FString();
+				const FString LabelsBefore = LabelsLocal ? LabelsLocal->DefaultValue : FString();
+				const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Doc, TEXT("DslLists"));
+				if (TestTrue(FString::Printf(TEXT("the write of %s is refused"), Doc), Written.HasError()))
+				{
+					const FString Error = Written.GetError().FormatForModel();
+					TestTrue(FString::Printf(TEXT("as a rejected value (got: %s)"), *Error),
+						TestKit::HasErrorCode(Error, BlueprintDsl::ErrorCodes::PinValueRejected));
+				}
+				FlagsLocal = LocalOf(*Blueprint, TEXT("DslLists"), TEXT("Flags"));
+				LabelsLocal = LocalOf(*Blueprint, TEXT("DslLists"), TEXT("Labels"));
+				TestEqual(TEXT("the Flags default is untouched"), FlagsLocal ? FlagsLocal->DefaultValue : FString(), FlagsBefore);
+				TestEqual(TEXT("the Labels default is untouched"), LabelsLocal ? LabelsLocal->DefaultValue : FString(), LabelsBefore);
+			}
+		});
+
+		// Above 2^53 neighboring Int64 values share a double, so a default change between them must still apply.
+		It(TEXT("applies an Int64 parameter default change beyond double precision"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslSignatures"), TEXT("Int64Default"));
+			AddOwnFunction(*Blueprint, TEXT("DslBig"), TEXT("Test"),
+				{ { TEXT("Big"), PinType(UEdGraphSchema_K2::PC_Int64), TEXT("9007199254740992") } });
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), TEXT("DslBig"), /*bIncludePositions*/ false);
+			if (!TestFalse(TEXT("the read succeeds"), Read.HasError())
+				|| !TestTrue(FString::Printf(TEXT("the read spells the default (got: %s)"), *Read.GetValue().Dsl),
+					Read.GetValue().Dsl.Contains(TEXT(":default 9007199254740992"), ESearchCase::CaseSensitive)))
+			{
+				return;
+			}
+			const FString Changed = Read.GetValue().Dsl.Replace(TEXT("9007199254740992"), TEXT("9007199254740993"), ESearchCase::CaseSensitive);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Changed, TEXT("DslBig"));
+			if (!TestFalse(FString::Printf(TEXT("the write succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")),
+				Written.HasError()))
+			{
+				return;
+			}
+			const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Blueprint, TEXT("DslBig"));
+			const UEdGraphPin* Big = Entry ? Entry->FindPin(FName(TEXT("Big")), EGPD_Output) : nullptr;
+			TestEqual(TEXT("the parameter's default changed"), Big ? Big->DefaultValue : FString(), FString(TEXT("9007199254740993")));
+		});
 	});
 }
 } // namespace BlueprintDslRoundTripMembersTestScope
