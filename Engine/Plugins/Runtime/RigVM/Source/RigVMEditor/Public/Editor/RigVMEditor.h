@@ -28,6 +28,7 @@
 class IRigVMEditorAssetInterface;
 class FDocumentTracker;
 class SRigVMEditorGraphExplorer;
+struct FRigVMExplorerElementKey;
 class URigVM;
 class FTabInfo;
 class FRigVMEditorBase;
@@ -132,6 +133,10 @@ public:
 
 	DECLARE_EVENT_OneParam(IRigVMEditor, FPreviewHostUpdated, IRigVMEditor*);
 	virtual FPreviewHostUpdated& OnPreviewHostUpdated()  = 0;
+
+	/** The graph explorer's selection: its one selected element, or an invalid key for none or several. Outlives the explorer, which its tab makes anew each time it opens. */
+	DECLARE_EVENT_OneParam(IRigVMEditor, FOnExplorerSelectionChanged, const FRigVMExplorerElementKey&);
+	virtual FOnExplorerSelectionChanged& OnExplorerSelectionChanged() = 0;
 
 	virtual FRigVMEditorClosed& OnEditorClosed() = 0;
 	virtual FRigVMEditorKeyDownDelegate& GetKeyDownDelegate() = 0;
@@ -598,6 +603,9 @@ protected:
 
 	UE_API virtual void SetGraphExplorerWidget(TSharedPtr<SRigVMEditorGraphExplorer> InWidget) override;
 	virtual TSharedPtr<SRigVMEditorGraphExplorer> GetGraphExplorerWidget() override { return GraphExplorerWidget; }
+	virtual FOnExplorerSelectionChanged& OnExplorerSelectionChanged() override { return ExplorerSelectionChangedEvent; }
+	UE_API void HandleExplorerSelectionChanged(const FRigVMExplorerElementKey& InSelected);
+	FOnExplorerSelectionChanged ExplorerSelectionChangedEvent;
 
 	UE_API bool IsEditingSingleBlueprint() const;
 	

@@ -1320,28 +1320,38 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 	
 	if (!bWasAddNewItemClicked || !NewElement.IsValid())
 	{
-		TGuardValue<bool> Guard(Delegates.bSuspendSelectionDelegate, true);
-		ClearSelection();
-
-		// A rename replaced the selected row under a new key, so reselect that key rather than the stale pre-rename one
-		if (PendingSelectionKey.IsSet())
+		// The rebuild dropped the rows and their selection. Two things may be selected again here: what was selected
+		// before (Selection, captured at the top), or a key asked for before the refresh (PendingSelectionKey: a
+		// rename's new name, since a variable's key is its name and the old key no longer exists). The request wins.
+		const TOptional<FRigVMExplorerElementKey> Requested = PendingSelectionKey;
+		// Taken once: the request is for this refresh, not for every refresh after it.
+		PendingSelectionKey.Reset();
 		{
-			Selection.Reset();
-			Selection.Add(PendingSelectionKey.GetValue());
-			PendingSelectionKey.Reset();
-		}
-
-		if(!Selection.IsEmpty())
-		{
-			TArray<FRigVMExplorerElementKey> SelectedElements;
-			for(const FRigVMExplorerElementKey& SelectedPath : Selection)
+			// Silent: to a listener the selection has not changed, the same keys are selected before and after the
+			// rebuild, so neither the clearing nor the restore is reported.
+			TGuardValue<bool> Guard(Delegates.bSuspendSelectionDelegate, true);
+			// The widget's own selection still holds the rows the rebuild replaced; Selection below is the copy of their
+			// keys, by which the new rows are selected again.
+			ClearSelection();
+			if (!Requested.IsSet() && !Selection.IsEmpty())
 			{
-				SelectedElements.Add(SelectedPath);
-			}
-			if(!SelectedElements.IsEmpty())
-			{
+				TArray<FRigVMExplorerElementKey> SelectedElements = Selection;
 				SetSelection(SelectedElements);
 			}
+		}
+		if (Requested.IsSet())
+		{
+			// Reported: the selection moved from the old key to the requested one, and the rows exist now, so a
+			// listener (the Verse tab's band, the details view) can act on it.
+			TArray<FRigVMExplorerElementKey> SelectedElements = { Requested.GetValue() };
+			SetSelection(SelectedElements);
+		}
+		// A row that did not come back (deleted, filtered out, a request for a name the tree has not got) is a change
+		// too, and the silent paths above said nothing about it: the widget signals only for rows it found.
+		const bool bRequestReported = Requested.IsSet() && GetNumItemsSelected() > 0;
+		if (!bRequestReported && GetNumItemsSelected() < Selection.Num())
+		{
+			Delegates.HandleSelectionChanged(nullptr, ESelectInfo::Direct);
 		}
 
 		Selection = GetSelectedKeys();
@@ -1415,7 +1425,11 @@ TArray<FRigVMExplorerElementKey> SRigVMEditorGraphExplorerTreeView::GetSelectedK
 
 void SRigVMEditorGraphExplorerTreeView::SetSelection(TArray<FRigVMExplorerElementKey>& InSelectedKeys)
 {
-	ClearSelection();
+	{
+		// One report for the whole change, with the new rows selected, not one for the clearing first.
+		TGuardValue<bool> Guard(Delegates.bSuspendSelectionDelegate, true);
+		ClearSelection();
+	}
 	TArray<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>> Selection;
 	for (const FRigVMExplorerElementKey& Key : InSelectedKeys)
 	{

@@ -324,6 +324,33 @@ void SRigVMEditorGraphExplorer::SelectElementAfterRefresh(const FRigVMExplorerEl
 	}
 }
 
+void SRigVMEditorGraphExplorer::HandleSelectionChanged(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> InSelection, ESelectInfo::Type InSelectInfo)
+{
+	// The tree names the item that changed; what stands selected is the tree's whole selection, one key or none.
+	const TArray<FRigVMExplorerElementKey> Selected = TreeView->GetSelectedKeys();
+	const FRigVMExplorerElementKey Key = Selected.Num() == 1 ? Selected[0] : FRigVMExplorerElementKey();
+	// The details follow a variable selection however it was made, by the keyboard or another panel, not the click
+	// alone; a click has shown them already.
+	if (Key.Type == ERigVMExplorerElementType::Variable && !IsShowingVariableDetails(Key))
+	{
+		OnVariableClicked(Key);
+	}
+	SelectionChangedDelegate.Broadcast(Key);
+}
+
+bool SRigVMEditorGraphExplorer::IsShowingVariableDetails(const FRigVMExplorerElementKey& InVariable) const
+{
+	const TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
+	const TSharedPtr<SRigVMDetailsInspector> Inspector = Editor ? Editor->GetRigVMInspector() : nullptr;
+	FProperty* Property = Editor ? Editor->GetRigVMAssetInterface()->FindGeneratedPropertyByName(*InVariable.Name) : nullptr;
+	if (!Inspector.IsValid() || Property == nullptr)
+	{
+		return false;
+	}
+	const UPropertyWrapper* Wrapper = Property->GetUPropertyWrapper();
+	return Inspector->GetSelectedObjects().ContainsByPredicate([Wrapper](const TWeakObjectPtr<UObject>& InShown) { return InShown.Get() == Wrapper; });
+}
+
 void SRigVMEditorGraphExplorer::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
 {
 	switch (InNotifType)
@@ -590,6 +617,7 @@ void SRigVMEditorGraphExplorer::CreateWidgets()
 	Delegates.OnGetCustomPinFilters = FRigVMGraphExplorer_OnGetCustomPinFilters::CreateSP(this, &SRigVMEditorGraphExplorer::GetCustomPinFilters);
 	Delegates.OnReorderVariable = FRigVMGraphExplorer_OnReorderVariable::CreateSP(this, &SRigVMEditorGraphExplorer::OnReorderVariable);
 	Delegates.OnReorderLocalVariable = FRigVMGraphExplorer_OnReorderVariable::CreateSP(this, &SRigVMEditorGraphExplorer::OnReorderLocalVariable);
+	Delegates.OnSelectionChanged = FRigVMGraphExplorer_OnSelectionChanged::CreateSP(this, &SRigVMEditorGraphExplorer::HandleSelectionChanged);
 	
 	SAssignNew(TreeView, SRigVMEditorGraphExplorerTreeView, SharedThis(this))
 		.RigTreeDelegates(Delegates)

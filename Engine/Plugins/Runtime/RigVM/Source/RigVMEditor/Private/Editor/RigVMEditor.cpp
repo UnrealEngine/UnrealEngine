@@ -4858,6 +4858,15 @@ void FRigVMEditorBase::SetGraphExplorerWidget(TSharedPtr<SRigVMEditorGraphExplor
 {
 	GraphExplorerWidget = InWidget;
 	GetRigVMAssetInterface()->OnModified().AddSP(GraphExplorerWidget.ToSharedRef(), &SRigVMEditorGraphExplorer::HandleGraphModifiedEvent);
+	// Relayed by the editor, so a listener binds once while the explorer comes and goes with its tab.
+	GraphExplorerWidget->OnSelectionChanged().AddSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::HandleExplorerSelectionChanged);
+	// A new explorer selects nothing, and the one it replaces went without a word: listeners drop what it had selected.
+	HandleExplorerSelectionChanged(FRigVMExplorerElementKey());
+}
+
+void FRigVMEditorBase::HandleExplorerSelectionChanged(const FRigVMExplorerElementKey& InSelected)
+{
+	ExplorerSelectionChangedEvent.Broadcast(InSelected);
 }
 
 bool FRigVMEditorBase::IsEditingSingleBlueprint() const

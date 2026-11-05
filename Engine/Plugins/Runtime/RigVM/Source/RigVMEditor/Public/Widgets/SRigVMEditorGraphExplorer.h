@@ -27,6 +27,8 @@ class SGraphActionMenu;
 struct FCreateWidgetForActionData;
 class FRigVMEditorGraphExplorerTreeElement;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnRigVMExplorerSelectionChanged, const FRigVMExplorerElementKey& /*InSelected*/);
+
 class FMenuBuilder;
 class SSearchBox;
 class FUICommandList;
@@ -118,6 +120,9 @@ public:
 
 	UE_API void SelectElementAfterRefresh(const FRigVMExplorerElementKey& InKey);
 
+	/** The tree's selection changed: the one element selected, or an invalid key for none or several. */
+	FOnRigVMExplorerSelectionChanged& OnSelectionChanged() { return SelectionChangedDelegate; }
+
 	/** Returns a registry for Ed Graph Nodes that hold RigVMFunctionReferenceNodes */
 	const TSharedPtr<FRigVMEdGraphNodeRegistry>& GetEdGraphNodeFunctionRegistry() const { return EdGraphNodeFunctionRegistry; }
 
@@ -161,6 +166,10 @@ private:
 	void OnEventClicked(const FString& InEventPath);
 	void OnFunctionClicked(const FString& InFunctionPath);
 	void OnVariableClicked(const FRigVMExplorerElementKey& InVariable);
+	void HandleSelectionChanged(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> InSelection, ESelectInfo::Type InSelectInfo);
+	/** Whether the details inspector shows the variable's property. */
+	bool IsShowingVariableDetails(const FRigVMExplorerElementKey& InVariable) const;
+	FOnRigVMExplorerSelectionChanged SelectionChangedDelegate;
 	void OnGraphDoubleClicked(const FString& InGraphPath);
 	void OnEventDoubleClicked(const FString& InEventPath);
 	void OnFunctionDoubleClicked(const FString& InFunctionPath);
