@@ -8,6 +8,7 @@
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "ContextMenu/ErrorTextUtils.h"
+#include "Describe/ProvenanceDescribeUtils.h"
 #include "DesktopPlatformModule.h"
 #include "Dialog/SCustomDialog.h"
 #include "EditorDirectories.h"
@@ -92,7 +93,7 @@ constexpr const TCHAR* MenuOwnerName = TEXT("ProvenanceTestContextMenu");
 static TAutoConsoleVariable<bool> CVarEnableTestContextActions(
 	TEXT("c2pa.EnableTestContextActions"),
 	false,
-	TEXT("Whether the \"Provenance Test\" context menu actions appear on assets in the content browser.")
+	TEXT("Whether the developer-only \"Provenance Test\" context menu actions, which create, edit and sign provenance by hand, appear on assets in the content browser. Viewing provenance does not need this.")
 	);
 
 /**
@@ -1289,205 +1290,18 @@ static void LogRecordedAssetInfo(const UObject& InAsset, const AssetProvenance::
 	}
 }
 
-static const TCHAR* GetActionTypeName(AssetProvenance::EProvenanceActionType InActionType)
+using ELogDetail = ProvenanceDescribeUtils::EActionDetail;
+using ProvenanceDescribeUtils::GetManifestDisplayName;
+
+/** Writes one described action, and its detail lines when they were asked for. */
+static void LogActionText(const ProvenanceDescribeUtils::FActionText& InText)
 {
-	static_assert(static_cast<int32>(AssetProvenance::EProvenanceActionType::Count) == 8, "EProvenanceActionType gained a value; name it below.");
-	switch (InActionType)
+	UE_LOGF(LogAssetProvenanceUI, Log, "    %ls%ls%ls", *InText.Kind, InText.Summary.IsEmpty() ? TEXT("") : TEXT(" - "), *InText.Summary);
+
+	for (const FString& DetailLine : InText.Detail)
 	{
-	case AssetProvenance::EProvenanceActionType::Created: return TEXT("Created");
-	case AssetProvenance::EProvenanceActionType::Opened: return TEXT("Opened");
-	case AssetProvenance::EProvenanceActionType::Placed: return TEXT("Placed");
-	case AssetProvenance::EProvenanceActionType::Edited: return TEXT("Edited");
-	case AssetProvenance::EProvenanceActionType::Converted: return TEXT("Converted");
-	case AssetProvenance::EProvenanceActionType::AssetPathChanged: return TEXT("AssetPathChanged");
-	case AssetProvenance::EProvenanceActionType::EngineVersionChanged: return TEXT("EngineVersionChanged");
-	case AssetProvenance::EProvenanceActionType::Unknown: return TEXT("Unknown");
-	default: checkNoEntry(); return TEXT("");
+		UE_LOGF(LogAssetProvenanceUI, Log, "      %ls", *DetailLine);
 	}
-}
-
-static const TCHAR* GetCreationSourceTypeName(AssetProvenance::ECreationSourceType InSourceType)
-{
-	static_assert(static_cast<int32>(AssetProvenance::ECreationSourceType::Count) == 4, "ECreationSourceType gained a value; name it below.");
-	switch (InSourceType)
-	{
-	case AssetProvenance::ECreationSourceType::Human: return TEXT("a human");
-	case AssetProvenance::ECreationSourceType::DigitalCapture: return TEXT("a digital capture");
-	case AssetProvenance::ECreationSourceType::ComputationalCapture: return TEXT("a computational capture");
-	case AssetProvenance::ECreationSourceType::PureAlgorithmicMedia: return TEXT("an algorithm alone");
-	default: checkNoEntry(); return TEXT("");
-	}
-}
-
-static const TCHAR* GetHumanEditTypeName(AssetProvenance::EHumanEditType InEditType)
-{
-	static_assert(static_cast<int32>(AssetProvenance::EHumanEditType::Count) == 2, "EHumanEditType gained a value; name it below.");
-	switch (InEditType)
-	{
-	case AssetProvenance::EHumanEditType::ManualTools: return TEXT("a human using non-generative tools");
-	case AssetProvenance::EHumanEditType::AlgorithmicPass: return TEXT("an algorithm a human set going");
-	default: checkNoEntry(); return TEXT("");
-	}
-}
-
-static const TCHAR* GetGenerativeEditTypeName(AssetProvenance::EGenerativeEditType InEditType)
-{
-	static_assert(static_cast<int32>(AssetProvenance::EGenerativeEditType::Count) == 3, "EGenerativeEditType gained a value; name it below.");
-	switch (InEditType)
-	{
-	case AssetProvenance::EGenerativeEditType::AlteredExistingContent: return TEXT("generative AI, altering what was there");
-	case AssetProvenance::EGenerativeEditType::RegeneratedWholeOutput: return TEXT("generative AI, regenerating the whole output");
-	case AssetProvenance::EGenerativeEditType::GeneratedCombinedElement: return TEXT("generative AI, combining in what it generated");
-	default: checkNoEntry(); return TEXT("");
-	}
-}
-
-static const TCHAR* GetPlacedSourceTypeName(AssetProvenance::EPlacedSourceType InSourceType)
-{
-	static_assert(static_cast<int32>(AssetProvenance::EPlacedSourceType::Count) == 3, "EPlacedSourceType gained a value; name it below.");
-	switch (InSourceType)
-	{
-	case AssetProvenance::EPlacedSourceType::Human: return TEXT("a human");
-	case AssetProvenance::EPlacedSourceType::GenerativeInPlace: return TEXT("generative AI, adapting what it placed");
-	case AssetProvenance::EPlacedSourceType::GenerativeElement: return TEXT("generative AI, combining an element in");
-	default: checkNoEntry(); return TEXT("");
-	}
-}
-
-static const TCHAR* GetHumanOversightLevelName(AssetProvenance::EHumanOversightLevel InLevel)
-{
-	static_assert(static_cast<int32>(AssetProvenance::EHumanOversightLevel::Count) == 4, "EHumanOversightLevel gained a value; name it below.");
-	switch (InLevel)
-	{
-	case AssetProvenance::EHumanOversightLevel::Unstated: return TEXT("nothing said about human involvement");
-	case AssetProvenance::EHumanOversightLevel::FullyAutonomous: return TEXT("nobody reviewed the output");
-	case AssetProvenance::EHumanOversightLevel::PromptGuided: return TEXT("prompted by a person, output unreviewed");
-	case AssetProvenance::EHumanOversightLevel::HumanValidated: return TEXT("a person reviewed the output");
-	default: checkNoEntry(); return TEXT("");
-	}
-}
-
-static const TCHAR* GetIngredientRelationshipName(AssetProvenance::EIngredientRelationship InRelationship)
-{
-	static_assert(static_cast<int32>(AssetProvenance::EIngredientRelationship::Count) == 4, "EIngredientRelationship gained a value; name it below.");
-	switch (InRelationship)
-	{
-	case AssetProvenance::EIngredientRelationship::ParentOf: return TEXT("carried forward from");
-	case AssetProvenance::EIngredientRelationship::ComponentOf: return TEXT("placed");
-	case AssetProvenance::EIngredientRelationship::InputTo: return TEXT("fed in");
-	case AssetProvenance::EIngredientRelationship::Other: return TEXT("related in some way to");
-	default: checkNoEntry(); return TEXT("");
-	}
-}
-
-/** @return What the disclosure says, as a clause naming the model and how closely a person watched it. */
-static FString DescribeDisclosure(const AssetProvenance::FAIUsageDisclosure& InDisclosure)
-{
-	const FString ModelName = InDisclosure.Model.ModelName.IsEmpty() ? TEXT("an unnamed model") : InDisclosure.Model.ModelName;
-	if (InDisclosure.Oversight == AssetProvenance::EHumanOversightLevel::Unstated)
-	{
-		// The specification makes the level optional, so a disclosure from another tool may well name only its model.
-		return FString::Printf(TEXT("using %s"), *ModelName);
-	}
-
-	return FString::Printf(TEXT("using %s (%s)"), *ModelName, GetHumanOversightLevelName(InDisclosure.Oversight));
-}
-
-/** @return What the ingredient carries beyond its identifier, or empty if it carries nothing. */
-static FString DescribeIngredient(const AssetProvenance::FUnrealIngredientData& InIngredient)
-{
-	TArray<FString> Parts;
-	if (!InIngredient.Label.IsEmpty())
-	{
-		Parts.Add(FString::Printf(TEXT("shown as \"%s\""), *InIngredient.Label));
-	}
-
-	if (!InIngredient.Description.IsEmpty())
-	{
-		Parts.Add(FString::Printf(TEXT("\"%s\""), *InIngredient.Description));
-	}
-
-	if (!InIngredient.Tags.IsEmpty())
-	{
-		Parts.Add(FString::Printf(TEXT("tagged %s"), *FString::JoinBy(InIngredient.Tags, TEXT(", "), [](FName Tag) { return Tag.ToString(); })));
-	}
-
-	for (const TPair<FString, FInstancedStruct>& Entry : InIngredient.CustomData)
-	{
-		const UScriptStruct* const Struct = Entry.Value.GetScriptStruct();
-		Parts.Add(FString::Printf(TEXT("carrying %s as '%s'"), Struct ? *Struct->GetName() : TEXT("nothing"), *Entry.Key));
-	}
-
-	return FString::Join(Parts, TEXT(", "));
-}
-
-/** How much of what a manifest records the log is asked to show. */
-enum class ELogDetail : uint8
-{
-	/** What was done, and what each action says about itself. */
-	Actions,
-
-	/** The same, plus the prompt and the ingredients each action names, each on a line of its own. */
-	ActionsAndIngredients
-};
-
-//~ Begin the generic view - what any manifest is obliged to carry, and so reads the same whoever wrote it.
-
-/**
- * @return How the work was performed, out of whichever vocabulary fits the action, or empty if it says nothing.
- *
- * Asked of every vocabulary rather than only the one the action's type suggests, because each already answers unset for
- * an action it does not describe.
- */
-static FString DescribeHowPerformed(const AssetProvenance::IGenericManifestReader& InReader, int32 InIndex)
-{
-	if (const TOptional<AssetProvenance::ECreationSourceType> Creation = InReader.GetCreationType(InIndex))
-	{
-		return GetCreationSourceTypeName(*Creation);
-	}
-
-	if (const TOptional<AssetProvenance::EHumanEditType> HumanEdit = InReader.GetHumanEditType(InIndex))
-	{
-		return GetHumanEditTypeName(*HumanEdit);
-	}
-
-	if (const TOptional<AssetProvenance::EGenerativeEditType> GenerativeEdit = InReader.GetGenerativeEditType(InIndex))
-	{
-		return GetGenerativeEditTypeName(*GenerativeEdit);
-	}
-
-	if (const TOptional<AssetProvenance::EPlacedSourceType> Placed = InReader.GetPlacedSourceType(InIndex))
-	{
-		return GetPlacedSourceTypeName(*Placed);
-	}
-
-	// A generative creation lands here: ECreationSourceType has no value for it, and IsActionByAI is what says so.
-	return InReader.IsActionByAI(InIndex) ? TEXT("generative AI") : FString();
-}
-
-/** @return What the action carries beyond its type, as much of it as the generic view can see. */
-static FString DescribeGenericAction(const AssetProvenance::IGenericManifestReader& InReader, int32 InIndex)
-{
-	const AssetProvenance::FBaseActionData ActionData = InReader.GetActionData(InIndex);
-
-	TArray<FString> Parts;
-	if (!ActionData.Description.IsEmpty())
-	{
-		Parts.Add(FString::Printf(TEXT("\"%s\""), *ActionData.Description));
-	}
-
-	const FString HowPerformed = DescribeHowPerformed(InReader, InIndex);
-	if (!HowPerformed.IsEmpty())
-	{
-		Parts.Add(FString::Printf(TEXT("by %s"), *HowPerformed));
-	}
-
-	if (ActionData.TimeUtc)
-	{
-		Parts.Add(FString::Printf(TEXT("at %s"), *ActionData.TimeUtc->ToIso8601()));
-	}
-
-	return FString::Join(Parts, TEXT(", "));
 }
 
 /** Writes what the manifest says was done, from what the standard alone defines. */
@@ -1501,250 +1315,13 @@ static void LogGenericActions(const AssetProvenance::IGenericManifestReader& InR
 
 	for (int32 Index = 0; Index < NumActions; ++Index)
 	{
-		const FString ActionText = DescribeGenericAction(InReader, Index);
-		UE_LOGF(LogAssetProvenanceUI, Log, "    %ls%ls%ls",
-			GetActionTypeName(InReader.GetActionType(Index)), ActionText.IsEmpty() ? TEXT("") : TEXT(" - "), *ActionText);
-
-		if (InDetail != ELogDetail::ActionsAndIngredients)
-		{
-			continue;
-		}
-
-		// Each says how it relates to the asset, which is the only thing separating what was placed into the content from
-		// what merely went into producing it - and the only place the generic view sees a prompt at all, as an input it
-		// can name but not read.
-		for (const AssetProvenance::FGenericIngredientData& Ingredient : InReader.GetIngredients(Index))
-		{
-			const FString Label = Ingredient.Label.IsEmpty() ? TEXT("(unnamed)") : Ingredient.Label;
-			const FString Described = Ingredient.Description.IsEmpty()
-				? FString()
-				: FString::Printf(TEXT(" - \"%s\""), *Ingredient.Description);
-			UE_LOGF(LogAssetProvenanceUI, Log, "      %ls '%ls'%ls",
-				GetIngredientRelationshipName(Ingredient.Relationship), *Label, *Described);
-		}
+		LogActionText(ProvenanceDescribeUtils::DescribeGenericAction(InReader, Index, InDetail));
 	}
 
-	// Listed apart from the actions because they cannot be attached to one: the reference tying a disclosure to the
-	// action that used it is Unreal's own, so a generic read can only say which models the manifest names.
-	for (const AssetProvenance::FAIUsageDisclosure& Disclosure : InReader.GetAIUsageDisclosures())
+	for (const FString& DisclosureLine : ProvenanceDescribeUtils::DescribeDisclosures(InReader))
 	{
-		UE_LOGF(LogAssetProvenanceUI, Log, "    Discloses %ls", *DescribeDisclosure(Disclosure));
+		UE_LOGF(LogAssetProvenanceUI, Log, "    %ls", *DisclosureLine);
 	}
-}
-
-//~ Begin the Unreal view - everything above, plus what rests on a convention of ours.
-
-/** One action, ready to be written: the clauses that go on its own line, and the lines that go under it. */
-struct FActionLogLines
-{
-	FString Summary;
-	TArray<FString> Detail;
-};
-
-/**
- * @return InKindParts with what the action says about itself around them, as one line.
- *
- * What any action carries brackets what its kind carries: the description opens the line, and the timestamp, tags and
- * custom data close it, whichever kind of action this is.
- */
-static FString JoinActionParts(const AssetProvenance::FUnrealActionData& InActionData, TArray<FString> InKindParts)
-{
-	TArray<FString> Parts;
-	if (!InActionData.Description.IsEmpty())
-	{
-		Parts.Add(FString::Printf(TEXT("\"%s\""), *InActionData.Description));
-	}
-
-	Parts.Append(MoveTemp(InKindParts));
-
-	if (InActionData.TimeUtc)
-	{
-		Parts.Add(FString::Printf(TEXT("at %s"), *InActionData.TimeUtc->ToIso8601()));
-	}
-
-	if (!InActionData.Tags.IsEmpty())
-	{
-		Parts.Add(FString::Printf(TEXT("tagged %s"), *FString::JoinBy(InActionData.Tags, TEXT(", "), [](FName Tag) { return Tag.ToString(); })));
-	}
-
-	for (const TPair<FString, FInstancedStruct>& Entry : InActionData.CustomData)
-	{
-		const UScriptStruct* const Struct = Entry.Value.GetScriptStruct();
-		Parts.Add(FString::Printf(TEXT("carrying %s as '%s'"), Struct ? *Struct->GetName() : TEXT("nothing"), *Entry.Key));
-	}
-
-	return FString::Join(Parts, TEXT(", "));
-}
-
-/** @return What a generative action discloses, and what it was asked for where that still fits on one line. */
-static TArray<FString> DescribeGenerativeParts(
-	const TOptional<AssetProvenance::FAIUsageDisclosure>& InDisclosure,
-	const TOptional<AssetProvenance::FPrompt>& InPrompt,
-	ELogDetail InDetail)
-{
-	TArray<FString> Parts;
-	if (InDisclosure)
-	{
-		Parts.Add(DescribeDisclosure(*InDisclosure));
-	}
-	else
-	{
-		// Worth saying rather than leaving silent: the action claims generative work and discloses nothing about it, which
-		// is legal and is exactly what a reader should be able to notice.
-		Parts.Add(TEXT("disclosing no model"));
-	}
-
-	// Only in the summary. A prompt can run to a paragraph, and buried among half a dozen comma-separated clauses it is
-	// unreadable - so the detailed view gives it a line of its own instead.
-	if (InDetail == ELogDetail::Actions && InPrompt)
-	{
-		Parts.Add(FString::Printf(TEXT("prompted with \"%s\""), *InPrompt->Text));
-	}
-
-	return Parts;
-}
-
-/** @return The lines a generative action's prompt and inputs get to themselves. */
-static TArray<FString> DescribeGenerativeDetail(
-	const TOptional<AssetProvenance::FPrompt>& InPrompt,
-	TConstArrayView<AssetProvenance::FUnrealIngredientData> InInputs)
-{
-	TArray<FString> Lines;
-
-	// First, and in full. It is the one input whose content the manifest actually carries, so it is the one worth reading
-	// rather than merely identifying - and the only reason the detailed view is worth running on a generative action.
-	if (InPrompt)
-	{
-		Lines.Add(FString::Printf(TEXT("prompted with: \"%s\""), *InPrompt->Text));
-	}
-
-	for (const AssetProvenance::FUnrealIngredientData& Ingredient : InInputs)
-	{
-		const FString Described = DescribeIngredient(Ingredient);
-		Lines.Add(FString::Printf(TEXT("fed to the model: '%s'%s%s"),
-			*Ingredient.ID, Described.IsEmpty() ? TEXT("") : TEXT(" - "), *Described));
-	}
-
-	return Lines;
-}
-
-static FActionLogLines DescribeCreationByHuman(const AssetProvenance::FCreationByHumanActionData& InAction)
-{
-	FActionLogLines Lines;
-	Lines.Summary = JoinActionParts(InAction, { FString::Printf(TEXT("by %s"), GetCreationSourceTypeName(InAction.SourceType)) });
-	return Lines;
-}
-
-static FActionLogLines DescribeCreationByAI(const AssetProvenance::FCreationByAIActionData& InAction, ELogDetail InDetail)
-{
-	TArray<FString> Parts = { FString(TEXT("by generative AI")) };
-	Parts.Append(DescribeGenerativeParts(InAction.Disclosure, InAction.Prompt, InDetail));
-
-	FActionLogLines Lines;
-	Lines.Summary = JoinActionParts(InAction, MoveTemp(Parts));
-	Lines.Detail = DescribeGenerativeDetail(InAction.Prompt, InAction.Inputs);
-	return Lines;
-}
-
-static FActionLogLines DescribeEditByHuman(const AssetProvenance::FEditByHumanActionData& InAction)
-{
-	FActionLogLines Lines;
-	Lines.Summary = JoinActionParts(InAction, { FString::Printf(TEXT("by %s"), GetHumanEditTypeName(InAction.EditType)) });
-	return Lines;
-}
-
-static FActionLogLines DescribeEditByAI(const AssetProvenance::FEditByAIActionData& InAction, ELogDetail InDetail)
-{
-	TArray<FString> Parts = { FString::Printf(TEXT("by %s"), GetGenerativeEditTypeName(InAction.EditType)) };
-	Parts.Append(DescribeGenerativeParts(InAction.Disclosure, InAction.Prompt, InDetail));
-
-	FActionLogLines Lines;
-	Lines.Summary = JoinActionParts(InAction, MoveTemp(Parts));
-	Lines.Detail = DescribeGenerativeDetail(InAction.Prompt, InAction.Inputs);
-	return Lines;
-}
-
-static FActionLogLines DescribePlacement(const AssetProvenance::FPlacementActionData& InAction)
-{
-	FActionLogLines Lines;
-	Lines.Summary = JoinActionParts(InAction, { FString::Printf(TEXT("by %s"), GetPlacedSourceTypeName(InAction.SourceType)) });
-
-	for (const AssetProvenance::FUnrealIngredientData& Ingredient : InAction.Placed)
-	{
-		const FString Described = DescribeIngredient(Ingredient);
-		Lines.Detail.Add(FString::Printf(TEXT("placed '%s'%s%s"),
-			*Ingredient.ID, Described.IsEmpty() ? TEXT("") : TEXT(" - "), *Described));
-	}
-
-	return Lines;
-}
-
-/**
- * @return The action at InIndex, as the Unreal view sees it.
- *
- * The type decides which accessor answers, and where a kind has two the generative one is asked first: whether a model
- * was involved is the distinction the pair exists to draw.
- */
-static FActionLogLines DescribeUnrealAction(const AssetProvenance::IUnrealManifestReader& InReader, int32 InIndex, ELogDetail InDetail)
-{
-	static_assert(static_cast<int32>(AssetProvenance::EProvenanceActionType::Count) == 8,
-		"EProvenanceActionType gained a value; decide whether it has an accessor of its own below.");
-
-	switch (InReader.GetActionType(InIndex))
-	{
-	case AssetProvenance::EProvenanceActionType::Created:
-	{
-		if (const TOptional<AssetProvenance::FCreationByAIActionData> Creation = InReader.GetCreationByAI(InIndex))
-		{
-			return DescribeCreationByAI(*Creation, InDetail);
-		}
-
-		if (const TOptional<AssetProvenance::FCreationByHumanActionData> Creation = InReader.GetCreationByHuman(InIndex))
-		{
-			return DescribeCreationByHuman(*Creation);
-		}
-
-		break;
-	}
-	case AssetProvenance::EProvenanceActionType::Edited:
-	{
-		if (const TOptional<AssetProvenance::FEditByAIActionData> Edit = InReader.GetEditByAI(InIndex))
-		{
-			return DescribeEditByAI(*Edit, InDetail);
-		}
-
-		if (const TOptional<AssetProvenance::FEditByHumanActionData> Edit = InReader.GetEditByHuman(InIndex))
-		{
-			return DescribeEditByHuman(*Edit);
-		}
-
-		break;
-	}
-	case AssetProvenance::EProvenanceActionType::Placed:
-	{
-		if (const TOptional<AssetProvenance::FPlacementActionData> Placement = InReader.GetPlacement(InIndex))
-		{
-			return DescribePlacement(*Placement);
-		}
-
-		break;
-	}
-	case AssetProvenance::EProvenanceActionType::Opened: [[fallthrough]];
-	case AssetProvenance::EProvenanceActionType::Converted: [[fallthrough]];
-	case AssetProvenance::EProvenanceActionType::AssetPathChanged: [[fallthrough]];
-	case AssetProvenance::EProvenanceActionType::EngineVersionChanged: [[fallthrough]];
-	case AssetProvenance::EProvenanceActionType::Unknown:
-		break;
-	default:
-		checkNoEntry();
-		break;
-	}
-
-	// Everything the typed accessors do not cover, and everything they declined - an action stating a source type none of
-	// the vocabularies has a value for still says the rest of what any action says.
-	FActionLogLines Lines;
-	Lines.Summary = JoinActionParts(InReader.GetActionData(InIndex), {});
-	return Lines;
 }
 
 /** Writes what an Unreal manifest says was done, knowing what Unreal meant by it. */
@@ -1759,27 +1336,8 @@ static void LogUnrealActions(const AssetProvenance::IUnrealManifestReader& InRea
 
 	for (int32 Index = 0; Index < NumActions; ++Index)
 	{
-		const FActionLogLines Lines = DescribeUnrealAction(InReader, Index, InDetail);
-		UE_LOGF(LogAssetProvenanceUI, Log, "    %ls%ls%ls",
-			GetActionTypeName(InReader.GetActionType(Index)), Lines.Summary.IsEmpty() ? TEXT("") : TEXT(" - "), *Lines.Summary);
-
-		if (InDetail != ELogDetail::ActionsAndIngredients)
-		{
-			continue;
-		}
-
-		for (const FString& DetailLine : Lines.Detail)
-		{
-			UE_LOGF(LogAssetProvenanceUI, Log, "      %ls", *DetailLine);
-		}
+		LogActionText(ProvenanceDescribeUtils::DescribeUnrealAction(InReader, Index, InDetail));
 	}
-}
-
-/** @return What to call the manifest in a listing, which is its own title where it has one. */
-static FString GetManifestDisplayName(const AssetProvenance::IGenericManifestReader& InManifestReader)
-{
-	const TOptional<FString> Title = InManifestReader.GetTitle();
-	return Title && !Title->IsEmpty() ? *Title : FString(TEXT("(untitled)"));
 }
 
 static void LogManifestActions(const AssetProvenance::IProvenanceReader& InProvenanceReader, ELogDetail InDetail)

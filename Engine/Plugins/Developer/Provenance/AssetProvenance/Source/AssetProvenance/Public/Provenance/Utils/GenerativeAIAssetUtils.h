@@ -6,6 +6,11 @@
 
 struct FAssetData;
 
+namespace UE::AssetProvenance
+{
+class IProvenanceReader;
+}
+
 /**
  * Whether an asset's provenance says a generative AI model was involved in making it, answered from the asset registry so
  * the asset does not have to be loaded.
@@ -21,4 +26,10 @@ namespace UE::AssetProvenance::GenerativeAIAssetUtils
  * service produced the asset.
  */
 ASSETPROVENANCE_API bool RecordsGenerativeAI(const FAssetData& InAssetData);
+
+/**
+ * @return Whether any action in any manifest InReader holds, ingredients' included, was done by a generative AI model.
+ * The rule the asset registry tag above is recorded by, for a caller that already has the provenance data loaded.
+ */
+ASSETPROVENANCE_API bool RecordsGenerativeAI(const IProvenanceReader& InReader);
 }
