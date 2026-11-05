@@ -46,6 +46,15 @@ void UGeometryCollectionCache::GetAssetRegistryTags(FAssetRegistryTagsContext Co
 	Context.AddTag(FAssetRegistryTag(TagName_StateGuid, SupportedCollection ? CompatibleCollectionState.ToString() : FString("INVALID"), FAssetRegistryTag::TT_Hidden));
 }
 
+#if WITH_EDITOR
+void UGeometryCollectionCache::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add(TagName_Name).SetDisplayName(NSLOCTEXT("GeometryCollectionCache", "CollectionNameTagDisplayName", "Collection Name"));
+}
+#endif
+
 UGeometryCollectionCache* UGeometryCollectionCache::CreateCacheForCollection(const UGeometryCollection* InCollection)
 {
 	UGeometryCollectionCache* ResultCache = nullptr;

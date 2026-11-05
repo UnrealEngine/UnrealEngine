@@ -390,6 +390,9 @@ public:
 	virtual void PostLoad() override;
 	virtual bool IsPostLoadThreadSafe() const override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+#if WITH_EDITOR
+	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif // WITH_EDITOR
 	bool UsesCPUCollision() const;
 	virtual bool CanBeClusterRoot() const override;
 	virtual void Serialize(FArchive& Ar) override;

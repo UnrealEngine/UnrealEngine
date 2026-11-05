@@ -72,6 +72,8 @@ class UObjectRedirector : public UObject
 	virtual bool GetNativePropertyValues( TMap<FString,FString>& out_PropertyValues, uint32 ExportFlags=0 ) const override;
 
 #if WITH_EDITOR
+	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+
 	/** @return TRUE when serializing the reference to the destination object. */
 	bool IsSerializingDestinationObject() const
 	{

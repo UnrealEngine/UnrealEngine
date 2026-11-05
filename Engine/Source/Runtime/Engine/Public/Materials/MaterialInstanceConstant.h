@@ -44,6 +44,7 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	virtual ENGINE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual ENGINE_API void UpdateCachedData() override final;
 	virtual ENGINE_API void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	virtual ENGINE_API void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 #endif
 
 	/** Physical material mask to use for this graphics material. Used for sounds, effects etc.*/

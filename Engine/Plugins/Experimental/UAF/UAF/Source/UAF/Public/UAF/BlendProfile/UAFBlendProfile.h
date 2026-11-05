@@ -46,6 +46,7 @@ public:
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 #endif
 	// End UObject
 

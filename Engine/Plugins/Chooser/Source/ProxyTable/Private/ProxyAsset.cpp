@@ -27,6 +27,15 @@ void UProxyAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UProxyAsset::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add(TypeTagName).SetDisplayName(NSLOCTEXT("ProxyAsset", "ProxyTypeTagDisplayName", "Proxy Type"));
+}
+#endif
+
 void UProxyAsset::BeginDestroy()
 {
 #if WITH_EDITOR

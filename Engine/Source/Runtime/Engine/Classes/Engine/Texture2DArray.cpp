@@ -567,6 +567,16 @@ void UTexture2DArray::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UTexture2DArray::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Dimensions").SetDisplayName(LOCTEXT("DimensionsTagDisplayName", "Dimensions"));
+	OutMetadata.Add("Format").SetDisplayName(LOCTEXT("FormatTagDisplayName", "Format"));
+}
+#endif // WITH_EDITOR
+
 FString UTexture2DArray::GetDesc() 
 {
 	return FString::Printf(TEXT("Array: %dx%d*%d [%s]"),

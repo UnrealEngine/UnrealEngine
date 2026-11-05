@@ -386,6 +386,9 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+#if WITH_EDITOR
+	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif // WITH_EDITOR
 //End UObject Interface
 
 public:

@@ -45,6 +45,20 @@ void UChaosCacheCollection::GetAssetRegistryTags(FAssetRegistryTagsContext Conte
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UChaosCacheCollection::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add(TEXT("Number of Observed Components")).SetDisplayName(NSLOCTEXT("ChaosCacheCollection", "NumberOfObservedComponentsTagDisplayName", "Number of Observed Components"));
+	OutMetadata.Add(TEXT("Recorded Duration")).SetDisplayName(NSLOCTEXT("ChaosCacheCollection", "RecordedDurationTagDisplayName", "Recorded Duration"));
+	OutMetadata.Add(TEXT("Recorded Frames")).SetDisplayName(NSLOCTEXT("ChaosCacheCollection", "RecordedFramesTagDisplayName", "Recorded Frames"));
+	OutMetadata.Add(TEXT("Total Tracks")).SetDisplayName(NSLOCTEXT("ChaosCacheCollection", "TotalTracksTagDisplayName", "Total Tracks"));
+	OutMetadata.Add(TEXT("Total Transform Keys")).SetDisplayName(NSLOCTEXT("ChaosCacheCollection", "TotalTransformKeysTagDisplayName", "Total Transform Keys"));
+	OutMetadata.Add(TEXT("Estimated Transform Memory")).SetDisplayName(NSLOCTEXT("ChaosCacheCollection", "EstimatedTransformMemoryTagDisplayName", "Estimated Transform Memory"));
+}
+#endif
+
 UChaosCache* UChaosCacheCollection::FindCache(const FName& CacheName) const
 {
 	TObjectPtr<UChaosCache> const* ExistingCache = Algo::FindByPredicate(Caches, [&CacheName](const UChaosCache* Test)

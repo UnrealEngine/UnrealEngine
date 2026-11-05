@@ -106,6 +106,15 @@ void UObjectRedirector::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 	Context.AddTag(FAssetRegistryTag("DestinationObject", DestVal, UObject::FAssetRegistryTag::TT_Alphabetical));
 }
 
+#if WITH_EDITOR
+void UObjectRedirector::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("DestinationObject").SetDisplayName(NSLOCTEXT("ObjectRedirector", "DestinationObjectTagDisplayName", "Destination Object"));
+}
+#endif
+
 /**
  * Callback for retrieving a textual representation of natively serialized properties.  Child classes should implement this method if they wish
  * to have natively serialized property values included in things like diffcommandlet output.

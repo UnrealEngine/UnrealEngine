@@ -7107,6 +7107,11 @@ void UStaticMesh::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetad
 		FAssetRegistryTagMetadata()
 			.SetDisplayName(NSLOCTEXT("UStaticMesh", "PhysicsSize_Label", "Physics Size"))
 		);
+
+	OutMetadata.Add("BuildRequiredMemoryEstimate",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UStaticMesh", "BuildRequiredMemoryEstimate_Label", "Build Required Memory Estimate"))
+		);
 }
 #endif
 

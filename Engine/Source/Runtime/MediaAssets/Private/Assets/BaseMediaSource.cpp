@@ -34,6 +34,16 @@ void UBaseMediaSource::GetAssetRegistryTags(FAssetRegistryTagsContext Context) c
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UBaseMediaSource::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Url").SetDisplayName(NSLOCTEXT("BaseMediaSource", "UrlTagDisplayName", "Url"));
+	OutMetadata.Add("Validate").SetDisplayName(NSLOCTEXT("BaseMediaSource", "ValidateTagDisplayName", "Validate"));
+}
+#endif
+
 void UBaseMediaSource::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 #if WITH_EDITORONLY_DATA

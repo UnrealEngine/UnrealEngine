@@ -160,6 +160,15 @@ void UNNEModelData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UNNEModelData::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("TargetRuntimes").SetDisplayName(NSLOCTEXT("NNEModelData", "TargetRuntimesTagDisplayName", "Target Runtimes"));
+}
+#endif
+
 void UNNEModelData::Serialize(FArchive& Ar)
 {
 	// Store the asset version (no effect in load)

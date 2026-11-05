@@ -354,6 +354,16 @@ void UVolumeTexture::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UVolumeTexture::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Dimensions").SetDisplayName(LOCTEXT("DimensionsTagDisplayName", "Dimensions"));
+	OutMetadata.Add("Format").SetDisplayName(LOCTEXT("FormatTagDisplayName", "Format"));
+}
+#endif // WITH_EDITOR
+
 void UVolumeTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
 #if WITH_EDITOR

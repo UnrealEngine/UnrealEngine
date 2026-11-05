@@ -3338,6 +3338,15 @@ void UNiagaraScript::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 #endif
 }
 
+#if WITH_EDITOR
+void UNiagaraScript::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add(GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, LibraryVisibility)).SetDisplayName(NSLOCTEXT("NiagaraScript", "LibraryVisibilityTagDisplayName", "Library Visibility"));
+}
+#endif
+
 void UNiagaraScript::BeginDestroy()
 {
 	Super::BeginDestroy();

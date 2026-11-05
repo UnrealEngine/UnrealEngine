@@ -96,6 +96,17 @@ void UMidiFile::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 
 }
 
+#if WITH_EDITOR
+void UMidiFile::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("NumTracks").SetDisplayName(LOCTEXT("NumTracksTagDisplayName", "Num Tracks"));
+	OutMetadata.Add("InitialTempo").SetDisplayName(LOCTEXT("InitialTempoTagDisplayName", "Initial Tempo"));
+	OutMetadata.Add("Length").SetDisplayName(LOCTEXT("LengthTagDisplayName", "Length"));
+}
+#endif
+
 #if WITH_EDITORONLY_DATA
 FString UMidiFile::GetImportedSrcFilePath() const
 {

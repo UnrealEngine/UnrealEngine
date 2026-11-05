@@ -118,6 +118,15 @@ void UGeometryCache::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UGeometryCache::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Total Tracks").SetDisplayName(LOCTEXT("TotalTracksTagDisplayName", "Total Tracks"));
+}
+#endif
+
 void UGeometryCache::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);

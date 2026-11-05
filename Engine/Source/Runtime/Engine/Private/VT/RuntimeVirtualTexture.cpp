@@ -686,6 +686,13 @@ void URuntimeVirtualTexture::PostLoad()
 
 #if WITH_EDITOR
 
+void URuntimeVirtualTexture::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Size").SetDisplayName(NSLOCTEXT("RuntimeVirtualTexture", "SizeTagDisplayName", "Size"));
+}
+
 void URuntimeVirtualTexture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

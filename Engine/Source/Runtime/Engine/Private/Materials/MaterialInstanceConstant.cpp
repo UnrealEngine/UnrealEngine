@@ -201,6 +201,13 @@ void UMaterialInstanceConstant::GetAssetRegistryTags(FAssetRegistryTagsContext C
 	Context.AddTag(FAssetRegistryTag("HasStaticPermutationResource", bHasStaticPermutationResource ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
 }
 
+void UMaterialInstanceConstant::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("HasStaticPermutationResource").SetDisplayName(NSLOCTEXT("MaterialInstanceConstant", "HasStaticPermutationResourceTagDisplayName", "Has Static Permutation Resource"));
+}
+
 #if WITH_EDITOR
 void FMaterialInstanceCachedData::InitializeForConstant(const FMaterialLayersFunctions* Layers, const FMaterialLayersFunctions* ParentLayers)
 {

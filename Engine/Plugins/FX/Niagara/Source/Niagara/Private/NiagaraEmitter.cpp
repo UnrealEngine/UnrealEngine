@@ -1081,6 +1081,18 @@ void UNiagaraEmitter::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UNiagaraEmitter::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("VersioningEnabled").SetDisplayName(NSLOCTEXT("NiagaraEmitter", "VersioningEnabledTagDisplayName", "Versioning Enabled"));
+	OutMetadata.Add("HasGPUEmitter").SetDisplayName(NSLOCTEXT("NiagaraEmitter", "HasGPUEmitterTagDisplayName", "Has GPU Emitter"));
+	OutMetadata.Add("FixedBoundsSize").SetDisplayName(NSLOCTEXT("NiagaraEmitter", "FixedBoundsSizeTagDisplayName", "Fixed Bounds Size"));
+	OutMetadata.Add("ActiveRenderers").SetDisplayName(NSLOCTEXT("NiagaraEmitter", "ActiveRenderersTagDisplayName", "Active Renderers"));
+}
+#endif
+
 bool UNiagaraEmitter::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform)const
 {
 	// Don't load disabled emitters.

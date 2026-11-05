@@ -429,6 +429,14 @@ namespace UE::DataTable::Private
 	});
 }
 
+void UDataTable::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	static const FName RowStructureTag("RowStructure");
+	OutMetadata.Add(RowStructureTag).SetDisplayName(LOCTEXT("RowStructureTagDisplayName", "Row Structure"));
+}
+
 EDataValidationResult UDataTable::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);

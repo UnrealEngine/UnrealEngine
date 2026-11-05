@@ -376,6 +376,16 @@ void ULidarPointCloud::GetAssetRegistryTags(FAssetRegistryTagsContext Context) c
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void ULidarPointCloud::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add(TEXT("PointCount")).SetDisplayName(LOCTEXT("PointCountTagDisplayName", "Point Count"));
+	OutMetadata.Add(TEXT("ApproxSize")).SetDisplayName(LOCTEXT("ApproxSizeTagDisplayName", "Approx Size"));
+}
+#endif
+
 void ULidarPointCloud::BeginDestroy()
 {
 	Super::BeginDestroy();

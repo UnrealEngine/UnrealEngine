@@ -49,6 +49,9 @@ public:
 	//~ UObject interface
 	MEDIAASSETS_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	MEDIAASSETS_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+#if WITH_EDITOR
+	MEDIAASSETS_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif
 	MEDIAASSETS_API virtual void Serialize(FArchive& Ar) override;
 
 public:

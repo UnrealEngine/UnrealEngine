@@ -197,6 +197,16 @@ void UTextureCube::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UTextureCube::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Dimensions").SetDisplayName(LOCTEXT("DimensionsTagDisplayName", "Dimensions"));
+	OutMetadata.Add("Format").SetDisplayName(LOCTEXT("FormatTagDisplayName", "Format"));
+}
+#endif // WITH_EDITOR
+
 void UTextureCube::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
 #if WITH_EDITOR

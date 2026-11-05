@@ -693,6 +693,27 @@ void UParticleSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+void UParticleSystem::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("HasGPUEmitter").SetDisplayName(NSLOCTEXT("ParticleSystem", "HasGPUEmitterTagDisplayName", "Has GPU Emitter"));
+	OutMetadata.Add("FixedBoundsSize").SetDisplayName(NSLOCTEXT("ParticleSystem", "FixedBoundsSizeTagDisplayName", "Fixed Bounds Size"));
+	OutMetadata.Add("NumEmitters").SetDisplayName(NSLOCTEXT("ParticleSystem", "NumEmittersTagDisplayName", "Num Emitters"));
+	OutMetadata.Add("NumLODs").SetDisplayName(NSLOCTEXT("ParticleSystem", "NumLODsTagDisplayName", "Num LODs"));
+	OutMetadata.Add("CPUCollision").SetDisplayName(NSLOCTEXT("ParticleSystem", "CPUCollisionTagDisplayName", "CPU Collision"));
+	OutMetadata.Add("Looping").SetDisplayName(NSLOCTEXT("ParticleSystem", "LoopingTagDisplayName", "Looping"));
+	OutMetadata.Add("Immortal").SetDisplayName(NSLOCTEXT("ParticleSystem", "ImmortalTagDisplayName", "Immortal"));
+	OutMetadata.Add("Becomes Zombie").SetDisplayName(NSLOCTEXT("ParticleSystem", "BecomesZombieTagDisplayName", "Becomes Zombie"));
+	OutMetadata.Add("CanBeOccluded").SetDisplayName(NSLOCTEXT("ParticleSystem", "CanBeOccludedTagDisplayName", "Can Be Occluded"));
+	OutMetadata.Add("Critical Emitters").SetDisplayName(NSLOCTEXT("ParticleSystem", "CriticalEmittersTagDisplayName", "Critical Emitters"));
+	OutMetadata.Add("High Emitters").SetDisplayName(NSLOCTEXT("ParticleSystem", "HighEmittersTagDisplayName", "High Emitters"));
+	OutMetadata.Add("Medium Emitters").SetDisplayName(NSLOCTEXT("ParticleSystem", "MediumEmittersTagDisplayName", "Medium Emitters"));
+	OutMetadata.Add("Low Emitters").SetDisplayName(NSLOCTEXT("ParticleSystem", "LowEmittersTagDisplayName", "Low Emitters"));
+}
+#endif // WITH_EDITOR
+
 bool UParticleSystem::UsesCPUCollision() const
 {
 	for (const UParticleEmitter* Emitter : Emitters)

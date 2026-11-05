@@ -35,6 +35,7 @@ public:
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual bool IsReadyForFinishDestroy() override;
 #if WITH_EDITOR
+	UE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface.

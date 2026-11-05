@@ -30,6 +30,7 @@ public:
 
 #if WITH_EDITOR
 	FProxyTypeChanged OnTypeChanged;
+	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	PROXYTABLE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;

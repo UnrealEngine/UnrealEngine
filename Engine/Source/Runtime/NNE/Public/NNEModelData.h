@@ -105,6 +105,9 @@ public:
 
 	// UObject interface
 	NNE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+#if WITH_EDITOR
+	NNE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif
 	NNE_API virtual void Serialize(FArchive& Ar) override;
 	// End of UObject interface
 

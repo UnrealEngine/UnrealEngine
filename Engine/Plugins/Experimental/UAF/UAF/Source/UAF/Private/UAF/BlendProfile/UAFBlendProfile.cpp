@@ -235,6 +235,13 @@ void UUAFBlendProfile::GetAssetRegistryTags(FAssetRegistryTagsContext Context) c
 		FAssetRegistryTag::TT_Alphabetical));
 }
 
+void UUAFBlendProfile::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add(UE::UAF::AssetRegistryTag_BlendProfileType).SetDisplayName(NSLOCTEXT("UAFBlendProfile", "BlendProfileTypeTagDisplayName", "Blend Profile Type"));
+}
+
 void UUAFBlendProfile::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
 {
 	if (Skeleton)

@@ -1089,6 +1089,9 @@ public:
 	virtual NIAGARA_API void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif
 	virtual NIAGARA_API void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+#if WITH_EDITOR
+	virtual NIAGARA_API void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif
 
 	virtual NIAGARA_API bool IsEditorOnly() const override;
 

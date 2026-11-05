@@ -122,6 +122,14 @@ void UCustomizableObject::GetAssetRegistryTags(FAssetRegistryTagsContext Context
 }
 
 
+void UCustomizableObject::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("IsRoot").SetDisplayName(LOCTEXT("IsRootTagDisplayName", "Is Root"));
+}
+
+
 /**
  * Moves the platform's ModelResources from the transient package into the CO, with its deterministic name, so that it is
  * saved as an export of the cooked package. PostSaveRoot moves it back to the transient package.

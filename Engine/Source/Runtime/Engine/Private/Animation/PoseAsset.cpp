@@ -1175,6 +1175,15 @@ void UPoseAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #endif
 }
 
+#if WITH_EDITOR
+void UPoseAsset::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Poses").SetDisplayName(LOCTEXT("PosesTagDisplayName", "Poses"));
+}
+#endif // WITH_EDITOR
+
 int32 UPoseAsset::GetNumPoses() const
 { 
 	return PoseContainer.GetNumPoses();

@@ -618,6 +618,13 @@ void UBlueprintGeneratedClass::GetAssetRegistryTags(FAssetRegistryTagsContext Co
 }
 
 #if WITH_EDITOR
+void UBlueprintGeneratedClass::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add(FBlueprintTags::NativeParentClassPath).SetDisplayName(NSLOCTEXT("BlueprintGeneratedClass", "NativeParentClassTagDisplayName", "Native Parent Class"));
+}
+
 void UBlueprintGeneratedClass::GetAdditionalAssetDataObjectsForCook(FArchiveCookContext& CookContext,
 	TArray<UObject*>& OutObjects) const
 {

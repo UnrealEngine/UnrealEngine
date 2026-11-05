@@ -37,6 +37,9 @@ public:
 
 	/** UObject Interface */
 	GEOMETRYCOLLECTIONENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+#if WITH_EDITOR
+	GEOMETRYCOLLECTIONENGINE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif
 	/** End UObject Interface */
 
 	/** Access the recorded tracks */

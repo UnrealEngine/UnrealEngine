@@ -2420,3 +2420,12 @@ void UGeometryCollection::GetAssetRegistryTags(FAssetRegistryTagsContext Context
 
 	Super::GetAssetRegistryTags(Context);
 }
+
+#if WITH_EDITOR
+void UGeometryCollection::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add(TEXT("NumTransforms")).SetDisplayName(NSLOCTEXT("GeometryCollection", "NumTransformsTagDisplayName", "Num Transforms"));
+}
+#endif
