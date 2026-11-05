@@ -211,10 +211,27 @@ struct FTestStructNonTrivialDestructor
 		NumConstructed++;
 	}
 
+	explicit FTestStructNonTrivialDestructor(const int32 InValue)
+		: Value(InValue)
+	{
+		NumConstructed++;
+	}
+
+	// Count copies too, so every live instance is counted whichever constructor built it.
+	FTestStructNonTrivialDestructor(const FTestStructNonTrivialDestructor& Other)
+		: Value(Other.Value)
+	{
+		NumConstructed++;
+	}
+
+	FTestStructNonTrivialDestructor& operator=(const FTestStructNonTrivialDestructor& Other) = default;
+
 	~FTestStructNonTrivialDestructor()
 	{
 		NumConstructed--;
 	}
+
+	int32 Value = 0;
 
 	static inline int32 NumConstructed = 0;
 };

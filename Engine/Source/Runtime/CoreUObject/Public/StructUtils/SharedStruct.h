@@ -106,8 +106,11 @@ struct FStructSharedMemory
 	{
 		UE::StructUtils::CheckStructType<T>();
 
-		FStructSharedMemory* const StructMemory = CreateImpl(TBaseStructure<T>::Get());
-		checkf(StructMemory != nullptr, TEXT("CreateImpl is expected to always return a valid pointer to FStructSharedMemory."));
+		// Allocate without initializing the struct memory: T is constructed exactly once, below, from InArgs.
+		// Using CreateImpl here would default-construct T first (InitializeStruct) and the placement new would then
+		// overwrite that instance without destroying it, leaking anything its default constructor acquired.
+		FStructSharedMemory* const StructMemory = CreateUninitializedImpl(TBaseStructure<T>::Get());
+		checkf(StructMemory != nullptr, TEXT("CreateUninitializedImpl is expected to always return a valid pointer to FStructSharedMemory."));
 
 		new (StructMemory->GetMutableMemory()) T(Forward<TArgs>(InArgs)...);
 		return MakeShareable(StructMemory, FStructSharedMemoryDeleter());
@@ -174,15 +177,32 @@ private:
 		}
 	}
 
-	static FStructSharedMemory* CreateImpl(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
+	/** Leaves the struct memory unconstructed; the caller must construct an instance of InScriptStruct in it before the block is used or destroyed. */
+	explicit FStructSharedMemory(const UScriptStruct* InScriptStruct, ENoInit)
+		: ScriptStruct(InScriptStruct)
+	{
+	}
+
+	/** Allocates a block for the header plus InScriptStruct's memory and constructs the header in it, forwarding InCtorArgs after the script struct. */
+	template<typename... TCtorArgs>
+	static FStructSharedMemory* AllocateAndConstruct(const UScriptStruct* InScriptStruct, TCtorArgs&&... InCtorArgs)
 	{
 		// Align RequiredSize to InScriptStruct's alignment to effectively add padding in between ScriptStruct and
 		// StructMemory. GetMemory will then round &StructMemory up past this 'padding' to the nearest aligned address.
+		// The allocation itself must also be aligned to InScriptStruct's alignment, otherwise that rounding can step past the padding.
 		const int32 RequiredSize = static_cast<int32>(Align(sizeof(FStructSharedMemory), InScriptStruct->GetMinAlignment())) + InScriptStruct->GetStructureSize();
-		// Code analysis is unable to understand correctly what we are doing here, so disabling the warning C6386: Buffer overrun while writing to...
-		CA_SUPPRESS( 6386 )
-		FStructSharedMemory* StructMemory = new(FMemory::Malloc(RequiredSize, InScriptStruct->GetMinAlignment())) FStructSharedMemory(InScriptStruct, InStructMemory);
-		return StructMemory;
+		return new(FMemory::Malloc(RequiredSize, InScriptStruct->GetMinAlignment())) FStructSharedMemory(InScriptStruct, Forward<TCtorArgs>(InCtorArgs)...);
+	}
+
+	static FStructSharedMemory* CreateImpl(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
+	{
+		return AllocateAndConstruct(InScriptStruct, InStructMemory);
+	}
+
+	/** Same allocation as CreateImpl, but the struct memory is left unconstructed. See CreateArgs. */
+	static FStructSharedMemory* CreateUninitializedImpl(const UScriptStruct* InScriptStruct)
+	{
+		return AllocateAndConstruct(InScriptStruct, NoInit);
 	}
 
 	TObjectPtr<const UScriptStruct> ScriptStruct;

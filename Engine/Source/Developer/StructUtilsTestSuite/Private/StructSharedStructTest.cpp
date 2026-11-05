@@ -461,6 +461,56 @@ namespace FStructSharedStructTest
 
 	IMPLEMENT_AI_INSTANT_TEST(FTest_SharedStructDestruction, "System.StructUtils.SharedStruct.Destruction");
 
+	// Make(Args...) must construct T exactly once. CreateArgs used to default-construct T (InitializeStruct) and then
+	// placement-new it again from the arguments without destroying the first instance, leaking one instance per call.
+	struct FTest_SharedStructMakeArgsConstructsOnce : FAITestBase
+	{
+		virtual bool InstantTest() override
+		{
+			using FCounted = FTestStructNonTrivialDestructor;
+			const int32 Before = FCounted::NumConstructed;
+
+			{
+				FSharedStruct SharedStruct = FSharedStruct::Make<FCounted>(42);
+				AITEST_EQUAL("FSharedStruct::Make<T>(Args...) should construct exactly one instance", FCounted::NumConstructed, Before + 1);
+				AITEST_EQUAL("FSharedStruct::Make<T>(Args...) should forward the arguments", SharedStruct.Get<FCounted>().Value, 42);
+			}
+			AITEST_EQUAL("FSharedStruct::Make<T>(Args...) should leave no live instance behind", FCounted::NumConstructed, Before);
+
+			{
+				FConstSharedStruct SharedStruct = FConstSharedStruct::Make<FCounted>(42);
+				AITEST_EQUAL("FConstSharedStruct::Make<T>(Args...) should construct exactly one instance", FCounted::NumConstructed, Before + 1);
+				AITEST_EQUAL("FConstSharedStruct::Make<T>(Args...) should forward the arguments", SharedStruct.Get<const FCounted>().Value, 42);
+			}
+			AITEST_EQUAL("FConstSharedStruct::Make<T>(Args...) should leave no live instance behind", FCounted::NumConstructed, Before);
+
+			{
+				TSharedStruct<FCounted> SharedStruct = TSharedStruct<FCounted>::Make(42);
+				AITEST_EQUAL("TSharedStruct::Make(Args...) should construct exactly one instance", FCounted::NumConstructed, Before + 1);
+			}
+			AITEST_EQUAL("TSharedStruct::Make(Args...) should leave no live instance behind", FCounted::NumConstructed, Before);
+
+			{
+				TConstSharedStruct<FCounted> SharedStruct = TConstSharedStruct<FCounted>::Make(42);
+				AITEST_EQUAL("TConstSharedStruct::Make(Args...) should construct exactly one instance", FCounted::NumConstructed, Before + 1);
+			}
+			AITEST_EQUAL("TConstSharedStruct::Make(Args...) should leave no live instance behind", FCounted::NumConstructed, Before);
+
+			{
+				// A non-const lvalue binds to the variadic overload, so this copy also goes through CreateArgs.
+				FCounted Local(7);
+				FSharedStruct SharedStruct = FSharedStruct::Make<FCounted>(Local);
+				AITEST_EQUAL("FSharedStruct::Make<T>(T&) should construct one copy", FCounted::NumConstructed, Before + 2);
+				AITEST_EQUAL("FSharedStruct::Make<T>(T&) should copy the value", SharedStruct.Get<FCounted>().Value, 7);
+			}
+			AITEST_EQUAL("FSharedStruct::Make<T>(T&) should leave no live instance behind", FCounted::NumConstructed, Before);
+
+			return true;
+		}
+	};
+
+	IMPLEMENT_AI_INSTANT_TEST(FTest_SharedStructMakeArgsConstructsOnce, "System.StructUtils.SharedStruct.MakeArgsConstructsOnce");
+
 	template<typename TSharedStructT>
 	struct TTest_SharedStructGarbageCollectionImpl : FAITestBase
 	{
