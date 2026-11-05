@@ -97,6 +97,10 @@ namespace UnrealBuildTool
 			}
 			if (bStoreKey)
 			{
+				if (IsStoreKeyUnsupported(store, logger))
+				{
+					return 2;
+				}
 				Console.Write("AWS access key id: ");
 				string? keyId = Console.IsInputRedirected ? null : Console.ReadLine()?.Trim();
 				UbaCloudSecret? secret = keyId == null ? null : UbaCloudCredentials.PromptMasked("AWS secret access key (not shown): ");
@@ -105,7 +109,15 @@ namespace UnrealBuildTool
 					logger.LogError("UbaCloud: -StoreKey needs an interactive console (a key is never read from a pipe or the command line)");
 					return 2;
 				}
-				UbaCloudCredentials.StoreAwsKey(store, config.InstallId, keyId, secret);
+				try
+				{
+					UbaCloudCredentials.StoreAwsKey(store, config.InstallId, keyId, secret);
+				}
+				catch (System.IO.IOException ex)
+				{
+					logger.LogError("UbaCloud: the key was not stored: {Message}", ex.Message);
+					return 2;
+				}
 				logger.LogInformation("UbaCloud: key {KeyId} stored in the OS keychain for install {Install}", UbaCloudAwsCredentials.MaskKeyId(keyId), config.InstallId);
 				return 0;
 			}
@@ -221,6 +233,10 @@ namespace UnrealBuildTool
 			}
 			if (bStoreKey)
 			{
+				if (IsStoreKeyUnsupported(store, logger))
+				{
+					return 2;
+				}
 				// a service-account key arrives as the JSON file GCP gave the user; it goes to the keychain, and the user deletes the file
 				if (KeyFile == null || !FileReference.Exists(KeyFile))
 				{
@@ -228,13 +244,22 @@ namespace UnrealBuildTool
 					return 2;
 				}
 				UbaCloudSecret json = new(await FileReference.ReadAllTextAsync(KeyFile, cts.Token));
-				string? email = UbaCloudGcpAuth.ClientEmail(json.Reveal());
-				if (email == null || !json.Reveal().Contains("\"private_key\"", StringComparison.Ordinal))
+				string? compactKey = UbaCloudCredentials.CompactGcpKey(json.Reveal());
+				string? email = compactKey == null ? null : UbaCloudGcpAuth.ClientEmail(compactKey);
+				if (email == null || compactKey == null)
 				{
 					logger.LogError("UbaCloud: {File} is not a service-account key JSON", KeyFile);
 					return 2;
 				}
-				store.Write(UbaCloudGcpAuth.KeyTarget(config.InstallId), email, json);
+				try
+				{
+					store.Write(UbaCloudGcpAuth.KeyTarget(config.InstallId), email, new UbaCloudSecret(compactKey));
+				}
+				catch (System.IO.IOException ex)
+				{
+					logger.LogError("UbaCloud: the key was not stored: {Message}", ex.Message);
+					return 2;
+				}
 				logger.LogInformation("UbaCloud: key of {Email} stored in the OS keychain for install {Install}; delete {File} now", email, config.InstallId, KeyFile);
 				return 0;
 			}
@@ -375,6 +400,10 @@ namespace UnrealBuildTool
 			}
 			if (bStoreKey)
 			{
+				if (IsStoreKeyUnsupported(store, logger))
+				{
+					return 2;
+				}
 				// one paste: the JSON `az ad sp create-for-rbac` printed (-KeyFile=), or tenant, client and subscription ids
 				// typed in and the client secret at a hidden prompt; it goes to the OS keychain, never to a file
 				UbaCloudAzureServicePrincipal? principal;
@@ -423,7 +452,15 @@ namespace UnrealBuildTool
 					logger.LogError("UbaCloud: no subscription id (pass -Subscription=<id>)");
 					return 2;
 				}
-				store.Write(UbaCloudAzureAuth.KeyTarget(config.InstallId), UbaCloudAzureAuth.UserName(principal.TenantId, principal.ClientId, sub), principal.ClientSecret);
+				try
+				{
+					store.Write(UbaCloudAzureAuth.KeyTarget(config.InstallId), UbaCloudAzureAuth.UserName(principal.TenantId, principal.ClientId, sub), principal.ClientSecret);
+				}
+				catch (System.IO.IOException ex)
+				{
+					logger.LogError("UbaCloud: the key was not stored: {Message}", ex.Message);
+					return 2;
+				}
 				logger.LogInformation("UbaCloud: {Principal} (subscription {Subscription}) stored in the OS keychain for install {Install}{Delete}", principal, sub, config.InstallId,
 					KeyFile != null ? $"; delete {KeyFile} now" : "");
 				return 0;
@@ -527,6 +564,23 @@ namespace UnrealBuildTool
 				config.InstallId, subscriptionId, admin.ResourceGroup, helpers.Count, helpers.Count == 0 ? "" : " (" + String.Join(", ", helpers.Select(h => $"{h.Name} {h.State}")) + ")",
 				budget.MonthToDateUsd(DateTime.UtcNow), config.MonthlyBudgetUsd);
 			return 0;
+		}
+
+		/// <summary>
+		/// Whether -StoreKey must stop because this host's credential store keeps nothing after UBT exits (no OS keychain
+		/// support yet off Windows).
+		/// </summary>
+		/// <param name="store">The host's credential store</param>
+		/// <param name="logger">Logger for the error</param>
+		/// <returns>True when nothing may be stored</returns>
+		internal static bool IsStoreKeyUnsupported(IUbaCloudCredentialStore store, ILogger logger)
+		{
+			if (store.IsPersistent)
+			{
+				return false;
+			}
+			logger.LogError("UbaCloud: -StoreKey keeps keys in the OS keychain, which UBT supports only on Windows so far; on this host use the cloud's CLI sign-in or its environment variables");
+			return true;
 		}
 
 		static string ConfigSection(UbaCloudConfig config, string template)
