@@ -11,6 +11,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetVisibilityFilter.h"
 #include "Algo/BinarySearch.h"
+#include "Algo/Unique.h"
 #include "Misc/ScopeLock.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
@@ -160,13 +161,16 @@ struct FPendingSearch
 {
 	uint32 EnabledStateRevision = 0;
 	uint32 VisibilityRevision = 0;
-	uint32 AssetMetadataRevision = 0;
+	uint32 AccessUpdateRevision = 0;
+	uint32 InvalidationEpoch = 0;
 	FString QueryText;
 	TArray<float> QueryEmbedding;
 	int32 K = 0;
 	TArray<int64> IDFilter;
 	float DistanceCutoff = TNumericLimits<float>::Max();
-	TFunction<void(TArray<FHybridSearchResult>&&)> Callback;
+	/** Receives results already filtered off the game thread, with the invalidation revision they were computed at and
+	 *  the invalidation state that filter applied. Rejected searches pass no results. */
+	TFunction<void(TArray<FHybridSearchResult>&&, uint64 SearchedRevision, uint64 FilteredSerial)> Callback;
 };
 
 struct FPendingQuantize
@@ -249,6 +253,169 @@ struct FRetiredSearchCache
 	UE::Tasks::FTask Task;
 };
 
+/**
+ * Per-result invalidation shared by search delivery and the worker, so one changed asset does not
+ * discard unrelated results. A notification marks its IDs pending until the worker applies it. Applied
+ * exclusions are journaled so a result computed before an exclusion is not delivered after it.
+ */
+class FResultInvalidation
+{
+public:
+	/** Any thread. */
+	void MarkPending(int64 ID)
+	{
+		FScopeLock Scope(&Lock);
+		++PendingIDs.FindOrAdd(ID);
+		++ChangeSerial;
+	}
+
+	void MarkPending(TConstArrayView<int64> IDs)
+	{
+		if (IDs.IsEmpty())
+		{
+			return;
+		}
+		FScopeLock Scope(&Lock);
+		for (int64 ID : IDs)
+		{
+			++PendingIDs.FindOrAdd(ID);
+		}
+		++ChangeSerial;
+	}
+
+	/** Worker. Exclude before resolving, so delivery always observes one or the other. */
+	void Resolve(int64 ID, int32 Count = 1)
+	{
+		if (Count <= 0)
+		{
+			return;
+		}
+		FScopeLock Scope(&Lock);
+		if (int32* Pending = PendingIDs.Find(ID))
+		{
+			*Pending -= Count;
+			if (*Pending <= 0)
+			{
+				PendingIDs.Remove(ID);
+			}
+		}
+	}
+
+	/** Worker. */
+	void Exclude(int64 ID)
+	{
+		FScopeLock Scope(&Lock);
+		++ChangeSerial;
+		Journal.Add({++Revision, ID});
+		if (Journal.Num() > MaxJournalEntries)
+		{
+			const int32 Truncated = Journal.Num() / 2;
+			TruncatedRevision = Journal[Truncated - 1].Revision;
+			Journal.RemoveAt(0, Truncated, EAllowShrinking::No);
+		}
+	}
+
+	/** Worker. A search dispatched now reflects every exclusion journaled so far. */
+	uint64 GetRevision() const
+	{
+		FScopeLock Scope(&Lock);
+		return Revision;
+	}
+
+	/** Any thread. Fall back to rejecting every outstanding result when individual changes were not tracked. */
+	void InvalidateAll()
+	{
+		FScopeLock Scope(&Lock);
+		InvalidateAllLocked();
+	}
+
+	uint32 GetEpoch() const
+	{
+		return Epoch.load(std::memory_order_acquire);
+	}
+
+	/**
+	 * Remove pending and newly excluded results. False means the request cannot be validated.
+	 * OutSerial identifies the state applied, so a later caller can skip another pass when nothing changed.
+	 */
+	bool FilterResults(TArray<FHybridSearchResult>& Results, uint32 SearchEpoch, uint64 SearchedRevision, uint64* OutSerial = nullptr) const
+	{
+		FScopeLock Scope(&Lock);
+		if (OutSerial)
+		{
+			*OutSerial = ChangeSerial;
+		}
+		if (Results.IsEmpty())
+		{
+			return true;
+		}
+		if (SearchEpoch != GetEpoch() || SearchedRevision < TruncatedRevision)
+		{
+			return false;
+		}
+
+		TSet<int64> Excluded;
+		for (int32 Index = Journal.Num() - 1; Index >= 0 && Journal[Index].Revision > SearchedRevision; --Index)
+		{
+			Excluded.Add(Journal[Index].ID);
+		}
+		if (!Excluded.IsEmpty() || !PendingIDs.IsEmpty())
+		{
+			Results.RemoveAll([this, &Excluded](const FHybridSearchResult& Result)
+			{
+				return Excluded.Contains(Result.ID) || PendingIDs.Contains(Result.ID);
+			});
+		}
+		return true;
+	}
+
+	/** Any thread. Resolutions only shrink the pending set, so they never require another pass. */
+	bool HasChangedSince(uint64 Serial) const
+	{
+		FScopeLock Scope(&Lock);
+		return ChangeSerial != Serial;
+	}
+
+	/** Game thread, with the worker stopped. Discarded notifications must not leave their IDs pending. */
+	void Reset()
+	{
+		FScopeLock Scope(&Lock);
+		PendingIDs.Empty();
+		Journal.Empty();
+		TruncatedRevision = Revision;
+		InvalidateAllLocked();
+	}
+
+private:
+	struct FEntry
+	{
+		uint64 Revision = 0;
+		int64 ID = 0;
+	};
+
+	void InvalidateAllLocked()
+	{
+		Epoch.fetch_add(1, std::memory_order_acq_rel);
+		++ChangeSerial;
+	}
+
+	static constexpr int32 MaxJournalEntries = 8192;
+	mutable FCriticalSection Lock;
+	TMap<int64, int32> PendingIDs;
+	TArray<FEntry> Journal;
+	uint64 Revision = 0;
+	uint64 TruncatedRevision = 0;
+	uint64 ChangeSerial = 0;
+	std::atomic<uint32> Epoch{0};
+};
+
+/** A save observed before the registry rescans the file, which keeps reporting the previous hash until then. */
+struct FObservedPackageSave
+{
+	FIoHash RegisteredHash;
+	FIoHash SavedHash;
+};
+
 struct FCommandQueueData
 {
 	TArray<TSharedRef<FRetiredSearchCache, ESPMode::ThreadSafe>> RetiredCaches;
@@ -294,10 +461,101 @@ struct FCommandQueueData
 		}
 	}
 
+	/** Registry metadata that can change who may see an asset. Never implies a content change. */
+	struct FAccessUpdate
+	{
+		FAssetData Asset;
+		/** Pending marks taken for possible revocations, released once the worker applies the update. */
+		int32 PendingMarks = 0;
+	};
+
+	/** A possible new saved version of an asset whose cached record may now be obsolete. */
+	struct FSavedUpdate
+	{
+		FName PackageName;
+		int32 PendingMarks = 0;
+	};
+
 	FCriticalSection AssetMetadataLock;
-	TMap<int64, FAssetData> PendingAssetMetadata;
+	TMap<int64, FAccessUpdate> PendingAccessUpdates;
+	TMap<int64, FSavedUpdate> PendingSavedUpdates;
 	std::atomic<bool> bAssetMetadataPending{false};
 	std::atomic<bool> bAssetMetadataOverflow{false};
+	FResultInvalidation Invalidation;
+
+	/**
+	 * Saves the registry has not rescanned yet, recorded when the save is observed so that no batch limit, queue overflow,
+	 * or queued indexing result can make the replaced version look current meanwhile.
+	 */
+	mutable FCriticalSection ObservedSavesLock;
+	TMap<FName, FObservedPackageSave> ObservedPackageSaves;
+
+	void ObserveSave(FName PackageName, const FIoHash& RegisteredHash, const FIoHash& SavedHash)
+	{
+		FScopeLock Lock(&ObservedSavesLock);
+		if (SavedHash == RegisteredHash)
+		{
+			// Saved back to the version the registry still reports, which is therefore current again.
+			ObservedPackageSaves.Remove(PackageName);
+			return;
+		}
+		// Entries retire on rescan, so this bounds only a registry that stops rescanning.
+		constexpr int32 MaxObservedSaves = 65536;
+		if (ObservedPackageSaves.Num() >= MaxObservedSaves && !ObservedPackageSaves.Contains(PackageName))
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "Too many saves await an asset registry rescan; versions they replaced can reappear in search until it completes");
+			ObservedPackageSaves.Reset();
+		}
+		ObservedPackageSaves.Add(PackageName, FObservedPackageSave{RegisteredHash, SavedHash});
+	}
+
+	/** A rescan publishes the file's hash, even when the file went back to its previous version. */
+	void RetireSaves(TConstArrayView<FAssetData> Assets)
+	{
+		FScopeLock Lock(&ObservedSavesLock);
+		if (!ObservedPackageSaves.IsEmpty())
+		{
+			for (const FAssetData& Asset : Assets)
+			{
+				ObservedPackageSaves.Remove(Asset.PackageName);
+			}
+		}
+	}
+
+	TMap<FName, FObservedPackageSave> CopyObservedSaves() const
+	{
+		FScopeLock Lock(&ObservedSavesLock);
+		return ObservedPackageSaves;
+	}
+
+	void ResetObservedSaves()
+	{
+		FScopeLock Lock(&ObservedSavesLock);
+		ObservedPackageSaves.Empty();
+	}
+
+	/** The saved hash, preferring an observed save while the registry still reports the version it replaced. */
+	FIoHash GetCurrentPackageHash(FName PackageName) const
+	{
+		const FIoHash RegisteredHash = Private::GetPackageSavedHash(PackageName);
+		FScopeLock Lock(&ObservedSavesLock);
+		const FObservedPackageSave* Observed = ObservedPackageSaves.Find(PackageName);
+		if (Observed && RegisteredHash == Observed->RegisteredHash)
+		{
+			return Observed->SavedHash;
+		}
+		return RegisteredHash;
+	}
+
+	/** The worker's searchable IDs, so notifications can skip assets no result can contain. Null means unknown. */
+	mutable FCriticalSection PublishedVisibleLock;
+	TSharedPtr<const TArray<int64>> PublishedVisibleAssetIDs;
+
+	TSharedPtr<const TArray<int64>> GetPublishedVisibleAssetIDs() const
+	{
+		FScopeLock Lock(&PublishedVisibleLock);
+		return PublishedVisibleAssetIDs;
+	}
 };
 
 // --- End command queue internals ---
@@ -390,7 +648,7 @@ bool FHybridSearchIndex::Unload()
 		{
 			if (FPendingSearch* Search = Canceled.TryGet<FPendingSearch>())
 			{
-				Search->Callback({});
+				Search->Callback({}, 0, 0);
 			}
 			else if (FPendingQuantize* Quantize = Canceled.TryGet<FPendingQuantize>())
 			{
@@ -421,17 +679,22 @@ bool FHybridSearchIndex::Unload()
 		QueueData->PendingVisibility.Reset();
 	}
 	{
+		// A notification racing this reset must keep its queue entry, flag, and pending mark consistent.
 		FScopeLock Lock(&QueueData->AssetMetadataLock);
-		QueueData->PendingAssetMetadata.Empty();
+		QueueData->PendingAccessUpdates.Empty();
+		QueueData->PendingSavedUpdates.Empty();
+		QueueData->bAssetMetadataPending = false;
+		QueueData->bAssetMetadataOverflow = false;
+		QueueData->Invalidation.Reset();
 	}
+	QueueData->ResetObservedSaves();
 	QueueData->bVisibilityUpdatePending = false;
-	QueueData->bAssetMetadataPending = false;
-	QueueData->bAssetMetadataOverflow = false;
 	QueueData->bDiscardMutations = false;
 	QueueData->bPriorityBoostRequested = false;
 	QueueData->bSaveCompletionPending = false;
 	PendingResidentIDs.Reset();
 	VisibleAssetIDs.Reset();
+	PublishVisibleAssetIDs();
 	ActiveVisibilityFilter.Reset();
 	PendingVisibilityUpdates.Empty();
 	IsInRetryScope = nullptr;
@@ -504,29 +767,39 @@ namespace
 		return FSoftObjectPath(Path);
 	}
 
-	bool ScanCachedRecords(
+	/**
+	 * Visit cached records for exact IDs in bounded groups, without traversing persisted files. Damaged records
+	 * are removed. Returns false when some persisted records could not be read, so a missing ID is not a miss.
+	 */
+	bool ReadCachedRecords(
 		FSearchCacheCollection& Cache,
-		TFunctionRef<bool(int64)> ShouldRead,
+		TArray<int64> IDs,
 		TFunctionRef<void(TArray<FAssetSearchCacheRecord>&)> VisitBatch,
 		const std::atomic<bool>& bShutdownRequested,
 		bool bMetadataOnly = false)
 	{
-		FSearchCacheCollection::FReadCursor Cursor;
+		// Each group holds a cache lock while it reads; a scattered group costs about one reader buffer per hit.
+		constexpr int32 GroupSize = 64;
+		IDs.Sort();
+		IDs.SetNum(Algo::Unique(IDs), EAllowShrinking::No);
+		bool bComplete = true;
 		TArray<FAssetSearchCacheRecord> Records;
-		while (!Cursor.bComplete && !bShutdownRequested.load(std::memory_order_acquire) && !IsEngineExitRequested())
+		TArray<int64> InvalidIDs;
+		for (int32 Start = 0; Start < IDs.Num(); Start += GroupSize)
 		{
-			const bool bRead = Cache.ReadBatch(Cursor, ShouldRead, Records, bMetadataOnly);
-			for (int64 ID : Cursor.InvalidIDs)
+			if (bShutdownRequested.load(std::memory_order_acquire) || IsEngineExitRequested())
+			{
+				return false;
+			}
+			const TConstArrayView<int64> Group = MakeArrayView(IDs).Slice(Start, FMath::Min(GroupSize, IDs.Num() - Start));
+			bComplete &= Cache.ReadSelected(Group, Records, InvalidIDs, bMetadataOnly);
+			for (int64 ID : InvalidIDs)
 			{
 				Cache.Remove(ID);
 			}
 			VisitBatch(Records);
-			if (!bRead)
-			{
-				return false;
-			}
 		}
-		return Cursor.bComplete;
+		return bComplete;
 	}
 
 	bool IsCachedPackageCurrent(const FAssetSearchCacheMetadata& Metadata, FName PackageName = NAME_None)
@@ -541,6 +814,32 @@ namespace
 		}
 		const TOptional<FAssetPackageData> PackageData = IAssetRegistry::GetChecked().GetAssetPackageDataCopy(PackageName);
 		return PackageData && PackageData->GetPackageSavedHash() == Metadata.PackageHash;
+	}
+
+	/** The saved hash, preferring an observed save while the registry still reports the version it replaced. */
+	FIoHash GetCurrentPackageHash(FName PackageName, const TMap<FName, FObservedPackageSave>& ObservedSaves)
+	{
+		const FIoHash RegisteredHash = Private::GetPackageSavedHash(PackageName);
+		const FObservedPackageSave* Observed = ObservedSaves.Find(PackageName);
+		if (Observed && RegisteredHash == Observed->RegisteredHash && RegisteredHash != Observed->SavedHash)
+		{
+			return Observed->SavedHash;
+		}
+		return RegisteredHash;
+	}
+
+	/** Like IsCachedPackageCurrent, but a save the registry has not rescanned yet already supersedes older records. */
+	bool IsCachedPackageCurrent(const FAssetSearchCacheMetadata& Metadata, FName PackageName, const TMap<FName, FObservedPackageSave>& ObservedSaves)
+	{
+		if (Metadata.PackageHash == FIoHash())
+		{
+			return true;
+		}
+		if (PackageName.IsNone())
+		{
+			PackageName = GetCachedAssetPath(Metadata.AssetPath).GetLongPackageFName();
+		}
+		return GetCurrentPackageHash(PackageName, ObservedSaves) == Metadata.PackageHash;
 	}
 
 	bool IsCachedRecordCurrent(const FAssetSearchCacheMetadata& Metadata, bool bRequireText)
@@ -762,6 +1061,8 @@ void FHybridSearchIndex::PurgePreProcessorFailedNotIn(TUniqueFunction<bool(int64
 
 void FHybridSearchIndex::Remove(FAssetData Asset)
 {
+	// The removal handler resolves this mark after the identity can no longer be searched.
+	QueueData->Invalidation.MarkPending(GetAssetIndexID(Asset));
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationRemoveAsset>{}, MoveTemp(Asset)));
 	EnsureProcessingTask();
@@ -769,6 +1070,7 @@ void FHybridSearchIndex::Remove(FAssetData Asset)
 
 void FHybridSearchIndex::RemoveByPath(FString AssetPath)
 {
+	QueueData->Invalidation.MarkPending(GetAssetIndexID(AssetPath));
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationRemovePath>{}, MoveTemp(AssetPath)));
 	EnsureProcessingTask();
@@ -776,6 +1078,7 @@ void FHybridSearchIndex::RemoveByPath(FString AssetPath)
 
 void FHybridSearchIndex::RemoveById(int64 AssetId)
 {
+	QueueData->Invalidation.MarkPending(AssetId);
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationRemoveId>{}, AssetId));
 	EnsureProcessingTask();
@@ -824,32 +1127,173 @@ void FHybridSearchIndex::SetAssetVisibilityFilter(TSharedRef<const FAssetVisibil
 	EnsureProcessingTask();
 }
 
+namespace
+{
+	using FAssetIDArray = TArray<int64, TInlineAllocator<16>>;
+
+	FAssetIDArray ComputeAssetIDs(TConstArrayView<FAssetData> Assets)
+	{
+		FAssetIDArray IDs;
+		IDs.Reserve(Assets.Num());
+		for (const FAssetData& Asset : Assets)
+		{
+			IDs.Add(GetAssetIndexID(Asset));
+		}
+		return IDs;
+	}
+
+	/** Null means the worker has not published its searchable set yet, so any asset may be in a result. */
+	bool IsPossiblySearchable(const TSharedPtr<const TArray<int64>>& Searchable, int64 ID)
+	{
+		return !Searchable || Algo::BinarySearch(*Searchable, ID) != INDEX_NONE;
+	}
+}
+
 void FHybridSearchIndex::UpdateAssetMetadata(TConstArrayView<FAssetData> Assets)
 {
-	if (Assets.IsEmpty() || !bInitialized.load(std::memory_order_acquire) || QueueData->bShutdownRequested.load(std::memory_order_acquire))
+	if (!Assets.IsEmpty() && bInitialized.load(std::memory_order_acquire) && !QueueData->bShutdownRequested.load(std::memory_order_acquire))
 	{
-		return;
+		QueueAccessUpdates(Assets, ComputeAssetIDs(Assets));
+	}
+}
+
+void FHybridSearchIndex::UpdateSavedAssets(TConstArrayView<FAssetData> Assets, TOptional<FIoHash> SavedHash)
+{
+	if (!Assets.IsEmpty() && bInitialized.load(std::memory_order_acquire) && !QueueData->bShutdownRequested.load(std::memory_order_acquire))
+	{
+		QueueSavedUpdates(Assets, ComputeAssetIDs(Assets), SavedHash);
+	}
+}
+
+void FHybridSearchIndex::UpdateAssetsOnDisk(TConstArrayView<FAssetData> Assets)
+{
+	if (!Assets.IsEmpty() && bInitialized.load(std::memory_order_acquire) && !QueueData->bShutdownRequested.load(std::memory_order_acquire))
+	{
+		const FAssetIDArray IDs = ComputeAssetIDs(Assets);
+		QueueAccessUpdates(Assets, IDs);
+		QueueSavedUpdates(Assets, IDs, {});
+	}
+}
+
+void FHybridSearchIndex::QueueAccessUpdates(TConstArrayView<FAssetData> Assets, TConstArrayView<int64> IDs)
+{
+	// Withhold possible revocations from results awaiting delivery, using the newest published rules. Only assets a
+	// result can contain need the check, which keeps registry bursts on the game thread cheap.
+	TSharedPtr<const FAssetVisibilityFilter> Visibility;
+	{
+		FScopeLock Lock(&QueueData->VisibilityLock);
+		Visibility = QueueData->PendingVisibility;
+	}
+	TArray<bool, TInlineAllocator<16>> Revoked;
+	Revoked.SetNumZeroed(Assets.Num());
+	if (Visibility && !Visibility->bUnrestricted)
+	{
+		const TSharedPtr<const TArray<int64>> Searchable = QueueData->GetPublishedVisibleAssetIDs();
+		FAssetVisibilityFilter::FQueryCache QueryCache;
+		for (int32 Index = 0; Index < Assets.Num(); ++Index)
+		{
+			Revoked[Index] = IsPossiblySearchable(Searchable, IDs[Index]) && !Visibility->IsVisible(Assets[Index], &QueryCache);
+		}
 	}
 
 	{
 		FScopeLock Lock(&QueueData->AssetMetadataLock);
-		constexpr int32 MaxPendingMetadata = 1024;
-		const int32 PendingCount = QueueData->PendingAssetMetadata.Num();
-		QueueData->PendingAssetMetadata.Reserve(PendingCount + FMath::Min(Assets.Num(), MaxPendingMetadata - PendingCount));
-		for (const FAssetData& Asset : Assets)
+		constexpr int32 MaxPendingAccessUpdates = 8192;
+		TMap<int64, FCommandQueueData::FAccessUpdate>& Pending = QueueData->PendingAccessUpdates;
+		FAssetIDArray RevokedIDs;
+		bool bOverflow = false;
+		for (int32 Index = 0; Index < Assets.Num(); ++Index)
 		{
-			const int64 ID = GetAssetIndexID(Asset);
-			if (QueueData->PendingAssetMetadata.Num() < MaxPendingMetadata || QueueData->PendingAssetMetadata.Contains(ID))
+			const int64 ID = IDs[Index];
+			FCommandQueueData::FAccessUpdate* Update = Pending.Find(ID);
+			if (!Update)
 			{
-				QueueData->PendingAssetMetadata.Add(ID, Asset);
+				if (Pending.Num() >= MaxPendingAccessUpdates)
+				{
+					// A burst must not retain unbounded registry metadata or lose access-specifier changes.
+					bOverflow = true;
+					continue;
+				}
+				Update = &Pending.Add(ID);
 			}
-			else
+			Update->Asset = Assets[Index];
+			if (Revoked[Index])
 			{
-				// A burst must not retain unbounded registry metadata or lose access-specifier changes.
-				QueueData->bAssetMetadataOverflow.store(true, std::memory_order_release);
+				RevokedIDs.Add(ID);
+				++Update->PendingMarks;
 			}
 		}
-		AssetMetadataRevision.fetch_add(1, std::memory_order_acq_rel);
+		// Marked under the queue lock, so the worker cannot drain an entry before its mark exists.
+		QueueData->Invalidation.MarkPending(RevokedIDs);
+		if (bOverflow)
+		{
+			// Untracked revocations fall back to a full permission refresh and reject outstanding results.
+			QueueData->bAssetMetadataOverflow.store(true, std::memory_order_release);
+			QueueData->Invalidation.InvalidateAll();
+		}
+		AccessUpdateRevision.fetch_add(1, std::memory_order_acq_rel);
+		QueueData->bAssetMetadataPending.store(true, std::memory_order_release);
+	}
+
+	EnsureProcessingTask(UE::Tasks::ETaskPriority::Normal);
+}
+
+void FHybridSearchIndex::QueueSavedUpdates(TConstArrayView<FAssetData> Assets, TConstArrayView<int64> IDs, TOptional<FIoHash> SavedHash)
+{
+	if (SavedHash)
+	{
+		FName PreviousPackage;
+		for (int32 Index = 0; Index < Assets.Num(); ++Index)
+		{
+			if (Index == 0 || Assets[Index].PackageName != PreviousPackage)
+			{
+				PreviousPackage = Assets[Index].PackageName;
+				QueueData->ObserveSave(PreviousPackage, Private::GetPackageSavedHash(PreviousPackage), *SavedHash);
+			}
+		}
+	}
+	else
+	{
+		QueueData->RetireSaves(Assets);
+	}
+
+	const TSharedPtr<const TArray<int64>> Searchable = QueueData->GetPublishedVisibleAssetIDs();
+	{
+		FScopeLock Lock(&QueueData->AssetMetadataLock);
+		constexpr int32 MaxPendingSavedUpdates = 16384;
+		TMap<int64, FCommandQueueData::FSavedUpdate>& Pending = QueueData->PendingSavedUpdates;
+		FAssetIDArray MarkedIDs;
+		bool bOverflow = false;
+		for (int32 Index = 0; Index < Assets.Num(); ++Index)
+		{
+			const int64 ID = IDs[Index];
+			FCommandQueueData::FSavedUpdate* Update = Pending.Find(ID);
+			if (!Update)
+			{
+				if (Pending.Num() >= MaxPendingSavedUpdates)
+				{
+					bOverflow = true;
+					continue;
+				}
+				Update = &Pending.Add(ID);
+			}
+			Update->PackageName = Assets[Index].PackageName;
+			// Only a result the worker can deliver needs withholding until the version is checked.
+			if (IsPossiblySearchable(Searchable, ID))
+			{
+				MarkedIDs.Add(ID);
+				++Update->PendingMarks;
+			}
+		}
+		QueueData->Invalidation.MarkPending(MarkedIDs);
+		if (bOverflow)
+		{
+			// Untracked versions fall back to a full refresh and reject outstanding results. Later searches wait for that
+			// refresh rather than running against untracked records.
+			QueueData->bAssetMetadataOverflow.store(true, std::memory_order_release);
+			QueueData->Invalidation.InvalidateAll();
+			AccessUpdateRevision.fetch_add(1, std::memory_order_acq_rel);
+		}
 		QueueData->bAssetMetadataPending.store(true, std::memory_order_release);
 	}
 
@@ -863,56 +1307,164 @@ void FHybridSearchIndex::ProcessAssetMetadataUpdates()
 		return;
 	}
 
-	TMap<int64, FAssetData> Updates;
+	TMap<int64, FCommandQueueData::FAccessUpdate> AccessUpdates;
+	TMap<int64, FCommandQueueData::FSavedUpdate> SavedUpdates;
 	{
 		FScopeLock Lock(&QueueData->AssetMetadataLock);
-		Updates = MoveTemp(QueueData->PendingAssetMetadata);
-		QueueData->bAssetMetadataPending.store(false, std::memory_order_release);
+		AccessUpdates = MoveTemp(QueueData->PendingAccessUpdates);
+		// Version checks read the cache, so a burst such as a sync is spread across batches and queued searches
+		// run in between. Deferred entries keep their pending marks, so their results stay withheld meanwhile.
+		constexpr int32 MaxSavedUpdatesPerBatch = 512;
+		TMap<int64, FCommandQueueData::FSavedUpdate>& PendingSaved = QueueData->PendingSavedUpdates;
+		if (PendingSaved.Num() <= MaxSavedUpdatesPerBatch)
+		{
+			SavedUpdates = MoveTemp(PendingSaved);
+		}
+		else
+		{
+			SavedUpdates.Reserve(MaxSavedUpdatesPerBatch);
+			for (auto It = PendingSaved.CreateIterator(); It && SavedUpdates.Num() < MaxSavedUpdatesPerBatch; ++It)
+			{
+				SavedUpdates.Add(It.Key(), MoveTemp(It.Value()));
+				It.RemoveCurrent();
+			}
+		}
+		QueueData->bAssetMetadataPending.store(!PendingSaved.IsEmpty(), std::memory_order_release);
 	}
 
-	if (AssetCache && !Updates.IsEmpty())
+	FResultInvalidation& Invalidation = QueueData->Invalidation;
+	const TMap<FName, FObservedPackageSave> ObservedSaves = QueueData->CopyObservedSaves();
+	const auto IsVisibleMember = [this](int64 ID)
 	{
-		// Access stays revoked unless the scan confirms that the changed record is current and visible.
-		for (const TPair<int64, FAssetData>& Update : Updates)
+		return VisibleAssetIDs && Algo::BinarySearch(*VisibleAssetIDs, ID) != INDEX_NONE;
+	};
+	const auto HasPendingRevocation = [this](int64 ID)
+	{
+		const bool* bVisible = PendingVisibilityUpdates.Find(ID);
+		return bVisible && !*bVisible;
+	};
+	const auto Exclude = [this, &Invalidation, &IsVisibleMember](int64 ID)
+	{
+		const bool bSearchable = IsVisibleMember(ID) || (VectorIndex && VectorIndex->Contains(ID)) || BM25Index->Contains(ID);
+		// Also override a grant waiting for a resident load, and a selection that may have read older metadata.
+		// Other IDs need no entry, which keeps bursts of hidden-asset updates from rebuilding the visible set.
+		if (bSearchable || !VisibleAssetIDs || QueueData->VisibilityRefresh || PendingResidentIDs || PendingVisibilityUpdates.Contains(ID))
 		{
-			PendingVisibilityUpdates.Add(Update.Key, false);
+			PendingVisibilityUpdates.Add(ID, false);
 		}
-		ScanCachedRecords(*AssetCache,
-			[&Updates](int64 ID) { return Updates.Contains(ID); },
-			[this, &Updates](TArray<FAssetSearchCacheRecord>& Records)
+		if (bSearchable)
+		{
+			Invalidation.Exclude(ID);
+		}
+	};
+
+	// Saved versions first, so access changes in the same batch see their exclusions.
+	if (AssetCache && !SavedUpdates.IsEmpty())
+	{
+		TArray<int64> IDs;
+		SavedUpdates.GenerateKeyArray(IDs);
+		TSet<int64> FoundIDs;
+		const bool bComplete = ReadCachedRecords(*AssetCache, MoveTemp(IDs),
+			[this, &SavedUpdates, &FoundIDs, &ObservedSaves, &IsVisibleMember, &HasPendingRevocation, &Exclude](TArray<FAssetSearchCacheRecord>& Records)
 			{
 				for (const FAssetSearchCacheRecord& Record : Records)
 				{
-					if (Record.bHasVector || Record.bHasText)
+					FoundIDs.Add(Record.ID);
+					if (!Record.bHasVector && !Record.bHasText)
 					{
-						const FAssetData& Asset = Updates.FindChecked(Record.ID);
-						if (IsCachedPackageCurrent(Record, Asset.PackageName))
+						continue;
+					}
+
+					const FCommandQueueData::FSavedUpdate& Update = SavedUpdates.FindChecked(Record.ID);
+					if (!IsCachedPackageCurrent(Record, Update.PackageName, ObservedSaves))
+					{
+						Exclude(Record.ID);
+					}
+					else if (VisibleAssetIDs && ActiveVisibilityFilter && (!IsVisibleMember(Record.ID) || HasPendingRevocation(Record.ID)))
+					{
+						// A saved version can make a retained record current again, e.g. after reverting a file.
+						const FAssetData Asset = IAssetRegistry::GetChecked().GetAssetByObjectPath(GetCachedAssetPath(Record.AssetPath), true);
+						if (Asset.IsValid() && ActiveVisibilityFilter->IsVisible(Asset))
 						{
-							UpdateAssetVisibility(Asset);
-						}
-						else
-						{
-							PendingVisibilityUpdates.Add(Record.ID, false);
+							PendingVisibilityUpdates.Add(Record.ID, true);
 						}
 					}
 				}
 			}, QueueData->bShutdownRequested, true);
-	}
-	else if (!AssetCache)
-	{
-		for (const TPair<int64, FAssetData>& Update : Updates)
+
+		if (!bComplete)
 		{
-			if (IsCached(Update.Key))
+			// An unread record may be obsolete; keep it out of results until a later validation succeeds.
+			for (const TPair<int64, FCommandQueueData::FSavedUpdate>& Pair : SavedUpdates)
 			{
-				UpdateAssetVisibility(Update.Value);
+				if (!FoundIDs.Contains(Pair.Key))
+				{
+					Exclude(Pair.Key);
+				}
 			}
 		}
+	}
+
+	if (!AccessUpdates.IsEmpty())
+	{
+		if (!AssetCache)
+		{
+			for (const TPair<int64, FCommandQueueData::FAccessUpdate>& Pair : AccessUpdates)
+			{
+				if (IsCached(Pair.Key))
+				{
+					UpdateAssetVisibility(Pair.Value.Asset);
+				}
+			}
+		}
+		else if (ActiveVisibilityFilter)
+		{
+			// Only a changed verdict matters; access metadata never implies new content. A revocation is queued
+			// even before the first visible set exists, since that selection may have read the old metadata, and a
+			// later grant must override a revocation still waiting for a refresh or resident load.
+			TArray<int64> GrantIDs;
+			FAssetVisibilityFilter::FQueryCache QueryCache;
+			for (const TPair<int64, FCommandQueueData::FAccessUpdate>& Pair : AccessUpdates)
+			{
+				if (!ActiveVisibilityFilter->IsVisible(Pair.Value.Asset, &QueryCache))
+				{
+					Exclude(Pair.Key);
+				}
+				else if ((VisibleAssetIDs && !IsVisibleMember(Pair.Key)) || HasPendingRevocation(Pair.Key))
+				{
+					GrantIDs.Add(Pair.Key);
+				}
+			}
+
+			ReadCachedRecords(*AssetCache, MoveTemp(GrantIDs),
+				[this, &AccessUpdates, &ObservedSaves](TArray<FAssetSearchCacheRecord>& Records)
+				{
+					for (const FAssetSearchCacheRecord& Record : Records)
+					{
+						if ((Record.bHasVector || Record.bHasText)
+							&& IsCachedPackageCurrent(Record, AccessUpdates.FindChecked(Record.ID).Asset.PackageName, ObservedSaves))
+						{
+							PendingVisibilityUpdates.Add(Record.ID, true);
+						}
+					}
+				}, QueueData->bShutdownRequested, true);
+		}
+	}
+
+	for (const TPair<int64, FCommandQueueData::FSavedUpdate>& Pair : SavedUpdates)
+	{
+		Invalidation.Resolve(Pair.Key, Pair.Value.PendingMarks);
+	}
+	for (const TPair<int64, FCommandQueueData::FAccessUpdate>& Pair : AccessUpdates)
+	{
+		Invalidation.Resolve(Pair.Key, Pair.Value.PendingMarks);
 	}
 }
 
 TSharedPtr<const TArray<int64>> FHybridSearchIndex::BuildVisibleAssetIDs(
 	const FAssetVisibilityFilter& Visibility,
 	FSearchCacheCollection& Cache,
+	const TMap<FName, FObservedPackageSave>& ObservedSaves,
 	uint32 Revision,
 	uint64 Generation) const
 {
@@ -927,7 +1479,7 @@ TSharedPtr<const TArray<int64>> FHybridSearchIndex::BuildVisibleAssetIDs(
 	TSharedRef<TArray<int64>> IDs = MakeShared<TArray<int64>>();
 	FAssetVisibilityFilter::FQueryCache QueryCache;
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	const bool bComplete = Cache.Enumerate([this, &Visibility, &QueryCache, &AssetRegistry, &IDs, Revision, Generation](const FAssetSearchCacheMetadata& Metadata)
+	const bool bComplete = Cache.Enumerate([this, &Visibility, &QueryCache, &AssetRegistry, &ObservedSaves, &IDs, Revision, Generation](const FAssetSearchCacheMetadata& Metadata)
 	{
 		if (Revision != VisibilityRevision.load(std::memory_order_acquire)
 			|| Generation != CacheGeneration.load(std::memory_order_acquire)
@@ -939,7 +1491,7 @@ TSharedPtr<const TArray<int64>> FHybridSearchIndex::BuildVisibleAssetIDs(
 		{
 			const FAssetData Asset = AssetRegistry.GetAssetByObjectPath(GetCachedAssetPath(Metadata.AssetPath), true);
 			if (Asset.IsValid() && Visibility.IsVisible(Asset, &QueryCache)
-				&& IsCachedPackageCurrent(Metadata, Asset.PackageName))
+				&& IsCachedPackageCurrent(Metadata, Asset.PackageName, ObservedSaves))
 			{
 				IDs->Add(Metadata.ID);
 			}
@@ -1015,6 +1567,7 @@ void FHybridSearchIndex::RefreshAssetVisibility()
 		if (!AssetCache)
 		{
 			VisibleAssetIDs.Reset();
+			PublishVisibleAssetIDs();
 			AppliedVisibilityRevision = Revision;
 			UpdateCachedStats();
 			return;
@@ -1024,10 +1577,11 @@ void FHybridSearchIndex::RefreshAssetVisibility()
 		Refresh->Revision = Revision;
 		Refresh->CacheGeneration = CacheGeneration;
 		QueueData->VisibilityRefresh = Refresh;
+		// The selection runs off the worker, so it reads a copy of the saves the registry has not rescanned yet.
 		QueueData->VisibilityTask = UE::Tasks::Launch(TEXT("SemanticSearchRefreshVisibility"),
-			[this, Refresh, Visibility, Cache = AssetCache]()
+			[this, Refresh, Visibility, Cache = AssetCache, ObservedSaves = QueueData->CopyObservedSaves()]()
 			{
-				Refresh->IDs = BuildVisibleAssetIDs(*Visibility, *Cache, Refresh->Revision, Refresh->CacheGeneration);
+				Refresh->IDs = BuildVisibleAssetIDs(*Visibility, *Cache, ObservedSaves, Refresh->Revision, Refresh->CacheGeneration);
 				Refresh->bComplete.store(true, std::memory_order_release);
 				QueueData->bVisibilityUpdatePending.store(true, std::memory_order_release);
 				EnsureProcessingTask();
@@ -1060,6 +1614,7 @@ void FHybridSearchIndex::BeginResidentLoad(TSharedPtr<const TArray<int64>> IDs, 
 	ReserveVectorIndex(*VectorIndex, SelectedCapacity);
 	BM25Index->ReserveDocuments(SelectedCapacity);
 	VisibleAssetIDs = IDs;
+	PublishVisibleAssetIDs();
 	PendingResidentIDs = MoveTemp(IDs);
 	QueueData->ResidentReadCursor = {};
 	QueueData->ResidentBatch = {};
@@ -1074,27 +1629,17 @@ void FHybridSearchIndex::LoadCachedAssets(TConstArrayView<int64> IDs)
 		return;
 	}
 
-	TArray<int64> RequestedIDs(IDs);
-	RequestedIDs.Sort();
 	FCachedRecordBatch Batch;
-	FSearchCacheCollection::FReadCursor Cursor;
-	while (!Cursor.bComplete && !QueueData->bShutdownRequested.load(std::memory_order_acquire) && !IsEngineExitRequested())
-	{
-		const bool bRead = AssetCache->ReadPayloadBatch(Cursor,
-			[&RequestedIDs](int64 ID) { return Algo::BinarySearch(RequestedIDs, ID) != INDEX_NONE; },
-			Batch.Records);
-
-		for (int64 ID : Cursor.InvalidIDs)
+	ReadCachedRecords(*AssetCache, TArray<int64>(IDs),
+		[this, &Batch](TArray<FAssetSearchCacheRecord>& Records)
 		{
-			AssetCache->Remove(ID);
-		}
-
-		AddCachedRecords(*VectorIndex, *BM25Index, Batch.Records, IsHybridEnabled(), Batch);
-		if (!bRead)
-		{
-			break;
-		}
-	}
+			Batch.Records.Reset(Records.Num());
+			for (const FAssetSearchCacheRecord& Record : Records)
+			{
+				Batch.Records.Add({Record.ID, Record.Vector, Record.Text});
+			}
+			AddCachedRecords(*VectorIndex, *BM25Index, Batch.Records, IsHybridEnabled(), Batch);
+		}, QueueData->bShutdownRequested);
 }
 
 void FHybridSearchIndex::LoadResidentBatch()
@@ -1148,6 +1693,7 @@ void FHybridSearchIndex::LoadResidentBatch()
 			UE_LOGF(LogSemanticSearch, Warning, "Could not finish reading the asset search cache after retry; clearing resident data until the next visibility refresh");
 			RemoveResidentAssets(*PendingResidentIDs);
 			VisibleAssetIDs = MakeShared<TArray<int64>>();
+			PublishVisibleAssetIDs();
 			Cursor.bComplete = true;
 		}
 	}
@@ -1220,10 +1766,16 @@ void FHybridSearchIndex::ApplyAssetVisibilityUpdates()
 	if (!Evicted.IsEmpty())
 	{
 		RemoveResidentAssets(Evicted);
-		BM25Index->Shrink();
-		if (VectorIndex)
+		// Compaction walks every posting list, so the few evictions of a save or version-check slice are left masked
+		// until a larger change; removed entries are already excluded from results.
+		constexpr int32 MinEvictionsToShrink = 256;
+		if (Evicted.Num() >= MinEvictionsToShrink)
 		{
-			VectorIndex->Shrink();
+			BM25Index->Shrink();
+			if (VectorIndex)
+			{
+				VectorIndex->Shrink();
+			}
 		}
 	}
 
@@ -1255,6 +1807,7 @@ void FHybridSearchIndex::ApplyAssetVisibilityUpdates()
 	}
 
 	VisibleAssetIDs = MoveTemp(IDs);
+	PublishVisibleAssetIDs();
 	PendingVisibilityUpdates.Reset();
 	UpdateCachedStats();
 }
@@ -1306,16 +1859,19 @@ void FHybridSearchIndex::SearchAsync(FString QueryText, TArray<float> QueryEmbed
 
 	FPendingSearch PendingSearch;
 	PendingSearch.VisibilityRevision = VisibilityRevision.load(std::memory_order_acquire);
-	PendingSearch.AssetMetadataRevision = AssetMetadataRevision.load(std::memory_order_acquire);
+	PendingSearch.AccessUpdateRevision = AccessUpdateRevision.load(std::memory_order_acquire);
 	PendingSearch.EnabledStateRevision = Private::FSemanticSearchModule::GetEnabledStateRevision();
 	PendingSearch.QueryText = MoveTemp(QueryText);
 	PendingSearch.QueryEmbedding = MoveTemp(QueryEmbedding);
 	PendingSearch.K = K;
 	PendingSearch.IDFilter = MoveTemp(IDFilter);
 	PendingSearch.DistanceCutoff = DistanceCutoff;
+	PendingSearch.InvalidationEpoch = QueueData->Invalidation.GetEpoch();
+	// Asset changes withhold only the affected results; permission and feature changes still reject the whole request.
+	// Results arrive filtered, so the game thread only filters again when a notification landed during delivery.
 	PendingSearch.Callback = [this, Callback = MoveTemp(Callback), Revision = PendingSearch.EnabledStateRevision,
-		PermissionsRevision = PendingSearch.VisibilityRevision, MetadataRevision = PendingSearch.AssetMetadataRevision]
-		(TArray<FHybridSearchResult>&& Results) mutable
+		PermissionsRevision = PendingSearch.VisibilityRevision, InvalidationEpoch = PendingSearch.InvalidationEpoch]
+		(TArray<FHybridSearchResult>&& Results, uint64 SearchedRevision, uint64 FilteredSerial) mutable
 		{
 			if (ISemanticSearchModule::IsEnabled() && Revision == Private::FSemanticSearchModule::GetEnabledStateRevision())
 			{
@@ -1323,7 +1879,8 @@ void FHybridSearchIndex::SearchAsync(FString QueryText, TArray<float> QueryEmbed
 			}
 			if (!ISemanticSearchModule::IsEnabled() || Revision != Private::FSemanticSearchModule::GetEnabledStateRevision()
 				|| PermissionsRevision != VisibilityRevision.load(std::memory_order_acquire)
-				|| MetadataRevision != AssetMetadataRevision.load(std::memory_order_acquire))
+				|| (QueueData->Invalidation.HasChangedSince(FilteredSerial)
+					&& !QueueData->Invalidation.FilterResults(Results, InvalidationEpoch, SearchedRevision)))
 			{
 				Results.Reset();
 			}
@@ -1336,7 +1893,7 @@ void FHybridSearchIndex::SearchAsync(FString QueryText, TArray<float> QueryEmbed
 		{
 			AsyncTask(ENamedThreads::GameThread, [Callback = MoveTemp(PendingSearch.Callback)]() mutable
 			{
-				Callback({});
+				Callback({}, 0, 0);
 			});
 			return;
 		}
@@ -1434,10 +1991,10 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		}
 	}
 
-	uint32 BatchMetadataRevision;
+	uint32 BatchAccessUpdateRevision;
 	{
 		FScopeLock Lock(&QueueData->AssetMetadataLock);
-		BatchMetadataRevision = AssetMetadataRevision.load(std::memory_order_acquire);
+		BatchAccessUpdateRevision = AccessUpdateRevision.load(std::memory_order_acquire);
 		bVisibilityDirty |= QueueData->bAssetMetadataOverflow.exchange(false, std::memory_order_acq_rel);
 	}
 
@@ -1492,10 +2049,12 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		{
 			if (FPendingSearch* Search = Query.TryGet<FPendingSearch>())
 			{
+				// Access updates submitted before the search must be applied first, so a grant is not missed.
+				// Later updates do not reject it; delivery withholds only the results they affect.
+				const bool bAwaitsAccessUpdates = int32(Search->AccessUpdateRevision - BatchAccessUpdateRevision) > 0;
 				if (Search->VisibilityRevision == VisibilityRevision.load(std::memory_order_acquire)
-					&& Search->AssetMetadataRevision == AssetMetadataRevision.load(std::memory_order_acquire)
-					&& (Search->AssetMetadataRevision != BatchMetadataRevision
-						|| Search->VisibilityRevision != AppliedVisibilityRevision || QueueData->VisibilityRefresh || PendingResidentIDs))
+					&& (bAwaitsAccessUpdates || Search->VisibilityRevision != AppliedVisibilityRevision
+						|| QueueData->VisibilityRefresh || PendingResidentIDs))
 				{
 					QueueData->DeferredSearches.Add(MoveTemp(Query));
 					continue;
@@ -1503,12 +2062,11 @@ void FHybridSearchIndex::ProcessCommandBatch()
 
 				TSharedPtr<const TArray<int64>> SearchIDs = RestrictSearchIDs(MoveTemp(Search->IDFilter));
 				if (!SearchIDs || Search->VisibilityRevision != VisibilityRevision.load(std::memory_order_acquire)
-					|| Search->AssetMetadataRevision != AssetMetadataRevision.load(std::memory_order_acquire)
 					|| !ISemanticSearchModule::IsEnabled() || Search->EnabledStateRevision != Private::FSemanticSearchModule::GetEnabledStateRevision())
 				{
 					AsyncTask(ENamedThreads::GameThread, [Callback = MoveTemp(Search->Callback)]() mutable
 					{
-						Callback({});
+						Callback({}, 0, 0);
 					});
 					continue;
 				}
@@ -1520,12 +2078,19 @@ void FHybridSearchIndex::ProcessCommandBatch()
 					SearchIDs.ToSharedRef(),
 					Search->DistanceCutoff,
 					&PendingIndexReadEvents,
-					[Callback = MoveTemp(Search->Callback)](TArray<FHybridSearchResult>&& Results) mutable
+					[this, Callback = MoveTemp(Search->Callback), InvalidationEpoch = Search->InvalidationEpoch,
+						SearchedRevision = QueueData->Invalidation.GetRevision()](TArray<FHybridSearchResult>&& Results) mutable
 					{
+						// Filter here rather than on the game thread; the Content Browser can request every visible entry.
+						uint64 FilteredSerial = 0;
+						if (!QueueData->Invalidation.FilterResults(Results, InvalidationEpoch, SearchedRevision, &FilteredSerial))
+						{
+							Results.Reset();
+						}
 						AsyncTask(ENamedThreads::GameThread,
-							[Callback = MoveTemp(Callback), Results = MoveTemp(Results)]() mutable
+							[Callback = MoveTemp(Callback), Results = MoveTemp(Results), SearchedRevision, FilteredSerial]() mutable
 							{
-								Callback(MoveTemp(Results));
+								Callback(MoveTemp(Results), SearchedRevision, FilteredSerial);
 							});
 					});
 			}
@@ -1555,9 +2120,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 
 				if (VectorIndex && AssetCache && !Extract->CandidateIDs.IsEmpty())
 				{
-					Extract->CandidateIDs.Sort();
-					ScanCachedRecords(*AssetCache,
-						[Extract](int64 ID) { return Algo::BinarySearch(Extract->CandidateIDs, ID) != INDEX_NONE; },
+					ReadCachedRecords(*AssetCache, MoveTemp(Extract->CandidateIDs),
 						[this, Dim, &FoundIDs, &FoundVectors](TArray<FAssetSearchCacheRecord>& Records)
 						{
 							for (const FAssetSearchCacheRecord& Record : Records)
@@ -1651,7 +2214,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		}
 		if (!ContainsRequests.IsEmpty())
 		{
-			// Asset-change events can enqueue many single-ID requests; scan once for the entire drain.
+			// Asset-change events can enqueue many single-ID requests; read them together for the entire drain.
 			TArray<int64> RequestedIDs;
 			for (const FPendingContains& Request : ContainsRequests)
 			{
@@ -1662,8 +2225,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 			TArray<int64> FoundIDs;
 			if (AssetCache && !RequestedIDs.IsEmpty())
 			{
-				ScanCachedRecords(*AssetCache,
-					[&RequestedIDs](int64 ID) { return Algo::BinarySearch(RequestedIDs, ID) != INDEX_NONE; },
+				ReadCachedRecords(*AssetCache, RequestedIDs,
 					[this, &FoundIDs](TArray<FAssetSearchCacheRecord>& Records)
 					{
 						for (const FAssetSearchCacheRecord& Record : Records)
@@ -1930,20 +2492,23 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				else if (FMutationRemoveAsset* RemoveAsset = Command.TryGet<FMutationRemoveAsset>())
 				{
 					RemoveDirect(RemoveAsset->Asset);
+					QueueData->Invalidation.Resolve(GetAssetIndexID(RemoveAsset->Asset));
 				}
 				else if (FMutationRemovePath* RemovePath = Command.TryGet<FMutationRemovePath>())
 				{
 					RemoveDirect(RemovePath->AssetPath);
+					QueueData->Invalidation.Resolve(GetAssetIndexID(RemovePath->AssetPath));
 				}
 				else if (FMutationRemoveId* RemoveId = Command.TryGet<FMutationRemoveId>())
 				{
 					RemoveDirect(RemoveId->AssetId);
+					QueueData->Invalidation.Resolve(RemoveId->AssetId);
 				}
 				else if (FMutationAdd* AddCmd = Command.TryGet<FMutationAdd>())
 				{
 					if (AddCmd->IndexId == GetIndexId()
 						&& (!AddCmd->Session || AddCmd->Session->bActive.load(std::memory_order_acquire))
-						&& Private::GetPackageSavedHash(AddCmd->Asset.PackageName) == AddCmd->PackageHash)
+						&& QueueData->GetCurrentPackageHash(AddCmd->Asset.PackageName) == AddCmd->PackageHash)
 					{
 						AddDirect(AddCmd->Asset, AddCmd->Embedding, AddCmd->Caption, AddCmd->Keywords, AddCmd->PackageHash);
 					}
@@ -1952,7 +2517,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				{
 					if (QuantizedAdd->IndexId == GetIndexId()
 						&& (!QuantizedAdd->Session || QuantizedAdd->Session->bActive.load(std::memory_order_acquire))
-						&& Private::GetPackageSavedHash(QuantizedAdd->Asset.PackageName) == QuantizedAdd->PackageHash)
+						&& QueueData->GetCurrentPackageHash(QuantizedAdd->Asset.PackageName) == QuantizedAdd->PackageHash)
 					{
 						AddQuantizedDirect(QuantizedAdd->Asset, QuantizedAdd->QuantizedCodes, QuantizedAdd->Caption, QuantizedAdd->Keywords, QuantizedAdd->PackageHash);
 					}
@@ -1964,7 +2529,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 					{
 						if (Failed->IndexId == GetIndexId()
 							&& (!Failed->Session || Failed->Session->bActive.load(std::memory_order_acquire))
-							&& Private::GetPackageSavedHash(Failed->Asset.PackageName) == Failed->PackageHash)
+							&& QueueData->GetCurrentPackageHash(Failed->Asset.PackageName) == Failed->PackageHash)
 						{
 							if (IsPreProcessorFailure(Failed->Reason))
 							{
@@ -2024,8 +2589,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				if (AssetCache && AssetCache->IsDirty() && !PreProcessorFailedAssets.IsEmpty())
 				{
 					TSet<int64> StaleFailures;
-					ScanCachedRecords(*AssetCache,
-						[this](int64 ID) { return PreProcessorFailedAssets.Contains(ID); },
+					ReadCachedRecords(*AssetCache, PreProcessorFailedAssets.Array(),
 						[&SaveCmd, &StaleFailures](TArray<FAssetSearchCacheRecord>& Records)
 						{
 							for (const FAssetSearchCacheRecord& Record : Records)
@@ -2049,8 +2613,13 @@ void FHybridSearchIndex::ProcessCommandBatch()
 						return QueueData->bShutdownRequested.load(std::memory_order_acquire)
 							|| IsEngineExitRequested() || SavedIndexId != GetIndexId();
 					};
-					const bool bSaved = AssetCache->PruneMissingAssets(ShouldCancel) && AssetCache->Save(SaveCmd.FilePath, ShouldCancel);
-					if (!bSaved)
+					// The rewrite runs on the save pipe so queued searches are not held behind it; completion is
+					// applied on this worker, and a failed save keeps its pending records for the next one.
+					if (AssetCache->PruneMissingAssets(ShouldCancel))
+					{
+						AssetCache->SaveAsync(SaveCmd.FilePath, ShouldCancel, OnCacheSaveCompleted);
+					}
+					else
 					{
 						UE_LOGF(LogSemanticSearch, Error, "Asset search cache save did not complete: %ls", *SaveCmd.FilePath);
 					}
@@ -2158,6 +2727,7 @@ void FHybridSearchIndex::SetVectorIndexDirect(TSharedPtr<IVectorIndex> NewIndex)
 	QueueData->ResidentReadCursor = {};
 	QueueData->ResidentBatch = {};
 	VisibleAssetIDs = MakeShared<TArray<int64>>();
+	PublishVisibleAssetIDs();
 	PendingVisibilityUpdates.Empty();
 	BM25Index->Clear();
 	PreProcessorFailedAssets.Empty();
@@ -2305,8 +2875,9 @@ void FHybridSearchIndex::PersistPermanentFailures(TMap<int64, FAssetSearchCacheM
 		return;
 	}
 
-	const bool bComplete = ScanCachedRecords(*AssetCache,
-		[&Failures](int64 ID) { return Failures.Contains(ID); },
+	TArray<int64> FailureIDs;
+	Failures.GenerateKeyArray(FailureIDs);
+	const bool bComplete = ReadCachedRecords(*AssetCache, MoveTemp(FailureIDs),
 		[this, &Failures](TArray<FAssetSearchCacheRecord>& Records)
 		{
 			for (FAssetSearchCacheRecord& Record : Records)
@@ -2391,8 +2962,7 @@ void FHybridSearchIndex::PurgePreProcessorFailedNotInDirect(TFunctionRef<bool(in
 
 	if (AssetCache)
 	{
-		ScanCachedRecords(*AssetCache,
-			[&Removed](int64 ID) { return Removed.Contains(ID); },
+		ReadCachedRecords(*AssetCache, Removed.Array(),
 			[this](TArray<FAssetSearchCacheRecord>& Records)
 			{
 				for (FAssetSearchCacheRecord& Record : Records)
@@ -2427,7 +2997,16 @@ int64 GetAssetIndexID(FStringView AssetPath)
 
 int64 GetAssetIndexID(const FAssetData& Asset)
 {
-	return GetAssetIndexID(Asset.GetObjectPathString());
+	// Same characters as GetObjectPathString, without allocating per asset during registry bursts.
+	TStringBuilder<FName::StringBufferSize> Path;
+	Asset.AppendObjectPath(Path);
+	return GetAssetIndexID(Path.ToView());
+}
+
+void FHybridSearchIndex::PublishVisibleAssetIDs()
+{
+	FScopeLock Lock(&QueueData->PublishedVisibleLock);
+	QueueData->PublishedVisibleAssetIDs = VisibleAssetIDs;
 }
 
 void FHybridSearchIndex::InitializeDiskCache()
@@ -2493,6 +3072,12 @@ void FHybridSearchIndex::CacheRecord(const FAssetData& Asset, TConstArrayView<fl
 	{
 		UE_LOGF(LogSemanticSearch, Error, "Failed to store cached search data for %ls", *Record.AssetPath);
 		return;
+	}
+
+	if ((VectorIndex && VectorIndex->Contains(ID)) || BM25Index->Contains(ID))
+	{
+		// Results computed from the replaced version must not be delivered after this one is stored.
+		QueueData->Invalidation.Exclude(ID);
 	}
 
 	bool bVisible = true;
@@ -2582,6 +3167,10 @@ void FHybridSearchIndex::RemoveDirect(FStringView AssetPath)
 		AssetCache->Remove(AssetPath, ID);
 	}
 	PendingVisibilityUpdates.Add(ID, false);
+	if ((VectorIndex && VectorIndex->Contains(ID)) || BM25Index->Contains(ID))
+	{
+		QueueData->Invalidation.Exclude(ID);
+	}
 	RemoveResidentAssets(MakeArrayView(&ID, 1));
 	RemoveRetryableFailureDirect(ID);
 	PreProcessorFailedAssets.Remove(ID);
@@ -2594,6 +3183,10 @@ void FHybridSearchIndex::RemoveDirect(int64 AssetID)
 		PendingVisibilityUpdates.Add(AssetID, false);
 	}
 
+	if ((VectorIndex && VectorIndex->Contains(AssetID)) || BM25Index->Contains(AssetID))
+	{
+		QueueData->Invalidation.Exclude(AssetID);
+	}
 	RemoveResidentAssets(MakeArrayView(&AssetID, 1));
 	if (AssetCache)
 	{
@@ -3077,6 +3670,7 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, const IVectorInde
 	AssetCache = MoveTemp(Cache);
 	PreProcessorFailedAssets = MoveTemp(PermanentFailures);
 	VisibleAssetIDs = MakeShared<TArray<int64>>();
+	PublishVisibleAssetIDs();
 	bVisibilityDirty = true;
 	bInitialized.store(true, std::memory_order_release);
 	UpdateCachedStats();

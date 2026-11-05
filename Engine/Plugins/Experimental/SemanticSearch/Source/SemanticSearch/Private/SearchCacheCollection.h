@@ -95,6 +95,10 @@ public:
 
 	bool ReadBatch(FReadCursor& Cursor, TFunctionRef<bool(int64)> Select, TArray<FAssetSearchCacheRecord>& Records, bool bMetadataOnly = false) const;
 	bool ReadPayloadBatch(FReadCursor& Cursor, TFunctionRef<bool(int64)> Select, TArray<FAssetSearchCachePayload>& Records) const;
+	/** Read exact IDs from every active file, keeping only records each project session owns. Records are ordered
+	 *  within a file but not across files. See FAssetSearchCache::ReadSelected for the meaning of a false result. */
+	bool ReadSelected(TConstArrayView<int64> SortedIDs, TArray<FAssetSearchCacheRecord>& OutRecords,
+		TArray<int64>& OutInvalidIDs, bool bMetadataOnly = false) const;
 
 private:
 	TArray<FFile> Snapshot() const;

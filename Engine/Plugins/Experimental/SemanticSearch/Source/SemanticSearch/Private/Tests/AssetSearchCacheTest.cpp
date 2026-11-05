@@ -22,6 +22,7 @@
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "SearchCacheCollection.h"
 #include "TextIndex/BM25Index.h"
 #include "VectorIndex/PQVectorIndex.h"
 
@@ -933,6 +934,222 @@ bool FCompactSearchDocumentTest::RunTest(const FString& Parameters)
 	Batched.Clear();
 	TestEqual(TEXT("Clear releases all documents"), Batched.GetCount(), int64(0));
 	TestTrue(TEXT("Cleared index returns no results"), Search(Batched, TEXT("shared")).IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCacheSelectedReadTest,
+	"System.SemanticSearch.Cache.SelectedReads", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetSearchCacheSelectedReadTest::RunTest(const FString& Parameters)
+{
+	const FString Path = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString() + TEXT(".cache");
+	const FString CollectionPath = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString() + TEXT(".cache");
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*Path);
+		IFileManager::Get().Delete(*CollectionPath);
+	};
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	const auto MakeRecord = [](int64 ID, uint8 Seed)
+	{
+		FAssetSearchCacheRecord Record;
+		Record.ID = ID;
+		Record.AssetPath = FString::Printf(TEXT("/Game/SelectedReads/Asset%lld.Asset%lld"), ID, ID);
+		Record.PackageHash = FIoHash::HashBuffer(&ID, sizeof(ID));
+		Record.Vector = {Seed, 1, 2, 3, 4, 5, 6, 7};
+		// Enough payload per record that the file spans many lookup checkpoints.
+		Record.Text.Init(Seed, 200);
+		return Record;
+	};
+	const auto MakeFixture = [&MakeRecord](int64 ID)
+	{
+		return MakeRecord(ID, uint8((ID / 10) % 251));
+	};
+	const auto ReadIDs = [](const FAssetSearchCache& Source, TArray<int64> IDs, TArray<FAssetSearchCacheRecord>& OutRecords,
+		TArray<int64>& OutInvalidIDs, bool bMetadataOnly = false)
+	{
+		const bool bComplete = Source.ReadSelected(IDs, OutRecords, OutInvalidIDs, bMetadataOnly);
+		TArray<int64> FoundIDs;
+		for (const FAssetSearchCacheRecord& Record : OutRecords)
+		{
+			FoundIDs.Add(Record.ID);
+		}
+		return TPair<bool, TArray<int64>>(bComplete, MoveTemp(FoundIDs));
+	};
+	const auto IsSameRecord = [](const FAssetSearchCacheRecord& Actual, const FAssetSearchCacheRecord& Expected)
+	{
+		return Actual.ID == Expected.ID && Actual.AssetPath == Expected.AssetPath && Actual.PackageHash == Expected.PackageHash
+			&& Actual.Vector == Expected.Vector && Actual.Text == Expected.Text && Actual.bHasVector && Actual.bHasText;
+	};
+
+	constexpr int32 RecordCount = 3000;
+	// Larger than the bytes buffered per lookup interval, so a full read must also fetch its remainder.
+	FAssetSearchCacheRecord Large = MakeRecord(15005, 3);
+	Large.Text.SetNumUninitialized(40 * 1024);
+	for (int32 Index = 0; Index < Large.Text.Num(); ++Index)
+	{
+		Large.Text[Index] = uint8(Index % 251);
+	}
+	TArray<FAssetSearchCacheRecord> Records;
+	TArray<int64> InvalidIDs;
+	{
+		FAssetSearchCache Cache;
+		Cache.Create(Path, Policy);
+		for (int32 Index = 1; Index <= RecordCount; ++Index)
+		{
+			if (!Cache.Put(MakeFixture(Index * 10)))
+			{
+				AddError(TEXT("Could not stage a selected-read fixture."));
+				return false;
+			}
+		}
+		if (!TestTrue(TEXT("Stage a record larger than one lookup interval"), Cache.Put(Large)))
+		{
+			return false;
+		}
+		if (!TestTrue(TEXT("Persist the selected-read fixture"), Cache.Save(Path)))
+		{
+			return false;
+		}
+		TestTrue(TEXT("Fixture spans several lookup checkpoints"), IFileManager::Get().FileSize(*Path) > 8 * 64 * 1024);
+
+		TPair<bool, TArray<int64>> Read = ReadIDs(Cache, {5, 10, 15000, 29990, 30000, 30010}, Records, InvalidIDs);
+		TestTrue(TEXT("Exact reads of persisted records complete"), Read.Key);
+		TestTrue(TEXT("Exact reads return hits in ID order and skip misses"), Read.Value == TArray<int64>({10, 15000, 29990, 30000}));
+		TestTrue(TEXT("Exact reads report no damaged records"), InvalidIDs.IsEmpty());
+		if (Records.Num() == 4)
+		{
+			TestTrue(TEXT("First record payload is exact"), IsSameRecord(Records[0], MakeFixture(10)));
+			TestTrue(TEXT("Middle record payload is exact"), IsSameRecord(Records[1], MakeFixture(15000)));
+			TestTrue(TEXT("Last record payload is exact"), IsSameRecord(Records[3], MakeFixture(30000)));
+		}
+
+		Read = ReadIDs(Cache, {15000}, Records, InvalidIDs, true);
+		TestTrue(TEXT("Metadata-only read finds the record"), Read.Key && Read.Value == TArray<int64>({15000}));
+		if (Records.Num() == 1)
+		{
+			const FAssetSearchCacheRecord Expected = MakeFixture(15000);
+			TestTrue(TEXT("Metadata-only read decodes identity, version, and flags without payloads"),
+				Records[0].AssetPath == Expected.AssetPath && Records[0].PackageHash == Expected.PackageHash
+				&& Records[0].bHasVector && Records[0].bHasText && Records[0].Vector.IsEmpty() && Records[0].Text.IsEmpty());
+		}
+
+		bool bMatchesSequential = true;
+		for (const int64 ID : {int64(10), int64(6550), int64(6560), int64(21230), int64(30000)})
+		{
+			FAssetSearchCacheRecord Sequential;
+			Read = ReadIDs(Cache, {ID}, Records, InvalidIDs);
+			bMatchesSequential &= ReadRecord(Cache, ID, Sequential) && Records.Num() == 1 && IsSameRecord(Records[0], Sequential);
+		}
+		TestTrue(TEXT("Exact reads match sequential traversal"), bMatchesSequential);
+
+		Read = ReadIDs(Cache, {15000, 15005, 15010}, Records, InvalidIDs);
+		TestTrue(TEXT("A record larger than one interval is read between its neighbours"),
+			Read.Key && Read.Value == TArray<int64>({15000, 15005, 15010}) && InvalidIDs.IsEmpty());
+		if (Records.Num() == 3)
+		{
+			FAssetSearchCacheRecord Sequential;
+			TestTrue(TEXT("Oversized record payload is exact"), IsSameRecord(Records[1], Large)
+				&& ReadRecord(Cache, 15005, Sequential) && IsSameRecord(Records[1], Sequential));
+			TestTrue(TEXT("Records around an oversized record are exact"),
+				IsSameRecord(Records[0], MakeFixture(15000)) && IsSameRecord(Records[2], MakeFixture(15010)));
+		}
+
+		Read = ReadIDs(Cache, {15005, 15010}, Records, InvalidIDs, true);
+		TestTrue(TEXT("Metadata-only reads find an oversized record and its neighbour"),
+			Read.Key && Read.Value == TArray<int64>({15005, 15010}) && InvalidIDs.IsEmpty());
+		if (Records.Num() == 2)
+		{
+			FAssetSearchCacheRecord Sequential;
+			TestTrue(TEXT("Metadata-only oversized record decodes without payloads"),
+				ReadRecord(Cache, 15005, Sequential, true) && Records[0].AssetPath == Sequential.AssetPath
+				&& Records[0].AssetPath == Large.AssetPath && Records[0].PackageHash == Large.PackageHash
+				&& Records[0].bHasVector && Records[0].bHasText && Records[0].Vector.IsEmpty() && Records[0].Text.IsEmpty());
+		}
+
+		// Spans several intervals, so consecutive hits share an interval or continue into the next one.
+		TArray<int64> RunIDs;
+		for (int64 ID = 20000; ID <= 23000; ID += 30)
+		{
+			RunIDs.Add(ID);
+		}
+		Read = ReadIDs(Cache, RunIDs, Records, InvalidIDs);
+		bool bRunMatches = Read.Key && Read.Value == RunIDs && InvalidIDs.IsEmpty();
+		for (int32 Index = 0; bRunMatches && Index < Records.Num(); ++Index)
+		{
+			FAssetSearchCacheRecord Sequential;
+			bRunMatches = IsSameRecord(Records[Index], MakeFixture(RunIDs[Index]))
+				&& ReadRecord(Cache, RunIDs[Index], Sequential) && IsSameRecord(Records[Index], Sequential);
+		}
+		TestTrue(TEXT("Hits in the same and adjacent intervals are exact"), bRunMatches);
+
+		TestTrue(TEXT("Stage a replacement"), Cache.Put(MakeRecord(20, 99)));
+		TestTrue(TEXT("Stage a deletion"), Cache.Remove(30));
+		Read = ReadIDs(Cache, {20, 30, 40}, Records, InvalidIDs);
+		TestTrue(TEXT("Pending replacements and deletions take precedence over the file"), Read.Key && Read.Value == TArray<int64>({20, 40}));
+		TestTrue(TEXT("Pending replacement payload is returned"), Records.Num() == 2 && Records[0].Vector[0] == 99);
+
+		TestTrue(TEXT("Persist pending changes"), Cache.Save(Path));
+		TestFalse(TEXT("Saved cache is clean"), Cache.IsDirty());
+		Read = ReadIDs(Cache, {20, 30, 40, 29990}, Records, InvalidIDs);
+		TestTrue(TEXT("Lookups follow the rewritten file"), Read.Key && Read.Value == TArray<int64>({20, 40, 29990}));
+		TestTrue(TEXT("Rewritten replacement payload is returned"), !Records.IsEmpty() && Records[0].Vector[0] == 99);
+	}
+
+	{
+		FAssetSearchCache Reopened;
+		FAssetSearchCachePolicy SavedPolicy;
+		if (!TestTrue(TEXT("Reopen the selected-read fixture"), Reopened.Open(Path, SavedPolicy)))
+		{
+			return false;
+		}
+		const TPair<bool, TArray<int64>> Read = ReadIDs(Reopened, {10, 20, 30, 15000, 30000}, Records, InvalidIDs);
+		TestTrue(TEXT("Opening builds the lookup index"), Read.Key && Read.Value == TArray<int64>({10, 20, 15000, 30000}));
+	}
+
+	{
+		FAssetSearchCache Deferred;
+		Deferred.Create(Path, Policy, true);
+		TestTrue(TEXT("Stage an update while the file is unread"), Deferred.Put(MakeRecord(99999, 7)));
+		const TPair<bool, TArray<int64>> Read = ReadIDs(Deferred, {10, 99999}, Records, InvalidIDs);
+		TestFalse(TEXT("An unread file makes persisted records unknown, not absent"), Read.Key);
+		TestTrue(TEXT("Pending updates remain readable while the file is unread"), Read.Value == TArray<int64>({99999}));
+	}
+
+	{
+		TArray<uint8> Bytes;
+		if (!TestTrue(TEXT("Load fixture bytes"), FFileHelper::LoadFileToArray(Bytes, *Path)))
+		{
+			return false;
+		}
+		// The last record's checksum ends the file.
+		Bytes.Last() ^= 0xFF;
+		if (!TestTrue(TEXT("Damage the last record"), FFileHelper::SaveArrayToFile(Bytes, *Path)))
+		{
+			return false;
+		}
+		FAssetSearchCache Damaged;
+		FAssetSearchCachePolicy SavedPolicy;
+		TestTrue(TEXT("Damaged payloads do not prevent opening"), Damaged.Open(Path, SavedPolicy));
+		TPair<bool, TArray<int64>> Read = ReadIDs(Damaged, {30000}, Records, InvalidIDs);
+		TestTrue(TEXT("A damaged selected record is reported, not returned"), Read.Value.IsEmpty() && InvalidIDs == TArray<int64>({30000}));
+		Read = ReadIDs(Damaged, {29990}, Records, InvalidIDs);
+		TestTrue(TEXT("Neighbouring records stay readable"), Read.Key && Read.Value == TArray<int64>({29990}) && InvalidIDs.IsEmpty());
+	}
+
+	{
+		FSearchCacheCollection Collection;
+		Collection.Create(CollectionPath, Policy);
+		TestTrue(TEXT("Stage collection records"), Collection.Put(MakeRecord(100, 1)) && Collection.Put(MakeRecord(200, 2)));
+		TestTrue(TEXT("Persist the collection"), Collection.Save(CollectionPath));
+		TestTrue(TEXT("Remove a persisted record by ID"), Collection.Remove(int64(100)));
+		TestTrue(TEXT("Removing a missing ID succeeds"), Collection.Remove(int64(12345)));
+		const TArray<int64> IDs = {100, 200, 12345};
+		TestTrue(TEXT("Collection lookups complete"), Collection.ReadSelected(IDs, Records, InvalidIDs));
+		TestTrue(TEXT("Removed record is gone and the other remains"), Records.Num() == 1 && Records[0].ID == 200);
+	}
 	return true;
 }
 

@@ -668,6 +668,206 @@ bool FSemanticSearchIndexLoadingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+struct FResultInvalidationTestState
+{
+	int32 OriginalEnabled = 0;
+	EConsoleVariableFlags OriginalFlags = ECVF_Default;
+	bool bOriginalAutoIndex = false;
+	bool bOriginalHybrid = false;
+	TSharedPtr<FPathPermissionList> PrivatePermissions;
+	TOptional<TArray<int64>> ResultIDs;
+	int32 Phase = 0;
+	double StartTime = FPlatformTime::Seconds();
+	FString Path;
+	FAssetData Cube;
+	FAssetData Cone;
+	FAssetData Sphere;
+
+	~FResultInvalidationTestState()
+	{
+		if (PrivatePermissions)
+		{
+			PrivatePermissions->UnregisterOwner(FName("SemanticSearchResultInvalidationTest"));
+		}
+		IConsoleVariable* Enabled = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.Enabled"));
+		Enabled->Set(0, ECVF_SetByConsole);
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		FHybridSearchIndex::Get().Unload();
+		// Loading another cache waits for the retired save before fixture cleanup.
+		FHybridSearchIndex::Get().LoadFromFile(FString());
+		USemanticSearchSettings* Settings = GetMutableDefault<USemanticSearchSettings>();
+		Settings->bAutoIndexCachedOnStartup = bOriginalAutoIndex;
+		Settings->bEnableHybridSearch = bOriginalHybrid;
+		Enabled->Set(OriginalEnabled, ECVF_SetByConsole);
+		Enabled->SetFlags(OriginalFlags);
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		IFileManager::Get().Delete(*Path);
+	}
+
+	static void Search(const TSharedRef<FResultInvalidationTestState>& State)
+	{
+		State->ResultIDs.Reset();
+		FHybridSearchIndex::Get().SearchAsync(TEXT("test cube"), {1.0f, 0.0f}, 2, {}, TNumericLimits<float>::Max(),
+			[State](TArray<FHybridSearchResult>&& Results)
+			{
+				TArray<int64> IDs;
+				for (const FHybridSearchResult& Result : Results)
+				{
+					IDs.Add(Result.ID);
+				}
+				State->ResultIDs = MoveTemp(IDs);
+			});
+	}
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSemanticSearchResultInvalidationTest,
+	"System.SemanticSearch.Index.PerResultInvalidation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSemanticSearchResultInvalidationTest::RunTest(const FString& Parameters)
+{
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	TSharedRef<FResultInvalidationTestState> State = MakeShareable(new FResultInvalidationTestState(),
+		[](FResultInvalidationTestState* Released)
+		{
+			if (IsInGameThread())
+			{
+				delete Released;
+			}
+			else
+			{
+				AsyncTask(ENamedThreads::GameThread, [Released]() { delete Released; });
+			}
+		});
+	State->Cube = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")), true);
+	State->Cone = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cone.Cone")), true);
+	State->Sphere = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(TEXT("/Engine/BasicShapes/Sphere.Sphere")), true);
+	if (!TestTrue(TEXT("Fixture assets are registered"), State->Cube.IsValid() && State->Cone.IsValid() && State->Sphere.IsValid()))
+	{
+		return false;
+	}
+	const TOptional<FAssetPackageData> CubePackage = AssetRegistry.GetAssetPackageDataCopy(State->Cube.PackageName);
+	const TOptional<FAssetPackageData> ConePackage = AssetRegistry.GetAssetPackageDataCopy(State->Cone.PackageName);
+	if (!TestTrue(TEXT("Fixture packages have saved versions"), CubePackage && ConePackage
+		&& !CubePackage->GetPackageSavedHash().IsZero() && !ConePackage->GetPackageSavedHash().IsZero()))
+	{
+		return false;
+	}
+
+	IConsoleVariable* Enabled = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.Enabled"));
+	State->OriginalEnabled = Enabled->GetInt();
+	State->OriginalFlags = Enabled->GetFlags();
+	USemanticSearchSettings* Settings = GetMutableDefault<USemanticSearchSettings>();
+	State->bOriginalAutoIndex = Settings->bAutoIndexCachedOnStartup;
+	State->bOriginalHybrid = Settings->bEnableHybridSearch;
+	Settings->bAutoIndexCachedOnStartup = false;
+	Settings->bEnableHybridSearch = true;
+	Enabled->Set(1, ECVF_SetByConsole);
+	IConsoleManager::Get().CallAllConsoleVariableSinks();
+	ISemanticSearchModule::Get().Initialize();
+	// The deny entry hides the cone only once its metadata is marked private, as access metadata updates do.
+	State->PrivatePermissions = IContentBrowserSingleton::Get().GetShowPrivateContentPermissionList();
+	State->PrivatePermissions->AddDenyListItem(FName("SemanticSearchResultInvalidationTest"), State->Cone.PackageName);
+	State->Path = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / (FGuid::NewGuid().ToString() + TEXT(".cache"));
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 2 * sizeof(float);
+	{
+		FAssetSearchCache Cache;
+		Cache.Create(State->Path, Policy);
+		const float Vector[] = {1.0f, 0.0f};
+		for (const TPair<const FAssetData*, FIoHash>& Fixture : {TPair<const FAssetData*, FIoHash>(&State->Cube, CubePackage->GetPackageSavedHash()),
+			TPair<const FAssetData*, FIoHash>(&State->Cone, ConePackage->GetPackageSavedHash())})
+		{
+			FAssetSearchCacheRecord Record;
+			Record.ID = GetAssetIndexID(*Fixture.Key);
+			Record.AssetPath = Fixture.Key->GetObjectPathString();
+			Record.PackageHash = Fixture.Value;
+			Record.Vector.Append(reinterpret_cast<const uint8*>(Vector), sizeof(Vector));
+			Record.Text = FBM25Index::BuildDocument(Record.AssetPath, TEXT("test cube"), {});
+			TestTrue(TEXT("Stage a versioned fixture"), Cache.Put(Record));
+		}
+		if (!TestTrue(TEXT("Save the invalidation fixture"), Cache.Save(State->Path)))
+		{
+			return false;
+		}
+	}
+
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	if (!Index.Unload())
+	{
+		AddError(TEXT("Could not unload the previous index."));
+		return false;
+	}
+	FFlatVectorIndex Expected(2);
+	if (!TestTrue(TEXT("Open the invalidation fixture"), Index.LoadFromFile(State->Path, &Expected)))
+	{
+		return false;
+	}
+	Index.StartCommandQueue();
+	Index.SetAssetVisibilityFilter(ISemanticSearchModule::GetAssetVisibilityFilter());
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State]()
+	{
+		FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+		if (FPlatformTime::Seconds() - State->StartTime > 30.0)
+		{
+			AddError(TEXT("Per-result invalidation test timed out."));
+			return true;
+		}
+		if (State->Phase == 0)
+		{
+			const FSemanticSearchIndexStats Stats = Index.GetCachedIndexStats();
+			if (Stats.bIsLoading || Stats.VectorCount != 2)
+			{
+				return false;
+			}
+			// Updates submitted after a search used to reject it outright.
+			FResultInvalidationTestState::Search(State);
+			Index.UpdateAssetMetadata({State->Sphere});
+			Index.UpdateSavedAssets({State->Sphere});
+			State->Phase = 1;
+			return false;
+		}
+		if (!State->ResultIDs)
+		{
+			return false;
+		}
+		const TArray<int64> Results = *State->ResultIDs;
+		if (State->Phase == 1)
+		{
+			TestEqual(TEXT("Unrelated access and saved-version updates keep both results"), Results.Num(), 2);
+			// The registry keeps the old hash until it rescans; the save's own hash already supersedes the record.
+			FResultInvalidationTestState::Search(State);
+			Index.UpdateSavedAssets({State->Cube}, FIoHash::HashBuffer("newer cube", 10));
+			State->Phase = 2;
+			return false;
+		}
+		if (State->Phase == 2)
+		{
+			TestTrue(TEXT("A saved change withholds only its own result"),
+				Results.Num() == 1 && Results[0] == GetAssetIndexID(State->Cone));
+			// Saving also refreshes loaded tags; that access update must not restore the superseded version.
+			Index.UpdateAssetMetadata({State->Cube});
+			FResultInvalidationTestState::Search(State);
+			State->Phase = 3;
+			return false;
+		}
+		if (State->Phase == 3)
+		{
+			TestTrue(TEXT("Access updates cannot restore a version replaced by an unrescanned save"),
+				Results.Num() == 1 && Results[0] == GetAssetIndexID(State->Cone));
+			FAssetData RestrictedCone = State->Cone;
+			RestrictedCone.PackageFlags |= PKG_NotExternallyReferenceable;
+			FResultInvalidationTestState::Search(State);
+			Index.UpdateAssetMetadata({RestrictedCone});
+			State->Phase = 4;
+			return false;
+		}
+		TestEqual(TEXT("A revocation applies to a search submitted before it"), Results.Num(), 0);
+		return true;
+	}));
+	return true;
+}
+
 }
 
 #endif

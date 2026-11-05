@@ -9,6 +9,7 @@
 #include "Containers/StringView.h"
 #include "Interfaces/IVectorIndex.h"
 #include "IO/IoHash.h"
+#include "Misc/Optional.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "Tasks/Task.h"
 #include "Templates/Function.h"
@@ -78,6 +79,7 @@ struct FSearchCacheSession;
 namespace Private { class FSemanticSearchModule; }
 class FBM25Index;
 struct FCommandQueueData;
+struct FObservedPackageSave;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnIndexChanged, bool /*bSuccess*/);
 
@@ -166,8 +168,23 @@ public:
 	/** Publish current editor permissions. Coalesced on the worker; disk records remain intact. */
 	void SetAssetVisibilityFilter(TSharedRef<const FAssetVisibilityFilter> Visibility);
 
-	/** Queue changed registry records for worker re-evaluation without rebuilding cached payloads. Copies the metadata; any thread. */
+	/**
+	 * Queue registry metadata that can change who may see an asset, such as loaded-object tag refreshes.
+	 * Never treated as new content. Possible revocations are withheld from results immediately; searches
+	 * submitted afterwards wait for the update so a grant is not missed. Copies the metadata; any thread.
+	 */
 	void UpdateAssetMetadata(TConstArrayView<FAssetData> Assets);
+
+	/**
+	 * Queue assets whose saved version may have changed. Affected results are withheld until the worker
+	 * validates the cached record; an obsolete version is excluded without discarding unrelated results.
+	 * SavedHash is the package's new saved hash when known from the save itself, since the registry keeps
+	 * reporting the previous hash until it rescans the file. Any thread.
+	 */
+	void UpdateSavedAssets(TConstArrayView<FAssetData> Assets, TOptional<FIoHash> SavedHash = {});
+
+	/** UpdateAssetMetadata and UpdateSavedAssets for a registry rescan, computing each asset's ID once. Any thread. */
+	void UpdateAssetsOnDisk(TConstArrayView<FAssetData> Assets);
 
 	/**
 	 * Async search. Fuses vector + BM25 results via RRF.
@@ -292,7 +309,11 @@ private:
 	void UpdateCachedStats();
 	void RefreshAssetVisibility();
 	void ApplyAssetVisibilityUpdates();
+	void QueueAccessUpdates(TConstArrayView<FAssetData> Assets, TConstArrayView<int64> IDs);
+	void QueueSavedUpdates(TConstArrayView<FAssetData> Assets, TConstArrayView<int64> IDs, TOptional<FIoHash> SavedHash);
 	void ProcessAssetMetadataUpdates();
+	/** Share the searchable set with notifying threads. Call after every change to VisibleAssetIDs. */
+	void PublishVisibleAssetIDs();
 	void InitializeDiskCache();
 	void BeginResidentLoad(TSharedPtr<const TArray<int64>> IDs, uint32 Revision);
 	void LoadResidentBatch();
@@ -305,6 +326,7 @@ private:
 	TSharedPtr<const TArray<int64>> BuildVisibleAssetIDs(
 		const FAssetVisibilityFilter& Visibility,
 		FSearchCacheCollection& Cache,
+		const TMap<FName, FObservedPackageSave>& ObservedSaves,
 		uint32 Revision,
 		uint64 Generation) const;
 	TSharedPtr<const TArray<int64>> RestrictSearchIDs(TArray<int64> IDFilter) const;
@@ -373,7 +395,7 @@ private:
 	TSharedPtr<const TArray<int64>> PendingResidentIDs;
 	uint32 ResidentLoadRevision = 0;
 	std::atomic<uint32> VisibilityRevision{0};
-	std::atomic<uint32> AssetMetadataRevision{0};
+	std::atomic<uint32> AccessUpdateRevision{0};
 	uint32 AppliedVisibilityRevision = 0;
 	bool bVisibilityDirty = true;
 	/** Null means unrestricted; a non-null empty array means no visible assets. Worker-owned. */

@@ -126,6 +126,15 @@ public:
 	/** Read selected payload views. Paths are decoded only when IsPathOwned is supplied. Views borrow the cursor's bounded buffer. */
 	bool ReadPayloadBatch(FReadCursor& Cursor, TFunctionRef<bool(int64)> ShouldRead,
 		TArray<FAssetSearchCachePayload>& OutRecords, TFunction<bool(FStringView)> IsPathOwned = {}) const;
+	/**
+	 * Read records by exact ID without traversing the file. A persisted miss costs no I/O, and a hit reads
+	 * at most one checkpoint interval of records. SortedIDs must be sorted and unique; records are returned
+	 * in ID order and pending updates take precedence. Selected damaged records are reported in OutInvalidIDs.
+	 * Returns false when persisted records could not be read or remain unknown until a deferred read succeeds,
+	 * so an ID missing from OutRecords is then not proof of absence. Hold time is proportional to the selection.
+	 */
+	bool ReadSelected(TConstArrayView<int64> SortedIDs, TArray<FAssetSearchCacheRecord>& OutRecords,
+		TArray<int64>& OutInvalidIDs, bool bMetadataOnly = false) const;
 	/** Cap a selection's capacity hint by the number of potentially cached records. */
 	int32 GetSelectedCapacity(int32 SelectedCount) const;
 	/** Visit metadata without loading vectors or postings. Return false to cancel enumeration. */
@@ -148,6 +157,24 @@ private:
 
 	using FUpdateRef = TSharedRef<const FUpdate, ESPMode::ThreadSafe>;
 
+	/**
+	 * Persisted IDs in file order with byte-spaced read positions, describing the same file as RecordsOffset
+	 * and PersistedCount. About 8 bytes per record; no per-record offsets or metadata are retained.
+	 */
+	struct FLookupIndex
+	{
+		struct FCheckpoint
+		{
+			int32 Ordinal = 0;
+			int64 Offset = 0;
+		};
+
+		TArray<int64> IDs;
+		TArray<FCheckpoint> Checkpoints;
+
+		void Add(int64 ID, int64 Offset);
+	};
+
 	bool EnsureReaderLocked() const;
 	bool ReadBatchLocked(
 		FReadCursor& Cursor,
@@ -164,6 +191,7 @@ private:
 	mutable TUniquePtr<FArchive> Reader;
 	int64 RecordsOffset = 0;
 	int32 PersistedCount = 0;
+	FLookupIndex LookupIndex;
 	uint64 FileRevision = 0;
 	uint64 UpdateRevision = 0;
 	TMap<int64, FUpdateRef> Updates;

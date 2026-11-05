@@ -1009,7 +1009,8 @@ void FSemanticSearchModule::StartTrackingEvents()
 
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 
-	auto UpdateAssetMetadata = [this](TConstArrayView<FAssetData> Assets)
+	// Loaded-object tag refreshes and in-memory additions only affect access; search follows saved versions.
+	auto UpdateAssetAccess = [this](TConstArrayView<FAssetData> Assets)
 	{
 		if (bFilesLoaded.load(std::memory_order_acquire))
 		{
@@ -1017,9 +1018,16 @@ void FSemanticSearchModule::StartTrackingEvents()
 		}
 	};
 
-	AssetAddedDelegateHandle = AssetRegistry.OnAssetsAdded().AddLambda(UpdateAssetMetadata);
-	AssetUpdatedDelegateHandle = AssetRegistry.OnAssetsUpdated().AddLambda(UpdateAssetMetadata);
-	AssetUpdatedOnDiskDelegateHandle = AssetRegistry.OnAssetsUpdatedOnDisk().AddLambda(MoveTemp(UpdateAssetMetadata));
+	AssetAddedDelegateHandle = AssetRegistry.OnAssetsAdded().AddLambda(UpdateAssetAccess);
+	AssetUpdatedDelegateHandle = AssetRegistry.OnAssetsUpdated().AddLambda(MoveTemp(UpdateAssetAccess));
+	// A rescan publishes the file's saved hash, so its assets may have a new saved version.
+	AssetUpdatedOnDiskDelegateHandle = AssetRegistry.OnAssetsUpdatedOnDisk().AddLambda([this](TConstArrayView<FAssetData> Assets)
+	{
+		if (bFilesLoaded.load(std::memory_order_acquire))
+		{
+			FHybridSearchIndex::Get().UpdateAssetsOnDisk(Assets);
+		}
+	});
 	PackageSavedDelegateHandle = UPackage::PackageSavedWithContextEvent.AddRaw(this, &FSemanticSearchModule::OnPackageSaved);
 	AssetRenamedDelegateHandle = AssetRegistry.OnAssetRenamed().AddRaw(this, &FSemanticSearchModule::OnAssetRenamed);
 	AssetRemovedDelegateHandle = AssetRegistry.OnAssetRemoved().AddRaw(this, &FSemanticSearchModule::OnAssetRemoved);
@@ -1373,6 +1381,24 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 
 void FSemanticSearchModule::OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext)
 {
+	// Autosaves, procedural saves, and cooks write elsewhere; only replacing the loaded file creates a new saved version.
+	if (!ObjectSaveContext.IsUpdatingLoadedPath() || ObjectSaveContext.IsProceduralSave()
+		|| ObjectSaveContext.IsFromAutoSave() || ObjectSaveContext.IsCooking())
+	{
+		return;
+	}
+
+	FName PackageName = Package->GetFName();
+	FIoHash SavedHash = Package->GetSavedHash();
+
+	// Retire superseded cached versions even when auto-indexing is off or the folder is no longer indexed.
+	if (IsEnabled() && bIsInitialized && bFilesLoaded.load(std::memory_order_acquire))
+	{
+		TArray<FAssetData> Assets;
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, Assets);
+		FHybridSearchIndex::Get().UpdateSavedAssets(Assets, SavedHash);
+	}
+
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 	if (!Settings || !Settings->bAutoIndexOnSave)
 	{
@@ -1384,8 +1410,6 @@ void FSemanticSearchModule::OnPackageSaved(const FString& PackageFileName, UPack
 		return;
 	}
 
-	FName PackageName = Package->GetFName();
-	FIoHash SavedHash = Package->GetSavedHash();
 	UE_LOGF(LogSemanticSearch, Verbose, "OnPackageSaved: %ls (deferring until AR matches hash)", *PackageName.ToString());
 
 	// Defer so the AssetRegistry has time to update its data for the saved package.
@@ -1462,6 +1486,12 @@ void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const
 		return;
 	}
 
+	// An unsaved destination has no saved version to label cached data with, and an unversioned record would
+	// stay current through later saves. Saving the renamed package indexes it instead.
+	const bool bHasSavedVersion = !GetPackageSavedHash(NewAssetData.PackageName).IsZero();
+	UE_CLOGF(bNewInFolder && !bHasSavedVersion, LogSemanticSearch, Verbose, "OnAssetRenamed: deferring indexing of %ls until it is saved",
+		*NewAssetData.GetObjectPathString());
+
 	if (bOldInFolder && bNewInFolder)
 	{
 		// Update via the queue; the consumer thread will handle it as a no-op if not in index.
@@ -1469,7 +1499,10 @@ void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const
 		UE_LOGF(LogSemanticSearch, Verbose, "OnAssetRenamed: enqueuing update for %ls -> %ls",
 			*OldObjectPath, *NewAssetData.GetObjectPathString());
 		FHybridSearchIndex::Get().RemoveByPath(FString(OldObjectPath));
-		TriggerIndexing(NewAssetData, Settings && Settings->bAutoIndexOnSave);
+		if (bHasSavedVersion)
+		{
+			TriggerIndexing(NewAssetData, Settings && Settings->bAutoIndexOnSave);
+		}
 	}
 	else if (bOldInFolder)
 	{
@@ -1477,7 +1510,7 @@ void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const
 			*OldObjectPath);
 		FHybridSearchIndex::Get().RemoveByPath(FString(OldObjectPath));
 	}
-	else
+	else if (bHasSavedVersion)
 	{
 		UE_LOGF(LogSemanticSearch, Verbose, "OnAssetRenamed: moved into indexed folder, indexing %ls",
 			*NewAssetData.GetObjectPathString());

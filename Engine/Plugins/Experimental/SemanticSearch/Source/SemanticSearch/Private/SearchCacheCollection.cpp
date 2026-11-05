@@ -456,35 +456,40 @@ bool FSearchCacheCollection::Remove(int64 ID)
 		}
 	}
 
+	TArray<FAssetSearchCacheRecord> Records;
+	TArray<int64> InvalidIDs;
 	for (const FFile& File : ActiveFiles)
 	{
-		FAssetSearchCache::FReadCursor Cursor;
-		TArray<FAssetSearchCacheRecord> Records;
-		while (!Cursor.bComplete)
+		if (File.Cache->NeedsReadRetry())
 		{
-			if (!File.Cache->ReadBatch(Cursor, [ID](int64 Candidate) { return Candidate == ID; }, Records, true))
+			continue;
+		}
+
+		const bool bRead = File.Cache->ReadSelected(MakeArrayView(&ID, 1), Records, InvalidIDs, true);
+		if (Records.IsEmpty() && InvalidIDs.IsEmpty())
+		{
+			if (!bRead)
 			{
 				return false;
 			}
-			if (!Records.IsEmpty() || Cursor.InvalidIDs.Contains(ID))
+			continue;
+		}
+
+		if (!File.Cache->Remove(ID))
+		{
+			return false;
+		}
+
+		FScopeLock Scope(&FilesLock);
+		for (FFile& Current : Files)
+		{
+			if (Current.Cache == File.Cache)
 			{
-				if (!File.Cache->Remove(ID))
-				{
-					return false;
-				}
-
-				FScopeLock Scope(&FilesLock);
-				for (FFile& Current : Files)
-				{
-					if (Current.Cache == File.Cache)
-					{
-						Current.PermanentFailures.Remove(ID);
-					}
-				}
-
-				return true;
+				Current.PermanentFailures.Remove(ID);
 			}
 		}
+
+		return true;
 	}
 
 	return true;
@@ -616,13 +621,15 @@ void FSearchCacheCollection::QueueSave(
 void FSearchCacheCollection::SaveAsync(const FString& Destination, TFunction<bool()> ShouldCancel, TFunction<void()> OnCompleted)
 {
 	FScopeLock Scope(&FilesLock);
-	for (const FFile& File : Files)
+	const FFile* Selected = Files.FindByPredicate([&Destination](const FFile& File) { return FPaths::IsSamePath(File.Path, Destination); });
+	// Like Save, a single unsplit cache can be written to another destination.
+	if (!Selected && !bSplit && !Files.IsEmpty())
 	{
-		if (FPaths::IsSamePath(File.Path, Destination))
-		{
-			QueueSave(FFile{File.Path, File.Cache, File.Session}, Destination, MoveTemp(ShouldCancel), MoveTemp(OnCompleted));
-			return;
-		}
+		Selected = &Files[0];
+	}
+	if (Selected)
+	{
+		QueueSave(FFile{Selected->Path, Selected->Cache, Selected->Session}, Destination, MoveTemp(ShouldCancel), MoveTemp(OnCompleted));
 	}
 }
 
@@ -959,6 +966,29 @@ bool FSearchCacheCollection::ReadPayloadBatch(FReadCursor& Cursor, TFunctionRef<
 	const bool bRead = File.Cache->ReadPayloadBatch(Cursor.Current, Select, Records, MoveTemp(IsPathOwned));
 	Cursor.InvalidIDs = Cursor.Current.InvalidIDs;
 	return bRead;
+}
+
+bool FSearchCacheCollection::ReadSelected(TConstArrayView<int64> SortedIDs, TArray<FAssetSearchCacheRecord>& OutRecords,
+	TArray<int64>& OutInvalidIDs, bool bMetadataOnly) const
+{
+	OutRecords.Reset();
+	OutInvalidIDs.Reset();
+	bool bComplete = true;
+	TArray<FAssetSearchCacheRecord> FileRecords;
+	TArray<int64> FileInvalidIDs;
+	for (const FFile& File : Snapshot())
+	{
+		bComplete &= File.Cache->ReadSelected(SortedIDs, FileRecords, FileInvalidIDs, bMetadataOnly);
+		for (FAssetSearchCacheRecord& Record : FileRecords)
+		{
+			if (!File.Session || (File.Session->bActive.load(std::memory_order_acquire) && File.Session->Owns(Record.AssetPath)))
+			{
+				OutRecords.Add(MoveTemp(Record));
+			}
+		}
+		OutInvalidIDs.Append(FileInvalidIDs);
+	}
+	return bComplete;
 }
 
 }

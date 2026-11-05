@@ -33,6 +33,12 @@ namespace AssetSearchCachePrivate
 	constexpr uint32 MaxRecordBytes = 4 * 1024 * 1024;
 	constexpr int64 MaxPendingMemoryBytes = 1024 * 1024 * 1024;
 	constexpr uint32 BufferSize = 64 * 1024;
+	// Space lookup checkpoints by bytes rather than records to bound the bytes read per exact lookup whether records
+	// hold small PQ codes or full float vectors. Checkpoints cost about 16 bytes per 16 KB of file.
+	constexpr int64 LookupCheckpointBytes = 16 * 1024;
+	// Records start within LookupCheckpointBytes of their checkpoint, so this reads a whole interval unless its last
+	// record is oversized. That record's remainder is read only when it is selected.
+	constexpr int64 LookupReadBytes = 2 * LookupCheckpointBytes;
 	constexpr uint8 HasVector = 1;
 	constexpr uint8 HasText = 2;
 	constexpr uint8 OmittedObjectName = 4;
@@ -328,6 +334,15 @@ namespace AssetSearchCachePrivate
 	}
 }
 
+void FAssetSearchCache::FLookupIndex::Add(int64 ID, int64 Offset)
+{
+	if (Checkpoints.IsEmpty() || Offset - Checkpoints.Last().Offset >= AssetSearchCachePrivate::LookupCheckpointBytes)
+	{
+		Checkpoints.Add({IDs.Num(), Offset});
+	}
+	IDs.Add(ID);
+}
+
 FAssetSearchCache::FAssetSearchCache() = default;
 
 FAssetSearchCache::~FAssetSearchCache()
@@ -347,6 +362,7 @@ void FAssetSearchCache::CloseLocked()
 	Updates.Empty();
 	RecordsOffset = 0;
 	PersistedCount = 0;
+	LookupIndex = {};
 	PendingPayloadBytes = 0;
 	bPendingRead = false;
 	++FileRevision;
@@ -462,6 +478,8 @@ bool FAssetSearchCache::Open(
 	TSet<int64> PermanentFailures;
 	TArray<uint8> FailureBuffer;
 	FAssetSearchCacheRecord Failure;
+	FLookupIndex OpenedIndex;
+	OpenedIndex.IDs.Reserve(RecordCount);
 	const int64 DataStart = Ar->Tell();
 	int64 Offset = DataStart;
 	int64 PreviousID = -1;
@@ -478,6 +496,7 @@ bool FAssetSearchCache::Open(
 		{
 			return false;
 		}
+		OpenedIndex.Add(Header.ID, Offset);
 
 		if (OutPermanentFailures && (Header.Flags & PermanentFailure))
 		{
@@ -506,6 +525,7 @@ bool FAssetSearchCache::Open(
 
 	RecordsOffset = DataStart;
 	PersistedCount = RecordCount;
+	LookupIndex = MoveTemp(OpenedIndex);
 	Reader = MoveTemp(Ar);
 	Result = EAssetSearchCacheOpenResult::Success;
 	OutPolicy = Policy;
@@ -866,6 +886,170 @@ bool FAssetSearchCache::ReadPayloadBatch(FReadCursor& Cursor, TFunctionRef<bool(
 	return bRead;
 }
 
+bool FAssetSearchCache::ReadSelected(TConstArrayView<int64> SortedIDs, TArray<FAssetSearchCacheRecord>& OutRecords,
+	TArray<int64>& OutInvalidIDs, bool bMetadataOnly) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetSearchCache::ReadSelected);
+	using namespace AssetSearchCachePrivate;
+	FScopeLock Scope(&Lock);
+	OutRecords.Reset();
+	OutInvalidIDs.Reset();
+	// Records of a file that could not be read are unknown, never absent.
+	bool bReadable = !bPendingRead && EnsureReaderLocked();
+	bool bComplete = bReadable;
+	const int64 FileSize = Reader ? Reader->TotalSize() : 0;
+
+	TArray<uint8> Buffer;
+	// One read per interval replaces a small read per header and the archive's read-ahead around each hit.
+	TArray<uint8> Interval;
+	int32 IntervalCheckpoint = INDEX_NONE;
+	int64 IntervalOffset = 0;
+	// The sequential position lets ascending hits within one interval share a single walk.
+	int32 Ordinal = PersistedCount;
+	int64 Offset = 0;
+	for (int64 ID : SortedIDs)
+	{
+		if (const FUpdateRef* Update = Updates.Find(ID))
+		{
+			const TArray<uint8>& Bytes = (*Update)->Bytes;
+			if (!Bytes.IsEmpty())
+			{
+				FAssetSearchCacheRecord Record;
+				if (DecodeRecord(Bytes, Policy.VectorBytes, Record, bMetadataOnly))
+				{
+					OutRecords.Add(MoveTemp(Record));
+				}
+				else
+				{
+					OutInvalidIDs.Add(ID);
+				}
+			}
+			continue;
+		}
+
+		if (!bReadable)
+		{
+			continue;
+		}
+
+		const int32 Target = Algo::BinarySearch(LookupIndex.IDs, ID);
+		if (Target == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const int32 CheckpointIndex = Algo::UpperBoundBy(LookupIndex.Checkpoints, Target, &FLookupIndex::FCheckpoint::Ordinal) - 1;
+		const FLookupIndex::FCheckpoint& Checkpoint = LookupIndex.Checkpoints[CheckpointIndex];
+		if (Ordinal > Target || Checkpoint.Ordinal > Ordinal)
+		{
+			Ordinal = Checkpoint.Ordinal;
+			Offset = Checkpoint.Offset;
+		}
+
+		if (CheckpointIndex != IntervalCheckpoint)
+		{
+			int64 IntervalEnd = FileSize;
+			if (CheckpointIndex + 1 < LookupIndex.Checkpoints.Num())
+			{
+				IntervalEnd = LookupIndex.Checkpoints[CheckpointIndex + 1].Offset;
+			}
+			IntervalCheckpoint = INDEX_NONE;
+			if (Reader && Checkpoint.Offset >= 0 && Checkpoint.Offset < IntervalEnd && IntervalEnd <= FileSize)
+			{
+				Interval.SetNumUninitialized(int32(FMath::Min(IntervalEnd - Checkpoint.Offset, LookupReadBytes)), EAllowShrinking::No);
+				Reader->Seek(Checkpoint.Offset);
+				Reader->Serialize(Interval.GetData(), Interval.Num());
+				if (!Reader->IsError())
+				{
+					IntervalCheckpoint = CheckpointIndex;
+					IntervalOffset = Checkpoint.Offset;
+				}
+			}
+		}
+
+		FMemoryReaderView IntervalReader(MakeArrayView(Interval));
+		FRecordHeader Header;
+		bool bFound = false;
+		while (IntervalCheckpoint == CheckpointIndex && Offset <= FileSize - HeaderSize)
+		{
+			const int64 IntervalPosition = Offset - IntervalOffset;
+			if (IntervalPosition >= 0 && IntervalPosition <= Interval.Num() - int64(HeaderSize))
+			{
+				IntervalReader.Seek(IntervalPosition);
+				Header.Serialize(IntervalReader);
+			}
+			else
+			{
+				// One request keeps a header outside the buffered bytes from filling the archive's read-ahead.
+				uint8 HeaderBytes[HeaderSize] = {};
+				Reader->Seek(Offset);
+				Reader->Serialize(HeaderBytes, HeaderSize);
+				FMemoryReaderView HeaderReader(MakeArrayView(HeaderBytes));
+				Header.Serialize(HeaderReader);
+			}
+
+			if (Reader->IsError() || !Header.IsValid(Policy.VectorBytes) || Header.Size > FileSize - Offset
+				|| Header.ID != LookupIndex.IDs[Ordinal])
+			{
+				break;
+			}
+			if (Ordinal == Target)
+			{
+				bFound = true;
+				break;
+			}
+			Offset += Header.Size;
+			++Ordinal;
+		}
+
+		if (!bFound)
+		{
+			bReadable = false;
+			bComplete = false;
+			continue;
+		}
+
+		uint32 ReadSize = Header.Size;
+		if (bMetadataOnly)
+		{
+			ReadSize = HeaderSize + Header.MetadataBytes;
+		}
+		Buffer.SetNumUninitialized(ReadSize, EAllowShrinking::No);
+		const int64 IntervalPosition = Offset - IntervalOffset;
+		int64 BufferedBytes = 0;
+		if (IntervalPosition >= 0 && IntervalPosition < Interval.Num())
+		{
+			BufferedBytes = FMath::Min<int64>(ReadSize, Interval.Num() - IntervalPosition);
+			FMemory::Memcpy(Buffer.GetData(), Interval.GetData() + IntervalPosition, BufferedBytes);
+		}
+		if (BufferedBytes < ReadSize)
+		{
+			Reader->Seek(Offset + BufferedBytes);
+			Reader->Serialize(Buffer.GetData() + BufferedBytes, ReadSize - BufferedBytes);
+			if (Reader->IsError())
+			{
+				bReadable = false;
+				bComplete = false;
+				continue;
+			}
+		}
+
+		Offset += Header.Size;
+		++Ordinal;
+		FAssetSearchCacheRecord Record;
+		if (DecodeRecord(Buffer, Policy.VectorBytes, Record, bMetadataOnly))
+		{
+			OutRecords.Add(MoveTemp(Record));
+		}
+		else
+		{
+			OutInvalidIDs.Add(ID);
+		}
+	}
+
+	return bComplete;
+}
+
 int32 FAssetSearchCache::GetSelectedCapacity(int32 SelectedCount) const
 {
 	FScopeLock Scope(&Lock);
@@ -917,6 +1101,7 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 				Reader = MoveTemp(Recovered.Reader);
 				RecordsOffset = Recovered.RecordsOffset;
 				PersistedCount = Recovered.PersistedCount;
+				LookupIndex = MoveTemp(Recovered.LookupIndex);
 			}
 		}
 		else if (Result == EAssetSearchCacheOpenResult::ReadError || Result == EAssetSearchCacheOpenResult::Canceled)
@@ -995,6 +1180,12 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 	int64 PreviousID = -1;
 	TArray<uint8> Buffer;
 	Buffer.SetNumUninitialized(BufferSize);
+	// Only a same-path save replaces the file that later lookups read.
+	FLookupIndex SavedIndex;
+	if (bSamePath)
+	{
+		SavedIndex.IDs.Reserve(SavedPersistedCount + PendingIDs.Num());
+	}
 
 	while (Remaining || PendingIndex < PendingIDs.Num())
 	{
@@ -1016,6 +1207,10 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 			const FUpdate& Update = *SavedUpdates.FindChecked(ID);
 			if (!Update.Bytes.IsEmpty())
 			{
+				if (bSamePath)
+				{
+					SavedIndex.Add(ID, Writer->Tell());
+				}
 				Writer->Serialize(const_cast<uint8*>(Update.Bytes.GetData()), Update.Bytes.Num());
 				++RecordCount;
 			}
@@ -1026,6 +1221,10 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 		}
 		else
 		{
+			if (bSamePath)
+			{
+				SavedIndex.Add(Header.ID, Writer->Tell());
+			}
 			Header.Serialize(*Writer);
 			uint32 BytesRemaining = Header.Size - HeaderSize;
 			while (BytesRemaining)
@@ -1091,6 +1290,10 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 	{
 		RecordsOffset = SavedRecordsOffset;
 		PersistedCount = RecordCount;
+		// The reserve counted pending deletions and replacements that were not written.
+		SavedIndex.IDs.Shrink();
+		SavedIndex.Checkpoints.Shrink();
+		LookupIndex = MoveTemp(SavedIndex);
 		++FileRevision;
 		// Retain the delta if reopening fails, so a failed save is never reported as clean.
 		if (Reader)
