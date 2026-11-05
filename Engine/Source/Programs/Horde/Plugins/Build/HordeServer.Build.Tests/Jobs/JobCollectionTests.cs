@@ -15,6 +15,9 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeCommon.Rpc;
+using HordeCommon.Rpc.Messages;
+using HordeServer.Agents;
 using HordeServer.Agents.Sessions;
 using HordeServer.Jobs;
 using HordeServer.Logs;
@@ -1546,6 +1549,197 @@ namespace HordeServer.Tests.Jobs
 			Assert.AreEqual(leaseId, job.Batches[1].LeaseId);
 			Assert.AreEqual(1, job.Batches[1].GroupIdx);
 			Assert.AreEqual(2, job.Batches[2].GroupIdx);
+		}
+
+		private async Task<IJob> AddStartingBatchJobAsync(AgentId agentId, SessionId sessionId, LeaseId leaseId)
+		{
+			List<NewGroup> newGroups = new List<NewGroup>();
+			NewGroup group = AddGroup(newGroups);
+			AddNode(group, "Step 1", null);
+			AddNode(group, "Step 2", new[] { "Step 1" });
+
+			IGraph graph = await GraphCollection.AppendAsync(null, newGroups, null, null);
+
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=Step 2");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			// Hand the batch to an agent, which is still syncing: the batch is Starting and no step has started
+			job = Deref(await job.TryAssignLeaseAsync(0, new PoolId("foo"), agentId, sessionId, leaseId, LogIdUtils.GenerateNewId()));
+			job = Deref(await job.TryUpdateBatchAsync(job.Batches[0].Id, null, JobStepBatchState.Starting, null));
+
+			Assert.AreEqual(1, job.Batches.Count);
+			Assert.AreEqual(JobStepBatchState.Starting, job.Batches[0].State);
+			Assert.AreEqual(2, job.Batches[0].Steps.Count);
+			Assert.IsTrue(job.Batches[0].Steps.All(x => x.State is JobStepState.Ready or JobStepState.Waiting));
+			return job;
+		}
+
+		[TestMethod]
+		public async Task CancelJobDuringBatchStartMarksBatchNoLongerNeededAsync()
+		{
+			LeaseId leaseId = new LeaseId(BinaryIdUtils.CreateNew());
+			IJob job = await AddStartingBatchJobAsync(new AgentId("agent"), new SessionId(BinaryIdUtils.CreateNew()), leaseId);
+
+			job = Deref(await job.TryUpdateJobAsync(abortedByUserId: UserId.Anonymous));
+
+			// The unstarted steps are removed; the batch stays on the job with its lease, but is no longer needed because nothing more can be appended to it
+			Assert.AreEqual(1, job.Batches.Count);
+			Assert.AreEqual(0, job.Batches[0].Steps.Count);
+			Assert.AreEqual(leaseId, job.Batches[0].LeaseId);
+			Assert.AreEqual(JobStepBatchError.NoLongerNeeded, job.Batches[0].Error, "A starting batch with no steps left should be no longer needed once the job is cancelled");
+		}
+
+		[TestMethod]
+		public async Task CancelJobDuringBatchStartCancelsLeaseAsync()
+		{
+			LeaseId leaseId = new LeaseId(BinaryIdUtils.CreateNew());
+			CreateLeaseOptions leaseOptions = new CreateLeaseOptions(leaseId, null, "Test job lease", null, null, null, null, false, new Google.Protobuf.WellKnownTypes.Empty());
+
+			IAgent agent = await CreateAgentAsync(poolId: null, lease: leaseOptions);
+			agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { Leases = [new RpcLease { Id = leaseId, State = RpcLeaseState.Active }] }));
+			Assert.AreEqual(LeaseState.Active, agent.Leases.Single(x => x.Id == leaseId).State);
+
+			IJob job = await AddStartingBatchJobAsync(agent.Id, agent.SessionId!.Value, leaseId);
+
+			job = Deref(await JobService.UpdateJobAsync(job, abortedByUserId: UserId.Anonymous));
+			Assert.AreEqual(JobStepBatchError.NoLongerNeeded, job.Batches[0].Error);
+
+			// The agent is told to stop instead of finishing its sync and completing a lease with no work
+			IAgent updatedAgent = Deref(await AgentCollection.GetAsync(agent.Id));
+			Assert.AreEqual(LeaseState.Cancelled, updatedAgent.Leases.Single(x => x.Id == leaseId).State);
+		}
+
+		private async Task<IJob> AddJobWithBatchFailedBeforeRunningAsync(bool allowRetry = true)
+		{
+			List<NewGroup> newGroups = new List<NewGroup>();
+			NewGroup group = AddGroup(newGroups);
+			AddNode(group, "Step 1", null, x => x.AllowRetry = allowRetry);
+			AddNode(group, "Step 2", new[] { "Step 1" }, x => x.AllowRetry = allowRetry);
+
+			IGraph graph = await GraphCollection.AppendAsync(null, newGroups, null, null);
+
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=Step 2");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			// The batch fails while syncing, so none of its steps ever run
+			job = await UpdateBatchAsync(job, 0, JobStepBatchState.Starting);
+			job = Deref(await job.TryUpdateBatchAsync(job.Batches[0].Id, null, JobStepBatchState.Complete, JobStepBatchError.SyncingFailed));
+
+			Assert.AreEqual(1, job.Batches.Count);
+			Assert.AreEqual(2, job.Batches[0].Steps.Count);
+			Assert.IsTrue(job.Batches[0].Steps.All(x => x.State == JobStepState.Skipped));
+			return job;
+		}
+
+		static async Task<IJob> RetryAllStepsAsync(IJob job, int batchIdx)
+		{
+			JobStepBatchId batchId = job.Batches[batchIdx].Id;
+			foreach (JobStepId stepId in job.Batches[batchIdx].Steps.Select(x => x.Id).ToList())
+			{
+				job = Deref(await job.TryUpdateStepAsync(batchId, stepId, newRetryByUserId: UserId.Anonymous));
+			}
+			return job;
+		}
+
+		[TestMethod]
+		public async Task RetryAfterBatchFailureKeepsFailedStepsAsync()
+		{
+			IJob job = await AddJobWithBatchFailedBeforeRunningAsync();
+			List<JobStepId> failedStepIds = job.Batches[0].Steps.Select(x => x.Id).ToList();
+
+			job = await RetryAllStepsAsync(job, 0);
+
+			// The failed attempts stay on the job, as they would for steps that ran and failed
+			Assert.AreEqual(2, job.Batches.Count);
+			CollectionAssert.AreEqual(failedStepIds, job.Batches[0].Steps.Select(x => x.Id).ToList(), "Retrying must not remove the steps of a batch that failed before they ran");
+			Assert.IsTrue(job.Batches[0].Steps.All(x => x.State == JobStepState.Skipped && x.RetriedByUserId == UserId.Anonymous));
+
+			// The retries are new steps with new ids, and are what the job reports for each node
+			Assert.AreEqual(2, job.Batches[1].Steps.Count);
+			Assert.IsFalse(job.Batches[1].Steps.Any(x => failedStepIds.Contains(x.Id)), "Retried steps should get new ids");
+			foreach (IJobStep retriedStep in job.Batches[1].Steps)
+			{
+				Assert.IsTrue(job.TryGetStepForNode(new NodeRef(0, retriedStep.NodeIdx), out IJobStep? latestStep));
+				Assert.AreEqual(retriedStep.Id, latestStep.Id);
+			}
+		}
+
+		[TestMethod]
+		public async Task RetryAfterBatchFailureAllowedWhenRetriesDisabledAsync()
+		{
+			IJob job = await AddJobWithBatchFailedBeforeRunningAsync(allowRetry: false);
+
+			// Nodes that do not allow retries have their skipped steps replaced rather than kept, so the retry is not refused as a second execution
+			job = await RetryAllStepsAsync(job, 0);
+
+			Assert.AreEqual(2, job.Batches.Count);
+			Assert.AreEqual(0, job.Batches[0].Steps.Count);
+			Assert.AreEqual(2, job.Batches[1].Steps.Count);
+			Assert.IsTrue(job.Batches[1].Steps.All(x => x.State is JobStepState.Ready or JobStepState.Waiting));
+		}
+
+		[TestMethod]
+		public async Task RetryWhileEarlierBatchRunningReportsNewAttemptAsync()
+		{
+			List<NewGroup> newGroups = new List<NewGroup>();
+			NewGroup group = AddGroup(newGroups);
+			AddNode(group, "Step 1", null);
+			AddNode(group, "Step 2", null);
+			AddNode(group, "Step 3", null);
+
+			IGraph graph = await GraphCollection.AppendAsync(null, newGroups, null, null);
+
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=Step 1;Step 2;Step 3");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			// Batch 0 completes Step 1 and is running Step 2
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[1].Id, JobStepState.Running, JobStepOutcome.Success));
+
+			// Retrying Step 1 is too late for batch 0, so a second batch is created for the group
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
+			Assert.AreEqual(2, job.Batches.Count);
+			int laterBatchIdx = 1;
+			Assert.IsTrue(job.Batches[laterBatchIdx].Steps.Any(x => x.NodeIdx == 2), "Step 3 should have moved to the new batch");
+
+			// The new batch fails before it runs anything, and Step 3 is retried while batch 0 is still running
+			job = await UpdateBatchAsync(job, laterBatchIdx, JobStepBatchState.Starting);
+			job = Deref(await job.TryUpdateBatchAsync(job.Batches[laterBatchIdx].Id, null, JobStepBatchState.Complete, JobStepBatchError.SyncingFailed));
+			IJobStep failedStep3 = job.Batches[laterBatchIdx].Steps.Single(x => x.NodeIdx == 2);
+			Assert.AreEqual(JobStepState.Skipped, failedStep3.State);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[laterBatchIdx].Id, failedStep3.Id, newRetryByUserId: UserId.Anonymous));
+
+			// Batch 0 is still running, so the retry is appended to it. The failed attempt in the later batch is replaced rather than kept,
+			// so that the retry is what the job reports for the node.
+			Assert.AreEqual(2, job.Batches.Count);
+			Assert.IsFalse(job.Batches[laterBatchIdx].Steps.Any(x => x.NodeIdx == 2), "The failed attempt should be replaced by the retry");
+			Assert.IsTrue(job.TryGetStepForNode(new NodeRef(0, 2), out IJobStep? latestStep));
+			Assert.AreEqual(job.Batches[0].Steps.Single(x => x.NodeIdx == 2).Id, latestStep.Id);
+			Assert.AreNotEqual(JobStepState.Skipped, latestStep.State, "The retry, not the failed attempt, should be the latest step for the node");
+		}
+
+		[TestMethod]
+		public async Task CancelAfterRetryingBatchFailureKeepsFailedStepsAsync()
+		{
+			IJob job = await AddJobWithBatchFailedBeforeRunningAsync();
+			List<JobStepId> failedStepIds = job.Batches[0].Steps.Select(x => x.Id).ToList();
+
+			job = await RetryAllStepsAsync(job, 0);
+			job = Deref(await job.TryUpdateJobAsync(abortedByUserId: UserId.Anonymous));
+
+			// Cancelling drops the retries, which never started, but the original failures must not disappear with them
+			Assert.AreEqual(1, job.Batches.Count, "Cancelling should remove the batch of retries that never started");
+			CollectionAssert.AreEqual(failedStepIds, job.Batches[0].Steps.Select(x => x.Id).ToList(), "Cancelling after a retry must leave the original failed steps on the job");
+			Assert.IsTrue(job.TryGetStepForNode(new NodeRef(0, 1), out IJobStep? latestStep));
+			Assert.AreEqual(job.Batches[0].Steps.Single(x => x.NodeIdx == 1).Id, latestStep.Id);
+			Assert.AreEqual(JobStepState.Skipped, latestStep.State);
 		}
 
 		[TestMethod]

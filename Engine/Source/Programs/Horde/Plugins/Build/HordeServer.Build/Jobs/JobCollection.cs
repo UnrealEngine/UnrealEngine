@@ -2351,6 +2351,17 @@ namespace HordeServer.Jobs
 			}
 		}
 
+		/// <summary>
+		/// Whether to keep a skipped step that has been retried, as we keep a step that ran and failed, so the attempt stays on the
+		/// job and the retry is created as a new step. Only done when the retry cannot be appended to an earlier batch of the same
+		/// group, where the skipped step would still be found as the latest for its node, and when the node allows retries, so
+		/// that the kept step is not counted as a previous execution.
+		/// </summary>
+		static bool KeepRetriedSkippedStep(JobStepDocument step, INode node, bool hasEarlierActiveBatch)
+		{
+			return step.Retry && node.AllowRetry && !hasEarlierActiveBatch;
+		}
+
 		static void RemoveBatches(JobDocument job, Predicate<JobStepBatchDocument> predicate, Dictionary<int, JobStepBatchDocument> recycleBatches)
 		{
 			for (int idx = job.Batches.Count - 1; idx >= 0; idx--)
@@ -2423,6 +2434,7 @@ namespace HordeServer.Jobs
 
 			// Remove any skipped nodes whose skipped state is no longer valid
 			HashSet<INode> failedNodes = new HashSet<INode>();
+			HashSet<int> groupsWithActiveBatch = new HashSet<int>();
 			foreach (JobStepBatchDocument batch in job.Batches)
 			{
 				INodeGroup group = graph.Groups[batch.GroupIdx];
@@ -2459,7 +2471,13 @@ namespace HordeServer.Jobs
 						failedNodes.Remove(node);
 					}
 				}
-				RemoveSteps(batch, x => x.State == JobStepState.Skipped && !failedNodes.Contains(group.Nodes[x.NodeIdx]), recycleStepIds);
+				bool hasEarlierActiveBatch = groupsWithActiveBatch.Contains(batch.GroupIdx);
+				RemoveSteps(batch, x => x.State == JobStepState.Skipped && !KeepRetriedSkippedStep(x, group.Nodes[x.NodeIdx], hasEarlierActiveBatch) && !failedNodes.Contains(group.Nodes[x.NodeIdx]), recycleStepIds);
+
+				if (batch.State <= JobStepBatchState.Running)
+				{
+					groupsWithActiveBatch.Add(batch.GroupIdx);
+				}
 			}
 
 			// Remove any batches which are now empty
@@ -2529,9 +2547,11 @@ namespace HordeServer.Jobs
 			// Cancel any batches which are still running but are no longer required
 			foreach (JobStepBatchDocument batch in job.Batches)
 			{
-				if (batch.State == JobStepBatchState.Starting && batch.Steps.Count == 0)
+				if (batch.State == JobStepBatchState.Starting && batch.Steps.Count == 0 && job.AbortedByUserId == null)
 				{
 					// This batch is still starting but hasn't executed anything yet. Don't cancel it; we can still append to it.
+					// Once the job is cancelled nothing more can be appended, so the next branch marks the batch as no longer needed
+					// and JobService.UpdateJobAsync cancels its lease.
 				}
 				else if (batch.State == JobStepBatchState.Starting || batch.State == JobStepBatchState.Running)
 				{
@@ -2556,7 +2576,7 @@ namespace HordeServer.Jobs
 					if ((step.State == JobStepState.Running && !step.Retry)
 						|| (step.State == JobStepState.Completed && !step.Retry)
 						|| (step.State == JobStepState.Aborted && !step.Retry)
-						|| (step.State == JobStepState.Skipped))
+						|| (step.State == JobStepState.Skipped && !step.Retry))
 					{
 						newNodesToExecute.Remove(graph.Groups[batch.GroupIdx].Nodes[step.NodeIdx]);
 					}
