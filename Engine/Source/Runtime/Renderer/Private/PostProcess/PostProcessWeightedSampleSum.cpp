@@ -4,6 +4,7 @@
 #include "PixelShaderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneRendering.h"
+#include "RenderUtils.h"
 
 // maximum number of sample using the shader that has the dynamic loop
 #define MAX_FILTER_SAMPLES	128
@@ -237,6 +238,13 @@ public:
 
 	static bool ShouldCompilePermutation(EShaderPlatform Platform, uint32 StaticSampleCount)
 	{
+		// The reduced web shader set runs the dynamic sample loop only (AddGaussianBlurPass): the same weights, a loop instead of an
+		// unrolled sum, and no FFilterVS
+		if (StaticSampleCount != 0 && IsWebReducedGlobalShaderPlatform(Platform))
+		{
+			return false;
+		}
+
 		if (IsMetalMobileSM5Platform(Platform) || IsMetalMobileSM6Platform(Platform))
 		{
 			return StaticSampleCount <= MAX_FILTER_COMPILE_TIME_SAMPLES_IOS;
@@ -350,6 +358,12 @@ public:
 			return false;
 		}
 
+		// The reduced web shader set runs the dynamic sample loop only (AddGaussianBlurPass)
+		if (PermutationVector.Get<FStaticSampleCount>() != 0 && IsWebReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 };
@@ -389,7 +403,8 @@ FScreenPassTexture AddGaussianBlurPass(
 
 	const uint32 SampleCount = SampleOffsets.Num();
 
-	const uint32 StaticSampleCount = GetStaticSampleCount(SampleCount);
+	// The reduced web shader set has no static sample counts (FFilterShader::ShouldCompilePermutation)
+	const uint32 StaticSampleCount = IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform()) ? 0 : GetStaticSampleCount(SampleCount);
 
 	FRHISamplerState* SamplerState;
 

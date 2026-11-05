@@ -3,6 +3,7 @@
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderUtils.h"
 #include "RHI.h"
 #include "ShaderParameterMacros.h"
 #include "RenderGraphResources.h"
@@ -251,7 +252,8 @@ bool FInstanceCullingContext::IsGPUCullingEnabled()
 
 bool FInstanceCullingContext::IsOcclusionCullingEnabled()
 {
-	return IsGPUCullingEnabled() && CVarOcclusionCullInstances.GetValueOnAnyThread() != 0;
+	// Not on the mobile tier of the reduced web shader set, which builds no HZB (r.Shaders.WebReducedGlobalShaders)
+	return IsGPUCullingEnabled() && CVarOcclusionCullInstances.GetValueOnAnyThread() != 0 && !IsWebMobileReducedGlobalShaderPlatform(GMaxRHIShaderPlatform);
 }
 
 FInstanceCullingContext::~FInstanceCullingContext()
@@ -561,6 +563,12 @@ public:
 	{
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		
+		// No occlusion culling on the mobile tier of the reduced web shader set (IsOcclusionCullingEnabled)
+		if (PermutationVector.Get<FOcclusionCullInstancesDim>() && IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		// Currently, instance compaction is not supported on mobile platforms
 		if (PermutationVector.Get<FInstanceCompactionDim>() && IsMobilePlatform(Parameters.Platform))
 		{

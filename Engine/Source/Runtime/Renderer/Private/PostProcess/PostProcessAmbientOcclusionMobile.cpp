@@ -19,6 +19,7 @@
 #include "SceneRenderTargetParameters.h"
 #include "ClearQuad.h"
 #include "PixelShaderUtils.h"
+#include "RenderUtils.h"
 
 extern FSSAOCommonParameters GetSSAOCommonParameters(
 	FRDGBuilder& GraphBuilder,
@@ -335,6 +336,10 @@ static FRDGTextureRef CreateMobileScreenSpaceAOTexture(FRDGBuilder& GraphBuilder
 
 bool RequiresMobileAmbientOcclusionPass(FScene* Scene, const FViewInfo& View)
 {
+	if (IsWebMobileReducedGlobalShaderPlatform(View.GetShaderPlatform()))
+	{
+		return false; // The reduced web shader set has no mobile AO (r.Shaders.WebReducedGlobalShaders)
+	}
 	int32 CVarLevel = FSSAOHelper::GetNumAmbientOcclusionLevels();
 	return CVarLevel > 0
 		&& View.FinalPostProcessSettings.AmbientOcclusionIntensity > 0

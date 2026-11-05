@@ -28,6 +28,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Containers/Set.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "ShaderPlatformConfig.h"
 #include "ColorManagement/ColorSpace.h"
@@ -506,8 +507,77 @@ static bool ShouldCompileShaderFrequency(EShaderFrequency Frequency, EShaderPlat
 	return true;
 }
 
+/**
+ * Whole global shader types that a web shader platform with r.Shaders.WebReducedGlobalShaders leaves out
+ * (IsWebReducedGlobalShaderPlatform). The renderer never requests them there: each group names the selector that is off on
+ * that tier. Permutation dimensions are left out in the types' own ShouldCompilePermutation.
+ */
+static bool IsGlobalShaderTypeLeftOutOfReducedWebSet(FName TypeName, EShaderPlatform Platform)
+{
+	static const TSet<FName> BothTiers =
+	{
+		// The GPU crash debug command (ScheduleGPUDebugCrash) and the sky atmosphere's editor notice (editor only)
+		TEXT("FGPUDebugCrashUtilsCS"), TEXT("RenderSkyAtmosphereEditorHudPS"),
+		// Screen-space AO: ShouldRenderScreenSpaceAmbientOcclusion and RequiresMobileAmbientOcclusionPass
+		TEXT("FAmbientOcclusionPS"), TEXT("FAmbientOcclusionCS"), TEXT("FAmbientOcclusionSetupPS"), TEXT("FAmbientOcclusionSmoothPS"),
+		TEXT("FAmbientOcclusionSmoothCS"),
+	};
+	static const TSet<FName> MobileTier =
+	{
+		// The HZB: FMobileSceneRenderer::ShouldRenderHZB (its users, mobile AO, mobile SSR and instance occlusion, are off)
+		TEXT("FHZBBuildCS"), TEXT("FHZBBuildPS"),
+		// TAA runs as a compute pass (DoesTemporalAAUseComputeShader)
+		TEXT("FTemporalAAPS"),
+		// SMAA becomes TAA (GetDefaultAntiAliasingMethod)
+		TEXT("FSMAAEdgeDetectionPS"), TEXT("FSMAAEdgeDetectionVS"), TEXT("FSMAABlendingWeightCalculationPS"),
+		TEXT("FSMAABlendingWeightCalculationVS"), TEXT("FSMAANeighborhoodBlendingPS"), TEXT("FSMAANeighborhoodBlendingVS"),
+		TEXT("FSMAADebugVisualizationPS"), TEXT("FSMAADebugVisualizationVS"),
+		// Mobile AO: RequiresMobileAmbientOcclusionPass
+		TEXT("FMobileAmbientOcclusionUpsamplePS"),
+		// Volumetric fog: FMobileSceneRenderer::InitViews (bShouldRenderVolumetricFog)
+		TEXT("FVolumetricFogLightScatteringCS"), TEXT("FVolumetricFogMaterialSetupCS"), TEXT("FVolumetricFogFinalIntegrationCS"),
+		// Capsule shadows: IsMobileCapsuleShadowsEnabled
+		TEXT("FCapsuleShadowingCS"), TEXT("FCapsuleShadowingUpsamplePS"), TEXT("FCapsuleShadowingUpsampleVS"),
+		// Light shafts and depth of field: AddMobilePostProcessingPasses (bUseSun, bUseDof)
+		TEXT("FMobileSunMaskPS"), TEXT("FMobileSunAlphaPS"), TEXT("FMobileSunAlphaVS"), TEXT("FMobileSunBlurPS"), TEXT("FMobileSunBlurVS"),
+		TEXT("FMobileDofDownPS"), TEXT("FMobileDofDownVS"), TEXT("FMobileDofNearPS"), TEXT("FMobileDofNearVS"), TEXT("FMobileDofBlurPS"),
+		TEXT("FMobileDofBlurVS"), TEXT("FMobileIntegrateDofPS"), TEXT("FMobileIntegrateDofVS"), TEXT("FMobileDOFSetupPS"),
+		TEXT("FMobileDOFRecombinePS"),
+		// Local fog volumes: ShouldRenderLocalFogVolume
+		TEXT("FLocalFogVolumeTiledCullingCS"), TEXT("FMobileLocalFogVolumeTiledRenderPS"), TEXT("FMobileLocalFogVolumeTiledRenderHalfResPS"),
+		TEXT("FMobileLocalFogVolumeTiledRenderVS"),
+		// Instance occlusion queries: FInstanceCullingOcclusionQueryRenderer::IsCompatibleWithView
+		TEXT("FInstanceCullingOcclusionQueryCS"), TEXT("FInstanceCullingOcclusionQueryVS"), TEXT("FInstanceCullingOcclusionQueryPS"),
+		TEXT("FInstanceCullingOcclusionQueryDebugPS"), TEXT("FInstanceCullingOcclusionQueryDebugVS"),
+	};
+	static const TSet<FName> DesktopTier =
+	{
+		// The subsurface scattering pass and its tiles: IsSubsurfaceRequiredForView and the subsurface visualization
+		TEXT("FSubsurfaceVisualizePS"), TEXT("FSubsurfaceViewportCopyPS"), TEXT("FSubsurfaceInitValueBufferCS"),
+		TEXT("FFillMipsConditionBufferCS"), TEXT("FSubsurfaceBuildIndirectDispatchArgsCS"), TEXT("FSubsurfaceIndirectDispatchSetupCS"),
+		TEXT("FSubsurfaceIndirectDispatchCS"), TEXT("FSubsurfaceSRVResolvePS"), TEXT("FSubsurfaceRecombinePS"),
+		TEXT("FSubsurfaceRecombineCopyPS"), TEXT("FSubsurfaceDiffuseInitPassPS"), TEXT("FSubsurfaceDebugCS"),
+		TEXT("FClearUAVBuildIndirectDispatchBufferCS"), TEXT("FClearUAVCS"), TEXT("FSubsurfaceTilePassVS"),
+		TEXT("FSubsurfaceTileFallbackScreenPassVS"), TEXT("FSSSTileCategorisationMarkCS"), TEXT("FSSSTileClassificationBuildListsCS"),
+		TEXT("FSubsurfaceTileBuildIndirectDispatchArgsCS"),
+		// Fog separate composition: ShouldRenderFogUsingSeparateComposition
+		TEXT("FRenderSeparateCompositionTexturesCS"), TEXT("FSSSDownsampleSceneColorCS"), TEXT("FSSSUpsampleSceneColorCS"),
+		TEXT("FUpsampleHalfResTexturePS"),
+		// GTAO: ShouldRenderScreenSpaceAmbientOcclusion
+		TEXT("FGTAOHorizonSearchAndIntegrateCS"), TEXT("FGTAOInnerIntegratePS"), TEXT("FGTAOHorizonSearchCS"), TEXT("FGTAOTemporalFilterCS"),
+		TEXT("FGTAOSpatialFilterCS"), TEXT("FGTAOUpsamplePS"),
+		// TSR thin geometry detection: ShouldEnableThinGeometryDetection
+		TEXT("FTSRDetectThinGeometryCS"), TEXT("FTSRMeasureThinGeometryCoverageCS"), TEXT("FTSRWeightRelaxationCS"),
+	};
+	return BothTiers.Contains(TypeName) || (IsWebGPUSM5ShaderPlatform(Platform) ? DesktopTier : MobileTier).Contains(TypeName);
+}
+
 bool FShaderType::ShouldCompilePermutation(const FShaderPermutationParameters& Parameters) const
 {
+	if (GetGlobalShaderType() && IsWebReducedGlobalShaderPlatform(Parameters.Platform) && IsGlobalShaderTypeLeftOutOfReducedWebSet(GetFName(), Parameters.Platform))
+	{
+		return false;
+	}
 	return ShouldCompileShaderFrequency((EShaderFrequency)Frequency, Parameters.Platform) && (*ShouldCompilePermutationRef)(Parameters);
 }
 

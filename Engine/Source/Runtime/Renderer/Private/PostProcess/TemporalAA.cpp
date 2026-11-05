@@ -12,6 +12,7 @@
 #include "ShaderPlatformCachedIniValue.h"
 #include "Quantization.h"
 #include "SceneViewState.h"
+#include "RenderUtils.h"
 
 namespace
 {
@@ -451,6 +452,13 @@ class FTemporalAACS : public FTemporalAA
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
+		// The mobile tier of the reduced web shader set has no MediumHigh quality (AddGen4MainTemporalAAPasses,
+		// r.Shaders.WebReducedGlobalShaders)
+		if (PermutationVector.Get<FTemporalAA::FTAAQualityDim>() == ETAAQuality::MediumHigh && IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		// Don't compile the shader permutation if gets remaped at runtime.
 		if (PermutationVector != RemapPermutation(PermutationVector))
 		{
@@ -668,7 +676,8 @@ float GetTemporalAAHistoryUpscaleFactor(const FViewInfo& View)
 bool DoesTemporalAAUseComputeShader(EShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<int32> TemporalAAMobileUseCompute(TEXT("r.TemporalAA.Mobile.UseCompute"));
-	return !IsMobilePlatform(Platform) || (TemporalAAMobileUseCompute.Get(Platform) > 0);
+	// The reduced web shader set has no TAA pixel shader on the mobile tier
+	return !IsMobilePlatform(Platform) || (TemporalAAMobileUseCompute.Get(Platform) > 0) || IsWebMobileReducedGlobalShaderPlatform(Platform);
 }
 
 FIntPoint FTAAPassParameters::GetOutputExtent() const
@@ -1185,7 +1194,9 @@ FDefaultTemporalUpscaler::FOutputs AddGen4MainTemporalAAPasses(
 
 	TAAParameters.SetupViewRect(View);
 
-	TAAParameters.Quality = ETAAQuality(FMath::Clamp(CVarTemporalAAQuality.GetValueOnRenderThread(), 0, int32(ETAAQuality::MAX) - 1));
+	// The mobile tier of the reduced web shader set has no MediumHigh quality (FTemporalAACS::ShouldCompilePermutation)
+	const int32 MaxTAAQuality = IsWebMobileReducedGlobalShaderPlatform(View.GetShaderPlatform()) ? int32(ETAAQuality::High) : int32(ETAAQuality::MAX) - 1;
+	TAAParameters.Quality = ETAAQuality(FMath::Clamp(CVarTemporalAAQuality.GetValueOnRenderThread(), 0, MaxTAAQuality));
 
 	const FIntRect SecondaryViewRect = TAAParameters.OutputViewRect;
 

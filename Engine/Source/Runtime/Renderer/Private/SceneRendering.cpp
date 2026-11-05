@@ -1978,7 +1978,9 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	// Subsurface
 	{
-		ViewUniformShaderParameters.bSubsurfacePostprocessEnabled = IsSubsurfaceEnabled(Family->EngineShowFlags) ? 1.0f : 0.0f;
+		// The reduced web shader set has no subsurface pass (r.Shaders.WebReducedGlobalShaders): the base pass then writes the full
+		// base color, not the white or checkerboard albedo the subsurface recombine would resolve
+		ViewUniformShaderParameters.bSubsurfacePostprocessEnabled = (IsSubsurfaceEnabled(Family->EngineShowFlags) && !IsWebReducedGlobalShaderPlatform(GetShaderPlatform())) ? 1.0f : 0.0f;
 
 		// Subsurface shading model
 		{

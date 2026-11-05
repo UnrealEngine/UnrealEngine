@@ -12,6 +12,7 @@
 #include "SceneViewState.h"
 #include "RenderTargetPool.h"
 #include "LogRenderer.h"
+#include "RenderUtils.h"
 
 namespace
 {
@@ -510,7 +511,13 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		// GetTonemappingMethod never returns Project Default, and the shader has no code path for it.
-		return FPermutationDomain(Parameters.PermutationId).Get<FTonemappingMethod>() != ETonemappingMethod::Default;
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		// The reduced web shader set blends no LUT texture on the mobile tier (AddCombineLUTPass)
+		if (PermutationVector.Get<FBlendCount>() > 1 && IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+		return PermutationVector.Get<FTonemappingMethod>() != ETonemappingMethod::Default;
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters)
@@ -764,7 +771,8 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	LocalTextures[0] = nullptr;
 	LocalWeights[0] = 1.0f;
 
-	if (ViewFamily.EngineShowFlags.ColorGrading)
+	// No colour grading LUT texture on the mobile tier of the reduced web shader set (FLUTBlenderCS::ShouldCompilePermutation)
+	if (ViewFamily.EngineShowFlags.ColorGrading && !IsWebMobileReducedGlobalShaderPlatform(View.GetShaderPlatform()))
 	{
 		LocalCount = GenerateFinalTable(View.FinalPostProcessSettings, LocalTextures, LocalWeights, GMaxLUTBlendCount);
 	}
