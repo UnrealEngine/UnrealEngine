@@ -823,7 +823,12 @@ void UDataflowEdNode::Serialize(FArchive& Ar)
 		{
 			DATAFLOW_OPTIONAL_BLOCK_READ_BEGIN(bNodeSerializable)
 			{
-				DataflowNode->SerializeInternal(Ar);
+				// the block is empty when the node was not serializable at save time
+				// so make sure we do not try to read anything back on redo
+				if (DATAFLOW_OPTIONAL_BLOCK_READ_SIZE > 0)
+				{
+					DataflowNode->SerializeInternal(Ar);
+				}
 			}
 			DATAFLOW_OPTIONAL_BLOCK_READ_ELSE()
 			DATAFLOW_OPTIONAL_BLOCK_READ_END()

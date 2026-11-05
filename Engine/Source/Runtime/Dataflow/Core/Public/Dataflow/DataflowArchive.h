@@ -28,6 +28,8 @@
 	}
 
 
+#define DATAFLOW_OPTIONAL_BLOCK_READ_SIZE NodeDataSize
+
 #define DATAFLOW_OPTIONAL_BLOCK_READ_BEGIN(COND) \
 	{\
 	int64 NodeDataSize = 0;\
