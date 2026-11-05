@@ -122,6 +122,7 @@ namespace UE::LevelEditor::PlaySettingsTests
 			ULevelEditorPlaySettings* Preferences = GetMutableDefault<ULevelEditorPlaySettings>();
 			SetShowServerDebugDrawing(TestForErrors, *Preferences, bSavedShowServerDebugDrawing);
 			Preferences->EnableGameSound = bSavedEnableGameSound;
+			Preferences->SaveConfig();
 		}
 
 	private:

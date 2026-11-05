@@ -415,6 +415,10 @@ TArray<FNetRefHandle> FindNetRefHandlesFromArg(UReplicationSystem* RepSystem, co
 		{
 			StringId.TrimStartAndEndInline();
 			const int64 HandleId = FCString::Atoi64(*StringId);
+			if (HandleId < 0 || static_cast<uint64>(HandleId) > FNetRefHandle::MaxId)
+			{
+				continue;
+			}
 			const FNetRefHandle Handle = FNetRefHandleManager::MakeNetRefHandle(HandleId, RepSystem->GetId());
 			if (NetRefHandleManager.GetInternalIndex(Handle) != InvalidInternalNetRefIndex)
 			{
