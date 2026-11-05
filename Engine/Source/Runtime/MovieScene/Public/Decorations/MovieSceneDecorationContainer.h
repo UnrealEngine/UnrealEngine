@@ -9,6 +9,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
+#include "Templates/Tuple.h"
 #include "MovieSceneDecorationContainer.generated.h"
 
 class UMovieScene;
@@ -350,6 +351,26 @@ protected:
 
 	UPROPERTY()
 	TArray<FMovieSceneDecorationEntry> Decorations;
+
+private:
+
+	friend class UMovieSceneDecorationContainerObject;
+
+	/**
+	 * Move every entry holding an RF_Transient UObject decoration out of this container, keeping the
+	 * order of the rest.
+	 * @return The removed entries, each paired with the index it was removed from, in ascending index order
+	 */
+	TArray<TPair<int32, FMovieSceneDecorationEntry>> ExtractTransientDecorations();
+
+	/**
+	 * Put entries from ExtractTransientDecorations back at the indices they came from, clamped to the
+	 * current size.
+	 * @param bInDropReloadedClasses - Set after the container has been reloaded, to drop an entry when a
+	 *                                 decoration of exactly the same class was loaded in its place.
+	 * @return The decorations that were dropped
+	 */
+	TArray<UObject*> RestoreTransientDecorations(TArray<TPair<int32, FMovieSceneDecorationEntry>>&& InEntries, const bool bInDropReloadedClasses);
 };
 
 /**

@@ -291,4 +291,167 @@ bool FMovieSceneDecorationDerivedMatchTest::RunTest(const FString& InParameters)
 	return true;
 }
 
+static void SaveObjectToBytes(UObject* InObject, TArray<uint8>& OutBytes, const bool bInPersistent, const bool bInTransacting)
+{
+	FMemoryWriter Writer(OutBytes, bInPersistent);
+	Writer.SetIsTransacting(bInTransacting);
+	FObjectAndNameAsStringProxyArchive SaveAr(Writer, false);
+	InObject->Serialize(SaveAr);
+}
+
+static void LoadObjectFromBytes(const TArray<uint8>& InBytes, UObject* InObject, const bool bInPersistent, const bool bInTransacting)
+{
+	FMemoryReader Reader(InBytes, bInPersistent);
+	Reader.SetIsTransacting(bInTransacting);
+	FObjectAndNameAsStringProxyArchive LoadAr(Reader, true);
+	InObject->Serialize(LoadAr);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneDecorationTransientSaveTest
+	, "System.Engine.Sequencer.Decorations.TransientSave"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMovieSceneDecorationTransientSaveTest::RunTest(const FString& InParameters)
+{
+	UTestMovieSceneTrack* const Track = NewObject<UTestMovieSceneTrack>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	UObject* const Persistent = Track->GetOrCreateDecoration<UTestMovieSceneObject>();
+	UObject* const Transient = Track->GetOrCreateDecoration<UTestMovieSceneLifetimeDecoration>();
+	Transient->SetFlags(RF_Transient);
+
+	TArray<uint8> Bytes;
+	SaveObjectToBytes(Track, Bytes, true, false);
+
+	UTEST_EQUAL(TEXT("Saving leaves both decorations on the live object"), Track->GetDecorationEntries().Num(), 2);
+	UTEST_TRUE(TEXT("Saving leaves the transient decoration on the live object"), Track->FindDecoration<UTestMovieSceneLifetimeDecoration>() == Transient);
+
+	UTestMovieSceneTrack* const LoadedTrack = NewObject<UTestMovieSceneTrack>(GetTransientPackage(), NAME_None, RF_Transient);
+	LoadObjectFromBytes(Bytes, LoadedTrack, true, false);
+
+	UTEST_EQUAL(TEXT("Only the persistent decoration was saved"), LoadedTrack->GetDecorationEntries().Num(), 1);
+	UTEST_TRUE(TEXT("The saved entry is the persistent decoration"), LoadedTrack->FindDecoration<UTestMovieSceneObject>() == Persistent);
+	UTEST_NULL(TEXT("The transient decoration was not saved"), LoadedTrack->FindDecoration<UTestMovieSceneLifetimeDecoration>());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneDecorationTransientUndoTest
+	, "System.Engine.Sequencer.Decorations.TransientUndo"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMovieSceneDecorationTransientUndoTest::RunTest(const FString& InParameters)
+{
+	UTestMovieSceneTrack* const Track = NewObject<UTestMovieSceneTrack>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	UObject* const Persistent = Track->GetOrCreateDecoration<UTestMovieSceneObject>();
+	UObject* const Transient = Track->GetOrCreateDecoration<UTestMovieSceneLifetimeDecoration>();
+	Transient->SetFlags(RF_Transient);
+
+	TArray<uint8> Snapshot;
+	SaveObjectToBytes(Track, Snapshot, false, true);
+
+	// Restoring a snapshot brings back the persistent decoration and leaves the live transient one alone
+	Track->RemoveDecoration<UTestMovieSceneObject>();
+	LoadObjectFromBytes(Snapshot, Track, false, true);
+
+	UTEST_EQUAL(TEXT("Both decorations are present after restoring the snapshot"), Track->GetDecorationEntries().Num(), 2);
+	UTEST_TRUE(TEXT("The persistent decoration was restored"), Track->FindDecoration<UTestMovieSceneObject>() == Persistent);
+	UTEST_TRUE(TEXT("The transient decoration was kept"), Track->FindDecoration<UTestMovieSceneLifetimeDecoration>() == Transient);
+
+	// The snapshot did not record the transient decoration, so restoring it does not revive one that was removed
+	Track->RemoveDecoration<UTestMovieSceneLifetimeDecoration>();
+	LoadObjectFromBytes(Snapshot, Track, false, true);
+
+	UTEST_EQUAL(TEXT("Only the persistent decoration is present"), Track->GetDecorationEntries().Num(), 1);
+	UTEST_NULL(TEXT("The removed transient decoration was not revived"), Track->FindDecoration<UTestMovieSceneLifetimeDecoration>());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneDecorationTransientOrderTest
+	, "System.Engine.Sequencer.Decorations.TransientOrder"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMovieSceneDecorationTransientOrderTest::RunTest(const FString& InParameters)
+{
+	UTestMovieSceneTrack* const Track = NewObject<UTestMovieSceneTrack>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	// A persistent decoration of a derived class must not stop a transient base class decoration from going back in
+	UObject* const TransientBase = Track->GetOrCreateDecoration<UTestMovieSceneObject>();
+	TransientBase->SetFlags(RF_Transient);
+	UObject* const Lifetime = Track->GetOrCreateDecoration<UTestMovieSceneLifetimeDecoration>();
+	UObject* const Derived = Track->GetOrCreateDecoration<UTestMovieSceneDerivedObject>();
+	UTEST_EQUAL(TEXT("All three decorations were added"), Track->GetDecorationEntries().Num(), 3);
+
+	auto TestLiveOrder = [this, Track, TransientBase, Lifetime, Derived](const TCHAR* InWhat)
+		{
+			const TArray<TObjectPtr<UObject>> Objects = Track->GetDecorationObjects();
+			if (!TestEqual(FString::Printf(TEXT("%s keeps every decoration"), InWhat), Objects.Num(), 3))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("%s keeps the transient decoration first"), InWhat), Objects[0] == TransientBase);
+			TestTrue(FString::Printf(TEXT("%s keeps the lifetime decoration second"), InWhat), Objects[1] == Lifetime);
+			TestTrue(FString::Printf(TEXT("%s keeps the derived decoration third"), InWhat), Objects[2] == Derived);
+		};
+
+	TArray<uint8> Bytes;
+	SaveObjectToBytes(Track, Bytes, true, false);
+	TestLiveOrder(TEXT("A persistent save"));
+
+	TArray<uint8> Snapshot;
+	SaveObjectToBytes(Track, Snapshot, false, true);
+	TestLiveOrder(TEXT("A transacting save"));
+
+	LoadObjectFromBytes(Snapshot, Track, false, true);
+	TestLiveOrder(TEXT("Restoring a snapshot"));
+	UTEST_TRUE(TEXT("A base class lookup still finds the transient decoration after restoring a snapshot"), Track->FindDecoration<UTestMovieSceneObject>() == TransientBase);
+
+	// Disabling the transient decoration must not change what is saved
+	TArray<uint8> EnabledBytes;
+	SaveObjectToBytes(Track, EnabledBytes, true, false);
+
+	Track->SetDecorationDisabled(TransientBase, true);
+	TArray<uint8> DisabledBytes;
+	SaveObjectToBytes(Track, DisabledBytes, true, false);
+
+	UTEST_EQUAL(TEXT("Disabling a transient decoration does not change the saved size"), DisabledBytes.Num(), EnabledBytes.Num());
+	UTEST_TRUE(TEXT("The transient decoration is still disabled after saving"), Track->IsDecorationDisabled(TransientBase));
+
+	LoadObjectFromBytes(Snapshot, Track, false, true);
+	UTEST_TRUE(TEXT("The transient decoration is still disabled after restoring a snapshot"), Track->IsDecorationDisabled(TransientBase));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneDecorationTransientMuteTest
+	, "System.Engine.Sequencer.Decorations.TransientMute"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMovieSceneDecorationTransientMuteTest::RunTest(const FString& InParameters)
+{
+	UTestMovieSceneTrack* const Track = NewObject<UTestMovieSceneTrack>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	UObject* const Transient = Track->GetOrCreateDecoration<UTestMovieSceneObject>();
+	Transient->SetFlags(RF_Transient);
+	Track->SetDecorationMuted(Transient, true);
+
+	TArray<uint8> Snapshot;
+	SaveObjectToBytes(Track, Snapshot, false, true);
+	UTEST_TRUE(TEXT("The transient decoration is still muted after a transacting save"), Track->IsDecorationMuted(Transient));
+
+	LoadObjectFromBytes(Snapshot, Track, false, true);
+	UTEST_TRUE(TEXT("The transient decoration is still muted after restoring a snapshot"), Track->IsDecorationMuted(Transient));
+
+	// The snapshot did not record the mute, so restoring it does not mute a decoration that was removed and re-added
+	Track->RemoveDecoration<UTestMovieSceneObject>();
+	LoadObjectFromBytes(Snapshot, Track, false, true);
+	UTEST_FALSE(TEXT("Restoring a snapshot does not bring back the mute of a removed decoration"), Track->IsDecorationMuted(Transient));
+
+	Track->AddDecoration(Transient);
+	UTEST_FALSE(TEXT("A re-added transient decoration is not muted by an old snapshot"), Track->IsDecorationMuted(Transient));
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -177,9 +177,118 @@ bool FMovieSceneDecorationContainer::RemoveNulls()
 	return NumRemoved > 0;
 }
 
+TArray<TPair<int32, FMovieSceneDecorationEntry>> FMovieSceneDecorationContainer::ExtractTransientDecorations()
+{
+	TArray<TPair<int32, FMovieSceneDecorationEntry>> TransientEntries;
+
+	int32 WriteIndex = 0;
+	for (int32 ReadIndex = 0; ReadIndex < Decorations.Num(); ++ReadIndex)
+	{
+		const UObject* const Decoration = Decorations[ReadIndex].GetDecorationObject();
+		if (Decoration && Decoration->HasAnyFlags(RF_Transient))
+		{
+			TransientEntries.Emplace(ReadIndex, MoveTemp(Decorations[ReadIndex]));
+		}
+		else
+		{
+			if (WriteIndex != ReadIndex)
+			{
+				Decorations[WriteIndex] = MoveTemp(Decorations[ReadIndex]);
+			}
+			++WriteIndex;
+		}
+	}
+	Decorations.SetNum(WriteIndex);
+
+	return TransientEntries;
+}
+
+TArray<UObject*> FMovieSceneDecorationContainer::RestoreTransientDecorations(TArray<TPair<int32, FMovieSceneDecorationEntry>>&& InEntries, const bool bInDropReloadedClasses)
+{
+	TArray<UObject*> DroppedDecorations;
+
+	// Ascending order means every index before the one being inserted is already back in place
+	for (TPair<int32, FMovieSceneDecorationEntry>& Entry : InEntries)
+	{
+		UObject* const Decoration = Entry.Value.GetDecorationObject();
+
+		if (bInDropReloadedClasses)
+		{
+			const UClass* const DecorationClass = Decoration->GetClass();
+			const bool bClassReloaded = Decorations.ContainsByPredicate([DecorationClass](const FMovieSceneDecorationEntry& InReloadedEntry)
+				{
+					const UObject* const ReloadedDecoration = InReloadedEntry.GetDecorationObject();
+					return ReloadedDecoration && ReloadedDecoration->GetClass() == DecorationClass;
+				});
+
+			if (bClassReloaded)
+			{
+				DroppedDecorations.Add(Decoration);
+				continue;
+			}
+		}
+
+		Decorations.Insert(MoveTemp(Entry.Value), FMath::Min(Entry.Key, Decorations.Num()));
+	}
+	InEntries.Reset();
+
+	return DroppedDecorations;
+}
+
+namespace UE::MovieScene::Private
+{
+
+/** Move every RF_Transient object out of InOutSet and into OutObjects */
+static void ExtractTransientObjects(TSet<TObjectPtr<UObject>>& InOutSet, TArray<TObjectPtr<UObject>>& OutObjects)
+{
+	for (TSet<TObjectPtr<UObject>>::TIterator It = InOutSet.CreateIterator(); It; ++It)
+	{
+		if (*It && (*It)->HasAnyFlags(RF_Transient))
+		{
+			OutObjects.Add(*It);
+			It.RemoveCurrent();
+		}
+	}
+}
+
+} // namespace UE::MovieScene::Private
+
 void UMovieSceneDecorationContainerObject::Serialize(FArchive& Ar)
 {
+	using namespace UE::MovieScene::Private;
+
+	// A transient decoration is session state. Saving one would only write an empty entry once the linker
+	// nulls the reference, and recording one in an undo snapshot would drop or revive it on unrelated undos.
+	// So keep these decorations, and their muted and disabled state, out of persistent and transacting saves,
+	// and keep the live ones across a transacting load. MutedDecorations is a Transient property, but undo
+	// snapshots still record it.
+	const bool bExcludeTransientDecorations = Ar.IsTransacting() || (Ar.IsSaving() && Ar.IsPersistent());
+
+	TArray<TPair<int32, FMovieSceneDecorationEntry>> TransientDecorations;
+	TArray<TObjectPtr<UObject>> TransientMutedDecorations;
+	TArray<TObjectPtr<UObject>> TransientDisabledDecorations;
+	if (bExcludeTransientDecorations)
+	{
+		TransientDecorations = Decorations.ExtractTransientDecorations();
+		ExtractTransientObjects(MutedDecorations, TransientMutedDecorations);
+		ExtractTransientObjects(DisabledDecorations, TransientDisabledDecorations);
+	}
+
 	Super::Serialize(Ar);
+
+	if (bExcludeTransientDecorations)
+	{
+		// After a transacting load the snapshot wins over a live decoration of the same class. Nothing is
+		// notified, matching how undo already swaps decorations in and out.
+		for (UObject* const DroppedDecoration : Decorations.RestoreTransientDecorations(MoveTemp(TransientDecorations), Ar.IsLoading()))
+		{
+			TransientMutedDecorations.Remove(DroppedDecoration);
+			TransientDisabledDecorations.Remove(DroppedDecoration);
+		}
+
+		MutedDecorations.Append(TransientMutedDecorations);
+		DisabledDecorations.Append(TransientDisabledDecorations);
+	}
 
 	// Remove null decorations for safety
 	Decorations.RemoveNulls();
