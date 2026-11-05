@@ -91,6 +91,9 @@ protected:
 	// Map from node class to a handler functor
 	TMap< TSubclassOf<class UEdGraphNode>, FNodeHandlingFunctor*> NodeHandlers;
 
+	/** Returns the handler for nodes of the class, creating it the first time the class is looked up. Null if the class has none. */
+	FNodeHandlingFunctor* GetNodeHandler(UClass* NodeClass);
+
 	// Array of function refs to run after the CDO has been compiled in FKismetCompilerContext::PostCDOCompiled	
 	TArray<TFunction<void(const UObject::FPostCDOCompiledContext&, UObject*)>> PostCDOCompileSteps;
 

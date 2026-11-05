@@ -590,6 +590,23 @@ FKismetCompilerContext::~FKismetCompilerContext()
 	DefaultPropertyValueMap.Empty();
 }
 
+FNodeHandlingFunctor* FKismetCompilerContext::GetNodeHandler(UClass* NodeClass)
+{
+	if (FNodeHandlingFunctor** Found = NodeHandlers.Find(NodeClass))
+	{
+		return *Found;
+	}
+	// One handler per concrete K2Node class, created the first time a node of the class is compiled rather than for every
+	// K2Node class up front. Classes without one are recorded as null.
+	FNodeHandlingFunctor* Handler = nullptr;
+	if (NodeClass && NodeClass->IsChildOf(UK2Node::StaticClass()) && !NodeClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		Handler = NodeClass->GetDefaultObject<UK2Node>()->CreateNodeHandler(*this);
+	}
+	NodeHandlers.Add(NodeClass, Handler);
+	return Handler;
+}
+
 UEdGraphSchema_K2* FKismetCompilerContext::CreateSchema()
 {
 	return NewObject<UEdGraphSchema_K2>();
@@ -818,21 +835,7 @@ void FKismetCompilerContext::PostCreateSchema()
 	TRACE_CPUPROFILER_EVENT_SCOPE(PostCreateSchema);
 	NodeHandlers.Add(UEdGraphNode_Comment::StaticClass(), new FNodeHandlingFunctor(*this));
 
-	TArray<UClass*> ClassesOfUK2Node;
-	GetDerivedClasses(UK2Node::StaticClass(), ClassesOfUK2Node, true);
-	for (UClass* Class : ClassesOfUK2Node)
-	{
-		if( !Class->HasAnyClassFlags(CLASS_Abstract) )
-		{
-			UObject* CDO = Class->GetDefaultObject();
-			UK2Node* K2CDO = Class->GetDefaultObject<UK2Node>();
-			FNodeHandlingFunctor* HandlingFunctor = K2CDO->CreateNodeHandler(*this);
-			if (HandlingFunctor)
-			{
-				NodeHandlers.Add(Class, HandlingFunctor);
-			}
-		}
-	}
+	// The handlers of K2Node classes are created by GetNodeHandler when a node of the class is first compiled.
 }	
 
 
@@ -1920,7 +1923,7 @@ void FKismetCompilerContext::TransformNodes(FKismetFunctionContext& Context)
 	{
 		UEdGraphNode* Node = Context.SourceGraph->Nodes[NodeIndex];
 
-		if (FNodeHandlingFunctor* Handler = NodeHandlers.FindRef(Node->GetClass()))
+		if (FNodeHandlingFunctor* Handler = GetNodeHandler(Node->GetClass()))
 		{
 			Handler->Transform(Context, Node);
 		}
@@ -2458,7 +2461,7 @@ void FKismetCompilerContext::PrecompileFunction(FKismetFunctionContext& Context,
 				bReturnNodeFound = true;
 			}
 
-			if (FNodeHandlingFunctor* Handler = NodeHandlers.FindRef(Node->GetClass()))
+			if (FNodeHandlingFunctor* Handler = GetNodeHandler(Node->GetClass()))
 			{
 				if (Handler->RequiresRegisterNetsBeforeScheduling())
 				{
@@ -2486,7 +2489,7 @@ void FKismetCompilerContext::PrecompileFunction(FKismetFunctionContext& Context,
 					{
 						// Use whatever signature the first result node specifies:
 						UK2Node_FunctionResult* FirstResultNode = ResultNodes[0];
-						if (FNodeHandlingFunctor* Handler = NodeHandlers.FindRef(UK2Node_FunctionResult::StaticClass()))
+						if (FNodeHandlingFunctor* Handler = GetNodeHandler(UK2Node_FunctionResult::StaticClass()))
 						{
 							if (Handler->RequiresRegisterNetsBeforeScheduling())
 							{
@@ -2761,7 +2764,7 @@ void FKismetCompilerContext::CompileFunction(FKismetFunctionContext& Context)
 		}
 
 		// Let the node handlers try to compile it
-		if (FNodeHandlingFunctor* Handler = NodeHandlers.FindRef(Node->GetClass()))
+		if (FNodeHandlingFunctor* Handler = GetNodeHandler(Node->GetClass()))
 		{
 			Handler->Compile(Context, Node);
 		}
@@ -3923,7 +3926,7 @@ void FKismetCompilerContext::CreateLocalsAndRegisterNets(FKismetFunctionContext&
 		// Register nets for any nodes still in the schedule (as long as they didn't get registered in the initial all-nodes pass)
 		for (UEdGraphNode* Node : Context.LinearExecutionList)
 		{
-			if (FNodeHandlingFunctor* Handler = NodeHandlers.FindRef(Node->GetClass()))
+			if (FNodeHandlingFunctor* Handler = GetNodeHandler(Node->GetClass()))
 			{
 				if (!Handler->RequiresRegisterNetsBeforeScheduling())
 				{
