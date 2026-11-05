@@ -16,6 +16,7 @@
 #include "Materials/MaterialInterface.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewConversionFunction.h"
+#include "MVVMDeveloperProjectSettings.h"
 #include "MVVMFunctionGraphHelper.h"
 #include "MVVMMessageLog.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
@@ -4997,53 +4998,8 @@ UMVVMViewClassExtension* FMVVMViewBlueprintCompiler::CreateViewClassExtension(TS
 
 bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, TArrayView<const FMVVMConstFieldVariant> PropertyPath)
 {
-	const UStruct* CurrentContainer = Context->GeneratedClass ? Context->GeneratedClass : Context->SkeletonGeneratedClass;
-	int32 PathLength = PropertyPath.Num();
-	for (int32 Index = 0; Index < PathLength; Index++)
-	{
-		const FMVVMConstFieldVariant& Field = PropertyPath[Index];
-
-		if (CurrentContainer == nullptr)
-		{
-			return false;
-		}
-		if (Field.IsEmpty())
-		{
-			return false;
-		}
-		if (Field.IsProperty())
-		{
-			if (Field.GetProperty() == nullptr)
-			{
-				return false;
-			}
-
-			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyAllowed(Context, CurrentContainer, Field.GetProperty()))
-			{
-				return false;
-			}
-		}
-		if (Field.IsFunction())
-		{
-			if (Field.GetFunction() == nullptr)
-			{
-				return false;
-			}
-			const UClass* CurrentContainerAsClass = Cast<const UClass>(CurrentContainer);
-			if (CurrentContainerAsClass == nullptr)
-			{
-				return false;
-			}
-			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsFunctionAllowed(Context, CurrentContainerAsClass, Field.GetFunction()))
-			{
-				return false;
-			}
-		}
-
-		TValueOrError<const UStruct*, void> FieldAsContainerResult = UE::MVVM::FieldPathHelper::GetFieldAsContainer(Field);
-		CurrentContainer = FieldAsContainerResult.HasValue() ? FieldAsContainerResult.GetValue() : nullptr;
-	}
-	return true;
+	const UStruct* RootContainer = Context->GeneratedClass ? Context->GeneratedClass : Context->SkeletonGeneratedClass;
+	return GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyPathAllowed(Context, RootContainer, PropertyPath);
 }
 
 bool FMVVMViewBlueprintCompiler::CanBeSetInNative(TArrayView<const FMVVMConstFieldVariant> PropertyPath)
