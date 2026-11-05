@@ -2,7 +2,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
-#include "Misc/RunResult.h" // UE59 R4 A1
+#include "Misc/RunResult.h" // UE 5.9: the run result records the exit code
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
@@ -163,7 +163,7 @@ AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 	{
 		if (ErrorLevel != 0)
 		{
-			UE::RunResult::NoteExitRequest(ErrorLevel, TEXT("GuardedMain: EnginePreInit or the commandlet")); // UE59 R4 A1: a commandlet's ErrorLevel reaches the run result
+			UE::RunResult::NoteExitRequest(ErrorLevel, TEXT("GuardedMain: EnginePreInit or the commandlet")); // UE 5.9: a commandlet's ErrorLevel reaches the run result
 		}
 		return ErrorLevel;
 	}
@@ -220,7 +220,7 @@ AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 #endif
 	if (ErrorLevel != 0)
 	{
-		UE::RunResult::NoteExitRequest(ErrorLevel, TEXT("GuardedMain")); // UE59 R4 A1
+		UE::RunResult::NoteExitRequest(ErrorLevel, TEXT("GuardedMain")); // UE 5.9: the exit code reaches the run result
 	}
 	return ErrorLevel;
 }

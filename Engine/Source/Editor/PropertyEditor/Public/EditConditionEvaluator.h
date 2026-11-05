@@ -32,7 +32,7 @@ namespace EditConditionEvaluator
 		const UStruct* Struct,
 		const void* Memory);
 
-	/** UE59 (5.9 compat, review R5 P27): 5.8's signature, kept so modules built against 5.8 still link; forwards to the UStruct overload. */
+	/** UE 5.9: 5.8's signature, kept so modules built against 5.8 still link; forwards to the UStruct overload. */
 	UE_EXPERIMENTAL(5.8, "The behavior of IsPropertyEditable may be subject to change in the future")
 	PROPERTYEDITOR_API bool IsPropertyEditable(
 		const FProperty* Property,

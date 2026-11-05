@@ -29,7 +29,7 @@ void USimpleCurveScriptMethods::SetKeys(FSimpleCurve& Curve, const TArray<FSimpl
 
 void USimpleCurveScriptMethods::AddKey(FSimpleCurve& Curve, const float Time, const float Value)
 {
-	// UE59 (5.9 fix, review R5 P25): check and insert only the new key (UE6 re-checked and rebuilt them all)
+	// UE 5.9: check and insert only the new key (UE6 re-checked and rebuilt them all)
 	if (ValidateNewKey(Curve.GetConstRefOfKeys(), FSimpleCurveKey(Time, Value)))
 	{
 		Curve.AddKey(Time, Value);

@@ -412,7 +412,7 @@ namespace UE::ForeignContent
 			OutError = TEXT("empty plugin name");
 			return false;
 		}
-		// UE59 (R3 U7): names reach here from daemon and MCP clients; a path or a reserved root (Engine, Game, Script)
+		// UE 5.9: names reach here from daemon and MCP clients; a path or a reserved root (Engine, Game, Script)
 		// would probe outside the plugin folders or replace an engine mount point
 		if (!UE::UnrealConsole::Security::IsAllowedPluginName(PluginName, &OutError))
 		{

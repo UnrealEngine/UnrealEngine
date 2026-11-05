@@ -101,7 +101,7 @@ namespace
 
 	// Read one newline-terminated line from the client. Returns true ONLY when
 	// a complete line was received. Returns false on error, idle timeout, EOF, or disconnect
-	// UE59: superseded by UE::UnrealConsole::Security::ReadLineWithDeadline (R3 U9); kept so the file stays comparable with UE6
+	// UE59: superseded by UE::UnrealConsole::Security::ReadLineWithDeadline; kept so the file stays comparable with UE6
 	[[maybe_unused]] bool DaemonReadLine(FSocket* Sock, FString& OutLine)
 	{
 		OutLine.Reset();

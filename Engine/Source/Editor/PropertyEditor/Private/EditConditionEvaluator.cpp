@@ -190,7 +190,7 @@ bool EditConditionEvaluator::IsPropertyEditable(
 	return !Result.HasValue() || Result.GetValue();
 }
 
-// UE59 (5.9 compat, review R5 P27): 5.8's exported signature.
+// UE 5.9: 5.8's exported signature.
 bool EditConditionEvaluator::IsPropertyEditable(
 	const FProperty* Property,
 	const UScriptStruct* Struct,

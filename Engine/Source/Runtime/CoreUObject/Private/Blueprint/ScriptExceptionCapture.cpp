@@ -70,7 +70,7 @@ void FScopedScriptExceptionCapture::CallWithinScriptContext(TFunction<void()>&& 
 void FScopedScriptExceptionCapture::OnScriptException(
 	const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
 {
-	// UE59 (5.9 fix, review R5 P17): OnScriptException is broadcast on the thread that raised the error; only that of
+	// UE 5.9: OnScriptException is broadcast on the thread that raised the error; only that of
 	// the capture's own thread is its to record (another thread's would race with it and could outlive it).
 	if (FPlatformTLS::GetCurrentThreadId() != OwningThreadId)
 	{

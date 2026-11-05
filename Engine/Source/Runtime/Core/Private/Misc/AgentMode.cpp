@@ -29,7 +29,7 @@ namespace UE::AgentMode
 		static std::atomic<uint32> GAgentSeed{0};
 		static std::atomic<bool> GProcessPrepared{false};
 
-		static std::atomic<bool> GInherited{false}; // R4 A10
+		static std::atomic<bool> GInherited{false}; // agent mode inherited from a parent process
 
 		static bool IsRequested(const TCHAR* CommandLine)
 		{
@@ -45,7 +45,7 @@ namespace UE::AgentMode
 			return Env == TEXT("1") || Env.Equals(TEXT("true"), ESearchCase::IgnoreCase);
 		}
 
-		/** R4 A10: agent mode only through the environment a UE agent-mode parent exported (not its own -AgentMode). */
+		/** Agent mode only through the environment a UE agent-mode parent exported (not its own -AgentMode). */
 		static bool IsInheritedRequest(const TCHAR* CommandLine)
 		{
 			if (FParse::Param(CommandLine, TEXT("AgentMode")))
@@ -86,7 +86,7 @@ namespace UE::AgentMode
 			FPlatformMisc::SetEnvironmentVar(TEXT("UE_AGENT_MODE"), TEXT("1"));
 			if (!GInherited.load())
 			{
-				// R4 A10: children see they inherited agent mode and stay light (UBT, SCW, a launched game, UAT)
+				// Children see they inherited agent mode and stay light (UBT, SCW, a launched game, UAT)
 				FPlatformMisc::SetEnvironmentVar(TEXT("UE_AGENT_MODE_PARENT"), *FString::FromInt(int32(FPlatformProcess::GetCurrentProcessId())));
 			}
 		}
@@ -96,7 +96,7 @@ namespace UE::AgentMode
 		 * "D:\x" into "/d/x" for some tools, and an unquoted Windows path loses its backslashes ("E:Projectsx"). Returns the first
 		 * suspicious token's reason, or nullptr. Values after '=' are checked as well as whole tokens.
 		 */
-		/** JSON string contents (R4 A11, BugHawk: ReplaceCharWithEscapedChar writes \' for an apostrophe, which is not JSON). */
+		/** JSON string contents (ReplaceCharWithEscapedChar writes \' for an apostrophe, which is not JSON). */
 		static FString JsonText(FStringView In)
 		{
 			FString Out;
@@ -162,7 +162,7 @@ namespace UE::AgentMode
 			}
 			if (IsInheritedRequest(CommandLine))
 			{
-				// R4 A10: inherited: no dialogs, no error boxes; nothing else changes
+				// Inherited: no dialogs, no error boxes; nothing else changes
 				GInherited.store(true);
 				GAgentModeEnabled.store(true);
 				PrepareProcessOnce();

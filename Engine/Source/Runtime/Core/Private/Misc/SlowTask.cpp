@@ -272,7 +272,7 @@ void FSlowTask::MakeDialog(bool bShowCancelButton, bool bAllowInPIE)
 
 bool FSlowTask::ShouldCancel() const
 {
-	// UE59 compat (review R5 P5): 5.8 checked the game thread only while a dialog is up (GIsSlowTask), and a
+	// UE 5.9 (5.8 compatibility): 5.8 checked the game thread only while a dialog is up (GIsSlowTask), and a
 	// commandlet's ParallelFor workers poll a game-thread scope; so no check here, and the (game-thread) event is
 	// broadcast only on the game thread. Its subscribers throttle themselves (see OnProgress()).
 	if (bEnabled && IsInGameThread())

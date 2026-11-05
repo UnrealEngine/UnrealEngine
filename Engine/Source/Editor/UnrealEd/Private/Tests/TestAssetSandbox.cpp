@@ -41,7 +41,7 @@ namespace UE::TestAssetSandbox::Private
 	// What UEditorAssetSubsystem::DeleteDirectory does, minus removing the folder from the asset
 	// registry: for external package folders that fails, and logs a warning, even once every package
 	// in them has been deleted.
-	// UE59 (5.9 fix, review R5 P28): only directories under Saved/Automation are ever deleted.
+	// UE 5.9: only directories under Saved/Automation are ever deleted.
 	bool IsUnderAutomationTransientDir(const FString& Directory)
 	{
 		FString Root = FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir());
@@ -75,7 +75,7 @@ namespace UE::TestAssetSandbox::Private
 		}
 	}
 
-	// UE59 (5.9 fix, review R5 P28): the sandbox folder is one plain path segment, so the destructor can only delete
+	// UE 5.9: the sandbox folder is one plain path segment, so the destructor can only delete
 	// what is inside its own folder. Empty (and the sandbox inert) for an empty name, ".", ".." or a name with a separator.
 	FString MakeSandboxFolderPath(const TCHAR* FolderName)
 	{
@@ -96,7 +96,7 @@ FTestAssetSandbox::FTestAssetSandbox(const TCHAR* FolderName)
 
 	if (SandboxFolderPath.IsEmpty())
 	{
-		return; // UE59 (review R5 P28): an invalid name (MakeSandboxFolderPath)
+		return; // UE 5.9: an invalid name (MakeSandboxFolderPath)
 	}
 
 	// Never unmounted: unmounting with packages still live under the root makes later name
@@ -119,7 +119,7 @@ FTestAssetSandbox::~FTestAssetSandbox()
 
 	if (SandboxFolderPath.IsEmpty())
 	{
-		return; // UE59 (review R5 P28): an invalid name owns nothing
+		return; // UE 5.9: an invalid name owns nothing
 	}
 
 	// Re-resolves each folder's contents at call time (via IAssetRegistry::GetAssetsByPath

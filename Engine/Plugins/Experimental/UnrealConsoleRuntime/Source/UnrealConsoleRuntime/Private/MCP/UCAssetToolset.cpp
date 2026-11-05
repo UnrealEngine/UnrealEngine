@@ -162,7 +162,7 @@ FUCDumpThumbnailResult UUnrealConsoleAssetToolset::DumpThumbnail(const FString& 
 	using namespace UE::UnrealConsole::MCP::Private;
 	FUCDumpThumbnailResult Out;
 	Out.AssetPath = AssetPath;
-	// UE59 (R3 U8): clients choose the file name, never the directory: the file goes under the project's Saved folder
+	// UE 5.9: clients choose the file name, never the directory: the file goes under the project's Saved folder
 	FString SafeOutPath;
 	if (!UE::UnrealConsole::Security::ResolveOutputPathUnderSaved(OutPath, SafeOutPath, &Out.Error))
 	{

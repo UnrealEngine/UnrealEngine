@@ -130,7 +130,7 @@ namespace UE::RunResult
 			virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 		};
 
-		// R4 A5: leaked on purpose: the watchdog thread is never joined and the counter stays in GLog during static destruction
+		// Leaked on purpose: the watchdog thread is never joined and the counter stays in GLog during static destruction
 		static FState& State()
 		{
 			static FState* Instance = new FState();
@@ -182,7 +182,7 @@ namespace UE::RunResult
 		}
 
 		/**
-		 * R4 A4: the watchdog's forced exit runs ApplicationWillTerminate and flushes GLog on its thread; with a hung game thread
+		 * The watchdog's forced exit runs ApplicationWillTerminate and flushes GLog on its thread; with a hung game thread
 		 * holding a lock that can block for good, so this second thread ends the process hard once it has logged nothing for
 		 * 10 s (a shutdown that still makes progress, such as a DDC flush or the result write, is not cut off half way), and at
 		 * the latest 120 s after the watchdog fired. Desktop C libraries end the process with the exit code (_Exit); _Exit is
@@ -248,7 +248,7 @@ namespace UE::RunResult
 					FPlatformProcess::SleepNoStats(0.5f);
 					if (bStop.load() || GFinalWrittenFlag().load())
 					{
-						return 0; // R4 A3: the process is exiting; its final result is written
+						return 0; // the process is exiting; its final result is written
 					}
 					const double Now = FPlatformTime::Seconds();
 					int32 Code = 0;
@@ -315,13 +315,13 @@ namespace UE::RunResult
 			static std::atomic<bool> GFinalWrittenByWatchdog;
 		};
 		std::atomic<bool> FWatchdog::GFinalWrittenByWatchdog{false};
-		static FWatchdog* GWatchdog = nullptr; // R4 A3: stopped at exit
+		static FWatchdog* GWatchdog = nullptr; // stopped at exit
 
 		static std::atomic<bool> GEnabled{false};
 		static std::atomic<bool> GFinalWritten{false};
 		static std::atomic<bool>& GFinalWrittenFlag() { return GFinalWritten; }
 
-		// R4 A6: the crash record's path and text, formatted at set-up so the crash path needs no allocation
+		// The crash record's path and text, formatted at set-up so the crash path needs no allocation
 		static ANSICHAR GCrashRecordPath[1024] = {};
 		static const char GCrashRecord[] = "{\n \"schema\": 1,\n \"kind\": \"ue_process_result\",\n \"exit_code\": 3,\n \"reason\": \"fatal_or_crash\",\n \"partial\": true\n}\n";
 		static void WriteCrashRecordNoAlloc()
@@ -403,7 +403,7 @@ namespace UE::RunResult
 			AppendKey(Out, TEXT("agent_mode"), bFirst); Out += UE::AgentMode::IsEnabled() ? TEXT("true") : TEXT("false");
 			AppendKey(Out, TEXT("exe"), bFirst); AppendJsonString(Out, FPlatformProcess::ExecutableName(false));
 			AppendKey(Out, TEXT("pid"), bFirst); Out += FString::FromInt(int32(FPlatformProcess::GetCurrentProcessId()));
-			AppendKey(Out, TEXT("command_line"), bFirst); AppendJsonString(Out, FCommandLine::IsInitialized() ? FString(FCommandLine::GetForLogging()) : FString()); // R4 A9
+			AppendKey(Out, TEXT("command_line"), bFirst); AppendJsonString(Out, FCommandLine::IsInitialized() ? FString(FCommandLine::GetForLogging()) : FString()); // the logged form, never the raw line
 			AppendKey(Out, TEXT("build"), bFirst);
 			{
 				Out += TEXT("{\"branch\": ");
@@ -526,7 +526,7 @@ namespace UE::RunResult
 
 		static void ArmCrashRecord(const FString& Path)
 		{
-			FCStringAnsi::Strncpy(GCrashRecordPath, TCHAR_TO_UTF8(*FPaths::ConvertRelativePathToFull(Path)), UE_ARRAY_COUNT(GCrashRecordPath)); // R4 A6
+			FCStringAnsi::Strncpy(GCrashRecordPath, TCHAR_TO_UTF8(*FPaths::ConvertRelativePathToFull(Path)), UE_ARRAY_COUNT(GCrashRecordPath)); // set up ahead of any crash
 		}
 
 		void NoteLogDirectoryReady()
@@ -586,7 +586,7 @@ namespace UE::RunResult
 			FString ResultPath;
 			FParse::Value(CommandLine, TEXT("ResultFile="), ResultPath);
 #endif
-			// R4 A10: an inherited agent mode (a child of an agent-mode process) gets no result of its own unless asked
+			// An inherited agent mode (a child of an agent-mode process) gets no result of its own unless asked
 			const bool bRequested = (UE::AgentMode::IsEnabled() && !UE::AgentMode::IsInherited()) || FParse::Param(CommandLine, TEXT("UERunHarness")) || !ResultPath.IsEmpty();
 			if (!bRequested)
 			{
@@ -606,7 +606,7 @@ namespace UE::RunResult
 			// that do not run FEngineLoop's AppInit.
 			if (!ResultPath.IsEmpty())
 			{
-				FCStringAnsi::Strncpy(GCrashRecordPath, TCHAR_TO_UTF8(*ResultPath), UE_ARRAY_COUNT(GCrashRecordPath)); // R4 A6
+				FCStringAnsi::Strncpy(GCrashRecordPath, TCHAR_TO_UTF8(*ResultPath), UE_ARRAY_COUNT(GCrashRecordPath)); // set up ahead of any crash
 			}
 			FCoreDelegates::GetOnPostEngineInit().AddStatic([]()
 			{
@@ -615,7 +615,7 @@ namespace UE::RunResult
 #if !UE_BUILD_SHIPPING
 			FParse::Value(CommandLine, TEXT("UERunMarkerLog="), S.MarkerLogPath);
 #endif
-			S.CommandLine.Reset(); // R4 A9: never the raw line (FCommandLine::GetForLogging() is read when the file is written)
+			S.CommandLine.Reset(); // never the raw line (FCommandLine::GetForLogging() is read when the file is written)
 			S.StartUtc = FDateTime::UtcNow();
 			S.StartSeconds = FPlatformTime::Seconds();
 			UE::AgentInstance::Private::Initialize(ResultPath, CommandLine); // the instance registry file
@@ -635,7 +635,7 @@ namespace UE::RunResult
 			FParse::Value(CommandLine, TEXT("NoProgressTimeout="), NoProgressTimeout);
 			if (!FParse::Value(CommandLine, TEXT("HangTimeout="), HangTimeout) && UE::AgentMode::IsEnabled() && !UE::AgentMode::IsInherited())
 			{
-				// agent mode default; the check arms only once the engine loop runs a frame. R4 A8: 900 s in the editor (World
+				// agent mode default; the check arms only once the engine loop runs a frame: 900 s in the editor (World
 				// Partition loads, DDC builds and PIE starts can block without heartbeats), 300 s elsewhere
 				HangTimeout = FParse::Param(CommandLine, TEXT("game")) || !FCString::Stristr(FPlatformProcess::ExecutableName(false), TEXT("Editor")) ? 300.0 : 900.0;
 			}
@@ -649,7 +649,7 @@ namespace UE::RunResult
 			}
 			if (ExitTimeout > 0.0 || NoProgressTimeout > 0.0 || HangTimeout > 0.0)
 			{
-				FWatchdog* Watchdog = new FWatchdog(); // R4 A5: leaked on purpose; the thread is never joined
+				FWatchdog* Watchdog = new FWatchdog(); // leaked on purpose; the thread is never joined
 				Watchdog->ExitTimeout = ExitTimeout;
 				Watchdog->NoProgressTimeout = NoProgressTimeout;
 				Watchdog->HangTimeout = HangTimeout;
@@ -661,10 +661,10 @@ namespace UE::RunResult
 			{
 				if (GWatchdog)
 				{
-					GWatchdog->bStop.store(true); // R4 A3: no timeout may rewrite the final result or kill the exiting process
+					GWatchdog->bStop.store(true); // no timeout may rewrite the final result or kill the exiting process
 				}
 				const FState& St = State();
-				// R4 A2: a critical error wins over a recorded exit code of 0
+				// A critical error wins over a recorded exit code of 0
 				// UE59: a requested negative code (a commandlet's -1) is a failure: exit_code 1 (error), the code itself in exit_request
 				const bool bRequested = St.bExitRequested;
 				const int32 Code = GIsCriticalError ? (bRequested && St.RequestedExitCode > 0 ? St.RequestedExitCode : int32(EExitCode::FatalOrCrash))
@@ -680,7 +680,7 @@ namespace UE::RunResult
 					}
 				}
 				Marker(TEXT("DONE"), FString::FromInt(Code));
-				GFinalWritten.store(true); // R4 A3: before the write, so a watchdog tick cannot slip in after it
+				GFinalWritten.store(true); // before the write, so a watchdog tick cannot slip in after it
 				WriteFile(Code, Why, true);
 				UE::AgentInstance::Private::Remove();
 			});
@@ -692,7 +692,7 @@ namespace UE::RunResult
 					GWatchdog->bStop.store(true);
 				}
 				GFinalWritten.store(true);
-				WriteCrashRecordNoAlloc(); // R4 A6: survives a crash inside the allocator
+				WriteCrashRecordNoAlloc(); // survives a crash inside the allocator
 				WriteFile(int32(EExitCode::FatalOrCrash), TEXT("fatal_or_crash"), false);
 			});
 		}
@@ -716,7 +716,7 @@ namespace UE::RunResult
 	void ResumeHangCheck()
 	{
 		NoteGameThreadHeartBeat(); // the resumed stretch starts now
-		// R4 A7: floor at 0 (stock code tolerates an unmatched ResumeHeartBeat)
+		// Floor at 0 (stock code tolerates an unmatched ResumeHeartBeat)
 		int32 Count = Private::GHangSuspendCount.load(std::memory_order_relaxed);
 		while (Count > 0 && !Private::GHangSuspendCount.compare_exchange_weak(Count, Count - 1, std::memory_order_relaxed))
 		{
