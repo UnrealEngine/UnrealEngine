@@ -22,11 +22,13 @@ let failed = false;
 // Each change is a 'PAGE COVER <state> <ms>' line and body[data-cover], so harnesses and tests read one sequence
 const coverStates = ['loading', 'engine', 'level', 'ready', 'click', 'lifted'];
 let coverState = 'loading';
+let engineRan = false;   // the cover got past 'loading' (failed aside): the engine started, so it wrote a log, in OPFS or in memory
 function coverTo(state) {
   if (coverState === 'failed' || coverState === 'ended') return;
   const terminal = state === 'failed' || state === 'ended';
   if (!terminal && coverStates.indexOf(state) <= coverStates.indexOf(coverState)) return;   // never back
   coverState = state;
+  if (state !== 'loading' && state !== 'failed') engineRan = true;
   document.body.dataset.cover = state;
   console.log('PAGE COVER ' + state + ' ' + Math.round(performance.now()));
 }
@@ -706,7 +708,7 @@ window.uePage = {
 $('reload').addEventListener('click', () => location.reload());
 $('again').addEventListener('click', () => location.reload());
 $('log').addEventListener('click', async () => {
-  // UE's log lives in OPFS (Saved/Logs/<Project>.log, lowercased by the icase backend). A page that stopped before the game ran
+  // UE's log lives in OPFS (Saved/Logs/<Project>.log, lowercased by the icase backend), unless Saved is in memory. A page that stopped before the game ran
   // (an unsupported browser) has none: the file is then the card's message and the page's own log (index.html pageLog), with a
   // line that says so instead of the storage error. The page's address goes without its query (it can carry ?args= and tokens)
   const name = (pageMeta('ue-project') || 'game').toLowerCase() + '.log';
@@ -717,7 +719,11 @@ $('log').addEventListener('click', async () => {
     const logs = await (await root.getDirectoryHandle('logs')).getFileHandle(name);
     game = await (await logs.getFile()).text();
   } catch (e) {
-    why = e && e.name === 'NotFoundError' ? 'The game did not start, so it wrote no log of its own.' : 'The game\'s log could not be read (' + e + ').';
+    // No OPFS log: the game never started, or it did and keeps Saved in memory (?saved=memory, iOS), out of the page's reach
+    why = e && e.name === 'NotFoundError'
+      ? (engineRan ? 'The game\'s log is kept in memory in this browser (Saved is in memory: iOS, or ?saved=memory), so the page cannot read it.'
+        : 'The game did not start, so it wrote no log of its own.')
+      : 'The game\'s log could not be read (' + e + ').';
   }
   const text = [(document.title || name) + ', ' + new Date().toISOString() + ', ' + location.origin + location.pathname, navigator.userAgent, '',
     'The game stopped: ' + $('error-text').textContent, '']
