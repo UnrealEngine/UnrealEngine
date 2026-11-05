@@ -40,6 +40,9 @@ namespace Audio
 		FName PlatformFormat;
 		FName PlatformStreamingFormat;
 		FName FallbackFormat;
+		/** [Audio] bRestrictToAllWaveFormats: a wave whose format is not in AllWaveFormats cooks as FallbackFormat (a platform can move
+		 *  the waves set to one codec onto another, e.g. BINKA to RADA) */
+		bool bRestrictToAllWaveFormats = false;
 		mutable FCriticalSection AudioFormatCacheCs;
 		mutable TMap<FName, IAudioFormat*> AudioFormatCache;
 	};
