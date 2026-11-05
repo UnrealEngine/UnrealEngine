@@ -501,6 +501,56 @@ bool FDataflowScriptingPinTypeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDataflowScriptingPinPathsTest, "Plugins.Dataflow.Scripting.PinPaths", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDataflowScriptingPinPathsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DataflowScripting::Tests;
+
+	UDataflowScriptingSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem))
+	{
+		return false;
+	}
+	UDataflow* Dataflow = CreateTransientDataflow();
+	Subsystem->AddNode(Dataflow, TEXT(""), TEXT("FDataflowMathAddNode"), TEXT("Add"), FVector2D(0.0, 0.0));
+	Subsystem->AddNode(Dataflow, TEXT(""), TEXT("FDataflowMathAddNode"), TEXT("Next"), FVector2D(300.0, 0.0));
+	const FDataflowNodeInfo Dotted = Subsystem->AddNode(Dataflow, TEXT(""), TEXT("FDataflowMathAddNode"), TEXT("My.Add"), FVector2D(0.0, 300.0));
+	TestEqual(TEXT("A node name can contain a dot"), Dotted.Path, FString(TEXT("My.Add")));
+
+	// Malformed splits must raise, not hang: a trailing "." is the case FString::Find cannot step past
+	AddExpectedErrorPlain(TEXT("[NotFound:OutputPinPath] No pin 'Add.'."));
+	Subsystem->AddLink(Dataflow, TEXT("Add."), TEXT("Next.A"));
+	AddExpectedErrorPlain(TEXT("[NotFound:OutputPinPath] No node for pin '.'."));
+	Subsystem->AddLink(Dataflow, TEXT("."), TEXT("Next.A"));
+	AddExpectedErrorPlain(TEXT("[NotFound:OutputPinPath] No pin 'Add..'."));
+	Subsystem->AddLink(Dataflow, TEXT("Add.."), TEXT("Next.A"));
+	AddExpectedErrorPlain(TEXT("[NotFound:OutputPinPath] No pin 'Add.Result.'."));
+	Subsystem->AddLink(Dataflow, TEXT("Add.Result."), TEXT("Next.A"));
+	AddExpectedErrorPlain(TEXT("[NotFound:OutputPinPath] No pin 'My.Add.'."));
+	Subsystem->AddLink(Dataflow, TEXT("My.Add."), TEXT("Next.A"));
+	AddExpectedErrorPlain(TEXT("[NotFound:InputPinPath] No pin 'Next.'."));
+	Subsystem->AddLink(Dataflow, TEXT("Add.Result"), TEXT("Next."));
+	AddExpectedErrorPlain(TEXT("[NotFound:OutputPinPath] No node for pin ''."));
+	Subsystem->RemoveLink(Dataflow, TEXT(""), TEXT("Next.A"));
+	AddExpectedErrorPlain(TEXT("[NotFound:SourcePinPath] No pin 'Add.'."));
+	Subsystem->AddLinkWithNewPin(Dataflow, TEXT("Add."), TEXT("Next"));
+	AddExpectedErrorPlain(TEXT("[NotFound:PinPath] No node for pin '.Result'."));
+	Subsystem->RemoveAllLinks(Dataflow, TEXT(".Result"));
+	AddExpectedErrorPlain(TEXT("[NotFound:PinPath] No node for pin '..'."));
+	Subsystem->SetPinType(Dataflow, TEXT(".."), TEXT("int32"));
+	TestEqual(TEXT("Failed calls add no link"), Subsystem->GetGraphInfo(Dataflow, TEXT("")).Links.Num(), 0);
+
+	Subsystem->AddLink(Dataflow, TEXT("My.Add.Result"), TEXT("Next.A"));
+	FDataflowGraphInfo Graph = Subsystem->GetGraphInfo(Dataflow, TEXT(""));
+	if (TestEqual(TEXT("A pin of a node with a dot in its name resolves"), Graph.Links.Num(), 1))
+	{
+		TestEqual(TEXT("Link output"), Graph.Links[0].OutputPinPath, FString(TEXT("My.Add.Result")));
+		TestEqual(TEXT("Link input"), Graph.Links[0].InputPinPath, FString(TEXT("Next.A")));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDataflowScriptingVirtualPathsTest, "Plugins.Dataflow.Scripting.VirtualPaths", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FDataflowScriptingVirtualPathsTest::RunTest(const FString& Parameters)
