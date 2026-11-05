@@ -405,7 +405,7 @@ namespace UE::AIAssistant
 				SNotificationItem::CS_Pending);
 			Info.ButtonDetails.Emplace(
 				LOCTEXT("DenyAgent", "Don't Allow"),
-				LOCTEXT("DenyAgentTooltip", "Turn off Use External Agent and keep using the Epic Developer Assistant service."),
+				LOCTEXT("DenyAgentTooltip", "Turn off Use External Agent and keep using the Unreal Assistant service."),
 				FSimpleDelegate::CreateLambda([WeakItem, ApprovalKey]() -> void
 				{
 					PendingRequests.Remove(ApprovalKey);
