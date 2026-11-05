@@ -14,9 +14,15 @@ namespace Ness::UE
 // which everyone else resolves through IDynamicIds on FBindContext
 
 void			AddDynamicEnum(const UEnum* Enum, FEnumId Id);
-FEnumId			DropDynamicEnum(const UEnum* Enum);
+FOptionalEnumId	DropDynamicEnum(const UEnum* Enum);
+FOptionalEnumId	FindDynamicEnum(const UEnum* Enum);
+// The enum Id is registered for, which may be another enum than the one currently named after Id
+const UEnum*	FindDynamicEnumOwner(FEnumId Id);
 void			AddDynamicStruct(const UStruct* Struct, FBindId Id);
-FDualStructId	DropDynamicStruct(const UStruct* Struct);
+FOptionalBindId	DropDynamicStruct(const UStruct* Struct);
+FOptionalBindId	FindDynamicStruct(const UStruct* Struct);
+// The struct Id is registered for, which may be another struct than the one currently named after Id
+const UStruct*	FindDynamicStructOwner(FBindId Id);
 
 // The global dynamic ids, exists only to be wrapped as the inner of internal IDynamicIds sub classes
 const IDynamicIds& GetUEDynamicIds();

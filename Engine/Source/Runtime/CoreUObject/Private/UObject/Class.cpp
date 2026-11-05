@@ -123,6 +123,7 @@ ENUM_CLASS_FLAGS(EStructStateFlags)
 
 //////////////////////////////////////////////////////////////////////////
 
+// Call before tearing down InStruct's layout, may be called more than once per struct
 static void InternalUnregisterStruct(const UStruct* InStruct)
 {
 	DestroyUnversionedSchema(InStruct);
@@ -2209,6 +2210,7 @@ inline void DestroyPropertyLinkedList(FField*& PropertiesToDestroy)
 
 void UStruct::DestroyChildPropertiesAndResetPropertyLinks()
 {
+	InternalUnregisterStruct(this);
 	DestroyPropertyLinkedList(ChildProperties);
 	PropertyLink = nullptr;
 	RefLink = nullptr;
@@ -2218,7 +2220,6 @@ void UStruct::DestroyChildPropertiesAndResetPropertyLinks()
 	FieldPathSerialNumber = GetNextFieldPathSerialNumber();
 	bHasAssetRegistrySearchableProperties = false;
 #endif // WITH_EDITORONLY_DATA
-	InternalUnregisterStruct(this);
 }
 
 UStruct::~UStruct()
@@ -6626,6 +6627,8 @@ UObject* UClass::GetArchetypeForCDO() const
 
 void UClass::PurgeClass(bool bRecompilingOnLoad)
 {
+	InternalUnregisterStruct(this);
+
 	ClassConstructor = nullptr;
 	ClassVTableHelperCtorCaller = nullptr;
 	ClassFlags = CLASS_None;
@@ -6706,8 +6709,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		DestroyPropertyLinkedList(ChildProperties);
 	}
 #endif // WITH_EDITORONLY_DATA
-
-	InternalUnregisterStruct(this);
 }
 
 #if WITH_EDITORONLY_DATA

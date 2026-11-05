@@ -274,11 +274,14 @@ void BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const USt
 		FType Type = IndexType(Struct);
 		FBindId BindId = GIds.Indexer.IndexBindId(Type);
 
-		// Blueprint compilation can cause non native type to get re-linked.
+		// The id can still be held by another live struct with this name, e.g. a class retired by Blueprint compilation.
 		// todo: The native condition could be replaced with a check but the current OnNewCompiledInTypes implementation implies the same package can be processed more than once)
-		if (GUE.Schemas.FindStruct(BindId) && !Struct->IsNative())
+		if (!Struct->IsNative())
 		{
-			DropStruct(BindId, Struct);
+			if (const UStruct* Owner = FindDynamicStructOwner(BindId))
+			{
+				DropStruct(Owner);
+			}
 		}
 
 		if (BindStructSchema(BindId, Struct))
@@ -317,18 +320,16 @@ void DrainBindings()
 	}
 }
 
-void DropStruct(FBindId Id, const UStruct* Struct)
+void DropStruct(const UStruct* Struct)
 {
-	// Todo: Drop Defaults, Drop non native inner ids
-	if (FOptionalBindId OpId = DropDynamicStruct(Struct))
+	FOptionalBindId OptionalId = DropDynamicStruct(Struct);
+	if (!OptionalId)
 	{
-		FBindId DynamicId = OpId.Get();
-		if (DynamicId != Id)
-		{
-			UE_LOGFMT(LogNessUObject, Warning, " Dynamic class {BindId} was originally bound as {DynamicId}", GIds.Debug.Print(Id), GIds.Debug.Print(DynamicId));
-		}
-		// Todo: unbind DynamicId instead of id;
+		return;
 	}
+
+	// Todo: Drop Defaults, Drop non native inner ids
+	FBindId Id = OptionalId.Get();
 	if (const FSchemaBinding* Schema = GUE.Schemas.FindStruct(Id))
 	{
 		UE_LOGFMT(LogNessUObject, Verbose, " Dropping loaded dynamic class {BindId}", GIds.Debug.Print(Id));

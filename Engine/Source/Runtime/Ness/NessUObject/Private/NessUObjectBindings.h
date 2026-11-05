@@ -56,13 +56,19 @@ FOptionalBindId	GetStructDefaultInstanceId(const UStruct* Struct);
 void			CacheParametricProperties(const UStruct* Struct);
 bool			BindStructSchema(FBindId Id, const UStruct* Struct);
 void			BindStructDefaults(FBindId Id, const UStruct* Struct);
-void			DropStruct(FBindId Id, const UStruct* Struct);
+// Drops what Struct is bound as, looked up by pointer rather than by its current name. No-op if it isn't bound
+void			DropStruct(const UStruct* Struct);
+// Binds data defined and compiled-in structs, first dropping any other struct holding their name's id
+void			BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const UStruct*>& OutBoundStructs);
 
 // Destroys bindings dropped while read schemas were mounted, once none are, temporary API
 void			DrainBindings();
 
 bool			DeclareEnum(FEnumId Id, const UEnum* Enum);
-void			DropEnum(FEnumId Id, const UEnum* Enum);
+// Enum counterpart of DropStruct
+void			DropEnum(const UEnum* Enum);
+// Enum counterpart of BindNewStructs
+void			DeclareNewEnums(TConstArrayView<const UEnum*> NewEnums);
 
 inline ELeafWidth WidthOfEnum(const UEnum* Enum)
 {

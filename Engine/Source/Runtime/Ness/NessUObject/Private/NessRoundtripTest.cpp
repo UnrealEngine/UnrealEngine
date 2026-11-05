@@ -1796,13 +1796,11 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 		{
 			if(const UStruct* Struct = Cast<UStruct>(Object))
 			{
-				FBindId Id = GIds.Indexer.IndexBindId(IndexType(Struct));
-				DropStruct(Id, Struct);
+				DropStruct(Struct);
 			}
 			else if (const UEnum* Enum = Cast<UEnum>(Object))
 			{
-				FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Enum));
-				DropEnum(Id, Enum);
+				DropEnum(Enum);
 			}
 			return true;
 		});

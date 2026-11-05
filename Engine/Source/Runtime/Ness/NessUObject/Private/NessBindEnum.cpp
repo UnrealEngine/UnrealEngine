@@ -50,14 +50,30 @@ static bool FitsInWidth(int64 Value, ELeafWidth Width)
 	return (Value >> Bits) == 0 || Value == (static_cast<int64>(static_cast<uint64>(Value) << Shift) >> Shift);
 }
 
-void DropEnum(FEnumId Id, const UEnum* Enum)
+void DropEnum(const UEnum* Enum)
 {
-	// todo: currently possible to have invalid calls because of the Roundtrip test code (DropPackages calls happening on both Baseline/Ness package)
-	if (GUE.Enums.Find(Id))
+	if (FOptionalEnumId Id = DropDynamicEnum(Enum))
 	{
-		GUE.Enums.Drop(Id);
-		FEnumId DropId = DropDynamicEnum(Enum);
-		check(DropId == Id);
+		GUE.Enums.Drop(Id.Get());
+	}
+}
+
+void DeclareNewEnums(TConstArrayView<const UEnum*> NewEnums)
+{
+	for (const UEnum* Enum : NewEnums)
+	{
+		FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Enum));
+
+		// The id can still be held by another live enum with this name
+		if (!Enum->IsNative())
+		{
+			if (const UEnum* Owner = FindDynamicEnumOwner(Id))
+			{
+				DropEnum(Owner);
+			}
+		}
+
+		DeclareEnum(Id, Enum);
 	}
 }
 

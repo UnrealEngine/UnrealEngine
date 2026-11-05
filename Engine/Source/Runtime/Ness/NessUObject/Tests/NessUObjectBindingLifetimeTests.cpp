@@ -10,6 +10,7 @@
 #include "NessMount.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessUObjectBindings.h"
+#include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectStatsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessVisitMember.h"
@@ -77,7 +78,7 @@ struct FCustomShapeBaseline
 	{
 		FBindId Id = BindTransientStruct(Struct);
 		FBindId Out = GetFirstStructMemberId(Id);
-		DropStruct(Id, Struct);
+		DropStruct(Struct);
 		return Out;
 	}
 
@@ -151,13 +152,13 @@ TEST_CASE_NAMED(FNessUObjectSetLifetimeTest, "System::Core::Serialization::Ness:
 		CHECK(GUE.Customs.FindStruct(Baseline.MemberId) == SharedBinding);
 
 		// First owner drop keeps the shared binding alive
-		DropStruct(IdA, BagA);
+		DropStruct(BagA);
 		CHECK(GUE.Schemas.FindStruct(IdA) == nullptr);
 		CHECK(GUE.Customs.FindStruct(Baseline.MemberId) == SharedBinding);
 		CHECK(GUE.Defaults.Find(Baseline.MemberId) != nullptr);
 
 		// Last owner drop releases it
-		DropStruct(IdB, BagB);
+		DropStruct(BagB);
 		CHECK(Baseline.IsExternalState());
 
 		// Rebinding after full release recreates the binding
@@ -165,7 +166,7 @@ TEST_CASE_NAMED(FNessUObjectSetLifetimeTest, "System::Core::Serialization::Ness:
 		CHECK(IdA2 == IdA);
 		CHECK(GUE.Customs.FindStruct(Baseline.MemberId) != nullptr);
 		CHECK(GUE.Defaults.Find(Baseline.MemberId) != nullptr);
-		DropStruct(IdA2, BagA);
+		DropStruct(BagA);
 		CHECK(Baseline.IsExternalState());
 	}
 
@@ -183,7 +184,7 @@ TEST_CASE_NAMED(FNessUObjectSetLifetimeTest, "System::Core::Serialization::Ness:
 		CHECK(GUE.Customs.FindStruct(Baseline.MemberId) != nullptr);
 		CHECK(GUE.Defaults.Find(Baseline.MemberId) != nullptr);
 
-		DropStruct(Id, Bag);
+		DropStruct(Bag);
 		CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
 		CHECK(Baseline.IsExternalState());
 	}
@@ -215,7 +216,7 @@ struct FMapShapeBaseline
 		MapId = GetFirstStructMemberId(Id);
 		PairId = DerivePairId(MapId);
 		CHECK(GUE.Schemas.FindStruct(PairId) != nullptr);
-		DropStruct(Id, Struct);
+		DropStruct(Struct);
 		External = GUE.Customs.FindStruct(MapId);
 		bExternalPair = GUE.Schemas.FindStruct(PairId) != nullptr;
 	}
@@ -256,14 +257,14 @@ TEST_CASE_NAMED(FNessUObjectMapLifetimeTest, "System::Core::Serialization::Ness:
 		CHECK(GUE.Customs.FindStruct(Baseline.MapId) == SharedBinding);
 
 		// First owner drop keeps them alive
-		DropStruct(IdA, BagA);
+		DropStruct(BagA);
 		CHECK(GUE.Schemas.FindStruct(IdA) == nullptr);
 		CHECK(GUE.Customs.FindStruct(Baseline.MapId) == SharedBinding);
 		CHECK(GUE.Defaults.Find(Baseline.MapId) != nullptr);
 		CHECK(GUE.Schemas.FindStruct(Baseline.PairId) != nullptr);
 
 		// Last owner drop releases the binding, its defaults and the pair schema
-		DropStruct(IdB, BagB);
+		DropStruct(BagB);
 		CHECK(Baseline.IsExternalState());
 
 		// Rebinding after full release recreates them
@@ -272,7 +273,7 @@ TEST_CASE_NAMED(FNessUObjectMapLifetimeTest, "System::Core::Serialization::Ness:
 		CHECK(GUE.Customs.FindStruct(Baseline.MapId) != nullptr);
 		CHECK(GUE.Defaults.Find(Baseline.MapId) != nullptr);
 		CHECK(GUE.Schemas.FindStruct(Baseline.PairId) != nullptr);
-		DropStruct(IdA2, BagA);
+		DropStruct(BagA);
 		CHECK(Baseline.IsExternalState());
 	}
 
@@ -290,7 +291,7 @@ TEST_CASE_NAMED(FNessUObjectMapLifetimeTest, "System::Core::Serialization::Ness:
 		CHECK(GUE.Customs.FindStruct(Baseline.MapId) != nullptr);
 		CHECK(GUE.Defaults.Find(Baseline.MapId) != nullptr);
 
-		DropStruct(Id, Bag);
+		DropStruct(Bag);
 		CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
 		CHECK(Baseline.IsExternalState());
 	}
@@ -310,7 +311,7 @@ TEST_CASE_NAMED(FNessUObjectMapLifetimeTest, "System::Core::Serialization::Ness:
 		CHECK(GUE.Customs.FindStruct(Baseline.MapId) != nullptr);
 		CHECK(GUE.Schemas.FindStruct(Baseline.PairId) != nullptr);
 
-		DropStruct(Id, Bag);
+		DropStruct(Bag);
 		CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
 		CHECK(Baseline.IsExternalState());
 	}
@@ -330,7 +331,7 @@ TEST_CASE_NAMED(FNessUObjectMapLifetimeTest, "System::Core::Serialization::Ness:
 		REQUIRE(Binding != nullptr);
 		CHECK(Binding->InnerValue.Property.Get() != SourceMap->ValueProp);
 
-		DropStruct(Id, Bag);
+		DropStruct(Bag);
 	}
 
 	SECTION("OverridableOwnsMapPropertyItself")
@@ -348,7 +349,7 @@ TEST_CASE_NAMED(FNessUObjectMapLifetimeTest, "System::Core::Serialization::Ness:
 		CHECK(Binding->MapProperty.Get() != SourceMap);
 		CHECK(Binding->InnerValue.Property.Get() != SourceMap->ValueProp);
 
-		DropStruct(Id, Bag);
+		DropStruct(Bag);
 	}
 }
 
@@ -397,7 +398,7 @@ TEST_CASE_NAMED(FNessUObjectOptionalLifetimeTest, "System::Core::Serialization::
 		CHECK(GetFirstRangeBindingInstance(IdB) == Shared);
 
 		// First owner drop keeps the shared binding alive, rebinding reuses it
-		DropStruct(IdA, StructA);
+		DropStruct(StructA);
 		CHECK(GUE.Schemas.FindStruct(IdA) == nullptr);
 		CHECK(GetFirstRangeBindingInstance(IdB) == Shared);
 		FBindId IdA2 = BindTransientStruct(StructA);
@@ -405,11 +406,11 @@ TEST_CASE_NAMED(FNessUObjectOptionalLifetimeTest, "System::Core::Serialization::
 		CHECK(GetFirstRangeBindingInstance(IdA2) == Shared);
 
 		// Full release then a fresh cycle rebinds cleanly
-		DropStruct(IdA2, StructA);
-		DropStruct(IdB, StructB);
+		DropStruct(StructA);
+		DropStruct(StructB);
 		FBindId IdA3 = BindTransientStruct(StructA);
 		CHECK(GUE.Schemas.FindStruct(IdA3) != nullptr);
-		DropStruct(IdA3, StructA);
+		DropStruct(StructA);
 	}
 
 	SECTION("StaticTrivialBinding")
@@ -420,12 +421,12 @@ TEST_CASE_NAMED(FNessUObjectOptionalLifetimeTest, "System::Core::Serialization::
 
 		FBindId Id = BindTransientStruct(Struct);
 		const IItemRangeBinding* Static = GetFirstRangeBindingInstance(Id);
-		DropStruct(Id, Struct);
+		DropStruct(Struct);
 
 		// The factory member survives full release, rebinding returns the identical instance
 		FBindId Id2 = BindTransientStruct(Struct);
 		CHECK(GetFirstRangeBindingInstance(Id2) == Static);
-		DropStruct(Id2, Struct);
+		DropStruct(Struct);
 	}
 
 	SECTION("ObjectValueBinding")
@@ -442,10 +443,10 @@ TEST_CASE_NAMED(FNessUObjectOptionalLifetimeTest, "System::Core::Serialization::
 		FBindId Id = BindTransientStruct(Struct);
 		CHECK(GetFirstRangeBindingInstance(Id) != nullptr);
 
-		DropStruct(Id, Struct);
+		DropStruct(Struct);
 		CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
 		FBindId Id2 = BindTransientStruct(Struct);
-		DropStruct(Id2, Struct);
+		DropStruct(Struct);
 	}
 }
 
@@ -479,15 +480,15 @@ TEST_CASE_NAMED(FNessUObjectInterfaceLifetimeTest, "System::Core::Serialization:
 	CHECK(GUE.Customs.FindStruct(Baseline.MemberId) == SharedBinding);
 
 	// First owner drop keeps it alive, last drop releases it
-	DropStruct(IdA, StructA);
+	DropStruct(StructA);
 	CHECK(GUE.Customs.FindStruct(Baseline.MemberId) == SharedBinding);
-	DropStruct(IdB, StructB);
+	DropStruct(StructB);
 	CHECK(Baseline.IsExternalState());
 
 	// Rebinding after full release recreates it
 	FBindId IdA2 = BindTransientStruct(StructA);
 	CHECK(GUE.Customs.FindStruct(Baseline.MemberId) != nullptr);
-	DropStruct(IdA2, StructA);
+	DropStruct(StructA);
 	CHECK(Baseline.IsExternalState());
 }
 
@@ -512,13 +513,13 @@ TEST_CASE_NAMED(FNessUObjectSparseDelegateLifetimeTest, "System::Core::Serializa
 	FBindId DelegateId = GetFirstStructMemberId(Id);
 	CHECK(GUE.Customs.FindStruct(DelegateId) != nullptr);
 
-	DropStruct(Id, Struct);
+	DropStruct(Struct);
 	CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
 	CHECK(GUE.Customs.FindStruct(DelegateId) == nullptr);
 
 	FBindId Id2 = BindTransientStruct(Struct);
 	CHECK(GUE.Customs.FindStruct(DelegateId) != nullptr);
-	DropStruct(Id2, Struct);
+	DropStruct(Struct);
 	CHECK(GUE.Customs.FindStruct(DelegateId) == nullptr);
 }
 
@@ -538,14 +539,14 @@ TEST_CASE_NAMED(FNessUObjectStaticArrayLifetimeTest, "System::Core::Serializatio
 		FBindId StaticArrayId = GetFirstStructMemberId(Id);
 		CHECK(GUE.Schemas.FindStruct(StaticArrayId) != nullptr);
 
-		DropStruct(Id, Struct);
+		DropStruct(Struct);
 		CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
 		CHECK(GUE.Schemas.FindStruct(StaticArrayId) == nullptr);
 
 		// Rebinding after full release recreates the wrapper schema cleanly
 		FBindId Id2 = BindTransientStruct(Struct);
 		CHECK(GUE.Schemas.FindStruct(GetFirstStructMemberId(Id2)) != nullptr);
-		DropStruct(Id2, Struct);
+		DropStruct(Struct);
 	}
 
 	SECTION("SharedCustomBindingElement")
@@ -597,20 +598,20 @@ TEST_CASE_NAMED(FNessUObjectStaticArrayLifetimeTest, "System::Core::Serializatio
 		CHECK(GUE.Customs.FindStruct(Baseline.MemberId) == SharedBinding);
 
 		// First owner drop keeps the wrapper schema and the binding alive
-		DropStruct(IdA, StructA);
+		DropStruct(StructA);
 		CHECK(GUE.Schemas.FindStruct(IdA) == nullptr);
 		CHECK(GUE.Schemas.FindStruct(StaticArrayIdA) != nullptr);
 		CHECK(GUE.Customs.FindStruct(Baseline.MemberId) == SharedBinding);
 
 		// Last owner drop releases the wrapper schema and the binding
-		DropStruct(IdB, StructB);
+		DropStruct(StructB);
 		CHECK(GUE.Schemas.FindStruct(StaticArrayIdB) == nullptr);
 		CHECK(Baseline.IsExternalState());
 
 		// Rebinding after full release recreates them
 		FBindId IdA2 = BindTransientStruct(StructA);
 		CHECK(GUE.Customs.FindStruct(Baseline.MemberId) != nullptr);
-		DropStruct(IdA2, StructA);
+		DropStruct(StructA);
 		CHECK(Baseline.IsExternalState());
 	}
 }
@@ -738,8 +739,8 @@ TEST_CASE_NAMED(FNessUObjectLoadPlanLifetimeTest, "System::Core::Serialization::
 			FScopedFakeMount Mount;
 
 			// The registry entries go at once, only the destruction is deferred
-			DropStruct(IdA, BagA);
-			DropStruct(IdB, BagB);
+			DropStruct(BagA);
+			DropStruct(BagB);
 			CHECK(Baseline.IsExternalState());
 			CHECK(ExpiredBindings.Num() == NumParkedBefore + ExpectedParked);
 
@@ -751,7 +752,7 @@ TEST_CASE_NAMED(FNessUObjectLoadPlanLifetimeTest, "System::Core::Serialization::
 			{
 				CHECK(Rebound != Dropped);
 			}
-			DropStruct(IdA2, BagA);
+			DropStruct(BagA);
 			CHECK(ExpiredBindings.Num() == NumParkedBefore + 2 * ExpectedParked);
 		}
 
@@ -789,7 +790,7 @@ TEST_CASE_NAMED(FNessUObjectNonTrivialArrayLifetimeTest, "System::Core::Serializ
 		FBindId Rebound = FBindId();
 		{
 			FScopedFakeMount Mount;
-			DropStruct(Id, Bag);
+			DropStruct(Bag);
 			CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
 
 			// Every range binding was handed to the queue and none destroyed while mounted
@@ -801,7 +802,7 @@ TEST_CASE_NAMED(FNessUObjectNonTrivialArrayLifetimeTest, "System::Core::Serializ
 			Rebound = BindTransientStruct(Bag);
 			CHECK(Rebound == Id);
 			CHECK(GetFirstRangeBindingInstance(Rebound) != Bound);
-			DropStruct(Rebound, Bag);
+			DropStruct(Bag);
 			CHECK(ExpiredBindings.Num() == NumParkedBefore + 2 * NumRanges);
 		}
 
@@ -876,17 +877,17 @@ TEST_CASE_NAMED(FNessUObjectLargeStaticArrayLifetimeTest, "System::Core::Seriali
 		FScopedFakeMount Mount;
 
 		// The float wrapper survives through owner B, the shared range binding must stay alive
-		DropStruct(IdA, FloatOwnerA);
+		DropStruct(FloatOwnerA);
 		CHECK(GUE.Schemas.FindStruct(FloatWrapperId) != nullptr);
 		REQUIRE(Stats.NumFreedBindings.load() == NumFreedBefore);
 
 		// The int wrapper dies but the float wrapper still references the range binding
-		DropStruct(IdInt, IntOwner);
+		DropStruct(IntOwner);
 		CHECK(GUE.Schemas.FindStruct(IntWrapperId) == nullptr);
 		REQUIRE(Stats.NumFreedBindings.load() == NumFreedBefore);
 
 		// The last wrapper dies and releases the range binding
-		DropStruct(IdB, FloatOwnerB);
+		DropStruct(FloatOwnerB);
 		CHECK(GUE.Schemas.FindStruct(FloatWrapperId) == nullptr);
 		CHECK(Stats.NumFreedBindings.load() == NumFreedBefore + 1);
 	}
@@ -897,8 +898,147 @@ TEST_CASE_NAMED(FNessUObjectLargeStaticArrayLifetimeTest, "System::Core::Seriali
 	// Rebinding after full release recreates the wrapper and the range binding
 	FBindId IdA2 = BindTransientStruct(FloatOwnerA);
 	CHECK(GetFirstRangeBindingInstance(GetFirstStructMemberId(IdA2)) != nullptr);
-	DropStruct(IdA2, FloatOwnerA);
+	DropStruct(FloatOwnerA);
 	CHECK(Stats.NumFreedBindings.load() == NumFreedBefore + 2);
+}
+
+// Frees the object's name for a new type while it stays alive, like a class retired by Blueprint compilation
+static void RenameToUniqueName(UObject* Object)
+{
+	const FName NewName = MakeUniqueObjectName(GetTransientPackage(), Object->GetClass());
+	Object->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+}
+
+static void SetTransientEnumerators(UEnum* Enum, TConstArrayView<const TCHAR*> Names)
+{
+	TArray<TPair<FName, int64>> Enumerators;
+	for (const TCHAR* Name : Names)
+	{
+		// Unique enumerator names, enums of the same name can coexist here
+		Enumerators.Emplace(MakeUniqueMemberName(*FString::Printf(TEXT("%s::%s"), *Enum->GetName(), Name)), Enumerators.Num());
+	}
+	Enum->SetEnums(Enumerators, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::uint8, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
+}
+
+static UEnum* NewTransientEnum(TConstArrayView<const TCHAR*> Names, FName Name = NAME_None)
+{
+	if (Name.IsNone())
+	{
+		Name = MakeUniqueObjectName(GetTransientPackage(), UEnum::StaticClass(), TEXT("NessTypeUnregisterEnum"));
+	}
+	UEnum* Enum = NewObject<UEnum>(GetTransientPackage(), Name);
+	SetTransientEnumerators(Enum, Names);
+	return Enum;
+}
+
+// Exercises what FNessBindingCapture does when CoreUObject unregisters a type. Calls the drops
+// directly since hosts without -ness install no type hook
+TEST_CASE_NAMED(FNessUObjectTypeUnregisterTest, "System::Core::Serialization::Ness::UObject::TypeUnregister", "[Core][Ness]")
+{
+	SECTION("UnregisteredStructDropsBindings")
+	{
+		FPropertyBagPropertyDesc IntDesc(MakeUniqueMemberName(TEXT("Int")), EPropertyBagPropertyType::Int32);
+		FPropertyBagPropertyDesc ArrayDesc(MakeUniqueMemberName(TEXT("StrArray")), EPropertyBagContainerType::Array, EPropertyBagPropertyType::String);
+		const UPropertyBag* Bag = UPropertyBag::GetOrCreateFromDescs({IntDesc, ArrayDesc});
+
+		const FUObjectLoadStats& Stats = GetUObjectLoadStats();
+		FBindId Id = BindTransientStruct(Bag);
+		CHECK(FindDynamicStruct(Bag) == FOptionalBindId(Id));
+		const uint32 NumFreedBefore = Stats.NumFreedBindings.load();
+
+		DropStruct(Bag);
+		CHECK(!FindDynamicStruct(Bag));
+		CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
+		// The non trivial array binding is unique to its member, unbinding must release it
+		CHECK(Stats.NumFreedBindings.load() == NumFreedBefore + 1);
+
+		// PurgeClass then FinishDestroy unregisters a class twice
+		DropStruct(Bag);
+		CHECK(Stats.NumFreedBindings.load() == NumFreedBefore + 1);
+	}
+
+	SECTION("ReusedAddressBindsFresh")
+	{
+		// A renamed struct models a new type allocated where an unregistered one lived: same pointer, new name
+		FPropertyBagPropertyDesc IntDesc(MakeUniqueMemberName(TEXT("Int")), EPropertyBagPropertyType::Int32);
+		UPropertyBag* Bag = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs({IntDesc}));
+		FBindId OldId = BindTransientStruct(Bag);
+
+		DropStruct(Bag);
+		RenameToUniqueName(Bag);
+		FBindId NewId = BindTransientStruct(Bag);
+
+		CHECK(NewId != OldId);
+		CHECK(FindDynamicStruct(Bag) == FOptionalBindId(NewId));
+		DropStruct(Bag);
+		CHECK(GUE.Schemas.FindStruct(NewId) == nullptr);
+	}
+
+	SECTION("NameCollisionDropsLiveOwner")
+	{
+		// A struct retired under another name keeps its id until a new struct takes its old name
+		FPropertyBagPropertyDesc ArrayDesc(MakeUniqueMemberName(TEXT("StrArray")), EPropertyBagContainerType::Array, EPropertyBagPropertyType::String);
+		UPropertyBag* Retired = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs({ArrayDesc}));
+		FBindId Id = BindTransientStruct(Retired);
+		RenameToUniqueName(Retired);
+		const UPropertyBag* Current = UPropertyBag::GetOrCreateFromDescs({ArrayDesc});
+		REQUIRE(Current != Retired);
+
+		const FUObjectLoadStats& Stats = GetUObjectLoadStats();
+		const uint32 NumFreedBefore = Stats.NumFreedBindings.load();
+		TArray<const UStruct*> Bound;
+		BindNewStructs({Current}, Bound);
+
+		CHECK(Bound.Num() == 1);
+		CHECK(!FindDynamicStruct(Retired));
+		CHECK(FindDynamicStruct(Current) == FOptionalBindId(Id));
+		// The retired struct's array binding is unique to its property and released through it
+		CHECK(Stats.NumFreedBindings.load() == NumFreedBefore + 1);
+		DropStruct(Current);
+	}
+
+	SECTION("UnregisteredEnumIsRedeclared")
+	{
+		UEnum* Enum = NewTransientEnum({TEXT("A"), TEXT("B")});
+		FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Enum));
+		DeclareEnum(Id, Enum);
+		CHECK(FindDynamicEnum(Enum) == FOptionalEnumId(Id));
+		CHECK(GUE.Enums.Get(Id).GetEnumerators().Num() == 2);
+
+		DropEnum(Enum);
+		CHECK(!FindDynamicEnum(Enum));
+		CHECK(GUE.Enums.Find(Id) == nullptr);
+
+		// An edited enum declares its new enumerators instead of keeping the stale ones
+		SetTransientEnumerators(Enum, {TEXT("A"), TEXT("B"), TEXT("C")});
+		CHECK(DeclareEnum(Id, Enum));
+		CHECK(GUE.Enums.Get(Id).GetEnumerators().Num() == 3);
+
+		DropEnum(Enum);
+		DropEnum(Enum);
+		CHECK(GUE.Enums.Find(Id) == nullptr);
+		Enum->MarkAsGarbage();
+	}
+
+	SECTION("EnumNameCollisionDropsLiveOwner")
+	{
+		UEnum* Retired = NewTransientEnum({TEXT("A"), TEXT("B")});
+		const FName Name = Retired->GetFName();
+		DeclareNewEnums({Retired});
+		FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Retired));
+		RenameToUniqueName(Retired);
+
+		UEnum* Current = NewTransientEnum({TEXT("A"), TEXT("B"), TEXT("C")}, Name);
+		DeclareNewEnums({Current});
+
+		CHECK(!FindDynamicEnum(Retired));
+		CHECK(FindDynamicEnum(Current) == FOptionalEnumId(Id));
+		CHECK(GUE.Enums.Get(Id).GetEnumerators().Num() == 3);
+
+		DropEnum(Current);
+		Retired->MarkAsGarbage();
+		Current->MarkAsGarbage();
+	}
 }
 
 } // namespace Ness::UE

@@ -178,7 +178,16 @@ const void* FDefaultStructs::Find(FBindId Id)
 // Private to this file, everyone else resolves ids through IDynamicIds on FBindContext
 struct FGlobalDynamicIds final : IDynamicIds
 {
-	void			AddEnum(const UEnum* Enum, FEnumId Id)			{ Enums.Add(Enum, Id); }
+	void			AddEnum(const UEnum* Enum, FEnumId Id)
+	{
+		if (const FEnumId* OldId = Enums.Find(Enum))
+		{
+			EnumOwners.Remove(*OldId);
+		}
+		Enums.Add(Enum, Id);
+		EnumOwners.Add(Id, Enum);
+	}
+
 	void			AddStruct(const UStruct* Struct, FBindId Id)
 	{
 		// Don't store the new id when adding a duplicated schema for a nested schema struct a in custom binding.
@@ -186,25 +195,55 @@ struct FGlobalDynamicIds final : IDynamicIds
 		if (!Structs.Contains(Struct))
 		{
 			Structs.Add(Struct, FDualStructId(Id));
+			StructOwners.Add(Id, Struct);
 		}
 	}
 
 	FEnumId			GetEnum(const UEnum* Enum) const				{ return Enums.FindChecked(Enum); }
 	FDualStructId	GetStruct(const UStruct* Struct) const			{ return Structs.FindChecked(Struct); }
-	
-	FDualStructId	DropStruct(const UStruct* Struct)
-	{ 
-		FDualStructId Id({});
-		Structs.RemoveAndCopyValue(Struct, Id);
-		return Id;
+
+	FOptionalBindId	DropStruct(const UStruct* Struct)
+	{
+		FDualStructId Id(FStructId{});
+		if (Structs.RemoveAndCopyValue(Struct, Id))
+		{
+			StructOwners.Remove(Id);
+			return FBindId(Id);
+		}
+		return NoId;
 	}
 
-	FEnumId			DropEnum(const UEnum* Enum)
+	FOptionalEnumId	DropEnum(const UEnum* Enum)
 	{
-		FEnumId Id({});
-		Enums.RemoveAndCopyValue(Enum, Id);
-		return Id;
+		FEnumId Id;
+		if (Enums.RemoveAndCopyValue(Enum, Id))
+		{
+			EnumOwners.Remove(Id);
+			return Id;
+		}
+		return NoId;
 	}
+
+	FOptionalBindId	FindStruct(const UStruct* Struct) const
+	{
+		if (const FDualStructId* Id = Structs.Find(Struct))
+		{
+			return FBindId(*Id);
+		}
+		return NoId;
+	}
+
+	FOptionalEnumId	FindEnum(const UEnum* Enum) const
+	{
+		if (const FEnumId* Id = Enums.Find(Enum))
+		{
+			return *Id;
+		}
+		return NoId;
+	}
+
+	const UStruct*	FindStructOwner(FBindId Id) const				{ return StructOwners.FindRef(Id); }
+	const UEnum*	FindEnumOwner(FEnumId Id) const					{ return EnumOwners.FindRef(Id); }
 
 private:
 	virtual FDualStructId	GetStruct(const void* Struct) const override { return Structs.FindChecked(static_cast<const UStruct*>(Struct)); }
@@ -212,14 +251,20 @@ private:
 
 	TMap<const UEnum*, FEnumId> Enums;
 	TMap<const UStruct*, FDualStructId> Structs;
+	TMap<FEnumId, const UEnum*> EnumOwners;
+	TMap<FBindId, const UStruct*> StructOwners;
 };
 
 static FGlobalDynamicIds GUEDynamicIds;
 
 void			AddDynamicEnum(const UEnum* Enum, FEnumId Id) { GUEDynamicIds.AddEnum(Enum, Id); }
-FEnumId			DropDynamicEnum(const UEnum* Enum) { return GUEDynamicIds.DropEnum(Enum); }
+FOptionalEnumId	DropDynamicEnum(const UEnum* Enum) { return GUEDynamicIds.DropEnum(Enum); }
+FOptionalEnumId	FindDynamicEnum(const UEnum* Enum) { return GUEDynamicIds.FindEnum(Enum); }
+const UEnum*	FindDynamicEnumOwner(FEnumId Id) { return GUEDynamicIds.FindEnumOwner(Id); }
 void			AddDynamicStruct(const UStruct* Struct, FBindId Id) { GUEDynamicIds.AddStruct(Struct, Id); }
-FDualStructId	DropDynamicStruct(const UStruct* Struct) { return GUEDynamicIds.DropStruct(Struct); }
+FOptionalBindId	DropDynamicStruct(const UStruct* Struct) { return GUEDynamicIds.DropStruct(Struct); }
+FOptionalBindId	FindDynamicStruct(const UStruct* Struct) { return GUEDynamicIds.FindStruct(Struct); }
+const UStruct*	FindDynamicStructOwner(FBindId Id) { return GUEDynamicIds.FindStructOwner(Id); }
 
 const IDynamicIds& GetUEDynamicIds() { return GUEDynamicIds; }
 

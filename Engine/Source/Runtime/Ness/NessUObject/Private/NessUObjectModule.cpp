@@ -45,7 +45,6 @@ void			SetPropertyBindMode(EBindMode Mode);
 EBindMode		GetBindModeFromCommandLine();
 EHookMode		GetNessHookModeFromCommandLine();
 bool			IsNessCommandlineEnabled();
-void			BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const UStruct*>& OutBoundStructs);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -150,9 +149,24 @@ void FNessBindingCapture::OnTypeUnregistered(const UField* Field)
 	// todo: thread-safety
 	check(IsInGameThread());
 
-	// The layout is going away, so anything queued for it is stale. 
-	// todo: we probably want to drop actual bindings at some point.
+	// The layout is going away, so anything queued for it is stale.
 	PendingDataDefinedTypes.Remove(Field);
+
+	// Compiled-in types stay bound for the whole process
+	if (Field->IsNative())
+	{
+		return;
+	}
+
+	// Bindings are found by pointer, drop them before another type reuses this address
+	if (const UEnum* Enum = Cast<UEnum>(Field))
+	{
+		DropEnum(Enum);
+	}
+	else
+	{
+		DropStruct(CastChecked<UStruct>(Field));
+	}
 }
 
 void FNessBindingCapture::SchemaBindPendingDataDefinedTypes(bool bBindDefaults)
@@ -205,10 +219,7 @@ void FNessBindingCapture::SchemaBindPendingDataDefinedTypes(bool bBindDefaults)
 
 void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
 {
-	for (const UEnum* Enum : NewEnums)
-	{
-		DeclareEnum(GIds.Indexer.IndexEnum(IndexType(Enum)), Enum);
-	}
+	DeclareNewEnums(NewEnums);
 }
 
 void FNessBindingCapture::OnNewStructs(TConstArrayView<const UStruct*> NewStructs)
