@@ -545,7 +545,10 @@ namespace RuntimeVirtualTexture
 		case SP_VULKAN_ES3_1_ANDROID:
 		case SP_OPENGL_ES3_1_ANDROID:
 		case SP_VULKAN_SM5_ANDROID:
-			return true;
+		{
+			static FShaderPlatformCachedIniValue<bool> AstcIniValue(TEXT("r.VT.RVT.ASTC"));
+			return AstcIniValue.Get(ShaderPlatform);
+		}
 		default:
 			break;
 		}
