@@ -92,6 +92,7 @@ namespace UE::EntityEditor::AccessSpecifier
 	/**
 	 * Recomputes enforcement from the CVar and the current Verse project and publishes it on the TEDS root scope as
 	 * FVerseAccessSpecifierEnforcementColumn. Only writes when the value changes. Call whenever either input changes.
+	 * Returns whether it wrote, so callers can rebuild UI that was built for the previous value.
 	 */
-	UE_INTERNAL ENTITYEDITOR_API void PublishAccessSpecifierEnforcement(UE::Editor::DataStorage::ICoreProvider& Storage);
+	UE_INTERNAL ENTITYEDITOR_API bool PublishAccessSpecifierEnforcement(UE::Editor::DataStorage::ICoreProvider& Storage);
 }

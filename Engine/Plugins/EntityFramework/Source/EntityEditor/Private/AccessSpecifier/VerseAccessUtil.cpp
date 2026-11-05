@@ -375,7 +375,7 @@ bool UE::EntityEditor::AccessSpecifier::AreAccessSpecifiersEnforced(
 	return Private::ComputeAccessSpecifiersEnforced();
 }
 
-void UE::EntityEditor::AccessSpecifier::PublishAccessSpecifierEnforcement(UE::Editor::DataStorage::ICoreProvider& Storage)
+bool UE::EntityEditor::AccessSpecifier::PublishAccessSpecifierEnforcement(UE::Editor::DataStorage::ICoreProvider& Storage)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -384,12 +384,15 @@ void UE::EntityEditor::AccessSpecifier::PublishAccessSpecifierEnforcement(UE::Ed
 
 	// Every write bumps the scope data version, which readers refresh on, so only write when the value flips
 	const FVerseAccessSpecifierEnforcementColumn* Published = Storage.GetScopeData<FVerseAccessSpecifierEnforcementColumn>(RootScope);
-	if (Published == nullptr || Published->bEnforced != bEnforced)
+	if (Published != nullptr && Published->bEnforced == bEnforced)
 	{
-		FVerseAccessSpecifierEnforcementColumn Enforcement;
-		Enforcement.bEnforced = bEnforced;
-		Storage.SetScopeData<FVerseAccessSpecifierEnforcementColumn>(RootScope, MoveTemp(Enforcement));
+		return false;
 	}
+
+	FVerseAccessSpecifierEnforcementColumn Enforcement;
+	Enforcement.bEnforced = bEnforced;
+	Storage.SetScopeData<FVerseAccessSpecifierEnforcementColumn>(RootScope, MoveTemp(Enforcement));
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

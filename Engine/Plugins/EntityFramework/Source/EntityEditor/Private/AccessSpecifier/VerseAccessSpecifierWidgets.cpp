@@ -4,6 +4,7 @@
 
 #include "AccessSpecifier/FieldAccessUtil.h"
 #include "AccessSpecifier/SVerseFieldAccessCombo.h"
+#include "AccessSpecifier/VerseAccessUtil.h"
 #include "DataStorage/Features.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -124,6 +125,12 @@ namespace UE::EntityEditor::AccessSpecifier
 			UE::Editor::DataStorage::GetMutableDataStorageFeature<Editor::DataStorage::ICoreProvider>(
 				Editor::DataStorage::StorageFeatureName);
 		if (!Storage)
+		{
+			return;
+		}
+
+		// Unlike class access, field access never reaches the Verse compiler, so authoring it does nothing while enforcement is off
+		if (!AreAccessSpecifiersEnforced(*Storage))
 		{
 			return;
 		}

@@ -1638,9 +1638,16 @@ void FEntityEditorModule::PublishAccessSpecifierEnforcement()
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (Storage == nullptr || !UE::EntityEditor::AccessSpecifier::PublishAccessSpecifierEnforcement(*Storage))
 	{
-		UE::EntityEditor::AccessSpecifier::PublishAccessSpecifierEnforcement(*Storage);
+		return;
+	}
+
+	// Open details panels keep the field access category they were built with, so rebuild them
+	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditorModule->NotifyCustomizationModuleChanged();
 	}
 }
 

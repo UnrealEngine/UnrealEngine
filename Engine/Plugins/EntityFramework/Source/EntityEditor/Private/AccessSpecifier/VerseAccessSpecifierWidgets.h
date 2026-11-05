@@ -30,9 +30,10 @@ namespace UE::EntityEditor::AccessSpecifier
 	bool ShouldSuppress(TConstArrayView<TWeakObjectPtr<UObject>> Objects);
 
 	/**
-	 * Adds the "Access Specifiers" category to the layout if the current selection resolves to
-	 * one or more Field rows. The category edits the Field rows directly (field-row-first):
-	 * a Read access combo always, and a Write access combo only when every Field row is var.
+	 * Adds the "Access Specifiers" category to the layout if access specifiers are enforced (see
+	 * AreAccessSpecifiersEnforced) and the current selection resolves to one or more Field rows.
+	 * The category edits the Field rows directly (field-row-first): a Read access combo always,
+	 * and a Write access combo only when every Field row is var.
 	 */
 	void TryAddAccessCategory(IDetailLayoutBuilder& Layout);
 
