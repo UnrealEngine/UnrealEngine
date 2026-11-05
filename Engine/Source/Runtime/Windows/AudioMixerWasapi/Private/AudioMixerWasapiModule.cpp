@@ -9,6 +9,12 @@
 
 DEFINE_LOG_CATEGORY(LogAudioMixerWasapi);
 
+namespace Audio
+{
+	// AudioMixerWasapiDeviceListener.cpp
+	void ReleaseWasapiNotificationClient();
+}
+
 void FAudioMixerModuleWasapi::StartupModule()
 {
 	IAudioDeviceModule::StartupModule();
@@ -16,6 +22,18 @@ void FAudioMixerModuleWasapi::StartupModule()
 	FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixer"));
 	FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixerCore"));
 	FModuleManager::Get().LoadModuleChecked(TEXT("WindowsMMDeviceEnumeration"));
+}
+
+void FAudioMixerModuleWasapi::ShutdownModule()
+{
+	// The shared device-notification client goes with the module at exit, while COM and MMDevAPI are loaded
+	// Only at engine exit: a module unloaded or abandoned while the engine runs (hot reload) leaves its mixers' client alone
+	if (IsEngineExitRequested())
+	{
+		Audio::ReleaseWasapiNotificationClient();
+	}
+
+	IAudioDeviceModule::ShutdownModule();
 }
 
 bool FAudioMixerModuleWasapi::IsAudioMixerModule() const

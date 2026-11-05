@@ -104,34 +104,88 @@ namespace Audio
 	}
 #endif // PLATFORM_WINDOWS
 
+	// Shared by every mixer of this backend. Device swaps run on other threads, so the pointer is only read or
+	// written under its lock, and each user works on its own reference.
+	static FCriticalSection WasapiWinNotificationClientLock;
 	TSharedPtr<FWindowsMMNotificationClient> WasapiWinNotificationClient;
+
+	static TSharedPtr<FWindowsMMNotificationClient> GetWasapiWinNotificationClient()
+	{
+		FScopeLock Lock(&WasapiWinNotificationClientLock);
+		return WasapiWinNotificationClient;
+	}
+
+	static FString GetWasapiWinNotificationClientFriendlyName(const FString& InDeviceId)
+	{
+		const TSharedPtr<FWindowsMMNotificationClient> Client = GetWasapiWinNotificationClient();
+		return Client.IsValid() ? Client->GetFriendlyName(InDeviceId) : FString();
+	}
+
+	// Called by the module's ShutdownModule, after every mixer of this backend has torn down and while COM is still
+	// initialized. Left to static destruction, the client is released after shutdown has unloaded MMDevAPI, and the
+	// IMMDeviceEnumerator call in its destructor faults.
+	void ReleaseWasapiNotificationClient()
+	{
+		TSharedPtr<FWindowsMMNotificationClient> Released;
+		{
+			FScopeLock Lock(&WasapiWinNotificationClientLock);
+			Released = MoveTemp(WasapiWinNotificationClient);
+		}
+
+		// A device swap that outlived its mixer may still hold a reference. Give it a moment, so the client is destroyed
+		// here, on the shutdown thread that owns its COM initialization, rather than on the swap's thread.
+		for (int32 Attempt = 0; Released.IsValid() && !Released.IsUnique() && Attempt < 100; ++Attempt)
+		{
+			FPlatformProcess::Sleep(0.01f);
+		}
+		if (Released.IsValid() && !Released.IsUnique())
+		{
+			// Still in use: keep one reference for the rest of the process, so the last release can neither run on that
+			// thread nor after shutdown has unloaded MMDevAPI, and shutdown never waits on it. The process is exiting; the
+			// client is not reclaimed.
+			new TSharedPtr<FWindowsMMNotificationClient>(MoveTemp(Released));
+		}
+		else if (Released.IsValid())
+		{
+#if PLATFORM_WINDOWS
+			// The session callback holds its own reference on the client; drop it, or the client outlives this release.
+			// Only now, with no other user left, so no session registration can be under way.
+			Released->UnregisterForSessionNotifications();
+#endif // PLATFORM_WINDOWS
+		}
+	}
 
 #if PLATFORM_WINDOWS
 	void FAudioMixerWasapi::RegisterForSessionEvents(const FString& InDeviceId)
 	{
-		if (WasapiWinNotificationClient)
+		if (const TSharedPtr<FWindowsMMNotificationClient> Client = GetWasapiWinNotificationClient())
 		{
-			WasapiWinNotificationClient->RegisterForSessionNotifications(InDeviceId);
+			Client->RegisterForSessionNotifications(InDeviceId);
 		}
 	}
 	void FAudioMixerWasapi::UnregisterForSessionEvents()
 	{
-		if (WasapiWinNotificationClient)
+		if (const TSharedPtr<FWindowsMMNotificationClient> Client = GetWasapiWinNotificationClient())
 		{
-			WasapiWinNotificationClient->UnregisterForSessionNotifications();
+			Client->UnregisterForSessionNotifications();
 		}
 	}
 #endif //PLATFORM_WINDOWS
 
 	void FAudioMixerWasapi::RegisterDeviceChangedListener()
 	{
-		if (!WasapiWinNotificationClient.IsValid())
+		TSharedPtr<FWindowsMMNotificationClient> Client;
 		{
-			// Shared (This is a COM object, so we don't delete it, just decrement the ref counter).
-			WasapiWinNotificationClient = TSharedPtr<FWindowsMMNotificationClient>(
-				new FWindowsMMNotificationClient, 
-				[](FWindowsMMNotificationClient* InPtr) { InPtr->ReleaseClient(); }
-			);
+			FScopeLock Lock(&WasapiWinNotificationClientLock);
+			if (!WasapiWinNotificationClient.IsValid())
+			{
+				// Shared (This is a COM object, so we don't delete it, just decrement the ref counter).
+				WasapiWinNotificationClient = TSharedPtr<FWindowsMMNotificationClient>(
+					new FWindowsMMNotificationClient, 
+					[](FWindowsMMNotificationClient* InPtr) { InPtr->ReleaseClient(); }
+				);
+			}
+			Client = WasapiWinNotificationClient;
 		}
 		if (!DeviceInfoCache.IsValid())
 		{
@@ -140,25 +194,26 @@ namespace Audio
 
 			// Setup device info cache.
 			DeviceInfoCache = MakeUnique<FWindowsMMDeviceCache>(bIsAggregateDeviceSupported);
-			WasapiWinNotificationClient->RegisterDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
+			Client->RegisterDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
 		}
 
-		WasapiWinNotificationClient->RegisterDeviceChangedListener(this);
+		Client->RegisterDeviceChangedListener(this);
 	}
 
 	void FAudioMixerWasapi::UnregisterDeviceChangedListener()
 	{
-		if (WasapiWinNotificationClient.IsValid())
+		const TSharedPtr<FWindowsMMNotificationClient> Client = GetWasapiWinNotificationClient();
+		if (Client.IsValid())
 		{
 			if (DeviceInfoCache.IsValid())
 			{
 				// Unregister and kill cache.
-				WasapiWinNotificationClient->UnRegisterDeviceDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
+				Client->UnRegisterDeviceDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
 				
 				DeviceInfoCache.Reset();
 			}
 			
-			WasapiWinNotificationClient->UnRegisterDeviceDeviceChangedListener(this);
+			Client->UnRegisterDeviceDeviceChangedListener(this);
 		}
 	}
 
@@ -184,7 +239,7 @@ namespace Audio
 		if (InAudioDeviceRole == EAudioDeviceRole::Console || InAudioDeviceRole == EAudioDeviceRole::Communications)
 		{
 			UE_LOGF(LogAudioMixer, Display, "FAudioMixerWasapi: Changing default audio render device to new device: Role=%ls, DeviceName=%ls, InstanceID=%d", 
-				Audio::ToString(InAudioDeviceRole), *WasapiWinNotificationClient->GetFriendlyName(DeviceId), InstanceID);
+				Audio::ToString(InAudioDeviceRole), *GetWasapiWinNotificationClientFriendlyName(DeviceId), InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
 			// to use and is not interested in following the current system default device.
@@ -225,7 +280,7 @@ namespace Audio
 		if (AudioStreamInfo.DeviceInfo.DeviceId != AudioDeviceId && DeviceId == AudioDeviceId)
 		{
 			UE_LOGF(LogAudioMixer, Display, "FAudioMixerWasapi: Original audio device re-added. Moving audio back to original audio device: DeviceName=%ls, bRenderDevice=%d, InstanceID=%d", 
-				*WasapiWinNotificationClient->GetFriendlyName(*AudioDeviceId), (int32)bIsRenderDevice, InstanceID);
+				*GetWasapiWinNotificationClientFriendlyName(*AudioDeviceId), (int32)bIsRenderDevice, InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
 			// to use and is not interested in following the current system default device.
@@ -253,7 +308,7 @@ namespace Audio
 		if (AudioStreamInfo.DeviceInfo.DeviceId == DeviceId)
 		{
 			UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi: Audio device removed [%ls], falling back to other windows default device. bIsRenderDevice=%d, InstanceID=%d", 
-				*WasapiWinNotificationClient->GetFriendlyName(DeviceId), (int32)bIsRenderDevice, InstanceID);
+				*GetWasapiWinNotificationClientFriendlyName(DeviceId), (int32)bIsRenderDevice, InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
 			// to use and is not interested in following the current system default device.
@@ -294,7 +349,7 @@ namespace Audio
 			(InState == EAudioDeviceState::Disabled || InState == EAudioDeviceState::NotPresent || InState == EAudioDeviceState::Unplugged))
 		{
 			UE_LOGF(LogAudioMixer, Display, "FAudioMixerWasapi::OnDeviceStateChanged: Audio device not available [%ls], falling back to other windows default device. InState=%d, bIsRenderDevice=%d, InstanceID=%d", 
-				*WasapiWinNotificationClient->GetFriendlyName(DeviceId), (int32)InState, (int32)bIsRenderDevice, InstanceID);
+				*GetWasapiWinNotificationClientFriendlyName(DeviceId), (int32)InState, (int32)bIsRenderDevice, InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
 			// to use and is not interested in following the current system default device.
@@ -377,9 +432,9 @@ namespace Audio
 
 	TComPtr<IMMDevice> FAudioMixerWasapi::GetMMDevice(const FString& InDeviceID) const
 	{
-		if (WasapiWinNotificationClient)
+		if (const TSharedPtr<FWindowsMMNotificationClient> Client = GetWasapiWinNotificationClient())
 		{
-			if (TComPtr<IMMDevice> Device = WasapiWinNotificationClient->GetDevice(InDeviceID))
+			if (TComPtr<IMMDevice> Device = Client->GetDevice(InDeviceID))
 			{
 				return Device;
 			}
