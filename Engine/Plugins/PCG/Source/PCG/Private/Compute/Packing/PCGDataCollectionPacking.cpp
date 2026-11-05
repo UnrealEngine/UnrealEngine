@@ -30,183 +30,287 @@ namespace PCGDataCollectionPackingHelpers
 		return InPackedDataCollection[ReadAddressBytes >> 2] >> 2;
 	}
 
-	bool PackAttributeHelper(const FPCGMetadataAttributeBase* InAttributeBase, const FPCGKernelAttributeDesc& InAttributeDesc, PCGMetadataEntryKey InEntryKey, const TArray<FString>& InStringTable, TArray<uint32>& OutPackedDataCollection, uint32& InOutAddressUints)
+	struct FPackingScratch
 	{
-		check(InAttributeBase);
+		// The bulk key API requires a default-allocator array; keep its capacity across attributes in this upload.
+		TArray<PCGMetadataValueKey> ValueKeys;
+	};
 
-		const PCGMetadataValueKey ValueKey = InAttributeBase->GetValueKey(InEntryKey);
-		const int16 TypeId = InAttributeBase->GetTypeId();
-		const int StrideBytes = PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(InAttributeDesc.GetAttributeKey().GetType());
+	// Bulk reads amortize metadata lookup overhead. Repeated value keys also let us avoid encoding the same value again, including soft-path string conversion and string-table searches. RepeatValue copies the last encoded element.
+	template <typename T, typename EntryKeyFunc, typename PackValueFunc, typename RepeatValueFunc>
+	bool PackAttributeValues(const FPCGMetadataAttributeBase* Attribute, int32 NumElements, EntryKeyFunc GetEntryKey, PackValueFunc PackValue, RepeatValueFunc RepeatValue, FPackingScratch& Scratch)
+	{
+		// Single-element attributes cannot amortize the batch setup cost.
+		if (NumElements == 1)
+		{
+			PackValue(static_cast<const FPCGMetadataAttribute<T>*>(Attribute)->GetValue(Attribute->GetValueKey(GetEntryKey(0))));
+			return true;
+		}
 
-		switch (TypeId)
-		{
-		case PCG::Private::MetadataTypes<bool>::Id:
-		{
-			const FPCGMetadataAttribute<bool>* Attribute = static_cast<const FPCGMetadataAttribute<bool>*>(InAttributeBase);
-			const bool Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 4);
-			OutPackedDataCollection[InOutAddressUints++] = Value;
-			break;
-		}
-		case PCG::Private::MetadataTypes<float>::Id:
-		{
-			const FPCGMetadataAttribute<float>* Attribute = static_cast<const FPCGMetadataAttribute<float>*>(InAttributeBase);
-			const float Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 4);
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(Value);
-			break;
-		}
-		case PCG::Private::MetadataTypes<double>::Id:
-		{
-			const FPCGMetadataAttribute<double>* Attribute = static_cast<const FPCGMetadataAttribute<double>*>(InAttributeBase);
-			const double Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 4);
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value));
-			break;
-		}
-		case PCG::Private::MetadataTypes<int32>::Id:
-		{
-			const FPCGMetadataAttribute<int32>* Attribute = static_cast<const FPCGMetadataAttribute<int32>*>(InAttributeBase);
-			const int32 Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 4);
-			OutPackedDataCollection[InOutAddressUints++] = Value;
-			break;
-		}
-		case PCG::Private::MetadataTypes<int64>::Id:
-		{
-			const FPCGMetadataAttribute<int64>* Attribute = static_cast<const FPCGMetadataAttribute<int64>*>(InAttributeBase);
-			const int64 Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 4);
-			OutPackedDataCollection[InOutAddressUints++] = Value;
-			break;
-		}
-		case PCG::Private::MetadataTypes<FVector2D>::Id:
-		{
-			const FPCGMetadataAttribute<FVector2D>* Attribute = static_cast<const FPCGMetadataAttribute<FVector2D>*>(InAttributeBase);
-			const FVector2D Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 8);
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.X));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Y));
-			break;
-		}
-		case PCG::Private::MetadataTypes<FRotator>::Id:
-		{
-			const FPCGMetadataAttribute<FRotator>* Attribute = static_cast<const FPCGMetadataAttribute<FRotator>*>(InAttributeBase);
-			const FRotator Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 12);
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Pitch));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Yaw));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Roll));
-			break;
-		}
-		case PCG::Private::MetadataTypes<FVector>::Id:
-		{
-			const FPCGMetadataAttribute<FVector>* Attribute = static_cast<const FPCGMetadataAttribute<FVector>*>(InAttributeBase);
-			const FVector Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 12);
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.X));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Y));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Z));
-			break;
-		}
-		case PCG::Private::MetadataTypes<FVector4>::Id:
-		{
-			const FPCGMetadataAttribute<FVector4>* Attribute = static_cast<const FPCGMetadataAttribute<FVector4>*>(InAttributeBase);
-			const FVector4 Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 16);
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.X));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Y));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Z));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.W));
-			break;
-		}
-		case PCG::Private::MetadataTypes<FQuat>::Id:
-		{
-			const FPCGMetadataAttribute<FQuat>* Attribute = static_cast<const FPCGMetadataAttribute<FQuat>*>(InAttributeBase);
-			const FQuat Value = Attribute->GetValue(ValueKey);
-			check(StrideBytes == 16);
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.X));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Y));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.Z));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Value.W));
-			break;
-		}
-		case PCG::Private::MetadataTypes<FTransform>::Id:
-		{
-			const FPCGMetadataAttribute<FTransform>* Attribute = static_cast<const FPCGMetadataAttribute<FTransform>*>(InAttributeBase);
-			const FTransform Transform = Attribute->GetValue(ValueKey);
+		// Bound temporary storage independently of the input size, including for large types such as transforms.
+		constexpr int32 BatchSize = 256;
+		TArray<PCGMetadataEntryKey, TInlineAllocator<BatchSize>> EntryKeys;
+		TArray<T, TInlineAllocator<BatchSize>> Values;
+		TArray<PCGMetadataValueKey>& ValueKeys = Scratch.ValueKeys;
 
-			const bool bIsRotationNormalized = Transform.IsRotationNormalized();
-			if (!bIsRotationNormalized)
+		// Value keys are scoped to this attribute. Reuse may span batches, but never attributes or uploads.
+		PCGMetadataValueKey LastValueKey = 0;
+		bool bHasLastValue = false;
+
+		// Transform packing diagnoses invalid rotations per element, so retain those calls.
+		constexpr bool bReuseValues = !std::is_same_v<T, FTransform>;
+
+		for (int32 Start = 0; Start < NumElements; Start += BatchSize)
+		{
+			const int32 Count = FMath::Min(BatchSize, NumElements - Start);
+			EntryKeys.SetNumUninitialized(Count);
+
+			const PCGMetadataEntryKey FirstEntryKey = GetEntryKey(Start);
+			bool bUniformEntries = true;
+
+			for (int32 Index = 0; Index < Count; ++Index)
 			{
-				UE_LOGF(LogPCG, Error, "Tried to pack attribute '%ls' of type Transform for GPU data collection, but the transform's rotation is not normalized (%f, %f, %f, %f). Using identity instead.",
-					*InAttributeBase->Name.ToString(), Transform.GetRotation().X, Transform.GetRotation().Y, Transform.GetRotation().Z, Transform.GetRotation().W);
+				EntryKeys[Index] = GetEntryKey(Start + Index);
+				bUniformEntries &= EntryKeys[Index] == FirstEntryKey;
 			}
 
-			// Note: ToMatrixWithScale() crashes if the transform is not normalized.
-			const FMatrix Matrix = bIsRotationNormalized ? Transform.ToMatrixWithScale() : FMatrix::Identity;
+			// Identical entries need only one lookup; different entries can still resolve to the same stored/default value.
+			bool bUniformValues = false;
+			PCGMetadataValueKey UniformValueKey = 0;
 
-			check(StrideBytes == 64);
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[0][0]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[1][0]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[2][0]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[3][0]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[0][1]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[1][1]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[2][1]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[3][1]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[0][2]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[1][2]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[2][2]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[3][2]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[0][3]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[1][3]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[2][3]));
-			OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[3][3]));
+			if (bReuseValues && bUniformEntries)
+			{
+				UniformValueKey = Attribute->GetValueKey(FirstEntryKey);
+				bUniformValues = true;
+			}
+			else
+			{
+				Attribute->GetValueKeys(MakeArrayView(EntryKeys), ValueKeys);
 
-			break;
-		}
-		case PCG::Private::MetadataTypes<FString>::Id:
-		{
-			// String stored as an integer for reading/writing in kernel, and accompanying string table in data description.
-			const FPCGMetadataAttribute<FString>* Attribute = static_cast<const FPCGMetadataAttribute<FString>*>(InAttributeBase);
-			const int32 Value = InStringTable.IndexOfByKey(Attribute->GetValue(ValueKey));
-			check(StrideBytes == 4);
-			OutPackedDataCollection[InOutAddressUints++] = Value;
-			break;
-		}
-		case PCG::Private::MetadataTypes<FSoftObjectPath>::Id:
-		{
-			// SOP path string stored as an integer for reading/writing in kernel, and accompanying string table in data description.
-			const FPCGMetadataAttribute<FSoftObjectPath>* Attribute = static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(InAttributeBase);
-			const int32 Value = InStringTable.IndexOfByKey(Attribute->GetValue(ValueKey).ToString());
-			check(StrideBytes == 4);
-			OutPackedDataCollection[InOutAddressUints++] = Value;
-			break;
-		}
-		case PCG::Private::MetadataTypes<FSoftClassPath>::Id:
-		{
-			// SCP path string stored as an integer for reading/writing in kernel, and accompanying string table in data description.
-			const FPCGMetadataAttribute<FSoftClassPath>* Attribute = static_cast<const FPCGMetadataAttribute<FSoftClassPath>*>(InAttributeBase);
-			const int32 Value = InStringTable.IndexOfByKey(Attribute->GetValue(ValueKey).ToString());
-			check(StrideBytes == 4);
-			OutPackedDataCollection[InOutAddressUints++] = Value;
-			break;
-		}
-		case PCG::Private::MetadataTypes<FName>::Id:
-		{
-			// FNames are currently stored in string table so use same logic as string.
-			const FPCGMetadataAttribute<FName>* Attribute = static_cast<const FPCGMetadataAttribute<FName>*>(InAttributeBase);
-			const int32 Value = InStringTable.IndexOfByKey(Attribute->GetValue(ValueKey).ToString());
-			check(StrideBytes == 4);
-			OutPackedDataCollection[InOutAddressUints++] = Value;
-			break;
-		}
-		default:
-			return false;
+				if (bReuseValues)
+				{
+					UniformValueKey = ValueKeys[0];
+					bUniformValues = true;
+					for (PCGMetadataValueKey Key : ValueKeys)
+					{
+						bUniformValues &= Key == UniformValueKey;
+					}
+				}
+			}
+
+			if (bUniformValues)
+			{
+				if (bHasLastValue && LastValueKey == UniformValueKey)
+				{
+					RepeatValue(Count);
+				}
+				else
+				{
+					PackValue(static_cast<const FPCGMetadataAttribute<T>*>(Attribute)->GetValue(UniformValueKey));
+					RepeatValue(Count - 1);
+				}
+
+				LastValueKey = UniformValueKey;
+				bHasLastValue = true;
+				continue;
+			}
+
+			Values.SetNum(Count, EAllowShrinking::No);
+			Attribute->GetValues<T>(MakeArrayView(ValueKeys), MakeArrayView(Values));
+
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				if (bReuseValues && bHasLastValue && LastValueKey == ValueKeys[Index])
+				{
+					RepeatValue(1);
+				}
+				else
+				{
+					PackValue(Values[Index]);
+				}
+
+				LastValueKey = ValueKeys[Index];
+				bHasLastValue = true;
+			}
 		}
 
 		return true;
+	}
+
+	template <typename EntryKeyFunc>
+	bool PackAttributeRange(const FPCGMetadataAttributeBase* InAttributeBase, const FPCGKernelAttributeDesc& InAttributeDesc, int32 NumElements, EntryKeyFunc GetEntryKey, const TArray<FString>& InStringTable, TArray<uint32>& OutPackedDataCollection, uint32& InOutAddressUints, FPackingScratch& Scratch)
+	{
+		const int32 StrideBytes = PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(InAttributeDesc.GetAttributeKey().GetType());
+
+		// Copy the preceding encoded element; callers must have packed a value for this attribute before requesting any repeats.
+		auto RepeatValue = [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](int32 Count)
+		{
+			const uint32 StrideUints = StrideBytes / sizeof(uint32);
+
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FMemory::Memcpy(OutPackedDataCollection.GetData() + InOutAddressUints, OutPackedDataCollection.GetData() + InOutAddressUints - StrideUints, StrideBytes);
+				InOutAddressUints += StrideUints;
+			}
+		};
+
+		switch (InAttributeBase->GetTypeId())
+		{
+		case PCG::Private::MetadataTypes<bool>::Id:
+			return PackAttributeValues<bool>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const bool& InputValue)
+			{
+				check(StrideBytes == 4);
+				OutPackedDataCollection[InOutAddressUints++] = InputValue;
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<float>::Id:
+			return PackAttributeValues<float>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const float& InputValue)
+			{
+				check(StrideBytes == 4);
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(InputValue);
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<double>::Id:
+			return PackAttributeValues<double>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const double& InputValue)
+			{
+				check(StrideBytes == 4);
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue));
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<int32>::Id:
+			return PackAttributeValues<int32>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const int32& InputValue)
+			{
+				check(StrideBytes == 4);
+				OutPackedDataCollection[InOutAddressUints++] = InputValue;
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<int64>::Id:
+			return PackAttributeValues<int64>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const int64& InputValue)
+			{
+				check(StrideBytes == 4);
+				OutPackedDataCollection[InOutAddressUints++] = InputValue;
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FVector2D>::Id:
+			return PackAttributeValues<FVector2D>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const FVector2D& InputValue)
+			{
+				check(StrideBytes == 8);
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.X));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Y));
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FRotator>::Id:
+			return PackAttributeValues<FRotator>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const FRotator& InputValue)
+			{
+				check(StrideBytes == 12);
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Pitch));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Yaw));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Roll));
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FVector>::Id:
+			return PackAttributeValues<FVector>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const FVector& InputValue)
+			{
+				check(StrideBytes == 12);
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.X));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Y));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Z));
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FVector4>::Id:
+			return PackAttributeValues<FVector4>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const FVector4& InputValue)
+			{
+				check(StrideBytes == 16);
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.X));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Y));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Z));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.W));
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FQuat>::Id:
+			return PackAttributeValues<FQuat>(InAttributeBase, NumElements, GetEntryKey, [&OutPackedDataCollection, &InOutAddressUints, StrideBytes](const FQuat& InputValue)
+			{
+				check(StrideBytes == 16);
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.X));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Y));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.Z));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(InputValue.W));
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FTransform>::Id:
+			return PackAttributeValues<FTransform>(InAttributeBase, NumElements, GetEntryKey,
+				[&OutPackedDataCollection, &InOutAddressUints, InAttributeBase, StrideBytes](const FTransform& InputValue)
+			{
+				const bool bIsRotationNormalized = InputValue.IsRotationNormalized();
+				if (!bIsRotationNormalized)
+				{
+					UE_LOGF(LogPCG, Error, "Tried to pack attribute '%ls' of type Transform for GPU data collection, but the transform's rotation is not normalized (%f, %f, %f, %f). Using identity instead.",
+						*InAttributeBase->Name.ToString(), InputValue.GetRotation().X, InputValue.GetRotation().Y, InputValue.GetRotation().Z, InputValue.GetRotation().W);
+				}
+	
+				// Note: ToMatrixWithScale() crashes if the transform is not normalized.
+				const FMatrix Matrix = bIsRotationNormalized ? InputValue.ToMatrixWithScale() : FMatrix::Identity;
+	
+				check(StrideBytes == 64);
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[0][0]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[1][0]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[2][0]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[3][0]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[0][1]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[1][1]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[2][1]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[3][1]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[0][2]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[1][2]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[2][2]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[3][2]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[0][3]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[1][3]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[2][3]));
+				OutPackedDataCollection[InOutAddressUints++] = FMath::AsUInt(static_cast<float>(Matrix.M[3][3]));
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FString>::Id:
+			return PackAttributeValues<FString>(InAttributeBase, NumElements, GetEntryKey,
+				[&InStringTable, &OutPackedDataCollection, &InOutAddressUints, StrideBytes](const FString& InputValue)
+			{
+				// String stored as an integer for reading/writing in kernel, and accompanying string table in data description.
+				const int32 Value = InStringTable.IndexOfByKey(InputValue);
+				check(StrideBytes == 4);
+				OutPackedDataCollection[InOutAddressUints++] = Value;
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FSoftObjectPath>::Id:
+			return PackAttributeValues<FSoftObjectPath>(InAttributeBase, NumElements, GetEntryKey,
+				[&InStringTable, &OutPackedDataCollection, &InOutAddressUints, StrideBytes](const FSoftObjectPath& InputValue)
+			{
+				// SOP path string stored as an integer for reading/writing in kernel, and accompanying string table in data description.
+				const int32 Value = InStringTable.IndexOfByKey(InputValue.ToString());
+				check(StrideBytes == 4);
+				OutPackedDataCollection[InOutAddressUints++] = Value;
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FSoftClassPath>::Id:
+			return PackAttributeValues<FSoftClassPath>(InAttributeBase, NumElements, GetEntryKey,
+				[&InStringTable, &OutPackedDataCollection, &InOutAddressUints, StrideBytes](const FSoftClassPath& InputValue)
+			{
+				// SCP path string stored as an integer for reading/writing in kernel, and accompanying string table in data description.
+				const int32 Value = InStringTable.IndexOfByKey(InputValue.ToString());
+				check(StrideBytes == 4);
+				OutPackedDataCollection[InOutAddressUints++] = Value;
+			}, RepeatValue, Scratch);
+
+		case PCG::Private::MetadataTypes<FName>::Id:
+			return PackAttributeValues<FName>(InAttributeBase, NumElements, GetEntryKey, [&InStringTable, &OutPackedDataCollection, &InOutAddressUints, StrideBytes](const FName& InputValue)
+			{
+				// FNames are currently stored in string table so use same logic as string.
+				const int32 Value = InStringTable.IndexOfByKey(InputValue.ToString());
+				check(StrideBytes == 4);
+				OutPackedDataCollection[InOutAddressUints++] = Value;
+			}, RepeatValue, Scratch);
+		default:
+			return false;
+		}
 	}
 
 	FPCGMetadataAttributeBase* CreateAttributeFromAttributeDesc(UPCGMetadata* Metadata, const FPCGKernelAttributeDesc& AttributeDesc)
@@ -628,6 +732,8 @@ namespace PCGDataCollectionPackingHelpers
 	
 	void PackDataCollection(const FPCGDataCollection& InDataCollection, TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc, FName InPin, const UPCGDataBinding* InDataBinding, TArray<uint32>& OutPackedDataCollection)
 	{
+		FPackingScratch PackingScratch;
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGDataCollectionPacking::PackDataCollection);
 
 		if (!ensure(InDataCollectionDesc))
@@ -636,10 +742,14 @@ namespace PCGDataCollectionPackingHelpers
 		}
 
 		const TConstArrayView<FPCGDataDesc> DataDescs = InDataCollectionDesc->GetDataDescriptions();
-		const TArray<FPCGTaggedData> InputData = InDataCollection.GetInputsByPin(InPin);
-	
-		for (const FPCGTaggedData& TaggedData : InputData)
+
+		for (const FPCGTaggedData& TaggedData : InDataCollection.TaggedData)
 		{
+			if (TaggedData.Pin != InPin)
+			{
+				continue;
+			}
+
 			if (TaggedData.Data && !PCGComputeHelpers::IsTypeAllowedInDataCollection(TaggedData.Data->GetDataType()))
 			{
 				UE_LOGF(LogPCG, Error,
@@ -669,12 +779,22 @@ namespace PCGDataCollectionPackingHelpers
 		// Data addresses are written to the header and will be used during packing below.
 		WriteHeader(InDataCollectionDesc, OutPackedDataCollection);
 	
-		for (int32 DataIndex = 0; DataIndex < InputData.Num(); ++DataIndex)
+		// Filter as GetInputsByPin does without copying tag sets. Descriptors retain the order of non-null inputs matching this pin.
+		int32 DataIndex = -1;
+
+		for (const FPCGTaggedData& TaggedInput : InDataCollection.TaggedData)
 		{
+			if (!ensure(TaggedInput.Data) || TaggedInput.Pin != InPin)
+			{
+				continue;
+			}
+
+			++DataIndex;
+
 			const FPCGDataDesc& DataDesc = DataDescs[DataIndex];
 			ensure(DataDesc.GetElementDimension() == EPCGElementDimension::One);
 	
-			if (Cast<UPCGProxyForGPUData>(InputData[DataIndex].Data))
+			if (Cast<UPCGProxyForGPUData>(TaggedInput.Data))
 			{
 				UE_LOGF(LogPCG, Error, "Attempted to pack a data that is not resident on the CPU. Uploaded data will be uninitialized.");
 				continue;
@@ -686,13 +806,13 @@ namespace PCGDataCollectionPackingHelpers
 				continue;
 			}
 	
-			const UPCGMetadata* Metadata = InputData[DataIndex].Data ? InputData[DataIndex].Data->ConstMetadata() : nullptr;
+			const UPCGMetadata* Metadata = TaggedInput.Data->ConstMetadata();
 			if (!ensure(Metadata))
 			{
 				continue;
 			}
 	
-			if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(InputData[DataIndex].Data))
+			if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(TaggedInput.Data))
 			{
 				const uint32 NumElements = PointData->GetNumPoints();
 	
@@ -837,25 +957,20 @@ namespace PCGDataCollectionPackingHelpers
 					}
 					else
 					{
-						// Pack attribute. Validate first element only for perf.
 						if (AttributeBase->GetMetadataDomain()->GetDomainID() == PCGMetadataDomainID::Data)
 						{
-							ensure(PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/0, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
+							ensure(PackAttributeRange(AttributeBase, AttributeDesc, 1, [](int32) { return static_cast<PCGMetadataEntryKey>(0); }, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints, PackingScratch));
 						}
 						else
 						{
 							const TConstPCGValueRange<int64> ReadValueRange = PointData->GetConstMetadataEntryValueRange();
 	
-							ensure(PackAttributeHelper(AttributeBase, AttributeDesc, ReadValueRange[0], InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
-							for (uint32 ElementIndex = 1; ElementIndex < NumElements; ++ElementIndex)
-							{
-								PackAttributeHelper(AttributeBase, AttributeDesc, ReadValueRange[ElementIndex], InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints);
-							}
+							ensure(PackAttributeRange(AttributeBase, AttributeDesc, NumElements, [&ReadValueRange](int32 Index) { return ReadValueRange[Index]; }, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints, PackingScratch));
 						}
 					}
 				}
 			}
-			else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(InputData[DataIndex].Data))
+			else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(TaggedInput.Data))
 			{
 				for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptions())
 				{
@@ -868,12 +983,7 @@ namespace PCGDataCollectionPackingHelpers
 	
 					uint32 AddressUints = GetElementDataStartAddressUints(OutPackedDataCollection.GetData(), DataIndex, AttributeDesc.GetAttributeId());
 	
-					// Pack attribute. Validate first element only for perf.
-					ensure(PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/0, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
-					for (int32 ElementIndex = 1; ElementIndex < DataDesc.GetElementCountForAttribute(AttributeDesc).X; ++ElementIndex)
-					{
-						PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/ElementIndex, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints);
-					}
+					ensure(PackAttributeRange(AttributeBase, AttributeDesc, DataDesc.GetElementCountForAttribute(AttributeDesc).X, [](int32 Index) { return static_cast<PCGMetadataEntryKey>(Index); }, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints, PackingScratch));
 				}
 			}
 			else { /* TODO: Support additional data types. */ }
