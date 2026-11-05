@@ -1,0 +1,775 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AssetSearchCache.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Algo/Compare.h"
+#include "Async/Future.h"
+#include "Math/UnrealMathUtility.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformFile.h"
+#include "Misc/DateTime.h"
+#include "Misc/Guid.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/Archive.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "TextIndex/BM25Index.h"
+#include "VectorIndex/PQVectorIndex.h"
+
+namespace UE::SemanticSearch
+{
+
+namespace
+{
+	bool ReadRecord(
+		const FAssetSearchCache& Cache,
+		int64 ID,
+		FAssetSearchCacheRecord& OutRecord,
+		bool bMetadataOnly = false)
+	{
+		FAssetSearchCache::FReadCursor Cursor;
+		TArray<FAssetSearchCacheRecord> Records;
+		while (!Cursor.bComplete)
+		{
+			if (!Cache.ReadBatch(Cursor, [ID](int64 Candidate) { return Candidate == ID; }, Records, bMetadataOnly))
+			{
+				return false;
+			}
+			if (!Records.IsEmpty())
+			{
+				OutRecord = MoveTemp(Records[0]);
+				return true;
+			}
+			if (Cursor.InvalidIDs.Contains(ID))
+			{
+				return false;
+			}
+		}
+		return false;
+	}
+
+	TSet<int64> ReadRecordIDs(FAutomationTestBase& Test, const FAssetSearchCache& Cache)
+	{
+		TSet<int64> IDs;
+		Test.TestTrue(TEXT("Enumerate saved records"), Cache.Enumerate([&IDs](const FAssetSearchCacheMetadata& Record)
+		{
+			IDs.Add(Record.ID);
+			return true;
+		}));
+		return IDs;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCacheTest,
+	"System.SemanticSearch.Cache.Records", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetSearchCacheTest::RunTest(const FString& Parameters)
+{
+	const FString Path = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString() + TEXT(".cache");
+	const FString ExportPath = Path + TEXT(".export");
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	FAssetSearchCacheRecord Record;
+	Record.ID = 42;
+	Record.AssetPath = TEXT("/Game/CacheTest.Asset");
+	Record.Vector = {0, 0, 128, 63, 0, 0, 0, 64};
+	Record.Text = FBM25Index::BuildDocument(Record.AssetPath, TEXT("blue marker"), {});
+	{
+		FAssetSearchCache Cache;
+		Cache.Create(Path, Policy);
+		TestTrue(TEXT("Stage record"), Cache.Put(Record));
+		FAssetSearchCacheRecord Loaded;
+		TestTrue(TEXT("Read pending update"), ReadRecord(Cache, 42, Loaded));
+		TestTrue(TEXT("Exact payload roundtrip"), Loaded.Vector == Record.Vector && Loaded.Text == Record.Text);
+		TestFalse(TEXT("Updates do not write the file before save"), IFileManager::Get().FileExists(*Path));
+		TestTrue(TEXT("Stream export"), Cache.Save(ExportPath));
+		Record.bPermanentFailure = true;
+		TestTrue(TEXT("Persist failure with payload"), Cache.Put(Record));
+		TestTrue(TEXT("Save pending records"), Cache.Save(Path));
+	}
+
+	{
+		FAssetSearchCache Cache;
+		FAssetSearchCachePolicy LoadedPolicy;
+		TSet<int64> PermanentFailures = {777};
+		TestTrue(TEXT("Reopen saved records"), Cache.Open(Path, LoadedPolicy, &PermanentFailures));
+		TestTrue(TEXT("Framing scan publishes only the saved failures"), PermanentFailures.Num() == 1 && PermanentFailures.Contains(42));
+		TestEqual(TEXT("Saved dimension"), LoadedPolicy.Dimension, 2);
+		FAssetSearchCacheRecord Loaded;
+		TestTrue(TEXT("Saved payload"), ReadRecord(Cache, 42, Loaded) && Loaded.Vector == Record.Vector);
+		int32 Visits = 0;
+		TestFalse(TEXT("Enumeration cancels on request"), Cache.Enumerate([&Visits](const FAssetSearchCacheMetadata& Metadata)
+		{
+			++Visits;
+			return false;
+		}));
+		TestEqual(TEXT("One metadata callback"), Visits, 1);
+		Record.Vector[0] = 1;
+		TestTrue(TEXT("Stage replacement"), Cache.Put(Record));
+		TestFalse(TEXT("Cancel replacement before publication"), Cache.Save(Path, []() { return true; }));
+		{
+			FAssetSearchCache Previous;
+			TestTrue(TEXT("Canceled save leaves previous file readable"), Previous.Open(Path, LoadedPolicy));
+			TestTrue(TEXT("Canceled save preserves previous payload"), ReadRecord(Previous, 42, Loaded) && Loaded.Vector[0] == 0);
+		}
+		Record.Vector[0] = 0;
+		TestTrue(TEXT("Delete record"), Cache.Remove(42));
+		TestFalse(TEXT("Deletion is immediate"), ReadRecordIDs(*this, Cache).Contains(42));
+		TestTrue(TEXT("Save deletion"), Cache.Save(Path));
+	}
+	{
+		FAssetSearchCache Cache;
+		FAssetSearchCachePolicy LoadedPolicy;
+		TestTrue(TEXT("Reopen deletion"), Cache.Open(Path, LoadedPolicy));
+		TestEqual(TEXT("Deleted record stays absent"), ReadRecordIDs(*this, Cache).Num(), 0);
+		TestTrue(TEXT("Export remains independent"), Cache.Open(ExportPath, LoadedPolicy));
+		FAssetSearchCacheRecord Loaded;
+		TestTrue(TEXT("Export preserves original payload"), ReadRecord(Cache, 42, Loaded) && Loaded.Vector == Record.Vector);
+	}
+	{
+		TArray<uint8> Bytes;
+		if (!TestTrue(TEXT("Read format fixture"), FFileHelper::LoadFileToArray(Bytes, *ExportPath) && Bytes.Num() > 4))
+		{
+			return false;
+		}
+		TestEqual(TEXT("Current cache format is version 3"), Bytes[4], uint8(3));
+		const FString InvalidPath = Path + TEXT(".invalid");
+		FAssetSearchCache Invalid;
+		FAssetSearchCachePolicy LoadedPolicy;
+		Bytes[4] = 2;
+		FFileHelper::SaveArrayToFile(Bytes, *InvalidPath);
+		TestFalse(TEXT("Version 2 is rejected"), Invalid.Open(InvalidPath, LoadedPolicy));
+		Bytes[4] = 5;
+		FFileHelper::SaveArrayToFile(Bytes, *InvalidPath);
+		TestFalse(TEXT("Version 5 is rejected"), Invalid.Open(InvalidPath, LoadedPolicy));
+		Bytes[4] = 4;
+		FFileHelper::SaveArrayToFile(Bytes, *InvalidPath);
+		TestFalse(TEXT("Version 4 is rejected"), Invalid.Open(InvalidPath, LoadedPolicy));
+		Bytes[4] = 3;
+		Bytes.Last() ^= 1;
+		FFileHelper::SaveArrayToFile(Bytes, *InvalidPath);
+		TestTrue(TEXT("Corrupt payload does not require eager loading"), Invalid.Open(InvalidPath, LoadedPolicy));
+		FAssetSearchCacheRecord Loaded;
+		TestFalse(TEXT("Record checksum rejects payload corruption"), ReadRecord(Invalid, 42, Loaded));
+		const FString FailurePath = Path + TEXT(".failurecrc");
+		{
+			FAssetSearchCache FailureCache;
+			FailureCache.Create(FailurePath, Policy);
+			TestTrue(TEXT("Seed permanent failure checksum fixture"), FailureCache.Put(Record));
+			TestTrue(TEXT("Save permanent failure checksum fixture"), FailureCache.Save(FailurePath));
+		}
+		if (!TestTrue(TEXT("Read permanent failure checksum fixture"), FFileHelper::LoadFileToArray(Bytes, *FailurePath) && !Bytes.IsEmpty()))
+		{
+			return false;
+		}
+		Bytes.Last() ^= 1;
+		TestTrue(TEXT("Damage permanent failure checksum"), FFileHelper::SaveArrayToFile(Bytes, *FailurePath));
+		TSet<int64> Failures;
+		TestTrue(TEXT("Open validates selected failure records"), Invalid.Open(FailurePath, LoadedPolicy, &Failures));
+		TestTrue(TEXT("Damaged failure cannot suppress indexing"), Failures.IsEmpty());
+	}
+	// Repeated changes to one ID retain only its most recent payload until save.
+	{
+		FAssetSearchCache Cache;
+		Policy.Dimension = 32768;
+		Policy.VectorBytes = Policy.Dimension * sizeof(float);
+		Record.Vector.SetNumZeroed(Policy.VectorBytes);
+		Cache.Create(Path, Policy);
+		for (int32 Iteration = 0; Iteration < 520; ++Iteration)
+		{
+			FMemory::Memcpy(Record.Vector.GetData(), &Iteration, sizeof(Iteration));
+			if (!Cache.Put(Record))
+			{
+				AddError(TEXT("Updating fixture failed"));
+				return false;
+			}
+		}
+		TestTrue(TEXT("Save repeated replacements"), Cache.Save(Path));
+		FAssetSearchCacheRecord Loaded;
+		TestTrue(TEXT("Saved payload is the final replacement"), ReadRecord(Cache, 42, Loaded) && Loaded.Vector == Record.Vector);
+		TestEqual(TEXT("One live record after save"), ReadRecordIDs(*this, Cache).Num(), 1);
+	}
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Path + TEXT("*")), true, false);
+	for (const FString& File : Files)
+	{
+		IFileManager::Get().Delete(*(FPaths::GetPath(Path) / File));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCacheFailedReplacementTest,
+	"System.SemanticSearch.Cache.FailedReplacement", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetSearchCacheFailedReplacementTest::RunTest(const FString& Parameters)
+{
+	const FString Path = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString() + TEXT(".cache");
+	const FString ExportPath = Path + TEXT(".export");
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*Path);
+		IFileManager::Get().Delete(*(Path + TEXT(".tmp")));
+		IFileManager::Get().Delete(*ExportPath);
+		IFileManager::Get().Delete(*(ExportPath + TEXT(".tmp")));
+	};
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	FAssetSearchCache Cache;
+	Cache.Create(Path, Policy);
+	FAssetSearchCacheRecord Record;
+	Record.ID = 1;
+	Record.AssetPath = TEXT("/Game/Retained.Asset");
+	Record.Vector = {0, 0, 128, 63, 0, 0, 0, 64};
+	TestTrue(TEXT("Stage unchanged record"), Cache.Put(Record));
+	Record.ID = 2;
+	Record.AssetPath = TEXT("/Game/Updated.Asset");
+	TestTrue(TEXT("Stage original record"), Cache.Put(Record));
+	TestTrue(TEXT("Save original records"), Cache.Save(Path));
+	TestTrue(TEXT("Save original export"), Cache.Save(ExportPath));
+	Record.Vector[0] = 1;
+	TestTrue(TEXT("Stage replacement"), Cache.Put(Record));
+	Record.ID = 3;
+	Record.AssetPath = TEXT("/Game/Added.Asset");
+	TestTrue(TEXT("Stage new record"), Cache.Put(Record));
+
+	const TArray<FString> Destinations = {Path, ExportPath};
+	for (const FString& Destination : Destinations)
+	{
+		TArray<uint8> Before;
+		TestTrue(TEXT("Read destination before failed save"), FFileHelper::LoadFileToArray(Before, *Destination));
+		const FString TemporaryPath = Destination + TEXT(".tmp");
+		bool bRemovedSnapshot = false;
+		TestFalse(TEXT("Unavailable replacement fails save"), Cache.Save(Destination, [&TemporaryPath, &bRemovedSnapshot]()
+		{
+			// Make the replacement unavailable so publication fails after writing the snapshot.
+			if (!bRemovedSnapshot && IFileManager::Get().FileExists(*TemporaryPath))
+			{
+				bRemovedSnapshot = IFileManager::Get().Delete(*TemporaryPath, true, false, true);
+			}
+			return false;
+		}));
+		TestTrue(TEXT("Replacement failure was injected"), bRemovedSnapshot);
+		TestTrue(TEXT("Failed save retains dirty state"), Cache.IsDirty());
+		TArray<uint8> After;
+		TestTrue(TEXT("Destination survives failed save"), FFileHelper::LoadFileToArray(After, *Destination));
+		TestTrue(TEXT("Failed save preserves exact persisted bytes"), Before == After);
+		FAssetSearchCacheRecord Loaded;
+		TestTrue(TEXT("Unchanged record remains available"), ReadRecord(Cache, 1, Loaded) && Loaded.Vector[0] == 0);
+		FAssetSearchCache Previous;
+		FAssetSearchCachePolicy LoadedPolicy;
+		TestTrue(TEXT("Previous snapshot still opens"), Previous.Open(Destination, LoadedPolicy));
+		TestTrue(TEXT("Previous snapshot retains unchanged record"), ReadRecord(Previous, 1, Loaded) && Loaded.Vector[0] == 0);
+		TestTrue(TEXT("Failed save does not publish replacement"), ReadRecord(Previous, 2, Loaded) && Loaded.Vector[0] == 0);
+		TestFalse(TEXT("Failed save does not publish new record"), ReadRecordIDs(*this, Previous).Contains(3));
+	}
+	TestTrue(TEXT("Export retry succeeds"), Cache.Save(ExportPath));
+	TestTrue(TEXT("Export retry retains source dirty state"), Cache.IsDirty());
+	TestTrue(TEXT("Same-path retry succeeds"), Cache.Save(Path));
+	TestFalse(TEXT("Successful retry clears dirty state"), Cache.IsDirty());
+	FAssetSearchCachePolicy LoadedPolicy;
+	TestTrue(TEXT("Committed snapshot reopens"), Cache.Open(Path, LoadedPolicy));
+	FAssetSearchCacheRecord Loaded;
+	TestTrue(TEXT("Retry preserves unchanged record"), ReadRecord(Cache, 1, Loaded) && Loaded.Vector[0] == 0);
+	TestTrue(TEXT("Retry persists replacement"), ReadRecord(Cache, 2, Loaded) && Loaded.Vector[0] == 1);
+	TestTrue(TEXT("Retry persists new record"), ReadRecord(Cache, 3, Loaded) && Loaded.Vector[0] == 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCacheSequentialTest,
+	"System.SemanticSearch.Cache.SequentialRecords", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetSearchCacheSequentialTest::RunTest(const FString& Parameters)
+{
+	const FString Path = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString() + TEXT(".bin");
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	constexpr int32 RecordCount = 513;
+	FAssetSearchCacheRecord Record;
+	Record.AssetPath = TEXT("/Game/Sequential.Asset");
+	Record.Vector = {0, 0, 128, 63, 0, 0, 0, 64};
+	{
+		FAssetSearchCache Cache;
+		Cache.Create(Path, Policy);
+		for (int32 Index = RecordCount - 1; Index >= 0; --Index)
+		{
+			Record.ID = 2 * Index + 2;
+			Record.bPermanentFailure = Index % 7 == 0;
+			if (!Cache.Put(Record))
+			{
+				AddError(TEXT("Cannot populate sequential fixture"));
+				return false;
+			}
+		}
+		TestTrue(TEXT("Save sequential fixture"), Cache.Save(Path));
+		TSet<int64> PermanentFailures;
+		TestTrue(TEXT("Reopen sequential fixture"), Cache.Open(Path, Policy, &PermanentFailures));
+		TestFalse(TEXT("Missing low ID"), ReadRecordIDs(*this, Cache).Contains(0));
+		TestFalse(TEXT("Missing high ID"), ReadRecordIDs(*this, Cache).Contains(MAX_int64));
+		TestEqual(TEXT("Failures are preserved"), PermanentFailures.Num(), (RecordCount + 6) / 7);
+
+		FAssetSearchCache::FReadCursor Cursor;
+		TArray<FAssetSearchCachePayload> Batch;
+		TSet<int64> Seen;
+		TestTrue(TEXT("Read first bounded batch"), Cache.ReadPayloadBatch(Cursor, [](int64) { return true; }, Batch));
+		TestFalse(TEXT("One batch does not read the whole file"), Cursor.bComplete);
+		for (const FAssetSearchCachePayload& Loaded : Batch)
+		{
+			Seen.Add(Loaded.ID);
+		}
+		Record.ID = 2;
+		Record.AssetPath = TEXT("/Game/Sequential/MuchLongerPath.Asset");
+		TestTrue(TEXT("Change offsets behind active cursor"), Cache.Put(Record));
+		TestTrue(TEXT("Remove future record"), Cache.Remove(1024));
+		Record.ID = 1027;
+		TestTrue(TEXT("Insert future record"), Cache.Put(Record));
+		TestTrue(TEXT("Publish while cursor is suspended"), Cache.Save(Path));
+		for (const FAssetSearchCachePayload& Loaded : Batch)
+		{
+			TestTrue(TEXT("Suspended views survive a cache update and file replacement"), Algo::Compare(Loaded.Vector, Record.Vector));
+		}
+		while (!Cursor.bComplete)
+		{
+			if (!Cache.ReadPayloadBatch(Cursor, [](int64) { return true; }, Batch))
+			{
+				AddError(TEXT("Cannot continue sequential traversal"));
+				return false;
+			}
+			for (const FAssetSearchCachePayload& Loaded : Batch)
+			{
+				TestFalse(TEXT("Cursor never repeats an ID after save"), Seen.Contains(Loaded.ID));
+				TestTrue(TEXT("Payload remains exact"), Algo::Compare(Loaded.Vector, Record.Vector));
+				Seen.Add(Loaded.ID);
+			}
+		}
+		TestEqual(TEXT("Every surviving record was visited"), Seen.Num(), RecordCount);
+		TestFalse(TEXT("Deletion observed after save"), Seen.Contains(1024));
+		TestTrue(TEXT("New record observed after save"), Seen.Contains(1027));
+		TestFalse(TEXT("Cancel metadata enumeration"), Cache.Enumerate([](const FAssetSearchCacheMetadata&) { return false; }));
+		TestTrue(TEXT("Reopen changed sequence"), Cache.Open(Path, Policy));
+		TestEqual(TEXT("Count survives replacement"), ReadRecordIDs(*this, Cache).Num(), RecordCount);
+		TestEqual(TEXT("Resident capacity stays within the selection"), Cache.GetSelectedCapacity(10), 10);
+		TestEqual(TEXT("Uncached selection IDs do not reserve beyond the cache"), Cache.GetSelectedCapacity(RecordCount * 100), RecordCount);
+	}
+	// Corrupt the last record: an unrelated selected record must still load successfully.
+	{
+		TArray<uint8> Bytes;
+		if (!TestTrue(TEXT("Read selective validation fixture"), FFileHelper::LoadFileToArray(Bytes, *Path) && !Bytes.IsEmpty()))
+		{
+			return false;
+		}
+		Bytes.Last() ^= 1;
+		TestTrue(TEXT("Corrupt one payload checksum"), FFileHelper::SaveArrayToFile(Bytes, *Path));
+		FAssetSearchCache Cache;
+		TestTrue(TEXT("Open defers payload validation"), Cache.Open(Path, Policy));
+		FAssetSearchCache::FReadCursor Cursor;
+		TArray<FAssetSearchCachePayload> Batch;
+		int32 Selected = 0;
+		while (!Cursor.bComplete)
+		{
+			TestTrue(TEXT("Selective scan skips damaged hidden payload"), Cache.ReadPayloadBatch(Cursor, [](int64 ID) { return ID == 2; }, Batch));
+			Selected += Batch.Num();
+			TestTrue(TEXT("Hidden payload was not validated"), Cursor.InvalidIDs.IsEmpty());
+		}
+		TestEqual(TEXT("Selected record loaded"), Selected, 1);
+		Cursor = FAssetSearchCache::FReadCursor();
+		int32 CorruptCount = 0;
+		while (!Cursor.bComplete)
+		{
+			TestTrue(TEXT("Corruption does not prevent traversal"), Cache.ReadPayloadBatch(Cursor, [](int64 ID) { return ID == 1027; }, Batch));
+			CorruptCount += Cursor.InvalidIDs.Num();
+			TestTrue(TEXT("Corrupt payload never escapes validation"), Batch.IsEmpty());
+		}
+		TestEqual(TEXT("Selected corrupt record identified"), CorruptCount, 1);
+	}
+	IFileManager::Get().Delete(*Path);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCacheDirtyTest,
+	"System.SemanticSearch.Cache.DirtySave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetSearchCacheDirtyTest::RunTest(const FString& Parameters)
+{
+	const FString Path = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString() + TEXT(".bin");
+	const FString ExportPath = Path + TEXT(".export");
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	{
+		FAssetSearchCache Cache;
+		Cache.Create(Path, Policy);
+		TestTrue(TEXT("Empty new cache needs its first save"), Cache.IsDirty());
+		TestTrue(TEXT("Save empty cache"), Cache.Save(Path));
+		TestFalse(TEXT("Successful save clears dirty state"), Cache.IsDirty());
+		FAssetSearchCacheRecord Record;
+		Record.AssetPath = TEXT("/Game/Dirty.Asset");
+		Record.Vector = {0, 0, 128, 63, 0, 0, 0, 64};
+		for (int32 ID = 0; ID < 4097; ++ID)
+		{
+			Record.ID = ID;
+			if (!Cache.Put(Record))
+			{
+				AddError(TEXT("Cannot stage dirty fixture"));
+				return false;
+			}
+		}
+		FAssetSearchCache Previous;
+		TestTrue(TEXT("Open backing file before save"), Previous.Open(Path, Policy));
+		TestEqual(TEXT("4096 small updates no longer force a full rewrite"), ReadRecordIDs(*this, Previous).Num(), 0);
+		Previous.Create(FString(), Policy);
+		TestTrue(TEXT("Pending changes are dirty"), Cache.IsDirty());
+		TestFalse(TEXT("Cancelled save fails"), Cache.Save(Path, []() { return true; }));
+		TestTrue(TEXT("Cancelled save retains dirty state"), Cache.IsDirty());
+		TestTrue(TEXT("Export updated snapshot"), Cache.Save(ExportPath));
+		TestTrue(TEXT("Export does not clear source dirty state"), Cache.IsDirty());
+		TestTrue(TEXT("Retry save succeeds"), Cache.Save(Path));
+		TestFalse(TEXT("Committed changes are clean"), Cache.IsDirty());
+		const FDateTime Timestamp(2001, 1, 1);
+		IFileManager::Get().SetTimeStamp(*Path, Timestamp);
+		FAssetSearchCacheRecord Loaded;
+		TestTrue(TEXT("Read does not dirty the index"), ReadRecord(Cache, 4096, Loaded) && !Cache.IsDirty());
+		int32 SaveWork = 0;
+		TestTrue(TEXT("Clean save succeeds immediately"), Cache.Save(Path, [&SaveWork]() { ++SaveWork; return false; }));
+		TestEqual(TEXT("Clean save performs no traversal"), SaveWork, 0);
+		TestTrue(TEXT("Clean save never rewrites the file"), IFileManager::Get().GetTimeStamp(*Path) == Timestamp);
+		TestTrue(TEXT("Remove marks dirty"), Cache.Remove(4096) && Cache.IsDirty());
+		TestTrue(TEXT("Save deletion"), Cache.Save(Path));
+		TestFalse(TEXT("Deletion commit clears dirty state"), Cache.IsDirty());
+		TestTrue(TEXT("Reopen is clean"), Cache.Open(Path, Policy) && !Cache.IsDirty());
+		TestFalse(TEXT("Deletion persisted"), ReadRecordIDs(*this, Cache).Contains(4096));
+	}
+	IFileManager::Get().Delete(*Path);
+	IFileManager::Get().Delete(*ExportPath);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCachePQTest,
+	"System.SemanticSearch.Cache.QuantizedRecords", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetSearchCachePQTest::RunTest(const FString& Parameters)
+{
+	FPQVectorIndex Index(4, 2, 2);
+	TArray<float> Training;
+	for (int32 Sample = 0; Sample < 256; ++Sample)
+	{
+		Training.Append({float(Sample % 7), float(Sample % 11), float(Sample % 13), float(Sample % 17)});
+	}
+	Index.Train(Training, 256);
+	FAssetSearchCachePolicy Policy;
+	Policy.IndexType = 1;
+	Policy.Dimension = 4;
+	Policy.VectorBytes = Index.GetCodeSize();
+	Policy.Codebook = Index.SerializeCodebook();
+	Policy.CodebookHash = Index.GetCodebookHash();
+	const FString PQPath = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString() + TEXT(".pq");
+	FAssetSearchCache Cache;
+	Cache.Create(FString(), Policy);
+	FAssetSearchCacheRecord Record;
+	Record.ID = 7;
+	Record.AssetPath = TEXT("/Game/PQ.Asset");
+	Record.Vector = Index.Quantize(TArray<float>{1.0f, 2.0f, 3.0f, 4.0f}, 1);
+	TestTrue(TEXT("Store PQ codes"), Cache.Put(Record));
+	TestTrue(TEXT("Save PQ policy and payload"), Cache.Save(PQPath));
+	FAssetSearchCachePolicy LoadedPolicy;
+	TestTrue(TEXT("Open saved PQ cache"), Cache.Open(PQPath, LoadedPolicy));
+	TestTrue(TEXT("Codebook remains exact"), LoadedPolicy.Codebook == Policy.Codebook && LoadedPolicy.CodebookHash == Policy.CodebookHash);
+	FAssetSearchCacheRecord Loaded;
+	TestTrue(TEXT("PQ codes remain exact"), ReadRecord(Cache, 7, Loaded) && Loaded.Vector == Record.Vector);
+	TArray<float> Decoded;
+	TestTrue(TEXT("Decode cached training candidate"), Index.Decode(Loaded.Vector, Decoded));
+	TestEqual(TEXT("Decoded dimension"), Decoded.Num(), 4);
+	Cache.Create(FString(), Policy);
+	IFileManager::Get().Delete(*PQPath);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCacheCompactTest,
+	"System.SemanticSearch.Cache.CompactRecords", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetSearchCacheCompactTest::RunTest(const FString& Parameters)
+{
+	const FString Path = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString() + TEXT(".bin");
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	const TArray<FString> Paths = {
+		TEXT("/Game/Props/Chair.Chair"),
+		TEXT("/Game/Props/Chair.CustomObject"),
+		TEXT("/Game/Props/Chair.chair"),
+		TEXT("/Game/Props/Chair.Chair:Component"),
+		TEXT("/Game/Props/Caf\u00e9.Caf\u00e9"),
+		TEXT("/Game/Props/Package"),
+		TEXT("/Game/Folder.WithDot/Asset.Asset")
+	};
+	FAssetSearchCache Cache;
+	Cache.Create(Path, Policy);
+	TArray<FAssetSearchCacheRecord> Expected;
+	for (const FString& AssetPath : Paths)
+	{
+		for (int32 Payload = 0; Payload < 4; ++Payload)
+		{
+			FAssetSearchCacheRecord& Record = Expected.AddDefaulted_GetRef();
+			Record.ID = Expected.Num();
+			Record.AssetPath = AssetPath;
+			Record.PackageHash = FIoHash::HashBuffer(*AssetPath, AssetPath.Len() * sizeof(TCHAR));
+			if (Payload < 2)
+			{
+				Record.Vector = {0, 0, 128, 63, 0, 0, 0, 64};
+			}
+			if (Payload == 0 || Payload == 2)
+			{
+				Record.Text = FBM25Index::BuildDocument(AssetPath, TEXT("wooden chair chair"), {});
+			}
+			Record.bPermanentFailure = Payload == 3;
+			TestTrue(TEXT("Store optional payloads"), Cache.Put(Record));
+		}
+	}
+	FAssetSearchCacheRecord Invalid = Expected[0];
+	Invalid.Vector.Pop();
+	TestFalse(TEXT("Wrong vector width is rejected before save"), Cache.Put(Invalid));
+	const auto CheckPayloadViews = [this, &Cache, &Expected]()
+	{
+		FAssetSearchCache::FReadCursor Cursor;
+		TArray<FAssetSearchCachePayload> Batch;
+		int32 LoadedCount = 0;
+		while (!Cursor.bComplete)
+		{
+			if (!Cache.ReadPayloadBatch(Cursor, [](int64) { return true; }, Batch))
+			{
+				AddError(TEXT("Could not read payload views"));
+				return;
+			}
+			TestTrue(TEXT("Valid path encodings hydrate without reconstruction"), Cursor.InvalidIDs.IsEmpty());
+			for (const FAssetSearchCachePayload& Loaded : Batch)
+			{
+				const FAssetSearchCacheRecord& Record = Expected[Loaded.ID - 1];
+				TestTrue(TEXT("All payload views remain exact after batch buffer growth"),
+					Algo::Compare(Loaded.Vector, Record.Vector) && Algo::Compare(Loaded.Text, Record.Text));
+				++LoadedCount;
+			}
+		}
+		TestEqual(TEXT("All optional payload and path combinations hydrate"), LoadedCount, Expected.Num());
+	};
+	CheckPayloadViews();
+	TestTrue(TEXT("Save compact records"), Cache.Save(Path));
+	TestTrue(TEXT("Reopen compact records"), Cache.Open(Path, Policy));
+	CheckPayloadViews();
+	for (const FAssetSearchCacheRecord& Record : Expected)
+	{
+		FAssetSearchCacheRecord Loaded;
+		TestTrue(TEXT("Read compact record"), ReadRecord(Cache, Record.ID, Loaded));
+		TestTrue(TEXT("Paths reconstruct exactly, including case and Unicode"), Loaded.AssetPath.Equals(Record.AssetPath, ESearchCase::CaseSensitive));
+		TestTrue(TEXT("Payloads and hashes remain exact"), Loaded.Vector == Record.Vector && Loaded.Text == Record.Text && Loaded.PackageHash == Record.PackageHash);
+		TestEqual(TEXT("Failure-only records survive"), Loaded.bPermanentFailure, Record.bPermanentFailure);
+		FAssetSearchCacheRecord Metadata;
+		TestTrue(TEXT("Metadata-only reads reconstruct the path"), ReadRecord(Cache, Record.ID, Metadata, true)
+			&& Metadata.AssetPath.Equals(Record.AssetPath, ESearchCase::CaseSensitive));
+	}
+	TArray<uint8> Bytes;
+	TestTrue(TEXT("Read compact file framing"), FFileHelper::LoadFileToArray(Bytes, *Path));
+	FMemoryReader Reader(Bytes);
+	Reader.Seek(45);
+	uint32 Magic = 0;
+	uint32 RecordSize = 0;
+	int64 ID = 0;
+	uint32 MetadataBytes = 0;
+	uint8 Flags = 0;
+	Reader << Magic << RecordSize << ID << MetadataBytes << Flags;
+	TestEqual(TEXT("Compact record header is 21 bytes"), Reader.Tell(), int64(66));
+	TestEqual(TEXT("Package path omits the duplicate object name"), MetadataBytes, uint32(4 + FCString::Strlen(TEXT("/Game/Props/Chair")) + 1 + 20));
+	TestTrue(TEXT("Short-path flag accompanies the omitted name"), (Flags & 4) != 0);
+	TestEqual(TEXT("Record has no redundant vector or text lengths"), RecordSize, uint32(21 + MetadataBytes + Expected[0].Vector.Num() + Expected[0].Text.Num() + 4));
+	Cache.Create(FString(), Policy);
+	// A truncated vector must be rejected from framing without reading its payload.
+	FMemoryWriter Writer(Bytes);
+	Writer.Seek(49);
+	uint32 TruncatedSize = 21 + MetadataBytes + 4;
+	Writer << TruncatedSize;
+	TestTrue(TEXT("Write truncated framing"), FFileHelper::SaveArrayToFile(Bytes, *Path));
+	TestFalse(TEXT("Shared vector width bounds the record"), Cache.Open(Path, Policy));
+	Cache.Create(FString(), Policy);
+	IFileManager::Get().Delete(*Path);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompactSearchDocumentTest,
+	"System.SemanticSearch.Text.CompactDocuments", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCompactSearchDocumentTest::RunTest(const FString& Parameters)
+{
+	const auto Search = [](const FBM25Index& Index, FStringView Query)
+	{
+		TArray<uint32> Scratch;
+		const TSharedRef<const TArray<int64>> Filter = MakeShared<TArray<int64>>();
+		const TSharedRef<TPromise<TArray<FBM25Result>>> Promise = MakeShared<TPromise<TArray<FBM25Result>>>();
+		TFuture<TArray<FBM25Result>> Future = Promise->GetFuture();
+		Index.Search(Query, MAX_int32, Filter, Scratch, {}, 0, [Promise](TArray<FBM25Result>&& Results)
+		{
+			Promise->SetValue(MoveTemp(Results));
+		});
+		return Future.Get();
+	};
+	const TArray<FString> Queries = {TEXT("red"), TEXT("green"), TEXT("blue"), TEXT("chair"), TEXT("wooden"), TEXT("marker"), TEXT("term000"), TEXT("term149"), TEXT("shared"), TEXT("caf\u00e9"), TEXT("red blue")};
+	const auto Snapshot = [&Queries, &Search](const FBM25Index& Index)
+	{
+		TArray<TArray<FBM25Result>> Results;
+		for (const FString& Query : Queries)
+		{
+			TArray<FBM25Result>& Matches = Results.Add_GetRef(Search(Index, Query));
+			Matches.Sort([](const FBM25Result& A, const FBM25Result& B) { return A.ID < B.ID; });
+		}
+		return Results;
+	};
+	const auto Equal = [](const TArray<TArray<FBM25Result>>& A, const TArray<TArray<FBM25Result>>& B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+		for (int32 Query = 0; Query < A.Num(); ++Query)
+		{
+			if (A[Query].Num() != B[Query].Num())
+			{
+				return false;
+			}
+			for (int32 Match = 0; Match < A[Query].Num(); ++Match)
+			{
+				if (A[Query][Match].ID != B[Query][Match].ID || !FMath::IsNearlyEqual(A[Query][Match].Score, B[Query][Match].Score, 0.000001f))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	};
+	FString Repeated;
+	for (int32 Index = 0; Index < 300; ++Index)
+	{
+		Repeated += TEXT("marker ");
+	}
+	FBM25Index Frequencies;
+	TestTrue(TEXT("Load repeated term"), Frequencies.AddDocument(1, FBM25Index::BuildDocument({}, Repeated, {})));
+	TestTrue(TEXT("Load single term"), Frequencies.AddDocument(2, FBM25Index::BuildDocument({}, TEXT("marker"), {})));
+	const TArray<FBM25Result> FrequencyResults = Search(Frequencies, TEXT("marker"));
+	if (TestEqual(TEXT("Both term frequencies are searchable"), FrequencyResults.Num(), 2))
+	{
+		// 300 tokens retain their document length while the stored frequency saturates at 255.
+		TestEqual(TEXT("Repeated term ranks first"), FrequencyResults[0].ID, int64(1));
+		TestTrue(TEXT("Saturated frequency retains its expected score"), FMath::IsNearlyEqual(FrequencyResults[0].Score, 0.45117269f, 0.000001f));
+		TestEqual(TEXT("Single term ranks second"), FrequencyResults[1].ID, int64(2));
+		TestTrue(TEXT("Single frequency retains its expected score"), FMath::IsNearlyEqual(FrequencyResults[1].Score, 0.32970134f, 0.000001f));
+	}
+	FString ManyTerms;
+	for (int32 Index = 0; Index < 150; ++Index)
+	{
+		ManyTerms += FString::Printf(TEXT("term%03d "), Index);
+	}
+	const TArray<int64> IDs = {11, 31, 47, 73};
+	const TArray<FString> Paths = {TEXT(""), TEXT("/Game/Chair.Chair"), TEXT(""), TEXT("/Game/Caf\u00e9.Caf\u00e9")};
+	const TArray<FString> Captions = {TEXT("red green blue"), TEXT("wooden chair chair blue"), Repeated, ManyTerms};
+	FBM25Index Loaded;
+	for (int32 Index = 0; Index < IDs.Num(); ++Index)
+	{
+		TestTrue(TEXT("Compact document loads"), Loaded.AddDocument(IDs[Index], FBM25Index::BuildDocument(Paths[Index], Captions[Index], {})));
+	}
+	TestEqual(TEXT("All documents are resident"), Loaded.GetCount(), int64(IDs.Num()));
+	const TArray<TArray<FBM25Result>> BeforeCompact = Snapshot(Loaded);
+	Loaded.Compact();
+	TestTrue(TEXT("Compaction preserves scores and membership"), Equal(BeforeCompact, Snapshot(Loaded)));
+	TestTrue(TEXT("Empty input has no document"), FBM25Index::BuildDocument({}, {}, {}).IsEmpty());
+	const TArray<uint8> Valid = FBM25Index::BuildDocument({}, TEXT("red red blue"), {});
+	for (int32 Length = 0; Length < Valid.Num(); ++Length)
+	{
+		TestFalse(TEXT("Every truncated document is rejected"), Loaded.AddDocument(IDs[0], MakeArrayView(Valid).Left(Length)));
+	}
+	TArray<TArray<uint8>> InvalidDocuments;
+	TArray<uint8>& LongCount = InvalidDocuments.Add_GetRef(Valid);
+	LongCount[2] = 0xff;
+	TArray<uint8>& EmptyLength = InvalidDocuments.Add_GetRef(Valid);
+	EmptyLength[0] = EmptyLength[1] = 0;
+	TArray<uint8>& Trailing = InvalidDocuments.Add_GetRef(Valid);
+	Trailing.Add(0);
+	TArray<uint8>& ZeroFrequency = InvalidDocuments.Add_GetRef(Valid);
+	ZeroFrequency.Last() = 0;
+	TArray<uint8>& UnitException = InvalidDocuments.Add_GetRef(Valid);
+	UnitException.Last() = 1;
+	TArray<uint8>& DuplicateHash = InvalidDocuments.Add_GetRef(Valid);
+	FMemory::Memcpy(DuplicateHash.GetData() + 7, DuplicateHash.GetData() + 3, 4);
+	TArray<uint8>& UnusedMaskBit = InvalidDocuments.Add_GetRef(Valid);
+	UnusedMaskBit[11] |= 0x80;
+	for (const TArray<uint8>& Invalid : InvalidDocuments)
+	{
+		TestFalse(TEXT("Malformed document cannot replace an existing document"), Loaded.AddDocument(IDs[0], Invalid));
+	}
+	TestEqual(TEXT("Rejected documents preserve resident count"), Loaded.GetCount(), int64(IDs.Num()));
+	TestTrue(TEXT("Rejected documents preserve search results"), Equal(BeforeCompact, Snapshot(Loaded)));
+
+	TArray<TArray<uint8>> EncodedDocuments;
+	for (int32 Index = 0; Index < 64; ++Index)
+	{
+		EncodedDocuments.Add(FBM25Index::BuildDocument({}, ManyTerms + TEXT("shared shared shared"), {}));
+	}
+	TArray<FBM25Index::FDocument> BatchDocuments;
+	FBM25Index Reference;
+	for (int32 Index = 0; Index < EncodedDocuments.Num(); ++Index)
+	{
+		const int64 ID = 1000 + Index;
+		BatchDocuments.Add(FBM25Index::FDocument{ID, EncodedDocuments[Index]});
+		TestTrue(TEXT("Load individual reference document"), Reference.AddDocument(ID, EncodedDocuments[Index]));
+	}
+	FBM25Index Batched;
+	TestTrue(TEXT("Prepare a compacted document to replace"), Batched.AddDocument(1001, Valid));
+	Batched.Compact();
+	TestEqual(TEXT("Batch reconstructs all selected documents"), Batched.AddDocuments(BatchDocuments), BatchDocuments.Num());
+	TestTrue(TEXT("Batched and individual loads return identical scores and IDs"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	Batched.Compact();
+	TestTrue(TEXT("Compacted batch preserves search results"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	TestTrue(TEXT("Replace reference document"), Reference.AddDocument(1000, Valid));
+	TestTrue(TEXT("Re-add after compaction"), Batched.AddDocument(1000, Valid));
+	TestTrue(TEXT("Replacements preserve equivalent results"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	Reference.Remove(1002);
+	const int64 RemovedIDs[] = {1002};
+	Batched.Remove(RemovedIDs);
+	TestTrue(TEXT("Batch removal preserves another document's replacement postings"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	Batched.Compact();
+	TestTrue(TEXT("Compaction after batch removal preserves replacement scores and IDs"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	Reference.Remove(1000);
+	Batched.Remove(1000);
+	TestTrue(TEXT("Removal preserves equivalent results"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	TArray<TArray<uint8>> Replacements;
+	Replacements.Reserve(EncodedDocuments.Num());
+	BatchDocuments.Reset();
+	for (int32 Index = 0; Index < EncodedDocuments.Num(); ++Index)
+	{
+		const int64 ID = 1000 + Index;
+		Replacements.Add(FBM25Index::BuildDocument({}, Index % 2 == 0 ? TEXT("red red blue shared") : TEXT("green shared shared shared"), {}));
+		BatchDocuments.Add(FBM25Index::FDocument{ID, Replacements.Last()});
+		Reference.AddDocument(ID, Replacements.Last());
+	}
+	TestEqual(TEXT("Replace mixed compacted and staged documents in one batch"), Batched.AddDocuments(BatchDocuments), BatchDocuments.Num());
+	TestTrue(TEXT("Batched replacements preserve exact term frequencies and scores"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	TestEqual(TEXT("Replacing the staging batch again retains the count"), Batched.AddDocuments(BatchDocuments), BatchDocuments.Num());
+	TestTrue(TEXT("Repeated replacements do not duplicate postings"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	const FBM25Index::FDocument InvalidBatch[] = {{1000, {}}, {1001, {}}};
+	TestEqual(TEXT("Invalid replacements preserve existing documents"), Batched.AddDocuments(InvalidBatch), 0);
+	TestTrue(TEXT("Rejected batch leaves search results intact"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	Batched.Compact();
+	TestTrue(TEXT("Compacting replacements preserves search scores"), Equal(Snapshot(Reference), Snapshot(Batched)));
+	Batched.Clear();
+	TestEqual(TEXT("Clear releases all documents"), Batched.GetCount(), int64(0));
+	TestTrue(TEXT("Cleared index returns no results"), Search(Batched, TEXT("shared")).IsEmpty());
+	return true;
+}
+
+}
+
+#endif

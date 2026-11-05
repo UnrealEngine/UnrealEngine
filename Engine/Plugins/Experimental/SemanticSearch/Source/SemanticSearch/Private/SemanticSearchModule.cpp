@@ -33,8 +33,6 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Containers/StripedMap.h"
-#include "Containers/StripedSet.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "Editor.h"
 #include "IAssetTools.h"
@@ -61,7 +59,7 @@ DEFINE_LOG_CATEGORY(LogSemanticSearch);
 static TAutoConsoleVariable<bool> CVarSemanticSearchEnabled(
 	TEXT("SemanticSearch.Enabled"),
 	true,
-	TEXT("Enable semantic search, indexing, remote provider requests, tool APIs and editor UI. Changes take effect live; disabling cancels outstanding work."));
+	TEXT("Enable semantic search, indexing, remote provider requests, tool APIs and editor UI. Changes take effect live; disabling cancels outstanding work and unloads the index."));
 
 static std::atomic<uint32> GSemanticSearchEnabledStateRevision{0};
 static std::atomic<bool> GSemanticSearchShuttingDown{false};
@@ -80,6 +78,12 @@ FSimpleMulticastDelegate& UE::SemanticSearch::ISemanticSearchModule::OnEnabledCh
 uint32 UE::SemanticSearch::Private::FSemanticSearchModule::GetEnabledStateRevision()
 {
 	return GSemanticSearchEnabledStateRevision.load(std::memory_order_acquire);
+}
+
+FIoHash UE::SemanticSearch::Private::GetPackageSavedHash(FName PackageName)
+{
+	const TOptional<FAssetPackageData> PackageData = IAssetRegistry::GetChecked().GetAssetPackageDataCopy(PackageName);
+	return PackageData ? PackageData->GetPackageSavedHash() : FIoHash();
 }
 
 struct FHttpSettingsSnapshot
@@ -548,6 +552,7 @@ void FSemanticSearchModule::StartIndexingPreparation(EIndexingMode Mode, bool bB
 	}
 
 	TSharedRef<FIndexingRequest, ESPMode::ThreadSafe> Request = MakeShared<FIndexingRequest, ESPMode::ThreadSafe>();
+	Request->ProjectSessions = CaptureProjectSessions();
 	Request->Mode = Mode;
 	Request->IndexId = FHybridSearchIndex::Get().GetIndexId();
 	Request->bBuildOnMiss = bBuildOnMiss;
@@ -629,7 +634,7 @@ void FSemanticSearchModule::SubmitPreparedIndexing()
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_SubmitIndexingBatch);
 	ApplyHttpOverrides();
-	IndexAssetsBatch(MoveTemp(Request.Assets), Request.bBuildOnMiss);
+	IndexAssetsBatch(MoveTemp(Request.Assets), Request.bBuildOnMiss, MoveTemp(Request.ProjectSessions));
 	ClearIndexingPending();
 	ReleaseIndexingRequest();
 }
@@ -645,21 +650,9 @@ static bool ShouldUseShippedCodebook()
 #endif
 }
 
-static FIoHash GetPackageSavedHash(const FAssetData& AssetData)
-{
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	TOptional<FAssetPackageData> PkgData = AssetRegistry.GetAssetPackageDataCopy(AssetData.PackageName);
-	return PkgData ? PkgData->GetPackageSavedHash() : FIoHash();
-}
-
 FString FSemanticSearchModule::GetSavedIndexPath()
 {
 	return FPaths::ProjectSavedDir() / TEXT("SemanticSearch") / TEXT("SearchIndex.bin");
-}
-
-FString FSemanticSearchModule::GetPreProcessorFailedPath()
-{
-	return FPaths::ProjectSavedDir() / TEXT("SemanticSearch") / TEXT("PreProcessorFailed.bin");
 }
 
 bool FSemanticSearchModule::IsIndexingInProgress() const
@@ -690,11 +683,12 @@ TSharedRef<const FAssetVisibilityFilter> FSemanticSearchModule::GetVisibilityFil
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
 
-	if (!VisibilityFilter || bVisibilityFilterStale || AliasesRevision != VisibilityFilterAliasesRevision)
+	const bool bFilterStale = bVisibilityFilterStale.exchange(false, std::memory_order_acq_rel);
+	if (!VisibilityFilter || bFilterStale || AliasesRevision != VisibilityFilterAliasesRevision)
 	{
 		VisibilityFilter = FAssetVisibilityFilter::Capture();
-		bVisibilityFilterStale = false;
 		VisibilityFilterAliasesRevision = AliasesRevision;
+		FHybridSearchIndex::Get().SetAssetVisibilityFilter(VisibilityFilter.ToSharedRef());
 	}
 	return VisibilityFilter.ToSharedRef();
 }
@@ -722,6 +716,7 @@ void FSemanticSearchModule::StartupModule()
 
 void FSemanticSearchModule::UpdateEnabledState()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSemanticSearchModule::UpdateEnabledState);
 	check(IsInGameThread());
 	if (bFeatureEnabled == IsEnabled())
 	{
@@ -753,16 +748,26 @@ void FSemanticSearchModule::UpdateEnabledState()
 		UnregisterCommands();
 		StopTrackingEvents();
 		OnEnabledChanged().Broadcast();
+		for (const FSearchCacheSessionPtr& Session : ProjectCaches)
+		{
+			Session->bActive.store(false, std::memory_order_release);
+		}
 		FSemanticHttpRequest::CancelAll();
-		// Retain the index and provider for re-enabling. The on-demand queue drains
-		// existing callbacks, but no new search or indexing work is accepted.
 		CancelIndexing();
+		FHybridSearchIndex::Get().Unload();
+		VisibilityFilter.Reset();
+		RetryScopeVisibility.Reset();
+		RetryScopeIndexedPaths.Empty();
+		ShippedCodebookData.Empty();
+		bTrackVisibilityChanges = false;
+		bIsInitialized = false;
 		bIsSwitchingIndexType = false;
 	}
 }
 
 void FSemanticSearchModule::Initialize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSemanticSearchModule::Initialize);
 	if (!IsEnabled())
 	{
 		UE_LOGF(LogSemanticSearch, Warning, "Initialize rejected: semantic search is disabled.");
@@ -784,8 +789,11 @@ void FSemanticSearchModule::Initialize()
 		RegisterDefaultAssetProcessors();
 	}
 
-	// Load saved index before starting the command queue (LoadFromFile is not thread-safe with consumer)
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	if (!Index.Unload())
+	{
+		return;
+	}
 	const FString IndexPath = GetSavedIndexPath();
 	const int32 ProviderDimension = RegisteredEmbeddingProvider->GetEmbeddingDimension();
 	// Resolve the target policy before looking at saved preferences or cached vectors.
@@ -799,11 +807,38 @@ void FSemanticSearchModule::Initialize()
 		}
 		InitialIndex = CreateShippedVectorIndex(ProviderDimension);
 	}
-	if (Index.LoadFromFile(IndexPath, LoadedPackageHashes, InitialIndex.Get()))
+	if (ShouldUseShippedCodebook())
+	{
+		Index.EnsureInitialized(ProviderDimension, MoveTemp(InitialIndex));
+		TArray<FString> BaseRoots;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_GatherBaseRoots);
+			const TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetDiscoveredPlugins();
+			TSet<FString> UniqueRoots{TEXT("/Engine"), TEXT("/Game")};
+			UniqueRoots.Reserve(Plugins.Num() + 2);
+			const FString EngineDirectory = FPaths::EngineDir();
+			const FString ProjectDirectory = FPaths::ProjectDir();
+			for (const TSharedRef<IPlugin>& Plugin : Plugins)
+			{
+				if (FPaths::IsUnderDirectory(Plugin->GetBaseDir(), EngineDirectory)
+					|| FPaths::IsUnderDirectory(Plugin->GetBaseDir(), ProjectDirectory))
+				{
+					FString Root = Plugin->GetMountedAssetPath();
+					Root.RemoveFromEnd(TEXT("/"));
+					if (!Root.IsEmpty())
+					{
+						UniqueRoots.Add(MoveTemp(Root));
+					}
+				}
+			}
+			BaseRoots = UniqueRoots.Array();
+		}
+		Index.OpenProjectCaches(IndexPath, MoveTemp(BaseRoots));
+	}
+	else if (Index.LoadFromFile(IndexPath, InitialIndex.Get()))
 	{
 		FSemanticSearchIndexStats Stats = Index.GetCachedIndexStats();
-		UE_LOGF(LogSemanticSearch, Log, "Loaded saved index from %ls (vector: %d, BM25: %d, hashes: %d)",
-			*IndexPath, Stats.VectorCount, Stats.BM25Count, LoadedPackageHashes.Num());
+		UE_LOGF(LogSemanticSearch, Log, "Opened search cache %ls; visible payloads load in the background", *IndexPath);
 
 		// A custom provider may have been registered before Initialize() in delayed-init mode. The
 		// saved index on disk was sized for the previous provider's dimension; if the dimensions
@@ -815,8 +850,6 @@ void FSemanticSearchModule::Initialize()
 				"Saved index dimension %d differs from registered provider dimension %d; rebuilding for the current provider",
 				Stats.Dimension, ProviderDimension);
 			RebuildVectorIndexForProvider(ProviderDimension);
-			// Hashes pair with IDs in the discarded index; reusing them would mark stale assets fresh.
-			LoadedPackageHashes.Empty();
 		}
 	}
 	else
@@ -824,17 +857,28 @@ void FSemanticSearchModule::Initialize()
 		Index.EnsureInitialized(ProviderDimension, MoveTemp(InitialIndex));
 	}
 
-	// Sidecar: load permanent pre-processor failures. Missing file is normal on first run.
-	Index.LoadPreProcessorFailedFromFile(GetPreProcessorFailedPath());
-
+	{
+		FScopeLock Scope(&ProjectCacheLock);
+		for (FSearchCacheSessionPtr& Session : ProjectCaches)
+		{
+			FSearchCacheSessionPtr NewSession = MakeShared<FSearchCacheSession, ESPMode::ThreadSafe>();
+			NewSession->Path = Session->Path;
+			NewSession->AddRoots(Session->GetRoots());
+			Session->bActive.store(false, std::memory_order_release);
+			Session = MoveTemp(NewSession);
+			Index.MountProjectCache(Session);
+		}
+	}
 	Index.StartCommandQueue();
 
 	bIsInitialized = true;
+	GetVisibilityFilter();
 	StartTrackingEvents();
 }
 
 void FSemanticSearchModule::StartTrackingEvents()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSemanticSearchModule::StartTrackingEvents);
 	check(IsInGameThread());
 	if (!IsEnabled())
 	{
@@ -845,6 +889,12 @@ void FSemanticSearchModule::StartTrackingEvents()
 	if (bTrackVisibilityChanges && VisibilityListSubscriptions.IsEmpty() && !IsRunningCommandlet())
 	{
 		bVisibilityFilterStale = true;
+		VisibilityTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[this](float)
+			{
+				GetVisibilityFilter();
+				return true;
+			}), 0.1f);
 		IAssetTools& AssetTools = IAssetTools::Get();
 		IContentBrowserSingleton& ContentBrowser = IContentBrowserSingleton::Get();
 		const TSharedPtr<FPathPermissionList> Lists[] = {
@@ -869,15 +919,21 @@ void FSemanticSearchModule::StartTrackingEvents()
 
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 
-	// Todo Speed UP
-	//AssetAddedDelegateHandle = AssetRegistry.OnAssetAdded().AddRaw(this, &FSemanticSearchModule::OnAssetAdded);
+	auto UpdateAssetMetadata = [this](TConstArrayView<FAssetData> Assets)
+	{
+		if (bFilesLoaded.load(std::memory_order_acquire))
+		{
+			FHybridSearchIndex::Get().UpdateAssetMetadata(Assets);
+		}
+	};
+
+	AssetAddedDelegateHandle = AssetRegistry.OnAssetsAdded().AddLambda(UpdateAssetMetadata);
+	AssetUpdatedDelegateHandle = AssetRegistry.OnAssetsUpdated().AddLambda(UpdateAssetMetadata);
+	AssetUpdatedOnDiskDelegateHandle = AssetRegistry.OnAssetsUpdatedOnDisk().AddLambda(MoveTemp(UpdateAssetMetadata));
 	PackageSavedDelegateHandle = UPackage::PackageSavedWithContextEvent.AddRaw(this, &FSemanticSearchModule::OnPackageSaved);
 	AssetRenamedDelegateHandle = AssetRegistry.OnAssetRenamed().AddRaw(this, &FSemanticSearchModule::OnAssetRenamed);
 	AssetRemovedDelegateHandle = AssetRegistry.OnAssetRemoved().AddRaw(this, &FSemanticSearchModule::OnAssetRemoved);
 	FilesLoadedDelegateHandle = AssetRegistry.OnFilesLoaded().AddRaw(this, &FSemanticSearchModule::OnFilesLoaded);
-
-	// No pre-exit save: once exit is requested the save worker and FHybridSearchIndex::Save both bail.
-	// Periodic and post-batch saves are what persist the index.
 
 	if (!AssetRegistry.IsLoadingAssets())
 	{
@@ -887,6 +943,7 @@ void FSemanticSearchModule::StartTrackingEvents()
 
 void FSemanticSearchModule::StopTrackingEvents()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSemanticSearchModule::StopTrackingEvents);
 	check(IsInGameThread());
 	for (const TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>& Subscription : VisibilityListSubscriptions)
 	{
@@ -896,6 +953,8 @@ void FSemanticSearchModule::StopTrackingEvents()
 		}
 	}
 	VisibilityListSubscriptions.Empty();
+	FTSTicker::RemoveTicker(VisibilityTickerHandle);
+	VisibilityTickerHandle.Reset();
 	bVisibilityFilterStale = true;
 
 	bFilesLoaded = false;
@@ -915,13 +974,17 @@ void FSemanticSearchModule::StopTrackingEvents()
 	{
 		IAssetRegistry& AssetRegistry = AssetRegistryModule->Get();
 
-		// Todo Speed UP
-		//AssetRegistry.OnAssetAdded().Remove(AssetAddedDelegateHandle);
+		AssetRegistry.OnAssetsAdded().Remove(AssetAddedDelegateHandle);
+		AssetRegistry.OnAssetsUpdated().Remove(AssetUpdatedDelegateHandle);
+		AssetRegistry.OnAssetsUpdatedOnDisk().Remove(AssetUpdatedOnDiskDelegateHandle);
 		AssetRegistry.OnAssetRenamed().Remove(AssetRenamedDelegateHandle);
 		AssetRegistry.OnAssetRemoved().Remove(AssetRemovedDelegateHandle);
 		AssetRegistry.OnFilesLoaded().Remove(FilesLoadedDelegateHandle);
 	}
 
+	AssetAddedDelegateHandle.Reset();
+	AssetUpdatedDelegateHandle.Reset();
+	AssetUpdatedOnDiskDelegateHandle.Reset();
 	PackageSavedDelegateHandle.Reset();
 	AssetRenamedDelegateHandle.Reset();
 	AssetRemovedDelegateHandle.Reset();
@@ -930,6 +993,7 @@ void FSemanticSearchModule::StopTrackingEvents()
 
 void FSemanticSearchModule::ShutdownModule()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSemanticSearchModule::ShutdownModule);
 	GSemanticSearchShuttingDown.store(true, std::memory_order_release);
 	++GSemanticSearchEnabledStateRevision;
 	UnregisterCommands();
@@ -944,17 +1008,14 @@ void FSemanticSearchModule::ShutdownModule()
 	const FGraphEventArray PendingPreparationTasks = MoveTemp(IndexingPreparationTasks);
 	FTaskGraphInterface::Get().WaitUntilTasksComplete(PendingPreparationTasks, ENamedThreads::GameThread);
 
-	if (!bIsInitialized)
+	if (bIsInitialized)
 	{
-		// Initialize() was never called (delayed-init mode with no explicit Initialize), so there
-		// is nothing to tear down: no consumer queue running, no delegates bound, no timers set.
-		return;
+		CancelIndexing();
 	}
-
-	CancelIndexing();
 	FAssetProcessorManager::Get().WaitForCancellation();
 
-	FHybridSearchIndex::Get().StopCommandQueue();
+	// Flush while the file system and task scheduler are still available, including failed disable saves.
+	FHybridSearchIndex::Get().Shutdown();
 
 	if (GEditor)
 	{
@@ -963,6 +1024,125 @@ void FSemanticSearchModule::ShutdownModule()
 	}
 
 	bIsInitialized = false;
+}
+
+namespace
+{
+	FSearchCacheSessionPtr FindProjectSession(FStringView Path, TConstArrayView<FSearchCacheSessionPtr> Sessions)
+	{
+		for (const FSearchCacheSessionPtr& Session : Sessions)
+		{
+			if (Session->Owns(Path))
+			{
+				return Session;
+			}
+		}
+		return nullptr;
+	}
+}
+
+TArray<FSearchCacheSessionPtr> FSemanticSearchModule::CaptureProjectSessions() const
+{
+	FScopeLock Scope(&ProjectCacheLock);
+	return ProjectCaches;
+}
+
+void FSemanticSearchModule::MountProjectCache(const FString& CacheFilePath, TConstArrayView<FString> PackageRoots)
+{
+	check(IsInGameThread());
+	FScopeLock ProjectScope(&ProjectCacheLock);
+	FString Path = FPaths::ConvertRelativePathToFull(CacheFilePath);
+	FPaths::NormalizeFilename(Path);
+	TArray<FString> Roots;
+	for (FString Root : PackageRoots)
+	{
+		Root.RemoveFromEnd(TEXT("/"));
+		if (Root.StartsWith(TEXT("/")) && Root.Len() > 1)
+		{
+			Roots.AddUnique(MoveTemp(Root));
+		}
+	}
+
+	if (Roots.IsEmpty())
+	{
+		return;
+	}
+
+	FSearchCacheSessionPtr Session;
+	for (const FSearchCacheSessionPtr& Existing : ProjectCaches)
+	{
+		if (FPaths::IsSamePath(Existing->Path, Path))
+		{
+			Session = Existing;
+			continue;
+		}
+		for (const FString& Root : Roots)
+		{
+			FSearchCacheSession Candidate;
+			Candidate.AddRoots({Root});
+			const bool bOwnsExisting = Existing->GetRoots().ContainsByPredicate([&Candidate](const FString& ExistingRoot) { return Candidate.Owns(ExistingRoot); });
+			if (Existing->Owns(Root) || bOwnsExisting)
+			{
+				UE_LOGF(LogSemanticSearch, Error, "Project cache ownership overlaps at %ls", *Root);
+				return;
+			}
+		}
+	}
+
+	if (!Session)
+	{
+		Session = MakeShared<FSearchCacheSession, ESPMode::ThreadSafe>();
+		Session->Path = MoveTemp(Path);
+		ProjectCaches.Add(Session);
+	}
+
+	if (!Session->AddRoots(MoveTemp(Roots)) && !Session->bMountFailed.load(std::memory_order_acquire))
+	{
+		return;
+	}
+
+	if (IsEnabled() && bIsInitialized)
+	{
+		// A failed asynchronous mount currently needs another mount request (root refresh or project reopen).
+		// TODO: Retry transient mount failures with backoff while the project session remains active.
+		FHybridSearchIndex::Get().MountProjectCache(MoveTemp(Session));
+	}
+}
+
+void FSemanticSearchModule::UnmountProjectCache(const FString& CacheFilePath)
+{
+	check(IsInGameThread());
+	FScopeLock ProjectScope(&ProjectCacheLock);
+	const FString Path = FPaths::ConvertRelativePathToFull(CacheFilePath);
+	for (int32 Index = 0; Index < ProjectCaches.Num(); ++Index)
+	{
+		const FSearchCacheSessionPtr Session = ProjectCaches[Index];
+		if (!FPaths::IsSamePath(Session->Path, Path))
+		{
+			continue;
+		}
+		Session->bActive.store(false, std::memory_order_release);
+
+		for (auto It = PendingPackageSavedTimers.CreateIterator(); It; ++It)
+		{
+			if (Session->Owns(It.Key().ToString()))
+			{
+				if (GEditor)
+				{
+					GEditor->GetTimerManager()->ClearTimer(It.Value());
+				}
+				It.RemoveCurrent();
+			}
+		}
+
+		if (bIsInitialized)
+		{
+			FHybridSearchIndex::Get().UnmountProjectCache(Session);
+		}
+
+		ProjectCaches.RemoveAt(Index);
+		return;
+	}
 }
 
 void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss)
@@ -976,6 +1156,8 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 	{
 		return;
 	}
+	const FSearchCacheSessionPtr Session = FindProjectSession(AssetData.PackageName.ToString(), CaptureProjectSessions());
+	const FIoHash PackageHash = GetPackageSavedHash(AssetData.PackageName);
 	OnIndexingStarted();
 
 	const uint32 CurIndexId = FHybridSearchIndex::Get().GetIndexId();
@@ -992,7 +1174,7 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 		FIoHash CodebookHash = Index.GetCachedCodebookHash();
 
 		bStarted = FAssetProcessorManager::Get().GetQuantizedIndexingData(AssetData, Context, CodebookHash,
-			[Asset = FAssetData(AssetData), CurIndexId, CapturedEpoch](FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason) mutable
+			[Asset = FAssetData(AssetData), CurIndexId, CapturedEpoch, Session, PackageHash](FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason) mutable
 			{
 				if (!Error.IsEmpty() || Result.QuantizedCodes.IsEmpty())
 				{
@@ -1001,22 +1183,22 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 					{
 						UE_LOGF(LogSemanticSearch, Verbose, "Failed to get quantized codes for %ls: %ls",
 							*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
-						FHybridSearchIndex::Get().MarkFailed(Asset, Reason, CurIndexId);
+						FHybridSearchIndex::Get().MarkFailedForSession(Asset, Reason, PackageHash, CurIndexId, Session);
 					}
 					FSemanticSearchModule::Get().OnIndexingFinished(false, CapturedEpoch, Reason);
 					return;
 				}
 
-				FHybridSearchIndex::Get().AddQuantized(
+				FHybridSearchIndex::Get().AddQuantizedForSession(
 					MoveTemp(Asset), MoveTemp(Result.QuantizedCodes),
-					MoveTemp(Result.Caption), MoveTemp(Result.Keywords), CurIndexId);
+					MoveTemp(Result.Caption), MoveTemp(Result.Keywords), PackageHash, CurIndexId, Session);
 				FSemanticSearchModule::Get().OnIndexingFinished(true, CapturedEpoch);
 			}, bBuildOnMiss);
 	}
 	else
 	{
 		bStarted = FAssetProcessorManager::Get().GetIndexingData(AssetData, Context,
-			[Asset = FAssetData(AssetData), bBuildOnMiss, CurIndexId, CapturedEpoch](FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason) mutable
+			[Asset = FAssetData(AssetData), bBuildOnMiss, CurIndexId, CapturedEpoch, Session, PackageHash](FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason) mutable
 			{
 				if (!Error.IsEmpty() || Result.Embedding.IsEmpty())
 				{
@@ -1029,15 +1211,15 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 								*Asset.GetObjectPathString(),
 								Error.IsEmpty() ? TEXT("empty embedding") : *Error);
 						}
-						FHybridSearchIndex::Get().MarkFailed(Asset, Reason, CurIndexId);
+						FHybridSearchIndex::Get().MarkFailedForSession(Asset, Reason, PackageHash, CurIndexId, Session);
 					}
 					FSemanticSearchModule::Get().OnIndexingFinished(false, CapturedEpoch, Reason);
 					return;
 				}
 
-				FHybridSearchIndex::Get().Add(
+				FHybridSearchIndex::Get().AddForSession(
 					MoveTemp(Asset), MoveTemp(Result.Embedding),
-					MoveTemp(Result.Caption), MoveTemp(Result.Keywords), CurIndexId);
+					MoveTemp(Result.Caption), MoveTemp(Result.Keywords), PackageHash, CurIndexId, Session);
 				FSemanticSearchModule::Get().OnIndexingFinished(true, CapturedEpoch);
 			}, bBuildOnMiss);
 	}
@@ -1053,42 +1235,27 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 	if (AssetData.IsRedirector() || !IsInIndexedFolder(AssetData)) { return; }
 
 	const int64 ID = GetAssetIndexID(AssetData);
+	const FSearchCacheSessionPtr Session = FindProjectSession(AssetData.PackageName.ToString(), CaptureProjectSessions());
 
 	// Skip assets already known to have failed (in either bucket). The retry button — and only the
 	// retry button — can pull retryable failures back into indexing; OnAssetAdded is an auto-retry
 	// path that the user asked to NOT do.
 	FHybridSearchIndex::Get().IsFailedAsync({ID},
-		[this, AssetData = FAssetData(AssetData), ID](TSet<int64>&& FailedIDs)
+		[this, AssetData = FAssetData(AssetData), ID, Session](TSet<int64>&& FailedIDs)
 		{
-			if (FailedIDs.Contains(ID))
+			if ((Session && !Session->bActive.load(std::memory_order_acquire)) || FailedIDs.Contains(ID))
 			{
 				return;
 			}
 
-			if (LoadedPackageHashes.IsEmpty())
-			{
-				const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-				UE_LOGF(LogSemanticSearch, Verbose, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
-				TriggerIndexing(AssetData, Settings && Settings->ShouldAutoIndexUncachedOnStartup());
-				return;
-			}
 
 			// Check staleness asynchronously via consumer thread
 			FHybridSearchIndex::Get().ContainsAsync({ID},
-				[this, AssetData, ID](TSet<int64>&& ContainedIDs)
+				[this, AssetData, ID, Session](TSet<int64>&& ContainedIDs)
 				{
-					if (ContainedIDs.Contains(ID))
+					if ((Session && !Session->bActive.load(std::memory_order_acquire)) || ContainedIDs.Contains(ID))
 					{
-						// Already in index — check staleness via loaded hashes
-						FIoHash StoredHash;
-						if (LoadedPackageHashes.RemoveAndCopyValue(ID, StoredHash))
-						{
-							FIoHash CurrentHash = GetPackageSavedHash(AssetData);
-							if (StoredHash == CurrentHash)
-							{
-								return; // Up to date, skip
-							}
-						}
+						return;
 					}
 
 					const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
@@ -1265,6 +1432,7 @@ void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvi
 
 TSharedPtr<IVectorIndex> FSemanticSearchModule::CreateShippedVectorIndex(int32 Dimension) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSemanticSearchModule::CreateShippedVectorIndex);
 	const FString CodebookPath = FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType::PQ);
 	if (!ShippedCodebookData.IsEmpty())
 	{
@@ -1347,7 +1515,7 @@ void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 		return;
 	}
 	ApplyHttpOverrides();
-	IndexAssetsBatch(MoveTemp(Filtered), /*bBuildOnMiss=*/true);
+	IndexAssetsBatch(MoveTemp(Filtered), /*bBuildOnMiss=*/true, CaptureProjectSessions());
 }
 
 void FSemanticSearchModule::OnIndexingStarted()
@@ -1531,6 +1699,7 @@ void FSemanticSearchModule::ResetProgressState()
 
 void FSemanticSearchModule::OnFilesLoaded()
 {
+	MarkVisibilityFilterStale();
 	// Guard against OnFilesLoaded being called multiple times by the asset registry
 	if (bFilesLoaded)
 	{
@@ -1541,19 +1710,6 @@ void FSemanticSearchModule::OnFilesLoaded()
 	bFilesLoaded = true;
 	RegisterDefaultAssetProcessors();
 
-	// Anything left in LoadedPackageHashes was not seen during OnAssetAdded — the asset was deleted
-	// if (!LoadedPackageHashes.IsEmpty())
-	// {
-	// 	for (const auto& [ID, Hash] : LoadedPackageHashes)
-	// 	{
-	// 		FHybridSearchIndex::Get().RemoveById(ID);
-	// 	}
-	// 	UE_LOGF(LogSemanticSearch, Log, "Removed %d orphaned entries from loaded index", LoadedPackageHashes.Num());
-	// 	LoadedPackageHashes.Empty();
-	// }
-
-	// Purge of stale pre-processor-failed IDs is folded into the SaveIndex pass below — that pass
-	// already enumerates the AssetRegistry, so we piggyback on it instead of scanning twice.
 	// When nothing is indexed and no failures were loaded there is nothing to save or purge, and enumerating every
 	// asset to find that out takes seconds, so skip it; the periodic and exit saves still run.
 	const FSemanticSearchIndexStats Stats = FHybridSearchIndex::Get().GetCachedIndexStats();
@@ -1686,8 +1842,8 @@ void FSemanticSearchModule::CancelIndexing()
 	}
 
 	const int32 PersistableOutcomes = IndexingCompleted + IndexingPreProcessorFailed;
-	// Disable removes the periodic save, including for batches whose counters were reset.
-	if ((PersistableOutcomes > 0 || !IsEnabled()) && !IsEngineExitRequested())
+	// Disabling persists pending records as part of unloading.
+	if (PersistableOutcomes > 0 && IsEnabled() && !IsEngineExitRequested())
 	{
 		SaveIndex();
 	}
@@ -1993,7 +2149,7 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 	StartIndexingPreparation(EIndexingMode::All, bBuildOnMiss, !bForceBuild);
 }
 
-void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss)
+void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss, TArray<FSearchCacheSessionPtr> Sessions)
 {
 	check(IsInGameThread());
 	const FAssetIndexingContext Context = FAssetProcessorManager::Get().CaptureIndexingContext();
@@ -2018,7 +2174,7 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex,
 		return Task->IsComplete();
 	});
 	IndexingPreparationTasks.Add(FFunctionGraphTask::CreateAndDispatchWhenReady(
-		[this, Assets = MoveTemp(AssetsToIndex), Context, CurIndexId, CurEpoch, bQuantized, CodebookHash, bBuildOnMiss]()
+		[this, Assets = MoveTemp(AssetsToIndex), Context, CurIndexId, CurEpoch, bQuantized, CodebookHash, bBuildOnMiss, Sessions = MoveTemp(Sessions)]()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_PrepareDDCBatches);
 			if (!IsEnabled() || !FAssetProcessorManager::Get().IsIndexingContextCurrent(Context)
@@ -2026,34 +2182,61 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex,
 			{
 				return;
 			}
+
+			TSharedRef<TMap<int64, FIoHash>, ESPMode::ThreadSafe> CapturedPackageHashes = MakeShared<TMap<int64, FIoHash>, ESPMode::ThreadSafe>();
+			CapturedPackageHashes->Reserve(Assets.Num());
+			for (const FAssetData& Asset : Assets)
+			{
+				if (Context.IsCanceled())
+				{
+					return;
+				}
+				CapturedPackageHashes->Add(GetAssetIndexID(Asset), GetPackageSavedHash(Asset.PackageName));
+			}
+
+			const TSharedRef<const TMap<int64, FIoHash>, ESPMode::ThreadSafe> PackageHashes = CapturedPackageHashes;
 			if (bQuantized)
 			{
 				FAssetProcessorManager::Get().BatchGetQuantizedIndexingData(Assets, Context, CodebookHash,
-					[this, CurIndexId, CurEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
+					[this, CurIndexId, CurEpoch, Sessions, PackageHashes](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 					{
+						const FIoHash& PackageHash = PackageHashes->FindChecked(GetAssetIndexID(Asset));
+						const FSearchCacheSessionPtr Session = FindProjectSession(Asset.PackageName.ToString(), Sessions);
+						if (Session && !Session->bActive.load(std::memory_order_acquire))
+						{
+							OnIndexingFinished(false, CurEpoch);
+							return;
+						}
 						if (!Error.IsEmpty() || Result.QuantizedCodes.IsEmpty())
 						{
 							if (Reason != EAssetIndexFailureReason::None)
 							{
 								UE_LOGF(LogSemanticSearch, Verbose, "Failed to get quantized codes for %ls: %ls",
 									*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
-								FHybridSearchIndex::Get().MarkFailed(Asset, Reason, CurIndexId);
+								FHybridSearchIndex::Get().MarkFailedForSession(Asset, Reason, PackageHash, CurIndexId, Session);
 							}
 							OnIndexingFinished(false, CurEpoch, Reason);
 							return;
 						}
 
-						FHybridSearchIndex::Get().AddQuantized(
+						FHybridSearchIndex::Get().AddQuantizedForSession(
 							FAssetData(Asset), MoveTemp(Result.QuantizedCodes),
-							MoveTemp(Result.Caption), MoveTemp(Result.Keywords), CurIndexId);
+							MoveTemp(Result.Caption), MoveTemp(Result.Keywords), PackageHash, CurIndexId, Session);
 						OnIndexingFinished(true, CurEpoch);
 					}, bBuildOnMiss);
 			}
 			else
 			{
 				FAssetProcessorManager::Get().BatchGetIndexingData(Assets, Context,
-					[this, CurIndexId, bBuildOnMiss, CurEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
+					[this, CurIndexId, bBuildOnMiss, CurEpoch, Sessions, PackageHashes](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 					{
+						const FIoHash& PackageHash = PackageHashes->FindChecked(GetAssetIndexID(Asset));
+						const FSearchCacheSessionPtr Session = FindProjectSession(Asset.PackageName.ToString(), Sessions);
+						if (Session && !Session->bActive.load(std::memory_order_acquire))
+						{
+							OnIndexingFinished(false, CurEpoch);
+							return;
+						}
 						if (!Error.IsEmpty() || Result.Embedding.IsEmpty())
 						{
 							if (Reason != EAssetIndexFailureReason::None)
@@ -2073,15 +2256,15 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex,
 											Error.IsEmpty() ? TEXT("empty embedding") : *Error);
 									}
 								}
-								FHybridSearchIndex::Get().MarkFailed(Asset, Reason, CurIndexId);
+								FHybridSearchIndex::Get().MarkFailedForSession(Asset, Reason, PackageHash, CurIndexId, Session);
 							}
 							OnIndexingFinished(false, CurEpoch, Reason);
 							return;
 						}
 
-						FHybridSearchIndex::Get().Add(
+						FHybridSearchIndex::Get().AddForSession(
 							FAssetData(Asset), MoveTemp(Result.Embedding),
-							MoveTemp(Result.Caption), MoveTemp(Result.Keywords), CurIndexId);
+							MoveTemp(Result.Caption), MoveTemp(Result.Keywords), PackageHash, CurIndexId, Session);
 						OnIndexingFinished(true, CurEpoch);
 					}, bBuildOnMiss);
 			}
@@ -2135,75 +2318,11 @@ void FSemanticSearchModule::SaveIndex()
 		return;
 	}
 
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	// Serialize scans so periodic saves cannot fan out into concurrent full-registry sweeps.
-	FGraphEventArray Prerequisites;
-	if (SavePreparationTask)
+	if (!ShouldUseShippedCodebook() && ProjectCaches.IsEmpty())
 	{
-		Prerequisites.Add(SavePreparationTask);
+		Index.Save(GetSavedIndexPath(), Index.GetIndexId());
 	}
-	SavePreparationTask = FFunctionGraphTask::CreateAndDispatchWhenReady(
-		[&AssetRegistry, IndexId = Index.GetIndexId(), IndexedPaths = GetIndexedPaths(),
-			IndexPath = GetSavedIndexPath(), FailedPath = GetPreProcessorFailedPath()]() mutable
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_PrepareIndexSave);
-			FHybridSearchIndex& Index = FHybridSearchIndex::Get();
-			const auto ShouldAbort = []()
-			{
-				return GSemanticSearchShuttingDown.load(std::memory_order_acquire) || IsEngineExitRequested();
-			};
-			if (ShouldAbort() || IndexId != Index.GetIndexId())
-			{
-				return;
-			}
-
-			constexpr uint32 BucketCount = 16;
-			TStripedMap<BucketCount, int64, FIoHash> AllHashes;
-			TUniquePtr<TStripedSet<BucketCount, int64>> IndexedFolderIDs = MakeUnique<TStripedSet<BucketCount, int64>>();
-			// Package-data lookups reenter the registry, so do not use NonReentrant enumeration.
-			AssetRegistry.EnumerateAllAssets(
-				[&AllHashes, &IndexedFolderIDs, &AssetRegistry, &IndexedPaths, &ShouldAbort](const FAssetData& Asset)
-				{
-					// A full-registry scan takes seconds and ShutdownModule waits on it.
-					if (ShouldAbort())
-					{
-						return false;
-					}
-					const int64 ID = GetAssetIndexID(Asset);
-					if (TOptional<FAssetPackageData> PackageData = AssetRegistry.GetAssetPackageDataCopy(Asset.PackageName))
-					{
-						AllHashes.Add(ID, PackageData->GetPackageSavedHash());
-					}
-					const FNameBuilder PackageName(Asset.PackageName);
-					if (!Asset.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(PackageName.ToView(), IndexedPaths))
-					{
-						IndexedFolderIDs->Add(ID);
-					}
-					return true;
-				}, UE::AssetRegistry::EEnumerateAssetsFlags::Parallel | UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets);
-			// An aborted scan is partial; saving it would purge entries for assets it never visited.
-			if (ShouldAbort())
-			{
-				return;
-			}
-
-			TMap<int64, FIoHash> PackageHashes;
-			PackageHashes.Reserve(AllHashes.Num());
-			AllHashes.ForEach([&PackageHashes](const TPair<int64, FIoHash>& Pair)
-			{
-				PackageHashes.Add(Pair.Key, Pair.Value);
-			});
-			Index.Save(MoveTemp(IndexPath), MoveTemp(FailedPath), MoveTemp(PackageHashes),
-				[IndexedFolderIDs = MoveTemp(IndexedFolderIDs)](int64 ID)
-				{
-					return IndexedFolderIDs->Contains(ID);
-				}, IndexId);
-		}, TStatId(), &Prerequisites, ENamedThreads::AnyBackgroundThreadNormalTask);
-	IndexingPreparationTasks.RemoveAll([](const FGraphEventRef& Task)
-	{
-		return Task->IsComplete();
-	});
-	IndexingPreparationTasks.Add(SavePreparationTask);
+	Index.SaveProjectCaches();
 }
 
 void FSemanticSearchModule::SearchAsync(

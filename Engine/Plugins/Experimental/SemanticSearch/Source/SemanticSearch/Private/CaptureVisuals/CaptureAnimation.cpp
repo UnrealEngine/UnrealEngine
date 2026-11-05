@@ -104,7 +104,7 @@ struct FAnimCapturePreviewState : public TSharedFromThis<FAnimCapturePreviewStat
 	static constexpr int32  MIN_RENDER_PROBES  = 3;
 	static constexpr double JOB_TIMEOUT_SECS   = 120.0;
 	static constexpr float  PREVIEW_FOV        = 53.43f;
-	static constexpr float  DEFAULT_PITCH      = 10.f;
+	static constexpr float  DefaultPitch       = 10.f;
 	static constexpr float  DEFAULT_YAW        = 270.f;
 	static constexpr float  DEFAULT_PADDING    = 0.f;
 
@@ -173,7 +173,7 @@ struct FAnimCapturePreviewState : public TSharedFromThis<FAnimCapturePreviewStat
 		if (!CamBox.IsValid) { CamBox = FBox(FVector::ZeroVector, FVector(50.f)); }
 
 		State->Camera = ComputeCameraForBox(
-			{ CamBox }, CamBox.GetCenter(), PREVIEW_FOV, DEFAULT_PADDING, DEFAULT_PITCH, DEFAULT_YAW);
+			{ CamBox }, CamBox.GetCenter(), PREVIEW_FOV, DEFAULT_PADDING, DefaultPitch, DEFAULT_YAW);
 
 		if (UAnimSingleNodeInstance* Inst = Cast<UAnimSingleNodeInstance>(SKC->GetAnimInstance()))
 		{
@@ -203,7 +203,7 @@ struct FAnimCapturePreviewState : public TSharedFromThis<FAnimCapturePreviewStat
 			{
 				State->Camera = ComputeCameraForBox(
 					FrameBoxes, UnionBox.GetCenter(),
-					PREVIEW_FOV, DEFAULT_PADDING, DEFAULT_PITCH, DEFAULT_YAW);
+					PREVIEW_FOV, DEFAULT_PADDING, DefaultPitch, DEFAULT_YAW);
 
 				// Project the 8 AABB corners of every frame into the now-fixed camera and
 				// take the union 2D bbox. This gives us a tight crop window so output frames

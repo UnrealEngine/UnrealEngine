@@ -30,6 +30,7 @@ FPQVectorIndex::FPQVectorIndex(int32 InDimension, int32 InSubvectorSize, int32 I
 	check(Dimension % SubvectorSize == 0);
 	faiss::IndexPQ* PQIndex = new faiss::IndexPQ(Dimension, NumSubquantizers, NBits);
 	IndexWithIDs = new faiss::IndexIDMap2(PQIndex);
+	IndexWithIDs->own_fields = true;
 }
 
 FPQVectorIndex::FPQVectorIndex(int32 InDimension, int32 InSubvectorSize, int32 InNBits, faiss::IndexIDMap2* InIndex)
@@ -39,6 +40,7 @@ FPQVectorIndex::FPQVectorIndex(int32 InDimension, int32 InSubvectorSize, int32 I
 	, NBits(InNBits)
 	, IndexWithIDs(InIndex)
 {
+	IndexWithIDs->own_fields = true;
 }
 
 FPQVectorIndex::~FPQVectorIndex()
@@ -158,24 +160,14 @@ bool FPQVectorIndex::Update(int64 OldID, int64 NewID)
 
 int64 FPQVectorIndex::EstimateMemoryBytes() const
 {
-
-	const faiss::IndexPQ* PQIndex = static_cast<const faiss::IndexPQ*>(IndexWithIDs->index);
-	const int64 Count = IndexWithIDs->ntotal;
-	const int64 CodeSize = PQIndex->pq.code_size;
-
-	// PQ codes storage
-	const int64 CodesBytes = Count * CodeSize;
-
-	// Codebook: M * ksub * dsub * sizeof(float)
-	const int64 M = PQIndex->pq.M;
-	const int64 Ksub = 1LL << PQIndex->pq.nbits;
-	const int64 Dsub = PQIndex->pq.dsub;
-	const int64 CodebookBytes = M * Ksub * Dsub * sizeof(float);
-
-	// ID map + rev_map overhead (~24 bytes per entry: 8 for id_map + ~16 for rev_map hash entry)
-	const int64 IDOverhead = Count * 24;
-
-	return CodesBytes + CodebookBytes + IDOverhead;
+	const faiss::IndexPQ* Index = static_cast<const faiss::IndexPQ*>(IndexWithIDs->index);
+	const int64 CodesBytes = Index->codes.is_owned ? Index->codes.owned_data.capacity() : Index->codes.size();
+	const int64 IDBytes = IndexWithIDs->id_map.capacity() * sizeof(faiss::idx_t)
+		+ IndexWithIDs->rev_map.bucket_count() * sizeof(void*)
+		+ IndexWithIDs->rev_map.size() * (sizeof(faiss::idx_t) * 2 + sizeof(void*) * 2);
+	const int64 CodebookBytes = (Index->pq.centroids.capacity() + Index->pq.transposed_centroids.capacity()
+		+ Index->pq.centroids_sq_lengths.capacity()) * sizeof(float);
+	return CodesBytes + IDBytes + CodebookBytes;
 }
 
 void FPQVectorIndex::Search(
@@ -361,23 +353,50 @@ TArray<uint8> FPQVectorIndex::Quantize(TConstArrayView<float> Vectors, int64 Num
 	return Codes;
 }
 
+int32 FPQVectorIndex::GetCodeSize() const
+{
+	return static_cast<int32>(static_cast<const faiss::IndexPQ*>(IndexWithIDs->index)->pq.code_size);
+}
+
+bool FPQVectorIndex::Decode(TConstArrayView<uint8> Codes, TArray<float>& OutEmbedding) const
+{
+	if (!IsTrained() || Codes.Num() != GetCodeSize())
+	{
+		return false;
+	}
+	OutEmbedding.SetNumUninitialized(Dimension);
+	static_cast<const faiss::IndexPQ*>(IndexWithIDs->index)->pq.decode(Codes.GetData(), OutEmbedding.GetData());
+	return true;
+}
+
 int64 FPQVectorIndex::GetCount() const
 {
 
 	return IndexWithIDs->ntotal;
 }
 
-TArray64<uint8> FPQVectorIndex::Serialize() const
+void FPQVectorIndex::Reserve(int32 VectorCount)
 {
+	faiss::IndexPQ* Index = static_cast<faiss::IndexPQ*>(IndexWithIDs->index);
+	if (Index->codes.is_owned)
+	{
+		Index->codes.owned_data.reserve(size_t(VectorCount) * Index->pq.code_size);
+		Index->codes.resize(Index->codes.size());
+	}
+	IndexWithIDs->id_map.reserve(VectorCount);
+	IndexWithIDs->rev_map.reserve(VectorCount);
+}
 
-	faiss::VectorIOWriter Writer;
-	faiss::write_index(IndexWithIDs, &Writer);
-
-	TArray64<uint8> Result;
-	Result.Append(
-		reinterpret_cast<const uint8*>(Writer.data.data()),
-		static_cast<int64>(Writer.data.size()));
-	return Result;
+void FPQVectorIndex::Shrink()
+{
+	faiss::MaybeOwnedVector<uint8_t>& Codes = static_cast<faiss::IndexPQ*>(IndexWithIDs->index)->codes;
+	if (Codes.is_owned)
+	{
+		Codes.owned_data.shrink_to_fit();
+		Codes.resize(Codes.size());
+	}
+	IndexWithIDs->id_map.shrink_to_fit();
+	IndexWithIDs->rev_map.rehash(0);
 }
 
 TArray<uint8> FPQVectorIndex::SerializeCodebook() const
@@ -485,41 +504,6 @@ TUniquePtr<FPQVectorIndex> FPQVectorIndex::DeserializeCodebook(TConstArrayView<u
 	delete PQ;
 
 	faiss::IndexIDMap2* IDMapIndex = new faiss::IndexIDMap2(PQIndex);
-	return TUniquePtr<FPQVectorIndex>(new FPQVectorIndex(ExpectedDimension, LoadedSubvectorSize, LoadedNBits, IDMapIndex));
-}
-
-TUniquePtr<FPQVectorIndex> FPQVectorIndex::Deserialize(TConstArrayView64<uint8> Data, int32 ExpectedDimension)
-{
-	faiss::VectorIOReader Reader;
-	Reader.data.assign(Data.GetData(), Data.GetData() + Data.Num());
-
-	faiss::Index* LoadedIndex = faiss::read_index(&Reader);
-	if (!LoadedIndex || LoadedIndex->d != ExpectedDimension)
-	{
-		delete LoadedIndex;
-		return nullptr;
-	}
-
-	faiss::IndexIDMap2* IDMapIndex = static_cast<faiss::IndexIDMap2*>(LoadedIndex);
-	IDMapIndex->construct_rev_map();
-
-	faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(IDMapIndex->index);
-	const int32 LoadedM = static_cast<int32>(PQIndex->pq.M);
-	const int32 LoadedNBits = static_cast<int32>(PQIndex->pq.nbits);
-
-	// Same defense as DeserializeCodebook — catches files where the wrapper byte says PQ but the
-	// inner faiss index is actually a different type (e.g., IndexFlat saved with a PQ label),
-	// which makes the static_cast above UB and reads garbage from PQIndex->pq.M.
-	if (LoadedM <= 0 || ExpectedDimension % LoadedM != 0)
-	{
-		UE_LOGF(LogSemanticSearch, Warning,
-			"PQ index rejected: invalid M=%d for dimension=%d (likely a mis-labeled or corrupt file)",
-			LoadedM, ExpectedDimension);
-		delete LoadedIndex;
-		return nullptr;
-	}
-	const int32 LoadedSubvectorSize = ExpectedDimension / LoadedM;
-
 	return TUniquePtr<FPQVectorIndex>(new FPQVectorIndex(ExpectedDimension, LoadedSubvectorSize, LoadedNBits, IDMapIndex));
 }
 

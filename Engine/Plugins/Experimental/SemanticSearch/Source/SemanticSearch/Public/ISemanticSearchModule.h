@@ -60,6 +60,14 @@ namespace UE::SemanticSearch
 
 		/** True while enabled and Initialize() has run successfully. */
 		virtual bool IsInitialized() const = 0;
+
+		/** Attach a project's cache and package roots. Roots identify ownership, not permissions.
+		 *  Game thread only. Definitions survive feature disable/re-enable. Disk work is asynchronous. */
+		virtual void MountProjectCache(const FString& CacheFilePath, TConstArrayView<FString> PackageRoots) = 0;
+
+		/** Invalidate project indexing, save pending changes, and evict its resident assets asynchronously.
+		 *  Call on the game thread before unloading the project's plugins. Failed saves remain retryable. */
+		virtual void UnmountProjectCache(const FString& CacheFilePath) = 0;
 		/** Index a single asset, always building from the backend if not already cached. */
 		virtual void IndexAsset(const FAssetData& AssetData) = 0;
 

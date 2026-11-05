@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TextIndex/BM25Index.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/VarInt.h"
 
 #include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
@@ -12,12 +14,6 @@
 
 namespace UE::SemanticSearch
 {
-
-struct FBM25IndexHeader
-{
-	static constexpr uint32 Magic = 0x424D3235; // "BM25"
-	static constexpr uint32 Version = 1;
-};
 
 // ---------------------------------------------------------------------------
 // Varint encoding for delta-compressed DocIDs
@@ -149,20 +145,29 @@ void Encode(TArray<uint8>& Buffer,
 		return;
 	}
 
-	// Geometric-growth Reserve (Max(Max*2, Required)) so aggregate realloc stays O(NumEntries)
+	// Asset-name terms often occur in only one document; no grouping or sorting is needed.
+	if (NumEntries == 1)
+	{
+		Buffer.Reserve(Buffer.Num() + 12);
+		Buffer.Add(Entries[0].TermFreq);
+		Varint::Write(Buffer, 1);
+		Varint::Write(Buffer, static_cast<uint64>(Entries[0].DocID));
+		return;
+	}
+
+	uint32 Counts[256] = {};
+	int32 NumGroups = 0;
+	for (const FPostingEntry& Entry : Entries)
+	{
+		NumGroups += Counts[Entry.TermFreq]++ == 0;
+	}
+	// Reserve for the frequency groups actually present, retaining geometric growth.
 	const int64 Required = static_cast<int64>(Buffer.Num())
 		+ static_cast<int64>(NumEntries) * 10
-		+ 256 * 11;
+		+ NumGroups * 11;
 	if (Buffer.Max() < Required)
 	{
 		Buffer.Reserve(FMath::Max<int64>(Buffer.Max() * 2, Required));
-	}
-
-	// Counting sort on TermFreq: TF is uint8 has a very low entropy in practice
-	uint32 Counts[256] = {};
-	for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
-	{
-		++Counts[Entries[EntryIndex].TermFreq];
 	}
 
 	// Exclusive prefix sum -> bucket start offsets within SortScratch.
@@ -591,64 +596,264 @@ void FBM25Index::GetMergedPostingList(uint32 TokenHash, FMergedPostingSet& OutEn
 	}
 }
 
-void FBM25Index::Add(int64 ID, FStringView AssetPath, FStringView Caption, TConstArrayView<FString> Keywords)
+TArray<uint8> FBM25Index::BuildDocument(FStringView AssetPath, FStringView Caption, TConstArrayView<FString> Keywords)
 {
-	// Tokenize all fields
-	TArray<uint32> AllTokens;
-	AllTokens.Append(Tokenizer::Tokenize(AssetPath));
-	AllTokens.Append(Tokenizer::Tokenize(Caption));
+	TArray<uint32> Tokens = Tokenizer::Tokenize(AssetPath);
+	Tokens.Append(Tokenizer::Tokenize(Caption));
 	for (const FString& Keyword : Keywords)
 	{
-		AllTokens.Append(Tokenizer::Tokenize(Keyword));
+		Tokens.Append(Tokenizer::Tokenize(Keyword));
 	}
-
-	if (AllTokens.Num() == 0)
+	if (Tokens.IsEmpty())
 	{
+		return {};
+	}
+	TMap<uint32, uint8> Frequencies;
+	for (uint32 Token : Tokens)
+	{
+		uint8& Frequency = Frequencies.FindOrAdd(Token);
+		Frequency += Frequency < MAX_uint8 ? 1 : 0;
+	}
+	Frequencies.KeySort([](uint32 Left, uint32 Right) { return Left < Right; });
+	const int32 TermCount = Frequencies.Num();
+	int32 ExceptionCount = 0;
+	for (const TPair<uint32, uint8>& Term : Frequencies)
+	{
+		ExceptionCount += Term.Value != 1;
+	}
+	uint8 PackedCount[5];
+	const uint32 CountBytes = WriteVarUInt(uint32(TermCount), PackedCount);
+	const int32 MaskOffset = sizeof(uint16) + CountBytes + TermCount * sizeof(uint32);
+	const int32 MaskBytes = (TermCount + 7) / 8;
+	int32 FrequencyOffset = MaskOffset + MaskBytes;
+	TArray<uint8> Document;
+	Document.SetNumZeroed(FrequencyOffset + ExceptionCount);
+	FMemoryWriter Ar(Document);
+	uint16 Length = static_cast<uint16>(FMath::Min(Tokens.Num(), int32(MAX_uint16)));
+	Ar << Length;
+	Ar.Serialize(PackedCount, CountBytes);
+	int32 TermIndex = 0;
+	for (const TPair<uint32, uint8>& Term : Frequencies)
+	{
+		uint32 Hash = Term.Key;
+		Ar << Hash;
+		// Most terms occur once. Only exceptions need an explicit frequency byte.
+		if (Term.Value != 1)
+		{
+			Document[MaskOffset + TermIndex / 8] |= uint8(1 << (TermIndex % 8));
+			Document[FrequencyOffset++] = Term.Value;
+		}
+		++TermIndex;
+	}
+	return Document;
+}
+
+namespace
+{
+
+struct FDocumentView
+{
+	uint16 Length = 0;
+	int32 TermCount = 0;
+	const uint8* Terms = nullptr;
+	const uint8* FrequencyMask = nullptr;
+	const uint8* Frequencies = nullptr;
+};
+
+bool ReadDocumentView(TConstArrayView<uint8> Document, FDocumentView& OutDocument)
+{
+	if (Document.Num() < int32(sizeof(uint16) + 1))
+	{
+		return false;
+	}
+	FMemory::Memcpy(&OutDocument.Length, Document.GetData(), sizeof(uint16));
+	const uint8* CountData = Document.GetData() + sizeof(uint16);
+	uint32 CountBytes = MeasureVarUInt(CountData);
+	if (!OutDocument.Length || CountBytes > 5 || sizeof(uint16) + CountBytes > uint32(Document.Num()))
+	{
+		return false;
+	}
+	const uint64 DecodedTermCount = ReadVarUInt(CountData, CountBytes);
+	if (!DecodedTermCount || DecodedTermCount > uint64(Document.Num()) / sizeof(uint32)
+		|| CountBytes != MeasureVarUInt(DecodedTermCount))
+	{
+		return false;
+	}
+	OutDocument.TermCount = int32(DecodedTermCount);
+	const int32 TermsOffset = sizeof(uint16) + CountBytes;
+	const int64 MaskOffset = int64(TermsOffset) + int64(OutDocument.TermCount) * sizeof(uint32);
+	const int32 MaskBytes = (OutDocument.TermCount + 7) / 8;
+	if (MaskOffset + MaskBytes > Document.Num())
+	{
+		return false;
+	}
+	OutDocument.Terms = Document.GetData() + TermsOffset;
+	OutDocument.FrequencyMask = Document.GetData() + MaskOffset;
+	if (OutDocument.TermCount % 8 && (OutDocument.FrequencyMask[MaskBytes - 1] >> (OutDocument.TermCount % 8)) != 0)
+	{
+		return false;
+	}
+	const int32 FrequenciesOffset = int32(MaskOffset) + MaskBytes;
+	OutDocument.Frequencies = Document.GetData() + FrequenciesOffset;
+	int32 FrequencyOffset = FrequenciesOffset;
+	uint32 PreviousHash = 0;
+	for (int32 TermIndex = 0; TermIndex < OutDocument.TermCount; ++TermIndex)
+	{
+		uint32 Hash = 0;
+		FMemory::Memcpy(&Hash, OutDocument.Terms + TermIndex * sizeof(uint32), sizeof(uint32));
+		if ((TermIndex > 0 && Hash <= PreviousHash)
+			|| ((OutDocument.FrequencyMask[TermIndex / 8] & (1 << (TermIndex % 8)))
+				&& (FrequencyOffset >= Document.Num() || Document[FrequencyOffset++] <= 1)))
+		{
+			return false;
+		}
+		PreviousHash = Hash;
+	}
+	return FrequencyOffset == Document.Num();
+}
+
+}
+
+bool FBM25Index::AddDocument(int64 ID, TConstArrayView<uint8> Document)
+{
+	FDocumentView View;
+	if (!ReadDocumentView(Document, View))
+	{
+		return false;
+	}
+	Remove(ID);
+	const uint8* Frequency = View.Frequencies;
+	for (int32 TermIndex = 0; TermIndex < View.TermCount; ++TermIndex)
+	{
+		uint32 Hash = 0;
+		FMemory::Memcpy(&Hash, View.Terms + TermIndex * sizeof(uint32), sizeof(uint32));
+		const uint8 TermFrequency = (View.FrequencyMask[TermIndex / 8] & (1 << (TermIndex % 8))) ? *Frequency++ : 1;
+		TArray<FPostingEntry>& Postings = StagingPostings.FindOrAdd(Hash);
+		const int64 PreviousBytes = Postings.GetAllocatedSize();
+		Postings.Add(FPostingEntry{ID, TermFrequency});
+		StagingPostingBytes += int64(Postings.GetAllocatedSize()) - PreviousBytes;
+	}
+	DocLengths.Add(ID, View.Length);
+	TotalTokenCount += View.Length;
+	return true;
+}
+
+int32 FBM25Index::AddDocuments(TConstArrayView<FDocument> Documents)
+{
+	if (Documents.IsEmpty())
+	{
+		return 0;
+	}
+	if (Documents.Num() == 1)
+	{
+		return AddDocument(Documents[0].ID, Documents[0].Bytes) ? 1 : 0;
+	}
+	TArray<int64, TInlineAllocator<256>> ReplacementIDs;
+	for (const FDocument& Document : Documents)
+	{
+		FDocumentView View;
+		if (DocLengths.Contains(Document.ID) && ReadDocumentView(Document.Bytes, View))
+		{
+			ReplacementIDs.Add(Document.ID);
+		}
+	}
+	Remove(ReplacementIDs);
+	struct FBatchPosting
+	{
+		int64 ID;
+		int32 Next;
+		uint8 Frequency;
+	};
+	struct FBatchPostingList
+	{
+		uint32 Hash;
+		int32 First = INDEX_NONE;
+		int32 Count = 0;
+	};
+	// Bound scratch independently of document size and the number of selected assets.
+	constexpr int32 MaxBatchPostings = 4096;
+	TArray<FBatchPosting> Batch;
+	TArray<FBatchPostingList> Lists;
+	Batch.Reserve(MaxBatchPostings);
+	Lists.Reserve(MaxBatchPostings);
+	FHashTable ListHashes(MaxBatchPostings, MaxBatchPostings);
+	auto Flush = [this, &Batch, &Lists, &ListHashes]()
+	{
+		for (const FBatchPostingList& List : Lists)
+		{
+			TArray<FPostingEntry>& Postings = StagingPostings.FindOrAdd(List.Hash);
+			const int64 PreviousBytes = Postings.GetAllocatedSize();
+			int32 Offset = Postings.AddUninitialized(List.Count);
+			for (int32 Index = List.First; Index != INDEX_NONE; Index = Batch[Index].Next)
+			{
+				Postings[Offset++] = FPostingEntry{Batch[Index].ID, Batch[Index].Frequency};
+			}
+			StagingPostingBytes += int64(Postings.GetAllocatedSize()) - PreviousBytes;
+		}
+		Batch.Reset();
+		Lists.Reset();
+		ListHashes.Clear();
+	};
+	int32 Added = 0;
+	for (const FDocument& Document : Documents)
+	{
+		FDocumentView View;
+		if (!ReadDocumentView(Document.Bytes, View))
+		{
+			continue;
+		}
+		const uint8* Frequency = View.Frequencies;
+		for (int32 TermIndex = 0; TermIndex < View.TermCount; ++TermIndex)
+		{
+			if (Batch.Num() == MaxBatchPostings)
+			{
+				Flush();
+			}
+			uint32 Hash = 0;
+			FMemory::Memcpy(&Hash, View.Terms + TermIndex * sizeof(uint32), sizeof(uint32));
+			const uint8 TermFrequency = (View.FrequencyMask[TermIndex / 8] & (1 << (TermIndex % 8))) ? *Frequency++ : 1;
+			uint32 ListIndex = ListHashes.First(Hash);
+			while (ListHashes.IsValid(ListIndex) && Lists[ListIndex].Hash != Hash)
+			{
+				ListIndex = ListHashes.Next(ListIndex);
+			}
+			if (!ListHashes.IsValid(ListIndex))
+			{
+				ListIndex = Lists.Add(FBatchPostingList{Hash});
+				ListHashes.Add(Hash, ListIndex);
+			}
+			FBatchPostingList& List = Lists[ListIndex];
+			List.First = Batch.Add(FBatchPosting{Document.ID, List.First, TermFrequency});
+			++List.Count;
+		}
+		DocLengths.Add(Document.ID, View.Length);
+		TotalTokenCount += View.Length;
+		++Added;
+	}
+	Flush();
+	return Added;
+}
+
+void FBM25Index::ReserveDocuments(int32 DocumentCount)
+{
+	DocLengths.Reserve(DocumentCount);
+}
+
+void FBM25Index::Shrink()
+{
+	if (DocLengths.IsEmpty())
+	{
+		Clear();
 		return;
 	}
-
-	// Build term frequency map
-	TMap<uint32, uint8> TermFreqs;
-	for (uint32 Hash : AllTokens)
-	{
-		uint8& Freq = TermFreqs.FindOrAdd(Hash, 0);
-		if (Freq < 255)
-		{
-			Freq++;
-		}
-	}
-
-	// If this document already exists, invalidate old entries
-	if (DocLengths.Contains(ID))
-	{
-		if (uint16* OldLen = DocLengths.Find(ID))
-		{
-			TotalTokenCount -= *OldLen;
-		}
-		DocLengths.Remove(ID);
-
-		// Mark removed so compacted entries are masked in GetMergedPostingList
-		RemovedIDs.Add(ID);
-
-		// Purge old staging entries for this DocID
-		for (auto& [Hash, Entries] : StagingPostings)
-		{
-			Entries.RemoveAll([ID](const FPostingEntry& E) { return E.DocID == ID; });
-		}
-	}
-
-	// Add to staging posting lists
-	for (const auto& Pair : TermFreqs)
-	{
-		FPostingEntry Entry;
-		Entry.DocID = ID;
-		Entry.TermFreq = Pair.Value;
-		StagingPostings.FindOrAdd(Pair.Key).Add(Entry);
-	}
-
-	const uint16 DocLen = static_cast<uint16>(FMath::Min(AllTokens.Num(), (int32)MAX_uint16));
-	DocLengths.Add(ID, DocLen);
-	TotalTokenCount += DocLen;
+	Compact();
+	PostingData.Shrink();
+	PostingIndex.Compact();
+	PostingIndex.Shrink();
+	StagingPostings.Empty();
+	RemovedIDs.Empty();
+	DocLengths.Compact();
+	DocLengths.Shrink();
 }
 
 void FBM25Index::Remove(int64 ID)
@@ -670,116 +875,30 @@ void FBM25Index::Remove(int64 ID)
 	// Purge staging entries eagerly
 	for (auto& [Hash, Entries] : StagingPostings)
 	{
+		const int64 PreviousBytes = Entries.GetAllocatedSize();
 		Entries.RemoveAll([ID](const FPostingEntry& E) { return E.DocID == ID; });
+		StagingPostingBytes += int64(Entries.GetAllocatedSize()) - PreviousBytes;
 	}
 }
 
 void FBM25Index::Remove(TConstArrayView<int64> IDs)
 {
+	bool bRemoved = false;
 	for (int64 ID : IDs)
 	{
-		Remove(ID);
-	}
-}
-
-void FBM25Index::Add(TConstArrayView<int64> IDs, TConstArrayView<FString> Paths,
-	TConstArrayView<FString> Captions, const TArray<TArray<FString>>& AllKeywords)
-{
-	check(IDs.Num() == Paths.Num() && IDs.Num() == Captions.Num() && IDs.Num() == AllKeywords.Num());
-
-	if (IDs.Num() == 0)
-	{
-		return;
-	}
-
-	// Phase 1: Tokenize all documents, build per-doc term frequencies
-	struct FDocData
-	{
-		TMap<uint32, uint8> TermFreqs;
-		uint16 DocLen = 0;
-	};
-	TArray<FDocData> AllDocs;
-	AllDocs.SetNum(IDs.Num());
-
-	for (int32 i = 0; i < IDs.Num(); ++i)
-	{
-		TArray<uint32> AllTokens;
-		AllTokens.Append(Tokenizer::Tokenize(Paths[i]));
-		AllTokens.Append(Tokenizer::Tokenize(Captions[i]));
-		for (const FString& Kw : AllKeywords[i])
+		if (const uint16* Length = DocLengths.Find(ID))
 		{
-			AllTokens.Append(Tokenizer::Tokenize(Kw));
-		}
-
-		if (AllTokens.Num() == 0)
-		{
-			continue;
-		}
-
-		// Build term frequency map
-		for (uint32 Hash : AllTokens)
-		{
-			uint8& Freq = AllDocs[i].TermFreqs.FindOrAdd(Hash, 0);
-			if (Freq < 255)
-			{
-				Freq++;
-			}
-		}
-
-		AllDocs[i].DocLen = static_cast<uint16>(FMath::Min(AllTokens.Num(), (int32)MAX_uint16));
-	}
-
-	// Phase 2: Invalidate existing docs — mask compacted entries and purge old staging
-	TSet<int64> ReAddedIDs;
-	for (int64 ID : IDs)
-	{
-		if (DocLengths.Contains(ID))
-		{
-			if (uint16* OldLen = DocLengths.Find(ID))
-			{
-				TotalTokenCount -= *OldLen;
-			}
+			TotalTokenCount -= *Length;
 			DocLengths.Remove(ID);
 			RemovedIDs.Add(ID);
-			ReAddedIDs.Add(ID);
+			bRemoved = true;
 		}
 	}
-
-	// Purge old staging entries for re-added DocIDs in one pass
-	if (ReAddedIDs.Num() > 0)
+	if (bRemoved)
 	{
-		for (auto& [Hash, Entries] : StagingPostings)
+		for (TPair<uint32, TArray<FPostingEntry>>& Posting : StagingPostings)
 		{
-			Entries.RemoveAll([&ReAddedIDs](const FPostingEntry& E) { return ReAddedIDs.Contains(E.DocID); });
-		}
-	}
-
-	// Phase 3: Collect all (token_hash -> entries) across all docs
-	TMap<uint32, TArray<FPostingEntry>> BatchPostings;
-	for (int32 i = 0; i < IDs.Num(); ++i)
-	{
-		for (const auto& [Hash, Freq] : AllDocs[i].TermFreqs)
-		{
-			FPostingEntry Entry;
-			Entry.DocID = IDs[i];
-			Entry.TermFreq = Freq;
-			BatchPostings.FindOrAdd(Hash).Add(Entry);
-		}
-	}
-
-	// Phase 4: Batch-insert into staging posting lists
-	for (auto& [Hash, Entries] : BatchPostings)
-	{
-		StagingPostings.FindOrAdd(Hash).Append(MoveTemp(Entries));
-	}
-
-	// Phase 5: Update doc metadata
-	for (int32 i = 0; i < IDs.Num(); ++i)
-	{
-		if (AllDocs[i].DocLen > 0 || AllDocs[i].TermFreqs.Num() > 0)
-		{
-			DocLengths.Add(IDs[i], AllDocs[i].DocLen);
-			TotalTokenCount += AllDocs[i].DocLen;
+			Posting.Value.RemoveAll([this](const FPostingEntry& Entry) { return !DocLengths.Contains(Entry.DocID); });
 		}
 	}
 }
@@ -1074,10 +1193,7 @@ int64 FBM25Index::EstimateMemoryBytes() const
 
 	// Staging posting lists
 	Bytes += StagingPostings.GetAllocatedSize();
-	for (const auto& [Hash, Postings] : StagingPostings)
-	{
-		Bytes += Postings.GetAllocatedSize();
-	}
+	Bytes += StagingPostingBytes;
 
 	// RemovedIDs
 	Bytes += RemovedIDs.GetAllocatedSize();
@@ -1093,6 +1209,7 @@ void FBM25Index::Clear()
 	PostingData.Empty();
 	PostingIndex.Empty();
 	StagingPostings.Empty();
+	StagingPostingBytes = 0;
 	RemovedIDs.Empty();
 	DocLengths.Empty();
 	TotalTokenCount = 0;
@@ -1270,76 +1387,8 @@ void FBM25Index::Compact()
 	PostingData = MoveTemp(NewPostingData);
 	PostingIndex = MoveTemp(NewPostingIndex);
 	StagingPostings.Reset();
+	StagingPostingBytes = 0;
 	RemovedIDs.Reset();
-}
-
-bool FBM25Index::IsCompacted() const
-{
-	return StagingPostings.Num() == 0 && RemovedIDs.Num() == 0;
-}
-
-// ---------------------------------------------------------------------------
-// Serialization
-// ---------------------------------------------------------------------------
-
-void FBM25Index::Serialize(FArchive& Ar)
-{
-	// Ensure data is compacted before writing
-	Compact();
-
-	uint32 WriteMagic = FBM25IndexHeader::Magic;
-	uint32 WriteVersion = FBM25IndexHeader::Version;
-	Ar << WriteMagic << WriteVersion;
-
-	// Consolidated posting buffer
-	Ar << PostingData;
-
-	// Posting index
-	int32 NumEntries = PostingIndex.Num();
-	Ar << NumEntries;
-	for (auto& [Hash, Ref] : PostingIndex)
-	{
-		uint32 MutableHash = Hash;
-		Ar << MutableHash << Ref.Offset << Ref.Length;
-	}
-
-	Ar << DocLengths;
-	Ar << TotalTokenCount;
-}
-
-TUniquePtr<FBM25Index> FBM25Index::Deserialize(FArchive& Ar)
-{
-	uint32 Magic = 0;
-	uint32 Version = 0;
-	Ar << Magic << Version;
-	if (Magic != FBM25IndexHeader::Magic || Version != FBM25IndexHeader::Version)
-	{
-		return nullptr;
-	}
-
-	TUniquePtr<FBM25Index> Index = MakeUnique<FBM25Index>();
-
-	Ar << Index->PostingData;
-
-	int32 NumEntries = 0;
-	Ar << NumEntries;
-	Index->PostingIndex.Reserve(NumEntries);
-	for (int32 i = 0; i < NumEntries; ++i)
-	{
-		uint32 Hash = 0;
-		FPostingListRef Ref;
-		Ar << Hash << Ref.Offset << Ref.Length;
-		Index->PostingIndex.Add(Hash, Ref);
-	}
-
-	Ar << Index->DocLengths;
-	Ar << Index->TotalTokenCount;
-
-	if (Ar.IsError())
-	{
-		return nullptr;
-	}
-	return Index;
 }
 
 } // namespace UE::SemanticSearch

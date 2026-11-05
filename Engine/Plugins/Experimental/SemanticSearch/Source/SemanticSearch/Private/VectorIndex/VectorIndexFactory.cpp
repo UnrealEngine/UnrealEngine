@@ -30,22 +30,6 @@ TSharedPtr<IVectorIndex> CreateVectorIndex(ESemanticSearchIndexType Type, int32 
 	}
 }
 
-TSharedPtr<IVectorIndex> DeserializeVectorIndex(ESemanticSearchIndexType Type, TConstArrayView64<uint8> Data, int32 Dimension)
-{
-	switch (Type)
-	{
-	case ESemanticSearchIndexType::PQ:
-		return TSharedPtr<IVectorIndex>(FPQVectorIndex::Deserialize(Data, Dimension).Release());
-
-	case ESemanticSearchIndexType::Flat:
-		return TSharedPtr<IVectorIndex>(FFlatVectorIndex::Deserialize(Data, Dimension).Release());
-
-	default:
-		UE_LOGF(LogSemanticSearch, Warning, "DeserializeVectorIndex: unsupported index type %d", static_cast<uint8>(Type));
-		return nullptr;
-	}
-}
-
 TSharedPtr<IVectorIndex> DeserializeCodebook(ESemanticSearchIndexType Type, TConstArrayView<uint8> Data, int32 Dimension)
 {
 	switch (Type)
@@ -59,6 +43,18 @@ TSharedPtr<IVectorIndex> DeserializeCodebook(ESemanticSearchIndexType Type, TCon
 	default:
 		UE_LOGF(LogSemanticSearch, Warning, "DeserializeCodebook: unsupported index type %d", static_cast<uint8>(Type));
 		return nullptr;
+	}
+}
+
+void ReserveVectorIndex(IVectorIndex& Index, int32 VectorCount)
+{
+	if (Index.SupportsQuantization())
+	{
+		static_cast<FPQVectorIndex&>(Index).Reserve(VectorCount);
+	}
+	else
+	{
+		static_cast<FFlatVectorIndex&>(Index).Reserve(VectorCount);
 	}
 }
 

@@ -58,17 +58,24 @@ struct FSemanticSearchIndexStats
 	bool bIsTrained = false;
 	bool bSupportsQuantization = false;
 	bool bIsInitialized = false;
+	/** Cached assets are being selected or loaded for the current permissions. */
+	bool bIsLoading = false;
 	/** Retryable failures (e.g. provider/connection errors). Cleared on restart. */
 	int32 FailedCount = 0;
 	/** Retryable failures inside the scope set by FHybridSearchIndex::SetRetryScope, i.e. what "Retry failed" picks up. */
 	int32 FailedInRetryScopeCount = 0;
-	/** Permanent failures (e.g. asset has no thumbnail). Persisted via sidecar file; skipped by auto-retry. */
+	/** Permanent failures (e.g. asset has no thumbnail). Persisted in the index file; skipped by auto-retry. */
 	int32 PreProcessorFailedCount = 0;
 	bool bIsIndexing = false;
 	/** Target policy owns the index type and codebook; manual switching/retraining is disabled. */
 	bool bIsIndexTypeLocked = false;
 };
 
+class FAssetVisibilityFilter;
+class FSearchCacheCollection;
+struct FAssetSearchCacheMetadata;
+struct FSearchCacheSession;
+namespace Private { class FSemanticSearchModule; }
 class FBM25Index;
 struct FCommandQueueData;
 
@@ -77,12 +84,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnIndexChanged, bool /*bSuccess*/);
 /**
  * Singleton that owns all search indices (vector + BM25) and fuses results
  * using Reciprocal Rank Fusion (RRF).
- *
- * All mutations, searches, and index queries are serialized through an internal
- * command queue with a dedicated consumer thread. Public methods enqueue work
- * (microsecond lock) and return immediately; async operations deliver results
- * via game-thread callbacks. GetCachedIndexStats() provides a lock-free snapshot
- * of index metrics that is safe to call from any thread.
+ * The disk cache is permission-independent. Only visible payloads reside in the
+ * search indices; granting access reloads cached records without requesting embeddings.
  */
 class FHybridSearchIndex
 {
@@ -91,13 +94,17 @@ public:
 
 	// --- Command queue management ---
 
-	/** Start the background consumer thread. */
+	/** Enable background consumer tasks. */
 	SEMANTICSEARCH_API void StartCommandQueue();
 
-	/** Stop the background consumer thread and join. */
+	/** Stop and wait for consumer and visibility work. */
 	SEMANTICSEARCH_API void StopCommandQueue();
 
-	/** Discard all pending mutations (used during cancel). */
+	/** Stop work and hand persistence and memory release to a worker. Game thread only.
+	 *  Pending changes remain owned until saved or restored by a later initialization. */
+	bool Unload();
+
+	/** Discard queued indexing results; retain lifecycle and persistence commands. */
 	SEMANTICSEARCH_API void DiscardPendingMutations();
 
 	// --- Mutations (enqueued to background thread, return immediately) ---
@@ -127,11 +134,7 @@ public:
 	/** Remove an asset ID from both failed sets. Used by the retry button. */
 	SEMANTICSEARCH_API void ClearFailedState(int64 AssetId);
 
-	/**
-	 * Purge pre-processor-failed IDs that are not in the given set of currently-valid IDs.
-	 * Called after OnFilesLoaded to drop stale entries left over from deletions or re-saves
-	 * (where the DDC key changed and the old ID is no longer meaningful).
-	 */
+	/** Purge pre-processor-failed IDs that are not in the given set of currently-valid IDs. */
 	SEMANTICSEARCH_API void PurgePreProcessorFailedNotIn(TSet<int64> ValidIDs);
 
 	/**
@@ -155,23 +158,16 @@ public:
 	/** Clear the BM25 text index. */
 	SEMANTICSEARCH_API void ClearBM25();
 
-	/**
-	 * Save the full index (vector + BM25 + package hashes) to a file, and the pre-processor-failed
-	 * ID list to a sidecar file alongside it.
-	 * @param FilePath					Destination file path for the main index.
-	 * @param PreProcessorFailedPath	Sidecar file path for the pre-processor-failed IDs.
-	 * @param PackageHashes				Saved asset hashes; filtered to indexed IDs on the index worker.
-	 * @param IsValidID				Whether an ID still exists in an indexed folder; purges stale failures before saving.
-	 * @param IndexId					Generation captured before gathering assets; stale saves are discarded.
-	 */
-	SEMANTICSEARCH_API void Save(
-		FString FilePath,
-		FString PreProcessorFailedPath,
-		TMap<int64, FIoHash> PackageHashes,
-		TUniqueFunction<bool(int64)> IsValidID,
-		uint32 IndexId);
+	/** Save the destination cache, preserving hidden payloads by streaming from its previous file.
+	 *  Prunes permanent failures outside the configured folders, which are captured here (game thread only).
+	 *  Stale index generations discard the save. */
+	SEMANTICSEARCH_API void Save(FString FilePath, uint32 IndexId);
 
-	// --- Search (enqueued with high priority, results via callback on game thread) ---
+	/** Publish current editor permissions. Coalesced on the worker; disk records remain intact. */
+	void SetAssetVisibilityFilter(TSharedRef<const FAssetVisibilityFilter> Visibility);
+
+	/** Queue changed registry records for worker re-evaluation without rebuilding cached payloads. Copies the metadata; any thread. */
+	void UpdateAssetMetadata(TConstArrayView<FAssetData> Assets);
 
 	/**
 	 * Async search. Fuses vector + BM25 results via RRF.
@@ -199,9 +195,9 @@ public:
 		TFunction<void(TArray<uint8>&&, bool bSuccess)> Callback);
 
 	/**
-	 * Async contains check. Tests which IDs are present in the index on the consumer thread.
+	 * Check which IDs have current cached data, including nonresident records, on the consumer thread.
 	 * @param IDs		IDs to check.
-	 * @param Callback	Receives the set of IDs that are present, on the game thread.
+	 * @param Callback	Receives the matching IDs on the game thread.
 	 */
 	SEMANTICSEARCH_API void ContainsAsync(TArray<int64> IDs,
 		TFunction<void(TSet<int64>&&)> Callback);
@@ -237,8 +233,7 @@ public:
 	SEMANTICSEARCH_API void IsRetryableFailedAsync(TArray<int64> IDs,
 		TFunction<void(TSet<int64>&&)> Callback);
 	/**
-	 * Get a snapshot of index stats. Updated atomically by the consumer thread
-	 * after each mutation batch — safe to call from any thread with no locking.
+	 * Get a cached snapshot of index stats. Safe to call from any thread.
 	 * IndexType reflects the live vector index, independently of saved user preferences.
 	 */
 	SEMANTICSEARCH_API FSemanticSearchIndexStats GetCachedIndexStats() const;
@@ -250,21 +245,14 @@ public:
 	 * Load a previously saved index from a file. Replaces current index state.
 	 * Must be called before StartCommandQueue (not thread-safe with the consumer thread).
 	 * @param ExpectedIndex Optional resolved index policy; saved type, dimension and codebook must match.
-	 * @param OutPackageHashes	Filled with per-asset PackageSavedHash from save time (for staleness checks).
+	 * Opens only cache metadata and the codebook. Payloads load after visibility is captured.
 	 */
-	SEMANTICSEARCH_API bool LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes, const IVectorIndex* ExpectedIndex = nullptr);
-
-	/**
-	 * Load the pre-processor-failed ID list from a sidecar file. Missing file = empty set, no warning
-	 * (expected on first run and after user deletes the file to reset). Corrupt file logs one warning
-	 * and initializes empty. Must be called before StartCommandQueue.
-	 */
-	SEMANTICSEARCH_API void LoadPreProcessorFailedFromFile(const FString& FilePath);
+	SEMANTICSEARCH_API bool LoadFromFile(const FString& FilePath, const IVectorIndex* ExpectedIndex = nullptr);
 
 	/** Get the path to the shared codebook file for the given index type (in the project Config/SemanticSearch directory). */
 	SEMANTICSEARCH_API static FString GetCodebookPath(ESemanticSearchIndexType Type);
 
-	/** Get the current index ID (changes on index swap/invalidation). */
+	/** Get the current index ID. */
 	SEMANTICSEARCH_API uint32 GetIndexId() const;
 
 	/** Invalidate the current IndexId so stale callbacks are dropped. */
@@ -282,6 +270,18 @@ public:
 	}
 
 private:
+
+	friend class Private::FSemanticSearchModule;
+
+	void OpenProjectCaches(FString BasePath, TArray<FString> BaseRoots);
+	void MountProjectCache(TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe> Session);
+	void UnmountProjectCache(TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe> Session);
+	void SaveProjectCaches();
+	void Shutdown();
+	void AddForSession(FAssetData Asset, TArray<float> Embedding, FString Caption, TArray<FString> Keywords, const FIoHash& PackageHash, uint32 InIndexId, TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe> Session);
+	void AddQuantizedForSession(FAssetData Asset, TArray<uint8> Codes, FString Caption, TArray<FString> Keywords, const FIoHash& PackageHash, uint32 InIndexId, TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe> Session);
+	void MarkFailedForSession(FAssetData Asset, EAssetIndexFailureReason Reason, const FIoHash& PackageHash, uint32 InIndexId, TSharedPtr<FSearchCacheSession, ESPMode::ThreadSafe> Session);
+
 	FHybridSearchIndex();
 	~FHybridSearchIndex();
 
@@ -290,55 +290,58 @@ private:
 	void ProcessCommandBatch();
 	void EnsureProcessingTask(UE::Tasks::ETaskPriority Priority = UE::Tasks::ETaskPriority::BackgroundNormal);
 	void UpdateCachedStats();
+	void RefreshAssetVisibility();
+	void ApplyAssetVisibilityUpdates();
+	void ProcessAssetMetadataUpdates();
+	void InitializeDiskCache();
+	void BeginResidentLoad(TSharedPtr<const TArray<int64>> IDs, uint32 Revision);
+	void LoadResidentBatch();
+	void LoadCachedAssets(TConstArrayView<int64> IDs);
+	void RemoveResidentAssets(TConstArrayView<int64> IDs);
+	void CacheRecord(const FAssetData& Asset, TConstArrayView<float> Embedding, TConstArrayView<uint8> Codes,
+		FStringView Caption, TConstArrayView<FString> Keywords, const FIoHash& PackageHash);
+	bool IsCached(int64 ID) const;
+	void UpdateAssetVisibility(const FAssetData& Asset);
+	TSharedPtr<const TArray<int64>> BuildVisibleAssetIDs(
+		const FAssetVisibilityFilter& Visibility,
+		FSearchCacheCollection& Cache,
+		uint32 Revision,
+		uint64 Generation) const;
+	TSharedPtr<const TArray<int64>> RestrictSearchIDs(TArray<int64> IDFilter) const;
 
 	// --- Internal accessors (consumer thread or pre-queue only) ---
 
 	TSharedPtr<IVectorIndex> GetVectorIndex() const;
-	bool Contains(const FAssetData& Asset) const;
 	FBM25Index& GetBM25Index();
 
 	// --- Direct implementations (only called by ProcessCommandBatch) ---
 
 	void AddDirect(const FAssetData& Asset,
-		TConstArrayView<float> Embedding, FStringView Caption, TConstArrayView<FString> Keywords);
-	void AddDirect(TConstArrayView<FAssetData> Assets,
-		TConstArrayView<float> AllEmbeddings,
-		TConstArrayView<FString> Captions,
-		const TArray<TArray<FString>>& AllKeywords);
+		TConstArrayView<float> Embedding, FStringView Caption, TConstArrayView<FString> Keywords, const FIoHash& PackageHash);
 
 	void AddQuantizedDirect(const FAssetData& Asset,
-		TConstArrayView<uint8> QuantizedCodes, FStringView Caption, TConstArrayView<FString> Keywords);
-	void AddQuantizedDirect(TConstArrayView<FAssetData> Assets,
-		const TArray<TArray<uint8>>& AllQuantizedCodes,
-		TConstArrayView<FString> Captions,
-		const TArray<TArray<FString>>& AllKeywords);
+		TConstArrayView<uint8> QuantizedCodes, FStringView Caption, TConstArrayView<FString> Keywords, const FIoHash& PackageHash);
 
 	void RemoveDirect(const FAssetData& Asset);
 	void RemoveDirect(FStringView AssetPath);
 	void RemoveDirect(int64 AssetID);
-	void RemoveDirect(TConstArrayView<int64> IDs);
 
 	void SetVectorIndexDirect(TSharedPtr<IVectorIndex> NewIndex);
 
 	void MarkFailedDirect(FAssetData&& Asset, EAssetIndexFailureReason Reason);
+	void PersistPermanentFailures(TMap<int64, FAssetSearchCacheMetadata> Failures);
 	void RemoveRetryableFailureDirect(int64 AssetID);
 	void SetRetryScopeDirect(TUniqueFunction<bool(const FAssetData&)>&& IsInScope);
-	void ClearFailedStateDirect(int64 AssetID);
 	void PurgePreProcessorFailedNotInDirect(TFunctionRef<bool(int64)> IsValidID);
 
 	void SearchDirect(
 		FString QueryText,
 		TArray<float> QueryEmbedding,
 		int32 K,
-		TArray<int64> IDFilter,
+		TSharedRef<const TArray<int64>> IDFilter,
 		float DistanceCutoff,
 		FGraphEventArray* OutIndexReadEvents,
 		TFunction<void(TArray<FHybridSearchResult>&&)> Continuation) const;
-
-	TArray64<uint8> SerializeIndexForSave(const TMap<int64, FIoHash>& PackageHashes) const;
-	TArray64<uint8> SerializePreProcessorFailedForSave() const;
-
-	static void WriteBytesToFile(const FString& FilePath, TArray64<uint8> Bytes);
 
 	// --- Data (both failed sets owned exclusively by consumer thread) ---
 
@@ -357,13 +360,26 @@ private:
 	int32 FailedInRetryScopeCount = 0;
 	TUniqueFunction<bool(const FAssetData&)> IsInRetryScope;
 
-	/** Permanent failures. Persisted via sidecar file; skipped by auto-retry and the "Retry failed" button. */
+	/** Permanent failures. Persisted in the index file; skipped by auto-retry and the "Retry failed" button. */
 	TSet<int64> PreProcessorFailedAssets;
 	std::atomic<bool> bInitialized{false};
 	std::atomic<uint32> IndexId{0};
 	TSharedPtr<IVectorIndex> VectorIndex;
 	TUniquePtr<FBM25Index> BM25Index;
 	TUniquePtr<FCommandQueueData> QueueData;
+	TSharedPtr<FSearchCacheCollection, ESPMode::ThreadSafe> AssetCache;
+	FString CachePath;
+	std::atomic<uint32> CacheGeneration{0};
+	TSharedPtr<const TArray<int64>> PendingResidentIDs;
+	uint32 ResidentLoadRevision = 0;
+	std::atomic<uint32> VisibilityRevision{0};
+	std::atomic<uint32> AssetMetadataRevision{0};
+	uint32 AppliedVisibilityRevision = 0;
+	bool bVisibilityDirty = true;
+	/** Null means unrestricted; a non-null empty array means no visible assets. Worker-owned. */
+	TSharedPtr<const TArray<int64>> VisibleAssetIDs;
+	TSharedPtr<const FAssetVisibilityFilter> ActiveVisibilityFilter;
+	TMap<int64, bool> PendingVisibilityUpdates;
 	FOnIndexChanged OnIndexChangedDelegate;
 };
 

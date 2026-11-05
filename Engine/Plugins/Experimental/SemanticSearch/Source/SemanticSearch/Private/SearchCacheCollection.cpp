@@ -1,0 +1,769 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SearchCacheCollection.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
+#include "UObject/SoftObjectPath.h"
+
+namespace UE::SemanticSearch
+{
+
+namespace
+{
+	bool IsFailureCurrent(const FAssetSearchCacheMetadata& Record)
+	{
+		if (Record.PackageHash == FIoHash())
+		{
+			return true;
+		}
+		const FName PackageName = FSoftObjectPath(Record.AssetPath).GetLongPackageFName();
+		const TOptional<FAssetPackageData> Package = IAssetRegistry::GetChecked().GetAssetPackageDataCopy(PackageName);
+		if (Package)
+		{
+			return Package->GetPackageSavedHash() == Record.PackageHash;
+		}
+		return IAssetRegistry::GetChecked().IsLoadingAssets();
+	}
+
+	bool RefreshPermanentFailures(FSearchCacheCollection::FFile& File, TFunctionRef<bool()> ShouldCancel)
+	{
+		TSet<int64> CandidateFailures;
+		const bool bEnumerated = File.Cache->Enumerate([&File, &CandidateFailures, &ShouldCancel](const FAssetSearchCacheMetadata& Record)
+		{
+			if (ShouldCancel())
+			{
+				return false;
+			}
+			if (Record.bPermanentFailure && (!File.Session || File.Session->Owns(Record.AssetPath)))
+			{
+				CandidateFailures.Add(Record.ID);
+			}
+			return true;
+		});
+		if (!bEnumerated)
+		{
+			return false;
+		}
+
+		TSet<int64> CurrentFailures;
+		FAssetSearchCache::FReadCursor Cursor;
+		TArray<FAssetSearchCacheRecord> Records;
+		while (!CandidateFailures.IsEmpty() && !Cursor.bComplete)
+		{
+			if (ShouldCancel() || !File.Cache->ReadBatch(Cursor,
+				[&CandidateFailures](int64 ID) { return CandidateFailures.Contains(ID); }, Records))
+			{
+				return false;
+			}
+			for (const FAssetSearchCacheRecord& Record : Records)
+			{
+				if (Record.bPermanentFailure && (!File.Session || File.Session->Owns(Record.AssetPath)) && IsFailureCurrent(Record))
+				{
+					CurrentFailures.Add(Record.ID);
+				}
+			}
+		}
+
+		File.PermanentFailures = MoveTemp(CurrentFailures);
+		File.bRefreshFailures = File.Cache->NeedsReadRetry()
+			|| (!File.PermanentFailures.IsEmpty() && IAssetRegistry::GetChecked().IsLoadingAssets());
+		return true;
+	}
+
+	bool IsWithinRoots(FStringView Path, TConstArrayView<FString> Roots)
+	{
+		for (const FString& Root : Roots)
+		{
+			if (!Root.IsEmpty() && Path.StartsWith(Root, ESearchCase::IgnoreCase)
+				&& (Path.Len() == Root.Len() || Path[Root.Len()] == TEXT('/')))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
+
+bool FSearchCacheSession::Owns(FStringView AssetPath) const
+{
+	FReadScopeLock Scope(RootsLock);
+	return IsWithinRoots(AssetPath, Roots);
+}
+
+TArray<FString> FSearchCacheSession::GetRoots() const
+{
+	FReadScopeLock Scope(RootsLock);
+	return Roots;
+}
+
+bool FSearchCacheSession::AddRoots(TArray<FString> InRoots)
+{
+	FWriteScopeLock Scope(RootsLock);
+	const int32 PreviousCount = Roots.Num();
+	for (FString& Root : InRoots)
+	{
+		Roots.AddUnique(MoveTemp(Root));
+	}
+
+	return Roots.Num() != PreviousCount;
+}
+
+TArray<FSearchCacheCollection::FFile> FSearchCacheCollection::Snapshot() const
+{
+	FScopeLock Scope(&FilesLock);
+	TArray<FFile> Result;
+	for (const FFile& File : Files)
+	{
+		if (!File.Session || File.Session->bActive.load(std::memory_order_acquire))
+		{
+			Result.Add(FFile{File.Path, File.Cache, File.Session});
+		}
+	}
+
+	return Result;
+}
+
+bool FSearchCacheCollection::IsCompatible(const FAssetSearchCachePolicy& Other) const
+{
+	return Other.IndexType == Policy.IndexType && Other.Dimension == Policy.Dimension
+		&& Other.VectorBytes == Policy.VectorBytes && Other.CodebookHash == Policy.CodebookHash;
+}
+
+bool FSearchCacheCollection::Open(
+	const FString& Path,
+	FAssetSearchCachePolicy& OutPolicy,
+	TSet<int64>* OutFailures,
+	EAssetSearchCacheOpenResult* OutResult)
+{
+	FFile File{Path, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), nullptr};
+	EAssetSearchCacheOpenResult Result;
+	const bool bOpened = File.Cache->Open(Path, OutPolicy, &File.PermanentFailures, []() { return false; }, &Result, IsFailureCurrent);
+	if (OutResult)
+	{
+		*OutResult = Result;
+	}
+
+	if (!bOpened)
+	{
+		if (Result == EAssetSearchCacheOpenResult::ReadError)
+		{
+			Files = {MoveTemp(File)};
+		}
+		return false;
+	}
+
+	Policy = OutPolicy;
+	File.bRefreshFailures = !File.PermanentFailures.IsEmpty() && IAssetRegistry::GetChecked().IsLoadingAssets();
+	if (OutFailures)
+	{
+		*OutFailures = File.PermanentFailures;
+	}
+
+	Files = {MoveTemp(File)};
+	return true;
+}
+
+void FSearchCacheCollection::Create(const FString& Path, const FAssetSearchCachePolicy& InPolicy)
+{
+	Policy = InPolicy;
+	FFile File{Path, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), nullptr};
+	File.Cache->Create(Path, Policy);
+	Files = {MoveTemp(File)};
+}
+
+void FSearchCacheCollection::Reset(const FAssetSearchCachePolicy& InPolicy)
+{
+	FScopeLock Scope(&FilesLock);
+	Policy = InPolicy;
+	for (FFile& File : Files)
+	{
+		if (!File.Session || File.Session->bActive.load(std::memory_order_acquire))
+		{
+			const bool bRetryRead = File.Cache->NeedsReadRetry();
+			File.Cache = MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>();
+			File.Cache->Create(File.Path, Policy, bRetryRead);
+			File.PermanentFailures.Empty();
+			File.bRefreshFailures = bRetryRead;
+		}
+	}
+}
+
+bool FSearchCacheCollection::OpenOrCreate(FFile& File, TFunctionRef<bool()> ShouldCancel)
+{
+	FAssetSearchCachePolicy SavedPolicy;
+	EAssetSearchCacheOpenResult Result;
+	if (File.Cache->Open(File.Path, SavedPolicy, &File.PermanentFailures, ShouldCancel, &Result,
+		[&File](const FAssetSearchCacheMetadata& Record)
+		{
+			return (!File.Session || File.Session->Owns(Record.AssetPath)) && IsFailureCurrent(Record);
+		})
+		&& IsCompatible(SavedPolicy))
+	{
+		File.bRefreshFailures = !File.PermanentFailures.IsEmpty() && IAssetRegistry::GetChecked().IsLoadingAssets();
+		return true;
+	}
+
+	if (Result == EAssetSearchCacheOpenResult::ReadError || Result == EAssetSearchCacheOpenResult::Canceled || ShouldCancel())
+	{
+		return false;
+	}
+
+	File.Cache->Create(File.Path, Policy);
+	File.PermanentFailures.Reset();
+	return true;
+}
+
+bool FSearchCacheCollection::OpenSplit(const FString& BasePath, TArray<FString> InBaseRoots, TFunctionRef<bool()> ShouldCancel)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSearchCacheCollection::OpenSplit);
+	TSharedPtr<FAssetSearchCache, ESPMode::ThreadSafe> PreviousBase;
+	bool bStartupCache = false;
+	{
+		FScopeLock Scope(&FilesLock);
+		BaseRoots = MoveTemp(InBaseRoots);
+		bSplit = true;
+		bStartupCache = Files.Num() == 1 && Files[0].Path.IsEmpty();
+		if (!Files.IsEmpty() && FPaths::IsSamePath(Files[0].Path, BasePath))
+		{
+			PreviousBase = Files[0].Cache;
+		}
+	}
+
+	if (PreviousBase && PreviousBase->NeedsReadRetry() && !PreviousBase->Save(BasePath, ShouldCancel))
+	{
+		return false;
+	}
+
+	FFile Base{BasePath, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), nullptr};
+	if (!OpenOrCreate(Base, ShouldCancel))
+	{
+		if (bStartupCache)
+		{
+			// Retain the destination so new work can merge with the unreadable file on a later save.
+			Base.Cache->Create(BasePath, Policy, true);
+			Base.PermanentFailures.Reset();
+			Base.bRefreshFailures = true;
+			FScopeLock Scope(&FilesLock);
+			Files = {MoveTemp(Base)};
+		}
+		return false;
+	}
+
+	FScopeLock Scope(&FilesLock);
+	if (Files.IsEmpty())
+	{
+		Files.Add(MoveTemp(Base));
+	}
+	else
+	{
+		Files[0] = MoveTemp(Base);
+	}
+
+	return true;
+}
+
+bool FSearchCacheCollection::Mount(FSearchCacheSessionPtr Session, TFunctionRef<bool()> ShouldCancel)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSearchCacheCollection::Mount);
+	bool bMounted = false;
+	ON_SCOPE_EXIT
+	{
+		Session->bMountFailed.store(!bMounted, std::memory_order_release);
+	};
+
+	if (ShouldCancel())
+	{
+		return false;
+	}
+
+	{
+		FScopeLock Scope(&FilesLock);
+		for (FFile& File : Files)
+		{
+			if (FPaths::IsSamePath(File.Path, Session->Path))
+			{
+				if (!File.Session)
+				{
+					return false;
+				}
+				if (!File.Cache->IsCompatible(Policy))
+				{
+					File.Cache = MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>();
+					File.Cache->Create(File.Path, Policy);
+					File.PermanentFailures.Empty();
+				}
+				FFile Refreshed = File;
+				Refreshed.Session = Session;
+				if (!RefreshPermanentFailures(Refreshed, ShouldCancel))
+				{
+					return false;
+				}
+				File.PermanentFailures = MoveTemp(Refreshed.PermanentFailures);
+				File.Session = Session;
+				File.bRefreshFailures = Refreshed.bRefreshFailures;
+				File.bDetached = false;
+				bMounted = true;
+				return true;
+			}
+		}
+	}
+
+	FFile File{Session->Path, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), Session};
+	if (!OpenOrCreate(File, ShouldCancel))
+	{
+		return false;
+	}
+
+	FScopeLock Scope(&FilesLock);
+	Files.Add(MoveTemp(File));
+	bMounted = true;
+	return true;
+}
+
+TSharedPtr<FAssetSearchCache, ESPMode::ThreadSafe> FSearchCacheCollection::Detach(const FSearchCacheSessionPtr& Session)
+{
+	FScopeLock Scope(&FilesLock);
+	for (FFile& File : Files)
+	{
+		if (File.Session == Session)
+		{
+			Session->bActive.store(false, std::memory_order_release);
+			File.bDetached = true;
+			return File.Cache;
+		}
+	}
+
+	return nullptr;
+}
+
+TSharedPtr<FAssetSearchCache, ESPMode::ThreadSafe> FSearchCacheCollection::FindOwner(FStringView AssetPath) const
+{
+	FScopeLock Scope(&FilesLock);
+	for (const FFile& File : Files)
+	{
+		if (File.Session && File.Session->bActive.load(std::memory_order_acquire) && File.Session->Owns(AssetPath))
+		{
+			return File.Cache;
+		}
+	}
+
+	if (!Files.IsEmpty() && (!bSplit || IsWithinRoots(AssetPath, BaseRoots)))
+	{
+		return Files[0].Cache;
+	}
+	return nullptr;
+}
+
+bool FSearchCacheCollection::Put(const FAssetSearchCacheRecord& Record)
+{
+	const TSharedPtr<FAssetSearchCache, ESPMode::ThreadSafe> Owner = FindOwner(Record.AssetPath);
+	if (!Owner || !Owner->Put(Record))
+	{
+		return false;
+	}
+
+	FScopeLock Scope(&FilesLock);
+	for (FFile& File : Files)
+	{
+		if (File.Cache == Owner)
+		{
+			if (Record.bPermanentFailure)
+			{
+				File.PermanentFailures.Add(Record.ID);
+			}
+			else
+			{
+				File.PermanentFailures.Remove(Record.ID);
+			}
+		}
+	}
+
+	return true;
+}
+
+bool FSearchCacheCollection::Remove(FStringView AssetPath, int64 ID)
+{
+	const TSharedPtr<FAssetSearchCache, ESPMode::ThreadSafe> Owner = FindOwner(AssetPath);
+	if (!Owner || !Owner->Remove(ID))
+	{
+		return false;
+	}
+
+	FScopeLock Scope(&FilesLock);
+	for (FFile& File : Files)
+	{
+		if (File.Cache == Owner)
+		{
+			File.PermanentFailures.Remove(ID);
+		}
+	}
+
+	return true;
+}
+
+bool FSearchCacheCollection::Remove(int64 ID)
+{
+	const TArray<FFile> ActiveFiles = Snapshot();
+	for (const FFile& File : ActiveFiles)
+	{
+		if (File.Cache->NeedsReadRetry())
+		{
+			// Ownership is unknown until recovery; each deferred file must retain the deletion.
+			if (!File.Cache->Remove(ID))
+			{
+				return false;
+			}
+
+			FScopeLock Scope(&FilesLock);
+			for (FFile& Current : Files)
+			{
+				if (Current.Cache == File.Cache)
+				{
+					Current.PermanentFailures.Remove(ID);
+				}
+			}
+		}
+	}
+
+	for (const FFile& File : ActiveFiles)
+	{
+		FAssetSearchCache::FReadCursor Cursor;
+		TArray<FAssetSearchCacheRecord> Records;
+		while (!Cursor.bComplete)
+		{
+			if (!File.Cache->ReadBatch(Cursor, [ID](int64 Candidate) { return Candidate == ID; }, Records, true))
+			{
+				return false;
+			}
+			if (!Records.IsEmpty() || Cursor.InvalidIDs.Contains(ID))
+			{
+				if (!File.Cache->Remove(ID))
+				{
+					return false;
+				}
+
+				FScopeLock Scope(&FilesLock);
+				for (FFile& Current : Files)
+				{
+					if (Current.Cache == File.Cache)
+					{
+						Current.PermanentFailures.Remove(ID);
+					}
+				}
+
+				return true;
+			}
+		}
+	}
+
+	return true;
+}
+
+bool FSearchCacheCollection::SaveFile(const FFile& File, const FString& Destination, TFunctionRef<bool()> ShouldCancel)
+{
+	const bool bPendingRead = File.Cache->NeedsReadRetry();
+	const bool bSaved = File.Cache->Save(Destination, ShouldCancel);
+	const bool bRecovered = bPendingRead && !File.Cache->NeedsReadRetry();
+	bool bRefreshFailures = false;
+	{
+		FScopeLock Scope(&FilesLock);
+		for (FFile& Current : Files)
+		{
+			if (Current.Cache == File.Cache)
+			{
+				Current.bRefreshFailures |= bRecovered;
+				bRefreshFailures = Current.bRefreshFailures;
+				break;
+			}
+		}
+	}
+	if (bRecovered)
+	{
+		++ContentRevision;
+	}
+	if (bSaved && bRefreshFailures)
+	{
+		FAssetSearchCache Recovered;
+		FAssetSearchCachePolicy SavedPolicy;
+		TSet<int64> Failures;
+		if (!Recovered.Open(Destination, SavedPolicy, &Failures, ShouldCancel, nullptr,
+			[&File](const FAssetSearchCacheMetadata& Record)
+			{
+				return (!File.Session || File.Session->Owns(Record.AssetPath)) && IsFailureCurrent(Record);
+			}))
+		{
+			return false;
+		}
+		FScopeLock Scope(&FilesLock);
+		for (FFile& Current : Files)
+		{
+			if (Current.Cache == File.Cache)
+			{
+				Current.PermanentFailures = MoveTemp(Failures);
+				Current.bRefreshFailures = IAssetRegistry::GetChecked().IsLoadingAssets();
+				++ContentRevision;
+				break;
+			}
+		}
+	}
+	return bSaved;
+}
+
+uint64 FSearchCacheCollection::GetContentRevision() const
+{
+	return ContentRevision;
+}
+
+bool FSearchCacheCollection::Save(const FString& Destination, TFunctionRef<bool()> ShouldCancel)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSearchCacheCollection::Save);
+	FFile Selected;
+	{
+		FScopeLock Scope(&FilesLock);
+		for (const FFile& File : Files)
+		{
+			if (FPaths::IsSamePath(File.Path, Destination))
+			{
+				Selected = FFile{File.Path, File.Cache, File.Session};
+				break;
+			}
+		}
+
+		if (!Selected.Cache && !bSplit && !Files.IsEmpty())
+		{
+			Selected = FFile{Files[0].Path, Files[0].Cache, Files[0].Session};
+		}
+	}
+
+	if (!Selected.Cache || !SaveFile(Selected, Destination, ShouldCancel))
+	{
+		return false;
+	}
+
+	if (Selected.Session && !Selected.Session->bActive.load(std::memory_order_acquire))
+	{
+		FScopeLock Scope(&FilesLock);
+		Files.RemoveAll([&Selected](const FFile& File) { return File.Cache == Selected.Cache && File.bDetached; });
+	}
+
+	return true;
+}
+
+bool FSearchCacheCollection::SaveAll(TFunctionRef<bool()> ShouldCancel)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSearchCacheCollection::SaveAll);
+	TArray<FFile> Pending;
+	{
+		FScopeLock Scope(&FilesLock);
+		for (const FFile& File : Files)
+		{
+			Pending.Add(FFile{File.Path, File.Cache, File.Session});
+		}
+	}
+
+	bool bSaved = true;
+	for (const FFile& File : Pending)
+	{
+		if (!File.Path.IsEmpty() && !SaveFile(File, File.Path, ShouldCancel))
+		{
+			bSaved = false;
+			continue;
+		}
+		if (File.Session && !File.Session->bActive.load(std::memory_order_acquire))
+		{
+			FScopeLock Scope(&FilesLock);
+			Files.RemoveAll([&File](const FFile& Candidate) { return Candidate.Cache == File.Cache && Candidate.bDetached; });
+		}
+	}
+
+	return bSaved;
+}
+
+bool FSearchCacheCollection::IsDirty() const
+{
+	for (const FFile& File : Snapshot())
+	{
+		if (File.Cache->IsDirty())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FSearchCacheCollection::AdoptPending(const FSearchCacheCollection& Previous)
+{
+	if (!IsCompatible(Previous.Policy))
+	{
+		return false;
+	}
+
+	FScopeLock PreviousScope(&Previous.FilesLock);
+	FScopeLock Scope(&FilesLock);
+	for (const FFile& Pending : Previous.Files)
+	{
+		if (!Pending.Cache->IsCompatible(Policy) || !Pending.Cache->IsDirty())
+		{
+			continue;
+		}
+
+		FFile* Existing = Files.FindByPredicate([&Pending](const FFile& File) { return FPaths::IsSamePath(File.Path, Pending.Path); });
+		FFile Restored = Pending;
+		if (Existing)
+		{
+			Restored.Session = Existing->Session;
+		}
+		if (!RefreshPermanentFailures(Restored, []() { return false; }))
+		{
+			return false;
+		}
+
+		if (Existing)
+		{
+			Existing->Cache = Pending.Cache;
+			Existing->PermanentFailures = MoveTemp(Restored.PermanentFailures);
+			Existing->bRefreshFailures = Restored.bRefreshFailures;
+		}
+		else if (Pending.Session)
+		{
+			Files.Add(MoveTemp(Restored));
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void FSearchCacheCollection::AppendPermanentFailures(TSet<int64>& OutFailures) const
+{
+	FScopeLock Scope(&FilesLock);
+	for (const FFile& File : Files)
+	{
+		if (!File.Session || File.Session->bActive.load(std::memory_order_acquire))
+		{
+			OutFailures.Append(File.PermanentFailures);
+		}
+	}
+}
+
+int32 FSearchCacheCollection::GetSelectedCapacity(int32 Count) const
+{
+	int64 Available = 0;
+	for (const FFile& File : Snapshot())
+	{
+		Available += File.Cache->GetSelectedCapacity(Count);
+	}
+
+	return static_cast<int32>(FMath::Min<int64>(Count, Available));
+}
+
+bool FSearchCacheCollection::Enumerate(TFunctionRef<bool(const FAssetSearchCacheMetadata&)> Visit) const
+{
+	for (const FFile& File : Snapshot())
+	{
+		const bool bEnumerated = File.Cache->Enumerate([&File, &Visit](const FAssetSearchCacheMetadata& Record)
+		{
+			if (File.Session)
+			{
+				if (!File.Session->bActive.load(std::memory_order_acquire))
+				{
+					return false;
+				}
+
+				if (!File.Session->Owns(Record.AssetPath))
+				{
+					return true;
+				}
+			}
+			return Visit(Record);
+		});
+
+		if (!bEnumerated)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FSearchCacheCollection::Advance(FReadCursor& Cursor) const
+{
+	if (Cursor.FileIndex == INDEX_NONE)
+	{
+		Cursor.Files = Snapshot();
+		Cursor.FileIndex = 0;
+	}
+	else if (Cursor.Current.bComplete)
+	{
+		++Cursor.FileIndex;
+		Cursor.Current = {};
+	}
+
+	while (Cursor.FileIndex < Cursor.Files.Num()
+		&& Cursor.Files[Cursor.FileIndex].Session
+		&& !Cursor.Files[Cursor.FileIndex].Session->bActive.load(std::memory_order_acquire))
+	{
+		++Cursor.FileIndex;
+		Cursor.Current = {};
+	}
+	Cursor.bComplete = Cursor.FileIndex == Cursor.Files.Num();
+	Cursor.InvalidIDs.Reset();
+	return !Cursor.bComplete;
+}
+
+bool FSearchCacheCollection::ReadBatch(FReadCursor& Cursor, TFunctionRef<bool(int64)> Select, TArray<FAssetSearchCacheRecord>& Records, bool bMetadataOnly) const
+{
+	Records.Reset();
+	if (!Advance(Cursor))
+	{
+		return true;
+	}
+
+	const FFile& File = Cursor.Files[Cursor.FileIndex];
+	const bool bRead = File.Cache->ReadBatch(Cursor.Current, Select, Records, bMetadataOnly);
+	if (File.Session)
+	{
+		Records.RemoveAll([&File](const FAssetSearchCacheRecord& Record)
+		{
+			return !File.Session->bActive.load(std::memory_order_acquire) || !File.Session->Owns(Record.AssetPath);
+		});
+	}
+	Cursor.InvalidIDs = Cursor.Current.InvalidIDs;
+	return bRead;
+}
+
+bool FSearchCacheCollection::ReadPayloadBatch(FReadCursor& Cursor, TFunctionRef<bool(int64)> Select, TArray<FAssetSearchCachePayload>& Records) const
+{
+	Records.Reset();
+	if (!Advance(Cursor))
+	{
+		return true;
+	}
+
+	const FFile& File = Cursor.Files[Cursor.FileIndex];
+	TFunction<bool(FStringView)> IsPathOwned;
+	if (File.Session)
+	{
+		IsPathOwned = [&File](FStringView Path)
+		{
+			return File.Session->bActive.load(std::memory_order_acquire) && File.Session->Owns(Path);
+		};
+	}
+	const bool bRead = File.Cache->ReadPayloadBatch(Cursor.Current, Select, Records, MoveTemp(IsPathOwned));
+	Cursor.InvalidIDs = Cursor.Current.InvalidIDs;
+	return bRead;
+}
+
+}

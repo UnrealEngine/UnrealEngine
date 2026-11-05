@@ -5,7 +5,17 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetProcessorManager.h"
+#include "AssetSearchCache.h"
+#include "HAL/FileManager.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "TextIndex/BM25Index.h"
+#include "UObject/SoftObjectPath.h"
+#include "VectorIndex/FlatVectorIndex.h"
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "IContentBrowserSingleton.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/CoreDelegates.h"
 #include "UObject/Package.h"
 #include "SemanticSearchModule.h"
@@ -20,8 +30,10 @@
 #include "CoreTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/PlatformProcess.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
+#include "Async/Async.h"
 #include "Misc/ScopeExit.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "Templates/SharedPointer.h"
@@ -209,7 +221,30 @@ bool FSemanticSearchFeatureToggleTest::RunTest(const FString& Parameters)
 	}
 	TestNull(TEXT("Disabled provider is not exposed"), Module.GetEmbeddingProvider().Get());
 	TestFalse(TEXT("Disabled index is not exposed as initialized"), Module.IsInitialized());
+	const FSemanticSearchIndexStats UnloadedStats = FHybridSearchIndex::Get().GetCachedIndexStats();
+	TestFalse(TEXT("Disabling unloads the underlying index"), UnloadedStats.bIsInitialized);
+	TestFalse(TEXT("Disabling clears the loading state"), UnloadedStats.bIsLoading);
+	TestEqual(TEXT("Disabling releases resident vectors"), UnloadedStats.VectorCount, 0);
+	TestEqual(TEXT("Disabling releases resident text"), UnloadedStats.BM25Count, 0);
+	TestEqual(TEXT("Disabling releases vector storage"), UnloadedStats.EstimatedVectorMemoryBytes, int64(0));
+	TestEqual(TEXT("Disabling releases text storage"), UnloadedStats.EstimatedBM25MemoryBytes, int64(0));
 	TestTrue(TEXT("Disabling invalidates asynchronous work"), EnabledRevision != FSemanticSearchModule::GetEnabledStateRevision());
+
+	{
+		const FString Directory = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString();
+		const FString ProjectPath = Directory / TEXT("Project.cache");
+		const FString OtherPath = Directory / TEXT("Other.cache");
+		const FString Root = TEXT("/SemanticSearchProject_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		TArray<FString> Roots = {Root};
+		Module.MountProjectCache(ProjectPath, Roots);
+		Roots.Add(Root + TEXT("_NewPlugin"));
+		Module.MountProjectCache(ProjectPath, Roots);
+		AddExpectedMessage(TEXT("Project cache ownership overlaps at ") + Roots.Last(), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+		const TArray<FString> NewPluginRoots = {Roots.Last()};
+		Module.MountProjectCache(OtherPath, NewPluginRoots);
+		Module.UnmountProjectCache(OtherPath);
+		Module.UnmountProjectCache(ProjectPath);
+	}
 
 	AddExpectedMessage(TEXT("Initialize rejected: semantic search is disabled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	AddExpectedMessage(TEXT("IndexAllAssets rejected: semantic search is disabled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
@@ -298,6 +333,337 @@ bool FSemanticSearchFeatureToggleTest::RunTest(const FString& Parameters)
 			return true;
 		}
 		return false;
+	}));
+	return true;
+}
+
+
+struct FIndexLoadingTestState
+{
+	int32 OriginalEnabled = 0;
+	EConsoleVariableFlags OriginalFlags = ECVF_Default;
+	bool bOriginalAutoIndex = false;
+	bool bOriginalHybrid = false;
+	bool bReadyNotification = false;
+	TSharedPtr<FPathPermissionList> PrivatePermissions;
+	int32 MetadataResultCount = INDEX_NONE;
+	std::atomic<bool> bSearchDeferred{false};
+	std::atomic<bool> bConsumerWaitTimedOut{false};
+	std::atomic<int32> ShutdownCompletions{0};
+	std::atomic<bool> bShutdownResultsValid{true};
+	int32 Phase = 0;
+	double StartTime = FPlatformTime::Seconds();
+	FString Path;
+	FAssetData Asset;
+	FAssetData SecondAsset;
+	int64 HiddenID = 0;
+	int64 StaleID = 0;
+	FDelegateHandle ChangedHandle;
+
+	~FIndexLoadingTestState()
+	{
+		if (PrivatePermissions)
+		{
+			PrivatePermissions->UnregisterOwner(FName("SemanticSearchIndexLoadingTest"));
+		}
+		FHybridSearchIndex::Get().OnIndexChanged().Remove(ChangedHandle);
+		IConsoleVariable* Enabled = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.Enabled"));
+		Enabled->Set(0, ECVF_SetByConsole);
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		FHybridSearchIndex::Get().Unload();
+		// Loading another cache waits for the retired save before fixture cleanup.
+		FHybridSearchIndex::Get().LoadFromFile(FString());
+		USemanticSearchSettings* Settings = GetMutableDefault<USemanticSearchSettings>();
+		Settings->bAutoIndexCachedOnStartup = bOriginalAutoIndex;
+		Settings->bEnableHybridSearch = bOriginalHybrid;
+		Enabled->Set(OriginalEnabled, ECVF_SetByConsole);
+		Enabled->SetFlags(OriginalFlags);
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		IFileManager::Get().Delete(*Path);
+	}
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSemanticSearchIndexLoadingTest,
+	"System.SemanticSearch.Index.LoadingLifecycle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSemanticSearchIndexLoadingTest::RunTest(const FString& Parameters)
+{
+	const FAssetData Asset = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")), true);
+	if (!TestTrue(TEXT("Loading fixture asset is registered"), Asset.IsValid()))
+	{
+		return false;
+	}
+	TSharedRef<FIndexLoadingTestState> State = MakeShareable(new FIndexLoadingTestState(),
+		[](FIndexLoadingTestState* Released)
+		{
+			if (IsInGameThread())
+			{
+				delete Released;
+			}
+			else
+			{
+				AsyncTask(ENamedThreads::GameThread, [Released]() { delete Released; });
+			}
+		});
+	IConsoleVariable* Enabled = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.Enabled"));
+	State->OriginalEnabled = Enabled->GetInt();
+	State->OriginalFlags = Enabled->GetFlags();
+	USemanticSearchSettings* Settings = GetMutableDefault<USemanticSearchSettings>();
+	State->bOriginalAutoIndex = Settings->bAutoIndexCachedOnStartup;
+	State->bOriginalHybrid = Settings->bEnableHybridSearch;
+	Settings->bAutoIndexCachedOnStartup = false;
+	Settings->bEnableHybridSearch = true;
+	Enabled->Set(1, ECVF_SetByConsole);
+	IConsoleManager::Get().CallAllConsoleVariableSinks();
+	ISemanticSearchModule::Get().Initialize();
+	State->Asset = Asset;
+	State->SecondAsset = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cone.Cone")), true);
+	if (!TestTrue(TEXT("Second loading fixture asset is registered"), State->SecondAsset.IsValid()))
+	{
+		return false;
+	}
+	State->PrivatePermissions = IContentBrowserSingleton::Get().GetShowPrivateContentPermissionList();
+	State->PrivatePermissions->AddDenyListItem(FName("SemanticSearchIndexLoadingTest"), Asset.PackageName);
+	State->PrivatePermissions->AddDenyListItem(FName("SemanticSearchIndexLoadingTest"), State->SecondAsset.PackageName);
+	State->Path = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / (FGuid::NewGuid().ToString() + TEXT(".cache"));
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 2 * sizeof(float);
+	{
+		FAssetSearchCache Cache;
+		Cache.Create(State->Path, Policy);
+		FAssetSearchCacheRecord Record;
+		Record.ID = GetAssetIndexID(Asset);
+		Record.AssetPath = Asset.GetObjectPathString();
+		const float Vector[] = {1.0f, 0.0f};
+		Record.Vector.Append(reinterpret_cast<const uint8*>(Vector), sizeof(Vector));
+		Record.Text = FBM25Index::BuildDocument(Record.AssetPath, TEXT("test cube"), {});
+		TestTrue(TEXT("Stage visible fixture"), Cache.Put(Record));
+		Record.ID = GetAssetIndexID(State->SecondAsset);
+		Record.AssetPath = State->SecondAsset.GetObjectPathString();
+		TestTrue(TEXT("Stage second visible fixture"), Cache.Put(Record));
+		Record.AssetPath = TEXT("/Game/SemanticSearchMissingFixture.Hidden");
+		Record.ID = State->HiddenID = GetAssetIndexID(Record.AssetPath);
+		TestTrue(TEXT("Stage hidden fixture"), Cache.Put(Record));
+		const FAssetData StaleAsset = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(TEXT("/Engine/BasicShapes/Sphere.Sphere")), true);
+		if (!TestTrue(TEXT("Stale fixture asset is registered"), StaleAsset.IsValid()))
+		{
+			return false;
+		}
+		Record.AssetPath = StaleAsset.GetObjectPathString();
+		Record.ID = State->StaleID = GetAssetIndexID(StaleAsset);
+		const uint8 OldPackage[] = {1, 2, 3, 4};
+		Record.PackageHash = FIoHash::HashBuffer(OldPackage, sizeof(OldPackage));
+		const TOptional<FAssetPackageData> PackageData = IAssetRegistry::GetChecked().GetAssetPackageDataCopy(StaleAsset.PackageName);
+		if (!TestTrue(TEXT("Stale fixture has a different saved hash"), PackageData && PackageData->GetPackageSavedHash() != Record.PackageHash))
+		{
+			return false;
+		}
+		TestTrue(TEXT("Stage an outdated cached payload"), Cache.Put(Record));
+		if (!TestTrue(TEXT("Save loading fixture"), Cache.Save(State->Path)))
+		{
+			return false;
+		}
+	}
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	if (!Index.Unload())
+	{
+		AddError(TEXT("Could not unload the previous index."));
+		return false;
+	}
+	FFlatVectorIndex Expected(2);
+	if (!TestTrue(TEXT("Open fixture"), Index.LoadFromFile(State->Path, &Expected)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Opening reports loading before any worker starts"), Index.GetCachedIndexStats().bIsLoading);
+	State->ChangedHandle = Index.OnIndexChanged().AddLambda([WeakState = TWeakPtr<FIndexLoadingTestState>(State)](bool bSuccess)
+	{
+		if (TSharedPtr<FIndexLoadingTestState> PinnedState = WeakState.Pin())
+		{
+			PinnedState->bReadyNotification |= bSuccess && !FHybridSearchIndex::Get().GetCachedIndexStats().bIsLoading;
+		}
+	});
+	Index.StartCommandQueue();
+	Index.SetAssetVisibilityFilter(ISemanticSearchModule::GetAssetVisibilityFilter());
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State]()
+	{
+		FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+		const FSemanticSearchIndexStats Stats = Index.GetCachedIndexStats();
+		if (FPlatformTime::Seconds() - State->StartTime > 30.0)
+		{
+			AddError(TEXT("Index loading lifecycle timed out."));
+			return true;
+		}
+		if (State->Phase == 0)
+		{
+			if (Stats.bIsLoading || !State->bReadyNotification)
+			{
+				return false;
+			}
+			TestEqual(TEXT("Only registered assets with current cached data become resident"), Stats.VectorCount, 2);
+			TestEqual(TEXT("Text is ready with the vectors"), Stats.BM25Count, 2);
+			TestTrue(TEXT("Loaded index owns vector memory"), Stats.EstimatedVectorMemoryBytes > 0);
+			State->Phase = 1;
+			// Quantize completes on the consumer, after this batch has processed metadata updates.
+			Index.QuantizeAsync({}, [State](TArray<uint8>&&, bool)
+			{
+				FAssetData Restricted[] = {State->Asset, State->SecondAsset};
+				for (FAssetData& RestrictedAsset : Restricted)
+				{
+					RestrictedAsset.PackageFlags |= PKG_NotExternallyReferenceable;
+				}
+				FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+				Index.UpdateAssetMetadata(Restricted);
+				Index.SearchAsync(TEXT("test cube"), {1.0f, 0.0f}, 2, {GetAssetIndexID(State->Asset), GetAssetIndexID(State->SecondAsset)}, TNumericLimits<float>::Max(),
+					[State](TArray<FHybridSearchResult>&& Results)
+					{
+						State->MetadataResultCount = Results.Num();
+					});
+			});
+			return false;
+		}
+		if (State->Phase == 1)
+		{
+			if (State->MetadataResultCount == INDEX_NONE)
+			{
+				return false;
+			}
+			TestEqual(TEXT("Search waits for the whole metadata restriction batch"), State->MetadataResultCount, 0);
+			State->MetadataResultCount = INDEX_NONE;
+			State->Phase = 2;
+			Index.UpdateAssetMetadata({State->Asset, State->SecondAsset});
+			Index.SearchAsync(TEXT("test cube"), {1.0f, 0.0f}, 2, {GetAssetIndexID(State->Asset), GetAssetIndexID(State->SecondAsset)}, TNumericLimits<float>::Max(),
+				[State](TArray<FHybridSearchResult>&& Results)
+				{
+					State->MetadataResultCount = Results.Num();
+				});
+			return false;
+		}
+		if (State->Phase == 2)
+		{
+			if (State->MetadataResultCount == INDEX_NONE)
+			{
+				return false;
+			}
+			TestEqual(TEXT("Restoring access reloads both cached assets before search"), State->MetadataResultCount, 2);
+			Index.Remove(State->Asset);
+			Index.Remove(State->SecondAsset);
+			State->Phase = 3;
+			return false;
+		}
+		if (Stats.VectorCount != 0)
+		{
+			return false;
+		}
+		if (State->Phase == 3)
+		{
+			State->Phase = 4;
+			Index.QuantizeAsync({}, [State](TArray<uint8>&&, bool)
+			{
+				FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+				// A metadata revision newer than this consumer batch defers the search.
+				Index.UpdateAssetMetadata({State->Asset, State->SecondAsset});
+				Index.SearchAsync(TEXT("test cube"), {1.0f, 0.0f}, 1, {}, TNumericLimits<float>::Max(),
+					[State](TArray<FHybridSearchResult>&& Results)
+					{
+						if (!IsInGameThread() || !Results.IsEmpty())
+						{
+							State->bShutdownResultsValid = false;
+						}
+						++State->ShutdownCompletions;
+					});
+				Index.QuantizeAsync({}, [State](TArray<uint8>&&, bool)
+				{
+					State->bSearchDeferred = true;
+					const double Deadline = FPlatformTime::Seconds() + 5.0;
+					while (ISemanticSearchModule::IsEnabled() && FPlatformTime::Seconds() < Deadline)
+					{
+						FPlatformProcess::SleepNoStats(0.001f);
+					}
+					State->bConsumerWaitTimedOut = ISemanticSearchModule::IsEnabled();
+				});
+			});
+			return false;
+		}
+		if (State->Phase == 4)
+		{
+			if (!State->bSearchDeferred)
+			{
+				return false;
+			}
+			TestEqual(TEXT("Deferred search has not completed before disabling"), State->ShutdownCompletions.load(), 0);
+			Index.SearchAsync(TEXT("test cube"), {1.0f, 0.0f}, 1, {}, TNumericLimits<float>::Max(),
+				[State](TArray<FHybridSearchResult>&& Results)
+				{
+					if (!IsInGameThread() || !Results.IsEmpty())
+					{
+						State->bShutdownResultsValid = false;
+					}
+					++State->ShutdownCompletions;
+				});
+			IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.Enabled"))->Set(0, ECVF_SetByConsole);
+			IConsoleManager::Get().CallAllConsoleVariableSinks();
+			// The stopped consumer keeps these queries pending until Unload completes them.
+			const auto OnCanceledIDs = [State](TSet<int64>&& IDs)
+			{
+				if (!IsInGameThread() || !IDs.IsEmpty())
+				{
+					State->bShutdownResultsValid = false;
+				}
+				++State->ShutdownCompletions;
+			};
+			Index.ContainsAsync({GetAssetIndexID(State->Asset)}, OnCanceledIDs);
+			Index.IsFailedAsync({GetAssetIndexID(State->Asset)}, OnCanceledIDs);
+			Index.IsRetryableFailedAsync({GetAssetIndexID(State->Asset)}, OnCanceledIDs);
+			Index.ExtractEmbeddingsAsync({GetAssetIndexID(State->Asset)}, [State](TArray<int64>&& IDs, TArray<float>&& Vectors, int32 Dimension)
+			{
+				if (!IsInGameThread() || !IDs.IsEmpty() || !Vectors.IsEmpty() || Dimension != 0)
+				{
+					State->bShutdownResultsValid = false;
+				}
+				++State->ShutdownCompletions;
+			});
+			Index.QuantizeAsync({}, [State](TArray<uint8>&& Codes, bool bSuccess)
+			{
+				if (!Codes.IsEmpty() || bSuccess)
+				{
+					State->bShutdownResultsValid = false;
+				}
+				++State->ShutdownCompletions;
+			});
+			Index.Unload();
+			State->Phase = 5;
+			return false;
+		}
+		if (State->ShutdownCompletions < 7)
+		{
+			return false;
+		}
+		TestFalse(TEXT("The consumer was released by disabling"), State->bConsumerWaitTimedOut.load());
+		TestEqual(TEXT("Every queued query and deferred search completes once"), State->ShutdownCompletions.load(), 7);
+		TestTrue(TEXT("Shutdown completions run on the game thread with empty results"), State->bShutdownResultsValid.load());
+		FAssetSearchCache Saved;
+		FAssetSearchCachePolicy SavedPolicy;
+		TSet<int64> SavedIDs;
+		if (!Saved.Open(State->Path, SavedPolicy) || !Saved.Enumerate([&SavedIDs](const FAssetSearchCacheMetadata& Record)
+		{
+			SavedIDs.Add(Record.ID);
+			return true;
+		}) || SavedIDs.Contains(GetAssetIndexID(State->Asset)))
+		{
+			return false;
+		}
+		const FSemanticSearchIndexStats Unloaded = Index.GetCachedIndexStats();
+		TestFalse(TEXT("CVar disable releases the loaded index"), Unloaded.bIsInitialized);
+		TestFalse(TEXT("CVar disable clears loading"), Unloaded.bIsLoading);
+		TestEqual(TEXT("CVar disable releases vector storage"), Unloaded.EstimatedVectorMemoryBytes, int64(0));
+		TestEqual(TEXT("CVar disable releases text storage"), Unloaded.EstimatedBM25MemoryBytes, int64(0));
+		TestTrue(TEXT("Saved cache survives disable"), IFileManager::Get().FileExists(*State->Path));
+		TestFalse(TEXT("Disable persists the pending removal"), SavedIDs.Contains(GetAssetIndexID(State->Asset)));
+		TestTrue(TEXT("Disable preserves the hidden record"), SavedIDs.Contains(State->HiddenID));
+		TestTrue(TEXT("Rejecting stale residency does not delete saved records"), SavedIDs.Contains(State->StaleID));
+		return true;
 	}));
 	return true;
 }

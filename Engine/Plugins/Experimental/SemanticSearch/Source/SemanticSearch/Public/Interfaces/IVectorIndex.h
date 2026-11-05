@@ -76,10 +76,6 @@ public:
 	/** Embedding dimension. */
 	virtual int32 GetDimension() const = 0;
 
-	/** Serialize the full index to a byte array. 64-bit: a flat index holds one float32 per
-	 *  dimension per vector, so the blob passes 2GB in the low millions of assets. */
-	virtual TArray64<uint8> Serialize() const = 0;
-
 	/** Whether this index supports quantization. If true, can static_cast to IQuantizedVectorIndex. */
 	virtual bool SupportsQuantization() const { return false; }
 
@@ -106,6 +102,9 @@ public:
 
 	/** Estimated memory usage in bytes. Returns 0 if not implemented. */
 	virtual int64 EstimateMemoryBytes() const { return 0; }
+
+	/** Release unused storage after a batch of resident-vector evictions. */
+	virtual void Shrink() {}
 
 	/**
 	 * Re-key a vector from OldID to NewID, preserving the embedding data.

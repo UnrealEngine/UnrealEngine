@@ -8,7 +8,6 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
-#include "Serialization/Archive.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
@@ -25,11 +24,6 @@ struct FPostingEntry
 {
 	int64 DocID;
 	uint8 TermFreq;  // capped at 255
-
-	friend FArchive& operator<<(FArchive& Ar, FPostingEntry& Entry)
-	{
-		return Ar << Entry.DocID << Entry.TermFreq;
-	}
 };
 
 class FMergedPostingSet;
@@ -43,18 +37,32 @@ class FBM25Index
 public:
 	FBM25Index() = default;
 
-	/** Add a document to the index. Tokenizes path, caption, and keywords. */
-	void Add(int64 ID, FStringView AssetPath, FStringView Caption, TConstArrayView<FString> Keywords);
+	/** Compact per-asset token frequencies for disk storage and selective hydration. */
+	static TArray<uint8> BuildDocument(FStringView AssetPath, FStringView Caption, TConstArrayView<FString> Keywords);
+
+	/** Insert a previously tokenized document. Malformed documents leave the index unchanged. */
+	bool AddDocument(int64 ID, TConstArrayView<uint8> Document);
+
+	struct FDocument
+	{
+		int64 ID = 0;
+		TConstArrayView<uint8> Bytes;
+	};
+
+	/** Reconstruct postings for unique IDs in bounded batches. Invalid documents leave their existing IDs unchanged. */
+	int32 AddDocuments(TConstArrayView<FDocument> Documents);
+
+	/** Reserve document metadata for a selected resident set. */
+	void ReserveDocuments(int32 DocumentCount);
+
+	/** Compact postings and release storage held by evicted documents. */
+	void Shrink();
 
 	/** Remove a document from the index. */
 	void Remove(int64 ID);
 
 	/** Batch remove multiple documents. Single sweep through affected posting lists. */
 	void Remove(TConstArrayView<int64> IDs);
-
-	/** Batch add multiple documents. Groups posting list insertions for efficiency. */
-	void Add(TConstArrayView<int64> IDs, TConstArrayView<FString> Paths,
-		TConstArrayView<FString> Captions, const TArray<TArray<FString>>& AllKeywords);
 
 	/**
 	 * Search for documents matching the query. Continuation receives the top K
@@ -103,12 +111,6 @@ public:
 	/** Check if a document is already indexed. */
 	bool Contains(int64 ID) const;
 
-	/** Serialize the index to an archive. Compacts before writing. */
-	void Serialize(FArchive& Ar);
-
-	/** Deserialize a BM25 index from an archive. Returns null on version mismatch or corrupt data. */
-	static TUniquePtr<FBM25Index> Deserialize(FArchive& Ar);
-
 	/** Estimate the memory footprint of this index in bytes. */
 	int64 EstimateMemoryBytes() const;
 
@@ -119,10 +121,8 @@ public:
 	 */
 	void Compact();
 
-	/** True if the index has been compacted and staging is empty. */
-	bool IsCompacted() const;
-
 private:
+
 	struct FPostingListRef
 	{
 		uint32 Offset;  // byte offset into PostingData
@@ -144,6 +144,8 @@ private:
 
 	// --- Staging (mutable, used during indexing and for post-compact edits) ---
 	TMap<uint32, TArray<FPostingEntry>> StagingPostings;
+	// Resident-load statistics are published every batch; avoid recounting every posting list.
+	int64 StagingPostingBytes = 0;
 
 	// --- Lazy-delete set (filtered during search, purged on Compact) ---
 	TSet<int64> RemovedIDs;

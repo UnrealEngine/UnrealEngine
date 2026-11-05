@@ -3,10 +3,12 @@
 #pragma once
 
 #include "ISemanticSearchModule.h"
+#include "SearchCacheCollection.h"
 
 #include "AssetVisibilityFilter.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
@@ -47,6 +49,8 @@ public:
 
 	virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider, bool bRebuildIndex) override;
 	virtual void Initialize() override;
+	virtual void MountProjectCache(const FString& CacheFilePath, TConstArrayView<FString> PackageRoots) override;
+	virtual void UnmountProjectCache(const FString& CacheFilePath) override;
 	virtual bool IsInitialized() const override
 	{
 		return IsEnabled() && bIsInitialized;
@@ -94,11 +98,11 @@ private:
 	TSharedPtr<IVectorIndex> CreateShippedVectorIndex(int32 Dimension) const;
 
 	/** Discard the vector index and BM25 state, respecting the target's shipped-codebook policy.
-	 *  Other targets reset to Flat and persist that preference. Caller clears LoadedPackageHashes. */
+	 *  Other targets reset to Flat and persist that preference. */
 	void RebuildVectorIndexForProvider(int32 NewDimension);
 
 	/** Transfer filtered saved assets to a worker for bounded DDC batch submission. */
-	void IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss);
+	void IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss, TArray<FSearchCacheSessionPtr> Sessions);
 
 	void StartIndexingPreparation(EIndexingMode Mode, bool bBuildOnMiss = true, bool bSkipFailed = true);
 	void SubmitPreparedIndexing();
@@ -121,11 +125,12 @@ private:
 	void DismissProgressNotification();
 	void ResetProgressState();
 	void SaveIndex();
-	FGraphEventRef SavePreparationTask;
 
 	static FString GetSavedIndexPath();
-	static FString GetPreProcessorFailedPath();
 
+	TArray<FSearchCacheSessionPtr> CaptureProjectSessions() const;
+	mutable FCriticalSection ProjectCacheLock;
+	TArray<FSearchCacheSessionPtr> ProjectCaches;
 	TSharedPtr<IEmbeddingProvider> RegisteredEmbeddingProvider;
 
 	/** Startup snapshot so rebuilds keep the same quantizer even if the file changes during the session. */
@@ -135,15 +140,18 @@ private:
 	bool bIsInitialized = false;
 
 	FDelegateHandle AssetAddedDelegateHandle;
+	FDelegateHandle AssetUpdatedDelegateHandle;
+	FDelegateHandle AssetUpdatedOnDiskDelegateHandle;
 	FDelegateHandle PackageSavedDelegateHandle;
 	FDelegateHandle AssetRenamedDelegateHandle;
 	FDelegateHandle AssetRemovedDelegateHandle;
 	FDelegateHandle FilesLoadedDelegateHandle;
 
 	TSharedPtr<const FAssetVisibilityFilter> VisibilityFilter;
+	FTSTicker::FDelegateHandle VisibilityTickerHandle;
 	/** Defer Content Browser subscriptions until visibility rules are first requested. */
 	bool bTrackVisibilityChanges = false;
-	bool bVisibilityFilterStale = true;
+	std::atomic<bool> bVisibilityFilterStale{true};
 	uint32 VisibilityFilterAliasesRevision = 0;
 	/** Permission lists whose OnFilterChanged marks VisibilityFilter stale. */
 	TArray<TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>> VisibilityListSubscriptions;
@@ -182,10 +190,8 @@ private:
 	/** Minimum number of completed indexing operations before auto-saving on dismiss. */
 	static constexpr int32 SaveIndexThreshold = 100;
 
-	/** Package hashes loaded from saved index, used for staleness checks during startup. */
-	TMap<int64, FIoHash> LoadedPackageHashes;
 	TMap<FName, FTimerHandle> PendingPackageSavedTimers;
-	bool bFilesLoaded = false;
+	std::atomic<bool> bFilesLoaded{false};
 
 	TSharedPtr<FIndexingRequest, ESPMode::ThreadSafe> IndexingRequest;
 	FGraphEventArray IndexingPreparationTasks;

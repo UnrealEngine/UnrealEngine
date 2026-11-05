@@ -1219,8 +1219,12 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 									.TextStyle(FAppStyle::Get(), "SmallText")
 									.Text_Lambda([]() -> FText
 									{
-										const int32 Count = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats().VectorCount;
-										return FText::Format(NSLOCTEXT("SemanticSearch", "IndexedCount", "{0} indexed"), FText::AsNumber(Count));
+										const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
+										if (Stats.bIsLoading)
+										{
+											return NSLOCTEXT("SemanticSearch", "LoadingIndex", "Loading index...");
+										}
+										return FText::Format(NSLOCTEXT("SemanticSearch", "IndexedCount", "{0} indexed"), FText::AsNumber(Stats.VectorCount));
 									})
 								]
 

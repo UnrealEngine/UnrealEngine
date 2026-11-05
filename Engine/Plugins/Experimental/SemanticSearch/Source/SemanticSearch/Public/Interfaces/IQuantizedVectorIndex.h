@@ -42,6 +42,12 @@ public:
 		AddQuantized(TConstArrayView<int64>(&ID, 1), Codes);
 	}
 
+	/** Bytes in one encoded vector. */
+	virtual int32 GetCodeSize() const = 0;
+
+	/** Decode one cached vector for training/extraction without inserting it into the index. */
+	virtual bool Decode(TConstArrayView<uint8> Codes, TArray<float>& OutEmbedding) const = 0;
+
 	/** Serialize the trained codebook/quantizer state (no vector data). */
 	virtual TArray<uint8> SerializeCodebook() const = 0;
 

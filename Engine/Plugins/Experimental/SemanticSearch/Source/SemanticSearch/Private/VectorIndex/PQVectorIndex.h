@@ -49,13 +49,15 @@ public:
 		TFunction<void(TArray<FSearchResult>&&)> Continuation) const override;
 	virtual int64 GetCount() const override;
 	virtual int32 GetDimension() const override { return Dimension; }
-	virtual TArray64<uint8> Serialize() const override;
 	virtual TArray<uint8> Quantize(TConstArrayView<float> Vectors, int64 NumVectors) const override;
 	virtual void AddQuantized(TConstArrayView<int64> IDs, TConstArrayView<uint8> Codes) override;
 	virtual bool Contains(int64 ID) const override;
 	virtual bool TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const override;
 	virtual bool Update(int64 OldID, int64 NewID) override;
 	virtual int64 EstimateMemoryBytes() const override;
+	virtual void Shrink() override;
+	/** Reserve storage for the selected resident vectors. */
+	void Reserve(int32 VectorCount);
 	/** Number of subquantizers (Dimension / SubvectorSize). */
 	int32 GetNumSubquantizers() const { return NumSubquantizers; }
 
@@ -67,13 +69,12 @@ public:
 
 	// IQuantizedVectorIndex overrides
 	virtual TArray<uint8> SerializeCodebook() const override;
+	virtual int32 GetCodeSize() const override;
+	virtual bool Decode(TConstArrayView<uint8> Codes, TArray<float>& OutEmbedding) const override;
 	virtual FIoHash GetCodebookHash() const override;
 
 	/** Create a trained empty index from a serialized codebook. */
 	static TUniquePtr<FPQVectorIndex> DeserializeCodebook(TConstArrayView<uint8> Data, int32 ExpectedDimension);
-
-	/** Deserialize a full index. */
-	static TUniquePtr<FPQVectorIndex> Deserialize(TConstArrayView64<uint8> Data, int32 ExpectedDimension);
 
 private:
 	FPQVectorIndex(int32 InDimension, int32 InSubvectorSize, int32 InNBits, faiss::IndexIDMap2* InIndex);

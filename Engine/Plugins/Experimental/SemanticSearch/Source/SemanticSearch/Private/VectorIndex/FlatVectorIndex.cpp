@@ -2,11 +2,6 @@
 
 #include "FlatVectorIndex.h"
 
-THIRD_PARTY_INCLUDES_START
-#include "faiss/index_io.h"
-#include "faiss/impl/io.h"
-THIRD_PARTY_INCLUDES_END
-
 namespace UE::SemanticSearch
 {
 
@@ -15,12 +10,7 @@ FFlatVectorIndex::FFlatVectorIndex(int32 InDimension)
 {
 	faiss::IndexFlatL2* FlatIndex = new faiss::IndexFlatL2(Dimension);
 	IndexWithIDs = new faiss::IndexIDMap2(FlatIndex);
-}
-
-FFlatVectorIndex::FFlatVectorIndex(int32 InDimension, faiss::IndexIDMap2* InIndex)
-	: Dimension(InDimension)
-	, IndexWithIDs(InIndex)
-{
+	IndexWithIDs->own_fields = true;
 }
 
 FFlatVectorIndex::~FFlatVectorIndex()
@@ -170,40 +160,36 @@ bool FFlatVectorIndex::TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) co
 
 int64 FFlatVectorIndex::EstimateMemoryBytes() const
 {
-
-	const int64 Count = IndexWithIDs->ntotal;
-	// Raw vectors: Count * Dimension * sizeof(float)
-	// ID overhead: ~24 bytes/entry for id_map + rev_map hash entry
-	return Count * Dimension * sizeof(float) + Count * 24;
+	const faiss::IndexFlat* Index = static_cast<const faiss::IndexFlat*>(IndexWithIDs->index);
+	const int64 CodesBytes = Index->codes.is_owned ? Index->codes.owned_data.capacity() : Index->codes.size();
+	const int64 IDBytes = IndexWithIDs->id_map.capacity() * sizeof(faiss::idx_t)
+		+ IndexWithIDs->rev_map.bucket_count() * sizeof(void*)
+		+ IndexWithIDs->rev_map.size() * (sizeof(faiss::idx_t) * 2 + sizeof(void*) * 2);
+	return CodesBytes + IDBytes;
 }
 
-TArray64<uint8> FFlatVectorIndex::Serialize() const
+void FFlatVectorIndex::Reserve(int32 VectorCount)
 {
-
-	faiss::VectorIOWriter Writer;
-	faiss::write_index(IndexWithIDs, &Writer);
-
-	TArray64<uint8> Result;
-	Result.Append(
-		reinterpret_cast<const uint8*>(Writer.data.data()),
-		static_cast<int64>(Writer.data.size()));
-	return Result;
-}
-
-TUniquePtr<FFlatVectorIndex> FFlatVectorIndex::Deserialize(TConstArrayView64<uint8> Data, int32 ExpectedDimension)
-{
-	faiss::VectorIOReader Reader;
-	Reader.data.assign(Data.GetData(), Data.GetData() + Data.Num());
-
-	faiss::Index* LoadedIndex = faiss::read_index(&Reader);
-	if (!LoadedIndex || LoadedIndex->d != ExpectedDimension)
+	faiss::MaybeOwnedVector<uint8_t>& Codes = static_cast<faiss::IndexFlat*>(IndexWithIDs->index)->codes;
+	if (Codes.is_owned)
 	{
-		delete LoadedIndex;
-		return nullptr;
+		Codes.owned_data.reserve(size_t(VectorCount) * Dimension * sizeof(float));
+		Codes.resize(Codes.size());
 	}
+	IndexWithIDs->id_map.reserve(VectorCount);
+	IndexWithIDs->rev_map.reserve(VectorCount);
+}
 
-	faiss::IndexIDMap2* IDMapIndex = static_cast<faiss::IndexIDMap2*>(LoadedIndex);
-	return TUniquePtr<FFlatVectorIndex>(new FFlatVectorIndex(ExpectedDimension, IDMapIndex));
+void FFlatVectorIndex::Shrink()
+{
+	faiss::MaybeOwnedVector<uint8_t>& Codes = static_cast<faiss::IndexFlat*>(IndexWithIDs->index)->codes;
+	if (Codes.is_owned)
+	{
+		Codes.owned_data.shrink_to_fit();
+		Codes.resize(Codes.size());
+	}
+	IndexWithIDs->id_map.shrink_to_fit();
+	IndexWithIDs->rev_map.rehash(0);
 }
 
 } // namespace UE::SemanticSearch

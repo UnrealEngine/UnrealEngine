@@ -132,6 +132,10 @@ void SSemanticSearchIndexDialog::RefreshStats()
 		? IndexTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(CachedStats.IndexType))
 		: FText::FromString(TEXT("Unknown"));
 
+	if (CachedStats.bIsLoading)
+	{
+		AddRow(LOCTEXT("IndexStatus", "Status"), LOCTEXT("LoadingIndex", "Loading index..."));
+	}
 	AddRow(LOCTEXT("IndexType", "Index Type"), IndexTypeDisplayName);
 	AddRow(LOCTEXT("VectorCount", "Vector Index Count"), FText::AsNumber(CachedStats.VectorCount));
 	AddRow(LOCTEXT("BM25Count", "BM25 Index Count"), FText::AsNumber(CachedStats.BM25Count));

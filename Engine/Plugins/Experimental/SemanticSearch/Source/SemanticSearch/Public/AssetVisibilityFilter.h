@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Misc/NamePermissionList.h"
 #include "UObject/SoftObjectPath.h"
@@ -28,6 +29,16 @@ namespace UE::SemanticSearch
 
 	private:
 		friend class Private::FSemanticSearchModule;
+		friend class FHybridSearchIndex;
+
+		// Scoped to one scan and one immutable permission snapshot.
+		struct FQueryCache
+		{
+			TMap<FTopLevelAssetPath, bool> Classes;
+			TMap<FName, bool> Folders;
+		};
+
+		bool IsVisible(const FAssetData& AssetData, FQueryCache* Cache) const;
 
 		/** Copy the current rules. Game thread only. */
 		static TSharedRef<const FAssetVisibilityFilter> Capture();

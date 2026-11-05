@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "SearchCacheCollection.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -10,6 +11,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
+#include "IO/IoHash.h"
 #include "Templates/SharedPointer.h"
 
 #include <atomic>
@@ -23,6 +25,8 @@ namespace UE::SemanticSearch
 
 namespace UE::SemanticSearch::Private
 {
+	FIoHash GetPackageSavedHash(FName PackageName);
+
 	enum class EIndexingMode : uint8
 	{
 		All,
@@ -37,6 +41,7 @@ namespace UE::SemanticSearch::Private
 		bool bSkipFailed = true;
 		bool bBuildOnMiss = true;
 		std::atomic<bool> bCancelled{false};
+		TArray<FSearchCacheSessionPtr> ProjectSessions;
 		TArray<FAssetData> Candidates;
 		TArray<int64> CandidateIDs;
 		TSet<int64> IndexedIDs;
