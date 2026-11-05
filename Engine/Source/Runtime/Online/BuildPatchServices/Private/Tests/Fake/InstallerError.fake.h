@@ -49,7 +49,7 @@ namespace BuildPatchServices
 			ErrorText = MoveTemp(InErrorText);
 		}
 
-		virtual int32 RegisterForErrors(FOnErrorDelegate Delegate)
+		virtual int32 RegisterForErrors(FOnErrorDelegate Delegate) override
 		{
 			int32 Handle = HandleCount++;
 			Delegates.Add(Handle, Delegate);

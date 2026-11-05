@@ -22,8 +22,8 @@ namespace BuildPatchServices
 		{
 
 		}
-		uint32 GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth) { return Count; }
-		void SetConnectionScaling(bool bInEnableScaling) { }
+		uint32 GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth) override { return Count; }
+		void SetConnectionScaling(bool bInEnableScaling) override { }
 	private:
 		const uint32 Count;
 	};

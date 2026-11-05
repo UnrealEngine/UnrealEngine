@@ -24,7 +24,7 @@ namespace BuildPatchServices
 			this->SetIsLoading(true);
 		}
 
-		virtual FString GetArchiveName() const
+		virtual FString GetArchiveName() const override
 		{
 			return TEXT("FFakeFileReader");
 		}
@@ -34,7 +34,7 @@ namespace BuildPatchServices
 			return FakeTotalSize;
 		}
 
-		void Serialize(void* Data, int64 Num)
+		void Serialize(void* Data, int64 Num) override
 		{
 			if (Num && !IsError())
 			{
@@ -106,7 +106,7 @@ namespace BuildPatchServices
 			return Writer;
 		}
 
-		bool DeleteFile(const TCHAR* Filename) const
+		bool DeleteFile(const TCHAR* Filename) const override
 		{
 			FString NormalizedFilename = Filename;
 			FPaths::NormalizeFilename(NormalizedFilename);

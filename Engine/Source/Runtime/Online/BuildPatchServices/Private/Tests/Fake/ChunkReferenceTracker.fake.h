@@ -71,12 +71,12 @@ namespace BuildPatchServices
 		}
 		virtual int32 GetRemainingChunkCount() const override { return NextReferences.Num(); };
 
-		virtual void CopyOutOrderedUseList(TArray<FGuid>& OutUseList) const
+		virtual void CopyOutOrderedUseList(TArray<FGuid>& OutUseList) const override
 		{
 			OutUseList = NextReferences;
 		}
 
-		int32 GetNextUsageForChunk(const FGuid& ChunkId, int32& OutLastUsageIndex) const
+		int32 GetNextUsageForChunk(const FGuid& ChunkId, int32& OutLastUsageIndex) const override
 		{
 			for (int32 i=0; i < NextReferences.Num(); i++)
 			{
@@ -88,7 +88,7 @@ namespace BuildPatchServices
 			return -1;
 		}
 
-		virtual int32 GetCurrentUsageIndex() const
+		virtual int32 GetCurrentUsageIndex() const override
 		{
 			return PoppedCount;
 		}
