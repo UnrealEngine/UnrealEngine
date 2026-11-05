@@ -338,8 +338,9 @@ namespace EpicGames.UHT.Parsers
 			UhtFunction function = (UhtFunction)type;
 			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static))
 			{
-				// Given the owning class, locate the class that the owning derives from up to the point of UObject
-				if (function.Outer is UhtClass outerClass)
+				// Given the owning class (or the owner class of a partial), locate the class that the owning derives from up to the point of UObject
+				UhtClass? outerClass = function.Outer as UhtClass ?? (function.Outer as UhtPartial)?.OwnerClass;
+				if (outerClass != null)
 				{
 					UhtClass? classPriorToUObject = outerClass;
 					for (; classPriorToUObject != null; classPriorToUObject = classPriorToUObject.SuperClass)

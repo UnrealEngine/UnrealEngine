@@ -407,3 +407,26 @@ class UDerivedLifecyclePartialObject : public ULifecyclePartialObject
 public:
 	UDerivedLifecyclePartialObject();
 };
+
+// Const owner of FConstOwnerPartial. Its members mirror the ones of the partial, so the tests can check both get the same flags
+UCLASS(Partial, Const)
+class UConstPartialOwnerObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(BlueprintReadWrite, Category = "PartialTest")
+	int32 OwnerValue = 1;
+
+	UFUNCTION(BlueprintCallable, Category = "PartialTest")
+	void SetOwnerValue(int32 NewValue)
+	{
+		OwnerValue = NewValue;
+	}
+};
+
+// Inherits the Const flag from its base class
+UCLASS(Partial)
+class UDerivedConstPartialOwnerObject : public UConstPartialOwnerObject
+{
+	GENERATED_BODY()
+};

@@ -724,7 +724,8 @@ namespace EpicGames.UHT.Parsers
 					newProperty.PropertyFlags.HasAnyFlags(EPropertyFlags.Edit | EPropertyFlags.BlueprintVisible) &&
 					!newProperty.MetaData.ContainsKey(UhtNames.Category))
 				{
-					newProperty.MetaData.Add(UhtNames.Category, newProperty.Outer!.EngineName);
+					// Members of a partial are registered on its owner class, so they default to the owner's category
+					newProperty.MetaData.Add(UhtNames.Category, newProperty.Outer is UhtPartial partial ? partial.OwnerEngineName : newProperty.Outer!.EngineName);
 				}
 			}
 

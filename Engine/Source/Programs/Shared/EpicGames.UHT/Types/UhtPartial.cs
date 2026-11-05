@@ -36,6 +36,14 @@ namespace EpicGames.UHT.Types
 		public UhtClass? OwnerClass { get; set; } = null;
 
 		/// <summary>
+		/// Engine name of the owner class (e.g., "PlayerController"). Available during parsing, before the owner class is resolved.
+		/// Computed on first use, since only members that need a default category ask for it.
+		/// </summary>
+		[JsonIgnore]
+		public string OwnerEngineName => _ownerEngineName ??= UhtUtilities.GetEngineNameParts(OwnerClassName).EngineName.ToString();
+		private string? _ownerEngineName = null;
+
+		/// <summary>
 		/// Partial of a base class of the owner that this partial derives from and is constructed in place of (resolved during resolution phase)
 		/// </summary>
 		[JsonConverter(typeof(UhtNullableTypeSourceNameJsonConverter<UhtPartial>))]
@@ -199,6 +207,27 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtResolvePhase.Properties:
+					// Members of a partial are registered on the owner class, so apply the rules of a const owner class to them like the class
+					// does to its own members. Classes inherit the flag from their super class during their bases phase, so it is only complete here.
+					// Only classes take the Partial specifier, so the owner is always a class.
+					if (OwnerClass != null && OwnerClass.ClassFlags.HasAnyFlags(EClassFlags.Const))
+					{
+						foreach (UhtType child in Children)
+						{
+							if (child is UhtProperty property)
+							{
+								// force members to be 'blueprint read only' if in a const class (before the properties are resolved)
+								property.PropertyFlags |= EPropertyFlags.BlueprintReadOnly;
+								property.PropertyExportFlags |= UhtPropertyExportFlags.ImpliedBlueprintPure;
+							}
+							else if (child is UhtFunction function && function.FunctionType == UhtFunctionType.Function)
+							{
+								// non-static functions in a const class must be const themselves
+								function.FunctionFlags |= EFunctionFlags.Const;
+							}
+						}
+					}
+
 					// Resolve property types (convert UhtPreResolveProperty to actual property types)
 					ResolveProperties(UhtPropertyParseOptions.AddModuleRelativePath);
 

@@ -890,3 +890,35 @@ struct FDerivedLifecyclePartial
 		GetPartialLifecycleEvents().Add(TEXT("DerivedPartial.BeginDestroy"));
 	}
 };
+
+// Members of a const class are made BlueprintReadOnly and its functions const, so the members of its partials must be too
+UPARTIAL(UConstPartialOwnerObject)
+struct FConstOwnerPartial
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "PartialTest")
+	int32 PartialValue = 2;
+
+	UFUNCTION(BlueprintCallable, Category = "PartialTest")
+	void SetPartialValue(int32 NewValue)
+	{
+		PartialValue = NewValue;
+	}
+};
+
+// The owner only inherits the Const flag, which is complete after the bases are resolved
+UPARTIAL(UDerivedConstPartialOwnerObject)
+struct FDerivedConstOwnerPartial
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "PartialTest")
+	int32 DerivedPartialValue = 3;
+
+	UFUNCTION(BlueprintCallable, Category = "PartialTest")
+	void SetDerivedPartialValue(int32 NewValue)
+	{
+		DerivedPartialValue = NewValue;
+	}
+};

@@ -2564,3 +2564,48 @@ TEST_CASE("Partials Lifecycle Order", "[CoreUObject][Partials]")
 	CHECK(Events == TArray<FString>{ TEXT("DerivedPartial.BeginDestroy"), TEXT("Partial.BeginDestroy"), TEXT("Owner.BeginDestroy") });
 	Events.Empty();
 }
+
+// Members of partials are registered on the owner class, so the rules UHT applies to the members of a const class apply to them too
+TEST_CASE("Partials Const Owner", "[CoreUObject][Partials][UHT]")
+{
+	UClass* Class = UConstPartialOwnerObject::StaticClass();
+	UClass* DerivedClass = UDerivedConstPartialOwnerObject::StaticClass();
+	REQUIRE(Class->HasAnyClassFlags(CLASS_Const));
+	REQUIRE(DerivedClass->HasAnyClassFlags(CLASS_Const));
+
+	SECTION("Partial properties get the same flags as the properties of the owner")
+	{
+		FProperty* OwnerProperty = Class->FindPropertyByName(TEXT("OwnerValue"));
+		FProperty* PartialProperty = Class->FindPropertyByName(TEXT("PartialValue"));
+		FProperty* DerivedPartialProperty = DerivedClass->FindPropertyByName(TEXT("DerivedPartialValue"));
+		REQUIRE(OwnerProperty != nullptr);
+		REQUIRE(PartialProperty != nullptr);
+		REQUIRE(DerivedPartialProperty != nullptr);
+
+		CHECK(OwnerProperty->HasAllPropertyFlags(CPF_BlueprintVisible | CPF_BlueprintReadOnly));
+		CHECK(PartialProperty->GetPropertyFlags() == OwnerProperty->GetPropertyFlags());
+		CHECK(DerivedPartialProperty->GetPropertyFlags() == OwnerProperty->GetPropertyFlags());
+	}
+
+	SECTION("Partial functions get the same flags as the functions of the owner")
+	{
+		UFunction* OwnerFunc = Class->FindFunctionByName(TEXT("SetOwnerValue"));
+		UFunction* PartialFunc = Class->FindFunctionByName(TEXT("SetPartialValue"));
+		UFunction* DerivedPartialFunc = DerivedClass->FindFunctionByName(TEXT("SetDerivedPartialValue"));
+		REQUIRE(OwnerFunc != nullptr);
+		REQUIRE(PartialFunc != nullptr);
+		REQUIRE(DerivedPartialFunc != nullptr);
+
+		CHECK(OwnerFunc->HasAllFunctionFlags(FUNC_BlueprintCallable | FUNC_Const));
+		CHECK(PartialFunc->FunctionFlags == OwnerFunc->FunctionFlags);
+		CHECK(DerivedPartialFunc->FunctionFlags == OwnerFunc->FunctionFlags);
+	}
+
+	SECTION("Partial functions of a const owner still work via ProcessEvent")
+	{
+		UConstPartialOwnerObject* Obj = NewObject<UConstPartialOwnerObject>();
+		struct { int32 NewValue; } Params{ 42 };
+		Obj->ProcessEvent(Class->FindFunctionByName(TEXT("SetPartialValue")), &Params);
+		CHECK(Obj->GetPartial<FConstOwnerPartial>().PartialValue == 42);
+	}
+}
