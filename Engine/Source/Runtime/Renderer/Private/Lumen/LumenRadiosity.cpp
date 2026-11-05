@@ -898,7 +898,6 @@ void LumenRadiosity::AddRadiosityPass(
 			FLumenRadiosityHardwareRayTracingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadiosityHardwareRayTracingCS::FParameters>();
 			SetLumenHardwareRayTracingSharedParameters(
 				GraphBuilder,
-				GetSceneTextureParameters(GraphBuilder, *ViewOrigin.ReferenceView),
 				*ViewOrigin.ReferenceView,
 				TracingParameters,
 				&PassParameters->SharedParameters

@@ -6,7 +6,6 @@
 #include "PixelShaderUtils.h"
 #include "ReflectionEnvironment.h"
 #include "DistanceFieldAmbientOcclusion.h"
-#include "SceneTextureParameters.h"
 #include "IndirectLightRendering.h"
 #include "LumenReflections.h"
 #include "LumenRadianceCache.h"
@@ -295,7 +294,6 @@ void DispatchLumenScreenProbeGatherHardwareRayTracingIndirectArgs(FRDGBuilder& G
 void DispatchRayGenOrComputeShader(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
-	const FSceneTextureParameters& SceneTextures,
 	const FViewInfo& View,
 	FScreenProbeParameters& ScreenProbeParameters,
 	const FLumenCardTracingParameters& TracingParameters,
@@ -317,7 +315,6 @@ void DispatchRayGenOrComputeShader(
 	{
 		SetLumenHardwareRayTracingSharedParameters(
 			GraphBuilder,
-			SceneTextures,
 			View,
 			TracingParameters,
 			&Parameters->SharedParameters
@@ -380,7 +377,6 @@ void DispatchRayGenOrComputeShader(
 void RenderHardwareRayTracingScreenProbe(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
-	const FSceneTextureParameters& SceneTextures,
 	FScreenProbeParameters& ScreenProbeParameters,
 	const FViewInfo& View,
 	const FLumenCardTracingParameters& TracingParameters,
@@ -421,7 +417,7 @@ void RenderHardwareRayTracingScreenProbe(
 		PermutationVector.Set<FLumenScreenProbeGatherHardwareRayTracing::FFarFieldOcclusionOnly>(false);
 		PermutationVector = FLumenScreenProbeGatherHardwareRayTracing::RemapPermutation(PermutationVector);
 
-		DispatchRayGenOrComputeShader(GraphBuilder, Scene, SceneTextures, View, ScreenProbeParameters, TracingParameters, IndirectTracingParameters,
+		DispatchRayGenOrComputeShader(GraphBuilder, Scene, View, ScreenProbeParameters, TracingParameters, IndirectTracingParameters,
 			CompactedTraceParameters, RadianceCacheParameters, PermutationVector, DiffuseIndirectMethod, ComputePassFlags);
 	}
 
@@ -446,7 +442,7 @@ void RenderHardwareRayTracingScreenProbe(
 		PermutationVector.Set<FLumenScreenProbeGatherHardwareRayTracing::FFarFieldOcclusionOnly>(Lumen::UseFarFieldOcclusionOnly());
 		PermutationVector = FLumenScreenProbeGatherHardwareRayTracing::RemapPermutation(PermutationVector);
 
-		DispatchRayGenOrComputeShader(GraphBuilder, Scene, SceneTextures, View, ScreenProbeParameters, TracingParameters, IndirectTracingParameters,
+		DispatchRayGenOrComputeShader(GraphBuilder, Scene, View, ScreenProbeParameters, TracingParameters, IndirectTracingParameters,
 			CompactedTraceParameters, RadianceCacheParameters, PermutationVector, DiffuseIndirectMethod, ComputePassFlags);
 	}
 }

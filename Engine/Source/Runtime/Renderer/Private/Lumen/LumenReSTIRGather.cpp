@@ -368,6 +368,8 @@ class FLumenInitialSampling : public FLumenHardwareRayTracingShaderBase
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FReSTIRParameters, ReSTIRParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledWorldNormal)
@@ -949,8 +951,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 
 	RDG_EVENT_SCOPE(GraphBuilder, "LumenReSTIRGather");
 
-	const FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
-
 	FReSTIRParameters ReSTIRParameters;
 	ReSTIRParameters.ReservoirDownsampleFactor = GLumenReSTIRDownsampleFactor;
 
@@ -994,7 +994,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 			{
 				SetLumenHardwareRayTracingSharedParameters(
 					GraphBuilder,
-					SceneTextureParameters,
 					View,
 					TracingParameters,
 					&Parameters->SharedParameters
@@ -1060,11 +1059,12 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 		{
 			SetLumenHardwareRayTracingSharedParameters(
 				GraphBuilder,
-				SceneTextureParameters,
 				View,
 				TracingParameters,
 				&Parameters->SharedParameters
 			);
+			Parameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+			Parameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			
 			Parameters->RWDownsampledSceneDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReSTIRParameters.DownsampledSceneDepth));
 			Parameters->RWDownsampledWorldNormal = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReSTIRParameters.DownsampledWorldNormal));

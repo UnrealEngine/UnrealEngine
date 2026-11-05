@@ -8,7 +8,6 @@
 #include "PixelShaderUtils.h"
 #include "ReflectionEnvironment.h"
 #include "DistanceFieldAmbientOcclusion.h"
-#include "SceneTextureParameters.h"
 #include "IndirectLightRendering.h"
 #include "LumenRadianceCache.h"
 #include "LumenRadianceCacheInternal.h"
@@ -356,7 +355,6 @@ namespace LumenRadianceCache
 		FRDGBuilder& GraphBuilder,
 		const FScene* Scene,
 		const FViewInfo& View,
-		const FSceneTextureParameters& SceneTextures,
 		const FLumenCardTracingParameters& TracingParameters,
 		LumenRadianceCache::FBatchRadianceCacheTracingParameters& BatchTracingParameters,
 		const FLumenRadianceCacheHardwareRayTracing::FPermutationDomain& PermutationVector,
@@ -381,7 +379,6 @@ namespace LumenRadianceCache
 
 		SetLumenHardwareRayTracingSharedParameters(
 			GraphBuilder,
-			SceneTextures,
 			View,
 			TracingParameters,
 			&PassParameters->SharedParameters);
@@ -497,7 +494,6 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 	{
 		const FViewInfo& View = InputArray[BaseRadianceCacheIndex].View;
 		const int32 ViewIndex = InputArray[BaseRadianceCacheIndex].ViewIndex;
-		const FSceneTextureParameters& SceneTextures = GetSceneTextureParameters(GraphBuilder, View);
 		const uint32 BatchSize = FMath::Min(LumenRadianceCache::MaxBatchSize, InputArray.Num() - BaseRadianceCacheIndex);
 		const EDiffuseIndirectMethod DiffuseIndirectMethod = EDiffuseIndirectMethod::Lumen;
 		const bool bAllowSupersampling = GetSupersampleDistanceFromCameraSq() > 0.0f || (ShouldForceUniformTraceTileLevel() && GetForcedUniformTraceTileLevel() == 2);
@@ -625,7 +621,6 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 				GraphBuilder,
 				Scene,
 				View,
-				SceneTextures,
 				TracingParameters,
 				BatchTracingParameters,
 				PermutationVector,
@@ -707,7 +702,6 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 				GraphBuilder,
 				Scene,
 				View,
-				SceneTextures,
 				TracingParameters,
 				BatchTracingParameters,
 				PermutationVector,

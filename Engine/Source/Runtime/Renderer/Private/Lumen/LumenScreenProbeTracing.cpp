@@ -807,7 +807,6 @@ void TraceScreenProbes(
 		RenderHardwareRayTracingScreenProbe(
 			GraphBuilder,
 			Scene,
-			SceneTextureParameters,
 			ScreenProbeParameters,
 			View,
 			TracingParameters,
