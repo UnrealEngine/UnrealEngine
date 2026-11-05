@@ -50,6 +50,13 @@ int32 FWasmPlatformMisc::NumberOfWorkerThreadsToSpawn()
 	return FMath::Clamp(NumberOfCoresIncludingHyperthreads() - 4, 2, 12);
 }
 
+int32 FWasmPlatformMisc::NumberOfIOWorkerThreadsToSpawn()
+{
+	// GIOThreadPool: 1 thread instead of 4. The web's file reads go through the IoDispatcher's own thread and the fetch
+	// backend, and every thread is a Worker with its own memory (in Chrome about 28 MB once the game runs)
+	return 1;
+}
+
 const TCHAR* FWasmPlatformMisc::GetDefaultDeviceProfileName()
 {
 	return TEXT("Wasm");
