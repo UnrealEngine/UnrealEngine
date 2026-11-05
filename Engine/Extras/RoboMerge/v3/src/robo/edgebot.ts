@@ -83,6 +83,8 @@ export class EdgeMergeResults {
 	deferred = false
 	// errors were RoboMerge syntax errors (handleSyntaxError already DM'd the user)
 	syntaxError = false
+	// targets a changelistFilter dropped from a reconsider: one 'target: reason' each
+	filterRefusals: string[] = []
 }
 
 

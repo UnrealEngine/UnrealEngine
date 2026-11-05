@@ -236,6 +236,10 @@ export interface ChangeInfo extends TargetInfo {
 	cl: number
 	source_cl: number
 	userRequest?: UserRequest
+	// person who asked for a reconsider; unset for an automated resolver and for normal flow
+	requester?: string
+	// targets a changelistFilter dropped from a reconsider, as 'target: reason', to tell the requester
+	filterRefusals?: string[]
 	authorTag?: string
 	source: string
 	description: string

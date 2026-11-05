@@ -12,7 +12,7 @@ import { ApproveNoFilterDenied } from './tests/approve-no-filter-denied'
 import { ChangelistFilterUserList } from './tests/changelist-filter-userlist'
 import { SubmitShelf, SubmitShelfDisallowedOnNode, SubmitShelfNotFullyIntegrated, SubmitShelfEditsCleanMerge, SubmitShelfDisallowed, SubmitShelfReshaped, SubmitShelfTargetMoved, SubmitShelfWrongCl,
 	SubmitShelfFromEdge, SubmitShelfReshapedFromEdge, SubmitShelfTargetMovedFromEdge, SubmitShelfAs, SubmitShelfAsRefused, SubmitShelfAsFromEdge,
-	SubmitShelfIntegrationError, SubmitShelfAcceptPartial } from './tests/submit-shelf'
+	SubmitShelfIntegrationError, SubmitShelfAcceptPartial, SubmitShelfResolvedByChecksAuthor } from './tests/submit-shelf'
 import { AllOrNothingComplete, AllOrNothingPartial, AllOrNothingBlockMode, AllOrNothingSkip, AllOrNothingCrossServer, AllOrNothingConflictAnnotation } from './tests/all-or-nothing'
 import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile, BackoutEdgeServerCheckout, BackoutRequiresAcknowledgement } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
@@ -26,6 +26,8 @@ import { BranchspecTest } from './tests/branchspec'
 import { ChangelistFilterAllowlist } from './tests/changelist-filter-allowlist'
 import { ChangelistFilterAllowlistDottedSection } from './tests/changelist-filter-allowlist-dotted'
 import { ChangelistFilterPerforceGroup } from './tests/changelist-filter-perforcegroup'
+import { ChangelistFilterNodeReconsiderByMember, ChangelistFilterEdgeReconsiderByMember, ChangelistFilterOwnerTagIgnored,
+	ChangelistFilterReconsiderByNonMember, ChangelistFilterRefusedReconsiderMessage } from './tests/changelist-filter-requester'
 import { ConfirmBinaryStomp } from './tests/confirm-binary-stomp'
 import { ConfirmTextResolve } from './tests/confirm-text-resolve'
 import { ConfirmTextResolveBinaryStomp } from './tests/confirm-text-resolve-binary-stomp'
@@ -388,7 +390,14 @@ async function go() {
 
 		new ChangelistFilterAllowlistDottedSection(p4),
 		new CrossServerTransferSpecialChars(p4, p4b),
-		new SubmitShelfAcceptPartial(p4)
+		new SubmitShelfAcceptPartial(p4),
+		new ChangelistFilterNodeReconsiderByMember(p4),
+		new ChangelistFilterEdgeReconsiderByMember(p4), // 135
+
+		new ChangelistFilterOwnerTagIgnored(p4),
+		new ChangelistFilterReconsiderByNonMember(p4),
+		new ChangelistFilterRefusedReconsiderMessage(p4),
+		new SubmitShelfResolvedByChecksAuthor(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

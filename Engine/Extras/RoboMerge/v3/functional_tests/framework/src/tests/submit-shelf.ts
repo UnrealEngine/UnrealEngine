@@ -487,3 +487,41 @@ export class SubmitShelfAcceptPartial extends SubmitShelfTestBase {
 		await this.checkContent([['test.txt', MERGED], ['other.txt', 'Other content\n']])
 	}
 }
+
+// An automated resolver (resolvedBy) is not a requester, so the edge's changelistFilter checks the
+// author. testuser2, the only allowlist member, authors the Release change; testuser1 sends the
+// request and is not a member.
+export class SubmitShelfResolvedByChecksAuthor extends SubmitShelfTestBase {
+	async setup() {
+		await super.setup()
+		await P4Util.addFileAndSubmit(this.getClient('Main'), 'allowlist.ini', '[allowed]\nallowlist=testuser2')
+	}
+
+	// the base run(), but testuser2 authors the Release change
+	async run() {
+		const release = this.getClient('Release', 'testuser2')
+		await release.sync()
+		await P4Util.editFile(release, 'test.txt', 'Initial content\n\nedited in Release\n')
+		await P4Util.editFile(release, 'other.txt', 'Other content\n\nedited in Release\n')
+		await P4Util.submit(release, 'Edited test.txt and other.txt')
+	}
+
+	async verify() {
+		const cl = await this.blockedCl()
+		const shelfCl = await this.createResolverShelf(cl)
+		await this.expectSubmitted(cl, shelfCl, 'ART')
+		await this.checkHeadRevision('Main', 'test.txt', 3)
+	}
+
+	getEdges(): EdgeProperties[] {
+		return [{
+			from: this.fullBranchName('Release'),
+			to: this.fullBranchName('Main'),
+			changelistFilter: {
+				name: 'allowlist',
+				mode: 'AllowOrBlock',
+				parameters: [`${this.getStreamPath('Main')}/allowlist.ini`, 'allowed']
+			}
+		}]
+	}
+}

@@ -720,8 +720,9 @@ export type SubmitFilterContext = {
 export class ChangelistFilter {
 
 	// Pre-integration filters (the default) run in nodebot before any integration, keyed on the
-	// change author. A submit-phase filter instead runs in edgebot after integrate has opened the
-	// files, so it can compare the integrated result against the source (see shouldFilterAtSubmit).
+	// change author or the reconsider requester. A submit-phase filter instead runs in edgebot
+	// after integrate has opened the files, so it can compare the integrated result against the
+	// source (see shouldFilterAtSubmit).
 	static readonly submitPhase: boolean = false
 
 	// Submit-phase entry point. Called only when submitPhase is true, from edgebot just before the
@@ -753,21 +754,23 @@ export class ChangelistFilter {
 		return `filter '${parameters.join(', ')}'`
 	}
 
-	// Edge adapter for the changelistFilter path: pull the author + target server from the
+	// Edge adapter for the changelistFilter path: pull the user + target server from the
 	// edge/action, delegate to isMember, and map membership to allow / skip / block.
+	// A reconsider is checked against whoever asked for it; otherwise the author. Never
+	// info.owner: a #ROBOMERGE-OWNER tag from an earlier hop must not authorize the change.
 	static async shouldFilter(info: ChangeInfo, action: MergeAction, edgeProperties: EdgeOptions, logger: ContextualLogger) : Promise<ChangelistFilterResult> {
-		const authorizedUser = info.userRequest === 'edge-reconsider' ? (info.owner || info.author) : info.author
+		const authorizedUser = info.requester || info.author
 		const parameters = edgeProperties.changelistFilter!.parameters
 		const p4 = PerforceContext.getServerContext(logger, action.branch.config.streamServer)
 		// On the edge path only a definite 'member' allows; 'nonmember' and 'unknown' both fail
-		// (a filter that can't decide for the change author must not silently let it through).
+		// (a filter that can't decide for the user must not silently let it through).
 		if (await this.isMember(authorizedUser, parameters, { p4, logger }) === 'member') {
 			return { result: 'allow' }
 		}
 		if (edgeProperties.changelistFilter?.mode === 'AllowOrBlock') {
 			return { result: 'block', message: this.notMemberMessage(authorizedUser, parameters) }
 		}
-		return { result: 'skip' }
+		return { result: 'skip', message: this.notMemberMessage(authorizedUser, parameters) }
 	}
 
 	// Edge adapter for config validation: resolve the target server, delegate to validateParameters.

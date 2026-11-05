@@ -60,7 +60,7 @@ function isStompableNonBinary(filename: string) {
 }
 
 
-type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean, syntaxError?: boolean }
+type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean, syntaxError?: boolean, filterRefusals?: string[] }
 
 // notified: the requester has already been told why it failed
 export type QueuedChangeOutcome = { mergeResult?: EdgeMergeResults, error?: string, notified?: boolean }
@@ -713,8 +713,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// inside the edge's performMerge path and deliberately not added here (see
 		// EdgeMergeResults.addIntegrationResult). So any error that does appear here
 		// is genuinely one that only this fallback can surface.
-		if (mergeResult.errors.length > 0 && change.isUserRequest) {
-			if (mergeResult.syntaxError) {
+		if (change.isUserRequest) {
+			if (mergeResult.errors.length > 0 && mergeResult.syntaxError) {
 				// handleSyntaxError already DM'd the owner the actual syntax errors. Don't
 				// follow it with a misleading "no targets found" message — the targets were
 				// dropped because the description didn't parse, not because none matched.
@@ -725,7 +725,17 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					`Reconsider of change ${fromQueue.cl} on ${this.fullName} failed: the changelist description contains RoboMerge syntax errors (see the syntax error message above for details).`
 				)
 			}
-			else {
+			else if (mergeResult.filterRefusals.length > 0) {
+				// sent even when other targets merged, as the refused ones were dropped
+				await this.sendErrorNotificationToUser(
+					fromQueue.who,
+					fromQueue.cl,
+					`Reconsider Request Refused -- Not Authorized`,
+					`Reconsider of change ${fromQueue.cl} on ${this.fullName} was not merged to these targets, because their changelist filter does not authorize it:\n` +
+					mergeResult.filterRefusals.join('\n')
+				)
+			}
+			else if (mergeResult.errors.length > 0) {
 				await this.sendErrorNotificationToUser(
 					fromQueue.who,
 					fromQueue.cl,
@@ -1844,7 +1854,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private shelfSubmitOutcome(outcome: QueuedChangeOutcome, changeCl: number, targetBranch: Branch, shelfCl: number, resolvedBy: string): ShelfSubmitResult {
 		const edgeResult = outcome.mergeResult && outcome.mergeResult.edges.get(targetBranch.upperName)
 		if (!edgeResult) {
-			const errors = outcome.error ? [outcome.error] : (outcome.mergeResult ? outcome.mergeResult.errors : [])
+			const mergeResult = outcome.mergeResult
+			const errors = outcome.error ? [outcome.error]
+				: mergeResult && mergeResult.filterRefusals.length > 0 ? mergeResult.filterRefusals
+				: mergeResult ? mergeResult.errors : []
 			return { success: false, message: errors.length > 0 ? errors.join('\n') : `RoboMerge did not merge CL ${changeCl} to ${targetBranch.name}` }
 		}
 		switch (edgeResult.result) {
@@ -2664,6 +2677,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const emResult = new EdgeMergeResults()
 			emResult.errors = result.errors
 			emResult.syntaxError = result.syntaxError === true
+			emResult.filterRefusals = result.filterRefusals || []
 			return emResult
 		}
 
@@ -2757,7 +2771,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 		}
 
-		return await this._mergeClViaEdges(availableEdges, result.info, ignoreEdgePauseState)
+		const mergeResult = await this._mergeClViaEdges(availableEdges, result.info, ignoreEdgePauseState)
+		mergeResult.filterRefusals = result.info.filterRefusals || []
+		return mergeResult
 	}
 
 	private async _createChangeInfo(
@@ -2769,7 +2785,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this._log_action(`Analyzing CL ${change.change}`, "verbose")
 
 		// parse the change
-		const info : ChangeInfo = await this.parseChange(change, optTargetBranch)
+		const info : ChangeInfo = await this.parseChange(change, optTargetBranch, optOwnerOverride)
 
 		if (info.defer) {
 			return { errors: [], defer: true }
@@ -2867,7 +2883,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (!info.targets) {
 			const nothingToDoMesasage = `Nothing to do for ${info.cl}`
 			this.nodeBotLogger.silly(nothingToDoMesasage)
-			return { errors:  [ nothingToDoMesasage ] }
+			return { errors:  [ nothingToDoMesasage ], filterRefusals: info.filterRefusals }
 		}
 
 		return { info, errors: [] }
@@ -2966,7 +2982,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			.catch(err => this.nodeBotLogger.printException(err, 'Error sending nag email'))
 	}
 
-	private async parseChange(change: Change, optTargetBranch?: Branch | null): Promise<ChangeInfo> {
+	private async parseChange(change: Change, optTargetBranch?: Branch | null, optRequester?: string): Promise<ChangeInfo> {
 
 		// parse the description
 		if (change.desc && typeof(change.desc.split) !== 'function') {
@@ -3048,6 +3064,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		if (change.isUserRequest) {
 			info.userRequest = optTargetBranch ? 'edge-reconsider' : 'node-reconsider'
+			// set before the changelistFilter check below
+			if (optRequester) {
+				info.requester = optRequester.toLowerCase()
+			}
 		}
 
 		if (parsedLines.authorTag) {
@@ -3101,6 +3121,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				if (computedMergeActions.length > 0) {
 
 					const mergeActions: MergeAction[] = []
+					const filterRefusals: string[] = []
 
 					for (const action of computedMergeActions) {
 						const edgeProperties = this.branch.edgeProperties.get(action.branch.upperName)
@@ -3144,6 +3165,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 											action.flags.add('#filter_blocked#')
 											break
 										case 'skip':
+											if (info.userRequest) {
+												filterRefusals.push(`${action.branch.name}: ${filterResult.message}`)
+											}
 											continue
 										default:
 											// 'approve' is a submit-phase-only outcome; a pre-integration
@@ -3165,6 +3189,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 					if (mergeActions.length > 0) {
 						info.targets = mergeActions
+					}
+					if (filterRefusals.length > 0) {
+						info.filterRefusals = filterRefusals
 					}
 
 					if (info.targets && flags.has('ignore')) {
