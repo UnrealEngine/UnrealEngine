@@ -39,7 +39,7 @@ struct FMetaHumanBuildInputBase
 /**
  * The editor-only component of a UMetaHumanCollectionPipeline.
  */
-UCLASS(Abstract, MinimalAPI)
+UCLASS(Abstract, MinimalAPI, meta = (PythonType))
 class UMetaHumanCollectionEditorPipeline : public UMetaHumanCharacterEditorPipeline
 {
 	GENERATED_BODY()

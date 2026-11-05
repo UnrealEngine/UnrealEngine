@@ -29,14 +29,21 @@ void FMetaHumanCharacterPaletteViewportClient::Draw(FViewport* InViewport, FCanv
 {
 	FEditorViewportClient::Draw(InViewport, InCanvas);
 
-	// This is temp UI that will most likely be moved out of the viewport to a status bar or similar
-
 	if (!OverlayText.IsEmpty())
 	{
-		const int32 X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale() - 210;
-		const int32 Y = 20;
+		const float ViewportWidth = InViewport->GetSizeXY().X / InCanvas->GetDPIScale();
+		const FTextSizingParameters Sizing(0.0f, 0.0f, FMath::Max(ViewportWidth - 40.0f, 1.0f), 0.0f, GEngine->GetLargeFont());
+		TArray<FWrappedStringElement> Lines;
+		FCanvasWordWrapper Wrapper;
+		Wrapper.Execute(OverlayText.ToString(), Sizing, Lines, nullptr);
 
-		FCanvasTextItem TextItem(FVector2D(X, Y), OverlayText, GEngine->GetLargeFont(), FLinearColor::Gray);
-		InCanvas->DrawItem(TextItem);
+		double Y = 20.0;
+		for (const FWrappedStringElement& Line : Lines)
+		{
+			FCanvasTextItem TextItem(FVector2D(ViewportWidth * 0.5f, Y), FText::FromString(Line.Value), GEngine->GetLargeFont(), FLinearColor(FColor(139, 0, 0)));
+			TextItem.bCentreX = true;
+			InCanvas->DrawItem(TextItem);
+			Y += Line.LineExtent.Y;
+		}
 	}
 }

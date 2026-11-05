@@ -8,6 +8,7 @@
 #include "DetailLayoutBuilder.h"
 #include "IDetailPropertyRow.h"
 #include "PropertyHandle.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
 
@@ -78,6 +79,23 @@ void FCollectionInstanceParametersCustomization::CustomizeDetails(IDetailLayoutB
 			CategoryDisplay,
 			ECategoryPriority::Default);
 
+		// Relabel without rebuilding parameter controls that may own a modeless editor.
+		TWeakObjectPtr<UMetaHumanPaletteEditorCollectionInstanceParameters> WeakWrapper = Wrapper;
+		ItemCategory.HeaderContent(
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFontBold())
+			.Text_Lambda([WeakWrapper, ElementIndex]()
+			{
+				const UMetaHumanPaletteEditorCollectionInstanceParameters* CurrentWrapper = WeakWrapper.Get();
+				if (!CurrentWrapper || !CurrentWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.IsValidIndex(ElementIndex))
+				{
+					return FText::GetEmpty();
+				}
+				const FMetaHumanPaletteEditorItemInstanceParameters& CurrentElement = CurrentWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items[ElementIndex];
+				return !CurrentElement.DisplayName.IsEmpty()
+					? CurrentElement.DisplayName
+					: FText::FromString(CurrentElement.ItemPath.ToDebugString());
+			}), true);
 		ItemCategory.AddProperty(InstanceParametersHandle.ToSharedRef());
 	}
 }

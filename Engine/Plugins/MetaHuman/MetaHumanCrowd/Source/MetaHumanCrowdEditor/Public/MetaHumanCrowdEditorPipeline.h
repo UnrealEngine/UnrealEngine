@@ -117,6 +117,45 @@ public:
 
 	virtual bool ValidateCollection(TNotNull<UMetaHumanCollection*> Collection) override;
 
+	/**
+	 * Creates a new skeleton by duplicating Target Skeleton Template and assigns it to Target Skeleton.
+	 *
+	 * A Crowd Collection can't be built until Target Skeleton is set. This is the scripting
+	 * equivalent of the "Auto-create crowd skeleton" option offered when building interactively.
+	 *
+	 * After setting the Target Skeleton, call AddCompatibleSkeletonsFromCollection so that the
+	 * skeletons of the Collection's head and body meshes are marked as compatible with it.
+	 *
+	 * Call this on a session's staged pipeline, not on a committed Collection's pipeline, which is
+	 * refused. Undo reverts Target Skeleton but doesn't delete the new skeleton asset; to use it
+	 * again, set the target_skeleton property rather than calling this function.
+	 *
+	 * @param PackagePath  Long package path of the folder to create the skeleton in, e.g. "/Game/Crowd".
+	 *                     This should be in the project or a project plugin, as other actions may
+	 *                     modify the skeleton.
+	 * @param AssetName    Name of the new skeleton asset. If empty, the template's name is used
+	 *                     without its "_Template" suffix.
+	 * @return The new skeleton, or None if the pipeline belongs to a committed Collection, the
+	 *         template is missing or an asset already exists at the requested path.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	USkeleton* CreateTargetSkeletonFromTemplate(const FString& PackagePath, const FString& AssetName = TEXT(""));
+
+	/**
+	 * Adds the skeletons used by the head and body meshes of the given Collection to Target
+	 * Skeleton's Compatible Skeletons list. This modifies the Target Skeleton asset.
+	 *
+	 * A Crowd Collection can't be built until these skeletons are marked as compatible. This is
+	 * the scripting equivalent of the "Mark as compatible" option offered when building
+	 * interactively. Call it again after adding head or body items that use other skeletons.
+	 *
+	 * @param Collection  The Collection whose head and body items should be inspected.
+	 * @return true if all skeletons are now marked as compatible, false if Target Skeleton or the
+	 *         Collection isn't set.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	bool AddCompatibleSkeletonsFromCollection(const UMetaHumanCollection* Collection);
+
 	/** LOD settings for actor face and groom meshes. */
 	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
 	TArray<FMetaHumanCrowdActorLODSettings> ActorFaceLODs;
@@ -301,6 +340,9 @@ public:
 
 
 private:
+	/** Returns the skeletons used by the head and body meshes of the Collection's items. */
+	TArray<USkeleton*> GetCollectionMeshSkeletons(TNotNull<const UMetaHumanCollection*> Collection) const;
+
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 };
