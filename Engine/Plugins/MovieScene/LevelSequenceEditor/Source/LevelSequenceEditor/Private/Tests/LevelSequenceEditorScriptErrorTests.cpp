@@ -692,6 +692,15 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 	TestTrue(TEXT("SetEmulatedNetworkMask refuses a hidden root sequence"),
 		SetNetworkMask.CallAndCaptureErrors().Contains(TEXT("hidden or read-only")));
 
+	FScriptCall GetLimited(Subsystem, TEXT("IsViewportSelectionLimited"));
+	TestTrue(TEXT("IsViewportSelectionLimited refuses a hidden root sequence"),
+		GetLimited.CallAndCaptureErrors().Contains(TEXT("hidden or read-only")));
+
+	FScriptCall SetLimited(Subsystem, TEXT("SetViewportSelectionLimited"));
+	SetLimited.Param<bool>(TEXT("bLimited")) = true;
+	TestTrue(TEXT("SetViewportSelectionLimited refuses a hidden root sequence"),
+		SetLimited.CallAndCaptureErrors().Contains(TEXT("hidden or read-only")));
+
 	FScriptCall Discard(Subsystem, TEXT("DiscardPreAnimatedState"));
 	Discard.Param<TArray<FMovieSceneBindingProxy>>(TEXT("Bindings")) = { FMovieSceneBindingProxy(FGuid::NewGuid(), Fixture.Child.Get()) };
 	TestTrue(TEXT("DiscardPreAnimatedState names the binding whose sequence is hidden by index"),

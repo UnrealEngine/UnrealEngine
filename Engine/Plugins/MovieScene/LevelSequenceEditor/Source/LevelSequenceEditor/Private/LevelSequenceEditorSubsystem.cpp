@@ -1707,6 +1707,44 @@ void ULevelSequenceEditorSubsystem::ApplyCurveEditorFilter(TSubclassOf<UCurveEdi
 	CurveEditor->ApplyInitializedFilter(Filter);
 }
 
+/** InSequencer when scripting may read its sequences and its host supports limiting viewport selection, or null after raising */
+static TSharedPtr<ISequencer> RequireViewportSelectability(const TSharedPtr<ISequencer>& InSequencer)
+{
+	if (!InSequencer.IsValid())
+	{
+		RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
+		return nullptr;
+	}
+
+	if (!GetScriptableMovieScene(InSequencer->GetRootMovieSceneSequence(), false, TEXT("root level sequence"))
+		|| !GetScriptableMovieScene(InSequencer->GetFocusedMovieSceneSequence(), false, TEXT("focused level sequence")))
+	{
+		return nullptr;
+	}
+
+	if (!InSequencer->GetHostCapabilities().bSupportsViewportSelectability)
+	{
+		RaiseScriptingError(TEXT("The active Sequencer's host does not support limiting viewport selection"));
+		return nullptr;
+	}
+
+	return InSequencer;
+}
+
+bool ULevelSequenceEditorSubsystem::IsViewportSelectionLimited() const
+{
+	const TSharedPtr<ISequencer> Sequencer = RequireViewportSelectability(GetActiveSequencer());
+	return Sequencer.IsValid() && Sequencer->IsViewportSelectionLimited();
+}
+
+void ULevelSequenceEditorSubsystem::SetViewportSelectionLimited(const bool bLimited)
+{
+	if (const TSharedPtr<ISequencer> Sequencer = RequireViewportSelectability(GetActiveSequencer()))
+	{
+		Sequencer->SetViewportSelectionLimited(bLimited);
+	}
+}
+
 void ULevelSequenceEditorSubsystem::AddDefaultTracksForActor(TSharedRef<ISequencer> InSequencer, AActor& Actor, const FGuid Binding)
 {
 	static bool bReentrantUpdate = false;
