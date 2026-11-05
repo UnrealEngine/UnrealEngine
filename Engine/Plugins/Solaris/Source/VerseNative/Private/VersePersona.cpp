@@ -1060,12 +1060,13 @@ TOptional<FVerseValue> Persona::FromJson(FCustomFromJson CustomFromJson, const s
 	{
 		return {};
 	}
-	// Each call uses its own mode, not the one of an outer call still running on this thread
-	TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), FieldFallback == EFieldFallback::DefaultValue && GVersePersonaFieldFallback);
+	const bool bFieldFallback = FieldFallback == EFieldFallback::DefaultValue && GVersePersonaFieldFallback;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 	Verse::VValue Value;
 	AutoRTFM::Open([&] {
+		// Each call uses its own mode, not the one of an outer call still running on this thread
+		TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), bFieldFallback);
 		Context.EnterVM([&] {
 			Value = Type.FromJSON(
 				Context,
@@ -1080,6 +1081,7 @@ TOptional<FVerseValue> Persona::FromJson(FCustomFromJson CustomFromJson, const s
 	}
 	return FVerseValue(Value);
 #else
+	TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), bFieldFallback);
 	UStruct* Struct = Type.AsUEStructNullableUnsafeDoNotUse();
 	if (!Struct)
 	{
@@ -1109,8 +1111,7 @@ TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson Cust
 	}
 	TArray<TOptional<FVerseValue>> Result;
 	Result.SetNum(Types.Num());
-	// Each call uses its own mode, not the one of an outer call still running on this thread
-	TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), FieldFallback == EFieldFallback::DefaultValue && GVersePersonaFieldFallback);
+	const bool bFieldFallback = FieldFallback == EFieldFallback::DefaultValue && GVersePersonaFieldFallback;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 #endif
@@ -1142,6 +1143,8 @@ TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson Cust
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Verse::VValue Value;
 		AutoRTFM::Open([&] {
+			// Each call uses its own mode, not the one of an outer call still running on this thread
+			TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), bFieldFallback);
 			Context.EnterVM([&] {
 				Value = Types[I].FromJSON(
 					Context,
@@ -1155,6 +1158,7 @@ TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson Cust
 			Result[I] = FVerseValue(Value);
 		}
 #else
+		TGuardValue<bool> FieldFallbackScope(Verse::Persona::FieldFallbackEnabled(), bFieldFallback);
 		if (UStruct* Struct = Types[I].AsUEStructNullableUnsafeDoNotUse())
 		{
 			if (TOptional<FVerseValue> FieldValue = verse::FromJson(CustomFromJson, *FieldJsonValue, *Struct))
