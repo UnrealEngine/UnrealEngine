@@ -50,7 +50,7 @@ struct FAudioPlatform
 	}
 };
 
-UCLASS(MinimalAPI, config = EditorSettings, meta = (DisplayName = "Audio"))
+UCLASS(MinimalAPI, config = EditorSettings, meta = (DisplayName = "Audio", PythonType))
 class UAudioEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
