@@ -27,6 +27,9 @@ using T64KBAlignedPool = TMemoryPool<65536>;
 /** Scale parameter used when growing the pools on allocation (and scaling them back), configurable from the commandline */
 float GVMAPoolScale = UE_VMA_POOL_SCALE;
 
+std::atomic<int64> GMemoryPoolResidentFreeBytes = 0;
+int64 GMemoryPoolResidentFreeLimit = 0;
+
 struct FPoolDescriptor : public FPooledVirtualMemoryAllocator::FPoolDescriptorBase
 {
 	/** Pool itself */
@@ -45,6 +48,7 @@ FPooledVirtualMemoryAllocator::FPooledVirtualMemoryAllocator()
 		NextPoolSize[IdxClass] = FMath::Max(2, kInitialPoolSize / SizeOfAllocationInPool);
 
 		ClassesListHeads[IdxClass] = nullptr;
+		NumResidentFreeBlocksInClass[IdxClass] = 0;
 	}
 }
 
@@ -78,14 +82,29 @@ void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint
 		// [RCL] TODO: find a way to convert to lock-free
 		UE::TUniqueLock Lock(ClassesLocks[SizeClass]);
 
+		// While pools of this class keep resident free blocks, allocate from one of those: its block is still committed, so the
+		// allocation does not fault its pages in again. A pool with resident blocks can be anywhere in the list, because new pools
+		// are added at the head, so the class counter decides whether to look for one.
+		const bool bTakeResidentBlock = NumResidentFreeBlocksInClass[SizeClass] > 0;
+
 		// follow the list until we can allocate
 		for(FPoolDescriptorBase* BaseDesc = ClassesListHeads[SizeClass]; BaseDesc; BaseDesc = BaseDesc->Next)
 		{
 			// using reference to avoid static_cast cost of checking the pointer with null, we know it's not null
 			FPoolDescriptor& Desc = static_cast<FPoolDescriptor&>(*BaseDesc);
 
+			if (bTakeResidentBlock && !Desc.Pool->HasResidentFreeBlocks())
+			{
+				continue;
+			}
+
 			if (void* Ptr = Desc.Pool->Allocate(Size))
 			{
+				if (bTakeResidentBlock)
+				{
+					--NumResidentFreeBlocksInClass[SizeClass];
+				}
+
 				// LLM wants to be informed of the allocations of physical RAM, this is the closest we can get.
 				LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
 				return Ptr;
@@ -157,11 +176,14 @@ void FPooledVirtualMemoryAllocator::Free(void* Ptr, SIZE_T Size, UE::TDynamicUni
 				// LLM wants to be informed of the allocations of physical RAM.
 				// This is the closest we can get.
 				LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
+				const int32 NumResidentBeforeFree = Desc.Pool->GetNumResidentFreeBlocks();
 				Desc.Pool->Free(Ptr, Size);
+				NumResidentFreeBlocksInClass[SizeClass] += Desc.Pool->GetNumResidentFreeBlocks() - NumResidentBeforeFree;
 
 				// check if the pool is empty and delete if so
 				// Note: could defer until Trim() is called
-				if (UNLIKELY(Desc.Pool->IsEmpty()))
+				// A pool with resident free blocks stays until FreeAll(), so that Allocate() can reuse them.
+				if (UNLIKELY(Desc.Pool->IsEmpty()) && !Desc.Pool->HasResidentFreeBlocks())
 				{
 					// unchain from the list
 					if (LIKELY(PrevBaseDesc))
@@ -273,12 +295,55 @@ void FPooledVirtualMemoryAllocator::DestroyPool(FPoolDescriptorBase* Pool)
 
 void FPooledVirtualMemoryAllocator::FreeAll()
 {
-	UE::TUniqueLock Lock(OsAllocatorCacheLock);
-	OsAllocatorCache.FreeAll();
+	{
+		UE::TUniqueLock Lock(OsAllocatorCacheLock);
+		OsAllocatorCache.FreeAll();
+	}
+
+	// Binned2 calls this before a fork and on Trim(), so that a forked child does not inherit cached blocks, which would copy the pages
+	// it shares with the parent on reuse. Blocks that the child frees later are cached as usual.
+	// Pools that Free() kept only for their resident blocks are destroyed here if they are still empty.
+	if (GMemoryPoolResidentFreeLimit > 0)
+	{
+		for (int32 IdxSizeClass = 0; IdxSizeClass < Limits::NumAllocationSizeClasses; ++IdxSizeClass)
+		{
+			UE::TUniqueLock Lock(ClassesLocks[IdxSizeClass]);
+			// Free() destroys a pool that is empty and has no resident blocks, so a class without resident blocks has nothing to do.
+			if (NumResidentFreeBlocksInClass[IdxSizeClass] == 0)
+			{
+				continue;
+			}
+
+			FPoolDescriptorBase* PrevBaseDesc = nullptr;
+			FPoolDescriptorBase* NextBaseDesc = nullptr;
+			for (FPoolDescriptorBase* BaseDesc = ClassesListHeads[IdxSizeClass]; BaseDesc; BaseDesc = NextBaseDesc)
+			{
+				NextBaseDesc = BaseDesc->Next;
+				T64KBAlignedPool* const Pool = static_cast<FPoolDescriptor&>(*BaseDesc).Pool;
+				Pool->DecommitResidentFreeBlocks();
+				if (Pool->IsEmpty())
+				{
+					if (PrevBaseDesc)
+					{
+						PrevBaseDesc->Next = NextBaseDesc;
+					}
+					else
+					{
+						ClassesListHeads[IdxSizeClass] = NextBaseDesc;
+					}
+					DestroyPool(BaseDesc);
+					DecideOnTheNextPoolSize(IdxSizeClass, false);
+				}
+				else
+				{
+					PrevBaseDesc = BaseDesc;
+				}
+			}
+			NumResidentFreeBlocksInClass[IdxSizeClass] = 0;
+		}
+	}
 
 	// Currently, there's nothing else to trim.
-	// We could avoid deleting pools on Free() and instead keep them in a separate list to delete on FreeAll() (unless they're reused before that).
-	// That would be a speed optimization and not a size optimization so I'm not going for this at this point, this method is speedy enough.
 };
 
 uint64 FPooledVirtualMemoryAllocator::GetCachedFreeTotal() const
@@ -377,5 +442,7 @@ void FPooledVirtualMemoryAllocator::DumpAllocatorStats(FOutputDevice& Ar)
 		CachedFreeTotal = OsAllocatorCache.GetCachedFreeTotal();
 	}
 	Ar.Logf(TEXT("CachedOSPageAllocator = %fkb"), (double)CachedFreeTotal / 1024.0);
+	Ar.Logf(TEXT("Resident free pool blocks = %fkb (limit %fkb, -vmapoolcachemb)"),
+		(double)GMemoryPoolResidentFreeBytes.load(std::memory_order_relaxed) / 1024.0, (double)GMemoryPoolResidentFreeLimit / 1024.0);
 }
 #endif

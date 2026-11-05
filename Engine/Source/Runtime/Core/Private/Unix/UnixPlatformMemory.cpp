@@ -275,6 +275,7 @@ void FUnixPlatformMemory::Init()
 	UE_LOGF(LogInit, Log, " - VirtualMemoryAllocator pools will grow at scale %g", GVMAPoolScale);
 	UE_LOGF(LogInit, Log, " - MemoryRangeDecommit() will %ls", 
 		GMemoryRangeDecommitIsNoOp ? TEXT("be a no-op (re-run with -vmapoolevict to change)") : TEXT("will evict the memory from RAM (re-run with -novmapoolevict to change)"));
+	UE_LOGF(LogInit, Log, " - VirtualMemoryAllocator pools keep up to %lld MB of freed blocks committed (-vmapoolcachemb=)", (long long)(GMemoryPoolResidentFreeLimit / (1024 * 1024)));
 	if (UE::UnixPlatformMemory::Private::bHugeTextApplied)
 	{
 		UE_LOGF(LogInit, Log, " - -hugetext advised %llu MB of text for 2 MB pages, collapsed %llu MB, dropped %d binaries from the page cache, in %.3f s",
@@ -346,40 +347,34 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 			if (FCStringAnsi::Stricmp(Arg, "-jemalloc") == 0)
 			{
 				AllocatorToUse = EMemoryAllocatorToUse::Jemalloc;
-				break;
 			}
 #endif // PLATFORM_SUPPORTS_JEMALLOC
 			if (FCStringAnsi::Stricmp(Arg, "-ansimalloc") == 0)
 			{
 				// see FPlatformMisc::GetProcessDiagnostics()
 				AllocatorToUse = EMemoryAllocatorToUse::Ansi;
-				break;
 			}
 
 			if (FCStringAnsi::Stricmp(Arg, "-binnedmalloc") == 0)
 			{
 				AllocatorToUse = EMemoryAllocatorToUse::Binned;
-				break;
 			}
 
 #if MIMALLOC_ENABLED
 			if (FCStringAnsi::Stricmp(Arg, "-mimalloc") == 0)
 			{
 				AllocatorToUse = EMemoryAllocatorToUse::Mimalloc;
-				break;
 			}
 #endif
 
 			if (FCStringAnsi::Stricmp(Arg, "-binnedmalloc2") == 0)
 			{
 				AllocatorToUse = EMemoryAllocatorToUse::Binned2;
-				break;
 			}
 
 			if (FCStringAnsi::Stricmp(Arg, "-binnedmalloc3") == 0)
 			{
 				AllocatorToUse = EMemoryAllocatorToUse::Binned3;
-				break;
 			}
 
 			if (FCStringAnsi::Stricmp(Arg, "-fullcrashcallstack") == 0)
@@ -445,7 +440,6 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 			{
 				// see FPlatformMisc::GetProcessDiagnostics()
 				AllocatorToUse = EMemoryAllocatorToUse::Stomp;
-				break;
 			}
 #endif // WITH_MALLOC_STOMP
 
@@ -454,6 +448,14 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 			{
 				float PoolScale = FCStringAnsi::Atof(Cmd + sizeof(VMAPoolScaleSwitch) - 1);
 				GVMAPoolScale = FMath::Max(PoolScale, 1.0f);
+			}
+
+			const char VMAPoolCacheSwitch[] = "-vmapoolcachemb=";
+			if (FCStringAnsi::Strnicmp(Arg, VMAPoolCacheSwitch, sizeof(VMAPoolCacheSwitch) - 1) == 0)
+			{
+				// Clamped so that the conversion to bytes cannot overflow
+				const int64 CacheMB = FMath::Clamp<int64>(FCStringAnsi::Atoi64(Arg + sizeof(VMAPoolCacheSwitch) - 1), 0, MAX_int64 / (1024 * 1024));
+				GMemoryPoolResidentFreeLimit = CacheMB * 1024 * 1024;
 			}
 
 			if (FCStringAnsi::Stricmp(Arg, "-vmapoolevict") == 0)
@@ -471,6 +473,13 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 		}
 		free(Arg);
 		fclose(CmdLineFile);
+	}
+
+	// With a no-op decommit nothing returns to the OS, so the cache cannot save page faults. It would only keep
+	// empty pools, whose free blocks then stay resident beyond the limit.
+	if (GMemoryRangeDecommitIsNoOp)
+	{
+		GMemoryPoolResidentFreeLimit = 0;
 	}
 
 	// This was moved to the fact that we aboved the command line statements above to *include* other things besides allocator only switches

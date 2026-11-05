@@ -28,6 +28,8 @@
  * Otherwise, the appropriate bucket's list of pools is walked to find the pool where the allocation belongs, and the 
  * appropriate block becomes free (a platform-specific function is called to evict the memory range from the RAM).
  * If this was the last used block in the pool, the whole pool is destroyed and the list shrinks by one.
+ * With -vmapoolcachemb, up to N MB of freed blocks stay committed instead, and a pool that holds such blocks
+ * stays until FreeAll() even if it is empty.
  * 
  * So, to visualize an example state:
  * 
@@ -51,8 +53,8 @@
  * since FMallocBinned2 itself needs a lock to maintain its own structures when making a call here,
  * the point is moot.
  * 
- * This class is somewhat similar to FCachedOSPageAllocator. However, unlike FCOSPA, this is not a cache
- * and we cannot "trim" anything here. Also, it does not make sense to put the global cap on the pooled memory
+ * This class is somewhat similar to FCachedOSPageAllocator. However, unlike FCOSPA, it is not a cache by default,
+ * and only the optional resident blocks of -vmapoolcachemb can be trimmed. Also, it does not make sense to put the global cap on the pooled memory
  * since BinnedAllocFromOS() can support only a limited number of allocations on some platforms.
  * 
  * CachedOSPageAllocator sits "below" this and is used for allocs larger than the largest bucketed.
@@ -136,6 +138,9 @@ private:
 
 	/** Head of the pool descriptor lists */
 	FPoolDescriptorBase* ClassesListHeads[Limits::NumAllocationSizeClasses];
+
+	/** Number of resident free blocks in the pools of each size class (see -vmapoolcachemb). Guarded by ClassesLocks. */
+	int32 NumResidentFreeBlocksInClass[Limits::NumAllocationSizeClasses];
 
 	/** Per-class locks */
 	mutable UE::FPlatformRecursiveMutex ClassesLocks[Limits::NumAllocationSizeClasses];

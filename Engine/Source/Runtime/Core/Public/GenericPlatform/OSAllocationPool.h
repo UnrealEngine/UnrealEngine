@@ -10,6 +10,16 @@
  */
 #define UE4_TMEMORY_POOL_DO_SANITY_CHECKS		(UE_BUILD_DEBUG || (UE_BUILD_DEVELOPMENT && !UE_EDITOR))
 
+#include <atomic>
+
+/** Bytes of freed pool blocks that all TMemoryPools keep committed instead of decommitting them (see -vmapoolcachemb=) */
+extern CORE_API std::atomic<int64> GMemoryPoolResidentFreeBytes;
+/**
+ * Upper limit for GMemoryPoolResidentFreeBytes. 0 or less decommits every freed block at once, as before.
+ * Pools that are kept only for their resident blocks also keep their committed headers, which the limit does not count.
+ */
+extern CORE_API int64 GMemoryPoolResidentFreeLimit;
+
 /**
 * Class for managing allocations of the size no larger than BlockSize.
 *
@@ -50,6 +60,22 @@ protected:
 
 	FPlatformMemory::FPlatformVirtualMemoryBlock VMBlock;
 
+	/** A freed block that stays committed, so that the next Allocate() reuses it without a page fault */
+	struct FResidentFreeBlock
+	{
+		uint32 BlockIndex;
+		/** How much of the block, from its start, can still be committed */
+		uint32 CommittedSize;
+	};
+
+	/**
+	 * The resident free blocks. They stay marked as used in Bitmask but count in NumFreeBlocks, so NumFreeBlocks can exceed
+	 * the free bits in Bitmask.
+	 */
+	static constexpr int32 MaxResidentFreeBlocks = 32;
+	FResidentFreeBlock ResidentFreeBlocks[MaxResidentFreeBlocks];
+	int32		NumResidentFreeBlocks;
+
 #if UE4_TMEMORY_POOL_DO_SANITY_CHECKS
 	FThreadSafeCounter NoConcurrentAccess; // Tests that this is not being accessed on multiple threads at once, see TestPAL mallocthreadtest
 #endif // UE4_TMEMORY_POOL_DO_SANITY_CHECKS
@@ -66,6 +92,7 @@ public:
 		, NumFreeBlocks(InNumBlocks)
 		, UsefulMemorySize(0)
 		, VMBlock(InVMBlock)
+		, NumResidentFreeBlocks(0)
 	{
 #if UE4_TMEMORY_POOL_DO_SANITY_CHECKS
 		checkf((AlignedPoolStart % RequiredAlignment) == 0, TEXT("Non-aligned pool address passed to a TMemoryPool"));
@@ -76,6 +103,11 @@ public:
 
 		// decommit all the memory
 		VMBlock.DecommitByPtr(reinterpret_cast<void *>(AlignedPoolStart), Align(NumBlocks * BlockSize, FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment()));
+	}
+
+	~TMemoryPool()
+	{
+		GMemoryPoolResidentFreeBytes.fetch_sub(static_cast<int64>(NumResidentFreeBlocks * BlockSize), std::memory_order_relaxed);
 	}
 
 	/** We always allocate in BlockSize chunks, Size is only passed for more accurate Commit() */
@@ -91,7 +123,9 @@ public:
 		if (LIKELY(NumFreeBlocks > 0))
 		{
 			//checkf(NumFreeBlocks == CalculateFreeBlocksInBitmap(), TEXT("Mismatch between a bitmap and NumFreeBlocks before Allocate()ing"));
-			Address = FindFirstFreeAndMarkUsed();
+			const SIZE_T UsedSize = Align(Size, FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment());
+			const bool bReusesResidentBlock = NumResidentFreeBlocks > 0;
+			Address = bReusesResidentBlock ? TakeResidentFreeBlock(UsedSize) : FindFirstFreeAndMarkUsed();
 			--NumFreeBlocks;
 			UsefulMemorySize += Size;
 			//checkf(NumFreeBlocks == CalculateFreeBlocksInBitmap(), TEXT("Mismatch between a bitmap and NumFreeBlocks after Allocate()ing"));
@@ -100,8 +134,11 @@ public:
 			checkf(Address != nullptr, TEXT("NumFreeBlocks and bitmask of the free blocks are not in sync - bug in TMemoryPool"));
 #endif // UE4_TMEMORY_POOL_DO_SANITY_CHECKS
 
-			// make sure this address range is backed by the actual RAM
-			VMBlock.CommitByPtr(Address, Align(Size, FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment()));
+			// make sure this address range is backed by the actual RAM (TakeResidentFreeBlock() commits what a resident block lacks)
+			if (!bReusesResidentBlock)
+			{
+				VMBlock.CommitByPtr(Address, UsedSize);
+			}
 
 		}
 
@@ -135,13 +172,28 @@ public:
 
 		// add the pointer back to the pool
 		//checkf(NumFreeBlocks == CalculateFreeBlocksInBitmap(), TEXT("Mismatch between a bitmap and NumFreeBlocks before Free()ing"));
-		MarkFree(Ptr);
+#if UE4_TMEMORY_POOL_DO_SANITY_CHECKS
+		// TryKeepResident() skips MarkFree() and its double-free check, so check both kinds of free block here:
+		// a resident block is still marked as used in Bitmask, a decommitted one is marked as free.
+		for (int32 Index = 0; Index < NumResidentFreeBlocks; ++Index)
+		{
+			checkf(GetResidentFreeBlock(Index) != Ptr, TEXT("Free() - double freeing the pointer %p"), Ptr);
+		}
+		{
+			const SIZE_T BitIndex = (reinterpret_cast<SIZE_T>(Ptr) - AlignedPoolStart) / BlockSize;
+			checkf((Bitmask[BitIndex / 8] & (1 << (BitIndex & 0x7))) == 0, TEXT("Free() - double freeing the pointer %p"), Ptr);
+		}
+#endif // UE4_TMEMORY_POOL_DO_SANITY_CHECKS
 		NumFreeBlocks++;
 		UsefulMemorySize -= Size;
-		//checkf(NumFreeBlocks == CalculateFreeBlocksInBitmap(), TEXT("Mismatch between a bitmap and NumFreeBlocks after Free()ing"));
+		if (!TryKeepResident(Ptr, Size))
+		{
+			MarkFree(Ptr);
 
-		// evict this memory
-		VMBlock.DecommitByPtr(Ptr, BlockSize);
+			// evict this memory
+			VMBlock.DecommitByPtr(Ptr, BlockSize);
+		}
+		//checkf(NumFreeBlocks == CalculateFreeBlocksInBitmap(), TEXT("Mismatch between a bitmap and NumFreeBlocks after Free()ing"));
 
 #if UE4_TMEMORY_POOL_DO_SANITY_CHECKS
 		// check that we never free more than we allocated
@@ -149,6 +201,51 @@ public:
 
 		checkf(NoConcurrentAccess.Decrement() == 0, TEXT("TMemoryPool is being accessed on multiple threads. The class is not thread safe, add locking!."));
 #endif // UE4_TMEMORY_POOL_DO_SANITY_CHECKS
+	}
+
+	bool HasResidentFreeBlocks() const
+	{
+		return NumResidentFreeBlocks > 0;
+	}
+
+	int32 GetNumResidentFreeBlocks() const
+	{
+		return NumResidentFreeBlocks;
+	}
+
+	void* GetResidentFreeBlock(int32 Index) const
+	{
+		return reinterpret_cast<void*>(AlignedPoolStart + ResidentFreeBlocks[Index].BlockIndex * BlockSize);
+	}
+
+	/** Decommits the resident free blocks, for example before a fork, so that a child process never reuses pages that it shares with the parent. */
+	void DecommitResidentFreeBlocks()
+	{
+		// Sort by address (insertion sort, at most MaxResidentFreeBlocks entries), so that adjacent blocks are decommitted in one call
+		for (int32 Index = 1; Index < NumResidentFreeBlocks; ++Index)
+		{
+			const FResidentFreeBlock Block = ResidentFreeBlocks[Index];
+			int32 InsertIndex = Index;
+			for (; InsertIndex > 0 && ResidentFreeBlocks[InsertIndex - 1].BlockIndex > Block.BlockIndex; --InsertIndex)
+			{
+				ResidentFreeBlocks[InsertIndex] = ResidentFreeBlocks[InsertIndex - 1];
+			}
+			ResidentFreeBlocks[InsertIndex] = Block;
+		}
+
+		int32 RangeStart = 0;
+		for (int32 Index = 0; Index < NumResidentFreeBlocks; ++Index)
+		{
+			MarkFree(GetResidentFreeBlock(Index));
+			const bool bRangeEnds = Index + 1 == NumResidentFreeBlocks || ResidentFreeBlocks[Index + 1].BlockIndex != ResidentFreeBlocks[Index].BlockIndex + 1;
+			if (bRangeEnds)
+			{
+				VMBlock.DecommitByPtr(GetResidentFreeBlock(RangeStart), static_cast<SIZE_T>(Index + 1 - RangeStart) * BlockSize);
+				RangeStart = Index + 1;
+			}
+		}
+		GMemoryPoolResidentFreeBytes.fetch_sub(static_cast<int64>(NumResidentFreeBlocks * BlockSize), std::memory_order_relaxed);
+		NumResidentFreeBlocks = 0;
 	}
 
 	static SIZE_T BitmaskMemorySize(SIZE_T NumBlocks)
@@ -313,6 +410,74 @@ public:
 	void PrintDebugInfo()
 	{
 		printf("BlockSize: %llu NumAllocated/TotalBlocks = %llu/%llu\n", (uint64)BlockSize, (uint64)(NumBlocks - NumFreeBlocks), (uint64)NumBlocks);
+	}
+
+protected:
+
+	/**
+	 * Keeps a freed block committed if this pool and the global limit have room. Returns false if the caller must decommit it.
+	 * Size is the size of the freed allocation: only that part of the block can be committed, because the block was either
+	 * decommitted before the allocation or reused with its tail decommitted.
+	 */
+	bool TryKeepResident(void* Ptr, SIZE_T Size)
+	{
+		if (GMemoryPoolResidentFreeLimit <= 0 || NumResidentFreeBlocks == MaxResidentFreeBlocks)
+		{
+			return false;
+		}
+
+		const uint32 BlockIndex = static_cast<uint32>((reinterpret_cast<SIZE_T>(Ptr) - AlignedPoolStart) / BlockSize);
+
+		const int64 BlockBytes = static_cast<int64>(BlockSize);
+		if (GMemoryPoolResidentFreeBytes.fetch_add(BlockBytes, std::memory_order_relaxed) + BlockBytes > GMemoryPoolResidentFreeLimit)
+		{
+			GMemoryPoolResidentFreeBytes.fetch_sub(BlockBytes, std::memory_order_relaxed);
+			return false;
+		}
+
+		const SIZE_T CommittedSize = FMath::Min(Align(Size, FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment()), BlockSize);
+		ResidentFreeBlocks[NumResidentFreeBlocks++] = FResidentFreeBlock{ BlockIndex, static_cast<uint32>(CommittedSize) };
+		return true;
+	}
+
+	/**
+	 * Takes the resident free block that faults in the fewest pages for an allocation of UsedSize bytes: the smallest one whose
+	 * committed part covers UsedSize, or, if none does, the one with the largest committed part. Then makes exactly UsedSize
+	 * bytes of the block committed.
+	 */
+	void* TakeResidentFreeBlock(SIZE_T UsedSize)
+	{
+		int32 SmallestCoveringIndex = INDEX_NONE;
+		int32 LargestIndex = 0;
+		for (int32 Index = 0; Index < NumResidentFreeBlocks; ++Index)
+		{
+			const SIZE_T Size = ResidentFreeBlocks[Index].CommittedSize;
+			if (Size >= UsedSize && (SmallestCoveringIndex == INDEX_NONE || Size < ResidentFreeBlocks[SmallestCoveringIndex].CommittedSize))
+			{
+				SmallestCoveringIndex = Index;
+			}
+			if (Size > ResidentFreeBlocks[LargestIndex].CommittedSize)
+			{
+				LargestIndex = Index;
+			}
+		}
+		const int32 BestIndex = SmallestCoveringIndex != INDEX_NONE ? SmallestCoveringIndex : LargestIndex;
+
+		void* const Address = GetResidentFreeBlock(BestIndex);
+		const SIZE_T CommittedSize = ResidentFreeBlocks[BestIndex].CommittedSize;
+		ResidentFreeBlocks[BestIndex] = ResidentFreeBlocks[--NumResidentFreeBlocks];
+		GMemoryPoolResidentFreeBytes.fetch_sub(static_cast<int64>(BlockSize), std::memory_order_relaxed);
+
+		// Release the part past this allocation, which a fresh block would never fault in, or commit what the block lacks.
+		if (UsedSize < CommittedSize)
+		{
+			VMBlock.DecommitByPtr(static_cast<uint8*>(Address) + UsedSize, CommittedSize - UsedSize);
+		}
+		else if (UsedSize > CommittedSize)
+		{
+			VMBlock.CommitByPtr(static_cast<uint8*>(Address) + CommittedSize, UsedSize - CommittedSize);
+		}
+		return Address;
 	}
 };
 
