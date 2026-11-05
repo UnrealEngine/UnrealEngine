@@ -1274,7 +1274,8 @@ async function applyBackoutStompRestoreImpl(params: BackoutRestoreParams): Promi
 							const filetype = entry.vBpreState && entry.vBpreState.kind === 'present'
 								? entry.vBpreState.type
 								: undefined
-							await p4Target.add(workspace, pending.newCl, entry.depotFileTarget, filetype, true)
+							// local path: add -f would re-encode the @#*% escapes in a depot path
+							await p4Target.add(workspace, pending.newCl, localPath, filetype, true)
 						}
 						break
 					case 'noop':

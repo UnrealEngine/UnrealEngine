@@ -86,9 +86,10 @@ export class Perforce {
 	branch(spec: string)                    { return this.exec(['branch', '-i'],            {stdin:spec}) }
 	group(spec: string)                     { return this.exec(['group', '-i', '-A'],       {stdin:spec}) }
 
-	add(user: string, workspace: string, path: string, binary?: boolean)
+	// literal: path may contain @ # % *, which p4 add -f encodes
+	add(user: string, workspace: string, path: string, binary?: boolean, literal?: boolean)
 	{
-		const args = ['-u', user, '-c', workspace, 'add', '-t', binary ? 'binary+Cl' : 'text', path]
+		const args = ['-u', user, '-c', workspace, 'add', ...(literal ? ['-f'] : []), '-t', binary ? 'binary+Cl' : 'text', path]
 		return this.exec(args)
 	}
 

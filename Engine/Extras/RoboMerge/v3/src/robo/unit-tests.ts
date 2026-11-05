@@ -24,6 +24,7 @@ import { runTests as targets_runTests } from './targets';
 import { runTests as trackChange_runTests } from './trackchange-tests';
 import { runTests as tweakables_runTests } from './tweakables-tests';
 import { runTests as viewMapper_runTests } from '../common/p4-view-mapper-tests';
+import { runTests as p4util_runTests } from '../common/p4util-tests';
 import { runTests as logStore_runTests } from '../common/log-store-tests';
 import { runTests as logAccess_runTests } from './log-access-tests';
 import { runTests as logRedact_runTests } from './log-redact-tests';
@@ -51,6 +52,7 @@ const tests = [
 	integrationCollisionLog_runTests,
 	ipcVisibility_runTests,
 	viewMapper_runTests,
+	p4util_runTests,
 	sourceTags_runTests,
 	trackChange_runTests,
 	logStore_runTests,

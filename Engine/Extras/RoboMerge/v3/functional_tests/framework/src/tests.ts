@@ -36,6 +36,7 @@ import { CrossServerTransfer } from './tests/cross-server-transfer'
 import { CrossServerTransferBranchspec } from './tests/cross-server-transfer-branchspec'
 import { CrossServerTransferEmpty } from './tests/cross-server-transfer-empty'
 import { CrossServerTransferMove } from './tests/cross-server-transfer-move'
+import { CrossServerTransferSpecialChars } from './tests/cross-server-transfer-special-chars'
 import { CrossServerTransferViewExclusion } from './tests/cross-server-transfer-view-exclusion'
 import { EdgeIndependence } from './tests/edge-independence'
 import { EdgeInitialCl } from './tests/edge-initial-cl'
@@ -385,7 +386,8 @@ async function go() {
 		new SubmitShelfAsFromEdge(p4),
 		new SubmitShelfIntegrationError(p4), // 130
 
-		new ChangelistFilterAllowlistDottedSection(p4)
+		new ChangelistFilterAllowlistDottedSection(p4),
+		new CrossServerTransferSpecialChars(p4, p4b)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

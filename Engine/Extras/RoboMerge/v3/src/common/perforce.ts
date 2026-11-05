@@ -8,7 +8,7 @@ import { roboAnalytics } from '../robo/roboanalytics';
 import { ContextualLogger, NpmLogLevel, sanitizeError } from './logger';
 import { Vault } from '../robo/vault'
 import { VersionReader } from './version';
-import { makeRegexFromPerforcePath } from './p4util';
+import { decodeP4Path, makeRegexFromPerforcePath } from './p4util';
 import { allSettledOrThrow } from './helper';
 import { buildViewMapper, P4ViewMapper } from './p4-view-mapper';
 
@@ -506,6 +506,7 @@ export class ResolveResult {
 export type ChangelistStatus = 'pending' | 'submitted' | 'shelved'
 
 const runningPerforceCommands = new Set<CommandRecord>();
+let printTempCounter = 0
 export const getRunningPerforceCommands = () => [...runningPerforceCommands]
 export const P4_FORCE = '-f';
 const robomergeVersion = `v${VersionReader.getBuildNumber()}`
@@ -1383,11 +1384,12 @@ export class PerforceContext {
 				const fileType = action.slice(4)
 				for (let i=0; i < files.length; i += FILES_PER_ACTION) {
 					const filesSlice = files.slice(i,i+FILES_PER_ACTION)
-					const targetDepotFiles = filesSlice.map(([_, targetDepotFile]) => targetDepotFile)
+					// add -f encodes @#*% itself, so it gets decoded paths; results come back encoded
+					const addPaths = filesSlice.map(([_, targetDepotFile]) => decodeP4Path(targetDepotFile))
 					const sourceByTarget = new Map<string, string>(
 						filesSlice.map(([file, targetDepotFile]) => [targetDepotFile, file.depotFile]))
 					promises.push(
-						targetP4.add(roboWorkspace, dest_changelist, targetDepotFiles, fileType, p4quiet)
+						targetP4.add(roboWorkspace, dest_changelist, addPaths, fileType, p4quiet)
 						        .then(adds => buildPrintCommands(adds, sourceByTarget, 'add'))
 						        .catch(reason => HandleCaughtError(reason))
 					)
@@ -1447,7 +1449,7 @@ export class PerforceContext {
 					else if (newTarget !== null) {
 						// new side only: file enters the view via a move from outside; add it
 						try {
-							const adds = await targetP4.add(roboWorkspace, dest_changelist, [newTarget], file.type, p4quiet)
+							const adds = await targetP4.add(roboWorkspace, dest_changelist, [decodeP4Path(newTarget)], file.type, p4quiet)
 							for (const r of adds) {
 								if (r.clientFile) {
 									printCommands.push([`${integ.fromFile}@${source.changelist}`, r.clientFile])
@@ -2479,13 +2481,22 @@ export class PerforceContext {
 		}
 	}
 
-	print(path: string, outputPath?: string) {
+	async print(depotPath: string, outputPath?: string) {
+		// print -o writes the name as given, except * which it takes as a wildcard: print to a
+		// sibling name and rename
+		const printPath = outputPath && outputPath.includes('*')
+			? path.join(path.dirname(outputPath), `.robomerge-print-${process.pid}-${++printTempCounter}`)
+			: outputPath
 		let args = ['print', '-q']
-		if (outputPath) {
-			args.push('-o', outputPath)
+		if (printPath) {
+			args.push('-o', printPath)
 		}
-		args.push(path)
-		return this._execP4(null, args, { noCwd: true, quiet: true })
+		args.push(depotPath)
+		const result = await this._execP4(null, args, { noCwd: true, quiet: true })
+		if (printPath !== outputPath) {
+			await fs.promises.rename(printPath!, outputPath!)
+		}
+		return result
 	}
 
 	private _sanitizeDescription(description: string) {

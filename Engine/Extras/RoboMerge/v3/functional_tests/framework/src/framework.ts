@@ -71,8 +71,8 @@ export class P4Client {
 		await this.p4.client(this.user, spec)
 	}
 
-	add(file: string, binary?: boolean) {
-		return this.p4.add(this.user, this.workspace, Path.join(this.root, file), binary)
+	add(file: string, binary?: boolean, literal?: boolean) {
+		return this.p4.add(this.user, this.workspace, Path.join(this.root, file), binary, literal)
 	}
 
 	edit(file: string, opts?: string[]) {

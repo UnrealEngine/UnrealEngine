@@ -13,6 +13,13 @@ export function makeRegexFromPerforcePath(path: string) {
 	return new RegExp(`^${path}$`)
 }
 
+// Undo Perforce's encoding of @ # * % in a depot path. Needed for commands that take
+// literal filenames (p4 add -f), which would otherwise encode the % again.
+const P4_ENCODED_CHARS: {[code: string]: string} = { '%40': '@', '%23': '#', '%2A': '*', '%25': '%' }
+export function decodeP4Path(path: string) {
+	return path.replace(/%(40|23|2A|25)/g, code => P4_ENCODED_CHARS[code])
+}
+
 const USER_WORKSPACE_EXCLUDE_PATTERNS: (RegExp | string)[] = [
 	'horde-p4bridge-',
 	'swarm-'
