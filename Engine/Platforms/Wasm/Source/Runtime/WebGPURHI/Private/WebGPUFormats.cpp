@@ -111,6 +111,19 @@ void WebGPUSetupPixelFormats()
 				GWebGPUFormats[PF_A16B16G16R16].bUnorm16AsHalf = false;
 				GWebGPUFormats[PF_A16B16G16R16].bUnorm16AsFloat = true;
 			}
+			// Every 16-bit unorm and snorm value is exact in a 32-bit float, not in a half float (11 bits of mantissa): data
+			// uploaded to these formats read back changed. They can be blended into, so only where the device can also blend
+			// into 32-bit float targets; elsewhere they stay half floats. PF_G16 stays a half float everywhere: runtime virtual
+			// texture pools (WorldHeight) are budgeted from its 2-byte block size, and a 4-byte texel overruns that budget.
+			if (GWebGPU.bFloat32Blendable)
+			{
+				Set(PF_R16G16B16A16_UNORM, WGPUTextureFormat_RGBA32Float, WGPUTextureFormat_Undefined, S::Float, true);
+				GWebGPUFormats[PF_R16G16B16A16_UNORM].bUnorm16AsHalf = false;
+				GWebGPUFormats[PF_R16G16B16A16_UNORM].bUnorm16AsFloat = true;
+				Set(PF_R16G16B16A16_SNORM, WGPUTextureFormat_RGBA32Float, WGPUTextureFormat_Undefined, S::Float, true);
+				GWebGPUFormats[PF_R16G16B16A16_SNORM].bSnorm16AsHalf = false;
+				GWebGPUFormats[PF_R16G16B16A16_SNORM].bSnorm16AsFloat = true;
+			}
 		}
 	}
 	Set(PF_R16_SINT, WGPUTextureFormat_R16Sint, WGPUTextureFormat_Undefined, S::Sint, true);
@@ -159,7 +172,7 @@ void WebGPUSetupPixelFormats()
 		// A 16-bit normalized format stored as half or 32-bit floats keeps a platform format of its own: the engine compares
 		// platform formats to pick its upload encoding (SubsurfaceProfile.cpp writes half floats when PF_A16B16G16R16 and
 		// PF_FloatRGBA share one) and the upload here converts unorm16 data, so a shared value converted the profile twice
-		const bool bConvertedUnorm16 = WebGPU.bUnorm16AsHalf || WebGPU.bUnorm16AsFloat || WebGPU.bSnorm16AsHalf;
+		const bool bConvertedUnorm16 = WebGPU.bUnorm16AsHalf || WebGPU.bUnorm16AsFloat || WebGPU.bSnorm16AsHalf || WebGPU.bSnorm16AsFloat;
 		Info.PlatformFormat = uint32(WebGPU.Format) | (bConvertedUnorm16 ? 0x80000000u : 0u);
 		if (Info.Supported)
 		{

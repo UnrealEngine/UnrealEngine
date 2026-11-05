@@ -148,6 +148,13 @@ namespace
 		TextureDesc.format = Texture->Format;
 		TextureDesc.mipLevelCount = Desc.NumMips;
 		TextureDesc.sampleCount = Desc.NumSamples;
+		if (Desc.NumSamples > 1 && (Format.bUnorm16AsFloat || Format.bSnorm16AsFloat))
+		{
+			// WebGPU cannot multisample or resolve 32-bit float formats, and a stand-in would not match the resolve target, so name
+			// the cause instead of leaving only the device's validation error
+			UE_LOGF(LogWebGPU, Error, "Texture %ls: %ls is stored as a 32-bit float format, which WebGPU cannot multisample (%d samples requested)",
+				*Texture->GetName().ToString(), GPixelFormats[Desc.Format].Name, int32(Desc.NumSamples));
+		}
 		TextureDesc.usage = WGPUTextureUsage_CopyDst | WGPUTextureUsage_CopySrc;
 		if (!(Desc.NumSamples > 1 && !EnumHasAnyFlags(Desc.Flags, TexCreate_ShaderResource)))
 		{

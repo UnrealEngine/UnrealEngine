@@ -237,6 +237,7 @@ struct FWebGPUDeviceState
 	bool bDepth32Stencil8 = false;
 	bool bRG11B10Renderable = false;
 	bool bFloat32Filterable = false;
+	bool bFloat32Blendable = false;   // float32-blendable: blending into r32float/rg32float/rgba32float targets
 	bool bUnorm16Formats = false;   // r16/rg16/rgba16 unorm and snorm (texture-formats-tier1, or Dawn's unorm16 feature)
 	bool bDepthClipControl = false;
 	bool bTier1Formats = false;   // texture-formats-tier1: storage for rg11b10ufloat, rg16float, r8/rg8/r16/rg16 (Firefox 158 lacks it)
@@ -278,6 +279,7 @@ struct FWebGPUFormatInfo
 	 *  velocity target, whose half-float storage put zero velocity 0.6 px off at 1280 px and made TAA drop its history) */
 	bool bUnorm16AsFloat = false;
 	bool bSnorm16AsHalf = false;   // 16-bit snorm data stored as 16-bit float (no unorm16 formats): uploads convert
+	bool bSnorm16AsFloat = false;  // 16-bit snorm data stored as 32-bit floats (as bUnorm16AsFloat, for snorm): uploads convert
 	bool bA8AsRGBA = false;        // PF_A8 stored as RGBA8 with the value in alpha: uploads expand (WebGPUFormats.cpp)   // a 16-bit unorm UE format stored as 16-bit float: uploads convert (WebGPUFormats.cpp)
 };
 
