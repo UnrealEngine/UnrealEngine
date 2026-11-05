@@ -336,6 +336,17 @@ EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type)
 	return MCT_Unknown;
 }
 
+MIR::FTextureSampleAttributes GetTextureSampleAttributes(MIR::FEmitter& Em, MIR::FValueRef Texture, const MIR::FTextureSampleAttributes& Attributes)
+{
+	MIR::FTextureSampleAttributes Result = Attributes;
+	if (Texture)
+	{
+		// Virtual textures ignore r.MipMapLODBias: their mip selection takes only the view's upsampling bias.
+		Result.bIgnoreMipMapLODBias = IsVirtualSamplerType(Em.GetTextureSampleSamplerType(Texture, Attributes.SamplerType));
+	}
+	return Result;
+}
+
 MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 {
 	check(Index >= 0);

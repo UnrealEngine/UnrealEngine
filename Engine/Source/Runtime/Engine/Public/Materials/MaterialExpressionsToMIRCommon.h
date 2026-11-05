@@ -158,6 +158,10 @@ UE_API MIR::FValueRef EmitFresnel(MIR::FEmitter& Em, MIR::FValueRef Normal, MIR:
 // Note: returned type is a float2
 UE_API MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index);
 
+// Returns Attributes for a sample of Texture through FEmitter::TextureSample*, with the attributes set that follow from the
+// kind of sample: a virtual texture sample ignores r.MipMapLODBias (bIgnoreMipMapLODBias).
+UE_API MIR::FTextureSampleAttributes GetTextureSampleAttributes(MIR::FEmitter& Em, MIR::FValueRef Texture, const MIR::FTextureSampleAttributes& Attributes);
+
 // Wraps a UV value with a pass-through marker extern whose Analyze callback sets the PotentiallyManipulateTexCoords flag.
 UE_API MIR::FValueRef EmitPotentiallyManipulatedTexCoord(MIR::FEmitter& Em, MIR::FValueRef SourceUV);
 
