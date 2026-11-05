@@ -247,6 +247,11 @@ public:
 	AUTORTFM_DISABLE virtual TOptional<TSharedRef<ISolIdeSourceProject>> CreateSnapshot(const TSharedRef<ISolIdeSourceProject> SourceProject, const FString& SnapshotBasePath) = 0;
 
 	/**
+	 * Whether the snapshot at SnapshotBasePath was completely written by the current build.
+	 */
+	AUTORTFM_DISABLE virtual bool IsSnapshotValid(const FString& SnapshotBasePath) const = 0;
+
+	/**
 	 * Gather all currently known asset types and cache them for later use
 	 */
 	AUTORTFM_DISABLE virtual void CacheKnownAssetTypes() = 0;

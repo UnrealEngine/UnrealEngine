@@ -28,6 +28,7 @@
 #include "Misc/PathViews.h"
 #include "Misc/VarArgs.h"
 #include "Misc/EngineBuildSettings.h"
+#include "Misc/EngineVersion.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProjectDescriptor.h"
@@ -876,19 +877,38 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 
 #if WITH_VERSE_COMPILER
 
+static const TCHAR* const SnapshotBuildVersionFileName = TEXT("Snapshot.buildversion");
+
+AUTORTFM_DISABLE static FString GetSnapshotBuildVersion()
+{
+	return FString::Printf(TEXT("%s|%s"), FApp::GetBuildVersion(), *FEngineVersion::Current().ToString());
+}
+
+AUTORTFM_DISABLE static bool ShouldSnapshotPackage(const uLang::CSourceProject::SPackage& Package, const FSolarisRuntime& Runtime)
+{
+	const uLang::CSourcePackage& SourcePackage = *Package._Package;
+	const uLang::CSourcePackage::SSettings& Settings = SourcePackage.GetSettings();
+	// NOTE: (yiliang.siew) Only write out packages that you could conceivably have edited. For framework packages in uncooked editors this means only non-native (i.e. no `.native.verse`) packages.
+	const bool bIsEditablePackage = (!uLang::IsAPIScope(Settings._VerseScope) || !Settings._VniDestDir.IsSet())
+		&& !Package._bReadonly // NOTE: (yiliang.siew) Don't write out asset reflection package since that's not editable by the user
+		&& Settings._Role != uLang::ConstraintPackageRole
+		&& Runtime.IsCompiled(FName(*SourcePackage.GetName())) != Verse::EVersePackageCompiled::Loaded;
+	return bIsEditablePackage;
+}
+
 void FSolarisModule::CombineUserSnapshotWithCookedPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject)
 {
 	const TSharedRef<FSolIdeSourceProject> SolIdeSourceProject = Solaris_Private::ResolveIdeSourceProject(SourceProject);
 
-	// NOTE: (yiliang.siew) Combine the user packages snapshot source project with the currently cooked packages from the original project
-	// (which may be framework packages or other cooked user packages), while maintaining the order that they were originally in.
+	// NOTE: (yiliang.siew) Combine the snapshot source project with the packages from the original project that are not snapshotted
+	// (cooked packages, VNI framework packages and generated packages), while maintaining the order that they were originally in.
 	// This ensures that we only compile packages whose sources could actually have been modified and do not rely on stale snapshotted packages.
 	uLang::TArray<uLang::CSourceProject::SPackage> CurrentSnapshotPackages;
 	const uLang::TSRef<uLang::CSourceProject>& CurrentProject = SolIdeSourceProject->GetProject();
 	CurrentSnapshotPackages.Reserve(CurrentProject->_Packages.Num());
 	for (const uLang::CSourceProject::SPackage& ExistingPackage : CurrentProject->_Packages)
 	{
-		if (SolRuntime->IsCompiled(FName(*ExistingPackage._Package->GetName())) == Verse::EVersePackageCompiled::Loaded)
+		if (!ShouldSnapshotPackage(ExistingPackage, *SolRuntime))
 		{
 			CurrentSnapshotPackages.Add(ExistingPackage);
 		}
@@ -912,19 +932,22 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateSnapshot(const
 		uLang::CUTF8String ResultProjectPath;
 		uLang::TSRef<uLang::CDiagnostics> SnapshotDiagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
 		uLang::CSourceProjectWriter Writer(GetVerseFileHandler(), SnapshotDiagnostics);
-		// NOTE: (yiliang.siew) For rollback compiles, we write out only the sources of the packages that were not loaded as cooked.
+		// NOTE: (yiliang.siew) For rollback compiles, we write out only the sources of non-native Verse packages that could have been actually edited.
 		uLang::TSRef<uLang::CSourceProject> SourcesProject = uLang::TSRef<uLang::CSourceProject>::New(*SolIdeSourceProject->GetProject());
 		SourcesProject->_Packages.RemoveAll([this](const uLang::CSourceProject::SPackage& Package)
 		{
-			return SolRuntime->IsCompiled(FName(*Package._Package->GetName())) == Verse::EVersePackageCompiled::Loaded;
+			return !ShouldSnapshotPackage(Package, *SolRuntime);
 		});
-		if (Writer.WriteProject(*SourcesProject, FULangConversionUtils::FStringToULangStr(FPaths::ConvertRelativePathToFull(SnapshotBasePath)), &ResultProjectPath, uLang::CSourceProjectWriter::EWriteFlags::Sources))
+		const FString FullSnapshotBasePath = FPaths::ConvertRelativePathToFull(SnapshotBasePath);
+		const FString SnapshotBuildVersionFilePath = FPaths::Combine(FullSnapshotBasePath, SnapshotBuildVersionFileName);
+		if (IFileManager::Get().Delete(*SnapshotBuildVersionFilePath, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true)
+			&& Writer.WriteProject(*SourcesProject, FULangConversionUtils::FStringToULangStr(FullSnapshotBasePath), &ResultProjectPath, uLang::CSourceProjectWriter::EWriteFlags::Sources))
 		{
 			const FString FullProjectFilePath = FPaths::ConvertRelativePathToFull(FULangConversionUtils::ULangStrToFString(ResultProjectPath));
 			uLang::TSRef<uLang::CSourceProject> SnapshotProject = uLang::TSRef<uLang::CSourceFileProject>::New(FULangConversionUtils::FStringToULangStr(FullProjectFilePath), GetVerseFileHandler(), SnapshotDiagnostics);
 			TSharedRef<ISolIdeSourceProject> SolSnapshotProject = MakeShared<FSolIdeSourceProject>(SnapshotProject);
-			CombineUserSnapshotWithCookedPackages(SourceProject, SolSnapshotProject);
-			if (!SnapshotDiagnostics->HasErrors())
+			if (!SnapshotDiagnostics->HasErrors()
+				&& FFileHelper::SaveStringToFile(GetSnapshotBuildVersion(), *SnapshotBuildVersionFilePath))
 			{
 				return TOptional<TSharedRef<ISolIdeSourceProject>>(SolSnapshotProject);
 			}
@@ -932,6 +955,14 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateSnapshot(const
 	}
 
 	return TOptional<TSharedRef<ISolIdeSourceProject>>();
+}
+
+bool FSolarisModule::IsSnapshotValid(const FString& SnapshotBasePath) const
+{
+	FString BuildVersion;
+	const bool bDoesBuildMatch = FFileHelper::LoadFileToString(BuildVersion, *FPaths::Combine(FPaths::ConvertRelativePathToFull(SnapshotBasePath), SnapshotBuildVersionFileName))
+		&& BuildVersion == GetSnapshotBuildVersion();
+	return bDoesBuildMatch;
 }
 
 void FSolarisModule::CacheKnownAssetTypes()

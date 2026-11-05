@@ -188,6 +188,7 @@ private:
 	virtual void ResetIncrementalState() override;
 	AUTORTFM_DISABLE virtual void CombineUserSnapshotWithCookedPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) override;
 	AUTORTFM_DISABLE virtual TOptional<TSharedRef<ISolIdeSourceProject>> CreateSnapshot(const TSharedRef<ISolIdeSourceProject> SourceProject, const FString& SnapshotBasePath) override;
+	AUTORTFM_DISABLE virtual bool IsSnapshotValid(const FString& SnapshotBasePath) const override;
 	AUTORTFM_DISABLE virtual void CacheKnownAssetTypes() override;
 	virtual TSharedRef<IVplHost> MakeVplFromDataSource(const TSharedRef<ISolIdeDataSource>& InDataSource) const override;
 	virtual TSharedRef<IVersaTilesIde> MakeVplIde(const uLang::CUTF8String& ProjectFilePath, const uLang::CUTF8String& Document, const uLang::EVersaTilesIdeLayout InDisplayType, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const FVisualVerseBuildDelegates& Config, const TSharedPtr<SWindow> ConstructUnderWindow = nullptr) const override;

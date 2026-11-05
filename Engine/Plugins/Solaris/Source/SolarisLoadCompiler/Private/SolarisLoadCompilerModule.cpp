@@ -392,21 +392,21 @@ void FSolarisLoadCompilerModule::SetCurrentProject(const FString& ProjectName)
 
 	CurrentProjectName = ProjectName;
 
+	const FString SnapshotSourceBasePath = FVersePackagePaths::GetDefaultVerseSnapshotSavedDir(GetCurrentProjectName());
 	const FString ProjectFilePath =
-		FPaths::Combine(FVersePackagePaths::GetDefaultVerseSnapshotSavedDir(GetCurrentProjectName()), GetCurrentProjectName())
+		FPaths::Combine(SnapshotSourceBasePath, GetCurrentProjectName())
 		+ FULangConversionUtils::ULangStrToFString(uLang::ProjectExt);
 
-	TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSnapshot = ISolarisModule::Get().GetProjectSource(
-		ProjectFilePath,
-		MakeNoLoggingIdeDiagnostics());
+	TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSnapshot;
+	if (ISolarisModule::Get().IsSnapshotValid(SnapshotSourceBasePath))
+	{
+		MaybeSnapshot = ISolarisModule::Get().GetProjectSource(
+			ProjectFilePath,
+			MakeNoLoggingIdeDiagnostics());
+	}
 	if (MaybeSnapshot)
 	{
 		SnapshotSourceProject = MaybeSnapshot.GetValue();
-		if (SourceProject)
-		{
-			ISolarisModule& SolarisModule = ISolarisModule::Get();
-			SolarisModule.CombineUserSnapshotWithCookedPackages(SourceProject.ToSharedRef(), SnapshotSourceProject.ToSharedRef());
-		}
 	}
 	else
 	{
@@ -1350,9 +1350,9 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		// Snapshots only need to run when scripts may change during process execution while in the editor.
 		if (GIsEditor && !IsRunningCommandlet())
 		{
+			const FString SnapshotSourceBasePath = FVersePackagePaths::GetDefaultVerseSnapshotSavedDir(GetCurrentProjectName());
 			if (BuildResults->bSuccess)
 			{
-				const FString SnapshotSourceBasePath = FVersePackagePaths::GetDefaultVerseSnapshotSavedDir(GetCurrentProjectName());
 				TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSnapshot = ISolarisModule::Get().CreateSnapshot(SourceProject.ToSharedRef(), SnapshotSourceBasePath);
 				if (MaybeSnapshot)
 				{
@@ -1360,6 +1360,7 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 				}
 				else
 				{
+					SnapshotSourceProject.Reset();
 					UE_LOGF(LogSolLoadCompiler, Warning, "Failed to create source snapshot.");
 				}
 				BuildResults->NumPackagesCompiled = NumPackagesToCompile;
@@ -1367,11 +1368,15 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 			else
 			{
 				if (SnapshotSourceProject.IsValid()
+					&& SourceProject.IsValid()
+					&& ISolarisModule::Get().IsSnapshotValid(SnapshotSourceBasePath)
 					&& !Verse::CVarDisableRollbackOnCompileFailure.GetValueOnAnyThread())
 				{
 					UE_LOGF(LogSolLoadCompiler, Display, "Attempting to rollback to last known good state...");
+					TSharedRef<ISolIdeSourceProject> RollbackProject = SnapshotSourceProject->MakeShallowCopy();
+					ISolarisModule::Get().CombineUserSnapshotWithCookedPackages(SourceProject.ToSharedRef(), RollbackProject);
 					TSharedPtr<ISolarisIde> EditorIdeForRollback = ISolarisModule::Get().MakeDevEnvironment({});
-					EditorIdeForRollback->SetSourceProject(SnapshotSourceProject.ToSharedRef());
+					EditorIdeForRollback->SetSourceProject(RollbackProject);
 					const FSolIdeBuildSettings Settings{
 						.MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(),
 						.MaxNumConcreteEntitlementSubclasses = Verse::CVarMaxNumConcreteEntitlementSubclasses.GetValueOnAnyThread(),
