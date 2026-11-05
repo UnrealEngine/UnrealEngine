@@ -25,6 +25,7 @@
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditorLiteralValue.h"
 #include "MetasoundEditorSubsystem.h"
+#include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
 #include "Misc/PathViews.h"
@@ -989,6 +990,17 @@ namespace UE::MetaSoundToolset::Private
 				continue;
 			}
 			Seen.Add(Spec.Name);
+
+			if (Spec.bIsConstructor)
+			{
+				const Metasound::Frontend::IDataTypeRegistryEntry* Entry = Metasound::Frontend::IDataTypeRegistry::Get().FindDataTypeRegistryEntry(Spec.DataType);
+				if (Entry && !Entry->GetDataTypeInfo().bIsConstructorType)
+				{
+					Errors.Add(FString::Printf(TEXT("%s: type %s cannot be a constructor %s."),
+						*Spec.Name.ToString(), *Spec.DataType.ToString(), *Kind));
+					continue;
+				}
+			}
 
 			FMetasoundFrontendLiteral Literal;
 			FString Error;

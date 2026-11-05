@@ -67,9 +67,14 @@ FMetaSoundBuilderNodeOutputHandle UMetaSoundBuilderBase::AddGraphInputNode(FName
 
 	FMetaSoundBuilderNodeOutputHandle NewHandle;
 
-	if (Frontend::IDataTypeRegistry::Get().FindDataTypeRegistryEntry(DataType) == nullptr)
+	const Frontend::IDataTypeRegistryEntry* DataTypeEntry = Frontend::IDataTypeRegistry::Get().FindDataTypeRegistryEntry(DataType);
+	if (DataTypeEntry == nullptr)
 	{
 		UE_LOGF(LogMetaSound, Error, "AddGraphInputNode Failed on builder '%ls' when attempting to add '%ls': '%ls' is not a registered DataType", *GetName(), *Name.ToString(), *DataType.ToString());
+	}
+	else if (bIsConstructorInput && !DataTypeEntry->GetDataTypeInfo().bIsConstructorType)
+	{
+		UE_LOGF(LogMetaSound, Error, "AddGraphInputNode Failed on builder '%ls' when attempting to add '%ls': DataType '%ls' cannot be a constructor input", *GetName(), *Name.ToString(), *DataType.ToString());
 	}
 	else
 	{
@@ -116,9 +121,14 @@ FMetaSoundBuilderNodeInputHandle UMetaSoundBuilderBase::AddGraphOutputNode(FName
 
 	FMetaSoundBuilderNodeInputHandle NewHandle;
 
-	if (IDataTypeRegistry::Get().FindDataTypeRegistryEntry(DataType) == nullptr)
+	const IDataTypeRegistryEntry* DataTypeEntry = IDataTypeRegistry::Get().FindDataTypeRegistryEntry(DataType);
+	if (DataTypeEntry == nullptr)
 	{
 		UE_LOGF(LogMetaSound, Error, "AddGraphOutputNode Failed on builder '%ls' when attempting to add '%ls': '%ls' is not a registered DataType", *GetName(), *Name.ToString(), *DataType.ToString());
+	}
+	else if (bIsConstructorOutput && !DataTypeEntry->GetDataTypeInfo().bIsConstructorType)
+	{
+		UE_LOGF(LogMetaSound, Error, "AddGraphOutputNode Failed on builder '%ls' when attempting to add '%ls': DataType '%ls' cannot be a constructor output", *GetName(), *Name.ToString(), *DataType.ToString());
 	}
 	else
 	{
@@ -1414,6 +1424,22 @@ void UMetaSoundBuilderBase::SetAuthor(const FString& InAuthor)
 
 void UMetaSoundBuilderBase::SetGraphInputAccessType(FName InputName, EMetasoundFrontendVertexAccessType AccessType, EMetaSoundBuilderResult& OutResult)
 {
+	using namespace Metasound::Frontend;
+
+	if (AccessType == EMetasoundFrontendVertexAccessType::Value)
+	{
+		if (const FMetasoundFrontendClassInput* ClassInput = Builder.FindGraphInput(InputName))
+		{
+			const IDataTypeRegistryEntry* DataTypeEntry = IDataTypeRegistry::Get().FindDataTypeRegistryEntry(ClassInput->TypeName);
+			if (DataTypeEntry && !DataTypeEntry->GetDataTypeInfo().bIsConstructorType)
+			{
+				UE_LOGF(LogMetaSound, Error, "SetGraphInputAccessType Failed on builder '%ls' for input '%ls': DataType '%ls' cannot be a constructor input", *GetName(), *InputName.ToString(), *ClassInput->TypeName.ToString());
+				OutResult = EMetaSoundBuilderResult::Failed;
+				return;
+			}
+		}
+	}
+
 	ModifyDocumentAsset();
 
 	const bool bSet = Builder.SetGraphInputAccessType(InputName, AccessType);
@@ -1448,6 +1474,22 @@ void UMetaSoundBuilderBase::SetGraphInputName(FName InputName, FName NewName, EM
 
 void UMetaSoundBuilderBase::SetGraphOutputAccessType(FName OutputName, EMetasoundFrontendVertexAccessType AccessType, EMetaSoundBuilderResult& OutResult)
 {
+	using namespace Metasound::Frontend;
+
+	if (AccessType == EMetasoundFrontendVertexAccessType::Value)
+	{
+		if (const FMetasoundFrontendClassOutput* ClassOutput = Builder.FindGraphOutput(OutputName))
+		{
+			const IDataTypeRegistryEntry* DataTypeEntry = IDataTypeRegistry::Get().FindDataTypeRegistryEntry(ClassOutput->TypeName);
+			if (DataTypeEntry && !DataTypeEntry->GetDataTypeInfo().bIsConstructorType)
+			{
+				UE_LOGF(LogMetaSound, Error, "SetGraphOutputAccessType Failed on builder '%ls' for output '%ls': DataType '%ls' cannot be a constructor output", *GetName(), *OutputName.ToString(), *ClassOutput->TypeName.ToString());
+				OutResult = EMetaSoundBuilderResult::Failed;
+				return;
+			}
+		}
+	}
+
 	ModifyDocumentAsset();
 
 	const bool bSet = Builder.SetGraphOutputAccessType(OutputName, AccessType);
