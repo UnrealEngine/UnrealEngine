@@ -4,6 +4,7 @@ Usage:
   python native_run.py run --exe <Binaries/Win64/<Target>.exe> --fixture <fixture> --out <dir> [--fixtures <project file>]
          [--rhi null|d3d12|d3d11|es31|es31-d3d12|vulkan|webgpu] [--map <map>] [--args "<more UE args>"] [--timeout <s>] [--res 1920x1080]
          [--windowed] [--mem-every 5] [--trace boot|frame|memory|<channels>] [--mcp-port <port>]
+         [--expect-tier forward|mobile|deferred|desktop]
   python native_run.py fixtures [--fixtures <file>]
   python native_run.py upgrade <run dir> ...
   python native_run.py selftest [--out <dir>]          (fake_game.py through every path; no engine)
@@ -20,6 +21,9 @@ RHIs: null (-nullrhi, the default: headless, no GPU gate), d3d12 (-d3d12 -sm6), 
 look reference), es31-d3d12 (D3D12 at ES3.1, whose screenshots are the mobile approved images, Windows/D3D12_ES3_1),
 vulkan, webgpu (the web renderer on Dawn: -PlatformRHI=Wasm, needs the desktop-tier RHI in the build).
 GPU RHIs render off-screen (-RenderOffscreen) unless --windowed, and need a free GPU.
+The web RHI's tier line ("WebGPU tier: ...") lands in result.json "tier" (asked, ran, shader_platform, reason); with
+--expect-tier the run fails when another tier ran (the tier switches go in --args: -WebGPUMobileDeferred, -WebGPUNoMobileDeferred,
+-WebGPUSM5, -WebGPUNoSM5).
 Exit code: the result's exit_code (0 ok, 1 error, 3 crash, 124 timeout, 126 hang); 2 on a setup error of this tool.
 """
 
@@ -147,7 +151,7 @@ def hidden_startup():
 
 def one_run(exe: Path, fixture_name: str, out: Path, rhi: str, extra: str, timeout: float, res: str, mem_every: float,
             data: dict, quiet: bool = False, map_name: str = "", trace: str = "", windowed: bool = False,
-            mcp_port: int = 0, max_missing: int | None = None, allow_missing: str = "") -> dict:
+            mcp_port: int = 0, max_missing: int | None = None, allow_missing: str = "", expect_tier: str = "") -> dict:
     out.mkdir(parents=True, exist_ok=True)
     for name in ("console.log", "framelog.csv", "markers.txt", "mem.jsonl", "result.json", "process.result.json", "trace.utrace"):
         (out / name).unlink(missing_ok=True)
@@ -174,7 +178,8 @@ def one_run(exe: Path, fixture_name: str, out: Path, rhi: str, extra: str, timeo
                "fixtures_file": data.get("project_file"),
                "expect": {**(fixture.get("expect") or {}),
                           **({"max_missing": max_missing} if max_missing is not None else {}),
-                          **({"allow_missing": allow_missing} if allow_missing else {})},
+                          **({"allow_missing": allow_missing} if allow_missing else {}),
+                          **({"tier": M.tier_name(expect_tier)} if expect_tier else {})},
                "harness": HARNESS, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()}
     (out / "context.json").write_text(json.dumps(context, indent=1), encoding="utf-8")
     started, launched = time.monotonic(), time.time()
@@ -303,7 +308,7 @@ def cmd_run(args) -> int:
         return M.EXIT_SETUP
     result = one_run(exe, args.fixture, Path(args.out).resolve(), args.rhi, args.args, args.timeout, args.res, args.mem_every,
                      data, map_name=args.map, trace=args.trace, windowed=args.windowed, mcp_port=args.mcp_port,
-                     max_missing=args.fail_on_missing_content, allow_missing=args.allow_missing)
+                     max_missing=args.fail_on_missing_content, allow_missing=args.allow_missing, expect_tier=args.expect_tier)
     return int(result.get("exit_code") or 0)
 
 
@@ -333,8 +338,15 @@ SELFTEST = [  # name, fake_game switches, fixture, expected (pass, exit_code), a
     # A quiet process with no CPU is a hang (126); a quiet one that burns CPU is not, and runs to its timeout
     ("hang", "-FakeHang", "boot", (False, 126), "stalled"),
     ("busy", "-FakeBusy", "boot", (False, 124), "timed out"),
+    # The web RHI's tier line: recorded always, a failure only with --expect-tier (and then also when the line is missing)
+    ("tier-ok", "-FakeTier=deferred", "boot", (True, 0), None),
+    ("tier-bad", "-FakeTier=forward", "boot", (False, 1), "the run expects deferred"),
+    ("tier-free", "-FakeTier=forward", "boot", (True, 0), None),
+    ("tier-none", "", "boot", (False, 1), "no WebGPU tier line"),
+    ("tier-alias", "-FakeTier=forward", "boot", (True, 0), None),
 ]
 SELFTEST_LIMITS = {"hang": {"stall_s": 12, "timeout": 40}, "busy": {"stall_s": 12, "timeout": 30}}
+SELFTEST_EXPECT_TIER = {"tier-ok": "deferred", "tier-bad": "deferred", "tier-none": "deferred", "tier-alias": "mobile"}
 
 
 def cmd_selftest(args) -> int:
@@ -349,8 +361,12 @@ def cmd_selftest(args) -> int:
         limits = SELFTEST_LIMITS.get(name, {})
         case = json.loads(json.dumps(data))
         case["fixtures"][fixture].update({k: v for k, v in limits.items() if k == "stall_s"})
-        result = one_run(exe, fixture, out / name, "null", switches, limits.get("timeout", 60), "1280x720", 1, case, quiet=True)
+        result = one_run(exe, fixture, out / name, "null", switches, limits.get("timeout", 60), "1280x720", 1, case, quiet=True,
+                         expect_tier=SELFTEST_EXPECT_TIER.get(name, ""))
         bad = []
+        printed = switches.split("=", 1)[1] if switches.startswith("-FakeTier=") else None
+        if name.startswith("tier") and (result.get("tier") or {}).get("ran") != printed:
+            bad.append(f"tier {result.get('tier')} (printed {printed})")
         if result["pass"] is not want[0] or result["exit_code"] != want[1]:
             bad.append(f"pass {result['pass']} exit_code {result['exit_code']} (want {want}); reasons {result['reasons']}")
         if reason and not any(reason in r for r in result["reasons"]):
@@ -384,6 +400,8 @@ def main(argv=None) -> int:
     p.add_argument("--fail-on-missing-content", type=int, nargs="?", const=0, default=None, metavar="N")
     p.add_argument("--allow-missing", default="", metavar="REGEX")
     p.add_argument("--map", default="", help="a map to open (the first UE token)")
+    p.add_argument("--expect-tier", default="", choices=["", "forward", "mobile", "deferred", "desktop"],
+                   help="fail the run unless the web RHI's tier line names this tier (mobile is forward); off by default")
     table = sub.add_parser("fixtures")
     table.add_argument("--fixtures", default=None)
     upgrade = sub.add_parser("upgrade")

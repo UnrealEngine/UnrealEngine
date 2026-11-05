@@ -369,7 +369,7 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
     for key in [k for k in raw if k in ("schema", "machine", "browser", "build", "run", "config", "world", "markers_s",
                                          "frames_v1", "counters", "render_waits", "memory", "bytes", "pass", "reasons",
                                          "warnings", "ue_markers", "events", "exit_code", "exit_name", "crash",
-                                         "process_result", "display_hz")]:
+                                         "process_result", "display_hz", "tier")]:
         raw.pop(key)  # an upgrade of an upgraded file starts again from the raw keys
     context = context or _load(run / "context.json") or {}
     fixture = fixture or context.get("fixture")
@@ -482,6 +482,14 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
     for pattern in want.get("markers") or []:  # fixture-required lines (regex over the console)
         if not re.search(pattern, console, re.M):
             reasons.append(f"no line matching {pattern!r}")
+    # The renderer tier the web RHI started (its "WebGPU tier:" line). Recorded on every run; a run fails on it only when the
+    # caller asked for a tier (--expect-tier), so a tier the device fell back to is not read as the tier asked for
+    tier = M.tier(console)
+    expected = M.tier_name(want.get("tier"))
+    if expected and tier is None:
+        reasons.append(f"no WebGPU tier line (the run expects the {expected} tier)")
+    elif expected and tier["ran"] != expected:
+        reasons.append(f"tier {tier['ran']} ran, the run expects {expected} (asked {tier['asked']}; {tier['reason']})")
     warnings = []
     if (context.get("build") or {}).get("mixed_stage"):
         reasons.append("the stage holds binaries of " + ", ".join(context["build"]["configs_in_stage"])
@@ -535,6 +543,7 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
         "run": {k: context.get(k) for k in ("fixture", "profile", "net", "cpus", "headed", "ue_args", "url", "exe", "rhi",
                                             "started_utc", "harness")},
         "config": config,
+        "tier": tier,
         "world": world,
         "markers_s": marks,
         "ue_markers": found,
