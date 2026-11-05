@@ -1296,8 +1296,8 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	FSourceControlChangelistPtr InChangelist,
 	FSourceControlValidationDelegateResult& OutResult) const
 {
-	// UE 5.9: the stock pre-submit delegate keeps 5.8's non-silent behaviour; only toolset callers pass true
-	ValidateChangelistForSubmit(InChangelist, /*bSilent=*/false, OutResult);
+	// UE 5.9: the stock pre-submit delegate keeps 5.8's non-silent behaviour unless the caller asks for silence
+	ValidateChangelistForSubmit(InChangelist, OutResult.bSilent, OutResult);
 }
 
 void UEditorValidatorSubsystem::ValidateChangelistForSubmit(
