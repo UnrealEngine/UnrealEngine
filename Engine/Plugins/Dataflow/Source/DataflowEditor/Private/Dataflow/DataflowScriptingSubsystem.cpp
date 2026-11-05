@@ -327,8 +327,12 @@ namespace UE::DataflowScripting::Private
 	{
 		UDataflowEdNode* LastNodeFound = nullptr;
 		const UEdGraphPin* WrongDirectionPin = nullptr;
-		for (int32 DotIndex = PinPath.Find(TEXT(".")); DotIndex != INDEX_NONE; DotIndex = PinPath.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromStart, DotIndex + 1))
+		for (int32 DotIndex = 0; DotIndex < PinPath.Len(); ++DotIndex)
 		{
+			if (PinPath[DotIndex] != TEXT('.'))
+			{
+				continue;
+			}
 			if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(FindNodeByPath(Dataflow, PinPath.Left(DotIndex))))
 			{
 				LastNodeFound = EdNode;
