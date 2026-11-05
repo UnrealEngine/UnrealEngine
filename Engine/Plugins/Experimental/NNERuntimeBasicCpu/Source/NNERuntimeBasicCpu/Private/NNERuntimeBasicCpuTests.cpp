@@ -187,7 +187,7 @@ bool FNNERuntimeBasicCpuLinearTest::RunTest(const FString& Parameters)
 
 					for (int32 Idx = 0; Idx < Output.Num(); Idx++)
 					{
-						if (FMath::Abs(Output[Idx] - Expected[Idx]) > Tolerance)
+						if (!(FMath::Abs(Output[Idx] - Expected[Idx]) <= Tolerance))
 						{
 							AddError(FString::Printf(TEXT("%s mismatch (Input %i, Output %i, Batch %i) at index %i: got %f, expected %f"),
 								UE::NNE::RuntimeBasic::Private::Tests::LinearTestLayerTypeNames[LayerType], InputSize, OutputSize, BatchSize, Idx, Output[Idx], Expected[Idx]));

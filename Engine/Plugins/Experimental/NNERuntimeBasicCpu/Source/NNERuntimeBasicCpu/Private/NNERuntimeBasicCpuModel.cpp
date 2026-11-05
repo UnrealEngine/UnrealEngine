@@ -1460,7 +1460,7 @@ namespace UE::NNE::RuntimeBasic
 		{
 			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
 			{
-				OutputBuffer[BatchIdx * OutputStride] = (float)ElementNums[BatchIdx] / (float)MaxElementNum;
+				OutputBuffer[BatchIdx * OutputStride] = MaxElementNum > 0 ? (float)ElementNums[BatchIdx] / (float)MaxElementNum : 0.0f;
 			}
 		}
 
