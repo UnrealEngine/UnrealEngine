@@ -1835,7 +1835,7 @@ bool UE::SceneGraphEditorUtil::ResetEntity(TNotNull<verse::entity*> Entity, bool
 		}
 
 		// Currently, we have to force a full refresh because of an issue in the outliner that happens when saving changes. See UE-193877.
-		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 		if (TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetLevelEditorInstance().Pin())
 		{
 			for (const TWeakPtr<ISceneOutliner>& SceneOutlinerPtr : LevelEditor->GetAllSceneOutliners())
@@ -1845,6 +1845,9 @@ bool UE::SceneGraphEditorUtil::ResetEntity(TNotNull<verse::entity*> Entity, bool
 					SceneOutliner->FullRefresh();
 				}
 			}
+
+			// Rebuilds the details panel, otherwise its reset-to-default arrows keep showing the pre-reset overrides.
+			LevelEditorModule.BroadcastElementSelectionChanged(LevelEditor->GetElementSelectionSet(), /*bForceRefresh*/ true);
 		}
 	}
 	return bResult;
