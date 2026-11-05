@@ -106,7 +106,7 @@ class FIOSReplayKit : public IIOSReplayKitModuleInterface
 {
 public:
     
-    virtual void Initialize( bool bMicrophoneEnabled = false, bool bCameraEnabled = false )
+    virtual void Initialize( bool bMicrophoneEnabled = false, bool bCameraEnabled = false ) override
     {
         UE_LOGF(LogIOSReplayKit, Display, "ReplayKit not available on this platform");
     }

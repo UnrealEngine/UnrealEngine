@@ -10,6 +10,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogHarmonixEditor, Log, All);
 class FHarmonixEditorModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule();
-	virtual void ShutdownModule();
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 };

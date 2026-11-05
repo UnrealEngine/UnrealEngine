@@ -28,7 +28,7 @@ public:
 	// UCustomizableObjectNode interface
 	UE_API void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
-	virtual bool IsAffectedByLOD() const { return false; }
+	virtual bool IsAffectedByLOD() const override { return false; }
 
 	// Own interface
 	UEdGraphPin* GetInputPin() const;

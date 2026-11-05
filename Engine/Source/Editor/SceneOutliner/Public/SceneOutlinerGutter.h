@@ -111,7 +111,7 @@ protected:
 	/** Whether visibility change should propagate down to children. */
 	virtual bool ShouldPropagateVisibilityChangeOnChildren() const { return true; }
 
-	UE_API virtual FSlateColor GetForegroundColor() const;
+	UE_API virtual FSlateColor GetForegroundColor() const override;
 
 	/** Check if the specified item is visible */
 	static UE_API bool IsVisible(const FSceneOutlinerTreeItemPtr& Item, const TSharedPtr<FSceneOutlinerGutter>& Column);

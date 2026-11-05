@@ -23,15 +23,15 @@ public:
 	UE_API virtual ~FFCPXMLImporter();
 
 	/** Format description. */
-	UE_API virtual FText GetFileTypeDescription() const;
+	UE_API virtual FText GetFileTypeDescription() const override;
 	/** Import window title. */
-	UE_API virtual FText GetDialogTitle() const;
+	UE_API virtual FText GetDialogTitle() const override;
 	/** Scoped transaction description. */
-	UE_API virtual FText GetTransactionDescription() const;
+	UE_API virtual FText GetTransactionDescription() const override;
 	/** Message log window title. */
-	UE_API virtual FName GetMessageLogWindowTitle() const;
+	UE_API virtual FName GetMessageLogWindowTitle() const override;
 	/** Message log list label. */
-	UE_API virtual FText GetMessageLogLabel() const;
+	UE_API virtual FText GetMessageLogLabel() const override;
 
 public:
 	/*
@@ -43,7 +43,7 @@ public:
 	 * @param OutError The return error message
 	 * @return Whether the import was successful
 	 */
-	UE_API bool Import(UMovieScene* InMovieScene, FFrameRate InFrameRate, FString InFilename, TSharedRef<FMovieSceneTranslatorContext> InContext);
+	UE_API bool Import(UMovieScene* InMovieScene, FFrameRate InFrameRate, FString InFilename, TSharedRef<FMovieSceneTranslatorContext> InContext) override;
 };
 
 /** 
@@ -58,19 +58,19 @@ public:
 	UE_API virtual ~FFCPXMLExporter();
 
 	/** Format description. */
-	UE_API virtual FText GetFileTypeDescription() const;
+	UE_API virtual FText GetFileTypeDescription() const override;
 	/** Export dialog window title. */
-	UE_API virtual FText GetDialogTitle() const;
+	UE_API virtual FText GetDialogTitle() const override;
 	/** Default format file extension. */
-	UE_API virtual FText GetDefaultFileExtension() const;
+	UE_API virtual FText GetDefaultFileExtension() const override;
 	/** Notification when export completes. */
-	UE_API virtual FText GetNotificationExportFinished() const;
+	UE_API virtual FText GetNotificationExportFinished() const override;
 	/** Notification hyperlink to exported file path. */
-	UE_API virtual FText GetNotificationHyperlinkText() const;
+	UE_API virtual FText GetNotificationHyperlinkText() const override;
 	/** Message log window title. */
-	UE_API virtual FName GetMessageLogWindowTitle() const;
+	UE_API virtual FName GetMessageLogWindowTitle() const override;
 	/** Message log list label. */
-	UE_API virtual FText GetMessageLogLabel() const;
+	UE_API virtual FText GetMessageLogLabel() const override;
 
 public:
 	/*
@@ -89,7 +89,7 @@ public:
 	 * @return Whether the export was successful
 	 */
 	
-	UE_API virtual bool Export(const UMovieScene* InMovieScene, FString InFilenameFormat, FFrameRate InFrameRate, uint32 InResX, uint32 InResY, int32 InHandleFrames, FString InSaveFilename, TSharedRef<FMovieSceneTranslatorContext> InContext, FString InMovieExtension, const FMovieSceneExportMetadata* InMetadata=nullptr);
+	UE_API virtual bool Export(const UMovieScene* InMovieScene, FString InFilenameFormat, FFrameRate InFrameRate, uint32 InResX, uint32 InResY, int32 InHandleFrames, FString InSaveFilename, TSharedRef<FMovieSceneTranslatorContext> InContext, FString InMovieExtension, const FMovieSceneExportMetadata* InMetadata=nullptr) override;
 };
 
 #undef UE_API

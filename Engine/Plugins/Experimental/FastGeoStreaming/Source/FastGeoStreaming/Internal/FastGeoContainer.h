@@ -215,7 +215,7 @@ public:
 	bool HasAnyPendingCreateTasks(bool bIncludePSOPrecaching = true) const;
 	bool HasAnyPendingDestroyTasks() const;
 	void PrecachePSOs();
-	UWorld* GetWorld() const;
+	UWorld* GetWorld() const override;
 	ULevel* GetLevel() const;
 	FFastGeoComponentCluster* GetComponentCluster(uint32 InComponentClusterTypeID, int32 InComponentClusterIndex);
 

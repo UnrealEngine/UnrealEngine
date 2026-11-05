@@ -17,7 +17,7 @@ public:
 	UE_API virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
 	UE_API virtual void CreateViewContent(FMenuBuilder& MenuBuilder) override;
 	virtual bool ShowViewButton() const override { return true; }
-	virtual bool ShouldShowFolders() const { return true; }
+	virtual bool ShouldShowFolders() const override { return true; }
 protected:
 	UE_API virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	/* End ISceneOutlinerMode Implementation */

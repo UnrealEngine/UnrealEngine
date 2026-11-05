@@ -42,7 +42,7 @@ namespace UE::Audio::Insights
 
 #if WITH_EDITOR
 		UE_API virtual bool IsDebugDrawEnabled() const override;
-		UE_API virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, ::Audio::FDeviceId InAudioDeviceId) const;
+		UE_API virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, ::Audio::FDeviceId InAudioDeviceId) const override;
 #endif // WITH_EDITOR
 
 	private:

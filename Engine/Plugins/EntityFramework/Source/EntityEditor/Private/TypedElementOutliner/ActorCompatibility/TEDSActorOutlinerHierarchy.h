@@ -26,11 +26,11 @@ public:
 	virtual ~FTEDSActorOutlinerHierarchy() override;
 			
 	/** Create a linearization of all applicable items in the hierarchy */
-	virtual void CreateItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems) const;
+	virtual void CreateItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems) const override;
 	/** Create a linearization of all direct and indirect children of a given item in the hierarchy */
-	virtual void CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TArray<FSceneOutlinerTreeItemPtr>& OutChildren) const;
+	virtual void CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TArray<FSceneOutlinerTreeItemPtr>& OutChildren) const override;
 	/** Find or optionally create a parent item for a given tree item */
-	virtual FSceneOutlinerTreeItemPtr FindOrCreateParentItem(const ISceneOutlinerTreeItem& Item, const TMap<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Items, bool bCreate = false);
+	virtual FSceneOutlinerTreeItemPtr FindOrCreateParentItem(const ISceneOutlinerTreeItem& Item, const TMap<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Items, bool bCreate = false) override;
 
 protected:
 
@@ -53,8 +53,8 @@ protected:
 	virtual void OnLevelActorDetached(AActor* InActor, const AActor* InParent) override;
 	virtual void OnLoadedActorAdded(AActor& InActor) override;
 	virtual void OnLoadedActorRemoved(AActor& InActor) override;
-	virtual void OnLevelAdded(ULevel* InLevel, UWorld* InWorld);
-	virtual void OnLevelRemoved(ULevel* InLevel, UWorld* InWorld);
+	virtual void OnLevelAdded(ULevel* InLevel, UWorld* InWorld) override;
+	virtual void OnLevelRemoved(ULevel* InLevel, UWorld* InWorld) override;
 	
 	virtual FSceneOutlinerTreeItemPtr CreateItemForActor(AActor* InActor, bool bForce = false) const override;
 	virtual FSceneOutlinerTreeItemPtr CreateItemForFolder(const FFolder& InFolder, const TWeakObjectPtr<UWorld>& InWorld, bool bForce = false) const override;

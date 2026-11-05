@@ -34,7 +34,7 @@ public:
 		return FModuleManager::Get().IsModuleLoaded(DIRECTLINKEXTENSIONEDITOR_MODULE_NAME);
 	}
 
-	virtual void OverwriteUriResolver(const TSharedRef<UE::DatasmithImporter::IUriResolver>& UriResolver)
+	virtual void OverwriteUriResolver(const TSharedRef<UE::DatasmithImporter::IUriResolver>& UriResolver) override
 	{
 		IDirectLinkExtensionModule::Get().OverwriteUriResolver(UriResolver);
 	}

@@ -310,7 +310,7 @@ private:
 	virtual void OnSelected(UE::Dataflow::FContext& /*Context*/) {}
 	UE_DEPRECATED(5.5, "This function is deprecated and will not be called on selection/deselection.")
 	virtual void OnDeselected() {}
-	virtual void Serialize(FArchive& Ar);
+	virtual void Serialize(FArchive& Ar) override;
 
 	TArray<FName> CachedCollectionGroupNames;
 

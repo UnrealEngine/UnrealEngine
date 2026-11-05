@@ -42,7 +42,7 @@ public:
 	void Shutdown();
 
 	// IInputBehaviorSource interface
-	virtual const UInputBehaviorSet* GetInputBehaviors() const { return BehaviorSet; }
+	virtual const UInputBehaviorSet* GetInputBehaviors() const override { return BehaviorSet; }
 
 	// IClickBehaviorTarget interface
 	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;

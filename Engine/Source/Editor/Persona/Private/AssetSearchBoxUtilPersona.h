@@ -48,8 +48,8 @@ public:
 		/** Refresh bone name */
 		void RefreshName();
 
-		virtual void PostUndo( bool bSuccess ) { RefreshName(); };
-		virtual void PostRedo( bool bSuccess ) { RefreshName(); };
+		virtual void PostUndo( bool bSuccess ) override { RefreshName(); };
+		virtual void PostRedo( bool bSuccess ) override { RefreshName(); };
 
 private:
 		TSharedPtr<IPropertyHandle>	BonePropertyHandle;
@@ -96,8 +96,8 @@ public:
 	/** Refresh curve name */
 	void RefreshName();
 
-	virtual void PostUndo( bool bSuccess ) { RefreshName(); };
-	virtual void PostRedo( bool bSuccess ) { RefreshName(); };
+	virtual void PostUndo( bool bSuccess ) override { RefreshName(); };
+	virtual void PostRedo( bool bSuccess ) override { RefreshName(); };
 
 private:
 	TSharedPtr<IPropertyHandle>	CurveNamePropertyHandle;

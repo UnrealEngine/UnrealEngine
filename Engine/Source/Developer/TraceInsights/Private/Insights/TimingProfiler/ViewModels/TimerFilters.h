@@ -44,8 +44,8 @@ public:
 
 	virtual void SetFilterValue(FString InFilterValue) override { FilterValue = InFilterValue; }
 
-	virtual bool Equals(const FFilterState& Other) const;
-	virtual TSharedRef<FFilterState> DeepCopy() const;
+	virtual bool Equals(const FFilterState& Other) const override;
+	virtual TSharedRef<FFilterState> DeepCopy() const override;
 
 private:
 	FString FilterValue;
@@ -63,12 +63,12 @@ public:
 
 	virtual ~FTimerNameFilter() = default;
 
-	virtual TSharedRef<FFilterState> BuildFilterState()
+	virtual TSharedRef<FFilterState> BuildFilterState() override
 	{
 		return MakeShared<FTimerNameFilterState>(SharedThis(this));
 	}
 
-	virtual TSharedRef<FFilterState> BuildFilterState(const FFilterState& Other)
+	virtual TSharedRef<FFilterState> BuildFilterState(const FFilterState& Other) override
 	{
 		return MakeShared<FTimerNameFilterState>(static_cast<const FTimerNameFilterState&>(Other));
 	}
@@ -172,12 +172,12 @@ public:
 
 	virtual ~FMetadataFilter() = default;
 
-	virtual TSharedRef<FFilterState> BuildFilterState()
+	virtual TSharedRef<FFilterState> BuildFilterState() override
 	{
 		return MakeShared<FMetadataFilterState>(SharedThis(this));
 	}
 
-	virtual TSharedRef<FFilterState> BuildFilterState(const FFilterState& Other)
+	virtual TSharedRef<FFilterState> BuildFilterState(const FFilterState& Other) override
 	{
 		return MakeShared<FMetadataFilterState>(static_cast<const FMetadataFilterState&>(Other));
 	}

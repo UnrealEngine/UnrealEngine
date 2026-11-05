@@ -572,7 +572,7 @@ public:
 	FRigVMSetNodePositionAction(URigVMController* InController, URigVMNode* InNode, const FVector2D& InNewPosition);
 	virtual ~FRigVMSetNodePositionAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodePositionAction::StaticStruct(); }
-	virtual bool Merge(const FRigVMBaseAction* Other);
+	virtual bool Merge(const FRigVMBaseAction* Other) override;
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 
@@ -600,7 +600,7 @@ public:
 	FRigVMSetNodeSizeAction(URigVMController* InController, URigVMNode* InNode, const FVector2D& InNewSize);
 	virtual ~FRigVMSetNodeSizeAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeSizeAction::StaticStruct(); }
-	virtual bool Merge(const FRigVMBaseAction* Other);
+	virtual bool Merge(const FRigVMBaseAction* Other) override;
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 
@@ -628,7 +628,7 @@ public:
 	FRigVMSetNodeTitleAction(URigVMController* InController, URigVMNode* InNode, const FString& InNewTitle);
 	virtual ~FRigVMSetNodeTitleAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeTitleAction::StaticStruct(); }
-	virtual bool Merge(const FRigVMBaseAction* Other);
+	virtual bool Merge(const FRigVMBaseAction* Other) override;
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 
@@ -656,7 +656,7 @@ public:
 	FRigVMSetNodeColorAction(URigVMController* InController, URigVMNode* InNode, const FLinearColor& InNewColor);
 	virtual ~FRigVMSetNodeColorAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeColorAction::StaticStruct(); }
-	virtual bool Merge(const FRigVMBaseAction* Other);
+	virtual bool Merge(const FRigVMBaseAction* Other) override;
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 
@@ -684,7 +684,7 @@ public:
 	FRigVMSetNodeCategoryAction(URigVMController* InController, URigVMCollapseNode* InNode, const FString& InNewCategory);
 	virtual ~FRigVMSetNodeCategoryAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeCategoryAction::StaticStruct(); }
-	virtual bool Merge(const FRigVMBaseAction* Other);
+	virtual bool Merge(const FRigVMBaseAction* Other) override;
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 
@@ -713,7 +713,7 @@ public:
 	FRigVMSetNodeKeywordsAction(URigVMController* InController, URigVMCollapseNode* InNode, const FString& InNewKeywords);
 	virtual ~FRigVMSetNodeKeywordsAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeKeywordsAction::StaticStruct(); }
-	virtual bool Merge(const FRigVMBaseAction* Other);
+	virtual bool Merge(const FRigVMBaseAction* Other) override;
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 
@@ -741,7 +741,7 @@ public:
 	FRigVMSetNodeDescriptionAction(URigVMController* InController, URigVMCollapseNode* InNode, const FString& InNewDescription);
 	virtual ~FRigVMSetNodeDescriptionAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeDescriptionAction::StaticStruct(); }
-	virtual bool Merge(const FRigVMBaseAction* Other);
+	virtual bool Merge(const FRigVMBaseAction* Other) override;
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 
@@ -1035,7 +1035,7 @@ public:
 	FRigVMSetPinDefaultValueAction(URigVMController* InController, URigVMPin* InPin, const FString& InNewDefaultValue);
 	virtual ~FRigVMSetPinDefaultValueAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinDefaultValueAction::StaticStruct(); }
-	virtual bool Merge(const FRigVMBaseAction* Other);
+	virtual bool Merge(const FRigVMBaseAction* Other) override;
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 

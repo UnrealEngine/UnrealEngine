@@ -162,7 +162,7 @@ struct FMetasoundGraphSchemaAction_NodeWithMultipleOutputs : public FMetasoundGr
 	//~ Begin FEdGraphSchemaAction Interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
 	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) { return nullptr; }
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
 	//~ End FEdGraphSchemaAction Interface
 };
 
@@ -696,7 +696,7 @@ public:
 	virtual int32 GetNodeSelectionCount(const UEdGraph* Graph) const override;
 	virtual TSharedPtr<FEdGraphSchemaAction> GetCreateCommentAction() const override;
 	virtual void OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin* PinB, const FVector2f& GraphPosition) const override;
-	virtual void SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const;
+	virtual void SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const override;
 	//~ End EdGraphSchema Interface
 
 	void BreakNodeLinks(UEdGraphNode& TargetNode, bool bShouldActuallyTransact) const;

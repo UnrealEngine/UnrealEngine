@@ -24,7 +24,7 @@ public:
 public:
 
 	/** Refreshes the Sequencer Tree to update pinned state of items. */
-	virtual void OnToggleOperationComplete();
+	virtual void OnToggleOperationComplete() override;
 
 protected:
 

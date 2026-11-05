@@ -25,7 +25,7 @@ public:
 	bool IsSupported(URCBehaviour* InBehaviour) const override;
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Remote Control Behaviour")
-	void OnPassed(URCBehaviour* InBehaviour) const;
+	void OnPassed(URCBehaviour* InBehaviour) const override;
 
 	UClass* GetBehaviourClass() const override;
 	//~ End URCBehaviourNode interface

@@ -53,5 +53,5 @@ protected:
 	virtual FText GetDisplayName() const override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	virtual void GenerateKeysFromPropertyChanged(const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys) override;
-	virtual bool ForCustomizedUseOnly() { return true; }
+	virtual bool ForCustomizedUseOnly() override { return true; }
 };

@@ -221,7 +221,7 @@ public:
 	 * Determines if transient objects (such as Sequencer Spawnables) should be shown in the list. False by default.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Object Mixer")
-	UE_API bool GetShowTransientObjects() const;
+	UE_API bool GetShowTransientObjects() const override;
 
 	bool GetShowTransientObjects_Implementation() const
 	{

@@ -42,7 +42,7 @@ public:
 	UE_API virtual void SetTitleName(FName NewName) override;
 	UE_API virtual FName GetTitleName() const override;
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Uses the node input as a graph output. It can be exported as a texture asset and is automatically exposed as a graph output parameter. ")); } 
-	virtual bool ShouldShowSettings() const { return false; }
+	virtual bool ShouldShowSettings() const override { return false; }
 
 	UE_API void UpdateBufferDescriptorValues();
 	UE_API void InitializeOutputSettings();

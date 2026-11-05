@@ -94,7 +94,7 @@ public:
 	virtual void Tick(ULevelSequence* CurrentSequence = nullptr, float CurrentSequenceTime = 0.0f) override;
 	virtual bool IsRecording() const override;
 	virtual UObject* GetObjectToRecord() const override { return GetMediaPlayerToRecord(); }
-	virtual bool IsActive() const { return RecordingSettings.bActive; }
+	virtual bool IsActive() const override { return RecordingSettings.bActive; }
 	virtual FString GetRecordingLabel() const { return GetMediaPlayerToRecord() ? GetMediaPlayerToRecord()->GetName() : FString(); }
 //
 	/** Get the MediaPlayer to record. */

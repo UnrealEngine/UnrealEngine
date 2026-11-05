@@ -61,7 +61,7 @@ public:
 
 	// Use the Scene Graph outliner cell/header purposes so entity specific widgets (e.g. the label sorter) take priority
 	virtual void GetWidgetPurposes(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams) override;
-	virtual UE::Editor::DataStorage::FQueryDescription GetQueryDescription() const;
+	virtual UE::Editor::DataStorage::FQueryDescription GetQueryDescription() const override;
 	// Add Entity/SceneGraph specific filters
 	virtual void GetFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const override;
 	virtual void GetTypeFilterCategories(TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap) const override;

@@ -49,7 +49,7 @@ public:
 	virtual bool CanShowBranchExplorerTab() const override;
 	virtual bool IsVisibleBranchExplorerTab() const override;
 
-	virtual void SelectFiles(const TArray<FString>& Filenames);
+	virtual void SelectFiles(const TArray<FString>& Filenames) override;
 
 	DECLARE_DERIVED_EVENT(FSourceControlWindowsModule, ISourceControlWindowsModule::FChangelistFileDoubleClickedEvent, FChangelistFileDoubleClickedEvent);
 	virtual FChangelistFileDoubleClickedEvent& OnChangelistFileDoubleClicked() override { return ChangelistFileDoubleClickedEvent; }

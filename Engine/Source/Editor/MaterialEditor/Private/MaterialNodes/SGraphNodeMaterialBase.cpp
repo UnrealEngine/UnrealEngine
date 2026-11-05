@@ -88,7 +88,7 @@ class FSlateMaterialPreviewRenderTarget : public FRenderTarget
 {
 public:
 	/** FRenderTarget interface */
-	virtual FIntPoint GetSizeXY() const
+	virtual FIntPoint GetSizeXY() const override
 	{
 		return ClippingRect.Size();
 	}

@@ -164,7 +164,7 @@ public:
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = NewStrength; }
 
-	virtual void SetFalloff(float NewFalloff) { Falloff = FMath::Clamp(NewFalloff, 0.f, 1.f); }
+	virtual void SetFalloff(float NewFalloff) override { Falloff = FMath::Clamp(NewFalloff, 0.f, 1.f); }
 	virtual float GetFalloff() override { return Falloff; }
 
 	EMeshVertexAttributePaintToolEditOperation EditOperation = EMeshVertexAttributePaintToolEditOperation::Add;

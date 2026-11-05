@@ -26,7 +26,7 @@ public:
 	virtual ~FAvaDraggableBoxUIDragOperation() override = default;
 
 	//~ Begin FDragDropOperation
-	virtual void OnDragged(const FDragDropEvent& InDragDropEvent)
+	virtual void OnDragged(const FDragDropEvent& InDragDropEvent) override
 	{
 		if (TSharedPtr<SAvaDraggableBox> DraggableBox = DraggableBoxWeak.Pin())
 		{
@@ -34,7 +34,7 @@ public:
 		}
 	}
 
-	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& InMouseEvent)
+	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& InMouseEvent) override
 	{
 		if (TSharedPtr<SAvaDraggableBox> DraggableBox = DraggableBoxWeak.Pin())
 		{

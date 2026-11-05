@@ -23,7 +23,7 @@ public:
 	void Construct(const FArguments& InArgs, const TWeakPtr<IOutlinerColumn> InWeakOutlinerColumn, const FCreateOutlinerColumnParams& InParams);
 
 	/** Refreshes the Sequencer Tree. */
-	virtual void OnToggleOperationComplete();
+	virtual void OnToggleOperationComplete() override;
 
 protected:
 	//~ Begin SColumnToggleWidget

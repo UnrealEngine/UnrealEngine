@@ -84,30 +84,30 @@ public:
 
 	virtual TSharedRef<SWidget> CreatePlacementModeBrowser(TSharedRef<SDockTab> ParentTab) override;
 
-	virtual bool RegisterPlacementCategory(const FPlacementCategoryInfo& Info);
+	virtual bool RegisterPlacementCategory(const FPlacementCategoryInfo& Info) override;
 
 	virtual const FPlacementCategoryInfo* GetRegisteredPlacementCategory(FName CategoryName) const override
 	{
 		return Categories.Find(CategoryName);
 	}
 
-	virtual void UnregisterPlacementCategory(FName Handle);
+	virtual void UnregisterPlacementCategory(FName Handle) override;
 
 	virtual TSharedRef<FNamePermissionList>& GetCategoryPermissionList() override { return CategoryPermissionList; }
 
-	virtual void GetSortedCategories(TArray<FPlacementCategoryInfo>& OutCategories) const;
+	virtual void GetSortedCategories(TArray<FPlacementCategoryInfo>& OutCategories) const override;
 
-	virtual TOptional<FPlacementModeID> RegisterPlaceableItem(FName CategoryName, const TSharedRef<FPlaceableItem>& InItem);
+	virtual TOptional<FPlacementModeID> RegisterPlaceableItem(FName CategoryName, const TSharedRef<FPlaceableItem>& InItem) override;
 
-	virtual void UnregisterPlaceableItem(FPlacementModeID ID);
+	virtual void UnregisterPlaceableItem(FPlacementModeID ID) override;
 
 	virtual bool RegisterPlaceableItemFilter(TPlaceableItemPredicate Predicate, FName OwnerName) override;
 
 	virtual void UnregisterPlaceableItemFilter(FName OwnerName) override;
 
-	virtual void GetItemsForCategory(FName CategoryName, TArray<TSharedPtr<FPlaceableItem>>& OutItems) const;
+	virtual void GetItemsForCategory(FName CategoryName, TArray<TSharedPtr<FPlaceableItem>>& OutItems) const override;
 
-	virtual void GetFilteredItemsForCategory(FName CategoryName, TArray<TSharedPtr<FPlaceableItem>>& OutItems, TFunctionRef<bool(const TSharedPtr<FPlaceableItem>&)> Filter) const;
+	virtual void GetFilteredItemsForCategory(FName CategoryName, TArray<TSharedPtr<FPlaceableItem>>& OutItems, TFunctionRef<bool(const TSharedPtr<FPlaceableItem>&)> Filter) const override;
 
 	/**
 	 * Puts the FPlaceableItem instances with names matching the FNames in ItemNames for the placement category CategoryName in the OutItems TArray

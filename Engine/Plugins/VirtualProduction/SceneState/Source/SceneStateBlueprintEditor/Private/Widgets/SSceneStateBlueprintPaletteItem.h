@@ -23,7 +23,7 @@ public:
 
 private:
 	//~ Begin SGraphPaletteItem
-	virtual void OnNameTextCommitted(const FText& InText, ETextCommit::Type InCommitType);
+	virtual void OnNameTextCommitted(const FText& InText, ETextCommit::Type InCommitType) override;
 	//~ End SGraphPaletteItem
 };
 

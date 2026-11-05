@@ -40,7 +40,7 @@ public:
 	
 	//~ Begin FTickableGameObject interface
 	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
-	virtual bool IsTickableInEditor() const { return true; }
+	virtual bool IsTickableInEditor() const override { return true; }
 	UE_API virtual ETickableTickType GetTickableTickType() const override;
 	UE_API virtual bool IsTickable() const override;
 	UE_API virtual void Tick(float DeltaTime) override;

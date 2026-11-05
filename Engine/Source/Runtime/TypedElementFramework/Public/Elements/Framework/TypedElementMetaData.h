@@ -215,7 +215,7 @@ namespace UE::Editor::DataStorage
 		FComboMetaDataView<ViewTypes..., NextViewType> Next(NextViewType&& NextView);
 
 		FMetaDataEntryView FindGeneric(FName AttributeName) const override;
-		FMetaDataEntryView FindForColumn(TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const;
+		FMetaDataEntryView FindForColumn(TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const override;
 
 		TTuple<ViewTypes...> Views;
 	};

@@ -97,7 +97,7 @@ TSharedRef<FTableColumn> FNetStatsCountersViewColumnFactory::CreateTypeColumn()
 	class FNetStatsCounterTypeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsCountersViewColumns::TypeColumnID);
 			const FNetStatsCounterNode& NetStatsCounterNode = static_cast<const FNetStatsCounterNode&>(Node);
@@ -140,7 +140,7 @@ TSharedRef<FTableColumn> FNetStatsCountersViewColumnFactory::CreateInstanceCount
 	class FInstanceCountValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsCountersViewColumns::InstanceCountColumnID);
 			const FNetStatsCounterNode& NetStatsCounterNode = static_cast<const FNetStatsCounterNode&>(Node);
@@ -183,7 +183,7 @@ TSharedRef<FTableColumn> FNetStatsCountersViewColumnFactory::CreateSumColumn()
 	class FSumValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsCountersViewColumns::SumColumnID);
 			const FNetStatsCounterNode& NetStatsCounterNode = static_cast<const FNetStatsCounterNode&>(Node);
@@ -236,7 +236,7 @@ TSharedRef<FTableColumn> FNetStatsCountersViewColumnFactory::CreateMaxCountColum
 	class FMaxCountValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsCountersViewColumns::MaxCountColumnID);
 			const FNetStatsCounterNode& NetStatsCounterNode = static_cast<const FNetStatsCounterNode&>(Node);
@@ -289,7 +289,7 @@ TSharedRef<FTableColumn> FNetStatsCountersViewColumnFactory::CreateAverageCountC
 	class FAverageCountValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsCountersViewColumns::AverageCountColumnID);
 			const FNetStatsCounterNode& NetStatsCounterNode = static_cast<const FNetStatsCounterNode&>(Node);

@@ -58,8 +58,8 @@ namespace UE::Dataflow::Private
 	{
 		virtual ~FMemberSection() override {}
 
-		virtual const FText& GetTitle() const { return Title; }
-		virtual const SDataflowMembersWidget::FButton* GetAddButton() const { return &AddButton; }
+		virtual const FText& GetTitle() const override { return Title; }
+		virtual const SDataflowMembersWidget::FButton* GetAddButton() const override { return &AddButton; }
 
 		virtual bool CanRequestRename() const override { return true; }
 
@@ -69,7 +69,7 @@ namespace UE::Dataflow::Private
 		virtual bool CanDuplicate() const override { return true; }
 		virtual bool CanDelete() const override { return true; }
 
-		virtual void OnCopy(FEdGraphSchemaAction& InAction) const
+		virtual void OnCopy(FEdGraphSchemaAction& InAction) const override
 		{
 			if (TAction* TypedAction = AsTypedAction(InAction))
 			{

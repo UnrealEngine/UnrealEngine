@@ -36,7 +36,7 @@ class URigDependencyGraphNode : public UEdGraphNode
 	virtual FText GetTooltipText() const override { return NodeTooltip; }
 	virtual void AllocateDefaultPins() override;
 	virtual bool ShowPaletteIconOnNode() const override { return true; }
-	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const;
+	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 
 	int32 GetIndex() const { return Index; }
 	const FNodeId& GetNodeId() const { return NodeId; }

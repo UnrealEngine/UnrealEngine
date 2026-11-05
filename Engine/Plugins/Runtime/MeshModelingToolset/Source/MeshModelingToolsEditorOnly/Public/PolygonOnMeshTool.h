@@ -172,7 +172,7 @@ public:
 	UE_API virtual void Setup() override;
 	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	UE_API virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World) override;
 
 	UE_API virtual void OnTick(float DeltaTime) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;

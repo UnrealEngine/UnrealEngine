@@ -24,7 +24,7 @@ public:
 public:
 
 	/** Refreshes the Sequencer Tree to handle simultaneous mute and solo modifiers. */
-	virtual void OnToggleOperationComplete();
+	virtual void OnToggleOperationComplete() override;
 
 protected:
 	/** Returns whether or not this item is muted. */

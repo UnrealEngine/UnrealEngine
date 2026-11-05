@@ -160,7 +160,7 @@ private:
 		return ToolTipText;
 	}
 
-	FSlateColor GetForegroundColor() const
+	FSlateColor GetForegroundColor() const override
 	{
 		if (auto BaseColor = FSceneOutlinerCommonLabelData::GetForegroundColor(*TreeItemPtr.Pin()))
 		{

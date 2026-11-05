@@ -41,7 +41,7 @@ public:
 	UE_API TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> GetTrackerImageViewer() const;
 
 	//~Begin SAssetEditorViewport interface
-	UE_API virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	UE_API virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	UE_API virtual void BindCommands() override;
 	UE_API virtual void PopulateViewportOverlays(TSharedRef<SOverlay> InOverlay) override;
 	UE_API virtual void OnFocusViewportToSelection() override;

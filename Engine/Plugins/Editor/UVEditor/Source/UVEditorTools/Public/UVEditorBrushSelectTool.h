@@ -80,12 +80,12 @@ public:
 	UE_API virtual bool ExecuteNestedCancelCommand() override;
 
 	// IUVEditorGenericBuildableTool
-	virtual void SetTargets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn)
+	virtual void SetTargets(const TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn) override
 	{
 		Targets = TargetsIn;
 	}
 
-	virtual bool SupportsUnsetElementAppliedMeshSelections() const { return true; }
+	virtual bool SupportsUnsetElementAppliedMeshSelections() const override { return true; }
 
 private:
 	UPROPERTY()

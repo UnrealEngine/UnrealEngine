@@ -95,7 +95,7 @@ public:
 	virtual void SetupWidgetComponent(TSharedPtr<SWidget> SlateWidget);
 
 	/**Reset for the next radial menu to be created */
-	void Reset();
+	void Reset() override;
 
 	/** Set the number of entries for the menu */
 	void SetNumberOfEntries(const float InNumberOfEntries)
@@ -147,7 +147,7 @@ protected:
 private:
 
 	/** Called after spawning, and every Tick, to update opacity of the widget */
-	virtual void UpdateFadingState( const float DeltaTime );
+	virtual void UpdateFadingState( const float DeltaTime ) override;
 
 protected:
 	/** Stores the widget associated with the quick menu*/

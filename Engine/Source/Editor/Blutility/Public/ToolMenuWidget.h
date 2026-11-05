@@ -37,7 +37,7 @@ public:
 
 #if WITH_EDITOR
 	//~ Begin UObject Interface
-	BLUTILITY_API virtual void PostInitProperties();
+	BLUTILITY_API virtual void PostInitProperties() override;
 	//~ End UObject Interface
 
 	//~ Begin UObject Interface

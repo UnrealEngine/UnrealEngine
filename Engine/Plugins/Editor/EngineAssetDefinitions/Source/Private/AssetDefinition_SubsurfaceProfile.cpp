@@ -377,7 +377,7 @@ public:
 		}
 	}
 
-	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
+	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override
 	{
 		FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 
@@ -387,7 +387,7 @@ public:
 			.SetDisplayName(LOCTEXT("PropertiesTab", "Details"));
 	}
 
-	virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
+	virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override
 	{
 		FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 		InTabManager->UnregisterTabSpawner(FSubsurfaceProfileEditorTabs::DetailsID);

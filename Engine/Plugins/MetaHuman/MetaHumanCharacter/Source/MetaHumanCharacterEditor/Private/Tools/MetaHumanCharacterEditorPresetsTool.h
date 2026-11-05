@@ -92,11 +92,11 @@ public:
 	UMetaHumanCharacterEditorPresetsToolProperties* GetPresetsToolProperties() const { return PresetsProperties; }
 
 	//~Begin USingleTargetWithSelectionTool interface
-	virtual void Setup();
+	virtual void Setup() override;
 
-	virtual bool HasCancel() const { return true; }
-	virtual bool HasAccept() const { return true; }
-	virtual bool CanAccept() const { return true; }
+	virtual bool HasCancel() const override { return true; }
+	virtual bool HasAccept() const override { return true; }
+	virtual bool CanAccept() const override { return true; }
 
 	virtual void OnPropertyModified(UObject* InPropertySet, FProperty* InProperty) override;
 	//~End USingleTargetWithSelectionTool interface

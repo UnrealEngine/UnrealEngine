@@ -41,7 +41,7 @@ class UUAFGraphNodeTemplate_BlendSpacePlayer : public UUAFGraphNodeTemplate
 			true);
 	}
 
-	virtual void HandleAssetDropped_Implementation(UAnimNextController* Controller, URigVMUnitNode* Node, UObject* Asset) const
+	virtual void HandleAssetDropped_Implementation(UAnimNextController* Controller, URigVMUnitNode* Node, UObject* Asset) const override
 	{
 		Super::HandleAssetDropped_Implementation(Controller, Node, Asset);
 
@@ -66,7 +66,7 @@ class UUAFGraphNodeTemplate_BlendSpacePlayer : public UUAFGraphNodeTemplate
 		}
 	}
 
-	virtual void HandlePinDefaultValueChanged_Implementation(UAnimNextController* Controller, URigVMPin* Pin) const
+	virtual void HandlePinDefaultValueChanged_Implementation(UAnimNextController* Controller, URigVMPin* Pin) const override
 	{
 		Super::HandlePinDefaultValueChanged_Implementation(Controller, Pin);
 
@@ -88,7 +88,7 @@ class UUAFGraphNodeTemplate_BlendSpacePlayer : public UUAFGraphNodeTemplate
 		}
 	}
 
-	virtual void HandleAssetRenamed_Implementation(UAnimNextController* Controller, URigVMNode* Node, const FAssetData& AssetData, const FString& OldName) const
+	virtual void HandleAssetRenamed_Implementation(UAnimNextController* Controller, URigVMNode* Node, const FAssetData& AssetData, const FString& OldName) const override
 	{
 		Super::HandleAssetRenamed_Implementation(Controller, Node, AssetData, OldName);
 

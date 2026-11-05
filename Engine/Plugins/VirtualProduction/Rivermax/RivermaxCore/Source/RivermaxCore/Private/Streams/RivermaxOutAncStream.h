@@ -36,15 +36,15 @@ namespace UE::RivermaxCore::Private
 	protected:
 
 		//~ Begin FRivermaxOutStream interface. Refer to the parent class for more information.
-		virtual bool IsFrameAvailableToSend();
-		virtual bool InitializeStreamMemoryConfig();
-		virtual bool CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase);
-		virtual bool SetupFrameManagement();
+		virtual bool IsFrameAvailableToSend() override;
+		virtual bool InitializeStreamMemoryConfig() override;
+		virtual bool CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase) override;
+		virtual bool SetupFrameManagement() override;
 		virtual void CleanupFrameManagement() override;
 		virtual void CompleteCurrentFrame(bool bReleaseFrame) override;
 		virtual void SetupRTPHeadersForChunk() override;
 		virtual void LogStreamDescriptionOnCreation() const override;
-		virtual TSharedPtr<FRivermaxOutputFrame> GetNextFrameToSend(bool bWait = false);
+		virtual TSharedPtr<FRivermaxOutputFrame> GetNextFrameToSend(bool bWait = false) override;
 		//~ End FRivermaxOutStream interface
 
 	private:

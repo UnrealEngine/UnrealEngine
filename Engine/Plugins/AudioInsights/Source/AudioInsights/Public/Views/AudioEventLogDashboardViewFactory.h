@@ -95,7 +95,7 @@ namespace UE::Audio::Insights
 		virtual bool ClearSelectionOnClick() const override { return true; }
 		virtual bool EnableHorizontalScrollBox() const override { return false; }
 		UE_API virtual void OnListViewScrolled(double InScrollOffset) override;
-		UE_API virtual void OnFinishedScrolling();
+		UE_API virtual void OnFinishedScrolling() override;
 		UE_API virtual const FTableRowStyle* GetRowStyle() const override;
 
 #if WITH_EDITOR

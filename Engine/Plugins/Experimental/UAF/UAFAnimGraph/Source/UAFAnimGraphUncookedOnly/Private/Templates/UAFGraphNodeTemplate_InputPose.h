@@ -38,7 +38,7 @@ class UUAFGraphNodeTemplate_InputValue : public UUAFGraphNodeTemplate
 			true);
 	}
 
-	virtual void HandleVariableDropped_Implementation(UAnimNextController* Controller, URigVMUnitNode* Node, FAnimNextVariableReference Variable) const
+	virtual void HandleVariableDropped_Implementation(UAnimNextController* Controller, URigVMUnitNode* Node, FAnimNextVariableReference Variable) const override
 	{
 		if (Variable.IsNone())
 		{
@@ -60,7 +60,7 @@ class UUAFGraphNodeTemplate_InputValue : public UUAFGraphNodeTemplate
 		Controller->CloseUndoBracket();
 	}
 
-	virtual void HandlePinDefaultValueChanged_Implementation(UAnimNextController* Controller, URigVMPin* Pin) const
+	virtual void HandlePinDefaultValueChanged_Implementation(UAnimNextController* Controller, URigVMPin* Pin) const override
 	{
 		Super::HandlePinDefaultValueChanged_Implementation(Controller, Pin);
 

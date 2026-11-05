@@ -125,7 +125,7 @@ public:
 				return CastChecked<ULevelSequence>(InObject)->GetDirectorBlueprint();
 			}
 
-			virtual bool AssetContainsBlueprint(const FAssetData& InAssetData) const
+			virtual bool AssetContainsBlueprint(const FAssetData& InAssetData) const override
 			{
 				// Only have a blueprint if it contains the BlueprintPathWithinPackage tag
 				return InAssetData.TagsAndValues.Contains(FBlueprintTags::BlueprintPathWithinPackage);

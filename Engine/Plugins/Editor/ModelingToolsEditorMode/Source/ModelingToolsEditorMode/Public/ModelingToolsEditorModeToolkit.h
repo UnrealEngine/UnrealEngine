@@ -66,12 +66,12 @@ public:
 	virtual void ClearWarning();
 
 	/** Returns the Mode specific tabs in the mode toolbar **/ 
-	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const;
-	virtual FText GetToolPaletteDisplayName(FName PaletteName) const; 
-	virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder);
+	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const override;
+	virtual FText GetToolPaletteDisplayName(FName PaletteName) const override; 
+	virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder) override;
 	virtual void OnToolPaletteChanged(FName PaletteName) override;
-	virtual bool HasIntegratedToolPalettes() const { return false; }
-	virtual bool HasExclusiveToolPalettes() const { return false; }
+	virtual bool HasIntegratedToolPalettes() const override { return false; }
+	virtual bool HasExclusiveToolPalettes() const override { return false; }
 
 	virtual FText GetActiveToolDisplayName() const override { return ActiveToolName; }
 	virtual FText GetActiveToolMessage() const override { return ActiveToolMessage; }

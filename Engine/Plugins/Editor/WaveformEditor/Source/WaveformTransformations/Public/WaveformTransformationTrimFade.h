@@ -217,7 +217,7 @@ public:
 	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 
 	UE_API void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
-	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::High; }	
+	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const override { return Audio::ETransformationPriority::High; }	
 
 	UE_API const FTransformationFadeFunctionData& GetFadeRegion() const;
 	UE_API FTransformationFadeFunctionData& GetMutableFadeRegion() const;

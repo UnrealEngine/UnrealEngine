@@ -355,7 +355,7 @@ private:
 	FName FilterAreaConfigId;
 
 	UE_DEPRECATED_OVERRIDE(5.8, "This function was removed")
-	bool IsFilterBarVisible() const;
+	bool IsFilterBarVisible() const override;
 	void ToggleFilterBarVisibilityCommand();
 
 	/** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */

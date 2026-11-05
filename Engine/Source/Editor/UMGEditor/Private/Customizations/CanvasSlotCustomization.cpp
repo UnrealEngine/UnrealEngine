@@ -152,12 +152,12 @@ public:
 		return EActiveTimerReturnType::Continue;
 	}
 
-	virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
+	virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override
 	{
 		bIsHovered = true;
 	}
 
-	virtual void OnMouseLeave( const FPointerEvent& MouseEvent )
+	virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override
 	{
 		bIsHovered = false;
 	}

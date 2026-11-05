@@ -22,7 +22,7 @@ class FMVVMListViewBaseExtensionCustomizationExtender : public IBlueprintWidgetC
 {
 public:
 	static TSharedPtr<FMVVMListViewBaseExtensionCustomizationExtender> MakeInstance();
-	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout, const TArrayView<UWidget*> InWidgets, const TSharedRef<FWidgetBlueprintEditor>& InWidgetBlueprintEditor);
+	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout, const TArrayView<UWidget*> InWidgets, const TSharedRef<FWidgetBlueprintEditor>& InWidgetBlueprintEditor) override;
 
 private:
 	/** Set the entry viewmodel on the MVVMViewBlueprintListViewBaseExtension for this widget. */

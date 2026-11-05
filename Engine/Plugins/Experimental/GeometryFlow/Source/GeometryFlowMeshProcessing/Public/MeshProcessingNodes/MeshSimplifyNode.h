@@ -175,7 +175,7 @@ public:
 		const FNamedDataMap& DatasIn,
 		const FMeshSimplifySettings& Settings,
 		FDynamicMesh3& MeshInOut,
-		TUniquePtr<FEvaluationInfo>& EvaluationInfo)
+		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override
 	{
 		ApplySimplify(Settings, MeshInOut, EvaluationInfo);
 	}

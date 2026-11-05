@@ -3934,7 +3934,7 @@ TStatId FFindInBlueprintSearchManager::GetStatId() const
 
 class FFiBDumpIndexCacheToFileExecHelper : public FSelfRegisteringExec
 {
-	virtual bool Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
+	virtual bool Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override
 	{
 		if (FParse::Command(&Cmd, TEXT("DUMPFIBINDEXCACHE")))
 		{

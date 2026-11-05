@@ -133,7 +133,7 @@ public:
 	UE_API void AlignRight();
 
 	/** */
-	UE_API void StraightenConnections();
+	UE_API void StraightenConnections() override;
 
 	/** */
 	UE_API void DistributeHorizontally();

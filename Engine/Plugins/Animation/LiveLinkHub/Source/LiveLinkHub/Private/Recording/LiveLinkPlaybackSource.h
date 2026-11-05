@@ -85,7 +85,7 @@ public:
 		return NSLOCTEXT("LiveLinkPlaybackSource", "PlaybackSourceStatus", "Playback");
 	}
 
-	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const 
+	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override 
 	{
 		return ULiveLinkHubPlaybackSourceSettings::StaticClass();
 	}

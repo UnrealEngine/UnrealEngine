@@ -622,7 +622,7 @@ protected:
 	UE_API bool IsEnabledForSpline(const USplineComponent* InSplineComponent) const;
 	
 	// FGCObject interface
-	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FSplineComponentVisualizer");

@@ -159,8 +159,8 @@ public:
 	TOutlinerModelMixin(TOutlinerModelMixin<BaseType>&&) = delete;
 	TOutlinerModelMixin<BaseType> operator=(TOutlinerModelMixin<BaseType>&&) = delete;
 
-	virtual FViewModel* AsViewModel() { return this; }
-	virtual const FViewModel* AsViewModel() const { return this; }
+	virtual FViewModel* AsViewModel() override { return this; }
+	virtual const FViewModel* AsViewModel() const override { return this; }
 };
 
 class FOutlinerItemModel : public TOutlinerModelMixin<FViewModel>

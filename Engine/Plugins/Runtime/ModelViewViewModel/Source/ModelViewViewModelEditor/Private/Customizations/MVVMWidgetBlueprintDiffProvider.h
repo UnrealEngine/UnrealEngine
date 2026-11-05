@@ -147,17 +147,17 @@ public:
 
 struct FMVVMWidgetBlueprintDiffProvider : public UE::MVVM::FMVVMDiffCustomObjectProvider
 {
-	TSharedPtr<IDiffCustomObject> CreateObjectDiff(const UWidgetBlueprint* NewBlueprint, const UWidgetBlueprint* OldBlueprint)
+	TSharedPtr<IDiffCustomObject> CreateObjectDiff(const UWidgetBlueprint* NewBlueprint, const UWidgetBlueprint* OldBlueprint) override
 	{
 		return MakeShared<FMVVMDiffCustomObject_View>(NewBlueprint, OldBlueprint);
 	}
 	
-	TSharedPtr<IDiffCustomProperty> CreatePropertyBindingDiff(FGuid NewBinding, FGuid OldBinding)
+	TSharedPtr<IDiffCustomProperty> CreatePropertyBindingDiff(FGuid NewBinding, FGuid OldBinding) override
 	{
 		return MakeShared<FMVVMDiffCustomProperty_Binding>(NewBinding, OldBinding);
 	}
 	
-	TSharedPtr<IDiffCustomProperty> CreatePropertyConditionDiff(const UMVVMBlueprintViewCondition* NewCondition, const UMVVMBlueprintViewCondition* OldCondition)
+	TSharedPtr<IDiffCustomProperty> CreatePropertyConditionDiff(const UMVVMBlueprintViewCondition* NewCondition, const UMVVMBlueprintViewCondition* OldCondition) override
 	{
 		return MakeShared<FMVVMDiffCustomProperty_Condition>(NewCondition, OldCondition);
 	}
@@ -167,7 +167,7 @@ struct FMVVMWidgetBlueprintDiffProvider : public UE::MVVM::FMVVMDiffCustomObject
 		return MakeShared<FMVVMDiffCustomProperty_Event>(NewEvent, OldEvent);
 	}
 
-	TSharedPtr<IDiffCustomProperty> CreatePropertyParameterDiff(const FMVVMBlueprintPinId& NewParameter, const FMVVMBlueprintPinId& OldParameter)
+	TSharedPtr<IDiffCustomProperty> CreatePropertyParameterDiff(const FMVVMBlueprintPinId& NewParameter, const FMVVMBlueprintPinId& OldParameter) override
 	{
 		return MakeShared<FMVVMDiffCustomProperty_Parameter>(NewParameter, OldParameter);
 	}

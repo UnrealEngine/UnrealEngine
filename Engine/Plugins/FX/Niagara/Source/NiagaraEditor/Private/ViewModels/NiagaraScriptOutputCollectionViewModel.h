@@ -35,7 +35,7 @@ public:
 	virtual const TArray<TSharedRef<INiagaraParameterViewModel>>& GetParameters() override;
 
 	/** Rebuilds the parameter view models. */
-	void RefreshParameterViewModels();
+	void RefreshParameterViewModels() override;
 
 	/** Gets a multicast delegate which is called whenever the output parameter collection is changed, or when
 		a parameter in the collection is changed. */

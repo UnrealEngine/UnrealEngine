@@ -39,7 +39,7 @@ public:
 	UE_API bool SetWorldObject(UObject* WorldObject);
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|IO")
-	UE_API UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const override;
 
 protected:
 	//~Being UPCGAssetExporter interface

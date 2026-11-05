@@ -405,7 +405,7 @@ namespace Metasound
 
 		protected:
 			virtual void CustomizeGeneralCategory(IDetailLayoutBuilder& InDetailLayout) override;
-			virtual EVisibility GetDefaultVisibility() const;
+			virtual EVisibility GetDefaultVisibility() const override;
 			virtual bool IsInterfaceMember() const override;
 
 			void AddConstructorPinRow(IDetailLayoutBuilder& InDetailLayout);

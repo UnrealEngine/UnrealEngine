@@ -48,18 +48,18 @@ public:
 
 	//~ Begin IBlueprintEditor
 	virtual void RefreshEditors(ERefreshBlueprintEditorReason::Type InReason) override;
-	virtual void RefreshMyBlueprint();
+	virtual void RefreshMyBlueprint() override;
 	virtual void JumpToHyperlink(const UObject* InObjectReference, bool bInRequestRename) override;
 	//~ End IBlueprintEditor
 
 	//~ Begin FBlueprintEditor
 	using Super::InitBlueprintEditor;
-	virtual bool InEditingMode() const;
+	virtual bool InEditingMode() const override;
 	virtual void CreateDefaultTabContents(const TArray<UBlueprint*>& InBlueprints) override;
 	virtual void CreateDefaultCommands() override;
 	virtual void RegisterApplicationModes(const TArray<UBlueprint*>& InBlueprints, bool bInShouldOpenInDefaultsMode, bool bInNewlyCreated) override;
 	virtual bool IsInAScriptingMode() const override;
-	virtual void ClearSelectionStateFor(FName InSelectionOwner);
+	virtual void ClearSelectionStateFor(FName InSelectionOwner) override;
 	//~ End FBlueprintEditor
 
 	//~ Begin IToolkit Interface

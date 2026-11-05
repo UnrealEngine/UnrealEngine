@@ -35,9 +35,9 @@ public:
 	virtual void CleanUp() override;
 
 	/** FReimportHandler interface */
-	virtual bool CanReimport(UObject* Obj, TArray<FString>& OutFilenames);
-	virtual void SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths);
-	virtual EReimportResult::Type Reimport(UObject* Obj);
+	virtual bool CanReimport(UObject* Obj, TArray<FString>& OutFilenames) override;
+	virtual void SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths) override;
+	virtual EReimportResult::Type Reimport(UObject* Obj) override;
 	virtual int32 GetPriority() const override;
 
 private:

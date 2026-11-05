@@ -43,7 +43,7 @@ namespace UE::DatasmithImporter
 
 	public:
 		// DirectLink::IConnectionRequestHandler interface begin.
-		virtual bool CanOpenNewConnection(const DirectLink::IConnectionRequestHandler::FSourceInformation& Source) = 0;
+		virtual bool CanOpenNewConnection(const DirectLink::IConnectionRequestHandler::FSourceInformation& Source) override = 0;
 		virtual TSharedPtr<DirectLink::ISceneReceiver> GetSceneReceiver(const DirectLink::IConnectionRequestHandler::FSourceInformation& Source) override final;
 		// DirectLink::IConnectionRequestHandler interface end
 

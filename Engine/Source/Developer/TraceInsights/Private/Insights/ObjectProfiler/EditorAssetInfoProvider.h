@@ -67,7 +67,7 @@ public:
 	UE_API virtual bool FindMatchedAsset(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes, FAssetData& OutAsset) const override;
 	UE_API virtual TMap<FName, TSharedRef<FActorSet>> MatchNamesToActors(const TArray<FName>& PackageNames) const override;
 
-	virtual bool GetActors(const FAssetData& InAssetData, TArray<FSoftObjectPath>& OutActors) const { return false; }
+	virtual bool GetActors(const FAssetData& InAssetData, TArray<FSoftObjectPath>& OutActors) const override { return false; }
 	virtual bool SupportsBrowsingToAssets() const override { return true; }
 	UE_API virtual bool BrowseToAsset(const FAssetInfoNode& InAssetInfo) const override;
 	UE_API virtual bool BrowseToActor(const FAssetInfoNode& InAssetInfo) const override;

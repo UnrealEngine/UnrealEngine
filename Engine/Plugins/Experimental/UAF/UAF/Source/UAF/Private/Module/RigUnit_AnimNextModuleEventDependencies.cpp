@@ -174,7 +174,7 @@ TArray<FRigVMUserWorkflow> FRigUnit_AnimNextModuleDependenciesBase::GetSupported
 							return InStruct->IsChildOf(FRigVMTrait_ModuleEventDependency::StaticStruct()) && InStruct != FRigVMTrait_ModuleEventDependency::StaticStruct();
 						}
 
-						virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs)
+						virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs) override
 						{
 							return false;
 						};

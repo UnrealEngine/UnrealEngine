@@ -70,7 +70,7 @@ struct FSnapGridVisitor : ISequencerEntityVisitor, UE::Sequencer::ISnapField
 		}
 	}
 
-	virtual void VisitDataModel(UE::Sequencer::FViewModel* DataModel) const
+	virtual void VisitDataModel(UE::Sequencer::FViewModel* DataModel) const override
 	{
 		using namespace UE::Sequencer;
 

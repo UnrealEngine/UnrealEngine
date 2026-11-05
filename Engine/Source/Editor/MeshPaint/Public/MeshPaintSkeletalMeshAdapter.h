@@ -49,7 +49,7 @@ public:
 	/** End IMeshPaintGeometryAdapter Overrides */
 		
 	/** Start FBaseMeshPaintGeometryAdapter Overrides */
-	virtual bool InitializeVertexData();
+	virtual bool InitializeVertexData() override;
 	/** End FBaseMeshPaintGeometryAdapter Overrides */
 protected:
 	/** Callback for when the skeletal mesh on the component is changed */

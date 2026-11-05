@@ -21,10 +21,10 @@ namespace UE::Audio::Insights
 class IAudioInsightsEditorModule : public IAudioInsightsModuleInterface
 {
 public:
-	virtual void RegisterDashboardViewFactory(TSharedRef<UE::Audio::Insights::IDashboardViewFactory> InDashboardFactory) = 0;
-	virtual void UnregisterDashboardViewFactory(FName InName) = 0;
+	virtual void RegisterDashboardViewFactory(TSharedRef<UE::Audio::Insights::IDashboardViewFactory> InDashboardFactory) override = 0;
+	virtual void UnregisterDashboardViewFactory(FName InName) override = 0;
 
-	virtual ::Audio::FDeviceId GetDeviceId() const = 0;
+	virtual ::Audio::FDeviceId GetDeviceId() const override = 0;
 
 	AUDIOINSIGHTSEDITOR_API virtual IAudioInsightsTraceModule& GetTraceModule() override;
 

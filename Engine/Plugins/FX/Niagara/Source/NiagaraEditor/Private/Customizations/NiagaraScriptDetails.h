@@ -22,7 +22,7 @@ public:
 	
 	FNiagaraScriptDetails();
 
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder);
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
 private:
 	TSharedPtr<FNiagaraScriptViewModel> ScriptViewModel;

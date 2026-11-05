@@ -40,7 +40,7 @@ struct FMovieSceneTimeController_FrameStep : FMovieSceneTimeController
 	virtual void OnTick(float DeltaSeconds, float InPlayRate) override
 	{}
 
-	virtual void OnStartPlaying(const FQualifiedFrameTime& InStartTime)
+	virtual void OnStartPlaying(const FQualifiedFrameTime& InStartTime) override
 	{
 		DeltaTime = FFrameTime(0);
 		StartTimeOffset = FFrameTime(0);

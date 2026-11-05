@@ -63,7 +63,7 @@ public:
 	// UObject overrides.
 	virtual bool IsEditorOnly() const override				{ return true; }
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) { GetOuter()->PostEditChangeProperty(PropertyChangedEvent); } // Forward to the UMLDeformerModel.
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override { GetOuter()->PostEditChangeProperty(PropertyChangedEvent); } // Forward to the UMLDeformerModel.
 #endif
 	// ~END UObject overrides.
 

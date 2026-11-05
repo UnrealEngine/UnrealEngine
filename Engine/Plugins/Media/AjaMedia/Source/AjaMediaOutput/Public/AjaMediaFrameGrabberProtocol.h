@@ -23,7 +23,7 @@ public:
 	virtual bool StartCaptureImpl() override;
 	virtual bool HasFinishedProcessingImpl() const override;
 	virtual void FinalizeImpl() override;
-	virtual bool CanWriteToFileImpl(const TCHAR* InFilename, bool bOverwriteExisting) const { return false; }
+	virtual bool CanWriteToFileImpl(const TCHAR* InFilename, bool bOverwriteExisting) const override { return false; }
 	/** ~End UMovieSceneCaptureProtocolBase implementation */
 
 public:

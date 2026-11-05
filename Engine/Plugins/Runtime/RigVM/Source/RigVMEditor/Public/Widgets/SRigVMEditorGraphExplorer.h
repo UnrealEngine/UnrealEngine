@@ -108,7 +108,7 @@ public:
 
 	// SWidget overrides
 	void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	void SetLastPinTypeUsed(const FEdGraphPinType& InType) { LastPinType = InType; }
 	FEdGraphPinType GetLastPinTypeUsed() const { return LastPinType; }
@@ -187,7 +187,7 @@ private:
 	TArray<TSharedPtr<IPinTypeSelectorFilter>> GetCustomPinFilters() const;
 	
 	TSharedPtr<SWidget> OnContextMenuOpening();
-	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	
 	void OnCopy();
 	bool CanCopy() const;

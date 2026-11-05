@@ -26,7 +26,7 @@ public:
 protected:
 	//~ Begin IAvaPlaybackObject
 	virtual UObject* ToUObject() override { return this; }
-	virtual ULevel* GetPlaybackLevel() const { return GetLevel(); }
+	virtual ULevel* GetPlaybackLevel() const override { return GetLevel(); }
 	virtual void CleanupPlayers() override;
 	virtual UAvaSequencePlayer* PlaySequence(UAvaSequence* InSequence, const FAvaSequencePlayParams& InPlaySettings = FAvaSequencePlayParams()) override;
 	virtual UAvaSequencePlayer* PreviewFrame(UAvaSequence* InSequence) override;

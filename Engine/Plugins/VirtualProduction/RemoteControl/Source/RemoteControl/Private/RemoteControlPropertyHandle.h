@@ -116,8 +116,8 @@ public:
 	virtual const FString& GetFieldPath() const override { return FieldPath; }
 	virtual const FString& GetParentFieldPath() const override { return ParentFieldPath; }
 
-	virtual bool ShouldGenerateTransaction() const { return bGenerateTransaction; }
-	virtual void SetGenerateTransaction(bool bInGenerateTransaction) { bGenerateTransaction = bInGenerateTransaction; }
+	virtual bool ShouldGenerateTransaction() const override { return bGenerateTransaction; }
+	virtual void SetGenerateTransaction(bool bInGenerateTransaction) override { bGenerateTransaction = bInGenerateTransaction; }
 	//~ End IRemoteControlPropertyHandle Interface
 
 protected:

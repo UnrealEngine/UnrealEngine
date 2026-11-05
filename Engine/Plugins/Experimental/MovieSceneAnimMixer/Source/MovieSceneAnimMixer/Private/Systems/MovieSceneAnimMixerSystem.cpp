@@ -3307,7 +3307,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 					InOutEntityComponentTypes->Set(AnimMixerPoseProducer);
 				}
 			}
-			virtual void MarkAllocation(FEntityAllocation* Allocation, TBitArray<>& OutEntitiesToMutate) const
+			virtual void MarkAllocation(FEntityAllocation* Allocation, TBitArray<>& OutEntitiesToMutate) const override
 			{
 				TComponentReader<UObject*> BoundObjects = Allocation->ReadComponents(FBuiltInComponentTypes::Get()->BoundObject);
 				const bool bAlreadyRedirectingToRoot = Allocation->HasComponent(AnimMixerPoseProducer);

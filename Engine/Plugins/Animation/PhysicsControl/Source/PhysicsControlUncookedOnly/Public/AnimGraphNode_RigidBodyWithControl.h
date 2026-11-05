@@ -20,7 +20,7 @@ class UAnimGraphNode_RigidBodyWithControl : public UAnimGraphNode_SkeletalContro
 public:
 	// UEdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	UE_API virtual FLinearColor GetNodeTitleColor() const;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual FText GetTooltipText() const override;
 	UE_API virtual FString GetNodeCategory() const override;
 	UE_API virtual void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;

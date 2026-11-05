@@ -45,7 +45,7 @@ namespace UE::VCamCoreEditor
 		virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override { return IInputProcessor::HandleMouseButtonDoubleClickEvent(SlateApp, MouseEvent); }
 		virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent) override { return IInputProcessor::HandleMouseWheelOrGestureEvent(SlateApp, InWheelEvent, InGestureEvent); }
 		
-		virtual const TCHAR* GetDebugName() const { return TEXT("FInputDeviceDetectionProcessor"); }
+		virtual const TCHAR* GetDebugName() const override { return TEXT("FInputDeviceDetectionProcessor"); }
 		//~ End IInputProcessor interface
 
 	private:

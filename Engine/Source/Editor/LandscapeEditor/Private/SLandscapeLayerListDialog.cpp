@@ -109,7 +109,7 @@ private:
 	}
 
 	/** Called whenever a drag is detected by the tree view. */
-	FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+	FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override
 	{
 		const TSharedPtr<FWidgetLayerListItem> ListItemPinned = ListItem.Pin();
 		if (ListItemPinned.IsValid())

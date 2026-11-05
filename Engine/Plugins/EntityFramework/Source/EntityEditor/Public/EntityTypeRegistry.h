@@ -8,7 +8,7 @@ struct FEntityTypeRegistry : public FVerseClassTypeRegistry
 {
 	ENTITYEDITOR_API static FEntityTypeRegistry& Get();
 
-	virtual TNotNull<UClass*> GetClassToTrack();
+	virtual TNotNull<UClass*> GetClassToTrack() override;
 
 private:
 	FEntityTypeRegistry() = default;
@@ -19,7 +19,7 @@ struct FEntityComponentTypeRegistry : public FVerseClassTypeRegistry
 {
 	static ENTITYEDITOR_API FEntityComponentTypeRegistry& Get();
 
-	virtual TNotNull<UClass*> GetClassToTrack();
+	virtual TNotNull<UClass*> GetClassToTrack() override;
 
 protected:
 	virtual bool ShouldAllowAbstractClass(const UClass* VerseClass) const override;

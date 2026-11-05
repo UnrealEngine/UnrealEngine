@@ -110,7 +110,7 @@ TSharedRef<FTableColumn> FNetStatsViewColumnFactory::CreateTypeColumn()
 	class FNetEventTypeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsViewColumns::TypeColumnID);
 			const FNetEventNode& NetEventNode = static_cast<const FNetEventNode&>(Node);
@@ -154,7 +154,7 @@ TSharedRef<FTableColumn> FNetStatsViewColumnFactory::CreateLevelColumn()
 	class FLevelValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsViewColumns::LevelColumnID);
 			const FNetEventNode& NetEventNode = static_cast<const FNetEventNode&>(Node);
@@ -197,7 +197,7 @@ TSharedRef<FTableColumn> FNetStatsViewColumnFactory::CreateInstanceCountColumn()
 	class FInstanceCountValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsViewColumns::InstanceCountColumnID);
 			const FNetEventNode& NetEventNode = static_cast<const FNetEventNode&>(Node);
@@ -245,7 +245,7 @@ TSharedRef<FTableColumn> FNetStatsViewColumnFactory::CreateTotalInclusiveSizeCol
 	class FTotalInclusiveValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsViewColumns::TotalInclusiveSizeColumnID);
 			const FNetEventNode& NetEventNode = static_cast<const FNetEventNode&>(Node);
@@ -290,7 +290,7 @@ TSharedRef<FTableColumn> FNetStatsViewColumnFactory::CreateMaxInclusiveSizeColum
 	class FMaxInclusiveValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsViewColumns::MaxInclusiveSizeColumnID);
 			const FNetEventNode& NetEventNode = static_cast<const FNetEventNode&>(Node);
@@ -334,7 +334,7 @@ TSharedRef<FTableColumn> FNetStatsViewColumnFactory::CreateAverageInclusiveSizeC
 	class FAverageInclusiveValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsViewColumns::AverageInclusiveSizeColumnID);
 			const FNetEventNode& NetEventNode = static_cast<const FNetEventNode&>(Node);
@@ -381,7 +381,7 @@ TSharedRef<FTableColumn> FNetStatsViewColumnFactory::CreateTotalExclusiveSizeCol
 	class FTotalExclusiveValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsViewColumns::TotalExclusiveSizeColumnID);
 			const FNetEventNode& NetEventNode = static_cast<const FNetEventNode&>(Node);
@@ -426,7 +426,7 @@ TSharedRef<FTableColumn> FNetStatsViewColumnFactory::CreateMaxExclusiveSizeColum
 	class FMaxExclusiveValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsViewColumns::MaxExclusiveSizeColumnID);
 			const FNetEventNode& NetEventNode = static_cast<const FNetEventNode&>(Node);
@@ -470,7 +470,7 @@ TSharedRef<FTableColumn> FNetStatsViewColumnFactory::CreateAverageExclusiveSizeC
 	class FAverageExclusiveValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FNetStatsViewColumns::AverageExclusiveSizeColumnID);
 			const FNetEventNode& NetEventNode = static_cast<const FNetEventNode&>(Node);

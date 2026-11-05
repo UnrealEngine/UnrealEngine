@@ -29,7 +29,7 @@ public:
 	NIAGARAEDITOR_API virtual bool TestCanResetToBaseWithMessage(FText& OutCanResetToBaseMessage) const override;
 	NIAGARAEDITOR_API virtual void ResetToBase() override;
 
-	virtual EIconMode GetSupportedIconMode() const { return EIconMode::Brush; }
+	virtual EIconMode GetSupportedIconMode() const override { return EIconMode::Brush; }
 	NIAGARAEDITOR_API virtual const FSlateBrush* GetIconBrush() const override;
 
 	virtual bool GetShouldShowInOverview() const override { return false; }

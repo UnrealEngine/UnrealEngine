@@ -28,7 +28,7 @@ class UControlRigSkeletalMeshComponent : public UDebugSkelMeshComponent
 
 	virtual FTransform GetDrawTransform(int32 BoneIndex) const override;
 
-	virtual int32 GetNumDrawTransform() const
+	virtual int32 GetNumDrawTransform() const override
 	{
 		return DebugDrawBones.Num();
 	}

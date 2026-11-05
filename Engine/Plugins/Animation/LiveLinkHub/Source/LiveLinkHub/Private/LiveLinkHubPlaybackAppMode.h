@@ -68,7 +68,7 @@ public:
 		}
 	}
 
-	virtual FSlateIcon GetModeIcon() const
+	virtual FSlateIcon GetModeIcon() const override
 	{
 		return FSlateIcon(UE::LiveLinkHub::LiveLinkStyleName, TEXT("LiveLinkHub.Playback.Icon"));
 	}

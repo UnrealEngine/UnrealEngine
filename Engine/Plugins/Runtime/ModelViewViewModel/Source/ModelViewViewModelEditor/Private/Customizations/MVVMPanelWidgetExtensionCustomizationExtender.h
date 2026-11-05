@@ -22,7 +22,7 @@ class FMVVMPanelWidgetExtensionCustomizationExtender : public IBlueprintWidgetCu
 {
 public:
 	static TSharedPtr<FMVVMPanelWidgetExtensionCustomizationExtender> MakeInstance();
-	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout, const TArrayView<UWidget*> InWidgets, const TSharedRef<FWidgetBlueprintEditor>& InWidgetBlueprintEditor);
+	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout, const TArrayView<UWidget*> InWidgets, const TSharedRef<FWidgetBlueprintEditor>& InWidgetBlueprintEditor) override;
 
 private:
 	/** Set the entry viewmodel on the MVVMViewBlueprintPanelWidgetExtension for this widget. */

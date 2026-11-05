@@ -72,7 +72,7 @@ public:
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	virtual bool IsValid() const override { return Actor.IsValid() && DataLayerInstance.IsValid(); }
 	virtual FSceneOutlinerTreeItemID GetID() const override { return IDDataLayerActor; }
-	virtual bool ShouldShowVisibilityState() const { return false; }
+	virtual bool ShouldShowVisibilityState() const override { return false; }
 	virtual bool HasVisibilityInfo() const override { return false; }
 	virtual void OnVisibilityChanged(const bool bNewVisibility) override {}
 	virtual bool GetVisibility() const override { return false; }

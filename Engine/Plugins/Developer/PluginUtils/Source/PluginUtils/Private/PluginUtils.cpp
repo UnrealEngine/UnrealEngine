@@ -149,7 +149,7 @@ namespace PluginUtils
 				CopyUnmodifiedFileTypes.Add(TEXT("umap"));
 			}
 
-			virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+			virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 			{
 				FString NewName(FilenameOrDirectory);
 				// change the root and rename paths/files

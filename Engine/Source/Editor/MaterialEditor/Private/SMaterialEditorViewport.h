@@ -225,7 +225,7 @@ private:
 	FReply OnViewportClicked(const FGeometry& Geometry, const FPointerEvent& MouseEvent);
 	void ShowContextMenu(const FGeometry& Geometry, const FPointerEvent& MouseEvent);
 
-	FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	void HandleSettingsActionExecute();
 	void HandleSettingsChanged();
 	

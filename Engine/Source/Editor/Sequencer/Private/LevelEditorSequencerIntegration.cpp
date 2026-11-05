@@ -85,7 +85,7 @@ public:
 		Sequencers.Remove(InSequencer);
 	}
 
-	virtual bool IsPropertyKeyable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const
+	virtual bool IsPropertyKeyable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const override
 	{
 		FCanKeyPropertyParams CanKeyPropertyParams(InObjectClass, InPropertyHandle);
 
@@ -100,7 +100,7 @@ public:
 		return false;
 	}
 
-	virtual bool IsPropertyKeyingEnabled() const
+	virtual bool IsPropertyKeyingEnabled() const override
 	{
 		for (const TWeakPtr<ISequencer>& WeakSequencer : Sequencers)
 		{
@@ -113,7 +113,7 @@ public:
 		return false;
 	}
 
-	virtual bool IsPropertyAnimated(const IPropertyHandle& PropertyHandle, UObject *ParentObject) const
+	virtual bool IsPropertyAnimated(const IPropertyHandle& PropertyHandle, UObject *ParentObject) const override
 	{
 		
 		for (const TWeakPtr<ISequencer>& WeakSequencer : Sequencers)
@@ -139,7 +139,7 @@ public:
 		}
 		return false;
 	}
-	virtual void OnKeyPropertyClicked(const IPropertyHandle& KeyedPropertyHandle)
+	virtual void OnKeyPropertyClicked(const IPropertyHandle& KeyedPropertyHandle) override
 	{
 		TArray<UObject*> Objects;
 		KeyedPropertyHandle.GetOuterObjects( Objects );

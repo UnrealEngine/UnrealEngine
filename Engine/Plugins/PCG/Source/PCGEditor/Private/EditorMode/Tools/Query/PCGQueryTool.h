@@ -81,7 +81,7 @@ public:
 	FString FoundActorLabel;
 
 protected:
-	virtual void OnHitProxy(HHitProxy* HitProxy, UActorComponent* HitComponent, int InstanceIndex);
+	virtual void OnHitProxy(HHitProxy* HitProxy, UActorComponent* HitComponent, int InstanceIndex) override;
 };
 
 

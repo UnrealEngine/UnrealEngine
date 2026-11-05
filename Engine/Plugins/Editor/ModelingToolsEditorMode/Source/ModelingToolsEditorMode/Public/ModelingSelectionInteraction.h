@@ -131,7 +131,7 @@ public:
 	//
 	// IInputBehaviorSource API
 	//
-	virtual const UInputBehaviorSet* GetInputBehaviors() const
+	virtual const UInputBehaviorSet* GetInputBehaviors() const override
 	{
 		return BehaviorSet;
 	}

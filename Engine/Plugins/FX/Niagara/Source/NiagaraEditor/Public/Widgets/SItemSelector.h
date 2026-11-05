@@ -1739,7 +1739,7 @@ public:
 		ItemTree->ClearSelection();
 	}
 
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
 	{
 		// @Todo Currently keys are hardcoded, change that in the future
 		

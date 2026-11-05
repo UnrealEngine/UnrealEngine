@@ -80,12 +80,12 @@ public:
 		ContentBorder->SetContent(InContent);
 	}
 
-	virtual const FSlateBrush* GetBorder() const
+	virtual const FSlateBrush* GetBorder() const override
 	{
 		return nullptr;
 	}
 
-	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
 		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 		{

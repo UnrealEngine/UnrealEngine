@@ -47,7 +47,7 @@ namespace UE::Audio::Insights
 	private:
 		void RegisterMenus();
 
-		TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args);
+		TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args) override;
 
 		void OnModularFeatureRegistered(const FName& Name, IModularFeature* ModularFeature);
 		void OnModularFeatureUnregistered(const FName& Name, IModularFeature* ModularFeature);

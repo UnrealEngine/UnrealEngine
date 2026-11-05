@@ -13,7 +13,7 @@ public:
 	//~ End IModuleInterface
 
 	//~ Begin IAvaEditorCoreModule
-	virtual FOnExtendEditorToolbar& GetOnExtendEditorToolbar();
+	virtual FOnExtendEditorToolbar& GetOnExtendEditorToolbar() override;
 	//~ End IAvaEditorCoreModule
 
 private:

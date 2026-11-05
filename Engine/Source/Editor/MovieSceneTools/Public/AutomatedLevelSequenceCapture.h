@@ -100,10 +100,10 @@ protected:
 	UE_API virtual void AddFormatMappings(TMap<FString, FStringFormatArg>& OutFormatMappings, const FFrameMetrics& FrameMetrics) const override;
 
 	/** Custom, additional json serialization */
-	UE_API virtual void SerializeAdditionalJson(FJsonObject& Object);
+	UE_API virtual void SerializeAdditionalJson(FJsonObject& Object) override;
 
 	/** Custom, additional json deserialization */
-	UE_API virtual void DeserializeAdditionalJson(const FJsonObject& Object);
+	UE_API virtual void DeserializeAdditionalJson(const FJsonObject& Object) override;
 
 private:
 

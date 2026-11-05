@@ -1074,7 +1074,7 @@ void FReload::ReplaceReferencesToReconstructedCDOs()
 						return TEXT("FReplaceCDOReferencesArchive");
 					}
 
-					FArchive& operator<<(UObject*& ObjRef)
+					FArchive& operator<<(UObject*& ObjRef) override
 					{
 						UObject* Obj = ObjRef;
 
@@ -1089,7 +1089,7 @@ void FReload::ReplaceReferencesToReconstructedCDOs()
 						return *this;
 					}
 
-					virtual bool ShouldSkipProperty(const FProperty* InProperty) const
+					virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
 					{
 						return InProperty->GetClass()->HasAnyCastFlags(CASTCLASS_FDelegateProperty | CASTCLASS_FMulticastDelegateProperty | CASTCLASS_FMulticastInlineDelegateProperty | CASTCLASS_FMulticastSparseDelegateProperty);
 					}

@@ -306,7 +306,7 @@ protected:
 	bool bInActiveDrag = false;
 	bool bShiftModifier = false;
 	bool bCtrlModifier = false;
-	UE_API void OnUpdateModifierState(int ModifierID, bool bIsOn);
+	UE_API void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	EISMEditorTransformMode CurTransformMode;
 	UE_API void UpdateTransformMode(EISMEditorTransformMode NewMode);

@@ -80,12 +80,12 @@ public:
 public:
 
 	//~ IMediaPlayerEditorModule interface
-	virtual TSharedPtr<ISlateStyle> GetStyle()
+	virtual TSharedPtr<ISlateStyle> GetStyle() override
 	{
 		return Style;
 	}
 
-	TSharedRef<IMediaPlayerSlider> CreateMediaPlayerSliderWidget(UMediaPlayer* InMediaPlayer, const FSliderStyle& InStyle)
+	TSharedRef<IMediaPlayerSlider> CreateMediaPlayerSliderWidget(UMediaPlayer* InMediaPlayer, const FSliderStyle& InStyle) override
 	{
 		TWeakObjectPtr<UMediaPlayer> MediaPlayerWeak = InMediaPlayer;
 		return CreateMediaPlayerSliderWidget(MakeArrayView(&MediaPlayerWeak, 1), InStyle);

@@ -307,7 +307,7 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Surface);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
 		
-		virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const
+		virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const override
 		{
 			OutArray.Add(UDataflowExplodedViewRenderSettings::StaticClass());
 			OutArray.Add(UDataflowGeometryCollectionSurfaceRenderSettings::StaticClass());
@@ -328,7 +328,7 @@ namespace UE::Dataflow::Private
 			bool bValidCurveSelection = false;
 		};
 
-		virtual bool CanRender(const FRenderableTypeInstance& Instance) const
+		virtual bool CanRender(const FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 			return Collection.HasGroup(FGeometryCollection::GeometryGroup);
@@ -908,7 +908,7 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstructionUVViewMode);
 		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowUVsRenderSettings);
 
-		virtual bool CanRender(const FRenderableTypeInstance& Instance) const
+		virtual bool CanRender(const FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 			return Collection.HasGroup(FGeometryCollection::GeometryGroup);
@@ -935,7 +935,7 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Asset);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
 
-		virtual bool CanRender(const FRenderableTypeInstance& Instance) const
+		virtual bool CanRender(const FRenderableTypeInstance& Instance) const override
 		{
 			const TObjectPtr<UGeometryCollection> AssetPtr = GetGeometryCollectionAsset(Instance);
 			return AssetPtr && !AssetPtr->IsEmpty();

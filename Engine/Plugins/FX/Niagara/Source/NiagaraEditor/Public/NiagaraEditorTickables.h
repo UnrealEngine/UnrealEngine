@@ -18,7 +18,7 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
-	virtual TStatId GetStatId() const
+	virtual TStatId GetStatId() const override
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FNiagaraShaderQueueTickable, STATGROUP_Tickables);
 	}

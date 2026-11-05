@@ -20,7 +20,7 @@ namespace UE::PixelStreaming
 		virtual int32 Decode(const webrtc::EncodedImage& input_image, bool missing_frames, int64_t render_time_ms) override;
 		virtual int32 RegisterDecodeCompleteCallback(webrtc::DecodedImageCallback* callback) override;
 		virtual int32 Release() override;
-		virtual const char* ImplementationName() const { return "FVideoDecoderHardware"; }
+		virtual const char* ImplementationName() const override { return "FVideoDecoderHardware"; }
 
 	private:
 		TSharedPtr<TVideoDecoder<FVideoResourceRHI>> Decoder;

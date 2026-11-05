@@ -89,7 +89,7 @@ protected:
 		}
 	}
 
-	virtual bool ShouldPropagateVisibilityChangeOnChildren() const { return false; }
+	virtual bool ShouldPropagateVisibilityChangeOnChildren() const override { return false; }
 };
 
 const TSharedRef<SWidget> FDataLayerOutlinerIsVisibleColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row)

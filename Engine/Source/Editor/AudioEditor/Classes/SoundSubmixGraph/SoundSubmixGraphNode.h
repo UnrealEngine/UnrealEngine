@@ -84,7 +84,7 @@ class USoundSubmixGraphNode : public UEdGraphNode
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual void OnUpdateCommentText(const FString& InNewComment) override;
 	virtual void OnCommentBubbleToggled(bool bInCommentBubbleVisible) override;
-	virtual TSharedPtr<SGraphNode> CreateVisualWidget();
+	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	//~ End UEdGraphNode Interface.
 
 private:

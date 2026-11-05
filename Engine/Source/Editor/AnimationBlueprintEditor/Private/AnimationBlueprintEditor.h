@@ -126,7 +126,7 @@ public:
 	virtual UAnimInstance* GetPreviewInstance() const override;
 
 	/** IHasPersonaToolkit interface */
-	virtual TSharedRef<class IPersonaToolkit> GetPersonaToolkit() const { return PersonaToolkit.ToSharedRef(); }
+	virtual TSharedRef<class IPersonaToolkit> GetPersonaToolkit() const override { return PersonaToolkit.ToSharedRef(); }
 
 	/** FBlueprintEditor interface */
 	virtual void OnActiveTabChanged(TSharedPtr<SDockTab> PreviouslyActive, TSharedPtr<SDockTab> NewlyActivated) override;
@@ -211,7 +211,7 @@ protected:
 	//~ Begin FBlueprintEditor Interface
 	//virtual void CreateDefaultToolbar() override;
 	virtual void CreateDefaultCommands() override;
-	virtual void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList);
+	virtual void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList) override;
 	virtual void OnGraphEditorFocused(const TSharedRef<class SGraphEditor>& InGraphEditor) override;
 	virtual void OnGraphEditorBackgrounded(const TSharedRef<SGraphEditor>& InGraphEditor) override;
 	virtual bool IsInAScriptingMode() const override { return true; }
@@ -346,12 +346,12 @@ private:
     /**
 	 * Load editor settings from disk (docking state, window pos/size, option state, etc).
 	 */
-	virtual void LoadEditorSettings();
+	virtual void LoadEditorSettings() override;
 
 	/**
 	 * Saves editor settings to disk (docking state, window pos/size, option state, etc).
 	 */
-	virtual void SaveEditorSettings();
+	virtual void SaveEditorSettings() override;
 
 	void HandleAnimationSequenceBrowserCreated(const TSharedRef<IAnimationSequenceBrowser>& InSequenceBrowser);
 

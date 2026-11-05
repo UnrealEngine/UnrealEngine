@@ -61,7 +61,7 @@ struct FK2Node_MakeNDCAccessContextInst_OptionalPinManager : public FOptionalPin
 	{
 	}
 
-	void GetRecordDefaults(FProperty* TestProperty, FOptionalPinFromProperty& Record) const
+	void GetRecordDefaults(FProperty* TestProperty, FOptionalPinFromProperty& Record) const override
 	{
 		Record.bCanToggleVisibility = true;
 		Record.bShowPin = TestProperty ? TestProperty->HasMetaData(TEXT("NDCAccessContextInput")) : false;
@@ -69,7 +69,7 @@ struct FK2Node_MakeNDCAccessContextInst_OptionalPinManager : public FOptionalPin
 		bHasAdvancedPins |= Record.bIsMarkedForAdvancedDisplay;
 	}
 
-	void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex, FProperty* Property) const
+	void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex, FProperty* Property) const override
 	{
 		if (Pin && Property)
 		{

@@ -17,13 +17,13 @@ namespace UE::PixelStreaming
 	public:
 		FVideoEncoderFactoryLayered();
 		virtual ~FVideoEncoderFactoryLayered();
-		virtual std::vector<webrtc::SdpVideoFormat> GetSupportedFormats() const ;
+		virtual std::vector<webrtc::SdpVideoFormat> GetSupportedFormats() const override ;
 #if WEBRTC_5414
 		virtual CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat& format, absl::optional<std::string> scalability_mode) const override;
 #else
 		virtual CodecInfo QueryVideoEncoder(const webrtc::SdpVideoFormat& format) const override;
 #endif
-		virtual std::unique_ptr<webrtc::VideoEncoder> CreateVideoEncoder(const webrtc::SdpVideoFormat& format);
+		virtual std::unique_ptr<webrtc::VideoEncoder> CreateVideoEncoder(const webrtc::SdpVideoFormat& format) override;
 
 		FVideoEncoderFactorySingleLayer* GetEncoderFactory(int StreamIndex);
 

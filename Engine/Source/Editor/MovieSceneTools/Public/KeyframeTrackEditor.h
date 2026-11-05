@@ -147,7 +147,7 @@ struct TAddKeyImpl : IImpl
 		}
 		return false;
 	}
-	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) { return false; }
+	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) override { return false; }
 
 };
 
@@ -210,7 +210,7 @@ struct TAddKeyImpl<FMovieSceneBoolChannel, bool> : IImpl
 		}
 		return false;
 	}
-	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) { return false; }
+	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) override { return false; }
 
 };
 //Specializations for channels that SUPPORT Blending

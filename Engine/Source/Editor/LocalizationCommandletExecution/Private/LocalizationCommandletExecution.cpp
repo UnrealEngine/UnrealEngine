@@ -517,7 +517,7 @@ namespace
 	{
 	public:
 		void Construct(const FTableRowArgs& InArgs, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedRef<SLocalizationCommandletExecutor::FTaskListModel>& InTaskListModel);
-		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName);
+		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
 	private:
 		FSlateColor HandleIconColorAndOpacity() const;

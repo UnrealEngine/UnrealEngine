@@ -51,8 +51,8 @@ class UEditorUtilitySubsystem : public UEditorSubsystem
 public:
 	UE_API UEditorUtilitySubsystem();
 
-	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection);
-	UE_API virtual void Deinitialize();
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 

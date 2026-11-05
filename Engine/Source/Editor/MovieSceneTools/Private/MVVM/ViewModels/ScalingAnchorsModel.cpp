@@ -140,7 +140,7 @@ void FScalingAnchorsModel::UpdateViewSpaces(FTrackAreaViewModel& TrackAreaViewMo
 			}
 #endif
 
-			virtual double SourceToView(double SourceTime) const
+			virtual double SourceToView(double SourceTime) const override
 			{
 				using namespace UE::MovieScene;
 
@@ -157,7 +157,7 @@ void FScalingAnchorsModel::UpdateViewSpaces(FTrackAreaViewModel& TrackAreaViewMo
 				return Time ? Time.GetValue() / TickResolution : SourceTime;
 			}
 
-			virtual double ViewToSource(double ViewTime) const
+			virtual double ViewToSource(double ViewTime) const override
 			{
 				UMovieSceneScalingAnchors* Anchors = WeakAnchors.Get();
 				UMovieSceneTimeWarpGetter* DefaultTimeWarp = Anchors;

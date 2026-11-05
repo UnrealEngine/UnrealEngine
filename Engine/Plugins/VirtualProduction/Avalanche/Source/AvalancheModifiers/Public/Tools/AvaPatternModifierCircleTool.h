@@ -95,7 +95,7 @@ protected:
 	//~ End UObject
 
 	//~ Begin UAvaPatternModifierTool
-	virtual TArray<FTransform> GetTransformInstances(const FBox& InOriginalBounds) const;
+	virtual TArray<FTransform> GetTransformInstances(const FBox& InOriginalBounds) const override;
 	virtual FVector GetCenterAlignmentAxis() const override;
 	virtual FName GetToolName() const override;
 	//~ End UAvaPatternModifierTool

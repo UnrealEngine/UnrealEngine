@@ -20,8 +20,8 @@ public:
 	/** ISkeletonTreeItem interface */
 	virtual void GenerateWidgetForNameColumn(TSharedPtr< SHorizontalBox > Box, const TAttribute<FText>& FilterText, FIsSelected InIsSelected) override;
 	virtual TSharedRef< SWidget > GenerateWidgetForDataColumn(const FName& DataColumnName, FIsSelected InIsSelected) override;
-	virtual FName GetRowItemName() const { return Asset->GetFName(); }
-	virtual FName GetAttachName() const { return GetParentName(); }
+	virtual FName GetRowItemName() const override { return Asset->GetFName(); }
+	virtual FName GetAttachName() const override { return GetParentName(); }
 	virtual void OnItemDoubleClicked() override;
 
 	/** Returns the name of the socket/bone this asset is attached to */

@@ -52,7 +52,7 @@ private:
 	const FSlateBrush* GetIcon() const;
 	FText GetIconTooltip() const;
 	FSlateColor GetIconColor() const;
-	FSlateColor GetForegroundColor() const;
+	FSlateColor GetForegroundColor() const override;
 	bool OnVerifyItemLabelChanged(const FText& InLabel, FText& OutErrorMessage);
 	void OnLabelCommitted(const FText& InLabel, ETextCommit::Type InCommitInfo);
 	bool ShouldBeHighlighted() const;

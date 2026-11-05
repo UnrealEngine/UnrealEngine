@@ -17,7 +17,7 @@ class UAnimNextUnitNode : public URigVMUnitNode
 
 public:
 	// Override node functions
-	virtual bool HasNonNativePins() const
+	virtual bool HasNonNativePins() const override
 	{
 		return true;
 	}

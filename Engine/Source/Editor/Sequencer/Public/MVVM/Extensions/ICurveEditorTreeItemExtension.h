@@ -53,8 +53,8 @@ class FCurveEditorTreeItemExtensionShim : public ICurveEditorTreeItemExtension
 public:
 
 	FCurveEditorTreeItemID GetCurveEditorItemID() const override { return CurveEditorTreeItemID; }
-	void OnAddedToCurveEditor(FCurveEditorTreeItemID ItemID, TSharedPtr<FCurveEditor> CurveEditor) { CurveEditorTreeItemID = ItemID; }
-	void OnRemovedFromCurveEditor(TSharedPtr<FCurveEditor> CurveEditor) { CurveEditorTreeItemID = FCurveEditorTreeItemID::Invalid(); }
+	void OnAddedToCurveEditor(FCurveEditorTreeItemID ItemID, TSharedPtr<FCurveEditor> CurveEditor) override { CurveEditorTreeItemID = ItemID; }
+	void OnRemovedFromCurveEditor(TSharedPtr<FCurveEditor> CurveEditor) override { CurveEditorTreeItemID = FCurveEditorTreeItemID::Invalid(); }
 
 private:
 

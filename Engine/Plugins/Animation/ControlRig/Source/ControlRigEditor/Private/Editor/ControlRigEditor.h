@@ -205,7 +205,7 @@ protected:
 	void InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMEditorAssetInterfacePtr InRigVMBlueprint);
 
 	virtual const FName GetEditorAppNameImpl() const;
-	virtual const FName GetEditorModeNameImpl() const;
+	virtual const FName GetEditorModeNameImpl() const override;
 	virtual const FSlateBrush* GetDefaultTabIconImpl() const;
 
 

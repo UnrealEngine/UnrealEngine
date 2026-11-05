@@ -12,7 +12,7 @@ class UDefaultWorkspaceSchema : public UWorkspaceSchema
 	GENERATED_BODY()
 
 	// UWorkspaceSchema interface
-	virtual FText GetDisplayName() const { return FText::GetEmpty(); }
+	virtual FText GetDisplayName() const override { return FText::GetEmpty(); }
 	virtual TConstArrayView<FTopLevelAssetPath> GetSupportedAssetClassPaths() const override { return TConstArrayView<FTopLevelAssetPath>(); }
 	virtual bool SupportsMultipleAssets() const override { return true; }
 	virtual bool CanSaveWorkspace() const override { return true; }

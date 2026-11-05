@@ -202,7 +202,7 @@ public:
 		return bUseCustomUpstreamConfiguration;
 	}
 
-	virtual TSet<FName> GetUpstreams() const
+	virtual TSet<FName> GetUpstreams() const override
 	{
 		FScopeLock Lock(&GetCritSec());
 		return UpstreamNodes;

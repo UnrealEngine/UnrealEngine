@@ -205,11 +205,11 @@ private:
 			return Ptr;
 		}
 
-		virtual void SetArray() 
+		virtual void SetArray() override 
 		{ 
 			bIsArray = true; 
 		}
-		virtual bool IsArray() const 
+		virtual bool IsArray() const override 
 		{ 
 			return bIsArray; 
 		}

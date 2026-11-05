@@ -243,7 +243,7 @@ FReply SSequencerTimePanel::Apply()
 		{
 			struct FSequenceReadOnlyVisitor : UE::MovieScene::ISequenceVisitor
 			{
-				virtual void VisitSubSequence(UMovieSceneSequence* InSequence, const FGuid&, const UE::MovieScene::FSubSequenceSpace& LocalSpace) 
+				virtual void VisitSubSequence(UMovieSceneSequence* InSequence, const FGuid&, const UE::MovieScene::FSubSequenceSpace& LocalSpace) override 
 				{
 					if (InSequence->GetMovieScene()->IsReadOnly())
 					{

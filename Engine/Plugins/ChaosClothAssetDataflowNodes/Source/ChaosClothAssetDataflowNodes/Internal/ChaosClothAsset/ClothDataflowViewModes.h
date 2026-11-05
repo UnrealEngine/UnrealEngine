@@ -27,7 +27,7 @@ namespace UE::Chaos::ClothAsset
 		virtual FName GetName() const override;
 		virtual FText GetButtonText() const override;
 		virtual FText GetTooltipText() const override;
-		virtual bool CanDisplayGizmo() const { return true; }
+		virtual bool CanDisplayGizmo() const override { return true; }
 	};
 
 	class FClothRenderViewMode : public UE::Dataflow::FDataflowConstruction3DViewMode
@@ -39,7 +39,7 @@ namespace UE::Chaos::ClothAsset
 		virtual FName GetName() const override;
 		virtual FText GetButtonText() const override;
 		virtual FText GetTooltipText() const override;
-		virtual bool CanDisplayGizmo() const { return true; }
+		virtual bool CanDisplayGizmo() const override { return true; }
 	};
 
 }  // End namespace UE::Chaos::ClothAsset

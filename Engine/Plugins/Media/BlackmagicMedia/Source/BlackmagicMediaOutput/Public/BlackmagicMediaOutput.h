@@ -145,7 +145,7 @@ public:
 	bool bEncodeTimecodeInTexel;
 
 public:
-	bool Validate(FString& FailureReason) const;
+	bool Validate(FString& FailureReason) const override;
 
 	FFrameRate GetRequestedFrameRate() const;
 	virtual FIntPoint GetRequestedSize() const override;

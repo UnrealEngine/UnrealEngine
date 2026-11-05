@@ -219,7 +219,7 @@ private:
 class FUAFAssetInfoTrackCreator : public RewindDebugger::IRewindDebuggerTrackCreator
 {
 private:
-	virtual FName GetTargetTypeNameInternal() const;
+	virtual FName GetTargetTypeNameInternal() const override;
 	virtual FName GetNameInternal() const override { return FUAFAssetInfoTrack::TrackName; }
 	virtual void GetTrackTypesInternal(TArray<RewindDebugger::FRewindDebuggerTrackType>& Types) const override;
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const override;

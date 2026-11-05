@@ -62,8 +62,8 @@ namespace UE::UAF::Editor
 
 	private:
 		virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-		virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
-		virtual void OnDragLeave(const FDragDropEvent& DragDropEvent);
+		virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+		virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
 		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 		
 		FSetCollectionTreeItemPtr GetTreeItem(const FUAFSetGuid SetGuid);

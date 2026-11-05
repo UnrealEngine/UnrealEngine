@@ -26,7 +26,7 @@ public:
 
 protected:
 	//~ Begin FFastGeoComponent interface
-	bool ShouldComponentAddToRenderScene() const;
+	bool ShouldComponentAddToRenderScene() const override;
 	//~ End FFastGeoComponent interface
 
 	//~ Begin FFastGeoLocalLightComponent interface

@@ -84,7 +84,7 @@ public:
 	virtual void ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox) override;
 	virtual TSharedPtr<SWidget> ConstructFooter() override;
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 	TWeakPtr<SSegmentedBarGraph> GetSegmentedBarGraph() const
 	{
@@ -121,7 +121,7 @@ public:
 	 * Rebuilds the tree (if necessary).
 	 * @param bResync - If true, it forces a resync
 	 */
-	virtual void RebuildTree(bool bResync);
+	virtual void RebuildTree(bool bResync) override;
 
 	TSharedPtr<IAssetInfoProvider> GetAssetInfoProvider() const
 	{
@@ -203,7 +203,7 @@ private:
 	FText GetSelectionSystemMemSizeText() const { return SelectionSystemMemSizeText; }
 	FText GetSelectionVideoMemSizeText() const { return SelectionVideoMemSizeText; }
 
-	void InitAvailableViewPresets();
+	void InitAvailableViewPresets() override;
 
 private:
 	TSharedPtr<SComboBox<TSharedRef<FObjectSnapshotInfo>>> SnapshotComboBox;

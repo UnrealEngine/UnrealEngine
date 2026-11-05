@@ -48,7 +48,7 @@ public:
 	virtual bool IsSelectionDisallowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
 	virtual bool IsEditingDisallowed(AActor* InActor) const override;
 	/** Only accept saving on current asset */
-	virtual bool IsOperationSupportedForCurrentAsset(EAssetOperation InOperation) const { return InOperation == EAssetOperation::Save; }
+	virtual bool IsOperationSupportedForCurrentAsset(EAssetOperation InOperation) const override { return InOperation == EAssetOperation::Save; }
 	// End UEdMode
 
 	static TScriptInterface<IInputBehaviorSource> CreateDefaultModeBehaviorSource(UEditorInteractiveToolsContext* InteractiveToolContext);

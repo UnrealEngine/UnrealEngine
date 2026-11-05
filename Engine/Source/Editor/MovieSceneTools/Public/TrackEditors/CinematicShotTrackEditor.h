@@ -75,7 +75,7 @@ public:
 	UE_API virtual FString GetSubSectionDisplayName(const UMovieSceneSubSection* Section) const override;
 	UE_API virtual FString GetDefaultSubsequenceName() const override;
 	UE_API virtual FString GetDefaultSubsequenceDirectory() const override;
-	UE_API virtual TSubclassOf<UMovieSceneSubTrack> GetSubTrackClass() const;
+	UE_API virtual TSubclassOf<UMovieSceneSubTrack> GetSubTrackClass() const override;
 
 protected:
 

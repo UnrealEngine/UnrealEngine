@@ -19,7 +19,7 @@ public:
 	//~ Begin FModeToolkit
 	virtual void RequestModeUITabs() override {}
 	virtual void InvokeUI() override {}
-	virtual void ExtendSecondaryModeToolbar(UToolMenu* InToolbarMenu);
+	virtual void ExtendSecondaryModeToolbar(UToolMenu* InToolbarMenu) override;
 	//~ End FModeToolkit
 
 private:

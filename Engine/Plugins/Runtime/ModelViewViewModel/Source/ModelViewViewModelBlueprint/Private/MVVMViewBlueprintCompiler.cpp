@@ -4447,7 +4447,7 @@ void FMVVMViewBlueprintCompiler::CompileViewExtensions(const FCompiledBindingLib
 			Self->bIsCompileStepValid = false;
 		}
 
-		virtual UMVVMViewClassExtension* CreateViewClassExtension(TSubclassOf<UMVVMViewClassExtension> ExtensionClass)
+		virtual UMVVMViewClassExtension* CreateViewClassExtension(TSubclassOf<UMVVMViewClassExtension> ExtensionClass) override
 		{
 			return Self->CreateViewClassExtension(ExtensionClass, ViewClass);
 		}

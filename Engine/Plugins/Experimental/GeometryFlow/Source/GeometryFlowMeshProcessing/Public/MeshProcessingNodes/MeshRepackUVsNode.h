@@ -67,7 +67,7 @@ public:
 		const FNamedDataMap& DatasIn,
 		const FMeshRepackUVsSettings& Settings,
 		FDynamicMesh3& MeshInOut,
-		TUniquePtr<FEvaluationInfo>& EvaluationInfo)
+		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override
 	{
 		RepackUVsForMesh(MeshInOut, Settings);
 	}

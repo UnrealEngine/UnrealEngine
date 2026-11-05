@@ -46,7 +46,7 @@ public:
 	virtual ~FGeometryCollectionFacesTreeItemGeometry() = default;
 
 	// FGeometryCollectionFacesTreeItem interface
-	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);
+	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) override;
 	virtual void GetChildren(FGeometryCollectionFacesTreeItemList& OutChildren) override;
 
 	FGeometryCollectionFacesTreeItemPtr GetItemFromFaceIndex(int32 InFaceIndex) const;
@@ -95,7 +95,7 @@ public:
 	{}
 
 	// FGeometryCollectionFacesTreeItem interface
-	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);
+	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) override;
 	TSharedRef<SWidget> MakeIndexColumnWidget() const;
 	TSharedRef<SWidget> MakeEmptyColumnWidget() const;
 

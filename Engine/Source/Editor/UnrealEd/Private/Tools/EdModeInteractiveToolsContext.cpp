@@ -247,7 +247,7 @@ public:
 		return Config;
 	}
 
-	virtual UMaterialInterface* GetStandardMaterial(EStandardToolContextMaterials MaterialType) const
+	virtual UMaterialInterface* GetStandardMaterial(EStandardToolContextMaterials MaterialType) const override
 	{
 		if (MaterialType == EStandardToolContextMaterials::VertexColorMaterial)
 		{

@@ -55,7 +55,7 @@ public:
 	void Update2DViewportOverlay(bool bEnable2DView);
 
 	//~Begin SAssetEditorViewport interface
-	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> InOverlay) override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual void BindCommands() override;

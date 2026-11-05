@@ -158,7 +158,7 @@ public:
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	virtual bool HasTransformKeyBindings() const override { return true; }
 	virtual bool CanAddTransformKeysForSelectedObjects() const override;
-	virtual void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel);
+	virtual void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
 	virtual void OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
 	virtual bool HasTransformKeyOverridePriority() const override;
 	virtual void ObjectImplicitlyAdded(UObject* InObject)  override;
@@ -168,7 +168,7 @@ public:
 	virtual void ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults) override;
 
 	//IMovieSceneToolsAnimationBakeHelper
-	virtual void PostEvaluation(UMovieScene* MovieScene, FFrameNumber Frame);
+	virtual void PostEvaluation(UMovieScene* MovieScene, FFrameNumber Frame) override;
 
 	//FEditorUndoClient Interface
 	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjects) const override;

@@ -40,7 +40,7 @@ public:
 protected:
 
 	//~ Begin UK2Node_LoadAsset Interface.
-	virtual const FName& GetOutputPinName() const;
+	virtual const FName& GetOutputPinName() const override;
 	//~ End UK2Node_LoadAsset Interface.
 
 	/** Get the type of the input arg pin */
@@ -64,7 +64,7 @@ public:
 
 protected:
 	//~ Begin UK2Node_LoadAsset Interface.
-	virtual const FName& GetInputPinName() const;
+	virtual const FName& GetInputPinName() const override;
 	//~ End UK2Node_LoadAsset Interface.
 
 	//~ Begin UMVVMK2Node_LoadSoftResource Interface.
@@ -89,7 +89,7 @@ public:
 
 protected:
 	//~ Begin UK2Node_LoadAsset Interface.
-	virtual const FName& GetInputPinName() const;
+	virtual const FName& GetInputPinName() const override;
 	//~ End UK2Node_LoadAsset Interface.
 
 	//~ Begin UMVVMK2Node_LoadSoftResource Interface.
@@ -110,7 +110,7 @@ public:
 
 protected:
 	//~ Begin UK2Node_LoadAsset Interface.
-	virtual const FName& GetInputPinName() const;
+	virtual const FName& GetInputPinName() const override;
 	//~ End UK2Node_LoadAsset Interface.
 
 	//~ Begin UMVVMK2Node_LoadSoftResource Interface.

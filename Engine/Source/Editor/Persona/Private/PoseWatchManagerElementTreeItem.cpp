@@ -121,7 +121,7 @@ private:
 		return LOCTEXT("PoseWatchElement", "Component");
 	}
 
-	FSlateColor GetForegroundColor() const
+	FSlateColor GetForegroundColor() const override
 	{
 		if (const TOptional<FLinearColor> BaseColor = FPoseWatchManagerCommonLabelData::GetForegroundColor(*TreeItemPtr.Pin()))
 		{

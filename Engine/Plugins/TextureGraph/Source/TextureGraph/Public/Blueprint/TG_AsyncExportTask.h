@@ -27,7 +27,7 @@ public:
 	static UE_API UTG_AsyncExportTask* TG_AsyncExportTask(UTextureGraphBase* TextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll, const bool bDisableCache = false);
 
 	UE_API virtual void Activate() override;
-	UE_API virtual const TArray<UTextureRenderTarget2D*>& ActivateBlocking(JobBatchPtr Batch);
+	UE_API virtual const TArray<UTextureRenderTarget2D*>& ActivateBlocking(JobBatchPtr Batch) override;
 
 	UE_API virtual void FinishDestroy() override;
 

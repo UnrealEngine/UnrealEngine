@@ -20,7 +20,7 @@ protected:
 	//~ Begin URCBehaviourNode
 	bool Execute(URCBehaviour* InBehavior) const override;
 	bool IsSupported(URCBehaviour* InBehavior) const override;
-	void OnPassed(URCBehaviour* InBehavior) const;
+	void OnPassed(URCBehaviour* InBehavior) const override;
 	UClass* GetBehaviourClass() const override;
 	//~ End URCBehaviourNode
 

@@ -51,8 +51,8 @@ public:
 	virtual UCameraComponent* GetCameraComponentViewTarget() const override { return nullptr; } // No support
 	virtual AActor* GetViewTarget() const override { return nullptr; } // No support
 	virtual void SetViewTarget(TWeakObjectPtr<AActor> InViewTarget) override {} // No support
-	virtual UWorld* GetViewportWorld() const;
-	virtual TSharedPtr<FAvaViewportPostProcessManager> GetPostProcessManager() const { return nullptr; } // No support
+	virtual UWorld* GetViewportWorld() const override;
+	virtual TSharedPtr<FAvaViewportPostProcessManager> GetPostProcessManager() const override { return nullptr; } // No support
 	//~ End IAvaViewportClient
 
 protected:

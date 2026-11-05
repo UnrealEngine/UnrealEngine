@@ -46,7 +46,7 @@ public:
 		return UserValue;
 	}
 
-	EOutputType GetOutputType() const
+	EOutputType GetOutputType() const override
 	{
 		return EOutputType::Output;
 	}

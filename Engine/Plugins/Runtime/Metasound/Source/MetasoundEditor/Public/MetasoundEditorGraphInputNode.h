@@ -34,7 +34,7 @@ public:
 	FGuid NodeID;
 
 public:
-	UE_API const FMetasoundEditorGraphVertexNodeBreadcrumb& GetBreadcrumb() const;
+	UE_API const FMetasoundEditorGraphVertexNodeBreadcrumb& GetBreadcrumb() const override;
 
 	UE_API virtual void CacheTitle() override;
 

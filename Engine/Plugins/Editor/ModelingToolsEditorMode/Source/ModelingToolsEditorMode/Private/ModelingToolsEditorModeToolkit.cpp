@@ -160,7 +160,7 @@ class FRecentPresetCollectionProvider : public SToolInputAssetComboPanel::IRecen
 	public:
 		//~ SToolInputAssetComboPanel::IRecentAssetsProvider interface		
 		virtual TArray<FAssetData> GetRecentAssetsList() override { return RecentPresetCollectionList; }		
-		virtual void NotifyNewAsset(const FAssetData& NewAsset) {
+		virtual void NotifyNewAsset(const FAssetData& NewAsset) override {
 			RecentPresetCollectionList.AddUnique(NewAsset);
 		};
 

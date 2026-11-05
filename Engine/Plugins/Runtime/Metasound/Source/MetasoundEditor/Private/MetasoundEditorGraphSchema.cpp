@@ -763,7 +763,7 @@ namespace Metasound::Editor
 				return ClassInfo.InterfaceInfo.SearchInfo.Keywords;
 			}
 
-			virtual FText GetTooltip() const
+			virtual FText GetTooltip() const override
 			{
 				const FText& ClassDescription = ClassInfo.InterfaceInfo.SearchInfo.ClassDescription;
 #if 0
@@ -782,7 +782,7 @@ namespace Metasound::Editor
 				return ClassInfo.ClassType;
 			}
 
-			virtual bool IsNative() const
+			virtual bool IsNative() const override
 			{
 				return bIsNative;
 			}

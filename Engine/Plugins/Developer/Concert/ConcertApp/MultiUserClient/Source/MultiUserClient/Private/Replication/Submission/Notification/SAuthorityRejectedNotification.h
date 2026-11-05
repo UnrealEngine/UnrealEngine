@@ -25,7 +25,7 @@ namespace UE::MultiUserClient::Replication
 		void Construct(const FArguments& InArgs);
 
 		/** Rebuilds the UI from the errors. */
-		void Refresh();
+		void Refresh() override;
 
 		//~ Begin INotificationWidget interface
 		virtual void OnSetCompletionState(SNotificationItem::ECompletionState State) override {}

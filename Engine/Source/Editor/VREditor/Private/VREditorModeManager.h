@@ -50,7 +50,7 @@ public:
 	UVREditorModeBase* GetCurrentVREditorMode();
 
 	// FGCObject
-	virtual void AddReferencedObjects( FReferenceCollector& Collector );
+	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FVREditorModeManager");

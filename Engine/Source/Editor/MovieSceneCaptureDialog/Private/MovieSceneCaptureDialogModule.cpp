@@ -325,7 +325,7 @@ public:
 		];
 	}
 
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
+	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override
 	{
 		if (State != SNotificationItem::CS_Pending)
 		{
@@ -361,7 +361,7 @@ public:
 		}
 	}
 
-	virtual void OnSetCompletionState(SNotificationItem::ECompletionState InState)
+	virtual void OnSetCompletionState(SNotificationItem::ECompletionState InState) override
 	{
 		State = InState;
 		if (State != SNotificationItem::CS_Pending)
@@ -371,7 +371,7 @@ public:
 		}
 	}
 
-	virtual TSharedRef< SWidget > AsWidget()
+	virtual TSharedRef< SWidget > AsWidget() override
 	{
 		return AsShared();
 	}

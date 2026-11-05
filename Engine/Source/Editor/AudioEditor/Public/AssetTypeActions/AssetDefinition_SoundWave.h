@@ -22,7 +22,7 @@ public:
 	UE_API virtual TSoftClassPtr<UObject> GetAssetClass() const override;
 	UE_API virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
 	UE_API virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
-	UE_API virtual bool CanImport() const;
+	UE_API virtual bool CanImport() const override;
 	// UAssetDefinition End
 };
 #undef UE_API

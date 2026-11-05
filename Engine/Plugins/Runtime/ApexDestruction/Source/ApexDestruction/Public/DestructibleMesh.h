@@ -450,12 +450,12 @@ public:
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 
-	virtual bool HasCustomActorFactory() const
+	virtual bool HasCustomActorFactory() const override
 	{
 		return true;
 	}
 
-	virtual bool HasCustomActorReimportFactory() const
+	virtual bool HasCustomActorReimportFactory() const override
 	{
 		return true;
 	}

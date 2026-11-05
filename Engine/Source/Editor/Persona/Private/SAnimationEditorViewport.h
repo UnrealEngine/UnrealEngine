@@ -105,8 +105,8 @@ protected:
 	// End of SEditorViewport interface
 
 	/**  Handle undo/redo by refreshing the viewport */
-	virtual void PostUndo( bool bSuccess );
-	virtual void PostRedo( bool bSuccess );
+	virtual void PostUndo( bool bSuccess ) override;
+	virtual void PostRedo( bool bSuccess ) override;
 
 	virtual void BindCommands() override;
 	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;

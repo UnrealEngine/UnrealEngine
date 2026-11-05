@@ -66,7 +66,7 @@ public:
 
 	UE_API virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override;
 	UE_API virtual void SetOnToggleExpansion(FOnToggleNodeExpansion InOnRegenerateChildren) override;
-	UE_API virtual void GenerateHeaderRowContent(FDetailWidgetRow& HeaderRow);
+	UE_API virtual void GenerateHeaderRowContent(FDetailWidgetRow& HeaderRow) override;
 	UE_API virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
 	virtual bool InitiallyCollapsed() const override { return true; }
 	UE_API virtual FName GetName() const override;

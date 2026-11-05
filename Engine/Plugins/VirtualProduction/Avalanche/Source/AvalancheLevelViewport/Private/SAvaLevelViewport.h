@@ -156,8 +156,8 @@ public:
 	void FillCameraMenu(UToolMenu* InMenu, bool bInIncludeCamerasAndViewports);
 
 	//~ Begin FSelfRegisteringEditorUndoClient
-	virtual void PostUndo(bool bInSuccess);
-	virtual void PostRedo(bool bInSuccess);
+	virtual void PostUndo(bool bInSuccess) override;
+	virtual void PostRedo(bool bInSuccess) override;
 	//~ End FSelfRegisteringEditorUndoClient
 
 private:

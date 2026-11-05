@@ -65,7 +65,7 @@ public:
 	UE_API virtual bool IsNameReadOnly() const override;
 	virtual FSlateColor GetCommentColor() const override { return GetCommentBodyColor(); }
 	/** Requests a rename when the node was initially spawned */
-	virtual void RequestRenameOnSpawn() 
+	virtual void RequestRenameOnSpawn() override 
 	{ 
 		RequestRename(); 
 		ApplyRename(); 

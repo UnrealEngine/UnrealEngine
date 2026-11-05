@@ -105,8 +105,8 @@ public:
 	virtual bool CanDeleteParameters() const override;
 	virtual const TArray<TSharedPtr<FNiagaraTypeDefinition>>& GetAvailableTypes() override;
 	virtual FText GetTypeDisplayName(TSharedPtr<FNiagaraTypeDefinition> Type) const override;
-	virtual FParameterSelection& GetSelection() { return ParameterSelection; }
-	virtual const FParameterSelection& GetSelection() const { return ParameterSelection; }
+	virtual FParameterSelection& GetSelection() override { return ParameterSelection; }
+	virtual const FParameterSelection& GetSelection() const override { return ParameterSelection; }
 	virtual FOnCollectionChanged& OnCollectionChanged() override { return OnCollectionChangedDelegate; }
 	virtual FOnExpandedChanged& OnExpandedChanged() override { return OnExpandedChangedDelegate; }
 	virtual FOnParameterValueChanged& OnParameterValueChanged() override { return OnParameterValueChangedDelegate; }

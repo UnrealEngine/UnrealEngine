@@ -24,7 +24,7 @@ public:
 	virtual class FSlateShaderResource* GetAtlasPageResource(const int32 InIndex) const override { return nullptr; }
 	virtual bool IsAtlasPageResourceAlphaOnly(const int32 InIndex) const override { return false; }
 #if WITH_ATLAS_DEBUGGING
-	FAtlasSlotInfo GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const { return FAtlasSlotInfo(); }
+	FAtlasSlotInfo GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const override { return FAtlasSlotInfo(); }
 #endif
 
 	// FSlateShaderResourceManager interface

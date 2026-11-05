@@ -95,20 +95,20 @@ namespace UE::XRCreative::Private
 			RenderComponent = RenderComponentIn;
 		}
 
-		virtual bool IsHitTesting() { return false; }
-		virtual void SetHitProxy(HHitProxy* HitProxy) { };
-		virtual void RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource) { ensure(false); }
-		virtual void AddReserveLines(uint8 DepthPriorityGroup, int32 NumLines, bool bDepthBiased = false, bool bThickLines = false) { ensure(false); }
-		virtual int32 DrawMesh(const FMeshBatch& Mesh) { ensure(false); return 0; }
+		virtual bool IsHitTesting() override { return false; }
+		virtual void SetHitProxy(HHitProxy* HitProxy) override { };
+		virtual void RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource) override { ensure(false); }
+		virtual void AddReserveLines(uint8 DepthPriorityGroup, int32 NumLines, bool bDepthBiased = false, bool bThickLines = false) override { ensure(false); }
+		virtual int32 DrawMesh(const FMeshBatch& Mesh) override { ensure(false); return 0; }
 		virtual void DrawSprite(
 			const FVector& Position, float SizeX, float SizeY,
 			const FTexture* Sprite, const FLinearColor& Color, uint8 DepthPriorityGroup,
-			float U, float UL, float V, float VL, uint8 BlendMode = 1 /*SE_BLEND_Masked*/, float OpacityMaskRefVal = 0.5f) {
+			float U, float UL, float V, float VL, uint8 BlendMode = 1 /*SE_BLEND_Masked*/, float OpacityMaskRefVal = 0.5f) override {
 			ensure(false);
 		}
 
 		virtual void DrawLine(const FVector& Start, const FVector& End, const FLinearColor& Color,
-			uint8 DepthPriorityGroup, float Thickness = 0.0f, float DepthBias = 0.0f, bool bScreenSpace = false)
+			uint8 DepthPriorityGroup, float Thickness = 0.0f, float DepthBias = 0.0f, bool bScreenSpace = false) override
 		{
 			RenderComponent->DrawLine(Start, End, Color, DepthPriorityGroup, Thickness, DepthBias, bScreenSpace);
 		}
@@ -119,7 +119,7 @@ namespace UE::XRCreative::Private
 			RenderComponent->DrawLine(Start, End, Color, DepthPriorityGroup, Thickness, DepthBias, bScreenSpace);
 		}
 
-		virtual void DrawPoint(const FVector& Position, const FLinearColor& Color, float PointSize, uint8 DepthPriorityGroup)
+		virtual void DrawPoint(const FVector& Position, const FLinearColor& Color, float PointSize, uint8 DepthPriorityGroup) override
 		{
 			RenderComponent->DrawPoint(Position, Color, PointSize, DepthPriorityGroup);
 		}

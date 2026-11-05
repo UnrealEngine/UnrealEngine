@@ -94,7 +94,7 @@ friend T* CastChecked(ClassName* InElement) \
 typedef SuperClass Super; \
 inline static const FName& Type = TEXT(#ClassName); \
 virtual const FName& GetType() const override { return ClassName::Type; } \
-virtual bool IsA(const FName& InType) const \
+virtual bool IsA(const FName& InType) const override \
 { \
 	if(ClassName::Type == InType) \
 	{ \

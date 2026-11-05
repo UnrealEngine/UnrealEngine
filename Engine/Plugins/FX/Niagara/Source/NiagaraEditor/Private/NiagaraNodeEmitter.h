@@ -50,7 +50,7 @@ public:
 	/** Synchronize with the handle associated with this emitter for enabled/disabled state.*/
 	void SyncEnabledState();
 
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 
 	ENiagaraScriptUsage GetUsage() const { return ScriptType; }
 	void SetUsage(ENiagaraScriptUsage InUsage) { ScriptType = InUsage; }
@@ -68,7 +68,7 @@ public:
 protected:
 	UEdGraphPin* PinPendingRename;
 
-	virtual bool GenerateCompileHashForClassMembers(const UClass* InClass, FNiagaraCompileHashVisitor* InVisitor) const;
+	virtual bool GenerateCompileHashForClassMembers(const UClass* InClass, FNiagaraCompileHashVisitor* InVisitor) const override;
 	
 private:
 	/** Looks up the name of the emitter and converts it to text. */

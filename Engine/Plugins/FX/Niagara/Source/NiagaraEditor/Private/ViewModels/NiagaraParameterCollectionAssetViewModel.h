@@ -58,8 +58,8 @@ public:
 	void SetAllParametersTooltipOverrides(const FText& Override);
 	
 	//~ FEditorUndoClient
-	void PostUndo(bool bSuccess);
-	void PostRedo(bool bSuccess) { PostUndo(bSuccess); }
+	void PostUndo(bool bSuccess) override;
+	void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
 protected:
 	//~ FNiagaraParameterCollectionViewModel interface.

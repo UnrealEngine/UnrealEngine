@@ -46,7 +46,7 @@ namespace WidgetDesignerNavigation
 		FNavigationExtensionFactory() = default;
 		virtual ~FNavigationExtensionFactory() = default;
 
-		virtual TSharedRef<FDesignerExtension> CreateDesignerExtension() const
+		virtual TSharedRef<FDesignerExtension> CreateDesignerExtension() const override
 		{
 			return StaticCastSharedRef<FDesignerExtension>(MakeShared<FNavigationExtension>());
 		}

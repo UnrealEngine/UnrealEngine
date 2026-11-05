@@ -127,12 +127,12 @@ public:
 	UMetaHumanCharacterEditorSkinToolProperties* GetSkinToolProperties() const { return SkinToolProperties; }
 
 	//~Begin USingleTargetWithSelectionTool interface
-	virtual void Setup();
-	virtual void Shutdown(EToolShutdownType InShutdownType);
+	virtual void Setup() override;
+	virtual void Shutdown(EToolShutdownType InShutdownType) override;
 
-	virtual bool HasCancel() const { return true; }
-	virtual bool HasAccept() const { return true; }
-	virtual bool CanAccept() const { return true; }
+	virtual bool HasCancel() const override { return true; }
+	virtual bool HasAccept() const override { return true; }
+	virtual bool CanAccept() const override { return true; }
 	//~End USingleTargetWithSelectionTool interface
 
 	/** Returns true if the filter indices are valid. */

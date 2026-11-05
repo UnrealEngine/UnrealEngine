@@ -126,7 +126,7 @@ struct FNiagaraOutlinerTreeComponentItem : public FNiagaraOutlinerTreeItem
 	virtual const void* GetData() const override;
 	virtual TSharedRef<SWidget> GetHeaderWidget() override;
 	virtual void SortChildren() override;
-	virtual FString GetShortName() const
+	virtual FString GetShortName() const override
 	{
 		//Remove everything but the component and actor name.
 		FString Ret = GetFullName();

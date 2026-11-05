@@ -340,7 +340,7 @@ public:
 		}
 	}
 
-	void UnregisterCustomEditLayerClassLayout(FName ClassName)
+	void UnregisterCustomEditLayerClassLayout(FName ClassName) override
 	{
 		if (ClassName.IsValid() && (ClassName != NAME_None))
 		{
@@ -380,7 +380,7 @@ public:
 		return Objects;
 	}
 
-	TArray<TSharedRef<IEditLayerCustomization>> QueryCustomEditLayerLayoutRecursive(UStruct* InClass)
+	TArray<TSharedRef<IEditLayerCustomization>> QueryCustomEditLayerLayoutRecursive(UStruct* InClass) override
 	{
 		TArray<TSharedRef<IEditLayerCustomization>> EditLayerCustomizationClassInstances;
 		if (InClass == nullptr)
@@ -412,7 +412,7 @@ public:
 		return EditLayerCustomizationClassInstances;
 	}
 
-	TSharedPtr<IEditLayerCustomization> QueryCustomEditLayerLayoutForClass(UStruct* InClass)
+	TSharedPtr<IEditLayerCustomization> QueryCustomEditLayerLayoutForClass(UStruct* InClass) override
 	{
 		const FOnGetLandscapeEditLayerCustomizationInstance* CustomizationDelegate = ClassNameToEditLayerCustomizationMap.Find(InClass->GetFName());
 
@@ -428,7 +428,7 @@ public:
 		return nullptr;
 	}
 
-	void ApplyEditLayerContextMenuCustomizations(ULandscapeEditLayerBase* InEditLayer, const TArray<TSharedRef<IEditLayerCustomization>>& InCustomizations, FEditLayerCategoryToEntryMap& OutContextMenuEntryMap)
+	void ApplyEditLayerContextMenuCustomizations(ULandscapeEditLayerBase* InEditLayer, const TArray<TSharedRef<IEditLayerCustomization>>& InCustomizations, FEditLayerCategoryToEntryMap& OutContextMenuEntryMap) override
 	{
 		if (InEditLayer == nullptr || InCustomizations.IsEmpty())
 		{

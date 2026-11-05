@@ -1434,7 +1434,7 @@ public:
 	virtual bool ScrollBy(const FVector2D& Offset) override;
 	/** End IScrollableZoomable Interface */
 
-	bool ZoomBy(const float Amount);
+	bool ZoomBy(const float Amount) override;
 	float GetZoomLevel() const;
 	bool SetZoomLevel(float Level);
 	FVector2D ComputeZoomedPreviewSize() const;
@@ -1452,7 +1452,7 @@ public:
 	FMargin GetBorderPadding() const;
 
 	/** Begin FGCObject Interface */
-	void AddReferencedObjects(FReferenceCollector& Collector);
+	void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("SMaterialEditorUIPreviewZoomer");

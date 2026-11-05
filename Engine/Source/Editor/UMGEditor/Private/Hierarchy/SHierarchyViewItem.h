@@ -160,7 +160,7 @@ public:
 
 	virtual ~FNamedSlotModelBase() = default;
 
-	virtual FName GetUniqueName() const = 0;
+	virtual FName GetUniqueName() const override = 0;
 	virtual FText GetText() const override;
 
 	virtual const FSlateBrush* GetImage() const override;

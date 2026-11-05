@@ -45,14 +45,14 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, CommandList)
 	SLATE_END_ARGS()
 
-	void Tick(const FGeometry&, const double, const float);
+	void Tick(const FGeometry&, const double, const float) override;
 	void Construct(const FArguments& InArgs, URemoteControlPreset* InPreset, FRCColumnSizeData IInColumnSizeData);
 
 	/** Get this group's name. */
 	FName GetGroupName() const;
 
 	/** Set this widget's name. */
-	void SetName(FName InName);
+	void SetName(FName InName) override;
 
 	/** Get raw access to this group's child nodes. */
 	TArray<TSharedPtr<SRCPanelTreeNode>>& GetNodes() { return Nodes; }

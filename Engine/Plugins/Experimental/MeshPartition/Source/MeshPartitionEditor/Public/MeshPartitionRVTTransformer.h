@@ -25,7 +25,7 @@ struct FRVTTransformer : public MeshPartition::FTransformer
 	GENERATED_BODY()
 
 public:
-	UE_API virtual bool Prepare(TNotNull<AActor*> InSection) const;
+	UE_API virtual bool Prepare(TNotNull<AActor*> InSection) const override;
 
 	UE_API virtual UE::Tasks::FTask Launch(MeshPartition::FTransformerContext& InTransformerContext) const override;
 

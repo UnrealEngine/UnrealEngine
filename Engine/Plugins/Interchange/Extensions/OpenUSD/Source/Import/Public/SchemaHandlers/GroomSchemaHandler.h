@@ -34,7 +34,7 @@ namespace UE::Interchange::USD
 			const FInterchangeGroomPayloadKey& PayloadKey,
 			UInterchangeUsdContext& UsdContext,
 			TOptional<UE::Interchange::FGroomPayloadData>& InOutPayloadData
-		);
+		) override;
 	};
 }
 

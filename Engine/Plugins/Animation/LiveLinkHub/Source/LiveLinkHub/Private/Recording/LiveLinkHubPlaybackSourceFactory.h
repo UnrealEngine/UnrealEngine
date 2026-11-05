@@ -24,17 +24,17 @@ public:
 		return LOCTEXT("PlaybackSourceDisplayName", "Playback Source");
 	}
 
-	virtual FText GetSourceTooltip() const
+	virtual FText GetSourceTooltip() const override
 	{
 		return LOCTEXT("PlaybackSourceTooltip", "Mock Live Link source used to playback Live Link data that was recorded.");
 	}
 
-	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FString& ConnectionString) const
+	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FString& ConnectionString) const override
 	{
 		return MakeShared<FLiveLinkPlaybackSource>(ConnectionString);
 	}
 
-	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FLiveLinkSourcePreset& SourcePreset)
+	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FLiveLinkSourcePreset& SourcePreset) override
 	{
 		return MakeShared<FLiveLinkPlaybackSource>(*SourcePreset.SourceType.ToString());
 	}

@@ -46,7 +46,7 @@ public:
 		, ChannelName(InChannelName)
 		{}
 
-	virtual FString ToString() const;
+	virtual FString ToString() const override;
 	
 	/** New state of the channel */
 	UPROPERTY(VisibleAnywhere, Category = "Timed Data State")
@@ -74,7 +74,7 @@ public:
 		, ChannelName(InChannelName)
 	{}
 
-	virtual FString ToString() const;
+	virtual FString ToString() const override;
 
 	/** New state of the channel */
 	UPROPERTY(VisibleAnywhere, Category = "Timed Data State")

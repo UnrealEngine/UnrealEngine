@@ -18,7 +18,7 @@ class UAnimGraphNode_SpringBone : public UAnimGraphNode_SkeletalControlBase
 	FAnimNode_SpringBone Node;
 
 	//~ Begin UObject Interface
-	virtual void PostLoad();
+	virtual void PostLoad() override;
 	//~ End UObject Interface
 
 public:

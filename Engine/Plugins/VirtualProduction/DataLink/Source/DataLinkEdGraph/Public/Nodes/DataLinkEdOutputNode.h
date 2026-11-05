@@ -24,7 +24,7 @@ public:
 	//~ End UDataLinkEdNode
 
 	//~ Begin UEdGraphNode
-	DATALINKEDGRAPH_API virtual FLinearColor GetNodeTitleColor() const;
+	DATALINKEDGRAPH_API virtual FLinearColor GetNodeTitleColor() const override;
 	DATALINKEDGRAPH_API virtual void AllocateDefaultPins() override;
 	virtual bool CanDuplicateNode() const override { return false; }
 	virtual bool CanUserDeleteNode() const override { return false; }

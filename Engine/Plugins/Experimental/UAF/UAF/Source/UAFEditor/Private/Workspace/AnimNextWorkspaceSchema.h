@@ -18,9 +18,9 @@ class UAnimNextWorkspaceSchema : public UWorkspaceSchema
 	virtual TConstArrayView<FTopLevelAssetPath> GetSupportedAssetClassPaths() const override;
 	virtual void OnSaveWorkspaceState(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, FInstancedStruct& OutWorkspaceState) const override;
 	virtual void OnLoadWorkspaceState(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, const FInstancedStruct& InWorkspaceState) const override;
-	virtual bool SupportsViewport() const { return true; };
-	virtual TObjectPtr<UWorkspaceViewportSceneDescription> CreateSceneDescription() const { return NewObject<UUAFViewportSceneDescription>(); }
-	virtual bool SupportsMultipleAssets() const { return false; }
-	virtual bool HasPersistentRootAsset() const { return true; }
-	virtual bool CanSaveWorkspace() const { return false; }
+	virtual bool SupportsViewport() const override { return true; };
+	virtual TObjectPtr<UWorkspaceViewportSceneDescription> CreateSceneDescription() const override { return NewObject<UUAFViewportSceneDescription>(); }
+	virtual bool SupportsMultipleAssets() const override { return false; }
+	virtual bool HasPersistentRootAsset() const override { return true; }
+	virtual bool CanSaveWorkspace() const override { return false; }
 };

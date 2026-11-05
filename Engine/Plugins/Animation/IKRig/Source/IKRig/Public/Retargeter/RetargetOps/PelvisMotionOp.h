@@ -312,7 +312,7 @@ struct HIKRetargetEditorRootProxy : public HHitProxy
 	HIKRetargetEditorRootProxy()
 		: HHitProxy(HPP_World){}
 
-	virtual EMouseCursor::Type GetMouseCursor()
+	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
 	}

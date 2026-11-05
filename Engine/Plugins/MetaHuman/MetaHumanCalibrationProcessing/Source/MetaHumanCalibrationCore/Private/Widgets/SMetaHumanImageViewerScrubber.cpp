@@ -65,7 +65,7 @@ private:
 				  FSlateWindowElementList& OutDrawElements,
 				  int32 InLayerId,
 				  const FWidgetStyle& InWidgetStyle,
-				  bool bInParentEnabled) const
+				  bool bInParentEnabled) const override
 	{
 		if (!FrameStateProvider)
 		{

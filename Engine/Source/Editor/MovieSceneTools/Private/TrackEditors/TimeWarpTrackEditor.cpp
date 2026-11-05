@@ -39,12 +39,12 @@ struct FScrubberHotspot : ITrackAreaHotspot
 		: WeakSequencer(InWeakSequencer)
 	{}
 
-	virtual void UpdateOnHover(FTrackAreaViewModel& InTrackArea) const
+	virtual void UpdateOnHover(FTrackAreaViewModel& InTrackArea) const override
 	{
 		InTrackArea.AttemptToActivateTool("Movement");
 	}
 
-	virtual TOptional<FFrameNumber> GetTime() const
+	virtual TOptional<FFrameNumber> GetTime() const override
 	{
 		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 		if (Sequencer)
@@ -54,7 +54,7 @@ struct FScrubberHotspot : ITrackAreaHotspot
 		return TOptional<FFrameNumber>();
 	}
 
-	virtual TSharedPtr<ISequencerEditToolDragOperation> InitiateDrag(const FPointerEvent& MouseEvent)
+	virtual TSharedPtr<ISequencerEditToolDragOperation> InitiateDrag(const FPointerEvent& MouseEvent) override
 	{
 		struct FScrubLocalTime : ISequencerEditToolDragOperation
 		{
@@ -152,12 +152,12 @@ struct FScrubberHotspot : ITrackAreaHotspot
 		return MakeShared<FScrubLocalTime>(WeakSequencer);
 	}
 
-	virtual FCursorReply GetCursor() const
+	virtual FCursorReply GetCursor() const override
 	{
 		return FCursorReply::Cursor(EMouseCursor::Default);
 	}
 
-	virtual int32 Priority() const
+	virtual int32 Priority() const override
 	{
 		return 10000;
 	}
@@ -181,7 +181,7 @@ struct STimeWarpScrubber : public SLeafWidget
 		SetVisibility(MakeAttributeSP(this, &STimeWarpScrubber::GetVisibility));
 	}
 
-	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 	{
 		using namespace UE::MovieScene;
 
@@ -239,7 +239,7 @@ struct STimeWarpScrubber : public SLeafWidget
 		return FReply::Handled();
 	}
 
-	FVector2D ComputeDesiredSize(float) const
+	FVector2D ComputeDesiredSize(float) const override
 	{
 		return FVector2D(ScrubberWidthPx, 100.f);
 	}

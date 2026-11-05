@@ -37,7 +37,7 @@ public:
 	virtual void UnregisterFactory(FName InFactoryName) override;
 	virtual bool OpenTab() override;
 	virtual bool OpenTab(const FMediaViewerArgs& InMediaViewerArgs) override;
-	virtual TSharedRef<IMediaViewerLibrary> GetLibrary() const;
+	virtual TSharedRef<IMediaViewerLibrary> GetLibrary() const override;
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(const FAssetData& InAssetData) const override;
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(TNotNull<UObject*> InObject) const override;
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(FName InItemType, const FMediaViewerLibraryItem& InSavedItem) const override;
@@ -49,7 +49,7 @@ public:
 	virtual bool ClearImage(EMediaImageViewerPosition InPosition) override;
 	virtual TSharedRef<SMediaViewerTab> CreateMediaViewer(const FMediaViewerArgs& InMediaViewerArgs) override;
 	virtual TSharedRef<IMediaViewerLibraryWidget> CreateLibrary(const IMediaViewerLibraryWidget::FArgs& InArgs) override;
-	virtual TSharedPtr<SDockTab> OpenStandaloneTab();
+	virtual TSharedPtr<SDockTab> OpenStandaloneTab() override;
 	//~ End IMediaViewerModule
 
 	//~ Begin IModuleInterface

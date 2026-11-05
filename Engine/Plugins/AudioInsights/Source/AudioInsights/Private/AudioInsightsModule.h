@@ -54,7 +54,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<FAudioInsightsComponent> GetAudioInsightsComponent() { return AudioInsightsComponent; };
 #endif // !WITH_EDITOR
 
-		FAudioInsightsTimingViewExtender& GetTimingViewExtender() { return AudioInsightsTimingViewExtender; };
+		FAudioInsightsTimingViewExtender& GetTimingViewExtender() override { return AudioInsightsTimingViewExtender; };
 		const FAudioInsightsTimingViewExtender& GetTimingViewExtender() const { return AudioInsightsTimingViewExtender; };
 
 		FAudioInsightsPlotManager& GetPlotManager() { return PlotManager; };

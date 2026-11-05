@@ -221,7 +221,7 @@ private:
 	UE_API FReply OnDragDetectedForRow(TSharedPtr<FNodeLayoutRow> InSourceRow);
 	UE_API TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& InDragDropEvent, TSharedPtr<FNodeLayoutRow> InTargetRow, EItemDropZone InDropZone);
 	UE_API FReply OnAcceptDrop(const FDragDropEvent& InDragDropEvent, TSharedPtr<FNodeLayoutRow> InTargetRow, EItemDropZone InDropZone);
-	UE_API virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
+	UE_API virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
 	
 	TArray<TSharedPtr<FNodeLayoutRow>> NodeLayoutRows;
 	TSharedPtr<STreeView<TSharedPtr<FNodeLayoutRow>>> TreeView;

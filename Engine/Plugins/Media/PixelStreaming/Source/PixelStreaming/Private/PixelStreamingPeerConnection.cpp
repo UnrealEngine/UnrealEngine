@@ -234,7 +234,7 @@ public:
 		}
 	}
 
-	virtual void PollStats() const
+	virtual void PollStats() const override
 	{
 		if (PeerConnection && WebRTCStatsCallback)
 		{

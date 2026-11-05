@@ -692,7 +692,7 @@ namespace Metasound
 
 				return FReply::Unhandled();
 			}
-			virtual FReply DroppedOnAction(TSharedRef<FEdGraphSchemaAction> Action) { return FReply::Unhandled(); }
+			virtual FReply DroppedOnAction(TSharedRef<FEdGraphSchemaAction> Action) override { return FReply::Unhandled(); }
 			virtual FReply DroppedOnCategory(FText Category) override { return FReply::Unhandled(); }
 
 			bool TryConnectToHoveredPin(UMetasoundEditorGraphNode* InNewGraphNode)

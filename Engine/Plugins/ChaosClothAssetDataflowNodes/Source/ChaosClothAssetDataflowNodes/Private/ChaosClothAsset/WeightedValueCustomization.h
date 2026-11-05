@@ -27,7 +27,7 @@ namespace UE::Chaos::ClothAsset
 		virtual void CustomizeChildren(
 			TSharedRef<IPropertyHandle> PropertyHandle,
 			IDetailChildrenBuilder& ChildBuilder,
-			IPropertyTypeCustomizationUtils& CustomizationUtils)
+			IPropertyTypeCustomizationUtils& CustomizationUtils) override
 		{
 			// Skip the FConnectableValueCustomization implementation that doesn't display children
 			FImportedValueCustomization::CustomizeChildren(PropertyHandle, ChildBuilder, CustomizationUtils);

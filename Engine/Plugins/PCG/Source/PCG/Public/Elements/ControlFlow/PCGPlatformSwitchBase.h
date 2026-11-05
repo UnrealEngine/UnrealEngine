@@ -15,7 +15,7 @@ class UPCGPlatformSwitchSettingsBase : public UPCGControlFlowSettings
 public:
 	//~ Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostInitProperties();
+	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual void PostEditImport() override;

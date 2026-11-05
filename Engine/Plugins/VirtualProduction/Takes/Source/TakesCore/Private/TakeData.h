@@ -23,7 +23,7 @@ class FTakesCoreTakeData : public IMovieSceneToolsTakeData
 public:
 	virtual ~FTakesCoreTakeData() = default;
 
-	virtual bool GatherTakes(const UMovieSceneSection* Section, TArray<FAssetData>& AssetData, uint32& OutCurrentTakeNumber)
+	virtual bool GatherTakes(const UMovieSceneSection* Section, TArray<FAssetData>& AssetData, uint32& OutCurrentTakeNumber) override
 	{
 		const UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section);
 		if (!SubSection)
@@ -60,7 +60,7 @@ public:
 		return true;
 	}
 
-	virtual bool GetTakeNumber(const UMovieSceneSection* Section, FAssetData AssetData, uint32& OutTakeNumber)
+	virtual bool GetTakeNumber(const UMovieSceneSection* Section, FAssetData AssetData, uint32& OutTakeNumber) override
 	{
 		const UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section);
 		if (!SubSection)
@@ -99,7 +99,7 @@ public:
 		return false;
 	}
 
-	virtual bool SetTakeNumber(const UMovieSceneSection* Section, uint32 InTakeNumber)
+	virtual bool SetTakeNumber(const UMovieSceneSection* Section, uint32 InTakeNumber) override
 	{
 		const UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section);
 		if (!SubSection)

@@ -741,7 +741,7 @@ public:
 		return true;
 	}
 
-	virtual void ActiveStateChanged(bool bEnable)
+	virtual void ActiveStateChanged(bool bEnable) override
 	{
 		bEnabled = bEnable;
 		OnActiveStateChanged.ExecuteIfBound();

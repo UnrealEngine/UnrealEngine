@@ -59,8 +59,8 @@ public:
 	void RequestRefreshChildren();
 
 	//~ Begin IAvaSequencePlaybackContext
-	FFrameTime GetGlobalTime() const;
-	FFrameTime GetDeltaFrameTime() const { return DeltaFrameTime; }
+	FFrameTime GetGlobalTime() const override;
+	FFrameTime GetDeltaFrameTime() const override { return DeltaFrameTime; }
 	virtual bool IsPlayingForwards() const override { return bPlayingForwards; }
 	virtual void Pause() override;
 	virtual void Continue() override;

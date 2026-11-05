@@ -217,9 +217,9 @@ public:
 	UE_API void RequestPlaybackStep();
 
 	// FNotifyHook, so the debug HUD details view auto-saves edits.
-	virtual void NotifyPreChange(FProperty*) {}
+	virtual void NotifyPreChange(FProperty*) override {}
 	virtual void NotifyPostChange(const FPropertyChangedEvent&, FProperty*) override { NotifyPropertyChanged(); }
-	virtual void NotifyPreChange(class FEditPropertyChain*) {}
+	virtual void NotifyPreChange(class FEditPropertyChain*) override {}
 	virtual void NotifyPostChange(const FPropertyChangedEvent&, class FEditPropertyChain*) override { NotifyPropertyChanged(); }
 
 	// Edited via a details view scoped to this struct (FStructOnScope over Data), so sibling config such as Favorites never shows in the debug HUD panel.

@@ -89,7 +89,7 @@ public:
 	/** the class we're processing */
 	FString ClassName;
 
-	FString GetContext()
+	FString GetContext() override
 	{
 		return FString::Printf
 		(

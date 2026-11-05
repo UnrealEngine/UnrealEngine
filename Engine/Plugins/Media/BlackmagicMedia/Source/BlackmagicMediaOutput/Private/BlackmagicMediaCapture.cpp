@@ -163,7 +163,7 @@ namespace BlackmagicMediaCaptureHelpers
 			}
 		}
 
-		virtual void OnInitializationCompleted(bool bSuccess)
+		virtual void OnInitializationCompleted(bool bSuccess) override
 		{
 			FScopeLock Lock(&CallbackLock);
 			if (Owner != nullptr)
@@ -186,7 +186,7 @@ namespace BlackmagicMediaCaptureHelpers
 		}
 
 
-		virtual void OnOutputFrameCopied(const FFrameSentInfo& InFrameInfo)
+		virtual void OnOutputFrameCopied(const FFrameSentInfo& InFrameInfo) override
 		{
 			FScopeLock Lock(&CallbackLock);
 			if (Owner != nullptr)
@@ -208,7 +208,7 @@ namespace BlackmagicMediaCaptureHelpers
 			}
 		}
 
-		virtual void OnPlaybackStopped()
+		virtual void OnPlaybackStopped() override
 		{
 			FScopeLock Lock(&CallbackLock);
 			if (Owner != nullptr)
@@ -221,7 +221,7 @@ namespace BlackmagicMediaCaptureHelpers
 			}
 		}
 
-		virtual void OnInterlacedOddFieldEvent()
+		virtual void OnInterlacedOddFieldEvent() override
 		{
 			FScopeLock Lock(&CallbackLock);
 			if (Owner != nullptr && Owner->WakeUpEvent)

@@ -45,8 +45,8 @@ public:
 	~SAnimMontageSectionsPanel();
 
 	// FEditorUndoClient interface
-	virtual void PostUndo(bool bSuccess) { Update(); };
-	virtual void PostRedo(bool bSuccess) { Update(); };
+	virtual void PostUndo(bool bSuccess) override { Update(); };
+	virtual void PostRedo(bool bSuccess) override { Update(); };
 
 	void Construct(const FArguments& InArgs, const TSharedRef<IPersonaToolkit>& InPersonaToolkit, FSimpleMulticastDelegate& InOnSectionsChanged);
 

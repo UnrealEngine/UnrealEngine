@@ -78,7 +78,7 @@ public:
 		const FNamedDataMap& DatasIn,
 		const FMeshTangentsSettings& Settings,
 		const FDynamicMesh3& MeshIn,
-		FMeshTangentsd& TangentsOut)
+		FMeshTangentsd& TangentsOut) override
 	{
 		if (ensure(MeshIn.HasAttributes()) == false) return;
 

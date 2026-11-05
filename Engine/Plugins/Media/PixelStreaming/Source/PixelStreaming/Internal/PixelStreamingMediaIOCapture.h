@@ -56,7 +56,7 @@ public:
 
 	virtual bool InitializeCapture() override;
 	virtual bool PostInitializeCaptureViewport(TSharedPtr<FSceneViewport>& InSceneViewport) override;
-	virtual bool ShouldCaptureRHIResource() const { return bDoGPUCopy; }
+	virtual bool ShouldCaptureRHIResource() const override { return bDoGPUCopy; }
 	virtual void StopCaptureImpl(bool bAllowPendingFrameToBeProcess) override;
 	virtual bool SupportsAnyThreadCapture() const override;
 	// We override the texture flags because on Mac we want the texture to have the CPU_Readback flag

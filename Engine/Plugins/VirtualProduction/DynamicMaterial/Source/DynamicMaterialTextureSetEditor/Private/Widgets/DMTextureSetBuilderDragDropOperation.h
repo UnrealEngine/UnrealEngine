@@ -18,7 +18,7 @@ public:
 	bool IsMaterialProperty() const;
 
 	//~ Begin FDragDropOperation
-	virtual FCursorReply OnCursorQuery();
+	virtual FCursorReply OnCursorQuery() override;
 	//~ End FDragDropOperation
 
 protected:

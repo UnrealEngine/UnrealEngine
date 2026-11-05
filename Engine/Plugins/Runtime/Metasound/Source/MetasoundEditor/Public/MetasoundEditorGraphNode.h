@@ -300,7 +300,7 @@ public:
 	virtual void CacheBreadcrumb() override;
 	virtual void CacheTitle() override;
 
-	const FMetasoundEditorGraphVertexNodeBreadcrumb& GetBreadcrumb() const;
+	const FMetasoundEditorGraphVertexNodeBreadcrumb& GetBreadcrumb() const override;
 
 	virtual FGuid GetNodeID() const override;
 	virtual UMetasoundEditorGraphMember* GetMember() const override;

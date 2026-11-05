@@ -42,7 +42,7 @@ protected:
 	virtual void Activate(TSharedPtr<IToolkitHost> InOverrideToolkitHost = nullptr) override;
 	virtual void Deactivate() override;
 	virtual void Cleanup() override;
-	virtual bool IsActive() const { return bIsActive; }
+	virtual bool IsActive() const override { return bIsActive; }
 	virtual bool CanActivate() const override;
 	virtual bool ShouldAutoActivate() const override;
 	virtual void SetAutoActivate(bool bInAutoActivate) override;

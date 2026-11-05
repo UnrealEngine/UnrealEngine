@@ -132,7 +132,7 @@ public:
 		StackEditorDataWeak = &StackEditorData;
 	}
 
-	virtual void AddItemDirectly() { unimplemented(); };
+	virtual void AddItemDirectly() override { unimplemented(); };
 
 	virtual void GenerateAddActions(TArray<TSharedRef<INiagaraStackItemGroupAddAction>>& OutAddActions, const FNiagaraStackItemGroupAddOptions& AddProperties = FNiagaraStackItemGroupAddOptions()) const override
 	{

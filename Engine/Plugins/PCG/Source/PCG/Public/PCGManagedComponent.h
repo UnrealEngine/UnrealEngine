@@ -75,7 +75,7 @@ public:
 	//~Begin UPCGManagedComponentBase interface
 #if WITH_EDITOR
 	/** Hides the content of the component in a transient way (such as unregistering) */
-	UE_API virtual void HideComponent();
+	UE_API virtual void HideComponent() override;
 #endif
 	
 	virtual void ForgetComponent() override { GeneratedComponent.Reset(); }

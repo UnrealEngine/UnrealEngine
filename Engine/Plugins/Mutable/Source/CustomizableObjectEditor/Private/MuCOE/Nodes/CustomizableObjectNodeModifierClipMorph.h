@@ -97,7 +97,7 @@ public:
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface
-	UE_API UEdGraphPin* GetOutputPin() const;
+	UE_API UEdGraphPin* GetOutputPin() const override;
 
 	UE_API FVector GetOriginWithOffset() const;
 	UE_API void FindLocalAxes(FVector& Right, FVector& Up, FVector& Forward) const;

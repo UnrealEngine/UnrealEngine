@@ -1075,7 +1075,7 @@ class SSlateBrushStaticPreview : public SCompoundWidget
 		];
 	}
 
-	void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
+	void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override
 	{
 		UpdateBrush();
 	}
@@ -1243,7 +1243,7 @@ class SBrushResourceObjectBox : public SCompoundWidget
 		UpdateResourceError();
 	}
 
-	void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
+	void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override
 	{
 		UpdateResourceError();
 	}

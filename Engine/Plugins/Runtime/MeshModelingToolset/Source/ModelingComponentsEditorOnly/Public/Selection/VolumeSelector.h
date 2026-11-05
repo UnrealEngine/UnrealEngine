@@ -79,8 +79,8 @@ protected:
 class FBrushComponentSelectorFactory : public IGeometrySelectorFactory
 {
 public:
-	UE_API virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const;
-	UE_API virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const;
+	UE_API virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const override;
+	UE_API virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const override;
 };
 
 

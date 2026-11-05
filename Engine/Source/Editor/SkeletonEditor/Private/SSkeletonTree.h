@@ -332,7 +332,7 @@ private:
 	void SetPreviewComponentSocketFilter() const;
 
 	/** Override OnKeyDown */
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent );
+	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
 	/** Check whether we can delete all the selected sockets/assets */
 	bool CanDeleteSelectedRows() const;

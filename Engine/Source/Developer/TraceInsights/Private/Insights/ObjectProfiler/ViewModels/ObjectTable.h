@@ -60,7 +60,7 @@ public:
 	FObjectTable(bool bInIsSimplifiedMode = false, bool bInCanShowReferencingActors = true);
 	virtual ~FObjectTable();
 
-	virtual void Reset();
+	virtual void Reset() override;
 
 private:
 	void AddDefaultColumns();

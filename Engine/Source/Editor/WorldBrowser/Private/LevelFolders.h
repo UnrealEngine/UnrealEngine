@@ -67,7 +67,7 @@ public:
 
 	//~ FGCObject
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const
+	virtual FString GetReferencerName() const override
 	{
 		return "FLevelFolders";
 	}

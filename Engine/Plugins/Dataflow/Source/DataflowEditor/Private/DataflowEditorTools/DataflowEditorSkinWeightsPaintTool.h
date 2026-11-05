@@ -62,8 +62,8 @@ private:
 	UE_API virtual void Setup() override;
 	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 	virtual bool CanAccept() const override { return bWeightsHaveChanged; }
-	UE_API virtual void ToggleBoneManipulation(bool bEnable);
-	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
+	UE_API virtual void ToggleBoneManipulation(bool bEnable) override;
+	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms() override;
 	//~ End USkinWeightsPaintTool interface
 
 	void HandleOnBoneSelectionChanged(const TArray<FName>& BoneNames);

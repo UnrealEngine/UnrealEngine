@@ -183,7 +183,7 @@ public:
 	/** Get the (full) generated class for this rigvm blueprint */
 	UE_API URigVMBlueprintGeneratedClass* GetRigVMBlueprintGeneratedClass() const;
 	/** Returns the class used as the super class for all generated classes */
-	virtual UClass* GetRigVMGeneratedClassPrototype() const { return URigVMBlueprintGeneratedClass::StaticClass(); }
+	virtual UClass* GetRigVMGeneratedClassPrototype() const override { return URigVMBlueprintGeneratedClass::StaticClass(); }
 
 	virtual void Serialize(FArchive& Ar) override { IRigVMEditorAssetInterface ::SerializeImpl(Ar); }
 	virtual void SerializeSuper(FArchive& Ar) override { UBlueprint ::Serialize(Ar); }
@@ -421,7 +421,7 @@ public:
 	virtual URigVMHost* CreateRigVMHost() { return IRigVMEditorAssetInterface::CreateRigVMHostImpl(); }
 
 	UFUNCTION(BlueprintCallable, Category = "VM")
-	virtual URigVMHost* GetDebuggedRigVMHost() { return IRigVMEditorAssetInterface::GetDebuggedRigVMHost(); }
+	virtual URigVMHost* GetDebuggedRigVMHost() override { return IRigVMEditorAssetInterface::GetDebuggedRigVMHost(); }
 
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	virtual TArray<UStruct*> GetAvailableRigVMStructs() const override { return IRigVMEditorAssetInterface::GetAvailableRigVMStructs(); }

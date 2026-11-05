@@ -275,7 +275,7 @@ public:
 	UE_API FString GetRefreshMessage() const override;
 	UE_API virtual bool ProvidesCustomPinRelevancyTest() const override;
 	UE_API virtual bool IsPinRelevant(const UEdGraphPin* Pin) const override;
-	UE_API UCustomizableObjectNodeTableRemapPins* CreateRemapPinsDefault() const;
+	UE_API UCustomizableObjectNodeTableRemapPins* CreateRemapPinsDefault() const override;
 	UE_API virtual bool HasPinViewer() const override;
 	UE_API virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const override;
 	

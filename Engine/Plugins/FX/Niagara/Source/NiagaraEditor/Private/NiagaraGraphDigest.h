@@ -357,7 +357,7 @@ public:
 	void ResolveNumerics(FNiagaraCompilationGraphInstanceContext& Context);
 	void Refine(FNiagaraCompilationGraphInstanceContext& Context, const FNiagaraCompilationNodeFunctionCall* CallingNode);
 
-	virtual FNiagaraCompilationGraphInstanced* AsInstanced() { return this; }
+	virtual FNiagaraCompilationGraphInstanced* AsInstanced() override { return this; }
 
 	TSharedPtr<const FNiagaraCompilationGraph> InstantiationSourceGraph;
 
@@ -385,7 +385,7 @@ public:
 	FNiagaraCompilationNodeEmitter(const FNiagaraCompilationNodeEmitter& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	FNiagaraEmitterID EmitterID;
 	FGuid EmitterHandleID;
@@ -406,7 +406,7 @@ public:
 	FNiagaraCompilationNodeFunctionCall(const FNiagaraCompilationNodeFunctionCall& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	const FNiagaraCompilationInputPin* FindStaticSwitchInputPin(FName VariableName) const;
 	TSet<FName> GetUnusedFunctionInputPins() const;
@@ -473,7 +473,7 @@ public:
 	FNiagaraCompilationNodeIf(const SourceClass* InNode, FNiagaraCompilationGraphCreateContext& Context);
 	FNiagaraCompilationNodeIf(const FNiagaraCompilationNodeIf& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	virtual void ResolveNumerics() override;
 
@@ -492,7 +492,7 @@ public:
 	FNiagaraCompilationNodeInput(const FNiagaraCompilationNodeInput& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
 
 	FNiagaraVariable InputVariable;
@@ -518,7 +518,7 @@ public:
 	FNiagaraCompilationNodeOp(const FNiagaraCompilationNodeOp& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	FName OpName;
 
@@ -535,7 +535,7 @@ public:
 	FNiagaraCompilationNodeOutput(const FNiagaraCompilationNodeOutput& SourceNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>&) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>&) const override;
 
 	ENiagaraScriptUsage Usage;
 	FGuid UsageId;
@@ -552,7 +552,7 @@ public:
 	FNiagaraCompilationNodeOutputTag(const FNiagaraCompilationNodeOutputTag& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	bool bEmitMessageOnFailure;
 	bool bEditorOnly;
@@ -576,7 +576,7 @@ public:
 	FNiagaraCompilationNodeConvert(const SourceClass* InNode, FNiagaraCompilationGraphCreateContext& Context);
 	FNiagaraCompilationNodeConvert(const FNiagaraCompilationNodeConvert& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	using FCachedConnection = FNiagaraCompilationCachedConnection;
 	TArray<FCachedConnection> Connections;
@@ -591,7 +591,7 @@ public:
 	FNiagaraCompilationNodeParameterMapGet(const FNiagaraCompilationNodeParameterMapGet& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	TArray<int32> DefaultInputPinIndices;
 };
@@ -605,7 +605,7 @@ public:
 	FNiagaraCompilationNodeParameterMapSet(const FNiagaraCompilationNodeParameterMapSet& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 protected:
 	using FInputPinCollection = TArray<const FNiagaraCompilationInputPin*, TInlineAllocator<16>>;
@@ -620,7 +620,7 @@ public:
 	FNiagaraCompilationNodeParameterMapFor(const SourceClass* InNode, FNiagaraCompilationGraphCreateContext& Context, ENodeType InNodeType = ENodeType::ParameterMapFor);
 	FNiagaraCompilationNodeParameterMapFor(const FNiagaraCompilationNodeParameterMapFor& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 protected:
 	virtual void CollectInputPinsToCompile(FTranslator* Translator, FInputPinCollection& ActiveInputPins) const override;
@@ -634,7 +634,7 @@ public:
 	FNiagaraCompilationNodeParameterMapForWithContinue(const SourceClass* InNode, FNiagaraCompilationGraphCreateContext& Context);
 	FNiagaraCompilationNodeParameterMapForWithContinue(const FNiagaraCompilationNodeParameterMapForWithContinue& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 protected:
 	virtual void CollectInputPinsToCompile(FTranslator* Translator, FInputPinCollection& ActiveInputPins) const override;
@@ -648,7 +648,7 @@ public:
 	FNiagaraCompilationNodeParameterMapForIndex(const SourceClass* InNode, FNiagaraCompilationGraphCreateContext& Context);
 	FNiagaraCompilationNodeParameterMapForIndex(const FNiagaraCompilationNodeParameterMapForIndex& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 };
 
 class FNiagaraCompilationNodeReadDataSet : public FNiagaraCompilationNode
@@ -660,7 +660,7 @@ public:
 	FNiagaraCompilationNodeReadDataSet(const FNiagaraCompilationNodeReadDataSet& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	FNiagaraDataSetID DataSet;
 	TArray<FNiagaraVariable> DataSetVariables;
@@ -675,7 +675,7 @@ public:
 	FNiagaraCompilationNodeUsageSelector(const FNiagaraCompilationNodeUsageSelector& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
 
 	const FNiagaraCompilationOutputPin* FindOutputPin(const FNiagaraVariable& Variable) const;
@@ -693,7 +693,7 @@ public:
 	FNiagaraCompilationNodeSelect(const FNiagaraCompilationNodeSelect& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	FNiagaraTypeDefinition SelectorPinType;
 	int32 SelectorPinIndex;
@@ -710,7 +710,7 @@ public:
 	FNiagaraCompilationNodeStaticSwitch(const FNiagaraCompilationNodeStaticSwitch& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 	virtual void ResolveNumerics() override;
 	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
 	virtual TArray<const FNiagaraCompilationInputPin*> EvaluateBranches(FNiagaraCompilationGraphInstanceContext& Context, FNiagaraCompilationBranchMap& Branches) const override;
@@ -739,7 +739,7 @@ public:
 	FNiagaraCompilationNodeSimTargetSelector(const SourceClass* InNode, FNiagaraCompilationGraphCreateContext& Context);
 	FNiagaraCompilationNodeSimTargetSelector(const FNiagaraCompilationNodeSimTargetSelector& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 };
 
 class FNiagaraCompilationNodeWriteDataSet : public FNiagaraCompilationNode
@@ -751,7 +751,7 @@ public:
 	FNiagaraCompilationNodeWriteDataSet(const FNiagaraCompilationNodeWriteDataSet& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
-	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
+	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 
 	FName EventName;
 	FNiagaraDataSetID DataSet;

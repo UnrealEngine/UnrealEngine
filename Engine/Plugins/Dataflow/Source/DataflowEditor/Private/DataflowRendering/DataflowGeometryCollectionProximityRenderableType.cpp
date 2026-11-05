@@ -35,7 +35,7 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Proximity);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
 
-		virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const
+		virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const override
 		{
 			OutArray.Add(UDataflowExplodedViewRenderSettings::StaticClass());
 			OutArray.Add(UDataflowGeometryCollectionProximityRenderSettings::StaticClass());
@@ -51,7 +51,7 @@ namespace UE::Dataflow::Private
 		}
 
 	private:
-		virtual bool CanRender(const FRenderableTypeInstance& Instance) const
+		virtual bool CanRender(const FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 			return Collection.HasAttribute(ProximityAttributeName, FGeometryCollection::GeometryGroup)

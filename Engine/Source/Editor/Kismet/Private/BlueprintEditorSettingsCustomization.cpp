@@ -64,7 +64,7 @@ namespace UE::Editor::BlueprintEditorSettingsCustomization::Private
 			}
 		}
 
-		virtual void OnRemoveItem(const FManagedListItem& Item)
+		virtual void OnRemoveItem(const FManagedListItem& Item) override
 		{
 			FScopedTransaction Transaction(LOCTEXT("RemoveGlobalImport_Transaction", "Remove Global Import"));
 

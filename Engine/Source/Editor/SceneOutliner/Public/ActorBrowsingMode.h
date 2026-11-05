@@ -44,10 +44,10 @@ public:
 	SCENEOUTLINER_API virtual bool CanCut() const override;
 	SCENEOUTLINER_API virtual bool CanCopy() const override;
 	SCENEOUTLINER_API virtual bool CanPaste() const override;
-	virtual bool CanSupportDragAndDrop() const { return true; }
-	SCENEOUTLINER_API virtual bool HasErrors() const;
-	SCENEOUTLINER_API virtual FText GetErrorsText() const;
-	SCENEOUTLINER_API virtual void RepairErrors() const;	
+	virtual bool CanSupportDragAndDrop() const override { return true; }
+	SCENEOUTLINER_API virtual bool HasErrors() const override;
+	SCENEOUTLINER_API virtual FText GetErrorsText() const override;
+	SCENEOUTLINER_API virtual void RepairErrors() const override;	
 	SCENEOUTLINER_API virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
 	SCENEOUTLINER_API virtual FFolder CreateNewFolder() override;
 	SCENEOUTLINER_API virtual FFolder GetFolder(const FFolder& ParentPath, const FName& LeafName) override;

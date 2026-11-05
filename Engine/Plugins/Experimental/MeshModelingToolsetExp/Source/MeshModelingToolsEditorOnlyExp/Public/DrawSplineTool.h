@@ -211,8 +211,8 @@ public:
 
 	UE_API virtual void SetSelectedActor(AActor* Actor);
 
-	UE_API virtual void SetWorld(UWorld* World);
-	virtual UWorld* GetTargetWorld() { return TargetWorld.Get(); }
+	UE_API virtual void SetWorld(UWorld* World) override;
+	virtual UWorld* GetTargetWorld() override { return TargetWorld.Get(); }
 
 	// UInteractiveTool
 	UE_API virtual void Setup() override;
@@ -225,15 +225,15 @@ public:
 	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IClickBehaviorTarget
-	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos);
-	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos);
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IClickDragBehaviorTarget
-	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos);
-	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos);
-	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos);
-	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos);
-	UE_API virtual void OnTerminateDragSequence();
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	UE_API virtual void OnTerminateDragSequence() override;
 private:
 
 	UPROPERTY()

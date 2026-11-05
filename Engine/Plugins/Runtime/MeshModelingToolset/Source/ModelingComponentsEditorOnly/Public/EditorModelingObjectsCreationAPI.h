@@ -53,7 +53,7 @@ public:
 	// Non-UFunction variants that support std::move operators
 	//
 
-	virtual bool HasMoveVariants() const { return true; }
+	virtual bool HasMoveVariants() const override { return true; }
 
 	UE_API virtual FCreateMeshObjectResult CreateMeshObject(FCreateMeshObjectParams&& CreateMeshParams) override;
 

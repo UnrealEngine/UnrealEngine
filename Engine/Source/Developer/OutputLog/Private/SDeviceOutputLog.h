@@ -60,7 +60,7 @@ protected:
 	
 	// FOutputDevice interface
 	virtual void Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category ) override;
-	virtual bool CanBeUsedOnAnyThread() const;
+	virtual bool CanBeUsedOnAnyThread() const override;
 
 	void ExecuteConsoleCommand(const FString& ExecCommand);
 

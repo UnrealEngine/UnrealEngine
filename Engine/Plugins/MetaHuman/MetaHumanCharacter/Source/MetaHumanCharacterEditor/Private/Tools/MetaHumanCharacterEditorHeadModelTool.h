@@ -130,7 +130,7 @@ public:
 	//~Begin UMetaHumanCharacterEditorToolWithSubTools interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
-	virtual void OnTick(float InDeltaTime);
+	virtual void OnTick(float InDeltaTime) override;
 	//~End UMetaHumanCharacterEditorToolWithSubTools interface
 
 	void SetEnabledSubTool(UMetaHumanCharacterHeadModelSubToolBase* InSubTool, bool bInEnabled);
@@ -178,7 +178,7 @@ public:
 	//~Begin UMetaHumanCharacterEditorToolWithSubTools interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
-	virtual void OnTick(float InDeltaTime);
+	virtual void OnTick(float InDeltaTime) override;
 	//~End	 UMetaHumanCharacterEditorToolWithSubTools interface
 
 protected:

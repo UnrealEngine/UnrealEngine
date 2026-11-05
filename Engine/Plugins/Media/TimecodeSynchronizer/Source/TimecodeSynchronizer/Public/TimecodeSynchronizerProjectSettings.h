@@ -33,7 +33,7 @@ public:
 	TSoftObjectPtr<UTimecodeSynchronizer> DefaultTimecodeSynchronizer;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override
 	{
 		if (GET_MEMBER_NAME_CHECKED(ThisClass, DefaultTimecodeSynchronizer) == PropertyChangedEvent.GetPropertyName())
 		{

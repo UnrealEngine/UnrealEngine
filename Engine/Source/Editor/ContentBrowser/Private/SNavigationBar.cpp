@@ -60,7 +60,7 @@ public:
 	}
 
 	// Forward typing events to the navigation bar so that focus can be moved back to the editable text box 
-	FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent)
+	FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) override
 	{
 		if (OnKeyCharHandler.IsBound())
 		{

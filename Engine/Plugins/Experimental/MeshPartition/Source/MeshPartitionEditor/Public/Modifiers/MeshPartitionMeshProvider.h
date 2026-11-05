@@ -69,7 +69,7 @@ public:
 	// End MeshPartition::UModifierComponent Implementation
 	
 	/** Used to forward SetMaterial to the internal dynamic mesh. */
-	UE_API void SetMaterial(int32 InElementIndex, UMaterialInterface* InMaterial);
+	UE_API void SetMaterial(int32 InElementIndex, UMaterialInterface* InMaterial) override;
 
 protected:
 	/**	Called when the internal dynamic mesh changed. Will call MeshPartition::UModifierComponent::OnChanged. */

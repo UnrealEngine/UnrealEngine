@@ -26,7 +26,7 @@ public:
 	virtual FText GetTooltipText() const override;
 
 	// UAnimGraphNode_Base interface
-	virtual FEditorModeID GetEditorMode() const;
+	virtual FEditorModeID GetEditorMode() const override;
 
 	// UAnimGraphNode_SkeletalControlBase interface
 	virtual const FAnimNode_SkeletalControlBase* GetNode() const override { return &Node; }

@@ -47,9 +47,9 @@ public:
 	UE_API virtual FString GetDisplayString() const override;
 	UE_API virtual bool CanInteract() const override;
 	UE_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
-	virtual bool ShouldShowVisibilityState() const { return false; }
-	virtual bool HasVisibilityInfo() const { return false; }
-	virtual bool GetVisibility() const { return false; }
+	virtual bool ShouldShowVisibilityState() const override { return false; }
+	virtual bool HasVisibilityInfo() const override { return false; }
+	virtual bool GetVisibility() const override { return false; }
 	/* End ISceneOutlinerTreeItem Implementation */
 public:
 	/** true if this item exists in both the current world and PIE. */

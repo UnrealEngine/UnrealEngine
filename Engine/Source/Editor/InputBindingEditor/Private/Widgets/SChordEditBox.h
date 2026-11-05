@@ -71,7 +71,7 @@ private:
 
 	/** @return The visibility of the duplicate binding notification area */
 	EVisibility GetNotificationVisibility() const; 
-	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent );
+	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent ) override;
 
 private:
 

@@ -379,7 +379,7 @@ void UDataLayerEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 
 		// Leave [0,9] for Game code
-		virtual uint32 GetFilterPriority() const { return 10; }
+		virtual uint32 GetFilterPriority() const override { return 10; }
 
 		virtual FText* GetFilterReason() const override
 		{
@@ -2301,7 +2301,7 @@ public:
 		: FLevelEditorDragDropWorldSurrogateReferencingObject(InSurrogateObject)
 	{}
 
-	virtual bool OnPreDropObjects(UWorld* World, const TArray<UObject*>& DroppedObjects)
+	virtual bool OnPreDropObjects(UWorld* World, const TArray<UObject*>& DroppedObjects) override
 	{
 		if (!FLevelEditorDragDropWorldSurrogateReferencingObject::OnPreDropObjects(World, DroppedObjects))
 		{
@@ -2317,7 +2317,7 @@ public:
 		return EDLContext.IsValid() && (ULevel::GetOverrideSpawningLevelMountPointObject() == ExternalDataLayerAsset);
 	}
 
-	virtual bool OnPostDropObjects(UWorld* World, const TArray<UObject*>& DroppedObjects)
+	virtual bool OnPostDropObjects(UWorld* World, const TArray<UObject*>& DroppedObjects) override
 	{
 		if (!FLevelEditorDragDropWorldSurrogateReferencingObject::OnPostDropObjects(World, DroppedObjects))
 		{

@@ -306,7 +306,7 @@ public:
 	
 	~SSequencer();
 	
-	virtual void AddReferencedObjects( FReferenceCollector& Collector ) { }
+	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override { }
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("SSequencer");
@@ -363,7 +363,7 @@ public:
 
 	// FNotifyHook overrides
 
-	void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged);
+	void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged) override;
 
 protected:
 

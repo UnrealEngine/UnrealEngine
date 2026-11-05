@@ -62,8 +62,8 @@ namespace UE::MetaHuman::Pipeline
 
 		UE_API FHyprsenseNodeBase(const FString& InTypeName, const FString& InName);
 
-		virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) = 0;
-		virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) = 0;
+		virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override = 0;
+		virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override = 0;
 
 		UE_API FString GetErrorMessage() const;
 		UE_API ErrorCode GetErrorCode() const;

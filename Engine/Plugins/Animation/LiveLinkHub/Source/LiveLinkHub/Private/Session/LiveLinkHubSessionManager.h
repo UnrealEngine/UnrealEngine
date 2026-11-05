@@ -319,7 +319,7 @@ public:
 		}
 	}
 
-	virtual void RestoreSession(ULiveLinkHubSessionData* SessionData)
+	virtual void RestoreSession(ULiveLinkHubSessionData* SessionData) override
 	{
 		IModularFeatures& ModularFeatures = IModularFeatures::Get();
 		FLiveLinkHubClient* LiveLinkHubClient = static_cast<FLiveLinkHubClient*>(&ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));

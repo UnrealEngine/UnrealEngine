@@ -118,7 +118,7 @@ public:
 		return FFleshAssetEdit(ThisNC, [ThisNC]() {ThisNC->PostEditCallback(); });
 	}
 
-	void Serialize(FArchive& Ar);
+	void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
@@ -130,8 +130,8 @@ public:
 	//~ End IDataflowContentOwner interface
 
 	//~ Begin IDataflowInstanceInterface
-	virtual const FDataflowInstance& GetDataflowInstance() const;
-	virtual FDataflowInstance& GetDataflowInstance();
+	virtual const FDataflowInstance& GetDataflowInstance() const override;
+	virtual FDataflowInstance& GetDataflowInstance() override;
 	//~ End IDataflowInstanceInterface
 	
 	//

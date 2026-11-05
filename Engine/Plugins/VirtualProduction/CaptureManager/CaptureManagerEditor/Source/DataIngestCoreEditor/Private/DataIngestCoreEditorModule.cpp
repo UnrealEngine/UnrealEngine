@@ -6,11 +6,11 @@ class FDataIngestCoreEditorModule : public IModuleInterface
 {
 public:
 	
-	void StartupModule()
+	void StartupModule() override
 	{
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 	}
 };

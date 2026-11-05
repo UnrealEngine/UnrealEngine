@@ -34,8 +34,8 @@ public:
 	UE_API virtual void InitializeModifier() override;
 	UE_API virtual void UninitializeModifier() override;
 	UE_API virtual TArray<FBox> ComputeBounds() const override;
-	UE_API TSharedPtr<const MeshPartition::IModifierBackgroundOp> CreateBackgroundOp(const MeshPartition::EBuildType InBuildType) const; 
-	UE_API virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const;
+	UE_API TSharedPtr<const MeshPartition::IModifierBackgroundOp> CreateBackgroundOp(const MeshPartition::EBuildType InBuildType) const override; 
+	UE_API virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const override;
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const override;
 	UE_API virtual FGuid GetCodeVersionKey() const override;
 

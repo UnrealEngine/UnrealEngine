@@ -36,7 +36,7 @@ class UMeshTangentsToolBuilder : public USingleSelectionMeshEditingToolBuilder
 
 public:
 	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	UE_API virtual void InitializeNewTool(USingleSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const;
+	UE_API virtual void InitializeNewTool(USingleSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const override;
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 protected:

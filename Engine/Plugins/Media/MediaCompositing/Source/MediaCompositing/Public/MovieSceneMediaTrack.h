@@ -98,7 +98,7 @@ public:
 
 	UE_API virtual void BeginDestroy() override;
 	
-	UE_API virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params);
+	UE_API virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params) override;
 
 #endif // WITH_EDITOR
 

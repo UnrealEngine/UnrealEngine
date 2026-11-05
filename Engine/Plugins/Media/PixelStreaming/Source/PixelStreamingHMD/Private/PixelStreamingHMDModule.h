@@ -15,9 +15,9 @@ namespace UE::PixelStreamingHMD
 	class FPixelStreamingHMDModule : public IPixelStreamingHMDModule
 	{
 	public:
-		FPixelStreamingHMD* GetPixelStreamingHMD() const;
-		EPixelStreamingXRSystem GetActiveXRSystem() { return ActiveXRSystem; }
-		void SetActiveXRSystem(EPixelStreamingXRSystem System) { ActiveXRSystem = System; }
+		FPixelStreamingHMD* GetPixelStreamingHMD() const override;
+		EPixelStreamingXRSystem GetActiveXRSystem() override { return ActiveXRSystem; }
+		void SetActiveXRSystem(EPixelStreamingXRSystem System) override { ActiveXRSystem = System; }
 
 	private:
 		/** IModuleInterface implementation */

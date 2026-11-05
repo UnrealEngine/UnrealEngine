@@ -24,7 +24,7 @@ protected:
 	//~ UFactory Interface
 	UE_API virtual FText GetToolTip() const override;
 	UE_API virtual bool FactoryCanImport(const FString& Filename) override;
-	UE_API virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, const FString& InFileName, const TCHAR* InParams, FFeedbackContext* InWarn, bool& bOutOperationCanceled);
+	UE_API virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, const FString& InFileName, const TCHAR* InParams, FFeedbackContext* InWarn, bool& bOutOperationCanceled) override;
 
 	//~ FReimportHandler Interface
 	UE_API virtual bool CanReimport(UObject* InObj, TArray<FString>& OutFilenames) override;

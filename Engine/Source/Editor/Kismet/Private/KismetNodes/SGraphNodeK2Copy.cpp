@@ -171,7 +171,7 @@ public:
 		SetToolTipText(ToolTipAttribute);
 	}
 
-	virtual const FSlateBrush* GetPinIcon() const
+	virtual const FSlateBrush* GetPinIcon() const override
 	{
 		if (GetDirection() == EGPD_Input)
 		{

@@ -126,15 +126,15 @@ public:
 	UE_API void UpdateFromMesh();
 
 	// MeshPartition::UMeshBasedModifierBase
-	UE_API virtual void ProcessMeshInstance(FDynamicMesh3& OutMesh);
+	UE_API virtual void ProcessMeshInstance(FDynamicMesh3& OutMesh) override;
 
 	// MeshPartition::UModifierComponent
 	UE_API virtual TArray<FBox> ComputeBounds() const override;
-	virtual bool IsContiguous() const { return BooleanOp != EBooleanOperation::Trim; }
-	UE_API TSharedPtr<const MeshPartition::IModifierBackgroundOp> CreateBackgroundOp(const MeshPartition::EBuildType InBuildType) const;
+	virtual bool IsContiguous() const override { return BooleanOp != EBooleanOperation::Trim; }
+	UE_API TSharedPtr<const MeshPartition::IModifierBackgroundOp> CreateBackgroundOp(const MeshPartition::EBuildType InBuildType) const override;
 	UE_API virtual FGuid GetCodeVersionKey() const override;
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const override;
-	UE_API virtual double GetComplexity() const;
+	UE_API virtual double GetComplexity() const override;
 
 	// MeshPartition::UBooleanModifier
 	/**

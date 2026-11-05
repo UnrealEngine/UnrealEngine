@@ -38,7 +38,7 @@ public:
 	// Begin MeshPartition::UModifierComponent Implementation
 	virtual TArray<FBox> ComputeBounds() const override;
 	virtual TArray<MeshPartition::UModifierComponent*> GetInteractiveProxies() override;
-	virtual void OnChanged(TConstArrayView<const FBox> InBoundingBoxes, EChangeType InChangeType);
+	virtual void OnChanged(TConstArrayView<const FBox> InBoundingBoxes, EChangeType InChangeType) override;
 	// End MeshPartition::UModifierComponent Implementation
 protected:
 	void FixupModifiersInLevelInstance();

@@ -1390,8 +1390,8 @@ public:
 
 	virtual bool IsToolActive() const override { return ToolStroke.IsSet();  }
 
-	virtual void SetCanToolBeActivated(bool Value) { bCanToolBeActivated = Value; }
-	virtual bool CanToolBeActivated() const {	return bCanToolBeActivated; }
+	virtual void SetCanToolBeActivated(bool Value) override { bCanToolBeActivated = Value; }
+	virtual bool CanToolBeActivated() const override {	return bCanToolBeActivated; }
 
 	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const override
 	{

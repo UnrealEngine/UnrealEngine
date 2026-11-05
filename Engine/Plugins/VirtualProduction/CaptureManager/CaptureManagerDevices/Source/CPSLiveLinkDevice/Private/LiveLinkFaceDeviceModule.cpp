@@ -13,7 +13,7 @@ class FCPSLiveLinkDeviceModule : public IModuleInterface
 {
 public:
 
-	void StartupModule()
+	void StartupModule() override
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout(FToggleConnectAction::StaticStruct()->GetFName(),
@@ -28,7 +28,7 @@ public:
 		CustomizationsToUnregister.Add({ ULiveLinkFaceDeviceSettings::StaticClass()->GetFName(), true });
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		if (UObjectInitialized())
 		{

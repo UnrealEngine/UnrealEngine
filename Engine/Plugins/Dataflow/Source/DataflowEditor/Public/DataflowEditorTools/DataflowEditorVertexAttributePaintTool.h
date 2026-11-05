@@ -54,7 +54,7 @@ private:
 	UE_API virtual void GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject, TArray<const UE::Dataflow::IDataflowConstructionViewMode*>& Modes) const override;
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanSetConstructionViewWireframeActive() const { return false; }
+	virtual bool CanSetConstructionViewWireframeActive() const override { return false; }
 	virtual bool ShouldHideConstructionSceneComponents() const override { return true; }
 
 	// Per-editor mode lookup keyed by the editor's tool manager. This builder is held by the process-wide FDataflowToolRegistry singleton, 

@@ -76,7 +76,7 @@ public:
 	UE_API virtual void Exit() override;
 	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
-	UE_API virtual void RegisterPoseWatchedNode(UAnimGraphNode_Base* InEditorNode, FAnimNode_Base* InRuntimeNode);
+	UE_API virtual void RegisterPoseWatchedNode(UAnimGraphNode_Base* InEditorNode, FAnimNode_Base* InRuntimeNode) override;
 
 	struct EditorRuntimeNodePair
 	{

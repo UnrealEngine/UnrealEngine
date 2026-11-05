@@ -95,7 +95,7 @@ public:
 	UE_API void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	FOnAudioPropertySheetPostEditChange OnPostEditChange;
 
-	UE_API void PostLoad();
+	UE_API void PostLoad() override;
 
 	UE_API EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 

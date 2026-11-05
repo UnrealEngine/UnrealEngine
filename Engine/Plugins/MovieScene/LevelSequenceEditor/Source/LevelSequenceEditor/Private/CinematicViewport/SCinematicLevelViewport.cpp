@@ -196,7 +196,7 @@ struct FTypeInterfaceProxy : INumericTypeInterface<double>
 	}
 
 	/** Check whether the typed character is valid */
-	virtual bool IsCharacterValid(TCHAR InChar) const
+	virtual bool IsCharacterValid(TCHAR InChar) const override
 	{
 		if (Impl.IsValid())
 		{
@@ -249,7 +249,7 @@ class SCinematicPreviewViewport : public SLevelViewport
 {
 public:
 	virtual const FSlateBrush* OnGetViewportBorderBrush() const override { return nullptr; }
-	virtual bool IsActorEditorContextVisible() const { return false; }
+	virtual bool IsActorEditorContextVisible() const override { return false; }
 	virtual EVisibility GetSelectedActorsCurrentLevelTextVisibility() const override { return EVisibility::Collapsed; }
 
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override

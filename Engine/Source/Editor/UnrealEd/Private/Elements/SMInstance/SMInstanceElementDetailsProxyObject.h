@@ -28,7 +28,7 @@ public:
 	FTransform Transform;
 
 private:
-	bool SyncProxyStateFromInstance();
+	bool SyncProxyStateFromInstance() override;
 
 	FSMInstanceManager GetSMInstance() const;
 

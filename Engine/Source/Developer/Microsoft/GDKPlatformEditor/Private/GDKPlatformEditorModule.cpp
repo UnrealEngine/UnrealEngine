@@ -59,7 +59,7 @@ class FGDKPlatformEditorModule
 		Dialog->ShowModal();
 	}
 
-	virtual void PartnerCenterQueryProductsAsync( TFunction<void(bool)> OnComplete )
+	virtual void PartnerCenterQueryProductsAsync( TFunction<void(bool)> OnComplete ) override
 	{
 		FScopeLock Lock(&PartnerCenterToolProcessCS);
 

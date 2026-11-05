@@ -17,7 +17,7 @@ class FAudioWaveWriterFactory final : public IAudioWriterFactory
 {
 public:
 
-	virtual TUniquePtr<IAudioWriter> CreateAudioWriter();
+	virtual TUniquePtr<IAudioWriter> CreateAudioWriter() override;
 };
 
 class FAudioWaveWriter final : public IAudioWriter

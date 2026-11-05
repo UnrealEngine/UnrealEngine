@@ -375,7 +375,7 @@ public:
 		return nullptr;
 	}
 
-	virtual void OnToolEnded(UInteractiveTool* DeadTool) {
+	virtual void OnToolEnded(UInteractiveTool* DeadTool) override {
 		ToolDisplayProperties = nullptr;
 	}
 

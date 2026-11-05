@@ -61,7 +61,7 @@ public:
 	EColorArithmeticOperation Operation;
 
 	// UCustomizableObjectNode interface
-	virtual bool IsAffectedByLOD() const { return false; }
+	virtual bool IsAffectedByLOD() const override { return false; }
 
 };
 

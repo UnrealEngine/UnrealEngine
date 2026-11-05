@@ -61,7 +61,7 @@ public:
 	UNREALED_API virtual bool DisallowMouseDeltaTracking() const override;
 	UNREALED_API virtual bool RequiresLegacyViewportInteractions() const override;
 	UNREALED_API virtual bool GetCursor(EMouseCursor::Type& OutCursor) const override;
-	UNREALED_API virtual bool GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const;
+	UNREALED_API virtual bool GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const override;
 	UNREALED_API virtual bool CanAutoSave() const override;
 	UNREALED_API virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
 	UNREALED_API virtual bool ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const override;

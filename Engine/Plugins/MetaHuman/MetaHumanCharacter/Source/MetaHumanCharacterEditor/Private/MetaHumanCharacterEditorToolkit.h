@@ -18,8 +18,8 @@ public:
 	virtual ~FMetaHumanCharacterEditorToolkit();
 
 	//~Begin FBaseAssetToolkit interface
-	virtual FName GetToolkitFName() const;
-	virtual FText GetBaseToolkitName() const;
+	virtual FName GetToolkitFName() const override;
+	virtual FText GetBaseToolkitName() const override;
 	virtual void CreateEditorModeManager() override;
 	virtual void SaveAsset_Execute() override;
 	virtual void InitToolMenuContext(struct FToolMenuContext& InMenuContext) override;

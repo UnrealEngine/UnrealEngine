@@ -56,6 +56,6 @@ namespace UE::Dataflow
 		{ return (InViewMode.GetName() == ViewModeClass::Name); }
 
 #define UE_DATAFLOW_IRENDERABLE_SETTINGS(RenderSettingsClass) \
-	virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const \
+	virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const override \
 		{ OutArray.Add(RenderSettingsClass::StaticClass()); }
 

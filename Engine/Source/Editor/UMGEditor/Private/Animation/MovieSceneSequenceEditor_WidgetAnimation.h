@@ -13,7 +13,7 @@
 
 struct FMovieSceneSequenceEditor_WidgetAnimation : FMovieSceneSequenceEditor
 {
-	virtual bool CanCreateEvents(UMovieSceneSequence* InSequence) const
+	virtual bool CanCreateEvents(UMovieSceneSequence* InSequence) const override
 	{
 		return true;
 	}

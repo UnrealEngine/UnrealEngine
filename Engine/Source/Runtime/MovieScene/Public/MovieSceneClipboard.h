@@ -131,7 +131,7 @@ private:
 		TKey(T InValue) : Value(MoveTemp(InValue)) {}
 
 		/** Find a conversion from this type to the specified destination type */
-		virtual FConversionFunction* FindConversionTo(FName DestinationTypeName) const
+		virtual FConversionFunction* FindConversionTo(FName DestinationTypeName) const override
 		{
 			TMap<FName, FConversionFunction>* ConversionBucket = ConversionMap.Find(MovieSceneClipboard::GetKeyTypeName<T>());
 			if (ConversionBucket)
@@ -142,13 +142,13 @@ private:
 		}
 
 		/** Get the name of this value type */
-		virtual FName GetTypeName() const
+		virtual FName GetTypeName() const override
 		{
 			return MovieSceneClipboard::GetKeyTypeName<T>();
 		}
 
 		/** Copy this value to another destination ptr */
-		virtual void CopyTo(TInlineValue<IKey, 64>& OutDest) const
+		virtual void CopyTo(TInlineValue<IKey, 64>& OutDest) const override
 		{
 			OutDest = TKey(Value);
 		}

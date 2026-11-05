@@ -28,7 +28,7 @@ public:
 
 	// ~Begin UObject interface
 #if WITH_EDITOR
-	UE_API virtual void PostLoad();
+	UE_API virtual void PostLoad() override;
 #endif
 	// ~End UObject interface
 

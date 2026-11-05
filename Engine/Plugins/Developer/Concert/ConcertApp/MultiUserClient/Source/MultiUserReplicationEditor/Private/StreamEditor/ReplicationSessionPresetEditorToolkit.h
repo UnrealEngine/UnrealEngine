@@ -20,7 +20,7 @@ namespace UE::MultiUserReplicationEditor
 		FReplicationSessionPresetEditorToolkit(UAssetEditor* InOwningAssetEditor);
 
 		//~ Begin FAssetEditorToolkit Interface
-		virtual void CreateWidgets();
+		virtual void CreateWidgets() override;
 		virtual void SetEditingObject(UObject* InObject) override;
 		virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;
 		virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;

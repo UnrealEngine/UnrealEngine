@@ -31,7 +31,7 @@ public:
 	}
 
 	/** IDetailCustomization interface */
-	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder);
+	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
 private:
 	enum class ERangeBoundValueType

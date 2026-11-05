@@ -13,8 +13,8 @@ namespace UE::MeshPartition
 	class FMeshPreviewVisualizer : public FComponentVisualizer
 	{
 	public:
-		virtual bool VisProxyHandleClick(FEditorViewportClient* ViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click);
-		virtual bool ShouldAutoSelectElementOnHandleClick() const { return false; } // we handle selection in VisProxyHandleClick
+		virtual bool VisProxyHandleClick(FEditorViewportClient* ViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click) override;
+		virtual bool ShouldAutoSelectElementOnHandleClick() const override { return false; } // we handle selection in VisProxyHandleClick
 	};
 
 } // namespace UE::MeshPartition

@@ -305,7 +305,7 @@ public:
 	}
 
 	//~ Begin FLiveLinkHubApplicationMode interface
-	virtual FSlateIcon GetModeIcon() const
+	virtual FSlateIcon GetModeIcon() const override
 	{
 		return FSlateIcon("LiveLinkStyle", TEXT("LiveLinkHub.Subjects.Icon"));
 	}

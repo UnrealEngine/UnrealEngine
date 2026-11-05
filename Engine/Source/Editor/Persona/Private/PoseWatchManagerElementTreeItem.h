@@ -29,7 +29,7 @@ public:
 	virtual FString GetDisplayString() const override;
 	virtual TSharedRef<SWidget> GenerateLabelWidget(IPoseWatchManager& Outliner, const STableRow<FPoseWatchManagerTreeItemPtr>& InRow) override;
 	virtual bool GetVisibility() const override;
-	virtual bool IsAssignedFolder() const;
+	virtual bool IsAssignedFolder() const override;
 	virtual void SetIsVisible(const bool bVisible) override;
 	virtual TSharedPtr<SWidget> CreateContextMenu() override;
 	virtual void OnRemoved() override;

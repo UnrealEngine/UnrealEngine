@@ -81,16 +81,16 @@ namespace WidgetHelpers
 
 struct FFilmOverlay_None : IFilmOverlay
 {
-	FText GetDisplayName() const { return LOCTEXT("OverlayDisabled", "Disabled"); }
+	FText GetDisplayName() const override { return LOCTEXT("OverlayDisabled", "Disabled"); }
 	
-	FText GetToolTip() const
+	FText GetToolTip() const override
 	{
 		return FCinematicViewportCommands::Get().Disabled.Get()->GetInputText();
 	}
 
-	const FSlateBrush* GetThumbnail() const { return FLevelSequenceEditorStyle::Get()->GetBrush("FilmOverlay.Disabled"); }
+	const FSlateBrush* GetThumbnail() const override { return FLevelSequenceEditorStyle::Get()->GetBrush("FilmOverlay.Disabled"); }
 
-	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
 	{
 	}
 };
@@ -104,7 +104,7 @@ struct FFilmOverlay_Grid : IFilmOverlay
 		BrushName = *FString::Printf(TEXT("FilmOverlay.Grid%dx%d"), NumDivsH, NumDivsV);
 	}
 
-	FText GetDisplayName() const
+	FText GetDisplayName() const override
 	{
 		return FText::Format(
 			LOCTEXT("GridNameFormat", "Grid ({0}x{1})"),
@@ -113,7 +113,7 @@ struct FFilmOverlay_Grid : IFilmOverlay
 		);
 	}
 	
-	FText GetToolTip() const
+	FText GetToolTip() const override
 	{
 		if (NumDivsH == 2 && NumDivsV == 2)
 		{
@@ -129,12 +129,12 @@ struct FFilmOverlay_Grid : IFilmOverlay
 		}
 	}
 
-	const FSlateBrush* GetThumbnail() const
+	const FSlateBrush* GetThumbnail() const override
 	{
 		return FLevelSequenceEditorStyle::Get()->GetBrush(BrushName);
 	}
 
-	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
 	{
 		const int32 IntervalH = AllottedGeometry.GetLocalSize().X / NumDivsH;
 		const int32 IntervalV = AllottedGeometry.GetLocalSize().Y / NumDivsV;
@@ -183,13 +183,13 @@ private:
 
 struct FFilmOverlay_Rabatment : IFilmOverlay
 {
-	FText GetDisplayName() const { return LOCTEXT("RabatmentName", "Rabatment"); }
+	FText GetDisplayName() const override { return LOCTEXT("RabatmentName", "Rabatment"); }
 
-	FText GetToolTip() const { return FCinematicViewportCommands::Get().Rabatment.Get()->GetInputText(); }
+	FText GetToolTip() const override { return FCinematicViewportCommands::Get().Rabatment.Get()->GetInputText(); }
 
-	const FSlateBrush* GetThumbnail() const { return FLevelSequenceEditorStyle::Get()->GetBrush("FilmOverlay.Rabatment"); }
+	const FSlateBrush* GetThumbnail() const override { return FLevelSequenceEditorStyle::Get()->GetBrush("FilmOverlay.Rabatment"); }
 
-	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
 	{
 		FVector2D Position(AllottedGeometry.Size.X / 2, AllottedGeometry.Size.Y / 2);
 		float Size = FMath::Min(AllottedGeometry.Size.X, AllottedGeometry.Size.Y) * .1f;
@@ -226,10 +226,10 @@ struct FFilmOverlay_Rabatment : IFilmOverlay
 
 struct FFilmOverlay_Crosshair : IFilmOverlay
 {
-	FText GetDisplayName() const { return LOCTEXT("CrosshairName", "Crosshair"); }
-	FText GetToolTip() const { return FCinematicViewportCommands::Get().Crosshair.Get()->GetInputText(); }
-	const FSlateBrush* GetThumbnail() const { return FLevelSequenceEditorStyle::Get()->GetBrush("FilmOverlay.Crosshair"); }
-	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+	FText GetDisplayName() const override { return LOCTEXT("CrosshairName", "Crosshair"); }
+	FText GetToolTip() const override { return FCinematicViewportCommands::Get().Crosshair.Get()->GetInputText(); }
+	const FSlateBrush* GetThumbnail() const override { return FLevelSequenceEditorStyle::Get()->GetBrush("FilmOverlay.Crosshair"); }
+	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
 	{
 		FVector2D Position(AllottedGeometry.Size.X / 2, AllottedGeometry.Size.Y / 2);
 		float Size = FMath::Min(AllottedGeometry.Size.X, AllottedGeometry.Size.Y) * .1f;
@@ -293,8 +293,8 @@ struct FFilmOverlay_SafeFrame : IFilmOverlay
 		Tint = InColor;
 	}
 
-	FText GetDisplayName() const { return DisplayName; }
-	FText GetToolTip() const
+	FText GetDisplayName() const override { return DisplayName; }
+	FText GetToolTip() const override
 	{
 		if (GetDisplayName().EqualTo(FCinematicViewportCommands::Get().ActionSafe->GetLabel()))
 		{
@@ -311,9 +311,9 @@ struct FFilmOverlay_SafeFrame : IFilmOverlay
 		return GetDisplayName();
 	}
 
-	const FSlateBrush* GetThumbnail() const { return nullptr; }
+	const FSlateBrush* GetThumbnail() const override { return nullptr; }
 
-	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
 	{
 		FVector2D TopLeft = AllottedGeometry.GetLocalSize() * ((100.f - SizePercentage) * .5f) / 100.f;
 		FVector2D BottomRight = AllottedGeometry.GetLocalSize() - TopLeft;
@@ -395,12 +395,12 @@ struct FFilmOverlay_LetterBox : IFilmOverlay
 		Tint = FLinearColor(0.f, 0.f, 0.f, .5f);
 	}
 
-	FText GetDisplayName() const { return LOCTEXT("LetterboxMask", "Letterbox Mask"); }
-	FText GetToolTip() const { return FCinematicViewportCommands::Get().Letterbox.Get()->GetInputText(); }
+	FText GetDisplayName() const override { return LOCTEXT("LetterboxMask", "Letterbox Mask"); }
+	FText GetToolTip() const override { return FCinematicViewportCommands::Get().Letterbox.Get()->GetInputText(); }
 
-	const FSlateBrush* GetThumbnail() const { return nullptr; }
+	const FSlateBrush* GetThumbnail() const override { return nullptr; }
 
-	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+	void Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
 	{
 		const FSlateBrush* Brush = FAppStyle::GetBrush("WhiteBrush");
 

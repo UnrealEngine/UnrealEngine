@@ -333,8 +333,8 @@ public:
 	UE_API UEditorValidatorSubsystem();
 
 	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection);
-	UE_API virtual void Deinitialize();
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
 	/**
 	 * Push a new request to temporarily disable "validate on save".

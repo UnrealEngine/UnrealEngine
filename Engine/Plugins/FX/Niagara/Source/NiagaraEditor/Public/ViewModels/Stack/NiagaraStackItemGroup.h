@@ -76,5 +76,5 @@ public:
 
 	NIAGARAEDITOR_API virtual EStackRowStyle GetStackRowStyle() const override;
 
-	NIAGARAEDITOR_API virtual bool GetCanExpand() const;
+	NIAGARAEDITOR_API virtual bool GetCanExpand() const override;
 };

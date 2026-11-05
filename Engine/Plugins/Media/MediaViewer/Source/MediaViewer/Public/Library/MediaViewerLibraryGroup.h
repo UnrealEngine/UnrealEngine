@@ -57,7 +57,7 @@ public:
 	bool IsDynamic() const;
 
 	//~ Begin FMediaViewerLibraryEntry
-	virtual UE::MediaViewer::EMediaViewerLibraryEntryType GetEntryType() const { return UE::MediaViewer::EMediaViewerLibraryEntryType::Group; }
+	virtual UE::MediaViewer::EMediaViewerLibraryEntryType GetEntryType() const override { return UE::MediaViewer::EMediaViewerLibraryEntryType::Group; }
 	//~ End FMediaViewerLibraryEntry
 
 protected:

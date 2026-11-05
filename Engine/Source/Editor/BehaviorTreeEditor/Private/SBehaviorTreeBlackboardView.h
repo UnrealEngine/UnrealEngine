@@ -50,7 +50,7 @@ class FEdGraphSchemaAction_BlackboardEntry : public FEdGraphSchemaAction_Dummy
 {
 public:
 	static FName StaticGetTypeId();
-	virtual FName GetTypeId() const;
+	virtual FName GetTypeId() const override;
 
 	FEdGraphSchemaAction_BlackboardEntry( TWeakObjectPtr<UBlackboardData> InBlackboardData, FBlackboardEntry& InKey, bool bInIsInherited );
 

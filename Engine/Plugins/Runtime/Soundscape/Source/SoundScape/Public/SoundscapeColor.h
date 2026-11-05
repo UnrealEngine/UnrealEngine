@@ -305,7 +305,7 @@ class SOUNDSCAPE_API UActiveSoundscapeColorVoice : public UObject
 
 public:
 	// ~UObject Interface
-	void BeginDestroy();
+	void BeginDestroy() override;
 	//~UObject Interface End
 
 	UPROPERTY(EditAnywhere, Category = "Soundscape|Color")

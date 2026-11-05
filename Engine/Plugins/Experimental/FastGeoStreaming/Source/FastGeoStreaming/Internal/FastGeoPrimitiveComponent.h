@@ -55,7 +55,7 @@ public:
 	bool IsDrawnInGame() const;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
 	void SetCustomPrimitiveData(TConstArrayView<float> InCustomPrimitiveData);
-	void UpdateVisibility();
+	void UpdateVisibility() override;
 	EComponentMobility::Type GetMobility() const;
 	UFastGeoSurrogateComponent* GetSurrogateComponent() const;
 

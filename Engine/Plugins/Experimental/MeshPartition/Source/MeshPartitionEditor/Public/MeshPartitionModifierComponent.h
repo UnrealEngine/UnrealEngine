@@ -138,19 +138,19 @@ class IBaseMeshProviderOp : public MeshPartition::IModifierBackgroundOp
 public:
 	IBaseMeshProviderOp(const FName& InOperationName) : MeshPartition::IModifierBackgroundOp(InOperationName) {};
 
-	virtual void GetInstancesInBounds(const FBox& InBounds, TArray<FInstanceInfo>& OutInstanceInfos) const {}
+	virtual void GetInstancesInBounds(const FBox& InBounds, TArray<FInstanceInfo>& OutInstanceInfos) const override {}
 
 	/**
 	* Modify the provided MeshView for the given instance.
 	* @param InMeshView The view to the mega mesh that this component is allowed to modify. Modifiers can only affect the mesh within their defined bounds. The view enforces this constraint.
 	* @param InTransform The World Transform of the modified mesh.
 	*/
-	virtual void ApplyModifications(MeshPartition::FMeshView& InMeshView, const FTransform3d& InTransform, const FInstanceInfo& InInstanceInfo) const {}
+	virtual void ApplyModifications(MeshPartition::FMeshView& InMeshView, const FTransform3d& InTransform, const FInstanceInfo& InInstanceInfo) const override {}
 
 	/**
 	* Flag which controls whether builds including this modifier are allowed to be cached in DDC.
 	*/
-	virtual bool DisableDDCWrite() const { return false; }
+	virtual bool DisableDDCWrite() const override { return false; }
 };
 }
 
@@ -228,7 +228,7 @@ public:
 	UE_API virtual void OnRegister() override;
 	UE_API virtual void OnUnregister() override;
 	UE_API virtual void OnComponentDestroyed(bool bInDestroyingHierarchy) override;
-	UE_API virtual TUniquePtr<FWorldPartitionComponentDesc> CreateClassComponentDesc() const;
+	UE_API virtual TUniquePtr<FWorldPartitionComponentDesc> CreateClassComponentDesc() const override;
 	UE_API virtual void CheckForErrors() override;
 	UE_API virtual FBox GetStreamingBoundsEditor() const override;
 	UE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;

@@ -21,7 +21,7 @@ public:
 	virtual bool SetValueFromDisplayName(const FText& TextValue, FNiagaraVariable& Variable) const override;
 	virtual FText GetSearchTextFromValue(const FNiagaraVariable& AllocatedVariable) const override;
 	virtual FText GetStackDisplayText(const FNiagaraVariable& Variable) const override;
-	virtual bool SupportsClipboardPortableValues() const { return true; }
+	virtual bool SupportsClipboardPortableValues() const override { return true; }
 	virtual bool TryUpdateClipboardPortableValueFromTypedValue(const FNiagaraTypeDefinition& InSourceType, const FNiagaraVariant& InSourceValue, FNiagaraClipboardPortableValue& InTargetClipboardPortableValue) const override;
 	virtual bool TryUpdateTypedValueFromClipboardPortableValue(const FNiagaraClipboardPortableValue& InSourceClipboardPortableValue, const FNiagaraTypeDefinition& InTargetType, FNiagaraVariant& InTargetValue) const override;
 	virtual bool CanBeSelectValue() const override { return true; }

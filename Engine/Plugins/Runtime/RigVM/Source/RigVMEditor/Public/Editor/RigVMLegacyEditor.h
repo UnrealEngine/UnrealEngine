@@ -163,10 +163,10 @@ protected:
 	virtual bool ReparentBlueprint_IsVisible() const override { return FRigVMEditorBase::ReparentBlueprint_IsVisible(); }
 	virtual FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph) override { return FRigVMEditorBase::OnSpawnGraphNodeByShortcut(InChord, InPosition, InGraph); }
 	virtual bool ShouldLoadBPLibrariesFromAssetRegistry() override { return FRigVMEditorBase::ShouldLoadBPLibrariesFromAssetRegistry(); }
-	virtual bool ShouldOpenGraphByDefault() const { return FRigVMEditorBase::ShouldOpenGraphByDefault(); }
+	virtual bool ShouldOpenGraphByDefault() const override { return FRigVMEditorBase::ShouldOpenGraphByDefault(); }
 	virtual void AddNewFunctionVariant(const UEdGraph* InOriginalFunction) override { return FRigVMEditorBase::AddNewFunctionVariant(InOriginalFunction); }
 	virtual bool SelectLocalVariable(const UEdGraph* Graph, const FName& VariableName) override { return FRigVMEditorBase::SelectLocalVariable(Graph, VariableName); }
-	virtual void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList) { return FRigVMEditorBase::OnCreateGraphEditorCommands(GraphEditorCommandsList); }
+	virtual void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList) override { return FRigVMEditorBase::OnCreateGraphEditorCommands(GraphEditorCommandsList); }
 	virtual void Compile() override { return FRigVMEditorBase::Compile(); }
 	virtual void SaveAsset_Execute() override { return FRigVMEditorBase::SaveAsset_Execute(); }
 	virtual void SaveAssetAs_Execute() override { return FRigVMEditorBase::SaveAssetAs_Execute(); }

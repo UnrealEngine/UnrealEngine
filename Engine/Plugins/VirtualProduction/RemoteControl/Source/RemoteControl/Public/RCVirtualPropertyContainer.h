@@ -190,7 +190,7 @@ public:
 
 #if WITH_EDITOR
 	/** Called after applying a transaction to the object. Used to broadcast Undo related container changes to UI. */
-	virtual void PostEditUndo();
+	virtual void PostEditUndo() override;
 
 	/** Delegate when the value is being scrubbed in UI*/
 	virtual void OnPreChangePropertyValue(const FPropertyChangedEvent& PropertyChangedEvent) {}

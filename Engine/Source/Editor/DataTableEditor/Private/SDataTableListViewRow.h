@@ -91,7 +91,7 @@ public:
 
 	const TArray<FText>& GetCellValues() const;
 
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent);
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 
 	void SetRowForRename();
 
@@ -108,7 +108,7 @@ private:
 	void OnRowDragEnter(const FDragDropEvent& DragDropEvent);
 	void OnRowDragLeave(const FDragDropEvent& DragDropEvent);
 
-	virtual const FSlateBrush* GetBorder() const;
+	virtual const FSlateBrush* GetBorder() const override;
 
 	TSharedRef<SWidget> MakeRowActionsMenu();
 
@@ -131,7 +131,7 @@ public:
 
 	FDataTableRowDragDropOp(TSharedPtr<SDataTableListViewRow> InRow);
 
-	void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent);
+	void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
 
 	TSharedPtr<SWidget> DecoratorWidget;
 

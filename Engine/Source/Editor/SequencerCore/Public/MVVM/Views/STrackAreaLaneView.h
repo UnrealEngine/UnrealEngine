@@ -27,8 +27,8 @@ public:
 	UE_API void Construct(const FArguments& InArgs, const FViewModelPtr& InViewModel, TSharedPtr<STrackAreaView> InTrackAreaView);
 
 	/*~ ITrackLaneWidget */
-	UE_API virtual TSharedRef<const SWidget> AsWidget() const;
-	UE_API virtual FTrackLaneScreenAlignment GetAlignment(const ITrackLaneWidgetSpace& InScreenSpace, const FGeometry& InParentGeometry) const;
+	UE_API virtual TSharedRef<const SWidget> AsWidget() const override;
+	UE_API virtual FTrackLaneScreenAlignment GetAlignment(const ITrackLaneWidgetSpace& InScreenSpace, const FGeometry& InParentGeometry) const override;
 
 	UE_API FTimeToPixel GetRelativeTimeToPixel() const;
 

@@ -301,9 +301,9 @@ class UModelingToolsModeCustomizationSettings : public UDeveloperSettings
 public:
 	// UDeveloperSettings overrides
 
-	virtual FName GetContainerName() const { return FName("Editor"); }
-	virtual FName GetCategoryName() const { return FName("Plugins"); }
-	virtual FName GetSectionName() const { return FName("ModelingMode"); }
+	virtual FName GetContainerName() const override { return FName("Editor"); }
+	virtual FName GetCategoryName() const override { return FName("Plugins"); }
+	virtual FName GetSectionName() const override { return FName("ModelingMode"); }
 
 	UE_API virtual FText GetSectionText() const override;
 	UE_API virtual FText GetSectionDescription() const override;

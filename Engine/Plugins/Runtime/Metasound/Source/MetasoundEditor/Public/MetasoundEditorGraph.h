@@ -316,7 +316,7 @@ public:
 	virtual int32 GetSortOrderIndex() const PURE_VIRTUAL(UMetasoundEditorGraphVertex::GetSortOrderIndex, return 0; )
 
 	/** Sets the DataType assigned to this member. */
-	virtual void SetDataType(FName DataType, bool bPostTransaction = true) PURE_VIRTUAL(UMetasoundEditorGraphVertex::SetDataType, )
+	virtual void SetDataType(FName DataType, bool bPostTransaction = true) override PURE_VIRTUAL(UMetasoundEditorGraphVertex::SetDataType, )
 
 	/** Sets the SortOrderIndex assigned to this member. */
 	virtual void SetSortOrderIndex(int32 InSortOrderIndex) PURE_VIRTUAL(UMetasoundEditorGraphVertex::SetSortOrderIndex, )

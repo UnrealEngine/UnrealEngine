@@ -37,7 +37,7 @@ public:
 protected:
 
 	UE_DEPRECATED_OVERRIDE(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.")
-	UE_API virtual bool AllowLaserSmoothing() const;
+	UE_API virtual bool AllowLaserSmoothing() const override;
 
 private:
 

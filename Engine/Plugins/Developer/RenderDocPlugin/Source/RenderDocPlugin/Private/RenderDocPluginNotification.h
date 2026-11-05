@@ -21,8 +21,8 @@ public:
 
 protected:
 	/** FTickableGameObject interface */
-	virtual void Tick(float DeltaTime);
-	virtual ETickableTickType GetTickableTickType() const { return ETickableTickType::Always; }
+	virtual void Tick(float DeltaTime) override;
+	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }
 	virtual TStatId GetStatId() const override;
 	virtual bool IsTickableWhenPaused() const override { return true; }
 	virtual bool IsTickableInEditor() const override { return true; }

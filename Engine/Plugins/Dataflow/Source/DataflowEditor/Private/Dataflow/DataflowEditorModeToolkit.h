@@ -38,7 +38,7 @@ struct FDataflowEditorModeToolPalette
 class FDataflowEditorModeToolkit : public FBaseCharacterFXEditorModeToolkit
 {
 public:
-	UE_API void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode);
+	UE_API void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
 
 	//~ Begin FBaseCharacterFXEditorModeToolkit interface
 	UE_API virtual const FSlateBrush* GetActiveToolIcon(const FString& Identifier) const override;

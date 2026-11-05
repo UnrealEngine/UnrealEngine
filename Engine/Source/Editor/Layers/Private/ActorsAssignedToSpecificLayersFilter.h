@@ -21,7 +21,7 @@ public:
 	 *	@param	InItem	The Item to check 
 	 *	@return			Whether the specified Item passed the filter
 	 */
-	virtual bool PassesFilterImpl(const FActorTreeItem& InItem) const
+	virtual bool PassesFilterImpl(const FActorTreeItem& InItem) const override
 	{
 		const AActor* InActor = InItem.Actor.Get();
 		if( LayerNames.Num() == 0 )

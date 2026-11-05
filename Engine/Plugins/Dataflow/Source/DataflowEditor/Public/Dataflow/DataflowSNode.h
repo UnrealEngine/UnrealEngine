@@ -63,7 +63,7 @@ private:
 	/** Callback function executed when Add pin button is clicked */
 	UE_API virtual FReply OnAddPin() override;
 	/** Checks whether Add pin button should currently be visible */
-	UE_API virtual EVisibility IsAddPinButtonVisible() const;
+	UE_API virtual EVisibility IsAddPinButtonVisible() const override;
 
 	/** when clicking on the show/hide input pins button */
 	UE_API FReply OnShowHideInputs();
@@ -71,7 +71,7 @@ private:
 	UE_API const FSlateBrush* GetPinButtonImage() const;
 
 	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
-	UE_API virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle);
+	UE_API virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle) override;
 	UE_API virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 
 	TObjectPtr<UDataflowEdNode> DataflowGraphNode = nullptr;	

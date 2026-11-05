@@ -28,7 +28,7 @@ public:
 	// URigVMUnitNode interface
 	UE_API virtual FString GetNodeTitle() const override;
 	UE_API virtual FLinearColor GetNodeColor() const override;
-	UE_API virtual FName GetMethodName() const;
+	UE_API virtual FName GetMethodName() const override;
 	UE_API virtual  FText GetToolTipText() const override;
 	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;
 

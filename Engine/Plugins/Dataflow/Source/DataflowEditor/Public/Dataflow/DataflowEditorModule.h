@@ -20,8 +20,8 @@ public:
 	static UE_API const FColor SurfaceColor;
 
 	/** IModuleInterface implementation */
-	UE_API virtual void StartupModule();
-	UE_API virtual void ShutdownModule();
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 private:
 

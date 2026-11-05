@@ -46,7 +46,7 @@ protected:
 private:
 	TSharedRef<SWidget> CreateStackBox();
 	
-	virtual TSharedRef<SRowEditor> CreateRowEditor(UDataTable* Table);
+	virtual TSharedRef<SRowEditor> CreateRowEditor(UDataTable* Table) override;
 
 	/** Details view */
 	TSharedPtr< class IDetailsView > DetailsView;

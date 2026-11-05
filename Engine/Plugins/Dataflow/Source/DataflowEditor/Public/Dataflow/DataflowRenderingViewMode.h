@@ -79,7 +79,7 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API virtual FText GetButtonText() const override;
 		DATAFLOWEDITOR_API virtual FText GetTooltipText() const override;
 		DATAFLOWEDITOR_API virtual FRotator GetViewportOrientation() const override;
-		virtual bool CanDisplayGizmo() const { return true; }
+		virtual bool CanDisplayGizmo() const override { return true; }
 	};
 
 	// UV view mode (same as 2D but with a different name and button text)

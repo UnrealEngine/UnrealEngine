@@ -237,13 +237,13 @@ public:
 
 	virtual void FlagTickable() override;
 
-	void SetCameraOverride(TSharedPtr<class FEditorCameraController> NewCamera)
+	void SetCameraOverride(TSharedPtr<class FEditorCameraController> NewCamera) override
 	{
 		CameraOverride = NewCamera;
 		OnCameraOverrideChanged.Broadcast();
 	}
 
-	TSharedPtr<FEditorCameraController> GetCurrentCameraOverride() const
+	TSharedPtr<FEditorCameraController> GetCurrentCameraOverride() const override
 	{
 		return CameraOverride;
 	}
@@ -252,7 +252,7 @@ public:
 	/** FPreviewScene interface */
 	virtual void Tick(float InDeltaTime) override;
 	virtual bool IsTickable() const override;
-	virtual ETickableTickType GetTickableTickType() const { return ETickableTickType::Conditional; }
+	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Conditional; }
 	virtual void AddComponent(class UActorComponent* Component, const FTransform& LocalToWorld, bool bAttachToRoot = false) override;
 	virtual void RemoveComponent(class UActorComponent* Component) override;
 
@@ -321,7 +321,7 @@ public:
 	int32 GetSelectedBoneIndex() { return SelectedBoneIndex; }
 
 	/** Broadcasts that a mesh viewport click occurred */
-	virtual bool BroadcastMeshClick(HActor* HitProxy, const FViewportClick& Click) {
+	virtual bool BroadcastMeshClick(HActor* HitProxy, const FViewportClick& Click) override {
 		OnMeshClick.Broadcast(HitProxy, Click); return OnMeshClick.IsBound(); }
 
 	/** Override for preview component selection to inform the editor we consider it selected */

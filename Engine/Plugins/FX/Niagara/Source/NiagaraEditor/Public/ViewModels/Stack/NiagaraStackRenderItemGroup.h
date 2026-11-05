@@ -24,7 +24,7 @@ public:
 
 	TSharedPtr<INiagaraStackRenderersOwner> GetRenderersOwner() const { return RenderersOwner; }
 
-	NIAGARAEDITOR_API virtual bool GetCanExpandInOverview() const;
+	NIAGARAEDITOR_API virtual bool GetCanExpandInOverview() const override;
 
 	virtual bool SupportsPaste() const override { return true; }
 	NIAGARAEDITOR_API virtual bool TestCanPasteWithMessage(const UNiagaraClipboardContent* ClipboardContent, FText& OutMessage) const override;

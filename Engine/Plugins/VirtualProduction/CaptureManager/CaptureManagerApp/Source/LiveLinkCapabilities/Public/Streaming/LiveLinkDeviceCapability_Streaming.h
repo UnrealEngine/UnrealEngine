@@ -19,10 +19,10 @@ public:
 	ULiveLinkDeviceCapability_Streaming() = default;
 
 	/** Called at completion of Live Link device subsystem initialization. */
-	virtual void OnDeviceSubsystemInitialized();
+	virtual void OnDeviceSubsystemInitialized() override;
 
 	/** Called at the beginning of Live Link device subsystem de-initialization. */
-	virtual void OnDeviceSubsystemDeinitializing();
+	virtual void OnDeviceSubsystemDeinitializing() override;
 
 	virtual SHeaderRow::FColumn::FArguments& GenerateHeaderForColumn(const FName InColumnId, SHeaderRow::FColumn::FArguments& InArgs) override;
 	virtual TSharedPtr<SWidget> GenerateWidgetForColumn(const FName InColumnId, const FLiveLinkDeviceWidgetArguments& InArgs, ULiveLinkDevice* InDevice) override;

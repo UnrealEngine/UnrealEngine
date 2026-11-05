@@ -42,7 +42,7 @@ public:
 	/** Called by engine when duplicate actors ends */
 	virtual void OnDuplicateActorsEnd() override;
 	
-	virtual bool IsActorDisplayable(const AActor* InActor) const;
+	virtual bool IsActorDisplayable(const AActor* InActor) const override;
 
 	// Get an actor (or proxy actor) from the row handle
 	// TODO: This moves a lot of the proxy dependencies to this one function to make it easier to remove in the future

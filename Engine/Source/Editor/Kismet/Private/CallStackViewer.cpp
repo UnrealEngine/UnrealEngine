@@ -154,7 +154,7 @@ public:
 	void JumpToSelectedEntry();
 
 	/** SWidget interface */
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent );
+	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
 	TSharedPtr<SCallStackTree> CallStackTreeWidget;
 	TArray<TSharedRef<FCallStackRow>>* CallStackSource;
@@ -192,7 +192,7 @@ public:
 		}
 	}
 
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& InColumnName )
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& InColumnName ) override
 	{
 		TSharedPtr<FCallStackRow> CallStackEntryPinned = CallStackEntry.Pin();
 

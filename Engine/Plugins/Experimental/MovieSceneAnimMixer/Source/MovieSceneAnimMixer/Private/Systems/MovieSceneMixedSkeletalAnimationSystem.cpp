@@ -85,7 +85,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 		Linker = InLinker;
 	}
 
-	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const
+	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const override
 	{
 		InOutEntityComponentTypes->SetAll(
 		{
@@ -108,7 +108,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 		}
 	}
 
-	virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const
+	virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const override
 	{
 		const int32 Num = Allocation->Num();
 		FEntityAllocationWriteContext WriteContext = FEntityAllocationWriteContext::NewAllocation();

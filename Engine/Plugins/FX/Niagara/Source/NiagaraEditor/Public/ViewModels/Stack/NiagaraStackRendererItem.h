@@ -77,7 +77,7 @@ public:
 	NIAGARAEDITOR_API virtual bool TestCanResetToBaseWithMessage(FText& OutCanResetToBaseMessage) const override;
 	NIAGARAEDITOR_API virtual void ResetToBase() override;
 
-	NIAGARAEDITOR_API virtual bool GetShouldShowInOverview() const;
+	NIAGARAEDITOR_API virtual bool GetShouldShowInOverview() const override;
 
 	static NIAGARAEDITOR_API TArray<FNiagaraVariable> GetMissingVariables(UNiagaraRendererProperties* RendererProperties, const FVersionedNiagaraEmitterData* EmitterData);
 	static NIAGARAEDITOR_API bool AddMissingVariable(const FVersionedNiagaraEmitterData* EmitterData, const FNiagaraVariable& Variable);

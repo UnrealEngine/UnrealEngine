@@ -24,7 +24,7 @@ public:
 public:
 
 	/** Refreshes the Sequencer Tree to show other outliner items as greyed out if they are not also soloed. */
-	virtual void OnToggleOperationComplete();
+	virtual void OnToggleOperationComplete() override;
 
 protected:
 

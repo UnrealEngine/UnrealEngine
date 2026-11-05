@@ -22,16 +22,16 @@ public:
 	virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
 
 	// Returns the number of samples to render per callback
-	virtual int32 GetDesiredNumSamplesToRenderPerCallback() const;
+	virtual int32 GetDesiredNumSamplesToRenderPerCallback() const override;
 
 	// Optional. Called on audio generator thread right when the generator begins generating.
-	virtual void OnBeginGenerate() { bGeneratingAudio = true; };
+	virtual void OnBeginGenerate() override { bGeneratingAudio = true; };
 
 	// Optional. Called on audio generator thread right when the generator ends generating.
-	virtual void OnEndGenerate() { bGeneratingAudio = false; };
+	virtual void OnEndGenerate() override { bGeneratingAudio = false; };
 
 	// Optional. Can be overridden to end the sound when generating is finished.
-	virtual bool IsFinished() const { return false; };
+	virtual bool IsFinished() const override { return false; };
 
 	void AddAudio(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames);
 
@@ -122,8 +122,8 @@ public:
 	void Reset();
 
 	//~ Begin IPixelStreamingAudioConsumer interface
-	void ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames);
-	void OnConsumerAdded();
-	void OnConsumerRemoved();
+	void ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames) override;
+	void OnConsumerAdded() override;
+	void OnConsumerRemoved() override;
 	//~ End IPixelStreamingAudioConsumer interface
 };

@@ -107,13 +107,13 @@ public:
 
 	// UObject Interface.
 #if WITH_EDITOR
-	virtual bool Modify( bool bAlwaysMarkDirty=true ) { return false; }
+	virtual bool Modify( bool bAlwaysMarkDirty=true ) override { return false; }
 #endif
 	
 	// UEdGraphNode Interface.
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
-	UE_API virtual FLinearColor GetNodeBodyTintColor() const;
+	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
 	UE_API virtual bool ShowPaletteIconOnNode() const override;
 	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	UE_API virtual void AllocateDefaultPins() override;
@@ -126,7 +126,7 @@ public:
 	UE_API virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* InSchema) const override;
 	UE_API virtual void AutowireNewNode(UEdGraphPin* FromPin) override;	
 	virtual bool SupportsCommentBubble() const override { return false; }
-	UE_API virtual bool IsSelectedInEditor() const;
+	UE_API virtual bool IsSelectedInEditor() const override;
 	UE_API virtual bool ShouldDrawNodeAsControlPointOnly(int32& OutInputPinIndex, int32& OutOutputPinIndex) const override;
 	UE_API virtual void BeginDestroy() override;
 #if WITH_EDITOR

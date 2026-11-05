@@ -32,7 +32,7 @@ protected:
 	void DetermineTickWorld();
 
 	//~ Begin IAvaTransitionExecutor
-	virtual TArray<const FAvaTransitionBehaviorInstance*> GetBehaviorInstances(const FAvaTransitionLayerComparator& InComparator) const;
+	virtual TArray<const FAvaTransitionBehaviorInstance*> GetBehaviorInstances(const FAvaTransitionLayerComparator& InComparator) const override;
 	virtual void ForEachBehaviorInstance(TFunctionRef<void(const FAvaTransitionBehaviorInstance&)> InCallable) const override;
 	virtual void Start() override;
 	virtual void Stop() override;

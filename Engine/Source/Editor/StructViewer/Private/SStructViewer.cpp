@@ -746,7 +746,7 @@ public:
 	}
 
 private:
-	FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+	FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override
 	{
 		// If in a Struct Viewer and it has not been loaded, load the struct when double-left clicking.
 		if (bIsInStructViewer)

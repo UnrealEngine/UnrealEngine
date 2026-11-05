@@ -324,7 +324,7 @@ public:
 
 	/** FImaginaryFiBData Interface */
 	virtual bool IsCategory() const override { return true; }
-	virtual bool AreKeysSearchable() const { return bAreKeysSearchable; }
+	virtual bool AreKeysSearchable() const override { return bAreKeysSearchable; }
 	virtual bool IsTagAndValueCategory() const override { return bIsTagAndValue; }
 	virtual bool CanCallFilter(ESearchQueryFilter InSearchQueryFilter) const override;
 	/** End FImaginaryFiBData Interface */
@@ -492,7 +492,7 @@ public:
 
 protected:
 	/** FImaginaryFiBData Interface */
-	virtual bool TrySpecialHandleJsonValue(FText InKey, TSharedPtr< FJsonValue > InJsonValue);
+	virtual bool TrySpecialHandleJsonValue(FText InKey, TSharedPtr< FJsonValue > InJsonValue) override;
 	virtual ESearchableValueStatus GetSearchabilityStatus(FString InKey) override;
 	virtual FSearchResult CreateSearchResult_Internal(FSearchResult InTemplate) const override;
 	virtual void DumpParsedObject_Internal(FArchive& Ar) const override;

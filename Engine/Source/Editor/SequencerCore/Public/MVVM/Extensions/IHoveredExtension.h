@@ -30,10 +30,10 @@ class FHoveredExtensionShim : public IHoveredExtension
 {
 public:
 
-	virtual bool IsHovered() const { return bIsHovered; }
+	virtual bool IsHovered() const override { return bIsHovered; }
 
-	virtual void OnHovered() { bIsHovered = true; }
-	virtual void OnUnhovered() { bIsHovered = false; }
+	virtual void OnHovered() override { bIsHovered = true; }
+	virtual void OnUnhovered() override { bIsHovered = false; }
 
 protected:
 

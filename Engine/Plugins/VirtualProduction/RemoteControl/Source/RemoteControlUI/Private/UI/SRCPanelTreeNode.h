@@ -62,7 +62,7 @@ struct SRCPanelTreeNode : public SCompoundWidget, public IHasProtocolExtensibili
 	virtual TSharedRef<SWidget> GetProtocolWidget(const FName ForColumnName, const FName InProtocolName = NAME_None) override;
 	virtual const bool HasProtocolExtension() const override;
 	virtual const bool GetProtocolBindingsNum() const override;
-	virtual void OnProtocolTextChanged(const FText& InText, const FName InProtocolName);
+	virtual void OnProtocolTextChanged(const FText& InText, const FName InProtocolName) override;
 	virtual const bool SupportsProtocol(const FName& InProtocolName) const override;
 	//~ END : IHasProtocolExtensibility Interface
 

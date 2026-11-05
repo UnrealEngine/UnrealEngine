@@ -2365,7 +2365,7 @@ public:
 		PackageExtensions(OutPackageExtensions)
 	{}
 
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 	{
 		if (bIsDirectory)
 			return true;

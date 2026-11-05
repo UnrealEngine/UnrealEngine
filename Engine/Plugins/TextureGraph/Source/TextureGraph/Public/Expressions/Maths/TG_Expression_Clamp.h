@@ -39,7 +39,7 @@ protected:
 	virtual std::vector<FTG_Variant>	GetEvaluateArgs() override { return std::vector<FTG_Variant>({ Input, MinValue, MaxValue }); }
 	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
 	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
-	virtual bool						ErrorCheckInputTextures() const { return false; }
+	virtual bool						ErrorCheckInputTextures() const override { return false; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -69,7 +69,7 @@ protected:
 	virtual std::vector<FTG_Variant>	GetEvaluateArgs() override { return std::vector<FTG_Variant>({ Input, Min, Max}); }
 	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
 	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
-	virtual bool						ErrorCheckInputTextures() const { return false; }
+	virtual bool						ErrorCheckInputTextures() const override { return false; }
 };
 
 //////////////////////////////////////////////////////////////////////////

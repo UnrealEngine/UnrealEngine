@@ -304,8 +304,8 @@ struct FEngineTestTickActorTickableSlow : FTickableGameObject
 	virtual bool IsTickableWhenPaused() const override { return false; }
 	virtual bool IsTickableInEditor() const override { return false; }
 	UE_DEPRECATED_OVERRIDE(5.5, "Use IsTickable for conditional ticks and SetTickableTickType to change the tick type after initial registration")
-	virtual bool IsAllowedToTick() const { return IsValid(TickActor) && IsValid(TickActor->GetOuter()); }
-	virtual bool IsTickable() const { return TickActor->bShouldIncrementTickCount; }
+	virtual bool IsAllowedToTick() const override { return IsValid(TickActor) && IsValid(TickActor->GetOuter()); }
+	virtual bool IsTickable() const override { return TickActor->bShouldIncrementTickCount; }
 	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Conditional; }
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FEngineTestTickActorTickableSlow, STATGROUP_Tickables); }
 };

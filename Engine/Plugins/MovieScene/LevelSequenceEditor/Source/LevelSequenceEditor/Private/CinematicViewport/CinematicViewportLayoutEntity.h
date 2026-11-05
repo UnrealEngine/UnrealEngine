@@ -23,27 +23,27 @@ public:
 	{}
 
 	virtual TSharedRef<SWidget> AsWidget() const override { return Widget; }
-	virtual TSharedPtr<SLevelViewport> AsLevelViewport() const { return Widget->GetLevelViewport(); }
+	virtual TSharedPtr<SLevelViewport> AsLevelViewport() const override { return Widget->GetLevelViewport(); }
 
-	FName GetType() const
+	FName GetType() const override
 	{
 		static FName CinematicName("Cinematic");
 		return CinematicName;
 	}
 
-	FLevelEditorViewportClient& GetLevelViewportClient() const { return Widget->GetLevelViewport()->GetLevelViewportClient(); }
-	bool IsPlayInEditorViewportActive() const { return Widget->GetLevelViewport()->IsPlayInEditorViewportActive(); }
-	void RegisterGameViewportIfPIE(){ return Widget->GetLevelViewport()->RegisterGameViewportIfPIE(); }
-	void SetKeyboardFocus(){ FSlateApplication::Get().SetKeyboardFocus(Widget->GetLevelViewport()); }
-	void OnLayoutDestroyed()
+	FLevelEditorViewportClient& GetLevelViewportClient() const override { return Widget->GetLevelViewport()->GetLevelViewportClient(); }
+	bool IsPlayInEditorViewportActive() const override { return Widget->GetLevelViewport()->IsPlayInEditorViewportActive(); }
+	void RegisterGameViewportIfPIE() override{ return Widget->GetLevelViewport()->RegisterGameViewportIfPIE(); }
+	void SetKeyboardFocus() override{ FSlateApplication::Get().SetKeyboardFocus(Widget->GetLevelViewport()); }
+	void OnLayoutDestroyed() override
 	{
 		if (IsPlayInEditorViewportActive() || GetLevelViewportClient().IsSimulateInEditorViewport() )
 		{
 			GUnrealEd->EndPlayMap();
 		}
 	}
-	void SaveConfig(const FString& ConfigString){ return Widget->GetLevelViewport()->SaveConfig(ConfigString); }
-	void TakeHighResScreenShot() const {}
+	void SaveConfig(const FString& ConfigString) override{ return Widget->GetLevelViewport()->SaveConfig(ConfigString); }
+	void TakeHighResScreenShot() const override {}
 
 protected:
 

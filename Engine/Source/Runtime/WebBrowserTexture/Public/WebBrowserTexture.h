@@ -76,7 +76,7 @@ public:
 	virtual float GetSurfaceDepth() const override { return 0; }
 	virtual uint32 GetSurfaceArraySize() const override { return 0; }
 	UE_API virtual FGuid GetExternalTextureGuid() const override;
-	virtual ETextureClass GetTextureClass() const { return ETextureClass::Other2DNoSource; }
+	virtual ETextureClass GetTextureClass() const override { return ETextureClass::Other2DNoSource; }
 
 public:
 	//~ UObject interface.

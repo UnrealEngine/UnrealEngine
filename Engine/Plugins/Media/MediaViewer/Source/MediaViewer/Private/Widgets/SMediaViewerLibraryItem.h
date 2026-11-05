@@ -73,7 +73,7 @@ protected:
 
 	FReply OnRemoveButtonClicked();
 
-	FReply OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InPointerEvent);
+	FReply OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InPointerEvent) override;
 
 	bool CanAcceptLibraryItem(const IMediaViewerLibrary::FGroupItem& InDraggedGroupItem) const;
 	void OnLibraryItemDropped(const IMediaViewerLibrary::FGroupItem& InDroppedGroupItem) const;

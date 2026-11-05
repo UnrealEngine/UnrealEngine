@@ -70,12 +70,12 @@ protected:
 
 #if WITH_EDITOR
 	/** Gets the section text for this  */
-	virtual FText GetSectionText() const
+	virtual FText GetSectionText() const override
 	{
 		return SettingsDisplayName;
 	}
 	/** Gets the description for the section, uses the classes ToolTip by default. */
-	virtual FText GetSectionDescription() const
+	virtual FText GetSectionDescription() const override
 	{
 		return SettingsTooltip;
 	}
@@ -109,9 +109,9 @@ protected:
 	/**
 	 * Provides a mechanism to read the section based information into this UObject's properties
 	 */
-	virtual void ReadConfigSettings();
+	virtual void ReadConfigSettings() override;
 	/**
 	 * Provides a mechanism to save this object's properties to the section based ini values
 	 */
-	virtual void WriteConfigSettings();
+	virtual void WriteConfigSettings() override;
 };

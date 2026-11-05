@@ -104,7 +104,7 @@ public:
 
 #if WITH_EDITOR
 	virtual ENiagaraGpuDispatchType GetGpuDispatchType() const override { return ENiagaraGpuDispatchType::TwoD; }
-	virtual FIntVector GetGpuDispatchNumThreads() const { return FIntVector(8, 8, 1); }
+	virtual FIntVector GetGpuDispatchNumThreads() const override { return FIntVector(8, 8, 1); }
 #endif
 
 	virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override {}

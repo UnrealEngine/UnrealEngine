@@ -44,8 +44,8 @@ protected:
 
 	UE_API UMaterialInterface* CreateMaterialReference();
 	TObjectPtr<UMaterialInterface> ReferenceMaterial = nullptr;
-	virtual TObjectPtr<UMaterialInterface> GetMaterial() const { return ReferenceMaterial; }
-	virtual EDrawMaterialAttributeTarget GetRenderedAttributeId() { return EDrawMaterialAttributeTarget::Emissive; }
+	virtual TObjectPtr<UMaterialInterface> GetMaterial() const override { return ReferenceMaterial; }
+	virtual EDrawMaterialAttributeTarget GetRenderedAttributeId() override { return EDrawMaterialAttributeTarget::Emissive; }
 
 private:
 	UE_API void SetMaterialFunctionInternal(UMaterialFunctionInterface* InMaterialFunction);

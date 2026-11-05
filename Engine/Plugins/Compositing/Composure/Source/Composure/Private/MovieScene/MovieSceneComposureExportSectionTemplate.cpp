@@ -160,7 +160,7 @@ struct FStopCapturingShotElementPassToken : IMovieScenePreAnimatedToken
 		: PassName(InPassName)
 	{}
 
-	virtual void RestoreState(UObject& Object, const UE::MovieScene::FRestoreStateParams& Params)
+	virtual void RestoreState(UObject& Object, const UE::MovieScene::FRestoreStateParams& Params) override
 	{
 		IMovieScenePlayer* Player = Params.GetTerminalPlayer();
 		if (!ensure(Player))

@@ -84,7 +84,7 @@ public:
 	virtual bool IsInteractive() const override { return true; }
 	virtual bool CanRename() const override { return true; }
 	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
-	virtual bool CanCustomizeToolbar() const { return true; }
+	virtual bool CanCustomizeToolbar() const override { return true; }
 	virtual bool ShowStatusBar() const override { return true; }
 	virtual bool ShowViewButton() const override { return true; }
 	virtual bool ShowFilterOptions() const override { return true; }
@@ -100,7 +100,7 @@ public:
 	virtual FReply OnKeyDown(const FKeyEvent& InKeyEvent) override;
 	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr TreeItem, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
 
-	virtual bool CanSupportDragAndDrop() const { return true; }
+	virtual bool CanSupportDragAndDrop() const override { return true; }
 	virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override;
 	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
 	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
@@ -212,7 +212,7 @@ public:
 	virtual bool SupportsKeyboardFocus() const override { return false; }
 	virtual bool CanRename() const override { return false; }
 	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override { return false; }
-	virtual bool CanCustomizeToolbar() const { return false; }
+	virtual bool CanCustomizeToolbar() const override { return false; }
 	virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override {}
 	virtual FReply OnKeyDown(const FKeyEvent& InKeyEvent) override { return FReply::Unhandled(); }
 	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr TreeItem, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;

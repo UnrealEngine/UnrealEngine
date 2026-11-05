@@ -131,7 +131,7 @@ public:
 
 	virtual void GetChildren(TArray< TSharedPtr<FWidgetViewModel> >& OutChildren) override;
 
-	virtual bool ShouldForceExpansion() const { return bForceExpansion; }
+	virtual bool ShouldForceExpansion() const override { return bForceExpansion; }
 
 	void SetForceExpansion(bool bInForceExpansion) { bForceExpansion = bInForceExpansion; }
 

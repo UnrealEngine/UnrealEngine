@@ -581,7 +581,7 @@ public:
 		return SourceDistribution->GetBindingTypeDef();
 	}
 
-	virtual FInstancedStruct& GetExpressionRoot() const
+	virtual FInstancedStruct& GetExpressionRoot() const override
 	{
 		return SourceDistribution->ParameterExpression;
 	}
@@ -608,7 +608,7 @@ public:
 		}
 	}
 
-	virtual FNiagaraVariableBase GetBindingValue() const
+	virtual FNiagaraVariableBase GetBindingValue() const override
 	{
 		UObject* OwnerObject = OwnerObjectWeak.Get();
 		if (OwnerObject == nullptr)
@@ -618,7 +618,7 @@ public:
 		return SourceDistribution->ParameterBinding;
 	}
 
-	virtual void SetBindingValue(FNiagaraVariableBase Binding)
+	virtual void SetBindingValue(FNiagaraVariableBase Binding) override
 	{
 		ExecuteTransaction(
 			LOCTEXT("SetBinding", "Set binding value"),
@@ -629,7 +629,7 @@ public:
 		);
 	}
 
-	virtual TArray<FNiagaraVariableBase> GetAvailableBindings() const
+	virtual TArray<FNiagaraVariableBase> GetAvailableBindings() const override
 	{
 		TArray<FNiagaraVariableBase> AvailableBindings;
 		UObject* OwnerObject = OwnerObjectWeak.Get();
@@ -846,12 +846,12 @@ public:
 		PropertyHandle->NotifyFinishedChangingProperties();
 	}
 
-	virtual FSimpleMulticastDelegate& OnDistributionValueChanged()
+	virtual FSimpleMulticastDelegate& OnDistributionValueChanged() override
 	{
 		return OnDistributionValueChangedDelegate;
 	}
 
-	virtual void GetOwners(TArray<UObject*>& OutOwners) const
+	virtual void GetOwners(TArray<UObject*>& OutOwners) const override
 	{
 		UObject* OwnerObject = OwnerObjectWeak.Get();
 		if (OwnerObject != nullptr)

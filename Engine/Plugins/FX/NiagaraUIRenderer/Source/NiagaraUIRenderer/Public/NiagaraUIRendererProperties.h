@@ -25,7 +25,7 @@ public:
 	virtual FNiagaraBoundsCalculator* CreateBoundsCalculator() final override;
 	virtual bool IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const final override;
 #if WITH_NIAGARA_RENDERER_DEBUGDRAW
-	virtual bool SupportsDebugDraw() const { return true; }
+	virtual bool SupportsDebugDraw() const override { return true; }
 #endif
 	//~ END: UNiagaraRendererProperties interface
 

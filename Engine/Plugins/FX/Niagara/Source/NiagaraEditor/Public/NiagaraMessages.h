@@ -153,7 +153,7 @@ public:
 
 	virtual FText GenerateMessageTitle() const override;
 
-	virtual const FSimpleDelegate& GetDismissHandler() const { return DismissHandler; }
+	virtual const FSimpleDelegate& GetDismissHandler() const override { return DismissHandler; }
 	
 	virtual TSharedRef<FTokenizedMessage> GenerateTokenizedMessage() const override;
 

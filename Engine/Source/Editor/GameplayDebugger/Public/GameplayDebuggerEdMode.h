@@ -21,7 +21,7 @@ public:
 	virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	virtual bool InputKey(FEditorViewportClient* InViewportClient, FViewport* InViewport, FKey InKey, EInputEvent InEvent) override;
-	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime);
+	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 	// End of FEdMode interface
 

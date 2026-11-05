@@ -251,7 +251,7 @@ struct FNiagaraParameterAction : public FEdGraphSchemaAction
 
 	/** Simple type info. */
 	static FName StaticGetTypeId() { return FNiagaraEditorStrings::FNiagaraParameterActionId; };
-	virtual FName GetTypeId() const { return StaticGetTypeId(); };
+	virtual FName GetTypeId() const override { return StaticGetTypeId(); };
 
 	NIAGARAEDITOR_API const UNiagaraScriptVariable* GetScriptVar() const;
 

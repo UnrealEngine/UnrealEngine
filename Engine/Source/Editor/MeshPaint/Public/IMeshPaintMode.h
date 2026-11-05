@@ -31,7 +31,7 @@ public:
 	/** Destructor */
 	UE_API virtual ~IMeshPaintEdMode();
 
-	virtual void Initialize() = 0;
+	virtual void Initialize() override = 0;
 	virtual TSharedPtr<class FModeToolkit> GetToolkit() = 0;
 
 	/** FGCObject interface */

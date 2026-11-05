@@ -44,19 +44,19 @@ public:
 	SStatsCounterTableRowToolTip(const TSharedPtr<FStatsNode> InTreeNodePtr) : TreeNodePtr(InTreeNodePtr) {}
 	virtual ~SStatsCounterTableRowToolTip() = default;
 
-	virtual TSharedRef<class SWidget> AsWidget()
+	virtual TSharedRef<class SWidget> AsWidget() override
 	{
 		CreateToolTipWidget();
 		return ToolTipWidget.ToSharedRef();
 	}
 
-	virtual TSharedRef<SWidget> GetContentWidget()
+	virtual TSharedRef<SWidget> GetContentWidget() override
 	{
 		CreateToolTipWidget();
 		return ToolTipWidget->GetContentWidget();
 	}
 
-	virtual void SetContentWidget(const TSharedRef<SWidget>& InContentWidget)
+	virtual void SetContentWidget(const TSharedRef<SWidget>& InContentWidget) override
 	{
 		CreateToolTipWidget();
 		ToolTipWidget->SetContentWidget(InContentWidget);
@@ -67,10 +67,10 @@ public:
 		ToolTipWidget.Reset();
 	}
 
-	virtual bool IsEmpty() const { return false; }
-	virtual bool IsInteractive() const { return false; }
-	virtual void OnOpening() {}
-	virtual void OnClosed() {}
+	virtual bool IsEmpty() const override { return false; }
+	virtual bool IsInteractive() const override { return false; }
+	virtual void OnOpening() override {}
+	virtual void OnClosed() override {}
 
 private:
 	void CreateToolTipWidget()

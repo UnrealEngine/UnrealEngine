@@ -2498,7 +2498,7 @@ int32 FindSpecificBuildFiles(const TCHAR* Path, TMap<FString, FString>& BuildFil
 		{
 		}
 
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
 			if (bIsDirectory)
 			{
@@ -2537,7 +2537,7 @@ int32 FindSpecificBuildFiles(const TCHAR* Path, TMap<FString, FString>& BuildFil
 		{
 		}
 
-		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 		{
 			if (bIsDirectory)
 			{

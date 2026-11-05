@@ -193,13 +193,13 @@ public:
 
 protected:
 	virtual void GetDependencies(JobPtrVec& prior, JobPtrVec& after, JobRunInfo runInfo) override { RunInfo = runInfo; Prev.clear(); }
-	virtual AsyncPrepareResult PrepareTargets(JobBatch* batch) { return cti::make_ready_continuable(0); }
-	virtual AsyncPrepareResult PrepareResources(JobBatch* batch) { return cti::make_ready_continuable(0); }
+	virtual AsyncPrepareResult PrepareTargets(JobBatch* batch) override { return cti::make_ready_continuable(0); }
+	virtual AsyncPrepareResult PrepareResources(JobBatch* batch) override { return cti::make_ready_continuable(0); }
 
 	virtual int32 Exec() override { return 0; }
-	virtual cti::continuable<int32>	BindArgs_All(JobRunInfo runInfo) { return cti::make_ready_continuable(0); }
-	virtual cti::continuable<int32>	UnbindArgs_All(JobRunInfo runInfo) { return cti::make_ready_continuable(0); }
-	virtual bool CanHandleTiles() const { return false; }
+	virtual cti::continuable<int32>	BindArgs_All(JobRunInfo runInfo) override { return cti::make_ready_continuable(0); }
+	virtual cti::continuable<int32>	UnbindArgs_All(JobRunInfo runInfo) override { return cti::make_ready_continuable(0); }
+	virtual bool CanHandleTiles() const override { return false; }
 
 	UE_API virtual cti::continuable<int32>	PreExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type returnThread) override;
 	UE_API virtual cti::continuable<int32>	ExecAsync(ENamedThreads::Type ExecThread, ENamedThreads::Type ReturnThread) override;

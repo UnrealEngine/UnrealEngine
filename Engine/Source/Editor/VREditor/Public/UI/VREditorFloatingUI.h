@@ -197,7 +197,7 @@ protected:
 private:
 
 	/** Called after spawning, and every Tick, to update opacity of the widget */
-	virtual void UpdateFadingState( const float DeltaTime );
+	virtual void UpdateFadingState( const float DeltaTime ) override;
 
 protected:
 	/** Slate widget we're drawing, or null if we're drawing a UMG user widget */

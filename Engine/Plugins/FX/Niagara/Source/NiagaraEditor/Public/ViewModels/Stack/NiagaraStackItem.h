@@ -81,7 +81,7 @@ public:
 	virtual bool SupportsHeaderValues() const { return false; }
 	virtual void GetHeaderValueHandlers(TArray<TSharedRef<INiagaraStackItemHeaderValueHandler>>& OutHeaderValueHandlers) const { };
 
-	virtual bool GetIsInherited() const { return false; }
+	virtual bool GetIsInherited() const override { return false; }
 
 	virtual bool SupportsDebugDraw() const { return false; }
 	virtual TOptional<FText> GetDebugDrawTooltip() const { return {}; }

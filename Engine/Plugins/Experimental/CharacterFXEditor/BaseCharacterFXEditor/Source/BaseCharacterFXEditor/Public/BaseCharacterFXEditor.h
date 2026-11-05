@@ -32,7 +32,7 @@ public:
 	UE_API virtual void GetObjectsToEdit(TArray<UObject*>& OutObjects) override;
 	
 	// Inherited from UAssetEditor and called in UAssetEditor::Initialize. Override this to create a subclass of FBaseCharacterFXEditorToolkit
-	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() PURE_VIRTUAL(UBaseCharacterFXEditor::CreateToolkit, return TSharedPtr<FBaseAssetToolkit>(););
+	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override PURE_VIRTUAL(UBaseCharacterFXEditor::CreateToolkit, return TSharedPtr<FBaseAssetToolkit>(););
 
 	/** Store objects to edit and call UAssetEditor::Initialize */
 	UE_API virtual void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass = {});

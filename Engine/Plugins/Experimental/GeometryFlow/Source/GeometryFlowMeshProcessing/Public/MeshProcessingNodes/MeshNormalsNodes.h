@@ -103,7 +103,7 @@ public:
 		const FNamedDataMap& DatasIn,
 		const FMeshNormalsSettings& Settings,
 		FDynamicMesh3& MeshInOut,
-		TUniquePtr<FEvaluationInfo>& EvaluationInfo)
+		TUniquePtr<FEvaluationInfo>& EvaluationInfo) override
 	{
 		ComputeNormals(Settings, MeshInOut);
 	}

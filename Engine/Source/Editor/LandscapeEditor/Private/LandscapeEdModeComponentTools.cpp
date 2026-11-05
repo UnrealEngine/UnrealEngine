@@ -133,7 +133,7 @@ public:
 	{
 	}
 
-	virtual bool AffectsEditLayers() const { return false; }
+	virtual bool AffectsEditLayers() const override { return false; }
 
 	virtual ELandscapeLayerUpdateMode GetBeginToolContentUpdateFlag() const override
 	{
@@ -157,12 +157,12 @@ public:
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None; }
 	virtual bool SupportsMask() const override { return false; }
 
-	virtual bool OverrideSelection() const { return true; }
-	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const { return true; }
+	virtual bool OverrideSelection() const override { return true; }
+	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override { return true; }
 
-	virtual bool UsesTransformWidget() const { return true; }
-	virtual bool OverrideWidgetLocation() const { return false; }
-	virtual bool OverrideWidgetRotation() const { return false; }
+	virtual bool UsesTransformWidget() const override { return true; }
+	virtual bool OverrideWidgetLocation() const override { return false; }
+	virtual bool OverrideWidgetRotation() const override { return false; }
 };
 
 class FLandscapeToolSelect : public FLandscapeToolBase<FLandscapeToolStrokeSelect>
@@ -175,7 +175,7 @@ public:
 	{
 	}
 
-	virtual bool AffectsEditLayers() const { return false; }
+	virtual bool AffectsEditLayers() const override { return false; }
 
 	virtual ELandscapeLayerUpdateMode GetBeginToolContentUpdateFlag() const override
 	{
@@ -304,7 +304,7 @@ public:
 	{
 	}
 
-	virtual bool AffectsEditLayers() const { return false; }
+	virtual bool AffectsEditLayers() const override { return false; }
 
 	virtual const TCHAR* GetToolName() const override { return TEXT("Mask"); }
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Mask", "Region Selection"); };
@@ -1934,7 +1934,7 @@ public:
 		, DraggingEdge_Remainder(0.0f)
 	{
 	}
-	virtual bool AffectsEditLayers() const { return false; }
+	virtual bool AffectsEditLayers() const override { return false; }
 	virtual const TCHAR* GetToolName() const override { return TEXT("NewLandscape"); }
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_NewLandscape", "New Landscape"); };
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_NewLandscape_Message", "Create or import a new heightmap.  Assign a material and configure the components.  When you are ready to create your new Landscape, press the Create button in the lower-right corner of this panel. "); };
@@ -2392,7 +2392,7 @@ public:
 	{
 	}
 
-	virtual bool AffectsEditLayers() const { return false; }
+	virtual bool AffectsEditLayers() const override { return false; }
 	virtual const TCHAR* GetToolName() const override { return TEXT("ResizeLandscape"); }
 	virtual FText GetDisplayName() const override { return LOCTEXT("LandscapeMode_ResizeLandscape", "Change Landscape Component Size"); };
 	virtual FText GetDisplayMessage() const override { return LOCTEXT("LandscapeMode_ResizeLandscape_Message", "Change Landscape Component Size"); };
@@ -2463,7 +2463,7 @@ public:
 	virtual FText GetDisplayName() const override { return LOCTEXT("LandscapeMode_ImportExport", "Import Export"); };
 	virtual FText GetDisplayMessage() const override { return LOCTEXT("LandscapeMode_ImportExport_Message", "Import/Export Landscape Data"); };
 
-	virtual bool UsesTransformWidget() const { return true; }
+	virtual bool UsesTransformWidget() const override { return true; }
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::SelectComponent | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
 	virtual bool SupportsMask() const override { return false; }
 
@@ -2537,7 +2537,7 @@ public:
 		return false;
 	}
 		
-	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale)
+	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override
 	{
 		if (InViewportClient->GetCurrentWidgetAxis() != EAxisList::None)
 		{

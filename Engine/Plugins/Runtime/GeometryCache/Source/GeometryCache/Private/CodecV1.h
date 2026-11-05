@@ -191,7 +191,7 @@ public:
 	* @param Writer - Writer for the output bit stream
 	* @param Args - Encoding arguments
 	*/
-	bool EncodeFrameData(FMemoryWriter& Writer, const FGeometryCacheCodecEncodeArguments &Args);
+	bool EncodeFrameData(FMemoryWriter& Writer, const FGeometryCacheCodecEncodeArguments &Args) override;
 
 private:	
 	/** Encode a single frame in or not in prepass mode and write to the bitstream */

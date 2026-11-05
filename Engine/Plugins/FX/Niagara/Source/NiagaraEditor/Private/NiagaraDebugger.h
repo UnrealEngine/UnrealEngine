@@ -75,9 +75,9 @@ public:
 	const FNiagaraSimpleClientInfo& GetSimpleClientInfo() { return SimpleClientInfo; }
 
 	//IInputProcessor Interface
-	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor){};
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override{};
 	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)override;
-	virtual const TCHAR* GetDebugName() const { return TEXT("NiagaraDebugger"); }
+	virtual const TCHAR* GetDebugName() const override { return TEXT("NiagaraDebugger"); }
 	//IInputProcessor Interface END
 
 protected:

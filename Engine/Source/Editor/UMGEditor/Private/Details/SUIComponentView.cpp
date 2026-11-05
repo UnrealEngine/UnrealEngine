@@ -114,7 +114,7 @@ private:
 	}
 
 	/** Called whenever a drag is detected by the list view. */
-	FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+	FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override
 	{
 		TSharedPtr<FUIComponentListItem> ListItemPinned = ListItem.Pin();
 		if (ListItemPinned.IsValid())

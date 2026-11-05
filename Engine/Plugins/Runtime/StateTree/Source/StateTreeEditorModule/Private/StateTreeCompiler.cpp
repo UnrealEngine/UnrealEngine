@@ -135,7 +135,7 @@ namespace UE::StateTree::Compiler
 			Super::SetIsPersistent(true);
 		}
 
-		virtual bool ShouldSkipProperty(const FProperty* InProperty) const
+		virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
 		{
 			// Skip editor data.
 			if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))

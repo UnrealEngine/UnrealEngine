@@ -76,7 +76,7 @@ public:
 
 
 #if WITH_EDITOR
-	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 
 	UE_API const FText GetPaletteCategory() override;
 #endif // WITH_EDITOR

@@ -108,7 +108,7 @@ public:
 	virtual AActor* GetViewTarget() const override;
 	virtual void SetViewTarget(TWeakObjectPtr<AActor> InViewTarget) override;
 	virtual void OnCameraCut(AActor* InTarget, bool bInJumpCut) override;
-	virtual UWorld* GetViewportWorld() const { return GetWorld(); }
+	virtual UWorld* GetViewportWorld() const override { return GetWorld(); }
 	virtual TSharedPtr<FAvaViewportPostProcessManager> GetPostProcessManager() const override { return PostProcessManager; }
 	//~ End IAvaViewportClient
 

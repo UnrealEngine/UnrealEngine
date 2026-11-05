@@ -14,7 +14,7 @@ public:
 
 	GENERATED_BODY()
 
-	virtual void Initialize(TSharedPtr<UE::Sequencer::FEditorViewModel> InViewModel);
+	virtual void Initialize(TSharedPtr<UE::Sequencer::FEditorViewModel> InViewModel) override;
 
 	/** Retrieve the outliner */
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")

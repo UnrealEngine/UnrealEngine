@@ -185,12 +185,12 @@ struct FTraitListCategoryEntry : FTraitListEntry
 		return Children.Num() > 0;
 	}
 
-	virtual void GetChildren(TArray<TSharedRef<FTraitListEntry>>& OutChildren) const
+	virtual void GetChildren(TArray<TSharedRef<FTraitListEntry>>& OutChildren) const override
 	{
 		OutChildren = Children;
 	}
 
-	void GetChildrenRecursive(TArray< TSharedRef<FTraitListEntry> >& OutChildren)
+	void GetChildrenRecursive(TArray< TSharedRef<FTraitListEntry> >& OutChildren) override
 	{
 		for (TSharedRef<FTraitListEntry>& Entry : Children)
 		{

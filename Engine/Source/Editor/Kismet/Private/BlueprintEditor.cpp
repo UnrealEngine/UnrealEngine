@@ -285,7 +285,7 @@ namespace BlueprintEditorImpl
 			return true;
 		}
 
-		virtual void GetFilterOptions(TArray<TSharedRef<FClassViewerFilterOption>>& OutFilterOptions)
+		virtual void GetFilterOptions(TArray<TSharedRef<FClassViewerFilterOption>>& OutFilterOptions) override
 		{
 			if (!GetDefault<UBlueprintEditorSettings>()->bEnableNamespaceFilteringFeatures)
 			{

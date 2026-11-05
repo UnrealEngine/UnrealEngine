@@ -176,14 +176,14 @@ public:
 	INiagaraParameterPanelViewModel();
 	virtual ~INiagaraParameterPanelViewModel() override;
 
-	void RefreshFull(bool bDoCategoryExpansion) const;
+	void RefreshFull(bool bDoCategoryExpansion) const override;
 	//~ Begin INiagaraImmutableParameterPanelViewModel interface
-	virtual const TArray<UNiagaraGraph*> GetEditableGraphsConst() const = 0;
+	virtual const TArray<UNiagaraGraph*> GetEditableGraphsConst() const override = 0;
 
 	//~ Begin Pure Virtual Methods
-	virtual const TArray<UNiagaraScriptVariable*> GetEditableScriptVariablesWithName(const FName ParameterName) const = 0;
+	virtual const TArray<UNiagaraScriptVariable*> GetEditableScriptVariablesWithName(const FName ParameterName) const override = 0;
 
-	virtual const TArray<FNiagaraGraphParameterReference> GetGraphParameterReferencesForItem(const FNiagaraParameterPanelItemBase& Item) const = 0;
+	virtual const TArray<FNiagaraGraphParameterReference> GetGraphParameterReferencesForItem(const FNiagaraParameterPanelItemBase& Item) const override = 0;
 
 	virtual const TArray<UNiagaraParameterDefinitions*> GetAvailableParameterDefinitions(bool bSkipSubscribedParameterDefinitions) const = 0;
 	//~ End INiagaraImmutableParameterPanelViewModel interface
@@ -411,7 +411,7 @@ public:
 	virtual void UpdateCategoryExpansionState(const FNiagaraParameterPanelCategory& Category, bool bIsExpanded) override;
 protected:
 	virtual void OnINiagaraParameterPanelViewModelSelectionChanged(UNiagaraScriptVariable* InVar) override;
-	virtual bool IncludeViewItemsInSelectParameterItem() const { return true; }
+	virtual bool IncludeViewItemsInSelectParameterItem() const override { return true; }
 
 private:
 

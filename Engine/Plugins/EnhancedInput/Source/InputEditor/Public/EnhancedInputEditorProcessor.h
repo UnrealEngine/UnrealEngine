@@ -27,7 +27,7 @@ public:
 	virtual bool HandleMouseButtonUpEvent( FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override;
 	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override;
 	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent) override;
-	virtual const TCHAR* GetDebugName() const { return TEXT("EnhancedInputEditorPreprocessor"); }
+	virtual const TCHAR* GetDebugName() const override { return TEXT("EnhancedInputEditorPreprocessor"); }
 	//~ End IInputProcessor interface
 
 protected:

@@ -32,7 +32,7 @@ public:
 	void Construct(const FArguments& InArgs, UEdGraphNode* InGraphNode);
 
 	// Calls the needed functions to build the SGraphNode widgets
-	void UpdateGraphNode();
+	void UpdateGraphNode() override;
 
 	// Overriden functions to build the SGraphNode widgets
 	virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override;

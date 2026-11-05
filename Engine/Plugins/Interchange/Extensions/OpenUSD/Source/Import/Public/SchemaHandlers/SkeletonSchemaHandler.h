@@ -32,7 +32,7 @@ namespace UE::Interchange::USD
 			const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries,
 			UInterchangeUsdContext& UsdContext,
 			TArray<UE::Interchange::FAnimationPayloadData>& InOutPayloadData
-		);
+		) override;
 	};
 }
 

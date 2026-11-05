@@ -402,7 +402,7 @@ public:
 	virtual void SetAutoRun(bool bNewAutoRunVal) override;
 	
 	virtual void EnqueueRendering_Implementation(bool bCameraCutThisFrame) override;
-	virtual bool IsActivelyRunning_Implementation() const;
+	virtual bool IsActivelyRunning_Implementation() const override;
 
 	UFUNCTION(BlueprintPure, Category = "Composure")
 	virtual int32 GetRenderPriority() const override;

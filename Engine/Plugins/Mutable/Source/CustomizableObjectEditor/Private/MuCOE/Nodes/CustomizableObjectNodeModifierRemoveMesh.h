@@ -32,7 +32,7 @@ public:
 
 	// UCustomizableObjectNode interface
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual void PinConnectionListChanged(UEdGraphPin * Pin);
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin * Pin) override;
 
 	UEdGraphPin* RemoveMeshPin() const
 	{

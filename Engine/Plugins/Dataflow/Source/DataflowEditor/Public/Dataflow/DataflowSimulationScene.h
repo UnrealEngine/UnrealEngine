@@ -191,7 +191,7 @@ public:
 	UE_API virtual void TickDataflowScene(const float DeltaSeconds) override;
 	
 	/** Check if the preview scene can run simulation */
-	virtual bool CanRunSimulation() const { return true; }
+	virtual bool CanRunSimulation() const override { return true; }
 
 	/** Get the bounding box for the selected components or the entire sim scene */
 	UE_API virtual FBox GetBoundingBox() const override;

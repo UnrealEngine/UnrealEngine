@@ -209,7 +209,7 @@ class FAnimGraphParentPlayerDetails : public IDetailCustomization
 public:
 	static TSharedRef<IDetailCustomization> MakeInstance(TSharedRef<class FBlueprintEditor> InBlueprintEditor);
 
-	virtual void CustomizeDetails(class IDetailLayoutBuilder& DetailBuilder);
+	virtual void CustomizeDetails(class IDetailLayoutBuilder& DetailBuilder) override;
 
 private:
 
@@ -240,7 +240,7 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
 
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName);
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
 private:
 	

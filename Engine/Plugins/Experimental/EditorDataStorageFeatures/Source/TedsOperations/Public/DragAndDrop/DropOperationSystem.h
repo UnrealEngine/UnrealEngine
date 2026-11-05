@@ -47,7 +47,7 @@ public:
 		UE::Editor::DataStorage::RowHandle TargetRow, bool bAddDescription) const;
 
 protected:
-	UE_API virtual void GetQueryDescription(UE::Editor::DataStorage::FQueryDescription& OutDescription) const;
+	UE_API virtual void GetQueryDescription(UE::Editor::DataStorage::FQueryDescription& OutDescription) const override;
 };
 
 #undef UE_API

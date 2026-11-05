@@ -625,17 +625,17 @@ class FSequenceRecorderModule : public ISequenceRecorder, private FSelfRegisteri
 		return FSequenceRecorder::Get().StartRecording(PathToRecordTo, SequenceName);
 	}
 
-	virtual void NotifyActorStartRecording(AActor* Actor)
+	virtual void NotifyActorStartRecording(AActor* Actor) override
 	{
 		FSequenceRecorder::Get().HandleActorSpawned(Actor);
 	}
 
-	virtual void NotifyActorStopRecording(AActor* Actor)
+	virtual void NotifyActorStopRecording(AActor* Actor) override
 	{
 		FSequenceRecorder::Get().HandleActorDespawned(Actor);
 	}
 
-	virtual FGuid GetRecordingGuid(AActor* Actor) const
+	virtual FGuid GetRecordingGuid(AActor* Actor) const override
 	{
 		UActorRecording* Recording = FSequenceRecorder::Get().FindRecording(Actor);
 		if (Recording != nullptr)
@@ -669,7 +669,7 @@ class FSequenceRecorderModule : public ISequenceRecorder, private FSelfRegisteri
 		return AudioFactoryHandle.IsValid();
 	}
 
-	virtual TUniquePtr<ISequenceAudioRecorder> CreateAudioRecorder() const
+	virtual TUniquePtr<ISequenceAudioRecorder> CreateAudioRecorder() const override
 	{
 		return AudioFactory ? AudioFactory() : TUniquePtr<ISequenceAudioRecorder>();
 	}

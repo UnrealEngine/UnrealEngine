@@ -42,7 +42,7 @@ namespace UE::DatasmithImporter
 			return FDirectLinkManager::GetInstance();
 		}
 
-		virtual void OverwriteUriResolver(const TSharedRef<UE::DatasmithImporter::IUriResolver>& UriResolver)
+		virtual void OverwriteUriResolver(const TSharedRef<UE::DatasmithImporter::IUriResolver>& UriResolver) override
 		{
 			IUriManager& UriManager = IExternalSourceModule::Get().GetManager();
 

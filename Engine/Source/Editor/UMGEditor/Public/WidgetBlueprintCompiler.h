@@ -81,7 +81,7 @@ protected:
 	UE_API virtual void EnsureProperGeneratedClass(UClass*& TargetClass) override;
 	UE_API virtual void PopulateBlueprintGeneratedVariables() override;
 	UE_API virtual void CreateClassVariablesFromBlueprint() override;
-	UE_API virtual void CopyTermDefaultsToDefaultObject(UObject* DefaultObject);
+	UE_API virtual void CopyTermDefaultsToDefaultObject(UObject* DefaultObject) override;
 	UE_API virtual void FinishCompilingClass(UClass* Class) override;
 	UE_API virtual bool ValidateGeneratedClass(UBlueprintGeneratedClass* Class) override;
 	UE_API virtual void OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& Context) override;

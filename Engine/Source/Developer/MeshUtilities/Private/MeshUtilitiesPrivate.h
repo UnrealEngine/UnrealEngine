@@ -59,7 +59,7 @@ private:
 	virtual int64_t MemoryForGenerateSignedDistanceFieldVolumeData(
 		const FMeshDataForDerivedDataTask& MeshData,
 		float DistanceFieldResolutionScale
-	);
+	) override;
 
 	/** Builds a signed distance field volume for the given mesh. */
 	virtual void GenerateSignedDistanceFieldVolumeData(
@@ -69,7 +69,7 @@ private:
 		bool bGenerateAsIfTwoSided,
 		class FDistanceFieldVolumeData& OutData) override;
 	
-	virtual int64 MemoryForGenerateMeshCardRepresentation(uint64_t IndexCount);
+	virtual int64 MemoryForGenerateMeshCardRepresentation(uint64_t IndexCount) override;
 
 	virtual bool GenerateCardRepresentationData(
 		FString MeshName,

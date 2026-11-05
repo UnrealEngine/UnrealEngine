@@ -142,4 +142,4 @@ public:
 #define SKELETON_TREE_ITEM_TYPE(TYPE, BASE) \
 	static const FName& GetTypeId() { static FName Type(TEXT(#TYPE)); return Type; } \
 	virtual bool IsOfTypeByName(const FName& Type) const override { return GetTypeId() == Type || BASE::IsOfTypeByName(Type); } \
-	virtual FName GetTypeName() const { return TYPE::GetTypeId(); }
+	virtual FName GetTypeName() const override { return TYPE::GetTypeId(); }

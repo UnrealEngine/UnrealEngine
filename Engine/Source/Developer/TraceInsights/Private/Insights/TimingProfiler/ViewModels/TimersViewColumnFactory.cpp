@@ -181,7 +181,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateIdColumn()
 	class FIdValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::IdColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -237,7 +237,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMetaGroupNameColumn()
 	class FMetaGroupNameValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::MetaGroupNameColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -284,7 +284,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTypeColumn()
 	class FTimerTypeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::TypeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -332,7 +332,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateInstanceCountColumn()
 	class FInstanceCountValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::InstanceCountColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -379,7 +379,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateChildInstanceCountColum
 	class FInstanceCountValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::ChildInstanceCountColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -439,7 +439,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateAverageInstanceCountCol
 	class FAverageInstanceCountValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::AverageInstanceCountColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -491,7 +491,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTotalInclusiveTimeColum
 	class FTotalInclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::TotalInclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -541,7 +541,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateParentPercentageInclusi
 	class FParentPercentageInclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::ParentPercentageInclusiveTimeColumnID);
 			if (Node.Is<FTimerNode>())
@@ -604,7 +604,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateRootPercentageInclusive
 	class FRootPercentageInclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::RootPercentageInclusiveTimeColumnID);
 			if (Node.Is<FTimerNode>())
@@ -681,7 +681,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMaxInclusiveTimeColumn(
 	class FMaxInclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::MaxInclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -740,7 +740,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateAverageInclusiveTimeCol
 	class FAverageInclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::AverageInclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -799,7 +799,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMedianInclusiveTimeColu
 	class FMedianInclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::MedianInclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -858,7 +858,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMinInclusiveTimeColumn(
 	class FMinInclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::MinInclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -909,7 +909,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTotalExclusiveTimeColum
 	class FTotalExclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::TotalExclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -959,7 +959,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreatePercentageExclusiveIncl
 	class FPercentageExclusiveInclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::PercentageExclusiveInclusiveTimeColumnID);
 			if (Node.Is<FTimerNode>())
@@ -1028,7 +1028,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMaxExclusiveTimeColumn(
 	class FMaxExclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::MaxExclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -1087,7 +1087,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateAverageExclusiveTimeCol
 	class FAverageExclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::AverageExclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -1146,7 +1146,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMedianExclusiveTimeColu
 	class FMedianExclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::MedianExclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);
@@ -1205,7 +1205,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMinExclusiveTimeColumn(
 	class FMinExclusiveTimeValueGetter : public FTableCellValueGetter
 	{
 	public:
-		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
 			ensure(Column.GetId() == FTimersViewColumns::MinExclusiveTimeColumnID);
 			const FTimerNode& TimerNode = static_cast<const FTimerNode&>(Node);

@@ -32,7 +32,7 @@ namespace
 		{
 			SetSDP = { Type, Sdp, PlayerId };
 		}
-		virtual void OnSignallingRemoteIceCandidate(FPixelStreamingPlayerId PlayerId, const FString& SdpMid, int SdpMLineIndex, const FString& Sdp)
+		virtual void OnSignallingRemoteIceCandidate(FPixelStreamingPlayerId PlayerId, const FString& SdpMid, int SdpMLineIndex, const FString& Sdp) override
 		{
 			SetIceCandidate = { SdpMid, SdpMLineIndex, Sdp, PlayerId };
 		}
@@ -46,7 +46,7 @@ namespace
 		{
 			SetSDP = { Type, Sdp };
 		}
-		virtual void OnSignallingRemoteIceCandidate(const FString& SdpMid, int SdpMLineIndex, const FString& Sdp)
+		virtual void OnSignallingRemoteIceCandidate(const FString& SdpMid, int SdpMLineIndex, const FString& Sdp) override
 		{
 			SetIceCandidate = { SdpMid, SdpMLineIndex, Sdp };
 		}

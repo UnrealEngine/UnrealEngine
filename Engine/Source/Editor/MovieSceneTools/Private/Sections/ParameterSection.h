@@ -33,7 +33,7 @@ public:
 	MOVIESCENETOOLS_API virtual bool RequestDeleteCategory(const TArray<FName>& CategoryNamePath) override;
 	MOVIESCENETOOLS_API virtual bool RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePath) override;
 
-	MOVIESCENETOOLS_API virtual TSharedPtr<UE::Sequencer::FCategoryModel> ConstructCategoryModel(FName InCategoryName, const FText& InDisplayText, TArrayView<const FChannelData> Channels) const;
+	MOVIESCENETOOLS_API virtual TSharedPtr<UE::Sequencer::FCategoryModel> ConstructCategoryModel(FName InCategoryName, const FText& InDisplayText, TArrayView<const FChannelData> Channels) const override;
 
 private:
 

@@ -32,7 +32,7 @@ public:
 	//~ End IDMJsonSerializable
 
 	//~ Begin UDMMaterialValue
-	virtual bool AllowEditValue() const { return false; }
+	virtual bool AllowEditValue() const override { return false; }
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual void ResetDefaultValue() override;
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual UDMMaterialValueDynamic* ToDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic) override;
 	//~ End UDMMaterialValue

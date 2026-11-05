@@ -279,7 +279,7 @@ public:
 	virtual FText GetDisplayName() const override;
 	virtual FText GetToolTipText() const override;
 	virtual FLinearColor GetColor() const override;
-	virtual TOptional<FText> GetAsCustomTextFilter();
+	virtual TOptional<FText> GetAsCustomTextFilter() override;
 	virtual bool PassesFilter(FAssetFilterType InItem) const override { return true; }
 	
 	/** Updates bIncludeClassName, bIncludeAssetPath and bIncludeCollectionNames for this filter */

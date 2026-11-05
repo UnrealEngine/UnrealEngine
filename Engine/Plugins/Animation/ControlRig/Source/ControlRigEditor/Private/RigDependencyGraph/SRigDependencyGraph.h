@@ -48,7 +48,7 @@ public:
 	/** Set the selected nodes */
 	void SelectNodes(const TArray<FNodeId>& InNodeIds);
 
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 

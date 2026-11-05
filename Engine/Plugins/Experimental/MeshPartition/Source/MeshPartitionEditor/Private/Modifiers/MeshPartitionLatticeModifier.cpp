@@ -56,7 +56,7 @@ namespace MegaMeshLatticeModifierLocals
 
 		// Set to true whenever iterating on code changes to prevent any builds including this modifier being picked up by ddc
 		// and poisoning the cache/generating lots of unused intermediate data.
-		virtual bool DisableDDCWrite() const
+		virtual bool DisableDDCWrite() const override
 		{
 			return false;
 		}

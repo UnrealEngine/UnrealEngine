@@ -38,7 +38,7 @@ public:
 #if WITH_EDITOR
 	DYNAMICMATERIAL_API virtual bool IsDefaultValue() const override;
 	DYNAMICMATERIAL_API virtual void ApplyDefaultValue() override;
-	DYNAMICMATERIAL_API virtual void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle);
+	DYNAMICMATERIAL_API virtual void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle) override;
 	DYNAMICMATERIAL_API virtual void CopyDynamicPropertiesTo(UDMMaterialComponent* InDestinationComponent) const override;
 #endif
 	// ~End UDMMaterialValueDynamic

@@ -333,7 +333,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		return LayerId;
 	}
 
-	virtual const FTimeToPixel& GetTimeConverter() const
+	virtual const FTimeToPixel& GetTimeConverter() const override
 	{
 		return TimeToPixelConverter;
 	}

@@ -82,9 +82,9 @@ protected:
 	/** Spawns the sequencer tab */
 	UE_API TSharedRef<SDockTab> SpawnTab_Sequencer(const FSpawnTabArgs& InArgs);
 
-	UE_API TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& InArgs);
+	UE_API TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& InArgs) override;
 
-	UE_API TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& InArgs);
+	UE_API TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& InArgs) override;
 
 	UE_API TSharedRef<SDockTab> SpawnTab_PreviewSettings(const FSpawnTabArgs& InArgs);
 

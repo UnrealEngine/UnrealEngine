@@ -18,6 +18,6 @@ public:
 #if WITH_EDITOR
 	virtual bool ActorTypeSupportsDataLayer() const final { return false; }
 	virtual bool ActorTypeSupportsExternalDataLayer() const final { return false; }
-	virtual bool CanChangeIsSpatiallyLoadedFlag() const { return false; }
+	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return false; }
 #endif
 };

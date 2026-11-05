@@ -172,7 +172,7 @@ public:
 	 *
 	 * @param	InContent	The widget to use as content for the panel
 	 */
-	virtual void SetContent(TSharedRef<SWidget> InContent );
+	virtual void SetContent(TSharedRef<SWidget> InContent ) override;
 
 	/**
 	 * Gets the content for this panel

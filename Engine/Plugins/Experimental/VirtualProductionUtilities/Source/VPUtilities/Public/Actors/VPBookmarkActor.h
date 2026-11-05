@@ -96,31 +96,31 @@ public:
 	//VPBookmark Interface events
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Bookmarks")
-	void OnBookmarkActivation_Implementation(UVPBookmark* Bookmark, bool bActivate);
+	void OnBookmarkActivation_Implementation(UVPBookmark* Bookmark, bool bActivate) override;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Bookmarks")
-	void OnBookmarkChanged_Implementation(UVPBookmark* Bookmark);
+	void OnBookmarkChanged_Implementation(UVPBookmark* Bookmark) override;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Bookmarks")
-	void UpdateBookmarkSplineMeshIndicator_Implementation();
+	void UpdateBookmarkSplineMeshIndicator_Implementation() override;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Bookmarks")
-	void HideBookmarkSplineMeshIndicator_Implementation();
+	void HideBookmarkSplineMeshIndicator_Implementation() override;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Bookmarks")
-	void GenerateBookmarkName_Implementation();
+	void GenerateBookmarkName_Implementation() override;
 
 
 	//VPInteraction Interface Events
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Interaction")
-	void OnActorDroppedFromCarry_Implementation();
+	void OnActorDroppedFromCarry_Implementation() override;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Interaction")
-	void OnActorSelectedForTransform_Implementation();
+	void OnActorSelectedForTransform_Implementation() override;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Interaction")
-	void OnActorDroppedFromTransform_Implementation();
+	void OnActorDroppedFromTransform_Implementation() override;
 
 	//Overrides
 

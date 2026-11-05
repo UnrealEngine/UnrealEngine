@@ -195,12 +195,12 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 						class FClassFilter : public IClassViewerFilter
 						{
 						public:
-							virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs)
+							virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
 							{
 								return InClass->IsChildOf(UUAFGraphNodeTemplate::StaticClass());
 							}
 
-							virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs)
+							virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
 							{
 								return InUnloadedClassData->IsChildOf(UUAFGraphNodeTemplate::StaticClass());
 							}

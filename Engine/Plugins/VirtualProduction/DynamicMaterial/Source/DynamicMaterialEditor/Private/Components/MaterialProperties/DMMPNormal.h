@@ -22,7 +22,7 @@ public:
 	/**
 	 * Adds the SafeNormalize function as an extra output processor.
 	 */
-	virtual void AddOutputProcessor(const TSharedRef<FDMMaterialBuildState>& InBuildState) const;
+	virtual void AddOutputProcessor(const TSharedRef<FDMMaterialBuildState>& InBuildState) const override;
 
 	/**
 	 * Replaces the regular multiply node with a custom one that doesn't affect the Z axis.

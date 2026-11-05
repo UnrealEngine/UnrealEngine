@@ -47,7 +47,7 @@ public:
 		return AssetName;
 	}
 
-	virtual bool IsBuildThreadSafe() const
+	virtual bool IsBuildThreadSafe() const override
 	{
 		return true;
 	}
@@ -173,7 +173,7 @@ class UExampleTextureCacheBuilder : public URuntimeAssetCacheBuilder_ObjectBase
 	GENERATED_BODY()
 public:
 
-	virtual void OnSetAsset(UObject* NewAsset);
+	virtual void OnSetAsset(UObject* NewAsset) override;
 
 	virtual void OnAssetCacheMiss_Implementation() override;
 

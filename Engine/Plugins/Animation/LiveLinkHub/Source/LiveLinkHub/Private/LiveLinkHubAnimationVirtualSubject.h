@@ -48,7 +48,7 @@ public:
 	}
 
 	/** Whether this subject is rebroadcasted */
-	virtual bool IsRebroadcasted() const
+	virtual bool IsRebroadcasted() const override
 	{
 		// todo: Decide this based on the session? Provider should decide how to handle it .
 		return true;

@@ -39,7 +39,7 @@ protected:
 
 	//~ Begin UAnimGraphNode_Base Interface
 	virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const override;
-	virtual void OnNodeSelected(bool bInIsSelected, class FEditorModeTools& InModeTools, struct FAnimNode_Base* InRuntimeNode);
+	virtual void OnNodeSelected(bool bInIsSelected, class FEditorModeTools& InModeTools, struct FAnimNode_Base* InRuntimeNode) override;
 	//~ End UAnimGraphNode_Base Interface
 private:
 	/** Constructing FText strings can be costly, so we cache the node's title */

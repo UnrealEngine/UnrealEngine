@@ -22,9 +22,9 @@ public:
 	void RestoreLayout(TSharedPtr<FAssetEditorToolkit> AssetEditorToolkit);
 
 	//~ Begin IEditorMainFrameProvider
-	virtual bool IsRequestingMainFrameControl() const { return true; }
-	virtual FMainFrameWindowOverrides GetDesiredWindowConfiguration() const;
-	virtual TSharedRef<SWidget> CreateMainFrameContentWidget() const;
+	virtual bool IsRequestingMainFrameControl() const override { return true; }
+	virtual FMainFrameWindowOverrides GetDesiredWindowConfiguration() const override;
+	virtual TSharedRef<SWidget> CreateMainFrameContentWidget() const override;
 	//~ End IEditorMainFrameProvider
 
 private:

@@ -129,7 +129,7 @@ protected:
 	/** Whether visibility change should propagate down to children. */
 	virtual bool ShouldPropagateVisibilityChangeOnChildren() const { return true; }
 
-	UE_API virtual FSlateColor GetForegroundColor() const;
+	UE_API virtual FSlateColor GetForegroundColor() const override;
 
 	/** Check if the TargetRow Object is Visible */
 	UE_API bool IsVisible() const;

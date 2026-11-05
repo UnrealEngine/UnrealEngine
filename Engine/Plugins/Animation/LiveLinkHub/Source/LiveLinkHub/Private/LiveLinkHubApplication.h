@@ -40,10 +40,10 @@ public:
 	TArray<FName> GetApplicationModes() const;
 
 	/** Add a LiveLinkHub application mode. */
-	virtual void AddLiveLinkHubApplicationMode(FName ModeName, TSharedRef<FLiveLinkHubApplicationMode> Mode);
+	virtual void AddLiveLinkHubApplicationMode(FName ModeName, TSharedRef<FLiveLinkHubApplicationMode> Mode) override;
 
 	/** Push tab factories for the given mode. */
-	virtual void PushTabFactories(const FWorkflowAllowedTabSet& FactorySetToPush, TSharedPtr<FLiveLinkHubApplicationMode> ApplicationMode);
+	virtual void PushTabFactories(const FWorkflowAllowedTabSet& FactorySetToPush, TSharedPtr<FLiveLinkHubApplicationMode> ApplicationMode) override;
 
 	/** Save a user layout to disk. */
 	void PersistUserLayout(const FString& LayoutName, const TSharedPtr<FJsonObject>& JsonLayout);
@@ -79,7 +79,7 @@ protected:
 	virtual FName GetToolkitFName() const override { return "LiveLinkHub"; }
 	virtual FText GetBaseToolkitName() const override { return INVTEXT("LiveLinkHub Editor"); }
 	virtual FString GetWorldCentricTabPrefix() const override { return TEXT("LiveLinkHub"); }
-	FLinearColor GetWorldCentricTabColorScale() const
+	FLinearColor GetWorldCentricTabColorScale() const override
 	{
 		return FLinearColor::White;
 	}
@@ -89,7 +89,7 @@ protected:
 	virtual UToolMenu* GenerateCommonActionsToolbar(FToolMenuContext& MenuContext) override;
 	virtual UE::Editor::Toolbars::ECreateStatusBarOptions GetStatusBarCreationOptions() const override;
 	virtual TSharedPtr<SWidget> CreateMenuBar(const TSharedPtr<FTabManager>& InTabManager, const FName InMenuName, FToolMenuContext& InToolMenuContext) override;
-	virtual void MapToolkitCommands() {}
+	virtual void MapToolkitCommands() override {}
 	virtual FText GetToolkitName() const override;
 	virtual FText GetToolkitToolTipText() const override;
 	virtual FName GetOverrideTabId() const override { return "LiveLinkHub"; }

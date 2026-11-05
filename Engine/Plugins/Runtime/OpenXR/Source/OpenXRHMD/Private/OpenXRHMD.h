@@ -383,7 +383,7 @@ public:
 	virtual FString GetVersionString() const override;
 	virtual bool IsTracking(int32 DeviceId) override;
 	virtual bool HasValidTrackingPosition() override;
-	virtual IOpenXRHMD* GetIOpenXRHMD() { return this; }
+	virtual IOpenXRHMD* GetIOpenXRHMD() override { return this; }
 
 	/** IHeadMountedDisplay interface */
 	virtual bool IsHMDConnected() override;
@@ -410,7 +410,7 @@ public:
 	virtual void OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform) override;
 	virtual bool OnStartGameFrame(FWorldContext& WorldContext) override;
 	virtual EHMDWornState::Type GetHMDWornState() override { return bIsReady ? EHMDWornState::Worn : EHMDWornState::NotWorn; }
-	virtual bool SetColorScaleAndBias(FLinearColor ColorScale, FLinearColor ColorBias);
+	virtual bool SetColorScaleAndBias(FLinearColor ColorScale, FLinearColor ColorBias) override;
 
 	/** IStereoRendering interface */
 	virtual bool IsStereoEnabled() const override;

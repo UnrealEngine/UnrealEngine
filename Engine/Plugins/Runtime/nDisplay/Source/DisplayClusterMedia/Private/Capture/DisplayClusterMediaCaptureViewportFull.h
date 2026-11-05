@@ -24,5 +24,5 @@ public:
 public:
 
 	/** Provides default capture size from config */
-	virtual bool GetCaptureSizeFromConfig(FIntPoint& OutSize) const;
+	virtual bool GetCaptureSizeFromConfig(FIntPoint& OutSize) const override;
 };

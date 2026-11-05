@@ -23,6 +23,6 @@ private:
 		static const auto Categories = { EAssetCategoryPaths::Misc };
 		return Categories;
 	}
-	virtual FAssetSupportResponse CanLocalize(const FAssetData& InAsset) const { return FAssetSupportResponse::NotSupported(); }
+	virtual FAssetSupportResponse CanLocalize(const FAssetData& InAsset) const override { return FAssetSupportResponse::NotSupported(); }
 };
 

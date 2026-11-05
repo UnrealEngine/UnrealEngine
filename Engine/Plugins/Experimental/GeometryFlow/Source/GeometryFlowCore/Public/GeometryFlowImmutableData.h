@@ -76,7 +76,7 @@ class TImmutableNodeInput : public INodeInput
 {
 public:
 
-	virtual int32 GetDataType() const { return StorageTypeIdentifier; }
+	virtual int32 GetDataType() const override { return StorageTypeIdentifier; }
 
 
 public:
@@ -100,7 +100,7 @@ public:
 		UpdateOutput(MakeShared<TImmutableData<T, StorageTypeIdentifier>, ESPMode::ThreadSafe>(MoveTemp(InitialValue)));
 	}
 
-	virtual int32 GetDataType() const { return StorageTypeIdentifier; }
+	virtual int32 GetDataType() const override { return StorageTypeIdentifier; }
 };
 
 

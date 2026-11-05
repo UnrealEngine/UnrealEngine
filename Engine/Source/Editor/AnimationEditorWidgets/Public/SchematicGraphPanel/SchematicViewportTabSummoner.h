@@ -32,7 +32,7 @@ public:
 public:
 	ANIMATIONEDITORWIDGETS_API FSchematicViewportTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const FSchematicViewportArgs& InArgs);
 	
-	ANIMATIONEDITORWIDGETS_API virtual FTabSpawnerEntry& RegisterTabSpawner(TSharedRef<FTabManager> TabManager, const FApplicationMode* CurrentApplicationMode) const;
+	ANIMATIONEDITORWIDGETS_API virtual FTabSpawnerEntry& RegisterTabSpawner(TSharedRef<FTabManager> TabManager, const FApplicationMode* CurrentApplicationMode) const override;
 	ANIMATIONEDITORWIDGETS_API virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 
 	TWeakPtr<FSchematicGraphModel> SchematicGraphWeak;

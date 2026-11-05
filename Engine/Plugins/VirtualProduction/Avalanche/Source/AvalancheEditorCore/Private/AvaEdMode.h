@@ -27,7 +27,7 @@ public:
 	TSharedPtr<IAvaEditor> GetEditor() const { return EditorWeak.Pin(); }
 
 	//~ Begin UEdMode
-	virtual void Initialize();
+	virtual void Initialize() override;
 	virtual bool IsCompatibleWith(FEditorModeID InOtherModeID) const override { return true; }
 	virtual EEditAction::Type GetActionEditCut() override { return EEditAction::Process; }
 	virtual EEditAction::Type GetActionEditCopy() override { return EEditAction::Process; }

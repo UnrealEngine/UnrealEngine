@@ -53,7 +53,7 @@ public:
 	virtual ~FDataflowOutlinerTreeItemCollection() = default;
 
 	// FDataflowOutlinerTreeItem interface
-	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);
+	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) override;
 	virtual void GetChildren(FDataflowOutlinerTreeItemList& OutChildren) override;
 
 	FDataflowOutlinerTreeItemPtr GetItemFromBoneIndex(int32 BoneIndex) const;
@@ -103,7 +103,7 @@ public:
 	{}
 
 	// FDataflowOutlinerTreeItem interface
-	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);
+	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) override;
 	TSharedRef<SWidget> MakeIndexColumnWidget() const;
 //	TSharedRef<SWidget> MakeSimulationTypeColumnWidget() const;
 	TSharedRef<SWidget> MakeEmptyColumnWidget() const;

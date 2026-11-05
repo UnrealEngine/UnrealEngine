@@ -37,7 +37,7 @@ public:
 	}
 
 	/** Called when the drag drop operation ends */
-	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent)
+	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override
 	{
 		if (TSharedPtr<SColumnToggleWidget> CurrentColumnToggleWidget = ColumnToggleWidget.Pin())
 		{

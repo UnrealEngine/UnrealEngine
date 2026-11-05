@@ -35,30 +35,30 @@ public:
 	virtual bool IsControlRigNewEditor() const { return true; };
 	virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const override { return IControlRigNewEditor::GetRigVMAssetInterface(); }
 	FControlRigAssetInterfacePtr GetControlRigAssetInterface() { return GetRigVMAssetInterface().GetObject(); }
-	FControlRigAssetInterfacePtr GetControlRigAssetInterface() const { return GetRigVMAssetInterface().GetObject(); }
-	virtual URigVMHost* GetRigVMHost() const { return FRigVMEditorBase::GetRigVMHost(); }
+	FControlRigAssetInterfacePtr GetControlRigAssetInterface() const override { return GetRigVMAssetInterface().GetObject(); }
+	virtual URigVMHost* GetRigVMHost() const override { return FRigVMEditorBase::GetRigVMHost(); }
 	virtual bool IsEditorInitialized() const override { return bRigVMEditorInitialized; }
-	virtual TSharedRef<FUICommandList> GetToolkitCommands() { return IControlRigNewEditor::GetToolkitCommands(); }
-	virtual FPreviewScene* GetPreviewScene() { return &PreviewScene; }
-	virtual bool IsDetailsPanelRefreshSuspended() const { return IControlRigNewEditor::IsDetailsPanelRefreshSuspended(); }
-	virtual TArray<TWeakObjectPtr<UObject>> GetSelectedObjects() const { return IControlRigNewEditor::GetSelectedObjects(); }
-	virtual void ClearDetailObject(bool bChangeUISelectionState = true) { IControlRigNewEditor::ClearDetailObject(bChangeUISelectionState); }
-	virtual bool DetailViewShowsStruct(UScriptStruct* InStruct) const { return IControlRigNewEditor::DetailViewShowsStruct(InStruct); }
-	virtual TSharedPtr<class SWidget> GetInspector() const { return Inspector; }
-	virtual TArray<FName> GetEventQueue() const { return IControlRigNewEditor::GetEventQueue(); }
-	virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms = FString(), bool bSelectFirstResult = false) { IControlRigNewEditor::SummonSearchUI(bSetFindWithinBlueprint, NewSearchTerms, bSelectFirstResult); }
-	virtual const TArray< UObject* >* GetObjectsCurrentlyBeingEdited() const { return IControlRigNewEditor::GetObjectsCurrentlyBeingEdited(); }
-	virtual FEditorModeTools& GetEditorModeManagerImpl() const { return GetEditorModeManager(); }
-	virtual const FName GetEditorModeNameImpl() const { return GetEditorModeName(); }
-	virtual URigVMController* GetFocusedController() const { return IControlRigNewEditor::GetFocusedController(); }
-	virtual URigVMGraph* GetFocusedModel() const { return IControlRigNewEditor::GetFocusedModel(); }
+	virtual TSharedRef<FUICommandList> GetToolkitCommands() override { return IControlRigNewEditor::GetToolkitCommands(); }
+	virtual FPreviewScene* GetPreviewScene() override { return &PreviewScene; }
+	virtual bool IsDetailsPanelRefreshSuspended() const override { return IControlRigNewEditor::IsDetailsPanelRefreshSuspended(); }
+	virtual TArray<TWeakObjectPtr<UObject>> GetSelectedObjects() const override { return IControlRigNewEditor::GetSelectedObjects(); }
+	virtual void ClearDetailObject(bool bChangeUISelectionState = true) override { IControlRigNewEditor::ClearDetailObject(bChangeUISelectionState); }
+	virtual bool DetailViewShowsStruct(UScriptStruct* InStruct) const override { return IControlRigNewEditor::DetailViewShowsStruct(InStruct); }
+	virtual TSharedPtr<class SWidget> GetInspector() const override { return Inspector; }
+	virtual TArray<FName> GetEventQueue() const override { return IControlRigNewEditor::GetEventQueue(); }
+	virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms = FString(), bool bSelectFirstResult = false) override { IControlRigNewEditor::SummonSearchUI(bSetFindWithinBlueprint, NewSearchTerms, bSelectFirstResult); }
+	virtual const TArray< UObject* >* GetObjectsCurrentlyBeingEdited() const override { return IControlRigNewEditor::GetObjectsCurrentlyBeingEdited(); }
+	virtual FEditorModeTools& GetEditorModeManagerImpl() const override { return GetEditorModeManager(); }
+	virtual const FName GetEditorModeNameImpl() const override { return GetEditorModeName(); }
+	virtual URigVMController* GetFocusedController() const override { return IControlRigNewEditor::GetFocusedController(); }
+	virtual URigVMGraph* GetFocusedModel() const override { return IControlRigNewEditor::GetFocusedModel(); }
 	virtual TArray<FName> GetLastEventQueue() const override { return LastEventQueue; }
 
 	// FRigVMEditorBase interface
 	virtual UObject* GetOuterForHost() const override { return GetOuterForHostImpl();}
 	virtual UObject* GetOuterForHostSuper() const override { return IControlRigNewEditor::GetOuterForHost(); }
 	
-	virtual UClass* GetDetailWrapperClass() const { return GetDetailWrapperClassImpl(); }
+	virtual UClass* GetDetailWrapperClass() const override { return GetDetailWrapperClassImpl(); }
 	virtual void Compile() override { CompileBaseImpl(); }
 	virtual void CompileSuper() override { IControlRigNewEditor::Compile(); }
 

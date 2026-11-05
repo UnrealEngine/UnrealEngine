@@ -83,7 +83,7 @@ namespace UE::RivermaxCore::Private
 		/**
 		 * Used to check if returned object is ready for reuse right away
 		 */
-		virtual bool IsReadyForReuse()
+		virtual bool IsReadyForReuse() override
 		{
 			return true;
 		}
@@ -91,7 +91,7 @@ namespace UE::RivermaxCore::Private
 		/**
 		 * Used to check if returned object is ready for reuse right away
 		 */
-		virtual void ShutdownPoolable() {}
+		virtual void ShutdownPoolable() override {}
 
 	private:
 		/** Number corresponding to the engine frame counter of the frame captured by Media Capture.*/

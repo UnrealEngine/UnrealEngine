@@ -287,7 +287,7 @@ struct FPCGDetectErrorsInScope : public FOutputDevice
 	virtual bool IsMemoryOnly() const override { return true; }
 	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 	virtual bool CanBeUsedOnAnyThread() const override { return true; }
-	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category)
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 	{
 		if (Verbosity <= ELogVerbosity::Error)
 		{

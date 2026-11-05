@@ -145,7 +145,7 @@ namespace UE::PixelStreaming
 		void RemoveAllPeerStats();
 		void StorePeerStat(FPixelStreamingPlayerId PlayerId, FName StatCategory, FStatData Stat);
 		void StoreApplicationStat(FStatData PeerStat);
-		void Tick(float DeltaTime);
+		void Tick(float DeltaTime) override;
 
 		DECLARE_MULTICAST_DELEGATE(FOnStatsPolled);
 		FOnStatsPolled OnStatsPolled;
@@ -158,7 +158,7 @@ namespace UE::PixelStreaming
 		bool OnToggleGraphs(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream);
 		int32 OnRenderGraphs(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation);
 
-		FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreamingStats, STATGROUP_Tickables); }
+		FORCEINLINE TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreamingStats, STATGROUP_Tickables); }
 
 		double AddTimeStat(uint64 Millis, const FString& Label);
 		double AddTimeDeltaStat(uint64 Millis1, uint64 Millis2, const FString& Label);

@@ -29,7 +29,7 @@ struct FMetaSoundExperimentalExampleNodeConfiguration : public FMetaSoundFronten
 	uint32 NumOutputs;
 
 	/* Get the current interface for the class based upon the node extension */
-	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const;
+	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const override;
 
 	/* Pass data down to the operator. */
 	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;

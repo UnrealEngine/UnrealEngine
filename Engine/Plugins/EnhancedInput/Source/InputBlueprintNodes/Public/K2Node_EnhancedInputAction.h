@@ -68,8 +68,8 @@ class UK2Node_EnhancedInputAction : public UK2Node, public IK2Node_EventNodeInte
 	UE_API virtual FText GetMenuCategory() const override;
 	virtual bool CanUserEditPinAdvancedViewFlag() const override { return true; }
 	UE_API virtual FBlueprintNodeSignature GetSignature() const override;
-	UE_API virtual void PostReconstructNode();
-	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin);
+	UE_API virtual void PostReconstructNode() override;
+	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	UE_API virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const override;
 	//~ End UK2Node Interface
 

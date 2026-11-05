@@ -45,7 +45,7 @@ public:
 
 	UE_API bool HasFileMount(const FName InFileMountPath) const;
 
-	UE_API virtual void Tick(const float InDeltaTime);
+	UE_API virtual void Tick(const float InDeltaTime) override;
 
 	UE_API virtual void CompileFilter(const FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter) override;
 

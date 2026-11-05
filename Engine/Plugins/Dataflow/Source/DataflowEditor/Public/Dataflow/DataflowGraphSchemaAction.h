@@ -91,7 +91,7 @@ public:
 	}
 
 	// FEdGraphSchemaAction interface
-	virtual bool IsAVariable() const { return true; }
+	virtual bool IsAVariable() const override { return true; }
 	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	// End of FEdGraphSchemaAction interface
 
@@ -180,7 +180,7 @@ public:
 	DATAFLOWEDITOR_API void SetForEachSubGraph(bool bValue);
 
 	// FEdGraphSchemaAction interface
-	virtual bool IsAVariable() const { return false; }
+	virtual bool IsAVariable() const override { return false; }
 	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	// End of FEdGraphSchemaAction interface
 

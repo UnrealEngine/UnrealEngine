@@ -17,11 +17,11 @@ class UAnimGraphNode_RigLogic : public UAnimGraphNode_Base
 	FAnimNode_RigLogic Node;
 
 public:
-	UE_API FText GetTooltipText() const;
-	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const;
+	UE_API FText GetTooltipText() const override;
+	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 
 protected:
-	UE_API void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog);
+	UE_API void ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog) override;
 };
 
 #undef UE_API

@@ -186,7 +186,7 @@ protected:
 #if WITH_EDITOR
 	UE_API virtual void OnCreationFromPalette() override;
 	UE_API const FText GetPaletteCategory() override;
-	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif // WITH_EDITOR
 
 private:

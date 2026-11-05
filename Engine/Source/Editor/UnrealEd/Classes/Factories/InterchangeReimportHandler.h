@@ -37,7 +37,7 @@ class UInterchangeReimportHandler : public UObject, public FReimportHandler
 	{
 		return Reimport(Obj, INDEX_NONE);
 	}
-	virtual EReimportResult::Type Reimport(UObject* Obj, int32 SourceFileIndex);
+	virtual EReimportResult::Type Reimport(UObject* Obj, int32 SourceFileIndex) override;
 	virtual int32 GetPriority() const override;
 
 	virtual bool IsInterchangeFactory() const override

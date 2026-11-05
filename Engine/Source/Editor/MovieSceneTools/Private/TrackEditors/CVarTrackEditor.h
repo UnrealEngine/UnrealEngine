@@ -89,7 +89,7 @@ public:
 	virtual void BeginSlipSection() override;
 	virtual void SlipSection(FFrameNumber SlipTime) override;
 	UE_DEPRECATED_OVERRIDE(5.4, "Please call GetSectionHeight(const FViewDensityInfo& ViewDensity) instead.")
-	virtual float GetSectionHeight() const { return SequencerSectionConstants::DefaultSectionHeight*3.f; }
+	virtual float GetSectionHeight() const override { return SequencerSectionConstants::DefaultSectionHeight*3.f; }
 
 private:
 

@@ -78,7 +78,7 @@ public:
 		ReleaseResource();
 	}
 
-	void AddReferencedObjects(FReferenceCollector& Collector);
+	void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	/**
 	 * Should the shader for this material with the given platform, shader type and vertex 
@@ -432,8 +432,8 @@ public:
 	void UpdateStatsMaterials();
 
 	/** Gets the extensibility managers for outside entities to extend material editor's menus and toolbars */
-	virtual TSharedPtr<FExtensibilityManager> GetMenuExtensibilityManager() { return MenuExtensibilityManager; }
-	virtual TSharedPtr<FExtensibilityManager> GetToolBarExtensibilityManager() { return ToolBarExtensibilityManager; }
+	virtual TSharedPtr<FExtensibilityManager> GetMenuExtensibilityManager() override { return MenuExtensibilityManager; }
+	virtual TSharedPtr<FExtensibilityManager> GetToolBarExtensibilityManager() override { return ToolBarExtensibilityManager; }
 
 	FORCEINLINE bool IsShowingBuiltinStats()
 	{

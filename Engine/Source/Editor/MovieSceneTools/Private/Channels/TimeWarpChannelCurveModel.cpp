@@ -127,7 +127,7 @@ void FTimeWarpChannelCurveModel::MakeChildCurves(TArray<TUniquePtr<FCurveModel>>
 
 	struct FTimeDomainPiecewiseCurveModel : FPiecewiseCurveModel
 	{
-		void AllocateAxes(FCurveEditor* InCurveEditor, TSharedPtr<FCurveEditorAxis>& OutHorizontalAxis, TSharedPtr<FCurveEditorAxis>& OutVerticalAxis) const
+		void AllocateAxes(FCurveEditor* InCurveEditor, TSharedPtr<FCurveEditorAxis>& OutHorizontalAxis, TSharedPtr<FCurveEditorAxis>& OutVerticalAxis) const override
 		{
 			OutVerticalAxis = InCurveEditor->FindAxis("FocusedSequenceTime");
 		}

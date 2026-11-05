@@ -70,7 +70,7 @@ class UK2Node_WriteDataChannelSingle_WithContext : public UK2Node_WriteDataChann
 public:
 	UK2Node_WriteDataChannelSingle_WithContext();
 protected:
-	[[nodiscard]] virtual FName GetWriterFunctionName()const { return GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, WriteToNiagaraDataChannel_WithContext); }
+	[[nodiscard]] virtual FName GetWriterFunctionName()const override { return GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, WriteToNiagaraDataChannel_WithContext); }
 };
 
 
@@ -85,7 +85,7 @@ class UK2Node_ReadDataChannelSingle_WithContext : public UK2Node_ReadDataChannel
 public:
 	UK2Node_ReadDataChannelSingle_WithContext();
 protected:
-	[[nodiscard]] virtual FName GetReaderFunctionName()const { return GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, ReadFromNiagaraDataChannel_WithContext); }
+	[[nodiscard]] virtual FName GetReaderFunctionName()const override { return GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, ReadFromNiagaraDataChannel_WithContext); }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -111,7 +111,7 @@ public:
 	virtual void AllocateDefaultPins() override;
 	void PreloadRequiredAssets() override;
 	virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason)const override;
-	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const;
+	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	virtual bool IsActionFilteredOut(class FBlueprintActionFilter const& Filter) override;
 
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;

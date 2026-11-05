@@ -25,8 +25,8 @@ public:
 	virtual ~IFileStreamBuf();
 
 	int process();
-	virtual int underflow();
-	virtual int overflow(int c = EOF);
+	virtual int underflow() override;
+	virtual int overflow(int c = EOF) override;
 };
 
 /**

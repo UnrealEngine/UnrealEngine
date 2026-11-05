@@ -284,7 +284,7 @@ public:
 		}
 	}
 
-	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override
 	{
 		Super::PostEditChangeProperty(PropertyChangedEvent);
 

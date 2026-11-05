@@ -62,7 +62,7 @@ private:
 
 	virtual bool CanCreateClass(UClass* ObjectClass, bool& bOmitSubObjs) const override { return true; }
 
-	virtual void ProcessConstructedObject(UObject* CreatedObject)
+	virtual void ProcessConstructedObject(UObject* CreatedObject) override
 	{
 		USkeletalMeshSocket* NewSocket = CastChecked<USkeletalMeshSocket>(CreatedObject);
 		CreatedSockets.Add(NewSocket);
@@ -101,14 +101,14 @@ private:
 		}
 	}
 
-	virtual void ProcessUnidentifiedLine(const FString& StrLine)
+	virtual void ProcessUnidentifiedLine(const FString& StrLine) override
 	{
 		bool bIsOnSkeleton;
 		FParse::Bool(*StrLine, TEXT("IsOnSkeleton="), bIsOnSkeleton);
 		bExpectingMeshSocket = !bIsOnSkeleton;
 	}
 
-	virtual UObject* GetParentForNewObject(const UClass* ObjClass)
+	virtual UObject* GetParentForNewObject(const UClass* ObjClass) override
 	{
 		UObject* Target = (bExpectingMeshSocket && SkeletalMesh) ? (UObject*)SkeletalMesh : (UObject*)Skeleton;
 		Target->Modify();

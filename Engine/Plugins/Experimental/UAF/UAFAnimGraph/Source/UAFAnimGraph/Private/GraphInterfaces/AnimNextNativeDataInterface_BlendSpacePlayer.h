@@ -20,7 +20,7 @@ struct FAnimNextNativeDataInterface_BlendSpacePlayer : public FAnimNextNativeDat
 	// FAnimNextNativeDataInterface interface
 	UAFANIMGRAPH_API virtual void BindToFactoryObject(const FBindToFactoryObjectContext& InContext) override;
 #if WITH_EDITORONLY_DATA
-	virtual const UScriptStruct* GetUpgradeTraitStruct() const { return FAnimNextBlendSpacePlayerTraitSharedData::StaticStruct(); }
+	virtual const UScriptStruct* GetUpgradeTraitStruct() const override { return FAnimNextBlendSpacePlayerTraitSharedData::StaticStruct(); }
 #endif
 
 	// The animation object to play

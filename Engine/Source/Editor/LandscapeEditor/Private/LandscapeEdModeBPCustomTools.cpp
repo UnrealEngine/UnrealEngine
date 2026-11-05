@@ -38,9 +38,9 @@ public:
 	{
 	}
 
-	virtual bool UsesTransformWidget() const { return true; }
-	virtual bool OverrideWidgetLocation() const { return false; }
-	virtual bool OverrideWidgetRotation() const { return false; }
+	virtual bool UsesTransformWidget() const override { return true; }
+	virtual bool OverrideWidgetLocation() const override { return false; }
+	virtual bool OverrideWidgetRotation() const override { return false; }
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
@@ -62,7 +62,7 @@ public:
 		GEditor->SelectNone(true, true);
 	}
 
-	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) 
+	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override 
 	{
 	}
 

@@ -146,10 +146,10 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	UControlRig* CreateControlRig() { return IControlRigEditorAssetInterface::CreateControlRig(); }
+	UControlRig* CreateControlRig() override { return IControlRigEditorAssetInterface::CreateControlRig(); }
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	UControlRig* GetDebuggedControlRig() { return IControlRigEditorAssetInterface::GetDebuggedControlRig(); } 
+	UControlRig* GetDebuggedControlRig() override { return IControlRigEditorAssetInterface::GetDebuggedControlRig(); } 
 
 	/** IInterface_PreviewMeshProvider interface */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
@@ -160,7 +160,7 @@ public:
 	virtual USkeletalMesh* GetPreviewMesh() const override { return IControlRigEditorAssetInterface::GetPreviewMesh(); }
 
 	UFUNCTION(BlueprintPure, Category = "Control Rig Blueprint")
-	virtual bool IsControlRigModule() const { return IControlRigEditorAssetInterface::IsControlRigModule(); }
+	virtual bool IsControlRigModule() const override { return IControlRigEditorAssetInterface::IsControlRigModule(); }
 
 #if WITH_EDITORONLY_DATA
 	
@@ -212,7 +212,7 @@ public:
 	TArray<FModuleReferenceData> FindReferencesToModule() const { return IControlRigEditorAssetInterface::FindReferencesToModule(); }
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	virtual void UpdateExposedModuleConnectors() const { return IControlRigEditorAssetInterface::UpdateExposedModuleConnectors(); }
+	virtual void UpdateExposedModuleConnectors() const override { return IControlRigEditorAssetInterface::UpdateExposedModuleConnectors(); }
 	
 protected:
 
@@ -258,7 +258,7 @@ public:
 	TObjectPtr<URigHierarchy> Hierarchy;
 
 	UFUNCTION(BlueprintCallable, Category = "Hierarchy")
-	URigHierarchyController* GetHierarchyController() { return IControlRigEditorAssetInterface::GetHierarchyController(); }
+	URigHierarchyController* GetHierarchyController() override { return IControlRigEditorAssetInterface::GetHierarchyController(); }
 
 	UPROPERTY(BlueprintReadOnly, Category = "Modules")
 	FModularRigModel ModularRigModel;
@@ -268,10 +268,10 @@ public:
 	FModularRigProjection Projection;
 
 	UFUNCTION(BlueprintCallable, Category = "Modules")
-	virtual UModularRigController* GetModularRigController() { return IControlRigEditorAssetInterface::GetModularRigController(); }
+	virtual UModularRigController* GetModularRigController() override { return IControlRigEditorAssetInterface::GetModularRigController(); }
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	virtual void RecompileModularRig() { return IControlRigEditorAssetInterface::RecompileModularRig(); }
+	virtual void RecompileModularRig() override { return IControlRigEditorAssetInterface::RecompileModularRig(); }
 
 	/**
 	 * Resolves ConnectorKey to TargetKey, and disconnects ConnectorKey when TargetKey is invalid.

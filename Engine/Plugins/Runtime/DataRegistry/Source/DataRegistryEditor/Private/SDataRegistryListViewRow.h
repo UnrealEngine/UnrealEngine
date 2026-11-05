@@ -49,7 +49,7 @@ private:
 
 	TSharedRef<SWidget> MakeCellWidget(const int32 InRowIndex, const FName& InColumnId);
 
-	virtual const FSlateBrush* GetBorder() const;
+	virtual const FSlateBrush* GetBorder() const override;
 
 	TSharedRef<SWidget> MakeRowActionsMenu();
 

@@ -220,7 +220,7 @@ public:
 	UPROPERTY()
 	TObjectPtr<UColorCorrectionInvisibleComponent> IdentityComponent;
 
-	virtual bool ShouldTickIfViewportsOnly() const;
+	virtual bool ShouldTickIfViewportsOnly() const override;
 
 public:
 

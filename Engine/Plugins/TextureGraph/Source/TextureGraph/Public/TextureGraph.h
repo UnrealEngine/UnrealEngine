@@ -70,8 +70,8 @@ protected:
 	
 public:
 	UE_API virtual void Construct(FString Name) override;
-	virtual const UTG_Graph* Graph() const { return TextureGraph; }
-	virtual UTG_Graph* Graph() { return TextureGraph; }
+	virtual const UTG_Graph* Graph() const override { return TextureGraph; }
+	virtual UTG_Graph* Graph() override { return TextureGraph; }
 	UE_API bool IsDependentOn(const UTextureGraph* TextureGraph) const;
 	UE_API bool HasCyclicDependency() const;
 };

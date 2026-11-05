@@ -78,7 +78,7 @@ namespace PoseWatchManager
 			}
 		}
 
-		virtual FSlateColor GetForegroundColor() const
+		virtual FSlateColor GetForegroundColor() const override
 		{
 			auto TreeItem = WeakTreeItem.Pin();
 			const bool bIsSelected = WeakPoseWatchManager.Pin()->GetTree().IsItemSelected(TreeItem.ToSharedRef());

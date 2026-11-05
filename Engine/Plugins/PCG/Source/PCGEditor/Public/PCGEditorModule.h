@@ -47,7 +47,7 @@ public:
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() override { return NodeVisualLogs; }
 	virtual bool CanSelectPartitionActors() const override;
 	virtual void SetPermissionMode(EPCGEditorPermissionMode InPermissionMode) override;
-	virtual EPCGEditorPermissionMode GetPermissionMode() const { return PermissionMode; }
+	virtual EPCGEditorPermissionMode GetPermissionMode() const override { return PermissionMode; }
 	virtual void TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const override;
 	virtual UObject* CreatePropertyBagHierarchyRootObject(UPCGGraph* Graph) const override;
 	virtual void ConnectPropertyBagHierarchyRootObjectModifyDelegate(UPCGGraph* Graph) const override;

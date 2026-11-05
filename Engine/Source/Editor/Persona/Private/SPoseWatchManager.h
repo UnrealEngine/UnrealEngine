@@ -116,7 +116,7 @@ public:
 	}
 
 	/** @return Returns a string to use for highlighting results in the list */
-	virtual TAttribute<FText> GetFilterHighlightText() const;
+	virtual TAttribute<FText> GetFilterHighlightText() const override;
 
 	/** Set the keyboard focus to the manager */
 	virtual void SetKeyboardFocus() override;
@@ -124,10 +124,10 @@ public:
 	void SetColumnVisibility(FName ColumnId, bool bIsVisible);
 
 	/** Returns the current sort mode of the specified column */
-	virtual EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
+	virtual EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const override;
 
 	/** Request that the tree be sorted at a convenient time */
-	virtual void RequestSort();
+	virtual void RequestSort() override;
 
 	/** Requests a full refresh, which will clear the entire tree and rebuild it from scratch */
 	virtual void FullRefresh() override;
@@ -176,7 +176,7 @@ public:
 	/** Called when a payload is dragged over an item */
 	FReply OnDragOverItem(const FDragDropEvent& Event, const IPoseWatchManagerTreeItem& Item) const;
 
-	virtual uint32 GetTypeSortPriority(const IPoseWatchManagerTreeItem& Item) const;
+	virtual uint32 GetTypeSortPriority(const IPoseWatchManagerTreeItem& Item) const override;
 
 
 	/** Used to test if manager related selection changes have already been handled */

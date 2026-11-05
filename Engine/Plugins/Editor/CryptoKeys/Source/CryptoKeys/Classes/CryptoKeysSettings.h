@@ -38,7 +38,7 @@ public:
 	UE_API UCryptoKeysSettings();
 
 	//~ Begin UObject Interface
-	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 
 	bool IsEncryptionEnabled() const

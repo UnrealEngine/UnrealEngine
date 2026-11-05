@@ -398,7 +398,7 @@ struct HIKRetargetEditorChainProxy : public HHitProxy
 		: HHitProxy(HPP_World)
 		, TargetChainName(InTargetChainName) {}
 
-	virtual EMouseCursor::Type GetMouseCursor()
+	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
 	}

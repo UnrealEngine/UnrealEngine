@@ -358,7 +358,7 @@ TSharedPtr<SWidget> FFolderModel::CreateOutlinerViewForColumn(const FCreateOutli
 			SOutlinerItemViewBase::Construct(InArgs, TWeakViewModelPtr<IOutlinerExtension>(InWeakModel), InWeakEditor, InTableRow);
 		}
 
-		const FSlateBrush* GetIconBrush() const
+		const FSlateBrush* GetIconBrush() const override
 		{
 			return IsExpandedAttribute.Get()
 				? FAppStyle::GetBrush( "ContentBrowser.AssetTreeFolderOpen" )
