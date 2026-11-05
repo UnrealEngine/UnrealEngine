@@ -62,6 +62,10 @@ namespace UE::SourceControl::Testing
 		/// since the common test case is a tracked asset; flip to false to exercise
 		/// the local-only path.
 		bool bIsSourceControlled = true;
+		/// What CanCheckIn() reports, for the code paths that collect the files to submit.
+		bool bCanCheckIn = false;
+		/// What IsModified() reports.
+		bool bIsModified = false;
 		/// Revision history in newest-first order, matching how
 		/// ISourceControlState::GetHistoryItem(0) returns the newest revision.
 		TArray<FFakeAssetRevisionData> History;
@@ -195,7 +199,7 @@ namespace UE::SourceControl::Testing
 #endif
 		virtual FText GetDisplayName() const override                                                    { return FText::GetEmpty(); }
 		virtual FText GetDisplayTooltip() const override                                                 { return FText::GetEmpty(); }
-		virtual bool CanCheckIn() const override                                                         { return false; }
+		virtual bool CanCheckIn() const override                                                         { return Data.bCanCheckIn; }
 		virtual bool CanCheckout() const override                                                        { return !Data.bIsCheckedOut && !Data.bIsCheckedOutOther; }
 		virtual bool IsCheckedOutInOtherBranch(const FString& /*CurrentBranch*/ = FString()) const override                   { return false; }
 		virtual bool IsModifiedInOtherBranch(const FString& /*CurrentBranch*/ = FString()) const override                     { return false; }
@@ -210,7 +214,7 @@ namespace UE::SourceControl::Testing
 		virtual bool CanEdit() const override                                                            { return !Data.bIsCheckedOutOther; }
 		virtual bool CanDelete() const override                                                          { return false; }
 		virtual bool IsUnknown() const override                                                          { return false; }
-		virtual bool IsModified() const override                                                         { return false; }
+		virtual bool IsModified() const override                                                         { return Data.bIsModified; }
 		virtual bool CanAdd() const override                                                             { return false; }
 		virtual bool CanRevert() const override                                                          { return Data.bIsCheckedOut; }
 
@@ -253,6 +257,9 @@ namespace UE::SourceControl::Testing
 		/// dispatch. Mirrors a provider failing a synchronous request (e.g. a status refresh).
 		bool bSyncOperationFails = false;
 
+		/// Operations Execute() fails by name, with FailureErrorMessages, regardless of how they are dispatched.
+		TSet<FName> OperationsToFail;
+
 		/// When true, async Execute() fires the completion delegate with Failed and also returns Failed,
 		/// as the Perforce provider does. A caller must complete its result only once.
 		bool bAsyncOperationFailsAndDispatchFails = false;
@@ -281,9 +288,120 @@ namespace UE::SourceControl::Testing
 		FString LastMovedChangelistId;
 		TArray<FString> LastMovedFiles;
 
-		/// Identifier and description of the most recent successful FCheckIn op.
+		/// Identifier, description and files of the most recent successful FCheckIn op.
+		/// The identifier is empty when the op was given files without a changelist.
 		FString LastSubmittedChangelistId;
 		FString LastSubmittedDescription;
+		TArray<FString> LastSubmittedFiles;
+
+		/// Files a successful FSyncPreview op reports as affected.
+		TArray<FString> SyncPreviewAffectedFiles;
+
+		/// Number of successful FSync ops, and the files and revision of the most recent one.
+		int32 NumSyncs = 0;
+		TArray<FString> LastSyncedFiles;
+		FString LastSyncedRevision;
+
+		/// Number of successful FMarkForAdd ops, and the files of the most recent one.
+		int32 NumMarkForAdds = 0;
+		TArray<FString> LastMarkedForAddFiles;
+
+		/// Number of successful FCheckOut ops, and the files of the most recent one.
+		int32 NumCheckOuts = 0;
+		TArray<FString> LastCheckedOutFiles;
+
+		/// Number of successful FRevert ops, and the files and soft revert flag of the most recent one.
+		int32 NumReverts = 0;
+		TArray<FString> LastRevertedFiles;
+		bool bLastRevertWasSoft = false;
+
+		/// Number of successful FDelete ops, and the files of the most recent one.
+		int32 NumDeletes = 0;
+		TArray<FString> LastDeletedFiles;
+
+		/// Files a successful FBranchSwitchPreview op reports as affected.
+		TArray<FString> BranchSwitchPreviewAffectedFiles;
+
+		/// Number of successful FBranchSwitch ops, and the branch and files of the most recent one.
+		int32 NumBranchSwitches = 0;
+		FString LastSwitchedBranch;
+		TArray<FString> LastBranchSwitchFiles;
+
+		/// Files a successful FBranchMergePreview op reports as affected.
+		TArray<FString> BranchMergePreviewAffectedFiles;
+
+		/// Number of successful FBranchMerge ops, and the branch and files of the most recent one.
+		int32 NumBranchMerges = 0;
+		FString LastMergedBranch;
+		TArray<FString> LastBranchMergeFiles;
+
+		/// Number of successful FBranchCreate ops, and the branch name and files of the most recent one.
+		int32 NumBranchCreates = 0;
+		FString LastCreatedBranchName;
+		TArray<FString> LastBranchCreateFiles;
+
+		/// Number of successful FBranchDelete ops, and the branch and files of the most recent one.
+		int32 NumBranchDeletes = 0;
+		FString LastDeletedBranch;
+		TArray<FString> LastBranchDeleteFiles;
+
+		/// Number of successful FBranchRestore ops, and the branch and files of the most recent one.
+		int32 NumBranchRestores = 0;
+		FString LastRestoredBranch;
+		TArray<FString> LastBranchRestoreFiles;
+
+		/// Details a successful FBranchInfo op reports, and the branch and files of the most recent one.
+		TMap<FString, FString> BranchInfoResult;
+		FString LastQueriedBranch;
+		TArray<FString> LastBranchInfoFiles;
+
+		/// Number of successful FBranchPush ops, and the branch and files of the most recent one.
+		int32 NumBranchPushes = 0;
+		FString LastPushedBranch;
+		TArray<FString> LastBranchPushFiles;
+
+		/// Status GetStatus() reports, and the path of the most recent GetStatus(Path) call.
+		TMap<EStatus, FString> StatusResult;
+		mutable FString LastStatusPath;
+
+		/// Number of successful FResolveMine and FResolveTheirs ops, and the files of the most recent one of each.
+		int32 NumResolveMines = 0;
+		TArray<FString> LastResolvedMineFiles;
+		int32 NumResolveTheirs = 0;
+		TArray<FString> LastResolvedTheirsFiles;
+
+		/// Number of successful FResolve ops, and the files of the most recent one.
+		int32 NumResolves = 0;
+		TArray<FString> LastResolvedFiles;
+
+		/// Branches a successful FBranchList op reports, and the files of the most recent one.
+		TMap<FString, FString> BranchListResult;
+		TArray<FString> LastBranchListFiles;
+
+		/// Number of successful FRestore ops, and the description and files of the most recent one.
+		int32 NumRestores = 0;
+		FString LastRestoreDescription;
+		TArray<FString> LastRestoreFiles;
+		/// Files a failed FRestore op reports as checked out by other users.
+		TArray<FString> RestoreCheckedOutFiles;
+
+		/// Identifiers a successful FGetSubmittedChangelists op reports, and the pagination and files of the most recent one.
+		TArray<FString> SubmittedChangelistIds;
+		FString LastSubmittedPaginationRevision;
+		int32 LastSubmittedPaginationLimit = -1;
+		TArray<FString> LastSubmittedChangelistsFiles;
+
+		/// Records a successful FGetChangelistDetails op reports, and the changelist and files of the most recent one.
+		TArray<TMap<FString, FString>> ChangelistDetailsResult;
+		FString LastChangelistDetailsNumber;
+		TArray<FString> LastChangelistDetailsFiles;
+
+		/// Number of successful FResolveComplete ops, and the files of the most recent one.
+		int32 NumResolveCompletes = 0;
+		TArray<FString> LastResolveCompleteFiles;
+
+		/// Whether the most recent successful FUpdateStatus op asked for the modified state of the files.
+		bool bLastUpdateStatusRequestedModifiedState = false;
 
 		/// Identifier the fake hands back from FNewChangelist::GetNewChangelist().
 		/// Tests can override to assert on the value returned by callers.
@@ -295,6 +413,7 @@ namespace UE::SourceControl::Testing
 		virtual const FName& GetName() const override                                                    { return InstanceName; }
 		virtual FText GetStatusText() const override                                                     { return FText::GetEmpty(); }
 		virtual TMap<EStatus, FString> GetStatus() const override;
+		virtual TMap<EStatus, FString> GetStatus(const FString& InPath) const override;
 		virtual bool IsEnabled() const override                                                          { return bIsEnabled; }
 		virtual bool IsAvailable() const override                                                        { return bIsEnabled; }
 
@@ -414,6 +533,37 @@ namespace UE::SourceControl::Testing
 		FSourceControlPreSubmitChangelistValidationExDelegate PreviousDelegate;
 		EDataValidationResult Result = EDataValidationResult::NotValidated;
 		TArray<FText> Errors;
+	};
+
+	/// RAII helper that registers a fake pre-submit files validator, or none, and restores
+	/// the previous one on destruction, so a test does not depend on the validators the editor has installed.
+	class FScopedFakeFilesValidation
+	{
+	public:
+		/// Registers a validator that reports InResult, InErrors and InWarnings for every set of files.
+		explicit FScopedFakeFilesValidation(EDataValidationResult InResult, TArray<FText> InErrors = {}, TArray<FText> InWarnings = {});
+
+		/// Registers no validator.
+		FScopedFakeFilesValidation();
+
+		~FScopedFakeFilesValidation();
+
+		FScopedFakeFilesValidation(const FScopedFakeFilesValidation&) = delete;
+		FScopedFakeFilesValidation& operator=(const FScopedFakeFilesValidation&) = delete;
+
+		/// Files of the most recent validation request.
+		TArray<FString> ValidatedFiles;
+
+		/// Whether the most recent validation request asked for a silent run.
+		bool bLastValidationWasSilent = false;
+
+	private:
+		void Validate(TArray<FSourceControlStateRef>& States, FSourceControlValidationDelegateResult& OutResult);
+
+		FSourceControlPreSubmitFilesValidationExDelegate PreviousDelegate;
+		EDataValidationResult Result = EDataValidationResult::NotValidated;
+		TArray<FText> Errors;
+		TArray<FText> Warnings;
 	};
 }
 

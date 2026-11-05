@@ -25,7 +25,11 @@ namespace UE::SourceControl::Testing
 		{
 			return false;
 		}
-		InOutFilename = Data.MockGetFilePath;
+		// Like a provider, writes to the given filename when there is one.
+		if (InOutFilename.IsEmpty())
+		{
+			InOutFilename = Data.MockGetFilePath;
+		}
 		return true;
 	}
 
@@ -131,8 +135,16 @@ namespace UE::SourceControl::Testing
 
 	TMap<ISourceControlProvider::EStatus, FString> FFakeSourceControlProvider::GetStatus() const
 	{
-		return { { EStatus::Enabled,   bIsEnabled ? TEXT("Yes") : TEXT("No") },
-		         { EStatus::Connected, bIsEnabled ? TEXT("Yes") : TEXT("No") } };
+		TMap<EStatus, FString> Status = { { EStatus::Enabled,   bIsEnabled ? TEXT("Yes") : TEXT("No") },
+		                                  { EStatus::Connected, bIsEnabled ? TEXT("Yes") : TEXT("No") } };
+		Status.Append(StatusResult);
+		return Status;
+	}
+
+	TMap<ISourceControlProvider::EStatus, FString> FFakeSourceControlProvider::GetStatus(const FString& InPath) const
+	{
+		LastStatusPath = InPath;
+		return GetStatus();
 	}
 
 	ECommandResult::Type FFakeSourceControlProvider::GetState(
@@ -235,6 +247,18 @@ namespace UE::SourceControl::Testing
 			InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
 			return ECommandResult::Failed;
 		}
+		if (OperationsToFail.Contains(InOperation->GetName()))
+		{
+			if (InOperation->GetName() == FName("Restore"))
+			{
+				StaticCastSharedRef<FRestore>(InOperation)->SetCheckedOut(TArray<FString>(RestoreCheckedOutFiles));
+			}
+			FSourceControlResultInfo ResultInfo;
+			ResultInfo.ErrorMessages = FailureErrorMessages;
+			InOperation->AppendResultInfo(ResultInfo);
+			InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
+			return ECommandResult::Failed;
+		}
 		if (InConcurrency == EConcurrency::Asynchronous && bAsyncOperationFailsAndDispatchFails)
 		{
 			InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
@@ -280,11 +304,149 @@ namespace UE::SourceControl::Testing
 			LastMovedChangelistId = InChangelist->GetIdentifier();
 			LastMovedFiles = InFiles;
 		}
-		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("CheckIn") && InChangelist.IsValid())
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("CheckIn"))
 		{
-			LastSubmittedChangelistId = InChangelist->GetIdentifier();
+			LastSubmittedChangelistId = InChangelist.IsValid() ? InChangelist->GetIdentifier() : FString();
 			LastSubmittedDescription =
 				StaticCastSharedRef<FCheckIn>(InOperation)->GetDescription().ToString();
+			LastSubmittedFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("SyncPreview"))
+		{
+			StaticCastSharedRef<FSyncPreview>(InOperation)->SetAffectedFiles(TArray<FString>(SyncPreviewAffectedFiles));
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("MarkForAdd"))
+		{
+			++NumMarkForAdds;
+			LastMarkedForAddFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("CheckOut"))
+		{
+			++NumCheckOuts;
+			LastCheckedOutFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("Revert"))
+		{
+			++NumReverts;
+			LastRevertedFiles = InFiles;
+			bLastRevertWasSoft = StaticCastSharedRef<FRevert>(InOperation)->IsSoftRevert();
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("Delete"))
+		{
+			++NumDeletes;
+			LastDeletedFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchSwitchPreview"))
+		{
+			StaticCastSharedRef<FBranchSwitchPreview>(InOperation)->SetAffectedFiles(BranchSwitchPreviewAffectedFiles);
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchSwitch"))
+		{
+			++NumBranchSwitches;
+			LastSwitchedBranch = StaticCastSharedRef<FBranchSwitch>(InOperation)->GetBranch();
+			LastBranchSwitchFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchMergePreview"))
+		{
+			StaticCastSharedRef<FBranchMergePreview>(InOperation)->SetAffectedFiles(BranchMergePreviewAffectedFiles);
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchMerge"))
+		{
+			++NumBranchMerges;
+			LastMergedBranch = StaticCastSharedRef<FBranchMerge>(InOperation)->GetBranch();
+			LastBranchMergeFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchCreate"))
+		{
+			++NumBranchCreates;
+			LastCreatedBranchName = StaticCastSharedRef<FBranchCreate>(InOperation)->GetBranchName();
+			LastBranchCreateFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchDelete"))
+		{
+			++NumBranchDeletes;
+			LastDeletedBranch = StaticCastSharedRef<FBranchDelete>(InOperation)->GetBranch();
+			LastBranchDeleteFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchRestore"))
+		{
+			++NumBranchRestores;
+			LastRestoredBranch = StaticCastSharedRef<FBranchRestore>(InOperation)->GetBranch();
+			LastBranchRestoreFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchInfo"))
+		{
+			const TSharedRef<FBranchInfo, ESPMode::ThreadSafe> InfoOp = StaticCastSharedRef<FBranchInfo>(InOperation);
+			LastQueriedBranch = InfoOp->GetBranch();
+			LastBranchInfoFiles = InFiles;
+			InfoOp->SetBranchInfo(TMap<FString, FString>(BranchInfoResult));
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchPush"))
+		{
+			++NumBranchPushes;
+			LastPushedBranch = StaticCastSharedRef<FBranchPush>(InOperation)->GetBranch();
+			LastBranchPushFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("ResolveMine"))
+		{
+			++NumResolveMines;
+			LastResolvedMineFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("ResolveTheirs"))
+		{
+			++NumResolveTheirs;
+			LastResolvedTheirsFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("Resolve"))
+		{
+			++NumResolves;
+			LastResolvedFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("BranchList"))
+		{
+			LastBranchListFiles = InFiles;
+			StaticCastSharedRef<FBranchList>(InOperation)->SetBranches(TMap<FString, FString>(BranchListResult));
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("Restore"))
+		{
+			++NumRestores;
+			LastRestoreDescription = StaticCastSharedRef<FRestore>(InOperation)->GetDescription();
+			LastRestoreFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("GetSubmittedChangelists"))
+		{
+			const TSharedRef<FGetSubmittedChangelists, ESPMode::ThreadSafe> ListOp = StaticCastSharedRef<FGetSubmittedChangelists>(InOperation);
+			LastSubmittedPaginationRevision.Reset();
+			ListOp->ShouldUsePaginationRevisionOffset(LastSubmittedPaginationRevision);
+			LastSubmittedPaginationLimit = -1;
+			ListOp->ShouldUsePaginationLimit(LastSubmittedPaginationLimit);
+			LastSubmittedChangelistsFiles = InFiles;
+			for (const FString& Identifier : SubmittedChangelistIds)
+			{
+				ListOp->AddSubmittedChangelist(MakeShared<FFakeSourceControlChangelist, ESPMode::ThreadSafe>(Identifier));
+			}
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("GetChangelistDetails"))
+		{
+			const TSharedRef<FGetChangelistDetails, ESPMode::ThreadSafe> DetailsOp = StaticCastSharedRef<FGetChangelistDetails>(InOperation);
+			LastChangelistDetailsNumber = DetailsOp->GetChangelistNumber();
+			LastChangelistDetailsFiles = InFiles;
+			DetailsOp->SetChangelistDetails(TArray<TMap<FString, FString>>(ChangelistDetailsResult));
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("ResolveComplete"))
+		{
+			++NumResolveCompletes;
+			LastResolveCompleteFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("UpdateStatus"))
+		{
+			bLastUpdateStatusRequestedModifiedState = StaticCastSharedRef<FUpdateStatus>(InOperation)->ShouldUpdateModifiedState();
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("Sync"))
+		{
+			++NumSyncs;
+			LastSyncedFiles = InFiles;
+			LastSyncedRevision = StaticCastSharedRef<FSync>(InOperation)->GetRevision();
 		}
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, Outcome);
 		return ECommandResult::Succeeded;
@@ -345,6 +507,44 @@ namespace UE::SourceControl::Testing
 		bLastValidationWasSilent = OutResult.bSilent;
 		OutResult.Result = Result;
 		OutResult.Errors = Errors;
+	}
+
+	//
+	// FScopedFakeFilesValidation
+	//
+
+	FScopedFakeFilesValidation::FScopedFakeFilesValidation(EDataValidationResult InResult, TArray<FText> InErrors, TArray<FText> InWarnings)
+		: PreviousDelegate(ISourceControlModule::Get().GetRegisteredPreSubmitFilesValidationEx())
+		, Result(InResult)
+		, Errors(MoveTemp(InErrors))
+		, Warnings(MoveTemp(InWarnings))
+	{
+		ISourceControlModule::Get().RegisterPreSubmitFilesValidationEx(
+			FSourceControlPreSubmitFilesValidationExDelegate::CreateRaw(this, &FScopedFakeFilesValidation::Validate));
+	}
+
+	FScopedFakeFilesValidation::FScopedFakeFilesValidation()
+		: PreviousDelegate(ISourceControlModule::Get().GetRegisteredPreSubmitFilesValidationEx())
+	{
+		ISourceControlModule::Get().UnregisterPreSubmitFilesValidation();
+	}
+
+	FScopedFakeFilesValidation::~FScopedFakeFilesValidation()
+	{
+		ISourceControlModule::Get().RegisterPreSubmitFilesValidationEx(PreviousDelegate);
+	}
+
+	void FScopedFakeFilesValidation::Validate(TArray<FSourceControlStateRef>& States, FSourceControlValidationDelegateResult& OutResult)
+	{
+		ValidatedFiles.Reset(States.Num());
+		for (const FSourceControlStateRef& State : States)
+		{
+			ValidatedFiles.Add(State->GetFilename());
+		}
+		bLastValidationWasSilent = OutResult.bSilent;
+		OutResult.Result = Result;
+		OutResult.Errors = Errors;
+		OutResult.Warnings = Warnings;
 	}
 }
 

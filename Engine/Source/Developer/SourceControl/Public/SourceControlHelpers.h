@@ -349,6 +349,57 @@ public:
 	}
 };
 
+/** Async result that completes with a list of strings. */
+UCLASS(MinimalAPI)
+class UAsyncFunctionResultSourceControlStrings : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** The strings. Valid once the result completes without an error. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	TArray<FString> Value;
+
+	bool SetValue(TArray<FString> InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
+/** Async result that completes with the source control states of files. */
+UCLASS(MinimalAPI)
+class UAsyncFunctionResultSourceControlStates : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** The states, one per file. Valid once the result completes without an error. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	TArray<FSourceControlState> Value;
+
+	bool SetValue(TArray<FSourceControlState> InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
+/** Async result that completes with string values by key. */
+UCLASS(MinimalAPI)
+class UAsyncFunctionResultSourceControlStringMap : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** The values by key. Valid once the result completes without an error. */
+	UPROPERTY(BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers")
+	TMap<FString, FString> Value;
+
+	bool SetValue(TMap<FString, FString> InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
 /** Async result that completes with the outcome of validating a changelist. */
 UCLASS(MinimalAPI)
 class UAsyncFunctionResultSourceControlChangelistValidation : public UAsyncFunctionResult
@@ -927,6 +978,203 @@ public:
 
 #if WITH_EDITOR
 	/**
+	 * Lists submitted changelists, one page at a time, in the order the provider reports them, typically newest first. Async: await the result.
+	 * To get the next page, pass the last identifier of a page as Revision.
+	 *
+	 * @param Revision The revision or changelist to start the page from. Empty starts from the latest submitted one.
+	 * @param Length The most identifiers to return. Must be positive.
+	 * @param Repository The root directory of the repository. Empty uses the repository of the project.
+	 * @return Awaits the identifiers of the submitted changelists: revision ids for Lore, changelist numbers for Perforce. Fails when source control is unavailable, the repository does not exist or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlStrings* ListSubmittedChangelists(const FString& Revision = TEXT(""), int32 Length = 100, const FString& Repository = TEXT(""));
+
+	/**
+	 * Gets the details of a submitted changelist, such as its description, author and date. Async: await the result.
+	 *
+	 * @param Revision The identifier of the submitted changelist, as returned by ListSubmittedChangelists. Must not be empty.
+	 * @param Repository The root directory of the repository. Empty uses the repository of the project.
+	 * @return Awaits the provider-specific details by key. Fails when source control is unavailable, the repository does not exist, the provider reports no details or fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlStringMap* QueryChangelistDetails(const FString& Revision, const FString& Repository = TEXT(""));
+
+	/**
+	 * Adds files to source control; they are added on the next submit. Async: await the result.
+	 * The provider decides which files it accepts; a file it refuses, for example one that is already tracked, fails the call with its reason.
+	 *
+	 * @param Files Files to add, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return Awaits no value. Fails when a file cannot be resolved or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* Add(const TArray<FString>& Files);
+
+	/**
+	 * Checks files out, so they can be edited and submitted. Async: await the result.
+	 * The provider decides which files it accepts; a file it refuses, for example one that is not tracked or is checked out exclusively by another user, fails the call with its reason.
+	 *
+	 * @param Files Files to check out, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return Awaits no value. Fails when a file cannot be resolved or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* CheckOut(const TArray<FString>& Files);
+
+	/**
+	 * Marks conflicted mergeable files, such as text or Verse files, resolved once their conflict markers have been removed
+	 * from the files on disk. Edit and save the files first. Async: await the result.
+	 * Does not change the files. For files that are not mergeable, use ResolveMine or ResolveTheirs instead.
+	 * The provider decides which files it accepts; a file it refuses, for example one that still has conflict markers, fails the call with its reason.
+	 *
+	 * @param Files Conflicted files, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return Awaits no value. Fails when a file cannot be resolved or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* Resolve(const TArray<FString>& Files);
+
+	/**
+	 * Completes the resolution of conflicts, once every conflicted file has been resolved with Resolve, ResolveMine or ResolveTheirs. Async: await the result.
+	 * Providers may record the resolved files locally, for example by committing them to a personal branch.
+	 * The provider decides when it accepts this; for example it fails while conflicts remain or when the repository is not resolving conflicts.
+	 *
+	 * @param Files The files that were conflicted, as absolute or relative file paths, or content paths; they identify the repositories to complete. Must not be empty.
+	 * @return Awaits no value. Fails when source control is unavailable, a file cannot be resolved or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* ResolveComplete(const TArray<FString>& Files);
+
+	/**
+	 * Creates a branch off the current branch. Async: await the result.
+	 * Does not change local files. Providers may refuse while there are pending changes, and may push the new branch to the server.
+	 *
+	 * @param BranchName The name of the new branch. Must not be empty.
+	 * @param Repository The root directory of the repository to create the branch in. Empty uses the repository of the project.
+	 * @return Awaits no value. Fails when source control is unavailable, the repository does not exist or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* CreateBranch(const FString& BranchName, const FString& Repository = TEXT(""));
+
+	/**
+	 * Deletes a branch for every user. Providers that keep history may archive it instead. Async: await the result.
+	 * Does not change local files. The provider decides which branches it accepts, for example it may refuse the current branch.
+	 *
+	 * @param Branch The name or id of the branch to delete. Must not be empty.
+	 * @param Repository The root directory of the repository the branch belongs to. Empty uses the repository of the project.
+	 * @return Awaits no value. Fails when source control is unavailable, the repository does not exist or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
+	static UE_API UAsyncFunctionResultVoid* DeleteBranch(const FString& Branch, const FString& Repository = TEXT(""));
+
+	/**
+	 * Restores a branch removed by DeleteBranch. Async: await the result.
+	 * Does not change local files. The provider decides which branches it can restore.
+	 *
+	 * @param Branch The name or id of the branch to restore. Must not be empty.
+	 * @param Repository The root directory of the repository the branch belongs to. Empty uses the repository of the project.
+	 * @return Awaits no value. Fails when source control is unavailable, the repository does not exist or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* RestoreBranch(const FString& Branch, const FString& Repository = TEXT(""));
+
+	/**
+	 * Pushes a branch to the server. Async: await the result.
+	 * Does not change local files.
+	 *
+	 * @param Branch The name or id of the branch to push. Empty pushes the current branch.
+	 * @param Repository The root directory of the repository the branch belongs to. Empty lets the provider choose: some providers, such as Lore, then push every repository of the workspace.
+	 * @return Awaits no value. Fails when source control is unavailable, the repository does not exist or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* PushBranch(const FString& Branch, const FString& Repository = TEXT(""));
+
+	/**
+	 * Lists the branches of a repository. Async: await the result.
+	 *
+	 * @param Repository The root directory of the repository. Empty uses the repository of the project.
+	 * @return Awaits the branch names by branch id. Pass either to the other branch functions. Fails when source control is unavailable, the repository does not exist or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlStringMap* ListBranches(const FString& Repository = TEXT(""));
+
+	/**
+	 * Gets the details of a branch. Async: await the result.
+	 *
+	 * @param Branch The name or id of the branch. Empty queries the branch the workspace is on.
+	 * @param Repository The root directory of the repository the branch belongs to. Empty uses the repository of the project.
+	 * @return Awaits the provider-specific details of the branch by key. Fails when the repository does not exist or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlStringMap* QueryBranch(const FString& Branch = TEXT(""), const FString& Repository = TEXT(""));
+
+	/**
+	 * Gets the current source control states of files, refreshing them from the provider first. Async: await the result.
+	 * A file that is not tracked is not an error: its state reports bIsSourceControlled as false.
+	 *
+	 * @param Files Files to query, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return Awaits one state per file, with its absolute file path and flags such as bIsCheckedOut, bIsConflicted and bIsCurrent. Fails when a file cannot be resolved or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlStates* QueryStates(const TArray<FString>& Files);
+
+	/**
+	 * Gets the status the provider reports for a repository, for example the current branch, user and workspace. Async: await the result.
+	 *
+	 * @param Repository The root directory of the repository. Empty uses the status the provider reports for the project.
+	 * @return Awaits the status values by key: Enabled, Connected, Port, User, Client, Repository, Remote, Branch, Email, ScmVersion, PluginVersion, Workspace, WorkspacePath or Changeset. Only the keys the provider reports are present. Fails when the repository does not exist.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlStringMap* QueryProvider(const FString& Repository = TEXT(""));
+
+	/**
+	 * Gets the revision history of any file, such as a Verse file, a project file or an asset, newest first. Async: await the result.
+	 *
+	 * @param File The file, as an absolute or relative file path, or a content path. Must not be empty.
+	 * @return Awaits the revisions, newest first. Pass a Revision value to Download to get that version of the file. Empty when the file has no history, for example when it is not tracked. Fails when the file cannot be resolved or the provider fails the operation.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlRevisions* QueryHistory(const FString& File);
+
+	/**
+	 * Downloads a revision of a file to a local path, without changing the workspace. Async: await the result.
+	 * Refreshes the history of the file first.
+	 *
+	 * @param File The file, as an absolute or relative file path, or a content path. Must not be empty.
+	 * @param Revision The revision to download, for example a Revision value from the history. Empty downloads the latest revision.
+	 * @param Destination The file path to write the revision to; it must not exist yet, and its directory is created when missing. Empty writes to a temporary file.
+	 * @return Awaits the absolute path, with forward slashes, of the downloaded file. Fails when the file cannot be resolved, the destination already exists, the revision is not in its history or the download fails.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultString* Download(const FString& File, const FString& Revision = TEXT(""), const FString& Destination = TEXT(""));
+
+	/**
+	 * Validates every pending change under the source control locations, without a changelist, the way the check-in dialog does.
+	 * Collects the same files SubmitChanges submits, and runs the registered files validator on them.
+	 * Waits for the asset registry to finish scanning first. Async: await the result.
+	 *
+	 * @return Awaits the verdict with the errors and warnings found. An Invalid verdict is a normal value. Fails only when validation cannot run, for example when there is nothing to validate or no validator is registered.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultSourceControlChangelistValidation* ValidateChanges();
+
+	/**
+	 * Submits every pending change under the source control locations, without a changelist. Blocks until the submit completes. Game thread only.
+	 * Refreshes the status of the source control locations, then submits every file there that can be checked in.
+	 * Invokes the Submit Tool when one is available, as SubmitChangelist does; the user completes the submit there,
+	 * so the changes are not yet submitted when this returns. Otherwise checks the files in directly, after
+	 * virtualizing payloads when virtualization is enabled, which may append tags to the description.
+	 * Does not save, sync or validate first, and does not add files that are not tracked.
+	 * Raises when the description is empty.
+	 * Raises when source control is unavailable.
+	 * Raises when there is nothing to submit.
+	 * Raises when the Submit Tool fails to start.
+	 * Raises when the provider fails an operation; the error has its reason.
+	 *
+	 * @param Description The submit description. Must not be empty.
+	 * @return A message that starts with "Submitted the changes" when they were submitted, or with "Invoked the Submit Tool" when the Submit Tool was started and the user must finish the submit there.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
+	static UE_API FString SubmitChanges(const FString& Description);
+
+	/**
 	 * Submits a pending changelist after validating it, and fails with the validation errors if it
 	 * does not pass. Waits for the asset registry to finish scanning first. Invokes the Submit Tool
 	 * when one is available, as the Submit action in the Changelists window does; the user completes
@@ -939,6 +1187,152 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
 	static UE_API UAsyncFunctionResultString* SubmitChangelist(const FString& ChangelistId);
+
+	/**
+	 * Syncs to a revision and reloads the loaded packages the sync changes, including the open level when its
+	 * map or external packages change. Blocks until the sync and the reload complete. Game thread only.
+	 * Previews the sync first to find the affected files.
+	 * Raises when source control is unavailable.
+	 * Raises when the repository does not exist.
+	 * Raises, without syncing, when a loaded package the sync changes has unsaved changes: save or revert it first.
+	 * Raises when the provider fails an operation; the error has its reason.
+	 *
+	 * @param Revision The revision to sync to. Empty syncs to the latest revision.
+	 * @param Repository The root directory of the repository to sync. Empty syncs every repository of the workspace.
+	 * @return The absolute paths, with forward slashes, of the files the sync changed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API TArray<FString> Sync(const FString& Revision = TEXT(""), const FString& Repository = TEXT(""));
+
+	/**
+	 * Reverts files, discarding their local changes and any unsaved changes in their loaded packages, and reloads
+	 * those packages, including the open level when its map or external packages change. Blocks until the revert
+	 * and the reload complete. Game thread only.
+	 * Raises when no files are given.
+	 * Raises when source control is unavailable.
+	 * Raises when a file cannot be resolved.
+	 * Raises when the provider refuses a file, for example one that is not checked out; the error has its reason.
+	 *
+	 * @param Files Files to revert, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return The absolute paths, with forward slashes, of the reverted files.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
+	static UE_API TArray<FString> Revert(const TArray<FString>& Files);
+
+	/**
+	 * Releases the checkout of the given files that are checked out but not modified, so other users can check them out.
+	 * Refreshes the modified state of the files first. Does not change the files on disk, so their loaded packages are
+	 * not reloaded. Files that are not checked out or are modified are left alone. Blocks until the revert completes.
+	 * Game thread only.
+	 * Raises when no files are given.
+	 * Raises when source control is unavailable.
+	 * Raises when a file cannot be resolved.
+	 * Raises when the provider fails an operation; the error has its reason.
+	 *
+	 * @param Files Files to consider, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return The absolute paths, with forward slashes, of the files whose checkout was released. Empty when none was unchanged.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API TArray<FString> RevertUnchanged(const TArray<FString>& Files);
+
+	/**
+	 * Resolves conflicted files by keeping the local version, and reloads their loaded packages, including the open
+	 * level when its map or external packages change. Blocks until the resolve and the reload complete. Game thread only.
+	 * Raises when no files are given.
+	 * Raises when source control is unavailable.
+	 * Raises when a file cannot be resolved.
+	 * Raises, without resolving, when a loaded package of the files has unsaved changes: save or revert it first.
+	 * Raises when the provider refuses a file, for example one that is not conflicted; the error has its reason.
+	 *
+	 * @param Files Conflicted files, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return The absolute paths, with forward slashes, of the resolved files.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API TArray<FString> ResolveMine(const TArray<FString>& Files);
+
+	/**
+	 * Resolves conflicted files by taking the incoming version, discarding their local changes, and reloads their
+	 * loaded packages, including the open level when its map or external packages change. Blocks until the resolve
+	 * and the reload complete. Game thread only.
+	 * Raises when no files are given.
+	 * Raises when source control is unavailable.
+	 * Raises when a file cannot be resolved.
+	 * Raises, without resolving, when a loaded package of the files has unsaved changes: save or revert it first.
+	 * Raises when the provider refuses a file, for example one that is not conflicted; the error has its reason.
+	 *
+	 * @param Files Conflicted files, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return The absolute paths, with forward slashes, of the resolved files.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
+	static UE_API TArray<FString> ResolveTheirs(const TArray<FString>& Files);
+
+	/**
+	 * Marks files for delete and removes them from disk, discarding any unsaved changes in their loaded packages.
+	 * Unloads the assets of the deleted files and reloads the open level when its map or external packages change,
+	 * so a deleted actor of a level that stores its actors in separate files disappears from that level.
+	 * Blocks until the delete and the reload complete. Game thread only.
+	 * Raises when no files are given.
+	 * Raises when source control is unavailable.
+	 * Raises when a file cannot be resolved.
+	 * Raises when the provider refuses a file, for example one that is not tracked; the error has its reason.
+	 *
+	 * @param Files Files to delete, as absolute or relative file paths, or content paths. Must not be empty.
+	 * @return The absolute paths, with forward slashes, of the deleted files.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
+	static UE_API TArray<FString> Delete(const TArray<FString>& Files);
+
+	/**
+	 * Switches to the head of another branch and reloads the loaded packages the switch changes, including the open
+	 * level when its map or external packages change. Blocks until the switch and the reload complete. Game thread only.
+	 * Previews the switch first to find the affected files.
+	 * Raises when the branch is empty.
+	 * Raises when source control is unavailable.
+	 * Raises when the repository does not exist.
+	 * Raises, without switching, when a loaded package the switch changes has unsaved changes: save or revert it first.
+	 * Raises when the provider fails an operation; the error has its reason.
+	 *
+	 * @param Branch The name or id of the branch to switch to. Must not be empty.
+	 * @param Repository The root directory of the repository to switch. Empty switches the repository of the project.
+	 * @return The absolute paths, with forward slashes, of the files the switch changed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
+	static UE_API TArray<FString> SwitchBranch(const FString& Branch, const FString& Repository = TEXT(""));
+
+	/**
+	 * Merges the head of another branch into the current branch and reloads the loaded packages the merge changes,
+	 * including the open level when its map or external packages change. Blocks until the merge and the reload
+	 * complete. Game thread only.
+	 * Previews the merge first to find the affected files. Files changed on both branches may become conflicted:
+	 * resolve them before submitting. Providers may push the merge result to the server.
+	 * Raises when the branch is empty.
+	 * Raises when source control is unavailable.
+	 * Raises when the repository does not exist.
+	 * Raises, without merging, when a loaded package the merge changes has unsaved changes: save or revert it first.
+	 * Raises when the provider fails an operation; the error has its reason.
+	 *
+	 * @param Branch The name or id of the branch to merge. Must not be empty.
+	 * @param Repository The root directory of the repository to merge into. Empty merges into the repository of the project.
+	 * @return The absolute paths, with forward slashes, of the files the merge changed.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
+	static UE_API TArray<FString> MergeBranch(const FString& Branch, const FString& Repository = TEXT(""));
+
+	/**
+	 * Makes the synced revision the latest revision of the current branch again, by submitting a new revision with its content.
+	 * Blocks until the provider completes. Game thread only.
+	 * Raises when the description is empty.
+	 * Raises when source control is unavailable.
+	 * Raises when the repository does not exist.
+	 * Raises when the branch moved on since the last sync.
+	 * Raises when files the restore changes are checked out by other users; the error lists them.
+	 * Raises when the provider fails the operation; the error has its reason.
+	 *
+	 * @param Description The description of the new revision. Must not be empty.
+	 * @param Repository The root directory of the repository. Empty uses the repository of the project.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
+	static UE_API void RestoreAsLatest(const FString& Description, const FString& Repository = TEXT(""));
 
 	/**
 	 * Loads a historical revision of an asset alongside the currently loaded one. Async: await the result.

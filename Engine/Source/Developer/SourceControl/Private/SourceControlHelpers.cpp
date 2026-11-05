@@ -2607,6 +2607,867 @@ UAsyncFunctionResultSourceControlChangelistValidation* USourceControlHelpers::Va
 #if WITH_EDITOR
 namespace
 {
+	// No files make a provider apply a repository operation to the repository of the project, or to every repository of the workspace.
+	TValueOrError<TArray<FString>, FString> ToRepositoryFiles(const FString& Repository)
+	{
+		if (Repository.IsEmpty())
+		{
+			return MakeValue();
+		}
+
+		const FString RepositoryDirectory = FPaths::ConvertRelativePathToFull(Repository);
+		if (!FPaths::DirectoryExists(RepositoryDirectory))
+		{
+			return MakeError(FString::Printf(TEXT("repository directory does not exist: %s"), *RepositoryDirectory));
+		}
+		return MakeValue(TArray<FString>{ RepositoryDirectory });
+	}
+
+	// Accepts absolute or relative file paths, and content paths. Returns absolute file paths with forward slashes.
+	TValueOrError<TArray<FString>, FString> ToLocalFiles(const TArray<FString>& Files)
+	{
+		if (Files.IsEmpty())
+		{
+			return MakeError(FString(TEXT("at least one file required")));
+		}
+
+		TArray<FString> LocalFiles;
+		TArray<FString> UnresolvedFiles;
+		for (const FString& File : Files)
+		{
+			FString LocalFile = SourceControlHelpersInternal::ConvertFileToQualifiedPath(File, /*bSilent=*/true);
+			if (LocalFile.IsEmpty())
+			{
+				UnresolvedFiles.Add(File);
+			}
+			else
+			{
+				LocalFile = FPaths::ConvertRelativePathToFull(LocalFile);
+				FPaths::NormalizeFilename(LocalFile);
+				LocalFiles.Add(MoveTemp(LocalFile));
+			}
+		}
+		if (!UnresolvedFiles.IsEmpty())
+		{
+			return MakeError(FString::Printf(TEXT("cannot resolve these files: %s"), *FString::Join(UnresolvedFiles, TEXT(", "))));
+		}
+		return MakeValue(MoveTemp(LocalFiles));
+	}
+
+	// Reloading packages without prompts silently discards their unsaved changes, so an operation that reloads files fails instead.
+	TValueOrError<TArray<FString>, FString> ToDirtyPackageNames(const TArray<FString>& Files)
+	{
+		TArray<FString> DirtyPackageNames;
+		for (const FString& File : Files)
+		{
+			FString PackageName;
+			if (FPackageName::TryConvertFilenameToLongPackageName(File, PackageName))
+			{
+				const UPackage* Package = FindPackage(nullptr, *PackageName);
+				if (Package && Package->IsDirty())
+				{
+					DirtyPackageNames.Add(MoveTemp(PackageName));
+				}
+			}
+		}
+		if (!DirtyPackageNames.IsEmpty())
+		{
+			return MakeError(FString::Printf(TEXT("the operation would discard unsaved changes; save or revert these packages first: %s"),
+				*FString::Join(DirtyPackageNames, TEXT(", "))));
+		}
+		return MakeValue(MoveTemp(DirtyPackageNames));
+	}
+}
+
+UAsyncFunctionResultSourceControlStrings* USourceControlHelpers::ListSubmittedChangelists(const FString& Revision, int32 Length, const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (Length <= 0)
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStrings>(TEXT("length must be positive"));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStrings>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStrings>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultSourceControlStrings* AsyncResult = NewObject<UAsyncFunctionResultSourceControlStrings>();
+
+	TSharedRef<FGetSubmittedChangelists, ESPMode::ThreadSafe> ListOp = ISourceControlOperation::Create<FGetSubmittedChangelists>();
+	ListOp->SetPaginationRevisionOffset(Revision);
+	ListOp->SetPaginationLimit(Length);
+
+	ExecuteAsync(*AsyncResult, Provider, ListOp, nullptr, RepositoryFiles, TEXT("failed to list the submitted changelists"),
+		[](UAsyncFunctionResultSourceControlStrings& Result, const TSharedRef<FGetSubmittedChangelists, ESPMode::ThreadSafe>& CompletedListOp)
+		{
+			TArray<FString> Identifiers;
+			Identifiers.Reserve(CompletedListOp->GetSubmittedChangelists().Num());
+			for (const FSourceControlChangelistRef& Changelist : CompletedListOp->GetSubmittedChangelists())
+			{
+				Identifiers.Add(Changelist->GetIdentifier());
+			}
+			Result.SetValue(MoveTemp(Identifiers));
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryChangelistDetails(const FString& Revision, const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (Revision.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("revision must not be empty"));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultSourceControlStringMap* AsyncResult = NewObject<UAsyncFunctionResultSourceControlStringMap>();
+
+	TSharedRef<FGetChangelistDetails, ESPMode::ThreadSafe> DetailsOp = ISourceControlOperation::Create<FGetChangelistDetails>(FStringView(Revision));
+
+	ExecuteAsync(*AsyncResult, Provider, DetailsOp, nullptr, RepositoryFiles, FString::Printf(TEXT("failed to query the details of %s"), *Revision),
+		[Revision](UAsyncFunctionResultSourceControlStringMap& Result, const TSharedRef<FGetChangelistDetails, ESPMode::ThreadSafe>& CompletedDetailsOp)
+		{
+			// Providers report one record per changelist.
+			const TArray<TMap<FString, FString>>& Records = CompletedDetailsOp->GetChangelistDetails();
+			if (Records.IsEmpty())
+			{
+				Result.SetError(FString::Printf(TEXT("no details found for %s"), *Revision));
+				return;
+			}
+			Result.SetValue(Records[0]);
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::Add(const TArray<FString>& Files)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(LocalFilesOrError.GetError());
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	ExecuteAsync(*AsyncResult, Provider, ISourceControlOperation::Create<FMarkForAdd>(), nullptr, LocalFiles,
+		TEXT("failed to add the files"),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FMarkForAdd, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::CheckOut(const TArray<FString>& Files)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(LocalFilesOrError.GetError());
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	ExecuteAsync(*AsyncResult, Provider, ISourceControlOperation::Create<FCheckOut>(), nullptr, LocalFiles,
+		TEXT("failed to check out the files"),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FCheckOut, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::Resolve(const TArray<FString>& Files)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(LocalFilesOrError.GetError());
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	ExecuteAsync(*AsyncResult, Provider, ISourceControlOperation::Create<FResolve>(), nullptr, LocalFiles,
+		TEXT("failed to mark the files resolved"),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FResolve, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::ResolveComplete(const TArray<FString>& Files)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(LocalFilesOrError.GetError());
+	}
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	ExecuteAsync(*AsyncResult, Provider, ISourceControlOperation::Create<FResolveComplete>(), nullptr, LocalFilesOrError.GetValue(),
+		TEXT("failed to complete the resolution of the conflicts"),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FResolveComplete, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::CreateBranch(const FString& BranchName, const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (BranchName.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("branch name must not be empty"));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	TSharedRef<FBranchCreate, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FBranchCreate>();
+	Operation->SetBranchName(BranchName);
+
+	ExecuteAsync(*AsyncResult, Provider, Operation, nullptr, RepositoryFiles, TEXT("failed to create the branch"),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FBranchCreate, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::DeleteBranch(const FString& Branch, const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (Branch.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("branch must not be empty"));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	TSharedRef<FBranchDelete, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FBranchDelete>();
+	Operation->SetBranch(Branch);
+
+	ExecuteAsync(*AsyncResult, Provider, Operation, nullptr, RepositoryFiles, TEXT("failed to delete the branch"),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FBranchDelete, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::RestoreBranch(const FString& Branch, const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (Branch.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("branch must not be empty"));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	TSharedRef<FBranchRestore, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FBranchRestore>();
+	Operation->SetBranch(Branch);
+
+	ExecuteAsync(*AsyncResult, Provider, Operation, nullptr, RepositoryFiles, TEXT("failed to restore the branch"),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FBranchRestore, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultVoid* USourceControlHelpers::PushBranch(const FString& Branch, const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	TSharedRef<FBranchPush, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FBranchPush>();
+	Operation->SetBranch(Branch);
+
+	ExecuteAsync(*AsyncResult, Provider, Operation, nullptr, RepositoryFiles, TEXT("failed to push the branch"),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FBranchPush, ESPMode::ThreadSafe>&)
+		{
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::ListBranches(const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultSourceControlStringMap* AsyncResult = NewObject<UAsyncFunctionResultSourceControlStringMap>();
+
+	ExecuteAsync(*AsyncResult, Provider, ISourceControlOperation::Create<FBranchList>(), nullptr, RepositoryFiles, TEXT("failed to list the branches"),
+		[](UAsyncFunctionResultSourceControlStringMap& Result, const TSharedRef<FBranchList, ESPMode::ThreadSafe>& CompletedListOp)
+		{
+			Result.SetValue(CompletedListOp->GetBranches());
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryBranch(const FString& Branch, const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	UAsyncFunctionResultSourceControlStringMap* AsyncResult = NewObject<UAsyncFunctionResultSourceControlStringMap>();
+
+	TSharedRef<FBranchInfo, ESPMode::ThreadSafe> InfoOp = ISourceControlOperation::Create<FBranchInfo>();
+	InfoOp->SetBranch(Branch);
+
+	ExecuteAsync(*AsyncResult, Provider, InfoOp, nullptr, RepositoryFiles, TEXT("failed to query the branch"),
+		[](UAsyncFunctionResultSourceControlStringMap& Result, const TSharedRef<FBranchInfo, ESPMode::ThreadSafe>& CompletedInfoOp)
+		{
+			Result.SetValue(CompletedInfoOp->GetBranchInfo());
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultSourceControlStates* USourceControlHelpers::QueryStates(const TArray<FString>& Files)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStates>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStates>(LocalFilesOrError.GetError());
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	UAsyncFunctionResultSourceControlStates* AsyncResult = NewObject<UAsyncFunctionResultSourceControlStates>();
+
+	// Like QueryFileStates; Perforce only reports whether a checked out file is modified when asked.
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateOp->SetUpdateModifiedState(true);
+
+	ExecuteAsync(*AsyncResult, Provider, UpdateOp, nullptr, LocalFiles,
+		TEXT("failed to update the status of the files"),
+		[LocalFiles](UAsyncFunctionResultSourceControlStates& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+		{
+			TArray<FSourceControlStateRef> ProviderStates;
+			if (ISourceControlModule::Get().GetProvider().GetState(LocalFiles, ProviderStates, EStateCacheUsage::Use) != ECommandResult::Succeeded)
+			{
+				Result.SetError(TEXT("failed to read the states of the files"));
+				return;
+			}
+
+			TArray<FSourceControlState> States;
+			States.Reserve(ProviderStates.Num());
+			for (const FSourceControlStateRef& ProviderState : ProviderStates)
+			{
+				FSourceControlState& State = States.AddDefaulted_GetRef();
+				State.SetFromStatus(ProviderState);
+				State.Filename = FPaths::ConvertRelativePathToFull(State.Filename);
+				FPaths::NormalizeFilename(State.Filename);
+			}
+			Result.SetValue(MoveTemp(States));
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultSourceControlStringMap* USourceControlHelpers::QueryProvider(const FString& Repository)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlStringMap>(RepositoryFilesOrError.GetError());
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	const TMap<ISourceControlProvider::EStatus, FString> Status = RepositoryFiles.IsEmpty() ? Provider.GetStatus() : Provider.GetStatus(RepositoryFiles[0]);
+
+	TMap<FString, FString> StatusByKey;
+	StatusByKey.Reserve(Status.Num());
+	for (const TPair<ISourceControlProvider::EStatus, FString>& Entry : Status)
+	{
+		const TCHAR* Key = nullptr;
+		switch (Entry.Key)
+		{
+			case ISourceControlProvider::EStatus::Enabled:			Key = TEXT("Enabled"); break;
+			case ISourceControlProvider::EStatus::Connected:		Key = TEXT("Connected"); break;
+			case ISourceControlProvider::EStatus::Port:				Key = TEXT("Port"); break;
+			case ISourceControlProvider::EStatus::User:				Key = TEXT("User"); break;
+			case ISourceControlProvider::EStatus::Client:			Key = TEXT("Client"); break;
+			case ISourceControlProvider::EStatus::Repository:		Key = TEXT("Repository"); break;
+			case ISourceControlProvider::EStatus::Remote:			Key = TEXT("Remote"); break;
+			case ISourceControlProvider::EStatus::Branch:			Key = TEXT("Branch"); break;
+			case ISourceControlProvider::EStatus::Email:			Key = TEXT("Email"); break;
+			case ISourceControlProvider::EStatus::ScmVersion:		Key = TEXT("ScmVersion"); break;
+			case ISourceControlProvider::EStatus::PluginVersion:	Key = TEXT("PluginVersion"); break;
+			case ISourceControlProvider::EStatus::Workspace:		Key = TEXT("Workspace"); break;
+			case ISourceControlProvider::EStatus::WorkspacePath:	Key = TEXT("WorkspacePath"); break;
+			case ISourceControlProvider::EStatus::Changeset:		Key = TEXT("Changeset"); break;
+		}
+		if (Key)
+		{
+			StatusByKey.Add(Key, Entry.Value);
+		}
+	}
+
+	// The provider reports its status from cached state, so the result completes right away.
+	UAsyncFunctionResultSourceControlStringMap* AsyncResult = NewObject<UAsyncFunctionResultSourceControlStringMap>();
+	AsyncResult->SetValue(MoveTemp(StatusByKey));
+	return AsyncResult;
+}
+
+UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::QueryHistory(const FString& File)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (File.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(TEXT("file must not be empty"));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles({ File });
+	if (LocalFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlRevisions>(LocalFilesOrError.GetError());
+	}
+	const FString LocalFile = LocalFilesOrError.GetValue()[0];
+
+	UAsyncFunctionResultSourceControlRevisions* AsyncResult = NewObject<UAsyncFunctionResultSourceControlRevisions>();
+
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateOp->SetUpdateHistory(true);
+
+	ExecuteAsync(*AsyncResult, Provider, UpdateOp, nullptr, TArray<FString>{ LocalFile }, FString::Printf(TEXT("failed to query the history of %s"), *LocalFile),
+		[LocalFile](UAsyncFunctionResultSourceControlRevisions& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+		{
+			TArray<FSourceControlRevisionInfo> Revisions;
+			const FSourceControlStatePtr State = ISourceControlModule::Get().GetProvider().GetState(LocalFile, EStateCacheUsage::Use);
+			if (State.IsValid())
+			{
+				Revisions.Reserve(State->GetHistorySize());
+				for (int32 Index = 0; Index < State->GetHistorySize(); ++Index)
+				{
+					const TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> Item = State->GetHistoryItem(Index);
+					if (!Item.IsValid())
+					{
+						continue;
+					}
+					FSourceControlRevisionInfo& Info = Revisions.AddDefaulted_GetRef();
+					Info.Revision = Item->GetRevision();
+					Info.Changelist = Item->GetCheckInIdentifier();
+					Info.UserName = Item->GetUserName();
+					Info.Date = Item->GetDate();
+					Info.Description = Item->GetDescription();
+					Info.Action = Item->GetAction();
+				}
+			}
+			Result.SetValue(MoveTemp(Revisions));
+		});
+
+	return AsyncResult;
+}
+
+UAsyncFunctionResultString* USourceControlHelpers::Download(const FString& File, const FString& Revision, const FString& Destination)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (File.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("file must not be empty"));
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("source control is not enabled or available"));
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles({ File });
+	if (LocalFilesOrError.HasError())
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(LocalFilesOrError.GetError());
+	}
+	const FString LocalFile = LocalFilesOrError.GetValue()[0];
+
+	FString DestinationFile;
+	if (!Destination.IsEmpty())
+	{
+		DestinationFile = FPaths::ConvertRelativePathToFull(Destination);
+		FPaths::NormalizeFilename(DestinationFile);
+
+		// Some providers skip the download when the destination exists, and would return an older revision's contents.
+		if (IFileManager::Get().FileExists(*DestinationFile))
+		{
+			return MakeErrorResult<UAsyncFunctionResultString>(FString::Printf(TEXT("the destination already exists: %s"), *DestinationFile));
+		}
+	}
+
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateOp->SetUpdateHistory(true);
+
+	ExecuteAsync(*AsyncResult, Provider, UpdateOp, nullptr, TArray<FString>{ LocalFile }, FString::Printf(TEXT("failed to query the history of %s"), *LocalFile),
+		[LocalFile, Revision, DestinationFile](UAsyncFunctionResultString& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+		{
+			const FSourceControlStatePtr State = ISourceControlModule::Get().GetProvider().GetState(LocalFile, EStateCacheUsage::Use);
+			const FString RevisionLabel = Revision.IsEmpty() ? FString(TEXT("latest")) : Revision;
+			TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> TargetRevision;
+			if (State.IsValid() && State->GetHistorySize() > 0)
+			{
+				TargetRevision = Revision.IsEmpty() ? State->GetHistoryItem(0) : State->FindHistoryRevision(Revision);
+			}
+			if (!TargetRevision.IsValid())
+			{
+				Result.SetError(FString::Printf(TEXT("revision '%s' not found in the history of %s"), *RevisionLabel, *LocalFile));
+				return;
+			}
+
+			if (!DestinationFile.IsEmpty())
+			{
+				IFileManager::Get().MakeDirectory(*FPaths::GetPath(DestinationFile), /*Tree=*/true);
+			}
+
+			// The download blocks; providers only offer revision downloads synchronously for now.
+			FString DownloadedFile = DestinationFile;
+			if (!TargetRevision->Get(DownloadedFile))
+			{
+				Result.SetError(FString::Printf(TEXT("failed to download revision '%s' of %s"), *RevisionLabel, *LocalFile));
+				return;
+			}
+
+			DownloadedFile = FPaths::ConvertRelativePathToFull(DownloadedFile);
+			FPaths::NormalizeFilename(DownloadedFile);
+			Result.SetValue(DownloadedFile);
+		});
+
+	return AsyncResult;
+}
+
+namespace
+{
+	void ValidateChangesWhenReady(UAsyncFunctionResultSourceControlChangelistValidation& Result)
+	{
+		const TArray<FString> Locations = USourceControlHelpers::GetSourceControlLocations();
+		ExecuteAsync(Result, ISourceControlModule::Get().GetProvider(), ISourceControlOperation::Create<FUpdateStatus>(), nullptr, Locations,
+			TEXT("failed to update the status of the source control locations"),
+			[Locations](UAsyncFunctionResultSourceControlChangelistValidation& UpdatedResult, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+			{
+				TArray<FSourceControlStateRef> FileStates = ISourceControlModule::Get().GetProvider().GetCachedStateByPredicate(
+					[&Locations](const FSourceControlStateRef& State)
+					{
+						return State->CanCheckIn() && Locations.ContainsByPredicate(
+							[&State](const FString& Location)
+							{
+								return FPaths::IsUnderDirectory(State->GetFilename(), Location);
+							});
+					});
+				if (FileStates.IsEmpty())
+				{
+					UpdatedResult.SetError(TEXT("there are no changes to validate"));
+					return;
+				}
+
+				const FSourceControlPreSubmitFilesValidationExDelegate Validation = ISourceControlModule::Get().GetRegisteredPreSubmitFilesValidationEx();
+				if (!Validation.IsBound())
+				{
+					UpdatedResult.SetError(TEXT("no files validator is registered"));
+					return;
+				}
+
+				FSourceControlValidationDelegateResult ValidationResult;
+				ValidationResult.bSilent = true;
+				Validation.Execute(FileStates, ValidationResult);
+
+				FSourceControlChangelistValidationResult Verdict;
+				Verdict.Verdict = ValidationResult.Result;
+				for (const FText& Error : ValidationResult.Errors)
+				{
+					Verdict.Errors.Add(Error.ToString());
+				}
+				for (const FText& Warning : ValidationResult.Warnings)
+				{
+					Verdict.Warnings.Add(Warning.ToString());
+				}
+				UpdatedResult.SetValue(MoveTemp(Verdict));
+			});
+	}
+}
+
+UAsyncFunctionResultSourceControlChangelistValidation* USourceControlHelpers::ValidateChanges()
+{
+	using namespace UE::AsyncFunctionResult;
+
+	if (!ISourceControlModule::Get().GetProvider().IsEnabled() || !ISourceControlModule::Get().GetProvider().IsAvailable())
+	{
+		return MakeErrorResult<UAsyncFunctionResultSourceControlChangelistValidation>(TEXT("source control is not enabled or available"));
+	}
+
+	UAsyncFunctionResultSourceControlChangelistValidation* AsyncResult = NewObject<UAsyncFunctionResultSourceControlChangelistValidation>();
+	RunWhenAssetRegistryReady(*AsyncResult,
+		TEXT("timed out waiting for the asset registry to finish scanning, which validation needs"),
+		[ResultRef = TStrongObjectPtr<UAsyncFunctionResultSourceControlChangelistValidation>(AsyncResult)]()
+		{
+			ValidateChangesWhenReady(*ResultRef);
+		});
+
+	return AsyncResult;
+}
+
+FString USourceControlHelpers::SubmitChanges(const FString& Description)
+{
+	check(IsInGameThread());
+
+	if (Description.IsEmpty())
+	{
+		RaiseScriptError(TEXT("description must not be empty"));
+		return FString();
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return FString();
+	}
+
+	const TArray<FString> Locations = GetSourceControlLocations();
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
+	if (Provider.Execute(UpdateOp, Locations) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to update the status of the source control locations"), UpdateOp));
+		return FString();
+	}
+
+	const TArray<FSourceControlStateRef> FileStates = Provider.GetCachedStateByPredicate(
+		[&Locations](const FSourceControlStateRef& State)
+		{
+			return State->CanCheckIn() && Locations.ContainsByPredicate(
+				[&State](const FString& Location)
+				{
+					return FPaths::IsUnderDirectory(State->GetFilename(), Location);
+				});
+		});
+	if (FileStates.IsEmpty())
+	{
+		RaiseScriptError(TEXT("there are no changes to submit"));
+		return FString();
+	}
+
+	TArray<FString> FilesToSubmit;
+	FilesToSubmit.Reserve(FileStates.Num());
+	for (const FSourceControlStateRef& State : FileStates)
+	{
+		FilesToSubmit.Add(State->GetFilename());
+	}
+
+	const FSubmitOverrideDelegate& SubmitOverrideDelegate = ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate;
+	if (SubmitOverrideDelegate.IsBound())
+	{
+		SSubmitOverrideParameters Parameters;
+		Parameters.Description = Description;
+		Parameters.ToSubmit.SetSubtype<TArray<FString>>(FilesToSubmit);
+
+		switch (SubmitOverrideDelegate.Execute(Parameters))
+		{
+			case FSubmitOverrideReply::Handled:
+				return TEXT("Invoked the Submit Tool. The changes are not submitted yet: the user completes the submit there.");
+
+			case FSubmitOverrideReply::Error:
+				RaiseScriptError(TEXT("the Submit Tool failed to start; see the log for details"));
+				return FString();
+
+			case FSubmitOverrideReply::ProviderNotSupported:
+			default:
+				break;
+		}
+	}
+
+	FText SubmitDescription = FText::FromString(Description);
+	FText PreSubmitFailure;
+	if (!RunPreSubmitSteps(FileStates, SubmitDescription, PreSubmitFailure))
+	{
+		RaiseScriptError(FString::Printf(TEXT("the changes were not submitted: %s"), *PreSubmitFailure.ToString()));
+		return FString();
+	}
+
+	TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOp = ISourceControlOperation::Create<FCheckIn>();
+	CheckInOp->SetDescription(SubmitDescription);
+	if (Provider.Execute(CheckInOp, FilesToSubmit) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to submit the changes"), CheckInOp));
+		return FString();
+	}
+
+	return FString::Printf(TEXT("Submitted the changes. %s"), *CheckInOp->GetSuccessMessage().ToString());
+}
+
+namespace
+{
 	void SubmitDirectly(
 		UAsyncFunctionResultString& Result,
 		ISourceControlProvider& Provider,
@@ -2745,6 +3606,431 @@ UAsyncFunctionResultString* USourceControlHelpers::SubmitChangelist(const FStrin
 		});
 
 	return AsyncResult;
+}
+
+TArray<FString> USourceControlHelpers::Sync(const FString& Revision, const FString& Repository)
+{
+	check(IsInGameThread());
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return {};
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		RaiseScriptError(RepositoryFilesOrError.GetError());
+		return {};
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	TSharedRef<FSyncPreview, ESPMode::ThreadSafe> PreviewOp = ISourceControlOperation::Create<FSyncPreview>();
+	PreviewOp->SetRevision(Revision);
+	PreviewOp->SetHeadRevisionFlag(Revision.IsEmpty());
+	if (Provider.Execute(PreviewOp, RepositoryFiles) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to preview the sync"), PreviewOp));
+		return {};
+	}
+	const TArray<FString>& AffectedFiles = PreviewOp->GetAffectedFiles();
+
+	const TValueOrError<TArray<FString>, FString> DirtyPackagesOrError = ToDirtyPackageNames(AffectedFiles);
+	if (DirtyPackagesOrError.HasError())
+	{
+		RaiseScriptError(DirtyPackagesOrError.GetError());
+		return {};
+	}
+
+	TSharedRef<FSync, ESPMode::ThreadSafe> SyncOp = ISourceControlOperation::Create<FSync>();
+	SyncOp->SetRevision(Revision);
+	SyncOp->SetHeadRevisionFlag(Revision.IsEmpty());
+
+	const bool bSynced = ApplyOperationAndReloadPackages(AffectedFiles,
+		[&Provider, &SyncOp, &RepositoryFiles](const TArray<FString>&)
+		{
+			return Provider.Execute(SyncOp, RepositoryFiles) == ECommandResult::Succeeded;
+		},
+		/*bReloadWorld=*/true, /*bInteractive=*/false);
+	if (!bSynced)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to sync"), SyncOp));
+		return {};
+	}
+
+	return AbsoluteFilenames(AffectedFiles);
+}
+
+TArray<FString> USourceControlHelpers::Revert(const TArray<FString>& Files)
+{
+	check(IsInGameThread());
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return {};
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		RaiseScriptError(LocalFilesOrError.GetError());
+		return {};
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOp = ISourceControlOperation::Create<FRevert>();
+	const bool bReverted = ApplyOperationAndReloadPackages(LocalFiles,
+		[&Provider, &RevertOp, &LocalFiles](const TArray<FString>&)
+		{
+			return Provider.Execute(RevertOp, LocalFiles) == ECommandResult::Succeeded;
+		},
+		/*bReloadWorld=*/true, /*bInteractive=*/false);
+	if (!bReverted)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to revert the files"), RevertOp));
+		return {};
+	}
+
+	return LocalFiles;
+}
+
+TArray<FString> USourceControlHelpers::RevertUnchanged(const TArray<FString>& Files)
+{
+	check(IsInGameThread());
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return {};
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		RaiseScriptError(LocalFilesOrError.GetError());
+		return {};
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	// Generic rather than FRevertUnchanged, which not every provider supports.
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateOp->SetUpdateModifiedState(true);
+	if (Provider.Execute(UpdateOp, LocalFiles) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to update the status of the files"), UpdateOp));
+		return {};
+	}
+
+	TArray<FSourceControlStateRef> States;
+	if (Provider.GetState(LocalFiles, States, EStateCacheUsage::Use) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(TEXT("failed to read the states of the files"));
+		return {};
+	}
+
+	TArray<FString> UnchangedFiles;
+	for (int32 Index = 0; Index < States.Num(); ++Index)
+	{
+		if (States[Index]->IsCheckedOut() && !States[Index]->IsModified())
+		{
+			UnchangedFiles.Add(LocalFiles[Index]);
+		}
+	}
+	if (UnchangedFiles.IsEmpty())
+	{
+		return {};
+	}
+
+	// A soft revert only releases the checkout, so the files on disk and their loaded packages stay as they are.
+	TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOp = ISourceControlOperation::Create<FRevert>();
+	RevertOp->SetSoftRevert(true);
+	if (Provider.Execute(RevertOp, UnchangedFiles) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to revert the unchanged files"), RevertOp));
+		return {};
+	}
+
+	return UnchangedFiles;
+}
+
+TArray<FString> USourceControlHelpers::ResolveMine(const TArray<FString>& Files)
+{
+	check(IsInGameThread());
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return {};
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		RaiseScriptError(LocalFilesOrError.GetError());
+		return {};
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	const TValueOrError<TArray<FString>, FString> DirtyPackagesOrError = ToDirtyPackageNames(LocalFiles);
+	if (DirtyPackagesOrError.HasError())
+	{
+		RaiseScriptError(DirtyPackagesOrError.GetError());
+		return {};
+	}
+
+	TSharedRef<FResolveMine, ESPMode::ThreadSafe> ResolveOp = ISourceControlOperation::Create<FResolveMine>();
+	const bool bResolved = ApplyOperationAndReloadPackages(LocalFiles,
+		[&Provider, &ResolveOp, &LocalFiles](const TArray<FString>&)
+		{
+			return Provider.Execute(ResolveOp, LocalFiles) == ECommandResult::Succeeded;
+		},
+		/*bReloadWorld=*/true, /*bInteractive=*/false);
+	if (!bResolved)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to resolve the files with the local version"), ResolveOp));
+		return {};
+	}
+
+	return LocalFiles;
+}
+
+TArray<FString> USourceControlHelpers::ResolveTheirs(const TArray<FString>& Files)
+{
+	check(IsInGameThread());
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return {};
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		RaiseScriptError(LocalFilesOrError.GetError());
+		return {};
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	const TValueOrError<TArray<FString>, FString> DirtyPackagesOrError = ToDirtyPackageNames(LocalFiles);
+	if (DirtyPackagesOrError.HasError())
+	{
+		RaiseScriptError(DirtyPackagesOrError.GetError());
+		return {};
+	}
+
+	TSharedRef<FResolveTheirs, ESPMode::ThreadSafe> ResolveOp = ISourceControlOperation::Create<FResolveTheirs>();
+	const bool bResolved = ApplyOperationAndReloadPackages(LocalFiles,
+		[&Provider, &ResolveOp, &LocalFiles](const TArray<FString>&)
+		{
+			return Provider.Execute(ResolveOp, LocalFiles) == ECommandResult::Succeeded;
+		},
+		/*bReloadWorld=*/true, /*bInteractive=*/false);
+	if (!bResolved)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to resolve the files with the incoming version"), ResolveOp));
+		return {};
+	}
+
+	return LocalFiles;
+}
+
+TArray<FString> USourceControlHelpers::Delete(const TArray<FString>& Files)
+{
+	check(IsInGameThread());
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return {};
+	}
+
+	const TValueOrError<TArray<FString>, FString> LocalFilesOrError = ToLocalFiles(Files);
+	if (LocalFilesOrError.HasError())
+	{
+		RaiseScriptError(LocalFilesOrError.GetError());
+		return {};
+	}
+	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	TSharedRef<FDelete, ESPMode::ThreadSafe> DeleteOp = ISourceControlOperation::Create<FDelete>();
+	const bool bDeleted = ApplyOperationAndReloadPackages(LocalFiles,
+		[&Provider, &DeleteOp, &LocalFiles](const TArray<FString>&)
+		{
+			return Provider.Execute(DeleteOp, LocalFiles) == ECommandResult::Succeeded;
+		},
+		/*bReloadWorld=*/true, /*bInteractive=*/false);
+	if (!bDeleted)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to delete the files"), DeleteOp));
+		return {};
+	}
+
+	return LocalFiles;
+}
+
+TArray<FString> USourceControlHelpers::SwitchBranch(const FString& Branch, const FString& Repository)
+{
+	check(IsInGameThread());
+
+	if (Branch.IsEmpty())
+	{
+		RaiseScriptError(TEXT("branch must not be empty"));
+		return {};
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return {};
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		RaiseScriptError(RepositoryFilesOrError.GetError());
+		return {};
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	TSharedRef<FBranchSwitchPreview, ESPMode::ThreadSafe> PreviewOp = ISourceControlOperation::Create<FBranchSwitchPreview>();
+	PreviewOp->SetBranch(Branch);
+	if (Provider.Execute(PreviewOp, RepositoryFiles) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to preview the branch switch"), PreviewOp));
+		return {};
+	}
+	const TArray<FString>& AffectedFiles = PreviewOp->GetAffectedFiles();
+
+	const TValueOrError<TArray<FString>, FString> DirtyPackagesOrError = ToDirtyPackageNames(AffectedFiles);
+	if (DirtyPackagesOrError.HasError())
+	{
+		RaiseScriptError(DirtyPackagesOrError.GetError());
+		return {};
+	}
+
+	TSharedRef<FBranchSwitch, ESPMode::ThreadSafe> SwitchOp = ISourceControlOperation::Create<FBranchSwitch>();
+	SwitchOp->SetBranch(Branch);
+
+	const bool bSwitched = ApplyOperationAndReloadPackages(AffectedFiles,
+		[&Provider, &SwitchOp, &RepositoryFiles](const TArray<FString>&)
+		{
+			return Provider.Execute(SwitchOp, RepositoryFiles) == ECommandResult::Succeeded;
+		},
+		/*bReloadWorld=*/true, /*bInteractive=*/false);
+	if (!bSwitched)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to switch the branch"), SwitchOp));
+		return {};
+	}
+
+	return AbsoluteFilenames(AffectedFiles);
+}
+
+TArray<FString> USourceControlHelpers::MergeBranch(const FString& Branch, const FString& Repository)
+{
+	check(IsInGameThread());
+
+	if (Branch.IsEmpty())
+	{
+		RaiseScriptError(TEXT("branch must not be empty"));
+		return {};
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return {};
+	}
+
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		RaiseScriptError(RepositoryFilesOrError.GetError());
+		return {};
+	}
+	const TArray<FString>& RepositoryFiles = RepositoryFilesOrError.GetValue();
+
+	TSharedRef<FBranchMergePreview, ESPMode::ThreadSafe> PreviewOp = ISourceControlOperation::Create<FBranchMergePreview>();
+	PreviewOp->SetBranch(Branch);
+	if (Provider.Execute(PreviewOp, RepositoryFiles) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to preview the branch merge"), PreviewOp));
+		return {};
+	}
+	const TArray<FString>& AffectedFiles = PreviewOp->GetAffectedFiles();
+
+	const TValueOrError<TArray<FString>, FString> DirtyPackagesOrError = ToDirtyPackageNames(AffectedFiles);
+	if (DirtyPackagesOrError.HasError())
+	{
+		RaiseScriptError(DirtyPackagesOrError.GetError());
+		return {};
+	}
+
+	TSharedRef<FBranchMerge, ESPMode::ThreadSafe> MergeOp = ISourceControlOperation::Create<FBranchMerge>();
+	MergeOp->SetBranch(Branch);
+
+	const bool bMerged = ApplyOperationAndReloadPackages(AffectedFiles,
+		[&Provider, &MergeOp, &RepositoryFiles](const TArray<FString>&)
+		{
+			return Provider.Execute(MergeOp, RepositoryFiles) == ECommandResult::Succeeded;
+		},
+		/*bReloadWorld=*/true, /*bInteractive=*/false);
+	if (!bMerged)
+	{
+		RaiseScriptError(WithOperationErrors(TEXT("failed to merge the branch"), MergeOp));
+		return {};
+	}
+
+	return AbsoluteFilenames(AffectedFiles);
+}
+
+void USourceControlHelpers::RestoreAsLatest(const FString& Description, const FString& Repository)
+{
+	check(IsInGameThread());
+
+	if (Description.IsEmpty())
+	{
+		RaiseScriptError(TEXT("description must not be empty"));
+		return;
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		RaiseScriptError(TEXT("source control is not enabled or available"));
+		return;
+	}
+
+	// Without a path, providers may restore every repository of the workspace, so default to the project's.
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository.IsEmpty() ? FPaths::ProjectDir() : Repository);
+	if (RepositoryFilesOrError.HasError())
+	{
+		RaiseScriptError(RepositoryFilesOrError.GetError());
+		return;
+	}
+
+	TSharedRef<FRestore, ESPMode::ThreadSafe> RestoreOp = ISourceControlOperation::Create<FRestore>();
+	RestoreOp->SetDescription(Description);
+	if (Provider.Execute(RestoreOp, RepositoryFilesOrError.GetValue()) != ECommandResult::Succeeded)
+	{
+		FString Error = WithOperationErrors(TEXT("failed to restore the revision as latest"), RestoreOp);
+		if (!RestoreOp->GetCheckedOut().IsEmpty())
+		{
+			Error += FString::Printf(TEXT("; checked out by other users: %s"), *FString::Join(RestoreOp->GetCheckedOut(), TEXT(", ")));
+		}
+		RaiseScriptError(Error);
+	}
 }
 
 namespace
