@@ -1320,6 +1320,87 @@ namespace FVerseAccessProviderTests
 			ExpectRead(TEXT("Internal field denies sibling module"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
+		It("TreatsRowsUnderTheVersePathRootAsTopLevel", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const RowHandle RootRow = GetVersePathRootRow(*Storage);
+			TestTrue(TEXT("Expected the Verse path root to be registered."), RootRow != InvalidRowHandle);
+			if (RootRow == InvalidRowHandle)
+			{
+				return;
+			}
+
+			// Its own domain, since the fixture has already mapped the synthetic one
+			const FString RootDomainPath = FString::Printf(TEXT("/accessprovidertestsroot%s.com"), *RunId);
+			const FString ModulePath = RootDomainPath + TEXT("/UnderRoot");
+			const RowHandle RootDomainRow = AddPathRow(VersePathDomainTableName, RootDomainPath, RootRow);
+			const RowHandle ModuleRow = AddPathRow(VersePathModuleTableName, ModulePath, RootDomainRow);
+			TestEqual(TEXT("Paths leave out the root."), GetVersePathStringForRow(*Storage, ModuleRow), ModulePath);
+
+			// Domain rows have no access of their own, so the default is checked as the domain encloses a Public module
+			SetPathReadAccess(ModuleRow, EVerseAccessLevel::Public);
+			ExpectRead(TEXT("A row under the root defaults to Public"), RootRow, ModuleRow, EExpectedAccess::Allowed);
+
+			// Domains the registry synced are put under the root as their rows are made
+			const RowHandle VerseOrgRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(TEXTVIEW("/verse.org")));
+			if (Storage->IsRowAvailable(VerseOrgRow))
+			{
+				TestEqual(TEXT("A synced domain sits under the root."), Storage->GetRelationObject(ChildOfRelation, VerseOrgRow), RootRow);
+			}
+		});
+
+		It("ResolvesVersePathRootAsOutsiderThatSeesOnlyPublic", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const RowHandle RootRow = GetVersePathRootRow(*Storage);
+			TestTrue(TEXT("Expected the Verse path root to be registered."), RootRow != InvalidRowHandle);
+			if (RootRow == InvalidRowHandle)
+			{
+				return;
+			}
+			TestEqual(TEXT("Expected the Verse path root to have no parent."), Storage->GetRelationObject(ChildOfRelation, RootRow), InvalidRowHandle);
+			TestEqual(TEXT("Expected the Verse path root's path to map back to it."),
+				Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(GetVersePathStringForRow(*Storage, RootRow))), RootRow);
+
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			// Fields are only reachable through readable enclosing definitions, and a nested module defaults to Internal
+			SetPathReadAccess(ModuleARow, EVerseAccessLevel::Public);
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle InternalFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ExternalInternal"));
+			SetFieldReadAccess(InternalFieldRow, EVerseAccessLevel::Internal);
+			const RowHandle PublicFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ExternalPublic"));
+			SetFieldReadAccess(PublicFieldRow, EVerseAccessLevel::Public);
+
+			const RowHandle ScopedFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ExternalScoped"));
+			SetFieldReadAccess(ScopedFieldRow, EVerseAccessLevel::Scoped);
+			const RowHandle PrivateFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ExternalPrivate"));
+			SetFieldReadAccess(PrivateFieldRow, EVerseAccessLevel::Private);
+			const RowHandle EpicInternalFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ExternalEpicInternal"));
+			SetFieldReadAccess(EpicInternalFieldRow, EVerseAccessLevel::EpicInternal);
+
+			ExpectRead(TEXT("The root denies an Internal field"), RootRow, InternalFieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("The root denies a Scoped field"), RootRow, ScopedFieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("The root denies a Private field"), RootRow, PrivateFieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("The root denies an EpicInternal field"), RootRow, EpicInternalFieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("The root allows a Public field"), RootRow, PublicFieldRow, EExpectedAccess::Allowed);
+		});
+
 		It("ResolvesScopedFieldAsInternalFromRegisteredDeclaringOwner", [this]()
 		{
 			if (!RequireReady())

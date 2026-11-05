@@ -61,6 +61,16 @@ struct FVersePathKindAliasTag : public FEditorDataStorageTag
 };
 
 /**
+ * Marks the Verse path root, "/", the editor-only row every top-level Verse path row is a child of. It sits in no module, so as a scope it sees
+ * only Public members. Never combine with another kind tag: scope rules would then treat every row as inside it.
+ */
+USTRUCT(meta = (DisplayName = "Verse path kind: Root", Hidden))
+struct FVersePathKindRootTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
  * Reserved tag for Verse path rows whose kind has not yet been determined. Not
  * stamped by any live code path today; kept for future writers that create stub
  * rows ahead of VPR sync. When VPR sync delivers authoritative path data, the

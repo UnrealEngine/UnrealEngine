@@ -11,6 +11,7 @@
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "VerseFields/VerseFieldsAPI.h"
+#include "VersePathRowUtils.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -68,16 +69,21 @@ namespace UE::Editor::DataStorage
 			return FString();
 		}
 
+		if (Storage.HasColumns<FVersePathKindRootTag>(Row))
+		{
+			return FString(VersePathRowUtils::RootVersePath);
+		}
+
 		const RelationTypeHandle ChildOf = Storage.FindRelationType(VersePathChildOfRelationName);
 
-		// Walk up via VersePathChildOf. Segments[i] is i levels deep from Row;
+		// Walk up via VersePathChildOf, stopping below the root. Segments[i] is i levels deep from Row;
 		// ParentIsClassLike[i] records whether Segments[i]'s own parent (Segments[i+1]) is
 		// class-like (so the separator joining them is '.').
 		TArray<FName, TInlineAllocator<8>> Segments;
 		TArray<bool, TInlineAllocator<8>> ParentIsClassLike;
 
 		RowHandle Current = Row;
-		for (int32 Guard = 0; Storage.IsRowAvailable(Current) && Guard < VersePathMaxAncestorDepth; ++Guard)
+		for (int32 Guard = 0; Storage.IsRowAvailable(Current) && !Storage.HasColumns<FVersePathKindRootTag>(Current) && Guard < VersePathMaxAncestorDepth; ++Guard)
 		{
 			const FVersePathNameSegmentColumn* Seg = Storage.GetColumn<FVersePathNameSegmentColumn>(Current);
 			Segments.Add(Seg ? Seg->NameSegment : FName());
@@ -107,6 +113,12 @@ namespace UE::Editor::DataStorage
 			Segments[i].AppendString(Path);
 		}
 		return Path;
+	}
+
+	RowHandle GetVersePathRootRow(const ICoreProvider& Storage)
+	{
+		const RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePathRowUtils::RootVersePath));
+		return Storage.IsRowAvailable(Row) ? Row : InvalidRowHandle;
 	}
 
 	FString NormalizeVersePathForLookup(FStringView Path)

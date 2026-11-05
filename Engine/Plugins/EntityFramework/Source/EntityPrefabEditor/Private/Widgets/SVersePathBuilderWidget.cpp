@@ -177,7 +177,7 @@ void SVersePathBuilderWidget::OnShowingSuggestions(const FString& CurrentText, T
 
 	if (ParentPath.IsEmpty())
 	{
-		// Root level: enumerate all module and domain rows that have no ChildOf parent.
+		// Root level: enumerate all top-level module and domain rows.
 		// Top-level rows are almost always modules (e.g. "/game"), with domains also possible.
 		if (TopLevelQueryHandle == InvalidQueryHandle || ChildOfHandle == InvalidRelationTypeHandle)
 		{
@@ -194,10 +194,10 @@ void SVersePathBuilderWidget::OnShowingSuggestions(const FString& CurrentText, T
 				Candidates.Append(Ctx.GetRowHandles());
 			});
 
+		const RowHandle RootRow = GetVersePathRootRow(*Storage);
 		for (const RowHandle Row : Candidates)
 		{
-			// Only include true top-level rows (no parent in the ChildOf relation).
-			if (Storage->IsRowAvailable(Storage->GetRelationObject(ChildOfHandle, Row)))
+			if (Storage->GetRelationObject(ChildOfHandle, Row) != RootRow)
 			{
 				continue;
 			}

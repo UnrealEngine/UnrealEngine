@@ -21,6 +21,7 @@
 #include "UObject/Object.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
+#include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTedsVerseAccess, Log, All);
@@ -65,11 +66,16 @@ namespace
 			}
 		}
 
-		// Stub-row fallback: walk parents and concatenate name segments.
+		if (Storage.HasColumns<FVersePathKindRootTag>(Row))
+		{
+			return FString(VersePathRowUtils::RootVersePath);
+		}
+
+		// Stub-row fallback: walk parents and concatenate name segments, stopping below the root.
 		TArray<RowHandle, TInlineAllocator<16>> Chain;
 		Chain.Add(Row);
 		for (RowHandle Current = Storage.GetRelationObject(ChildOfRelation, Row);
-			Current != InvalidRowHandle;
+			Current != InvalidRowHandle && !Storage.HasColumns<FVersePathKindRootTag>(Current);
 			Current = Storage.GetRelationObject(ChildOfRelation, Current))
 		{
 			Chain.Add(Current);
@@ -148,7 +154,7 @@ namespace
 	// Read access of a VPR row, falling back to what uLang assumes for a definition with no access specifier when the
 	// row has no FVersePathReadAccessColumn. 
 	// If there is no defined access then:
-	// * Top-level path is implied to be a public module.
+	// * Top-level path, under the root or with no parent, is implied to be a public module.
 	// * Anything nested defaults to internal.
 	EVerseAccessLevel GetReadAccessLevel(
 		const UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -161,7 +167,8 @@ namespace
 		{
 			return Access->ReadAccess;
 		}
-		return Storage.GetRelationObject(ChildOfRelation, Row) == InvalidRowHandle
+		const RowHandle Parent = Storage.GetRelationObject(ChildOfRelation, Row);
+		return Parent == InvalidRowHandle || Storage.HasColumns<FVersePathKindRootTag>(Parent)
 			? EVerseAccessLevel::Public
 			: EVerseAccessLevel::Internal;
 	}

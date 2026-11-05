@@ -21,6 +21,12 @@ extern int32 GTedsVprLogPathInterning;
 
 namespace UE::Editor::DataStorage::VersePathRowUtils
 {
+	// Path and name segment of the Verse path root. Not a valid FVersePath, so assets and user input can never name it.
+	inline constexpr FStringView RootVersePath = TEXTVIEW("/");
+
+	// Finds the root, creating it in the Verse path table if it doesn't exist yet.
+	RowHandle EnsureRootRow(ICoreProvider& Storage);
+
 	// Finds the row for NormalizedPath, creating it in StubTable when absent. NormalizedPath must
 	// already be in NormalizeVersePathForLookup form.
 	RowHandle EnsureStubRow(ICoreProvider& Storage, TableHandle StubTable, FStringView NormalizedPath);

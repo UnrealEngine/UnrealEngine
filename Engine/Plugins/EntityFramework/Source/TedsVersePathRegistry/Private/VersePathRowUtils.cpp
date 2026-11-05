@@ -104,6 +104,26 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 		return Row;
 	}
 
+	RowHandle EnsureRootRow(ICoreProvider& Storage)
+	{
+		if (const RowHandle ExistingRoot = GetVersePathRootRow(Storage); ExistingRoot != InvalidRowHandle)
+		{
+			return ExistingRoot;
+		}
+
+		const TableHandle VersePathTable = Storage.FindTable(VersePathTableName);
+		if (VersePathTable == InvalidTableHandle)
+		{
+			return InvalidRowHandle;
+		}
+
+		const RowHandle RootRow = Storage.AddRow(VersePathTable);
+		Storage.AddColumn<FVersePathKindRootTag>(RootRow);
+		Storage.AddColumn(RootRow, FVersePathNameSegmentColumn{ .NameSegment = FName(RootVersePath) });
+		Storage.MapRow(VersePathMappingDomain, FMapKey(FString(RootVersePath)), RootRow);
+		return RootRow;
+	}
+
 	void EnsureAncestorChain(
 		ICoreProvider& Storage,
 		TableHandle StubTable,
@@ -128,11 +148,6 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 			Algo::Reverse(AncestorPaths);
 		}
 
-		if (AncestorPaths.IsEmpty())
-		{
-			return;
-		}
-
 		// Ensure all ancestor stub rows exist, from root toward leaf.
 		for (const FString& AncPath : AncestorPaths)
 		{
@@ -147,6 +162,7 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 			const RowHandle ParentRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(AncestorPaths[i]));
 			if (ParentRow == InvalidRowHandle)
 			{
+				ChildRow = InvalidRowHandle;
 				break;
 			}
 
@@ -157,6 +173,14 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 			}
 
 			ChildRow = ParentRow;
+		}
+
+		// The top of every chain sits under the root, replacing any parent left from an old path
+		const RowHandle RootRow = EnsureRootRow(Storage);
+		if (ChildRow != InvalidRowHandle && RootRow != InvalidRowHandle && ChildRow != RootRow
+			&& Storage.GetRelationObject(ChildOfRelation, ChildRow) != RootRow)
+		{
+			DestroyThenCreateExclusiveRelation(Storage, ChildOfRelation, ChildRow, RootRow);
 		}
 	}
 

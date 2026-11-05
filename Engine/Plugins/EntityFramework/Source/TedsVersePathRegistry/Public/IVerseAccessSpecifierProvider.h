@@ -163,14 +163,21 @@ namespace UE::Editor::DataStorage
 	/**
 	 * Reconstructs the canonical Verse path string for a VPR-mirrored row by walking
 	 * VersePathChildOf to the root. Segments separated by '.' when the parent is a class
-	 * or interface row, otherwise by '/'. Returns an empty string for invalid rows, rows
-	 * with no name segments, or rows whose top ancestor has no name segment.
+	 * or interface row, otherwise by '/'. The walk stops below the root, which is not part of any path, and the root
+	 * itself returns "/". Returns an empty string for invalid rows, rows with no name segments, or rows whose top
+	 * ancestor has no name segment.
 	 *
 	 * Single canonical encoder shared by the sync writer and any caller that needs to
 	 * round-trip a row into a stable path string (e.g. presave hooks persisting scope
 	 * grants into asset metadata).
 	 */
 	UE_API FString GetVersePathStringForRow(ICoreProvider& Storage, RowHandle Row);
+
+	/**
+	 * The editor-only Verse path root, "/", which every top-level Verse path row is a child of. It sits in no module, so as an editing scope it
+	 * sees only Public members, which is what a consumer outside every module sees. InvalidRowHandle until the registry has registered.
+	 */
+	UE_INTERNAL UE_API RowHandle GetVersePathRootRow(const ICoreProvider& Storage);
 
 	/**
 	 * Index of the last '/' or '.' separator in a Verse path, or INDEX_NONE. '.' counts as a

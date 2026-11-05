@@ -14,6 +14,7 @@
 #include "TedsVerseAccessProviderImpl.h"
 #include "TedsVersePathSyncImpl.h"
 #include "Verse/VersePathRegistry.h"
+#include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
 UTedsVersePathRegistryFactory::UTedsVersePathRegistryFactory() = default;
@@ -139,6 +140,8 @@ void UTedsVersePathRegistryFactory::PostRegister(ICoreProvider& InDataStorage)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::VersePathRegistry;
+
+	VersePathRowUtils::EnsureRootRow(InDataStorage);
 
 	Writer = MakePimpl<FWriterImpl>(FWriterImpl::FInit{
 		.VersePathTable = VersePathTable,
