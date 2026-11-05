@@ -13,6 +13,7 @@
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Sound/SoundSubmix.h"
 #include "UObject/UObjectIterator.h"
 
 #include "Sound/AudioFormatSettings.h"
@@ -1039,6 +1040,13 @@ void FAudioDeviceManager::UnregisterSoundSubmix(const USoundSubmixBase* SoundSub
 			InDevice->UnregisterSoundSubmix(SoundSubmix, true);
 		}
 	);
+
+#if WITH_EDITOR
+	if (const USoundSubmix* Submix = Cast<USoundSubmix>(SoundSubmix))
+	{
+		Submix->ResetRequestedLevels();
+	}
+#endif // WITH_EDITOR
 }
 
 void FAudioDeviceManager::InitSoundSubmixes()

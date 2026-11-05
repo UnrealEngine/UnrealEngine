@@ -203,6 +203,23 @@ struct FAudioSubmixAnalysisState
 	EAudioSpectrumType SpectrumType = EAudioSpectrumType::MagnitudeSpectrum;
 };
 
+// The linear gains SoundSubmix.set_submix_output_volume, set_submix_wet_level and set_submix_dry_level apply. They multiply
+// with the submix's own Output, Wet and Dry Levels and any modulation, so they aren't its overall levels.
+USTRUCT(meta = (PythonType))
+struct FAudioSubmixLevels
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float OutputVolume = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float WetLevel = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float DryLevel = 1.0f;
+};
+
 // Read-back of what the running audio engine is doing, for scripts to verify their own changes, plus the editor's own
 // realtime audio controls.
 UCLASS(MinimalAPI)
@@ -341,6 +358,13 @@ public:
 	// ends it for every caller. Envelope attack and release times aren't included. Raises like GetSubmixEffectChain.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Analysis")
 	UE_API FAudioSubmixAnalysisState GetSubmixAnalysisState(const UObject* WorldContextObject, USoundSubmix* Submix) const;
+
+	// The gains last set on Submix through set_submix_output_volume, set_submix_wet_level and set_submix_dry_level for the
+	// audio device of WorldContextObject's world, clamped to 0..1 as playback applies them; 1 for any not set since Submix was
+	// last registered there. These are the requested gains: the device applies them a few milliseconds later. Gains set from
+	// C++ straight through the audio device aren't seen. Raises like GetSubmixEffectChain.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API FAudioSubmixLevels GetSubmixLevels(const UObject* WorldContextObject, USoundSubmix* Submix) const;
 };
 
 #undef UE_API

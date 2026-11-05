@@ -341,6 +341,17 @@ enum class EGainParamMode : uint8
 };
 
 /**
+ * The linear gains USoundSubmix::SetSubmixOutputVolume, SetSubmixWetLevel and SetSubmixDryLevel last requested on one audio
+ * device. They multiply with the submix's own Output, Wet and Dry Levels and any modulation, so they aren't its overall levels.
+ */
+struct FSoundSubmixRequestedLevels
+{
+	float OutputVolume = 1.0f;
+	float WetLevel = 1.0f;
+	float DryLevel = 1.0f;
+};
+
+/**
  * Sound Submix class meant for applying an effect to the downmixed sum of multiple audio sources.
  */
 UCLASS(config = Engine, hidecategories = Object, editinlinenew, BlueprintType, MinimalAPI)
@@ -480,6 +491,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject", DisplayName = "SetSubmixDryLevel (linear gain)"))
 	ENGINE_API void SetSubmixDryLevel(const UObject* WorldContextObject, float InDryLevel);
 
+#if WITH_EDITOR
+	/**
+	 * The gains the three setters above last requested on AudioDeviceId since the submix was last registered there, clamped to
+	 * [0, 1] as the mixer applies them; 1 for any never set. Requested, not confirmed: the audio render thread applies them
+	 * later. Direct calls to FAudioDevice::SetSubmixOutputVolume and its siblings aren't recorded, nor are setter calls off the
+	 * game thread. The mixer keeps a required submix (Main, Reverb, EQ, Base Default) when it's unregistered, yet this resets,
+	 * and changing which submix is required in Project Settings gives both submixes fresh mixer gains this doesn't see until
+	 * a restart. Game thread only.
+	 */
+	ENGINE_API FSoundSubmixRequestedLevels GetRequestedLevels(Audio::FDeviceId AudioDeviceId) const;
+
+	/**
+	 * Forgets the requested gains on AudioDeviceId, or on every device if unset. Called when the submix is unregistered, as the
+	 * mixer's next instance starts over at 1. A request made while the device didn't have the submix registered is kept,
+	 * though the mixer dropped it. No-op off the game thread.
+	 */
+	ENGINE_API void ResetRequestedLevels(TOptional<Audio::FDeviceId> AudioDeviceId = {}) const;
+#endif // WITH_EDITOR
+
 	static ENGINE_API FSoundSpectrumAnalyzerSettings GetSpectrumAnalyzerSettings(EFFTSize FFTSize, EFFTPeakInterpolationMethod InterpolationMethod, EFFTWindowType WindowType, float HopSize, EAudioSpectrumType SpectrumType);
 
 	static ENGINE_API FSoundSpectrumAnalyzerDelegateSettings GetSpectrumAnalysisDelegateSettings(const TArray<FSoundSubmixSpectralAnalysisBandSettings>& InBandSettings, float UpdateRate, float DecibelNoiseFloor, bool bDoNormalize, bool bDoAutoRange, float AutoRangeAttackTime, float AutoRangeReleaseTime);
@@ -510,6 +540,14 @@ protected:
 
 	// State handling for bouncing output.
 	TUniquePtr<Audio::FAudioRecordingData> RecordingData;
+
+#if WITH_EDITOR
+	// Game thread only. See GetRequestedLevels. Mutable so unregistering, which only sees a const submix, can reset it.
+	mutable TMap<Audio::FDeviceId, FSoundSubmixRequestedLevels> RequestedLevels;
+
+	// Null off the game thread.
+	FSoundSubmixRequestedLevels* TryFindOrAddRequestedLevels(const FAudioDevice& AudioDevice);
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 

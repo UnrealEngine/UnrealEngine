@@ -2,6 +2,7 @@
 #include "Sound/SoundSubmix.h"
 
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Sound/SampleBufferIO.h"
@@ -34,6 +35,35 @@ namespace SoundSubmixPrivate
 	static const float Default_OutputVolumeModulation = 0.f;
 	static const float Default_WetLevelModulation = 0.f;
 	static const float Default_DryLevelModulation = -96.f;
+
+#if WITH_EDITOR
+	// Submixes holding requested gains, so a destroyed device's entries can be dropped without visiting every submix.
+	static TSet<TWeakObjectPtr<const USoundSubmix>> SubmixesWithRequestedLevels;
+	static FDelegateHandle AudioDeviceDestroyedHandle;
+
+	static void ForgetRequestedLevelsOnDevice(Audio::FDeviceId AudioDeviceId)
+	{
+		// The set is game-thread state; devices are destroyed there in practice, but the delegate is thread-safe.
+		if (!IsInGameThread())
+		{
+			return;
+		}
+
+		// ResetRequestedLevels drops a submix from the set once its last device goes, so walk a copy.
+		const TArray<TWeakObjectPtr<const USoundSubmix>> Submixes = SubmixesWithRequestedLevels.Array();
+		for (const TWeakObjectPtr<const USoundSubmix>& WeakSubmix : Submixes)
+		{
+			if (const USoundSubmix* Submix = WeakSubmix.Get())
+			{
+				Submix->ResetRequestedLevels(AudioDeviceId);
+			}
+			else
+			{
+				SubmixesWithRequestedLevels.Remove(WeakSubmix);
+			}
+		}
+	}
+#endif // WITH_EDITOR
 }
 
 USoundSubmixWithParentBase::USoundSubmixWithParentBase(const FObjectInitializer& ObjectInitializer)
@@ -302,6 +332,12 @@ void USoundSubmix::SetSubmixOutputVolume(const UObject* WorldContextObject, floa
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
+#if WITH_EDITOR
+		if (FSoundSubmixRequestedLevels* Levels = TryFindOrAddRequestedLevels(*AudioDevice))
+		{
+			Levels->OutputVolume = FMath::Clamp(InOutputVolume, 0.0f, 1.0f);
+		}
+#endif // WITH_EDITOR
 		AudioDevice->SetSubmixOutputVolume(this, InOutputVolume);
 	}
 }
@@ -310,6 +346,12 @@ void USoundSubmix::SetSubmixWetLevel(const UObject* WorldContextObject, float In
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
+#if WITH_EDITOR
+		if (FSoundSubmixRequestedLevels* Levels = TryFindOrAddRequestedLevels(*AudioDevice))
+		{
+			Levels->WetLevel = FMath::Clamp(InWetLevel, 0.0f, 1.0f);
+		}
+#endif // WITH_EDITOR
 		AudioDevice->SetSubmixWetLevel(this, InWetLevel);
 	}
 }
@@ -318,9 +360,65 @@ void USoundSubmix::SetSubmixDryLevel(const UObject* WorldContextObject, float In
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
+#if WITH_EDITOR
+		if (FSoundSubmixRequestedLevels* Levels = TryFindOrAddRequestedLevels(*AudioDevice))
+		{
+			Levels->DryLevel = FMath::Clamp(InDryLevel, 0.0f, 1.0f);
+		}
+#endif // WITH_EDITOR
 		AudioDevice->SetSubmixDryLevel(this, InDryLevel);
 	}
 }
+
+#if WITH_EDITOR
+FSoundSubmixRequestedLevels USoundSubmix::GetRequestedLevels(Audio::FDeviceId AudioDeviceId) const
+{
+	check(IsInGameThread());
+
+	const FSoundSubmixRequestedLevels* Levels = RequestedLevels.Find(AudioDeviceId);
+	return Levels ? *Levels : FSoundSubmixRequestedLevels();
+}
+
+void USoundSubmix::ResetRequestedLevels(TOptional<Audio::FDeviceId> AudioDeviceId) const
+{
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	if (AudioDeviceId.IsSet())
+	{
+		RequestedLevels.Remove(AudioDeviceId.GetValue());
+	}
+	else
+	{
+		RequestedLevels.Reset();
+	}
+
+	if (RequestedLevels.IsEmpty())
+	{
+		SoundSubmixPrivate::SubmixesWithRequestedLevels.Remove(this);
+	}
+}
+
+FSoundSubmixRequestedLevels* USoundSubmix::TryFindOrAddRequestedLevels(const FAudioDevice& AudioDevice)
+{
+	using namespace SoundSubmixPrivate;
+
+	// The resets all run on the game thread, so a request from elsewhere could outlive them.
+	if (!IsInGameThread())
+	{
+		return nullptr;
+	}
+
+	SubmixesWithRequestedLevels.Add(this);
+	if (!AudioDeviceDestroyedHandle.IsValid())
+	{
+		AudioDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddStatic(&ForgetRequestedLevelsOnDevice);
+	}
+	return &RequestedLevels.FindOrAdd(AudioDevice.DeviceID);
+}
+#endif // WITH_EDITOR
 
 #if WITH_EDITOR
 void USoundSubmix::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
@@ -676,6 +774,12 @@ bool USoundSubmixWithParentBase::DynamicDisconnect(FAudioDeviceHandle Handle)
 			[&Handle](USoundSubmixBase* Iter)-> void
 			{
 				Handle->UnregisterSoundSubmix(Iter,  /* bReparentChildren*/ false);
+#if WITH_EDITOR
+				if (const USoundSubmix* Submix = Cast<USoundSubmix>(Iter))
+				{
+					Submix->ResetRequestedLevels(Handle.GetDeviceID());
+				}
+#endif // WITH_EDITOR
 			});	
 				
 		// If we still have a valid parent static submix? Make sure that's still live and registered.

@@ -1700,6 +1700,118 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			ExpectRaise([this, Submix]() { Subsystem->GetSubmixAnalysisState(World, Submix); }, TEXT("does not play audio"));
 		});
 	});
+
+	Describe(TEXT("GetSubmixLevels"), [this]()
+	{
+		It(TEXT("reports full levels for a submix that was never set"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 1.0f);
+			TestEqual(TEXT("Wet level"), SubmixLevels.WetLevel, 1.0f);
+			TestEqual(TEXT("Dry level"), SubmixLevels.DryLevel, 1.0f);
+		});
+
+		It(TEXT("reports the levels the submix's setters requested"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->SetSubmixOutputVolume(World, 0.25f);
+			Submix->SetSubmixWetLevel(World, 0.5f);
+			Submix->SetSubmixDryLevel(World, 0.75f);
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 0.25f);
+			TestEqual(TEXT("Wet level"), SubmixLevels.WetLevel, 0.5f);
+			TestEqual(TEXT("Dry level"), SubmixLevels.DryLevel, 0.75f);
+		});
+
+		It(TEXT("reports each level clamped between 0 and 1"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->SetSubmixOutputVolume(World, 2.0f);
+			Submix->SetSubmixWetLevel(World, -1.0f);
+			Submix->SetSubmixDryLevel(World, 0.5f);
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 1.0f);
+			TestEqual(TEXT("Wet level"), SubmixLevels.WetLevel, 0.0f);
+			TestEqual(TEXT("Dry level"), SubmixLevels.DryLevel, 0.5f);
+		});
+
+		It(TEXT("reports full levels again once the submix is registered again"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->SetSubmixOutputVolume(World, 0.25f);
+			FAudioDeviceManager* AudioDeviceManager = GEngine->GetAudioDeviceManager();
+			AudioDeviceManager->UnregisterSoundSubmix(Submix);
+			AudioDeviceManager->RegisterSoundSubmix(Submix);
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 1.0f);
+		});
+
+		It(TEXT("doesn't see levels set straight through the audio device"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			AudioDevice->SetSubmixWetDryLevel(Submix, 0.25f, 0.5f, 0.75f);
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 1.0f);
+			TestEqual(TEXT("Wet level"), SubmixLevels.WetLevel, 1.0f);
+			TestEqual(TEXT("Dry level"), SubmixLevels.DryLevel, 1.0f);
+		});
+
+		It(TEXT("rejects a null submix"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetSubmixLevels(World, nullptr); }, TEXT("GetSubmixLevels: Submix must not be None"));
+		});
+
+		It(TEXT("rejects a submix the audio device has not registered"), [this]()
+		{
+			USoundSubmix* Submix = NewObject<USoundSubmix>();
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixLevels(World, Submix); }, TEXT("the audio device doesn't know"));
+		});
+
+		It(TEXT("rejects a submix the user cannot see"), [this]()
+		{
+			USoundSubmix* Submix = RegisterSubmix(NewAsset<USoundSubmix, USoundSubmixFactory>(TEXT("Submix")));
+
+			DenyAssetFolder([this, Submix]()
+			{
+				ExpectRaise([this, Submix]() { Subsystem->GetSubmixLevels(World, Submix); }, TEXT("is not accessible"));
+			});
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixLevels(nullptr, Submix); }, TEXT("GetSubmixLevels: WorldContextObject must not be None"));
+		});
+
+		It(TEXT("rejects a world that does not play audio"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixLevels(World, Submix); }, TEXT("does not play audio"));
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

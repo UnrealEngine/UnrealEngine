@@ -747,3 +747,42 @@ FAudioSubmixAnalysisState UAudioRuntimeStateSubsystem::GetSubmixAnalysisState(co
 	}
 	return AnalysisState;
 }
+
+FAudioSubmixLevels UAudioRuntimeStateSubsystem::GetSubmixLevels(const UObject* WorldContextObject, USoundSubmix* Submix) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioSubmixLevels SubmixLevels;
+
+	const TCHAR* FunctionName = TEXT("GetSubmixLevels");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return SubmixLevels;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Submix))
+	{
+		return SubmixLevels;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return SubmixLevels;
+	}
+
+	Audio::FMixerDevice* MixerDevice = static_cast<Audio::FMixerDevice*>(AudioDevice);
+	if (!MixerDevice->GetSubmixInstance(Submix).IsValid())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(Submix)));
+		return SubmixLevels;
+	}
+
+	const FSoundSubmixRequestedLevels RequestedLevels = Submix->GetRequestedLevels(AudioDevice->DeviceID);
+	SubmixLevels.OutputVolume = RequestedLevels.OutputVolume;
+	SubmixLevels.WetLevel = RequestedLevels.WetLevel;
+	SubmixLevels.DryLevel = RequestedLevels.DryLevel;
+	return SubmixLevels;
+}
