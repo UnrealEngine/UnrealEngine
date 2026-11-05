@@ -35,6 +35,9 @@
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 #include "LevelSequence.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectIterator.h"
+#include "RHIShaderPlatform.h"
+#include "SceneInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelinePIEExecutor)
 
@@ -285,6 +288,32 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 	StartPlaySession(InJob);
 }
 
+namespace UE::MoviePipeline::PIEExecutor::Private
+{
+	// A play session on a map other than the editor's moves that map's inactive world to the preview platform so the play
+	// world copies it (UGameInstance::InitializeForPlayInEditor), and nothing moves it back. Once a preview change stops the
+	// editor from keeping that platform's shaders current, the world's scene goes stale and the next update of it asserts.
+	// Inactive worlds otherwise stay on the max RHI shader platform, which is always kept current, so return them there
+	// before each change.
+	static void ReturnInactiveWorldsToMaxShaderPlatform()
+	{
+		TArray<UWorld*> InactiveWorldsOffMaxPlatform;
+		for (TObjectIterator<UWorld> It; It; ++It)
+		{
+			UWorld* World = *It;
+			if (World->WorldType == EWorldType::Inactive && World->Scene && World->Scene->GetShaderPlatform() != GMaxRHIShaderPlatform)
+			{
+				InactiveWorldsOffMaxPlatform.Add(World);
+			}
+		}
+
+		for (UWorld* World : InactiveWorldsOffMaxPlatform)
+		{
+			World->ShaderPlatformChanged(GMaxRHIShaderPlatform, /*bShowSlowProgressDialog*/ false);
+		}
+	}
+}
+
 bool UMoviePipelinePIEExecutor::BeginPreviewPlatformChange(const UMoviePipelineExecutorJob* InJob)
 {
 	const FName JobPreviewPlatform = UMovieGraphGlobalGameOverridesNode::GetPreviewPlatformOverride(InJob);
@@ -309,6 +338,8 @@ bool UMoviePipelinePIEExecutor::BeginPreviewPlatformChange(const UMoviePipelineE
 
 	// The wait can take minutes the first time a platform's shaders compile; the queue is busy throughout.
 	bIsRendering = true;
+
+	UE::MoviePipeline::PIEExecutor::Private::ReturnInactiveWorldsToMaxShaderPlatform();
 
 	PreviewPlatformJob = InJob;
 	PreviewPlatformAction = USetPreviewPlatformAndWaitForCompletionAction::SetPreviewPlatformAndWaitForCompletion(JobPreviewPlatform);
@@ -381,6 +412,7 @@ namespace UE::MoviePipeline::PIEExecutor::Private
 		}
 
 		UE_LOGF(LogMovieRenderPipeline, Log, "Switching the editor back to the preview platform it had before the render.");
+		ReturnInactiveWorldsToMaxShaderPlatform();
 		GEditor->SetPreviewPlatform(PreviousPreviewPlatform, /*bSaveSettings*/ false);
 	}
 }
