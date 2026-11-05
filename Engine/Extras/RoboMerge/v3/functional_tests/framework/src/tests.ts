@@ -12,7 +12,7 @@ import { ApproveNoFilterDenied } from './tests/approve-no-filter-denied'
 import { ChangelistFilterUserList } from './tests/changelist-filter-userlist'
 import { SubmitShelf, SubmitShelfDisallowedOnNode, SubmitShelfNotFullyIntegrated, SubmitShelfEditsCleanMerge, SubmitShelfDisallowed, SubmitShelfReshaped, SubmitShelfTargetMoved, SubmitShelfWrongCl,
 	SubmitShelfFromEdge, SubmitShelfReshapedFromEdge, SubmitShelfTargetMovedFromEdge, SubmitShelfAs, SubmitShelfAsRefused, SubmitShelfAsFromEdge,
-	SubmitShelfIntegrationError } from './tests/submit-shelf'
+	SubmitShelfIntegrationError, SubmitShelfAcceptPartial } from './tests/submit-shelf'
 import { AllOrNothingComplete, AllOrNothingPartial, AllOrNothingBlockMode, AllOrNothingSkip, AllOrNothingCrossServer, AllOrNothingConflictAnnotation } from './tests/all-or-nothing'
 import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile, BackoutEdgeServerCheckout, BackoutRequiresAcknowledgement } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
@@ -387,7 +387,8 @@ async function go() {
 		new SubmitShelfIntegrationError(p4), // 130
 
 		new ChangelistFilterAllowlistDottedSection(p4),
-		new CrossServerTransferSpecialChars(p4, p4b)
+		new CrossServerTransferSpecialChars(p4, p4b),
+		new SubmitShelfAcceptPartial(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

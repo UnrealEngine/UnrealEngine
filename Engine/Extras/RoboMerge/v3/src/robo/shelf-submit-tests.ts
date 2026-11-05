@@ -97,8 +97,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(!!leftOut && /2 file\(s\) in shelf CL 200 could not be unshelved/.test(leftOut), `shelved files the workspace left out are refused: ${leftOut}`)
 	assert(check({}) === null, 'a whole shelf that integrates all of the CL is taken: whether it is current is Perforce\'s to say at submit')
 	const notIntegrated = check({ notIntegrated: ['//Test/Target/other.txt'] })
-	assert(!!notIntegrated && /does not integrate all of CL 100/.test(notIntegrated) && notIntegrated.includes('//Test/Target/other.txt'),
-		`a file the shelf did not integrate is named: ${notIntegrated}`)
+	assert(!!notIntegrated && /does not integrate all of CL 100/.test(notIntegrated) && notIntegrated.includes('//Test/Target/other.txt')
+		&& notIntegrated.includes('acceptPartial'), `a file the shelf did not integrate is named, and the opt-in with it: ${notIntegrated}`)
 	const both = check({ notIntegrated: ['x'], shelvedCount: 6 })
 	assert(!!both && both.split('\n').length === 2, 'every problem is reported')
 	const many = check({ notIntegrated: Array.from({ length: 25 }, (_, i) => `//Test/Target/f${i}.txt`) })

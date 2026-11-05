@@ -337,7 +337,7 @@ export async function dispatchTool(
 				['cl', 'target', 'workspace', 'skipAfterShelf'])
 
 		case 'submit_shelf': {
-			const query = withArgs(baseQuery(ctx), args, ['cl', 'shelfCl', 'resolvedBy'])
+			const query = withArgs(baseQuery(ctx), args, ['cl', 'shelfCl', 'resolvedBy', 'acceptPartial'])
 			query.target = args.edge
 			return await ctx.sendMessage('doNodeOp', [args.bot, args.node, 'submit_shelf', query])
 		}

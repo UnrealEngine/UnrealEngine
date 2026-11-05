@@ -38,7 +38,7 @@ export interface NodeBotIPC extends BotIPC {
 	approveAndSubmit(owner: string, changeCl: number, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<OperationResult>
 	getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ membership: Membership, description: string } | null>
 
-	submitShelf(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string): Promise<ShelfSubmitResult>
+	submitShelf(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string, acceptPartial?: boolean): Promise<ShelfSubmitResult>
 	canSubmitShelf(targetBranchName: string, userTags?: string[]): boolean
 }
 
@@ -108,6 +108,7 @@ export type ReconsiderArgs = {
 	shelfCl: number // submit_shelf: the resolver's shelf
 	resolvedBy: string // submit_shelf: an automated resolver's name for the description
 	resolverDescription: string // submit_shelf: the shelf's description when queued, the merge's text in place of the source change's
+	acceptPartial: boolean // submit_shelf: the shelf is the whole resolution, even if it leaves files of the CL out
 }
 
 export type QueuedChange = Partial<ReconsiderArgs> & {

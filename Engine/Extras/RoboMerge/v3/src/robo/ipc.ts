@@ -1266,8 +1266,9 @@ export class IPC {
 			}
 			return { statusCode: operationResult.code === 'forbidden' ? 403 : 400, message: operationResult.message }
 
-		// Requires: cl, target, shelfCl; optional resolvedBy (an automated resolver's name). Queues
-		// a shelf resolving the blockage on cl; the outcome is the conflict's shelfSubmit status.
+		// Requires: cl, target, shelfCl; optional resolvedBy (an automated resolver's name) and
+		// acceptPartial=true (the shelf is the whole resolution, even if it leaves files of cl out).
+		// Queues a shelf resolving the blockage on cl; the outcome is the conflict's shelfSubmit status.
 		case 'submit_shelf': {
 			// whole numbers only: a typo like "12 34" must not submit (and delete) shelf 12
 			const wholeNumber = (value: string | undefined) => /^\s*\d+\s*$/.test(value || '') ? parseInt(value!) : NaN
@@ -1283,7 +1284,8 @@ export class IPC {
 			}
 
 			const shelfResult = await bot.submitShelf(query.who, cl, target, shelfCl, query.whoEmail,
-				query.tags !== undefined ? query.tags.split(',').filter(Boolean) : undefined, query.resolvedBy || undefined)
+				query.tags !== undefined ? query.tags.split(',').filter(Boolean) : undefined, query.resolvedBy || undefined,
+				query.acceptPartial === 'true')
 			if (shelfResult.success) {
 				return { statusCode: 200, message: shelfResult.message }
 			}

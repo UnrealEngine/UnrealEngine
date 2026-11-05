@@ -254,7 +254,7 @@ export interface Change {
 	// Stomp Changes support
 	forceStompChanges?: boolean
 	forceApproved?: boolean
-	resolverShelf?: { cl: number, resolvedBy: string, description?: string } // submit_shelf: submit this shelf as the merge
+	resolverShelf?: { cl: number, resolvedBy: string, description?: string, acceptPartial?: boolean } // submit_shelf: submit this shelf as the merge
 	additionalDescriptionText?: string // Used for '#fyi' string to notify stomped authors
 }
 

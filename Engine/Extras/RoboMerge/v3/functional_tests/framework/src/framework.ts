@@ -794,7 +794,7 @@ export abstract class FunctionalTest {
 
 	// submit_shelf through the web op route, as an automated resolver would. Answers once the
 	// shelf is submitted or refused; body is the parsed JSON on success, the message otherwise.
-	async performSubmitShelfRequest(source: string, target: string, cl: number, shelfCl: number, resolvedBy?: string) {
+	async performSubmitShelfRequest(source: string, target: string, cl: number, shelfCl: number, resolvedBy?: string, acceptPartial?: boolean) {
 		const endpoint = OPERATION_URL_TEMPLATE
 			.replace('<bot>', this.botName)
 			.replace('<node>', this.fullBranchName(source))
@@ -802,6 +802,9 @@ export abstract class FunctionalTest {
 		let url = `${endpoint}?cl=${cl}&target=${this.fullBranchName(target)}&shelfCl=${shelfCl}`
 		if (resolvedBy) {
 			url += `&resolvedBy=${encodeURIComponent(resolvedBy)}`
+		}
+		if (acceptPartial) {
+			url += '&acceptPartial=true'
 		}
 
 		const post = bent('POST', 200, 400, 403, 500)

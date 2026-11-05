@@ -457,6 +457,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(shelfQuery.cl === '7' && shelfQuery.shelfCl === '9', 'submit_shelf query carries cl and shelfCl')
 	assert(shelfQuery.who === 'test.user' && shelfQuery.tags === 'fte', 'submit_shelf query carries the server-derived identity')
 	assert(!('resolvedBy' in shelfQuery), 'an omitted resolvedBy stays out of the query')
+	assert(!('acceptPartial' in shelfQuery), 'an omitted acceptPartial stays out of the query')
+	await dispatch('submit_shelf', {bot: 'UE5', node: 'Main', edge: 'Dev', cl: 7, shelfCl: 9, acceptPartial: true}, ctx())
+	assert(lastCall!.args[3].acceptPartial === 'true', 'acceptPartial reaches IPC as the string "true"')
 	await dispatch('submit_shelf', {bot: 'UE5', node: 'Main', edge: 'Dev', cl: 7, shelfCl: 9, resolvedBy: 'ART'}, ctx())
 	assert(lastCall!.args[3].resolvedBy === 'ART', 'submit_shelf forwards resolvedBy')
 

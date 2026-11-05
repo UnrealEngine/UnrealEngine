@@ -113,16 +113,16 @@ abstract class SubmitShelfTestBase extends SimpleMainAndReleaseTestBase {
 		}
 	}
 
-	protected async expectQueued(cl: number, shelfCl: number, resolvedBy?: string) {
-		const result = await this.performSubmitShelfRequest('Release', 'Main', cl, shelfCl, resolvedBy)
+	protected async expectQueued(cl: number, shelfCl: number, resolvedBy?: string, acceptPartial?: boolean) {
+		const result = await this.performSubmitShelfRequest('Release', 'Main', cl, shelfCl, resolvedBy, acceptPartial)
 		if (result.statusCode !== 200 || !/queued/.test(result.message)) {
 			throw new Error(`submit_shelf returned ${result.statusCode} "${result.message}", expected it to be queued`)
 		}
 	}
 
 	// Queued; once Robomerge is idle the merge is in Main and the edge is clear. Returns the merge CL.
-	protected async expectSubmitted(cl: number, shelfCl: number, resolvedBy?: string) {
-		await this.expectQueued(cl, shelfCl, resolvedBy)
+	protected async expectSubmitted(cl: number, shelfCl: number, resolvedBy?: string, acceptPartial?: boolean) {
+		await this.expectQueued(cl, shelfCl, resolvedBy, acceptPartial)
 		await this.waitForRobomergeIdle()
 		await this.ensureNotBlocked('Release', 'Main')
 		return (await this.p4.latestChange(this.getStreamPath('Main'))).change
@@ -471,5 +471,19 @@ export class SubmitShelfIntegrationError extends SubmitShelfTestBase {
 		if (next.getBlockageKind() !== 'Integration error') {
 			throw new Error(`Release -> Main should be blocked on the later move by an integration error, not ${next.getBlockageKind()}`)
 		}
+	}
+}
+
+// With acceptPartial the same shelf is the whole resolution: other.txt is never merged, and the edge moves past the change
+export class SubmitShelfAcceptPartial extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		const shelfCl = await this.createResolverShelf(cl, 'omit')
+		await this.expectSubmitted(cl, shelfCl, 'ART', true)
+		await Promise.all([
+			this.checkHeadRevision('Main', 'test.txt', 3),
+			this.checkHeadRevision('Main', 'other.txt', 1)
+		])
+		await this.checkContent([['test.txt', MERGED], ['other.txt', 'Other content\n']])
 	}
 }

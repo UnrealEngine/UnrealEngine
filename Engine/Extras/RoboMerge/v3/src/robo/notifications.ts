@@ -137,8 +137,9 @@ function formatResolution(info: PersistentConflict) {
 	const resolver = info.resolvingAuthor && info.resolvingAuthor.toLowerCase()
 	const bits: string[] = []
 	// submit_shelf: the merge is submitted as the author, but whoever submitted the shelf resolved it
+	// (unless someone skipped the CL before the edge moved past it)
 	const shelf = info.shelfSubmit
-	if (shelf && shelf.state === 'submitted' && shelf.submittedCl === info.resolvingCl) {
+	if (shelf && shelf.state === 'submitted' && shelf.submittedCl === info.resolvingCl && info.resolution === Resolution.RESOLVED) {
 		bits.push(info.author + "'s", 'change was', info.resolution!, 'by', shelf.by)
 	}
 	else if (resolver === info.author) {
@@ -1792,15 +1793,16 @@ export async function runTests(parentLogger: ContextualLogger) {
 		}
 	}
 
-	// submit_shelf: [expected, owner, resolvingAuthor, shelf state, submitted cl]
-	const shelfTests: [string, string, string, 'queued' | 'submitted' | 'refused', number | undefined][] = [
-		["x's change was pickled by ART.",					'<@U1|Some Bot>', 'x', 'submitted', 500],
-		["x's change was pickled by ART.",					'x', 'x', 'submitted', 500],
-		["x pickled own change on behalf of <@U1>.",		'<@U1|Some Bot>', 'x', 'submitted', 501],
-		["x pickled own change on behalf of <@U1>.",		'<@U1|Some Bot>', 'x', 'refused', undefined],
+	// submit_shelf: [expected, owner, resolvingAuthor, shelf state, submitted cl, resolution]
+	const shelfTests: [string, string, string, 'queued' | 'submitted' | 'refused', number | undefined, Resolution][] = [
+		["x's change was resolved by ART.",					'<@U1|Some Bot>', 'x', 'submitted', 500, Resolution.RESOLVED],
+		["x's change was resolved by ART.",					'x', 'x', 'submitted', 500, Resolution.RESOLVED],
+		["x resolved own change on behalf of <@U1>.",		'<@U1|Some Bot>', 'x', 'submitted', 501, Resolution.RESOLVED],
+		["x resolved own change on behalf of <@U1>.",		'<@U1|Some Bot>', 'x', 'refused', undefined, Resolution.RESOLVED],
+		["x's change was skipped by y on behalf of <@U1>.",	'<@U1|Some Bot>', 'y', 'submitted', 500, Resolution.SKIPPED],
 	]
-	for (const [expected, owner, resolvingAuthor, state, submittedCl] of shelfTests) {
-		const formatted = formatResolution({ ...conf, owner, resolvingAuthor, resolvingCl: 500,
+	for (const [expected, owner, resolvingAuthor, state, submittedCl, resolution] of shelfTests) {
+		const formatted = formatResolution({ ...conf, owner, resolvingAuthor, resolvingCl: 500, resolution,
 			shelfSubmit: { shelfCl: 9, by: 'ART', state, ...(submittedCl ? { submittedCl } : {}) } })
 		if (expected === formatted) {
 			++passed

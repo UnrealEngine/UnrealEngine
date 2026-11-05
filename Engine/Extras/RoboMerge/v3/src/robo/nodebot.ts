@@ -685,7 +685,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// submit_shelf: the resolver's shelf is the merge
 		if (additionalFlags.indexOf('submitshelf') !== -1 && fromQueue.shelfCl) {
 			change.resolverShelf = { cl: fromQueue.shelfCl, resolvedBy: fromQueue.resolvedBy || fromQueue.who,
-				...(fromQueue.resolverDescription ? { description: fromQueue.resolverDescription } : {}) }
+				...(fromQueue.resolverDescription ? { description: fromQueue.resolverDescription } : {}),
+				...(fromQueue.acceptPartial ? { acceptPartial: true } : {}) }
 		}
 		change.additionalDescriptionText = fromQueue.description
 		if (fromQueue.commandOverride) {
@@ -858,6 +859,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			&& q.workspace === additionalArgs?.workspace
 			&& q.commandOverride === additionalArgs?.commandOverride
 			&& q.shelfCl === additionalArgs?.shelfCl
+			&& !!q.acceptPartial === !!additionalArgs?.acceptPartial
 			&& flagKey(q.additionalFlags) === flagKey(additionalArgs?.additionalFlags))
 		if (duplicate) {
 			const firstRequester = duplicate.who || 'someone else'
@@ -1685,8 +1687,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	// unshelves the shelf as its merge, checks it and submits through the normal submit path
 	// (changelist filters), attributed to the change's author. Like a stomp, it skips the
 	// reconsider-only asset block and the backout-stomp restore pass.
-	async submitShelf(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string): Promise<ShelfSubmitResult> {
-		const result = await this.submitShelfRequest(who, changeCl, targetBranchName, shelfCl, whoEmail, userTags, resolvedBy)
+	async submitShelf(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string,
+		acceptPartial?: boolean): Promise<ShelfSubmitResult> {
+		const result = await this.submitShelfRequest(who, changeCl, targetBranchName, shelfCl, whoEmail, userTags, resolvedBy, acceptPartial)
 		// a queued request is logged once it finishes
 		if (!result.success) {
 			const behalf = resolvedBy ? ` for ${resolvedBy}` : ''
@@ -1695,7 +1698,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return result
 	}
 
-	private async submitShelfRequest(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string): Promise<ShelfSubmitResult> {
+	private async submitShelfRequest(who: string, changeCl: number, targetBranchName: string, shelfCl: number, whoEmail?: string, userTags?: string[], resolvedBy?: string,
+		acceptPartial?: boolean): Promise<ShelfSubmitResult> {
 		if (!who || !changeCl || !targetBranchName || !shelfCl) {
 			return { success: false, message: 'Missing parameters for submit_shelf node operation' }
 		}
@@ -1773,7 +1777,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		const queued = this.queueRequest(resolver, changeCl, { additionalFlags: ['submitshelf'], targetBranchName, shelfCl, resolvedBy,
-			...(shelfText ? { resolverDescription: shelfText } : {}) }, true)
+			...(shelfText ? { resolverDescription: shelfText } : {}), ...(acceptPartial ? { acceptPartial: true } : {}) }, true)
 		if (typeof queued === 'string') {
 			return sameUser(queued, resolver)
 				? { success: true, message: `Your submit of shelf ${shelfCl} for CL ${changeCl} to ${targetBranch.name} is already queued` }
@@ -1791,7 +1795,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// a named automated resolver gets the credit, but who actually asked is always recorded
 		const request = { shelfCl, by: resolvedBy || resolver, ...(resolvedBy ? { requestedBy: resolver } : {}) }
 		this.conflicts.setShelfSubmitStatus(changeCl, targetBranch, { ...request, state: 'queued' })
-		running.then(outcome => this.finishShelfSubmit(outcome, changeCl, targetBranch, request))
+		running.then(outcome => this.finishShelfSubmit(outcome, changeCl, targetBranch, request, acceptPartial))
 		return { success: true, message: `Shelf ${shelfCl} is queued to submit CL ${changeCl} to ${targetBranch.name}` }
 	}
 
@@ -1816,7 +1820,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	// requester: told by DM (or email) if it failed, even when an automated resolver is named,
 	// since the identity behind the request may still be able to receive it
 	private async finishShelfSubmit(outcome: QueuedChangeOutcome, changeCl: number, targetBranch: Branch,
-		request: { shelfCl: number, by: string, requestedBy?: string }) {
+		request: { shelfCl: number, by: string, requestedBy?: string }, acceptPartial?: boolean) {
 		const shelfCl = request.shelfCl
 		const credit = request.requestedBy ? `${request.by} (requested by ${request.requestedBy})` : request.by
 		try {
@@ -1824,8 +1828,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			this.conflicts.setShelfSubmitStatus(changeCl, targetBranch, result.success
 				? { ...request, state: 'submitted', submittedCl: result.submittedCl }
 				: { ...request, state: 'refused', message: result.message })
-			this.nodeBotLogger.info(sanitizeError(`submit_shelf by ${credit}: CL ${changeCl} to ${targetBranch.name}, shelf ${shelfCl}, ` +
-				(result.success ? `submitted as CL ${result.submittedCl}` : `refused: ${result.message}`)))
+			// acceptPartial is only recorded here: the resolver tells the thread what it left out
+			this.nodeBotLogger.info(sanitizeError(`submit_shelf by ${credit}: CL ${changeCl} to ${targetBranch.name}, shelf ${shelfCl}` +
+				`${acceptPartial ? ' (acceptPartial)' : ''}, ` + (result.success ? `submitted as CL ${result.submittedCl}` : `refused: ${result.message}`)))
 			if (!result.success && !outcome.notified) {
 				await this.sendErrorNotificationToUser(request.requestedBy || request.by, changeCl, `Shelf ${shelfCl} was not submitted for CL ${changeCl}`,
 					`Shelf ${shelfCl} was not submitted to resolve CL ${changeCl} in ${targetBranch.name}:\n${result.message}`)

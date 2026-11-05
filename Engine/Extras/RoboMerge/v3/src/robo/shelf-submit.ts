@@ -25,9 +25,10 @@ export function shelfSubmitUnavailable(args: { target: string, disallowed: boole
 }
 
 // Which blockages a shelf can clear: SHELF_SUBMIT_KINDS (status-types.ts). Whatever the kind, the
-// shelf must still integrate everything p4 would (checkUnshelvedShelf), and a submit that fails
-// (files still locked, a trigger) leaves the edge blocked. Approvals, filters, disallowed files and
-// syntax errors have nothing for a resolver to merge, or are gates a shelf mustn't bypass.
+// shelf must still integrate everything p4 would unless the resolver passes acceptPartial
+// (checkUnshelvedShelf), and a submit that fails (files still locked, a trigger) leaves the edge
+// blocked. Approvals, filters, disallowed files and syntax errors have nothing for a resolver to
+// merge, or are gates a shelf mustn't bypass.
 export function checkShelfSubmitBlockage(args: {
 	cl: number, target: string, blocked: boolean, blockageCl?: number, conflictKind?: FailureKind
 }): string | null {
@@ -84,7 +85,8 @@ export function listPaths(paths: string[]) {
 
 // Checks the shelf once it is unshelved into RoboMerge's own changelist, for what only RoboMerge
 // can know. notIntegrated: files a preview integrate of the CL would still open, i.e. files the
-// shelf has no integration record for (a file the resolution drops still needs one, as a null merge).
+// shelf has no integration record for (a file the resolution drops still needs one, as a null merge,
+// unless the resolver passed acceptPartial, when nothing is checked and this is empty).
 // shelvedCount / unshelvedCount: files in the shelf and files opened from it, so any the workspace
 // view left out (e.g. a path in a different case on a case-sensitive server) are noticed rather
 // than silently not submitted. Whether the shelf is resolved and current against the target is
@@ -97,7 +99,8 @@ export function checkUnshelvedShelf(args: { cl?: number, shelfCl: number, notInt
 		problems.push(`${args.shelvedCount - args.unshelvedCount} file(s) in shelf CL ${args.shelfCl} could not be unshelved into the target workspace`)
 	}
 	if (args.notIntegrated && args.notIntegrated.length > 0) {
-		problems.push(`Shelf CL ${args.shelfCl} does not integrate all of CL ${args.cl}; still to integrate (null merge any the resolution drops): ${listPaths(args.notIntegrated)}`)
+		problems.push(`Shelf CL ${args.shelfCl} does not integrate all of CL ${args.cl}; still to integrate (null merge any the resolution drops, ` +
+			`or pass acceptPartial to the submit_shelf API if the shelf is the whole resolution): ${listPaths(args.notIntegrated)}`)
 	}
 	return problems.length > 0 ? problems.join('\n') : null
 }

@@ -199,10 +199,16 @@ export class Conflicts {
 		return null
 	}
 
-	// Record how a submit_shelf request for this conflict is going, for status and polling callers
+	// Record how a submit_shelf request for this conflict is going, for status and polling callers.
+	// A submitted shelf is the conflict's resolving CL, in case the conflict resolves before the target
+	// branch parses the merge (the resolution message credits the resolver from it).
 	setShelfSubmitStatus(changeCl: number, targetBranch: BranchArg, status: ShelfSubmitStatus) {
 		const conflict = this.getConflictByChangeCl(changeCl, targetBranch)
 		if (conflict) {
+			if (status.state === 'submitted' && status.submittedCl && !conflict.resolvingCl) {
+				conflict.resolvingCl = status.submittedCl
+				setResolvedTimeAsNow(conflict)
+			}
 			conflict.shelfSubmit = status
 			this.persist()
 		}
