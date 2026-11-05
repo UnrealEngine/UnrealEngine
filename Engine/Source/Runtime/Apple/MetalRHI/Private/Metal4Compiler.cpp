@@ -118,6 +118,32 @@ FMetalFunctionResult FMetal4Compiler::GetFunction(MTLLibraryPtr Library, MTL::Fu
 	return Result;
 }
 
+FMetalBinaryFunctionResult FMetal4Compiler::CreateBinaryFunction(MTLLibraryPtr Library, NS::String* FunctionName)
+{
+	FMetalBinaryFunctionResult Result;
+	if (!Library || !FunctionName)
+	{
+		return Result;
+	}
+
+	MTL4::LibraryFunctionDescriptor* FuncDesc = MTL4::LibraryFunctionDescriptor::alloc()->init();
+	FuncDesc->setLibrary(Library.get());
+	FuncDesc->setName(FunctionName);
+
+	MTL4::BinaryFunctionDescriptor* BinaryDesc = MTL4::BinaryFunctionDescriptor::alloc()->init();
+	BinaryDesc->setName(FunctionName);
+	BinaryDesc->setFunctionDescriptor(FuncDesc);
+	BinaryDesc->setOptions(MTL4::BinaryFunctionOptionNone);
+
+	Result.BinaryFunction = NS::TransferPtr(Compiler->newBinaryFunction(BinaryDesc, nullptr, &Result.Error));
+	Result.bSuccess = (Result.BinaryFunction.get() != nullptr);
+
+	BinaryDesc->release();
+	FuncDesc->release();
+
+	return Result;
+}
+
 void FMetal4Compiler::GetFunctionAsync(MTLLibraryPtr Library,
 									   NS::String* FunctionName,
 									   TFunction<void(FMetalFunctionResult)> Callback)
@@ -432,6 +458,36 @@ void FMetal4Compiler::ConfigureDescriptor(MTL4::ComputePipelineDescriptor* Desc,
 	}
 }
 
+MTL4::PipelineStageDynamicLinkingDescriptor* FMetal4Compiler::CreateDynamicLinkingDescriptor(const FMetalComputePipelineConfig& Config)
+{
+	TArray<MTL4::BinaryFunction*> BinaryFunctions;
+	BinaryFunctions.Reserve(Config.BinaryLinkedShaders.Num());
+	for (const FMetalShaderReference& Ref : Config.BinaryLinkedShaders)
+	{
+		if (Ref.BinaryFunction)
+		{
+			BinaryFunctions.Add(Ref.BinaryFunction.get());
+		}
+	}
+
+	if (BinaryFunctions.Num() == 0 && Config.MaxCallStackDepth == 0)
+	{
+		return nullptr;
+	}
+
+	MTL4::PipelineStageDynamicLinkingDescriptor* DynamicLinking = MTL4::PipelineStageDynamicLinkingDescriptor::alloc()->init();
+	if (BinaryFunctions.Num() > 0)
+	{
+		DynamicLinking->setBinaryLinkedFunctions(NS::Array::array((NS::Object**)BinaryFunctions.GetData(), BinaryFunctions.Num()));
+	}
+	// Metal 4 keeps maxCallStackDepth on the dynamic linking descriptor, not the pipeline descriptor as Metal 3 does.
+	if (Config.MaxCallStackDepth > 0)
+	{
+		DynamicLinking->setMaxCallStackDepth(Config.MaxCallStackDepth);
+	}
+	return DynamicLinking;
+}
+
 FMetalPipelineResult FMetal4Compiler::CreateComputePipeline(const FMetalComputePipelineConfig& Config,
 															MTL::PipelineOption Options)
 {
@@ -455,8 +511,19 @@ FMetalPipelineResult FMetal4Compiler::CreateComputePipeline(const FMetalComputeP
 
 	ConfigureDescriptor(Desc, Config);
 
-	Result.ComputePipeline = NS::TransferPtr(
-		Compiler->newComputePipelineState(Desc, nullptr, &Result.Error));
+	// Binary functions are machine code, so they link through the dynamic linking descriptor rather than the static one.
+	MTL4::PipelineStageDynamicLinkingDescriptor* DynamicLinking = CreateDynamicLinkingDescriptor(Config);
+	if (DynamicLinking)
+	{
+		Result.ComputePipeline = NS::TransferPtr(
+			Compiler->newComputePipelineState(Desc, DynamicLinking, nullptr, &Result.Error));
+		DynamicLinking->release();
+	}
+	else
+	{
+		Result.ComputePipeline = NS::TransferPtr(
+			Compiler->newComputePipelineState(Desc, nullptr, &Result.Error));
+	}
 	Result.bSuccess = (Result.ComputePipeline.get() != nullptr);
 
 	ComputeFuncDesc->release();

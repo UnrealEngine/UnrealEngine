@@ -14,6 +14,8 @@
 #include "RHIResources.h"
 #include "ShaderCore.h"
 #include "Templates/Function.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeLock.h"
 
 template<typename BaseResourceType, int32 ShaderType>
 class FMetalBaseRayShader : public TMetalBaseShader<BaseResourceType, ShaderType>
@@ -26,7 +28,7 @@ public:
 				EntryPoint(InEntryPoint)
 	{
 		FMetalCodeHeader Header;
-		TMetalBaseShader<BaseResourceType, ShaderType>::Init(CreateShaderDesc, Header, InLibrary, bCompileAsBinary, bUseExtendedCodeSection);
+		TMetalBaseShader<BaseResourceType, ShaderType>::Init(CreateShaderDesc, Header, InLibrary, UsesMetal3BinaryFunction(), bUseExtendedCodeSection);
 	}
 	
 	IRShaderStage GetShaderStage()
@@ -36,7 +38,27 @@ public:
 	
 	MTLFunctionPtr GetFunction()
 	{  
-		return TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFunction(false, -1, bCompileAsBinary);
+		return TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFunction(false, -1, UsesMetal3BinaryFunction());
+	}
+
+	/** Metal 4 GPU binary of the entry point, compiled on first use. Null when the shader links by library + name. */
+	MTL4BinaryFunctionPtr GetBinaryFunction()
+	{
+		if (!bCompileAsBinary || !this->Device.IsMetal4Device())
+		{
+			return MTL4BinaryFunctionPtr();
+		}
+
+		FScopeLock Lock(&BinaryFunctionLock);
+		if (!BinaryFunction)
+		{
+			MTL_SCOPED_AUTORELEASE_POOL;
+			FMetalBinaryFunctionResult Result = this->Device.GetCompiler()->CreateBinaryFunction(this->GetLibrary(), FStringToNSString(EntryPoint));
+			checkf(Result.bSuccess, TEXT("Failed to compile binary function '%s': %s"), *EntryPoint,
+				Result.Error ? *NSStringToFString(Result.Error->description()) : TEXT("unknown error"));
+			BinaryFunction = Result.BinaryFunction;
+		}
+		return BinaryFunction;
 	}
 	
 	virtual FString GetFunctionName() override
@@ -47,6 +69,16 @@ public:
 	bool bCompileAsBinary = false;
 	IRShaderStage ShaderStage;
 	FString EntryPoint;
+
+private:
+	// Metal 3 binary functions are MTL::Functions built with MTLFunctionOptionCompileToBinary; Metal 4 uses MTL4::BinaryFunction instead.
+	bool UsesMetal3BinaryFunction() const
+	{
+		return bCompileAsBinary && !this->Device.IsMetal4Device();
+	}
+
+	MTL4BinaryFunctionPtr BinaryFunction;
+	FCriticalSection BinaryFunctionLock;
 };
 
 class FMetalRayShader : public FRHIRayTracingShader
@@ -95,6 +127,19 @@ public:
 			case SF_RayHitGroup: return GetClosestHitFunction();
 		}
 		return nullptr;
+	}
+
+	/** Metal 4 binary of the entry point; null when it links by library + name. */
+	inline MTL4BinaryFunctionPtr GetEntryPointBinaryFunction()
+	{
+		switch (Frequency)
+		{
+			case SF_RayGen: return RayGen->GetBinaryFunction();
+			case SF_RayMiss: return Miss->GetBinaryFunction();
+			case SF_RayCallable: return Callable->GetBinaryFunction();
+			case SF_RayHitGroup: return ClosestHit->GetBinaryFunction();
+		}
+		return MTL4BinaryFunctionPtr();
 	}
 
 	// The MTLLibrary each entry-point / intersection function was compiled from. Needed to build

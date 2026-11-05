@@ -7,8 +7,17 @@
 #include "MetalRayShader.h"
 #include "Templates/MetalBaseShader.h"
 #include "MetalShaderResources.h"
+#include "HAL/IConsoleManager.h"
 
 #if METAL_RHI_RAYTRACING
+
+static int32 GMetalRayTracingCompileRayGenAsBinary = 1;
+static FAutoConsoleVariableRef CVarMetalRayTracingCompileRayGenAsBinary(
+	TEXT("r.Metal.RayTracing.CompileRayGenAsBinary"),
+	GMetalRayTracingCompileRayGenAsBinary,
+	TEXT("Precompile ray generation shaders to GPU binaries and link them into ray tracing pipelines as binary functions. Metal 4 only. (default = 1)\n"),
+	ECVF_ReadOnly
+);
 
 FMetalRayShader::FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency InFrequency, MTLLibraryPtr InLibrary)
 	: FRHIRayTracingShader(InFrequency)
@@ -47,6 +56,8 @@ FMetalRayShader::FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDes
 	}
 
 	constexpr bool bCompileRayTracingShadersAsBinary = false;
+	// The Metal 3 binary path re-resolves linked functions by name without the binary option, so keep it off there.
+	const bool bCompileRayGenAsBinary = GMetalRayTracingCompileRayGenAsBinary != 0 && Device.IsMetal4Device();
 
 	switch (InFrequency)
 	{
@@ -54,7 +65,7 @@ FMetalRayShader::FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDes
 		{
 			check(DefaultBytecodeType == IRShaderStageRayGeneration);
 			// This shouldn't need anything special?
-			RayGen = new FMetalRayGenShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayTracingShadersAsBinary);
+			RayGen = new FMetalRayGenShader(Device, CreateShaderDesc, InLibrary, DefaultBytecodeType, EntryPoint, bCompileRayGenAsBinary);
 			break;
 		}
 		case SF_RayMiss:

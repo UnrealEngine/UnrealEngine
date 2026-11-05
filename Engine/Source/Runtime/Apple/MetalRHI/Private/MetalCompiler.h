@@ -25,12 +25,17 @@ class FMetalDevice;
 /** Shared owner for an MTL::FunctionConstantValues* — released when the last reference drops. */
 typedef NS::SharedPtr<MTL::FunctionConstantValues> MTLFunctionConstantValuesPtr;
 
+/** Metal 4 visible/intersection function precompiled to GPU machine code for binary linking. */
+typedef NS::SharedPtr<MTL4::BinaryFunction> MTL4BinaryFunctionPtr;
+
 struct FMetalShaderReference
 {
 	MTLLibraryPtr Library;
 	FString FunctionName;
 	/** Optional function-constant values for specialization. Empty when the shader has no spec consts. */
 	MTLFunctionConstantValuesPtr ConstantValues;
+	/** Metal 4 only: when set, the pipeline links this binary instead of compiling Library + FunctionName. */
+	MTL4BinaryFunctionPtr BinaryFunction;
 
 	FMetalShaderReference() = default;
 
@@ -202,6 +207,17 @@ struct FMetalFunctionResult
 	explicit operator bool() const { return bSuccess; }
 };
 
+struct FMetalBinaryFunctionResult
+{
+	MTL4BinaryFunctionPtr BinaryFunction;
+	NS::Error* Error = nullptr;
+	bool bSuccess = false;
+
+	FMetalBinaryFunctionResult() = default;
+
+	explicit operator bool() const { return bSuccess; }
+};
+
 struct FMetalPipelineResult
 {
 	MTLRenderPipelineStatePtr RenderPipeline;
@@ -268,6 +284,14 @@ public:
 	virtual FMetalFunctionResult GetFunction(
 		MTLLibraryPtr Library,
 		MTL::FunctionDescriptor* Descriptor) = 0;
+
+	/** Precompile a library function to a GPU binary for binary linking. Metal 4 only; Metal 3 reports failure. */
+	virtual FMetalBinaryFunctionResult CreateBinaryFunction(
+		MTLLibraryPtr Library,
+		NS::String* FunctionName)
+	{
+		return FMetalBinaryFunctionResult();
+	}
 
 	//
 	// Pipeline State Creation (high-level)

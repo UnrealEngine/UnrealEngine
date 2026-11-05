@@ -34,6 +34,9 @@ public:
 	virtual FMetalFunctionResult GetFunction(MTLLibraryPtr Library,
 											 MTL::FunctionDescriptor* Descriptor) override;
 
+	virtual FMetalBinaryFunctionResult CreateBinaryFunction(MTLLibraryPtr Library,
+															NS::String* FunctionName) override;
+
 	// Pipeline creation via Metal 4 function descriptors
 	virtual FMetalPipelineResult CreateRenderPipeline(const FMetalRenderPipelineConfig& Config,
 													  MTL::PipelineOption Options = MTL::PipelineOptionNone) override;
@@ -61,6 +64,9 @@ private:
 
 	/** Create a function descriptor from a shader reference. */
 	MTL4::FunctionDescriptor* CreateFunctionDescriptor(const FMetalShaderReference& Ref);
+
+	/** Build the dynamic linking descriptor (binary functions, call stack depth); returns +1, or null when neither is needed. */
+	MTL4::PipelineStageDynamicLinkingDescriptor* CreateDynamicLinkingDescriptor(const FMetalComputePipelineConfig& Config);
 
 	/** Configure a Metal 4 render pipeline descriptor from high-level config. */
 	void ConfigureDescriptor(MTL4::RenderPipelineDescriptor* Desc, const FMetalRenderPipelineConfig& Config);

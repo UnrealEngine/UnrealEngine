@@ -1038,23 +1038,28 @@ public:
 
 		// Collect linked-function references (library + name). The active backend's compiler turns
 		// these into MTL::LinkedFunctions (Metal 3) or an MTL4::StaticLinkingDescriptor (Metal 4),
-		// which is what lets the resulting PSO vend visible/intersection function tables. The function
-		// tables themselves are filled separately from AllShaderFunctions below.
+		// which is what lets the resulting PSO vend visible/intersection function tables. Precompiled
+		// binaries link separately (Metal 3 binaryFunctions / Metal 4 dynamic linking descriptor).
+		// The function tables themselves are filled separately from AllShaderFunctions below.
 		TArray<FMetalShaderReference> LinkedShaderRefs;
 		TArray<FMetalShaderReference> BinaryLinkedShaderRefs;
-		TSet<MTL::Function*> SeenLinkedFunctions;
+		// Shaders with identical code share one cached MTL::Function, so link each function once and remember
+		// which binary (if any) went in for it; the table fill below must use that binary, not a per-shader one.
+		TMap<MTL::Function*, MTL4BinaryFunctionPtr> LinkedFunctions;
 		FMetalShaderReference ComputeShaderRef;
 
-		auto AddFunction = [&LinkedShaderRefs, &BinaryLinkedShaderRefs, &SeenLinkedFunctions](MTLFunctionPtr Function, MTLLibraryPtr FunctionLibrary)
+		auto AddFunction = [&LinkedShaderRefs, &BinaryLinkedShaderRefs, &LinkedFunctions](MTLFunctionPtr Function, MTLLibraryPtr FunctionLibrary, FMetalRayShader* BinaryOwner = nullptr)
 		{
-			if (!Function || SeenLinkedFunctions.Contains(Function.get()))
+			if (!Function || LinkedFunctions.Contains(Function.get()))
 			{
 				return;
 			}
-			SeenLinkedFunctions.Add(Function.get());
+			const MTL4BinaryFunctionPtr BinaryFunction = BinaryOwner ? BinaryOwner->GetEntryPointBinaryFunction() : MTL4BinaryFunctionPtr();
+			LinkedFunctions.Add(Function.get(), BinaryFunction);
 
 			FMetalShaderReference Ref(FunctionLibrary, Function->name());
-			if (Function->options() & MTLFunctionOptionCompileToBinary)
+			Ref.BinaryFunction = BinaryFunction;
+			if (BinaryFunction || (Function->options() & MTLFunctionOptionCompileToBinary))
 			{
 				BinaryLinkedShaderRefs.Add(Ref);
 			}
@@ -1077,7 +1082,7 @@ public:
 				if (Shader.HasVisibleFunctionEntryPoint())
 				{
 					// RayGen, ClosestHit, Miss, Callable
-					AddFunction(Shader.GetEntryPointFunction(), Shader.GetEntryPointLibrary());
+					AddFunction(Shader.GetEntryPointFunction(), Shader.GetEntryPointLibrary(), &Shader);
 				}
 				if (Shader.HasIntersectionFunctionEntryPoint())
 				{
@@ -1167,7 +1172,10 @@ public:
 		AllShaderFunctions.Reset();
 		AllShaderFunctions.SetNumZeroed(ShaderIdentifierIndex + 1);
 
-		auto MapShaderIdentifiersToShaders = [this](TArray<const FMetalShaderIdentifier*> &Entries)
+		AllShaderBinaryFunctions.Reset();
+		AllShaderBinaryFunctions.SetNum(ShaderIdentifierIndex + 1);
+
+		auto MapShaderIdentifiersToShaders = [this, &LinkedFunctions](TArray<const FMetalShaderIdentifier*> &Entries)
 		{
 			for (int32 Index = 0; Index < Entries.Num(); ++Index)
 			{
@@ -1175,8 +1183,10 @@ public:
 				const IRShaderIdentifier ShaderIdentifier = Entries[Index]->ShaderIdentifier;
 				if (ShaderIdentifier.shaderHandle)
 				{
+					MTLFunctionPtr EntryPointFunction = Shader->GetEntryPointFunction();
 					AllShaders[ShaderIdentifier.shaderHandle] = Shader;
-					AllShaderFunctions[ShaderIdentifier.shaderHandle] = Shader->GetEntryPointFunction();
+					AllShaderFunctions[ShaderIdentifier.shaderHandle] = EntryPointFunction;
+					AllShaderBinaryFunctions[ShaderIdentifier.shaderHandle] = LinkedFunctions.FindRef(EntryPointFunction.get());
 				}
 				if (ShaderIdentifier.intersectionShaderHandle)
 				{
@@ -1227,7 +1237,10 @@ public:
 				MTLFunctionPtr Function = AllShaderFunctions[Index];
 				if (Function)
 				{
-					MTL::FunctionHandle* Handle = PipelineStateObject->ComputePipelineState->functionHandle(Function.get());
+					const MTL4BinaryFunctionPtr& BinaryFunction = AllShaderBinaryFunctions[Index];
+					MTL::FunctionHandle* Handle = BinaryFunction
+						? PipelineStateObject->ComputePipelineState->functionHandle(BinaryFunction.get())
+						: PipelineStateObject->ComputePipelineState->functionHandle(Function.get());
 					checkf(Handle, TEXT("Failed to find function '%s' in the PSO"), ANSI_TO_TCHAR(Function->name()->utf8String()));
 					VisibleFunctionTable->setFunction(Handle, Index);
 				}
@@ -1327,6 +1340,7 @@ public:
 
 	TArray<FMetalRayShader*> AllShaders;
 	TArray<MTLFunctionPtr> AllShaderFunctions; // Used to generate VisibleFunctionTable
+	TArray<MTL4BinaryFunctionPtr> AllShaderBinaryFunctions; // Parallel to AllShaderFunctions; set where the entry links as a Metal 4 binary
 
 	static constexpr uint32 ShaderIdentifierSize = sizeof(IRShaderIdentifier);
 
@@ -2415,7 +2429,10 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 		ShaderTable->ResetBindingTableHeaps();
 	}
 	
-	auto BindingTask = [this, Pipeline, Bindings, ShaderTable, BindingType, &CacheLock, &UsedResources](const FTaskContext& Context, int32 CurrentIndex)
+	// Heaps only feed per-encoder useHeap residency, which Metal 4 replaces with queue-level residency sets.
+	const bool bTrackHeaps = !Device.IsMetal4Device();
+
+	auto BindingTask = [this, Pipeline, Bindings, ShaderTable, BindingType, bTrackHeaps, &CacheLock, &UsedResources](const FTaskContext& Context, int32 CurrentIndex)
 	{
 		TArray<MTL::Heap*>& Heaps = Context.Heaps;
 		Heaps.Reset();
@@ -2441,7 +2458,7 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 									  Binding.LooseParameterData,
 									  Binding.UserData);
 				
-				if(Geometry)
+				if (Geometry && bTrackHeaps)
 				{
 					auto AddHeapFromResource = [&Heaps](MTL::Resource* Resource)
 					{
