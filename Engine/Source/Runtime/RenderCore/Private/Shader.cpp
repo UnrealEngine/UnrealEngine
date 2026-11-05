@@ -2768,6 +2768,13 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(TEXT("FWDLFA"));
 		}
 
+		// The mobile forward base pass permutation (MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS), from the platform's own value
+		static FShaderPlatformCachedIniValue<bool> MobileLightFunctionAtlasIniValue(TEXT("r.Mobile.LightFunctionAtlas"));
+		if (IsMobilePlatform(Platform) && !IsMobileDeferredShadingEnabled(Platform) && MobileLightFunctionAtlasIniValue.Get(Platform))
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("MOBLFA"));
+		}
 	}
 
 	{
