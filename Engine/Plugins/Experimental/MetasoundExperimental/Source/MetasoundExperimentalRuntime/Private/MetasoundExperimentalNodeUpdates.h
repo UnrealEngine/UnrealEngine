@@ -82,6 +82,11 @@ namespace Metasound::Experimental
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
 	}
 
+	namespace ConfigurablePrintLogNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
 	namespace ConfigurableTriggerAccumulatorNode
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();

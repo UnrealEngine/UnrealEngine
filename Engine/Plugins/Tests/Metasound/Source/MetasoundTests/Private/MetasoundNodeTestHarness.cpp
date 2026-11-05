@@ -8,6 +8,8 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
+#include "HAL/PlatformTLS.h"
 #include "MetasoundBuilderInterface.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundEnvironment.h"
@@ -15,6 +17,7 @@
 #include "MetasoundLog.h"
 #include "MetasoundVertex.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/OutputDevice.h"
 
 namespace MetasoundNodeTestsPrivate
 {
@@ -200,31 +203,120 @@ namespace MetasoundNodeTestsPrivate
 			return bAllBound;
 		}
 
-		// Executes each block on both operators before either PostExecute, so both read identical inputs every block. A graph's
-		// input node advances a shared trigger in PostExecute, so running one operator to completion first would leave the other
-		// reading a trigger already stripped of its fuzzed frames.
-		void RunNodesInLockstep(FPreparedOperator& InOldOp, FPreparedOperator& InNewOp, int32 InNumBlocks)
+		// Collects the LogMetaSound lines written on the constructing thread into whichever transcript is armed. Other threads
+		// are ignored, so audio or task threads logging at the same time cannot land in a transcript.
+		class FLogMetaSoundCapture final : public FOutputDevice
 		{
-			for (int32 Block = 0; Block < InNumBlocks; ++Block)
+		public:
+			FLogMetaSoundCapture()
+				: ThreadId(FPlatformTLS::GetCurrentThreadId())
 			{
-				if (InOldOp.Execute)
+				if (GLog)
 				{
-					InOldOp.Execute(InOldOp.Operator.Get());
-				}
-				if (InNewOp.Execute)
-				{
-					InNewOp.Execute(InNewOp.Operator.Get());
-				}
-
-				if (InOldOp.PostExecute)
-				{
-					InOldOp.PostExecute(InOldOp.Operator.Get());
-				}
-				if (InNewOp.PostExecute)
-				{
-					InNewOp.PostExecute(InNewOp.Operator.Get());
+					GLog->AddOutputDevice(this);
 				}
 			}
+
+			virtual ~FLogMetaSoundCapture() override
+			{
+				if (GLog)
+				{
+					GLog->RemoveOutputDevice(this);
+				}
+			}
+
+			// Null stops collecting.
+			void Arm(TArray<FString>* InTranscript)
+			{
+				Transcript = InTranscript;
+			}
+
+			virtual void Serialize(const TCHAR* InData, ELogVerbosity::Type InVerbosity, const FName& InCategory) override
+			{
+				// Thread first, so no other thread reads Transcript.
+				if (FPlatformTLS::GetCurrentThreadId() == ThreadId && Transcript && InCategory == LogMetaSound.GetCategoryName())
+				{
+					Transcript->Add(InData);
+				}
+			}
+
+			// Unbuffered, so each line arrives on the thread that logged it while the transcript is still armed.
+			virtual bool CanBeUsedOnAnyThread() const override { return true; }
+			virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+
+		private:
+			const uint32 ThreadId;
+			TArray<FString>* Transcript = nullptr;
+		};
+
+		// What each operator logged during a lockstep run.
+		struct FLockstepLogs
+		{
+			FLogMetaSoundCapture Capture;
+			TArray<FString> Old;
+			TArray<FString> New;
+		};
+
+		// Executes each block on both operators before either PostExecute, so both read identical inputs every block. A graph's
+		// input node advances a shared trigger in PostExecute, so running one operator to completion first would leave the other
+		// reading a trigger already stripped of its fuzzed frames. With InLogs, each operator's LogMetaSound lines go to its own
+		// transcript.
+		void RunNodesInLockstep(FPreparedOperator& InOldOp, FPreparedOperator& InNewOp, int32 InNumBlocks, FLockstepLogs* InLogs = nullptr)
+		{
+			auto Run = [InLogs](FPreparedOperator& InOp, auto InFunction, TArray<FString>* InTranscript)
+			{
+				if (InFunction)
+				{
+					if (InLogs)
+					{
+						InLogs->Capture.Arm(InTranscript);
+					}
+					InFunction(InOp.Operator.Get());
+					if (InLogs)
+					{
+						InLogs->Capture.Arm(nullptr);	// Null stops the collection.
+					}
+				}
+			};
+
+			TArray<FString>* OldTranscript = InLogs ? &InLogs->Old : nullptr;
+			TArray<FString>* NewTranscript = InLogs ? &InLogs->New : nullptr;
+
+			for (int32 Block = 0; Block < InNumBlocks; ++Block)
+			{
+				Run(InOldOp, InOldOp.Execute, OldTranscript);
+				Run(InNewOp, InNewOp.Execute, NewTranscript);
+
+				Run(InOldOp, InOldOp.PostExecute, OldTranscript);
+				Run(InNewOp, InNewOp.PostExecute, NewTranscript);
+			}
+		}
+
+		// Compares two lockstep transcripts line by line. Both empty is a failure, since there was then nothing to compare.
+		bool CompareLoggedLines(FAutomationTestBase& InTest, const FLockstepLogs& InLogs, const FString& InInputValues)
+		{
+			if (InLogs.Old.IsEmpty() && InLogs.New.IsEmpty())
+			{
+				InTest.AddError(TEXT("No comparable outputs were found between the two nodes, and neither logged anything to compare instead"));
+
+				return false;
+			}
+
+			// Case sensitive, since FString's operator== is not.
+			bool bMatch = InLogs.Old.Num() == InLogs.New.Num();
+			for (int32 Index = 0; bMatch && Index < InLogs.Old.Num(); ++Index)
+			{
+				bMatch = InLogs.Old[Index].Equals(InLogs.New[Index], ESearchCase::CaseSensitive);
+			}
+			if (!bMatch)
+			{
+				InTest.AddError(FString::Printf(TEXT("Logged lines differ after execution:\n  old: %s\n  new: %s\nInputs were: %s"),
+					*FString::Join(InLogs.Old, TEXT("\n       ")), *FString::Join(InLogs.New, TEXT("\n       ")), *InInputValues));
+
+				return false;
+			}
+
+			return true;
 		}
 
 		// A vertex reduced to the parts that must match between an old and new node.
@@ -417,10 +509,13 @@ namespace MetasoundNodeTestsPrivate
 			UE_LOGF(LogMetaSound, Verbose, "Node test comparison: %d of %d outputs are not comparable.", NumSkipped, NumComparable + NumSkipped);
 		}
 		
+		// A node with nothing to compare on its outputs (Print Log has none) is compared on what it logs while executing.
 		if (NumComparable == 0)
 		{
-			InTest.AddError(TEXT("No comparable outputs were found between the two nodes"));
-			return false;
+			HarnessInternal::FLockstepLogs Logs;
+			HarnessInternal::RunNodesInLockstep(OldOp, NewOp, InNumBlocks, &Logs);
+
+			return HarnessInternal::CompareLoggedLines(InTest, Logs, InputValues) && bResult;
 		}
 
 		// Metasound nodes are largely deterministic, so outputs match at init and after execution.

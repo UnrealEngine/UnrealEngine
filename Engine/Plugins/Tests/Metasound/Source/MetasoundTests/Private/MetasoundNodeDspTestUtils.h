@@ -347,6 +347,17 @@ namespace MetasoundNodeTestsPrivate
 				}
 			}
 
+			// Print Log's four registrations collapse onto one Type variant on "Value To Log". It has no outputs, so the harness
+			// compares the lines it logs. Trigger is pinned so every row logs, rather than a fuzzed empty trigger logging nothing.
+			for (const TCHAR* DataTypeName : { TEXT("Int32"), TEXT("Float"), TEXT("Bool"), TEXT("String") })
+			{
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+				Case.Description = FString::Printf(TEXT("PrintLog%s"), DataTypeName);
+				Case.OldNode = AtVersion({ "Print Log", "Print Log", DataTypeName }, 1, 0);
+				Case.NewNode = WithVariant(AtHighestVersion({ "UE", "Print Log", "" }), "Type", DataTypeName);
+				Case.PinnedInputs.Add({ TEXT("Trigger"), Metasound::FLiteral{ true } });
+			}
+
 			// Trigger Accumulate shipped the same way, "Trigger Accumulate (N)" v1 from one input up, onto the configurable node's
 			// Inputs sub-interface. Auto Reset and Out keep their names, so only the indexed inputs are remapped.
 			constexpr int32 MinTriggerAccumulateInputs = 1;
