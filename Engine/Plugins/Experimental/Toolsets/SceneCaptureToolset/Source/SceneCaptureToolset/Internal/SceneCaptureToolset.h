@@ -458,16 +458,16 @@ public:
 		const FSceneCaptureOptions& Options);
 
 	/**
-	 * Reads the current Game or PIE viewport framebuffer without re-rendering.
-	 * Captures the current viewport state. Metadata records the world and request time,
-	 * not the originating GPU frame, camera, mode or internal resolution.
+	 * Captures the current Game or PIE viewport as Slate draws it, with UMG and any other UI over the viewport, such as the recording border.
+	 * In PIE it redraws the window that holds the viewport; if that fails, the image shows the scene only, with a warning.
+	 * Metadata records the world and request time, not the originating GPU frame, camera, mode or internal resolution.
 	 * Output is an opaque 8-bit PNG, not a raw or HDR buffer export.
 	 * PQ/scRGB HDR uses the engine screenshot decoder and sRGB8 image conversion.
 	 * Conversion clips highlights and out-of-gamut channels without an additional tone curve.
 	 * A warning identifies this conversion.
 	 * Other HDR output encodings are rejected.
 	 *
-	 * Raises a script error if no initialized, readable Game/PIE framebuffer is available.
+	 * Raises a script error if the host cannot render, or if no initialized, readable Game/PIE framebuffer is available.
 	 *
 	 * @param World          An optional PIE or Game world from ListWorlds. Unset resolves world automatically.
 	 * @param MaxResolution  Longest edge of the returned image, in pixels. Larger viewports are scaled down to fit, keeping their aspect ratio.
