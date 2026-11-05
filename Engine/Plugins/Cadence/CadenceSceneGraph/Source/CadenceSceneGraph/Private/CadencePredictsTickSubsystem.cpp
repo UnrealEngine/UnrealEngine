@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CadencePredictsTickSubsystem.h"
+#include "CadenceSceneGraphMemory.h"
 
 #include "Cadence/CadenceSubsystem.h"
 #include "Engine/World.h"
@@ -51,8 +52,10 @@ void UCadencePredictsTickSubsystem::Initialize(FSubsystemCollectionBase& Collect
 {
 	Super::Initialize(Collection);
 
+	/** The dependencies allocate as themselves; what follows is the scene graph's. */
 	UCadenceSubsystem* Cadence = Collection.InitializeDependency<UCadenceSubsystem>();
 	UWorldExecutionSubsystem* Execution = Collection.InitializeDependency<UWorldExecutionSubsystem>();
+	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	const verse::tick_events* TickEvents = verse::tick_events::FindForWorld(GetWorld());
 	if (Cadence == nullptr || Execution == nullptr || TickEvents == nullptr)
 	{

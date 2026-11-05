@@ -122,6 +122,8 @@ public:
 		// Through the fixture's scoped cvars: at teardown they unset the priority they raised,
 		// so a later spec can still scope the cvar at a lower priority.
 		Fixture.CVars.SetInt(TEXT("Verse.Predicts.Enabled"), 1);
+		/** The replays here reach half a second behind the newest landing on top of the client's lead: deeper than the default depth. */
+		Fixture.CVars.SetString(TEXT("cadence.History.MaxResimDepthTime"), TEXT("1.5"));
 		Fixture.LagFrames = LagFrames;
 		Fixture.FrameTimes.Reset(UE::Cadence::Tests::FFrameTimes::EMode::VariableIndependent);
 

@@ -15,13 +15,16 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Cadence/CadenceHistoryBudget.h"
 #include "Cadence/CadenceNetInput.h"
 #include "CadenceInputActionInstance.h"
 #include "CadenceInputReplicationComponent.h"
+#include "CadencePerfCounters.h"
 #include "InputAction.h"
 #include "CadenceInputSubsystem.generated.h"
 
 class ACadenceClientManager;
+class UCadenceSubsystem;
 class APlayerController;
 class APlayerState;
 class UInputAction;
@@ -30,8 +33,6 @@ class UEnhancedInputComponent;
 
 namespace UE::Cadence
 {
-	/** Frames of history every Cadence ring keeps (state ring, input ring, observed input bodies); the one depth the others derive from and engage validates the solver's rewind history against. */
-	inline constexpr int32 HistoryFrames = 256;
 
 	/** Most entries one action window of an input batch may carry; the replication window is clamped to it. */
 	inline constexpr int32 MaxInputEntriesPerRPC = 128;
@@ -217,6 +218,7 @@ public:
 	//~ Begin USubsystem / UWorldSubsystem interface
 	CADENCE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	CADENCE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	CADENCE_API virtual void PostInitialize() override;
 	CADENCE_API virtual void Deinitialize() override;
 	//~ End interface
 
@@ -365,6 +367,10 @@ public:
 
 	/** Server: count one fanned-out batch, sent to one connection. */
 	CADENCE_API void RecordFanOutSent(const FCadenceNetInputBatch& Batch);
+	/** Adds the bytes the input rings and their side tables own, by structure. */
+	CADENCE_API void GetMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const;
+	/** How far a received input stamp may lead or lag the server's step, exclusive, from the history budget. */
+	CADENCE_API int64 GetMaxInputFrameLead() const;
 
 	/** Replication counters, reset by cadence.Input.DumpState. */
 	FCadenceInputNetStats NetStats;
@@ -516,6 +522,28 @@ private:
 
 	/** Buffers per input source (APlayerState::GetPlayerId). A disconnected player's buffer is dropped in Deinitialize. */
 	TMap<int32, FSourceBuffer> SourceBuffers;
+
+	/** The Cadence subsystem's counters the input phases time into, and the subsystem whose history budget sizes the rings; set in PostInitialize. */
+	UE::Cadence::FCadencePerfCounters* PerfCounters = nullptr;
+	TWeakObjectPtr<UCadenceSubsystem> CadenceSource;
+	FDelegateHandle EngagementChangedHandle;
+	FDelegateHandle HistoryBudgetChangedHandle;
+
+	/** The history budget's capacities, copied when Cadence engages so a ring write reads an int. */
+	int32 CachedLocalRingCapacity = UE::Cadence::HistoryFrames;
+	int32 CachedRemoteRingCapacity = UE::Cadence::HistoryFrames;
+	int64 CachedMaxInputFrameLead = UE::Cadence::MaxInputFrameLead;
+	void HandleEngagementChanged(bool bRunning);
+	void HandleHistoryBudgetChanged();
+	void RefreshCapacities(const UCadenceSubsystem& Cadence);
+
+	/** Slots of a ring keyed by this world's frames, and of one keyed by the server's steps, from the history budget. */
+	int32 LocalRingCapacity() const;
+	int32 RemoteRingCapacity() const;
+	/** Sizes a ring's applied slots like its input slots. */
+	void EnsureAppliedSlots(FActionRing& Ring) const;
+	/** Whether a held entry of a frame in (AfterFrame, UpToFrame] carries any of Events. */
+	static bool HasEntryBetween(const FActionRing& Ring, uint64 AfterFrame, uint64 UpToFrame, ETriggerEvent Events);
 
 	/** Client, variable frame: the head instant (server stamp steps with fraction) the newest forward frame reached, the present a replay judges the known instant from. */
 	double PresentHeadInstant = -1.0;

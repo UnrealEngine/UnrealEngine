@@ -3,6 +3,7 @@
 #include "CadencePlayerInput.h"
 
 #include "CadenceInputLog.h"
+#include "CadenceMemoryTracker.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreMiscDefines.h"
@@ -39,6 +40,7 @@ void UCadencePlayerInput::ProcessInputStack(const TArray<UInputComponent*>& Inpu
 	const uint64 CadenceFrame = bShouldRecord ? GetCurrentCadenceFrame() : 0;
 	if (bShouldRecord)
 	{
+		UE::Cadence::FCadencePerfScope RecordScope(ActivePerfCounters(), UE::Cadence::EPerfPhase::Record);
 		BeginFrameRecord(CadenceFrame);
 		OnBeginInputDispatch().Broadcast(*this, CadenceFrame);
 	}
@@ -47,6 +49,7 @@ void UCadencePlayerInput::ProcessInputStack(const TArray<UInputComponent*>& Inpu
 
 	if (bShouldRecord)
 	{
+		UE::Cadence::FCadencePerfScope RecordScope(ActivePerfCounters(), UE::Cadence::EPerfPhase::Record);
 		OnEndInputDispatch().Broadcast(*this, CadenceFrame);
 		EndFrameRecord();
 	}
@@ -68,6 +71,34 @@ FCadenceInputFrameKeyDelegate& UCadencePlayerInput::OnResolveFrameKey()
 {
 	static FCadenceInputFrameKeyDelegate Delegate;
 	return Delegate;
+}
+
+void UCadencePlayerInput::SetPerfCounters(const UObject* Owner, UE::Cadence::FCadencePerfCounters* Counters)
+{
+	PerfCountersOwner = Owner;
+	PerfCounters = Counters;
+}
+
+void UCadencePlayerInput::GetMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const
+{
+	uint64 Bytes = RecordedFrames.GetAllocatedSize();
+	/** Each distinct binding clone once, however many events share it, at the base size that stands for the binding's own type; the instances' trigger and modifier arrays with it. */
+	TSet<const FEnhancedInputActionEventBinding*> Clones;
+	for (const FCadenceInputFrameRecord& Frame : RecordedFrames)
+	{
+		Bytes += Frame.Events.GetAllocatedSize();
+		for (const FCadenceInputEventRecord& Event : Frame.Events)
+		{
+			Bytes += Event.ActionInstance.GetTriggers().GetAllocatedSize() + Event.ActionInstance.GetModifiers().GetAllocatedSize();
+			bool bAlreadyCounted = false;
+			if (Event.Binding.IsValid())
+			{
+				Clones.Add(Event.Binding.Get(), &bAlreadyCounted);
+				Bytes += bAlreadyCounted ? 0 : sizeof(FEnhancedInputActionEventBinding);
+			}
+		}
+	}
+	OutFootprint.Add(TEXT("PlayerInput.RecordedFrames"), Bytes, RecordedFrames.Num());
 }
 
 int32 UCadencePlayerInput::GetMaxRecordedFrames()
@@ -231,6 +262,7 @@ bool UCadencePlayerInput::PatchRecordedFrame(uint64 CadenceFrame, const UInputAc
 		return false;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	static const ETriggerEvent LevelEvents[] = { ETriggerEvent::Triggered, ETriggerEvent::Ongoing };
 
 	bool bChanged = false;
@@ -311,6 +343,8 @@ void UCadencePlayerInput::OnActionEventDelegateExecuted(UInputComponent* InputCo
 		return;
 	}
 
+	UE::Cadence::FCadencePerfScope RecordScope(ActivePerfCounters(), UE::Cadence::EPerfPhase::Record);
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	FCadenceInputEventRecord& EventRecord = RecordedFrames.Last().Events.AddDefaulted_GetRef();
 	EventRecord.ActionInstance = FCadenceInputActionInstance(ActionData);
 	EventRecord.Action = Binding.GetAction();
@@ -341,6 +375,7 @@ void UCadencePlayerInput::BeginFrameRecord(uint64 CadenceFrame)
 		}
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	FCadenceInputFrameRecord& NewRecord = RecordedFrames.AddDefaulted_GetRef();
 	NewRecord.CadenceFrame = CadenceFrame;
 	bIsRecordingFrame = true;

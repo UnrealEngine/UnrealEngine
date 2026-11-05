@@ -3,6 +3,7 @@
 #include "Cadence/CadenceSubsystem.h"
 
 #include "CadenceLog.h"
+#include "CadenceMemory.h"
 #include "Algo/Sort.h"
 #include "Cadence/CadenceAccumulator.h"
 #include "Cadence/CadenceClientManager.h"
@@ -58,9 +59,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceSubsystem)
 
 DEFINE_LOG_CATEGORY(LogCadence);
-
-/** Dedicated CSV category so captures are recorded even without prior instrumentation. */
-CSV_DEFINE_CATEGORY(Cadence, true);
 
 namespace UE::Cadence
 {
@@ -235,6 +233,24 @@ namespace
 		8,
 		TEXT("How many Cadence frames a cadence.Debug.ForceResimInterval resim rewinds. Clamped to the rewind history by the solver."),
 		ECVF_Cheat);
+
+	TAutoConsoleVariable<float> CVarHistoryMaxResimDepthTime(
+		TEXT("cadence.History.MaxResimDepthTime"),
+		1.0f,
+		TEXT("Seconds of history every Cadence ring covers, the deepest a correction can rewind to; latched when a world engages."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarVariableFrameCacheFractionsPerFixedStep(
+		TEXT("cadence.VariableFrame.CacheFractionsPerFixedStep"),
+		4,
+		TEXT("Variable frame: state captures per physics step. A source keeps the step depth times this many captures, spaced by the depth over that count, so its memory is fixed at any frame rate; the fixed tick captures every step."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarHistoryMaxFrameRate(
+		TEXT("cadence.History.MaxFrameRate"),
+		240,
+		TEXT("The frame rate the variable frame's per-frame records are sized to cover the depth at; above it the depth shortens."),
+		ECVF_Default);
 
 	TAutoConsoleVariable<int32> CVarCadenceResimAlwaysStepPhysics(
 		TEXT("cadence.Resim.AlwaysStepPhysics"),
@@ -529,6 +545,33 @@ namespace
 	}
 }
 
+UE::Cadence::FCadenceHistoryBudget UE::Cadence::FCadenceHistoryBudget::Compute(double InStepSeconds, bool bVariableFrame)
+{
+	return Compute(InStepSeconds, bVariableFrame, static_cast<double>(CVarHistoryMaxResimDepthTime.GetValueOnGameThread()));
+}
+
+UE::Cadence::FCadenceHistoryBudget UE::Cadence::FCadenceHistoryBudget::Compute(double InStepSeconds, bool bVariableFrame, double InDepthSeconds)
+{
+	FCadenceHistoryBudget Budget;
+	Budget.DepthSeconds = FMath::Max(0.1, InDepthSeconds);
+	Budget.StepSeconds = (InStepSeconds > 0.0) ? InStepSeconds : (1.0 / 30.0);
+	Budget.MaxFrameRate = bVariableFrame ? FMath::Clamp(CVarHistoryMaxFrameRate.GetValueOnGameThread(), 30, 1000) : FMath::Max(1, FMath::RoundToInt32(1.0 / Budget.StepSeconds));
+	/** One record more than the depth needs: a ring reaches back its capacity less the live slot. */
+	auto Records = [](double Seconds, double RecordSeconds)
+	{
+		return FMath::Clamp(FMath::CeilToInt32(Seconds / RecordSeconds) + 1, 8, HistoryFrames);
+	};
+	Budget.StepRecords = Records(Budget.DepthSeconds, Budget.StepSeconds);
+	/** The fixed tick captures every step; the variable frame at most CaptureFractionsPerStep times per step, spaced by the depth over the slots, so the slots cover the depth at any frame rate. */
+	Budget.CaptureFractionsPerStep = bVariableFrame ? FMath::Clamp(CVarVariableFrameCacheFractionsPerFixedStep.GetValueOnGameThread(), 1, 16) : 1;
+	Budget.StateSlots = FMath::Min(Budget.StepRecords * Budget.CaptureFractionsPerStep, HistoryFrames);
+	Budget.CaptureSpacingSeconds = bVariableFrame ? Budget.DepthSeconds / static_cast<double>(Budget.StateSlots) : 0.0;
+	Budget.FrameRecords = bVariableFrame ? Records(Budget.DepthSeconds, 1.0 / static_cast<double>(Budget.MaxFrameRate)) : Budget.StepRecords;
+	Budget.RemoteInputRecords = FMath::Min(2 * Budget.StepRecords, HistoryFrames);
+	Budget.MaxInputFrameLead = Budget.RemoteInputRecords / 2;
+	return Budget;
+}
+
 void UCadenceSubsystem::ApplySolverStepMode(UWorld* World)
 {
 	if (SavedThreadingMode.IsSet())
@@ -570,7 +613,7 @@ void UCadenceSubsystem::WarnIfRewindHistoryExceedsRings(Chaos::FPhysicsSolver* S
 		return;
 	}
 
-	const int32 RingFrames = FMath::Min(UCadenceStateCacheSubsystem::GetRingCapacity(), UE::Cadence::InputRingCapacity);
+	const int32 RingFrames = FMath::Min(HistoryBudget.FrameRecords, HistoryBudget.RemoteInputRecords);
 	if (RewindData->Capacity() > RingFrames)
 	{
 		UE_CADENCE_LOG(Warning, "The solver keeps %d frames of rewind history but Cadence's state and input rings hold %d: a physics resim older than %d frames cannot rewind the game thread or re-fire input with it. Lower PhysicsPrediction.MaxSupportedLatencyPrediction or accept physics-only resims that deep.",
@@ -632,6 +675,7 @@ double UCadenceSubsystem::ReconcileSolverFixedDeltaTime(Chaos::FPhysicsSolver* S
 		RequestedFixedDeltaTime = DesiredFixedDeltaTime;
 		AppliedFixedDeltaTime = DesiredFixedDeltaTime;
 		Solver->SetFixedDeltaTime(AppliedFixedDeltaTime);
+		RelatchHistoryBudget(AppliedFixedDeltaTime);
 	}
 	else if (SolverFixedDeltaTime != AppliedFixedDeltaTime)
 	{
@@ -643,6 +687,7 @@ double UCadenceSubsystem::ReconcileSolverFixedDeltaTime(Chaos::FPhysicsSolver* S
 				AppliedFixedDeltaTime, SolverFixedDeltaTime);
 
 			AppliedFixedDeltaTime = SolverFixedDeltaTime;
+			RelatchHistoryBudget(AppliedFixedDeltaTime);
 		}
 		else
 		{
@@ -655,6 +700,23 @@ double UCadenceSubsystem::ReconcileSolverFixedDeltaTime(Chaos::FPhysicsSolver* S
 	}
 
 	return AppliedFixedDeltaTime;
+}
+
+void UCadenceSubsystem::RelatchHistoryBudget(double StepSeconds)
+{
+	HistoryBudget = UE::Cadence::FCadenceHistoryBudget::Compute(StepSeconds, EngagedFrameModel == ECadenceFrameModel::VariableFrame, BudgetDepthSeconds());
+	ObservedInputFrames.Reset();
+	UE_CADENCE_LOG(Log, "Cadence history latched again for the %.1f Hz step: %d step records, %d remote input records, input lead %lld steps, %d state slots; the rings start over at the new size.",
+		1.0 / HistoryBudget.StepSeconds, HistoryBudget.StepRecords, HistoryBudget.RemoteInputRecords, static_cast<long long>(HistoryBudget.MaxInputFrameLead), HistoryBudget.StateSlots);
+	/** A rewind history Cadence sized holds the old step's frames at an explicit size the solver never re-derives: the next frame starts it over. */
+	bRewindCaptureFresh = false;
+	HistoryBudgetChanged.Broadcast();
+}
+
+double UCadenceSubsystem::BudgetDepthSeconds() const
+{
+	/** A client sizes from the depth the server announced, so the stamps the server accepts always fit its rings; the server and a standalone world from the cvar. */
+	return (ServerHistoryDepthSeconds > 0.0) ? ServerHistoryDepthSeconds : static_cast<double>(CVarHistoryMaxResimDepthTime.GetValueOnGameThread());
 }
 
 UCadenceSubsystem* UCadenceSubsystem::GetActiveFor(const UWorld* World)
@@ -1017,6 +1079,7 @@ void UCadenceSubsystem::RefireRecordedInput(UWorld* World, uint64 ReplayFrame, T
 
 void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCacheSubsystem& StateCache, uint64 RewindFrame, TConstArrayView<UObject*> MovedObjects)
 {
+	UE::Cadence::FCadencePerfScope PartialStepScope(&PerfCounters, UE::Cadence::EPerfPhase::PartialStep);
 	const FCadenceFrameMeta* Meta = StateCache.FindFrameMeta(RewindFrame);
 	if (Meta == nullptr || Meta->AuthoritativeStamp == INDEX_NONE)
 	{
@@ -1145,12 +1208,15 @@ void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCach
 		}
 
 		PartialStepObjects.Reset();
-		for (int32 Other = 0; Other < SlotObjects.Num(); ++Other)
 		{
-			const int64 OtherStamp = (SourceStamps[Other] != INDEX_NONE) ? SourceStamps[Other] : Meta->AuthoritativeStamp;
-			if (OtherStamp == Stamp)
+			LLM_SCOPE_BYTAG(Cadence_Simulation);
+			for (int32 Other = 0; Other < SlotObjects.Num(); ++Other)
 			{
-				PartialStepObjects.Add(SlotObjects[Other]);
+				const int64 OtherStamp = (SourceStamps[Other] != INDEX_NONE) ? SourceStamps[Other] : Meta->AuthoritativeStamp;
+				if (OtherStamp == Stamp)
+				{
+					PartialStepObjects.Add(SlotObjects[Other]);
+				}
 			}
 		}
 		World->DeltaTimeSeconds = static_cast<float>(PartialDt);
@@ -1175,6 +1241,9 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 	check(IsInGameThread());
 	check(World != nullptr);
 
+	PerfCounters.BeginFrame();
+	UE::Cadence::FCadencePerfScope FrameScope(&PerfCounters, UE::Cadence::EPerfPhase::Frame);
+
 	/** Once per frame, before anything ticks: local players can join, leave or be replaced. */
 	RefreshInputTickOrdering();
 
@@ -1196,7 +1265,26 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 	double CarrySeconds = 0.0;
 	double StepSeconds = 0.0;
 	const bool bHasPhysicsClock = ReadPhysicsClock(World, DispatchedSteps, CarrySeconds, StepSeconds);
+	/** The clock's step is the solver's: a budget latched for another step (the project's setting before the solver existed, or an override since) latches again. */
+	if (bHasPhysicsClock && StepSeconds > 0.0 && !FMath::IsNearlyEqual(StepSeconds, HistoryBudget.StepSeconds, 1e-6))
+	{
+		RelatchHistoryBudget(StepSeconds);
+	}
 	const TOptional<int32> NetOffset = GetNetworkPhysicsOffset(World);
+	/** A moved tick offset re-labels the held frames' clocks with it, as the fixed tick's offset mapping does, so the clocks stay one sequence under the current offset. */
+	if (NetOffset.IsSet() && LastFrameNetOffset.IsSet() && NetOffset.GetValue() != LastFrameNetOffset.GetValue())
+	{
+		if (UCadenceStateCacheSubsystem* StampCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
+		{
+			StampCache->ShiftFrameStamps(static_cast<int64>(NetOffset.GetValue()) - static_cast<int64>(LastFrameNetOffset.GetValue()));
+			UE_CADENCE_LOG(Log, "Network physics tick offset moved %d -> %d at lf=%llu: the held frame clocks follow it.", LastFrameNetOffset.GetValue(), NetOffset.GetValue(), (unsigned long long)CadenceFrameNumber);
+		}
+	}
+	/** Kept across frames without an offset, so the clocks shift by the whole move once one returns. */
+	if (NetOffset.IsSet())
+	{
+		LastFrameNetOffset = NetOffset;
+	}
 
 	/** What the scene advances by inside this tick, dilation included: the input the frame reaches, the step a client's handlers integrate, and the frame-end stamp a server write gets. */
 	const double FrameDeltaForPhysics = bHasPhysicsClock ? CadenceFrameDeltaForPhysics(World, OuterDt) : 0.0;
@@ -1326,6 +1414,7 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 
 	{
 		const UE::Cadence::VD::FScopedGameThreadStage WorldTickStage(TEXT("WorldTick"));
+		UE::Cadence::FCadencePerfScope WorldTickScope(&PerfCounters, UE::Cadence::EPerfPhase::WorldTick);
 		World->Tick(LEVELTICK_All, OuterDt);
 	}
 
@@ -1407,8 +1496,16 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 	{
 		const UE::Cadence::VD::FScopedGameThreadStage CaptureFrameStage(TEXT("CaptureFrame"));
 
-		/** The state leaving this frame is the next frame's slot; this frame's clock record is what maps a server frame onto it and replays it. */
-		StateCache->CaptureFrame(CadenceFrameNumber + 1);
+		/** The state leaving this frame is the next frame's slot, captured at the instant the clock reached; this frame's clock record is what maps a server frame onto it and replays it. */
+		double SlotInstantSeconds = World->TimeSeconds;
+		int32 StepsAfterTick = 0;
+		double CarryAfterTick = 0.0;
+		double StepAfterTick = 0.0;
+		if (bHasPhysicsClock && ReadPhysicsClock(World, StepsAfterTick, CarryAfterTick, StepAfterTick))
+		{
+			SlotInstantSeconds = static_cast<double>(StepsAfterTick) * StepAfterTick + CarryAfterTick;
+		}
+		StateCache->CaptureFrame(CadenceFrameNumber + 1, SlotInstantSeconds);
 
 		FCadenceFrameMeta Meta;
 		Meta.Frame = CadenceFrameNumber;
@@ -1443,7 +1540,7 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 		StateCache->AssumeUnchangedStates(CadenceFrameNumber);
 
 		/** No queued divergence may outlive the slots that could honour it. */
-		StateCache->AgeOutPendingGTResims(UCadenceStateCacheSubsystem::GetOldestRestorableFrame(CadenceFrameNumber + 1), CadenceFrameNumber + 1);
+		StateCache->AgeOutPendingGTResims(StateCache->GetOldestRestorableFrame(CadenceFrameNumber + 1), CadenceFrameNumber + 1);
 
 		/** The render offsets of earlier corrections age by this frame before a new correction measures what is shown. */
 		StateCache->DecayVisualOffsets(OuterDt);
@@ -1517,6 +1614,105 @@ namespace
 	};
 }
 
+void UCadenceSubsystem::GetMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const
+{
+	uint64 ObservedBytes = ObservedInputFrames.GetAllocatedSize();
+	for (const FCadenceObservedInputFrame& Frame : ObservedInputFrames)
+	{
+		ObservedBytes += Frame.Bodies.GetAllocatedSize();
+	}
+	OutFootprint.Add(TEXT("Driver.ObservedInputFrames"), ObservedBytes, ObservedInputFrames.Num());
+	OutFootprint.Add(TEXT("Driver.Scratch"), SubTickTraceScratch.GetAllocatedSize() + PartialStepObjects.GetAllocatedSize() + DeclaredFullResimObjects.GetAllocatedSize() + InputOrderedTicks.GetAllocatedSize());
+
+	const UWorld* World = GetWorld();
+	if (const UCadenceStateCacheSubsystem* StateCache = World ? World->GetSubsystem<UCadenceStateCacheSubsystem>() : nullptr)
+	{
+		StateCache->GetMemoryFootprint(OutFootprint);
+	}
+	if (const UCadenceInputSubsystem* Input = World ? World->GetSubsystem<UCadenceInputSubsystem>() : nullptr)
+	{
+		Input->GetMemoryFootprint(OutFootprint);
+	}
+	if (World != nullptr)
+	{
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			const APlayerController* PC = It->Get();
+			if (const UCadencePlayerInput* Recorder = (PC != nullptr && PC->IsLocalController()) ? Cast<UCadencePlayerInput>(PC->PlayerInput) : nullptr)
+			{
+				Recorder->GetMemoryFootprint(OutFootprint);
+			}
+		}
+	}
+	OnMemoryFootprint.Broadcast(OutFootprint);
+}
+
+namespace
+{
+	/** Every world's Cadence subsystem, the worlds cadence.Debug.DumpState visits. */
+	void ForEachCadenceWorld(TFunctionRef<void(UWorld&, UCadenceSubsystem&)> Visit)
+	{
+		if (GEngine == nullptr)
+		{
+			return;
+		}
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			UWorld* World = Context.World();
+			if (UCadenceSubsystem* Cadence = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr)
+			{
+				Visit(*World, *Cadence);
+			}
+		}
+	}
+
+#if !UE_BUILD_SHIPPING
+	FAutoConsoleCommand GCadenceDumpMemoryCommand(
+		TEXT("cadence.Debug.DumpMemory"),
+		TEXT("Log the bytes Cadence owns in every world, by structure: state slots and their opaque bytes, frame metas, input rings, recorded input frames, Verse input records."),
+		FConsoleCommandDelegate::CreateLambda([]()
+		{
+			ForEachCadenceWorld([](UWorld& World, UCadenceSubsystem& Cadence)
+			{
+				UE::Cadence::FCadenceMemoryFootprint Footprint;
+				Cadence.GetMemoryFootprint(Footprint);
+				UE_LOGF(LogCadence, Display, "=== Cadence memory | %ls === %llu bytes", *CadenceWorldTag(&World), (unsigned long long)Footprint.TotalBytes());
+				for (const UE::Cadence::FCadenceMemoryFootprint::FEntry& Entry : Footprint.Entries)
+				{
+					UE_LOGF(LogCadence, Display, "  %-32ls %12llu bytes  count=%llu", *Entry.Name.ToString(), (unsigned long long)Entry.Bytes, (unsigned long long)Entry.Count);
+				}
+			});
+		}));
+#endif
+
+#if CADENCE_PERF_COUNTERS
+	FAutoConsoleCommand GCadenceDumpPerfCommand(
+		TEXT("cadence.Debug.DumpPerf"),
+		TEXT("Log the milliseconds and calls per frame of every Cadence phase in every world since the counters were last reset, then reset them."),
+		FConsoleCommandDelegate::CreateLambda([]()
+		{
+			ForEachCadenceWorld([](UWorld& World, UCadenceSubsystem& Cadence)
+			{
+				UE::Cadence::FCadencePerfCounters& Counters = Cadence.GetPerfCountersMutable();
+				const double Frames = static_cast<double>(FMath::Max<uint64>(1, Counters.NumFrames));
+				UE_LOGF(LogCadence, Display, "=== Cadence perf | %ls === %llu frames", *CadenceWorldTag(&World), (unsigned long long)Counters.NumFrames);
+				for (int32 Phase = 0; Phase < static_cast<int32>(UE::Cadence::EPerfPhase::Count); ++Phase)
+				{
+					const UE::Cadence::FCadencePerfCounters::FPhase& Total = Counters.Total[Phase];
+					if (Total.Calls == 0)
+					{
+						continue;
+					}
+					const double Ms = UE::Cadence::FCadencePerfCounters::CyclesToMilliseconds(Total.Cycles);
+					UE_LOGF(LogCadence, Display, "  %-14ls %9.4f ms/frame  %8.3f calls/frame  %9.5f ms/call",
+						UE::Cadence::PerfPhaseName(static_cast<UE::Cadence::EPerfPhase>(Phase)), Ms / Frames, static_cast<double>(Total.Calls) / Frames, Ms / static_cast<double>(Total.Calls));
+				}
+				Counters.Reset();
+			});
+		}));
+#endif
+}
+
 void UCadenceSubsystem::RunPausedFrame(UWorld* World, float OuterDt)
 {
 	DriverStats.SubTicks = 0;
@@ -1539,6 +1735,9 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 
 	check(IsInGameThread());
 	check(World != nullptr);
+
+	PerfCounters.BeginFrame();
+	UE::Cadence::FCadencePerfScope FrameScope(&PerfCounters, UE::Cadence::EPerfPhase::Frame);
 
 	/** Once per outer frame, before anything ticks: local players can join, leave or be replaced. */
 	RefreshInputTickOrdering();
@@ -1678,7 +1877,10 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 	EnsureInputRecordersConfigured(World);
 	UpdateLocalInputReplicationClaims(World, InputBuffer);
 
-	SubTickTraceScratch.Reset(NumSubticks);
+	{
+		LLM_SCOPE_BYTAG(Cadence_Simulation);
+		SubTickTraceScratch.Reset(NumSubticks);
+	}
 
 	for (int32 SubTickIndex = 0; SubTickIndex < NumSubticks; ++SubTickIndex)
 	{
@@ -1745,6 +1947,7 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 
 		{
 			const UE::Cadence::VD::FScopedGameThreadStage WorldTickStage(TEXT("WorldTick"));
+			UE::Cadence::FCadencePerfScope WorldTickScope(&PerfCounters, UE::Cadence::EPerfPhase::WorldTick);
 			World->Tick(LEVELTICK_All, (float)WorldTickDeltaSeconds);
 		}
 		/** The step ran inline inside the physics tick group, so the result is already pulled; nothing to block on. */
@@ -1784,7 +1987,7 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 		if (StateCache)
 		{
 			const UE::Cadence::VD::FScopedGameThreadStage CaptureFrameStage(TEXT("CaptureFrame"));
-			StateCache->CaptureFrame(CadenceFrameNumber + 1);
+			StateCache->CaptureFrame(CadenceFrameNumber + 1, static_cast<double>(CadenceFrameNumber + 1) * FixedDeltaTime);
 		}
 
 		/** Publish authoritative non-physics object state at same frame phase as client capture for apples-to-apples compare. */
@@ -1900,7 +2103,7 @@ void UCadenceSubsystem::RunFixedTicks(UWorld* World, float OuterDt)
 		if (UCadenceStateCacheSubsystem* ActiveStateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
 		{
 			ActiveStateCache->AssumeUnchangedStates(CadenceFrameNumber);
-			ActiveStateCache->AgeOutPendingGTResims(UCadenceStateCacheSubsystem::GetOldestRestorableFrame(CadenceFrameNumber + 1), CadenceFrameNumber + 1);
+			ActiveStateCache->AgeOutPendingGTResims(ActiveStateCache->GetOldestRestorableFrame(CadenceFrameNumber + 1), CadenceFrameNumber + 1);
 		}
 
 		/** Cadence-owned CHAOS physics resim runs after forward sub-ticks (physics thread idle); correction lands next pull with ~1 sub-tick latency. */
@@ -1922,7 +2125,8 @@ void UCadenceSubsystem::EnsureInputRecordersConfigured(UWorld* World)
 	}
 
 	/** Trim recorder to oldest resimulable frame: bounds the trim contract UCadencePlayerInput documents. */
-	const uint64 OldestReplayable = UCadenceStateCacheSubsystem::GetOldestRestorableFrame(CadenceFrameNumber + 1);
+	const UCadenceStateCacheSubsystem* ReplayableCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
+	const uint64 OldestReplayable = ReplayableCache ? ReplayableCache->GetOldestRestorableFrame(CadenceFrameNumber + 1) : 0;
 
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -1940,6 +2144,7 @@ void UCadenceSubsystem::EnsureInputRecordersConfigured(UWorld* World)
 		}
 
 		Recorder->SetRecordingActive(true);
+		Recorder->SetPerfCounters(this, &PerfCounters);
 		Recorder->TrimRecordedFramesBefore(OldestReplayable);
 	}
 }
@@ -2002,6 +2207,10 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	CSV_CUSTOM_STAT(Cadence, ResimDepth, DriverStats.LastResimSpanFrames, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, GTReplayFrames, DriverStats.GTReplayFrames, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, DiscardedMs, (float)(DriverStats.DiscardedSeconds * 1000.0), ECsvCustomStatOp::Set);
+	if (const UCadenceStateCacheSubsystem* HistoryStateCache = (World != nullptr && World->GetNetMode() == NM_Client) ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr)
+	{
+		CSV_CUSTOM_STAT(Cadence, HistoryHeldMs, (float)(HistoryStateCache->GetHistoryHeldSeconds() * 1000.0), ECsvCustomStatOp::Set);
+	}
 
 	if (CVarCadenceDebugOnScreen.GetValueOnGameThread() == 0 || GEngine == nullptr)
 	{
@@ -2167,8 +2376,18 @@ void UCadenceSubsystem::SyncPhysicsResimOwnership(UWorld* World, Chaos::FPhysics
 	if (bPhysicsResimEnabled && CVarCadenceResimAlwaysStepPhysics.GetValueOnGameThread() != 0 && Solver->GetRewindData() == nullptr)
 	{
 		Solver->WaitOnPendingTasks_External();
-		Solver->EnableRewindCapture(UE::Cadence::HistoryFrames);
-		UE_CADENCE_LOG(Log, "Enabled physics rewind capture (%d frames) so game-thread resims also step physics (cadence.Resim.AlwaysStepPhysics)", UE::Cadence::HistoryFrames);
+		Solver->EnableRewindCapture(HistoryBudget.StepRecords);
+		bRewindCaptureEnabledByCadence = true;
+		bRewindCaptureFresh = true;
+		UE_CADENCE_LOG(Log, "Enabled physics rewind capture (%d frames) so game-thread resims also step physics (cadence.Resim.AlwaysStepPhysics)", HistoryBudget.StepRecords);
+	}
+	else if (bPhysicsResimEnabled && bRewindCaptureEnabledByCadence && !bRewindCaptureFresh && Solver->GetRewindData() != nullptr)
+	{
+		/** Cadence's rewind history from an earlier engagement or budget holds another step's frames at another size: it starts over for this one. */
+		Solver->WaitOnPendingTasks_External();
+		Solver->EnableRewindCapture(HistoryBudget.StepRecords);
+		bRewindCaptureFresh = true;
+		UE_CADENCE_LOG(Log, "Physics rewind capture started over (%d frames) for the engaged history budget", HistoryBudget.StepRecords);
 	}
 
 	/** Declare before recording this frame's history; retract (never just skip) whenever nothing will replay these bodies, or a stale FullResim classification HardDesyncs them. */
@@ -2185,6 +2404,7 @@ void UCadenceSubsystem::SyncPhysicsResimOwnership(UWorld* World, Chaos::FPhysics
 void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Cadence_DrivePhysicsResim);
+	UE::Cadence::FCadencePerfScope PhysicsResimScope(&PerfCounters, UE::Cadence::EPerfPhase::PhysicsResim);
 
 	check(IsInGameThread());
 
@@ -2512,6 +2732,7 @@ void UCadenceSubsystem::InstallMovementHandler(UWorld* World)
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	ReplicatedMovementHandler = MakeUnique<FCadenceReplicatedMovementHandler>(World);
 	World->SetReplicatedMovementHandler(ReplicatedMovementHandler.Get());
 }
@@ -2588,6 +2809,7 @@ void UCadenceSubsystem::RefreshInputTickOrdering()
 
 void UCadenceSubsystem::SyncInputOrdering(FCadenceInputOrderedTick& Ordered, TConstArrayView<APlayerController*> LocalControllers)
 {
+	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	for (int32 Index = Ordered.Controllers.Num() - 1; Index >= 0; --Index)
 	{
 		APlayerController* PC = Ordered.Controllers[Index].Get();
@@ -2740,6 +2962,7 @@ void UCadenceSubsystem::EndGameThreadReplay(const FCadenceGameThreadReplayContex
 
 void UCadenceSubsystem::DeclareGameThreadDrivenBodies(UWorld* World, Chaos::FPhysicsSolver* Solver)
 {
+	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	check(IsInGameThread());
 
 	TArray<Chaos::FConstPhysicsObjectHandle> PhysicsObjects;
@@ -2967,6 +3190,7 @@ void UCadenceSubsystem::BeginInputDispatchCapture()
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	bInputDispatchCaptureOpen = true;
 	InputDispatchPreDirtyBodies.Reset();
 	ForEachBodyWithPendingForce(*Solver, [this](const Chaos::FGeometryParticle& Particle)
@@ -2992,9 +3216,10 @@ void UCadenceSubsystem::EndInputDispatchCapture(uint64 Frame)
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	if (ObservedInputFrames.IsEmpty())
 	{
-		ObservedInputFrames.SetNum(UE::Cadence::InputRingCapacity);
+		ObservedInputFrames.SetNum(HistoryBudget.FrameRecords);
 	}
 
 	FCadenceObservedInputFrame& Slot = ObservedInputFrames[Frame % static_cast<uint64>(ObservedInputFrames.Num())];
@@ -3101,6 +3326,7 @@ void UCadenceSubsystem::MarkObservedInputBodiesDirtyForMarshalling(Chaos::FPhysi
 
 void UCadenceSubsystem::RefireReplayInput(const FCadenceActiveReplay& Replay)
 {
+	UE::Cadence::FCadencePerfScope RefireScope(&PerfCounters, UE::Cadence::EPerfPhase::InputRefire);
 	const FCadenceGameThreadReplayContext& ReplayContext = *Replay.Context;
 	UWorld* World = ReplayContext.World;
 	const uint64 ReplayFrame = Replay.ReplayFrame;
@@ -3176,6 +3402,7 @@ void UCadenceSubsystem::ReplayGameThreadFrame(const FCadenceGameThreadReplayCont
 {
 	/** TRACE scope shows resim depth as wall-clock in Insights (per replayed frame, not per resim): depth determines if hitch. */
 	TRACE_CPUPROFILER_EVENT_SCOPE(Cadence_ReplayGameThreadFrame);
+	UE::Cadence::FCadencePerfScope ReplayFrameScope(&PerfCounters, UE::Cadence::EPerfPhase::ReplayFrame);
 
 	UWorld* World = ReplayContext.World;
 	const uint64 HeadFrame = ReplayContext.LiveHeadFrame;
@@ -3549,6 +3776,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	if (RewindFrame == NextFrame)
 	{
 		ON_SCOPE_EXIT{ ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm); };
+		UE::Cadence::FCadencePerfScope HeadRestoreScope(&PerfCounters, UE::Cadence::EPerfPhase::HeadRestore);
 		FCadenceReplayScope HeadScope(*World, StateCache);
 		TArray<UObject*> Restored;
 		TArray<UObject*> Skipped;
@@ -3667,6 +3895,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 
 void UCadenceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	Super::Initialize(Collection);
 
 	/** Engagement must be settled before FIRST tick: components query IsRunning() from OnRegister during level load. */
@@ -3697,6 +3926,7 @@ void UCadenceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UCadenceSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
+	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	Super::OnWorldBeginPlay(InWorld);
 
 	/** Install CVar hooks so runtime cadence.Enable 0 reaches Disengage (stops silent solver ownership). */
@@ -3991,6 +4221,7 @@ void UCadenceSubsystem::EnsureManagerForController(APlayerController* PC)
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	/** SpawnActorDeferred so per-connection state in place before BeginPlay (SpawnActor dispatches BeginPlay immediately). */
 	ACadenceClientManager* Manager = World->SpawnActorDeferred<ACadenceClientManager>(
 		ResolveClientManagerClass(), FTransform::Identity, PC, /*Instigator*/ nullptr,
@@ -4335,7 +4566,7 @@ void UCadenceSubsystem::SendServerConfig(ACadenceClientManager* Manager)
 
 	const double FixedDeltaTime = (EngagedFrameModel == ECadenceFrameModel::VariableFrame) ? VariableFrameAnnouncedStep
 		: (FrameFixedDeltaTime > 0.0) ? FrameFixedDeltaTime : GetDesiredFixedDeltaTime();
-	Manager->ClientCadenceConfig(UE::Cadence::ProtocolVersion, FixedDeltaTime, static_cast<int32>(CadenceFrameNumber));
+	Manager->ClientCadenceConfig(UE::Cadence::ProtocolVersion, FixedDeltaTime, HistoryBudget.DepthSeconds, static_cast<int32>(CadenceFrameNumber));
 }
 
 void UCadenceSubsystem::BroadcastServerConfig()
@@ -4347,7 +4578,7 @@ void UCadenceSubsystem::BroadcastServerConfig()
 	}
 }
 
-void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFixedDeltaTime, int32 EffectiveServerFrame)
+void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFixedDeltaTime, double InHistoryDepthSeconds, int32 EffectiveServerFrame)
 {
 	check(IsInGameThread());
 
@@ -4388,6 +4619,15 @@ void UCadenceSubsystem::ReceiveServerConfig(int32 InProtocolVersion, double InFi
 			bEngagementReevaluationPending = true;
 		}
 		return;
+	}
+
+	/** The server's depth sizes this client's rings as it does the server's, so the stamps the server accepts always fit an observer's ring; a change while running latches the budget again. */
+	const double DepthSeconds = (FMath::IsFinite(InHistoryDepthSeconds) && InHistoryDepthSeconds > 0.0) ? InHistoryDepthSeconds : 0.0;
+	const bool bDepthChanged = DepthSeconds > 0.0 && DepthSeconds != ServerHistoryDepthSeconds && bServerConfigReceived && bRunning;
+	ServerHistoryDepthSeconds = DepthSeconds;
+	if (bDepthChanged)
+	{
+		RelatchHistoryBudget(HistoryBudget.StepSeconds);
 	}
 
 	if (bServerVariableFrame)
@@ -4634,6 +4874,7 @@ void UCadenceSubsystem::Disengage()
 
 bool UCadenceSubsystem::TryEngage()
 {
+	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	const UWorld* World = GetWorld();
 	const bool bClientWorld = World != nullptr && World->GetNetMode() == NM_Client;
 
@@ -4699,6 +4940,23 @@ bool UCadenceSubsystem::TryEngage()
 		return false;
 	}
 
+	const bool bWasRunning = bRunning;
+	if (!bWasRunning)
+	{
+		/** Every history is sized for the depth at the step and model this engage runs, latched until the next engage: the rings are allocated from it on their first write. */
+		/** The solver's own async step where a solver exists already, the project's setting until then; the variable frame latches again when the clock it reads differs. */
+		const Chaos::FPhysicsSolver* BudgetSolver = bVariableFrame ? CadenceResolveSolver(GetWorld()) : nullptr;
+		const double SolverAsyncStep = (BudgetSolver != nullptr) ? static_cast<double>(BudgetSolver->GetAsyncDeltaTime()) : 0.0;
+		const UPhysicsSettings* BudgetPhysicsSettings = UPhysicsSettings::Get();
+		const double SettingsAsyncStep = BudgetPhysicsSettings ? static_cast<double>(BudgetPhysicsSettings->AsyncFixedTimeStepSize) : 0.0;
+		const double BudgetStepSeconds = !bVariableFrame ? FixedDeltaTime : ((SolverAsyncStep > 0.0) ? SolverAsyncStep : SettingsAsyncStep);
+		HistoryBudget = UE::Cadence::FCadenceHistoryBudget::Compute(BudgetStepSeconds, bVariableFrame, BudgetDepthSeconds());
+		ObservedInputFrames.Reset();
+		/** The counters and the rewind history belong to the engagement that starts. */
+		PerfCounters.Reset();
+		bRewindCaptureFresh = false;
+	}
+
 	/** The variable frame leaves the solver its own async fixed step; only the sub-tick model steps it. */
 	if (!bVariableFrame)
 	{
@@ -4707,7 +4965,6 @@ bool UCadenceSubsystem::TryEngage()
 	EngagedFrameModel = DesiredFrameModel;
 
 	/** Sweep on false->true transition: runtime cadence.Enable 1 creates managers for logged-in players (tested before flag set, sweep's IsRunning gates would refuse later). */
-	const bool bWasRunning = bRunning;
 	bRunning = true;
 	if (!bWasRunning)
 	{
@@ -4717,6 +4974,10 @@ bool UCadenceSubsystem::TryEngage()
 		{
 			UE::Cadence::VD::ResetStats(*World);
 		}
+		UE_CADENCE_LOG(Log, "Cadence history: %.2f s deep; %d frame records (%.2f s at %d fps), %d step records (%.2f s at %.1f Hz), %d remote input records, input lead %lld steps, %d state slots (%d per step, %.1f ms apart).",
+			HistoryBudget.DepthSeconds, HistoryBudget.FrameRecords, UE::Cadence::FCadenceHistoryBudget::SecondsCovered(HistoryBudget.FrameRecords, 1.0 / static_cast<double>(HistoryBudget.MaxFrameRate)),
+			HistoryBudget.MaxFrameRate, HistoryBudget.StepRecords, UE::Cadence::FCadenceHistoryBudget::SecondsCovered(HistoryBudget.StepRecords, HistoryBudget.StepSeconds), 1.0 / HistoryBudget.StepSeconds,
+			HistoryBudget.RemoteInputRecords, static_cast<long long>(HistoryBudget.MaxInputFrameLead), HistoryBudget.StateSlots, HistoryBudget.CaptureFractionsPerStep, HistoryBudget.CaptureSpacingSeconds * 1000.0);
 		SweepExistingPlayerControllers();
 	}
 

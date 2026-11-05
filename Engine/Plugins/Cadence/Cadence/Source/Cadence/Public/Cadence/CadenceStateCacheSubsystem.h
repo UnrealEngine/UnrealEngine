@@ -17,6 +17,10 @@
 #include "UObject/WeakObjectPtr.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/ObjectKey.h"
+#include "CadencePerfCounters.h"
+#include "Cadence/CadenceCaptureRing.h"
+#include "Cadence/CadenceHistoryBudget.h"
+#include "Cadence/CadenceKeyedRing.h"
 #include "CadenceStateCacheSubsystem.generated.h"
 
 class AActor;
@@ -365,11 +369,17 @@ public:
 		return bResimInProgress;
 	}
 
-	/** Depth of every per-source ring in frames. */
-	CADENCE_API static int32 GetRingCapacity();
+	/** Slots of every per-source ring, from the history budget latched at engage. */
+	CADENCE_API int32 GetRingCapacity() const;
+	/** Slots of the frame-keyed records (the clock metas), from the same budget; what a per-frame cache beside this one sizes itself by. */
+	CADENCE_API int32 GetFrameRecordCapacity() const;
+	/** Seconds between the oldest and the newest clock the frame metas still hold: how much history the variable frame can rewind through right now. */
+	CADENCE_API double GetHistoryHeldSeconds() const;
 
-	/** Capture every registered source's current state into slot CadenceFrame, the frame it is the starting state of (as in FRewindData): once per Cadence frame, after World->Tick of frame CadenceFrame - 1. Game thread. */
-	CADENCE_API void CaptureFrame(uint64 CadenceFrame);
+	/** Capture every registered source's current state into slot CadenceFrame, the frame it is the starting state of (as in FRewindData), at simulation instant SlotInstantSeconds, which the capture points space under the variable frame: once per Cadence frame, after World->Tick of frame CadenceFrame - 1. Game thread. */
+	CADENCE_API void CaptureFrame(uint64 CadenceFrame, double SlotInstantSeconds);
+	/** The capture a server state mapped to LocalFrame lands in: the earliest capture at or past it, LocalFrame itself when none is held. GT. */
+	CADENCE_API uint64 SnapToCaptureFrame(uint64 LocalFrame) const;
 
 	/** True if Object is a registered Cadence-tracked source's correlation object. */
 	CADENCE_API bool IsTracked(const UObject* Object) const;
@@ -417,6 +427,8 @@ public:
 
 	/** Variable frame: record Frame's clock, keeping any authoritative stamp already noted for it. GT. */
 	CADENCE_API void SetFrameMeta(uint64 Frame, const FCadenceFrameMeta& Meta);
+	/** Moves the held frames' server clocks and the stamps noted on them by Delta steps when the network physics tick offset moves, so the history reads under the current offset as the fixed tick's does. GT. */
+	CADENCE_API void ShiftFrameStamps(int64 Delta);
 
 	/** The clock recorded for Frame, or null. GT. */
 	CADENCE_API const FCadenceFrameMeta* FindFrameMeta(uint64 Frame) const;
@@ -438,6 +450,10 @@ public:
 
 	/** What Object's slot at Frame holds of server state and the prediction it replaced; false if untracked or not at Frame. GT. */
 	CADENCE_API bool ReadAuthoritativeSlot(const UObject* Object, uint64 Frame, FCadenceAuthoritativeSlot& OutSlot) const;
+	/** The summary Object's slot at Frame holds, predicted or authoritative; false if untracked or not at Frame. GT. */
+	CADENCE_API bool ReadCachedState(const UObject* Object, uint64 Frame, FCadenceBodyState& OutState) const;
+	/** Adds the bytes the cache owns by structure: slots, their opaque bytes, frame metas, pending resims, the registry. */
+	CADENCE_API void GetMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const;
 
 	/** Object's current state as its source reads it; false when the object is not tracked or not readable. GT. */
 	CADENCE_API bool ReadCurrentState(const UObject* Object, FCadenceBodyState& OutState) const;
@@ -464,7 +480,7 @@ public:
 	CADENCE_API int32 AssumeUnchangedStates(uint64 HeadFrame);
 
 	/** Oldest frame per-source rings can still restore, given the newest captured slot (the head frame + 1). A rewind request below this cannot be honoured for any object, which bounds how far back a replay may start. */
-	CADENCE_API static uint64 GetOldestRestorableFrame(uint64 HeadFrame);
+	CADENCE_API uint64 GetOldestRestorableFrame(uint64 HeadFrame) const;
 
 	/** Earliest queued divergence frame without draining, or INDEX_NONE if none; lets the physics resim driver pull the solver back to the frame the GT is about to rewind to. */
 	CADENCE_API int32 PeekEarliestPendingGTResimFrame() const;
@@ -551,11 +567,10 @@ private:
 		bool bAssumedOpaque = false;
 	};
 
-	/** Per source: a ring indexed by (Frame % Slots.Num()); sized so a resim re-read never evicts a live frame. */
+	/** Per source: one slot per capture point, indexed by the point's ordinal; a slot is that point's when its Frame is the point's capture frame. */
 	struct FSourceRing
 	{
 		TArray<FStateFrameEntry> Slots;
-		uint64 NewestFrame = TNumericLimits<uint64>::Max();
 	};
 
 	/** A registered source: its provider + its ring. */
@@ -590,6 +605,9 @@ private:
 		/** Per channel, the slot the last assumed correction landed in; the next one is judged from there, not from the real baseline it already stood in for. */
 		uint64 LastAssumedSummaryFrame = TNumericLimits<uint64>::Max();
 		uint64 LastAssumedOpaqueFrame = TNumericLimits<uint64>::Max();
+		/** Per channel, the frame the live prediction's current run left its baseline at, kept once that frame ages out of the ring; Max while the channel sits on its baseline. */
+		uint64 SummaryLeftSince = TNumericLimits<uint64>::Max();
+		uint64 OpaqueLeftSince = TNumericLimits<uint64>::Max();
 
 		/**
 		 * Playback of a source nothing in the replay writes:
@@ -614,18 +632,25 @@ private:
 	void ClearVisualOffsets();
 
 	FSourceRing* FindRing(int32 SourceId);
-	static const FCadenceSourceState* ReadEntry(const FSourceRing& Ring, uint64 Frame);
-	static FStateFrameEntry* FindSlot(FSourceRing& Ring, uint64 Frame);
+	const FCadenceSourceState* ReadEntry(const FSourceRing& Ring, uint64 Frame) const;
+	FStateFrameEntry* FindSlot(FSourceRing& Ring, uint64 Frame) const;
+	const FStateFrameEntry* FindSlot(const FSourceRing& Ring, uint64 Frame) const;
+	/** The slot of the capture Frame lands in (the one that captured it or the first after it), where a state received for the frame is kept; null outside the held span. */
+	const FStateFrameEntry* FindLandingSlot(const FSourceRing& Ring, uint64 Frame) const;
+	/** Ring's slot at Ordinal when it holds Frame, that point's capture frame. */
+	static FStateFrameEntry* SlotAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame);
 
-	/** Write whole predicted state (summary + opaque blob) into Frame's slot, clearing its authoritative mark, advance newest-frame marker, size ring on demand. */
-	static void WriteSlot(FSourceRing& Ring, uint64 Frame, const FCadenceSourceState& State);
+	/** Write whole predicted state (summary + opaque blob) into the slot at Frame's capture point, clearing its authoritative and assumed marks; sizes the ring to the capture points on demand. */
+	void WriteSlot(FSourceRing& Ring, uint64 Frame, const FCadenceSourceState& State);
+	/** WriteSlot with Frame's ordinal already resolved, for the walks that write every source at one frame. */
+	void WriteSlotAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceSourceState& State);
 
 	/**
 	 * The slot a rewind restores a played-back source's Frame from: the slot itself when the server corrected it,
 	 * else the latest server-corrected slot at or before Frame within the ring, the slot's own capture when none landed.
 	 * Null when the ring has no slot for Frame.
 	 */
-	static const FStateFrameEntry* FindPlaybackSlot(FSourceRing& Ring, uint64 Frame);
+	const FStateFrameEntry* FindPlaybackSlot(FSourceRing& Ring, uint64 Frame) const;
 
 	/** A slot a server state landed in: received, not the last real state an assumption copied in (StompAssumed). */
 	static bool IsLandedSlot(const FStateFrameEntry& Slot) { return Slot.bAuthoritative && !Slot.bAssumedSummary; }
@@ -637,7 +662,9 @@ private:
 	bool IsPlayedBack(const FRegisteredSource& Reg) const;
 
 	/** Stomp Frame's slot with an authoritative summary and mark it authoritative, PRESERVING the opaque blob: corrections carry only the transform, and erasing the blob would rewind to the corrected transform with DEFAULT internal state. */
-	static void WriteSlotSummaryOnly(FSourceRing& Ring, uint64 Frame, const FCadenceBodyState& Summary);
+	void WriteSlotSummaryOnly(FSourceRing& Ring, uint64 Frame, const FCadenceBodyState& Summary);
+	/** WriteSlotSummaryOnly with Frame's ordinal already resolved; the slot written, or null when the ordinal is gone. */
+	FStateFrameEntry* WriteSlotSummaryOnlyAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceBodyState& Summary);
 
 	void AddSource(int32 SourceId, const TSharedRef<ICadenceStateSource>& Source, UObject* Object);
 	void RemoveSource(int32 SourceId);
@@ -663,6 +690,23 @@ private:
 	TArray<FCadenceGTResimTarget> PendingGTResims;
 	int32 NextSourceId = 1;
 
+	/** The Cadence subsystem's counters the cache's phases time into; null until PostInitialize finds it. */
+	UE::Cadence::FCadencePerfCounters* PerfCounters = nullptr;
+
+	/** The history budget's capacities, copied when Cadence engages so a slot write reads an int. */
+	int32 CachedRingCapacity = UE::Cadence::HistoryFrames;
+	int32 CachedFrameRecordCapacity = UE::Cadence::HistoryFrames;
+
+	/** The capture points every source's ring is indexed by, and the spacing committed ones keep: the depth over the ring capacity. */
+	UE::Cadence::FCadenceCaptureRing CapturePoints;
+	double CachedCaptureSpacingSeconds = 0.0;
+	/** Whether this engagement already warned about corrections older than the history. */
+	bool bWarnedAgedOut = false;
+	void RefreshCapacities(const UCadenceSubsystem& Cadence);
+	void HandleHistoryBudgetChanged();
+	/** Empties the frame-keyed history (source slots, frame metas, capture points, queued resims): what it held was spaced and stamped for the budget that was latched. */
+	void ResetHistoryRings();
+
 	/** The client's part of a slot's state for one object, kept across an alignment step. */
 	struct FAlignedOpaque
 	{
@@ -672,9 +716,8 @@ private:
 	};
 	TArray<FAlignedOpaque> AlignedOpaques;
 
-	/** Variable frame: one clock record per slot, same depth and indexing as the source rings. */
-	TArray<FCadenceFrameMeta> FrameMetas;
-	uint64 NewestMetaFrame = TNumericLimits<uint64>::Max();
+	/** Variable frame: one clock record per slot, keyed like the source rings. */
+	UE::Cadence::TCadenceKeyedRing<FCadenceFrameMeta, &FCadenceFrameMeta::Frame> FrameMetas;
 
 	/** The newest slot any source received a real summary, and a real opaque state, for: the server has demonstrably sent that channel for instants up to here. Per channel, since transforms and <predicts> payloads travel apart and one says nothing about the other. */
 	uint64 NewestRealSummaryFrame = TNumericLimits<uint64>::Max();
@@ -688,6 +731,10 @@ private:
 
 	/** Writes the source's last real summary and/or opaque state into LiveFrame as an assumed authoritative state and queues the object there; false when it has none to write or no slot. */
 	bool StompAssumed(int32 SourceId, uint64 LiveFrame, bool bSummary, bool bOpaque, const TCHAR* Why);
+	/** A frame before every capture still held has no state to compare with or rewind to. */
+	bool IsOlderThanHistory(uint64 LocalFrame) const;
+	/** A real state older than the history: noted as the newest real state and stood at the head at once (StompAssumed), warned about once per engagement; false when no head slot took it, for the stock path to apply it. */
+	bool CorrectPastHistory(int32 SourceId, FRegisteredSource& Reg, uint64 LocalFrame, const FCadenceBodyState* Summary, TConstArrayView<uint8> Opaque);
 
 	/** Registry changes requested while a resim runs, applied in order when it ends. */
 	struct FPendingRegistration
@@ -726,4 +773,5 @@ private:
 
 	TWeakObjectPtr<UCadenceSubsystem> EngagementSource;
 	FDelegateHandle EngagementChangedHandle;
+	FDelegateHandle HistoryBudgetChangedHandle;
 };

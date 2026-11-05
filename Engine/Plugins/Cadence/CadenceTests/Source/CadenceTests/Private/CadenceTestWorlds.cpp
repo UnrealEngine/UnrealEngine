@@ -151,6 +151,7 @@ const TCHAR* FFrameTimes::Name(EMode InMode)
 	case EMode::VariableShared: return TEXT("variable tick shared");
 	case EMode::VariableIndependent: return TEXT("variable tick independent");
 	case EMode::VariableJitter: return TEXT("variable tick with jitter and loss");
+	case EMode::VariableFast: return TEXT("variable tick with a fast client");
 	default: return TEXT("fixed tick");
 	}
 }
@@ -169,6 +170,14 @@ FFrameTimes::FFrameSet FFrameTimes::NextSet()
 	FFrameSet Set;
 	if (Mode == EMode::Fixed)
 	{
+		return Set;
+	}
+	if (Mode == EMode::VariableFast)
+	{
+		/** The server's frame; the fixture runs the clients through it in frames of their own, drawn as it goes. */
+		Set.Server = ServerStream.FRandRange(FastServerMinSeconds, FastServerMaxSeconds);
+		Set.Client = FastMinSeconds;
+		Set.Observer = FastMinSeconds;
 		return Set;
 	}
 	Set.Server = ServerStream.FRandRange(MinSeconds, MaxSeconds);
@@ -369,8 +378,34 @@ void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, float Observer
 #endif
 			FTSTicker::GetCoreTicker().Tick(ServerSeconds);
 		}
-		TickClientWorld(ClientContext, static_cast<int32>(ClientId), ClientSeconds, Network);
-		TickClientWorld(ObserverContext, ObserverId, ObserverSeconds, Network);
+		if (FrameTimes.Mode == FFrameTimes::EMode::VariableFast)
+		{
+			/** A fast client runs several frames inside one of the server's: 2 to 5 ms frames until the server's time is spent, the observer likewise from its own stream. */
+			for (float Remaining = ServerSeconds; Remaining > 0.0f;)
+			{
+				const float Dt = FMath::Min(Remaining, FrameTimes.ClientStream.FRandRange(FFrameTimes::FastMinSeconds, FFrameTimes::FastMaxSeconds));
+				if (BeforeFastClientFrame)
+				{
+					BeforeFastClientFrame();
+				}
+				TickClientWorld(ClientContext, static_cast<int32>(ClientId), Dt, Network);
+				/** Each fast frame is its own engine frame: a world ticked twice on one GFrameCounter skips every tick function it already ran. */
+				GFrameCounter++;
+				Remaining -= Dt;
+			}
+			for (float Remaining = ServerSeconds; Remaining > 0.0f;)
+			{
+				const float Dt = FMath::Min(Remaining, FrameTimes.ObserverStream.FRandRange(FFrameTimes::FastMinSeconds, FFrameTimes::FastMaxSeconds));
+				TickClientWorld(ObserverContext, ObserverId, Dt, Network);
+				GFrameCounter++;
+				Remaining -= Dt;
+			}
+		}
+		else
+		{
+			TickClientWorld(ClientContext, static_cast<int32>(ClientId), ClientSeconds, Network);
+			TickClientWorld(ObserverContext, ObserverId, ObserverSeconds, Network);
+		}
 		TestWorld->SetTickInSeconds(ServerSeconds);
 	});
 	UE::WorldTickDriver::NotifyEngineFrameEnd();
@@ -402,6 +437,7 @@ bool FFixture::TickUntilEngaged(int32 MaxTicks)
 
 void FFixture::TearDown()
 {
+	BeforeFastClientFrame = nullptr;
 	if (TestWorld.IsValid() && ServerContext.World)
 	{
 		Tick();

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CadenceInputActionInstance.h"
+#include "CadencePerfCounters.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedPlayerInput.h"
 #include "InputAction.h"
@@ -142,6 +143,12 @@ public:
 	/** The record buffer depth in force (CadenceInput.MaxRecordedFrames, at least 1). */
 	static UE_API int32 GetMaxRecordedFrames();
 
+	/** The counters the Record phase times into while Owner lives; the Cadence driver sets them. */
+	UE_API void SetPerfCounters(const UObject* Owner, UE::Cadence::FCadencePerfCounters* Counters);
+
+	/** Adds the bytes the record buffer holds. */
+	UE_API void GetMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const;
+
 	/**
 	 * Starts a resimulation pass. The class does not record until EndResimulation. Call this
 	 * before the rewind. Then call ResimulateFrame for each replayed frame.
@@ -227,6 +234,15 @@ private:
 
 	/** True while a resimulation driver runs (SetRecordingActive). */
 	bool bRecordingActive = false;
+
+	/** See SetPerfCounters; the pointer is only read while the owner lives. */
+	TWeakObjectPtr<const UObject> PerfCountersOwner;
+	UE::Cadence::FCadencePerfCounters* PerfCounters = nullptr;
+
+	UE::Cadence::FCadencePerfCounters* ActivePerfCounters() const
+	{
+		return PerfCountersOwner.IsValid() ? PerfCounters : nullptr;
+	}
 };
 
 #undef UE_API

@@ -112,6 +112,18 @@ private:
 	FDelegateHandle PossessableAddedHandle;
 	FDelegateHandle PossessableRemovingHandle;
 
+	/** The Cadence subsystem's counters the Verse replay and the gather time into, and the memory footprint request this subsystem answers. */
+	UE::Cadence::FCadencePerfCounters* PerfCounters = nullptr;
+	TWeakObjectPtr<UCadenceSubsystem> FootprintSource;
+	FDelegateHandle MemoryFootprintHandle;
+	FDelegateHandle EngagementChangedHandle;
+	FDelegateHandle HistoryBudgetChangedHandle;
+	void AddMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const;
+	/** The budget's frame records, copied when Cadence engages and when it latches its budget again, size the Verse input record rings. */
+	int32 FrameRecordCapacity = UE::Cadence::HistoryFrames;
+	void HandleEngagementChanged(bool bRunning);
+	void HandleHistoryBudgetChanged();
+
 	/**
 	 * A transform component predicted Verse code read or wrote on this client,
 	 * offered for tracking while the accesses keep coming.
@@ -155,6 +167,6 @@ private:
 		TArray<FRecordedVerseInput, TInlineAllocator<4>> Inputs;
 	};
 
-	/** Per local controller without UCadencePlayerInput: a ring of UE::Cadence::HistoryFrames frames, keyed Frame % capacity. */
+	/** Per local controller without UCadencePlayerInput: a ring of FrameRecordCapacity frames, the budget's frame records, keyed Frame % capacity. */
 	TMap<TWeakObjectPtr<const APlayerController>, TArray<FRecordedVerseInputFrame>> ClientVerseInputRecords;
 };

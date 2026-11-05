@@ -37,6 +37,11 @@ namespace UE::Cadence::Tests::Private::DesyncSpec
 
 	static FHeadCeilings CeilingsFor(const TCHAR* Scenario, FFrameTimes::EMode Mode)
 	{
+		/** The fast client is reported, not judged: its rows are their own baseline until a run improves them. */
+		if (Mode == FFrameTimes::EMode::VariableFast)
+		{
+			return FHeadCeilings{ 99.0, 99.0, 99.0, 99.0 };
+		}
 		const bool bIndependent = (Mode == FFrameTimes::EMode::VariableIndependent);
 		if (FCString::Strcmp(Scenario, TEXT("HeldLinear")) == 0)
 		{
@@ -172,8 +177,8 @@ namespace UE::Cadence::Tests::Private::DesyncSpec
 	static TConstArrayView<FFrameTimes::EMode> GetModes()
 	{
 		/** Independent first: it is the only mode that measures success, since outside PIE the two sides never share frame times; shared frame times are a matrix-only reference. */
-		static const FFrameTimes::EMode Modes[] = { FFrameTimes::EMode::VariableIndependent, FFrameTimes::EMode::Fixed, FFrameTimes::EMode::VariableShared };
-		return IsMatrixRun() ? TConstArrayView<FFrameTimes::EMode>(Modes) : TConstArrayView<FFrameTimes::EMode>(Modes, 2);
+		static const FFrameTimes::EMode Modes[] = { FFrameTimes::EMode::VariableIndependent, FFrameTimes::EMode::Fixed, FFrameTimes::EMode::VariableFast, FFrameTimes::EMode::VariableShared };
+		return IsMatrixRun() ? TConstArrayView<FFrameTimes::EMode>(Modes) : TConstArrayView<FFrameTimes::EMode>(Modes, 3);
 	}
 
 	static const TCHAR* ModeName(FFrameTimes::EMode Mode)
@@ -183,6 +188,7 @@ namespace UE::Cadence::Tests::Private::DesyncSpec
 		case FFrameTimes::EMode::VariableShared: return TEXT("VariableShared");
 		case FFrameTimes::EMode::VariableIndependent: return TEXT("VariableIndependent");
 		case FFrameTimes::EMode::VariableJitter: return TEXT("VariableJitter");
+		case FFrameTimes::EMode::VariableFast: return TEXT("VariableFast");
 		default: return TEXT("Fixed");
 		}
 	}
@@ -441,6 +447,14 @@ bool FCadenceDesyncSpec::SetUpScenario(const TCHAR* Scenario, const UE::Cadence:
 		AddError(TEXT("The client has no Enhanced Input local player subsystem"));
 		return false;
 	}
+	/** A fast client runs several frames per tick and holds the stick through each of them, as the other modes hold it through the tick. */
+	Fixture.BeforeFastClientFrame = [this]()
+	{
+		if (ClientInput != nullptr && !Stick.IsNearlyZero())
+		{
+			ClientInput->InjectInputForAction(ACadenceTestPawn::GetMoveAction(), FInputActionValue(Stick), TArray<UInputModifier*>(), TArray<UInputTrigger*>());
+		}
+	};
 
 	Probe.Start(ClientWorld);
 	Probe.OnBigResim = [this](const FCadenceResimReport& Resim) { DumpTimeline(Resim); };
@@ -735,6 +749,11 @@ void FCadenceDesyncSpec::Define()
 		{
 			for (const FFrameTimes::EMode Mode : GetModes())
 			{
+				/** Frames shorter than the capture spacing share a slot, so a slot's stamp does not name its frame there. */
+				if (Mode == FFrameTimes::EMode::VariableFast)
+				{
+					continue;
+				}
 				const FCVarSet& Variant = *VariantPtr;
 				const TCHAR* ModelName = (Model == ECadenceTestPawnModel::Vehicle) ? TEXT("vehicle") : TEXT("linear");
 				const FString Suffix = FString::Printf(TEXT(" on a %s pawn (%s, %s)"), ModelName, *Variant.Name, ModeName(Mode));

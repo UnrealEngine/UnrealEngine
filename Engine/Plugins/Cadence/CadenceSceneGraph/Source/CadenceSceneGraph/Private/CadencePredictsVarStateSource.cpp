@@ -3,6 +3,7 @@
 #include "CadencePredictsVarStateSource.h"
 
 #include "CadenceEntityStateSource.h"
+#include "CadenceSceneGraphMemory.h"
 #include "Component.h"
 #include "Engine/World.h"
 #include "Entity.h"
@@ -111,6 +112,7 @@ TArray<FProperty*> UE::CadenceSceneGraph::GetCachedPredictsVars(const UVerseClas
 		return *Cached;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	/** A regenerated or collected class leaves a dead key behind; dropped before a new class is added, so the map holds live classes only. */
 	for (auto It = CachedVarsByClass.CreateIterator(); It; ++It)
 	{
@@ -170,10 +172,14 @@ bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 	}
 
 	/** The first payload since tracking began: the vars it does not carry are taken to be what this client predicted for that frame. */
-	if (ServerState.Num() != StateSize && (!Cache.ReadOpaqueState(Live, LocalFrame, ServerState) || ServerState.Num() != StateSize))
+	if (ServerState.Num() != StateSize)
 	{
-		ServerState.Reset();
-		return false;
+		LLM_SCOPE_BYTAG(Cadence_SceneGraph);
+		if (!Cache.ReadOpaqueState(Live, LocalFrame, ServerState) || ServerState.Num() != StateSize)
+		{
+			ServerState.Reset();
+			return false;
+		}
 	}
 
 	TArray<int32, TInlineAllocator<8>> MergedFields;

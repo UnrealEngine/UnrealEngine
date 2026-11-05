@@ -4,6 +4,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "CadenceInputLog.h"
+#include "CadenceMemoryTracker.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
@@ -205,6 +206,7 @@ void UCadenceInputReplicationComponent::ClientAddAggregatedInput(const UInputAct
 	const UWorld* World = GetWorld();
 	const double QueueTimeSeconds = World ? World->GetTimeSeconds() : 0.0;
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	// Add to the list to send to the server
 	TArray<FVerseReplicatedInputEntry>& ExistingAggregatedInputs = ClientAggregatedInputMap.FindOrAdd(InputAction);
 
@@ -343,6 +345,7 @@ void UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInput(const UI
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	const UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
 	const double HeartbeatSeconds = FMath::Max(0.0f, CadenceInputCVars::CVar_SimulatedProxyHeartbeatSeconds.GetValueOnGameThread());
@@ -479,6 +482,7 @@ void UCadenceInputReplicationComponent::Server_SendSimulatedProxyInputs()
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	const UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
 	const double HeartbeatSeconds = FMath::Max(0.0f, CadenceInputCVars::CVar_SimulatedProxyHeartbeatSeconds.GetValueOnGameThread());
@@ -625,6 +629,7 @@ void UCadenceInputReplicationComponent::MulticastSimulatedProxyInputs_Implementa
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	// Raised from the component tick, not here: an RPC runs under a script frame, so a Verse runtime error raised while
 	// a <predicts> handler runs, such as the call budget running out during a hitch, would unwind as a script exception
 	// and count against the client's predicts circuit breaker. The owning client raises its own input from a native
@@ -1096,6 +1101,7 @@ void UCadenceInputReplicationComponent::NotifyServerOfNewInputs_Implementation(c
 
 				// Kept in stamp order, and after the inputs already stamped for that frame.
 				const int32 Slot = Algo::UpperBoundBy(PendingInputs, Pending.ServerFrame, &CadenceInputReplication_Internal::GetPendingInputFrame);
+				LLM_SCOPE_BYTAG(Cadence_Input);
 				PendingInputs.EmplaceAt(Slot, TObjectKey<UInputAction>(InputAction), MoveTemp(Pending));
 				continue;
 			}

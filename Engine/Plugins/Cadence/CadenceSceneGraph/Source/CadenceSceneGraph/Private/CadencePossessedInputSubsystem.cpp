@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CadencePossessedInputSubsystem.h"
+#include "CadenceSceneGraphMemory.h"
 
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -142,6 +143,8 @@ void UCadencePossessedInputReceiver::BindHostAction(const UInputAction* Action)
 	{
 		return;
 	}
+
+	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	BoundActions.Add(Action);
 
 	static const ETriggerEvent TriggerEvents[] = {
@@ -221,6 +224,7 @@ void UCadencePossessedInputSubsystem::AddEvents(UObject* Host, const UInputActio
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	FCadencePossessedInputHost& Entry = FindOrAddHost(Host);
 	Entry.Events.Add(Action, Events);
 	SyncReceiver(Entry);
@@ -232,6 +236,8 @@ UVerseInputEventsBase* UCadencePossessedInputSubsystem::GetOrCreateClientEvents(
 	{
 		return Existing;
 	}
+
+	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	UClass* EventsClass = UE::CadenceSceneGraph::Private::FindInputEventsClass();
 	if (Host == nullptr || Action == nullptr || !ensureMsgf(EventsClass, TEXT("VerseInput's input_events class was not found; possessed input cannot be predicted on this client.")))
 	{
@@ -293,6 +299,7 @@ FCadencePossessedInputHost& UCadencePossessedInputSubsystem::FindOrAddHost(UObje
 		return *Existing;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	FCadencePossessedInputHost& Entry = Hosts.AddDefaulted_GetRef();
 	Entry.Host = Host;
 	return Entry;
@@ -315,6 +322,7 @@ void UCadencePossessedInputSubsystem::SyncReceiver(FCadencePossessedInputHost& E
 
 	if (Entry.Receiver == nullptr)
 	{
+		LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 		Entry.Receiver = NewObject<UCadencePossessedInputReceiver>(Source, NAME_None, RF_Transient);
 		Entry.Receiver->Host = Entry.Host;
 		Entry.Receiver->RegisterComponent();

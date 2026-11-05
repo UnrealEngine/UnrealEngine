@@ -25,6 +25,11 @@ namespace UE::Cadence::Tests::Private::ProxyDesyncSpec
 	/** Regression ceilings per phase, { head, back } in cm, in phase order idle, press, steady, change, changes, release, tail: the shipped defaults' measurements plus half again. */
 	static FProxyCeilings CeilingsFor(const TCHAR* Scenario, FFrameTimes::EMode Mode)
 	{
+		/** The fast client is reported, not judged: its rows are their own baseline until a run improves them. */
+		if (Mode == FFrameTimes::EMode::VariableFast)
+		{
+			return FProxyCeilings{ { { 99.0, 99.0 }, { 99.0, 99.0 }, { 99.0, 99.0 }, { 99.0, 99.0 }, { 99.0, 99.0 }, { 99.0, 99.0 }, { 99.0, 99.0 } } };
+		}
 		const bool bIndependent = (Mode == FFrameTimes::EMode::VariableIndependent);
 		if (FCString::Strcmp(Scenario, TEXT("ProxyLinear")) == 0)
 		{
@@ -56,7 +61,7 @@ namespace UE::Cadence::Tests::Private::ProxyDesyncSpec
 	static TConstArrayView<FFrameTimes::EMode> GetModes()
 	{
 		/** Independent first: it is the only mode that measures success; shared frame times are a matrix-only reference. */
-		static const FFrameTimes::EMode Modes[] = { FFrameTimes::EMode::VariableIndependent, FFrameTimes::EMode::Fixed, FFrameTimes::EMode::VariableShared };
+		static const FFrameTimes::EMode Modes[] = { FFrameTimes::EMode::VariableIndependent, FFrameTimes::EMode::Fixed, FFrameTimes::EMode::VariableFast, FFrameTimes::EMode::VariableShared };
 		return IsMatrixRun() ? TConstArrayView<FFrameTimes::EMode>(Modes) : TConstArrayView<FFrameTimes::EMode>(Modes, 2);
 	}
 
@@ -67,6 +72,7 @@ namespace UE::Cadence::Tests::Private::ProxyDesyncSpec
 		case FFrameTimes::EMode::VariableShared: return TEXT("VariableShared");
 		case FFrameTimes::EMode::VariableIndependent: return TEXT("VariableIndependent");
 		case FFrameTimes::EMode::VariableJitter: return TEXT("VariableJitter");
+		case FFrameTimes::EMode::VariableFast: return TEXT("VariableFast");
 		default: return TEXT("Fixed");
 		}
 	}
@@ -364,6 +370,10 @@ void FCadenceProxyDesyncSpec::Run(int32 NumFrames)
 		{
 			OwnerInput->InjectInputForAction(ACadenceTestPawn::GetMoveAction(), FInputActionValue(Stick), TArray<UInputModifier*>(), TArray<UInputTrigger*>());
 		}
+		/** A fast client runs several frames per tick and holds the stick through each of them. */
+		Fixture.BeforeFastClientFrame = (OwnerInput != nullptr && bStickActive)
+			? TFunction<void()>([this, StickNow = Stick]() { OwnerInput->InjectInputForAction(ACadenceTestPawn::GetMoveAction(), FInputActionValue(StickNow), TArray<UInputModifier*>(), TArray<UInputTrigger*>()); })
+			: TFunction<void()>();
 		Fixture.Tick(1);
 		++TotalTicks;
 		++PhaseFrames[static_cast<int32>(Phase)];

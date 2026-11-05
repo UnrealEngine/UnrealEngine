@@ -10,6 +10,7 @@
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceVisualDebuggerPrivate.h"
 #include "CadenceLog.h"
+#include "CadenceMemory.h"
 #include "Chaos/Box.h"
 #include "Chaos/ImplicitObject.h"
 #include "Chaos/ParticleDirtyFlags.h"
@@ -264,6 +265,7 @@ namespace UE::Cadence::VD
 				return *Found;
 			}
 
+			LLM_SCOPE_BYTAG(Cadence_VisualDebugger);
 			/** Ids are never reused, so a destroyed world's track only holds memory; drop those while a new one is added, which is rare. */
 			TMap<TObjectKey<UWorld>, TUniquePtr<FGameThreadTrack>>& Tracks = GetTracks();
 			for (TMap<TObjectKey<UWorld>, TUniquePtr<FGameThreadTrack>>::TIterator It = Tracks.CreateIterator(); It; ++It)
@@ -781,6 +783,7 @@ namespace UE::Cadence::VD
 		}
 
 		check(IsInGameThread());
+		LLM_SCOPE_BYTAG(Cadence_VisualDebugger);
 
 		Private::FGameThreadTrack& Track = Private::FindOrAddTrackWithId(InWorld);
 		if (Private::GOpenFrameSolverId != INDEX_NONE)
@@ -868,6 +871,7 @@ namespace UE::Cadence::VD
 			return;
 		}
 
+		LLM_SCOPE_BYTAG(Cadence_VisualDebugger);
 		/** A frame whose driver traced no particles (a partial step, a replay without a state cache) traces them now, while it is still open: the viewer deactivates a particle a keyframe does not trace. */
 		Private::FGameThreadTrack* Track = Private::FindTrack(*World);
 		if (Track != nullptr && Track->ParticlesFrameSerial != Track->FrameSerial)
@@ -1017,6 +1021,7 @@ namespace UE::Cadence::VD
 			return;
 		}
 
+		LLM_SCOPE_BYTAG(Cadence_VisualDebugger);
 		if (Track->ParticlesFrameSerial != Track->FrameSerial)
 		{
 			Track->ParticlesFrameSerial = Track->FrameSerial;

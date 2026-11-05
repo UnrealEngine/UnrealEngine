@@ -3,6 +3,7 @@
 #include "Cadence/CadenceInputSubsystem.h"
 
 #include "CadenceLog.h"
+#include "CadenceMemory.h"
 #include "Cadence/CadenceClientManager.h"
 #include "Cadence/CadenceInputMerge.h"
 #include "Cadence/CadenceInputWeigh.h"
@@ -27,9 +28,6 @@
 
 namespace
 {
-	/** Ring depth per (source, action) must be derived from UE::Cadence::InputRingCapacity, not copied; receiver validates against it. */
-	constexpr int32 CadenceInputRingCapacity = UE::Cadence::InputRingCapacity;
-
 	/** Counters must exclude idle entries to avoid reporting thousands of false failures when nothing is wrong. */
 	static bool IsEntryActive(const FCadenceInputEntry& Entry)
 	{
@@ -702,9 +700,72 @@ void UCadenceInputSubsystem::IngestReplicatedClientInput(UWorld* World, int32 So
 
 void UCadenceInputSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	Super::Initialize(Collection);
 
 	UCadenceInputReplicationComponent::SetInputScheduler(GetWorld(), this);
+}
+
+void UCadenceInputSubsystem::PostInitialize()
+{
+	Super::PostInitialize();
+	const UWorld* World = GetWorld();
+	if (UCadenceSubsystem* Cadence = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr)
+	{
+		PerfCounters = &Cadence->GetPerfCountersMutable();
+		CadenceSource = Cadence;
+		RefreshCapacities(*Cadence);
+		EngagementChangedHandle = Cadence->OnEngagementChanged().AddUObject(this, &UCadenceInputSubsystem::HandleEngagementChanged);
+		HistoryBudgetChangedHandle = Cadence->OnHistoryBudgetChanged().AddUObject(this, &UCadenceInputSubsystem::HandleHistoryBudgetChanged);
+	}
+}
+
+void UCadenceInputSubsystem::HandleEngagementChanged(bool bRunning)
+{
+	if (const UCadenceSubsystem* Cadence = bRunning ? CadenceSource.Get() : nullptr)
+	{
+		RefreshCapacities(*Cadence);
+	}
+}
+
+void UCadenceInputSubsystem::HandleHistoryBudgetChanged()
+{
+	if (const UCadenceSubsystem* Cadence = CadenceSource.Get())
+	{
+		RefreshCapacities(*Cadence);
+	}
+}
+
+void UCadenceInputSubsystem::RefreshCapacities(const UCadenceSubsystem& Cadence)
+{
+	const UE::Cadence::FCadenceHistoryBudget& Budget = Cadence.GetHistoryBudget();
+	CachedLocalRingCapacity = Budget.FrameRecords;
+	CachedRemoteRingCapacity = Budget.RemoteInputRecords;
+	CachedMaxInputFrameLead = Budget.MaxInputFrameLead;
+}
+
+int32 UCadenceInputSubsystem::LocalRingCapacity() const
+{
+	return CachedLocalRingCapacity;
+}
+
+int32 UCadenceInputSubsystem::RemoteRingCapacity() const
+{
+	return CachedRemoteRingCapacity;
+}
+
+int64 UCadenceInputSubsystem::GetMaxInputFrameLead() const
+{
+	return CachedMaxInputFrameLead;
+}
+
+void UCadenceInputSubsystem::EnsureAppliedSlots(FActionRing& Ring) const
+{
+	const int32 Capacity = Ring.Slots.Num() > 0 ? Ring.Slots.Num() : RemoteRingCapacity();
+	if (Ring.AppliedSlots.Num() != Capacity)
+	{
+		Ring.AppliedSlots.SetNum(Capacity);
+	}
 }
 
 bool UCadenceInputSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -716,6 +777,15 @@ bool UCadenceInputSubsystem::DoesSupportWorldType(const EWorldType::Type WorldTy
 void UCadenceInputSubsystem::Deinitialize()
 {
 	UCadenceInputReplicationComponent::SetInputScheduler(GetWorld(), nullptr);
+	if (UCadenceSubsystem* Cadence = CadenceSource.Get())
+	{
+		Cadence->OnEngagementChanged().Remove(EngagementChangedHandle);
+		Cadence->OnHistoryBudgetChanged().Remove(HistoryBudgetChangedHandle);
+	}
+	EngagementChangedHandle.Reset();
+	HistoryBudgetChangedHandle.Reset();
+	PerfCounters = nullptr;
+	CadenceSource.Reset();
 
 	SourceBuffers.Reset();
 	OwnerRaisers.Reset();
@@ -726,6 +796,60 @@ void UCadenceInputSubsystem::Deinitialize()
 	DispatchInstances.Reset();
 
 	Super::Deinitialize();
+}
+
+void UCadenceInputSubsystem::GetMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const
+{
+	uint64 SlotBytes = 0;
+	uint64 AppliedBytes = 0;
+	uint64 PartBytes = 0;
+	uint64 NumRings = 0;
+	uint64 BufferBytes = SourceBuffers.GetAllocatedSize();
+	auto PartsOf = [](const TArray<FFrameEntry>& Slots)
+	{
+		uint64 Bytes = 0;
+		for (const FFrameEntry& Slot : Slots)
+		{
+			Bytes += Slot.Entry.SubStepParts.GetAllocatedSize();
+		}
+		return Bytes;
+	};
+	for (const TPair<int32, FSourceBuffer>& Source : SourceBuffers)
+	{
+		BufferBytes += Source.Value.Actions.GetAllocatedSize() + Source.Value.PendingAcceptForwards.GetAllocatedSize() + Source.Value.AcceptForwardedThrough.GetAllocatedSize();
+		for (const TPair<TObjectKey<const UInputAction>, FActionRing>& Action : Source.Value.Actions)
+		{
+			++NumRings;
+			SlotBytes += Action.Value.Slots.GetAllocatedSize();
+			AppliedBytes += Action.Value.AppliedSlots.GetAllocatedSize();
+			PartBytes += PartsOf(Action.Value.Slots) + PartsOf(Action.Value.AppliedSlots);
+		}
+	}
+	OutFootprint.Add(TEXT("Input.Slots"), SlotBytes, NumRings);
+	OutFootprint.Add(TEXT("Input.AppliedSlots"), AppliedBytes, NumRings);
+	OutFootprint.Add(TEXT("Input.SubStepParts"), PartBytes);
+	OutFootprint.Add(TEXT("Input.Buffers"), BufferBytes, SourceBuffers.Num());
+	uint64 SubStepBytes = PendingSubStepInput.GetAllocatedSize() + SubStepLevels.GetAllocatedSize() + OwnerRaisers.GetAllocatedSize() + RemoteFrames.GetAllocatedSize() + LastForwardedSendIndex.GetAllocatedSize();
+	for (const TPair<FSubStepLevelKey, FOwnerRaiser>& Raiser : OwnerRaisers)
+	{
+		SubStepBytes += Raiser.Value.PartsBeforeFrame.GetAllocatedSize();
+	}
+	for (const TPair<FSubStepLevelKey, FSubStepFrames>& Frames : RemoteFrames)
+	{
+		SubStepBytes += Frames.Value.PartsBeforeFrame.GetAllocatedSize();
+	}
+	OutFootprint.Add(TEXT("Input.SubStep"), SubStepBytes, OwnerRaisers.Num() + RemoteFrames.Num());
+	OutFootprint.Add(TEXT("Input.WireStamps"), WireStamps.GetAllocatedSize(), WireStamps.Num());
+	uint64 DispatchBytes = ApplyContexts.GetAllocatedSize() + DispatchInstances.GetAllocatedSize() + ServerInputSubscriptions.GetAllocatedSize() + LoggedUnsubscribedActions.GetAllocatedSize();
+	/** The instances live outside the map, each with the arrays of the triggers and modifiers duplicated for it. */
+	for (const TPair<TObjectKey<const UInputAction>, TUniquePtr<FCadenceInputActionInstance>>& Instance : DispatchInstances)
+	{
+		if (Instance.Value.IsValid())
+		{
+			DispatchBytes += sizeof(FCadenceInputActionInstance) + Instance.Value->GetTriggers().GetAllocatedSize() + Instance.Value->GetModifiers().GetAllocatedSize();
+		}
+	}
+	OutFootprint.Add(TEXT("Input.Dispatch"), DispatchBytes, ApplyContexts.Num());
 }
 
 void UCadenceInputSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -745,6 +869,7 @@ void UCadenceInputSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCol
 
 UCadenceInputSubsystem::FActionRing* UCadenceInputSubsystem::FindOrAddRing(int32 SourcePlayerId, const UInputAction* Action)
 {
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	FSourceBuffer& SourceBuffer = SourceBuffers.FindOrAdd(SourcePlayerId);
 
 	/** Untrusted clients must not allocate unbounded per-source action rings; capped at MaxInputActionsPerSource. */
@@ -762,10 +887,13 @@ UCadenceInputSubsystem::FActionRing* UCadenceInputSubsystem::FindOrAddRing(int32
 	}
 
 	FActionRing& Ring = SourceBuffer.Actions.FindOrAdd(Action);
-	if (Ring.Slots.Num() != CadenceInputRingCapacity)
+	/** A local player's ring is keyed by its frames and a remote player's by the server's steps, each the budget's depth in its own key; slots default to Frame==Max() to mark empty until written. */
+	const int32 Capacity = IsLocalSourcePlayerId(SourcePlayerId) ? LocalRingCapacity() : RemoteRingCapacity();
+	/** A ring sized under an earlier engage's budget starts over at the new size, since the slot a frame maps to moves with the capacity. */
+	if (Ring.Slots.Num() != Capacity)
 	{
-		/** Slots default to Frame==Max() to mark empty until written. */
-		Ring.Slots.SetNum(CadenceInputRingCapacity);
+		Ring = FActionRing();
+		Ring.Slots.SetNum(Capacity);
 	}
 	return &Ring;
 }
@@ -782,6 +910,7 @@ const UCadenceInputSubsystem::FActionRing* UCadenceInputSubsystem::FindRing(int3
 void UCadenceInputSubsystem::IngestEntry(int32 SourcePlayerId, uint64 Frame, const UInputAction* Action, const FCadenceInputEntry& Entry)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope IngestScope(PerfCounters, UE::Cadence::EPerfPhase::InputIngest);
 	if (!UE::Cadence::IsAssignedPlayerId(SourcePlayerId) || Action == nullptr)
 	{
 		return;
@@ -794,6 +923,7 @@ void UCadenceInputSubsystem::IngestEntry(int32 SourcePlayerId, uint64 Frame, con
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	FActionRing& Ring = *RingPtr;
 	FFrameEntry& Slot = Ring.Slots[Frame % Ring.Slots.Num()];
 	/** Only the frame's first entry sets ArrivedAt, because a repeat or a later event of the frame is no newer news. Only the stale release on a client reads it. */
@@ -1353,11 +1483,9 @@ void UCadenceInputSubsystem::RecordAppliedPrediction(int32 SourcePlayerId, const
 	{
 		return;
 	}
-	if (Ring->AppliedSlots.Num() != CadenceInputRingCapacity)
-	{
-		Ring->AppliedSlots.SetNum(CadenceInputRingCapacity);
-	}
-	FFrameEntry& Applied = Ring->AppliedSlots[RingFrame % CadenceInputRingCapacity];
+	LLM_SCOPE_BYTAG(Cadence_Input);
+	EnsureAppliedSlots(*Ring);
+	FFrameEntry& Applied = Ring->AppliedSlots[RingFrame % Ring->AppliedSlots.Num()];
 	Applied.Frame = RingFrame;
 	Applied.Entry = Entry;
 }
@@ -1561,10 +1689,15 @@ void UCadenceInputSubsystem::AddServerInputSubscription(const UInputAction* Acti
 	{
 		return;
 	}
-	ETriggerEvent& Subscribed = ServerInputSubscriptions.FindOrAdd(Action);
-	if ((Subscribed & TriggerEventMask) != TriggerEventMask)
+	ETriggerEvent* Subscribed = ServerInputSubscriptions.Find(Action);
+	if (Subscribed == nullptr)
 	{
-		Subscribed |= TriggerEventMask;
+		LLM_SCOPE_BYTAG(Cadence_Input);
+		Subscribed = &ServerInputSubscriptions.Add(Action, ETriggerEvent::None);
+	}
+	if ((*Subscribed & TriggerEventMask) != TriggerEventMask)
+	{
+		*Subscribed |= TriggerEventMask;
 		bServerInputSubscriptionsDirty = true;
 	}
 }
@@ -1608,6 +1741,7 @@ void UCadenceInputSubsystem::RecordFanOutSent(const FCadenceNetInputBatch& Batch
 void UCadenceInputSubsystem::FireServerInputForFrame(uint64 CadenceFrame)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope ApplyScope(PerfCounters, UE::Cadence::EPerfPhase::InputApply);
 
 	/** Main gate shared with client capture/replication; RunFixedTicks restricts to server authority. */
 	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0)
@@ -1681,6 +1815,7 @@ void UCadenceInputSubsystem::FireServerInputForFrame(uint64 CadenceFrame)
 
 void UCadenceInputSubsystem::QueueSubStepInput(const APlayerState& PS, int32 SourcePlayerId, uint64 Frame)
 {
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	/** What a sink binds is what the server applies and what clients must send, as ApplyServerInputToComponent registers; before the buffer check, since a filtering client sends nothing until it is subscribed. */
 	FCadenceInputSinks Sinks;
 	GatherInputSinks(PS, ECadenceInputPass::Server, /*bIncludePawn*/ true, Sinks);
@@ -1758,6 +1893,7 @@ void UCadenceInputSubsystem::QueueSubStepInput(const APlayerState& PS, int32 Sou
 void UCadenceInputSubsystem::FireDueSubStepInput(double FrameStartInstant, int64 EndStep, double EndFraction)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope ApplyScope(PerfCounters, UE::Cadence::EPerfPhase::InputApply);
 	if (PendingSubStepInput.IsEmpty())
 	{
 		return;
@@ -1860,6 +1996,7 @@ void UCadenceInputSubsystem::FireWeightedSubStepInput(TConstArrayView<FPendingSu
 void UCadenceInputSubsystem::FireSubStepFrameEndLevels()
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope ApplyScope(PerfCounters, UE::Cadence::EPerfPhase::InputApply);
 	const bool bLog = CVarCadenceDebugLogServerInput.GetValueOnGameThread() != 0;
 	for (TPair<FSubStepLevelKey, FSubStepLevel>& Pair : SubStepLevels)
 	{
@@ -1998,10 +2135,8 @@ void UCadenceInputSubsystem::ServerRecordExternallyAppliedInput(const APlayerCon
 	{
 		return;
 	}
-	if (Ring->AppliedSlots.Num() != CadenceInputRingCapacity)
-	{
-		Ring->AppliedSlots.SetNum(CadenceInputRingCapacity);
-	}
+	LLM_SCOPE_BYTAG(Cadence_Input);
+	EnsureAppliedSlots(*Ring);
 
 	FCadenceInputEntry Entry;
 	Entry.Value = FInputActionValue(Action->ValueType, Value);
@@ -2010,7 +2145,7 @@ void UCadenceInputSubsystem::ServerRecordExternallyAppliedInput(const APlayerCon
 
 	/** The frame's Cadence apply wrote the slot first, idle or the previous frame's carried level; the frame's first raise replaces it and later ones of the same step fold in as a same-tick tap. */
 	const uint64 Frame = LastServerAppliedFrame;
-	FFrameEntry& Slot = Ring->AppliedSlots[Frame % CadenceInputRingCapacity];
+	FFrameEntry& Slot = Ring->AppliedSlots[Frame % Ring->AppliedSlots.Num()];
 	if (Slot.Frame != Frame || Slot.bCarriedLevel)
 	{
 		Slot.Frame = Frame;
@@ -2051,6 +2186,7 @@ void UCadenceInputSubsystem::ResolveServerAppliedInput(int32 SourcePlayerId, uin
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	for (TPair<TObjectKey<const UInputAction>, FActionRing>& ActionPair : SourceBuffer->Actions)
 	{
 		const UInputAction* Action = ActionPair.Key.ResolveObjectPtr();
@@ -2060,10 +2196,7 @@ void UCadenceInputSubsystem::ResolveServerAppliedInput(int32 SourcePlayerId, uin
 		}
 		FActionRing& Ring = ActionPair.Value;
 
-		if (Ring.AppliedSlots.Num() != CadenceInputRingCapacity)
-		{
-			Ring.AppliedSlots.SetNum(CadenceInputRingCapacity);
-		}
+		EnsureAppliedSlots(Ring);
 
 		FCadenceInputEntry Applied;
 		uint64 SourceFrame = ServerFrame;
@@ -2080,7 +2213,7 @@ void UCadenceInputSubsystem::ResolveServerAppliedInput(int32 SourcePlayerId, uin
 			Applied = MakeIdleEntry(Action);
 
 			/** An externally raised action keeps the level its last raise left until a release raise ends it, as the handlers that own it do between raises. */
-			const FFrameEntry* Previous = (SourceBuffer->bExternallyRecorded && ServerFrame > 0) ? &Ring.AppliedSlots[(ServerFrame - 1) % CadenceInputRingCapacity] : nullptr;
+			const FFrameEntry* Previous = (SourceBuffer->bExternallyRecorded && ServerFrame > 0) ? &Ring.AppliedSlots[(ServerFrame - 1) % Ring.AppliedSlots.Num()] : nullptr;
 			if (Previous != nullptr && Previous->Frame == ServerFrame - 1)
 			{
 				Applied = MakeHeldEntry(Previous->Entry);
@@ -2099,7 +2232,7 @@ void UCadenceInputSubsystem::ResolveServerAppliedInput(int32 SourcePlayerId, uin
 		Applied.TriggerEventMask |= Ring.PendingLateEdges;
 		Ring.PendingLateEdges = ETriggerEvent::None;
 
-		FFrameEntry& Slot = Ring.AppliedSlots[ServerFrame % CadenceInputRingCapacity];
+		FFrameEntry& Slot = Ring.AppliedSlots[ServerFrame % Ring.AppliedSlots.Num()];
 		Slot.Frame = ServerFrame;
 		Slot.Entry = Applied;
 		Slot.CarriedLateEdges = ETriggerEvent::None;
@@ -2123,6 +2256,7 @@ const FCadenceInputEntry* UCadenceInputSubsystem::FindAppliedEntry(int32 SourceP
 
 void UCadenceInputSubsystem::FanOutServerInput(uint64 ServerFrame)
 {
+	UE::Cadence::FCadencePerfScope FanOutScope(PerfCounters, UE::Cadence::EPerfPhase::InputFanOut);
 	UWorld* World = GetWorld();
 	UCadenceSubsystem* Cadence = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr;
 	if (Cadence == nullptr || CVarCadenceInputReplicateToSimProxies.GetValueOnGameThread() == 0)
@@ -2275,6 +2409,7 @@ void UCadenceInputSubsystem::ForwardAcceptedInput(APlayerController* PC, int32 S
 
 void UCadenceInputSubsystem::FlushAcceptForwards(int32 SourcePlayerId, const ACadenceClientManager* ExceptManager, TOptional<uint64> CompleteThrough)
 {
+	UE::Cadence::FCadencePerfScope FanOutScope(PerfCounters, UE::Cadence::EPerfPhase::InputFanOut);
 	FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
 	if (SourceBuffer == nullptr || (SourceBuffer->PendingAcceptForwards.IsEmpty() && !CompleteThrough.IsSet()))
 	{
@@ -2362,13 +2497,11 @@ void UCadenceInputSubsystem::CarryLateEdges(int32 SourcePlayerId, uint64 ServerF
 	{
 		return;
 	}
-	if (Ring->AppliedSlots.Num() != CadenceInputRingCapacity)
-	{
-		Ring->AppliedSlots.SetNum(CadenceInputRingCapacity);
-	}
+	LLM_SCOPE_BYTAG(Cadence_Input);
+	EnsureAppliedSlots(*Ring);
 
 	/** No applied record means the action was new: that frame applied it as idle. */
-	FFrameEntry& Slot = Ring->AppliedSlots[ServerFrame % CadenceInputRingCapacity];
+	FFrameEntry& Slot = Ring->AppliedSlots[ServerFrame % Ring->AppliedSlots.Num()];
 	if (Slot.Frame != ServerFrame)
 	{
 		Slot.Frame = ServerFrame;
@@ -2433,6 +2566,7 @@ void UCadenceInputSubsystem::ApplyServerInputToComponent(int32 SourcePlayerId, u
 void UCadenceInputSubsystem::FireSimProxyInputForFrame(uint64 ClientFrame, const FCadenceStepSpan* Span)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope ApplyScope(PerfCounters, UE::Cadence::EPerfPhase::InputApply);
 
 	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0)
 	{
@@ -2740,6 +2874,7 @@ namespace
 void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer& ReplayPlayer, uint64 LocalFrame, TConstArrayView<UObject*> ReplayObjects, const FCadenceStepSpan* Span)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope RefireScope(PerfCounters, UE::Cadence::EPerfPhase::InputRefire);
 
 	const APlayerState* PS = ReplayPlayer.Player.Get();
 	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0 || GetWorld() == nullptr || !IsInputSourcePlayer(PS))
@@ -2845,6 +2980,7 @@ bool UCadenceInputSubsystem::SchedulesForwardedInput()
 bool UCadenceInputSubsystem::ScheduleRemoteInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope IngestScope(PerfCounters, UE::Cadence::EPerfPhase::InputIngest);
 	const UWorld* World = GetWorld();
 	if (!SchedulesForwardedInput() || !IsInputEnabled() || Input.ServerFrame < 0 || !IsInputSourcePlayer(&Source) || UCadenceSubsystem::GetActiveFor(World) == nullptr)
 	{
@@ -2866,6 +3002,7 @@ bool UCadenceInputSubsystem::ScheduleRemoteInput(const APlayerState& Source, con
 	{
 		return false;
 	}
+	LLM_SCOPE_BYTAG(Cadence_Input);
 
 	/** A forward can repeat: a level repeat folds into itself, an amount must count once. */
 	if (IsCumulativeAction(&InputAction) && Input.SendIndex != 0)
@@ -2939,13 +3076,9 @@ bool UCadenceInputSubsystem::ScheduleRemoteInput(const APlayerState& Source, con
 	const uint64 CurrentFrame = ToRingFrame(SourcePlayerId, UCadenceSubsystem::GetCadenceFrameNumber(World));
 
 	/** A later frame already ended this activation: carrying its Started or level now would begin it again after its end. */
-	for (uint64 Frame = ServerFrame + 1; Frame <= CurrentFrame && Frame - ServerFrame < CadenceInputRingCapacity && EnumHasAnyFlags(Missed, ETriggerEvent::Started | LevelEvents); ++Frame)
+	if (EnumHasAnyFlags(Missed, ETriggerEvent::Started | LevelEvents) && HasEntryBetween(*Ring, ServerFrame, CurrentFrame, EndEvents))
 	{
-		const FCadenceInputEntry* Later = ReadEntry(SourcePlayerId, Frame, &InputAction);
-		if (Later != nullptr && EnumHasAnyFlags(Later->TriggerEventMask, EndEvents))
-		{
-			Missed &= ~(ETriggerEvent::Started | LevelEvents);
-		}
+		Missed &= ~(ETriggerEvent::Started | LevelEvents);
 	}
 
 	/** The end edges travel on their own: the replay this frame queued fires edges only from the restored state's instant, which the state the release's frame produced lies past. */
@@ -3021,6 +3154,7 @@ bool UCadenceInputSubsystem::GetLocalInputStepFraction(const UWorld& World, floa
 bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input, UCadenceInputReplicationComponent& Raiser)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope IngestScope(PerfCounters, UE::Cadence::EPerfPhase::InputIngest);
 	const UWorld* World = GetWorld();
 	if (!SchedulesOwnerInput() || !IsInputEnabled() || !CadenceIsSubStepInputEnabled() || Input.ServerFrame < 0 || !IsInputSourcePlayer(&Source)
 		|| UCadenceSubsystem::GetActiveFor(World) == nullptr || !UCadenceSubsystem::IsVariableFrame(World))
@@ -3033,9 +3167,9 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	/** The ring reaches MaxInputFrameLead steps ahead of the server: a stamp past that is held at the reach, as the component's own clamp does, since the slot it names would alias a live one; one older than the ring is raised late and not stored. */
 	FVerseReplicatedInputEntry Accepted = Input;
 	const uint64 CurrentStep = UCadenceSubsystem::GetCadenceServerFrameNumber(World);
-	if (CurrentStep > 0 && static_cast<uint64>(Accepted.ServerFrame) > CurrentStep + static_cast<uint64>(UE::Cadence::MaxInputFrameLead))
+	if (CurrentStep > 0 && static_cast<uint64>(Accepted.ServerFrame) > CurrentStep + static_cast<uint64>(GetMaxInputFrameLead()))
 	{
-		Accepted.ServerFrame = static_cast<int32>(CurrentStep + static_cast<uint64>(UE::Cadence::MaxInputFrameLead));
+		Accepted.ServerFrame = static_cast<int32>(CurrentStep + static_cast<uint64>(GetMaxInputFrameLead()));
 	}
 	/** The bounds the Cadence flow applies at its ingest: an entry the server will not apply reaches nobody, and the owner hears that its prediction stands on nothing; an event the bounds leave without a trigger bit is one the server applies nothing for. */
 	uint8 TriggerMask = static_cast<uint8>(Accepted.TriggerEvent);
@@ -3066,7 +3200,9 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	auto Changed = [&Input, &Accepted]() { return !Accepted.InputValue.Equals(Input.InputValue, UE_KINDA_SMALL_NUMBER) || Accepted.ServerFrame != Input.ServerFrame || Accepted.TriggerEvent != Input.TriggerEvent; };
 	/** A frame the server already ran, in the ring or past it, is raised at once with no step of its own left to sum into: the amounts raised in one server step share one step's bound. */
 	const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
-	const bool bOverAge = CurrentStep > ServerFrame + static_cast<uint64>(UE::Cadence::InputRingCapacity);
+	/** The ring holds a lead of steps ahead of the server's step and the rest of its capacity behind it, the boundary excluded so the oldest late frame and the furthest lead never share a slot; an older frame is raised whole instead. */
+	const uint64 LateDepth = static_cast<uint64>(FMath::Max<int64>(1, static_cast<int64>(RemoteRingCapacity()) - GetMaxInputFrameLead()));
+	const bool bOverAge = CurrentStep >= ServerFrame + LateDepth;
 	const bool bLate = bOverAge || (SourceBuffer != nullptr && SourceBuffer->LastAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= SourceBuffer->LastAppliedFrame);
 	TOptional<FVector> LateUsedBefore;
 	if (bCumulative && bLate)
@@ -3267,6 +3403,7 @@ void UCadenceInputSubsystem::RaiseOwnerInput(UCadenceInputReplicationComponent& 
 void UCadenceInputSubsystem::OnClientReceivedInput(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope IngestScope(PerfCounters, UE::Cadence::EPerfPhase::InputIngest);
 	if (Action == nullptr || !UE::Cadence::IsAssignedPlayerId(SourcePlayerId) || GetWorld() == nullptr)
 	{
 		return;
@@ -3298,6 +3435,7 @@ void UCadenceInputSubsystem::OnClientReceivedInput(int32 SourcePlayerId, uint64 
 void UCadenceInputSubsystem::PatchOwnerInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope IngestScope(PerfCounters, UE::Cadence::EPerfPhase::InputIngest);
 	APlayerController* LocalPC = IsInputSourcePlayer(&Source) ? FindLocalController(Source.GetPlayerId()) : nullptr;
 	if (LocalPC == nullptr || Input.ServerFrame < 0)
 	{
@@ -3349,11 +3487,13 @@ void UCadenceInputSubsystem::PatchVerseOwnerInput(APlayerController* LocalPC, in
 void UCadenceInputSubsystem::OnClientReceivedHeartbeat(int32 SourcePlayerId, uint64 NewestProcessedServerFrame, uint64 NewestAcceptedOwnerFrame)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope IngestScope(PerfCounters, UE::Cadence::EPerfPhase::InputIngest);
 	if (!UE::Cadence::IsAssignedPlayerId(SourcePlayerId) || IsLocalSourcePlayerId(SourcePlayerId))
 	{
 		return;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	/** Always the latest: a lower value only holds more conservatively, and a restarted server timeline must not leave a stale frame declaring everything idle. */
 	FSourceBuffer& SourceBuffer = SourceBuffers.FindOrAdd(SourcePlayerId);
 	const uint64 Previous = SourceBuffer.NewestProcessedServerFrame;
@@ -3372,7 +3512,7 @@ void UCadenceInputSubsystem::OnClientReceivedHeartbeat(int32 SourcePlayerId, uin
 	}
 
 	/** The newly covered frames without an entry were idle; the forward apply may have predicted a held press there. Bounded to the ring's half, the most a jump can matter. */
-	const uint64 MaxCheckedFrames = static_cast<uint64>(CadenceInputRingCapacity / 2);
+	const uint64 MaxCheckedFrames = static_cast<uint64>(RemoteRingCapacity() / 2);
 	const uint64 FirstFrame = FMath::Max(Previous + 1, (NewestProcessedServerFrame >= MaxCheckedFrames) ? (NewestProcessedServerFrame - MaxCheckedFrames + 1) : 0);
 
 	TArray<const UInputAction*> Actions;
@@ -3433,7 +3573,7 @@ void UCadenceInputSubsystem::ReconcileOwnerEcho(APlayerController* LocalPC, int3
 	/** Derived frame as ring key is defensible here (local ring is local-frame keyed), but guarded: offset may move between send and echo. */
 	uint64 NewestLocalFrame = 0;
 	if (ReadNewestEntry(SourcePlayerId, Action, NewestLocalFrame) == nullptr || LocalFrame > NewestLocalFrame
-		|| (NewestLocalFrame - LocalFrame) >= static_cast<uint64>(CadenceInputRingCapacity))
+		|| (NewestLocalFrame - LocalFrame) >= static_cast<uint64>(LocalRingCapacity()))
 	{
 		++DiagReconcileOutOfWindow;
 		if (bLog)
@@ -3588,6 +3728,19 @@ void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, ui
 	}
 }
 
+bool UCadenceInputSubsystem::HasEntryBetween(const FActionRing& Ring, uint64 AfterFrame, uint64 UpToFrame, ETriggerEvent Events)
+{
+	/** Every held slot rather than the frames in order: a frame further from AfterFrame than the ring's capacity shares its slot with a nearer one. */
+	for (const FFrameEntry& Slot : Ring.Slots)
+	{
+		if (Slot.Frame != TNumericLimits<uint64>::Max() && Slot.Frame > AfterFrame && Slot.Frame <= UpToFrame && EnumHasAnyFlags(Slot.Entry.TriggerEventMask, Events))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void UCadenceInputSubsystem::CarryLateEndEdges(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, ETriggerEvent MissedEnds)
 {
 	MissedEnds &= EndEvents;
@@ -3603,13 +3756,9 @@ void UCadenceInputSubsystem::CarryLateEndEdges(int32 SourcePlayerId, uint64 Serv
 
 	/** A later frame the proxy already ran started a new activation: carrying this frame's end now would end that one instead; the Verse forward and the fan-out path both arrive here. */
 	const uint64 CurrentFrame = ToRingFrame(SourcePlayerId, UCadenceSubsystem::GetCadenceFrameNumber(GetWorld()));
-	for (uint64 Frame = ServerFrame + 1; Frame <= CurrentFrame && Frame - ServerFrame < CadenceInputRingCapacity; ++Frame)
+	if (HasEntryBetween(*Ring, ServerFrame, CurrentFrame, ETriggerEvent::Started))
 	{
-		const FCadenceInputEntry* Later = ReadEntry(SourcePlayerId, Frame, Action);
-		if (Later != nullptr && EnumHasAnyFlags(Later->TriggerEventMask, ETriggerEvent::Started))
-		{
-			return;
-		}
+		return;
 	}
 
 	/** A zero value and no level of its own: the frame it fires in integrates its own level, this only ends the activation a consumer still holds. A replay that rewinds past the edge fires it again at its instant, which a level-driven or latched consumer takes as the first. */
@@ -3725,6 +3874,7 @@ UCadenceInputSubsystem::FApplyTarget UCadenceInputSubsystem::ResolveApplyTarget(
 
 void UCadenceInputSubsystem::RebuildApplyContext(FCadenceApplyContext& Context, APawn* Pawn)
 {
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	/** Destroy old component (outered to previous pawn) to prevent accumulating stale components across repossession cycles. */
 	if (UEnhancedInputComponent* PreviousComponent = Context.InputComponent)
 	{
@@ -3768,6 +3918,7 @@ void UCadenceInputSubsystem::GatherBoundActions(const UEnhancedInputComponent* C
 void UCadenceInputSubsystem::CaptureAndSendLocalInput(uint64 CadenceFrame)
 {
 	check(IsInGameThread());
+	UE::Cadence::FCadencePerfScope SendScope(PerfCounters, UE::Cadence::EPerfPhase::InputSend);
 
 	if (CVarCadenceInputEnable.GetValueOnGameThread() == 0)
 	{
@@ -4108,9 +4259,11 @@ void UCadenceInputSubsystem::CaptureAndSendForController(APlayerController* PC, 
 
 bool UCadenceInputSubsystem::GetOrAssignWireStamp(uint64 LocalFrame, int32 TickOffset, uint64& OutStamp)
 {
-	if (WireStamps.IsEmpty())
+	if (WireStamps.Num() != LocalRingCapacity())
 	{
-		WireStamps.SetNum(CadenceInputRingCapacity);
+		LLM_SCOPE_BYTAG(Cadence_Input);
+		WireStamps.Reset();
+		WireStamps.SetNum(LocalRingCapacity());
 	}
 
 	FWireStamp& Slot = WireStamps[LocalFrame % static_cast<uint64>(WireStamps.Num())];
@@ -4182,6 +4335,12 @@ void UCadenceInputSubsystem::GatherSourceActions(int32 SourcePlayerId, TArray<co
 
 FCadenceInputActionInstance& UCadenceInputSubsystem::GetDispatchInstance(const UInputAction* Action)
 {
+	if (const TUniquePtr<FCadenceInputActionInstance>* Found = DispatchInstances.Find(Action); Found != nullptr && Found->IsValid())
+	{
+		return **Found;
+	}
+
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	TUniquePtr<FCadenceInputActionInstance>& Instance = DispatchInstances.FindOrAdd(Action);
 	if (!Instance.IsValid())
 	{

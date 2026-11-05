@@ -7,6 +7,7 @@
 #include "Cadence/CadenceInputSubsystem.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
+#include "CadenceMemory.h"
 #include "Cadence/CadenceVisualDebuggerPrivate.h"
 #include "Chaos/ChaosMarshallingManager.h"
 #include "ChaosVisualDebugger/ChaosVDOptionalDataChannel.h"
@@ -520,6 +521,7 @@ namespace UE::Cadence::VD
 			{
 				return;
 			}
+			LLM_SCOPE_BYTAG(Cadence_VisualDebugger);
 			const uint64 RecordedFrame = UCadenceSubsystem::GetLocalInputFrameKey(World);
 
 			/** Cadence raising the owner's input (cadence.Input.ScheduleOwnerInput) raises it through this component; any other delivery has no raise in progress. */
@@ -539,6 +541,7 @@ namespace UE::Cadence::VD
 			{
 				return;
 			}
+			LLM_SCOPE_BYTAG(Cadence_VisualDebugger);
 			const uint64 RecordedFrame = UCadenceSubsystem::GetLocalInputFrameKey(World);
 			FCadenceVDInputRaise Raise = MakeRaise(Action, Value, TriggerEvent, ElapsedTime, ECadenceVDInputRole::ClientLocal, RecordedFrame, /*bResimulating*/ false);
 
@@ -557,6 +560,7 @@ namespace UE::Cadence::VD
 			{
 				return;
 			}
+			LLM_SCOPE_BYTAG(Cadence_VisualDebugger);
 			const uint64 RecordedFrame = UCadenceSubsystem::GetLocalInputFrameKey(World);
 			BufferRaise(*World, &SourcePS, MakeRemoteInputRaise(Action, TriggerEvent, Entry, RecordedFrame, bResim));
 		}
@@ -984,6 +988,7 @@ namespace UE::Cadence::VD
 			return;
 		}
 
+		LLM_SCOPE_BYTAG(Cadence_VisualDebugger);
 		Private::FWorldRecords& Records = Private::FindOrAddWorldRecords(World);
 		ON_SCOPE_EXIT{ Records.FrameRaises.Reset(); };
 		FCadenceVDStats& Stats = Private::FindOrAddStats(World);
@@ -1032,6 +1037,7 @@ namespace UE::Cadence::VD
 		}
 
 		/** The internal step moves once per dispatched physics step under both frame models, on server and client alike (see ReadPhysicsClock). */
+		LLM_SCOPE_BYTAG(Cadence_VisualDebugger);
 		const int32 PhysicsStep = Solver->GetMarshallingManager().GetInternalStep_External();
 		Private::FlushRecords(Records->Pending, PhysicsStep, Private::FindOrAddStats(World), [&World, PhysicsSolverId](int32 ParticleId, const Private::FAccumulated& Accumulated)
 		{

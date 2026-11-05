@@ -221,6 +221,16 @@ void UCadenceSceneGraphSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 		InputSubsystem = Input;
 	}
 
+	if (UCadenceSubsystem* Cadence = Collection.InitializeDependency<UCadenceSubsystem>())
+	{
+		PerfCounters = &Cadence->GetPerfCountersMutable();
+		FootprintSource = Cadence;
+		MemoryFootprintHandle = Cadence->OnMemoryFootprint.AddUObject(this, &UCadenceSceneGraphSubsystem::AddMemoryFootprint);
+		FrameRecordCapacity = Cadence->GetHistoryBudget().FrameRecords;
+		EngagementChangedHandle = Cadence->OnEngagementChanged().AddUObject(this, &UCadenceSceneGraphSubsystem::HandleEngagementChanged);
+		HistoryBudgetChangedHandle = Cadence->OnHistoryBudgetChanged().AddUObject(this, &UCadenceSceneGraphSubsystem::HandleHistoryBudgetChanged);
+	}
+
 	/** Process-wide VerseInput hooks; each handler keeps to this world's components. */
 	ServerInputRaisedHandle = UVerseReplicatedInputDataComponent::OnServerInputRaised().AddUObject(this, &UCadenceSceneGraphSubsystem::RecordServerVerseInput);
 	ClientInputExecutedHandle = UVerseReplicatedInputDataComponent::OnClientInputExecuted().AddUObject(this, &UCadenceSceneGraphSubsystem::RecordClientVerseInput);
@@ -253,6 +263,18 @@ void UCadenceSceneGraphSubsystem::Deinitialize()
 		StateCache->RemoveTrackingProvider(this);
 	}
 	RegisteredWith.Reset();
+
+	if (UCadenceSubsystem* Cadence = FootprintSource.Get())
+	{
+		Cadence->OnMemoryFootprint.Remove(MemoryFootprintHandle);
+		Cadence->OnEngagementChanged().Remove(EngagementChangedHandle);
+		Cadence->OnHistoryBudgetChanged().Remove(HistoryBudgetChangedHandle);
+	}
+	FootprintSource.Reset();
+	MemoryFootprintHandle.Reset();
+	HistoryBudgetChangedHandle.Reset();
+	EngagementChangedHandle.Reset();
+	PerfCounters = nullptr;
 
 	if (UCadenceInputSubsystem* Input = InputSubsystem.Get())
 	{
@@ -352,11 +374,14 @@ void UCadenceSceneGraphSubsystem::RecordClientVerseInput(UVerseReplicatedInputDa
 
 	const uint64 Frame = UCadenceSubsystem::GetLocalInputFrameKey(World);
 	TArray<FRecordedVerseInputFrame>& Ring = ClientVerseInputRecords.FindOrAdd(PC);
-	if (Ring.Num() != UE::Cadence::HistoryFrames)
+	/** The slot a frame maps to moves with the capacity, so a ring sized under an earlier budget starts over. */
+	const int32 Capacity = FrameRecordCapacity;
+	if (Ring.Num() != Capacity)
 	{
-		Ring.SetNum(UE::Cadence::HistoryFrames);
+		Ring.Reset();
+		Ring.SetNum(Capacity);
 	}
-	FRecordedVerseInputFrame& Slot = Ring[Frame % UE::Cadence::HistoryFrames];
+	FRecordedVerseInputFrame& Slot = Ring[Frame % static_cast<uint64>(Ring.Num())];
 	if (Slot.Frame != Frame)
 	{
 		Slot.Frame = Frame;
@@ -367,6 +392,7 @@ void UCadenceSceneGraphSubsystem::RecordClientVerseInput(UVerseReplicatedInputDa
 
 void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController& PC, uint64 LocalFrame, ECadenceReplayInput Mode)
 {
+	UE::Cadence::FCadencePerfScope VerseReplayScope(PerfCounters, UE::Cadence::EPerfPhase::VerseReplay);
 	const TArray<FRecordedVerseInputFrame>* Ring = ClientVerseInputRecords.Find(&PC);
 	if (Ring == nullptr || Ring->IsEmpty())
 	{
@@ -700,8 +726,46 @@ void UCadenceSceneGraphSubsystem::GetSubscribedDrivers(const verse::entity* Enti
 	}
 }
 
+void UCadenceSceneGraphSubsystem::HandleEngagementChanged(bool bRunning)
+{
+	if (const UCadenceSubsystem* Cadence = bRunning ? FootprintSource.Get() : nullptr)
+	{
+		FrameRecordCapacity = Cadence->GetHistoryBudget().FrameRecords;
+	}
+}
+
+void UCadenceSceneGraphSubsystem::HandleHistoryBudgetChanged()
+{
+	HandleEngagementChanged(true);
+}
+
+void UCadenceSceneGraphSubsystem::AddMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const
+{
+	uint64 RecordBytes = ClientVerseInputRecords.GetAllocatedSize();
+	uint64 NumFrames = 0;
+	for (const TPair<TWeakObjectPtr<const APlayerController>, TArray<FRecordedVerseInputFrame>>& Pair : ClientVerseInputRecords)
+	{
+		RecordBytes += Pair.Value.GetAllocatedSize();
+		NumFrames += Pair.Value.Num();
+		for (const FRecordedVerseInputFrame& Frame : Pair.Value)
+		{
+			RecordBytes += Frame.Inputs.GetAllocatedSize();
+		}
+	}
+	OutFootprint.Add(TEXT("SceneGraph.VerseRecords"), RecordBytes, NumFrames);
+	uint64 DriverBytes = SubscribedDrivers.GetAllocatedSize() + GatheredPlayers.GetAllocatedSize() + DriverRegistrationListeners.GetAllocatedSize();
+	for (const TPair<TObjectKey<verse::entity>, TArray<TWeakObjectPtr<const APlayerState>>>& Pair : SubscribedDrivers)
+	{
+		DriverBytes += Pair.Value.GetAllocatedSize();
+	}
+	OutFootprint.Add(TEXT("SceneGraph.Drivers"), DriverBytes, SubscribedDrivers.Num());
+	OutFootprint.Add(TEXT("SceneGraph.PredictedAccesses"), PredictedAccesses.GetAllocatedSize(), PredictedAccesses.Num());
+	OutFootprint.Add(TEXT("SceneGraph.Possessables"), ScenePossessables.GetAllocatedSize(), ScenePossessables.Num());
+}
+
 void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates)
 {
+	UE::Cadence::FCadencePerfScope SyncScope(PerfCounters, UE::Cadence::EPerfPhase::SyncTracked);
 	/** Entities a player's input drives through a <predicts> handler: tracked so a resim rewinds them and re-fires that player's input. */
 	TSet<verse::transform_component*> Offered;
 	RefreshSubscribedDrivers(World);

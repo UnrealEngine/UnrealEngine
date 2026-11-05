@@ -4,6 +4,7 @@
 
 #include "Cadence/CadenceSubsystem.h"
 #include "CadencePredictsVarStateSource.h"
+#include "CadenceSceneGraphMemory.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
@@ -29,6 +30,7 @@ bool UCadencePredictsVarsSubsystem::DoesSupportWorldType(const EWorldType::Type 
 
 void UCadencePredictsVarsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	Super::Initialize(Collection);
 
 	if (UCadenceStateCacheSubsystem* StateCache = Collection.InitializeDependency<UCadenceStateCacheSubsystem>())
@@ -76,6 +78,7 @@ void UCadencePredictsVarsSubsystem::GatherTracked_GameThread(UWorld& World, TArr
 		Candidate.CorrelationObject = Object;
 		Candidate.MakeSource = [this, Object, Key = It.Key()]() -> TSharedRef<ICadenceStateSource>
 		{
+			LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 			/** The cache makes sources right after gathering, while every gathered entry still exists. */
 			FKnownObject& Known = KnownObjects.FindChecked(Key);
 			const TSharedRef<FCadencePredictsVarStateSource> Source = MakeShared<FCadencePredictsVarStateSource>(*Object, Known.Vars);
@@ -93,6 +96,7 @@ UCadencePredictsVarsSubsystem::FKnownObject* UCadencePredictsVarsSubsystem::Find
 		return Existing;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_SceneGraph);
 	const UVerseClass* VerseClass = Cast<UVerseClass>(Object.GetClass());
 	TArray<FProperty*> Vars = VerseClass ? UE::CadenceSceneGraph::GetCachedPredictsVars(*VerseClass) : TArray<FProperty*>();
 	if (Vars.IsEmpty())

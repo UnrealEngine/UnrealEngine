@@ -21,7 +21,9 @@
 #include "UObject/WeakObjectPtr.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
+#include "Cadence/CadenceHistoryBudget.h"
 #include "Cadence/CadenceInputSubsystem.h"
+#include "CadencePerfCounters.h"
 #include "Chaos/Declares.h"
 #include "Chaos/GeometryParticlesfwd.h"
 #include "Chaos/ParticleHandleFwd.h"
@@ -191,6 +193,29 @@ public:
 		return DriverStats;
 	}
 
+	/** Cycles and calls per phase of this world's Cadence frames (UE::Cadence::EPerfPhase); the frame's part restarts at the top of RunFixedTicks and RunVariableFrame. */
+	const UE::Cadence::FCadencePerfCounters& GetPerfCounters() const
+	{
+		return PerfCounters;
+	}
+	UE::Cadence::FCadencePerfCounters& GetPerfCountersMutable()
+	{
+		return PerfCounters;
+	}
+
+	/** The ring capacities this world's histories run with, latched by the last engage (cadence.History.*); the defaults before one. */
+	const UE::Cadence::FCadenceHistoryBudget& GetHistoryBudget() const
+	{
+		return HistoryBudget;
+	}
+
+	/** Bytes Cadence owns in this world by structure: the driver's, the state cache's, the input's, the local recorders' and what OnMemoryFootprint adds. */
+	CADENCE_API void GetMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FCadenceMemoryFootprintRequested, UE::Cadence::FCadenceMemoryFootprint&);
+	/** Other modules add what they own for this world to GetMemoryFootprint here. */
+	FCadenceMemoryFootprintRequested OnMemoryFootprint;
+
 	/** Log engagement, frame numbers, tick offset, accumulator state, resim rate, clamp toll, FullResim declaration count, SpawnedManagers registry. */
 	CADENCE_API void DumpState() const;
 
@@ -216,7 +241,7 @@ public:
 	CADENCE_API void SendServerConfig(ACadenceClientManager* Manager);
 
 	/** Client: the server's Cadence config arrived; engagement is re-evaluated at the top of the next outer frame, and a rate change waits for EffectiveServerFrame. */
-	CADENCE_API void ReceiveServerConfig(int32 InProtocolVersion, double InFixedDeltaTime, int32 EffectiveServerFrame);
+	CADENCE_API void ReceiveServerConfig(int32 InProtocolVersion, double InFixedDeltaTime, double InHistoryDepthSeconds, int32 EffectiveServerFrame);
 
 	/** Is Cadence driver currently running? THE hot-path query (one cached bool, no CVar writes); engagement is TryEngage/Disengage, not this query. World parameter required. */
 	static CADENCE_API bool IsRunning(const UWorld* World);
@@ -231,6 +256,12 @@ public:
 	FCadenceEngagementChanged& OnEngagementChanged()
 	{
 		return EngagementChanged;
+	}
+
+	/** Fired when the history budget is latched again while running, as a fixed step change does; the rings sized from it start over at their next write. */
+	FSimpleMulticastDelegate& OnHistoryBudgetChanged()
+	{
+		return HistoryBudgetChanged;
 	}
 
 	/** The forward frame's tick and the input that closes it are done, so state read for clients here is what the frame ended on; a replayed frame fires OnPredictedStep instead. */
@@ -434,6 +465,7 @@ private:
 	void ClearLocalInputReplicationClaims(UWorld* World);
 
 	FCadenceEngagementChanged EngagementChanged;
+	FSimpleMulticastDelegate HistoryBudgetChanged;
 	/** The subscribers OnForwardFrameComplete hands out. */
 	FSimpleMulticastDelegate ForwardFrameComplete;
 
@@ -451,6 +483,8 @@ private:
 	bool bServerRatePending = false;
 	double PendingServerFixedDeltaTime = 0.0;
 	int32 PendingServerRateFrame = 0;
+	/** Client: the seconds of history the server's budget covers, 0 until its config arrives; the budget takes it over the cvar. */
+	double ServerHistoryDepthSeconds = 0.0;
 
 	/** Client: when this world began waiting for the server's config, and which one-time messages were logged. */
 	double ServerConfigWaitStartSeconds = 0.0;
@@ -709,6 +743,22 @@ private:
 
 	/** See FCadenceDriverStats. Written by RunFixedTicks and the resim drivers, read by CSV / on-screen / DumpState. */
 	FCadenceDriverStats DriverStats;
+
+	/** See GetPerfCounters: the sibling subsystems and the local recorders time their phases into it. */
+	UE::Cadence::FCadencePerfCounters PerfCounters;
+
+	/** See GetHistoryBudget; latched in TryEngage from the model and step it engages with, again by RelatchHistoryBudget when the fixed step changes while running. */
+	UE::Cadence::FCadenceHistoryBudget HistoryBudget;
+	/** Latches the budget for StepSeconds under the engaged model and tells the subsystems; the observed input frames start over with it. */
+	void RelatchHistoryBudget(double StepSeconds);
+	/** The depth the budget is computed for: the server's on a client, cadence.History.MaxResimDepthTime elsewhere. */
+	double BudgetDepthSeconds() const;
+	/** Whether Cadence turned the solver's rewind capture on, so a relatch may size it again. */
+	bool bRewindCaptureEnabledByCadence = false;
+	/** Whether that rewind history was started for the engagement and budget now running; false after an engage or a relatch until the next frame starts it over. */
+	bool bRewindCaptureFresh = false;
+	/** The network physics tick offset the previous variable frame ran with; a change shifts the held frame clocks. */
+	TOptional<int32> LastFrameNetOffset;
 
 	/** Server: one manager per parent UNetConnection. */
 	UPROPERTY(Transient)

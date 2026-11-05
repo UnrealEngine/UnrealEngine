@@ -3,6 +3,7 @@
 #include "Cadence/CadenceNetInput.h"
 
 #include "Cadence/CadenceInputSubsystem.h"
+#include "CadenceMemory.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
@@ -497,6 +498,7 @@ bool FCadenceInputSubscriptionArray::AddSubscription(const UInputAction* Action,
 		return false;
 	}
 
+	LLM_SCOPE_BYTAG(Cadence_Input);
 	const uint8 NewBits = static_cast<uint8>(TriggerEventMask);
 	if (FCadenceInputSubscription* Existing = const_cast<FCadenceInputSubscription*>(FindEntry(Action)))
 	{

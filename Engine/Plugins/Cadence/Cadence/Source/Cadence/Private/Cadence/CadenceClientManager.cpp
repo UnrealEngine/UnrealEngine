@@ -490,7 +490,7 @@ void ACadenceClientManager::ClientCadenceAckTimeDilation_Implementation(float Ti
 	}
 }
 
-void ACadenceClientManager::ClientCadenceConfig_Implementation(int32 InProtocolVersion, double FixedDeltaTime, int32 EffectiveServerFrame)
+void ACadenceClientManager::ClientCadenceConfig_Implementation(int32 InProtocolVersion, double FixedDeltaTime, double HistoryDepthSeconds, int32 EffectiveServerFrame)
 {
 	/** A listen server's own manager runs Client RPCs locally; the server's config is its own. */
 	UWorld* World = GetWorld();
@@ -501,7 +501,7 @@ void ACadenceClientManager::ClientCadenceConfig_Implementation(int32 InProtocolV
 
 	if (UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>())
 	{
-		Cadence->ReceiveServerConfig(InProtocolVersion, FixedDeltaTime, EffectiveServerFrame);
+		Cadence->ReceiveServerConfig(InProtocolVersion, FixedDeltaTime, HistoryDepthSeconds, EffectiveServerFrame);
 	}
 }
 
@@ -654,7 +654,8 @@ void ACadenceClientManager::ServerReceiveInputWindow(APlayerController* PC, int3
 	{
 		/** Security: bound frame stamp (exclusive, so the oldest and newest accepted stamps never share a ring slot) before it can poison other clients' sim-proxies via the fan-out. */
 		const int64 Lead = static_cast<int64>(ReceivedEntry.Frame) - static_cast<int64>(ServerNow);
-		if (Lead >= UE::Cadence::MaxInputFrameLead || Lead <= -UE::Cadence::MaxInputFrameLead)
+		const int64 MaxLead = InputSubsystem ? InputSubsystem->GetMaxInputFrameLead() : UE::Cadence::MaxInputFrameLead;
+		if (Lead >= MaxLead || Lead <= -MaxLead)
 		{
 			if (InputSubsystem != nullptr)
 			{
@@ -663,7 +664,7 @@ void ACadenceClientManager::ServerReceiveInputWindow(APlayerController* PC, int3
 			if (bLog)
 			{
 				UE_CADENCE_LOG(Warning, "[server] reject input %ls sf=%u serverNow=%llu lead=%lld (not inside +/-%lld)",
-					*Action->GetName(), ReceivedEntry.Frame, ServerNow, Lead, UE::Cadence::MaxInputFrameLead);
+					*Action->GetName(), ReceivedEntry.Frame, ServerNow, Lead, MaxLead);
 			}
 			continue;
 		}

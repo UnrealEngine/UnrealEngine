@@ -89,15 +89,20 @@ CADENCETESTS_API TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput()
  * PIE), VariableIndependent draws each side's separately (separate processes). VariableJitter is VariableShared plus network jitter: each
  * tick's packets are held back a random 50% to 100% of the lag frames, and 1% of each side's ticks lose them; with no lag frames, neither.
  * An observer client draws its frame times from a third stream under VariableIndependent and shares the client's otherwise.
+ * VariableFast is VariableIndependent with the client and the observer at 2 to 5 ms frames against a 16 to 33 ms server: frames shorter than the capture spacing.
  */
 struct FFrameTimes
 {
-	enum class EMode : uint8 { Fixed, VariableShared, VariableIndependent, VariableJitter };
+	enum class EMode : uint8 { Fixed, VariableShared, VariableIndependent, VariableJitter, VariableFast };
 
 	static constexpr float FixedSeconds = 0.0166f;
 	static constexpr float MinSeconds = 0.011f;
 	static constexpr float MaxSeconds = 0.025f;
 	static constexpr float DropChance = 0.01f;
+	static constexpr float FastMinSeconds = 0.002f;
+	static constexpr float FastMaxSeconds = 0.005f;
+	static constexpr float FastServerMinSeconds = 0.016f;
+	static constexpr float FastServerMaxSeconds = 0.033f;
 
 	/** What one tick does with each side's outgoing packets. */
 	struct FNetworkTick
@@ -195,6 +200,8 @@ public:
 	FFrameTimes FrameTimes;
 	/** The frame times of the most recent tick. */
 	FFrameTimes::FFrameSet LastFrameSet;
+	/** Called before each of a fast client's frames (VariableFast), where a spec injects the input it holds for the tick; the other modes never call it. */
+	TFunction<void()> BeforeFastClientFrame;
 
 private:
 	void Fail(const TCHAR* What);
