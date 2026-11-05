@@ -24,6 +24,11 @@ to <page folder>/__ue/session open (wasm-harness.js), which the server holds and
 the last such request has been closed for that many seconds (a closed tab, not a reload, which reconnects within it), the
 server exits with 0. UAT's BuildCookRun -run uses it, so the run, and the editor's Launch On task waiting on it, end when the
 player closes the tab. Without the option the path is not served (404).
+
+--game-run (UAT's -run, with --exit-after-session) prints the console lines such a page posts to <page folder>/__ue/log on
+stdout, the client output UAT reads (an -unattended run's test-exit line, as in a native client's log), and stops the server
+when the game ends, exiting with its code (UE_RUN DONE <code> or HARNESS EXIT <code>; 1 after UE_RUN ERROR or HARNESS ABORT).
+Without the option the path is a 404 and the page stops posting.
 """
 
 from __future__ import annotations
@@ -163,6 +168,35 @@ class Sessions:
             return True
 
 
+# the end markers as the engine and the page print them: a line of their own, never inside another line
+GAME_END = re.compile(r"^(?:UE_RUN DONE|HARNESS EXIT) (-?\d+)\s*$|^(?:UE_RUN ERROR|HARNESS ABORT)\b")
+LOG_BODY_MAX = 4 << 20  # bytes per POST; the page sends at most about 512 K characters in one
+# -testexit=<phrase> in an echoed command line: UAT skips any read of the output that holds "-testexit=" (and would take the
+# phrase in it for the game's test-exit line), so the echo is printed without it and no read is ever lost to it
+TEST_EXIT_ARG = re.compile(r'-testexit=(?:(\\?")(?:(?!\1).)*\1|\S+)')
+
+
+class GameRun:
+    """--game-run: the page's console lines (POST __ue/log, wasm-harness.js) printed on stdout, and the game's end with its
+    code: UE_RUN DONE <n> or HARNESS EXIT <n>; 1 after UE_RUN ERROR or HARNESS ABORT (the page's error card)."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.code: int | None = None
+        self.ended = threading.Event()
+
+    def lines(self, text: str) -> None:
+        with self.lock:
+            # one console call per line; its own line breaks arrive as continuation lines that start with a tab
+            for line in (text[:-1] if text.endswith("\n") else text).split("\n"):
+                sys.stdout.write(TEST_EXIT_ARG.sub("-testexit (not shown)", line) + "\n")
+                end = GAME_END.search(line) if self.code is None else None
+                if end:
+                    self.code = int(end.group(1)) if end.group(1) is not None else 1
+                    self.ended.set()
+            sys.stdout.flush()
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep-alive: the fetch backend issues many small range requests
     immutable = False
@@ -172,8 +206,11 @@ class Handler(SimpleHTTPRequestHandler):
     log_lock = threading.Lock()
     shaper: Shaper | None = None
     sessions: Sessions | None = None
+    game: GameRun | None = None
 
     def log_message(self, fmt, *args):  # quieter than the default: one line per request on stderr
+        if self.game is not None and self.path.split("?")[0].endswith("/__ue/log"):
+            return  # the forwarded lines themselves are the output
         sys.stderr.write("serve: " + (fmt % args) + "\n")
 
     def _common_headers(self, path: Path):
@@ -207,6 +244,31 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
         self._serve(head=False)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        found = self.game is not None and self.path.split("?")[0].endswith("/__ue/log")
+        # only the served page in a browser on this computer (UAT's -run serves 127.0.0.1): a loopback client, its own
+        # header (another site's page would need a CORS preflight, which is not answered), this server's own address as
+        # the Host (a rebound name is refused; no port for 80 and 443) and, when the browser names one, that origin
+        bind, port = self.server.server_address[:2]
+        names = {bind, "127.0.0.1", "localhost", "[::1]"} - {"", "0.0.0.0", "::"}
+        hosts = {f"{name}:{port}" for name in names} | (names if port in (80, 443) else set())
+        host, origin = self.headers.get("Host"), self.headers.get("Origin")
+        allowed = (found and self.client_address[0] in ("127.0.0.1", "::1") and self.headers.get("X-UE-Log") == "1"
+                   and host in hosts and origin in (None, f"http://{host}", f"https://{host}"))
+        status = HTTPStatus.NOT_FOUND if not found else HTTPStatus.FORBIDDEN if not allowed else (
+            HTTPStatus.REQUEST_ENTITY_TOO_LARGE if length > LOG_BODY_MAX else HTTPStatus.NO_CONTENT)
+        if status == HTTPStatus.NO_CONTENT:
+            self.game.lines(self.rfile.read(length).decode("utf-8", "replace") if length > 0 else "")
+        else:
+            self.close_connection = True  # the body is not read
+        self.send_response(status)
+        self._common_headers(Path("log"))
+        self.send_header("Content-Length", "0")
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
 
     def _session(self):
         """Hold the page's session request: an event stream of comment lines, one a second. A write fails once the page is
@@ -403,6 +465,9 @@ def main(argv=None) -> int:
                         "10mbit (10 Mbit/s, 80 ms) or <Mbit>/<round trip ms> (also <Mbit>:<round trip ms>)")
     parser.add_argument("--exit-after-session", type=float, default=None, metavar="SECONDS",
                         help="exit 0 this many seconds after the last ?ue-session=1 page closed (UAT's -run)")
+    parser.add_argument("--game-run", action="store_true",
+                        help="print the ?ue-session=1 page's console lines (UAT's client output) and exit with the game's "
+                        "code when it ends (UAT's -run)")
     parser.add_argument("--open", default=None, metavar="PAGE",
                         help="open this page (relative to the root, e.g. 'index.html?ue-session=1') in the default browser "
                         "once the server listens (a packaged build's Play_<Game> launcher)")
@@ -478,11 +543,21 @@ def main(argv=None) -> int:
             server.shutdown()
 
         threading.Thread(target=watch, name="session-watch", daemon=True).start()
+    if args.game_run:
+        sys.stdout.reconfigure(errors="backslashreplace")  # the game's lines on a console that cannot show every character
+        Handler.game = GameRun()
+
+        def game_watch():
+            Handler.game.ended.wait()
+            print(f"serve: the game ended with code {Handler.game.code}: stopping", flush=True)
+            server.shutdown()
+
+        threading.Thread(target=game_watch, name="game-watch", daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
-    return 0
+    return Handler.game.code if Handler.game is not None and Handler.game.code is not None else 0
 
 
 if __name__ == "__main__":
