@@ -50,7 +50,6 @@ public:
 	virtual bool HasUnsignedChanges() const override;
 	virtual bool HasSensitiveInfo() const override;
 	virtual AssetProvenance::FSensitiveDataCollection CollectSensitiveInfo(AssetProvenance::ISensitiveDataCollector& InCollector, const AssetProvenance::ISensitivityAnalyzer* InAnalyzer) const override;
-	virtual bool CanSign() const override;
 	virtual TValueOrError<void, AssetProvenance::FSignAndEmbedError> SignAndEmbedTo(IFileHandle& InSourceFile, IFileHandle& InDestinationFile, FStringView InFormat, const AssetProvenance::FSensitiveDataPolicy& InSensitiveData, const AssetProvenance::FSignAndEmbedToOptions& InOptions) override;
 	virtual TValueOrError<void, AssetProvenance::FSignToSidecarError> SignToSidecar(IFileHandle& InContentFile, IFileHandle& OutSidecarFile, FStringView InFormat, const AssetProvenance::FSensitiveDataPolicy& InSensitiveData, const AssetProvenance::FSignToSidecarOptions& InOptions) override;
 	virtual TValueOrError<AssetProvenance::FSignAndEmbedReport, AssetProvenance::FSignAndEmbedError> SignAndEmbedCustom(AssetProvenance::IProvenanceEmbedder& InEmbedder, const AssetProvenance::FSensitiveDataPolicy& InSensitiveData, const AssetProvenance::FSignAndEmbedCustomOptions& InOptions) override;

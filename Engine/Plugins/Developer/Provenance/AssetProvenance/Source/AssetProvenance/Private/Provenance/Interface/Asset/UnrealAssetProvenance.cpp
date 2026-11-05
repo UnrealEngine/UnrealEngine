@@ -12,6 +12,7 @@
 #include "Provenance/Sensitive/SensitiveSigningSession.h"
 #include "Provenance/Sensitive/SensitiveSigningSessionUtils.h"
 #include "Provenance/Sensitive/StagedExportFile.h"
+#include "Provenance/Signing/SigningSetupWorkflow.h"
 #include "Provenance/Utils/ErrorCodeUtils.h"
 #include "Sensitivity/Data/UnrealAssetStorageArgs.h"
 #include "Templates/Function.h"
@@ -128,12 +129,15 @@ static TValueOrError<void, ErrorType> SignThroughStaging(
  * Signs an export of InProvenance into InDestination, storing its sensitive data as the project settings say. Stored records
  * are committed before InDestination is written. Unstorable or dropped sensitive data is reported for InAssetPath.
  *
+ * @param InSigningSetupWorkflow Sets up signing for InStandardIdentifier, and says whether it works, before anything is stored.
  * @param InToErrorCode Maps why the sensitive data could not be prepared.
  * @param InSignInto Signs the export with the policy it is given into the file it is given.
  */
 template<typename ErrorType>
 static TValueOrError<void, ErrorType> SignExport(
 	const IDataProvenance& InProvenance,
+	FSigningSetupWorkflow& InSigningSetupWorkflow,
+	FName InStandardIdentifier,
 	const FString& InAssetPath,
 	const FOnUnstorableSensitiveData& InOnUnstorable,
 	decltype(ErrorType::ErrorCode) (*InToErrorCode)(ESensitiveSigningError),
@@ -142,7 +146,7 @@ static TValueOrError<void, ErrorType> SignExport(
 	)
 {
 	// Checked before the session uploads the sensitive data, so a missing signer costs no upload.
-	if (InProvenance.HasSensitiveInfo() && !InProvenance.CanSign())
+	if (InProvenance.HasSensitiveInfo() && !InSigningSetupWorkflow.PrepareSigning(InStandardIdentifier))
 	{
 		return MakeError<ErrorType>(decltype(ErrorType::ErrorCode)::SigningNotConfigured);
 	}
@@ -173,11 +177,17 @@ static TValueOrError<void, ErrorType> SignExport(
 
 namespace UE::AssetProvenance
 {
-FUnrealAssetProvenance::FUnrealAssetProvenance(UObject& InOwner, FName InStandardIdentifier, TUniquePtr<IDataProvenance> InProvenance)
+FUnrealAssetProvenance::FUnrealAssetProvenance(
+	UObject& InOwner,
+	FName InStandardIdentifier,
+	TUniquePtr<IDataProvenance> InProvenance,
+	TSharedRef<FSigningSetupWorkflow> InSigningSetupWorkflow
+	)
 	: Provenance(MoveTemp(InProvenance))
 	, Owner(&InOwner)
 	, OwnerPath(InOwner.GetPathName())
 	, StandardIdentifier(InStandardIdentifier)
+	, SigningSetupWorkflow(MoveTemp(InSigningSetupWorkflow))
 	, LivenessToken(MakeShared<UAssetProvenanceDetail::FToken>())
 {
 	check(Provenance);
@@ -255,7 +265,14 @@ TValueOrError<void, FSignAndEmbedUnrealAssetError> FUnrealAssetProvenance::SignA
 	};
 
 	return UAssetProvenanceDetail::SignExport<FSignAndEmbedUnrealAssetError>(
-		*Provenance, OwnerPath, OnSensitiveDataUnstorableDelegate, &ErrorCodeUtils::ToSignAndEmbedUnrealAssetErrorCode, SignInto, InDestinationFile
+		*Provenance,
+		*SigningSetupWorkflow,
+		StandardIdentifier,
+		OwnerPath,
+		OnSensitiveDataUnstorableDelegate,
+		&ErrorCodeUtils::ToSignAndEmbedUnrealAssetErrorCode,
+		SignInto,
+		InDestinationFile
 		);
 }
 
@@ -284,7 +301,14 @@ TValueOrError<void, FSignToSidecarUnrealAssetError> FUnrealAssetProvenance::Sign
 	};
 
 	return UAssetProvenanceDetail::SignExport<FSignToSidecarUnrealAssetError>(
-		*Provenance, OwnerPath, OnSensitiveDataUnstorableDelegate, &ErrorCodeUtils::ToSignToSidecarUnrealAssetErrorCode, SignInto, OutSidecarFile
+		*Provenance,
+		*SigningSetupWorkflow,
+		StandardIdentifier,
+		OwnerPath,
+		OnSensitiveDataUnstorableDelegate,
+		&ErrorCodeUtils::ToSignToSidecarUnrealAssetErrorCode,
+		SignInto,
+		OutSidecarFile
 		);
 }
 
@@ -319,6 +343,7 @@ FUnrealAssetEditScopePtr FUnrealAssetProvenance::TryBeginEdit(EProvenanceEditSco
 			return WeakToken.Pin() ? OwnerPath : FString();
 		}),
 		StandardIdentifier,
+		SigningSetupWorkflow,
 		InFlags
 		);
 	Scope->OnPreSign().AddLambda([this, WeakToken](IManifestBuilder& InBuilder)

@@ -4,11 +4,10 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/Platform.h"
 #include "Provenance/Data/Embed/ProvenanceExcludeRegion.h"
 #include "Templates/UniquePtr.h"
-
-class IFileHandle;
 
 namespace UE::AssetProvenance
 {

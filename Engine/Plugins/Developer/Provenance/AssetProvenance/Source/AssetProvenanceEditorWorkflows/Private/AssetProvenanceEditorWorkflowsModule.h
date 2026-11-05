@@ -5,6 +5,7 @@
 #include "Export/ExportProvenanceFeature.h"
 #include "IAssetProvenanceEditorWorkflowsModule.h"
 #include "Import/ImportProvenanceWorkflow.h"
+#include "Signing/DefaultSigningSetUpNotifier.h"
 #include "Templates/UniquePtr.h"
 
 namespace UE::AssetProvenanceEditorWorkflows
@@ -25,6 +26,9 @@ private:
 
 	/** Writes the provenance of exported assets into, or next to, the exported files. */
 	TUniquePtr<FExportProvenanceFeature> ExportProvenanceFeature;
+
+	/** Tells the user when signing was set up with generated credentials. */
+	TUniquePtr<FDefaultSigningSetUpNotifier> DefaultSigningSetUpNotifier;
 
 	/** Creates the workflows. They need the editor engine, which may be initialized before or after this module starts up. */
 	void OnPostEngineInit();

@@ -688,23 +688,6 @@ AssetProvenance::FSensitiveDataCollection FUnrealDataProvenanceC2PA::CollectSens
 	return SensitiveItemUtils::Collect(AssetData.History, SensitiveDataSettings.Get(), InCollector, InAnalyzer);
 }
 
-bool FUnrealDataProvenanceC2PA::CanSign() const
-{
-#if WITH_C2PA
-	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(SigningSettings.Get());
-	if (!Signer)
-	{
-		return false;
-	}
-
-	C2paFFI::c2pa_free(Signer);
-	return true;
-#else
-	// Signing itself reports that this build cannot sign.
-	return true;
-#endif
-}
-
 TValueOrError<void, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2PA::SignAndEmbedTo(
 	IFileHandle& InSourceFile,
 	IFileHandle& InDestinationFile,
