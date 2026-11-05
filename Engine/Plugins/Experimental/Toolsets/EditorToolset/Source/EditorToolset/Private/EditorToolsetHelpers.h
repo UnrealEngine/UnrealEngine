@@ -41,12 +41,6 @@ namespace UE::EditorToolset
 	FString DiffActors(AActor* OldActor, AActor* NewActor);
 
 	/**
-	 * Returns a JSON-safe canonical form of an actor (or a Blueprint's CDO), for diffing. Actor
-	 * must not be null.
-	 */
-	TSharedRef<FJsonObject> CanonicalActorStateJson(AActor* Actor);
-
-	/**
 	 * Adds a component of ComponentType named Name to Owner, which may be an actor instance, a
 	 * Blueprint, or a SceneComponent (to attach as a child of that component).
 	 *

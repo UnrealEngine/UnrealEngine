@@ -1053,6 +1053,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		else
 		{
+			TGuardValue<bool> WrittenHead(bCreatingWrittenHead, true);
 			Node = Create(TypeId, MemberKind);
 		}
 		if (bFailed || !Node)

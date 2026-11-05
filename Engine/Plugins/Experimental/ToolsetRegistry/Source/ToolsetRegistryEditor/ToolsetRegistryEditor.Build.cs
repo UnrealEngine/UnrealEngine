@@ -37,6 +37,7 @@ public class ToolsetRegistryEditor : ModuleRules
 			{
 				"AssetRegistry",
 				"AssetTools",
+				"BlueprintEditorLibrary",
 				"ClassViewer",
 				"ContentBrowserData",
 				"CoreUObject",
@@ -57,6 +58,7 @@ public class ToolsetRegistryEditor : ModuleRules
 				"PropertyEditor",
 				"PythonScriptPlugin",
 				"SourceControl",
+				"SubobjectDataInterface",
 				"ToolsetCore",
 				"ToolsetRegistryEngine",
 				"UnrealEd",

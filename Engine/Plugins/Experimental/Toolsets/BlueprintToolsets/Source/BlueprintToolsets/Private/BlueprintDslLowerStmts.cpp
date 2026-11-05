@@ -1406,7 +1406,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  (GameplayTag and kin) to switch on. */
 		int32 PipeIndex = INDEX_NONE;
 		const bool bNodeToken = TypeId.FindChar(TEXT('|'), PipeIndex);
-		UEdGraphNode* Node = Create(TypeId, bNodeToken ? EBpMemberOpKind::CallOrGet : EBpMemberOpKind::SwitchOnType);
+		UEdGraphNode* Node = nullptr;
+		{
+			TGuardValue<bool> WrittenHead(bCreatingWrittenHead, true);
+			Node = Create(TypeId, bNodeToken ? EBpMemberOpKind::CallOrGet : EBpMemberOpKind::SwitchOnType);
+		}
 		if (bFailed || !Node)
 		{
 			return;

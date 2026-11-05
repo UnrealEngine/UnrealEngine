@@ -104,4 +104,29 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "GraphDsl")
 	static FString Schema(const FString& AssetPath, const FString& NodeType);
+
+	/**
+	 * Returns a line diff between two Blueprints' graphs, as DSL, and their class defaults. Empty
+	 * when they match.
+	 *
+	 * @param OldAssetPath Content-browser path to the Blueprint on the old side of the diff.
+	 * @param NewAssetPath Content-browser path to the Blueprint on the new side of the diff.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GraphDsl")
+	static FString Diff(const FString& OldAssetPath, const FString& NewAssetPath);
+
+	/**
+	 * Returns Graph DSL node references whose palette name, category or reference contains the query
+	 * (case and spaces ignored), with each one's palette category and name. The reference, not the
+	 * palette name, is what goes in a Write or Edit call head.
+	 *
+	 * @param AssetPath Content-browser path to the Blueprint whose event graph (else first function graph) is searched.
+	 * @param Query     Text to look for, e.g. "print string".
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GraphDsl")
+	static FString FindNodeReferences(const FString& AssetPath, const FString& Query);
+
+	//~ Begin UToolsetDefinition interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition interface
 };

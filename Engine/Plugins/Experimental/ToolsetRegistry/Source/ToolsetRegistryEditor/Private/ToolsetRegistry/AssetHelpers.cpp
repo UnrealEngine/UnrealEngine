@@ -11,13 +11,17 @@
 #include "AssetToolsModule.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "BlueprintEditorLibrary.h"
+#include "Components/ActorComponent.h"
 #include "ContentBrowserDataFilter.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserItem.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
+#include "Engine/Blueprint.h"
 #include "Factories/Factory.h"
 #include "FileHelpers.h"
+#include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "IContentBrowserDataModule.h"
@@ -25,6 +29,7 @@
 #include "InterchangeResult.h"
 #include "InterchangeResultsContainer.h"
 #include "InterchangeTranslatorBase.h"
+#include "Internationalization/Regex.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/NamePermissionList.h"
@@ -34,6 +39,10 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Subsystems/EditorAssetSubsystem.h"
+#include "SubobjectData.h"
+#include "SubobjectDataBlueprintFunctionLibrary.h"
+#include "SubobjectDataHandle.h"
+#include "SubobjectDataSubsystem.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
@@ -745,5 +754,157 @@ namespace UE::ToolsetRegistry
 			return FString();
 		}
 		return UKismetStringLibrary::DiffString(OldText, NewText);
+	}
+
+	namespace
+	{
+		void GatherSubobjectHandles(AActor* Actor, TArray<FSubobjectDataHandle>& OutHandles)
+		{
+			OutHandles.Reset();
+			if (USubobjectDataSubsystem* Subsystem = USubobjectDataSubsystem::Get())
+			{
+				Subsystem->GatherSubobjectData(Actor, OutHandles);
+			}
+		}
+
+		// Every component. A Blueprint CDO goes through the subobject data so Simple Construction Script templates are included.
+		TArray<UActorComponent*> EnumerateAllComponents(AActor* Actor)
+		{
+			UBlueprint* Blueprint = UBlueprintEditorLibrary::GetBlueprintAsset(Actor->GetOuter());
+			if (!Blueprint)
+			{
+				return Actor->K2_GetComponentsByClass(UActorComponent::StaticClass());
+			}
+			TArray<FSubobjectDataHandle> Handles;
+			GatherSubobjectHandles(Actor, Handles);
+			TArray<UActorComponent*> Result;
+			TSet<UActorComponent*> Seen;
+			for (const FSubobjectDataHandle& Handle : Handles)
+			{
+				const FSubobjectData* Data = Handle.GetData();
+				if (!Data || Data->IsActor())
+				{
+					continue;
+				}
+				UActorComponent* Obj = const_cast<UActorComponent*>(
+					Cast<UActorComponent>(USubobjectDataBlueprintFunctionLibrary::GetAssociatedObject(*Data)));
+				if (Obj && !Seen.Contains(Obj))
+				{
+					Seen.Add(Obj);
+					Result.Add(Obj);
+				}
+			}
+			return Result;
+		}
+
+		// Matches the trailing `_<digits>` on a reference to an actor-internal sub-object (e.g.
+		// `<self>.MID_Foo_0`, `<actor>.SceneComponent_5`). Unreal appends `_N` to deduplicate names
+		// when sub-objects are recreated (dynamic material instances, regenerated components, etc.),
+		// so two semantically identical actors can produce differently-numbered references.
+		FString StripAutoNameSuffix(const FString& Input)
+		{
+			static const FRegexPattern Pattern(TEXT("(<(?:self|actor)>[.:][A-Za-z_]\\w*)_\\d+(?=\\W|$)"));
+			FRegexMatcher Matcher(Pattern, Input);
+			FString Result;
+			int32 LastEnd = 0;
+			while (Matcher.FindNext())
+			{
+				const int32 MatchBegin = Matcher.GetMatchBeginning();
+				const int32 MatchEnd = Matcher.GetMatchEnding();
+				Result += Input.Mid(LastEnd, MatchBegin - LastEnd);
+				Result += Matcher.GetCaptureGroup(1);
+				LastEnd = MatchEnd;
+			}
+			Result += Input.Mid(LastEnd);
+			return Result;
+		}
+
+		// Random GUIDs assigned per spawn - meaningful for engine bookkeeping but noise in a diff,
+		// since two semantically identical actor instances will never share them.
+		bool IsNondeterministicActorProperty(const FString& Name)
+		{
+			return Name == TEXT("actorGuid") || Name == TEXT("actorInstanceGuid");
+		}
+	}
+
+	TSharedRef<FJsonObject> CanonicalActorStateJson(AActor* Actor)
+	{
+		const FString ActorPath = Actor->GetPathName();
+		const FString ActorSelfPrefix = FString::Printf(TEXT("<self>:%s"), *Actor->GetName());
+
+		UClass* ActorClass = Actor->GetClass();
+		const bool bIsCdo = (Actor == ActorClass->GetDefaultObject());
+		UBlueprint* Blueprint = bIsCdo ? UBlueprintEditorLibrary::GetBlueprintAsset(Actor->GetOuter()) : nullptr;
+
+		FString ClassPath;
+		TOptional<FString> GenClassPath;
+		TOptional<FString> GenClassSelfPrefix;
+		if (Blueprint)
+		{
+			// BP-generated CDO: report the parent native class and normalize the per-Blueprint
+			// generated class path so structurally identical BPs match.
+			UClass* ParentClass = UBlueprintEditorLibrary::GetBlueprintParentClass(Blueprint);
+			ClassPath = ParentClass ? ParentClass->GetPathName() : ActorClass->GetPathName();
+			GenClassPath = ActorClass->GetPathName();
+			GenClassSelfPrefix = FString::Printf(TEXT("<self>:%s"), *ActorClass->GetName());
+		}
+		else
+		{
+			ClassPath = ActorClass->GetPathName();
+		}
+
+		auto Normalize = [&ActorPath, &ActorSelfPrefix, &GenClassPath, &GenClassSelfPrefix](FString Value) -> FString
+		{
+			Value = Value.Replace(*ActorPath, TEXT("<actor>")).Replace(*ActorSelfPrefix, TEXT("<actor>:"));
+			if (GenClassPath.IsSet())
+			{
+				Value = Value.Replace(**GenClassPath, TEXT("<class>")).Replace(**GenClassSelfPrefix, TEXT("<class>:"));
+			}
+			return StripAutoNameSuffix(Value);
+		};
+
+		// Editor-only components (e.g. billboard icons auto-added for empty actors or lights) are
+		// visualization helpers, not saved state. Drop them so they don't show up as spurious diffs.
+		TArray<UActorComponent*> AllComponents = EnumerateAllComponents(Actor);
+		AllComponents.Sort([](const UActorComponent& A, const UActorComponent& B)
+		{
+			return A.GetName() < B.GetName();
+		});
+
+		const TSharedRef<FJsonObject> Components = MakeShared<FJsonObject>();
+		for (UActorComponent* Comp : AllComponents)
+		{
+			if (!Comp || Comp->IsEditorOnly())
+			{
+				continue;
+			}
+			const TSharedRef<FJsonObject> Props = UE::ToolsetRegistry::CanonicalProperties(Comp);
+			const TSharedRef<FJsonObject> NormalizedProps = MakeShared<FJsonObject>();
+			for (const auto& Pair : Props->Values)
+			{
+				NormalizedProps->SetStringField(Pair.Key, Normalize(Pair.Value->AsString()));
+			}
+			const TSharedRef<FJsonObject> CompEntry = MakeShared<FJsonObject>();
+			CompEntry->SetStringField(TEXT("class"), Comp->GetClass()->GetPathName());
+			CompEntry->SetField(TEXT("properties"), MakeShared<FJsonValueObject>(NormalizedProps));
+			Components->SetField(Comp->GetName(), MakeShared<FJsonValueObject>(CompEntry));
+		}
+
+		const TSharedRef<FJsonObject> ActorProps = UE::ToolsetRegistry::CanonicalProperties(Actor);
+		const TSharedRef<FJsonObject> NormalizedActorProps = MakeShared<FJsonObject>();
+		for (const auto& Pair : ActorProps->Values)
+		{
+			if (IsNondeterministicActorProperty(FString(Pair.Key.ToView())))
+			{
+				continue;
+			}
+			NormalizedActorProps->SetStringField(Pair.Key, Normalize(Pair.Value->AsString()));
+		}
+
+		const TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+		Result->SetStringField(TEXT("class"), ClassPath);
+		Result->SetField(TEXT("properties"), MakeShared<FJsonValueObject>(NormalizedActorProps));
+		Result->SetField(TEXT("components"), MakeShared<FJsonValueObject>(Components));
+		return Result;
 	}
 }
