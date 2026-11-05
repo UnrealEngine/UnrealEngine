@@ -30,6 +30,8 @@
 #include "SceneTextures.h"
 #include "SceneUniformBuffer.h"
 #include "SceneView.h"
+#include "SceneViewState.h"
+#include "SceneViewStateData.h"
 #include "Shader.h"
 #include "ShaderParameterMacros.h"
 #include "Stats/Stats.h"
@@ -82,6 +84,61 @@ bool UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(
 const FGlobalDistanceFieldParameterData* UE::FXRenderingUtils::GetGlobalDistanceFieldParameterData(TConstStridedView<FSceneView> Views)
 {
 	return Views.Num() > 0 ? &static_cast<const FViewInfo&>(Views[0]).GlobalDistanceFieldInfo.ParameterData : nullptr;
+}
+
+bool UE::FXRenderingUtils::RefreshGlobalDistanceFieldResources(FSceneInterface* SceneInterface, uint32 ViewKey, FGlobalDistanceFieldParameterData& InOutParameterData)
+{
+	InOutParameterData.PageAtlasTexture = nullptr;
+	InOutParameterData.CoverageAtlasTexture = nullptr;
+	InOutParameterData.PageObjectGridBuffer = nullptr;
+	InOutParameterData.PageTableTexture = nullptr;
+	InOutParameterData.MipTexture = nullptr;
+
+	FScene* Scene = SceneInterface ? SceneInterface->GetRenderScene() : nullptr;
+	if (Scene == nullptr || ViewKey == 0)
+	{
+		return false;
+	}
+
+	// Clipmaps live on the view state, and only the one the transforms came from has resources that match them
+	const FPersistentGlobalDistanceFieldData* GlobalDistanceFieldData = nullptr;
+	for (const FSceneViewState* ViewState : Scene->ViewStates)
+	{
+		if (ViewState && ViewState->GetViewKey() == ViewKey)
+		{
+			GlobalDistanceFieldData = ViewState->GlobalDistanceFieldData.GetReference();
+			break;
+		}
+	}
+
+	if (GlobalDistanceFieldData == nullptr || !GlobalDistanceFieldData->PageAtlasTexture)
+	{
+		return false;
+	}
+
+	InOutParameterData.PageAtlasTexture = GlobalDistanceFieldData->PageAtlasTexture->GetRHI();
+	InOutParameterData.PageObjectGridBuffer = GlobalDistanceFieldData->PageObjectGridBuffer;
+
+	if (GlobalDistanceFieldData->CoverageAtlasTexture)
+	{
+		InOutParameterData.CoverageAtlasTexture = GlobalDistanceFieldData->CoverageAtlasTexture->GetRHI();
+	}
+
+	if (GlobalDistanceFieldData->PageTableCombinedTexture)
+	{
+		InOutParameterData.PageTableTexture = GlobalDistanceFieldData->PageTableCombinedTexture->GetRHI();
+	}
+	else if (GlobalDistanceFieldData->PageTableLayerTextures[GDF_Full])
+	{
+		InOutParameterData.PageTableTexture = GlobalDistanceFieldData->PageTableLayerTextures[GDF_Full]->GetRHI();
+	}
+
+	if (GlobalDistanceFieldData->MipTexture)
+	{
+		InOutParameterData.MipTexture = GlobalDistanceFieldData->MipTexture->GetRHI();
+	}
+
+	return true;
 }
 
 FRDGTextureRef UE::FXRenderingUtils::GetSceneVelocityTexture(const FSceneView& View)

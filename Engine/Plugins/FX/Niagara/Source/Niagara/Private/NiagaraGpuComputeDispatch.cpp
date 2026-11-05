@@ -2148,25 +2148,30 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 
 	// If we are during a scene render cache the GDF information for any potential tick flushing
 	// This fixes issues with distance field collisions (for example) where we may be scrubbing backwards and are force to flush to avoid TDRs / RDG pass limits
-	// The alternative to this would be to query the FSceneInterface but we currently do not have a clean way to do this as the GDF clipmaps are built transiently plus the ViewStates do not exist
+	bool bGDFValidForPass = false;
 	if (IsOutsideSceneRenderer() == false)
 	{
 		if (const FGlobalDistanceFieldParameterData* SceneGDFData = UE::FXRenderingUtils::GetGlobalDistanceFieldParameterData(Views))
 		{
 			CachedGDFData.bCacheValid			= true;
-			CachedGDFData.PageAtlasTexture		= SceneGDFData->PageAtlasTexture;
-			CachedGDFData.CoverageAtlasTexture	= SceneGDFData->CoverageAtlasTexture;
-			CachedGDFData.PageObjectGridBuffer	= SceneGDFData->PageObjectGridBuffer;
-			CachedGDFData.PageTableTexture		= SceneGDFData->PageTableTexture;
-			CachedGDFData.MipTexture			= SceneGDFData->MipTexture;
+			CachedGDFData.ViewKey				= Views[0].GetViewKey();
 			CachedGDFData.GDFParameterData		= *SceneGDFData;
 		}
 		else
 		{
 			CachedGDFData						= FCachedDistanceFieldData();
 		}
+		bGDFValidForPass = CachedGDFData.bCacheValid;
 	}
-	TGuardValue<bool> GuardGDFValidForPass(CachedGDFData.bValidForPass, CachedGDFData.bCacheValid);
+	else if (CachedGDFData.bCacheValid)
+	{
+		bGDFValidForPass = UE::FXRenderingUtils::RefreshGlobalDistanceFieldResources(GetSceneInterface(), CachedGDFData.ViewKey, CachedGDFData.GDFParameterData);
+		if (bGDFValidForPass == false)
+		{
+			CachedGDFData					= FCachedDistanceFieldData();
+		}
+	}
+	TGuardValue<bool> GuardGDFValidForPass(CachedGDFData.bValidForPass, bGDFValidForPass);
 
 	// Cache view information which will be used if we have to flush simulation commands in the future
 	if ( bAllowGPUParticleUpdate && Views.IsValidIndex(0) )
