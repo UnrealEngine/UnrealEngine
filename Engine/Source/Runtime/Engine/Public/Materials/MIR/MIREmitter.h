@@ -214,6 +214,12 @@ struct FTextureSampleAttributes
 	// Specifies whether to enable virtual texture sampling feedback. Enabled by default. Not used on vertex stage.
 	bool bEnableFeedback : 1 { true };
 
+	// Specifies whether the sample ignores r.MipMapLODBias, as virtual texture samples do. Disabled by default. Only read on
+	// the web shader platforms, where the view material mip bias also carries r.MipMapLODBias (see FEmitter::TextureSample):
+	// with automatic view mip bias such a sample takes the view's upsampling bias alone. Callers set it for virtual texture
+	// samples (MaterialToMIR::GetTextureSampleAttributes).
+	bool bIgnoreMipMapLODBias : 1 { false };
+
 };
 
 // @massimo.tristano all Substrate should be moved out to a separate module
@@ -777,6 +783,10 @@ public:
 	// Emits a side-effect instruction that forwards Passthrough as its result while keeping SideEffect live in the block.
 	// SideEffect should be a void instruction that would otherwise be eliminated by DCE.
 	FValueRef SideEffect(FValueRef Passthrough, FValueRef SideEffect);
+
+	// Returns the sampler type a sample of the given texture uses: SamplerType, or the texture's own sampler type when it is
+	// SAMPLERTYPE_MAX, mapped to its virtual or standard form for the texture and the shader platform.
+	UE_API EMaterialSamplerType GetTextureSampleSamplerType(FValueRef Texture, EMaterialSamplerType SamplerType) const;
 
 	// Emits a texture gather instruction.
 	// 

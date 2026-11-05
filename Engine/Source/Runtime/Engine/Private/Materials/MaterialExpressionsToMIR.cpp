@@ -2353,6 +2353,7 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 			Attrs.SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
 		}
 	}
+	Attrs = MaterialToMIR::GetTextureSampleAttributes(Em, Texture, Attrs);
 
 	FValueRef TextureRead{};
 
@@ -3119,22 +3120,23 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 	MIR::FValueRef SampleCodeValues[RuntimeVirtualTexture::MaxTextureLayers];
 	for (int32 TexureLayerIndex = 0; TexureLayerIndex < TextureLayerCount; TexureLayerIndex++)
 	{
+		const MIR::FTextureSampleAttributes LayerSampleAttributes = MaterialToMIR::GetTextureSampleAttributes(Em, TextureObjects[TexureLayerIndex], SampleAttributes);
 		switch (TextureMipLevelMode)
 		{
 			case TMVM_None:
-				SampleCodeValues[TexureLayerIndex] = Em.TextureSample(TextureObjects[TexureLayerIndex], CoordinateValue, bAutomaticMipViewBias, SampleAttributes);
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSample(TextureObjects[TexureLayerIndex], CoordinateValue, bAutomaticMipViewBias, LayerSampleAttributes);
 				break;
 
 			case TMVM_MipBias:
-				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleBias(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, SampleAttributes);
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleBias(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, LayerSampleAttributes);
 				break;
 
 			case TMVM_MipLevel:
-				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleLevel(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, SampleAttributes);
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleLevel(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, bAutomaticMipViewBias, LayerSampleAttributes);
 				break;
 
 			case TMVM_Derivative:
-				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleGrad(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, MipValue1Value, bAutomaticMipViewBias, SampleAttributes);
+				SampleCodeValues[TexureLayerIndex] = Em.TextureSampleGrad(TextureObjects[TexureLayerIndex], CoordinateValue, MipValue0Value, MipValue1Value, bAutomaticMipViewBias, LayerSampleAttributes);
 				break;
 
 			default:

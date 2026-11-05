@@ -254,11 +254,11 @@ void UMaterialExpressionMaterialXTextureSampleParameterBlur::Build(MIR::FEmitter
 	int32 KernelIndex = 0;
 	MIR::FValueRef Result = Em.ConstantFloat4(FVector4f(0.0f, 0.0f, 0.0f, 0.0f));
 
-	const MIR::FTextureSampleAttributes SampleAttributes
+	const MIR::FTextureSampleAttributes SampleAttributes = MaterialToMIR::GetTextureSampleAttributes(Em, TextureValue,
 	{
 		.SamplerSourceMode = SamplerSource,
 		.SamplerType = SamplerType,
-	};
+	});
 
 	for (int32 Row = -FilterWidth; Row <= FilterWidth; ++Row)
 	{
