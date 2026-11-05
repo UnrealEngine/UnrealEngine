@@ -472,26 +472,36 @@ public class WasmPlatform : Platform
 		RemoveUnloadedFiles(SC.StageDirectory, Params.ShortProjectName);
 		ApplyRelayout(Params, SC);
 		SplitDebugFiles(SC.StageDirectory);
-		// -archive copies only the stage folder; the debug files go beside it as <archive>/<platform>-Debug
-		if (Params.Archive && !String.IsNullOrEmpty(Params.ArchiveDirectoryParam))
+		// -archive copies only the stage folder, to SC.ArchiveDirectory: <archive>/<platform>, or <archive> itself when a folder in
+		// the archive path already starts with the platform's name (DeploymentContext). The debug files go beside it as
+		// <that folder>-Debug, and the launchers next to it serve it by its name
+		if (Params.Archive && !String.IsNullOrEmpty(Params.ArchiveDirectoryParam) && SC.ArchiveDirectory != null)
 		{
 			DirectoryReference DebugDirectory = new DirectoryReference(SC.StageDirectory.FullName.TrimEnd('\\', '/') + "-Debug");
-			DirectoryReference ArchiveDebug = DirectoryReference.Combine(new DirectoryReference(Params.ArchiveDirectoryParam), SC.FinalCookPlatform + "-Debug");
-			if (DirectoryReference.Exists(ArchiveDebug))
+			DirectoryReference ArchiveDebug = new DirectoryReference(SC.ArchiveDirectory.FullName.TrimEnd('\\', '/') + "-Debug");
+			// Archiving into the stage folder itself: the debug folder is already where it would be copied
+			if (ArchiveDebug == DebugDirectory)
 			{
-				DirectoryReference.Delete(ArchiveDebug, true);
+				Logger.LogInformation("Wasm: debug files already beside the archive in {ArchiveDebug}", ArchiveDebug);
 			}
-			if (DirectoryReference.Exists(DebugDirectory))
+			else
 			{
-				foreach (FileReference File in DirectoryReference.EnumerateFiles(DebugDirectory, "*", SearchOption.AllDirectories))
+				if (DirectoryReference.Exists(ArchiveDebug))
 				{
-					FileReference Target = FileReference.Combine(ArchiveDebug, File.MakeRelativeTo(DebugDirectory));
-					DirectoryReference.CreateDirectory(Target.Directory);
-					FileReference.Copy(File, Target, true);
+					DirectoryReference.Delete(ArchiveDebug, true);
 				}
-				Logger.LogInformation("Wasm: debug files archived to {ArchiveDebug}", ArchiveDebug);
+				if (DirectoryReference.Exists(DebugDirectory))
+				{
+					foreach (FileReference File in DirectoryReference.EnumerateFiles(DebugDirectory, "*", SearchOption.AllDirectories))
+					{
+						FileReference Target = FileReference.Combine(ArchiveDebug, File.MakeRelativeTo(DebugDirectory));
+						DirectoryReference.CreateDirectory(Target.Directory);
+						FileReference.Copy(File, Target, true);
+					}
+					Logger.LogInformation("Wasm: debug files archived to {ArchiveDebug}", ArchiveDebug);
+				}
 			}
-			WriteLaunchers(Params, SC, new DirectoryReference(Params.ArchiveDirectoryParam));
+			WriteLaunchers(Params, SC);
 		}
 		RemoveOrphanSiblings(SC.StageDirectory);
 		WriteTiers(Params, SC);
@@ -525,18 +535,35 @@ public class WasmPlatform : Platform
 	/// so the archive gets the engine's serve.py and a Play_(Game).bat / play-(game).sh beside the page folder. They serve the
 	/// page on the game's own local port (a stable origin keeps the browser's cached copy), open it in the default browser and
 	/// stop once its tab has been closed (serve.py --exit-after-session). They need Python 3; nothing goes into the page folder itself, which is what a host serves</summary>
-	static void WriteLaunchers(ProjectParams Params, DeploymentContext SC, DirectoryReference ArchiveRoot)
+	static void WriteLaunchers(ProjectParams Params, DeploymentContext SC)
 	{
+		// The page's folder as archived and the folder that holds it: the launchers go beside the page, never inside it
+		DirectoryReference ArchiveRoot = SC.ArchiveDirectory.ParentDirectory;
+		if (ArchiveRoot == null)
+		{
+			Logger.LogWarning("Wasm: no launcher in the archive, the page was archived to a drive root: {Archive}", SC.ArchiveDirectory);
+			return;
+		}
 		FileReference Serve = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools", "web", "serve.py");
 		if (!FileReference.Exists(Serve))
 		{
 			Logger.LogWarning("Wasm: no launcher in the archive, the engine's web server is missing: {Serve}", Serve);
 			return;
 		}
+		string Game = Params.ShortProjectName;
+		string PageFolder = SC.ArchiveDirectory.GetDirectoryName();
+		// The folder's name goes into the launchers' command lines (a .bat and a POSIX shell script): only a plain name, so no
+		// shell or batch syntax ($, `, %, quotes, ...) can reach them. Checked before anything is written into the archive
+		if (!System.Text.RegularExpressions.Regex.IsMatch(PageFolder, @"^[A-Za-z0-9._ -]+$"))
+		{
+			Logger.LogWarning("Wasm: no launcher in the archive: its folder name {Folder} has characters a launcher cannot quote safely (use letters, digits, '.', '_', '-' or spaces)", PageFolder);
+			return;
+		}
 		DirectoryReference.CreateDirectory(ArchiveRoot);
 		FileReference.Copy(Serve, FileReference.Combine(ArchiveRoot, "serve.py"), true);
-		string Game = Params.ShortProjectName;
-		string PageFolder = SC.FinalCookPlatform;
+		// The launchers' names carry the page folder when it isn't the platform's own (sibling archives such as Wasm/Release and
+		// Wasm/Shipping share a parent and would otherwise overwrite each other's launchers)
+		string LauncherSuffix = String.Equals(PageFolder, SC.FinalCookPlatform, StringComparison.OrdinalIgnoreCase) ? "" : "_" + PageFolder;
 		// The game's own port, the same on every launch: the page's data cache (sw.js, Cache Storage) belongs to the origin, port
 		// included, and with a free port each time (--port 0) every launch downloaded the whole game again. 8910-8989 from the
 		// game's name (FNV-1a; 8900 is -run's), and the next 9 when it is busy (serve.py --port-tries), so two games rarely share
@@ -579,15 +606,15 @@ public class WasmPlatform : Platform
 			"#!/bin/sh",
 			$"# Plays {Game} in the default browser: serves the {PageFolder} folder next to this file on local port {LauncherPort} and opens",
 			"# the page. The server stops about 10 seconds after the game's tab is closed. Needs Python 3. Run it with",
-			$"# 'sh play-{Game.ToLowerInvariant()}.sh' (an archive made on Windows cannot mark it executable).",
+			$"# 'sh play-{Game.ToLowerInvariant()}{LauncherSuffix}.sh' (an archive made on Windows cannot mark it executable).",
 			"cd \"$(dirname \"$0\")\" || exit 1",
 			"PY=$(command -v python3 || command -v python)",
 			"if [ -z \"$PY\" ]; then echo \"Python 3 is needed to serve the game on this computer: https://www.python.org/downloads/\"; exit 1; fi",
 			$"exec \"$PY\" -I -B serve.py {ServeArgs}",
 			"",
 		});
-		FileReference BatFile = FileReference.Combine(ArchiveRoot, $"Play_{Game}.bat");
-		FileReference ShFile = FileReference.Combine(ArchiveRoot, $"play-{Game.ToLowerInvariant()}.sh");
+		FileReference BatFile = FileReference.Combine(ArchiveRoot, $"Play_{Game}{LauncherSuffix}.bat");
+		FileReference ShFile = FileReference.Combine(ArchiveRoot, $"play-{Game.ToLowerInvariant()}{LauncherSuffix}.sh");
 		File.WriteAllText(BatFile.FullName, Bat, new UTF8Encoding(false));
 		File.WriteAllText(ShFile.FullName, Sh, new UTF8Encoding(false));
 		if (!OperatingSystem.IsWindows())
