@@ -337,7 +337,7 @@ static bool ConvertLODRenderData(
 				const uint32 FirstInfluence = InfluenceOffset ? *InfluenceOffset * NumWeightsPerVertex : 0;
 				const FSkelMeshRenderSection* Section = SrcVertexSections[SrcVID];
 				const bool bHasOverride = InfluenceOffset && Section
-					&& static_cast<int64>(FirstInfluence + NumWeightsPerVertex) * BoneWeightByteSize <= ProfileData->BoneWeights.Num();
+					&& (static_cast<int64>(FirstInfluence) + NumWeightsPerVertex) * BoneWeightByteSize <= ProfileData->BoneWeights.Num();
 
 				FSkinWeightInfo WeightInfo = {};
 				if (bHasOverride)
