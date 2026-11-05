@@ -4588,6 +4588,11 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMa
 	return (bIsVirtualTexture && (UseVirtualTexturing(ShaderPlatform) || bForceVirtualTexture)) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
 }
 
+EMaterialSamplerType FEmitter::GetTextureSampleSamplerType(FValueRef Texture, EMaterialSamplerType SamplerType) const
+{
+	return MapSamplerTypeForTexture(Texture, SamplerType, GetShaderPlatform());
+}
+
 static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Texture, const FTextureSampleAttributes& BaseAttributes, FValueRef TexCoord,
 	FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, ETextureMipValueMode MipValueMode = TMVM_None, FValueRef MipValue = {})
 {
@@ -4698,10 +4703,10 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 // For a sample without automatic view mip bias this returns the bias its sampler carries elsewhere: the view's full material
 // bias for the shared samplers (View.MaterialTextureBilinearWrapedSampler, View.MaterialTextureBilinearClampedSampler,
 // View.LandscapeWeightmapSampler), r.MipMapLODBias alone for a 2D texture's own sampler. Returns a null value where no bias is
-// needed (other platforms, virtual textures, other texture types).
-static FValueRef GetWebSamplerMipBias(FEmitter& Em, FValueRef Texture, EMaterialSamplerType SamplerType, ESamplerSourceMode SamplerSource)
+// needed (other platforms, texture types other than 2D).
+static FValueRef GetWebSamplerMipBias(FEmitter& Em, FValueRef Texture, ESamplerSourceMode SamplerSource)
 {
-	if (!IsWebGPUShaderPlatform(Em.GetShaderPlatform()) || IsVirtualSamplerType(SamplerType) || Texture->Type.GetKind() != ETypeKind::Texture2D)
+	if (!IsWebGPUShaderPlatform(Em.GetShaderPlatform()) || Texture->Type.GetKind() != ETypeKind::Texture2D)
 	{
 		return {};
 	}
@@ -4717,10 +4722,11 @@ static FValueRef GetWebSamplerMipBias(FEmitter& Em, FValueRef Texture, EMaterial
 }
 
 // The automatic view mip bias. On the web shader platforms View.MaterialTextureMipBias also carries r.MipMapLODBias (see
-// GetWebSamplerMipBias), which virtual textures ignore, so there they take the upsampling bias alone, as on other RHIs.
-static FValueRef GetAutomaticViewMipBias(FEmitter& Em, EMaterialSamplerType SamplerType)
+// GetWebSamplerMipBias), so there a sample that ignores it (FTextureSampleAttributes::bIgnoreMipMapLODBias) takes the
+// upsampling bias alone, as on other RHIs.
+static FValueRef GetAutomaticViewMipBias(FEmitter& Em, const FTextureSampleAttributes& Attributes)
 {
-	if (IsWebGPUShaderPlatform(Em.GetShaderPlatform()) && IsVirtualSamplerType(SamplerType))
+	if (IsWebGPUShaderPlatform(Em.GetShaderPlatform()) && Attributes.bIgnoreMipMapLODBias)
 	{
 		return Em.Operator(UO_Logarithm2, Em.Builtin(EBuiltin::TextureDerivativeMultiply));
 	}
@@ -4728,9 +4734,9 @@ static FValueRef GetAutomaticViewMipBias(FEmitter& Em, EMaterialSamplerType Samp
 }
 
 // The mip bias a sample adds in the shader: the automatic view mip bias, or else the web sampler bias (null where none).
-static FValueRef GetShaderMipBias(FEmitter& Em, FValueRef Texture, bool bAutomaticViewMipBias, EMaterialSamplerType SamplerType, ESamplerSourceMode SamplerSource)
+static FValueRef GetShaderMipBias(FEmitter& Em, FValueRef Texture, bool bAutomaticViewMipBias, const FTextureSampleAttributes& Attributes)
 {
-	return bAutomaticViewMipBias ? GetAutomaticViewMipBias(Em, SamplerType) : GetWebSamplerMipBias(Em, Texture, SamplerType, SamplerSource);
+	return bAutomaticViewMipBias ? GetAutomaticViewMipBias(Em, Attributes) : GetWebSamplerMipBias(Em, Texture, Attributes.SamplerSourceMode);
 }
 
 FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
@@ -4786,7 +4792,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	PrototypeVertex.Mode = ETextureReadMode::MipLevel;
 	PrototypeVertex.MipValue = ConstantZero(EScalarKind::Float);
 
-	if (FValueRef ViewMaterialTextureMipBias = GetShaderMipBias(*this, Texture, bAutomaticViewMipBias, SamplerType, BaseAttributes.SamplerSourceMode); ViewMaterialTextureMipBias.IsValid())
+	if (FValueRef ViewMaterialTextureMipBias = GetShaderMipBias(*this, Texture, bAutomaticViewMipBias, BaseAttributes); ViewMaterialTextureMipBias.IsValid())
 	{
 		PrototypePixel.Mode = ETextureReadMode::MipBias;
 		PrototypePixel.MipValue = ViewMaterialTextureMipBias;
@@ -4852,7 +4858,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	Prototype.SamplerType = SamplerType;
 	Prototype.PrecisionFlags = BaseAttributes.Precision;
 
-	if (FValueRef ShaderMipBias = GetShaderMipBias(*this, Texture, bAutomaticViewMipBias, SamplerType, BaseAttributes.SamplerSourceMode); ShaderMipBias.IsValid())
+	if (FValueRef ShaderMipBias = GetShaderMipBias(*this, Texture, bAutomaticViewMipBias, BaseAttributes); ShaderMipBias.IsValid())
 	{
 		Prototype.MipValue = Operator(BO_Add, MipLevel, ShaderMipBias);
 	}
@@ -4886,7 +4892,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
-	if (FValueRef ShaderMipBias = GetShaderMipBias(*this, Texture, bAutomaticViewMipBias, SamplerType, BaseAttributes.SamplerSourceMode); ShaderMipBias.IsValid())
+	if (FValueRef ShaderMipBias = GetShaderMipBias(*this, Texture, bAutomaticViewMipBias, BaseAttributes); ShaderMipBias.IsValid())
 	{
 		MipBias = Operator(BO_Add, MipBias, ShaderMipBias);
 	}
@@ -4965,11 +4971,11 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	Prototype.PrecisionFlags = BaseAttributes.Precision;
 
 	FValueRef ViewMaterialTextureDerivativeMultiply = bAutomaticViewMipBias ? Builtin(EBuiltin::TextureDerivativeMultiply) : FValueRef{};
-	if (IsWebGPUShaderPlatform(GetShaderPlatform()) && !IsVirtualSamplerType(SamplerType))
+	if (IsWebGPUShaderPlatform(GetShaderPlatform()) && !BaseAttributes.bIgnoreMipMapLODBias)
 	{
 		// On the web shader platforms the derivatives also carry the bias the sampler has on other RHIs: the view's full
 		// material bias with automatic view mip bias, else the web sampler bias (see GetWebSamplerMipBias).
-		FValueRef ShaderMipBias = bAutomaticViewMipBias ? Builtin(EBuiltin::TextureMipBias) : GetWebSamplerMipBias(*this, Texture, SamplerType, BaseAttributes.SamplerSourceMode);
+		FValueRef ShaderMipBias = bAutomaticViewMipBias ? Builtin(EBuiltin::TextureMipBias) : GetWebSamplerMipBias(*this, Texture, BaseAttributes.SamplerSourceMode);
 		ViewMaterialTextureDerivativeMultiply = ShaderMipBias.IsValid() ? Operator(UO_Exponential2, ShaderMipBias) : FValueRef{};
 	}
 
