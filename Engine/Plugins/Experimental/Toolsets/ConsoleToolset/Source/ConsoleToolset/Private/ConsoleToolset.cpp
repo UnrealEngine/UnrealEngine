@@ -161,7 +161,9 @@ void UConsoleToolset::SetCVarValue(const FString& Name, const FString& Value)
 	}
 	else if (CVar->IsVariableInt())
 	{
-		int32 Parsed; if (!FDefaultValueHelper::ParseInt(Value, Parsed)) ExpectedType = TEXT("int");
+		// ParseInt also accepts hex ("0x10") and C-style octal ("010"), but Set() below reads the text as decimal, so
+		// such text would report success and store a different value. Only text that reads the same as decimal is accepted.
+		int32 Parsed; if (!FDefaultValueHelper::ParseInt(Value, Parsed) || FCString::Atoi(*Value) != Parsed) ExpectedType = TEXT("int");
 	}
 	else if (CVar->IsVariableFloat())
 	{
