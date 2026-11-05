@@ -24,9 +24,12 @@ namespace UnrealBuildTool
 		[CommandLine("-NoWasmLowerMemory64", Value = "false")]
 		public bool bLowerMemory64 = true;
 
-		/// <summary>Initial wasm heap in MB</summary>
+		/// <summary>Initial wasm heap in MB. The heap grows past it as needed (up to MaximumMemoryMB), so this is a starting size,
+		/// not a limit. 512 rather than 1024: on an iPhone, where the tab gets one ~1.95 GB budget for CPU and GPU memory together,
+		/// Lyra died in the menu with 1024 and played a match with 512 (Lyra's heap tops out at about 500 MB on the mobile tier).
+		/// 256 made the heap grow during the first map load, and a shader read then failed</summary>
 		[CommandLine("-WasmInitialMemoryMB=")]
-		public int InitialMemoryMB = 1024;
+		public int InitialMemoryMB = 512;
 
 		/// <summary>Maximum wasm heap in MB</summary>
 		[CommandLine("-WasmMaximumMemoryMB=")]
