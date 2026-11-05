@@ -8916,6 +8916,41 @@ bool URigHierarchy::ReorderElement(FRigBaseElement* InElement, int32 InIndex)
 		InIndex = FMath::Min<int32>(InIndex, LocalElements.Num() - 1);
 		const int32 LowerBound = FMath::Min<int32>(InIndex, CurrentIndex);
 		const int32 UpperBound = FMath::Max<int32>(InIndex, CurrentIndex);
+
+		// Grow PoseVersionPerElement over the moved range when it tracks any element,
+		// so every moved element's pose version has a slot to move to.
+		const bool bTracksPoseVersions = !PoseVersionPerElement.IsEmpty();
+		if (bTracksPoseVersions)
+		{
+			int32 MaxGlobalIndex = INDEX_NONE;
+			for (int32 LocalIndex = LowerBound; LocalIndex <= UpperBound; LocalIndex++)
+			{
+				MaxGlobalIndex = FMath::Max<int32>(MaxGlobalIndex, GlobalIndices[LocalIndex]);
+			}
+
+			if (!PoseVersionPerElement.IsValidIndex(MaxGlobalIndex))
+			{
+				PoseVersionPerElement.SetNumZeroed(MaxGlobalIndex + 1);
+			}
+		}
+
+		// Read each moved element's metadata index, selection state and pose version at its previous
+		// global index before the loop below overwrites those slots, so all three stay with the element.
+		FRigHierarchyStorage& HierarchyStorage = GetRigHierarchyStorage();
+		TArray<int32>& MetadataIndexLookup = HierarchyStorage.GetElementMetadataIndexLookup();
+		TArray<int32> MovedMetadataStorageIndices;
+		TBitArray<> MovedSelectedStates;
+		TArray<int32> MovedPoseVersions;
+		MovedMetadataStorageIndices.Reserve(UpperBound - LowerBound + 1);
+		MovedPoseVersions.Reserve(UpperBound - LowerBound + 1);
+		for (int32 LocalIndex = LowerBound; LocalIndex <= UpperBound; LocalIndex++)
+		{
+			const int32 PreviousGlobalIndex = LocalElements[LocalIndex]->GetIndex();
+			MovedMetadataStorageIndices.Add(MetadataIndexLookup[PreviousGlobalIndex]);
+			MovedSelectedStates.Add(HierarchyStorage.IsElementSelected(PreviousGlobalIndex));
+			MovedPoseVersions.Add(bTracksPoseVersions ? PoseVersionPerElement[PreviousGlobalIndex] : 0);
+		}
+
 		for (int32 LocalIndex = LowerBound; LocalIndex <= UpperBound; LocalIndex++)
 		{
 			const int32 GlobalIndex = GlobalIndices[LocalIndex];
@@ -8923,6 +8958,14 @@ bool URigHierarchy::ReorderElement(FRigBaseElement* InElement, int32 InIndex)
 			Elements[GlobalIndex] = Element;
 			Element->Index = GlobalIndex;
 			GetElementIndexLookupMutable().FindOrAdd(Element->Key) = GlobalIndex;
+
+			const int32 MovedIndex = LocalIndex - LowerBound;
+			MetadataIndexLookup[GlobalIndex] = MovedMetadataStorageIndices[MovedIndex];
+			HierarchyStorage.SetElementSelected(GlobalIndex, MovedSelectedStates[MovedIndex]);
+			if (bTracksPoseVersions)
+			{
+				PoseVersionPerElement[GlobalIndex] = MovedPoseVersions[MovedIndex];
+			}
 		}
 		COW_TRACEF("Mutated topo=0x%p op=Reorder key=%ls newLocalIndex=%d owner=%ls",
 			RigHierarchyTopology.Get(),
