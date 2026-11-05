@@ -1143,8 +1143,26 @@ UStruct* FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(UObject*
 	PlaceholderType->Bind();
 	PlaceholderType->StaticLink(/*bRelinkExistingProperties =*/ true);
 
+	UClass* PlaceholderTypeAsClass = Cast<UClass>(PlaceholderType);
+	if (PlaceholderTypeAsClass)
+	{
+		PlaceholderTypeAsClass->ClassFlags |= Private::PropertyBagPlaceholderClassFlags;
+
+		// Must be set before the CDO exists: without it, construction and post-load skip subobject instancing, so
+		// placeholder objects would share (and mutate) the super CDO's default subobjects.
+		if (const UClass* SuperClass = Cast<UClass>(SuperStruct))
+		{
+			PlaceholderTypeAsClass->ClassFlags |= (SuperClass->ClassFlags & CLASS_HasInstancedReference);
+		}
+	}
+
+	// Use the property bag repository for now to register property bag placeholder types for query purposes.
+	// Registered after the placeholder class flags (lookups early-out on them) and before the CDO is constructed.
+	// Note: Object lifetimes of this type and its instances depend on existing references that are serialized.
+	FPropertyBagPlaceholderTypeRegistry::Get().Add(PlaceholderType);
+
 	// Extra configuration needed for class types.
-	if (UClass* PlaceholderTypeAsClass = Cast<UClass>(PlaceholderType))
+	if (PlaceholderTypeAsClass)
 	{
 		// Create and configure its CDO as if it were loaded - for non-native class types, this is required.
 		UObject* PlaceholderClassDefaults = PlaceholderTypeAsClass->GetDefaultObject();
@@ -1155,8 +1173,6 @@ UStruct* FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(UObject*
 		{
 			PlaceholderTypeAsClass->PostLoadDefaultObject(PlaceholderClassDefaults);
 		}
-
-		PlaceholderTypeAsClass->ClassFlags |= Private::PropertyBagPlaceholderClassFlags;
 
 		// Required by garbage collection for class types.
 		PlaceholderTypeAsClass->AssembleReferenceTokenStream();
@@ -1173,10 +1189,6 @@ UStruct* FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(UObject*
 	PlaceholderType->SetMetaData(TEXT("DisplayName"),
 		*FString::Printf(TEXT("(Missing Class) %s"), *PlaceholderType->GetName()));
 #endif
-
-	// Use the property bag repository for now to register property bag placeholder types for query purposes.
-	// Note: Object lifetimes of this type and its instances depend on existing references that are serialized.
-	FPropertyBagPlaceholderTypeRegistry::Get().Add(PlaceholderType);
 
 	return PlaceholderType;
 }

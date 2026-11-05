@@ -749,6 +749,15 @@ void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) 
 	// By excluding object properties that fit into either scenario from subobject instancing on the CDO, we can avoid this.
 	if (Obj == GetDefaultObject(/*bCreateIfNeeded =*/false))
 	{
+#if WITH_EDITOR
+		// A placeholder type has no Verse initializer or serialized CDO to repopulate excluded members, so its CDO must
+		// instance everything inherited from the super CDO.
+		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(this))
+		{
+			return;
+		}
+#endif
+
 #if WITH_VERSE_BPVM
 		// There's no reason to exclude anything if we don't have an archetype to initialize from that would need instancing.
 		const UObject* ObjArchetype = ObjectInitializer.GetArchetype();
