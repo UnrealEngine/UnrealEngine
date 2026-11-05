@@ -42,9 +42,6 @@ struct AUTORTFM_DISABLE VProgram : VCell
 	VIntrinsics& GetIntrinsics() const { return *Intrinsics.Get(); }
 	void AddIntrinsics(FAllocationContext Context, VIntrinsics& InIntrinsics) { Intrinsics.Set(Context, InIntrinsics); }
 
-	VFunction& GetUpdatePersistentWeakMapPlayer() const { return *UpdatePersistentWeakMapPlayer.Get(); }
-	void AddUpdatePersistentWeakMapPlayer(FAllocationContext Context, VFunction& InUpdatePersistentWeakMapPlayer) { UpdatePersistentWeakMapPlayer.Set(Context, InUpdatePersistentWeakMapPlayer); }
-
 	COREUOBJECT_API void Reset(FAllocationContext Context);
 
 	static VProgram& New(FAllocationContext Context, uint32 Capacity)
@@ -67,7 +64,6 @@ private:
 	TMap<TObjectPtr<UField>, TWriteBarrier<VValue>> ImportMap; // For reverse lookup UField -> VNamedType
 	TMap<TObjectPtr<UField>, TWriteBarrier<VValue>> ShapeMap;  // For reverse lookup UStruct -> VShape
 	TWriteBarrier<VIntrinsics> Intrinsics;
-	TWriteBarrier<VFunction> UpdatePersistentWeakMapPlayer;
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

@@ -3,6 +3,8 @@
 Joined<public><native>(:string, :persistent_key, :any)<decides>:void
 Dropped<public><native>(:persistent_key):void
 RecordUpdates<public><native>():void
+# Each update is (path, relative path, key, value), where value is the JSON reported to the save
+# service decoded back into the `weak_map`'s value type, as it would be when the player rejoins.
 TakeRecordedUpdates<public><native>():[]tuple(string, string, persistent_key, comparable)
 GetOrCreateKey<public><native>(:int)<allocates>:persistent_key
 

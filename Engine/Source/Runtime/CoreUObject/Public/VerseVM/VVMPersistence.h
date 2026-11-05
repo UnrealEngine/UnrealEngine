@@ -256,6 +256,7 @@ public:
 	virtual void TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, const void* Data) = 0;
 #else
 	AUTORTFM_DISABLE virtual void TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, VValue Value) = 0;
+	AUTORTFM_DISABLE virtual VValue TestOnly_FromPersistentJson(const FString& Path, const FJsonValue& Value) = 0;
 #endif
 
 	/**

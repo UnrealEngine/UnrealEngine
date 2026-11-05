@@ -29,7 +29,6 @@ void VProgram::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(ImportMap.begin(), ImportMap.end(), TEXT("ImportMap"));
 	Visitor.Visit(ShapeMap.begin(), ShapeMap.end(), TEXT("ShapeMap"));
 	Visitor.Visit(Intrinsics, TEXT("Intrinsics"));
-	Visitor.Visit(UpdatePersistentWeakMapPlayer, TEXT("UpdatePersistentWeakMapPlayer"));
 }
 
 void VProgram::ConductCensusImpl()

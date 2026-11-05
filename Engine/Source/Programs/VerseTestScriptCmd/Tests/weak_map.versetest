@@ -451,12 +451,18 @@ assert:
 
     Updates := Persistence.TakeRecordedUpdates()
 
-    Updates.Length >= 1
+    # Each write is reported, except by the BPVM without AutoRTFM, which reports each key once
+    # per transaction.
+    if (IsAutoRTFMEnabled[]):
+        Updates.Length = 2
+    else:
+        Updates.Length = 1
 
     for (Update : Updates):
         Update(0) = "Verse.org/VerseTests/PartialRefCall.Data"
         Update(1) = "PartialRefCall.Data"
         Update(2) = PersistentKey3
+        verse_vm_only{Update(3) = struct1{Data1 := 3, Data2 := 2}}
 
 # Repeatedly set partial data
 assert:
@@ -473,13 +479,17 @@ assert:
     PartialRefCall.Data[PersistentKey3].Data2 = 4
 
     Updates := Persistence.TakeRecordedUpdates()
-    
-    Updates.Length >= 1
+
+    if (IsAutoRTFMEnabled[]):
+        Updates.Length = 2
+    else:
+        Updates.Length = 1
 
     for (Update : Updates):
         Update(0) = "Verse.org/VerseTests/PartialRefCall.Data"
         Update(1) = "PartialRefCall.Data"
         Update(2) = PersistentKey3
+        verse_vm_only{Update(3) = struct1{Data1 := 3, Data2 := 4}}
 
 # Set data, then fail
 assert:
@@ -519,13 +529,18 @@ assert:
     PartialRefCall.Data[PersistentKey3].Data2 = 8
 
     Updates := Persistence.TakeRecordedUpdates()
-    
-    Updates.Length >= 1
+
+    # The writes in the failed nested transaction are not reported.
+    if (IsAutoRTFMEnabled[]):
+        Updates.Length = 2
+    else:
+        Updates.Length = 1
 
     for (Update : Updates):
         Update(0) = "Verse.org/VerseTests/PartialRefCall.Data"
         Update(1) = "PartialRefCall.Data"
         Update(2) = PersistentKey3
+        verse_vm_only{Update(3) = struct1{Data1 := 7, Data2 := 8}}
 
 # Test moving to invalid key
 assert:

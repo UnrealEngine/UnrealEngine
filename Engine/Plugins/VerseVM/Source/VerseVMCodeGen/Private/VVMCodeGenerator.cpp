@@ -951,7 +951,8 @@ public:
 		EmitReturn(GetLocation(Function), AsValueOperand(Result));
 	}
 
-	CCodeResult CompileExpression(const uLang::CExpressionBase& IrNode)
+	// bNotifyWeakMapRefCall is a hack to implement persistence without live variables.
+	CCodeResult CompileExpression(const uLang::CExpressionBase& IrNode, bool bNotifyWeakMapRefCall = false)
 	{
 		switch (IrNode.GetNodeType())
 		{
@@ -1014,7 +1015,7 @@ public:
 			case uLang::EAstNodeType::Identifier_Enum: // CExprEnumerationType - Enum name
 				return CompileIdentifierEnum(static_cast<const uLang::CExprEnumerationType&>(IrNode));
 			case uLang::EAstNodeType::Identifier_Data: // CExprIdentifierData - Scoped data-definition (class member, local, etc.)
-				return CompileIdentifierData(static_cast<const uLang::CExprIdentifierData&>(IrNode));
+				return CompileIdentifierData(static_cast<const uLang::CExprIdentifierData&>(IrNode), bNotifyWeakMapRefCall);
 			case uLang::EAstNodeType::Identifier_TypeAlias: // CExprIdentifierTypeAlias - Access to type alias
 				return CompileIdentifierTypeAlias(static_cast<const uLang::CExprIdentifierTypeAlias&>(IrNode));
 			case uLang::EAstNodeType::Identifier_TypeVariable: // CExprIdentifierTypeVariable - Access to a type variable
@@ -1050,7 +1051,7 @@ public:
 
 			// Invocations
 			case uLang::EAstNodeType::Invoke_Invocation: // CExprInvocation - Routine call - expr1.call(expr2, expr3)
-				return CompileInvocation(static_cast<const uLang::CExprInvocation&>(IrNode));
+				return CompileInvocation(static_cast<const uLang::CExprInvocation&>(IrNode), bNotifyWeakMapRefCall);
 #if 0
 			case EAstNodeType::Invoke_UnaryArithmetic: // CExprUnaryArithmetic - negation
 				return CompileUnaryArithmetic(static_cast<const CExprUnaryArithmetic&>(IrNode));
@@ -1665,11 +1666,11 @@ public:
 	}
 
 	template <typename NodeType>
-	CCodeResult GetIdentifierBase(const NodeType& IrNode)
+	CCodeResult GetIdentifierBase(const NodeType& IrNode, bool bNotifyWeakMapRefCall)
 	{
 		if (const uLang::CExpressionBase* ContextExpr = IrNode.Context().Get())
 		{
-			return CompileExpression(*ContextExpr);
+			return CompileExpression(*ContextExpr, bNotifyWeakMapRefCall);
 		}
 		else
 		{
@@ -1710,7 +1711,7 @@ public:
 		return Result;
 	}
 
-	CCodeResult CompileIdentifierData(const uLang::CExprIdentifierData& Ident)
+	CCodeResult CompileIdentifierData(const uLang::CExprIdentifierData& Ident, bool bNotifyWeakMapRefCall)
 	{
 		const uLang::CDefinition& Definition = Ident._DataDefinition;
 
@@ -1738,7 +1739,7 @@ public:
 				return SymbolToResult.Lookup(&Definition);
 			}
 
-			CCodeResult Object = GetIdentifierBase(Ident);
+			CCodeResult Object = GetIdentifierBase(Ident, bNotifyWeakMapRefCall);
 			FLocation Location = GetLocation(Ident);
 			FRegisterIndex Result = Emitter.AllocateRegister(Location);
 			Emitter.LoadField(
@@ -1956,7 +1957,7 @@ public:
 		const uLang::CScope& DefinitionScope = Function._EnclosingScope;
 		if (DefinitionScope.GetKind() == uLang::CScope::EKind::Class)
 		{
-			CCodeResult Object = GetIdentifierBase(IrNode);
+			CCodeResult Object = GetIdentifierBase(IrNode, /*bNotifyWeakMapRefCall*/ false);
 			const uLang::CUTF8String FunctionName = Function.GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetDecoratedName();
 			VUniqueString& FieldName = ToUniqueString(Config.Context, FunctionName);
 			FLocation Location = GetLocation(IrNode);
@@ -2106,7 +2107,7 @@ public:
 		return FastFailureIntrinsicsMap;
 	}
 
-	uLang::TOptional<CCodeResult> TryCompileIntrinsicInvocation(const uLang::CExprInvocation& Invocation, bool bMutableSetContext = false)
+	uLang::TOptional<CCodeResult> TryCompileIntrinsicInvocation(const uLang::CExprInvocation& Invocation, bool bNotifyWeakMapRefCall)
 	{
 		if (Invocation.GetCallee()->GetNodeType() != uLang::EAstNodeType::Identifier_Function)
 		{
@@ -2165,20 +2166,40 @@ public:
 				FLocation ArgLocation = GetLocation(*Arguments[0]);
 				FRegisterIndex Resolved = Emitter.AllocateRegister(ArgLocation);
 				Emitter.FreezeIfAccessor(ArgLocation, Resolved, AsValueOperand(Value));
-				ArgumentOperands.Add(Resolved);
 
 				const FLocation Location = GetLocation(Invocation);
 				const FRegisterIndex Result = Emitter.AllocateRegister(Location);
-				Emitter.LengthWithEffects(Location, Result, ArgumentOperands[0]);
+				Emitter.LengthWithEffects(Location, Result, Resolved);
 				return CCodeResult(Result);
 			}
-			else
+
+			// Notify the save service of persistent map writes
+			if (EmitIntrinsicFn && *EmitIntrinsicFn == EmitRefLookup)
 			{
-				// Evaluate the arguments
-				for (const uLang::CExpressionBase* Argument : Arguments)
+				ArgumentOperands.Add(AsValueOperand(CompileExpression(*Arguments[0], bNotifyWeakMapRefCall)));
+				ArgumentOperands.Add(AsValueOperand(CompileExpression(*Arguments[1])));
+				CCodeResult Result = EmitRefLookup(
+					Emitter,
+					GetLocation(Invocation),
+					ArgumentOperands,
+					Config.OutProgram.GetIntrinsics());
+
+				if (IntrinsicFunc == Config.InProgram._WeakMapRefCallOp0 && bNotifyWeakMapRefCall)
 				{
-					ArgumentOperands.Add(AsValueOperand(CompileExpression(*Argument)));
+					EmitNotifyPersistentMapMutation(
+						Emitter,
+						GetLocation(Invocation),
+						ArgumentOperands,
+						Config.OutProgram.GetIntrinsics());
 				}
+
+				return Result;
+			}
+
+			// Evaluate the arguments
+			for (const uLang::CExpressionBase* Argument : Arguments)
+			{
+				ArgumentOperands.Add(AsValueOperand(CompileExpression(*Argument)));
 			}
 
 			if (EmitFastFailIntrinsicFn)
@@ -2299,7 +2320,7 @@ public:
 		}
 	}
 
-	CCodeResult CompileInvocation(const uLang::CExprInvocation& Invocation)
+	CCodeResult CompileInvocation(const uLang::CExprInvocation& Invocation, bool bNotifyWeakMapRefCall)
 	{
 		// Record constructor calls made in class member default initializers and module level data definitions.
 		if (CurrentGlobalInitializer)
@@ -2337,7 +2358,7 @@ public:
 			}
 		}
 
-		if (uLang::TOptional<CCodeResult> Result = TryCompileIntrinsicInvocation(Invocation))
+		if (uLang::TOptional<CCodeResult> Result = TryCompileIntrinsicInvocation(Invocation, bNotifyWeakMapRefCall))
 		{
 			return *Result;
 		}
@@ -3853,7 +3874,7 @@ public:
 
 			V_DIE_UNLESS(Identifier.Context().Get());
 			uLang::CExpressionBase& BaseExpr = *Identifier.Context();
-			FValueOperand Base = AsValueOperand(CompileExpression(BaseExpr));
+			FValueOperand Base = AsValueOperand(CompileExpression(BaseExpr, /*bNotifyWeakMapRefCall*/ true));
 
 			VUniqueString& FieldName = ToUniqueString(Config.Context, DecoratedName(Identifier._DataDefinition));
 
@@ -3933,7 +3954,7 @@ public:
 			V_DIE_UNLESS(SubExprs.Num() == 2);
 
 			uLang::CExpressionBase& BaseExpr = *SubExprs[0];
-			FValueOperand Base = AsValueOperand(CompileExpression(BaseExpr));
+			FValueOperand Base = AsValueOperand(CompileExpression(BaseExpr, /*bNotifyWeakMapRefCall*/ true));
 
 			uLang::CExpressionBase& KeyExpr = *SubExprs[1];
 			FValueOperand Key = AsValueOperand(CompileExpression(KeyExpr));
@@ -3957,6 +3978,8 @@ public:
 
 			if (Set._LiveScope)
 			{
+				// Live variable re-evaluation won't know to notify persistence.
+				V_DIE_IF(&Callee._Function == Config.InProgram._WeakMapRefCallOp0);
 				return CompileCallSetLive(InvocationLocation, Base, Key, *Set._LiveScope, CompileRight);
 			}
 
@@ -3982,6 +4005,15 @@ public:
 				// and cancel any live task.
 				// TODO: We can create a specialized opcode just for that.
 				Emitter.CallSet(InvocationLocation, Base, Key, MeltedLHSArray);
+				if (&Callee._Function == Config.InProgram._WeakMapRefCallOp0)
+				{
+					TArray<FValueOperand, TFixedAllocator<2>> ArgumentOperands{Base, Key};
+					EmitNotifyPersistentMapMutation(
+						Emitter,
+						GetLocation(Invocation),
+						ArgumentOperands,
+						Config.OutProgram.GetIntrinsics());
+				}
 				Emitter.Jump(InvocationLocation, DoneLabel);
 
 				Emitter.BindLabel(SlowPathLabel);
@@ -3993,6 +4025,15 @@ public:
 				FRegisterIndex MeltedResult = Emitter.AllocateRegister(InvocationLocation);
 				Emitter.Melt(InvocationLocation, MeltedResult, FrozenResult);
 				Emitter.CallSet(InvocationLocation, Base, Key, MeltedResult);
+				if (&Callee._Function == Config.InProgram._WeakMapRefCallOp0)
+				{
+					TArray<FValueOperand, TFixedAllocator<2>> ArgumentOperands{Base, Key};
+					EmitNotifyPersistentMapMutation(
+						Emitter,
+						GetLocation(Invocation),
+						ArgumentOperands,
+						Config.OutProgram.GetIntrinsics());
+				}
 
 				Emitter.BindLabel(DoneLabel);
 				// Our result isn't used, so we just return false.
@@ -4003,6 +4044,15 @@ public:
 			FRegisterIndex MeltedRight = Emitter.AllocateRegister(InvocationLocation);
 			Emitter.Melt(InvocationLocation, MeltedRight, AsValueOperand(Right));
 			Emitter.CallSet(InvocationLocation, Base, Key, MeltedRight);
+			if (&Callee._Function == Config.InProgram._WeakMapRefCallOp0)
+			{
+				TArray<FValueOperand, TFixedAllocator<2>> ArgumentOperands{Base, Key};
+				EmitNotifyPersistentMapMutation(
+					Emitter,
+					GetLocation(Invocation),
+					ArgumentOperands,
+					Config.OutProgram.GetIntrinsics());
+			}
 
 			return Right;
 		}
@@ -7116,45 +7166,6 @@ public:
 			}
 		}
 	}
-
-	static VFunction& CompileUpdatePersistentWeakMapPlayer(const FVmCodeGeneratorConfig& Config)
-	{
-		VUniqueString& FunctionName = VUniqueString::New(Config.Context, "__UpdatePersistentWeakMapPlayer__");
-		FOpEmitter Emitter(Config.Context, FunctionName, FunctionName, nullptr /*Package*/, true, 2, 0);
-
-		FLocation Location = EmptyLocation();
-		FOpEmitter::FLabel BeginLabel = Emitter.AllocateLabel();
-		FOpEmitter::FLabel YieldLabel = Emitter.AllocateLabel();
-
-		Emitter.BeginTask(Location, Emitter.AllocateRegister(Location), /*Parent*/ FValueOperand(), /*bAddToTaskGroup*/ false, YieldLabel);
-
-		Emitter.BeginAwait(Location);
-		Emitter.BindLabel(BeginLabel);
-		Emitter.NoteUnwind();
-		FRegisterIndex Value = Emitter.AllocateRegister(Location);
-		Emitter.Call(
-			Location,
-			Value,
-			Emitter.Argument(0),
-			TArray<FValueOperand>{Emitter.Argument(1)},
-			TArray<TWriteBarrier<VUniqueString>>{},
-			TArray<FValueOperand>{},
-			false);
-		FRegisterIndex FrozenValue = Emitter.AllocateRegister(Location);
-		Emitter.Freeze(Location, FrozenValue, Value);
-		TArray<FValueOperand> Arguments = {Emitter.Argument(0), Emitter.Argument(1), FrozenValue};
-		EmitNotifyPersistentMapMutation(Emitter, Location, Arguments, Config.OutProgram.GetIntrinsics());
-		Emitter.EndAwait(Location);
-		Emitter.Yield(Location, BeginLabel);
-
-		Emitter.EndTask(Location, Emitter.NoRegister(), Emitter.NoRegister(), FValueOperand(), FValueOperand(), FValueOperand());
-		Emitter.BindLabel(YieldLabel);
-		Emitter.ReturnTrailed(Location, Emitter.AllocateConstant(GlobalFalse()));
-
-		VProcedure& Code = Emitter.MakeProcedure(Config.Context);
-		VFunction& Function = VFunction::New(Config.Context, Code, GlobalFalse());
-		return Function;
-	}
 };
 
 //=======================================================================================
@@ -7338,11 +7349,6 @@ VFunction& FVmCodeGenerator::CompileGlobalInitializers(
 	VMutableArray& AllProcedures)
 {
 	return FVmCodeGeneratorImpl::CompileGlobalInitializers(Config, Outer, GlobalInitializers, AllProcedures);
-}
-
-VFunction& FVmCodeGenerator::CompileUpdatePersistentWeakMapPlayer()
-{
-	return FVmCodeGeneratorImpl::CompileUpdatePersistentWeakMapPlayer(Config);
 }
 } // namespace Verse
 

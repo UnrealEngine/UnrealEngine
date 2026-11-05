@@ -2511,31 +2511,13 @@ class AUTORTFM_DISABLE FInterpreter
 				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, CurrentBatchedRefs, CurrentLiveTask);
 			}
 			PMap->AddTransactionally(Context, Argument, ValueToSet);
-
 			if (ExistingValue.IsUninitialized())
 			{
 				if (!SignalKeySetAwaiters(*PMap, IncomingEffectToken, CurrentBatchedRefs))
 				{
 					RUNTIME_ERROR();
 				}
-
-				VFunction& Function = GlobalProgram->GetUpdatePersistentWeakMapPlayer();
-				VRestValue* Dest = nullptr;
-				TArray<TWriteBarrier<VValue>> ArgumentArray = {TWriteBarrier<VValue>(Context, *PMap), TWriteBarrier<VValue>(Context, Argument)};
-				TArrayView<TWriteBarrier<VValue>> Arguments = ArgumentArray;
-				CallFunction(
-					Op,
-					Function,
-					Function.Self.Follow(),
-					Arguments,
-					TArrayView<TWriteBarrier<VUniqueString>>{},
-					TArrayView<TWriteBarrier<VValue>>{},
-					Dest,
-					NextPC,
-					IncomingEffectToken,
-					CurrentBatchedRefs);
 			}
-
 			return {FOpResult::Return};
 		}
 		if (VMutableMap* Map = Container.DynamicCast<VMutableMap>())

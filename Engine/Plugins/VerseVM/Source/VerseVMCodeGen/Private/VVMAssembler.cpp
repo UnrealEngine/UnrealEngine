@@ -150,7 +150,6 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 
 	FVmCodeGeneratorConfig Config{Context, *SemanticResult, NewProgram, BuildContext._Params, BuildContext._Diagnostics, TMap<const uLang::CTupleType*, VTupleType*>()};
 	FVmCodeGenerator CodeGenerator(Config);
-	NewProgram.AddUpdatePersistentWeakMapPlayer(Context, CodeGenerator.CompileUpdatePersistentWeakMapPlayer());
 
 	// Lists of newly created packages and the packages being replaced by new packages
 	TArray<Verse::Private::PackageState> CompiledPackages;

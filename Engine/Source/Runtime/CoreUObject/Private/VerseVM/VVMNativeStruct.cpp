@@ -172,7 +172,7 @@ VValue VNativeStruct::MeltImpl(FAllocationContext Context)
 					{
 						return MeltResult;
 					}
-					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, MeltResult);
+					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->SetTransactionally(Context, MeltResult);
 					break;
 				case EFieldType::Offset:
 				case EFieldType::FPropertyVar:
@@ -218,7 +218,7 @@ FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context, VTask* Task)
 						});
 					FOpResult FrozenValue = VValue::Freeze(Context, FieldValue, Task);
 					V_DIE_UNLESS(FrozenValue.IsReturn()); // Verse properties should always contain valid data.
-					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FrozenValue.Value);
+					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->SetTransactionally(Context, FrozenValue.Value);
 					break;
 				}
 				case EFieldType::Offset:

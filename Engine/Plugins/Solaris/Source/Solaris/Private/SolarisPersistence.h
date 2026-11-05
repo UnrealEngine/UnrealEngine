@@ -113,6 +113,8 @@ public:
 	void TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, const void* Data) override;
 #else
 	AUTORTFM_DISABLE void TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, Verse::VValue Value) override;
+
+	AUTORTFM_DISABLE Verse::VValue TestOnly_FromPersistentJson(const FString& Path, const FJsonValue& Value) override;
 #endif
 
 	AUTORTFM_DISABLE void RemovePlayerOnLeave(const void* Key) override;

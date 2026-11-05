@@ -62,8 +62,59 @@ void Persistence::Dropped(TNonNullPtr<persistent_key> Key)
     };
 }
 
+// An update reported to the save service, before its JSON value is decoded.
+struct FRecordedUpdate
+{
+    FString Path;
+    FString RelativePath;
+    persistent_key* Key;
+    TSharedPtr<FJsonValue> Value;
+#if WITH_VERSE_BPVM
+    const FMapProperty* MapProperty;
+#endif
+};
+
 static FDelegateHandle RecordUpdatesHandle = FDelegateHandle();
-static TArray<tuple<string, string, TNonNullPtr<persistent_key>, FVerseValue>> RecordedUpdates;
+static TArray<FRecordedUpdate> RecordedUpdates;
+
+static FString JsonValueToString(const TSharedPtr<FJsonValue>& JsonValue)
+{
+    FString String;
+    auto JsonWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&String);
+    FJsonSerializer::Serialize(JsonValue, FString(), JsonWriter);
+    return String;
+}
+
+// Decode the JSON reported to the save service, the same way a joining player's data is decoded,
+// so tests compare what would actually be persisted rather than the in-memory value.
+// Must be called from Verse, rather than when the update is reported, since decoding may run
+// constructors.
+AUTORTFM_OPEN static FVerseValue DecodeUpdatedValue(const FRecordedUpdate& Pair)
+{
+    checkf(Pair.Value.IsValid(), TEXT("Missing JSON for update of '%s'"), *Pair.RelativePath);
+#if WITH_VERSE_BPVM
+    FProperty* ValueProperty = Pair.MapProperty->ValueProp;
+    void* Data = ValueProperty->AllocateAndInitializeValue();
+    ON_SCOPE_EXIT
+    {
+        ValueProperty->DestroyAndFreeValue(Data);
+    };
+    const bool bDecoded = Verse::FromPersistentJson(Verse::MakePersistentContext(), *Pair.Value, ValueProperty, Data);
+    checkf(bDecoded,
+           TEXT("Failed to decode JSON for update of '%s': %s"),
+           *Pair.RelativePath,
+           *JsonValueToString(Pair.Value));
+    return FVerseValue::MakeFromProperty(ValueProperty, Data);
+#else
+    TSharedRef<Verse::IVersePersistence> Persistence = ISolarisModule::Get().GetPersistence();
+    Verse::VValue Value = Persistence->TestOnly_FromPersistentJson(Pair.RelativePath, *Pair.Value);
+    checkf(Value,
+           TEXT("Failed to decode JSON for update of '%s': %s"),
+           *Pair.RelativePath,
+           *JsonValueToString(Pair.Value));
+    return FVerseValue(Value);
+#endif
+}
 
 void Persistence::RecordUpdates()
 {
@@ -75,15 +126,15 @@ void Persistence::RecordUpdates()
         Persistence->OnPersistentPairsUpdated().AddLambda([](const TArray<Verse::FUpdatedPersistentPairSave>& Arr) {
             for (const Verse::FUpdatedPersistentPairSave& Pair : Arr)
             {
-                RecordedUpdates.Emplace(verse::string(Pair.Path),
-                                        verse::string(Pair.RelativePath),
-                                        static_cast<persistent_key*>(Pair.Key),
+                RecordedUpdates.Add(FRecordedUpdate{
+                    .Path = Pair.Path,
+                    .RelativePath = Pair.RelativePath,
+                    .Key = static_cast<persistent_key*>(Pair.Key),
+                    .Value = Pair.Value,
 #if WITH_VERSE_BPVM
-                                        FVerseValue::MakeFromProperty(Pair.MapProperty->ValueProp, Pair.RawValue)
-#else
-                                        FVerseValue(Pair.RawValue)
+                    .MapProperty = Pair.MapProperty,
 #endif
-                );
+                });
             }
         });
 }
@@ -96,7 +147,17 @@ TArray<tuple<string, string, TNonNullPtr<persistent_key>, FVerseValue>> Persiste
     Persistence->OnPersistentPairsUpdated().Remove(RecordUpdatesHandle);
     RecordUpdatesHandle.Reset();
 
-    return ::MoveTemp(RecordedUpdates);
+    TArray<tuple<string, string, TNonNullPtr<persistent_key>, FVerseValue>> Result;
+    Result.Reserve(RecordedUpdates.Num());
+    for (const FRecordedUpdate& Update : RecordedUpdates)
+    {
+        Result.Emplace(verse::string(Update.Path),
+                       verse::string(Update.RelativePath),
+                       Update.Key,
+                       DecodeUpdatedValue(Update));
+    }
+    RecordedUpdates.Reset();
+    return Result;
 }
 
 void ResetPersistenceRecordedUpdates()

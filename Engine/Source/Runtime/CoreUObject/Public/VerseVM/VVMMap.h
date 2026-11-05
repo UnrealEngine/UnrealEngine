@@ -276,13 +276,12 @@ struct AUTORTFM_DISABLE VPersistentMap : VMutableMap
 
 	VType& GetValueType() const { return ValueType.Get().StaticCast<VType>(); }
 
-	void NotifyKeyUpdate(FAllocationContext Context, VValue Key, VValue Value);
+	void NotifyKeyUpdate(FAllocationContext Context, VValue Key);
 
 	FString Path;
 	FString RelativePath;
 	EPersistenceExternalAccess ExternalAccess;
 	TWriteBarrier<VValue> ValueType;
-	TMap<UObject*, VValue> UpdatedPairs;
 
 private:
 	VPersistentMap(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, VValue ValueType)

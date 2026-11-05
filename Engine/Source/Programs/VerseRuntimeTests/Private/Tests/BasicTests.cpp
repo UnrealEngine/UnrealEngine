@@ -36,6 +36,7 @@
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMMarkStackVisitor.h"
 #include "VerseVM/VVMMutableArray.h"
+#include "VerseVM/VVMPlaceholder.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMTask.h"
@@ -2541,6 +2542,24 @@ void FVerseVMBasicTestFixture::Define()
 					}));
 				}
 				check(TestMap.Num() == Expected.Num());
+			});
+		});
+	});
+
+	Describe("VMap placeholders", [this]() {
+		It("Find should not return a resolved placeholder", [this]() {
+			FRunningContext::Create([this](FRunningContext Context) {
+				VPlaceholder& Placeholder = VPlaceholder::New(Context, 0);
+				Placeholder.SetValue(Context, VValue(VInt(42)));
+				check(Placeholder.HasValue());
+
+				VValue Key = VValue(VUniqueString::New(Context, "Key"));
+				VMapBase& Map = VMapBase::New<VMutableMap>(Context, 1);
+				Map.Add(Context, Key, VValue::Placeholder(Placeholder));
+
+				VValue Found = Map.Find(Context, Key);
+				TestFalse("Find returned a placeholder", Found.IsPlaceholder());
+				TestTrue("Find returned the resolved value", Found.IsInt32() && Found.AsInt32() == 42);
 			});
 		});
 	});

@@ -250,7 +250,6 @@ bool FSolarisPersistence::TryAddPlayerOnJoin(const FString& Path, const void* Ke
 			Verse::VValue VerseKey = (UObject*)Key;
 			Verse::VValue MeltedValue = Verse::VValue::Melt(Context, Value);
 			Container->Add(Context, VerseKey, MeltedValue);
-			Verse::GlobalProgram->GetUpdatePersistentWeakMapPlayer().Invoke(Context, {*Container, VerseKey});
 			bSuccess = true;
 		}
 		else
@@ -285,7 +284,22 @@ void FSolarisPersistence::TestOnly_AddPlayerOnJoin(const FString& Path, const vo
 	Verse::VValue VerseKey = (UObject*)Key;
 	// Persistent map values are stored melted, as TryAddPlayerOnJoin does.
 	Container->Add(Context, VerseKey, Verse::VValue::Melt(Context, Value));
-	Verse::GlobalProgram->GetUpdatePersistentWeakMapPlayer().Invoke(Context, {*Container, VerseKey});
+}
+
+// Path is used to get the value type.
+Verse::VValue FSolarisPersistence::TestOnly_FromPersistentJson(const FString& Path, const FJsonValue& JsonValue)
+{
+	FSolarisPersistentMapReference* Reference = PersistentMapReferences->Inner.Find(Path);
+	ULANG_ASSERT(Reference);
+	Verse::VPersistentMap* Container = Reference->Container.Get();
+	ULANG_ASSERT(Container);
+
+	Verse::FPersistentContext Context = Verse::MakePersistentContext();
+	return Container->GetValueType().FromJSON(
+		Context,
+		JsonValue,
+		Verse::EValueJSONFormat::Persistence,
+		[](Verse::FRunningContext, const FJsonValue&, Verse::VType&) { return Verse::VValue{}; });
 }
 #endif
 

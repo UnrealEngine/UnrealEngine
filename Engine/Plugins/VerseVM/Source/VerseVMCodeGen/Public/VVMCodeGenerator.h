@@ -253,7 +253,6 @@ public:
 	VERSEVMCODEGEN_API VFunction& CompileGlobalInitializers(
 		TMap<const uLang::CScope*, FGlobalInitializer>& GlobalInitializers,
 		VMutableArray& AllProcedures);
-	VERSEVMCODEGEN_API VFunction& CompileUpdatePersistentWeakMapPlayer();
 
 	VValue Lookup(const CSymbolEntry& Entry)
 	{

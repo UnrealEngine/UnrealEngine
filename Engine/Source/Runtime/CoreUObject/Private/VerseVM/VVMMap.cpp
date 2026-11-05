@@ -185,7 +185,7 @@ AUTORTFM_DISABLE inline VValue FindInPairDataByHashWithSlot(FAllocationContext C
 		if (ECompares Cmp = VValue::Equal(Context, PairData[Slot].Key.Get(), Key, [](VValue Left, VValue Right) {}); Cmp == ECompares::Eq)
 		{
 			*OutSlot = Slot;
-			return PairData[Slot].Value.Get();
+			return PairData[Slot].Value.Follow();
 		}
 		Slot = (Slot + 1) & HashMask; // dumb linear probe, @TODO: something better
 	}
@@ -450,29 +450,20 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 	}
 }
 
-void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VValue Value)
+void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key)
 {
-	check(Key.IsUObject());
-	UObject* KeyObject = Key.AsUObject();
-	const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
-		if (UpdatedPairs.IsEmpty())
+	AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this, Key] {
+		FAllocationContext Context = FAllocationContextPromise();
+		VValue MeltedValue = Find(Context, Key);
+		if (VRef* TransparentRef = MeltedValue.ExtractTransparentRef())
 		{
-			AutoRTFM::OnCommit([this] {
-				TArray<FUpdatedPersistentPairVM> Pairs;
-				Pairs.Reserve(UpdatedPairs.Num());
-				for (auto It : UpdatedPairs)
-				{
-					Pairs.Add(FUpdatedPersistentPairVM(Path, RelativePath, It.Key, It.Value));
-				}
-				VerseVM::GetEngineEnvironment()->GetPersistence()->UpdatePersistentPairs(
-					Pairs.GetData(), Pairs.GetData() + Pairs.Num());
-				// This doesn't need to be in an abort handler because the adds will be automatically rolled back on abort.
-				UpdatedPairs.Empty();
-			});
+			MeltedValue = TransparentRef->Get(Context);
 		}
-		UpdatedPairs.Add(KeyObject, Value);
+		FOpResult FreezeResult = VValue::Freeze(Context, MeltedValue, /*Task*/ nullptr);
+		V_DIE_UNLESS(FreezeResult.IsReturn());
+		FUpdatedPersistentPairVM Pair(Path, RelativePath, Key, FreezeResult.Value);
+		VerseVM::GetEngineEnvironment()->GetPersistence()->UpdatePersistentPairs(&Pair, &Pair + 1);
 	});
-	check(AutoRTFM::ETransactionStatus::Executing == Status);
 }
 
 template <typename TVisitor>

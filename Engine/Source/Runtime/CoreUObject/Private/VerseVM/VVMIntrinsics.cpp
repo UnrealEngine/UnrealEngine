@@ -109,7 +109,7 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	MakeSessionVar.Set(Context, MakeFunction(Context, 2, &MakeSessionVarImpl, "(/Verse.org/Verse:)MakeSessionVar"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MakeSessionVar:)Native"), *MakeSessionVar);
 
-	NotifyPersistentMapMutation.Set(Context, MakeFunction(Context, 3, &NotifyPersistentMapMutationImpl, "(/Verse.org/Verse:)NotifyPersistentMapMutation"));
+	NotifyPersistentMapMutation.Set(Context, MakeFunction(Context, 2, &NotifyPersistentMapMutationImpl, "(/Verse.org/Verse:)NotifyPersistentMapMutation"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)NotifyPersistentMapMutation:)Native"), *NotifyPersistentMapMutation);
 
 	MissingProcedure.Set(Context, MakeFunction(Context, 0, &MissingProcedureImpl, "(/Verse.org/Verse:)MissingProcedure"));
@@ -317,14 +317,13 @@ FNativeCallResult VIntrinsics::MakeSessionVarImpl(FRunningContext Context, VValu
 
 FNativeCallResult VIntrinsics::NotifyPersistentMapMutationImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
-	checkSlow(Arguments.Num() == 3); // The interpreter already checks this
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
 	V_REQUIRE_CONCRETE(Arguments[1]);
-	V_REQUIRE_CONCRETE(Arguments[2]);
 
 	if (VPersistentMap* Map = Arguments[0].DynamicCast<VPersistentMap>())
 	{
-		Map->NotifyKeyUpdate(Context, Arguments[1], Arguments[2]);
+		Map->NotifyKeyUpdate(Context, Arguments[1]);
 	}
 	V_RETURN(VValue());
 }
