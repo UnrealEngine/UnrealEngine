@@ -32,6 +32,17 @@
 		_Pragma("clang diagnostic pop")
 #endif // PRAGMA_ENABLE_OVERLOADED_VIRTUAL_WARNINGS
 
+#ifndef PRAGMA_DISABLE_SUGGEST_OVERRIDE_WARNINGS
+	#define PRAGMA_DISABLE_SUGGEST_OVERRIDE_WARNINGS \
+		_Pragma("clang diagnostic push") \
+		_Pragma("clang diagnostic ignored \"-Wsuggest-override\"")
+#endif // PRAGMA_DISABLE_SUGGEST_OVERRIDE_WARNINGS
+
+#ifndef PRAGMA_ENABLE_SUGGEST_OVERRIDE_WARNINGS
+	#define PRAGMA_ENABLE_SUGGEST_OVERRIDE_WARNINGS \
+		_Pragma("clang diagnostic pop")
+#endif // PRAGMA_ENABLE_SUGGEST_OVERRIDE_WARNINGS
+
 #ifndef PRAGMA_DISABLE_MISSING_BRACES_WARNINGS
 	#define PRAGMA_DISABLE_MISSING_BRACES_WARNINGS \
 		_Pragma("clang diagnostic push") \

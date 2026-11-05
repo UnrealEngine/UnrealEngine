@@ -2298,11 +2298,12 @@ public:
 	}
 
 	/**
-	 * Lists and Trees serialize items that they observe because they rely on the property
-	 * that holding a reference means it will not be garbage collected.
+	 * Lists and Trees add the UObject items they observe (generated, mapped and selected items) to the reference collector,
+	 * because they rely on the property that holding a reference means the item will not be garbage collected.
 	 *
-	 * @param Ar The archive to serialize with
+	 * @param Collector The reference collector to add the items to
 	 */
+	PRAGMA_DISABLE_SUGGEST_OVERRIDE_WARNINGS // These override FGCObject only when TListTypeTraits<ItemType>::SerializerType is FGCObject (UObject items), so they cannot be marked override for every ItemType.
 	virtual void AddReferencedObjects( FReferenceCollector& Collector )
 	{
 		TListTypeTraits<ItemType>::AddReferencedObjects( Collector, WidgetGenerator.ItemsWithGeneratedWidgets, SelectedItems, WidgetGenerator.WidgetMapToItem );
@@ -2311,6 +2312,7 @@ public:
 	{
 		return TEXT("SListView");
 	}
+	PRAGMA_ENABLE_SUGGEST_OVERRIDE_WARNINGS
 
 	/**
 	* Will determine the max row size for the specified column id
