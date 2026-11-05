@@ -9,7 +9,8 @@ bool FTmvMediaGpuTextureReadback::SupportsAnyThreadReadback()
 #if PLATFORM_MAC
 	return false; // Not supported on Metal.
 #else  // PLATFORM_MAC
-	return true;
+	// D3D11 maps on its immediate context, which only the RHI thread may use.
+	return GRHIGlobals.SupportsMultithreading;
 #endif // PLATFORM_MAC
 }
 
