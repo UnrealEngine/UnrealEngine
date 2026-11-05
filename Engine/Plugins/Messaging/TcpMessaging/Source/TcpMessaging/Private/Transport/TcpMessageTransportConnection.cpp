@@ -27,6 +27,10 @@ static constexpr uint32 TcpMessagingMaxWouldBlockRetries = 1000;
 /** Longest a header or message write keeps trying with no byte accepted before the connection is lost; accepted bytes restart the count. */
 static constexpr double TcpMessagingMaxSendStallSeconds = 30.0;
 
+/** Most bytes handed to one socket send. Some platforms charge a whole in-flight send to the process's kernel memory, so one multi-megabyte
+ *  send can exhaust it and fail unrelated allocations (UE-405751); splitting sends leaves the TCP stream unchanged on every platform. */
+static constexpr int32 TcpMessagingMaxSendCallBytes = 64 * 1024;
+
 /** Header sent over the connection as soon as it's opened */
 struct FTcpMessageHeader
 {
@@ -643,7 +647,6 @@ FTcpMessageTransportConnection::EBlockingSendResult FTcpMessageTransportConnecti
 		return EBlockingSendResult::Stalled;
 	}
 
-	const int32 Max64kb = 64*1024;
 	const uint32 MaxRetries = 16;
 	uint32 NumRetries = 0;
 
@@ -652,7 +655,7 @@ FTcpMessageTransportConnection::EBlockingSendResult FTcpMessageTransportConnecti
 	ON_SCOPE_EXIT { bRetryingShortage = false; };
 
 	UE_LOGF(LogTcpMessaging, Log, "Could not send %d bytes to '%ls' in one send, %d were accepted; "
-		"retrying the rest after a pause, in pieces of at most 64 KB.", Count, *RemoteEndpoint.ToString(), OutBytesSent);
+		"retrying the rest after a pause, in pieces of at most %d KB.", Count, *RemoteEndpoint.ToString(), OutBytesSent, TcpMessagingMaxSendCallBytes / 1024);
 	FPlatformProcess::Sleep(1);
 	// A connection that is stopping must not keep a sender waiting on it.
 	if (!bRun)
@@ -664,7 +667,7 @@ FTcpMessageTransportConnection::EBlockingSendResult FTcpMessageTransportConnecti
 	int32 BufSz = Count - OutBytesSent;
 	while (BufSz > 0)
 	{
-		int SendMax = FMath::Min(BufSz, Max64kb);
+		int SendMax = FMath::Min(BufSz, TcpMessagingMaxSendCallBytes);
 		int32 ChunkBytesSent = 0;
 		ESocketErrors ChunkError = SE_NO_ERROR;
 		Result = BlockingSend(Buf, SendMax, ChunkBytesSent, ChunkError, LastProgressTime);
@@ -721,7 +724,7 @@ FTcpMessageTransportConnection::EBlockingSendResult FTcpMessageTransportConnecti
 		}
 
 		int32 BytesSent = 0;
-		if (!Socket->Send(Data, BytesToSend, BytesSent))
+		if (!Socket->Send(Data, FMath::Min(BytesToSend, TcpMessagingMaxSendCallBytes), BytesSent))
 		{
 			// FSocket::Send fails only when the send call itself failed, so the error code read here on the same thread belongs to this call.
 			const ESocketErrors SendError = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode();
