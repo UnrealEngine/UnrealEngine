@@ -404,6 +404,12 @@ def main(argv=None) -> int:
                         "--input pad= steps")
     parser.add_argument("--mem-every", type=float, default=0.0, help="every this many seconds, log a HARNESS MEM line (JS heap, "
                         "wasm memory, measureUserAgentSpecificMemory by type) to console.log and mem.jsonl")
+    parser.add_argument("--user-agent", default="", help="the browser's User-Agent everywhere (page, Workers, requests), e.g. "
+                        "an iPhone Safari string so the page and the device-profile selector take the iOS paths")
+    parser.add_argument("--viewport", default="1920x1080", help="the page's viewport in CSS pixels, WxH (e.g. 852x393)")
+    parser.add_argument("--dpr", type=float, default=0.0, help="the page's devicePixelRatio (default: the browser's)")
+    parser.add_argument("--init-script", action="append", default=[], help="a script file run in the page before its own "
+                        "scripts (repeatable), e.g. one that hides adapter features to test the page's texture-set refusal")
     parser.add_argument("--input", default="", help="timed input steps, 'T:action;...' with T in seconds after load and action "
                         "key=<Key>, down=<Key>, up=<Key>, move=<x>,<y>, click=<x>,<y>, wheel=<dy>, shot=<name>, reload=hard|soft, or stop=1 (end the run after the shots before it) (P5.6), "
                         "exec=<console command> (runs it through the page's window.ueExec, one command per game frame; "
@@ -465,6 +471,8 @@ def main(argv=None) -> int:
     with sync_playwright() as pw:
         context_launched = {"done": False}
 
+        vw, vh = (int(x) for x in args.viewport.lower().split("x"))
+
         def launch():
             return pw.chromium.launch_persistent_context(
                 str(profile), executable_path=args.chrome, headless=not args.headed,
@@ -478,7 +486,9 @@ def main(argv=None) -> int:
                   # adapter on a Linux cloud host (a measured run: WEB_COMPAT "keeps WebGPU off on Linux") while gpu_probe got the L4
                   *([] if args.headed else ["--headless=new"]),
                   *(["--window-position=-32000,-32000"] if args.headed and not args.on_screen else [])],
-                viewport={"width": 1920, "height": 1080},
+                viewport={"width": vw, "height": vh},
+                **({"user_agent": args.user_agent} if args.user_agent else {}),
+                **({"device_scale_factor": args.dpr} if args.dpr else {}),
                 **({"record_video_dir": str(out / "video"), "record_video_size": {"width": 1920, "height": 1080}}
                    if args.video and not context_launched["done"] else {}))
 
@@ -596,6 +606,8 @@ def main(argv=None) -> int:
         if args.hide_gpu_feature:
             page.add_init_script(f"({HIDE_GPU_FEATURES_JS})({json.dumps(args.hide_gpu_feature)})")
         page.add_init_script(WASM_MEMORY_JS)
+        for script in args.init_script:
+            page.add_init_script(Path(script).read_text())
         page.on("console", on_console)
         def on_page_error(error):
             console_lines.append(f"[pageerror] {error} {getattr(error, 'stack', '')}")

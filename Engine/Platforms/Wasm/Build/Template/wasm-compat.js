@@ -89,6 +89,20 @@ window.ueCompat = (() => {
     minLimits: setting('ue-min-gpu-limits', '').split(',').map((s) => s.trim().split('=')).filter((p) => p.length === 2 && /^max[A-Za-z0-9]+$/.test(p[0].trim()) && Number(p[1]) > 0)
       .map(([k, v]) => [k.trim(), Number(v)]),
   };
+  // A stage with more than one texture set (UAT -WasmAddTextureSet) names them in order of preference,
+  // <meta name="ue-texture-sets" content="bc=texture-compression-bc;astc=texture-compression-astc">: the game plays the first set
+  // whose features the adapter has, and ?textures=<name> plays that one (where the adapter has its features). The loader passes
+  // the engine and the data cache only the chosen set's files. Without the tag the stage has one set, ue-texture-formats.
+  // "@mobile" after a set's features: the set runs the mobile renderer only (its cook's desktop-tier files differ from the
+  // stage's, which UAT keeps), so startArgs passes it -WebGPUNoSM5 whatever the tier pick
+  const textureSets = setting('ue-texture-sets', '').split(';').map((s) => s.trim()).filter(Boolean).map((s) => {
+    const [name, spec] = s.split('=');
+    const [features, flag] = (spec || '').split('@');
+    return { name: name.trim(), features: (features || '').split(',').map((f) => f.trim()).filter(Boolean), mobileOnly: (flag || '').trim() === 'mobile' };
+  });
+  let chosenSet = null;
+  let resolveSet = null;
+  const setChosen = new Promise((resolve) => { resolveSet = resolve; });
   const linuxAdvice = 'Chrome on Linux keeps WebGPU off. To play here, open chrome://flags, set "Vulkan" (#enable-vulkan) to '
     + 'Enabled and "Choose ANGLE graphics backend" (#use-angle) to Vulkan, restart the browser and reload this page (on a Steam Deck, '
     + 'in Desktop Mode). On Linux and the Steam Deck the native Windows build runs better, through Proton (the Steam compatibility '
@@ -160,14 +174,16 @@ window.ueCompat = (() => {
   function probe() {
     if (probed) return probed;
     probed = (async () => {
-      if (!navigator.gpu) return { message: 'This browser has no WebGPU.', adapter: null };
+      if (!navigator.gpu) { resolveSet(null); return { message: 'This browser has no WebGPU.', adapter: null }; }
       let adapter = null;
       try {
         adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
       } catch (e) {
+        resolveSet(null);
         return { message: 'The browser refused a WebGPU adapter: ' + e, adapter: null };
       }
       if (!adapter) {
+        resolveSet(null);
         const page = browser().name === 'Firefox' ? 'about:support' : browser().name === 'Edge' ? 'edge://gpu' : 'chrome://gpu';
         // Stock Chrome on Linux gives no adapter, NVIDIA included: Vulkan alone, ANGLE on
         // Vulkan alone and --enable-unsafe-webgpu with Vulkan all fail; Vulkan with ANGLE on Vulkan plays S2. Project runs pass
@@ -194,8 +210,21 @@ window.ueCompat = (() => {
       const handheld = browser().os === 'Android' || browser().os === 'iOS';
       if (handheld) summary.gpu_family = gpuFamily(info);
       let message = null;
-      const missingFormats = policy.textureFormats.filter((f) => !adapter.features.has(f));
-      if (missingFormats.length) {
+      let required = policy.textureFormats;
+      const forcedSet = new URLSearchParams(location.search).get('textures');
+      if (textureSets.length) {
+        const candidates = forcedSet ? textureSets.filter((s) => s.name === forcedSet) : textureSets;
+        chosenSet = candidates.find((s) => s.features.every((f) => adapter.features.has(f))) || null;
+        // none fits: the first candidate's missing features say why (the BC set's message where the stage prefers BC)
+        required = chosenSet ? chosenSet.features : candidates.length ? candidates[0].features : [];
+        if (forcedSet && !candidates.length) message = `This page has no texture set "${forcedSet}" (?textures=): it has ${textureSets.map((s) => s.name).join(', ')}.`;
+        summary.texture_set = chosenSet ? chosenSet.name : null;
+        console.log('WEB_COMPAT texture set ' + (chosenSet ? chosenSet.name : 'none') + (forcedSet ? ' (?textures=' + forcedSet + ')' : '')
+          + ' of ' + textureSets.map((s) => s.name + '=' + s.features.join(',') + (s.mobileOnly ? '@mobile' : '')).join(' '));
+      }
+      resolveSet(chosenSet);
+      const missingFormats = required.filter((f) => !adapter.features.has(f));
+      if (!message && missingFormats.length) {
         // a phone's or tablet's GPU: most offer ASTC and no BC, so the line says which set this build would need
         const what = browser().device === 'tablet' ? 'tablet' : 'phone';
         message = handheld && missingFormats.includes('texture-compression-bc')
@@ -414,23 +443,29 @@ window.ueCompat = (() => {
   // The mobile pick passes -WebGPUNoSM5: the engine starts the desktop tier by itself when the project targets it
   // (bTargetDesktopTier, WebGPUDevice.cpp), so without the switch a mobile pick on a two-tier stage still ran SM5 (
   // ?tier=mobile logged "-WebGPUSM5: the desktop tier runs")
+  // The mobile tier runs 2 task-graph workers (-WebWorkerThreads; the engine's Workers see the host's core count, up to 12).
+  // Every thread is a Worker that holds its own instance of the module (Chrome: about 20 MiB each; WebKit also copies the
+  // module's data and table into each one). Lyra, iPhone emulation: 37 -> 23 Workers, renderer Pss in the match -377 MiB,
+  // READY 0.7 s sooner (EMA run-b91e6145ec8b88e1). ?threads=all keeps the default
+  const mobileThreadArgs = () => (query.get('threads') === 'all' ? [] : ['-WebWorkerThreads=2']);
   function tierArgs(t) {
     if (t.tier === 'desktop') return ['-WebGPUSM5', '-WebQualityPreset=' + t.preset];
-    return ['-WebGPUNoSM5'].concat(t.preset ? ['-WebQualityPreset=' + t.preset] : []);
+    return ['-WebGPUNoSM5'].concat(t.preset ? ['-WebQualityPreset=' + t.preset] : [], mobileThreadArgs());
   }
   // Harness runs skip the GPU check but keep an explicit ?tier= (the play fixture's tier arms)
   function harnessTierArgs() {
     const choice = query.get('tier');
-    if (choice === 'desktop' && gpuFallback()) { picked = { ...picked, tier: 'mobile', why: 'the GPU fallback of this session' }; return ['-WebGPUNoSM5']; }
+    if (choice === 'desktop' && gpuFallback()) { picked = { ...picked, tier: 'mobile', why: 'the GPU fallback of this session' }; return ['-WebGPUNoSM5'].concat(mobileThreadArgs()); }
     if (choice === 'desktop') { picked = { ...picked, tier: 'desktop', why: '?tier=desktop' }; return ['-WebGPUSM5']; }
-    if (choice === 'mobile') { picked = { ...picked, tier: 'mobile', why: '?tier=mobile' }; return ['-WebGPUNoSM5']; }
+    if (choice === 'mobile') { picked = { ...picked, tier: 'mobile', why: '?tier=mobile' }; return ['-WebGPUNoSM5'].concat(mobileThreadArgs()); }
     return [];
   }
   // A stage cooked with ASTC textures (ue-texture-formats names texture-compression-astc) passes -WebGPUASTC: the RHI asks for
   // ASTC by itself only on an adapter without BC, so on one with both (iPhones, Apple silicon Macs) every ASTC texture had
-  // a format the device lacked
+  // a format the device lacked. A page with texture sets leaves it to the loader, which adds it for the chosen set only
   function textureArgs(args) {
     const list = args || [];
+    if (textureSets.length) return list;
     return policy.textureFormats.includes('texture-compression-astc') && !list.includes('-WebGPUASTC') ? list.concat(['-WebGPUASTC']) : list;
   }
   function startArgs() {
@@ -440,6 +475,12 @@ window.ueCompat = (() => {
       const forced = forcedSp >= 50 && forcedSp <= 200 ? forcedSp : null;
       const benchMode = !!query.get('bench');
       if (query.get('compat') === '1') return [];
+      const set = textureSets.length ? await textureSet() : null;
+      if (set && set.mobileOnly) {
+        picked = { source: forced ? 'forced' : 'none', screen_percentage: forced, tier: 'mobile', why: 'the ' + set.name + ' texture set has the mobile renderer only' };
+        console.log('WEB_TIER ' + JSON.stringify(picked));
+        return (forced ? ['-WebScreenPercentage=' + forced] : []).concat(['-WebGPUNoSM5']);
+      }
       if (query.get('harness') === '1' && query.get('gpucheck') !== '1' && !benchMode) {
         if (forced) { picked = { source: 'forced', screen_percentage: forced }; return ['-WebScreenPercentage=' + forced].concat(harnessTierArgs()); }
         return harnessTierArgs();
@@ -452,7 +493,7 @@ window.ueCompat = (() => {
       const spArgs = (sp) => (forced ? ['-WebScreenPercentage=' + forced] : resolution && sp ? ['-WebScreenPercentage=' + sp] : []);
       if (!sm5 && !resolution) {
         picked = forced ? { source: 'forced', screen_percentage: forced, tier: 'mobile' } : { source: 'none', tier: 'mobile' };
-        return spArgs(null);
+        return spArgs(null).concat(mobileThreadArgs());
       }
       let stored = null;
       if (!benchMode) { try { stored = JSON.parse(localStorage.getItem(storageKey('gpucheck')) || 'null'); } catch (e) { stored = null; } }
@@ -492,6 +533,11 @@ window.ueCompat = (() => {
     return started;
   }
   function pick() { return picked; }
+
+  // The texture set the adapter plays ({ name, features }), once probe() has the adapter; null when the stage has one set or
+  // the adapter fits none (probe's message says why)
+  function textureSet() { probe(); return setChosen; }
+  function hasTextureSets() { return textureSets.length > 0; }
 
   // Every browser but Chrome gets a line that says to try Chrome (no other browser is named); Firefox also hears why (it
   // compiles one WebGPU pipeline at a time). The game's name is the page title. The text is a project setting, shown as
@@ -543,7 +589,7 @@ window.ueCompat = (() => {
     };
   }
 
-  return { check, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, advice, policy };
+  return { check, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, advice, policy, textureSet, hasTextureSets };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets
