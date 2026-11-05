@@ -381,6 +381,13 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
 	UE_API TArray<UObject*> GetBoundObjectsForBinding(const FMovieSceneBindingProxy& Binding);
 
+	/** Discard the pre-animated state the open Sequencer holds for the objects these bindings resolve to and their
+	 * sub-objects, so removing their tracks or bindings afterwards leaves the objects at their current animated values,
+	 * as the outliner's Delete and Keep State does. Raises, and discards nothing, when no sequence is open, a binding
+	 * does not exist in its level sequence, or its sequence is not in the open sequence's hierarchy. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void DiscardPreAnimatedState(const TArray<FMovieSceneBindingProxy>& Bindings);
+
 	/** Add all actors in the Sequencer playback world whose labels match the supplied names. Raises an error when no actors match. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API TArray<FMovieSceneBindingProxy> AddActorsByName(const TArray<FString>& ActorNames);
