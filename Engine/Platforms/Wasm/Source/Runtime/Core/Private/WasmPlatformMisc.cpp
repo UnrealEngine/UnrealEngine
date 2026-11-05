@@ -160,7 +160,10 @@ void FWasmPlatformMisc::RequestExit(bool Force, const TCHAR* CallSite)
 		{
 			GLog->Flush();
 		}
-		FWasmStartup::ExitProcess(UE::Wasm::Private::GReturnCode.load() >= 0 ? UE::Wasm::Private::GReturnCode.load() : 1);
+		// Without a code of its own (RequestExitWithStatus) a forced exit is a failure (1: a missing global shader library, a
+		// hang), except the engine's -testexit, which is a test's normal end (0, as on Windows)
+		const bool bTestExit = CallSite && FCString::Strcmp(CallSite, TEXT("FEngineLoop::Tick.GScopedTestExit")) == 0;
+		FWasmStartup::ExitProcess(UE::Wasm::Private::GReturnCode.load() >= 0 ? UE::Wasm::Private::GReturnCode.load() : (bTestExit ? 0 : 1));
 	}
 	RequestEngineExit(TEXT("Wasm RequestExit"));
 }
