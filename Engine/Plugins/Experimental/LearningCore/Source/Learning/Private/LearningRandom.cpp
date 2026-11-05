@@ -386,7 +386,7 @@ namespace UE::Learning::Random
 		{
 			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 			{
-				Output[ElementIdx] = Gaussian(State ^ 0x7db0e4e9 ^ Int(ElementIdx ^ 0xf4976a00), Mean[ElementIdx], Scale * FMath::Exp(FMath::Min(LogStd[ElementIdx], 10.0f)));
+				Output[ElementIdx] = Gaussian(State ^ 0x7db0e4e9 ^ Int(ElementIdx ^ 0xf4976a00), Mean[ElementIdx], Scale * FMath::Exp(FMath::Clamp(LogStd[ElementIdx], -10.0f, 10.0f)));
 			}
 		}
 #endif
@@ -427,7 +427,7 @@ namespace UE::Learning::Random
 		{
 			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 			{
-				Output[ElementIdx] = Masked[ElementIdx] ? MaskedValues[ElementIdx] : Gaussian(State ^ 0x0a006c6b ^ Int(ElementIdx ^ 0x6fe1d121), Mean[ElementIdx], Scale * FMath::Exp(FMath::Min(LogStd[ElementIdx], 10.0f)));
+				Output[ElementIdx] = Masked[ElementIdx] ? MaskedValues[ElementIdx] : Gaussian(State ^ 0x0a006c6b ^ Int(ElementIdx ^ 0x6fe1d121), Mean[ElementIdx], Scale * FMath::Exp(FMath::Clamp(LogStd[ElementIdx], -10.0f, 10.0f)));
 			}
 		}
 #endif
