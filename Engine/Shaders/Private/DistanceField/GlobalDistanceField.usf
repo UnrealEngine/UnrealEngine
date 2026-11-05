@@ -12,6 +12,10 @@
 #include "GlobalDistanceFieldShared.ush"
 #include "GlobalDistanceFieldUtils.ush"
 
+#if COMPILER_WGSL
+#include "../Lumen/LumenWebDirectDispatch.ush"
+#endif
+
 #ifndef CULLOBJECTS_THREADGROUP_SIZE
 	#define CULLOBJECTS_THREADGROUP_SIZE 1
 #endif
@@ -402,6 +406,12 @@ void AllocatePagesCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
+#if COMPILER_WGSL
+	// Web: the pass may be dispatched directly with a CPU upper bound of groups (GlobalDistanceField.cpp); groups past the
+	// indirect arguments' counts return before any work or barrier.
+	WEB_DIRECT_DISPATCH_EARLY_OUT(GroupId)
+#endif
+
 	const FDFVector3 PreViewTranslation = MakeDFVector3(PreViewTranslationHigh, PreViewTranslationLow);
 
 	uint ThreadIndex = GroupThreadId.x;
@@ -625,6 +635,12 @@ void CullObjectsToGridCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
     uint3 GroupThreadId : SV_GroupThreadID) 
 {
+#if COMPILER_WGSL
+	// Web: the pass may be dispatched directly with a CPU upper bound of groups (GlobalDistanceField.cpp); groups past the
+	// indirect arguments' counts return before any work or barrier.
+	WEB_DIRECT_DISPATCH_EARLY_OUT(GroupId)
+#endif
+
 	const FDFVector3 PreViewTranslation = MakeDFVector3(PreViewTranslationHigh, PreViewTranslationLow);
 
 	uint ThreadIndex = GroupThreadId.x;
