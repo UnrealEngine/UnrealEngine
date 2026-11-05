@@ -78,9 +78,6 @@ public:
 	TSharedRef<const FAssetVisibilityFilter> GetVisibilityFilter();
 
 private:
-	friend class FSemanticSearchCacheOwnershipTest;
-	friend class FSemanticSearchEmptyBatchHttpTest;
-
 	void UpdateEnabledState();
 	void RegisterCommands();
 	void UnregisterCommands();

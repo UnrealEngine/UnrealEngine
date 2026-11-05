@@ -9,6 +9,10 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "HAL/FileManager.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+#include "Async/Async.h"
+#include "Async/Future.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Misc/FileHelper.h"
@@ -32,6 +36,150 @@ namespace
 		}));
 		return IDs;
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSearchCacheAsyncSaveTest,
+	"System.SemanticSearch.Cache.AsyncCollectionSave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSearchCacheAsyncSaveTest::RunTest(const FString& Parameters)
+{
+	const FString Directory = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+	};
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	FSearchCacheCollection Collection;
+	Collection.Create(FString(), Policy);
+	TestTrue(TEXT("Open base"), Collection.OpenSplit(Directory / TEXT("Base.cache"), {TEXT("/Game")}, []() { return false; }));
+	FSearchCacheSessionPtr Session = MakeShared<FSearchCacheSession, ESPMode::ThreadSafe>();
+	Session->Path = Directory / TEXT("Project.cache");
+	Session->AddRoots({TEXT("/Island")});
+	TestTrue(TEXT("Mount project"), Collection.Mount(Session, []() { return false; }));
+	FAssetSearchCacheRecord Record;
+	Record.ID = 1;
+	Record.AssetPath = TEXT("/Island/AsyncSave.Asset");
+	Record.Vector = {0, 0, 128, 63, 0, 0, 0, 64};
+	TestTrue(TEXT("Stage project record"), Collection.Put(Record));
+
+	FEvent* Saving = FPlatformProcess::GetSynchEventFromPool(true);
+	FEvent* Resume = FPlatformProcess::GetSynchEventFromPool(true);
+	FEvent* Updated = FPlatformProcess::GetSynchEventFromPool(true);
+	ON_SCOPE_EXIT
+	{
+		FPlatformProcess::ReturnSynchEventToPool(Saving);
+		FPlatformProcess::ReturnSynchEventToPool(Resume);
+		FPlatformProcess::ReturnSynchEventToPool(Updated);
+	};
+	Collection.SaveAsync(Session->Path, [Saving, Resume, Checks = 0]() mutable
+	{
+		if (++Checks == 2)
+		{
+			Saving->Trigger();
+			return !Resume->Wait(10000);
+		}
+		return false;
+	});
+	TestTrue(TEXT("Queued save runs independently of the caller"), Saving->Wait(5000));
+	TFuture<bool> Update = Async(EAsyncExecution::Thread, [&Collection, Record, Updated]() mutable
+	{
+		Record.ID = 2;
+		const bool bPut = Collection.Put(Record);
+		Updated->Trigger();
+		return bPut;
+	});
+	TestTrue(TEXT("Collection updates continue during the save"), Updated->Wait(5000));
+	Resume->Trigger();
+	TestTrue(TEXT("Concurrent collection update succeeds"), Update.Get());
+	Collection.ProcessCompletedSaves(true);
+	TestTrue(TEXT("Newer changes remain pending"), Collection.IsDirty());
+
+	Session->bActive = false;
+	TestTrue(TEXT("Detach project"), Collection.Detach(Session).IsValid());
+	Collection.SaveAsync(Session->Path);
+	FSearchCacheSessionPtr Reopened = MakeShared<FSearchCacheSession, ESPMode::ThreadSafe>();
+	Reopened->Path = Session->Path;
+	Reopened->AddRoots(Session->GetRoots());
+	TestTrue(TEXT("Remount waits for the queued close save"), Collection.Mount(Reopened, []() { return false; }));
+	Collection.SaveAllAsync();
+	Collection.ProcessCompletedSaves(true);
+	TestFalse(TEXT("Queued saves persist all changes"), Collection.IsDirty());
+	FAssetSearchCache Saved;
+	FAssetSearchCachePolicy SavedPolicy;
+	TestTrue(TEXT("Reopen saved project"), Saved.Open(Session->Path, SavedPolicy));
+	const TSet<int64> IDs = ReadProjectRecordIDs(*this, Saved);
+	TestTrue(TEXT("Remount preserves both writes"), IDs.Num() == 2 && IDs.Contains(1) && IDs.Contains(2));
+
+	const FString RetryPath = Directory / TEXT("Retry.cache");
+	{
+		FSearchCacheCollection Retry;
+		Retry.Create(RetryPath, Policy);
+		TestTrue(TEXT("Stage failed-save fixture"), Retry.Put(Record));
+		IFileManager::Get().MakeDirectory(*RetryPath);
+		AddExpectedError(TEXT("Could not save search cache"), EAutomationExpectedErrorFlags::Contains, 1);
+		Retry.SaveAllAsync();
+		Retry.ProcessCompletedSaves(true);
+		TestTrue(TEXT("Failed background save retains pending records"), Retry.IsDirty());
+		IFileManager::Get().DeleteDirectory(*RetryPath);
+		Retry.SaveAllAsync();
+	}
+	FAssetSearchCache Retried;
+	TestTrue(TEXT("Destruction drains the queued retry"), Retried.Open(RetryPath, SavedPolicy));
+	TestTrue(TEXT("Failed-save delta survives retry"), ReadProjectRecordIDs(*this, Retried).Contains(1));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSearchCacheReopenFailedSaveTest,
+	"System.SemanticSearch.Cache.ReopenFailedSave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSearchCacheReopenFailedSaveTest::RunTest(const FString& Parameters)
+{
+	const FString Directory = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+	};
+	const FString Path = Directory / TEXT("Base.cache");
+	const auto NeverCancel = []() { return false; };
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	FSearchCacheCollection Collection;
+	Collection.Create(Path, Policy);
+	FAssetSearchCacheRecord Record;
+	Record.ID = 1;
+	Record.AssetPath = TEXT("/Game/ReopenSaved.Asset");
+	Record.Vector = {0, 0, 128, 63, 0, 0, 0, 64};
+	TestTrue(TEXT("Stage persisted base record"), Collection.Put(Record));
+	Record.ID = 3;
+	Record.AssetPath = TEXT("/Game/ReopenDeleted.Asset");
+	TestTrue(TEXT("Stage base record to delete"), Collection.Put(Record));
+	TestTrue(TEXT("Persist original base"), Collection.SaveAll());
+	TestTrue(TEXT("Stage base deletion"), Collection.Remove(3));
+	Record.ID = 2;
+	Record.AssetPath = TEXT("/Game/ReopenPending.Asset");
+	TestTrue(TEXT("Stage unsaved base record"), Collection.Put(Record));
+	AddExpectedError(TEXT("Could not save search cache"), EAutomationExpectedErrorFlags::Contains, 1);
+	Collection.SaveAllAsync([]() { return true; });
+	TestFalse(TEXT("Canceled reopen retains a failed queued save"), Collection.OpenSplit(Path, {TEXT("/Game")}, []() { return true; }));
+	TestTrue(TEXT("Failed reopen leaves pending changes dirty"), Collection.IsDirty());
+	TestTrue(TEXT("Reopen retries the dirty base before replacing it"), Collection.OpenSplit(Path, {TEXT("/Game")}, NeverCancel));
+
+	TSet<int64> CurrentIDs;
+	TestTrue(TEXT("Enumerate reopened base"), Collection.Enumerate([&CurrentIDs](const FAssetSearchCacheMetadata& Current)
+	{
+		CurrentIDs.Add(Current.ID);
+		return true;
+	}));
+	TestTrue(TEXT("Reopened collection preserves original and pending records"), CurrentIDs.Num() == 2 && CurrentIDs.Contains(1) && CurrentIDs.Contains(2));
+	FAssetSearchCache Saved;
+	FAssetSearchCachePolicy SavedPolicy;
+	TestTrue(TEXT("Open base after retry"), Saved.Open(Path, SavedPolicy));
+	const TSet<int64> SavedIDs = ReadProjectRecordIDs(*this, Saved);
+	TestTrue(TEXT("Reopen persists original and pending records"), SavedIDs.Num() == 2 && SavedIDs.Contains(1) && SavedIDs.Contains(2));
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSearchCacheFailureFreshnessTest,

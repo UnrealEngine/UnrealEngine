@@ -520,7 +520,9 @@ bool FAssetSearchCache::Open(
 bool FAssetSearchCache::MakeRoomForUpdateLocked(int64 AdditionalBytes)
 {
 	// The per-file budget trades pending RAM for fewer full rewrites during bulk indexing.
-	if (PendingPayloadBytes + Updates.GetAllocatedSize() + AdditionalBytes + 128 <= AssetSearchCachePrivate::MaxPendingMemoryBytes)
+	// Reserve room for each shared update allocation, including its reference controller and allocator overhead.
+	const int64 PendingUpdateBytes = Updates.GetAllocatedSize() + int64(Updates.Num()) * 128;
+	if (PendingPayloadBytes + PendingUpdateBytes + AdditionalBytes + 128 <= AssetSearchCachePrivate::MaxPendingMemoryBytes)
 	{
 		return true;
 	}
@@ -591,8 +593,8 @@ bool FAssetSearchCache::Put(const FAssetSearchCacheRecord& Record)
 	Ar.Serialize(const_cast<uint8*>(Record.Text.GetData()), Record.Text.Num());
 	uint32 CRC = FCrc::MemCrc32(Update.Bytes.GetData(), Update.Bytes.Num());
 	Ar << CRC;
-	const FUpdate* Previous = Updates.Find(Record.ID);
-	if (Previous && Previous->Bytes == Update.Bytes)
+	const FUpdateRef* Previous = Updates.Find(Record.ID);
+	if (Previous && (*Previous)->Bytes == Update.Bytes)
 	{
 		return true;
 	}
@@ -600,7 +602,7 @@ bool FAssetSearchCache::Put(const FAssetSearchCacheRecord& Record)
 	int64 PreviousBytes = 0;
 	if (Previous)
 	{
-		PreviousBytes = Previous->Bytes.GetAllocatedSize();
+		PreviousBytes = (*Previous)->Bytes.GetAllocatedSize();
 	}
 
 	if (!MakeRoomForUpdateLocked(int64(Update.Bytes.GetAllocatedSize()) - PreviousBytes))
@@ -608,14 +610,14 @@ bool FAssetSearchCache::Put(const FAssetSearchCacheRecord& Record)
 		return false;
 	}
 
-	if (const FUpdate* Existing = Updates.Find(Record.ID))
+	if (const FUpdateRef* Existing = Updates.Find(Record.ID))
 	{
-		PendingPayloadBytes -= Existing->Bytes.GetAllocatedSize();
+		PendingPayloadBytes -= (*Existing)->Bytes.GetAllocatedSize();
 	}
 
 	PendingPayloadBytes += Update.Bytes.GetAllocatedSize();
-	Updates.Add(Record.ID, MoveTemp(Update));
-	++UpdateRevision;
+	Update.Revision = ++UpdateRevision;
+	Updates.Add(Record.ID, MakeShared<FUpdate, ESPMode::ThreadSafe>(MoveTemp(Update)));
 	return true;
 }
 
@@ -627,7 +629,7 @@ bool FAssetSearchCache::Remove(int64 ID)
 		return false;
 	}
 
-	if (const FUpdate* Existing = Updates.Find(ID); Existing && Existing->Bytes.IsEmpty())
+	if (const FUpdateRef* Existing = Updates.Find(ID); Existing && (*Existing)->Bytes.IsEmpty())
 	{
 		return true;
 	}
@@ -637,13 +639,14 @@ bool FAssetSearchCache::Remove(int64 ID)
 		return false;
 	}
 
-	if (const FUpdate* Existing = Updates.Find(ID))
+	if (const FUpdateRef* Existing = Updates.Find(ID))
 	{
-		PendingPayloadBytes -= Existing->Bytes.GetAllocatedSize();
+		PendingPayloadBytes -= (*Existing)->Bytes.GetAllocatedSize();
 	}
 
-	Updates.Add(ID, FUpdate());
-	++UpdateRevision;
+	FUpdate Update;
+	Update.Revision = ++UpdateRevision;
+	Updates.Add(ID, MakeShared<FUpdate, ESPMode::ThreadSafe>(MoveTemp(Update)));
 	return true;
 }
 
@@ -761,7 +764,7 @@ bool FAssetSearchCache::ReadBatchLocked(
 		const int32 BufferOffset = Buffer.Num();
 		if (bUseUpdate)
 		{
-			const TArray<uint8>& Bytes = Updates.FindChecked(ID).Bytes;
+			const TArray<uint8>& Bytes = Updates.FindChecked(ID)->Bytes;
 			if (Bytes.IsEmpty())
 			{
 				continue;
@@ -891,7 +894,7 @@ bool FAssetSearchCache::Enumerate(TFunctionRef<bool(const FAssetSearchCacheMetad
 	return true;
 }
 
-bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool()> ShouldCancel)
+bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool()> ShouldCancel, bool bAllowConcurrentReads)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetSearchCache::SaveLocked);
 	using namespace AssetSearchCachePrivate;
@@ -939,6 +942,24 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 		return false;
 	}
 
+	FAssetSearchCachePolicy SavedPolicy = Policy;
+	// Snapshot references keep immutable payloads alive without copying them under the cache lock.
+	TMap<int64, FUpdateRef> SavedUpdates = Updates;
+	const uint64 SavedFileRevision = FileRevision;
+	const int64 SavedOffset = RecordsOffset;
+	const int32 SavedPersistedCount = PersistedCount;
+	TUniquePtr<FArchive> SaveReader;
+	if (Reader)
+	{
+		SaveReader = OpenReader(Path);
+		if (!SaveReader)
+		{
+			return false;
+		}
+	}
+
+	// The memory-budget spill already runs under its caller's lock. Normal saves let reads and updates proceed.
+	FScopeUnlock UnlockScope(bAllowConcurrentReads ? &Lock : nullptr);
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Destination), true);
 	const FString TemporaryPath = Destination + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
 	ON_SCOPE_EXIT
@@ -954,19 +975,19 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 
 	uint32 Magic = FileMagic;
 	uint32 FileVersion = Version;
-	int32 CodebookSize = Policy.Codebook.Num();
+	int32 CodebookSize = SavedPolicy.Codebook.Num();
 	int32 RecordCount = 0;
-	*Writer << Magic << FileVersion << Policy.IndexType << Policy.Dimension << Policy.VectorBytes << Policy.CodebookHash << CodebookSize;
-	Writer->Serialize(Policy.Codebook.GetData(), CodebookSize);
+	*Writer << Magic << FileVersion << SavedPolicy.IndexType << SavedPolicy.Dimension << SavedPolicy.VectorBytes << SavedPolicy.CodebookHash << CodebookSize;
+	Writer->Serialize(SavedPolicy.Codebook.GetData(), CodebookSize);
 	const int64 CountOffset = Writer->Tell();
 	*Writer << RecordCount;
 	const int64 SavedRecordsOffset = Writer->Tell();
 	TArray<int64> PendingIDs;
-	Updates.GenerateKeyArray(PendingIDs);
+	SavedUpdates.GenerateKeyArray(PendingIDs);
 	PendingIDs.Sort();
 	int32 PendingIndex = 0;
-	int32 Remaining = PersistedCount;
-	int64 Offset = RecordsOffset;
+	int32 Remaining = SavedPersistedCount;
+	int64 Offset = SavedOffset;
 	int64 PreviousID = -1;
 	TArray<uint8> Buffer;
 	Buffer.SetNumUninitialized(BufferSize);
@@ -979,7 +1000,7 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 		}
 
 		FRecordHeader Header;
-		if (Remaining && (!Reader || !ReadHeader(*Reader, Offset, Policy.VectorBytes, Header) || Header.ID <= PreviousID))
+		if (Remaining && (!SaveReader || !ReadHeader(*SaveReader, Offset, SavedPolicy.VectorBytes, Header) || Header.ID <= PreviousID))
 		{
 			return false;
 		}
@@ -988,10 +1009,10 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 		if (bUseUpdate)
 		{
 			const int64 ID = PendingIDs[PendingIndex++];
-			FUpdate& Update = Updates.FindChecked(ID);
+			const FUpdate& Update = *SavedUpdates.FindChecked(ID);
 			if (!Update.Bytes.IsEmpty())
 			{
-				Writer->Serialize(Update.Bytes.GetData(), Update.Bytes.Num());
+				Writer->Serialize(const_cast<uint8*>(Update.Bytes.GetData()), Update.Bytes.Num());
 				++RecordCount;
 			}
 			if (!Remaining || ID != Header.ID)
@@ -1006,7 +1027,7 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 			while (BytesRemaining)
 			{
 				const uint32 Bytes = FMath::Min<uint32>(BytesRemaining, Buffer.Num());
-				Reader->Serialize(Buffer.GetData(), Bytes);
+				SaveReader->Serialize(Buffer.GetData(), Bytes);
 				Writer->Serialize(Buffer.GetData(), Bytes);
 				BytesRemaining -= Bytes;
 			}
@@ -1017,13 +1038,13 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 		PreviousID = Header.ID;
 		--Remaining;
 
-		if (Writer->IsError() || (Reader && Reader->IsError()))
+		if (Writer->IsError() || (SaveReader && SaveReader->IsError()))
 		{
 			return false;
 		}
 	}
 
-	if (Reader && Offset != Reader->TotalSize())
+	if (SaveReader && Offset != SaveReader->TotalSize())
 	{
 		return false;
 	}
@@ -1037,6 +1058,14 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 	Writer.Reset();
 
 	if (ShouldCancel())
+	{
+		return false;
+	}
+
+	SaveReader.Reset();
+	FScopeLock CommitScope(&Lock);
+	// A reset or another save may have replaced the source while this snapshot was being written.
+	if (FileRevision != SavedFileRevision)
 	{
 		return false;
 	}
@@ -1059,8 +1088,19 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 		// Retain the delta if reopening fails, so a failed save is never reported as clean.
 		if (Reader)
 		{
-			Updates.Empty();
-			PendingPayloadBytes = 0;
+			for (const TPair<int64, FUpdateRef>& Saved : SavedUpdates)
+			{
+				const FUpdateRef* Current = Updates.Find(Saved.Key);
+				if (Current && (*Current)->Revision == Saved.Value->Revision)
+				{
+					PendingPayloadBytes -= (*Current)->Bytes.GetAllocatedSize();
+					Updates.Remove(Saved.Key);
+				}
+			}
+			if (Updates.IsEmpty())
+			{
+				Updates.Empty();
+			}
 			++UpdateRevision;
 		}
 	}
@@ -1071,7 +1111,7 @@ bool FAssetSearchCache::SaveLocked(const FString& Destination, TFunctionRef<bool
 bool FAssetSearchCache::Save(const FString& Destination, TFunctionRef<bool()> ShouldCancel)
 {
 	FScopeLock Scope(&Lock);
-	return SaveLocked(Destination, ShouldCancel);
+	return SaveLocked(Destination, ShouldCancel, true);
 }
 
 bool FAssetSearchCache::IsCompatible(const FAssetSearchCachePolicy& ExpectedPolicy) const
@@ -1085,6 +1125,12 @@ bool FAssetSearchCache::IsDirty() const
 {
 	FScopeLock Scope(&Lock);
 	return !Reader || !Updates.IsEmpty();
+}
+
+bool FAssetSearchCache::HasPendingUpdates() const
+{
+	FScopeLock Scope(&Lock);
+	return !Updates.IsEmpty();
 }
 
 }

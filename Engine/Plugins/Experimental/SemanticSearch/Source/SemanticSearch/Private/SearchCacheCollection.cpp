@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SearchCacheCollection.h"
+#include "SemanticSearchModule.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "AssetRegistry/AssetData.h"
@@ -144,6 +145,7 @@ bool FSearchCacheCollection::Open(
 	TSet<int64>* OutFailures,
 	EAssetSearchCacheOpenResult* OutResult)
 {
+	ProcessCompletedSaves(true);
 	FFile File{Path, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), nullptr};
 	EAssetSearchCacheOpenResult Result;
 	const bool bOpened = File.Cache->Open(Path, OutPolicy, &File.PermanentFailures, []() { return false; }, &Result, IsFailureCurrent);
@@ -175,6 +177,7 @@ bool FSearchCacheCollection::Open(
 
 void FSearchCacheCollection::Create(const FString& Path, const FAssetSearchCachePolicy& InPolicy)
 {
+	ProcessCompletedSaves(true);
 	bNeedsPrune = true;
 	Policy = InPolicy;
 	FFile File{Path, MakeShared<FAssetSearchCache, ESPMode::ThreadSafe>(), nullptr};
@@ -184,6 +187,7 @@ void FSearchCacheCollection::Create(const FString& Path, const FAssetSearchCache
 
 void FSearchCacheCollection::Reset(const FAssetSearchCachePolicy& InPolicy)
 {
+	ProcessCompletedSaves(true);
 	FScopeLock Scope(&FilesLock);
 	Policy = InPolicy;
 	for (FFile& File : Files)
@@ -226,6 +230,7 @@ bool FSearchCacheCollection::OpenOrCreate(FFile& File, TFunctionRef<bool()> Shou
 
 bool FSearchCacheCollection::OpenSplit(const FString& BasePath, TArray<FString> InBaseRoots, TFunctionRef<bool()> ShouldCancel)
 {
+	ProcessCompletedSaves(true);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSearchCacheCollection::OpenSplit);
 	TSharedPtr<FAssetSearchCache, ESPMode::ThreadSafe> PreviousBase;
 	bool bStartupCache = false;
@@ -241,7 +246,8 @@ bool FSearchCacheCollection::OpenSplit(const FString& BasePath, TArray<FString> 
 		}
 	}
 
-	if (PreviousBase && PreviousBase->NeedsReadRetry() && !PreviousBase->Save(BasePath, ShouldCancel))
+	if (PreviousBase && (PreviousBase->NeedsReadRetry() || PreviousBase->HasPendingUpdates())
+		&& !PreviousBase->Save(BasePath, ShouldCancel))
 	{
 		return false;
 	}
@@ -276,6 +282,7 @@ bool FSearchCacheCollection::OpenSplit(const FString& BasePath, TArray<FString> 
 
 bool FSearchCacheCollection::Mount(FSearchCacheSessionPtr Session, TFunctionRef<bool()> ShouldCancel)
 {
+	ProcessCompletedSaves(true);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSearchCacheCollection::Mount);
 	bool bMounted = false;
 	ON_SCOPE_EXIT
@@ -488,6 +495,15 @@ bool FSearchCacheCollection::SaveFile(const FFile& File, const FString& Destinat
 	const bool bPendingRead = File.Cache->NeedsReadRetry();
 	const bool bSaved = File.Cache->Save(Destination, ShouldCancel);
 	const bool bRecovered = bPendingRead && !File.Cache->NeedsReadRetry();
+	return CompleteSave(File, bSaved, bRecovered, ShouldCancel);
+}
+
+bool FSearchCacheCollection::CompleteSave(
+	const FFile& File,
+	bool bSaved,
+	bool bRecovered,
+	TFunctionRef<bool()> ShouldCancel)
+{
 	bool bRefreshFailures = false;
 	{
 		FScopeLock Scope(&FilesLock);
@@ -507,14 +523,9 @@ bool FSearchCacheCollection::SaveFile(const FFile& File, const FString& Destinat
 	}
 	if (bSaved && bRefreshFailures)
 	{
-		FAssetSearchCache Recovered;
-		FAssetSearchCachePolicy SavedPolicy;
-		TSet<int64> Failures;
-		if (!Recovered.Open(Destination, SavedPolicy, &Failures, ShouldCancel, nullptr,
-			[&File](const FAssetSearchCacheMetadata& Record)
-			{
-				return (!File.Session || File.Session->Owns(Record.AssetPath)) && IsFailureCurrent(Record);
-			}))
+		// Include edits made while the snapshot was written, rather than restoring stale failure metadata from disk.
+		FFile Refreshed = File;
+		if (!RefreshPermanentFailures(Refreshed, ShouldCancel))
 		{
 			return false;
 		}
@@ -523,8 +534,8 @@ bool FSearchCacheCollection::SaveFile(const FFile& File, const FString& Destinat
 		{
 			if (Current.Cache == File.Cache)
 			{
-				Current.PermanentFailures = MoveTemp(Failures);
-				Current.bRefreshFailures = IAssetRegistry::GetChecked().IsLoadingAssets();
+				Current.PermanentFailures = MoveTemp(Refreshed.PermanentFailures);
+				Current.bRefreshFailures = Refreshed.bRefreshFailures;
 				++ContentRevision;
 				break;
 			}
@@ -540,6 +551,7 @@ uint64 FSearchCacheCollection::GetContentRevision() const
 
 bool FSearchCacheCollection::Save(const FString& Destination, TFunctionRef<bool()> ShouldCancel)
 {
+	ProcessCompletedSaves(true);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSearchCacheCollection::Save);
 	FFile Selected;
 	{
@@ -573,8 +585,91 @@ bool FSearchCacheCollection::Save(const FString& Destination, TFunctionRef<bool(
 	return true;
 }
 
+FSearchCacheCollection::~FSearchCacheCollection()
+{
+	SavePipe.WaitUntilEmpty();
+}
+
+void FSearchCacheCollection::QueueSave(
+	FFile File,
+	FString Destination,
+	TFunction<bool()> ShouldCancel,
+	TFunction<void()> OnCompleted)
+{
+	FPendingSave Pending;
+	Pending.File = MoveTemp(File);
+	Pending.Destination = MoveTemp(Destination);
+	Pending.Task = SavePipe.Launch(TEXT("SemanticSearchSaveCache"),
+		[Cache = Pending.File.Cache, Path = Pending.Destination, ShouldCancel = MoveTemp(ShouldCancel)]()
+		{
+			const bool bPendingRead = Cache->NeedsReadRetry();
+			const bool bSaved = Cache->Save(Path, ShouldCancel);
+			return FSaveResult{bSaved, bPendingRead && !Cache->NeedsReadRetry()};
+		}, UE::Tasks::ETaskPriority::BackgroundNormal);
+	PendingSaves.Add(MoveTemp(Pending));
+	if (OnCompleted)
+	{
+		SavePipe.Launch(TEXT("SemanticSearchSaveCompleted"), MoveTemp(OnCompleted), UE::Tasks::ETaskPriority::BackgroundNormal);
+	}
+}
+
+void FSearchCacheCollection::SaveAsync(const FString& Destination, TFunction<bool()> ShouldCancel, TFunction<void()> OnCompleted)
+{
+	FScopeLock Scope(&FilesLock);
+	for (const FFile& File : Files)
+	{
+		if (FPaths::IsSamePath(File.Path, Destination))
+		{
+			QueueSave(FFile{File.Path, File.Cache, File.Session}, Destination, MoveTemp(ShouldCancel), MoveTemp(OnCompleted));
+			return;
+		}
+	}
+}
+
+void FSearchCacheCollection::SaveAllAsync(TFunction<bool()> ShouldCancel, TFunction<void()> OnCompleted)
+{
+	FScopeLock Scope(&FilesLock);
+	for (const FFile& File : Files)
+	{
+		if (!File.Path.IsEmpty())
+		{
+			QueueSave(FFile{File.Path, File.Cache, File.Session}, File.Path, ShouldCancel, OnCompleted);
+		}
+	}
+}
+
+void FSearchCacheCollection::ProcessCompletedSaves(bool bWait)
+{
+	int32 CompletedCount = 0;
+	for (FPendingSave& Pending : PendingSaves)
+	{
+		if (!bWait && !Pending.Task.IsCompleted())
+		{
+			break;
+		}
+		const FSaveResult Result = Pending.Task.GetResult();
+		++CompletedCount;
+		if (!CompleteSave(Pending.File, Result.bSaved, Result.bRecovered, []() { return false; }))
+		{
+			UE_LOGF(LogSemanticSearch, Error, "Could not save search cache %ls; retaining pending records for retry", *Pending.Destination);
+			continue;
+		}
+		if (Pending.File.Session && !Pending.File.Session->bActive.load(std::memory_order_acquire)
+			&& !Pending.File.Cache->IsDirty())
+		{
+			FScopeLock Scope(&FilesLock);
+			Files.RemoveAll([&Pending](const FFile& File)
+			{
+				return File.Cache == Pending.File.Cache && File.Session == Pending.File.Session && File.bDetached;
+			});
+		}
+	}
+	PendingSaves.RemoveAt(0, CompletedCount, EAllowShrinking::No);
+}
+
 bool FSearchCacheCollection::SaveAll(TFunctionRef<bool()> ShouldCancel)
 {
+	ProcessCompletedSaves(true);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSearchCacheCollection::SaveAll);
 	TArray<FFile> Pending;
 	{
@@ -693,6 +788,7 @@ bool FSearchCacheCollection::IsDirty() const
 
 bool FSearchCacheCollection::AdoptPending(const FSearchCacheCollection& Previous)
 {
+	ProcessCompletedSaves(true);
 	if (!IsCompatible(Previous.Policy))
 	{
 		return false;

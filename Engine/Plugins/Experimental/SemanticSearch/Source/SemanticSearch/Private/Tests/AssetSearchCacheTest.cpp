@@ -7,6 +7,9 @@
 
 #include "Algo/Compare.h"
 #include "Async/Future.h"
+#include "Async/Async.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
 #include "Math/UnrealMathUtility.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -64,6 +67,97 @@ namespace
 		}));
 		return IDs;
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCacheConcurrentSaveTest,
+	"System.SemanticSearch.Cache.ConcurrentSave", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetSearchCacheConcurrentSaveTest::RunTest(const FString& Parameters)
+{
+	const FString Path = FPaths::ProjectIntermediateDir() / TEXT("SemanticSearchTests") / FGuid::NewGuid().ToString() + TEXT(".cache");
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*Path);
+	};
+	FAssetSearchCachePolicy Policy;
+	Policy.Dimension = 2;
+	Policy.VectorBytes = 8;
+	FAssetSearchCache Cache;
+	Cache.Create(Path, Policy);
+	FAssetSearchCacheRecord Record;
+	Record.ID = 1;
+	Record.AssetPath = TEXT("/Game/ConcurrentSave.Asset");
+	Record.Vector = {0, 0, 128, 63, 0, 0, 0, 64};
+	TestTrue(TEXT("Stage first record"), Cache.Put(Record));
+	Record.ID = 2;
+	TestTrue(TEXT("Stage record to delete"), Cache.Put(Record));
+	TestTrue(TEXT("Persist source file"), Cache.Save(Path));
+	Record.ID = 1;
+	Record.Vector[0] = 1;
+	TestTrue(TEXT("Stage snapshot update"), Cache.Put(Record));
+
+	FEvent* Saving = FPlatformProcess::GetSynchEventFromPool(true);
+	FEvent* Resume = FPlatformProcess::GetSynchEventFromPool(true);
+	FEvent* Updated = FPlatformProcess::GetSynchEventFromPool(true);
+	ON_SCOPE_EXIT
+	{
+		FPlatformProcess::ReturnSynchEventToPool(Saving);
+		FPlatformProcess::ReturnSynchEventToPool(Resume);
+		FPlatformProcess::ReturnSynchEventToPool(Updated);
+	};
+	TFuture<bool> Save = Async(EAsyncExecution::Thread, [&Cache, &Path, Saving, Resume]()
+	{
+		int32 Checks = 0;
+		return Cache.Save(Path, [&Checks, Saving, Resume]()
+		{
+			if (++Checks == 2)
+			{
+				Saving->Trigger();
+				return !Resume->Wait(10000);
+			}
+			return false;
+		});
+	});
+	TestTrue(TEXT("Save reaches snapshot write"), Saving->Wait(5000));
+	TFuture<bool> Update = Async(EAsyncExecution::Thread, [&Cache, Record, Updated]() mutable
+	{
+		FAssetSearchCacheRecord Loaded;
+		bool bSucceeded = ReadRecord(Cache, 1, Loaded) && Loaded.Vector == Record.Vector;
+		Record.Vector[0] = 2;
+		bool bPut = Cache.Put(Record);
+		bSucceeded &= bPut;
+		bSucceeded &= Cache.Remove(2);
+		Record.ID = 3;
+		bSucceeded &= Cache.Put(Record);
+		Updated->Trigger();
+		return bSucceeded;
+	});
+	TestTrue(TEXT("Reads, updates and deletions finish while disk save is paused"), Updated->Wait(5000));
+	Resume->Trigger();
+	TestTrue(TEXT("Concurrent cache operations succeeded"), Update.Get());
+	TestTrue(TEXT("Snapshot save succeeds"), Save.Get());
+	TestTrue(TEXT("Later updates remain dirty"), Cache.IsDirty());
+	{
+		FAssetSearchCache Saved;
+		FAssetSearchCachePolicy SavedPolicy;
+		TestTrue(TEXT("Open first snapshot"), Saved.Open(Path, SavedPolicy));
+		FAssetSearchCacheRecord Loaded;
+		TestTrue(TEXT("Snapshot retains its original update"), ReadRecord(Saved, 1, Loaded) && Loaded.Vector[0] == 1);
+		const TSet<int64> IDs = ReadRecordIDs(*this, Saved);
+		TestTrue(TEXT("Snapshot predates concurrent add and delete"), IDs.Contains(2) && !IDs.Contains(3));
+	}
+	TestFalse(TEXT("Canceled retry keeps pending updates"), Cache.Save(Path, []() { return true; }));
+	TestTrue(TEXT("Canceled retry stays dirty"), Cache.IsDirty());
+	TestTrue(TEXT("Save concurrent delta"), Cache.Save(Path));
+	TestFalse(TEXT("All updates are now persisted"), Cache.IsDirty());
+	FAssetSearchCache Saved;
+	FAssetSearchCachePolicy SavedPolicy;
+	TestTrue(TEXT("Reopen final cache"), Saved.Open(Path, SavedPolicy));
+	FAssetSearchCacheRecord Loaded;
+	TestTrue(TEXT("Latest update survives"), ReadRecord(Saved, 1, Loaded) && Loaded.Vector[0] == 2);
+	const TSet<int64> IDs = ReadRecordIDs(*this, Saved);
+	TestTrue(TEXT("Concurrent add and delete survive"), IDs.Contains(3) && !IDs.Contains(2));
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetSearchCacheTest,

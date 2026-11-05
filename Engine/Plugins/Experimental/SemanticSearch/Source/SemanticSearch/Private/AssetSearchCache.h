@@ -12,6 +12,7 @@
 #include "HAL/CriticalSection.h"
 #include "IO/IoHash.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 class FArchive;
@@ -128,9 +129,12 @@ public:
 	int32 GetSelectedCapacity(int32 SelectedCount) const;
 	/** Visit metadata without loading vectors or postings. Return false to cancel enumeration. */
 	bool Enumerate(TFunctionRef<bool(const FAssetSearchCacheMetadata&)> Visit) const;
-	/** Stream unchanged records and updates to a replacement file. A clean same-path save does no I/O. */
+	/** Stream a snapshot with the cache lock released during the file rewrite. Concurrent updates remain dirty.
+	 * A clean same-path save does no I/O. */
 	bool Save(const FString& Destination, TFunctionRef<bool()> ShouldCancel = []() { return false; });
 	bool IsDirty() const;
+	/** True when reopening would discard staged additions or deletions. */
+	bool HasPendingUpdates() const;
 	bool IsCompatible(const FAssetSearchCachePolicy& ExpectedPolicy) const;
 
 private:
@@ -138,7 +142,10 @@ private:
 	{
 		// An empty payload is a pending deletion, never a persisted record.
 		TArray<uint8> Bytes;
+		uint64 Revision = 0;
 	};
+
+	using FUpdateRef = TSharedRef<const FUpdate, ESPMode::ThreadSafe>;
 
 	bool EnsureReaderLocked() const;
 	bool ReadBatchLocked(
@@ -146,7 +153,7 @@ private:
 		TFunctionRef<bool(int64)> ShouldRead,
 		bool bMetadataOnly,
 		TArray<FAssetSearchCacheRecord>* OutRecords) const;
-	bool SaveLocked(const FString& Destination, TFunctionRef<bool()> ShouldCancel = []() { return false; });
+	bool SaveLocked(const FString& Destination, TFunctionRef<bool()> ShouldCancel = []() { return false; }, bool bAllowConcurrentReads = false);
 	bool MakeRoomForUpdateLocked(int64 AdditionalBytes);
 	void CloseLocked();
 
@@ -158,7 +165,7 @@ private:
 	int32 PersistedCount = 0;
 	uint64 FileRevision = 0;
 	uint64 UpdateRevision = 0;
-	TMap<int64, FUpdate> Updates;
+	TMap<int64, FUpdateRef> Updates;
 	int64 PendingPayloadBytes = 0;
 	bool bTemporary = false;
 	bool bPendingRead = false;

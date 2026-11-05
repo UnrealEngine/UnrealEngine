@@ -260,6 +260,7 @@ struct FCommandQueueData
 	std::atomic<bool> bShutdownRequested{false};
 	std::atomic<bool> bDiscardMutations{false};
 	std::atomic<bool> bPriorityBoostRequested{false};
+	std::atomic<bool> bSaveCompletionPending{false};
 	mutable FCriticalSection CachedStatsLock;
 	TSharedPtr<const FCachedIndexStats, ESPMode::ThreadSafe> CachedStats;
 	FCriticalSection VisibilityLock;
@@ -316,10 +317,13 @@ FHybridSearchIndex::FHybridSearchIndex()
 FHybridSearchIndex::~FHybridSearchIndex()
 {
 	StopCommandQueue();
+	// Save callbacks can still reference QueueData after their file write has finished.
+	AssetCache.Reset();
 	for (const TSharedRef<FRetiredSearchCache, ESPMode::ThreadSafe>& Retired : QueueData->RetiredCaches)
 	{
 		Retired->Task.Wait();
 	}
+	QueueData->RetiredCaches.Empty();
 }
 
 // --- Command queue methods ---
@@ -425,6 +429,7 @@ bool FHybridSearchIndex::Unload()
 	QueueData->bAssetMetadataOverflow = false;
 	QueueData->bDiscardMutations = false;
 	QueueData->bPriorityBoostRequested = false;
+	QueueData->bSaveCompletionPending = false;
 	PendingResidentIDs.Reset();
 	VisibleAssetIDs.Reset();
 	ActiveVisibilityFilter.Reset();
@@ -1436,7 +1441,31 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		bVisibilityDirty |= QueueData->bAssetMetadataOverflow.exchange(false, std::memory_order_acq_rel);
 	}
 
-	const uint64 CacheContentRevision = AssetCache ? AssetCache->GetContentRevision() : 0;
+	uint64 CacheContentRevision = AssetCache ? AssetCache->GetContentRevision() : 0;
+	const auto ApplyCompletedCacheSaves = [this, &CacheContentRevision]()
+	{
+		QueueData->bSaveCompletionPending.store(false, std::memory_order_release);
+		if (AssetCache)
+		{
+			AssetCache->ProcessCompletedSaves();
+			if (AssetCache->GetContentRevision() != CacheContentRevision)
+			{
+				CacheContentRevision = AssetCache->GetContentRevision();
+				PreProcessorFailedAssets.Reset();
+				AssetCache->AppendPermanentFailures(PreProcessorFailedAssets);
+				++CacheGeneration;
+				bVisibilityDirty = true;
+				UpdateCachedStats();
+			}
+		}
+	};
+	const auto OnCacheSaveCompleted = [this]()
+	{
+		FScopeLock Lock(&QueueData->SearchSubmissionLock);
+		QueueData->bSaveCompletionPending.store(true, std::memory_order_release);
+		EnsureProcessingTask();
+	};
+	ApplyCompletedCacheSaves();
 	RefreshAssetVisibility();
 	LoadResidentBatch();
 	ProcessAssetMetadataUpdates();
@@ -1832,9 +1861,9 @@ void FHybridSearchIndex::ProcessCommandBatch()
 							RemoveRetryableFailureDirect(ID);
 						}
 
-						if (Detached && !AssetCache->Save(Unmount->Session->Path, [this]() { return QueueData->bShutdownRequested.load(std::memory_order_acquire); }))
+						if (Detached)
 						{
-							UE_LOGF(LogSemanticSearch, Error, "Project close could not save its search cache; retaining pending records");
+							AssetCache->SaveAsync(Unmount->Session->Path, []() { return false; }, OnCacheSaveCompleted);
 						}
 
 						++CacheGeneration;
@@ -1859,9 +1888,16 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				else if (Command.IsType<FMutationSaveCaches>())
 				{
 					const auto ShouldCancel = [this]() { return QueueData->bShutdownRequested.load(std::memory_order_acquire); };
-					if (AssetCache && (!AssetCache->PruneMissingAssets(ShouldCancel) || !AssetCache->SaveAll(ShouldCancel)))
+					if (AssetCache)
 					{
-						UE_LOGF(LogSemanticSearch, Error, "Search caches could not be saved; retaining pending records for retry");
+						if (AssetCache->PruneMissingAssets(ShouldCancel))
+						{
+							AssetCache->SaveAllAsync([]() { return false; }, OnCacheSaveCompleted);
+						}
+						else
+						{
+							UE_LOGF(LogSemanticSearch, Error, "Search caches could not be pruned; retaining pending records for retry");
+						}
 					}
 				}
 				else if (FMutationSetVectorIndex* SetIndex = Command.TryGet<FMutationSetVectorIndex>())
@@ -2029,13 +2065,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		}
 	}
 
-	if (AssetCache && AssetCache->GetContentRevision() != CacheContentRevision)
-	{
-		PreProcessorFailedAssets.Reset();
-		AssetCache->AppendPermanentFailures(PreProcessorFailedAssets);
-		++CacheGeneration;
-		bVisibilityDirty = true;
-	}
+	ApplyCompletedCacheSaves();
 
 	// Consume the priority boost flag before releasing
 	const bool bBoost = QueueData->bPriorityBoostRequested.exchange(false, std::memory_order_acquire);
@@ -2054,7 +2084,8 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		|| bReadyDeferredSearch
 		|| QueueData->bVisibilityUpdatePending.load(std::memory_order_acquire)
 		|| QueueData->bAssetMetadataPending.load(std::memory_order_acquire)
-		|| QueueData->bAssetMetadataOverflow.load(std::memory_order_acquire))
+		|| QueueData->bAssetMetadataOverflow.load(std::memory_order_acquire)
+		|| QueueData->bSaveCompletionPending.load(std::memory_order_acquire))
 	{
 		EnsureProcessingTask(bBoost ? UE::Tasks::ETaskPriority::Normal : UE::Tasks::ETaskPriority::BackgroundNormal);
 	}
