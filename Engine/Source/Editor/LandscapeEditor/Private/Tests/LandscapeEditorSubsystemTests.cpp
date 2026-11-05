@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/AllOf.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "CQTest.h"
 #include "Editor.h"
