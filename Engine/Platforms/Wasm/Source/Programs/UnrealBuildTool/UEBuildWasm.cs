@@ -5,6 +5,7 @@
 // would pull Linux code (UnixCommonStartup, AudioMixerSDL) into the build.
 
 using System;
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
@@ -204,6 +205,15 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+			}
+		}
+
+		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		{
+			// Core's fetch backend subclasses WasmFS's backend classes (WasmFetchBackend.cpp includes "wasmfs/backend.h")
+			if (ModuleName == "Core")
+			{
+				Rules.PrivateIncludePaths.Add(DirectoryReference.Combine(WasmPlatformSDK.GetEmscriptenDir(), "system", "lib").FullName);
 			}
 		}
 
