@@ -4,6 +4,7 @@
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Paths.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderingThread.h"
 #include "SampleConverter/SparseOutputMip/TmvSparseOutputManager.h"
@@ -532,6 +533,22 @@ FTmvMediaFrameMipBufferPool::~FTmvMediaFrameMipBufferPool()
 	});
 }
 
+FName FTmvMediaFrameMipBufferPool::MakeSourceName(const FString& InPath)
+{
+	if (InPath.IsEmpty())
+	{
+		return NAME_None;
+	}
+
+	FString Path = FPaths::ConvertRelativePathToFull(InPath);
+	FPaths::NormalizeFilename(Path);
+	while (Path.Len() > 1 && Path.EndsWith(TEXT("/")))
+	{
+		Path.LeftChopInline(1);
+	}
+	return Path.Len() < NAME_SIZE ? FName(*Path) : NAME_None;
+}
+
 FTmvMediaFrameMipBufferHandle FTmvMediaFrameMipBufferPool::AcquireBuffer(const FTmvMediaFrameMipInfo& InMipInfo)
 {
 	// Use the budgeted size so virtualized mips key off their slot-budget
@@ -621,6 +638,10 @@ FTmvMediaFrameMipBufferHandle FTmvMediaFrameMipBufferPool::AcquireBuffer(const F
 		{
 			NewBuffer = new FTmvMediaFrameMipTextureBuffer();
 		}
+
+		// Before the buffer is registered, where debug tools can list it. Pooled buffers come back to the pool they came
+		// from, so they already have it.
+		NewBuffer->SetSourceName(SourceName);
 
 		if (!NewBuffer->RequestAllocation(InMipInfo))
 		{

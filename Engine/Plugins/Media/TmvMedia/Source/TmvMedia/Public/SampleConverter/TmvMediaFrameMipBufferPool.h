@@ -7,6 +7,7 @@
 #include "SampleConverter/TmvMediaFrameMipBufferFwd.h"
 #include "Templates/SharedPointer.h"
 #include "TmvMediaFrameInfo.h"
+#include "UObject/NameTypes.h"
 
 // Full definition lives in Internal/SampleConverter/TmvMediaFrameMipBuffer.h.
 // The pool's public API only needs the handle (above) and a raw pointer for
@@ -24,6 +25,16 @@ class FTmvMediaFrameMipBufferPool : public TSharedFromThis<FTmvMediaFrameMipBuff
 {
 public:
 	FTmvMediaFrameMipBufferPool() = default;
+
+	/** InSourceName identifies the media the buffers are for (see MakeSourceName); the pool gives it to every buffer it allocates. */
+	explicit FTmvMediaFrameMipBufferPool(FName InSourceName)
+		: SourceName(InSourceName)
+	{
+	}
+
+	/** The name identifying a media by its path: a TMV file, or the folder of a TMV image sequence. None for an empty path or one too long for a name. */
+	UE_API static FName MakeSourceName(const FString& InPath);
+
 	UE_API ~FTmvMediaFrameMipBufferPool();
 
 	/** Acquire a buffer suitable for the given frame mip. */
@@ -43,6 +54,8 @@ private:
 
 	/** Memory pool from where we are allowed to take buffers. */
 	TMultiMap<SIZE_T, FTmvMediaFrameMipBuffer*> MemoryPool;
+
+	FName SourceName;
 };
 
 #undef UE_API

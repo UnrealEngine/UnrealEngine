@@ -9,6 +9,7 @@
 
 #include "TmvMediaResidencyEditorSubsystem.generated.h"
 
+class UMediaPlayer;
 class UMediaTexture;
 
 /**
@@ -24,9 +25,9 @@ class UTmvMediaResidencyEditorSubsystem : public UEditorSubsystem
 	GENERATED_BODY()
 
 public:
-	/** Every virtualized mip buffer in a shared tile pool, by frame and then mip level. */
+	/** Every virtualized mip buffer in a shared tile pool, by frame and then mip level. Only those of the media MediaPlayer has open if it isn't null. */
 	UFUNCTION(meta = (PythonCallable), Category = "Media|TMV")
-	TArray<FTmvMediaMipBufferInfo> ListMipBuffers() const;
+	TArray<FTmvMediaMipBufferInfo> ListMipBuffers(UMediaPlayer* MediaPlayer = nullptr) const;
 
 	/** Every shared tile pool, without its slots. */
 	UFUNCTION(meta = (PythonCallable), Category = "Media|TMV")

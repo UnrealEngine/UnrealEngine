@@ -6,9 +6,12 @@
 #include "Containers/ArrayView.h"
 #include "Math/IntPoint.h"
 #include "SampleConverter/TmvSharedTilePool.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
 #include "TmvMediaResidency.generated.h"
+
+class UMediaPlayer;
 
 /** What a physical slot of a shared tile pool holds. */
 UENUM(meta = (PythonType))
@@ -97,6 +100,10 @@ struct FTmvMediaMipBufferInfo
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 OwnerId = INDEX_NONE;
 
+	/** The media its frame comes from: the TMV file, or the folder of a TMV image sequence. None if unknown. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName Source;
+
 	/** Media frame of its last tile upload, -1 before the first one. */
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 FrameId = INDEX_NONE;
@@ -130,11 +137,15 @@ struct FTmvMediaMipBufferOccupancy
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 NumSameFrameSlots = 0;
 
-	/** Slots the other frames hold. */
+	/** Slots the other frames of its media hold. */
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 NumOtherFrameSlots = 0;
 
-	/** Frames holding slots in the pool, its own included. */
+	/** Slots the frames of other media hold. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NumOtherMediaSlots = 0;
+
+	/** Frames holding slots in the pool, of every media, its own included. */
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 NumFrames = 0;
 };
@@ -152,16 +163,21 @@ namespace UE::TmvMediaEditor::Residency
 
 	FTmvMediaTilePoolInfo MakeTilePoolInfo(const FTmvSharedTilePool::FDebugSnapshot& InSnapshot, bool bInWithSlots);
 
-	/**
-	 * InPool is InBuffer's pool, with its slots. InBuffers are the live mip buffers, which give owners' frames. Frames are
-	 * told apart by number only, so the same frame number of two clips counts as one frame.
-	 */
+	/** InPool is InBuffer's pool, with its slots. InBuffers are the live mip buffers, which give owners' media and frames. */
 	FTmvMediaMipBufferOccupancy ComputeOccupancy(const FTmvMediaMipBufferInfo& InBuffer, const FTmvMediaTilePoolInfo& InPool, TConstArrayView<FTmvMediaMipBufferInfo> InBuffers);
 
 	/**
-	 * The buffer of mip InMipLevel with the newest frame. With InMipLevel -1, the finest mip of a texture InTextureWidth
-	 * wide, or of any width if InTextureWidth is 0. Null if none matches. Buffers don't know their texture, so textures of
-	 * the same width can't be told apart.
+	 * The buffer of mip InMipLevel with the newest frame, or of the finest mip with InMipLevel -1. Only InSource's buffers
+	 * unless it's none. Null if none matches.
 	 */
-	const FTmvMediaMipBufferInfo* FindNewestBuffer(TConstArrayView<FTmvMediaMipBufferInfo> InBuffers, int32 InMipLevel, int32 InTextureWidth);
+	const FTmvMediaMipBufferInfo* FindNewestBuffer(TConstArrayView<FTmvMediaMipBufferInfo> InBuffers, int32 InMipLevel, FName InSource);
+
+	/**
+	 * The source of the buffers decoded for a media player URL, as the TMV reader names it. ImgMedia reads an image sequence
+	 * from its InProxy subfolder when that exists. None if the URL has no path.
+	 */
+	FName GetMediaSource(const FString& InUrl, const FString& InProxy = FString());
+
+	/** The source of the buffers decoded for what InPlayer has open, with the image sequence proxy ImgMedia would pick. */
+	FName GetMediaSource(const UMediaPlayer& InPlayer);
 }

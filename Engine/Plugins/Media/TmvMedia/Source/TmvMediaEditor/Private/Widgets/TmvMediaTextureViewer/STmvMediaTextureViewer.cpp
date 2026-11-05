@@ -3,6 +3,7 @@
 #include "STmvMediaTextureViewer.h"
 
 #include "GameFramework/Actor.h"
+#include "MediaPlayer.h"
 #include "MediaTexture.h"
 #include "STmvMediaMipPyramid.h"
 #include "STmvMediaResidencyPane.h"
@@ -145,8 +146,9 @@ void STmvMediaTextureViewer::OnTextureSelectionChanged(TWeakObjectPtr<UMediaText
 EActiveTimerReturnType STmvMediaTextureViewer::OnRefreshTimer(double InCurrentTime, float InDeltaTime)
 {
 	const UMediaTexture* Texture = MediaTexture.Get();
+	UMediaPlayer* Player = Texture ? Texture->GetMediaPlayer() : nullptr;
 	MipPyramid->Refresh();
-	ResidencyPane->SetTextureWidth(Texture ? static_cast<int32>(Texture->GetWidth()) : 0);
+	ResidencyPane->SetSource(Texture ? TOptional<FName>(Player ? UE::TmvMediaEditor::Residency::GetMediaSource(*Player) : NAME_None) : TOptional<FName>());
 	ResidencyPane->Refresh();
 	return EActiveTimerReturnType::Continue;
 }

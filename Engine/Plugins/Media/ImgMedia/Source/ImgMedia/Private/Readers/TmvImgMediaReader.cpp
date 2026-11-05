@@ -728,7 +728,7 @@ namespace UE::ImgMedia
 // FTmvImgMediaReader (abstract base)
 // -------------------------------------------------------------------------------------------------
 
-FTmvImgMediaReader::FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat)
+FTmvImgMediaReader::FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat, const FString& InSourcePath)
 	: LoaderWeak(InLoader)
 	, DecoderFactory(InDecoderFactory)
 	, FormatName(UE::ImgMedia::GetTmvFormatName(InCodecFormat))
@@ -736,7 +736,7 @@ FTmvImgMediaReader::FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoad
 	using namespace UE::ImgMedia;
 	DecoderPool = MakeShared<FTmvDecoderPool>();
 	ParserPool = MakeShared<FTmvParserPool>();
-	FrameMipBufferPool = MakeShared<FTmvMediaFrameMipBufferPool>();
+	FrameMipBufferPool = MakeShared<FTmvMediaFrameMipBufferPool>(FTmvMediaFrameMipBufferPool::MakeSourceName(InSourcePath));
 }
 
 FTmvImgMediaReader::~FTmvImgMediaReader() = default;
@@ -825,7 +825,7 @@ TSharedPtr<FTmvImgMediaReader> FTmvImgMediaReader::CreateReader(const TSharedRef
 	TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> Factory = TmvModule.GetBestDecoderFactoryForFormat(Extension, {});
 	if (Factory.IsValid())
 	{
-		return MakeShared<FTmvFileSequenceImgMediaReader>(InLoader, Factory.ToSharedRef(), Extension);
+		return MakeShared<FTmvFileSequenceImgMediaReader>(InLoader, Factory.ToSharedRef(), Extension, FPaths::GetPath(InMediaFilePath));
 	}
 	return nullptr;
 }
@@ -1349,8 +1349,8 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 // FTmvFileSequenceImgMediaReader
 // -------------------------------------------------------------------------------------------------
 
-FTmvFileSequenceImgMediaReader::FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat)
-	: FTmvImgMediaReader(InLoader, InDecoderFactory, InCodecFormat)
+FTmvFileSequenceImgMediaReader::FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat, const FString& InSequenceFolder)
+	: FTmvImgMediaReader(InLoader, InDecoderFactory, InCodecFormat, InSequenceFolder)
 {
 }
 
@@ -1383,7 +1383,7 @@ FTmvContainerImgMediaReader::FTmvContainerImgMediaReader(
 	const TSharedPtr<ITmvMediaDemuxer, ESPMode::ThreadSafe>& InDemuxer,
 	int32 InTrackIndex,
 	const FString& InContainerFilePath)
-	: FTmvImgMediaReader(InLoader, InDecoderFactory, InCodecFormat)
+	: FTmvImgMediaReader(InLoader, InDecoderFactory, InCodecFormat, InContainerFilePath)
 	, Demuxer(InDemuxer)
 	, DemuxerTrackIndex(InTrackIndex)
 	, ContainerFilePath(InContainerFilePath)

@@ -5,6 +5,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "MediaPlayer.h"
 #include "MediaTexture.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/TmvMediaTextureViewer/STmvMediaTextureViewer.h"
@@ -40,10 +41,15 @@ namespace UE::TmvMediaEditor::ResidencySubsystem::Private
 	}
 }
 
-TArray<FTmvMediaMipBufferInfo> UTmvMediaResidencyEditorSubsystem::ListMipBuffers() const
+TArray<FTmvMediaMipBufferInfo> UTmvMediaResidencyEditorSubsystem::ListMipBuffers(UMediaPlayer* MediaPlayer) const
 {
 	TArray<FTmvMediaMipBufferInfo> Buffers;
 	UE::TmvMediaEditor::Residency::ListMipBuffers(Buffers);
+	if (MediaPlayer)
+	{
+		const FName Source = UE::TmvMediaEditor::Residency::GetMediaSource(*MediaPlayer);
+		Buffers.RemoveAll([Source](const FTmvMediaMipBufferInfo& InBuffer) { return Source.IsNone() || InBuffer.Source != Source; });
+	}
 	return Buffers;
 }
 

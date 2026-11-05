@@ -6,6 +6,7 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -20,6 +21,8 @@ namespace UE::TmvMediaEditor::SlotMapColors
 	static const FLinearColor SameFrameEvictable(0.11f, 0.34f, 0.36f, 1.0f);
 	static const FLinearColor OtherFrameVisible(0.32f, 0.36f, 0.64f, 1.0f);
 	static const FLinearColor OtherFrameEvictable(0.19f, 0.20f, 0.30f, 1.0f);
+	static const FLinearColor OtherMediaVisible(0.62f, 0.30f, 0.58f, 1.0f);
+	static const FLinearColor OtherMediaEvictable(0.31f, 0.17f, 0.30f, 1.0f);
 	static const FLinearColor Hovered(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
@@ -37,6 +40,7 @@ void STmvMediaSlotMap::SetSlots(TArray<FTmvMediaTileSlot>&& InSlots, int32 InSel
 
 	const FOwnerInfo* Selected = Owners.Find(SelectedOwnerId);
 	SelectedFrameId = Selected ? Selected->FrameId : INDEX_NONE;
+	SelectedSource = Selected ? Selected->Source : FName();
 
 	if (!Slots.IsValidIndex(HoveredSlotIndex))
 	{
@@ -54,39 +58,50 @@ bool STmvMediaSlotMap::IsSameFrameOwner(int32 InOwnerId) const
 	}
 
 	const FOwnerInfo* Owner = Owners.Find(InOwnerId);
-	return Owner && Owner->FrameId == SelectedFrameId;
+	return Owner && Owner->FrameId == SelectedFrameId && Owner->Source == SelectedSource;
+}
+
+bool STmvMediaSlotMap::IsOtherMediaOwner(int32 InOwnerId) const
+{
+	const FOwnerInfo* Owner = Owners.Find(InOwnerId);
+	return Owner && Owners.Contains(SelectedOwnerId) && Owner->Source != SelectedSource;
 }
 
 TSharedRef<SWidget> STmvMediaSlotMap::MakeLegend()
 {
 	using namespace UE::TmvMediaEditor::SlotMapColors;
 
-	TSharedRef<SHorizontalBox> Legend = SNew(SHorizontalBox);
+	TSharedRef<SWrapBox> Legend = SNew(SWrapBox).UseAllottedSize(true);
 
 	auto AddEntry = [&Legend](const FLinearColor& InColor, const FText& InLabel)
 	{
 		Legend->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+		.Padding(0.0f, 0.0f, 12.0f, 2.0f)
 		[
-			SNew(SBox)
-			.WidthOverride(10.0f)
-			.HeightOverride(10.0f)
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(InColor)
-			]
-		];
+			SNew(SHorizontalBox)
 
-		Legend->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(0.0f, 0.0f, 12.0f, 0.0f)
-		[
-			SNew(STextBlock)
-			.Text(InLabel)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SBox)
+				.WidthOverride(10.0f)
+				.HeightOverride(10.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(InColor)
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(InLabel)
+			]
 		];
 	};
 
@@ -96,6 +111,8 @@ TSharedRef<SWidget> STmvMediaSlotMap::MakeLegend()
 	AddEntry(SameFrameEvictable, LOCTEXT("LegendSameFrameEvictable", "Same frame, evictable"));
 	AddEntry(OtherFrameVisible, LOCTEXT("LegendOtherFrameVisible", "Other frame, visible"));
 	AddEntry(OtherFrameEvictable, LOCTEXT("LegendOtherFrameEvictable", "Other frame, evictable"));
+	AddEntry(OtherMediaVisible, LOCTEXT("LegendOtherMediaVisible", "Other media, visible"));
+	AddEntry(OtherMediaEvictable, LOCTEXT("LegendOtherMediaEvictable", "Other media, evictable"));
 	AddEntry(Free, LOCTEXT("LegendFree", "Free"));
 
 	return Legend;
@@ -144,6 +161,10 @@ FLinearColor STmvMediaSlotMap::GetSlotColor(const FTmvMediaTileSlot& InSlot) con
 	if (IsSameFrameOwner(InSlot.OwnerId))
 	{
 		return bIsVisible ? SameFrameVisible : SameFrameEvictable;
+	}
+	if (IsOtherMediaOwner(InSlot.OwnerId))
+	{
+		return bIsVisible ? OtherMediaVisible : OtherMediaEvictable;
 	}
 	return bIsVisible ? OtherFrameVisible : OtherFrameEvictable;
 }
@@ -296,7 +317,10 @@ FText STmvMediaSlotMap::GetHoveredSlotText() const
 	const FString FrameText = Owner && Owner->FrameId != INDEX_NONE
 		? FString::Printf(TEXT("frame %d, mip %d"), Owner->FrameId, Owner->MipLevel)
 		: Owner ? FString::Printf(TEXT("mip %d, no frame uploaded yet"), Owner->MipLevel) : FString(TEXT("not a live buffer"));
-	const TCHAR* Relation = Slot.OwnerId == SelectedOwnerId ? TEXT("  [selected]") : IsSameFrameOwner(Slot.OwnerId) ? TEXT("  [same frame]") : TEXT("");
+	const TCHAR* Relation = Slot.OwnerId == SelectedOwnerId ? TEXT("  [selected]")
+		: IsSameFrameOwner(Slot.OwnerId) ? TEXT("  [same frame]")
+		: IsOtherMediaOwner(Slot.OwnerId) ? TEXT("  [other media]")
+		: TEXT("");
 	Text += FString::Printf(TEXT("\nOwner %d - %ls%ls"), Slot.OwnerId, *FrameText, Relation);
 
 	if (Slot.LruRank != INDEX_NONE)

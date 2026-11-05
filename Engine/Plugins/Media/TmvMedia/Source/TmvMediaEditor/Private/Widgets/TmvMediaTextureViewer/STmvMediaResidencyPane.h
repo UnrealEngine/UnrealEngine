@@ -4,9 +4,11 @@
 
 #include "Containers/Array.h"
 #include "Internationalization/Text.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "TmvMediaResidency.h"
 #include "Types/SlateEnums.h"
+#include "UObject/NameTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -14,8 +16,8 @@ class STmvMediaSlotMap;
 template <typename OptionType> class SComboBox;
 
 /**
- * Tile residency of the virtualized mip buffers in shared tile pools: a picker over the live buffers, a summary line, and
- * the slot map of the selected buffer's pool.
+ * Tile residency of the virtualized mip buffers in shared tile pools: a picker over a media's live buffers, a
+ * summary line, and the slot map of the selected buffer's pool.
  */
 class STmvMediaResidencyPane : public SCompoundWidget
 {
@@ -25,8 +27,8 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	/** Until a buffer is picked, the pane picks the finest mip of a texture this wide. 0 for any width. */
-	void SetTextureWidth(int32 InTextureWidth);
+	/** The media whose buffers the picker lists: unset for every media's, none for no buffer. Changing it resets the selection. */
+	void SetSource(TOptional<FName> InSource);
 
 	/** Forgets the picked buffer and mip level, e.g. for another texture. */
 	void ResetSelection();
@@ -43,6 +45,7 @@ private:
 		FText Label;
 	};
 
+	bool IsShown(const FTmvMediaMipBufferInfo& InBuffer) const;
 	void RefreshOptions();
 	void SelectBuffer();
 	FText MakeSummary(const FTmvMediaMipBufferInfo& InBuffer, const FTmvMediaTilePoolInfo& InPool) const;
@@ -63,5 +66,5 @@ private:
 	/** The mip level picked, or -1 until one is. When the selected buffer goes away, the pane moves to the newest of this mip. */
 	int32 SelectedMipLevel = INDEX_NONE;
 
-	int32 TextureWidth = 0;
+	TOptional<FName> Source;
 };

@@ -7,6 +7,7 @@
 #include "Templates/Function.h"
 #include "TmvMediaFrameInfo.h"
 #include "TmvMediaShaderDefines.h"
+#include "UObject/NameTypes.h"
 
 #include <atomic>
 
@@ -185,9 +186,21 @@ public:
 		return LastUploadFrameId.load(std::memory_order_relaxed);
 	}
 
+	/** The media the buffer's frames come from (see FTmvMediaFrameMipBufferPool::MakeSourceName), none if unknown. Set by the pool before the buffer is used. */
+	FName GetSourceName() const
+	{
+		return SourceName;
+	}
+
+	void SetSourceName(FName InSourceName)
+	{
+		SourceName = InSourceName;
+	}
+
 	/**
-	 * Calls InFunc for every mip buffer whose tiles live in a shared tile pool, for debug tools. Their mip info and residency
-	 * pool binding are set before they are listed and never change, so InFunc may read those; decode threads write the rest.
+	 * Calls InFunc for every mip buffer whose tiles live in a shared tile pool, for debug tools. Their mip info, source and
+	 * residency pool binding are set before they are listed and never change, so InFunc may read those; decode threads
+	 * write the rest.
 	 * Buffers can't be allocated or deleted while it runs, so InFunc must not do either.
 	 */
 	UE_API static void ForEachSharedPoolBuffer(TFunctionRef<void(const FTmvMediaFrameMipBuffer&)> InFunc);
@@ -287,6 +300,8 @@ protected:
 
 	/** Written by the worker in CopyTileRegions, read by debug tools on other threads. */
 	std::atomic<int32> LastUploadFrameId = INDEX_NONE;
+
+	FName SourceName;
 
 	// Virtualized decode routing (see SetPendingDecodeRouting / GetPendingDecode*).
 	// Set by the reader, read by the decoder via the request's MipBuffer handle;

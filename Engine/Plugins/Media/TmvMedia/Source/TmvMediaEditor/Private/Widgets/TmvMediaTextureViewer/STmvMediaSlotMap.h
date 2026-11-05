@@ -6,13 +6,14 @@
 #include "Containers/Map.h"
 #include "Math/Vector2D.h"
 #include "TmvMediaResidency.h"
+#include "UObject/NameTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SLeafWidget.h"
 
 /**
  * The slots of a shared tile pool, one cell per slot in slot order, which is byte order. Cells are colored by what the
- * slot holds, and by whether it belongs to the selected owner, to another mip of the same frame or to another frame.
- * Hovering a cell describes the slot.
+ * slot holds, and by whether it belongs to the selected owner, to another mip of the same frame, to another frame or to
+ * other media. Hovering a cell describes the slot.
  */
 class STmvMediaSlotMap : public SLeafWidget
 {
@@ -25,6 +26,7 @@ public:
 	/** A pool owner: the tiles of one mip level of one frame. */
 	struct FOwnerInfo
 	{
+		FName Source;
 		int32 FrameId = INDEX_NONE;
 		int32 MipLevel = 0;
 	};
@@ -56,10 +58,12 @@ private:
 	FLinearColor GetSlotColor(const FTmvMediaTileSlot& InSlot) const;
 	FText GetHoveredSlotText() const;
 	bool IsSameFrameOwner(int32 InOwnerId) const;
+	bool IsOtherMediaOwner(int32 InOwnerId) const;
 
 	TArray<FTmvMediaTileSlot> Slots;
 	int32 SelectedOwnerId = INDEX_NONE;
 	int32 SelectedFrameId = INDEX_NONE;
+	FName SelectedSource;
 	TMap<int32, FOwnerInfo> Owners;
 	int64 SlotBytes = 0;
 

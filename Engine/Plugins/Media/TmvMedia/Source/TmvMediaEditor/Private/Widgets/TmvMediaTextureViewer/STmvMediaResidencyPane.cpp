@@ -82,15 +82,12 @@ void STmvMediaResidencyPane::Construct(const FArguments& InArgs)
 	];
 }
 
-void STmvMediaResidencyPane::SetTextureWidth(int32 InTextureWidth)
+void STmvMediaResidencyPane::SetSource(TOptional<FName> InSource)
 {
-	if (TextureWidth != InTextureWidth)
+	if (Source != InSource)
 	{
-		TextureWidth = InTextureWidth;
-		if (SelectedMipLevel == INDEX_NONE)
-		{
-			SelectedBufferId = 0;
-		}
+		Source = InSource;
+		ResetSelection();
 	}
 }
 
@@ -113,7 +110,9 @@ void STmvMediaResidencyPane::Refresh()
 	const FTmvMediaMipBufferInfo* Selected = FindSelectedBuffer();
 	if (!Selected)
 	{
-		Summary = LOCTEXT("NoBuffer", "No virtualized mip buffer is in a shared tile pool (see r.TmvMedia.VirtualizeMipBuffers and r.TmvMedia.UseSharedTilePool).");
+		Summary = Source.IsSet()
+			? LOCTEXT("NoSourceBuffer", "No virtualized mip buffer of the texture's media is in a shared tile pool (see r.TmvMedia.VirtualizeMipBuffers and r.TmvMedia.UseSharedTilePool).")
+			: LOCTEXT("NoBuffer", "No virtualized mip buffer is in a shared tile pool (see r.TmvMedia.VirtualizeMipBuffers and r.TmvMedia.UseSharedTilePool).");
 		SlotMap->SetSlots({}, INDEX_NONE, 0, {});
 		return;
 	}
@@ -133,31 +132,45 @@ void STmvMediaResidencyPane::Refresh()
 	{
 		if (Buffer.PoolId == Pool.PoolId && Buffer.OwnerId != INDEX_NONE)
 		{
-			Owners.Add(Buffer.OwnerId, { Buffer.FrameId, Buffer.MipLevel });
+			Owners.Add(Buffer.OwnerId, { Buffer.Source, Buffer.FrameId, Buffer.MipLevel });
 		}
 	}
 	SlotMap->SetSlots(MoveTemp(Pool.Slots), Selected->OwnerId, Pool.SlotBytes, MoveTemp(Owners));
+}
+
+bool STmvMediaResidencyPane::IsShown(const FTmvMediaMipBufferInfo& InBuffer) const
+{
+	return !Source.IsSet() || (!Source->IsNone() && InBuffer.Source == *Source);
 }
 
 void STmvMediaResidencyPane::RefreshOptions()
 {
 	// Rebuilt only when the buffers or their labels change, so an open dropdown isn't replaced under the cursor. A buffer
 	// gets its frame with its first upload.
-	bool bChanged = Options.Num() != Buffers.Num();
-	for (int32 Index = 0; !bChanged && Index < Buffers.Num(); ++Index)
+	int32 NumShown = 0;
+	bool bChanged = false;
+	for (const FTmvMediaMipBufferInfo& Buffer : Buffers)
 	{
-		const FBufferOption& Option = *Options[Index];
-		const FTmvMediaMipBufferInfo& Buffer = Buffers[Index];
-		bChanged = Option.BufferId != Buffer.BufferId || Option.FrameId != Buffer.FrameId || Option.MipLevel != Buffer.MipLevel;
+		if (IsShown(Buffer))
+		{
+			const int32 Index = NumShown++;
+			bChanged = bChanged || !Options.IsValidIndex(Index) || Options[Index]->BufferId != Buffer.BufferId
+				|| Options[Index]->FrameId != Buffer.FrameId || Options[Index]->MipLevel != Buffer.MipLevel;
+		}
 	}
-	if (!bChanged)
+	if (!bChanged && NumShown == Options.Num())
 	{
 		return;
 	}
 
-	Options.Reset(Buffers.Num());
+	Options.Reset(NumShown);
 	for (const FTmvMediaMipBufferInfo& Buffer : Buffers)
 	{
+		if (!IsShown(Buffer))
+		{
+			continue;
+		}
+
 		const FText Frame = Buffer.FrameId != INDEX_NONE
 			? FText::Format(LOCTEXT("OptionFrame", "Frame {0}"), Buffer.FrameId)
 			: LOCTEXT("OptionNoFrame", "(no frame yet)");
@@ -174,18 +187,30 @@ void STmvMediaResidencyPane::RefreshOptions()
 
 void STmvMediaResidencyPane::SelectBuffer()
 {
-	if (FindSelectedBuffer() || Buffers.IsEmpty())
+	using namespace UE::TmvMediaEditor;
+
+	if (FindSelectedBuffer())
 	{
 		return;
 	}
+	if (Source.IsSet() && Source->IsNone())
+	{
+		SelectedBufferId = 0;
+		return;
+	}
 
-	const FTmvMediaMipBufferInfo* Newest = UE::TmvMediaEditor::Residency::FindNewestBuffer(Buffers, SelectedMipLevel, TextureWidth);
-	SelectedBufferId = Newest ? Newest->BufferId : Buffers[0].BufferId;
+	const FName SourceFilter = Source.Get(NAME_None);
+	const FTmvMediaMipBufferInfo* Newest = Residency::FindNewestBuffer(Buffers, SelectedMipLevel, SourceFilter);
+	if (!Newest && SelectedMipLevel != INDEX_NONE)
+	{
+		Newest = Residency::FindNewestBuffer(Buffers, INDEX_NONE, SourceFilter);
+	}
+	SelectedBufferId = Newest ? Newest->BufferId : 0;
 }
 
 const FTmvMediaMipBufferInfo* STmvMediaResidencyPane::FindSelectedBuffer() const
 {
-	return Buffers.FindByPredicate([this](const FTmvMediaMipBufferInfo& InBuffer) { return InBuffer.BufferId == SelectedBufferId; });
+	return Buffers.FindByPredicate([this](const FTmvMediaMipBufferInfo& InBuffer) { return InBuffer.BufferId == SelectedBufferId && IsShown(InBuffer); });
 }
 
 FText STmvMediaResidencyPane::MakeSummary(const FTmvMediaMipBufferInfo& InBuffer, const FTmvMediaTilePoolInfo& InPool) const
@@ -194,9 +219,9 @@ FText STmvMediaResidencyPane::MakeSummary(const FTmvMediaMipBufferInfo& InBuffer
 
 	const FTmvMediaMipBufferOccupancy Occupancy = UE::TmvMediaEditor::Residency::ComputeOccupancy(InBuffer, InPool, Buffers);
 	return FText::FromString(FString::Printf(
-		TEXT("Shared pool: %d slots x %.2f MB = %.2f MB  |  this mip %d, rest of this frame %d, other frames %d (%d frames, %d owners)  |  %d visible, %d free  |  mip has %d tiles, grows to %d slots"),
+		TEXT("Shared pool: %d slots x %.2f MB = %.2f MB  |  this mip %d, rest of this frame %d, other frames %d, other media %d (%d frames, %d owners)  |  %d visible, %d free  |  mip has %d tiles, grows to %d slots"),
 		InPool.NumSlots, InPool.SlotBytes / BytesPerMB, InPool.AllocatedBytes / BytesPerMB,
-		Occupancy.NumOwnSlots, Occupancy.NumSameFrameSlots, Occupancy.NumOtherFrameSlots, Occupancy.NumFrames, InPool.NumOwners,
+		Occupancy.NumOwnSlots, Occupancy.NumSameFrameSlots, Occupancy.NumOtherFrameSlots, Occupancy.NumOtherMediaSlots, Occupancy.NumFrames, InPool.NumOwners,
 		InPool.NumVisibleSlots, InPool.NumFreeSlots,
 		InBuffer.NumTiles.X * InBuffer.NumTiles.Y, InBuffer.MaxSlots));
 }

@@ -33,8 +33,9 @@ class FTmvImgMediaReader : public IImgMediaReader
 public:
 	/**
 	 * @param InCodecFormat FOURCC of the codec (container) or file extension (file sequence). Ex: "apv1".
+	 * @param InSourcePath Identifies the media for debug tools: the TMV file, or the folder of a TMV image sequence.
 	 */
-	FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat);
+	FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat, const FString& InSourcePath);
 	virtual ~FTmvImgMediaReader() override;
 
 	/** Get the list of supported image file extensions for TMV decoders. */
@@ -162,7 +163,7 @@ private:
 class FTmvFileSequenceImgMediaReader final : public FTmvImgMediaReader
 {
 public:
-	FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat);
+	FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat, const FString& InSequenceFolder);
 
 protected:
 	//~ Begin FTmvImgMediaReader

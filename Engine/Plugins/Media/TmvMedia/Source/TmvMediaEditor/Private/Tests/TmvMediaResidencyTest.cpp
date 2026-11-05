@@ -7,6 +7,10 @@
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
+#include "MediaPlayer.h"
+#include "Misc/Paths.h"
+#include "SampleConverter/TmvMediaFrameMipBufferPool.h"
 #include "Templates/Function.h"
 #include "TmvMediaResidency.h"
 #include "TmvMediaResidencyEditorSubsystem.h"
@@ -55,15 +59,25 @@ namespace UE::TmvMediaEditor::Tests
 		return Snapshot;
 	}
 
-	static FTmvMediaMipBufferInfo MakeBuffer(int64 InBufferId, int64 InPoolId, int32 InOwnerId, int32 InFrameId, int32 InMipLevel, int32 InMipWidth)
+	static FName SourceA()
+	{
+		return FName(TEXT("F:/Media/A.tmv"));
+	}
+
+	static FName SourceB()
+	{
+		return FName(TEXT("F:/Media/B.tmv"));
+	}
+
+	static FTmvMediaMipBufferInfo MakeBuffer(int64 InBufferId, int64 InPoolId, int32 InOwnerId, FName InSource, int32 InFrameId, int32 InMipLevel)
 	{
 		FTmvMediaMipBufferInfo Buffer;
 		Buffer.BufferId = InBufferId;
 		Buffer.PoolId = InPoolId;
 		Buffer.OwnerId = InOwnerId;
+		Buffer.Source = InSource;
 		Buffer.FrameId = InFrameId;
 		Buffer.MipLevel = InMipLevel;
-		Buffer.MipSize = FIntPoint(InMipWidth, InMipWidth / 2);
 		return Buffer;
 	}
 }
@@ -111,19 +125,30 @@ bool FTmvMediaResidencyOccupancyTest::RunTest(const FString& Parameters)
 
 	const FTmvMediaTilePoolInfo Pool = Residency::MakeTilePoolInfo(Tests::MakeDebugSnapshot(), /*bInWithSlots*/ true);
 
-	// Owners 1 and 2 are mips 0 and 1 of frame 10, owner 3 is frame 11.
+	// Owners 1 and 2 are mips 0 and 1 of frame 10, owner 3 is frame 11, all of A.
 	const TArray<FTmvMediaMipBufferInfo> Buffers =
 	{
-		Tests::MakeBuffer(100, 42, 1, 10, 0, 1920),
-		Tests::MakeBuffer(101, 42, 2, 10, 1, 960),
-		Tests::MakeBuffer(102, 42, 3, 11, 0, 1920),
+		Tests::MakeBuffer(100, 42, 1, Tests::SourceA(), 10, 0),
+		Tests::MakeBuffer(101, 42, 2, Tests::SourceA(), 10, 1),
+		Tests::MakeBuffer(102, 42, 3, Tests::SourceA(), 11, 0),
 	};
 
 	const FTmvMediaMipBufferOccupancy Occupancy = Residency::ComputeOccupancy(Buffers[0], Pool, Buffers);
 	TestEqual(TEXT("Own slots"), Occupancy.NumOwnSlots, 2);
 	TestEqual(TEXT("Same frame slots"), Occupancy.NumSameFrameSlots, 1);
 	TestEqual(TEXT("Other frame slots"), Occupancy.NumOtherFrameSlots, 1);
+	TestEqual(TEXT("Other media slots"), Occupancy.NumOtherMediaSlots, 0);
 	TestEqual(TEXT("Frames"), Occupancy.NumFrames, 2);
+
+	// Owner 3 is frame 10 of B: the same frame number, but another frame.
+	TArray<FTmvMediaMipBufferInfo> TwoMedia = Buffers;
+	TwoMedia[2].Source = Tests::SourceB();
+	TwoMedia[2].FrameId = 10;
+	const FTmvMediaMipBufferOccupancy TwoMediaOccupancy = Residency::ComputeOccupancy(TwoMedia[0], Pool, TwoMedia);
+	TestEqual(TEXT("Two media: same frame slots"), TwoMediaOccupancy.NumSameFrameSlots, 1);
+	TestEqual(TEXT("Two media: other frame slots"), TwoMediaOccupancy.NumOtherFrameSlots, 0);
+	TestEqual(TEXT("Two media: other media slots"), TwoMediaOccupancy.NumOtherMediaSlots, 1);
+	TestEqual(TEXT("Two media: frames"), TwoMediaOccupancy.NumFrames, 2);
 
 	// A buffer with no frame yet shares a frame with nobody.
 	FTmvMediaMipBufferInfo NoFrame = Buffers[1];
@@ -140,25 +165,54 @@ bool FTmvMediaResidencyNewestBufferTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::TmvMediaEditor;
 
-	// Frames 10 and 11 of a 1920 wide texture, frame 12 of a 1280 wide one.
+	// Frames 10 and 11 of A, frame 12 of B.
 	const TArray<FTmvMediaMipBufferInfo> Buffers =
 	{
-		Tests::MakeBuffer(100, 42, 1, 10, 0, 1920),
-		Tests::MakeBuffer(101, 42, 2, 11, 0, 1920),
-		Tests::MakeBuffer(102, 42, 3, 11, 1, 960),
-		Tests::MakeBuffer(103, 42, 4, 12, 0, 1280),
+		Tests::MakeBuffer(100, 42, 1, Tests::SourceA(), 10, 0),
+		Tests::MakeBuffer(101, 42, 2, Tests::SourceA(), 11, 0),
+		Tests::MakeBuffer(102, 42, 3, Tests::SourceA(), 11, 1),
+		Tests::MakeBuffer(103, 42, 4, Tests::SourceB(), 12, 0),
 	};
 
-	auto FindId = [&Buffers](int32 InMipLevel, int32 InTextureWidth)
+	auto FindId = [&Buffers](int32 InMipLevel, FName InSource)
 	{
-		const FTmvMediaMipBufferInfo* Buffer = Residency::FindNewestBuffer(Buffers, InMipLevel, InTextureWidth);
+		const FTmvMediaMipBufferInfo* Buffer = Residency::FindNewestBuffer(Buffers, InMipLevel, InSource);
 		return Buffer ? Buffer->BufferId : int64(0);
 	};
 
-	TestEqual(TEXT("Finest mip of the texture's newest frame"), FindId(INDEX_NONE, 1920), int64(101));
-	TestEqual(TEXT("Picked mip level on the newest frame"), FindId(1, 1920), int64(102));
-	TestEqual(TEXT("Any width: the newest finest mip"), FindId(INDEX_NONE, 0), int64(103));
-	TestEqual(TEXT("A width no buffer matches"), FindId(INDEX_NONE, 777), int64(0));
+	TestEqual(TEXT("Finest mip of the media's newest frame"), FindId(INDEX_NONE, Tests::SourceA()), int64(101));
+	TestEqual(TEXT("Picked mip level on the media's newest frame"), FindId(1, Tests::SourceA()), int64(102));
+	TestEqual(TEXT("Any media: the newest finest mip"), FindId(INDEX_NONE, FName()), int64(103));
+	TestEqual(TEXT("A mip level the media has no buffer of"), FindId(1, Tests::SourceB()), int64(0));
+	TestEqual(TEXT("A media with no buffer"), FindId(INDEX_NONE, FName(TEXT("F:/Media/C.tmv"))), int64(0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTmvMediaResidencyMediaSourceTest, "System.Plugins.TmvMedia.Residency.MediaSource", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTmvMediaResidencyMediaSourceTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::TmvMediaEditor;
+
+	TestEqual(TEXT("A TMV file"), Residency::GetMediaSource(TEXT("file://F:/Media/A.tmv")), FName(TEXT("F:/Media/A.tmv")));
+	TestEqual(TEXT("Path separators and trailing slash"), Residency::GetMediaSource(TEXT("img://F:\\Media\\Seq\\")), FName(TEXT("F:/Media/Seq")));
+	TestEqual(TEXT("A frame of an image sequence"), Residency::GetMediaSource(TEXT("img://F:/Media/Seq/Frame00000.apv1")), FName(TEXT("F:/Media/Seq")));
+	TestEqual(TEXT("A TMV file through img://"), Residency::GetMediaSource(TEXT("img://F:/Media/A.tmv")), FName(TEXT("F:/Media/A.tmv")));
+	TestTrue(TEXT("No scheme"), Residency::GetMediaSource(TEXT("F:/Media/A.tmv")).IsNone());
+	TestTrue(TEXT("No path"), Residency::GetMediaSource(TEXT("file://")).IsNone());
+	TestEqual(TEXT("A UNC path keeps its prefix"), FTmvMediaFrameMipBufferPool::MakeSourceName(TEXT("//Server/Share/A.tmv")), FName(TEXT("//Server/Share/A.tmv")));
+	TestTrue(TEXT("A path too long for a name"), FTmvMediaFrameMipBufferPool::MakeSourceName(TEXT("F:/") + FString::ChrN(NAME_SIZE, TEXT('a'))).IsNone());
+
+	// Sequence folders on disk: one with a dot in its name, which isn't taken for a frame file, and one with a proxy.
+	const FString TestFolder = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("TmvMediaSourceTest"), FGuid::NewGuid().ToString()));
+	const FString DottedFolder = FPaths::Combine(TestFolder, TEXT("Shot.v1"));
+	const FString SequenceFolder = FPaths::Combine(TestFolder, TEXT("Seq"));
+	IFileManager::Get().MakeDirectory(*DottedFolder, /*Tree*/ true);
+	IFileManager::Get().MakeDirectory(*FPaths::Combine(SequenceFolder, TEXT("Proxy")), /*Tree*/ true);
+	TestEqual(TEXT("A sequence folder with a dot"), Residency::GetMediaSource(TEXT("img://") + DottedFolder), FTmvMediaFrameMipBufferPool::MakeSourceName(DottedFolder));
+	TestEqual(TEXT("A sequence's proxy"), Residency::GetMediaSource(TEXT("img://") + SequenceFolder, TEXT("Proxy")), FTmvMediaFrameMipBufferPool::MakeSourceName(FPaths::Combine(SequenceFolder, TEXT("Proxy"))));
+	TestEqual(TEXT("A missing proxy"), Residency::GetMediaSource(TEXT("img://") + SequenceFolder, TEXT("Missing")), FTmvMediaFrameMipBufferPool::MakeSourceName(SequenceFolder));
+	TestEqual(TEXT("A TMV file with a proxy set"), Residency::GetMediaSource(TEXT("file://F:/Media/A.tmv"), TEXT("Proxy")), FName(TEXT("F:/Media/A.tmv")));
+	IFileManager::Get().DeleteDirectory(*TestFolder, /*RequireExists*/ false, /*Tree*/ true);
 	return true;
 }
 
@@ -178,6 +232,7 @@ bool FTmvMediaResidencySubsystemTest::RunTest(const FString& Parameters)
 	AddExpectedErrorPlain(TEXT("No virtualized mip buffer has id"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("GetTilePool raises for an unknown pool"), CaptureResidencyRaisedErrors([Subsystem]() { Subsystem->GetTilePool(-1); }).IsEmpty());
 	TestFalse(TEXT("GetMipBufferOccupancy raises for an unknown buffer"), CaptureResidencyRaisedErrors([Subsystem]() { Subsystem->GetMipBufferOccupancy(-1); }).IsEmpty());
+	TestTrue(TEXT("A media player that never played has no mip buffers"), Subsystem->ListMipBuffers(NewObject<UMediaPlayer>()).IsEmpty());
 
 	if (!FSlateApplication::IsInitialized())
 	{
