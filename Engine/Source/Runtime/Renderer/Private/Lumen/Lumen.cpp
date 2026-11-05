@@ -65,6 +65,30 @@ bool DoesRuntimePlatformSupportLumen()
 	return UE::PixelFormat::HasCapabilities(PF_R16_UINT, EPixelFormatCapabilities::TypedUAVLoad);
 }
 
+Lumen::FSurfaceCacheKeptWorkScope::FSurfaceCacheKeptWorkScope(FRDGBuilder& InGraphBuilder)
+	: GraphBuilder(InGraphBuilder)
+	, bActive(GRHIKeptWorkScopeHook != nullptr)
+{
+	if (bActive)
+	{
+		GraphBuilder.AddPass(RDG_EVENT_NAME("LumenSurfaceCacheKeptWorkBegin"), ERDGPassFlags::NeverCull, [](FRHICommandList& RHICmdList)
+		{
+			RHICmdList.EnqueueLambda(TEXT("LumenSurfaceCacheKeptWorkBegin"), [](FRHICommandListBase&) { if (void (*Hook)(bool) = GRHIKeptWorkScopeHook) { Hook(true); } });
+		});
+	}
+}
+
+Lumen::FSurfaceCacheKeptWorkScope::~FSurfaceCacheKeptWorkScope()
+{
+	if (bActive)
+	{
+		GraphBuilder.AddPass(RDG_EVENT_NAME("LumenSurfaceCacheKeptWorkEnd"), ERDGPassFlags::NeverCull, [](FRHICommandList& RHICmdList)
+		{
+			RHICmdList.EnqueueLambda(TEXT("LumenSurfaceCacheKeptWorkEnd"), [](FRHICommandListBase&) { if (void (*Hook)(bool) = GRHIKeptWorkScopeHook) { Hook(false); } });
+		});
+	}
+}
+
 bool Lumen::UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
 {
 	bool bUseAsync = GSupportsEfficientAsyncCompute

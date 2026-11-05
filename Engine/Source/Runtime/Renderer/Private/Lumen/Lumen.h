@@ -7,6 +7,7 @@
 #include "Math/Vector.h"
 #include "RHIShaderPlatform.h"
 
+class FRDGBuilder;
 class FScene;
 class FSceneView;
 class FSceneViewFamily;
@@ -93,6 +94,23 @@ namespace Lumen
 	// Surface cache
 	bool IsSurfaceCacheFrozen();
 	bool IsSurfaceCacheUpdateFrameFrozen();
+
+	/**
+	 * The surface cache keeps what its raster passes write (card copies, page resamples, lighting clears) and marks those pages
+	 * as up to date, so none of their draws may be dropped. An RHI that skips draws whose pipeline is still compiling
+	 * (GRHIKeptWorkScopeHook) draws everything between the passes this scope adds, in command order. No passes are added on
+	 * other RHIs.
+	 */
+	class FSurfaceCacheKeptWorkScope
+	{
+	public:
+		explicit FSurfaceCacheKeptWorkScope(FRDGBuilder& InGraphBuilder);
+		~FSurfaceCacheKeptWorkScope();
+
+	private:
+		FRDGBuilder& GraphBuilder;
+		bool bActive;
+	};
 
 	// Software ray tracing
 	bool IsSoftwareRayTracingSupported(EShaderPlatform ShaderPlatform);
