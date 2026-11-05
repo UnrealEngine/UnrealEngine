@@ -1927,7 +1927,7 @@ public:
 			}
 		}
 
-		if (CurrentTableBuffer != INDEX_NONE && !DeltaTracker->HasChanges())
+		if (CurrentTableBuffer != INDEX_NONE && !DeltaTracker->NeedsCommit())
 		{
 			return;
 		}

@@ -123,8 +123,11 @@ namespace UE::RHICore
 			}
 		}
 
-		// True if any slot was marked since the last Commit. Transient slots only waiting to be reset don't count, so a caller that skips Commit because this is false must also keep their memory.
+		// True if any slot was marked since the last Commit.
 		bool HasChanges() const { return bAnyChanged.load(std::memory_order_relaxed); }
+
+		// False if Commit would do nothing, so callers can skip it.
+		bool NeedsCommit() const { return HasChanges() || bAnyPreviousTransient; }
 
 		// Adds a GPU buffer and returns its index for Commit and InvalidateBuffer. Its first Commit copies the whole table.
 		RHICORE_API uint32 AddBuffer();
@@ -138,6 +141,7 @@ namespace UE::RHICore
 		template<typename FnResetType, typename FnCopyType>
 		void Commit(uint32 BufferIndex, FnResetType&& ResetSlot, FnCopyType&& CopySlot)
 		{
+			bAnyPreviousTransient = false;
 			for (uint32 Word = 0; Word < NumWords; ++Word)
 			{
 				const uint64 Expired = PreviousTransient[Word] & ~Changed[Word].load(std::memory_order_relaxed);
@@ -153,6 +157,7 @@ namespace UE::RHICore
 				}
 
 				PreviousTransient[Word] = CurrentTransient[Word].exchange(0, std::memory_order_relaxed);
+				bAnyPreviousTransient |= PreviousTransient[Word] != 0;
 			}
 
 			PublishChanges();
@@ -193,5 +198,6 @@ namespace UE::RHICore
 		TArray<uint64> PreviousTransient;
 		TArray<TArray<uint64>> BufferDirty;
 		std::atomic<bool> bAnyChanged = false;
+		bool bAnyPreviousTransient = false; // Next Commit must reset the slots PreviousTransient lists
 	};
 }

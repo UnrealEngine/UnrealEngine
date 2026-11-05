@@ -491,7 +491,9 @@ bool FRHIPersistentSBTDeltaTrackerExpiryTest::RunTest(const FString&)
 
 	Tracker.MarkSlotChangedTransient(5);
 	TestTrue(TEXT("A transient write is copied at its commit"), CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired) == TArray<uint32>{ 5 } && Expired.IsEmpty());
+	TestTrue(TEXT("The slot waits for a reset although nothing changed since the commit"), !Tracker.HasChanges() && Tracker.NeedsCommit());
 	TestTrue(TEXT("Not rewritten by the next commit, the slot is reset and copied again"), CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired) == TArray<uint32>{ 5 } && Expired == TArray<uint32>{ 5 });
+	TestFalse(TEXT("Nothing waits for a reset after it"), Tracker.NeedsCommit());
 	TestTrue(TEXT("A reset slot doesn't expire twice"), CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired).IsEmpty() && Expired.IsEmpty());
 
 	Tracker.MarkSlotChangedTransient(7);
