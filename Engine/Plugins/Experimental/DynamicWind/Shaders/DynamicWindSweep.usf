@@ -16,6 +16,7 @@
 #include "/Engine/Private/ComputeShaderUtils.ush"
 #include "/Engine/Private/GPUScene/GPUSceneWriter.ush"
 #include "/Plugin/DynamicWind/DynamicWindUtils.ush"
+#include "/Plugin/DynamicWind/DynamicWindSceneWrite.ush"
 
 StructuredBuffer<FDynamicWindAssetInfo>		AssetInfos;
 StructuredBuffer<uint>						AssetToGroupMap;
