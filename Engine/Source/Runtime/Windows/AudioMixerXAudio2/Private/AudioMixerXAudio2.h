@@ -9,6 +9,7 @@ class FAudioMixerModuleXAudio2 : public IAudioDeviceModule
 {
 public:
 	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 	virtual bool IsAudioMixerModule() const override;
 	virtual Audio::IAudioMixerPlatformInterface* CreateAudioMixerPlatformInterface() override;
 };
