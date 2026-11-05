@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Text;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Verse.Utils;
 
@@ -16,6 +17,11 @@ public sealed class UhtVerseMapProperty : UhtVerseContainerBaseProperty
 	/// </summary>
 	public UhtVerseProperty KeyProperty { get; }
 
+	/// <summary>
+	/// If true, this is a weak map
+	/// </summary>
+	public bool IsWeak { get; }
+
 	/// <inheritdoc/>
 	public override bool IsPassedByConstReference => true;
 
@@ -28,10 +34,12 @@ public sealed class UhtVerseMapProperty : UhtVerseContainerBaseProperty
 	/// <param name="outerType">Verse type containing the type expression the property was created from</param>
 	/// <param name="keyProperty">Key</param>
 	/// <param name="valueProperty">Value</param>
-	public UhtVerseMapProperty(UhtVerseType outerType, UhtVerseProperty keyProperty, UhtVerseProperty valueProperty) : base(outerType, valueProperty)
+	/// <param name="isWeak">If true, this is a weak_map</param>
+	public UhtVerseMapProperty(UhtVerseType outerType, UhtVerseProperty keyProperty, UhtVerseProperty valueProperty, bool isWeak) : base(outerType, valueProperty)
 	{
 		KeyProperty = keyProperty;
 		KeyProperty.OuterProperty = this;
+		IsWeak = isWeak;
 	}
 
 	/// <inheritdoc/>
@@ -42,6 +50,23 @@ public sealed class UhtVerseMapProperty : UhtVerseContainerBaseProperty
 			UhtVersePropertyTextType.CppType => destination.TryWrite($"TMap<{KeyProperty.CppType}, {ValueProperty.CppType}>", out charsWritten),
 			_ => throw new NotImplementedException("Unexpected property text type"),
 		};
+	}
+
+	/// <inheritdoc/>
+	public override StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+	{
+		if (IsWeak)
+		{
+			return builder
+				.Append("weak_map(").AppendVerseTypeCode(KeyProperty, UhtVerseTypeSyntaxPrecedence.Min, qualified)
+				.Append(", ").AppendVerseTypeCode(ValueProperty, UhtVerseTypeSyntaxPrecedence.Min, qualified).Append(')');
+		}
+		else
+		{
+			return builder
+				.Append('[').AppendVerseTypeCode(KeyProperty, UhtVerseTypeSyntaxPrecedence.Min, qualified)
+				.Append(']').AppendVerseTypeCode(ValueProperty, UhtVerseTypeSyntaxPrecedence.Call, qualified);
+		}
 	}
 
 	/// <inheritdoc/>

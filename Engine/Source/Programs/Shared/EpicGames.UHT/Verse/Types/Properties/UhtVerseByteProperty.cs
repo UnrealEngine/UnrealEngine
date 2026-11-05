@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Text;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -25,6 +26,12 @@ public sealed class UhtVerseByteProperty(UhtVerseType outerType, UhtByteCppForm 
 			UhtVersePropertyTextType.CppType => destination.TryWrite($"{(CppForm == UhtByteCppForm.Utf8Char ? "verse::char8" : "uint8")}", out charsWritten),
 			_ => throw new NotImplementedException("Unexpected property text type"),
 		};
+	}
+
+	/// <inheritdoc/>
+	public override StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+	{
+		return builder.Append("char");
 	}
 
 	/// <inheritdoc/>

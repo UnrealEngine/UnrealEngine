@@ -461,7 +461,7 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	/// <param name="text">Source text of the type</param>
 	/// <param name="outerPrecedence">Precedence of the context containing the type</param>
 	/// <returns>Rewritten text</returns>
-	private static string CanonicalizeTypeText(string text, int outerPrecedence)
+	private string CanonicalizeTypeText(string text, int outerPrecedence)
 	{
 		text = ExpandStringAlias(text.Trim());
 
@@ -475,6 +475,14 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 				if (functionType != null)
 				{
 					return functionType;
+				}
+
+				// Constrained ints and floats are printed with their bounds (CIntType::AsCodeRecursive and
+				// CFloatType::AsCodeRecursive), i.e. type{X:int where 0 <= X, X < 256} is type{_X:int where 0 <= _X, _X <= 255}
+				string? numberType = UhtVersePropertyFactory.GetConstrainedNumberTypeCode(this, text, (UhtVerseTypeSyntaxPrecedence)outerPrecedence);
+				if (numberType != null)
+				{
+					return numberType;
 				}
 			}
 		}
@@ -549,7 +557,7 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	/// Rewrite the body of a type macro if it is a function declaration, i.e. "_(:t)&lt;transacts&gt;:void"
 	/// </summary>
 	/// <returns>The rewritten function type or null if the macro isn't a function declaration</returns>
-	private static string? CanonicalizeFunctionTypeMacro(string body, int outerPrecedence)
+	private string? CanonicalizeFunctionTypeMacro(string body, int outerPrecedence)
 	{
 		body = body.Trim();
 		if (!body.StartsWith('_'))
@@ -610,8 +618,19 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			}
 		});
 
+		// Like CFunctionType, the effect specifiers are converted to an effect set so equivalent specifiers print the same
+		UhtVerseEffects effectSpecifiers = UhtVerseEffects.None;
+		bool hasUnknownEffect = false;
+		foreach (string effect in effects)
+		{
+			UhtVerseEffects effectSpecifier = effect.AsSpan(1, effect.Length - 2).Trim().ToEffectSpecifier();
+			hasUnknownEffect |= effectSpecifier == UhtVerseEffects.None;
+			effectSpecifiers |= effectSpecifier;
+		}
+		bool isDefaultEffects = !hasUnknownEffect && !effectSpecifiers.IsNonDefaultFunctionEffects();
+
 		StringBuilder builder = new();
-		if (effects.Count == 0 && typeParts.TypeVariables == null)
+		if (isDefaultEffects && typeParts.TypeVariables == null)
 		{
 			// params->return
 			bool needsParentheses = outerPrecedence >= ToPrecedence;
@@ -647,9 +666,16 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 				builder.Append(" where ").AppendJoin(',', typeParts.TypeVariables.Select(x => x.Name));
 			}
 			builder.Append(')');
-			foreach (string effect in effects)
+			if (hasUnknownEffect)
 			{
-				builder.Append(effect);
+				foreach (string effect in effects)
+				{
+					builder.Append(effect);
+				}
+			}
+			else
+			{
+				builder.AppendFunctionEffectSpecifiers(effectSpecifiers);
 			}
 			builder.Append(':');
 			builder.Append(CanonicalizeTypeText(returnType, DefinitionPrecedence));

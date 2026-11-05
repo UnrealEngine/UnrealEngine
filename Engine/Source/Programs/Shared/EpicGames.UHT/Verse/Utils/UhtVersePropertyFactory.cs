@@ -3,7 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using EpicGames.Core;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
@@ -101,6 +104,38 @@ static class UhtVersePropertyFactory
 		}
 	}
 
+	/// <summary>
+	/// Matches the start of a constrained int or float type macro, i.e. "type{X:int where"
+	/// </summary>
+	private static readonly Regex s_constrainedNumberTypeMacro = new(@"^type\s*\{\s*[A-Za-z_][A-Za-z0-9_]*\s*:\s*(int|float)\s+where\b", RegexOptions.CultureInvariant);
+
+	/// <summary>
+	/// Return the code the compiler prints for a constrained int or float type macro, i.e. type{_X:int where 0 &lt;= _X, _X &lt;= 255}
+	/// for type{X:int where 0 &lt;= X, X &lt; 256}.  Only "int" and "float" are accepted as the constrained type, so no
+	/// names are resolved.  Nothing is logged, so this can be used when formatting text that is validated elsewhere.
+	/// </summary>
+	/// <param name="contextType">Verse definition containing the type</param>
+	/// <param name="text">Source text of the type macro</param>
+	/// <param name="outerPrecedence">Precedence of the context containing the type</param>
+	/// <returns>The code or null if the text isn't a valid constrained int or float</returns>
+	public static string? GetConstrainedNumberTypeCode(UhtVerseType contextType, string text, UhtVerseTypeSyntaxPrecedence outerPrecedence)
+	{
+		if (!s_constrainedNumberTypeMacro.IsMatch(text))
+		{
+			return null;
+		}
+		try
+		{
+			TypeParser parser = new(new UhtVerseExpression(new StringView(text), contextType.LineNumber, 0), contextType.Session.VerseSymbolTable, contextType, contextType, null);
+			UhtVerseProperty? property = parser.ParseTopLevel();
+			return property?.AppendVerseTypeCode(new StringBuilder(), outerPrecedence, false).ToString();
+		}
+		catch (UhtException)
+		{
+			return null;
+		}
+	}
+
 	private sealed class TypeParser(UhtVerseExpression type, IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseType outerType, UhtVerseType contextType, HashSet<UhtVerseTypeAlias>? resolvingAliases)
 	{
 		private readonly UhtVerseTokenBufferReader _tokenReader = new(outerType, type.Text.Memory);
@@ -133,14 +168,14 @@ static class UhtVersePropertyFactory
 				if (_tokenReader.TryOptional(']'))
 				{
 					UhtVerseProperty? valueProperty = ParseType();
-					return valueProperty != null ? new UhtVerseArrayProperty(outerType, valueProperty) : null;
+					return valueProperty != null ? new UhtVerseArrayProperty(outerType, valueProperty, false) : null;
 				}
 				else
 				{
 					UhtVerseProperty? keyProperty = ParseType();
 					_tokenReader.Require(']');
 					UhtVerseProperty? valueProperty = ParseType();
-					return keyProperty != null && valueProperty != null ? new UhtVerseMapProperty(outerType, keyProperty, valueProperty) : null;
+					return keyProperty != null && valueProperty != null ? new UhtVerseMapProperty(outerType, keyProperty, valueProperty, false) : null;
 				}
 			}
 
@@ -165,10 +200,10 @@ static class UhtVersePropertyFactory
 					return new UhtVerseBoolProperty(outerType);
 
 				case "int":
-					return new UhtVerseInt64Property(outerType);
+					return new UhtVerseInt64Property(outerType, null, null);
 
 				case "float":
-					return new UhtVerseDoubleProperty(outerType);
+					return new UhtVerseDoubleProperty(outerType, Double.NegativeInfinity, Double.NaN);
 
 				case "char":
 					return new UhtVerseByteProperty(outerType, UhtByteCppForm.Utf8Char);
@@ -180,8 +215,10 @@ static class UhtVersePropertyFactory
 					return new UhtVerseVerseStringProperty(outerType);
 
 				case "any":
+					return new UhtVerseVerseValueProperty(outerType, "any");
+
 				case "comparable":
-					return new UhtVerseVerseValueProperty(outerType);
+					return new UhtVerseVerseValueProperty(outerType, "comparable");
 
 				case "type":
 					return _tokenReader.TryOptional('{') ? ParseTypeMacro(token) : new UhtVerseVerseClassProperty(outerType, UhtObjectCppForm.VerseType, null);
@@ -212,7 +249,7 @@ static class UhtVersePropertyFactory
 						_tokenReader.Require('(');
 						UhtVerseProperty? valueProperty = ParseType();
 						_tokenReader.Require(')');
-						return valueProperty != null ? new UhtVerseArrayProperty(outerType, valueProperty) : null;
+						return valueProperty != null ? new UhtVerseArrayProperty(outerType, valueProperty, true) : null;
 					}
 
 				case "weak_map":
@@ -222,7 +259,7 @@ static class UhtVersePropertyFactory
 						_tokenReader.Require(',');
 						UhtVerseProperty? valueProperty = ParseType();
 						_tokenReader.Require(')');
-						return keyProperty != null && valueProperty != null ? new UhtVerseMapProperty(outerType, keyProperty, valueProperty) : null;
+						return keyProperty != null && valueProperty != null ? new UhtVerseMapProperty(outerType, keyProperty, valueProperty, true) : null;
 					}
 
 				case "rational":
@@ -315,8 +352,20 @@ static class UhtVersePropertyFactory
 				{
 					throw Error(token, $"expected 'where' but found {token.Describe()}");
 				}
-				SkipToClosingBrace(typeToken);
-				return property;
+				switch (property)
+				{
+					case UhtVerseInt64Property:
+						_tokenReader.ConsumeToken();
+						return ParseIntConstraints(nameToken);
+
+					case UhtVerseDoubleProperty:
+						_tokenReader.ConsumeToken();
+						return ParseFloatConstraints(nameToken);
+
+					default:
+						SkipToClosingBrace(typeToken);
+						return property;
+				}
 			}
 			else
 			{
@@ -398,6 +447,264 @@ static class UhtVersePropertyFactory
 				functionProperty.AddParameter(parameter.IsNamed ? new UhtVerseOptionalProperty(outerType, parameterProperty) : parameterProperty);
 			}
 			return functionProperty;
+		}
+
+		/// <summary>
+		/// Comparison in the where clause of a constrained numeric type, with the constrained value on the left
+		/// </summary>
+		private enum ConstraintComparison
+		{
+			Less,
+			LessEqual,
+			Greater,
+			GreaterEqual,
+		}
+
+		/// <summary>
+		/// Parse the where clause of a constrained int, i.e. "0 &lt;= X, X &lt; 256}", where "where" has been consumed.  Like
+		/// the compiler (AnalyzeWhere), the bounds start unconstrained, strict bounds are converted to inclusive bounds,
+		/// and the tightest bounds are kept.
+		/// </summary>
+		/// <param name="nameToken">Name of the constrained value</param>
+		/// <returns>The constrained int</returns>
+		private UhtVerseInt64Property ParseIntConstraints(UhtVerseToken nameToken)
+		{
+			long? min = null;
+			long? max = null;
+			ParseConstraints(nameToken, ParseIntBound, (token, comparison, bound) =>
+			{
+				switch (comparison)
+				{
+					case ConstraintComparison.Less:
+						if (bound == Int64.MinValue)
+						{
+							throw Error(token, "ints are currently only 64-bit so it's not possible for an int to be strictly less than the minimum int64");
+						}
+						max = Math.Min(max ?? Int64.MaxValue, bound - 1);
+						break;
+
+					case ConstraintComparison.LessEqual:
+						max = Math.Min(max ?? Int64.MaxValue, bound);
+						break;
+
+					case ConstraintComparison.Greater:
+						if (bound == Int64.MaxValue)
+						{
+							throw Error(token, "ints are currently only 64-bit so it's not possible for an int to be strictly greater than the maximum int64");
+						}
+						min = Math.Max(min ?? Int64.MinValue, bound + 1);
+						break;
+
+					case ConstraintComparison.GreaterEqual:
+						min = Math.Max(min ?? Int64.MinValue, bound);
+						break;
+				}
+			});
+			return new UhtVerseInt64Property(outerType, min, max);
+		}
+
+		/// <summary>
+		/// Parse the where clause of a constrained float, i.e. "0.0 &lt;= X, X &lt;= 1.0}", where "where" has been consumed.
+		/// Like the compiler (AnalyzeWhere), strict bounds are converted to the next representable value.
+		/// </summary>
+		/// <param name="nameToken">Name of the constrained value</param>
+		/// <returns>The constrained float</returns>
+		private UhtVerseDoubleProperty ParseFloatConstraints(UhtVerseToken nameToken)
+		{
+			double min = Double.NegativeInfinity;
+			double max = Double.PositiveInfinity;
+			ParseConstraints(nameToken, ParseFloatBound, (token, comparison, bound) =>
+			{
+				switch (comparison)
+				{
+					case ConstraintComparison.Less:
+						if (Double.IsNegativeInfinity(bound))
+						{
+							throw Error(token, "it's not possible for a float to be strictly less than negative infinity");
+						}
+
+						// Verse doesn't distinguish between zeros, so -0.0 is used to get the next value below zero
+						max = Math.Min(max, Double.IsPositiveInfinity(bound) ? Double.MaxValue : Math.BitDecrement(bound != 0.0 ? bound : -0.0));
+						break;
+
+					case ConstraintComparison.LessEqual:
+						max = Math.Min(max, bound);
+						break;
+
+					case ConstraintComparison.Greater:
+						if (Double.IsPositiveInfinity(bound))
+						{
+							throw Error(token, "it's not possible for a float to be strictly greater than infinity");
+						}
+						min = Math.Max(min, Double.IsNegativeInfinity(bound) ? -Double.MaxValue : Math.BitIncrement(bound != 0.0 ? bound : 0.0));
+						break;
+
+					case ConstraintComparison.GreaterEqual:
+						min = Math.Max(min, bound);
+						break;
+				}
+			});
+			return new UhtVerseDoubleProperty(outerType, min, max);
+		}
+
+		/// <summary>
+		/// Parse the comma separated comparisons of a where clause up to and including the closing brace.  Each comparison
+		/// compares the constrained value with a literal, i.e. "X &lt; 256" or "0 &lt;= X".
+		/// </summary>
+		/// <typeparam name="T">Type of the bounds</typeparam>
+		/// <param name="nameToken">Name of the constrained value</param>
+		/// <param name="parseBound">Parse a literal bound given the optional '-' token and the literal token</param>
+		/// <param name="updateBounds">Update the bounds with a comparison where the constrained value is on the left</param>
+		private void ParseConstraints<T>(UhtVerseToken nameToken, Func<UhtVerseToken?, UhtVerseToken, T> parseBound, Action<UhtVerseToken, ConstraintComparison, T> updateBounds)
+		{
+			const string NotRange = "the 'where' clause is limited to numeric range-like clauses with literal bounds, i.e. \"type{X:int where 0 <= X, X < 256}\"";
+			while (true)
+			{
+				UhtVerseToken lhsToken = _tokenReader.GetToken();
+				bool isNameOnLeft = IsName(lhsToken);
+				T bound = isNameOnLeft ? default! : ParseOperand(lhsToken);
+
+				UhtVerseToken comparisonToken = _tokenReader.GetToken();
+				ConstraintComparison comparison = comparisonToken.Value.ToString() switch
+				{
+					"<" => ConstraintComparison.Less,
+					"<=" => ConstraintComparison.LessEqual,
+					">" => ConstraintComparison.Greater,
+					">=" => ConstraintComparison.GreaterEqual,
+					_ => throw Error(comparisonToken, $"{NotRange}.  A comparison is not one of <, <=, >, >="),
+				};
+
+				UhtVerseToken rhsToken = _tokenReader.GetToken();
+				if (isNameOnLeft)
+				{
+					bound = ParseOperand(rhsToken);
+				}
+				else
+				{
+					if (!IsName(rhsToken))
+					{
+						throw Error(rhsToken, $"{NotRange}.  A comparison doesn't refer to \"{nameToken.Value}\"");
+					}
+
+					// Canonicalize so that comparisons are X <op> <number>
+					comparison = comparison switch
+					{
+						ConstraintComparison.Less => ConstraintComparison.Greater,
+						ConstraintComparison.LessEqual => ConstraintComparison.GreaterEqual,
+						ConstraintComparison.Greater => ConstraintComparison.Less,
+						_ => ConstraintComparison.LessEqual,
+					};
+				}
+				updateBounds(comparisonToken, comparison, bound);
+
+				UhtVerseToken separatorToken = _tokenReader.GetToken();
+				if (separatorToken.IsSymbol('}'))
+				{
+					return;
+				}
+				if (!separatorToken.IsSymbol(','))
+				{
+					throw Error(separatorToken, $"unexpected {separatorToken.Describe()} when a ',' or '}}' was expected");
+				}
+			}
+
+			bool IsName(UhtVerseToken token)
+			{
+				return token.IsIdentifier() && token.Value.Span.Equals(nameToken.Value.Span, StringComparison.Ordinal);
+			}
+
+			T ParseOperand(UhtVerseToken token)
+			{
+				if (token.IsSymbol('-'))
+				{
+					return parseBound(token, _tokenReader.GetToken());
+				}
+				if (token.IsIdentifier() && !token.IsIdentifier("Inf"))
+				{
+					throw Error(token, $"{NotRange}.  A comparison refers to \"{token.Value}\" instead of \"{nameToken.Value}\"");
+				}
+				return parseBound(null, token);
+			}
+		}
+
+		/// <summary>
+		/// Parse an int literal bound
+		/// </summary>
+		/// <param name="minusToken">Leading '-' or null</param>
+		/// <param name="token">Literal</param>
+		/// <returns>Value of the literal</returns>
+		private long ParseIntBound(UhtVerseToken? minusToken, UhtVerseToken token)
+		{
+			ReadOnlySpan<char> text = token.Value.Span;
+			ulong magnitude;
+			if (token.TokenType == UhtVerseTokenType.HexNumber)
+			{
+				if (!UInt64.TryParse(text[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out magnitude))
+				{
+					throw Error(token, $"the int literal {token.Value} is out of range");
+				}
+			}
+			else if (token.TokenType == UhtVerseTokenType.Number)
+			{
+				if (text.ContainsAny('.', 'e', 'E'))
+				{
+					throw Error(token, "the 'where' clause is comparing an int to a floating point literal");
+				}
+				if (!UInt64.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out magnitude))
+				{
+					throw Error(token, $"the int literal {token.Value} is out of range or has units");
+				}
+			}
+			else
+			{
+				throw Error(token, $"expected an int literal but found {token.Describe()}");
+			}
+
+			if (minusToken != null)
+			{
+				if (magnitude > (ulong)Int64.MaxValue + 1)
+				{
+					throw Error(token, $"the int literal -{token.Value} is out of range");
+				}
+				return (long)(0 - magnitude);
+			}
+			if (magnitude > Int64.MaxValue)
+			{
+				throw Error(token, $"the int literal {token.Value} is out of range");
+			}
+			return (long)magnitude;
+		}
+
+		/// <summary>
+		/// Parse a float literal bound or Inf
+		/// </summary>
+		/// <param name="minusToken">Leading '-' or null</param>
+		/// <param name="token">Literal</param>
+		/// <returns>Value of the literal</returns>
+		private double ParseFloatBound(UhtVerseToken? minusToken, UhtVerseToken token)
+		{
+			double value;
+			if (token.IsIdentifier("Inf"))
+			{
+				value = Double.PositiveInfinity;
+			}
+			else if (token.TokenType == UhtVerseTokenType.Number)
+			{
+				ReadOnlySpan<char> text = token.Value.Span;
+				if (!text.ContainsAny('.', 'e', 'E'))
+				{
+					throw Error(token, "the 'where' clause is comparing a float to an integer literal");
+				}
+				if (!Double.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out value))
+				{
+					throw Error(token, $"the float literal {token.Value} is invalid or has units");
+				}
+			}
+			else
+			{
+				throw Error(token, $"expected a float literal or Inf but found {token.Describe()}");
+			}
+			return minusToken != null ? -value : value;
 		}
 
 		/// <summary>
@@ -570,7 +877,9 @@ static class UhtVersePropertyFactory
 					{
 						throw Error(token, "type parameters constrained by a type macro are not supported");
 					}
-					property = new UhtVerseVerseValueProperty(outerType);
+
+					// The upper bound of an unconstrained type parameter is any
+					property = new UhtVerseVerseValueProperty(outerType, "any");
 					break;
 
 				case "subtype":

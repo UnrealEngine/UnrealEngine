@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Types.Properties;
 using EpicGames.UHT.Verse.Utils;
 
@@ -23,6 +25,43 @@ public enum UhtVersePropertyTextType
 	/// The full declaration including UE_VERSE_FIELD, TVal, and TPtr wrapping
 	/// </summary>
 	MemberDecl,
+}
+
+/// <summary>
+/// Precedence of the enclosing type syntax (uLang ETypeSyntaxPrecedence)
+/// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1069:Enums values should not be duplicated", Justification = "Existing uLang code has the duplicate")]
+public enum UhtVerseTypeSyntaxPrecedence
+{
+	/// <summary>
+	/// Lowest precedence
+	/// </summary>
+	Min = 0,
+
+	/// <summary>
+	/// a,b or a;b
+	/// </summary>
+	List = 0,
+
+	/// <summary>
+	/// a:=b or a:b
+	/// </summary>
+	Definition = 1,
+
+	/// <summary>
+	/// a&lt;=b
+	/// </summary>
+	Comparison = 2,
+
+	/// <summary>
+	/// a->b
+	/// </summary>
+	To = 3,
+
+	/// <summary>
+	/// a()
+	/// </summary>
+	Call = 4,
 }
 
 /// <summary>
@@ -74,6 +113,18 @@ public abstract class UhtVerseProperty(UhtVerseType outerType)
 	{
 		return builder.Append($"{this.CppType}");
 	}
+
+	/// <summary>
+	/// Append the Verse code for the canonical form of the type (SemanticTypeUtils::Canonicalize followed by
+	/// AsCodeRecursive), which is what the compiler uses to generate FName strings for types.  Like Canonicalize, type
+	/// aliases are resolved, type variables are replaced by their upper bound, comparable is replaced by any, and the
+	/// arguments of parametric classes are dropped.
+	/// </summary>
+	/// <param name="builder">Destination builder</param>
+	/// <param name="outerPrecedence">Precedence of the enclosing syntax</param>
+	/// <param name="qualified">If true, nominal types are qualified with their path (ETypeStringFlag::Qualified)</param>
+	/// <returns>Builder</returns>
+	public abstract StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified);
 
 	/// <summary>
 	/// Test to see if the given UHT property is the property UHT creates for the C++ type that VNI generates
@@ -252,6 +303,99 @@ static class UhtVersePropertyExtensions
 				UhtVerseVerseValueProperty => "{FVerseValue::EConstruct::UninitializedValue}", // any and comparable map to FVerseValue, which is not default constructible
 				_ => null,
 			};
+		}
+
+		/// <summary>
+		/// Generate the FName string for the type using qualified type names (GenerateQualifiedFNameStringFromType)
+		/// </summary>
+		/// <returns>Mangled and length limited name</returns>
+		public string GenerateQualifiedFNameString() => property.GenerateFNameString(true);
+
+		/// <summary>
+		/// Generate the FName string for the type using unqualified type names (GenerateValidFNameStringFromType)
+		/// </summary>
+		/// <returns>Mangled and length limited name</returns>
+		public string GenerateValidFNameString() => property.GenerateFNameString(false);
+
+		/// <summary>
+		/// Generate the FName string for the type
+		/// </summary>
+		/// <param name="qualified">If true, nominal types are qualified with their path</param>
+		/// <returns>Mangled and length limited name</returns>
+		public string GenerateFNameString(bool qualified)
+		{
+			using BorrowStringBuilder borrowCode = new(StringBuilderCache.Small);
+			StringBuilder code = borrowCode.StringBuilder;
+			code.AppendVerseTypeCode(property, UhtVerseTypeSyntaxPrecedence.Min, qualified);
+
+			using BorrowStringBuilder borrowMangled = new(StringBuilderCache.Small);
+			StringBuilder mangled = borrowMangled.StringBuilder;
+			mangled.AppendEncodedVerseName(code.ToString());
+			return mangled.ToString().MakeValidFNameString();
+		}
+
+		/// <summary>
+		/// Return the Verse code for the canonical form of the type (SemanticTypeUtils::Canonicalize followed by AsCode)
+		/// </summary>
+		/// <param name="qualified">If true, nominal types are qualified with their path</param>
+		/// <returns>Verse code</returns>
+		public string GetVerseTypeCode(bool qualified)
+		{
+			using BorrowStringBuilder borrowBuilder = new(StringBuilderCache.Small);
+			return borrowBuilder.StringBuilder.AppendVerseTypeCode(property, UhtVerseTypeSyntaxPrecedence.Min, qualified).ToString();
+		}
+	}
+
+	extension(StringBuilder builder)
+	{
+		/// <summary>
+		/// Append the Verse code for the type (AsCodeRecursive)
+		/// </summary>
+		/// <param name="property">Property being appended</param>
+		/// <param name="outerPrecedence">Precedence of the enclosing syntax</param>
+		/// <param name="qualified">If true, nominal types are qualified with their path (ETypeStringFlag::Qualified)</param>
+		/// <returns>Builder</returns>
+		public StringBuilder AppendVerseTypeCode(UhtVerseProperty property, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+		{
+			return property.AppendVerseTypeCode(builder, outerPrecedence, qualified);
+		}
+
+		/// <summary>
+		/// Append a comma separated list of types (CTupleType::AsParamsCode)
+		/// </summary>
+		/// <param name="properties">Properties to append</param>
+		/// <param name="withColon">If true, each type is prefixed with a colon</param>
+		/// <param name="precedence">Precedence of each element</param>
+		/// <param name="qualified">If true, nominal types are qualified with their path</param>
+		/// <returns>Builder</returns>
+		public StringBuilder AppendVerseTypeCodeList(IEnumerable<UhtVerseProperty> properties, bool withColon, UhtVerseTypeSyntaxPrecedence precedence, bool qualified)
+		{
+			UhtFirstCheck firstCheck = new();
+			foreach (UhtVerseProperty property in properties)
+			{
+				if (firstCheck.CheckNotFirst())
+				{
+					builder.Append(',');
+				}
+				if (withColon)
+				{
+					builder.Append(':');
+				}
+				builder.AppendVerseTypeCode(property, precedence, qualified);
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the return type of a function where null represents void
+		/// </summary>
+		/// <param name="property">Return property</param>
+		/// <param name="outerPrecedence">Precedence of the enclosing syntax</param>
+		/// <param name="qualified">If true, nominal types are qualified with their path</param>
+		/// <returns>Builder</returns>
+		public StringBuilder AppendVerseReturnType(UhtVerseProperty? property, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+		{
+			return property != null ? builder.AppendVerseTypeCode(property, outerPrecedence, qualified) : builder.Append("void");
 		}
 	}
 }

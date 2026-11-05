@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -39,6 +40,12 @@ public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProp
 	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
 	{
 		throw new NotImplementedException("tuple TryFormatText not implemented yet");
+	}
+
+	/// <inheritdoc/>
+	public override StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+	{
+		return builder.Append("tuple(").AppendVerseTypeCodeList(Types, false, UhtVerseTypeSyntaxPrecedence.List, qualified).Append(')');
 	}
 
 	/// <inheritdoc/>

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Text;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -46,6 +47,28 @@ public sealed class UhtVerseVerseClassProperty(UhtVerseType outerType, UhtObject
 			default:
 				throw new NotImplementedException("Unexpected property text type");
 		}
+	}
+
+	/// <inheritdoc/>
+	public override StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+	{
+		// (CTypeType::AsCodeRecursive)
+
+		string keyword = CppForm switch
+		{
+			UhtObjectCppForm.VerseType or UhtObjectCppForm.VerseSubtype => "subtype",
+			UhtObjectCppForm.VerseCastableType or UhtObjectCppForm.VerseCastableSubtype => "castable_subtype",
+			UhtObjectCppForm.VerseConcreteType or UhtObjectCppForm.VerseConcreteSubtype => "concrete_subtype",
+			UhtObjectCppForm.VerseCastableConcreteType or UhtObjectCppForm.VerseCastableConcreteSubtype => "castable_concrete_subtype",
+			_ => throw new UhtIceException($"Unexpected Verse class form {CppForm}"),
+		};
+
+		// The non-subtype forms don't record the constraining type so they are assumed to be constrained by any
+		if (Class == null)
+		{
+			return CppForm == UhtObjectCppForm.VerseType ? builder.Append("type") : builder.Append(keyword).Append("(any)");
+		}
+		return builder.Append(keyword).Append('(').AppendVerseNominalType(Class, qualified).Append(')');
 	}
 
 	/// <inheritdoc/>

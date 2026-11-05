@@ -1,18 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Text;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
 /// <summary>
-/// Verse array
+/// Verse []t or generator(t)
 /// </summary>
 /// <param name="outerType">Verse type containing the type expression the property was created from</param>
 /// <param name="valueProperty">Element</param>
-public sealed class UhtVerseArrayProperty(UhtVerseType outerType, UhtVerseProperty valueProperty) : UhtVerseContainerBaseProperty(outerType, valueProperty)
+/// <param name="isGenerator">If true, this is a generator</param>
+public sealed class UhtVerseArrayProperty(UhtVerseType outerType, UhtVerseProperty valueProperty, bool isGenerator) : UhtVerseContainerBaseProperty(outerType, valueProperty)
 {
+	/// <summary>
+	/// If true, this is a generator.  VNI represents generators as arrays.
+	/// </summary>
+	public bool IsGenerator { get; } = isGenerator;
+
 	/// <inheritdoc/>
 	public override bool IsPassedByConstReference => true;
 
@@ -24,6 +31,16 @@ public sealed class UhtVerseArrayProperty(UhtVerseType outerType, UhtVerseProper
 			UhtVersePropertyTextType.CppType => destination.TryWrite($"TArray<{ValueProperty.CppType}>", out charsWritten),
 			_ => throw new NotImplementedException("Unexpected property text type"),
 		};
+	}
+
+	/// <inheritdoc/>
+	public override StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+	{
+		if (IsGenerator)
+		{
+			return builder.Append("generator(").AppendVerseTypeCode(ValueProperty, UhtVerseTypeSyntaxPrecedence.Call, qualified).Append(')');
+		}
+		return builder.Append("[]").AppendVerseTypeCode(ValueProperty, UhtVerseTypeSyntaxPrecedence.Call, qualified);
 	}
 
 	/// <inheritdoc/>

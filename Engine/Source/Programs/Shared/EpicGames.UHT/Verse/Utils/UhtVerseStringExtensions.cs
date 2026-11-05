@@ -2,11 +2,38 @@
 
 using System;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace EpicGames.UHT.Verse.Utils;
 
 static class UhtVerseStringExtensions
 {
+	/// <summary>
+	/// Maximum length of an FName including the terminator (NAME_SIZE)
+	/// </summary>
+	private const int NameSize = 1024;
+
+	/// <summary>
+	/// Length of the prefix added to obliterated types (Verse::Names::GetVerseDeadPrefix)
+	/// </summary>
+	private const int VerseDeadPrefixLen = 11; // "VERSE_DEAD_"
+
+	/// <summary>
+	/// Length of the prefix the asset registry adds to the name
+	/// </summary>
+	private const int VerseAssetRegistryPrefixLen = 50; // "/57d33309-4498-b9ec-3e12-be82f7f6f93f/_Verse/_Root"
+
+	/// <summary>
+	/// Spare characters reserved in case more is added to the name
+	/// </summary>
+	private const int Padding = 16;
+
+	/// <summary>
+	/// Number of hex characters needed to represent a SHA-256 hash
+	/// </summary>
+	private const int HashHexLen = SHA256.HashSizeInBytes * 2;
+
 	extension(char ch)
 	{
 
@@ -116,6 +143,29 @@ static class UhtVerseStringExtensions
 				}
 			}
 			return -1;
+		}
+	}
+
+	extension (string text)
+	{
+		/// <summary>
+		/// Truncate the name so it can be used as an FName (MakeValidFNameString).  When the name is too long,
+		/// the end of the name is replaced with the SHA-256 hash of the removed characters.
+		/// </summary>
+		/// <returns>Name that fits in an FName</returns>
+		public string MakeValidFNameString()
+		{
+			// Mangled names are ASCII so the character count is the same as the UTF-8 byte count
+			int excessLen = text.Length + VerseDeadPrefixLen + VerseAssetRegistryPrefixLen + Padding - NameSize;
+			if (excessLen <= 0)
+			{
+				return text;
+			}
+
+			int numCharsToTruncate = excessLen + HashHexLen + 1;
+			int keepLen = Math.Max(text.Length - numCharsToTruncate, 0);
+			byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(text, keepLen, text.Length - keepLen));
+			return String.Concat(text.AsSpan(0, keepLen), Convert.ToHexStringLower(hash));
 		}
 	}
 }

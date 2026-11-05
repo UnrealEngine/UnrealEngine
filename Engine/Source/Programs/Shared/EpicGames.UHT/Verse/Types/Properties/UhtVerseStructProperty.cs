@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Text;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -37,6 +38,12 @@ public sealed class UhtVerseStructProperty(UhtVerseType outerType, UhtStructCppF
 			UhtVersePropertyTextType.CppType => destination.TryWrite($"{Class.UEFieldSourceName}", out charsWritten),
 			_ => throw new NotImplementedException("Unexpected property text type"),
 		};
+	}
+
+	/// <inheritdoc/>
+	public override StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+	{
+		return builder.AppendVerseNominalType(Class, qualified);
 	}
 
 	/// <inheritdoc/>

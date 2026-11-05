@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Text;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -9,8 +10,14 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// Verse any or comparable
 /// </summary>
 /// <param name="outerType">Verse type containing the type expression the property was created from</param>
-public sealed class UhtVerseVerseValueProperty(UhtVerseType outerType) : UhtVerseProperty(outerType)
+/// <param name="verseTypeName">Name of the Verse type, either any or comparable</param>
+public sealed class UhtVerseVerseValueProperty(UhtVerseType outerType, string verseTypeName) : UhtVerseProperty(outerType)
 {
+	/// <summary>
+	/// Name of the Verse type, either any or comparable
+	/// </summary>
+	public string VerseTypeName { get; } = verseTypeName;
+
 	/// <inheritdoc/>
 	public override bool IsPassedByConstReference => true;
 
@@ -22,6 +29,13 @@ public sealed class UhtVerseVerseValueProperty(UhtVerseType outerType) : UhtVers
 			UhtVersePropertyTextType.CppType => destination.TryWrite($"FVerseValue", out charsWritten),
 			_ => throw new NotImplementedException("Unexpected property text type"),
 		};
+	}
+
+	/// <inheritdoc/>
+	public override StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+	{
+		// The canonical form of comparable is any (SemanticTypeUtils::Canonicalize)
+		return builder.Append("any");
 	}
 
 	/// <inheritdoc/>

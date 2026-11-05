@@ -1010,8 +1010,7 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 		UhtVerseEffects effects = baseFunction.Effects;
 		bool isSuspends = effects.HasAnyFlags(UhtVerseEffects.Suspends);
 		bool isOverride = verseFunction.OverriddenDefinition != null || verseFunction.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Override);
-		bool isNoRollback = !effects.HasAnyFlags(UhtVerseEffects.Transacts | UhtVerseEffects.Computes | UhtVerseEffects.Converges |
-			UhtVerseEffects.Reads | UhtVerseEffects.Writes | UhtVerseEffects.Allocates);
+		bool isNoRollback = effects.ToEffectSet(UhtVerseEffectSet.FunctionDefault)?.HasAnyFlags(UhtVerseEffectSet.NoRollback) ?? false;
 		bool isInterface = verseFunction.Outer is UhtVerseClass { ClassKind: UhtVerseClassKind.Interface };
 		bool isMember = verseFunction.Outer is UhtVerseClass;
 		bool isNativeCallable = verseFunction.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.NativeCallable);
@@ -1239,6 +1238,21 @@ static class UhtVerseTypeExtensions
 			}
 
 			return needsDelimiter;
+		}
+
+		/// <summary>
+		/// Append a class, struct, interface or enumeration (CNominalType::AsCodeRecursive)
+		/// </summary>
+		/// <param name="type">Referenced type</param>
+		/// <param name="qualified">If true, the type is qualified with its path (GetQualifiedNameString)</param>
+		/// <returns>Builder</returns>
+		public StringBuilder AppendVerseNominalType(UhtVerseType type, bool qualified)
+		{
+			if (qualified && type.Outer != null)
+			{
+				builder.Append("(/").Append(type.Outer.GetPath(UhtVersePathSettings.WithAllModulesAndSlashes)).Append(":)");
+			}
+			return builder.Append(type.Name);
 		}
 	}
 

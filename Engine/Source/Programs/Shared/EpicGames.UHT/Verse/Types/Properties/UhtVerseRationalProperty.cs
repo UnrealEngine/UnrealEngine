@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Text;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -19,6 +20,12 @@ public sealed class UhtVerseRationalProperty(UhtVerseType outerType) : UhtVerseP
 			UhtVersePropertyTextType.CppType => destination.TryWrite($"FVerseRational", out charsWritten),
 			_ => throw new NotImplementedException("Unexpected property text type"),
 		};
+	}
+
+	/// <inheritdoc/>
+	public override StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+	{
+		return builder.Append("rational");
 	}
 
 	/// <inheritdoc/>

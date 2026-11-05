@@ -123,6 +123,46 @@ public sealed class UhtVerseVerseFunctionProperty : UhtVerseProperty
 	}
 
 	/// <inheritdoc/>
+	public override StringBuilder AppendVerseTypeCode(StringBuilder builder, UhtVerseTypeSyntaxPrecedence outerPrecedence, bool qualified)
+	{
+		// Based on (CFunctionType::AsCodeRecursive)
+
+		// The specifiers are converted to an effect set, so only the effect set FunctionDefault (transacts and
+		// no_rollback) is printed without specifiers.  An explicit <transacts> removes no_rollback.
+		if (Effects.IsNonDefaultFunctionEffects())
+		{
+			builder.Append("type{_(").AppendVerseTypeCodeList(Parameters, true, UhtVerseTypeSyntaxPrecedence.Definition, qualified).Append(')');
+			builder.AppendFunctionEffectSpecifiers(Effects);
+			builder.Append(':').AppendVerseReturnType(ReturnProperty, UhtVerseTypeSyntaxPrecedence.Definition, qualified);
+			return builder.Append('}');
+		}
+
+		bool needsParentheses = outerPrecedence >= UhtVerseTypeSyntaxPrecedence.To;
+		if (needsParentheses)
+		{
+			builder.Append('(');
+		}
+
+		// A single parameter is the parameter type, otherwise the parameters form a tuple
+		if (Parameters.Count == 1)
+		{
+			builder.AppendVerseTypeCode(Parameters[0], UhtVerseTypeSyntaxPrecedence.To, qualified);
+		}
+		else
+		{
+			builder.Append("tuple(").AppendVerseTypeCodeList(Parameters, false, UhtVerseTypeSyntaxPrecedence.List, qualified).Append(')');
+		}
+
+		builder.Append("->").AppendVerseReturnType(ReturnProperty, UhtVerseTypeSyntaxPrecedence.To, qualified);
+
+		if (needsParentheses)
+		{
+			builder.Append(')');
+		}
+		return builder;
+	}
+
+	/// <inheritdoc/>
 	/// <remarks>The parameters and return value of the signature are compared.  The effects are not.</remarks>
 	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
