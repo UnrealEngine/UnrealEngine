@@ -6,6 +6,7 @@
 
 #include "C2pa/KeyConstantsC2PA.h"
 #include "Containers/Array.h"
+#include "Containers/StringView.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "LogProvenanceC2PA.h"
@@ -85,10 +86,75 @@ static bool WriteParameters(
 	return true;
 }
 
+/**
+ * @return The tool InAction names, with its version where it gives one. The v2 standard names it with an object holding
+ * a name and a version, v1 with a plain string, and a manifest from another tool may use either.
+ */
+static FString ReadSoftwareAgent(const FJsonObject& InAction)
+{
+	FString Agent;
+	if (InAction.TryGetStringField(TEXT("softwareAgent"), Agent))
+	{
+		return Agent;
+	}
+
+	const TSharedPtr<FJsonObject>* AgentObject = nullptr;
+	if (!InAction.TryGetObjectField(TEXT("softwareAgent"), AgentObject))
+	{
+		return FString();
+	}
+
+	FString Name;
+	FString Version;
+	(*AgentObject)->TryGetStringField(TEXT("name"), Name);
+	(*AgentObject)->TryGetStringField(TEXT("version"), Version);
+	return Version.IsEmpty() ? Name : FString::Printf(TEXT("%s %s"), *Name, *Version);
+}
+
+/** @return InValue as a person would read it: a string as it is, anything else as condensed JSON. */
+static FString ReadParameterValueText(const TSharedPtr<FJsonValue>& InValue)
+{
+	FString Text;
+	if (!InValue.IsValid() || InValue->TryGetString(Text))
+	{
+		return Text;
+	}
+
+	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text);
+	FJsonSerializer::Serialize(InValue, FString(), Writer);
+	return Text;
+}
+
+/**
+ * Reads every parameter but the references to ingredients, which a generic read answers as ingredients of their own -
+ * "ingredients" in v2, "ingredient" in v1.
+ */
+static void ReadParameters(const FJsonObject& InAction, TArray<TPair<FString, FString>>& OutParameters)
+{
+	const TSharedPtr<FJsonObject>* Parameters = nullptr;
+	if (!InAction.TryGetObjectField(TEXT("parameters"), Parameters))
+	{
+		return;
+	}
+
+	// FStringType rather than FString: the key type depends on how the Json module was configured.
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Parameter : (*Parameters)->Values)
+	{
+		const FStringView Key(*Parameter.Key);
+		if (Key == TEXTVIEW("ingredients") || Key == TEXTVIEW("ingredient"))
+		{
+			continue;
+		}
+
+		OutParameters.Emplace(FString(Key), ReadParameterValueText(Parameter.Value));
+	}
+}
+
 /** Reads the fields an action carries whoever wrote it, which is all a generic read gets and where an Unreal one starts. */
 static void ReadCommon(const FJsonObject& InAction, AssetProvenance::FBaseActionData& InOutActionData)
 {
 	InAction.TryGetStringField(TEXT("description"), InOutActionData.Description);
+	InOutActionData.SoftwareAgent = ReadSoftwareAgent(InAction);
 
 	FString When;
 	if (!InAction.TryGetStringField(TEXT("when"), When))
@@ -156,6 +222,9 @@ AssetProvenance::FBaseActionData ReadBaseFromAction(const FJsonObject& InAction)
 {
 	AssetProvenance::FBaseActionData ActionData;
 	ActionMetaDataDetail::ReadCommon(InAction, ActionData);
+
+	// Only here: an Unreal read takes its parameters apart into tags and custom data instead.
+	ActionMetaDataDetail::ReadParameters(InAction, ActionData.Parameters);
 	return ActionData;
 }
 

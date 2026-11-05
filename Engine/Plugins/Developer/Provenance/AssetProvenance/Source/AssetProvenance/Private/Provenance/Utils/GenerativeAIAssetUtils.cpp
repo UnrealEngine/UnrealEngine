@@ -30,11 +30,8 @@ bool RecordsGenerativeAI(const FAssetData& InAssetData)
 {
 	return InAssetData.FindTag(GenerativeAIAssetDetail::GetTagName());
 }
-}
 
-namespace UE::AssetProvenance::GenerativeAIAssetTagUtils
-{
-bool IsRecordedIn(const IProvenanceReader& InReader)
+bool RecordsGenerativeAI(const IProvenanceReader& InReader)
 {
 	// Every manifest rather than the active one alone: an asset made from a generated image is still made with generative
 	// AI when the step that made it was not, and that is recorded only in the ingredient's own manifest.
@@ -57,10 +54,13 @@ bool IsRecordedIn(const IProvenanceReader& InReader)
 
 	return false;
 }
+}
 
+namespace UE::AssetProvenance::GenerativeAIAssetTagUtils
+{
 void RecordOn(FProvenanceDataPayload& InPayload, const IDataProvenance& InProvenance)
 {
-	InPayload.bRecordsGenerativeAI = IsRecordedIn(InProvenance.Read());
+	InPayload.bRecordsGenerativeAI = GenerativeAIAssetUtils::RecordsGenerativeAI(InProvenance.Read());
 }
 
 void AddAssetRegistryTag(FAssetRegistryTagsContext InContext)
