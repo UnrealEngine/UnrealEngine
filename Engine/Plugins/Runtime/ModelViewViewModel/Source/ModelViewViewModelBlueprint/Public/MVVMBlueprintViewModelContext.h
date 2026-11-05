@@ -50,6 +50,8 @@ struct FMVVMBlueprintViewModelContext
 public:
 	FMVVMBlueprintViewModelContext() = default;
 	UE_API FMVVMBlueprintViewModelContext(const UClass* InClass, FName InViewModelName);
+	/** For a viewmodel that already has an id, such as one declared by a cooked parent class. */
+	UE_API FMVVMBlueprintViewModelContext(const UClass* InClass, FName InViewModelName, const FGuid& InViewModelId);
 
 	FGuid GetViewModelId() const
 	{

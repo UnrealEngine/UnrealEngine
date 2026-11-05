@@ -699,6 +699,16 @@ TSharedRef<SWidget> SMVVMViewModelPanel::HandleGenerateContainer(UE::PropertyVie
 			}
 		}
 
+		// A viewmodel inherited from a cooked parent class has no owning blueprint view to look it up in.
+		if (!ViewModelContext)
+		{
+			if (UMVVMBlueprintView* View = WeakBlueprintView.Get())
+			{
+				ViewModelContext = View->FindViewModelInHierarchy(VMGuid);
+				bIsInherited = ViewModelContext != nullptr;
+			}
+		}
+
 		if (ViewModelContext)
 		{
 			if (ViewModelContext->GetViewModelClass())

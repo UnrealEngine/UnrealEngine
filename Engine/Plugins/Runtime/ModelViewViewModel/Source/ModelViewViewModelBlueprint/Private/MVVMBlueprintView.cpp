@@ -2,6 +2,7 @@
 
 #include "MVVMBlueprintView.h"
 
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -13,6 +14,9 @@
 #include "WidgetBlueprint.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/Package.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+#include "View/MVVMViewClass.h"
 #include "View/MVVMViewModelContextResolver.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMBlueprintView)
@@ -82,6 +86,97 @@ namespace UE::MVVM::Private
 			CurrentBlueprint = ParentBlueprint;
 		}
 	}
+
+	/** The ancestor class where WalkParentBlueprintViews stops when that class has no source blueprint because it is cooked. */
+	static const UWidgetBlueprintGeneratedClass* FindCookedAncestorClass(const UMVVMBlueprintView* StartView)
+	{
+		const UWidgetBlueprint* CurrentBlueprint = StartView->GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
+		while (CurrentBlueprint && CurrentBlueprint->ParentClass)
+		{
+			const UClass* ParentClass = CurrentBlueprint->ParentClass;
+			const UWidgetBlueprint* ParentBlueprint = Cast<UWidgetBlueprint>(ParentClass->ClassGeneratedBy);
+			if (!ParentBlueprint)
+			{
+				const UWidgetBlueprintGeneratedClass* ParentWidgetClass = Cast<UWidgetBlueprintGeneratedClass>(ParentClass);
+				return ParentWidgetClass && ParentWidgetClass->GetPackage()->HasAnyPackageFlags(PKG_Cooked) ? ParentWidgetClass : nullptr;
+			}
+			CurrentBlueprint = ParentBlueprint;
+		}
+		return nullptr;
+	}
+
+	/**
+	 * Viewmodels declared by a cooked widget class and its ancestors. A cooked class has no blueprint view, so they are rebuilt from
+	 * the compiled view classes: each viewmodel source gives the name and class, and the viewmodel id is the guid of the generated
+	 * property, which widget blueprints cook. A child only compiles a reference to an inherited viewmodel, which needs nothing more.
+	 * Cooked classes do not change, so each one is gathered once.
+	 */
+	static TConstArrayView<FMVVMBlueprintViewModelContext> GetCookedViewModels(const UWidgetBlueprintGeneratedClass* CookedClass)
+	{
+		static TMap<TWeakObjectPtr<const UClass>, TArray<FMVVMBlueprintViewModelContext>> CookedViewModelsPerClass;
+		if (const TArray<FMVVMBlueprintViewModelContext>* CachedViewModels = CookedViewModelsPerClass.Find(CookedClass))
+		{
+			return *CachedViewModels;
+		}
+
+		for (auto It = CookedViewModelsPerClass.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		TArray<FMVVMBlueprintViewModelContext>& ViewModels = CookedViewModelsPerClass.Add(CookedClass);
+		for (const UWidgetBlueprintGeneratedClass* Class = CookedClass; Class; Class = Cast<UWidgetBlueprintGeneratedClass>(Class->GetSuperClass()))
+		{
+			const UMVVMViewClass* ViewClass = const_cast<UWidgetBlueprintGeneratedClass*>(Class)->GetExtension<UMVVMViewClass>(/*bIncludeSuper*/false);
+			if (!ViewClass)
+			{
+				continue;
+			}
+
+			for (const FMVVMViewClass_Source& Source : ViewClass->GetSources())
+			{
+				if (!Source.IsViewModel() || !Source.GetSourceClass())
+				{
+					continue;
+				}
+
+				// A class also compiles a source for each viewmodel it inherits. Those are gathered with the ancestor class that
+				// declares the viewmodel property. The source flags cannot tell them apart: a context reference may be either.
+				const FProperty* ViewModelProperty = Class->FindPropertyByName(Source.GetName());
+				if (!ViewModelProperty || ViewModelProperty->GetOwnerClass() != Class)
+				{
+					continue;
+				}
+
+				const FGuid ViewModelId = Class->FindBlueprintPropertyGuidFromName(Source.GetName());
+				if (!ViewModelId.IsValid())
+				{
+					continue;
+				}
+
+				FMVVMBlueprintViewModelContext ViewModelContext(Source.GetSourceClass(), Source.GetName(), ViewModelId);
+				if (ViewModelContext.IsValid())
+				{
+					ViewModelContext.CreationType = Source.IsOptional() ? EMVVMBlueprintViewModelContextCreationType::Manual : EMVVMBlueprintViewModelContextCreationType::CreateInstance;
+					ViewModelContext.bOptional = Source.IsOptional();
+					ViewModelContext.bCanRename = false;
+					ViewModelContext.bCanEdit = false;
+					ViewModelContext.bCanRemove = false;
+					ViewModels.Add(MoveTemp(ViewModelContext));
+				}
+			}
+		}
+		return ViewModels;
+	}
+
+	static TConstArrayView<FMVVMBlueprintViewModelContext> GetCookedAncestorViewModels(const UMVVMBlueprintView* StartView)
+	{
+		const UWidgetBlueprintGeneratedClass* CookedAncestorClass = FindCookedAncestorClass(StartView);
+		return CookedAncestorClass ? GetCookedViewModels(CookedAncestorClass) : TConstArrayView<FMVVMBlueprintViewModelContext>();
+	}
 }
 
 const FMVVMBlueprintViewModelContext* UMVVMBlueprintView::FindViewModelInHierarchy(FGuid ViewModelId) const
@@ -97,6 +192,13 @@ const FMVVMBlueprintViewModelContext* UMVVMBlueprintView::FindViewModelInHierarc
 			Result = ParentView->FindViewModel(ViewModelId);
 			return Result == nullptr;
 		});
+	if (!Result)
+	{
+		Result = UE::MVVM::Private::GetCookedAncestorViewModels(this).FindByPredicate([ViewModelId](const FMVVMBlueprintViewModelContext& Other)
+			{
+				return Other.GetViewModelId() == ViewModelId;
+			});
+	}
 	return Result;
 }
 
@@ -113,6 +215,13 @@ const FMVVMBlueprintViewModelContext* UMVVMBlueprintView::FindViewModelInHierarc
 			Result = ParentView->FindViewModel(ViewModelName);
 			return Result == nullptr;
 		});
+	if (!Result)
+	{
+		Result = UE::MVVM::Private::GetCookedAncestorViewModels(this).FindByPredicate([ViewModelName](const FMVVMBlueprintViewModelContext& Other)
+			{
+				return Other.GetViewModelName() == ViewModelName;
+			});
+	}
 	return Result;
 }
 
@@ -142,6 +251,15 @@ TArray<FMVVMBlueprintViewModelContext> UMVVMBlueprintView::GetInheritedViewModel
 			}
 			return true;
 		});
+
+	for (const FMVVMBlueprintViewModelContext& ViewModelContext : UE::MVVM::Private::GetCookedAncestorViewModels(this))
+	{
+		if (!LocalViewModelIds.Contains(ViewModelContext.GetViewModelId()))
+		{
+			InheritedViewModels.Add(ViewModelContext);
+			LocalViewModelIds.Add(ViewModelContext.GetViewModelId());
+		}
+	}
 
 	return InheritedViewModels;
 }

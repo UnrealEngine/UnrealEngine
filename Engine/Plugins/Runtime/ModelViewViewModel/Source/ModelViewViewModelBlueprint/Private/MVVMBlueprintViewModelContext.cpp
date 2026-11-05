@@ -25,6 +25,15 @@ FMVVMBlueprintViewModelContext::FMVVMBlueprintViewModelContext(const UClass* InC
 	}
 }
 
+FMVVMBlueprintViewModelContext::FMVVMBlueprintViewModelContext(const UClass* InClass, FName InViewModelName, const FGuid& InViewModelId)
+	: FMVVMBlueprintViewModelContext(InClass, InViewModelName)
+{
+	if (IsValid())
+	{
+		ViewModelContextId = InViewModelId;
+	}
+}
+
 
 FText FMVVMBlueprintViewModelContext::GetDisplayName() const
 {
