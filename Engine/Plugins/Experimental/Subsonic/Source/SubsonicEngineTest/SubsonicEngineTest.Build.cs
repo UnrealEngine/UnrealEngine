@@ -11,6 +11,7 @@ public class SubsonicEngineTest : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AudioModulation",
 				"Core",
 				"CoreUObject",
 				"CQTest",

@@ -24,6 +24,7 @@ public class SubsonicEngine : ModuleRules
 			{
 				"AudioExtensions",
 				"AudioMixer",
+				"AudioModulation",
 				"MetasoundEngine",
 				"MetasoundFrontend",
 				"MetasoundGenerator",

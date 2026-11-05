@@ -4,6 +4,7 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "SSubsonicSelectActionMenu.h"
+#include "StandardActions/SubsonicAction_ControlBusMix.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "SubsonicEditorSubsystem.h"
 #include "UObject/Class.h"
@@ -18,6 +19,7 @@ namespace UE::Subsonic::Editor::Test
 		const FString AudioComponentCategory = TEXT("Audio Component (Legacy)");
 		const FString EventCategory = TEXT("Event");
 		const FString GeneratorSourceCategory = TEXT("Generator Source");
+		const FString ModulationCategory = TEXT("Modulation");
 
 		// Most standard actions are private to SubsonicEngine, so they are found by path.
 		const UScriptStruct* FindEngineAction(const TCHAR* StructName)
@@ -40,10 +42,16 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*SetSound), AudioComponentCategory));
 
 			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct()), GeneratorSourceCategory));
+			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*FSubsonicEventAction_ControlBusMixActivate::StaticStruct()), ModulationCategory));
+			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*FSubsonicEventAction_ControlBusMixDeactivate::StaticStruct()), ModulationCategory));
 
 			const UScriptStruct* PlayTemplate = FindEngineAction(TEXT("SubsonicEventAction_MetaSoundTemplatePlay"));
 			ASSERT_THAT(IsNotNull(PlayTemplate));
 			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*PlayTemplate), AudioComponentCategory));
+
+			const UScriptStruct* SetModulationRouting = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentSetModulationRouting"));
+			ASSERT_THAT(IsNotNull(SetModulationRouting));
+			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*SetModulationRouting), ModulationCategory));
 		}
 
 		TEST_METHOD(DelayEventActionsAreListedUnderEvent)
@@ -95,7 +103,7 @@ namespace UE::Subsonic::Editor::Test
 
 				++NumListed;
 				const FString Category = SelectActionMenu::GetCategory(ActionStruct);
-				if (Category != AudioComponentCategory && Category != EventCategory && Category != GeneratorSourceCategory)
+				if (Category != AudioComponentCategory && Category != EventCategory && Category != GeneratorSourceCategory && Category != ModulationCategory)
 				{
 					Ungrouped.Add(ActionStruct.GetName());
 				}

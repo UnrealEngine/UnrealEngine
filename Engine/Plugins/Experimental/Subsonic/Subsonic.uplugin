@@ -39,6 +39,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "AudioModulation",
+			"Enabled": true
+		},
+		{
 			"Name": "AudioWidgets",
 			"Enabled": true
 		},

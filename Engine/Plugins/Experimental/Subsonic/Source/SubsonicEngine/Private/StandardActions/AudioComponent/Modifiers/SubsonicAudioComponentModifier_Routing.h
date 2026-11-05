@@ -98,7 +98,7 @@ namespace UE::Subsonic
 		FSubsonicEventAction_AudioComponentModifier_SetConcurrency Modifier;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Set Modulation Routing")
+	USTRUCT(MinimalAPI, DisplayName = "Set Modulation Routing", meta = (Category = "Modulation"))
 	struct FSubsonicEventAction_AudioComponentSetModulationRouting : public FSubsonicEventAction_AudioComponentModifierActionBase
 	{
 		GENERATED_BODY()
