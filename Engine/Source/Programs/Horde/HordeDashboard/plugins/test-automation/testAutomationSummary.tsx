@@ -12,13 +12,14 @@ import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, SameNameMetaMask, StreamSelector, styles, TestViewType, testViewIcons, PhaseViewLink } from "./testAutomationCommon";
 import { getSessionHref, handleLinkClick } from "./testAutomationLinks";
+import { firstFailurePhase, sortKnownOnlyLast, type FailureLink } from "./failureChips";
 import { TestHistoryGraph } from "./testHistoryGraph";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { issueStyles } from "./testAutomationIssueContext";
 import { testIssueHandler } from "./testIssue";
 import { testIssueColor } from "./testAutomationIssueList";
 
-type SessionCallback = (session: TestSessionResult) => void;
+type SessionCallback = (session: TestSessionResult, phaseKey?: string) => void;
 type HistorySessionCallback = (test: TestNameRef, onClick: SessionCallback) => void;
 
 export const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, handler: TestDataHandler, onClick: SessionCallback, commonMetaKeys?: string[], selectedMetaKeys?: string[]}> = ({ test, stream, handler, onClick, commonMetaKeys, selectedMetaKeys }) => {
@@ -212,26 +213,36 @@ const TestHistoryModal: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
         </Modal>
 }
 
+// px between the cue border and the outcome background
+const CHIP_GAP = 3;
+// percent of the outcome colour in the chip background
+const OUTCOME_TINT = 30;
+
 // hover highlight for clickable chips; mergeStyles memoizes the generated class
 const getHoverClass = (): string =>
     mergeStyles({ selectors: { ':hover': { filter: dashboard.darktheme ? "brightness(130%)" : "brightness(85%)" } } });
 
 type ChipTagProps = {
-    text: string, borderColor: string, title?: string, onClick?: (viaKeyboard: boolean) => void, style?: React.CSSProperties,
+    text: string, cueColor?: string, outcomeColor?: string, title?: string, onClick?: (viaKeyboard: boolean) => void, style?: React.CSSProperties,
     chipRef?: (el: HTMLElement | null) => void, onMouseEnter?: () => void, onMouseLeave?: () => void, href?: string
 };
 
-const ChipTag: React.FC<ChipTagProps> = observer(({ text, borderColor, title, onClick, style, chipRef, onMouseEnter, onMouseLeave, href }) => {
+const ChipTag: React.FC<ChipTagProps> = observer(({ text, cueColor, outcomeColor, title, onClick, style, chipRef, onMouseEnter, onMouseLeave, href }) => {
+    // left border = new/known cue, tinted background = outcome, with a gap between them
+    const tone: React.CSSProperties = {
+        ...(cueColor ? { borderColor: cueColor } : {}),
+        ...(outcomeColor ? { backgroundColor: 'transparent', backgroundImage: `linear-gradient(to right, transparent ${CHIP_GAP}px, color-mix(in srgb, ${outcomeColor} ${OUTCOME_TINT}%, transparent) ${CHIP_GAP}px)` } : {})
+    };
     if (href) {
         return <a ref={chipRef} className={onClick ? mergeStyles(issueStyles.linkTagSmall, getHoverClass()) : mergeStyles(issueStyles.linkTagSmall)} title={title}
-            style={{ borderColor: borderColor, fontSize: 11, padding: "1px 5px", cursor: "pointer", whiteSpace: 'nowrap', userSelect: 'none', ...style, color: 'inherit', textDecoration: 'none' }}
+            style={{ fontSize: 11, padding: outcomeColor ? `1px 5px 1px ${5 + CHIP_GAP}px` : "1px 5px", cursor: "pointer", whiteSpace: 'nowrap', userSelect: 'none', ...tone, ...style, color: 'inherit', textDecoration: 'none' }}
             onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave} href={href}
             onClick={onClick ? (ev) => handleLinkClick(ev, () => onClick(false)) : (ev) => ev.stopPropagation()}
             onKeyDown={onClick ? (ev) => { if (ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); onClick(true); } } : undefined}><span className="text">{text}</span></a>;
     }
     return <span ref={chipRef} className={onClick ? mergeStyles(issueStyles.linkTagSmall, getHoverClass()) : mergeStyles(issueStyles.linkTagSmall)} title={title}
         role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined}
-        style={{ borderColor: borderColor, fontSize: 11, padding: "1px 5px", cursor: onClick ? "pointer" : "default", whiteSpace: 'nowrap', userSelect: 'none', ...style }}
+        style={{ fontSize: 11, padding: outcomeColor ? `1px 5px 1px ${5 + CHIP_GAP}px` : "1px 5px", cursor: onClick ? "pointer" : "default", whiteSpace: 'nowrap', userSelect: 'none', ...tone, ...style }}
         onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}
         onClick={onClick ? (ev) => { ev.stopPropagation(); onClick(false); } : undefined}
         onKeyDown={onClick ? (ev) => {
@@ -243,10 +254,10 @@ const ChipTag: React.FC<ChipTagProps> = observer(({ text, borderColor, title, on
         } : undefined}><span className="text">{text}</span></span>;
 });
 
-type OverflowItem = { key: string, label: string, detail: string, color: string, onClick: () => void, href?: string };
+type OverflowItem = { key: string, label: string, detail: string, cueColor?: string, outcomeColor: string, onClick: () => void, href?: string };
 
 // "+N" chip expanding on hover (or Enter) into a list of chips
-const OverflowChip: React.FC<{ text: string, borderColor: string, items: OverflowItem[] }> = ({ text, borderColor, items }) => {
+const OverflowChip: React.FC<{ text: string, cueColor?: string, outcomeColor: string, items: OverflowItem[] }> = ({ text, cueColor, outcomeColor, items }) => {
     const [target, setTarget] = useState<HTMLElement | null>(null);
     // a keyboard-opened list is not closed by the mouse leaving
     const [mode, setMode] = useState<"closed" | "hover" | "keyboard">("closed");
@@ -259,17 +270,20 @@ const OverflowChip: React.FC<{ text: string, borderColor: string, items: Overflo
     const close = () => { window.clearTimeout(closeTimer.current); setMode("closed"); };
 
     return <>
-        <ChipTag chipRef={setTarget} text={text} borderColor={borderColor} onMouseEnter={show} onMouseLeave={hide}
+        <ChipTag chipRef={setTarget} text={text} cueColor={cueColor} outcomeColor={outcomeColor} onMouseEnter={show} onMouseLeave={hide}
             onClick={(viaKeyboard) => { if (!viaKeyboard) { show(); } else if (mode === "keyboard") { close(); } else { window.clearTimeout(closeTimer.current); setMode("keyboard"); } }} />
         {mode !== "closed" && target &&
             // events bubble through the portal to the parent row, so stop them here
             <Callout key={mode} target={target} onDismiss={close} setInitialFocus={mode === "keyboard"} directionalHint={DirectionalHint.rightTopEdge} directionalHintFixed isBeakVisible={false} gapSpace={0}
                 onMouseEnter={show} onMouseLeave={hide} onClick={(ev) => ev.stopPropagation()}>
-                <Stack style={{ padding: 8, maxWidth: 400, maxHeight: 300, overflowY: 'auto' }} tokens={{ childrenGap: 4 }}>
-                    {items.map((item, index) =>
-                        <ChipTag key={`${index}_${item.key}`} text={item.label} borderColor={item.color} title={item.detail} style={{ alignSelf: 'flex-start' }}
-                            onClick={() => { close(); item.onClick(); }} href={item.href} />
-                    )}
+                {/* theme scrollbar colours target Stack descendants; the callout has no Stack above this one */}
+                <Stack>
+                    <Stack style={{ padding: 8, maxWidth: 400, maxHeight: 300, overflowY: 'auto' }} tokens={{ childrenGap: 4 }}>
+                        {items.map((item, index) =>
+                            <ChipTag key={`${index}_${item.key}`} text={item.label} cueColor={item.cueColor} outcomeColor={item.outcomeColor} title={item.detail} style={{ alignSelf: 'flex-start' }}
+                                onClick={() => { close(); item.onClick(); }} href={item.href} />
+                        )}
+                    </Stack>
                 </Stack>
             </Callout>
         }
@@ -452,9 +466,15 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
             <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: count > 0 ? (dashboard.darktheme ? "#ffffffe0" : "#ffffff") : undefined, opacity: count > 0 ? 1 : 0.5 }}>{count}</Text>
         </Stack>;
 
+    // chips link to the first new failure, known-only chips sink
+    const unacknowledgedSet = new Set<string>(unacknowledgedFingerprints);
+    const sortedFailingMetas = sortKnownOnlyLast(
+        failingMetas.map(m => ({ ...m, link: firstFailurePhase(m.session.errorFingerprints, unacknowledgedSet, m.session.phasesFailedCount + m.session.phasesUnspecifiedCount) })),
+        m => m.link.knownOnly);
+
     // prefer the Platform value as chip label when unique among failing metadata
     const platformCounts = new Map<string, number>();
-    failingMetas.forEach(m => {
+    sortedFailingMetas.forEach(m => {
         const platform = m.meta.getValue("Platform");
         if (platform) platformCounts.set(platform, (platformCounts.get(platform) ?? 0) + 1);
     });
@@ -463,8 +483,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
         return platform && platformCounts.get(platform) === 1 ? platform : m.name;
     };
 
-    const failingChips = failingMetas.slice(0, MAX_FAILING_CHIPS);
-    const failingOverflow = failingMetas.slice(MAX_FAILING_CHIPS);
+    const failingChips = sortedFailingMetas.slice(0, MAX_FAILING_CHIPS);
+    const failingOverflow = sortedFailingMetas.slice(MAX_FAILING_CHIPS);
     const failureColor = statusColors.get(StatusColor.Failure)!;
 
     // unspecified is worse than failed
@@ -476,8 +496,16 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
         session.phasesFailedCount > 0 ? `${session.phasesFailedCount} ${statusTexts.get(TestOutcome.Failure)}` : undefined
     ].filter(s => !!s).join(", ");
 
-    const renderChip = (key: string, text: string, borderColor: string, title: string, onClick?: () => void, href?: string): JSX.Element => {
-        return <ChipTag key={key} text={text} borderColor={borderColor} title={title} onClick={onClick ? () => onClick() : undefined} href={href} />;
+    const describeChip = (m: { session: TestSessionResult, link: FailureLink }): { title: string, cueColor?: string } => ({
+        title: describeFailure(m.session) + (m.link.target ? `\nFirst ${m.link.target} failure` : ''),
+        cueColor: m.link.target ? testIssueColor(m.link.target === 'new') : undefined
+    });
+
+    const overflowCue = (items: { link: FailureLink }[]): string | undefined =>
+        items.some(m => m.link.target === 'new') ? testIssueColor(true) : items.some(m => m.link.target === 'known') ? testIssueColor(false) : undefined;
+
+    const renderChip = (key: string, text: string, title: string, onClick?: () => void, href?: string, cueColor?: string, outcomeColor?: string): JSX.Element => {
+        return <ChipTag key={key} text={text} cueColor={cueColor} outcomeColor={outcomeColor} title={title} onClick={onClick ? () => onClick() : undefined} href={href} />;
     }
 
     const maxDaysBehind = outOfSyncMetas.reduce((max, m) => Math.max(max, m.daysBehind), 0);
@@ -527,10 +555,10 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                 }
 
                 <Stack grow horizontal wrap verticalAlign="center" tokens={{ childrenGap: 4 }}>
-                    {failingChips.map(m => renderChip(`fail_${m.session.id}`, getChipLabel(m), worstColor([m]), describeFailure(m.session), () => onDetailsClick(m.session), getSessionHref(m.session)))}
+                    {failingChips.map(m => { const { title, cueColor } = describeChip(m); return renderChip(`fail_${m.session.id}`, getChipLabel(m), title, () => onDetailsClick(m.session, m.link.phaseKey), getSessionHref(m.session, m.link.phaseKey), cueColor, worstColor([m])); })}
                     {failingOverflow.length > 0 &&
-                        <OverflowChip text={`+${failingOverflow.length}`} borderColor={worstColor(failingOverflow)}
-                            items={failingOverflow.map(m => ({ key: m.session.id, label: getChipLabel(m), detail: describeFailure(m.session), color: worstColor([m]), onClick: () => onDetailsClick(m.session), href: getSessionHref(m.session) }))} />
+                        <OverflowChip text={`+${failingOverflow.length}`} cueColor={overflowCue(failingOverflow)} outcomeColor={worstColor(failingOverflow)}
+                            items={failingOverflow.map(m => { const { title, cueColor } = describeChip(m); return { key: m.session.id, label: getChipLabel(m), detail: title, cueColor, outcomeColor: worstColor([m]), onClick: () => onDetailsClick(m.session, m.link.phaseKey), href: getSessionHref(m.session, m.link.phaseKey) }; })} />
                     }
                     {maxDaysBehind >= MIN_DAYS_BEHIND_CALLOUT &&
                         <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 3 }} title={outOfSyncTitle}>
@@ -620,9 +648,12 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
         historyState.test = historyState.onClick = undefined;
     }
     
-    const onDetailsClick = useCallback((session: TestSessionResult) => {
+    const onDetailsClick = useCallback((session: TestSessionResult, phaseKey?: string) => {
         if (session.testDataId) {
             handler.setSearchParam('session', session.testDataId);
+            // drop a stale phase from a previous view
+            if (phaseKey) handler.setSearchParam('phase', phaseKey);
+            else handler.removeSearchParam('phase');
         }
         else {
             const href = getSessionHref(session);
