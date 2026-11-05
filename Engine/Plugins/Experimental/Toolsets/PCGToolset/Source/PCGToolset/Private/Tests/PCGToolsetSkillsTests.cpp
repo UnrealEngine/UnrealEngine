@@ -30,6 +30,7 @@ bool FPCGToolsetSkillDiscoveryTest::RunTest(const FString& Parameters)
 		UPCGRuntimeGenerationLowEndDevicesSkill::StaticClass(),
 		UPCGPerformanceSkill::StaticClass(),
 		UPCGInspectDebugSkill::StaticClass(),
+		UPCGManualEditSkill::StaticClass(),
 	};
 
 	TArray<FString> SkillPaths;
@@ -91,6 +92,7 @@ bool FPCGToolsetSkillDiscoveryTest::RunTest(const FString& Parameters)
 		TEXT("(runtime-generation-validation/SKILL.md)"),
 		TEXT("(performance/SKILL.md)"),
 		TEXT("(debug-inspection/SKILL.md)"),
+		TEXT("(manual-edit/SKILL.md)"),
 	};
 
 	for (const TCHAR* Section : Sections)
