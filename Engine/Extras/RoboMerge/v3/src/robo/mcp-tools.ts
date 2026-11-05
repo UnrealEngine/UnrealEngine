@@ -76,7 +76,8 @@ export const MCP_TOOLS: MCPTool[] = [
 			properties: {
 				bot: botArg,
 				branch: {type: 'string', description: "Branch/node name within the bot (e.g. 'Main')."},
-				edge: {type: 'string', description: "Optional target branch name (e.g. 'Dev-AI-Experiments'): return only this edge and the conflicts that target it."}
+				edge: {type: 'string', description: "Optional target branch name (e.g. 'Dev-AI-Experiments'): return only this edge and the conflicts that target it."},
+				brief: {type: 'boolean', description: "Optional: a blockage's detail as counts only (fileCount, conflictCount, and the locked files) instead of the change's file list, the conflicts and the resolve output. Without it those lists are capped at 100 entries each, with how many were left out."}
 			},
 			required: ['bot', 'branch'],
 			additionalProperties: false

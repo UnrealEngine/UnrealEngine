@@ -195,7 +195,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 			botStates: [['PUBLIC', {}], ['RESTRICTED', {}], ['HIDDEN', {}]],
 			allBranches: [
 				{bot: 'PUBLIC', name: 'Main', def: {visibility: 'all'},
-					edges: {'DEV-A': {is_blocked: true}, 'DEV-B': {is_blocked: false}},
+					edges: {'DEV-A': {is_blocked: true, blockage: {change: 1, additionalInfo: {
+						describeResult: {desc: 'd', entries: Array.from({length: 150}, (_, i) => ({depotFile: `//S/f${i}`}))},
+						resolveResult: {remainingConflicts: Array.from({length: 120}, (_, i) => ({fromFile: `//M/f${i}`})), conflictsText: 'x'.repeat(20000)},
+						exclusiveFiles: [{depotPath: '//S/locked.uasset'}]}}},
+						'DEV-B': {is_blocked: false}},
 					conflicts: [{cl: 1, target: 'DEV-A'}, {cl: 2, target: 'DEV-B'}]} as any,
 				{bot: 'RESTRICTED', name: 'Main', def: {visibility: ['fte']}},
 				{bot: 'HIDDEN', name: 'Main', def: {visibility: 'none'}}
@@ -289,6 +293,20 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(noEdge.statusCode === 400 && !noEdge.data, 'an edge the branch does not have is a 400')
 	const allEdges = await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main'}, ctxFor([]))
 	assert(Object.keys(allEdges.data.branch.edges).length === 2 && 'def' in allEdges.data.branch, 'without edge the whole branch is returned')
+
+	testName = 'a blockage\'s detail is capped, and brief leaves only counts'
+	const capped = (oneEdge.data.branch.edges['DEV-A'].blockage.additionalInfo)
+	assert(capped.describeResult.entries.length === 100 && capped.describeResult.entriesOmitted === 50, 'the change\'s file list is capped at 100, saying how many were left out')
+	assert(capped.resolveResult.remainingConflicts.length === 100 && capped.resolveResult.remainingConflictsOmitted === 20, 'the conflicts are capped at 100')
+	assert(capped.resolveResult.conflictsText.length === 10000 && capped.resolveResult.conflictsTextTruncated === true, 'the resolve text is cut at 10000 characters')
+	const brief = await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main', edge: 'Dev-A', brief: true}, ctxFor([]))
+	const counts = brief.data.branch.edges['DEV-A'].blockage.additionalInfo
+	assert(counts.fileCount === 150 && counts.conflictCount === 120, 'brief gives the counts')
+	assert(!('describeResult' in counts) && !('resolveResult' in counts), 'brief leaves the lists out')
+	assert(counts.exclusiveFiles.length === 1, 'brief keeps the locked files')
+	const everything = await dispatch('get_branches', {}, ctxFor([]))
+	const publicBranch = everything.data.branches.find((b: any) => b.bot === 'PUBLIC')
+	assert(publicBranch.edges['DEV-A'].blockage.additionalInfo.describeResult.entries.length === 100, 'get_branches caps the lists too')
 
 	testName = 'unfilterable branch status fails closed'
 	const brokenCtx: MCPContext = {
