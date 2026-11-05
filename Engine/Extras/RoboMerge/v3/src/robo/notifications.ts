@@ -1126,7 +1126,7 @@ export class BotNotifications implements BotEventHandler {
 			if (info.acknowledger) {
 				// hard code to Epic (!) Standard/Daylight Time
 				const suffix = info.acknowledgedAt ? ' at ' + info.acknowledgedAt.toLocaleTimeString('en-US', EPIC_TIME_OPTIONS) : ''
-				this.tryAddFieldToChannelMessages(info.cl, targetKey, {title, value: info.acknowledger + suffix, short: true})
+				this.tryAddFieldToChannelMessages(info.cl, targetKey, {title, value: slackMention(info.acknowledger) + suffix, short: true})
 			}
 			else {
 				this.tryRemoveFieldFromChannelMessages(info.cl, targetKey, title)

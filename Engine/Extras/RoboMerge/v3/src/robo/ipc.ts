@@ -1079,7 +1079,19 @@ export class IPC {
 				return {statusCode: 400, message: 'Invalid CL parameter: ' + cl}
 			}
 
-			operationResult = generalOpTarget.acknowledge(query.who, cl)
+			// acknowledgeAs: the claim is recorded as a Slack user mention rather than the caller's user, for
+			// an automated resolver whose Slack presence (the bot it listens on) isn't its Perforce user's
+			// email, so nags reach the bot. Only a single user mention; who asked is logged.
+			let acknowledger = query.who
+			if (query.acknowledgeAs !== undefined) {
+				if (!isSlackUserMention(query.acknowledgeAs)) {
+					return {statusCode: 400, message: 'acknowledgeAs must be a Slack user mention, like <@U012345|Name>'}
+				}
+				acknowledger = query.acknowledgeAs
+				this.ipcLogger.info(`${query.who} acknowledging CL ${cl} on ${botname}:${branch.name}${edgeName ? `->${edgeName}` : ''} as ${acknowledger}`)
+			}
+
+			operationResult = generalOpTarget.acknowledge(acknowledger, cl)
 			if (operationResult.success) {
 				return OPERATION_SUCCESS
 			} else {
@@ -1303,4 +1315,10 @@ export class IPC {
 
 		return {statusCode: 404, message: 'Unrecognized node op: ' + operation}
 	}
+}
+
+/** A single Slack user mention, as an acknowledger may be recorded (acknowledgeAs): <@U012345> or <@U012345|Name>.
+ * The label goes unescaped into UGS's JSON and log lines, so no quotes, backslashes or control characters. */
+export function isSlackUserMention(s: string): boolean {
+	return /^<@[UW][A-Z0-9]{2,20}(\|[^<>|@"\\\x00-\x1f]{1,80})?>$/.test(s)
 }

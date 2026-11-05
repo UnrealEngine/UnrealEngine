@@ -363,7 +363,11 @@ export async function dispatchTool(
 			if (args.skipReasonCode !== undefined && args.operation !== 'skip') {
 				return badRequest('skipReasonCode is only valid for skip')
 			}
-			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg', 'reason', 'skipReasonCode'])
+			// only a claim can be recorded under a Slack mention
+			if (args.acknowledgeAs !== undefined && args.operation !== 'acknowledge') {
+				return badRequest('acknowledgeAs is only valid for acknowledge')
+			}
+			const query = withArgs(baseQuery(ctx), args, ['cl', 'msg', 'reason', 'skipReasonCode', 'acknowledgeAs'])
 			return await ctx.sendMessage('doEdgeOp', [args.bot, args.node, args.edge, args.operation, query])
 		}
 

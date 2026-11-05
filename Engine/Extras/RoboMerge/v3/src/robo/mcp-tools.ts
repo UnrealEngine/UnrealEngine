@@ -280,6 +280,11 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 					type: 'string',
 					enum: ['willredo', 'notrelevant'],
 					description: "For skip: 'willredo' if the change will be redone by hand in the target, 'notrelevant' if the target does not need it."
+				},
+				acknowledgeAs: {
+					type: 'string',
+					maxLength: 120,
+					description: "For acknowledge: record this Slack user mention (<@U012345|Name>) as the acknowledger instead of your user, so nags reach that Slack user: for an automated resolver whose Slack bot isn't its Perforce user's email."
 				}
 			},
 			required: ['bot', 'node', 'edge', 'operation'],

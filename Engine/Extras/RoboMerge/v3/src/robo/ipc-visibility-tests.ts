@@ -735,6 +735,24 @@ export async function runTests(parentLogger: ContextualLogger) {
 			{...queryFor('fte'), cl: '151', isSkip: 'true', reason: 'skip'}]})
 		assert(calls.join() === 'KEPTBOT:Main edge FOO,KEPTBOT:Main set_last_cl 151',
 			'a skip on an edge that exists stays there, even if another bot has a conflict at that cl')
+
+		testName = 'acknowledge acknowledgeAs records a Slack user mention as the acknowledger'
+		const keptMain = bots.get('KEPTBOT').branchGraph.branches[0]
+		const acknowledgers: string[] = []
+		keptMain.bot.getIPCControls().acknowledge = (who: string, cl: number) => { acknowledgers.push(`${who} ${cl}`); return { success: true, message: '' } }
+		const ackAs = await movedIpc.handle({name: 'doEdgeOp', args: ['KEPTBOT', 'Main', 'Foo', 'acknowledge',
+			{...queryFor('fte'), cl: '153', acknowledgeAs: '<@U0CCRP80DGR|Robomerge ART>'}]})
+		assert(ackAs.statusCode === 200 && acknowledgers.join() === '<@U0CCRP80DGR|Robomerge ART> 153',
+			`the mention is the acknowledger, not the caller (got ${ackAs.statusCode} ${acknowledgers.join()})`)
+		acknowledgers.length = 0
+		await movedIpc.handle({name: 'doEdgeOp', args: ['KEPTBOT', 'Main', 'Foo', 'acknowledge', {...queryFor('fte'), cl: '153'}]})
+		assert(acknowledgers.length === 1 && !acknowledgers[0].includes('U0CCRP80DGR'), 'without it the caller acknowledges, as before')
+		for (const bad of ['some.user', '<!subteam^S1|group>', '<@U0AAAA|a> <@U0BBBB|b>', '<@U0CCRP80DGR|x@y>', '<@U0CCRP80DGR|a","b":"c>', '<@U0CCRP80DGR|a\nb>']) {
+			acknowledgers.length = 0
+			const refused = await movedIpc.handle({name: 'doEdgeOp', args: ['KEPTBOT', 'Main', 'Foo', 'acknowledge',
+				{...queryFor('fte'), cl: '153', acknowledgeAs: bad}]})
+			assert(refused.statusCode === 400 && acknowledgers.length === 0, `anything but one Slack user mention is refused: ${bad}`)
+		}
 	}
 	if (fails === 0) {
 		logger.info(`IPC visibility tests passed (${assertions} assertions)`)

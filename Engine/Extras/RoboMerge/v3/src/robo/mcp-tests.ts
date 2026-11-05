@@ -308,6 +308,13 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const publicBranch = everything.data.branches.find((b: any) => b.bot === 'PUBLIC')
 	assert(publicBranch.edges['DEV-A'].blockage.additionalInfo.describeResult.entries.length === 100, 'get_branches caps the lists too')
 
+	testName = 'edge_op acknowledgeAs is forwarded for acknowledge only'
+	await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'acknowledge', cl: 7, acknowledgeAs: '<@U0CCRP80DGR|Robomerge ART>'}, ctx())
+	assert(lastCall!.msg === 'doEdgeOp' && lastCall!.args[4].acknowledgeAs === '<@U0CCRP80DGR|Robomerge ART>', 'acknowledgeAs reaches the edge op')
+	lastCall = null
+	const ackAsSkip = await dispatch('edge_op', {bot: 'UE5', node: 'Main', edge: 'Dev', operation: 'skip', cl: 7, reason: 'r', acknowledgeAs: '<@U1|x>'}, ctx())
+	assert(ackAsSkip.statusCode === 400 && lastCall === null, 'any other operation refuses acknowledgeAs')
+
 	testName = 'unfilterable branch status fails closed'
 	const brokenCtx: MCPContext = {
 		...ctxFor(['fte']),

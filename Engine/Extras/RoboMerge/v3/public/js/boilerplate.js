@@ -87,6 +87,12 @@ function removeOnBeforeUnload() {
 	$( window ).off("beforeunload")
 }
 
+// a labelled Slack user group (<!subteam^ID|label>) or user (<@ID|label>) is shown as @label
+function slackLabel(user) {
+	const match = user?.match(/<[!@][^|>]*\|([^>]+)>/)
+	return match ? '@' + match[1] : user
+}
+
 function makeClLink(cl, swarmURL, alias) {
 	if (typeof(cl) !== "number") {
 		return `<span style="font-weight:bolder">${cl}</span>`
@@ -1269,15 +1275,9 @@ function renderNameCell_Common(data, botname) {
 		}
 		if (data.is_blocked) {
 			if (data.blockage.acknowledger) {
-				appendLine(`Acknowledged by ${data.blockage.acknowledger}, please contact for more information.`)
+				appendLine(`Acknowledged by ${slackLabel(data.blockage.acknowledger)}, please contact for more information.`)
 			} else {
-				owner = data.blockage.owner
-				// a labelled Slack user group (<!subteam^ID|label>) or user (<@ID|label>)
-				ownerMatch = owner?.match(/<[!@][^|>]*\|([^>]+)>/)
-				if (ownerMatch) {
-					owner = `@${ownerMatch[1]}`
-				}
-				appendLine(`Blocked but not acknowledged. Possible owner: ${owner}`)
+				appendLine(`Blocked but not acknowledged. Possible owner: ${slackLabel(data.blockage.owner)}`)
 			}
 		}
 
@@ -1579,19 +1579,14 @@ function renderStatusCell_Common(statusCell, data) {
 			$('<div class="blockage-details">')
 									.css('color', ackDurationColor)
 									.append(document.createTextNode(ackDurationStr + ' by '))
-									.append($('<strong>').text(data.blockage.acknowledger))
+									.append($('<strong>').text(slackLabel(data.blockage.acknowledger)))
 									.insertAfter(blockageinfoDiv)
 		}
 		// Determine who is responsible for resolving this.
 		else {
 			let blockedSince = new Date(data.blockage.startedAt)
 			let [blockedDurationStr, blockedDurationColor] = printDurationInfo("Blocked", Date.now() - blockedSince.getTime())
-			let pauseCulprit = data.blockage.owner || data.blockage.author || "unknown culprit";
-			// a labelled Slack user group (<!subteam^ID|label>) or user (<@ID|label>)
-			const slackLabelMatch = pauseCulprit.match(/<[!@][^|>]*\|([^>]+)>/)
-			if (slackLabelMatch) {
-				pauseCulprit = '@' + slackLabelMatch[1]
-			}
+			const pauseCulprit = slackLabel(data.blockage.owner || data.blockage.author || "unknown culprit")
 
 			const blockageDetailsDiv = $('<div class="blockage-details">').insertAfter(blockageinfoDiv)
 
@@ -1752,7 +1747,7 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 			specificActionButton = createActionButton(
 				[$('<i class="fas fa-hands-helping" style="color:white">'), '&nbsp;', "Take Ownership"],
 				ackFunc,
-				`Take ownership of this blockage over ${data.blockage.acknowledger}`
+				`Take ownership of this blockage over ${slackLabel(data.blockage.acknowledger)}`
 			)
 		}
 	}
