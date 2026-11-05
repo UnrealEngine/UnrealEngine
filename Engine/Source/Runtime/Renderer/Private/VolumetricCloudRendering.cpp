@@ -1061,6 +1061,16 @@ static void GetSingleTriangleMeshBatch(FMeshBatch& LocalSingleTriangleMesh, cons
 	LocalSingleTriangleMesh.Elements[0].PrimitiveIdMode = PrimID_ForceZero;
 }
 
+// The cloud material is bound inside RDG pass lambdas (FMaterialShader::GetShaderBindings) which can run on RDG parallel execute workers.
+// Make sure the uniform expression cache matches the current rendering thread shader map (e.g. after a material recompile or MI edit) up-front on the rendering thread, since UpdateUniformExpressionCacheIfNeeded is not free-threaded (See UE-409877).
+static void UpdateCloudMaterialUniformExpressionCache(FRHICommandListBase& RHICmdList, const FMaterialRenderProxy* CloudVolumeMaterialProxy, const ERHIFeatureLevel::Type FeatureLevel)
+{
+	const FMaterialRenderProxy* BoundMaterialRenderProxy = nullptr;
+	CloudVolumeMaterialProxy->GetMaterialWithFallback(FeatureLevel, BoundMaterialRenderProxy);
+	BoundMaterialRenderProxy = BoundMaterialRenderProxy ? BoundMaterialRenderProxy : CloudVolumeMaterialProxy;
+	BoundMaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(RHICmdList, FeatureLevel);
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 class FVolumetricCloudRenderViewMeshProcessor : public FMeshPassProcessor
@@ -1855,6 +1865,8 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, VolumetricCloudShadow, "VolumetricCloudShadow");
 
+				UpdateCloudMaterialUniformExpressionCache(GraphBuilder.RHICmdList, CloudVolumeMaterialProxy, ViewFamily.GetFeatureLevel());
+
 				TRefCountPtr<IPooledRenderTarget> BlackDummy = GSystemTextures.BlackDummy;
 				FRDGTextureRef BlackDummyRDG = GraphBuilder.RegisterExternalTexture(BlackDummy);
 
@@ -2344,6 +2356,8 @@ void FSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, F
 	check(CloudRC.CloudVolumeMaterialProxy);
 
 	FMaterialRenderProxy* CloudVolumeMaterialProxy = CloudRC.CloudVolumeMaterialProxy;
+
+	UpdateCloudMaterialUniformExpressionCache(GraphBuilder.RHICmdList, CloudVolumeMaterialProxy, Scene->GetFeatureLevel());
 
 #if !UE_BUILD_SHIPPING
 	{
