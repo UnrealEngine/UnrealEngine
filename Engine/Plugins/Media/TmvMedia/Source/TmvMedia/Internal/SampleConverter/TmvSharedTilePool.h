@@ -17,6 +17,8 @@
 
 #define UE_API TMVMEDIA_API
 
+class FTmvMediaUploadStaging;
+
 /**
  * Global shared tile pool for virtualized mip buffers.
  *
@@ -201,6 +203,8 @@ public:
 	UE_API FShaderResourceViewRHIRef GetShaderResourceView() const;
 	UE_API FBufferRHIRef GetUploadBuffer() const;
 	UE_API FBufferRHIRef GetShaderAccessBuffer() const;
+	/** The CPU memory GetMappedBuffer points to on RHIs that can't keep the upload buffer mapped; null elsewhere. */
+	UE_API TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> GetUploadStaging() const;
 
 	int32 GetCapacity() const   { return Capacity; }
 	int32 GetSlotBytes() const  { return Key.PerTileBytes; }
@@ -365,6 +369,7 @@ private:
 	// locks see consistent state.
 	FBufferRHIRef UploadBufferRef;
 	void* UploadBufferMapped = nullptr;
+	TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> UploadStaging;
 	FBufferRHIRef ShaderAccessBufferRef;
 	FShaderResourceViewRHIRef ShaderResourceView;
 };
