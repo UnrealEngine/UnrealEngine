@@ -50,6 +50,8 @@
 #include "Audio/ActorSoundParameterInterface.h"
 #include "Audio/AudioTraceUtil.h"
 #include "Engine/DamageEvents.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/Input/SVirtualJoystick.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayStatics)
 
@@ -2429,6 +2431,13 @@ FString UGameplayStatics::GetPlatformName()
 {
 	// the string that BP users care about is actually the platform name that we'd name the .ini file directory (Windows, not WindowsEditor)
 	return FPlatformProperties::IniPlatformName();
+}
+
+bool UGameplayStatics::ShouldDisplayTouchInterface()
+{
+	// The test the player controller makes before it shows its touch interface (APlayerController::CreateTouchInterface).
+	// Without a Slate application (a server, a commandlet) there is no screen to show touch controls on.
+	return FSlateApplication::IsInitialized() && SVirtualJoystick::ShouldDisplayTouchInterface();
 }
 
 bool UGameplayStatics::BlueprintSuggestProjectileVelocity(const UObject* WorldContextObject, FVector& OutTossVelocity, FVector StartLocation, FVector EndLocation, float LaunchSpeed, float OverrideGravityZ, ESuggestProjVelocityTraceOption::Type TraceOption, float CollisionRadius, bool bFavorHighArc, bool bDrawDebug, bool bAcceptClosestOnNoSolutions)
