@@ -6215,7 +6215,10 @@ void FAsyncLoadingThread2::UpdatePackagePriority(FAsyncLoadingThreadState2& Thre
 	EAsyncPackageLoadingState2 LoadingState = Package->AsyncPackageLoadingState;
 
 	// Shader map preloads are held from load start until ExportsDone.
+	// LinkerLoad packages never have shader maps and initialize Data on a worker during ProcessPackageSummary,
+	// so reading ShaderMapHashes here would race with that write.
 	if (GBoostSharedShaderMapIoRequests && LoadingState >= EAsyncPackageLoadingState2::WaitingForIo && LoadingState < EAsyncPackageLoadingState2::ExportsDone
+		&& !Package->LinkerLoadState.IsSet()
 		&& !Package->Data.ShaderMapHashes.IsEmpty())
 	{
 		FCoreDelegates::RaisePackageShaderMapsPreloadPriority.ExecuteIfBound(Package->Data.ShaderMapHashes, Package->Desc.Priority);
