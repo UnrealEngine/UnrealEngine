@@ -374,15 +374,18 @@ namespace UE::MovieGraph::Private
 	};
 
 #if WITH_MOVIEGRAPH_PSD
-	/** Maps the MRG compression setting directly to the PSD SDK equivalent. */
-	static psd::compressionType::Enum GetSDKCompression(const EMovieGraphPSDCompression InCompression)
+	/** Maps the MRG compression setting to the PSD SDK compression that matches the channel data the SDK writes. */
+	static psd::compressionType::Enum GetSDKCompression(const EMovieGraphPSDCompression InCompression, const int32 InBitDepth)
 	{
 		switch (InCompression)
 		{
 		case EMovieGraphPSDCompression::Raw: return psd::compressionType::RAW;
 		case EMovieGraphPSDCompression::RLE: return psd::compressionType::RLE;
 		case EMovieGraphPSDCompression::ZIPPrediction: return psd::compressionType::ZIP_WITH_PREDICTION;
-		default: return psd::compressionType::ZIP;
+		default:
+			// The SDK always prediction-encodes 32-bit float channels requested as ZIP, but writes the requested
+			// compression into the channel header. Request prediction explicitly so readers decode the payload correctly.
+			return InBitDepth == 32 ? psd::compressionType::ZIP_WITH_PREDICTION : psd::compressionType::ZIP;
 		}
 	}
 
@@ -479,7 +482,7 @@ namespace UE::MovieGraph::Private
 		MergedG.SetNumZeroed(MergedPixelCount);
 		MergedB.SetNumZeroed(MergedPixelCount);
 
-		const psd::compressionType::Enum SDKCompression = GetSDKCompression(Compression);
+		const psd::compressionType::Enum SDKCompression = GetSDKCompression(Compression, BitDepth);
 		bool bConvertedAllLayers = true;
 		for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
 		{
