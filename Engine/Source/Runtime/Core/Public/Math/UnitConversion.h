@@ -93,6 +93,9 @@ enum class EUnit : uint8
 	/** Stress unit. */
 	Pascals, KiloPascals, MegaPascals, GigaPascals,
 
+	/** Area unit. */
+	SquareCentimeters, SquareMeters, SquareKilometers,
+
 	/** Symbolic entry, not specifiable on meta data. */
 	Unspecified
 };
@@ -104,7 +107,7 @@ template<> COREUOBJECT_API UEnum* StaticEnum<EUnit>();
 /** Enumeration that specifies particular classes of unit */
 enum class EUnitType
 {
-	Distance, Angle, Speed, AngularSpeed, Acceleration, Temperature, Mass, Density, Force, Torque, Impulse, PositionalImpulse, Loudness, Frequency, DataSize, LuminousFlux, LuminousIntensity, Illuminance, Luminance, Time, PixelDensity, Multipliers, ExposureValue, Stress,
+	Distance, Angle, Speed, AngularSpeed, Acceleration, Temperature, Mass, Density, Force, Torque, Impulse, PositionalImpulse, Loudness, Frequency, DataSize, LuminousFlux, LuminousIntensity, Illuminance, Luminance, Time, PixelDensity, Multipliers, ExposureValue, Stress, Area,
 
 	// Symbolic entry - do not use directly
 	NumberOf,

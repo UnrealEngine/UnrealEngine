@@ -48,6 +48,8 @@ namespace UnitConversion
 	CORE_API double MultiplierUnificationFactor(EUnit From);
 	/** Find the common quantization factor for the specified multiplier unit. Quantizes to 1.0 scale (where 1.0 == 100%). */
 	CORE_API double StressUnificationFactor(EUnit From);
+	/** Find the common quantization factor for the specified area unit. Quantizes to square meters. */
+	CORE_API double AreaUnificationFactor(EUnit From);
 
 	/** Attempt to parse an expression into a numeric unit */
 	CORE_API TValueOrError<FNumericUnit<double>, FText> TryParseExpression(const TCHAR* InExpression, EUnit DefaultUnit, const FNumericUnit<double>& InExistingValue);
@@ -106,6 +108,7 @@ T FUnitConversion::Convert(T InValue, EUnit From, EUnit To)
 		case EUnitType::Time:				return static_cast<T>(InValue * TimeUnificationFactor(From) 				* (1.0 / TimeUnificationFactor(To)));
 		case EUnitType::Multipliers:		return static_cast<T>(InValue * MultiplierUnificationFactor(From) 			* (1.0 / MultiplierUnificationFactor(To)));
 		case EUnitType::Stress:				return static_cast<T>(InValue * StressUnificationFactor(From)				* (1.0 / StressUnificationFactor(To)));
+		case EUnitType::Area:				return static_cast<T>(InValue * AreaUnificationFactor(From)					* (1.0 / AreaUnificationFactor(To)));
 		// Temperature conversion is not just a simple multiplication, so needs special treatment
 		case EUnitType::Temperature:
 		{

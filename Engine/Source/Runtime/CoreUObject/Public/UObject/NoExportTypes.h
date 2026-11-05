@@ -436,6 +436,9 @@ enum class EUnit : uint8
 	/** Impulse unit. */
 	NewtonSeconds, KilogramCentimeters, KilogramMeters,
 
+	/** Loudness unit. */
+	Decibels,
+
 	/** Frequency unit. */
 	Hertz, Kilohertz, Megahertz, Gigahertz, RevolutionsPerMinute,
 
@@ -452,7 +455,7 @@ enum class EUnit : uint8
 	Lux,
 	
 	/** Luminance unit. */
-	CandelaPerMeter2,
+	CandelaPerMeter2, Nit,
 	
 	/** Exposure value unit. */
 	ExposureValue,
@@ -471,6 +474,9 @@ enum class EUnit : uint8
 
 	/** Stress unit. */
 	Pascals, KiloPascals, MegaPascals, GigaPascals,
+
+	/** Area unit. */
+	SquareCentimeters, SquareMeters, SquareKilometers,
 
 	/** Symbolic entry, not specifiable on meta data. */
 	Unspecified

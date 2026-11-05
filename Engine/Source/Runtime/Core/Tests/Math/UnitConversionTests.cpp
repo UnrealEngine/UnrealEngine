@@ -94,6 +94,11 @@ TEST_CASE_NAMED(FUnitUnitTests, "System::Core::Math::Unit Conversion", "[Applica
 		{ 22.5,		0.225,		1e-6,	EUnit::Percentage,									EUnit::Multiplier,									},
 		{ 22.5,		2250,		0.f,	EUnit::Multiplier,									EUnit::Percentage,									},
 
+		{ 25000,	2.5,		1e-9,	EUnit::SquareCentimeters,							EUnit::SquareMeters,								},
+		{ 2.5,		25000,		1e-9,	EUnit::SquareMeters,								EUnit::SquareCentimeters,							},
+		{ 3500000,	3.5,		1e-9,	EUnit::SquareMeters,								EUnit::SquareKilometers,							},
+		{ 0.25,		2.5e9,		1e-3,	EUnit::SquareKilometers,							EUnit::SquareCentimeters,							},
+
 	};
 
 	for (auto& Test : Tests)
@@ -134,6 +139,11 @@ TEST_CASE_NAMED(FParsingUnitTests, "System::Core::Math::Unit Parsing", "[Applica
 		{TEXT("4.8 cd + 1.2cd"),				6.0,		EUnit::Candela,				TOptional<FNumericUnit<double>>()},
 		{TEXT("1cd/m2 + 0.5 CandelaPerMeter2"),	1.5,		EUnit::CandelaPerMeter2,	TOptional<FNumericUnit<double>>()},
 		{TEXT("+=0.7 m"),						140.0,		EUnit::Centimeters,			TOptional<FNumericUnit<double>>(70.0)},
+		{TEXT("1 m2 + 500cm^2"),				10500.0,	EUnit::SquareCentimeters,	TOptional<FNumericUnit<double>>()},
+		{TEXT("2 m\u00B2"),						2.0,		EUnit::SquareMeters,		TOptional<FNumericUnit<double>>()},
+		{TEXT("30000 cm2"),						3.0,		EUnit::SquareMeters,		TOptional<FNumericUnit<double>>()},
+		{TEXT("1.5 km2 - 500000 m^2"),			1.0,		EUnit::SquareKilometers,	TOptional<FNumericUnit<double>>()},
+		{TEXT("0.5km\u00B2"),					500000.0,	EUnit::SquareMeters,		TOptional<FNumericUnit<double>>()},
 	};
 
 	for (FTestCases& Test : Tests)

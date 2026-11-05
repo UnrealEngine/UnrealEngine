@@ -125,6 +125,10 @@ constexpr FParseCandidate ParseCandidates[] = {
 	{ TEXT("KiloPascals"),			EUnit::KiloPascals},			{ TEXT("kPa"),	EUnit::KiloPascals},
 	{ TEXT("MegaPascals"),			EUnit::MegaPascals},			{ TEXT("MPa"),	EUnit::MegaPascals},
 	{ TEXT("GigaPascals"),			EUnit::GigaPascals},			{ TEXT("GPa"),	EUnit::GigaPascals},
+
+	{ TEXT("SquareCentimeters"),	EUnit::SquareCentimeters },		{ TEXT("cm2"),	EUnit::SquareCentimeters },		{ TEXT("cm\u00B2"),	EUnit::SquareCentimeters },	{ TEXT("cm^2"),	EUnit::SquareCentimeters },
+	{ TEXT("SquareMeters"),			EUnit::SquareMeters },			{ TEXT("m2"),	EUnit::SquareMeters },			{ TEXT("m\u00B2"),	EUnit::SquareMeters },		{ TEXT("m^2"),	EUnit::SquareMeters },
+	{ TEXT("SquareKilometers"),		EUnit::SquareKilometers },		{ TEXT("km2"),	EUnit::SquareKilometers },		{ TEXT("km\u00B2"),	EUnit::SquareKilometers },	{ TEXT("km^2"),	EUnit::SquareKilometers },
 };
 
 /** Static array of display strings that directly map to EUnit enumerations */
@@ -171,6 +175,8 @@ constexpr const TCHAR* const DisplayStrings[] = {
 	TEXT("x"),
 
 	TEXT("Pa"), TEXT("kPa"), TEXT("MPa"), TEXT("GPa"),
+
+	TEXT("cm\u00B2"), TEXT("m\u00B2"), TEXT("km\u00B2"),
 };
 
 constexpr const TCHAR* const SupportedUnitsStrings[] = {
@@ -269,7 +275,11 @@ constexpr const TCHAR* const SupportedUnitsStrings[] = {
 	TEXT("Pascals"),		
 	TEXT("KiloPascals"),	
 	TEXT("MegaPascals"),	
-	TEXT("GigaPascals")
+	TEXT("GigaPascals"),
+
+	TEXT("SquareCentimeters"),
+	TEXT("SquareMeters"),
+	TEXT("SquareKilometers")
 };
 
 static_assert(UE_ARRAY_COUNT(DisplayStrings) == UE_ARRAY_COUNT(SupportedUnitsStrings));
@@ -316,6 +326,8 @@ constexpr EUnitType UnitTypes[] = {
 	EUnitType::Multipliers, EUnitType::Multipliers,
 
 	EUnitType::Stress, EUnitType::Stress, EUnitType::Stress, EUnitType::Stress,
+
+	EUnitType::Area, EUnitType::Area, EUnitType::Area,
 };
 
 DEFINE_EXPRESSION_NODE_TYPE(FNumericUnit<double>, 0x3C138BC9, 0x71314F0B, 0xBB469BF7, 0xED47D147)
@@ -915,6 +927,18 @@ namespace UnitConversion
 		}
 	}
 
+	double AreaUnificationFactor(EUnit From)
+	{
+		// Convert to square meters
+		switch (From)
+		{
+		case EUnit::SquareKilometers:	return 1000000.0;
+		case EUnit::SquareCentimeters:	return 0.0001;
+		case EUnit::SquareMeters:		// fallthrough
+		default: 						return 1.0;
+		}
+	}
+
 	TValueOrError<FNumericUnit<double>, FText> TryParseExpression(const TCHAR* InExpression, EUnit From, const FNumericUnit<double>& InExistingValue)
 	{
 		const FUnitExpressionParser Parser(From);
@@ -954,6 +978,8 @@ namespace UnitConversion
 			TArray<FQuantizationInfo> Time;
 
 			TArray<FQuantizationInfo> Stress;
+
+			TArray<FQuantizationInfo> MetricArea;
 
 			FStaticBounds()
 			{
@@ -1007,6 +1033,10 @@ namespace UnitConversion
 				Stress.Emplace(EUnit::KiloPascals,	1000.0f);
 				Stress.Emplace(EUnit::MegaPascals,	1000.0f);
 				Stress.Emplace(EUnit::GigaPascals,	0.0f);
+
+				MetricArea.Emplace(EUnit::SquareCentimeters,	10000.0f);
+				MetricArea.Emplace(EUnit::SquareMeters,			1000000.0f);
+				MetricArea.Emplace(EUnit::SquareKilometers,		0.0f);
 			}
 		};
 
@@ -1043,6 +1073,9 @@ namespace UnitConversion
 
 		case EUnit::Pascals: case EUnit::KiloPascals: case EUnit::MegaPascals: case EUnit::GigaPascals:
 			return &Bounds.Stress;
+
+		case EUnit::SquareCentimeters: case EUnit::SquareMeters: case EUnit::SquareKilometers:
+			return &Bounds.MetricArea;
 
 		default:
 			return TOptional<const TArray<FQuantizationInfo>*>();
