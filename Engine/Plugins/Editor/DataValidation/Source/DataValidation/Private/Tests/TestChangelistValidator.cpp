@@ -2,6 +2,7 @@
 
 #include "TestChangelistValidator.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "DataValidationChangelist.h"
 #include "Misc/DataValidation.h"
 

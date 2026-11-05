@@ -23,6 +23,7 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlWindowsModule.h"
+#include "SourceControlSubmitOverride.h"
 #include "Interfaces/IPluginManager.h"
 #include "UncontrolledChangelistsModule.h"
 #include "SourceControlOperations.h"
@@ -2436,7 +2437,7 @@ static bool GetOnPresubmitResult(FSourceControlChangelistStatePtr Changelist, FC
 	const TArray<FSourceControlStateRef>& FileStates = Changelist->GetFilesStates();
 
 	FText FailureMsg;
-	if (!TryToVirtualizeFilesToSubmit(FileStates, Description.Description, FailureMsg))
+	if (!USourceControlHelpers::RunPreSubmitSteps(FileStates, Description.Description, FailureMsg))
 	{
 		// Setup the notification for operation feedback
 		FNotificationInfo Info(FailureMsg);
@@ -2465,7 +2466,7 @@ void SSourceControlChangelistsWidget::OnSubmitChangelist()
 	}
 
 	// first check if there is a submit override bound
-	if (ISourceControlWindowsModule::Get().SubmitOverrideDelegate.IsBound())
+	if (ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate.IsBound())
 	{
 		// save the changelist description from the widget to perforce
 		const FString Identifier = ChangelistState->GetChangelist()->GetIdentifier();
@@ -2474,7 +2475,7 @@ void SSourceControlChangelistsWidget::OnSubmitChangelist()
 		SubmitOverrideParameters.Description = ChangelistState->GetDescriptionText().ToString();
 		SubmitOverrideParameters.ToSubmit.SetSubtype<FString>(Identifier);
 
-		FSubmitOverrideReply SubmitOverrideReply = ISourceControlWindowsModule::Get().SubmitOverrideDelegate.Execute(SubmitOverrideParameters);
+		FSubmitOverrideReply SubmitOverrideReply = ISourceControlModule::GetSubmitOverrides().SubmitOverrideDelegate.Execute(SubmitOverrideParameters);
 
 		switch (SubmitOverrideReply)
 		{
@@ -2539,8 +2540,8 @@ void SSourceControlChangelistsWidget::OnSubmitChangelist()
 	FSubmitTitleOverrideParameters SubmitTitleOverrideParameters;
 	SubmitTitleOverrideParameters.ToSubmit.SetSubtype<FString>(ChangelistState->GetChangelist()->GetIdentifier());
 
-	const FText Title = ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.IsBound()
-		? ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
+	const FText Title = ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate.IsBound()
+		? ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
 		: NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit");
 
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
@@ -2673,7 +2674,7 @@ bool SSourceControlChangelistsWidget::CanSubmitChangelist(FText* OutFailureMessa
 		}
 		return false;
 	}
-	else if (ISourceControlWindowsModule::Get().CanSubmitOverrideDelegate.IsBound())
+	else if (ISourceControlModule::GetSubmitOverrides().CanSubmitOverrideDelegate.IsBound())
 	{
 		// save the changelist description from the widget to perforce
 		const FString Identifier = Changelist->GetChangelist()->GetIdentifier();
@@ -2682,7 +2683,7 @@ bool SSourceControlChangelistsWidget::CanSubmitChangelist(FText* OutFailureMessa
 		SubmitOverrideParameters.Description = Changelist->GetDescriptionText().ToString();
 		SubmitOverrideParameters.ToSubmit.SetSubtype<FString>(Identifier);
 
-		FSubmitOverrideReply SubmitOverrideReply = ISourceControlWindowsModule::Get().CanSubmitOverrideDelegate.Execute(SubmitOverrideParameters, OutFailureMessage);
+		FSubmitOverrideReply SubmitOverrideReply = ISourceControlModule::GetSubmitOverrides().CanSubmitOverrideDelegate.Execute(SubmitOverrideParameters, OutFailureMessage);
 
 		switch (SubmitOverrideReply)
 		{
