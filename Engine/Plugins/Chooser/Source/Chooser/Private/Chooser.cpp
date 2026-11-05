@@ -63,6 +63,10 @@ const FName UChooserTable::PropertyNamesTag = "ChooserPropertyNames";
 const FString UChooserTable::PropertyTagDelimiter = TEXT(";");
 #endif
 
+#if WITH_EDITORONLY_DATA
+UChooserTable::FOnDisabledDataRemoved UChooserTable::OnDisabledDataRemoved;
+#endif
+
 UChooserTable::UChooserTable(const FObjectInitializer& Initializer)
 	:Super(Initializer)
 {
@@ -396,8 +400,8 @@ bool UChooserTable::AreCookedResultsCurrent() const
 void UChooserTable::RemoveDisabledData()
 {
 	// remove disabled or invalid columns
-	ColumnsStructs.RemoveAll(&UE::Chooser::Private::IsColumnStrippedForCook);
-	
+	const int32 NumRemovedColumns = ColumnsStructs.RemoveAll(&UE::Chooser::Private::IsColumnStrippedForCook);
+
 	// remove disabled rows and corresponding row data from columns
 	TArray<int> RowsToDelete;
 	const int NumResults = ResultsStructs.Num();
@@ -418,6 +422,12 @@ void UChooserTable::RemoveDisabledData()
 	for(FInstancedStruct& Column : ColumnsStructs)
 	{
 		Column.GetMutable<FChooserColumnBase>().DeleteRows(RowsToDelete);
+	}
+
+	// HasDisabledData is true for an all-false DisabledRows array too, so most cooked tables get here with nothing to remove
+	if (NumRemovedColumns > 0 || !RowsToDelete.IsEmpty())
+	{
+		OnDisabledDataRemoved.Broadcast(this);
 	}
 }
 

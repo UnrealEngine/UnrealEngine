@@ -183,6 +183,11 @@ public:
 	CHOOSER_API void RemoveNestedObject(UObject* Object);
 	FSimpleMulticastDelegate NestedObjectsChanged;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDisabledDataRemoved, UChooserTable*);
+	// Broadcast after RemoveDisabledData has removed rows or columns of a table in place. Cook saves strip tables this way
+	// outside any editor transaction, so no PostEditChange follows for data derived from the table layout to refresh on
+	static CHOOSER_API FOnDisabledDataRemoved OnDisabledDataRemoved;
+
 	// deprecated in favor of RootChooser
 	UPROPERTY()
 	TObjectPtr<UChooserTable> ParentTable;
