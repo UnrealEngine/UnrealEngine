@@ -748,6 +748,11 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	FDelegateHandle ResimReportHandle;
 	double OneShotHeadCorrectionCm = 0.0;
 
+	// What the run-end handler counts while a driven-write policy is under test:
+	// the client handler's forward writes to the driven target, and how many of them landed on the client's copy.
+	int32 DrivenForwardWrites = 0;
+	int32 DrivenWritesLanded = 0;
+
 	// One resimulation as the client probe saw it for a target: the X of its first and last replayed accesses,
 	// the X of the last forward access before it, how many runs it replayed and the seconds they covered.
 	struct FResimPass
@@ -1643,9 +1648,9 @@ void FPredictedTransformAccessTests::Define()
 			}
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.DrivenTransformWrite"), 2);
 			ClientWrite->SetAllowPredictsWrites(false);
-			int32 ForwardWrites = 0;
-			int32 Landed = 0;
-			ClientProbe->OnRunEnd = [this, &ForwardWrites, &Landed](uint64 Frame, bool bResimulating)
+			DrivenForwardWrites = 0;
+			DrivenWritesLanded = 0;
+			ClientProbe->OnRunEnd = [this](uint64 Frame, bool bResimulating)
 			{
 				if (bResimulating)
 				{
@@ -1663,21 +1668,21 @@ void FPredictedTransformAccessTests::Define()
 				}
 				if (Written != nullptr)
 				{
-					++ForwardWrites;
-					Landed += FMath::IsNearlyEqual(ClientWrite->GetGlobalFTransform().GetLocation().X, Written->X, 0.01) ? 1 : 0;
+					++DrivenForwardWrites;
+					DrivenWritesLanded += FMath::IsNearlyEqual(ClientWrite->GetGlobalFTransform().GetLocation().X, Written->X, 0.01) ? 1 : 0;
 				}
 			};
 			TickForSeconds(ObservationSeconds);
-			AddInfo(FString::Printf(TEXT("%.1f s with the bit cleared: %d forward writes, %d of them landed on the client's copy"), ObservationSeconds, ForwardWrites, Landed));
-			TestTrue(FString::Printf(TEXT("the client handler kept writing the driven target over %.1f s: %d forward writes\n%s"), ObservationSeconds, ForwardWrites, *ClientProbe->Dump()), ForwardWrites > 0);
-			TestEqual(FString::Printf(TEXT("no forward write landed on the client's copy of the driven target: %d of %d did\n%s"), Landed, ForwardWrites, *ClientProbe->Dump()), Landed, 0);
+			AddInfo(FString::Printf(TEXT("%.1f s with the bit cleared: %d forward writes, %d of them landed on the client's copy"), ObservationSeconds, DrivenForwardWrites, DrivenWritesLanded));
+			TestTrue(FString::Printf(TEXT("the client handler kept writing the driven target over %.1f s: %d forward writes\n%s"), ObservationSeconds, DrivenForwardWrites, *ClientProbe->Dump()), DrivenForwardWrites > 0);
+			TestEqual(FString::Printf(TEXT("no forward write landed on the client's copy of the driven target: %d of %d did\n%s"), DrivenWritesLanded, DrivenForwardWrites, *ClientProbe->Dump()), DrivenWritesLanded, 0);
 
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.DrivenTransformWrite"), 0);
-			ForwardWrites = 0;
-			Landed = 0;
+			DrivenForwardWrites = 0;
+			DrivenWritesLanded = 0;
 			TickForSeconds(ObservationSeconds);
 			ClientProbe->OnRunEnd = nullptr;
-			TestTrue(FString::Printf(TEXT("with the policy at 0 every forward write lands on the client's copy again: %d of %d did\n%s"), Landed, ForwardWrites, *ClientProbe->Dump()), ForwardWrites > 0 && Landed == ForwardWrites);
+			TestTrue(FString::Printf(TEXT("with the policy at 0 every forward write lands on the client's copy again: %d of %d did\n%s"), DrivenWritesLanded, DrivenForwardWrites, *ClientProbe->Dump()), DrivenForwardWrites > 0 && DrivenWritesLanded == DrivenForwardWrites);
 		});
 
 		// Under policy 3 the refused write aborts the client's run, so nothing after the write in the handler runs,
