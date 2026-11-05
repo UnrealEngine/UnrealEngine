@@ -12,6 +12,7 @@
 #include "/Engine/Private/SceneCulling/SceneCulling.ush"
 #include "/Engine/Private/ViewData.ush"
 #include "/Plugin/DynamicWind/DynamicWindUtils.ush"
+#include "/Plugin/DynamicWind/DynamicWindInstanceOverlap.ush"
 #include "/Plugin/DynamicWind/DynamicWindOccupancyCommon.ush"
 
 StructuredBuffer<uint>                              AssetIndexByPrimitive;  // uint16 AssetIndex (or 0xFFFF) packed 2 per uint32
