@@ -20,6 +20,7 @@
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeJobBuilder.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
+#include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "Transcoder/TmvMediaTranscodeSerialization.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -339,11 +340,9 @@ namespace UE::TmvMedia
 		FTmvMediaTranscodeJobSettings JobSettings;
 		const FApplyParamsStats SettingsStats = ApplyParamsToStructProperties(InParams, FTmvMediaTranscodeJobSettings::StaticStruct(), &JobSettings);
 
-		// Default the muxer to the Tmv container muxer unless the user provided an explicit override.
 		if (JobSettings.OutputFormat == ETmvMediaTranscodeOutputFormat::Container && JobSettings.Muxer.Name.IsNone())
 		{
-			static const FName DefaultContainerMuxerName(TEXT("Tmv"));
-			JobSettings.Muxer.Name = DefaultContainerMuxerName;
+			JobSettings.Muxer.Name = UTmvMediaTranscodeMuxer::GetDefaultMuxerFactoryName();
 		}
 
 		// Apply reflection-based overrides to the encoder options (derived type accessed only by reflection).

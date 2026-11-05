@@ -2,11 +2,10 @@
 
 #include "Transcoder/TmvMediaTranscodeList.h"
 
-#include "ITmvMediaModule.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
-#include "Encoder/ITmvMediaMuxerFactory.h"
 #include "Misc/Paths.h"
+#include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaTranscodeList)
@@ -40,27 +39,6 @@ namespace UE::TmvMedia::Transcode
 
 		return FoundStruct;
 	}
-	
-	/** Returns the name of the first registered muxer factory. */ 
-	FName GetDefaultMuxerName()
-	{
-		const ITmvMediaModule* TmvMediaModule = ITmvMediaModule::Get();
-		if (!TmvMediaModule)
-		{
-			return NAME_None;
-		}
-
-		TArray<TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>> MuxerFactories;
-		TmvMediaModule->GetMuxerFactories(MuxerFactories);
-		for (const TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>& FactoryWeak : MuxerFactories)
-		{
-			if (const TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> MuxerFactory = FactoryWeak.Pin())
-			{
-				return MuxerFactory->GetName();
-			}
-		}
-		return NAME_None;
-	}
 
 	/** Whether two canvas sides are both set (non-zero) and differ. */
 	static bool DoCanvasSidesDiffer(int32 InSideA, int32 InSideB)
@@ -88,7 +66,7 @@ void UTmvMediaTranscodeList::InsertItemAt(int32 InItemIndex, const FTmvMediaTran
 	else
 	{
 		NewItem.Name = GenerateNewItemName();
-		NewItem.Settings.Muxer.Name = UE::TmvMedia::Transcode::GetDefaultMuxerName();
+		NewItem.Settings.Muxer.Name = UTmvMediaTranscodeMuxer::GetDefaultMuxerFactoryName();
 		if (const UScriptStruct* SelectedStruct = UE::TmvMedia::Transcode::GetDefaultEncoderOptionsStruct())
 		{
 			NewItem.EncoderOptions.InitializeAsScriptStruct(SelectedStruct);
