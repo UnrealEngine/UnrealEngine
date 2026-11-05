@@ -74,6 +74,19 @@ namespace UE::PoseSearch::Private
 		return PoseSearchColumn && PoseSearchColumn->GetMapping().Equals(FMapping(Chooser.GetRootChooser()));
 	}
 
+	static void DisableRow(UChooserTable& Chooser, int32 RowIndex)
+	{
+		Chooser.DisabledRows.SetNumZeroed(Chooser.ResultsStructs.Num());
+		Chooser.DisabledRows[RowIndex] = true;
+	}
+
+	// database index of the (column, row) cell of Chooser's pose search column
+	static int32 FindIndexInDatabase(UChooserTable& Chooser, int32 RowIndex, const UPoseSearchDatabase& Database)
+	{
+		FPoseSearchColumn* PoseSearchColumn = GetPoseSearchColumn(Chooser);
+		return PoseSearchColumn ? PoseSearchColumn->GetMapping().FindIndexInDatabase(RowIndex, PoseSearchColumn, &Database) : INDEX_NONE;
+	}
+
 	// transient root chooser with a nested database and one pose search column of NumRows rows, all referencing the database
 	struct FPoseSearchColumnTestChooser
 	{
@@ -197,6 +210,65 @@ bool FPoseSearchChooserColumnMappingSurvivesUndoRedoTest::RunTest(const FString&
 	TestTrue(TEXT("Undo the first edit"), GEditor->UndoTransaction());
 	TestEqual(TEXT("Mapping after undoing the first edit"), TestChooser.GetNumMappedRows(), 2);
 	TestTrue(TEXT("Mapping matches the chooser after undoing everything"), TestChooser.IsMappingUpToDate());
+
+	return true;
+}
+
+// a cook save strips the disabled rows out of the live table in place, shifting the indices of the rows after them, with no PostEditChange:
+// a mapping still keyed on the old indices resolves the wrong database entries (and fails Validate) when the cook evaluates the chooser
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchChooserColumnMappingSurvivesCookStripTest, "Animation.PoseSearch.ChooserColumn.Mapping.SurvivesCookStrip", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPoseSearchChooserColumnMappingSurvivesCookStripTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PoseSearch;
+	using namespace UE::PoseSearch::Private;
+
+	FPoseSearchColumnTestChooser TestChooser(3);
+	UChooserTable* NestedChooser = TestChooser.AddNestedChooser(2);
+	DisableRow(*TestChooser.RootChooser, 1);
+	DisableRow(*NestedChooser, 0);
+	TestChooser.RootChooser->PostEditChange();
+	// root rows 0 and 2, nested row 1
+	TestEqual(TEXT("Mapping before the cook strip"), TestChooser.GetNumMappedRows(), 3);
+	TestTrue(TEXT("Mapping matches the chooser before the cook strip"), TestChooser.IsMappingUpToDate());
+	TestEqual(TEXT("Database index of root row 2 before the cook strip"), FindIndexInDatabase(*TestChooser.RootChooser, 2, *TestChooser.Database), 1);
+
+	// what UChooserTable::PreSave runs for the cook save of the root, then of every nested table of the package
+	TestChooser.RootChooser->PopulateCookedData(true);
+	TestEqual(TEXT("Root rows after the root strip"), GetPoseSearchColumn(*TestChooser.RootChooser)->GetNumRows(), 3);
+	TestTrue(TEXT("Root mapping matches the chooser after the root strip"), TestChooser.IsMappingUpToDate());
+	TestTrue(TEXT("Nested mapping matches the chooser after the root strip"), IsMappingUpToDate(*NestedChooser));
+	TestEqual(TEXT("Mapping after the root strip"), TestChooser.GetNumMappedRows(), 3);
+	TestEqual(TEXT("Database index of the shifted root row after the root strip"), FindIndexInDatabase(*TestChooser.RootChooser, 1, *TestChooser.Database), 1);
+
+	NestedChooser->PopulateCookedData(true);
+	TestEqual(TEXT("Nested rows after the nested strip"), GetPoseSearchColumn(*NestedChooser)->GetNumRows(), 1);
+	TestTrue(TEXT("Root mapping matches the chooser after the nested strip"), TestChooser.IsMappingUpToDate());
+	TestTrue(TEXT("Nested mapping matches the chooser after the nested strip"), IsMappingUpToDate(*NestedChooser));
+	TestEqual(TEXT("Mapping after the nested strip"), TestChooser.GetNumMappedRows(), 3);
+	TestEqual(TEXT("Database index of the shifted nested row after the nested strip"), FindIndexInDatabase(*NestedChooser, 0, *TestChooser.Database), 2);
+
+	return true;
+}
+
+// the cook strip also destroys disabled columns: a disabled column is not evaluated, so its rows are not database entries before the strip either,
+// and the mapping copies held by the other columns of the tree must not keep pointing at the destroyed column
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchChooserColumnMappingSurvivesCookStripOfDisabledColumnTest, "Animation.PoseSearch.ChooserColumn.Mapping.SurvivesCookStripOfDisabledColumn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPoseSearchChooserColumnMappingSurvivesCookStripOfDisabledColumnTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PoseSearch;
+	using namespace UE::PoseSearch::Private;
+
+	FPoseSearchColumnTestChooser TestChooser(2);
+	UChooserTable* NestedChooser = TestChooser.AddNestedChooser(2);
+	GetPoseSearchColumn(*TestChooser.RootChooser)->bDisabled = true;
+	TestChooser.RootChooser->PostEditChange();
+	TestEqual(TEXT("Nested mapping before the cook strip"), GetNumMappedRows(*NestedChooser, *TestChooser.Database), 2);
+	TestTrue(TEXT("Nested mapping matches the chooser before the cook strip"), IsMappingUpToDate(*NestedChooser));
+
+	TestChooser.RootChooser->PopulateCookedData(true);
+	TestNull(TEXT("Root column after the cook strip"), GetPoseSearchColumn(*TestChooser.RootChooser));
+	TestTrue(TEXT("Nested mapping matches the chooser after the cook strip"), IsMappingUpToDate(*NestedChooser));
+	TestEqual(TEXT("Nested mapping after the cook strip"), GetNumMappedRows(*NestedChooser, *TestChooser.Database), 2);
 
 	return true;
 }

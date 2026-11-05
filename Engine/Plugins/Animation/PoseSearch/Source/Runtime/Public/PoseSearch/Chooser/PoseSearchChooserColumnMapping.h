@@ -140,6 +140,8 @@ namespace UE::PoseSearch
 
 	UE_EXPERIMENTAL(6.0, "This feature might be removed without warning, not for production use")
 	void CollectPoseSearchColumnsRecursive(UChooserTable* Chooser, PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FVisitedChoosers PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & VisitedChoosers, PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FPoseSearchColumnPtrs PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & OutPoseSearchColumnPtrs);
+	UE_EXPERIMENTAL(6.0, "This feature might be removed without warning, not for production use")
+	bool IsDisabled(const FPoseSearchColumn* PoseSearchColumn);
 
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	template <typename AllocatorType>
@@ -193,6 +195,13 @@ namespace UE::PoseSearch
 				{
 					for (FPoseSearchColumn* PoseSearchColumn : PoseSearchColumnPtrs)
 					{
+						// a disabled column is not evaluated and the cook strips it: its rows must not become database entries, or the index built
+						// before the strip is offset against the mapping of the cooked chooser
+						if (IsDisabled(PoseSearchColumn))
+						{
+							continue;
+						}
+
 						UPoseSearchDatabase* Database = GetDatabase(PoseSearchColumn, RowIndex);
 						ensure(!Database || Database->GetOuter() == Chooser->GetRootChooser());
 
