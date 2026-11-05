@@ -2572,8 +2572,12 @@ void FMacCrashContext::GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false 
 		{
 			if (bImplicitSend)
 			{
-				Argv[Argc++] = "-Unattended";
+				// Implicit submission sends automatically but still allows a notification dialog.
 				Argv[Argc++] = "-ImplicitSend";
+				if (GMacAppInfo.bIsUnattended || !FApp::CanEverRender())
+				{
+					Argv[Argc++] = "-Unattended";
+				}
 			}
 			else if(GMacAppInfo.bIsUnattended)
 			{
