@@ -4974,6 +4974,9 @@ UE_COOK_DEPENDENCY_FUNCTION(AssetManagerPrimaryAssetRegistration, UE::AssetManag
 
 void UAssetManager::OnObjectCookEvent(UObject* Object, UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
+	// We rely on ECookEvent::PlatformCookDependencies only being called from gamethread, and access
+	// data on the AssetManager without thread synchronization. Other events can be called multithreaded,
+	// so we must not add handling for them without adding synchronization; @see ECookEvent.
 	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking())
 	{
 		return;

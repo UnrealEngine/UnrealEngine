@@ -45,6 +45,9 @@ enum class ECookEvent : uint32
 	 * 
 	 * UObjects that need to declare dependencies should call the Add*Dependency functions on the
 	 * UE::Cook::FCookEventContext passed into UObject::OnCookEvent.
+	 * 
+	 * This event is called from gamethread only and does not require subscribers to FCoreUObjectDelegates::OnCookEvent
+	 * to be threadsafe.
 	 */
 	PlatformCookDependencies,
 
@@ -60,6 +63,9 @@ enum class ECookEvent : uint32
 	 * ENeedsCook::NeedsInstanceData. Values that no class reports are decided by UObject::OnCookEvent from
 	 * IsEditorOnly, NeedsLoadForClient, NeedsLoadForServer, and NeedsLoadForTargetPlatform, called on
 	 * GetTargetObject(), or on the class default object if GetTargetObject() is null.
+	 * 
+	 * This event is called from task threads when the cooker is cooking multithreaded; subscribers to
+	 * FCoreUObjectDelegates::OnCookEvent must be threadsafe when handling this event.
 	 */
 	NeedsCook,
 };

@@ -3633,8 +3633,12 @@ struct FCoreUObjectDelegates
 	static COREUOBJECT_API FGetPrimaryAssetIdForObject GetPrimaryAssetIdForObject;
 
 #if WITH_EDITOR
-	/** Called from UObject::OnCookEvent; lets global systems such as the AssetManager add cook dependencies for any object. */
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnCookEvent, UObject*, UE::Cook::ECookEvent, UE::Cook::FCookEventContext&);
+	/**
+	 * Called from UObject::OnCookEvent; lets global systems such as the AssetManager add cook dependencies for any object.
+	 * Some events can be called multithreaded from task threads when cooker is saving multithreaded; @see ECookEvent
+	 * for which events can be called multithreaded; subscribers must be threadsafe for those events.
+	 **/
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnCookEvent, UObject*, UE::Cook::ECookEvent, UE::Cook::FCookEventContext&);
 	static COREUOBJECT_API FOnCookEvent OnCookEvent;
 #endif
 
