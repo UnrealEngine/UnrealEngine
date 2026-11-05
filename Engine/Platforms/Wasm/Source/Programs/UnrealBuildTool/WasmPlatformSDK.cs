@@ -95,6 +95,23 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// True when the AutoSDK emsdk is present but its emscripten cache (EM_CACHE, else upstream/emscripten/cache) has no
+		/// installed sysroot. The cache is not part of the AutoSDK files, so it can be missing while the install record says installed.
+		/// </summary>
+		static bool AutoSdkSysrootMissing()
+		{
+			string? Root = GetAutoSdkEmsdkRoot();
+			if (Root == null)
+			{
+				return false;
+			}
+			string? CacheDir = Environment.GetEnvironmentVariable("EM_CACHE");
+			CacheDir = String.IsNullOrWhiteSpace(CacheDir) ? Path.Combine(Root, "upstream", "emscripten", "cache") : CacheDir.Trim();
+			return !File.Exists(Path.Combine(CacheDir, "sysroot_install.stamp"))
+				|| !File.Exists(Path.Combine(CacheDir, "sysroot", "include", "emscripten", "emscripten.h"));
+		}
+
+		/// <summary>
 		/// Which AutoSDK layout a root is: the version folder itself, its Emscripten subfolder, or not an AutoSDK folder
 		/// </summary>
 		static string DescribeAutoSdkLayout(DirectoryReference Root)
@@ -224,7 +241,27 @@ namespace UnrealBuildTool
 			&& String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EMSDK"))
 			&& AutoSdkHasSetupHook());
 
-		protected override bool PlatformSupportsAutoSDKs() => bUseAutoSdkHook.Value;
+		bool bCheckedAutoSdkSysroot = false;
+
+		protected override bool PlatformSupportsAutoSDKs()
+		{
+			if (!bUseAutoSdkHook.Value)
+			{
+				return false;
+			}
+			// The AutoSDK flow asks this before it trusts the install record. Without a sysroot every compile fails, so drop
+			// the record and the flow runs the setup hook again
+			if (!bCheckedAutoSdkSysroot)
+			{
+				bCheckedAutoSdkSysroot = true;
+				if (AutoSdkSysrootMissing())
+				{
+					Logger.LogInformation("Wasm: the emscripten cache has no sysroot; running the AutoSDK setup again");
+					InvalidateCurrentlyInstalledAutoSDK();
+				}
+			}
+			return true;
+		}
 
 		/// <summary>The setup hook only writes OutputEnvVars.txt; it needs no elevation</summary>
 		protected override bool DoesHookRequireAdmin(SDKHookType Hook) => false;
