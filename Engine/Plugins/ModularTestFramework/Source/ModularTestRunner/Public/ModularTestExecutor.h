@@ -11,13 +11,13 @@
 #include "ModularTest.h"
 #include "ModularTestLiveStatus.h"
 #include "ModularTestScheduler.h"
+#include "MTFProgressNotification.h"
 
 class UModularTest;
 class UModularTestSuite;
 class FControlFlow;
 class FControlFlowNode;
 class FErrorLogCapture;
-class FAsyncTaskNotification;
 
 using FControlFlowNodeRef = TSharedRef<FControlFlowNode>;
 
@@ -39,7 +39,13 @@ public:
 	MODULARTESTRUNNER_API bool RegisterSuiteLifecycle(const FString& BucketKey, class UModularSuiteLifecycleTest* SetupTest, const FString& SetupPath, int32 SetupPriority, class UModularSuiteLifecycleTest* TeardownTest, const FString& TeardownPath, int32 TeardownPriority);
 
 	/** Enables runtime dep-cascade skipping. When true, if a test's plugin dependency fails, dependents skip. */
-	void SetTestDependenciesEnabled(bool bEnabled);
+	MODULARTESTRUNNER_API void SetTestDependenciesEnabled(bool bEnabled);
+
+	MODULARTESTRUNNER_API void SetDiscoveryFailures(TSet<FString> Companions, TSet<FString> Plugins, const TMap<FString, TSet<FString>>& InNonOwnerClaimantsByCompanion);
+
+	MODULARTESTRUNNER_API void SetUnhostedPrerequisites(TSet<FString> Refused, TSet<FString> Failed);
+
+	const TSet<FString>& GetFailedPlugins() const { return FailedPlugins; }
 
 	/** True if ANY of Companion's "Then" prerequisites did not pass (prereq set is unioned across all declaring
 	 *  parents). A failed prereq takes precedence over a self-skipped one; bOutPrereqFailed reports which. */
@@ -47,6 +53,14 @@ public:
 
 	/** Records a failed prerequisite suite: companion always (the "Then" gate is always live), plugin only under -TestDependencies. */
 	static MODULARTESTRUNNER_API void RecordPrereqSuiteFailure(const FString& Companion, const FString& PluginName, bool bTestDependenciesEnabled, TSet<FString>& OutFailedCompanions, TSet<FString>& OutFailedPlugins);
+
+	/** Records only PluginName: every claimant registers its own slice, so each is recorded by its own failures.
+	 *  Residual: a claimant whose slice ended up empty registers nothing and so is never recorded, and a dependent
+	 *  declaring a plugin dependency on it under -TestDependencies no longer skips when a sibling slice fails. */
+	static MODULARTESTRUNNER_API void RecordFailedPlugin(const FString& PluginName, TSet<FString>& OutFailedPlugins);
+
+	/** True when any of Deps failed; OutFailedDep names one. A null Deps never gates. */
+	static MODULARTESTRUNNER_API bool ShouldSkipForFailedPluginDependency(const TSet<FString>* Deps, const TSet<FString>& InFailedPlugins, FString& OutFailedDep);
 
 	/** True when a test's MarkSkipped request should report Skipped. Errors outrank the request so a skip cannot mask a failure. */
 	static MODULARTESTRUNNER_API bool ShouldReportMidRunSkip(bool bSkipRequested, bool bHasUnexpectedErrors, bool bMetExpectedErrors);
@@ -67,9 +81,25 @@ public:
 	bool IsRunStarted() const;
 
 	/** True from the first ExecuteTest dispatch until HandleOnTestsComplete has run. FModularTestRunner::IsRunning()
-	 *  keys off this, so it reads false while the final suite teardown still runs; GetLiveStatus keeps reporting
-	 *  running through that window via bFinalTeardownPending. */
+	 *  keys off this and IsRunDispatchQueued, so it reads false while the final suite teardown still runs; GetLiveStatus
+	 *  keeps reporting running through that window via bFinalTeardownPending. */
 	bool IsRunActive() const;
+
+	/** Called by FModularTestRunner::RunTests once its automation dispatch is queued. Takes over the run's progress
+	 *  toast, which then covers the wait for the first dispatch and closes with the final tally. */
+	void OnRunDispatchQueued(UE::MTF::FMTFProgressScope&& RunProgressScope);
+
+	/** True from OnRunDispatchQueued until the first dispatch, Cleanup, AbandonRun, or a tally reached without any dispatch. */
+	bool IsRunDispatchQueued() const;
+
+	/** For a registration being replaced while the automation worker may still hold this executor: closes the run's toast and
+	 *  emits its run boundary now (its real outcome after a natural tally, canceled otherwise), rather than from a Cleanup or
+	 *  deferred final report that could land after the next run starts. Always marks the executor abandoned, so its later
+	 *  Cleanup and deferred final report leave the process-wide overrides and exit request to the replacing registration. */
+	void AbandonRun();
+
+	/** Hands this executor the run-override hold its registration applied, to be released once at the run boundary. */
+	void AdoptRunOverrides();
 
 	/** Seeds RunStartTime so the end-of-run elapsed-time print is bounded even if
 	 *  OnTestsComplete fires before any ExecuteTest dispatch. Does not flip bRunStarted -
@@ -85,6 +115,7 @@ public:
 	virtual void Cleanup() override;
 
 private:
+	bool HasRunFailures() const;
 	void QueueSuiteTeardown(FControlFlow& Flow, const FString& OldBucketKey);
 	void QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UModularTestSuite> WeakSuite, const FString& BucketKey);
 	void FinishAndReport();
@@ -114,6 +145,9 @@ private:
 	 *  Shared by the lazy bucket-swap pre-check and the SuiteSetup lifecycle flow.
 	 *  bOutSkipFromFailure reports whether the cascade is failure-rooted rather than by-design. */
 	bool ShouldSkipEntireBucket(const struct FModularTestBucket& Bucket, bool& bOutSkipFromFailure) const;
+
+	/** True when the run ended without dispatching anything; such a run reports as failed, not as an all-zero pass. */
+	bool DispatchedNothing() const;
 
 	/** Counts entries whose suite can run in this process - suite setups and teardowns are tests here, mirroring
 	 *  GetTests' per-entry filter. Drives the run's progress totals. */
@@ -183,11 +217,23 @@ private:
 	bool bErrorCaptureRegistered = false;
 
 	bool bTestDependenciesEnabled = false;
+
+	// Snapshotted at discovery: the next discovery clears the owners map this was built from, and the discovery-failure
+	// fan-out below still has to name these claimants after that.
+	TMap<FString, TSet<FString>> NonOwnerClaimantsByCompanion;
+
 	TSet<FString> FailedPlugins;
 	TSet<FString> FailedCompanions;
+	TSet<FString> DiscoveryFailedPlugins;
+	TSet<FString> DiscoveryFailedCompanions;
 
-	// Prereq companions that self-skipped; kept apart from FailedCompanions for an accurate "did not run" cascade reason.
+	// Companions that self-skipped or were refused a mount; kept apart from FailedCompanions for an accurate
+	// "did not run" cascade reason. Holds resolved names and, for the unhosted sets below, unresolved refs.
 	TSet<FString> SkippedCompanions;
+
+	// Re-seeded every pass: a refused prerequisite gates informationally, a failed one gates as failure-driven.
+	TSet<FString> UnhostedRefusedPrerequisites;
+	TSet<FString> UnhostedFailedPrerequisites;
 
 	// Buckets whose SuiteSetup already failed this run; their remaining tests skip without re-running the doomed setup.
 	TSet<FString> SetupFailedBucketsThisRun;
@@ -247,7 +293,7 @@ private:
 	 *  SuiteSetup starts. Run-level events pass empty strings. */
 	void EmitLivePhaseEvent(EModularTestPhaseEventType Type, const FString& PhaseDisplayName, const FString& PluginName, const FString& BucketKey, const FString& SuiteDisplayName, double DurationSeconds, EModularTestPhaseOutcome Outcome);
 
-	/** Runs on the 1 Hz core ticker and once per test completion: sole writer of the run toast's progress text, plus a log heartbeat for a long-running phase. */
+	/** Runs on the 1 Hz core ticker and once per test completion: writes the run toast's per-test progress text, plus a log heartbeat for a long-running phase. */
 	void TickLiveFeedback();
 
 	FString LivePhaseDisplayName;
@@ -265,6 +311,15 @@ private:
 	// Emit-once guard: the normal end-of-run report and the cancel path both close the run.
 	bool bLiveRunCompletedEmitted = false;
 
+	// Set by AbandonRun: the run is settled, and the process-wide overrides and exit request now belong to the registration
+	// that replaced this one, so the deferred final report and Cleanup must not act on them.
+	bool bRunAbandoned = false;
+
+	// Set by AdoptRunOverrides and cleared by the first release or AbandonRun: the run-wide holds are ref-counted, so a second
+	// release would drop a hold owned by someone else. Executors never handed a hold (eg, the self-tests') never release.
+	bool bOwnsRunOverrides = false;
+	void ReleaseOwnedRunOverrides();
+
 	FTSTicker::FDelegateHandle LiveTickerHandle;
 	double LiveHeartbeatPhaseStartSeconds = 0.0;
 	double LiveHeartbeatNextSeconds = 0.0;
@@ -273,10 +328,9 @@ private:
 	mutable double LiveStatusBuiltSeconds = 0.0;
 	mutable bool bLiveStatusCacheValid = false;
 
-	// Run progress surface: an editor toast, or LogModularTest lines when headless.
-	TUniquePtr<FAsyncTaskNotification> RunNotification;
-	FString LastToastProgressText;
-	double LastToastPushSeconds = 0.0;
+	// The run's share of the progress toast; draws nothing when headless, where TickLiveFeedback's log heartbeat reports progress.
+	UE::MTF::FMTFProgressScope RunNotification;
+	bool bRunDispatchQueued = false;
 
 	// The final suite teardown runs after the tally, so the run stays live and the toast closes at the run boundary;
 	// retiring at the tally hides the progress surface while real work is still running.

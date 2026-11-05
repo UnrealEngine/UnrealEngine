@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "IModularTestDiscoveryProvider.h"
 #include "ModularSpec.h"
 #include "ModularTest.h"
 #include "ModularTestLiveEvents.h"
 #include "ModularTestSuite.h"
 #include "Engine/EngineTypes.h"
+#include "UObject/WeakObjectPtr.h"
 #include "ModularTestSelfTests.generated.h"
 
 UCLASS()
@@ -77,11 +79,94 @@ private:
 };
 
 UCLASS()
+class USelfTest_SuiteOwnerContext : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_DiscoveryErrorState : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_ResolverFallback : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_ResolverReadiness_Spec : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	void Define() override;
+};
+
+UCLASS()
 class USelfTest_Discovery : public UModularTest
 {
 	GENERATED_BODY()
 public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_DiscoveryProviderJoin : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void Setup_Implementation(UModularTestSuite* Suite) override;
+	bool IsSetupComplete_Implementation() override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+	void BeginDestroy() override;
+
+private:
+#if WITH_MODULAR_TEST_RUNNER
+	// Two providers with different completion speeds: a broken join that fires on the
+	// first provider to report in (instead of waiting for all of them) would resolve as
+	// soon as FastProvider completes, before SlowProvider's deferred ticks ever land.
+	class FDeferredJoinProbeProvider : public IModularTestDiscoveryProvider
+	{
+	public:
+		int32 RemainingTicksBeforeComplete = 3;
+		bool bWasInvoked = false;
+
+		// Guards the ticker against firing after the owning test object is gone -
+		// FTSTicker has no concept of UObject lifetime, so a cancelled/superseded run
+		// that skips Teardown would otherwise leave this ticking against freed memory.
+		TWeakObjectPtr<UObject> OwningTestWeak;
+
+		void OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete) override;
+		void DiscoverTests(const FString& TestCompanionName, const FString& PluginUnderTestName) override {}
+	};
+
+	class FImmediateJoinProbeProvider : public IModularTestDiscoveryProvider
+	{
+	public:
+		bool bWasInvoked = false;
+
+		void OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete) override;
+		void DiscoverTests(const FString& TestCompanionName, const FString& PluginUnderTestName) override {}
+	};
+
+	FDeferredJoinProbeProvider SlowProvider;
+	FImmediateJoinProbeProvider FastProvider;
+#endif
+
+	bool bDiscoveryCompleted = false;
+	int32 SetupPollCount = 0;
 };
 
 UCLASS()
@@ -442,6 +527,45 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// An error an AddExpectedError pattern already covers must leave the captured-error budget untouched, so a
+// flood of expected noise cannot crowd the one real failure out of the result.
+UCLASS()
+class USelfTest_ExpectedErrorDoesNotSpendCaptureBudget : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Occurrence tallies come from AddError, so a pattern expecting more matches than the budget holds is only
+// met if every match still reaches it.
+UCLASS()
+class USelfTest_ExpectedErrorTallyCountsPastCap : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// The budget still bounds errors nothing expects, and still says so once.
+UCLASS()
+class USelfTest_UnexpectedErrorsStillCap : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// The capture must test the same text the engine's matcher will: AddError flattens, so a pattern spanning a
+// line break matches only once both sides see the flattened form.
+UCLASS()
+class USelfTest_ExpectedErrorMatchesFlattenedText : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // Test-owned windows downgrade, framework-owned windows drop. Suspends the stack-local capture directly:
 // the RAII scope targets the executor's registered capture, not locals.
 UCLASS()
@@ -743,6 +867,37 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// Exercises the tag-filter bypass of ShouldRunByDefault: a positive tag match force-runs an opt-out;
+// an exclusionary expression (NOT [X]) matches untagged tests and never forces anything.
+UCLASS()
+class USelfTest_TagFilterOptOutBypass : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Discovered opt-out fixture carrying a class-level tag, so a positive -TagFilter= can force it into a real run.
+UCLASS()
+class USelfTest_TaggedOptOutStub : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	FString GetTags_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Opts out at the TEST level (suite stays default) - the decline gate's second branch, distinct from UOptOutSuite's.
+UCLASS()
+class USelfTest_TestLevelOptOutStub : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	bool ShouldRunByDefault_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 UCLASS()
 class USelfTest_TestConfig_Spec : public UModularSpec
 {
@@ -779,6 +934,15 @@ public:
 // Pins the on-demand dependency mount ordering, skip classification, and cycle handling.
 UCLASS()
 class USelfTest_DependencyMountPlan_Spec : public UModularSpec
+{
+	GENERATED_BODY()
+public:
+	void Define() override;
+};
+
+// Pins the batched content-discovery contracts at the pure computation layer: one query per wave, one partition per companion.
+UCLASS()
+class USelfTest_DiscoveryBatch_Spec : public UModularSpec
 {
 	GENERATED_BODY()
 public:
@@ -855,6 +1019,15 @@ public:
 
 UCLASS()
 class UMTFInitReadiness_DisconnectResetRecycle : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class UMTFServerReadiness_GateDecision : public UModularTest
 {
 	GENERATED_BODY()
 

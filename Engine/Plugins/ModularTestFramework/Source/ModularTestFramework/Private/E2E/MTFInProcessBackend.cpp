@@ -34,6 +34,7 @@
 #include "MTFTimeoutSettings.h"
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
+#include "Tickable.h"
 #include "UnrealEngine.h"
 #include "HAL/ThreadSafeBool.h"
 #include "UnrealEdGlobals.h"
@@ -778,7 +779,8 @@ public:
 		{
 			return;
 		}
-		TGuardValue<bool> TickGuard(bInTickAllStagedWorlds, true);
+		TOptional<TGuardValue<bool>> TickGuard;
+		TickGuard.Emplace(bInTickAllStagedWorlds, true);
 
 		// UEngine::TickWorldTravel drives PendingNetGame::Tick which advances the connect handshake; without
 		// it late-join clients stall forever in our test loop. Each per-role tick is wrapped in
@@ -872,6 +874,15 @@ public:
 			}
 		}
 
+		// UWorld::Tick only ticks world-bound tickables. World-less ones, such as the StreamableManager's deferred completion delegates, would otherwise stall for the whole wait.
+		// The worlds are done for this pass, so drop the reentrancy guard first: a completion delegate that waits with
+		// TickUntil must be able to advance the staged worlds.
+		TickGuard.Reset();
+		if (!PumpedWorlds.IsEmpty())
+		{
+			FTickableGameObject::TickObjects(nullptr, LEVELTICK_All, /*bIsPaused=*/false, DeltaSeconds);
+		}
+
 		// FTimerManager bucket selection, AsyncTrace eviction, and ~200 (GFrameCounter & N) heuristics
 		// rely on this advancing; without it timers / async traces stall in our world-tick loop.
 		++GFrameCounter;
@@ -887,8 +898,6 @@ public:
 		TGuardValue<bool> DisallowScriptExecutionGuard(GAllowActorScriptExecutionInEditor, false);
 
 		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
-		// Pump AutomationController at least once a second so its 2.0s "Ignoring very large delta"
-		// safety valve stays quiet while we tick worlds directly instead of the outer engine tick.
 		double LastHeartbeat = FPlatformTime::Seconds();
 
 		// Map this site's unbounded-wait sentinel onto the heartbeat's non-positive cap.
@@ -915,10 +924,10 @@ public:
 			if (Now - LastHeartbeat >= 1.0)
 			{
 #if WITH_MODULAR_TEST_RUNNER
-				// Ping replies are game-thread tasks that cannot land while this loop owns the thread; attest liveness so the device reaper does not erase the run.
+				// Ping replies cannot arrive while this loop holds the game thread, so restart the lost-ping clock.
+				// Do not tick the controller here: its pings go unanswered until the loop ends, and FAutomationControllerManager::HandlePongMessage can count the late replies against the next test (UE-405290).
 				IAutomationControllerModule& AutomationControllerModule = IAutomationControllerModule::Get();
 				AutomationControllerModule.GetAutomationController()->ResetDevicePingTimes();
-				AutomationControllerModule.Tick();
 #endif
 				LastHeartbeat = Now;
 

@@ -1,8 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularTestSelfTests.h"
+#include "IModularTestContentPreparer.h"
+#include "IModularTestDiscoveryProvider.h"
+#include "ModularTestResolverHandles.h"
+#include "E2E/MTFAcc_RenderingWorker.h"
+#include "E2E/MTFAcc_SuiteHooks.h"
 #include "E2E/MTFE2EWarmPool.h"
 #include "E2E/MTFInitReadiness.h"
+#include "E2E/MTFServerReadiness.h"
 #include "HAL/PlatformProcess.h"
 #include "ModularTestConfigRegistry.h"
 #include "ModularTestDiscovery.h"
@@ -27,11 +33,13 @@
 #include "AutomationWorkerMessages.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
 #include "Engine/World.h"
+#include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -41,6 +49,8 @@
 #include "ModularTestSuite.h"
 #include "ModularTestErrorCapture.h"
 #include "MTFPluginMount.h"
+#include "MTFProgressNotification.h"
+#include "MTFResolverWaterfall.h"
 #include "E2E/E2EAcceptanceTests.h"
 #include "E2E/ModularTestE2ESuite.h"
 #include "E2E/MTFBackendRequirement.h"
@@ -50,6 +60,481 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularTestSelfTests)
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, ModularTestFrameworkTests)
+
+void USelfTest_SuiteOwnerContext::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	const FString FixtureId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString FirstParent = TEXT("SuiteOwnerContext_OwnerA_") + FixtureId;
+	const FString SecondParent = TEXT("SuiteOwnerContext_OwnerB_") + FixtureId;
+	const FString Companion = TEXT("SuiteOwnerContext_Companion_") + FixtureId;
+
+	TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+	Entry->SetStringField(TEXT("TestPlugin"), Companion);
+	TSharedRef<FJsonObject> Descriptor = MakeShared<FJsonObject>();
+	Descriptor->SetStringField(TEXT("VersePath"), TEXT("/example.com/OwnerA"));
+	Descriptor->SetObjectField(TEXT("TestConfig"), Entry);
+
+	FModularTestConfig Config;
+	TEST_REQUIRE_TRUE(TEXT("Owner descriptor parses"), FModularTestConfig::TryParseFromDescriptorJson(Descriptor, TEXT("OwnerA.uplugin"), Config));
+	AssertEqual_String(TEXT("Context identifies the owner, not its companion"), Config.OwnerPlugin.ToString(), TEXT("/example.com/OwnerA"));
+
+	TMap<FString, FModularTestConfig> Configs;
+	Configs.Add(FirstParent, Config);
+	Descriptor->SetStringField(TEXT("VersePath"), TEXT("/example.com/OwnerB"));
+	TEST_REQUIRE_TRUE(TEXT("Second owner descriptor parses"), FModularTestConfig::TryParseFromDescriptorJson(Descriptor, TEXT("OwnerB.uplugin"), Config));
+	Configs.Add(SecondParent, Config);
+
+	TEST_REQUIRE_TRUE(TEXT("Standalone config parses"), FModularTestConfig::TryParseTestConfigValue(Descriptor->TryGetField(TEXT("TestConfig")), TEXT("Standalone"), Config));
+	AssertTrue(TEXT("Reused parser output does not retain another descriptor's owner"), Config.OwnerPlugin.IsEmpty());
+
+	FModularTestRegistry& Registry = FModularTestRegistry::Get();
+	ON_SCOPE_EXIT
+	{
+		Registry.RemoveCompanion(Companion);
+	};
+
+	Registry.AddDiscoveredTest(FirstParent, Companion, USelfTest_BasicAssertions::StaticClass());
+	Registry.AddDiscoveredTest(SecondParent, Companion, USelfTest_BasicAssertions::StaticClass());
+	TArray<FModularTestBucket> Buckets = FModularTestScheduler::BuildBuckets({ FirstParent, SecondParent }, Configs);
+	TEST_REQUIRE_EQUAL_INT(TEXT("Shared companion and suite class retain separate owner buckets"), Buckets.Num(), 2);
+
+	FModularTestBucket& First = Buckets[0];
+	FModularTestBucket& Second = Buckets[1];
+	TEST_REQUIRE_TRUE(TEXT("Both buckets have suite instances"), First.Suite.IsValid() && Second.Suite.IsValid());
+	AssertEqual_String(TEXT("First bucket belongs to the first parent"), First.PluginName, FirstParent);
+	AssertEqual_String(TEXT("Second bucket belongs to the second parent"), Second.PluginName, SecondParent);
+	AssertTrue(TEXT("Owners do not share their suite instance"), First.Suite.Get() != Second.Suite.Get());
+	AssertTrue(TEXT("Both owners use the same suite class"), First.Suite->GetClass() == Second.Suite->GetClass());
+	AssertEqual_String(TEXT("First suite receives its descriptor owner"), First.Suite->GetTestConfigOwner(), TEXT("/example.com/OwnerA"));
+	AssertEqual_String(TEXT("Second suite receives its descriptor owner"), Second.Suite->GetTestConfigOwner(), TEXT("/example.com/OwnerB"));
+
+	TStrongObjectPtr<UModularTestSuite> OriginalSuite(First.Suite.Get());
+	FModularTestScheduler::RebuildBucket(First);
+	TEST_REQUIRE_TRUE(TEXT("Rebuilding creates a fresh suite"), First.Suite.IsValid() && First.Suite.Get() != OriginalSuite.Get());
+	AssertEqual_String(TEXT("Rebuilding preserves the owning reference"), First.Suite->GetTestConfigOwner(), TEXT("/example.com/OwnerA"));
+	AssertEqual_String(TEXT("Rebuilding one owner leaves the other untouched"), Second.Suite->GetTestConfigOwner(), TEXT("/example.com/OwnerB"));
+
+	const FString EmptyOwnerParent = TEXT("SuiteOwnerContext_EmptyOwner_") + FixtureId;
+	const FString MissingConfigParent = TEXT("SuiteOwnerContext_MissingConfig_") + FixtureId;
+	Configs.Add(EmptyOwnerParent, Config);
+	Registry.AddDiscoveredTest(EmptyOwnerParent, Companion, USelfTest_BasicAssertions::StaticClass());
+	Registry.AddDiscoveredTest(MissingConfigParent, Companion, USelfTest_BasicAssertions::StaticClass());
+
+	TArray<FModularTestBucket> FallbackBuckets = FModularTestScheduler::BuildBuckets({ EmptyOwnerParent, MissingConfigParent }, Configs);
+	TEST_REQUIRE_EQUAL_INT(TEXT("Both owner fallback registrations produce buckets"), FallbackBuckets.Num(), 2);
+	TEST_REQUIRE_TRUE(TEXT("Both owner fallback buckets have suite instances"), FallbackBuckets[0].Suite.IsValid() && FallbackBuckets[1].Suite.IsValid());
+	AssertEqual_String(TEXT("An explicit config with no owner falls back to the parent plugin"), FallbackBuckets[0].Suite->GetTestConfigOwner(), EmptyOwnerParent);
+	AssertEqual_String(TEXT("An absent config falls back to the parent plugin"), FallbackBuckets[1].Suite->GetTestConfigOwner(), MissingConfigParent);
+
+	AssertTrue(TEXT("Ownership is not stored on the suite CDO"), GetDefault<UDefaultModularTestSuite>()->GetTestConfigOwner().IsEmpty());
+}
+
+void USelfTest_DiscoveryErrorState::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	const auto HasBrokenClasses = [](const FModularTestRegistration* Registration)
+	{
+		return Registration && Registration->TestClasses.ContainsByPredicate([](const FRegisteredTestClass& Entry)
+		{
+			return Entry.TestCompanion == TEXT("BrokenCompanion");
+		});
+	};
+
+	for (const bool bRegisterValidFirst : { true, false })
+	{
+		FModularTestRegistry Registry;
+		AssertTrue(TEXT("Discovery begins without errors"), Registry.GetDiscoveryErrors().IsEmpty());
+		Registry.GetMutablePluginDependencies().FindOrAdd(TEXT("MixedParent")).Add(TEXT("OtherParent"));
+		Registry.GetMutablePluginDependencies().FindOrAdd(TEXT("OtherParent")).Add(TEXT("BaseParent"));
+		Registry.GetMutableCompanionDependencies().FindOrAdd(TEXT("HealthyCompanion")).Add(TEXT("BrokenCompanion"));
+		Registry.GetMutableCompanionDependencies().FindOrAdd(TEXT("BrokenCompanion")).Add(TEXT("BaseCompanion"));
+
+		if (bRegisterValidFirst)
+		{
+			Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("HealthyCompanion"), USelfTest_BasicAssertions::StaticClass());
+		}
+
+		Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("BrokenCompanion"), USelfTest_BasicAssertions::StaticClass());
+		Registry.AddDiscoveredTest(TEXT("OtherParent"), TEXT("BrokenCompanion"), USelfTest_BasicAssertions::StaticClass());
+		TEST_REQUIRE_TRUE(TEXT("The failing companion has partial classes under both parents"), HasBrokenClasses(Registry.FindRegistration(TEXT("MixedParent"))) && HasBrokenClasses(Registry.FindRegistration(TEXT("OtherParent"))));
+		Registry.RecordDiscoveryError(TEXT("BrokenCompanion"), TEXT("BrokenTest.py"), TEXT("Import failed"));
+		if (!bRegisterValidFirst)
+		{
+			Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("HealthyCompanion"), USelfTest_BasicAssertions::StaticClass());
+		}
+
+		Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("BrokenCompanion"), USelfTest_AssertIsValid::StaticClass());
+		Registry.AddDiscoveredTest(TEXT("LateParent"), TEXT("BrokenCompanion"), USelfTest_AssertIsValid::StaticClass());
+		const FModularTestRegistration* HealthyRegistration = Registry.FindRegistration(TEXT("MixedParent"));
+		TEST_REQUIRE_TRUE(TEXT("The healthy companion remains registered regardless of discovery order"), HealthyRegistration != nullptr);
+		TEST_REQUIRE_EQUAL_INT(TEXT("The mixed parent retains only its healthy class"), HealthyRegistration->TestClasses.Num(), 1);
+		AssertEqual_String(TEXT("Quarantine preserves the healthy companion"), HealthyRegistration->TestClasses[0].TestCompanion, TEXT("HealthyCompanion"));
+		AssertTrue(TEXT("Quarantine preserves the healthy test class"), HealthyRegistration->TestClasses[0].TestClass.Get() == USelfTest_BasicAssertions::StaticClass());
+		for (const TPair<FString, FModularTestRegistration>& Registration : Registry.GetAllRegistrations())
+		{
+			AssertFalse(TEXT("Neither partial nor later classes from the failed companion survive under any parent"), HasBrokenClasses(&Registration.Value));
+		}
+
+		AssertEqual_Int(TEXT("Valid tests do not hide the failing companion"), Registry.GetDiscoveryErrors().Num(), 1);
+		const TMap<FString, FString>* InitialErrors = Registry.GetDiscoveryErrors().Find(TEXT("BrokenCompanion"));
+		TEST_REQUIRE_TRUE(TEXT("Errors are attributed to the resolved companion"), InitialErrors != nullptr);
+		const FString* InitialDiagnostic = InitialErrors->Find(TEXT("BrokenTest.py"));
+		TEST_REQUIRE_TRUE(TEXT("The failing source remains recorded regardless of discovery order"), InitialDiagnostic != nullptr);
+		AssertEqual_String(TEXT("Valid tests preserve the failing source's diagnostic"), *InitialDiagnostic, TEXT("Import failed"));
+
+		Registry.RecordDiscoveryError(TEXT("BrokenCompanion"), TEXT("OtherBrokenTest.py"), TEXT("Other import failed"));
+		Registry.RecordDiscoveryError(TEXT("BrokenCompanion"), TEXT("BrokenTest.py"), TEXT("Retry failed"));
+		const TMap<FString, FString>* CompanionErrors = Registry.GetDiscoveryErrors().Find(TEXT("BrokenCompanion"));
+		TEST_REQUIRE_TRUE(TEXT("The failing companion remains recorded after retry"), CompanionErrors != nullptr);
+		AssertEqual_Int(TEXT("Repeated failure is deduplicated without losing another source"), CompanionErrors->Num(), 2);
+		const FString* LatestDiagnostic = CompanionErrors->Find(TEXT("BrokenTest.py"));
+		const FString* OtherDiagnostic = CompanionErrors->Find(TEXT("OtherBrokenTest.py"));
+		TEST_REQUIRE_TRUE(TEXT("Both failing sources remain recorded after retry"), LatestDiagnostic != nullptr && OtherDiagnostic != nullptr);
+		AssertEqual_String(TEXT("The latest diagnostic is retained"), *LatestDiagnostic, TEXT("Retry failed"));
+		AssertEqual_String(TEXT("Retry preserves another source's diagnostic"), *OtherDiagnostic, TEXT("Other import failed"));
+
+		const TSet<FString>* MixedParentDependencies = Registry.GetPluginDependencies().Find(TEXT("MixedParent"));
+		const TSet<FString>* FailedParentDependencies = Registry.GetPluginDependencies().Find(TEXT("OtherParent"));
+		const TSet<FString>* HealthyDependencies = Registry.GetCompanionDependencies().Find(TEXT("HealthyCompanion"));
+		const TSet<FString>* FailedDependencies = Registry.GetCompanionDependencies().Find(TEXT("BrokenCompanion"));
+		TEST_REQUIRE_TRUE(TEXT("Quarantine retains parent and companion dependency records"), MixedParentDependencies && FailedParentDependencies && HealthyDependencies && FailedDependencies);
+		AssertTrue(TEXT("The healthy parent still depends on the failed parent"), MixedParentDependencies->Contains(TEXT("OtherParent")));
+		AssertTrue(TEXT("The failed parent's prerequisite remains recorded"), FailedParentDependencies->Contains(TEXT("BaseParent")));
+		AssertTrue(TEXT("The healthy companion still depends on the failed companion"), HealthyDependencies->Contains(TEXT("BrokenCompanion")));
+		AssertTrue(TEXT("The failed companion's prerequisite remains recorded"), FailedDependencies->Contains(TEXT("BaseCompanion")));
+
+		Registry.Clear();
+		AssertTrue(TEXT("The next discovery does not inherit stale failures"), Registry.GetDiscoveryErrors().IsEmpty());
+		Registry.AddDiscoveredTest(TEXT("MixedParent"), TEXT("BrokenCompanion"), USelfTest_BasicAssertions::StaticClass());
+		AssertTrue(TEXT("Clearing discovery releases the companion quarantine"), HasBrokenClasses(Registry.FindRegistration(TEXT("MixedParent"))));
+	}
+}
+
+namespace UE::MTF::SelfTests
+{
+	class FMTFSelfTestFallbackResolver : public IModularTestResolver
+	{
+	public:
+		int32 GetPriority() const override
+		{
+			return 0;
+		}
+
+		TFunction<void(TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<FModularTestResolvedPluginResult>)>, TFunction<bool()>)> OnResolvePlugins;
+		TFunction<void(TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<FModularTestResolvedConfigResult>)>, TFunction<bool()>)> OnResolvePluginTestConfigs;
+
+		void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled, const TOptional<EModularTestResolutionPreference>& ResolutionPreference) override
+		{
+			OnResolvePlugins(PluginsToResolve, MoveTemp(OnComplete), MoveTemp(IsCancelled));
+		}
+
+		void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()> IsCancelled, const TOptional<EModularTestResolutionPreference>& ResolutionPreference) override
+		{
+			OnResolvePluginTestConfigs(PluginsToResolve, MoveTemp(OnComplete), MoveTemp(IsCancelled));
+		}
+	};
+
+	class FMTFSelfTestFallbackHandle : public IModularTestResolvedPluginHandle, public IModularTestResolvedConfigHandle
+	{
+	public:
+		const FString& GetResolvedName() const override
+		{
+			return Name;
+		}
+
+		const FString& GetParentName() const override
+		{
+			return Name;
+		}
+
+		const FModularTestConfig& GetTestConfig() const override
+		{
+			return Config;
+		}
+
+		TSharedPtr<IModularTestResolver> GetResolver() const override
+		{
+			return nullptr;
+		}
+
+	private:
+		FString Name = TEXT("ResolvedFallbackProbe");
+		FModularTestConfig Config;
+	};
+
+	struct FMTFSelfTestFallbackCase
+	{
+		const TCHAR* Name;
+		bool bAllowFallback;
+		bool bLowerSucceeds;
+	};
+
+	template <typename HandleType>
+	void CheckMTFResolverFallback(UModularTest* Test, const TCHAR* HandleLabel, TSharedRef<HandleType> SuccessHandle)
+	{
+		const FMTFSelfTestFallbackCase Cases[] =
+		{
+			{ TEXT("deferred error then success"), true, true },
+			{ TEXT("deferred error then unhandled"), true, false },
+			{ TEXT("terminal error"), false, true },
+		};
+
+		for (const FMTFSelfTestFallbackCase& TestCase : Cases)
+		{
+			const FString Context = FString(HandleLabel) + TEXT(": ") + TestCase.Name;
+			const FModularTestUnresolvedPluginRef Input(TEXT("/example.com/FallbackProbe"));
+			const FString OriginalDiagnostic = TEXT("Preferred provider could not authenticate");
+			const TSharedRef<FMTFSelfTestFallbackResolver> FirstResolver = MakeShared<FMTFSelfTestFallbackResolver>();
+			const TSharedRef<FMTFSelfTestFallbackResolver> LowerResolver = MakeShared<FMTFSelfTestFallbackResolver>();
+			int32 FirstCalls = 0;
+			int32 LowerCalls = 0;
+			int32 CompletionCalls = 0;
+			bool bFirstReceivedInput = false;
+			bool bLowerReceivedInput = false;
+			TArray<TModularTestResolutionResult<HandleType>> CompletedResults;
+
+			auto FirstHandler = [TestCase, Input, OriginalDiagnostic, &FirstCalls, &bFirstReceivedInput](TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete, TFunction<bool()>)
+			{
+				++FirstCalls;
+				bFirstReceivedInput = Inputs.Num() == 1 && Inputs[0] == Input;
+				TModularTestResolutionResult<HandleType> Failure{ Input, MakeError(FText::FromString(OriginalDiagnostic)) };
+				Failure.bAllowFallback = TestCase.bAllowFallback;
+				TArray<TModularTestResolutionResult<HandleType>> Results;
+				Results.Add(MoveTemp(Failure));
+				OnComplete(MoveTemp(Results));
+			};
+			auto LowerHandler = [TestCase, Input, SuccessHandle, &LowerCalls, &bLowerReceivedInput](TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete, TFunction<bool()>)
+			{
+				++LowerCalls;
+				bLowerReceivedInput = Inputs.Num() == 1 && Inputs[0] == Input;
+				TArray<TModularTestResolutionResult<HandleType>> Results;
+				if (TestCase.bLowerSucceeds)
+				{
+					Results.Add({ Input, MakeValue(SuccessHandle) });
+				}
+				OnComplete(MoveTemp(Results));
+			};
+
+			UE::MTF::Private::FModularTestResolverMethod<HandleType> InvokeMethod;
+			if constexpr (std::is_same_v<HandleType, IModularTestResolvedPluginHandle>)
+			{
+				FirstResolver->OnResolvePlugins = FirstHandler;
+				LowerResolver->OnResolvePlugins = LowerHandler;
+				InvokeMethod = &IModularTestResolver::ResolvePlugins;
+			}
+			else
+			{
+				FirstResolver->OnResolvePluginTestConfigs = FirstHandler;
+				LowerResolver->OnResolvePluginTestConfigs = LowerHandler;
+				InvokeMethod = &IModularTestResolver::ResolvePluginTestConfigs;
+			}
+
+			TSharedRef<UE::MTF::Private::TResolverWaterfallState<HandleType>> State = MakeShared<UE::MTF::Private::TResolverWaterfallState<HandleType>>();
+			State->Resolvers = { &FirstResolver.Get(), &LowerResolver.Get() };
+			State->PendingInputs = { Input };
+			State->InvokeResolver = InvokeMethod;
+			State->OnComplete = [&CompletionCalls, &CompletedResults](TArray<TModularTestResolutionResult<HandleType>> Results)
+			{
+				++CompletionCalls;
+				CompletedResults = MoveTemp(Results);
+			};
+
+			UE::MTF::Private::AdvanceResolverWaterfall<HandleType>(State);
+			Test->AssertEqual_Int(Context + TEXT(": preferred provider is invoked once"), FirstCalls, 1);
+			Test->AssertTrue(Context + TEXT(": preferred provider receives the requested input"), bFirstReceivedInput);
+			Test->AssertEqual_Int(Context + TEXT(": lower provider is invoked only when fallback is allowed"), LowerCalls, TestCase.bAllowFallback ? 1 : 0);
+			if (TestCase.bAllowFallback)
+			{
+				Test->AssertTrue(Context + TEXT(": deferred input reaches the lower provider"), bLowerReceivedInput);
+			}
+
+			Test->AssertEqual_Int(Context + TEXT(": waterfall completes exactly once"), CompletionCalls, 1);
+			TEST_REQUIRE_EQUAL_INT(*(Context + TEXT(": one terminal result is returned")), CompletedResults.Num(), 1);
+			const TModularTestResolutionResult<HandleType>& Result = CompletedResults[0];
+			Test->AssertTrue(Context + TEXT(": result identifies the requested input"), Result.UnresolvedName == Input);
+			if (TestCase.bAllowFallback && TestCase.bLowerSucceeds)
+			{
+				TEST_REQUIRE_TRUE(*(Context + TEXT(": lower success replaces the deferred error")), Result.HandleOrError.HasValue());
+				Test->AssertTrue(Context + TEXT(": result retains the lower provider's handle"), Result.HandleOrError.GetValue() == SuccessHandle);
+			}
+			else
+			{
+				TEST_REQUIRE_TRUE(*(Context + TEXT(": unresolved input retains its error")), Result.HandleOrError.HasError());
+				Test->AssertEqual_String(Context + TEXT(": original diagnostic is returned"), Result.HandleOrError.GetError().ToString(), OriginalDiagnostic);
+			}
+		}
+	}
+}
+
+void USelfTest_ResolverFallback::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	using namespace UE::MTF::SelfTests;
+
+	const TSharedRef<FMTFSelfTestFallbackHandle> Handle = MakeShared<FMTFSelfTestFallbackHandle>();
+	CheckMTFResolverFallback<IModularTestResolvedPluginHandle>(this, TEXT("Plugin"), Handle);
+	CheckMTFResolverFallback<IModularTestResolvedConfigHandle>(this, TEXT("Config"), Handle);
+}
+
+namespace UE::MTF::SelfTests
+{
+	class FMTFSelfTestReadinessResolver : public FMTFSelfTestFallbackResolver
+	{
+	public:
+		bool IsEnabled() const override { return bEnabled; }
+		bool IsReady() const override { return bReady; }
+
+		bool bEnabled = true;
+		bool bReady = false;
+	};
+
+	// WaitForResolversReady polls every registered+enabled resolver, not just this test's own probe - without
+	// isolating the ambient set, a real resolver (eg FVkEditorModularTestResolver, unready without a Valkyrie
+	// login) would silently block these tests in an environment where one happens to be registered.
+	struct FMTFSelfTestResolverIsolation
+	{
+		FMTFSelfTestResolverIsolation()
+		{
+			SavedResolvers = IModularFeatures::Get().GetModularFeatureImplementations<IModularTestResolver>(IModularTestResolver::FeatureName);
+			for (IModularTestResolver* Resolver : SavedResolvers)
+			{
+				IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, Resolver);
+			}
+		}
+
+		~FMTFSelfTestResolverIsolation()
+		{
+			for (IModularTestResolver* Resolver : SavedResolvers)
+			{
+				IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, Resolver);
+			}
+		}
+
+		TArray<IModularTestResolver*> SavedResolvers;
+	};
+
+	struct FMTFSelfTestReadinessProbe
+	{
+		FMTFSelfTestReadinessProbe()
+		{
+			IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+		}
+
+		~FMTFSelfTestReadinessProbe()
+		{
+			Unregister();
+		}
+
+		void Unregister()
+		{
+			if (bRegistered)
+			{
+				IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+				bRegistered = false;
+			}
+		}
+
+		// Declared first so it isolates before Resolver registers, and restores after Resolver is unregistered.
+		FMTFSelfTestResolverIsolation Isolation;
+		TSharedRef<FMTFSelfTestReadinessResolver> Resolver = MakeShared<FMTFSelfTestReadinessResolver>();
+		int32 ReadyCalls = 0;
+		bool bCancelled = false;
+		bool bRegistered = true;
+	};
+
+	enum class EMTFSelfTestReadinessTransition : uint8
+	{
+		Ready,
+		Disabled,
+		Unregistered,
+		Cancelled,
+	};
+
+	void CheckDeferredResolverReadiness(UModularTest* Test, EMTFSelfTestReadinessTransition Transition, TFunction<void()> Done)
+	{
+		const TSharedRef<FMTFSelfTestReadinessProbe> Probe = MakeShared<FMTFSelfTestReadinessProbe>();
+
+		UE::MTF::Private::WaitForResolversReady(
+			[Probe]() { ++Probe->ReadyCalls; },
+			[Probe]() { return Probe->bCancelled; });
+
+		Test->AssertEqual_Int(TEXT("Waiting does not complete before a transition"), Probe->ReadyCalls, 0);
+
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([TestWeak = TWeakObjectPtr<UModularTest>(Test), Probe, Transition, Done = MoveTemp(Done), bTransitioned = false](float) mutable
+		{
+			UModularTest* Test = TestWeak.Get();
+			if (!Test)
+			{
+				return false;
+			}
+
+			if (!bTransitioned)
+			{
+				Test->AssertEqual_Int(TEXT("An unready resolver still blocks on the next tick"), Probe->ReadyCalls, 0);
+
+				switch (Transition)
+				{
+				case EMTFSelfTestReadinessTransition::Ready: Probe->Resolver->bReady = true; break;
+				case EMTFSelfTestReadinessTransition::Disabled: Probe->Resolver->bEnabled = false; break;
+				case EMTFSelfTestReadinessTransition::Unregistered: Probe->Unregister(); break;
+				case EMTFSelfTestReadinessTransition::Cancelled:
+					// Also flip Resolver->bReady so the ONLY thing that could still fire OnReady is a broken cancellation check.
+					Probe->Resolver->bReady = true;
+					Probe->bCancelled = true;
+					break;
+				}
+
+				bTransitioned = true;
+				return true;
+			}
+
+			const int32 ExpectedReadyCalls = Transition == EMTFSelfTestReadinessTransition::Cancelled ? 0 : 1;
+			Test->AssertEqual_Int(TEXT("The wait resolves exactly once, or not at all if cancelled"), Probe->ReadyCalls, ExpectedReadyCalls);
+
+			Probe->Unregister();
+			Done();
+			return false;
+		}));
+	}
+}
+
+void USelfTest_ResolverReadiness_Spec::Define()
+{
+	using namespace UE::MTF::SelfTests;
+
+	It(TEXT("resolvers are ready by default"), [this]()
+	{
+		const TSharedRef<FMTFSelfTestFallbackResolver> Resolver = MakeShared<FMTFSelfTestFallbackResolver>();
+		TEST_ASSERT_TRUE(TEXT("Existing resolvers need no readiness override"), Resolver->IsReady());
+	});
+
+	It(TEXT("a ready resolver resolves the wait synchronously"), [this]()
+	{
+		const TSharedRef<FMTFSelfTestReadinessProbe> Probe = MakeShared<FMTFSelfTestReadinessProbe>();
+		Probe->Resolver->bReady = true;
+
+		UE::MTF::Private::WaitForResolversReady([Probe]() { ++Probe->ReadyCalls; });
+		TEST_ASSERT_EQUAL_INT(TEXT("A ready resolver resolves the wait immediately, with no ticker"), Probe->ReadyCalls, 1);
+	});
+
+	LatentIt(TEXT("waits until an unready resolver becomes ready"), [this](TFunction<void()> Done)
+	{
+		CheckDeferredResolverReadiness(this, EMTFSelfTestReadinessTransition::Ready, MoveTemp(Done));
+	});
+
+	LatentIt(TEXT("disabling an unready resolver releases the wait"), [this](TFunction<void()> Done)
+	{
+		CheckDeferredResolverReadiness(this, EMTFSelfTestReadinessTransition::Disabled, MoveTemp(Done));
+	});
+
+	LatentIt(TEXT("unregistering an unready resolver releases the wait"), [this](TFunction<void()> Done)
+	{
+		CheckDeferredResolverReadiness(this, EMTFSelfTestReadinessTransition::Unregistered, MoveTemp(Done));
+	});
+
+	LatentIt(TEXT("cancelling while waiting releases the wait without resolving it"), [this](TFunction<void()> Done)
+	{
+		CheckDeferredResolverReadiness(this, EMTFSelfTestReadinessTransition::Cancelled, MoveTemp(Done));
+	});
+}
 
 void USelfTest_ExternalSessionRoleSpec::RunTest_Implementation(UModularTestSuite* Suite)
 {
@@ -89,6 +574,9 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 	FMTFResolvedRoleConfig OnlineClient;
 	OnlineClient.bOnlineServices = true;
 
+	FMTFResolvedRoleConfig RenderingClient;
+	RenderingClient.bRendering = true;
+
 	TArray<const FMTFResolvedRoleConfig*> DefaultPair;
 	DefaultPair.Add(&DefaultClient);
 	DefaultPair.Add(&DefaultClient);
@@ -105,6 +593,10 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 	OnlineAtZero.Add(&OnlineClient);
 	OnlineAtZero.Add(&DefaultClient);
 
+	TArray<const FMTFResolvedRoleConfig*> RenderingAtZero;
+	RenderingAtZero.Add(&RenderingClient);
+	RenderingAtZero.Add(&DefaultClient);
+
 	const FGuid DefaultGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, DefaultPair);
 	const FGuid ExternalAtZeroGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, ExternalAtZero);
 
@@ -115,6 +607,10 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 	AssertTrue(TEXT("An external-session client changes the claim identity"), ExternalAtZeroGuid != DefaultGuid);
 	AssertTrue(TEXT("Moving the external role to another slot changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, ExternalAtOne) != ExternalAtZeroGuid);
 	AssertTrue(TEXT("Online services alone change the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, OnlineAtZero) != DefaultGuid);
+
+	// A prewarmed slot spawned under -NullRHI stamps the default identity, so a rendering role must not fold to it.
+	AssertTrue(TEXT("A rendering client alone changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, RenderingAtZero) != DefaultGuid);
+	AssertTrue(TEXT("A rendering client is distinct from an online-services client"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, RenderingAtZero) != UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, OnlineAtZero));
 
 	FMTFResolvedRoleConfig ExternalServer;
 	ExternalServer.SessionAuthority = EMTFSessionAuthority::External;
@@ -137,6 +633,30 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 
 	AssertTrue(TEXT("A spec-declared worker binary changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, StandaloneAtZero) != DefaultGuid);
 	AssertTrue(TEXT("A spec-declared base dir changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, BaseDirAtZero) != DefaultGuid);
+
+	const TArray<FString> NoClientArgs = { FString(), FString() };
+	const TArray<FString> ArgsAtZero = { TEXT("-SomeSuiteFlag"), FString() };
+	const TArray<FString> ArgsAtOne = { FString(), TEXT("-SomeSuiteFlag") };
+
+	const FGuid ServerFlagGuid = UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs);
+
+	AssertTrue(TEXT("All-empty extra args leave the claim identity unchanged"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), NoClientArgs) == BaseGuid);
+	AssertTrue(TEXT("Extra server args change the claim identity"), ServerFlagGuid != BaseGuid);
+	AssertTrue(TEXT("Extra client args change the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero) != BaseGuid);
+	AssertTrue(TEXT("Moving extra args to another client changes the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero) != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtOne));
+	AssertTrue(TEXT("Extra args at a non-zero client index alone change the claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtOne) != BaseGuid);
+	AssertTrue(TEXT("Different extra-arg content produces a different claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-FlagA"), NoClientArgs) != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-FlagB"), NoClientArgs));
+	AssertTrue(TEXT("Server and client extra args with the same content fold differently"), ServerFlagGuid != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero));
+	AssertTrue(TEXT("Extra-args folding is deterministic"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs) == ServerFlagGuid);
+
+	const UModularTestSuite* HooksSuite = GetDefault<UMTFAcc_SuiteHooks_Suite>();
+
+	FGuid ExpectedIdentity = UE::MTF::FoldTimeoutStateIntoConfigGuid(HooksSuite->GetWorkerConfigurationGuid());
+	ExpectedIdentity = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(ExpectedIdentity, DefaultServer, DefaultPair);
+	ExpectedIdentity = UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(ExpectedIdentity, HooksSuite->GetExtraServerCmdlineArgs(), { HooksSuite->GetExtraClientCmdlineArgs(0), HooksSuite->GetExtraClientCmdlineArgs(1) });
+
+	AssertTrue(TEXT("The suite claim identity composes the three folds"), UE::MTF::E2E::ComputeSuiteClaimIdentity(HooksSuite, DefaultServer, DefaultPair) == ExpectedIdentity);
+	AssertTrue(TEXT("A null suite folds the claim identity from the null guid"), UE::MTF::E2E::ComputeSuiteClaimIdentity(nullptr, DefaultServer, DefaultPair) == UE::MTF::FoldTimeoutStateIntoConfigGuid(FGuid()));
 }
 
 FString USelfTest_BasicAssertions::GetTags_Implementation() const
@@ -170,6 +690,122 @@ void USelfTest_RequiredPluginGate::RunTest_Implementation(UModularTestSuite* Sui
 
 void USelfTest_DependencyMountPlan_Spec::Define()
 {
+	struct FScopedContentPreparer : IModularTestContentPreparer
+	{
+		FScopedContentPreparer()
+		{
+			IModularFeatures::Get().RegisterModularFeature(FeatureName, this);
+		}
+
+		~FScopedContentPreparer()
+		{
+			IModularFeatures::Get().UnregisterModularFeature(FeatureName, this);
+		}
+
+		bool PrepareTestCompanion(const IPlugin& Plugin, FString& OutError) override
+		{
+			PreparedPlugins.Add(Plugin.GetName());
+			OutError = Error;
+			return bSucceeds;
+		}
+
+		void ReleaseTestCompanion(const IPlugin& Plugin) override
+		{
+			ReleasedPlugins.Add(Plugin.GetName());
+		}
+
+		TArray<FString> PreparedPlugins;
+		TArray<FString> ReleasedPlugins;
+		FString Error;
+		bool bSucceeds = true;
+	};
+
+	Describe(TEXT("Requested companion content preparation"), [this]()
+	{
+		It(TEXT("runs only when requested and supports repeat preparation of that companion"), [this]()
+		{
+			FScopedContentPreparer Preparer;
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+			TEST_ASSERT_TRUE(TEXT("Registering a provider does not prepare anything"), Preparer.PreparedPlugins.IsEmpty());
+
+			FString Error;
+			TEST_ASSERT_TRUE(TEXT("First preparation succeeds"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_ASSERT_TRUE(TEXT("Repeated preparation succeeds"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_REQUIRE_EQUAL_INT(TEXT("Exactly two explicit calls"), Preparer.PreparedPlugins.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Only the requested companion is passed"), Preparer.PreparedPlugins[0], Plugin->GetName());
+			TEST_ASSERT_EQUAL_STRING(TEXT("Repeat names the same companion"), Preparer.PreparedPlugins[1], Plugin->GetName());
+		});
+
+		It(TEXT("propagates a preparation failure and does not invoke later providers"), [this]()
+		{
+			FScopedContentPreparer First;
+			FScopedContentPreparer Second;
+
+			// Modular features have no registration-order guarantee. Test short-circuiting
+			// in the actual dispatch order rather than imposing an unrelated ordering policy.
+			const TArray<IModularTestContentPreparer*> Registered = IModularFeatures::Get()
+				.GetModularFeatureImplementations<IModularTestContentPreparer>(IModularTestContentPreparer::FeatureName);
+			const bool bFirstRunsFirst = Registered.IndexOfByKey(&First) < Registered.IndexOfByKey(&Second);
+			FScopedContentPreparer& Failing = bFirstRunsFirst ? First : Second;
+			FScopedContentPreparer& Later = bFirstRunsFirst ? Second : First;
+			Failing.bSucceeds = false;
+			Failing.Error = TEXT("fixture import is not ready");
+
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+
+			FString Error;
+			TEST_ASSERT_FALSE(TEXT("Failure reaches the caller"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Original reason is preserved"), Error, Failing.Error);
+			TEST_ASSERT_TRUE(TEXT("Later provider is not called"), Later.PreparedPlugins.IsEmpty());
+		});
+
+		It(TEXT("names the companion when a rejecting provider supplies no diagnostic"), [this]()
+		{
+			FScopedContentPreparer Failing;
+			Failing.bSucceeds = false;
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+
+			FString Error;
+			TEST_ASSERT_FALSE(TEXT("Failure reaches the caller"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_ASSERT_TRUE(TEXT("Fallback identifies the companion"), Error.Contains(Plugin->GetName()));
+		});
+
+		It(TEXT("unregisters providers and clears an earlier failure on success"), [this]()
+		{
+			IModularFeatures& Features = IModularFeatures::Get();
+			const int32 OriginalCount = Features.GetModularFeatureImplementationCount(IModularTestContentPreparer::FeatureName);
+			{
+				FScopedContentPreparer Preparer;
+				TEST_ASSERT_EQUAL_INT(TEXT("Scoped provider is registered"), Features.GetModularFeatureImplementationCount(IModularTestContentPreparer::FeatureName), OriginalCount + 1);
+			}
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Scoped provider is removed"), Features.GetModularFeatureImplementationCount(IModularTestContentPreparer::FeatureName), OriginalCount);
+
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+			FString Error(TEXT("earlier failure"));
+			TEST_ASSERT_TRUE(TEXT("Preparation succeeds after unregister"), UE::MTF::PrepareTestCompanionContent(*Plugin, Error));
+			TEST_ASSERT_TRUE(TEXT("Earlier error is cleared"), Error.IsEmpty());
+		});
+
+		It(TEXT("runs every registered provider's release, independent of preparation"), [this]()
+		{
+			FScopedContentPreparer Preparer;
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestFrameworkTests"));
+			TEST_REQUIRE_TRUE(TEXT("Running companion exists"), Plugin.IsValid());
+			TEST_ASSERT_TRUE(TEXT("Registering a provider does not release anything"), Preparer.ReleasedPlugins.IsEmpty());
+
+			UE::MTF::ReleaseTestCompanionContent(*Plugin);
+			UE::MTF::ReleaseTestCompanionContent(*Plugin);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Exactly two release calls"), Preparer.ReleasedPlugins.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Only the requested companion is passed"), Preparer.ReleasedPlugins[0], Plugin->GetName());
+			TEST_ASSERT_TRUE(TEXT("Never prepared is not a precondition"), Preparer.PreparedPlugins.IsEmpty());
+		});
+	});
+
 	auto MakeFacts = [](bool bExplicitlyLoaded, TArray<FString> Dependencies)
 	{
 		UE::MTF::FMTFPluginMountFacts Facts;
@@ -437,6 +1073,95 @@ void USelfTest_Discovery::RunTest_Implementation(UModularTestSuite* Suite)
 #else
 	AddError(TEXT("Discovery test requires WITH_MODULAR_TEST_RUNNER"));
 #endif
+}
+
+#if WITH_MODULAR_TEST_RUNNER
+void USelfTest_DiscoveryProviderJoin::FDeferredJoinProbeProvider::OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete)
+{
+	bWasInvoked = true;
+
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		[this, CapturedOwningTestWeak = OwningTestWeak, OnComplete = MoveTemp(OnComplete)](float DeltaSeconds) mutable
+		{
+			if (!CapturedOwningTestWeak.IsValid())
+			{
+				return false;
+			}
+
+			if (--RemainingTicksBeforeComplete > 0)
+			{
+				return true;
+			}
+
+			OnComplete();
+			return false;
+		}), 0.0f);
+}
+
+void USelfTest_DiscoveryProviderJoin::FImmediateJoinProbeProvider::OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete)
+{
+	bWasInvoked = true;
+	OnComplete();
+}
+#endif
+
+void USelfTest_DiscoveryProviderJoin::Setup_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	SlowProvider.OwningTestWeak = this;
+
+	IModularFeatures::Get().RegisterModularFeature(IModularTestDiscoveryProvider::FeatureName, &SlowProvider);
+	IModularFeatures::Get().RegisterModularFeature(IModularTestDiscoveryProvider::FeatureName, &FastProvider);
+
+	// Fake companion name: any real registered provider (e.g. Verse's) sees no matching plugin and no-ops.
+	TWeakObjectPtr<USelfTest_DiscoveryProviderJoin> WeakThis(this);
+
+	FModularTestRunner::NotifyDiscoveryProvidersOfMountedCompanions({ TEXT("SelfTest_DiscoveryProviderJoinProbe") },
+		[WeakThis]()
+		{
+			if (WeakThis.IsValid())
+			{
+				WeakThis->bDiscoveryCompleted = true;
+			}
+		});
+#endif
+}
+
+bool USelfTest_DiscoveryProviderJoin::IsSetupComplete_Implementation()
+{
+#if WITH_MODULAR_TEST_RUNNER
+	++SetupPollCount;
+	return bDiscoveryCompleted;
+#else
+	return true;
+#endif
+}
+
+void USelfTest_DiscoveryProviderJoin::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	TEST_ASSERT_TRUE(TEXT("Slow provider's OnTestCompanionsMounted was invoked"), SlowProvider.bWasInvoked);
+	TEST_ASSERT_TRUE(TEXT("Fast provider's OnTestCompanionsMounted was invoked"), FastProvider.bWasInvoked);
+
+	// FastProvider alone would resolve the join on the very first poll. Reaching completion
+	// only after multiple polls proves the join waited for SlowProvider too, rather than
+	// finalizing as soon as the fastest registered provider reported in.
+	TEST_ASSERT_TRUE(TEXT("Join waited for the slower provider, not just the fastest"), SetupPollCount > 1);
+#else
+	AddError(TEXT("DiscoveryProviderJoin test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_DiscoveryProviderJoin::BeginDestroy()
+{
+#if WITH_MODULAR_TEST_RUNNER
+	// BeginDestroy runs unconditionally as part of normal UObject teardown, unlike
+	// Teardown_Implementation which the framework skips on a cancelled/superseded run.
+	IModularFeatures::Get().UnregisterModularFeature(IModularTestDiscoveryProvider::FeatureName, &SlowProvider);
+	IModularFeatures::Get().UnregisterModularFeature(IModularTestDiscoveryProvider::FeatureName, &FastProvider);
+#endif
+
+	Super::BeginDestroy();
 }
 
 bool USelfTest_PythonDiscovery::ShouldSkip_Implementation(FString& OutReason) const
@@ -1526,6 +2251,116 @@ void USelfTest_ConfigCategoryDowngradedOnlyWhenTolerant::RunTest_Implementation(
 #endif
 }
 
+void USelfTest_ExpectedErrorDoesNotSpendCaptureBudget::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FErrorLogCapture Capture;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Inner->AddExpectedError(TEXT("ambient boot noise"), -1);
+
+	Capture.SetCurrentTest(Inner);
+
+	for (int32 Index = 0; Index < FErrorLogCapture::MaxCapturedErrors + 2; ++Index)
+	{
+		Capture.Serialize(TEXT("ambient boot noise"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestNoise")));
+	}
+
+	Capture.Serialize(TEXT("the one real failure"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestReal")));
+
+	Capture.SetCurrentTest(nullptr);
+
+	bool bRealErrorRecorded = false;
+	for (const FAutomationExecutionEntry& Entry : Inner->GetExecutionInfo().GetEntries())
+	{
+		if (Entry.Event.Message.Contains(TEXT("the one real failure")))
+		{
+			bRealErrorRecorded = true;
+		}
+	}
+
+	AssertTrue(TEXT("Real error survives a flood of expected ones"), bRealErrorRecorded);
+#else
+	AddError(TEXT("Expected-error budget test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_ExpectedErrorTallyCountsPastCap::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FErrorLogCapture Capture;
+
+	const int32 Occurrences = FErrorLogCapture::MaxCapturedErrors + 2;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Inner->AddExpectedError(TEXT("repeated boot warning"), Occurrences);
+
+	Capture.SetCurrentTest(Inner);
+
+	for (int32 Index = 0; Index < Occurrences; ++Index)
+	{
+		Capture.Serialize(TEXT("repeated boot warning"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestRepeat")));
+	}
+
+	Capture.SetCurrentTest(nullptr);
+
+	AssertTrue(TEXT("Every match past the budget still tallies"), Inner->HasMetExpectedErrors());
+#else
+	AddError(TEXT("Expected-error tally test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_UnexpectedErrorsStillCap::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FErrorLogCapture Capture;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+
+	// A registered pattern none of the flood matches: without it the capture short-circuits on the
+	// empty-mirror fast-out and a match loop that answered "expected" for everything would still pass.
+	Inner->AddExpectedError(TEXT("a pattern nothing here matches"), -1);
+
+	Capture.SetCurrentTest(Inner);
+
+	for (int32 Index = 0; Index < FErrorLogCapture::MaxCapturedErrors + 5; ++Index)
+	{
+		Capture.Serialize(TEXT("unexpected failure"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestUncapped")));
+	}
+
+	Capture.SetCurrentTest(nullptr);
+
+	AssertEqual_Int(TEXT("Unexpected errors cap with one marker entry"), Inner->GetExecutionInfo().GetErrorTotal(), FErrorLogCapture::MaxCapturedErrors + 1);
+#else
+	AddError(TEXT("Captured-error cap test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_ExpectedErrorMatchesFlattenedText::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FErrorLogCapture Capture;
+
+	const int32 Occurrences = FErrorLogCapture::MaxCapturedErrors + 2;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Inner->AddExpectedError(TEXT("split across lines"), Occurrences);
+
+	Capture.SetCurrentTest(Inner);
+
+	for (int32 Index = 0; Index < Occurrences; ++Index)
+	{
+		Capture.Serialize(TEXT("split across\nlines"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestMultiline")));
+	}
+
+	Capture.SetCurrentTest(nullptr);
+
+	AssertTrue(TEXT("Multi-line message matches the pattern its flattened form matches"), Inner->HasMetExpectedErrors());
+#else
+	AddError(TEXT("Flattened-match test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
 void USelfTest_SuspendedErrorDowngradedToWarning::RunTest_Implementation(UModularTestSuite* Suite)
 {
 #if WITH_MODULAR_TEST_RUNNER
@@ -2252,7 +3087,8 @@ void USelfTest_RunOverridesLifecycle::RunTest_Implementation(UModularTestSuite* 
 		if (bSavedApplied && !UE::MTF::AreRunOverridesApplied())
 		{
 			// Re-apply first so the enclosing run's release still finds its flag set; the setters below restore the exact values.
-			UE::MTF::ApplyRunOverrides(FModularTestRunOverrides{ SavedSuppressed, SavedScale, SavedRecycle });
+			// Knobs only: the paired calls below nest inside the run's holds, so a full apply here would leak a hold past the run.
+			UE::MTF::ApplyRunOverrideKnobs(FModularTestRunOverrides{ SavedSuppressed, SavedScale, SavedRecycle });
 		}
 
 		UE::MTF::SetTimeoutsSuppressedOverride(SavedSuppressed);
@@ -2457,6 +3293,64 @@ void USelfTest_SuiteRunByDefault::RunTest_Implementation(UModularTestSuite* Suit
 #endif
 }
 
+void USelfTest_TagFilterOptOutBypass::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	USelfTest_OptOutStub* OptOut = NewObject<USelfTest_OptOutStub>(GetTransientPackage());
+	OptOut->StubName = TEXT("OptOutStub_TagFilterBypassProbe");
+
+	USelfTest_TestLevelOptOutStub* TestLevelOptOut = NewObject<USelfTest_TestLevelOptOutStub>(GetTransientPackage());
+
+	auto Passes = [](const TUniquePtr<FModularTestFilter>& Filter, const UModularTest* Test, const bool bTagFilterMatched)
+	{
+		const FString FullPath = Test->GetDisplayName().ToString();
+		return Filter->PassesFilter({ Test, FullPath, bTagFilterMatched });
+	};
+
+	{
+		TUniquePtr<FModularTestFilter> Filter = FModularTestRunParams::CreateNameFilter(FString(), false);
+		AssertTrue(TEXT("A positive tag match force-includes a suite-level opt-out test"), Passes(Filter, OptOut, true));
+		AssertFalse(TEXT("Without a tag match the bare sweep still declines the suite-level opt-out"), Passes(Filter, OptOut, false));
+		AssertTrue(TEXT("A positive tag match force-includes a test-level opt-out test"), Passes(Filter, TestLevelOptOut, true));
+		AssertFalse(TEXT("Without a tag match the bare sweep still declines the test-level opt-out"), Passes(Filter, TestLevelOptOut, false));
+	}
+
+	{
+		TUniquePtr<FModularTestFilter> Filter = FModularTestRunParams::CreateNameFilter(FString(), true);
+		AssertTrue(TEXT("RunAll with a positive tag match includes the opt-out"), Passes(Filter, OptOut, true));
+		AssertFalse(TEXT("RunAll without a tag match still declines the opt-out"), Passes(Filter, OptOut, false));
+	}
+
+	AssertTrue(TEXT("[X] selects on tags"), FModularTestRunner::IsPositiveTagFilterForTest(TEXT("[MTFSTagBypass_X]")));
+	AssertTrue(TEXT("[X] AND NOT [Y] selects on tags"), FModularTestRunner::IsPositiveTagFilterForTest(TEXT("[MTFSTagBypass_X] AND NOT [MTFSTagBypass_Y]")));
+	AssertFalse(TEXT("NOT [X] is exclusionary, not positive"), FModularTestRunner::IsPositiveTagFilterForTest(TEXT("NOT [MTFSTagBypass_X]")));
+	AssertFalse(TEXT("An empty expression is not positive"), FModularTestRunner::IsPositiveTagFilterForTest(FString()));
+#endif
+}
+
+TSubclassOf<UModularTestSuite> USelfTest_TaggedOptOutStub::GetTestSuite_Implementation() const
+{
+	return UOptOutSuite::StaticClass();
+}
+
+FString USelfTest_TaggedOptOutStub::GetTags_Implementation() const
+{
+	return TEXT("[MTFSelfForceRun]");
+}
+
+void USelfTest_TaggedOptOutStub::RunTest_Implementation(UModularTestSuite* Suite)
+{
+}
+
+bool USelfTest_TestLevelOptOutStub::ShouldRunByDefault_Implementation() const
+{
+	return false;
+}
+
+void USelfTest_TestLevelOptOutStub::RunTest_Implementation(UModularTestSuite* Suite)
+{
+}
+
 void UMTFLiveEventsCaptureSuite::SetupTestSuite_Implementation()
 {
 	CaptureHandle = FModularTestLiveEvents::Get().OnPhaseEvent.AddUObject(this, &UMTFLiveEventsCaptureSuite::HandlePhaseEvent);
@@ -2519,6 +3413,26 @@ static TOptional<FModularTestConfig> ParseTestConfigJsonForTest(const FString& J
 	}
 
 	return Config;
+}
+
+static bool ParseEntriesArrayJsonForTest(const FString& Json, const FString& SourceLabel, FModularTestConfig& OutConfig)
+{
+	TSharedPtr<FJsonValue> RootValue;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+
+	if (!FJsonSerializer::Deserialize(Reader, RootValue) || !RootValue.IsValid())
+	{
+		return false;
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* ArrayValues = nullptr;
+
+	if (!RootValue->TryGetArray(ArrayValues) || !ArrayValues)
+	{
+		return false;
+	}
+
+	return FModularTestDiscovery::ParseEntriesArrayForTest(*ArrayValues, SourceLabel, OutConfig);
 }
 
 #endif
@@ -2688,7 +3602,7 @@ void USelfTest_TestConfig_Spec::Define()
 
 		It(TEXT("rejects a Then child that duplicates another entry's TestPlugin"), [this]()
 		{
-			AddExpectedError(TEXT("duplicates TestPlugin"), -1);
+			AddExpectedError(TEXT("which cannot be sliced"), -1);
 
 			const FString Json = TEXT(R"json(
 				[
@@ -2713,6 +3627,280 @@ void USelfTest_TestConfig_Spec::Define()
 
 			TOptional<FModularTestConfig> Config = ParseTestConfigJsonForTest(Json, TEXT("fixture://then-cycle"));
 			TEST_ASSERT_FALSE(TEXT("Cycle rejected"), Config.IsSet());
+		});
+
+		It(TEXT("keeps three sibling slices of one companion in declaration order"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "Suites": ["UFirstSuite"] },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Smoke]" },
+					{ "TestPlugin": "FooTests", "Suites": ["UThirdSuite"], "TagFilter": "[Nightly]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Three slices of one companion parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://three-slices"), Config));
+			TEST_REQUIRE_EQUAL_INT(TEXT("All three slices survive"), Config.Entries.Num(), 3);
+			TEST_ASSERT_EQUAL_INT(TEXT("All three name the one companion"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests"))).Num(), 3);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The first slice kept its one suite"), Config.Entries[0].Suites.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Declaration order puts the suite-only slice first"), Config.Entries[0].Suites[0], TEXT("UFirstSuite"));
+			TEST_ASSERT_TRUE(TEXT("The first slice carries no tag filter"), Config.Entries[0].TagFilter.IsEmpty());
+
+			TEST_ASSERT_TRUE(TEXT("The tag-only slice names no suite"), Config.Entries[1].Suites.IsEmpty());
+			TEST_ASSERT_EQUAL_STRING(TEXT("And it is the second slice"), Config.Entries[1].TagFilter, TEXT("[Smoke]"));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The third slice kept its one suite"), Config.Entries[2].Suites.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The third slice keeps its own suite"), Config.Entries[2].Suites[0], TEXT("UThirdSuite"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The third slice keeps its own tag filter"), Config.Entries[2].TagFilter, TEXT("[Nightly]"));
+		});
+
+		It(TEXT("FindMatchingEntries lists only the matching slices, in declaration order"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[First]" },
+					{ "TestPlugin": "BarTests", "TagFilter": "[Bar]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Second]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Interleaved slices parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://interleaved-slices"), Config));
+
+			const TArray<const FModularTestConfigEntry*> FooMatches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Only the two FooTests slices match"), FooMatches.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The slice declared first is listed first"), FooMatches[0]->TagFilter, TEXT("[First]"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The slice declared past BarTests is listed second"), FooMatches[1]->TagFilter, TEXT("[Second]"));
+
+			const TArray<const FModularTestConfigEntry*> BarMatches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("BarTests")));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The companion named once matches only itself"), BarMatches.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("And carries its own tag filter"), BarMatches[0]->TagFilter, TEXT("[Bar]"));
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A ref no entry names matches nothing"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("BazTests"))).Num(), 0);
+		});
+
+		It(TEXT("FindMatchingEntry still answers with the first of several slices"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[First]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Second]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Two slices parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://first-of-several"), Config));
+
+			const FModularTestConfigEntry* FirstMatch = Config.FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+			const TArray<const FModularTestConfigEntry*> AllMatches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+
+			TEST_REQUIRE_TRUE(TEXT("The singular lookup still answers"), FirstMatch != nullptr);
+			TEST_REQUIRE_EQUAL_INT(TEXT("There really are several to choose between"), AllMatches.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("It answers with the slice declared first"), FirstMatch->TagFilter, TEXT("[First]"));
+			TEST_ASSERT_TRUE(TEXT("And that is the entry the plural lookup lists first"), FirstMatch == AllMatches[0]);
+		});
+
+		It(TEXT("keeps an unscoped slice beside a scoped slice of the same companion"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests" },
+					{ "TestPlugin": "FooTests", "Suites": ["UScopedSuite"], "TagFilter": "[Smoke]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("The pair parses"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://open-and-scoped"), Config));
+
+			const TArray<const FModularTestConfigEntry*> Matches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both slices are kept"), Matches.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("The unscoped slice names no suite"), Matches[0]->Suites.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("The unscoped slice carries no tag filter"), Matches[0]->TagFilter.IsEmpty());
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The scoped slice kept its one suite"), Matches[1]->Suites.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The scoped slice keeps its own suite"), Matches[1]->Suites[0], TEXT("UScopedSuite"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The scoped slice keeps its own tag filter"), Matches[1]->TagFilter, TEXT("[Smoke]"));
+		});
+
+		It(TEXT("keeps two slices that differ only by the suites they name"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "Suites": ["UFirstSuite"] },
+					{ "TestPlugin": "FooTests", "Suites": ["USecondSuite"] }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Slices differing only by Suites parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://suite-slices"), Config));
+
+			const TArray<const FModularTestConfigEntry*> Matches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both slices are kept"), Matches.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("The first slice admits the suite it named"), FModularTestRunner::DoesEntryAllowSuite(*Matches[0], TEXT("UFirstSuite")));
+			TEST_ASSERT_FALSE(TEXT("The first slice does not inherit the second's suite"), FModularTestRunner::DoesEntryAllowSuite(*Matches[0], TEXT("USecondSuite")));
+			TEST_ASSERT_TRUE(TEXT("The second slice admits the suite it named"), FModularTestRunner::DoesEntryAllowSuite(*Matches[1], TEXT("USecondSuite")));
+			TEST_ASSERT_FALSE(TEXT("The second slice does not inherit the first's suite"), FModularTestRunner::DoesEntryAllowSuite(*Matches[1], TEXT("UFirstSuite")));
+		});
+
+		It(TEXT("rejects the whole descriptor when a Then child names a sliced companion"), [this]()
+		{
+			AddExpectedError(TEXT("which cannot be sliced"), -1);
+
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "BarTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "BarTests", "TagFilter": "[Slow]" },
+					{ "TestPlugin": "FooTests", "Then": [ { "TestPlugin": "BarTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_ASSERT_FALSE(TEXT("A prerequisite that is also sliced is rejected"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://sliced-prereq"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("The slices that had already parsed go with it"), Config.Entries.Num(), 0);
+		});
+
+		It(TEXT("still rejects a Then cycle declared beside sibling slices"), [this]()
+		{
+			AddExpectedError(TEXT("forms a cycle"), -1);
+
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Slow]" },
+					{ "TestPlugin": "LoopTests", "Then": [ { "TestPlugin": "LoopTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_ASSERT_FALSE(TEXT("The cycle is still rejected"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://slices-and-cycle"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("Entries are reset on rejection"), Config.Entries.Num(), 0);
+		});
+
+		It(TEXT("still rejects the whole descriptor when one of two slices has an unknown field"), [this]()
+		{
+			AddExpectedError(TEXT("has unknown field"), -1);
+
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "Suites": ["UFirstSuite"] },
+					{ "TestPlugin": "FooTests", "Suite": "USecondSuite" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_ASSERT_FALSE(TEXT("The unknown field still rejects the descriptor"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://slice-unknown-field"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("The slice that parsed cleanly goes with it"), Config.Entries.Num(), 0);
+		});
+
+		It(TEXT("keeps four slices of one companion that differ only by tag filter"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[!JIP]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast][!JIP]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Nightly]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Four overlapping tag slices parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://four-tag-slices"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("All four survive as distinct entries"), Config.Entries.Num(), 4);
+			TEST_ASSERT_EQUAL_INT(TEXT("All four match the one companion"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests"))).Num(), 4);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Declaration order is preserved across all four"), Config.Entries[2].TagFilter, TEXT("[Fast][!JIP]"));
+		});
+
+		It(TEXT("keeps slices of two different companions independent of each other"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "BarTests", "Suites": ["UBarSuite"] },
+					{ "TestPlugin": "FooTests", "TagFilter": "[!JIP]" },
+					{ "TestPlugin": "BarTests", "TagFilter": "[Smoke]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Interleaved slices of two companions parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://two-companion-slices"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("Every entry survives"), Config.Entries.Num(), 4);
+			TEST_ASSERT_EQUAL_INT(TEXT("Foo matches only its own two slices"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests"))).Num(), 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("Bar matches only its own two slices"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("BarTests"))).Num(), 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("A companion named by no entry matches nothing"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("BazTests"))).Num(), 0);
+		});
+
+		It(TEXT("keeps a slice that repeats an identical earlier slice"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("An exact duplicate slice still parses"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://identical-slices"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("Both entries are kept rather than deduplicated at parse time"), Config.Entries.Num(), 2);
+		});
+
+		It(TEXT("rejects a sliced companion on either end of a Then edge"), [this]()
+		{
+			// Exact count, so a rejection that stops logging or takes a different path fails the test.
+			AddExpectedError(TEXT("cannot be sliced"), 2);
+
+			const FString PrerequisiteSliced = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "Then": [ { "TestPlugin": "BarTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig PrerequisiteConfig;
+			TEST_ASSERT_FALSE(TEXT("A sliced prerequisite rejects the descriptor"), ParseEntriesArrayJsonForTest(PrerequisiteSliced, TEXT("fixture://sliced-prereq"), PrerequisiteConfig));
+
+			const FString DependentSliced = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "Then": [ { "TestPlugin": "BarTests" } ] },
+					{ "TestPlugin": "BarTests", "TagFilter": "[Fast]" }
+				]
+			)json");
+
+			FModularTestConfig DependentConfig;
+			TEST_ASSERT_FALSE(TEXT("A sliced dependent rejects the descriptor too"), ParseEntriesArrayJsonForTest(DependentSliced, TEXT("fixture://sliced-dependent"), DependentConfig));
+		});
+
+		It(TEXT("rejects a sliced Then companion regardless of which entry is declared first"), [this]()
+		{
+			AddExpectedError(TEXT("cannot be sliced"), 1);
+
+			const FString SliceFirst = TEXT(R"json(
+				[
+					{ "TestPlugin": "BarTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "Then": [ { "TestPlugin": "BarTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig SliceFirstConfig;
+
+			// Order independence is what stops a Then duplicate banding a dependent ahead of its own prerequisite.
+			TEST_ASSERT_FALSE(TEXT("The slice declared before the Then still rejects"), ParseEntriesArrayJsonForTest(SliceFirst, TEXT("fixture://slice-before-then"), SliceFirstConfig));
 		});
 
 		It(TEXT("parses object shorthand to a single entry"), [this]()
@@ -2982,6 +4170,586 @@ void USelfTest_TestConfig_Spec::Define()
 		});
 	});
 
+	Describe(TEXT("File scope narrowing"), [this]()
+	{
+		// MTF's own capture drops warning logs unless bCaptureWarningLogs is on, so AddExpectedError cannot see one.
+		struct FScopedWarningSink : FOutputDevice
+		{
+			explicit FScopedWarningSink(const TCHAR* InNeedle)
+				: Needle(InNeedle)
+			{
+				GLog->AddOutputDevice(this);
+			}
+
+			virtual ~FScopedWarningSink()
+			{
+				GLog->RemoveOutputDevice(this);
+			}
+
+			virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+			{
+				if (Verbosity == ELogVerbosity::Warning && FCString::Strifind(Message, *Needle) != nullptr)
+				{
+					++MatchCount;
+				}
+			}
+
+			// The redirector can hand records to devices off the logging thread, so drain it before reading the tally.
+			int32 FlushAndCountMatches()
+			{
+				GLog->FlushThreadedLogs();
+				return MatchCount;
+			}
+
+			FString Needle;
+			int32 MatchCount = 0;
+		};
+
+		It(TEXT("ANDs the file TagFilter onto the resolved entry's own filter"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.TagFilter = TEXT("[Smoke]");
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.TagFilter = TEXT("[Critical]");
+
+			TEST_REQUIRE_FALSE(TEXT("Resolved entry carries a filter to compose onto"), ResolvedEntry.TagFilter.IsEmpty());
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_STRING(TEXT("File filter ANDs onto the entry filter"), Narrowed->TagFilter, TEXT("([Critical]) AND ([Smoke])"));
+		});
+
+		It(TEXT("uses the file TagFilter alone when the resolved entry has none"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.TagFilter = TEXT("[Critical]");
+
+			TEST_REQUIRE_TRUE(TEXT("Resolved entry starts unfiltered"), ResolvedEntry.TagFilter.IsEmpty());
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_STRING(TEXT("File filter stands alone"), Narrowed->TagFilter, TEXT("[Critical]"));
+		});
+
+		It(TEXT("intersects the file Suites with a resolved entry that lists suites"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite"), TEXT("UBarSuite") };
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.Suites = { TEXT("UBarSuite"), TEXT("UBazSuite") };
+
+			TEST_REQUIRE_TRUE(TEXT("Resolved entry allows UFooSuite before narrowing"), FModularTestRunner::DoesEntryAllowSuite(ResolvedEntry, TEXT("UFooSuite")));
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the shared suite survives"), Narrowed->Suites.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("Shared suite stays allowed"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UBarSuite")));
+			TEST_ASSERT_FALSE(TEXT("Suite only the resolved entry listed is dropped"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UFooSuite")));
+			TEST_ASSERT_FALSE(TEXT("Suite only the file listed is not added"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UBazSuite")));
+		});
+
+		It(TEXT("takes the file Suites when the resolved entry lists none"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.Suites = { TEXT("UBarSuite") };
+
+			TEST_REQUIRE_TRUE(TEXT("Resolved entry allows UFooSuite before narrowing"), FModularTestRunner::DoesEntryAllowSuite(ResolvedEntry, TEXT("UFooSuite")));
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_INT(TEXT("File list becomes the allow-list"), Narrowed->Suites.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("File suite allowed"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UBarSuite")));
+			TEST_ASSERT_FALSE(TEXT("Everything the file did not name is excluded"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UFooSuite")));
+		});
+
+		It(TEXT("drops the entry and warns when the file and the resolved entry share no suite"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.Suites = { TEXT("UBarSuite") };
+
+			TEST_REQUIRE_TRUE(TEXT("Resolved entry allows its own suite before narrowing"), FModularTestRunner::DoesEntryAllowSuite(ResolvedEntry, TEXT("UFooSuite")));
+
+			FScopedWarningSink Sink(TEXT("contributes no tests"));
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_ASSERT_FALSE(TEXT("A suite filter that selects nothing runs nothing"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_INT(TEXT("The drop is announced once in the log"), Sink.FlushAndCountMatches(), 1);
+		});
+
+		It(TEXT("leaves an entry untouched when the file asks for neither Suites nor TagFilter"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+			ResolvedEntry.TagFilter = TEXT("[Smoke]");
+			ResolvedEntry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("CompanionB"));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_STRING(TEXT("TestPlugin preserved"), Narrowed->TestPlugin.ToString(), TEXT("CompanionA"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("TagFilter preserved verbatim"), Narrowed->TagFilter, TEXT("[Smoke]"));
+			TEST_ASSERT_EQUAL_INT(TEXT("Suites preserved"), Narrowed->Suites.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("Declared suite still allowed"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UFooSuite")));
+			TEST_ASSERT_FALSE(TEXT("Allow-list not widened"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UBarSuite")));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Then prerequisite preserved"), Narrowed->DependsOnCompanion.ToString(), TEXT("CompanionB"));
+		});
+
+		It(TEXT("keeps a duplicate companion entry instead of discarding it"), [this]()
+		{
+			FModularTestConfig FirstResolved;
+			FirstResolved.SourceLabel = TEXT("fixture://first");
+
+			FModularTestConfigEntry FirstEntry;
+			FirstEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			FirstEntry.Suites = { TEXT("UFooSuite") };
+			FirstResolved.Entries.Add(FirstEntry);
+
+			FModularTestConfig SecondResolved;
+			SecondResolved.SourceLabel = TEXT("fixture://second");
+
+			FModularTestConfigEntry DuplicateEntry;
+			DuplicateEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			SecondResolved.Entries.Add(DuplicateEntry);
+
+			FModularTestConfigEntry SecondEntry;
+			SecondEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionB"));
+			SecondResolved.Entries.Add(SecondEntry);
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), nullptr, FirstResolved);
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), nullptr, SecondResolved);
+
+			const FModularTestConfig* Merged = ConfigsByParent.Find(TEXT("SharedParent"));
+			TEST_REQUIRE_TRUE(TEXT("Parent present"), Merged != nullptr);
+			TEST_ASSERT_EQUAL_INT(TEXT("Duplicate companion kept alongside the new one"), Merged->Entries.Num(), 3);
+			TEST_ASSERT_EQUAL_STRING(TEXT("First config keeps the source label"), Merged->SourceLabel, TEXT("fixture://first"));
+
+			const FModularTestConfigEntry* KeptFirst = Merged->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("CompanionA")));
+			TEST_REQUIRE_TRUE(TEXT("First entry kept"), KeptFirst != nullptr);
+			TEST_ASSERT_TRUE(TEXT("First entry scope still runs"), FModularTestRunner::DoesEntryAllowSuite(*KeptFirst, TEXT("UFooSuite")));
+			TEST_ASSERT_FALSE(TEXT("The first entry is not widened by the duplicate"), FModularTestRunner::DoesEntryAllowSuite(*KeptFirst, TEXT("UBarSuite")));
+			TEST_ASSERT_TRUE(TEXT("The duplicate keeps its own open entry rather than being dropped"), Merged->Entries[1].Suites.IsEmpty());
+		});
+
+		// Every other record site in the waterfall completion is stale-guarded; an unguarded one lets a superseded run
+		// drop a failure reason into the run that replaced it.
+		LatentIt(TEXT("does not record a narrowed-away scope for a run that was superseded"), [this](TFunction<void()> Done)
+		{
+			struct FStaleScopeState
+			{
+				~FStaleScopeState()
+				{
+					IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+					UE::MTF::ResetCompanionFailureReasons();
+				}
+
+				UE::MTF::SelfTests::FMTFSelfTestResolverIsolation Isolation;
+				TSharedRef<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver> Resolver = MakeShared<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver>();
+			};
+			TSharedRef<FStaleScopeState> State = MakeShared<FStaleScopeState>();
+
+			// Kept outside State: the handler lives on the resolver State owns, so capturing State there cycles and the real resolvers never come back.
+			TSharedRef<bool> WentStale = MakeShared<bool>(false);
+
+			FModularTestConfig ResolvedConfig;
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("StaleScopeCompanion"));
+			ResolvedEntry.Suites = { TEXT("UOfferedSuite") };
+			ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("StaleScopeRef"));
+			ScopeEntry.Suites = { TEXT("USuiteTheParentDoesNotOffer") };
+
+			// Non-vacuity: the very inputs the stale run carries do produce a reason when a live run merges them.
+			TMap<FString, FModularTestConfig> ProbeConfigs;
+			TArray<FString> ProbeReasons;
+			{
+				FScopedWarningSink ProbeSink(TEXT("contributes no tests"));
+				FModularTestRunner::AddScopedConfigForParent(ProbeConfigs, TEXT("StaleScopeParent"), &ScopeEntry, ResolvedConfig, &ProbeReasons);
+			}
+			// Bound before the first require: an early return that skips Done hangs the spec until timeout.
+			ON_SCOPE_EXIT
+			{
+				Done();
+			};
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("These inputs really do narrow the parent away"), ProbeReasons.Num(), 1);
+
+			State->Resolver->OnResolvePluginTestConfigs = [WentStale, ResolvedConfig](TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()>)
+			{
+				TArray<FModularTestResolvedConfigResult> Results;
+
+				for (const FModularTestUnresolvedPluginRef& Requested : PluginsToResolve)
+				{
+					const TSharedRef<IModularTestResolvedConfigHandle> Handle = MakeShared<FBasicModularTestResolvedConfigHandle>(TEXT("StaleScopeResolved"), TEXT("StaleScopeParent"), ResolvedConfig, TWeakPtr<IModularTestResolver>());
+					Results.Add({ Requested, MakeValue(Handle) });
+				}
+
+				// Superseded between the resolver answering and the completion running, which is the race the guard covers.
+				*WentStale = true;
+
+				OnComplete(MoveTemp(Results));
+			};
+
+			IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &State->Resolver.Get());
+
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("StaleScopeRef")));
+			Params.RequestedScope.Entries.Add(ScopeEntry);
+
+			UE::MTF::ResetCompanionFailureReasons();
+			FScopedWarningSink Sink(TEXT("contributes no tests"));
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, State, WentStale](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				TEST_REQUIRE_TRUE(TEXT("The run really was superseded before its completion ran"), *WentStale);
+
+				FString StaleReason;
+				TEST_ASSERT_FALSE(TEXT("A superseded run records nothing into the run that replaced it"), UE::MTF::FindCompanionFailureReason(TEXT("StaleScopeRef"), StaleReason));
+			},
+			[WentStale]() { return *WentStale; });
+		});
+
+		// Ref, scope key and resolved parent are three different names here, so a lookup keyed on the parent cannot pass.
+		LatentIt(TEXT("applies a file scope keyed by the ref the caller named, not by the parent that ref resolves to"), [this](TFunction<void()> Done)
+		{
+			struct FScopeKeyingState
+			{
+				~FScopeKeyingState()
+				{
+					IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+				}
+
+				// Declared first so it isolates before Resolver registers, and restores after Resolver is unregistered.
+				UE::MTF::SelfTests::FMTFSelfTestResolverIsolation Isolation;
+				TSharedRef<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver> Resolver = MakeShared<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver>();
+			};
+			TSharedRef<FScopeKeyingState> State = MakeShared<FScopeKeyingState>();
+
+			State->Resolver->OnResolvePluginTestConfigs = [](TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()>)
+			{
+				FModularTestConfig ResolvedConfig;
+
+				FModularTestConfigEntry ResolvedEntry;
+				ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingCompanion"));
+				ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+				TArray<FModularTestResolvedConfigResult> Results;
+
+				for (const FModularTestUnresolvedPluginRef& Requested : PluginsToResolve)
+				{
+					const TSharedRef<IModularTestResolvedConfigHandle> Handle = MakeShared<FBasicModularTestResolvedConfigHandle>(TEXT("ScopeKeyingResolved"), TEXT("ScopeKeyingParent"), ResolvedConfig, TWeakPtr<IModularTestResolver>());
+					Results.Add({ Requested, MakeValue(Handle) });
+				}
+
+				OnComplete(MoveTemp(Results));
+			};
+
+			IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &State->Resolver.Get());
+
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingRef")));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingRef"));
+			ScopeEntry.Suites = { TEXT("UScopedSuite") };
+			Params.RequestedScope.Entries.Add(MoveTemp(ScopeEntry));
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done, State](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				// A TEST_REQUIRE below returns early, and a latent spec that never calls Done hangs instead of reporting.
+				ON_SCOPE_EXIT
+				{
+					Done();
+				};
+
+				const FModularTestConfig* Config = Result.Find(TEXT("ScopeKeyingParent"));
+
+				TEST_REQUIRE_TRUE(TEXT("The ref resolved to a parent spelled differently from itself"), Config != nullptr);
+
+				const FModularTestConfigEntry* Entry = Config->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingCompanion")));
+
+				TEST_REQUIRE_TRUE(TEXT("The companion entry survives the scope"), Entry != nullptr);
+				TEST_ASSERT_TRUE(TEXT("The scope keyed on the ref reached the resolved parent's entry"), FModularTestRunner::DoesEntryAllowSuite(*Entry, TEXT("UScopedSuite")));
+				TEST_ASSERT_FALSE(TEXT("Suites the ref did not name are excluded"), FModularTestRunner::DoesEntryAllowSuite(*Entry, TEXT("UOtherSuite")));
+			});
+		});
+
+		// Keying on the resolved parent would make this scope apply; keying on the caller's ref leaves the entry open.
+		LatentIt(TEXT("ignores a file scope keyed by the resolved parent name the caller never asked for"), [this](TFunction<void()> Done)
+		{
+			struct FParentKeyedScopeState
+			{
+				~FParentKeyedScopeState()
+				{
+					IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+				}
+
+				UE::MTF::SelfTests::FMTFSelfTestResolverIsolation Isolation;
+				TSharedRef<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver> Resolver = MakeShared<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver>();
+			};
+			TSharedRef<FParentKeyedScopeState> State = MakeShared<FParentKeyedScopeState>();
+
+			State->Resolver->OnResolvePluginTestConfigs = [](TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()>)
+			{
+				FModularTestConfig ResolvedConfig;
+
+				FModularTestConfigEntry ResolvedEntry;
+				ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingCompanion"));
+				ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+				TArray<FModularTestResolvedConfigResult> Results;
+
+				for (const FModularTestUnresolvedPluginRef& Requested : PluginsToResolve)
+				{
+					const TSharedRef<IModularTestResolvedConfigHandle> Handle = MakeShared<FBasicModularTestResolvedConfigHandle>(TEXT("ScopeKeyingResolved"), TEXT("ScopeKeyingParent"), ResolvedConfig, TWeakPtr<IModularTestResolver>());
+					Results.Add({ Requested, MakeValue(Handle) });
+				}
+
+				OnComplete(MoveTemp(Results));
+			};
+
+			IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &State->Resolver.Get());
+
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingRef")));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingParent"));
+			ScopeEntry.Suites = { TEXT("UScopedSuite") };
+			Params.RequestedScope.Entries.Add(MoveTemp(ScopeEntry));
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done, State](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				// A TEST_REQUIRE below returns early, and a latent spec that never calls Done hangs instead of reporting.
+				ON_SCOPE_EXIT
+				{
+					Done();
+				};
+
+				const FModularTestConfig* Config = Result.Find(TEXT("ScopeKeyingParent"));
+
+				TEST_REQUIRE_TRUE(TEXT("The parent still resolves"), Config != nullptr);
+
+				const FModularTestConfigEntry* Entry = Config->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingCompanion")));
+
+				TEST_REQUIRE_TRUE(TEXT("The companion entry is present"), Entry != nullptr);
+				TEST_ASSERT_TRUE(TEXT("A scope keyed on the parent is not applied"), Entry->Suites.IsEmpty());
+			});
+		});
+
+		// Dropping the parent silently is how a mistyped suite name reaches MaybeExitOnEmptyTests as a clean, green, empty sweep.
+		It(TEXT("reports a reason when a scope narrows a parent's every entry away"), [this]()
+		{
+			FModularTestConfig ResolvedConfig;
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+			ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("TypoedRef"));
+			ScopeEntry.Suites = { TEXT("USuiteThatDoesNotExist") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			TArray<FString> UnhonouredScopeReasons;
+			FScopedWarningSink Sink(TEXT("contributes no tests"));
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("ResolvedParent"), &ScopeEntry, ResolvedConfig, &UnhonouredScopeReasons);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The narrowed-away entry really was dropped"), Sink.FlushAndCountMatches(), 1);
+			TEST_ASSERT_TRUE(TEXT("The parent contributes nothing"), ConfigsByParent.IsEmpty());
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The drop is reported to the caller, which records it under the run's stale guard"), UnhonouredScopeReasons.Num(), 1);
+			TEST_ASSERT_FALSE(TEXT("The reason says something"), UnhonouredScopeReasons[0].IsEmpty());
+		});
+
+		// A pure merge helper must not reach the process-global failure store itself; a superseded run would write into its replacement.
+		It(TEXT("records nothing globally when a scope is narrowed away"), [this]()
+		{
+			UE::MTF::ResetCompanionFailureReasons();
+			ON_SCOPE_EXIT
+			{
+				UE::MTF::ResetCompanionFailureReasons();
+			};
+
+			FModularTestConfig ResolvedConfig;
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+			ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("TypoedRef"));
+			ScopeEntry.Suites = { TEXT("USuiteThatDoesNotExist") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			TArray<FString> UnhonouredScopeReasons;
+			FScopedWarningSink Sink(TEXT("contributes no tests"));
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("ResolvedParent"), &ScopeEntry, ResolvedConfig, &UnhonouredScopeReasons);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The drop really happened"), UnhonouredScopeReasons.Num(), 1);
+
+			FString Reason;
+			TEST_ASSERT_FALSE(TEXT("Nothing reached the global failure store"), UE::MTF::FindCompanionFailureReason(TEXT("TypoedRef"), Reason));
+		});
+
+		It(TEXT("reports nothing when the scope leaves at least one entry standing"), [this]()
+		{
+			FModularTestConfig ResolvedConfig;
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+			ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("GoodRef"));
+			ScopeEntry.Suites = { TEXT("UFooSuite") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			TArray<FString> UnhonouredScopeReasons;
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("ResolvedParent"), &ScopeEntry, ResolvedConfig, &UnhonouredScopeReasons);
+
+			TEST_REQUIRE_TRUE(TEXT("The parent survived the scope"), ConfigsByParent.Contains(TEXT("ResolvedParent")));
+			TEST_ASSERT_EQUAL_INT(TEXT("A surviving parent reports nothing"), UnhonouredScopeReasons.Num(), 0);
+		});
+
+		// One (Suites, TagFilter) pair cannot express (X AND [Smoke]) OR Y, so the two refs keep separate entries.
+		It(TEXT("keeps both entries when two refs resolve to one parent and name one companion"), [this]()
+		{
+			FModularTestConfig FirstResolved;
+			FModularTestConfigEntry FirstEntry;
+			FirstEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			FirstResolved.Entries.Add(MoveTemp(FirstEntry));
+
+			FModularTestConfig SecondResolved = FirstResolved;
+
+			FModularTestConfigEntry FirstScope;
+			FirstScope.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("FirstRef"));
+			FirstScope.Suites = { TEXT("USuiteX") };
+			FirstScope.TagFilter = TEXT("[Smoke]");
+
+			FModularTestConfigEntry SecondScope;
+			SecondScope.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("SecondRef"));
+			SecondScope.Suites = { TEXT("USuiteY") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			TArray<FString> UnhonouredScopeReasons;
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), &FirstScope, FirstResolved, &UnhonouredScopeReasons);
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), &SecondScope, SecondResolved, &UnhonouredScopeReasons);
+
+			const FModularTestConfig* Merged = ConfigsByParent.Find(TEXT("SharedParent"));
+			TEST_REQUIRE_TRUE(TEXT("The parent is present"), Merged != nullptr);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both refs keep an entry instead of one overwriting the other"), Merged->Entries.Num(), 2);
+
+			TEST_ASSERT_TRUE(TEXT("The first ref's entry keeps its own suite"), FModularTestRunner::DoesEntryAllowSuite(Merged->Entries[0], TEXT("USuiteX")));
+			TEST_ASSERT_FALSE(TEXT("And is not widened by the second"), FModularTestRunner::DoesEntryAllowSuite(Merged->Entries[0], TEXT("USuiteY")));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The first ref's filter is intact"), Merged->Entries[0].TagFilter, TEXT("[Smoke]"));
+
+			TEST_ASSERT_TRUE(TEXT("The second ref's entry keeps its own suite"), FModularTestRunner::DoesEntryAllowSuite(Merged->Entries[1], TEXT("USuiteY")));
+			TEST_ASSERT_FALSE(TEXT("And is not narrowed by the first"), FModularTestRunner::DoesEntryAllowSuite(Merged->Entries[1], TEXT("USuiteX")));
+			TEST_ASSERT_TRUE(TEXT("The second ref asked for no filter and still has none"), Merged->Entries[1].TagFilter.IsEmpty());
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Nothing is unhonoured, so nothing is reported"), UnhonouredScopeReasons.Num(), 0);
+		});
+
+		// Deleting the RequestedScope assignment leaves the plugin list correct and the whole feature inert, so pin both halves.
+		It(TEXT("carries a test config file's scope onto the run params, not just its plugin list"), [this]()
+		{
+			const FString TempPath = FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("MTF_ScopeWiring.testconfig.json"));
+			const FString ArrayJson = TEXT(R"json([{ "TestPlugin": "AlphaPlugin", "TagFilter": "[Smoke]" }, { "TestPlugin": "BetaPlugin", "Suites": ["UBarSuite"] }])json");
+			TEST_REQUIRE_TRUE(TEXT("Fixture file written"), FFileHelper::SaveStringToFile(ArrayJson, *TempPath));
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().Delete(*TempPath);
+			};
+
+			TOptional<FModularTestConfig> FileConfig = FModularTestDiscovery::LoadTestConfigFromFile(TempPath);
+			TEST_REQUIRE_TRUE(TEXT("Fixture parses"), FileConfig.IsSet());
+
+			FModularTestRunParams Params;
+			FModularTestRunner::ApplyTestConfigFileToRunParams(MoveTemp(*FileConfig), Params);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Both entries become run targets"), Params.PluginNames.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("First target named"), Params.PluginNames.Contains(FModularTestUnresolvedPluginRef(TEXT("AlphaPlugin"))));
+
+			const FModularTestConfigEntry* AlphaScope = Params.RequestedScope.FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("AlphaPlugin")));
+			const FModularTestConfigEntry* BetaScope = Params.RequestedScope.FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("BetaPlugin")));
+
+			TEST_REQUIRE_TRUE(TEXT("The file's scope reached the run params"), AlphaScope != nullptr && BetaScope != nullptr);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The first entry's TagFilter survived"), AlphaScope->TagFilter, TEXT("[Smoke]"));
+			TEST_ASSERT_TRUE(TEXT("The second entry's suite survived"), FModularTestRunner::DoesEntryAllowSuite(*BetaScope, TEXT("UBarSuite")));
+			TEST_ASSERT_FALSE(TEXT("And narrows, rather than admitting everything"), FModularTestRunner::DoesEntryAllowSuite(*BetaScope, TEXT("UFooSuite")));
+		});
+
+		It(TEXT("keeps each ref's scope to itself when two refs resolve to one parent"), [this]()
+		{
+			FModularTestConfig AlphaResolved;
+			FModularTestConfigEntry AlphaEntry;
+			AlphaEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			AlphaResolved.Entries.Add(AlphaEntry);
+
+			FModularTestConfig BetaResolved;
+			FModularTestConfigEntry BetaEntry;
+			BetaEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionB"));
+			BetaResolved.Entries.Add(BetaEntry);
+
+			FModularTestConfigEntry AlphaScope;
+			AlphaScope.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("AlphaRef"));
+			AlphaScope.TagFilter = TEXT("[Critical]");
+
+			FModularTestConfigEntry BetaScope;
+			BetaScope.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("BetaRef"));
+			BetaScope.Suites = { TEXT("UBarSuite") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), &AlphaScope, AlphaResolved);
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), &BetaScope, BetaResolved);
+
+			const FModularTestConfig* Merged = ConfigsByParent.Find(TEXT("SharedParent"));
+			TEST_REQUIRE_TRUE(TEXT("Both refs landed on one parent"), Merged != nullptr);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both companions present to compare"), Merged->Entries.Num(), 2);
+
+			const FModularTestConfigEntry* Alpha = Merged->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("CompanionA")));
+			const FModularTestConfigEntry* Beta = Merged->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("CompanionB")));
+			TEST_REQUIRE_TRUE(TEXT("Both entries found"), Alpha != nullptr && Beta != nullptr);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("First ref's filter lands on its own entry"), Alpha->TagFilter, TEXT("[Critical]"));
+			TEST_ASSERT_TRUE(TEXT("Second ref's suite list did not reach the first entry"), Alpha->Suites.IsEmpty());
+
+			TEST_ASSERT_TRUE(TEXT("Second ref's suite lands on its own entry"), FModularTestRunner::DoesEntryAllowSuite(*Beta, TEXT("UBarSuite")));
+			TEST_ASSERT_FALSE(TEXT("Second entry is narrowed, not open"), FModularTestRunner::DoesEntryAllowSuite(*Beta, TEXT("UFooSuite")));
+			TEST_ASSERT_TRUE(TEXT("First ref's filter did not reach the second entry"), Beta->TagFilter.IsEmpty());
+		});
+	});
+
 	Describe(TEXT("Then gate"), [this]()
 	{
 		It(TEXT("ShouldSkipForUnsatisfiedPrereq skips a dependent whose prerequisite failed"), [this]()
@@ -3062,6 +4830,219 @@ void USelfTest_TestConfig_Spec::Define()
 			TEST_ASSERT_FALSE(TEXT("No skip for a companion with no declared prerequisite"), FModularTestExecutor::ShouldSkipForUnsatisfiedPrereq(TEXT("CompanionWithNoThen"), CompanionDependencies, PrereqFailed, NoSkips, Prereq, bPrereqFailed));
 		});
 
+		It(TEXT("FindUnhostedPrerequisiteEdges rebuilds the edge a refused prerequisite could not resolve"), [this]()
+		{
+			// Both stores are process-global and both are consulted, so this test owns both ends of the state.
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+			UE::MTF::RecordCompanionSkipReason(TEXT("PrereqTests"), TEXT("module 'Prereq' is not built into this binary"));
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("PrereqTests"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			FModularTestResolvedNameCache ResolvedNameCache;
+			ResolvedNameCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+
+			const TArray<FModularTestUnhostedPrerequisite> Unhosted = FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, ResolvedNameCache);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("One unhosted prerequisite"), Unhosted.Num(), 1);
+
+			if (Unhosted.Num() == 1)
+			{
+				TEST_ASSERT_EQUAL_STRING(TEXT("Keyed on the dependent"), Unhosted[0].Dependent, TEXT("DependentTests"));
+				TEST_ASSERT_EQUAL_STRING(TEXT("Names the unresolved prerequisite"), Unhosted[0].PrerequisiteRef, TEXT("PrereqTests"));
+				TEST_ASSERT_FALSE(TEXT("A host refusal is not a failure"), Unhosted[0].bPrerequisiteFailed);
+			}
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges reports a prerequisite that failed to mount as failed, not refused"), [this]()
+		{
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+			UE::MTF::RecordCompanionFailureReason(TEXT("PrereqTests"), TEXT("resolved plugin 'Prereq' has an unloaded module 'PrereqRuntime'"));
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("PrereqTests"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			FModularTestResolvedNameCache ResolvedNameCache;
+			ResolvedNameCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+
+			// A failure with no skip reason beside it is the whole point: the failure map alone must produce the edge.
+			const TArray<FModularTestUnhostedPrerequisite> FailureOnly = FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, ResolvedNameCache);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A failure reason alone produces the edge"), FailureOnly.Num(), 1);
+
+			if (FailureOnly.Num() == 1)
+			{
+				TEST_ASSERT_TRUE(TEXT("A mount failure is carried as a failure so the dependent skips as failure-driven"), FailureOnly[0].bPrerequisiteFailed);
+			}
+
+			UE::MTF::RecordCompanionSkipReason(TEXT("PrereqTests"), TEXT("module 'Prereq' is not built into this binary"));
+
+			const TArray<FModularTestUnhostedPrerequisite> BothRecorded = FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, ResolvedNameCache);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Both reasons still produce one edge"), BothRecorded.Num(), 1);
+
+			if (BothRecorded.Num() == 1)
+			{
+				TEST_ASSERT_TRUE(TEXT("The failure outranks the refusal when both maps hold the ref"), BothRecorded[0].bPrerequisiteFailed);
+			}
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges keys a refused verse-path prerequisite on the path exactly as authored"), [this]()
+		{
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			const FString PrerequisiteVersePath = TEXT("/user@domain.com/PrereqTests");
+
+			// The resolver records refusals under the ref as submitted, so a verse path must round-trip unnormalized.
+			UE::MTF::RecordCompanionSkipReason(PrerequisiteVersePath, TEXT("does not resolve to a plugin name in this process"));
+
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "/user@domain.com/PrereqTests", "Then": [ { "TestPlugin": "DependentTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig ParsedConfig;
+			TEST_REQUIRE_TRUE(TEXT("A verse-path Then parent parses"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://verse-then"), ParsedConfig));
+			TEST_REQUIRE_EQUAL_INT(TEXT("The Then flattens to two entries"), ParsedConfig.Entries.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The dependent's edge names the verse path verbatim"), ParsedConfig.Entries[1].DependsOnCompanion.ToString(), PrerequisiteVersePath);
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")) = ParsedConfig;
+
+			FModularTestResolvedNameCache ResolvedNameCache;
+			ResolvedNameCache.AddResolvedName(FModularTestUnresolvedPluginRef(TEXT("DependentTests")), TEXT("DependentTests"));
+
+			const TArray<FModularTestUnhostedPrerequisite> Unhosted = FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, ResolvedNameCache);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The refused verse path produces one edge"), Unhosted.Num(), 1);
+
+			if (Unhosted.Num() == 1)
+			{
+				TEST_ASSERT_EQUAL_STRING(TEXT("Keyed on the dependent's resolved name"), Unhosted[0].Dependent, TEXT("DependentTests"));
+				TEST_ASSERT_EQUAL_STRING(TEXT("And on the verse path, not a plugin name"), Unhosted[0].PrerequisiteRef, PrerequisiteVersePath);
+			}
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges leaves a verse-path prerequisite that resolved ungated"), [this]()
+		{
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			const FModularTestUnresolvedPluginRef PrerequisiteRef(TEXT("/user@domain.com/PrereqTests"));
+			UE::MTF::RecordCompanionSkipReason(PrerequisiteRef.ToString(), TEXT("does not resolve to a plugin name in this process"));
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = PrerequisiteRef;
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			// A verse path that mounted resolves to its plugin NAME, which must still beat the stale refusal.
+			FModularTestResolvedNameCache MountedCache;
+			MountedCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+			MountedCache.AddResolvedName(PrerequisiteRef, TEXT("PrereqTests"));
+
+			TEST_ASSERT_TRUE(TEXT("A mounted verse-path prerequisite gates nothing"), FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, MountedCache).IsEmpty());
+		});
+
+		LatentIt(TEXT("a successful mount clears a skip reason an earlier resolution phase recorded"), [this](TFunction<void()> Done)
+		{
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			// The config and mount waterfalls are separate runs and a resolver need not answer both, so a companion can
+			// collect a skip while still undownloaded and then mount cleanly. Only the mount clears it.
+			UE::MTF::RecordCompanionSkipReason(TEXT("ModularTestFrameworkTests"), TEXT("does not resolve to a plugin name in this process"));
+
+			const TArray<FModularTestUnresolvedPluginRef> Companions = { FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests")) };
+
+			// The real case is a remote companion downloaded after the config phase, so resolve asynchronously. Cleanup
+			// rides the callback rather than this scope: an async mount outlives the body and would reset the planted
+			// reason before the check, leaving the test unable to fail.
+			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
+
+			UE::MTF::MountTestCompanions(Companions, [this, Done, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)](TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> Loaded) mutable
+			{
+				DeferCompletionOverride.Reset();
+				ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+
+				TEST_ASSERT_EQUAL_INT(TEXT("The companion really did mount"), Loaded.Num(), 1);
+
+				FString StaleReason;
+				TEST_ASSERT_FALSE(TEXT("The companion mounted, so its earlier skip reason is gone"), UE::MTF::FindCompanionSkipReason(TEXT("ModularTestFrameworkTests"), StaleReason));
+
+				Done();
+			});
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges produces no edge when the dependent itself never mounted"), [this]()
+		{
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+			UE::MTF::RecordCompanionSkipReason(TEXT("PrereqTests"), TEXT("module 'Prereq' is not built into this binary"));
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("PrereqTests"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			// Nothing resolved at all: an edge here would key the registry on an empty dependent name.
+			FModularTestResolvedNameCache EmptyCache;
+
+			TEST_ASSERT_TRUE(TEXT("An unmounted dependent gates nothing and keys nothing"), FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, EmptyCache).IsEmpty());
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges leaves a prerequisite that mounted and selected nothing ungated"), [this]()
+		{
+			// Both stores are process-global and both are consulted, so this test owns both ends of the state.
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("PrereqTests"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			FModularTestResolvedNameCache MountedCache;
+			MountedCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+			MountedCache.AddResolvedName(Entry.DependsOnCompanion, TEXT("PrereqTests"));
+
+			// A stale reason alongside a resolved name must lose to the resolve: having mounted is what decides it.
+			UE::MTF::RecordCompanionSkipReason(TEXT("PrereqTests"), TEXT("module 'Prereq' is not built into this binary"));
+			TEST_ASSERT_TRUE(TEXT("A mounted prerequisite produces no edge even with a reason recorded"), FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, MountedCache).IsEmpty());
+
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			FModularTestResolvedNameCache UnsubmittedCache;
+			UnsubmittedCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+
+			TEST_ASSERT_TRUE(TEXT("An unresolved prerequisite with neither reason recorded produces no edge"), FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, UnsubmittedCache).IsEmpty());
+		});
+
 		It(TEXT("ShouldSkipForUnsatisfiedPrereq skips if any prerequisite failed when a companion is claimed by multiple parents"), [this]()
 		{
 			TMap<FString, TSet<FString>> CompanionDependencies;
@@ -3091,7 +5072,6 @@ void USelfTest_TestConfig_Spec::Define()
 		{
 			TSet<FString> FailedCompanions;
 			TSet<FString> FailedPlugins;
-
 			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("SceneGraphTests"), TEXT("SceneGraph"), false, FailedCompanions, FailedPlugins);
 			TEST_ASSERT_TRUE(TEXT("Companion recorded when -TestDependencies is off"), FailedCompanions.Contains(TEXT("SceneGraphTests")));
 			TEST_ASSERT_FALSE(TEXT("Plugin not recorded when -TestDependencies is off"), FailedPlugins.Contains(TEXT("SceneGraph")));
@@ -3297,6 +5277,14 @@ void USelfTest_TestConfig_Spec::Define()
 
 		LatentIt(TEXT("plugin with a TestConfig that is not itself a companion gets no self entry"), [this](TFunction<void()> Done)
 		{
+			// The case uses EntityFramework's TestConfig; engines without that plugin cannot run it.
+			if (!IPluginManager::Get().FindPlugin(TEXT("EntityFramework")).IsValid())
+			{
+				MarkSkipped(TEXT("requires the EntityFramework plugin"));
+				Done();
+				return;
+			}
+
 			FModularTestRunParams Params;
 			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("EntityFramework")));
 
@@ -3343,6 +5331,7 @@ void USelfTest_TestConfig_Spec::Define()
 				TMultiMap<FString, FString> PluginToTestCompanion;
 				TMap<FString, FModularTestConfig> Configs;
 				FModularTestResolvedNameCache ResolvedNameCache;
+				FModularTestCompanionOwners OwnerByCompanion;
 			};
 			TSharedRef<FExpandState> State = MakeShared<FExpandState>();
 			State->PluginToTestCompanion.Add(TEXT("ModularTestRunnerEditor"), TEXT("ModularTestRunnerUITests"));
@@ -3356,7 +5345,7 @@ void USelfTest_TestConfig_Spec::Define()
 			// Enable the deferred local resolver to test the async path
 			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
 
-			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, nullptr,
+			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, State->OwnerByCompanion, nullptr,
 				[this, Done, State, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)]() mutable
 				{
 					DeferCompletionOverride.Reset();
@@ -3393,6 +5382,152 @@ void USelfTest_TestConfig_Spec::Define()
 
 					Done();
 				});
+		});
+
+		// A seed that loses every companion to another owner has no discovery pair, so only the preserve keeps it registered to hold that companion against unmount.
+		LatentIt(TEXT("ExpandWithDependencies keeps a seed parent whose every claim was gated out"), [this](TFunction<void()> Done)
+		{
+			struct FGatedSeedState
+			{
+				TArray<FString> PluginNames = { TEXT("GatedSeedParent"), TEXT("OwnerSeedParent") };
+				TMultiMap<FString, FString> PluginToTestCompanion;
+				TMap<FString, FModularTestConfig> Configs;
+				FModularTestResolvedNameCache ResolvedNameCache;
+				FModularTestCompanionOwners OwnerByCompanion;
+			};
+
+			TSharedRef<FGatedSeedState> State = MakeShared<FGatedSeedState>();
+
+			State->PluginToTestCompanion.Add(TEXT("OwnerSeedParent"), TEXT("SharedCompanionTests"));
+
+			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, State->OwnerByCompanion, nullptr,
+				[this, Done, State]() mutable
+				{
+					TEST_ASSERT_TRUE(TEXT("Owner seed parent is kept"), State->PluginNames.Contains(TEXT("OwnerSeedParent")));
+					TEST_ASSERT_TRUE(TEXT("Gated-out seed parent is kept"), State->PluginNames.Contains(TEXT("GatedSeedParent")));
+
+					Done();
+				});
+		});
+
+		// The dependency pass runs after the main pass has already registered, so re-electing an owner there would mount the companion twice.
+		LatentIt(TEXT("ExpandWithDependencies leaves the pinned owner's scope alone when a dependency claims its companion"), [this](TFunction<void()> Done)
+		{
+			struct FDepClaimState
+			{
+				TArray<FString> PluginNames = { TEXT("ModularTestRunnerEditor") };
+				TMultiMap<FString, FString> PluginToTestCompanion;
+				TMap<FString, FModularTestConfig> Configs;
+				FModularTestResolvedNameCache ResolvedNameCache;
+				FModularTestCompanionOwners OwnerByCompanion;
+			};
+			TSharedRef<FDepClaimState> State = MakeShared<FDepClaimState>();
+			State->PluginToTestCompanion.Add(TEXT("ModularTestRunnerEditor"), TEXT("ModularTestRunnerUITests"));
+
+			FModularTestConfig SeedConfig;
+			FModularTestConfigEntry SeedConfigEntry;
+			SeedConfigEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ModularTestRunnerUITests"));
+			SeedConfig.Entries.Add(MoveTemp(SeedConfigEntry));
+			State->Configs.Add(TEXT("ModularTestRunnerEditor"), MoveTemp(SeedConfig));
+
+			FModularTestConfig MainPassConfig;
+			FModularTestConfigEntry MainPassEntry;
+			MainPassEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("/Alt/ModularTestFrameworkTests"));
+			MainPassEntry.Suites.Add(TEXT("UScopedSuite"));
+			MainPassConfig.Entries.Add(MoveTemp(MainPassEntry));
+			State->Configs.Add(TEXT("MainPassParent"), MoveTemp(MainPassConfig));
+			FModularTestCompanionOwner& MainPassOwner = State->OwnerByCompanion.FindOrAdd(TEXT("ModularTestFrameworkTests"));
+			MainPassOwner.OwnerName = TEXT("MainPassParent");
+
+			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, State->OwnerByCompanion, nullptr,
+				[this, Done, State]() mutable
+				{
+					TArray<FString> DepCompanions;
+					State->PluginToTestCompanion.MultiFind(TEXT("ModularTestFramework"), DepCompanions);
+
+					TEST_ASSERT_FALSE(TEXT("Dependency does not re-register a companion the main pass owns"), DepCompanions.Contains(TEXT("ModularTestFrameworkTests")));
+					const FModularTestCompanionOwner* Ownership = State->OwnerByCompanion.Find(TEXT("ModularTestFrameworkTests"));
+
+					TEST_ASSERT_EQUAL_STRING(TEXT("Ownership stays with the main pass"), Ownership ? Ownership->OwnerName : FString(), TEXT("MainPassParent"));
+
+					const FModularTestConfig* MainPassParentConfig = State->Configs.Find(TEXT("MainPassParent"));
+					TEST_ASSERT_TRUE(TEXT("Main pass config survives"), MainPassParentConfig != nullptr);
+
+					const FModularTestConfigEntry* MainPassParentEntry = MainPassParentConfig ? MainPassParentConfig->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("/Alt/ModularTestFrameworkTests"))) : nullptr;
+					TEST_ASSERT_TRUE(TEXT("Main pass entry survives"), MainPassParentEntry != nullptr);
+					TEST_ASSERT_TRUE(TEXT("The dependency's unconstrained claim does not widen the pinned owner"), MainPassParentEntry && FModularTestRunner::DoesEntryAllowSuite(*MainPassParentEntry, TEXT("UScopedSuite")));
+					TEST_ASSERT_FALSE(TEXT("The pinned owner keeps the scope it authored"), MainPassParentEntry && FModularTestRunner::DoesEntryAllowSuite(*MainPassParentEntry, TEXT("UOtherSuite")));
+
+					// The dependency takes whatever the pinned owner's scope leaves, and claims the companion against unmount either way.
+					const FModularTestCompanionOwner* Claimed = State->OwnerByCompanion.Find(TEXT("ModularTestFrameworkTests"));
+					TEST_ASSERT_TRUE(TEXT("The dependency is recorded as a later claimant"), Claimed && Claimed->ClaimantsInClaimOrder.Contains(TEXT("ModularTestFramework")));
+					TEST_ASSERT_TRUE(TEXT("Fully gated-out dependency is still kept in the plugin list"), State->PluginNames.Contains(TEXT("ModularTestFramework")));
+
+					Done();
+				});
+		});
+
+		// The shared-companion merge only runs on what this returns, so RunAll registering straight off the registry would bypass it.
+		LatentIt(TEXT("DiscoverTestCompanions under RunAll returns parent configs carrying their companion entries"), [this](TFunction<void()> Done)
+		{
+			FModularTestRunParams RunAllParams;
+			RunAllParams.bRunAll = true;
+
+			FModularTestRunner::DiscoverTestCompanions(RunAllParams,
+				[this, Done](TMap<FString, FModularTestConfig> Configs) mutable
+				{
+					TEST_ASSERT_TRUE(TEXT("RunAll produced parent configs"), Configs.Num() > 0);
+
+					const FModularTestConfig* FrameworkConfig = Configs.Find(TEXT("ModularTestFramework"));
+					TEST_ASSERT_TRUE(TEXT("ModularTestFramework is one of them"), FrameworkConfig != nullptr);
+					TEST_ASSERT_TRUE(TEXT("Its companion entry is present for the merge to act on"), FrameworkConfig && FrameworkConfig->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests"))) != nullptr);
+
+					Done();
+				});
+		});
+
+		// The caller's scope is keyed by the ref it named, so it has to survive a waterfall that answers under a parent name.
+		LatentIt(TEXT("RequestedScope narrows what the resolved parent contributes"), [this](TFunction<void()> Done)
+		{
+			FModularTestConfigRegistry::Get().EnsureBuilt();
+
+			const FModularTestConfig* Registered = FModularTestConfigRegistry::Get().FindByParentPlugin(TEXT("ModularTestFramework"));
+			const FModularTestConfigEntry* UnscopedEntry = Registered ? Registered->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests"))) : nullptr;
+
+			TEST_ASSERT_TRUE(TEXT("Parent entry is unconstrained before the scope applies"), UnscopedEntry && UnscopedEntry->Suites.IsEmpty() && UnscopedEntry->TagFilter.IsEmpty());
+
+			if (!UnscopedEntry)
+			{
+				Done();
+				return;
+			}
+
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ModularTestFramework")));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ModularTestFramework"));
+			ScopeEntry.Suites = { TEXT("UDefaultModularTestSuite") };
+			ScopeEntry.TagFilter = TEXT("[Smoke]");
+			Params.RequestedScope.Entries.Add(MoveTemp(ScopeEntry));
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				const FModularTestConfig* Config = Result.Find(TEXT("ModularTestFramework"));
+				TEST_ASSERT_TRUE(TEXT("Parent still resolves"), Config != nullptr);
+
+				const FModularTestConfigEntry* Entry = Config ? Config->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests"))) : nullptr;
+				TEST_ASSERT_TRUE(TEXT("Companion entry survives the scope"), Entry != nullptr);
+
+				if (Entry)
+				{
+					TEST_ASSERT_EQUAL_STRING(TEXT("File TagFilter reached the resolved entry"), Entry->TagFilter, TEXT("[Smoke]"));
+					TEST_ASSERT_TRUE(TEXT("File suite allowed"), FModularTestRunner::DoesEntryAllowSuite(*Entry, TEXT("UDefaultModularTestSuite")));
+					TEST_ASSERT_FALSE(TEXT("Suites the file did not name are excluded"), FModularTestRunner::DoesEntryAllowSuite(*Entry, TEXT("UFooSuite")));
+				}
+
+				Done();
+			});
 		});
 
 		It(TEXT("registered tests carry their source TestCompanion"), [this]()
@@ -3457,12 +5592,13 @@ void USelfTest_TestConfig_Spec::Define()
 			TEST_ASSERT_TRUE(TEXT("FindMatchingEntry returns null for unregistered companion"), MatchMissing == nullptr);
 		});
 
-		It(TEXT("parser rejects duplicate TestPlugin within a single config"), [this]()
+		It(TEXT("parser keeps sibling entries that name one TestPlugin more than once"), [this]()
 		{
+			// Two slices of one companion, which the registration partition then splits between them.
 			const FString Json = TEXT(R"json(
 				[
-					{ "TestPlugin": "FooTests" },
-					{ "TestPlugin": "FooTests" }
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[!JIP]" }
 				]
 			)json");
 
@@ -3479,12 +5615,15 @@ void USelfTest_TestConfig_Spec::Define()
 				return;
 			}
 
-			AddExpectedError(TEXT("duplicates TestPlugin"), 1);
-
 			FModularTestConfig Config;
 			const bool bOk = FModularTestDiscovery::ParseEntriesArrayForTest(*ArrayValues, TEXT("fixture://dup-tp"), Config);
-			TEST_ASSERT_FALSE(TEXT("Parser rejects duplicate TestPlugin"), bOk);
-			TEST_ASSERT_EQUAL_INT(TEXT("Entries reset on rejection"), Config.Entries.Num(), 0);
+			TEST_REQUIRE_TRUE(TEXT("Parser accepts a repeated TestPlugin among siblings"), bOk);
+			TEST_ASSERT_EQUAL_INT(TEXT("Both slices are kept"), Config.Entries.Num(), 2);
+
+			const TArray<const FModularTestConfigEntry*> Matches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both slices are findable by ref"), Matches.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The first slice keeps its own tag filter"), Matches[0]->TagFilter, TEXT("[Fast]"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The second slice keeps its own tag filter"), Matches[1]->TagFilter, TEXT("[!JIP]"));
 		});
 
 		It(TEXT("AssignSortPriorities walks TestConfig graph depth-first pre-order"), [this, SynthesizeResolvedNames]()
@@ -3900,6 +6039,75 @@ void USelfTest_TestConfig_Spec::Define()
 		});
 	});
 
+	Describe(TEXT("ProgressNotification"), [this]()
+	{
+		It(TEXT("ProgressNotification_NestedScopesShareTheOwnersToast"), [this]()
+		{
+			using UE::MTF::FMTFProgressScope;
+
+			UE::MTF::FMTFProgressNotificationTestScope TestScope;
+			TEST_ASSERT_FALSE(TEXT("The test scope hides this run's own toast"), FMTFProgressScope::IsNotificationActive());
+
+			FMTFProgressScope Owner = FMTFProgressScope::Acquire(FText::FromString(TEXT("Owner")));
+			TEST_ASSERT_TRUE(TEXT("The first scope owns the toast"), Owner.IsOwner());
+
+			{
+				FMTFProgressScope Nested = FMTFProgressScope::Acquire(FText::FromString(TEXT("Nested")));
+				TEST_ASSERT_FALSE(TEXT("A scope acquired while a toast is open joins it"), Nested.IsOwner());
+
+				Nested.Complete(FText::FromString(TEXT("Nested done")), /*bSuccess*/ true);
+				TEST_ASSERT_TRUE(TEXT("A joined scope's Complete leaves the toast open"), FMTFProgressScope::IsNotificationActive());
+			}
+			TEST_ASSERT_TRUE(TEXT("Releasing a joined scope leaves the toast open"), FMTFProgressScope::IsNotificationActive());
+
+			Owner.Complete(FText::FromString(TEXT("Owner done")), /*bSuccess*/ true);
+			TEST_ASSERT_FALSE(TEXT("The owner's Complete closes the toast"), FMTFProgressScope::IsNotificationActive());
+
+			FMTFProgressScope Next = FMTFProgressScope::Acquire(FText::FromString(TEXT("Next")));
+			TEST_ASSERT_TRUE(TEXT("A scope acquired after the close opens a new toast"), Next.IsOwner());
+
+			Next.Reset();
+			TEST_ASSERT_FALSE(TEXT("Releasing an owner without Complete closes the toast"), FMTFProgressScope::IsNotificationActive());
+		});
+
+		It(TEXT("ProgressNotification_CancelRunsHandlersOnceAndLatches"), [this]()
+		{
+			using UE::MTF::FMTFProgressScope;
+
+			UE::MTF::FMTFProgressNotificationTestScope TestScope;
+
+			FMTFProgressScope Owner = FMTFProgressScope::Acquire(FText::FromString(TEXT("Owner")));
+			FMTFProgressScope Nested = FMTFProgressScope::Acquire(FText::FromString(TEXT("Nested")));
+
+			int32 OwnerCancelCount = 0;
+			int32 NestedCancelCount = 0;
+			Owner.SetCancelHandler([&OwnerCancelCount]()
+			{
+				++OwnerCancelCount;
+			});
+
+			// The runner's real shape: its cancel handler releases scopes, including the one that registered it.
+			Nested.SetCancelHandler([&NestedCancelCount, &Nested]()
+			{
+				++NestedCancelCount;
+				Nested.Reset();
+			});
+
+			Nested.RequestCancel();
+			TEST_ASSERT_EQUAL_INT(TEXT("The owner's handler ran"), OwnerCancelCount, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The joined scope's handler ran"), NestedCancelCount, 1);
+			TEST_ASSERT_FALSE(TEXT("A handler can release its own scope"), Nested.IsValid());
+			TEST_ASSERT_TRUE(TEXT("Cancel latches on the shared toast"), Owner.IsCancelRequested());
+			TEST_ASSERT_TRUE(TEXT("Cancel alone leaves closing to the owner"), FMTFProgressScope::IsNotificationActive());
+
+			Owner.RequestCancel();
+			TEST_ASSERT_EQUAL_INT(TEXT("Handlers run once per toast"), OwnerCancelCount, 1);
+
+			Owner.Reset();
+			TEST_ASSERT_FALSE(TEXT("The owner's release closes the canceled toast"), FMTFProgressScope::IsNotificationActive());
+		});
+	});
+
 #endif
 }
 
@@ -4078,6 +6286,26 @@ void USelfTest_BackendRequirement_Spec::Define()
 			TEST_REQUIRE_TRUE(TEXT("Required backend is named"), Requirement.RequiresBackend(RequiredBackend));
 
 			TEST_ASSERT_TRUE(TEXT("Required backend is InProcess"), RequiredBackend == EMTFBackend::InProcess);
+		});
+	});
+
+	Describe(TEXT("Rendering requirement"), [this]()
+	{
+		It(TEXT("classifies a null or non-E2E suite as needing no renderer"), [this]()
+		{
+			TEST_ASSERT_FALSE(TEXT("Null suite needs no renderer"), DoesSuiteRequireRendering(nullptr));
+			TEST_ASSERT_FALSE(TEXT("Non-E2E suite needs no renderer"), DoesSuiteRequireRendering(GetDefault<UDefaultModularTestSuite>()));
+		});
+
+		It(TEXT("classifies an E2E suite whose roles never call WithRendering as needing no renderer"), [this]()
+		{
+			TEST_ASSERT_FALSE(TEXT("Default E2E topology needs no renderer"), DoesSuiteRequireRendering(GetDefault<UE2EModularTestSuite>()));
+			TEST_ASSERT_FALSE(TEXT("A backend-constrained topology still needs no renderer"), DoesSuiteRequireRendering(GetDefault<UMTFAcc_Suite_InProcessOnly>()));
+		});
+
+		It(TEXT("classifies an E2E suite declaring a rendering role as needing a renderer"), [this]()
+		{
+			TEST_ASSERT_TRUE(TEXT("A WithRendering role makes the suite need a renderer"), DoesSuiteRequireRendering(GetDefault<UMTFAcc_RenderingWorkerSuite>()));
 		});
 	});
 }
@@ -4288,4 +6516,149 @@ void UMTFInitReadiness_DisconnectResetRecycle::RunTest_Implementation(UModularTe
 	TEST_ASSERT_FALSE(TEXT("a completed reset returns the slot to idle"), Pool.IsSlotResetting(ClientRole));
 	TEST_ASSERT_TRUE(TEXT("a completed reset dispatches the deferred Configure"), WireSendLogContains(Pool, TEXT("Configure"), ClientAddr));
 #endif
+}
+
+void UMTFServerReadiness_GateDecision::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	using namespace UE::MTF::E2E;
+
+	// A project plugin may already hold the gate in this editor.
+	TFunction<bool(const UWorld&)> ProjectGate = SetServerAcceptingClientsGate(nullptr);
+	ON_SCOPE_EXIT{ SetServerAcceptingClientsGate(MoveTemp(ProjectGate)); };
+
+	// The test gates ignore their world, so the CDO stands in for one.
+	const UWorld& AnyWorld = *GetDefault<UWorld>();
+
+	TEST_ASSERT_TRUE(TEXT("no gate accepts clients"), IsServerAcceptingClients(AnyWorld));
+
+	SetServerAcceptingClientsGate([](const UWorld&) { return false; });
+	TEST_ASSERT_FALSE(TEXT("a closed gate holds clients out"), IsServerAcceptingClients(AnyWorld));
+
+	TFunction<bool(const UWorld&)> ClosedGate = SetServerAcceptingClientsGate([](const UWorld&) { return true; });
+	TEST_ASSERT_TRUE(TEXT("an open gate accepts clients"), IsServerAcceptingClients(AnyWorld));
+	TEST_ASSERT_TRUE(TEXT("setting a gate returns the one it replaced"), ClosedGate && !ClosedGate(AnyWorld));
+
+	SetServerAcceptingClientsGate(nullptr);
+	TEST_ASSERT_TRUE(TEXT("clearing the gate accepts clients again"), IsServerAcceptingClients(AnyWorld));
+}
+
+void USelfTest_DiscoveryBatch_Spec::Define()
+{
+#if WITH_MODULAR_TEST_RUNNER
+	Describe(TEXT("Content path partitioning"), [this]()
+	{
+		auto MakeDerivedPaths = []()
+		{
+			TSet<FTopLevelAssetPath> DerivedPaths;
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/Tests/BP_One.BP_One_C")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/Deep/Nested/BP_Two.BP_Two_C")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionB/BP_Three.BP_Three_C")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionB.BP_Root_C")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/Script/SomeTestModule.USomeNativeTest")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionAExtra/BP_Decoy.BP_Decoy_C")));
+
+			return DerivedPaths;
+		};
+
+		It(TEXT("gives each companion only the classes under its own content root"), [this, MakeDerivedPaths]()
+		{
+			const TSet<FTopLevelAssetPath> DerivedPaths = MakeDerivedPaths();
+
+			TArray<FTopLevelAssetPath> MatchesA;
+			FModularTestDiscovery::FilterClassPathsForContentPath(DerivedPaths, TEXTVIEW("/CompanionA"), MatchesA);
+
+			TArray<FTopLevelAssetPath> MatchesB;
+			FModularTestDiscovery::FilterClassPathsForContentPath(DerivedPaths, TEXTVIEW("/CompanionB"), MatchesB);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("CompanionA keeps both of its classes"), MatchesA.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("CompanionA nested class matched"), MatchesA.Contains(FTopLevelAssetPath(TEXT("/CompanionA/Deep/Nested/BP_Two.BP_Two_C"))));
+			TEST_ASSERT_EQUAL_INT(TEXT("CompanionB keeps its subpath class and its root-package class"), MatchesB.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("CompanionB root-package class matched"), MatchesB.Contains(FTopLevelAssetPath(TEXT("/CompanionB.BP_Root_C"))));
+		});
+
+		It(TEXT("skips script packages"), [this, MakeDerivedPaths]()
+		{
+			const TSet<FTopLevelAssetPath> DerivedPaths = MakeDerivedPaths();
+
+			TArray<FTopLevelAssetPath> Matches;
+			FModularTestDiscovery::FilterClassPathsForContentPath(DerivedPaths, TEXTVIEW("/Script"), Matches);
+
+			TEST_ASSERT_TRUE(TEXT("No native class leaked through the content filter"), Matches.IsEmpty());
+		});
+
+		It(TEXT("rejects a longer companion name that shares a prefix"), [this, MakeDerivedPaths]()
+		{
+			const TSet<FTopLevelAssetPath> DerivedPaths = MakeDerivedPaths();
+
+			TArray<FTopLevelAssetPath> Matches;
+			FModularTestDiscovery::FilterClassPathsForContentPath(DerivedPaths, TEXTVIEW("/CompanionA"), Matches);
+
+			TEST_ASSERT_FALSE(TEXT("CompanionAExtra decoy excluded from CompanionA"), Matches.Contains(FTopLevelAssetPath(TEXT("/CompanionAExtra/BP_Decoy.BP_Decoy_C"))));
+		});
+	});
+
+	Describe(TEXT("Derived class query reuse"), [this]()
+	{
+		It(TEXT("queries once for a whole wave of companions at an unchanged class version"), [this]()
+		{
+			FModularTestContentDiscoveryBatch Batch;
+			int32 InvocationCount = 0;
+
+			auto CountingQuery = [&InvocationCount](TSet<FTopLevelAssetPath>& OutPaths)
+			{
+				++InvocationCount;
+				OutPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/BP_One.BP_One_C")));
+			};
+
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 7, CountingQuery);
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 7, CountingQuery);
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 7, CountingQuery);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Three companions cost one query"), InvocationCount, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Batch holds the queried class"), Batch.DerivedClassPaths.Num(), 1);
+		});
+
+		It(TEXT("re-queries when a class registration bumps the version mid-wave"), [this]()
+		{
+			FModularTestContentDiscoveryBatch Batch;
+			int32 InvocationCount = 0;
+
+			auto FirstQuery = [&InvocationCount](TSet<FTopLevelAssetPath>& OutPaths)
+			{
+				++InvocationCount;
+				OutPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/BP_Before.BP_Before_C")));
+			};
+
+			auto SecondQuery = [&InvocationCount](TSet<FTopLevelAssetPath>& OutPaths)
+			{
+				++InvocationCount;
+				OutPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/BP_After.BP_After_C")));
+			};
+
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 7, FirstQuery);
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 8, SecondQuery);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Version bump forced a second query"), InvocationCount, 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("Re-query replaced the previous result"), Batch.DerivedClassPaths.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("Newly registered class visible"), Batch.DerivedClassPaths.Contains(FTopLevelAssetPath(TEXT("/CompanionA/BP_After.BP_After_C"))));
+		});
+
+		It(TEXT("treats a zero class version as a real version once queried"), [this]()
+		{
+			FModularTestContentDiscoveryBatch Batch;
+			int32 InvocationCount = 0;
+
+			auto CountingQuery = [&InvocationCount](TSet<FTopLevelAssetPath>& OutPaths)
+			{
+				++InvocationCount;
+				OutPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/BP_One.BP_One_C")));
+			};
+
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 0, CountingQuery);
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 0, CountingQuery);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Second call at version zero reused the batch"), InvocationCount, 1);
+		});
+	});
+#endif // WITH_MODULAR_TEST_RUNNER
 }

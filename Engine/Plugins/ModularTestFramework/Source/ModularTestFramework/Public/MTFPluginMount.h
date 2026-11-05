@@ -15,8 +15,13 @@
 #define MODULARTESTFRAMEWORK_API
 #endif
 
+class IPlugin;
+
 namespace UE::MTF
 {
+	// Resolve through the registered providers, retaining their source/cooked policy.
+	MODULARTESTFRAMEWORK_API void ResolvePlugins(const TArray<FModularTestUnresolvedPluginRef>& PluginNames, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled = {});
+
 	MODULARTESTFRAMEWORK_API void TopoSortPlugins(
 		TArray<FString>& InOutNames,
 		const TSet<FString>& AllowedSet,
@@ -57,6 +62,10 @@ namespace UE::MTF
 		// The dependency BlockingReason describes; empty when the plan is not blocked.
 		FString BlockingPluginName;
 	};
+
+	// True when Plugin is ExplicitlyLoaded and declares an enabled dependency on ModularTestFramework - the
+	// framework's own definition of "this is a test companion", independent of any specific runner or resolver.
+	MODULARTESTFRAMEWORK_API bool IsTestCompanionPlugin(const IPlugin& Plugin);
 
 	// What a host can do with a plugin, computed from descriptor facts before any mount attempt.
 	enum class EMTFLoadabilityTier : uint8
@@ -119,6 +128,14 @@ namespace UE::MTF
 		const FString& PluginName,
 		FString* OutMissingModule = nullptr);
 
+	// Runs every registered IModularTestContentPreparer against Plugin, stopping at the first rejection
+	// (OutError explains why). A resolver that mounts a plugin itself must also call this at its own
+	// content-mount boundary - MountTestCompanions only calls it for a plugin it mounts itself.
+	MODULARTESTFRAMEWORK_API bool PrepareTestCompanionContent(const IPlugin& Plugin, FString& OutError);
+
+	// Runs every registered IModularTestContentPreparer's ReleaseTestCompanion against Plugin.
+	MODULARTESTFRAMEWORK_API void ReleaseTestCompanionContent(const IPlugin& Plugin);
+
 	// False if a module the loader should have loaded for a mounted PluginName is not actually loaded - the plugin
 	// manager reports a mount as successful even when module loads fail. OutUnloadedModule names the first gap;
 	// empty means PluginName is absent.
@@ -132,6 +149,7 @@ namespace UE::MTF
 	MODULARTESTFRAMEWORK_API void RecordCompanionSkipReason(const FString& UnresolvedRef, const FString& Reason);
 	MODULARTESTFRAMEWORK_API bool FindCompanionSkipReason(const FString& UnresolvedRef, FString& OutReason);
 	MODULARTESTFRAMEWORK_API TMap<FString, FString> GetCompanionSkipReasons();
+	MODULARTESTFRAMEWORK_API void RemoveCompanionSkipReason(const FString& UnresolvedRef);
 
 	// A resolver's own error for a companion it genuinely tried and failed to resolve, keyed the same way as the
 	// skip reasons above but kept in a separate map: a failure is not a skip, and the runner logs them differently.

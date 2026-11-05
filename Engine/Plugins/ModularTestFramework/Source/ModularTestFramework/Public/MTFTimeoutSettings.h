@@ -21,6 +21,16 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Timeouts")
 	double OpDispatchSeconds = 60.0;
 
+	// Cap on WaitForResolversReady; covers a real interactive login (Valkyrie), not just a fast poll.
+	UPROPERTY(config, EditAnywhere, Category = "Timeouts")
+	double ResolverReadySeconds = 60.0;
+
+	// Cap on a worker retrying a companion a resolver failed to resolve on the first mount attempt (eg
+	// a resolver whose session-scoped state isn't valid until a client joins, which can't happen until
+	// this same boot step finishes, so the first attempt is expected to leave it unresolved).
+	UPROPERTY(config, EditAnywhere, Category = "Timeouts")
+	double CompanionRetrySeconds = 120.0;
+
 	// Backend-init waits do not participate in deadline propagation; pre-test, no budget exists yet.
 	UPROPERTY(config, EditAnywhere, Category = "Timeouts|BackendInit")
 	double HandshakeSeconds = 30.0;

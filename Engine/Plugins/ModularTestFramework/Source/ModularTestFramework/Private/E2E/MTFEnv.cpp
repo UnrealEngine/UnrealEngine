@@ -7,6 +7,7 @@
 #include "E2E/MTFProjectSettings.h"
 #include "E2E/MTFRoles.h"
 #include "E2E/MTFWorkerEndpoint.h"
+#include "MTFResolutionPreference.h"
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
 #include "Engine/NetDriver.h"
@@ -16,6 +17,7 @@
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
@@ -66,6 +68,13 @@ FMTFRoleSpec& FMTFRoleSpec::WithOnlineServices()
 	return *this;
 }
 
+FMTFRoleSpec& FMTFRoleSpec::WithRendering()
+{
+	checkf(!bIsServer, TEXT("FMTFRoleSpec::WithRendering: a dedicated server worker never renders; call only on RequireClient()"));
+	bRendering = true;
+	return *this;
+}
+
 FMTFRoleSpec& FMTFRoleSpec::WithWorkerExecutable(const FString& ExePath, const FString& BaseDir)
 {
 	checkf(!ExePath.IsEmpty(), TEXT("FMTFRoleSpec::WithWorkerExecutable: ExePath must be non-empty; omit the call to use the controller's own executable"));
@@ -102,6 +111,78 @@ void FMTFEnvBuilder::RequireClients(int32 Count)
 	for (int32 ClientIndex = 0; ClientIndex < Count; ++ClientIndex)
 	{
 		RequireClient();
+	}
+}
+
+void FMTFEnvBuilder::RequireClientsAtLeast(int32 Count)
+{
+	// Script feeds this and the runner reaches it during scheduling, so a garbage count would hang the whole run before any test starts.
+	static constexpr int32 MaxDeclaredClients = 64;
+
+	const int32 ClampedCount = FMath::Min(Count, MaxDeclaredClients);
+	if (Count > MaxDeclaredClients)
+	{
+		UE_LOGF(LogModularTest, Warning, "FMTFEnvBuilder::RequireClientsAtLeast: declared client count %d exceeds the %d cap; clamping.", Count, MaxDeclaredClients);
+	}
+
+	for (int32 ClientIndex = ClientCount; ClientIndex < ClampedCount; ++ClientIndex)
+	{
+		RequireClient();
+	}
+}
+
+void FMTFEnvBuilder::RequireClientRendering(int32 ClientIndex)
+{
+	int32 SeenClients = 0;
+
+	for (FMTFRoleSpec& Spec : Roles)
+	{
+		if (Spec.bIsServer)
+		{
+			continue;
+		}
+
+		if (SeenClients == ClientIndex)
+		{
+			Spec.WithRendering();
+			return;
+		}
+
+		++SeenClients;
+	}
+}
+
+void FMTFEnvBuilder::RequireServerMapWhereUnset(const FString& Map)
+{
+	if (Map.IsEmpty())
+	{
+		return;
+	}
+
+	for (FMTFRoleSpec& Spec : Roles)
+	{
+		if (Spec.bIsServer && Spec.InitialMap.IsEmpty())
+		{
+			Spec.WithMap(Map);
+			return;
+		}
+	}
+}
+
+void FMTFEnvBuilder::RequireServerGameModeWhereUnset(TSubclassOf<AGameModeBase> GameModeClass)
+{
+	if (GameModeClass == nullptr || GameModeClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return;
+	}
+
+	for (FMTFRoleSpec& Spec : Roles)
+	{
+		if (Spec.bIsServer && Spec.GameModeClass == nullptr)
+		{
+			Spec.WithGameMode(GameModeClass);
+			return;
+		}
 	}
 }
 
@@ -936,6 +1017,11 @@ FString UMTFEnv::GetLiveStatusText() const
 	return BackendState.IsValid() ? BackendState->GetLiveStatusText() : FString();
 }
 
+bool UMTFEnv::AreWorkerCompanionsPending() const
+{
+	return BackendState.IsValid() && BackendState->AreWorkerCompanionsPending();
+}
+
 namespace
 {
 	FCriticalSection& ContentDefaultsLock()
@@ -1002,6 +1088,18 @@ const FMTFCmdlineDefaults& UMTFEnv::GetCmdlineDefaults()
 
 namespace UE::MTF::E2E
 {
+	bool HostAllowsWorkerRendering()
+	{
+		bool bOverride = false;
+
+		if (FParse::Bool(FCommandLine::Get(), TEXT("MTF.E2E.WorkerRendering="), bOverride))
+		{
+			return bOverride;
+		}
+
+		return FApp::CanEverRender();
+	}
+
 	const TCHAR* GetFrameworkDefaultMap()
 	{
 		return TEXT("/Engine/Maps/Entry");
@@ -1026,6 +1124,7 @@ namespace UE::MTF::E2E
 		FMTFResolvedRoleConfig Resolved;
 		Resolved.SessionAuthority = Spec.GetSessionAuthority();
 		Resolved.bOnlineServices = Spec.UsesOnlineServices();
+		Resolved.bRendering = Spec.UsesRendering();
 		Resolved.WorkerExecutable = Spec.GetWorkerExecutable();
 		Resolved.WorkerBaseDir = Spec.GetWorkerBaseDir();
 
@@ -1149,5 +1248,36 @@ namespace UE::MTF::E2E
 			UMTFEnv::GetCmdlineDefaults(),
 			UMTFEnv::GetActiveContentDefaults(),
 			GetDefault<UModularTestFrameworkProjectSettings>());
+	}
+
+	FGuid ComputeSuiteClaimIdentity(const UModularTestSuite* Suite, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients)
+	{
+		// A retained worker froze the emitted timeout args at spawn; folding them makes a slot spawned under different args respawn instead of running stale timeouts.
+		FGuid Identity = UE::MTF::FoldTimeoutStateIntoConfigGuid(Suite != nullptr ? Suite->GetWorkerConfigurationGuid() : FGuid());
+
+		Identity = FoldRoleLaunchStateIntoConfigGuid(Identity, ResolvedServer, ResolvedClients);
+
+		FString ExtraServerArgs;
+		TArray<FString> ExtraClientArgs;
+		if (Suite != nullptr)
+		{
+			ExtraServerArgs = Suite->GetExtraServerCmdlineArgs();
+
+			ExtraClientArgs.SetNum(ResolvedClients.Num());
+			for (int32 ClientIndex = 0; ClientIndex < ResolvedClients.Num(); ++ClientIndex)
+			{
+				ExtraClientArgs[ClientIndex] = Suite->GetExtraClientCmdlineArgs(ClientIndex);
+			}
+		}
+
+		// Workers are launched with the requested resolution preference baked into their command line, so a worker spawned
+		// under another preference must not be claimed for this suite.
+		const TOptional<EModularTestResolutionPreference> ResolutionPreference = UE::MTF::GetRequestedResolutionPreference();
+		if (ResolutionPreference.IsSet())
+		{
+			ExtraServerArgs += FString::Printf(TEXT(" -MTF.ResolutionPreference=%ls"), LexToString(ResolutionPreference.GetValue()));
+		}
+
+		return FoldExtraWorkerArgsIntoConfigGuid(Identity, ExtraServerArgs, ExtraClientArgs);
 	}
 }

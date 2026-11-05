@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
 #include "ModularTest.h"
 
 #include "E2E/MTFActorHandle.h"
@@ -53,6 +54,32 @@ public:
 
 private:
 	FVector GetActorLocationOnClient_Impl(const FActorHandle& Handle);
+};
+
+// Settable object-reference property for the SetActorObjectProperty/GetActorObjectProperty tests.
+UCLASS()
+class AMTFAcc_ObjectPropertyTarget : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<AActor> LinkedActor;
+
+	// Settable non-actor property for the SetActorAssetProperty/GetActorAssetProperty tests.
+	UPROPERTY()
+	TObjectPtr<UObject> LinkedAsset;
+
+	// Mimics a real Verse @editable field's CRC-mangled UPROPERTY name; proves the property lookup unmangles.
+	UPROPERTY()
+	TObjectPtr<AActor> __verse_0x1A2B3C4D_MangledStyleLinkedActor;
+};
+
+// Stand-in asset for SetActorAssetProperty/GetActorAssetProperty tests; its CDO is a stable, content-free load target.
+UCLASS()
+class UMTFAcc_AssetPropertyValue : public UObject
+{
+	GENERATED_BODY()
 };
 
 UCLASS()
@@ -631,6 +658,40 @@ public:
 
 UCLASS()
 class UMTFAcc_TickUntilInline_UnmarshalFailsFast : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
+// Fake server whose wire dispatch reports a confirmed worker death so TickUntilInline's fail-fast-on-death branch is reachable without a real process kill.
+UCLASS()
+class UMTFAcc_DeadWorkerServerRole : public UMTFServerRole_InProcess
+{
+	GENERATED_BODY()
+
+public:
+	int32 DispatchCount = 0;
+
+	virtual bool IsProxyMode() const override;
+
+protected:
+	virtual TFuture<FMTFOpReplyResult> DispatchOpHashedOverWireAsync(uint64 OpHash, bool bServerSide, TArray<uint8> ArgBytes) override;
+};
+
+UCLASS()
+class UMTFAcc_Suite_DeadWorker : public UE2EModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+};
+
+UCLASS()
+class UMTFAcc_TickUntilInline_WorkerDeathFailsFast : public UMTFAcc_TestBase
 {
 	GENERATED_BODY()
 

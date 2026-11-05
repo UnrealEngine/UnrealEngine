@@ -14,6 +14,7 @@ namespace UE::MTF::E2E
 	};
 
 	// True when init may act on this role's wire-published state. A configured flag that arrived while the claimed slot was still recycling describes the previous suite's configuration, so a recycling slot is never ready however it reports.
+	// Companion mounting is deliberately NOT gated here: a resolver's preconditions can depend on work that init itself drives, so a role held back for them would never be satisfied.
 	MODULARTESTFRAMEWORK_API bool IsRoleReadyForInit(const FMTFRoleInitReadinessInputs& Inputs);
 
 	enum class EMTFClientConnectRetry : uint8

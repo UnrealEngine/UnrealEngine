@@ -26,11 +26,11 @@ public:
 	static MODULARTESTRUNNER_API const FName FeatureName;
 
 	/**
-	 * Called after test companion plugins have been mounted.
-	 * Use this to prepare content that must exist before discovery (e.g., Verse compilation).
-	 * May be called multiple times if dependency expansion loads additional companions.
+	 * Called after test companion plugins have been mounted
+	 * May be called multiple times if dependency expansion loads additional companions
+	 * Must call OnComplete exactly once, on the game thread, even on early-return/error paths - synchronously if nothing to wait on, or later (e.g. from a ticker) otherwise.
 	 */
-	virtual void OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames) = 0;
+	virtual void OnTestCompanionsMounted(const TArray<FString>& MountedTestCompanionNames, TFunction<void()> OnComplete) = 0;
 
 	/**
 	 * Called per-companion during deferred discovery, after built-in C++/BP/Python discovery.

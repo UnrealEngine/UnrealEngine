@@ -84,11 +84,17 @@ struct FModularTestConfig
 	// Origin label for parser error logs (uplugin path or "<file>:..." for standalone configs).
 	FString SourceLabel;
 
+	// Identity of the descriptor owner, independent of any installed plugin name.
+	FModularTestUnresolvedPluginRef OwnerPlugin;
+
 	UE_API bool IsValid() const;
 
-	// First entry whose TestPlugin matches TestCompanion, or null.
-	// Parser rejects duplicates so first-match is unambiguous.
+	// First entry whose TestPlugin matches TestCompanion, or null. Only for callers that genuinely want one entry:
+	// a config can name the same companion several times to ask for different slices of it.
 	UE_API const FModularTestConfigEntry* FindMatchingEntry(const FModularTestUnresolvedPluginRef& TestCompanion) const;
+
+	// Every entry whose TestPlugin matches TestCompanion, in declaration order.
+	UE_API TArray<const FModularTestConfigEntry*> FindMatchingEntries(const FModularTestUnresolvedPluginRef& TestCompanion) const;
 
 	// Parse a "TestConfig" JSON value (either a single entry object, or an array of entries) into OutConfig.
 	UE_API static bool TryParseTestConfigValue(const TSharedPtr<FJsonValue>& Value, const FString& SourceLabel, FModularTestConfig& OutConfig);

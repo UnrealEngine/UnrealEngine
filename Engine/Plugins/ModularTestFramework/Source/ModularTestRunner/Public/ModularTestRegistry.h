@@ -50,6 +50,9 @@ public:
 	MODULARTESTRUNNER_API const TMap<FString, FModularTestRegistration>& GetAllRegistrations() const;
 	MODULARTESTRUNNER_API const FModularTestRegistration* FindRegistration(const FString& PluginName) const;
 	MODULARTESTRUNNER_API void Clear();
+	MODULARTESTRUNNER_API void RemoveCompanion(const FString& TestCompanionName);
+	MODULARTESTRUNNER_API void RecordDiscoveryError(const FString& TestCompanionName, const FString& Source, const FString& Message);
+	MODULARTESTRUNNER_API const TMap<FString, TMap<FString, FString>>& GetDiscoveryErrors() const;
 
 	MODULARTESTRUNNER_API bool HasPythonFileChanged(const FString& PyFile, const FPythonFileFingerprint& Current) const;
 	MODULARTESTRUNNER_API void RecordPythonFile(const FString& PyFile, const FPythonFileFingerprint& Current);
@@ -63,10 +66,13 @@ public:
 	TMap<FString, TSet<FString>>& GetMutableCompanionDependencies() { return CompanionDependencies; }
 
 private:
+	void RemoveCompanionRegistrations(const FString& TestCompanionName);
+
 	TMap<FString, FModularTestRegistration> Registrations;
 	TMap<FString, TSet<FString>> PluginDependencies;
 	TMap<FString, TSet<FString>> CompanionDependencies;
 	TMap<FString, FPythonFileFingerprint> PythonFileFingerprints;
+	TMap<FString, TMap<FString, FString>> DiscoveryErrors;
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

@@ -9,6 +9,7 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "MessageEndpointBuilder.h"
+#include "MTFResolutionPreference.h"
 
 FMTFWireSession::FMTFWireSession()
 {
@@ -95,6 +96,7 @@ void FMTFWireSession::Stop()
 		WorkerConfigured.Reset();
 		DiscoveredWorkers.Reset();
 		WorkerSettled.Reset();
+		WorkerCompanionsPending.Reset();
 		WorkerSessionEmptied.Reset();
 		WorkerContentUnavailable.Reset();
 		WorkerMissingContent.Reset();
@@ -292,6 +294,17 @@ TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOp(const FMessageAddress& Wo
 	int32 CorrelationId = 0;
 	{
 		FScopeLock Lock(&PendingLock);
+
+		if (const FString* DeadReason = DeadWorkerAddresses.Find(Worker))
+		{
+			FMTFOpReplyResult Result;
+			Result.bSucceeded = false;
+			Result.bWorkerConfirmedDead = true;
+			Result.ErrorText = *DeadReason;
+			Promise.SetValue(MoveTemp(Result));
+			return Future;
+		}
+
 		if (!Endpoint.IsValid())
 		{
 			FMTFOpReplyResult Result;
@@ -333,6 +346,17 @@ TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOpByHash(const FMessageAddre
 	int32 CorrelationId = 0;
 	{
 		FScopeLock Lock(&PendingLock);
+
+		if (const FString* DeadReason = DeadWorkerAddresses.Find(Worker))
+		{
+			FMTFOpReplyResult Result;
+			Result.bSucceeded = false;
+			Result.bWorkerConfirmedDead = true;
+			Result.ErrorText = *DeadReason;
+			Promise.SetValue(MoveTemp(Result));
+			return Future;
+		}
+
 		if (!Endpoint.IsValid())
 		{
 			FMTFOpReplyResult Result;
@@ -476,7 +500,7 @@ void FMTFWireSession::SendReset(const FMessageAddress& Worker)
 	}
 
 	// Reset clears the worker's op dedup cache; an abandoned pending op left resending past this point would re-execute against the next suite's session.
-	AbandonPendingOpsForWorker(Worker);
+	AbandonPendingOpsForWorker(Worker, TEXT("Pending op abandoned: worker reset"));
 
 	FMTFWorkerReset* Msg = FMessageEndpoint::MakeMessage<FMTFWorkerReset>();
 	Msg->SessionGuid = SessionGuid;
@@ -593,7 +617,12 @@ TArray<FMTFDiscoveredWorker> FMTFWireSession::GetDiscoveredWorkers() const
 	return DiscoveredWorkers;
 }
 
-void FMTFWireSession::AbandonPendingOpsForWorker(const FMessageAddress& Worker)
+void FMTFWireSession::AbandonPendingOpsForWorker(const FMessageAddress& Worker, const FString& Reason)
+{
+	AbandonPendingOpsForWorkerInternal(Worker, Reason, /*bWorkerConfirmedDead=*/false);
+}
+
+void FMTFWireSession::AbandonPendingOpsForWorkerInternal(const FMessageAddress& Worker, const FString& Reason, bool bWorkerConfirmedDead)
 {
 	TArray<TPromise<FMTFOpReplyResult>> AbandonedPromises;
 	{
@@ -603,7 +632,7 @@ void FMTFWireSession::AbandonPendingOpsForWorker(const FMessageAddress& Worker)
 		{
 			if (It->Value.Worker == Worker)
 			{
-				UE_LOGF(LogMTFE2EProc, Log, "WireSession: abandoning pending op correlation=%d at worker reset", It->Key);
+				UE_LOGF(LogMTFE2EProc, Log, "WireSession: abandoning pending op correlation=%d: %ls", It->Key, *Reason);
 				AbandonedPromises.Add(MoveTemp(It->Value.Promise));
 				It.RemoveCurrent();
 			}
@@ -614,9 +643,20 @@ void FMTFWireSession::AbandonPendingOpsForWorker(const FMessageAddress& Worker)
 	{
 		FMTFOpReplyResult Result;
 		Result.bSucceeded = false;
-		Result.ErrorText = TEXT("Pending op abandoned: worker reset");
+		Result.bWorkerConfirmedDead = bWorkerConfirmedDead;
+		Result.ErrorText = Reason;
 		Promise.SetValue(MoveTemp(Result));
 	}
+}
+
+void FMTFWireSession::AbandonPendingOpsForDeadWorker(const FMessageAddress& Worker, const FString& Reason)
+{
+	{
+		FScopeLock Lock(&PendingLock);
+		DeadWorkerAddresses.Add(Worker, Reason);
+	}
+
+	AbandonPendingOpsForWorkerInternal(Worker, Reason, /*bWorkerConfirmedDead=*/true);
 }
 
 void FMTFWireSession::SendDisconnectFromServer(const FMessageAddress& Worker)
@@ -683,6 +723,13 @@ bool FMTFWireSession::IsRoleSettled(FName RoleTag) const
 	return Found != nullptr && *Found;
 }
 
+bool FMTFWireSession::AreRoleCompanionsPending(FName RoleTag) const
+{
+	FScopeLock Lock(&AdvertisedLock);
+	const bool* Found = WorkerCompanionsPending.Find(RoleTag);
+	return Found != nullptr && *Found;
+}
+
 void FMTFWireSession::ClearAdvertisedWorker(FName RoleTag, const FMessageAddress& KilledAddr)
 {
 	FScopeLock Lock(&AdvertisedLock);
@@ -695,6 +742,7 @@ void FMTFWireSession::ClearAdvertisedWorker(FName RoleTag, const FMessageAddress
 	WorkerConnectErrors.Remove(RoleTag);
 	WorkerConfigured.Remove(RoleTag);
 	WorkerSettled.Remove(RoleTag);
+	WorkerCompanionsPending.Remove(RoleTag);
 	WorkerSessionEmptied.Remove(RoleTag);
 	WorkerContentUnavailable.Remove(RoleTag);
 	WorkerMissingContent.Remove(RoleTag);
@@ -734,6 +782,7 @@ void FMTFWireSession::ClearWorkerConfigured(FName RoleTag)
 {
 	FScopeLock Lock(&AdvertisedLock);
 	WorkerConfigured.Remove(RoleTag);
+	WorkerCompanionsPending.Remove(RoleTag);
 }
 
 #if !UE_BUILD_SHIPPING
@@ -848,6 +897,8 @@ void FMTFWireSession::SendConfigure(const FMessageAddress& Worker, const FString
 	Msg->MapURL = MapURL;
 	Msg->CompanionPlugins = CompanionPlugins;
 	Msg->CVarOverrides = CVarOverrides;
+	const TOptional<EModularTestResolutionPreference> ResolutionPreference = UE::MTF::GetRequestedResolutionPreference();
+	Msg->ResolutionPreference = ResolutionPreference.IsSet() ? LexToString(ResolutionPreference.GetValue()) : FString();
 	Msg->InitOp = InitOp;
 	Msg->CleanupOp = CleanupOp;
 	Msg->bRecycleSessionInPlace = bRecycleSessionInPlace;
@@ -948,6 +999,7 @@ void FMTFWireSession::HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& M
 
 	bool bFirstTime = false;
 	bool bFirstListenAddress = false;
+	bool bWithdrewListenAddress = false;
 	bool bPriorConnected = false;
 	bool bConnectedKnown = false;
 	bool bPriorSettled = false;
@@ -957,8 +1009,13 @@ void FMTFWireSession::HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& M
 		bFirstTime = !AdvertisedWorkers.Contains(Msg.RoleTag);
 		AdvertisedWorkers.Add(Msg.RoleTag, Context->GetSender());
 		LastAdvertisementTime.Add(Msg.RoleTag, FPlatformTime::Seconds());
+		// A server whose gate closed again (a travel back through its startup flow) must not keep handing out the address it advertised before.
+		if (!Msg.bAcceptingClients)
+		{
+			bWithdrewListenAddress = WorkerListenAddresses.Remove(Msg.RoleTag) > 0;
+		}
 		// Don't overwrite with empty: server's first publishes can race InitListen.
-		if (!Msg.ListenAddress.IsEmpty())
+		else if (!Msg.ListenAddress.IsEmpty())
 		{
 			bFirstListenAddress = !WorkerListenAddresses.Contains(Msg.RoleTag);
 			WorkerListenAddresses.Add(Msg.RoleTag, Msg.ListenAddress);
@@ -979,7 +1036,7 @@ void FMTFWireSession::HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& M
 			bSettledKnown = true;
 		}
 		WorkerSettled.Add(Msg.RoleTag, Msg.bSettled);
-
+		WorkerCompanionsPending.Add(Msg.RoleTag, Msg.bCompanionsPending);
 		WorkerSessionEmptied.Add(Msg.RoleTag, Msg.bSessionEmptiedSinceTravel);
 		WorkerContentUnavailable.Add(Msg.RoleTag, Msg.bContentUnavailable);
 		if (!Msg.MissingContent.IsEmpty())
@@ -1000,6 +1057,10 @@ void FMTFWireSession::HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& M
 	if (bFirstListenAddress)
 	{
 		UE_LOGF(LogMTFE2EProc, Log, "HandleWorkerAdvertisement: role=%ls listen-address=%ls", *Msg.RoleTag.ToString(), *Msg.ListenAddress);
+	}
+	if (bWithdrewListenAddress)
+	{
+		UE_LOGF(LogMTFE2EProc, Log, "HandleWorkerAdvertisement: role=%ls not accepting clients, withdrew its listen address", *Msg.RoleTag.ToString());
 	}
 
 	// Treat unknown-prior as false: an opening ad with bGameNetConnected=true logs as 0->1.

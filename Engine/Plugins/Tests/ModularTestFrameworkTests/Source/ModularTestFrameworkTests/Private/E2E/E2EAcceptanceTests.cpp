@@ -1113,6 +1113,62 @@ void UMTFAcc_TickUntilInline_UnmarshalFailsFast::RunTest_E2E_Implementation(UMTF
 	TEST_ASSERT_EQUAL_INT(TEXT("DispatchCount was exactly 1 (no retry)"), CorruptServer->DispatchCount, 1);
 }
 
+bool UMTFAcc_DeadWorkerServerRole::IsProxyMode() const
+{
+	return true;
+}
+
+TFuture<FMTFOpReplyResult> UMTFAcc_DeadWorkerServerRole::DispatchOpHashedOverWireAsync(uint64 /*OpHash*/, bool /*bServerSide*/, TArray<uint8> /*ArgBytes*/)
+{
+	++DispatchCount;
+
+	FMTFOpReplyResult Reply;
+	Reply.bSucceeded = false;
+	Reply.bWorkerConfirmedDead = true;
+	Reply.ErrorText = TEXT("simulated worker death: crashed - Windows engine critical-error exit (code 3)");
+
+	return MakeFulfilledPromise<FMTFOpReplyResult>(MoveTemp(Reply)).GetFuture();
+}
+
+void UMTFAcc_Suite_DeadWorker::DeclareTopology(FMTFEnvBuilder& Builder)
+{
+	Builder.RequireServer();
+	Builder.RequireClient();
+	Builder.WithServerRoleClass(UMTFAcc_DeadWorkerServerRole::StaticClass());
+	Builder.RequireBackend(EMTFBackend::InProcess);
+}
+
+TSubclassOf<UModularTestSuite> UMTFAcc_TickUntilInline_WorkerDeathFailsFast::GetTestSuite_Implementation() const
+{
+	return UMTFAcc_Suite_DeadWorker::StaticClass();
+}
+
+void UMTFAcc_TickUntilInline_WorkerDeathFailsFast::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* /*Client*/)
+{
+	UMTFAcc_DeadWorkerServerRole* DeadWorkerServer = Cast<UMTFAcc_DeadWorkerServerRole>(Server);
+	TEST_REQUIRE_VALID(TEXT("Server is the dead-worker fake"), DeadWorkerServer);
+
+	AddExpectedError(TEXT("TickUntilInline: worker confirmed dead"), 1);
+
+	const double Start = FPlatformTime::Seconds();
+
+	FMTFWaitOptions Opts;
+	Opts.MaxSeconds = 10.0;
+	Opts.bExpectTimeout = true;
+
+	const bool bResult = Env->TickUntilInline(
+		Opts,
+		DeadWorkerServer,
+		MTF_OP(TEXT("never satisfied; should fail-fast on confirmed worker death")),
+		[](UWorld*) -> bool { return true; });
+
+	const double Elapsed = FPlatformTime::Seconds() - Start;
+
+	TEST_ASSERT_FALSE(TEXT("TickUntilInline returned false (fail-fast)"), bResult);
+	TEST_ASSERT_TRUE(TEXT("TickUntilInline exited well before the 10s deadline"), Elapsed < 5.0);
+	TEST_ASSERT_EQUAL_INT(TEXT("DispatchCount was exactly 1 (no retry against a confirmed-dead worker)"), DeadWorkerServer->DispatchCount, 1);
+}
+
 namespace
 {
 	bool HasPossessedPawnForEveryConnection(UWorld* World)
