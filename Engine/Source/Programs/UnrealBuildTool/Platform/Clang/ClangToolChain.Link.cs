@@ -181,6 +181,11 @@ namespace UnrealBuildTool
 
 		protected virtual void GetLinkArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
+			if (linkEnvironment.AlignSegmentsForHugePages)
+			{
+				arguments.Add("-Wl,-z,max-page-size=0x200000");
+			}
+
 			GetLinkArguments_Optimizations(linkEnvironment, arguments);
 
 			GetLinkArguments_Sanitizers(linkEnvironment, arguments);

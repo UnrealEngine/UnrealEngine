@@ -7601,6 +7601,7 @@ namespace UnrealBuildTool
 			globalLinkEnvironment.UseStaticCRT = Rules.bUseStaticCRT;
 			globalLinkEnvironment.IsBuildingConsoleApplication = Rules.bIsBuildingConsoleApplication;
 			globalLinkEnvironment.OmitFramePointers = Rules.bOmitFramePointers;
+			globalLinkEnvironment.AlignSegmentsForHugePages = Rules.bAlignSegmentsForHugePages;
 			globalLinkEnvironment.SupportEditAndContinue = Rules.bSupportEditAndContinue;
 			globalLinkEnvironment.CreateMapFile = Rules.bCreateMapFile;
 			globalLinkEnvironment.HasExports = Rules.bHasExports;

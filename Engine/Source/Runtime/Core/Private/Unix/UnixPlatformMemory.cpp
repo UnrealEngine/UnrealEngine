@@ -28,6 +28,14 @@
 #include <sys/sysinfo.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <fcntl.h>
+#include <time.h>
+#include <unistd.h>
+
+// The toolchain sysroot predates MADV_COLLAPSE (Linux 6.1).
+#ifndef MADV_COLLAPSE
+	#define MADV_COLLAPSE 25
+#endif
 
 #include "GenericPlatform/OSAllocationPool.h"
 #include "Misc/ScopeLock.h"
@@ -102,6 +110,150 @@ extern float GVMAPoolScale;
 /** Make Decommit no-op (this significantly speeds up freeing memory at the expense of larger resident footprint) */
 bool GMemoryRangeDecommitIsNoOp = (UE_SERVER == 0);
 
+namespace UE::UnixPlatformMemory::Private
+{
+	/** Results of -hugetext, which runs before logging exists. Init() logs them. */
+	static bool bHugeTextApplied = false;
+	static uint64 HugeTextAdvisedBytes = 0;
+	static uint64 HugeTextCollapsedBytes = 0;
+	static int32 HugeTextDroppedFiles = 0;
+	static double HugeTextSeconds = 0.0;
+
+	static double MonotonicSeconds()
+	{
+		timespec Time = {};
+		clock_gettime(CLOCK_MONOTONIC, &Time);
+		return static_cast<double>(Time.tv_sec) + static_cast<double>(Time.tv_nsec) * 1e-9;
+	}
+
+	/** Returns the size of a PMD-mapped transparent huge page, or 0 if the kernel has no transparent huge pages. */
+	static uint64 GetPmdHugePageSize()
+	{
+		unsigned long long Size = 0;
+		if (FILE* SizeFile = fopen("/sys/kernel/mm/transparent_hugepage/hpage_pmd_size", "r"))
+		{
+			if (fscanf(SizeFile, "%llu", &Size) != 1)
+			{
+				Size = 0;
+			}
+			fclose(SizeFile);
+		}
+		return Size;
+	}
+
+	/**
+	 * Maps the text of the binaries in the executable's directory with 2 MB pages, to reduce iTLB misses (-hugetext).
+	 * Only binaries linked with 2 MB segment alignment qualify. MADV_COLLAPSE does the work on kernels with
+	 * CONFIG_READ_ONLY_THP_FOR_FS, and covers all of the text. On other kernels, the binary leaves the page cache instead,
+	 * and because its text has MADV_HUGEPAGE, the page faults that follow read the text back in 2 MB folios.
+	 * @note The fallback only covers text that is not in the page cache when it runs and that nothing reads back later
+	 * without MADV_HUGEPAGE. In practice it covers the executable, but only part of a module that is already in use,
+	 * such as the one that runs this code. Prefer kernels with CONFIG_READ_ONLY_THP_FOR_FS.
+	 */
+	static void ApplyHugeText()
+	{
+		// The binaries are linked for 2 MB pages. A smaller PMD also fits a 2 MB-aligned range, a larger one does not:
+		// with 64 KB base pages on arm64, for example, a PMD is 512 MB.
+		constexpr uint64 HugePageSize = 2 * 1024 * 1024;
+		const uint64 PmdSize = GetPmdHugePageSize();
+		if (PmdSize == 0 || PmdSize > HugePageSize)
+		{
+			return;
+		}
+		const double StartSeconds = MonotonicSeconds();
+
+		char ExeDir[4096] = {};
+		const ssize_t ExePathLength = readlink("/proc/self/exe", ExeDir, sizeof(ExeDir) - 1);
+		char* const LastSlash = ExePathLength > 0 ? strrchr(ExeDir, '/') : nullptr;
+		FILE* MapsFile = LastSlash != nullptr ? fopen("/proc/self/maps", "r") : nullptr;
+		if (MapsFile == nullptr)
+		{
+			return;
+		}
+		LastSlash[1] = '\0';
+		const size_t ExeDirLength = strlen(ExeDir);
+
+		char Line[4096];
+		while (fgets(Line, sizeof(Line), MapsFile) != nullptr)
+		{
+			unsigned long long Start = 0;
+			unsigned long long End = 0;
+			unsigned long long FileOffset = 0;
+			char Permissions[5] = {};
+			char* const Path = strchr(Line, '/');
+			if (Path == nullptr || sscanf(Line, "%llx-%llx %4s %llx", &Start, &End, Permissions, &FileOffset) != 4 || Permissions[2] != 'x')
+			{
+				continue;
+			}
+			Path[strcspn(Path, "\n")] = '\0';
+
+			// A 2 MB page needs the address and the file offset to be aligned the same way, which the linker decides.
+			const uint64 AlignedStart = Align(Start, HugePageSize);
+			const uint64 AlignedEnd = AlignDown(End, HugePageSize);
+			const bool bQualifies = strncmp(Path, ExeDir, ExeDirLength) == 0 && (Start - FileOffset) % HugePageSize == 0 && AlignedStart < AlignedEnd;
+			void* const RangePtr = reinterpret_cast<void*>(AlignedStart);
+			const SIZE_T RangeSize = AlignedEnd - AlignedStart;
+			if (!bQualifies || madvise(RangePtr, RangeSize, MADV_HUGEPAGE) != 0)
+			{
+				continue;
+			}
+			HugeTextAdvisedBytes += RangeSize;
+
+			if (madvise(RangePtr, RangeSize, MADV_COLLAPSE) == 0)
+			{
+				HugeTextCollapsedBytes += RangeSize;
+				continue;
+			}
+
+			// DONTNEED skips dirty pages, and the file may have been written moments ago. It also skips the pages that any process maps.
+			const int FileDescriptor = open(Path, O_RDONLY | O_CLOEXEC);
+			if (FileDescriptor >= 0)
+			{
+				fdatasync(FileDescriptor);
+				if (posix_fadvise(FileDescriptor, 0, 0, POSIX_FADV_DONTNEED) == 0)
+				{
+					++HugeTextDroppedFiles;
+				}
+				close(FileDescriptor);
+			}
+		}
+		fclose(MapsFile);
+
+		HugeTextSeconds = MonotonicSeconds() - StartSeconds;
+		bHugeTextApplied = true;
+	}
+
+	/**
+	 * Runs -hugetext before the other static initializers of the module touch the text.
+	 * Pages that already ran stay small, because dropping the page cache cannot replace pages that are mapped.
+	 * This runs before the command line is expanded, so -hugetext must be on the process command line, not in -CmdLineFile.
+	 * Only binaries that are mapped at this point qualify, not modules that are loaded later.
+	 */
+	__attribute__((constructor(101))) static void ApplyHugeTextBeforeStaticInit()
+	{
+		FILE* CmdLineFile = fopen("/proc/self/cmdline", "r");
+		if (CmdLineFile == nullptr)
+		{
+			return;
+		}
+
+		bool bHugeText = false;
+		char* Arg = nullptr;
+		size_t Size = 0;
+		while (!bHugeText && getdelim(&Arg, &Size, 0, CmdLineFile) != -1)
+		{
+			bHugeText = FCStringAnsi::Stricmp(Arg, "-hugetext") == 0;
+		}
+		free(Arg);
+		fclose(CmdLineFile);
+
+		if (bHugeText)
+		{
+			ApplyHugeText();
+		}
+	}
+}
+
 void FUnixPlatformMemory::Init()
 {
 	// Only allow this method to be called once
@@ -123,6 +275,12 @@ void FUnixPlatformMemory::Init()
 	UE_LOGF(LogInit, Log, " - VirtualMemoryAllocator pools will grow at scale %g", GVMAPoolScale);
 	UE_LOGF(LogInit, Log, " - MemoryRangeDecommit() will %ls", 
 		GMemoryRangeDecommitIsNoOp ? TEXT("be a no-op (re-run with -vmapoolevict to change)") : TEXT("will evict the memory from RAM (re-run with -novmapoolevict to change)"));
+	if (UE::UnixPlatformMemory::Private::bHugeTextApplied)
+	{
+		UE_LOGF(LogInit, Log, " - -hugetext advised %llu MB of text for 2 MB pages, collapsed %llu MB, dropped %d binaries from the page cache, in %.3f s",
+			UE::UnixPlatformMemory::Private::HugeTextAdvisedBytes / (1024 * 1024), UE::UnixPlatformMemory::Private::HugeTextCollapsedBytes / (1024 * 1024),
+			UE::UnixPlatformMemory::Private::HugeTextDroppedFiles, UE::UnixPlatformMemory::Private::HugeTextSeconds);
+	}
 	UE_LOGF(LogInit, Log, " - PageSize %zu", MemoryConstants.PageSize);
 	UE_LOGF(LogInit, Log, " - BinnedPageSize %zu", MemoryConstants.BinnedPageSize);
 }

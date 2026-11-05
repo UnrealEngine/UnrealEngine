@@ -2598,6 +2598,13 @@ namespace UnrealBuildTool
 		public bool bOmitFramePointers { get; set; } = true;
 
 		/// <summary>
+		/// Aligns the loadable segments of the binaries to 2 MB, so that the OS can map the code with 2 MB pages (for example -hugetext on Linux).
+		/// Supported by Clang toolchains with an ELF linker that accepts -z max-page-size.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool bAlignSegmentsForHugePages { get; set; }
+
+		/// <summary>
 		/// If we want to compress the debug files
 		/// </summary>
 		public bool bCompressDebugFile { get; set; } = true;

@@ -213,6 +213,11 @@ namespace UnrealBuildTool
 		public bool OmitFramePointers = true;
 
 		/// <summary>
+		/// Whether to align the loadable segments to 2 MB, so that the code can be mapped with 2 MB pages
+		/// </summary>
+		public bool AlignSegmentsForHugePages = false;
+
+		/// <summary>
 		/// Whether to support edit and continue.  Only works on Microsoft compilers in 32-bit compiles.
 		/// </summary>
 		public bool SupportEditAndContinue;
@@ -409,6 +414,7 @@ namespace UnrealBuildTool
 			DefaultStackSizeCommit = other.DefaultStackSizeCommit;
 			CodeCoverage = other.CodeCoverage;
 			OmitFramePointers = other.OmitFramePointers;
+			AlignSegmentsForHugePages = other.AlignSegmentsForHugePages;
 			SupportEditAndContinue = other.SupportEditAndContinue;
 			UseIncrementalLinking = other.UseIncrementalLinking;
 			AllowLTCG = other.AllowLTCG;
