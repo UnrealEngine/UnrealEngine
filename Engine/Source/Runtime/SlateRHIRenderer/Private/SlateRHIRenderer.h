@@ -37,6 +37,15 @@ namespace UE::RenderCore { struct FPresentViewportRequest; }
 struct FSlateViewportInfo;
 struct FSlatePostProcessUpdateRequest;
 
+/** A screenshot request from PrepareToTakeScreenshot or PrepareToTakeHDRScreenshot, for the window whose viewport is ViewportToCapture. */
+struct FSlateScreenshotRequest
+{
+	FIntRect ViewRect;
+	FSlateViewportInfo* ViewportToCapture = nullptr;
+	TArray<FColor>* ColorData = nullptr;
+	TArray<FLinearColor>* ColorDataHDR = nullptr;
+};
+
 /** A Slate rendering implementation for Unreal engine */
 class FSlateRHIRenderer final : public FSlateRenderer
 {
@@ -198,14 +207,8 @@ private:
 	
 	} PostProcessRenderTargets;
 
-	struct
-	{
-		FIntRect ViewRect;
-		FSlateViewportInfo* ViewportToCapture = nullptr;
-		TArray<FColor>* ColorData = nullptr;
-		TArray<FLinearColor>* ColorDataHDR = nullptr;
-
-	} ScreenshotState;
+	/** Game thread only; each draw command carries its own copy for the render thread. */
+	FSlateScreenshotRequest ScreenshotState;
 
 	void OnSceneRemoved(FSceneInterface* Scene);
 

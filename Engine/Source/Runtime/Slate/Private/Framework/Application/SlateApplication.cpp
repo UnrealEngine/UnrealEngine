@@ -4684,11 +4684,15 @@ bool FSlateApplication::TakeHDRScreenshot(const TSharedRef<SWidget>& Widget, TAr
 	return TakeHDRScreenshot(Widget, FIntRect(), OutColorData, OutSize);
 }
 
-void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, FIntRect& ScreenshotRect, 
+bool TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, FIntRect& ScreenshotRect,
 						  SWindow* WidgetWindow)
 {
+	// A collapsed widget, or one in a background tab, has no visible path and so nothing to draw
 	FWidgetPath WidgetPath;
-	FSlateApplication::Get().GeneratePathToWidgetChecked(Widget, WidgetPath);
+	if (!FSlateApplication::Get().GeneratePathToWidgetUnchecked(Widget, WidgetPath))
+	{
+		return false;
+	}
 
 	FArrangedWidget ArrangedWidget = WidgetPath.FindArrangedWidget(Widget).Get(FArrangedWidget::GetNullWidget());
 	FVector2f Position = FVector2f(ArrangedWidget.Geometry.AbsolutePosition);
@@ -4703,6 +4707,7 @@ void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& Inn
 	ScreenshotRect.Max.Y += ( Position.Y - WindowPosition.Y );
 	
 	FSlateApplication::Get().OnPreScreenshot().Broadcast(Widget);
+	return true;
 }
 
 bool FSlateApplication::TakeScreenshot(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, TArray<FColor>& OutColorData, FIntVector& OutSize)
@@ -4717,7 +4722,10 @@ bool FSlateApplication::TakeScreenshot(const TSharedRef<SWidget>& Widget, const 
 	TSharedRef<SWindow> CurrentWindowRef = WidgetWindow.ToSharedRef();
 
 	FIntRect ScreenshotRect;
-	TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get());
+	if (!TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get()))
+	{
+		return false;
+	}
 
 	Renderer->PrepareToTakeScreenshot(ScreenshotRect, &OutColorData, WidgetWindow.Get());
 	SubmitDraw(PrivateDrawWindows(WidgetWindow));
@@ -4740,7 +4748,10 @@ bool FSlateApplication::TakeHDRScreenshot(const TSharedRef<SWidget>& Widget, con
 	TSharedRef<SWindow> CurrentWindowRef = WidgetWindow.ToSharedRef();
 
 	FIntRect ScreenshotRect;
-	TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get());
+	if (!TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get()))
+	{
+		return false;
+	}
 
 	Renderer->PrepareToTakeHDRScreenshot(ScreenshotRect, &OutColorData, WidgetWindow.Get());
 	SubmitDraw(PrivateDrawWindows(WidgetWindow));

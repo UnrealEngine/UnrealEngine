@@ -623,6 +623,8 @@ struct FSlateDrawWindowPassInputs
 	FSlateViewportInfo* ViewportInfo = nullptr;
 	// Snapshot to avoid render-thread reads of mutable viewport state.
 	FHDRMetaData HDRMetaData;
+	// Snapshot because the game thread sets and clears the renderer's request while earlier draws still run.
+	FSlateScreenshotRequest Screenshot;
 	FIntPoint CursorPosition = FIntPoint::ZeroValue;
 	FIntRect SceneViewRect;
 	float ViewportScaleUI = 0.0f;
@@ -1199,7 +1201,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		, .bElementsTextureIsHDRDisplay = Inputs.HDRMetaData.bHDRSupported
 	};
 	
-	if (ScreenshotState.ViewportToCapture == &ViewportInfo)
+	if (Inputs.Screenshot.ViewportToCapture == &ViewportInfo)
 	{
 		// we are in a screenshot, render everything to the base draw layer
 		LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max());
@@ -1350,23 +1352,23 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		VirtualTexture::EndFeedback(GraphBuilder);
 	}
 
-	if (ScreenshotState.ViewportToCapture == &ViewportInfo)
+	if (Inputs.Screenshot.ViewportToCapture == &ViewportInfo)
 	{
 		// Sanity check to make sure the user specified a valid screenshot rect.
 		FIntRect ViewRectClamped;
-		ViewRectClamped.Min = ScreenshotState.ViewRect.Min;
-		ViewRectClamped.Max = ScreenshotState.ViewRect.Max.ComponentMin(OutputExtent);
-		ViewRectClamped.Max = ScreenshotState.ViewRect.Min.ComponentMax(ViewRectClamped.Max);
+		ViewRectClamped.Min = Inputs.Screenshot.ViewRect.Min;
+		ViewRectClamped.Max = Inputs.Screenshot.ViewRect.Max.ComponentMin(OutputExtent);
+		ViewRectClamped.Max = Inputs.Screenshot.ViewRect.Min.ComponentMax(ViewRectClamped.Max);
 
-		if (ViewRectClamped != ScreenshotState.ViewRect)
+		if (ViewRectClamped != Inputs.Screenshot.ViewRect)
 		{
-			UE_LOGF(LogSlate, Warning, "Slate: Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]", ScreenshotState.ViewRect.Max.X, ScreenshotState.ViewRect.Max.Y, ViewRectClamped.Max.X, ViewRectClamped.Max.Y);
+			UE_LOGF(LogSlate, Warning, "Slate: Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]", Inputs.Screenshot.ViewRect.Max.X, Inputs.Screenshot.ViewRect.Max.Y, ViewRectClamped.Max.X, ViewRectClamped.Max.Y);
 		}
 
 		if (!ViewRectClamped.IsEmpty())
 		{
 			AddReadbackTexturePass(GraphBuilder, RDG_EVENT_NAME("ScreenshotReadback"), OutputTexture,
-				[this, OutputTexture, ViewRectClamped, ColorDataHDR = ScreenshotState.ColorDataHDR, ColorData = ScreenshotState.ColorData] (FRHICommandListImmediate& RHICmdList)
+				[this, OutputTexture, ViewRectClamped, ColorDataHDR = Inputs.Screenshot.ColorDataHDR, ColorData = Inputs.Screenshot.ColorData] (FRHICommandListImmediate& RHICmdList)
 			{
 				if (ColorDataHDR)
 				{
@@ -1440,7 +1442,7 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 				.OutputTextureRHI = OutputTextureRHI
 			};
 		}
-		else if (ScreenshotState.ViewportToCapture == &ViewportInfo)
+		else if (Inputs.Screenshot.ViewportToCapture == &ViewportInfo)
 		{
 			// we are in a screenshot, we just needed to render everything to the base draw layer
 			break;
@@ -1857,6 +1859,7 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 				, .WindowViewport            = WindowToRender.WindowViewport
 				, .ViewportInfo              = WindowToRender.ViewportInfo
 				, .HDRMetaData               = WindowToRender.ViewportInfo->HDRMetaData
+				, .Screenshot                = ScreenshotState
 				, .CursorPosition            = WindowToRender.CursorPosition
 				, .SceneViewRect             = WindowToRender.ViewportRect
 				, .ViewportScaleUI           = WindowToRender.ViewportScaleUI
@@ -1911,8 +1914,10 @@ void FSlateRHIRenderer::FinishDrawWindows_Private(TConstArrayView<TWeakPtr<SWind
 	if (bScreenshotProcessed || (bScreenshotPending && IsInGameThread()))
 	{
 		FlushRenderingCommands();
-		ScreenshotState = {};
 	}
+
+	// TakeScreenshot draws right after its request, so end it here even if this draw skipped its window
+	ScreenshotState = {};
 
 	for (const TWeakPtr<SWindow>& DrawnWindow : DrawnWindows)
 	{

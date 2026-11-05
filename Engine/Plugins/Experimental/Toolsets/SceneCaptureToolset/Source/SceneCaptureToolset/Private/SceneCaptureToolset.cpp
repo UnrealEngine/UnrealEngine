@@ -60,6 +60,7 @@
 #include "UObject/Stack.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "VirtualShadowMapVisualizationData.h"
+#include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneCaptureToolset)
@@ -1494,6 +1495,12 @@ TArray<FColor> USceneCaptureToolset::CaptureGameViewportPixels(
 		RaiseCaptureError(TEXT("CaptureGameViewport: MaxResolution must be greater than zero."));
 		return {};
 	}
+	// The null renderer and null RHI return zero-filled pixels, which would read back as a black capture
+	if (!FApp::CanEverRender())
+	{
+		RaiseCaptureError(TEXT("CaptureGameViewport: rendering is not available in this configuration (headless/non-renderable host)."));
+		return {};
+	}
 
 	UGameViewportClient* ViewportClient = World->GetGameViewport();
 	if (!ViewportClient)
@@ -1524,8 +1531,9 @@ TArray<FColor> USceneCaptureToolset::CaptureGameViewportPixels(
 		RaiseCaptureError(TEXT("CaptureGameViewport: unsupported HDR output encoding. Use a PQ/scRGB display output or an offscreen capture."));
 		return {};
 	}
+	const bool bSeparateRenderTarget = static_cast<const ISlateViewport*>(SceneViewport)->UseSeparateRenderTarget();
 	ISlateViewportProvider* ViewportProvider = nullptr;
-	if (!static_cast<const ISlateViewport*>(SceneViewport)->UseSeparateRenderTarget() && FSlateApplication::IsInitialized())
+	if (!bSeparateRenderTarget && FSlateApplication::IsInitialized())
 	{
 		const TSharedPtr<SWindow> Window = SceneViewport->FindWindow();
 		if (Window)
@@ -1535,32 +1543,56 @@ TArray<FColor> USceneCaptureToolset::CaptureGameViewportPixels(
 	}
 	TArray<FColor> Pixels;
 	TArray<FLinearColor> HDRPixels;
-	// Non-buffered game viewports release their cached texture at EndRenderFrame.
-	// Resolve the Slate-owned backbuffer on the render thread instead of reading that cache.
-	ENQUEUE_RENDER_COMMAND(ReadCaptureGameViewport)(
-		[SceneViewport, ViewportProvider, ViewportSize, bHDR, &Pixels, &HDRPixels](FRHICommandListImmediate& RHICmdList)
+	FIntPoint CaptureSize = ViewportSize;
+	// PIE renders the scene to its own target and Slate draws UMG over it only in the window, so redraw the viewport widget with its UI
+	const TSharedPtr<SViewport> ViewportWidget = ViewportClient->GetGameViewportWidget();
+	if (bSeparateRenderTarget)
+	{
+		FIntVector ScreenshotSize = FIntVector::ZeroValue;
+		const bool bScreenshotTaken = ViewportWidget && FSlateApplication::IsInitialized()
+			&& (bHDR
+				? FSlateApplication::Get().TakeHDRScreenshot(ViewportWidget.ToSharedRef(), HDRPixels, ScreenshotSize)
+				: FSlateApplication::Get().TakeScreenshot(ViewportWidget.ToSharedRef(), Pixels, ScreenshotSize));
+		if (bScreenshotTaken)
 		{
-			FRHITexture* Texture = ViewportProvider
-				? ViewportProvider->GetBackBufferResource()
-				: SceneViewport->GetShaderResourceTexture().GetReference();
-			if (!Texture || Texture->GetDesc().NumSamples != 1
-				|| Texture->GetSizeX() < static_cast<uint32>(ViewportSize.X) || Texture->GetSizeY() < static_cast<uint32>(ViewportSize.Y))
+			CaptureSize = FIntPoint(ScreenshotSize.X, ScreenshotSize.Y);
+		}
+		else
+		{
+			Pixels.Reset();
+			HDRPixels.Reset();
+			OutWarnings.Add(TEXT("The UI drawn over the viewport could not be captured; the image shows the scene only."));
+		}
+	}
+	if (Pixels.IsEmpty() && HDRPixels.IsEmpty())
+	{
+		// Non-buffered game viewports release their cached texture at EndRenderFrame.
+		// Resolve the Slate-owned backbuffer on the render thread instead of reading that cache.
+		ENQUEUE_RENDER_COMMAND(ReadCaptureGameViewport)(
+			[SceneViewport, ViewportProvider, ViewportSize, bHDR, &Pixels, &HDRPixels](FRHICommandListImmediate& RHICmdList)
 			{
-				return;
-			}
-			if (bHDR)
-			{
-				RHICmdList.ReadSurfaceData(Texture, FIntRect(FIntPoint::ZeroValue, ViewportSize), HDRPixels, FReadSurfaceDataFlags(RCM_MinMax));
-			}
-			else
-			{
-				RHICmdList.ReadSurfaceData(Texture, FIntRect(FIntPoint::ZeroValue, ViewportSize), Pixels, FReadSurfaceDataFlags());
-			}
-		});
-	FlushRenderingCommands();
+				FRHITexture* Texture = ViewportProvider
+					? ViewportProvider->GetBackBufferResource()
+					: SceneViewport->GetShaderResourceTexture().GetReference();
+				if (!Texture || Texture->GetDesc().NumSamples != 1
+					|| Texture->GetSizeX() < static_cast<uint32>(ViewportSize.X) || Texture->GetSizeY() < static_cast<uint32>(ViewportSize.Y))
+				{
+					return;
+				}
+				if (bHDR)
+				{
+					RHICmdList.ReadSurfaceData(Texture, FIntRect(FIntPoint::ZeroValue, ViewportSize), HDRPixels, FReadSurfaceDataFlags(RCM_MinMax));
+				}
+				else
+				{
+					RHICmdList.ReadSurfaceData(Texture, FIntRect(FIntPoint::ZeroValue, ViewportSize), Pixels, FReadSurfaceDataFlags());
+				}
+			});
+		FlushRenderingCommands();
+	}
 	if (bHDR && !HDRPixels.IsEmpty())
 	{
-		if (!UE::SceneCaptureToolset::ConvertHDRFramebufferToSDR(HDRPixels, ViewportSize, OutputFormat, Pixels))
+		if (!UE::SceneCaptureToolset::ConvertHDRFramebufferToSDR(HDRPixels, CaptureSize, OutputFormat, Pixels))
 		{
 			RaiseCaptureError(TEXT("CaptureGameViewport: failed to convert HDR framebuffer pixels to sRGB."));
 			return {};
@@ -1573,11 +1605,11 @@ TArray<FColor> USceneCaptureToolset::CaptureGameViewportPixels(
 		return {};
 	}
 
-	if (Pixels.Num() != ViewportSize.X * ViewportSize.Y)
+	if (Pixels.Num() != CaptureSize.X * CaptureSize.Y)
 	{
 		RaiseCaptureError(FString::Printf(
 			TEXT("CaptureGameViewport: read %d pixels for a %dx%d viewport; expected %d."),
-			Pixels.Num(), ViewportSize.X, ViewportSize.Y, ViewportSize.X * ViewportSize.Y));
+			Pixels.Num(), CaptureSize.X, CaptureSize.Y, CaptureSize.X * CaptureSize.Y));
 		return {};
 	}
 
@@ -1589,17 +1621,17 @@ TArray<FColor> USceneCaptureToolset::CaptureGameViewportPixels(
 
 	// Scale down as needed
 	const int32 MaxRes = FMath::Min(MaxResolution, GetMaxResolution());
-	const int32 LongestEdge = FMath::Max(ViewportSize.X, ViewportSize.Y);
+	const int32 LongestEdge = FMath::Max(CaptureSize.X, CaptureSize.Y);
 	if (LongestEdge > MaxRes)
 	{
 		const double Scale = static_cast<double>(MaxRes) / LongestEdge;
 		const FIntPoint ScaledSize(
-			FMath::Max(1, FMath::RoundToInt32(ViewportSize.X * Scale)),
-			FMath::Max(1, FMath::RoundToInt32(ViewportSize.Y * Scale)));
+			FMath::Max(1, FMath::RoundToInt32(CaptureSize.X * Scale)),
+			FMath::Max(1, FMath::RoundToInt32(CaptureSize.Y * Scale)));
 		TArray<FColor> ScaledPixels;
 		ScaledPixels.SetNumUninitialized(ScaledSize.X * ScaledSize.Y);
 		FImageCore::ResizeImage(
-			FImageView(Pixels.GetData(), ViewportSize.X, ViewportSize.Y),
+			FImageView(Pixels.GetData(), CaptureSize.X, CaptureSize.Y),
 			FImageView(ScaledPixels.GetData(), ScaledSize.X, ScaledSize.Y));
 		// Scaling to the caller's own MaxResolution is what they asked for; only report the configured cap overriding it.
 		if (MaxResolution > MaxRes)
@@ -1610,7 +1642,7 @@ TArray<FColor> USceneCaptureToolset::CaptureGameViewportPixels(
 		return ScaledPixels;
 	}
 
-	OutSize = ViewportSize;
+	OutSize = CaptureSize;
 	return Pixels;
 }
 
