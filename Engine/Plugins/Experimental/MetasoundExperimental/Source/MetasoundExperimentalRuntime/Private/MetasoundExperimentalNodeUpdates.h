@@ -32,6 +32,11 @@ namespace Metasound::Experimental
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
 	}
 
+	namespace ConfigurableADEnvelopeNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
 	namespace ConfigurableADSREnvelopeNode
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();

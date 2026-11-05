@@ -24,6 +24,7 @@ void FMetasoundExperimentalRuntimeModule::StartupModule()
 	using namespace Metasound::Experimental;
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableValueNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableAbsNode::GetNodeUpdateSpecs()));
+	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableADEnvelopeNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableADSREnvelopeNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableClampNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableDelayNode::GetNodeUpdateSpecs()));

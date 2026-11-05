@@ -238,6 +238,10 @@ namespace MetasoundNodeTestsPrivate
 				{ TEXT("DelayTime"),  AtVersion({ "UE", "Delay", "Audio" }, 1, 1),                   WithVariant(AtHighestVersion({ "UE", "Delay", "" }), "Type", "Time"),  0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
 				{ TEXT("DelayAudio"), AtVersion({ "Delay", "Delay", "AudioBufferDelayTime" }, 1, 1), WithVariant(AtHighestVersion({ "UE", "Delay", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
 
+				// For AD and ADSR, only the output may be of type Audio, so fuzzed input always used.
+				{ TEXT("ADEnvelopeFloat"), AtVersion({ "AD Envelope", "AD Envelope", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "AD Envelope", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ADEnvelopeAudio"), AtVersion({ "AD Envelope", "AD Envelope", "Audio" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "AD Envelope", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::Fuzz },
+
 				{ TEXT("ADSREnvelopeFloat"), AtVersion({ "ADSR Envelope", "ADSR Envelope", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "ADSR Envelope", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
 				{ TEXT("ADSREnvelopeAudio"), AtVersion({ "ADSR Envelope", "ADSR Envelope", "Audio" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "ADSR Envelope", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::Fuzz },
 
