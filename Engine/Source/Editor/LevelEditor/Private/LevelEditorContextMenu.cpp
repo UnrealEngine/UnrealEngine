@@ -395,7 +395,7 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 		}
 		
 		if(FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() 
-			&& NumSelectedActors >= 2)
+			&& NumSelectedActors >= 1)
 		{
 			// Options that relate to bulk editing assets
 			// In most cases, you DO NOT want to extend this section; look at ActorUETools or ActorTypeTools below

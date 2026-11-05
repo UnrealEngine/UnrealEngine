@@ -1852,7 +1852,7 @@ bool FLevelEditorActionCallbacks::OpenSelectionInPropertyMatrix_IsVisible()
 	};
 
 	return FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() 
-		&& GEditor->GetSelectedActorCount() > 1
+		&& GEditor->GetSelectedActorCount() >= 1
 		&& (FPropertyEditorModule::CVarAllowPropertyMatrixForNonActors.GetValueOnAnyThread()
 			|| !SelectionIsNonActors());
 }
