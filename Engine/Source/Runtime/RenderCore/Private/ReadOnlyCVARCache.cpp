@@ -64,6 +64,16 @@ bool FReadOnlyCVARCache::MobileDeferredShadingIniValue(EShaderPlatform Platform)
 	}
 #endif
 	const bool bSupportedPlatform = !bIsOpenGLPlatform || (MobileAllowDeferredShadingOpenGL && MobileAllowDeferredShadingOpenGL->GetValueOnAnyThread() != 0);
+
+	// A shader platform whose DataDrivenPlatformInfo sets MobileShadingPath has that path whatever r.Mobile.ShadingPath says
+	// (one platform cooking a forward and a deferred mobile shader platform); unset, the project setting decides
+	const EShaderPlatformMobileShadingPath FixedPath = FDataDrivenShaderPlatformInfo::IsValid(Platform)
+		? FDataDrivenShaderPlatformInfo::GetMobileShadingPath(Platform)
+		: EShaderPlatformMobileShadingPath::ProjectSetting;
+	if (FixedPath != EShaderPlatformMobileShadingPath::ProjectSetting)
+	{
+		return FixedPath == EShaderPlatformMobileShadingPath::Deferred && bSupportedPlatform;
+	}
 	return MobileShadingPathIniValue.Get(Platform) && bSupportedPlatform;
 }
 

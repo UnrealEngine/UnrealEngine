@@ -16,6 +16,20 @@ extern RHI_API const FName LANGUAGE_Vulkan;
 extern RHI_API const FName LANGUAGE_Sony;
 extern RHI_API const FName LANGUAGE_Nintendo;
 
+/**
+ * A mobile shader platform's shading path, from its DataDrivenPlatformInfo (MobileShadingPath=Forward|Deferred). Lets one
+ * platform cook a forward and a deferred mobile shader platform side by side, which r.Mobile.ShadingPath (one value per
+ * ini platform) cannot express. Unset: r.Mobile.ShadingPath decides, as before.
+ */
+enum class EShaderPlatformMobileShadingPath : uint8
+{
+	ProjectSetting = 0,
+	Forward = 1,
+	Deferred = 2,
+
+	NumBits = 2
+};
+
 class FGenericDataDrivenShaderPlatformInfo
 {
 	FName Name;
@@ -137,6 +151,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsDLSSShaders : 1;
 	uint32 bSupportsAdaptiveGBuffer : 1;
 	uint32 bSupportsSpecializationConstants : 1;
+	uint32 MobileShadingPath : int32(EShaderPlatformMobileShadingPath::NumBits);
 
 	// NOTE: When adding fields, you must also add to ParseDataDrivenShaderInfo!
 	uint32 bContainsValidPlatformInfo : 1;
@@ -914,6 +929,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Infos[Platform].bSupportsSpecializationConstants;
 	}
 
+	static inline const EShaderPlatformMobileShadingPath GetMobileShadingPath(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return EShaderPlatformMobileShadingPath(Infos[Platform].MobileShadingPath);
+	}
+
 	static inline const bool IsValid(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bContainsValidPlatformInfo;
@@ -1092,8 +1113,8 @@ inline bool RHISupportsSeparateMSAAAndResolveTextures(const FStaticShaderPlatfor
 }
 
 /**
- * The Wasm platform extension's WebGPU shader platforms, by DDPI name (their static slots, 41 and 42, are
- * defined by the extension, so engine code cannot name them). False on every other platform.
+ * The Wasm platform extension's WebGPU shader platforms, by DDPI name (their static slots are defined by the
+ * extension, so engine code cannot name them). False on every other platform.
  */
 inline bool IsWebGPUSM5ShaderPlatform(const FStaticShaderPlatform Platform)
 {
@@ -1104,9 +1125,19 @@ inline bool IsWebGPUSM5ShaderPlatform(const FStaticShaderPlatform Platform)
 
 inline bool IsWebGPUShaderPlatform(const FStaticShaderPlatform Platform)
 {
+	// The mobile forward, mobile deferred and SM5 tiers
 	static const FName Name(TEXT("SP_WEBGPU_ES3_1")), NameBare(TEXT("WEBGPU_ES3_1"));
-	return IsWebGPUSM5ShaderPlatform(Platform) || (FDataDrivenShaderPlatformInfo::IsValid(Platform)
-		&& (FDataDrivenShaderPlatformInfo::GetName(Platform) == Name || FDataDrivenShaderPlatformInfo::GetName(Platform) == NameBare));
+	static const FName NameDeferred(TEXT("SP_WEBGPU_ES3_1_DEFERRED")), NameDeferredBare(TEXT("WEBGPU_ES3_1_DEFERRED"));
+	if (IsWebGPUSM5ShaderPlatform(Platform))
+	{
+		return true;
+	}
+	if (!FDataDrivenShaderPlatformInfo::IsValid(Platform))
+	{
+		return false;
+	}
+	const FName PlatformName = FDataDrivenShaderPlatformInfo::GetName(Platform);
+	return PlatformName == Name || PlatformName == NameBare || PlatformName == NameDeferred || PlatformName == NameDeferredBare;
 }
 
 inline bool RHISupportsGeometryShaders(const FStaticShaderPlatform Platform)
