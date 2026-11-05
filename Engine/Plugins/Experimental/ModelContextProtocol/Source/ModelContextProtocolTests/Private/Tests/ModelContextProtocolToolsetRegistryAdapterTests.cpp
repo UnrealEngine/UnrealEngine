@@ -1610,7 +1610,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 					FString BlockUri;
 					return Candidate->TryGetObjectField(TEXT("_meta"), Metadata) && (*Metadata)->TryGetStringField(TEXT("uri"), BlockUri) && BlockUri == SlotUri;
 				});
-				if (TestTrue(FString::Printf(TEXT("an image block carries the %s slot URI"), Slot.Key), !SlotUri.IsEmpty() && Block != nullptr))
+				if (TestTrue(FString::Printf(TEXT("an image block carries the %s slot URI"), Slot.Key), !SlotUri.IsEmpty() && Block != nullptr) && Block != nullptr)
 				{
 					TestEqual(FString::Printf(TEXT("the %s slot's block holds its bytes"), Slot.Key), (*Block)->GetStringField(TEXT("data")), Slot.Value);
 				}
