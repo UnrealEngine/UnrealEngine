@@ -136,10 +136,6 @@ public:
 	UPROPERTY(config)
 	TArray<FTemplateMapInfo> TemplateMapInfos;
 
-	/** Cooker server incase we want to cook on the side while editing... */
-	UPROPERTY()
-	TObjectPtr<class UCookOnTheFlyServer> CookServer;
-
 	/** When deleting actors, these types should not generate warnings when references will be broken (this should only be types that don't affect gameplay) */
 	UPROPERTY()
 	TArray<TObjectPtr<UClass>> ClassesToIgnoreDeleteReferenceWarning;
@@ -671,36 +667,6 @@ public:
 
 	/** Uses the current selection state to attach actors together. Last selected Actor becomes the base. */
 	UNREALED_API void AttachSelectedActors();
-
-
-	
-	/**
-	 * Can the editor do cook by the book in the editor process space
-	 */
-	UNREALED_API virtual bool CanCookByTheBookInEditor(const FString& PlatformName) const override;
-
-	/**
-	 * Can the editor act as a cook on the fly server
-	 */
-	UNREALED_API virtual bool CanCookOnTheFlyInEditor(const FString& PlatformName) const override;
-
-	/**
-	 * Start cook by the book in the editor process space
-	 */
-	UNREALED_API virtual void StartCookByTheBookInEditor( const TArray<ITargetPlatform*> &TargetPlatforms, const TArray<FString> &CookMaps, const TArray<FString> &CookDirectories, const TArray<FString> &CookCultures, const TArray<FString> &IniMapSections ) override;
-
-	/**
-	 * Checks if the cook by the book is finished
-	 */
-	UNREALED_API virtual bool IsCookByTheBookInEditorFinished() const override;
-
-
-	/**
-	 * cancels the current cook by the book in editor
-	 */
-	UNREALED_API virtual void CancelCookByTheBookInEditor() override;
-
-
 
 	// Hook replacements.
 	UNREALED_API void ShowActorProperties();

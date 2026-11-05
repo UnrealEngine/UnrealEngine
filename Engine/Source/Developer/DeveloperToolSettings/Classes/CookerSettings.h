@@ -108,12 +108,6 @@ class UCookerSettings : public UDeveloperSettings
 
 public:
 
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "Enable cooking via network in the background of the editor, launch on uses this setting, requires device to have network access to editor", ConfigRestartRequired = true))
-	bool bEnableCookOnTheSide;
-
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "Generate DDC data in background for desired launch on platform (speeds up launch on)"))
-	bool bEnableBuildDDCInBackground;
-
 	/** Enable IncrementalCooks for launch on */
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, meta = (DisplayName = "Use Incremental Cook for builds launched from the editor (launch on)"))
 	bool bIterativeCookingForLaunchOn;

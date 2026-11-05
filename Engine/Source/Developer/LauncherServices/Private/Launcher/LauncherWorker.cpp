@@ -712,7 +712,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	// map list
 	FString MapList;
 	const TArray<FString>& CookedMaps = InBuildCookRun->GetCookedMaps();
-	if (CookedMaps.Num() > 0 && (InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook || InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor))
+	if (CookedMaps.Num() > 0 && InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook)
 	{
 		if (!InitialMap.IsEmpty())
 		{
@@ -734,7 +734,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	FString CultureList;
 	{
 		const TArray<FString>& CookedCultures = InBuildCookRun->GetCookedCultures();
-		if (CookedCultures.Num() > 0 && (InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook || InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor))
+		if (CookedCultures.Num() > 0 && InBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook)
 		{
 			CultureList += TEXT(" -CookCultures=");
 			CultureList += FString::Join(CookedCultures, TEXT("+"));
@@ -1019,33 +1019,9 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 			}
 			break;
 		case ELauncherProfileCookModes::OnTheFlyInEditor:
-			UATCommand += MapList;
-			UATCommand += " -skipcook -cookonthefly -CookInEditor";
-			if (InBuildCookRun->IsUsingZenStore())
-			{
-				UATCommand += TEXT(" -zenstore");
-			}
-			break;
 		case ELauncherProfileCookModes::ByTheBookInEditor:
-			UATCommand += MapList;
-			UATCommand += CultureList;
-			UATCommand += TEXT(" -skipcook -CookInEditor"); // don't cook anything the editor is doing it ;)
-			if (InBuildCookRun->IsUsingZenStore())
-			{
-				UATCommand += TEXT(" -zenstore");
-			}
-			if (InBuildCookRun->IsPackingWithUnrealPak())
-			{
-				UATCommand += TEXT(" -pak");
-				if (InBuildCookRun->IsUsingIoStore())
-				{
-					UATCommand += TEXT(" -iostore");
-				}
-				if (InBuildCookRun->IsCompressed())
-				{
-					UATCommand += TEXT(" -compressed");
-				}
-			}
+			// GetCookMode reports the deprecated in-editor modes as OnTheFly and ByTheBook.
+			checkNoEntry();
 			break;
 		case ELauncherProfileCookModes::DoNotCook:
 			UATCommand += TEXT(" -skipcook");
@@ -1834,12 +1810,6 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 		{
 			DeviceIDs.AddUnique(DeviceID);
 		}
-
-#if !WITH_EDITOR
-		// can't cook by the book in the editor if we are not in the editor...
-		check( BuildCookRun->GetCookMode() != ELauncherProfileCookModes::ByTheBookInEditor );
-		check( BuildCookRun->GetCookMode() != ELauncherProfileCookModes::OnTheFlyInEditor );
-#endif
 	}
 
 	// create task chains
@@ -1859,34 +1829,6 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 			NextTask = TaskChain = NewTask;
 		}
 	};
-
-	if (InProfile->GetFirstBuildCookRun().IsValid() && InProfile->GetFirstBuildCookRun()->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)
-	{
-		// need a command which will wait for the cook to finish
-		struct FWaitForCookInEditorToFinish: FLauncherTask
-		{
-			FWaitForCookInEditorToFinish()
-				: FLauncherTask{TEXT("Cooking in the editor"), TEXT("Preparing content to run on device")}
-			{
-			}
-
-		protected:
-			virtual bool PerformTask(const FLauncherTaskChainState& InChainState) override
-			{
-				while ( !InChainState.Profile->OnIsCookFinished().Execute() )
-				{
-					if (IsCancelling())
-					{
-						InChainState.Profile->OnCookCanceled().Execute();
-						return false;
-					}
-					FPlatformProcess::Sleep( 0.1f );
-				}
-				return true;
-			}
-		};
-		AddTask(MakeShared<FWaitForCookInEditorToFinish>());
-	}
 
 	// gather all ordered UAT commands
 	TArray<ILauncherProfileUATCommandRef> UATCommands = InProfile->GetUATCommands();

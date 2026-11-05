@@ -99,11 +99,6 @@ void FWorkerRequestsRemote::WaitForCookOnTheFlyEvents(int TimeoutMs)
 	LogCalledCookOnTheFlyError(TEXT("WaitForCookOnTheFlyEvents"));
 }
 
-void FWorkerRequestsRemote::AddEditorActionCallback(FSchedulerCallback&& Callback)
-{
-	LogCalledEditorActionError(TEXT("AddEditorActionCallback"));
-}
-
 void FWorkerRequestsRemote::AddPublicInterfaceRequest(FFilePlatformRequest&& Request, bool bForceFrontOfQueue)
 {
 	LogCalledPublicInterfaceError(TEXT("AddPublicInterfaceRequest"));
@@ -194,13 +189,6 @@ void FWorkerRequestsRemote::LogCalledPublicInterfaceError(const TCHAR* FunctionN
 	check(FunctionName);
 	UE_LOGF(LogCook, Error,
 		"Calling %ls (a CookOnTheFlyServer public interface function) is not allowed in a CookWorker.",
-		FunctionName);
-}
-
-void FWorkerRequestsRemote::LogCalledEditorActionError(const TCHAR* FunctionName) const
-{
-	check(FunctionName);
-	UE_LOGF(LogCook, Error, "Calling %ls (an editor-mode-only function) is not allowed in a CookWorker.",
 		FunctionName);
 }
 

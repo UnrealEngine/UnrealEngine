@@ -43,7 +43,6 @@
 #include "ITargetDeviceServicesModule.h"
 #include "ILauncherTask.h"
 #include "ILauncherWorker.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "LightingBuildOptions.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Bookmarks/IBookmarkTypeTools.h"
@@ -1159,31 +1158,6 @@ bool FWaitToFinishCookByTheBookCommand::Update()
 	{
 		UE_LOGF(LogEditorAutomationTests, Error, "There is no launcher session, so there is no cook by the book to wait for.");
 		return true;
-	}
-
-	if (GEditor->LauncherWorker->GetLauncherProfile()->GetFirstBuildCookRun()->GetCookMode() ==
-		     ELauncherProfileCookModes::ByTheBookInEditor)
-	{
-		if (!GUnrealEd->CookServer)
-		{
-			UE_LOGF(LogEditorAutomationTests, Error, "CookServer is null, unexpected for CookByTheBookInEditor.");
-			return true;
-		}
-		if ( !GUnrealEd->CookServer->IsCookByTheBookRunning() )
-		{
-			if ( GUnrealEd->IsCookByTheBookInEditorFinished() )
-			{
-				UE_LOGF(LogEditorAutomationTests, Log, "The cook by the book operation has finished.");
-			}
-			return true;
-		}
-		else if ((FPlatformTime::Seconds() - StartTime) >= COOK_TIMEOUT)
-		{
-			GUnrealEd->CancelCookByTheBookInEditor();
-			UE_LOGF(LogEditorAutomationTests, Error, "It has been an hour or more since the cook has started.");
-			return true;
-		}
-		return false;
 	}
 
 	// FLauncherWorker names the BuildCookRun cook by the book step "Cook Task", and completes it when UAT reports

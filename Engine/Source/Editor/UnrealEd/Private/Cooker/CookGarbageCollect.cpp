@@ -546,7 +546,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	// If a normal GC was not triggered, check the SoftGC trigger conditions
 	double CurrentTime = FPlatformTime::Seconds();
 	bool bIsSoftGC = false;
-	if (bUseSoftGC && IsDirectorCookByTheBook() && !IsCookingInEditor())
+	if (bUseSoftGC && IsDirectorCookByTheBook())
 	{
 		if (!bTriggerGC && SoftGCStartNumerator > 0)
 		{
@@ -629,7 +629,7 @@ void UCookOnTheFlyServer::ReleaseMemoryAfterGarbageCollect()
 {
 	using namespace UE::Cook;
 
-	if (!IsInSession() || IsCookOnTheFlyMode() || IsCookingInEditor())
+	if (!IsInSession() || IsCookOnTheFlyMode())
 	{
 		return;
 	}
@@ -1122,11 +1122,6 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	if (SoftGCHistory)
 	{
 		SoftGCHistory->AddDurationMeasurement(GCDurationSeconds);
-	}
-
-	if (IsCookingInEditor())
-	{
-		return;
 	}
 
 	// Mark the packages we freed so we can give a warning to diagnose why they are still referenced if they

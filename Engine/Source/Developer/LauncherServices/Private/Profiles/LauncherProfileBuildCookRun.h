@@ -245,7 +245,23 @@ public:
 
 	virtual ELauncherProfileCookModes::Type GetCookMode( ) const override
 	{
-		return CookMode;
+		// CookMode keeps the deprecated in-editor modes so that saved profiles round-trip unchanged and validation
+		// can warn about them; everything else sees the commandlet equivalent.
+		switch (CookMode)
+		{
+		case ELauncherProfileCookModes::ByTheBookInEditor:
+			return ELauncherProfileCookModes::ByTheBook;
+		case ELauncherProfileCookModes::OnTheFlyInEditor:
+			return ELauncherProfileCookModes::OnTheFly;
+		default:
+			return CookMode;
+		}
+	}
+
+	virtual bool IsUsingDeprecatedCookMode( ) const override
+	{
+		return CookMode == ELauncherProfileCookModes::ByTheBookInEditor
+			|| CookMode == ELauncherProfileCookModes::OnTheFlyInEditor;
 	}
 
 	virtual const FString& GetCookOptions( ) const override
@@ -592,7 +608,7 @@ public:
 
 	virtual bool IsDeployablePlatform( const FString& PlatformName ) override
 	{
-		if (CookMode == ELauncherProfileCookModes::ByTheBook || CookMode == ELauncherProfileCookModes::ByTheBookInEditor)
+		if (GetCookMode() == ELauncherProfileCookModes::ByTheBook)
 		{
 			return CookedPlatforms.Contains(PlatformName);
 		}

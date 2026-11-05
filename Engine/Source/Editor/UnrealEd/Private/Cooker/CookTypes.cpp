@@ -922,7 +922,6 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FInitializeConfigSettin
 {
 	Writer.BeginObject();
 	Writer << "OutputDirectoryOverride" << Value.OutputDirectoryOverride;
-	Writer << "MaxPrecacheShaderJobs" << Value.MaxPrecacheShaderJobs;
 	Writer << "MaxConcurrentShaderJobs" << Value.MaxConcurrentShaderJobs;
 	Writer << "PackagesPerGC" << Value.PackagesPerGC;
 	Writer << "MemoryExpectedFreedToSpreadRatio" << Value.MemoryExpectedFreedToSpreadRatio;
@@ -951,7 +950,6 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FInitializeConfigSettin
 {
 	bool bOk = Field.IsObject();
 	bOk = LoadFromCompactBinary(Field["OutputDirectoryOverride"], OutValue.OutputDirectoryOverride) & bOk;
-	bOk = LoadFromCompactBinary(Field["MaxPrecacheShaderJobs"], OutValue.MaxPrecacheShaderJobs) & bOk;
 	bOk = LoadFromCompactBinary(Field["MaxConcurrentShaderJobs"], OutValue.MaxConcurrentShaderJobs) & bOk;
 	bOk = LoadFromCompactBinary(Field["PackagesPerGC"], OutValue.PackagesPerGC) & bOk;
 	bOk = LoadFromCompactBinary(Field["MemoryExpectedFreedToSpreadRatio"], OutValue.MemoryExpectedFreedToSpreadRatio) & bOk;
@@ -991,7 +989,6 @@ template <typename SourceType, typename TargetType>
 void FInitializeConfigSettings::MoveOrCopy(SourceType&& Source, TargetType&& Target)
 {
 	Target.OutputDirectoryOverride = MoveTempIfPossible(Source.OutputDirectoryOverride);
-	Target.MaxPrecacheShaderJobs = Source.MaxPrecacheShaderJobs;
 	Target.MaxConcurrentShaderJobs = Source.MaxConcurrentShaderJobs;
 	Target.PackagesPerGC = Source.PackagesPerGC;
 	Target.MemoryExpectedFreedToSpreadRatio = Source.MemoryExpectedFreedToSpreadRatio;

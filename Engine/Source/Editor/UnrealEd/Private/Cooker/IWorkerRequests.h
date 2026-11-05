@@ -78,8 +78,7 @@ public:
 	virtual void AddCookOnTheFlyCallback(FSchedulerCallback&& Callback) = 0;
 	virtual void WaitForCookOnTheFlyEvents(int TimeoutMs) = 0;
 
-	// Writing Packages from Editor interface
-	virtual void AddEditorActionCallback(FSchedulerCallback&& Callback) = 0;
+	// Writing Packages from the public interface
 	virtual void AddPublicInterfaceRequest(FFilePlatformRequest&& Request, bool bForceFrontOfQueue) = 0;
 
 	// Hooks into cooker events

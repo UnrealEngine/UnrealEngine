@@ -41,6 +41,7 @@
 #include "Misc/ScopeLock.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "ShaderCompiler.h"
+#include "TickableEditorObject.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
@@ -2201,14 +2202,10 @@ void FPendingCookedPlatformData::ClearCachedCookedPlatformData(UObject* Object, 
 			Object->ClearCachedCookedPlatformData(PlatformPair.Key);
 		}
 
-		// ClearAllCachedCookedPlatformData and WillNeverCacheCookedPlatformDataAgain are not used in editor
-		if (!COTFS.IsCookingInEditor())
+		Object->ClearAllCachedCookedPlatformData();
+		if (bCompletedSuccesfully && COTFS.IsDirectorCookByTheBook())
 		{
-			Object->ClearAllCachedCookedPlatformData();
-			if (bCompletedSuccesfully && COTFS.IsDirectorCookByTheBook())
-			{
-				Object->WillNeverCacheCookedPlatformDataAgain();
-			}
+			Object->WillNeverCacheCookedPlatformDataAgain();
 		}
 
 		CCPDs.RemoveByHash(ObjectKeyHash, Object);

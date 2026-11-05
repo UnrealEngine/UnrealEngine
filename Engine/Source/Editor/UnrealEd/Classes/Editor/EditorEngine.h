@@ -1866,33 +1866,6 @@ public:
 	 */
 	UNREALED_API virtual void PlayMap( const FVector* StartLocation = NULL, const FRotator* StartRotation = NULL, int32 DestinationConsole = -1, int32 InPlayInViewportIndex = -1, bool bUseMobilePreview = false );
 
-
-
-	/**
-	 * Can the editor do cook by the book in the editor process space
-	 */
-	virtual bool CanCookByTheBookInEditor(const FString& PlatformName ) const { return false; }
-
-	/**
-	 * Can the editor act as a cook on the fly server
-	 */
-	virtual bool CanCookOnTheFlyInEditor(const FString& PlatformName) const { return false; }
-
-	/**
-	 * Start cook by the book in the editor process space
-	 */
-	virtual void StartCookByTheBookInEditor( const TArray<ITargetPlatform*> &TargetPlatforms, const TArray<FString> &CookMaps, const TArray<FString> &CookDirectories, const TArray<FString> &CookCultures, const TArray<FString> &IniMapSections ) { }
-
-	/**
-	 * Checks if the cook by the book is finished
-	 */
-	virtual bool IsCookByTheBookInEditorFinished() const { return true; }
-
-	/**
-	 * Cancels the current cook by the book in editor
-	 */
-	virtual void CancelCookByTheBookInEditor() { }
-
 	/** Request a play session (Play in Editor, Play in New Process, Launcher) with the configured parameters. See FRequestPlaySessionParams for more details. */
 	UNREALED_API void RequestPlaySession(const FRequestPlaySessionParams& InParams);
 

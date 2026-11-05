@@ -247,7 +247,7 @@ extern int32 PeakSaveQueueSize;
 
 extern TMap<FTopLevelAssetPath, uint32> NumPackagesIncrementallyModifiedByClass;
 
-void SendLogCookStats(ECookMode::Type CookMode);
+void SendLogCookStats();
 
 }
 #endif
@@ -262,7 +262,6 @@ FEvent* NetworkRequestEvent = nullptr;
 
 DECLARE_STATS_GROUP(TEXT("Cooking"), STATGROUP_Cooking, STATCAT_Advanced);
 
-DECLARE_CYCLE_STAT(TEXT("Precache Derived data for platform"), STAT_TickPrecacheCooking, STATGROUP_Cooking);
 DECLARE_CYCLE_STAT(TEXT("Tick cooking"), STAT_TickCooker, STATGROUP_Cooking);
 
 namespace UE::Cook

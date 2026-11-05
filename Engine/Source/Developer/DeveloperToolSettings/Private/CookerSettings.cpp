@@ -10,8 +10,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogCookerSettings, Log, All);
 
 UCookerSettings::UCookerSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, bEnableCookOnTheSide(false)
-	, bEnableBuildDDCInBackground(false)
 	, bIterativeCookingForLaunchOn(false)
 	, bCookOnTheFlyForLaunchOn(false)
 	, CookProgressDisplayMode(ECookProgressDisplayMode::RemainingPackages)

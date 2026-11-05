@@ -103,11 +103,6 @@ void FWorkerRequestsLocal::WaitForCookOnTheFlyEvents(int TimeoutMs)
 	}
 }
 
-void FWorkerRequestsLocal::AddEditorActionCallback(FSchedulerCallback&& Callback)
-{
-	ExternalRequests.AddCallback(MoveTemp(Callback));
-}
-
 void FWorkerRequestsLocal::AddPublicInterfaceRequest(FFilePlatformRequest&& Request, bool bForceFrontOfQueue)
 {
 	ExternalRequests.EnqueueUnique(MoveTemp(Request), bForceFrontOfQueue);

@@ -379,6 +379,17 @@ public:
 		{
 			ValidationData->CustomWarnings.Reset();
 			ValidationData->CustomErrors.Reset();
+
+			// Added here rather than in Validate because the UI also calls this directly, which would clear it.
+			// Mirrors GetValidationData, which resolves a null command to FirstBuildCookRun.
+			ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand.IsValid() ? UATCommand->AsBuildCookRun() : FirstBuildCookRun;
+			if (BuildCookRun.IsValid() && BuildCookRun->IsEnabled() && BuildCookRun->IsUsingDeprecatedCookMode())
+			{
+				ValidationData->CustomWarnings.Add(TEXT("DeprecatedInEditorCookMode"),
+					NSLOCTEXT("LauncherProfile", "DeprecatedInEditorCookMode",
+						"Cooking in the editor process is no longer supported. "
+						"This profile's saved cook mode now cooks By the Book or On the Fly in a separate cook process."));
+			}
 		}
 
 		if (UATCommand == nullptr)
@@ -591,7 +602,7 @@ public:
 		// map list
 		Writer.WriteArrayStart("map");
 		const TArray<FString>& CookedMapsArray = FirstBuildCookRun->GetCookedMaps();
-		if (CookedMapsArray.Num() > 0 && (FirstBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook || FirstBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor))
+		if (CookedMapsArray.Num() > 0 && FirstBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook)
 		{
 			for (int32 MapIndex = 0; MapIndex < CookedMapsArray.Num(); ++MapIndex)
 			{
@@ -689,11 +700,9 @@ public:
 			}
 			break;
 		case ELauncherProfileCookModes::OnTheFlyInEditor:
-			Writer.WriteValue("skipcook", true);
-			Writer.WriteValue("cookonthefly", true);
-			break;
 		case ELauncherProfileCookModes::ByTheBookInEditor:
-			Writer.WriteValue("skipcook", true);
+			// GetCookMode reports the deprecated in-editor modes as OnTheFly and ByTheBook.
+			checkNoEntry();
 			break;
 		case ELauncherProfileCookModes::DoNotCook:
 			Writer.WriteValue("skipcook", true);
@@ -1184,17 +1193,6 @@ public:
 	}
 
 
-	virtual FIsCookFinishedDelegate& OnIsCookFinished() override
-	{
-		return IsCookFinishedDelegate;
-	}
-
-	virtual FCookCanceledDelegate& OnCookCanceled() override
-	{
-		return CookCanceledDelegate;
-	}
-
-
 	virtual void SetName( const FString& NewName ) override
 	{
 		if (Name != NewName)
@@ -1631,7 +1629,7 @@ protected:
 		}
 
 		// Deploy: deployment by copying to devices requires cooking by the book unless the data is available from zen
-		if ((BuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice) && ((BuildCookRun->GetCookMode() != ELauncherProfileCookModes::ByTheBook)&&(BuildCookRun->GetCookMode()!=ELauncherProfileCookModes::ByTheBookInEditor)) && !BuildCookRun->IsUsingZenPakStreaming() && !BuildCookRun->IsUsingZenStreaming() && !BuildCookRun->IsUsingPreStagedBuild())
+		if ((BuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice) && (BuildCookRun->GetCookMode() != ELauncherProfileCookModes::ByTheBook) && !BuildCookRun->IsUsingZenPakStreaming() && !BuildCookRun->IsUsingZenStreaming() && !BuildCookRun->IsUsingPreStagedBuild())
 		{
 			ValidationData.Errors.Add(ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook);
 		}
@@ -1671,7 +1669,7 @@ protected:
 		bool bLegacyIterative = false;
 		GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
 
-		if (BuildCookRun->IsCookingUnversioned() && bLegacyIterative && BuildCookRun->IsCookingIncrementally() && ((BuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook) || (BuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)))
+		if (BuildCookRun->IsCookingUnversioned() && bLegacyIterative && BuildCookRun->IsCookingIncrementally() && (BuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook))
 		{
 			ValidationData.Errors.Add(ELauncherProfileValidationErrors::UnversionedAndIncremental);
 		}
@@ -1708,12 +1706,12 @@ protected:
 		}
 
 		// Launch: when launching, all devices that the build is launched on must have content cooked for their platform
-		if (BuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && BuildCookRun->GetCookMode() != ELauncherProfileCookModes::OnTheFly && BuildCookRun->GetCookMode() != ELauncherProfileCookModes::OnTheFlyInEditor)
+		if (BuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && BuildCookRun->GetCookMode() != ELauncherProfileCookModes::OnTheFly)
 		{
 			// @todo ensure that launched devices have cooked content
 		}
 		
-		if ((BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFly) || (BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFlyInEditor))
+		if (BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
 		{
 			if (BuildCookRun->GetBuildConfiguration() == EBuildConfiguration::Shipping)
 			{
@@ -2130,10 +2128,6 @@ private:
 	// Cache of the first BuildCookRun command in the list, for convenience
 	// NOTE: a profile is not guaranteed to have a BuildCookRun command - it can be deleted
 	TSharedPtr<ILauncherProfileBuildCookRun> FirstBuildCookRun;
-
-	// cook in the editor callbacks (not valid for any other cook mode)
-	FIsCookFinishedDelegate IsCookFinishedDelegate;
-	FCookCanceledDelegate CookCanceledDelegate;
 
 	// Holds a delegate to be invoked when changing the device group to deploy to.
 	FOnLauncherProfileDeployedDeviceGroupChanged DeployedDeviceGroupChangedDelegate;

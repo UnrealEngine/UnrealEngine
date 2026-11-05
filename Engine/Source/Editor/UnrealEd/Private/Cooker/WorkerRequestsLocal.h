@@ -44,7 +44,6 @@ public:
 	virtual void AddCookOnTheFlyRequest(FFilePlatformRequest&& Request) override;
 	virtual void AddCookOnTheFlyCallback(FSchedulerCallback&& Callback) override;
 	virtual void WaitForCookOnTheFlyEvents(int TimeoutMs) override;
-	virtual void AddEditorActionCallback(FSchedulerCallback&& Callback) override;
 	virtual void AddPublicInterfaceRequest(FFilePlatformRequest&& Request, bool bForceFrontOfQueue) override;
 
 	virtual void ReportDemotion(UE::Cook::FPackageData& PackageData, ESuppressCookReason Reason) override;

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Algo/AllOf.h"
 #include "AnalyticsEventAttribute.h"
 #include "Async/Async.h"
 #include "CookerSettings.h"
@@ -228,26 +227,12 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 
 	BuildCookRun->SetDeviceIsASimulator(InRequestParams.LauncherTargetDevice->bIsSimulator);
 
-	// select the quickest cook mode based on which in editor cook mode is enabled
 	const UCookerSettings& CookerSettings = *GetDefault<UCookerSettings>();
 	const UEditorExperimentalSettings& ExperimentalSettings = *GetDefault<UEditorExperimentalSettings>();
 
-	bool bInEditorCooking = false;
-	bool bCookOnTheFly = false;
-	ELauncherProfileCookModes::Type CurrentLauncherCookMode = ELauncherProfileCookModes::ByTheBook;
-	if (!CookerSettings.bCookOnTheFlyForLaunchOn)
-	{
-		bInEditorCooking = Algo::AllOf(BuildCookRun->GetCookedPlatforms(),
-			[this](const FString& PlatformName) { return CanCookByTheBookInEditor(PlatformName); });
-		CurrentLauncherCookMode = bInEditorCooking ? ELauncherProfileCookModes::ByTheBookInEditor: ELauncherProfileCookModes::ByTheBook;
-	}
-	else
-	{
-		bCookOnTheFly = true;
-		bInEditorCooking = Algo::AllOf(BuildCookRun->GetCookedPlatforms(),
-			[this](const FString& PlatformName) { return CanCookOnTheFlyInEditor(PlatformName); });
-		CurrentLauncherCookMode = bInEditorCooking ? ELauncherProfileCookModes::OnTheFlyInEditor : ELauncherProfileCookModes::OnTheFly;
-	}
+	const bool bCookOnTheFly = CookerSettings.bCookOnTheFlyForLaunchOn;
+	const ELauncherProfileCookModes::Type CurrentLauncherCookMode =
+		bCookOnTheFly ? ELauncherProfileCookModes::OnTheFly : ELauncherProfileCookModes::ByTheBook;
 
 	bool bLegacyIterative = false;
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
@@ -255,26 +240,6 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	bool bIncrementalCooking =
 		!bCookOnTheFly
 		&& (CookerSettings.bIterativeCookingForLaunchOn || (bLegacyIterative && ExperimentalSettings.bSharedCookedBuilds));
-
-	if (CurrentLauncherCookMode == ELauncherProfileCookModes::OnTheFlyInEditor ||
-		CurrentLauncherCookMode == ELauncherProfileCookModes::ByTheBookInEditor)
-	{
-		// For now World Partition doesn't support InEditor cooking because its cooking is destructive -
-		// it moves UObjects out of the generator package into the streaming packages. To allow cooking it in
-		// the editor process, we will need to make it non-destructive or restore the package afterwards.
-		FWorldContext& EditorContext = GetEditorWorldContext();
-		if (EditorContext.World()->IsPartitionedWorld())
-		{
-			FString ErrorMsg = FString::Printf(TEXT("Error launching map %s : Quick launch with WorldPartition doesn't yet support cooking in the editor process.\n")
-				TEXT("To launch this map using Quick launch, set EditorPerProjectUserSettings.ini:[/Script/DeveloperToolSettings.EditorExperimentalSettings]:bDisableCookInEditor=true and relaunch the editor."),
-				*EditorContext.World()->GetOutermost()->GetName());
-			UE_LOGF(LogPlayLevel, Error, "%ls", *ErrorMsg);
-			FMessageLog("EditorErrors").Error(FText::FromString(ErrorMsg));
-			FMessageLog("EditorErrors").Open();
-			CancelRequestPlaySession();
-			return;
-		}
-	}
 
 	TStringBuilder<256> CookOptions;
 	CookOptions << BuildCookRun->GetCookOptions();
@@ -341,7 +306,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		static UE::Zen::FScopeZenService EditorStaticZenService;
 	}
 
-	if (bUseZenStore || BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFlyInEditor || BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
+	if (bUseZenStore || BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
 	{
 		BuildCookRun->SetDeploymentMode(ELauncherProfileDeploymentModes::FileServer);
 	}
@@ -390,33 +355,6 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	for (const FString& MapName : MapNames)
 	{
 		BuildCookRun->AddCookedMap(MapName);
-	}
-
-	if (BuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)
-	{
-		TArray<ITargetPlatform*> TargetPlatforms;
-		for (const FString& PlatformName : BuildCookRun->GetCookedPlatforms())
-		{
-			ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PlatformName);
-			// todo pass in all the target platforms instead of just the single platform
-			// crashes if two requests are inflight but we can support having multiple platforms cooking at once
-			TargetPlatforms.Add(TargetPlatform);
-		}
-		const TArray<FString> &CookedMaps = BuildCookRun->GetCookedMaps();
-
-		// const TArray<FString>& CookedMaps = ChainState.Profile->GetCookedMaps();
-		TArray<FString> CookDirectories;
-		TArray<FString> IniMapSections;
-
-		StartCookByTheBookInEditor(TargetPlatforms, CookedMaps, CookDirectories, GetDefault<UProjectPackagingSettings>()->CulturesToStage, IniMapSections);
-
-		FIsCookFinishedDelegate &CookerFinishedDelegate = LauncherProfile->OnIsCookFinished();
-
-		CookerFinishedDelegate.BindUObject(this, &UEditorEngine::IsCookByTheBookInEditorFinished);
-
-		FCookCanceledDelegate &CookCancelledDelegate = LauncherProfile->OnCookCanceled();
-
-		CookCancelledDelegate.BindUObject(this, &UEditorEngine::CancelCookByTheBookInEditor);
 	}
 
 	ILauncherPtr Launcher = LauncherServicesModule.CreateLauncher();

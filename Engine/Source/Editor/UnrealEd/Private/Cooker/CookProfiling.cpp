@@ -424,13 +424,8 @@ namespace DetailedCookStats
 			ADD_COOK_STAT_FLT(" 1", WaitOnCommandFileTimeSec);
 		});
 
-	void SendLogCookStats(ECookMode::Type CookMode)
+	void SendLogCookStats()
 	{
-		if (IsCookingInEditor(CookMode))
-		{
-			return;
-		}
-
 		/** Used to store profile data for custom logging. */
 		struct FCookProfileData
 		{

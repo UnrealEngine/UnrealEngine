@@ -74,14 +74,12 @@
 #include "DistanceFieldAtlas.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
-#include "Editor/UnrealEdEngine.h"
 #include "EditorCommandLineUtils.h"
 #include "EditorDomain/EditorDomain.h"
 #include "EditorDomain/EditorDomainUtils.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
-#include "Engine/Texture.h"
 #include "Engine/TextureLODSettings.h"
 #include "Engine/WorldComposition.h"
 #include "EngineGlobals.h"
@@ -119,7 +117,6 @@
 #include "Logging/TokenizedMessage.h"
 #include "LooseFilesCookArtifactView.h"
 #include "MaterialShared.h"
-#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshCardRepresentation.h"
 #include "MessageEndpoint.h"
@@ -155,7 +152,6 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/CustomVersion.h"
-#include "Settings/LevelEditorPlaySettings.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "ShaderCompiler.h"
 #include "ShaderStats.h"
@@ -168,7 +164,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "TextureFormatManager.h"
 #include "ThumbnailExternalCache.h"
-#include "UnrealEdGlobals.h"
+#include "TickableEditorObject.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollection.h"
@@ -543,66 +539,6 @@ UCookOnTheFlyServer::~UCookOnTheFlyServer()
 	UE::Cook::FBaseGameAssetRegistry::ClearGlobalPreloads();
 }
 
-// This tick only happens in the editor.  The cook commandlet directly calls tick on the side.
-void UCookOnTheFlyServer::Tick(float DeltaTime)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UCookOnTheFlyServer::Tick);
-	LLM_SCOPE_BYTAG(Cooker);
-
-	check(IsCookingInEditor());
-
-	if (IsInSession())
-	{
-		// prevent autosave from happening until we are finished cooking
-		// causes really bad hitches
-		if (GUnrealEd)
-		{
-			constexpr float SecondsWarningTillAutosave = 10.0f;
-			GUnrealEd->GetPackageAutoSaver().ForceMinimumTimeTillAutoSave(SecondsWarningTillAutosave);
-		}
-	}
-	else
-	{
-		if (IsCookByTheBookMode() && !GIsSlowTask && IsCookFlagSet(ECookInitializationFlags::BuildDDCInBackground))
-		{
-			// if we are in the editor then precache some stuff ;)
-			TArray<const ITargetPlatform*> CacheTargetPlatforms;
-			const ULevelEditorPlaySettings* PlaySettings = GetDefault<ULevelEditorPlaySettings>();
-			if (PlaySettings && (PlaySettings->LastExecutedLaunchModeType == LaunchMode_OnDevice))
-			{
-				FString DeviceName = PlaySettings->LastExecutedLaunchDevice.Left(PlaySettings->LastExecutedLaunchDevice.Find(TEXT("@")));
-				CacheTargetPlatforms.Add(GetTargetPlatformManager()->FindTargetPlatform(DeviceName));
-			}
-			if (CacheTargetPlatforms.Num() > 0)
-			{
-				TickPrecacheObjectsForPlatforms(0.001f, CacheTargetPlatforms);
-			}
-		}
-	}
-
-	const float TickTimeSliceSeconds = 0.1f;
-	TickCancels();
-	if (IsCookOnTheFlyMode())
-	{
-		TickCookOnTheFly(TickTimeSliceSeconds);
-	}
-	else
-	{
-		check(IsCookByTheBookMode());
-		TickCookByTheBook(TickTimeSliceSeconds);
-	}
-}
-
-bool UCookOnTheFlyServer::IsTickable() const 
-{ 
-	return IsCookFlagSet(ECookInitializationFlags::AutoTick); 
-}
-
-TStatId UCookOnTheFlyServer::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(UCookServer, STATGROUP_Tickables);
-}
-
 bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOnTheFlyOptions)
 {
 	using namespace UE::Cook;
@@ -767,7 +703,6 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 	{
 		UE_LOGF(LogCook, Fatal, "Failed starting Unreal Network file server!");
 	}
-	BeginCookEditorSystems();
 	InitializePollables();
 
 	const bool bInitialized = CookOnTheFlyRequestManager->Initialize();
@@ -867,9 +802,9 @@ void UCookOnTheFlyServer::StartCookOnTheFlySessionFromGameThread(ITargetPlatform
 	TargetPlatform->InitializeForCook();
 	ResetCook({ TPair<const ITargetPlatform*,bool>{TargetPlatform, true /* bResetResults */} });
 
-	// Blocking on the AssetRegistry needs to wait until the session starts because it needs all plugins loaded.
-	// AddCookOnTheFlyPlatformFromGameThread can be called on cooker startup which occurs in UUnrealEdEngine::Init
-	// before all plugins are loaded.
+	// Block on the AssetRegistry as late as possible (e.g. here, when the session starts). This is mostly for startup
+	// performance, but it would also break behavior if we tried to do it during EngineStartup, because it needs all
+	// plugins loaded.
 	BlockOnAssetRegistry(TConstArrayView<FString>());
 
 	if (bIsFirstPlatform)
@@ -1095,16 +1030,7 @@ void UCookOnTheFlyServer::GetDependentPackages( const TSet<FName>& RootPackages,
 		TArray<FName> PackageDependencies;
 		if (AssetRegistry->GetDependencies(FoundPackagesArray[FoundPackagesCounter], PackageDependencies, UE::AssetRegistry::EDependencyCategory::Package) == false)
 		{
-			// this could happen if we are in the editor and the dependency list is not up to date
-
-			if (IsCookingInEditor() == false)
-			{
-				UE_LOGF(LogCook, Fatal, "Unable to find package %ls in asset registry.  Can't generate cooked asset registry", *FoundPackagesArray[FoundPackagesCounter].ToString());
-			}
-			else
-			{
-				UE_LOGF(LogCook, Warning, "Unable to find package %ls in asset registry, cooked asset registry information may be invalid ", *FoundPackagesArray[FoundPackagesCounter].ToString());
-			}
+			UE_LOGF(LogCook, Error, "Unable to find package %ls in asset registry.  Can't generate cooked asset registry", *FoundPackagesArray[FoundPackagesCounter].ToString());
 		}
 		++FoundPackagesCounter;
 		for ( const FName& OriginalPackageDependency : PackageDependencies )
@@ -1152,16 +1078,6 @@ bool UCookOnTheFlyServer::ContainsMap(const FName& PackageName) const
 		}
 	}
 	return false;
-}
-
-bool UCookOnTheFlyServer::IsCookingInEditor() const
-{
-	return ::IsCookingInEditor(CurrentCookMode);
-}
-
-bool UCookOnTheFlyServer::IsRealtimeMode() const 
-{
-	return ::IsRealtimeMode(CurrentCookMode);
 }
 
 bool UCookOnTheFlyServer::IsCookByTheBookMode() const
@@ -1468,7 +1384,7 @@ void UCookOnTheFlyServer::TickMainCookLoop(UE::Cook::FTickStackData& StackData)
 
 	UE_SCOPED_HIERARCHICAL_COOKTIMER(TickMainCookLoop);
 	bool bContinueTick = true;
-	while (bContinueTick && (!IsEngineExitRequested() || (IsCookByTheBookMode() && !IsCookingInEditor())))
+	while (bContinueTick && (!IsEngineExitRequested() || IsCookByTheBookMode()))
 	{
 		TickCookStatus(StackData);
 
@@ -1940,7 +1856,7 @@ void UCookOnTheFlyServer::UpdateDisplay(UE::Cook::FTickStackData& StackData, boo
 		OpenFileHandles = FPlatformFileTrace::GetOpenFileHandleCount();
 #endif
 		bool bCookOnTheFlyShouldDisplay = false;
-		if (IsCookOnTheFlyMode() && (IsCookingInEditor() == false))
+		if (IsCookOnTheFlyMode())
 		{
 			// Dump stats in CookOnTheFly, but only if there is new data
 			static uint64 LastNumLoadedAndSaved = 0;
@@ -2367,34 +2283,28 @@ void UCookOnTheFlyServer::InitializePollables()
 
 	QueuedCancelPollable = new FPollable(TEXT("QueuedCancel"), FPollable::EManualTrigger(), [this](FTickStackData& StackData) { PollQueuedCancel(StackData); });
 	Pollables.Emplace(QueuedCancelPollable);
-	if (!IsCookingInEditor())
+	Pollables.Emplace(new FPollable(TEXT("AssetRegistry"), 60.f, 5.f, [](FTickStackData&) { TickAssetRegistry(); }));
+	if (TRefCountPtr<FPollable> Pollable = CreatePollableTriggerGC())
 	{
-		Pollables.Emplace(new FPollable(TEXT("AssetRegistry"), 60.f, 5.f, [](FTickStackData&) { TickAssetRegistry(); }));
-		if (TRefCountPtr<FPollable> Pollable = CreatePollableTriggerGC())
-		{
-			Pollables.Emplace(MoveTemp(Pollable));
-		}
-		Pollables.Emplace(new FPollable(TEXT("ProcessDeferredCommands"), 60.f, 5.f, [this](FTickStackData&) { ProcessDeferredCommands(*this); }));
-		Pollables.Emplace(new FPollable(TEXT("ShaderCompilingManager"), 60.f, 5.f, [this](FTickStackData& StackData)
-		{
-			TickShaderCompilingManager(StackData);
-		}));
-		Pollables.Emplace(new FPollable(TEXT("FlushRenderingCommands"), 60.f, 5.f, [this](FTickStackData&) { PollFlushRenderingCommands(); }));
-		if (TRefCountPtr<FPollable> Pollable = CreatePollableLLM())
-		{
-			Pollables.Emplace(MoveTemp(Pollable));
-		}
-		if (TRefCountPtr<FPollable> Pollable = CreatePollableLLM_UMR())
-		{
-			Pollables.Emplace(MoveTemp(Pollable));
-		}
+		Pollables.Emplace(MoveTemp(Pollable));
+	}
+	Pollables.Emplace(new FPollable(TEXT("ProcessDeferredCommands"), 60.f, 5.f, [this](FTickStackData&) { ProcessDeferredCommands(*this); }));
+	Pollables.Emplace(new FPollable(TEXT("ShaderCompilingManager"), 60.f, 5.f, [this](FTickStackData& StackData)
+	{
+		TickShaderCompilingManager(StackData);
+	}));
+	Pollables.Emplace(new FPollable(TEXT("FlushRenderingCommands"), 60.f, 5.f, [this](FTickStackData&) { PollFlushRenderingCommands(); }));
+	if (TRefCountPtr<FPollable> Pollable = CreatePollableLLM())
+	{
+		Pollables.Emplace(MoveTemp(Pollable));
+	}
+	if (TRefCountPtr<FPollable> Pollable = CreatePollableLLM_UMR())
+	{
+		Pollables.Emplace(MoveTemp(Pollable));
 	}
 	if (!IsCookOnTheFlyMode())
 	{
-		if (!IsCookingInEditor())
-		{
-			Pollables.Emplace(new FPollable(TEXT("CommandletStats"), 60.f, 5.f, [](FTickStackData&) { CBTBTickCommandletStats(); }));
-		}
+		Pollables.Emplace(new FPollable(TEXT("CommandletStats"), 60.f, 5.f, [](FTickStackData&) { CBTBTickCommandletStats(); }));
 	}
 	else
 	{
@@ -2561,7 +2471,7 @@ UCookOnTheFlyServer::ECookAction UCookOnTheFlyServer::DecideNextCookAction(UE::C
 			// Polling does not impact idle status
 			return ECookAction::PollIdle;
 		}
-		else if (IsRealtimeMode() || IsCookOnTheFlyMode())
+		else if (IsCookOnTheFlyMode())
 		{
 			SetIdleStatus(StackData, EIdleStatus::Idle);
 			return ECookAction::YieldTick;
@@ -3317,7 +3227,7 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 	}
 
 	PostLoadPackageFixup(PackageData, LoadedPackage);
-	if (!IsCookOnTheFlyMode() && !IsCookingInEditor())
+	if (!IsCookOnTheFlyMode())
 	{
 		// EndLoad already flushed the linker; validation and fixup above can read through it again.
 		FlushPackageLoaderCache(LoadedPackage);
@@ -3662,7 +3572,7 @@ void UCookOnTheFlyServer::TickNetwork()
 {
 	// Only CookOnTheFly handles network requests
 	// It is not safe to call PruneUnreferencedSessionPlatforms in CookByTheBook because StartCookByTheBook does not AddRef its session platforms
-	check(IsCookOnTheFlyMode())
+	check(IsCookOnTheFlyMode());
 	if (IsInSession())
 	{
 		if (!bCookOnTheFlyExternalRequests)
@@ -4377,16 +4287,6 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveInternal(UE::Cook::FPackag
 				}
 				else
 				{
-					// TODO: Add support for cooking in the editor. Possibly moot since we plan to deprecate cooking in the editor.
-					if (IsCookingInEditor())
-					{
-						// CookPackageSplitters allow destructive changes to the generator package. e.g. moving UObjects out
-						// of it into the streaming packages. To allow its use in the editor, we will need to make it non-destructive
-						// (by e.g. copying to new packages), or restore the package after the changes have been made.
-						UE_LOGF(LogCook, Error, "Can not cook package %ls: cooking in editor doesn't support Cook Package Splitters.",
-							*PackageData.GetPackageName().ToString());
-						return EPollStatus::Error;
-					}
 					// TODO_COOKGENERATIONHELPER: We don't currently support separate cooking for one platform but not
 					// another for a generated package, see the class comment on FGenerationHelper. Therefore if any
 					// platform is unreachable, send this package back to the request state to add the other platforms.
@@ -4706,7 +4606,7 @@ void UCookOnTheFlyServer::ReleaseCookedPlatformData(UE::Cook::FPackageData& Pack
 
 	if (ReleaseSaveReason != EStateChangeReason::RecreateObjectCache)
 	{
-		if (!IsCookOnTheFlyMode() && !IsCookingInEditor())
+		if (!IsCookOnTheFlyMode())
 		{
 			UPackage* Package = PackageData.GetPackage();
 			if (Package && Package->GetLinker())
@@ -4719,12 +4619,6 @@ void UCookOnTheFlyServer::ReleaseCookedPlatformData(UE::Cook::FPackageData& Pack
 	}
 
 	PackageData.SetSaveSubState(ESaveSubState::StartSave);
-}
-
-void UCookOnTheFlyServer::TickCancels()
-{
-	int32 UnusedNumRetired;
-	PackageDatas->PollPendingCookedPlatformDatas(false, LastCookableObjectTickTime, UnusedNumRetired);
 }
 
 bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageData, UPackage*& OutPackage,
@@ -4794,10 +4688,7 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 
 	if (!bSuccess)
 	{
-		if ((!IsCookOnTheFlyMode()) || (!IsCookingInEditor()))
-		{
-			LogCookerMessage(FString::Printf(TEXT("Error loading %s!"), *FileName), EMessageSeverity::Error);
-		}
+		LogCookerMessage(FString::Printf(TEXT("Error loading %s!"), *FileName), EMessageSeverity::Error);
 	}
 	return bSuccess;
 }
@@ -4830,7 +4721,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		};
 
 	TArray<FPackageStreamEvent> PackageStream = PackageTracker->GetPackageStream();
-	const bool bFlushLoadedPackageLoaders = !IsCookOnTheFlyMode() && !IsCookingInEditor() && IsInGameThread()
+	const bool bFlushLoadedPackageLoaders = !IsCookOnTheFlyMode() && IsInGameThread()
 		&& !IsLoading();
 	for (FPackageStreamEvent& PackageStreamEvent : PackageStream)
 	{
@@ -5220,22 +5111,8 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 					bShouldExitPump = true;
 				}
 			}
-			else
-			{
-				if (IsRealtimeMode())
-				{
-					if (StackData.Timer.IsActionTimeUp())
-					{
-						// our timeslice is up
-						bShouldExitPump = true;
-					}
-				}
-				else
-				{
-					// if we are cook on the fly and not in the editor then save the requested package as fast as we can because the client is waiting on it
-					// Until we are blocked on async work, ignore the timer
-				}
-			}
+			// Otherwise save the requested package as fast as we can because the client is waiting on it.
+			// Until we are blocked on async work, ignore the timer.
 		}
 		else // !IsCookOnTheFlyMode
 		{
@@ -5252,7 +5129,7 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 		}
 
 		// Release any completed pending CookedPlatformDatas, so that slots in the per-class limits on calls to BeginCacheForCookedPlatformData are freed up for new objects to use
-		bool bForce = IsCookOnTheFlyMode() && !IsRealtimeMode();
+		bool bForce = IsCookOnTheFlyMode();
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(PollPendingCookedPlatformDatas);
 			int32 NumAsyncWorkRetired;
@@ -5334,7 +5211,7 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 			}
 
 			// Should we wait?
-			if (PackageData.GetUrgency() == EUrgency::Blocking && !IsRealtimeMode())
+			if (PackageData.GetUrgency() == EUrgency::Blocking)
 			{
 				UE_SCOPED_HIERARCHICAL_COOKTIMER(WaitingForCachedCookedPlatformData);
 				do
@@ -5385,14 +5262,6 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 
 				--LeftToPrecache;
 				PrepareSave(*NextData, StackData.Timer, /*bPrecaching*/ true, DemotionReason);
-			}
-
-			// If we're in RealTimeMode, check whether the precaching overflowed our timer and if so exit before we do the potentially expensive SavePackage
-			// For non-realtime, overflowing the timer is not a critical issue.
-			if (IsRealtimeMode() && StackData.Timer.IsActionTimeUp())
-			{
-				SaveQueue.AddFront(&PackageData);
-				return;
 			}
 		}
 
@@ -5645,264 +5514,6 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 	}
 }
 
-void UCookOnTheFlyServer::TickPrecacheObjectsForPlatforms(const float TimeSlice, const TArray<const ITargetPlatform*>& TargetPlatforms) 
-{
-	using namespace UE::Cook;
-	SCOPE_CYCLE_COUNTER(STAT_TickPrecacheCooking);
-
-
-	FCookerTimer Timer(TimeSlice);
-
-	if (LastUpdateTick > 50 ||
-		((CachedMaterialsToCacheArray.Num() == 0) && (CachedTexturesToCacheArray.Num() == 0)))
-	{
-		CachedMaterialsToCacheArray.Reset();
-		CachedTexturesToCacheArray.Reset();
-		LastUpdateTick = 0;
-		TArray<UObject*> Materials;
-		GetObjectsOfClass(UMaterial::StaticClass(), Materials, true);
-		for (UObject* Material : Materials)
-		{
-			if ( Material->GetOutermost() == GetTransientPackage())
-				continue;
-
-			CachedMaterialsToCacheArray.Add(Material);
-		}
-		TArray<UObject*> Textures;
-		GetObjectsOfClass(UTexture::StaticClass(), Textures, true);
-		for (UObject* Texture : Textures)
-		{
-			if (Texture->GetOutermost() == GetTransientPackage())
-				continue;
-
-			CachedTexturesToCacheArray.Add(Texture);
-		}
-	}
-	++LastUpdateTick;
-
-	if (Timer.IsActionTimeUp())
-	{
-		return;
-	}
-
-	bool AllMaterialsCompiled = true;
-	// queue up some shaders for compilation
-
-	while (CachedMaterialsToCacheArray.Num() > 0)
-	{
-		UMaterial* Material = (UMaterial*)(CachedMaterialsToCacheArray[0].Get());
-		CachedMaterialsToCacheArray.RemoveAtSwap(0, EAllowShrinking::No);
-
-		if (Material == nullptr)
-		{
-			continue;
-		}
-
-		FName PackageName = Material->GetPackage()->GetFName();
-		for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
-		{
-			if (!TargetPlatform)
-			{
-				continue;
-			}
-			if (!Material->IsCachedCookedPlatformDataLoaded(TargetPlatform))
-			{
-				Material->BeginCacheForCookedPlatformData(TargetPlatform);
-				AllMaterialsCompiled = false;
-			}
-		}
-
-		if (Timer.IsActionTimeUp())
-		{
-			return;
-		}
-
-		if (GShaderCompilingManager->GetNumRemainingJobs() > MaxPrecacheShaderJobs)
-		{
-			return;
-		}
-	}
-
-
-	if (!AllMaterialsCompiled)
-	{
-		return;
-	}
-
-	while (CachedTexturesToCacheArray.Num() > 0)
-	{
-		UTexture* Texture = (UTexture*)(CachedTexturesToCacheArray[0].Get());
-		CachedTexturesToCacheArray.RemoveAtSwap(0, EAllowShrinking::No);
-
-		if (Texture == nullptr)
-		{
-			continue;
-		}
-
-		FName PackageName = Texture->GetPackage()->GetFName();
-		for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
-		{
-			if (!TargetPlatform)
-			{
-				continue;
-			}
-			if (!Texture->IsCachedCookedPlatformDataLoaded(TargetPlatform))
-			{
-				Texture->BeginCacheForCookedPlatformData(TargetPlatform);
-			}
-		}
-		if (Timer.IsActionTimeUp())
-		{
-			return;
-		}
-	}
-}
-
-void UCookOnTheFlyServer::OnObjectModified( UObject *ObjectMoving )
-{
-	if (IsGarbageCollecting())
-	{
-		return;
-	}
-	OnObjectUpdated( ObjectMoving );
-}
-
-void UCookOnTheFlyServer::OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent)
-{
-	if (IsGarbageCollecting())
-	{
-		return;
-	}
-	if ( PropertyChangedEvent.Property == nullptr && 
-		PropertyChangedEvent.MemberProperty == nullptr )
-	{
-		// probably nothing changed... 
-		return;
-	}
-
-	OnObjectUpdated( ObjectBeingModified );
-}
-
-void UCookOnTheFlyServer::OnObjectSaved( UObject* ObjectSaved, FObjectPreSaveContext SaveContext)
-{
-	if (SaveContext.IsProceduralSave() )
-	{
-		// This is a procedural save (e.g. our own saving of the cooked package) rather than a user save, ignore
-		return;
-	}
-
-	UPackage* Package = ObjectSaved->GetOutermost();
-	if (Package == nullptr || Package == GetTransientPackage())
-	{
-		return;
-	}
-
-	MarkPackageDirtyForCooker(Package);
-
-	// Register the package filename as modified. We don't use the cache because the file may not exist on disk yet at this point
-	const FString PackageFilename = FPackageName::LongPackageNameToFilename(Package->GetName(), Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension());
-	ModifiedAssetFilenames.Add(FName(*PackageFilename));
-}
-
-void UCookOnTheFlyServer::OnObjectUpdated( UObject *Object )
-{
-	// get the outer of the object
-	UPackage *Package = Object->GetOutermost();
-
-	MarkPackageDirtyForCooker( Package );
-}
-
-void UCookOnTheFlyServer::MarkPackageDirtyForCooker(UPackage* Package, bool bAllowInSession)
-{
-	if (Package->RootPackageHasAnyFlags(PKG_PlayInEditor))
-	{
-		return;
-	}
-
-	if (Package->HasAnyPackageFlags(PKG_PlayInEditor | PKG_ContainsScript | PKG_InMemoryOnly) == true && !GetClass()->HasAnyClassFlags(CLASS_DefaultConfig | CLASS_Config))
-	{
-		return;
-	}
-
-	if (Package == GetTransientPackage())
-	{
-		return;
-	}
-
-	if (Package->GetOuter() != nullptr)
-	{
-		return;
-	}
-
-	FName PackageName = Package->GetFName();
-	if (FPackageName::IsMemoryPackage(PackageName.ToString()))
-	{
-		return;
-	}
-
-	if (UE::IsSavingPackage())
-	{
-		return;
-	}
-
-	if (IsInSession() && !bAllowInSession)
-	{
-		WorkerRequests->AddEditorActionCallback([this, PackageName]() { MarkPackageDirtyForCookerFromSchedulerThread(PackageName); });
-	}
-	else
-	{
-		MarkPackageDirtyForCookerFromSchedulerThread(PackageName);
-	}
-}
-
-FName GInstigatorMarkPackageDirty(TEXT("MarkPackageDirtyForCooker"));
-void UCookOnTheFlyServer::MarkPackageDirtyForCookerFromSchedulerThread(const FName& PackageName)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(MarkPackageDirtyForCooker);
-
-	// could have just cooked a file which we might need to write
-	UPackage::WaitForAsyncFileWrites();
-
-	// Update the package's FileName if it has changed
-	UE::Cook::FPackageData* PackageData = PackageDatas->UpdateFileName(PackageName);
-
-	// force the package to be recooked
-	UE_LOGF(LogCook, Verbose, "Modification detected to package %ls", *PackageName.ToString());
-	if ( PackageData && IsCookingInEditor() )
-	{
-		check(IsInGameThread()); // We're editing scheduler data, which is only allowable from the scheduler thread
-		bool bHadCookedPlatforms = PackageData->HasAnyCookedPlatform();
-		PackageData->ClearCookResults();
-		if (PackageData->IsInProgress())
-		{
-			PackageData->SendToState(UE::Cook::EPackageState::Request,
-				UE::Cook::ESendFlags::QueueAddAndRemove, UE::Cook::EStateChangeReason::ForceRecook);
-		}
-		else if (IsCookByTheBookMode() && IsInSession() && bHadCookedPlatforms)
-		{
-			// Queue as a Staged reference: the package was already cooked for this session and has now been edited.
-			// Reporting it as merely a Cooked reference would recook it but silently drop it from the referenced set.
-			// This promotes to Staged even if previously cooked-only; that is acceptable for this rare workflow.
-			QueueDiscoveredPackage(*PackageData,
-				UE::Cook::FInstigator(UE::Cook::EInstigator::Unspecified, GInstigatorMarkPackageDirty),
-				UE::Cook::EDiscoveredPlatformSet::CopyFromInstigator,
-				UE::Cook::EDiscoveredEdgeType::Staged);
-		}
-
-		if ( IsCookOnTheFlyMode() && FileModifiedDelegate.IsBound())
-		{
-			FString PackageFileNameString = PackageData->GetFileName().ToString();
-			FileModifiedDelegate.Broadcast(PackageFileNameString);
-			if (PackageFileNameString.EndsWith(".uasset") || PackageFileNameString.EndsWith(".umap"))
-			{
-				FileModifiedDelegate.Broadcast( FPaths::ChangeExtension(PackageFileNameString, TEXT(".uexp")) );
-				FileModifiedDelegate.Broadcast( FPaths::ChangeExtension(PackageFileNameString, TEXT(".ubulk")) );
-				FileModifiedDelegate.Broadcast( FPaths::ChangeExtension(PackageFileNameString, TEXT(".ufont")) );
-			}
-		}
-	}
-}
-
 bool UCookOnTheFlyServer::IsInSession() const
 {
 	return bSessionRunning;
@@ -5948,9 +5559,9 @@ uint32 UCookOnTheFlyServer::GetPackagesPerPartialGC() const
 
 double UCookOnTheFlyServer::GetIdleTimeToGC() const
 {
-	if (IsCookOnTheFlyMode() && !IsCookingInEditor())
+	if (IsCookOnTheFlyMode())
 	{
-		// For COTF outside of the editor we want to release open linker file handles promptly but still give some time for new requests to come in
+		// For COTF we want to release open linker file handles promptly but still give some time for new requests to come in
 		return 0.5;
 	}
 	else
@@ -6185,6 +5796,11 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	TRACE_CPUPROFILER_EVENT_SCOPE(UCookOnTheFlyServer::Initialize);
 	LLM_SCOPE_BYTAG(Cooker);
 
+	// The cooker does not support running during the editor IDE. It modifies packages and runs for long periods
+	// of time without allowing the engine to update messages for a user, and it does not handle many events that
+	// the editor sends such as OnObjectPropertyChanged.
+	check(IsRunningCommandlet());
+
 	CurrentCookMode = DesiredCookMode;
 	CookFlags = InCookFlags;
 
@@ -6224,7 +5840,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 		check(WorkerRequests); // Caller should have constructed
 	}
 	DirectorCookMode = WorkerRequests->GetDirectorCookMode(*this);
-	if (IsCookByTheBookMode() && !IsCookingInEditor())
+	if (IsCookByTheBookMode())
 	{
 		bool bLaunchedByEditor = !FPlatformMisc::GetEnvironmentVariable(GEditorUIPidVariable).IsEmpty();
 		int32 CookProcessCount=-1;
@@ -6266,7 +5882,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	LoadInitializeConfigSettings(InOutputDirectoryOverride);
 
 	CookProgressRetryBusyPeriodSeconds = GCookProgressRetryBusyTime;
-	if (IsCookOnTheFlyMode() && !IsRealtimeMode())
+	if (IsCookOnTheFlyMode())
 	{
 		// Remove sleeps when waiting on async operations and otherwise idle; busy wait instead to minimize latency
 		CookProgressRetryBusyPeriodSeconds = 0.0f;
@@ -6279,8 +5895,8 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	CurrentAsyncCacheForType = MaxAsyncCacheForType;
 	// CookCommandlet CookWorker and CookByTheBook do not initialize startup packages until BlockOnAssetRegistry,
 	// because systems that subscribe to the AssetRegistry's OnFilesLoaded can load further packages at that time.
-	// But for the CookOnTheFlyServer in the editor, or CookOnTheFly this is the only opportunity it has.
-	if (IsCookingInEditor() || (!IsCookByTheBookMode() && !IsCookWorkerMode()))
+	// But for CookOnTheFly this is the only opportunity it has.
+	if (IsCookOnTheFlyMode())
 	{
 		TSet<FName> StartupPackages;
 		PackageTracker->InitializeTracking(StartupPackages);
@@ -6300,7 +5916,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	}
 	else 
 	{
-		if (!IsCookOnTheFlyMode() && !IsCookingInEditor() &&
+		if (!IsCookOnTheFlyMode() &&
 			FPlatformMisc::SupportsMultithreadedFileHandles() && // Preloading moves file handles between threads
 			!GAllowCookedDataInEditorBuilds // // Use of preloaded files is not yet implemented when GAllowCookedDataInEditorBuilds is on, see FLinkerLoad::CreateLoader
 			)
@@ -6326,16 +5942,6 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddUObject(this, &UCookOnTheFlyServer::PreGarbageCollect);
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UCookOnTheFlyServer::PostGarbageCollect);
-
-	if (IsCookingInEditor())
-	{
-		check(!IsCookWorkerMode()); // To allow in-editor callbacks on CookWorker, FWorkerRequestsRemote::AddEditorActionCallback will need to be updated to allow editor operations
-		FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &UCookOnTheFlyServer::OnObjectPropertyChanged);
-		FCoreUObjectDelegates::OnObjectModified.AddUObject(this, &UCookOnTheFlyServer::OnObjectModified);
-		FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UCookOnTheFlyServer::OnObjectSaved);
-
-		FCoreDelegates::OnTargetPlatformChangedSupportedFormats.AddUObject(this, &UCookOnTheFlyServer::OnTargetPlatformChangedSupportedFormats);
-	}
 
 	GetTargetPlatformManager()->GetOnTargetPlatformsInvalidatedDelegate().AddUObject(this, &UCookOnTheFlyServer::OnTargetPlatformsInvalidated);
 
@@ -6363,9 +5969,6 @@ void FInitializeConfigSettings::LoadLocal(const FString& InOutputDirectoryOverri
 	using namespace UE::Cook;
 
 	OutputDirectoryOverride = InOutputDirectoryOverride;
-
-	MaxPrecacheShaderJobs = FPlatformMisc::NumberOfCores() - 1; // number of cores -1 is a good default allows the editor to still be responsive to other shader requests and allows cooker to take advantage of multiple processors while the editor is running
-	GConfig->GetInt(TEXT("CookSettings"), TEXT("MaxPrecacheShaderJobs"), MaxPrecacheShaderJobs, GEditorIni);
 
 	MaxConcurrentShaderJobs = FPlatformMisc::NumberOfCores() * 4; // TODO: document why number of cores * 4 is a good default
 	GConfig->GetInt(TEXT("CookSettings"), TEXT("MaxConcurrentShaderJobs"), MaxConcurrentShaderJobs, GEditorIni);
@@ -6766,7 +6369,7 @@ void UCookOnTheFlyServer::ParseCookFilters()
 	CookFilterIncludedClasses.Empty();
 	CookFilterIncludedAssetClasses.Empty();
 	bCookFilter = false;
-	if (!IsCookByTheBookMode() || IsCookingInEditor())
+	if (!IsCookByTheBookMode())
 	{
 		return;
 	}
@@ -6876,88 +6479,6 @@ void UCookOnTheFlyServer::InitializeSession()
 	VirtualMemoryHistory.Initialize(FPlatformMemory::GetStats().UsedVirtual);
 	SetCookPhase(UE::Cook::ECookPhase::Cook);
 	InitialRequestCount = 0;
-}
-
-bool UCookOnTheFlyServer::Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
-{
-	if (FParse::Command(&Cmd, TEXT("package")))
-	{
-		FString PackageName;
-		if (!FParse::Value(Cmd, TEXT("name="), PackageName))
-		{
-			Ar.Logf(TEXT("Required package name for cook package function. \"cook package name=<name> platform=<platform>\""));
-			return true;
-		}
-
-		FString PlatformName;
-		if (!FParse::Value(Cmd, TEXT("platform="), PlatformName))
-		{
-			Ar.Logf(TEXT("Required package name for cook package function. \"cook package name=<name> platform=<platform>\""));
-			return true;
-		}
-
-		if (FPackageName::IsShortPackageName(PackageName))
-		{
-			TArray<FName> LongPackageNames;
-			AssetRegistry->GetPackagesByName(PackageName, LongPackageNames);
-			if (LongPackageNames.IsEmpty())
-			{
-				Ar.Logf(TEXT("No package found with leaf name %s."), *PackageName);
-				return true;
-			}
-			if (LongPackageNames.Num() > 1)
-			{
-				Ar.Logf(TEXT("Multiple packages found with leaf name %s. Specify the full LongPackageName."), *PackageName);
-				for (FName LongPackageName : LongPackageNames)
-				{
-					Ar.Logf(TEXT("\n\t%s"), *LongPackageName.ToString());
-				}
-				return true;
-			}
-			PackageName = LongPackageNames[0].ToString();
-		}
-
-		FName RawPackageName(*PackageName);
-		TArray<FName> PackageNames;
-		PackageNames.Add(RawPackageName);
-		TMap<FName, UE::Cook::FInstigator> Instigators;
-		Instigators.Add(RawPackageName, UE::Cook::EInstigator::ConsoleCommand);
-
-		GenerateLongPackageNames(PackageNames, Instigators);
-
-		ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
-		ITargetPlatform* TargetPlatform = TPM.FindTargetPlatform(PlatformName);
-		if (TargetPlatform == nullptr)
-		{
-			Ar.Logf(TEXT("Target platform %s wasn't found."), *PlatformName);
-			return true;
-		}
-
-		FCookByTheBookStartupOptions StartupOptions;
-
-		StartupOptions.TargetPlatforms.Add(TargetPlatform);
-		for (const FName& StandardPackageName : PackageNames)
-		{
-			FName PackageFileFName = PackageDatas->GetFileNameByPackageName(StandardPackageName);
-			if (!PackageFileFName.IsNone())
-			{
-				StartupOptions.CookMaps.Add(StandardPackageName.ToString());
-			}
-		}
-		StartupOptions.CookOptions = ECookByTheBookOptions::NoAlwaysCookMaps | ECookByTheBookOptions::NoDefaultMaps | ECookByTheBookOptions::NoGameAlwaysCookPackages | ECookByTheBookOptions::SkipSoftReferences | ECookByTheBookOptions::ForceDisableSaveGlobalShaders;
-		
-		StartCookByTheBook(StartupOptions);
-	}
-	else if (FParse::Command(&Cmd, TEXT("clearall")))
-	{
-		StopAndClearCookedData();
-	}
-	else if (FParse::Command(&Cmd, TEXT("stats")))
-	{
-		DumpStats();
-	}
-
-	return false;
 }
 
 UE::Cook::FInstigator UCookOnTheFlyServer::GetInstigator(FName PackageName) const
@@ -7412,11 +6933,6 @@ FString UCookOnTheFlyServer::GetOutputDirectoryOverride(FBeginCookContext& Begin
 		{
 			check( !IsDirectorCookOnTheFly() );
 			OutputDirectory = FPaths::Combine(*GetBaseDirectoryForDLC(), TEXT("Saved"), TEXT("Cooked"), TEXT("[Platform]"));
-		}
-		else if ( IsCookingInEditor() )
-		{
-			// Full path so that the sandbox wrapper doesn't try to re-base it under Sandboxes
-			OutputDirectory = FPaths::Combine(*FPaths::ProjectDir(), TEXT("Saved"), TEXT("EditorCooked"), TEXT("[Platform]"));
 		}
 		else
 		{
@@ -8557,7 +8073,7 @@ void UCookOnTheFlyServer::BlockOnAssetRegistry(TConstArrayView<FString> Commandl
 
 	// CookCommandlet CookWorker and CookByTheBook do not initialize startup packages until BlockOnAssetRegistry,
 	// because systems that subscribe to the AssetRegistry's OnFilesLoaded can load further packages at that time.
-	if (!IsCookingInEditor() && (IsCookByTheBookMode() || IsCookWorkerMode()))
+	if (IsCookByTheBookMode() || IsCookWorkerMode())
 	{
 		TSet<FName> StartupPackages;
 		PackageTracker->InitializeTracking(StartupPackages);
@@ -10453,7 +9969,7 @@ void UCookOnTheFlyServer::PrintDetailedCookStats()
 			}
 			DetailedCookStats::CookWallTimeSec = Now - GStartTime - DetailedCookStats::WaitOnCommandFileTimeSec;
 			DetailedCookStats::StartupWallTimeSec = DetailedCookStats::CookStartTime - GStartTime;
-			DetailedCookStats::SendLogCookStats(CurrentCookMode);
+			DetailedCookStats::SendLogCookStats();
 		});
 }
 
@@ -10595,22 +10111,6 @@ void UCookOnTheFlyServer::CancelCookByTheBook()
 		UE::Cook::FTickStackData StackData(MAX_flt, ECookTickFlags::None);
 		SetIdleStatus(StackData, EIdleStatus::Done);
 	} 
-}
-
-void UCookOnTheFlyServer::StopAndClearCookedData()
-{
-	if ( IsCookByTheBookMode() )
-	{
-		CancelCookByTheBook();
-	}
-	else
-	{
-		CancelAllQueues();
-	}
-
-	CancelPendingRecompileRequests(/*bInStopAcceptingNewRequests*/ false);
-	PackageTracker->UnsolicitedCookedPackages.Empty();
-	PackageDatas->ClearCookedPlatforms();
 }
 
 void UCookOnTheFlyServer::ClearAllCookedData()
@@ -10770,14 +10270,6 @@ void UCookOnTheFlyServer::ClearCachedCookedPlatformDataForPlatform(const ITarget
 	}
 }
 
-void UCookOnTheFlyServer::OnTargetPlatformChangedSupportedFormats(const ITargetPlatform* TargetPlatform)
-{
-	for (TObjectIterator<UObject> It; It; ++It)
-	{
-		It->ClearCachedCookedPlatformData(TargetPlatform);
-	}
-}
-
 void UCookOnTheFlyServer::CreateSandboxFile(FBeginCookContext& BeginContext)
 {
 	UE_SCOPED_COOKTIMER(CreateSandboxFile);
@@ -10929,16 +10421,16 @@ void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginCon
 
 	// Initialize bCookImportsCheckerEnabled. True by default if available, can be disabled from commandline.
 	bool bCookImportsCheckerAvailable = !bCookFilter && !DiffModeHelper->IsDiffModeActive()
-		&& !IsCookingInEditor() && IsDirectorCookByTheBook();
+		&& IsDirectorCookByTheBook();
 	if (FParse::Bool(FCommandLine::Get(), TEXT("-Cook.ImportsChecker="), bCookImportsCheckerEnabled))
 	{
 		if (bCookImportsCheckerEnabled && !bCookImportsCheckerAvailable)
 		{
 			UE_LOGF(LogCook, Error,
 				"-Cook.ImportsChecker=true was requested, but it is not available. "
-				"bCookFilter=%d, IsDiffModeActive=%d, IsCookingInEditor=%d, IsDirectorCookByTheBook=%d.",
+				"bCookFilter=%d, IsDiffModeActive=%d, IsDirectorCookByTheBook=%d.",
 				(int32)bCookFilter, (int32)DiffModeHelper->IsDiffModeActive(),
-				(int32)IsCookingInEditor(), (int32)IsDirectorCookByTheBook());
+				(int32)IsDirectorCookByTheBook());
 			bCookImportsCheckerEnabled = false;
 		}
 	}
@@ -11873,7 +11365,6 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 
 	// Functions in this section can depend on functions before this section but not on each other,
 	// and can be ordered arbitrarily or for async performance.
-	BeginCookEditorSystems();
 	BeginCookCookImportsChecker(BeginContext);
 	BeginCookPackageWriters(BeginContext);
 	GenerateInitialRequests(BeginContext);
@@ -11994,7 +11485,7 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 	const FCookByTheBookStartupOptions* EffectiveStartupOptions = &CookByTheBookStartupOptions;
 	bOutAbortCook = false;
 	
-	if (IsCookByTheBookMode() && !IsCookingInEditor())
+	if (IsCookByTheBookMode())
 	{
 		UE_LOGF(LogCook, Display, "---- Pre Content Initialisation: End ----");
 		WritePreContentInitEndSignal();
@@ -12313,16 +11804,13 @@ FBeginCookContext UCookOnTheFlyServer::CreateBeginCookByTheBookContext(const FCo
 		// PlatformContext.PlatformData is currently null and is set in SelectSessionPlatforms
 	}
 
-	if (!IsCookingInEditor())
+	TArray<FWeakObjectPtr>& SessionStartupObjects = CookByTheBookOptions->SessionStartupObjects;
+	SessionStartupObjects.Reset();
+	for (FThreadSafeObjectIterator Iter; Iter; ++Iter)
 	{
-		TArray<FWeakObjectPtr>& SessionStartupObjects = CookByTheBookOptions->SessionStartupObjects;
-		SessionStartupObjects.Reset();
-		for (FThreadSafeObjectIterator Iter; Iter; ++Iter)
-		{
-			SessionStartupObjects.Emplace(*Iter);
-		}
-		SessionStartupObjects.Shrink();
+		SessionStartupObjects.Emplace(*Iter);
 	}
+	SessionStartupObjects.Shrink();
 
 	return BeginContext;
 }
@@ -13024,36 +12512,6 @@ void UCookOnTheFlyServer::CalculateGlobalDependenciesHashes()
 	}
 }
 
-void UCookOnTheFlyServer::BeginCookEditorSystems()
-{
-	UE_SCOPED_COOKTIMER(BeginCookEditorSystems);
-	if (!IsCookingInEditor())
-	{
-		return;
-	}
-
-	if (IsCookByTheBookMode())
-	{
-		//force precache objects to refresh themselves before cooking anything
-		LastUpdateTick = INT_MAX;
-
-		COOK_STAT(UE::SavePackageUtilities::ResetCookStats());
-	}
-
-	// Notify AssetRegistry to update itself for any saved packages
-	if (!bFirstCookInThisProcess)
-	{
-		// Force a rescan of modified package files
-		TArray<FString> ModifiedPackageFileList;
-		for (FName ModifiedPackage : ModifiedAssetFilenames)
-		{
-			ModifiedPackageFileList.Add(ModifiedPackage.ToString());
-		}
-		AssetRegistry->ScanModifiedAssetFiles(ModifiedPackageFileList);
-	}
-	ModifiedAssetFilenames.Empty();
-}
-
 void UCookOnTheFlyServer::BeginCookDirector(FBeginCookContext& BeginContext,
 	UE::Cook::EStartCookByTheBookCheckPoint Checkpoint)
 {
@@ -13109,10 +12567,6 @@ bool UCookOnTheFlyServer::IsCookImportsCheckerEnabled() const
 void UCookOnTheFlyServer::BeginCookCookImportsChecker(FBeginCookContext& BeginContext)
 {
 	UE_SCOPED_COOKTIMER(BeginCookCookImportsChecker);
-	if (IsCookingInEditor())
-	{
-		return;
-	}
 	if (!IsDirectorCookByTheBook())
 	{
 		return;
@@ -13177,10 +12631,7 @@ void UCookOnTheFlyServer::FinalizeCookImportsChecker(const ITargetPlatform* Targ
 void UCookOnTheFlyServer::RegisterCookByTheBookDelegates()
 {
 	UE_SCOPED_COOKTIMER(RecordCookByTheBookDelegates);
-	if (!IsCookingInEditor())
-	{
-		FCoreUObjectDelegates::PackageCreatedForLoad.AddUObject(this, &UCookOnTheFlyServer::MaybeMarkPackageAsAlreadyLoaded);
-	}
+	FCoreUObjectDelegates::PackageCreatedForLoad.AddUObject(this, &UCookOnTheFlyServer::MaybeMarkPackageAsAlreadyLoaded);
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 	if (bHiddenDependenciesDebug)
 	{
@@ -13192,10 +12643,7 @@ void UCookOnTheFlyServer::RegisterCookByTheBookDelegates()
 
 void UCookOnTheFlyServer::UnregisterCookByTheBookDelegates()
 {
-	if (!IsCookingInEditor())
-	{
-		FCoreUObjectDelegates::PackageCreatedForLoad.RemoveAll(this);
-	}
+	FCoreUObjectDelegates::PackageCreatedForLoad.RemoveAll(this);
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 	if (ObjectHandleReadHandle.IsValid())
 	{
@@ -13324,8 +12772,6 @@ TArray<FName> UCookOnTheFlyServer::GetNeverCookPackageNames(TArrayView<const FSt
 
 void UCookOnTheFlyServer::MaybeMarkPackageAsAlreadyLoaded(UPackage *Package)
 {
-	// can't use this optimization while cooking in editor
-	check(IsCookingInEditor()==false);
 	check(IsDirectorCookByTheBook());
 
 	// if the package is already fully loaded then we are not going to mark it up anyway

@@ -8,13 +8,11 @@
 #include "CollectionManagerModule.h"
 #include "ContentBrowserModule.h"
 #include "ContentBrowserTelemetry.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "DataValidationTelemetry.h"
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
-#include "Editor/UnrealEdEngine.h"
 #include "Engine/AssetManager.h"
 #include "Experimental/ZenServerInterface.h"
 #include "FileHelpers.h"
@@ -31,7 +29,6 @@
 #include "TelemetryRouter.h"
 #include "Templates/Greater.h"
 #include "UObject/ICookInfo.h"
-#include "UnrealEdGlobals.h"
 #include "Virtualization/VirtualizationSystem.h"
 
 namespace Private
@@ -909,25 +906,6 @@ void FEditorTelemetry::StartSession()
 					// Remove the SlowTask span from the registry
 					TaskSpans.Remove(TaskGuid);
 				}
-			});
-	}
-
-	// Install Cooking Callbacks
-	if (GUnrealEd != nullptr && GUnrealEd->CookServer != nullptr)
-	{
-		UE::Cook::FDelegates::CookFinished.AddLambda([this](UE::Cook::ICookInfo& CookInfo)
-			{
-				if (CookInfo.GetCookType() != UE::Cook::ECookType::ByTheBook)
-				{
-					return;
-				}
-				TArray<FAnalyticsEventAttribute> Attributes;
-				Attributes.Emplace(TEXT("MapName"), EditorMapName);
-
-				FEditorTelemetry::RecordEvent_Cooking(TEXT("Cook.End"), Attributes);
-				FEditorTelemetry::RecordEvent_CoreSystems(TEXT("Cook.End"), Attributes);
-				FEditorTelemetry::RecordEvent_DDCVerification(TEXT("Cook.End"), Attributes);
-				FEditorTelemetry::RecordEvent_ShaderStats(TEXT("Cook.End"), CookingSpan->GetAttributes());
 			});
 	}
 

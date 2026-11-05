@@ -18,7 +18,6 @@
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
-#include "TickableEditorObject.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectHandleTracking.h"
@@ -49,7 +48,6 @@ struct FBeginCookContext;
 struct FCrashContextExtendedWriter;
 struct FEDLCookChecker;
 struct FGenericMemoryStats;
-struct FPropertyChangedEvent;
 struct FResourceSizeEx;
 
 
@@ -61,12 +59,12 @@ enum class ECookInitializationFlags
 	LegacyIterative =							0x00000002, // use legacyiterative cooking (previous cooks will not be cleaned unless detected out of date, experimental)
 	SkipEditorContent =							0x00000004, // do not cook any content in the content\editor directory
 	Unversioned =								0x00000008, // save the cooked packages without a version number
-	AutoTick =									0x00000010, // enable ticking (only works in the editor)
+	//unused =									0x00000010,
 	AsyncSave =									0x00000020, // save packages async
 	// unused =									0x00000040,
 	IncludeServerMaps =							0x00000080, // should we include the server maps when cooking
 	// unused = 								0x00000100,
-	BuildDDCInBackground =						0x00000200, // build ddc content in background while the editor is running (only valid for modes which are in editor IsCookingInEditor())
+	//unused =									0x00000200,
 	// unused =									0x00000400,
 	OutputVerboseCookerWarnings =				0x00000800, // output additional cooker warnings about content issues
 	EnablePartialGC =							0x00001000, // mark up with an object flag objects which are in packages which we are about to use or in the middle of using, this means we can gc more often but only gc stuff which we have finished with
@@ -122,13 +120,9 @@ namespace ECookMode
 {
 	enum Type : int
 	{
-		/** Default mode, handles requests from network. */
+		/** Run a server that network machines connect to; cook and return the packages they request. */
 		CookOnTheFly,
-		/** Cook on the side. */
-		CookOnTheFlyFromTheEditor,
-		/** Precook all resources while in the editor. */
-		CookByTheBookFromTheEditor,
-		/** Cooking by the book (not in the editor). */
+		/** Cook all requested packages and their transitive dependencies and exit. */
 		CookByTheBook,
 		/** Commandlet helper for a separate director process. Director might be in any of the other modes. */
 		CookWorker,
@@ -136,19 +130,11 @@ namespace ECookMode
 }
 inline bool IsCookByTheBookMode(ECookMode::Type CookMode)
 {
-	return CookMode == ECookMode::CookByTheBookFromTheEditor || CookMode == ECookMode::CookByTheBook;
-}
-inline bool IsRealtimeMode(ECookMode::Type CookMode)
-{
-	return CookMode == ECookMode::CookByTheBookFromTheEditor || CookMode == ECookMode::CookOnTheFlyFromTheEditor;
-}
-inline bool IsCookingInEditor(ECookMode::Type CookMode)
-{
-	return CookMode == ECookMode::CookByTheBookFromTheEditor || CookMode == ECookMode::CookOnTheFlyFromTheEditor;
+	return CookMode == ECookMode::CookByTheBook;
 }
 inline bool IsCookOnTheFlyMode(ECookMode::Type CookMode)
 {
-	return CookMode == ECookMode::CookOnTheFly || CookMode == ECookMode::CookOnTheFlyFromTheEditor;
+	return CookMode == ECookMode::CookOnTheFly;
 }
 inline bool IsCookWorkerMode(ECookMode::Type CookMode)
 {
@@ -283,8 +269,6 @@ typedef TMap<FName, TMap<FName, TMap<FName, TArray<FString>>>> FIniSettingContai
 }
 UCLASS(MinimalAPI)
 class UCookOnTheFlyServer : public UObject,
-	public FTickableEditorObject,
-	public FExec,
 	public UE::Cook::ICookInfo,
 	public UE::PackageWriter::Private::ICookerInterface
 {
@@ -375,7 +359,6 @@ private:
 	TUniquePtr<UE::Cook::FCookOnTheFlyOptions> CookOnTheFlyOptions;
 	/** Cook on the fly server uses the NetworkFileServer */
 	TArray<class INetworkFileServer*> NetworkFileServers;
-	FOnFileModifiedDelegate FileModifiedDelegate;
 	TUniquePtr<UE::Cook::ICookOnTheFlyRequestManager> CookOnTheFlyRequestManager;
 	TSharedPtr<UE::Cook::ICookOnTheFlyNetworkServer> CookOnTheFlyNetworkServer;
 
@@ -467,18 +450,6 @@ private:
 	TMultiMap<UClass*, UE::Cook::Private::FRegisteredCookPackageSplitter*> RegisteredSplitDataClasses;
 
 	//////////////////////////////////////////////////////////////////////////
-	// precaching system
-	//
-	// this system precaches materials and textures before we have considered the object 
-	// as requiring save so as to utilize the system when it's idle
-	
-	TArray<FWeakObjectPtr> CachedMaterialsToCacheArray;
-	TArray<FWeakObjectPtr> CachedTexturesToCacheArray;
-	int32 LastUpdateTick = 0;
-	int32 MaxPrecacheShaderJobs = 0;
-	void TickPrecacheObjectsForPlatforms(const float TimeSlice, const TArray<const ITargetPlatform*>& TargetPlatform);
-
-	//////////////////////////////////////////////////////////////////////////
 
 	int32 LastCookPendingCount = 0;
 	int32 LastCookedPackagesCount = 0;
@@ -491,22 +462,12 @@ private:
 	/** Map of platform name to scl.csv files we saved out. */
 	TMap<FName, TArray<FString>> OutSCLCSVPaths;
 
-	/** List of filenames that may be out of date in the asset registry */
-	TSet<FName> ModifiedAssetFilenames;
-
 	//////////////////////////////////////////////////////////////////////////
 	// legacyiterative ini settings checking
 
 	TArray<FString> ConfigSettingDenyList;
 
 	void OnRequestClusterCompleted(const UE::Cook::FRequestCluster& RequestCluster);
-
-	/**
-	* OnTargetPlatformChangedSupportedFormats
-	* called when target platform changes the return value of supports shader formats 
-	* used to reset the cached cooked shaders
-	*/
-	void OnTargetPlatformChangedSupportedFormats(const ITargetPlatform* TargetPlatform);
 
 	/* Initializing Platforms must be done on the tickloop thread; Platform data is read only on other threads */
 	void AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform* TargetPlatform);
@@ -723,10 +684,6 @@ public:
 
 	UNREALED_API virtual ~UCookOnTheFlyServer();
 
-	// FTickableEditorObject interface used by cook on the side
-	UNREALED_API TStatId GetStatId() const override;
-	UNREALED_API void Tick(float DeltaTime) override;
-	UNREALED_API bool IsTickable() const override;
 	ECookMode::Type GetCookMode() const { return CurrentCookMode; }
 	ECookInitializationFlags GetCookFlags() const { return CookFlags; }
 
@@ -770,7 +727,7 @@ public:
 		TMap<FString, FString>& OutObjectPathToClassPath) const override;
 	// End UE::PackageWriter::Private::ICookerInterface
 
-	/** Dumps cooking stats to the log. Run from the exec command "Cook stats". */
+	/** Dumps cooking stats to the log. */
 	UNREALED_API void DumpStats();
 
 	/** Initialize *this so that either CookOnTheFly or CookByTheBook can be started and ticked */
@@ -872,12 +829,6 @@ public:
 	 */
 	UNREALED_API bool RecompileChangedShaders(const TArray<const ITargetPlatform*>& TargetPlatforms);
 
-	/**
-	 * Force stop whatever pending cook requests are going on and clear all the cooked data
-	 * Note CookOnTheFly clients may not be able to recover from this if they are waiting on a cook request to complete
-	 */
-	UNREALED_API void StopAndClearCookedData();
-
 	UNREALED_API void TickRequestManager();
 
 	/**
@@ -888,12 +839,6 @@ public:
 	UNREALED_API void WaitForRequests(int TimeoutMs);
 
 	UNREALED_API uint32 NumConnections() const;
-
-	/** Is the local CookOnTheFlyServer running in the editor? */
-	UNREALED_API bool IsCookingInEditor() const;
-
-	/** Is the local CookOnTheFlyServer initialized to run in real time mode (respects the timeslice), (e.g. in Editor)? */
-	UNREALED_API bool IsRealtimeMode() const;
 
 	/** Is the local CookOnTheFlyServer initialized to run CookByTheBook (find all required packages and cook them)? */
 	UNREALED_API bool IsCookByTheBookMode() const;
@@ -990,27 +935,6 @@ public:
 
 
 	/**
-	* Callbacks from editor 
-	*/
-
-	UNREALED_API void OnObjectModified( UObject *ObjectMoving );
-	UNREALED_API void OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);
-	UNREALED_API void OnObjectUpdated( UObject *Object );
-	UNREALED_API void OnObjectSaved( UObject *ObjectSaved, FObjectPreSaveContext SaveContext );
-
-	/**
-	* Marks a package as dirty for cook
-	* causes package to be recooked on next request (and all dependent packages which are currently cooked)
-	*/
-	UNREALED_API void MarkPackageDirtyForCooker( UPackage *Package, bool bAllowInSession = false );
-
-	/**
-	 * Helper function for MarkPackageDirtyForCooker. Executes the MarkPackageDirtyForCooker operations that are
-	 * only safe to execute from the scheduler's designated point for handling external requests.
-	 */
-	UNREALED_API void MarkPackageDirtyForCookerFromSchedulerThread(const FName& PackageName);
-
-	/**
 	 * MaybeMarkPackageAsAlreadyLoaded
 	 * Mark the package as already loaded if we have already cooked the package for all requested target platforms
 	 * this hints to the objects on load that we don't need to load all our bulk data
@@ -1037,10 +961,6 @@ public:
 	/** Is the local CookOnTheFlyServer ONLY cooking a DLC plugin, ignoring all references outside the plugin path? */
 	UNREALED_API bool IsCookingDLCPluginOnly() const;
 
-protected:
-	// FExec interface used in the editor
-	UNREALED_API virtual bool Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
-
 private:
 
 	UE::Cook::FInstigator GetInstigatorAny(FName PackageName, UE::Cook::EReachability Reachability) const;
@@ -1058,14 +978,12 @@ private:
 	bool IsUsingLegacyCookOnTheFlyScheduling() const;
 	bool IsDebugRecordUnsolicited() const;
 
-	/** Update accumulators of editor data and consume editor changes after last cook when starting cooks in the editor. */
-	void BeginCookEditorSystems();
 	void BeginCookPackageWriters(FBeginCookContext& BeginContext);
 	void BeginCookDirector(FBeginCookContext& BeginContext, UE::Cook::EStartCookByTheBookCheckPoint Checkpoint);
 	/**
-	 * Initialization for systems that persist across CookSessions but that are not available during Initialize(which
-	 * can occur during EngineStartup if !bDisableCookInEditor). We initialize these as late as possible: at the
-	 * beginning of the first session, or for CookOnTheFly at the first cook request.
+	 * Initialization for systems that persist across CookSessions but that are not available during Initialize.
+	 * We initialize these as late as possible: at the beginning of the first session, or for CookOnTheFly at the
+	 * first cook request.
 	 */
 	void InitializeAtFirstSession();
 	/** Initialize steps that are reexecuted at the beginning of every cook session. */
@@ -1368,13 +1286,6 @@ private:
 	 */
 	void ReleaseCookedPlatformData(UE::Cook::FPackageData& PackageData, UE::Cook::EStateChangeReason ReleaseSaveReason,
 		UE::Cook::EPackageState NewState);
-
-	/**
-	 * Poll the PendingCookedPlatformDatas and release their resources when they are complete.
-	 * This is done inside of PumpSaveQueue, but is also required after a cancelled cook so that references to
-	 * the pending objects will be eventually dropped.
-	 */
-	void TickCancels();
 
 	/**
 	* GetCurrentIniVersionStrings gets the current ini version strings for compare against previous cook

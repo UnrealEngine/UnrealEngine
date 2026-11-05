@@ -47,10 +47,10 @@ namespace ELauncherProfileCookModes
 		/** Cook the build on the fly while the game is running. */
 		OnTheFly,
 
-		/** Cook by the book in the editor process space */
+		/** Deprecated: cooking in the editor process is no longer supported. Read from saved profiles as ByTheBook. */
 		ByTheBookInEditor,
 
-		/** Cook on the fly in the editor process space */
+		/** Deprecated: cooking in the editor process is no longer supported. Read from saved profiles as OnTheFly. */
 		OnTheFlyInEditor,
 	};
 }
@@ -358,9 +358,18 @@ public:
 	/**
 	 * Gets the selected cook mode.
 	 *
-	 * @return Cook mode.
+	 * @return Cook mode. The deprecated in-editor cook modes are returned as ByTheBook and OnTheFly.
 	 */
 	virtual ELauncherProfileCookModes::Type GetCookMode( ) const = 0;
+
+	/**
+	 * Whether the selected cook mode is one of the deprecated in-editor cook modes, which GetCookMode reports as
+	 * ByTheBook or OnTheFly.
+	 */
+	virtual bool IsUsingDeprecatedCookMode( ) const
+	{
+		return false;
+	}
 
 	/**
 	 * Gets the cooker command line options.

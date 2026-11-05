@@ -82,13 +82,6 @@ public:
 	UPROPERTY(EditAnywhere,config,Category=UserInterface,meta=(DisplayName="Allow ChunkID Assignments"))
 	bool bContextMenuChunkAssignments;
 
-	/**
-	 * Cooking in the editor is deprecated in 5.7; it has never been updated to support WorldPartition and we are
-	 * removing support for it entirely in a future release. bDisableCookInEditor should be set to true.
-	 */
-	UPROPERTY(EditAnywhere, config, Category = Cooking, meta = (DisplayName = "Disable Cook In The Editor feature (cooks from launch on will be run in a separate process if disabled)", ConfigRestartRequired=true))
-	bool bDisableCookInEditor;
-
 	UPROPERTY(EditAnywhere, config, Category = Cooking, meta = (DisplayName = "Use shared cooked builds in launch on", ConfigRestartRequired = true))
 	bool bSharedCookedBuilds;
 

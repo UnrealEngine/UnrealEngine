@@ -482,7 +482,6 @@ namespace UE::Cook
 
 	public:
 		FString OutputDirectoryOverride;
-		int32 MaxPrecacheShaderJobs = 0;
 		int32 MaxConcurrentShaderJobs = 0;
 		uint32 PackagesPerGC = 0;
 		float MemoryExpectedFreedToSpreadRatio = 0.f;

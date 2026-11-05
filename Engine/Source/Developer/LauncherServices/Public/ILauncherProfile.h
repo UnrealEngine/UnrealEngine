@@ -141,17 +141,6 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnLauncherProfileUATCommandChanged, const I
 
 
 
-/** Delegate type for detecting if cook is finished
- *	Used when cooking from the editor.  Specific cook task will wait for the cook to be finished by the editor
- */
-DECLARE_DELEGATE_RetVal(bool, FIsCookFinishedDelegate);
-
-/**
- * Delegate type used to callback if the cook has been canceled
- * only used for cook by the book in editor
- */
-DECLARE_DELEGATE(FCookCanceledDelegate);
-
 /**
  * Interface for launcher profile.
  */
@@ -338,19 +327,6 @@ public:
 	*	
 	*/
 	virtual void SetNotForLicensees() = 0;
-
-	/**
-	 * Returns the cook delegate which can be used to query if the cook is finished.
-	 *
-	 * Used by cook by the book in the editor.
-	 */
-	virtual FIsCookFinishedDelegate& OnIsCookFinished() = 0;
-
-	/**
-	 * Returns the cook delegate which should be called if the cook is canceled
-	 *  Used by cook by the book in the editor
-	 */
-	virtual FCookCanceledDelegate& OnCookCanceled() = 0;
 
 public:
 

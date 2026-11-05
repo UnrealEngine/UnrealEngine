@@ -52,7 +52,6 @@ public:
 	virtual void AddCookOnTheFlyRequest(FFilePlatformRequest&& Request) override;
 	virtual void AddCookOnTheFlyCallback(FSchedulerCallback&& Callback) override;
 	virtual void WaitForCookOnTheFlyEvents(int TimeoutMs) override;
-	virtual void AddEditorActionCallback(FSchedulerCallback&& Callback) override;
 	virtual void AddPublicInterfaceRequest(FFilePlatformRequest&& Request, bool bForceFrontOfQueue) override;
 
 	virtual void ReportDemotion(UE::Cook::FPackageData& PackageData, ESuppressCookReason Reason) override;
@@ -70,7 +69,6 @@ private:
 	void LogCalledCookByTheBookError(const TCHAR* FunctionName) const;
 	void LogCalledCookOnTheFlyError(const TCHAR* FunctionName) const;
 	void LogCalledPublicInterfaceError(const TCHAR* FunctionName) const;
-	void LogCalledEditorActionError(const TCHAR* FunctionName) const;
 
 private:
 	FExternalRequests ExternalRequests;

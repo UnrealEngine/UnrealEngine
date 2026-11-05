@@ -15,13 +15,11 @@
 #include "UObject/UObjectIterator.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Components/PrimitiveComponent.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Materials/Material.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "ISourceControlModule.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
-#include "Settings/EditorExperimentalSettings.h"
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "Preferences/UnrealEdKeyBindings.h"
@@ -109,7 +107,6 @@
 #include "UObject/UObjectThreadContext.h"
 #include "EngineUtils.h"
 #include "EngineAnalytics.h"
-#include "CookerSettings.h"
 #include "Logging/MessageLog.h"
 #include "Misc/MessageDialog.h"
 #include "Logging/MessageLog.h"
@@ -724,7 +721,7 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 
 	}
 
-	// Set the UE_EditorUIPid variable; must be set before constructing the UCookOnTheFlyServer
+	// Set the UE_EditorUIPid variable; it is inherited by child processes such as the cook commandlet
 	if (!IsRunningCommandlet())
 	{
 		FString ParentPid = FPlatformMisc::GetEnvironmentVariable(GEditorUIPidVariable);
@@ -735,64 +732,12 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 		}
 	}
 
+#if WITH_COTF
 	if (!IsRunningCommandlet())
 	{
-		UEditorExperimentalSettings const* ExperimentalSettings = GetDefault<UEditorExperimentalSettings>();
-		UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
-		ECookInitializationFlags BaseCookingFlags = ECookInitializationFlags::AutoTick | ECookInitializationFlags::AsyncSave;
-		BaseCookingFlags |= CookerSettings->bEnableBuildDDCInBackground ? ECookInitializationFlags::BuildDDCInBackground : ECookInitializationFlags::None;
-
-		bool bLegacyIterative = false;
-		GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
-
-		if (CookerSettings->bIterativeCookingForLaunchOn)
-		{
-			// Despite the name, the LegacyIterative cook flag does not cause CookSettings.LegacyIterative, aka
-			// bLegacyBuildDependencies. It triggers the same code as the "-iterate" commandline, which causes incremental
-			// cooks when LegacyIterative=false, and causes the cook to cook iteratively using the legacy method when
-			// LegacyIterative=true.
-			BaseCookingFlags |= ECookInitializationFlags::LegacyIterative;
-			if (bLegacyIterative)
-			{
-				BaseCookingFlags |= CookerSettings->bIgnoreIniSettingsOutOfDateForIteration
-					? ECookInitializationFlags::IgnoreIniSettingsOutOfDate : ECookInitializationFlags::None;
-				BaseCookingFlags |= CookerSettings->bIgnoreScriptPackagesOutOfDateForIteration
-					? ECookInitializationFlags::IgnoreScriptPackagesOutOfDate : ECookInitializationFlags::None;
-			}
-		}
-		
-		if (CookerSettings->bEnableCookOnTheSide)
-		{
-			if ( ExperimentalSettings->bSharedCookedBuilds )
-			{
-				BaseCookingFlags |= ECookInitializationFlags::LegacyIterativeSharedBuild | ECookInitializationFlags::IgnoreIniSettingsOutOfDate;
-			}
-
-			CookServer = NewObject<UCookOnTheFlyServer>();
-			CookServer->Initialize(ECookMode::CookOnTheFlyFromTheEditor, BaseCookingFlags);
-
-			UCookOnTheFlyServer::FCookOnTheFlyStartupOptions CookOnTheFlyStartupOptions;
-			CookOnTheFlyStartupOptions.Port = UCookOnTheFlyServer::FCookOnTheFlyStartupOptions::DefaultPort;
-			CookOnTheFlyStartupOptions.bZenStore = GetDefault<UProjectPackagingSettings>()->bUseZenStore;
-			CookServer->StartCookOnTheFly(CookOnTheFlyStartupOptions);
-		}
-		else if (!ExperimentalSettings->bDisableCookInEditor)
-		{
-			FMessageLog EditorLog("PackagingResults");
-			EditorLog.Warning(NSLOCTEXT("UnrealEd", "DisableCookingInEditor=true is required",
-				"bDisableCookInEditor=false is deprecated in 5.7; cooks launched from editor must be configured to call an external commandlet. "
-				"See comment in EditorExperimentalSettings.h. "
-				"Remove your config setting for EditorPerProjectUserSettings:[/Script/DeveloperToolSettings.EditorExperimentalSettings]:bDisableCookInEditor. "
-				"Support will be removed entirely in a future release and the config setting will no longer be used."));
-
-			CookServer = NewObject<UCookOnTheFlyServer>();
-			CookServer->Initialize(ECookMode::CookByTheBookFromTheEditor, BaseCookingFlags);
-		}
-
-#if WITH_COTF
 		ExternalCookOnTheFlyServer = new FExternalCookOnTheFlyServer();
-#endif
 	}
+#endif
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("nomcp")))
 	{
@@ -821,94 +766,6 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 			}
 		});
 #endif
-}
-
-bool CanCookForPlatformInThisProcess( const FString& PlatformName )
-{
-	////////////////////////////////////////
-	// hack remove this hack when we properly support changing the mobileHDR setting 
-	// check if our mobile hdr setting in memory is different from the one which is saved in the config file
-	
-	
-	FConfigFile PlatformEngineIni;
-	GConfig->LoadLocalIniFile(PlatformEngineIni, TEXT("Engine"), true, *PlatformName );
-
-	FString IniValueString;
-	bool ConfigSetting = false;
-	if ( PlatformEngineIni.GetString( TEXT("/Script/Engine.RendererSettings"), TEXT("r.MobileHDR"), IniValueString ) == false )
-	{
-		// must always match the RSetting setting because we don't have a config setting
-		return true; 
-	}
-	ConfigSetting = IniValueString.ToBool();
-
-	const bool CurrentRSetting = IsMobileHDR();
-	if ( CurrentRSetting != ConfigSetting )
-	{
-		UE_LOGF(LogUnrealEdEngine, Warning, "Unable to use cook in editor because r.MobileHDR from Engine ini doesn't match console value r.MobileHDR");
-		return false;
-	}
-	////////////////////////////////////////
-	return true;
-}
-
-
-bool UUnrealEdEngine::CanCookByTheBookInEditor(const FString& PlatformName) const 
-{ 	
-	if ( !CookServer )
-	{
-		return false;
-	}
-
-	if ( !CanCookForPlatformInThisProcess(PlatformName) )
-	{
-		CookServer->ClearAllCookedData();
-		return false;
-	}
-
-	return CookServer->GetCookMode() == ECookMode::CookByTheBookFromTheEditor; 
-}
-
-bool UUnrealEdEngine::CanCookOnTheFlyInEditor(const FString& PlatformName) const
-{
-	if ( !CookServer )
-	{
-		return false;
-	}
-
-	if ( !CanCookForPlatformInThisProcess(PlatformName) )
-	{
-		CookServer->ClearAllCookedData();
-		return false;
-	}
-
-	return CookServer->GetCookMode() == ECookMode::CookOnTheFlyFromTheEditor;
-}
-
-void UUnrealEdEngine::StartCookByTheBookInEditor( const TArray<ITargetPlatform*> &TargetPlatforms, const TArray<FString> &CookMaps, const TArray<FString> &CookDirectories, const TArray<FString> &CookCultures, const TArray<FString> &IniMapSections )
-{
-	UCookOnTheFlyServer::FCookByTheBookStartupOptions StartupOptions;
-	StartupOptions.CookMaps = CookMaps;
-	StartupOptions.TargetPlatforms = TargetPlatforms;
-	StartupOptions.CookDirectories = CookDirectories;
-	StartupOptions.CookCultures = CookCultures;
-	StartupOptions.IniMapSections = IniMapSections;
-	if (GetDefault<UProjectPackagingSettings>()->GetUseZenStoreEffective())
-	{
-		StartupOptions.CookOptions |= ECookByTheBookOptions::ZenStore;
-	}
-
-	CookServer->StartCookByTheBook( StartupOptions );
-}
-
-bool UUnrealEdEngine::IsCookByTheBookInEditorFinished() const 
-{ 
-	return CookServer ? !CookServer->IsCookByTheBookRunning() : true;
-}
-
-void UUnrealEdEngine::CancelCookByTheBookInEditor()
-{
-	CookServer->QueueCancelCookByTheBook();
 }
 
 void UUnrealEdEngine::MakeSortedSpriteInfo(TArray<FSpriteCategoryInfo>& OutSortedSpriteInfo)
@@ -1110,13 +967,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UUnrealEdEngine::FinishDestroy()
 {
-	if( CookServer)
-	{
-		// Casting to UObject because UCookOnTheFlyServer is an incomplete type (forward declared only)
-		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll((const UObject*)CookServer.Get());
-		FCoreUObjectDelegates::OnObjectModified.RemoveAll((const UObject*)CookServer.Get());
-	}
-
 	if (ExternalCookOnTheFlyServer)
 	{
 		delete ExternalCookOnTheFlyServer;
@@ -1230,16 +1080,14 @@ void UUnrealEdEngine::AttemptModifiedPackageNotification()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UUnrealEdEngine::AttemptModifiedPackageNotification);
 
-	bool bIsCooking = CookServer && CookServer->IsCookingInEditor() && CookServer->IsCookByTheBookRunning();
-
-	if (bShowPackageNotification && !bIsCooking)
+	if (bShowPackageNotification)
 	{
 		ShowPackageNotification();
 	}
 
 	bool bShowWritePermissionWarning = false;
 	FMessageLog EditorLog("EditorErrors");
-	if (PackagesDirtiedThisTick.Num() > 0 && !bIsCooking)
+	if (PackagesDirtiedThisTick.Num() > 0)
 	{
 		FString PackageName;
 		TArray<FString> Files;
