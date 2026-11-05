@@ -23,6 +23,7 @@
 #include "ShallowWaterRiverActor.h"
 #include "EditorModeManager.h"
 #include "Editor.h"
+#include "ScopedTransaction.h"
 #include "Engine/World.h"
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
@@ -274,6 +275,10 @@ FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 		GLevelEditorModeTools().DeactivateMode(WaterInputPaintModeId);
 	}
 
+	// Opened after leaving paint mode so the canvas bake above stays out of the undo. Undo only has to restore
+	// RenderState; PostEditUndo() rebuilds the simulation from it.
+	const FScopedTransaction Transaction(LOCTEXT("ResetRiverSimulationTransaction", "Reset River Simulation"));
+
 	const TArray< TWeakObjectPtr<UObject> >& SelectedObjects = Builder->GetSelectedObjects();
 
 	for (int32 Idx = 0; Idx < SelectedObjects.Num(); ++Idx)
@@ -288,6 +293,7 @@ FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 					{
 						if (UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(AC))
 						{
+							ShallowWaterComponent->Modify();
 							ShallowWaterComponent->RenderState = ResetRenderStateFor(ShallowWaterComponent);
 							ShallowWaterComponent->Rebuild();
 							ShallowWaterComponent->UpdateRenderState();	
@@ -301,6 +307,7 @@ FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 				// Rebuild() before UpdateRenderState(), matching the actor branch above: UpdateRenderState()
 				// binds the simulation's render targets into the water body MIDs, and only Rebuild() creates
 				// them. The other order leaves the MIDs holding nulls with nothing to re-bind them.
+				ShallowWaterComponent->Modify();
 				ShallowWaterComponent->RenderState = ResetRenderStateFor(ShallowWaterComponent);
 				ShallowWaterComponent->Rebuild();
 				ShallowWaterComponent->UpdateRenderState();
