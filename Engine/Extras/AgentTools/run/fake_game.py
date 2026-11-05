@@ -5,7 +5,8 @@
 Reads the harness switches (-UERunFrameLog=, -UERunMarkerLog=, -UERunExitAfterReady=) and its own: -FakeLegacy (the older
 marker spellings), -FakeNoExit (no exit switch honoured: the harness must stop it), -FakeSmoke (an Wasm test program's
 WEBSMOKE PASS), -FakeCrash (a callstack and exit 3 without UE_RUN DONE), -FakeDone=<code>, -FakeStub, -FakeDialog (a fatal
-line, then a hang), -FakeHang (no output, no CPU), -FakeBusy (no output, CPU), -FakeSpeed=<x> (engine seconds per wall second; default 200).
+line, then a hang), -FakeHang (no output, no CPU), -FakeBusy (no output, CPU), -FakeSpeed=<x> (engine seconds per wall second; default 200),
+-FakeTier=<forward|deferred|desktop> (the web RHI's tier line).
 """
 
 import json
@@ -71,6 +72,11 @@ for phase, cost in (("engine_preinit", 0.8), ("engine_init", 1.5), ("map_loaded"
     boot(phase)
 config = {"build_config": "Development", "platform": "Win64", "rhi": "fake", "map": "/Game/Web/Web_Empty", "switches": {}, "cvars": {}}
 emit("UE_RUN CONFIG " + json.dumps(config), timed=False)
+fake_tier = value("FakeTier")
+if fake_tier:
+    platform = {"forward": "SP_WEBGPU_ES3_1", "deferred": "SP_WEBGPU_ES3_1_DEFERRED", "desktop": "SP_WEBGPU_SM5"}.get(fake_tier, "SP_UNKNOWN")
+    print(f"[2026.11.01-01.00.00:000][{frame_no:3}]LogWebGPU: Display: WebGPU tier: {fake_tier} (shader platform {platform}; "
+          f"asked project default; self-test)", flush=True)
 tick(0.5, "loading")
 boot("first_frame")
 if flag("FakeHang"):

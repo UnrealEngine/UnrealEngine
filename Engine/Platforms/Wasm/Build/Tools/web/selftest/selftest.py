@@ -38,6 +38,12 @@ CASES = [
      (False, 124), ["reason:timed out"]),
     ("fail-abort", ["--fixture", "boot", "--net", "none", "--args=-SelfTestFail=abort", "--timeout", "20"], (False, 3),
      ["reason:abort"]),
+    # the web RHI's tier line: always recorded; with --expect-tier another tier (or none) fails the load
+    ("tier-ok", ["--fixture", "boot", "--net", "none", "--args=-SelfTestTier=deferred", "--expect-tier", "deferred"], (True, 0),
+     ["tier:deferred"]),
+    ("tier-bad", ["--fixture", "boot", "--net", "none", "--args=-SelfTestTier=forward", "--expect-tier", "deferred"], (False, 1),
+     ["tier:forward", "reason:the run expects deferred"]),
+    ("tier-free", ["--fixture", "boot", "--net", "none", "--args=-SelfTestTier=forward"], (True, 0), ["tier:forward"]),
 ]
 
 
@@ -61,6 +67,8 @@ def check(name: str, result: dict, want: tuple[bool, int], checks: list[str]) ->
             bad.append("no legacy-spelling warning")
         elif item == "stopped" and not result.get("stopped"):
             bad.append("not stopped by stop_after_ready")
+        elif item.startswith("tier:") and (result.get("tier") or {}).get("ran") != item[5:]:
+            bad.append(f"tier {result.get('tier')} (want {item[5:]} ran)")
         elif item == "reload" and not ((marks.get("after_reload") or {}).get("ready_s") is not None):
             bad.append(f"no READY after the reload ({marks.get('after_reload')})")
         elif item.startswith("reason:") and not any(item[7:] in r for r in result.get("reasons") or []):

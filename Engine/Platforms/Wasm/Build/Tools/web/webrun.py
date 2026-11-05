@@ -4,7 +4,7 @@ Usage:
   python webrun.py run --stage <staged Wasm dir> --fixture <fixture> --out <dir> [--fixtures <project fixtures.json>]
          [--profile cold|warm|pair] [--net none|300mbit|50mbit|10mbit|<Mbit>/<ms>] [--cpus N] [--headless] [--trace]
          [--args "<more UE args>"] [--query "<page query>"] [--timeout <s>] [--pull <opfs path> <dest>]
-         [--insights [--trace-server <ip>:<port>]] ...
+         [--insights [--trace-server <ip>:<port>]] [--expect-tier forward|mobile|deferred|desktop] ...
   python webrun.py run --url http://127.0.0.1:8800/index.html --fixture <fixture> --out <dir> ...
          (a page served elsewhere: no byte log, so no bytes in result.json)
   python webrun.py stamp --stage <dir> --tree <tree> --config Shipping|Development|Test
@@ -24,6 +24,9 @@ warm, <out>/cold and <out>/warm for a pair. Its last line per load is the brief.
 - --net shapes on the server (serve.py), so the service worker's fetches are shaped too.
 - --trace writes a DevTools trace (trace.json); it slows the run a lot, so its times are not numbers.
 - --profile warm loads once to fill the caches and measures the second load; pair keeps both.
+- result.json "tier" is the renderer tier the web RHI started (its "WebGPU tier:" line: asked, ran, shader_platform, reason).
+  --expect-tier fails a load on which another tier ran, or none was named; without it a fallback is only recorded. Choose
+  the tier with the page (--query tier=...) or the engine switches (--args "-WebGPUMobileDeferred -WebGPUNoSM5").
 - --insights streams Unreal Trace from the page: ws_relay.py runs next to the server with a /tcp leg, the game gets
   -WebRelay and -tracehost (and -trace=cpu,gpu,frame,log,bookmark unless --args has -trace=), and the stream lands in
   <load dir>/session.utrace.gz (gunzip it and open it in Unreal Insights), or goes to --trace-server (a trace server).
@@ -536,7 +539,8 @@ def cmd_run(args) -> int:
                "build": build_info(stage) if stage else {"url": args.url},
                "expect": {**(fixture.get("expect") or {}),
                           **({"max_missing": args.fail_on_missing_content} if args.fail_on_missing_content is not None else {}),
-                          **({"allow_missing": args.allow_missing} if args.allow_missing else {})},
+                          **({"allow_missing": args.allow_missing} if args.allow_missing else {}),
+                          **({"tier": M.tier_name(args.expect_tier)} if args.expect_tier else {})},
                "harness": HARNESS}
     # One port for every load of this run: the service worker and its Cache Storage belong to the origin, so a warm load on
     # a fresh port finds an empty cache and downloads everything again
@@ -676,6 +680,8 @@ def main(argv=None) -> int:
     run.add_argument("--trace-server", help="with --insights: <ip>:<port> of a trace server (e.g. 127.0.0.1:1981) instead of the file")
     run.add_argument("--args", default="", help="UE arguments after the fixture's")
     run.add_argument("--query", default="", help="page query, for example sw=0")
+    run.add_argument("--expect-tier", default="", choices=["", "forward", "mobile", "deferred", "desktop"],
+                     help="fail a load unless the web RHI's tier line names this tier (mobile is forward); off by default")
     run.add_argument("--timeout", type=float, default=0)
     run.add_argument("--port", type=int, default=0, help="default: a free port")
     run.add_argument("--immutable", action="store_true")
