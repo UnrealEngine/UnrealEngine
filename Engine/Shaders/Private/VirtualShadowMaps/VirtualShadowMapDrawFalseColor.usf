@@ -10,6 +10,7 @@
 =============================================================================*/
 
 #include "../Common.ush"
+#include "../ScreenPass.ush"
 #include "VirtualShadowMapFalseColor.ush"
 
 // Packed intermediate data written by the projection pass in overview mode
@@ -20,20 +21,25 @@ Texture2D<uint4> VisualizationPackedDataB;
 RWTexture2D<float4> OutVisualize;
 
 int VisualizeModeId;
-int2 OutputDimensions;
 float VisualizeNaniteOverdrawScale;
+
+// Min and max of the pixels to write, and the packed data they show. The packed data is point sampled.
+int4 OutputRect;
+int4 InputRect;
+FScreenTransform OutputToInput;
 
 [numthreads(8, 8, 1)]
 void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint2 PixelPos = DispatchThreadId.xy;
-	if (any(PixelPos >= uint2(OutputDimensions)))
+	const int2 PixelPos = OutputRect.xy + int2(DispatchThreadId.xy);
+	if (any(PixelPos >= OutputRect.zw))
 	{
 		return;
 	}
 
-	uint4 DataA = VisualizationPackedDataA[PixelPos];
-	uint4 DataB = VisualizationPackedDataB[PixelPos];
+	const int2 InputPos = clamp(int2(floor(ApplyScreenTransform(float2(PixelPos) + 0.5f, OutputToInput))), InputRect.xy, InputRect.zw - 1);
+	uint4 DataA = VisualizationPackedDataA[InputPos];
+	uint4 DataB = VisualizationPackedDataB[InputPos];
 
 	if (IsVSMPackedVisualizationDataEmpty(DataA, DataB))
 	{

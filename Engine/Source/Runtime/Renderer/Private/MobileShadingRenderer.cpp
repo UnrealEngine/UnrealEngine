@@ -1438,7 +1438,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		// Important that this uses consistent logic throughout the frame, so evaluate once and pass in the flag from here
 		// NOTE: Must be done after  system texture initialization
         const bool bEnableVirtualShadowMaps = ViewFamily.EngineShowFlags.DynamicShadows;
-		VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), bEnableVirtualShadowMaps, ViewFamily.EngineShowFlags);
+		// The mobile renderer draws no virtual shadow map visualizations.
+		VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), bEnableVirtualShadowMaps, ViewFamily.EngineShowFlags, {});
 	}
 
 	GetSceneExtensionsRenderers().PreInitViews(GraphBuilder);

@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Decodes and encodes display-referred color, to composite linear color onto it. See FDisplayEncodingParameters.
+
+#pragma once
+
+#include "TonemapCommon.ush"
+
+// Output device of the tonemapper, see FTonemapperOutputDeviceParameters. InverseGamma is declared in TonemapCommon.ush.
+uint OutputDevice;
+uint OutputGamut;
+float OutputMaxLuminance;
+uint bOutputDeviceIsHDR;
+
+// TONEMAPPING_SDR_INVEOTF_*, see GetTonemappingSDRInvEOTF.
+uint TonemappingSDRInvEOTF;
+
+// Whether the tonemapper applied the display gamma adjustment (InverseGamma.y), see DoesTonemapperApplyDisplayGammaAdjustment.
+uint bDisplayGammaAdjusted;
+
+// Must match EDisplayColorEncoding.
+#define DISPLAY_COLOR_ENCODING_OUTPUT_DEVICE 0
+#define DISPLAY_COLOR_ENCODING_DISPLAY_GAMMA 1
+#define DISPLAY_COLOR_ENCODING_LINEAR 2
+
+uint DisplayColorEncoding;
+
+// Luminance in nits of 1.0 white composited onto HDR output devices.
+float UILuminance;
+
+// Display color is decoded to linear for blending, see DecodeOutputDeviceColor. Only the display gamma is undone when the
+// tonemapper's output device encoding was not applied, and nothing when the hardware already decoded it (sRGB texture).
+float3 DecodeDisplayColor(float3 Color)
+{
+	if (DisplayColorEncoding == DISPLAY_COLOR_ENCODING_OUTPUT_DEVICE)
+	{
+		return DecodeOutputDeviceColor(Color, OutputDevice, TonemappingSDRInvEOTF, bDisplayGammaAdjusted != 0);
+	}
+	else if (DisplayColorEncoding == DISPLAY_COLOR_ENCODING_DISPLAY_GAMMA)
+	{
+		return pow(max(Color, 0.0f), rcp(InverseGamma.x));
+	}
+	return Color;
+}
+
+float3 EncodeDisplayColor(float3 Color)
+{
+	if (DisplayColorEncoding == DISPLAY_COLOR_ENCODING_OUTPUT_DEVICE)
+	{
+		return EncodeOutputDeviceColor(Color, OutputDevice, TonemappingSDRInvEOTF, bDisplayGammaAdjusted != 0);
+	}
+	else if (DisplayColorEncoding == DISPLAY_COLOR_ENCODING_DISPLAY_GAMMA)
+	{
+		return pow(max(Color, 0.0f), InverseGamma.x);
+	}
+	return Color;
+}
+
+// Converts linear Rec.709 color, where 1.0 is SDR reference white, to the primaries and scale of the decoded display color.
+float3 LinearRec709ToDisplayLinear(float3 Color)
+{
+	return DisplayColorEncoding == DISPLAY_COLOR_ENCODING_OUTPUT_DEVICE ? LinearRec709ToOutputDeviceLinear(Color, OutputDevice, OutputGamut, UILuminance) : Color;
+}

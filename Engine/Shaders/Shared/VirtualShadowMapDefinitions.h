@@ -110,6 +110,7 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_STAT_NUM_PAGES_TO_CLEAR						13
 #define VSM_STAT_NUM_HZB_PAGES_BUILT					14
 #define VSM_STAT_ALLOCATED_NEW							15
+// Taken from the Nanite performance feedback: by SendStatsMessage for the GPU message, by LogVirtualSmStatsCS for the Shadow.Virtual.Stats endpoint.
 #define VSM_STAT_NANITE_CLUSTERS_HW						16
 #define VSM_STAT_NANITE_CLUSTERS_SW						17
 #define VSM_STAT_NANITE_TRIANGLES						18
@@ -118,9 +119,14 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_STAT_WPO_CONSIDERED_PAGES					21
 #define VSM_STAT_OVERFLOW_FLAGS							22
 #define VSM_STAT_PREFILTERED_DISTANT_PAGES				23
-#define VSM_STAT_TMP_2									24
-#define VSM_STAT_TMP_3									25
-#define VSM_STAT_NUM									26
+#define VSM_STAT_MAX_PHYSICAL_PAGES						24
+#define VSM_STAT_GLOBAL_RESOLUTION_LOD_BIAS				25
+#define VSM_STAT_COMPUTE_THROTTLE						26
+#define VSM_STAT_HISTOGRAM_MAX							27
+#define VSM_STAT_HISTOGRAM_NON_ZERO_BINS				28
+#define VSM_STAT_TMP_2									29
+#define VSM_STAT_TMP_3									30
+#define VSM_STAT_NUM									31
 
 #define VSM_STAT_OVERFLOW_FLAG_MARKING_JOB_QUEUE 		(1<<0)
 #define VSM_STAT_OVERFLOW_FLAG_OPP_MAX_LIGHTS	 		(1<<1)
@@ -130,6 +136,14 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 
 #define VSM_STATUS_MSG_PAGE_MANAGEMENT					0
 #define VSM_STATUS_MSG_OVERFLOW							1
+
+#define VSM_STATS_HISTOGRAM_OFFSET						VSM_STAT_NUM
+#define VSM_STATS_HISTOGRAM_NUM_BINS					256
+#define VSM_STATS_HISTOGRAM_BIN_HW_CLUSTERS				0
+#define VSM_STATS_HISTOGRAM_BIN_SW_CLUSTERS				1
+#define VSM_STATS_HISTOGRAM_BIN_THROTTLE				2
+#define VSM_STATS_SIZEOF_HISTOGRAM_BIN					3
+#define VSM_STATS_PAGE_AREA_DIAGNOSTICS_OFFSET			(VSM_STATS_HISTOGRAM_OFFSET + VSM_STATS_HISTOGRAM_NUM_BINS * VSM_STATS_SIZEOF_HISTOGRAM_BIN)
 
 // Projection Shader Data
 #define VSM_PSD_VEC4_STRIDE 23

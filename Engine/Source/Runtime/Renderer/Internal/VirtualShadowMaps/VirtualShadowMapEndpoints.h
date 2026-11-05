@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectMacros.h"
+
+#include "VirtualShadowMapEndpoints.generated.h"
+
+/** FResponse::Data of the virtual shadow map visualization endpoints. */
+USTRUCT()
+struct FVirtualShadowMapVisualizationResponseData
+{
+	GENERATED_BODY()
+
+	/** The light the visualization is limited to (r.Shadow.Virtual.Visualize.LightName), empty if it shows all lights. */
+	UPROPERTY()
+	FString LightName;
+};
+
+/** FResponse::Data of Shadow.Virtual.Stats. */
+USTRUCT()
+struct FVirtualShadowMapStatsResponseData
+{
+	GENERATED_BODY()
+
+	/** The Nanite clusters per light, a line of text each, received since the previous response. Empty in shipping builds. */
+	UPROPERTY()
+	TArray<FString> NPFDiagnosticMessages;
+};
+
+/**
+ * Virtual shadow map visualizations. Each is a false color texture of the view, sRGB encoded, with straight alpha, at the
+ * view's resolution. Output: Color. Data: FVirtualShadowMapVisualizationResponseData.
+ *
+ * The endpoints that make up the overview visualization are produced together from one projection, and can be requested in
+ * any combination. Each of the others needs a projection of its own: requesting one along with any other visualization
+ * endpoint fails the other requests with Conflict.
+ */
+namespace UE::Renderer::VirtualShadowMap::Endpoints
+{
+	// Overview endpoints.
+	inline const FLazyName Mask(TEXT("Shadow.Virtual.Mask"));
+	inline const FLazyName Mip(TEXT("Shadow.Virtual.Mip"));
+	inline const FLazyName VirtualPage(TEXT("Shadow.Virtual.VirtualPage"));
+	inline const FLazyName CachedPage(TEXT("Shadow.Virtual.CachedPage"));
+	inline const FLazyName RayCount(TEXT("Shadow.Virtual.RayCount"));
+	inline const FLazyName NaniteOverdraw(TEXT("Shadow.Virtual.NaniteOverdraw"));
+
+	// Endpoints with a projection of their own.
+	inline const FLazyName DirtyPage(TEXT("Shadow.Virtual.DirtyPage"));
+	inline const FLazyName InvalidatedPage(TEXT("Shadow.Virtual.InvalidatedPage"));
+	inline const FLazyName MergedPage(TEXT("Shadow.Virtual.MergedPage"));
+	inline const FLazyName ReceiverMask(TEXT("Shadow.Virtual.ReceiverMask"));
+	inline const FLazyName StaticMask(TEXT("Shadow.Virtual.StaticMask"));
+	inline const FLazyName ClipmapVirtualSpace(TEXT("Shadow.Virtual.ClipmapVirtualSpace"));
+	inline const FLazyName Debug(TEXT("Shadow.Virtual.Debug"));
+
+	/**
+	 * Statistics of the render, shared by all views. Output buffer Stats: the stats buffer, uint per entry, VSM_STAT_* and
+	 * VSM_STATS_* layout, see VirtualShadowMapDefinitions.h. Data: FVirtualShadowMapStatsResponseData.
+	 */
+	inline const FLazyName Stats(TEXT("Shadow.Virtual.Stats"));
+}

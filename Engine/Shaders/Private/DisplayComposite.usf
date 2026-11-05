@@ -1,0 +1,88 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Common.ush"
+#include "ScreenPass.ush"
+#include "DisplayEncoding.ush"
+
+// Copy of the output's display-referred color in its view rect, which starts at OutputMin.
+Texture2D BackgroundTexture;
+int2 OutputMin;
+
+// See EDisplayCompositeFlags.
+Texture2D ForegroundTexture;
+SamplerState ForegroundSampler;
+FScreenTransform SvPositionToForegroundTexel;
+// The foreground's view rect in texels.
+float2 ForegroundMin;
+float2 ForegroundMax;
+float2 ForegroundExtentInverse;
+
+uint bStraightAlpha;
+uint bOpaque;
+uint bSRGB;
+
+// Without alpha propagation, the output's alpha is passed through. OpaqueAlpha is the output's alpha for full coverage.
+uint bProcessAlpha;
+float OpaqueAlpha;
+
+float4 sRGBToLinear4(float4 Color)
+{
+	return select(Color > 0.04045, pow(abs(Color) * (1.0 / 1.055) + 0.0521327, 2.4), Color * (1.0 / 12.92));
+}
+
+/**
+ * Bilinear filtering of linear premultiplied color, clamped to the foreground's view rect: filtering sRGB or straight alpha
+ * values would darken edges when scaling, and the sampler only clamps to the texture's edges.
+ */
+float4 SampleForeground(float2 SvPosition)
+{
+	const float2 TexelPosition = clamp(ApplyScreenTransform(SvPosition, SvPositionToForegroundTexel), ForegroundMin + 0.5, ForegroundMax - 0.5);
+	// The top left texel of the 2x2 footprint, kept inside the view rect, unless it's a single texel wide.
+	const float2 Corner = max(min(floor(TexelPosition - 0.5), ForegroundMax - 2.0), ForegroundMin);
+	const float2 Fraction = saturate(TexelPosition - 0.5 - Corner);
+
+	// Gather order: (0, 1), (1, 1), (1, 0), (0, 0) from the corner.
+	const float2 GatherUV = (Corner + 1.0) * ForegroundExtentInverse;
+	float4 Red = ForegroundTexture.GatherRed(ForegroundSampler, GatherUV);
+	float4 Green = ForegroundTexture.GatherGreen(ForegroundSampler, GatherUV);
+	float4 Blue = ForegroundTexture.GatherBlue(ForegroundSampler, GatherUV);
+	float4 Alpha = 1.0;
+
+	if (bSRGB)
+	{
+		Red = sRGBToLinear4(saturate(Red));
+		Green = sRGBToLinear4(saturate(Green));
+		Blue = sRGBToLinear4(saturate(Blue));
+	}
+
+	if (!bOpaque)
+	{
+		Alpha = ForegroundTexture.GatherAlpha(ForegroundSampler, GatherUV);
+		if (bStraightAlpha)
+		{
+			Red *= Alpha;
+			Green *= Alpha;
+			Blue *= Alpha;
+		}
+	}
+
+	const float4 Weights = float4(
+		(1.0 - Fraction.x) * Fraction.y,
+		Fraction.x * Fraction.y,
+		Fraction.x * (1.0 - Fraction.y),
+		(1.0 - Fraction.x) * (1.0 - Fraction.y));
+	return float4(dot(Red, Weights), dot(Green, Weights), dot(Blue, Weights), dot(Alpha, Weights));
+}
+
+void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	const float4 Background = BackgroundTexture.Load(int3(int2(SvPosition.xy) - OutputMin, 0));
+	const float4 Foreground = SampleForeground(SvPosition.xy);
+
+	OutColor.rgb = Background.rgb;
+	if (any(Foreground != 0))
+	{
+		OutColor.rgb = EncodeDisplayColor(DecodeDisplayColor(Background.rgb) * (1 - Foreground.a) + LinearRec709ToDisplayLinear(Foreground.rgb));
+	}
+	OutColor.a = bProcessAlpha ? lerp(Background.a, OpaqueAlpha, Foreground.a) : Background.a;
+}

@@ -2,6 +2,7 @@
 
 #include "RenderBroker.h"
 
+#include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
 #include "RenderGraphBuilder.h"
@@ -104,6 +105,23 @@ namespace UE::Renderer::Requests
 		OfferedRequests.Reserve(Slots.Num());
 	}
 
+	void FBroker::AddRequest(const TSharedRef<const FRequest>& Request)
+	{
+		check(IsInRenderingThread());
+
+		// Offer returns views into OfferedRequests, which must not reallocate once anything is offered.
+		if (!ensureMsgf(OfferedRequests.IsEmpty() && !bFinished, TEXT("Render request for %s is added after endpoints were offered."), *Request->Endpoint.ToString()))
+		{
+			return;
+		}
+
+		if (!FindSlot(*Request))
+		{
+			Slots.Emplace(Request);
+			OfferedRequests.Reserve(Slots.Num());
+		}
+	}
+
 	FBroker::FSlot* FBroker::FindSlot(const FRequest& Request)
 	{
 		return Slots.FindByPredicate([&Request](const FSlot& Slot) { return &Slot.Request.Get() == &Request; });
@@ -112,7 +130,8 @@ namespace UE::Renderer::Requests
 	bool FBroker::TakePoolEntry(FSlot& Slot)
 	{
 		const FRequest& Request = *Slot.Request;
-		if (Slot.bHasPoolEntry)
+		// Without a pool, the request is only answered in the graph and needs no entry.
+		if (Slot.bHasPoolEntry || !Private::HasResponsePool(Request))
 		{
 			return true;
 		}
@@ -129,17 +148,22 @@ namespace UE::Renderer::Requests
 		return true;
 	}
 
+	FPendingResponse FBroker::MakePendingResponse(const FSlot& Slot) const
+	{
+		const FSlot& Served = Slot.ServedSlot != INDEX_NONE ? Slots[Slot.ServedSlot] : Slot;
+
+		FPendingResponse Response;
+		Response.FrameNumber = ViewFamily.FrameCounter;
+		Response.RequestParameters = Served.Request->Parameters;
+		return Response;
+	}
+
 	void FBroker::FailSlot(FSlot& Slot, EResultCode ResultCode, FText Reason)
 	{
-		Slot.Response = FResponse();
+		Slot.Response = MakePendingResponse(Slot);
+		Slot.UsedPoolTextures.Empty();
 		Slot.Response.ResultCode = ResultCode;
 		Slot.Response.Reason = MoveTemp(Reason);
-
-		// The pool's textures go back to the client with the response, holding no output.
-		for (const FResponseTexture& PoolTexture : Slot.PoolTextures)
-		{
-			Slot.Response.Textures.Add({ PoolTexture.Name, PoolTexture.Texture });
-		}
 		Slot.State = ESlotState::Answered;
 	}
 
@@ -339,8 +363,8 @@ namespace UE::Renderer::Requests
 		};
 
 		/**
-		 * A copy needs matching formats and no resampling. Otherwise a raster pass, which samples and renders float data,
-		 * or the compute pass, which loads and stores texels of any type but needs a UAV.
+		 * A raster pass, which samples and renders float data, when it can be used. Otherwise a copy, which needs matching formats and
+		 * no resampling, or the compute pass, which loads and stores texels of any type but needs a UAV.
 		 */
 		EOutputPass SelectOutputPass(const FRDGTextureDesc& Source, const FRDGTextureDesc& Destination, bool bNeedsResampling, EShaderPlatform ShaderPlatform)
 		{
@@ -351,22 +375,27 @@ namespace UE::Renderer::Requests
 				return EOutputPass::None;
 			}
 
+			const FRenderResponseResampleCS::EValueType ValueType = FRenderResponseResampleCS::GetValueType(Source);
+			const bool bSameValueType = ValueType == FRenderResponseResampleCS::GetValueType(Destination) && !IsDepthTexture(Destination);
+
+			// Drawn rather than copied when possible: the source may not be a copy source, without its description saying so.
+			// E.g. Vulkan swapchain images, which the view family texture can be, lack transfer source usage.
+			if (bSameValueType && ValueType == FRenderResponseResampleCS::EValueType::Float && !IsDepthTexture(Source)
+				&& EnumHasAnyFlags(Source.Flags, TexCreate_ShaderResource)
+				&& UE::PixelFormat::HasCapabilities(Source.Format, EPixelFormatCapabilities::TextureSample)
+				&& EnumHasAnyFlags(Destination.Flags, TexCreate_RenderTargetable))
+			{
+				return EOutputPass::ResampleRaster;
+			}
+
 			if (!bNeedsResampling && Source.Format == Destination.Format)
 			{
 				return EOutputPass::Copy;
 			}
 
-			const FRenderResponseResampleCS::EValueType ValueType = FRenderResponseResampleCS::GetValueType(Source);
-			if (ValueType != FRenderResponseResampleCS::GetValueType(Destination) || IsDepthTexture(Destination))
+			if (!bSameValueType)
 			{
 				return EOutputPass::None;
-			}
-
-			if (ValueType == FRenderResponseResampleCS::EValueType::Float && !IsDepthTexture(Source)
-				&& UE::PixelFormat::HasCapabilities(Source.Format, EPixelFormatCapabilities::TextureSample)
-				&& EnumHasAnyFlags(Destination.Flags, TexCreate_RenderTargetable))
-			{
-				return EOutputPass::ResampleRaster;
 			}
 
 			// UAV stores don't encode sRGB.
@@ -438,8 +467,21 @@ namespace UE::Renderer::Requests
 				const bool bCoversDestination = Mapping.DrawnRect == FIntRect(FIntPoint::ZeroValue, Destination->Desc.Extent);
 				const ERenderTargetLoadAction LoadAction = bCoversDestination ? ERenderTargetLoadAction::ENoAction : ERenderTargetLoadAction::ELoad;
 
-				// Point samples.
-				AddDrawTexturePass(GraphBuilder, ViewInfo, FScreenPassTexture(Source, Mapping.SourceRect), FScreenPassRenderTarget(Destination, Mapping.DrawnRect, LoadAction));
+				// Not AddDrawTexturePass: it copies when formats and sizes match, which SelectOutputPass avoids.
+				FCopyRectPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
+				PassParameters->InputTexture = Source;
+				PassParameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(Destination, LoadAction);
+
+				TShaderMapRef<FCopyRectPS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
+				AddDrawScreenPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("RenderResponseResample %dx%d -> %dx%d", Mapping.SourceRect.Width(), Mapping.SourceRect.Height(), Mapping.DrawnRect.Width(), Mapping.DrawnRect.Height()),
+					ViewInfo,
+					FScreenPassTextureViewport(Destination->Desc.Extent, Mapping.DrawnRect),
+					FScreenPassTextureViewport(Source->Desc.Extent, Mapping.SourceRect),
+					PixelShader,
+					PassParameters);
 			}
 			else if (ensure(Pass == EOutputPass::Copy))
 			{
@@ -658,7 +700,11 @@ namespace UE::Renderer::Requests
 		const FOutputTransform DefaultTransform;
 		const TRefCountPtr<IPooledRenderTarget> NoPoolTexture;
 
-		FResponse Answer;
+		// Pending responses hold graph resources, so Finish must run in the graph they're built in.
+		ensureMsgf(!AnswerGraphBuilder || AnswerGraphBuilder == &GraphBuilder, TEXT("%s is answered in a different graph than the render's other requests."), *Request.Endpoint.ToString());
+		AnswerGraphBuilder = &GraphBuilder;
+
+		FPendingResponse Answer = MakePendingResponse(Slot);
 		Answer.ResultCode = Response.ResultCode;
 		Answer.Data = Response.Data;
 
@@ -705,17 +751,18 @@ namespace UE::Renderer::Requests
 			const TRefCountPtr<IPooledRenderTarget>& PoolTexture = PoolTextureIndex != INDEX_NONE ? Slot.PoolTextures[PoolTextureIndex].Texture : NoPoolTexture;
 
 			// A producer that applied the transform rendered the final pixels: they're only placed into the viewport, unscaled.
+			const bool bTransformApplied = EnumHasAnyFlags(Produced.Flags, EResourceExportFlags::TransformApplied);
 			FOutputTransform Transform = Requested;
-			if (Produced.bTransformApplied)
+			if (bTransformApplied)
 			{
 				Transform = FOutputTransform();
 				Transform.MinScale = 1.0f;
 				Transform.Viewport = Requested.Viewport;
 			}
 
-			const auto MakeResponseTransform = [&Slot, &Produced, &Requested, &SourceViewRect](const FOutputMapping& Mapping)
+			const auto MakeResponseTransform = [&Slot, &Produced, &Requested, &SourceViewRect, bTransformApplied](const FOutputMapping& Mapping)
 			{
-				if (Produced.bTransformApplied)
+				if (bTransformApplied)
 				{
 					const TPair<FName, FOutputTransform>* MappedOutput = Slot.AppliedTransforms.FindByPredicate([&Produced](const TPair<FName, FOutputTransform>& Entry)
 					{
@@ -737,6 +784,15 @@ namespace UE::Renderer::Requests
 			}
 			const bool bRenderedIntoTarget = TargetTexture && TargetTexture == Texture;
 
+			// Mapped textures are never copied: the request's own texture can't be copied into itself, and the texture created in its place
+			// belongs to the response. A Copy here means the producer expects to keep writing a texture the client receives as is.
+			ensureMsgf(!EnumHasAllFlags(Produced.Flags, EResourceExportFlags::TransformApplied | EResourceExportFlags::Copy),
+				TEXT("%s responded with %s as both TransformApplied and Copy. The broker doesn't copy mapped textures: drop Copy, and don't write it after Respond."),
+				*Request.Endpoint.ToString(), *Output.ToString());
+			ensureMsgf(!bRenderedIntoTarget || bTransformApplied,
+				TEXT("%s rendered %s into the request's texture without the TransformApplied flag."),
+				*Request.Endpoint.ToString(), *Output.ToString());
+
 			const bool bCanScale = FRenderResponseResampleCS::CanResample(Texture->Desc);
 
 			FOutputMapping Mapping;
@@ -750,20 +806,21 @@ namespace UE::Renderer::Requests
 				return;
 			}
 
-			// A response may reference the producer's texture only if no later render writes to it: a texture created in this graph,
-			// which the response then holds exclusively, or the request's own target. Other external textures, like the view family
-			// target or history buffers, are written again by later renders while the response is still queued.
-			const bool bCanReferenceTexture = !Texture->IsExternal() || bRenderedIntoTarget;
+			// A response may reference the producer's texture only if nothing writes to it later: a texture created in this graph that
+			// the producer is done with, which the response then holds exclusively, or the request's own target. Other external textures,
+			// like the view family target or history buffers, are written again by later renders while the response is still queued.
+			const bool bResponseOwnsTexture = bTransformApplied || !EnumHasAnyFlags(Produced.Flags, EResourceExportFlags::Copy);
+			const bool bCanReferenceTexture = (!Texture->IsExternal() && bResponseOwnsTexture) || bRenderedIntoTarget;
 
 			if (!TargetTexture)
 			{
 				// The broker allocates the output when it resamples, when the request sized it, or when it can't reference the producer's texture.
-				const bool bAllocate = Mapping.NeedsResampling() || (!Produced.bTransformApplied && !Viewport.IsEmpty()) || !bCanReferenceTexture;
+				const bool bAllocate = Mapping.NeedsResampling() || (!bTransformApplied && !Viewport.IsEmpty()) || !bCanReferenceTexture;
 				if (!bAllocate)
 				{
 					// The output is a region of the producer's texture: nothing to copy.
 					Mapping.DrawnRect = Mapping.SourceRect;
-					Answer.Textures.Add({ Output, GraphBuilder.ConvertToExternalTexture(Texture), MakeResponseTransform(Mapping), /*bRendererOwned*/ true });
+					Answer.Textures.Add({ Output, Texture, MakeResponseTransform(Mapping), /*bRendererOwned*/ true });
 					continue;
 				}
 
@@ -782,7 +839,7 @@ namespace UE::Renderer::Requests
 
 				FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("RenderResponse.Output"));
 				AddOutputPass(GraphBuilder, FeatureLevel, ShaderPlatform, Pass, Texture, OutputTexture, Mapping);
-				Answer.Textures.Add({ Output, GraphBuilder.ConvertToExternalTexture(OutputTexture), MakeResponseTransform(Mapping), /*bRendererOwned*/ true });
+				Answer.Textures.Add({ Output, OutputTexture, MakeResponseTransform(Mapping), /*bRendererOwned*/ true });
 				continue;
 			}
 
@@ -798,7 +855,7 @@ namespace UE::Renderer::Requests
 					return;
 				}
 
-				Answer.Textures.Add({ Output, PoolTexture, MakeResponseTransform(Mapping) });
+				Answer.Textures.Add({ Output, TargetTexture, MakeResponseTransform(Mapping) });
 				continue;
 			}
 
@@ -814,7 +871,7 @@ namespace UE::Renderer::Requests
 			}
 
 			AddOutputPass(GraphBuilder, FeatureLevel, ShaderPlatform, Pass, Texture, TargetTexture, Mapping);
-			Answer.Textures.Add({ Output, PoolTexture, MakeResponseTransform(Mapping) });
+			Answer.Textures.Add({ Output, TargetTexture, MakeResponseTransform(Mapping) });
 		}
 
 		// An output the client asked for, with a transform or a texture, that the producer didn't produce isn't an error: the
@@ -848,21 +905,30 @@ namespace UE::Renderer::Requests
 			}
 		}
 
-		// The pool's textures go back to the client with the response; those no output was drawn into hold none.
-		for (int32 PoolTextureIndex = 0; PoolTextureIndex < Slot.PoolTextures.Num(); PoolTextureIndex++)
+		for (const FProducedBuffer& Produced : Response.Buffers)
 		{
-			if (!UsedPoolTextures[PoolTextureIndex])
+			if (!ensureMsgf(Produced.Buffer, TEXT("%s responded with buffer %s without a buffer."), *Request.Endpoint.ToString(), *Produced.Name.ToString()))
 			{
-				Answer.Textures.Add({ Slot.PoolTextures[PoolTextureIndex].Name, Slot.PoolTextures[PoolTextureIndex].Texture });
+				continue;
 			}
-		}
 
-		for (const TPair<FName, FRDGBufferRef>& Buffer : Response.Buffers)
-		{
-			Answer.Buffers.Add({ Buffer.Key, GraphBuilder.ConvertToExternalBuffer(Buffer.Value) });
+			ensureMsgf(!EnumHasAnyFlags(Produced.Flags, EResourceExportFlags::TransformApplied),
+				TEXT("%s responded with buffer %s as TransformApplied, which only applies to textures."),
+				*Request.Endpoint.ToString(), *Produced.Name.ToString());
+
+			// Copied unless the response can hold the buffer exclusively, as for textures.
+			FRDGBufferRef Buffer = Produced.Buffer;
+			if (Buffer->IsExternal() || EnumHasAnyFlags(Produced.Flags, EResourceExportFlags::Copy))
+			{
+				FRDGBufferRef Copy = GraphBuilder.CreateBuffer(Buffer->Desc, TEXT("RenderResponse.Buffer"));
+				AddCopyBufferPass(GraphBuilder, Copy, Buffer);
+				Buffer = Copy;
+			}
+			Answer.Buffers.Add({ Produced.Name, Buffer });
 		}
 
 		Slot.Response = MoveTemp(Answer);
+		Slot.UsedPoolTextures = MoveTemp(UsedPoolTextures);
 		Slot.State = ESlotState::Answered;
 	}
 
@@ -885,9 +951,18 @@ namespace UE::Renderer::Requests
 		FailSlot(*Slot, ResultCode, MoveTemp(Reason));
 	}
 
-	void FBroker::Finish()
+	const FPendingResponse* FBroker::GetPendingResponse(const FRequest& Request) const
 	{
 		check(IsInRenderingThread());
+
+		const FSlot* Slot = Slots.FindByPredicate([&Request](const FSlot& Slot) { return &Slot.Request.Get() == &Request; });
+		return Slot && Slot->State == ESlotState::Answered ? &Slot->Response : nullptr;
+	}
+
+	void FBroker::Finish(FRDGBuilder& GraphBuilder)
+	{
+		check(IsInRenderingThread());
+		ensureMsgf(!AnswerGraphBuilder || AnswerGraphBuilder == &GraphBuilder, TEXT("The render's requests are finished in a different graph than they were answered in."));
 		bFinished = true;
 
 		for (FSlot& Slot : Slots)
@@ -919,35 +994,64 @@ namespace UE::Renderer::Requests
 		}
 
 		// After the loop above, so the served slot has its final answer.
+		TArray<TPair<TSharedRef<const FRequest>, FResponse>> Exported;
 		for (FSlot& Slot : Slots)
 		{
-			if (Slot.State == ESlotState::Skipped)
-			{
-				continue;
-			}
-
 			// Still waiting means the served request got no outputs to share, only an error: share that, keeping the slot's own pool textures.
 			if (Slot.State == ESlotState::Limited)
 			{
-				const FResponse& ServedResponse = Slots[Slot.ServedSlot].Response;
+				const FPendingResponse& ServedResponse = Slots[Slot.ServedSlot].Response;
 				FailSlot(Slot, ServedResponse.ResultCode, ServedResponse.Reason);
 				Slot.Response.Data = ServedResponse.Data;
 			}
 
-			const FSlot& Served = Slot.ServedSlot != INDEX_NONE ? Slots[Slot.ServedSlot] : Slot;
-			Slot.Response.RequestParameters = Served.Request->Parameters;
-			Slot.Response.FrameNumber = ViewFamily.FrameCounter;
-		}
-
-		// Separate from the loop above: limited slots copy the served slot's response, so it can't be moved out earlier.
-		for (FSlot& Slot : Slots)
-		{
-			if (Slot.State == ESlotState::Skipped)
+			// Requests without a response pool are only answered in the graph, so their resources stay transient.
+			if (Slot.State == ESlotState::Skipped || !Private::HasResponsePool(*Slot.Request))
 			{
 				continue;
 			}
 
-			Private::EnqueueResponse(*Slot.Request, MoveTemp(Slot.Response));
+			FResponse Response;
+			Response.FrameNumber = Slot.Response.FrameNumber;
+			Response.ResultCode = Slot.Response.ResultCode;
+			Response.Reason = Slot.Response.Reason;
+			Response.Data = Slot.Response.Data;
+			Response.RequestParameters = Slot.Response.RequestParameters;
+
+			// The client's pool textures were registered in the graph, so exporting returns the client's texture.
+			for (const FPendingResponseTexture& Texture : Slot.Response.Textures)
+			{
+				Response.Textures.Add({ Texture.Name, GraphBuilder.ConvertToExternalTexture(Texture.Texture), Texture.Transform, Texture.bRendererOwned });
+			}
+			for (const FPendingResponseBuffer& Buffer : Slot.Response.Buffers)
+			{
+				Response.Buffers.Add({ Buffer.Name, GraphBuilder.ConvertToExternalBuffer(Buffer.Buffer) });
+			}
+
+			// The pool's textures go back to the client with the response; those no output was drawn into hold none.
+			// Tracked by index, as a client may use one texture for several outputs.
+			for (int32 PoolTextureIndex = 0; PoolTextureIndex < Slot.PoolTextures.Num(); PoolTextureIndex++)
+			{
+				const bool bHoldsOutput = Slot.UsedPoolTextures.IsValidIndex(PoolTextureIndex) && Slot.UsedPoolTextures[PoolTextureIndex];
+				if (!bHoldsOutput)
+				{
+					const FResponseTexture& PoolTexture = Slot.PoolTextures[PoolTextureIndex];
+					Response.Textures.Add({ PoolTexture.Name, PoolTexture.Texture });
+				}
+			}
+
+			Exported.Emplace(Slot.Request, MoveTemp(Response));
+		}
+
+		if (!Exported.IsEmpty())
+		{
+			GraphBuilder.AddPostExecuteCallback([Exported = MoveTemp(Exported)]() mutable
+			{
+				for (TPair<TSharedRef<const FRequest>, FResponse>& Entry : Exported)
+				{
+					Private::EnqueueResponse(*Entry.Key, MoveTemp(Entry.Value));
+				}
+			});
 		}
 
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY

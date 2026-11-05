@@ -127,8 +127,8 @@ namespace UE::Renderer::Requests
 
 	void FRequest::CreateDefaultResponsePool(int32 Count)
 	{
-		ensureMsgf(Count > 0, TEXT("A request without responses in flight is never answered."));
 		EmptyResponsePool();
+		bHasResponsePool = Count > 0;
 		for (int32 Index = 0; Index < Count; Index++)
 		{
 			ResponsePool->Enqueue(FResponse());
@@ -137,8 +137,8 @@ namespace UE::Renderer::Requests
 
 	void FRequest::SetResponsePool(TArray<FResponse>&& PoolResponses)
 	{
-		ensureMsgf(!PoolResponses.IsEmpty(), TEXT("A request without responses in flight is never answered."));
 		EmptyResponsePool();
+		bHasResponsePool = !PoolResponses.IsEmpty();
 		for (FResponse& Response : PoolResponses)
 		{
 			ResponsePool->Enqueue(MoveTemp(Response));
@@ -161,6 +161,11 @@ namespace UE::Renderer::Requests
 	TOptional<FResponse> Private::TakePoolEntry(const FRequest& Request)
 	{
 		return Request.ResponsePool->Dequeue();
+	}
+
+	bool Private::HasResponsePool(const FRequest& Request)
+	{
+		return Request.bHasResponsePool;
 	}
 } // UE::Renderer::Requests
 

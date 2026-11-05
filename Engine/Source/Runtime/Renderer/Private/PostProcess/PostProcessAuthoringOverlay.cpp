@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessAuthoringOverlay.h"
-#include "HDRHelper.h"
 #include "PixelShaderUtils.h"
-#include "PostProcess/PostProcessCombineLUTs.h"
+#include "PostProcess/DisplayComposite.h"
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
 #include "PostProcess/PostProcessCompositeEditorPrimitives.h"
 #include "PostProcess/PostProcessCompositePrimitivesCommon.h"
@@ -11,7 +10,7 @@
 	#include "PostProcess/PostProcessSelectionOutline.h"
 #endif
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
-#include "PostProcess/PostProcessTonemap.h"
+#include "RenderBroker.h"
 #include "SceneRendering.h"
 
 FAuthoringOverlayLayers GetAuthoringOverlayLayers(const FViewInfo& View, EShadingPath ShadingPath)
@@ -55,7 +54,7 @@ struct FCompositeAuthoringOverlayInputs
 	FAuthoringOverlay Overlay;
 
 	// Encoding of SceneColor, which the overlay is transformed to.
-	EAuthoringOverlaySceneColorEncoding SceneColorEncoding = EAuthoringOverlaySceneColorEncoding::OutputDevice;
+	EDisplayColorEncoding SceneColorEncoding = EDisplayColorEncoding::OutputDevice;
 };
 
 class FCompositeAuthoringOverlayPS : public FGlobalShader
@@ -84,11 +83,7 @@ public:
 		SHADER_PARAMETER(FScreenTransform, ViewportUVToColorUV)
 		SHADER_PARAMETER(uint32, bProcessAlpha)
 		SHADER_PARAMETER(uint32, bClearAlpha)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FTonemapperOutputDeviceParameters, OutputDevice)
-		SHADER_PARAMETER(uint32, TonemappingSDRInvEOTF)
-		SHADER_PARAMETER(uint32, bDisplayGammaAdjusted)
-		SHADER_PARAMETER(uint32, SceneColorEncoding)
-		SHADER_PARAMETER(float, UILuminance)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDisplayEncodingParameters, DisplayEncoding)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -169,12 +164,7 @@ static FScreenPassTexture AddCompositeAuthoringOverlayPass(FRDGBuilder& GraphBui
 		ColorViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
 	PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
 	PassParameters->bClearAlpha = Inputs.Overlay.bClearSceneAlpha;
-	PassParameters->OutputDevice = GetTonemapperOutputDeviceParameters(*View.Family);
-	PassParameters->TonemappingSDRInvEOTF = GetTonemappingSDRInvEOTF(View.FinalPostProcessSettings);
-	PassParameters->bDisplayGammaAdjusted = DoesTonemapperApplyDisplayGammaAdjustment(View.FinalPostProcessSettings);
-	PassParameters->SceneColorEncoding = static_cast<uint32>(Inputs.SceneColorEncoding);
-	// Overlay 1.0 white on HDR output devices, matching Slate UI.
-	PassParameters->UILuminance = HDRGetUILuminance(View.Family->RenderTarget->GetHDRPaperWhiteInNits(), PassParameters->OutputDevice.OutputMaxLuminance);
+	PassParameters->DisplayEncoding = GetDisplayEncodingParameters(View, Inputs.SceneColorEncoding);
 
 	FCompositeAuthoringOverlayPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FCompositeAuthoringOverlayPS::FWriteDepth>(bWriteDepth);
@@ -277,6 +267,24 @@ FScreenPassTexture AddAuthoringOverlayPasses(
 		PassInputs.VirtualShadowMapArray = Inputs.VirtualShadowMapArray;
 		PassInputs.bUseMetalMSAAHDRDecode = Inputs.bUseMetalMSAAHDRDecode;
 		AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, PassInputs, AuthoringOverlay);
+	}
+
+	using namespace UE::Renderer::Requests;
+	static const FText Description = NSLOCTEXT("Renderer", "AuthoringOverlayDescription", "Overlay of selection outlines, editor and debug primitives. Linear premultiplied color, coverage in alpha.");
+	FBroker& Broker = FBroker::Get(View);
+	for (const FRequest* Request : Broker.Offer(View, { .EndpointName = UE::Renderer::PostProcess::Endpoints::AuthoringOverlay, .PrimaryOutput = TEXT("Color"), .Description = Description }))
+	{
+		// A multisampled overlay only exists for the MeshEdges wireframe capture, which isn't composited elsewhere.
+		if (AuthoringOverlay.Color.Texture->Desc.NumSamples > 1)
+		{
+			Broker.Fail(*Request, EResultCode::Unavailable, NSLOCTEXT("Renderer", "AuthoringOverlayMSAA", "The authoring overlay is multisampled in this render."));
+		}
+		else
+		{
+			FResponseBuilder Response;
+			Response.Textures.Add({ .Name = TEXT("Color"), .Texture = AuthoringOverlay.Color, .Flags = EResourceExportFlags::None });
+			Broker.Respond(GraphBuilder, *Request, MoveTemp(Response));
+		}
 	}
 
 	FCompositeAuthoringOverlayInputs CompositeInputs;

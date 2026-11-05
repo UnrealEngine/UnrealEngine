@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/BitArray.h"
 #include "Containers/Map.h"
+#include "Misc/EnumClassFlags.h"
 #include "RenderGraphDefinitions.h"
 #include "RenderGraphResources.h"
 #include "RenderRequest.h"
@@ -32,17 +34,38 @@ namespace UE::Renderer::Requests
 		FText Description;
 	};
 
+	/** How the broker exports a resource a producer responded with to the client. */
+	enum class EResourceExportFlags : uint8
+	{
+		/** The broker may hand the resource to the client without a copy. The producer guarantees nothing writes it after Respond. */
+		None = 0,
+
+		/** The broker copies the resource, so later passes are free to keep writing it, e.g. a texture the post processing chain keeps drawing into. */
+		Copy = 1 << 0,
+
+		/**
+		 * Textures only. The producer applied the output's transform itself, rendering into the texture FBroker::MapOutputTexture provided.
+		 * Required when rendering into a request's texture directly. That texture belongs to the response, so this excludes Copy.
+		 */
+		TransformApplied = 1 << 1,
+	};
+	ENUM_CLASS_FLAGS(EResourceExportFlags);
+
 	struct FProducedTexture
 	{
 		FName Name;
 
-		/** ViewRect is the region covering the view, or with bTransformApplied, the drawn output. Empty means the whole texture. */
+		/** ViewRect is the region covering the view, or with TransformApplied, the drawn output. Empty means the whole texture. */
 		FScreenPassTexture Texture;
 
-		/**
-		 * Set when the producer applied the output's transform itself, via FBroker::MapOutputTexture. Required when rendering into a request's texture directly.
-		 */
-		bool bTransformApplied = false;
+		EResourceExportFlags Flags = EResourceExportFlags::Copy;
+	};
+
+	struct FProducedBuffer
+	{
+		FName Name;
+		FRDGBufferRef Buffer = nullptr;
+		EResourceExportFlags Flags = EResourceExportFlags::Copy;
 	};
 
 	struct FResponseBuilder
@@ -50,10 +73,15 @@ namespace UE::Renderer::Requests
 		EResultCode ResultCode = EResultCode::Ok;
 
 		TArray<FProducedTexture, TInlineAllocator<1>> Textures;
-		TArray<TPair<FName, FRDGBufferRef>, TInlineAllocator<1>> Buffers;
+		TArray<FProducedBuffer, TInlineAllocator<1>> Buffers;
 
 		FInstancedStruct Data;
 	};
+
+	/** A response as the broker builds it in the render's graph, before Finish exports its resources out of the graph into an FResponse. */
+	using FPendingResponseTexture = TResponseTexture<FRDGTextureRef>;
+	using FPendingResponseBuffer = TResponseBuffer<FRDGBufferRef>;
+	using FPendingResponse = TResponse<FRDGTextureRef, FRDGBufferRef>;
 
 	struct FOutputTextureMapping
 	{
@@ -95,8 +123,8 @@ namespace UE::Renderer::Requests
 		/**
 		 * Answers a request returned by Offer. Each received request must be answered once (per frame).
 		 *
-		 * Don't write to the response's textures or buffers after calling Respond. The broker may hand them to the client without
-		 * a copy, so later passes in the graph would change what the client receives.
+		 * Don't write to the response's textures or buffers without EResourceExportFlags::Copy after calling Respond.
+		 * The broker may hand them to the client without a copy, so later passes in the graph would change what the client receives.
 		 */
 		RENDERER_API void Respond(FRDGBuilder& GraphBuilder, const FRequest& Request, FResponseBuilder&& Response);
 
@@ -115,7 +143,7 @@ namespace UE::Renderer::Requests
 		 * OutMapping:  return value. Where to write the output, and what to show in it; see FOutputTextureMapping.
 		 *
 		 * The producer then writes every pixel of OutMapping.Output.ViewRect and nothing else, e.g. with `FScreenPassTextureViewport(Mapping.Output)`.
-		 * Return it with `Response.Textures.Add({ Output, Mapping.Output, true })`.
+		 * Return it with `Response.Textures.Add({ .Name = Output, .Texture = Mapping.Output, .Flags = EResourceExportFlags::TransformApplied })`.
 		 *
 		 * Returns false if the request can't be served this way, e.g. transform is invalid.
 		 * The request has then been automatically failed, don't Respond or Fail it.
@@ -125,12 +153,26 @@ namespace UE::Renderer::Requests
 
 		RENDERER_API void Fail(const FRequest& Request, EResultCode ResultCode, FText Reason);
 
+		/**
+		 * Adds a request from inside the renderer, e.g. based on showflags, alongside the view family's. Must be called
+		 * before anything offers the endpoint. A request with a response pool of size zero is only answered
+		 * in the graph, see GetPendingResponse; otherwise the response is queued in the request as usual.
+		 */
+		void AddRequest(const TSharedRef<const FRequest>& Request);
+
+		/**
+		 * The response to a request of this render as built so far, or null if it isn't answered yet. Its resources may only be used
+		 * in the render's graph, before Finish.
+		 */
+		const FPendingResponse* GetPendingResponse(const FRequest& Request) const;
+
 		explicit FBroker(const FSceneViewFamily& InViewFamily);
 
 		/**
-		 * Responds to requests that were unanswered, queues each response for consumption and publishes the endpoints offered this frame.
+		 * Call at the end of the render's graph. Responds to requests that were unanswered, exports the responses' resources out of the
+		 * graph, queues each response for consumption once the graph has executed, and publishes the endpoints offered this frame.
 		 */
-		void Finish();
+		void Finish(FRDGBuilder& GraphBuilder);
 
 		UE_NONCOPYABLE(FBroker);
 
@@ -161,8 +203,11 @@ namespace UE::Renderer::Requests
 			/** The output that None transform keys and unnamed pool textures are for, as offered. */
 			FName PrimaryOutput;
 
-			/** The textures of the response taken from the request's response pool, which the outputs are drawn into. */
+			/** The textures of the response taken from the request's response pool, which the outputs are drawn into. Finish returns them with the response. */
 			TArray<FResponseTexture, TInlineAllocator<1>> PoolTextures;
+
+			/** Which of PoolTextures the response's outputs were drawn into, by index. Empty until answered, and after a failure. */
+			TBitArray<> UsedPoolTextures;
 
 			/** Whether a response was taken from the request's response pool, which the slot's response then returns. */
 			bool bHasPoolEntry = false;
@@ -173,7 +218,7 @@ namespace UE::Renderer::Requests
 			/** For a limited slot, the slot that was served. */
 			int32 ServedSlot = INDEX_NONE;
 			ESlotState State = ESlotState::Pending;
-			FResponse Response;
+			FPendingResponse Response;
 		};
 
 		/** With bOnlyFirst, the requests after the first get its response with Limited and are not returned. */
@@ -184,6 +229,8 @@ namespace UE::Renderer::Requests
 		/** Builds a slot's response from a producer's: applies the request's output transform and writes its targets. */
 		void AnswerSlot(FRDGBuilder& GraphBuilder, FSlot& Slot, const FResponseBuilder& Response);
 		void FailSlot(FSlot& Slot, EResultCode ResultCode, FText Reason);
+		/** An empty response for a slot, with the frame number and the parameters of the request that was served. */
+		FPendingResponse MakePendingResponse(const FSlot& Slot) const;
 
 		/**
 		 * Registers the request's texture for an output, if any, and resolves the viewport to draw into. Fails the slot and
@@ -196,6 +243,9 @@ namespace UE::Renderer::Requests
 
 		/** Set by Finish: producers can no longer offer. */
 		bool bFinished = false;
+
+		/** The graph the responses are built in, which Finish exports their resources from. */
+		const FRDGBuilder* AnswerGraphBuilder = nullptr;
 
 		/** One per request. */
 		TArray<FSlot, SceneRenderingAllocator> Slots;

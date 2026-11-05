@@ -53,6 +53,8 @@
 #include "RendererInterface.h"
 #include "LogRenderer.h"
 #include "RendererPrivateUtils.h"
+#include "RenderBroker.h"
+#include "VirtualShadowMaps/VirtualShadowMapVisualization.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
@@ -93,6 +95,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
+#include "VirtualShadowMaps/VirtualShadowMapEndpoints.h"
 #include "VirtualShadowMaps/VirtualShadowMapShaders.h"
 #include "VirtualShadowMapVisualizationData.h"
 #include "NaniteVisualizationData.h"
@@ -596,16 +599,6 @@ FAutoConsoleVariableRef CVarVisualizeLightName(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarVisualizeLayout(
-	TEXT("r.Shadow.Virtual.Visualize.Layout"),
-	0,
-	TEXT("Overlay layout when virtual shadow map visualization is enabled:\n")
-	TEXT("  0: Full screen\n")
-	TEXT("  1: Thumbnail\n")
-	TEXT("  2: Split screen"),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarVisualizeDynamicMeshBounds(
 	TEXT("r.Shadow.Virtual.VisualizeDynamicMeshBounds"),
 	0,
@@ -988,33 +981,12 @@ static FVirtualShadowMapPerViewParameters MakeEmptyVirtualShadowMapPerViewParame
 	return PerViewData;
 }
 
-static bool ShouldEnableNaniteVisualization()
-{
-	FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
-	const int32 ActiveModeID = VisualizationData.GetActiveModeID();
-	if (ActiveModeID == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW)
-	{
-		return true;
-	}
-	else if (ActiveModeID == VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW)
-	{
-		// Overview may include the nanite overdraw tile - enable nanite viz if its ID is in the list
-		for (int32 OverviewModeID : VisualizationData.GetOverviewModeIDs())
-		{
-			if (OverviewModeID == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW)
-			{
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
 void FVirtualShadowMapArray::Initialize(
 	FRDGBuilder& GraphBuilder,
 	FVirtualShadowMapArrayCacheManager* InCacheManager,
 	bool bInEnabled,
-	const FEngineShowFlags& EngineShowFlags)
+	const FEngineShowFlags& EngineShowFlags,
+	TConstArrayView<FViewInfo> Views)
 {
     const bool bUseVirtualShadowMaps = UseVirtualShadowMaps(Scene.GetShaderPlatform(), Scene.GetFeatureLevel());
 	bInitialized = true;
@@ -1142,12 +1114,11 @@ void FVirtualShadowMapArray::Initialize(
 		// when there are fewer lights in the scene and/or clustered shading settings differ.
 		UniformParameters.PackedShadowMaskMaxLightCount = FMath::Min(CVarVirtualShadowOnePassProjectionMaxLights.GetValueOnRenderThread(), 32);
 
-		// Set up nanite visualization if enabled. We use an extra array slice in the physical page pool for debug output
-		// so need to set this up in advance.
-		if (EngineShowFlags.VisualizeVirtualShadowMap)
+		// Set up visualization if requested. Nanite visualization uses an extra array slice in the physical page pool for
+		// debug output so needs to be set up in advance. Only offered when enabled, as RenderDebugInfo answers the requests.
+		if (bEnabled)
 		{
-			bEnableVisualization = true;
-			bEnableNaniteVisualization = ShouldEnableNaniteVisualization() && FNaniteVisualizationData::AreRasterVisualizeShadersAvailable();
+			OfferVisualizations(Views);
 		}
 
 		UniformParameters.CachePrimitiveAsDynamic = GraphBuilder.CreateSRV(CacheManager->UploadCachePrimitiveAsDynamic(GraphBuilder));
@@ -2650,7 +2621,7 @@ bool FVirtualShadowMapArray::ShouldGenerateStats() const
 	constexpr bool bRunPageAreaDiagnostics = false;
 	constexpr bool bInsightsVSMChannelEnabled = false;
 #endif
-	return FVirtualShadowMap::GetEnabledStatSections() != EVSMStatSection::None || CacheManager->IsAccumulatingStats() || bRunPageAreaDiagnostics || IsCsvLogEnabled() || bInsightsVSMChannelEnabled;
+	return bStatsRequested || FVirtualShadowMap::GetEnabledStatSections() != EVSMStatSection::None || CacheManager->IsAccumulatingStats() || bRunPageAreaDiagnostics || IsCsvLogEnabled() || bInsightsVSMChannelEnabled;
 }
 
 bool FVirtualShadowMapArray::IsCsvLogEnabled() const
@@ -2856,28 +2827,23 @@ void FVirtualShadowMapArray::BeginMarkPages(
 	PerViewParameters.AddDefaulted(Views.Num());
 
 #if VSM_ENABLE_VISUALIZATION
-	ViewDebugData.Reset(Views.Num());
-	ViewDebugData.AddDefaulted(Views.Num());
 	if (GDumpVSMLightNames)
 	{
 		UE_LOGF(LogRenderer, Display, "Lights with Virtual Shadow Maps:");
 	}
 
-	// Setup debug visualization output if enabled
-	if (bEnableVisualization)
+	if (ViewDebugData.Num() != Views.Num())
 	{
-		FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
-	
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		ViewDebugData.Reset(Views.Num());
+		ViewDebugData.AddDefaulted(Views.Num());
+	}
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
+		if (Debug.ProjectionModeID != INDEX_NONE)
 		{
-			const FViewInfo& View = Views[ViewIndex];
-			VisualizationData.Update(View.CurrentVirtualShadowMapVisualizationMode);
-			if (VisualizationData.IsActive())
-			{
-				// for stereo views that aren't multi-view, don't account for the left
-				FIntPoint Extent = View.ViewRect.Max - View.ViewRect.Min;
-				InitViewDebugTextures(GraphBuilder, ViewDebugData[ViewIndex], Extent, VisualizationData.GetActiveModeID());
-			}
+			const FIntPoint Extent = Views[ViewIndex].ViewRect.Size();
+			InitViewDebugTextures(GraphBuilder, Debug, Extent, Debug.ProjectionModeID);
 		}
 	}
 
@@ -2945,7 +2911,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 
 	// Stats buffer
 	{
-		StatsBufferRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VSM_STAT_NUM + MaxPageAreaDiagnosticSlots * 2), TEXT("Shadow.Virtual.StatsBuffer"));
+		StatsBufferRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VSM_STATS_PAGE_AREA_DIAGNOSTICS_OFFSET + MaxPageAreaDiagnosticSlots * 2), TEXT("Shadow.Virtual.StatsBuffer"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(StatsBufferRDG), 0);
 
 		// For the rest of the frame we don't want the stats buffer adding additional barriers that are not otherwise present.
@@ -3886,12 +3852,247 @@ class FVSMDrawFalseColorCS : public FVirtualShadowMapGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint4>, VisualizationPackedDataB)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutVisualize)
 		SHADER_PARAMETER(int32, VisualizeModeId)
-		SHADER_PARAMETER(FIntPoint, OutputDimensions)
 		SHADER_PARAMETER(float, VisualizeNaniteOverdrawScale)
+		SHADER_PARAMETER(FIntVector4, OutputRect)
+		SHADER_PARAMETER(FIntVector4, InputRect)
+		SHADER_PARAMETER(FScreenTransform, OutputToInput)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FVSMDrawFalseColorCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapDrawFalseColor.usf", "MainCS", SF_Compute);
 
+#if VSM_ENABLE_VISUALIZATION
+// Draws a visualization from the packed overview data into the output mapped for its request.
+static void AddDrawFalseColorPass(
+	FRDGBuilder& GraphBuilder,
+	const FGlobalShaderMap* ShaderMap,
+	TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> VirtualShadowMapUniformBuffer,
+	const FVirtualShadowMapArray::FViewVSMDebugData& Debug,
+	int32 ModeID,
+	const UE::Renderer::Requests::FOutputTextureMapping& Mapping)
+{
+	extern int32 GNaniteVisualizeOverdrawScale;
+
+	const FIntRect OutputRect = Mapping.Output.ViewRect;
+	const FIntRect InputRect = Mapping.Input.Rect;
+
+	FVSMDrawFalseColorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVSMDrawFalseColorCS::FParameters>();
+	PassParameters->VirtualShadowMap = VirtualShadowMapUniformBuffer;
+	PassParameters->VisualizationPackedDataA = GraphBuilder.CreateSRV(Debug.PackedDataA);
+	PassParameters->VisualizationPackedDataB = GraphBuilder.CreateSRV(Debug.PackedDataB);
+	PassParameters->OutVisualize = GraphBuilder.CreateUAV(Mapping.Output.Texture);
+	PassParameters->VisualizeModeId = ModeID;
+	PassParameters->VisualizeNaniteOverdrawScale = float(GNaniteVisualizeOverdrawScale);
+	PassParameters->OutputRect = FIntVector4(OutputRect.Min.X, OutputRect.Min.Y, OutputRect.Max.X, OutputRect.Max.Y);
+	PassParameters->InputRect = FIntVector4(InputRect.Min.X, InputRect.Min.Y, InputRect.Max.X, InputRect.Max.Y);
+	PassParameters->OutputToInput = Mapping.OutputToInput;
+
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("VSM::DrawFalseColor(%s)", *GetVirtualShadowMapVisualizationData().GetModeName(ModeID).ToString()),
+		ShaderMap->GetShader<FVSMDrawFalseColorCS>(),
+		PassParameters,
+		FComputeShaderUtils::GetGroupCount(OutputRect.Size(), 8)
+	);
+}
+#endif // VSM_ENABLE_VISUALIZATION
+
+
+#if VSM_ENABLE_VISUALIZATION
+TConstArrayView<FVirtualShadowMapArray::FVisualizationEndpoint> FVirtualShadowMapArray::GetVisualizationEndpoints()
+{
+	using namespace UE::Renderer::Requests;
+	using namespace UE::Renderer::VirtualShadowMap;
+
+	const auto MakeEndpoint = [](FName Name, int32 ModeID, bool bNonExclusive)
+	{
+		static const FText Description = LOCTEXT("VisualizationDescription", "Virtual shadow map visualization: a false color image of the view, sRGB encoded with straight alpha.");
+		return FVisualizationEndpoint
+		{
+			FEndpointOffer { .EndpointName = Name, .PrimaryOutput = TEXT("Color"), .Description = Description }, 
+			ModeID, 
+			bNonExclusive 
+		};
+	};
+
+	static const FVisualizationEndpoint VisualizationEndpoints[] =
+	{
+		MakeEndpoint(Endpoints::Mask,					VIRTUAL_SHADOW_MAP_VISUALIZE_SHADOW_FACTOR,			true),
+		MakeEndpoint(Endpoints::Mip,					VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_OR_MIP,		true),
+		MakeEndpoint(Endpoints::VirtualPage,			VIRTUAL_SHADOW_MAP_VISUALIZE_VIRTUAL_PAGE,			true),
+		MakeEndpoint(Endpoints::CachedPage,			VIRTUAL_SHADOW_MAP_VISUALIZE_CACHED_PAGE,			true),
+		MakeEndpoint(Endpoints::RayCount,				VIRTUAL_SHADOW_MAP_VISUALIZE_SMRT_RAY_COUNT,		true),
+		MakeEndpoint(Endpoints::NaniteOverdraw,		VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW,		true),
+		MakeEndpoint(Endpoints::DirtyPage,				VIRTUAL_SHADOW_MAP_VISUALIZE_DIRTY_PAGE,			false),
+		MakeEndpoint(Endpoints::InvalidatedPage,		VIRTUAL_SHADOW_MAP_VISUALIZE_GPU_INVALIDATED_PAGE,	false),
+		MakeEndpoint(Endpoints::MergedPage,			VIRTUAL_SHADOW_MAP_VISUALIZE_MERGED_PAGE,			false),
+		MakeEndpoint(Endpoints::ReceiverMask,			VIRTUAL_SHADOW_MAP_VISUALIZE_RECEIVER_MASK,			false),
+		MakeEndpoint(Endpoints::StaticMask,			VIRTUAL_SHADOW_MAP_VISUALIZE_STATIC_MASK,			false),
+		MakeEndpoint(Endpoints::ClipmapVirtualSpace,	VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_VIRTUAL_SPACE,	false),
+		MakeEndpoint(Endpoints::Debug,					VIRTUAL_SHADOW_MAP_VISUALIZE_GENERAL_DEBUG,			false),
+	};
+	return VisualizationEndpoints;
+}
+#endif // VSM_ENABLE_VISUALIZATION
+
+void FVirtualShadowMapArray::OfferVisualizations(TConstArrayView<FViewInfo> Views)
+{
+#if VSM_ENABLE_VISUALIZATION
+	using namespace UE::Renderer::Requests;
+
+	static const FText StatsDescription = LOCTEXT("StatsDescription", "Virtual shadow map stats buffer of the render, see VSM_STAT_* and VSM_STATS_* for the layout.");
+	static const FText ConflictReason = LOCTEXT("VisualizationConflict", "Another virtual shadow map visualization was requested for this view, that can't be produced together with this one.");
+	static const FText NaniteUnavailableReason = LOCTEXT("NaniteVisualizationUnavailable", "Nanite visualization shaders are not available in this build.");
+
+	ViewDebugData.Reset(Views.Num());
+	ViewDebugData.AddDefaulted(Views.Num());
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+		FBroker& Broker = FBroker::Get(View);
+		FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
+
+		for (const FVisualizationEndpoint& Endpoint : GetVisualizationEndpoints())
+		{
+			const FRequest* Request = Broker.OfferOne(View, Endpoint.Offer);
+			if (!Request)
+			{
+				continue;
+			}
+
+			if (Endpoint.ModeID == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW && !FNaniteVisualizationData::AreRasterVisualizeShadersAvailable())
+			{
+				Broker.Fail(*Request, EResultCode::Unavailable, NaniteUnavailableReason);
+				continue;
+			}
+
+			Debug.Requests.Add({ .Request = Request, .Endpoint = &Endpoint });
+		}
+
+		// The overview visualizations are drawn from the projection's packed data. Each of the others needs the projection
+		// to itself: the first one requested is served, and the other requests conflict.
+		if (const FVisualizationRequest* Exclusive = Debug.Requests.FindByPredicate([](const FVisualizationRequest& Request) { return !Request.Endpoint->bNonExclusive; }))
+		{
+			const FVisualizationRequest Served = *Exclusive;
+			for (const FVisualizationRequest& Request : Debug.Requests)
+			{
+				if (Request.Request != Served.Request)
+				{
+					Broker.Fail(*Request.Request, EResultCode::Conflict, ConflictReason);
+				}
+			}
+
+			Debug.Requests.Reset();
+			Debug.Requests.Add(Served);
+			Debug.ProjectionModeID = Served.Endpoint->ModeID;
+		}
+		else if (Debug.Requests.Num() == 1 && Debug.Requests[0].Endpoint->ModeID == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW)
+		{
+			// Alone, Nanite overdraw is projected in its own mode, which doesn't cull backfacing pixels: like the overview, it writes packed data.
+			Debug.ProjectionModeID = VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW;
+		}
+		else if (!Debug.Requests.IsEmpty())
+		{
+			Debug.ProjectionModeID = VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW;
+		}
+
+		bEnableVisualization |= Debug.ProjectionModeID != INDEX_NONE;
+		bEnableNaniteVisualization |= Debug.Requests.ContainsByPredicate([](const FVisualizationRequest& Request) { return Request.Endpoint->ModeID == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW; });
+
+		Debug.StatsRequest = Broker.OfferOne(View, { .EndpointName = UE::Renderer::VirtualShadowMap::Endpoints::Stats, .PrimaryOutput = TEXT("Stats"), .Description = StatsDescription });
+		bStatsRequested |= Debug.StatsRequest != nullptr;
+	}
+#endif // VSM_ENABLE_VISUALIZATION
+}
+
+void FVirtualShadowMapArray::RespondToVisualizationRequests(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views)
+{
+#if VSM_ENABLE_VISUALIZATION
+	using namespace UE::Renderer::Requests;
+
+	static const FText NotRenderedReason = LOCTEXT("VisualizationNotRendered", "No virtual shadow maps were rendered for this view.");
+	static const FText NoStatsReason = LOCTEXT("StatsNotGenerated", "This render generated no virtual shadow map statistics.");
+	static const FName ColorOutput(TEXT("Color"));
+
+	// The diagnostics received since the last response, shared by the views.
+	TArray<FString> NPFDiagnosticMessages;
+	if (bStatsRequested && CacheManager)
+	{
+		NPFDiagnosticMessages = CacheManager->TakeNPFDiagnosticMessages();
+	}
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num() && ViewIndex < ViewDebugData.Num(); ++ViewIndex)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+		FBroker& Broker = FBroker::Get(View);
+		const FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
+
+		FVirtualShadowMapVisualizationResponseData Data;
+		if (Debug.VisualizeLight.IsValid())
+		{
+			Data.LightName = Debug.VisualizeLight.GetLightName();
+		}
+
+		for (const FVisualizationRequest& Request : Debug.Requests)
+		{
+			FResponseBuilder Response;
+			Response.Data = FInstancedStruct::Make(Data);
+
+			if (VSMVisualizeModeNeedsPostPass(Debug.ProjectionModeID))
+			{
+				if (!Debug.PackedDataA || !Debug.PackedDataB)
+				{
+					Broker.Fail(*Request.Request, EResultCode::Unavailable, NotRenderedReason);
+					continue;
+				}
+
+				// Drawn from the packed data, which covers the view from the origin, straight into the requested region and scale.
+				const FScreenPassTextureViewport Input(Debug.PackedDataA->Desc.Extent, FIntRect(FIntPoint::ZeroValue, View.ViewRect.Size()));
+				const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(Input.Extent, PF_A32B32G32R32F, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_UAV);
+				FOutputTextureMapping Mapping;
+				if (!Broker.MapOutputTexture(GraphBuilder, *Request.Request, ColorOutput, Input, OutputDesc, Mapping))
+				{
+					continue;
+				}
+
+				AddDrawFalseColorPass(GraphBuilder, GetGlobalShaderMap(Scene.GetShaderPlatform()), GetUniformBuffer(ViewIndex), Debug, Request.Endpoint->ModeID, Mapping);
+				Response.Textures.Add({ .Name = ColorOutput, .Texture = Mapping.Output, .Flags = EResourceExportFlags::TransformApplied });
+			}
+			else
+			{
+				if (!Debug.VisualizationOutput)
+				{
+					Broker.Fail(*Request.Request, EResultCode::Unavailable, NotRenderedReason);
+					continue;
+				}
+
+				// The visualization covers the view, from the origin of the texture. Not copied: this runs after the last pass writing it.
+				Response.Textures.Add({ .Name = ColorOutput, .Texture = FScreenPassTexture(Debug.VisualizationOutput, FIntRect(FIntPoint::ZeroValue, View.ViewRect.Size())), .Flags = EResourceExportFlags::None });
+			}
+
+			Broker.Respond(GraphBuilder, *Request.Request, MoveTemp(Response));
+		}
+
+		if (Debug.StatsRequest)
+		{
+			if (!StatsBufferRDG)
+			{
+				Broker.Fail(*Debug.StatsRequest, EResultCode::Unavailable, NoStatsReason);
+				continue;
+			}
+
+			FVirtualShadowMapStatsResponseData StatsData;
+			StatsData.NPFDiagnosticMessages = NPFDiagnosticMessages;
+
+			FResponseBuilder Response;
+			// Copied: passes keep writing the stats buffer through a UAV without barriers.
+			Response.Buffers.Add({ .Name = TEXT("Stats"), .Buffer = StatsBufferRDG, .Flags = EResourceExportFlags::Copy });
+			Response.Data = FInstancedStruct::Make(StatsData);
+			Broker.Respond(GraphBuilder, *Debug.StatsRequest, MoveTemp(Response));
+		}
+	}
+#endif // VSM_ENABLE_VISUALIZATION
+}
 
 void FVirtualShadowMapArray::RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views)
 {
@@ -3903,105 +4104,15 @@ void FVirtualShadowMapArray::RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayVi
 	}
 
 #if VSM_ENABLE_VISUALIZATION
-	if (ViewDebugData.IsEmpty())
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num() && ViewIndex < ViewDebugData.Num(); ++ViewIndex)
 	{
-		return;
-	}
+		FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
+		const FViewInfo& View = Views[ViewIndex];
 
-	const FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
-	const int32 ActiveModeId = VisualizationData.GetActiveModeID();
-
-	auto DispatchDrawFalseColor = [this, &GraphBuilder, &VisualizationData](int32 ViewIndex, FViewVSMDebugData& Debug, int32 ModeID, FIntPoint Extent, FRDGTextureRef OutputTexture)
-	{
-		extern int32 GNaniteVisualizeOverdrawScale;
-
-		FVSMDrawFalseColorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVSMDrawFalseColorCS::FParameters>();
-		PassParameters->VirtualShadowMap = GetUniformBuffer(ViewIndex);
-		PassParameters->VisualizationPackedDataA = GraphBuilder.CreateSRV(Debug.PackedDataA);
-		PassParameters->VisualizationPackedDataB = GraphBuilder.CreateSRV(Debug.PackedDataB);
-		PassParameters->OutVisualize = GraphBuilder.CreateUAV(OutputTexture);
-		PassParameters->VisualizeModeId = ModeID;
-		PassParameters->OutputDimensions = Extent;
-		PassParameters->VisualizeNaniteOverdrawScale = float(GNaniteVisualizeOverdrawScale);
-
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FVSMDrawFalseColorCS>();
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("VSM::DrawFalseColor(%s)", *VisualizationData.GetModeName(ModeID).ToString()),
-			ComputeShader,
-			PassParameters,
-			FComputeShaderUtils::GetGroupCount(Extent, 8)
-		);
-	};
-
-	if (ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW)
-	{
-		// Overview mode: dispatch DrawFalseColor once per tile.
-		const auto& OverviewModeIDs = VisualizationData.GetOverviewModeIDs();
-
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		if (Debug.ProjectionModeID == VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_VIRTUAL_SPACE && Debug.VisualizeLight.IsValid() && Debug.VisualizationOutput)
 		{
-			FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
-			if (!Debug.PackedDataA || !Debug.PackedDataB)
-			{
-				continue;
-			}
-
-			FViewInfo& View = Views[ViewIndex];
-			FIntPoint Extent = View.ViewRect.Max - View.ViewRect.Min;
-
-			Debug.OverviewTiles.Reset();
-
-			for (int32 TileIndex = 0; TileIndex < OverviewModeIDs.Num(); ++TileIndex)
-			{
-				FOverviewTile Tile;
-				Tile.ModeID = OverviewModeIDs[TileIndex];
-
-				if (Tile.ModeID != INDEX_NONE)
-				{
-					FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(Extent, PF_A32B32G32R32F, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_UAV);
-					Tile.ModeOutput = GraphBuilder.CreateTexture(OutputDesc, TEXT("Shadow.Virtual.OverviewTile"));
-
-					DispatchDrawFalseColor(ViewIndex, Debug, Tile.ModeID, Extent, Tile.ModeOutput);
-				}
-
-				Debug.OverviewTiles.Add(MoveTemp(Tile));
-			}
-		}
-		return;
-	}
-	else if (VSMVisualizeModeNeedsPostPass(ActiveModeId))
-	{
-		// Single-mode postpass: dispatch DrawFalseColor once at full resolution into VisualizationOutput.
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-		{
-			FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
-			if (!Debug.PackedDataA || !Debug.PackedDataB || !Debug.VisualizationOutput)
-			{
-				continue;
-			}
-
-			FIntPoint Extent = Views[ViewIndex].ViewRect.Max - Views[ViewIndex].ViewRect.Min;
-			DispatchDrawFalseColor(ViewIndex, Debug, ActiveModeId, Extent, Debug.VisualizationOutput);
-		}
-		return;
-	}
-	else if (ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_VIRTUAL_SPACE)
-	{
-		int32 BorderWidth = 2;
-
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-		{
-			FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
-			if (!Debug.VisualizeLight.IsValid() || !Debug.VisualizationOutput)
-			{
-				continue;
-			}
-
-			FViewInfo& View = Views[ViewIndex];
-
-			FIntPoint DebugTargetExtent = Debug.VisualizationOutput->Desc.Extent;
+			const int32 BorderWidth = 2;
+			const FIntPoint DebugTargetExtent = Debug.VisualizationOutput->Desc.Extent;
 
 			FDebugVisualizeVirtualSmCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugVisualizeVirtualSmCS::FParameters>();
 			PassParameters->ProjectionParameters = GetSamplingParameters(GraphBuilder, ViewIndex);
@@ -4010,7 +4121,7 @@ void FVirtualShadowMapArray::RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayVi
 			PassParameters->DebugTargetWidth = DebugTargetExtent.X;
 			PassParameters->DebugTargetHeight = DebugTargetExtent.Y;
 			PassParameters->BorderWidth = BorderWidth;
-			PassParameters->VisualizeModeId = VisualizationData.GetActiveModeID();
+			PassParameters->VisualizeModeId = Debug.ProjectionModeID;
 			PassParameters->VirtualShadowMapId = Debug.VisualizeLight.GetVirtualShadowMapId();
 
 			PassParameters->OutVisualize = GraphBuilder.CreateUAV(Debug.VisualizationOutput);
@@ -4026,6 +4137,8 @@ void FVirtualShadowMapArray::RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayVi
 			);
 		}
 	}
+
+	RespondToVisualizationRequests(GraphBuilder, Views);
 #endif // VSM_ENABLE_VISUALIZATION
 }
 
@@ -4041,15 +4154,14 @@ class FVirtualSmLogStatsCS : public FVirtualShadowMapPageManagementShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
 		SHADER_PARAMETER_STRUCT_INCLUDE(GPUMessage::FParameters, GPUMessageParams)
-		SHADER_PARAMETER_STRUCT_INCLUDE( ShaderPrint::FShaderParameters, ShaderPrintStruct )
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InStatsBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteStats>, NaniteStats)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NanitePerformanceFeedback)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PrevProjectionData)
 		SHADER_PARAMETER(uint32, NanitePerformanceFeedbackNumEntries)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ThrottleBuffer)
 		SHADER_PARAMETER(uint32, bThrottlingEnabled)
-		SHADER_PARAMETER(int, ShowStatsValue)
+		SHADER_PARAMETER(uint32, bPackStats)
 		SHADER_PARAMETER(uint32, StatusMessageId)
 		SHADER_PARAMETER(uint32, StatsMessageId)
 	END_SHADER_PARAMETER_STRUCT()
@@ -4058,7 +4170,7 @@ class FVirtualSmLogStatsCS : public FVirtualShadowMapPageManagementShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FVirtualShadowMapPageManagementShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		// Disable optimizations as shader print causes long compile times
+		// Disable optimizations as the GPU messages cause long compile times
 		OutEnvironment.CompilerFlags.Add(CFLAG_SkipOptimizations);
 	}
 };
@@ -4075,7 +4187,8 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 	}
 
 	FVirtualSmLogStatsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVirtualSmLogStatsCS::FParameters>();
-	PassParameters->InStatsBuffer = GraphBuilder.CreateSRV(StatsBufferRDG);
+	// Read-write, as it writes the stats only gathered here for the Shadow.Virtual.Stats endpoint and the stats message. With barriers, unlike StatsBufferUAV.
+	PassParameters->OutStatsBuffer = GraphBuilder.CreateUAV(StatsBufferRDG);
 	PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
 	PassParameters->GPUMessageParams = GPUMessage::GetShaderParameters(GraphBuilder);
 	PassParameters->StatusMessageId = CacheManager->GetStatusFeedbackMessageId();
@@ -4088,31 +4201,25 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 	
 	if (bGenerateStats)
 	{
-		// Convenience, enable shader print automatically
-		ShaderPrint::SetEnabled(true);
-
-		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintStruct);
-		ShaderPrint::RequestSpaceForTriangles(8192);
-
-		int ShowStatsValue = (int)FVirtualShadowMap::GetEnabledStatSections();
-		PassParameters->ShowStatsValue = ShowStatsValue;
+		// For the Shadow.Virtual.Stats endpoint, see RespondToVisualizationRequests, and for the accumulated stats.
+		PassParameters->bPackStats = bStatsRequested || CacheManager->IsAccumulatingStats();
 
 #if !UE_BUILD_SHIPPING
 		PassParameters->StatsMessageId = CacheManager->GetStatsFeedbackMessageId();
-		bool bBindNaniteStatsBuffer = StatsNaniteBufferRDG != nullptr;
 #else
 		PassParameters->StatsMessageId = INDEX_NONE;
-		constexpr bool bBindNaniteStatsBuffer = false;
 #endif
 
-		if (bBindNaniteStatsBuffer)
+		// Only has data when Nanite gathers stats for the VSM pass ("NaniteStats VirtualShadowMaps"), from the last frame that extracted them.
+		FRDGBufferRef NaniteStatsBuffer = nullptr;
+		if (Nanite::IsStatFilterActive(TEXT("VirtualShadowMaps")))
 		{
-			PassParameters->NaniteStats = GraphBuilder.CreateSRV(StatsNaniteBufferRDG);
+			if (TRefCountPtr<FRDGPooledBuffer> NaniteStatsPooledBuffer = Nanite::GGlobalResources.GetStatsBufferRef())
+			{
+				NaniteStatsBuffer = GraphBuilder.RegisterExternalBuffer(NaniteStatsPooledBuffer);
+			}
 		}
-		else
-		{
-			PassParameters->NaniteStats = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FNaniteStats)));
-		}
+		PassParameters->NaniteStats = GraphBuilder.CreateSRV(NaniteStatsBuffer ? NaniteStatsBuffer : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FNaniteStats)));
 
 		PassParameters->PrevProjectionData = GraphBuilder.CreateSRV(PrevProjectionDataRDG);
 		
@@ -4131,6 +4238,13 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 		PassParameters,
 		FIntVector(1, 1, 1)
 	);
+
+	// After the pass above, so the accumulated stats include the stats it packs. Renders without persistent data, e.g. thumbnails, don't
+	// accumulate, like ExtractFrameData.
+	if (View.Family->EngineShowFlags.VirtualShadowMapPersistentData)
+	{
+		CacheManager->ExtractStats(GraphBuilder, *this);
+	}
 }
 
 
@@ -4801,10 +4915,6 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 			NaniteRenderPass.ExplicitChunkDrawInfo
 		);
 
-		if (bCsvLogEnabled)
-		{
-			//StatsNaniteBufferRDG = CullingContext.StatsBuffer;		FIXME
-		}
 	}
 
 	if (bUseHzbOcclusion)
@@ -5672,18 +5782,6 @@ void FVirtualShadowMapArray::CreateMipViews( TArray<Nanite::FPackedView, SceneRe
 #if VSM_ENABLE_VISUALIZATION
 extern int32 GNaniteVisualizeOverdrawScale;
 
-class FDesaturatePS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FDesaturatePS);
-	SHADER_USE_PARAMETER_STRUCT(FDesaturatePS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-};
-IMPLEMENT_GLOBAL_SHADER(FDesaturatePS, "/Engine/Private/VirtualShadowMaps/Desaturate.usf", "DesaturatePS", SF_Pixel);
 
 class FShadowCasterBoundsVS : public FVirtualShadowMapGlobalShader
 {
@@ -5883,291 +5981,6 @@ void FVirtualShadowMapArray::RenderShadowCasterBounds(FRDGBuilder& GraphBuilder,
 			});
 	}
 #endif // VSM_ENABLE_VISUALIZATION
-}
-
-bool FVirtualShadowMapArray::IsVisualizePassEnabled(const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass) const
-{
-#if VSM_ENABLE_VISUALIZATION
-	bool bIsEnabled = View.Family->EngineShowFlags.VisualizeVirtualShadowMap;
-
-	if (CacheManager)
-	{
-		bIsEnabled = bIsEnabled || CacheManager->IsVisualizePassEnabled(View, ViewIndex, Pass);
-	}
-
-	return bIsEnabled;
-#else
-	return false;
-#endif
-}
-
-FScreenPassTexture FVirtualShadowMapArray::AddVisualizePass(
-	FRDGBuilder& GraphBuilder, 
-	const FViewInfo& View, 
-	int32 ViewIndex, 
-	EVSMVisualizationPostPass Pass, 
-	FSceneUniformBuffer& SceneUniformBuffer, 
-	FScreenPassTexture& SceneColor, 
-	const FScreenPassTexture& SceneDepth, 
-	FScreenPassRenderTarget& OverrideOutput)
-{
-	FScreenPassTexture Output = MoveTemp(SceneColor);
-
-	auto FinalizeOutput = [](FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& Output, FScreenPassRenderTarget& OverrideOutput) -> FScreenPassTexture&
-	{
-		if (OverrideOutput.IsValid())
-		{
-			AddDrawTexturePass(GraphBuilder, View, Output, OverrideOutput);
-			return OverrideOutput;
-		}
-
-		return Output;
-	};
-
-#if VSM_ENABLE_VISUALIZATION
-
-	FScreenPassTextureViewport OutputViewport(Output);
-	FScreenPassRenderTarget OutputTarget(Output.Texture, OutputViewport.Rect, ERenderTargetLoadAction::ELoad);
-
-	if (CacheManager)
-	{
-		Output = CacheManager->AddVisualizePass(GraphBuilder, View, ViewIndex, Pass, SceneColor, OutputTarget);
-	}
-
-	const FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
-
-	bool VisualizeVSM =
-		View.Family->EngineShowFlags.VisualizeVirtualShadowMap
-		&& VisualizationData.IsActive()
-		&& IsAllocated()
-		&& ViewIndex < ViewDebugData.Num()
-		&& ViewDebugData[ViewIndex].VisualizationOutput != nullptr;
-
-	if (VisualizeVSM)
-	{
-		int ActiveModeId = VisualizationData.GetActiveModeID();
-		const FViewVSMDebugData& Debug = ViewDebugData[ViewIndex];
-
-		// Overview mode: draw all visualization tiles
-		if (ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW && !Debug.OverviewTiles.IsEmpty())
-		{
-			if (Pass == EVSMVisualizationPostPass::PostEditorPrimitives)
-			{
-				RDG_EVENT_SCOPE(GraphBuilder, "VirtualShadowMapsOverview");
-
-				// Two rows: top row (first half of entries) and bottom row (second half).
-				const int32 NumEntries = Debug.OverviewTiles.Num();
-				const int32 TilesPerRow = FMath::Max(1, (NumEntries + 1) / 2);
-				const int32 TileMargin = 8;
-				const int32 AvailableWidth = OutputViewport.Rect.Width() - TileMargin * (TilesPerRow + 1);
-				const int32 TileWidth = FMath::Max(1, AvailableWidth / TilesPerRow);
-				// Tiles are sized to preserve aspect ratio, with a small amount of top/bottom padding
-				const int32 TileHeight = FMath::Max(1, (TileWidth * OutputViewport.Rect.Height()) / OutputViewport.Rect.Width());
-
-				FRHISamplerState* BilinearClampSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-
-				struct FTileLabel
-				{
-					FString Label;
-					FIntPoint Location;
-				};
-				TArray<FTileLabel, TInlineAllocator<8>> TileLabels;
-				TileLabels.Reserve(Debug.OverviewTiles.Num());
-
-				for (int32 TileIndex = 0; TileIndex < Debug.OverviewTiles.Num(); ++TileIndex)
-				{
-					const FOverviewTile& Vis = Debug.OverviewTiles[TileIndex];
-					if (Vis.ModeID == INDEX_NONE || !Vis.ModeOutput)
-					{
-						continue;
-					}
-
-					const int32 HalfCount = (NumEntries + 1) / 2;
-					const bool bBottomRow = (TileIndex >= HalfCount);
-					const int32 ColumnIndex = bBottomRow ? (TileIndex - HalfCount) : TileIndex;
-
-					const int32 TileMinX = OutputViewport.Rect.Min.X + TileMargin + ColumnIndex * (TileWidth + TileMargin);
-					const int32 TileMinY = bBottomRow
-						? (OutputViewport.Rect.Max.Y - TileMargin - TileHeight)
-						: (OutputViewport.Rect.Min.Y + TileMargin);
-
-					FScreenPassTextureViewport TileOutputViewport(OutputTarget);
-					TileOutputViewport.Rect.Min = FIntPoint(TileMinX, TileMinY);
-					TileOutputViewport.Rect.Max = TileOutputViewport.Rect.Min + FIntPoint(TileWidth, TileHeight);
-
-					// Clear this tile's region to opaque black so transparent pixels in the
-					// mode output don't let the scene bleed through
-					AddClearRenderTargetPass(GraphBuilder, Output.Texture, FLinearColor::Black, TileOutputViewport.Rect);
-
-					FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-					Parameters->InputTexture = Vis.ModeOutput;
-					Parameters->InputSampler = BilinearClampSampler;
-					Parameters->RenderTargets[0] = OutputTarget.GetRenderTargetBinding();
-
-					FScreenPassTexture InputTexture(Vis.ModeOutput);
-					InputTexture.ViewRect = View.ViewRect;
-					const FScreenPassTextureViewport InputViewport(InputTexture);
-
-					TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-					TShaderMapRef<FCopyRectPS> PixelShader(View.ShaderMap);
-					FRHIBlendState* BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
-
-					const FText DisplayText = VisualizationData.GetModeDisplayName(VisualizationData.GetModeName(Vis.ModeID));
-					const FString& DisplayName = DisplayText.ToString();
-
-					AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Tile: %s", *DisplayName), View, TileOutputViewport, InputViewport, VertexShader, PixelShader, BlendState, Parameters);
-
-					FTileLabel TileLabel;
-					TileLabel.Label = DisplayName;
-					TileLabel.Location.X = TileMinX + 8;
-					TileLabel.Location.Y = TileMinY + TileHeight - 19;
-					TileLabels.Add(TileLabel);
-				}
-
-				AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("VSMOverviewLabels"), View, OutputTarget, [LocalTileLabels = MoveTemp(TileLabels)](FCanvas& Canvas)
-				{
-					const float DPIScale = Canvas.GetDPIScale();
-					Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-					const FLinearColor LabelColor(1, 1, 0);
-					for (const FTileLabel& TileLabel : LocalTileLabels)
-					{
-						FIntPoint ScreenPos(TileLabel.Location.X, TileLabel.Location.Y);
-						Canvas.DrawShadowedString(ScreenPos.X / DPIScale, ScreenPos.Y / DPIScale, *TileLabel.Label, GetStatsFont(), LabelColor);
-					}
-				});
-			}
-			// Overview drawing is done in the PostEditorPrimitives pass so tiles appear above editor gizmos
-		}
-		else
-		{
-			FScreenPassTextureViewport InputViewport(Debug.VisualizationOutput->Desc.Extent);
-
-			int VisualizeVirtualShadowMapId = Debug.VisualizeLight.GetVirtualShadowMapId();
-
-			// Resize viewport for layout
-			const int32 VisualizeLayout = CVarVisualizeLayout.GetValueOnRenderThread();
-			{
-				// See CVarVisualizeLayout documentation
-				if (VisualizeLayout == 1)		// Thumbnail
-				{
-					const int32 TileWidth = View.UnscaledViewRect.Width() / 3;
-					const int32 TileHeight = View.UnscaledViewRect.Height() / 3;
-
-					OutputViewport.Rect.Max = OutputViewport.Rect.Min + FIntPoint(TileWidth, TileHeight);
-				}
-				else if (VisualizeLayout == 2)	// Split screen
-				{
-					InputViewport.Rect.Max.X = InputViewport.Rect.Min.X + (InputViewport.Rect.Width() / 2);
-					OutputViewport.Rect.Max.X = OutputViewport.Rect.Min.X + (OutputViewport.Rect.Width() / 2);
-				}
-			}
-
-			auto DrawDebugVisualizationOutput = [this, &Debug, &View, ViewIndex, &GraphBuilder, &Output, &OutputViewport, &InputViewport, ActiveModeId, VisualizeVirtualShadowMapId, VisualizeLayout]()
-			{
-				check(Debug.VisualizationOutput != nullptr);
-
-				TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-				TShaderMapRef<FCopyRectPS> PixelShader(View.ShaderMap);
-
-				FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-				Parameters->InputTexture = Debug.VisualizationOutput;
-				Parameters->InputSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-				Parameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ENoAction);
-
-				// Blend with scene color if fullscreen, use black background otherwise
-				FRHIBlendState* BlendState = 
-					VisualizeLayout == 0
-					? TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI()
-					: TStaticBlendState<>::GetRHI();
-				FRHIDepthStencilState* DepthStencilState = FScreenPassPipelineState::FDefaultDepthStencilState::GetRHI();
-
-				AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("DrawTexture"), View, OutputViewport, InputViewport, VertexShader, PixelShader, BlendState, DepthStencilState, Parameters, EScreenPassDrawFlags::None);
-			};
-
-			if (Pass == EVSMVisualizationPostPass::PreEditorPrimitives)
-			{
-				RDG_EVENT_SCOPE(GraphBuilder, "VirtualShadowMapsVisualization");
-
-				// Desaturate scene color
-				{
-					TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-					TShaderMapRef<FDesaturatePS> DesaturatePixelShader(View.ShaderMap);
-
-					FRDGTextureRef SceneColorCopy = GraphBuilder.CreateTexture(SceneColor.Texture->Desc, TEXT("SceneColorCopy"));
-					AddCopyTexturePass(GraphBuilder, SceneColor.Texture, SceneColorCopy);
-
-					FDesaturatePS::FParameters* Parameters = GraphBuilder.AllocParameters<FDesaturatePS::FParameters>();
-					Parameters->InputTexture = SceneColorCopy;
-					Parameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-					Parameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ENoAction);
-					AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Desaturate"), View, OutputViewport, OutputViewport, VertexShader, DesaturatePixelShader, Parameters, EScreenPassDrawFlags::None);
-				}
-
-				// Render stuff that blends in with scene
-				if (ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_SHADOW_FACTOR
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_OR_MIP
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_VIRTUAL_PAGE
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CACHED_PAGE
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_SMRT_RAY_COUNT
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_DIRTY_PAGE
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_GPU_INVALIDATED_PAGE
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_MERGED_PAGE
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_RECEIVER_MASK
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_STATIC_MASK)
-				{
-					DrawDebugVisualizationOutput();
-				}
-			}
-			else if (Pass == EVSMVisualizationPostPass::PostEditorPrimitives)
-			{
-				RDG_EVENT_SCOPE(GraphBuilder, "VirtualShadowMapsVisualization");
-
-				// Render stuff that is not part of scene, e.g. UI
-				if (ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_VIRTUAL_SPACE
-					|| ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_GENERAL_DEBUG)
-				{
-					DrawDebugVisualizationOutput();
-				}
-
-				FString ModeName = VisualizationData.GetActiveModeName().ToString();
-				FString HeaderLabel = ModeName;
-				if (Debug.VisualizeLight.IsValid())
-				{
-					HeaderLabel = FString::Printf(TEXT("%s (%s)"), *ModeName, *Debug.VisualizeLight.GetLightName());
-				}
-
-				FVector2f LegendAnchorPosition = FVector2f(OutputViewport.Rect.Min.X + 8, OutputViewport.Rect.Max.Y - 100);
-				FVector2f LegendSize = FVector2f(100.0f, 30.0f);
-				TArray<FVisualizationDataLegendEntry, SceneRenderingAllocator> LegendEntries;
-				if (ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_SHADOW_FACTOR)
-				{
-					LegendEntries.Emplace(FVisualizationDataLegendEntry{LOCTEXT("VisualizeShadowFactorLit","Lit"), FLinearColor(1,1,0)});
-					LegendEntries.Emplace(FVisualizationDataLegendEntry{LOCTEXT("VisualizeShadowFactorShadow","Shadow"), FLinearColor(0,0,1)});
-				}
-				else if (ActiveModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_CACHED_PAGE) 
-				{
-					extern int32 GVisualizeCachedPagesOnly;
-					if (VisualizeVirtualShadowMapId != INDEX_NONE || GVisualizeCachedPagesOnly)
-					{
-						LegendEntries.Emplace(FVisualizationDataLegendEntry{LOCTEXT("VisualizeShadowCacheCached", "Cached"), FLinearColor(0,1,0)});
-					}
-					if (!GVisualizeCachedPagesOnly)
-					{
-						LegendEntries.Emplace(FVisualizationDataLegendEntry{LOCTEXT("VisualizeShadowCacheAll", "All Invalidated"), FLinearColor(1,0,0)});
-						LegendEntries.Emplace(FVisualizationDataLegendEntry{LOCTEXT("VisualizeShadowCacheDynamic", "Dynamic Invalidated"), FLinearColor(0,0,1)});
-						LegendEntries.Emplace(FVisualizationDataLegendEntry{LOCTEXT("VisualizeShadowCacheForce", "Force cached"), FLinearColor(0.75,1,0)});
-					}
-				}
-				AddLegendCanvasPass(GraphBuilder, View, OutputTarget, HeaderLabel, LegendAnchorPosition, LegendSize, LegendEntries);
-			}
-		}
-	}
-
-#endif // VSM_ENABLE_VISUALIZATION
-
-	return MoveTemp(FinalizeOutput(GraphBuilder, View, Output, OverrideOutput));
 }
 
 float FVirtualShadowMapArray::InterpolateResolutionBias(float BiasNonMoving, float BiasMoving, float LightMobilityFactor)

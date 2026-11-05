@@ -113,6 +113,11 @@ namespace UE::Renderer::Requests
 	class FBroker;
 }
 
+namespace UE::Renderer::ViewModes
+{
+	class FRenderTargetViewModeCompositor;
+}
+
 // Forward declarations.
 class FScene;
 class FSceneViewState;
@@ -2170,6 +2175,9 @@ public:
 
 	/** Answers the view family's render requests. */
 	TUniquePtr<UE::Renderer::Requests::FBroker> RenderBroker;
+
+	/** Composes the view modes into the view family's render target at the end of the render. Null without view mode requests. */
+	TUniquePtr<UE::Renderer::ViewModes::FRenderTargetViewModeCompositor> ViewModeCompositor;
 
 	/** Information of a custom render pass that renders as part of the main renderer. */
 	struct FCustomRenderPassInfo

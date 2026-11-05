@@ -34,8 +34,8 @@
  *    Requests whose parameters don't match the offered type are answered with BadRequest instead.
  * 4. The producer renders and responds with RDG resources, or fails the request with a result code and reason. The
  *    broker applies each output's transform and draws it into the request's texture, or a texture it allocates, unless the producer did so itself.
- * 5. Once the render graph has executed, the broker handles the requests nobody answered, turns resources into pooled handles,
- *    pushes each response into its request's queue and publishes the offered endpoints for FindEndpoints.
+ * 5. At the end of the render graph, the broker handles the requests nobody answered, exports the resources out of the graph as pooled
+ *    handles and publishes the offered endpoints for FindEndpoints. Once the graph has executed, it pushes each response into its request's queue.
  * 6. The client dequeues the response on its own thread with FRequest::DequeueResponse. Responses of one render share a
  *    FrameNumber. Destroying the returned handle returns the response to the pool.
  */
@@ -137,10 +137,11 @@ namespace UE::Renderer::Requests
 	 * Transform.Viewport is the region of Texture that holds the output, and empty if it holds none.
 	 * If the client allocated the texture (and passed it along with FRequest::SetResponsePool), Name and Texture select the texture an output is drawn into.
 	 */
-	struct FResponseTexture
+	template<typename TextureType>
+	struct TResponseTexture
 	{
 		FName Name;
-		TRefCountPtr<IPooledRenderTarget> Texture;
+		TextureType Texture{};
 
 		FOutputTransform Transform;
 
@@ -148,14 +149,19 @@ namespace UE::Renderer::Requests
 		bool bRendererOwned = false;
 	};
 
-	struct FResponseBuffer
+	template<typename BufferType>
+	struct TResponseBuffer
 	{
 		FName Name;
-		TRefCountPtr<FRDGPooledBuffer> Buffer;
+		BufferType Buffer{};
 	};
 
-	/** Answers a request for one rendered frame. */
-	struct FResponse
+	/**
+	 * Answers a request for one rendered frame. Clients get it with pooled resources, see FResponse; inside the renderer,
+	 * the broker builds it with graph resources first.
+	 */
+	template<typename TextureType, typename BufferType>
+	struct TResponse
 	{
 		/** Frame index of the render as counted by FSceneViewFamily::FrameCounter. */
 		uint64 FrameNumber = 0;
@@ -163,8 +169,8 @@ namespace UE::Renderer::Requests
 		EResultCode ResultCode = EResultCode::NotFound;
 		FText Reason;
 
-		TArray<FResponseTexture, TInlineAllocator<1>> Textures;
-		TArray<FResponseBuffer, TInlineAllocator<1>> Buffers;
+		TArray<TResponseTexture<TextureType>, TInlineAllocator<1>> Textures;
+		TArray<TResponseBuffer<BufferType>, TInlineAllocator<1>> Buffers;
 
 		/** Additional CPU-side data. */
 		FInstancedStruct Data;
@@ -175,6 +181,10 @@ namespace UE::Renderer::Requests
 		 */
 		FInstancedStruct RequestParameters;
 	};
+
+	using FResponseTexture = TResponseTexture<TRefCountPtr<IPooledRenderTarget>>;
+	using FResponseBuffer = TResponseBuffer<TRefCountPtr<FRDGPooledBuffer>>;
+	using FResponse = TResponse<TRefCountPtr<IPooledRenderTarget>, TRefCountPtr<FRDGPooledBuffer>>;
 
 	/**
 	 * Keep this handle alive for as long as the contents of the textures in the response must not be overwritten.
@@ -240,6 +250,9 @@ namespace UE::Renderer::Requests
 
 		/** Takes a response from the request's response pool, if any is left. Called by the renderer, on the rendering thread. */
 		RENDERCORE_API TOptional<FResponse> TakePoolEntry(const FRequest& Request);
+
+		/** False for a request with a response pool of size zero, which is only answered in the render's graph and gets no queued responses. */
+		RENDERCORE_API bool HasResponsePool(const FRequest& Request);
 	}
 
 	/**
@@ -282,14 +295,16 @@ namespace UE::Renderer::Requests
 		/**
 		 * Replaces the response pool with Count responses without pre-allocated textures: the renderer draws outputs into 
 		 * renderer-owned textures, and at most Count responses are in flight. Do not call after request is submitted.
+		 * Zero is for requests the renderer makes of itself (FBroker::AddRequest): no response is queued, the answer is only read
+		 * in the render's graph with FBroker::GetPendingResponse, so its resources can stay transient.
 		 */
 		RENDERCORE_API void CreateDefaultResponsePool(int32 Count = DefaultMaxResponsesInFlight);
 
 		/**
 		 * Replaces the response pool with these slots, holding the client's textures the outputs are drawn into, matched
 		 * to outputs by name. Outputs without a client texture get a renderer-owned one. 
-		 * The number of responses in the array determines the maximum number of responses in flight. 
-		 * Do not call after request is submitted.
+		 * The number of responses in the array determines the maximum number of responses in flight; empty is like
+		 * CreateDefaultResponsePool(0). Do not call after request is submitted.
 		 */
 		RENDERCORE_API void SetResponsePool(TArray<FResponse>&& PoolResponses);
 
@@ -298,11 +313,15 @@ namespace UE::Renderer::Requests
 
 		friend void Private::EnqueueResponse(const FRequest& Request, FResponse&& Response);
 		friend TOptional<FResponse> Private::TakePoolEntry(const FRequest& Request);
+		friend bool Private::HasResponsePool(const FRequest& Request);
 
 		TSharedRef<TSpscQueue<FResponse>> Responses = MakeShared<TSpscQueue<FResponse>>();
 
 		/** After the request is submitted, only accessed on the rendering thread. */
 		TSharedRef<TSpscQueue<FResponse>> ResponsePool = MakeShared<TSpscQueue<FResponse>>();
+
+		/** Unset for a pool of size zero. Otherwise an empty pool means the responses are in flight. */
+		bool bHasResponsePool = true;
 	};
 
 	/** An endpoint a producer offered, for discovery. */

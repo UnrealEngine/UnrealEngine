@@ -344,6 +344,7 @@ class FVirtualShadowMapProjectionCS : public FVirtualShadowMapGlobalShader
 	static constexpr uint32 FlagPrefilteredDistantClipmap = 1u << 9;
 	static constexpr uint32 FlagPCSS                      = 1u << 10;
 	static constexpr uint32 FlagScaledResolution          = 1u << 11;
+	static constexpr uint32 FlagVisualizeNaniteOverdraw   = 1u << 12;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, SamplingParameters)
@@ -416,6 +417,7 @@ class FVirtualShadowMapProjectionCS : public FVirtualShadowMapGlobalShader
 		OutEnvironment.SetDefine(TEXT("FLAG_MODULATE_RGB"),                FlagModulateRGB);
 		OutEnvironment.SetDefine(TEXT("FLAG_VISUALIZE_OUTPUT"),            FlagVisualizeOutput);
 		OutEnvironment.SetDefine(TEXT("FLAG_VISUALIZE_CACHED_PAGES_ONLY"), FlagVisualizeCachedPagesOnly);
+		OutEnvironment.SetDefine(TEXT("FLAG_VISUALIZE_NANITE_OVERDRAW"),   FlagVisualizeNaniteOverdraw);
 		OutEnvironment.SetDefine(TEXT("FLAG_SMRT_EXTRAPOLATE_SLOPE"),      FlagSMRTExtrapolateSlope);
 		OutEnvironment.SetDefine(TEXT("FLAG_USE_TILE_LIST"),               FlagUseTileList);
 		OutEnvironment.SetDefine(TEXT("FLAG_FIRST_PERSON_SHADOW"),         FlagFirstPersonShadow);
@@ -725,17 +727,17 @@ static bool RenderVirtualShadowMapProjectionCommon(
 		&& VirtualShadowMapArray.ViewDebugData[ViewIndex].VisualizationOutput != nullptr;
 	if (bHasDebugData && InputType == EVirtualShadowMapProjectionInputType::GBuffer)
 	{
-		const FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
 		const FVirtualShadowMapArray::FViewVSMDebugData& Debug = VirtualShadowMapArray.ViewDebugData[ViewIndex];
 
 		int VisualizeVirtualShadowMapId = Debug.VisualizeLight.GetVirtualShadowMapId();
 
 		bDebugOutput = true;
-		PassParameters->VisualizeModeId = VisualizationData.GetActiveModeID();
+		PassParameters->VisualizeModeId = Debug.ProjectionModeID;
 		Flags |= GVisualizeCachedPagesOnly ? FVirtualShadowMapProjectionCS::FlagVisualizeCachedPagesOnly : 0u;
+		Flags |= VirtualShadowMapArray.bEnableNaniteVisualization ? FVirtualShadowMapProjectionCS::FlagVisualizeNaniteOverdraw : 0u;
 		PassParameters->VisualizeVirtualShadowMapId = VisualizeVirtualShadowMapId;
 
-		if (VSMVisualizeModeNeedsPostPass(VisualizationData.GetActiveModeID()) && Debug.PackedDataA && Debug.PackedDataB)
+		if (VSMVisualizeModeNeedsPostPass(Debug.ProjectionModeID) && Debug.PackedDataA && Debug.PackedDataB)
 		{
 			PassParameters->OutVisualizationPackedDataA = GraphBuilder.CreateUAV(Debug.PackedDataA);
 			PassParameters->OutVisualizationPackedDataB = GraphBuilder.CreateUAV(Debug.PackedDataB);

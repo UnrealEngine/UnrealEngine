@@ -30,6 +30,11 @@ class FInstanceCullingManager;
 struct FPersistentViewId;
 class FVirtualShadowMapSetupContext;
 
+namespace UE::Renderer::Requests
+{
+	class FRequest;
+}
+
 namespace Froxel
 {
 	class FRenderer;
@@ -287,12 +292,6 @@ private:
 	int FoundVirtualShadowMapId = INDEX_NONE;
 };
 
-enum class EVSMVisualizationPostPass
-{
-	PreEditorPrimitives,
-	PostEditorPrimitives
-};
-
 class FVirtualShadowMapArray
 {
 public:	
@@ -306,11 +305,13 @@ public:
 	FVirtualShadowMapArray(FScene& InScene);
 	~FVirtualShadowMapArray();
 
+	/** Offers the visualization endpoints for Views, which may be empty to offer none. */
 	void Initialize(
 		FRDGBuilder& GraphBuilder,
 		FVirtualShadowMapArrayCacheManager* InCacheManager,
 		bool bInEnabled,
-		const FEngineShowFlags& EngineShowFlags);
+		const FEngineShowFlags& EngineShowFlags,
+		TConstArrayView<FViewInfo> Views);
 
 	// Returns true if virtual shadow maps are enabled
 	bool IsEnabled() const
@@ -468,18 +469,6 @@ public:
 		bool bUpdateHZBMetaData,
 		TArray<Nanite::FPackedView,	SceneRenderingAllocator>& OutVirtualShadowViews) const;
 
-	// Add visualization composite pass, if enabled
-	bool IsVisualizePassEnabled(const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass) const;
-	FScreenPassTexture AddVisualizePass(
-		FRDGBuilder& GraphBuilder, 
-		const FViewInfo& View, 
-		int32 ViewIndex, 
-		EVSMVisualizationPostPass Pass, 
-		FSceneUniformBuffer& SceneUniformBuffer, 
-		FScreenPassTexture& SceneColor, 
-		const FScreenPassTexture& SceneDepth, 
-		FScreenPassRenderTarget& Output);
-
 	void RenderShadowCasterBounds(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer& SceneUniformBuffer, const FIntRect& ViewRect, FRDGTextureRef OutputColor, FRDGTextureRef OutputDepth, FRDGTextureRef SceneDepth);
 
 	//
@@ -553,25 +542,34 @@ public:
 
 	FRDGBufferRef StatsBufferRDG = nullptr;
 	FRDGBufferUAVRef StatsBufferUAV = nullptr;
-	FRDGBufferRef StatsNaniteBufferRDG = nullptr;
+
 
 	bool bEnableVisualization = false;
 	bool bEnableNaniteVisualization = false;
+	bool bStatsRequested = false;
 #if VSM_ENABLE_VISUALIZATION
-	// Debug visualization
-	struct FOverviewTile
+	// Defined in VirtualShadowMapVisualization.h: it holds an FEndpointOffer, and RenderBroker.h can't be included here because
+	// modules outside the engine include this header through SceneRendering.h without RenderCore's internal headers.
+	struct FVisualizationEndpoint;
+	static TConstArrayView<FVisualizationEndpoint> GetVisualizationEndpoints();
+
+	struct FVisualizationRequest
 	{
-		FRDGTextureRef ModeOutput = nullptr;
-		int32 ModeID = INDEX_NONE;
+		const UE::Renderer::Requests::FRequest* Request = nullptr;
+		// Into the GetVisualizationEndpoints table.
+		const FVisualizationEndpoint* Endpoint = nullptr;
 	};
 
 	// Per-view debug/visualization data.
 	struct FViewVSMDebugData
 	{
+		// The visualization mode the projection produces: VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW for the packed data the
+		// overview modes are drawn from, or a single mode. INDEX_NONE if no visualization was requested.
+		int32 ProjectionModeID = INDEX_NONE;
 		FRDGTextureRef VisualizationOutput = nullptr;
 		FVirtualShadowMapVisualizeLightSearch VisualizeLight;
-		// Per-tile colorized outputs for the overview visualization
-		TArray<FOverviewTile, TInlineAllocator<8>> OverviewTiles;
+		TArray<FVisualizationRequest, TInlineAllocator<8>> Requests;
+		const UE::Renderer::Requests::FRequest* StatsRequest = nullptr;
 		// Packed visualization data from the projection pass (used by the draw-false-color postpass)
 		FRDGTextureRef PackedDataA = nullptr;
 		FRDGTextureRef PackedDataB = nullptr;
@@ -583,6 +581,12 @@ private:
 	int32 AllocateShadowMapSlots(bool bSinglePageShadowMap, int32 Count);
 
 	void UpdateVisualizeLight(const TConstArrayView<FViewInfo>& Views, const FVisibleLightInfoArray& VisibleLightInfos);
+
+	// Offers the visualization endpoints and picks the visualization each view's projection produces.
+	void OfferVisualizations(TConstArrayView<FViewInfo> Views);
+
+	// Draws the requested visualizations and responds with them.
+	void RespondToVisualizationRequests(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
 
 	void AppendPhysicalPageList(FRDGBuilder& GraphBuilder, bool bEmptyToAvailable);
 

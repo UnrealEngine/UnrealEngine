@@ -6,6 +6,7 @@
 
 #include "SceneRendering.h"
 #include "RenderBroker.h"
+#include "RenderTargetViewModeCompositor.h"
 #include "CoreMinimal.h"
 #include "AmbientLightingVolumeRendering.h"
 #include "Annotations/AnnotationSceneExtension.h"
@@ -4128,6 +4129,13 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 {
 	check(!FDeferredUpdateResource::IsUpdateNeeded());
 
+	// Ahead of anything offering endpoints, so the systems see the view modes' requests.
+	ViewModeCompositor = MakeUnique<UE::Renderer::ViewModes::FRenderTargetViewModeCompositor>();
+	if (!ViewModeCompositor->AddRequests(*this))
+	{
+		ViewModeCompositor.Reset();
+	}
+
 	// This is called prior to scene update to avoid a race condition with the MDC caching task.
 	FVirtualTextureSystem::Get().CallPendingCallbacks();
 	FMaterialCacheTagProvider::Get().CallPendingCallbacks();
@@ -4378,6 +4386,65 @@ static void SetupDebugViewModes(TConstArrayView<FSceneRenderer*> Renderers)
 void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef ViewFamilyTexture)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "RenderFinish");
+
+#if SUPPORTS_VISUALIZE_TEXTURE
+	if(ViewFamily.EngineShowFlags.OnScreenDebug && ViewFamilyTexture)
+	{
+		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
+		{
+			const FViewInfo& View = Views[ViewIndex];
+
+			if(!View.IsPerspectiveProjection())
+			{
+				continue;
+			}
+
+			const FScreenPassRenderTarget Output(ViewFamilyTexture, View.UnconstrainedViewRect, ERenderTargetLoadAction::ELoad);
+
+			FVisualizeTexturePresent::PresentContent(GraphBuilder, View, Output);
+		}
+	}
+#endif //SUPPORTS_VISUALIZE_TEXTURE
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (ViewFamilyTexture && GAreScreenMessagesEnabled && !GEngine->bSuppressMapWarnings)
+	{
+		FFXSystemInterface* FXInterface = Scene->GetFXSystem();
+		if (FXInterface && FXInterface->ShouldDebugDraw_RenderThread())
+		{
+			for (const FViewInfo& View : Views)
+			{
+				if (!View.bIsReflectionCapture && !View.bIsSceneCapture)
+				{
+					const FScreenPassRenderTarget Output(ViewFamilyTexture, View.UnconstrainedViewRect, ERenderTargetLoadAction::ELoad);
+					FXInterface->DrawDebug_RenderThread(GraphBuilder, (const FSceneView&)View, Output);
+				}
+			}
+		}
+	}
+#endif
+
+	{
+		SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_ViewExtensionPostRenderView);
+		for(int32 ViewExt = 0; ViewExt < ViewFamily.ViewExtensions.Num(); ++ViewExt)
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "ViewFamilyExtension(%d)", ViewExt);
+			ISceneViewExtension& ViewExtension = *ViewFamily.ViewExtensions[ViewExt];
+			ViewExtension.PostRenderViewFamily_RenderThread(GraphBuilder, ViewFamily);
+
+			for(int32 ViewIndex = 0; ViewIndex < ViewFamily.Views.Num(); ++ViewIndex)
+			{
+				RDG_EVENT_SCOPE(GraphBuilder, "ViewExtension(%d)", ViewIndex);
+				ViewExtension.PostRenderView_RenderThread(GraphBuilder, Views[ViewIndex]);
+			}
+		}
+	}
+
+	// After the visualizations above, which full-screen view modes replace, and before the on-screen messages, which stay readable on top.
+	if (ViewModeCompositor)
+	{
+		ViewModeCompositor->ComposeViewFamily(GraphBuilder, *this, ViewFamilyTexture);
+	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (ViewFamilyTexture)
@@ -4833,10 +4900,6 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 #endif
 						OnGetOnScreenMessages.Broadcast(Writer);
 					});
-					if (bFxDebugDraw)
-					{
-						FXInterface->DrawDebug_RenderThread(GraphBuilder, (const FSceneView&)View, Output);
-					}
 				}
 			}
 		}
@@ -4880,40 +4943,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 #if SUPPORTS_VISUALIZE_TEXTURE
 	// clear the commands
 	bHasRequestedToggleFreeze = false;
-
-	if(ViewFamily.EngineShowFlags.OnScreenDebug && ViewFamilyTexture)
-	{
-		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
-		{
-			const FViewInfo& View = Views[ViewIndex];
-
-			if(!View.IsPerspectiveProjection())
-			{
-				continue;
-			}
-
-			const FScreenPassRenderTarget Output(ViewFamilyTexture, View.UnconstrainedViewRect, ERenderTargetLoadAction::ELoad);
-
-			FVisualizeTexturePresent::PresentContent(GraphBuilder, View, Output);
-		}
-	}
-#endif //SUPPORTS_VISUALIZE_TEXTURE
-
-	{
-		SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_ViewExtensionPostRenderView);
-		for(int32 ViewExt = 0; ViewExt < ViewFamily.ViewExtensions.Num(); ++ViewExt)
-		{
-			RDG_EVENT_SCOPE(GraphBuilder, "ViewFamilyExtension(%d)", ViewExt);
-			ISceneViewExtension& ViewExtension = *ViewFamily.ViewExtensions[ViewExt];
-			ViewExtension.PostRenderViewFamily_RenderThread(GraphBuilder, ViewFamily);
-
-			for(int32 ViewIndex = 0; ViewIndex < ViewFamily.Views.Num(); ++ViewIndex)
-			{
-				RDG_EVENT_SCOPE(GraphBuilder, "ViewExtension(%d)", ViewIndex);
-				ViewExtension.PostRenderView_RenderThread(GraphBuilder, Views[ViewIndex]);
-			}
-		}
-	}
+#endif
 
 #if RHI_RAYTRACING
 	GraphBuilder.AddPostExecuteCallback([this]
@@ -4975,11 +5005,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		}
 	}
 
-	// The renderer outlives the graph.
-	GraphBuilder.AddPostExecuteCallback([this]
-	{
-		RenderBroker->Finish();
-	});
+	RenderBroker->Finish(GraphBuilder);
 }
 
 void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type BasePassDepthStencilAccess, FViewCommands& ViewCommands, FInstanceCullingManager& InstanceCullingManager)

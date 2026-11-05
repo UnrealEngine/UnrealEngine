@@ -333,8 +333,8 @@ public:
 	}
 
 	bool IsAccumulatingStats();
-	bool IsVisualizePassEnabled(const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass) const;
-	FScreenPassTexture AddVisualizePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass, FScreenPassTexture& SceneColor, FScreenPassRenderTarget& Output);
+	/** Takes the Nanite performance feedback diagnostics received since the last call, a line each. */
+	TArray<FString> TakeNPFDiagnosticMessages();
 
 	using FInstanceGPULoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
 

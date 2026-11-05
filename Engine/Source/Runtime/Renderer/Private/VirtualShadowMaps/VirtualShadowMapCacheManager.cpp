@@ -73,14 +73,6 @@
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "VirtualShadowMaps/VirtualShadowMapShaders.h"
 
-#if VSM_ENABLE_VISUALIZATION
-#include "Engine/Font.h"
-#include "Fonts/SlateFontInfo.h"
-#include "Engine/Canvas.h"
-#include "CanvasItem.h"
-#include "CanvasTypes.h"
-#endif
-
 #define LOCTEXT_NAMESPACE "VirtualShadowMapCacheManager"
 CSV_DECLARE_CATEGORY_EXTERN(VSM);
 
@@ -245,17 +237,23 @@ static const char *VirtualShadowMap_StatNames[] =
 	"NANITE_INSTANCES_POST",
 	"WPO_CONSIDERED_PAGES",
 	"OVERFLOW_FLAGS",
-	"TMP_1",
+	"PREFILTERED_DISTANT_PAGES",
+	"MAX_PHYSICAL_PAGES",
+	"GLOBAL_RESOLUTION_LOD_BIAS",
+	"COMPUTE_THROTTLE",
+	"HISTOGRAM_MAX",
+	"HISTOGRAM_NON_ZERO_BINS",
 	"TMP_2",
 	"TMP_3",
 };
 static_assert(UE_ARRAY_COUNT(VirtualShadowMap_StatNames) == VSM_STAT_NUM, "Stat text name array length mismatch!");
 
-
-namespace Nanite
+/** Whether a stat holds the bits of a float rather than an integer. */
+static bool IsFloatStat(uint32 StatIndex)
 {
-	extern bool IsStatFilterActive(const FString& FilterName);
+	return StatIndex == VSM_STAT_GLOBAL_RESOLUTION_LOD_BIAS || StatIndex == VSM_STAT_COMPUTE_THROTTLE;
 }
+
 
 void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
 	const FVirtualShadowMapPerLightCacheEntry& PerLightEntry,
@@ -797,7 +795,14 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 						FCsvProfilerTrace::OutputInlineStat(StatName, StatCatIndex);
 					}
 #endif
-					FCsvProfiler::RecordCustomStat(StatName, StatCatIndex, int32(Stats[StatIndex]), ECsvCustomStatOp::Set);
+					if (IsFloatStat(StatIndex))
+					{
+						FCsvProfiler::RecordCustomStat(StatName, StatCatIndex, FMath::AsFloat(Stats[StatIndex]), ECsvCustomStatOp::Set);
+					}
+					else
+					{
+						FCsvProfiler::RecordCustomStat(StatName, StatCatIndex, int32(Stats[StatIndex]), ECsvCustomStatOp::Set);
+					}
 				}
 				bRegisteredInlineStats = true;
 			}
@@ -953,92 +958,15 @@ FVirtualShadowMapArrayCacheManager::~FVirtualShadowMapArrayCacheManager()
 #endif
 }
 
-bool FVirtualShadowMapArrayCacheManager::IsVisualizePassEnabled(const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass) const
+TArray<FString> FVirtualShadowMapArrayCacheManager::TakeNPFDiagnosticMessages()
 {
 #if !UE_BUILD_SHIPPING
-	return Pass == EVSMVisualizationPostPass::PostEditorPrimitives && (FVirtualShadowMap::GetEnabledStatSections() & EVSMStatSection::Clusters);
+	TArray<FString> Messages = NPFDiagnosticMessages;
+	NPFDiagnosticMessages.SetNum(0, EAllowShrinking::No);
+	return Messages;
 #else
-	return false;
+	return {};
 #endif
-}
-
-FScreenPassTexture FVirtualShadowMapArrayCacheManager::AddVisualizePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, EVSMVisualizationPostPass Pass, FScreenPassTexture& SceneColor, FScreenPassRenderTarget& Output)
-{
-#if !UE_BUILD_SHIPPING
-	if (Pass == EVSMVisualizationPostPass::PostEditorPrimitives && (FVirtualShadowMap::GetEnabledStatSections() & EVSMStatSection::Clusters))
-	{
-		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("NPFDiagnostics"), View, Output,
-			[&](FCanvas& Canvas)
-			{
-				const float DPIScale = Canvas.GetDPIScale();
-				Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-				auto DrawColorTile = [&](float X, float Y, float Width, float Height, const FLinearColor& Color)
-				{
-					Canvas.DrawTile(X / DPIScale, Y / DPIScale, Width / DPIScale, Height / DPIScale, 0, 0, 0, 0, Color);
-				};
-
-				auto MeasureString = [&](FStringView Text, int FontSize = -1, const UFont* Font = GetStatsFont())
-				{
-					FCanvasTextStringViewItem TextItem(FVector2D::ZeroVector, Text, Font, FLinearColor::Transparent);
-					
-					TextItem.bOutlined = true;
-					TextItem.OutlineColor = FLinearColor::Transparent;
-					if (FontSize > 0)
-					{
-						TextItem.SlateFontInfo = Font->GetLegacySlateFontInfo();
-						TextItem.SlateFontInfo->Size = FontSize;
-					}
-
-					Canvas.DrawItem(TextItem);
-					return TextItem.DrawnSize;
-				};
-
-				auto DrawString = [&](float X, float Y, FStringView Text, int FontSize = -1, const FLinearColor& Color = FLinearColor::White, const UFont* Font = GetStatsFont())
-				{
-					FCanvasTextStringViewItem TextItem(FVector2D(X / DPIScale, Y / DPIScale), Text, Font, Color);
-					
-					TextItem.bOutlined = true;
-					TextItem.OutlineColor = FLinearColor::Black;
-					if (FontSize > 0)
-					{
-						TextItem.SlateFontInfo = Font->GetLegacySlateFontInfo();
-						TextItem.SlateFontInfo->Size = FontSize;
-					}
-
-					Canvas.DrawItem(TextItem);
-					return TextItem.DrawnSize;
-				};
-
-				FVector2D MessageBoxSize;
-				{
-					FIntPoint MessageBoxCharacters {0, NPFDiagnosticMessages.Num()};
-					for (const FString& Message : NPFDiagnosticMessages)
-					{
-						MessageBoxCharacters.X = FMath::Max(MessageBoxCharacters.X, Message.Len());
-					}
-
-					FVector2D CharSize = MeasureString(TEXT("A"), 8, GEngine->GetMonospaceFont());
-					MessageBoxSize = CharSize * MessageBoxCharacters + FVector2D(10, 10);
-				}
-				
-				int BaselineX = 10;
-				int BaselineY = Canvas.GetViewRect().Height() - (Canvas.GetViewRect().Height() / 3);
-				BaselineY = FMath::Min(BaselineY, Canvas.GetViewRect().Height() - (MessageBoxSize.Y + 10));
-				FLinearColor MessageBoxColor(0.1f, 0.1f, 0.1f, 0.4f);
-
-				DrawColorTile(BaselineX, BaselineY, MessageBoxSize.X, MessageBoxSize.Y, MessageBoxColor);
-				int Y = 0;
-				for (const FString& Message : NPFDiagnosticMessages)
-				{
-					Y += DrawString(BaselineX, BaselineY + Y, Message, 8, FLinearColor::White, GEngine->GetMonospaceFont()).Y;
-				}
-			});
-		NPFDiagnosticMessages.SetNum(0, EAllowShrinking::No);
-	}
-#endif
-
-	return Output;
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1372,7 +1300,6 @@ class FVirtualSmCopyStatsCS : public FVirtualShadowMapGlobalShader
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InStatsBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteStats>, NaniteStatsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, AccumulatedStatsBufferOut)
 	END_SHADER_PARAMETER_STRUCT()
 	
@@ -1472,8 +1399,6 @@ void FVirtualShadowMapArrayCacheManager::ExtractFrameData(
 				Clipmap->UpdateCachedFrameData();
 			}
 		}
-
-		ExtractStats(GraphBuilder, VirtualShadowMapArray);
 	}
 	
 	// Clear out the referenced light flags since this render is finishing
@@ -1523,20 +1448,6 @@ void FVirtualShadowMapArrayCacheManager::ExtractStats(FRDGBuilder& GraphBuilder,
 		PassParameters->InStatsBuffer = GraphBuilder.CreateSRV(VirtualShadowMapArray.StatsBufferRDG, PF_R32_UINT);
 		PassParameters->AccumulatedStatsBufferOut = GraphBuilder.CreateUAV(AccumulatedStatsBufferRDG, PF_R32_UINT);
 
-		// Dummy data
-		PassParameters->NaniteStatsBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<FNaniteStats>(GraphBuilder));
-
-		// Optionally pull in some nanite stats too
-		// NOTE: This only works if nanite is set to gather stats from the VSM pass!
-		// i.e. run "NaniteStats VirtualShadowMaps" before starting accumulation
-		if (Nanite::IsStatFilterActive(TEXT("VirtualShadowMaps")))
-		{
-			TRefCountPtr<FRDGPooledBuffer> NaniteStatsBuffer = Nanite::GGlobalResources.GetStatsBufferRef();
-			if (NaniteStatsBuffer)
-			{
-				PassParameters->NaniteStatsBuffer = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(NaniteStatsBuffer));
-			}
-		}
 
 		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FVirtualSmCopyStatsCS>();
 
@@ -1609,7 +1520,8 @@ void FVirtualShadowMapArrayCacheManager::ExtractStats(FRDGBuilder& GraphBuilder,
 						StringToPrint += TEXT(",");
 					}
 
-					StringToPrint += FString::Printf(TEXT("%d"), Tmp[1 + Ind * VSM_STAT_NUM + StatInd]);
+					const uint32 Value = Tmp[1 + Ind * VSM_STAT_NUM + StatInd];
+					StringToPrint += IsFloatStat(StatInd) ? FString::SanitizeFloat(FMath::AsFloat(Value)) : FString::Printf(TEXT("%d"), Value);
 				}
 
 				StringToPrint += TEXT("\n");

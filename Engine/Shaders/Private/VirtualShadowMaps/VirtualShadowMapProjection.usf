@@ -771,7 +771,7 @@ void OutputVisualize(
 
 		FVirtualShadowMapSampleResult RawResult = SampleVirtualShadowMapTranslatedWorld(VirtualShadowMapId, TranslatedWorldPosition);
 		uint OverdrawCount = 0;
-		if (all(RawResult.PhysicalTexelAddress.xy < uint2(VirtualShadowMap.PhysicalPoolSize)))
+		if ((Flags & FLAG_VISUALIZE_NANITE_OVERDRAW) != 0u && all(RawResult.PhysicalTexelAddress.xy < uint2(VirtualShadowMap.PhysicalPoolSize)))
 		{
 			OverdrawCount = VirtualShadowMap.PhysicalPagePool.Load(uint4(RawResult.PhysicalTexelAddress.xy, 2, 0)); // See FVisBufferPixel::WriteOverdraw
 		}

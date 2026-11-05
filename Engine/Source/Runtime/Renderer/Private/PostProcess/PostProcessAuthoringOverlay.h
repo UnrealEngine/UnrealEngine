@@ -4,6 +4,7 @@
 
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessCompositePrimitivesCommon.h"
+#include "PostProcess/PostProcessEndpoints.h"
 #include "SceneUtils.h"
 
 class FInstanceCullingManager;
@@ -33,21 +34,6 @@ struct FAuthoringOverlayLayers
 FAuthoringOverlayLayers GetAuthoringOverlayLayers(const FViewInfo& View, EShadingPath ShadingPath);
 
 #if UE_ENABLE_DEBUG_DRAWING
-// How the scene color reaching the overlay composite is encoded.
-enum class EAuthoringOverlaySceneColorEncoding : uint8
-{
-	// Encoded for the view family's output device by the tonemapper (sRGB, Rec.709, PQ, scRGB, linear, ...).
-	OutputDevice,
-
-	// Display-referred with the display gamma only: gamma-only tonemapper, or scene color that bypassed the tonemapper
-	// (debug view modes, mobile LDR, ...).
-	DisplayGamma,
-
-	// Linear when sampled: sRGB scene color texture that bypassed the tonemapper (mobile LDR with sRGB scene color).
-	// Hardware decodes on read and encodes on write, so the overlay is blended as is.
-	Linear,
-};
-
 struct FAuthoringOverlayPassInputs
 {
 	// [Required] Layers to draw, see GetAuthoringOverlayLayers. Selection outlines are only drawn WITH_EDITOR; editor and debug
@@ -91,10 +77,11 @@ struct FAuthoringOverlayPassInputs
 	bool bUseMetalMSAAHDRDecode = false;
 
 	// [Required] How SceneColor is encoded, so the overlay can be transformed to match it.
-	EAuthoringOverlaySceneColorEncoding SceneColorEncoding = EAuthoringOverlaySceneColorEncoding::DisplayGamma;
+	EDisplayColorEncoding SceneColorEncoding = EDisplayColorEncoding::DisplayGamma;
 };
 
 // Draws selection outlines, editor and debug primitives into the authoring overlay, and composites it onto scene color.
+// Answers requests for PostProcess.AuthoringOverlay.
 FScreenPassTexture AddAuthoringOverlayPasses(
 	FRDGBuilder& GraphBuilder,
 	const FSceneRendererBase& SceneRenderer,

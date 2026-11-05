@@ -1830,7 +1830,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// Important that this uses consistent logic throughout the frame, so evaluate once and pass in the flag from here
 			// NOTE: Must be done after  system texture initialization
 			const bool bEnableVirtualShadowMaps =ViewFamily.EngineShowFlags.DynamicShadows && !bHasRayTracedOverlay;
-			VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), bEnableVirtualShadowMaps, ViewFamily.EngineShowFlags);
+			VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), bEnableVirtualShadowMaps, ViewFamily.EngineShowFlags, Views);
 	
 			if (InitViewTaskDatas.LumenFrameTemporaries)
 			{
@@ -1933,9 +1933,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 #if !UE_BUILD_SHIPPING
 			const bool bNaniteVisualizationRequested = NaniteVisualization.IsRequested() && ViewFamily.EngineShowFlags.VisualizeNanite;
-			const bool bVSMNaniteOverdrawRequested = ViewFamily.EngineShowFlags.VisualizeVirtualShadowMap
-				&& GetVirtualShadowMapVisualizationData().GetActiveModeID() == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW;
-			if ((bNaniteVisualizationRequested || bVSMNaniteOverdrawRequested) && !FNaniteVisualizationData::AreRasterVisualizeShadersAvailable())
+			if (bNaniteVisualizationRequested && !FNaniteVisualizationData::AreRasterVisualizeShadersAvailable())
 			{
 				OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter)->void
 				{

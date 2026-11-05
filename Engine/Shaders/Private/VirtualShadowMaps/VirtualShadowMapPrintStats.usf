@@ -11,9 +11,13 @@
 
 #define VSM_GENERATE_STATS_GROUPSIZE 128
 
+// Read by PrintVirtualSmStatsCS. LogVirtualSmStatsCS uses OutStatsBuffer, as it writes the stats for the Shadow.Virtual.Stats endpoint and the stats message.
 StructuredBuffer<uint>	InStatsBuffer;
 // Rectangles bounding (allocated) pages for each mip level
 StructuredBuffer<uint4> AllocatedPageRectBounds;
+
+// Set if the Shadow.Virtual.Stats endpoint is requested.
+uint bPackStats;
 
 // From cvar, used to determine which stats are shown
 // 1 = all
@@ -99,7 +103,7 @@ void SendStatusMessage()
 {
 	FGPUMessageWriter Mw = GPUMessageBegin(StatusMessageId, 2U);
 	GPUMessageWriteItem(Mw, VSM_STATUS_MSG_OVERFLOW);
-	GPUMessageWriteItem(Mw, InStatsBuffer[VSM_STAT_OVERFLOW_FLAGS]);
+	GPUMessageWriteItem(Mw, OutStatsBuffer[VSM_STAT_OVERFLOW_FLAGS]);
 }
 
 void SendStatsMessage()
@@ -107,29 +111,19 @@ void SendStatsMessage()
 	uint MessageSize = 2U + VSM_STAT_NUM + (MAX_PAGE_AREA_DIAGNOSTIC_SLOTS * 2U) + (MAX_NPF_DIAGNOSTIC_SLOTS_SINGLEPAGE + MAX_NPF_DIAGNOSTIC_SLOTS_MULTIPAGE) * 2U;
 	FGPUMessageWriter Mw = GPUMessageBegin(StatsMessageId, MessageSize);
 
-	uint ClustersHW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_HW_CLUSTERS];
-	uint ClustersSW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_SW_CLUSTERS];
-
 	// Culling stats
 	GPUMessageWriteItem(Mw, NaniteStats[0].NumTris);
 	GPUMessageWriteItem(Mw, NaniteStats[0].NumMainInstancesPostCull);
 
-	int Stat = 0;
-	for (; Stat < VSM_STAT_NANITE_CLUSTERS_HW; ++Stat)
+	for (uint Stat = 0; Stat < VSM_STAT_NUM; ++Stat)
 	{
-		GPUMessageWriteItem(Mw, InStatsBuffer[Stat]);
-	}
-	GPUMessageWriteItem(Mw, ClustersHW);
-	GPUMessageWriteItem(Mw, ClustersSW);
-	for (; Stat < VSM_STAT_NUM; ++Stat)
-	{
-		GPUMessageWriteItem(Mw, InStatsBuffer[Stat]);
+		GPUMessageWriteItem(Mw, OutStatsBuffer[Stat]);
 	}
 
 	// Large page area instances
 	for (uint Index = 0; Index < MAX_PAGE_AREA_DIAGNOSTIC_SLOTS * 2U; ++Index)
 	{
-		GPUMessageWriteItem(Mw, InStatsBuffer[VSM_STAT_NUM + Index]);
+		GPUMessageWriteItem(Mw, OutStatsBuffer[VSM_STATS_PAGE_AREA_DIAGNOSTICS_OFFSET + Index]);
 	}
 
 
@@ -162,6 +156,9 @@ void SendStatsMessage()
 }
 
 #define NANITE_GEO_HISTOGRAM_NUM_BINS (VSM_GENERATE_STATS_GROUPSIZE*2)
+#if NANITE_GEO_HISTOGRAM_NUM_BINS != VSM_STATS_HISTOGRAM_NUM_BINS
+#error The histogram must match the stats buffer.
+#endif
 
 groupshared uint NaniteGeoHistogramHWClusters[NANITE_GEO_HISTOGRAM_NUM_BINS];
 groupshared uint NaniteGeoHistogramSWClusters[NANITE_GEO_HISTOGRAM_NUM_BINS];
@@ -218,7 +215,53 @@ void BuildNaniteGeoHistogram(uint ThreadId)
 	GroupMemoryBarrierWithGroupSync();
 }
 
-void PrintStats()
+// Writes the histogram and the stats only gathered here, for the Shadow.Virtual.Stats endpoint and the stats message.
+void PackStats(uint ThreadId)
+{
+	for (int Index = ThreadId; Index < NANITE_GEO_HISTOGRAM_NUM_BINS; Index += VSM_GENERATE_STATS_GROUPSIZE)
+	{
+		bool bIsSinglePage = Index < VSM_GENERATE_STATS_GROUPSIZE;
+		FVirtualShadowMapHandle VSMHandle;
+		if (bIsSinglePage)
+		{
+			VSMHandle = FVirtualShadowMapHandle::MakeFromId(Index);
+		}
+		else
+		{
+			VSMHandle = FVirtualShadowMapHandle::MakeFromFullIndex(Index - VSM_GENERATE_STATS_GROUPSIZE);
+		}
+		float ThrottleIntensity = 0.0f;
+		// The throttle buffer has an entry per shadow map slot, like the Nanite performance feedback: bins past the allocated
+		// full shadow maps have none.
+		if (bThrottlingEnabled && VSMHandle.GetDataIndex() < NanitePerformanceFeedbackNumEntries)
+		{
+			ThrottleIntensity = asfloat(ThrottleBuffer[VSM_TB_SIZEOF_HEADER + VSM_TB_SIZEOF_ENTRY * VSMHandle.GetDataIndex() + VSM_TB_ENTRY_THROTTLE]);
+		}
+
+		const uint Bin = VSM_STATS_HISTOGRAM_OFFSET + Index * VSM_STATS_SIZEOF_HISTOGRAM_BIN;
+		OutStatsBuffer[Bin + VSM_STATS_HISTOGRAM_BIN_HW_CLUSTERS] = NaniteGeoHistogramHWClusters[Index];
+		OutStatsBuffer[Bin + VSM_STATS_HISTOGRAM_BIN_SW_CLUSTERS] = NaniteGeoHistogramSWClusters[Index];
+		OutStatsBuffer[Bin + VSM_STATS_HISTOGRAM_BIN_THROTTLE] = asuint(ThrottleIntensity);
+	}
+
+	if (ThreadId == 0)
+	{
+		OutStatsBuffer[VSM_STAT_MAX_PHYSICAL_PAGES] = VirtualShadowMap.MaxPhysicalPages;
+		OutStatsBuffer[VSM_STAT_GLOBAL_RESOLUTION_LOD_BIAS] = asuint(VirtualShadowMap.GlobalResolutionLodBias);
+		OutStatsBuffer[VSM_STAT_COMPUTE_THROTTLE] = asuint(bThrottlingEnabled ? asfloat(ThrottleBuffer[VSM_TB_HEADER_TOTAL_THROTTLE]) : 0.0f);
+		OutStatsBuffer[VSM_STAT_NANITE_CLUSTERS_HW] = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_HW_CLUSTERS];
+		OutStatsBuffer[VSM_STAT_NANITE_CLUSTERS_SW] = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_SW_CLUSTERS];
+		OutStatsBuffer[VSM_STAT_NANITE_TRIANGLES] = NaniteStats[0].NumTris;
+		OutStatsBuffer[VSM_STAT_NANITE_INSTANCES_MAIN] = NaniteStats[0].NumMainInstancesPostCull;
+		OutStatsBuffer[VSM_STAT_NANITE_INSTANCES_POST] = NaniteStats[0].NumPostInstancesPostCull;
+		OutStatsBuffer[VSM_STAT_HISTOGRAM_MAX] = NaniteGeoHistogramMax;
+		OutStatsBuffer[VSM_STAT_HISTOGRAM_NON_ZERO_BINS] = NaniteGeoHistogramNonZeroBins;
+	}
+}
+
+// Draws the stats buffer exported by the Shadow.Virtual.Stats endpoint.
+[numthreads(1, 1, 1)]
+void PrintVirtualSmStatsCS()
 {
 	const bool bShowBasic              = (ShowStatsValue & EVSMStatSection::Basic) > 0;
 	const bool bShowPhysicalPages      = (ShowStatsValue & EVSMStatSection::PhysicalPages) > 0;
@@ -237,7 +280,7 @@ void PrintStats()
 		Context.Pos.x = HeadlineX;
 		Print(Context, TEXT("Physical Pages"), FontWhite);
 		Context.Pos.x = ValueX;
-		PrintLeftAlign(Context, VirtualShadowMap.MaxPhysicalPages);
+		PrintLeftAlign(Context, InStatsBuffer[VSM_STAT_MAX_PHYSICAL_PAGES]);
 		Newline(Context);
 
 		Context.Pos.x = ItemX;
@@ -326,15 +369,11 @@ void PrintStats()
 		Context.Pos.x = HeadlineX;
 		Print(Context, TEXT("Global Resolution Bias   "), FontWhite);
 		Context.Pos.x = ValueX;
-		PrintLeftAlign(Context, VirtualShadowMap.GlobalResolutionLodBias);
+		PrintLeftAlign(Context, asfloat(InStatsBuffer[VSM_STAT_GLOBAL_RESOLUTION_LOD_BIAS]));
 		Newline(Context);
 	}
 
-	float GlobalComputeThrottleIntensity = 0.0f;
-	if (bThrottlingEnabled)
-	{
-		GlobalComputeThrottleIntensity = asfloat(ThrottleBuffer[VSM_TB_HEADER_TOTAL_THROTTLE]);
-	}
+	const float GlobalComputeThrottleIntensity = asfloat(InStatsBuffer[VSM_STAT_COMPUTE_THROTTLE]);
 
 	Context.Pos.x = HeadlineX;
 	Print(Context, TEXT("Compute Throttle"), FontWhite);
@@ -391,8 +430,9 @@ void PrintStats()
 		Newline(Context);
 	}
 
-	uint ClustersHW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_HW_CLUSTERS];
-	uint ClustersSW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_SW_CLUSTERS];
+	const uint ClustersHW = InStatsBuffer[VSM_STAT_NANITE_CLUSTERS_HW];
+	const uint ClustersSW = InStatsBuffer[VSM_STAT_NANITE_CLUSTERS_SW];
+	const uint HistogramNonZeroBins = InStatsBuffer[VSM_STAT_HISTOGRAM_NON_ZERO_BINS];
 
 	if (bShowBasic && !bShowNaniteClusters)
 	{
@@ -421,9 +461,9 @@ void PrintStats()
 	Newline(Context);
 	
 	float2 HistogramScale = float2(4, 200);
-	uint HistogramMax = max(4096U, 2U << firstbithigh(NaniteGeoHistogramMax));
+	uint HistogramMax = max(4096U, 2U << firstbithigh(InStatsBuffer[VSM_STAT_HISTOGRAM_MAX]));
 	float4 HistogramMaxIndicatorColor = float4(GreenToRedTurbo((firstbithigh(HistogramMax) - 12) / 4.0f), 1.0); // green to red, 4096 to 32768
-	if (NaniteGeoHistogramNonZeroBins < 64)
+	if (HistogramNonZeroBins < 64)
 	{
 		HistogramScale.x = 8;
 	}
@@ -438,30 +478,16 @@ void PrintStats()
 	Context.Pos *= float2(Context.Config.Resolution);
 	float4 HistogramRect = float4(
 		Context.Pos,
-		Context.Pos + float2(HistogramScale.x * max(50, NaniteGeoHistogramNonZeroBins), HistogramScale.y)
+		Context.Pos + float2(HistogramScale.x * max(50, HistogramNonZeroBins), HistogramScale.y)
 	);
 	AddFilledQuadSS(Context, HistogramRect.xy, HistogramRect.zw, float4(HistogramMaxIndicatorColor.rgb * 0.25,0.4));
 	Context.Pos.y += HistogramScale.y;
-	for (int Index = 0; Index < NANITE_GEO_HISTOGRAM_NUM_BINS; Index++)
+	for (int Index = 0; Index < VSM_STATS_HISTOGRAM_NUM_BINS; Index++)
 	{
-		float HWClusters = (NaniteGeoHistogramHWClusters[Index] / float(HistogramMax)) * HistogramScale.y;
-		float SWClusters = (NaniteGeoHistogramSWClusters[Index] / float(HistogramMax)) * HistogramScale.y;
-		
-		bool bIsSinglePage = Index < VSM_GENERATE_STATS_GROUPSIZE;
-		FVirtualShadowMapHandle VSMHandle;
-		if (bIsSinglePage)
-		{
-			VSMHandle = FVirtualShadowMapHandle::MakeFromId(Index);
-		}
-		else
-		{
-			VSMHandle = FVirtualShadowMapHandle::MakeFromFullIndex(Index - VSM_GENERATE_STATS_GROUPSIZE);
-		}
-		float ThrottleIntensity = 0.0f;
-		if (bThrottlingEnabled)
-		{
-			ThrottleIntensity = asfloat(ThrottleBuffer[VSM_TB_SIZEOF_HEADER + VSM_TB_SIZEOF_ENTRY * VSMHandle.GetDataIndex() + VSM_TB_ENTRY_THROTTLE]);
-		}
+		const uint Bin = VSM_STATS_HISTOGRAM_OFFSET + Index * VSM_STATS_SIZEOF_HISTOGRAM_BIN;
+		float HWClusters = (InStatsBuffer[Bin + VSM_STATS_HISTOGRAM_BIN_HW_CLUSTERS] / float(HistogramMax)) * HistogramScale.y;
+		float SWClusters = (InStatsBuffer[Bin + VSM_STATS_HISTOGRAM_BIN_SW_CLUSTERS] / float(HistogramMax)) * HistogramScale.y;
+		float ThrottleIntensity = asfloat(InStatsBuffer[Bin + VSM_STATS_HISTOGRAM_BIN_THROTTLE]);
 
 		bool bHasClusterData = HWClusters > 0 || SWClusters > 0;
 
@@ -474,8 +500,6 @@ void PrintStats()
 	Newline(Context);
 }
 }
-
-
 
 #if VSM_GENERATE_STATS
 [numthreads(VSM_GENERATE_STATS_GROUPSIZE, 1, 1)]
@@ -490,19 +514,17 @@ void LogVirtualSmStatsCS(uint ThreadId : SV_DispatchThreadID)
 	}
 	
 #if VSM_GENERATE_STATS
-	if (ThreadId == 0 && StatsMessageId != INDEX_NONE)
-	{
-		SendStatsMessage();
-	}
-
-	if (ShowStatsValue > 0U)
+	// The stats message includes the stats PackStats writes, so they're packed first.
+	const bool bSendStatsMessage = StatsMessageId != INDEX_NONE;
+	if (bPackStats || bSendStatsMessage)
 	{
 		BuildNaniteGeoHistogram(ThreadId);
+		PackStats(ThreadId);
+	}
 
-		if (ThreadId == 0)
-		{
-			PrintStats();
-		}
+	if (ThreadId == 0 && bSendStatsMessage)
+	{
+		SendStatsMessage();
 	}
 #endif
 }
