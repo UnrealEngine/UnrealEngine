@@ -246,7 +246,7 @@ FShaderType::FShaderType(
 	GetOverrideJobPriorityType InGetOverrideJobPriorityRef,
 #endif // WITH_EDITOR
 	uint32 InTypeSize,
-	const FShaderParametersMetadata* InRootParametersMetadata
+	FShaderTypeRootParametersMetadata InRootParametersMetadata
 #if WITH_EDITOR
 	, GetPermutationIdStringType InGetPermutationIdStringRef
 #endif
@@ -277,7 +277,12 @@ FShaderType::FShaderType(
 	, GetOverrideJobPriorityRef(InGetOverrideJobPriorityRef)
 	, GetPermutationIdStringRef(InGetPermutationIdStringRef)
 #endif // WITH_EDITOR
-	, RootParametersMetadata(InRootParametersMetadata)
+#if UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+	, RootParametersMetadata(InRootParametersMetadata.Metadata)
+	, RootParametersMetadataAccessor(InRootParametersMetadata.Accessor)
+#else
+	, RootParametersMetadata(static_cast<const FShaderParametersMetadata*>(InRootParametersMetadata))
+#endif
 	, GlobalListLink(this)
 {
 	FTypeLayoutDesc::Register(InTypeLayout);
@@ -300,6 +305,21 @@ FShaderType::FShaderType(
 #endif
 	AddToTypeLists();
 }
+
+#if UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+const FShaderParametersMetadata* FShaderType::BuildRootParametersMetadata() const
+{
+	if (FShaderTypeRootParametersMetadata::FAccessor Accessor = RootParametersMetadataAccessor.load(std::memory_order_acquire))
+	{
+		// The accessor returns a function-local static, so threads that race here all get the same pointer.
+		const FShaderParametersMetadata* Metadata = Accessor();
+		RootParametersMetadata.store(Metadata, std::memory_order_relaxed);
+		RootParametersMetadataAccessor.store(nullptr, std::memory_order_release);
+		return Metadata;
+	}
+	return RootParametersMetadata.load(std::memory_order_relaxed);
+}
+#endif // UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
 
 FShaderType::~FShaderType()
 {
