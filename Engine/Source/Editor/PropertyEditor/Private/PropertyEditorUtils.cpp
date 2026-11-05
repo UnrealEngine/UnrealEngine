@@ -8,6 +8,7 @@
 #include "Algo/ForEach.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyText.h"
+#include "UObject/UnrealType.h"
 
 namespace PropertyEditorUtils
 {
@@ -262,9 +263,9 @@ namespace PropertyEditorUtils
 	{
 		if (CastField<FOptionalProperty>(PropertyHandle.GetProperty()))
 		{
-			return Object ? FString::Printf(TEXT("(%s)"), *Object->GetPathName()) : FString(TEXT("()"));
+			return Object ? FString::Printf(TEXT("(%s)"), *FObjectPropertyBase::GetExportPath(Object)) : FString(TEXT("()"));
 		}
-		return Object ? Object->GetPathName() : FString(TEXT("None"));
+		return Object ? FObjectPropertyBase::GetExportPath(Object) : FString(TEXT("None"));
 	}
 
 	const FLazyName ShowObjectRootClassKey(TEXT("ShowObjectRootClass"));
