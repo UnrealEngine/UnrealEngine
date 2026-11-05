@@ -1403,6 +1403,15 @@ void FPyWrapperTypeRegistry::RemoveGenerateWrappedTypeForDelete(const FSoftObjec
 {
 	TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType = GeneratedWrappedTypes.FindRef(InTypeRegistryName);
 	const FString PythonTypeName = UTF8_TO_TCHAR(GeneratedWrappedType->TypeName.GetData());
+
+	// Python must not keep instances of a deleted class alive, but GC only drops our references to them if it eliminates references to garbage
+	// (which projects can disable), so purge them explicitly while the type still has the meta-data to report them. This finds them via their
+	// wrapper type, as deleting the asset has already replaced our reference to the class.
+	if (PyType_IsSubtype(&GeneratedWrappedType->PyType, &PyWrapperObjectType))
+	{
+		FPyReferenceCollector::Get().PurgeWrappedObjectInstancesOfType(&GeneratedWrappedType->PyType);
+	}
+
 	GeneratedWrappedType->Reset();
 
 	// Fill the type with dummy information and re-finalize it as an empty stub
