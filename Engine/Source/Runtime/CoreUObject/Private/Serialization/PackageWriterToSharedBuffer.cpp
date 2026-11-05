@@ -57,6 +57,12 @@ void FPackageWriterRecords::WriteBulkData(const IPackageWriter::FBulkDataInfo& I
 	Record.BulkDatas.Add(FBulkData{ Info, IoBufferToSharedBuffer(BulkData), FileRegions });
 }
 
+void FPackageWriterRecords::WriteBulkDataPayloadInfo(FName PackageName, IPackageWriter::FBulkDataPayloadInfo&& PayloadInfo)
+{
+	FPackage& Record = FindRecordChecked(PackageName);
+	Record.BulkDataPayloadInfos.Add(MoveTemp(PayloadInfo));
+}
+
 void FPackageWriterRecords::WriteAdditionalFile(const IPackageWriter::FAdditionalFileInfo& Info,
 	const FIoBuffer& FileData)
 {

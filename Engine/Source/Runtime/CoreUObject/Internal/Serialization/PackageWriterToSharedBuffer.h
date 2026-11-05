@@ -19,6 +19,7 @@ public:
 		const TArray<FFileRegion>& FileRegions);
 	COREUOBJECT_API void WriteBulkData(const IPackageWriter::FBulkDataInfo& Info, const FIoBuffer& BulkData,
 		const TArray<FFileRegion>& FileRegions);
+	COREUOBJECT_API void WriteBulkDataPayloadInfo(FName PackageName, IPackageWriter::FBulkDataPayloadInfo&& PayloadInfo);
 	COREUOBJECT_API void WriteAdditionalFile(const IPackageWriter::FAdditionalFileInfo& Info,
 		const FIoBuffer& FileData);
 	COREUOBJECT_API void WriteLinkerAdditionalData(const IPackageWriter::FLinkerAdditionalDataInfo& Info,
@@ -63,6 +64,7 @@ public:
 		/** Always valid during CommitPackageInternal if Info.Status == Success */
 		TArray<FWritePackage> Packages;
 		TArray<FBulkData> BulkDatas;
+		TArray<IPackageWriter::FBulkDataPayloadInfo> BulkDataPayloadInfos;
 		TArray<FAdditionalFile> AdditionalFiles;
 		TArray<FLinkerAdditionalData> LinkerAdditionalDatas;
 		TArray<FPackageTrailer> PackageTrailers;
@@ -112,6 +114,11 @@ public:
 		const TArray<FFileRegion>& FileRegions) override
 	{
 		Records.WriteBulkData(Info, BulkData, FileRegions);
+	}
+	virtual void WriteBulkDataPayloadInfo(FName PackageName,
+		IPackageWriter::FBulkDataPayloadInfo&& PayloadInfo) override
+	{
+		Records.WriteBulkDataPayloadInfo(PackageName, MoveTemp(PayloadInfo));
 	}
 	virtual void WriteAdditionalFile(const IPackageWriter::FAdditionalFileInfo& Info,
 		const FIoBuffer& FileData) override
