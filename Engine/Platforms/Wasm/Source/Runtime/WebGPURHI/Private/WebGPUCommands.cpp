@@ -2289,7 +2289,10 @@ namespace
 		// or packed format writes each integer's low bits as they are
 		auto F = [&V](int32 I) { return FMath::AsFloat(V[I]); };
 		auto Int = [&V, bFloat](int32 I) -> uint32 { return bFloat ? uint32(FMath::TruncToInt64(FMath::Clamp(FMath::AsFloat(V[I]), -2147483648.0f, 4294967040.0f))) : V[I]; };
-		auto Unorm8 = [&V, &F, bFloat](int32 I) { return bFloat ? uint8(FMath::Clamp(FMath::RoundToInt(F(I) * 255.0f), 0, 255)) : uint8(V[I]); };
+		// a float clear of a normalized format: clamped to the format's range in float (so the conversion to an integer cannot
+		// overflow; a NaN clamps to the top of the range), then rounded to the nearest step, as D3D's UAV clears
+		auto Norm = [&F](int32 I, float Lo, float Steps) { return FMath::RoundToInt(FMath::Clamp(F(I), Lo, 1.0f) * Steps); };
+		auto Unorm8 = [&V, &Norm, bFloat](int32 I) { return bFloat ? uint8(Norm(I, 0.0f, 255.0f)) : uint8(V[I]); };
 		// a float clear of a 16-bit float format rounds toward zero, as D3D's UAV clears (0.8499 is 0x3acc there, 0x3acd rounded
 		// to nearest): the RHI clear tests compare the bytes. Subnormal halves truncate too; beyond the half range the largest
 		// finite half; infinities stay infinite and NaNs stay NaNs (as the typed-buffer twin clears, WebGPUTypedBuffers.cpp)
@@ -2315,6 +2318,9 @@ namespace
 			return uint16(Sign | (uint32(HalfExponent) << 10) | (Mantissa >> 13));
 		};
 		auto Half = [&V, &F, &HalfTowardZero, bFloat](int32 I) { return bFloat ? HalfTowardZero(F(I)) : uint16(V[I]); };
+		auto Snorm8 = [&V, &Norm, bFloat](int32 I) { return bFloat ? uint8(int8(Norm(I, -1.0f, 127.0f))) : uint8(V[I]); };
+		auto Unorm16 = [&V, &Norm, bFloat](int32 I) { return bFloat ? uint16(Norm(I, 0.0f, 65535.0f)) : uint16(V[I]); };
+		auto Snorm16 = [&V, &Norm, bFloat](int32 I) { return bFloat ? uint16(int16(Norm(I, -1.0f, 32767.0f))) : uint16(V[I]); };
 		auto Put32 = [&Out](int32 At, uint32 Value) { FMemory::Memcpy(Out + At, &Value, 4); };
 		auto Put16 = [&Out](int32 At, uint16 Value) { FMemory::Memcpy(Out + At, &Value, 2); };
 		switch (Format)
@@ -2335,14 +2341,29 @@ namespace
 		case WGPUTextureFormat_RG8Unorm: Out[0] = Unorm8(0); Out[1] = Unorm8(1); return 2;
 		case WGPUTextureFormat_RGBA8Unorm: for (int32 I = 0; I < 4; ++I) { Out[I] = Unorm8(I); } return 4;
 		case WGPUTextureFormat_BGRA8Unorm: Out[0] = Unorm8(2); Out[1] = Unorm8(1); Out[2] = Unorm8(0); Out[3] = Unorm8(3); return 4;
-		case WGPUTextureFormat_R8Uint: Out[0] = uint8(Int(0)); return 1;
-		case WGPUTextureFormat_RGBA8Uint: for (int32 I = 0; I < 4; ++I) { Out[I] = uint8(Int(I)); } return 4;
+		case WGPUTextureFormat_R8Uint: case WGPUTextureFormat_R8Sint: Out[0] = uint8(Int(0)); return 1;
+		case WGPUTextureFormat_RG8Uint: case WGPUTextureFormat_RG8Sint: Out[0] = uint8(Int(0)); Out[1] = uint8(Int(1)); return 2;
+		case WGPUTextureFormat_RGBA8Uint: case WGPUTextureFormat_RGBA8Sint: for (int32 I = 0; I < 4; ++I) { Out[I] = uint8(Int(I)); } return 4;
+		case WGPUTextureFormat_R8Snorm: Out[0] = Snorm8(0); return 1;
+		case WGPUTextureFormat_RG8Snorm: Out[0] = Snorm8(0); Out[1] = Snorm8(1); return 2;
+		case WGPUTextureFormat_RGBA8Snorm: for (int32 I = 0; I < 4; ++I) { Out[I] = Snorm8(I); } return 4;
+		// the 16-bit normalized formats where the device has them (texture-formats-tier1); without them these pixel formats are
+		// stored as float textures and clear through the float cases above
+		case WGPUTextureFormat_R16Unorm: Put16(0, Unorm16(0)); return 2;
+		case WGPUTextureFormat_RG16Unorm: Put16(0, Unorm16(0)); Put16(2, Unorm16(1)); return 4;
+		case WGPUTextureFormat_RGBA16Unorm: for (int32 I = 0; I < 4; ++I) { Put16(I * 2, Unorm16(I)); } return 8;
+		case WGPUTextureFormat_R16Snorm: Put16(0, Snorm16(0)); return 2;
+		case WGPUTextureFormat_RG16Snorm: Put16(0, Snorm16(0)); Put16(2, Snorm16(1)); return 4;
+		case WGPUTextureFormat_RGBA16Snorm: for (int32 I = 0; I < 4; ++I) { Put16(I * 2, Snorm16(I)); } return 8;
+		case WGPUTextureFormat_RGB10A2Uint:
+			Put32(0, (Int(0) & 0x3FFu) | ((Int(1) & 0x3FFu) << 10) | ((Int(2) & 0x3FFu) << 20) | ((Int(3) & 0x3u) << 30));
+			return 4;
 		case WGPUTextureFormat_RG11B10Ufloat:
 			Put32(0, bFloat ? FFloat3Packed(FLinearColor(F(0), F(1), F(2))).v : ((V[0] & 0x7FFu) | ((V[1] & 0x7FFu) << 11) | ((V[2] & 0x3FFu) << 22)));
 			return 4;
 		case WGPUTextureFormat_RGB10A2Unorm:
 		{
-			auto Unorm = [&F](int32 I, int32 Max) { return uint32(FMath::Clamp(FMath::RoundToInt(F(I) * float(Max)), 0, Max)); };
+			auto Unorm = [&Norm](int32 I, int32 Max) { return uint32(Norm(I, 0.0f, float(Max))); };
 			Put32(0, bFloat ? (Unorm(0, 1023) | (Unorm(1, 1023) << 10) | (Unorm(2, 1023) << 20) | (Unorm(3, 3) << 30))
 				: ((V[0] & 0x3FFu) | ((V[1] & 0x3FFu) << 10) | ((V[2] & 0x3FFu) << 20) | ((V[3] & 0x3u) << 30)));
 			return 4;
