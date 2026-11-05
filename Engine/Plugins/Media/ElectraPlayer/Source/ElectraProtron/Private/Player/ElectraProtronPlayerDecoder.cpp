@@ -256,7 +256,8 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::SetPlaybackRange(TRange<FTime
 
 bool FElectraProtronPlayer::FImpl::FDecoderThread::HasReachedEnd()
 {
-	return bReachedEnd;
+	// The last sample was handed to the decoder; it can still hold frames until it has drained.
+	return bReachedEnd && !bIsDrainingAtEOS;
 }
 
 void FElectraProtronPlayer::FImpl::FDecoderThread::Pause()
@@ -826,6 +827,13 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			// When we do not loop or seek somewhere else setting this up here does no harm either.
 			SeekTimeToDecodeTo = SeekTimeToHandleTo = PlaybackRange.GetLowerBoundValue();
 			SeekTimeNumFramesDecoded = SeekTimeNumFramesSkipped = 0;
+		}
+		else if (OutputStatus == IElectraDecoder::EOutputStatus::Error && bIsDrainingAtEOS)
+		{
+			// A decoder that failed while draining delivers nothing more, so the end is reached.
+			UE_LOGF(LogElectraProtron, Warning, "The decoder failed while draining at the end of the stream: %ls",
+				DecoderInstance->GetError().IsSet() ? *DecoderInstance->GetError().GetMessage() : TEXT("no error message"));
+			bIsDrainingAtEOS = false;
 		}
 	}
 	// Handle the output.
