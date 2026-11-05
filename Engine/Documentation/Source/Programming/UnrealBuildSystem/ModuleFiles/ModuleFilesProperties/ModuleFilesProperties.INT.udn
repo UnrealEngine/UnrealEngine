@@ -50,6 +50,8 @@ $ bAllowUETypesInNamespaces (Boolean): If true, this module can contain UE types
 
 $ bMinimizeGeneratedIncludes (Boolean): If true, minimizes the amount of header files included in .generated.h files, which may require more headers from CoreUObject to be explicitly included.
 
+$ bForcePreserveMetaDataInShippingEditor (Boolean): Force-keep Comment/ToolTip metadata in shipping-editor builds
+
 $ PublicIncludePathModuleNames (List&lt;String&gt;): List of modules names (no path needed) with header files that our module's public headers needs access to, but we don't need to "import" or link against.
 
 $ PublicDependencyModuleNames (List&lt;String&gt;): List of public dependency module names (no path needed) (automatically does the private/public include). These are modules that are required by our public source files.
@@ -111,6 +113,10 @@ $ AdditionalPropertiesForReceipt (ReceiptPropertyList): List of additional prope
 $ ExternalDependencies (List&lt;String&gt;): External files which invalidate the makefile if modified. Relative paths are resolved relative to the .build.cs file.
 
 $ SubclassRules (List&lt;String&gt;): Subclass rules files which invalidate the makefile if modified.
+
+$ bSkipCompilation (Boolean): The module's headers stay visible to its dependents and to UHT (its generated headers are written, so code that includes them compiles), but none of its source or generated code is compiled or linked into this target, and the binary does not require its IMPLEMENT_MODULE. Lets a target leave out the code of a module that other modules only include headers of. Every remaining reference to the module's code is an unresolved symbol at link time, so a missed use cannot ship silently.
+
+$ SkipSourceDirectories (List&lt;String&gt;): Directories, relative to the module directory, whose sources and headers this target neither compiles nor gives to UHT (for example a plugin's integration with a module the target does not link). Their files are still listed for the makefile's up-to-date checks, so the makefile stays valid.
 
 $ GenerateHeaderFuncs (List&lt;ValueTuple&lt;String, Action&lt;ILogger, DirectoryReference&gt;&gt;&gt;): A list of subdirectory names and functions that are invoked to generate header files. The subdirectory name is appended to the generated code directory to form a new directory that headers are generated inside.
 

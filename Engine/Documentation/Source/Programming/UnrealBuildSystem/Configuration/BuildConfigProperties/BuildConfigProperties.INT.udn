@@ -100,6 +100,8 @@ $ UnknownPragmasWarningLevel : Indicates what warning/error level to treat unkno
 
 $ UnusedWarningLevel : Indicates what warning/error level to treat unused symbols. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-but-set-variable https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-but-set-parameter https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-function https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-lambda-capture https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-local-typedef https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-private-field https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-variable
 
+$ UnusedTemplateWarningLevel : Indicates what warning/error level to treat unused function templates. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-template
+
 $ UndefinedVarTemplateWarningLevel : Indicates what warning/error level to treat undefined templates for variables. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wundefined-var-template
 
 $ ProfileInstructWarningLevel : Indicates what warning/error level to treat profile instructions. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wprofile-instr-out-of-date https://clang.llvm.org/docs/DiagnosticsReference.html#wprofile-instr-unprofiled
