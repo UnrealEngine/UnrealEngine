@@ -3269,8 +3269,12 @@ private:
 
 	void FreeWorkSnapshot(int32 WorkSnapshotIdx)
 	{
-		//Reset for next time they want to use it
-		WorkPool[WorkSnapshotIdx] = FWorkSnapshot();
+		// Reset for next time they want to use it, but keep the element buffer, so that the next node does not allocate a new one.
+		FWorkSnapshot& Snapshot = WorkPool[WorkSnapshotIdx];
+		TArray<FElement> Elems = MoveTemp(Snapshot.Elems);
+		Elems.Reset();
+		Snapshot = FWorkSnapshot();
+		Snapshot.Elems = MoveTemp(Elems);
 		WorkPoolFreeList.Add(WorkSnapshotIdx);
 		
 	}
@@ -3303,6 +3307,10 @@ private:
 		GlobalPayloads.Reset();
 		Leaves.Reset();
 		Nodes.Reset();
+		// Rebuilds usually start from a new tree, so without this both arrays grow from empty one node at a time.
+		// ExpectedNumLeaves is usually a lower bound, and a binary tree with N leaves has 2N - 1 nodes.
+		Leaves.Reserve(ExpectedNumLeaves);
+		Nodes.Reserve(2 * ExpectedNumLeaves);
 		RootNode = INDEX_NONE;
 		FirstFreeInternalNode = INDEX_NONE;
 		FirstFreeLeafNode = INDEX_NONE;
@@ -3611,7 +3619,10 @@ private:
 	}
 	
 	void SplitNode()
-	{		
+	{
+		// Check the time budget only every few nodes, like FindBestBounds does. A clock read for every node is a noticeable share of the build.
+		constexpr bool bOnlyUseTimeStampCheck = false;
+
 		while (WorkStack.Num())
 		{
 			//NOTE: remember to be careful with this since it's a pointer on a tarray
@@ -3633,7 +3644,7 @@ private:
 				Nodes.AddDefaulted((1 + NewNodeIdx) - Nodes.Num());
 			}
 
-			if (!CanContinueProcessingNodes())
+			if (!CanContinueProcessingNodes(bOnlyUseTimeStampCheck))
 			{
 				return; // done enough
 			}
@@ -3697,7 +3708,7 @@ private:
 					WorkPool[SecondChildIdx].ScaledCenterVariance = TVec3<T>(0);
 				}
 				
-				if (!CanContinueProcessingNodes())
+				if (!CanContinueProcessingNodes(bOnlyUseTimeStampCheck))
 				{
 					// done enough
 					return; 
@@ -3722,8 +3733,14 @@ private:
 
 				FindBestBounds(WorkPool[CurIdx].BestBoundsCurIdx, LastIdxToProcess, WorkPool[CurIdx], MaxAxis, Center);
 				WorkPool[CurIdx].BestBoundsCurIdx = LastIdxToProcess;
+
+				// FindBestBounds stops early when the slice runs out. The node can only split after it has seen all of its elements.
+				if (LastIdxToProcess < WorkPool[CurIdx].Elems.Num())
+				{
+					return;
+				}
 				
-				if (!CanContinueProcessingNodes())
+				if (!CanContinueProcessingNodes(bOnlyUseTimeStampCheck))
 				{
 					// done enough
 					return; 
@@ -3775,7 +3792,8 @@ private:
 
 		check(WorkStack.Num() == 0);
 		//Stack is empty, clean up pool and mark task as complete
-		
+		WorkPoolFreeList.Reset();
+		WorkPool.Reset();
 		this->SetAsyncTimeSlicingComplete(true);
 	}
 
