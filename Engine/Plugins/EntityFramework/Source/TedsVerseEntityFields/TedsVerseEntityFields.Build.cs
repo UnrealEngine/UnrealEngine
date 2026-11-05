@@ -12,6 +12,9 @@ public class TedsVerseEntityFields : ModuleRules
 
 		if (Target.bBuildEditor)
 		{
+			// Closed entity/component undo annotation paths call into this module.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{

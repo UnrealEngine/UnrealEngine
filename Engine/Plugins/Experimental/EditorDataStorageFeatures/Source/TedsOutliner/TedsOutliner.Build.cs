@@ -13,6 +13,10 @@ public class TedsOutliner : ModuleRules
 		
 		bForceIncludeTestsFolder = true;
 
+		// Object rename notifications can originate in the transactionally-safe
+		// package loader. Their delegate dispatch must be callable from closed code.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		if (Target.bBuildEditor)
 		{
 			PublicIncludePaths.AddRange(new string[] {});
