@@ -373,6 +373,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="ToolsetTest")
 	int32 UnboundedInt = 0;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(ClampMin="0", ClampMax="10"))
+	TArray<int32> BoundedIntArray;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(MaxLength="8"))
+	TSet<FString> BoundedStringSet;
 };
 
 /** Instanced sub-object that SetObjectProperties edits through its owner's property. Records its own change notifications. */
