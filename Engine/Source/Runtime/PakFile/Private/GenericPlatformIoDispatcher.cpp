@@ -52,63 +52,16 @@ void FGenericFileIoStoreEventQueue::ServiceWait()
 // lock through a whole read, its fetch included, and the reader thread reads one block at a time, so every 1 MiB chunk the fetch
 // backend had not fetched yet cost one serial round trip through sw.js (47-74 "blocking wait for shader preload"
 // lines of 6-7 ms on a cold load, each a shader group read alone). A container the page's manifest names is read here with HTTP
-// range fetches from a worker of its own (its event loop runs the promises): up to -WebIoRangeReads=<n> (16) reads in flight,
-// contiguous ones in one fetch. A read that fails is read from the file as before; -NoWebIoRangeReads: every read from the file
+// range fetches on the page's IO worker (WasmIoWorker.h): up to -WebIoRangeReads=<n> (16) reads in flight, contiguous ones in
+// one fetch. A read that fails is read from the file as before; -NoWebIoRangeReads: every read from the file
+#include "WasmIoWorker.h"
 #include "WasmStartup.h"
 #include "CoreGlobals.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
-#include <emscripten/emscripten.h>
-#include <emscripten/proxying.h>
 #include <emscripten/threading.h>
-#include <pthread.h>
 #include <atomic>
-
-// Starts one fetch per range on the calling thread (the range reader's worker) and returns; each range's bytes go to its
-// destinations in order, its result (1 read, -1 failed) to Results, and the last one to settle sets *State to 1 and wakes the
-// waiter. Addresses are passed as doubles, so the same code runs on wasm32 and wasm64. A Generation that moved on (the waiter
-// gave up) leaves the destinations alone
-EM_JS(void, WasmIoStore_FetchRanges, (double Ranges, int NumRanges, double Dests, double Results, double State, double Generation, int Expected), {
-	var Memory = function() { return (typeof wasmMemory !== "undefined") ? wasmMemory.buffer : HEAPU8.buffer; };
-	var Spec = new Float64Array(Memory(), Ranges, NumRanges * 5).slice();
-	var Left = NumRanges;
-	var Settle = function(Index, bOk) {
-		new Int32Array(Memory(), Results, NumRanges)[Index] = bOk ? 1 : -1;
-		if (--Left === 0) {
-			var Flag = new Int32Array(Memory(), State, 1);
-			Atomics.store(Flag, 0, 1);
-			Atomics.notify(Flag, 0);
-		}
-	};
-	var Start = function(Index) {
-		var Url = UTF8ToString(Spec[Index * 5]);
-		var Offset = Spec[Index * 5 + 1], Size = Spec[Index * 5 + 2], First = Spec[Index * 5 + 3], Count = Spec[Index * 5 + 4];
-		fetch(Url, { headers: { "Range": "bytes=" + Offset + "-" + (Offset + Size - 1) } }).then(function(Response) {
-			if (Response.status !== 206) {
-				if (Response.body) Response.body.cancel();
-				throw new Error("status " + Response.status);
-			}
-			return Response.arrayBuffer();
-		}).then(function(Data) {
-			if (Data.byteLength !== Size) throw new Error("got " + Data.byteLength + " of " + Size + " bytes");
-			if (Atomics.load(new Int32Array(Memory(), Generation, 1), 0) !== Expected) return Settle(Index, false);
-			var Targets = new Float64Array(Memory(), Dests, (First + Count) * 2);
-			var Heap = new Uint8Array(Memory());
-			var At = 0;
-			for (var Dest = First; Dest < First + Count; ++Dest) {
-				var DestSize = Targets[Dest * 2 + 1];
-				Heap.set(new Uint8Array(Data, At, DestSize), Targets[Dest * 2]);
-				At += DestSize;
-			}
-			Settle(Index, true);
-		}).catch(function(Failure) {
-			console.warn("LogIoDispatcher: range read " + Url + " " + Offset + "+" + Size + " failed (" + Failure + "); read from the file");
-			Settle(Index, false);
-		});
-	};
-	for (var Index = 0; Index < NumRanges; ++Index) Start(Index);
-});
 
 namespace UE::WasmIoStore
 {
@@ -125,18 +78,10 @@ namespace UE::WasmIoStore
 	};
 
 	std::atomic<int32> GGeneration{0};
-	std::atomic<int32> GReaderReady{0};
-	pthread_t GReader;
 	int32 GMaxInFlight = 16;
 	bool GDisabled = false;
 
-	void* ReaderMain(void*)
-	{
-		GReaderReady.store(1);
-		emscripten_exit_with_live_runtime();   // stays in its event loop, where the fetches' promises settle (no return)
-	}
-
-	/** The range reader's worker, started once; false when range reads are off or the worker did not start */
+	/** Starts the IO worker once; false when range reads are off or the worker did not start */
 	bool IsEnabled()
 	{
 		static const bool bEnabled = []()
@@ -144,21 +89,10 @@ namespace UE::WasmIoStore
 			if (FWasmStartup::IsNode() || FParse::Param(FCommandLine::Get(), TEXT("NoWebIoRangeReads"))) return false;
 			FParse::Value(FCommandLine::Get(), TEXT("WebIoRangeReads="), GMaxInFlight);
 			if (GMaxInFlight < 2) return false;
-			if (pthread_create(&GReader, nullptr, &ReaderMain, nullptr) != 0)
+			if (!UE::WasmIoWorker::Start())
 			{
-				UE_LOGF(LogIoDispatcher, Warning, "Wasm range reads off: the reader worker did not start");
+				UE_LOGF(LogIoDispatcher, Warning, "Wasm range reads off: the IO worker did not start");
 				return false;
-			}
-			// (a worker the pool lacks is made by the browser main thread, asynchronously)
-			const double StartS = FPlatformTime::Seconds();
-			while (GReaderReady.load() == 0)
-			{
-				if (FPlatformTime::Seconds() - StartS > 10.0)
-				{
-					UE_LOGF(LogIoDispatcher, Warning, "Wasm range reads off: the reader worker had not started after 10 s");
-					return false;
-				}
-				FPlatformProcess::SleepNoStats(0.001f);
 			}
 			UE_LOGF(LogIoDispatcher, Display, "Wasm range reads: up to %d in flight (-WebIoRangeReads=<n>, -NoWebIoRangeReads)", GMaxInFlight);
 			return true;
@@ -166,19 +100,13 @@ namespace UE::WasmIoStore
 		return bEnabled && !GDisabled;
 	}
 
-	void RunOnReader(void* Arg)
-	{
-		FBatch& Batch = *static_cast<FBatch*>(Arg);
-		WasmIoStore_FetchRanges(double(UPTRINT(Batch.Ranges.GetData())), Batch.Ranges.Num(), double(UPTRINT(Batch.Dests.GetData())),
-			double(UPTRINT(Batch.Results.GetData())), double(UPTRINT(&Batch.State)), double(UPTRINT(&GGeneration)), GGeneration.load());
-	}
-
 	/** Fetches the batch's ranges at once and waits for all of them; false when it could not run them (every result then -1) */
 	bool Run(FBatch& Batch)
 	{
 		Batch.Results.Init(0, Batch.Ranges.Num());
 		Batch.State.store(0);
-		if (!emscripten_proxy_async(emscripten_proxy_get_system_queue(), GReader, &RunOnReader, &Batch))
+		if (!UE::WasmIoWorker::FetchRanges(Batch.Ranges.GetData(), Batch.Ranges.Num(), Batch.Dests.GetData(), Batch.Results.GetData(),
+			reinterpret_cast<int32*>(&Batch.State), reinterpret_cast<const int32*>(&GGeneration), GGeneration.load()))
 		{
 			Batch.Results.Init(-1, Batch.Ranges.Num());
 			return false;
