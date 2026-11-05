@@ -13,8 +13,9 @@
 # (dawn-tint-0023) whose partial link (ld -r) runs the ThinLTO code generator over the bitcode of ue_tint.cc and every Tint,
 # SPIRV-Tools and abseil object it needs, leaving only the six _UETint_* functions global (dawn-tint-0024); hidden
 # visibility; PGO with Build/ThirdPartySource/tint-pgo/Mac/tint.profdata (UE_TINT_PGO_PROFILE=<file> uses another one).
-# Output: lib/Mac/arm64/Release/libue_tint.a and include/ue_tint.h. The gate harness against the archive and the tint
-# executable of the same build stay in Saved/ue_tint:
+# Output: lib/Mac/arm64/Release/libue_tint.a, universal (arm64 and x86_64, each built as above with the same profile and
+# combined with lipo), and include/ue_tint.h. The gate harness against the archive and the tint executable of the same
+# build stay in Saved/ue_tint (arm64) and Saved/ue_tint/x86_64:
 #   Saved/ue_tint/ue_tint_harness_static gate Saved/ue_tint/tint <list of Output.spv> <jobs> <out folder>
 # The library and the executables need different patches in src/: remove src/ between them.
 # The Mac profile has no checkout root (Win64's has tint.profdata.root): clang names a local function after its source
@@ -82,11 +83,11 @@ fi
 # UE 5.9: Dawn's static libraries go to Intermediate/lib: lib/ holds the kit's ue_tint libraries (Win64's and Mac's)
 CMAKE_ADDITIONAL_ARGUMENTS="-DCMAKE_PROJECT_INCLUDE=${LIB_ROOT}/BuildForUE/Mac/TintBuild.cmake -DUE_PREFIX_MAP=${SRC} -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DCMAKE_OSX_SYSROOT=${SDKROOT} -DCMAKE_C_COMPILER=${CC} -DCMAKE_CXX_COMPILER=${CXX} -DDAWN_FETCH_DEPENDENCIES=OFF -DDAWN_ENABLE_METAL=OFF -DDAWN_ENABLE_VULKAN=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF -DDAWN_ENABLE_NULL=ON -DTINT_BUILD_SPV_READER=ON -DTINT_BUILD_WGSL_WRITER=ON -DTINT_BUILD_CMD_TOOLS=ON -DDAWN_BUILD_SAMPLES=OFF -DTINT_BUILD_TESTS=OFF -DDAWN_BUILD_TESTS=OFF -DDAWN_BUILD_PROTOBUF=OFF"
 
-# build_tint <make target> <more CMake arguments>
+# build_tint <make target> <more CMake arguments> [architecture, default arm64]
 build_tint() {
 	[ "$(git -C "${SPVT}" log -1 --format=%s)" = "${SPVT_PATCH}" ] || { echo "${SPVT} lost dawn-spirv-tools-0001"; exit 1; }
 	LOG=$(mktemp)
-	bash "${ENGINE_ROOT}/Build/BatchFiles/RunUAT.sh" BuildCMakeLib -TargetPlatform=Mac -TargetArchitecture=${ARCH} -TargetLib=${TARGET} -TargetLibVersion=${VERSION} -TargetRootDir="${LIB_ROOT}" -TargetLibSourcePath="${SRC}" -TargetConfigs=Release -LibOutputPath=Intermediate/lib -BinOutputPath=bin -CMakeGenerator=Makefile -MakeTarget=$1 -CMakeAdditionalArguments="${CMAKE_ADDITIONAL_ARGUMENTS} $2" -SkipCreateChangelist 2>&1 | tee "${LOG}"
+	bash "${ENGINE_ROOT}/Build/BatchFiles/RunUAT.sh" BuildCMakeLib -TargetPlatform=Mac -TargetArchitecture=${3:-${ARCH}} -TargetLib=${TARGET} -TargetLibVersion=${VERSION} -TargetRootDir="${LIB_ROOT}" -TargetLibSourcePath="${SRC}" -TargetConfigs=Release -LibOutputPath=Intermediate/lib -BinOutputPath=bin -CMakeGenerator=Makefile -MakeTarget=$1 -CMakeAdditionalArguments="${CMAKE_ADDITIONAL_ARGUMENTS} $2" -SkipCreateChangelist 2>&1 | tee "${LOG}"
 	[ "${PIPESTATUS[0]}" = 0 ] || exit 1
 	[ "$(git -C "${SPVT}" log -1 --format=%s)" = "${SPVT_PATCH}" ] || { echo "${SPVT} lost dawn-spirv-tools-0001"; exit 1; }
 	# clang, once per translation unit: "profile data may be out of date: of N functions, M have mismatched data that will
@@ -115,14 +116,21 @@ if [ "${MODE}" != tint ]; then
 		exit 0
 	fi
 	[ -f "${PROFILE}" ] || { echo "no profile ${PROFILE}"; exit 1; }
-	build_tint ue_tint_all "${LIB_ARGS} -DUE_TINT_PGO_PROFILE=$(realpath "${PROFILE}")"
-	echo "profile out of date: ${OUT_OF_DATE_UNITS} translation units (limit ${MAX_OUT_OF_DATE}), ${OUT_OF_DATE} functions"
-	[ "${OUT_OF_DATE_UNITS}" -le "${MAX_OUT_OF_DATE}" ] || { echo "${PROFILE} is out of date for ${OUT_OF_DATE_UNITS} translation units: train a new one"; exit 1; }
-	# Only the six C API functions are global
-	GLOBALS=$(nm -gU "${UE_TINT_OUT}/libue_tint.a" | grep -v -e "^$" -e ":$" || true)
-	[ "$(echo "${GLOBALS}" | grep -c " T _UETint_")" = 6 ] && [ "$(echo "${GLOBALS}" | wc -l | tr -d ' ')" = 6 ] || { echo "libue_tint.a has other global symbols than the six _UETint_*:"; echo "${GLOBALS}"; exit 1; }
+	# UE 5.9: arm64 in Saved/ue_tint, then x86_64 in Saved/ue_tint/x86_64 (Mac x86_64 and universal targets link the archive
+	# too), from the same sources and profile
+	for LIB_ARCH in ${ARCH} x86_64; do
+		LIB_OUT=${UE_TINT_OUT}; [ "${LIB_ARCH}" = "${ARCH}" ] || LIB_OUT=${UE_TINT_OUT}/${LIB_ARCH}
+		build_tint ue_tint_all "${LIB_ARGS/${UE_TINT_OUT}/${LIB_OUT}} -DUE_TINT_PGO_PROFILE=$(realpath "${PROFILE}")" ${LIB_ARCH}
+		echo "${LIB_ARCH}: profile out of date: ${OUT_OF_DATE_UNITS} translation units (limit ${MAX_OUT_OF_DATE}), ${OUT_OF_DATE} functions"
+		[ "${OUT_OF_DATE_UNITS}" -le "${MAX_OUT_OF_DATE}" ] || { echo "${PROFILE} is out of date for ${OUT_OF_DATE_UNITS} ${LIB_ARCH} translation units: train a new one"; exit 1; }
+		# Only the six C API functions are global
+		GLOBALS=$(nm -gU "${LIB_OUT}/libue_tint.a" | grep -v -e "^$" -e ":$" || true)
+		[ "$(echo "${GLOBALS}" | grep -c " T _UETint_")" = 6 ] && [ "$(echo "${GLOBALS}" | wc -l | tr -d ' ')" = 6 ] || { echo "${LIB_ARCH} libue_tint.a has other global symbols than the six _UETint_*:"; echo "${GLOBALS}"; exit 1; }
+		rm -rf "${LIB_ROOT}/Intermediate"
+	done
 	mkdir -p "${UE_TINT_LIB}" "${LIB_ROOT}/include"
-	cp "${UE_TINT_OUT}/libue_tint.a" "${UE_TINT_LIB}/libue_tint.a"
+	lipo -create "${UE_TINT_OUT}/libue_tint.a" "${UE_TINT_OUT}/x86_64/libue_tint.a" -output "${UE_TINT_LIB}/libue_tint.a"
+	lipo -info "${UE_TINT_LIB}/libue_tint.a"
 	cp "${SRC}/src/tint/ue/ue_tint.h" "${LIB_ROOT}/include/ue_tint.h"
 	# BuildCMakeLib deletes the build tree (Intermediate); the gate harness and the same tree's tint stay in Saved/ue_tint
 	rm -rf "${LIB_ROOT}/Intermediate"
