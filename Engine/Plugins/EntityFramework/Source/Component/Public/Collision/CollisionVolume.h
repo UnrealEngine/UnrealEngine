@@ -68,7 +68,10 @@ namespace verse
 		COMPONENT_API void OnLengthModified();
 
 		// Verse API
+
+		// Radius of the end caps, and of the cylindrical section
 		TPtr<double> RadiusInternal;
+		// Distance between the centers of the end caps
 		TPtr<double> LengthInternal;
 	};
 
@@ -114,6 +117,8 @@ namespace verse
 		COMPONENT_API void OnExtentsModified();
 
 		// Verse API
+
+		// Half the size of the box along each axis
 		TPtr<FVVector3> ExtentsInternal;
 	};
 
