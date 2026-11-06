@@ -1,0 +1,37 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	public class DNACalib2Lib : ModuleRules
+	{
+		public DNACalib2Lib(ReadOnlyTargetRules Target) : base(Target)
+		{
+			IWYUSupport = IWYUSupport.None;
+
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+						"Core",
+						"CoreUObject",
+						"Engine",
+						"RigLogicLib"
+				}
+			);
+
+			if (Target.Type == TargetType.Editor)
+			{
+				PublicDependencyModuleNames.Add("UnrealEd");
+			}
+
+			Type = ModuleType.CPlusPlus;
+
+			if (Target.LinkType != TargetLinkType.Monolithic)
+			{
+				PrivateDefinitions.Add("DNAC2_BUILD_SHARED=1");
+				PublicDefinitions.Add("DNAC2_SHARED=1");
+			}
+
+			StaticAnalyzerDisabledCheckers.Add("core.StackAddressEscape");
+		}
+	}
+}

@@ -86966,6 +86966,7 @@
     <File Name="Engine/Plugins/Animation/ControlRigModules/Resources/Icon128.png" Hash="2bb3b1992650ef632ce1b976fabd8cb9f25ad1db" />
     <File Name="Engine/Plugins/Animation/ControlRigSpline/Content/SplineFunctionLibrary/SplineFunctionLibrary.uasset" Hash="511de020759a623d377c170112d799edf3e41fc3" />
     <File Name="Engine/Plugins/Animation/DNACalib/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Animation/DNACalib2/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerCollections/DA_DeformerCollection_RecomputeNormals.uasset" Hash="fa0be6be14a0235838fa656da10cc623065ba8ef" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_Bend.uasset" Hash="bcdba4ca4f9ce28d8ddfad9d9d1d4bd83d05c412" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_BlendPositions.uasset" Hash="4d509d4e8ba94f70e8008b299f1e38c4c9560d85" />

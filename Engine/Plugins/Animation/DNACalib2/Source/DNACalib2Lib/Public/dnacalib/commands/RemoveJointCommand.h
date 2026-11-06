@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "dnacalib/Command.h"
+#include "dnacalib/Defs.h"
+#include "dnacalib/types/Aliases.h"
+
+#include <cstdint>
+
+namespace dnac2 {
+
+class DNACalibDNAReader;
+
+/**
+    @brief RemoveJointCommand is used to remove joints.
+*/
+class DNAC2API_TYPE RemoveJointCommand : public Command {
+public:
+    DNAC2API_MEMBER explicit RemoveJointCommand(MemoryResource* memRes = nullptr);
+    DNAC2API_MEMBER RemoveJointCommand(std::uint16_t jointIndex, MemoryResource* memRes = nullptr);
+    DNAC2API_MEMBER RemoveJointCommand(ConstArrayView<std::uint16_t> jointIndices, MemoryResource* memRes = nullptr);
+
+    DNAC2API_MEMBER ~RemoveJointCommand();
+
+    RemoveJointCommand(const RemoveJointCommand&) = delete;
+    RemoveJointCommand& operator=(const RemoveJointCommand&) = delete;
+
+    DNAC2API_MEMBER RemoveJointCommand(RemoveJointCommand&&);
+    DNAC2API_MEMBER RemoveJointCommand& operator=(RemoveJointCommand&&);
+
+    /**
+        @brief Method for setting the index of the joint to remove.
+        @param jointIndex
+            The index of the joint.
+        @note Call to either setter overwrites previous setter calls. When running the command, the last set joint(s) will be
+       removed.
+    */
+    DNAC2API_MEMBER void setJointIndex(std::uint16_t jointIndex);
+    /**
+        @brief Method for setting the indices of joints to remove.
+        @param jointIndices
+            The joint indices.
+        @note Call to either setter overwrites previous setter calls. When running the command, the last set joint(s) will be
+       removed.
+    */
+    DNAC2API_MEMBER void setJointIndices(ConstArrayView<std::uint16_t> jointIndices);
+    DNAC2API_MEMBER void run(DNACalibDNAReader* output) override;
+
+private:
+    class Impl;
+    ScopedPtr<Impl> pImpl;
+};
+
+}  // namespace dnac2

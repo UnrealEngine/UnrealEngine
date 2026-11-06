@@ -1,0 +1,45 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "dnacalib/Command.h"
+#include "dnacalib/Defs.h"
+#include "dnacalib/types/Aliases.h"
+
+#include <cstdint>
+
+namespace dnac2 {
+
+class DNACalibDNAReader;
+
+/**
+    @brief SetLODsCommand is used to specify LODs to use. Joints, blend shapes, animated maps and meshes that are not in specified
+   LODs are removed from the DNA.
+*/
+class DNAC2API_TYPE SetLODsCommand : public Command {
+public:
+    DNAC2API_MEMBER explicit SetLODsCommand(MemoryResource* memRes = nullptr);
+    DNAC2API_MEMBER SetLODsCommand(ConstArrayView<std::uint16_t> lods, MemoryResource* memRes = nullptr);
+
+    DNAC2API_MEMBER ~SetLODsCommand();
+
+    SetLODsCommand(const SetLODsCommand&) = delete;
+    SetLODsCommand& operator=(const SetLODsCommand&) = delete;
+
+    DNAC2API_MEMBER SetLODsCommand(SetLODsCommand&&);
+    DNAC2API_MEMBER SetLODsCommand& operator=(SetLODsCommand&&);
+
+    /**
+        @brief Method for setting the LODs to keep.
+        @param lods
+            New LODs to be used.
+    */
+    DNAC2API_MEMBER void setLODs(ConstArrayView<std::uint16_t> lods);
+    DNAC2API_MEMBER void run(DNACalibDNAReader* output) override;
+
+private:
+    class Impl;
+    ScopedPtr<Impl> pImpl;
+};
+
+}  // namespace dnac2
