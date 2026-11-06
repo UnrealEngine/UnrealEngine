@@ -16,6 +16,7 @@
 #include "Misc/Compression.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
+#include "Misc/FileHelper.h"
 #include "Misc/KeyChainUtilities.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -904,6 +905,7 @@ struct FUploadParams
 	FString HostGroupName;
 	FString GlobalContainerPath;
 	FString TagSetFile;
+	FString SummaryDir;
 	int32 MaxConcurrentUploads = 16;
 	int32 MaxTocListCount = 10000;
 	int32 MaxTocDownloadCount = 100;
@@ -963,6 +965,7 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 	Ret.HostGroupName			= Context.Get<FStringView>(TEXT("-HostGroupName"),			Ret.HostGroupName);
 	Ret.GlobalContainerPath		= Context.Get<FStringView>(TEXT("-GlobalContainerPath"),	Ret.GlobalContainerPath);
 	Ret.TagSetFile				= Context.Get<FStringView>(TEXT("-TagSetFile"),				Ret.TagSetFile);
+	Ret.SummaryDir				= Context.Get<FStringView>(TEXT("-SummaryDir"),				Ret.SummaryDir);
 	Ret.bPerContainerTocs		= Context.Get<bool>(TEXT("-PerContainerTocs"),				Ret.bPerContainerTocs);
 	Ret.MaxConcurrentUploads	= Context.Get<int32>(TEXT("-MaxConcurrentUploads"),			FUploadSettings::MaxConcurrentUploads);
 	Ret.MaxTocListCount			= Context.Get<int32>(TEXT("-MaxTocListCount"),				FUploadSettings::MaxTocListCount);
@@ -1121,6 +1124,36 @@ FIoStatus SaveContainerToc(
 	{
 		return Status.Status();
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static FIoStatus SaveUploadSummaries(const FUploadParams& UploadParams, const TPagedArray<FContainerData>& Containers)
+{
+	// One file per container, so separate uploads of one build can share a directory.
+	for (const FContainerData& Container : Containers)
+	{
+		FCbWriter Writer;
+		Writer.BeginObject();
+		Writer.AddString(UTF8TEXTVIEW("Name"), Container.Name);
+		Writer.AddString(UTF8TEXTVIEW("ContainerFlags"), LexToString(UploadParams.ContainerFlags));
+		Writer.AddString(UTF8TEXTVIEW("TargetPlatform"), UploadParams.TargetPlatform);
+		Writer.AddString(UTF8TEXTVIEW("BuildVersion"), UploadParams.BuildVersion);
+		Writer.AddInteger(UTF8TEXTVIEW("ChunkCount"), Container.Stats.Chunks.Count);
+		Writer.AddInteger(UTF8TEXTVIEW("ChunkSize"), Container.Stats.Chunks.Size);
+		Writer.EndObject();
+
+		TStringBuilder<512> Json;
+		CompactBinaryToJson(Writer.Save().AsObject(), Json);
+
+		const FString FilePath = UploadParams.SummaryDir / Container.Name + TEXT(".json");
+		if (!FFileHelper::SaveStringToFile(Json.ToView(), *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			return FIoStatus(EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to save upload summary '%s'"), *FilePath));
+		}
+	}
+
+	UE_LOGF(LogIoStoreOnDemand, Display, "Saved upload summaries for %d container(s) to '%ls'", Containers.Num(), *UploadParams.SummaryDir);
+	return FIoStatus::Ok;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1383,6 +1416,11 @@ static FIoStatus UploadContainerFiles(
 		double(TotalStats.UploadedPartitions.Size) / 1024.0 / 1024.0);
 	UE_LOGF(LogIoStoreOnDemand, Display, "");
 
+	if (!UploadParams.SummaryDir.IsEmpty())
+	{
+		return SaveUploadSummaries(UploadParams, Containers);
+	}
+
 	return FIoStatus::Ok;
 }
 
@@ -1474,6 +1512,7 @@ static FCommand UploadCommand(
 		TArgument<FStringView>(TEXT("-HostGroupName"),			TEXT("Host group name or URL")),
 		TArgument<FStringView>(TEXT("-GlobalContainerPath"),	TEXT("Directory path to the content PAK folder")),
 		TArgument<FStringView>(TEXT("-TagSetFile"),				TEXT("Tag set JSON file.")),
+		TArgument<FStringView>(TEXT("-SummaryDir"),				TEXT("Directory to write each container's upload summary (chunk count and encoded size) to, as <container>.json")),
 		TArgument<bool>(TEXT("-KeepContainerFiles"),			TEXT("Do not delete container files after upload")),
 		TArgument<bool>(TEXT("-KeepPakFiles"),					TEXT("Do not delete the springboard pak files")),
 		TArgument<bool>(TEXT("-PerContainerTocs"),				TEXT("Whether to generate TOC's for each container file(s)")),
