@@ -19,7 +19,7 @@ Each row is a known trap of the web platform, by what you see.
 | Symptom | Cause | Fix |
 |---|---|---|
 | IoStore read errors, "bad header", corrupt data | a host compressed a Range response (`Content-Encoding` on a 206), or answered a Range with 200 | no on-the-fly compression; `.br` only for whole-file GETs; check with `webdoctor.py` |
-| Pauses or a hang early in boot with many threads | Chrome stops at about 76 Workers | keep `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1` in `ue-args` |
+| Pauses or a hang early in boot with many threads | Chrome stops at about 76 Workers | keep `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25` in `ue-args` |
 | `SW CACHE_PUT_FAILED`, `SW STORE_BROKEN` in the console | the origin's storage quota is full | the files come from the network; ask for persistent storage (`ue-persist`) or free space |
 | A mobile-tier stage on a fast GPU, or the desktop tier never picked | the stage was not cooked for it (no `wasm-tiers.json`), or the GPU lacks a feature or is below the GPU check's speed | `bTargetDesktopTier=True`; test with `?tier=desktop` |
 | Missing fog or shadows, geometry hidden by fog | a depth texture read in a pass that may write stencil gets a stand-in | a WebGPU RHI fix is in progress; until it lands, `ShowFlag.Fog 0` hides the fog symptom |
