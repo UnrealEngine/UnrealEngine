@@ -149,6 +149,81 @@ void FMVVMTest_WorkingPath::Define()
 		TestTrue(TEXT("Properties added"), Handler->GetException().IsEmpty());
 	});
 
+	It("AddViewModelProperty accepts a const ViewModel created by CreateViewModel", [this]()
+	{
+		UBlueprint* ConstViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_Const_%d"), TestCounter), Sandbox->Folder(), UMVVMTestConstViewModel::StaticClass());
+		if (!TestNotNull(TEXT("Const ViewModel created"), ConstViewModel))
+		{
+			return;
+		}
+		TestTrue(TEXT("CreateViewModel made a const Blueprint"), ConstViewModel->BlueprintType == BPTYPE_Const);
+
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::AddViewModelProperty(ConstViewModel, TEXT("Stamina"), TEXT("float"), TEXT(""));
+		});
+		TestTrue(TEXT("No script error"), Handler->GetException().IsEmpty());
+		TestTrue(TEXT("Property added"), FBlueprintEditorUtils::FindNewVariableIndex(ConstViewModel, TEXT("Stamina")) != INDEX_NONE);
+	});
+
+	// The expected-error filters match only the script error's text, never a TestTrue message, so a missing script error
+	// still fails the test instead of the failed assertion being counted as the expected error.
+	It("AddViewModelProperty rejects a Widget Blueprint and adds no property", [this]()
+	{
+		AddExpectedError(TEXT("does not derive from UMVVMViewModelBase"), EAutomationExpectedErrorFlags::Contains, -1);
+		if (!TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint))
+		{
+			return;
+		}
+
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::AddViewModelProperty(WidgetBlueprint, TEXT("Stamina"), TEXT("float"), TEXT(""));
+		});
+		TestTrue(TEXT("Script error raised for the parent class"), Handler->GetException().Contains(TEXT("does not derive from UMVVMViewModelBase")));
+		TestEqual(TEXT("No property added"), FBlueprintEditorUtils::FindNewVariableIndex(WidgetBlueprint, TEXT("Stamina")), INDEX_NONE);
+	});
+
+	It("AddViewModelProperty rejects a macro library with a ViewModel parent class and adds no property", [this]()
+	{
+		AddExpectedError(TEXT("not a Blueprint Class"), EAutomationExpectedErrorFlags::Contains, -1);
+
+		const FString MacroLibraryName = FString::Printf(TEXT("BPML_ViewModelParent_%d"), TestCounter);
+		UPackage* Package = CreatePackage(*(Sandbox->Folder() / MacroLibraryName));
+		UBlueprint* MacroLibrary = FKismetEditorUtilities::CreateBlueprint(UMVVMViewModelBase::StaticClass(), Package, FName(*MacroLibraryName), BPTYPE_MacroLibrary);
+		if (!TestNotNull(TEXT("Macro library created"), MacroLibrary))
+		{
+			return;
+		}
+
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::AddViewModelProperty(MacroLibrary, TEXT("Stamina"), TEXT("float"), TEXT(""));
+		});
+		TestTrue(TEXT("Script error raised for the Blueprint type"), Handler->GetException().Contains(TEXT("not a Blueprint Class")));
+		TestEqual(TEXT("No property added"), FBlueprintEditorUtils::FindNewVariableIndex(MacroLibrary, TEXT("Stamina")), INDEX_NONE);
+	});
+
+	It("AddViewModelProperty rejects an Actor Blueprint and adds no property", [this]()
+	{
+		AddExpectedError(TEXT("does not derive from UMVVMViewModelBase"), EAutomationExpectedErrorFlags::Contains, -1);
+
+		const FString ActorBlueprintName = FString::Printf(TEXT("BP_NotAViewModel_%d"), TestCounter);
+		UPackage* Package = CreatePackage(*(Sandbox->Folder() / ActorBlueprintName));
+		UBlueprint* ActorBlueprint = FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, FName(*ActorBlueprintName), BPTYPE_Normal);
+		if (!TestNotNull(TEXT("Actor Blueprint created"), ActorBlueprint))
+		{
+			return;
+		}
+
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::AddViewModelProperty(ActorBlueprint, TEXT("Stamina"), TEXT("float"), TEXT(""));
+		});
+		TestTrue(TEXT("Script error raised for the parent class"), Handler->GetException().Contains(TEXT("does not derive from UMVVMViewModelBase")));
+		TestEqual(TEXT("No property added"), FBlueprintEditorUtils::FindNewVariableIndex(ActorBlueprint, TEXT("Stamina")), INDEX_NONE);
+	});
+
 	// ---- ListViewModels ----
 
 	It("ListViewModels includes the created ViewModel", [this]()

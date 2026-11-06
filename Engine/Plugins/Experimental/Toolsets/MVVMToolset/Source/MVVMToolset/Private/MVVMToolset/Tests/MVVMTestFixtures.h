@@ -17,6 +17,16 @@ class UMVVMTestBaseViewModel : public UMVVMViewModelBase
 };
 
 /**
+ * Const ViewModel parent class. CreateViewModel makes a BPTYPE_Const Blueprint from it, which tests use to verify that
+ * the toolset accepts const Blueprint ViewModels.
+ */
+UCLASS(Const, Transient, Hidden)
+class UMVVMTestConstViewModel : public UMVVMViewModelBase
+{
+	GENERATED_BODY()
+};
+
+/**
  * ViewModel exposing one plain (non-notify) property, one notify-capable property, and one
  * genuinely write-only property, for testing MVVM bindable-field enumeration
  * (UMVVMToolset::ListClassBindableFields / ListPropertyPathBindableFields).

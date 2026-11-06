@@ -529,6 +529,24 @@ void UMVVMToolset::AddViewModelProperty(UBlueprint* ViewModel, const FString& Pr
 		return;
 	}
 
+	// Same rule as CreateViewModel and ListViewModels. Check the parent class rather than the generated class, which is
+	// stale until the Blueprint is compiled.
+	if (ViewModel->ParentClass == nullptr || !ViewModel->ParentClass->IsChildOf(UMVVMViewModelBase::StaticClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add ViewModel property '%s'. '%s' is not a ViewModel: its parent class '%s' does not derive from UMVVMViewModelBase. Use a Blueprint created with CreateViewModel."),
+			*PropertyName, *ViewModel->GetPathName(), ViewModel->ParentClass ? *ViewModel->ParentClass->GetName() : TEXT("null")));
+		return;
+	}
+
+	// A macro library, interface or other special Blueprint can have a ViewModel parent class too, but can't hold member
+	// variables. CreateViewModel creates a normal Blueprint class, or a const one when the parent class is const.
+	if (ViewModel->BlueprintType != BPTYPE_Normal && ViewModel->BlueprintType != BPTYPE_Const)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add ViewModel property '%s'. '%s' is not a ViewModel: it is a %s, not a Blueprint Class. Use a Blueprint created with CreateViewModel."),
+			*PropertyName, *ViewModel->GetPathName(), *StaticEnum<EBlueprintType>()->GetDisplayNameTextByValue(ViewModel->BlueprintType).ToString()));
+		return;
+	}
+
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelProperty: Not supported during PIE."));

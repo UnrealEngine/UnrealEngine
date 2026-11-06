@@ -401,7 +401,8 @@ public:
 	Add a property to an existing ViewModel.
 	The ViewModel is compiled automatically when it is next added to a widget or used in a binding.
 
-	@param ViewModel - ViewModel asset to use.
+	@param ViewModel - Blueprint ViewModel to add the property to, e.g. one created with CreateViewModel. Must be a Blueprint Class
+		whose parent class derives from UMVVMViewModelBase; other Blueprints, such as Widget Blueprints or macro libraries, are rejected.
 	@param PropertyName - Desired name of the new property
 	@param PropertyType - Desired type of the new property. Corresponds with PinType
 	@param DefaultValue - If a default property is desired, string representation of the value
