@@ -27,6 +27,12 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    `OnlineSubsystemUtils` (enabled by default) and `OnlineSubsystemNull` no longer miss libOpus (it ships prebuilt for wasm32
    and wasm64), but online subsystems do not run in the browser: give those plugin entries `"PlatformDenyList": ["Wasm"]` in
    the `.uproject` (`--web-ready` does it).
+4. A Blueprint-only project that enables a plugin the engine does not enable by default (the stock templates do, for example
+   `GameplayStateTree`) cannot run on the engine's prebuilt `UnrealGame`: it needs its own game target, which UnrealBuildTool
+   makes as a temporary target named after the project. `BuildCookRun -build` (step 3) builds it; if you build steps yourself,
+   build `<Name> Wasm <Config> -Project=<P>.uproject` and `<Name>Editor Win64 Development -Project=<P>.uproject`, not
+   `UnrealGame`/`UnrealEditor`. A stage built on `UnrealGame` for such a project stops at boot ("Plugin '...' failed to load
+   because module '...' could not be found").
 
 ## 2. Settings
 
@@ -51,6 +57,7 @@ Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<P>.uproject -platform=
 python Engine\Platforms\Wasm\Build\Tools\deploy\check_stage.py <out>\Wasm
 ```
 
+Add `-map=<map>+<map>` to cook only the maps you ship (without it every map in the project is cooked).
 Use `-clientconfig=Development` while iterating (it accepts `?args=` from links). `check_stage.py` must pass before anything
 else: manifests, sha1s, `.br` siblings, no debug files in the public folder, the release scan.
 
@@ -69,10 +76,16 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --stage <out>\Wasm --
 python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --stage <out>\Wasm --fixtures <file.json> --fixture <name> --out <dir>
 ```
 
-Pass when `result.json` says `ready: true` and the console has no `UE_RUN ERROR`. A project fixture adds input steps
+Pass when `result.json` says `pass: true` (READY reached) and the console has no `UE_RUN ERROR`. The numbers to report, from
+each load's `result.json`: READY = `markers_s.ready` (seconds since navigation start; `ready_s` is the harness's own clock and
+includes the browser start), download before READY = `bytes.before_ready` (bytes; a cold load unless `--profile warm`; not
+measured with `--url`), errors = `counters.webgpu_errors`. The tier that ran is in the console, not in `result.json`:
+`shader platform SP_WEBGPU_SM5` (desktop) or `SP_WEBGPU_ES3_1` (mobile).
+A Shipping or Test page drops UE arguments from the link (console: `PAGE ARGS dropped ...`): `boot` still measures READY and
+bytes, but frame numbers (`idle`, `perf`) need a Development stage (or the `QueryArgs=all` setting). A project fixture adds input steps
 (`"page": ["--input-anchor", "READY", "--input", "1:click=960,540;2.5:down=KeyW;5:up=KeyW;5.6:key=Space;6:shot=jump"]`).
 Ask for a tier with `--query tier=desktop` or `tier=mobile` (`tier=desktop` still runs the mobile tier on a GPU without
-`subgroups`, `clip-distances` and `texture-formats-tier2`). Problems: `Docs/Troubleshooting.md`, then `Docs/Debugging.md`.
+`subgroups`, `clip-distances` and `texture-formats-tier2`: confirm the tier in the console as above). Problems: `Docs/Troubleshooting.md`, then `Docs/Debugging.md`.
 
 ## 5. Make it small (when size matters)
 
@@ -101,5 +114,5 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --url https://<host>/
 
 ## Report
 
-Give the user: the stage folder, `check_stage.py`'s verdict, the boot result (READY time and the tier used), the download
-before READY, the deploy plan's folder and anything it blocked on, and the next step that needs them.
+Give the user: the stage folder, `check_stage.py`'s verdict, the boot result per tier (READY = `markers_s.ready` and the tier
+the console shows), the download before READY (`bytes.before_ready`), the deploy plan's folder and anything it blocked on, and the next step that needs them.
