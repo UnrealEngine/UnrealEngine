@@ -34,6 +34,26 @@ The engine's copies of these rules, ready to use:
 Platforms > Wasm (`bInjectIsolationHeaders`, meta `ue-sw-isolation`). The service worker then adds COOP, COEP and CORP to the
 game's own responses and the page reloads once. Ranges and MIME types still have to be right.
 
+### Cross-origin isolation by host
+
+Without isolation the page stops at "Checking the browser" with "The page is not cross-origin isolated..." (`wasm-compat.js`).
+Only Cloudflare Pages-style hosts read `_headers`; elsewhere the same two headers come from the host's own setting:
+
+| Host | How the page gets isolated |
+|---|---|
+| Local test: `Build/Tools/web/serve.py`, UAT `-run`, the packaged `Play_<Project>` launcher | sends COOP, COEP and CORP itself |
+| nginx, Apache, IIS, Netlify | the templates above (`nginx.conf`, `.htaccess`, `web.config`, `netlify.toml`) |
+| Cloudflare Pages, S3 + CloudFront | `_headers` (staged at the stage root; CloudFront: a response headers policy with the same rules) |
+| itch.io (HTML project) | **Edit game > Embed options > SharedArrayBuffer support**, save, reload. `_headers` and the service worker fallback do not help there: the game runs in an iframe on the itch.io page, and itch.io isolates both only with this option. Check that the option stayed on after saving (the new-project form has dropped it). |
+| Other portals that embed the game in an iframe | the portal's cross-origin isolation or SharedArrayBuffer option, if it has one; without one the game cannot run there |
+| A host with no header control that serves the page at the top level (GitHub Pages, a plain bucket) | **Inject isolation headers** (`bInjectIsolationHeaders`, meta `ue-sw-isolation` 1): the service worker adds the headers, and the page reloads once |
+| Your own page embedding the game in an iframe | isolate the embedding page too (COOP and COEP), and give the iframe `allow="cross-origin-isolated"` |
+
+A frame is cross-origin isolated only when the page around it is, so nothing the game's own files do (headers, `_headers`,
+the service worker fallback) isolates a game shown inside a portal's iframe. The message says when the page is in a frame,
+and names the parent's origin where the browser gives it. Check with `crossOriginIsolated` in the console of the game's own
+frame (in Chrome's DevTools console, pick the frame in the context menu), or `webdoctor.py` for a top-level page.
+
 ## 2. The service worker and updates
 
 - `sw.js` caches every file listed in `wasm-cache.json` by its sha1 (Cache Storage, one cache per page scope). A new deploy
@@ -90,6 +110,8 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --url https://game.ex
   service worker; Pages compresses at the edge (no `.br` objects). Large stages fit better on R2 behind `worker.js`.
 - **S3 + CloudFront:** a response headers policy carries the `_headers` rules; CloudFront compresses only 1 KB-10 MB files;
   the origin path selects the prefix.
-- **Portals that take a zip** (`zip`): the portal must send COOP/COEP, or set the isolation fallback above.
+- **Portals that take a zip** (`zip`): the portal must send COOP/COEP (itch.io: its SharedArrayBuffer support option, see
+  [Cross-origin isolation by host](#cross-origin-isolation-by-host)); the isolation fallback above helps only on a page the
+  portal does not show inside its own iframe.
 - **Embedding in another site:** the embedding page must be cross-origin isolated too, and the iframe needs
   `allow="cross-origin-isolated"`.

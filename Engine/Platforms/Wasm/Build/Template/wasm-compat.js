@@ -150,6 +150,37 @@ window.ueCompat = (() => {
     + 'in Desktop Mode). On Linux and the Steam Deck the native Windows build runs better, through Proton (the Steam compatibility '
     + 'layer)' + (nativeBuild ? ': ' + nativeBuild : '') + '.';
 
+  // A page that is not cross-origin isolated: the fix is the host's, and the message names one that works on any host. Only
+  // Cloudflare Pages-style hosts read _headers; a game portal often has no header control and an option instead (itch.io:
+  // SharedArrayBuffer support), and a page inside a frame (a portal's player) is isolated only when the page around it is too,
+  // which the frame's own headers or service worker cannot change (UE-411132). The frame's parent, where the browser names it
+  const frame = () => {
+    let framed = true, crossOrigin = true;
+    try { framed = window.self !== window.top; } catch (e) { /* a sandboxed frame */ }
+    try { crossOrigin = framed && !window.top.location.href; } catch (e) { /* the parent is another origin */ }
+    const ancestors = location.ancestorOrigins;
+    return { framed, crossOrigin, parent: framed && ancestors && ancestors.length ? ancestors[0] : '' };
+  };
+  const hostingHelp = 'Hosting help: Engine/Platforms/Wasm/Docs/Deploy.md, "Cross-origin isolation by host".';
+  function isolationMessage() {
+    const f = frame();
+    const headers = 'Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp';
+    const option = "turn on the host's cross-origin isolation option (on itch.io: Edit game > Embed options > SharedArrayBuffer support)";
+    if (f.framed) {
+      return 'The game runs in a frame' + (f.parent ? ' on ' + f.parent : f.crossOrigin ? ' on another site' : '') + ', and the browser '
+        + 'isolates a frame only when the page around it is cross-origin isolated too, so the game cannot start its threads '
+        + '(SharedArrayBuffer). To fix it, ' + option + ', or send ' + headers + ' with both pages and add '
+        + 'allow="cross-origin-isolated" to the iframe. ' + hostingHelp;
+    }
+    // the page's own fallback (ue-sw-isolation 1) already had its reload when the check runs, so it is no fix to name then
+    const fallback = setting('ue-sw-isolation', '0') === '1' ? ''
+      : ' A host that offers neither: turn on Inject isolation headers (Project Settings > Platforms > Wasm), and the page\'s '
+        + 'service worker adds them.';
+    return 'The page is not cross-origin isolated, so the game cannot start its threads (SharedArrayBuffer). To fix it, send '
+      + headers + ' with the page from the server (nginx, Apache, Cloudflare Pages\' _headers, ...), or ' + option + '.'
+      + fallback + ' ' + hostingHelp;
+  }
+
   // Each test: id, pass, and the line a player reads when it fails
   function tests() {
     const b = browser();
@@ -184,12 +215,12 @@ window.ueCompat = (() => {
         message: 'Open the game over https or from localhost: browsers turn off WebGPU and shared memory on plain http pages.' },
       { id: 'webassembly', pass: typeof WebAssembly === 'object', message: line('This browser has no WebAssembly.') },
       { id: 'apple_version', pass: !appleOld, message: appleUpdate(b, version) },
-      { id: 'memory64', pass: lowered || validates(memory64), message: line('This browser has no 64-bit WebAssembly memory (Memory64).') },
+      // (Safari's and iOS's hint for a build that is not lowered states the Memory64 fact itself)
+      { id: 'memory64', pass: lowered || validates(memory64), message: !lowered && (b.os === 'iOS' || b.name === 'Safari') ? browserHint : line('This browser has no 64-bit WebAssembly memory (Memory64).') },
       { id: 'threads', pass: validates(lowered ? memory32Threads : memory64Threads), message: line('This browser cannot share WebAssembly memory between threads.') },
       { id: 'simd', pass: validates(simd), message: line('This browser has no WebAssembly SIMD.') },
       { id: 'cross_origin_isolated', pass: isolated,
-        message: 'The page is not cross-origin isolated, so the game cannot start its threads. The server must send the '
-          + 'Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp headers (see _headers).' },
+        message: isolated ? '' : isolationMessage() },
       { id: 'webgpu', pass: !!navigator.gpu,
         message: b.os === 'Android'
           ? (b.name === 'Firefox' ? 'Firefox for Android has no WebGPU, which the game draws with. Try it in Chrome.' : noAdapterAndroid(b))
@@ -205,9 +236,12 @@ window.ueCompat = (() => {
     ];
   }
 
-  // null when the synchronous tests pass, else the first failure's message (secure context first: it explains the others)
+  // null when the synchronous tests pass, else the first failure's message (secure context first: it explains the others);
+  // failed(): that test's id (wasm-play.js fail() shows the isolation stop as the site's, not the browser's)
+  let failedId = null;
   function check() {
     const failed = tests().find(t => !t.pass);
+    failedId = failed ? failed.id : null;
     return failed ? failed.message : null;
   }
 
@@ -768,7 +802,7 @@ window.ueCompat = (() => {
         pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded' } };
   }
 
-  return { check, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
+  return { check, failed: () => failedId, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets

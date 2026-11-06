@@ -403,12 +403,21 @@ async function swKilled() {
   // response untouched: the browser keeps the code it compiled beside an HTTP cache entry and loads it on the next visit, which
   // a response the data cache builds from its stored pieces does not get (that cache entry is cleared and rewritten on every
   // visit). Without an HTTP cache copy it reads the data cache's copy, as before
+  // The HTTP cache is asked only when the worker has put this module (this sha1) there and seen the browser keep it (sw.js
+  // fillHttpCache writes its record, __ue/http-copy, in the data cache): Chrome logs every only-if-cached miss as a red
+  // "net::ERR_CACHE_MISS", caught or not, so asking on every load put one console error on each cold visit (UE-410985), and on
+  // every visit for a module over the HTTP cache's per-entry limit (UE-410984)
   let earlyFrom = 'data cache';
+  const earlyHeld = () => (swScope && typeof caches !== 'undefined'
+    ? caches.match(new URL('__ue/http-copy', swScope).href).then((r) => (r ? r.json() : null))
+      .then((record) => !!(record && record.held && record.held[earlyListed.sha1]), () => false)
+    : Promise.resolve(false));
   const earlyResponse = () => {
     if (!cached || !earlyListed.sha1) return fetch(earlyListed.url, { credentials: 'same-origin' });
-    return fetch(earlyListed.url + '?v=' + earlyListed.sha1, { cache: 'only-if-cached', mode: 'same-origin' })
-      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); earlyFrom = "browser's HTTP cache"; return r; })
-      .catch(() => fetch(earlyListed.url, { credentials: 'same-origin' }));
+    return earlyHeld().then((held) => (!held ? fetch(earlyListed.url, { credentials: 'same-origin' })
+      : fetch(earlyListed.url + '?v=' + earlyListed.sha1, { cache: 'only-if-cached', mode: 'same-origin' })
+        .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); earlyFrom = "browser's HTTP cache"; return r; })
+        .catch(() => fetch(earlyListed.url, { credentials: 'same-origin' }))));
   };
   const earlyModule = earlyListed && query.get('wasmearly') !== '0' && WebAssembly.compileStreaming && (cached || !splitFiles.length)
     ? WebAssembly.compileStreaming(earlyResponse()).catch((e) => {
@@ -464,12 +473,12 @@ async function swKilled() {
       const sum = [...loaded.values()].reduce((a, b) => a + b, 0);
       if (boot) { boot.bytes = sum; if (!data.cached) boot.netBytes += Math.max(0, loaded.get(data.url) - before); boot.at = performance.now(); }
       if (!total || downloaded) return;
-      progress(`Downloading ${megabytes(sum)} of ${megabytes(total)} MB` + (data.cached ? ' (from this browser)' : ''), 0.05 + 0.7 * sum / total);
       downloaded = sum >= 0.999 * total;
+      progress(`Downloading ${megabytes(sum)} of ${megabytes(total)} MB` + (data.cached ? ' (from this browser)' : ''), 0.05 + 0.7 * sum / total, downloaded ? 'downloaded' : 'download');
       ueSteps.set('download', downloaded ? 'done' : 'active', `${megabytes(sum)} of ${megabytes(total)} MB` + (data.cached ? ', from this browser' : ''));
     });
   }
-  progress(cached ? 'Downloading...' : 'Downloading the game...', 0.02);
+  progress(cached ? 'Downloading...' : 'Downloading the game...', 0.02, cached && total ? 'download' : undefined);
   // Frames capped at the display's rate, measured by index.html with requestAnimationFrame (t.MaxFPS; a non-Shipping -ini
   // override, so Shipping needs the RHI's own present pacing)
   if (window.ueDisplayHzReady) await Promise.race([window.ueDisplayHzReady, new Promise((r) => setTimeout(r, 1000))]);

@@ -235,33 +235,93 @@ async function prefetchLate(clientId, started = true) {
 // first visit's start would need no second download, but the HTTP cache's write slowed the worker's own download (Lyra,
 // 300 Mbit/s: 45 MB in 2.8 s instead of 1.5 s, the first visit's ready 1.3-1.5 s later). Its URL carries the file's sha1,
 // so a cached copy is always current
+// The outcome is kept in this scope's cache (HTTP_COPY), so each copy is made once per module and browser profile, not on every
+// worker start (UE-410984: the in-memory record of earlier builds was lost with each worker, and every return visit downloaded
+// the module again): {held: {sha1: bytes} of modules the HTTP cache kept, refused: {sha1: bytes} of those it did not keep, limit:
+// the smallest size it did not keep} (bytes: the response's Content-Length, the size the HTTP cache keeps).
+// The copy is checked with only-if-cached at once: Chrome drops an entry over its per-entry limit (an eighth of its cache size,
+// which it sizes per machine) without an error. Measured, Chrome 157 on Linux: --disk-cache-size 320 MB kept 40 MB and not 45 MB,
+// 200 MB kept 25 MB and not 30 MB, the default kept 100 MB and not 150 MB; the reporter's Chrome 156 kept 30 MB and not 45 MB, so
+// Lyra's 44.5 MB module fits on one machine and not on another, and no fixed size can stand for the limit. A module as large
+// as one refused is not tried again (the next deploy's module of that size neither). The page asks the HTTP cache only for a
+// module this record holds (wasm-loader.js earlyResponse: an only-if-cached miss is a red console error in Chrome)
 const isWasm = (url) => /\/Binaries\/Wasm\/[^/]+\.wasm$/.test(url);
 let wasmStoredAtStart = false;   // the latest visit's prefetch found the module in Cache Storage (a return visit)
-const httpCopied = new Set();    // url?v=sha1 of modules the HTTP cache holds, or whose copy is under way
+const httpCopied = new Set();    // url?v=sha1 of modules this worker has dealt with (copied, found, refused), or whose copy is under way
+const HTTP_COPY = INTERNAL + 'http-copy';
+async function readHttpCopy() {
+  try {
+    const stored = await (await openCache()).match(HTTP_COPY);
+    const record = stored ? await stored.json() : null;
+    const map = (name) => (record && record[name] && typeof record[name] === 'object' ? record[name] : {});
+    return { held: map('held'), refused: map('refused'), limit: (record && Number(record.limit)) || 0 };
+  } catch (e) { return { held: {}, refused: {}, limit: 0 }; }
+}
+async function writeHttpCopy(record, map) {
+  // Pages of two builds can be live in one scope (prune keeps each live page's manifest), so the record is not cut to the
+  // caller's list: it is merged with what is stored now (another page's write since this one read it) and keeps the newest
+  // 16 modules of each kind, which bounds it across deploys
+  const stored = await readHttpCopy();
+  const listed = new Set([...map.values()].map((entry) => entry.sha1));
+  const merged = (mine, theirs) => {
+    const entries = Object.entries(theirs).filter(([sha1]) => !(sha1 in mine)).concat(Object.entries(mine));
+    // this list's modules last, so they are the newest and stay
+    entries.sort(([a], [b]) => Number(listed.has(a)) - Number(listed.has(b)));
+    return Object.fromEntries(entries.slice(-16));
+  };
+  const saved = { held: merged(record.held, stored.held), refused: merged(record.refused, stored.refused), limit: Math.min(...[record.limit, stored.limit].filter((x) => x > 0), Infinity) };
+  if (!Number.isFinite(saved.limit)) saved.limit = 0;
+  try { await (await openCache()).put(HTTP_COPY, new Response(JSON.stringify(saved), { headers: { 'Content-Type': 'application/json' } })); } catch (e) { /* quota */ }
+}
+const httpHeld = (key) => fetch(key, { cache: 'only-if-cached', mode: 'same-origin' })
+  .then((r) => { if (r.body) r.body.cancel().catch(() => {}); return r.ok; }, () => false);
 async function fillHttpCache(map) {
+  let record = null;
   for (const [url, entry] of map.entries()) {
     if (!isWasm(url) || entry.parts) continue;
     const key = url + '?v=' + entry.sha1;
     if (httpCopied.has(key)) continue;
     httpCopied.add(key);
-    let copied = false;
+    const name = url.split('/').pop();
+    const wire = entry.br || entry.size || 0;
+    let done = false;
     try {
-      const held = await fetch(key, { cache: 'only-if-cached', mode: 'same-origin' })
-        .then((r) => { if (r.body) r.body.cancel().catch(() => {}); return r.ok; }, () => false);
-      if (held) { copied = true; continue; }
+      if (!record) record = await readHttpCopy();
+      const known = !!record.held[entry.sha1];
+      if (!known && (record.refused[entry.sha1] || (record.limit && wire >= record.limit))) {
+        post({ type: 'log', text: `SW HTTP_COPY ${name} skipped: ${record.refused[entry.sha1] || wire} bytes, the HTTP cache did not keep ${record.limit}` });
+        done = true;
+        continue;
+      }
+      // one copy already there (this record, or one an earlier worker made before the record existed): no download. A held
+      // copy the browser has since evicted is copied again (the page's one probe of it missed)
+      if (await httpHeld(key)) {
+        if (!known) { record.held[entry.sha1] = wire; await writeHttpCopy(record, map); }
+        done = true;
+        continue;
+      }
+      if (known) { delete record.held[entry.sha1]; await writeHttpCopy(record, map); }
       const response = await fetch(key, { cache: 'force-cache' });
       if (response.ok && response.body) {
         // the HTTP cache keeps what passes. blob() drains the body inside the browser (Chrome hands the network's data pipe to
         // its Blob registry), where a reader loop took every chunk of the module into this worker's JS heap (Lyra: 168 MB of
         // garbage in the page's renderer, 5 s after the first return visit's ready, until the worker's next GC)
         await response.blob();
-        copied = true;
+        // the HTTP cache keeps the body as it came (Brotli where the host sent it): its size is what the limit counts
+        const sent = Number(response.headers.get('Content-Length')) || wire;
+        const kept = await httpHeld(key);
+        if (kept) record.held[entry.sha1] = sent;
+        else { record.refused[entry.sha1] = sent; record.limit = record.limit ? Math.min(record.limit, sent) : sent; }
+        await writeHttpCopy(record, map);
+        done = true;
+        post({ type: 'log', text: 'SW HTTP_COPY ' + name + (kept ? '' : `: not kept by the HTTP cache (${sent} bytes, over its per-entry limit); not tried again`) });
+      } else {
+        post({ type: 'log', text: 'SW HTTP_COPY ' + name + ': HTTP ' + response.status });
       }
-      post({ type: 'log', text: 'SW HTTP_COPY ' + url.split('/').pop() + (response.ok ? '' : ': HTTP ' + response.status) });
     } catch (e) {
-      post({ type: 'log', text: 'SW HTTP_COPY ' + url.split('/').pop() + ' failed: ' + e });
+      post({ type: 'log', text: 'SW HTTP_COPY ' + name + ' failed: ' + e });
     } finally {
-      if (!copied) httpCopied.delete(key);   // a failed copy is tried again on a later return visit
+      if (!done) httpCopied.delete(key);   // a failed copy is tried again on a later return visit
     }
   }
 }
