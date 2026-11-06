@@ -389,7 +389,7 @@ another port.
   `--allow` replaces the default list, so add the private ranges again if you still need them.
 - If the relay is not on the page's host or port 8889, tell the game where it is with `-WebRelay=<host>:<port>`. Shipping
   pages drop this from `?args=`, so put it in the **Page Args** setting (`PageArgs`) instead. Keep the default
-  `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1` in that setting too.
+  `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25` in that setting too.
 - An `https` page can only reach `wss://`. Start the relay with `--tls-cert <pem> --tls-key <pem>`.
 - The relay accepts pages served from its own IP address, loopback or machine name. Any other site must be listed with
   `--origin https://games.example.com`. This stops other web pages from using your relay to reach your network.
@@ -435,7 +435,9 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   verified, and Apple GPUs and most phones lack the BC textures a default cook needs.
 - Memory is 64-bit WebAssembly with a 1 GB initial and a 4 GB maximum heap.
 - Chrome stops creating Web Workers at about 76. The page's default arguments make the task graph create threads on
-  demand (`-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1`). Keep them if you change **Page Args**.
+  demand and keep its standby workers few (`-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25`). Keep
+  them if you change **Page Args**; a ratio of 1 leaves no standby worker, and a worker task that waits on another task
+  can then deadlock.
 - Desktop tier: no Nanite, no ray tracing, no 64-bit image atomics. Lumen reflections are off
   (`r.Lumen.Reflections.Allow=0`). It uses TAA rather than TSR by default (`r.AntiAliasingMethod=2` in `[WebGPU.SM5]`).
   Medium is the only validated quality level, and the GPU-check thresholds are placeholders until more hardware is
@@ -462,7 +464,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 | IoStore read errors, "bad header", corrupt data | The host compressed a range response, or answered a range with `200`. Turn off on-the-fly compression, serve `.br` only for whole files, and check with `webdoctor.py`. |
 | The wasm compiles slowly (not streaming) | The host sends `.wasm` with a MIME type other than `application/wasm`. |
 | Stuck at a loader error after uploading a new build | The host cached an old `index.html` or page script. Send `Cache-Control: no-cache` on every URL. |
-| Pauses or a hang early in start-up | Chrome's Worker limit. Keep `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1` in **Page Args**. |
+| Pauses or a hang early in start-up | Chrome's Worker limit. Keep `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25` in **Page Args**. |
 | Never gets the desktop tier | Check that `bTargetDesktopTier=True` was set before the cook (`wasm-tiers.json` must list `SM5`), and that the GPU has the features in section 1. Try `?tier=desktop` and look for the `-WebGPUSM5:` lines in the console. |
 | An old build keeps loading after a restage | Load with `?sw=0` or clear site data (section 5). Make sure the stage was packaged (`-package`). |
 | `SW CACHE_PUT_FAILED` / `SW STORE_BROKEN` in the console | The browser's storage quota for the site is full. The game still loads from the network. Free space or allow persistent storage. |
