@@ -285,6 +285,7 @@ void FBlueprintGraphFormatterModule::ExecuteFormatOn(const FActiveGraphContext& 
 		Computed += Reroute.Knots.Num();
 	}
 	Computed += Result.NewMergeKnots.Num();
+	Computed += Result.NumAppliedGetters();
 	Computed += Result.KnotsToRemove.Num();
 	const double ElapsedMs = (FPlatformTime::Seconds() - StartTime) * 1000.0;
 
@@ -294,8 +295,8 @@ void FBlueprintGraphFormatterModule::ExecuteFormatOn(const FActiveGraphContext& 
 	}
 	else
 	{
-		UE_LOGF(LogBlueprintGraphFormatter, Log, "Format Graph: %d block(s), %d node position(s), %d comment box(es), %d bubble(s), %d wire(s) rerouted, %d reroute(s) removed in %.1f ms.",
-			Result.NumBlocks, Result.NewPositions.Num(), Result.NewCommentBounds.Num(), Result.CommentsToShowBubble.Num(), Result.NewReroutes.Num(), Result.KnotsToRemove.Num(), ElapsedMs);
+		UE_LOGF(LogBlueprintGraphFormatter, Log, "Format Graph: %d block(s), %d node position(s), %d comment box(es), %d bubble(s), %d wire(s) rerouted, %d reroute(s) removed, %d Get(s) added in %.1f ms.",
+			Result.NumBlocks, Result.NewPositions.Num(), Result.NewCommentBounds.Num(), Result.CommentsToShowBubble.Num(), Result.NewReroutes.Num(), Result.KnotsToRemove.Num(), Result.NumAppliedGetters(), ElapsedMs);
 	}
 	if (Changed != Computed)
 	{

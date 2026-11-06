@@ -65,6 +65,15 @@ struct FSyntheticGraphBuilder
 		return Node;
 	}
 
+	/** A single variable Get: no input pins, one data output, marked as duplicable the way the snapshot builder will mark it. */
+	int32 AddGetter(const FVector2f& Pos, const TCHAR* Title = TEXT("Get"))
+	{
+		const int32 Node = AddPureNode(Pos, 0, Title);
+		Snapshot.Nodes[Node].bDuplicableGetter = true;
+		Snapshot.Nodes[Node].GetterVariable = FName(Title);
+		return Node;
+	}
+
 	int32 AddKnot(const FVector2f& Pos)
 	{
 		const int32 Node = AddNode(EFormatNodeKind::Knot, Pos, FHeuristicGeometry::KnotSize, TEXT("Knot"));

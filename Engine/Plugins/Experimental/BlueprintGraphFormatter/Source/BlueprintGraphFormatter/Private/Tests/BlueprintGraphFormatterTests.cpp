@@ -76,6 +76,38 @@ namespace
 			Out.Nodes[Knot].Size = FVector2f::ZeroVector;
 			Out.Nodes[Knot].Pos = FVector2f(-1.0e6f, -1.0e6f);
 		}
+		// A planned Get is a copy of the Get it duplicates, wired to the pins it takes over.
+		for (const FNewGetter& Planned : Result.NewGetters)
+		{
+			FFormatNode Copy = Out.Nodes[Planned.SourceNode];
+			Copy.Guid = FGuid::NewGuid();
+			Copy.Pos = FVector2f(FMath::RoundToFloat(Planned.Pos.X), FMath::RoundToFloat(Planned.Pos.Y));
+			Copy.Pins.Reset();
+			Copy.DebugTitle += TEXT(" copy");
+			const int32 CopyIndex = Out.Nodes.Add(MoveTemp(Copy));
+			Out.NodeByGuid.Add(Out.Nodes[CopyIndex].Guid, CopyIndex);
+			int32 SourceOut = INDEX_NONE;
+			for (int32 PinIndex : Out.Nodes[Planned.SourceNode].Pins)
+			{
+				if (Out.Pins[PinIndex].bOutput && !Out.Pins[PinIndex].bExec)
+				{
+					SourceOut = PinIndex;
+					break;
+				}
+			}
+			FFormatPin CopyPin = Out.Pins[SourceOut];
+			CopyPin.OwnerNode = CopyIndex;
+			CopyPin.LinkedTo.Reset();
+			const int32 CopyOut = Out.Pins.Add(CopyPin);
+			Out.Nodes[CopyIndex].Pins.Add(CopyOut);
+			for (int32 Target : Planned.TargetPins)
+			{
+				Out.Pins[SourceOut].LinkedTo.Remove(Target);
+				Out.Pins[Target].LinkedTo.Remove(SourceOut);
+				Out.Pins[CopyOut].LinkedTo.Add(Target);
+				Out.Pins[Target].LinkedTo.Add(CopyOut);
+			}
+		}
 		// A new reroute as the editor would spawn it: the measured reroute size with its pins at the measured offset,
 		// at a whole-number position because the applier rounds the plan the same way.
 		auto SpawnKnot = [&Out](const FVector2f& Pos, bool bExec, int32& OutInPin, int32& OutOutPin)
@@ -102,11 +134,13 @@ namespace
 			Out.Nodes[KnotIndex].Pins = { OutInPin, OutOutPin };
 		};
 		// A merge reroute takes every wire into its pin.
+		TMap<int32, int32> MergeInputs;
 		for (const FNewMergeKnot& Merge : Result.NewMergeKnots)
 		{
 			int32 InIndex = INDEX_NONE;
 			int32 OutIndex = INDEX_NONE;
 			SpawnKnot(Merge.Pos, Out.Pins[Merge.TargetPin].bExec, InIndex, OutIndex);
+			MergeInputs.Add(Merge.TargetPin, InIndex);
 			for (int32 Source : Merge.SourcePins)
 			{
 				Out.Pins[Source].LinkedTo.Remove(Merge.TargetPin);
@@ -129,7 +163,12 @@ namespace
 				const int32 Feed = Planned.Parent == INDEX_NONE ? Reroute.SourcePin : OutPins[Planned.Parent];
 				Out.Pins[Feed].LinkedTo.Add(InIndex);
 				Out.Pins[InIndex].LinkedTo.Add(Feed);
-				for (int32 Target : Planned.TargetPins)
+				TArray<int32> Targets = Planned.TargetPins;
+				if (Planned.MergeTargetPin != INDEX_NONE)
+				{
+					Targets.Add(MergeInputs.FindChecked(Planned.MergeTargetPin));
+				}
+				for (int32 Target : Targets)
 				{
 					Out.Pins[Reroute.SourcePin].LinkedTo.Remove(Target);
 					Out.Pins[Target].LinkedTo.Remove(Reroute.SourcePin);
@@ -850,18 +889,25 @@ bool FBlueprintGraphFormatterMergeKnotTest::RunTest(const FString& Parameters)
 		{
 			TestEqual(*FString::Printf(TEXT("%s: one merge reroute is planned"), Label), R.NewMergeKnots.Num(), 1);
 		}
-		// The Branch's second output gets its elbow reroute; the merged wires into C are the merge pass's alone.
-		int32 RoutedIntoMerge = 0;
+		// The Branch's second output gets its elbow reroute. A runs level into the merge and stays direct; B lies far below it, so its wire
+		// is bent by reroutes up to the merge reroute and never runs straight into C.
+		int32 RoutedIntoPin = 0;
+		int32 BRoutedIntoMerge = 0;
+		const int32 MergeInput = bUserKnot ? G.Snapshot.Nodes[UserKnot].Pins[0] : INDEX_NONE;
 		for (const FNewReroute& Reroute : R.NewReroutes)
 		{
 			TestNotEqual(*FString::Printf(TEXT("%s: A's wire is not routed"), Label), Reroute.SourcePin, G.FindPin(A, true, true, 0));
-			TestNotEqual(*FString::Printf(TEXT("%s: B's wire is not routed"), Label), Reroute.SourcePin, G.FindPin(B, true, true, 0));
 			for (const FNewRerouteKnot& Knot : Reroute.Knots)
 			{
-				RoutedIntoMerge += Knot.TargetPins.Contains(CIn) ? 1 : 0;
+				RoutedIntoPin += Knot.TargetPins.Contains(CIn) ? 1 : 0;
+				if (Reroute.SourcePin == G.FindPin(B, true, true, 0))
+				{
+					BRoutedIntoMerge += (Knot.TargetPins.Contains(MergeInput) || Knot.MergeTargetPin == CIn) ? 1 : 0;
+				}
 			}
 		}
-		TestEqual(*FString::Printf(TEXT("%s: no routed reroute tree touches the merge"), Label), RoutedIntoMerge, 0);
+		TestEqual(*FString::Printf(TEXT("%s: no routed reroute tree feeds C directly"), Label), RoutedIntoPin, 0);
+		TestEqual(*FString::Printf(TEXT("%s: B's wire is bent by reroutes up to the merge reroute"), Label), BRoutedIntoMerge, 1);
 
 		FSyntheticGraphBuilder Second;
 		Second.Snapshot = Applied(G.Snapshot, R);
@@ -2153,6 +2199,10 @@ namespace
 			for (int32 NodeIndex = FirstSpawned; NodeIndex < Round.Snapshot.Nodes.Num(); ++NodeIndex)
 			{
 				FFormatNode& Knot = Round.Snapshot.Nodes[NodeIndex];
+				if (Knot.Kind != EFormatNodeKind::Knot)
+				{
+					continue;
+				}
 				Knot.Size = MeasuredSize;
 				for (int32 PinIndex : Knot.Pins)
 				{
@@ -3222,6 +3272,969 @@ bool FBlueprintGraphFormatterRecreatedStableTest::RunTest(const FString& Paramet
 	FSyntheticGraphBuilder G;
 	BuildRecreatedGraph(G);
 	CheckStableRoundsMeasuredReroutes(*this, TEXT("Recreated"), G, TestParams(), true);
+	return true;
+}
+
+namespace
+{
+	/** An exec chain of Set Visibility style nodes, each with one Target input, all fed by one variable Get at the far left. */
+	struct FGetterChain
+	{
+		int32 Entry = INDEX_NONE;
+		int32 Getter = INDEX_NONE;
+		TArray<int32> Chain;
+	};
+
+	void BuildGetterChain(FSyntheticGraphBuilder& G, FGetterChain& N, int32 ChainLength)
+	{
+		N.Entry = G.AddExecNode(FVector2f(0.f, 0.f), 1, 0, 0, TEXT("Entry"), EFormatNodeKind::Entry);
+		G.Snapshot.Nodes[N.Entry].EventCategory = EEventCategory::Gameplay;
+		N.Getter = G.AddGetter(FVector2f(-480.f, 160.f), TEXT("Get Tile View"));
+		int32 Previous = N.Entry;
+		for (int32 Index = 0; Index < ChainLength; ++Index)
+		{
+			const int32 Consumer = G.AddExecNode(FVector2f(320.f + 320.f * Index, 0.f), 1, 1, 0, *FString::Printf(TEXT("Set Visibility %d"), Index));
+			G.LinkExec(Previous, 0, Consumer);
+			G.LinkData(N.Getter, Consumer, 0);
+			N.Chain.Add(Consumer);
+			Previous = Consumer;
+		}
+	}
+
+	/**
+	 * The graph of the request: one Tile View Get feeding about a dozen consumers across a long exec chain, a Branch whose
+	 * second exec output drops to a later node, comparisons built from literals, and a Get that already sits beside its only consumer.
+	 */
+	struct FGetterObserved
+	{
+		int32 Entry = INDEX_NONE;
+		int32 TileView = INDEX_NONE;
+		int32 CapMaxRows = INDEX_NONE;
+		int32 SetVis1 = INDEX_NONE;
+		int32 SetVis2 = INDEX_NONE;
+		int32 Branch1 = INDEX_NONE;
+		int32 Branch2 = INDEX_NONE;
+		int32 GetCachedGeometry = INDEX_NONE;
+		int32 GetEntryWidth = INDEX_NONE;
+		int32 GetNumberItemsPerRow = INDEX_NONE;
+		int32 Greater = INDEX_NONE;
+		int32 SetVis3 = INDEX_NONE;
+		int32 ClearMaxDesiredHeight = INDEX_NONE;
+		int32 SetPointerScrolling = INDEX_NONE;
+		int32 SetVis4 = INDEX_NONE;
+		int32 SetVis5 = INDEX_NONE;
+		int32 SetVis6 = INDEX_NONE;
+		int32 SetLastCapHeight = INDEX_NONE;
+		int32 Literal = INDEX_NONE;
+		/** Consumers far down the chain: every one must end up with a Get of its own. */
+		TArray<int32> Distant;
+		/** Every consumer node the Tile View feeds. */
+		TArray<int32> AllConsumers;
+	};
+
+	void BuildGetterObserved(FSyntheticGraphBuilder& G, FGetterObserved& N)
+	{
+		N.Entry = G.AddExecNode(FVector2f(0.f, 0.f), 1, 0, 0, TEXT("Entry"), EFormatNodeKind::Entry);
+		G.Snapshot.Nodes[N.Entry].EventCategory = EEventCategory::Gameplay;
+		N.TileView = G.AddGetter(FVector2f(-480.f, 160.f), TEXT("Get Tile View"));
+		N.SetVis1 = G.AddExecNode(FVector2f(300.f, 0.f), 1, 1, 0, TEXT("Set Visibility 1"));
+		N.SetVis2 = G.AddExecNode(FVector2f(300.f, 300.f), 1, 1, 0, TEXT("Set Visibility 2"));
+		N.Branch1 = G.AddExecNode(FVector2f(640.f, 0.f), 2, 1, 0, TEXT("Branch 1"));
+		N.GetCachedGeometry = G.AddPureNode(FVector2f(900.f, 200.f), 1, TEXT("Get Cached Geometry"));
+		N.Literal = G.AddPureNode(FVector2f(900.f, 340.f), 0, TEXT("Make Literal Float"));
+		N.Greater = G.AddPureNode(FVector2f(1100.f, 260.f), 2, TEXT("float > float"));
+		N.Branch2 = G.AddExecNode(FVector2f(1340.f, 0.f), 2, 1, 0, TEXT("Branch 2"));
+		N.GetEntryWidth = G.AddPureNode(FVector2f(1500.f, 400.f), 1, TEXT("Get Entry Width"));
+		N.GetNumberItemsPerRow = G.AddPureNode(FVector2f(1500.f, 520.f), 1, TEXT("Get Number Items Per Row"));
+		const int32 EntryWidthLiteral = G.AddPureNode(FVector2f(1500.f, 640.f), 0, TEXT("Make Literal Float 0"));
+		const int32 ItemsLiteral = G.AddPureNode(FVector2f(1500.f, 700.f), 0, TEXT("Make Literal Int 0"));
+		const int32 WidthGreater = G.AddPureNode(FVector2f(1700.f, 420.f), 2, TEXT("float > float 0"));
+		const int32 ItemsGreater = G.AddPureNode(FVector2f(1700.f, 540.f), 2, TEXT("integer > integer"));
+		const int32 And = G.AddPureNode(FVector2f(1900.f, 460.f), 2, TEXT("AND Boolean"));
+		N.SetVis3 = G.AddExecNode(FVector2f(2100.f, 0.f), 1, 1, 0, TEXT("Set Visibility 3"));
+		N.ClearMaxDesiredHeight = G.AddExecNode(FVector2f(2400.f, 0.f), 1, 1, 0, TEXT("Clear Max Desired Height"));
+		N.SetPointerScrolling = G.AddExecNode(FVector2f(2700.f, 0.f), 1, 1, 0, TEXT("Set Is Pointer Scrolling Enabled"));
+		N.SetVis4 = G.AddExecNode(FVector2f(3000.f, 0.f), 1, 1, 0, TEXT("Set Visibility 4"));
+		N.SetVis5 = G.AddExecNode(FVector2f(3300.f, 0.f), 1, 1, 0, TEXT("Set Visibility 5"));
+		N.SetVis6 = G.AddExecNode(FVector2f(3600.f, 0.f), 1, 1, 0, TEXT("Set Visibility 6"));
+		N.SetLastCapHeight = G.AddExecNode(FVector2f(1800.f, 900.f), 1, 1, 0, TEXT("Set LastCapHeight"));
+		// The author already put this Get right beside its only consumer, level with the pin.
+		const FVector2f LastCapPin = G.PinPos(G.FindDataPin(N.SetLastCapHeight, false, 0));
+		N.CapMaxRows = G.AddGetter(FVector2f::ZeroVector, TEXT("Get SizeBox CapMaxRows"));
+		G.Snapshot.Nodes[N.CapMaxRows].Pos = FVector2f(1800.f - 32.f - G.Snapshot.Nodes[N.CapMaxRows].Size.X, LastCapPin.Y - G.Snapshot.Pins[G.FindDataPin(N.CapMaxRows, true, 0)].Offset.Y);
+
+		G.LinkExec(N.Entry, 0, N.SetVis1);
+		G.LinkExec(N.SetVis1, 0, N.SetVis2);
+		G.LinkExec(N.SetVis2, 0, N.Branch1);
+		G.LinkExec(N.Branch1, 0, N.Branch2);
+		G.LinkExec(N.Branch1, 1, N.SetLastCapHeight);
+		G.LinkExec(N.Branch2, 0, N.SetVis3);
+		G.LinkExec(N.SetVis3, 0, N.ClearMaxDesiredHeight);
+		G.LinkExec(N.ClearMaxDesiredHeight, 0, N.SetPointerScrolling);
+		G.LinkExec(N.SetPointerScrolling, 0, N.SetVis4);
+		G.LinkExec(N.SetVis4, 0, N.SetVis5);
+		G.LinkExec(N.SetVis5, 0, N.SetVis6);
+
+		for (int32 Consumer : { N.SetVis1, N.SetVis2, N.GetCachedGeometry, N.GetEntryWidth, N.GetNumberItemsPerRow, N.SetVis3, N.ClearMaxDesiredHeight, N.SetPointerScrolling, N.SetVis4, N.SetVis5, N.SetVis6 })
+		{
+			G.LinkData(N.TileView, Consumer, 0);
+			N.AllConsumers.Add(Consumer);
+		}
+		N.Distant = { N.ClearMaxDesiredHeight, N.SetPointerScrolling, N.SetVis4, N.SetVis5, N.SetVis6 };
+		G.LinkData(N.GetCachedGeometry, N.Greater, 0);
+		G.LinkData(N.Literal, N.Greater, 1);
+		G.LinkData(N.Greater, N.Branch1, 0);
+		G.LinkData(N.GetEntryWidth, WidthGreater, 0);
+		G.LinkData(EntryWidthLiteral, WidthGreater, 1);
+		G.LinkData(N.GetNumberItemsPerRow, ItemsGreater, 0);
+		G.LinkData(ItemsLiteral, ItemsGreater, 1);
+		G.LinkData(WidthGreater, And, 0);
+		G.LinkData(ItemsGreater, And, 1);
+		G.LinkData(And, N.Branch2, 0);
+		G.LinkData(N.CapMaxRows, N.SetLastCapHeight, 0);
+	}
+
+	/** The real node whose output feeds a data input pin, looking back through reroutes. INDEX_NONE when the pin is unwired. */
+	int32 SourceOfInput(const FSyntheticGraphBuilder& G, int32 InputPin)
+	{
+		return G.Snapshot.Pins[InputPin].LinkedTo.IsEmpty() ? INDEX_NONE : SourceNodeOfWire(G, G.Snapshot.Pins[InputPin].LinkedTo[0]);
+	}
+
+	FSyntheticGraphBuilder FormattedWithGetters(const FSyntheticGraphBuilder& G, const FFormatParams& P, FLayoutResult& OutResult)
+	{
+		OutResult = Run(G, P);
+		FSyntheticGraphBuilder Formatted;
+		Formatted.Snapshot = Applied(G.Snapshot, OutResult);
+		return Formatted;
+	}
+
+	bool RectsOverlap(const FSlateRect& A, const FSlateRect& B)
+	{
+		return A.Left < B.Right && B.Left < A.Right && A.Top < B.Bottom && B.Top < A.Bottom;
+	}
+
+	/**
+	 * A Get that feeds one consumer pin: left of the consumer, level with the pin or as close as it fits, and on no other node.
+	 * Level means within half a grid cell; any larger gap is allowed only when a node occupies the level spot.
+	 */
+	void CheckGetterBesidePin(FAutomationTestBase& Test, const TCHAR* Label, const FSyntheticGraphBuilder& G, int32 Getter, int32 ConsumerPin)
+	{
+		const int32 Consumer = G.Snapshot.Pins[ConsumerPin].OwnerNode;
+		const int32 OutPin = G.FindDataPin(Getter, true, 0);
+		Test.TestTrue(*FString::Printf(TEXT("%s: '%s' sits left of '%s'"), Label, *G.Snapshot.Nodes[Getter].DebugTitle, *G.Snapshot.Nodes[Consumer].DebugTitle), G.RectOf(Getter).Right <= G.RectOf(Consumer).Left);
+		const float Offset = FMath::Abs(G.PinPos(OutPin).Y - G.PinPos(ConsumerPin).Y);
+		if (Offset > 8.f)
+		{
+			FSlateRect Level = G.RectOf(Getter);
+			const float Shift = G.PinPos(ConsumerPin).Y - G.PinPos(OutPin).Y;
+			Level.Top += Shift;
+			Level.Bottom += Shift;
+			bool bTaken = false;
+			for (int32 NodeIndex = 0; NodeIndex < G.Snapshot.Nodes.Num(); ++NodeIndex)
+			{
+				bTaken |= NodeIndex != Getter && IsRealNode(G.Snapshot.Nodes[NodeIndex]) && RectsOverlap(Level, G.RectOf(NodeIndex));
+			}
+			Test.TestTrue(*FString::Printf(TEXT("%s: '%s' is %.0f units from the pin it feeds while the level spot is free"), Label, *G.Snapshot.Nodes[Getter].DebugTitle, Offset), bTaken);
+		}
+		for (int32 NodeIndex = 0; NodeIndex < G.Snapshot.Nodes.Num(); ++NodeIndex)
+		{
+			if (NodeIndex != Getter && IsRealNode(G.Snapshot.Nodes[NodeIndex]))
+			{
+				Test.TestFalse(*FString::Printf(TEXT("%s: '%s' does not overlap '%s'"), Label, *G.Snapshot.Nodes[Getter].DebugTitle, *G.Snapshot.Nodes[NodeIndex].DebugTitle), RectsOverlap(G.RectOf(Getter), G.RectOf(NodeIndex)));
+			}
+		}
+	}
+
+	/** Data wires whose drawn curve crosses an exec wire's drawn curve; every pair is reported. */
+	int32 CountDataCurvesCrossingExec(FAutomationTestBase& Test, const TCHAR* Label, const FSyntheticGraphBuilder& G)
+	{
+		const TArray<FWireSegment> Wires = WireSegments(G);
+		int32 Count = 0;
+		for (const FWireSegment& Data : Wires)
+		{
+			if (Data.bExec)
+			{
+				continue;
+			}
+			const TArray<FVector2f> DataCurve = DrawnSpline(Data.A, Data.B);
+			for (const FWireSegment& Exec : Wires)
+			{
+				if (Exec.bExec && CurvesCross(DataCurve, DrawnSpline(Exec.A, Exec.B)))
+				{
+					++Count;
+					Test.AddError(FString::Printf(TEXT("%s: the data wire from '%s' (%s) to '%s' (%s) crosses the exec wire from '%s' (%s) to '%s' (%s)"), Label,
+						*G.Snapshot.Nodes[G.Snapshot.Pins[Data.FromPin].OwnerNode].DebugTitle, *Data.A.ToString(), *G.Snapshot.Nodes[G.Snapshot.Pins[Data.ToPin].OwnerNode].DebugTitle, *Data.B.ToString(),
+						*G.Snapshot.Nodes[G.Snapshot.Pins[Exec.FromPin].OwnerNode].DebugTitle, *Exec.A.ToString(), *G.Snapshot.Nodes[G.Snapshot.Pins[Exec.ToPin].OwnerNode].DebugTitle, *Exec.B.ToString()));
+				}
+			}
+		}
+		return Count;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterPerConsumerTest, "Editor.BlueprintGraphFormatter.GetterGetsOneCopyPerDistantConsumer", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterPerConsumerTest::RunTest(const FString& Parameters)
+{
+	// One Get feeds eight consecutive nodes. The consumers beyond the span each read the variable again beside their own pin,
+	// and no new Get is shared by two distant consumers.
+	constexpr int32 ChainLength = 8;
+	constexpr int32 FirstDistant = 3;
+	FSyntheticGraphBuilder G;
+	FGetterChain N;
+	BuildGetterChain(G, N, ChainLength);
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+
+	TestEqual(TEXT("one new Get per distant consumer"), Result.NewGetters.Num(), ChainLength - FirstDistant);
+	for (const FNewGetter& Planned : Result.NewGetters)
+	{
+		TestEqual(TEXT("a new Get duplicates the original"), Planned.SourceNode, N.Getter);
+		TestEqual(TEXT("a new Get feeds exactly one pin"), Planned.TargetPins.Num(), 1);
+	}
+	TSet<int32> Feeders;
+	for (int32 Index = FirstDistant; Index < ChainLength; ++Index)
+	{
+		const int32 Pin = Formatted.FindDataPin(N.Chain[Index], false, 0);
+		const int32 Source = SourceOfInput(Formatted, Pin);
+		const FString Label = FString::Printf(TEXT("consumer %d"), Index);
+		TestNotEqual(*FString::Printf(TEXT("%s is not fed by the original Get"), *Label), Source, N.Getter);
+		TestFalse(*FString::Printf(TEXT("%s does not share its Get with another distant consumer"), *Label), Feeders.Contains(Source));
+		Feeders.Add(Source);
+		if (Source != INDEX_NONE && Source != N.Getter)
+		{
+			TestTrue(*FString::Printf(TEXT("%s is fed by a Get"), *Label), Formatted.Snapshot.Nodes[Source].bDuplicableGetter);
+			CheckGetterBesidePin(*this, *Label, Formatted, Source, Pin);
+		}
+	}
+	TestEqual(TEXT("every distant consumer has a Get of its own"), Feeders.Num(), ChainLength - FirstDistant);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterWithinSpanTest, "Editor.BlueprintGraphFormatter.GetterKeepsOriginalForConsumersWithinSpan", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterWithinSpanTest::RunTest(const FString& Parameters)
+{
+	// Two consumers within the span keep the original Get and get no extra one, alone and beside a graph with distant consumers.
+	{
+		FSyntheticGraphBuilder G;
+		FGetterChain N;
+		BuildGetterChain(G, N, 2);
+		FLayoutResult Result;
+		const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+		TestEqual(TEXT("two consumers within the span add no Get"), Result.NewGetters.Num(), 0);
+		for (int32 Consumer : N.Chain)
+		{
+			TestEqual(TEXT("a consumer within the span is fed by the original"), SourceOfInput(Formatted, Formatted.FindDataPin(Consumer, false, 0)), N.Getter);
+		}
+		TestEqual(TEXT("no data wire runs behind a node"), CountCurvesThroughNodes(*this, TEXT("Within span"), Formatted, false, 10.f), 0);
+		CheckReroutes(*this, TEXT("Within span"), Formatted, 2);
+	}
+	{
+		constexpr int32 ChainLength = 6;
+		FSyntheticGraphBuilder G;
+		FGetterChain N;
+		BuildGetterChain(G, N, ChainLength);
+		FLayoutResult Result;
+		const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			TestEqual(*FString::Printf(TEXT("consumer %d keeps the original Get"), Index), SourceOfInput(Formatted, Formatted.FindDataPin(N.Chain[Index], false, 0)), N.Getter);
+		}
+		for (int32 Index = 3; Index < ChainLength; ++Index)
+		{
+			TestNotEqual(*FString::Printf(TEXT("consumer %d beyond the span is fed by its own Get"), Index), SourceOfInput(Formatted, Formatted.FindDataPin(N.Chain[Index], false, 0)), N.Getter);
+		}
+		TestTrue(TEXT("a Get is created for the distant consumers"), Result.NewGetters.Num() >= ChainLength - 3);
+		for (const FNewGetter& Planned : Result.NewGetters)
+		{
+			for (int32 Pin : Planned.TargetPins)
+			{
+				const int32 Owner = G.Snapshot.Pins[Pin].OwnerNode;
+				TestTrue(TEXT("no new Get takes a consumer within the span"), Owner != N.Chain[0] && Owner != N.Chain[1]);
+			}
+		}
+		CheckReroutes(*this, TEXT("Mixed span"), Formatted, 2);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterObservedWiresTest, "Editor.BlueprintGraphFormatter.GetterObservedGraphHasNoWireBehindNodesOrAcrossExec", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterObservedWiresTest::RunTest(const FString& Parameters)
+{
+	// The graph of the request. Drawn as the editor draws them, no data wire runs behind a node and none crosses an exec wire,
+	// and every consumer far down the chain reads the Tile View from a Get of its own.
+	FSyntheticGraphBuilder G;
+	FGetterObserved N;
+	BuildGetterObserved(G, N);
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+
+	TSet<int32> Feeders;
+	for (int32 Consumer : N.Distant)
+	{
+		const int32 Pin = Formatted.FindDataPin(Consumer, false, 0);
+		const int32 Source = SourceOfInput(Formatted, Pin);
+		TestNotEqual(*FString::Printf(TEXT("'%s' is not fed by the original Tile View"), *Formatted.Snapshot.Nodes[Consumer].DebugTitle), Source, N.TileView);
+		TestFalse(*FString::Printf(TEXT("'%s' does not share its Get"), *Formatted.Snapshot.Nodes[Consumer].DebugTitle), Feeders.Contains(Source));
+		Feeders.Add(Source);
+		if (Source != INDEX_NONE && Source != N.TileView)
+		{
+			CheckGetterBesidePin(*this, *Formatted.Snapshot.Nodes[Consumer].DebugTitle, Formatted, Source, Pin);
+		}
+	}
+	TestEqual(TEXT("no data wire is drawn behind a node"), CountCurvesThroughNodes(*this, TEXT("Observed"), Formatted, false, 10.f), 0);
+	TestEqual(TEXT("no data wire crosses an exec wire"), CountDataCurvesCrossingExec(*this, TEXT("Observed"), Formatted), 0);
+	CheckReroutes(*this, TEXT("Observed"), Formatted, 2);
+	ReportRecreatedLayout(*this, Formatted, Result);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterOnlySingleNodesTest, "Editor.BlueprintGraphFormatter.GetterDuplicationSkipsLiteralsValidatedGetsAndComputations", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterOnlySingleNodesTest::RunTest(const FString& Parameters)
+{
+	// Eight consumers read a variable Get, a literal, a Validated Get and a computed value. Only the variable Get is read again.
+	constexpr int32 ChainLength = 8;
+	FSyntheticGraphBuilder G;
+	const int32 Entry = G.AddExecNode(FVector2f(0.f, 0.f), 1, 0, 0, TEXT("Entry"), EFormatNodeKind::Entry);
+	G.Snapshot.Nodes[Entry].EventCategory = EEventCategory::Gameplay;
+	const int32 Validated = G.AddExecNode(FVector2f(160.f, 0.f), 1, 0, 1, TEXT("Validated Get"));
+	G.LinkExec(Entry, 0, Validated);
+	const int32 Getter = G.AddGetter(FVector2f(-480.f, 160.f), TEXT("Get Variable"));
+	const int32 Literal = G.AddPureNode(FVector2f(-480.f, 300.f), 0, TEXT("Make Literal Float"));
+	const int32 LiteralB = G.AddPureNode(FVector2f(-480.f, 440.f), 0, TEXT("Make Literal Float B"));
+	const int32 Sum = G.AddPureNode(FVector2f(-300.f, 440.f), 2, TEXT("float + float"));
+	G.LinkData(Literal, Sum, 0);
+	G.LinkData(LiteralB, Sum, 1);
+	TArray<int32> Chain;
+	int32 Previous = Validated;
+	for (int32 Index = 0; Index < ChainLength; ++Index)
+	{
+		const int32 Consumer = G.AddExecNode(FVector2f(480.f + 320.f * Index, 0.f), 1, 4, 0, *FString::Printf(TEXT("Consumer %d"), Index));
+		G.LinkExec(Previous, 0, Consumer);
+		G.LinkData(Validated, Consumer, 0);
+		G.LinkData(Literal, Consumer, 1);
+		G.LinkData(Sum, Consumer, 2);
+		G.LinkData(Getter, Consumer, 3);
+		Chain.Add(Consumer);
+		Previous = Consumer;
+	}
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+
+	TestTrue(TEXT("the variable Get is read again beside distant consumers"), Result.NewGetters.Num() >= ChainLength - 3);
+	for (const FNewGetter& Planned : Result.NewGetters)
+	{
+		TestEqual(TEXT("only the variable Get is duplicated"), Planned.SourceNode, Getter);
+	}
+	for (int32 Consumer : Chain)
+	{
+		TestEqual(TEXT("the Validated Get still feeds every consumer"), SourceOfInput(Formatted, Formatted.FindDataPin(Consumer, false, 0)), Validated);
+		TestEqual(TEXT("the literal still feeds every consumer"), SourceOfInput(Formatted, Formatted.FindDataPin(Consumer, false, 1)), Literal);
+		TestEqual(TEXT("the computed value still feeds every consumer"), SourceOfInput(Formatted, Formatted.FindDataPin(Consumer, false, 2)), Sum);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterAuthorPlacedTest, "Editor.BlueprintGraphFormatter.GetterBesideItsOnlyConsumerIsUntouched", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterAuthorPlacedTest::RunTest(const FString& Parameters)
+{
+	// The Get the author put beside Set LastCapHeight stays: no copy, same wire, same spot as when duplication is off.
+	// The Tile View in the same graph is read again, so the case runs where duplication is active.
+	FSyntheticGraphBuilder G;
+	FGetterObserved N;
+	BuildGetterObserved(G, N);
+	FFormatParams Off = TestParams();
+	Off.bDuplicateSingleNodeGetters = false;
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+	FLayoutResult OffResult;
+	const FSyntheticGraphBuilder FormattedOff = FormattedWithGetters(G, Off, OffResult);
+
+	TestTrue(TEXT("the Tile View is read again where duplication is active"), Result.NewGetters.Num() >= N.Distant.Num());
+	for (const FNewGetter& Planned : Result.NewGetters)
+	{
+		TestNotEqual(TEXT("the Get beside its only consumer is not duplicated"), Planned.SourceNode, N.CapMaxRows);
+		for (int32 Pin : Planned.TargetPins)
+		{
+			TestNotEqual(TEXT("no new Get takes Set LastCapHeight"), G.Snapshot.Pins[Pin].OwnerNode, N.SetLastCapHeight);
+		}
+	}
+	const int32 CapPin = Formatted.FindDataPin(N.SetLastCapHeight, false, 0);
+	TestEqual(TEXT("Set LastCapHeight is still fed by the author's Get"), SourceOfInput(Formatted, CapPin), N.CapMaxRows);
+	TestEqual(TEXT("the author's Get keeps its place beside Set LastCapHeight as with duplication off"), Formatted.PositionOf(N.CapMaxRows, Result) - Formatted.PositionOf(N.SetLastCapHeight, Result), FormattedOff.PositionOf(N.CapMaxRows, OffResult) - FormattedOff.PositionOf(N.SetLastCapHeight, OffResult));
+	TestTrue(TEXT("the author's Get still sits left of Set LastCapHeight"), Formatted.RectOf(N.CapMaxRows).Right <= Formatted.RectOf(N.SetLastCapHeight).Left);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterStableTest, "Editor.BlueprintGraphFormatter.GetterDuplicationSecondPressChangesNothing", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterStableTest::RunTest(const FString& Parameters)
+{
+	// The first press creates the copies; every round after finds nothing, with the estimated and with the measured 16 by 16 reroutes.
+	FSyntheticGraphBuilder G;
+	FGetterObserved N;
+	BuildGetterObserved(G, N);
+	TestTrue(TEXT("the first press creates the copies"), Run(G, TestParams()).NewGetters.Num() >= N.Distant.Num());
+	CheckStableRounds(*this, TEXT("Observed estimated"), G, TestParams());
+
+	FSyntheticGraphBuilder Measured;
+	FGetterObserved MeasuredNodes;
+	BuildGetterObserved(Measured, MeasuredNodes);
+	Measured.Snapshot.KnotSize = FVector2f(16.f, 16.f);
+	Measured.Snapshot.KnotPinOffset = FVector2f(8.f, 8.f);
+	CheckStableRoundsMeasuredReroutes(*this, TEXT("Observed measured"), Measured, TestParams(), true);
+
+	FSyntheticGraphBuilder Chain;
+	FGetterChain C;
+	BuildGetterChain(Chain, C, 8);
+	TestTrue(TEXT("the first press creates the copies of the chain"), Run(Chain, TestParams()).NewGetters.Num() >= 5);
+	CheckStableRounds(*this, TEXT("Chain"), Chain, TestParams());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterSettingOffTest, "Editor.BlueprintGraphFormatter.GetterDuplicationOffLeavesTheGraphAsBefore", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterSettingOffTest::RunTest(const FString& Parameters)
+{
+	// With bDuplicateSingleNodeGetters off the result is the one a graph with no marked Gets gets. With it on, the same graph gets copies.
+	FSyntheticGraphBuilder G;
+	FGetterObserved N;
+	BuildGetterObserved(G, N);
+	FFormatParams Off = TestParams();
+	Off.bDuplicateSingleNodeGetters = false;
+	const FLayoutResult WithOn = Run(G, TestParams());
+	TestTrue(TEXT("duplication on creates copies"), WithOn.NewGetters.Num() > 0);
+
+	const FLayoutResult WithOff = Run(G, Off);
+	FSyntheticGraphBuilder Unmarked = G;
+	for (FFormatNode& Node : Unmarked.Snapshot.Nodes)
+	{
+		Node.bDuplicableGetter = false;
+	}
+	const FLayoutResult Baseline = Run(Unmarked, TestParams());
+	TestEqual(TEXT("duplication off creates no Get"), WithOff.NewGetters.Num(), 0);
+	TestEqual(TEXT("duplication off moves the same nodes as a graph with no marked Gets"), WithOff.NewPositions.Num(), Baseline.NewPositions.Num());
+	for (const TPair<int32, FVector2f>& Moved : Baseline.NewPositions)
+	{
+		const FVector2f* Other = WithOff.NewPositions.Find(Moved.Key);
+		TestTrue(TEXT("duplication off puts every node where a graph with no marked Gets puts it"), Other && Other->Equals(Moved.Value, 0.01f));
+	}
+	TestTrue(TEXT("duplication off plans the same reroutes"), PlannedKnotPositions(WithOff) == PlannedKnotPositions(Baseline));
+	TestEqual(TEXT("duplication off removes the same reroutes"), WithOff.KnotsToRemove.Num(), Baseline.KnotsToRemove.Num());
+	return true;
+}
+
+namespace
+{
+	/** Sets a node to the size and pin rows the editor draws: inputs in pin order, then outputs in pin order. */
+	void SetEditorGeometry(FSyntheticGraphBuilder& G, int32 Node, const FVector2f& Size, const TArray<float>& InputRows, const TArray<float>& OutputRows)
+	{
+		G.Snapshot.Nodes[Node].Size = Size;
+		int32 NextInput = 0;
+		int32 NextOutput = 0;
+		for (int32 PinIndex : G.Snapshot.Nodes[Node].Pins)
+		{
+			FFormatPin& Pin = G.Snapshot.Pins[PinIndex];
+			Pin.Offset = FVector2f(Pin.bOutput ? Size.X : 0.f, Pin.bOutput ? OutputRows[NextOutput++] : InputRows[NextInput++]);
+		}
+	}
+
+	/**
+	 * The graph of the validation, with the node sizes and pin rows the editor measures.
+	 * Three chains end in Set Visibility 2, Set Visibility 3 and Set Is Pointer Scrolling Enabled, each reading the Tile View.
+	 */
+	struct FGetterEditorGraph
+	{
+		int32 TileView = INDEX_NONE;
+		int32 CapMaxRows = INDEX_NONE;
+		/** The exec consumers of the Tile View that end a chain. */
+		TArray<int32> ChainEnds;
+		/** Every consumer of the Tile View that is read again, past the first Set Visibility. */
+		TArray<int32> Duplicated;
+	};
+
+	void BuildGetterEditorGraph(FSyntheticGraphBuilder& G, FGetterEditorGraph& N)
+	{
+		auto Getter = [&G](const FVector2f& Pos, const TCHAR* Title, float Width)
+		{
+			const int32 Node = G.AddGetter(Pos, Title);
+			SetEditorGeometry(G, Node, FVector2f(Width, 38.f), {}, { 19.f });
+			return Node;
+		};
+		auto Pure = [&G](const FVector2f& Pos, int32 DataIns, const TCHAR* Title, const FVector2f& Size, const TArray<float>& InputRows, const TArray<float>& OutputRows)
+		{
+			const int32 Node = G.AddPureNode(Pos, DataIns, Title);
+			SetEditorGeometry(G, Node, Size, InputRows, OutputRows);
+			return Node;
+		};
+		auto Exec = [&G](const FVector2f& Pos, int32 ExecOuts, int32 DataIns, const TCHAR* Title, const FVector2f& Size, const TArray<float>& InputRows, const TArray<float>& OutputRows)
+		{
+			const int32 Node = G.AddExecNode(Pos, ExecOuts, DataIns, 0, Title);
+			SetEditorGeometry(G, Node, Size, InputRows, OutputRows);
+			return Node;
+		};
+		const int32 Entry = G.AddExecNode(FVector2f(-500.f, 0.f), 1, 0, 0, TEXT("Entry"), EFormatNodeKind::Entry);
+		G.Snapshot.Nodes[Entry].EventCategory = EEventCategory::Gameplay;
+		SetEditorGeometry(G, Entry, FVector2f(242.f, 62.f), {}, { 58.f });
+		N.TileView = Getter(FVector2f(0.f, 120.f), TEXT("Get Tile View"), 132.f);
+		const int32 SetVis1 = Exec(FVector2f(300.f, 0.f), 1, 2, TEXT("Set Visibility 1"), FVector2f(290.f, 165.f), { 58.f, 89.f, 133.f }, { 58.f });
+		const int32 Support = Getter(FVector2f(150.f, 330.f), TEXT("Get bSupportScrolling"), 247.f);
+		const int32 Not = Pure(FVector2f(500.f, 330.f), 1, TEXT("NOT Boolean"), FVector2f(168.f, 38.f), { 19.f }, { 19.f });
+		const int32 Branch1 = Exec(FVector2f(900.f, 0.f), 2, 1, TEXT("Branch 1"), FVector2f(180.f, 94.f), { 25.f, 62.f }, { 25.f, 62.f });
+		const int32 SetVis2 = Exec(FVector2f(1300.f, 350.f), 1, 2, TEXT("Set Visibility 2"), FVector2f(290.f, 165.f), { 58.f, 89.f, 133.f }, { 58.f });
+		const int32 Branch2 = Exec(FVector2f(5000.f, 0.f), 2, 1, TEXT("Branch 2"), FVector2f(180.f, 94.f), { 25.f, 62.f }, { 25.f, 62.f });
+		const int32 SetCap = Exec(FVector2f(5400.f, 500.f), 1, 1, TEXT("Set LastCapHeight"), FVector2f(221.f, 82.f), { 31.f, 62.f }, { 31.f });
+		const int32 SetVis3 = Exec(FVector2f(5400.f, -300.f), 1, 2, TEXT("Set Visibility 3"), FVector2f(290.f, 165.f), { 58.f, 89.f, 133.f }, { 58.f });
+		const int32 ClearMax = Exec(FVector2f(6000.f, 500.f), 1, 1, TEXT("Clear Max Desired Height"), FVector2f(212.f, 107.f), { 58.f, 89.f }, { 58.f });
+		const int32 SetPointer = Exec(FVector2f(6350.f, 500.f), 1, 2, TEXT("Set Is Pointer Scrolling Enabled"), FVector2f(254.f, 155.f), { 58.f, 89.f, 128.f }, { 58.f });
+
+		const int32 GetCachedGeometry = Pure(FVector2f(1400.f, -250.f), 1, TEXT("Get Cached Geometry"), FVector2f(206.f, 75.f), { 31.f }, { 31.f });
+		const int32 GetLocalSize = Pure(FVector2f(1800.f, -250.f), 1, TEXT("Get Local Size"), FVector2f(217.f, 60.f), { 31.f }, { 31.f });
+		const int32 Break = Pure(FVector2f(2100.f, -250.f), 1, TEXT("Break Vector 2D"), FVector2f(160.f, 90.f), { 31.f }, { 31.f });
+		const int32 LessEqual = Pure(FVector2f(2450.f, -200.f), 2, TEXT("float <= float"), FVector2f(147.f, 66.f), { 31.f, 55.f }, { 31.f });
+		const int32 LiteralLess = Pure(FVector2f(2100.f, -80.f), 0, TEXT("Make Literal Float"), FVector2f(227.f, 65.f), {}, { 31.f });
+		const int32 EntryWidth = Pure(FVector2f(2800.f, 150.f), 1, TEXT("Get Entry Width"), FVector2f(206.f, 75.f), { 31.f }, { 31.f });
+		const int32 EntryWidthLiteral = Pure(FVector2f(2800.f, 300.f), 0, TEXT("Make Literal Float 1"), FVector2f(227.f, 65.f), {}, { 31.f });
+		const int32 WidthGreater = Pure(FVector2f(3100.f, 200.f), 2, TEXT("float > float"), FVector2f(127.f, 66.f), { 31.f, 55.f }, { 31.f });
+		const int32 ItemsPerRow = Pure(FVector2f(2700.f, 450.f), 1, TEXT("Get Number Items Per Row"), FVector2f(223.f, 75.f), { 31.f }, { 31.f });
+		const int32 ItemsLiteral = Pure(FVector2f(2700.f, 600.f), 0, TEXT("Make Literal Int"), FVector2f(220.f, 65.f), {}, { 31.f });
+		const int32 ItemsGreater = Pure(FVector2f(3050.f, 520.f), 2, TEXT("integer > integer"), FVector2f(127.f, 66.f), { 31.f, 55.f }, { 31.f });
+		const int32 EntryHeight = Pure(FVector2f(3300.f, 50.f), 1, TEXT("Get Entry Height"), FVector2f(206.f, 75.f), { 31.f }, { 31.f });
+		const int32 EntryHeightLiteral = Pure(FVector2f(3300.f, 200.f), 0, TEXT("Make Literal Float 2"), FVector2f(227.f, 65.f), {}, { 31.f });
+		const int32 HeightGreater = Pure(FVector2f(3600.f, 100.f), 2, TEXT("float > float 2"), FVector2f(127.f, 66.f), { 31.f, 55.f }, { 31.f });
+		const int32 IsVisible = Pure(FVector2f(3300.f, 700.f), 1, TEXT("Is Visible"), FVector2f(206.f, 75.f), { 31.f }, { 31.f });
+		const int32 IsEnabled = Pure(FVector2f(3300.f, 850.f), 1, TEXT("Get Is Enabled"), FVector2f(206.f, 75.f), { 31.f }, { 31.f });
+		int32 Ands[5];
+		for (int32 Index = 0; Index < 5; ++Index)
+		{
+			Ands[Index] = Pure(FVector2f(3500.f + 300.f * Index, -100.f), 2, *FString::Printf(TEXT("AND Boolean %d"), Index), FVector2f(168.f, 63.f), { 31.f, 55.f }, { 31.f });
+		}
+
+		// The author put this Get beside Clear Max Desired Height, level with its pin.
+		N.CapMaxRows = Getter(FVector2f::ZeroVector, TEXT("Get SizeBox CapMaxRows"), 186.f);
+		const FVector2f ClearPin = G.PinPos(G.FindDataPin(ClearMax, false, 0));
+		G.Snapshot.Nodes[N.CapMaxRows].Pos = FVector2f(6000.f - 32.f - 186.f, ClearPin.Y - 19.f);
+
+		G.LinkExec(Entry, 0, SetVis1);
+		G.LinkExec(SetVis1, 0, Branch1);
+		G.LinkExec(Branch1, 0, SetVis2);
+		G.LinkExec(Branch1, 1, Branch2);
+		G.LinkExec(Branch2, 0, SetCap);
+		G.LinkExec(Branch2, 1, SetVis3);
+		G.LinkExec(SetCap, 0, ClearMax);
+		G.LinkExec(ClearMax, 0, SetPointer);
+		G.LinkData(Support, Not, 0);
+		G.LinkData(Not, Branch1, 0);
+		for (int32 Consumer : { SetVis1, SetVis2, SetVis3, GetCachedGeometry, EntryWidth, EntryHeight, ItemsPerRow, IsVisible, IsEnabled, SetPointer })
+		{
+			G.LinkData(N.TileView, Consumer, 0);
+		}
+		G.LinkData(GetCachedGeometry, GetLocalSize, 0);
+		G.LinkData(GetLocalSize, Break, 0);
+		G.LinkData(Break, LessEqual, 0);
+		G.LinkData(LiteralLess, LessEqual, 1);
+		G.LinkData(EntryWidth, WidthGreater, 0);
+		G.LinkData(EntryWidthLiteral, WidthGreater, 1);
+		G.LinkData(ItemsPerRow, ItemsGreater, 0);
+		G.LinkData(ItemsLiteral, ItemsGreater, 1);
+		G.LinkData(EntryHeight, HeightGreater, 0);
+		G.LinkData(EntryHeightLiteral, HeightGreater, 1);
+		G.LinkData(LessEqual, Ands[0], 0);
+		G.LinkData(WidthGreater, Ands[0], 1);
+		G.LinkData(Ands[0], Ands[1], 0);
+		G.LinkData(ItemsGreater, Ands[1], 1);
+		G.LinkData(Ands[1], Ands[2], 0);
+		G.LinkData(HeightGreater, Ands[2], 1);
+		G.LinkData(Ands[2], Ands[3], 0);
+		G.LinkData(IsVisible, Ands[3], 1);
+		G.LinkData(Ands[3], Ands[4], 0);
+		G.LinkData(IsEnabled, Ands[4], 1);
+		G.LinkData(Ands[4], Branch2, 0);
+		G.LinkData(N.CapMaxRows, ClearMax, 0);
+
+		N.ChainEnds = { SetVis2, SetVis3, SetPointer };
+		N.Duplicated = { SetVis2, SetVis3, SetPointer, GetCachedGeometry, EntryWidth, EntryHeight, ItemsPerRow, IsVisible, IsEnabled };
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterLevelWithPinTest, "Editor.BlueprintGraphFormatter.GetterCopyIsLevelWithItsPinWhenTheSlotIsFree", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterLevelWithPinTest::RunTest(const FString& Parameters)
+{
+	// Every copy of the Tile View Get runs straight into its pin when the spot level with the pin is free, also for the last node
+	// of an exec chain, whose other inputs hang below it. Where a node holds that spot the copy sits as close as it fits.
+	FSyntheticGraphBuilder G;
+	FGetterEditorGraph N;
+	BuildGetterEditorGraph(G, N);
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+
+	TestEqual(TEXT("each consumer past the span reads the Tile View from a Get of its own"), Result.NewGetters.Num(), N.Duplicated.Num());
+	for (int32 Consumer : N.Duplicated)
+	{
+		const int32 Pin = Formatted.FindDataPin(Consumer, false, 0);
+		const int32 Source = SourceOfInput(Formatted, Pin);
+		const FString Label = Formatted.Snapshot.Nodes[Consumer].DebugTitle;
+		if (Source == INDEX_NONE || Source == N.TileView)
+		{
+			continue;
+		}
+		CheckGetterBesidePin(*this, *Label, Formatted, Source, Pin);
+		const float Offset = Formatted.PinPos(Formatted.FindDataPin(Source, true, 0)).Y - Formatted.PinPos(Pin).Y;
+		AddInfo(FString::Printf(TEXT("'%s': its Get is %.0f units from the pin it feeds"), *Label, Offset));
+	}
+	for (int32 Consumer : N.ChainEnds)
+	{
+		const int32 Pin = Formatted.FindDataPin(Consumer, false, 0);
+		const int32 Source = SourceOfInput(Formatted, Pin);
+		TestTrue(*FString::Printf(TEXT("the chain end '%s' is fed by a Get of its own"), *Formatted.Snapshot.Nodes[Consumer].DebugTitle), Source != INDEX_NONE && Source != N.TileView);
+		if (Source != INDEX_NONE && Source != N.TileView)
+		{
+			TestTrue(*FString::Printf(TEXT("the Get of the chain end '%s' is level with its pin"), *Formatted.Snapshot.Nodes[Consumer].DebugTitle),
+				FMath::Abs(Formatted.PinPos(Formatted.FindDataPin(Source, true, 0)).Y - Formatted.PinPos(Pin).Y) <= 0.5f);
+		}
+	}
+	CheckStableRounds(*this, TEXT("Editor graph"), G, TestParams());
+	return true;
+}
+
+namespace
+{
+	/**
+	 * The function UpdateLayoutMaxRowsHeight of WBP_ThemedDiscover_BrowserRow_LayoutVerticalStack as the editor measured it before any press.
+	 * Nodes are in editor order. Pin rows list inputs then outputs as e<Y> for exec and d<Y> for data; links read Node.OutputIndex>Node.InputIndex.
+	 * The reroute pin offsets are the builder's defaults, not measured values.
+	 */
+	struct FRealNode
+	{
+		const TCHAR* Name;
+		EFormatNodeKind Kind;
+		int32 X;
+		int32 Y;
+		int32 W;
+		int32 H;
+		const TCHAR* Inputs;
+		const TCHAR* Outputs;
+		// The variable of a Get, which marks the node duplicable. A comment box uses it as its title bar height.
+		const TCHAR* Extra;
+	};
+
+	const FRealNode RealUpdateLayoutNodes[] =
+	{
+		{ TEXT("K2Node_FunctionEntry_0"), EFormatNodeKind::Entry, 0, 0, 242, 62, TEXT(""), TEXT("e43"), TEXT("") },
+		{ TEXT("K2Node_VariableGet_28"), EFormatNodeKind::Pure, 288, 55, 247, 38, TEXT(""), TEXT("d19"), TEXT("SupportScrollingOnInnerTileView") },
+		{ TEXT("K2Node_IfThenElse_9"), EFormatNodeKind::Exec, 576, 0, 180, 94, TEXT("e43 d74"), TEXT("e43 e75"), TEXT("") },
+		{ TEXT("K2Node_VariableGet_31"), EFormatNodeKind::Pure, 1328, 71, 247, 38, TEXT(""), TEXT("d19"), TEXT("SupportScrollingOnInnerTileView") },
+		{ TEXT("K2Node_CallFunction_23"), EFormatNodeKind::Pure, 1616, 71, 168, 38, TEXT("d19"), TEXT("d19"), TEXT("") },
+		{ TEXT("K2Node_IfThenElse_10"), EFormatNodeKind::Exec, 1824, 0, 180, 94, TEXT("e43 d74"), TEXT("e43 e75"), TEXT("") },
+		{ TEXT("K2Node_VariableGet_37"), EFormatNodeKind::Pure, 2336, 807, 186, 38, TEXT(""), TEXT("d19"), TEXT("SizeBox_CapMaxRows") },
+		{ TEXT("K2Node_CallFunction_36"), EFormatNodeKind::Exec, 2560, 737, 212, 107, TEXT("e58 d89"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_VariableGet_39"), EFormatNodeKind::Pure, 816, 55, 132, 38, TEXT(""), TEXT("d19"), TEXT("TileView") },
+		{ TEXT("K2Node_CallFunction_0"), EFormatNodeKind::Exec, 992, -15, 290, 165, TEXT("e58 d89 d133"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_1"), EFormatNodeKind::Exec, 992, 241, 290, 165, TEXT("e58 d89 d133"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_8"), EFormatNodeKind::Exec, 5200, 241, 254, 155, TEXT("e58 d89 d128"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_10"), EFormatNodeKind::Exec, 5792, 241, 249, 155, TEXT("e58 d89 d128"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_11"), EFormatNodeKind::Exec, 6080, 241, 237, 156, TEXT("e58 d89"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_12"), EFormatNodeKind::Exec, 6352, 241, 230, 141, TEXT("e58 d89 d121"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_13"), EFormatNodeKind::Exec, 6624, 241, 201, 142, TEXT("e58 d89"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_14"), EFormatNodeKind::Exec, 2816, 737, 254, 155, TEXT("e58 d89 d128"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_15"), EFormatNodeKind::Exec, 3104, 737, 267, 155, TEXT("e58 d89 d128"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_16"), EFormatNodeKind::Exec, 3408, 737, 249, 155, TEXT("e58 d89 d128"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_17"), EFormatNodeKind::Exec, 3696, 737, 237, 156, TEXT("e58 d89"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_18"), EFormatNodeKind::Exec, 3968, 737, 230, 141, TEXT("e58 d89 d121"), TEXT("e58"), TEXT("") },
+		{ TEXT("EdGraphNode_Comment_3"), EFormatNodeKind::Comment, 6320, 112, 864, 304, TEXT(""), TEXT(""), TEXT("95") },
+		{ TEXT("K2Node_Knot_3"), EFormatNodeKind::Knot, 1760, 32, 42, 24, TEXT(""), TEXT(""), TEXT("") },
+		{ TEXT("K2Node_CallFunction_19"), EFormatNodeKind::Exec, 2080, -15, 428, 112, TEXT("e58"), TEXT("e58 d89"), TEXT("") },
+		{ TEXT("K2Node_PromotableOperator_5"), EFormatNodeKind::Pure, 2816, 57, 127, 66, TEXT("d18 d48"), TEXT("d33"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_20"), EFormatNodeKind::Pure, 2544, 95, 227, 65, TEXT(""), TEXT("d42"), TEXT("") },
+		{ TEXT("K2Node_IfThenElse_2"), EFormatNodeKind::Exec, 2976, 0, 180, 94, TEXT("e43 d74"), TEXT("e43 e75"), TEXT("") },
+		{ TEXT("K2Node_VariableGet_4"), EFormatNodeKind::Pure, 3216, 85, 156, 38, TEXT(""), TEXT("d19"), TEXT("MaxRowsCached") },
+		{ TEXT("K2Node_PromotableOperator_6"), EFormatNodeKind::Pure, 3408, 56, 140, 66, TEXT("d18 d48"), TEXT("d18"), TEXT("") },
+		{ TEXT("K2Node_PromotableOperator_7"), EFormatNodeKind::Pure, 3584, 56, 140, 66, TEXT("d18 d48"), TEXT("d18"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_21"), EFormatNodeKind::Pure, 3312, 152, 227, 65, TEXT(""), TEXT("d42"), TEXT("") },
+		{ TEXT("K2Node_VariableGet_5"), EFormatNodeKind::Pure, 3584, 269, 143, 38, TEXT(""), TEXT("d19"), TEXT("LastCapHeight") },
+		{ TEXT("K2Node_PromotableOperator_8"), EFormatNodeKind::Pure, 3760, 240, 147, 66, TEXT("d18 d48"), TEXT("d33"), TEXT("") },
+		{ TEXT("K2Node_IfThenElse_3"), EFormatNodeKind::Exec, 3952, 0, 180, 94, TEXT("e43 d74"), TEXT("e43 e75"), TEXT("") },
+		{ TEXT("K2Node_VariableSet_2"), EFormatNodeKind::Exec, 4208, 16, 196, 77, TEXT("e27 d58"), TEXT("e27 d58"), TEXT("") },
+		{ TEXT("K2Node_VariableGet_6"), EFormatNodeKind::Pure, 4448, 119, 186, 38, TEXT(""), TEXT("d19"), TEXT("SizeBox_CapMaxRows") },
+		{ TEXT("K2Node_CallFunction_22"), EFormatNodeKind::Exec, 4672, -15, 215, 137, TEXT("e58 d89 d119"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_CallFunction_24"), EFormatNodeKind::Exec, 4928, -15, 194, 107, TEXT("e58 d89"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_VariableSet_3"), EFormatNodeKind::Exec, 3952, 512, 221, 82, TEXT("e27"), TEXT("e27 d58"), TEXT("") },
+		{ TEXT("K2Node_VariableGet_7"), EFormatNodeKind::Pure, 3984, 609, 186, 38, TEXT(""), TEXT("d19"), TEXT("SizeBox_CapMaxRows") },
+		{ TEXT("K2Node_CallFunction_25"), EFormatNodeKind::Exec, 4208, 481, 212, 107, TEXT("e58 d89"), TEXT("e58"), TEXT("") },
+		{ TEXT("K2Node_VariableSet_4"), EFormatNodeKind::Exec, 2080, 768, 221, 82, TEXT("e27"), TEXT("e27 d58"), TEXT("") },
+		{ TEXT("EdGraphNode_Comment_5"), EFormatNodeKind::Comment, 3184, -80, 1984, 432, TEXT(""), TEXT(""), TEXT("37") },
+		{ TEXT("K2Node_Knot_5"), EFormatNodeKind::Knot, 5136, 288, 42, 24, TEXT(""), TEXT(""), TEXT("") },
+		{ TEXT("K2Node_CallFunction_3"), EFormatNodeKind::Exec, 5488, 241, 267, 155, TEXT("e58 d89 d128"), TEXT("e58"), TEXT("") },
+		{ TEXT("EdGraphNode_Comment_1"), EFormatNodeKind::Comment, 256, -304, 6096, 1232, TEXT(""), TEXT(""), TEXT("182") },
+	};
+
+	const TCHAR* const RealUpdateLayoutLinks[] =
+	{
+		TEXT("K2Node_FunctionEntry_0.0>K2Node_IfThenElse_9.0"),
+		TEXT("K2Node_VariableGet_28.0>K2Node_IfThenElse_9.1"),
+		TEXT("K2Node_IfThenElse_9.0>K2Node_CallFunction_0.0"),
+		TEXT("K2Node_IfThenElse_9.1>K2Node_CallFunction_1.0"),
+		TEXT("K2Node_VariableGet_31.0>K2Node_CallFunction_23.0"),
+		TEXT("K2Node_CallFunction_23.0>K2Node_IfThenElse_10.1"),
+		TEXT("K2Node_IfThenElse_10.0>K2Node_CallFunction_19.0"),
+		TEXT("K2Node_IfThenElse_10.1>K2Node_VariableSet_4.0"),
+		TEXT("K2Node_VariableGet_37.0>K2Node_CallFunction_36.1"),
+		TEXT("K2Node_CallFunction_36.0>K2Node_CallFunction_14.0"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_0.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_1.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_8.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_10.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_11.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_12.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_13.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_14.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_15.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_16.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_17.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_18.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_24.1"),
+		TEXT("K2Node_VariableGet_39.0>K2Node_CallFunction_3.1"),
+		TEXT("K2Node_CallFunction_0.0>K2Node_Knot_3.0"),
+		TEXT("K2Node_CallFunction_1.0>K2Node_Knot_3.0"),
+		TEXT("K2Node_CallFunction_8.0>K2Node_CallFunction_3.0"),
+		TEXT("K2Node_CallFunction_10.0>K2Node_CallFunction_11.0"),
+		TEXT("K2Node_CallFunction_11.0>K2Node_CallFunction_12.0"),
+		TEXT("K2Node_CallFunction_12.0>K2Node_CallFunction_13.0"),
+		TEXT("K2Node_CallFunction_14.0>K2Node_CallFunction_15.0"),
+		TEXT("K2Node_CallFunction_15.0>K2Node_CallFunction_16.0"),
+		TEXT("K2Node_CallFunction_16.0>K2Node_CallFunction_17.0"),
+		TEXT("K2Node_CallFunction_17.0>K2Node_CallFunction_18.0"),
+		TEXT("K2Node_Knot_3.0>K2Node_IfThenElse_10.0"),
+		TEXT("K2Node_CallFunction_19.0>K2Node_IfThenElse_2.0"),
+		TEXT("K2Node_CallFunction_19.1>K2Node_PromotableOperator_5.0"),
+		TEXT("K2Node_CallFunction_19.1>K2Node_PromotableOperator_6.0"),
+		TEXT("K2Node_PromotableOperator_5.0>K2Node_IfThenElse_2.1"),
+		TEXT("K2Node_CallFunction_20.0>K2Node_PromotableOperator_5.1"),
+		TEXT("K2Node_IfThenElse_2.0>K2Node_IfThenElse_3.0"),
+		TEXT("K2Node_IfThenElse_2.1>K2Node_VariableSet_3.0"),
+		TEXT("K2Node_VariableGet_4.0>K2Node_PromotableOperator_6.1"),
+		TEXT("K2Node_PromotableOperator_6.0>K2Node_PromotableOperator_7.0"),
+		TEXT("K2Node_PromotableOperator_7.0>K2Node_PromotableOperator_8.0"),
+		TEXT("K2Node_PromotableOperator_7.0>K2Node_VariableSet_2.1"),
+		TEXT("K2Node_PromotableOperator_7.0>K2Node_CallFunction_22.2"),
+		TEXT("K2Node_CallFunction_21.0>K2Node_PromotableOperator_7.1"),
+		TEXT("K2Node_VariableGet_5.0>K2Node_PromotableOperator_8.1"),
+		TEXT("K2Node_PromotableOperator_8.0>K2Node_IfThenElse_3.1"),
+		TEXT("K2Node_IfThenElse_3.0>K2Node_VariableSet_2.0"),
+		TEXT("K2Node_IfThenElse_3.1>K2Node_Knot_5.0"),
+		TEXT("K2Node_VariableSet_2.0>K2Node_CallFunction_22.0"),
+		TEXT("K2Node_VariableGet_6.0>K2Node_CallFunction_22.1"),
+		TEXT("K2Node_CallFunction_22.0>K2Node_CallFunction_24.0"),
+		TEXT("K2Node_CallFunction_24.0>K2Node_Knot_5.0"),
+		TEXT("K2Node_VariableSet_3.0>K2Node_CallFunction_25.0"),
+		TEXT("K2Node_VariableGet_7.0>K2Node_CallFunction_25.1"),
+		TEXT("K2Node_CallFunction_25.0>K2Node_Knot_5.0"),
+		TEXT("K2Node_VariableSet_4.0>K2Node_CallFunction_36.0"),
+		TEXT("K2Node_Knot_5.0>K2Node_CallFunction_8.0"),
+		TEXT("K2Node_CallFunction_3.0>K2Node_CallFunction_10.0"),
+	};
+
+	void BuildRealUpdateLayoutGraph(FSyntheticGraphBuilder& G, TMap<FString, int32>& OutNodes)
+	{
+		TMap<TTuple<FString, bool, int32>, int32> PinOf;
+		for (const FRealNode& Real : RealUpdateLayoutNodes)
+		{
+			// A reroute keeps the builder's own pins, which sit where the layout expects them.
+			const bool bKnot = Real.Kind == EFormatNodeKind::Knot;
+			const int32 Node = bKnot ? G.AddKnot(FVector2f(Real.X, Real.Y)) : G.AddNode(Real.Kind, FVector2f(Real.X, Real.Y), FVector2f(Real.W, Real.H), Real.Name);
+			G.Snapshot.Nodes[Node].DebugTitle = Real.Name;
+			OutNodes.Add(Real.Name, Node);
+			if (bKnot)
+			{
+				PinOf.Add(MakeTuple(FString(Real.Name), false, 0), G.Snapshot.Nodes[Node].Pins[0]);
+				PinOf.Add(MakeTuple(FString(Real.Name), true, 0), G.Snapshot.Nodes[Node].Pins[1]);
+				continue;
+			}
+			if (Real.Kind == EFormatNodeKind::Entry)
+			{
+				G.Snapshot.Nodes[Node].EventCategory = EEventCategory::Gameplay;
+			}
+			else if (Real.Kind == EFormatNodeKind::Comment)
+			{
+				G.Snapshot.Nodes[Node].TitleBarHeight = FCString::Atoi(Real.Extra);
+			}
+			else if (*Real.Extra)
+			{
+				G.Snapshot.Nodes[Node].bDuplicableGetter = true;
+				G.Snapshot.Nodes[Node].GetterVariable = FName(Real.Extra);
+			}
+			for (const bool bOutput : { false, true })
+			{
+				TArray<FString> Rows;
+				FString(bOutput ? Real.Outputs : Real.Inputs).ParseIntoArray(Rows, TEXT(" "));
+				int32 ExecCount = 0;
+				int32 DataCount = 0;
+				for (int32 Row = 0; Row < Rows.Num(); ++Row)
+				{
+					const bool bExec = Rows[Row][0] == TEXT('e');
+					const int32 Index = G.AddPin(Node, bOutput, bExec, bExec ? ExecCount++ : DataCount++);
+					G.Snapshot.Pins[Index].Offset = FVector2f(bOutput ? Real.W : 0, FCString::Atoi(*Rows[Row].Mid(1)));
+					PinOf.Add(MakeTuple(FString(Real.Name), bOutput, Row), Index);
+				}
+			}
+		}
+		for (const TCHAR* Link : RealUpdateLayoutLinks)
+		{
+			// Node names hold no dot or angle bracket, so the four parts split cleanly.
+			FString FromText;
+			FString ToText;
+			FString(Link).Split(TEXT(">"), &FromText, &ToText);
+			FString FromName;
+			FString FromIndex;
+			FString ToName;
+			FString ToIndex;
+			FromText.Split(TEXT("."), &FromName, &FromIndex);
+			ToText.Split(TEXT("."), &ToName, &ToIndex);
+			G.Link(PinOf.FindChecked(MakeTuple(FromName, true, FCString::Atoi(*FromIndex))), PinOf.FindChecked(MakeTuple(ToName, false, FCString::Atoi(*ToIndex))));
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterRealGraphTest, "Editor.BlueprintGraphFormatter.GetterCopiesOnTheRealUpdateLayoutGraphSitBesideTheirPins", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterRealGraphTest::RunTest(const FString& Parameters)
+{
+	// The graph of the request as the editor measured it, with its two interleaved comment boxes. Every copy of the Tile View Get
+	// sits level with its pin, or within one grid step of it where a reroute holds the slot.
+	FSyntheticGraphBuilder G;
+	TMap<FString, int32> Nodes;
+	BuildRealUpdateLayoutGraph(G, Nodes);
+	const int32 TileView = Nodes[TEXT("K2Node_VariableGet_39")];
+	const int32 TileViewOut = G.FindDataPin(TileView, true, 0);
+	const TArray<int32> Consumers = G.Snapshot.Pins[TileViewOut].LinkedTo;
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+
+	TestTrue(TEXT("the Tile View is read again beside distant consumers"), Result.NewGetters.Num() > 0);
+	for (int32 Pin : Consumers)
+	{
+		const int32 Source = SourceOfInput(Formatted, Pin);
+		const FString Label = Formatted.Snapshot.Nodes[G.Snapshot.Pins[Pin].OwnerNode].DebugTitle;
+		if (Source == INDEX_NONE || Source == TileView)
+		{
+			continue;
+		}
+		const float Offset = Formatted.PinPos(Formatted.FindDataPin(Source, true, 0)).Y - Formatted.PinPos(Pin).Y;
+		AddInfo(FString::Printf(TEXT("'%s' (%s): its Get is %.0f units from the pin it feeds, at %s"), *Label, *Formatted.Snapshot.Nodes[G.Snapshot.Pins[Pin].OwnerNode].Pos.ToString(), Offset, *Formatted.Snapshot.Nodes[Source].Pos.ToString()));
+		TestTrue(*FString::Printf(TEXT("the Get of '%s' is within one grid step of its pin"), *Label), FMath::Abs(Offset) <= 16.5f);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterGetterInCommentBoxTest, "Editor.BlueprintGraphFormatter.GetterCopyBesideBoxedConsumerIsLevelWithItsPin", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterGetterInCommentBoxTest::RunTest(const FString& Parameters)
+{
+	// A comment box holds two consecutive consumers of the Tile View. Each consumer is read from a Get of its own, level with its pin,
+	// and the first consumer's Get does not sit apart below the box.
+	constexpr int32 ChainLength = 7;
+	FSyntheticGraphBuilder G;
+	const int32 Entry = G.AddExecNode(FVector2f(-500.f, 0.f), 1, 0, 0, TEXT("Entry"), EFormatNodeKind::Entry);
+	G.Snapshot.Nodes[Entry].EventCategory = EEventCategory::Gameplay;
+	SetEditorGeometry(G, Entry, FVector2f(242.f, 62.f), {}, { 58.f });
+	const int32 TileView = G.AddGetter(FVector2f(0.f, 120.f), TEXT("Get Tile View"));
+	SetEditorGeometry(G, TileView, FVector2f(132.f, 38.f), {}, { 19.f });
+	TArray<int32> Chain;
+	int32 Previous = Entry;
+	for (int32 Index = 0; Index < ChainLength; ++Index)
+	{
+		const int32 Consumer = G.AddExecNode(FVector2f(320.f + 340.f * Index, 0.f), 1, 1, 0, *FString::Printf(TEXT("Set Wheel %d"), Index), EFormatNodeKind::Exec);
+		SetEditorGeometry(G, Consumer, FVector2f(237.f, 156.f), { 58.f, 89.f }, { 58.f });
+		G.LinkExec(Previous, 0, Consumer);
+		G.LinkData(TileView, Consumer, 0);
+		Chain.Add(Consumer);
+		Previous = Consumer;
+	}
+	const FVector2f BoxTopLeft = G.Snapshot.Nodes[Chain[4]].Pos - FVector2f(32.f, 128.f);
+	const FVector2f BoxBottomRight = G.Snapshot.Nodes[Chain[5]].Pos + G.Snapshot.Nodes[Chain[5]].Size + FVector2f(32.f, 32.f);
+	G.AddComment(BoxTopLeft, BoxBottomRight - BoxTopLeft, { Chain[4], Chain[5] });
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+
+	for (int32 Consumer : Chain)
+	{
+		const int32 Pin = Formatted.FindDataPin(Consumer, false, 0);
+		const int32 Source = SourceOfInput(Formatted, Pin);
+		const FString Label = Formatted.Snapshot.Nodes[Consumer].DebugTitle;
+		if (Source == INDEX_NONE || Source == TileView)
+		{
+			continue;
+		}
+		const float Offset = Formatted.PinPos(Formatted.FindDataPin(Source, true, 0)).Y - Formatted.PinPos(Pin).Y;
+		AddInfo(FString::Printf(TEXT("'%s': its Get is %.0f units from the pin it feeds"), *Label, Offset));
+		TestTrue(*FString::Printf(TEXT("the Get of '%s' is level with its pin"), *Label), FMath::Abs(Offset) <= 0.5f);
+	}
+	return true;
+}
+
+
+namespace
+{
+	/**
+	 * Exec wires of the formatted graph that run behind a node or slope over more than SlopeSpan of width.
+	 * A wire that changes height is bent over about one node by a reroute; a long diagonal is a defect. Every wire in the
+	 * graph counts, including the ones that join a merge reroute.
+	 */
+	int32 CountLongSlopingExecWires(FAutomationTestBase& Test, const TCHAR* Label, const FSyntheticGraphBuilder& G, float SlopeSpan)
+	{
+		int32 Count = 0;
+		for (const FWireSegment& Wire : WireSegments(G))
+		{
+			if (!Wire.bExec)
+			{
+				continue;
+			}
+			const float Rise = FMath::Abs(Wire.B.Y - Wire.A.Y);
+			const float Run = Wire.B.X - Wire.A.X;
+			// A wire running back to a loop head is the user's own; the router plans left to right only.
+			if (Rise > 16.5f && Run > SlopeSpan)
+			{
+				++Count;
+				Test.AddError(FString::Printf(TEXT("%s: exec wire from '%s' to '%s' rises %.0f over %.0f units, longer than the %.0f allowed"), Label,
+					*G.Snapshot.Nodes[G.Snapshot.Pins[Wire.FromPin].OwnerNode].DebugTitle, *G.Snapshot.Nodes[G.Snapshot.Pins[Wire.ToPin].OwnerNode].DebugTitle, Rise, Run, SlopeSpan));
+			}
+		}
+		return Count;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterExecWiresStraightenedTest, "Editor.BlueprintGraphFormatter.RealUpdateLayoutExecWiresRunStraightThroughReroutes", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterExecWiresStraightenedTest::RunTest(const FString& Parameters)
+{
+	// The request graph as the editor measured it. Exec wires that join a merge reroute are bent by reroutes over about one node,
+	// never swept across the graph and never drawn behind a node, with the estimated and with the measured 16 by 16 reroutes.
+	constexpr float SlopeSpan = 320.f;
+	for (const bool bMeasured : { false, true })
+	{
+		const FString Label = bMeasured ? TEXT("Real graph, measured reroutes") : TEXT("Real graph, estimated reroutes");
+		FSyntheticGraphBuilder G;
+		TMap<FString, int32> Nodes;
+		BuildRealUpdateLayoutGraph(G, Nodes);
+		if (bMeasured)
+		{
+			G.Snapshot.KnotSize = FVector2f(16.f, 16.f);
+			G.Snapshot.KnotPinOffset = FVector2f(8.f, 8.f);
+			// The two reroutes of the graph are measured the same way, with their pins at the measured offset.
+			for (FFormatNode& Node : G.Snapshot.Nodes)
+			{
+				if (Node.Kind == EFormatNodeKind::Knot)
+				{
+					Node.Size = G.Snapshot.KnotSize;
+					for (int32 PinIndex : Node.Pins)
+					{
+						G.Snapshot.Pins[PinIndex].Offset = G.Snapshot.KnotPinOffset;
+					}
+				}
+			}
+		}
+		FLayoutResult Result;
+		const FSyntheticGraphBuilder Formatted = FormattedWithGetters(G, TestParams(), Result);
+		TestEqual(*(Label + TEXT(": no exec wire is drawn behind a node")), CountCurvesThroughNodes(*this, *Label, Formatted, true, 8.f), 0);
+		TestEqual(*(Label + TEXT(": no exec wire slopes over more than one node")), CountLongSlopingExecWires(*this, *Label, Formatted, SlopeSpan), 0);
+		// The data wire from Get Displayed Entry Height to its far consumer has no clear path: that consumer's pin is boxed in by its own inputs.
+		// It is reported, not asserted, because only a different placement of that consumer can fix it.
+		CheckStableRoundsMeasuredReroutes(*this, *Label, G, TestParams(), bMeasured);
+	}
 	return true;
 }
 

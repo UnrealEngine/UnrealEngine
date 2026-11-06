@@ -324,9 +324,11 @@ namespace Private
 					Contents.Add(Listed);
 				}
 			}
+			// A copy made in this press follows its consumer's block and is not counted by position. Known limit: once it is a real node,
+			// a later press counts it like any node, so a copy that sits inside another block's box makes that box span both blocks.
 			for (int32 NodeIndex = 0; NodeIndex < S.Snapshot.Nodes.Num(); ++NodeIndex)
 			{
-				if (S.BlockOf[NodeIndex] == INDEX_NONE || S.Node(NodeIndex).Kind == EFormatNodeKind::Knot)
+				if (S.BlockOf[NodeIndex] == INDEX_NONE || S.Node(NodeIndex).Kind == EFormatNodeKind::Knot || S.Node(NodeIndex).GetterConsumer != INDEX_NONE)
 				{
 					continue;
 				}
@@ -344,7 +346,7 @@ namespace Private
 			{
 				for (int32 NodeIndex = 0; NodeIndex < S.Snapshot.Nodes.Num(); ++NodeIndex)
 				{
-					if (S.BlockOf[NodeIndex] == INDEX_NONE || S.Node(NodeIndex).Kind == EFormatNodeKind::Knot)
+					if (S.BlockOf[NodeIndex] == INDEX_NONE || S.Node(NodeIndex).Kind == EFormatNodeKind::Knot || S.Node(NodeIndex).GetterConsumer != INDEX_NONE)
 					{
 						continue;
 					}
@@ -354,6 +356,15 @@ namespace Private
 					{
 						Contents.Add(NodeIndex);
 					}
+				}
+			}
+			// A Get added for a consumer goes into the boxes that hold the consumer, whatever box its start position lies in.
+			for (int32 NodeIndex = 0; NodeIndex < S.Snapshot.Nodes.Num(); ++NodeIndex)
+			{
+				const int32 Consumer = S.Node(NodeIndex).GetterConsumer;
+				if (Consumer != INDEX_NONE && S.BlockOf[NodeIndex] != INDEX_NONE && Contents.Contains(Consumer))
+				{
+					Contents.Add(NodeIndex);
 				}
 			}
 			if (Contents.IsEmpty())

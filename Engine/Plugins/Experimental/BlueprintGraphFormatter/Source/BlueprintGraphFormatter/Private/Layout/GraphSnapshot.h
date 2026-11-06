@@ -53,6 +53,8 @@ struct FFormatPin
 	bool bOutput = false;
 	bool bExec = false;
 	bool bHidden = false;
+	/** An orphaned pin loses itself with its last link, so a wire into it is never moved to a copy of a Get. */
+	bool bOrphaned = false;
 	/** Index among visible pins of the same direction on the owning node, top to bottom. */
 	int32 OrderInDirection = 0;
 	/** Pin center relative to the node's top-left corner, in graph units. */
@@ -87,6 +89,18 @@ struct FFormatNode
 	bool bBubbleVisible = false;
 	/** Height of the comment bubble drawn above the node, 0 when it has none. For a comment box, the pinned bubble above its title bar. */
 	float BubbleHeight = 0.f;
+	/**
+	 * Pure nodes only: a single variable Get with no input pins. Such a node may be read again beside a consumer that is far
+	 * from it. Literals, Validated Gets and nodes with inputs are never marked.
+	 */
+	bool bDuplicableGetter = false;
+	/** The variable a single-node Get reads, and of its copies; NAME_None for every other node. */
+	FName GetterVariable;
+	/**
+	 * Only for a Get the formatter adds in the run that adds it: the consumer it was added for. Such a Get has no place on the
+	 * graph yet, so it belongs to the comment boxes that hold its consumer and to no other, wherever its start position falls.
+	 */
+	int32 GetterConsumer = INDEX_NONE;
 	/** True when size or pin offsets came from the heuristic instead of a widget. */
 	bool bUsedHeuristicGeometry = false;
 	FString DebugTitle;
@@ -120,6 +134,9 @@ struct FGraphSnapshot
 	TArray<FFormatPin> Pins;
 	/** True when a selection exists. Only blocks containing a selected node are laid out. */
 	bool bSelectionScope = false;
+
+	/** Reroutes a Get copy left with no consumer. The applier removes them, so no wire is planned around them. */
+	TSet<int32> DeadKnots;
 
 	/**
 	 * Size of a reroute node the applier would spawn, and where its pins sit inside it (wires meet at the pin center).
@@ -170,6 +187,8 @@ struct FFormatParams
 	bool bRouteWires = true;
 	/** The most nodes one run of planned reroutes may span horizontally. */
 	int32 MaxRerouteSpanNodes = 2;
+	/** Read a single-node variable Get again beside every consumer beyond the reroute span instead of carrying one long wire. */
+	bool bDuplicateSingleNodeGetters = true;
 	FSplineTangentSettings Spline;
 
 	static FFormatParams FromSettings(const UBlueprintGraphFormatterSettings& Settings);
@@ -184,6 +203,8 @@ struct FNewRerouteKnot
 	int32 Parent = INDEX_NONE;
 	/** Input pins this knot feeds directly. */
 	TArray<int32> TargetPins;
+	/** Set when this knot feeds the merge reroute planned for this input pin, which does not exist yet. INDEX_NONE otherwise. */
+	int32 MergeTargetPin = INDEX_NONE;
 };
 
 /** The reroute tree for every wire leaving one output pin; knots come after the knot that feeds them. */
@@ -203,11 +224,24 @@ struct FNewMergeKnot
 	TArray<int32> SourcePins;
 };
 
+/** One variable Get to create beside a consumer that is too far from the original. It copies the original's variable and pin layout. */
+struct FNewGetter
+{
+	/** Index of the Get this one duplicates. */
+	int32 SourceNode = INDEX_NONE;
+	/** Top-left position, level with the input pin it feeds or as close as it fits. */
+	FVector2f Pos = FVector2f::ZeroVector;
+	/** Input pins this Get feeds. The original's wire into each is replaced. */
+	TArray<int32> TargetPins;
+};
+
 /** Only values that differ from the snapshot. Empty means the graph was already formatted. */
 struct FLayoutResult
 {
 	TArray<FNewReroute> NewReroutes;
 	TArray<FNewMergeKnot> NewMergeKnots;
+	/** Variable Gets to create, one per consumer beyond the span of the original. */
+	TArray<FNewGetter> NewGetters;
 	/** Reroute nodes to delete. The applier reconnects what fed each one to everything it fed. */
 	TArray<int32> KnotsToRemove;
 	TMap<int32, FVector2f> NewPositions;
@@ -225,8 +259,19 @@ struct FLayoutResult
 	/** Per snapshot node: true outside the selected blocks. Any pass that runs after the core must leave those nodes alone. */
 	TArray<bool> Frozen;
 
+	/** A planned Get with no target pin is only a placeholder for the copy's index and is never applied. */
+	int32 NumAppliedGetters() const
+	{
+		int32 Count = 0;
+		for (const FNewGetter& Getter : NewGetters)
+		{
+			Count += Getter.TargetPins.IsEmpty() ? 0 : 1;
+		}
+		return Count;
+	}
+
 	bool IsEmpty() const
 	{
-		return NewPositions.IsEmpty() && NewCommentBounds.IsEmpty() && CommentsToShowBubble.IsEmpty() && NewReroutes.IsEmpty() && NewMergeKnots.IsEmpty() && KnotsToRemove.IsEmpty();
+		return NewPositions.IsEmpty() && NewCommentBounds.IsEmpty() && CommentsToShowBubble.IsEmpty() && NewReroutes.IsEmpty() && NewMergeKnots.IsEmpty() && NumAppliedGetters() == 0 && KnotsToRemove.IsEmpty();
 	}
 };

@@ -22,6 +22,12 @@ namespace Private
 		/** Existing reroutes on these wires. */
 		TArray<int32> Knots;
 		bool bExec = false;
+		/** A wire into a merge reroute: the existing one the wire ends at, or INDEX_NONE. Its input pin is then the only target. */
+		int32 TerminalKnot = INDEX_NONE;
+		/** A wire into a merge reroute that is planned but does not exist yet. The only target is the pin the merge feeds. */
+		bool bMergeVirtual = false;
+		/** Where the merge reroute's input pin sits, set with TerminalKnot or bMergeVirtual. */
+		FVector2f MergeInPos = FVector2f::ZeroVector;
 	};
 
 	/** One planned reroute: where its pin sits, what feeds it, and the pins it feeds directly. */
@@ -393,12 +399,72 @@ namespace Private
 	}
 
 	/**
+	 * An exec wire that ends at a merge reroute, whether it exists or the merge pass plans it this press. The merge reroute
+	 * sits just left of the pin the wires join, so the wire into it is routed like any other: bent over about one node by
+	 * reroutes. Out is the net up to the merge reroute. Returns false when the wire joins no merge reroute of this block.
+	 */
+	bool BuildMergeFeedNet(const FLayoutState& S, const FNet& Net, FNet& Out)
+	{
+		if (!Net.bExec || S.Pin(Net.SourcePin).LinkedTo.IsEmpty())
+		{
+			return false;
+		}
+		Out = FNet();
+		Out.SourcePin = Net.SourcePin;
+		Out.bExec = true;
+		int32 Current = S.Pin(Net.SourcePin).LinkedTo[0];
+		for (int32 Depth = 0; Depth <= S.Snapshot.Nodes.Num(); ++Depth)
+		{
+			const int32 Owner = S.Pin(Current).OwnerNode;
+			if (S.Node(Owner).Kind != EFormatNodeKind::Knot)
+			{
+				if (S.IncomingExecCountForPin(Current) < 2)
+				{
+					return false;
+				}
+				for (const FNewMergeKnot& Merge : S.NewMergeKnots)
+				{
+					if (Merge.TargetPin == Current && Merge.SourcePins.Contains(Net.SourcePin))
+					{
+						Out.TargetPins = { Current };
+						Out.bMergeVirtual = true;
+						Out.MergeInPos = S.KnotCenterOf(Merge.Pos);
+						return true;
+					}
+				}
+				return false;
+			}
+			if (S.IsMergeKnot(Owner))
+			{
+				// A merge reroute travels with one block, so a feed from another block is a cross-block wire the merge pass owns.
+				if (S.BlockOf[Owner] != S.BlockOf[S.Pin(Net.SourcePin).OwnerNode])
+				{
+					return false;
+				}
+				Out.TargetPins = { Current };
+				Out.TerminalKnot = Owner;
+				Out.MergeInPos = FVector2f(S.PinX(Current), S.PinY(Current));
+				return true;
+			}
+			// A reroute that is not a merge carries one wire in and out; the one wire goes on through it.
+			const int32 KnotOut = KnotPin(S, Owner, true);
+			if (KnotOut == INDEX_NONE || S.Pin(KnotOut).LinkedTo.Num() != 1)
+			{
+				return false;
+			}
+			Out.Knots.AddUnique(Owner);
+			Current = S.Pin(KnotOut).LinkedTo[0];
+		}
+		return false;
+	}
+
+	/**
 	 * Lays the net's routed targets along one bus row: a drop from the source onto the row, a reroute at each target
 	 * column with a riser into the pin, and no reroute for a last target that sits on the row itself. Returns false
 	 * when any segment crosses an obstacle.
 	 */
 	bool PlanBus(const FLayoutState& S, const FVector2f& From, int32 SourceNode, const TSet<int32>& NetNodes, const TArray<FTarget>& Targets, float Row, float FirstColumn,
-		const FObstacleSet& Obstacles, bool bHardOnly, TArray<FPlannedKnot>& OutPlan)
+		const FObstacleSet& Obstacles, bool bHardOnly, int32 MaxSpanNodes, TArray<FPlannedKnot>& OutPlan)
 	{
 		OutPlan.Reset();
 		TSet<int32> IgnoreSource;
@@ -420,7 +486,7 @@ namespace Private
 		};
 		// A run of reroutes spans the real nodes in its columns; the wire's own source and consumers do not count.
 		// More than the allowed number leaves the wire for the caller to report, as does a reroute overlapping another.
-		auto SpansFewEnoughNodes = [&S, &From, &Targets, &Obstacles, &OutPlan, &NetNodes]()
+		auto SpansFewEnoughNodes = [&From, &Targets, &Obstacles, &OutPlan, &NetNodes, MaxSpanNodes]()
 		{
 			float Left = TNumericLimits<float>::Max();
 			float Right = -TNumericLimits<float>::Max();
@@ -440,7 +506,7 @@ namespace Private
 			}
 			// A single reroute has a zero-width run, and the nodes in its column between the rows still count:
 			// the wire drops past them.
-			return OutPlan.IsEmpty() || Obstacles.CountNodesIn(FSlateRect(Left, Top, Right, Bottom), NetNodes) <= S.P.MaxRerouteSpanNodes;
+			return OutPlan.IsEmpty() || Obstacles.CountNodesIn(FSlateRect(Left, Top, Right, Bottom), NetNodes) <= MaxSpanNodes;
 		};
 		if (bDrop && Targets[0].Column > FirstColumn + 0.5f)
 		{
@@ -575,14 +641,25 @@ namespace Private
 	/** True when the existing reroutes already form the planned tree, within tolerance, so nothing need change. */
 	bool MatchesExisting(const FLayoutState& S, const FNet& Net, const TArray<FPlannedKnot>& Plan, const TArray<int32>& DirectTargets)
 	{
+		// A merge reroute that does not exist yet has no existing tree to match; reroutes on the merged wire are replaced by it.
+		if (Net.bMergeVirtual)
+		{
+			return false;
+		}
 		if (Net.Knots.Num() != Plan.Num())
 		{
 			return false;
 		}
+		// A wire into a merge reroute ends at that reroute's pin, which counts as a real pin of the net.
+		const auto EndsNet = [&S, &Net](int32 PinIndex)
+		{
+			const int32 Owner = S.Pin(PinIndex).OwnerNode;
+			return S.Node(Owner).Kind != EFormatNodeKind::Knot || Owner == Net.TerminalKnot;
+		};
 		TSet<int32> ExistingDirect;
 		for (int32 Linked : S.Pin(Net.SourcePin).LinkedTo)
 		{
-			if (S.Node(S.Pin(Linked).OwnerNode).Kind != EFormatNodeKind::Knot)
+			if (EndsNet(Linked))
 			{
 				ExistingDirect.Add(Linked);
 			}
@@ -637,7 +714,7 @@ namespace Private
 			TSet<int32> ExistingTargets;
 			for (int32 Linked : S.Pin(Out).LinkedTo)
 			{
-				if (S.Node(S.Pin(Linked).OwnerNode).Kind != EFormatNodeKind::Knot)
+				if (EndsNet(Linked))
 				{
 					ExistingTargets.Add(Linked);
 				}
@@ -673,6 +750,26 @@ namespace Private
 		}
 	}
 
+	/**
+	 * How many real nodes meet the box from the Get's output pin to one consumer pin, over the rows the wire covers.
+	 * Other consumers of the Get count too, since a wire behind them is as hard to follow as one behind any node.
+	 */
+	int32 NodesBetween(const FLayoutState& S, const FObstacleSet& Obstacles, const FVector2f& From, const FTarget& Target, int32 SourceNode)
+	{
+		// A consumer left of the Get is a wire the block layout owns, so it has no span to count.
+		if (Target.To.X <= From.X)
+		{
+			return 0;
+		}
+		TSet<int32> Ignore;
+		Ignore.Add(SourceNode);
+		Ignore.Add(Target.Node);
+		// A wire on one row still passes behind what that row crosses, so the box is never flat.
+		const float Top = FMath::Min(From.Y, Target.To.Y) - 1.f;
+		const float Bottom = FMath::Max(From.Y, Target.To.Y) + 1.f;
+		return Obstacles.CountNodesIn(FSlateRect(From.X, Top, Target.To.X, Bottom), Ignore);
+	}
+
 	void RouteNet(FLayoutState& S, const FNet& Net, bool bCrossesBlocks, FObstacleSet& Obstacles, int32& Rerouted, int32& Unroutable)
 	{
 		const int32 SourceNode = S.Pin(Net.SourcePin).OwnerNode;
@@ -694,6 +791,15 @@ namespace Private
 			}
 		}
 
+		// A wire into a merge reroute drops onto the merge row, so it swings right of its first column by the editor's drop swing.
+		// The merge pass keeps that room between the sources and the merge reroute.
+		if (Net.bExec && (Net.TerminalKnot != INDEX_NONE || Net.bMergeVirtual))
+		{
+			constexpr float SwingPerUnit = ExecDropSwing / 1000.f;
+			const float Rise = FMath::Min(FMath::Abs(Net.MergeInPos.Y - From.Y), 1000.f);
+			FirstColumn = FMath::Max(FirstColumn, S.SnapUp(From.X + ColumnMargin + SwingPerUnit * Rise));
+		}
+
 		// A target too close for a reroute column keeps its direct wire: no column fits between the pins, so there is
 		// no path to plan, and the exec layout holds elbow room wherever a bend is wanted. An exec wire on the source
 		// row stays direct too; the chain layout owns that row. A data wire on the source row is routed when a node
@@ -707,7 +813,7 @@ namespace Private
 			FTarget Target;
 			Target.Pin = TargetPin;
 			Target.Node = S.Pin(TargetPin).OwnerNode;
-			Target.To = FVector2f(S.PinX(TargetPin), S.PinY(TargetPin));
+			Target.To = Net.bMergeVirtual ? Net.MergeInPos : FVector2f(S.PinX(TargetPin), S.PinY(TargetPin));
 			Target.Column = S.SnapDown(Target.To.X - ColumnMargin);
 			TSet<int32> Ignore;
 			Ignore.Add(SourceNode);
@@ -733,28 +839,121 @@ namespace Private
 			return A.Column != B.Column ? A.Column < B.Column : A.To.Y < B.To.Y;
 		});
 
+		// WIRE-005: the original keeps the consumers within the span, and at least one so it is never unread.
+		// The rest become splits, and the core reruns with a copy of the Get in front of each.
+		const bool bMaySplit = !Net.bExec && S.P.bDuplicateSingleNodeGetters && S.Node(SourceNode).bDuplicableGetter && Net.TargetPins.Num() > 1;
+		// The input edges skip a hidden pin, the applier leaves an orphaned one alone, and a pin with several wires keeps their call order.
+		auto CanSplit = [&S](int32 TargetPin) { return !S.Pin(TargetPin).bHidden && !S.Pin(TargetPin).bOrphaned && S.Pin(TargetPin).LinkedTo.Num() == 1; };
+		auto Split = [&S, &Routed, &Direct, SourceNode](int32 TargetPin)
+		{
+			Routed.RemoveAll([TargetPin](const FTarget& Target) { return Target.Pin == TargetPin; });
+			Direct.Remove(TargetPin);
+			FGetterSplit Entry;
+			Entry.SourceNode = SourceNode;
+			Entry.TargetPin = TargetPin;
+			S.GetterSplits.Add(Entry);
+			S.Infos.Add(FString::Printf(TEXT("Read '%s' again beside a consumer too far from it (pin of '%s')."), *S.Node(SourceNode).DebugTitle, *S.Node(S.Pin(TargetPin).OwnerNode).DebugTitle));
+		};
+		if (bMaySplit)
+		{
+			struct FDistance
+			{
+				int32 Pin = INDEX_NONE;
+				int32 Nodes = 0;
+				FVector2f To = FVector2f::ZeroVector;
+			};
+			TArray<FDistance> Distances;
+			for (int32 TargetPin : Net.TargetPins)
+			{
+				if (!CanSplit(TargetPin))
+				{
+					continue;
+				}
+				FTarget Target;
+				Target.Pin = TargetPin;
+				Target.Node = S.Pin(TargetPin).OwnerNode;
+				Target.To = Net.bMergeVirtual ? Net.MergeInPos : FVector2f(S.PinX(TargetPin), S.PinY(TargetPin));
+				Distances.Add({ TargetPin, NodesBetween(S, Obstacles, From, Target, SourceNode), Target.To });
+			}
+			// Nearest first, by the position and not by the pin order, so the same graph always keeps the same consumers.
+			Distances.Sort([](const FDistance& A, const FDistance& B)
+			{
+				if (A.Nodes != B.Nodes)
+				{
+					return A.Nodes < B.Nodes;
+				}
+				return A.To.X != B.To.X ? A.To.X < B.To.X : A.To.Y < B.To.Y;
+			});
+			// A hidden or orphaned target keeps the original read, so every eligible one may take a copy.
+			for (int32 i = Distances.Num() < Net.TargetPins.Num() ? 0 : 1; i < Distances.Num(); ++i)
+			{
+				if (Distances[i].Nodes > S.P.MaxRerouteSpanNodes)
+				{
+					Split(Distances[i].Pin);
+				}
+			}
+		}
+
 		TArray<FPlannedKnot> Plan;
 		if (!Routed.IsEmpty())
 		{
-			TSet<int32> NetNodes;
-			NetNodes.Add(SourceNode);
-			for (int32 TargetPin : Net.TargetPins)
-			{
-				NetNodes.Add(S.Pin(TargetPin).OwnerNode);
-			}
-			TArray<float> Rows;
-			BusRowCandidates(S, From, SourceNode, Routed, Obstacles, Rows);
 			bool bPlanned = false;
-			// Rows and reroutes claimed by earlier nets are avoided when possible, never a reason to give up.
-			for (int32 Attempt = 0; Attempt < 2 && !bPlanned; ++Attempt)
+			while (true)
 			{
-				for (float Row : Rows)
+				TSet<int32> NetNodes;
+				NetNodes.Add(SourceNode);
+				for (int32 TargetPin : Direct)
 				{
-					if (PlanBus(S, From, SourceNode, NetNodes, Routed, Row, FirstColumn, Obstacles, Attempt == 1, Plan))
+					NetNodes.Add(S.Pin(TargetPin).OwnerNode);
+				}
+				for (const FTarget& Target : Routed)
+				{
+					NetNodes.Add(Target.Node);
+				}
+				TArray<float> Rows;
+				BusRowCandidates(S, From, SourceNode, Routed, Obstacles, Rows);
+				// Rows and reroutes claimed by earlier nets are avoided when possible, never a reason to give up.
+				// The span limit is tried first; a wire that fits no row within it still gets reroutes, since a wire drawn behind nodes is worse.
+				for (int32 Attempt = 0; Attempt < 2 && !bPlanned; ++Attempt)
+				{
+					for (float Row : Rows)
 					{
-						bPlanned = true;
-						break;
+						if (PlanBus(S, From, SourceNode, NetNodes, Routed, Row, FirstColumn, Obstacles, Attempt == 1, S.P.MaxRerouteSpanNodes, Plan))
+						{
+							bPlanned = true;
+							break;
+						}
 					}
+				}
+				// No path for the whole bus: the farthest consumer is read again and the rest are planned without it.
+				int32 SplitPin = INDEX_NONE;
+				for (int32 RoutedIndex = Routed.Num() - 1; RoutedIndex >= 0 && SplitPin == INDEX_NONE; --RoutedIndex)
+				{
+					SplitPin = CanSplit(Routed[RoutedIndex].Pin) ? Routed[RoutedIndex].Pin : INDEX_NONE;
+				}
+				const bool bCanSplitMore = bMaySplit && Routed.Num() + Direct.Num() >= 2 && SplitPin != INDEX_NONE;
+				// Nothing to read again and no row within the span limit: the farthest reach that still avoids every node.
+				for (int32 Attempt = 0; Attempt < 2 && !bPlanned && !bCanSplitMore; ++Attempt)
+				{
+					for (float Row : Rows)
+					{
+						if (PlanBus(S, From, SourceNode, NetNodes, Routed, Row, FirstColumn, Obstacles, Attempt == 1, TNumericLimits<int32>::Max(), Plan))
+						{
+							bPlanned = true;
+							break;
+						}
+					}
+				}
+				if (bPlanned || !bMaySplit || Routed.Num() + Direct.Num() < 2 || SplitPin == INDEX_NONE)
+				{
+					break;
+				}
+				Split(SplitPin);
+				if (Routed.IsEmpty())
+				{
+					Plan.Reset();
+					bPlanned = true;
+					break;
 				}
 			}
 			if (!bPlanned)
@@ -784,6 +983,12 @@ namespace Private
 			New.Pos = S.KnotTopLeftFor(Knot.Center);
 			New.Parent = Knot.Parent;
 			New.TargetPins = Knot.TargetPins;
+			// The merge reroute this knot feeds is created in the same press, so the knot names its pin and not the reroute.
+			if (Net.bMergeVirtual && !Knot.TargetPins.IsEmpty())
+			{
+				New.MergeTargetPin = Knot.TargetPins[0];
+				New.TargetPins.Reset();
+			}
 			Reroute.Knots.Add(MoveTemp(New));
 		}
 		// The plan counts the same whether the reroutes exist yet or not. Existing reroutes are only matched against it.
@@ -882,6 +1087,10 @@ void RouteWiresAroundNodes(FLayoutState& S, EWireRouteScope Scope)
 			}
 			if (Kind == EFormatNodeKind::Knot)
 			{
+				if (S.Snapshot.DeadKnots.Contains(NodeIndex))
+				{
+					continue;
+				}
 				// Only reroutes outside the router's reach are in the way (frozen content). The router's own are
 				// invisible to planning: they are rebuilt or matched against the plan, never routed around.
 				if (!S.IsDisposable(NodeIndex))
@@ -931,16 +1140,26 @@ void RouteWiresAroundNodes(FLayoutState& S, EWireRouteScope Scope)
 		{
 			bOnLoop |= OnLoopEdge(S, Knot);
 		}
-		if (TouchesFrozen(S, Net) || JoinsMerge(S, Net) || bOnLoop)
+		if (TouchesFrozen(S, Net) || bOnLoop)
 		{
 			continue;
 		}
-		// A net between two blocks waits for the pass after block stacking, when both ends are final.
+		// A wire into a merge reroute is planned up to that reroute, which sits in front of the pin the wires join. Any other wire that
+		// joins a merge stays as the merge pass left it.
+		FNet FeedNet;
+		const bool bFeedsMerge = JoinsMerge(S, Net) && BuildMergeFeedNet(S, Net, FeedNet);
+		if (JoinsMerge(S, Net) && !bFeedsMerge)
+		{
+			continue;
+		}
+		const FNet& Planned = bFeedsMerge ? FeedNet : Net;
+		// A net between two blocks waits for the pass after block stacking, when both ends are final. The merge pass joins
+		// only wires of one block.
 		const int32 SourceBlock = S.BlockOf[S.Pin(Net.SourcePin).OwnerNode];
 		bool bCrossesBlocks = false;
 		for (int32 Target : Net.TargetPins)
 		{
-			bCrossesBlocks |= S.BlockOf[S.Pin(Target).OwnerNode] != SourceBlock;
+			bCrossesBlocks |= !bFeedsMerge && S.BlockOf[S.Pin(Target).OwnerNode] != SourceBlock;
 		}
 		if (bCrossesBlocks != (Scope == EWireRouteScope::AcrossBlocks))
 		{
@@ -956,7 +1175,7 @@ void RouteWiresAroundNodes(FLayoutState& S, EWireRouteScope Scope)
 				FillObstacles(*Obstacles, SourceBlock);
 			}
 		}
-		RouteNet(S, Net, bCrossesBlocks, *Obstacles, Rerouted, Unroutable);
+		RouteNet(S, Planned, bCrossesBlocks, *Obstacles, Rerouted, Unroutable);
 	}
 	if (Unroutable > 0)
 	{

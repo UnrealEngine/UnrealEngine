@@ -168,7 +168,7 @@ namespace Private
 			// Wires merging into a child meet on a reroute just in front of it.
 			if (bMergeChild)
 			{
-				Reserve = FMath::Max(Reserve, ExecElbowGap(S) - S.P.ExecGapX);
+				Reserve = FMath::Max(Reserve, ExecElbowGap(S) - S.P.ExecGapX + ExecDropSwing);
 			}
 		}
 		// Siblings share one column so a Branch's True and False chains start aligned.
@@ -240,7 +240,7 @@ namespace Private
 				float Reserve = S.P.bPlaceInputs ? InputTreeWidth(S, Edge.TargetNode) : 0.f;
 				if (S.P.bRouteWires)
 				{
-					Reserve = FMath::Max(Reserve, ExecElbowGap(S) - S.P.ExecGapX);
+					Reserve = FMath::Max(Reserve, ExecElbowGap(S) - S.P.ExecGapX + ExecDropSwing);
 				}
 				const float MinX = S.SnapUp(S.Right(Edge.SourceNode) + S.P.ExecGapX + Reserve);
 				if (S.Pos[Edge.TargetNode].X < MinX - KINDA_SMALL_NUMBER)

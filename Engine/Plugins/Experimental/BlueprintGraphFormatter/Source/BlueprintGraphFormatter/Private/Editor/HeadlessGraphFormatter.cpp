@@ -335,6 +335,8 @@ namespace
 	 */
 	void AdjustLayoutForHeadless(const FGraphSnapshot& Snapshot, const FFormatParams& Params, bool bEstimatedGeometry, FLayoutResult& InOutResult)
 	{
+		// New Gets stay: they are layout, not the user's wiring, and their wires run direct. Each consumer keeps its reroutes,
+		// except one left carrying nothing when a copy takes over its wire.
 		InOutResult.NewReroutes.Reset();
 		InOutResult.KnotsToRemove.Reset();
 
@@ -353,6 +355,7 @@ namespace
 			Positions.Add(Moved ? *Moved : Snapshot.Nodes[NodeIndex].Pos);
 		}
 
+		const TArray<FVector2f> CorePositions = Positions;
 		if (bEstimatedGeometry)
 		{
 			PushNodesRightOfProducers(Snapshot, Params, Frozen, Positions);
@@ -382,6 +385,16 @@ namespace
 			else
 			{
 				InOutResult.NewPositions.Add(NodeIndex, Positions[NodeIndex]);
+			}
+		}
+		// A new Get follows its consumer when the column rules move it, so it stays level with the pin it feeds. Nothing slides it
+		// clear of other nodes and no box grows around it: a copy may overlap a node or a box edge, and its wire stays direct.
+		for (FNewGetter& Getter : InOutResult.NewGetters)
+		{
+			if (!Getter.TargetPins.IsEmpty())
+			{
+				const int32 Consumer = Snapshot.Pins[Getter.TargetPins[0]].OwnerNode;
+				Getter.Pos += Positions[Consumer] - CorePositions[Consumer];
 			}
 		}
 		if (bEstimatedGeometry)
@@ -481,6 +494,10 @@ FGraphFormatReport FBlueprintGraphFormatterApi::FormatGraph(UEdGraph* Graph, con
 	}
 	UE_LOGF(LogBlueprintGraphFormatter, Log, "Headless format: '%ls' %d block(s), %d node position(s), %d comment box(es), %d bubble(s) in %.1f ms.",
 		*Graph->GetName(), Result.NumBlocks, Result.NewPositions.Num(), Result.NewCommentBounds.Num(), Result.CommentsToShowBubble.Num(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
+	if (Result.NumAppliedGetters() > 0)
+	{
+		UE_LOGF(LogBlueprintGraphFormatter, Log, "Headless format: '%ls' %d Get node(s) added beside consumers too far from the original.", *Graph->GetName(), Result.NumAppliedGetters());
+	}
 
 	if (UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph))
 	{

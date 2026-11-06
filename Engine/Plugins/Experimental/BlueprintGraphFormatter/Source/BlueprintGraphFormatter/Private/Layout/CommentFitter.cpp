@@ -126,6 +126,18 @@ namespace Private
 				bAdded = true;
 			}
 		}
+		// A Get added for an adopted consumer goes in with it, wherever the Get sits.
+		for (int32 Node : S.Blocks[Block].Nodes)
+		{
+			const int32 Consumer = S.Node(Node).GetterConsumer;
+			if (Consumer != INDEX_NONE && !Contents.Contains(Node) && Contents.Contains(Consumer))
+			{
+				// The copy joins only the boxes that hold its consumer, so it is in no box that holds neither,
+				// and it adds no nesting between boxes beyond the consumer's own.
+				Contents.Add(Node);
+				bAdded = true;
+			}
+		}
 		return bAdded;
 	}
 }

@@ -31,6 +31,15 @@ struct FInputEdge
 	TArray<int32> Knots;
 };
 
+/** One consumer pin the router found too far from a single-node Get to serve from the original. The Get is read again beside it. */
+struct FGetterSplit
+{
+	/** The Get in the snapshot the layout started from. */
+	int32 SourceNode = INDEX_NONE;
+	/** The consumer's input pin, in the same snapshot. */
+	int32 TargetPin = INDEX_NONE;
+};
+
 struct FFormatBlock
 {
 	int32 Root = INDEX_NONE;
@@ -100,6 +109,12 @@ struct FLayoutState
 	/** Per node: true for reroutes PlaceKnots positioned; they sit on their wires by construction. */
 	TArray<bool> HandledKnots;
 
+	/** Per variable: how many single-node Gets of it the graph holds. A variable read by one Get has no copy. */
+	TMap<FName, int32> GetterReaders;
+
+	/** Consumers the router left to a copy of their Get. The core runs again with those copies in place. */
+	TArray<FGetterSplit> GetterSplits;
+
 	/** Problems worth a warning in the log. */
 	TArray<FString> Notes;
 	/** Decisions worth knowing about, logged at normal verbosity. */
@@ -156,8 +171,30 @@ struct FLayoutState
 	/** True when a shared pure node feeds one of this node's data inputs. */
 	bool HasSharedDataInput(int32 Consumer) const;
 	/**
+	 * With duplication on, true when an owned input is a copy Get: a Get of a variable another Get also reads.
+	 * A sole reader is the author's own Get and keeps the placement mode, so repeated presses give the same answer.
+	 */
+	bool OwnsSingleNodeGetter(int32 Consumer) const
+	{
+		if (!P.bDuplicateSingleNodeGetters)
+		{
+			return false;
+		}
+		for (int32 EdgeIndex : OwnedInputEdges[Consumer])
+		{
+			const int32 Source = InputEdges[EdgeIndex].SourceNode;
+			const FName Variable = Snapshot.Nodes[Source].GetterVariable;
+			const int32* Readers = Variable.IsNone() ? nullptr : GetterReaders.Find(Variable);
+			if ((Readers && *Readers >= 2) || OwnsSingleNodeGetter(Source))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+	/**
 	 * Stacked mode everywhere, and in expanded mode the last node of an exec chain, so its getters hang below it.
-	 * A last node that a shared node also feeds keeps its getters level with their pins instead.
+	 * A last node fed by a shared node, or owning a copy Get when duplication is on, keeps getters level with their pins.
 	 */
 	bool UsesStackedInputs(int32 Consumer) const
 	{
@@ -165,7 +202,7 @@ struct FLayoutState
 		{
 			return true;
 		}
-		return IsExecLike(Consumer) && ExecParent[Consumer] != INDEX_NONE && ExecChildEdges[Consumer].IsEmpty() && !HasSharedDataInput(Consumer);
+		return IsExecLike(Consumer) && ExecParent[Consumer] != INDEX_NONE && ExecChildEdges[Consumer].IsEmpty() && !HasSharedDataInput(Consumer) && !OwnsSingleNodeGetter(Consumer);
 	}
 
 	// Subtree helpers
@@ -270,6 +307,12 @@ namespace BlueprintGraphFormatter
 	void StackBlocks(FLayoutState& S);
 	/** Adds a note for every pair of comment boxes that overlap without nesting, and every box covering nodes that are not its own. */
 	void ReportCommentConflicts(FLayoutState& S);
+
+	/**
+	 * Copies the snapshot with one new Get per split and unlinks any reroute left carrying nothing.
+	 * Splits[i] gets node Base.Nodes.Num() + i and output pin Base.Pins.Num() + i, so results map back in order.
+	 */
+	void AddDuplicateGetters(const FGraphSnapshot& Base, const TArray<FGetterSplit>& Splits, FGraphSnapshot& OutSnapshot);
 
 	/** Lays out the owned inputs of one consumer. Shared by the exec pass, which needs input widths first. */
 	void LayoutInputsOf(FLayoutState& S, int32 ConsumerNode);

@@ -7,10 +7,12 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphNode_Comment.h"
+#include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Engine/Blueprint.h"
 #include "K2Node_Knot.h"
+#include "K2Node_VariableGet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "GraphEditor.h"
 #include "Layout/GraphSnapshot.h"
@@ -137,6 +139,63 @@ int32 FGraphFormatterApplier::Apply(const FActiveGraphContext& Context, const FG
 	{
 		SnapshotPinRefs.Add(SnapshotPin && SnapshotPin->GetOwningNode() ? RefOf(SnapshotPin) : FPinRef());
 	}
+	// The output pin of each new Get, under the index the layout gave it: one past the snapshot's pins per planned Get, in order.
+	// A planned reroute can start at one of these.
+	TMap<int32, FPinRef> NewGetterOutputs;
+	auto PinRefAt = [&SnapshotPinRefs, &NewGetterOutputs](int32 PinIndex)
+	{
+		if (SnapshotPinRefs.IsValidIndex(PinIndex))
+		{
+			return SnapshotPinRefs[PinIndex];
+		}
+		const FPinRef* Found = NewGetterOutputs.Find(PinIndex);
+		return Found ? *Found : FPinRef();
+	};
+	// A reroute chain cannot be longer than the graph has nodes, so this bound only guards against a cycle.
+	const int32 MaxChainLength = Context.Graph->Nodes.Num();
+	// True when the wire from this output pin comes from the node, directly or through reroutes.
+	auto FeedsFromNode = [MaxChainLength](const UEdGraphPin* Output, const UEdGraphNode* Node)
+	{
+		for (int32 Depth = 0; Output && Depth <= MaxChainLength; ++Depth)
+		{
+			const UEdGraphNode* Owner = Output->GetOwningNode();
+			if (Owner == Node)
+			{
+				return true;
+			}
+			const UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Owner);
+			if (!Knot || !Knot->GetInputPin() || Knot->GetInputPin()->LinkedTo.IsEmpty())
+			{
+				return false;
+			}
+			// A data reroute's input takes one wire, so the first link is the only one.
+			Output = Knot->GetInputPin()->LinkedTo[0];
+		}
+		return false;
+	};
+	// A reroute left with no wire out carries nothing, and neither does the one feeding only it.
+	// A reroute that was selected hands its selection to SelectInstead, a node that survives, so a selection-scoped press still has a node.
+	auto DestroyDeadReroutes = [MaxChainLength, &Context](UEdGraphPin* Output, UEdGraphNode* SelectInstead)
+	{
+		for (int32 Depth = 0; Output && Depth <= MaxChainLength; ++Depth)
+		{
+			UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Output->GetOwningNode());
+			if (!Knot || !Output->LinkedTo.IsEmpty() || !Knot->GetInputPin())
+			{
+				return;
+			}
+			UEdGraphPin* Feed = Knot->GetInputPin()->LinkedTo.Num() == 1 ? Knot->GetInputPin()->LinkedTo[0] : nullptr;
+			Knot->Modify();
+			Knot->GetInputPin()->BreakAllPinLinks(false);
+			if (Context.Selection.Contains(Knot) && Context.GraphEditor.IsValid())
+			{
+				Context.GraphEditor->SetNodeSelection(Knot, false);
+				Context.GraphEditor->SetNodeSelection(SelectInstead, true);
+			}
+			Knot->DestroyNode();
+			Output = Feed;
+		}
+	};
 
 	for (int32 Index : Result.KnotsToRemove)
 	{
@@ -213,12 +272,131 @@ int32 FGraphFormatterApplier::Apply(const FActiveGraphContext& Context, const FG
 			UE_LOGF(LogBlueprintGraphFormatter, Warning, "Apply: a pin on a wire through reroute '%ls' no longer exists, so the reroute stays in place.", *Knot->GetName());
 			continue;
 		}
+		// A removed reroute that was selected hands its selection to the node its wire now reaches, so a selection-scoped press still has a node.
+		if (Context.Selection.Contains(Knot) && Context.GraphEditor.IsValid())
+		{
+			UEdGraphNode* Survivor = nullptr;
+			for (const FPinRef& DownstreamRef : Downstreams)
+			{
+				const UEdGraphPin* DownstreamPin = DownstreamRef.Resolve();
+				for (int32 Depth = 0; DownstreamPin && Depth <= MaxChainLength; ++Depth)
+				{
+					const UK2Node_Knot* NextKnot = Cast<UK2Node_Knot>(DownstreamPin->GetOwningNode());
+					if (!NextKnot)
+					{
+						Survivor = DownstreamPin->GetOwningNode();
+						break;
+					}
+					DownstreamPin = NextKnot->GetOutputPin() && !NextKnot->GetOutputPin()->LinkedTo.IsEmpty() ? NextKnot->GetOutputPin()->LinkedTo[0] : nullptr;
+				}
+				if (Survivor)
+				{
+					break;
+				}
+			}
+			Context.GraphEditor->SetNodeSelection(Knot, false);
+			if (Survivor)
+			{
+				Context.GraphEditor->SetNodeSelection(Survivor, true);
+			}
+		}
 		In->BreakAllPinLinks(false);
 		Out->BreakAllPinLinks(false);
 		Knot->DestroyNode();
 		++Changed;
 		bStructureChanged = true;
 	}
+	// A new Get of the same variable takes over each pin whose consumer was too far from the original.
+	// Reroutes that were not removed above may still sit between the original and those pins.
+	for (int32 GetterIndex = 0; GetterIndex < Result.NewGetters.Num(); ++GetterIndex)
+	{
+		const FNewGetter& Planned = Result.NewGetters[GetterIndex];
+		if (Planned.TargetPins.IsEmpty())
+		{
+			continue;
+		}
+		const UK2Node_VariableGet* Original = Snapshot.SourceNodes.IsValidIndex(Planned.SourceNode) ? Cast<UK2Node_VariableGet>(Snapshot.SourceNodes[Planned.SourceNode].Get()) : nullptr;
+		TArray<FPinRef> TargetRefs;
+		bool bMissing = Original == nullptr;
+		// An orphaned pin loses itself with its last link, so a wire into one is never moved (see the merge pass below).
+		bool bOrphan = false;
+		for (int32 TargetIndex : Planned.TargetPins)
+		{
+			TargetRefs.Add(SnapshotPinRefs.IsValidIndex(TargetIndex) ? SnapshotPinRefs[TargetIndex] : FPinRef());
+			bMissing |= TargetRefs.Last().Resolve() == nullptr;
+			bOrphan |= IsOrphanPin(TargetRefs.Last());
+		}
+		if (bMissing)
+		{
+			UE_LOGF(LogBlueprintGraphFormatter, Warning, "Apply: a node or pin chosen for a new Get no longer exists, Get skipped.");
+			continue;
+		}
+		if (bOrphan)
+		{
+			UE_LOGF(LogBlueprintGraphFormatter, Log, "Apply: a wire from '%ls' ends at an orphaned pin, so it is not read again beside that pin.", *Original->GetName());
+			continue;
+		}
+		Context.Graph->Modify();
+		const FVector2f Snapped(FMath::RoundToFloat(Planned.Pos.X), FMath::RoundToFloat(Planned.Pos.Y));
+		// The same variable reference makes the same Get, as for a Get from the palette. Apply marks the Blueprint modified once.
+		FGraphNodeCreator<UK2Node_VariableGet> Creator(*Context.Graph);
+		// bSelectNewNode is false so the user's selection, which a selection-scoped press reads, stays as it was.
+		UK2Node_VariableGet* Copy = Creator.CreateNode(false);
+		Copy->VariableReference = Original->VariableReference;
+		Creator.Finalize();
+		LinkSchema->SetNodePosition(Copy, Snapped);
+		UEdGraphPin* CopyOutput = nullptr;
+		for (UEdGraphPin* CopyPin : Copy->Pins)
+		{
+			if (!CopyPin)
+			{
+				continue;
+			}
+			if (CopyPin->Direction == EGPD_Output && !UEdGraphSchema_K2::IsExecPin(*CopyPin))
+			{
+				CopyOutput = CopyPin;
+			}
+			else if (CopyPin->Direction == EGPD_Input)
+			{
+				// A Get has no input shown, but the one it hides (the object it reads from) keeps its default.
+				if (const UEdGraphPin* OriginalPin = Original->FindPin(CopyPin->PinName, EGPD_Input))
+				{
+					CopyPin->DefaultValue = OriginalPin->DefaultValue;
+					CopyPin->DefaultObject = OriginalPin->DefaultObject;
+					CopyPin->DefaultTextValue = OriginalPin->DefaultTextValue;
+				}
+			}
+		}
+		if (!CopyOutput)
+		{
+			UE_LOGF(LogBlueprintGraphFormatter, Warning, "Apply: the new Get of '%ls' has no output pin, so it is removed.", *Original->GetName());
+			Copy->DestroyNode();
+			continue;
+		}
+		for (const FPinRef& TargetRef : TargetRefs)
+		{
+			UEdGraphPin* Target = TargetRef.Resolve();
+			Target->GetOwningNode()->Modify();
+			// The router splits only a pin with one wire, so the wire from the original is the one that moves.
+			const TArray<UEdGraphPin*> Linked = Target->LinkedTo;
+			for (UEdGraphPin* LinkedPin : Linked)
+			{
+				if (FeedsFromNode(LinkedPin, Original))
+				{
+					LinkedPin->GetOwningNode()->Modify();
+					Target->BreakLinkTo(LinkedPin);
+					// A reroute left carrying nothing goes with the wire that moved, whatever its label, as in every reroute removal.
+					DestroyDeadReroutes(LinkedPin, Target->GetOwningNode());
+				}
+			}
+			CopyOutput->MakeLinkTo(Target);
+		}
+		NewGetterOutputs.Add(Snapshot.Pins.Num() + GetterIndex, RefOf(CopyOutput));
+		++Changed;
+		bStructureChanged = true;
+	}
+	// The merge reroutes this press creates, by the pin each feeds, so a planned reroute can end at one.
+	TMap<int32, UK2Node_Knot*> SpawnedMerges;
 	for (const FNewMergeKnot& Merge : Result.NewMergeKnots)
 	{
 		const FPinRef TargetRef = SnapshotPinRefs.IsValidIndex(Merge.TargetPin) ? SnapshotPinRefs[Merge.TargetPin] : FPinRef();
@@ -291,12 +469,13 @@ int32 FGraphFormatterApplier::Apply(const FActiveGraphContext& Context, const FG
 			}
 			continue;
 		}
+		SpawnedMerges.Add(Merge.TargetPin, Knot);
 		++Changed;
 		bStructureChanged = true;
 	}
 	for (const FNewReroute& Reroute : Result.NewReroutes)
 	{
-		const FPinRef SourceRef = SnapshotPinRefs.IsValidIndex(Reroute.SourcePin) ? SnapshotPinRefs[Reroute.SourcePin] : FPinRef();
+		const FPinRef SourceRef = PinRefAt(Reroute.SourcePin);
 		if (!SourceRef.Node)
 		{
 			UE_LOGF(LogBlueprintGraphFormatter, Warning, "Apply: a pin chosen for rerouting no longer exists, reroute skipped.");
@@ -304,6 +483,7 @@ int32 FGraphFormatterApplier::Apply(const FActiveGraphContext& Context, const FG
 		}
 		TArray<FPinRef> TargetRefs;
 		bool bOrphan = IsOrphanPin(SourceRef);
+		bool bMergeMissing = false;
 		for (const FNewRerouteKnot& Knot : Reroute.Knots)
 		{
 			for (int32 TargetIndex : Knot.TargetPins)
@@ -311,6 +491,19 @@ int32 FGraphFormatterApplier::Apply(const FActiveGraphContext& Context, const FG
 				TargetRefs.Add(SnapshotPinRefs.IsValidIndex(TargetIndex) ? SnapshotPinRefs[TargetIndex] : FPinRef());
 				bOrphan |= IsOrphanPin(TargetRefs.Last());
 			}
+			// A knot that feeds a merge reroute created above ends at that reroute's input pin.
+			if (Knot.MergeTargetPin != INDEX_NONE)
+			{
+				UK2Node_Knot* const* Merge = SpawnedMerges.Find(Knot.MergeTargetPin);
+				bMergeMissing |= Merge == nullptr;
+				TargetRefs.Add(Merge ? RefOf((*Merge)->GetInputPin()) : FPinRef());
+			}
+		}
+		// The merge pass left this wire direct, so the wire stays direct as well.
+		if (bMergeMissing)
+		{
+			UE_LOGF(LogBlueprintGraphFormatter, Log, "Apply: the merge reroute for a wire from '%ls' was not placed, so its reroutes are not placed.", *SourceRef.Node->GetName());
+			continue;
 		}
 		// An orphaned pin loses itself with its last link, so its wires stay direct (see the merge pass above).
 		if (bOrphan)
@@ -342,7 +535,8 @@ int32 FGraphFormatterApplier::Apply(const FActiveGraphContext& Context, const FG
 			{
 				bConnected = false;
 			}
-			for (int32 i = 0; i < Planned.TargetPins.Num(); ++i)
+			const int32 NumTargets = Planned.TargetPins.Num() + (Planned.MergeTargetPin != INDEX_NONE ? 1 : 0);
+			for (int32 i = 0; i < NumTargets; ++i)
 			{
 				const FPinRef& TargetRef = TargetRefs[TargetCursor++];
 				UEdGraphPin* Source = SourceRef.Resolve();

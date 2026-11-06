@@ -168,6 +168,51 @@ namespace
 		Out.EventCategory = EEventCategory::Gameplay;
 	}
 
+	/**
+	 * A plain variable Get that may be copied beside a far consumer: one data output, no input pin shown or wired.
+	 * A copy would not carry a disabled state, a BlueprintGetter call, a visible Target input or an orphaned pin.
+	 */
+	bool IsDuplicableGetter(const UEdGraphNode* Node)
+	{
+		if (Node->GetClass() != UK2Node_VariableGet::StaticClass() || Node->GetDesiredEnabledState() != ENodeEnabledState::Enabled)
+		{
+			return false;
+		}
+		const UK2Node_VariableGet* Get = CastChecked<UK2Node_VariableGet>(Node);
+		// Looked up by name, since resolving can rewrite a redirected reference. A member that is not found is left alone.
+		// That includes a variable in sparse class data, which the sparse-data struct declares, not the class: it is not copied.
+		if (!Get->VariableReference.IsLocalScope())
+		{
+			const UClass* SourceClass = Get->GetVariableSourceClass();
+			const FProperty* Property = SourceClass ? FindFProperty<FProperty>(SourceClass, Get->GetVarName()) : nullptr;
+			if (!Property || !Property->GetMetaData(FBlueprintMetadata::MD_PropertyGetFunction).IsEmpty())
+			{
+				return false;
+			}
+		}
+		int32 DataOutputs = 0;
+		for (const UEdGraphPin* Pin : Node->Pins)
+		{
+			if (!Pin)
+			{
+				continue;
+			}
+			if (Pin->bOrphanedPin || UEdGraphSchema_K2::IsExecPin(*Pin))
+			{
+				return false;
+			}
+			if (Pin->Direction == EGPD_Output)
+			{
+				++DataOutputs;
+			}
+			else if (!Pin->bHidden || !Pin->LinkedTo.IsEmpty())
+			{
+				return false;
+			}
+		}
+		return DataOutputs == 1;
+	}
+
 	/** Compact and variable-get nodes draw without a title bar, which changes where pins sit. */
 	bool HasTitleBar(const UEdGraphNode* Node)
 	{
@@ -210,6 +255,11 @@ void FGraphSnapshotBuilder::Build(const UEdGraph* Graph, const TSet<UEdGraphNode
 		{
 			ClassifyEvent(Node, N);
 		}
+		N.bDuplicableGetter = N.Kind == EFormatNodeKind::Pure && IsDuplicableGetter(Node);
+		if (N.bDuplicableGetter)
+		{
+			N.GetterVariable = CastChecked<UK2Node_VariableGet>(Node)->GetVarName();
+		}
 		N.Pos = FVector2f(static_cast<float>(Node->NodePosX), static_cast<float>(Node->NodePosY));
 		N.bSelected = Selection.Contains(Node);
 		N.DebugTitle = Node->GetNodeTitle(ENodeTitleType::ListView).ToString();
@@ -248,6 +298,7 @@ void FGraphSnapshotBuilder::Build(const UEdGraph* Graph, const TSet<UEdGraphNode
 			// A collapsed advanced pin without a wire is not drawn: it takes no row and cannot be measured.
 			const bool bCollapsedAdvanced = Pin->bAdvancedView && !Pin->bOrphanedPin && Pin->LinkedTo.IsEmpty() && Node->AdvancedPinDisplay == ENodeAdvancedPins::Hidden;
 			P.bHidden = Pin->bHidden || bCollapsedAdvanced;
+			P.bOrphaned = Pin->bOrphanedPin;
 			if (!P.bHidden)
 			{
 				P.OrderInDirection = P.bOutput ? VisibleOutputs++ : VisibleInputs++;

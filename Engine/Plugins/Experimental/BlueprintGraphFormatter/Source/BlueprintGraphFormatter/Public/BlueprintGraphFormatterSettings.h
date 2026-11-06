@@ -102,6 +102,13 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Features", meta = (EditCondition = "bRouteWiresWithReroutes", ClampMin = 0, UIMin = 0, UIMax = 8))
 	int32 MaxRerouteSpanNodes = 2;
 
+	/**
+	 * Give each consumer farther than MaxRerouteSpanNodes from a single variable Get its own Get (WIRE-005), in one undo step.
+	 * Literals, Validated Gets and Gets with input pins are never copied.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Features", meta = (EditCondition = "bRouteWiresWithReroutes"))
+	bool bDuplicateSingleNodeGetters = true;
+
 	/** Horizontal padding between contained nodes and the comment box edge. */
 	UPROPERTY(config, EditAnywhere, Category = "Comment Boxes", meta = (ClampMin = 0, UIMin = 0, UIMax = 16))
 	int32 CommentPaddingX = 2;

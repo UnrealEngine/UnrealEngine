@@ -29,6 +29,7 @@ FFormatParams FFormatParams::FromSettings(const UBlueprintGraphFormatterSettings
 	P.bSortEventsByCategory = Settings.bSortEventsByCategory;
 	P.bRouteWires = Settings.bRouteWiresWithReroutes;
 	P.MaxRerouteSpanNodes = FMath::Max(0, Settings.MaxRerouteSpanNodes);
+	P.bDuplicateSingleNodeGetters = Settings.bDuplicateSingleNodeGetters && Settings.bRouteWiresWithReroutes;
 	if (const UGraphEditorSettings* EditorSettings = GetDefault<UGraphEditorSettings>())
 	{
 		P.Spline.ForwardRangeX = EditorSettings->ForwardSplineHorizontalDeltaRange;
@@ -52,6 +53,13 @@ FLayoutState::FLayoutState(const FGraphSnapshot& InSnapshot, const FFormatParams
 	for (const FFormatNode& N : Snapshot.Nodes)
 	{
 		Pos.Add(N.Pos);
+	}
+	for (const FFormatNode& N : Snapshot.Nodes)
+	{
+		if (!N.GetterVariable.IsNone())
+		{
+			++GetterReaders.FindOrAdd(N.GetterVariable);
+		}
 	}
 	Frozen.Init(false, NumNodes);
 	BlockOf.Init(INDEX_NONE, NumNodes);
