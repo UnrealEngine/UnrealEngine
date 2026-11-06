@@ -55,7 +55,7 @@ public:
 	 * Use after any ingest tool to confirm what actually landed in the asset, or on an existing asset when
 	 * you need its image, depth, audio, and calibration references.
 	 * Read-only: creates no assets, and nothing beyond the supplied asset is loaded.
-	 * This is near-instant, so like IngestCalibration it returns its result directly.
+	 * This is near-instant, so like IngestCalibrationFile it returns its result directly.
 	 *
 	 * Values that would require decoding the source media are not populated by this asset-graph inspection;
 	 * they are not guessed from asset defaults. Check the findings for truncation.

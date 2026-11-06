@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Modules/ModuleManager.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 class FMetaHumanDepthGeneratorModule
 	: public IModuleInterface
@@ -16,4 +17,7 @@ public:
 private:
 
 	void PostEngineInit();
+
+	/** Exposes the AICallable functions over MCP while a toolset registrar is loaded. */
+	TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
 };
