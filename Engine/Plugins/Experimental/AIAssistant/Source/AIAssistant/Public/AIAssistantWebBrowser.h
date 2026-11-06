@@ -39,6 +39,7 @@ namespace UE::AIAssistant
 #if WITH_DEV_AUTOMATION_TESTS
 	class FWebApi;
 #endif
+	class FAgentProcessHost;
 	class FWebApplication;
 	class FWebBrowserSelectionTestAccessor;
 
@@ -195,6 +196,15 @@ public:
 		TFunction<void(TSharedRef<UE::AIAssistant::FWebApplication>)>&& UsingWebApplication,
 		bool bCheckUsingWebApplicationIsCalled = true) const;
 
+	// Game thread only. When the loaded page has an agent selector, switches it to the agent of the configuration
+	// that was loaded last, or to the assistant service when that names none, without a reload, then tells the page.
+	// Returns false, changing nothing, for a page without a selector, or a page outside the new main_url when it runs an
+	// agent, which need a new browser instead.
+	AIASSISTANT_API bool SwitchExternalAgentInPlace();
+
+	// Game thread only. Sends a page with an agent selector the agents it can switch between.
+	AIASSISTANT_API void UpdateAvailableAgents();
+
 protected:
 	// Makes WebApplication the one that this browser uses, and forwards its conversation updates. Resets the selection
 	// attempt in flight. Broadcasts OnWebApplicationReplaced when it replaces another web application.
@@ -208,8 +218,12 @@ protected:
 
 private:
 	TSharedPtr<UE::AIAssistant::FWebApplication> CreateWebApplication();
-	// The configuration the agent process bridge was built from, or null when there is no bridge.
+	// The configuration whose agent the page runs now, or null while it runs the assistant service.
 	TSharedPtr<const UE::AIAssistant::FConfig> GetAgentProcessBridgeConfig() const;
+	// Whether the page at Url may use agents: it is under the bridge configuration's main_url.
+	bool IsAgentProcessBridgePage(const FString& Url) const;
+	// Creates a factory for the host of Config's agent on this browser's page.
+	TFunction<TUniquePtr<UE::AIAssistant::FAgentProcessHost>()> MakeAgentProcessHostFactory(const UE::AIAssistant::FConfig& Config);
 #if WITH_DEV_AUTOMATION_TESTS
 	// Tests only, defined in AIAssistantWebBrowserTest.cpp: makes a web application as CreateWebApplication does, with
 	// this browser's development options and host services, but on the web API that WebApiFactory makes.
@@ -294,7 +308,8 @@ private:
 	// Web application used by the widget.
 	TSharedPtr<UE::AIAssistant::FWebApplication> MaybeWebApplication;
 	// Navigation uses the bridge's configuration snapshot so later config reloads cannot remove
-	// restrictions from a page with an active binding.
+	// restrictions from a page that may use agents. Set while the page runs an agent, so a
+	// switch to the assistant service in place lifts the restrictions.
 	TSharedPtr<const UE::AIAssistant::FConfig> AgentProcessBridgeConfig;
 	FDelegateHandle ConversationUpdatedDelegateHandle;
 	FDelegateHandle NotificationCountsDelegateHandle;

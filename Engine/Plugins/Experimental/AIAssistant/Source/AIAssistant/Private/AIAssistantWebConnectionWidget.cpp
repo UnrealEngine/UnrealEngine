@@ -104,7 +104,7 @@ void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 															[
 																SNew(STextBlock)
 																	.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
-																	.Text(LOCTEXT("AIAssistantWebConnection_Title", "Epic Developer Assistant is unavailable"))
+																	.Text(LOCTEXT("AIAssistantWebConnection_Title", "The Unreal Assistant is unavailable"))
 																	.ColorAndOpacity(FStyleColors::White)
 																	.AutoWrapText(true)
 																	// Not slot HAlign: that shrinks the block and breaks AutoWrapText.

@@ -63,7 +63,7 @@ void FToolMenuPrompts::AddMenuEntry(UToolMenu& InMenu, const TSharedRef<IEditorA
 
 void FToolMenuPrompts::BuildSection(UToolMenu& InMenu, const TSharedRef<IEditorAIPromptEntry>& InEntry)
 {
-	FToolMenuSection& Section = InMenu.FindOrAddSection(SectionName, LOCTEXT("SectionLabel", "AI Assistant"));
+	FToolMenuSection& Section = InMenu.FindOrAddSection(SectionName, LOCTEXT("SectionLabel", "Assistant"));
 
 	FToolUIAction SendAction;
 	SendAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(

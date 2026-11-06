@@ -30,50 +30,50 @@ enum class EAIAssistantExternalAgent : uint8
 	Custom UMETA(DisplayName = "Custom"),
 };
 
-UCLASS(config=EditorPerProjectUserSettings, meta=(DisplayName="Epic Developer Assistant"))
+UCLASS(config=EditorPerProjectUserSettings, meta=(DisplayName="Unreal Assistant"))
 class UAIAssistantContextUser : public UDeveloperSettings
 {
 	GENERATED_BODY()
 public:
-	/// This field is used to help the Epic Developer Assistant understand important info about you,
-	/// and can include things like your role, preferences, current goals, etc. The EDA
+	/// This field is used to help the Unreal Assistant understand important info about you,
+	/// and can include things like your role, preferences, current goals, etc. It
 	/// will automatically consider this information whenever you ask it to do anything.
-	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant", Meta=(Multiline=true))
+	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant", Meta=(Multiline=true))
 	FString Prompt;
 
 	/// The tool-call permission the assistant starts at. Sent to the assistant every time its
 	/// environment is configured; the assistant asks before running anything above it. The
 	/// editor only advertises the value; enforcement lives with the assistant service.
-	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant")
+	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant")
 	EAIAssistantToolAccessPreference DefaultToolAccessPreference =
 		EAIAssistantToolAccessPreference::Auto;
 
-	/// Runs your own coding agent in the assistant panel, in place of the Epic Developer
+	/// Runs your own coding agent in the assistant panel, in place of the Unreal
 	/// Assistant service. The editor asks before it first runs an agent command, and again
 	/// whenever the command changes. Declining turns this setting off. An AIAssistant.json that
 	/// names an agent overrides this.
-	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent")
+	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant|External Agent")
 	bool bUseExternalAgent = false;
 
 	/// The agent to run. Install its package first, then restart the editor so it can find the
 	/// program on PATH.
-	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent")
+	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant|External Agent")
 	EAIAssistantExternalAgent ExternalAgent = EAIAssistantExternalAgent::ClaudeCode;
 
 	/// The program a Custom agent runs, as a full path or a name found on PATH. Pass credentials
 	/// through the agent's environment or its own config, because the assistant can read this
 	/// field and the arguments, and the editor logs them when it starts the agent.
-	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent",
+	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant|External Agent",
 		Meta=(EditCondition="ExternalAgent == EAIAssistantExternalAgent::Custom", EditConditionHides))
 	FString CustomAgentCommand;
 
 	/// The arguments a Custom agent runs with. The editor leaves out empty entries.
-	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent",
+	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant|External Agent",
 		Meta=(EditCondition="ExternalAgent == EAIAssistantExternalAgent::Custom", EditConditionHides))
 	TArray<FString> CustomAgentArguments;
 
 	/// What the assistant panel runs with these settings, or why it runs no agent.
-	UPROPERTY(Transient, VisibleAnywhere, Category="Epic Developer Assistant|External Agent", Meta=(MultiLine=true))
+	UPROPERTY(Transient, VisibleAnywhere, Category="Unreal Assistant|External Agent", Meta=(MultiLine=true))
 	FString ExternalAgentStatus;
 
 	void RefreshExternalAgentStatus();
@@ -86,15 +86,15 @@ public:
 	virtual void OverrideConfigSection(FString& InOutSectionName) override { InOutSectionName = TEXT("/Script/AIAssistant.AIAssistantContextUser"); }
 };
 
-UCLASS(config=Editor, defaultconfig, meta=(DisplayName="Epic Developer Assistant"))
+UCLASS(config=Editor, defaultconfig, meta=(DisplayName="Unreal Assistant"))
 class UAIAssistantContextProject : public UDeveloperSettings
 {
 	GENERATED_BODY()
 public:
-	/// This field is used to help the Epic Developer Assistant understand important info about your
-	/// project, and can include things like game genre, naming conventions, art style, etc. The EDA
+	/// This field is used to help the Unreal Assistant understand important info about your
+	/// project, and can include things like game genre, naming conventions, art style, etc. It
 	/// will automatically consider this information whenever you ask it to do anything.
-	UPROPERTY(Config, EditAnywhere, Category = "Epic Developer Assistant", Meta=(Multiline=true))
+	UPROPERTY(Config, EditAnywhere, Category = "Unreal Assistant", Meta=(Multiline=true))
 	FString Prompt;
 
 	virtual void OverrideConfigSection(FString& InOutSectionName) override { InOutSectionName = TEXT("/Script/AIAssistant.AIAssistantContextProject"); }

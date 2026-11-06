@@ -22,6 +22,10 @@ namespace UE::AIAssistant
 		const FString OpenedKind(TEXT("opened"));
 		const FString OutputKind(TEXT("output"));
 		const FString ExitedKind(TEXT("exited"));
+		// Reported for a channel the editor ended because the user switched agents.
+		const int32 SwitchedAwayExitCode = -1;
+		// Reads of MaxOutputBytesPerFlush each when a channel ends, about 4 MiB.
+		const int32 MaxReadsWhenEndingChannel = 16;
 		const FString ErrorKind(TEXT("error"));
 		const FString EnvironmentKind(TEXT("environment"));
 		const FString NoMcpServers(TEXT("[]"));
@@ -36,7 +40,7 @@ namespace UE::AIAssistant
 
 	FAgentProcessHost::FAgentProcessHost(
 		IWebJavaScriptExecutor& InWebJavaScriptExecutor,
-		IWebJavaScriptDelegateBinder& InWebJavaScriptDelegateBinder,
+		UAIAssistantAgentProcessDelegate& InAgentProcessDelegate,
 		FConfig InConfig,
 		FAgentProcessFactory InProcessFactory,
 		FSimpleMulticastDelegate& UnbindDelegate,
@@ -45,29 +49,31 @@ namespace UE::AIAssistant
 		Config(MoveTemp(InConfig)),
 		ProcessFactory(MoveTemp(InProcessFactory)),
 		FindEditorMcpServers(MoveTemp(InFindEditorMcpServers)),
-		AgentProcessDelegate(NewObject<UAIAssistantAgentProcessDelegate>())
+		AgentProcessDelegate(&InAgentProcessDelegate)
 	{
-		AgentProcessDelegate->OnEnvironment =
+		UAIAssistantAgentProcessDelegate::FHandlers Handlers;
+		Handlers.OnEnvironment =
 			[this](const FString& RequestId) -> void
 			{
 				HandleEnvironment(RequestId);
 			};
-		AgentProcessDelegate->OnOpen =
+		Handlers.OnOpen =
 			[this](const FString& RequestId) -> void
 			{
 				HandleOpen(RequestId);
 			};
-		AgentProcessDelegate->OnWrite =
+		Handlers.OnWrite =
 			[this](const FString& ChannelId, const FString& Payload) -> void
 			{
 				HandleWrite(ChannelId, Payload);
 			};
-		AgentProcessDelegate->OnClose =
+		Handlers.OnClose =
 			[this](const FString& ChannelId) -> void
 			{
 				HandleClose(ChannelId);
 			};
-		AgentProcessDelegate->Bind(InWebJavaScriptDelegateBinder);
+		// The page object decides on each call whether the page the browser shows may use agents.
+		AgentProcessDelegateAttachment = InAgentProcessDelegate.Attach(MoveTemp(Handlers));
 		UnbindDelegateHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 			UnbindDelegate, UnbindDelegate.AddRaw(this, &FAgentProcessHost::Shutdown));
 
@@ -91,11 +97,12 @@ namespace UE::AIAssistant
 		FTSTicker::GetCoreTicker().RemoveTicker(FlushTickerHandle);
 		FlushTickerHandle.Reset();
 		// Clear page callbacks before closing channels so they cannot call this host during shutdown.
-		if (AgentProcessDelegate.IsValid())
+		// The page object stays bound to the browser window, inert until another host attaches.
+		if (UAIAssistantAgentProcessDelegate* Delegate = AgentProcessDelegate.Get())
 		{
-			AgentProcessDelegate->Unbind();
-			AgentProcessDelegate.Reset();
+			Delegate->Detach(AgentProcessDelegateAttachment);
 		}
+		AgentProcessDelegate.Reset();
 		CloseAllChannels();
 	}
 
@@ -106,6 +113,62 @@ namespace UE::AIAssistant
 			Channel.Value->Close();
 		}
 		ChannelsById.Empty();
+	}
+
+	void FAgentProcessHost::EndAllChannels()
+	{
+		// Output goes to whatever page the browser shows, so a page that is no longer allowed gets
+		// nothing, as in FlushOutput.
+		const UAIAssistantAgentProcessDelegate* Delegate = AgentProcessDelegate.Get();
+		if (!Delegate || !Delegate->IsAttached(AgentProcessDelegateAttachment)
+			|| !Delegate->IsShowingAllowedPage())
+		{
+			CloseAllChannels();
+			return;
+		}
+		// The page's channels run an agent the user has switched away from. The page stays, so tell
+		// it each channel ended, or it would keep writing to channels that are gone.
+		for (TPair<FString, TSharedRef<IAgentProcess>>& Channel : ChannelsById)
+		{
+			// Send what the agent already wrote, which can take more than one read. An agent that has
+			// exited reports its exit code only once its output is read. The reads are limited, so an
+			// agent that keeps writing cannot hold the editor.
+			TOptional<int32> ExitCode;
+			for (int32 NumReads = 0; NumReads < MaxReadsWhenEndingChannel; ++NumReads)
+			{
+				TArray<uint8> Bytes;
+				ExitCode = Channel.Value->ReadOutput(MaxOutputBytesPerFlush, Bytes);
+				if (!Bytes.IsEmpty())
+				{
+					FAgentProcessEvent Event;
+					Event.Kind = OutputKind;
+					Event.ChannelId = Channel.Key;
+					Event.Base64 = FBase64::Encode(Bytes);
+					PushEvent(Event);
+				}
+				if (ExitCode.IsSet() || Bytes.Num() < MaxOutputBytesPerFlush)
+				{
+					break;
+				}
+			}
+			if (!ExitCode.IsSet())
+			{
+				Channel.Value->Close();
+			}
+			FAgentProcessEvent Event;
+			Event.Kind = ExitedKind;
+			Event.ChannelId = Channel.Key;
+			Event.Code = ExitCode.Get(SwitchedAwayExitCode);
+			PushEvent(Event);
+		}
+		ChannelsById.Empty();
+	}
+
+	void FAgentProcessHost::SetConfig(FConfig InConfig)
+	{
+		EndAllChannels();
+		Config = MoveTemp(InConfig);
+		bLoggedMcpServers = false;
 	}
 
 	void FAgentProcessHost::HandleEnvironment(const FString& RequestId)
@@ -249,6 +312,20 @@ namespace UE::AIAssistant
 
 	void FAgentProcessHost::FlushOutput()
 	{
+		if (ChannelsById.IsEmpty())
+		{
+			return;
+		}
+		// Output goes to whatever page the browser shows, and a redirect can replace the page and
+		// run its scripts before its load completes, so check the page before each flush. A host
+		// that another host replaced can no longer receive the page's writes or closes.
+		const UAIAssistantAgentProcessDelegate* Delegate = AgentProcessDelegate.Get();
+		if (!Delegate || !Delegate->IsAttached(AgentProcessDelegateAttachment)
+			|| !Delegate->IsShowingAllowedPage())
+		{
+			CloseAllChannels();
+			return;
+		}
 		for (auto ChannelIterator = ChannelsById.CreateIterator();
 			ChannelIterator;
 			++ChannelIterator)

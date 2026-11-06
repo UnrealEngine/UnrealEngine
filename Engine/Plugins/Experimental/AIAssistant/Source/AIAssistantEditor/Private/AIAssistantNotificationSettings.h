@@ -12,10 +12,10 @@
 class USoundBase;
 
 /**
- * Per-user preferences for how the AI Assistant tells the user that a conversation needs them
+ * Per-user preferences for how the Unreal Assistant tells the user that a conversation needs them
  * while the assistant panel is out of view or the editor is in the background.
  */
-UCLASS(config = EditorPerProjectUserSettings, meta = (DisplayName = "AI Assistant Notifications"))
+UCLASS(config = EditorPerProjectUserSettings, meta = (DisplayName = "Assistant Notifications"))
 class UAIAssistantNotificationSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
