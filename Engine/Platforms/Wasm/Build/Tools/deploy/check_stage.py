@@ -62,21 +62,28 @@ def check(stage):
             continue
         entries = json.load(open(path, encoding='utf-8'))
         bad_size, bad_sha, missing, bad_late, bad_br = [], [], [], [], []
-        for e in entries:
-            f = os.path.join(stage, e['url'].replace('/', os.sep))
-            if not os.path.isfile(f):
-                missing.append(e['url'])
+        for i, e in enumerate(entries):
+            # an entry without a url or size (a hand-made or partial stage) is a failed check, not a traceback
+            url = e.get('url') if isinstance(e, dict) else None
+            if not isinstance(url, str) or not url:
+                missing.append(f'entry {i} (no url in the entry)')
                 continue
-            if os.path.getsize(f) != e['size']:
-                bad_size.append(e['url'])
+            f = os.path.join(stage, url.replace('/', os.sep))
+            if not os.path.isfile(f):
+                missing.append(url)
+                continue
+            if not isinstance(e.get('size'), int):
+                bad_size.append(f'{url} (no size in the entry)')
+            elif os.path.getsize(f) != e['size']:
+                bad_size.append(url)
             if e.get('sha1') and sha1(f) != e['sha1']:
-                bad_sha.append(e['url'])
-            if list_name == 'wasm-manifest.json' and bool(e.get('late')) != bool(LATE.search('/' + e['url'])):
-                bad_late.append(e['url'])
+                bad_sha.append(url)
+            if list_name == 'wasm-manifest.json' and bool(e.get('late')) != bool(LATE.search('/' + url)):
+                bad_late.append(url)
             if list_name == 'wasm-cache.json' and e.get('br'):
                 b = f + '.br'
                 if not os.path.isfile(b) or os.path.getsize(b) != e['br']:
-                    bad_br.append(e['url'])
+                    bad_br.append(url)
         add(not missing, f'{list_name}: every listed file exists ({len(entries)} entries){" missing " + ", ".join(missing[:3]) if missing else ""}')
         add(not bad_size, f'{list_name}: sizes match{" " + ", ".join(bad_size[:3]) if bad_size else ""}')
         add(not bad_sha, f'{list_name}: sha1s match{" " + ", ".join(bad_sha[:3]) if bad_sha else ""}')
