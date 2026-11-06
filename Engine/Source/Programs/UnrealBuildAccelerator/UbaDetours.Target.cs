@@ -33,7 +33,7 @@ public class UbaDetoursTarget : TargetRules
 		// touching ld.so. POSIX-only — Windows resolves imports differently.
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
 		{
-			AdditionalLinkerArguments = "-Wl,-z,now";
+			AdditionalLinkerArguments += " -Wl,-z,now";
 		}
 	}
 }

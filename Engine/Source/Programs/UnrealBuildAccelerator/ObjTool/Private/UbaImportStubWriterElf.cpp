@@ -41,10 +41,15 @@ namespace uba
 		Vector<u64> dataRelAddr(syms.size(), 0);
 		u64 dataSpan = 0;
 		u64 maxDataAlign = 16;
+		u64 dataCount = 0;
+		u64 unsizedDataCount = 0;
 		for (u64 i = 0; i != syms.size(); ++i)
 		{
 			if (!syms[i]->isData)
 				continue;
+			++dataCount;
+			if (!syms[i]->size)
+				++unsizedDataCount;
 			u64 align = syms[i]->alignment < 16 ? 16 : syms[i]->alignment;
 			if (align > maxDataAlign)
 				maxDataAlign = align;
@@ -55,6 +60,13 @@ namespace uba
 		dataSpan = (dataSpan + maxDataAlign - 1) & ~(maxDataAlign - 1);
 		if (!dataSpan)
 			dataSpan = maxDataAlign;
+
+		// A zero st_size makes lld reject a copy relocation outright, and it reports that against the referencing
+		// symbols rather than the stub - a wall of "cannot create a copy relocation" with nothing pointing here.
+		// Warn rather than error: some globals are legitimately unsized (see the unknown/target-extension types in
+		// the LLVM IR reader). Whole-set counts almost always mean .exi files written before v4 carried sizes.
+		if (unsizedDataCount)
+			logger.Warning(TC("Import stub has %llu of %llu data exports with no size - non-PIE dependents cannot copy-relocate these"), unsizedDataCount, dataCount);
 
 		u64 nsym = syms.size() + 1; // +1 for the null symbol at index 0
 

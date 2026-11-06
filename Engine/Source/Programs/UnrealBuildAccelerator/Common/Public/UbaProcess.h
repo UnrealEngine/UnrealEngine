@@ -85,13 +85,19 @@ namespace uba
 
 		bool HandleMessage(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleSpecialApplication();
-		bool HandleGetWrittenFiles(bool isInit, BinaryWriter& writer);
 		void CallSession(MessageType type, bool success);
 
 		#define UBA_PROCESS_MESSAGE(M) bool Handle##M(BinaryReader& reader, BinaryWriter& writer);
 		UBA_PROCESS_MESSAGES
 		#undef UBA_PROCESS_MESSAGE
 		bool WriteCreateProcessResponse(ProcessHandle h, BinaryWriter& writer, bool isChild);
+
+		#if PLATFORM_WINDOWS
+		// Sets process.m_isArmBinary from the image header. Returns false and leaves it untouched if the image can't be read
+		static bool ResolveIsArmBinary(ProcessImpl& process);
+		#else
+		bool PollStdPipes(PipeReader& outReader, PipeReader& errReader, int timeoutMs = -1);
+		#endif
 
 		void LogLine(bool printInSession, TString&& line, LogEntryType logType);
 		bool CreateTempFile(BinaryReader& reader, ProcHandle nativeProcessHandle, const tchar* application);
@@ -101,10 +107,6 @@ namespace uba
 
 		const tchar* InternalGetChildLogFile(StringBufferBase& temp);
 		
-		#if !PLATFORM_WINDOWS
-		bool PollStdPipes(PipeReader& outReader, PipeReader& errReader, int timeoutMs = -1);
-		#endif
-
 		u32 InternalCreateProcess(Vector<tchar>& environment, FileMappingHandle communicationHandle, u64 communicationOffset);
 		u32	InternalExitProcess(bool cancel);
 		void InternalLogLine(bool printInSession, TString&& line, LogEntryType logType);
@@ -126,6 +128,8 @@ namespace uba
 		SharedEvent m_cancelEvent;
 		SharedEvent m_writeEvent;
 		SharedEvent m_readEvent;
+		struct StdPipes;
+		StdPipes* m_stdPipes = nullptr; // Owned by ThreadRun; callbacks joined before destruction.
 	#else
 		Futex m_comMemoryLock;
 		SharedEvent& m_cancelEvent;
@@ -144,7 +148,6 @@ namespace uba
 		HANDLE m_accountingJobObject = NULL;
 		#endif
 
-		struct OverflowedWrittenFilesMessage;
 
 		struct MoveSource { TString name; TString backedName; };
 
@@ -156,6 +159,7 @@ namespace uba
 			Futex writtenFilesLock;
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
 			UnorderedSet<SharedMemoryHandle> sharedMemoryHandles; // Track created memory handles. entries can be transferred to WrittenFiles
+			UnorderedMap<StringKey, SharedMemoryHandle> outputFileMappings; // Posix only. File mappings handed out for output files so reopens of the same file get the same mapping
 			DirectoryTableOverlay overlay;
 			TString m_tempPath;
 			u32 m_tempPathId = ~0u;
@@ -170,12 +174,14 @@ namespace uba
 			#endif
 		};
 
-		OverflowedWrittenFilesMessage* m_firstOverflowMessage = nullptr;
 		DirTableSnapshot* m_dirTableSnapshot = nullptr;
 
 		u32 m_nativeProcessId = 0;
 		u32 m_nativeProcessExitCode = ~0u;
 		u64 m_nativeProcessCreationTime = 0;
+		#if PLATFORM_MAC
+		u64 m_nativeProcessStartTime = 0; // Start time of m_nativeProcessId. Used to tell a live process apart from an unrelated one that recycled the same pid
+		#endif
 		u32 m_exitCode = ~0u;
 		u32 m_messageCount = 0;
 		Atomic<bool> m_cancelAllowed = true;
@@ -183,6 +189,7 @@ namespace uba
 		Atomic<bool> m_hasExited = false;
 		Atomic<bool> m_parentReportedExit = false;
 		MessageType m_firstMessageError = MessageType_None;
+		MessageType m_lastMessageType = MessageType_None;
 		bool m_runningRemote = false;
 		bool m_gotExitMessage = false;
 		bool m_detourEnabled = true;
@@ -214,6 +221,7 @@ namespace uba
 		Thread* m_messageThread = nullptr;
 
 		u8 m_extractExportsVersion = 0; // .exi format version requested by the /extractexports<N> token (2 or 3); 0 = no extraction
+		bool m_radObj = false; // /radobj was requested for the compiler process tree
 
 		ProcessImpl(const ProcessImpl&) = delete;
 		void operator=(const ProcessImpl&) = delete;

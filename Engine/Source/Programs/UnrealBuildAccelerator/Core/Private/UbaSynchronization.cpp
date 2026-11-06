@@ -211,7 +211,6 @@ namespace uba
 				{
 					continue;
 				}
-				currentState |= mayHaveWaitingLockFlag;
 			}
 
 			// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.

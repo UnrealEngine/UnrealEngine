@@ -125,7 +125,7 @@ namespace uba
 
 	struct DateToText
 	{
-		DateToText(float seconds);
+		DateToText(double seconds);
 		DateToText(u64 fileTime);
 		tchar str[128];
 	};

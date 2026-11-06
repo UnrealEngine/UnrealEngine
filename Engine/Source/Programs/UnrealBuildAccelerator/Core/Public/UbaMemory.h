@@ -2,12 +2,18 @@
 
 #pragma once
 
+// Temporary cache-service diagnostics used to account for long-term memory growth.
+// Keep all instrumentation behind this switch so the whole investigation can be removed cleanly.
+#ifndef UBA_FIND_MEM_LEAK
+#define UBA_FIND_MEM_LEAK 0
+#endif
+
 #include "UbaSynchronization.h"
 
 #if UBA_USE_MIMALLOC
 #include <mimalloc.h>
 #else
-#include <memory> // for std::allocator fallback
+#include <stdlib.h>
 #endif
 
 #if PLATFORM_WINDOWS && !defined(aligned_alloc)
