@@ -171,6 +171,12 @@ namespace UE::AIAssistant
 #endif
 		}
 
+		// Restarting the editor keeps the PATH of the program that started it, which predates an install that changed PATH.
+		FText AddLauncherRestartHint(const FText& Message)
+		{
+			return FText::Format(LOCTEXT("LauncherRestartHint", "{0} If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher."), Message);
+		}
+
 		struct FProgramError
 		{
 			// Whether PATH has no program by the name, as opposed to a command the editor refuses.
@@ -207,7 +213,7 @@ namespace UE::AIAssistant
 			}
 			if (Program.IsEmpty())
 			{
-				return MakeError(FProgramError{true, FText::Format(LOCTEXT("ProgramNotFound", "{0} could not be found. Install it, then restart the editor so it can find the program on PATH, or give a full path."), Shown)});
+				return MakeError(FProgramError{true, AddLauncherRestartHint(FText::Format(LOCTEXT("ProgramNotFound", "{0} could not be found. Install it, then restart the editor so it can find the program on PATH, or give a full path."), Shown))});
 			}
 			if (!IsFullPath(Program))
 			{
@@ -347,19 +353,26 @@ namespace UE::AIAssistant
 
 		FText DescribeMissingProgram(EAIAssistantExternalAgent Agent, const FText& Command)
 		{
+			FText Message;
 			switch (Agent)
 			{
 			case EAIAssistantExternalAgent::ClaudeCode:
-				return FText::Format(LOCTEXT("StatusNotFoundClaudeCode", "Could not find {0}. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor."), Command);
+				Message = FText::Format(LOCTEXT("StatusNotFoundClaudeCode", "Could not find {0}. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor."), Command);
+				break;
 			case EAIAssistantExternalAgent::Codex:
-				return FText::Format(LOCTEXT("StatusNotFoundCodex", "Could not find {0}. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor."), Command);
+				Message = FText::Format(LOCTEXT("StatusNotFoundCodex", "Could not find {0}. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor."), Command);
+				break;
 			case EAIAssistantExternalAgent::Cursor:
-				return FText::Format(LOCTEXT("StatusNotFoundCursor", "Could not find {0}. Install the Cursor CLI, then restart the editor."), Command);
+				Message = FText::Format(LOCTEXT("StatusNotFoundCursor", "Could not find {0}. Install the Cursor CLI, then restart the editor."), Command);
+				break;
 			case EAIAssistantExternalAgent::OpenCode:
-				return FText::Format(LOCTEXT("StatusNotFoundOpenCode", "Could not find {0}. Install the OpenCode CLI, then restart the editor."), Command);
+				Message = FText::Format(LOCTEXT("StatusNotFoundOpenCode", "Could not find {0}. Install the OpenCode CLI, then restart the editor."), Command);
+				break;
 			default:
-				return FText::Format(LOCTEXT("StatusCustomNotFound", "Could not find {0} on PATH. Give its full path, or install it and restart the editor."), Command);
+				Message = FText::Format(LOCTEXT("StatusCustomNotFound", "Could not find {0} on PATH. Give its full path, or install it and restart the editor."), Command);
+				break;
 			}
+			return AddLauncherRestartHint(Message);
 		}
 
 		FString DescribeResolvedAgent(const UAIAssistantContextUser& Settings, const FResolvedAgent& Resolved)

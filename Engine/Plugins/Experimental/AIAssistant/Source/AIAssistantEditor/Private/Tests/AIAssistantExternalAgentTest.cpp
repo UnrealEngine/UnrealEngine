@@ -531,16 +531,16 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = TEXT("tool\u202Eexe");
 			TestEqual(
 				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
-				TEXT("Could not find tool\\u{202E}exe on PATH. Give its full path, or install it and restart the editor."));
+				TEXT("Could not find tool\\u{202E}exe on PATH. Give its full path, or install it and restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher."));
 		});
 
 		It(TEXT("Tells how to install each missing preset"), [this]() -> void
 		{
 			const TPair<EAIAssistantExternalAgent, const TCHAR*> Cases[] = {
-				{EAIAssistantExternalAgent::ClaudeCode, TEXT("Could not find claude-agent-acp. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor.")},
-				{EAIAssistantExternalAgent::Codex, TEXT("Could not find codex-acp. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor.")},
-				{EAIAssistantExternalAgent::Cursor, TEXT("Could not find agent. Install the Cursor CLI, then restart the editor.")},
-				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode. Install the OpenCode CLI, then restart the editor.")}};
+				{EAIAssistantExternalAgent::ClaudeCode, TEXT("Could not find claude-agent-acp. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")},
+				{EAIAssistantExternalAgent::Codex, TEXT("Could not find codex-acp. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")},
+				{EAIAssistantExternalAgent::Cursor, TEXT("Could not find agent. Install the Cursor CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")},
+				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode. Install the OpenCode CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")}};
 			for (const TPair<EAIAssistantExternalAgent, const TCHAR*>& Case : Cases)
 			{
 				FFakeEnvironment Fake;
