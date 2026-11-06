@@ -1614,7 +1614,7 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, FType Type, EM
 	// @massimo.tristano move this to ExpressionsIR.cpp
 	// The legacy translator skips VerifySamplerType for some texture expressions (e.g. UMaterialExpressionTextureObject,
 	// UMaterialExpressionTextureObjectParameter -- see UE-68862) because enforcing it breaks existing materials whose
-	// authored SamplerType doesn't match the texture. Match that tolerance in the Compatibility profile.
+	// authored SamplerType doesn't match the texture. Compatibility profile defers the check to BuildTextureSample, like legacy.
 	if (!IsCompatibilityProfile())
 	{
 		FString SamplerTypeError;

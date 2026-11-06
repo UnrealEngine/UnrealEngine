@@ -247,6 +247,7 @@
 #include "Materials/MaterialExpressionTruncateLWC.h"
 #include "Materials/MaterialExpressionTwoSidedSign.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
@@ -2592,6 +2593,19 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 	if (!Texture || !TexCoords)
 	{
 		return {};
+	}
+
+	// Compatibility profile skips this check in FEmitter::TextureUniform, so verify at the sample like legacy does.
+	if (Em.IsCompatibilityProfile())
+	{
+		MIR::FValueRef Uniform = MaterialToMIR::GetTextureUniformValue(Texture);
+		MIR::FTextureUniform const* TextureUniform = Uniform ? Uniform->GetTextureUniform() : nullptr;
+		UTexture const* SampledTexture = TextureUniform ? Cast<UTexture>(TextureUniform->Texture) : nullptr;
+		FString SamplerTypeError;
+		if (SampledTexture && !MaterialExpressionUtils::VerifySamplerType(Em.GetShaderPlatform(), Em.GetTargetPlatform(), SampledTexture, TextureUniform->SamplerType, SamplerTypeError))
+		{
+			return Em.Errorf(TEXT("%s"), *SamplerTypeError);
+		}
 	}
 
 	const MIR::EPrecisionFlags PrecisionFlags = GetPrecisionFlags(Expr->Precision);
