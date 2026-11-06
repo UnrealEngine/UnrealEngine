@@ -43,6 +43,11 @@ FMetalCommandBuffer::~FMetalCommandBuffer()
 
 		static_cast<FMetal4CommandQueue*>(&Queue)->ReleaseAllocator(CommandAllocator, AllocatorFrameSignal);
 	}
+
+	if (bIsMetal4)
+	{
+		static_cast<FMetal4CommandQueue*>(&Queue)->NotifyCommandBufferRetired(RetirementAllocator);
+	}
 }
 
 #if METAL_DEBUG_OPTIONS

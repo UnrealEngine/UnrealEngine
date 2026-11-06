@@ -35,6 +35,7 @@ public:
 		: Queue(InQueue)
 		, CommandBuffer(reinterpret_cast<MTL::CommandBuffer*>(InMetal4CommandBuffer))
 		, CommandAllocator(InAllocator)
+		, RetirementAllocator(InAllocator)
 		, AllocatorFrameSignal(InAllocatorFrameSignal)
 #if METAL_DEBUG_OPTIONS
 		, TraceAllocator(InAllocator)
@@ -327,6 +328,11 @@ private:
 	// Metal 4 only. An allocator services one command buffer at a time, so this is never shared
 	// with another that is still open.
 	MTL4::CommandAllocator* CommandAllocator;
+
+	// The allocator this buffer was created on, kept after CommandAllocator is handed back so the
+	// pool can count the buffer as retired once it is destroyed after GPU completion.
+	MTL4::CommandAllocator* RetirementAllocator = nullptr;
+
 	uint64 AllocatorFrameSignal = 0;
 
 #if METAL_DEBUG_OPTIONS

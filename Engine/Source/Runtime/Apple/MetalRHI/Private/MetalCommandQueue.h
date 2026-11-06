@@ -41,10 +41,13 @@ void MetalUpdateCommandAllocatorStats(const FMetalCommandAllocatorStats& Stats);
 #endif
 
 /**
- * Pool of MTL4CommandAllocators. An allocator cannot back a new command buffer while the commands
- * it already encoded are in flight, so each freed allocator is stamped with the frame signal it was
- * used in and only handed out once that frame is confirmed complete on the GPU (see
- * FMetalDynamicRHI::RHIEndFrame).
+ * Pool of MTL4CommandAllocators. An allocator cannot be reset while the commands it already encoded
+ * are in flight. Each allocator counts the command buffers created on it that have not yet completed
+ * and been destroyed, and is reset only once that count is zero.
+ *
+ * reset() never shrinks an allocator, so capacity grown by a spike such as loading would otherwise
+ * be kept for the session. Retired allocators are destroyed periodically to give it back
+ * (r.Metal.CommandAllocatorPool.TrimIntervalFrames).
  */
 class FMetalCommandAllocatorPool
 {
@@ -53,9 +56,12 @@ public:
 	~FMetalCommandAllocatorPool();
 
 	/** Mints a new allocator if nothing free has retired yet. */
-	MTL4::CommandAllocator* AcquireAllocator(uint64 LastRetiredFrameSignal);
+	MTL4::CommandAllocator* AcquireAllocator();
 
-	/** @param FrameSignal frame the allocator was used in; 0 means never used, so reusable now. */
+	/**
+	 * @param FrameSignal frame the allocator was used in, which dates it for the stuck-allocator
+	 * warning; 0 if never used.
+	 */
 	void ReleaseAllocator(MTL4::CommandAllocator* Allocator, uint64 FrameSignal = 0);
 
 	/**
@@ -76,8 +82,23 @@ public:
 
 	void AccumulateStats(FMetalCommandAllocatorStats& IOStats) const;
 
+	/**
+	 * Sum of every live allocator's last sampled allocatedSize().
+	 */
+	void GetTrackedAllocatedSize(uint64& OutBytes, uint32& OutLiveCount) const;
+
+	/** A command buffer created on Allocator has completed on the GPU and been destroyed. */
+	void NotifyCommandBufferRetired(MTL4::CommandAllocator* Allocator);
+
+	/**
+	 * Destroy every free allocator whose command buffers have all completed and been destroyed.
+	 */
+	int32 TrimRetiredAllocators(uint64 LastRetiredFrameSignal);
+
 private:
 	MTL4::CommandAllocator* MintAllocator();
+
+	/** Defers the release. Call without PoolLock, after removing the allocator's bookkeeping. */
 	void DestroyAllocator(MTL4::CommandAllocator* Allocator);
 
 	struct FFreeAllocatorEntry
@@ -96,6 +117,18 @@ private:
 	// into FreeAllocators at the frame boundary so reset() stays gated and capacity growth stays
 	// bounded to one frame's commands.
 	TArray<MTL4::CommandAllocator*> SameFrameReuse;
+
+	struct FAllocatorInfo
+	{
+		// Sampled only while no command buffer can be recording into the allocator.
+		uint64 LastKnownSize = 0;
+
+		// Command buffers created on the allocator that have not yet been destroyed.
+		int32 OutstandingCommandBuffers = 0;
+
+		bool bReportedStuck = false;
+	};
+	TMap<MTL4::CommandAllocator*, FAllocatorInfo> AllocatorInfos;
 
 	// Lifetime totals, not current occupancy.
 	uint64 NumMinted = 0;
@@ -337,6 +370,15 @@ public:
 	 * Re-enabling them means restoring the GPU-signal gate for links.
 	 */
 	void ReleaseForSameFrameReuse(MTL4::CommandAllocator* Allocator);
+
+	/**
+	 * Called by whichever thread processes the interrupt queue, once a command buffer created on
+	 * Allocator has completed and been destroyed.
+	 */
+	void NotifyCommandBufferRetired(MTL4::CommandAllocator* Allocator)
+	{
+		AllocatorPool.NotifyCommandBufferRetired(Allocator);
+	}
 
 	/*
 	 * Metal-4 residency-set update. Reached via FMetalCommandQueueBase's non-virtual forwarder.

@@ -15,6 +15,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/ThreadManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #if !UE_BUILD_SHIPPING
 #import "MetalThirdParty.h"
@@ -35,6 +36,16 @@ static TAutoConsoleVariable<int32> CVarMetalCommandAllocatorTrace(
 	TEXT("and name and the frame signal. One line per command buffer created. Use to see exactly which\n")
 	TEXT("threads are recording and how many allocators each takes per frame."),
 	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarMetalCommandAllocatorTrimIntervalFrames(
+	TEXT("r.Metal.CommandAllocatorPool.TrimIntervalFrames"),
+	300,
+	TEXT("Every N frames, destroy the free MTL4CommandAllocators whose command buffers have all completed\n")
+	TEXT("and been destroyed. reset() never shrinks an allocator, so without this, capacity grown by a\n")
+	TEXT("spike such as loading is kept for the rest of the session. 0 disables trimming."),
+	ECVF_RenderThreadSafe);
+
+CSV_DEFINE_CATEGORY(MetalCommandAllocator, true);
 
 FMetalCommandAllocatorPool::FMetalCommandAllocatorPool(FMetalDevice& InDevice)
 	: Device(InDevice)
@@ -64,7 +75,7 @@ FMetalCommandAllocatorPool::~FMetalCommandAllocatorPool()
 	SameFrameReuse.Empty();
 }
 
-MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator(uint64 LastRetiredFrameSignal)
+MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator()
 {
 	FScopeLock Lock(&PoolLock);
 
@@ -77,15 +88,28 @@ MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator(uint64 Last
 		Result = SameFrameReuse.Pop(EAllowShrinking::No);
 	}
 
-	// Otherwise only a GPU-retired allocator will do, since this path does reset().
-	for (int32 Index = 0; !Result && Index < FreeAllocators.Num(); ++Index)
+	// Otherwise only an allocator whose command buffers have all been destroyed will do, since this
+	// path does reset(). Take the largest.
+	if (!Result)
 	{
-		if (FreeAllocators[Index].FrameSignal <= LastRetiredFrameSignal)
+		int32 ChosenIndex = INDEX_NONE;
+		uint64 ChosenSize = 0;
+		for (int32 Index = 0; Index < FreeAllocators.Num(); ++Index)
 		{
-			Result = FreeAllocators[Index].Allocator;
-			FreeAllocators.RemoveAt(Index);
+			const FAllocatorInfo& Info = AllocatorInfos.FindChecked(FreeAllocators[Index].Allocator);
+			if (Info.OutstandingCommandBuffers == 0
+				&& (ChosenIndex == INDEX_NONE || Info.LastKnownSize > ChosenSize))
+			{
+				ChosenIndex = Index;
+				ChosenSize = Info.LastKnownSize;
+			}
+		}
+
+		if (ChosenIndex != INDEX_NONE)
+		{
+			Result = FreeAllocators[ChosenIndex].Allocator;
+			FreeAllocators.RemoveAt(ChosenIndex);
 			Result->reset();
-			break;
 		}
 	}
 
@@ -98,8 +122,67 @@ MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator(uint64 Last
 		}
 	}
 
+	++AllocatorInfos.FindChecked(Result).OutstandingCommandBuffers;
 	PeakCheckedOut = FMath::Max(PeakCheckedOut, ++CheckedOutCount);
 	return Result;
+}
+
+void FMetalCommandAllocatorPool::NotifyCommandBufferRetired(MTL4::CommandAllocator* Allocator)
+{
+	if (!Allocator)
+	{
+		return;
+	}
+
+	FScopeLock Lock(&PoolLock);
+	FAllocatorInfo& Info = AllocatorInfos.FindChecked(Allocator);
+	check(Info.OutstandingCommandBuffers > 0);
+	--Info.OutstandingCommandBuffers;
+}
+
+int32 FMetalCommandAllocatorPool::TrimRetiredAllocators(uint64 LastRetiredFrameSignal)
+{
+	// Long enough past its frame retiring that a non-zero count means a command buffer was never
+	// destroyed, e.g. after a GPU hang, rather than one that is merely late.
+	constexpr uint64 MaxNumFramesToWaitOnSignal = 60;
+
+	TArray<MTL4::CommandAllocator*, TInlineAllocator<16>> Trimmed;
+	{
+		FScopeLock Lock(&PoolLock);
+
+		for (int32 Index = FreeAllocators.Num() - 1; Index >= 0; --Index)
+		{
+			MTL4::CommandAllocator* Allocator = FreeAllocators[Index].Allocator;
+			FAllocatorInfo& Info = AllocatorInfos.FindChecked(Allocator);
+
+			if (Info.OutstandingCommandBuffers != 0
+				&& !Info.bReportedStuck
+				&& FreeAllocators[Index].FrameSignal + MaxNumFramesToWaitOnSignal <= LastRetiredFrameSignal)
+			{
+				UE_LOGF(LogMetal, Warning,
+					"MTL4CommandAllocator %p still has %d command buffer(s) outstanding %llu frames after its "
+					"frame retired; it will never be reused or trimmed.",
+					Allocator, Info.OutstandingCommandBuffers, LastRetiredFrameSignal - FreeAllocators[Index].FrameSignal);
+				Info.bReportedStuck = true;
+			}
+
+			if (Info.OutstandingCommandBuffers != 0)
+			{
+				continue;
+			}
+
+			FreeAllocators.RemoveAtSwap(Index, EAllowShrinking::No);
+			AllocatorInfos.Remove(Allocator);
+			++NumDestroyed;
+			Trimmed.Add(Allocator);
+		}
+	}
+
+	for (MTL4::CommandAllocator* Allocator : Trimmed)
+	{
+		DestroyAllocator(Allocator);
+	}
+	return Trimmed.Num();
 }
 
 int32 FMetalCommandAllocatorPool::GetCheckedOutCount() const
@@ -136,6 +219,7 @@ MTL4::CommandAllocator* FMetalCommandAllocatorPool::MintAllocator()
 	}
 
 	++NumMinted;
+	AllocatorInfos.Add(NewAllocator);
 	return NewAllocator;
 }
 
@@ -147,8 +231,18 @@ void FMetalCommandAllocatorPool::DestroyAllocator(MTL4::CommandAllocator* Alloca
 	{
 		Allocator->release();
 	});
+}
 
-	++NumDestroyed;
+void FMetalCommandAllocatorPool::GetTrackedAllocatedSize(uint64& OutBytes, uint32& OutLiveCount) const
+{
+	FScopeLock Lock(&PoolLock);
+
+	OutBytes = 0;
+	for (const TPair<MTL4::CommandAllocator*, FAllocatorInfo>& Entry : AllocatorInfos)
+	{
+		OutBytes += Entry.Value.LastKnownSize;
+	}
+	OutLiveCount = uint32(NumMinted - NumDestroyed);
 }
 
 void FMetalCommandAllocatorPool::AccumulateStats(FMetalCommandAllocatorStats& IOStats) const
@@ -182,8 +276,11 @@ void FMetalCommandAllocatorPool::ReleaseAllocator(MTL4::CommandAllocator* Alloca
 		return;
 	}
 
+	const uint64 Size = Allocator->allocatedSize();
+
 	FScopeLock Lock(&PoolLock);
 	FreeAllocators.Add({ Allocator, FrameSignal });
+	AllocatorInfos.FindChecked(Allocator).LastKnownSize = Size;
 	--CheckedOutCount;
 }
 
@@ -206,6 +303,7 @@ void FMetalCommandAllocatorPool::DrainSameFrameReuse(uint64 FrameSignal)
 	FreeAllocators.Reserve(FreeAllocators.Num() + SameFrameReuse.Num());
 	for (MTL4::CommandAllocator* Allocator : SameFrameReuse)
 	{
+		AllocatorInfos.FindChecked(Allocator).LastKnownSize = Allocator->allocatedSize();
 		FreeAllocators.Add({ Allocator, FrameSignal });
 	}
 
@@ -648,9 +746,8 @@ TOptional<uint64> FMetal4CommandQueue::CalculateFrameGPUBusyTime(uint32 CurrentF
 FMetalCommandBuffer* FMetal4CommandQueue::CreateCommandBuffer()
 {
 	const uint64 FrameSignal = CurrentAllocatorFrameSignal.load(std::memory_order_relaxed);
-	const uint64 LastRetired = LastRetiredAllocatorFrameSignal.load(std::memory_order_relaxed);
 
-	MTL4::CommandAllocator* Allocator = AllocatorPool.AcquireAllocator(LastRetired);
+	MTL4::CommandAllocator* Allocator = AllocatorPool.AcquireAllocator();
 	if (!Allocator)
 	{
 		return nullptr;
@@ -662,6 +759,7 @@ FMetalCommandBuffer* FMetal4CommandQueue::CreateCommandBuffer()
 	if (!Metal4CmdBuffer)
 	{
 		ReleaseAllocator(Allocator, FrameSignal);
+		AllocatorPool.NotifyCommandBufferRetired(Allocator);
 		return nullptr;
 	}
 
@@ -876,8 +974,10 @@ void FMetal4CommandQueue::AdvanceAllocatorFrameSignalImpl(uint64 NewFrameSignal)
 {
 	const uint64 ClosingSignal = CurrentAllocatorFrameSignal.exchange(NewFrameSignal, std::memory_order_relaxed);
 
-	// Stamping parked allocators with the closing frame is only sound if every command buffer that
-	// parked one has already been committed ahead of this frame's end-of-pipe payload. RHI core
+	// Stamping parked allocators with the closing frame is only accurate if every command buffer that
+	// parked one has already been committed ahead of this frame's end-of-pipe payload. Reset and trim
+	// are gated on outstanding command buffers, not this stamp, which only dates an allocator for the
+	// stuck-allocator warning in TrimRetiredAllocators. RHI core
 	// guarantees that by holding new translates behind the previous submission's close; a concurrent
 	// translate could park an allocator here and commit it after the frame it gets stamped with.
 	checkf(!GRHIGlobals.SupportsConcurrentTranslateAndSubmit,
@@ -888,6 +988,26 @@ void FMetal4CommandQueue::AdvanceAllocatorFrameSignalImpl(uint64 NewFrameSignal)
 	AllocatorPool.DrainSameFrameReuse(ClosingSignal);
 
 	PeakInUseLastFrame = AllocatorPool.ConsumePeakInUse();
+
+	[[maybe_unused]] int32 NumTrimmed = 0;
+	const int32 TrimIntervalFrames = CVarMetalCommandAllocatorTrimIntervalFrames.GetValueOnAnyThread();
+	if (TrimIntervalFrames > 0 && (ClosingSignal % uint64(TrimIntervalFrames)) == 0)
+	{
+		NumTrimmed = AllocatorPool.TrimRetiredAllocators(LastRetiredAllocatorFrameSignal.load(std::memory_order_relaxed));
+	}
+
+#if CSV_PROFILER_STATS
+	if (FCsvProfiler::Get()->IsCapturing())
+	{
+		uint64 AllocatedBytes = 0;
+		uint32 LiveCount = 0;
+		AllocatorPool.GetTrackedAllocatedSize(AllocatedBytes, LiveCount);
+		CSV_CUSTOM_STAT(MetalCommandAllocator, AllocatedMB, double(AllocatedBytes) / (1024.0 * 1024.0), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(MetalCommandAllocator, LiveCount, int32(LiveCount), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(MetalCommandAllocator, PeakInUse, int32(PeakInUseLastFrame), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(MetalCommandAllocator, Trimmed, NumTrimmed, ECsvCustomStatOp::Set);
+	}
+#endif
 }
 
 void FMetal4CommandQueue::MarkAllocatorFrameSignalRetiredImpl(uint64 FrameSignal)
