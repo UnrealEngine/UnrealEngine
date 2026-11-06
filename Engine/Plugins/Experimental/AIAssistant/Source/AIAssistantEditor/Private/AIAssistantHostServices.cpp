@@ -11,7 +11,6 @@
 #include "Editor.h"
 #include "EditorScriptingHelpers.h"
 #include "Engine/World.h"
-#include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -263,17 +262,6 @@ namespace UE::AIAssistant
 				StagingBackend = MakeShared<FAgentUndoStagingBackend>(StagingBackend);
 			}
 			return StagingBackend;
-		};
-		HostServices.PrepareSuccessfulToolCompletion = []()
-		{
-			// Suppress the checkout/save-conflict dialogs SaveDirtyPackages can otherwise show;
-			// bPromptUserToSave=false only skips the "which packages to save" prompt, not those.
-			TGuardValue<bool> SuppressModalDialogs(GIsRunningUnattendedScript, true);
-			const bool bSaved = FEditorFileUtils::SaveDirtyPackages(false, true, true);
-			if (!bSaved)
-			{
-				UE_LOGF(LogAIAssistant, Warning, "SaveDirtyPackages returned false before staging attribution; some changes may not be attributed to this tool call");
-			}
 		};
 		HostServices.GetDroppedAssets = GetDroppedAssets;
 		HostServices.RevealAsset = RevealAsset;

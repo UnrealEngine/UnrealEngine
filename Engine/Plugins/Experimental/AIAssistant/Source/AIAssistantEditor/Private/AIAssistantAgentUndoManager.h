@@ -127,10 +127,9 @@ public:
 
 	/**
 	 * Whether any call is capturing, in any conversation. Work a tool causes
-	 * outside its own spans is still the agent's - the save
-	 * PrepareSuccessfulToolCompletion runs between a call's last span and its
-	 * Complete, for one - so package attribution asks this rather than which
-	 * buffer is installed. It is as wide as the longest open call, which a
+	 * outside its own spans is still the agent's - a package it saves, for
+	 * one - so package attribution asks this rather than which buffer is
+	 * installed. It is as wide as the longest open call, which a
 	 * backgrounded call makes wider than a user edit at the same moment.
 	 *
 	 * @return true while at least one call is capturing.

@@ -4,16 +4,21 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetToolsModule.h"
 #include "Editor.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "IAssetTools.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "IModelContextProtocolModule.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/ObjectThumbnail.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "ModelContextProtocolServer.h"
@@ -23,6 +28,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectHash.h"
 
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantTestFlags.h"
@@ -126,6 +133,64 @@ void FAIAssistantHostServicesTest::Define()
 		{
 			TestEqual(TEXT("BackendName"), Backend->GetBackendName(), FName(TEXT("AgentUndo")));
 		}
+	});
+
+	It(TEXT("leaves a dirty package unsaved when a tool call succeeds"), [this]
+	{
+		const FString PackageName = TEXT("/Game/AIAssistantTests/HostServicesDirtyAsset");
+		const FString PackageFile = FPackageName::LongPackageNameToFilename(
+			PackageName, FPackageName::GetAssetPackageExtension());
+		const FString PackageDirectory = FPaths::GetPath(PackageFile);
+		const bool bDirectoryExisted = IFileManager::Get().DirectoryExists(*PackageDirectory);
+		// SaveDirtyPackages skips packages outside a filtered writable-folder list, so
+		// allow this one. Without the allowance a save would skip it and the checks
+		// below would pass even if a completion hook still saved.
+		FAssetToolsModule& AssetToolsModule =
+			FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+		const TSharedRef<FPathPermissionList>& WritableFolders =
+			AssetToolsModule.Get().GetWritableFolderPermissionList();
+		const FName PermissionOwner(TEXT("AIAssistantHostServicesTest"));
+		WritableFolders->AddAllowListItem(PermissionOwner, PackageName);
+
+		UPackage* Package = CreatePackage(*PackageName);
+		TStrongObjectPtr<UPackage> KeepPackage(Package);
+		ON_SCOPE_EXIT
+		{
+			WritableFolders->RemoveAllowListItem(PermissionOwner, PackageName);
+			Package->SetDirtyFlag(false);
+			TArray<UObject*> PackageObjects;
+			GetObjectsWithPackage(Package, PackageObjects);
+			for (UObject* PackageObject : PackageObjects)
+			{
+				PackageObject->MarkAsGarbage();
+			}
+			// Remove the file if a save wrote one, so a failing run leaves the project clean.
+			IFileManager::Get().Delete(*PackageFile, false, true, true);
+			if (!bDirectoryExisted)
+			{
+				IFileManager::Get().DeleteDirectory(*PackageDirectory, false, false);
+			}
+		};
+
+		NewObject<UMaterial>(Package, TEXT("HostServicesDirtyAsset"), RF_Public | RF_Standalone);
+		Package->MarkPackageDirty();
+		if (!TestTrue(TEXT("PackageDirtyBeforeCompletion"), Package->IsDirty()))
+		{
+			return;
+		}
+
+		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+		if (HostServices.PrepareSuccessfulToolCompletion)
+		{
+			HostServices.PrepareSuccessfulToolCompletion();
+		}
+		else
+		{
+			AddInfo(TEXT("No completion hook is bound, so none ran before the check."));
+		}
+
+		TestTrue(TEXT("PackageStillDirty"), Package->IsDirty());
+		TestFalse(TEXT("NothingWritten"), IFileManager::Get().FileExists(*PackageFile));
 	});
 
 	Describe(TEXT("RevealAsset"), [this]

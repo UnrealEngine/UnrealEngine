@@ -139,9 +139,8 @@ namespace UE::AIAssistant
 		{
 			Filename = LongPackageName;
 		}
-		// On-disk existence is only a fallback: a package the agent created has
-		// already been saved by the time this runs, so it looks identical to one
-		// the agent edited. It still catches a package created but never saved.
+		// On-disk existence is only a fallback. A package the agent created has no
+		// file until it is saved, so it reads as Added until then and as Modified after.
 		File.Status = KnownStatus.Get(
 			bExistsOnDisk ? EPendingFileStatus::Modified : EPendingFileStatus::Added);
 		File.FullPath = FPaths::ConvertRelativePathToFull(Filename);

@@ -46,9 +46,8 @@ FString GetPackageDisplayName(
  * @param LongPackageName Package the tool call modified or created.
  * @param KnownStatus Status the caller already knows to be true. Pass this
  *        whenever it is known: the fallback infers the status from whether the
- *        package is on disk, and by the time a row is built the tool call's
- *        packages have already been saved, so a package the agent created
- *        looks exactly like one it edited.
+ *        package is on disk, so a package the agent created reads as Added
+ *        until it is saved and as Modified after.
  * @return The row to show the user, or unset when the package must never be
  *         shown (see the filtering rules in the implementation).
  */
