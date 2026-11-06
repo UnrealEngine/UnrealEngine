@@ -55,6 +55,10 @@ void FNDINeighborGrid3DInstanceData_RT::ResizeBuffers(FRDGBuilder& GraphBuilder)
 
 	NeighborhoodCountBuffer.Initialize(GraphBuilder, TEXT("NiagaraNeighborGrid3D::NeighborCount"), EPixelFormat::PF_R32_SINT, sizeof(int32), FMath::Max<uint32>(NumTotalCells, 1u), BUF_Static);
 	NeighborhoodBuffer.Initialize(GraphBuilder, TEXT("NiagaraNeighborGrid3D::NeighborsGrid"), EPixelFormat::PF_R32_SINT, sizeof(int32), FMath::Max(NumIntsInGridBuffer, 1u), BUF_Static);
+
+	// New buffers are undefined and the PreStage clear only runs on output stages
+	AddClearUAVPass(GraphBuilder, NeighborhoodBuffer.GetOrCreateUAV(GraphBuilder), -1);
+	AddClearUAVPass(GraphBuilder, NeighborhoodCountBuffer.GetOrCreateUAV(GraphBuilder), 0);
 }
 
 //////////////////////////////////////////////////////////////////////////
