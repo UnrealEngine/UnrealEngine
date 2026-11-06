@@ -8,6 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Logging/LogMacros.h"
+#include "Misc/CoreMisc.h"
 #include "Templates/Requires.h"
 #include "UObject/Field.h"
 #include "UObject/FieldIterator.h"
@@ -44,8 +45,9 @@ extern bool GIsRunningUserScript;
  * The outermost live scope binds the handler and unbinds it on destruction, so nothing stays bound
  * between Python executions (a persistent handler would be reached from AutoRTFM transactions, which
  * this uninstrumented module can't support). Bind scopes wrap coarse entry points (tick, exec) and
- * only keep the handler bound; Capture scopes wrap a single function call and record its exception.
- * Game thread only.
+ * only keep the handler bound; Capture scopes wrap a single function call and record its script
+ * errors from both OnScriptException and FScriptExceptionHandler (KismetExecutionMessage), to raise
+ * them once the call has returned. Game thread only.
  */
 struct FScriptExceptionScope
 {
@@ -69,9 +71,24 @@ struct FScriptExceptionScope
 	/** Valid only on the scope that bound the handler (the outermost) */
 	FDelegateHandle OnScriptExceptionHandle;
 
-	/** Capture mode only: whether an exception was recorded, and its message */
+	/**
+	 * Capture mode only: raise what the call recorded into Python (warnings, then the error).
+	 * Returns false if a Python exception is now set.
+	 */
+	bool RaiseCaptured(const TCHAR* InErrorCtxt);
+
+	/** Capture mode only: record an error; the first one is the call's cause */
+	void RecordError(const FString& InMessage);
+
+	/** Capture mode only: whether an error was recorded, and its message */
 	bool bCaught = false;
 	FString Message;
+
+	/** Capture mode only: FScriptExceptionHandler warnings, raised after the call (a filter can make them exceptions) */
+	TArray<FString> Warnings;
+
+	/** Capture mode only: this call's FScriptExceptionHandler */
+	TOptional<FScopedScriptExceptionHandler> ScriptExceptionHandler;
 
 	/**
 	 * Capture mode only: FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() when this scope

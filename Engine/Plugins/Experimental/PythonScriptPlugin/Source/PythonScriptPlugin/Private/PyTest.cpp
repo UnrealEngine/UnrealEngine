@@ -299,6 +299,12 @@ void UPyTestObject::EmitScriptWarning()
 	FFrame::KismetExecutionMessage(TEXT("EmitScriptWarning was called"), ELogVerbosity::Warning);
 }
 
+void UPyTestObject::EmitScriptWarningThenError()
+{
+	FFrame::KismetExecutionMessage(TEXT("EmitScriptWarningThenError warning"), ELogVerbosity::Warning);
+	FFrame::KismetExecutionMessage(TEXT("EmitScriptWarningThenError error"), ELogVerbosity::Error);
+}
+
 int32 UPyTestObject::GetConstantValue()
 {
 	return 10;
