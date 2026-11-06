@@ -271,6 +271,7 @@ void FIKRetargetRigMapperOp::AnimGraphEvaluateAnyThread(FPoseContext& Output)
 	Helper.EvaluateRigMapping(InputCurves, OutputCurves);
 }
 
+#if WITH_EDITOR
 bool FIKRetargetRigMapperOp::PostLoadSplitOp(TArray<FInstancedStruct>& OutNewOps)
 {
 	// Only split if there are multiple definitions in the old RigMapperOp
@@ -319,6 +320,7 @@ bool FIKRetargetRigMapperOp::PostLoadSplitOp(TArray<FInstancedStruct>& OutNewOps
 
 	return true; // Replace original op with new ops
 }
+#endif
 
 TArray<URigMapperDefinition*> FIKRetargetRigMapperOp::GetDefinitionsToLoad(const USkeletalMesh* InTargetMesh)
 {

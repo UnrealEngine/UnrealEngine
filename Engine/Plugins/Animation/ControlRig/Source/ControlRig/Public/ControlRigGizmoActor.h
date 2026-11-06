@@ -122,8 +122,11 @@ public:
 	UE_API virtual void SetSelected(bool bInSelected);
 
 	/** Get whether the control is selected/unselected */
+	PRAGMA_DISABLE_SUGGEST_OVERRIDE_WARNINGS
 	UFUNCTION(BlueprintGetter)
 	UE_API virtual bool IsSelectedInEditor() const;
+	PRAGMA_ENABLE_SUGGEST_OVERRIDE_WARNINGS
+
 
 	/** Get wether the control is selectable/unselectable */
 	UE_API virtual bool IsSelectable() const override;

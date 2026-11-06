@@ -193,7 +193,9 @@ public:
 
 	UE_API virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
 
-	bool PostLoadSplitOp(TArray<FInstancedStruct>& OutNewOps);
+#if WITH_EDITOR
+	virtual bool PostLoadSplitOp(TArray<FInstancedStruct>& OutNewOps) override;
+#endif
 
 	UPROPERTY()
 	FIKRetargetRigMapperOpSettings Settings;
@@ -276,7 +278,7 @@ public:
 	virtual bool IsSingleton() const override { return false; }
 
 	virtual void ProcessAnimSequenceCurves(FIKRetargetCurvesOpBase::FCurveData InCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues InCurveFrameValues,
-		FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues) const;
+		FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues) const override;
 
 	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 

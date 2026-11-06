@@ -186,27 +186,29 @@ public:
 	URemoteControlSettings();
 
 	/** Gets the settings container name for the settings, either Project or Editor */
-	virtual FName GetContainerName() const
+	virtual FName GetContainerName() const override
 	{
 		return "Project";
 	}
 	
 	/** Gets the category for the settings, some high level grouping like, Editor, Engine, Game...etc. */
-	virtual FName GetCategoryName() const
+	virtual FName GetCategoryName() const override
 	{
 		return "Plugins";
 	}
 	
 	/** The unique name for your section of settings, uses the class's FName. */
-	virtual FName GetSectionName() const
+	virtual FName GetSectionName() const override
 	{
 		return "Remote Control";
 	}
 
-	virtual FText GetSectionText() const
+#if WITH_EDITOR
+	virtual FText GetSectionText() const override
 	{
 		return NSLOCTEXT("RemoteControlSettings", "RemoteControlSettingsSection", "Remote Control");
 	}
+#endif
 
 	virtual TArray<FString> GetHashedPassphrases() const
 	{

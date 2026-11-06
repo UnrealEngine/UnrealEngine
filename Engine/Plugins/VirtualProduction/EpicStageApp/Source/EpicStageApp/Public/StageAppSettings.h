@@ -16,25 +16,27 @@ class EPICSTAGEAPP_API UStageAppSettings : public UDeveloperSettings
 
 public:
 	//~ Begin UDeveloperSettings implementation
-	virtual FName GetContainerName() const
+	virtual FName GetContainerName() const override
 	{
 		return "Project";
 	}
 
-	virtual FName GetCategoryName() const
+	virtual FName GetCategoryName() const override
 	{
 		return "Plugins";
 	}
 
-	virtual FName GetSectionName() const
+	virtual FName GetSectionName() const override
 	{
 		return "Epic Stage App";
 	}
 
-	virtual FText GetSectionText() const
+#if WITH_EDITOR
+	virtual FText GetSectionText() const override
 	{
 		return NSLOCTEXT("StageAppSettings", "StageAppSettingsSection", "Epic Stage App");
 	}
+#endif
 	//~ End UDeveloperSettings implementation
 
 	/**
