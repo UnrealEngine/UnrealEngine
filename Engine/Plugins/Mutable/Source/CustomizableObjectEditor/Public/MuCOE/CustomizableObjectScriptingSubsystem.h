@@ -120,9 +120,9 @@ public:
 
 	/**
 	 * Sets settings of a Customizable Object itself, as listed in its info's Properties, as the Customizable Object editor's
-	 * details panel sets them, as one undo step: e.g. compile options such as bUseLegacyLayouts, or MeshCompileType with the
-	 * WorkingSet it uses. Root-only settings (most compile options) cannot be set on a child object, whose compilation
-	 * uses its root's. Nothing is set if any setting cannot be.
+	 * details panel and its Compile Options menu set them, as one undo step: e.g. compile options such as bUseLegacyLayouts,
+	 * OptimizationLevel or TextureCompression, or MeshCompileType with the WorkingSet it uses. Root-only settings (most compile
+	 * options) cannot be set on a child object, whose compilation uses its root's. Nothing is set if any setting cannot be.
 	 * @param Object The Customizable Object to edit.
 	 * @param Properties Setting name to value, in the format of SetNodeProperties, e.g. MeshCompileType "Full".
 	 * @return The object info, with its updated settings.
@@ -131,13 +131,15 @@ public:
 	UE_API FCustomizableObjectScriptingObjectInfo SetCustomizableObjectProperties(UCustomizableObject* Object, const TMap<FString, FString>& Properties);
 
 	/**
-	 * Compiles a Customizable Object synchronously, and returns the compiler's errors and warnings. Compile the root
-	 * object to validate the whole hierarchy.
+	 * Compiles a Customizable Object in the background, so the editor stays responsive. Compile the root object to validate
+	 * the whole hierarchy. Edits made while it compiles may not be included in the result. In a commandlet it compiles before
+	 * returning.
 	 * @param Object The Customizable Object to compile.
-	 * @param bGatherReferences Gather the asset references the object uses. Modifies the object.
+	 * @param bGatherReferences Gather the asset references the object uses. Modifies the object. False by default.
+	 * @return A result that completes with the compiler's errors and warnings, or with the error if the object cannot be compiled.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
-	UE_API FCustomizableObjectScriptingCompileResult CompileCustomizableObject(UCustomizableObject* Object, bool bGatherReferences);
+	UE_API UCustomizableObjectScriptingCompileAsyncResult* CompileCustomizableObject(UCustomizableObject* Object, bool bGatherReferences = false);
 
 	// Discovery
 

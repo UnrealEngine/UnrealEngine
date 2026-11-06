@@ -1180,16 +1180,12 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	}
 
 	FCompileCallbackParams Params;
-	Params.bErrors = Result == ECompilationResultPrivate::Errors;
-	Params.bWarnings = Result == ECompilationResultPrivate::Warnings;
-	
-	if (CurrentObject)
-	{
-		Params.bCompiled = CurrentObject->IsCompiled();
-		Params.bErrors |= !CurrentRequest->Errors.IsEmpty();
-		Params.bWarnings |= !CurrentRequest->Warnings.IsEmpty();
-	}
-		
+	Params.Errors = CurrentRequest->Errors;
+	Params.Warnings = CurrentRequest->Warnings;
+	Params.bErrors = Result == ECompilationResultPrivate::Errors || !Params.Errors.IsEmpty();
+	Params.bWarnings = Result == ECompilationResultPrivate::Warnings || !Params.Warnings.IsEmpty();
+	Params.bCompiled = CurrentObject && CurrentObject->IsCompiled();
+
 	CurrentRequest->Callback.ExecuteIfBound(Params);
 	CurrentRequest->CallbackNative.ExecuteIfBound(Params);
 

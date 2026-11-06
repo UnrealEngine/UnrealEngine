@@ -103,6 +103,7 @@ public class CustomizableObjectEditor : ModuleRules
 				"MutableTools",
 				"EditorSubsystem", // UCustomizableObjectScriptingSubsystem
 				"ToolsetCore",     // UCustomizableObjectScriptingSubsystem is also an AI agent toolset (IToolsetProvider)
+				"AsyncFunctionResult", // UCustomizableObjectScriptingCompileAsyncResult
 			}
 		);
 	}

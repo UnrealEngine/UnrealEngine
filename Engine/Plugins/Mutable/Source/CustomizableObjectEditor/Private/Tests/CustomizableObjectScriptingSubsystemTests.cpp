@@ -8,15 +8,18 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Containers/Ticker.h"
 #include "Editor.h"
 #include "Editor/AssetReferenceFilter.h"
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
 #include "ObjectTools.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -159,6 +162,35 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 	bool HasObjectProperty(const FCustomizableObjectScriptingObjectInfo& Info, const FString& Name) const
 	{
 		return Info.Properties.ContainsByPredicate([&](const FCustomizableObjectScriptingPropertyInfo& Candidate) { return Candidate.Name == Name; });
+	}
+
+
+	/** Compiles the object asynchronously and, once the result completes, checks the editor ticked meanwhile and calls Then. */
+	void CompileAsync(UCustomizableObject* Object, const FDoneDelegate& Done, TFunction<void(const UCustomizableObjectScriptingCompileAsyncResult&)> Then)
+	{
+		UCustomizableObjectScriptingCompileAsyncResult* AsyncResult = Scripting->CompileCustomizableObject(Object, false);
+		if (!TestNotNull(TEXT("Async result"), AsyncResult))
+		{
+			Done.Execute();
+			return;
+		}
+
+		TestFalse(TEXT("Returns before the compilation ends"), AsyncResult->bIsComplete);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[this, Done, Then = MoveTemp(Then), StrongResult = TStrongObjectPtr<UCustomizableObjectScriptingCompileAsyncResult>(AsyncResult), Ticks = 0](float) mutable
+		{
+			++Ticks;
+			if (!StrongResult->bIsComplete)
+			{
+				return true;
+			}
+
+			TestTrue(TEXT("The editor ticked while compiling"), Ticks > 1);
+			TestTrue(TEXT("No error"), StrongResult->Error.IsEmpty());
+			Then(*StrongResult);
+			Done.Execute();
+			return false;
+		}));
 	}
 
 
@@ -373,7 +405,8 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			Parent->GetPrivate()->SetIsChildObject(true);
 
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:Object] Customizable Object '"));
-			TestTrue(TEXT("Not compiled"), Scripting->CompileCustomizableObject(Parent, /*bGatherReferences*/ false).Result.IsEmpty());
+			const UCustomizableObjectScriptingCompileAsyncResult* AsyncResult = Scripting->CompileCustomizableObject(Parent, /*bGatherReferences*/ false);
+			TestTrue(TEXT("Not compiled: the result has the error"), AsyncResult && AsyncResult->Error.StartsWith(TEXT("[InvalidArgument:Object]")));
 
 			ParentBase->ParentObject = nullptr;
 			Parent->GetPrivate()->SetIsChildObject(false);
@@ -414,6 +447,45 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				FString(TEXT("False")));
 		});
 
+		It(TEXT("reads and sets the compile options of a root object, as its Compile Options menu does, in one undo step"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_CompileOptions"));
+			FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(Object);
+			TestEqual(TEXT("Default optimization"), GetObjectPropertyValue(Info, TEXT("OptimizationLevel")), FString(TEXT("Maximum")));
+			TestEqual(TEXT("Default texture compression"), GetObjectPropertyValue(Info, TEXT("TextureCompression")), FString(TEXT("Fast")));
+
+			Info = Scripting->SetCustomizableObjectProperties(Object, { { TEXT("OptimizationLevel"), TEXT("None") }, { TEXT("TextureCompression"), TEXT("HighQuality") },
+				{ TEXT("bUseLegacyLayouts"), TEXT("True") } });
+			TestEqual(TEXT("Optimization set"), GetObjectPropertyValue(Info, TEXT("OptimizationLevel")), FString(TEXT("None")));
+			TestEqual(TEXT("Texture compression set"), GetObjectPropertyValue(Info, TEXT("TextureCompression")), FString(TEXT("HighQuality")));
+			TestEqual(TEXT("Other setting set in the same call"), GetObjectPropertyValue(Info, TEXT("bUseLegacyLayouts")), FString(TEXT("True")));
+			const FCustomizableObjectScriptingPropertyInfo* Optimization = FindProperty(Info.Properties, TEXT("OptimizationLevel"));
+			TestTrue(TEXT("Optimization modified"), Optimization && Optimization->bIsModified);
+
+			// What the compilation reads (GetCompilationOptions)
+			TestEqual(TEXT("Stored optimization"), Object->GetPrivate()->OptimizationLevel, 0);
+			TestTrue(TEXT("Stored texture compression"), Object->GetPrivate()->TextureCompression == ECustomizableObjectTextureCompression::HighQuality);
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			Info = Scripting->GetCustomizableObjectInfo(Object);
+			TestEqual(TEXT("Optimization undone"), GetObjectPropertyValue(Info, TEXT("OptimizationLevel")), FString(TEXT("Maximum")));
+			TestEqual(TEXT("Texture compression undone"), GetObjectPropertyValue(Info, TEXT("TextureCompression")), FString(TEXT("Fast")));
+			TestEqual(TEXT("Other setting undone"), GetObjectPropertyValue(Info, TEXT("bUseLegacyLayouts")), FString(TEXT("False")));
+
+			// Minimal is deprecated: only the menu's values are accepted
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] 'Minimal' is not a valid value for property 'OptimizationLevel'. Values: None, Maximum."));
+			Scripting->SetCustomizableObjectProperties(Object, { { TEXT("OptimizationLevel"), TEXT("Minimal") } });
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] 'Best' is not a valid value for property 'TextureCompression'. Values: None, Fast, HighQuality."));
+			Scripting->SetCustomizableObjectProperties(Object, { { TEXT("OptimizationLevel"), TEXT("None") }, { TEXT("TextureCompression"), TEXT("Best") } });
+			TestEqual(TEXT("Nothing set when one value is invalid"), GetObjectPropertyValue(Scripting->GetCustomizableObjectInfo(Object), TEXT("OptimizationLevel")),
+				FString(TEXT("Maximum")));
+
+			// The error lists the compile options with the other settings
+			AddExpectedErrorPlain(TEXT("OptimizationLevel, TextureCompression"));
+			Scripting->SetCustomizableObjectProperties(Object, { { TEXT("NoSuchSetting"), TEXT("1") } });
+		});
+
 		It(TEXT("lists and sets only a child object's own settings, and refuses the root-only ones"), [this]()
 		{
 			UCustomizableObject* Parent = CreateObject(TEXT("CO_Parent"));
@@ -435,6 +507,10 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 			AddExpectedErrorPlain(TEXT("[NotFound:Properties] Child object 'CO_Child' has no settable property 'bUseLegacyLayouts'"));
 			Scripting->SetCustomizableObjectProperties(Child, { { TEXT("bUseLegacyLayouts"), TEXT("True") } });
+
+			TestFalse(TEXT("Compile options not listed"), HasObjectProperty(Info, TEXT("OptimizationLevel")) || HasObjectProperty(Info, TEXT("TextureCompression")));
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties] Child object 'CO_Child' has no settable property 'OptimizationLevel'"));
+			Scripting->SetCustomizableObjectProperties(Child, { { TEXT("OptimizationLevel"), TEXT("None") } });
 		});
 	});
 
@@ -600,7 +676,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 	Describe(TEXT("CompileCustomizableObject"), [this]()
 	{
-		It(TEXT("returns the compiler's result, and the compiled object's components and states"), [this]()
+		LatentIt(TEXT("compiles in the background, and completes with the compiler's result and the compiled object's components and states"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
 		{
 			UCustomizableObject* Object = CreateObject(TEXT("CO_Compile"));
 			const FCustomizableObjectScriptingNodeInfo Component = Scripting->AddNode(Object, TEXT("UCONodeComponentSkeletalMesh"), {}, FVector2D(-400, -300));
@@ -610,22 +686,26 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				[&](const FCustomizableObjectScriptingPinInfo& Pin) { return Components && Pin.Direction == TEXT("Output") && Pin.PinType == Components->PinType; });
 			if (!TestNotNull(TEXT("Component output pin"), Output))
 			{
+				Done.Execute();
 				return;
 			}
 
 			Scripting->AddLink(Object, Output->Path, Components->Path);
 
-			const FCustomizableObjectScriptingCompileResult CompileResult = Scripting->CompileCustomizableObject(Object, false);
-			TestEqual(TEXT("Result"), CompileResult.Result, FString(TEXT("Success")));
-			TestTrue(TEXT("No errors"), CompileResult.Errors.IsEmpty());
+			CompileAsync(Object, Done, [this, WeakObject = TWeakObjectPtr<UCustomizableObject>(Object)](const UCustomizableObjectScriptingCompileAsyncResult& AsyncResult)
+			{
+				TestEqual(TEXT("Result"), AsyncResult.Value.Result, FString(TEXT("Success")));
+				TestTrue(TEXT("No errors"), AsyncResult.Value.Errors.IsEmpty());
+				TestTrue(TEXT("Compiled"), AsyncResult.Value.bIsCompiled);
 
-			const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(Object);
-			TestTrue(TEXT("Compiled"), Info.bIsCompiled);
-			TestEqual(TEXT("Components"), Info.Components.Num(), 1);
-			TestTrue(TEXT("States"), !Info.States.IsEmpty());
+				const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(WeakObject.Get());
+				TestTrue(TEXT("Object compiled"), Info.bIsCompiled);
+				TestEqual(TEXT("Components"), Info.Components.Num(), 1);
+				TestTrue(TEXT("States"), !Info.States.IsEmpty());
+			});
 		});
 
-		It(TEXT("returns the compiled states with their runtime parameters and settings"), [this]()
+		LatentIt(TEXT("completes with the compiled states, their runtime parameters and settings"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
 		{
 			// A component whose mesh is a Skeletal Mesh Parameter, and a state holding that parameter without mesh streaming
 			const FString Mesh = TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube");
@@ -640,29 +720,77 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			Scripting->SetNodeProperties(Object, BaseNode.Name, { { TEXT("States"),
 				TEXT("((Name=\"Default\"),(Name=\"Mesh Selection\",RuntimeParameters=(\"Body Mesh\"),bDisableMeshStreaming=True))") } });
 
-			const FCustomizableObjectScriptingCompileResult CompileResult = Scripting->CompileCustomizableObject(Object, false);
-			if (!TestEqual(TEXT("Result"), CompileResult.Result, FString(TEXT("Success"))))
+			CompileAsync(Object, Done, [this, WeakObject = TWeakObjectPtr<UCustomizableObject>(Object)](const UCustomizableObjectScriptingCompileAsyncResult& AsyncResult)
+			{
+				if (!TestEqual(TEXT("Result"), AsyncResult.Value.Result, FString(TEXT("Success"))))
+				{
+					return;
+				}
+
+				const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(WeakObject.Get());
+				TestTrue(TEXT("Body Mesh parameter"), Info.Parameters.ContainsByPredicate(
+					[](const FCustomizableObjectScriptingParameterInfo& ParameterInfo) { return ParameterInfo.Name == TEXT("Body Mesh"); }));
+				const FCustomizableObjectScriptingStateInfo* Default = Info.States.FindByPredicate(
+					[](const FCustomizableObjectScriptingStateInfo& State) { return State.Name == TEXT("Default"); });
+				const FCustomizableObjectScriptingStateInfo* Selection = Info.States.FindByPredicate(
+					[](const FCustomizableObjectScriptingStateInfo& State) { return State.Name == TEXT("Mesh Selection"); });
+				TestEqual(TEXT("State count"), Info.States.Num(), 2);
+				TestTrue(TEXT("Default state keeps mesh streaming, without runtime parameters"), Default && !Default->bDisableMeshStreaming && Default->RuntimeParameters.IsEmpty());
+				TestTrue(TEXT("Mesh Selection state disables mesh streaming"), Selection && Selection->bDisableMeshStreaming && !Selection->bDisableTextureStreaming);
+				TestTrue(TEXT("Mesh Selection state holds the parameter"), Selection && Selection->RuntimeParameters == TArray<FString>{ TEXT("Body Mesh") });
+			});
+		});
+
+		It(TEXT("fails at once while Mutable is disabled, as its requests would not be compiled until it is enabled again"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_MutableDisabled"));
+			IConsoleVariable* Enabled = IConsoleManager::Get().FindConsoleVariable(TEXT("Mutable.Enabled"));
+			if (!TestNotNull(TEXT("Mutable.Enabled"), Enabled))
 			{
 				return;
 			}
 
-			const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(Object);
-			TestTrue(TEXT("Body Mesh parameter"), Info.Parameters.ContainsByPredicate(
-				[](const FCustomizableObjectScriptingParameterInfo& ParameterInfo) { return ParameterInfo.Name == TEXT("Body Mesh"); }));
-			const FCustomizableObjectScriptingStateInfo* Default = Info.States.FindByPredicate(
-				[](const FCustomizableObjectScriptingStateInfo& State) { return State.Name == TEXT("Default"); });
-			const FCustomizableObjectScriptingStateInfo* Selection = Info.States.FindByPredicate(
-				[](const FCustomizableObjectScriptingStateInfo& State) { return State.Name == TEXT("Mesh Selection"); });
-			TestEqual(TEXT("State count"), Info.States.Num(), 2);
-			TestTrue(TEXT("Default state keeps mesh streaming, without runtime parameters"), Default && !Default->bDisableMeshStreaming && Default->RuntimeParameters.IsEmpty());
-			TestTrue(TEXT("Mesh Selection state disables mesh streaming"), Selection && Selection->bDisableMeshStreaming && !Selection->bDisableTextureStreaming);
-			TestTrue(TEXT("Mesh Selection state holds the parameter"), Selection && Selection->RuntimeParameters == TArray<FString>{ TEXT("Body Mesh") });
+			const bool bWasEnabled = Enabled->GetBool();
+			Enabled->Set(false, ECVF_SetByConsole);
+			AddExpectedErrorPlain(TEXT("[OperationFailed:Object] Mutable is disabled (Mutable.Enabled): Customizable Objects cannot be compiled."));
+			const TStrongObjectPtr<UCustomizableObjectScriptingCompileAsyncResult> AsyncResult(Scripting->CompileCustomizableObject(Object));
+			Enabled->Set(bWasEnabled, ECVF_SetByConsole);
+
+			TestTrue(TEXT("The result has the error"), AsyncResult.IsValid() && AsyncResult->Error.StartsWith(TEXT("[OperationFailed:Object] Mutable is disabled")));
 		});
 
-		It(TEXT("raises without an object"), [this]()
+		LatentIt(TEXT("completes with an error if the object is deleted before it compiles"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_DeletedBeforeCompiling"));
+			const FString PackageName = GetPackageName(Object);
+			// Held before deleting the object: the deletion collects garbage, and the request may end during it, releasing the result
+			const TStrongObjectPtr<UCustomizableObjectScriptingCompileAsyncResult> AsyncResult(Scripting->CompileCustomizableObject(Object));
+			if (!TestTrue(TEXT("Async result"), AsyncResult.IsValid()) || !TestFalse(TEXT("Queued"), AsyncResult->bIsComplete))
+			{
+				Done.Execute();
+				return;
+			}
+
+			Scripting->DeleteCustomizableObject(PackageName);
+
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, StrongResult = AsyncResult](float)
+			{
+				if (!StrongResult->bIsComplete)
+				{
+					return true;
+				}
+
+				TestTrue(TEXT("Completed with the error"), StrongResult->Error.StartsWith(TEXT("[OperationFailed:Object]")) && StrongResult->Error.Contains(TEXT("deleted or unloaded")));
+				Done.Execute();
+				return false;
+			}));
+		});
+
+		It(TEXT("raises without an object, and returns the error as the result"), [this]()
 		{
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:Object]"));
-			TestTrue(TEXT("Empty result"), Scripting->CompileCustomizableObject(nullptr, false).Result.IsEmpty());
+			const UCustomizableObjectScriptingCompileAsyncResult* AsyncResult = Scripting->CompileCustomizableObject(nullptr, false);
+			TestTrue(TEXT("The result has the error"), AsyncResult && AsyncResult->Error.StartsWith(TEXT("[InvalidArgument:Object]")));
 		});
 	});
 

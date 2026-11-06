@@ -119,6 +119,14 @@ struct FCompileCallbackParams
 	/** The Customizable Object is compiled. */
 	UPROPERTY(BlueprintReadOnly, Category = Compile)
 	bool bCompiled = false;
+
+	/** The compiler's error messages. Empty if the request has failed or has been skipped. */
+	UPROPERTY(BlueprintReadOnly, Category = Compile)
+	TArray<FText> Errors;
+
+	/** The compiler's warning messages. Empty if the request has failed or has been skipped. */
+	UPROPERTY(BlueprintReadOnly, Category = Compile)
+	TArray<FText> Warnings;
 };
 
 

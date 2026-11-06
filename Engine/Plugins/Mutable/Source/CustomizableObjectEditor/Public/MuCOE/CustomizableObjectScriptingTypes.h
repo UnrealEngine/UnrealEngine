@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Math/Vector2D.h"
@@ -355,7 +356,9 @@ struct FCustomizableObjectScriptingObjectInfo
 
 	/**
 	 * Settings of the object itself, as the Customizable Object editor's details panel shows them for it (e.g. compile
-	 * options such as bUseLegacyLayouts, MeshCompileType and WorkingSet). Root-only settings are not listed for a child object.
+	 * options such as bUseLegacyLayouts, MeshCompileType and WorkingSet), and the compile options of its Compile Options menu:
+	 * OptimizationLevel (None, Maximum) and TextureCompression (None, Fast, HighQuality). Root-only settings are not listed for a
+	 * child object.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FCustomizableObjectScriptingPropertyInfo> Properties;
@@ -393,4 +396,22 @@ struct FCustomizableObjectScriptingCompileResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FString> Warnings;
+};
+
+/** Completes with the outcome of an asynchronous compilation (CompileCustomizableObject). */
+UCLASS(BlueprintType, MinimalAPI)
+class UCustomizableObjectScriptingCompileAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** A single struct named Value: UAsyncFunctionResult finds the result by that name to serialize it (GetValueAsJson) and to
+	 * describe it (GetValueJsonSchema) for the toolset and MCP callers, which get null without it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FCustomizableObjectScriptingCompileResult Value;
+
+	bool SetValue(FCustomizableObjectScriptingCompileResult InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
 };

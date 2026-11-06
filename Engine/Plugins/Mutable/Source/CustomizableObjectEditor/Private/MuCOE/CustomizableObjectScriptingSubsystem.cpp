@@ -5,12 +5,11 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "MuCO/CustomizableObjectPrivate.h"
-#include "MuCOE/CompileRequest.h"
+#include "MuCO/CustomizableObjectSystem.h"
 #include "MuCOE/CustomizableObjectFactory.h"
 #include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/CustomizableObjectSchemaActions.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/ICustomizableObjectEditorModulePrivate.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExposePin.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
@@ -21,6 +20,7 @@
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserDataSubsystem.h"
@@ -48,6 +48,7 @@
 #include "ToolsetCore/ToolsetRegistration.h"
 #include "UObject/Package.h"
 #include "UObject/Stack.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
@@ -70,8 +71,8 @@ namespace UE::CustomizableObjectScripting::Private
 	/** Maximum number of names listed in an error message, e.g. the valid pins of a node. */
 	constexpr int32 MaxNamesInErrorMessage = 40;
 
-	/** Raises a script error prefixed with "[Code:Argument]", which Python gets as an exception. */
-	void RaiseError(const TCHAR* Code, const TCHAR* Argument, const FString& Message)
+	/** Raises a script error prefixed with "[Code:Argument]", which Python gets as an exception. Returns the raised message. */
+	FString RaiseError(const TCHAR* Code, const TCHAR* Argument, const FString& Message)
 	{
 		const FString FullMessage = FString::Printf(TEXT("[%s:%s] %s"), Code, Argument, *Message);
 		if (FFrame::GetThreadLocalTopStackFrame())
@@ -83,6 +84,8 @@ namespace UE::CustomizableObjectScripting::Private
 			// RaiseScriptError is silent without a script frame, which is the case when called from C++.
 			UE_LOGF(LogCustomizableObjectScripting, Error, "%ls", *FullMessage);
 		}
+
+		return FullMessage;
 	}
 
 
@@ -129,11 +132,16 @@ namespace UE::CustomizableObjectScripting::Private
 
 
 	/** Checks that the user can see the asset, as the content browser would. An asset they cannot see is reported as not found. */
-	bool ValidateVisible(const UObject* Object, const TCHAR* ArgumentName)
+	bool ValidateVisible(const UObject* Object, const TCHAR* ArgumentName, FString* OutError = nullptr)
 	{
 		if (Object && !IsFolderVisible(Object->GetPackage()->GetName()))
 		{
-			RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("No asset at '%s'."), *Object->GetPathName()));
+			const FString Error = RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("No asset at '%s'."), *Object->GetPathName()));
+			if (OutError)
+			{
+				*OutError = Error;
+			}
+
 			return false;
 		}
 
@@ -328,24 +336,37 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/** The graph of a Customizable Object. Raises if there is none. */
-	UEdGraph* ResolveGraph(UCustomizableObject* Object, const TCHAR* ArgumentName = TEXT("Object"))
+	/**
+	 * The graph of a Customizable Object. Raises if there is none.
+	 * @param OutError If not null, gets the raised error message on failure.
+	 */
+	UEdGraph* ResolveGraph(UCustomizableObject* Object, const TCHAR* ArgumentName = TEXT("Object"), FString* OutError = nullptr)
 	{
+		auto Fail = [OutError](FString Error) -> UEdGraph*
+		{
+			if (OutError)
+			{
+				*OutError = MoveTemp(Error);
+			}
+
+			return nullptr;
+		};
+
 		if (!Object)
 		{
-			RaiseError(ErrorCode::InvalidArgument, ArgumentName, TEXT("No Customizable Object provided."));
-			return nullptr;
+			return Fail(RaiseError(ErrorCode::InvalidArgument, ArgumentName, TEXT("No Customizable Object provided.")));
 		}
 
-		if (!ValidateVisible(Object, ArgumentName))
+		FString Error;
+		if (!ValidateVisible(Object, ArgumentName, &Error))
 		{
-			return nullptr;
+			return Fail(MoveTemp(Error));
 		}
 
 		UEdGraph* Graph = Object->GetPrivate()->GetSource();
 		if (!Graph)
 		{
-			RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("Customizable Object '%s' has no graph."), *Object->GetPathName()));
+			return Fail(RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("Customizable Object '%s' has no graph."), *Object->GetPathName())));
 		}
 
 		return Graph;
@@ -814,6 +835,123 @@ namespace UE::CustomizableObjectScripting::Private
 
 
 	/**
+	 * The compile options the Customizable Object editor's Compile Options menu sets, read and set as settings of the object. They
+	 * are stored in its private object, and only a root object has them: a child object compiles with its root's.
+	 */
+	namespace CompileOption
+	{
+		static const TCHAR* OptimizationLevel = TEXT("OptimizationLevel");
+		static const TCHAR* TextureCompression = TEXT("TextureCompression");
+	}
+
+
+	/** The menu's optimization levels: None and Maximum. The deprecated Minimal compiles as None. */
+	FString ExportOptimizationLevel(int32 Level)
+	{
+		return Level >= UE_MUTABLE_MAX_OPTIMIZATION ? TEXT("Maximum") : TEXT("None");
+	}
+
+
+	TArray<FCustomizableObjectScriptingPropertyInfo> GetCompileOptionInfos(const UCustomizableObject& Object)
+	{
+		TArray<FCustomizableObjectScriptingPropertyInfo> Result;
+		if (Object.IsChildObject())
+		{
+			return Result;
+		}
+
+		const UCustomizableObjectPrivate* Private = Object.GetPrivate();
+		const UCustomizableObjectPrivate* Defaults = GetDefault<UCustomizableObjectPrivate>();
+		const UEnum* CompressionEnum = StaticEnum<ECustomizableObjectTextureCompression>();
+
+		FCustomizableObjectScriptingPropertyInfo& Optimization = Result.AddDefaulted_GetRef();
+		Optimization.Name = CompileOption::OptimizationLevel;
+		Optimization.Type = TEXT("ECustomizableObjectOptimizationLevel");
+		Optimization.Value = ExportOptimizationLevel(Private->OptimizationLevel);
+		Optimization.bIsModified = Optimization.Value != ExportOptimizationLevel(Defaults->OptimizationLevel);
+
+		FCustomizableObjectScriptingPropertyInfo& Compression = Result.AddDefaulted_GetRef();
+		Compression.Name = CompileOption::TextureCompression;
+		Compression.Type = CompressionEnum->GetName();
+		Compression.Value = CompressionEnum->GetNameStringByValue(int64(Private->TextureCompression));
+		Compression.bIsModified = Private->TextureCompression != Defaults->TextureCompression;
+		return Result;
+	}
+
+
+	TArray<FString> GetCompileOptionNames(const UCustomizableObject& Object)
+	{
+		TArray<FString> Names;
+		for (const FCustomizableObjectScriptingPropertyInfo& Info : GetCompileOptionInfos(Object))
+		{
+			Names.Add(Info.Name);
+		}
+
+		return Names;
+	}
+
+
+	struct FCompileOptionValues
+	{
+		TOptional<int32> OptimizationLevel;
+		TOptional<ECustomizableObjectTextureCompression> TextureCompression;
+	};
+
+
+	/**
+	 * Takes the compile options out of Properties, converted. A child object's are left for the other settings, which report them as
+	 * not settable. Raises and returns false if a value is not valid.
+	 */
+	bool ExtractCompileOptions(const UCustomizableObject& Object, TMap<FString, FString>& Properties, FCompileOptionValues& OutValues)
+	{
+		if (Object.IsChildObject())
+		{
+			return true;
+		}
+
+		for (TMap<FString, FString>::TIterator It = Properties.CreateIterator(); It; ++It)
+		{
+			const FString Value = It.Value().TrimStartAndEnd();
+			if (It.Key().Equals(CompileOption::OptimizationLevel, ESearchCase::IgnoreCase))
+			{
+				if (Value.Equals(TEXT("None"), ESearchCase::IgnoreCase))
+				{
+					OutValues.OptimizationLevel = 0;
+				}
+				else if (Value.Equals(TEXT("Maximum"), ESearchCase::IgnoreCase))
+				{
+					OutValues.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
+				}
+				else
+				{
+					RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("'%s' is not a valid value for property '%s'. Values: None, Maximum."),
+						*It.Value(), CompileOption::OptimizationLevel));
+					return false;
+				}
+
+				It.RemoveCurrent();
+			}
+			else if (It.Key().Equals(CompileOption::TextureCompression, ESearchCase::IgnoreCase))
+			{
+				const UEnum* Enum = StaticEnum<ECustomizableObjectTextureCompression>();
+				const int64 EnumValue = Enum->GetValueByNameString(Value);
+				if (EnumValue == INDEX_NONE)
+				{
+					RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("'%s' is not a valid value for property '%s'. Values: None, Fast, HighQuality."),
+						*It.Value(), CompileOption::TextureCompression));
+					return false;
+				}
+
+				OutValues.TextureCompression = ECustomizableObjectTextureCompression(EnumValue);
+				It.RemoveCurrent();
+			}
+		}
+
+		return true;
+	}
+
+
+	/**
 	 * The settings of a Customizable Object itself that can be read, and set unless read-only: the properties its editor's details panel shows
 	 * for it. FCustomizableObjectDetails hides the root-only ones on a child object, and VersionStruct on a root object.
 	 */
@@ -1251,7 +1389,7 @@ namespace UE::CustomizableObjectScripting::Private
 	 * @param ContainerDescription Names Container in errors, e.g. "Node type 'UCustomizableObjectNodeFloatParameter'".
 	 */
 	bool ConvertPropertyValues(const UObject* Container, const TArray<FProperty*>& SettableProperties, const FString& ContainerDescription,
-		const TMap<FString, FString>& Properties, FPropertyValues& OutValues)
+		const TMap<FString, FString>& Properties, FPropertyValues& OutValues, const TArray<FString>& OtherSettableNames = {})
 	{
 		TMap<const FProperty*, const FString*> TextValues;
 		for (const TPair<FString, FString>& Pair : Properties)
@@ -1269,6 +1407,7 @@ namespace UE::CustomizableObjectScripting::Private
 					Names.Add(Candidate->GetName());
 				}
 
+				Names.Append(OtherSettableNames);
 				RaiseError(ErrorCode::NotFound, TEXT("Properties"), FString::Printf(TEXT("%s has no settable property '%s'. Properties: %s"),
 					*ContainerDescription, *Pair.Key, *JoinNames(Names)));
 				return false;
@@ -2173,6 +2312,7 @@ FCustomizableObjectScriptingObjectInfo UCustomizableObjectScriptingSubsystem::Ge
 	}
 
 	Info.Properties = GetPropertyInfos(Object, GetSettableObjectProperties(Object), /*Defaults*/ nullptr); // A new object's: the class defaults
+	Info.Properties.Append(GetCompileOptionInfos(*Object));
 
 	Info.bIsCompiled = Object->IsCompiled();
 	if (!Info.bIsCompiled)
@@ -2241,9 +2381,12 @@ FCustomizableObjectScriptingObjectInfo UCustomizableObjectScriptingSubsystem::Se
 
 	// Every value is converted and checked before any is set
 	const FString Description = FString::Printf(TEXT("%s '%s'"), Object->IsChildObject() ? TEXT("Child object") : TEXT("Object"), *Object->GetName());
+	TMap<FString, FString> OtherProperties = Properties;
+	FCompileOptionValues CompileOptions;
 	FPropertyValues Values;
-	if (!ConvertPropertyValues(Object, GetSettableObjectProperties(Object), Description, Properties, Values) || !ValidateObjectReferences(Object, Object, Values)
-		|| !ValidateEditable(Object, Values, Description))
+	if (!ExtractCompileOptions(*Object, OtherProperties, CompileOptions)
+		|| !ConvertPropertyValues(Object, GetSettableObjectProperties(Object), Description, OtherProperties, Values, GetCompileOptionNames(*Object))
+		|| !ValidateObjectReferences(Object, Object, Values) || !ValidateEditable(Object, Values, Description))
 	{
 		return {};
 	}
@@ -2251,70 +2394,102 @@ FCustomizableObjectScriptingObjectInfo UCustomizableObjectScriptingSubsystem::Se
 	const FScopedTransaction Transaction(LOCTEXT("SetCustomizableObjectProperties", "Update Customizable Object Properties"));
 	Object->Modify();
 	SetPropertyValues([Object]() -> UObject* { return Object; }, Values);
+
+	if (CompileOptions.OptimizationLevel || CompileOptions.TextureCompression)
+	{
+		UCustomizableObjectPrivate* Private = Object->GetPrivate();
+		Private->Modify();
+		Private->OptimizationLevel = CompileOptions.OptimizationLevel.Get(Private->OptimizationLevel);
+		Private->TextureCompression = CompileOptions.TextureCompression.Get(Private->TextureCompression);
+	}
+
 	return GetCustomizableObjectInfo(Object);
 }
 
 
-FCustomizableObjectScriptingCompileResult UCustomizableObjectScriptingSubsystem::CompileCustomizableObject(UCustomizableObject* Object, bool bGatherReferences)
+UCustomizableObjectScriptingCompileAsyncResult* UCustomizableObjectScriptingSubsystem::CompileCustomizableObject(UCustomizableObject* Object, bool bGatherReferences)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	FCustomizableObjectScriptingCompileResult Result;
-	if (!ResolveGraph(Object))
+	// Errors are raised, as in every function, and also returned as a failed result: the toolset reports the error of the
+	// result it gets, and only a generic failure without one.
+	auto MakeErrorResult = [](const FString& Error)
 	{
-		return Result;
+		return UE::AsyncFunctionResult::MakeErrorResult<UCustomizableObjectScriptingCompileAsyncResult>(UE::AsyncFunctionResult::MakeFailureError(Error));
+	};
+
+	FString Error;
+	if (!ResolveGraph(Object, TEXT("Object"), &Error))
+	{
+		return MakeErrorResult(Error);
 	}
 
 	if (Object->GetPrivate()->IsCookedForEditor())
 	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Object"), FString::Printf(TEXT("Customizable Object '%s' is cooked and cannot be compiled."), *Object->GetPathName()));
-		return Result;
+		return MakeErrorResult(RaiseError(ErrorCode::InvalidArgument, TEXT("Object"), FString::Printf(TEXT("Customizable Object '%s' is cooked and cannot be compiled."), *Object->GetPathName())));
 	}
 
-	ICustomizableObjectEditorModulePrivate* EditorModule = ICustomizableObjectEditorModulePrivate::Get();
-	if (!EditorModule)
+	// Requests are compiled as the Customizable Object system ticks, which it does not while Mutable is disabled: the result would
+	// not complete until Mutable is enabled again
+	// TODO: Only checked here. If Mutable is disabled after this call, while the request is queued or compiling, nothing completes
+	// it, nor the result, until Mutable is enabled again. The compiler would need to fail its requests when Mutable is disabled.
+	if (!UCustomizableObjectSystem::IsActive())
 	{
-		RaiseError(ErrorCode::OperationFailed, TEXT("Object"), TEXT("The Customizable Object Editor module is not available."));
-		return Result;
+		return MakeErrorResult(RaiseError(ErrorCode::OperationFailed, TEXT("Object"), TEXT("Mutable is disabled (Mutable.Enabled): Customizable Objects cannot be compiled.")));
 	}
 
 	// A chain of parents that loops (e.g. made with the base Object node's parent picker, which only refuses the object itself)
 	// has no root: building a request dereferences it (GetCompilationOptions)
-	if (!GraphTraversal::GetRootObject(Object))
+	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(Object);
+	if (!RootObject)
 	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Object"), FString::Printf(TEXT("Customizable Object '%s' cannot be compiled: its chain of parents loops back to it. Make one of them a root object with SetParentObject."), *Object->GetPathName()));
-		return Result;
+		return MakeErrorResult(RaiseError(ErrorCode::InvalidArgument, TEXT("Object"), FString::Printf(TEXT("Customizable Object '%s' cannot be compiled: its chain of parents loops back to it. Make one of them a root object with SetParentObject."), *Object->GetPathName())));
 	}
 
-	// A request rather than UCustomizableObject::Compile, which only reports whether there were errors, not which
-	TSharedRef<FCompilationRequest> Request = MakeShared<FCompilationRequest>(*Object);
-	Request->bAsync = false; // A synchronous request is compiled before EnqueueCompileRequest returns
-	Request->bSkipIfCompiled = false;
-	Request->bSkipIfNotOutOfDate = false;
-	Request->bSilentCompilation = true;
-	Request->Options.bGatherReferences = bGatherReferences;
-	EditorModule->EnqueueCompileRequest(Request, /*bForceRequest*/ true);
+	UCustomizableObjectScriptingCompileAsyncResult* AsyncResult = NewObject<UCustomizableObjectScriptingCompileAsyncResult>();
 
-	switch (Request->GetCompilationResult())
+	// As the Customizable Object editor's Compile button: a forced compilation, with the progress notifications
+	FCompileParams Params;
+	Params.bSkipIfNotOutOfDate = false;
+	Params.bGatherReferences = bGatherReferences;
+	// TODO: Compile uses the editor's derived data cache policy: when the compiled data is loaded from the cache, nothing is compiled,
+	// so the result has no errors or warnings, even if the object has them. FCompileParams would need an option not to query it.
+	// Without an engine loop (e.g. the PythonScript commandlet) nothing ticks the compiler: compile before returning, completing the result
+	Params.bAsync = !IsRunningCommandlet();
+	// Its own setting, as the optimization level (FromCustomizableObject): the parameter would override it
+	Params.TextureCompression = RootObject->GetPrivate()->TextureCompression;
+
+	// The compiler calls back once the request ends, however it ends. The callback keeps the result alive until then.
+	Params.CallbackNative.BindLambda([StrongResult = TStrongObjectPtr<UCustomizableObjectScriptingCompileAsyncResult>(AsyncResult),
+		WeakObject = TWeakObjectPtr<UCustomizableObject>(Object)](const FCompileCallbackParams& CallbackParams)
 	{
-	case ECompilationResultPrivate::Success:  Result.Result = TEXT("Success"); break;
-	case ECompilationResultPrivate::Warnings: Result.Result = TEXT("Warnings"); break;
-	case ECompilationResultPrivate::Errors:   Result.Result = TEXT("Errors"); break;
-	default:                                  Result.Result = TEXT("Unknown"); break;
-	}
+		const UCustomizableObject* CompiledObject = WeakObject.Get();
+		// A deleted object can still be reached until it is garbage collected, but it is no longer an asset. A request also fails
+		// when Mutable is disabled before it compiles.
+		if (CallbackParams.bRequestFailed || !CompiledObject || !CompiledObject->IsAsset())
+		{
+			StrongResult->SetError(TEXT("[OperationFailed:Object] The compilation failed: Mutable was disabled (Mutable.Enabled), or the Customizable Object was deleted or unloaded, before it compiled."));
+			return;
+		}
 
-	Result.bIsCompiled = Object->IsCompiled();
-	for (const FText& Message : Request->Errors)
-	{
-		Result.Errors.Add(Message.ToString());
-	}
+		FCustomizableObjectScriptingCompileResult Result;
+		Result.Result = CallbackParams.bErrors ? TEXT("Errors") : CallbackParams.bWarnings ? TEXT("Warnings") : TEXT("Success");
+		Result.bIsCompiled = CallbackParams.bCompiled;
+		for (const FText& Message : CallbackParams.Errors)
+		{
+			Result.Errors.Add(Message.ToString());
+		}
 
-	for (const FText& Message : Request->Warnings)
-	{
-		Result.Warnings.Add(Message.ToString());
-	}
+		for (const FText& Message : CallbackParams.Warnings)
+		{
+			Result.Warnings.Add(Message.ToString());
+		}
 
-	return Result;
+		StrongResult->SetValue(MoveTemp(Result));
+	});
+
+	Object->Compile(Params);
+	return AsyncResult;
 }
 
 
