@@ -8,7 +8,8 @@
 // when it has every feature and limit the RHI wants and otherwise requests its own device; either way it sends a
 // 'ue-webgpu-device' event ({page: true|false, why}), and this script releases a device the engine did not take.
 //
-// The prewarm pack: when the stage has the tier's pack (<Project>/Content/WebGPUPrewarm-<shader format>.json, made by
+// The prewarm pack: one per shader format, so per tier (forward SF_WEBGPU_ES3_1, deferred SF_WEBGPU_ES3_1_DEFERRED, desktop
+// SF_WEBGPU_SM5). When the stage has the tier's pack (<Project>/Content/WebGPUPrewarm-<shader format>.json, made by
 // Build/Tools/web/prewarm_pack.py from captures and staged by UAT from the project's Build/Wasm/PipelinePrewarm folder), the
 // page creates the pack's shader modules (a slice per frame: Chrome parses each on the thread that also presents the page),
 // layouts and pipelines (asynchronously, those the RHI cannot wait for first, at most the pack's in-flight count until the
@@ -109,13 +110,14 @@
   if (!navigator.gpu || typeof GPUAdapter === 'undefined' || typeof GPUDevice === 'undefined') return off('no WebGPU');
   const mode = asked === 'capture' ? 'capture' : asked === 'device' ? 'device' : 'replay';
 
-  // The optional features the RHI asks for when the adapter has them: on both tiers, then those only the desktop tier asks for
+  // The optional features the RHI asks for when the adapter has them: on every tier, then those only the desktop tier asks for
+  // (the deferred tier is an ES3_1 feature level: it asks for the forward tier's)
   // (WebGPUDevice.cpp: a device that lacks one the adapter has is declined and the RHI requests its own)
   const FEATURES = ['float32-filterable', 'float32-blendable', 'texture-formats-tier1', 'unorm16-texture-formats',
     'texture-compression-bc', 'texture-compression-bc-sliced-3d', 'depth32float-stencil8', 'rg11b10ufloat-renderable',
     'depth-clip-control', 'indirect-first-instance', 'primitive-index', 'bgra8unorm-storage', 'timestamp-query'];
   const DESKTOP_FEATURES = ['subgroups', 'clip-distances', 'texture-formats-tier2', 'dual-source-blending'];
-  // The limits the RHI raises to the adapter's values: on both tiers, then the desktop tier's
+  // The limits the RHI raises to the adapter's values: on every tier, then the desktop tier's
   const LIMITS = ['maxSampledTexturesPerShaderStage', 'maxStorageBuffersPerShaderStage', 'maxColorAttachments', 'maxBufferSize',
     'maxStorageBufferBindingSize', 'maxTextureDimension2D', 'maxTextureDimension1D', 'maxTextureArrayLayers',
     'maxUniformBuffersPerShaderStage', 'maxSamplersPerShaderStage', 'maxVertexAttributes', 'maxInterStageShaderVariables',
@@ -124,8 +126,9 @@
   const DESKTOP_LIMITS = ['maxStorageTexturesPerShaderStage'];
   // At least this many dynamic uniform buffers per pipeline layout (the RHI asks for max(adapter, 8))
   const MIN_DYNAMIC_UNIFORM_BUFFERS = 8;
-  const FORMAT = { desktop: 'SF_WEBGPU_SM5', mobile: 'SF_WEBGPU_ES3_1' };
-  const PLATFORM = { desktop: 'SP_WEBGPU_SM5', mobile: 'SP_WEBGPU_ES3_1' };
+  // The page's tier ids (wasm-compat.js pickTier): forward (once mobile), deferred, desktop
+  const FORMAT = { desktop: 'SF_WEBGPU_SM5', forward: 'SF_WEBGPU_ES3_1', deferred: 'SF_WEBGPU_ES3_1_DEFERRED' };
+  const PLATFORM = { desktop: 'SP_WEBGPU_SM5', forward: 'SP_WEBGPU_ES3_1', deferred: 'SP_WEBGPU_ES3_1_DEFERRED' };
 
   const marks = { script: now() };
   let device = null;
@@ -136,11 +139,14 @@
   let kickTaken = null;
   const takenKick = new Promise((resolve) => { kickTaken = resolve; });
 
-  // The tier from the start arguments the compat check picked, or from the link's own ?args=; unknown asks for both tiers'
-  // features and limits (the RHI takes a device with more than it wants) and uses no pack
+  // The tier from the start arguments the compat check picked, or from the link's own ?args= (wasm-compat.js tierArgs: a deferred
+  // start passes -WebGPUMobileDeferred -WebGPUNoSM5, a forward one -WebGPUNoMobileDeferred -WebGPUNoSM5, so -WebGPUNoSM5 alone
+  // leaves the deferred tier open and says nothing); unknown asks for every tier's features and limits (the RHI takes a device
+  // with more than it wants) and uses no pack
   const tierOf = (args) => {
     const all = (args || []).concat((query.get('args') || '').split(' '));
-    return all.includes('-WebGPUSM5') ? 'desktop' : all.includes('-WebGPUNoSM5') ? 'mobile' : 'both';
+    return all.includes('-WebGPUSM5') ? 'desktop' : all.includes('-WebGPUMobileDeferred') ? 'deferred'
+      : all.includes('-WebGPUNoMobileDeferred') ? 'forward' : 'both';
   };
 
   // ---- the pack: its listing entry and its stamp ----
@@ -184,9 +190,10 @@
   // names the tier, starts its pack's fetch at once
   if (mode === 'replay') {
     listing.then((entries) => {
-      const tiers = ['desktop', 'mobile'].filter((t) => packEntry(entries, t));
-      const named = query.get('tier') === 'desktop' || (query.get('args') || '').includes('-WebGPUSM5') ? 'desktop'
-        : query.get('tier') === 'mobile' || (query.get('args') || '').includes('-WebGPUNoSM5') ? 'mobile' : '';
+      const tiers = ['desktop', 'deferred', 'forward'].filter((t) => packEntry(entries, t));
+      const asked = query.get('tier') === 'mobile' ? 'forward' : query.get('tier');
+      const linked = tierOf([]);
+      const named = FORMAT[asked] ? asked : linked !== 'both' ? linked : '';
       const early = tiers.length === 1 ? tiers[0] : (named && tiers.includes(named) ? named : '');
       if (early) { marks.pack_early = early; fetchPack(early, entries); }
     });
@@ -223,7 +230,7 @@
   async function createDevice(tier) {
     const adapter = await navigator.gpu.requestAdapter(ADAPTER_OPTIONS);
     if (!adapter) { say('no_adapter'); return null; }
-    const desktop = tier !== 'mobile';
+    const desktop = tier === 'desktop' || tier === 'both';
     const requiredFeatures = FEATURES.concat(desktop ? DESKTOP_FEATURES : []).filter((f) => adapter.features.has(f));
     const requiredLimits = {};
     for (const k of LIMITS.concat(desktop ? DESKTOP_LIMITS : [])) {

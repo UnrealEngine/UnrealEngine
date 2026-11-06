@@ -246,14 +246,15 @@ function showToast() {
 }
 // GPU failures the page recovers from (Build/Template's part of the web RHI's hooks, WebGPUPipelines.cpp and WebGPUDevice.cpp):
 // - a pipeline whose creation failed validation (a GPU short of a limit or a storage format a shader needs): the RHI skips it
-//   (r.WebGPU.SkipFailedPipelines) and calls ueOnWebGPUPipelineFailed. On the desktop renderer a compute or frame-critical
-//   failure reloads the page once on the mobile renderer, for this tab's session (sessionStorage: a saved menu choice stands).
-//   On the mobile renderer a frame-critical failure stops the game with a message instead of drawing broken frames; any other
-//   failure is logged (PAGE PIPELINE_FAILED) and the game goes on. <meta name="ue-pipeline-fallback">: mobile (the default)
-//   or off (log only). A harness run reloads only with ?pipelinefallback=1
+//   (r.WebGPU.SkipFailedPipelines) and calls ueOnWebGPUPipelineFailed (kind, entry, message, fallback): fallback is true on the
+//   deferred and desktop renderers, where a compute or frame-critical failure reloads the page once on the forward renderer,
+//   for this tab's session (sessionStorage: a saved menu choice stands). On the forward renderer a frame-critical failure
+//   stops the game with a message instead of drawing broken frames; any other failure is logged (PAGE PIPELINE_FAILED) and the
+//   game goes on. <meta name="ue-pipeline-fallback">: mobile (the default: the reload on the forward renderer; forward is the
+//   same) or off (log only). A harness run reloads only with ?pipelinefallback=1
 // - a lost device: the RHI calls ueOnWebGPUDeviceLost before its fatal error. <meta name="ue-device-lost">: stop (the default:
-//   the error card, as before) or reload (the page reloads, on the mobile renderer after a desktop start; a second loss within
-//   a minute, a harness run, or a page that cannot keep the marker stops on the card)
+//   the error card, as before) or reload (the page reloads, on the forward renderer after a deferred or desktop start; a
+//   second loss within a minute, a harness run, or a page that cannot keep the marker stops on the card)
 // The next load says what happened in a toast after the cover lifts
 const gpuFallbackKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.gpuFallback';
 const gpuRestartKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.gpuRestart';
@@ -263,8 +264,9 @@ var recovering = false;   // a reload is under way: later errors are this failur
   try { restart = sessionStorage.getItem(gpuRestartKey); sessionStorage.removeItem(gpuRestartKey); } catch (e) { restart = null; }
   if (!restart) return;
   console.log('PAGE RESTART ' + restart);
-  if (restart === 'pipeline') toast("Switched to the mobile renderer: this GPU couldn't run the desktop one.");
-  else if (restart === 'device-lost-mobile') toast('The graphics device was lost, so the game restarted on the mobile renderer.');
+  if (restart === 'pipeline' || restart === 'pipeline-desktop') toast("Switched to the forward renderer: this GPU couldn't run the desktop one.");
+  else if (restart === 'pipeline-deferred') toast("Switched to the forward renderer: this GPU couldn't run the deferred one.");
+  else if (restart === 'device-lost-mobile' || restart === 'device-lost-forward') toast('The graphics device was lost, so the game restarted on the forward renderer.');
   else if (restart === 'device-lost') toast('The graphics device was lost, so the game restarted.');
 })();
 function restartPage(marker, fallback, line) {
@@ -279,14 +281,21 @@ function restartPage(marker, fallback, line) {
   cover.hidden = false;
   cover.classList.remove('lifting', 'click');
   hint.hidden = true;
-  $('progress-text').textContent = T(fallback ? 'Switching to the mobile renderer...' : 'Restarting...');
+  $('progress-text').textContent = T(fallback ? 'Switching to the forward renderer...' : 'Restarting...');
   if (document.pointerLockElement) document.exitPointerLock();
   setTimeout(() => location.reload(), 1500);
   return true;
 }
 const fellBack = () => { try { return !!sessionStorage.getItem(gpuFallbackKey); } catch (e) { return true; } };
-// The kernels whose loss leaves no usable frame: without instance culling the mobile scene is garbled, without it or the light
-// grid the desktop frame is black. A render pipeline loses one material; three, the frame
+// The renderer this start runs, from the switches the page passed (wasm-compat.js tierArgs): desktop, deferred or forward
+const runningTier = () => {
+  const a = (window.Module && window.Module.arguments) || [];
+  // wasm-compat.js knows the stage's tiers, so a start without tier switches (the project's own tier) is not taken for forward
+  if (window.ueCompat && typeof window.ueCompat.runningTier === 'function') return window.ueCompat.runningTier(a);
+  return a.includes('-WebGPUSM5') ? 'desktop' : a.includes('-WebGPUMobileDeferred') ? 'deferred' : 'forward';
+};
+// The kernels whose loss leaves no usable frame: without instance culling the forward scene is garbled, without it or the light
+// grid the deferred or desktop frame is black. A render pipeline loses one material; three, the frame
 const frameCritical = [
   { kind: 'compute', entry: /^(InstanceCull|GPUScene)/, what: 'GPU scene culling' },
   { kind: 'compute', entry: /^LightGrid/, what: 'the light grid' },
@@ -294,16 +303,19 @@ const frameCritical = [
 ];
 const pipelineFailures = { render: 0, compute: 0 };
 const appleShaderFixes = 27;   // the Safari and iOS version with the shader validation fixes named below
-window.ueOnWebGPUPipelineFailed = (kind, entry, message, desktop) => {
+window.ueOnWebGPUPipelineFailed = (kind, entry, message, fallback) => {
   const test = /TestFailPipeline/.test((window.Module && window.Module.arguments || []).join(' '));   // the RHI's repro switch
   pipelineFailures[kind] = (pipelineFailures[kind] || 0) + 1;
-  console.log('PAGE PIPELINE_FAILED ' + kind + ' ' + (entry || '-') + (desktop ? ' desktop' : ' mobile') + (test ? ' (test)' : '') + ': ' + String(message || '').slice(0, 300));
+  // fallback: the RHI runs the deferred or the desktop renderer (the switches say which; with neither, the engine started its
+  // desktop tier by itself, as a true fourth argument meant before the deferred tier)
+  const tier = fallback ? (runningTier() === 'deferred' ? 'deferred' : 'desktop') : 'forward';
+  console.log('PAGE PIPELINE_FAILED ' + kind + ' ' + (entry || '-') + ' ' + tier + (test ? ' (test)' : '') + ': ' + String(message || '').slice(0, 300));
   if (pageMeta('ue-pipeline-fallback', 'mobile') === 'off' || failed || recovering) return;
   const critical = frameCritical.find((c) => c.kind === kind && c.entry.test(entry || '') && pipelineFailures[kind] >= (c.count || 1));
-  if (desktop && (critical || kind === 'compute') && !fellBack() && (!harness || query.get('pipelinefallback') === '1')) {
-    if (restartPage('pipeline', { why: 'pipeline', kind, entry: entry || kind, at: Date.now() }, 'PAGE PIPELINE_FALLBACK mobile (' + (entry || kind) + ')')) return;
+  if (fallback && (critical || kind === 'compute') && !fellBack() && (!harness || query.get('pipelinefallback') === '1')) {
+    if (restartPage('pipeline-' + tier, { why: 'pipeline', from: tier, kind, entry: entry || kind, at: Date.now() }, 'PAGE PIPELINE_FALLBACK forward from ' + tier + ' (' + (entry || kind) + ')')) return;
   }
-  if (critical && !desktop) {
+  if (critical && !fallback) {
     const game = document.title && !document.title.includes('%') ? document.title : 'the game';
     // Safari and iOS before 27 reject some valid web shaders (WebKit 176473479 binary arithmetic, 177008615 identifiers,
     // 177012957 short-circuit && and ||, fixed in 27.0), so there the likely cause is the system, not the GPU: the stop names the
@@ -336,9 +348,10 @@ window.ueOnWebGPUDeviceLost = (reason, message) => {
   let last = 0;
   try { last = Number(sessionStorage.getItem(lastKey)) || 0; sessionStorage.setItem(lastKey, String(Date.now())); } catch (e) { return false; }
   if (Date.now() - last < 60000) return false;   // twice in a minute: the card
-  const desktop = ((window.Module && window.Module.arguments) || []).includes('-WebGPUSM5') && !fellBack();
-  return restartPage(desktop ? 'device-lost-mobile' : 'device-lost', desktop ? { why: 'device-lost', at: Date.now() } : null,
-    'PAGE DEVICE_LOST reload' + (desktop ? ' on the mobile renderer' : ''));
+  const from = runningTier();
+  const upper = from !== 'forward' && !fellBack();
+  return restartPage(upper ? 'device-lost-forward' : 'device-lost', upper ? { why: 'device-lost', from, at: Date.now() } : null,
+    'PAGE DEVICE_LOST reload' + (upper ? ' on the forward renderer (from ' + from + ')' : ''));
 };
 
 // The start-up steps, in order; the loader sets each one's state ('active', 'done', 'warn') and a detail line

@@ -108,8 +108,9 @@ window.ueCompat = (() => {
   // <meta name="ue-texture-sets" content="bc=texture-compression-bc;astc=texture-compression-astc">: the game plays the first set
   // whose features the adapter has, and ?textures=<name> plays that one (where the adapter has its features). The loader passes
   // the engine and the data cache only the chosen set's files. Without the tag the stage has one set, ue-texture-formats.
-  // "@mobile" after a set's features: the set runs the mobile renderer only (its cook's desktop-tier files differ from the
-  // stage's, which UAT keeps), so startArgs passes it -WebGPUNoSM5 whatever the tier pick
+  // "@mobile" after a set's features: the set runs the mobile forward renderer only (its cook's desktop-tier and deferred-tier
+  // files differ from the stage's, which UAT keeps), so startArgs passes it -WebGPUNoMobileDeferred -WebGPUNoSM5 whatever the
+  // tier pick
   const textureSets = setting('ue-texture-sets', '').split(';').map((s) => s.trim()).filter(Boolean).map((s) => {
     const [name, spec] = s.split('=');
     const [features, flag] = (spec || '').split('@');
@@ -431,74 +432,118 @@ window.ueCompat = (() => {
     return floor && timedFloor > 0 && floor > pick ? floor : pick;
   }
 
-  // The renderer and preset from the adapter's features and the same GPU check. The desktop tier
-  // needs subgroups, clip-distances and
-  // texture-formats-tier2, and a stage cooked for it: wasm-tiers.json at the stage root lists
-  // "shaderPlatforms": ["ES3_1", "SM5"] (or "sm5": true); a stage without the file is mobile only, so this is a no-op there. One
-  // -WebGPUSM5 cook serves both tiers. The RHI checks its limits again and stays on ES3_1 if they fall short. Medium is the
-  // only validated desktop level. Slower GPUs than the
-  // threshold below stay on the mobile renderer, whose first start is Low. Firefox has no subgroups, so it stays mobile.
-  // ?tier=desktop|mobile and a game menu's choice (localStorage ue.<project>.renderer, written by the game) override the pick
+  // The renderer and preset from the adapter's features and the same GPU check. Three tiers, page ids forward (alias mobile),
+  // deferred and desktop. wasm-tiers.json at the stage root lists the stage's shader platforms: "ES3_1" (mobile forward,
+  // always), "ES3_1_DEFERRED" (mobile deferred, SP_WEBGPU_ES3_1_DEFERRED: the project's bTargetMobileDeferredTier, also
+  // "deferred": true) and "SM5" (the desktop tier: the project's bTargetDesktopTier opt-in, also "sm5": true); a stage without
+  // the file is forward only, so this is a no-op there. One cook carries every tier the stage lists.
+  // The pick: forward on phones and tablets (iPhone, iPad and Android user agents: no GPU check there), on GPUs below the GPU
+  // check's class and without a timing; deferred on desktop-class GPUs (the desktop steps below); desktop only where the stage
+  // has SM5 (the project opted in), on a desktop-class GPU with subgroups, clip-distances and texture-formats-tier2. The RHI
+  // checks its limits again and stays on ES3_1 if they fall short. Medium is the only validated desktop level. Firefox has no
+  // subgroups, so it never gets the desktop tier.
+  // ?tier=forward|mobile|deferred|desktop and a game menu's choice (localStorage ue.<project>.renderer, written by the game)
+  // override the pick, for tiers the stage has (desktop on a stage without SM5 asks for deferred, deferred on a stage without
+  // it gives forward)
   // shader-f16 is not needed. The WGSL shader format compiles every shader without 16-bit
   // types (ShaderFormatWGSL.cpp bEnable16bitTypes = false) and the RHI never requests it; Linux Chrome on an L4 or L40S offers no
   // shader-f16 and ran the SM5 tier with 0 WebGPU errors
   const desktopFeatures = ['subgroups', 'clip-distances', 'texture-formats-tier2'];
   // the check's ms per draw: L40S 0.109 (cloud, 3 runs), L4 0.327-0.329 (cloud) and 0.354-0.403 (Windows Chrome). Desktop
-  // Medium at 0.42 or less, just above the L4's slowest reading; slower GPUs stay mobile. No High bucket: only Medium is validated
+  // Medium at 0.42 or less, just above the L4's slowest reading; slower GPUs stay forward. No High bucket: only Medium is validated
   // <meta name="ue-desktop-tiers" content="0.22=High,0.42=Medium"> (strictest first) replaces the steps for a project that has
-  // validated more presets on the desktop tier
+  // validated more presets on the desktop tier. The loosest step is also the deferred tier's GPU class
   const tierSteps = (text, fallback) => {
     const steps = String(text || '').split(',').map((s) => s.trim().split('=')).filter((p) => p.length === 2 && Number(p[0]) > 0 && /^[A-Za-z0-9_]+$/.test(p[1].trim()))
       .map(([ms, preset]) => ({ ms: Number(ms), preset: preset.trim() })).sort((a, b) => a.ms - b.ms);
     return steps.length ? steps : fallback;
   };
   const desktopTiers = tierSteps(setting('ue-desktop-tiers', ''), [{ ms: 0.42, preset: 'Medium' }]);
-  // The mobile
-  // renderer's first start by GPU class too. A GPU whose check reads 0.2 ms per draw or less (RTX 5080 0.164, L40S 0.110) starts
-  // at High (an RTX 5080 held 16.7 ms through a heavy physics scene at every preset on ES3_1); slower ones keep Low.
+  // The mobile renderers' first start (forward and deferred) by GPU class too. A GPU whose check reads 0.2 ms per draw or less
+  // (RTX 5080 0.164, L40S 0.110) starts at High (an RTX 5080 held 16.7 ms through a heavy physics scene at every preset on
+  // ES3_1); slower ones keep Low.
   // A game applies it on the first start of a tier only, so a menu choice stands
   // <meta name="ue-mobile-tiers">, in the same form, replaces these steps
   const mobileTiers = tierSteps(setting('ue-mobile-tiers', ''), [{ ms: 0.2, preset: 'High' }]);
-  // <meta name="ue-default-tier" content="mobile">: the desktop tier only where it is asked for (?tier=desktop or a game menu's
-  // choice), at its GPU class's preset; auto (the default) lets the GPU class pick it
-  const defaultTier = setting('ue-default-tier', 'auto');
+  // <meta name="ue-default-tier">: auto (the default) lets the GPU class pick; deferred: no automatic desktop tier (only on
+  // ?tier=desktop or a game menu's choice); forward (or mobile): the forward renderer unless the link or the menu asks for another
+  const defaultTier = (() => { const t = setting('ue-default-tier', 'auto'); return t === 'mobile' ? 'forward' : t; })();
   let stageTiers = null;
+  let stageNow = null;  // wasm-tiers.json once read (runningTier)
   function tiers() {
     if (!stageTiers) {
-      stageTiers = fetch('wasm-tiers.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({}));
+      stageTiers = fetch('wasm-tiers.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({}))
+        .then((s) => { stageNow = s; return s; });
     }
     return stageTiers;
   }
+  // What wasm-tiers.json says the stage was cooked for
+  function stageHas(stage) {
+    const platforms = stage && Array.isArray(stage.shaderPlatforms) ? stage.shaderPlatforms : [];
+    return {
+      sm5: !!stage && (stage.sm5 === true || platforms.includes('SM5')),
+      deferred: !!stage && (stage.deferred === true || platforms.includes('ES3_1_DEFERRED')),
+    };
+  }
+  // The renderer a start runs, from its tier switches (tierArgs). A start without them (?compat=1, a harness run without ?tier=)
+  // runs the project's own tier, which the engine starts by itself: desktop or deferred when the stage has it, else forward.
+  // -WebGPUNoSM5 alone says forward only on a stage without the deferred tier (an older page's forward start)
+  function runningTier(args) {
+    const a = args || [];
+    const has = stageHas(stageNow);
+    if (a.includes('-WebGPUSM5')) return 'desktop';
+    if (a.includes('-WebGPUMobileDeferred')) return 'deferred';
+    if (a.includes('-WebGPUNoMobileDeferred') || (a.includes('-WebGPUNoSM5') && !has.deferred)) return 'forward';
+    return has.sm5 && !a.includes('-WebGPUNoSM5') ? 'desktop' : has.deferred ? 'deferred' : 'forward';
+  }
+  // A tier id from the link or the menu: forward, deferred, desktop, or '' (mobile is forward's old name)
+  const tierId = (t) => { const v = String(t || '').toLowerCase(); return v === 'mobile' ? 'forward' : ['forward', 'deferred', 'desktop'].includes(v) ? v : ''; };
+  // A phone or a tablet: the forward renderer, without the GPU check
+  const handheld = () => { const b = browser(); return b.os === 'Android' || b.os === 'iOS'; };
   // Storage keys of this project's page (two projects on one host keep their own choices)
   const storageKey = (name) => 'ue.' + ((document.querySelector('meta[name=ue-project]') || {}).content || 'game') + '.' + name;
-  // This tab fell back to the mobile renderer after a GPU failure on the desktop one (wasm-play.js ueOnWebGPUPipelineFailed and
-  // ueOnWebGPUDeviceLost, sessionStorage for this tab only): the pick follows it, whatever the menu or the link asks, so it cannot loop
+  // This tab fell back to the forward renderer after a GPU failure on the deferred or desktop one (wasm-play.js
+  // ueOnWebGPUPipelineFailed and ueOnWebGPUDeviceLost, sessionStorage for this tab only): the pick follows it, whatever the menu
+  // or the link asks, so it cannot loop
   function gpuFallback() {
     try { return JSON.parse(sessionStorage.getItem(storageKey('gpuFallback')) || 'null'); } catch (e) { return null; }
   }
+  // The link's or the menu's tier (?tier= first)
+  function chosenTier() {
+    let choice = tierId(query.get('tier'));
+    if (!choice) { try { choice = tierId(localStorage.getItem(storageKey('renderer'))); } catch (e) { choice = ''; } }
+    return choice;
+  }
   function pickTier(adapter, ms, stage) {
     const missing = adapter ? desktopFeatures.filter(f => !adapter.features.includes(f)) : desktopFeatures;
-    let choice = query.get('tier') || '';
-    if (!choice) { try { choice = localStorage.getItem(storageKey('renderer')) || ''; } catch (e) { choice = ''; } }
+    const { sm5, deferred } = stageHas(stage);
+    let choice = chosenTier();
     const mobileStep = ms > 0 ? mobileTiers.find(t => ms <= t.ms) : null;
-    const mobile = (why) => ({ tier: 'mobile', preset: mobileStep ? mobileStep.preset : null, why });
-    const sm5 = stage && (stage.sm5 === true || (Array.isArray(stage.shaderPlatforms) && stage.shaderPlatforms.includes('SM5')));
-    if (!sm5) return mobile('this build has the mobile renderer only');
+    const forward = (why) => ({ tier: 'forward', preset: mobileStep ? mobileStep.preset : null, why });
+    const deferredTier = (why) => ({ tier: 'deferred', preset: mobileStep ? mobileStep.preset : null, why });
+    const desktop = (why) => ({ tier: 'desktop', preset: (desktopTiers.find(t => ms <= t.ms) || desktopTiers[desktopTiers.length - 1]).preset, why });
+    if (!sm5 && !deferred) return forward('this build has the forward renderer only');
     const fell = gpuFallback();
-    if (fell) return mobile('switched to the mobile renderer for this session (' + (fell.why === 'device-lost' ? 'the graphics device was lost' : "this GPU couldn't build " + (fell.entry || 'a pipeline')) + ')');
-    if (choice === 'mobile') return mobile('chosen in the menu');
-    if (missing.length) return mobile('the GPU has no ' + missing.join(', '));
-    if (choice === 'desktop') return { tier: 'desktop', preset: (desktopTiers.find(t => ms <= t.ms) || desktopTiers[desktopTiers.length - 1]).preset, why: 'chosen in the menu' };
-    if (defaultTier === 'mobile') return mobile('the mobile renderer by default (ue-default-tier; the desktop tier on ?tier=desktop or the menu)');
-    if (!(ms > 0)) return mobile('no GPU timing');
-    const step = desktopTiers.find(t => ms <= t.ms);
-    return step ? { tier: 'desktop', preset: step.preset, why: 'GPU class' } : { ...mobile('a GPU below the desktop tier\'s class'), byTiming: true };
+    if (fell) return forward('switched to the forward renderer for this session (' + (fell.why === 'device-lost' ? 'the graphics device was lost' : "this GPU couldn't build " + (fell.entry || 'a pipeline')) + ')');
+    if (choice === 'desktop' && !sm5) choice = 'deferred';
+    if (choice === 'forward') return forward('chosen in the menu');
+    if (choice === 'deferred') return deferred ? deferredTier('chosen in the menu') : forward('this build has no deferred renderer');
+    if (choice === 'desktop') return missing.length ? (deferred ? deferredTier('the GPU has no ' + missing.join(', ')) : forward('the GPU has no ' + missing.join(', '))) : desktop('chosen in the menu');
+    if (handheld()) return forward('a phone or tablet');
+    if (defaultTier === 'forward') return forward('the forward renderer by default (ue-default-tier; another tier on ?tier= or the menu)');
+    if (!deferred && missing.length) return forward('the GPU has no ' + missing.join(', '));
+    if (!(ms > 0)) return forward('no GPU timing');
+    if (!desktopTiers.some(t => ms <= t.ms)) return { ...forward('a GPU below the ' + (deferred ? 'deferred' : 'desktop') + ' tier\'s class'), byTiming: true };
+    if (sm5 && !missing.length && defaultTier === 'auto') return desktop('GPU class');
+    if (deferred) return deferredTier('GPU class' + (sm5 && missing.length ? ' (the GPU has no ' + missing.join(', ') + ')' : ''));
+    return forward('the desktop tier only on ?tier=desktop or the menu (ue-default-tier)');
   }
 
   // The start arguments from the GPU check (the loader appends them before the game starts): -WebScreenPercentage=NN, applied
-  // once, on the first start, and the tier's -WebGPUSM5 and -WebQualityPreset=.
+  // once, on the first start, and the tier's switches (tierArgs) and -WebQualityPreset=.
   // The check (a second WebGPU device, 0.5-3 s) runs only where its result is read: for the tier pick when the
-  // stage has two tiers (wasm-tiers.json), and for the starting resolution only with <meta name="ue-gpucheck" content="1">
+  // stage has more than one tier (wasm-tiers.json) and the device is no phone or tablet, and for the starting resolution only
+  // with <meta name="ue-gpucheck" content="1">
   // or ?gpucheck=1 (the 6 ms budget below was fitted to one game's scene). The check runs on a first visit only, started with the adapter probe so it overlaps the downloads;
   // the pick is kept in localStorage and passed again on later visits (a visit whose kept timing alone holds a GPU off the
   // desktop tier checks again and keeps the faster reading; the game ignores the resolution once its settings
@@ -506,25 +551,39 @@ window.ueCompat = (() => {
   // value. pick() describes the result for the loading screen's step
   let started = null;
   let picked = { source: 'none' };
-  // The mobile pick passes -WebGPUNoSM5: the engine starts the desktop tier by itself when the project targets it
-  // (bTargetDesktopTier, WebGPUDevice.cpp), so without the switch a mobile pick on a two-tier stage still ran SM5 (
-  // ?tier=mobile logged "-WebGPUSM5: the desktop tier runs")
-  // The mobile tier runs 2 task-graph workers (-WebWorkerThreads; the engine's Workers see the host's core count, up to 12).
+  // Every pick names its tier in full, since the engine starts a tier by itself when the project targets it
+  // (bTargetDesktopTier, bTargetMobileDeferredTier, WebGPUDevice.cpp): without -WebGPUNoSM5 a mobile pick on a two-tier stage
+  // still ran SM5 (?tier=mobile logged "-WebGPUSM5: the desktop tier runs"). Forward: -WebGPUNoMobileDeferred -WebGPUNoSM5;
+  // deferred: -WebGPUMobileDeferred -WebGPUNoSM5; desktop: -WebGPUSM5, plus -WebGPUNoMobileDeferred on a stage with the deferred
+  // tier (where the RHI's limits keep it on ES3_1, it runs forward), so on such a stage every start passes one of the two
+  // deferred switches
+  // The forward tier runs 2 task-graph workers (-WebWorkerThreads; the engine's Workers see the host's core count, up to 12).
   // Every thread is a Worker that holds its own instance of the module (Chrome: about 20 MiB each; WebKit also copies the
   // module's data and table into each one). Lyra, iPhone emulation: 37 -> 23 Workers, renderer Pss in the match -377 MiB,
   // READY 0.7 s sooner (EMA run-b91e6145ec8b88e1). ?threads=all keeps the default
   const mobileThreadArgs = () => (query.get('threads') === 'all' ? [] : ['-WebWorkerThreads=2']);
-  function tierArgs(t) {
-    if (t.tier === 'desktop') return ['-WebGPUSM5', '-WebQualityPreset=' + t.preset];
-    return ['-WebGPUNoSM5'].concat(t.preset ? ['-WebQualityPreset=' + t.preset] : [], mobileThreadArgs());
+  const forwardArgs = () => ['-WebGPUNoMobileDeferred', '-WebGPUNoSM5'];
+  function tierArgs(t, stage) {
+    const preset = t.preset ? ['-WebQualityPreset=' + t.preset] : [];
+    // -WebGPUNoMobileDeferred on every desktop start: where the RHI's limits keep it on ES3_1 it runs forward, never a deferred
+    // tier the project targets but the stage may lack the shaders for
+    if (t.tier === 'desktop') return ['-WebGPUSM5', '-WebGPUNoMobileDeferred'].concat(preset);
+    if (t.tier === 'deferred') return ['-WebGPUMobileDeferred', '-WebGPUNoSM5'].concat(preset);
+    return forwardArgs().concat(preset, mobileThreadArgs());
   }
-  // Harness runs skip the GPU check but keep an explicit ?tier= (the play fixture's tier arms)
-  function harnessTierArgs() {
-    const choice = query.get('tier');
-    if (choice === 'desktop' && gpuFallback()) { picked = { ...picked, tier: 'mobile', why: 'the GPU fallback of this session' }; return ['-WebGPUNoSM5'].concat(mobileThreadArgs()); }
-    if (choice === 'desktop') { picked = { ...picked, tier: 'desktop', why: '?tier=desktop' }; return ['-WebGPUSM5']; }
-    if (choice === 'mobile') { picked = { ...picked, tier: 'mobile', why: '?tier=mobile' }; return ['-WebGPUNoSM5'].concat(mobileThreadArgs()); }
-    return [];
+  // Harness runs skip the GPU check but keep an explicit ?tier= (the play fixture's tier arms), within the stage's tiers and
+  // this tab's GPU fallback; without ?tier= the tier is the project's (the engine's own start)
+  async function harnessTierArgs() {
+    const choice = tierId(query.get('tier'));
+    // no ?tier=: the project's own tier, except after this tab's GPU fallback (forward, so a failing tier is not started again)
+    if (!choice) { await tiers(); return gpuFallback() ? forwardArgs() : []; }
+    const stage = await tiers();
+    const { sm5, deferred } = stageHas(stage);
+    const asked = choice === 'desktop' && !sm5 && deferred ? 'deferred' : choice;
+    const tier = asked !== 'forward' && gpuFallback() ? 'forward' : asked === 'deferred' && !deferred ? 'forward' : asked;
+    const why = tier !== asked ? (gpuFallback() ? 'the GPU fallback of this session' : 'this build has no ' + asked + ' renderer') : '?tier=' + query.get('tier');
+    picked = { ...picked, tier, why };
+    return tierArgs({ tier }, stage);
   }
   // A stage cooked with ASTC textures (ue-texture-formats names texture-compression-astc) passes -WebGPUASTC: the RHI asks for
   // ASTC by itself only on an adapter without BC, so on one with both (iPhones, Apple silicon Macs) every ASTC texture had
@@ -540,26 +599,33 @@ window.ueCompat = (() => {
       const forcedSp = Number(query.get('sp'));
       const forced = forcedSp >= 50 && forcedSp <= 200 ? forcedSp : null;
       const benchMode = !!query.get('bench');
-      if (query.get('compat') === '1') return [];
+      // the compatibility report's start: the project's own tier, except after this tab's GPU fallback (forward); the stage's
+      // tiers are read first so wasm-play.js runningTier knows the tier a start without switches runs
+      if (query.get('compat') === '1') { await tiers(); return gpuFallback() ? forwardArgs() : []; }
       const set = textureSets.length ? await textureSet() : null;
       if (set && set.mobileOnly) {
-        picked = { source: forced ? 'forced' : 'none', screen_percentage: forced, tier: 'mobile', why: 'the ' + set.name + ' texture set has the mobile renderer only' };
+        picked = { source: forced ? 'forced' : 'none', screen_percentage: forced, tier: 'forward', why: 'the ' + set.name + ' texture set has the forward renderer only' };
         console.log('WEB_TIER ' + JSON.stringify(picked));
-        return (forced ? ['-WebScreenPercentage=' + forced] : []).concat(['-WebGPUNoSM5']);
+        return (forced ? ['-WebScreenPercentage=' + forced] : []).concat(forwardArgs());
       }
       if (query.get('harness') === '1' && query.get('gpucheck') !== '1' && !benchMode) {
-        if (forced) { picked = { source: 'forced', screen_percentage: forced }; return ['-WebScreenPercentage=' + forced].concat(harnessTierArgs()); }
+        if (forced) { picked = { source: 'forced', screen_percentage: forced }; return ['-WebScreenPercentage=' + forced].concat(await harnessTierArgs()); }
         return harnessTierArgs();
       }
       // ?sp=NN and ?bench= set the resolution only; the tier is still picked (a desktop machine keeps the desktop
       // renderer, and the bench measures the tier a player gets). The bench runs fresh each time (no stored value)
       const stage = await tiers();
-      const sm5 = stage && (stage.sm5 === true || (Array.isArray(stage.shaderPlatforms) && stage.shaderPlatforms.includes('SM5')));
+      const { sm5, deferred } = stageHas(stage);
       const resolution = benchMode || query.get('gpucheck') === '1' || (document.querySelector('meta[name=ue-gpucheck]') || {}).content === '1';
       const spArgs = (sp) => (forced ? ['-WebScreenPercentage=' + forced] : resolution && sp ? ['-WebScreenPercentage=' + sp] : []);
-      if (!sm5 && !resolution) {
-        picked = forced ? { source: 'forced', screen_percentage: forced, tier: 'mobile' } : { source: 'none', tier: 'mobile' };
-        return spArgs(null).concat(mobileThreadArgs());
+      // No GPU check where nothing reads it: a forward-only stage, a tab after its GPU fallback, and a phone or tablet that asks
+      // for no other tier (forward)
+      const asked = chosenTier();
+      if (!resolution && (!(sm5 || deferred) || gpuFallback() || (handheld() && (!asked || asked === 'forward')))) {
+        const tier = pickTier(null, 0, stage);
+        picked = { source: forced ? 'forced' : 'none', ...(forced ? { screen_percentage: forced } : {}), ...tier };
+        if (sm5 || deferred) console.log('WEB_TIER ' + JSON.stringify(picked));
+        return spArgs(null).concat(tierArgs(tier, stage));
       }
       let stored = null;
       if (!benchMode) { try { stored = JSON.parse(localStorage.getItem(storageKey('gpucheck')) || 'null'); } catch (e) { stored = null; } }
@@ -583,9 +649,9 @@ window.ueCompat = (() => {
         const kept = timedFloor > 0 ? pickScreenPercentage({ ms }, timed) || stored.screen_percentage : stored.screen_percentage;
         picked = { source: forced ? 'forced' : 'stored', ms, stored_ms: stored.ms, recheck, screen_percentage: forced || (resolution ? kept : null), ...tier };
         console.log('WEB_TIER ' + JSON.stringify(picked));
-        return spArgs(kept).concat(tierArgs(tier));
+        return spArgs(kept).concat(tierArgs(tier, stage));
       }
-      if (gpu.message) return spArgs(null);
+      if (gpu.message) return spArgs(null).concat(forwardArgs());
       const bench = await gpuBench();
       const sp = pickScreenPercentage(bench);
       const tier = pickTier(gpu.adapter, bench && bench.ms, stage);
@@ -594,7 +660,7 @@ window.ueCompat = (() => {
       if (sp && !benchMode && !forced) {
         try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ screen_percentage: sp, ms: bench.ms, at: Date.now() })); } catch (e) { /* private window */ }
       }
-      return spArgs(sp).concat(tierArgs(tier));
+      return spArgs(sp).concat(tierArgs(tier, stage));
     })().then((args) => textureArgs(args));
     return started;
   }
@@ -702,7 +768,7 @@ window.ueCompat = (() => {
         pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded' } };
   }
 
-  return { check, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
+  return { check, probe, report, warnings, browser, gpuBench, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets

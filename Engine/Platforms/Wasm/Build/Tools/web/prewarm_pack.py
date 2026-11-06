@@ -13,14 +13,16 @@ runs on), the capture's canvas format, the in-flight cap and the per-frame modul
 
   python prewarm_pack.py pack <capture.json>... --stage <staged Wasm dir> --out <dir> [--after-ready S] [--in-flight N]
                               [--module-kb-per-frame KB] [--log <console log of the first capture's load>]
-  python prewarm_pack.py stamp <staged Wasm dir> <mobile|desktop>
+  python prewarm_pack.py stamp <staged Wasm dir> <forward|deferred|desktop>
   python prewarm_pack.py install <pack.json>... --stage <staged Wasm dir>
-  python prewarm_pack.py make --stage <staged Wasm dir> [--tiers desktop,mobile] [--loads 2] [--project-dir <Project>]
+  python prewarm_pack.py make --stage <staged Wasm dir> [--tiers forward,deferred] [--loads 2] [--project-dir <Project>]
                               [--max-pipelines N] [--work <dir>] [--args "<UE arguments, e.g. a map>"]
   python prewarm_pack.py selftest
 
 `install` puts packs into a staged build: the file in <Project>/Content/, its Brotli sibling and its wasm-cache.json entry.
-`make` is the release step: on a machine with a GPU and Chrome it loads the staged build --loads times per tier with
+Tiers are the page's ids (wasm-compat.js): forward (mobile is its old name), deferred and desktop, one pack per shader format.
+`make` is the release step: on a machine with a GPU and Chrome it loads the staged build --loads times per tier (by default
+every tier the stage's wasm-tiers.json lists) with
 `?prewarm=capture` (webrun.py, cold profile, boot fixture), packs the captures, installs the packs into the stage and, with
 --project-dir, copies them to <Project>/Build/Wasm/PipelinePrewarm/ so the next UAT stage carries them. Run it after every
 cook that changes shaders or the game binary: the page ignores a pack whose stamp differs from the stage.
@@ -38,8 +40,24 @@ import sys
 import tempfile
 from pathlib import Path
 
-FORMAT = {"desktop": "SF_WEBGPU_SM5", "mobile": "SF_WEBGPU_ES3_1"}
-PLATFORM = {"desktop": "SP_WEBGPU_SM5", "mobile": "SP_WEBGPU_ES3_1"}
+FORMAT = {"desktop": "SF_WEBGPU_SM5", "forward": "SF_WEBGPU_ES3_1", "deferred": "SF_WEBGPU_ES3_1_DEFERRED"}
+PLATFORM = {"desktop": "SP_WEBGPU_SM5", "forward": "SP_WEBGPU_ES3_1", "deferred": "SP_WEBGPU_ES3_1_DEFERRED"}
+TIER_ALIAS = {"mobile": "forward"}   # the forward tier's id before the deferred tier (older captures and packs)
+
+
+def tier_id(tier):
+    return TIER_ALIAS.get(tier, tier)
+
+
+def stage_tiers(stage: Path):
+    """The tiers a stage was cooked for (UAT's wasm-tiers.json): forward always, deferred and desktop where listed"""
+    try:
+        info = json.loads((stage / "wasm-tiers.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        info = {}
+    platforms = info.get("shaderPlatforms") or []
+    return (["forward"] + (["deferred"] if info.get("deferred") is True or "ES3_1_DEFERRED" in platforms else [])
+            + (["desktop"] if info.get("sm5") is True or "SM5" in platforms else []))
 PIPELINE_KINDS = ("compute", "render")
 
 
@@ -87,7 +105,7 @@ def stamp_files(entries, tier):
     matching absorbs the shaders a recook changes. Without them (an older stage): the files' "url sha1" lines of the game
     binaries and the tier's shader libraries and global shader map, plus the containers' tables of contents for a tier whose
     libraries are inside the containers."""
-    fmt, platform = FORMAT[tier], PLATFORM[tier]
+    fmt, platform = FORMAT[tier_id(tier)], PLATFORM[tier_id(tier)]
     binaries = [e for e in entries if isinstance(e.get("url"), str) and re.search(r"/Binaries/Wasm/[^/]+\.wasm$", e["url"])]
     if binaries and all(e.get("code") for e in binaries):
         return sorted([f"format {fmt}"] + [f"code {e['code']}" for e in binaries])
@@ -182,9 +200,9 @@ def with_content_ids(capture):
 
 
 def build(captures, stamp, after_ready=8.0, in_flight=16, module_kb_per_frame=128, max_pipelines=0):
-    tiers = {c.get("tier") for c in captures}
+    tiers = {tier_id(c.get("tier")) for c in captures}
     if len(tiers) != 1 or next(iter(tiers)) not in FORMAT:
-        raise ValueError(f"the captures must be of one tier (mobile or desktop), not {sorted(map(str, tiers))}")
+        raise ValueError(f"the captures must be of one tier (forward, deferred or desktop), not {sorted(map(str, tiers))}")
     tier = next(iter(tiers))
     canvas = {c.get("canvas_format") for c in captures}
     if len(canvas) != 1:
@@ -300,7 +318,7 @@ def log_counts(path: Path):
 
 def cmd_pack(args):
     captures = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.capture]
-    tier = captures[0].get("tier")
+    tier = tier_id(captures[0].get("tier"))
     if tier not in FORMAT:
         print(f"prewarm_pack: {args.capture[0]} has no tier (the page could not tell the tier from its start arguments)", file=sys.stderr)
         return 2
@@ -366,7 +384,7 @@ def install(stage: Path, packs):
     for pack_path in packs:
         data = Path(pack_path).read_bytes()
         pack = json.loads(data)
-        if pack.get("tier") not in FORMAT or pack.get("stamp") != stamp_of(entries, pack["tier"]):
+        if tier_id(pack.get("tier")) not in FORMAT or pack.get("stamp") != stamp_of(entries, pack["tier"]):
             raise SystemExit(f"prewarm_pack: {pack_path} was made for another build than {stage} (stamp differs)")
         url = f"{project}/Content/WebGPUPrewarm-{pack['format']}.json"
         replace_file(stage / url, data)
@@ -398,7 +416,7 @@ def cmd_make(args):
     webrun = Path(__file__).resolve().parent / "webrun.py"
     entries = with_code(stage, read_listing(stage))
     packs = []
-    for tier in [t.strip() for t in args.tiers.split(",") if t.strip()]:
+    for tier in [tier_id(t.strip()) for t in args.tiers.split(",") if t.strip()] if args.tiers else stage_tiers(stage):
         if tier not in FORMAT:
             raise SystemExit(f"prewarm_pack: unknown tier {tier}")
         captures = []
@@ -406,7 +424,8 @@ def cmd_make(args):
             out = work / f"{tier}-{n + 1}"
             dest = out / "webgpu-capture.json"
             cmd = [sys.executable, str(webrun), "run", "--stage", str(stage), "--fixture", "boot", "--profile", "cold", "--out", str(out),
-                   "--query", f"tier={tier}&prewarm=capture&prewarm_capture_s={args.capture_s}", "--pull", "logs/webgpu-capture.json", str(dest)]
+                   # forward is asked as mobile, its old name, which every page version reads (an older page ignores tier=forward)
+                   "--query", f"tier={'mobile' if tier == 'forward' else tier}&prewarm=capture&prewarm_capture_s={args.capture_s}", "--pull", "logs/webgpu-capture.json", str(dest)]
             if args.args:
                 cmd += ["--args", args.args]
             print("prewarm_pack: " + " ".join(cmd), flush=True)
@@ -502,6 +521,30 @@ def selftest():
         raise AssertionError("mixed tiers accepted")
     except ValueError:
         pass
+    # the deferred tier: its own format, and the forward tier's names (SF_WEBGPU_ES3_1 is a prefix of SF_WEBGPU_ES3_1_DEFERRED)
+    # never count for it, nor its for the forward tier
+    deferred = entries + [{"url": "G/Content/ShaderArchive-G-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.ushaderbytecode", "sha1": "g"},
+                          {"url": "Engine/GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin", "sha1": "h"}]
+    assert {x.split()[1] for x in stamp_files(deferred, "deferred")} == {"a", "g", "h"}, stamp_files(deferred, "deferred")
+    assert {x.split()[1] for x in stamp_files(deferred, "forward")} == {"a", "d"}, stamp_files(deferred, "forward")
+    assert stamp_files(deferred, "mobile") == stamp_files(deferred, "forward"), "mobile is forward's old name"
+    assert stamp_files([dict(e, code="c0de") if e["url"].endswith(".wasm") else e for e in deferred], "deferred") == ["code c0de", "format SF_WEBGPU_ES3_1_DEFERRED"]
+    dpack, _ = build([dict(capture, tier="deferred")], "s", after_ready=1.0)
+    assert dpack["format"] == "SF_WEBGPU_ES3_1_DEFERRED" and dpack["tier"] == "deferred", (dpack["format"], dpack["tier"])
+    fpack, _ = build([dict(capture, tier="mobile"), dict(capture, tier="forward")], "s", after_ready=1.0)
+    assert fpack["format"] == "SF_WEBGPU_ES3_1" and fpack["tier"] == "forward", "mobile and forward captures are one tier"
+    try:
+        build([dict(capture, tier="forward"), dict(capture, tier="deferred")], "s")
+        raise AssertionError("forward and deferred captures mixed")
+    except ValueError:
+        pass
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)
+        assert stage_tiers(stage) == ["forward"], "a stage without wasm-tiers.json is forward only"
+        (stage / "wasm-tiers.json").write_text(json.dumps({"version": 1, "sm5": False, "deferred": True, "shaderPlatforms": ["ES3_1", "ES3_1_DEFERRED"]}))
+        assert stage_tiers(stage) == ["forward", "deferred"], stage_tiers(stage)
+        (stage / "wasm-tiers.json").write_text(json.dumps({"version": 1, "sm5": True, "deferred": True, "shaderPlatforms": ["ES3_1", "ES3_1_DEFERRED", "SM5"]}))
+        assert stage_tiers(stage) == ["forward", "deferred", "desktop"], stage_tiers(stage)
     capped, report3 = build([capture], "s", after_ready=1.0, max_pipelines=2)
     assert [p["id"] for p in capped["pipelines"]] == ["r3", "c4"] and report3["pipelines_dropped_by_cap"] == 1, capped["pipelines"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -538,7 +581,7 @@ def main():
     i.add_argument("--stage", required=True)
     m = sub.add_parser("make", help="capture, pack and install for a staged build (needs a GPU and Chrome)")
     m.add_argument("--stage", required=True)
-    m.add_argument("--tiers", default="desktop,mobile")
+    m.add_argument("--tiers", default="", help="forward, deferred, desktop (default: the tiers of the stage's wasm-tiers.json)")
     m.add_argument("--loads", type=int, default=2, help="capture loads per tier, merged by content")
     m.add_argument("--capture-s", type=int, default=6, help="seconds after ready the capture is written (the boot fixture stops at 15)")
     m.add_argument("--after-ready", type=float, default=8.0)
@@ -550,7 +593,7 @@ def main():
     m.add_argument("--project-dir", help="also copy the packs to <project-dir>/Build/Wasm/PipelinePrewarm/")
     s = sub.add_parser("stamp", help="print a staged build's stamp for a tier")
     s.add_argument("stage")
-    s.add_argument("tier", choices=sorted(FORMAT))
+    s.add_argument("tier", choices=sorted(list(FORMAT) + list(TIER_ALIAS)))
     sub.add_parser("selftest")
     args = parser.parse_args()
     if args.cmd == "selftest":

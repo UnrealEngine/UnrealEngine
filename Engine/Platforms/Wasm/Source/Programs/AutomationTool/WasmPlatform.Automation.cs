@@ -386,7 +386,7 @@ public class WasmPlatform : Platform
 		}
 
 		// Per-tier delivery
-		StageDesktopTierLoose(Params, SC);
+		StageTierLoose(Params, SC);
 		StagePipelineLists(Params, SC);
 	}
 
@@ -412,7 +412,8 @@ public class WasmPlatform : Platform
 	/// <summary>The project's pipeline prewarm lists (Build/Wasm/PipelinePrewarm/PipelinePrewarm-&lt;shader format&gt;.jsonl,
 	/// made by Build/Tools/web/pipeline_list.py from a -WebGPUPipelineRecord run), staged loose in the project's Content folder,
 	/// where WasmPage's WasmPipelinePrewarm.cpp reads the running tier's list at the end of engine init. Loose, so each tier
-	/// fetches only its own list (the desktop tier's name matches DesktopTierFile)</summary>
+	/// fetches only its own list (the desktop and deferred tiers' names match LooseTierFile). A list or pack of a tier the project
+	/// does not cook (bTargetDesktopTier, bTargetMobileDeferredTier off) is left out: no player runs that tier</summary>
 	static void StagePipelineLists(ProjectParams Params, DeploymentContext SC)
 	{
 		DirectoryReference Lists = DirectoryReference.Combine(SC.ProjectRoot, "Build", "Wasm", "PipelinePrewarm");
@@ -420,7 +421,17 @@ public class WasmPlatform : Platform
 		{
 			return;
 		}
-		foreach (FileReference File in DirectoryReference.EnumerateFiles(Lists, "PipelinePrewarm-*.jsonl"))
+		(bool bDesktopTier, bool bDeferredTier) = TargetedTiers(Params, SC);
+		Func<FileReference, bool> Untargeted = (File) =>
+		{
+			string Tier = DesktopTierFile.IsMatch(File.GetFileName()) && !bDesktopTier ? "desktop" : DeferredTierFile.IsMatch(File.GetFileName()) && !bDeferredTier ? "deferred" : null;
+			if (Tier != null)
+			{
+				Logger.LogInformation("Wasm: {Name} not staged: the project does not cook the {Tier} tier", File.GetFileName(), Tier);
+			}
+			return Tier != null;
+		};
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(Lists, "PipelinePrewarm-*.jsonl").Where(x => !Untargeted(x)))
 		{
 			SC.StageFile(StagedFileType.NonUFS, File, new StagedFileReference($"{Params.ShortProjectName}/Content/{File.GetFileName()}"));
 			Logger.LogInformation("Wasm: pipeline prewarm list {Name} ({Lines} pipelines) staged", File.GetFileName(), System.IO.File.ReadLines(File.FullName).Count(x => x.Length > 0));
@@ -428,7 +439,7 @@ public class WasmPlatform : Platform
 		// The page's prewarm packs (Build/Tools/web/prewarm_pack.py, WebGPUPrewarm-<shader format>.json): Build/Template/wasm-prewarm.js
 		// fetches the running tier's pack while the game downloads and creates its shader modules and pipelines on the GPU device
 		// the engine then takes. A pack names the build it was captured on, and the page ignores a pack from another build
-		foreach (FileReference File in DirectoryReference.EnumerateFiles(Lists, "WebGPUPrewarm-*.json"))
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(Lists, "WebGPUPrewarm-*.json").Where(x => !Untargeted(x)))
 		{
 			SC.StageFile(StagedFileType.NonUFS, File, new StagedFileReference($"{Params.ShortProjectName}/Content/{File.GetFileName()}"));
 			Logger.LogInformation("Wasm: page prewarm pack {Name} ({KiB} KiB) staged", File.GetFileName(), new FileInfo(File.FullName).Length / 1024);
@@ -439,32 +450,55 @@ public class WasmPlatform : Platform
 	/// map (GlobalShaderCache-SP_WEBGPU_SM5.bin) and anything else cooked per SP_WEBGPU_SM5 (a pipeline list)</summary>
 	static readonly System.Text.RegularExpressions.Regex DesktopTierFile = new System.Text.RegularExpressions.Regex(@"[-_.]S[FP]_WEBGPU_SM5(?:[-_.]|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-	/// <summary>Per-tier delivery. The desktop tier's files leave the containers and are
-	/// staged loose, so a mobile-tier player never fetches them: the page's data cache (sw.js) prefetches only Content/Paks,
+	/// <summary>The mobile deferred tier's own files, as the desktop tier's: -SF_WEBGPU_ES3_1_DEFERRED- libraries and shader type
+	/// info, GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin, PipelinePrewarm-SF_WEBGPU_ES3_1_DEFERRED.jsonl. The forward tier's
+	/// names (SF_WEBGPU_ES3_1, a prefix of SF_WEBGPU_ES3_1_DEFERRED) never match, since _DEFERRED is required; a pattern for the
+	/// forward tier's own files would need an end anchor (ES3_1 followed by '-', '.' or the end, not '_')</summary>
+	static readonly System.Text.RegularExpressions.Regex DeferredTierFile = new System.Text.RegularExpressions.Regex(@"[-_.]S[FP]_WEBGPU_ES3_1_DEFERRED(?:[-_.]|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+	/// <summary>The files staged loose, outside the containers: the desktop and the deferred tier's</summary>
+	static bool LooseTierFile(string Name)
+	{
+		return DesktopTierFile.IsMatch(Name) || DeferredTierFile.IsMatch(Name);
+	}
+
+	/// <summary>Per-tier delivery. The desktop and deferred tiers' files leave the containers and are
+	/// staged loose, so a forward-tier player never fetches them (nor a deferred player the desktop tier's, nor a desktop player
+	/// the deferred tier's): the page's data cache (sw.js) prefetches only Content/Paks and the picked tier's start-up files,
 	/// and the engine opens a loose file only on the tier that reads it (RenderCore ShouldLookForLooseCookedChunks on Wasm:
 	/// a library the containers do not hold is opened from the loose file, through the page's fetch backend)</summary>
 	// The cooked files are staged (UFS) after this hook runs, so they are staged loose here from the cook folder, and
-	// [WasmDesktopTierLoose] in Engine/Platforms/Wasm/Config/BaseWasmPakFileRules.ini keeps their UFS copies out of the
-	// paks and containers
-	static void StageDesktopTierLoose(ProjectParams Params, DeploymentContext SC)
+	// [WasmDesktopTierLoose] and [WasmDeferredTierLoose] in Engine/Platforms/Wasm/Config/BaseWasmPakFileRules.ini keep their
+	// UFS copies out of the paks and containers (keep the two in step: a file the rules exclude but this misses is not staged at all)
+	static void StageTierLoose(ProjectParams Params, DeploymentContext SC)
 	{
 		if (SC.PlatformCookDir == null || !DirectoryReference.Exists(SC.PlatformCookDir))
 		{
 			return;
 		}
-		int Count = 0;
-		long Bytes = 0;
+		int DesktopCount = 0, DeferredCount = 0;
+		long DesktopBytes = 0, DeferredBytes = 0;
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(SC.PlatformCookDir, "*", SearchOption.AllDirectories))
 		{
-			if (!DesktopTierFile.IsMatch(File.GetFileName()) || (SC.MetadataDir != null && File.IsUnderDirectory(SC.MetadataDir)) || File.FullName.Replace('\\', '/').Contains("/Metadata/"))
+			if (!LooseTierFile(File.GetFileName()) || (SC.MetadataDir != null && File.IsUnderDirectory(SC.MetadataDir)) || File.FullName.Replace('\\', '/').Contains("/Metadata/"))
 			{
 				continue;
 			}
 			SC.StageFile(StagedFileType.NonUFS, File, new StagedFileReference(File.MakeRelativeTo(SC.PlatformCookDir)));
-			Count++;
-			Bytes += new FileInfo(File.FullName).Length;
+			long Size = new FileInfo(File.FullName).Length;
+			if (DeferredTierFile.IsMatch(File.GetFileName()))
+			{
+				DeferredCount++;
+				DeferredBytes += Size;
+			}
+			else
+			{
+				DesktopCount++;
+				DesktopBytes += Size;
+			}
 		}
-		Logger.LogInformation("Wasm: per-tier delivery: {Count} desktop-tier files ({MiB:F2} MiB) staged loose, outside the containers", Count, Bytes / 1048576.0);
+		Logger.LogInformation("Wasm: per-tier delivery: {DesktopCount} desktop-tier files ({DesktopMiB:F2} MiB) and {DeferredCount} deferred-tier files ({DeferredMiB:F2} MiB) staged loose, outside the containers",
+			DesktopCount, DesktopBytes / 1048576.0, DeferredCount, DeferredBytes / 1048576.0);
 	}
 
 	public override void Package(ProjectParams Params, DeploymentContext SC, int WorkingCL)
@@ -1384,19 +1418,84 @@ public class WasmPlatform : Platform
 	}
 
 	/// <summary>wasm-tiers.json at the stage root says which renderer tiers this stage was
-	/// cooked for, from [/Script/WasmTargetPlatform.WasmTargetSettings] bTargetDesktopTier (default false: mobile only). The
-	/// page's compat check (wasm-compat.js tiers()) reads "sm5" and "shaderPlatforms"; a stage without the file is mobile only.
-	/// Format v1: {"version": 1, "sm5": bool, "shaderPlatforms": ["ES3_1"] or ["ES3_1", "SM5"]}</summary>
+	/// cooked for: a tier is listed when the project targets it, [/Script/WasmTargetPlatform.WasmTargetSettings]
+	/// bTargetMobileDeferredTier (the mobile deferred tier, SP_WEBGPU_ES3_1_DEFERRED) or bTargetDesktopTier (the desktop tier's
+	/// opt-in, SP_WEBGPU_SM5), both false by default (forward only), and the stage has its shaders. A cook that skipped a tier
+	/// (-WebGPUNoSM5, a cook from before the setting was turned on) stages none of its shader files, so the page must not pick it:
+	/// the setting alone would claim "sm5": true for a stage the desktop renderer cannot run on. The page's compat check
+	/// (wasm-compat.js tiers()) reads "sm5", "deferred" and "shaderPlatforms"; a stage without the file is forward only.
+	/// Format v1: {"version": 1, "sm5": bool, "deferred": bool, "shaderPlatforms": ["ES3_1", ("ES3_1_DEFERRED",) ("SM5")]}</summary>
 	static void WriteTiers(ProjectParams Params, DeploymentContext SC)
+	{
+		(bool bDesktopSetting, bool bDeferredSetting) = TargetedTiers(Params, SC);
+		// A tier's shaders in the stage: its shader libraries and global shader map (StageTierLoose), not its pipeline list or
+		// prewarm pack, which StagePipelineLists copies from the project's Build folder whatever the cook made. Package runs with
+		// its own DeploymentContext (FilesToStage empty), so this reads the stage folder; with -NoCleanStage that folder keeps an
+		// earlier cook's tier files, so a staged tier file counts only while this cook's output still has a file of that name
+		HashSet<string> CookedTierNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		bool bCheckCook = SC.PlatformCookDir != null && DirectoryReference.Exists(SC.PlatformCookDir);
+		if (bCheckCook)
+		{
+			CookedTierNames.UnionWith(DirectoryReference.EnumerateFiles(SC.PlatformCookDir, "*", SearchOption.AllDirectories)
+				.Select(x => x.GetFileName()).Where(x => LooseTierFile(x)));
+		}
+		List<string> StagedNames = DirectoryReference.EnumerateFiles(SC.StageDirectory, "*", SearchOption.AllDirectories)
+			.Select(x => x.GetFileName()).Where(x => !x.EndsWith(".br", StringComparison.OrdinalIgnoreCase))
+			.Where(x => !bCheckCook || !LooseTierFile(x) || CookedTierNames.Contains(x)).ToList();
+		Func<System.Text.RegularExpressions.Regex, bool> Cooked = (Pattern) => StagedNames.Any(x => Pattern.IsMatch(x)
+			&& !x.StartsWith("PipelinePrewarm-", StringComparison.OrdinalIgnoreCase) && !x.StartsWith("WebGPUPrewarm-", StringComparison.OrdinalIgnoreCase));
+		bool bDeferredTier = false;
+		bool bDesktopTier = false;
+		foreach ((string Name, string Setting, bool bOn, System.Text.RegularExpressions.Regex Pattern) in new[] { ("deferred", "bTargetMobileDeferredTier", bDeferredSetting, DeferredTierFile), ("desktop", "bTargetDesktopTier", bDesktopSetting, DesktopTierFile) })
+		{
+			bool bFiles = Cooked(Pattern);
+			if (bOn && !bFiles)
+			{
+				Logger.LogWarning("Wasm: {Setting} is set but the stage has no {Name}-tier shaders (a cook with -WebGPUNoSM5 or before the setting): wasm-tiers.json leaves the {Name} tier out; recook for it", Setting, Name);
+			}
+			else if (!bOn && bFiles)
+			{
+				Logger.LogWarning("Wasm: the stage has {Name}-tier files but {Setting} is off: the page never picks that tier (recook, or turn the setting on)", Name, Setting);
+			}
+			if (Name == "deferred")
+			{
+				bDeferredTier = bOn && bFiles;
+			}
+			else
+			{
+				bDesktopTier = bOn && bFiles;
+			}
+		}
+		string Json = BuildTiersJson(bDesktopTier, bDeferredTier);
+		System.IO.File.WriteAllText(Path.Combine(SC.StageDirectory.FullName, "wasm-tiers.json"), Json, new UTF8Encoding(false));
+		Logger.LogInformation("Wasm: wasm-tiers.json: {Tiers}", "forward" + (bDeferredTier ? ", deferred" : "") + (bDesktopTier ? ", desktop" : "") + (bDeferredTier || bDesktopTier ? " tiers" : " tier only"));
+	}
+
+	/// <summary>The renderer tiers the project cooks beside forward: bTargetDesktopTier and bTargetMobileDeferredTier</summary>
+	static (bool bDesktopTier, bool bDeferredTier) TargetedTiers(ProjectParams Params, DeploymentContext SC)
 	{
 		ConfigHierarchy EngineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig);
 		bool bDesktopTier = false;
+		bool bDeferredTier = false;
 		EngineConfig.GetBool("/Script/WasmTargetPlatform.WasmTargetSettings", "bTargetDesktopTier", out bDesktopTier);
-		string Json = bDesktopTier
-			? "{\"version\": 1, \"sm5\": true, \"shaderPlatforms\": [\"ES3_1\", \"SM5\"]}\n"
-			: "{\"version\": 1, \"sm5\": false, \"shaderPlatforms\": [\"ES3_1\"]}\n";
-		System.IO.File.WriteAllText(Path.Combine(SC.StageDirectory.FullName, "wasm-tiers.json"), Json, new UTF8Encoding(false));
-		Logger.LogInformation("Wasm: wasm-tiers.json: {Tiers}", bDesktopTier ? "mobile and desktop tiers" : "mobile tier only");
+		EngineConfig.GetBool("/Script/WasmTargetPlatform.WasmTargetSettings", "bTargetMobileDeferredTier", out bDeferredTier);
+		return (bDesktopTier, bDeferredTier);
+	}
+
+	/// <summary>wasm-tiers.json's text (WriteTiers)</summary>
+	static string BuildTiersJson(bool bDesktopTier, bool bDeferredTier)
+	{
+		List<string> Platforms = new List<string> { "ES3_1" };
+		if (bDeferredTier)
+		{
+			Platforms.Add("ES3_1_DEFERRED");
+		}
+		if (bDesktopTier)
+		{
+			Platforms.Add("SM5");
+		}
+		return "{\"version\": 1, \"sm5\": " + (bDesktopTier ? "true" : "false") + ", \"deferred\": " + (bDeferredTier ? "true" : "false")
+			+ ", \"shaderPlatforms\": [" + String.Join(", ", Platforms.Select(x => "\"" + x + "\"")) + "]}\n";
 	}
 
 	/// <summary>-WasmAddTextureSet=(stage): one site for both texture sets of a build. The stage named (a Wasm_ASTC stage of the
@@ -1494,17 +1593,18 @@ public class WasmPlatform : Platform
 			}
 			if (!Relative.Contains("/Content/Paks/"))
 			{
-				// The desktop tier's loose files (StageDesktopTierLoose: its shader libraries and global shader map, outside the
-				// containers) differ between the two cooks (Lyra's BC and ASTC cooks: 6 of them, among them the global shader map,
-				// which no texture feeds, in 2 of its 3.2 MB, and a chunk library with one material shader map more). The engine mounts a file at its
-				// staged path from one URL directory (WasmStartup.cpp), so a set cannot have its own copy beside the shared one:
-				// this stage's copy stays and the added set runs the mobile renderer only (the page passes it -WebGPUNoSM5)
-				if (DesktopTierFile.IsMatch(Relative))
+				// The desktop and deferred tiers' loose files (StageTierLoose: their shader libraries and global shader maps, outside
+				// the containers) differ between the two cooks (Lyra's BC and ASTC cooks: 6 desktop-tier files, among them the global
+				// shader map, which no texture feeds, in 2 of its 3.2 MB, and a chunk library with one material shader map more). The
+				// engine mounts a file at its staged path from one URL directory (WasmStartup.cpp), so a set cannot have its own copy
+				// beside the shared one: this stage's copy stays and the added set runs the forward renderer only (the page passes it
+				// -WebGPUNoMobileDeferred -WebGPUNoSM5)
+				if (LooseTierFile(Path.GetFileName(Relative)))
 				{
 					DesktopKept.Add(Relative);
 					continue;
 				}
-				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} differs between the texture sets and is not a container (Content/Paks) or a desktop-tier file: only containers can have a copy per set", Relative);
+				throw new AutomationException("Wasm: -WasmAddTextureSet: {0} differs between the texture sets and is not a container (Content/Paks) or a desktop- or deferred-tier file: only containers can have a copy per set", Relative);
 			}
 			if (!Relative.Substring(0, Relative.LastIndexOf('/')).EndsWith("/Content/Paks"))
 			{
@@ -1518,7 +1618,7 @@ public class WasmPlatform : Platform
 			CopiedNames.Add(Relative);
 		}
 		// This stage's own files: those the added set lacks, and those it has a different copy of. Only containers can differ;
-		// a desktop-tier file kept above stays shared (both sets read this stage's copy)
+		// a desktop- or deferred-tier file kept above stays shared (both sets read this stage's copy)
 		List<string> OwnOnly = DirectoryReference.EnumerateFiles(SC.StageDirectory, "*", SearchOption.AllDirectories)
 			.Select(x => x.MakeRelativeTo(SC.StageDirectory).Replace('\\', '/'))
 			.Where(x => IsData(x) && (!OtherFiles.Contains(x) || (Differing.Contains(x) && !DesktopKept.Contains(x))) && !x.Contains("/Paks/" + Folder + "/"))
@@ -1546,13 +1646,14 @@ public class WasmPlatform : Platform
 		}
 		if (DesktopKept.Count > 0)
 		{
-			Logger.LogInformation("Wasm: texture set {Other} runs the mobile renderer only: {Count} desktop-tier files differ from this stage's ({Files}), and this stage's copies stay",
+			Logger.LogInformation("Wasm: texture set {Other} runs the forward renderer only: {Count} desktop- or deferred-tier files differ from this stage's ({Files}), and this stage's copies stay",
 				OtherName, DesktopKept.Count, String.Join(", ", DesktopKept));
 		}
 	}
 
 	/// <summary>The page picks the set: <meta name="ue-texture-sets" content="bc=texture-compression-bc;astc=texture-compression-astc">,
-	/// in order of preference; "@mobile" after a set's features: that set runs the mobile renderer only</summary>
+	/// in order of preference; "@mobile" after a set's features: that set runs the mobile forward renderer only (the page passes
+	/// it -WebGPUNoMobileDeferred -WebGPUNoSM5)</summary>
 	static void WriteTextureSetsTag(DirectoryReference StageDirectory, string Sets)
 	{
 		FileReference Page = FileReference.Combine(StageDirectory, "index.html");
