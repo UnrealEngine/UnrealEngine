@@ -96,6 +96,9 @@ public:
 	// if true, UV islands can be mirrored in X and/or Y to improve packing
 	bool bAllowFlips = false;
 
+	// if true, all UV islands must have the same scale factor.
+	bool bPreserveScale = false;
+
 	double TotalUVArea = 0;
 
 	// Top-level function, packs input charts into positive-unit-square
@@ -327,10 +330,10 @@ void FStandardChartPacker::ScaleCharts( TArray<FUVIsland>& Charts, double UVScal
 		return A.Id < B.Id;
 	});
 
-	// Scale charts such that they all fit and roughly total the same area as before
+	// Scale charts such that they all fit and roughly total the same area as before (unless bPreserveScale disallows this)
 #if 1
 	double UniformScale = 1.0f;
-	for (int i = 0; i < 1000; i++)
+	for (int i = 0; i < 1000 && !bPreserveScale; i++)
 	{
 		uint32 NumMaxedOut = 0;
 		double ScaledUVArea = 0.0f;
@@ -465,6 +468,12 @@ bool FStandardChartPacker::PackCharts(TArray<FUVIsland>& Charts, double UVScale,
 	// come out empty, which the empty-raster path would accept and commit overlapping. Reject
 	// the scale instead; this also covers the speculative lower-scale searches.
 	if (UVScale * MaxChartExtent < 1.0 / 16.0)
+	{
+		return false;
+	}
+
+	// With a shared scale, the largest chart has to fit the atlas as-is
+	if (bPreserveScale && UVScale * MaxChartExtent + 0.01 > TextureResolution - 1.0)
 	{
 		return false;
 	}
@@ -973,6 +982,7 @@ bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<voi
 	Packer.GutterSize = ClampedGutter;
 	Packer.bPreserveRotation = this->bPreserveRotation;
 	Packer.bAllowFlips = this->bAllowFlips;
+	Packer.bPreserveScale = this->bPreserveScale;
 
 	int32 NumCharts = NumIslands;
 	TArray<FUVIsland> AllCharts;
@@ -994,6 +1004,11 @@ bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<voi
 		GetIslandStats(Mesh, Chart.Triangles, IslandBounds, Chart.ScaleToWorld, Chart.UVArea);
 		Chart.MinUV = IslandBounds.Min;
 		Chart.MaxUV = IslandBounds.Max;
+		// bPreserveScale ignores the world-space texel ratio
+		if (bPreserveScale)
+		{
+			Chart.ScaleToWorld = 1.0;
+		}
 	}
 
 
