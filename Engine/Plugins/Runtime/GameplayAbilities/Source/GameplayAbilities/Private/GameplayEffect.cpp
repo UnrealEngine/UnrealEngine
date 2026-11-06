@@ -129,12 +129,6 @@ namespace UE::GameplayEffect
 		TEXT("Default: True.  When enabled we will prevent all the Pending Gameplay Effects Head from pointing to itself through Next pointers during teardown to prevent any double call to delete."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<bool> CVarFixPendingGameplayEffectNextAtUninitialize(
-		TEXT("AbilitySystem.Fix.PendingGameplayEffectNextAtUninitialize"),
-		true,
-		TEXT("Default: True.  When enabled we reset the pending Gameplay Effect tail pointer after Uninitialize drains the pending list, so it cannot be left pointing into a freed node."),
-		ECVF_Default);
-
 	TAutoConsoleVariable<bool> CVarWarnOnUninitializeWhileLocked(
 		TEXT("AbilitySystem.Debug.WarnOnUninitializeWhileLocked"),
 		true,
@@ -5414,7 +5408,7 @@ void FActiveGameplayEffectsContainer::Uninitialize()
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	if (CVarFixPendingGameplayEffectNextAtUninitialize.GetValueOnAnyThread() && PendingGameplayEffectHead == nullptr)
+	if (PendingGameplayEffectHead == nullptr)
 	{
 		// An empty head means the drain above freed every pending node, so PendingGameplayEffectNext is left
 		// pointing into one of them (&FreedNode->PendingNext). Reset it the same way DecrementLock does at the
