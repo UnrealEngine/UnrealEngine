@@ -33,6 +33,7 @@ void FPlayCheckCaptureSettings::ApplyTo(FPlayCheckCaptureOptions& Options) const
 	Options.OverviewCols = OverviewCols.Get(Options.OverviewCols);
 	Options.PlaybackFps = PlaybackFps.Get(Options.PlaybackFps);
 	Options.WarmupFrames = WarmupFrames.Get(Options.WarmupFrames);
+	Options.bSettleLighting = bSettleLighting.Get(Options.bSettleLighting);
 	if (Resolution.IsSet())
 	{
 		Options.Resolution = Resolution;

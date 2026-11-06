@@ -17,6 +17,7 @@
 #include "PlayCheckSessionControl.h"
 #include "PlayCheckViewportSizing.h"
 #include "PlayCheckWindowFrameReader.h"
+#include "PlayCheckLightingSettle.h"
 
 #include <atomic>
 #include "Algo/AllOf.h"
@@ -61,6 +62,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Engine/Level.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 // The staged camera's own accessors. This is the one direction the dependency runs: the capture
@@ -474,6 +476,8 @@ FPlayCheckBurstManager::~FPlayCheckBurstManager()
 	check(!CrossClientStage.IsValid());
 	UGameViewportClient::OnViewportRendered().Remove(ViewportRenderedCaptureHandle);
 	UPlayCheckCameraDirectorSubsystem::OnShotEnded().Remove(ShotEndedHandle);
+	// A run shutdown could not end (listeners kept starting captures) is still listening.
+	EndLightingSettle();
 }
 
 FPlayCheckFilmedClient::FPlayCheckFilmedClient() = default;
@@ -1375,6 +1379,45 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 		ActiveOptions.WarmupFrames = MinWarmupFramesAfterResize;
 		WarmupFramesRemaining = ActiveOptions.WarmupFrames;
 	}
+	// Lumen converges over hundreds of frames after new content appears (UE::PlayCheck::LightingSettle), so the warm-up
+	// waits for it before frame 0. Every settle while the run films changes the filmed worlds' lighting, so the run
+	// records them whatever settle_lighting says (that option only decides whether the run requests settles of its own),
+	// and the frame_timings[] rows rendered under one say so.
+	LightingSettleWindows.Reset();
+	WarmupHoldStartSeconds = 0.0;
+	bLightingSettleWarned = false;
+	LightingSettleHandle = UE::PlayCheck::LightingSettle::OnSettle().AddRaw(this, &FPlayCheckBurstManager::OnLightingSettle);
+	LightingSettleEndedHandle = UE::PlayCheck::LightingSettle::OnSettleEnded().AddRaw(this, &FPlayCheckBurstManager::OnLightingSettleEnded);
+	if (ActiveOptions.bSettleLighting)
+	{
+		// A Realtime recorder instead starts recording where the settle ends (see its FirstFrameCounter).
+		const int32 SettleFrames = UE::PlayCheck::LightingSettle::SettleFrames + UE::PlayCheck::LightingSettle::HistoryFrames;
+		if (!ActiveOptions.bRealtime && ActiveOptions.WarmupFrames < SettleFrames)
+		{
+			UE_LOGF(LogPlayCheck, Log,
+				"FPlayCheckBurstManager: settle_lighting raises warm-up from %d to %d frames so frame 0 is filmed with settled lighting (token %llu)",
+				ActiveOptions.WarmupFrames, SettleFrames, ActiveRunToken);
+			ActiveOptions.WarmupFrames = SettleFrames;
+			WarmupFramesRemaining = ActiveOptions.WarmupFrames;
+		}
+		LightingLevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddRaw(this, &FPlayCheckBurstManager::OnLevelAddedToWorld);
+		TArray<const UWorld*> FilmedWorlds;
+		for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+		{
+			if (const UWorld* const FilmedWorld = FilmedClient.Player.World.Get())
+			{
+				FilmedWorlds.AddUnique(FilmedWorld);
+			}
+		}
+		// A settle already running restarts as this one.
+		UE::PlayCheck::LightingSettle::Request(TEXT("capture_start"), FilmedWorlds);
+	}
+	// A settle already running (a StartSession finishing, a client just out of Headless) was announced before this run
+	// listened, so unless capture_start took it over it is recorded from now until it ends.
+	if (const FString* const ActiveReason = UE::PlayCheck::LightingSettle::GetActiveReason(); ActiveReason != nullptr && LightingSettleWindows.IsEmpty())
+	{
+		OnLightingSettle(*ActiveReason, static_cast<int64>(GFrameCounter));
+	}
 	PlayersAtBegin = UE::PlayCheck::ListLivePlayers();
 	SessionPlaySettingsAtBegin = RecordSessionPlaySettings();
 	bStampPassDone = false;
@@ -1573,6 +1616,13 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 				UE_LOGF(LogPlayCheck, Log,
 					"FPlayCheckBurstManager: token=%llu player %d's input display was shown or made opaque just before it began -- its recording starts at engine frame %llu, the first drawn with it",
 					ActiveRunToken, FilmedClient.Player.Number, FirstFrameWithDeck.GetValue());
+			}
+			// A recorder cannot be held for the settle Begin requested, so it starts where that settle ends when every world
+			// renders each frame (the end is the frame after its last); a frame it saves under a longer one is flagged.
+			if (ActiveOptions.bSettleLighting && UE::PlayCheck::LightingSettle::IsActive())
+			{
+				ClientRecorderOptions.FirstFrameCounter = FMath::Max(ClientRecorderOptions.FirstFrameCounter,
+					GFrameCounter + UE::PlayCheck::LightingSettle::SettleFrames + UE::PlayCheck::LightingSettle::HistoryFrames + 1);
 			}
 			const bool bStarted = FilmedClient.Recorder->Start(FilmedClient.Player.ViewportClient.Get(), FilmedClient.OutputDirectory,
 				ActiveTag, ActiveRunTimestamp, ClientRecorderOptions);
@@ -2420,6 +2470,29 @@ uint64 FPlayCheckBurstManager::Postprocess(const FString& CaptureDir, const FPla
 			}
 		}
 	}
+	// The lighting settle windows the filmed run recorded, republished as they were (a backfill settles nothing).
+	LightingSettleWindows.Reset();
+	const TArray<TSharedPtr<FJsonValue>>* SettleEventsPtr = nullptr;
+	if (ParsedManifestRoot->TryGetArrayField(TEXT("lighting_settle"), SettleEventsPtr))
+	{
+		for (const TSharedPtr<FJsonValue>& EventValue : *SettleEventsPtr)
+		{
+			const TSharedPtr<FJsonObject>* EventObjectPtr = nullptr;
+			double FirstFrame = 0.0;
+			double EndFrame = 0.0;
+			FLightingSettleWindow Window;
+			if (EventValue.IsValid() && EventValue->TryGetObject(EventObjectPtr)
+				&& (*EventObjectPtr)->TryGetNumberField(TEXT("first_engine_frame"), FirstFrame)
+				&& (*EventObjectPtr)->TryGetStringField(TEXT("reason"), Window.Reason))
+			{
+				Window.FirstEngineFrame = static_cast<int64>(FirstFrame);
+				// A null end is an open-ended window: the run ended while that settle still ran.
+				Window.EndEngineFrame = (*EventObjectPtr)->TryGetNumberField(TEXT("end_engine_frame"), EndFrame)
+					? static_cast<int64>(EndFrame) : MAX_int64;
+				LightingSettleWindows.Add(MoveTemp(Window));
+			}
+		}
+	}
 	// Marks every downstream stage as operating on frames that are already on disk and already
 	// stamped, which is what keeps the stamp pass off them.
 	bBackfillRun = true;
@@ -2509,7 +2582,8 @@ FPlayCheckLiveInputDisplayDemand FPlayCheckBurstManager::GetLiveInputDisplayDema
 
 bool FPlayCheckBurstManager::IsWarmingUp(const uint64 RunToken) const
 {
-	if (RunToken != ActiveRunToken || State != EPlayCheckBurstState::Capturing || ActiveOptions.WarmupFrames <= 0)
+	// A recorder may skip frames with no warm-up count (FirstFrameCounter), so its first kept frame always decides.
+	if (RunToken != ActiveRunToken || State != EPlayCheckBurstState::Capturing || (!ActiveOptions.bRealtime && ActiveOptions.WarmupFrames <= 0))
 	{
 		return false;
 	}
@@ -2730,16 +2804,29 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 			}
 			RequestedFrameCount = MostDelivered;
 		}
-		else if (WarmupFramesRemaining > 0)
+		else if (WarmupFramesRemaining > 0 || IsWarmupHeldForLightingSettle())
 		{
 			// Warm-up: advance the sim/render this frame but request no frame, so TSR/Lumen temporal history
-			// converges before frame 0 (fixed timestep resets it on each hitch).
-			--WarmupFramesRemaining;
+			// converges before frame 0 (fixed timestep resets it on each hitch). Past its count it holds while a
+			// lighting settle still runs.
+			if (WarmupFramesRemaining == 0 && WarmupHoldStartSeconds == 0.0)
+			{
+				WarmupHoldStartSeconds = FPlatformTime::Seconds();
+			}
+			WarmupFramesRemaining = FMath::Max(0, WarmupFramesRemaining - 1);
 			UE_LOGF(LogPlayCheck, Verbose,
 				"FPlayCheckBurstManager: warm-up frame (%d remaining)", WarmupFramesRemaining);
 		}
 		else
 		{
+			// Filming starts while a settle still runs (the warm-up stopped waiting for it, or was not asked to).
+			if (RequestedFrameCount == 0 && UE::PlayCheck::LightingSettle::IsActive() && !bLightingSettleWarned)
+			{
+				bLightingSettleWarned = true;
+				UE_LOGF(LogPlayCheck, Warning,
+					"FPlayCheckBurstManager: filming starts while lighting still settles (%ls); frames rendered while it settles carry \"lighting_unsettled\" in manifest.json frame_timings[] -- judge lighting from the other frames (token %llu)",
+					**UE::PlayCheck::LightingSettle::GetActiveReason(), ActiveRunToken);
+			}
 			// Every filmed viewport that draws at all drew the due frame in the engine frame that just ended, so the
 			// messages come back here at the latest: one that draws nothing (minimized, zero-size) would otherwise keep
 			// them off in every window until the run ends. A frame still due counts as not drawn, as at a flush, so a
@@ -5484,8 +5571,118 @@ void FPlayCheckBurstManager::ReassertFrameLimits()
 	}
 }
 
+void FPlayCheckBurstManager::OnLightingSettle(const FString& Reason, const int64 FirstEngineFrame)
+{
+	// Begin runs with the state still Idle. Once filming has ended no frame is left for a new settle to change.
+	if (State != EPlayCheckBurstState::Idle && !IsCapturing())
+	{
+		return;
+	}
+	// Every settle while the run films is recorded, whoever requested it (this capture, a StartSession still finishing,
+	// a client leaving Headless), since the recipe changes the lighting of every filmed world. While a window is open a
+	// restart for the same reason continues it; another reason closes it where the new one starts.
+	if (!LightingSettleWindows.IsEmpty() && LightingSettleWindows.Last().EndEngineFrame == MAX_int64)
+	{
+		FLightingSettleWindow& Open = LightingSettleWindows.Last();
+		if (Open.Reason == Reason)
+		{
+			return;
+		}
+		Open.EndEngineFrame = FMath::Max(Open.FirstEngineFrame + 1, FirstEngineFrame);
+	}
+	LightingSettleWindows.Add({ FirstEngineFrame, MAX_int64, Reason });
+	// A settle during a held warm-up delays frame 0 instead, so it changes no saved frame and needs no warning.
+	if (Reason != TEXT("capture_start") && !IsWarmupHeldForLightingSettle() && !bLightingSettleWarned)
+	{
+		// Logged while the run films, so the run's log tally counts it and the result's logTopMessages (its ten
+		// loudest messages) normally shows it; the manifest's flags are the record. Once per run.
+		bLightingSettleWarned = true;
+		UE_LOGF(LogPlayCheck, Warning,
+			"FPlayCheckBurstManager: lighting re-settled mid-capture (%ls); frames rendered while it settled carry \"lighting_unsettled\" in manifest.json frame_timings[] -- judge lighting from the other frames",
+			*Reason);
+	}
+}
+
+void FPlayCheckBurstManager::OnLightingSettleEnded(const int64 EndEngineFrame)
+{
+	// A settle still running when filming ended stays open-ended: it ran past the run's last frame.
+	if ((State != EPlayCheckBurstState::Idle && !IsCapturing()) || LightingSettleWindows.IsEmpty()
+		|| LightingSettleWindows.Last().EndEngineFrame != MAX_int64)
+	{
+		return;
+	}
+	FLightingSettleWindow& Window = LightingSettleWindows.Last();
+	Window.EndEngineFrame = FMath::Max(Window.FirstEngineFrame + 1, EndEngineFrame);
+}
+
+void FPlayCheckBurstManager::EndLightingSettle()
+{
+	// The shared settle hands its cvars back on its own; the run only stops listening. A window still open stays
+	// open-ended (null in the manifest): the settle ran past the run's last frame.
+	if (LightingLevelAddedHandle.IsValid())
+	{
+		FWorldDelegates::LevelAddedToWorld.Remove(LightingLevelAddedHandle);
+		LightingLevelAddedHandle.Reset();
+	}
+	if (LightingSettleHandle.IsValid())
+	{
+		UE::PlayCheck::LightingSettle::OnSettle().Remove(LightingSettleHandle);
+		LightingSettleHandle.Reset();
+	}
+	if (LightingSettleEndedHandle.IsValid())
+	{
+		UE::PlayCheck::LightingSettle::OnSettleEnded().Remove(LightingSettleEndedHandle);
+		LightingSettleEndedHandle.Reset();
+	}
+}
+
+void FPlayCheckBurstManager::OnLevelAddedToWorld(ULevel* const Level, UWorld* const World)
+{
+	// IsCapturing, not Capturing: during FlushingFrames the final frame may still be drawn, with the new level in it.
+	if (!IsCapturing() || World == nullptr)
+	{
+		return;
+	}
+	for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+	{
+		if (FilmedClient.Player.World.Get() == World)
+		{
+			UE_LOGF(LogPlayCheck, Log, "FPlayCheckBurstManager: level '%ls' streamed into player %d's world mid-capture -- re-settling lighting (token %llu)",
+				Level != nullptr ? *Level->GetPackage()->GetName() : TEXT("?"), FilmedClient.Player.Number, ActiveRunToken);
+			UE::PlayCheck::LightingSettle::Request(TEXT("level_streamed"), { World });
+			return;
+		}
+	}
+}
+
+bool FPlayCheckBurstManager::IsWarmupHeldForLightingSettle() const
+{
+	// With settle_lighting on, until the first frame is requested, a non-Realtime run's warm-up waits for any settle running
+	// (bounded, see WarmupHoldStartSeconds). With it off the run films Lumen as it is, and flags the frames a
+	// settle spans. A Realtime recorder counts its own warm-up and cannot be held.
+	return ActiveOptions.bSettleLighting && !ActiveOptions.bRealtime && RequestedFrameCount == 0
+		&& (WarmupHoldStartSeconds == 0.0 || FPlatformTime::Seconds() - WarmupHoldStartSeconds < MaxWarmupHoldSeconds)
+		&& UE::PlayCheck::LightingSettle::IsActive();
+}
+
+const FString* FPlayCheckBurstManager::FindLightingUnsettledReason(const double EngineFrame) const
+{
+	// A row without an engine frame (-1) falls in no window. A Realtime frame lands in capture_start's only when that
+	// settle ran past the recorder's first frame.
+	const int64 Frame = static_cast<int64>(EngineFrame);
+	for (const FLightingSettleWindow& Window : LightingSettleWindows)
+	{
+		if (Frame >= Window.FirstEngineFrame && Frame < Window.EndEngineFrame)
+		{
+			return &Window.Reason;
+		}
+	}
+	return nullptr;
+}
+
 void FPlayCheckBurstManager::RestoreThrottleIfEngaged()
 {
+	EndLightingSettle();
 	if (!bThrottleOverrideEngaged)
 	{
 		return;
@@ -6179,6 +6376,24 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 	JsonObj->SetNumberField(TEXT("fixed_fps"), FMath::Max(1, ActiveOptions.FixedFps));
 	JsonObj->SetNumberField(TEXT("interval_render_frames"), ActiveOptions.IntervalRenderFrames);
 	JsonObj->SetNumberField(TEXT("warmup_frames"), FMath::Max(0, ActiveOptions.WarmupFrames));
+	// Only written when a settle ran while the run filmed. Each window flags the frame_timings[] rows rendered inside it
+	// with "lighting_unsettled" (capture_start normally ends before frame 0); a settled row carries nothing.
+	if (!LightingSettleWindows.IsEmpty())
+	{
+		TArray<TSharedPtr<FJsonValue>> SettleEvents;
+		for (const FLightingSettleWindow& Window : LightingSettleWindows)
+		{
+			const TSharedRef<FJsonObject> EventObj = MakeShared<FJsonObject>();
+			EventObj->SetStringField(TEXT("reason"), Window.Reason);
+			EventObj->SetNumberField(TEXT("first_engine_frame"), static_cast<double>(Window.FirstEngineFrame));
+			// null: filming ended while the settle still ran, so every later frame is under it.
+			EventObj->SetField(TEXT("end_engine_frame"), Window.EndEngineFrame == MAX_int64
+				? StaticCastSharedRef<FJsonValue>(MakeShared<FJsonValueNull>())
+				: StaticCastSharedRef<FJsonValue>(MakeShared<FJsonValueNumber>(static_cast<double>(Window.EndEngineFrame))));
+			SettleEvents.Add(MakeShared<FJsonValueObject>(EventObj));
+		}
+		JsonObj->SetArrayField(TEXT("lighting_settle"), SettleEvents);
+	}
 	JsonObj->SetBoolField(TEXT("show_ui"), ActiveOptions.bShowUI);
 	// The size the viewport was fixed at (null when none was), where the frames came from, and their size on disk.
 	JsonObj->SetField(TEXT("resolution"), MakeSizeJson(PipelineClient().Resolution));
@@ -6591,7 +6806,8 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 		InputFrames = &InputClient.InputFrames.GetValue();
 	}
 	TMap<FString, TSharedPtr<FJsonObject>> FilmedInputRows;
-	if (bWriteInputFields && bBackfillRun && ReloadedManifestRoot.IsValid())
+	// A backfill republishes the filmed rows' input fields and lighting_unsettled flags.
+	if ((bWriteInputFields || !LightingSettleWindows.IsEmpty()) && bBackfillRun && ReloadedManifestRoot.IsValid())
 	{
 		const TArray<TSharedPtr<FJsonValue>>* FilmedTimings = nullptr;
 		if (ReloadedManifestRoot->TryGetArrayField(TEXT("frame_timings"), FilmedTimings))
@@ -6747,6 +6963,30 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 			}
 		}
 
+		if (bBackfillRun)
+		{
+			// A backfill settles nothing: each row keeps the flag it was filmed with.
+			const TSharedPtr<FJsonObject>* const FilmedRow = FilmedInputRows.Find(Filename);
+			FString FilmedReason;
+			if (FilmedRow != nullptr && (*FilmedRow)->TryGetStringField(TEXT("lighting_unsettled"), FilmedReason))
+			{
+				TimingObj->SetStringField(TEXT("lighting_unsettled"), FilmedReason);
+			}
+		}
+		else
+		{
+			double RowEngineFrame = -1.0;
+			TimingObj->TryGetNumberField(TEXT("engine_frame"), RowEngineFrame);
+			// A Realtime still without readings keeps the -1 sentinel in its row, but its own engine frame is retained.
+			if (const int64* const StillFrame = RowEngineFrame < 0.0 ? FilmedClient.RealtimeStillEngineFrameByFilename.Find(Filename) : nullptr)
+			{
+				RowEngineFrame = static_cast<double>(*StillFrame);
+			}
+			if (const FString* const UnsettledReason = FindLightingUnsettledReason(RowEngineFrame))
+			{
+				TimingObj->SetStringField(TEXT("lighting_unsettled"), *UnsettledReason);
+			}
+		}
 		FrameTimingsArray.Add(MakeShared<FJsonValueObject>(TimingObj));
 	}
 	JsonObj->SetArrayField(TEXT("frame_timings"), FrameTimingsArray);
@@ -8014,6 +8254,15 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 		if (EngineFrame != nullptr)
 		{
 			FilmedClient.RealtimeStillEngineFrameByFilename.Add(Filename, static_cast<int64>(*EngineFrame));
+			// A recorder cannot be held for a settle, so it may have saved stills under one (capture_start running past
+			// its first frame); said here, while the run still films, so the run's log tally has it.
+			if (const FString* const UnsettledReason = !bLightingSettleWarned ? FindLightingUnsettledReason(static_cast<double>(*EngineFrame)) : nullptr)
+			{
+				bLightingSettleWarned = true;
+				UE_LOGF(LogPlayCheck, Warning,
+					"FPlayCheckBurstManager: player %d's recording saved stills while lighting settled (%ls); frames rendered while it settles carry \"lighting_unsettled\" in manifest.json frame_timings[] -- judge lighting from the other frames",
+					FilmedClient.Player.Number, **UnsettledReason);
+			}
 		}
 		const FPlayCheckFrameReadings* const Readings = EngineFrame != nullptr
 			? FilmedClient.RealtimeReadingsByEngineFrame.Find(static_cast<int64>(*EngineFrame))

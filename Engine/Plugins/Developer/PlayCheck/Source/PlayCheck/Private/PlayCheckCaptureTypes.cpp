@@ -31,6 +31,7 @@ FPlayCheckCaptureOptions::FPlayCheckCaptureOptions()
 	OverviewCols = Defaults.OverviewGridCols;
 	PlaybackFps = Defaults.PlaybackFpsRequested;
 	WarmupFrames = Defaults.WarmupFrames;
+	bSettleLighting = Defaults.bSettleLighting;
 	Resolution = Defaults.Resolution;
 	bShowUI = Defaults.bShowUI;
 	bTimecode = Defaults.bTimecode;
@@ -184,6 +185,7 @@ bool FPlayCheckCaptureOptions::ToBurstOptions(FPlayCheckBurstOptions& OutOptions
 	OutOptions.OverviewGridCols = OverviewCols;
 	OutOptions.PlaybackFpsRequested = PlaybackFps;
 	OutOptions.WarmupFrames = WarmupFrames;
+	OutOptions.bSettleLighting = bSettleLighting;
 	OutOptions.Resolution = Resolution;
 	OutOptions.bShowUI = bShowUI;
 	OutOptions.bTimecode = bTimecode;

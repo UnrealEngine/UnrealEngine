@@ -136,6 +136,10 @@ private:
 		TOptional<double> WarmupStartSeconds;
 		int32 LastReadyCount = INDEX_NONE;
 		FString MismatchError;
+		// StartSession settles lighting (UE::PlayCheck::LightingSettle) once every client is ready and the warmup has
+		// passed, and completes only once that settle has run its frames. A client losing readiness clears it, so the
+		// settle runs again after the new warmup.
+		bool bSettleRequested = false;
 	};
 
 	struct FStopRequest

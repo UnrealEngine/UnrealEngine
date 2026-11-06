@@ -5,6 +5,7 @@
 #include "PlayCheckConsoleCommands.h"
 #include "PlayCheckDriveManager.h"
 #include "PlayCheckInputDisplay.h"
+#include "PlayCheckLightingSettle.h"
 #include "PlayCheckNearClipArbiter.h"
 #include "PlayCheckOverlayRegistry.h"
 #include "PlayCheckRenderModes.h"
@@ -65,6 +66,8 @@ FPlayCheckModule::~FPlayCheckModule() = default;
 void FPlayCheckModule::StartupModule()
 {
 	Instance = this;
+	// The settle service's state outlives an unload in the same process; a reload accepts requests again.
+	UE::PlayCheck::LightingSettle::Startup();
 
 	CaptureBurstManager = MakeUnique<FPlayCheckBurstManager>();
 	DriveManager = MakeUnique<FPlayCheckDriveManager>();
@@ -162,6 +165,9 @@ void FPlayCheckModule::ShutdownModule()
 	SessionControl.Reset();
 	// Hands every client and the managed cvars back before the module goes.
 	RenderModes.Reset();
+	// Last, after everything above: hands the Lumen cvars back, removes its ticker and listeners, and refuses any later
+	// request into the unloading module.
+	UE::PlayCheck::LightingSettle::Shutdown();
 	Instance = nullptr;
 
 	UE_LOGF(LogPlayCheck, Log, "PlayCheck module shut down");

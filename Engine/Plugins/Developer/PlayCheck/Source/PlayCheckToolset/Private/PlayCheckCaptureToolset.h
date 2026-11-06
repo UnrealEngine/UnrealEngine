@@ -85,9 +85,19 @@ struct FPlayCheckCaptureSettings
 	UPROPERTY()
 	TOptional<int32> PlaybackFps;
 
-	/** Discard the first N captured frames so temporal history (TSR, Lumen) converges first. Default 0. */
+	/** Discard the first N captured frames so temporal history (TSR) converges first. Default 0; bSettleLighting already
+	 * settles Lumen before frame 0. */
 	UPROPERTY()
 	TOptional<int32> WarmupFrames;
+
+	/**
+	 * Settle Lumen lighting so frames are not washed out or dark after new content appears. Default true: the warm-up
+	 * forces Lumen to converge before frame 0 (none of its frames is saved), and lighting that re-settles mid-capture (a
+	 * level streaming in, a client leaving Headless) flags its frames "lighting_unsettled" in manifest.json. Leave it on
+	 * unless filming Lumen's own convergence.
+	 */
+	UPROPERTY()
+	TOptional<bool> bSettleLighting;
 
 	/**
 	 * The size every filmed player's frames and mp4 are, on every timing, as {"x": 1920, "y": 1080}. Default 1920x1080

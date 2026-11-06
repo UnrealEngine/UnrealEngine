@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlayCheckSessionControl.h"
+#include "PlayCheckLightingSettle.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -943,6 +944,8 @@ bool FPlayCheckSessionControl::TickStart(const float /*DeltaSeconds*/)
 	if (ReadyCount < Request.Options.NumClients)
 	{
 		Request.WarmupStartSeconds.Reset();
+		// A client's world may be replaced before it is ready again, so the settle runs afresh after the new warmup.
+		Request.bSettleRequested = false;
 		if (ElapsedSeconds > Request.Options.TimeoutSeconds)
 		{
 			CompleteStart(FPlayCheckSessionResult(), FString::Printf(
@@ -975,6 +978,24 @@ bool FPlayCheckSessionControl::TickStart(const float /*DeltaSeconds*/)
 	if (!RoleError.IsEmpty())
 	{
 		EndMismatchedSession(Request, RoleError, NowSeconds);
+		return true;
+	}
+	// The clients' levels have just streamed in, so Lumen is far from converged (washed-out or dark frames for many
+	// seconds). Settle it before handing the session back; every client's world settles together.
+	if (!Request.bSettleRequested)
+	{
+		Request.bSettleRequested = true;
+		// The settle counts only the worlds a viewport draws: a Headless client settles when it is switched back.
+		TArray<const UWorld*> PlayWorlds;
+		for (const FPlayCheckPlayer& LivePlayer : UE::PlayCheck::ListLivePlayers())
+		{
+			PlayWorlds.AddUnique(LivePlayer.World.Get());
+		}
+		UE::PlayCheck::LightingSettle::Request(TEXT("session_start"), PlayWorlds);
+		return true;
+	}
+	if (UE::PlayCheck::LightingSettle::IsActive())
+	{
 		return true;
 	}
 	ReminimizeHeadlessClients(TEXT("StartSession"));

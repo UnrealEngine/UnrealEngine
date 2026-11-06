@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "PlayCheckLightingSettle.h"
 #include "PlayCheckModule.h"
 #include "PlayCheckSessionControl.h"
 #include "PlayCheckSessionPreset.h"
@@ -177,6 +178,9 @@ bool FPlayCheckRenderModes::SetMode(const FPlayCheckPlayer& Player, const EPlayC
 		Clients.RemoveAt(ClientIndex);
 		UpdateAnimTickHook();
 		UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: player %d switched %ls -> Full", Player.Number, UE::PlayCheck::GetRenderModeName(PriorMode));
+		// A client leaving Headless rendered nothing, and one leaving Light rendered without Lumen, so Lumen has nothing
+		// current cached for it: settle its lighting. (Headless -> Light needs none: Light renders without Lumen.)
+		UE::PlayCheck::LightingSettle::Request(TEXT("render_mode_changed"), { ViewportClient->GetWorld() });
 		// As OnWorldBeginTearDown: a -game process has no play session to end with, so its session ends with its last client.
 		if (!GIsEditor && Clients.IsEmpty())
 		{

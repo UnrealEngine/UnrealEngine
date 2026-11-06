@@ -92,7 +92,8 @@ public:
 	 * Width and Height are the viewport's on-screen size (DescribeDesktop gives the monitors). A capture films that size only
 	 * with bShowUI on; otherwise it films at its Resolution setting (1920x1080 by default) whatever the window's size. Clients
 	 * without a setup render Full with the engine's placement. Completes once every client has a
-	 * world, a viewport and a local controller and WarmupSeconds have passed; a project may need its own readiness wait after
+	 * world, a viewport and a local controller, WarmupSeconds have passed and Lumen lighting has been settled (a few frames);
+	 * a project may need its own readiness wait after
 	 * that (a pawn spawned). Fails once TimeoutSeconds have passed, warmup included. Refused while a play session runs or is
 	 * queued. When the game forces another net mode or client count, the session is ended at once and the call fails naming
 	 * both. The user's own play settings are untouched, and saved window positions are put back when the session ends.

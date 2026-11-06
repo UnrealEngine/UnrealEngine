@@ -271,7 +271,7 @@ FPlayCheckConsoleCommands::FPlayCheckConsoleCommands()
 		     "[sheet_cols=N] [sheet_rows=N] [tile_width=N] [tile_height=N] [playback_fps=N] "
 		     "[overview_tiles=N] [overview_tile_height=N] [overview_cols=N] "
 		     "[warmup_frames=N] [res=WxH|native] [show_ui=0|1] [timecode=0|1] [timecode_scale=N] "
-		     "[camera_telemetry=0|1] [input_data=0|1] [input_burn_in=0|1] [label=S] [player=N[,N...]]\n"
+		     "[camera_telemetry=0|1] [input_data=0|1] [input_burn_in=0|1] [settle_lighting=0|1] [label=S] [player=N[,N...]]\n"
 		     "Flags take 0, 1, true or false.\n"
 		     "res=WxH films every player at that size (default 1920x1080; even, 320..4096 by 180..2304); res=native "
 		     "films each viewport at its own size. show_ui=1 films the viewport as shown at its on-screen size, and "
@@ -1367,6 +1367,7 @@ bool FPlayCheckConsoleCommands::ParseOptions(const TArray<FString>& Args, const 
 		else if (Key == TEXT("camera_telemetry"))     { FlagTarget = &Options.bCameraTelemetry; }
 		else if (Key == TEXT("input_data"))           { FlagTarget = &Options.bInputData; }
 		else if (Key == TEXT("input_burn_in"))        { FlagTarget = &Options.bInputBurnIn; }
+		else if (Key == TEXT("settle_lighting"))      { FlagTarget = &Options.bSettleLighting; }
 		else if (Key == TEXT("realtime"))             { FlagTarget = &bRealtimeFlag; bRealtimeNamed = true; }
 		else if (Key == TEXT("label"))                { Options.Label = Value; }
 		else if (Key == TEXT("res"))

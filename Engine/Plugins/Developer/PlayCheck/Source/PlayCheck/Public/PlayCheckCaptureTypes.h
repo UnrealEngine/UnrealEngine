@@ -167,6 +167,13 @@ struct FPlayCheckCaptureOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 WarmupFrames;
 
+	// Settle Lumen lighting so frames are not washed out or dark after new content appears. Default true: the warm-up
+	// runs a few frames that force Lumen to converge before frame 0 (none of them is saved), and lighting that re-settles
+	// mid-capture (a level streaming into a filmed world, a client leaving Headless) flags its frames "lighting_unsettled"
+	// in manifest.json. Turn it off only to film Lumen's own convergence.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	bool bSettleLighting;
+
 	// The size every filmed player's game renders at while it is filmed, on every timing (console res=WxH, or res=native
 	// for 0,0). Unset films 1920x1080 with bShowUI off. 0,0 films each viewport at its own size. Otherwise both even, X
 	// 320..4096 and Y 180..2304. A size other than 0,0 is refused with bShowUI on, which films the on-screen size. The

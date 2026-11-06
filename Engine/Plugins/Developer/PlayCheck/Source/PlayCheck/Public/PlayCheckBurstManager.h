@@ -29,6 +29,8 @@ class FPlayCheckWindowFrameReader;
 // The fixed render size a capture holds on a filmed viewport, forward-declared for the same reason.
 namespace UE::PlayCheck { class FViewportSizeOverride; }
 
+class ULevel;
+
 // The in-flight mp4 encode task, forward-declared for the same reason: its definition pulls in the
 // task system and the encoder, which no consumer of this header needs.
 struct FPlayCheckMp4EncodeInFlight;
@@ -211,6 +213,12 @@ struct FPlayCheckBurstOptions
 	// opts.warmup_frames -- discard the first N captured frames before the clip starts, so TSR/Lumen
 	// temporal history converges (fixed-timestep resets it on each hitch). Applies to both paths.
 	int32 WarmupFrames = 0;
+
+	// opts.settle_lighting -- settle Lumen before frame 0 and whenever a level streams into a filmed world mid-run
+	// (UE::PlayCheck::LightingSettle). At Begin the warm-up is raised to the settle's frame count and held until the settle
+	// ends (a Realtime recorder instead starts recording where it ends), so frame 0 is settled; a frame saved under a settle
+	// anyway (a mid-run one cannot hold the clip) carries "lighting_unsettled" in frame_timings[]. Default true.
+	bool bSettleLighting = true;
 
 	// opts.resolution -- the size every filmed player's viewport renders at while the run films it, set at Begin and
 	// restored when capture ends. Unset films at DefaultResolutionX x DefaultResolutionY with bShowUI off and at the
@@ -1014,7 +1022,21 @@ private:
 	// bThrottleOverrideEngaged so it runs exactly once across any exit path. Lifting them for the
 	// capture keeps the game rendering as fast as it can even when its window is backgrounded (the
 	// common case while an agent works elsewhere), so realtime footage stays smooth and real-time-paced.
+	// It first ends the run's lighting-settle listening (EndLightingSettle), on every call.
 	void RestoreThrottleIfEngaged();
+
+	// opts.settle_lighting (UE::PlayCheck::LightingSettle, shared with StartSession and render-mode switches).
+	// OnLightingSettle and OnLightingSettleEnded record the engine frames of every settle while the run films, whoever
+	// requested it, so the rows rendered inside one are flagged; EndLightingSettle unbinds them and the level hook, from
+	// RestoreThrottleIfEngaged, which every end of a run calls. OnLevelAddedToWorld requests a settle when a level streams
+	// into a filmed world mid-run. IsWarmupHeldForLightingSettle says whether the warm-up waits for the settle running now.
+	// FindLightingUnsettledReason names the settle an engine frame was rendered under, or null when it was rendered settled.
+	void OnLightingSettle(const FString& Reason, int64 FirstEngineFrame);
+	void OnLightingSettleEnded(int64 EndEngineFrame);
+	void EndLightingSettle();
+	void OnLevelAddedToWorld(ULevel* Level, UWorld* World);
+	bool IsWarmupHeldForLightingSettle() const;
+	const FString* FindLightingUnsettledReason(double EngineFrame) const;
 
 	// While a run films, sets back any lifted frame-limit cvar something else changed, warning once per
 	// cvar per run.
@@ -1547,6 +1569,27 @@ private:
 	// Fixed/screenshot-path warm-up frames still to discard before frame 0 (opts.warmup_frames). The
 	// realtime path carries its own counter inside FPlayCheckRealtimeRecorder.
 	int32 WarmupFramesRemaining = 0;
+
+	// The engine-frame windows settles spanned this run ([FirstEngineFrame, EndEngineFrame); MAX_int64 while still open),
+	// published as manifest.json's lighting_settle and as "lighting_unsettled" on the frame_timings[] rows rendered inside
+	// one. A backfill reloads them from the manifest.
+	struct FLightingSettleWindow
+	{
+		int64 FirstEngineFrame = 0;
+		int64 EndEngineFrame = MAX_int64;
+		FString Reason;
+	};
+	TArray<FLightingSettleWindow> LightingSettleWindows;
+	FDelegateHandle LightingSettleHandle;
+	FDelegateHandle LightingSettleEndedHandle;
+	FDelegateHandle LightingLevelAddedHandle;
+	// When the warm-up began waiting past its count for a settle (0: not yet). After MaxWarmupHoldSeconds (levels
+	// streaming in faster than a settle ends, or a slow frame rate) it stops waiting, well inside a timed capture's
+	// wait for its warm-up, and the frames still under the settle are flagged instead.
+	double WarmupHoldStartSeconds = 0.0;
+	static constexpr double MaxWarmupHoldSeconds = 5.0;
+	// The once-per-run warning about a settle over saved frames has been logged.
+	bool bLightingSettleWarned = false;
 
 	// Realtime NVENC->mp4 path: each filmed client holds its own recorder (FPlayCheckFilmedClient::Recorder).
 	// When set, Mp4CodecLabelOverride supersedes the in-process codec label in the manifest/result.

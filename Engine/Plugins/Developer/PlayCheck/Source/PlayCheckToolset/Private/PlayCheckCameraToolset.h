@@ -159,7 +159,11 @@ public:
 	 * When the budget runs out mid-capture the footage cuts back to the game's camera,
 	 * so budget past the capture's end. Calling it while a shot is armed restages. The shot films as an observer: the
 	 * engine hides the pawn's owner-only meshes (a first-person weapon), and each shot's HiddenOwnerOnly names them;
-	 * to film a first-person view, use the player's own camera without StageCamera.
+	 * to film a first-person view, use the player's own camera without StageCamera. Staging or restaging is a camera cut:
+	 * lighting is right at once, but the first 1-2 frames after it are soft while antialiasing (TSR) history rebuilds. A
+	 * capture started after staging discards them in its warm-up (bSettleLighting's, on by default, or WarmupFrames); a
+	 * capture without a warm-up, or a shot restaged mid-capture, records them, so judge fine detail (text, edges) from the
+	 * frames after.
 	 * @param ActorClass The subject's actor class.
 	 * @param Offset Offset from the subject in its own frame, in cm: with SocketName empty the actor's (x forward, y right, z up), e.g. {x:-400, y:0, z:80} for behind and above. With SocketName, the socket's or bone's own frame, which rarely matches the actor's (a character's mesh is usually turned 90 degrees, and each bone has its own); place the lens with OrbitSubject instead.
 	 * @param NameFilter Case-insensitive substring of the subject actor's name, or empty for any.
