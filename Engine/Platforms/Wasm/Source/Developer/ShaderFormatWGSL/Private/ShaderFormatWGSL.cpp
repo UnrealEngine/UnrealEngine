@@ -72,8 +72,9 @@ static const FName NAME_SF_WEBGPU_ES3_1_DEFERRED(TEXT("SF_WEBGPU_ES3_1_DEFERRED"
 static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000D");
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
 // storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...03:
-// no dual-source blending slots in this tier again (...02 had them)
-static const FGuid UE_SHADER_WGSL_ES31_VER = FGuid("D3A57B19-6E2C-4F80-9B14-7C0E5A000003");
+// no dual-source blending slots in this tier again (...02 had them); ...05: stencil reads use the .x component
+// (STENCIL_COMPONENT_SWIZZLE)
+static const FGuid UE_SHADER_WGSL_ES31_VER = FGuid("D3A57B19-6E2C-4F80-9B14-7C0E5A000005");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
 // ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C; ...0A: as ES3_1's ...0D
@@ -3331,6 +3332,9 @@ void ModifyWGSLCompilerInput(FShaderCompilerInput& Input)
 	else
 	{
 		Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), 1);
+		// The mobile tier reads stencil through the same r8uint stencil view: the stencil is in .x. Without this, Platform.ush's
+		// default .g read 0, so custom stencil lookups (post-process materials, single layer water) saw no stencil at all
+		Input.Environment.SetDefine(TEXT("STENCIL_COMPONENT_SWIZZLE"), TEXT(".x"));
 	}
 	Input.Environment.SetDefine(TEXT("OVERRIDE_PLATFORMCOMMON_USH"), 1);
 	Input.Environment.SetDefine(TEXT("row_major"), TEXT(""));
