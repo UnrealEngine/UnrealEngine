@@ -16,10 +16,12 @@ export function createLanesStrip(ctx){
 
   function lanesVisible(){return jobLanes(store).length>1;}
 
-  // The strip's height follows the lane count (the shell shows/hides it from the mode's chrome)
+  // The strip's height follows the lane count up to MAX_ROWS; past that the canvas grows and the strip scrolls
   function syncLanesChrome(){
     if(!box)return;
-    const rows=Math.min(MAX_ROWS,jobLanes(store).length);const h=PAD_T*2+ROW*rows;if(box.style.height!==h+"px")box.style.height=h+"px";
+    const n=jobLanes(store).length;
+    const h=PAD_T*2+ROW*Math.min(MAX_ROWS,n);if(box.style.height!==h+"px")box.style.height=h+"px";
+    const ch=PAD_T*2+ROW*n;if(lc&&lc.style.height!==ch+"px")lc.style.height=ch+"px";
   }
 
   function timeSpan(){let t1=store.tsMax||0;for(const l of jobLanes(store)){if(l.tsEnd!=null&&l.tsEnd>t1)t1=l.tsEnd;}return Math.max(t1,1e-3);}
@@ -31,7 +33,7 @@ export function createLanesStrip(ctx){
 
   function drawLanes(){
     if(!lctx||!lanesVisible()||box.style.display==="none")return;
-    const lanes=jobLanes(store).slice(0,MAX_ROWS);
+    const lanes=jobLanes(store);
     const f=fitCanvas(lc);lctx.setTransform(f.dpr,0,0,f.dpr,0,0);lctx.clearRect(0,0,f.w,f.h);
     const W=f.w,T1=timeSpan(),X=t=>PAD_L+(W-PAD_L-PAD_R)*(Math.max(0,Math.min(T1,t))/T1);
     const focus=focusedLane(store,session);
@@ -62,13 +64,14 @@ export function createLanesStrip(ctx){
     // time cursor: the focused lane's frame on screen
     const fr=focus.frames[session.playheads[focus.scope]||0];   // the focused lane's playhead is the session's
     if(fr&&fr.ts!=null){const x=X(fr.ts);lctx.strokeStyle=UI.warn;lctx.lineWidth=1.2;lctx.beginPath();lctx.moveTo(x,2);lctx.lineTo(x,f.h-2);lctx.stroke();}
-    // axis ticks
+    // axis ticks, pinned to the visible bottom of the strip when it scrolls
+    const yAxis=Math.min(f.h,box.scrollTop+box.clientHeight);
     lctx.fillStyle=UI.dim;lctx.font="9px "+UI.mono;
-    const nT=5;for(let i=0;i<=nT;i++){const t=T1*i/nT,x=X(t);lctx.fillRect(x,f.h-3,1,3);if(i<nT)lctx.fillText(t.toFixed(1)+"s",x+2,f.h-8);}
+    const nT=5;for(let i=0;i<=nT;i++){const t=T1*i/nT,x=X(t);lctx.fillRect(x,yAxis-3,1,3);if(i<nT)lctx.fillText(t.toFixed(1)+"s",x+2,yAxis-8);}
   }
 
   function laneAt(clientY){
-    const r=lc.getBoundingClientRect(),row=Math.floor((clientY-r.top-PAD_T)/ROW),lanes=jobLanes(store).slice(0,MAX_ROWS);
+    const r=lc.getBoundingClientRect(),row=Math.floor((clientY-r.top-PAD_T)/ROW),lanes=jobLanes(store);
     return row>=0&&row<lanes.length?store.lanes.indexOf(lanes[row]):-1;
   }
   function scrubTime(clientX){
@@ -79,11 +82,25 @@ export function createLanesStrip(ctx){
   }
   let scrubbing=false;
   if(lc){
-    lc.addEventListener("pointerdown",e=>{const li=laneAt(e.clientY);
+    lc.addEventListener("pointerdown",e=>{const li=laneAt(e.clientY);box.focus({preventScroll:true});
       if(li>=0&&li!==focusLaneIndex(store,session)){setFocusLane(store,session,li);shell.notifyChange(true);}
       scrubbing=true;lc.setPointerCapture(e.pointerId);scrubTime(e.clientX);});
     lc.addEventListener("pointermove",e=>{if(scrubbing)scrubTime(e.clientX);});
     addEventListener("pointerup",()=>scrubbing=false);
+    box.addEventListener("scroll",drawLanes);
+    // Once clicked, up/down step the focused lane in row order
+    box.tabIndex=0;
+    box.addEventListener("keydown",e=>{
+      if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
+      e.preventDefault();e.stopPropagation();
+      const lanes=jobLanes(store),row=lanes.indexOf(focusedLane(store,session));
+      const next=Math.max(0,Math.min(lanes.length-1,row+(e.key==="ArrowDown"?1:-1)));
+      if(next===row)return;
+      setFocusLane(store,session,store.lanes.indexOf(lanes[next]));
+      const y=PAD_T+next*ROW;
+      if(y<box.scrollTop)box.scrollTop=y;
+      else if(y+ROW>box.scrollTop+box.clientHeight)box.scrollTop=y+ROW-box.clientHeight;
+      shell.notifyChange(true);});
   }
   return {lanesVisible,syncLanesChrome,drawLanes};
 }
