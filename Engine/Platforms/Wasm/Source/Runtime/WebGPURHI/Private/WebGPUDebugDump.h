@@ -32,6 +32,9 @@ namespace UE::WebGPU
 	/** Executor: before the handle's release */
 	void UntrackBuffer(WGPUBuffer Buffer);
 
+	/** Executor: a tracked buffer's name (empty unless -WebGPUDumpBuffers, or not an RHI buffer: uniform buffers, rings) */
+	FString TrackedBufferName(WGPUBuffer Buffer);
+
 	/** Executor: a created texture's name, pixel format and size (no-op unless -WebGPUDumpBuffers) */
 	void TrackTexture(WGPUTexture Texture, const FString& Name, EPixelFormat Format, WGPUTextureFormat Created, uint32 Width, uint32 Height, uint32 Samples);
 

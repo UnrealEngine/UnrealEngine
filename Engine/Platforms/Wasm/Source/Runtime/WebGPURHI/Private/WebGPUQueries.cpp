@@ -4,6 +4,7 @@
 
 #include "WebGPUQueries.h"
 #include "WebGPUBindGroups.h"
+#include "WebGPURenderBundles.h"
 #include "Misc/CommandLine.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/IConsoleManager.h"
@@ -868,6 +869,7 @@ void UE::WebGPU::BeginOcclusionQuery(FWebGPURenderQuery* Query, uint32 Generatio
 	Set->Slots.Add({ Query, Generation });
 	O.Open = Query;
 	AddOcclusionStat(EOcclusionStat::Measured);
+	BundleBreak();   // a query is pass-level: the draws before it are encoded first
 	wgpuRenderPassEncoderBeginOcclusionQuery(S.Pass, Index);
 }
 
@@ -879,6 +881,7 @@ void UE::WebGPU::EndOcclusionQuery(FWebGPURenderQuery* Query)
 		return;   // not begun in a pass (BeginOcclusionQuery already made it visible)
 	}
 	O.Open = nullptr;
+	BundleBreak();   // the query's draws are encoded inside it
 	wgpuRenderPassEncoderEndOcclusionQuery(Exec().Pass);
 }
 

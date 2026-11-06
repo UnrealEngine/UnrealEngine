@@ -399,6 +399,8 @@ public:
 	FSamplerStateInitializerRHI Initializer;
 	WGPUSampler Sampler = nullptr;            // executor
 	WGPUSampler NonFilteringSampler = nullptr; // for unfilterable textures (A.5)
+	bool bSharedSampler = false;               // the handle is shared by descriptor (WebGPUResources.cpp), never released here
+	bool bSharedNonFilteringSampler = false;
 	virtual ~FWebGPUSamplerState() override;
 	WGPUSampler GetSampler(bool bFiltering);
 };
@@ -512,6 +514,13 @@ public:
 	uint64 Offset = 0;
 	bool bSingleFrame = false;
 	bool bRingBacked = false;
+	/** In a stable uniform slot (r.WebGPU.StableUniformSlots; bRingBacked too), placed in slot frame SlotEpoch (executor) */
+	bool bSlotBacked = false;
+	uint32 SlotEpoch = 0;
+	/** With stable bindings: the buffer an update that could not write in place swapped out, kept for the next such update
+	 *  (the two alternate, so bind groups and render bundles naming them stay valid), and the last submission binding it */
+	WGPUBuffer Spare = nullptr;   // executor
+	uint64 SpareBoundSerial = ~0ull;
 	uint64 LastBoundSerial = ~0ull;   // The last context submission whose draws bind Buffer (executor)
 	/** Copies the constants into a new buffer or ring slot (in place only under ubinplace, WebGPUResources.cpp) and records the layout's resources */
 	void Fill(const void* Contents);
