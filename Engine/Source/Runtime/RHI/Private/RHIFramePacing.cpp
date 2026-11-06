@@ -10,6 +10,7 @@ namespace UE::FramePacing
 	DEFINE_LOG_CATEGORY_STATIC(LogFramePacing, Display, All);
 
 	uint64 GSlackTime = 0;
+	double GJitterTime = 0.0;
 	std::atomic<bool> GInputLatencyFromFrameTiming = false;
 
 	enum class EMode
@@ -59,7 +60,37 @@ namespace UE::FramePacing
 		0.125f,
 		TEXT("Fraction of the gap the commanded period closes per frame when the measured period (the slowest stage's recurrence) rises. ")
 		TEXT("One estimate is kept across all stages. Falls are taken immediately: a pipeline that got faster must not keep being paced to its old ")
-		TEXT("cost, whereas noise upward is the direction that caps the frame rate, so it is approached slowly. 1 disables the asymmetry."),
+		TEXT("cost, whereas noise upward is the direction that caps the frame rate, so it is approached slowly. 1 disables the asymmetry. ")
+		TEXT("When the display is the slowest stage its period is taken at once in either direction, since it is set rather than measured."),
+		ECVF_RenderThreadSafe
+	);
+
+	TAutoConsoleVariable<bool> CVarFramePacingDeltaTime(
+		TEXT("r.FramePacing.DeltaTime"),
+		true,
+		TEXT("When the frame pacer drives the frame, game delta time is the step between consecutive frame deadlines rather than the wall-clock ")
+		TEXT("time between frame starts, with any jump beyond the frame period (a missed deadline) repaid over several frames."),
+		ECVF_RenderThreadSafe
+	);
+
+	TAutoConsoleVariable<float> CVarFramePacingDeltaTimeRepayTime(
+		TEXT("r.FramePacing.DeltaTime.RepayTimeMs"),
+		50.0f,
+		TEXT("Time constant, in milliseconds, for repaying the gap between game time and the frame deadlines."),
+		ECVF_RenderThreadSafe
+	);
+
+	TAutoConsoleVariable<float> CVarFramePacingDeltaTimeMaxRepayRate(
+		TEXT("r.FramePacing.DeltaTime.MaxRepayRate"),
+		0.1f,
+		TEXT("Largest fraction of the frame period added to or taken from one frame's delta time while repaying that gap."),
+		ECVF_RenderThreadSafe
+	);
+
+	TAutoConsoleVariable<float> CVarFramePacingDeltaTimeDeadband(
+		TEXT("r.FramePacing.DeltaTime.DeadbandMs"),
+		0.5f,
+		TEXT("A gap below this many milliseconds is not repaid. Covers the jitter of deadlines placed from observed flips (vsync on)."),
 		ECVF_RenderThreadSafe
 	);
 
@@ -191,14 +222,87 @@ namespace UE::FramePacing
 		FPacingTarget Target;
 		Target.TargetStart = Deadline - int64(Anchor->LeadWork) - TargetSlack;
 		Target.Deadline = Deadline;
+		Target.Period = Anchor->Period;
 
 	#if UE_FRAME_PACING_EXTRA_LOGS
 		Target.FrameCounter = FrameCounter;
 		Target.AnchorFrame = Anchor->FrameNumber;
-		Target.Period = Anchor->Period;
 	#endif
 
 		return Target;
+	}
+
+	double ComputeDeltaTime(uint64 FrameCounter, const FPacingTarget* Target, double WallClockDelta)
+	{
+		static uint64 PrevFrame = MAX_uint64;
+		static int64  PrevDeadline = 0;
+
+		// How far game time trails the deadlines, in seconds.
+		static double Debt = 0.0;
+
+		double Delta = WallClockDelta;
+
+		if (Target && Target->Period > 0 && PrevFrame == FrameCounter - 1 && CVarFramePacingDeltaTime.GetValueOnAnyThread())
+		{
+			const double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle64();
+			const double Period = double(Target->Period) * SecondsPerCycle;
+
+			Debt += double(Target->Deadline - PrevDeadline) * SecondsPerCycle - Period;
+			Delta = Period;
+
+			// Too far off to repay smoothly: a hitch passes through at once, as it would with the wall clock, and game time that ran ahead is forgiven.
+			// Half a period past a whole number, so a vsync-on miss of whole refreshes lands clearly on one side.
+			if (FMath::Abs(Debt) > FMath::Max(0.05, 3.5 * Period))
+			{
+				Delta += FMath::Max(Debt, 0.0);
+				Debt = 0.0;
+			}
+
+			const double RepayTime = FMath::Max(CVarFramePacingDeltaTimeRepayTime.GetValueOnAnyThread(), 0.001f) / 1000.0;
+			const double MaxRepay  = FMath::Clamp(CVarFramePacingDeltaTimeMaxRepayRate.GetValueOnAnyThread(), 0.0f, 0.5f) * Period;
+			const double Deadband  = FMath::Max(CVarFramePacingDeltaTimeDeadband.GetValueOnAnyThread(), 0.0f) / 1000.0;
+
+			const double Excess = FMath::Sign(Debt) * FMath::Max(FMath::Abs(Debt) - Deadband, 0.0);
+			const double Repay  = FMath::Clamp(Excess * (1.0 - FMath::Exp(-Period / RepayTime)), -MaxRepay, MaxRepay);
+
+			Debt  -= Repay;
+			Delta += Repay;
+		}
+		else
+		{
+			Debt = 0.0;
+		}
+
+		PrevFrame    = Target ? FrameCounter : MAX_uint64;
+		PrevDeadline = Target ? Target->Deadline : 0;
+
+		// Jitter compares each frame's delta, paced or not, with the interval between its flip and the previous one, once both have been displayed.
+		struct FFrameDelta
+		{
+			uint64 FrameCounter = MAX_uint64;
+			double Delta = 0.0;
+		};
+		static FFrameDelta Deltas[UE::Tasks::Timing::FrameRingDepth];
+		static TOptional<FPacingAnchor> PrevAnchor;
+
+		Deltas[FrameCounter % UE::Tasks::Timing::FrameRingDepth] = { FrameCounter, Delta };
+
+		const TOptional<FPacingAnchor>& Anchor = GLastReadPacingAnchor;
+		if (!Anchor.IsSet())
+		{
+			GJitterTime = 0.0;
+		}
+		else if (PrevAnchor.IsSet() && Anchor->FrameNumber == PrevAnchor->FrameNumber + 1)
+		{
+			const FFrameDelta& Displayed = Deltas[Anchor->FrameNumber % UE::Tasks::Timing::FrameRingDepth];
+			if (Displayed.FrameCounter == Anchor->FrameNumber)
+			{
+				GJitterTime = Displayed.Delta - double(int64(Anchor->AnchorStart - PrevAnchor->AnchorStart)) * FPlatformTime::GetSecondsPerCycle64();
+			}
+		}
+		PrevAnchor = Anchor;
+
+		return Delta;
 	}
 
 	void CloseFrame(uint64 FrameSerial, bool bDeadlineFlips)
@@ -208,6 +312,7 @@ namespace UE::FramePacing
 			UE::Tasks::Timing::FDecodedFrame DecodedFrame;
 			UE::Tasks::Timing::FStagePeriods Periods;
 			int64 FilteredPeriod = 0;
+			int64 PreviousPeriod = 0;
 		} static State;
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FramePacerWalk);
@@ -248,16 +353,20 @@ namespace UE::FramePacing
 			// Clamped so a single long hitch cannot skew the filter below.
 			const int64 Period = FMath::Min<uint64>(Slowest.Recurrence, uint64(MaxPeriod));
 
-			if (FilteredPeriod <= 0)
+			if (FilteredPeriod <= 0 || GetStageKind(Slowest.Id) == EStageKind::Present)
 			{
+				// The display's period comes from its refresh rate or the frame rate cap rather than from noisy work, so it is taken as is.
 				FilteredPeriod = Period;
 			}
 			else
 			{
-				// Period falls are taken immediately so the frame rate is never held back; rises slowly, so one noisy frame cannot cap it.
-				const int64 Step = int64(double(Period - FilteredPeriod) * double(PeriodRiseRate));
+				// Period falls are taken immediately so the frame rate is never held back; rises slowly, and only towards the lesser of this frame
+				// and the last, so one noisy or hitched frame cannot cap it.
+				const int64 Step = int64(double(FMath::Min(Period, State.PreviousPeriod) - FilteredPeriod) * double(PeriodRiseRate));
 				FilteredPeriod = FMath::Min(FilteredPeriod + FMath::Max<int64>(Step, 1), Period);
 			}
+
+			State.PreviousPeriod = Period;
 		}
 
 		if (Periods.FrameSink != INDEX_NONE && ensureMsgf(Periods.FramePath.Result == ECriticalPathResult::Walked

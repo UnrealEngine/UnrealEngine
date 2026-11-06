@@ -3269,6 +3269,9 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 	FTimedMemReport::Get().PumpTimedMemoryReports();
 #endif
 
+	// Set again below only when the frame pacer drives this frame, so custom and fixed time steps never keep a stale one.
+	FAppTime::SetDeadlineCycles(NullOpt);
+
 	if (CustomTimeStep)
 	{
 		bool bRunEngineCode = CustomTimeStep->UpdateTimeStep(this);
@@ -3489,19 +3492,19 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 			PacingTarget->EmitPacingBookmarks();
 		#endif
 		}
-		else
 	#endif
-		{
-			FAppTime::SetDeadlineCycles(NullOpt);
-		}
 
 		SET_FLOAT_STAT(STAT_GameTickWantedWaitTime, WantedWaitTime * 1000.f);
 		double AdditionalWaitTime = ActualWaitTime - static_cast<double>(WantedWaitTime);
 		double AdditionalWaitTimeInMs = AdditionalWaitTime * 1000.0;
 		SET_FLOAT_STAT(STAT_GameTickAdditionalWaitTime,FMath::Max<float>(static_cast<float>(AdditionalWaitTimeInMs),0.f));
 
-		// Update logical delta time based on logical current time
+		// Update logical delta time based on logical current time, or on the frame deadlines when the pacer drives the frame
+	#if UE_TASK_TIMING_ENABLE
+		FApp::SetDeltaTime(UE::FramePacing::ComputeDeltaTime(UEngine::GetEngineFrameCounter(), bUseFramePacer ? PacingTarget.GetPtrOrNull() : nullptr, FApp::GetCurrentTime() - LastRealTime));
+	#else
 		FApp::SetDeltaTime(FApp::GetCurrentTime() - LastRealTime);
+	#endif
 		FApp::SetIdleTime(ActualWaitTime);
 		FApp::SetIdleTimeOvershoot(FMath::Max(0.0, AdditionalWaitTime)); // don't report a negative value.
 

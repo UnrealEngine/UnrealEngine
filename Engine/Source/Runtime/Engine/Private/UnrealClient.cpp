@@ -409,6 +409,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 #if UE_TASK_TIMING_ENABLE
 	RawSlackTime = FPlatformTime::ToMilliseconds64(UE::FramePacing::GSlackTime);
 	SlackTime = 0.9 * SlackTime + 0.1 * RawSlackTime;
+
+	RawDeltaTime = FApp::GetDeltaTime() * 1000.0;
+	DeltaTime = 0.9 * DeltaTime + 0.1 * RawDeltaTime;
+
+	RawJitterTime = FMath::Abs(UE::FramePacing::GJitterTime) * 1000.0;
+	JitterTime = 0.9 * JitterTime + 0.1 * RawJitterTime;
 #endif
 
 	RawInputLatencyTime = FPlatformTime::ToMilliseconds64(GInputLatencyTime);
@@ -460,6 +466,8 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	float Max_RHITTime = 0.0f;
 #if UE_TASK_TIMING_ENABLE
 	float Max_SlackTime = 0.0f;
+	float Max_DeltaTime = 0.0f;
+	float Max_JitterTime = 0.0f;
 #endif
 	float Max_InputLatencyTime = 0.0f;
 
@@ -479,6 +487,8 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	RHITTimes[CurrentIndex] = bShowRawUnitTimes ? RawRHITTime : RHITTime;
 #if UE_TASK_TIMING_ENABLE
 	SlackTimes[CurrentIndex] = bShowRawUnitTimes ? RawSlackTime : SlackTime;
+	DeltaTimes[CurrentIndex] = bShowRawUnitTimes ? RawDeltaTime : DeltaTime;
+	JitterTimes[CurrentIndex] = bShowRawUnitTimes ? RawJitterTime : JitterTime;
 #endif
 	InputLatencyTimes[CurrentIndex] = bShowRawUnitTimes ? RawInputLatencyTime : InputLatencyTime;
 	for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
@@ -525,6 +535,8 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			{
 				Max_SlackTime = SlackTimes[MaxIndex];
 			}
+			Max_DeltaTime = FMath::Max(Max_DeltaTime, DeltaTimes[MaxIndex]);
+			Max_JitterTime = FMath::Max(Max_JitterTime, JitterTimes[MaxIndex]);
 		#endif
 			if (Max_InputLatencyTime < InputLatencyTimes[MaxIndex])
 			{
@@ -848,6 +860,30 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
+
+		{
+			DrawTitleString(TEXT("Delta"), /* UnitGraphColor = */ FColor(100, 255, 255));
+			DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, DeltaTime), StatGreen);
+
+			if (bShowUnitMaxTimes)
+			{
+				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_DeltaTime), StatGreen);
+			}
+			PushRows(/* RowsCount = */ 1);
+		}
+
+		{
+			auto JitterColor = [&](float Value) { return Value < 0.1f ? StatGreen : (Value < 0.5f ? StatOrange : StatRed); };
+
+			DrawTitleString(TEXT("Jitter"), NoUnitGraphColor);
+			DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, JitterTime), JitterColor(JitterTime));
+
+			if (bShowUnitMaxTimes)
+			{
+				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_JitterTime), JitterColor(Max_JitterTime));
+			}
+			PushRows(/* RowsCount = */ 1);
+		}
 	#endif
 
 		{
@@ -1073,6 +1109,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			EGS_RHIT,
 		#if UE_TASK_TIMING_ENABLE
 			EGS_Slack,
+			EGS_Delta,
 		#endif
 			EGS_UnboundedHighValueCount,
 
@@ -1325,6 +1362,13 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				Values = SlackTimes.GetData();
 				GraphVerticalPixelPerValue = GraphVerticalPixelsPerMS;
 				StatColor = FLinearColor(1.0f, 0.5f, 0.0f);		// Orange
+			}
+			else if (StatIndex == EGS_Delta)
+			{
+				AbsoluteAlertValueThreshold = AlertTimeMS;
+				Values = DeltaTimes.GetData();
+				GraphVerticalPixelPerValue = GraphVerticalPixelsPerMS;
+				StatColor = FLinearColor(0.4f, 1.0f, 1.0f);		// Cyan
 			}
 		#endif
 			else if (StatIndex == EGS_DynRes) //-V547

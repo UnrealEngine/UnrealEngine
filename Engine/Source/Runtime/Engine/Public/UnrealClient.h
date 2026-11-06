@@ -160,6 +160,10 @@ struct FStatUnitData
 	float RHITTime;
 #if UE_TASK_TIMING_ENABLE
 	float SlackTime;
+
+	/** Game delta time, and its error against the interval the display showed the frame for */
+	float DeltaTime;
+	float JitterTime;
 #endif
 	float InputLatencyTime;
 
@@ -178,6 +182,8 @@ struct FStatUnitData
 	float RawRHITTime;
 #if UE_TASK_TIMING_ENABLE
 	float RawSlackTime;
+	float RawDeltaTime;
+	float RawJitterTime;
 #endif
 	float RawInputLatencyTime;
 
@@ -195,6 +201,8 @@ struct FStatUnitData
 	TArray<float> RHITTimes;
 #if UE_TASK_TIMING_ENABLE
 	TArray<float> SlackTimes;
+	TArray<float> DeltaTimes;
+	TArray<float> JitterTimes;
 #endif
 	TArray<float> InputLatencyTimes;
 	DynamicRenderScaling::TMap<TArray<float>> ResolutionFractions;
@@ -213,6 +221,8 @@ struct FStatUnitData
 		, RHITTime(0.0f)
 	#if UE_TASK_TIMING_ENABLE
 		, SlackTime(0.0f)
+		, DeltaTime(0.0f)
+		, JitterTime(0.0f)
 	#endif
 		, InputLatencyTime(0.0f)
 		, RawRenderThreadTime(0.0f)
@@ -227,6 +237,8 @@ struct FStatUnitData
 		, RawRHITTime(0.0f)
 	#if UE_TASK_TIMING_ENABLE
 		, RawSlackTime(0.0f)
+		, RawDeltaTime(0.0f)
+		, RawJitterTime(0.0f)
 	#endif
 		, RawInputLatencyTime(0.0f)
 		, LastTime(0.0)
@@ -243,6 +255,8 @@ struct FStatUnitData
 		RHITTimes.AddZeroed(NumberOfSamples);
 	#if UE_TASK_TIMING_ENABLE
 		SlackTimes.AddZeroed(NumberOfSamples);
+		DeltaTimes.AddZeroed(NumberOfSamples);
+		JitterTimes.AddZeroed(NumberOfSamples);
 	#endif
 		InputLatencyTimes.AddZeroed(NumberOfSamples);
 		for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
