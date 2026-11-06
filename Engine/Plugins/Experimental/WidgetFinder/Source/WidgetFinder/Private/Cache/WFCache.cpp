@@ -230,10 +230,10 @@ namespace UE::WidgetFinder::Private
 			// when nothing expired, and a widget replaced by another of the same id expires no LiveById entry.
 			SweepKnown();
 
-			// Widgets that left or rejoined the visible tree with no per-widget event, a dock tab going
-			// inactive say. Deliberately NOT folded into bSwept: it only enqueues, so nothing is stored this
+			// Widgets that left or rejoined the visible tree, or changed enabled state while not painting, with no
+			// per-widget event. Deliberately NOT folded into bSwept: it only enqueues, so nothing is stored this
 			// cycle and the next flush's ProcessDirty re-extracts and broadcasts.
-			ReconcileDetachedState();
+			ReconcileSilentState();
 
 			// Orphan rows PruneDead cannot see. Skipping the O(N) sweep when nothing structural happened
 			// keeps idle and attribute-only churn free.
@@ -474,7 +474,7 @@ namespace UE::WidgetFinder::Private
 
 				// Recorded id-less, or the paint hook re-enqueues our own UI every frame it paints, leaving
 				// PendingDirty never empty and the store never idle while the panel is open.
-				KnownIds.Add(&Widget, FKnownWidget{ FWidgetId(), false, WorkQueue[Index] });
+				KnownIds.Add(&Widget, FKnownWidget{ FWidgetId(), false, false, WorkQueue[Index] });
 				continue;
 			}
 
@@ -516,7 +516,7 @@ namespace UE::WidgetFinder::Private
 				bStructural = true;
 			}
 
-			KnownIds.Add(&Widget, FKnownWidget{ Identity.Id, Record.bDetached, WorkQueue[Index] });
+			KnownIds.Add(&Widget, FKnownWidget{ Identity.Id, Record.bDetached, Record.bEnabled, WorkQueue[Index] });
 			LiveById.Add(Identity.Id, WorkQueue[Index]);
 
 			// The widget moved, so descendants' selectors, built from the ancestor path, and ParentIds are
@@ -642,24 +642,24 @@ namespace UE::WidgetFinder::Private
 		return Root;
 	}
 
-	bool FCache::ReconcileDetachedState()
+	bool FCache::ReconcileSilentState()
 	{
 		if (LiveById.IsEmpty() || !FSlateApplication::IsInitialized())
 		{
 			return false;
 		}
 
-		TRACE_CPUPROFILER_EVENT_SCOPE(WidgetFinder::FCache::ReconcileDetachedState);
+		TRACE_CPUPROFILER_EVENT_SCOPE(WidgetFinder::FCache::ReconcileSilentState);
 
 		TSet<const SWidget*> VisibleRoots;
 		CollectVisibleRoots(VisibleRoots);
 
 		TMap<const SWidget*, const SWidget*> RootMemo;
 
-		// Re-enqueue every widget whose live detached state no longer matches the last extracted one. A tab
-		// going inactive fires no per-widget event for the departing subtree, and a same-id reattach does not
-		// cascade, so walking all of LiveById is the only thing converging both directions. Uses the SAME
-		// root primitive ExtractRecord does, or a re-extract would disagree and re-enqueue forever.
+		// Re-enqueue every widget whose live detached or enabled state differs from the last extracted one. No
+		// event reports a departing tab subtree, a same-id reattach or SetEnabled on a widget that does not paint,
+		// so walking all of LiveById is the only way to converge. Uses the SAME root primitive ExtractRecord does,
+		// or a re-extract would disagree and re-enqueue forever.
 		int32 Enqueued = 0;
 		for (const TPair<FWidgetId, TWeakPtr<const SWidget>>& Entry : LiveById)
 		{
@@ -677,9 +677,9 @@ namespace UE::WidgetFinder::Private
 			}
 
 			const bool bNowDetached = !VisibleRoots.Contains(FindRoot(*Pinned, RootMemo));
-			if (bNowDetached != Known->bDetached)
+			if (bNowDetached != Known->bDetached || Pinned->IsEnabled() != Known->bEnabled)
 			{
-				// Enqueue only: ProcessDirty is the single writer of the flag.
+				// Enqueue only: ProcessDirty is the single writer of the flags.
 				EnqueueDirty(Widget);
 				++Enqueued;
 			}
@@ -922,7 +922,7 @@ namespace UE::WidgetFinder::Private
 		OutRecord.bEnabled = Widget.IsEnabled();
 		OutRecord.bHovered = Widget.IsHovered();
 		OutRecord.bFocused = Widget.HasAnyUserFocus().IsSet();
-		// The same root ReconcileDetachedState compares against, so the two never disagree. A disagreement
+		// The same root ReconcileSilentState compares against, so the two never disagree. A disagreement
 		// would re-enqueue this widget every cadence, forever.
 		OutRecord.bDetached = !VisibleRoots.Contains(Root);
 		// Capability: what the widget can be. navigable is derived at query time, so it is not stored.
@@ -1037,11 +1037,13 @@ namespace UE::WidgetFinder::Private
 			return;
 		}
 
-		// Paint fires for every visible widget every frame, so only newly seen ones are enqueued: enough to
+		// Paint fires for every visible widget every frame, so it enqueues newly seen widgets: enough to
 		// discover what appeared since the last prime, without re-extracting the visible tree each frame.
 		// Invalidation aside, this is the only discovery most widgets get, so a widget wrongly read as known
 		// here never reaches the store at all. Hence FindKnown, never a bare Contains.
-		if (FindKnown(&Args.Widget) == nullptr)
+		// A known widget whose enabled state flipped is re-enqueued too, since SetEnabled sends no invalidation.
+		const FKnownWidget* Known = FindKnown(&Args.Widget);
+		if (Known == nullptr || (Known->Id.IsValid() && Known->bEnabled != Args.Widget.IsEnabled()))
 		{
 			EnqueueDirty(&Args.Widget);
 		}
