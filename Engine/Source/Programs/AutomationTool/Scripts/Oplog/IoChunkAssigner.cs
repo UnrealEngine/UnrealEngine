@@ -181,7 +181,7 @@ namespace AutomationScripts.Oplog
 
 			List<ResolvedPayload> payloads = ResolvePayloads(packageName);
 			Dictionary<CbObjectId, long> payloadBytesByChunkId = SumPayloadBytesByChunkId(payloads);
-			bool[] requiresSplit = FindSegmentsRequiringSplit(payloads, payloadBytesByChunkId, out int splitIoChunkCount);
+			bool[] requiresSplit = FindSegmentsRequiringSplit(payloads, out int splitIoChunkCount);
 
 			// Parallel to PackageFiles so that a payload's package file index finds its export data.
 			List<ContainerChunkFile> packageIoChunks = new List<ContainerChunkFile>(PackageFiles.Count);
@@ -211,6 +211,49 @@ namespace AutomationScripts.Oplog
 			// FIoChunkId, so each type starts again from the default value.
 			Dictionary<(int PackageFileIndex, IoChunkType ChunkType), int> nextCookedIndex = new();
 
+			// The rebuilt IoChunks of each package file and bulkdata type in creation order. An empty payload of a
+			// split package uses one of these when no rebuilt IoChunk exists for its own target.
+			Dictionary<(int PackageFileIndex, IoChunkType ChunkType), List<(ContainerChunk Target, ContainerChunkFile IoChunk)>> rebuiltIoChunksByType = new();
+
+			// The rebuilt IoChunks already added to bulkDataIoChunkOrder. A rebuilt IoChunk is added when its first
+			// payload with bytes is placed, which keeps the order of the files the same as when every rebuilt
+			// IoChunk was created at first use.
+			HashSet<ContainerChunkFile> orderedRebuiltIoChunks = new();
+
+			// The rebuilt IoChunks are created before any payload is placed, and only for payloads with bytes. An
+			// empty payload has nothing to move, so it must not cause an IoChunk to exist. Such an IoChunk would end
+			// up with no bytes and no segments, and so with nothing for the IoStore utilities to write.
+			foreach (ResolvedPayload resolved in payloads)
+			{
+				if (!requiresSplit[resolved.PackageFileIndex] || resolved.Payload.Size == 0)
+				{
+					continue;
+				}
+
+				(int PackageFileIndex, IoChunkType ChunkType, ContainerChunk Target) rebuiltKey = (resolved.PackageFileIndex, resolved.ChunkId.IoChunkType, resolved.Target);
+				if (rebuiltIoChunks.ContainsKey(rebuiltKey))
+				{
+					continue;
+				}
+
+				ContainerChunkFile rebuiltIoChunk = CreateBulkDataIoChunk(
+					PackageFiles[resolved.PackageFileIndex],
+					packageName,
+					resolved.ChunkId,
+					AllocateCookedIndex(nextCookedIndex, resolved.PackageFileIndex, resolved.ChunkId.IoChunkType, packageName));
+
+				rebuiltIoChunks.Add(rebuiltKey, rebuiltIoChunk);
+
+				(int PackageFileIndex, IoChunkType ChunkType) typeKey = (resolved.PackageFileIndex, resolved.ChunkId.IoChunkType);
+				if (!rebuiltIoChunksByType.TryGetValue(typeKey, out List<(ContainerChunk Target, ContainerChunkFile IoChunk)>? typeIoChunks))
+				{
+					typeIoChunks = new List<(ContainerChunk Target, ContainerChunkFile IoChunk)>();
+					rebuiltIoChunksByType.Add(typeKey, typeIoChunks);
+				}
+
+				typeIoChunks.Add((resolved.Target, rebuiltIoChunk));
+			}
+
 			int strippedDuplicatePayloadCount = 0;
 
 			foreach (ResolvedPayload resolved in payloads)
@@ -237,16 +280,16 @@ namespace AutomationScripts.Oplog
 				{
 					replacedCookedChunkIds.Add(cookedChunkId);
 
-					(int PackageFileIndex, IoChunkType ChunkType, ContainerChunk Target) rebuiltKey = (resolved.PackageFileIndex, resolved.ChunkId.IoChunkType, resolved.Target);
-					if (!rebuiltIoChunks.TryGetValue(rebuiltKey, out ContainerChunkFile? rebuiltIoChunk))
+					// The payload's cooked IoChunk has bytes, and they belong to a payload of the same package file
+					// and type, so that type always has a rebuilt IoChunk. Only an empty payload can be without one
+					// for its own target.
+					if (!rebuiltIoChunks.TryGetValue((resolved.PackageFileIndex, resolved.ChunkId.IoChunkType, resolved.Target), out ContainerChunkFile? rebuiltIoChunk))
 					{
-						rebuiltIoChunk = CreateBulkDataIoChunk(
-							PackageFiles[resolved.PackageFileIndex],
-							packageName,
-							resolved.ChunkId,
-							AllocateCookedIndex(nextCookedIndex, resolved.PackageFileIndex, resolved.ChunkId.IoChunkType, packageName));
+						rebuiltIoChunk = SelectRebuiltIoChunkForEmptyPayload(rebuiltIoChunksByType[(resolved.PackageFileIndex, resolved.ChunkId.IoChunkType)]);
+					}
 
-						rebuiltIoChunks.Add(rebuiltKey, rebuiltIoChunk);
+					if (resolved.Payload.Size > 0 && orderedRebuiltIoChunks.Add(rebuiltIoChunk))
+					{
 						bulkDataIoChunkOrder.Add((resolved.Target, rebuiltIoChunk));
 					}
 
@@ -255,11 +298,12 @@ namespace AutomationScripts.Oplog
 						strippedDuplicatePayloadCount++;
 					}
 				}
-				else if (!unmodifiedIoChunks.ContainsKey(cookedChunkId))
+				else if (resolved.Payload.Size > 0 && !unmodifiedIoChunks.ContainsKey(cookedChunkId))
 				{
 					// Reusing the payload's own cooked index and type reproduces the cooked IoChunk exactly, so
 					// there is nothing to patch and no segments to gather. Size is left unset as the IoStore
-					// utilities take it from the cook package store.
+					// utilities take it from the cook package store. An empty payload does not take part in the
+					// agreement on the target, so it must not decide which container the IoChunk goes to.
 					ContainerChunkFile unmodifiedIoChunk = CreateBulkDataIoChunk(
 						PackageFiles[resolved.PackageFileIndex],
 						packageName,
@@ -350,7 +394,7 @@ namespace AutomationScripts.Oplog
 		/// <summary>
 		/// Calculates the total number of bulkdata payload bytes assigned to each IoChunk. Note that due to
 		/// a bug in cooking output it is possible to create empty IoChunks that have no bytes assigned. Although
-		/// these IoChunks do not exist there will be bulkdata payloads referencing them (with 0 size) in the
+		/// these IoChunks do not exist there will be empty bulkdata payloads referencing them in the
 		/// package headers bulkdata map, so these entries need to be maintained.
 		/// </summary>
 		private static Dictionary<CbObjectId, long> SumPayloadBytesByChunkId(List<ResolvedPayload> payloads)
@@ -368,7 +412,7 @@ namespace AutomationScripts.Oplog
 			return payloadBytesByChunkId;
 		}
 
-		/// <summary>Calculates how many IoChunks are empty because all of their assigned payloads are 0 size.</summary>
+		/// <summary>Calculates how many IoChunks are empty because all of their assigned payloads are empty.</summary>
 		private static int CountEmptyIoChunks(Dictionary<CbObjectId, long> payloadBytesByChunkId)
 		{
 			int emptyIoChunkCount = 0;
@@ -387,9 +431,10 @@ namespace AutomationScripts.Oplog
 		/// <summary>
 		/// Returns, per export data file, whether its bulkdata IoChunks need to be rebuilt, which is will
 		/// only occur when the payloads for one of its cooked IoChunks are assigned to different containers.
+		/// Empty payloads are skipped as they are not a valid reason to rebuild an IoChunk.
 		/// </summary>
 		/// <param name="splitIoChunkCount">The number of cooked IoChunks whose payloads disagreed.</param>
-		private bool[] FindSegmentsRequiringSplit(List<ResolvedPayload> payloads, Dictionary<CbObjectId, long> payloadBytesByChunkId, out int splitIoChunkCount)
+		private bool[] FindSegmentsRequiringSplit(List<ResolvedPayload> payloads, out int splitIoChunkCount)
 		{
 			bool[] requiresSplit = new bool[PackageFiles.Count];
 			Dictionary<CbObjectId, ContainerChunk> targetByCookedChunkId = new();
@@ -399,7 +444,7 @@ namespace AutomationScripts.Oplog
 			{
 				CbObjectId cookedChunkId = resolved.Payload.ChunkId.AsObjectId;
 
-				if (payloadBytesByChunkId[cookedChunkId] == 0)
+				if (resolved.Payload.Size == 0)
 				{
 					continue;
 				}
@@ -421,6 +466,25 @@ namespace AutomationScripts.Oplog
 			splitIoChunkCount = splitCookedChunkIds.Count;
 
 			return requiresSplit;
+		}
+
+		/// <summary>
+		/// Selects the rebuilt IoChunk for an empty payload of a split package when no payload with bytes shares
+		/// its target. The payload has no bytes to read, but its bulkdata map entry still names the IoChunk, so an
+		/// IoChunk in a container that is always installed is preferred over one that is fetched on demand.
+		/// </summary>
+		/// <param name="typeIoChunks">The rebuilt IoChunks of the payload's package file and type in creation order.</param>
+		private static ContainerChunkFile SelectRebuiltIoChunkForEmptyPayload(List<(ContainerChunk Target, ContainerChunkFile IoChunk)> typeIoChunks)
+		{
+			foreach ((ContainerChunk target, ContainerChunkFile ioChunk) in typeIoChunks)
+			{
+				if (!target.IsOnDemand)
+				{
+					return ioChunk;
+				}
+			}
+
+			return typeIoChunks[0].IoChunk;
 		}
 
 		/// <summary>
@@ -494,7 +558,7 @@ namespace AutomationScripts.Oplog
 
 		/// <summary>
 		/// Copies a payload's cooked bulkdata map entry while attempting to preserve the existing values. Typically
-		/// this will be used for payload entries representing 0 size payloads, which can't be assigned anywhere but
+		/// this will be used for payload entries representing empty payloads, which can't be assigned anywhere but
 		/// take up space in the bulkdata map and need to be included in the patching.
 		/// Note that the duplicate non optional flag can still be stripped if required.
 		/// </summary>
