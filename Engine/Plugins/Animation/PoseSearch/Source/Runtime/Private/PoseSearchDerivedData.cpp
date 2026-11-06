@@ -414,14 +414,14 @@ public:
 
 typedef TArray<FFloatRange, TInlineAllocator<32>> FValidRanges;
 
-static bool FindValidRanges(const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset, const FVector& BlendParameters, const FFloatInterval& ExcludeFromDatabaseParameters, FValidRanges& ValidRanges)
+static bool FindValidRanges(const UPoseSearchDatabase* Database, const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset, const FVector& BlendParameters, const FFloatInterval& ExcludeFromDatabaseParameters, FValidRanges& ValidRanges)
 {
 	check(DatabaseAsset);
 
 	const bool bIsLooping = DatabaseAsset->IsLooping();
 	const float PlayLength = DatabaseAsset->GetPlayLength(BlendParameters);
 
-	const FFloatInterval EffectiveSamplingInterval = DatabaseAsset->GetEffectiveSamplingRange(BlendParameters);
+	const FFloatInterval EffectiveSamplingInterval = DatabaseAsset->GetEffectiveSamplingRange(BlendParameters, Database);
 	FFloatRange EffectiveSamplingRange = FFloatRange::Inclusive(EffectiveSamplingInterval.Min, EffectiveSamplingInterval.Max);
 	if (!bIsLooping)
 	{
@@ -605,11 +605,11 @@ static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSear
 			}
 
 			DatabaseAsset->IterateOverSamplingParameter(
-				[DatabaseAsset, ExcludeFromDatabaseParameters, &ValidRanges, Schema, bAddUnmirrored, bAddMirrored, 
+				[DatabaseToLookForAssets, DatabaseAsset, ExcludeFromDatabaseParameters, &ValidRanges, Schema, bAddUnmirrored, bAddMirrored, 
 				bIsLooping, bIsBlendSpace, bDisableReselection, AnimationAssetIndex, &TotalPoses, &SearchIndex, &bAnyErrors]
 				(const FVector& BlendParameters)
 				{
-					if (FindValidRanges(DatabaseAsset, BlendParameters, ExcludeFromDatabaseParameters, ValidRanges))
+					if (FindValidRanges(DatabaseToLookForAssets, DatabaseAsset, BlendParameters, ExcludeFromDatabaseParameters, ValidRanges))
 					{
 						for (const FFloatRange& Range : ValidRanges)
 						{

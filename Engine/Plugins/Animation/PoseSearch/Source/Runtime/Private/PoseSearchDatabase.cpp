@@ -434,12 +434,12 @@ int64 FPoseSearchDatabaseAnimationAssetBase::GetEditorMemSize() const
 	return EditorMemCount.GetNum();
 }
 
-FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(const FVector& BlendParameters) const
+FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(const FVector& BlendParameters, const UPoseSearchDatabase* Database) const
 {
-	return GetEffectiveSamplingRange(GetPlayLength(BlendParameters), GetSamplingRange());
+	return GetEffectiveSamplingRange(GetPlayLength(BlendParameters), GetSamplingRange(), GetAnimationAsset(), Database);
 }
 
-FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange)
+FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange, const UObject* AnimationAsset, const UPoseSearchDatabase* Database)
 {
 	const bool bSampleAll = (SamplingRange.Min == 0.0f) && (SamplingRange.Max == 0.0f);
 	FFloatInterval Range;
@@ -448,8 +448,9 @@ FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(
 
 	if (Range.Min > Range.Max)
 	{
-		UE_LOGF(LogPoseSearch, Warning, "Sampling range minimum (%f) is greated than max (%f). Setting min to be equal to max.", Range.Min, Range.Max)
-		
+		UE_LOGF(LogPoseSearch, Warning, "Sampling range [%f, %f] seconds for asset '%ls' in database '%ls' (play length %f) results in a minimum (%f) greater than the maximum (%f). Setting min to be equal to max.",
+			SamplingRange.Min, SamplingRange.Max, *GetPathNameSafe(AnimationAsset), *GetPathNameSafe(Database), PlayLength, Range.Min, Range.Max);
+
 		Range.Min = Range.Max;
 	}
 
@@ -624,7 +625,7 @@ bool FPoseSearchDatabaseAnimationAsset::IsRootMotionEnabled() const
 	return IsRootMotionEnabled(AnimAsset);
 }
 
-FFloatInterval FPoseSearchDatabaseAnimationAsset::GetEffectiveSamplingRange(const FVector& BlendParameters) const
+FFloatInterval FPoseSearchDatabaseAnimationAsset::GetEffectiveSamplingRange(const FVector& BlendParameters, const UPoseSearchDatabase* Database) const
 {
 	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimAsset))
 	{
@@ -635,10 +636,10 @@ FFloatInterval FPoseSearchDatabaseAnimationAsset::GetEffectiveSamplingRange(cons
 		ScaledSamplingRange.Min *= PlayLength;
 		ScaledSamplingRange.Max *= PlayLength;
 
-		return FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(PlayLength, ScaledSamplingRange);
+		return FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(PlayLength, ScaledSamplingRange, BlendSpace, Database);
 	}
 
-	return FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(BlendParameters);
+	return FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(BlendParameters, Database);
 }
 
 void FPoseSearchDatabaseAnimationAsset::IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const
@@ -760,7 +761,7 @@ bool FPoseSearchDatabaseBlendSpace::IsRootMotionEnabled() const
 	return false;
 }
 
-FFloatInterval FPoseSearchDatabaseBlendSpace::GetEffectiveSamplingRange(const FVector& BlendParameters) const
+FFloatInterval FPoseSearchDatabaseBlendSpace::GetEffectiveSamplingRange(const FVector& BlendParameters, const UPoseSearchDatabase* Database) const
 {
 	if (BlendSpace)
 	{
@@ -771,7 +772,7 @@ FFloatInterval FPoseSearchDatabaseBlendSpace::GetEffectiveSamplingRange(const FV
 		ScaledSamplingRange.Min *= PlayLength;
 		ScaledSamplingRange.Max *= PlayLength;
 
-		return FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(PlayLength, ScaledSamplingRange);
+		return FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(PlayLength, ScaledSamplingRange, BlendSpace, Database);
 	}
 
 	return FFloatInterval(0.f, 0.f);

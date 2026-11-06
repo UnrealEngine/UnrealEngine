@@ -18,6 +18,7 @@ class UMultiAnimAsset;
 
 #if WITH_EDITORONLY_DATA
 class UPoseSearchNormalizationSet;
+class UPoseSearchDatabase;
 #endif // WITH_EDITORONLY_DATA
 
 namespace UE::PoseSearch
@@ -89,9 +90,15 @@ struct FPoseSearchDatabaseAnimationAssetBase
 	// [0, 0] represents the entire frame range of the original animation.
 	virtual FFloatInterval GetSamplingRange() const { return FFloatInterval(0.f, 0.f); }
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) { }
-	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const;
+	// Database is the owner of this entry, only used to name it in the warning logged when the sampling range doesn't fit in the asset play length
+	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters, const UPoseSearchDatabase* Database) const;
+
+	// Not virtual on purpose: overriding the new signature would otherwise hide a base virtual, and stale overrides of this one marked override fail to compile
+	UE_DEPRECATED(6.0, "Use GetEffectiveSamplingRange(BlendParameters, Database) so the invalid sampling range warning can name the owning database")
+	FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const { return GetEffectiveSamplingRange(BlendParameters, nullptr); }
 	
-	static UE_API FFloatInterval GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange);
+	// AnimationAsset and Database only name the offending entry in the warning logged when SamplingRange doesn't fit in PlayLength
+	static UE_API FFloatInterval GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange, const UObject* AnimationAsset = nullptr, const UPoseSearchDatabase* Database = nullptr);
 
 	UE_API virtual int64 GetEditorMemSize() const;
 	virtual int64 GetApproxCookedSize() const { return GetEditorMemSize(); }
@@ -183,7 +190,7 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 	UE_API virtual bool IsRootMotionEnabled() const override;
 
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
-	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
+	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters, const UPoseSearchDatabase* Database) const override;
 	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 
@@ -325,7 +332,7 @@ struct UE_DEPRECATED(5.7, "Use FPoseSearchDatabaseAnimationAsset instead. To con
 	UE_API virtual bool IsLooping() const override;
 	UE_API virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
-	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
+	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters, const UPoseSearchDatabase* Database) const override;
 	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
