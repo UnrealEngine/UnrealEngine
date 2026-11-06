@@ -52,7 +52,10 @@ namespace UE::Subsonic
 		public:
 			using FNavigateToPropertyOwnerFunc = TFunction<void(FName)>;
 
-			explicit FSubsonicPropertyBindingExtension(FNavigateToPropertyOwnerFunc InNavigateToPropertyOwner);
+			// Called before a binding is added, changed or removed. Returning false cancels the edit.
+			using FConfirmBindingEditFunc = TFunction<bool()>;
+
+			FSubsonicPropertyBindingExtension(FNavigateToPropertyOwnerFunc InNavigateToPropertyOwner, FConfirmBindingEditFunc InConfirmBindingEdit);
 
 			//~ Begin IDetailPropertyExtensionHandler
 			virtual bool IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const override;
@@ -73,7 +76,8 @@ namespace UE::Subsonic
 				FName PropertyPath,
 				const TArray<FName>& AncestorPaths,
 				FDetailWidgetRow& WidgetRow,
-				const FNavigateToPropertyOwnerFunc& Navigate);
+				const FNavigateToPropertyOwnerFunc& Navigate,
+				const FConfirmBindingEditFunc& ConfirmEdit);
 
 			static TSharedRef<SWidget> GenerateBindingMenu(
 				const FProperty* TargetProperty,
@@ -81,7 +85,8 @@ namespace UE::Subsonic
 				TFunction<FName()> GetCurrentBindingParam,
 				TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
 				TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
-				const FNavigateToPropertyOwnerFunc& Navigate);
+				const FNavigateToPropertyOwnerFunc& Navigate,
+				const FConfirmBindingEditFunc& ConfirmEdit);
 
 			static FText GetBindingText(
 				TFunction<FName()> GetCurrentBindingParam,
@@ -91,17 +96,20 @@ namespace UE::Subsonic
 			static void RemoveBinding(
 				TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
 				TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
-				FName PropertyPath);
+				FName PropertyPath,
+				const FConfirmBindingEditFunc& ConfirmEdit);
 
 			static void AddParamBinding(
-				USubsonicEventCollection* Collection,
-				USubsonicEventTreeDetailsView* DetailsView,
+				TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
+				TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
 				FName PropertyPath,
-				const FProperty* SourceProperty);
+				FName SourceParamName,
+				const FConfirmBindingEditFunc& ConfirmEdit);
 
 			static TSharedRef<FCheckBoxStyle> GetCheckboxEntryStyle(const FProperty& BagProp);
 
 			FNavigateToPropertyOwnerFunc NavigateToPropertyOwner;
+			FConfirmBindingEditFunc ConfirmBindingEdit;
 		};
 	} // namespace Editor
 } // namespace UE::Subsonic

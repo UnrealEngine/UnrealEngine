@@ -478,6 +478,10 @@ namespace UE::Subsonic
 			void StopAudition();
 			void ToggleAudition();
 
+			// Called before a parameter binding is added, changed or removed. While an audition is running, asks
+			// whether to stop it and go ahead, and stops it if the user agrees. Returns whether the edit may go ahead.
+			bool ConfirmBindingEdit();
+
 			// Stands up the preview scene and its audio device on first use rather than on open. Any of
 			// the Viewport tab, the Output tab or an audition is a first use, and the default layout
 			// spawns both tabs, so a device is only avoided by a layout that has closed them.

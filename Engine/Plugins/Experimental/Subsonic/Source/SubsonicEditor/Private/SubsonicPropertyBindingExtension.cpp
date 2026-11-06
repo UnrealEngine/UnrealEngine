@@ -21,8 +21,9 @@
 
 namespace UE::Subsonic::Editor
 {
-	FSubsonicPropertyBindingExtension::FSubsonicPropertyBindingExtension(FNavigateToPropertyOwnerFunc InNavigateToPropertyOwner)
+	FSubsonicPropertyBindingExtension::FSubsonicPropertyBindingExtension(FNavigateToPropertyOwnerFunc InNavigateToPropertyOwner, FConfirmBindingEditFunc InConfirmBindingEdit)
 		: NavigateToPropertyOwner(MoveTemp(InNavigateToPropertyOwner))
+		, ConfirmBindingEdit(MoveTemp(InConfirmBindingEdit))
 	{
 	}
 
@@ -233,7 +234,8 @@ namespace UE::Subsonic::Editor
 		FName PropertyPath,
 		const TArray<FName>& AncestorPaths,
 		FDetailWidgetRow& WidgetRow,
-		const FNavigateToPropertyOwnerFunc& Navigate)
+		const FNavigateToPropertyOwnerFunc& Navigate,
+		const FConfirmBindingEditFunc& ConfirmEdit)
 	{
 		using namespace UE::Subsonic::Core;
 
@@ -311,15 +313,15 @@ namespace UE::Subsonic::Editor
 		Args.BindButtonStyle = &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("HoverHintOnly");
 
 		Args.OnGenerateMenu = FOnGetContent::CreateLambda(
-			[TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView, Navigate]()
+			[TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView, Navigate, ConfirmEdit]()
 			{
-				return GenerateBindingMenu(TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView, Navigate);
+				return GenerateBindingMenu(TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView, Navigate, ConfirmEdit);
 			});
 
 		Args.OnRemoveBinding = FOnRemoveBinding::CreateLambda(
-			[WeakCollection, WeakView, PropertyPath](FName /*InPropertyName*/)
+			[WeakCollection, WeakView, PropertyPath, ConfirmEdit](FName /*InPropertyName*/)
 			{
-				RemoveBinding(WeakCollection, WeakView, PropertyPath);
+				RemoveBinding(WeakCollection, WeakView, PropertyPath, ConfirmEdit);
 			});
 
 		Args.OnCanRemoveBinding = FOnCanRemoveBinding::CreateLambda([GetCurrentBindingParam](FName)
@@ -346,7 +348,8 @@ namespace UE::Subsonic::Editor
 		TFunction<FName()> GetCurrentBindingParam,
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
-		const FNavigateToPropertyOwnerFunc& Navigate)
+		const FNavigateToPropertyOwnerFunc& Navigate,
+		const FConfirmBindingEditFunc& ConfirmEdit)
 	{
 		using namespace UE::Subsonic::Core;
 
@@ -458,15 +461,18 @@ namespace UE::Subsonic::Editor
 							? ECheckBoxState::Checked
 							: ECheckBoxState::Unchecked;
 					})
-					.OnCheckStateChanged_Lambda([WeakCollection, WeakView, PropertyPath, BagProp, GetCurrentBindingParam, BagPropName](ECheckBoxState)
+					.OnCheckStateChanged_Lambda([WeakCollection, WeakView, PropertyPath, GetCurrentBindingParam, BagPropName, ConfirmEdit](ECheckBoxState)
 					{
-						// Always close the menu on click (radio button semantics).
 						// Only re-bind if selecting a different parameter to avoid a spurious undo entry.
-						if (GetCurrentBindingParam() != BagPropName)
-						{
-							AddParamBinding(WeakCollection.Get(), WeakView.Get(), PropertyPath, BagProp);
-						}
+						const bool bIsDifferentParam = GetCurrentBindingParam() != BagPropName;
+
+						// Always close the menu on click (radio button semantics), and before the edit, so a
+						// confirmation the edit asks for is not shown over the open menu.
 						FSlateApplication::Get().DismissAllMenus();
+						if (bIsDifferentParam)
+						{
+							AddParamBinding(WeakCollection, WeakView, PropertyPath, BagPropName, ConfirmEdit);
+						}
 					})
 					[
 						SNew(STextBlock)
@@ -487,9 +493,9 @@ namespace UE::Subsonic::Editor
 				FText::GetEmpty(),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.X"),
 				FUIAction(FExecuteAction::CreateLambda(
-					[WeakCollection, WeakView, PropertyPath]()
+					[WeakCollection, WeakView, PropertyPath, ConfirmEdit]()
 					{
-						RemoveBinding(WeakCollection, WeakView, PropertyPath);
+						RemoveBinding(WeakCollection, WeakView, PropertyPath, ConfirmEdit);
 					})
 				)
 			);
@@ -542,9 +548,16 @@ namespace UE::Subsonic::Editor
 	void FSubsonicPropertyBindingExtension::RemoveBinding(
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
-		FName PropertyPath)
+		FName PropertyPath,
+		const FConfirmBindingEditFunc& ConfirmEdit)
 	{
 		using namespace UE::Subsonic::Core;
+
+		// Asked before anything is resolved, as a confirmation dialog runs a nested loop that ticks the editor.
+		if (ConfirmEdit && !ConfirmEdit())
+		{
+			return;
+		}
 
 		USubsonicEventCollection* Collection = WeakCollection.Get();
 		USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
@@ -654,7 +667,7 @@ namespace UE::Subsonic::Editor
 		// Make the value read-only whenever the row's own path or an ancestor path is bound. This runs
 		// regardless of whether a compatible parameter exists for the row itself, so entries of a bound
 		// array are read-only even when their element type is not independently bindable.
-		FPropertyBindingWidgetArgs Args = InitWidgetRow(Collection, View, TargetProperty, PropertyPath, AncestorPaths, WidgetRow, NavigateToPropertyOwner);
+		FPropertyBindingWidgetArgs Args = InitWidgetRow(Collection, View, TargetProperty, PropertyPath, AncestorPaths, WidgetRow, NavigateToPropertyOwner, ConfirmBindingEdit);
 
 		TArray<FSubsonicBindingContextStruct> BindingContextStructs;
 		BindingExtensionPrivate::BuildBindingContexts(CollectionDef, View.Event, BindingContextStructs);
@@ -713,11 +726,29 @@ namespace UE::Subsonic::Editor
 		];
 	}
 
-	void FSubsonicPropertyBindingExtension::AddParamBinding(USubsonicEventCollection* Collection, USubsonicEventTreeDetailsView* DetailsView, FName PropertyPath, const FProperty* SourceProperty)
+	void FSubsonicPropertyBindingExtension::AddParamBinding(
+		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
+		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
+		FName PropertyPath,
+		FName SourceParamName,
+		const FConfirmBindingEditFunc& ConfirmEdit)
 	{
 		using namespace UE::Subsonic::Core;
 
-		if (!SourceProperty || !Collection || !DetailsView || DetailsView->ActionIndex < 0)
+		if (SourceParamName.IsNone())
+		{
+			return;
+		}
+
+		// Asked before anything is resolved, as a confirmation dialog runs a nested loop that ticks the editor.
+		if (ConfirmEdit && !ConfirmEdit())
+		{
+			return;
+		}
+
+		USubsonicEventCollection* Collection = WeakCollection.Get();
+		USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
+		if (!Collection || !DetailsView || DetailsView->ActionIndex < 0)
 		{
 			return;
 		}
@@ -735,8 +766,6 @@ namespace UE::Subsonic::Editor
 		{
 			return;
 		}
-
-		const FName SourceParamName = SourceProperty->GetFName();
 
 		TransactEventCollection(LOCTEXT("AddSubsonicBinding", "Add Subsonic Parameter Binding"), *Collection, [&](FSubsonicEventCollectionDefinition& CollectionDef)
 		{
@@ -764,8 +793,8 @@ namespace UE::Subsonic::Editor
 				return;
 			}
 
-			// Re-resolve the source property from the current bag to avoid using a stale FProperty*
-			// captured at menu creation time (the PropertyBag struct may have been rebuilt since then).
+			// Resolve the source property from the current bag by name rather than taking one from the
+			// menu: the PropertyBag struct may have been rebuilt since the menu was built.
 			const UPropertyBag* BagStruct = SourceBag->GetPropertyBagStruct();
 			const FPropertyBagPropertyDesc* BagDesc = BagStruct ? BagStruct->FindPropertyDescByName(SourceParamName) : nullptr;
 			if (!BagDesc || !BagDesc->CachedProperty)

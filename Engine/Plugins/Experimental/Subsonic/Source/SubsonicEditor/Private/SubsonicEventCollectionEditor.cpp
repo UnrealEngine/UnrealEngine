@@ -16,6 +16,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "ISinglePropertyView.h"
 #include "Input/DragAndDrop.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SSubsonicActionAssetPicker.h"
@@ -2257,6 +2258,11 @@ namespace UE::Subsonic::Editor
 						Editor->SelectEventInTree(EventName);
 					}
 				}
+			},
+			[WeakThis]()
+			{
+				const TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin();
+				return !Editor.IsValid() || Editor->ConfirmBindingEdit();
 			}
 		));
 
@@ -4716,6 +4722,25 @@ namespace UE::Subsonic::Editor
 		{
 			RestartAudition();
 		}
+	}
+
+	bool FEventCollectionEditor::ConfirmBindingEdit()
+	{
+		if (!PreviewExecutor.IsValid())
+		{
+			return true;
+		}
+
+		const EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel,
+			LOCTEXT("StopAuditionForBindingEdit", "Changing a parameter binding stops audition.\r\n\r\nStop audition and apply binding?"),
+			LOCTEXT("StopAuditionForBindingEdit_Title", "Stop Audition?"));
+		if (Result != EAppReturnType::Ok)
+		{
+			return false;
+		}
+
+		StopAudition();
+		return true;
 	}
 
 	void FEventCollectionEditor::HandleEndPIE(const bool /*bIsSimulatingInEditor*/)
