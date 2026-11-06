@@ -75,6 +75,27 @@ namespace UnrealBuildTool
 		{
 			base.GetVersionInfo(Lines);
 			Lines.Add($"Using Emscripten {SDK.GetInstalledVersion()} at {WasmPlatformSDK.GetEmsdkRoot()} (linker {GetEmxx()})");
+			if (bCompileOutsideUba && IsUbaExecutorAllowed())
+			{
+				Lines.Add("UBA object compression is on (bStoreObjFilesCompressed), so Wasm compiles run on this machine outside UBA: remote compilation is disabled for this target");
+			}
+		}
+
+		/// <summary>
+		/// UBA stores the objects it runs compressed (bStoreObjFilesCompressed, Target.bAllowUbaCompression) only on a Windows
+		/// host: there, Wasm compiles stay out of UBA (CompileCPPFile). Elsewhere it never compresses: the POSIX detours'
+		/// CouldBeCompressedFile returns false, and every session, cache and storage path also requires
+		/// GlobalRules::FileCanBeCompressed, which is false off Windows (UbaApplicationRules.cpp)
+		/// </summary>
+		bool bCompileOutsideUba => Target.bAllowUbaCompression && BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64;
+
+		/// <summary>Whether this build runs its actions through the UBA executor (-NoUBA or bAllowUBAExecutor=false turn it off)</summary>
+		static bool IsUbaExecutorAllowed()
+		{
+			BuildConfiguration Configuration = new();
+			XmlConfig.ApplyTo(Configuration);
+			new CommandLineArguments([.. Environment.GetCommandLineArgs().Skip(1)]).ApplyTo(Configuration);
+			return Configuration.bAllowUBAExecutor;
 		}
 
 		/// <summary>
@@ -231,6 +252,42 @@ namespace UnrealBuildTool
 			}
 			int EqualsIndex = Argument.IndexOf('=', StringComparison.Ordinal);
 			return EqualsIndex < 0 ? $"\"{Argument}\"" : $"{Argument[..(EqualsIndex + 1)]}\"{Argument[(EqualsIndex + 1)..]}\"";
+		}
+
+		/// <summary>
+		/// With UBA object compression (bStoreObjFilesCompressed, Target.bAllowUbaCompression), a compile or PCH action that runs in
+		/// UBA writes its .o or .gch compressed, and only a process UBA runs can read it. The link runs outside UBA (see
+		/// LinkFiles), so Wasm keeps its compiles out of UBA as well: they run on this machine, natively, and write plain
+		/// files. The setting is session-wide, and a build that has the editor and a Wasm target in one UBT run keeps it for the
+		/// native targets. The command version drops the compression tag, because these outputs are the same bytes as a build
+		/// without compression, and outputs an earlier build stored compressed (tagged) compile again.
+		/// </summary>
+		protected override Action CompileCPPFile(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph, IReadOnlyCollection<string> GlobalArguments, CPPOutput Result)
+		{
+			Action CompileAction = base.CompileCPPFile(CompileEnvironment, SourceFile, OutputDir, ModuleName, Graph, GlobalArguments, Result);
+			if (bCompileOutsideUba)
+			{
+				CompileAction.bCanExecuteInUBA = false;
+				CompileAction.bCanExecuteRemotely = false;
+				CompileAction.CommandVersion = Info.ClangVersionString;
+				// No UBA artifact cache either: a cache hit writes the outputs through the session, compressed
+				CompileAction.ArtifactMode = ArtifactMode.None;
+			}
+			return CompileAction;
+		}
+
+		/// <summary>
+		/// Compiles and the link that run outside UBA (bCompileOutsideUba, and the link always) have no UBA file system to map
+		/// virtual paths, so the target's actions use real paths (as AppleToolChain does for its tools that cannot)
+		/// </summary>
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules InTarget, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		{
+			base.SetUpGlobalEnvironment(InTarget, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			GlobalLinkEnvironment.RootPaths.bUseVfs = false;
+			if (bCompileOutsideUba)
+			{
+				GlobalCompileEnvironment.RootPaths.bUseVfs = false;
+			}
 		}
 
 		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
@@ -393,9 +450,9 @@ namespace UnrealBuildTool
 			// Local only (em++ is a Python driver that spawns clang, wasm-ld, Binaryen and node), and outside UBA's detoured
 			// file system: em++ rewrites the linked .wasm in place (wasm-ld writes it, then the Binaryen passes read and rewrite
 			// the same path), and under UBA a later pass read a truncated file for a large output ("Section extends beyond end
-			// of input"). The one exception is bStoreObjFilesCompressed (Target.bAllowUbaCompression): UBA then stores the .o
-			// files compressed, only a process UBA runs can read them, and the link has to run inside UBA.
-			LinkAction.bCanExecuteInUBA = Target.bAllowUbaCompression;
+			// of input"). With UBA object compression on, the compiles stay out of UBA too (CompileCPPFile), so every input is a
+			// plain file.
+			LinkAction.bCanExecuteInUBA = false;
 			LinkAction.Weight = 4.0f;
 
 			FileItem OutputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
