@@ -54,8 +54,10 @@
   const memoryPages = (settings.get('memory') || '').split('/').map(whole).filter(Boolean).map((mb) => mb * 16);
   const audioAsked = query.get('audiothread');
   const audioMeta = document.querySelector('meta[name=ue-audio-thread]');
+  // ?audiothread= first, then the project's setting (a staged 0 is an explicit off), then the device profile's audio=thread
+  const audioMetaValue = audioMeta ? audioMeta.content.trim() : '';
   const audioWanted = audioAsked === '1' || (audioAsked !== '0'
-    && ((audioMeta && audioMeta.content.trim() === '1') || settings.get('audio') === 'thread'));
+    && (audioMetaValue === '1' || (audioMetaValue !== '0' && settings.get('audio') === 'thread')));
   const profile = {
     name,
     forced: !!forced,
