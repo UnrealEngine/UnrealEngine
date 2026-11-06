@@ -958,6 +958,18 @@ namespace ReportItemizedExecutableCode.Automation
 
 				// This process is "best-effort". If Bloaty fails for one module (e.g., unsupported format),
 				// it creates placeholder files and continues, ensuring the entire automation job does not fail.
+				void WritePlaceholder(string FilePath, string Contents, string ModuleName)
+				{
+					try
+					{
+						File.WriteAllText(FilePath, Contents);
+					}
+					catch (Exception WriteEx)
+					{
+						Console.WriteLine($"Per-DLL placeholder {Path.GetFileName(FilePath)} for {ModuleName} could not be written: {WriteEx.Message}");
+					}
+				}
+
 				System.Threading.Tasks.Parallel.ForEach(UniqueModules, Options, Mod =>
 				{
 					foreach (string Root in DestDirs)
@@ -967,6 +979,8 @@ namespace ReportItemizedExecutableCode.Automation
 
 						string Itemized = Path.Combine(DllDir, $"{Mod.Name}_ItemizedModules.csv");
 						string Sections = Path.Combine(DllDir, $"{Mod.Name}_Sections.csv");
+						string Marker = Path.Combine(DllDir, $"{Mod.Name}_BloatySkipped.txt");
+						bool SectionsWritten = false;
 
 						try
 						{
@@ -978,29 +992,29 @@ namespace ReportItemizedExecutableCode.Automation
 							}
 							// Sections first: they need no symbols, so a module without a PDB still gets its program size.
 							WriteSectionsReport(new FileReference(ModulePath), new[] { Sections });
+							SectionsWritten = true;
 							WriteItemizedReport(new FileReference(ModulePath), new[] { Itemized });
+							try
+							{
+								File.Delete(Marker); // a marker left by an earlier run would contradict the reports just written
+							}
+							catch (Exception DeleteEx)
+							{
+								Console.WriteLine($"Stale per-DLL skip marker for {Mod.Name} could not be removed: {DeleteEx.Message}");
+							}
 							Console.WriteLine($"Wrote per-DLL bloaty for {Mod.Name}");
 						}
 						catch (Exception ex)
 						{
-							// If Bloaty fails, create a marker file with the error message.
-							try
+							// If Bloaty fails, create a marker file with the error message and header-only CSVs, so downstream tools like PRS find a consistent
+							// file layout. Each placeholder overwrites what an earlier run left, which would otherwise be published as this build's size, and is
+							// written on its own so one failure does not skip the others; the sections report of this run is kept, so a module whose symbols are
+							// missing still has its program size next to the marker.
+							WritePlaceholder(Marker, ex.Message, Mod.Name);
+							WritePlaceholder(Itemized, "Module,Megabytes,Bytes\n", Mod.Name);
+							if (!SectionsWritten)
 							{
-								string Marker = Path.Combine(DllDir, $"{Mod.Name}_BloatySkipped.txt");
-								File.WriteAllText(Marker, ex.Message);
-
-								if (!File.Exists(Itemized))
-								{
-									File.WriteAllText(Itemized, "Module,Megabytes,Bytes\n");
-								}
-								if (!File.Exists(Sections))
-								{
-									File.WriteAllText(Sections, "Section,Megabytes,Bytes\n");
-								}
-							}
-							catch (IOException PlaceholderEx)
-							{
-								Console.WriteLine($"Per-DLL placeholder files for {Mod.Name} could not be written: {PlaceholderEx.Message}");
+								WritePlaceholder(Sections, "Section,Megabytes,Bytes\n", Mod.Name);
 							}
 							Console.WriteLine($"Per-DLL bloaty skipped for {Mod.Name}: {ex.Message}");
 						}
