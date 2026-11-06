@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
-using System.Linq;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -46,30 +44,6 @@ internal class ExecutorFactory : IExecutorFactory
 		}
 
 		UnrealBuildAcceleratorConfig Config = UBAExecutor.GetAppliedConfig(targetDescriptors);
-		// A platform whose link reads the objects outside UBA cannot have them stored compressed (UEBuildPlatform.SupportsUbaObjectFileCompression).
-		// Compression is per session, so a build of only such targets stores objects uncompressed; a build that mixes them with targets
-		// that keep compression would leave one side unreadable (compressed objects outside UBA, or another target's existing compressed
-		// objects with reads off), so it stops with what to do instead
-		if (Config.bStoreObjFilesCompressed)
-		{
-			List<UnrealTargetPlatform> uncompressedPlatforms = [];
-			List<UnrealTargetPlatform> compressedPlatforms = [];
-			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
-			{
-				bool bSupports = !UEBuildPlatform.TryGetBuildPlatform(targetDescriptor.Platform, out UEBuildPlatform? buildPlatform) || buildPlatform.SupportsUbaObjectFileCompression();
-				(bSupports ? compressedPlatforms : uncompressedPlatforms).Add(targetDescriptor.Platform);
-			}
-			if (uncompressedPlatforms.Count > 0 && compressedPlatforms.Count > 0)
-			{
-				throw new BuildLogEventException("UBA object file compression (bStoreObjFilesCompressed) is on, and this build mixes {Uncompressed}, whose link reads its objects outside UBA, with {Compressed}. Build them in separate invocations, or turn the compression off (-UBADisableStoreObjFilesCompressed).",
-					String.Join(", ", uncompressedPlatforms.Distinct()), String.Join(", ", compressedPlatforms.Distinct()));
-			}
-			if (uncompressedPlatforms.Count > 0)
-			{
-				logger.LogInformation("UBA object file compression is off for this build: {Platform} links its objects outside UBA", uncompressedPlatforms[0]);
-				Config.bStoreObjFilesCompressed = false;
-			}
-		}
 		// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
 		if (!buildConfiguration.bAllowUBAExecutor)
 		{
