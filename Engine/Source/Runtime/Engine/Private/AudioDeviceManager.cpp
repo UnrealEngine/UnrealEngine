@@ -76,6 +76,14 @@ FAutoConsoleVariableRef CVarDeterministicDisableAudioThread(
 	TEXT("When false, [Audio] UseAudioThread decides, as without the flag. Read once, when the main audio device is created."),
 	ECVF_SaveForNextBoot);
 
+static bool bDeterministicExemptFromDeviceSwitchMutingCVar = true;
+FAutoConsoleVariableRef CVarDeterministicExemptFromDeviceSwitchMuting(
+	TEXT("au.Deterministic.ExemptFromDeviceSwitchMuting"),
+	bDeterministicExemptFromDeviceSwitchMutingCVar,
+	TEXT("When true, changing the active or solo audio device (for example a PIE window taking focus) leaves Deterministic devices unmuted, so what they render doesn't depend on which window has focus.\n")
+	TEXT("When false, they are muted like any other inactive device. Read on every active or solo device change."),
+	ECVF_Default);
+
 #if WITH_EDITOR
 	static int32 GCVarForcePieClientsToShareAudio = 0;
 	FAutoConsoleVariableRef CVarForcePieClientsToShareAudio(
@@ -120,6 +128,8 @@ namespace AudioDeviceManagerUtils
 	// - header parses and decodes run synchronously (au.Deterministic.SyncDecode)
 	// - stream-cache misses wait for the chunk (au.Deterministic.BlockForChunkLoads)
 	// - editor-world sounds start outside PIE (au.Deterministic.EditorRealtimeAudio)
+	// - PIE focus changes (active and solo device changes) don't mute Deterministic devices
+	//   (au.Deterministic.ExemptFromDeviceSwitchMuting)
 	// It doesn't change gameplay: pass -Deterministic (-UseFixedTimeStep -FixedSeed) for that, which Sound Cue random
 	// nodes also need.
 	//
@@ -135,6 +145,13 @@ namespace AudioDeviceManagerUtils
 			return Audio::EDeviceRenderMode::NonRealtime;
 		}
 		return Audio::EDeviceRenderMode::Realtime;
+	}
+
+	// Active and solo device changes mute every other device so that only one PIE world is heard. A Deterministic
+	// device renders offline, where muting it would only change what it renders.
+	static bool ShouldMuteOnDeviceSwitch(const FAudioDevice& InDevice)
+	{
+		return !bDeterministicExemptFromDeviceSwitchMutingCVar || InDevice.GetRenderMode() != Audio::EDeviceRenderMode::Deterministic;
 	}
 
 	// Unset if no particular mode was requested; Realtime counts as no request, since it can't force a realtime device.
@@ -1103,7 +1120,7 @@ void FAudioDeviceManager::SetActiveDevice(uint32 InAudioDeviceHandle)
 			}
 			else
 			{
-				AudioDevice->SetDeviceMuted(true);
+				AudioDevice->SetDeviceMuted(AudioDeviceManagerUtils::ShouldMuteOnDeviceSwitch(*AudioDevice));
 			}
 		}
 	}
@@ -1129,7 +1146,7 @@ void FAudioDeviceManager::SetSoloDevice(Audio::FDeviceId InAudioDeviceHandle)
 			}
 			else
 			{
-				AudioDevice->SetDeviceMuted(true);
+				AudioDevice->SetDeviceMuted(AudioDeviceManagerUtils::ShouldMuteOnDeviceSwitch(*AudioDevice));
 			}
 		}
 	}
