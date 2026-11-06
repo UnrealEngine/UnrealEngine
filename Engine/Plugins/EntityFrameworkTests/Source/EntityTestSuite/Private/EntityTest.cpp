@@ -19,6 +19,7 @@
 #include "VerseVM/VVMVerseSubobjectBase.h"
 
 #include "EntityTestSuite.test_preload_component.gen.ipp"
+#include "EntityTestSuite.test_entity_suite_component.gen.ipp"
 
 #define LOCTEXT_NAMESPACE "EntityTest"
 
@@ -29,6 +30,8 @@ namespace verse
 	test_preload_component::test_preload_component()
 	{
 	}
+
+	TEST_ENTITY_SUITE_COMPONENT_IMPL();
 }
 
 #if WITH_AUTOMATION_WORKER

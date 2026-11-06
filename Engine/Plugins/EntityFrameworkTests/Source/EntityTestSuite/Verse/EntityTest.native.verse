@@ -77,3 +77,6 @@ test_preload_component<native><epic_internal> := class<final_super>(component):
     var ChildEntity2:entity = entity{}
     var ClientOnlyChildEntity:entity = entity{}
     var BadChildEntity:entity = entity{}
+
+# An empty component for tests that add components through the editor's pickers. Lives in a plugin every target enables, so any content may reference it.
+test_entity_suite_component<native><epic_internal> := class<final_super>(component){}
