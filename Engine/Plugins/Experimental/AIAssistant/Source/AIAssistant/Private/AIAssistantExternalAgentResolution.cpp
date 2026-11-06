@@ -17,18 +17,13 @@ namespace UE::AIAssistant
 			Agent.Arguments = SettingsAgent->Arguments;
 			Config.Agent = MoveTemp(Agent);
 		}
-		// The agent alone decides the mode, so the URL tells pages that boot from it the same.
-		// A main_url that already asks for the right mode stays as written, so the order of its
-		// query is kept.
-		const bool bEnabled = IsAgentProcessHostEnabled(Config);
-		if (IsExternalAgentModeRequested(Config.MainUrl) != bEnabled)
-		{
-			Config.MainUrl = SetExternalAgentModeUrlParameter(Config.MainUrl, bEnabled);
-		}
+		// Pages boot from the editor's agent report, so main_url carries no mode parameter, not even
+		// one written into the configuration by hand.
+		Config.MainUrl = RemoveExternalAgentModeUrlParameter(Config.MainUrl);
 		return Config;
 	}
 
-	FString SetExternalAgentModeUrlParameter(const FString& Url, bool bEnabled)
+	FString RemoveExternalAgentModeUrlParameter(const FString& Url)
 	{
 		FString BeforeFragment = Url;
 		FString Fragment;
@@ -51,13 +46,9 @@ namespace UE::AIAssistant
 			(void)Part.Split(TEXT("="), &Name, nullptr);
 			return IsExternalAgentModeRequested(TEXT("?") + Name + TEXT("=1"));
 		});
-		if (Removed == 0 && !bEnabled)
+		if (Removed == 0)
 		{
 			return Url;
-		}
-		if (bEnabled)
-		{
-			Parts.Add(ExternalAgentModeUrlParameter + TEXT("=1"));
 		}
 		return Parts.IsEmpty()
 			? Path + Fragment

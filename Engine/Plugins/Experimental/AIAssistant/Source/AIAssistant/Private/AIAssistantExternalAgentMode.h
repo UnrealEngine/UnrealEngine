@@ -11,8 +11,7 @@ namespace UE::AIAssistant
 
 	// Parameter presence enables the mode except for "0" and case-insensitive "false".
 	// Keep this contract aligned with the page's isExternalAgentModeRequested function. The
-	// editor still writes the parameter for pages that boot from it, but no longer decides the mode
-	// from it.
+	// editor removes the parameter from main_url and no longer decides the mode from it.
 	bool IsExternalAgentModeRequested(const FString& MainUrl);
 
 	// Returns whether the panel runs an agent: when the configuration file or the settings name
