@@ -497,7 +497,7 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
     ].filter(s => !!s).join(", ");
 
     const describeChip = (m: { session: TestSessionResult, link: FailureLink }): { title: string, cueColor?: string } => ({
-        title: describeFailure(m.session) + (m.link.target ? `\nFirst ${m.link.target} failure` : ''),
+        title: describeFailure(m.session) + (m.link.newCount > 0 ? `\n${m.link.newCount} New` : ""),
         cueColor: m.link.target ? testIssueColor(m.link.target === 'new') : undefined
     });
 

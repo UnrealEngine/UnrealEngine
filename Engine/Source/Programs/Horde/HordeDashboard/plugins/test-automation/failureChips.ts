@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-export type FailureLink = { phaseKey?: string, knownOnly: boolean, target?: 'new' | 'known' };
+export type FailureLink = { phaseKey?: string, knownOnly: boolean, target?: 'new' | 'known', newCount: number };
 
 // server lists entries and phases in session phase order, so the first match is the earliest failure
 export function firstFailurePhase(
@@ -11,11 +11,13 @@ export function firstFailurePhase(
     let first: string | undefined;
     let hasEntry = false;
     let hasNew = false;
+    let newCount = 0;
     const phaseKeys = new Set<string>();
     for (const [fingerprint, phases] of fingerprints ?? []) {
         hasEntry = true;
         const isNew = unacknowledged.has(fingerprint);
         hasNew ||= isNew;
+        if (isNew) newCount++;
         phases.forEach(phase => phaseKeys.add(phase));
         if (!phases.length) continue;
         first ??= phases[0];
@@ -23,7 +25,7 @@ export function firstFailurePhase(
     }
     const phaseKey = firstNew ?? first;
     const target = phaseKey === undefined ? undefined : firstNew === undefined ? 'known' : 'new';
-    return { phaseKey, knownOnly: hasEntry && !hasNew && phaseKeys.size >= failingPhaseCount, target };
+    return { phaseKey, knownOnly: hasEntry && !hasNew && phaseKeys.size >= failingPhaseCount, target, newCount };
 }
 
 export function sortKnownOnlyLast<T>(items: readonly T[], knownOnly: (item: T) => boolean): T[] {
