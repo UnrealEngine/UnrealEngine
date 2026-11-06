@@ -236,11 +236,17 @@ public:
 	/** Start an async load of an item, delegate will be called on success or failure of acquire. Returns false if delegate could not be scheduled */
 	UE_API bool AcquireItem(const FDataRegistryId& ItemId, FDataRegistryItemAcquiredCallback DelegateToCall) const;
 
-	/** Used to defer & batch Invalidate() calls, if many data tables are about to change */
+	/** Used to defer & batch Invalidate() calls, if many data tables are about to change. Batches nest; each call needs a matching EndBatchChanges */
 	UE_API void BeginBatchChanges();
 
-	/** Broadcasts pending Invalidate() calls that were queued after BeginBatchChanges was called. Used when many data tables are changed */
+	/** Broadcasts pending Invalidate() calls that were queued after BeginBatchChanges was called, once the outermost batch ends. Used when many data tables are changed */
 	UE_API void EndBatchChanges();
+
+	/** True between the outermost BeginBatchChanges and its matching EndBatchChanges */
+	bool IsBatchingChanges() const
+	{
+		return BatchChangesDepth > 0;
+	}
 
 	/** If batching, saves the registry, to broadcast Invalidate when EndBatchChanges is called. Otherwise, calls HandleInvalidate immediately */
 	UE_API void OnRegistryInvalidated(UDataRegistry* DataRegistry);
@@ -314,8 +320,8 @@ protected:
 #endif
 	UE_API void FlushDeferredRegistryLoad(bool bExpected) const;
 
-	/** True if BeginBatchChanges was called, and we should defer Invalidate() broadcasts until EndBatchChanges is called */
-	bool bIsBatchingInvalidates = false;
+	/** Number of BeginBatchChanges calls not yet matched by EndBatchChanges; Invalidate() broadcasts wait while it is above zero */
+	int32 BatchChangesDepth = 0;
 
 	/** List of registries invalidated since BeginBatchChanges was called */
 	TArray<TWeakObjectPtr<UDataRegistry>> PendingInvalidatedRegistries;

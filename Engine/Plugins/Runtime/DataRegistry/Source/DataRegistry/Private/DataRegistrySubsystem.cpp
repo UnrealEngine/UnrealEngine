@@ -856,14 +856,21 @@ bool UDataRegistrySubsystem::AcquireItemBP(FDataRegistryId ItemId, FDataRegistry
 
 void UDataRegistrySubsystem::BeginBatchChanges()
 {
-	ensure(!bIsBatchingInvalidates);
-	bIsBatchingInvalidates = true;
+	++BatchChangesDepth;
 }
 
 void UDataRegistrySubsystem::EndBatchChanges()
 {
-	ensure(bIsBatchingInvalidates);
-	bIsBatchingInvalidates = false;
+	if (!ensure(BatchChangesDepth > 0))
+	{
+		return;
+	}
+
+	// Only the outermost batch broadcasts, so a nested batch cannot flush its caller's pending invalidates early
+	if (--BatchChangesDepth > 0)
+	{
+		return;
+	}
 
 	// Copy the list, in-case an Invalidate() broadcast triggers another batch change
 	TArray<TWeakObjectPtr<UDataRegistry>> InvalidatedRegistries = PendingInvalidatedRegistries;
@@ -888,7 +895,7 @@ void UDataRegistrySubsystem::OnRegistryInvalidated(UDataRegistry* DataRegistry)
 		return;
 	}
 
-	if (bIsBatchingInvalidates)
+	if (IsBatchingChanges())
 	{
 		PendingInvalidatedRegistries.AddUnique(DataRegistry);
 	}
