@@ -1,0 +1,135 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "LightCulling.ush"
+
+#define NUM_PLANES_PER_RECT_LIGHT 4
+
+/**
+ * Returns true if the aabb defined by Center and Extents is fully in front of the plane.
+ */
+bool IsAabbInFrontOfPlane(float3 Center, float3 Extents, float4 Plane)
+{
+	float Dist = dot(float4(Center, 1.0), Plane);
+	float Radius = dot(Extents, abs(Plane.xyz));
+	return Dist > Radius;
+}
+
+/**
+ * Approximate cone / aabb test that creates a single separating plane that lies in the cone on the side facing the centre of the Aabb
+ * Returns false if the Aabb is outside (entirely on the positive side) of this plane.
+ * Returns true otherwise, only works for 'acute angled' cones, where the angle is < 90 degrees.
+ * Is approximate, in that it can yield false negatives, i.e., that an Aabb may be actually outside, but the test still returns false.
+ * Since the intended use is to cull light cones, this is acceptable whereas false positives would cause glitches.
+ */
+bool IsAabbOutsideInfiniteAcuteConeApprox(float3 ConeVertex, float3 ConeAxis, float TanConeAngle, float3 AabbCentre, float3 AabbExt)
+{
+	// 1. find plane (well, base) in which normal lies, and which is perpendicular to axis and centre of aabb.
+	float3 D = AabbCentre - ConeVertex;
+
+	// perpendicular to cone axis in plane of cone axis and aabb centre.
+	float3 M = -normalize(cross(cross(D, ConeAxis), ConeAxis));
+	float3 N = -TanConeAngle * ConeAxis + M;
+	float4 Plane = float4(N, 0.0);
+
+	return IsAabbInFrontOfPlane(D, AabbExt, Plane);
+}
+
+/**
+ * Conservative test of a local light against an aabb, shared by the froxel and world space light grids
+ * Culling data is packed on the CPU by FLightGridCullingData and can be in any space, as long as the aabb is in the same space
+ * Data is loaded lazily in the order of the tests, so that rejected lights read as little as possible
+ * bIsRectLight and bIsTexturedLight are inout, so callers initialize them and keep a defined value on paths which don't write them
+ */
+bool DoesLightOverlapAabb(
+	StructuredBuffer<float4> LightPositionAndRadiusBuffer,
+	StructuredBuffer<float4> LightDirAndPreprocAngleBuffer,
+	StructuredBuffer<float4> LightRectPlanesBuffer,
+	StructuredBuffer<float4> LightWeightEstimateBuffer,
+	uint LightIndex,
+	float3 AabbCenter,
+	float3 AabbExtent,
+	bool bTestWeightEstimate,
+	float MinSampleWeightEstimate,
+	bool bRefineSpotLightBounds,
+	bool bRefineRectLightBounds,
+	inout bool bIsRectLight,
+	inout bool bIsTexturedLight)
+{
+	float4 LightPositionAndRadius = LightPositionAndRadiusBuffer[LightIndex];
+	float3 LightPosition = LightPositionAndRadius.xyz;
+	float LightRadius = LightPositionAndRadius.w;
+	float BoxDistanceSq = ComputeSquaredDistanceFromBoxToPoint(AabbCenter, AabbExtent, LightPosition);
+	if (BoxDistanceSq < LightRadius * LightRadius)
+	{
+		float4 LightDirAndPreprocAngle = LightDirAndPreprocAngleBuffer[LightIndex];
+		bIsRectLight = asuint(LightDirAndPreprocAngle.w) & 0x1;
+		bool bUseTightRectLightCulling = asuint(LightDirAndPreprocAngle.w) & 0x2;
+		bIsTexturedLight = asuint(LightDirAndPreprocAngle.w) & 0x4;
+
+		bool bPassEstimatedWeightTest = true;
+
+		if (bTestWeightEstimate)
+		{
+			const float4 LightWeightEstimate = LightWeightEstimateBuffer[LightIndex];
+			const float LightPower = LightWeightEstimate.x;
+			const float LightFalloffExponent = LightWeightEstimate.y;
+
+			float EstimatedWeight = EstimateLocalLight(
+				BoxDistanceSq,
+				LightPower,
+				1.0f / LightRadius,
+				LightFalloffExponent);
+
+			bPassEstimatedWeightTest = EstimatedWeight >= MinSampleWeightEstimate;
+		}
+
+		bool bPassSpotLightTest = true;
+		bool bPassRectLightTest = true;
+
+		if (bPassEstimatedWeightTest)
+		{
+			if (bRefineSpotLightBounds)
+			{
+				float TanConeAngle = asfloat(asuint(LightDirAndPreprocAngle.w) & 0xFFFFFFF8);
+
+				// Set to 0 for non-acute cones, or non-spot lights.
+				if (TanConeAngle > 0.0f)
+				{
+					float3 LightDirection = -LightDirAndPreprocAngle.xyz;
+					bPassSpotLightTest = !IsAabbOutsideInfiniteAcuteConeApprox(LightPosition, LightDirection, TanConeAngle, AabbCenter, AabbExtent);
+				}
+			}
+
+			if (bRefineRectLightBounds)
+			{
+				if (bIsRectLight)
+				{
+					float3 D = AabbCenter - LightPosition;
+					float4 Plane = float4(LightDirAndPreprocAngle.xyz, 0.0);
+
+					bPassRectLightTest = !IsAabbInFrontOfPlane(D, AabbExtent, Plane);
+
+					if (bPassRectLightTest && bUseTightRectLightCulling)
+					{
+						for (uint PlaneIndex = 0; PlaneIndex < NUM_PLANES_PER_RECT_LIGHT; PlaneIndex++)
+						{
+							if (IsAabbInFrontOfPlane(AabbCenter, AabbExtent, LightRectPlanesBuffer[LightIndex * NUM_PLANES_PER_RECT_LIGHT + PlaneIndex]))
+							{
+								bPassRectLightTest = false;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return bPassEstimatedWeightTest && bPassSpotLightTest && bPassRectLightTest;
+	}
+
+	bIsRectLight = false;
+	bIsTexturedLight = false;
+
+	return false;
+}
