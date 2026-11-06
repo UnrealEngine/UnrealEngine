@@ -196,6 +196,11 @@ namespace UE::AIAssistant
 			GetFilePath(MainUrl, MainUrlBase), ESearchCase::CaseSensitive);
 	}
 
+	bool IsAgentSelectionAllowed(const FConfig* Config, const FString& PageUrl)
+	{
+		return Config != nullptr && IsMainPageUrl(Config->MainUrl, PageUrl);
+	}
+
 	EMainFrameNavigation GetMainFrameNavigation(const FConfig& Config, const FString& Url)
 	{
 		if (!IsAgentProcessHostEnabled(Config))

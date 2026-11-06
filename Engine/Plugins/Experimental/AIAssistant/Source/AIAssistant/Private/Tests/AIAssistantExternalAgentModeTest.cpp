@@ -236,6 +236,31 @@ void FAIAssistantExternalAgentModeTest::Define()
 		});
 	});
 
+	Describe(TEXT("IsAgentSelectionAllowed"), [this]() -> void
+	{
+		It(TEXT("Allows only the assistant's own pages to select an agent"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://assistant.example/embed-view/assistant/");
+			TestTrue(
+				TEXT("Inside"),
+				IsAgentSelectionAllowed(&Config, TEXT("https://assistant.example/embed-view/assistant/unreal-engine")));
+			TestFalse(
+				TEXT("OtherSite"), IsAgentSelectionAllowed(&Config, TEXT("https://elsewhere.example/embed-view/assistant/")));
+			TestFalse(
+				TEXT("OtherDirectory"),
+				IsAgentSelectionAllowed(&Config, TEXT("https://assistant.example/community/forums")));
+			TestFalse(TEXT("Blank"), IsAgentSelectionAllowed(&Config, TEXT("about:blank")));
+		});
+
+		It(TEXT("Refuses every page without a configuration"), [this]() -> void
+		{
+			TestFalse(
+				TEXT("NoConfig"),
+				IsAgentSelectionAllowed(nullptr, TEXT("https://assistant.example/embed-view/assistant/")));
+		});
+	});
+
 	Describe(TEXT("GetMainFrameNavigation"), [this]() -> void
 	{
 		const auto MakeBridgedConfig = []() -> FConfig

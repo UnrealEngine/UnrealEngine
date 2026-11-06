@@ -37,6 +37,7 @@
 
 #include "AIAssistantAgentUndoStagingBackend.h"
 #include "AIAssistantEditorHostSignIn.h"
+#include "AIAssistantExternalAgent.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantSandboxManager.h"
 #include "AIAssistantToolset.h"
@@ -281,6 +282,11 @@ namespace UE::AIAssistant
 		HostServices.RevealFolder = RevealFolder;
 		HostServices.RevealFile = RevealFile;
 		HostServices.GetAssetInfo = GetAssetInfo;
+
+		HostServices.GetAvailableAgents = [](const TOptional<FExternalAgentLaunch>& RunningAgent) -> FAvailableAgents
+		{
+			return GetAvailableAgents(RunningAgent);
+		};
 		return HostServices;
 	}
 

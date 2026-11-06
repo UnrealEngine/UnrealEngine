@@ -11,6 +11,7 @@
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 
+#include "AIAssistantAgentSelection.h"
 #include "AIAssistantConversationTypes.h"
 #include "AIAssistantCurrentConfig.h"
 
@@ -79,6 +80,30 @@ namespace UE::AIAssistant
 		const TOptional<FExternalAgentLaunch>& LoadedAgent,
 		const TOptional<FExternalAgentLaunch>& BrowserAgent,
 		bool bSelectedAgentApprovalPending);
+
+	// Lists the assistant service and each preset for the page's agent selector. A preset's status
+	// comes from resolving its own command, whether or not the settings select it, and resolving asks
+	// for no approval. The selection is the preset that runs RunningAgent, Custom for an agent no
+	// preset runs, or the service when RunningAgent is unset, so the page follows what the panel runs
+	// rather than a switch that is still waiting. The agent the settings ask for comes alongside. A
+	// non-empty AgentConfigFile locks the selector.
+	FAvailableAgents GetAvailableAgents(
+		const UAIAssistantContextUser& Settings,
+		const FExternalAgentEnvironment& Environment,
+		const FString& AgentConfigFile,
+		const TOptional<FExternalAgentLaunch>& RunningAgent);
+
+	// Uses the current settings, the editor's environment and the configuration file.
+	FAvailableAgents GetAvailableAgents(const TOptional<FExternalAgentLaunch>& RunningAgent);
+
+	// Applies the page's agent selection by its ID from GetAvailableAgents: "eda" turns external-agent
+	// mode off, and a preset turns it on with that preset. Reports the change to the settings'
+	// listeners, which switch the panel and ask for approval. Returns false, changing nothing, for an
+	// unknown ID.
+	bool SelectExternalAgent(UAIAssistantContextUser& Settings, const FString& AgentId);
+
+	// Uses the current settings and saves them.
+	void SelectExternalAgent(const FString& AgentId);
 
 	// Turns external-agent mode off when the settings still resolve to the command line the user
 	// declined, however they spell it, and reports the change to the settings' listeners. Returns

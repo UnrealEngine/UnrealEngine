@@ -12,6 +12,7 @@
 #include "Serialization/JsonSerializerMacros.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include "AIAssistantAgentSelection.h"
 #include "AIAssistantAssetTypes.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantAgentEnvironmentTypes.h"
@@ -197,6 +198,20 @@ namespace UE::AIAssistant
 
 		// Hand asset details to the frontend, answering its request for them.
 		void SetAssetInfo(const FAssetInfoPayload& Payload);
+
+		// Replace the frontend's agent selector. The frontend changes mode when the selected
+		// agent changes, so call this after the host has switched.
+		void SetAvailableAgents(const FAvailableAgents& Agents);
+
+		using FOnAgentSelectCallback = TFunction<void(FString)>;
+
+		// Register a callback for when the user picks an agent in the frontend. The callback
+		// receives the agent's ID from SetAvailableAgents.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnAgentSelect(
+			FOnAgentSelectCallback OnAgentSelect);
+
+		// Unregister agent-select callback.
+		void UnregisterOnAgentSelect(const FEventCallbackHandle& Registration);
 
 	protected:
 		// Format a function call of a member with result handling.

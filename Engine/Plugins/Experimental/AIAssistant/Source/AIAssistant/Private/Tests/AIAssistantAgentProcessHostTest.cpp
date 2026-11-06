@@ -1129,6 +1129,50 @@ void FAIAssistantAgentProcessHostTest::Define()
 			TestEqual(TEXT("NumCloseCalls"), Agent.NumCloseCalls, 1);
 		});
 	});
+
+	Describe(TEXT("SetConfig"), [this]() -> void
+	{
+		It(TEXT("Ends the previous agent's channels and starts and names the new agent"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			// Each agent's first environment request warns once, and the switch starts a new agent.
+			AddExpectedMessage(
+				TEXT("has no editor tools"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/2, /*IsRegex=*/false);
+			const TOptional<FString> PreviousKey = Harness.AgentKey();
+			Harness.Open(TEXT("8"));
+			FFakeAgentProcess& PreviousAgent = Harness.ProcessFactory.LastLaunched();
+
+			FConfig Config;
+			Config.Agent.Emplace().Command = TEXT("run-other-agent");
+			Harness.Host->SetConfig(MoveTemp(Config));
+			TestEqual(TEXT("NumCloseCalls"), PreviousAgent.NumCloseCalls, 1);
+			// The page stays, so it must learn that its channel ended.
+			TestEqual(TEXT("NumExited"), Harness.EventsOfKind(TEXT("exited")).Num(), 1);
+			TestTrue(
+				TEXT("IsBound"),
+				Harness.Binder.BoundObjects.Contains(UAIAssistantAgentProcessDelegate::Name));
+
+			Harness.Executor.ExecutedJavaScriptText.Reset();
+			const TOptional<FString> NextKey = Harness.AgentKey();
+			TestTrue(TEXT("HasAgentKey"), NextKey.IsSet());
+			TestNotEqual(TEXT("AgentKey"), NextKey.Get(FString()), PreviousKey.Get(FString()));
+
+			Harness.Open(TEXT("9"));
+			if (TestEqual(
+					TEXT("NumRequestedCommands"), Harness.ProcessFactory.RequestedCommands.Num(), 2))
+			{
+				TestEqual(
+					TEXT("RequestedCommands[1]"), Harness.ProcessFactory.RequestedCommands[1],
+					FString(TEXT("run-other-agent")));
+			}
+		});
+	});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

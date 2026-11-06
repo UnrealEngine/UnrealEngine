@@ -38,10 +38,16 @@ namespace UE::AIAssistant
 	// The agent bridge answers only the assistant's own pages, so a bridged panel must stay
 	// inside the directory of its main page on the configured origin. Allow about:blank, launch
 	// other HTTP(S) and mailto links in the system browser, and reject other schemes. Unbridged
-	// panels retain their navigation policy.
+	// panels retain their navigation policy. Pass the configuration of the bridge the panel runs
+	// now, not the one it loaded with, because the panel can switch agents in place.
 	EMainFrameNavigation GetMainFrameNavigation(const FConfig& Config, const FString& Url);
 
 	// Whether Url is one of the assistant's own pages: inside the main page's directory on its site,
 	// or the main page itself outside the web.
 	bool IsMainPageUrl(const FString& MainUrl, const FString& Url);
+
+	// Whether the page at PageUrl may select the panel's agent: it is one of the assistant's own
+	// pages under Config's main_url. Any other page the panel shows could otherwise move it to an
+	// external agent, whose process bridge the page would then drive. False without a configuration.
+	bool IsAgentSelectionAllowed(const FConfig* Config, const FString& PageUrl);
 }

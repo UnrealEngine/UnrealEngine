@@ -216,6 +216,31 @@ namespace UE::AIAssistant
 		// created to use the application.
 		AIASSISTANT_API ELoadState GetLoadState() const;
 
+		// Whether the loaded page has an agent selector, so it can switch between the assistant
+		// service and agents without a reload. Call on the game thread.
+		AIASSISTANT_API bool SupportsAgentSelection() const;
+
+		// Send the page the agents it can switch between, with the one this application runs
+		// selected. Does nothing unless the page has an agent selector. Call on the game thread.
+		AIASSISTANT_API void UpdateAvailableAgents();
+
+		/**
+		 * Switch the loaded page between the assistant service and an agent without reloading it.
+		 * Call on the game thread, before UpdateAvailableAgents tells the page.
+		 *
+		 * @param BridgeConfig The configuration whose agent the page runs, or null for the service.
+		 * @param CreateAgentProcessHost Creates a host for BridgeConfig. Used when no host exists.
+		 *        An existing host closes its channels and runs BridgeConfig's agent instead.
+		 *        Without a configuration, the host is destroyed, which closes its channels and
+		 *        leaves the page object answering nothing.
+		 * @param bBindCurrentPage Whether the loaded page may use agents, which only pages inside
+		 *        main_url may. When false, no host is created until such a page loads.
+		 */
+		AIASSISTANT_API void SwitchAgentProcessHost(
+			TSharedPtr<const FConfig> BridgeConfig,
+			TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHost,
+			bool bBindCurrentPage = true);
+
 		friend class FAIAssistantWebApplicationAccessor;
 
 	private:
@@ -260,6 +285,9 @@ namespace UE::AIAssistant
 
 		// Handle a sign-in request from the frontend.
 		void OnHostSignInRequest();
+
+		// The agent the host runs, or unset while the page runs the assistant service.
+		TOptional<FExternalAgentLaunch> GetRunningAgent() const;
 
 		// Create the agent host when a page that may use agents has loaded, the application has a
 		// factory and no host exists yet.
@@ -337,6 +365,9 @@ namespace UE::AIAssistant
 
 		// Handle a request from the frontend for the details of assets it shows as chips.
 		AIASSISTANT_API void OnAssetInfoRequest(const TArray<FString>& AssetPaths);
+
+		// Handle the user picking an agent in the frontend's selector.
+		AIASSISTANT_API void OnAgentSelect(const FString& AgentId);
 
 		// Handle stop generating notification from the frontend.
 		AIASSISTANT_API void OnStopGenerating(const FConversationId& ConversationId);
@@ -437,6 +468,10 @@ namespace UE::AIAssistant
 		TOptional<TTuple<FString, FString>> OnFileOpenHandle;
 		// Handle for asset-details callback registration.
 		TOptional<TTuple<FString, FString>> OnAssetInfoRequestHandle;
+
+		// Handle for agent-select callback registration. Set only while the page has an agent
+		// selector, which is what lets an agent change switch the page in place.
+		TOptional<TTuple<FString, FString>> OnAgentSelectHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.
@@ -526,9 +561,9 @@ namespace UE::AIAssistant
 		TSharedPtr<IAgentStagingBackend> StagingBackend;
 
 		// Retain the host across page loads. OnBeforeNavigation() closes the previous page's
-		// channels. Null when no agent host factory was supplied.
-		// The browser calls OnPageLoadComplete() and OnBeforeNavigation() on the game thread, where
-		// the host runs, so neither mutex guards this member.
+		// channels. Null while the page runs the assistant service. The browser calls
+		// OnPageLoadComplete(), OnBeforeNavigation() and SwitchAgentProcessHost() on the game
+		// thread, where the host runs, so neither mutex guards this member.
 		TUniquePtr<FAgentProcessHost> AgentProcessHost;
 	};
 }

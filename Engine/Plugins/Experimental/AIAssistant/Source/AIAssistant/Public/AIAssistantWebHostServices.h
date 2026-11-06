@@ -13,7 +13,9 @@
 
 #include "ToolsetRegistry/ToolCallContext.h"
 
+#include "AIAssistantAgentSelection.h"
 #include "AIAssistantAssetTypes.h"
+#include "AIAssistantCurrentConfig.h"
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantToolAccessPreference.h"
 
@@ -45,6 +47,15 @@ namespace UE::AIAssistant
 		// Shows a file or folder on disk in the platform file browser. An unset function disables file links.
 		TFunction<void(const FString&)> RevealFile;
 		TFunction<TOptional<FAssistantAssetInfo>(const FString&)> GetAssetInfo;
+
+		// Lists the agents the page can switch between, selecting the one RunningAgent names or the
+		// assistant service when it is unset. Unset functions leave a page without agent selection,
+		// so an agent change replaces the browser.
+		// An empty list sends nothing.
+		TFunction<FAvailableAgents(const TOptional<FExternalAgentLaunch>& RunningAgent)> GetAvailableAgents;
+		// Applies the agent the user picks in the page, by its ID in GetAvailableAgents. The switch
+		// follows from the settings change, so it can wait for approval or a running turn.
+		TFunction<void(const FString&)> SelectAgent;
 		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&, UE::ToolsetRegistry::FToolCallContext)> ExecuteTool;
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
 		// Agent environment name to report to the backend. When empty, the name follows the

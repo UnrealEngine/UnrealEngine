@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
+#include "Algo/Find.h"
 #include "Containers/Set.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
@@ -12,10 +13,12 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/Text/RichTextMarkupProcessing.h"
 #include "HAL/FileManager.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformMisc.h"
 #include "Internationalization/TextChar.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
 #include "Templates/ValueOrError.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -222,6 +225,51 @@ namespace UE::AIAssistant
 			FString OnDisk = IFileManager::Get().GetFilenameOnDisk(*Program);
 			FPaths::MakePlatformFilename(OnDisk);
 			return MakeValue(MoveTemp(OnDisk));
+		}
+
+		// The page's agent selector names agents by these IDs.
+		const TCHAR* const ServiceAgentId = TEXT("eda");
+		struct FAgentPreset
+		{
+			EAIAssistantExternalAgent Agent;
+			const TCHAR* Id;
+		};
+		// In the order the settings list them, which is the order the selector shows them.
+		const FAgentPreset AgentPresets[] = {
+			{EAIAssistantExternalAgent::ClaudeCode, TEXT("claude-code")},
+			{EAIAssistantExternalAgent::Codex, TEXT("codex")},
+			{EAIAssistantExternalAgent::Cursor, TEXT("cursor")},
+			{EAIAssistantExternalAgent::OpenCode, TEXT("opencode")},
+			{EAIAssistantExternalAgent::Custom, TEXT("custom")},
+		};
+
+		// Returns the command the preset runs, whether or not the settings select it. Returns unset
+		// for a blank Custom command.
+		TOptional<FExternalAgentLaunch> GetPresetLaunch(const UAIAssistantContextUser& Settings, EAIAssistantExternalAgent Agent)
+		{
+			switch (Agent)
+			{
+			case EAIAssistantExternalAgent::ClaudeCode:
+				return FExternalAgentLaunch{TEXT("claude-agent-acp"), {}};
+			case EAIAssistantExternalAgent::Codex:
+				return FExternalAgentLaunch{TEXT("codex-acp"), {}};
+			case EAIAssistantExternalAgent::Cursor:
+				return FExternalAgentLaunch{TEXT("agent"), {TEXT("acp")}};
+			case EAIAssistantExternalAgent::OpenCode:
+				return FExternalAgentLaunch{TEXT("opencode"), {TEXT("acp")}};
+			case EAIAssistantExternalAgent::Custom:
+			{
+				if (Settings.CustomAgentCommand.TrimStartAndEnd().IsEmpty())
+				{
+					return {};
+				}
+				// Preferences adds an empty entry before the user types the argument.
+				TArray<FString> Arguments = Settings.CustomAgentArguments;
+				Arguments.RemoveAll([](const FString& Argument) -> bool { return Argument.IsEmpty(); });
+				return FExternalAgentLaunch{Settings.CustomAgentCommand.TrimStartAndEnd(), MoveTemp(Arguments)};
+			}
+			}
+			return {};
 		}
 
 		enum class EResolvedAgentState : uint8
@@ -436,6 +484,8 @@ namespace UE::AIAssistant
 		FExternalAgentEnvironment MakeEditorExternalAgentEnvironment()
 		{
 			FExternalAgentEnvironment Environment;
+			// Searched each time: PATH can change while the editor runs, and a found program can stop being
+			// runnable. The list resolves a handful of programs, and only when it is sent.
 			Environment.FindProgram = [](const FString& Name) -> FString
 			{
 				return FindProgramOnPath(
@@ -460,29 +510,7 @@ namespace UE::AIAssistant
 		{
 			return {};
 		}
-		switch (Settings.ExternalAgent)
-		{
-		case EAIAssistantExternalAgent::ClaudeCode:
-			return FExternalAgentLaunch{TEXT("claude-agent-acp"), {}};
-		case EAIAssistantExternalAgent::Codex:
-			return FExternalAgentLaunch{TEXT("codex-acp"), {}};
-		case EAIAssistantExternalAgent::Cursor:
-			return FExternalAgentLaunch{TEXT("agent"), {TEXT("acp")}};
-		case EAIAssistantExternalAgent::OpenCode:
-			return FExternalAgentLaunch{TEXT("opencode"), {TEXT("acp")}};
-		case EAIAssistantExternalAgent::Custom:
-		{
-			if (Settings.CustomAgentCommand.TrimStartAndEnd().IsEmpty())
-			{
-				return {};
-			}
-			// Preferences adds an empty entry before the user types the argument.
-			TArray<FString> Arguments = Settings.CustomAgentArguments;
-			Arguments.RemoveAll([](const FString& Argument) -> bool { return Argument.IsEmpty(); });
-			return FExternalAgentLaunch{Settings.CustomAgentCommand.TrimStartAndEnd(), MoveTemp(Arguments)};
-		}
-		}
-		return {};
+		return GetPresetLaunch(Settings, Settings.ExternalAgent);
 	}
 
 	FString GetExternalAgentApprovalKey(const FExternalAgentLaunch& Agent, const FString& ProjectDirectory)
@@ -596,6 +624,168 @@ namespace UE::AIAssistant
 		return bHasBrowser
 			&& !(bSelectedAgentApprovalPending && !LoadedAgent.IsSet())
 			&& !IsSameExternalAgent(LoadedAgent, BrowserAgent);
+	}
+
+	FAvailableAgents GetAvailableAgents(
+		const UAIAssistantContextUser& Settings,
+		const FExternalAgentEnvironment& Environment,
+		const FString& AgentConfigFile,
+		const TOptional<FExternalAgentLaunch>& RunningAgent)
+	{
+		FAvailableAgents Available;
+		FAvailableAgent& Service = Available.Agents.AddDefaulted_GetRef();
+		Service.Id = ServiceAgentId;
+		Service.Label = LOCTEXT("ServiceAgentLabel", "Unreal Assistant").ToString();
+		Service.Kind = TEXT("eda");
+		Service.bSelectable = true;
+
+		// Presets whose command, as written or as found, is the one the panel runs.
+		TArray<const FAgentPreset*> RunningPresets;
+		const UEnum* AgentEnum = StaticEnum<EAIAssistantExternalAgent>();
+		for (const FAgentPreset& Preset : AgentPresets)
+		{
+			FAvailableAgent& Entry = Available.Agents.AddDefaulted_GetRef();
+			Entry.Id = Preset.Id;
+			Entry.Kind = TEXT("acp");
+			Entry.Label = AgentEnum->GetDisplayNameTextByValue(static_cast<int64>(Preset.Agent)).ToString();
+			const TOptional<FExternalAgentLaunch> Launch = GetPresetLaunch(Settings, Preset.Agent);
+			if (Preset.Agent == EAIAssistantExternalAgent::Custom && Launch.IsSet())
+			{
+				Entry.Label = FPaths::GetCleanFilename(Launch->Command);
+			}
+			// Resolving does not ask for approval. Selecting an agent does, through the settings change.
+			const FResolvedAgent Resolved = ResolveAgent(Launch, Environment);
+			if (RunningAgent.IsSet() && Launch.IsSet()
+				&& (IsSameExternalAgent(RunningAgent, Launch) || IsSameExternalAgent(RunningAgent, Resolved.Agent)))
+			{
+				RunningPresets.Add(&Preset);
+			}
+			switch (Resolved.State)
+			{
+			case EResolvedAgentState::NotFound:
+				Entry.bSelectable = false;
+				Entry.StatusText = DescribeMissingProgram(
+					Preset.Agent, FText::FromString(FormatCommandLine(FExternalAgentLaunch{Resolved.Agent.Command, {}}))).ToString();
+				break;
+			// The page offers approval for both, and a refused command explains itself in the status text.
+			case EResolvedAgentState::Refused:
+				Entry.bSelectable = true;
+				Entry.StatusText = Resolved.Problem.ToString();
+				break;
+			case EResolvedAgentState::NotApproved:
+				Entry.bSelectable = true;
+				Entry.StatusText = FText::Format(
+					LOCTEXT("AgentNeedsApproval", "The editor asks before it runs {0}."),
+					FText::FromString(FormatCommandLine(Resolved.Agent))).ToString();
+				break;
+			case EResolvedAgentState::Approved:
+				Entry.bSelectable = true;
+				break;
+			default:
+				Entry.bSelectable = false;
+				Entry.StatusText = LOCTEXT("StatusNoCommand", "Enter the program for the Custom agent.").ToString();
+				break;
+			}
+		}
+
+		// Select what the panel runs, not what the settings ask for, because a switch can wait for
+		// approval or a running turn, and the page changes mode when the selection changes.
+		Available.SelectedId = ServiceAgentId;
+		if (RunningAgent.IsSet())
+		{
+			// An agent no preset runs comes from the configuration file, and the selector shows it as Custom.
+			Available.SelectedId = TEXT("custom");
+			// Several presets can run one program, so prefer the one the settings select.
+			const FAgentPreset* const* Selected = RunningPresets.FindByPredicate(
+				[&Settings](const FAgentPreset* Preset) -> bool
+				{
+					return Settings.bUseExternalAgent && Preset->Agent == Settings.ExternalAgent;
+				});
+			if (Selected != nullptr)
+			{
+				Available.SelectedId = (*Selected)->Id;
+			}
+			else if (!RunningPresets.IsEmpty())
+			{
+				Available.SelectedId = RunningPresets[0]->Id;
+			}
+		}
+
+		Available.RequestedAgentId = ServiceAgentId;
+		if (Settings.bUseExternalAgent)
+		{
+			const FAgentPreset* Requested = Algo::FindByPredicate(
+				AgentPresets, [&Settings](const FAgentPreset& Preset) -> bool { return Preset.Agent == Settings.ExternalAgent; });
+			if (Requested != nullptr)
+			{
+				Available.RequestedAgentId = Requested->Id;
+			}
+		}
+
+		if (!AgentConfigFile.IsEmpty())
+		{
+			Available.LockedReason = FText::Format(
+				LOCTEXT("AgentSelectionLocked", "{0} names an agent, so the assistant panel runs that agent whatever you select."),
+				FText::FromString(AgentConfigFile)).ToString();
+		}
+		return Available;
+	}
+
+	FAvailableAgents GetAvailableAgents(const TOptional<FExternalAgentLaunch>& RunningAgent)
+	{
+		return GetAvailableAgents(
+			*GetDefault<UAIAssistantContextUser>(), MakeEditorExternalAgentEnvironment(), FindAgentConfigFile(), RunningAgent);
+	}
+
+	bool SelectExternalAgent(UAIAssistantContextUser& Settings, const FString& AgentId)
+	{
+		bool bUseExternalAgent = false;
+		EAIAssistantExternalAgent ExternalAgent = Settings.ExternalAgent;
+		if (AgentId != ServiceAgentId)
+		{
+			const FAgentPreset* Preset = Algo::FindByPredicate(
+				AgentPresets, [&AgentId](const FAgentPreset& Candidate) -> bool { return AgentId == Candidate.Id; });
+			if (Preset == nullptr)
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Ignored the assistant page's selection of unknown agent \"%ls\"", *AgentId.Left(64));
+				return false;
+			}
+			bUseExternalAgent = true;
+			ExternalAgent = Preset->Agent;
+		}
+
+		// Always report the mode, so its listeners tell the page what runs even when nothing changed
+		// and the page's selector has moved on its own.
+		TArray<FProperty*, TInlineAllocator<2>> Properties;
+		if (ExternalAgent != Settings.ExternalAgent)
+		{
+			Properties.Add(FindFProperty<FProperty>(
+				UAIAssistantContextUser::StaticClass(), GET_MEMBER_NAME_CHECKED(UAIAssistantContextUser, ExternalAgent)));
+		}
+		Properties.Add(FindFProperty<FProperty>(
+			UAIAssistantContextUser::StaticClass(), GET_MEMBER_NAME_CHECKED(UAIAssistantContextUser, bUseExternalAgent)));
+		for (FProperty* Property : Properties)
+		{
+			Settings.PreEditChange(Property);
+		}
+		// Set both before reporting either, so no listener sees a selection the user did not make.
+		Settings.ExternalAgent = ExternalAgent;
+		Settings.bUseExternalAgent = bUseExternalAgent;
+		for (FProperty* Property : Properties)
+		{
+			FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+			Settings.PostEditChangeProperty(PropertyChangedEvent);
+		}
+		return true;
+	}
+
+	void SelectExternalAgent(const FString& AgentId)
+	{
+		UAIAssistantContextUser* Settings = GetMutableDefault<UAIAssistantContextUser>();
+		if (SelectExternalAgent(*Settings, AgentId))
+		{
+			Settings->SaveConfig();
+		}
 	}
 
 	bool FExternalAgentApprovalRequests::Contains(const FString& ApprovalKey) const

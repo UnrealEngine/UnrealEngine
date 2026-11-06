@@ -630,6 +630,12 @@ void FAIAssistantModule::HandleExternalAgentSettingChanged(UObject* Settings, FP
 		UE::AIAssistant::GetSelectedExternalAgent(*CastChecked<UAIAssistantContextUser>(Settings));
 	if (UE::AIAssistant::IsSameExternalAgent(Selected, SelectedExternalAgent))
 	{
+		// Other settings, such as the command of a Custom agent that is not selected, still change what the page
+		// lists. A scheduled switch tells the page once it applies, so the page never sees a selection run ahead.
+		if (!ExternalAgentRefreshTickerHandle.IsValid() && AIAssistantWebBrowserWidget.IsValid())
+		{
+			AIAssistantWebBrowserWidget->UpdateAvailableAgents();
+		}
 		return;
 	}
 	SelectedExternalAgent = MoveTemp(Selected);
@@ -680,6 +686,18 @@ void FAIAssistantModule::RefreshExternalAgent()
 		AIAssistantWebBrowserBox.IsValid(), LoadedAgent, WebBrowserExternalAgent,
 		UE::AIAssistant::IsExternalAgentApprovalPending(SelectedExternalAgent)))
 	{
+		// The panel keeps its agent, but the statuses can have changed, such as an agent now awaiting approval.
+		if (AIAssistantWebBrowserWidget.IsValid())
+		{
+			AIAssistantWebBrowserWidget->UpdateAvailableAgents();
+		}
+		return;
+	}
+	// A page with an agent selector switches in place and keeps its conversations. The wait for a running turn still
+	// applies, because the switch closes the agent channels. The page goes on reporting turns, so the wait is kept.
+	if (AIAssistantWebBrowserWidget.IsValid() && AIAssistantWebBrowserWidget->SwitchExternalAgentInPlace())
+	{
+		WebBrowserExternalAgent = LoadedAgent;
 		return;
 	}
 	// The engine's browser view queues game thread tasks that use it after a URL change. Game

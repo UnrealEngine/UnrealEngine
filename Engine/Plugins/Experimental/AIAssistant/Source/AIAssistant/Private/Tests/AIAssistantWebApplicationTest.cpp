@@ -1070,6 +1070,91 @@ namespace UE::AIAssistant
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestSwitchAgentProcessHostInPlace,
+		"AIAssistant.Assistant.WebApplication.SwitchAgentProcessHostInPlace",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestSwitchAgentProcessHostInPlace::RunTest(
+		const FString& UnusedParameters)
+	{
+		FFakeAgentProcessHostEnvironment AgentProcessHostEnvironment;
+		FWebApplicationWithTracker WebApplicationWithTracker(
+			*this, FString(), AgentProcessHostEnvironment.CreateHostServices());
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		if (!WebApplicationWithTracker.EnsureInitialized())
+		{
+			return false;
+		}
+		const UAIAssistantAgentProcessDelegate* PageObject = AgentProcessHostEnvironment.GetPageObject();
+		FFakeAgentProcess* Agent = AgentProcessHostEnvironment.Open();
+		if (!TestNotNull(TEXT("Agent"), Agent))
+		{
+			return false;
+		}
+
+		WebApplication->SwitchAgentProcessHost(nullptr, {});
+		TestEqual(TEXT("NumCloseCallsForService"), Agent->NumCloseCalls, 1);
+		TestNull(TEXT("AgentForService"), AgentProcessHostEnvironment.Open());
+
+		FConfig Config;
+		Config.Agent.Emplace().Command = TEXT("run-agent");
+		WebApplication->SwitchAgentProcessHost(
+			MakeShared<const FConfig>(Config),
+			AgentProcessHostEnvironment.CreateHostServices().CreateAgentProcessHost);
+		FFakeAgentProcess* NextAgent = AgentProcessHostEnvironment.Open();
+		if (!TestNotNull(TEXT("NextAgent"), NextAgent))
+		{
+			return false;
+		}
+
+		Config.Agent->Command = TEXT("run-other-agent");
+		WebApplication->SwitchAgentProcessHost(
+			MakeShared<const FConfig>(Config),
+			AgentProcessHostEnvironment.CreateHostServices().CreateAgentProcessHost);
+		TestEqual(TEXT("NumCloseCallsForOtherAgent"), NextAgent->NumCloseCalls, 1);
+		TestTrue(TEXT("KeepsPageObject"), AgentProcessHostEnvironment.GetPageObject() == PageObject);
+		TestEqual(TEXT("NumBinds"), AgentProcessHostEnvironment.JavaScriptDelegateBinder.NumBinds, 1);
+		if (!TestNotNull(TEXT("OtherAgent"), AgentProcessHostEnvironment.Open()))
+		{
+			return false;
+		}
+		return TestEqual(
+			TEXT("LastCommand"), AgentProcessHostEnvironment.ProcessFactory.RequestedCommands.Last(),
+			FString(TEXT("run-other-agent")));
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestSwitchAgentProcessHostWaitsForMainUrl,
+		"AIAssistant.Assistant.WebApplication.SwitchAgentProcessHostWaitsForMainUrl",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestSwitchAgentProcessHostWaitsForMainUrl::RunTest(
+		const FString& UnusedParameters)
+	{
+		FFakeAgentProcessHostEnvironment AgentProcessHostEnvironment;
+		FWebApplicationWithTracker WebApplicationWithTracker(
+			*this, FString(), AgentProcessHostEnvironment.CreateHostServices());
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		if (!WebApplicationWithTracker.EnsureInitialized())
+		{
+			return false;
+		}
+		WebApplication->SwitchAgentProcessHost(nullptr, {});
+
+		FConfig Config;
+		Config.Agent.Emplace().Command = TEXT("run-agent");
+		WebApplication->SwitchAgentProcessHost(
+			MakeShared<const FConfig>(Config),
+			AgentProcessHostEnvironment.CreateHostServices().CreateAgentProcessHost,
+			/*bBindCurrentPage=*/false);
+		TestNull(TEXT("AgentOutsideMainUrl"), AgentProcessHostEnvironment.Open());
+		WebApplication->SwitchAgentProcessHost(
+			MakeShared<const FConfig>(Config),
+			AgentProcessHostEnvironment.CreateHostServices().CreateAgentProcessHost);
+		return TestNotNull(TEXT("AgentInsideMainUrl"), AgentProcessHostEnvironment.Open());
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestAgentProcessBridgeAnswersBeforePageLoad,
 		"AIAssistant.Assistant.WebApplication.AgentProcessBridgeAnswersBeforePageLoad",
 		AIAssistantTest::Flags);
@@ -1116,7 +1201,7 @@ namespace UE::AIAssistant
 			return false;
 		}
 		UAIAssistantAgentProcessDelegate* PageObject = AgentProcessHostEnvironment.GetPageObject();
-		if (!TestNotNull(TEXT("PageObject"), PageObject))
+		if (!TestNotNull(TEXT("PageObject"), PageObject) || PageObject == nullptr)
 		{
 			return false;
 		}
@@ -1240,7 +1325,7 @@ namespace UE::AIAssistant
 			PageObject = AgentProcessHostEnvironment.GetPageObject();
 			TestNotNull(TEXT("FirstBridgedAgent"), AgentProcessHostEnvironment.Open());
 		}
-		if (!TestNotNull(TEXT("PageObject"), PageObject))
+		if (!TestNotNull(TEXT("PageObject"), PageObject) || PageObject == nullptr)
 		{
 			return false;
 		}
@@ -1289,7 +1374,7 @@ namespace UE::AIAssistant
 			JavaScriptDelegateBinder.BoundObjects.Find(UAIAssistantAgentProcessDelegate::Name);
 		UAIAssistantAgentProcessDelegate* PageObject =
 			Bound ? Cast<UAIAssistantAgentProcessDelegate>(Bound->Object.Get()) : nullptr;
-		if (!TestNotNull(TEXT("PageObject"), PageObject))
+		if (!TestNotNull(TEXT("PageObject"), PageObject) || PageObject == nullptr)
 		{
 			return false;
 		}
@@ -6366,6 +6451,135 @@ void FAIAssistantToolCallToolsetSpec::Define()
 				NewWebApi->TestExpectAsyncFunctionCall(
 					*this, nullptr, TEXT("unregisterOnHostSignInRequest"), TEXT("\"new-handle\"")).IsValid());
 		});
+	}
+
+	namespace
+	{
+		struct FAgentSelectionHostServices
+		{
+			TArray<FString> Selected;
+			int32 NumListRequests = 0;
+			bool bListAgents = true;
+
+			FWebHostServices Create()
+			{
+				FWebHostServices HostServices;
+				HostServices.SelectAgent = [this](const FString& AgentId) { Selected.Add(AgentId); };
+				HostServices.GetAvailableAgents =
+					[this](const TOptional<FExternalAgentLaunch>&) -> FAvailableAgents
+					{
+						++NumListRequests;
+						FAvailableAgents Agents;
+						if (bListAgents)
+						{
+							FAvailableAgent Service;
+							Service.Id = TEXT("eda");
+							Service.Label = TEXT("Assistant");
+							Service.Kind = TEXT("eda");
+							Service.bSelectable = true;
+							Agents.Agents.Add(Service);
+							Agents.SelectedId = Service.Id;
+						}
+						return Agents;
+					};
+				return HostServices;
+			}
+		};
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestAgentSelection,
+		"AIAssistant.Assistant.WebApplication.AgentSelection",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestAgentSelection::RunTest(const FString& UnusedParameters)
+	{
+		FAgentSelectionHostServices Host;
+		FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), Host.Create());
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		if (!WebApplicationWithTracker.EnsureInitialized())
+		{
+			return false;
+		}
+		const TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+		if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+		{
+			return false;
+		}
+
+		// Until the page accepts the callback it has no selector, so nothing is sent.
+		WebApplication->UpdateAvailableAgents();
+		TestFalse(TEXT("SupportsSelectionBeforeRegistration"), WebApplication->SupportsAgentSelection());
+		TestEqual(TEXT("NumListRequestsBeforeRegistration"), Host.NumListRequests, 0);
+
+		const TArray<FFakeWebApi::FExecutedAsyncFunction> Registrations =
+			WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("registerOnAgentSelect"));
+		if (!TestEqual(TEXT("NumRegistrations"), Registrations.Num(), 1))
+		{
+			return false;
+		}
+		WebApi->CompleteAsyncFunction(Registrations[0], TEXT("1"), false);
+		TestTrue(TEXT("SupportsSelection"), WebApplication->SupportsAgentSelection());
+		TestEqual(
+			TEXT("ListSentOnRegistration"),
+			WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setAvailableAgents")).Num(), 1);
+
+		// A host that lists no agents for the current page sends nothing.
+		Host.bListAgents = false;
+		WebApplication->UpdateAvailableAgents();
+		TestEqual(
+			TEXT("NothingSentWithoutAgents"),
+			WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setAvailableAgents")).Num(), 1);
+
+		// The page's pick reaches the host.
+		if (!TestTrue(TEXT("HasCallback"), WebApi->RegisteredCallbackHandlerIds.Num() > 0))
+		{
+			return false;
+		}
+		WebApi->InvokeCallback(WebApi->RegisteredCallbackHandlerIds.Last(), TEXT("{\"id\":\"codex\"}"), false);
+		return TestEqual(TEXT("Selected"), Host.Selected, TArray<FString>{ TEXT("codex") });
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestAgentSelectionWithoutFrontendSupport,
+		"AIAssistant.Assistant.WebApplication.AgentSelectionWithoutFrontendSupport",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestAgentSelectionWithoutFrontendSupport::RunTest(const FString& UnusedParameters)
+	{
+		FAgentSelectionHostServices Host;
+		FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), Host.Create());
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		if (!WebApplicationWithTracker.EnsureInitialized())
+		{
+			return false;
+		}
+		const TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+		if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+		{
+			return false;
+		}
+		const TArray<FFakeWebApi::FExecutedAsyncFunction> Registrations =
+			WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("registerOnAgentSelect"));
+		if (!TestEqual(TEXT("NumRegistrations"), Registrations.Num(), 1))
+		{
+			return false;
+		}
+
+		// An older frontend has no registerOnAgentSelect. The panel keeps working and an agent
+		// change replaces the browser, as before.
+		AddExpectedMessage(
+			TEXT("registerOnAgentSelect unavailable"),
+			EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+		WebApi->CompleteAsyncFunction(
+			Registrations[0], FString(TEXT("TypeError: the function is not defined")), true);
+		WebApplication->UpdateAvailableAgents();
+		TestFalse(TEXT("SupportsSelection"), WebApplication->SupportsAgentSelection());
+		TestEqual(TEXT("NumListRequests"), Host.NumListRequests, 0);
+		return TestNotEqual(
+			TEXT("LoadStateNotError"),
+			static_cast<int32>(WebApplication->GetLoadState()),
+			static_cast<int32>(FWebApplication::ELoadState::Error));
 	}
 
 }

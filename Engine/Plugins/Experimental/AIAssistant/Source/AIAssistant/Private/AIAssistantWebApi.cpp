@@ -51,6 +51,17 @@ namespace UE::AIAssistant
 				JSON_SERIALIZE_ARRAY("fullPaths", FullPaths);
 			END_JSON_SERIALIZER
 		};
+
+		// Agent the user picked in the frontend's selector.
+		struct FOnAgentSelectOptions : public FJsonSerializable
+		{
+			// ID of an entry in the last SetAvailableAgents call.
+			FString Id;
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE("id", Id);
+			END_JSON_SERIALIZER
+		};
 	}
 
 	void FMessageContent::Serialize(FJsonSerializerBase& Serializer, bool bFlatObject)
@@ -385,6 +396,28 @@ try {
 	{
 		(void)ExecuteFunctionWithJsonArgument(
 			*WebApiObjectName, TEXT("setAssetInfo"), Payload);
+	}
+
+	void FWebApi::SetAvailableAgents(const FAvailableAgents& Agents)
+	{
+		ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("setAvailableAgents"), Agents);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnAgentSelect(FOnAgentSelectCallback OnAgentSelect)
+	{
+		return RegisterEventCallback<FOnAgentSelectOptions>(
+			TEXT("registerOnAgentSelect"),
+			[OnAgentSelect = MoveTemp(OnAgentSelect)](const FOnAgentSelectOptions& Options) {
+				OnAgentSelect(Options.Id);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnAgentSelect(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnAgentSelect"), Handle);
 	}
 
 	void FWebApi::UnregisterEventCallback(
