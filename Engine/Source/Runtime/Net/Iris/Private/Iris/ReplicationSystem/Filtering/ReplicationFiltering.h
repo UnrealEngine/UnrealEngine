@@ -294,7 +294,8 @@ private:
 	void RefreshCreationDependencyFilterStatus(uint32 ObjectIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const;
 
 	// Optimized per-connection creation dependency update: reevaluates explicitly dirtied objects, then diffs the previous and new in-scope sets to filter creation dependents in/out.
-	void UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData) const;
+	// A new connection has no previous scope, so every object it can't see counts as newly filtered out.
+	void UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, bool bIsNewConnection, const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData) const;
 
 	// Helper to update and reset group exclusion filter effects if objects are removed from a filter or after a filter status change, returns true if the group filter was changed
 	bool ClearGroupExclusionFilterEffectsForObject(uint32 ObjectIndex, uint32 ConnectionId);

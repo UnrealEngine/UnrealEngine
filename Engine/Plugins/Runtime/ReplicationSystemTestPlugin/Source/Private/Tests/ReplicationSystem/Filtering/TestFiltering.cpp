@@ -3054,6 +3054,126 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CreationDependentObjectInHysteresisFi
 	}
 }
 
+// Runs against fixtures with and without dynamic filters, since each takes its own path through the creation dependency update.
+template<typename FixtureType>
+class TTestLateJoiningConnectionFixture : public FixtureType
+{
+protected:
+	void TestCreationDependentsOfExcludedObjectAreFilteredOutForLateJoiningConnection()
+	{
+		FReplicationSystemTestServer* Server = this->Server;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		const FReplicationFiltering& Filtering = Server->ReplicationSystem->GetReplicationSystemInternal()->GetFiltering();
+		const FNetRefHandleManager& NetRefHandleManager = Server->ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+
+		FReplicationSystemTestClient* EarlyClient = this->CreateClient();
+
+		UReplicatedTestObject* Parent = Server->CreateObject();
+		UTestReplicatedIrisObject* Child = Server->CreateObject();
+		UTestReplicatedIrisObject* GrandChild = Server->CreateObject();
+		UTestReplicatedIrisObject* ChildSubObject = Server->CreateSubObject(Child->NetRefHandle);
+		UReplicatedTestObject* Unrelated = Server->CreateObject();
+		Bridge->AddCreationDependencyLink(Parent->NetRefHandle, Child->NetRefHandle);
+		Bridge->AddCreationDependencyLink(Child->NetRefHandle, GrandChild->NetRefHandle);
+
+		FNetObjectGroupHandle GroupHandle = Server->ReplicationSystem->CreateGroup(NAME_None);
+		Server->ReplicationSystem->AddToGroup(GroupHandle, Parent->NetRefHandle);
+		Server->ReplicationSystem->AddExclusionFilterGroup(GroupHandle);
+		Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, EarlyClient->ConnectionIdOnServer, ENetFilterStatus::Allow);
+
+		Server->UpdateAndSend({EarlyClient});
+		UE_NET_ASSERT_TRUE(EarlyClient->IsResolvableNetRefHandle(Parent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(EarlyClient->IsResolvableNetRefHandle(Child->NetRefHandle));
+		UE_NET_ASSERT_TRUE(EarlyClient->IsResolvableNetRefHandle(GrandChild->NetRefHandle));
+		UE_NET_ASSERT_TRUE(EarlyClient->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+
+		FReplicationSystemTestClient* LateClient = this->CreateClient();
+
+		auto IsInLateClientScope = [&](const UReplicatedTestObject* Object)
+		{
+			return Filtering.GetRelevantObjectsInScope(LateClient->ConnectionIdOnServer).GetBit(NetRefHandleManager.GetInternalIndex(Object->NetRefHandle));
+		};
+
+		for (unsigned FrameIt = 0; FrameIt < 3U; ++FrameIt)
+		{
+			// A dependent sent without its parent stays pending on the client, so a state update to it would be unreadable.
+			Child->IntA += 1;
+			GrandChild->IntA += 1;
+			ChildSubObject->IntA += 1;
+			Server->UpdateAndSend({EarlyClient, LateClient});
+
+			UE_NET_ASSERT_TRUE(IsInLateClientScope(Unrelated));
+			UE_NET_ASSERT_FALSE(IsInLateClientScope(Parent));
+			UE_NET_ASSERT_FALSE(IsInLateClientScope(Child));
+			UE_NET_ASSERT_FALSE(IsInLateClientScope(ChildSubObject));
+			UE_NET_ASSERT_FALSE(IsInLateClientScope(GrandChild));
+
+			UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(Unrelated->NetRefHandle));
+			UE_NET_ASSERT_FALSE(LateClient->IsValidNetRefHandle(Parent->NetRefHandle));
+			UE_NET_ASSERT_TRUE(EarlyClient->IsResolvableNetRefHandle(GrandChild->NetRefHandle));
+		}
+
+		// Allowing the parent brings its creation dependents with it.
+		Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, LateClient->ConnectionIdOnServer, ENetFilterStatus::Allow);
+		Server->UpdateAndSend({EarlyClient, LateClient});
+
+		UE_NET_ASSERT_TRUE(IsInLateClientScope(Child));
+		UE_NET_ASSERT_TRUE(IsInLateClientScope(ChildSubObject));
+		UE_NET_ASSERT_TRUE(IsInLateClientScope(GrandChild));
+		UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(Parent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(Child->NetRefHandle));
+		UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+		UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(GrandChild->NetRefHandle));
+	}
+};
+
+class FTestNoDynamicFiltersFixture : public FReplicationSystemServerClientTestFixture
+{
+protected:
+	virtual void SetUp() override
+	{
+		UNetObjectFilterDefinitions* FilterDefinitions = GetMutableDefault<UNetObjectFilterDefinitions>();
+		GetDefinitionsProperty()->CopyCompleteValue(&OriginalFilterDefinitions, GetDefinitionsProperty()->ContainerPtrToValuePtr<void>(FilterDefinitions));
+
+		const TArray<FNetObjectFilterDefinition> NoFilterDefinitions;
+		GetDefinitionsProperty()->CopyCompleteValue(GetDefinitionsProperty()->ContainerPtrToValuePtr<void>(FilterDefinitions), &NoFilterDefinitions);
+
+		FReplicationSystemServerClientTestFixture::SetUp();
+	}
+
+	virtual void TearDown() override
+	{
+		FReplicationSystemServerClientTestFixture::TearDown();
+
+		UNetObjectFilterDefinitions* FilterDefinitions = GetMutableDefault<UNetObjectFilterDefinitions>();
+		GetDefinitionsProperty()->CopyCompleteValue(GetDefinitionsProperty()->ContainerPtrToValuePtr<void>(FilterDefinitions), &OriginalFilterDefinitions);
+		OriginalFilterDefinitions.Empty();
+	}
+
+private:
+	static const FProperty* GetDefinitionsProperty()
+	{
+		const FProperty* DefinitionsProperty = UNetObjectFilterDefinitions::StaticClass()->FindPropertyByName("NetObjectFilterDefinitions");
+		check(DefinitionsProperty != nullptr);
+		return DefinitionsProperty;
+	}
+
+	TArray<FNetObjectFilterDefinition> OriginalFilterDefinitions;
+};
+
+class FTestLateJoiningConnectionWithDynamicFiltersFixture : public TTestLateJoiningConnectionFixture<FTestFilteringFixture> {};
+class FTestLateJoiningConnectionWithoutDynamicFiltersFixture : public TTestLateJoiningConnectionFixture<FTestNoDynamicFiltersFixture> {};
+
+UE_NET_TEST_FIXTURE(FTestLateJoiningConnectionWithDynamicFiltersFixture, CreationDependentsOfExcludedObjectAreFilteredOutForLateJoiningConnection)
+{
+	TestCreationDependentsOfExcludedObjectAreFilteredOutForLateJoiningConnection();
+}
+
+UE_NET_TEST_FIXTURE(FTestLateJoiningConnectionWithoutDynamicFiltersFixture, CreationDependentsOfExcludedObjectAreFilteredOutForLateJoiningConnection)
+{
+	TestCreationDependentsOfExcludedObjectAreFilteredOutForLateJoiningConnection();
+}
+
 class FTestRandomCreationDependencyFixture : public FTestFilteringFixture
 {
 protected:

@@ -350,7 +350,7 @@ void FReplicationFiltering::UpdateObjectsInScopeAndCreationDependencies()
 	{
 		FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 
-		UpdateConnectionCreationDependencies(ConnectionInfo, ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
+		UpdateConnectionCreationDependencies(ConnectionInfo, NewConnections.GetBit(ConnectionId), ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
 
 		// Write the final ObjectsInScope. No hysteresis mask (no dynamic filters).
 		const uint32* ObjectsInScopeBeforeDynamicFilteringData = ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetDataChecked(WordCountForObjectBitArrays);
@@ -1611,7 +1611,7 @@ void FReplicationFiltering::RefreshCreationDependencyFilterStatus(uint32 ObjectI
 	}
 }
 
-void FReplicationFiltering::UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData) const
+void FReplicationFiltering::UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, bool bIsNewConnection, const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData) const
 {
 	IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateCreationDependencies);
 
@@ -1631,7 +1631,7 @@ void FReplicationFiltering::UpdateConnectionCreationDependencies(FPerConnectionI
 	{
 		const uint32 BitOffset = WordIt * 32U;
 
-		const uint32 PrevInScope = PrevObjectsInScopeData[WordIt];
+		const uint32 PrevInScope = bIsNewConnection ? ~0U : PrevObjectsInScopeData[WordIt];
 		const uint32 InScope = ObjectsInScopeBeforeDynamicFilteringData[WordIt] & ~DynamicFilteredOutObjectsHysteresisAdjustedData[WordIt];
 		const uint32 WithCreationDependents = ObjectsWithCreationDependentsData[WordIt];
 		const uint32 FilteredOutCreationDependents = FilteredOutCreationDependentsData[WordIt];
@@ -2111,7 +2111,7 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 
 		ensure(!bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject || !HasSubObjectInScopeWithFilteredOutRootObject(DynamicFilteredOutObjectsHysteresisAdjusted));
 
-		UpdateConnectionCreationDependencies(ConnectionInfo, ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
+		UpdateConnectionCreationDependencies(ConnectionInfo, NewConnections.GetBit(ConnId), ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
 
 		// Update the entire scope for the connection.
 		{

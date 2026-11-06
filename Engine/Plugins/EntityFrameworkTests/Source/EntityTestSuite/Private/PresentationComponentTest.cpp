@@ -11,6 +11,7 @@
 #include "SimulationEntity.h"
 #include "TransformEntityComponent.h"
 
+#include "Engine/NetConnection.h"
 #include "GameFramework/PlayerController.h"
 
 #include "Misc/AutomationTest.h"
@@ -89,6 +90,38 @@ BEGIN_DEFINE_SPEC(FEntityReplication_Presentation, "SceneGraph.Replication(Edito
 		UE::SceneGraphAPI::SetGlobalFTransform(ServerPrefabEntity, FTransform(FVector::ZeroVector));
 	}
 
+	verse::entity* ServerPresentedParent = nullptr;
+	verse::entity* ServerPresentedChild = nullptr;
+	verse::entity* ServerPresentedGrandChild = nullptr;
+	verse::test_replication_component* ServerChildTestComponent = nullptr;
+	verse::test_replication_component* ServerGrandChildTestComponent = nullptr;
+
+	/** Spawn a parent presentable only to Player, with a replicated child and grandchild, the way a player's viewport root holds its widgets. */
+	void SpawnServerHierarchyPresentableTo(verse::player* Player)
+	{
+		ServerPresentedParent = NewObject<verse::entity>(ServerContext.World);
+		ServerPresentedParent->CreateComponentNative<verse::test_replication_component>();
+
+		ServerPresentedChild = NewObject<verse::entity>(ServerContext.World);
+		ServerChildTestComponent = ServerPresentedChild->CreateComponentNative<verse::test_replication_component>();
+
+		ServerPresentedGrandChild = NewObject<verse::entity>(ServerContext.World);
+		ServerGrandChildTestComponent = ServerPresentedGrandChild->CreateComponentNative<verse::test_replication_component>();
+
+		ServerPresentedChild->AddEntitiesNative({ ServerPresentedGrandChild });
+		ServerPresentedParent->AddEntitiesNative({ ServerPresentedChild });
+		ServerSimulation->AddEntitiesNative({ ServerPresentedParent });
+
+		verse::presentation_component* ServerPrezComponent = ServerPresentedParent->CreateComponentNative<verse::presentation_component>();
+		ServerPrezComponent->SetPresentableTo({ Player });
+	}
+
+	bool IsClientConnected(int32 ClientIndex) const
+	{
+		const UNetDriver* ClientNetDriver = TestWorld->GetClientContext(ClientIndex).NetDriver;
+		return ClientNetDriver && ClientNetDriver->ServerConnection && ClientNetDriver->ServerConnection->GetConnectionState() == USOCK_Open;
+	}
+
 END_DEFINE_SPEC(FEntityReplication_Presentation)
 
 void FEntityReplication_Presentation::Define()
@@ -137,6 +170,12 @@ void FEntityReplication_Presentation::Define()
 
 		ServerPrefabEntity = nullptr;
 		ServerStableChild = nullptr;
+
+		ServerPresentedParent = nullptr;
+		ServerPresentedChild = nullptr;
+		ServerPresentedGrandChild = nullptr;
+		ServerChildTestComponent = nullptr;
+		ServerGrandChildTestComponent = nullptr;
 
 		if (TestWorld.Get())
 		{
@@ -523,6 +562,77 @@ void FEntityReplication_Presentation::Define()
 
 			ENTITY_TEST_TRUE(TEXT("The fully stable entity still replicates to client 1"), TestWorld->DoesReplicatedObjectExistOnClient(ServerStableEntity, ClientId));
 			ENTITY_TEST_TRUE(TEXT("The fully stable entity still replicates to client 2, which was never made presentable"), TestWorld->DoesReplicatedObjectExistOnClient(ServerStableEntity, Client2Id));
+		});
+
+		It("Children of an entity presentable to another player stay hidden from a client that joins later", [this]()
+		{
+			verse::player* Player1 = GetPlayerOfClient(ClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("Player of client 1 exists"), Player1);
+
+			SpawnServerHierarchyPresentableTo(Player1);
+			TestWorld->TickAll(5);
+
+			ENTITY_TEST_TRUE(TEXT("Grandchild exists on client 1"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedGrandChild, ClientId));
+			ENTITY_TEST_FALSE(TEXT("Child doesn't exist on client 2, which was connected when the parent was filtered"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedChild, Client2Id));
+
+			// The ensure fires in the server's replication writer when it sends a child whose parent the connection can't see.
+			FNetTestEnsureScope EnsureScope;
+
+			const int32 LateClientId = TestWorld->ConnectNewClient();
+			ENTITY_TEST_NOT_EQUAL(TEXT("Late client connected"), LateClientId, INDEX_NONE);
+			TestWorld->MovePlayerToLocation(LateClientId, FVector(0.0));
+
+			// A child sent without its parent stays pending on the client, so the next state change for it can't be read
+			// and the client is disconnected. Keep changing the children to give that a chance to happen.
+			for (int32 UpdateIt = 0; UpdateIt < 10; ++UpdateIt)
+			{
+				ServerChildTestComponent->VarFloat.Set(1000.0 + UpdateIt, ServerChildTestComponent);
+				ServerGrandChildTestComponent->VarFloat.Set(2000.0 + UpdateIt, ServerGrandChildTestComponent);
+				TestWorld->TickAll(3);
+			}
+
+			ENTITY_TEST_TRUE(TEXT("Late client is still connected"), IsClientConnected(LateClientId));
+			ENTITY_TEST_EQUAL(TEXT("No replication ensures"), EnsureScope.GetCount(), 0);
+
+			ENTITY_TEST_FALSE(TEXT("Parent doesn't exist on the late client"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedParent, LateClientId));
+			ENTITY_TEST_FALSE(TEXT("Child doesn't exist on the late client"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedChild, LateClientId));
+			ENTITY_TEST_FALSE(TEXT("Grandchild doesn't exist on the late client"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedGrandChild, LateClientId));
+
+			verse::test_replication_component* ClientGrandChildTestComponent = TestWorld->FindReplicatedObjectOnClient<verse::test_replication_component>(ServerGrandChildTestComponent, ClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("Grandchild component exists on client 1"), ClientGrandChildTestComponent);
+			ENTITY_TEST_EQUAL(TEXT("Client 1 keeps receiving the grandchild's state"), ClientGrandChildTestComponent->VarFloat.Get(), 2009.0);
+		});
+
+		It("A client that joins later receives the entity and its children once it is made presentable", [this]()
+		{
+			verse::player* Player1 = GetPlayerOfClient(ClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("Player of client 1 exists"), Player1);
+
+			SpawnServerHierarchyPresentableTo(Player1);
+			TestWorld->TickAll(5);
+
+			const int32 LateClientId = TestWorld->ConnectNewClient();
+			ENTITY_TEST_NOT_EQUAL(TEXT("Late client connected"), LateClientId, INDEX_NONE);
+			TestWorld->MovePlayerToLocation(LateClientId, FVector(0.0));
+			TestWorld->TickAll(5);
+
+			ENTITY_TEST_FALSE(TEXT("Child doesn't exist on the late client before it is presentable"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedChild, LateClientId));
+
+			verse::player* LatePlayer = GetPlayerOfClient(LateClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("Player of the late client exists"), LatePlayer);
+
+			ServerPresentedParent->GetComponentByType<verse::presentation_component>()->SetPresentableTo({ Player1, LatePlayer });
+
+			TestWorld->TickAllUntil([&]()
+			{
+				return TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedGrandChild, LateClientId);
+			});
+
+			ENTITY_TEST_TRUE(TEXT("Late client is still connected"), IsClientConnected(LateClientId));
+			ENTITY_TEST_TRUE(TEXT("Parent exists on the late client"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedParent, LateClientId));
+			ENTITY_TEST_TRUE(TEXT("Child exists on the late client"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedChild, LateClientId));
+			ENTITY_TEST_TRUE(TEXT("Grandchild exists on the late client"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedGrandChild, LateClientId));
+			ENTITY_TEST_FALSE(TEXT("Child still doesn't exist on client 2"), TestWorld->DoesReplicatedObjectExistOnClient(ServerPresentedChild, Client2Id));
 		});
 	});
 }
