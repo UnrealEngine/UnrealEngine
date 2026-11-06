@@ -1001,6 +1001,39 @@ FAutoConsoleVariableRef CVarResimAllowRewindToResimulatedFramesOverlapPercent(TE
 int32 ResimCooldownFrames = 0;
 FAutoConsoleVariableRef CVarResimCooldownFrames(TEXT("p.Resim.CooldownFrames"), ResimCooldownFrames, TEXT("Number of frames that needs to pass between each resimulation."));
 
+float ResimCooldownDepthScale = 0.0f;
+FAutoConsoleVariableRef CVarResimCooldownDepthScale(TEXT("p.Resim.CooldownDepthScale"), ResimCooldownDepthScale, TEXT("Scales the resimulation cooldown with the depth of the resimulation that starts it: the cooldown lasts ceil(depth in frames * scale) frames and never less than p.Resim.CooldownFrames. A deeper resimulation costs more, so while the scaled cooldown is above p.Resim.CooldownFrames this keeps the resimulated frames per second about flat as latency grows. The scaled part stays short enough that a request as deep as that resimulation is still in the rewind history when the cooldown ends. While the cooldown runs, p.Resim.AcceptRequestEachFrame can move the pending resimulation frame forward past an earlier request from another body; that body is corrected by its next server state. 0 = off."));
+
+int32 ResimCooldownDepthMaxFrames = 0;
+FAutoConsoleVariableRef CVarResimCooldownDepthMaxFrames(TEXT("p.Resim.CooldownDepthMaxFrames"), ResimCooldownDepthMaxFrames, TEXT("Upper limit in frames for the depth-scaled resimulation cooldown (p.Resim.CooldownDepthScale). 0 = no limit."));
+
+/**
+ * Frames that must pass after a resimulation of ResimDepthFrames frames before the next resimulation may start.
+ * HistoryFrames is the length of the rewind history: the depth-scaled part never runs so long that a request as deep as this
+ * resimulation, held while the cooldown runs, falls out of the history before the cooldown ends.
+ */
+static int32 ComputeResimCooldownFrames(int32 ResimDepthFrames, int32 HistoryFrames)
+{
+	// Read each value once: the game thread can change them while the physics thread is here
+	const int32 FloorFrames = FMath::Max(ResimCooldownFrames, 0);
+	const float DepthScale = ResimCooldownDepthScale;
+	const int32 DepthMaxFrames = ResimCooldownDepthMaxFrames;
+
+	int32 CooldownFrames = FloorFrames;
+	if (DepthScale > 0.0f)
+	{
+		int32 DepthCooldownFrames = FMath::CeilToInt32(static_cast<float>(ResimDepthFrames) * DepthScale);
+		if (DepthMaxFrames > 0)
+		{
+			DepthCooldownFrames = FMath::Min(DepthCooldownFrames, DepthMaxFrames);
+		}
+		// The - 1 keeps the held request off the earliest history frame, which CanRewindToFrame and FindValidResimFrame can both reject
+		DepthCooldownFrames = FMath::Min(DepthCooldownFrames, HistoryFrames - 1 - ResimDepthFrames);
+		CooldownFrames = FMath::Max(CooldownFrames, DepthCooldownFrames);
+	}
+	return CooldownFrames;
+}
+
 /** Names a resim participant in a log line. Overloaded rather than templated because only the particle has a debug name and a unique index. */
 static FString DescribeResimObject(const FGeometryParticleHandle& Handle)
 {
@@ -1051,6 +1084,7 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 	//If property changed between Frame and CurFrame, record the latest value and rewind to old
 	FFrameAndPhase RewindFrameAndPhase{ RewindFrame, FFrameAndPhase::PrePushData };
 	FFrameAndPhase CurFrameAndPhase{ CurFrame, FFrameAndPhase::PrePushData };
+	const int32 NumResimFrames = CurFrameAndPhase.Frame - RewindFrameAndPhase.Frame;
 
 	if (bResimAllowRewindToResimulatedFrames)
 	{
@@ -1064,14 +1098,17 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 	}
 
 	SetResimFrame(RewindFrame);
-	ResimCooldownUntilFrame = LatestFrame + FMath::Max(ResimCooldownFrames, 0);
+	const int32 CooldownFrames = ComputeResimCooldownFrames(NumResimFrames, LatestFrame - GetEarliestFrame_Internal());
+	ResimCooldownUntilFrame = LatestFrame + CooldownFrames;
+#if CSV_PROFILER_STATS
+	CSV_CUSTOM_STAT(NetworkPhysics, ResimulationCooldownFrames, CooldownFrames, ECsvCustomStatOp::Max);
+#endif
 
 	LastResimAcceptedOnFrame = INDEX_NONE;
 	CurFrame = RewindFrame;
 	bNeedsSave = false;
 
 	// This is used for bubble resim
-	int32 NumResimFrames = CurFrameAndPhase.Frame - RewindFrameAndPhase.Frame;
 	float TotalResimDuration = static_cast<float>(NumResimFrames * (Solver ? Solver->GetAsyncDeltaTime() : 0.0));
 
 	// Bubble resim: form resim bubbles and determine particles overlapping them
