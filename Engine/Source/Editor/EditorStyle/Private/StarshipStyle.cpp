@@ -2741,8 +2741,8 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 			.SetHoveredForeground(FStyleColors::ForegroundHover)
 			.SetPressedForeground(FStyleColors::ForegroundHover)
 			.SetDisabledForeground(FStyleColors::Hover2)
-			.SetNormalPadding(FMargin(6.0f, 4.0f))
-			.SetPressedPadding(FMargin(6.0f, 4.0f))
+			.SetNormalPadding(FMargin(8.0f, 4.0f))
+			.SetPressedPadding(FMargin(8.0f, 4.0f))
 		);
 
 		ViewportToolbarStyle.SetIconSize(Icon16x16)
@@ -3202,7 +3202,8 @@ void FStarshipEditorStyle::FStyle::SetupOldViewportToolbarStyles()
 			.SetSeparatorBrush(FSlateNoResource())
 			.SetSeparatorPadding(FMargin(2.0f, 0.0f));
 	
-		ViewportToolbarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8));
+		ViewportToolbarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH_SVG("Starship/Common/chevron-wide-right", Icon8x8));
+		ViewportToolbarStyle.WrapButtonStyle.SetHasDownArrow(false);
 	
 		Set("EditorViewportToolBar", ViewportToolbarStyle);
 	}
@@ -3278,7 +3279,8 @@ void FStarshipEditorStyle::FStyle::SetupLegacyViewportToolbarStyles()
 			.SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
 		);
 		
-	ViewportToolbarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8));
+	ViewportToolbarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH_SVG("Starship/Common/chevron-wide-right", Icon8x8));
+	ViewportToolbarStyle.WrapButtonStyle.SetHasDownArrow(false);
 	
 	const FString SmallRoundedButton(TEXT("Common/SmallRoundedButton"));
 	const FString SmallRoundedButtonStart(TEXT("Common/SmallRoundedButtonLeft"));

@@ -2362,7 +2362,8 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 		
 		NormalToolbarStyle.WrapButtonStyle
 			.SetIncludeSeparator(false)
-			.SetExpandBrush(IMAGE_BRUSH_SVG("Common/menu", Icon16x16));
+			.SetHasDownArrow(false)
+			.SetExpandBrush(IMAGE_BRUSH_SVG("Starship/Common/chevron-wide-right", Icon16x16));
 
 		Style->Set("ToolBar", NormalToolbarStyle);
 
@@ -2401,7 +2402,7 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 			.SetWrapButtonPadding(FMargin(0.0f, -6.f, -4.f, -6.f))
 			.SetSeparatorPadding(0.f)
 			.SetComboButtonStyle(FComboButtonStyle(SlimToolbarStyle.ComboButtonStyle)
-			.SetContentPadding(FMargin(4.0f, 0.f, 0.f, 0.f))
+			.SetContentPadding(FMargin(6.0f, 0.f, 2.f, 0.f))
 			.SetDownArrowPadding(FMargin(4.f, 0.f, 0.f, 0.f))
 			.SetButtonStyle(FButtonStyle()
 				.SetNormal(FSlateColorBrush(FStyleColors::Dropdown))
@@ -2414,7 +2415,8 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 				.SetNormalPadding(FMargin(6.0f, 4.0f))
 				.SetPressedPadding(FMargin(6.0f, 4.0f))
 			))
-			.SetExpandBrush(IMAGE_BRUSH_SVG("Common/menu", Icon16x16));
+			.SetHasDownArrow(false)
+			.SetExpandBrush(IMAGE_BRUSH_SVG("Starship/Common/chevron-wide-right", Icon16x16));
 			
 		FCheckBoxStyle SlimToolBarToggleButtonCheckBoxStyle = FCheckBoxStyle(Style->GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
 			.SetPadding(FMargin(8.f, 4.f, 8.f, 4.f));
