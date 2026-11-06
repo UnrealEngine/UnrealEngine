@@ -13,13 +13,15 @@ the web by scripts and agents:
      lighting, AddRaytracingConfigValues, AddSubstrateConfigValues, AddNewProjectDefaultShadowConfigValues,
      AddPostProcessingConfigValues, AddUserInterfaceGameConfigValues, a new ProjectID): Substrate and Lumen on, as the dialog
   4. write <name>.uproject with the template's plugin list
-  Options: --desktop-tier sets [/Script/WasmTargetPlatform.WasmTargetSettings] bTargetDesktopTier=True (the web's SM5 tier
-  is cooked beside the mobile tier); --web-setting KEY=VALUE adds more keys to that section; --web-ready keeps plugins the
+  The project targets both web mobile tiers: the forward tier, always cooked, and the mobile deferred tier
+  ([/Script/WasmTargetPlatform.WasmTargetSettings] bTargetMobileDeferredTier=True; --forward-only writes False).
+  Options: --desktop-tier also sets bTargetDesktopTier=True (the web's SM5 tier, experimental, is cooked beside the mobile
+  tiers); --web-setting KEY=VALUE adds more keys to that section; --web-ready keeps plugins the
   web cannot run off for Wasm only (PlatformDenyList in the .uproject: OnlineSubsystemUtils and OnlineSubsystemNull, since
   online subsystems do not run in the browser; libOpus, which Voice links, ships prebuilt for the web).
 
-    python new_template_project.py --template TP_ThirdPersonBP --out <folder>/<Name> [--engine-root <root>] [--desktop-tier]
-                                   [--variant <Name>] [--detail High|Standard] [--web-setting Key=Value ...] [--web-ready]
+    python new_template_project.py --template TP_ThirdPersonBP --out <folder>/<Name> [--engine-root <root>] [--forward-only]
+                                   [--desktop-tier] [--variant <Name>] [--detail High|Standard] [--web-setting Key=Value ...] [--web-ready]
                                    [--force]
     python new_template_project.py --template TP_ThirdPersonBP --list-variants
 
@@ -216,7 +218,8 @@ def ignored(rel, defs, template, name):
     return any(rel.lower() == expand(f, template, name).lower() for f in defs['FilesToIgnore'])
 
 
-def create(root, template, out, detail=None, desktop_tier=False, web_settings=(), force=False, web_ready=False, variant=None):
+def create(root, template, out, detail=None, desktop_tier=False, web_settings=(), force=False, web_ready=False, variant=None,
+           mobile_deferred_tier=True):
     src = os.path.join(root, 'Templates', template)
     # the dialog takes the folder's .uproject whatever its name (TP_UEIntro_BP holds UEIntro.uproject); %TEMPLATENAME% is
     # that file's base name
@@ -309,6 +312,8 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
     inis.setdefault('DefaultGame.ini', Ini(os.path.join(out, 'Config', 'DefaultGame.ini'))).set(
         '/Script/EngineSettings.GeneralProjectSettings', 'ProjectID', pid, True)
     engine = inis.setdefault('DefaultEngine.ini', Ini(os.path.join(out, 'Config', 'DefaultEngine.ini')))
+    # the engine cooks the mobile deferred tier by default (BaseWasmEngine.ini), so --forward-only has to write False
+    engine.set(WEB_SECTION, 'bTargetMobileDeferredTier', 'True' if mobile_deferred_tier else 'False', True)
     if desktop_tier:
         engine.set(WEB_SECTION, 'bTargetDesktopTier', 'True', True)
     for kv in web_settings:
@@ -340,7 +345,8 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
         f.write('\n')
     print(f'new_template_project: {uproject} from {template}: {copied} files; shared packs {", ".join(packs) or "none"}; '
           f'Substrate, Lumen and the new-project values set{f"; variant {variant}" if variant else ""}'
-          f'{"; desktop tier on" if desktop_tier else ""}'
+          f'{"; mobile deferred tier on" if mobile_deferred_tier else "; forward tier only"}'
+          f'{"; desktop tier (experimental) on" if desktop_tier else ""}'
           f'{"; web-ready plugin rules" if web_ready else ""}')
     return uproject
 
@@ -356,11 +362,12 @@ def self_test():
         ini.set(R, 'r.Substrate', 'True', False)
         ini.set(R, 'r.ReflectionMethod', '1', True)
         ini.set(R, 'r.RayTracing', 'True', False)
+        ini.set(WEB_SECTION, 'bTargetMobileDeferredTier', 'True')
         ini.set(WEB_SECTION, 'bTargetDesktopTier', 'True')
         ini.save()
         text = read_text(p)[0]
         assert 'r.Substrate=False' in text and 'r.ReflectionMethod=1' in text and 'r.RayTracing=True' in text, text
-        assert text.index('r.RayTracing=True') < text.index('[URL]') and f'[{WEB_SECTION}]\r\nbTargetDesktopTier=True' in text, text
+        assert text.index('r.RayTracing=True') < text.index('[URL]') and f'[{WEB_SECTION}]\r\nbTargetMobileDeferredTier=True\r\nbTargetDesktopTier=True' in text, text
         assert replace('GameName=TP_ThirdPersonBP', {'From': '%TEMPLATENAME%', 'To': '%PROJECTNAME%'}, 'TP_ThirdPersonBP', 'TPWeb') == 'GameName=TPWeb'
         rule = parse_struct_list('(Extensions=("cpp","h","ini","cs"),From="%TEMPLATENAME%",To="%PROJECTNAME%",bCaseSensitive=false)')
         assert rule['Extensions'] == ['cpp', 'h', 'ini', 'cs'] and not rule['bCaseSensitive']
@@ -386,7 +393,8 @@ def main(argv=None):
     ap.add_argument('--out', help='the new project folder; its name is the project name')
     ap.add_argument('--engine-root', default=DEFAULT_ROOT, help='the folder holding Engine/ and Templates/')
     ap.add_argument('--detail', choices=['High', 'Standard'])
-    ap.add_argument('--desktop-tier', action='store_true')
+    ap.add_argument('--forward-only', action='store_true', help='leave out the mobile deferred tier')
+    ap.add_argument('--desktop-tier', action='store_true', help='also cook the experimental desktop (SM5) tier')
     ap.add_argument('--variant', help="a TemplateDefs variant (the dialog's variant picker), e.g. Combat or All")
     ap.add_argument('--list-variants', action='store_true', help="print the template's variants and their packs")
     ap.add_argument('--web-setting', action='append', default=[])
@@ -407,7 +415,7 @@ def main(argv=None):
     if not args.template or not args.out:
         ap.error('--template and --out are required')
     create(args.engine_root, args.template, os.path.abspath(args.out), args.detail, args.desktop_tier, args.web_setting,
-           args.force, args.web_ready, args.variant)
+           args.force, args.web_ready, args.variant, not args.forward_only)
     return 0
 
 
