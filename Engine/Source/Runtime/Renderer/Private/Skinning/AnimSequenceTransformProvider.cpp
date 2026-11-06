@@ -279,12 +279,9 @@ public:
 			return false;
 		}
 
-		// The browser's mobile shader platform keeps groups of at
-		// most 256 bones. The 512 and 1024 permutations took 6.5 and 26 s each to compile in Firefox, and only a skeleton
-		// over 256 compact bones selects them; ComputeGroupParams clamps to match on Wasm. Only on the WebGPU
-		// shader platforms, which are the only ones whose runtime clamps (Android and iOS keep the 512 and 1024 permutations;
-		// the shared helper in DataDrivenShaderPlatformInfo.h)
-		if (IsWebGPUShaderPlatform(Parameters.Platform) && BonesPerGroup > 256)
+		// Groups larger than the platform holds (the WebGPU shader platforms stop at 512); IsValidFor rejects a LOD that
+		// needs more (GetRuntimeMaxBonesPerGroup), so no dispatch uses a group size this platform does not compile
+		if (BonesPerGroup > UE::AnimSequenceTransformProvider::GetMaxBonesPerGroup(Parameters.Platform, bMeshSpace))
 		{
 			return false;
 		}
@@ -1034,7 +1031,7 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 	ProxyUserData->SequenceToMappingTable.Reserve(ProviderSequences.Num() * NumLODs);
 
 	const FAnimSequenceMirrorSnapshot& MirrorSnapshot = Proxy->GetMirrorSnapshot();
-	const int32 MaxBonesPerGroup = ProxyUserData->RenderData->GetMeshSpaceMask() != 0 ? ASTP_MAX_BONES_PER_GROUP_MESHSPACE : ASTP_MAX_BONES_PER_GROUP;
+	const int32 MaxBonesPerGroup = UE::AnimSequenceTransformProvider::GetRuntimeMaxBonesPerGroup(ProxyUserData->RenderData->GetMeshSpaceMask() != 0);
 	TArray<FTransform> ComponentRefPose;
 	if (MirrorSnapshot.IsValid())
 	{
@@ -1051,10 +1048,7 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 		{
 			BuildLODMirrorTables(LOD, SkinnedAsset, MirrorSnapshot, ComponentRefPose);
 		}
-		// Clamp where FEvaluateConcatenateScatterCS has no 512/1024 permutations (the global shader map below is
-		// GMaxRHIFeatureLevel's, i.e. GMaxRHIShaderPlatform)
-		ComputeGroupParams(LOD.BoneTables.NumCompactBones, LOD.GroupSize, LOD.InstancesPerGroup, LOD.SlotsPerInstance,
-			IsWebGPUShaderPlatform(GMaxRHIShaderPlatform));
+		ComputeGroupParams(LOD.BoneTables.NumCompactBones, LOD.GroupSize, LOD.InstancesPerGroup, LOD.SlotsPerInstance);
 	}
 
 	const FProxyRegistrationContext RegistrationContext
