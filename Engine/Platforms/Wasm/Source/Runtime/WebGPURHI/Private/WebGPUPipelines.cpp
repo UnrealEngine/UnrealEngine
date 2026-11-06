@@ -1623,15 +1623,12 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 					Pipeline = nullptr;
 					++GComputeReady;
 				}
-				else if (!Entry->Compute && Status == WGPUCreatePipelineAsyncStatus_ValidationError && SkipFailedPipelines())
-				{
-					// Failed validation: kept and marked, its dispatches skipped. The prewarm's group is the dispatch's (the key holds
-					// the layout signature), so a synchronous retry at the dispatch would make the same invalid pipeline
-					MarkFailed(Key, EPipelineKind::Compute, *EntryPoint, Message);
-				}
 				else if (!Entry->Compute)
 				{
-					Pipelines().Remove(Key);   // failed: the next dispatch makes it synchronously, as without a prewarm
+					// Failed: the next dispatch makes it synchronously, as without a prewarm, and only that failure is reported (the
+					// page may restart in forward for it). A record lists kernels this run may never dispatch: the virtual texture
+					// feedback hash table, which WebKit 27 cannot compile, is not run with r.VT.FeedbackCompaction 0
+					Pipelines().Remove(Key);
 				}
 			}
 			if (Pipeline)

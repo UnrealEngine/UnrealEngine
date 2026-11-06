@@ -1481,6 +1481,30 @@ void FWebGPUDynamicRHI::Init()
 	// After the tier and its [WebGPU.SM5] settings: a pool size set there wins too
 	WebGPUChooseTexturePool();
 
+#if PLATFORM_WASM
+	// WebKit 27's Metal translation of atomicCompareExchangeWeak does not compile ("field may not be qualified with an
+	// address space"), so the virtual texture feedback hash table's pipeline fails on every tier, and on the deferred tier the
+	// page then restarts in forward. The feedback goes to the CPU uncompacted instead. A WebKit browser that names no
+	// Version/ (another browser on iOS) cannot be told apart, so it is treated as 27. A device profile or -dpcvars wins.
+	// (Here on the game thread: a console variable cannot be set from the adapter's callback)
+	{
+		const int32 WebKitVersion = EM_ASM_INT({
+			var U = navigator.userAgent;
+			if (U.indexOf('AppleWebKit') < 0 || U.indexOf('Chrome') >= 0) return 0;
+			var At = U.indexOf('Version/');
+			var V = At >= 0 ? parseInt(U.substring(At + 8), 10) : NaN;
+			return V > 0 ? V : -1;
+		});
+		IConsoleVariable* CVarFeedbackCompaction = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VT.FeedbackCompaction"));
+		if ((WebKitVersion >= 27 || WebKitVersion < 0) && CVarFeedbackCompaction && IsInGameThread()
+			&& (uint32(CVarFeedbackCompaction->GetFlags()) & ECVF_SetByMask) < uint32(ECVF_SetByDeviceProfile))
+		{
+			CVarFeedbackCompaction->Set(0, ECVF_SetByDeviceProfile);
+			UE_LOGF(LogWebGPU, Display, "WebGPU: virtual texture feedback is read back uncompacted (r.VT.FeedbackCompaction 0, WebKit %d)", WebKitVersion);
+		}
+	}
+#endif
+
 	// -nothreading (the iOS page's default): the PSO cache's asynchronous consolidation is a task meant to run beside the
 	// rendering thread; with no task workers it ran while a pipeline lookup was still in progress, and a Development build
 	// stopped at its thread-safety check ("Consolidate was hit while Get/SetPSO was running", at the first
