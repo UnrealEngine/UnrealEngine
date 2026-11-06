@@ -55,11 +55,14 @@ Platforms > Wasm** holds every web option (section `/Script/WasmTargetPlatform.W
 `Config/DefaultEngine.ini`): page title, start mode, key hint, branding, compatibility rules, the renderer tiers, Brotli
 quality, container compression. UAT writes them into the staged page.
 
-Headless (scripts, agents), a new project from a stock Blueprint template, made the way the New Project dialog does it
-(template files, its shared content packs, the new-project settings: Substrate and Lumen on):
+Headless (scripts, agents), a new project from a stock template, made the way the New Project dialog does it (template
+files, its shared content packs, the new-project settings: Substrate and Lumen on). A C++ template (TP_ThirdPerson,
+TP_FirstPerson, TP_TopDown, ...) gives a code project, the route for a web game: build its `<Name>Editor Win64 Development`
+and `<Name>` game targets (or let `BuildCookRun -build` do it) before cooking. A Blueprint template (TP_ThirdPersonBP)
+gives a content-only project, which needs one C++ class first:
 
 ```bat
-python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out D:\Work\MyWebGame --web-ready
+python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out D:\Work\MyWebGame --web-ready
 ```
 
 The project it makes cooks both Preview 1 tiers (the script's default; see GettingStarted.md section 9 for the current

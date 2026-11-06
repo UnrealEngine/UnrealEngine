@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Make a new Blueprint project from a stock template without the editor, the way the New Project dialog does
+"""Make a new project from a stock Blueprint or C++ template without the editor, the way the New Project dialog does
 (GameProjectUtils::CreateProject for a template, Desktop / Maximum quality), so a template can be built, cooked and staged for
 the web by scripts and agents:
 
-  1. copy Templates/<template> without its FoldersToIgnore and FilesToIgnore (TemplateDefs.ini), renaming files and replacing
-     text by its FilenameReplacements and ReplacementsInFiles (%TEMPLATENAME% -> the new name)
+  1. copy Templates/<template> without its FoldersToIgnore and FilesToIgnore (TemplateDefs.ini), moving folders by its
+     FolderRenames, renaming files and replacing text by its FilenameReplacements and ReplacementsInFiles
+     (%TEMPLATENAME% -> the new name); a C++ template's renamed UObject headers get ActiveClassRedirects and its modules
+     take the new name, as the dialog does
   2. copy every SharedContentPacks entry from Templates/TemplateResources/<detail>/<MountName>/Content into Content/<MountName>
      (FFeaturePackContentSource::CopyAdditionalFilesToFolder; detail = EditDetailLevelPreference when the pack offers it),
      then the packs of the --variant the dialog's variant picker would add (TemplateDefs Variants, e.g. Combat or All)
   3. write the config values a new project gets (AddHardwareConfigValues, AddLumenConfigValues without disabling static
      lighting, AddRaytracingConfigValues, AddSubstrateConfigValues, AddNewProjectDefaultShadowConfigValues,
-     AddPostProcessingConfigValues, AddUserInterfaceGameConfigValues, a new ProjectID): Substrate and Lumen on, as the dialog
+     AddPostProcessingConfigValues, AddUserInterfaceGameConfigValues, the template's ActiveGameNameRedirects, a new
+     ProjectID): Substrate and Lumen on, as the dialog
   4. write <name>.uproject with the template's plugin list
   The project targets both web mobile tiers: the forward tier, always cooked, and the mobile deferred tier
   ([/Script/WasmTargetPlatform.WasmTargetSettings] bTargetMobileDeferredTier=True; --forward-only writes False).
@@ -25,8 +28,8 @@ the web by scripts and agents:
                                    [--force]
     python new_template_project.py --template TP_ThirdPersonBP --list-variants
 
-C++ templates (a Source folder) are refused: their projects need the editor's code generation. Stdlib only; runs with the
-engine's own Python (Engine/Binaries/ThirdParty/Python3/Win64/python.exe). Exit 0 done, 1 failed, 2 usage.
+A C++ template (a Source folder) gives a code project: build its <Name>Editor and <Name> targets before cooking. Stdlib only;
+runs with the engine's own Python (Engine/Binaries/ThirdParty/Python3/Win64/python.exe). Exit 0 done, 1 failed, 2 usage.
 """
 import argparse
 import json
@@ -34,6 +37,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -105,7 +109,7 @@ def parse_variant(value):
 def template_defs(path):
     text, _ = read_text(path)
     defs = {'FoldersToIgnore': [], 'FilesToIgnore': [], 'FilenameReplacements': [], 'ReplacementsInFiles': [],
-            'SharedContentPacks': [], 'Variants': [], 'EditDetailLevelPreference': 'High'}
+            'FolderRenames': [], 'SharedContentPacks': [], 'Variants': [], 'EditDetailLevelPreference': 'High'}
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith(';') or '=' not in line:
@@ -113,7 +117,7 @@ def template_defs(path):
         key, value = line.split('=', 1)
         if key in ('FoldersToIgnore', 'FilesToIgnore'):
             defs[key].append(value.strip().strip('"'))
-        elif key in ('FilenameReplacements', 'ReplacementsInFiles', 'SharedContentPacks'):
+        elif key in ('FilenameReplacements', 'ReplacementsInFiles', 'FolderRenames', 'SharedContentPacks'):
             defs[key].append(parse_struct_list(value))
         elif key == 'Variants':
             defs[key].append(parse_variant(value.strip()))
@@ -133,6 +137,24 @@ def replace(text, rule, template, name):
     if rule.get('bCaseSensitive'):
         return text.replace(src, dst)
     return re.sub(re.escape(src), lambda m: dst, text, flags=re.I)
+
+
+def replace_in_file(text, rules, template, name):
+    """ReplacementsInFiles as GameProjectUtils applies them, in two passes: every rule's From becomes a placeholder first
+    (in rule order, honouring bCaseSensitive), then every placeholder its To. So no rule matches what an earlier rule
+    wrote: with a project name that contains the template name, TP_FIRSTPERSON_API -> TP_FIRSTPERSONWEB_API stays that
+    instead of the case-insensitive %TEMPLATENAME% rule turning it into TP_FirstPersonWebWEB_API."""
+    marks = []
+    for index, rule in enumerate(rules):
+        src = expand(rule['From'], template, name)
+        if not src:
+            continue
+        mark = f'\x00{index}\x01'  # control characters no source text holds; distinct ends, so two marks never form a third
+        text = text.replace(src, mark) if rule.get('bCaseSensitive') else re.sub(re.escape(src), lambda m: mark, text, flags=re.I)
+        marks.append((mark, expand(rule['To'], template, name)))
+    for mark, dst in marks:
+        text = text.replace(mark, dst)
+    return text
 
 
 class Ini:
@@ -161,6 +183,9 @@ class Ini:
         return start, end
 
     def set(self, section, key, value, replace_existing=True):
+        if key[:1] in '+-.!':
+            self.add(section, key, value)  # an array entry (--web-setting +Key=Value too) is added, never replaced
+            return
         start, end = self._section(section)
         bare = key.lstrip('+-!.')
         for i in range(start + 1, end):
@@ -170,6 +195,18 @@ class Ini:
                     self.lines[i] = f'{key}={value}'
                 return
         self.lines.insert(end, f'{key}={value}')
+
+    def add(self, section, key, value):
+        """An array entry (+Key=Value): appended unless the same line is there already and no later line removes it."""
+        start, end = self._section(section)
+        lines = [line.strip() for line in self.lines[start + 1:end]]
+        bare = key.lstrip('+-.!')
+        entry, removal = f'{key}={value}', f'-{bare}={value}'
+        last_entry = max((i for i, line in enumerate(lines) if line == entry), default=-1)
+        # a later -Key=Value, or !Key=... (clear the whole array), takes the entry out again
+        last_removal = max((i for i, line in enumerate(lines) if line == removal or line.startswith(f'!{bare}=')), default=-1)
+        if last_entry < 0 or last_removal > last_entry:
+            self.lines.insert(end, entry)
 
     def save(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -212,10 +249,82 @@ def walk(top):
 
 
 def ignored(rel, defs, template, name):
-    parts = rel.split('/')
-    if any(parts[0] == expand(f, template, name) for f in defs['FoldersToIgnore']):
+    # GameProjectUtils: a FoldersToIgnore entry is a path prefix (Content/ThirdPerson/Animations), FilesToIgnore a whole path
+    if any(rel.lower().startswith(expand(f, template, name).lower().rstrip('/') + '/') for f in defs['FoldersToIgnore']):
         return True
     return any(rel.lower() == expand(f, template, name).lower() for f in defs['FilesToIgnore'])
+
+
+def within(child, parent, real=True):
+    """True when child is parent or inside it. Letter case never counts (a case-insensitive volume is the safe assumption
+    for a refusal); real=True compares the resolved paths (links followed), real=False the paths as written."""
+    resolve = os.path.realpath if real else os.path.abspath
+    child, parent = (os.path.normcase(resolve(p)).casefold() for p in (child, parent))
+    return child == parent or child.startswith(parent.rstrip(os.sep) + os.sep)
+
+
+def inside(out, rel):
+    """out/rel, refused when it would land outside the new project (a rooted or ../ path from a template rule)."""
+    dest = os.path.normpath(os.path.join(out, rel))
+    if not within(dest, out, real=False):  # the path as the rules make it (an old project's links do not count)
+        raise SystemExit(f'a template rule puts {rel} outside the new project')
+    return dest
+
+
+def destination(rel, defs, template, name):
+    """The new project's path for a template file: FolderRenames move its folder, FilenameReplacements rename its base name
+    (the extension stays), as CreateProjectFromTemplate does."""
+    folder, base = rel.rsplit('/', 1) if '/' in rel else ('', rel)
+    stem, dot, ext = base.rpartition('.')
+    if not dot:
+        stem, ext = base, ''
+    # GameProjectUtils.cpp: the first rule whose From starts the template's own subpath (FString::StartsWith, case-insensitive)
+    # moves it; a rule never matches what another rule wrote (a project named <Template>Editor keeps Source/<Name>)
+    source = folder
+    for rule in defs['FolderRenames']:
+        src = expand(rule.get('From', ''), template, name)
+        if src and (source + '/').lower().startswith(src.lower() + '/'):
+            folder = expand(rule.get('To', ''), template, name).rstrip('/') + source[len(src):]
+            break
+    for rule in defs['FilenameReplacements']:
+        if ext.lower() in [e.lower() for e in rule.get('Extensions', [])]:
+            stem = replace(stem, rule, template, name)
+    return (folder + '/' if folder else '') + stem + (dot + ext if dot else '')
+
+
+CONFIGURATIONS = {'unknown', 'debug', 'debuggame', 'development', 'shipping', 'test'}  # UnrealTargetConfiguration
+WINDOWS_DEVICES = {'con', 'prn', 'aux', 'nul'} | {f'com{i}' for i in range(10)} | {f'lpt{i}' for i in range(10)}
+
+
+def reserved_name(root, name):
+    """Why a project name would collide with what UBT, the engine or Windows already use (None when it is free), like the
+    dialog's IsValidProjectFileForCreation: a target named after a configuration or a platform is read as that by UBT, a
+    module named like an engine module clashes with it, and a Windows device name cannot be a folder."""
+    low = name.lower()
+    if low in CONFIGURATIONS:
+        return 'a build configuration'
+    if low in WINDOWS_DEVICES:
+        return 'a Windows device name'
+    platforms = {'win64', 'linux', 'linuxarm64', 'mac', 'ios', 'tvos', 'android', 'visionos'}
+    for base in [os.path.join(root, 'Engine', 'Platforms')]:
+        if os.path.isdir(base):
+            platforms |= {d.lower() for d in os.listdir(base)}
+    if low in platforms or (low.endswith('targetplatform') and low[:-len('targetplatform')] in platforms):
+        return 'a platform name'
+    return 'an engine module' if low in engine_modules(root) else None
+
+
+def engine_modules(root):
+    """Lower-case names of the engine's modules: the stem of every <Module>.Build.cs under Engine/Source, Engine/Plugins
+    and Engine/Platforms (UBT's own rule), skipping the folders that never hold one (Public, Private, ThirdParty, ...)."""
+    names = set()
+    skip = {'public', 'private', 'internal', 'classes', 'thirdparty', 'intermediate', 'binaries', 'content', 'resources',
+            'config', 'shaders', 'docs', 'extras', 'tests'}
+    for top in ('Source', 'Plugins', 'Platforms'):
+        for _, dirs, files in os.walk(os.path.join(root, 'Engine', top)):
+            names.update(f[:-len('.Build.cs')].lower() for f in files if f.lower().endswith('.build.cs'))
+            dirs[:] = [d for d in dirs if d.lower() not in skip]
+    return names
 
 
 def create(root, template, out, detail=None, desktop_tier=False, web_settings=(), force=False, web_ready=False, variant=None,
@@ -228,11 +337,17 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
     if source_uproject is None:
         raise SystemExit(f'no template {src}' + (f' (several .uproject files: {", ".join(found)})' if found else ''))
     tname = os.path.splitext(source_uproject)[0]
-    if os.path.isdir(os.path.join(src, 'Source')):
-        raise SystemExit(f'{template} is a C++ template: create it in the editor (code generation)')
+    code = os.path.isdir(os.path.join(src, 'Source'))
     name = os.path.basename(os.path.normpath(out))
     if not re.match(r'^[A-Za-z][A-Za-z0-9_]{0,19}$', name):
         raise SystemExit(f"'{name}' is not a project name the editor accepts (a letter, then letters, digits or _; 20 at most)")
+    why = reserved_name(root, name)  # a Blueprint project gets targets and a module of that name as soon as it needs code
+    if why:
+        raise SystemExit(f"'{name}' is {why}: the project's module and targets take its name, so pick another")
+    # --force deletes --out: never the engine, the templates, a folder inside them or one that holds them
+    for keep in (os.path.join(root, 'Engine'), os.path.join(root, 'Templates')):
+        if within(out, keep) or within(keep, out):
+            raise SystemExit(f'{out} overlaps {keep}: make the project beside them (for example <root>/{name})')
     defs = template_defs(os.path.join(src, 'Config', 'TemplateDefs.ini'))
     detail = detail or defs['EditDetailLevelPreference']
     variant_packs = []
@@ -244,40 +359,66 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
         if chosen is None:
             raise SystemExit(f"{template} has no variant '{variant}' (variants: {', '.join(v['Name'] for v in defs['Variants']) or 'none'})")
         variant_packs = chosen['SharedContentPacks']
-    # every refusal comes before an existing project is replaced (--force)
+    # every refusal comes before an existing project is replaced (--force): the whole copy is planned first
     for pack in defs['SharedContentPacks'] + variant_packs:
         levels = pack.get('DetailLevels') or [detail]
         level = detail if detail in levels else levels[0]
         if not os.path.isdir(os.path.join(root, 'Templates', 'TemplateResources', level, pack['MountName'], 'Content')):
             raise SystemExit(f"shared pack {pack['MountName']} ({level}) missing under Templates/TemplateResources")
-    if os.path.exists(out):
-        if not force:
-            raise SystemExit(f'{out} exists (--force replaces it)')
-        shutil.rmtree(out)
-    copied = 0
+        for ext in ('', '__ExternalActors__/', '__ExternalObjects__/'):
+            inside(out, f"Content/{ext}{pack['MountName']}")
+    plan = []
     for dirpath, _, files in walk(src):
         for f in files:
             rel = os.path.relpath(os.path.join(dirpath, f), src).replace('\\', '/')
-            if ignored(rel, defs, tname, name):
-                continue
-            dest_rel = rel
-            for rule in defs['FilenameReplacements']:
-                if os.path.splitext(f)[1].lstrip('.').lower() in [e.lower() for e in rule.get('Extensions', [])]:
-                    dest_rel = replace(dest_rel, rule, tname, name)
-            dest = os.path.join(out, dest_rel)
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            ext = os.path.splitext(f)[1].lstrip('.').lower()
-            rules = [r for r in defs['ReplacementsInFiles'] if ext in [e.lower() for e in r.get('Extensions', [])]]
-            if rules:
-                text, bom = read_text(os.path.join(dirpath, f))
-                for rule in rules:
-                    text = replace(text, rule, tname, name)
-                with open(dest, 'wb') as fh:   # keep the file's own line endings
-                    fh.write((b'\xef\xbb\xbf' if bom else b'') + text.encode('utf-8'))
-            else:
-                shutil.copyfile(os.path.join(dirpath, f), dest)
-            os.chmod(dest, 0o666)
-            copied += 1
+            if not ignored(rel, defs, tname, name):
+                dest_rel = destination(rel, defs, tname, name).lstrip('/')  # the dialog's path append adds no root
+                plan.append((dirpath, f, dest_rel, inside(out, dest_rel)))
+    # two reflected headers with one base name (a project named like a template variant's prefix) break UHT and the build
+    headers = {}
+    for _, f, dest_rel, _ in plan:
+        if dest_rel.lower().startswith('source/') and dest_rel.lower().endswith('.h'):
+            headers.setdefault(os.path.basename(dest_rel).lower(), []).append(dest_rel)
+    clashes = [paths for paths in headers.values() if len(paths) > 1]
+    if clashes:
+        raise SystemExit(f"'{name}' makes headers with the same name ({'; '.join(', '.join(p) for p in clashes[:3])}): pick another name")
+    if os.path.exists(out) and not force:
+        raise SystemExit(f'{out} exists (--force replaces it)')
+    # the project is made in a sibling folder and moved into place at the end: a failure on the way leaves --out as it was
+    # a fresh folder of this run's own (tempfile.mkdtemp never reuses a name, so nothing that exists is deleted)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)  # --out's parent may be new
+    final, out = out, tempfile.mkdtemp(prefix=f'.{name}.new-', dir=os.path.dirname(os.path.abspath(out)))
+    plan = [(dirpath, f, dest_rel, os.path.join(out, os.path.relpath(dest, final))) for dirpath, f, dest_rel, dest in plan]
+    try:
+        return _fill(root, template, src, source_uproject, out, final, name, tname, code, defs, plan, detail, variant,
+                     variant_packs, desktop_tier, web_settings, web_ready, mobile_deferred_tier, force)
+    except BaseException:
+        shutil.rmtree(out, ignore_errors=True)
+        raise
+
+
+def _fill(root, template, src, source_uproject, out, final, name, tname, code, defs, plan, detail, variant, variant_packs,
+          desktop_tier, web_settings, web_ready, mobile_deferred_tier, force):
+    """create()'s copy and settings into the sibling folder out, then the move to final (--out)."""
+    copied = 0
+    class_renames = []
+    for dirpath, f, dest_rel, dest in plan:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        ext = os.path.splitext(f)[1].lstrip('.').lower()
+        rules = [r for r in defs['ReplacementsInFiles'] if ext in [e.lower() for e in r.get('Extensions', [])]]
+        if rules:
+            text, bom = read_text(os.path.join(dirpath, f))
+            text = replace_in_file(text, rules, tname, name)
+            with open(dest, 'wb') as fh:   # keep the file's own line endings
+                fh.write((b'\xef\xbb\xbf' if bom else b'') + text.encode('utf-8'))
+        else:
+            shutil.copyfile(os.path.join(dirpath, f), dest)
+        os.chmod(dest, 0o666)
+        copied += 1
+        # UDefaultTemplateProjectDefs::IsClassRename: a renamed header with a .generated.h include is a UObject class
+        old_stem, new_stem = os.path.splitext(f)[0], os.path.splitext(os.path.basename(dest_rel))[0]
+        if ext == 'h' and old_stem != new_stem and '.generated.h"' in read_text(dest)[0].lower():
+            class_renames.append((old_stem, new_stem))
     packs = []
     for pack in defs['SharedContentPacks'] + variant_packs:
         mount = pack['MountName']
@@ -291,8 +432,8 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
         # one-file-per-actor folders <pack>/__ExternalActors__/X and __ExternalObjects__/X -> Content/__External...__/<mount>/X
         # (the variant maps are World Partition maps whose actors live there)
         pack_root = os.path.dirname(content)
-        for src_dir, dest_dir in [(content, os.path.join(out, 'Content', mount))] + [
-                (os.path.join(pack_root, ext), os.path.join(out, 'Content', ext, mount))
+        for src_dir, dest_dir in [(content, inside(out, f'Content/{mount}'))] + [
+                (os.path.join(pack_root, ext), inside(out, f'Content/{ext}/{mount}'))
                 for ext in ('__ExternalActors__', '__ExternalObjects__')]:
             if not os.path.isdir(src_dir):
                 continue  # a pack without one-file-per-actor folders
@@ -308,10 +449,15 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
     inis = {}
     for file, section, key, value, rep in NEW_PROJECT_VALUES:
         inis.setdefault(file, Ini(os.path.join(out, 'Config', file))).set(section, key, value, rep)
+    engine = inis.setdefault('DefaultEngine.ini', Ini(os.path.join(out, 'Config', 'DefaultEngine.ini')))
+    # UDefaultTemplateProjectDefs::AddConfigValues (every template), then the class renames (code templates)
+    engine.add('/Script/Engine.Engine', '+ActiveGameNameRedirects', f'(OldGameName="/Script/{tname}",NewGameName="/Script/{name}")')
+    engine.add('/Script/Engine.Engine', '+ActiveGameNameRedirects', f'(OldGameName="{tname}",NewGameName="/Script/{name}")')
     pid = uuid.uuid4().hex.upper()
     inis.setdefault('DefaultGame.ini', Ini(os.path.join(out, 'Config', 'DefaultGame.ini'))).set(
         '/Script/EngineSettings.GeneralProjectSettings', 'ProjectID', pid, True)
-    engine = inis.setdefault('DefaultEngine.ini', Ini(os.path.join(out, 'Config', 'DefaultEngine.ini')))
+    for old, new in class_renames:
+        engine.add('/Script/Engine.Engine', '+ActiveClassRedirects', f'(OldClassName="{old}",NewClassName="{new}")')
     # the engine cooks the mobile deferred tier by default (BaseWasmEngine.ini), so --forward-only has to write False
     engine.set(WEB_SECTION, 'bTargetMobileDeferredTier', 'True' if mobile_deferred_tier else 'False', True)
     if desktop_tier:
@@ -329,6 +475,9 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
     # key as a code project and then finds no targets for a Blueprint template such as TP_BlankBP
     if not descriptor.get('Modules'):
         descriptor.pop('Modules', None)
+    for module in descriptor.get('Modules', []):
+        # the dialog's "Fix up module names": the template's name inside each module name becomes the project's
+        module['Name'] = module.get('Name', '').replace(tname, name)
     if web_ready:
         plugins = descriptor.setdefault('Plugins', [])
         for plugin in WEB_DENY_PLUGINS:
@@ -339,11 +488,28 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
             deny = entry.setdefault('PlatformDenyList', [])
             if 'Wasm' not in deny:
                 deny.append('Wasm')
-    uproject = os.path.join(out, name + '.uproject')
-    with open(uproject, 'w', encoding='utf-8', newline='\r\n') as f:
+    with open(os.path.join(out, name + '.uproject'), 'w', encoding='utf-8', newline='\r\n') as f:
         json.dump(descriptor, f, indent='\t')
         f.write('\n')
-    print(f'new_template_project: {uproject} from {template}: {copied} files; shared packs {", ".join(packs) or "none"}; '
+    # the swap: the old project (--force) is moved aside, the new one moved in, and the old one deleted only after that;
+    # a failed move puts the old one back
+    old = None
+    if os.path.exists(final):
+        if not force:
+            raise SystemExit(f'{final} exists (--force replaces it)')
+        old = os.path.join(os.path.dirname(os.path.abspath(final)), f'.{name}.old-{uuid.uuid4().hex[:12]}')  # a new name
+        os.replace(final, old)
+    try:
+        os.replace(out, final)
+    except OSError:
+        if old is not None:
+            os.replace(old, final)
+        raise
+    if old is not None:
+        shutil.rmtree(old, ignore_errors=True)
+    uproject = os.path.join(final, name + '.uproject')
+    print(f'new_template_project: {uproject} from {template}{" (C++)" if code else ""}: {copied} files'
+          f'{f", {len(class_renames)} class redirects" if class_renames else ""}; shared packs {", ".join(packs) or "none"}; '
           f'Substrate, Lumen and the new-project values set{f"; variant {variant}" if variant else ""}'
           f'{"; mobile deferred tier on" if mobile_deferred_tier else "; forward tier only"}'
           f'{"; desktop tier (experimental) on" if desktop_tier else ""}'
@@ -382,6 +548,54 @@ def self_test():
                             '(DetailLevels=(Standard),MountName="Variant_A"),(MountName="Input",DetailLevels=("High"))))')
         assert var['Name'] == 'All' and [p['MountName'] for p in var['SharedContentPacks']] == ['Variant_A', 'Input'], var
         assert var['SharedContentPacks'][1]['DetailLevels'] == ['High'], var
+        defs = {'FolderRenames': [parse_struct_list('(From="Source/%TEMPLATENAME%",To="Source/%PROJECTNAME%")'),
+                                  parse_struct_list('(From="Source/%TEMPLATENAME%Editor", To="Source/%PROJECTNAME%Editor")')],
+                'FilenameReplacements': [rule], 'FoldersToIgnore': ['Binaries', 'Content/TP/Animations'], 'FilesToIgnore': []}
+        assert destination('Source/TP/Variant_A/TPCharacter.h', defs, 'TP', 'Web') == 'Source/Web/Variant_A/WebCharacter.h'
+        assert destination('Source/TP.Target.cs', defs, 'TP', 'Web') == 'Source/Web.Target.cs'
+        assert destination('Source/TPEditor/TPEditor.Build.cs', defs, 'TP', 'Web') == 'Source/WebEditor/WebEditor.Build.cs'
+        assert destination('Content/TP/TP_Map.umap', defs, 'TP', 'Web') == 'Content/TP/TP_Map.umap'
+        assert ignored('Content/TP/Animations/A.uasset', defs, 'TP', 'Web') and ignored('Binaries/x.dll', defs, 'TP', 'Web')
+        assert not ignored('Content/TP/AnimationsX/A.uasset', defs, 'TP', 'Web')
+        ini.add('/Script/Engine.Engine', '+ActiveClassRedirects', '(OldClassName="A",NewClassName="B")')
+        ini.add('/Script/Engine.Engine', '+ActiveClassRedirects', '(OldClassName="C",NewClassName="D")')
+        ini.add('/Script/Engine.Engine', '+ActiveClassRedirects', '(OldClassName="A",NewClassName="B")')
+        assert sum(line.startswith('+ActiveClassRedirects=') for line in ini.lines) == 2, ini.lines
+        ini.set('/Script/WasmTargetPlatform.WasmTargetSettings', '+ShaderColdContainers', 'a')
+        ini.set('/Script/WasmTargetPlatform.WasmTargetSettings', '+ShaderColdContainers', 'b')
+        assert sum(line.startswith('+ShaderColdContainers=') for line in ini.lines) == 2, ini.lines
+        ini.set(WEB_SECTION, '-ShaderColdContainers', 'a')  # a later removal: the same entry is added again after it
+        ini.add(WEB_SECTION, '+ShaderColdContainers', 'a')
+        start, end = ini._section(WEB_SECTION)
+        assert ini.lines[end - 1] == '+ShaderColdContainers=a', ini.lines[start:end]
+        # a project name that holds the template name: two-pass file replacements, folder rules on the source path
+        upper = parse_struct_list('(Extensions=("h"),From="%TEMPLATENAME_UPPERCASE%",To="%PROJECTNAME_UPPERCASE%",bCaseSensitive=true)')
+        assert replace_in_file('class TP_API ATpCharacter', [upper, rule], 'Tp', 'TpWeb') == 'class TPWEB_API ATpWebCharacter'
+        assert destination('Source/TP/A.h', defs, 'TP', 'TPEditor') == 'Source/TPEditor/A.h'
+        assert destination('Source/TPEditor/B.h', defs, 'TP', 'TPEditor') == 'Source/TPEditorEditor/B.h'
+        assert inside(tmp, 'Source/x.h').startswith(os.path.normpath(tmp))
+        for bad in ('../x.h', 'a/../../x.h'):
+            try:
+                inside(tmp, bad)
+                raise AssertionError(f'{bad} was let out of the project')
+            except SystemExit:
+                pass
+        # names a C++ project cannot take (its module and target take the name)
+        fake = os.path.join(tmp, 'fake-engine')
+        os.makedirs(os.path.join(fake, 'Engine', 'Source', 'Runtime', 'Core', 'Public'))
+        write_text(os.path.join(fake, 'Engine', 'Source', 'Runtime', 'Core', 'Core.Build.cs'), '// module\n')
+        os.makedirs(os.path.join(fake, 'Engine', 'Platforms', 'Wasm'))
+        for bad, why in (('Shipping', 'configuration'), ('Win64', 'platform'), ('wasm', 'platform'),
+                         ('WasmTargetPlatform', 'platform'), ('CON', 'device'), ('core', 'module')):
+            got = reserved_name(fake, bad)
+            assert got and why in got, (bad, got)
+        assert reserved_name(fake, 'WebCpp') is None and reserved_name(fake, 'TP_ThirdPersonWeb') is None
+        assert reserved_name(fake, 'Public') is None  # a folder name, not a module
+        try:
+            create(fake, 'TP_None', os.path.join(fake, 'Engine', 'Mine'))
+            raise AssertionError('a template that does not exist was not refused')
+        except SystemExit:
+            pass
         print('new_template_project: self-test passed')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
