@@ -36,10 +36,11 @@ one real session took the exe from 725 to 554 MB.
   `Config/TrimProfiles/<Name>.json` wins; each value can be overridden on the next line; see
   [snippets](../references/snippets.md)). Diff the JsonExport before and after (`scripts/trim_plugins.py diff`). The profiles' `EnablePlugins` adds the
   base set the stock templates need (EnhancedInput, ACLPlugin, GameplayStateTree): a project that needs none of them
-  removes them on the next line (`EnablePlugins.RemoveAll(...)`). The Third Person template also needs `ControlRig` and
-  `FullBodyIK`: its animation Blueprint's foot IK uses a Control Rig that imports `/Script/ControlRig` and `/Script/PBIK`
-  (without them the character stands in its reference pose or the load asserts); keep them, or find such imports in your
-  content first (`/Script/<Module>` names in the cooked packages' imports, measure 6).
+  removes them on the next line (`EnablePlugins.RemoveAll(...)`). Plugins the `.uproject` enables stay enabled: the Third
+  Person, First Person and Top Down templates list `ControlRig` and `FullBodyIK` there because their characters' animation
+  Blueprints use Control Rig (the Third Person foot IK imports `/Script/ControlRig` and `/Script/PBIK`; without them the
+  character stands in its reference pose or the load asserts); keep those entries. A project made from an older template,
+  or content brought in later, may need plugins the profile leaves out: check 3 below finds them.
 - **A Blueprint-only project has no game Target.cs** to put this in. Give it one: add `Source/<Project>.Target.cs` (game) and
   `Source/<Project>Editor.Target.cs` (editor), a stub runtime module (`Source/<Project>/<Project>.Build.cs` and one `.cpp`
   with `IMPLEMENT_PRIMARY_GAME_MODULE`) and its `"Modules"` entry in the `.uproject` (snippets 1 shows the game target; the
@@ -65,6 +66,11 @@ another machine or build host resolves no plugin and the check passes without ch
    `ShouldIgnorePluginDependency` in the game Target.cs to return true for disabled names, or keep the plugin.
 3. No cooked package the game can load imports its modules. Check every closure the game can load: all maps, game feature
    content, content the source control mirror may lack (cosmetics, DLC), and content referenced only through soft paths.
+   Search the content for `/Script/<Module>` names (the cooked packages' imports, measure 6) and map each module to its
+   plugin (the `.uplugin` "Modules" lists); every runtime module's plugin must be enabled for the game target, not only
+   built (the receipt's `BuildPlugins` can also hold plugins that are built but not enabled). The editor cooks with every
+   plugin, so nothing warns at cook time: the game drops objects whose class is missing, and asserts at load when a kept
+   class has a property of a missing struct (an Animation Blueprint with a Control Rig node: "SchemaIt != SchemaEnd").
 4. No config the game reads names its classes (`/Script/<Module>.<Class>` in values; redirects and the plugin's own settings
    do not count).
 5. No kept code loads its modules or classes by name (`LoadModuleChecked`, `GetModuleChecked`, `FModuleManager::LoadModule`,
