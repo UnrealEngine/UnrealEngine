@@ -32,6 +32,7 @@
 #include <fcntl.h>
 #include <stddef.h>
 #include <errno.h>
+#include <time.h>
 #include <getopt.h>
 #ifdef WIN32
 #include <winsock2.h>
@@ -72,6 +73,57 @@ struct client_data {
 
 #define USBMUXD_SOCKET_PORT 27015
 
+#ifndef SHUT_RDWR
+#define SHUT_RDWR 2 /* SD_BOTH on Windows */
+#endif
+
+/* Give up on a send that makes no progress for this long, so a peer that stops reading cannot hold the connection
+ * and its threads open forever. */
+#define SEND_STALL_TIMEOUT_SEC 30
+
+/* Sends all of buffer. socket_send() may send only part of it (or nothing, when the socket stays unwritable for its
+ * 1 s select timeout); the old code logged "only sent X from Y bytes" and dropped the rest. Checks *stop before every
+ * attempt. Returns length on success, or a value <= 0 on error, when *stop is set, or after SEND_STALL_TIMEOUT_SEC
+ * without progress. */
+static int send_all(int fd, const char *buffer, int length, volatile int *stop)
+{
+	int total = 0;
+	time_t last_progress = time(NULL);
+	while (total < length) {
+		if (stop && *stop) {
+			return -1;
+		}
+		int sent = socket_send(fd, (void*)(buffer + total), length - total);
+		if (sent > 0) {
+			total += sent;
+			last_progress = time(NULL);
+			continue;
+		}
+		int retry = 0;
+		if (sent == -ETIMEDOUT) {
+			retry = 1; /* not writable yet */
+		}
+#ifdef WIN32
+		else if (sent < 0 && WSAGetLastError() == WSAEWOULDBLOCK) {
+			retry = 1;
+		}
+#else
+		else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+			retry = 1;
+		}
+#endif
+		if (!retry) {
+			return sent;
+		}
+		if (time(NULL) - last_progress >= SEND_STALL_TIMEOUT_SEC) {
+			fprintf(stderr, "send stalled for %d s, giving up\n", SEND_STALL_TIMEOUT_SEC);
+			errno = ETIMEDOUT;
+			return -1;
+		}
+	}
+	return total;
+}
+
 static void *run_stoc_loop(void *arg)
 {
 	struct client_data *cdata = (struct client_data*)arg;
@@ -93,22 +145,19 @@ static void *run_stoc_loop(void *arg)
 			}
 		} else {
 			// send to socket
-			sent = socket_send(cdata->fd, buffer, recv_len);
+			sent = send_all(cdata->fd, buffer, recv_len, &cdata->stop_stoc);
 			if (sent < recv_len) {
-				if (sent <= 0) {
-					fprintf(stderr, "send failed: %s\n", strerror(errno));
-					break;
-				} else {
-					fprintf(stderr, "only sent %d from %d bytes\n", sent, recv_len);
-				}
+				fprintf(stderr, "send failed: %s\n", strerror(errno));
+				break;
 			}
 		}
 	}
 
-	socket_close(cdata->fd);
-
-	cdata->fd = -1;
+	/* Stop the other direction. shutdown() rather than close(): it gives the client EOF and wakes run_ctos_loop's
+	 * recv, but keeps the descriptor allocated so it cannot be reused by a new client while the other thread may
+	 * still use it. acceptor_thread closes both sockets once both threads have finished. */
 	cdata->stop_ctos = 1;
+	socket_shutdown(cdata->fd, SHUT_RDWR);
 
 	return NULL;
 }
@@ -146,22 +195,18 @@ static void *run_ctos_loop(void *arg)
 			}
 		} else {
 			// send to local socket
-			sent = socket_send(cdata->sfd, buffer, recv_len);
+			sent = send_all(cdata->sfd, buffer, recv_len, &cdata->stop_ctos);
 			if (sent < recv_len) {
-				if (sent <= 0) {
-					fprintf(stderr, "send failed: %s\n", strerror(errno));
-					break;
-				} else {
-					fprintf(stderr, "only sent %d from %d bytes\n", sent, recv_len);
-				}
+				fprintf(stderr, "send failed: %s\n", strerror(errno));
+				break;
 			}
 		}
 	}
 
-	socket_close(cdata->fd);
-
-	cdata->fd = -1;
+	/* Stop the other direction and wait for it before anything is closed (see run_stoc_loop). shutdown() wakes its
+	 * recv on the device socket; acceptor_thread closes both sockets afterwards. */
 	cdata->stop_stoc = 1;
+	socket_shutdown(cdata->sfd, SHUT_RDWR);
 
 #ifdef WIN32
 	WaitForSingleObject(stoc, INFINITE);

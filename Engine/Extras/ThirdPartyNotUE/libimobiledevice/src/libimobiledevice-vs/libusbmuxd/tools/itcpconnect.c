@@ -33,6 +33,7 @@
 #include <fcntl.h>
 #include <stddef.h>
 #include <errno.h>
+#include <time.h>
 //#include <getopt.h>
 #ifdef WIN32
 #include <winsock2.h>
@@ -73,6 +74,53 @@ struct client_data {
 
 #define USBMUXD_SOCKET_PORT 27015
 
+/* Give up on a send that makes no progress for this long, so a peer that stops reading cannot hold the connection
+ * and its threads open forever. */
+#define SEND_STALL_TIMEOUT_SEC 30
+
+/* Sends all of buffer. socket_send() may send only part of it (or nothing, when the socket stays unwritable for its
+ * 1 s select timeout); the old code logged "only sent X from Y bytes" and dropped the rest. Checks *stop before every
+ * attempt. Returns length on success, or a value <= 0 on error, when *stop is set, or after SEND_STALL_TIMEOUT_SEC
+ * without progress. */
+static int send_all(int fd, const char *buffer, int length, volatile int *stop)
+{
+	int total = 0;
+	time_t last_progress = time(NULL);
+	while (total < length) {
+		if (stop && *stop) {
+			return -1;
+		}
+		int sent = socket_send(fd, (void*)(buffer + total), length - total);
+		if (sent > 0) {
+			total += sent;
+			last_progress = time(NULL);
+			continue;
+		}
+		int retry = 0;
+		if (sent == -ETIMEDOUT) {
+			retry = 1; /* not writable yet */
+		}
+#ifdef WIN32
+		else if (sent < 0 && WSAGetLastError() == WSAEWOULDBLOCK) {
+			retry = 1;
+		}
+#else
+		else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+			retry = 1;
+		}
+#endif
+		if (!retry) {
+			return sent;
+		}
+		if (time(NULL) - last_progress >= SEND_STALL_TIMEOUT_SEC) {
+			fprintf(stderr, "send stalled for %d s, giving up\n", SEND_STALL_TIMEOUT_SEC);
+			errno = ETIMEDOUT;
+			return -1;
+		}
+	}
+	return total;
+}
+
 static void *run_stoc_loop(void *arg)
 {
 	struct client_data *cdata = (struct client_data*)arg;
@@ -90,8 +138,9 @@ static void *run_stoc_loop(void *arg)
 				break;
 			}
 		} else {
-			// send to stdout
+			// send to stdout; flush so replies are not held back when stdout is a pipe
 			fwrite(buffer, 1, recv_len, stdout);
+			fflush(stdout);
 		}
 	}
 
@@ -145,14 +194,10 @@ static void *run_ctos_loop(void *arg)
 //			fprintf(stderr, "sending %d bytes >>", recv_len);
 //			fwrite(buffer, 1, recv_len, stderr);
 //			fprintf(stderr, "<<\n");
-			sent = socket_send(cdata->sfd, buffer, recv_len);
+			sent = send_all(cdata->sfd, buffer, recv_len, &cdata->stop_ctos);
 			if (sent < recv_len) {
-				if (sent <= 0) {
-					fprintf(stderr, "send failed: %s\n", strerror(errno));
-					break;
-				} else {
-					fprintf(stderr, "only sent %d from %d bytes\n", sent, recv_len);
-				}
+				fprintf(stderr, "send failed: %s\n", strerror(errno));
+				break;
 			}
 		}
 	}
@@ -234,16 +279,8 @@ static int acceptor_thread(char* send_string)
 			fprintf(stderr, "Unsupported address family 0x%02x\n", ((char*)dev->conn_data)[1]);
 			return -1;
 		}
-		char addrtxt[48];
-		addrtxt[0] = '\0';
-		if (!socket_addr_to_string(saddr, addrtxt, sizeof(addrtxt))) {
-			fprintf(stderr, "Failed to convert network address: %d (%s)\n", errno, strerror(errno));
-		}
-		fprintf(stdout, "Requesting connecion to NETWORK device %s (serial: %s), port %d\n", addrtxt, dev->udid, device_port);
 		cdata.sfd = socket_connect_addr(saddr, device_port);
 	} else if (dev->conn_type == CONNECTION_TYPE_USB) {
-		fprintf(stdout, "Requesting connecion to USB device handle %d (serial: %s), port %d\n", dev->handle, dev->udid, device_port);
-
 		cdata.sfd = usbmuxd_connect(dev->handle, device_port);
 	}
 	free(dev_list);
@@ -254,8 +291,9 @@ static int acceptor_thread(char* send_string)
 
 	if (send_string != NULL)
 	{
-		int sent = socket_send(cdata.sfd, send_string, strlen(send_string));
-		if (sent <=0 ) {
+		int len = (int)strlen(send_string);
+		int sent = send_all(cdata.sfd, send_string, len, NULL);
+		if (sent < len) {
 			fprintf(stderr, "send failed: %s\n", strerror(errno));
 			return -1;
 		}
