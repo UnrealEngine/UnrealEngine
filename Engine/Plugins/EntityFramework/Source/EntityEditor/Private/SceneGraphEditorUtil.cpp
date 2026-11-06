@@ -1566,15 +1566,17 @@ namespace UE::SceneGraphEditorUtilLocals
 		return UE::SceneGraphUtil::IsPrefabInstanceRoot(Entity) ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
 	}
 
-	// Unlike UE::SceneGraphUtil::IsPrefabInstance, requires a prefab class default in the archetype chain: a plain
-	// subclass default (level root, native entity types) does not make an instance.
+	// Unlike UE::SceneGraphUtil::IsPrefabInstance, requires an authored template class default in the archetype chain: a prefab
+	// asset or a Verse-authored class. Native types are UVerseClass too (entity, level root); like EntityReplicationUtil, exclude both flags.
 	bool IsPrefabInstanceMember(TNotNull<const verse::entity*> Entity)
 	{
 		for (const UObject* Archetype = Entity->GetArchetype(); Archetype; Archetype = Archetype->GetOuter())
 		{
 			if (Archetype->HasAnyFlags(RF_ClassDefaultObject))
 			{
-				return UE::SceneGraphUtil::GetPrefabType(Archetype->GetClass()) != UE::SceneGraphUtil::EPrefabType::NotPrefab;
+				UClass* ArchetypeClass = Archetype->GetClass();
+				const UVerseClass* VerseClass = Cast<UVerseClass>(ArchetypeClass);
+				return UE::SceneGraphUtil::GetPrefabType(ArchetypeClass) != UE::SceneGraphUtil::EPrefabType::NotPrefab || (VerseClass && !VerseClass->IsUHTNative() && !VerseClass->IsNativeBound());
 			}
 		}
 		return false;
