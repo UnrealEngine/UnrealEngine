@@ -6,14 +6,14 @@ files; they do not fork them.
 
 | File | What |
 |---|---|
-| `webrun.py` | one measurement: serve the stage, drive Chrome, read OPFS back, write `result.json` v1 (`run`, `stamp`, `verify`, `upgrade`, `fixtures`) |
+| `webrun.py` | one measurement: serve the stage, drive Chrome, read OPFS back, write `result.json` v1 (`run`, `stage-program`, `stamp`, `verify`, `upgrade`, `fixtures`) |
 | `run_page.py` | drives one page with Playwright: markers, input steps, screenshots, memory samples, traces, OPFS reads, a hard watchdog; `--disable-cache` turns the browser's cache off through CDP (as HAR recordings do); a renderer crash ends the run as an abort (exit code 3) |
-| `serve.py` | the stage server: COOP/COEP/CORP, single byte ranges, `.br` with Content-Encoding, `--net` shaping, a byte log; HTTPS with a certificate you supply (`--tls-cert <pem> --tls-key <pem>`, for LAN and phone tests: a page opened from another device needs a secure context) |
+| `serve.py` | the stage server: COOP/COEP/CORP, single byte ranges, `.br` with Content-Encoding, `--net` shaping, a byte log, the responses in flight (`/__ue/inflight`); HTTPS with a certificate you supply (`--tls-cert <pem> --tls-key <pem>`, for LAN and phone tests: a page opened from another device needs a secure context) |
 | `load_report.py` | bytes sent before READY and in total, per file, from the server's byte log |
 | `prewarm_pack.py` | the page's WebGPU prewarm pack (`WebGPUPrewarm-<shader format>.json`) from captures of a staged build (`?prewarm=capture`, `webrun.py run --pull logs/webgpu-capture.json <dest>`): the shader modules, layouts and pipelines the engine made before ready, those the RHI cannot wait for first; copy it to `<Project>/Build/Wasm/PipelinePrewarm/` and UAT stages it (`pack`, `stamp`, `selftest`) |
 | `host_calib.py` | a 15 s host speed probe for cloud web jobs (speed tiers the container cannot see) |
 | `regress_gate.py` | the look and performance regression gate: a reference and a candidate build measured interleaved (loadpair and the `look` fixture), judged against a project's stored floors (boot and frame medians, bytes before READY, health counters, look inside the A/A spread); `evaluate`, `floors`, `local` (this machine's Chrome), `selftest`; for automation sets (EngineTest) `tests-floors` and `tests-evaluate` gate per test and tier (a floor-passing test that stops passing, or fewer tests run than the floor's A/A spread allows, fails; A/A-flaky tests are listed, not gated); exit 1 on a regression |
-| `selftest/` | a fake stage and `selftest.py`: the whole chain in headless Chrome with `--disable-gpu`, no engine; `tls_selftest.py`: serve.py over HTTPS with a throwaway certificate from the local `openssl` (argument checks only without it); `mime_selftest.py`: serve.py's Content-Type for SVG, icon, GIF, WebP and font files, no browser; `ws_relay_selftest.py`: the relay's UDP and TCP legs and its refusals, no browser |
+| `selftest/` | a fake stage and `selftest.py`: the whole chain in headless Chrome with `--disable-gpu`, no engine; `tls_selftest.py`: serve.py over HTTPS with a throwaway certificate from the local `openssl` (argument checks only without it); `mime_selftest.py`: serve.py's Content-Type for SVG, icon, GIF, WebP and font files, no browser; `ws_relay_selftest.py`: the relay's UDP and TCP legs and its refusals, no browser; `inflight_selftest.py`: the bounded requests of the settle wait and of serve.py's probes (cut short, slow, redirected, not the counts), the page's ignored -ini: in Shipping, and `stage-program`, no browser |
 | `requirements.txt` | Python 3.10+, Playwright 1.64.1 (Chrome itself is the installed Google Chrome) |
 
 The platform-neutral core is `Engine/Extras/AgentTools/run/` (native runs use it too): `markers.py` (the marker contract),
@@ -30,8 +30,15 @@ python ...\webrun.py run --stage <stage>\Wasm --fixture boot --profile pair --ne
 :: frames after READY; a project's own fixtures
 python ...\webrun.py run --stage <stage>\Wasm --fixture idle --out <dir>
 python ...\webrun.py run --stage <stage>\Wasm --fixtures <Project>\Build\Wasm\fixtures.json --fixture <name> --out <dir>
-:: an Wasm test program (WasmSmoke, WebGPUHello): WEBSMOKE / WEBGPUHELLO PASS
-python ...\webrun.py run --stage <stage> --fixture smoke --out <dir>
+:: the Wasm test programs (WasmSmoke, WasmRuntimeTest, WebGPUHello): build one; UAT stages only projects
+Engine\Build\BatchFiles\Build.bat WasmSmoke Wasm Development
+:: WasmSmoke and WasmRuntimeTest (bNodeSmoke links) also run in Node: one line per check, then WEBSMOKE / RUNTIMETEST PASS,
+:: or FAIL <check> (UE_NODE names node.exe, e.g. the emsdk's; Node skips the fetch-backed file check)
+python Engine\Extras\AgentTools\run\native_run.py run --exe Engine\Platforms\Wasm\Binaries\Wasm\WasmSmoke.js --fixture smoke --out <dir>
+:: in Chrome: copy the program next to a page that starts it (and the fetch-backed test file), then run it; the same
+:: verdict lines, WEBGPUHELLO too (--config Test or Shipping stages UBT's <Program>-Wasm-<Config> build)
+python ...\webrun.py stage-program --program WasmSmoke --out <program stage>
+python ...\webrun.py run --stage <program stage> --fixture smoke --out <dir>
 :: the stage's identity (EMA uploads are checked against it)
 python ...\webrun.py stamp --stage <stage>\Wasm --tree <tree> --config Development
 python ...\webrun.py verify --stage <copy of the stage>
@@ -79,11 +86,13 @@ and the WebGPU adapter: a number counts only on a hardware adapter), `display_hz
 web RHI's `WebGPU tier:` line: `asked`, `ran`, `shader_platform`, `reason`; null without the line), `world`, `markers_s` (boot phases,
 `ready`, `done`, the page's LOADTIME marks, first time of each event; seconds since the origin), `ue_markers` (every marker),
 `frames_v1` (from the frame log: p50/p95/p99/max, share over 2x the median, per-thread p50s), `counters` (WebGPU errors,
-device lost, aborts, UE_RUN ERROR, ensures, missing content, stub hits, smoke verdicts), `render_waits` (the WebGPU RHI's
+device lost, aborts, UE_RUN ERROR, page_switches_ignored, ensures, missing content, stub hits, smoke verdicts), `render_waits` (the WebGPU RHI's
 end-drawing lines), `crash`, `memory`, `bytes` (before READY and in total, from the server's byte log), `process_result`.
 
 `pass` is false, with `reasons`, on: a timeout; a non-zero `UE_RUN DONE`; no `UE_RUN DONE` unless the harness stopped the run
-on time; an abort or wasm trap; `UE_RUN ERROR`; WebGPU errors; device lost; stub hits; a smoke FAIL; and what the fixture
+on time; an abort or wasm trap; `UE_RUN ERROR` (except an ignored `-ini:` when the only `-ini:` on the build's own command
+line is the page's frame cap, `-ini:Engine:[ConsoleVariables]:t.MaxFPS=<display rate>`: Shipping and Test report it, and it is
+counted in `page_switches_ignored` with a warning); WebGPU errors; device lost; stub hits; a smoke FAIL; and what the fixture
 expects (`ready`, `boot`, `smoke`, `map`, `markers`, `max_missing`); with `--expect-tier forward|mobile|deferred|desktop`
 (off by default), also when another tier ran or no tier line was printed.
 
@@ -92,8 +101,9 @@ expects (`ready`, `boot`, `smoke`, `map`, `markers`, `max_missing`); with `--exp
 - Frame and pacing numbers need headed Chrome: a headless page runs requestAnimationFrame at about 15 Hz. Headed runs open
   off-screen (`--window-position=-32000,-32000`); `--on-screen` shows the window.
 - Shape the network at the server (`--net`), not with DevTools: DevTools throttling misses the service worker's fetches.
-- Warm means the same origin after the cold load settled (`--profile pair` keeps one port and waits for the byte log to go
-  quiet before the warm load).
+- Warm means the same origin after the cold load settled (`--profile pair` keeps one port, and the cold load waits until
+  serve.py has no response in flight (`/__ue/inflight`) and neither its byte log nor the service worker's lines have
+  changed for 5 s).
 - Compare arms only within one job and one host class; cloud hosts drift about 40 % across hours.
 - Headless WebGPU on Linux GPU hosts needs `--enable-features=Vulkan --use-angle=vulkan --use-vulkan=native
   --disable-vulkan-surface` (the EMA probes set `PROBE_CHROME_FEATURES` and `PROBE_CHROME_ARGS`).
