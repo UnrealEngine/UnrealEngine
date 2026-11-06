@@ -1202,7 +1202,6 @@ void UMaterial::SetInitialValues()
 	bUseMaterialAttributes = false;
 	bCastRayTracedShadows = true;
 	bUseTranslucencyVertexFog = true;
-	bApplyFoggingOnWebMobile = true;
 	bAllowFrontLayerTranslucency = true;
 	bCompatibleWithLumenCardSharing = false;
 	bHasPixelAnimation = false;
@@ -5353,8 +5352,7 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 			return MaterialDomain != MD_DeferredDecal && IsTranslucentBlendMode(BlendMode);
 		}
 
-		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bApplyCloudFogging)
-			|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bApplyFoggingOnWebMobile))
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bApplyCloudFogging))
 		{
 			const bool bApplyFogging = bUseTranslucencyVertexFog;
 			return bApplyFogging && MaterialDomain != MD_DeferredDecal && IsTranslucentBlendMode(BlendMode);

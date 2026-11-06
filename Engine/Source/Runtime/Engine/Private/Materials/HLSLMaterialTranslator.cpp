@@ -14955,9 +14955,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	EnvironmentDefines->bUsesDistortion = Material->IsDistorted();
 	EnvironmentDefines->bUsesExplicitDerivatives = bUsesExplicitDerivatives;
 	EnvironmentDefines->bUsesFirstPersonInterpolation = bUsesFirstPersonInterpolation;
-	// The web's mobile shader platform (SP_WEBGPU_ES3_1: a WebGPU platform that is not the SM5 one) also follows the material's Apply Fogging (Web Mobile) switch
-	const bool bIsWebMobilePlatform = IsWebGPUShaderPlatform(Platform) && !IsWebGPUSM5ShaderPlatform(Platform);
-	EnvironmentDefines->bMaterialEnableTranslucencyFogging = Material->ShouldApplyFogging() && (!bIsWebMobilePlatform || Material->ShouldApplyFoggingOnWebMobile());
+	EnvironmentDefines->bMaterialEnableTranslucencyFogging = Material->ShouldApplyFogging();
 	EnvironmentDefines->bMaterialEnableTranslucencyCloudFogging = Material->ShouldApplyCloudFogging();
 	EnvironmentDefines->bMaterialIsSky = Material->IsSky();
 	EnvironmentDefines->bMaterialComputeFogPerPixel = Material->ComputeFogPerPixel();
