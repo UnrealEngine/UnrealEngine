@@ -47,6 +47,15 @@ static TAutoConsoleVariable<int32> CVarVirtualTextureFeedbackWebDirectDispatch(
 	TEXT("No effect on other shader platforms."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarVirtualTextureFeedbackCompaction(
+	TEXT("r.VT.FeedbackCompaction"),
+	1,
+	TEXT("1: remove duplicate feedback on the GPU (a hash table) before the readback.\n")
+	TEXT("0: read back the whole feedback buffer and leave the duplicates to the CPU. The readback is larger, but no compute\n")
+	TEXT("passes run, for RHIs that cannot create the hash table shader (the web RHI sets 0 on WebKit 27, whose shader\n")
+	TEXT("compiler rejects its atomic compare-exchange)."),
+	ECVF_RenderThreadSafe);
+
 /** GPU feedback buffer for tracking virtual texture requests from the GPU. */
 class FVirtualTextureFeedbackBufferResource : public FRenderResource
 {
@@ -135,10 +144,12 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 	// VirtualTextureFeedback would be a more descriptive stat name, but VirtualTextureUpdate was used historically and some profile tools may depend on that.
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
 
-	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransition"), [UAV = UAV](FRHICommandListImmediate& RHICmdList)
+	const bool bCompact = CVarVirtualTextureFeedbackCompaction.GetValueOnRenderThread() != 0;
+
+	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransition"), [UAV = UAV, bCompact](FRHICommandListImmediate& RHICmdList)
 	{
 		RHICmdList.EndUAVOverlap(UAV);
-		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, ERHIAccess::SRVCompute));
+		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, bCompact ? ERHIAccess::SRVCompute : ERHIAccess::CopySrc));
 	});
 
 	// If there are no allocated VTs then we can assume that no GPU feedback was generated.
@@ -149,6 +160,19 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 	}
 
 	FRDGBufferRef FeedbackBuffer = GraphBuilder.RegisterExternalBuffer(PooledBuffer, ERDGBufferFlags::SkipTracking);
+
+	if (!bCompact)
+	{
+		// The feedback shaders keep the write count in the first element and the page ids after it.
+		FVirtualTextureFeedbackBufferDesc UncompactedDesc;
+		UncompactedDesc.BufferSize = FeedbackBufferSize;
+		UncompactedDesc.bSizeInHeader = true;
+		UncompactedDesc.bPageAndCount = false;
+
+		SubmitVirtualTextureFeedbackBuffer(GraphBuilder, FeedbackBuffer, UncompactedDesc);
+		return;
+	}
+
 	FRDGBufferSRVRef FeedbackBufferSRV = GraphBuilder.CreateSRV(FeedbackBuffer);
 
 	// We will compact feedback before queuing for readback.
