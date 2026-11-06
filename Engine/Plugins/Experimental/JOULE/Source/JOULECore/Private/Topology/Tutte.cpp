@@ -67,6 +67,17 @@ namespace JOULE
 		return Squeezed;
 	}
 
+	static double LoopRestLength(const FMesh& Mesh, const std::vector<int32>& Loop)
+	{
+		double Length = 0.0;
+		for (size_t i = 0; i < Loop.size(); ++i)
+		{
+			Length += (Mesh.VRest.row(Loop[i]) - Mesh.VRest.row(Loop[(i + 1) % Loop.size()])).norm();
+		}
+
+		return Length;
+	}
+
 	EInitTutte InitTutte(FMesh& Mesh)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(InitTutte);
@@ -80,13 +91,16 @@ namespace JOULE
 			return EInitTutte::NoBoundary;
 		}
 
-		// Pick the first one
+		// The outer loop is the longest; a hole can still have more vertices
 		const std::vector<int32>* Boundary = &Loops[0].Verts;
+		double BoundaryLength = LoopRestLength(Mesh, *Boundary);
 		for (const FBoundaryLoop& Loop : Loops)
 		{
-			if (Loop.Verts.size() > Boundary->size())
+			const double Length = LoopRestLength(Mesh, Loop.Verts);
+			if (Length > BoundaryLength)
 			{
 				Boundary = &Loop.Verts;
+				BoundaryLength = Length;
 			}
 		}
 
