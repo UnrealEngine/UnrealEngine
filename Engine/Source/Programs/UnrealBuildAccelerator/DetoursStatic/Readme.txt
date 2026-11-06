@@ -2,12 +2,19 @@ This folder contains code to build UbaStaticStub.bin, a freestanding ELF blob th
 
 To build the stub blob, just run Build.sh from wsl or a linux machine
 
-Note, you might need to run these first
+  bash Build.sh
 
-sudo apt update
-sudo apt install --yes clang lld llvm python3
-CLANG=$(command -v clang) CLANGXX=$(command -v clang++) LD=$(command -v ld.lld) OBJCOPY=$(command -v llvm-objcopy) LLVMNM=$(command -v llvm-nm) bash Build.sh
+No toolchain needs to be installed: Build.sh uses the engine's own linux toolchain when it can find one, looking at
+LINUX_MULTIARCH_ROOT, then UE_SDKS_ROOT/HostLinux/Linux_x64, then ../AutoSDK/HostLinux/Linux_x64 next to the engine root,
+then ~/UnrealToolchains. It prints which toolchain it picked. If none of those exist it falls back to clang/lld/llvm on PATH
+(sudo apt install --yes clang lld llvm python3, or the equivalent).
 
-Without the env vars, Build.sh defaults to the AOSP prebuilt clang under ~/git/android/prebuilts/clang/host/linux-x86/clang-r547379/. That toolchain is what produced the target binaries we inject into, so it is the most-tested path — but any recent clang with lld and llvm-objcopy will work.
+Any recent clang with lld plus objcopy/nm/readelf works. Individual tools can be pointed somewhere else with the CLANG,
+CLANGXX, LD, OBJCOPY, LLVMNM and LLVMREADELF environment variables. Note that the engine toolchain ships objcopy, nm and
+readelf only under their binutils names (x86_64-unknown-linux-gnu-nm etc), which Build.sh accepts.
+
+The blob is toolchain-sensitive in one respect: it is injected into binaries built by other compilers, and the code
+generation choices that matter are pinned by the flags in Build.sh (no vectorization, stack realignment, no red zone,
+NDEBUG). After changing toolchain, run UbaTest plus at least one patched Go binary before checking the blob in.
 
 Output lands at ../../../../Binaries/Linux/UnrealBuildAccelerator/UbaStaticStub.bin and is checked in to p4 alongside the other UBA Linux binaries.

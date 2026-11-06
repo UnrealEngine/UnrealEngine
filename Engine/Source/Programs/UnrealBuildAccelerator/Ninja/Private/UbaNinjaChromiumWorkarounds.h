@@ -73,6 +73,33 @@ namespace uba
 		if (sv.StartsWith(TCV("solin ")) || sv.StartsWith(TCV("lin ")) ||  sv.StartsWith(TCV("alin ")))
 			return true;
 
+		// Custom commands can run arbitary binaries
+		if (sv.StartsWith(TCV("CUSTOM_")))
+			return true;
+
+		// llvm-rc needs to be supported
+		if (sv.EndsWith(TCV(".rc.res")))
+			return true;
+
+		// runs git
+		if (sv.EndsWith(TCV("VCSVersion.inc")))
+			return true;
+
+		// can't create symlinks remotely
+		if (sv.StartsWith(TCV("CMAKE_SYMLINK_")))
+			return true;
+
+		return false;
+	}
+
+	// Per-edge workarounds for known issues
+	inline bool ShouldRunWithoutDetour(const TString& description)
+	{
+		StringView sv(description);
+
+		if (sv.EndsWith(TCV("install.util")))
+			return true;
+
 		return false;
 	}
 

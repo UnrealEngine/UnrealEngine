@@ -1,5 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// Resolved when needed, importing it would load ole32.dll into every detoured process
+static void* LazyCoTaskMemAlloc(SIZE_T size)
+{
+	static decltype(CoTaskMemAlloc)* func = []()
+		{
+			HMODULE module = GetModuleHandleW(L"combase.dll");
+			if (!module)
+				module = LoadLibraryW(L"ole32.dll");
+			return module ? (decltype(CoTaskMemAlloc)*)(void*)GetProcAddress(module, "CoTaskMemAlloc") : nullptr;
+		}();
+	return func ? func(size) : nullptr;
+}
+
 HRESULT Detoured_SHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HANDLE hToken, PWSTR* ppszPath)
 {
 	if (!g_runningRemote)
@@ -22,7 +35,7 @@ HRESULT Detoured_SHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HAND
 		StringBuffer<> path;
 		reader.ReadString(path);
 		u32 memSize = (path.count+1)*2;
-		void* mem = CoTaskMemAlloc(memSize);
+		void* mem = LazyCoTaskMemAlloc(memSize);
 		UBA_ASSERT(mem);
 		if (!mem)
 			return E_FAIL;

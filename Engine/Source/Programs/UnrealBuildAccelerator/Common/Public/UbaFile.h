@@ -20,6 +20,7 @@ namespace uba
 	inline constexpr u32 ERROR_FILE_EXISTS = EEXIST;
 	inline constexpr u32 ERROR_ACCESS_DENIED = EACCES;
 	inline constexpr u32 ERROR_DIRECTORY = ENOTDIR;
+	inline constexpr u32 ERROR_NOT_SAME_DEVICE = EXDEV;
 	inline constexpr u32 ERROR_DIR_NOT_EMPTY = ENOTEMPTY;
 	inline constexpr u32 MOVEFILE_REPLACE_EXISTING = 0x00000001;
 	inline constexpr u32 INVALID_FILE_ATTRIBUTES = (u32)-1;
@@ -87,7 +88,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes);
+	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes, bool allowWineFd = true); // allowWineFd=false when the handle is duplicated into another process
 	bool CloseFile(const tchar* fileName, FileHandle h);
 	bool CreateDirectoryW(const tchar* pathName);
 	bool RemoveDirectoryW(const tchar* pathName);
