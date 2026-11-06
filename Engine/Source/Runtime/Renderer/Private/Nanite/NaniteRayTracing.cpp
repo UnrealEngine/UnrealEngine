@@ -1077,6 +1077,9 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ASDataBuffer)
 			SHADER_PARAMETER(uint32, NumAS)
 
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ASDataIndices)
+			SHADER_PARAMETER(uint32, UseASDataIndices)
+
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWHistogram)
 			SHADER_PARAMETER(FVector2f, HistogramScaleBias)
 			SHADER_PARAMETER(uint32, HistogramSize)
@@ -4819,6 +4822,28 @@ namespace Nanite
 		FRDGBufferRef CLASSizeSumBuffer;
 		FRDGBufferRef BLASHistogramBuffer;
 
+		// Only cut requests have BLAS builds. With assembly part sharing, the part instance records copy their part build's data,
+		// so walking every BLAS data entry would count a part build once per present part instance.
+		uint32 NumCutRequests = 0;
+		TArray<uint32> CutRequestBLASDataIndices;
+		for (const FInternalData* Data : Geometries)
+		{
+			if (Data->BLASDataOffset == INDEX_NONE)
+			{
+				continue;
+			}
+
+			NumCutRequests += Data->GetNumCutRequests();
+
+			if (bShowHistograms)
+			{
+				for (uint32 CutRequestIndex = 0; CutRequestIndex < Data->GetNumCutRequests(); ++CutRequestIndex)
+				{
+					CutRequestBLASDataIndices.Add(Data->BLASDataOffset + Data->GetCutRequestBLASIndex(CutRequestIndex));
+				}
+			}
+		}
+
 		if (bShowHistograms)
 		{
 			CLASHistogramBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), HistogramSize), TEXT("CLASHistogram"));
@@ -4834,6 +4859,9 @@ namespace Nanite
 
 				PassParameters->ASDataBuffer = GraphBuilder.CreateSRV(CLASDataBufferRDG);
 				PassParameters->NumAS = CLASDataAllocator.GetMaxSize();
+
+				PassParameters->ASDataIndices = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
+				PassParameters->UseASDataIndices = 0;
 
 				PassParameters->RWHistogram = GraphBuilder.CreateUAV(CLASHistogramBuffer);
 				PassParameters->HistogramScaleBias = FVector2f(0, 0);
@@ -4861,7 +4889,10 @@ namespace Nanite
 				FNaniteRayTracingDebugHistogramCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingDebugHistogramCS::FParameters>();
 
 				PassParameters->ASDataBuffer = GraphBuilder.CreateSRV(BLASDataBufferRDG);
-				PassParameters->NumAS = BLASDataAllocator.GetMaxSize();
+				PassParameters->NumAS = CutRequestBLASDataIndices.Num();
+
+				PassParameters->ASDataIndices = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.BLASHistogramDataIndices"), MoveTemp(CutRequestBLASDataIndices)));
+				PassParameters->UseASDataIndices = 1;
 
 				PassParameters->RWHistogram = GraphBuilder.CreateUAV(BLASHistogramBuffer);
 				PassParameters->HistogramScaleBias = FVector2f(0, 0);
@@ -4872,7 +4903,7 @@ namespace Nanite
 				FNaniteRayTracingDebugHistogramCS::FPermutationDomain PermutationVector;
 
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingDebugHistogramCS>(PermutationVector);
-				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(BLASDataAllocator.GetMaxSize(), FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
+				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(PassParameters->NumAS, FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
 
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::DebugHistogramBLAS"), ComputeShader, PassParameters, GroupCount);
 			}
@@ -4901,7 +4932,7 @@ namespace Nanite
 
 			PassParameters->BLASCacheBufferSize = BLASCache ? BLASCache->GetBuffer()->GetSize() : 0;
 			PassParameters->BLASStagingBufferSize = BLASStagingBuffer ? BLASStagingBuffer->GetSize() : 0;
-			PassParameters->NumBLAS = Geometries.Num();
+			PassParameters->NumBLAS = NumCutRequests;
 			PassParameters->BLASHistogram = GraphBuilder.CreateSRV(BLASHistogramBuffer);
 
 			PassParameters->StatsBuffer = GraphBuilder.CreateSRV(StatsBufferRDG ? StatsBufferRDG : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), 0u));
