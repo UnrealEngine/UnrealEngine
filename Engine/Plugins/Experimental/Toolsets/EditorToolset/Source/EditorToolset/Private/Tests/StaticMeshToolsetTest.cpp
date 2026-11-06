@@ -2,12 +2,14 @@
 
 #include "BodySetupEnums.h"
 #include "Containers/StringConv.h"
+#include "DistanceFieldAtlas.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "ImportTestHelpers.h"
 #include "Materials/MaterialInterface.h"
+#include "MeshCardBuild.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -16,6 +18,7 @@
 #include "PerQualityLevelProperties.h"
 #include "Rendering/NaniteResources.h"
 #include "StaticMeshEditorSubsystem.h"
+#include "StaticMeshCompiler.h"
 #include "StaticMeshToolset.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
@@ -33,6 +36,22 @@ namespace StaticMeshToolsetTest
 	UStaticMesh* LoadCube()
 	{
 		return Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(), nullptr, CubePath));
+	}
+
+	// Drops a mesh copy's source models, as for an asset whose source data is not resident. Its build, distance field and
+	// card representation read the source models on worker threads, so they must finish first.
+	void EmptySourceModels(UStaticMesh* Mesh)
+	{
+		FStaticMeshCompilingManager::Get().FinishCompilation({Mesh});
+		if (GDistanceFieldAsyncQueue)
+		{
+			GDistanceFieldAsyncQueue->BlockUntilBuildComplete(Mesh, /*bWarnIfBlocked=*/false);
+		}
+		if (GCardRepresentationAsyncQueue)
+		{
+			GCardRepresentationAsyncQueue->BlockUntilBuildComplete(Mesh, /*bWarnIfBlocked=*/false);
+		}
+		Mesh->SetNumSourceModels(0);
 	}
 
 	// Returns the StaticMesh among a completed import's assets, which come in no particular
@@ -650,7 +669,7 @@ void FStaticMeshToolsetSpec::Define()
 				UStaticMeshToolset::GenerateLods(Mesh, {0.5f, 0.25f});
 				const int32 BuiltLodCount = UStaticMeshToolset::GetLodCount(Mesh);
 				TestEqual(TEXT("Three LODs generated"), BuiltLodCount, 3);
-				Mesh->SetNumSourceModels(0);
+				EmptySourceModels(Mesh);
 				TestEqual(TEXT("LOD count unchanged"), UStaticMeshToolset::GetLodCount(Mesh), BuiltLodCount);
 			}
 		});
@@ -683,7 +702,7 @@ void FStaticMeshToolsetSpec::Define()
 			if (TestNotNull(TEXT("Mesh copy created"), Mesh))
 			{
 				const int32 Expected = UStaticMeshToolset::GetTriangleCount(Mesh, 0);
-				Mesh->SetNumSourceModels(0);
+				EmptySourceModels(Mesh);
 				TestEqual(TEXT("Triangle count unchanged"), UStaticMeshToolset::GetTriangleCount(Mesh, 0), Expected);
 			}
 		});
@@ -706,7 +725,7 @@ void FStaticMeshToolsetSpec::Define()
 			if (TestNotNull(TEXT("Mesh copy created"), Mesh))
 			{
 				const int32 Expected = UStaticMeshToolset::GetVertexCount(Mesh, 0);
-				Mesh->SetNumSourceModels(0);
+				EmptySourceModels(Mesh);
 				TestEqual(TEXT("Vertex count unchanged"), UStaticMeshToolset::GetVertexCount(Mesh, 0), Expected);
 			}
 		});
@@ -884,7 +903,7 @@ void FStaticMeshToolsetSpec::Define()
 				return;
 			}
 			UStaticMeshToolset::GenerateLods(Mesh, {0.5f, 0.25f});
-			Mesh->SetNumSourceModels(0);
+			EmptySourceModels(Mesh);
 			const FString Error = CaptureError([&]()
 			{
 				UStaticMeshToolset::SetLodThresholds(Mesh, {1.5f, 0.5f, 0.25f});
