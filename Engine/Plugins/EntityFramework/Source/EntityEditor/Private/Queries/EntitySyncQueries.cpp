@@ -265,14 +265,32 @@ namespace EntitySyncQueriesLocals
 		return StoredState == EOverriddenState::SubObjectsHasOverrides ? EOverriddenState::NoOverrides : StoredState;
 	}
 
-	bool WriteUserFacingOverride(UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, EOverriddenState State)
+	bool WriteUserFacingOverride(UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row, EOverriddenState State, bool bHasRemovedChild = false)
 	{
-		if (GetStoredState(Storage.GetColumn<FUserFacingOverrideColumn>(Row)) == State)
+		const FUserFacingOverrideColumn* Column = Storage.GetColumn<FUserFacingOverrideColumn>(Row);
+		if (GetStoredState(Column) == State && (Column ? Column->bHasRemovedChild : false) == bHasRemovedChild)
 		{
 			return false;
 		}
-		Storage.AddColumn(Row, FUserFacingOverrideColumn{ .UserFacingOverriddenState = State });
+		Storage.AddColumn(Row, FUserFacingOverrideColumn{ .UserFacingOverriddenState = State, .bHasRemovedChild = bHasRemovedChild });
 		return true;
+	}
+
+	bool HasChildRowOverride(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::ICompatibilityProvider& Compatibility,
+		TNotNull<verse::entity*> Entity)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		bool bFound = false;
+		FForEachEntityHelper::ForEachEntity(Entity, [&Storage, &Compatibility, &bFound](TNotNull<verse::entity*> Child)
+			{
+				const RowHandle ChildRow = Compatibility.FindRowWithCompatibleObject(static_cast<const UObject*>(Child));
+				bFound = GetStoredState(Storage.GetColumn<FUserFacingOverrideColumn>(ChildRow)) != EOverriddenState::NoOverrides;
+				return !bFound;
+			});
+		return bFound;
 	}
 
 	// A removed child has no row, so its removal comes from the entity's own override nodes.
@@ -282,22 +300,11 @@ namespace EntitySyncQueriesLocals
 		TNotNull<verse::entity*> Entity,
 		EOverriddenState SelfState)
 	{
-		using namespace UE::Editor::DataStorage;
-
 		if (SelfState != EOverriddenState::NoOverrides)
 		{
 			return SelfState;
 		}
-		bool bHasOverridesInside = UE::SceneGraphEditorUtil::HasUserFacingChildStructuralChange(Entity);
-		if (!bHasOverridesInside)
-		{
-			FForEachEntityHelper::ForEachEntity(Entity, [&Storage, &Compatibility, &bHasOverridesInside](TNotNull<verse::entity*> Child)
-				{
-					const RowHandle ChildRow = Compatibility.FindRowWithCompatibleObject(static_cast<const UObject*>(Child));
-					bHasOverridesInside = GetStoredState(Storage.GetColumn<FUserFacingOverrideColumn>(ChildRow)) != EOverriddenState::NoOverrides;
-					return !bHasOverridesInside;
-				});
-		}
+		const bool bHasOverridesInside = UE::SceneGraphEditorUtil::HasUserFacingChildStructuralChange(Entity) || HasChildRowOverride(Storage, Compatibility, Entity);
 		return bHasOverridesInside ? EOverriddenState::SubObjectsHasOverrides : EOverriddenState::NoOverrides;
 	}
 
@@ -317,14 +324,25 @@ namespace EntitySyncQueriesLocals
 			return InvalidRowHandle;
 		}
 
-		// Rows without override UI do not roll up their descendants either; a plain entity above an instance stays bare.
 		const EOverriddenState SelfState = bRecomputeSelf
 			? UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(Entity)
 			: GetSelfState(GetStoredState(Storage.GetColumn<FUserFacingOverrideColumn>(Row)));
-		const EOverriddenState State = UE::SceneGraphEditorUtil::ShouldShowUserFacingOverrides(Entity)
-			? ComposeEntityOverriddenState(Storage, Compatibility, Entity, SelfState)
-			: EOverriddenState::NoOverrides;
-		if (!WriteUserFacingOverride(Storage, Row, State))
+		EOverriddenState State;
+		bool bHasRemovedChild = false;
+		if (UE::SceneGraphEditorUtil::ShouldShowUserFacingOverrides(Entity))
+		{
+			State = ComposeEntityOverriddenState(Storage, Compatibility, Entity, SelfState);
+			bHasRemovedChild = State == EOverriddenState::SubObjectsHasOverrides && UE::SceneGraphEditorUtil::HasUserFacingRemovedChild(Entity);
+		}
+		else
+		{
+			// Rows without override UI still roll up the instances below them, from the children's columns only: their own
+			// OwnedEntities records are composition against the entity default, not overrides. The level root stays bare.
+			State = !UE::SceneGraphUtil::IsTopRootEntityInWorld(Entity) && HasChildRowOverride(Storage, Compatibility, Entity)
+				? EOverriddenState::SubObjectsHasOverrides
+				: EOverriddenState::NoOverrides;
+		}
+		if (!WriteUserFacingOverride(Storage, Row, State, bHasRemovedChild))
 		{
 			return InvalidRowHandle;
 		}

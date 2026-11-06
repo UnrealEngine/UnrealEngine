@@ -1559,6 +1559,34 @@ namespace UE::SceneGraphEditorUtilLocals
 		}
 		return false;
 	}
+
+	// An authored (not inherited) operation on the entity's OwnedEntities: the whole-property one, else any sub-node's that passes.
+	bool HasAuthoredChildOperation(TNotNull<verse::entity*> Entity, TFunctionRef<bool(EOverriddenPropertyOperation)> SubOperationFilter)
+	{
+		FProperty* OwnedEntitiesProperty = verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName());
+		if (!ensure(OwnedEntitiesProperty))
+		{
+			return false;
+		}
+
+		FPropertyVisitorPath Path;
+		Path.Push(FPropertyVisitorInfo(OwnedEntitiesProperty));
+		bool bInherited = false;
+		const FOverriddenPropertyNode* Node = nullptr;
+		const EOverriddenPropertyOperation Operation = FOverridableManager::Get().GetOverriddenPropertyOperation(Entity, Path, &bInherited, &Node);
+		if (Operation == EOverriddenPropertyOperation::None || bInherited)
+		{
+			return false;
+		}
+		if (Operation != EOverriddenPropertyOperation::Modified)
+		{
+			return true;
+		}
+		return Node && Node->GetSubPropertyNodes().ContainsByPredicate([&SubOperationFilter](const FOverriddenPropertyNode& SubNode)
+			{
+				return SubOperationFilter(SubNode.GetOperation());
+			});
+	}
 } // namespace UE::SceneGraphEditorUtilLocals
 
 bool UE::SceneGraphEditorUtil::ShouldShowUserFacingOverrides(TNotNull<const UObject*> Object)
@@ -1628,31 +1656,19 @@ EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull
 
 bool UE::SceneGraphEditorUtil::HasUserFacingChildStructuralChange(TNotNull<verse::entity*> Entity)
 {
-	FProperty* OwnedEntitiesProperty = verse::entity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName());
-	if (!ensure(OwnedEntitiesProperty))
-	{
-		return false;
-	}
-
-	FPropertyVisitorPath Path;
-	Path.Push(FPropertyVisitorInfo(OwnedEntitiesProperty));
-	bool bInherited = false;
-	const FOverriddenPropertyNode* Node = nullptr;
-	const EOverriddenPropertyOperation Operation = FOverridableManager::Get().GetOverriddenPropertyOperation(Entity, Path, &bInherited, &Node);
-	if (Operation == EOverriddenPropertyOperation::None || bInherited)
-	{
-		return false;
-	}
-	if (Operation != EOverriddenPropertyOperation::Modified)
-	{
-		return true;
-	}
-	return Node && Node->GetSubPropertyNodes().ContainsByPredicate([](const FOverriddenPropertyNode& SubNode)
+	return UE::SceneGraphEditorUtilLocals::HasAuthoredChildOperation(Entity, [](EOverriddenPropertyOperation Operation)
 		{
-			const EOverriddenPropertyOperation SubOperation = SubNode.GetOperation();
-			return SubOperation == EOverriddenPropertyOperation::Add ||
-				SubOperation == EOverriddenPropertyOperation::Remove ||
-				SubOperation == EOverriddenPropertyOperation::Replace;
+			return Operation == EOverriddenPropertyOperation::Add ||
+				Operation == EOverriddenPropertyOperation::Remove ||
+				Operation == EOverriddenPropertyOperation::Replace;
+		});
+}
+
+bool UE::SceneGraphEditorUtil::HasUserFacingRemovedChild(TNotNull<verse::entity*> Entity)
+{
+	return UE::SceneGraphEditorUtilLocals::HasAuthoredChildOperation(Entity, [](EOverriddenPropertyOperation Operation)
+		{
+			return Operation == EOverriddenPropertyOperation::Remove;
 		});
 }
 

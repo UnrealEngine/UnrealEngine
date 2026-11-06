@@ -3,12 +3,18 @@
 #include "Widgets/OutlinerEntityIconWidget.h"
 
 #include "Columns/EntityIdentificationColumns.h"
+#include "Columns/SceneOutlinerColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Entity.h"
 #include "EntityNameHelpers.h"
+#include "ISceneOutliner.h"
+#include "ISceneOutlinerTreeItem.h"
 #include "SceneGraphEditorUtil.h"
+#include "Styling/AppStyle.h"
+#include "TedsOutlinerHelpers.h"
+#include "TedsTableViewerUtils.h"
 #include "Templates/Casts.h"
 #include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/OutlinerIconWidget.h"
@@ -129,6 +135,72 @@ namespace UE::EntityEditor::OutlinerIconTooltip
 
 		return FText::FromString(Builder.ToString());
 	}
+
+	bool IsExpandedWithChildren(UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow)
+	{
+		// Only the scene outliner publishes expansion this way; other hierarchy viewers keep the badge up.
+		const FSceneOutlinerColumn* OutlinerColumn = Storage->GetColumn<FSceneOutlinerColumn>(WidgetRow);
+		const TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn ? OutlinerColumn->Outliner.Pin() : nullptr;
+		if (!Outliner)
+		{
+			return false;
+		}
+		const FSceneOutlinerTreeItemPtr Item = UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(Storage, Outliner.ToSharedRef(), TargetRow);
+		return Item && Item->Flags.bIsExpanded && !Item->GetChildren().IsEmpty();
+	}
+
+	// The descendant badge stands in for rows you cannot see; once expanded, the children show their own, except a removed one.
+	EOverriddenState GetPresentedState(UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow)
+	{
+		const FUserFacingOverrideColumn* Column = Storage->GetColumn<FUserFacingOverrideColumn>(TargetRow);
+		if (!Column)
+		{
+			return EOverriddenState::NoOverrides;
+		}
+		const bool bHideInside = Column->UserFacingOverriddenState == EOverriddenState::SubObjectsHasOverrides && !Column->bHasRemovedChild
+			&& IsExpandedWithChildren(Storage, TargetRow, WidgetRow);
+		return bHideInside ? EOverriddenState::NoOverrides : Column->UserFacingOverriddenState;
+	}
+}
+
+TSharedPtr<SWidget> FOutlinerEntityIconWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::EntityEditor::OutlinerIconTooltip;
+
+	if (!DataStorage->IsRowAvailable(TargetRow))
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	// Same layering as FOutlinerIconWidgetConstructor, from the presented state rather than the stored one.
+	const FOutlinerIconWidgetLogic& Logic = GetLogic();
+	TSharedRef<SLayeredImage> LayeredImageWidget = SNew(SLayeredImage)
+		.Image(TableViewerUtils::GetIconForRow(DataStorage, TargetRow))
+		.ToolTipText_Lambda([&Logic, DataStorage, TargetRow, WidgetRow]()
+			{
+				return GetPresentedState(DataStorage, TargetRow, WidgetRow) == EOverriddenState::NoOverrides
+					? FText::GetEmpty()
+					: Logic.GetOverrideTooltip(*DataStorage, TargetRow);
+			})
+		.ColorAndOpacity(UE::Editor::Outliner::Helpers::GetLabelWidgetForegroundColor(DataStorage, TargetRow, WidgetRow));
+
+	LayeredImageWidget->AddLayer(TAttribute<const FSlateBrush*>::CreateLambda([DataStorage, TargetRow, WidgetRow]()
+		{
+			const FSlateBrush* Brush = FOutlinerIconWidgetLogic::GetOverrideBadgeStyle(GetPresentedState(DataStorage, TargetRow, WidgetRow)).Backdrop;
+			return Brush ? Brush : FAppStyle::GetBrush("NoBrush");
+		}));
+	LayeredImageWidget->AddLayer(TAttribute<const FSlateBrush*>::CreateLambda([DataStorage, TargetRow, WidgetRow]()
+		{
+			const FSlateBrush* Brush = FOutlinerIconWidgetLogic::GetOverrideBadgeStyle(GetPresentedState(DataStorage, TargetRow, WidgetRow)).Symbol;
+			return Brush ? Brush : FAppStyle::GetBrush("NoBrush");
+		}));
+
+	return LayeredImageWidget;
 }
 
 struct FOutlinerEntityIconWidgetLogic : public FOutlinerIconWidgetLogic

@@ -78,6 +78,8 @@ struct FUserFacingOverrideColumn final : public FEditorDataStorageColumn
 
 	// SubObjectsHasOverrides: only a descendant entity has overrides. Any other value is the object's own state.
 	EOverriddenState UserFacingOverriddenState = EOverriddenState::NoOverrides;
+	// A removed child has no row to carry a badge, so the descendant badge stays up even while the row is expanded.
+	bool bHasRemovedChild = false;
 };
 
 // Dirties an entity row whose IDO status alerts (placeholders, loose properties) need re-evaluating because a

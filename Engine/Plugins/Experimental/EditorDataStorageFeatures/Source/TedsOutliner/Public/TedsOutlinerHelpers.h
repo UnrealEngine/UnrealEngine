@@ -76,7 +76,7 @@ namespace UE::Editor::Outliner::Helpers
 		TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap);
 
 	// Helper function to get the Outliner Display color for a text/icon item label widget
-	TAttribute<FSlateColor> GetLabelWidgetForegroundColor(TNotNull<DataStorage::ICoreProvider*> DataStorage, DataStorage::RowHandle DataRow, 
+	TEDSOUTLINER_API TAttribute<FSlateColor> GetLabelWidgetForegroundColor(TNotNull<DataStorage::ICoreProvider*> DataStorage, DataStorage::RowHandle DataRow, 
 		DataStorage::RowHandle WidgetRow);
 
 	// Helper function to resolve the row handle from a SceneOutlinerTreeItem

@@ -405,6 +405,9 @@ namespace UE::SceneGraphEditorUtil
 	 */
 	ENTITYEDITOR_API bool HasUserFacingChildStructuralChange(TNotNull<verse::entity*> Entity);
 
+	/** The removals subset of HasUserFacingChildStructuralChange: the one change no child row can show. */
+	ENTITYEDITOR_API bool HasUserFacingRemovedChild(TNotNull<verse::entity*> Entity);
+
 	/**
 	 * Collects the user-facing override descriptors for an entity, approximating the filter that
 	 * GetUserFacingOverriddenState(verse::entity*) uses to decide whether the override icon appears:
