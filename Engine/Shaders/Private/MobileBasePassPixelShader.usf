@@ -167,7 +167,8 @@
 // Ambient lighting volumes tint the sky light diffuse and specular of translucent materials. Opaque materials are tinted by the mobile deferred lighting passes instead.
 // The per view "ALV" uniform buffer is bound through its static slot by every pass drawing mobile base pass materials (see FMobileRenderPassParameters). It is a real uniform buffer object on GLES, never emulated.
 // Not with mobile multi-view: the opaque lighting passes skip ALVs there, so translucency stays consistent with them.
-#define MOBILE_BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME (PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MATERIALBLENDING_ANY_TRANSLUCENT && MOBILE_DEFERRED_SHADING && !MOBILE_MULTI_VIEW)
+// Disabled for now on OpenGL 3.1 due to sampler count limitations.
+#define MOBILE_BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME (PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MATERIALBLENDING_ANY_TRANSLUCENT && MOBILE_DEFERRED_SHADING && !MOBILE_MULTI_VIEW && (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1))
 
 #if MOBILE_BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME
 #include "AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
