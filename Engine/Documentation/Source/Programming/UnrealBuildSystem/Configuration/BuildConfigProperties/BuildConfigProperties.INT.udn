@@ -66,6 +66,8 @@ $ GNUStringLiteralOperatorTemplateWarningLevel : Indicates what warning/error le
 
 $ InconsistentMissingOverrideWarningLevel : Indicates what warning/error level to treat inconsistent missing overrides. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#winconsistent-missing-override
 
+$ SuggestOverrideWarningLevel : Indicates what warning/error level to treat virtual functions that override a base class function but are not marked override. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wsuggest-override
+
 $ InvalidOffsetWarningLevel : Indicates what warning/error level to treat incorrect usages of std::offsetof, such as with non-POD types, where behavior is undefined. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#winvalid-offsetof
 
 $ SwitchWarningLevel : Indicates what warning/error level to treat switch related warnings. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wswitch

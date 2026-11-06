@@ -424,6 +424,19 @@ Compiles C# project files, and their dependencies.
 | Output    | FileReference | Optional | The file to write to                                                              |
 | If        | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
 
+### GenerateAsdBuildInfo
+
+Generates a new random publication path. Run in a separate node so retries of SODB generation, packaging or publication reuse its saved build product instead of generating another client URL.
+
+|              |           |          |                                                                                   |
+| ------------ | --------- | -------- | --------------------------------------------------------------------------------- |
+| ArtifactId   | String    | Required | Application identity recorded in the SODB metadata.                               |
+| BuildVersion | String    | Required | Build version recorded in the SODB metadata, never used in the public path.       |
+| UploadRoot   | String    | Required | Fixed S3 prefix beneath which a cryptographically random directory is generated.  |
+| OutputFile   | String    | Required | Output file outside the SODB directory, which generatesodb cleans.                |
+| Tag          | TagList   | Optional | Tag carrying the identity to downstream nodes.                                    |
+| If           | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
+
 ### GenerateAsdSodb
 
 Runs ASDTool generatesodb through AsdToolUtils.
@@ -433,12 +446,9 @@ Runs ASDTool generatesodb through AsdToolUtils.
 | Project               | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                                                                                            |
 | CookPlatform          | String    | Required | Cook platform whose cooked output feeds the SODB, for example Windows or WindowsClient.                                                                                                  |
 | ExeFilename           | String    | Required | Exe filename string baked into the SODB.                                                                                                                                                 |
-| ManifestPath          | String    | Optional | Optional CDN-relative manifest path for callers that do not derive it from UploadPath. If both this and UploadPath are supplied when required, they must identify the same manifest.     |
 | DistributionPointsUrl | String    | Optional | HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required when a manifest path is generated. See DownloadPSDBManifest in ASDPSDBDownload.h for the response format. |
-| RequireManifestPath   | Boolean   | Optional | Require a manifest path, deriving it from UploadPath when available. Set this on builds that publish, where a missing path would otherwise ship a build with no manifest and no warning. |
-| ArtifactId            | String    | Optional | Project identity written into ASDBuild.json (schemaVersion 1).                                                                                                                           |
-| BuildVersion          | String    | Optional | Build version written into ASDBuild.json.                                                                                                                                                |
-| UploadPath            | String    | Optional | S3 key prefix written into ASDBuild.json as uploadPath.                                                                                                                                  |
+| RequireManifestPath   | Boolean   | Optional | Write the manifest path recorded in BuildInfoFile into ASD.ini. Set this on builds that publish; otherwise generate only the SODB and its metadata, without client download settings.    |
+| BuildInfoFile         | String    | Required | Publication identity from GenerateAsdBuildInfo, copied into the SODB output as ASDBuild.json. The file must be outside the SODB output directory, which generatesodb cleans.             |
 | Tag                   | TagList   | Optional | Tag to apply to the files produced by this task.                                                                                                                                         |
 | If                    | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                        |
 
@@ -657,15 +667,15 @@ Creates a PAK file from a given set of files.
 
 Runs ASDTool uploadpsdbs through AsdToolUtils.
 
-|                    |           |          |                                                                                   |
-| ------------------ | --------- | -------- | --------------------------------------------------------------------------------- |
-| Project            | String    | Required | Path to the .uproject. The PSDB directory is derived from its directory.          |
-| Bucket             | String    | Required | S3 bucket name.                                                                   |
-| UploadPath         | String    | Required | S3 key prefix.                                                                    |
-| Region             | String    | Required | AWS region.                                                                       |
-| CredentialsFile    | String    | Required | AWS credentials file.                                                             |
-| CredentialsProfile | String    | Required | AWS credentials profile.                                                          |
-| If                 | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
+|                    |           |          |                                                                                                  |
+| ------------------ | --------- | -------- | ------------------------------------------------------------------------------------------------ |
+| Project            | String    | Required | Path to the .uproject. The PSDB directory is derived from its directory.                         |
+| Bucket             | String    | Required | S3 bucket name.                                                                                  |
+| BuildInfoFile      | String    | Required | ASDBuild.json from the source SODB. Publishes to the path embedded in the original client build. |
+| Region             | String    | Required | AWS region.                                                                                      |
+| CredentialsFile    | String    | Required | AWS credentials file.                                                                            |
+| CredentialsProfile | String    | Required | AWS credentials profile.                                                                         |
+| If                 | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                |
 
 ### QueryTargets
 
@@ -886,12 +896,14 @@ Creates a new changelist and submits a set of files to a Perforce stream. This t
 
 Generates a portable symbol dump file from the specified binaries
 
-|           |           |          |                                                                                                            |
-| --------- | --------- | -------- | ---------------------------------------------------------------------------------------------------------- |
-| Files     | FileSpec  | Required | List of file specifications separated by semicolons (eg. *.cpp;Engine/.../*.bat), or the name of a tag set |
-| Tag       | TagList   | Optional | Tag to be applied to build products of this task                                                           |
-| UseRadSym | Boolean   | Optional | If set, this will use the rad debugger pdb symbol dumper as well as the rad symbol_path_fixer.             |
-| If        | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                          |
+|            |                    |          |                                                                                                            |
+| ---------- | ------------------ | -------- | ---------------------------------------------------------------------------------------------------------- |
+| Files      | FileSpec           | Required | List of file specifications separated by semicolons (eg. *.cpp;Engine/.../*.bat), or the name of a tag set |
+| Tag        | TagList            | Optional | Tag to be applied to build products of this task                                                           |
+| UseRadSym  | Boolean            | Optional | If set, this will use the rad debugger pdb symbol dumper as well as the rad symbol_path_fixer.             |
+| ModuleName | String             | Optional | Overrides the .psym filename and MODULE name. Requires exactly one symbol source.                          |
+| OutputDir  | DirectoryReference | Optional | Directory to write the symbol files to. Defaults to the directory of each source file.                     |
+| If         | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                          |
 
 ### SymStore
 

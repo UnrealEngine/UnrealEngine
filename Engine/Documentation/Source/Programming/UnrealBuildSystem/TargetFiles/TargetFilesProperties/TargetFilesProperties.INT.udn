@@ -162,6 +162,8 @@ $ bEnableAllTestPlugins (Boolean): When true, UBT compiles every discovered plug
 
 $ bRuntimeDependenciesComeFromBuildPlugins (Boolean): If this is true, then the BuildPlugins list will be used to populate RuntimeDependencies, rather than EnablePlugins
 
+$ bEmbedPluginManifest (Boolean): Whether to compile the descriptors of plugins with code in this target, and their dependencies, into the executable. The plugin manager uses them in cooked builds to discover plugins missing from the staged .upluginmanifest, for projects that ship executables alongside a manifest staged from another configuration or an older build. Only applies to non-editor targets that are monolithic or use a unique build environment.
+
 $ AdditionalPlugins (List&lt;String&gt;): A list of additional plugins which need to be included in this target. This allows referencing non-optional plugin modules which cannot be disabled, and allows building against specific modules in program targets which do not fit the categories in ModuleHostType.
 
 $ EnablePlugins (List&lt;String&gt;): Additional plugins that should be included for this target.
@@ -544,6 +546,8 @@ $ bCodeCoverageOptimized (Boolean): Compiles bCodeCoverage builds with /O1 inste
 $ bSupportEditAndContinue (Boolean): Whether to support edit and continue.
 
 $ bOmitFramePointers (Boolean): Whether to omit frame pointers or not. Disabling is useful for e.g. memory profiling on the PC.
+
+$ bAlignSegmentsForHugePages (Boolean): Aligns the loadable segments of the binaries to 2 MB, so that the OS can map the code with 2 MB pages (for example -hugetext on Linux). Supported by Clang toolchains with an ELF linker that accepts -z max-page-size.
 
 $ bCompressDebugFile (Boolean): If we want to compress the debug files
 
