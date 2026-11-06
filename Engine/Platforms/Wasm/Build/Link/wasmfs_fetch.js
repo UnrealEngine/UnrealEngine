@@ -50,54 +50,64 @@ addToLibrary({
       }
     }
 
+    // The first access of each file, shared by every call that arrives while it is in flight: a second GET would store a
+    // second info object over the first, orphaning the chunks that the first call goes on to fetch into it.
+    // Resolves to true when the file is complete (nothing more to read for this call)
+    var firstAccesses = {};
+    async function firstAccess(file, url) {
+      // First access: one ranged GET of the first two chunks; of an IoStore container only its first byte, for its size
+      // (change 4)
+      var chunkSize = __wasmfs_fetch_get_chunk_size(file);
+      var sizeOnly = /\.ucas(?:$|[?#])/i.test(url);
+      var first = await fetch(url, {headers: {'Range': `bytes=0-${sizeOnly ? 0 : chunkSize * 2 - 1}`}});
+      if (first.status == 416) {
+        wasmFS$JSMemoryRanges[file] = {size: 0, chunks: [new Uint8Array(0)], chunkSize: 1};
+        return true;
+      }
+      if (!first.ok) {
+        throw first;
+      }
+      var data = new Uint8Array(await first.arrayBuffer());
+      var range = first.status == 206 ? /^bytes 0-\d+\/(\d+)$/.exec(first.headers.get('Content-Range') || '') : null;
+      if (first.status == 206 && !range) {
+        console.error(`WasmFS fetch: ${url} asked bytes 0-${chunkSize * 2 - 1}, got ${first.headers.get('Content-Range')}`);
+        throw {status: 0};
+      }
+      var total = range ? parseInt(range[1], 10) : data.byteLength;
+      if (total <= data.byteLength) {
+        // The whole file: one chunk
+        wasmFS$JSMemoryRanges[file] = {size: data.byteLength, chunks: [data], chunkSize: Math.max(1, data.byteLength)};
+        return true;
+      }
+      if (sizeOnly) {
+        // The size only: the caller fetches the chunks it covers, if any
+        wasmFS$JSMemoryRanges[file] = {size: total, chunks: [], chunkSize};
+        return;
+      }
+      // A short 206 (fewer bytes than asked and than the file has) keeps only the whole chunks it
+      // carries; a partial chunk marked present would be read as the file's bytes (silent corruption)
+      var expected = Math.min(chunkSize * 2, total);
+      if (data.byteLength < expected && data.byteLength < chunkSize) {
+        console.error(`WasmFS fetch: ${url} asked bytes 0-${expected - 1}, got ${data.byteLength} bytes`);
+        throw {status: 0};
+      }
+      var chunks = [data.slice(0, chunkSize)];
+      if (data.byteLength >= expected) {
+        chunks.push(data.slice(chunkSize, expected));
+      }
+      wasmFS$JSMemoryRanges[file] = {size: total, chunks, chunkSize};
+    }
+
     // Makes sure the chunks covering [offset, offset+len) are in JS memory
     async function getFileRange(file, offset, len) {
       var url = fileUrlOf(file);
       offset ??= 0;
       var info = wasmFS$JSMemoryRanges[file];
       if (!info) {
-        // First access: one ranged GET of the first two chunks; of an IoStore container only its first byte, for its size
-        // (change 4)
-        var chunkSize = __wasmfs_fetch_get_chunk_size(file);
-        var sizeOnly = /\.ucas(?:$|[?#])/i.test(url);
-        var first = await fetch(url, {headers: {'Range': `bytes=0-${sizeOnly ? 0 : chunkSize * 2 - 1}`}});
-        if (first.status == 416) {
-          wasmFS$JSMemoryRanges[file] = {size: 0, chunks: [new Uint8Array(0)], chunkSize: 1};
+        var pending = firstAccesses[file] ??= firstAccess(file, url).finally(() => { delete firstAccesses[file]; });
+        if (await pending) {
           return;
         }
-        if (!first.ok) {
-          throw first;
-        }
-        var data = new Uint8Array(await first.arrayBuffer());
-        var range = first.status == 206 ? /^bytes 0-\d+\/(\d+)$/.exec(first.headers.get('Content-Range') || '') : null;
-        if (first.status == 206 && !range) {
-          console.error(`WasmFS fetch: ${url} asked bytes 0-${chunkSize * 2 - 1}, got ${first.headers.get('Content-Range')}`);
-          throw {status: 0};
-        }
-        var total = range ? parseInt(range[1], 10) : data.byteLength;
-        if (total <= data.byteLength) {
-          // The whole file: one chunk
-          wasmFS$JSMemoryRanges[file] = {size: data.byteLength, chunks: [data], chunkSize: Math.max(1, data.byteLength)};
-          return;
-        }
-        if (sizeOnly) {
-          // The size only: this access (a read, or the size query's empty range) fetches the chunks it covers, if any
-          wasmFS$JSMemoryRanges[file] = {size: total, chunks: [], chunkSize};
-          await getFileRange(file, offset, len);
-          return;
-        }
-        // A short 206 (fewer bytes than asked and than the file has) keeps only the whole chunks it
-        // carries; a partial chunk marked present would be read as the file's bytes (silent corruption)
-        var expected = Math.min(chunkSize * 2, total);
-        if (data.byteLength < expected && data.byteLength < chunkSize) {
-          console.error(`WasmFS fetch: ${url} asked bytes 0-${expected - 1}, got ${data.byteLength} bytes`);
-          throw {status: 0};
-        }
-        var chunks = [data.slice(0, chunkSize)];
-        if (data.byteLength >= expected) {
-          chunks.push(data.slice(chunkSize, expected));
-        }
-        wasmFS$JSMemoryRanges[file] = {size: total, chunks, chunkSize};
         info = wasmFS$JSMemoryRanges[file];
       }
       var size = info.size;
