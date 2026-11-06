@@ -5,6 +5,7 @@
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
+#include "Internationalization/Internationalization.h"
 #include "Logging/StructuredLog.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -42,6 +43,24 @@ FCbWriter& operator<<(FCbWriter& Writer, const FErrorVector3& Value)
 	Writer.EndObject();
 	return Writer;
 }
+
+// Text formatting is culture dependent (e.g. sv-SE formats negative numbers with U+2212)
+struct FScopedEnglishCulture
+{
+	FScopedEnglishCulture()
+	{
+		FInternationalization& I18N = FInternationalization::Get();
+		I18N.BackupCultureState(OriginalCultureState);
+		I18N.SetCurrentCulture(TEXT("en"));
+	}
+
+	~FScopedEnglishCulture()
+	{
+		FInternationalization::Get().RestoreCultureState(OriginalCultureState);
+	}
+
+	FInternationalization::FCultureStateSnapshot OriginalCultureState;
+};
 
 }
 
@@ -479,6 +498,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_CbObject, "System::Core::Experimental::Unified
 TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessage, "System::Core::Experimental::UnifiedError::CreateErrorMessage", "[Core][SmokeFilter]")
 {
 	using UE::UnifiedError::FError;
+	UE::UnifiedErrorTest::FScopedEnglishCulture EnglishCulture;
 
 	FError Empty = UE::UnifiedErrorTest::Empty();
 	FText EmptyText = Empty.CreateErrorMessage(false);
@@ -512,6 +532,7 @@ TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessage, "System::Core::Experimenta
 TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessageWithContext, "System::Core::Experimental::UnifiedError::CreateErrorMessageWithContext", "[Core][SmokeFilter]")
 {
 	using UE::UnifiedError::FError;
+	UE::UnifiedErrorTest::FScopedEnglishCulture EnglishCulture;
 
 	// Without context — should not include pushed context details
 	{
