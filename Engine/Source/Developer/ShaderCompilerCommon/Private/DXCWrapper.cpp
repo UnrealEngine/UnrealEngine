@@ -7,6 +7,7 @@
 #include "Templates/RefCounting.h"
 #include "Misc/Paths.h"
 #include "Hash/xxhash.h"
+#include "Misc/FileHelper.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
