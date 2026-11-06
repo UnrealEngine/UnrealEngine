@@ -1316,10 +1316,6 @@ namespace uba
 					return logger.Error(TC("Failed to open file %s (Key: %s) - %s"), application.c_str(), KeyToString(nameKey).data, LastErrorToText().data);
 				u64 fileSize = fa.GetSize();
 				u8* data = fa.GetData();
-				bool is64Bit = false;
-				bool isArm64 = false;
-				bool isX64 = false;
-				bool isDotnet = false;
 
 				CasKey key = CalculateCasKey(data, fileSize, false, nullptr, application.c_str());
 				CasKey uncompressedKey;
@@ -1330,28 +1326,11 @@ namespace uba
 						uncompressedKey = hdr.casKey;
 				}
 
-				if (data[0] == 'M' && data[1] == 'Z')
-				{
-					u32 offset = *(u32*)(data + 0x3c);
-					u32* signaturePos = (u32*)(data + offset);
-					
-					bool isPEImage = *signaturePos == 0x00004550;
-					if (isPEImage)
-					{
-						u16 machine = *(u16*)(signaturePos + 1);
-						isX64 = machine == 0x8664;
-						isArm64 = machine == 0xaa64;
-
-						u16 magic = *(u16*)(data + offset + 0x18);
-						is64Bit = (magic == 0x20B);
-
-						if (fileSize > offset + 0x18 + 0x70 + 4)
-							isDotnet = (*(u32*)(data + offset + 0x18 + 0x70)) != 0;
-					}
-				}
+				PeImageInfo imageInfo;
+				ParsePeImage(imageInfo, data, fileSize);
 				logger.Info(TC("%s (Key: %s)"), application.c_str(), KeyToString(nameKey).data);
-				logger.Info(TC("  Is64Bit: %s"), (is64Bit ? TC("true") : TC("false")));
-				logger.Info(TC("  Arch: %s"), (isX64 ? TC("x64") : (isArm64 ? TC("arm64") : (isDotnet ? TC(".net") : TC("unknown")))));
+				logger.Info(TC("  Is64Bit: %s"), (imageInfo.is64Bit ? TC("true") : TC("false")));
+				logger.Info(TC("  Arch: %s"), (imageInfo.isX64 ? TC("x64") : (imageInfo.isArm64 ? TC("arm64") : (imageInfo.isDotnet ? TC(".net") : TC("unknown")))));
 				logger.Info(TC("  Size: %llu"), fileSize);
 				logger.Info(TC("  CasKey: %s"), CasKeyString(key).str);
 				if (uncompressedKey != CasKeyZero)

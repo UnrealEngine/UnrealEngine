@@ -162,15 +162,41 @@ namespace uba
 	#include "UbaProcessStdPipes.inl"
 	#endif
 
-	struct ImageInfo
+	void ParsePeImage(PeImageInfo& out, const u8* data, u64 size)
+	{
+		if (size < 0x40 || data[0] != 'M' || data[1] != 'Z')
+			return;
+
+		u64 peHeaderPos = *(const u32*)(data + 0x3c);
+		u64 optionalHeaderPos = peHeaderPos + 0x18;
+		if (size < optionalHeaderPos + 2)
+			return;
+
+		out.isPEImage = *(const u32*)(data + peHeaderPos) == 0x00004550;
+		if (!out.isPEImage)
+			return;
+
+		u16 machine = *(const u16*)(data + peHeaderPos + 4);
+		out.isX64 = machine == 0x8664;
+		out.isArm64 = machine == 0xaa64;
+
+		u16 magic = *(const u16*)(data + optionalHeaderPos);
+		out.is64Bit = magic == 0x20B;
+		if (magic != 0x10B && magic != 0x20B)
+			return;
+
+		// Non-zero CLR runtime header (IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR) means .NET
+		constexpr u32 comDescriptorIndex = 14;
+		u64 numberOfRvaAndSizesPos = optionalHeaderPos + (out.is64Bit ? 0x6C : 0x5C);
+		u64 comDescriptorPos = optionalHeaderPos + (out.is64Bit ? 0x70 : 0x60) + comDescriptorIndex * 8;
+		if (size >= comDescriptorPos + 4 && *(const u32*)(data + numberOfRvaAndSizesPos) > comDescriptorIndex)
+			out.isDotnet = *(const u32*)(data + comDescriptorPos) != 0;
+	}
+
+	struct ImageInfo : PeImageInfo
 	{
 		CasKey key;
 		u64 fileSize = 0;
-		bool isPEImage = false;
-		bool is64Bit = true;
-		bool isX64 = false;
-		bool isArm64 = false;
-		bool isDotnet = false;
 	};
 
 	bool GetImageInfo(ImageInfo& out, Logger& logger, const tchar* application, bool calculateCas)
@@ -188,25 +214,7 @@ namespace uba
 			out.key = ToCasKey(hasher, false);
 		}
 
-		if (data[0] == 'M' && data[1] == 'Z')
-		{
-			u32 offset = *(u32*)(data + 0x3c);
-			u32* signaturePos = (u32*)(data + offset);
-
-			out.isPEImage = *signaturePos == 0x00004550;
-			if (out.isPEImage)
-			{
-				u16 machine = *(u16*)(signaturePos + 1);
-				out.isX64 = machine == 0x8664;
-				out.isArm64 = machine == 0xaa64;
-
-				u16 magic = *(u16*)(data + offset + 0x18);
-				out.is64Bit = (magic == 0x20B);
-
-				if (out.fileSize > offset + 0x18 + 0x70 + 4)
-					out.isDotnet = (*(u32*)(data + offset + 0x18 + 0x70)) != 0;
-			}
-		}
+		ParsePeImage(out, data, out.fileSize);
 		return fa.Close();
 	}
 
@@ -485,10 +493,10 @@ namespace uba
 					err.Appendf(TC("Failed to load %s"), m_realApplication.c_str());
 				else if (!imageInfo.isPEImage)
 					err.Append(TCV("Doesn't seem to be a PE executable"));
-				else if (!imageInfo.is64Bit)
-					err.Append(TCV("Doesn't seem to be a 64-bit executable"));
 				else if (imageInfo.isDotnet)
 					err.Append(TCV("Dotnet binary"));
+				else if (!imageInfo.is64Bit)
+					err.Append(TCV("Doesn't seem to be a 64-bit executable"));
 				else if (!imageInfo.isArm64 && !imageInfo.isX64)
 					err.Append(TCV("Unknown image architecture"));
 				else if (!machineIsArm && imageInfo.isArm64)

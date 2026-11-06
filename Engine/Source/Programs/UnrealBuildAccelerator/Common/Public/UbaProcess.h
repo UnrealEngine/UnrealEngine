@@ -11,6 +11,18 @@
 
 namespace uba
 {
+	struct PeImageInfo
+	{
+		bool isPEImage = false;
+		bool is64Bit = false;
+		bool isX64 = false;
+		bool isArm64 = false;
+		bool isDotnet = false;
+	};
+
+	// Reads the PE headers of an image held in memory. Fields stay false for data that is not a PE image or too short to hold the headers.
+	void ParsePeImage(PeImageInfo& out, const u8* data, u64 size);
+
 	class Process
 	{
 	public:
