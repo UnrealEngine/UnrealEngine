@@ -152,10 +152,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		public const int WebGPUSM5StaticShaderIndex = 42;
 
+		/// <summary>
+		/// The WEBGPU_ES3_1_DEFERRED static shader platform (the mobile renderer's deferred shading path on WebGPU): slot 34, the
+		/// Wasm platform's third slot in the platform-extension range.
+		/// </summary>
+		public const int WebGPUDeferredStaticShaderIndex = 34;
+
 		static readonly StaticShader[] StaticShaders = new[]
 		{
 			new StaticShader { Name = "WEBGPU_ES3_1", Index = WebGPUStaticShaderIndex },
 			new StaticShader { Name = "WEBGPU_SM5", Index = WebGPUSM5StaticShaderIndex },
+			new StaticShader { Name = "WEBGPU_ES3_1_DEFERRED", Index = WebGPUDeferredStaticShaderIndex },
 		};
 
 		// UBT calls this for every registered platform, the active one included (UEBuildPlatform.PlatformModifyHostModuleRules)
