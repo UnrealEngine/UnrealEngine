@@ -29,7 +29,7 @@ static double NowSeconds()
 	return std::chrono::duration<double>(std::chrono::steady_clock::now() - Start).count();
 }
 
-struct FEdgeSlot
+struct FRepairEdgeSlot
 {
 	/** Packed undirected edge key */
 	uint64 Key = 0;
@@ -38,7 +38,7 @@ struct FEdgeSlot
 	int32 Slot = -1;
 
 	/** Lexicographic (Key, Slot) order */
-	friend bool operator<(const FEdgeSlot& A, const FEdgeSlot& B)
+	friend bool operator<(const FRepairEdgeSlot& A, const FRepairEdgeSlot& B)
 	{
 		return A.Key != B.Key ? A.Key < B.Key : A.Slot < B.Slot;
 	}
@@ -97,7 +97,7 @@ int32 JOULE::MakeManifold(FMesh& Mesh, FFieldTopology& Topology)
 		return 0;
 	}
 
-	std::vector<FEdgeSlot> EdgeSlots(static_cast<size_t>(NumF) * 3);
+	std::vector<FRepairEdgeSlot> EdgeSlots(static_cast<size_t>(NumF) * 3);
 	for (int32 Tri = 0; Tri < NumF; ++Tri)
 	{
 		for (int32 k = 0; k < 3; ++k)
