@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using UnrealBuildBase;
 using UnrealBuildTool;
 using System.Collections.Generic;
 
@@ -57,6 +59,13 @@ public class CrashReportClientTarget : TargetRules
 
 		// Need to disable the bundled version of dbghelp so that CrashDebugHelper can load dbgeng.dll.
 		WindowsPlatform.bUseBundledDbgHelp = false;
+
+		// Avoid bitmap scaling on high-DPI Windows displays.
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			string ManifestName = Target.Architectures.SingleArchitecture.bIsX64 ? "Default-Win64-dpiaware.manifest" : "Default-Win64-dpiaware-arm64.manifest";
+			WindowsPlatform.ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", ManifestName).FullName;
+		}
 
 		// Set the maximum number of cores used
 		GlobalDefinitions.Add("UE_TASKGRAPH_THREAD_LIMIT=5");

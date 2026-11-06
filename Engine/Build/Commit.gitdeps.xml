@@ -110843,6 +110843,7 @@
     <File Name="Engine/Source/Programs/CSVTools/PerfReportTool/XmlSchemas/ReportGraphs.xsd" Hash="b99583deba8296f8b6098f3ddc4779e3403908bf" />
     <File Name="Engine/Source/Programs/CSVTools/PerfReportTool/XmlSchemas/ReportTypes.xsd" Hash="c92c2f2ac19c29ff00a64214e5651b9fe77cdc68" />
     <File Name="Engine/Source/Programs/ChaosVisualDebugger/Resources/Windows/ChaosVisualDebugger.ico" Hash="b7d8e1442aec4db421d5c5d8427bbd5846a2cbd4" />
+    <File Name="Engine/Source/Programs/CrashReportClient/Build/Mac/Resources/Info.Template.plist" Hash="839a583701274c23a815b6f931dcf49059ed7479" />
     <File Name="Engine/Source/Programs/CrashReportClient/Resources/Mac/Info.plist" Hash="7ac3d2c3e44528c8e4085b2f4d4f789e92e7fa60" />
     <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithCADWorker/Resources/Windows/BlankProgram.ico" Hash="b7d8e1442aec4db421d5c5d8427bbd5846a2cbd4" />
     <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithFacadeCSharp/Config/Notarization.entitlements" Hash="19b858584319a1cecb9760403311d609db1dfab0" />
@@ -182093,6 +182094,7 @@
     <Blob Hash="83997de0a4dd9703d8f8dcb0f5b4ddc1e345b350" Size="38051" PackHash="781e93728fd8eec66f02e6d5e59379f6aaeee2d0" PackOffset="1815994" />
     <Blob Hash="839a271d2453361f7c75a389b5b32bfa63c5b118" Size="18546" PackHash="06b1a598b967aa8b002280883b796204e611d8c5" PackOffset="135017" />
     <Blob Hash="839a54de520cf60269200d2f24a742a0e2f7d4da" Size="8977697" PackHash="bd2aeda6b572e32401281efd0598ca3ec4cb6068" PackOffset="8" />
+    <Blob Hash="839a583701274c23a815b6f931dcf49059ed7479" Size="383" PackHash="709fe7a11008cbafd9ae4a6276e1473434a3163a" PackOffset="8" />
     <Blob Hash="839a71cb154c7e910e86226491ef51816e5a3609" Size="594" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="82713" />
     <Blob Hash="839a8cfb7c16c8cb253ebe9502d80eb594bd2bb5" Size="151813" PackHash="3351a81ec434e001235ab0b562bb1fe1b89af051" PackOffset="925139" />
     <Blob Hash="839b054d2b0b00d3caecf7fb239b18cf270f3402" Size="38160" PackHash="892500ecfbe798aedb70e1fd96a4826beb284999" PackOffset="2058776" />
@@ -231170,6 +231172,7 @@
     <Pack Hash="706f2e61ad6df46c886402b8a6f4614caf23b8f8" Size="6651879" CompressedSize="6592950" RemotePath="UnrealEngine-42435770" />
     <Pack Hash="707bcdc39911b4028193926c3d23b4ca987f90ad" Size="84405" CompressedSize="17270" RemotePath="UnrealEngine-34560589" />
     <Pack Hash="708b79c7eb44f5aa55573b8533e7b8f46847ee57" Size="1852828" CompressedSize="914453" RemotePath="UnrealEngine-49058331" />
+    <Pack Hash="709fe7a11008cbafd9ae4a6276e1473434a3163a" Size="391" CompressedSize="288" RemotePath="UnrealEngine-60296347" />
     <Pack Hash="70a45df787a63805a842a813c2337c4198d28da6" Size="2093376" CompressedSize="891731" RemotePath="UnrealEngine-53566873" />
     <Pack Hash="70ab0a19e493e8bf54c533a5d4e480283fa21bbb" Size="9721832" CompressedSize="2394616" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="70ab0c919c5ec5cdc33eb797f21bd0f3ae2e88a0" Size="378716" CompressedSize="100447" RemotePath="UnrealEngine-25328963" />
