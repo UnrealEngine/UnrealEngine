@@ -2,22 +2,28 @@
 // The browser's audio device. The mixer's buffers go into a ring in wasm memory (float
 // stereo, 8192 frames); an AudioWorklet on the browser's audio thread reads 128 frames per callback from the same shared
 // memory. A feeder thread keeps the ring a few buffers ahead of the worklet (under -nothreading, a fake thread the game thread
-// ticks once a frame). Counters in the ring's state words (frames read,
-// frames written, underruns) are shared with the worklet and logged every ten seconds. Model: Linux/AudioMixerSDL.
+// ticks once a frame, or with -WebAudioThread one real thread that both renders the mixer and feeds the ring, so sound goes on
+// through the game thread's long frames). Counters in the ring's state words (frames read,
+// frames written, underruns, and mixer underruns: buffers of silence written because the mixer had not rendered them) are shared
+// with the worklet (and the page) and logged every ten seconds. Model: Linux/AudioMixerSDL.
 
 #include "CoreMinimal.h"
 #include "AudioMixer.h"
 #include "AudioMixerDevice.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Misc/SingleThreadRunnable.h"
 #include "Modules/ModuleManager.h"
 #include <atomic>
 #include <emscripten/emscripten.h>
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
+#include <pthread.h>
 
 DEFINE_LOG_CATEGORY_STATIC(LogAudioMixerWebAudio, Log, All);
 
@@ -318,7 +324,10 @@ namespace Audio
 			{
 				bStop.store(false);
 				State[3].store(1);
-				Feeder = FRunnableThread::Create(&FeederRunnable, TEXT("WebAudioFeeder"), 128 * 1024, TPri_AboveNormal);
+				if (!WantsAudioThread() || !StartAudioThread())
+				{
+					Feeder = FRunnableThread::Create(&FeederRunnable, TEXT("WebAudioFeeder"), 128 * 1024, TPri_AboveNormal);
+				}
 			}
 			else
 			{
@@ -334,7 +343,15 @@ namespace Audio
 			{
 				return true;
 			}
-			if (Feeder)
+			if (bAudioThreadRunning)
+			{
+				bStop.store(true);
+				pthread_join(AudioThread, nullptr);
+				bAudioThreadRunning = false;
+				State[3].store(0);
+				bAudioThread = false;   // the mixer's suspended fake render thread ends with StopGeneratingAudio
+			}
+			else if (Feeder)
 			{
 				bStop.store(true);
 				Feeder->WaitForCompletion();
@@ -365,7 +382,8 @@ namespace Audio
 		/** The project's Wasm target settings (AudioMaxChannels and the rest), as Wasapi and SDL read theirs: the engine
 		 *  default of 32 voices culled the collapse's layers (the game sets 96 on Windows). Single-threaded (iOS, -nothreading)
 		 *  SingleThreadedAudioSampleRate and SingleThreadedAudioMaxChannels in the same section, when set, replace
-		 *  AudioSampleRate and AudioMaxChannels: the mixer then renders on the game thread inside the phone's tab budget */
+		 *  AudioSampleRate and AudioMaxChannels: the mixer then renders on the game thread inside the phone's tab budget (or on
+		 *  the one audio thread, -WebAudioThread, which shares the phone's cores and memory) */
 		virtual FAudioPlatformSettings GetPlatformSettings() const override
 		{
 			const TCHAR* Section = FPlatformProperties::GetRuntimeSettingsClassName();
@@ -399,6 +417,7 @@ namespace Audio
 				return false;
 			}
 			ReadNextBuffer();
+			State[4].store(UnderrunCount);
 			for (uint32 Frame = 0; Frame < Frames; ++Frame)
 			{
 				const uint32 Index = ((Write + Frame) & (RingFrames - 1)) * NumChannels;
@@ -413,7 +432,7 @@ namespace Audio
 		uint32 TargetFill() const
 		{
 			const uint32 Frames = uint32(Staging.Num() / NumChannels);
-			const uint32 Buffers = FPlatformProcess::SupportsMultithreading() ? 3 : 6;
+			const uint32 Buffers = (FPlatformProcess::SupportsMultithreading() || bAudioThread) ? 3 : 6;
 			// at least one worklet render quantum (128 frames) beyond a buffer, or a small callback size (-AudioCallbackBufferFrameSize=16)
 			// leaves the ring below what the worklet needs to play anything; and fed once a frame (single-threaded), at least 125 ms,
 			// more than a game frame, whatever the buffer size (16 frames x 6 is 2 ms)
@@ -431,8 +450,10 @@ namespace Audio
 			if (FPlatformTime::Seconds() >= NextLog)
 			{
 				NextLog = FPlatformTime::Seconds() + 10.0;
-				UE_LOG(LogAudioMixerWebAudio, Display, TEXT("WebAudio: %u frames played, %u written, %d underruns"),
-					uint32(State[0].load()), uint32(State[1].load()), State[2].load());
+				// underruns: worklet callbacks that found the ring empty (a gap); mixer underruns: buffers the feeder took before
+				// the mixer had rendered them (silence written into the ring)
+				UE_LOG(LogAudioMixerWebAudio, Display, TEXT("WebAudio: %u frames played, %u written, %d underruns, %d mixer underruns (%s)"),
+					uint32(State[0].load()), uint32(State[1].load()), State[2].load(), UnderrunCount, FeederName());
 			}
 		}
 
@@ -480,6 +501,91 @@ namespace Audio
 			LogCounters(TickNextLog);
 		}
 
+		/**
+		 * -nothreading with one audio thread (-WebAudioThread, or bSingleThreadedAudioThread in the project's Wasm target settings;
+		 * -NoWebAudioThread turns the setting off): the rest of the engine stays single-threaded
+		 */
+		static bool WantsAudioThread()
+		{
+			if (FPlatformProcess::SupportsMultithreading() || FParse::Param(FCommandLine::Get(), TEXT("NoWebAudioThread")))
+			{
+				return false;
+			}
+			bool bSetting = false;
+			GConfig->GetBool(FPlatformProperties::GetRuntimeSettingsClassName(), TEXT("bSingleThreadedAudioThread"), bSetting, GEngineIni);
+			return bSetting || FParse::Param(FCommandLine::Get(), TEXT("WebAudioThread"));
+		}
+
+		/** With its own audio thread the mixer hands commands to it as to a render thread with threads (this device only) */
+		virtual bool RendersOnOwnThread() const override { return bAudioThread || IAudioMixerPlatformInterface::RendersOnOwnThread(); }
+
+		/**
+		 * One real pthread renders the mixer and feeds the ring (RenderAndFeed) in place of the fake render and feeder threads the
+		 * game thread ticks (FRunnableThread::Create makes only fake threads under -nothreading). The mixer hands it commands through
+		 * RendersOnOwnThread, and renders sources in line (no task-graph workers). Nothing has rendered yet, so the handoff can still
+		 * change here. False (and the game thread keeps rendering) when the thread does not start.
+		 */
+		bool StartAudioThread()
+		{
+			IConsoleVariable* Serial = IConsoleManager::Get().FindConsoleVariable(TEXT("au.DisableParallelSourceProcessing"));
+			if (!Serial || !AudioRenderThread.IsValid())
+			{
+				UE_LOG(LogAudioMixerWebAudio, Warning, TEXT("WebAudio: no audio thread (the mixer has no render thread); the game thread renders"));
+				return false;
+			}
+			const int32 SerialBefore = Serial->GetInt();
+			Serial->Set(1, ECVF_SetByCode);
+			AudioRenderThread->Suspend(true);
+			bAudioThread = true;
+			pthread_attr_t Attr;
+			pthread_attr_init(&Attr);
+			pthread_attr_setstacksize(&Attr, 1024 * 1024);   // what the mixer's render thread gets on threaded Wasm
+			const int Result = pthread_create(&AudioThread, &Attr, [](void* Owner) -> void*
+			{
+				static_cast<FMixerPlatformWebAudio*>(Owner)->RenderAndFeed();
+				return nullptr;
+			}, this);
+			pthread_attr_destroy(&Attr);
+			if (Result != 0)
+			{
+				bAudioThread = false;
+				AudioRenderThread->Suspend(false);
+				Serial->Set(SerialBefore, ECVF_SetByCode);   // the game thread renders as without the audio thread
+				UE_LOG(LogAudioMixerWebAudio, Warning, TEXT("WebAudio: the audio thread did not start (pthread_create %d); the game thread renders"), Result);
+				return false;
+			}
+			bAudioThreadRunning = true;
+			UE_LOG(LogAudioMixerWebAudio, Display, TEXT("WebAudio: one audio thread renders and feeds (the engine runs without threads)"));
+			return true;
+		}
+
+		/** The audio thread: renders mixer buffers until the mixer's queue is full, as its render thread does, and keeps the ring ahead */
+		uint32 RenderAndFeed()
+		{
+			emscripten_set_thread_name(pthread_self(), "WebAudioThread");
+			FScopedFTZFloatMode FTZ;
+			FMemory::SetupTLSCachesOnCurrentThread();
+			double NextLog = FPlatformTime::Seconds() + 10.0;
+			while (!bStop.load())
+			{
+				IAudioMixerPlatformInterface::Tick();
+				if (!FeedOneBuffer(TargetFill()))
+				{
+					FPlatformProcess::SleepNoStats(0.002f);
+				}
+				LogCounters(NextLog);
+			}
+			// As the render thread does when it ends: the source manager's last commands
+			OpenStreamParams.AudioMixer->OnAudioStreamShutdown();
+			FMemory::ClearAndDisableTLSCachesOnCurrentThread();
+			return 0;
+		}
+
+		const TCHAR* FeederName() const
+		{
+			return bAudioThread ? TEXT("audio thread") : FPlatformProcess::SupportsMultithreading() ? TEXT("feeder thread") : TEXT("game thread");
+		}
+
 	private:
 		struct FFeederRunnable : public FRunnable, public FSingleThreadRunnable
 		{
@@ -491,10 +597,13 @@ namespace Audio
 			virtual void Tick() override { Owner->FeedTick(); }
 		};
 		FFeederRunnable FeederRunnable{ this };
+		pthread_t AudioThread{};          // StartAudioThread's thread, while bAudioThreadRunning
+		std::atomic<bool> bAudioThread{ false };   // this device renders and feeds on AudioThread (RendersOnOwnThread, read by the mixer on both threads)
+		bool bAudioThreadRunning = false;
 		double TickNextLog = 0.0;   // FeedTick's next counters line
 		struct FShared
 		{
-			std::atomic<int32> State[4];              // frames read, frames written, underruns, running (2 stop, 3 stopped)
+			std::atomic<int32> State[5];              // frames read, frames written, underruns, running (2 stop, 3 stopped), mixer underruns
 			float Ring[RingFrames * NumChannels];     // stereo frames
 		};
 		FShared* Shared = nullptr;    // shared with the worklet (Freed by ReleaseShared only)

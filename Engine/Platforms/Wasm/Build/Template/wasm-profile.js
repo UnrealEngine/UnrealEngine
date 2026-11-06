@@ -13,9 +13,14 @@
 //           (-WasmInitialMemoryMB to -WasmMaximumMemoryMB) and the glue must take it (wasmMemory in INCOMING_MODULE_JS_API,
 //           WasmToolChain.cs): the loader sets it only on a game script that does not refuse it
 //   pool    the pthread pool's size, in place of the link's expression
+//   audio   audio=thread: one audio thread for the single-threaded engine (iOS, below)
 //   fps     a frame cap: the lower of it and the display's rate becomes a ceiling on the game's frame rate (-WebFrameRateLimit=: the
 //           engine's page bridge holds t.MaxFPS at or below it, so later settings updates cannot lift it; a lower limit stays)
 // and <meta name="ue-args-<name>"> has the profile's engine arguments (a device profile with -dp=, a starting resolution).
+// audioThread: on iOS, where the engine runs without threads, one pthread of its own renders and plays the sound
+// (-WebAudioThread, AudioMixerWebAudio.cpp), so it plays on through long frames; the link's iOS pool grows by one for it.
+// ?audiothread=1|0, else <meta name="ue-audio-thread" content="1"> (UAT: bSingleThreadedAudioThread), else the profile's audio=thread.
+// Not with ?threads=1 (a threaded engine has its own audio threads)
 // applyMemory(Module) gives the loader's Module the fixed memory; describe() is the PAGE PROFILE line
 (() => {
   const query = new URLSearchParams(location.search);
@@ -47,18 +52,23 @@
   // MB to 64 KiB pages; applyMemory caps a size at 4 GiB for a build whose Memory64 was lowered (the most 32-bit addresses map),
   // a 64-bit memory takes larger sizes up to what the browser reserves
   const memoryPages = (settings.get('memory') || '').split('/').map(whole).filter(Boolean).map((mb) => mb * 16);
+  const audioAsked = query.get('audiothread');
+  const audioMeta = document.querySelector('meta[name=ue-audio-thread]');
+  const audioWanted = audioAsked === '1' || (audioAsked !== '0'
+    && ((audioMeta && audioMeta.content.trim() === '1') || settings.get('audio') === 'thread'));
   const profile = {
     name,
     forced: !!forced,
     memoryPages,
     poolSize: pool(settings.get('pool')),
     fps: whole(settings.get('fps')),
+    audioThread: name === 'ios' && query.get('threads') !== '1' && audioWanted,
     reserved: 0,   // the pages applyMemory reserved (0: the link's own memory)
   };
-  profile.configured = memoryPages.length > 0 || !!profile.poolSize || !!profile.fps || poolRefused !== null || !!askRefused;
+  profile.configured = memoryPages.length > 0 || !!profile.poolSize || !!profile.fps || poolRefused !== null || !!askRefused || profile.audioThread;
   profile.describe = () => `PAGE PROFILE ${name}${profile.forced ? ' (forced)' : ''} memory=${profile.reserved ? (profile.reserved / 16) + ' MB fixed' : 'link default'}`
     + ` pool=${profile.poolSize || 'link default'}${poolRefused !== null ? ` (pool=${poolRefused} refused: not a whole number from 1 to 128)` : ''}`
-    + ` fps=${profile.fps || 'display rate'}${askRefused}`;
+    + ` fps=${profile.fps || 'display rate'}${askRefused}${profile.audioThread ? ' audio=thread' : ''}`;
   // Module.wasmMemory, shared (the build has threads), 64-bit addressed unless the build's Memory64 was lowered at link
   profile.applyMemory = (Module, options) => {
     if (!memoryPages.length) return false;

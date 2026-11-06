@@ -1365,6 +1365,7 @@ public class WasmPlatform : Platform
 			("bIOSEnableSound", "ue-sound-ios", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
 			("bAndroidEnableSound", "ue-sound-android", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
 			("bDesktopEnableSound", "ue-sound-desktop", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+			("bSingleThreadedAudioThread", "ue-audio-thread", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
 			("IOSPthreadPoolSize", "ue-pool-ios", PoolMeta),
 			("AndroidPthreadPoolSize", "ue-pool-android", PoolMeta),
 			("DesktopPthreadPoolSize", "ue-pool-desktop", PoolMeta),

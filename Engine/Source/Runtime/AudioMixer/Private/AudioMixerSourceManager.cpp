@@ -863,6 +863,12 @@ namespace Audio
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
+	static bool IsRenderingOnOwnThread(const FMixerDevice* MixerDevice)
+	{
+		const IAudioMixerPlatformInterface* Platform = MixerDevice ? MixerDevice->GetAudioMixerPlatform() : nullptr;
+		return Platform ? Platform->RendersOnOwnThread() : FPlatformProcess::SupportsMultithreading();
+	}
+
 	void FMixerSourceManager::Update(bool bTimedOut)
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
@@ -878,7 +884,7 @@ namespace Audio
 		}
 #endif
 
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread(MixerDevice))
 		{
 			// If the command was triggered, then we want to do a swap of command buffers
 			if (CommandsProcessedEvent->Wait(0))
@@ -3913,7 +3919,7 @@ namespace Audio
 
 		RenderThreadPhase = ESourceManagerRenderThreadPhase::Begin;
 
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread(MixerDevice))
 		{
 			// Get the this blocks commands before rendering audio
 			PumpCommandQueue();
@@ -4137,7 +4143,7 @@ namespace Audio
 		AudioRenderThreadId = FPlatformTLS::GetCurrentThreadId();
 
 		// If we're already triggered, we need to wait for the audio thread to reset it before pumping
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread(MixerDevice))
 		{
 			if (CommandsProcessedEvent->Wait(0))
 			{
@@ -4205,7 +4211,7 @@ namespace Audio
 		Commands.SourceCommandQueue = MoveTemp(DelayedCommands);
 		Commands.SourceCommandQueue.Reserve(GetCommandBufferInitialCapacity());
 
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread(MixerDevice))
 		{
 			check(CommandsProcessedEvent != nullptr);
 			CommandsProcessedEvent->Trigger();
