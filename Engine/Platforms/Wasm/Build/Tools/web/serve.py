@@ -207,7 +207,10 @@ class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep-alive: the fetch backend issues many small range requests
     immutable = False
     log_json = None  # an open file: one JSON line per response, for load_report.py
-    in_flight = 0  # responses between their request and their last byte (heartbeat())
+    in_flight = 0  # responses between their request and their last byte (the status page, /__ue/inflight)
+    started = 0  # responses begun and ended since the server started (the same page)
+    ended = 0
+    peak = 0  # the most responses in flight at once since the server started (the same page)
     in_flight_lock = threading.Lock()
     log_lock = threading.Lock()
     shaper: Shaper | None = None
@@ -215,8 +218,13 @@ class Handler(SimpleHTTPRequestHandler):
     game: GameRun | None = None
 
     def log_message(self, fmt, *args):  # quieter than the default: one line per request on stderr
-        if self.game is not None and self.path.split("?")[0].endswith("/__ue/log"):
+        # a request line that did not parse (400, 414, 505) is logged before it has a path, and command is reset to None
+        # for every new request line, so a malformed request on a kept-alive connection has no stale path either
+        path = self.path.split("?")[0] if getattr(self, "command", None) else ""
+        if self.game is not None and path.endswith("/__ue/log"):
             return  # the forwarded lines themselves are the output
+        if path == "/__ue/inflight":
+            return  # polled twice a second while a run settles
         sys.stderr.write("serve: " + (fmt % args) + "\n")
 
     def _common_headers(self, path: Path):
@@ -249,6 +257,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if self.path.split("?")[0] == "/__ue/inflight":
+            self._in_flight()
+            return
         self._serve(head=False)
 
     def do_POST(self):
@@ -276,6 +287,20 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Connection", "close")
         self.end_headers()
 
+    def _in_flight(self):
+        """The responses in flight now, how many began and ended, and the most at once, as JSON: a reader waiting for the
+        server to go quiet (run_page.py --settle-status) reads this, because the byte log gets a response's line only when
+        its last byte is sent (at 50 Mbit/s one container outlasts the quiet period: cold visits of a pair ended mid-download)"""
+        with Handler.in_flight_lock:
+            body = json.dumps({"in_flight": Handler.in_flight, "started": Handler.started, "ended": Handler.ended,
+                               "peak": Handler.peak}).encode()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _session(self):
         """Hold the page's session request: an event stream of comment lines, one a second. A write fails once the page is
         gone, which is how a closed tab is noticed even when its timers are throttled or the browser was killed."""
@@ -297,6 +322,20 @@ class Handler(SimpleHTTPRequestHandler):
             self.sessions.leave()
 
     def _serve(self, head: bool):
+        # in flight from the request's first step (resolving and reading the file, the headers) to its last byte, so
+        # /__ue/inflight never reads quiet while a response is pending
+        with Handler.in_flight_lock:
+            Handler.in_flight += 1
+            Handler.started += 1
+            Handler.peak = max(Handler.peak, Handler.in_flight)
+        try:
+            self._respond(head)
+        finally:
+            with Handler.in_flight_lock:
+                Handler.in_flight -= 1
+                Handler.ended += 1
+
+    def _respond(self, head: bool):
         path = self._resolve()
         if path is None:
             self.send_response(HTTPStatus.NOT_FOUND)
@@ -338,15 +377,12 @@ class Handler(SimpleHTTPRequestHandler):
             return
         started = time.time()
         sent = 0
-        with Handler.in_flight_lock:
-            Handler.in_flight += 1  # the log heartbeat (heartbeat()) runs while this is above zero
         try:
             if self.shaper is not None:
                 time.sleep(self.shaper.rtt)  # the request's round trip, before the first byte
             sent = self._send_body(body_path, first, length)
         finally:
-            with Handler.in_flight_lock:
-                Handler.in_flight -= 1
+            # the log line before _serve drops the count, so a reader that sees it drop also finds the response in the log
             self._log_response(path, range_header, sent, encoding, started)
 
     def _log_response(self, path: Path, range_header: str | None, sent: int, encoding: str | None, started: float):
@@ -370,24 +406,10 @@ class Handler(SimpleHTTPRequestHandler):
                     self.shaper.wait(len(chunk))
                 try:
                     self.wfile.write(chunk)
-                except (BrokenPipeError, ConnectionResetError):
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):  # the client went away (Windows: aborted)
                     break
                 remaining -= len(chunk)
         return length - remaining
-
-
-def heartbeat(log_path: str) -> None:
-    """While any response is in flight (its round trip, a shaper wait, a blocked write), touch the log file once a second,
-    so a reader waiting for the server to go quiet (run_page.py --settle-log) sees a long whole-file load: the log gets
-    its line only when a response ends, and at 50 Mbit/s one container takes longer than the quiet period (cold visits
-    of a pair ended mid-download and the warm visit fetched the rest again)"""
-    while True:
-        time.sleep(1.0)
-        if Handler.in_flight > 0:
-            try:
-                os.utime(log_path)
-            except OSError:
-                pass
 
 
 class StageServer(ThreadingHTTPServer):
@@ -419,41 +441,120 @@ class TLSServer(StageServer):
         super().handle_error(request, client_address)
 
 
+_TLS_NO_CHECK = None
+
+
+def http_get(url: str, limit_s: float, max_bytes: int = 1 << 16, method: str = "GET") -> tuple[int, bytes] | None:
+    """One request to a server on this computer or the LAN, with a single deadline of limit_s seconds over name
+    resolution, connect, send, the status line, the headers and the body: (status, body), or None when no whole answer
+    came in time (refused, reset, timed out, not HTTP, a body cut short or longer than max_bytes, no Content-Length on a
+    GET). No proxy and no redirect: a 3xx comes back as its status. Over HTTPS the certificate is not checked: these
+    are the stage's own servers, often with a certificate the tester made (--tls-cert). HEAD returns an empty body."""
+    import ipaddress
+    import urllib.parse
+    global _TLS_NO_CHECK
+    deadline = time.monotonic() + limit_s
+    left = lambda: deadline - time.monotonic()
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, secure = parts.hostname or "127.0.0.1", parts.scheme == "https"
+        port = parts.port or (443 if secure else 80)
+        try:
+            addresses = [(ipaddress.ip_address(host).version, host)]
+        except ValueError:  # a name: resolve it on a thread, so a slow resolver also meets the deadline
+            found: list = []
+            resolver = threading.Thread(target=lambda: found.extend(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)),
+                                        daemon=True)
+            resolver.start()
+            resolver.join(max(0.0, left()))
+            # IPv4 first: this computer's servers bind 127.0.0.1, and Windows refuses a ::1 connect only after about 2 s
+            addresses = sorted(((4 if family == socket.AF_INET else 6, info[0]) for family, _, _, _, info in found),
+                               key=lambda a: a[0] != 4)
+        connection = None
+        for _, address in addresses:  # each address gets only the time that is left
+            if left() <= 0:
+                return None
+            try:
+                connection = socket.create_connection((address, port), timeout=left())
+                break
+            except OSError:
+                connection = None
+        if connection is None or left() <= 0:
+            return None
+        with connection:
+            stream = connection
+            if secure:
+                if _TLS_NO_CHECK is None:
+                    context = ssl.create_default_context()
+                    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+                    _TLS_NO_CHECK = context
+                connection.settimeout(max(0.001, left()))
+                stream = _TLS_NO_CHECK.wrap_socket(connection, server_hostname=host)
+            stream.settimeout(max(0.001, left()))
+            target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+            stream.sendall(f"{method} {target} HTTP/1.0\r\nHost: {parts.netloc}\r\nConnection: close\r\n\r\n".encode("ascii"))
+            data, need = bytearray(), None  # need: the whole answer's length, once the headers say it
+            while need is None or len(data) < need:
+                if left() <= 0 or len(data) > max_bytes + 65536:  # too slow, or more than the headers and the body
+                    return None
+                stream.settimeout(left())
+                chunk = stream.recv(65536)
+                if not chunk:
+                    break  # the server closed: a body without Content-Length ends here
+                data += chunk
+                if need is None and b"\r\n\r\n" in data:
+                    head = data.partition(b"\r\n\r\n")[0].decode("latin-1").split("\r\n")
+                    code = head[0].split()[1] if len(head[0].split()) > 1 else ""
+                    length = next((line.split(":", 1)[1].strip() for line in head[1:] if line.lower().startswith("content-length:")), None)
+                    if method == "HEAD" or code in ("204", "304") or code.startswith("1"):
+                        need = len(data.partition(b"\r\n\r\n")[0]) + 4  # no body by definition (RFC 9110)
+                    elif length is not None and length.isdigit():
+                        need = len(data.partition(b"\r\n\r\n")[0]) + 4 + int(length)
+        head, separator, body = bytes(data).partition(b"\r\n\r\n")
+        lines = head.decode("latin-1").split("\r\n")
+        status = lines[0].split()
+        if not separator or len(status) < 2 or not status[0].startswith("HTTP/") or not status[1].isdigit():
+            return None
+        if method == "HEAD" or status[1] in ("204", "304") or status[1].startswith("1"):
+            return int(status[1]), b""
+        length = next((line.split(":", 1)[1].strip() for line in lines[1:] if line.lower().startswith("content-length:")), None)
+        if length is None or not length.isdigit() or len(body) != int(length) or len(body) > max_bytes:
+            return None  # cut short, longer than it said, too long, or no length to check it by
+        return int(status[1]), body
+    except Exception:  # refused, reset, timed out, TLS, a bad URL, port or name: no answer, never an error for the caller
+        return None
+
+
 def _serves_same_stage(bind: str, port: int, root: str) -> bool:
     """True when the server on this port answers each of this stage's root files byte for byte (--port-tries).
     wasm-cache.json checks the game's files by sha1 but lists none at the root, so the page's own files (index.html, sw.js,
-    the scripts) are compared too: two stages of the same game data with different pages are different stages."""
-    import http.client
+    the scripts) are compared too: two stages of the same game data with different pages are different stages. At most
+    10 s in all (http_get: one deadline over each whole exchange)."""
     import urllib.parse
-    import urllib.request
+    deadline = time.monotonic() + 10.0
+    host = "127.0.0.1" if bind in ("0.0.0.0", "") else bind
     try:
-        host = "127.0.0.1" if bind in ("0.0.0.0", "") else bind
         names = sorted(entry.name for entry in os.scandir(root) if entry.is_file() and not entry.name.endswith(".br"))
-        if "wasm-cache.json" not in names:
-            return False
-        for name in names:
+    except OSError:
+        return False
+    if "wasm-cache.json" not in names:
+        return False
+    for name in names:
+        try:
             with open(os.path.join(root, name), "rb") as handle:
                 mine = handle.read()
-            with urllib.request.urlopen(f"http://{host}:{port}/{urllib.parse.quote(name)}", timeout=2) as response:
-                if response.read() != mine:
-                    return False
-        return True
-    except (OSError, ValueError, http.client.HTTPException):   # HTTPException: not an HTTP server (BadStatusLine)
-        return False
+        except OSError:
+            return False
+        answer = http_get(f"http://{host}:{port}/{urllib.parse.quote(name)}", deadline - time.monotonic(), len(mine))
+        if answer != (HTTPStatus.OK, mine):
+            return False
+    return True
 
 
 def _hold(bind: str, port: int) -> bool:
     """True when the server on this port tracks sessions and has agreed to stay up for a page about to open (/__ue/hold)."""
-    import http.client
-    try:
-        connection = http.client.HTTPConnection("127.0.0.1" if bind in ("0.0.0.0", "") else bind, port, timeout=2)
-        try:
-            connection.request("GET", "/__ue/hold")
-            return connection.getresponse().status == HTTPStatus.NO_CONTENT
-        finally:
-            connection.close()
-    except (OSError, http.client.HTTPException):
-        return False
+    answer = http_get(f"http://{'127.0.0.1' if bind in ('0.0.0.0', '') else bind}:{port}/__ue/hold", 2.0, 0)
+    return answer is not None and answer[0] == HTTPStatus.NO_CONTENT
 
 
 def main(argv=None) -> int:
@@ -496,7 +597,6 @@ def main(argv=None) -> int:
     Handler.immutable = args.immutable
     if args.log_json:
         Handler.log_json = open(args.log_json, "a", encoding="utf-8")
-        threading.Thread(target=heartbeat, args=(args.log_json,), daemon=True).start()
 
     def factory(*handler_args, **handler_kwargs):
         return Handler(*handler_args, directory=root, **handler_kwargs)

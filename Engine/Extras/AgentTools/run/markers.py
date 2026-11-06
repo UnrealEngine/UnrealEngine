@@ -186,6 +186,61 @@ def errors(found: list[dict]) -> list:
     return [m["fields"][0] if m["fields"] else None for m in found if m["kind"] == "ERROR"]
 
 
+PAGE_FRAME_CAP = re.compile(r"-ini:Engine:\[ConsoleVariables\]:t\.MaxFPS=\d+", re.I)  # the web page's own frame cap
+
+
+def ignored_ini(error) -> bool:
+    """True for the build's `UE_RUN ERROR {"kind": "ignored_switch", "switch": "-ini:"}` (error: the marker's field, parsed
+    JSON or its text). Shipping and Test builds print it for any -ini: on the command line."""
+    if isinstance(error, str):
+        try:
+            error = json.loads(error)
+        except ValueError:
+            return False
+    return isinstance(error, dict) and error.get("kind") == "ignored_switch" and str(error.get("switch", "")).lower() == "-ini:"
+
+
+def page_frame_cap_only(command_line) -> bool:
+    """True when every -ini: on the build's own command line (its UE_RUN CONFIG command_line, printed right after the
+    ignored_switch marker) is the web page's frame cap, -ini:Engine:[ConsoleVariables]:t.MaxFPS=<display rate>, which the
+    page adds to every start. Then an ignored_switch -ini: is about that cap only: a note, not a failure. Any other -ini:,
+    from the run's arguments or a page or project setting, keeps it an error; so does an unknown command line."""
+    if not isinstance(command_line, str):
+        return False
+    # quotes do not hide a token: "-ini:..." counts as -ini:..., and a quoted value is never the bare cap
+    tokens = [t for t in command_line.split() if t.lstrip('"').lower().startswith("-ini:")]
+    return bool(tokens) and all(PAGE_FRAME_CAP.fullmatch(t) for t in tokens)
+
+
+def is_engine_config(marker: dict) -> bool:
+    """The engine's UE_RUN CONFIG (ConfigProvenance: build, command line, frame cvars), not one the web page prints."""
+    return (marker["kind"] == "CONFIG" and bool(marker["fields"]) and isinstance(marker["fields"][0], dict)
+            and "build" in marker["fields"][0])
+
+
+def excused_errors(found: list[dict], page_args) -> list[bool]:
+    """One flag per ERROR marker, in order: True for an ignored -ini: that only the web page's frame cap explains. That
+    boot's own command line (the engine's UE_RUN CONFIG right after it, before any new page load) has the cap as its
+    only -ini: (page_frame_cap_only), and
+    the run's own arguments, page_args (what the harness put in the page's ?args=, "" for none; None for a run without
+    the web page, e.g. a native run), hold no -ini:, so the cap is the page's and not the run's. run_page's live check and
+    result.json both decide through here."""
+    flags = []
+    for at, m in enumerate(found):
+        if m["kind"] != "ERROR":
+            continue
+        excused = False
+        if isinstance(page_args, str) and "-ini:" not in page_args.lower() and m["fields"] and ignored_ini(m["fields"][0]):
+            # the engine's own CONFIG (it has "build"; the page prints others) right after the marker; a new page load
+            # (BOOT page) first means that boot printed none: not excused
+            config = next((n for n in found[at + 1:] if is_engine_config(n) or (n["kind"] == "BOOT" and n["fields"][:1] == ["page"])),
+                          None)
+            if config is not None and config["kind"] == "CONFIG":
+                excused = page_frame_cap_only(config["fields"][0].get("command_line"))
+        flags.append(excused)
+    return flags
+
+
 def stub_hits(found: list[dict]) -> dict[str, int]:
     stubs: dict[str, int] = {}
     for m in found:

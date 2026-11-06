@@ -7,6 +7,8 @@ Usage:
          [--insights [--trace-server <ip>:<port>]] [--expect-tier forward|mobile|deferred|desktop] ...
   python webrun.py run --url http://127.0.0.1:8800/index.html --fixture <fixture> --out <dir> ...
          (a page served elsewhere: no byte log, so no bytes in result.json)
+  python webrun.py stage-program --program <Program> --out <dir> [--binaries <dir>]
+         (a Wasm test program, WasmSmoke, WasmRuntimeTest or WebGPUHello, with a page: then `run --stage <dir> --fixture smoke`)
   python webrun.py stamp --stage <dir> --tree <tree> --config Shipping|Development|Test
   python webrun.py verify --stage <dir>          (the stage, or an uploaded copy, against its stamp's hashes)
   python webrun.py upgrade <run dir> ...         (rebuild result.json v1 in place)
@@ -72,6 +74,7 @@ sys.path.insert(0, str(CORE))
 import fixtures as F  # noqa: E402
 import markers as M  # noqa: E402
 import result_v1  # noqa: E402
+import serve as stage_server  # noqa: E402  (one_load's `serve` is the server's command line)
 
 LEAN_TRACE = ("-*,devtools.timeline,disabled-by-default-devtools.timeline,v8.execute,disabled-by-default-v8.cpu_profiler,"
               "blink.user_timing")  # --trace-categories lean: what a CPU profile of the start-up needs
@@ -137,9 +140,36 @@ def config_of(name: str) -> str:
     return match.group(1) if match else "Development"
 
 
+CONFIGS = ("Development", "Test", "Shipping", "DebugGame", "Debug")  # UBT's names, for every subcommand that takes one
+PROGRAM_RECORD = "program-stage.json"  # stage-program: {"program", "config", "js", "files"} of a Wasm test program's stage
+PROGRAM_STAGING = "program-stage.staging"  # present while stage-program changes the folder (never trusted, may be restaged)
+
+
+def program_stage(stage: Path | None) -> dict | None:
+    """The stage's program record (stage-program), only while the folder is still that program's stage: no game stage
+    files (wasm-manifest.json, wasm-cache.json), the recorded .js and its .wasm there, and index.html loading that .js.
+    Every reader of the record (game_binaries, project_of, stage-program's own --out check) goes through here."""
+    if stage is None or any((stage / name).is_file() for name in ("wasm-manifest.json", "wasm-cache.json", PROGRAM_STAGING)):
+        return None
+    record = result_v1._load(stage / PROGRAM_RECORD)
+    if not (isinstance(record, dict) and isinstance(record.get("program"), str) and isinstance(record.get("js"), str)
+            and re.fullmatch(r"[A-Za-z0-9_]+(?:-Wasm-\w+)?\.js", record["js"])):
+        return None
+    js = stage / record["js"]
+    try:
+        page = (stage / "index.html").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return record if js.is_file() and js.with_suffix(".wasm").is_file() and f'src="{record["js"]}"' in page else None
+
+
 def game_binaries(stage: Path) -> list[Path]:
     """The game's .js files the page can load, in wasm-manifest.json order: wasm-loader.js loads the first one listed under
-    <Project>/Binaries/Wasm/, and Emscripten then loads the .wasm of the same name."""
+    <Project>/Binaries/Wasm/, and Emscripten then loads the .wasm of the same name. A test program's stage
+    (stage-program) has its one .js (program_stage)."""
+    program = program_stage(stage)
+    if program is not None:
+        return [stage / program["js"]]
     manifest = result_v1._load(stage / "wasm-manifest.json") or []
     listed = [stage / f["url"] for f in manifest if isinstance(f, dict)
               and re.match(r"^[^/]+/Binaries/Wasm/[^/]+\.js$", f.get("url", ""))]
@@ -150,6 +180,9 @@ def project_of(stage: Path | None) -> str:
     """The project folder the stage's game binary lives in (OPFS holds that project's Saved folder at its root)."""
     if stage is None:
         return "UE59WebTest"
+    program = program_stage(stage)
+    if program is not None:
+        return program["program"]  # a test program mounts /<Program>/Saved, the target name (WasmFS paths keep case)
     scripts = game_binaries(stage)
     if scripts:
         return scripts[0].relative_to(stage).parts[0]
@@ -400,12 +433,12 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
         for _ in range(0 if args.url else 50):
             if server.poll() is not None:
                 break  # serve.py exited (a busy port, a bad --root): no point waiting
-            try:
-                urllib.request.urlopen(f"http://127.0.0.1:{port}/index.html", timeout=1).read(1)
+            # stage_server.http_get: one 1 s deadline over the whole exchange, no proxy, no redirect (a 3xx is not this server)
+            answer = stage_server.http_get(f"http://127.0.0.1:{port}/index.html", 1.0, method="HEAD")
+            if answer is not None and answer[0] == 200:
                 up = True
                 break
-            except OSError:
-                time.sleep(0.2)
+            time.sleep(0.2)
         if not up:
             code = server.poll()
             server.terminate()
@@ -459,7 +492,9 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
         if (context.get("profile") in ("cold", "prime") and args.profile != "cold" and not args.url
                 and args.cold_settle_max != 0):
             # the first load of a pair caches everything before the warm load (--cold-settle-max 0: leave at once)
-            page += ["--settle-log", str(log), "--settle-max", str(args.cold_settle_max if args.cold_settle_max else 180)]
+            # this run started that serve.py, so its status page is known to exist: an unread count is busy, not quiet
+            page += ["--settle-log", str(log), "--settle-status", f"http://127.0.0.1:{port}/__ue/inflight",
+                     "--settle-max", str(args.cold_settle_max if args.cold_settle_max else 180)]
         restore = set_affinity(args.cpus)
         try:
             child = subprocess.Popen(page)
@@ -522,6 +557,9 @@ def cmd_run(args) -> int:
         if not (stage / "index.html").is_file():
             print(f"webrun: no index.html in {stage}", file=sys.stderr)
             return 2
+        if (stage / PROGRAM_STAGING).is_file():
+            print(f"webrun: {stage} is a test program stage that stage-program did not finish; stage it again", file=sys.stderr)
+            return 2
         args.stage = str(stage)
     project = args.project or project_of(stage)
     saved = F.saved_web(data, project)
@@ -583,6 +621,134 @@ def stage_hashes(stage: Path) -> dict[str, str]:
 def stage_digest(files: dict[str, str]) -> str:
     """One sha1 for a whole stage: of its sorted 'path sha1' lines (so a runner can compare an upload in one value)."""
     return hashlib.sha1("".join(f"{path} {digest}\n" for path, digest in sorted(files.items())).encode()).hexdigest()
+
+
+# The page of a Wasm test program (stage-program). UAT writes a game's page from Build/Template, but programs have no
+# project to stage. A program linked with bNodeSmoke (WasmSmoke, WasmRuntimeTest) reads the global Module; one linked for
+# the browser (WebGPUHello) exports createUEModule, which takes it. The page's ?args= is the command line, and
+# Module.wasmManifest lists the fetch-backed files (WasmSmoke's file check reads /WasmSmoke/Content/Paks/test.bin). A
+# script that does not load ends the run at once (UE_RUN ERROR) instead of at the fixture's timeout.
+PROGRAM_PAGE = """<!doctype html>
+<html><head><meta charset="utf-8"><title>{program}</title><link rel="icon" href="data:,"></head>
+<body>
+<canvas id="canvas" width="640" height="360"></canvas>
+<script>
+// ?args= split as the game page splits it (wasm-loader.js splitArgs): spaces outside double quotes end a token, the quotes
+// go, and the engine's command line quotes a value with a space again
+function splitArgs(text) {{
+  const out = [];
+  let current = '', quoted = false, started = false;
+  for (const ch of String(text || '')) {{
+    if (ch === '"') {{ quoted = !quoted; started = true; continue; }}
+    if (!quoted && /\\s/.test(ch)) {{ if (started) out.push(current); current = ''; started = false; continue; }}
+    current += ch;
+    started = true;
+  }}
+  if (started) out.push(current);
+  return out;
+}}
+var Module = {{
+  arguments: splitArgs(new URLSearchParams(location.search).get('args') || '-log'),
+  canvas: document.getElementById('canvas'),
+  wasmManifest: {manifest},
+  print: function (text) {{ console.log(text); }},
+  printErr: function (text) {{ console.error(text); }}
+}};
+</script>
+<script src="{js}" onerror="console.log('UE_RUN ERROR could not load {js}')"></script>
+<script>if (typeof createUEModule === 'function') createUEModule(Module);</script>
+</body></html>
+"""
+
+
+FETCH_TEST_PROGRAMS = {"WasmSmoke"}  # programs whose file check reads <Program>/Content/Paks/test.bin through fetch
+
+
+def cmd_stage_program(args) -> int:
+    """Copy a built Wasm test program (its .js, .wasm and any .data, with UBT's names) into --out with a page that starts
+    it and program-stage.json (program, configuration, .js: run, stamp, verify and result.json read it), and for a program
+    with a fetch-backed file check, its test file (8 MiB, byte i = (i * 31 + 7) mod 251)."""
+    if not re.fullmatch(r"[A-Za-z0-9_]+", args.program):
+        print(f"webrun stage-program: --program takes a target name (got {args.program!r})", file=sys.stderr)
+        return 2
+    binaries = Path(args.binaries).resolve() if args.binaries else HERE.parents[2] / "Binaries" / "Wasm"
+    out = Path(args.out).resolve()
+    if out == binaries:
+        print("webrun stage-program: --out must be another folder than --binaries", file=sys.stderr)
+        return 2
+    # an empty or new folder, an earlier program stage, or one an interrupted stage-program left (its staging marker):
+    # those are restaged in place; anything else keeps its own files
+    interrupted = (out / PROGRAM_STAGING).is_file() and not any(
+        (out / name).is_file() for name in ("wasm-manifest.json", "wasm-cache.json"))
+    if out.exists() and (not out.is_dir() or (any(out.iterdir()) and program_stage(out) is None and not interrupted)):
+        print(f"webrun stage-program: {out} is not empty and not a program stage; stage the program into an empty folder",
+              file=sys.stderr)
+        return 2
+    # UBT's name: <Program>.js for Development, <Program>-Wasm-<Config>.js otherwise. The spelling on disk is the target's,
+    # and it is used for everything (the .js loads its .wasm by that name, and the program mounts /<Program>/ by it)
+    wanted = (args.program if args.config == "Development" else f"{args.program}-Wasm-{args.config}") + ".js"
+    try:
+        found = [entry.name for entry in os.scandir(binaries) if entry.is_file() and entry.name.lower() == wanted.lower()]
+    except OSError:
+        found = []
+    js = binaries / found[0] if found else None
+    if js is None or not js.with_suffix(".wasm").is_file():
+        print(f"webrun stage-program: no {wanted} and .wasm in {binaries} (build it first: Build.bat {args.program} Wasm "
+              f"{args.config})", file=sys.stderr)
+        return 2
+    program = js.stem.split("-Wasm-")[0]
+    previous = program_stage(out) or result_v1._load(out / PROGRAM_RECORD) or {}
+    old_js = previous.get("js") if isinstance(previous.get("js"), str) else None
+    earlier = [f for f in previous.get("files", []) if isinstance(f, str)] if isinstance(previous.get("files"), list) else (
+        [old_js, old_js[:-3] + ".wasm", old_js[:-3] + ".data"] if old_js else [])
+    marker = result_v1._load(out / PROGRAM_STAGING)  # an interrupted run's list of files that may still be here
+    earlier += [f for f in (marker.get("earlier", []) if isinstance(marker, dict) else []) if isinstance(f, str)]
+    out.mkdir(parents=True, exist_ok=True)
+    # A staging marker goes in first (program_stage trusts no folder that has it, and stage-program may restage it, so an
+    # interrupted run never leaves a folder that is refused or trusted half-made). Every new file is written as
+    # <name>.partial, the stamp of what was there goes, the files move into place with the record last, the earlier
+    # program's other files go, and the marker last of all
+    (out / PROGRAM_STAGING).write_text(json.dumps({"note": "stage-program is changing this folder", "earlier": earlier},
+                                                  indent=1), encoding="utf-8")
+    for leftover in out.rglob("*.partial"):  # an interrupted run's
+        leftover.unlink(missing_ok=True)
+    writes: list[tuple[Path, Path]] = []
+
+    def stage_file(name: str, data: bytes | None = None, source: Path | None = None) -> None:
+        target = out / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".partial")
+        shutil.copyfile(source, partial) if source is not None else partial.write_bytes(data)
+        writes.append((partial, target))
+
+    new_files = [source for source in (js, js.with_suffix(".wasm"), js.with_suffix(".data")) if source.is_file()]
+    for source in new_files:
+        stage_file(source.name, source=source)
+    manifest = []
+    if program in FETCH_TEST_PROGRAMS:
+        test = f"{program}/Content/Paks/test.bin"
+        period = bytes((i * 31 + 7) % 251 for i in range(251))
+        stage_file(test, (period * (8 * 1048576 // 251 + 1))[:8 * 1048576])
+        manifest.append({"path": "/" + test, "url": test})
+    stage_file("index.html", PROGRAM_PAGE.format(program=program, js=js.name, manifest=json.dumps(manifest)).encode("utf-8"))
+    files = sorted(target.relative_to(out).as_posix() for _, target in writes) + [PROGRAM_RECORD]
+    stage_file(PROGRAM_RECORD, json.dumps({"program": program, "config": args.config, "js": js.name, "files": files},
+                                          indent=1).encode("utf-8"))
+    # the marker now also lists this run's files: if it stops during the swap, the next run removes what it does not stage
+    (out / PROGRAM_STAGING).write_text(json.dumps({"note": "stage-program is changing this folder",
+                                                   "earlier": earlier + files}, indent=1), encoding="utf-8")
+    (out / "build-stamp.json").unlink(missing_ok=True)
+    for partial, target in writes:  # the record is the last of these
+        os.replace(partial, target)
+    # the earlier programs' files that this one does not have (records list them; older records name only the script)
+    for rel in earlier:
+        stale = out / rel
+        if rel.casefold() not in {f.casefold() for f in files} and stale.is_file() and stale.resolve().is_relative_to(out.resolve()):
+            stale.unlink()
+    (out / PROGRAM_STAGING).unlink()
+    print(f"webrun stage-program: {program} ({args.config}) staged in {out}; run it with: webrun.py run --stage {out} "
+          "--fixture smoke --out <dir>")
+    return 0
 
 
 def cmd_stamp(args) -> int:
@@ -685,10 +851,16 @@ def main(argv=None) -> int:
     run.add_argument("--timeout", type=float, default=0)
     run.add_argument("--port", type=int, default=0, help="default: a free port")
     run.add_argument("--immutable", action="store_true")
+    program = sub.add_parser("stage-program")
+    program.add_argument("--program", required=True, help="WasmSmoke, WasmRuntimeTest or WebGPUHello")
+    program.add_argument("--binaries", default="", help="where the build put it (default: this engine's "
+                         "Engine/Platforms/Wasm/Binaries/Wasm)")
+    program.add_argument("--out", required=True)
+    program.add_argument("--config", default="Development", choices=CONFIGS)
     stamp = sub.add_parser("stamp")
     stamp.add_argument("--stage", required=True)
     stamp.add_argument("--tree", required=True, help="the tree the stage was built from")
-    stamp.add_argument("--config", required=True, choices=["Shipping", "Development", "Test", "DebugGame"])
+    stamp.add_argument("--config", required=True, choices=CONFIGS)
     stamp.add_argument("--note", default="")
     verify = sub.add_parser("verify")
     verify.add_argument("--stage", required=True)
@@ -698,7 +870,7 @@ def main(argv=None) -> int:
     table = sub.add_parser("fixtures")
     table.add_argument("--fixtures", default=None)
     args = parser.parse_args(argv)
-    return {"run": cmd_run, "stamp": cmd_stamp, "verify": cmd_verify, "upgrade": cmd_upgrade, "fixtures": cmd_fixtures}[args.command](args)
+    return {"run": cmd_run, "stage-program": cmd_stage_program, "stamp": cmd_stamp, "verify": cmd_verify, "upgrade": cmd_upgrade, "fixtures": cmd_fixtures}[args.command](args)
 
 
 if __name__ == "__main__":
