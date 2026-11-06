@@ -63,7 +63,9 @@ namespace AutomationTool
 				{
 					if (Command.ParseParam(Param))
 					{
-						return true;
+						// ParseParam also matches -Param=<value>, so -Param=false or -Param=0 must turn it off
+						string Value = Command.ParseParamValue(Param);
+						return Value == null || !(Value.Equals("false", StringComparison.OrdinalIgnoreCase) || Value == "0");
 					}
 				}
 			}
