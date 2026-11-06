@@ -179,6 +179,192 @@ namespace
 	}
 }
 
+namespace ToolsetLibraryPrivate
+{
+	enum class EKeyAccess : uint8
+	{
+		Allowed,
+		/** Refused by an edit gate, but the value equals the current one, so it is accepted without a write. */
+		Unchanged,
+		Refused,
+	};
+
+	/** A SetObjectProperties key's verdict at the access gate. */
+	struct FKeyAccess
+	{
+		EKeyAccess Access = EKeyAccess::Allowed;
+		FString Reason;
+	};
+
+	/** The top-level property a bracketed key starts at, or null if it does not parse or resolve. */
+	FProperty* FindLeadingProperty(const UClass* ObjectClass, const FString& Key)
+	{
+		using namespace UE::ToolsetRegistry::Internal;
+
+		TValueOrError<TArray<PropertyPath::FSegment>, FString> LeadingParse = PropertyPath::Parse(Key);
+		return !LeadingParse.HasError() && !LeadingParse.GetValue().IsEmpty() ? PropertyListing::FindPropertyByName(ObjectClass, LeadingParse.GetValue()[0].Name) : nullptr;
+	}
+
+	/** Compared by length and memory, as FString::Equals and FStringView::Equals stop at an embedded NUL. */
+	bool IsSameString(FStringView Lhs, FStringView Rhs)
+	{
+		return Lhs.Len() == Rhs.Len() && FMemory::Memcmp(Lhs.GetData(), Rhs.GetData(), Lhs.Len() * sizeof(TCHAR)) == 0;
+	}
+
+	/** JSON equality that, unlike FJsonValue::CompareEqual, compares strings and object keys case-sensitively, never across types, and NaN equal to NaN. */
+	bool IsSameJson(const FJsonValue& Lhs, const FJsonValue& Rhs)
+	{
+		if (Lhs.Type != Rhs.Type)
+		{
+			return false;
+		}
+
+		switch (Lhs.Type)
+		{
+		case EJson::None:
+		case EJson::Null:
+			return true;
+		case EJson::String:
+			return IsSameString(Lhs.AsString(), Rhs.AsString());
+		case EJson::Number:
+		{
+			const double LhsNumber = Lhs.AsNumber();
+			const double RhsNumber = Rhs.AsNumber();
+			return LhsNumber == RhsNumber || (FMath::IsNaN(LhsNumber) && FMath::IsNaN(RhsNumber));
+		}
+		case EJson::Boolean:
+			return Lhs.AsBool() == Rhs.AsBool();
+		case EJson::Array:
+		{
+			const TArray<TSharedPtr<FJsonValue>>& LhsArray = Lhs.AsArray();
+			const TArray<TSharedPtr<FJsonValue>>& RhsArray = Rhs.AsArray();
+			if (LhsArray.Num() != RhsArray.Num())
+			{
+				return false;
+			}
+			for (int32 Index = 0; Index < LhsArray.Num(); ++Index)
+			{
+				if (!LhsArray[Index].IsValid() || !RhsArray[Index].IsValid() || !IsSameJson(*LhsArray[Index], *RhsArray[Index]))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		case EJson::Object:
+		{
+			const TSharedPtr<FJsonObject>& LhsObject = Lhs.AsObject();
+			const TSharedPtr<FJsonObject>& RhsObject = Rhs.AsObject();
+			if (!LhsObject.IsValid() || !RhsObject.IsValid() || LhsObject->Values.Num() != RhsObject->Values.Num())
+			{
+				return false;
+			}
+			// Matched by a scan rather than Values.Find, whose key comparison ignores case
+			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : LhsObject->Values)
+			{
+				const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>* RhsPair = nullptr;
+				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Candidate : RhsObject->Values)
+				{
+					if (IsSameString(Candidate.Key.ToView(), Pair.Key.ToView()))
+					{
+						RhsPair = &Candidate;
+						break;
+					}
+				}
+				if (!RhsPair || !Pair.Value.IsValid() || !RhsPair->Value.IsValid() || !IsSameJson(*Pair.Value, *RhsPair->Value))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		}
+		return false;
+	}
+
+	/** A bracketed or dotted key as the caller wrote it, with its value. */
+	struct FPathValue
+	{
+		FString Path;
+		TSharedPtr<FJsonValue> Value;
+	};
+
+	/**
+	 * Whether JsonValue is what GetObjectProperties gives for Path, or for Property when Path is empty, so writing it would change
+	 * nothing. Compared as JSON rather than converted, so nothing is constructed or truncated for a value that may be refused.
+	 */
+	bool IsUnchanged(UObject* Object, FProperty* Property, const FString& Path, const TSharedPtr<FJsonValue>& JsonValue)
+	{
+		using namespace UE::ToolsetRegistry::Internal;
+
+		if (!JsonValue.IsValid())
+		{
+			return false;
+		}
+
+		TSharedPtr<FJsonValue> CurrentJson;
+		if (!Path.IsEmpty())
+		{
+			// Resolved only to compare; the diagnosis is dropped, so it discloses nothing about a property the caller may not write
+			TValueOrError<PropertyPath::FResolved, FString> Resolved = PropertyPath::ResolveOnObject(Object, Path);
+			if (Resolved.HasError())
+			{
+				return false;
+			}
+			CurrentJson = ConvertResolvedLeafToJson(Resolved.GetValue());
+		}
+		else
+		{
+			CurrentJson = ToolsetJson::PropertyToJsonData(Property, Property->ContainerPtrToValuePtr<void>(Object));
+		}
+		return CurrentJson.IsValid() && IsSameJson(*JsonValue, *CurrentJson);
+	}
+
+	/**
+	 * Gates a key on Property, its own or a path key's leading one. Get output passes an edit gate, so it sets back unchanged: the key's
+	 * JsonValue is compared whole, or each of PathValues at its own path where the key stands for paths the caller wrote.
+	 */
+	FKeyAccess CheckKeyAccess(UObject* Object, FProperty* Property, TConstArrayView<FPathValue> PathValues, const TSharedPtr<FJsonValue>& JsonValue)
+	{
+		using namespace UE::PropertyEditor;
+
+		FKeyAccess KeyAccess;
+		const FPropertyAccessResult Result = UE::PropertyEditor::CheckCanSetProperty(Object, Property);
+		if (Result.IsAllowed())
+		{
+			return KeyAccess;
+		}
+
+		if (Result.Denial == EPropertyAccessDenial::CannotEditChange || Result.Denial == EPropertyAccessDenial::DisabledByEditCondition)
+		{
+			// The edit gates are checked ahead of the allow-list, so a property hidden from Get is refused on the allow-list's terms,
+			// rather than accepted unchanged, which would disclose whether a guess matches its value
+			const FPropertyAccessResult ReadResult = CheckCanGetProperty(Object, Property);
+			if (!ReadResult.IsAllowed())
+			{
+				KeyAccess.Access = EKeyAccess::Refused;
+				KeyAccess.Reason = UE::ToolsetRegistry::Internal::DescribeSetDenial(ReadResult);
+				return KeyAccess;
+			}
+
+			bool bUnchanged = PathValues.IsEmpty() ? IsUnchanged(Object, Property, FString(), JsonValue) : true;
+			for (const FPathValue& PathValue : PathValues)
+			{
+				bUnchanged = bUnchanged && IsUnchanged(Object, Property, PathValue.Path, PathValue.Value);
+			}
+			if (bUnchanged)
+			{
+				KeyAccess.Access = EKeyAccess::Unchanged;
+				return KeyAccess;
+			}
+		}
+
+		KeyAccess.Access = EKeyAccess::Refused;
+		KeyAccess.Reason = UE::ToolsetRegistry::Internal::DescribeSetDenial(Result);
+		return KeyAccess;
+	}
+} // namespace ToolsetLibraryPrivate
+
 bool UToolsetLibrary::IsClassAllowed(const UClass* Class)
 {
 	return UE::PropertyEditor::IsClassAllowed(Class);
@@ -441,6 +627,11 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	// Desugar dotted keys into the nested-JSON shape before anything below inspects PropertyData's
 	// keys: the block lists and unmatched-key reporting both key off the JSON object's top-level
 	// fields, and a dotted key must be judged exactly as its equivalent nested form would be.
+	TArray<ToolsetLibraryPrivate::FPathValue> KeysBeforeDesugar;
+	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PropertyData->Values)
+	{
+		KeysBeforeDesugar.Add({ FString(Pair.Key.ToView()), Pair.Value });
+	}
 	TArray<FString> SubscriptedKeys;
 	TMap<FString, FString> DesugaredTopLevelKeys;
 	if (TValueOrError<void, FString> Desugar = PropertyPath::DesugarDottedKeys(
@@ -489,6 +680,36 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	// reports them as converter diagnostics, which refuse that value whole.
 	TArray<FString> ErrorLines;
 	TArray<FString> UnknownTopLevelKeys;
+
+	// Every key is gated on the object as it was before any key is written, so key order never changes the outcome.
+	// A value gated off by another key of the same call is refused; the caller sets that key first, in an earlier call.
+	TMap<FString, ToolsetLibraryPrivate::FKeyAccess> KeyAccesses;
+	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PropertyData->Values)
+	{
+		const FString Key(Pair.Key.ToView());
+		const bool bSubscripted = SubscriptedKeys.Contains(Key);
+		TArray<ToolsetLibraryPrivate::FPathValue> PathValues;
+		if (bSubscripted)
+		{
+			PathValues.Add({ Key, Pair.Value });
+		}
+		else if (!KeysBeforeDesugar.ContainsByPredicate([&Key](const ToolsetLibraryPrivate::FPathValue& Before) { return Before.Path == Key; }))
+		{
+			// Desugared from dotted keys, so the merged object is only part of the property; each is compared at the path it was written to
+			for (const ToolsetLibraryPrivate::FPathValue& Before : KeysBeforeDesugar)
+			{
+				if (Before.Path.StartsWith(Key + TEXT("."), ESearchCase::IgnoreCase) && !PropertyData->HasField(Before.Path))
+				{
+					PathValues.Add(Before);
+				}
+			}
+		}
+		if (FProperty* Property = bSubscripted ? ToolsetLibraryPrivate::FindLeadingProperty(ObjectClass, Key) : PropertyListing::FindPropertyByName(ObjectClass, Pair.Key.ToView()))
+		{
+			KeyAccesses.Add(Key, ToolsetLibraryPrivate::CheckKeyAccess(Object, Property, PathValues, Pair.Value));
+		}
+	}
+
 	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PropertyData->Values)
 	{
 		const UE::FSharedString& Key = Pair.Key;
@@ -509,10 +730,10 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 			continue;
 		}
 
-		const TValueOrError<void, FString> AccessCheck = CheckCanSetProperty(Object, Property);
-		if (AccessCheck.HasError())
+		const ToolsetLibraryPrivate::FKeyAccess& KeyAccess = KeyAccesses.FindChecked(FString(Key.ToView()));
+		if (KeyAccess.Access == ToolsetLibraryPrivate::EKeyAccess::Refused)
 		{
-			ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *FString(Key.ToView()), *AccessCheck.GetError()));
+			ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *FString(Key.ToView()), *KeyAccess.Reason));
 			continue;
 		}
 
@@ -528,6 +749,12 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 			ErrorLines.Add(FString::Printf(
 				TEXT("'%s' is blocked by UToolsetRegistrySettings::SetObjectPropertiesBlockedProperties"),
 				*FString(Key.ToView())));
+			continue;
+		}
+
+		if (KeyAccess.Access == ToolsetLibraryPrivate::EKeyAccess::Unchanged)
+		{
+			OutSetPropertyNames.Add(Property->GetFName());
 			continue;
 		}
 
@@ -579,16 +806,12 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		// Gated before resolving, as in GetObjectProperties: the resolver's diagnosis would otherwise
 		// disclose the property's type, a container's index range, or a map's keys to a caller who
 		// may not write it at all. Top-level segment only; per-hop gating is deferred.
-		TValueOrError<TArray<PropertyPath::FSegment>, FString> LeadingParse = PropertyPath::Parse(Key);
-		FProperty* LeadingProperty = !LeadingParse.HasError() && !LeadingParse.GetValue().IsEmpty()
-			? PropertyListing::FindPropertyByName(ObjectClass, LeadingParse.GetValue()[0].Name)
-			: nullptr;
-		if (LeadingProperty)
+		if (FProperty* LeadingProperty = ToolsetLibraryPrivate::FindLeadingProperty(ObjectClass, Key))
 		{
-			const TValueOrError<void, FString> AccessCheck = CheckCanSetProperty(Object, LeadingProperty);
-			if (AccessCheck.HasError())
+			const ToolsetLibraryPrivate::FKeyAccess& KeyAccess = KeyAccesses.FindChecked(Key);
+			if (KeyAccess.Access == ToolsetLibraryPrivate::EKeyAccess::Refused)
 			{
-				ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *Key, *AccessCheck.GetError()));
+				ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *Key, *KeyAccess.Reason));
 				continue;
 			}
 
@@ -601,6 +824,12 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 				ErrorLines.Add(FString::Printf(
 					TEXT("'%s' is blocked by UToolsetRegistrySettings::SetObjectPropertiesBlockedProperties"),
 					*Key));
+				continue;
+			}
+
+			if (KeyAccess.Access == ToolsetLibraryPrivate::EKeyAccess::Unchanged)
+			{
+				OutSetPropertyNames.Add(FName(*Key));
 				continue;
 			}
 		}

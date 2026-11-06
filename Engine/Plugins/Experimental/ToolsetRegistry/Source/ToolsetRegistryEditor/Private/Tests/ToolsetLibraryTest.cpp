@@ -3707,6 +3707,246 @@ void FToolsetLibrarySpec::Define()
 			TestEqual(TEXT("value written"), Obj->GatedByBool, 7);
 		});
 
+		It(TEXT("gates on the state before the call, so a gated property and the value that enables it are refused in either order"), [this]()
+		{
+			for (const TCHAR* Payload : { TEXT("{\"gatedByBool\": 7, \"gatedByCanEditChange\": 5, \"bGateEnabled\": true}"), TEXT("{\"bGateEnabled\": true, \"gatedByBool\": 7, \"gatedByCanEditChange\": 5}") })
+			{
+				UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+				Obj->bGateEnabled = false;
+				FToolCallExceptionHandler ExceptionHandler;
+				ExceptionHandler.CaptureErrorsIn([&]()
+				{
+					TestFalse(FString::Printf(TEXT("rejected: %s"), Payload), UToolsetLibrary::SetObjectProperties(Obj, Payload));
+				});
+				const FString Msg = ExceptionHandler.GetException();
+				TestTrue(FString::Printf(TEXT("earlier call suggested in: %s"), *Msg), Msg.Contains(TEXT("in an earlier call")));
+				TestTrue(TEXT("gate written"), Obj->bGateEnabled);
+				TestEqual(TEXT("EditCondition-gated value unchanged"), Obj->GatedByBool, 0);
+				TestEqual(TEXT("CanEditChange-gated value unchanged"), Obj->GatedByCanEditChange, 0);
+			}
+		});
+
+		It(TEXT("accepts a gated property in a call after the one that enabled it"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			TestTrue(TEXT("gate accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"bGateEnabled\": true}")));
+			TestTrue(TEXT("gated values accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedByBool\": 7, \"gatedByCanEditChange\": 5}")));
+			TestEqual(TEXT("EditCondition-gated value written"), Obj->GatedByBool, 7);
+			TestEqual(TEXT("CanEditChange-gated value written"), Obj->GatedByCanEditChange, 5);
+		});
+
+		It(TEXT("accepts an unchanged value for a property its EditCondition disables, so a read can be written back"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			const FString Current = UToolsetLibrary::GetObjectProperties(Obj, { TEXT("gatedByBool"), TEXT("bGateEnabled") });
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestTrue(TEXT("accepted"), UToolsetLibrary::SetObjectProperties(Obj, Current));
+			});
+			TestEqual(TEXT("raises nothing"), ExceptionHandler.GetException(), FString());
+			TestEqual(TEXT("value unchanged"), Obj->GatedByBool, 0);
+		});
+
+		It(TEXT("lists an unchanged EditCondition-disabled key in OutSetPropertyNames"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			TArray<FName> SetNames;
+			TestTrue(TEXT("accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedByBool\": 0}"), SetNames));
+			TestTrue(TEXT("key reported as set"), SetNames.Contains(GET_MEMBER_NAME_CHECKED(UToolsetEditCondTestObject, GatedByBool)));
+		});
+
+		It(TEXT("accepts an unchanged value for a property CanEditChange refuses"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			TArray<FName> SetNames;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestTrue(TEXT("accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedByCanEditChange\": 0}"), SetNames));
+			});
+			TestEqual(TEXT("raises nothing"), ExceptionHandler.GetException(), FString());
+			TestTrue(TEXT("key reported as set"), SetNames.Contains(GET_MEMBER_NAME_CHECKED(UToolsetEditCondTestObject, GatedByCanEditChange)));
+		});
+
+		It(TEXT("still rejects an unchanged value for a read-only property"), [this]()
+		{
+			UToolsetJsonTestObject* Obj = NewObject<UToolsetJsonTestObject>();
+			Obj->ReadOnlyProperty = false;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"readOnlyProperty\": false}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("read-only named in: %s"), *Msg), Msg.Contains(TEXT("read-only")));
+		});
+
+		It(TEXT("accepts an unchanged element of a property its EditCondition disables, and refuses a changed one"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			Obj->GatedArray = { 1, 2, 3 };
+			TestTrue(TEXT("unchanged element accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedArray[1]\": 2}")));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("changed element refused"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedArray[1]\": 5}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("EditCondition named in: %s"), *Msg), Msg.Contains(TEXT("EditCondition")));
+			TestEqual(TEXT("element kept"), Obj->GatedArray[1], 2);
+		});
+
+		It(TEXT("refuses a gated value the write would truncate to the current one, or that differs from it only in case"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			Obj->GatedString = TEXT("Name");
+			for (const TCHAR* Payload : { TEXT("{\"gatedByBool\": 0.5}"), TEXT("{\"gatedString\": \"name\"}") })
+			{
+				FToolCallExceptionHandler ExceptionHandler;
+				ExceptionHandler.CaptureErrorsIn([this, Obj, Payload]()
+				{
+					TestFalse(FString::Printf(TEXT("rejected: %s"), Payload), UToolsetLibrary::SetObjectProperties(Obj, Payload));
+				});
+			}
+			TestEqual(TEXT("int kept"), Obj->GatedByBool, 0);
+			TestEqual(TEXT("string kept"), Obj->GatedString, FString(TEXT("Name")));
+			TestTrue(TEXT("exact current string accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedString\": \"Name\"}")));
+		});
+
+		It(TEXT("refuses a gated value that differs from Get output only past an embedded NUL, or in a nested key's case"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->GatedString = FString::ConstructFromPtrSize(TEXT("A\0B"), 3);
+			const FString StringRead = UToolsetLibrary::GetObjectProperties(Obj, { TEXT("gatedString") });
+			TestTrue(TEXT("Get keeps the embedded NUL"), StringRead.Contains(TEXT("A\\u0000B")));
+			TestTrue(TEXT("exact Get output accepted"), UToolsetLibrary::SetObjectProperties(Obj, StringRead));
+
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			Owner->GatedStruct.Name = TEXT("Alpha");
+			const FString StructRead = UToolsetLibrary::GetObjectProperties(Owner, { TEXT("gatedStruct") });
+			TestTrue(TEXT("exact struct Get output accepted"), UToolsetLibrary::SetObjectProperties(Owner, StructRead));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj, Owner]()
+			{
+				TestFalse(TEXT("suffix past the NUL refused"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"gatedString": "A\u0000C"})json")));
+				TestFalse(TEXT("nested key case refused"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"gatedStruct": {"NAME": "Alpha", "items": []}})json")));
+			});
+			TestTrue(TEXT("string kept"), Obj->GatedString == FString::ConstructFromPtrSize(TEXT("A\0B"), 3));
+			TestEqual(TEXT("owner not notified"), Owner->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("accepts Get output for a gated NaN"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->GatedDouble = std::numeric_limits<double>::quiet_NaN();
+			const FString Read = UToolsetLibrary::GetObjectProperties(Obj, { TEXT("gatedDouble") });
+			TestTrue(FString::Printf(TEXT("unchanged NaN accepted: %s"), *Read), UToolsetLibrary::SetObjectProperties(Obj, Read));
+		});
+
+		It(TEXT("refuses a gated reference to a different object of the same class, name and contents"), [this]()
+		{
+			UPackage* PackageA = NewObject<UPackage>(nullptr, MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/ToolsetTwinA")), RF_Transient);
+			UPackage* PackageB = NewObject<UPackage>(nullptr, MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/ToolsetTwinB")), RF_Transient);
+			UToolsetJsonTestObject* TwinA = NewObject<UToolsetJsonTestObject>(PackageA, TEXT("Twin"));
+			UToolsetJsonTestObject* TwinB = NewObject<UToolsetJsonTestObject>(PackageB, TEXT("Twin"));
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			Obj->GatedObject = TwinA;
+
+			const FString Current = UToolsetLibrary::GetObjectProperties(Obj, { TEXT("gatedObject") });
+			TestTrue(FString::Printf(TEXT("Get output names the referenced object: %s"), *Current), Current.Contains(TwinA->GetPathName()));
+			TestTrue(TEXT("unchanged reference accepted"), UToolsetLibrary::SetObjectProperties(Obj, Current));
+
+			const FString Twin = Current.Replace(*TwinA->GetPathName(), *TwinB->GetPathName());
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj, &Twin]()
+			{
+				TestFalse(TEXT("twin reference refused"), UToolsetLibrary::SetObjectProperties(Obj, Twin));
+			});
+			TestTrue(TEXT("reference kept"), Obj->GatedObject == TwinA);
+		});
+
+		It(TEXT("refuses an unchanged value for a gated property the permission list hides, naming the list"), [this]()
+		{
+			// Mutates the process-global permission list, so it is restored however the test exits
+			FPropertyEditorPermissionList& List = FPropertyEditorPermissionList::Get();
+			const FDelegateEnablePathFilter SavedEnable = List.DelegateEnablePathFilter();
+			const FName TestOwner = TEXT("ToolsetLibraryGatedListTest");
+			ON_SCOPE_EXIT
+			{
+				List.UnregisterOwner(TestOwner);
+				List.SetEnabled(SavedEnable, false);
+				List.ClearCache();
+			};
+			List.AddToAllowList(UToolsetEditCondTestObject::StaticClass(), GET_MEMBER_NAME_CHECKED(UToolsetEditCondTestObject, AlwaysEditable), TestOwner);
+			List.SetEnabled(true, false);
+			List.ClearCache();
+
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedByBool\": 0}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("allow-list named in: %s"), *Msg), Msg.Contains(TEXT("allow-list")));
+			TestFalse(FString::Printf(TEXT("EditCondition not disclosed in: %s"), *Msg), Msg.Contains(TEXT("EditCondition")));
+		});
+
+		It(TEXT("reports a refused key and a failed write in the caller's key order"), [this]()
+		{
+			UToolsetJsonTestObject* Obj = NewObject<UToolsetJsonTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"readOnlyProperty\": true, \"visibleProperty\": {\"not\": \"a bool\"}}")));
+			});
+			// The converter raises its own line ahead of the summary, so the order is read from the summary
+			const FString Msg = ExceptionHandler.GetException();
+			const int32 SummaryAt = Msg.Find(TEXT("could not be set"));
+			const int32 RefusedAt = Msg.Find(TEXT("readOnlyProperty"), ESearchCase::IgnoreCase, ESearchDir::FromStart, SummaryAt);
+			const int32 FailedAt = Msg.Find(TEXT("visibleProperty"), ESearchCase::IgnoreCase, ESearchDir::FromStart, SummaryAt);
+			TestTrue(FString::Printf(TEXT("both keys reported, refused one first: %s"), *Msg), RefusedAt != INDEX_NONE && FailedAt != INDEX_NONE && RefusedAt < FailedAt);
+		});
+
+		It(TEXT("gates on the state before the call, so a gated property and the value that disables it are accepted in either order"), [this]()
+		{
+			for (const TCHAR* Payload : { TEXT("{\"gatedByBool\": 7, \"gatedByCanEditChange\": 5, \"bGateEnabled\": false}"), TEXT("{\"bGateEnabled\": false, \"gatedByBool\": 7, \"gatedByCanEditChange\": 5}") })
+			{
+				UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+				Obj->bGateEnabled = true;
+				TestTrue(FString::Printf(TEXT("accepted: %s"), Payload), UToolsetLibrary::SetObjectProperties(Obj, Payload));
+				TestFalse(TEXT("gate written"), Obj->bGateEnabled);
+				TestEqual(TEXT("EditCondition-gated value written"), Obj->GatedByBool, 7);
+				TestEqual(TEXT("CanEditChange-gated value written"), Obj->GatedByCanEditChange, 5);
+			}
+		});
+
+		It(TEXT("still rejects a gated property when nothing enables it"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedByBool\": 7, \"alwaysEditable\": 3}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("EditCondition named in: %s"), *Msg), Msg.Contains(TEXT("EditCondition")));
+			TestEqual(TEXT("gated value unchanged"), Obj->GatedByBool, 0);
+			TestEqual(TEXT("ungated value still applied"), Obj->AlwaysEditable, 3);
+		});
+
 		It(TEXT("rejects a CanEditChange-disabled property with a reason"), [this]()
 		{
 			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
@@ -4560,6 +4800,94 @@ void FToolsetLibrarySpec::Define()
 			TestEqual(TEXT("owner not notified"), Owner->RecordedNotifications.Num(), 0);
 			TestEqual(TEXT("sub-object not pre-changed"), Instance->RecordedPreChanges.Num(), 0);
 			TestEqual(TEXT("owner not pre-changed"), Owner->RecordedPreChanges.Num(), 0);
+		});
+
+		It(TEXT("leaves an instanced sub-object inside an FInstancedStruct its EditCondition refuses untouched."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Instance->Value = 3;
+			Owner->GatedInstancedHolder.InitializeAs<FToolsetInstancedHolderTestStruct>();
+			Owner->GatedInstancedHolder.GetMutable<FToolsetInstancedHolderTestStruct>().InstancedObject = Instance;
+
+			AddExpectedErrorPlain(TEXT("gatedInstancedHolder"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"gatedInstancedHolder": {"instancedObject": {"value": 5}}})json")));
+			});
+			TestEqual(TEXT("field kept its previous value"), Instance->Value, 3);
+			TestEqual(TEXT("sub-object not notified"), Instance->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("sub-object not pre-changed"), Instance->RecordedPreChanges.Num(), 0);
+		});
+
+		It(TEXT("accepts Get output for an instanced reference its EditCondition disables, null or set, and refuses a changed field."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			const FString NullRead = UToolsetLibrary::GetObjectProperties(Owner, { TEXT("gatedInstancedObject") });
+			TestTrue(TEXT("unchanged null accepted"), UToolsetLibrary::SetObjectProperties(Owner, NullRead));
+
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Instance->Value = 3;
+			Owner->GatedInstancedObject = Instance;
+			const FString InstanceRead = UToolsetLibrary::GetObjectProperties(Owner, { TEXT("gatedInstancedObject") });
+			TestTrue(TEXT("unchanged sub-object accepted"), UToolsetLibrary::SetObjectProperties(Owner, InstanceRead));
+
+			const FString Changed = FString::Printf(TEXT(R"json({"gatedInstancedObject": {"refPath": "%s", "value": 5}})json"), *Instance->GetPathName());
+			AddExpectedErrorPlain(TEXT("gatedInstancedObject"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner, &Changed]()
+			{
+				TestFalse(TEXT("changed field refused"), UToolsetLibrary::SetObjectProperties(Owner, Changed));
+			});
+			TestTrue(TEXT("sub-object kept"), Owner->GatedInstancedObject == Instance);
+			TestEqual(TEXT("field kept"), Instance->Value, 3);
+			TestEqual(TEXT("sub-object not notified"), Instance->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("accepts Get output for dotted fields of a struct its EditCondition disables, and refuses a changed field."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			Owner->GatedStruct.Name = TEXT("Alpha");
+			Owner->GatedStruct.Items = { 1, 2 };
+
+			const FString NameRead = UToolsetLibrary::GetObjectProperties(Owner, { TEXT("gatedStruct.name") });
+			TestTrue(TEXT("unchanged field accepted"), UToolsetLibrary::SetObjectProperties(Owner, NameRead));
+			const FString BothRead = UToolsetLibrary::GetObjectProperties(Owner, { TEXT("gatedStruct.name"), TEXT("gatedStruct.items") });
+			TestTrue(TEXT("unchanged fields accepted"), UToolsetLibrary::SetObjectProperties(Owner, BothRead));
+			TestEqual(TEXT("owner not notified"), Owner->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("owner not pre-changed"), Owner->RecordedPreChanges.Num(), 0);
+
+			AddExpectedErrorPlain(TEXT("gatedStruct"), EAutomationExpectedErrorFlags::Contains, 2);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("changed name refused"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"gatedStruct.name": "Beta"})json")));
+				TestFalse(TEXT("changed field beside an unchanged one refused"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"gatedStruct.name": "Alpha", "gatedStruct.items": [1, 3]})json")));
+			});
+			TestEqual(TEXT("name kept"), Owner->GatedStruct.Name, FString(TEXT("Alpha")));
+			TestEqual(TEXT("items kept"), Owner->GatedStruct.Items, TArray<int32>({ 1, 2 }));
+			TestEqual(TEXT("owner still not notified"), Owner->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("refuses a class refPath for a null instanced reference its EditCondition disables, without constructing that class."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			int32 InstancesBefore = 0;
+			ForEachObjectOfClass(UToolsetInstancedTestObject::StaticClass(), [&InstancesBefore](UObject*) { ++InstancesBefore; });
+
+			const FString Json = FString::Printf(TEXT(R"json({"gatedInstancedObject": {"refPath": "%s", "value": 7}})json"), *UToolsetInstancedTestObject::StaticClass()->GetPathName());
+			AddExpectedErrorPlain(TEXT("gatedInstancedObject"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner, &Json]()
+			{
+				TestFalse(TEXT("refused"), UToolsetLibrary::SetObjectProperties(Owner, Json));
+			});
+
+			int32 InstancesAfter = 0;
+			ForEachObjectOfClass(UToolsetInstancedTestObject::StaticClass(), [&InstancesAfter](UObject*) { ++InstancesAfter; });
+			TestNull(TEXT("reference still null"), Owner->GatedInstancedObject.Get());
+			TestEqual(TEXT("nothing constructed"), InstancesAfter, InstancesBefore);
 		});
 
 		It(TEXT("sends no notification when an instanced sub-object's fields are unchanged."), [this]()
