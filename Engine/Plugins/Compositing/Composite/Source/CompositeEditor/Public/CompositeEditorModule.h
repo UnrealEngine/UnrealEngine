@@ -6,7 +6,9 @@
 #include "LevelEditor.h"
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/SoftObjectPtr.h"
 
+class UCompositeLayerPlate;
 enum class ETransactionNotification;
 struct FScopedSequencerAutoKeySuppression;
 namespace UE::Sequencer { class FCompositeActorObjectSchema; }
@@ -37,6 +39,9 @@ private:
 
 	/** Callback to trigger warnings when an holdout composite component is created with a composite actor. */
 	void TriggerHoldoutCompositeWarning(const class UHoldoutCompositeComponent* InComponent);
+
+	/** Apply the Composite panel's material defaults to meshes added through the plate setter (Python, Blueprint). */
+	void OnPlateCompositeMeshesAdded(UCompositeLayerPlate* Plate, TConstArrayView<TSoftObjectPtr<AActor>> AddedMeshes);
 
 	/** Register tab spawners. */
 	void RegisterTabSpawners();

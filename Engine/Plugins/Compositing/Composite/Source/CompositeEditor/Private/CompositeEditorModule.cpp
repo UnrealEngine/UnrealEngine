@@ -27,6 +27,7 @@
 #include "CompositeDepthMeshActor.h"
 #include "CompositeMeshActor.h"
 #include "CompositeEditorCommands.h"
+#include "CompositeEditorLibrary.h"
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorModule.h"
 #include "ColorGradingDrawer/ColorGradingDataModelGenerator_Composite.h"
@@ -72,6 +73,7 @@ void FCompositeEditorModule::StartupModule()
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
 
 	UHoldoutCompositeComponent::OnComponentCreatedDelegate.AddRaw(this, &FCompositeEditorModule::TriggerHoldoutCompositeWarning);
+	UCompositeLayerPlate::OnCompositeMeshesAdded.AddRaw(this, &FCompositeEditorModule::OnPlateCompositeMeshesAdded);
 
 	FCompositeEditorCommands::Register();
 	FCompositeEditorStyle::Register();
@@ -126,7 +128,8 @@ void FCompositeEditorModule::ShutdownModule()
 	}
 
 	UHoldoutCompositeComponent::OnComponentCreatedDelegate.RemoveAll(this);
-	
+	UCompositeLayerPlate::OnCompositeMeshesAdded.RemoveAll(this);
+
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
@@ -227,6 +230,24 @@ void FCompositeEditorModule::OnLevelActorDeleted(AActor* InActor)
 					Plate->SetCompositeMeshes(MoveTemp(Meshes));
 				}
 			}
+		}
+	}
+}
+
+void FCompositeEditorModule::OnPlateCompositeMeshesAdded(UCompositeLayerPlate* Plate, TConstArrayView<TSoftObjectPtr<AActor>> AddedMeshes)
+{
+	// Mirror the Composite panel for level editing only. Game and PIE worlds keep the setter's registration-only behavior.
+	const UWorld* World = IsValid(Plate) ? Plate->GetWorld() : nullptr;
+	if (!World || World->WorldType != EWorldType::Editor)
+	{
+		return;
+	}
+
+	for (const TSoftObjectPtr<AActor>& Mesh : AddedMeshes)
+	{
+		if (AActor* Actor = Mesh.Get())
+		{
+			UCompositeEditorLibrary::ApplyCompositeMeshMaterialWithEditorDefaults(Plate, Actor);
 		}
 	}
 }

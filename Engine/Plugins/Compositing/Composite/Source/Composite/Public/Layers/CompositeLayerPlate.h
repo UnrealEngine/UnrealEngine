@@ -138,6 +138,13 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes);
 
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCompositeMeshesAdded, UCompositeLayerPlate* /*Plate*/, TConstArrayView<TSoftObjectPtr<AActor>> /*AddedMeshes*/);
+
+	/** Raised by SetCompositeMeshes with newly added actors, so the editor can apply the same material defaults as the Composite panel. */
+	UE_API static FOnCompositeMeshesAdded OnCompositeMeshesAdded;
+#endif
+
 	/** Get the plate sampling & rendering mode */
 	UFUNCTION(BlueprintGetter)
 	UE_API ECompositePlateMode GetPlateMode() const { return PlateMode; }
