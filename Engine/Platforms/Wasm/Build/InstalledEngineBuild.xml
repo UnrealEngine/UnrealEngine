@@ -20,6 +20,8 @@
 				$(AutomationToolPaths)
 				Engine/Platforms/Wasm/Source/Programs/AutomationTool/...
 			</Property>
+			<!-- The platform's editor icons (DataDrivenPlatformInfo NormalIconPath/LargeIconPath); the shared filter only copies Engine/Content -->
+			<Property Name="CopyEditorFilter" Value="$(CopyEditorFilter);Engine/Platforms/Wasm/Content/Editor/..."/>
 		</Do>
 	</Extend>
 
