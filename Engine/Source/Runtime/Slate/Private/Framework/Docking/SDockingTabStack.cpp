@@ -360,7 +360,25 @@ void SDockingTabStack::OpenTab(const TSharedRef<SDockTab>& InTab, int32 InsertLo
 	}
 	else
 	{
-		AddTabWidget(InTab, InsertIndex, bKeepInactive);
+		int32 LiveInsertIndex = InsertIndex;
+		if (InsertLocationAmongActiveTabs == INDEX_NONE)
+		{
+			// OpenPersistentTab returned an index into the persistent list, which also holds closed tabs. The tab well
+			// only holds live tabs, so count the live tabs that precede the restored entry.
+			LiveInsertIndex = 0;
+			const TSlotlessChildren<SDockTab>& LiveTabs = TabWell->GetTabs();
+			for (int32 LiveTabIndex = 0; LiveTabIndex < LiveTabs.Num(); ++LiveTabIndex)
+			{
+				const FTabId LiveTabId = LiveTabs[LiveTabIndex]->GetLayoutIdentifier();
+				const int32 LiveTabPersistentIndex = Tabs.IndexOfByPredicate([&LiveTabId](const FTabManager::FTab& TestTab) { return TestTab.TabId == LiveTabId; });
+				if (LiveTabPersistentIndex != INDEX_NONE && LiveTabPersistentIndex < InsertIndex)
+				{
+					++LiveInsertIndex;
+				}
+			}
+		}
+
+		AddTabWidget(InTab, LiveInsertIndex, bKeepInactive);
 		OnLiveTabAdded();
 		TabWell->RefreshParentContent();
 	}
@@ -1820,7 +1838,8 @@ void SDockingTabStack::RemovePersistentTab( const FTabId& TabId )
 	const int32 TabIndex = Tabs.IndexOfByPredicate(FTabMatcher(TabId));
 	if(TabIndex != INDEX_NONE)
 	{
-		Tabs.RemoveAtSwap(TabIndex);
+		// Keep the order: it is the saved tab order, and the live tab well order is derived from it.
+		Tabs.RemoveAt(TabIndex);
 	}
 }
 
