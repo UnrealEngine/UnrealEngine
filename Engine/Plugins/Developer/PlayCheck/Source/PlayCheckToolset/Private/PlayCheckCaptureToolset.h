@@ -184,7 +184,7 @@ public:
 	 * @param Tag Names the run; files land under <Project>/Saved/Capture/<Tag>/<timestamp>[_<Label>]/.
 	 * @param Seconds How long to film before it stops itself (see Capture), or 0 to film until StopCapture.
 	 * @param Settings Capture settings to change from their defaults.
-	 * @return The run token, for WaitForCapture.
+	 * @return The run token itself, a plain integer rather than an object: keep it and pass it to WaitForCapture, whose result holds the run's files.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static int64 StartCapture(const FString& Tag, float Seconds, const TOptional<FPlayCheckCaptureSettings>& Settings);

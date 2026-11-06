@@ -36,7 +36,7 @@ struct FPlayCheckInputActionInfo
 	UPROPERTY()
 	TArray<FString> Keys;
 
-	/** Whether the pawn's or controller's input component binds it. False is a hint: bindings on other actors are not inspected. */
+	/** Whether an input component in the player's input stack binds it: the pawn's or the controller's while its input is enabled, or an actor's or widget's that enabled input. False is a hint: a game can read an action without binding it. */
 	UPROPERTY()
 	bool bBound = false;
 };
@@ -78,7 +78,7 @@ struct FPlayCheckLegacyMappingInfo
 	UPROPERTY()
 	TArray<FPlayCheckLegacyKeyInfo> Keys;
 
-	/** Whether the pawn's or controller's input component binds it, as an action or an axis to match. False is a hint: bindings on other actors are not inspected. */
+	/** Whether an input component in the player's input stack binds it, as an action or an axis to match; a pawn's or controller's counts only while its input is enabled. False is a hint: a game can read a mapping without binding it. */
 	UPROPERTY()
 	bool bBound = false;
 
@@ -136,7 +136,7 @@ struct FPlayCheckInputActions
 	UPROPERTY()
 	int32 UnlistedLegacyMappings = 0;
 
-	/** Keys the pawn's or controller's input component binds directly rather than through a mapping. HoldKey drives them; a paired 2D axis (Gamepad_Left2D) through its own X and Y keys. */
+	/** Keys the player's input components (the pawn's and the controller's while its input is enabled, and any an actor or widget pushed) bind directly rather than through a mapping. HoldKey drives them; a paired 2D axis (Gamepad_Left2D) through its own X and Y keys. */
 	UPROPERTY()
 	TArray<FString> BoundKeys;
 
@@ -378,7 +378,7 @@ public:
 	 * driven button runs. Read this before driving. With no actions, no legacy mappings and no bound keys, the pawn
 	 * takes no input PlayCheck can send: use DriveDirect.
 	 * @param Players One player number (ListPlayers); empty reads the first client. Several are refused.
-	 * @param LegacyFilter Which legacy mappings to list: empty lists those the pawn or controller binds, * lists every one, and any other text lists those whose name contains it.
+	 * @param LegacyFilter Which legacy mappings to list: empty lists those the player's input binds, * lists every one, and any other text lists those whose name contains it.
 	 * @return The actions, roles, legacy mappings, bound keys and debug bindings.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")

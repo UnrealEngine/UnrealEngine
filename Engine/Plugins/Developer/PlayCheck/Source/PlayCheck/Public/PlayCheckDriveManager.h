@@ -97,9 +97,10 @@ struct FPlayCheckInputAction
 	// Every key mapped to the action, player remaps included.
 	TArray<FKey> Keys;
 
-	// True when the controller's or the possessed pawn's Enhanced Input component binds an event or a
-	// value to the action. Input components pushed by other actors are not inspected, so false is a
-	// hint, not a verdict.
+	// True when an Enhanced Input component in the player's input stack binds an event or a value to the action:
+	// the controller's or the possessed pawn's while its input is enabled, or one an actor or widget pushed when it
+	// enabled input. A game can still read an action with no binding (polling its value), so false is a hint, not a
+	// verdict.
 	bool bBound = false;
 };
 
@@ -122,9 +123,9 @@ struct FPlayCheckLegacyMapping
 	FName Name;
 	bool bAxis = false;
 
-	// True when the controller's or the possessed pawn's input component binds the name, as an action binding for
-	// an action mapping or an axis binding for an axis one. Components other actors pushed are not inspected, so
-	// false is a hint, not a verdict.
+	// True when an input component in the player's input stack (the controller's or the possessed pawn's while its input
+	// is enabled, or one an actor or widget pushed) binds the name, as an action binding for an action mapping or an
+	// axis binding for an axis one. A game can still read a mapping with no binding, so false is a hint, not a verdict.
 	bool bBound = false;
 
 	// One of UPlayerInput's engine-defined mappings rather than the project's.
@@ -335,7 +336,7 @@ public:
 	// The action a role stands for. First match wins: an action whose own name or object path is the
 	// role (case-insensitive name); an action whose name without its IA_ prefix is the role; an action
 	// with the role as a word of its name. In the last two, move and look only match axis actions and
-	// jump only a Boolean one, and an action the pawn or controller binds beats one it does not. Null,
+	// jump only a Boolean one, and an action the player's input binds (bBound) beats one it does not. Null,
 	// with the reason (listing every mapped action), when none or more than one matches. A resolve to an
 	// action nothing binds logs a warning unless bWarnUnbound is false, for a caller that resolves every few ticks.
 	static UE_API const UInputAction* ResolveAction(const FString& Role, const TArray<FPlayCheckInputAction>& Actions,
@@ -371,8 +372,10 @@ public:
 	// player input.
 	static UE_API TArray<FPlayCheckLegacyMapping> GetLegacyMappings(const APlayerController& Controller);
 
-	// Every key the controller's or the possessed pawn's input component binds directly, rather than through a
-	// mapping: key, axis key and vector axis bindings. Each once, in the order found.
+	// Every key an input component in the player's input stack binds directly, rather than through a mapping: key,
+	// axis key and vector axis bindings. The stack is what the controller reads: its own and its pawn's (or
+	// spectator's) components while their input is enabled, an input-enabled level script's, and the ones pushed
+	// onto it. Each once, in the order found.
 	static UE_API TArray<FKey> GetBoundKeys(const APlayerController& Controller);
 
 	// Every debug exec binding the controller's player input would run, in the order declared. Empty in a shipping
@@ -470,6 +473,11 @@ private:
 	// that starts, cancels or waits on a drive cannot disturb the walk.
 	void FlushDeliveries();
 
+	// Lifts the editor's background throttle and Slate's responsive-mode throttle while any drive or wait runs, and hands
+	// them back once none does. A backgrounded editor otherwise drops PIE to a few frames a second, so a drive of N frames
+	// spans seconds and game logic timed by frame intervals sees gaps it never would in play.
+	void UpdateThrottleOptOut();
+
 	TArray<TUniquePtr<FDrive>> RunningDrives;
 	TArray<TUniquePtr<FWait>> RunningWaits;
 
@@ -493,6 +501,10 @@ private:
 	// True while RunningDrives is being walked: a key a drive sends can run a debug binding whose command reaches back into
 	// the manager.
 	bool bWalkingDrives = false;
+
+	// UpdateThrottleOptOut's state: whether the throttles are lifted, and the editor opt-out it registered.
+	bool bThrottleLifted = false;
+	FDelegateHandle EditorThrottleOptOutHandle;
 
 	FPlayCheckInputRecorder InputRecorder;
 

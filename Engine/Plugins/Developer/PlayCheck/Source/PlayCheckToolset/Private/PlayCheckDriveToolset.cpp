@@ -127,13 +127,13 @@ namespace
 		const int32 BoundKeyCount = FPlayCheckDriveManager::GetBoundKeys(Controller).Num();
 		if (BoundMappingCount > 0 || BoundKeyCount > 0)
 		{
-			return FString::Printf(TEXT(". If the input is bound through a legacy mapping or straight to a key (the pawn or controller binds %d legacy ")
+			return FString::Printf(TEXT(". If the input is bound through a legacy mapping or straight to a key (the player's input binds %d legacy ")
 				TEXT("mapping(s) and %d key(s), which ListInputActions lists), drive its keys with HoldKey or a key input"), BoundMappingCount, BoundKeyCount);
 		}
 		if (!LegacyMappings.IsEmpty())
 		{
-			return FString::Printf(TEXT(". The player has %d legacy mapping(s), none bound on the pawn or controller (ListInputActions with LegacyFilter * ")
-				TEXT("lists them); if another actor binds one, drive its keys with HoldKey or a key input"), LegacyMappings.Num());
+			return FString::Printf(TEXT(". The player has %d legacy mapping(s), none bound by its input (ListInputActions with LegacyFilter * ")
+				TEXT("lists them); if the game reads one another way, drive its keys with HoldKey or a key input"), LegacyMappings.Num());
 		}
 		return FString();
 	}
@@ -467,7 +467,7 @@ FPlayCheckInputActions UPlayCheckDriveToolset::ListInputActions(const TOptional<
 			Info.Keys.Add(Key.GetFName().ToString());
 		}
 	}
-	// The ones the pawn or controller binds first, which are the ones it reads; a project that still ships its legacy defaults
+	// The ones the player's input binds first, which are the ones it reads; a project that still ships its legacy defaults
 	// can map hundreds it no longer binds.
 	TArray<FPlayCheckLegacyMapping> LegacyMappings = FPlayCheckDriveManager::GetLegacyMappings(*Controller);
 	LegacyMappings.StableSort([](const FPlayCheckLegacyMapping& First, const FPlayCheckLegacyMapping& Second) { return First.bBound && !Second.bBound; });

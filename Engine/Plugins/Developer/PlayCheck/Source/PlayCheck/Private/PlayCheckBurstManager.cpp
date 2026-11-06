@@ -16,6 +16,7 @@
 #include "PlayCheckRenderModes.h"
 #include "PlayCheckSessionControl.h"
 #include "PlayCheckViewportSizing.h"
+#include "PlayCheckWindowFrameReader.h"
 
 #include <atomic>
 #include "Algo/AllOf.h"
@@ -54,6 +55,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SViewport.h"
+#include "Widgets/SWindow.h"
 #include "Slate/SceneViewport.h"
 #include "Camera/CameraTypes.h"
 #include "Camera/PlayerCameraManager.h"
@@ -685,48 +687,45 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 		FilmedClient->CapturedFrameCameraByFilename.Add(FrameFilename, Readings.Camera.GetValue());
 	}
 
-	// The pixels, read exactly as UGameViewportClient::ProcessScreenShots reads ONE viewport, so a frame
-	// is what the engine's own screenshot of this viewport would have been. Show-UI on: the game viewport
-	// WIDGET through Slate, which holds the 3D view, the HUD canvas, UMG and the debug canvas, and is
-	// restricted to the widget's rect, so the client playing in the level editor's viewport is filmed
-	// without the editor around it. Show-UI off: the viewport's render target, which holds the 3D view and
-	// the HUD canvas. Both are synchronous: a render flush per filmed client per captured frame.
+	// The pixels. Show-UI on: the game viewport WIDGET's region of the window's own present of this engine frame, which
+	// holds the 3D view, the HUD canvas, UMG and the debug canvas, and is restricted to the widget's rect, so the client
+	// playing in the level editor's viewport is filmed without the editor around it. FrameReader reads it back a few
+	// frames later and Tick collects it (HarvestWindowFrames). Nothing is redrawn for it: a Slate screenshot here painted
+	// and ticked the game's UMG a second time inside this draw. PlayCheck's own overlays were hidden for this frame when
+	// it fell due, so the frame keeps the game's HUD, UMG and debug canvas and loses only what PlayCheck itself drew.
+	// Show-UI off: the viewport's render target, which holds the 3D view and the HUD canvas, read exactly as
+	// UGameViewportClient::ProcessScreenShots reads ONE viewport, synchronously: a render flush per filmed client per frame.
 	UGameViewportClient* const ViewportClient = FilmedClient->Player.ViewportClient.Get();
 	// Its FViewport is the one drawing, so the client that owns it is alive.
 	check(ViewportClient);
-	TArray<FColor> Bitmap;
-	FIntPoint FrameSize = FIntPoint::ZeroValue;
-	bool bReadBack = false;
 	const TSharedPtr<SViewport> ViewportWidget = ViewportClient->GetGameViewportWidget();
-	const bool bReadOnScreen = ActiveOptions.bShowUI && FSlateApplication::IsInitialized() && ViewportClient->GetWindow().IsValid()
-		&& ViewportWidget.IsValid();
-	if (bReadOnScreen)
+	const TSharedPtr<SWindow> Window = ViewportClient->GetWindow();
+	if (ActiveOptions.bShowUI && FrameReader.IsValid() && Window.IsValid() && ViewportWidget.IsValid())
 	{
-		FIntVector ScreenshotSize = FIntVector::ZeroValue;
+		FrameReader->Request(*Window, *ViewportWidget, GFrameCounter, FString::Printf(TEXT("%d|%s"), FilmedClient->Player.Number, *FrameFilename));
+		FilmedClient->FrameSource = PlayCheckFrameSourceOnScreen;
+		FilmedClient->Player.Controller = ViewingController;
+		FilmedClient->PlayerRef = UE::PlayCheck::MakePlayerRef(FilmedClient->Player);
+		if (IsPlayCheckJoinDiagnosticsEnabled())
 		{
-			// PlayCheck's own overlays registered for this client are hidden for exactly the synchronous
-			// redraw the screenshot makes, then put back: the saved frame keeps the game's HUD, UMG
-			// and debug canvas and loses only what PlayCheck itself drew. The show-UI-off read below holds no
-			// Slate. The Realtime recorder films the presented backbuffer, overlays included, with show-UI, and without it
-			// composites the live input display into the render target it films.
-			const FPlayCheckOverlayRegistry::FScopedHideOverlays HideOverlays(*ViewportClient);
-			bReadBack = FSlateApplication::Get().TakeScreenshot(ViewportWidget.ToSharedRef(), Bitmap, ScreenshotSize);
+			UE_LOGF(LogPlayCheck, Log,
+				"FPlayCheckBurstManager: join drawn viewport=%p player=%d pending_file=%ls gframe=%llu world_elapsed_time=%.6f world_tick_counter=%d world_time_seconds=%.6f wall_clock_time=%.6f read=from_present",
+				RenderedViewport, FilmedClient->Player.Number, *FrameFilename, GFrameCounter, FrameWorldElapsedTime,
+				FrameWorldTickCounter, FrameEngineClock.WorldTimeSeconds, FrameWallClock);
 		}
-		FrameSize = FIntPoint(ScreenshotSize.X, ScreenshotSize.Y);
+		return;
 	}
-	else
+	// The engine falls back to the render target the same way when there is no window to take the
+	// widget from, which in this plugin means a -game process without Slate.
+	if (ActiveOptions.bShowUI)
 	{
-		// The engine falls back to the render target the same way when there is no window to take the
-		// widget from, which in this plugin means a -game process without Slate.
-		if (ActiveOptions.bShowUI)
-		{
-			UE_LOGF(LogPlayCheck, Warning,
-				"FPlayCheckBurstManager: frame %ls of player %d asked for show_ui but the player has no window or viewport widget -- read from the render target, without UMG or the debug canvas",
-				*FrameFilename, FilmedClient->Player.Number);
-		}
-		FrameSize = RenderedViewport->GetRenderTargetTextureSizeXY();
-		bReadBack = GetViewportScreenShot(RenderedViewport, Bitmap, FIntRect(0, 0, FrameSize.X, FrameSize.Y));
+		UE_LOGF(LogPlayCheck, Warning,
+			"FPlayCheckBurstManager: frame %ls of player %d asked for show_ui but the player has no window or viewport widget -- read from the render target, without UMG or the debug canvas",
+			*FrameFilename, FilmedClient->Player.Number);
 	}
+	TArray<FColor> Bitmap;
+	const FIntPoint FrameSize = RenderedViewport->GetRenderTargetTextureSizeXY();
+	const bool bReadBack = GetViewportScreenShot(RenderedViewport, Bitmap, FIntRect(0, 0, FrameSize.X, FrameSize.Y));
 
 	// The pixel half of the join diagnostic (cvar capture.JoinDiagnostics): a statement of exactly what
 	// was recorded, for which player and which frame. Paired with the request line, the gap between them
@@ -748,7 +747,6 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 		RestoreScreenMessagesIfSuppressed();
 	}
 
-	const int64 FrameBytes = static_cast<int64>(Bitmap.Num()) * sizeof(FColor);
 	if (!bReadBack || FrameSize.X <= 0 || FrameSize.Y <= 0 || Bitmap.Num() != FrameSize.X * FrameSize.Y)
 	{
 		FilmedClient->MissingFrameFilenames.Add(FrameFilename);
@@ -757,62 +755,78 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 			*FrameFilename, FilmedClient->Player.Number, bReadBack ? 1 : 0, Bitmap.Num(), FrameSize.X, FrameSize.Y, ActiveRunToken);
 		return;
 	}
+	FilmedClient->FrameSize = FrameSize;
+	FilmedClient->FrameSource = PlayCheckFrameSourceRenderTarget;
+	FilmedClient->Player.Controller = ViewingController;
+	FilmedClient->PlayerRef = UE::PlayCheck::MakePlayerRef(FilmedClient->Player);
+	const int64 FrameBytes = static_cast<int64>(Bitmap.Num()) * sizeof(FColor);
+	QueueFramePngWrite(*FilmedClient, FrameFilename, FrameSize, FrameBytes, [Pixels = MoveTemp(Bitmap)](TArray<FColor>& OutPixels) mutable
+	{
+		OutPixels = MoveTemp(Pixels);
+		return true;
+	});
+}
+
+void FPlayCheckBurstManager::QueueFramePngWrite(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename, const FIntPoint& Size,
+	const int64 FrameBytes, TUniqueFunction<bool(TArray<FColor>&)> MakePixels)
+{
 	// Each pending write holds a full frame of pixels, so past either cap this client's oldest writes are
 	// waited for before this one is queued. A frame already read back is never dropped -- a Fixed run
 	// promises its exact frame count, as the synchronous writes before these did -- and the wait is the
 	// backpressure that keeps the pixels in flight bounded. Writes that already finished are delivered first,
 	// so only a write still running counts as waited for.
-	HarvestClientFrameWrites(*FilmedClient, /*WritesToWaitFor=*/0);
-	const int32 WritesWaitedForBefore = FilmedClient->PngWritesWaitedFor;
+	HarvestClientFrameWrites(FilmedClient, /*WritesToWaitFor=*/0);
+	const int32 WritesWaitedForBefore = FilmedClient.PngWritesWaitedFor;
 	const double BackpressureStartSeconds = FPlatformTime::Seconds();
-	while (!FilmedClient->PendingPngWrites.IsEmpty()
-		&& (FilmedClient->PendingPngWrites.Num() >= MaxPendingPngWrites || FilmedClient->PendingPngBytes + FrameBytes > MaxPendingPngBytes))
+	while (!FilmedClient.PendingPngWrites.IsEmpty()
+		&& (FilmedClient.PendingPngWrites.Num() >= MaxPendingPngWrites || FilmedClient.PendingPngBytes + FrameBytes > MaxPendingPngBytes))
 	{
-		HarvestClientFrameWrites(*FilmedClient, /*WritesToWaitFor=*/1);
-		++FilmedClient->PngWritesWaitedFor;
+		HarvestClientFrameWrites(FilmedClient, /*WritesToWaitFor=*/1);
+		++FilmedClient.PngWritesWaitedFor;
 	}
-	if (FilmedClient->PngWritesWaitedFor != WritesWaitedForBefore)
+	if (FilmedClient.PngWritesWaitedFor != WritesWaitedForBefore)
 	{
-		const int32 WritesWaitedForNow = FilmedClient->PngWritesWaitedFor - WritesWaitedForBefore;
+		const int32 WritesWaitedForNow = FilmedClient.PngWritesWaitedFor - WritesWaitedForBefore;
 		const double BackpressureMilliseconds = (FPlatformTime::Seconds() - BackpressureStartSeconds) * 1000.0;
 		if (WritesWaitedForBefore == 0)
 		{
 			UE_LOGF(LogPlayCheck, Warning,
 				"FPlayCheckBurstManager: frame %ls of player %d waited %.1f ms for %d of its PNG writes to finish before it could be queued -- at most %d writes and %lld MB may be pending per client, so compression is pacing the capture (said once per client; token %llu)",
-				*FrameFilename, FilmedClient->Player.Number, BackpressureMilliseconds, WritesWaitedForNow, MaxPendingPngWrites,
+				*FrameFilename, FilmedClient.Player.Number, BackpressureMilliseconds, WritesWaitedForNow, MaxPendingPngWrites,
 				MaxPendingPngBytes / (1024 * 1024), ActiveRunToken);
 		}
 		else
 		{
 			UE_LOGF(LogPlayCheck, Verbose,
 				"FPlayCheckBurstManager: frame %ls of player %d waited %.1f ms for %d PNG write(s) at the pending-write cap (%d so far, token %llu)",
-				*FrameFilename, FilmedClient->Player.Number, BackpressureMilliseconds, WritesWaitedForNow, FilmedClient->PngWritesWaitedFor,
+				*FrameFilename, FilmedClient.Player.Number, BackpressureMilliseconds, WritesWaitedForNow, FilmedClient.PngWritesWaitedFor,
 				ActiveRunToken);
 		}
 	}
-
-	// Opaque, as the engine makes every regular screenshot: a render-target read returns 0 alpha.
-	for (FColor& Pixel : Bitmap)
-	{
-		Pixel.A = 255;
-	}
-	FilmedClient->FrameSize = FrameSize;
-	FilmedClient->FrameSource = bReadOnScreen ? PlayCheckFrameSourceOnScreen : PlayCheckFrameSourceRenderTarget;
-	FilmedClient->Player.Controller = ViewingController;
-	FilmedClient->PlayerRef = UE::PlayCheck::MakePlayerRef(FilmedClient->Player);
 
 	// Compressing a full-resolution PNG takes tens of milliseconds, which on the game thread, inside a
 	// viewport's draw, would stall every client drawn after it.
 	IImageWrapperModule* const ImageWrapperModule =
 		&FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
-	FPlayCheckFramePngWrite& Write = FilmedClient->PendingPngWrites.AddDefaulted_GetRef();
+	FPlayCheckFramePngWrite& Write = FilmedClient.PendingPngWrites.AddDefaulted_GetRef();
 	Write.Filename = FrameFilename;
 	Write.Bytes = FrameBytes;
-	FilmedClient->PendingPngBytes += FrameBytes;
+	FilmedClient.PendingPngBytes += FrameBytes;
 	Write.Task = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-		[ImageWrapperModule, Pixels = MoveTemp(Bitmap), Width = FrameSize.X, Height = FrameSize.Y,
-			FullPath = FilmedClient->OutputDirectory / FrameFilename]()
+		[ImageWrapperModule, MakePixels = MoveTemp(MakePixels), Width = Size.X, Height = Size.Y,
+			FullPath = FilmedClient.OutputDirectory / FrameFilename]() mutable
 		{
+			TArray<FColor> Pixels;
+			if (!MakePixels(Pixels) || Pixels.Num() != Width * Height)
+			{
+				UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager: no %dx%d pixels to encode as %ls (%d made)", Width, Height, *FullPath, Pixels.Num());
+				return false;
+			}
+			// Opaque, as the engine makes every regular screenshot: a render-target read returns 0 alpha.
+			for (FColor& Pixel : Pixels)
+			{
+				Pixel.A = 255;
+			}
 			const TSharedPtr<IImageWrapper> Writer = ImageWrapperModule->CreateImageWrapper(EImageFormat::PNG);
 			check(Writer.IsValid());
 			if (!Writer->SetRaw(Pixels.GetData(), static_cast<int64>(Pixels.Num()) * sizeof(FColor), Width, Height, ERGBFormat::BGRA, 8))
@@ -830,7 +844,63 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 		UE::Tasks::ETaskPriority::BackgroundNormal);
 	UE_LOGF(LogPlayCheck, Verbose,
 		"FPlayCheckBurstManager: frame %ls of player %d read back at %dx%d on engine frame %llu; writing it on a worker task (token %llu)",
-		*FrameFilename, FilmedClient->Player.Number, FrameSize.X, FrameSize.Y, GFrameCounter, ActiveRunToken);
+		*FrameFilename, FilmedClient.Player.Number, Size.X, Size.Y, GFrameCounter, ActiveRunToken);
+}
+
+void FPlayCheckBurstManager::HarvestWindowFrames(const EWindowFrameHarvest Mode)
+{
+	if (!FrameReader.IsValid())
+	{
+		return;
+	}
+	TArray<FPlayCheckWindowFrame> Frames;
+	if (Mode == EWindowFrameHarvest::Harvest)
+	{
+		FrameReader->Harvest(Frames);
+	}
+	else
+	{
+		FrameReader->Stop(Mode == EWindowFrameHarvest::StopAndWait, Frames);
+		FrameReader.Reset();
+	}
+	for (FPlayCheckWindowFrame& Frame : Frames)
+	{
+		// The key OnViewportRenderedCaptureFrame asked under: "<player number>|<frame filename>".
+		FString PlayerNumberText;
+		FString FrameFilename;
+		verify(Frame.Key.Split(TEXT("|"), &PlayerNumberText, &FrameFilename));
+		const int32 PlayerNumber = FCString::Atoi(*PlayerNumberText);
+		FPlayCheckFilmedClient* const FilmedClient = FilmedClients.FindByPredicate([PlayerNumber](const FPlayCheckFilmedClient& Candidate)
+		{
+			return Candidate.Player.Number == PlayerNumber;
+		});
+		check(FilmedClient);
+		if (!Frame.Error.IsEmpty())
+		{
+			FilmedClient->MissingFrameFilenames.Add(FrameFilename);
+			UE_LOGF(LogPlayCheck, Warning,
+				"FPlayCheckBurstManager: frame %ls of player %d could not be read from its window: %ls -- listed in manifest.json missing_frames (token %llu)",
+				*FrameFilename, PlayerNumber, *Frame.Error, ActiveRunToken);
+			continue;
+		}
+		FilmedClient->FrameSize = Frame.Size;
+		// The surface is held until the worker converts it, beside the converted pixels.
+		const int64 FrameBytes = Frame.SurfaceBytes.Num() + static_cast<int64>(Frame.Size.X) * Frame.Size.Y * sizeof(FColor);
+		QueueFramePngWrite(*FilmedClient, FrameFilename, Frame.Size, FrameBytes,
+			[SurfaceBytes = MoveTemp(Frame.SurfaceBytes), Format = Frame.Format, Size = Frame.Size](TArray<FColor>& OutPixels)
+			{
+				UE::PlayCheck::ConvertSurfaceToBGRA(SurfaceBytes.GetData(), Size.X, Size.X, Size.Y, Format, OutPixels);
+				return true;
+			});
+	}
+}
+
+void FPlayCheckBurstManager::RestoreHiddenOverlays()
+{
+	for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+	{
+		FilmedClient.HiddenOverlays.Reset();
+	}
 }
 
 void FPlayCheckBurstManager::HarvestFrameWrites(const bool bWait)
@@ -883,10 +953,11 @@ int32 FPlayCheckBurstManager::CountSettledFrames() const
 
 bool FPlayCheckBurstManager::HasOutstandingFrames() const
 {
-	return FilmedClients.ContainsByPredicate([](const FPlayCheckFilmedClient& FilmedClient)
-	{
-		return !FilmedClient.PendingFrameFilename.IsEmpty() || !FilmedClient.PendingPngWrites.IsEmpty();
-	});
+	return (FrameReader.IsValid() && FrameReader->GetOutstandingCount() > 0)
+		|| FilmedClients.ContainsByPredicate([](const FPlayCheckFilmedClient& FilmedClient)
+		{
+			return !FilmedClient.PendingFrameFilename.IsEmpty() || !FilmedClient.PendingPngWrites.IsEmpty();
+		});
 }
 
 void FPlayCheckBurstManager::MarkPendingFrameNotDrawn(FPlayCheckFilmedClient& FilmedClient, const TCHAR* const Why)
@@ -1533,6 +1604,15 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 				ActiveRunToken);
 		}
 		return ActiveRunToken;
+	}
+
+	// Show-UI frames are read from each filmed window's own present (OnViewportRenderedCaptureFrame); a -game process
+	// without Slate reads the render target instead.
+	if (ActiveOptions.bShowUI && FSlateApplication::IsInitialized())
+	{
+		FrameReader = MakeUnique<FPlayCheckWindowFrameReader>();
+		const bool bReaderStarted = FrameReader->Start();
+		check(bReaderStarted);
 	}
 
 	// The world whose dilation every screenshot-path run observes, and a Dilation run slows. A game
@@ -2583,6 +2663,18 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 
 	if (State == EPlayCheckBurstState::Capturing)
 	{
+		// The window has painted the show-UI frames due on the last tick, so PlayCheck's overlays come back; one due on this
+		// tick hides them again below. A frame its viewport did not draw on that paint would be drawn later with them in, so
+		// it counts as not drawn, as a show-UI-off frame does once the screen messages come back.
+		for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+		{
+			if (FilmedClient.HiddenOverlays.IsValid())
+			{
+				MarkPendingFrameNotDrawn(FilmedClient, TEXT("in the engine frame after it was due"));
+				FilmedClient.HiddenOverlays.Reset();
+			}
+		}
+
 		// A filmed client switched to Headless draws no world from then on, so the run fails naming it.
 		for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
 		{
@@ -2658,7 +2750,9 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 				RestoreScreenMessagesIfSuppressed();
 			}
 			SampleWorldTimeDilation(/*bFilmingTick=*/true);
-			// Frames whose PNG writes finished since the last tick are delivered, oldest first.
+			// Show-UI frames read back from their windows since the last tick are queued for writing, and frames whose PNG
+			// writes finished are delivered, oldest first.
+			HarvestWindowFrames(EWindowFrameHarvest::Harvest);
 			HarvestFrameWrites(/*bWait=*/false);
 			if (FramesUntilNextRequest <= 0)
 			{
@@ -2680,6 +2774,18 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 				if (!ActiveOptions.bShowUI)
 				{
 					SuppressScreenMessagesForDueFrame();
+				}
+				else if (FrameReader.IsValid())
+				{
+					// The frame is read from the window's next present, so PlayCheck's own overlays are kept out of that
+					// whole paint, not one redraw; the next tick puts them back.
+					for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+					{
+						if (const UGameViewportClient* const FilmedViewportClient = FilmedClient.Player.ViewportClient.Get())
+						{
+							FilmedClient.HiddenOverlays = MakeUnique<FPlayCheckOverlayRegistry::FScopedHideOverlays>(*FilmedViewportClient);
+						}
+					}
 				}
 				UE_LOGF(LogPlayCheck, Verbose,
 					"FPlayCheckBurstManager: frame %d (%ls) is due from %d filmed viewport(s); first filmed viewport %p",
@@ -2786,8 +2892,11 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 				MarkPendingFrameNotDrawn(FilmedClient, TEXT("before the run ended"));
 			}
 			RestoreScreenMessagesIfSuppressed();
+			// The last show-UI frame's window has painted it.
+			RestoreHiddenOverlays();
 
 			const int32 SettledBeforeHarvest = CountSettledFrames();
+			HarvestWindowFrames(EWindowFrameHarvest::Harvest);
 			HarvestFrameWrites(/*bWait=*/false);
 			if (CountSettledFrames() != SettledBeforeHarvest)
 			{
@@ -2800,6 +2909,9 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 			}
 			if (!HasOutstandingFrames())
 			{
+				// Nothing is left to read, so this only unhooks the reader; a write it could still queue is waited for.
+				HarvestWindowFrames(EWindowFrameHarvest::StopAndWait);
+				HarvestFrameWrites(/*bWait=*/true);
 				int32 DeliveredTotal = 0;
 				int32 MissingTotal = 0;
 				int32 WritesWaitedForTotal = 0;
@@ -2818,7 +2930,9 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 				&& FPlatformTime::Seconds() - FlushLastProgressSeconds >= FlushStallSeconds)
 			{
 				// The PNG writes still running hold pixels already read back, so they are finished rather
-				// than abandoned: waiting costs one compression, and a frame dropped here is lost for good.
+				// than abandoned: waiting costs one compression, and a frame dropped here is lost for good. Show-UI frames
+				// already copied on the GPU are waited for too; one whose window never presented it is listed missing.
+				HarvestWindowFrames(EWindowFrameHarvest::StopAndWait);
 				int32 WritesStillRunning = 0;
 				for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
 				{
@@ -3234,6 +3348,9 @@ uint64 FPlayCheckBurstManager::AbortActiveRun(const TCHAR* const Reason, const F
 			MarkPendingFrameNotDrawn(FilmedClient, TEXT("before the run was aborted"));
 		}
 		RestoreScreenMessagesIfSuppressed();
+		RestoreHiddenOverlays();
+		// Show-UI frames already read back are written; one still on the GPU or never presented is listed missing.
+		HarvestWindowFrames(EWindowFrameHarvest::Stop);
 		HarvestFrameWrites(/*bWait=*/true);
 	}
 
@@ -6325,6 +6442,25 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 		JsonObj->SetField(TEXT("realtime_first_frame_wall_clock"), MakeShared<FJsonValueNull>());
 	}
 
+	// Realtime: the frames a second this client's mp4 actually averaged. Well below the run's record_fps, the editor could
+	// not render faster (a GPU shared with other editors) and short events can fall between frames. Null on the screenshot
+	// paths and for an mp4 that did not come out; a backfill republishes the filmed value.
+	const TSharedPtr<FJsonValue> ReloadedDeliveredFps = bBackfillRun && ReloadedManifestRoot.IsValid()
+		? ReloadedManifestRoot->TryGetField(TEXT("realtime_delivered_fps"))
+		: nullptr;
+	if (ReloadedDeliveredFps.IsValid())
+	{
+		JsonObj->SetField(TEXT("realtime_delivered_fps"), ReloadedDeliveredFps);
+	}
+	else if (FilmedClient.RealtimeDeliveredFps >= 0.0)
+	{
+		JsonObj->SetNumberField(TEXT("realtime_delivered_fps"), FMath::RoundToDouble(FilmedClient.RealtimeDeliveredFps * 10.0) / 10.0);
+	}
+	else
+	{
+		JsonObj->SetField(TEXT("realtime_delivered_fps"), MakeShared<FJsonValueNull>());
+	}
+
 	// Realtime: the per-frame index of this client's published mp4, mp4_frames.jsonl beside this manifest, as decided at
 	// the top of this writer, and how many lines it holds. A sidecar rather than manifest rows: a 60 s run adds about 1800
 	// lines per client, and the manifest is read whole. A backfill republishes both keys as filmed, unless Postprocess
@@ -7942,6 +8078,26 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 				FilmedClient.RealtimeMp4Frames.Num() - Mp4FramesWithReadings, FilmedClient.Player.Number, FilmedClient.RealtimeMp4Frames.Num(),
 				ActiveRunToken);
 		}
+		// Realtime films at whatever rate the editor renders, so a loaded GPU (several editors sharing it) leaves the clip far
+		// sparser than record_fps, short events fall between its frames, and nothing in the footage says so.
+		// Timed by the first and last frames whose present clock is known (-1 where the packet's frame was not found).
+		const int32 FirstTimedIndex = FilmedClient.RealtimeMp4Frames.IndexOfByPredicate([](const FPlayCheckMp4Frame& Frame) { return Frame.WallClockSeconds >= 0.0; });
+		const int32 LastTimedIndex = FilmedClient.RealtimeMp4Frames.FindLastByPredicate([](const FPlayCheckMp4Frame& Frame) { return Frame.WallClockSeconds >= 0.0; });
+		const int32 Mp4FrameCount = LastTimedIndex - FirstTimedIndex + 1;
+		const double Mp4WallSpan = FirstTimedIndex != INDEX_NONE && LastTimedIndex > FirstTimedIndex
+			? FilmedClient.RealtimeMp4Frames[LastTimedIndex].WallClockSeconds - FilmedClient.RealtimeMp4Frames[FirstTimedIndex].WallClockSeconds : 0.0;
+		if (Mp4WallSpan > 0.0)
+		{
+			FilmedClient.RealtimeDeliveredFps = static_cast<double>(Mp4FrameCount - 1) / Mp4WallSpan;
+			const int32 RecordFps = FMath::Max(1, ActiveOptions.RecordFps);
+			if (FilmedClient.RealtimeDeliveredFps < RealtimeDeliveredFpsWarnFraction * RecordFps)
+			{
+				UE_LOGF(LogPlayCheck, Warning,
+					"FPlayCheckBurstManager: player %d's Realtime mp4 averaged %.1f fps against record_fps %d (%d frames over %.2f s) -- the editor rendered no faster, typically because other editors or processes share the GPU; events shorter than %.0f ms can fall between frames. Close other editors, or film with Fixed or Dilation timing, whose frames do not depend on the frame rate (token %llu)",
+					FilmedClient.Player.Number, FilmedClient.RealtimeDeliveredFps, RecordFps, Mp4FrameCount, Mp4WallSpan,
+					1000.0 / FilmedClient.RealtimeDeliveredFps, ActiveRunToken);
+			}
+		}
 	}
 	FilmedClient.RealtimeReadingsByEngineFrame.Empty();
 	FilmedClient.RealtimeMp4Status = Recorder.GetMp4Status();
@@ -8505,6 +8661,14 @@ void FPlayCheckBurstManager::ResetActiveRunState()
 			FilmedClient.Recorder.Reset();
 		}
 	}
+	// The flush and every abort stop the show-UI frame reader; this is the safety net, and nothing it still held is written.
+	if (FrameReader.IsValid())
+	{
+		TArray<FPlayCheckWindowFrame> Discarded;
+		FrameReader->Stop(/*bWaitForInFlight=*/false, Discarded);
+		FrameReader.Reset();
+	}
+	RestoreHiddenOverlays();
 	RestoreViewportSizes(TEXT("run state reset"));
 	FilmedClients.Reset();
 	PipelineClientIndex = 0;

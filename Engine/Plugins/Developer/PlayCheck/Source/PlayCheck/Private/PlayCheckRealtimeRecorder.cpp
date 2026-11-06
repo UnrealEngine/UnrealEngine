@@ -6,6 +6,7 @@
 #include "PlayCheckMp4Encoder.h"
 #include "PlayCheckMp4Muxer.h"
 #include "PlayCheckModule.h"
+#include "PlayCheckWindowFrameReader.h"
 
 #include "Video/Encoders/SimpleVideoEncoder.h"
 #include "Video/SimpleVideo.h"
@@ -43,88 +44,6 @@
 #include "HAL/PlatformTime.h"
 #include "Math/Float16Color.h"
 #include "UObject/Package.h"
-
-namespace
-{
-	// Convert one locked readback surface (in its native pixel format) into a tightly packed
-	// BGRA FColor buffer that ImageWrapper and the existing contact-sheet composer understand.
-	void ConvertSurfaceToBGRA(
-		const void* Src, int32 SrcRowPitchInPixels, int32 Width, int32 Height,
-		EPixelFormat Format, TArray<FColor>& OutPixels)
-	{
-		OutPixels.SetNumUninitialized(Width * Height);
-
-		switch (Format)
-		{
-		case PF_B8G8R8A8:
-		{
-			const FColor* SrcRows = reinterpret_cast<const FColor*>(Src);
-			for (int32 Y = 0; Y < Height; ++Y)
-			{
-				FMemory::Memcpy(&OutPixels[Y * Width], &SrcRows[Y * SrcRowPitchInPixels], Width * sizeof(FColor));
-			}
-			break;
-		}
-		case PF_R8G8B8A8:
-		{
-			for (int32 Y = 0; Y < Height; ++Y)
-			{
-				const uint8* SrcRow = reinterpret_cast<const uint8*>(Src) + (int64)Y * SrcRowPitchInPixels * 4;
-				for (int32 X = 0; X < Width; ++X)
-				{
-					const uint8* P = SrcRow + X * 4;
-					OutPixels[Y * Width + X] = FColor(P[0], P[1], P[2], P[3]); // R,G,B,A -> FColor(R,G,B,A) stores BGRA
-				}
-			}
-			break;
-		}
-		case PF_A2B10G10R10:
-		{
-			for (int32 Y = 0; Y < Height; ++Y)
-			{
-				const uint32* SrcRow = reinterpret_cast<const uint32*>(Src) + (int64)Y * SrcRowPitchInPixels;
-				for (int32 X = 0; X < Width; ++X)
-				{
-					const uint32 V = SrcRow[X];
-					const uint8 R = static_cast<uint8>(((V >> 0) & 0x3FF) >> 2);
-					const uint8 G = static_cast<uint8>(((V >> 10) & 0x3FF) >> 2);
-					const uint8 B = static_cast<uint8>(((V >> 20) & 0x3FF) >> 2);
-					OutPixels[Y * Width + X] = FColor(R, G, B, 255);
-				}
-			}
-			break;
-		}
-		case PF_FloatRGBA:
-		{
-			for (int32 Y = 0; Y < Height; ++Y)
-			{
-				const FFloat16Color* SrcRow = reinterpret_cast<const FFloat16Color*>(Src) + (int64)Y * SrcRowPitchInPixels;
-				for (int32 X = 0; X < Width; ++X)
-				{
-					const FLinearColor Linear(SrcRow[X].R.GetFloat(), SrcRow[X].G.GetFloat(), SrcRow[X].B.GetFloat(), 1.0f);
-					OutPixels[Y * Width + X] = Linear.ToFColor(/*bSRGB=*/true);
-				}
-			}
-			break;
-		}
-		default:
-		{
-			// Best-effort: assume a 4-byte BGRA layout. The caller logs this once (IsConvertedFormat).
-			const FColor* SrcRows = reinterpret_cast<const FColor*>(Src);
-			for (int32 Y = 0; Y < Height; ++Y)
-			{
-				FMemory::Memcpy(&OutPixels[Y * Width], &SrcRows[Y * SrcRowPitchInPixels], Width * sizeof(FColor));
-			}
-			break;
-		}
-		}
-	}
-
-	bool IsConvertedFormat(const EPixelFormat Format)
-	{
-		return Format == PF_B8G8R8A8 || Format == PF_R8G8B8A8 || Format == PF_A2B10G10R10 || Format == PF_FloatRGBA;
-	}
-}
 
 FPlayCheckRealtimeRecorder::FPlayCheckRealtimeRecorder() = default;
 
@@ -333,7 +252,7 @@ void FPlayCheckRealtimeRecorder::HarvestReadyReadbacks_RenderThread()
 		const void* Data = Pending.Readback->Lock(RowPitchInPixels);
 		if (Data != nullptr && RowPitchInPixels > 0)
 		{
-			if (!IsConvertedFormat(Pending.Format) && !bUnconvertedFormatLogged)
+			if (!UE::PlayCheck::IsConvertedSurfaceFormat(Pending.Format) && !bUnconvertedFormatLogged)
 			{
 				bUnconvertedFormatLogged = true;
 				UE_LOGF(LogPlayCheck, Warning,
@@ -349,7 +268,7 @@ void FPlayCheckRealtimeRecorder::HarvestReadyReadbacks_RenderThread()
 			Frame.bOpaque = Pending.bOpaque;
 			// Rows copied as they are, packed tight; ConvertSurfaceToBGRA runs on the PNG worker. The pixel
 			// size is the one that conversion reads each format at.
-			const int64 BytesPerPixel = Pending.Format == PF_FloatRGBA ? 8 : 4;
+			const int64 BytesPerPixel = UE::PlayCheck::GetSurfaceBytesPerPixel(Pending.Format);
 			const int64 RowBytes = static_cast<int64>(Pending.Width) * BytesPerPixel;
 			const int64 PitchBytes = static_cast<int64>(RowPitchInPixels) * BytesPerPixel;
 			check(RowPitchInPixels >= Pending.Width && RowBytes * Pending.Height <= MAX_int32);
@@ -1087,7 +1006,7 @@ void FPlayCheckRealtimeRecorder::WritePendingPngs()
 					Height = Frame.Height, bOpaque = Frame.bOpaque, FullPath = OutputDir / Filename]()
 				{
 					TArray<FColor> Pixels;
-					ConvertSurfaceToBGRA(SurfaceBytes.GetData(), Width, Width, Height, Format, Pixels);
+					UE::PlayCheck::ConvertSurfaceToBGRA(SurfaceBytes.GetData(), Width, Width, Height, Format, Pixels);
 					if (bOpaque)
 					{
 						for (FColor& Pixel : Pixels)

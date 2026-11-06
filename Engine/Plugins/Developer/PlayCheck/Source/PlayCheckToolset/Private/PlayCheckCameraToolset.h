@@ -125,7 +125,10 @@ struct FPlayCheckStagedShots
 /**
  * Stages PlayCheck's own camera in the running game, following, framing or orbiting a pawn or actor with its own lens,
  * so a capture does not depend on the project's camera. A shot ends when its frame or world-second budget runs out and
- * the view cuts back to the game's camera, so budget it past the capture's end. Units are centimetres and degrees.
+ * the view cuts back to the game's camera, so budget it past the capture's end. The budget counts from StageCamera, not
+ * from the capture, so stage just before capturing, or extend it with an amending call's budget; once a shot has ended,
+ * the tools that amend it are refused until StageCamera arms another (GetShotStatus says whether one is armed). Units are
+ * centimetres and degrees.
  * In the editor, read the PlayCheck skill (AgentSkillToolset) first.
  */
 UCLASS(MinimalAPI)
@@ -150,20 +153,21 @@ public:
 
 	/**
 	 * Spawns a capture-owned camera holding a rigid offset to a subject, and takes the view target. The lens
-	 * inherits the subject's orientation, turned by Rotation; to aim it at the subject from a fixed bearing instead,
-	 * follow with OrbitSubject with a zero arc. When the budget runs out mid-capture the footage cuts back to the game's camera,
+	 * inherits the subject's orientation, turned by Rotation: it looks the way the subject faces, not at the subject, so an
+	 * offset alone can film open sky. To aim it at the subject from that bearing, follow with OrbitSubject with a zero arc.
+	 * When the budget runs out mid-capture the footage cuts back to the game's camera,
 	 * so budget past the capture's end. Calling it while a shot is armed restages. Taking the view target stops the
 	 * engine drawing the pawn's owner-only meshes (a first-person weapon), and each shot's HiddenOwnerOnly names them;
 	 * to film a first-person view, use the player's own camera without StageCamera.
 	 * @param ActorClass The subject's actor class.
-	 * @param Offset Offset from the subject in its own space, in cm, e.g. {x:-400, y:0, z:80} for behind and above.
+	 * @param Offset Offset from the subject in its own frame, in cm: with SocketName empty the actor's (x forward, y right, z up), e.g. {x:-400, y:0, z:80} for behind and above. With SocketName, the socket's or bone's own frame, which rarely matches the actor's (a character's mesh is usually turned 90 degrees, and each bone has its own); place the lens with OrbitSubject instead.
 	 * @param NameFilter Case-insensitive substring of the subject actor's name, or empty for any.
 	 * @param SocketName Socket or bone on the subject, or empty.
 	 * @param Frames Ticks to film for, at most 7200, or 0 to budget on seconds alone.
 	 * @param Seconds World seconds to film for, at most 120, or 0 to budget on frames alone. One of the two must be positive; whichever runs out first ends the shot.
 	 * @param SubjectPlayer 0 or more to film that player's pawn, as each filming player's own world replicates it (the way to pick one character out of several); ActorClass then filters it (/Script/Engine.Pawn accepts any) and NameFilter must be empty. -1 matches by class and name.
 	 * @param Players Player numbers whose views film the shot, as ListPlayers reports them, each with its own shot; empty is the first client. A player no call names keeps its own view.
-	 * @param Rotation The lens's rotation from the subject's own orientation, in degrees, turning it in place where Offset puts it: unset or all zeros looks the way the subject faces; {pitch:-10, yaw:0, roll:0} looks slightly down. Give all three axes.
+	 * @param Rotation The lens's rotation from the subject's own orientation, in degrees, turning it in place where Offset puts it: unset or all zeros looks the way the subject faces; {pitch:-10, yaw:0, roll:0} looks slightly down. Give all three axes as named keys, never a list.
 	 * @return One shot per player, all armed on the same tick; nothing is staged when any player is refused.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = "", CPP_Default_Rotation = ""), Category = "PlayCheck")

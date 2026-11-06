@@ -69,7 +69,7 @@ FPlayCheckOverlayRegistry::FScopedHideOverlays::FScopedHideOverlays(const UGameV
 	}
 	if (!HiddenOverlays.IsEmpty())
 	{
-		UE_LOGF(LogPlayCheck, Verbose, "FScopedHideOverlays: %d PlayCheck overlay(s) hidden in viewport client %ls for a show-UI screenshot",
+		UE_LOGF(LogPlayCheck, Verbose, "FScopedHideOverlays: %d PlayCheck overlay(s) hidden in viewport client %ls for a show-UI frame",
 			HiddenOverlays.Num(), *ViewportClient.GetName());
 	}
 }
@@ -82,7 +82,7 @@ FPlayCheckOverlayRegistry::FScopedHideOverlays::~FScopedHideOverlays()
 	}
 	if (!HiddenOverlays.IsEmpty())
 	{
-		UE_LOGF(LogPlayCheck, Verbose, "FScopedHideOverlays: %d PlayCheck overlay(s) restored after the screenshot",
+		UE_LOGF(LogPlayCheck, Verbose, "FScopedHideOverlays: %d PlayCheck overlay(s) restored after the show-UI frame",
 			HiddenOverlays.Num());
 	}
 }

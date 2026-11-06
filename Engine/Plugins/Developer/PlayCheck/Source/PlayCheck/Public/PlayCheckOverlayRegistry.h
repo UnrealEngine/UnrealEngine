@@ -18,11 +18,12 @@ class UGameViewportClient;
 //   - Every PlayCheck on-screen overlay is a Slate widget registered here for its OWN player's viewport
 //     client, usually added through UGameViewportClient::AddViewportWidgetContent. One player's overlay is
 //     registered against that player's viewport client and is never touched when another player is filmed.
-//   - A Fixed or Dilation frame with show-UI on is read by FSlateApplication::TakeScreenshot of the player's
-//     game viewport widget, which redraws that window synchronously. For the duration of that one call every
-//     overlay registered for the filmed viewport client is hidden (FScopedHideOverlays: EVisibility::Hidden,
-//     so it skips paint but keeps its layout and desired size), then put back as it was. The frame keeps the
-//     3D view, the HUD canvas, the game's own UMG and the debug canvas.
+//   - A Fixed or Dilation frame with show-UI on is read from the player's window as it presents that frame,
+//     cropped to the game viewport widget (FPlayCheckWindowFrameReader); nothing is redrawn for it. Every overlay
+//     registered for the filmed viewport client is hidden (FScopedHideOverlays: EVisibility::Hidden, so it skips
+//     paint but keeps its layout and desired size) from the tick the frame falls due until the next tick, by
+//     which time the window has painted it, then put back as it was. The frame keeps the 3D view, the HUD
+//     canvas, the game's own UMG and the debug canvas.
 //   - Anything drawn through the HUD canvas or the debug-draw service (UDebugDrawService) is part of the
 //     viewport's own draw, built before the screenshot; it cannot be left out of saved frames without also
 //     vanishing from the screen. A PlayCheck overlay must therefore never be drawn that way.
@@ -33,8 +34,9 @@ class UGameViewportClient;
 //
 // While it is hidden the registry owns the widget's visibility: it records the value the widget had and
 // sets that value back, so an overlay must not bind its Visibility attribute to a delegate -- the restore
-// would replace the binding with the value it read. The screenshot's redraw is presented like any other, so
-// on screen a registered overlay can blink out for that one redraw of each captured frame.
+// would replace the binding with the value it read. The paint a frame is read from is the one on screen, so a
+// registered overlay is off screen for every frame a show-UI capture reads: for the whole run of one that reads
+// every frame.
 class FPlayCheckOverlayRegistry
 {
 public:
@@ -52,9 +54,8 @@ public:
 	UE_API void UnregisterOverlay(const TSharedRef<SWidget>& Widget);
 
 	// Hides every overlay registered for one viewport client for as long as it lives, and puts back the
-	// visibility each one had when it is destroyed. Scope it around exactly the synchronous screenshot. The
-	// hidden widgets are held strongly for the scope, so one dropped from its viewport during the screenshot
-	// is still put back.
+	// visibility each one had when it is destroyed. Hold it across exactly the paint a frame is read from. The
+	// hidden widgets are held strongly for the scope, so one dropped from its viewport meanwhile is still put back.
 	class FScopedHideOverlays
 	{
 	public:

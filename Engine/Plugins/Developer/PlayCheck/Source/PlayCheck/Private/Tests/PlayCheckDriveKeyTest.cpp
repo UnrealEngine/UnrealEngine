@@ -17,6 +17,7 @@
 #include "PlayCheckDriveManager.h"
 #include "PlayCheckModule.h"
 #include "PlayCheckPlayers.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -749,8 +750,8 @@ bool FPlayCheckDriveKeyReachTest::RunTest(const FString& Parameters)
 }
 
 // The legacy listing: an action and an axis of one name are bound apart, an axis key keeps its scale, an action key its
-// modifiers, an inverted axis says so, the engine's own mappings are listed as such, and keys bound straight to the input
-// component are listed too.
+// modifiers, an inverted axis says so, the engine's own mappings are listed as such, keys bound straight to the input
+// component are listed too, and a binding on a component pushed onto the input stack counts.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDriveLegacyMappingsTest, "PlayCheck.Drive.LegacyMappings", PlayCheckDriveKeyTest::Flags)
 
 bool FPlayCheckDriveLegacyMappingsTest::RunTest(const FString& Parameters)
@@ -812,6 +813,34 @@ bool FPlayCheckDriveLegacyMappingsTest::RunTest(const FString& Parameters)
 	const TArray<FKey> BoundKeys = FPlayCheckDriveManager::GetBoundKeys(Controller);
 	TestTrue(TEXT("a key binding's key is listed"), BoundKeys.Contains(BoundButton));
 	TestTrue(TEXT("an axis key binding's key is listed"), BoundKeys.Contains(EKeys::Gamepad_LeftX));
+
+	// A binding only a component pushed onto the controller's input stack carries, as an actor or widget that enabled input
+	// pushes one, binds the action too.
+	TestTrue(TEXT("the chorded action is not bound by the controller or pawn"), Use != nullptr && !Use->bBound);
+	// Owned by no actor, so only the input stack can make it the player's.
+	UInputComponent* const PushedComponent = NewObject<UInputComponent>(GetTransientPackage());
+	PushedComponent->AddActionBinding(FInputActionBinding(UseName, IE_Pressed));
+	Controller.PushInputComponent(PushedComponent);
+	const TArray<FPlayCheckLegacyMapping> MappingsWithPushed = FPlayCheckDriveManager::GetLegacyMappings(Controller);
+	Controller.PopInputComponent(PushedComponent);
+	const FPlayCheckLegacyMapping* const PushedUse = MappingsWithPushed.FindByPredicate([UseName](const FPlayCheckLegacyMapping& Mapping)
+	{
+		return Mapping.Name == UseName && !Mapping.bAxis && !Mapping.bEngineDefined;
+	});
+	TestTrue(TEXT("an action bound by a pushed input component is bound"), PushedUse != nullptr && PushedUse->bBound);
+
+	// The controller's own component is read only while its input is enabled, so its bindings stop counting when it is disabled.
+	Controller.DisableInput(&Controller);
+	const TArray<FPlayCheckLegacyMapping> MappingsWhileDisabled = FPlayCheckDriveManager::GetLegacyMappings(Controller);
+	const TArray<FKey> BoundKeysWhileDisabled = FPlayCheckDriveManager::GetBoundKeys(Controller);
+	Controller.EnableInput(&Controller);
+	const FPlayCheckLegacyMapping* const DisabledLookAxis = MappingsWhileDisabled.FindByPredicate([LookName](const FPlayCheckLegacyMapping& Mapping)
+	{
+		return Mapping.Name == LookName && Mapping.bAxis && !Mapping.bEngineDefined;
+	});
+	TestTrue(TEXT("the axis bound by the controller's component is not bound while the controller's input is disabled"),
+		DisabledLookAxis != nullptr && !DisabledLookAxis->bBound);
+	TestFalse(TEXT("nor is its key binding's key listed"), BoundKeysWhileDisabled.Contains(BoundButton));
 	return true;
 }
 

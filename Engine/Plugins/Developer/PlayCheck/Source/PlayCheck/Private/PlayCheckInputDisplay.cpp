@@ -388,7 +388,7 @@ FPlayCheckInputDisplay::FPlayerDisplay& FPlayCheckInputDisplay::Show(const FPlay
 		[
 			Display->AnchorBox.ToSharedRef()
 		];
-	// Set once and never bound: the overlay registry hides it around a show-UI screenshot and puts this value back.
+	// Set once and never bound: the overlay registry hides it while a show-UI frame is painted and puts this value back.
 	Overlay->SetVisibility(EVisibility::HitTestInvisible);
 	ViewportClient->AddViewportWidgetContent(Overlay, InputDisplayZOrder);
 	FPlayCheckModule::GetOverlayRegistry().RegisterOverlay(*ViewportClient, Overlay);

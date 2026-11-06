@@ -2,6 +2,7 @@
 
 #include "PlayCheckDriveManager.h"
 #include "PlayCheckModule.h"
+#include "Application/ThrottleManager.h"
 #include "CollisionQueryParams.h"
 #include "Components/InputComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -10,6 +11,8 @@
 #include "EnhancedInputSubsystems.h"
 #include "EnhancedPlayerInput.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/Level.h"
+#include "Engine/LevelScriptActor.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -26,6 +29,10 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/UObjectIterator.h"
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayCheckDriveManager)
 
@@ -53,25 +60,77 @@ namespace PlayCheckDrive
 
 	const TCHAR* const PlayEndedError = TEXT("play ended, or the world changed, before it finished");
 
-	void AddBoundActions(const AActor* const Actor, TSet<const UInputAction*>& OutBoundActions)
+	void AddComponentBoundActions(const UEnhancedInputComponent& InputComponent, TSet<const UInputAction*>& OutBoundActions)
 	{
-		if (Actor == nullptr)
-		{
-			return;
-		}
-		const UEnhancedInputComponent* const InputComponent = Cast<UEnhancedInputComponent>(Actor->InputComponent);
-		if (InputComponent == nullptr)
-		{
-			return;
-		}
-		for (const TUniquePtr<FEnhancedInputActionEventBinding>& EventBinding : InputComponent->GetActionEventBindings())
+		for (const TUniquePtr<FEnhancedInputActionEventBinding>& EventBinding : InputComponent.GetActionEventBindings())
 		{
 			OutBoundActions.Add(EventBinding->GetAction());
 		}
-		for (const FEnhancedInputActionValueBinding& ValueBinding : InputComponent->GetActionValueBindings())
+		for (const FEnhancedInputActionValueBinding& ValueBinding : InputComponent.GetActionValueBindings())
 		{
 			OutBoundActions.Add(ValueBinding.GetAction());
 		}
+	}
+
+	// Calls Visit for every input component Controller's input processing reads, the ones APlayerController::BuildInputStack
+	// gathers: every one its pawn (or spectator) has and each level script's, while their input is enabled; its own, while its
+	// input is enabled; and each one pushed onto its input stack (an actor or widget that enabled input for it). A component
+	// can be visited twice.
+	void ForEachInputComponentReadBy(const APlayerController& Controller, const TFunctionRef<void(const UInputComponent&)> Visit)
+	{
+		const APawn* const Pawn = Controller.GetPawnOrSpectator();
+		if (Pawn != nullptr && Pawn->InputEnabled())
+		{
+			// Its InputComponent is read even when a game made it with another outer, which keeps it out of the pawn's components.
+			if (Pawn->InputComponent != nullptr)
+			{
+				Visit(*Pawn->InputComponent);
+			}
+			for (const UInputComponent* const Component : TInlineComponentArray<UInputComponent*>(Pawn))
+			{
+				if (Component != Pawn->InputComponent)
+				{
+					Visit(*Component);
+				}
+			}
+		}
+		const UWorld* const World = Controller.GetWorld();
+		check(World);
+		for (const ULevel* const Level : World->GetLevels())
+		{
+			const ALevelScriptActor* const LevelScript = Level->GetLevelScriptActor();
+			if (LevelScript != nullptr && LevelScript->InputEnabled() && LevelScript->InputComponent != nullptr)
+			{
+				Visit(*LevelScript->InputComponent);
+			}
+		}
+		if (Controller.InputEnabled() && Controller.InputComponent != nullptr)
+		{
+			Visit(*Controller.InputComponent);
+		}
+		// The pushed stack is protected, so its components are picked out of every input component; the iterator reads them
+		// from the class hash without touching other objects. A destroyed actor's component stays pushed until the stack is
+		// next built, which skips it.
+		for (TObjectIterator<UInputComponent> ComponentIterator; ComponentIterator; ++ComponentIterator)
+		{
+			if (IsValid(*ComponentIterator) && Controller.IsInputComponentInStack(*ComponentIterator))
+			{
+				Visit(**ComponentIterator);
+			}
+		}
+	}
+
+	TSet<const UInputAction*> GetBoundActions(const APlayerController& Controller)
+	{
+		TSet<const UInputAction*> BoundActions;
+		ForEachInputComponentReadBy(Controller, [&BoundActions](const UInputComponent& Component)
+		{
+			if (const UEnhancedInputComponent* const EnhancedComponent = Cast<UEnhancedInputComponent>(&Component))
+			{
+				AddComponentBoundActions(*EnhancedComponent, BoundActions);
+			}
+		});
+		return BoundActions;
 	}
 
 	FString DescribeAction(const FPlayCheckInputAction& Info)
@@ -83,7 +142,7 @@ namespace PlayCheckDrive
 		}
 		return FString::Printf(TEXT("%s (%s, %s, %s)"), *Info.Action->GetName(), FPlayCheckDriveManager::GetValueTypeName(*Info.Action),
 			KeyNames.IsEmpty() ? TEXT("no keys") : *FString::Join(KeyNames, TEXT("/")),
-			Info.bBound ? TEXT("bound") : TEXT("not bound on the pawn or controller"));
+			Info.bBound ? TEXT("bound") : TEXT("no binding found in the player's input stack"));
 	}
 
 	FString DescribeAll(const TArray<const FPlayCheckInputAction*>& Actions)
@@ -234,14 +293,9 @@ namespace PlayCheckDrive
 		return Input;
 	}
 
-	// The legacy action and axis names an actor's input component binds, apart: an action and an axis can share a name.
-	void AddBoundLegacyNames(const AActor* const Actor, TSet<FName>& OutBoundActions, TSet<FName>& OutBoundAxes)
+	// The legacy action and axis names an input component binds, apart: an action and an axis can share a name.
+	void AddComponentBoundLegacyNames(const UInputComponent& InputComponent, TSet<FName>& OutBoundActions, TSet<FName>& OutBoundAxes)
 	{
-		if (Actor == nullptr || Actor->InputComponent == nullptr)
-		{
-			return;
-		}
-		const UInputComponent& InputComponent = *Actor->InputComponent;
 		for (int32 BindingIndex = 0; BindingIndex < InputComponent.GetNumActionBindings(); ++BindingIndex)
 		{
 			OutBoundActions.Add(InputComponent.GetActionBinding(BindingIndex).GetActionName());
@@ -252,13 +306,8 @@ namespace PlayCheckDrive
 		}
 	}
 
-	void AddBoundKeys(const AActor* const Actor, TArray<FKey>& OutKeys)
+	void AddComponentBoundKeys(const UInputComponent& InputComponent, TArray<FKey>& OutKeys)
 	{
-		if (Actor == nullptr || Actor->InputComponent == nullptr)
-		{
-			return;
-		}
-		const UInputComponent& InputComponent = *Actor->InputComponent;
 		for (const FInputKeyBinding& KeyBinding : InputComponent.KeyBindings)
 		{
 			OutKeys.AddUnique(KeyBinding.Chord.Key);
@@ -348,8 +397,9 @@ namespace PlayCheckDrive
 		if (!Info.bBound && bWarnUnbound)
 		{
 			UE_LOGF(LogPlayCheck, Warning,
-				"'%ls' -> %ls: mapped, but neither the pawn nor the controller binds it, so injecting it may do nothing "
-				"(bindings on other actors are not inspected)", *Role, *Info.Action->GetName());
+				"'%ls' -> %ls: mapped, but no input component in the player's input stack (pawn, controller, or an actor or widget "
+				"that enabled input) binds it. Injecting it may do nothing, unless the game reads the action another way, such as "
+				"polling its value -- check the result", *Role, *Info.Action->GetName());
 		}
 		return Info.Action;
 	}
@@ -1401,7 +1451,16 @@ struct FPlayCheckDriveManager::FDeferredRelease
 };
 
 FPlayCheckDriveManager::FPlayCheckDriveManager() = default;
-FPlayCheckDriveManager::~FPlayCheckDriveManager() = default;
+FPlayCheckDriveManager::~FPlayCheckDriveManager()
+{
+	// A manager destroyed with work still running (a test's own manager, or one never shut down) hands the throttles back.
+	if (bThrottleLifted)
+	{
+		RunningDrives.Reset();
+		RunningWaits.Reset();
+		UpdateThrottleOptOut();
+	}
+}
 
 FString FPlayCheckDriveManager::FInjectionRequest::GetInputName() const
 {
@@ -2083,6 +2142,7 @@ int32 FPlayCheckDriveManager::Begin(TUniquePtr<FDrive> Drive, FString& OutError)
 		}
 	}
 	RunningDrives.Add(MoveTemp(Drive));
+	UpdateThrottleOptOut();
 	return DriveId;
 }
 
@@ -2424,6 +2484,42 @@ void FPlayCheckDriveManager::FlushDeliveries()
 	}
 }
 
+void FPlayCheckDriveManager::UpdateThrottleOptOut()
+{
+	const bool bWanted = !RunningDrives.IsEmpty() || !RunningWaits.IsEmpty();
+	if (bWanted == bThrottleLifted)
+	{
+		return;
+	}
+	bThrottleLifted = bWanted;
+	// Slate's responsive mode otherwise stops PIE worlds ticking while the mouse is over an editor window.
+	FSlateThrottleManager::Get().DisableThrottle(bWanted);
+#if WITH_EDITOR
+	// A -game process runs without GEditor, and without its background throttle.
+	if (GEditor != nullptr)
+	{
+		if (bWanted)
+		{
+			EditorThrottleOptOutHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(
+				UEditorEngine::FShouldDisableCPUThrottling::CreateLambda([]() { return true; })).GetHandle();
+		}
+		else if (EditorThrottleOptOutHandle.IsValid())
+		{
+			GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAll([this](const UEditorEngine::FShouldDisableCPUThrottling& OptOut)
+			{
+				return OptOut.GetHandle() == EditorThrottleOptOutHandle;
+			});
+		}
+	}
+#endif
+	if (!bWanted)
+	{
+		EditorThrottleOptOutHandle.Reset();
+	}
+	UE_LOGF(LogPlayCheck, Log, "drive manager: %ls the editor's background throttle and Slate's responsive throttle (%d drive(s), %d wait(s) running)",
+		bWanted ? TEXT("lifted") : TEXT("handed back"), RunningDrives.Num(), RunningWaits.Num());
+}
+
 bool FPlayCheckDriveManager::WatchDrive(const int32 DriveId, FOnDriveFinished OnFinished)
 {
 	if (RunningDrives.ContainsByPredicate([DriveId](const TUniquePtr<FDrive>& Drive) { return Drive->Id == DriveId; }))
@@ -2472,6 +2568,7 @@ void FPlayCheckDriveManager::WaitFrames(UWorld& World, const int32 Frames, FOnWa
 	Wait->StartRealSeconds = World.GetRealTimeSeconds();
 	Wait->OnFinished = MoveTemp(OnFinished);
 	RunningWaits.Add(MoveTemp(Wait));
+	UpdateThrottleOptOut();
 }
 
 void FPlayCheckDriveManager::WaitWorldSeconds(UWorld& World, const double Seconds, FOnWaitFinished OnFinished)
@@ -2486,6 +2583,7 @@ void FPlayCheckDriveManager::WaitWorldSeconds(UWorld& World, const double Second
 	Wait->TargetSeconds = Seconds;
 	Wait->OnFinished = MoveTemp(OnFinished);
 	RunningWaits.Add(MoveTemp(Wait));
+	UpdateThrottleOptOut();
 }
 
 void FPlayCheckDriveManager::FailWait(const int32 WaitIndex, const FString& Error)
@@ -2541,6 +2639,7 @@ int32 FPlayCheckDriveManager::CancelWhere(const TFunctionRef<bool(const FDrive&)
 	}
 	FlushDeliveries();
 	RunRequestedCancels();
+	UpdateThrottleOptOut();
 	return CancelledCount;
 }
 
@@ -2598,6 +2697,8 @@ void FPlayCheckDriveManager::Tick()
 	{
 		FlushDeliveries();
 		RunRequestedCancels();
+		// A drive cancelled or a world torn down between ticks hands the throttles back here.
+		UpdateThrottleOptOut();
 	};
 	TGuardValue<bool> Walking(bWalkingDrives, true);
 
@@ -2715,6 +2816,7 @@ void FPlayCheckDriveManager::OnWorldBeginTearDown(const UWorld& World)
 	}
 	FlushDeliveries();
 	RunRequestedCancels();
+	UpdateThrottleOptOut();
 }
 
 void FPlayCheckDriveManager::Shutdown()
@@ -2745,6 +2847,7 @@ void FPlayCheckDriveManager::Shutdown()
 		}
 	}
 	FlushDeliveries();
+	UpdateThrottleOptOut();
 }
 
 // ============================================================================
@@ -2769,9 +2872,7 @@ TArray<FPlayCheckInputAction> FPlayCheckDriveManager::GetActiveInputActions(cons
 		return ActiveActions;
 	}
 
-	TSet<const UInputAction*> BoundActions;
-	PlayCheckDrive::AddBoundActions(&Controller, BoundActions);
-	PlayCheckDrive::AddBoundActions(Controller.GetPawn(), BoundActions);
+	const TSet<const UInputAction*> BoundActions = PlayCheckDrive::GetBoundActions(Controller);
 
 	// The live mappings, rebuilt from the applied contexts in descending priority, rather than the
 	// contexts themselves: UEnhancedPlayerInput keeps those protected, and these carry player remaps.
@@ -3071,8 +3172,10 @@ TArray<FPlayCheckLegacyMapping> FPlayCheckDriveManager::GetLegacyMappings(const 
 
 	TSet<FName> BoundActions;
 	TSet<FName> BoundAxes;
-	PlayCheckDrive::AddBoundLegacyNames(&Controller, BoundActions, BoundAxes);
-	PlayCheckDrive::AddBoundLegacyNames(Controller.GetPawn(), BoundActions, BoundAxes);
+	PlayCheckDrive::ForEachInputComponentReadBy(Controller, [&BoundActions, &BoundAxes](const UInputComponent& Component)
+	{
+		PlayCheckDrive::AddComponentBoundLegacyNames(Component, BoundActions, BoundAxes);
+	});
 
 	const auto AddKey = [&Mappings](const FName Name, const bool bAxis, const bool bEngineDefined, const bool bBound, FPlayCheckLegacyKeyMapping&& KeyMapping)
 	{
@@ -3131,8 +3234,10 @@ TArray<FPlayCheckLegacyMapping> FPlayCheckDriveManager::GetLegacyMappings(const 
 TArray<FKey> FPlayCheckDriveManager::GetBoundKeys(const APlayerController& Controller)
 {
 	TArray<FKey> Keys;
-	PlayCheckDrive::AddBoundKeys(&Controller, Keys);
-	PlayCheckDrive::AddBoundKeys(Controller.GetPawn(), Keys);
+	PlayCheckDrive::ForEachInputComponentReadBy(Controller, [&Keys](const UInputComponent& Component)
+	{
+		PlayCheckDrive::AddComponentBoundKeys(Component, Keys);
+	});
 	return Keys;
 }
 
