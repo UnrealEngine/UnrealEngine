@@ -101688,6 +101688,7 @@
     <File Name="Engine/Plugins/Runtime/GeoReferencing/Source/ThirdParty/vcpkg-installed/overlay-x64_arm64-osx/share/proj/world" Hash="16b5454109dd9a307167810515627c76b46ea26d" />
     <File Name="Engine/Plugins/Runtime/GeoReferencing/Source/ThirdParty/vcpkg-installed/overlay-x64_arm64-osx/share/sqlite3/copyright" Hash="5376db8e256cb00596b409b61f1144056ef2b4c8" />
     <File Name="Engine/Plugins/Runtime/GeoReferencing/Source/ThirdParty/vcpkg-installed/overlay-x64_arm64-osx/share/sqlite3/usage" Hash="a98168f506108d563db9ef936685bd1494d88100" />
+    <File Name="Engine/Plugins/Runtime/GeoReferencing/Source/ThirdParty/vcpkg-installed/wasm64-emscripten/lib/libproj.a" Hash="96e38f9bd3597973eef54cf86cbe35da0bbde844" />
     <File Name="Engine/Plugins/Runtime/GeoReferencing/Source/ThirdParty/vcpkg-installed/x64-android/lib/libproj.a" Hash="1790e8850ebdc42f1f2dc36d1fd25017bbb9b8e3" />
     <File Name="Engine/Plugins/Runtime/GeoReferencing/Source/ThirdParty/vcpkg-installed/x64-android/lib/libsqlite3.a" Hash="db42990c33ef00f5b0d0ee5c20d166b9f9d38397" />
     <File Name="Engine/Plugins/Runtime/GeoReferencing/Source/ThirdParty/vcpkg-installed/x64-android/lib/pkgconfig/proj.pc" Hash="84a10614fbf87759f7448cd4411865ffcaa2e016" />
@@ -187570,6 +187571,7 @@
     <Blob Hash="96e30fd333c27a52d55635e42a41c2244860d0f6" Size="227968" PackHash="2ca86ea9b9181a6c49fe0923987c1819562a073d" PackOffset="902872" />
     <Blob Hash="96e33982aaf5f205231e18a4c7f9d0a0de8b93b5" Size="19728" PackHash="5bdf7afb8fbd16e92c1ffc627bbac0e1a723269c" PackOffset="1161952" />
     <Blob Hash="96e380943fe91a9cad01c83770a733e141829f17" Size="1324" PackHash="5c5093d1896f8067a5e298a128161397abba8bc5" PackOffset="3026" />
+    <Blob Hash="96e38f9bd3597973eef54cf86cbe35da0bbde844" Size="8036246" PackHash="5c50571a230a82170743aca9cd31198134070712" PackOffset="8" />
     <Blob Hash="96e5e0cc126a24fac311b3415ade0a0617a0c19e" Size="24368" PackHash="aa19ca68454484082bba309b1d4586b3b39c3838" PackOffset="344035" />
     <Blob Hash="96e82ad5903fef58f2491f5fe2bc86d3c72601a1" Size="602" PackHash="75c14183306f5ad7d715d58251a725f3663f4776" PackOffset="8" />
     <Blob Hash="96e84b89d1ae80604df46209dd7c5b1eec8d52f6" Size="330" PackHash="f9ef753e823feb16b2050195f44765bd8f7aeb07" PackOffset="671789" />
@@ -228607,6 +228609,7 @@
     <Pack Hash="5c47ef7fc1514fbd1683050211e5d7b4bb06efcc" Size="1603053" CompressedSize="1197696" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="5c4b016ed2a27d86d9fc9183bf0b0f1dc94e1e39" Size="2096062" CompressedSize="206772" RemotePath="UnrealEngine-53165536" />
     <Pack Hash="5c504e651f1374bf5722f3f1f5dd4b1049133ed9" Size="701231" CompressedSize="613284" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="5c50571a230a82170743aca9cd31198134070712" Size="8036254" CompressedSize="2160593" RemotePath="UnrealEngine-60246891" />
     <Pack Hash="5c5093d1896f8067a5e298a128161397abba8bc5" Size="8330" CompressedSize="1639" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="5c517712601cff542ae326efa6bdc3a7734755c9" Size="2127960" CompressedSize="596420" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="5c53ad40cb906acd6a9cd67d13b9c52cfe93a0d5" Size="2085857" CompressedSize="2037279" RemotePath="UnrealEngine-41787542" />

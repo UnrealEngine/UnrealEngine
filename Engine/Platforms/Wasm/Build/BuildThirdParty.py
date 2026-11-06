@@ -233,13 +233,26 @@ def ports(arch: str, env: dict, emsdk: Path) -> None:
     run([embuilder, "build", "zlib", "ogg", "vorbis"] + (["--wasm64"] if arch == "wasm64" else []) + extra, env)
 
 
+def libcxx_eh(arch: str, env: dict, emsdk: Path) -> None:
+    """The emsdk's exception-catching libc++ and libc++abi (release and debug), which a link with
+    -sDISABLE_EXCEPTION_CATCHING=0 uses: PROJ (GeoReferencing) throws and catches internally. embuilder builds them from the
+    emsdk's own sources, so this runs offline; the frozen cache is lifted for this call only."""
+    embuilder = str(emsdk / "upstream" / "emscripten" / "embuilder.exe")
+    if not Path(embuilder).exists():
+        embuilder = str(emsdk / "upstream" / "emscripten" / "embuilder.py")
+    build_env = dict(env)
+    build_env.pop("EM_FROZEN_CACHE", None)
+    run([embuilder, "build", "libc++-mt", "libc++abi-mt", "libc++-debug-mt", "libc++abi-debug-mt"]
+        + (["--wasm64"] if arch == "wasm64" else []), build_env)
+
+
 def oodle_net_stub(arch: str, env: dict, emsdk: Path) -> Path:
     # Link stubs for the default-on OodleNetwork plugin (no Oodle Network SDK for WebAssembly)
     include = ENGINE / "Plugins" / "Compression" / "OodleNetwork" / "Sdks" / "2.9.16" / "include"
     return build_c_library("OodleNetStub", [HERE / "ThirdPartySource" / "OodleNetStub" / "OodleNetStubWasm.cpp"], [include], [], arch, env, emsdk)
 
 
-LIBRARIES = {"ports": ports, "BLAKE3": blake3, "emdawnwebgpu": emdawnwebgpu,"OodleStub": oodle_stub, "OodleData": oodle_data, "OodleNetStub": oodle_net_stub, "BinkAudio": binka, "RadAudio": radaudio, "FreeType2": freetype, "libPNG": libpng, "libOpus": libopus, "zlib": zlib}
+LIBRARIES = {"ports": ports, "BLAKE3": blake3, "emdawnwebgpu": emdawnwebgpu,"OodleStub": oodle_stub, "OodleData": oodle_data, "OodleNetStub": oodle_net_stub, "BinkAudio": binka, "RadAudio": radaudio, "FreeType2": freetype, "libPNG": libpng, "libOpus": libopus, "zlib": zlib, "libcxx-eh": libcxx_eh}
 
 
 def main(argv=None) -> int:
