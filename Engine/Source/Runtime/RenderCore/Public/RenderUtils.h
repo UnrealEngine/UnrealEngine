@@ -308,6 +308,24 @@ RENDERCORE_API bool IsWebReducedGlobalShaderPlatform(const FStaticShaderPlatform
 /** IsWebReducedGlobalShaderPlatform on the web mobile (ES3.1) shader platform only. */
 RENDERCORE_API bool IsWebMobileReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform);
 
+/**
+ * Whether the distance-field material nodes (DistanceToNearestSurface, DistanceFieldGradient, DistanceFieldApproxAO) take the
+ * web fallback on Platform instead of failing the material: a web shader platform without distance fields (the web's mobile
+ * forward and mobile deferred tiers; the desktop web tier has them and compiles the real lookups). The nodes then read the
+ * values below in both material translators. False on every other shader platform.
+ */
+RENDERCORE_API bool UsesWebDistanceFieldFallback(const FStaticShaderPlatform Platform);
+
+/** The distance-field nodes' values where UsesWebDistanceFieldFallback holds: far from every surface, the no-distance-field
+ *  gradient of GlobalDistanceFieldShared.ush (never an exact zero vector, so normalizing it is safe) and unoccluded. Both material
+ *  translators' version keys append these values, so changing one re-keys the materials of those platforms */
+namespace WebDistanceFieldFallback
+{
+	inline constexpr float DistanceToNearestSurface = 1.0e6f;
+	inline constexpr float GradientX = 0.0f, GradientY = 0.0f, GradientZ = 0.001f;
+	inline constexpr float ApproxAO = 1.0f;
+}
+
 /** Returns whether AO is enabled. Only valid for a mobile forward shading. */
 RENDERCORE_API bool IsMobileAmbientOcclusionEnabled(const FStaticShaderPlatform Platform);
 

@@ -14,6 +14,7 @@
 #include "Materials/HLSLMaterialTranslator.h"
 #include "MaterialShader.h"
 #include "MaterialShaderType.h"
+#include "RenderUtils.h"
 #include "ShaderCompiler.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
@@ -442,6 +443,24 @@ void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen, EShaderPlat
 		KeyGen.AppendDebugText(TEXT("_WebMIRVer_"));
 		KeyGen.Append(WebMaterialIRTranslationVersion);
 		KeyGen.AppendSeparator();
+
+		// The web platforms without distance fields: the distance-field nodes take the web fallback there
+		// (UsesWebDistanceFieldFallback), so their MIR material keys change and the desktop web tier's do not
+		if (UsesWebDistanceFieldFallback(Platform))
+		{
+			static const FGuid WebIRDistanceFieldFallbackVersion(0x2A9D6E43, 0x71B54C8F, 0xA6E0D3B1, 0x48C27F95);
+			KeyGen.AppendDebugText(TEXT("_WebMIRDFFallback_"));
+			KeyGen.Append(WebIRDistanceFieldFallbackVersion);
+			// and the fallback values themselves (RenderUtils.h WebDistanceFieldFallback), so a change of one re-keys by itself
+			for (const float Value : { WebDistanceFieldFallback::DistanceToNearestSurface, WebDistanceFieldFallback::GradientX,
+				WebDistanceFieldFallback::GradientY, WebDistanceFieldFallback::GradientZ, WebDistanceFieldFallback::ApproxAO })
+			{
+				uint32 Bits = 0;
+				FMemory::Memcpy(&Bits, &Value, sizeof(Bits));
+				KeyGen.AppendHex(Bits);
+			}
+			KeyGen.AppendSeparator();
+		}
 	}
 }
 

@@ -621,6 +621,11 @@ RENDERCORE_API bool IsWebMobileReducedGlobalShaderPlatform(const FStaticShaderPl
 	return IsWebReducedGlobalShaderPlatform(Platform) && !IsWebGPUSM5ShaderPlatform(Platform);
 }
 
+RENDERCORE_API bool UsesWebDistanceFieldFallback(const FStaticShaderPlatform Platform)
+{
+	return IsWebGPUShaderPlatform(Platform) && !FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform);
+}
+
 RENDERCORE_API bool IsMobileDistanceFieldEnabled(const FStaticShaderPlatform Platform)
 {
 	return IsMobilePlatform(Platform) && FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && IsUsingDistanceFields(Platform);
