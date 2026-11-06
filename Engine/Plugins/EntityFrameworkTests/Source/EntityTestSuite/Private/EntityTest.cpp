@@ -90,6 +90,7 @@ namespace FEntityTest
 		verse::lambda_test_component* CompLambda = nullptr;
 	    bool bOperationSucceeded = false;
 		bool bOperationSucceeded2 = false;
+		bool bWasStillInEntity_RejectsAddWhileOwnerHasRemovalQueued = false;
 		int32 ExpectedCountOfEntity = 0;
 		int32 ExpectedCountOfComponentBeforeInitialize = 0;
 		int32 ExpectedCountOfComponentAfterInitialize = 0;
@@ -1521,18 +1522,18 @@ namespace FEntityTest
 				FEntityAutomationAccess::NotifyInitialize(Entity, World);
 
 				bOperationSucceeded = true;
-				bool bWasStillInEntity = false;
-				CompLambda->OnUninitializingFunc = [this, Component, &bWasStillInEntity]()
+				bWasStillInEntity_RejectsAddWhileOwnerHasRemovalQueued = false;
+				CompLambda->OnUninitializingFunc = [this, Component]()
 				{
 					Component->RemoveFromEntity();
-					bWasStillInEntity = Entity->ContainsComponent(Component);
+					bWasStillInEntity_RejectsAddWhileOwnerHasRemovalQueued = Entity->ContainsComponent(Component);
 					bOperationSucceeded = Entity2->AddComponentsNative({Component});
 				};
 
 				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
 				CompLambda->OnUninitializingFunc = nullptr;
 
-				ENTITY_TEST_TRUE(TEXT("Component should stay in its entity while its removal is queued"), bWasStillInEntity);
+				ENTITY_TEST_TRUE(TEXT("Component should stay in its entity while its removal is queued"), bWasStillInEntity_RejectsAddWhileOwnerHasRemovalQueued);
 				ENTITY_TEST_FALSE(TEXT("Component should not be add-able to a second entity while its removal is queued"), bOperationSucceeded);
 				ENTITY_TEST_FALSE(TEXT("Original entity should no longer own the component once the queued removal ran"), Entity->ContainsComponent(Component));
 				ENTITY_TEST_FALSE(TEXT("Second entity should not own the component"), Entity2->ContainsComponent(Component));
