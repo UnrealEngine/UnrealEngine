@@ -171,9 +171,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API float GetCurrentClockAdvanceRate() const;
 
-	/** Get the current time signature as numerator and denominator. */
+	/** The current time signature; 0/0 when no position is known. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API void GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator) const;
+	UE_API FTimeSignature GetCurrentTimeSignature() const;
 
 	// ---- Sections ----
 
@@ -324,8 +324,7 @@ protected:
 	float DeltaBeatF = 0.f;
 
 	float Tempo = 0.f;
-	int32 TimeSignatureNum = 0;
-	int32 TimeSignatureDenom = 0;
+	FTimeSignature CurrentTimeSignature{0, 0};
 	float CurrentBeatsPerSecondCached = 0.f;
 	float CurrentBarsPerSecondCached = 0.f;
 	float ClockAdvanceRate = 1.f;

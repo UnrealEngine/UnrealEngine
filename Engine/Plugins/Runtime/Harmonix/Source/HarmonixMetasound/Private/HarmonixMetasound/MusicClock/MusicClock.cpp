@@ -183,7 +183,7 @@ void UMusicClock::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
 	}
 	else
 	{
-		const FTimeSignature LastFrameTimeSignature(SongPos.TimeSigNumerator, SongPos.TimeSigDenominator);
+		const FTimeSignature& LastFrameTimeSignature = SongPos.TimeSignature;
 
 		const FMusicTimestamp& PausedTime = Timer->PausedTime.GetValue();
 		const int32 BeatsPerBar = LastFrameTimeSignature.Numerator;
@@ -201,7 +201,7 @@ void UMusicClock::UpdateTimers(const FMidiSongPos& SongPos)
 	PendingTimers.Empty();
 
 	const FMusicTimestamp& CurrentMusicalTimestamp = SongPos.Timestamp;
-	const FTimeSignature TimeSignature(SongPos.TimeSigNumerator, SongPos.TimeSigDenominator);
+	const FTimeSignature& TimeSignature = SongPos.TimeSignature;
 
 	using IteratorType = TArray<TUniquePtr<FMusicTimer>>::TIterator;
 	for (IteratorType Iter = ActiveTimers.CreateIterator(); Iter; ++Iter)
@@ -495,8 +495,8 @@ float UMusicClock::GetCurrentTempo() const
 
 float UMusicClock::GetCurrentBeatsPerMinute() const
 {
-	ensure(TimeSignatureDenom != 0 || Tempo == 0);
-	return Tempo * TimeSignatureDenom / 4.0f;
+	ensure(CurrentTimeSignature.Denominator != 0 || Tempo == 0);
+	return Tempo * CurrentTimeSignature.GetBeatsPerQuarterNote();
 }
 
 float UMusicClock::GetCurrentBeatsPerSecond() const
@@ -514,10 +514,9 @@ float UMusicClock::GetCurrentClockAdvanceRate() const
 	return ClockAdvanceRate;
 }
 
-void UMusicClock::GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator) const
+FTimeSignature UMusicClock::GetCurrentTimeSignature() const
 {
-	OutNumerator = TimeSignatureNum;
-	OutDenominator = TimeSignatureDenom;
+	return CurrentTimeSignature;
 }
 
 FString UMusicClock::GetCurrentSectionName() const
@@ -735,8 +734,7 @@ void UMusicClock::ResetPlayback()
 void UMusicClock::ClearPlaybackRate()
 {
 	Tempo = 0.f;
-	TimeSignatureNum = 0;
-	TimeSignatureDenom = 0;
+	CurrentTimeSignature = FTimeSignature{0, 0};
 	CurrentBeatsPerSecondCached = 0.f;
 	CurrentBarsPerSecondCached = 0.f;
 	ClockAdvanceRate = 1.f;
@@ -756,10 +754,9 @@ void UMusicClock::UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockA
 		ClockAdvanceRate = InClockAdvanceRate;
 		bChanged = true;
 	}
-	if (TimeSignatureNum != SongPos.TimeSigNumerator || TimeSignatureDenom != SongPos.TimeSigDenominator)
+	if (CurrentTimeSignature != SongPos.TimeSignature)
 	{
-		TimeSignatureNum = SongPos.TimeSigNumerator;
-		TimeSignatureDenom = SongPos.TimeSigDenominator;
+		CurrentTimeSignature = SongPos.TimeSignature;
 		bChanged = true;
 	}
 
@@ -767,7 +764,7 @@ void UMusicClock::UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockA
 	{
 		float BPM = GetCurrentBeatsPerMinute();
 		CurrentBeatsPerSecondCached = (BPM / 60.0f) * ClockAdvanceRate;
-		CurrentBarsPerSecondCached = (TimeSignatureNum > 0) ? (CurrentBeatsPerSecondCached / TimeSignatureNum) : 0.f;
+		CurrentBarsPerSecondCached = (CurrentTimeSignature.Numerator > 0) ? (CurrentBeatsPerSecondCached / CurrentTimeSignature.Numerator) : 0.f;
 	}
 }
 

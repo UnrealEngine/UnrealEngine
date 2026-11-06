@@ -29,13 +29,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	float SecondsIncludingCountIn = 0.0f;
 
-	/** Time Signature Numerator (Indicates Number of Beats Per Bar) */
+	/** Time signature: Numerator is beats per bar, Denominator the note value of a beat (4 means a quarter note). 0/0 when unset. */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	int32 TimeSigNumerator = 0;
-
-	/** Time Signature Numerator (Indicates Subdivision of Bar that counts as 1 beat (4 means Quarter Note = One Beat)) */
-	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	int32 TimeSigDenominator = 0;
+	FTimeSignature TimeSignature{0, 0};
 
 	/** Tempo in Quarter Notes Per Minute (BPM) */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
@@ -75,7 +71,7 @@ public:
 	//     InElapsedMs = 7000.0 --> Seconds = -1, ElapsedBars = 1.75, MusicPosition.Bar =  0, MusicPosition.Beat = 4
 	//     InElapsedMs = 8000.0 --> Seconds =  0, ElapsedBars = 2.00, MusicPosition.Bar =  1, MusicPosition.Beat = 1
 	// etc.
-	UE_API void SetByTime(float InElapsedMs, float Bpm, int32 TimeSigNum = 4, int32 TimeSigDenom = 4, int32 StartBar = 1);
+	UE_API void SetByTime(float InElapsedMs, float Bpm, const FTimeSignature& InTimeSignature = {}, int32 StartBar = 1);
 
 	UE_API void SetByTime(float InElapsedMs, const ISongMapEvaluator& Map);
 
@@ -83,21 +79,9 @@ public:
 	// "midi tick system" for advancing song position.
 	UE_API void SetByTick(float Tick, const ISongMapEvaluator& Map);
 
-	void Reset()
-	{
-		SecondsFromBarOne = 0.0f;
-		SecondsIncludingCountIn = 0.0f;
-		TimeSigNumerator = 0;
-		TimeSigDenominator = 0;
-		Tempo = 0.0f;
-		Timestamp.Reset();
-		BarsIncludingCountIn = 0.0f;
-		BeatsIncludingCountIn = 0.0f;
-		BeatType = EMusicalBeatType::Normal;
-		CurrentSongSection = FSongSection();
-	}
+	UE_API void Reset();
 
-	/** Tempo converted from Quarter Notes to our Beats, only valid if TimeSigDenominator is set. */
+	/** Tempo converted from Quarter Notes to our Beats, only valid if the time signature is set. */
 	UE_API float GetBeatsPerMinute() const;
 
 	float GetBeatsPerSecond() const { return GetBeatsPerMinute() / 60.0f; }

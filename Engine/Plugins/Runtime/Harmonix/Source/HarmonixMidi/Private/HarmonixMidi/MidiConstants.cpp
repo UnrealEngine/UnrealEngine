@@ -46,7 +46,7 @@ namespace Harmonix::Midi::Constants
 			return 1;
 		}
 
-		const float BeatsPerQuarter = TimeSignature.Denominator / 4.0f;
+		const float BeatsPerQuarter = TimeSignature.GetBeatsPerQuarterNote();
 
 		switch (Subdivision)
 		{

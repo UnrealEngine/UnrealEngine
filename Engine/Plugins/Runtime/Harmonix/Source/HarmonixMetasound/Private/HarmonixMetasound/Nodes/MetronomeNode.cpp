@@ -166,8 +166,7 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		, SampleRate(InParams.OperatorSettings.GetSampleRate())
 	{
 		CurrentTempo = GetInputTempoClamped();
-		CurrentTimeSigNum = GetInputTimeSigNumeratorClamped();
-		CurrentTimeSigDenom = GetInputTimeSigDenominatorClamped();
+		CurrentTimeSignature = GetInputTimeSignatureClamped();
 		Reset(InParams);
 		Init();
 	}
@@ -212,8 +211,7 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		LastProcessedClockTick = -1;
 		NextClockTickToProcess = 0;
 		CurrentTempo = GetInputTempoClamped();
-		CurrentTimeSigNum = GetInputTimeSigNumeratorClamped();
-		CurrentTimeSigDenom = GetInputTimeSigDenominatorClamped();
+		CurrentTimeSignature = GetInputTimeSignatureClamped();
         Init();
 	}
 
@@ -329,23 +327,19 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		return FMath::Clamp(*TempoInPin, kMinTempoBpm, kMaxTempoBpm);
 	}
 
-	int32 FMetronomeOperatorBase::GetInputTimeSigNumeratorClamped() const
+	FTimeSignature FMetronomeOperatorBase::GetInputTimeSignatureClamped() const
 	{
-		return FMath::Clamp(*TimeSigNumInPin, kMinTimeSigNumerator, kMaxTimeSigNumerator);;
-	}
-
-	int32 FMetronomeOperatorBase::GetInputTimeSigDenominatorClamped() const
-	{
-		return FMath::Clamp(*TimeSigDenomInPin, kMinTimeSigDenominator, kMaxTimeSigDenominator);
+		return FTimeSignature{
+			FMath::Clamp(*TimeSigNumInPin, kMinTimeSigNumerator, kMaxTimeSigNumerator),
+			FMath::Clamp(*TimeSigDenomInPin, kMinTimeSigDenominator, kMaxTimeSigDenominator)};
 	}
 	
 	void FMetronomeOperatorBase::BuildSongMaps(bool ResetToStart)
 	{
 		// make sure we have valid values
 		CurrentTempo = GetInputTempoClamped();
-		CurrentTimeSigNum = GetInputTimeSigNumeratorClamped();
-		CurrentTimeSigDenom = GetInputTimeSigDenominatorClamped();
-		SongMaps = MakeShared<FSongMaps>(CurrentTempo, CurrentTimeSigNum, CurrentTimeSigDenom);
+		CurrentTimeSignature = GetInputTimeSignatureClamped();
+		SongMaps = MakeShared<FSongMaps>(CurrentTempo, CurrentTimeSignature.Numerator, CurrentTimeSignature.Denominator);
 		
 		if (LoopInPin)
 		{
@@ -353,7 +347,7 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 
 			// midi clock out will follow the tempo of the monotonically increasing clock
 			// so just assign it to some reasonable values. They will be ignored
-			TSharedPtr<FSongMaps> SongMapsOut = MakeShared<FSongMaps>(120.0f, CurrentTimeSigNum, CurrentTimeSigDenom);
+			TSharedPtr<FSongMaps> SongMapsOut = MakeShared<FSongMaps>(120.0f, CurrentTimeSignature.Numerator, CurrentTimeSignature.Denominator);
 			MidiClockOutPin->AttachToSongMapEvaluator(SongMapsOut, ResetToStart);
 			
 			int32 LoopEndTick = SongMapsOut->BarIncludingCountInToTick(FMath::Max(LoopLengthBarsInPin, 1));
@@ -379,15 +373,13 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 			HasMidiChanges = true;
 		};
 
-		int32 InTimeSigNum = GetInputTimeSigNumeratorClamped();
-		int32 InTimeSigDenom = GetInputTimeSigDenominatorClamped();
-		if (InTimeSigNum != CurrentTimeSigNum || InTimeSigDenom != CurrentTimeSigDenom)
+		const FTimeSignature InTimeSignature = GetInputTimeSignatureClamped();
+		if (InTimeSignature != CurrentTimeSignature)
 		{
-			CurrentTimeSigNum = InTimeSigNum;
-			CurrentTimeSigDenom = InTimeSigDenom;
+			CurrentTimeSignature = InTimeSignature;
 			if (IsEffectivelyStopped() || !MidiClockOutPin->HasPersistentLoop())
 			{
-				HandleTimeSigChangeForMidi(InTimeSigNum, InTimeSigDenom);
+				HandleTimeSigChangeForMidi(InTimeSignature);
 				HasMidiChanges = true;
 			}
 			else
@@ -418,10 +410,9 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		SongMaps->AddTempoChange(AtTick, CurrentTempo);
 	}
 
-	void FMetronomeOperatorBase::HandleTimeSigChangeForMidi(int32 InTimeSigNum, int32 InTimeSigDenom)
+	void FMetronomeOperatorBase::HandleTimeSigChangeForMidi(const FTimeSignature& InTimeSignature)
 	{
-		CurrentTimeSigNum = InTimeSigNum;
-		CurrentTimeSigDenom = InTimeSigDenom;
+		CurrentTimeSignature = InTimeSignature;
 		int32 AtTick = GetDrivingMidiClock().GetNextMidiTickToProcess();
 		// round to the next bar boundary, the bar we're actually going to apply the time sig change to
 		int32 AtBar = FMath::CeilToInt32(SongMaps->GetBarIncludingCountInAtTick(AtTick));
@@ -434,12 +425,11 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		if (Point->BarIndex == AtBar)
 		{
 			// update that instead of adding a new one
-			Point->TimeSignature.Numerator = InTimeSigNum;
-			Point->TimeSignature.Denominator = InTimeSigDenom;
+			Point->TimeSignature = InTimeSignature;
 		}
 		else
 		{
-			SongMaps->AddTimeSigChange(AtTick, CurrentTimeSigNum, CurrentTimeSigDenom);
+			SongMaps->AddTimeSigChange(AtTick, CurrentTimeSignature.Numerator, CurrentTimeSignature.Denominator);
 		}
 	}
 

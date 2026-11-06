@@ -31,7 +31,7 @@ bool FWallClockMusicClockDriver::RefreshCurrentSongPos()
 	SetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime, AudioRenderSongPos);
 	SetCurrentSongPosByTime(ECalibratedMusicTimebase::VideoRenderTime, AudioRenderMs - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs());
 
-	UpdateMusicPlaybackRate(AudioRenderSongPos.Tempo, CurrentClockAdvanceRate, AudioRenderSongPos.TimeSigNumerator, AudioRenderSongPos.TimeSigDenominator);
+	UpdateMusicPlaybackRate(AudioRenderSongPos.Tempo, CurrentClockAdvanceRate, AudioRenderSongPos.TimeSignature);
 
 	return true;
 }

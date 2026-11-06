@@ -52,7 +52,7 @@ public:
 
 	virtual void Disconnect() = 0;
 
-	UE_API void UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, int32 InTimeSigNum, int32 InTimeSigDenom);
+	UE_API void UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, const FTimeSignature& InTimeSignature);
 
 	// This returns our BeatsPerMinute which is our true beats, not quarter notes.
 	UE_API float GetBeatsPerMinute() const;
@@ -66,8 +66,7 @@ public:
 	
 	// Note that tempo is MidiTempo, quarter notes per minute.
 	float Tempo = 0.0f;
-	int TimeSignatureNum = 0;
-	int TimeSignatureDenom = 0;
+	FTimeSignature CurrentTimeSignature{0, 0};
 
 	float CurrentBeatsPerSecond = 0.0f;
 	float CurrentBarsPerSecond = 0.0f;

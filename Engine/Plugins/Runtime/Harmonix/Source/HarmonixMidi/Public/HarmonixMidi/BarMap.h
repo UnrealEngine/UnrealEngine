@@ -106,6 +106,24 @@ public:
 		return Other.Numerator != Numerator || Other.Denominator != Denominator;
 	}
 
+	/** Beats per quarter note: 2 in x/8, 0.5 in x/2. 0 when the denominator is 0. */
+	float GetBeatsPerQuarterNote() const
+	{
+		return Denominator / 4.0f;
+	}
+
+	/** Quarter notes per beat: 0.5 in x/8, 2 in x/2. 0 when the denominator is 0. */
+	float GetQuarterNotesPerBeat() const
+	{
+		return Denominator > 0 ? 4.0f / Denominator : 0.0f;
+	}
+
+	/** Quarter notes per bar: 4 in 4/4, 3 in 6/8. 0 when the denominator is 0. */
+	float GetQuarterNotesPerBar() const
+	{
+		return Numerator * GetQuarterNotesPerBeat();
+	}
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TimeSignature", meta=(ClampMin=1, ClampMax=99))
 	int32 Numerator = 4;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TimeSignature", meta=(ClampMin=1, ClampMax=99))

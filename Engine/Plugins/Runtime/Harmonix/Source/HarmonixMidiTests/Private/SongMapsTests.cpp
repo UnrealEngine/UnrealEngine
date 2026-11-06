@@ -453,5 +453,29 @@ namespace HarmonixMidiTests::SongMaps
 
 		return true;
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FTestSongMapsBeatLengthInEveryMeter,
+		"Harmonix.Midi.SongMaps.BeatLengthInEveryMeter",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FTestSongMapsBeatLengthInEveryMeter::RunTest(const FString&)
+	{
+		// At 60 BPM a quarter note is 1000 ms, and the beat is the denominator's note.
+		constexpr int32 TicksPerQuarterNote = 480;
+		for (const FTimeSignature& Meter : { FTimeSignature{4, 4}, FTimeSignature{6, 8}, FTimeSignature{3, 2}, FTimeSignature{2, 2} })
+		{
+			FSongMaps SongMaps;
+			SongMaps.Init(TicksPerQuarterNote);
+			SongMaps.AddTimeSignatureAtBarIncludingCountIn(0, Meter.Numerator, Meter.Denominator);
+			SongMaps.AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(60.0f), 0);
+
+			const float MsPerBeat = 1000.0f * 4.0f / Meter.Denominator;
+			const FString What = FString::Printf(TEXT("%d/%d"), Meter.Numerator, Meter.Denominator);
+			UTEST_NEARLY_EQUAL(*(What + TEXT(": GetMsPerBeatAtTick")), SongMaps.GetMsPerBeatAtTick(0), MsPerBeat, 0.01f);
+			UTEST_NEARLY_EQUAL(*(What + TEXT(": GetMsPerBarAtTick")), SongMaps.GetMsPerBarAtTick(0.0f), MsPerBeat * Meter.Numerator, 0.01f);
+			UTEST_NEARLY_EQUAL(*(What + TEXT(": GetMsAtBeat(2)")), SongMaps.GetMsAtBeat(2.0f), MsPerBeat * 2.0f, 0.01f);
+		}
+		return true;
+	}
 }
 #endif

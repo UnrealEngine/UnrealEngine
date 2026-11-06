@@ -159,7 +159,7 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 			#if 0
 				UE_LOGF(LogMIDI, Log, "\tSeconds From Bar One: %f", Pos.SecondsFromBarOne);
 				UE_LOGF(LogMIDI, Log, "\tSeconds Including Count In: %f", Pos.SecondsIncludingCountIn);
-				UE_LOGF(LogMIDI, Log, "\tTime Signatre: %d/%d", Pos.TimeSigNumerator, Pos.TimeSigDenominator);
+				UE_LOGF(LogMIDI, Log, "\tTime Signature: %d/%d", Pos.TimeSignature.Numerator, Pos.TimeSignature.Denominator);
 				UE_LOGF(LogMIDI, Log, "\tTempo: %f", Pos.Tempo);
 				UE_LOGF(LogMIDI, Log, "\tIncluding Count In: Bars = %f, Beats = %f", Pos.BarsIncludingCountIn, Pos.BeatsIncludingCountIn);
 				UE_LOGF(LogMIDI, Log, "\tBeatType: %ls", *MusicalBeatTypeToString(Pos.BeatType));

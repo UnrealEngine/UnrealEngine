@@ -799,33 +799,14 @@ float UMusicClockComponent::GetCurrentBeatsPerMinute() const
 	return 0.0f;
 }
 
-void UMusicClockComponent::GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator) const
+FTimeSignature UMusicClockComponent::GetCurrentTimeSignature() const
 {
-	OutNumerator = 0;
-	OutDenominator = 0;
-
 	if (bUsingMusicSourceBackend)
 	{
-		if (const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime))
-		{
-			Clock->GetCurrentTimeSignature(OutNumerator, OutDenominator);
-		}
-		return;
+		const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
+		return Clock ? Clock->GetCurrentTimeSignature() : FTimeSignature{0, 0};
 	}
-
-	if (ClockDriver)
-	{
-		OutNumerator = ClockDriver->TimeSignatureNum;
-		OutDenominator = ClockDriver->TimeSignatureDenom;
-	}
-}
-
-FTimeSignature UMusicClockComponent::GetCurrentTimeSignatureStruct() const
-{
-	int Numerator = 0;
-	int Denominator = 0;
-	GetCurrentTimeSignature(Numerator, Denominator);
-	return FTimeSignature(Numerator, Denominator);
+	return ClockDriver ? ClockDriver->CurrentTimeSignature : FTimeSignature{0, 0};
 }
 
 float UMusicClockComponent::GetCurrentBarsPerSecond() const
@@ -1526,7 +1507,7 @@ FMusicalTime UMusicClockComponent::GetPositionMusicalTime() const
 	}
 
 	const FMidiSongPos& SongPos = GetSongPosOrNone(ECalibratedMusicTimebase::VideoRenderTime);
-	if (SongPos.TimeSigDenominator < 1)
+	if (SongPos.TimeSignature.Denominator < 1)
 	{
 		return FMusicalTime();
 	}

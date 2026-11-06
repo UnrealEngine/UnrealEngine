@@ -50,9 +50,7 @@ void UMusicTimerManager::UpdateForGameFrame(const TStaticArray<TOptional<FMidiSo
 		}
 
 		const FMidiSongPos& MidiSongPos = CurrentSongPositions[static_cast<int32>(CurrentTimer->GetTimebase())].Get(FMidiSongPos::NoSongPos);
-		const FMusicTimestamp& CurrentMusicalTimestamp = MidiSongPos.Timestamp;
-		FTimeSignature TimeSignature(MidiSongPos.TimeSigNumerator, MidiSongPos.TimeSigDenominator);
-		if(bool bDone = CurrentTimer->Update(CurrentMusicalTimestamp, TimeSignature))
+		if (CurrentTimer->Update(MidiSongPos.Timestamp, MidiSongPos.TimeSignature))
 		{
 			Iter.RemoveCurrentSwap();
 		}
@@ -97,22 +95,19 @@ void UMusicTimerManager::PauseTimer(const FMusicTimerHandle& Handle, bool bPause
 		return;
 	}
 
-	const FMusicTimestamp LastFrameMusicalTimestamp = LastUpdateFrameSongPositions[static_cast<int32>(Timer->GetTimebase())].Get(FMidiSongPos::NoSongPos).Timestamp;
+	const FMidiSongPos& LastFrameMidiSongPos = LastUpdateFrameSongPositions[static_cast<int32>(Timer->GetTimebase())].Get(FMidiSongPos::NoSongPos);
 	if (bPause)
 	{
-		Timer->PausedTime = LastFrameMusicalTimestamp;
+		Timer->PausedTime = LastFrameMidiSongPos.Timestamp;
 	}
 	else
 	{
-		const FMidiSongPos& LastFrameMidiSongPos = LastUpdateFrameSongPositions[static_cast<int32>(Timer->GetTimebase())].Get(FMidiSongPos::NoSongPos);
-		FTimeSignature LastFrameTimeSignature(LastFrameMidiSongPos.TimeSigNumerator, LastFrameMidiSongPos.TimeSigDenominator);
-
 		const FMusicTimestamp& PausedTime = Timer->PausedTime.GetValue();
-		const int32 BeatsPerBar = LastFrameTimeSignature.Numerator;
-		const float CurrentAbsoluteBeats = float(LastFrameMusicalTimestamp.Bar - 1) * BeatsPerBar + (LastFrameMusicalTimestamp.Beat - 1.0f);
+		const int32 BeatsPerBar = LastFrameMidiSongPos.TimeSignature.Numerator;
+		const float CurrentAbsoluteBeats = float(LastFrameMidiSongPos.Timestamp.Bar - 1) * BeatsPerBar + (LastFrameMidiSongPos.Timestamp.Beat - 1.0f);
 		const float PausedbsoluteBeats = float(PausedTime.Bar - 1) * BeatsPerBar + (PausedTime.Beat - 1.0f);
 		const float PausedDeltaBeats = CurrentAbsoluteBeats - PausedbsoluteBeats;
-		Harmonix::IncrementTimestampByBeats(Timer->StartTime, PausedDeltaBeats, LastFrameTimeSignature);
+		Harmonix::IncrementTimestampByBeats(Timer->StartTime, PausedDeltaBeats, LastFrameMidiSongPos.TimeSignature);
 		Timer->PausedTime.Reset();
 	}
 }

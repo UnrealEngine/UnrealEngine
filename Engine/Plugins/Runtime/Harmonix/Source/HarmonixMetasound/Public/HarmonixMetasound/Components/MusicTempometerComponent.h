@@ -217,23 +217,13 @@ public:
 	}
 
 	/**
-	 * Current time signature numerator (beats per bar for a simple meter).
+	 * Current time signature; 0/0 when no position is known.
 	 */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	float GetTimeSignatureNumerator() const
+	FTimeSignature GetTimeSignature() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).TimeSigNumerator;
-	}
-
-	/**
-	 * Current time signature denominator (scale from note duration to beat fraction for a simple meter).
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	float GetTimeSignatureDenominator() const
-	{
-		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).TimeSigDenominator;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).TimeSignature;
 	}
 
 	/**

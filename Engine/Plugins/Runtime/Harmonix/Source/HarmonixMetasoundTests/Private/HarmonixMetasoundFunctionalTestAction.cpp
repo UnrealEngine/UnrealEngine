@@ -99,7 +99,7 @@ void UHarmonixMetasoundFunctionalTestActionRecordClockOutput::OnFinished_Impleme
 				TEXT("%.4f,%s,%.4f,%.4f,%d/%d,%.4f,%.4f,%.4f,%s,%s,%s,%d:%.4f,%s\n"),
 				Data.Time, *StaticEnum<EMusicClockState>()->GetNameByValue((int64)Data.ClockState).ToString(),
 				Data.SongPos.SecondsFromBarOne, Data.SongPos.SecondsIncludingCountIn,
-				Data.SongPos.TimeSigNumerator, Data.SongPos.TimeSigDenominator, Data.SongPos.Tempo,
+				Data.SongPos.TimeSignature.Numerator, Data.SongPos.TimeSignature.Denominator, Data.SongPos.Tempo,
 				Data.SongPos.BarsIncludingCountIn, Data.SongPos.BeatsIncludingCountIn,
 				*StaticEnum<EMusicalBeatType>()->GetNameByValue((int64)Data.SongPos.BeatType).ToString(),
 				TEXT("TODO: FIX ME"), TEXT("TODO: FIX ME"),

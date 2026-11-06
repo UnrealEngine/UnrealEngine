@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HarmonixMidi/Blueprint/MidiNote.h"
+#include "HarmonixMidi/MidiSongPos.h"
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 
@@ -97,8 +98,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Midi", meta = (DisplayName = "Lerp (MIDI Song Position)"))
 	static UE_API FMidiSongPos LerpSongPos(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
 
-	UFUNCTION(BlueprintPure, Category="Midi", meta=(NativeMakeFunc, DisplayName = "Make MIDI Song Position from Time"))
-	static UE_API FMidiSongPos MakeSongPosFromTime(float TimeMs, float BeatsPerMinute, int32 TimeSignatureNumerator = 4, int32 TimeSignatureDenominator = 4, int32 StartBar = 1);
+	UFUNCTION(BlueprintPure, Category="Midi", meta=(NativeMakeFunc, DisplayName = "Make MIDI Song Position from Time", AutoCreateRefTerm = "TimeSignature"))
+	static UE_API FMidiSongPos MakeSongPosFromTime(float TimeMs, float BeatsPerMinute, const FTimeSignature& TimeSignature, int32 StartBar = 1);
 };
 
 #undef UE_API

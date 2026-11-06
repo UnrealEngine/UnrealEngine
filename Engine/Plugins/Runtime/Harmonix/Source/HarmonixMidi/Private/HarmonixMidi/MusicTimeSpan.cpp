@@ -9,7 +9,7 @@
 
 float FMusicalTimeSpan::CalcPositionInSpan(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const
 {
-	if (Position.TimeSigDenominator == 0)
+	if (Position.TimeSignature.Denominator == 0)
 	{
 		return 0.0f;
 	}

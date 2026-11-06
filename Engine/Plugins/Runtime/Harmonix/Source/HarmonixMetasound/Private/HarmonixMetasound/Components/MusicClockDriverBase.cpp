@@ -16,7 +16,7 @@ void FMusicClockDriverBase::UpdateBeatsAndBarsPerSecond()
 	// Midi quarter note to beat conversion.
 	const float BPM = GetBeatsPerMinute();
 	CurrentBeatsPerSecond = (BPM / 60.0) * CurrentClockAdvanceRate;
-	CurrentBarsPerSecond = (TimeSignatureNum > 0) ? (CurrentBeatsPerSecond / TimeSignatureNum) : 0;
+	CurrentBarsPerSecond = (CurrentTimeSignature.Numerator > 0) ? (CurrentBeatsPerSecond / CurrentTimeSignature.Numerator) : 0;
 }
 
 FMusicClockDriverBase::FMusicClockDriverBase(UObject* WorldContextObject, const FMusicClockSettingsBase& Settings)
@@ -113,7 +113,7 @@ void FMusicClockDriverBase::Stop()
 	}
 }
 
-void FMusicClockDriverBase::UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, int32 InTimeSigNum, int32 InTimeSigDenom)
+void FMusicClockDriverBase::UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, const FTimeSignature& InTimeSignature)
 {
 	bool bHasAnyTimingChanges = false;
 	if (!FMath::IsNearlyEqual(Tempo, InTempo))
@@ -128,10 +128,9 @@ void FMusicClockDriverBase::UpdateMusicPlaybackRate(float InTempo, float InClock
 		bHasAnyTimingChanges = true;
 	}
 	
-	if (TimeSignatureNum != InTimeSigNum || TimeSignatureDenom != InTimeSigDenom)
+	if (CurrentTimeSignature != InTimeSignature)
 	{
-		TimeSignatureNum = InTimeSigNum;
-		TimeSignatureDenom = InTimeSigDenom;
+		CurrentTimeSignature = InTimeSignature;
 		bHasAnyTimingChanges = true;
 	}
 
@@ -145,9 +144,9 @@ void FMusicClockDriverBase::UpdateMusicPlaybackRate(float InTempo, float InClock
 float FMusicClockDriverBase::GetBeatsPerMinute() const
 {
 	// if we have a tempo set, we should have a time signature.
-	ensure(TimeSignatureDenom != 0 || Tempo == 0);
+	ensure(CurrentTimeSignature.Denominator != 0 || Tempo == 0);
     // Tempo is MidiTempo, which is in quarter notes per minute.
-	return Tempo * TimeSignatureDenom / 4.0f; 
+	return Tempo * CurrentTimeSignature.GetBeatsPerQuarterNote();
 }
 
 void FMusicClockDriverBase::UpdateClockForGameFrame()

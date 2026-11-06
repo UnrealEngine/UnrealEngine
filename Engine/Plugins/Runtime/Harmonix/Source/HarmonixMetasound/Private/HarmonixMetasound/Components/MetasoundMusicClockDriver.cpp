@@ -532,7 +532,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromWallClock()
 	SetCurrentSongPosByTime(ECalibratedMusicTimebase::ExperiencedTime, AudioRenderMs - FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs());
 	SetCurrentSongPosByTime(ECalibratedMusicTimebase::VideoRenderTime, AudioRenderMs - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs());
 
-	UpdateMusicPlaybackRate(AudioRenderSongPos.Tempo, CurrentClockAdvanceRate, AudioRenderSongPos.TimeSigNumerator, AudioRenderSongPos.TimeSigDenominator);
+	UpdateMusicPlaybackRate(AudioRenderSongPos.Tempo, CurrentClockAdvanceRate, AudioRenderSongPos.TimeSignature);
 }
 
 FString FMetasoundMusicClockDriver::HistoryFailureTypeToString(EHistoryFailureType Error)
@@ -630,7 +630,7 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		}
 		UpdateCurrentTicksFromAnchors(*AudioAt, *ExperiencedAt, *VideoAt);
 		const FMidiSongPos& AnchoredPos = TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime).Get(FMidiSongPos::NoSongPos);
-		UpdateMusicPlaybackRate(AnchoredPos.Tempo, SpeedAtRawRenderTime, AnchoredPos.TimeSigNumerator, AnchoredPos.TimeSigDenominator);
+		UpdateMusicPlaybackRate(AnchoredPos.Tempo, SpeedAtRawRenderTime, AnchoredPos.TimeSignature);
 		return true;
 	}
 
@@ -723,7 +723,7 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 	}
 
 	const FMidiSongPos& UpdatedSmoothedAudioRenderSongPos = TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime).Get(FMidiSongPos::NoSongPos);
-	UpdateMusicPlaybackRate(UpdatedSmoothedAudioRenderSongPos.Tempo, SpeedAtRawRenderTime, UpdatedSmoothedAudioRenderSongPos.TimeSigNumerator, UpdatedSmoothedAudioRenderSongPos.TimeSigDenominator);
+	UpdateMusicPlaybackRate(UpdatedSmoothedAudioRenderSongPos.Tempo, SpeedAtRawRenderTime, UpdatedSmoothedAudioRenderSongPos.TimeSignature);
 	return true;
 }
 

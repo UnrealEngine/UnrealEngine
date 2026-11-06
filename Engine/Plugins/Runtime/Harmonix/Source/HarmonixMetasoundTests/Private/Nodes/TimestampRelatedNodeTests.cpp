@@ -124,7 +124,7 @@ namespace HarmonixMetasoundTests::TimestampRelated
 
 		float TotalBeats = ((Bar - 1) * TimeSigNumerator) + (Beat - 1);
 		float SecsPerQuarter = 60.0f / Tempo;
-		float SecsPerBeat = SecsPerQuarter / (TimeSigDenominator / 4);
+		float SecsPerBeat = SecsPerQuarter * FTimeSignature{TimeSigNumerator, TimeSigDenominator}.GetQuarterNotesPerBeat();
 		float ExpectedSeconds = (SecsPerBeat * TotalBeats) - ((float)NumSamplesPerBlock / (float)SampleRate);
 		float SecsUntil = *(*ResultOutput);
 

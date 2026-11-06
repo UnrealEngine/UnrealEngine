@@ -315,7 +315,7 @@ void FSongMaps::StringLengthToMT(const FString& LengthString, int32& OutBars, in
 		return;
 	}
 	OutBars += (Beats == 0 && OutTicks == 0) ? 0 : 1;
-	int32 TicksPerBeat = TicksPerQuarterNote / (TimeSignaturePoint->TimeSignature.Denominator / 4);
+	int32 TicksPerBeat = FMath::RoundToInt32(TicksPerQuarterNote * TimeSignaturePoint->TimeSignature.GetQuarterNotesPerBeat());
 	int32 TicksPerBar = TicksPerBeat * TimeSignaturePoint->TimeSignature.Numerator;
 	OutTicks = (TicksPerBar * OutBars)
 		+ (TicksPerBeat * Beats)
@@ -761,7 +761,7 @@ float ISongMapEvaluator::GetMsAtBeat(float Beat) const
 	const FTimeSignaturePoint& Point1 = BarMap.GetTimeSignaturePoint(0);
 	if (BarMap.GetNumTimeSignaturePoints() == 1)
 	{
-		float Tick = Beat * TicksPerQuarterNote / (Point1.TimeSignature.Denominator / 4);
+		float Tick = Beat * TicksPerQuarterNote * Point1.TimeSignature.GetQuarterNotesPerBeat();
 		return TickToMs(Tick);
 	}
 
@@ -808,8 +808,8 @@ float ISongMapEvaluator::GetMsPerBeatAtTick(int32 Tick) const
 		// quarter note. So we will convert here...
 		float QuarterNotesPerMinute = GetTempoAtTick(Tick);
 		const FTimeSignature* TimeSignature = GetTimeSignatureAtTick(Tick);
-		float BeatsPerMinute = QuarterNotesPerMinute / ((float)TimeSignature->Denominator / 4.0f /* quarter note / 4 == 1 */);
-		return 60000.0f / BeatsPerMinute;
+		float BeatsPerMinute = TimeSignature ? QuarterNotesPerMinute * TimeSignature->GetBeatsPerQuarterNote() : 0.0f;
+		return BeatsPerMinute > 0.0f ? 60000.0f / BeatsPerMinute : 0.0f;
 	}
 	return TickToMs(float(BeatInfo->StartTick + BeatInfo->LengthTicks)) - TickToMs(float(BeatInfo->StartTick));
 }
@@ -1045,31 +1045,15 @@ float ISongMapEvaluator::GetMsPerBarAtMs(float Ms) const
 
 float ISongMapEvaluator::GetMsPerBarAtTick(float Tick) const
 {
-	const FTempoMap& TempoMap = GetTempoMap();
-	const FBarMap& BarMap = GetBarMap();
-	if (TempoMap.IsEmpty())
+	const float Bpm = GetTempoMap().GetTempoAtTick(int32(Tick)); // quarter notes per minute
+	if (Bpm > 0.0f)
 	{
-		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Tempo Map.");
-		return 0.0f;
+		if (const FTimeSignature* TimeSignature = GetTimeSignatureAtTick(int32(Tick)))
+		{
+			return TimeSignature->GetQuarterNotesPerBar() * 60000.0f / Bpm;
+		}
 	}
-	if (BarMap.IsEmpty())
-	{
-		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Bar Map.");
-		return 0.0f;
-	}
-	float Bpm = TempoMap.GetTempoAtTick(int32(Tick)); // quarter notes per minute
-	const FTimeSignature* TimeSignature = GetTimeSignatureAtTick(int32(Tick));
-	float QuarterNotesInBar;
-	if (TimeSignature)
-	{
-		QuarterNotesInBar = (float)TimeSignature->Numerator / ((float)TimeSignature->Denominator / 4.0f);
-	}
-	else
-	{
-		QuarterNotesInBar = 4.0f;
-	}
-	float MsPerQuarterNote = 1000.0f / (Bpm / 60.0f);
-	return QuarterNotesInBar * MsPerQuarterNote;
+	return 0.0f;
 }
 
 bool ISongMapEvaluator::BarMapIsEmpty() const

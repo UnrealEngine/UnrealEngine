@@ -93,19 +93,17 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		FSampleCount BlockSize;
 		float        SampleRate;
 		float        CurrentTempo = 0.0f;
-		int32        CurrentTimeSigNum = 0;
-		int32        CurrentTimeSigDenom = 0;
+		FTimeSignature CurrentTimeSignature{0, 0};
 		int32		 LastProcessedClockTick = -1;
 		int32		 NextClockTickToProcess = 0;
 		bool		 bClocksArePreparedForExecute = true;
 
 		UE_API void BuildSongMaps(bool ResetToStart = true);
 		UE_API float GetInputTempoClamped() const;
-		UE_API int32 GetInputTimeSigNumeratorClamped() const;
-		UE_API int32 GetInputTimeSigDenominatorClamped() const;
+		UE_API FTimeSignature GetInputTimeSignatureClamped() const;
 		UE_API void UpdateMidi();
 		UE_API void AddTempoChangeForMidi(float TempoBPM);
-		UE_API virtual void HandleTimeSigChangeForMidi(int32 TimeSigNum, int32 TimeSigDenom);
+		UE_API virtual void HandleTimeSigChangeForMidi(const FTimeSignature& TimeSignature);
 		UE_API void HandleTransportChange(int32 StartFrameIndex, EMusicPlayerTransportState NewTransportState);
 		UE_API void PrepareClocksForExecute();
 		UE_API void MarkClocksAsExecuted();

@@ -310,8 +310,8 @@ namespace HarmonixMetasound::MusicClock::Tests
 		UTEST_TRUE("Position is set", SongPos.IsSet());
 		const FMidiSongPos& Pos = *SongPos;
 		UTEST_GREATER("Position advanced", Pos.SecondsIncludingCountIn, 0.f);
-		UTEST_EQUAL("Time sig numerator is 3", Pos.TimeSigNumerator, 3);
-		UTEST_EQUAL("Time sig denominator is 4", Pos.TimeSigDenominator, 4);
+		UTEST_EQUAL("Time sig numerator is 3", Pos.TimeSignature.Numerator, 3);
+		UTEST_EQUAL("Time sig denominator is 4", Pos.TimeSignature.Denominator, 4);
 		UTEST_NEARLY_EQUAL("Approximately 1 bar elapsed", Pos.BarsIncludingCountIn, 1.0f, 0.15f);
 
 		return true;
@@ -406,10 +406,9 @@ namespace HarmonixMetasound::MusicClock::Tests
 		UTEST_GREATER("DeltaBeat > 0", Clock->GetDeltaBeat(), 0.f);
 		UTEST_GREATER("DeltaBar > 0", Clock->GetDeltaBar(), 0.f);
 
-		int Num = 0, Denom = 0;
-		Clock->GetCurrentTimeSignature(Num, Denom);
-		UTEST_EQUAL("Time sig num is 4", Num, 4);
-		UTEST_EQUAL("Time sig denom is 4", Denom, 4);
+		const FTimeSignature TimeSignature = Clock->GetCurrentTimeSignature();
+		UTEST_EQUAL("Time sig num is 4", TimeSignature.Numerator, 4);
+		UTEST_EQUAL("Time sig denom is 4", TimeSignature.Denominator, 4);
 
 		FMusicTimestamp Timestamp = Clock->GetCurrentTimestamp();
 		UTEST_GREATER_EQUAL("Timestamp bar >= 1", Timestamp.Bar, 1);

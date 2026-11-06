@@ -137,19 +137,11 @@ public:
 
 	/**
 	 * Get The Current Time Signature
-	 * 
-	 * 0 if the clock is stopped
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API void GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator) const;
-
-	/**
-	 * Get The Current Time Signature
 	 *
-	 * 0 if the clock is stopped
+	 * 0/0 when no position is known, such as before the song starts
 	 */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API FTimeSignature GetCurrentTimeSignatureStruct() const;
+	UE_API FTimeSignature GetCurrentTimeSignature() const;
 
 	/**
 	 * Get The Current Bars per Second.
