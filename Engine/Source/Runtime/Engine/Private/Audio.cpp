@@ -15,12 +15,9 @@
 #include "IAnalyticsProviderET.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Sound/AudioBus.h"
 #include "Sound/AudioOutputTarget.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundNodeWavePlayer.h"
-#include "Sound/SoundSourceBus.h"
-#include "UObject/UObjectArray.h"
 #include "UObject/UObjectIterator.h"
 #include "XmlFile.h"
 #include "XmlNode.h"
@@ -1251,52 +1248,6 @@ FArchive& operator<<( FArchive& Ar, FWaveInstance* WaveInstance )
 	return( Ar );
 }
 
-namespace WaveInstanceBusSends
-{
-	static bool bLogUnusableBusSendReferences = true;
-	static FAutoConsoleVariableRef CVarLogUnusableBusSendReferences(
-		TEXT("au.WaveInstance.LogUnusableBusSendReferences"),
-		bLogUnusableBusSendReferences,
-		TEXT("Warn when a source bus or audio bus reference on a wave instance does not look like a live object ")
-		TEXT("during reference collection. Diagnostic only - reference collection behaviour is unchanged. Disable ")
-		TEXT("to remove the added checks and logging entirely."),
-		ECVF_Default);
-
-	/**
-	 * Warns when a bus reference reached through FWaveInstance does not look like a live object. FWaveInstance is a
-	 * plain struct, so these pointers sit outside of reflection and nothing nulls them out when the object goes
-	 * away; this walk is the only thing that dereferences them, so a stale entry surfaces here rather than where it
-	 * went bad. Diagnostic only - the caller passes the reference to the collector either way, so this neither
-	 * fixes nor suppresses anything and should be removed along with its CVar once the lifetime problem is fixed.
-	 *
-	 * An address that cannot be an object is reported without being dereferenced. Anything past that screen has to
-	 * round-trip through the global object array, which is what catches recycled objects, but reading the index can
-	 * itself fault on a mapped address that is not an object - in that case there is nothing to log.
-	 */
-	static void WarnIfBusReferenceUnusable(const UObject* Bus, const ANSICHAR* BusField, const UObject* OwningSound)
-	{
-		// The bottom of the address space is deliberately left unmapped so that null dereferences fault - Windows
-		// reserves the low 64KB, Linux enforces vm.mmap_min_addr - so one page is a conservative floor. An address
-		// below it is null, or a small offset from null, and cannot be an object.
-		constexpr UPTRINT MinPlausibleObjectAddress = 0x1000;
-
-		// UObject allocations are at least pointer-aligned, so a misaligned value cannot be one.
-		constexpr UPTRINT ObjectAlignmentMask = alignof(void*) - 1;
-
-		const UPTRINT BusAddress = reinterpret_cast<UPTRINT>(Bus);
-		if (BusAddress < MinPlausibleObjectAddress || (BusAddress & ObjectAlignmentMask) != 0)
-		{
-			UE_LOGF(LogAudio, Warning, "%hs %p on a wave instance for sound '%ls' cannot be an object.", BusField, (const void*)Bus, *GetNameSafe(OwningSound));
-			return;
-		}
-
-		if (!GUObjectArray.IsValid(Bus))
-		{
-			UE_LOGF(LogAudio, Warning, "%hs %p on a wave instance for sound '%ls' is stale.", BusField, (const void*)Bus, *GetNameSafe(OwningSound));
-		}
-	}
-}
-
 void FWaveInstance::AddReferencedObjects( FReferenceCollector& Collector )
 {
 	Collector.AddReferencedObject( WaveData );
@@ -1329,22 +1280,14 @@ void FWaveInstance::AddReferencedObjects( FReferenceCollector& Collector )
 	Collector.AddReferencedObject( SourceEffectChain );
 	NotifyBufferFinishedHooks.AddReferencedObjects( Collector );
 
-	auto AddBusSendRef = [&Collector, this](FSoundSourceBusSendInfo& Info)
+	auto AddBusSendRef = [&Collector](FSoundSourceBusSendInfo& Info)
 		{
 			if (Info.SoundSourceBus)
 			{
-				if (WaveInstanceBusSends::bLogUnusableBusSendReferences)
-				{
-					WaveInstanceBusSends::WarnIfBusReferenceUnusable(Info.SoundSourceBus, "SoundSourceBus", WaveData);
-				}
 				Collector.AddReferencedObject(Info.SoundSourceBus);
 			}
 			if (Info.AudioBus)
 			{
-				if (WaveInstanceBusSends::bLogUnusableBusSendReferences)
-				{
-					WaveInstanceBusSends::WarnIfBusReferenceUnusable(Info.AudioBus, "AudioBus", WaveData);
-				}
 				Collector.AddReferencedObject(Info.AudioBus);
 			}
 			if (Info.CustomSendLevelCurve.ExternalCurve)
