@@ -210,6 +210,13 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Enable Sound"))
 	bool bIOSEnableSound = false;
 
+	/** Single-threaded with sound: one pthread of its own renders the mixer and feeds the page's audio worklet, so sound plays on
+	 *  through long game-thread frames (hitches, level loads), for one more Worker (WebKit: one more copy of the module's data).
+	 *  UAT writes it to the page's ue-audio-thread meta (-WebAudioThread, one more pthread in the iOS pool); off, the mixer runs
+	 *  on the game thread. A link's ?audiothread=1 or ?audiothread=0 overrides it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Audio Thread (single-threaded)", EditCondition = "bIOSEnableSound"))
+	bool bSingleThreadedAudioThread = true;
+
 	/** The pthread pool (Workers made before the engine starts) on iPhone and iPad. 0: automatic (1 single-threaded: the engine's
 	 *  thread; 3 threaded, more starting on demand). A device profile's pool=N (ue-profile-ios) wins over it */
 	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Pthread Pool Size (0 = automatic)", ClampMin = "0", ClampMax = "128"))
