@@ -66,20 +66,55 @@
         "summary": "ONNX prompt decoder for highest-quality SAM2 segmentation. ~16 MB."
       },
       {
-        "id": "depth-anything-v2-metric-indoor",
+        "id": "da3-base-weights",
         "kind": "file",
-        "label": "Depth Anything V2 metric indoor (small)",
+        "label": "Depth Anything 3 Base weights",
         "license": "Apache-2.0",
         "platforms": {
-          "all": {
-            "dest": "DepthAnything/v2_metric_indoor_small.onnx",
-            "sha256": "badcaa28c923da4b0bfaa370ed709acfa00e9f743d295d5443e2149a383413c9",
-            "size": 98941181,
-            "url": "https://huggingface.co/77ukhtar/depth-anything-v2-metric-onnx/resolve/a4259a3c45137b6eb32c84fcd95b86cd54c255b9/model.onnx"
+          "windows-x64": {
+            "dest": "DA3/DA3-BASE/model.safetensors",
+            "sha256": "e01067dc1659613083d9145a9a2547ccdbe6ccbbf83c4fe7b3e8a4e2bdae78b5",
+            "size": 541518028,
+            "url": "https://huggingface.co/depth-anything/DA3-BASE/resolve/f4a6c9b3c95e41c82048423d3493a81ec3fa810e/model.safetensors"
           }
         },
         "scope": "shared",
-        "summary": "ONNX indoor metric-depth model, Small size. ~94 MB."
+        "summary": "Depth model for the Depth Estimation node. ~517 MB."
+      },
+      {
+        "id": "da3-base-config",
+        "kind": "file",
+        "label": "Depth Anything 3 Base configuration",
+        "license": "Apache-2.0",
+        "platforms": {
+          "windows-x64": {
+            "dest": "DA3/DA3-BASE/config.json",
+            "sha256": "5e34115ebc17bd2d8d43033c5f72e9446ac8833fd61d3fa160b7e67e0bb5b7b5",
+            "size": 1205,
+            "url": "https://huggingface.co/depth-anything/DA3-BASE/resolve/f4a6c9b3c95e41c82048423d3493a81ec3fa810e/config.json"
+          }
+        },
+        "scope": "shared",
+        "summary": "The model's settings file. ~1 KB."
+      },
+      {
+        "id": "da3-source",
+        "kind": "archive",
+        "label": "Depth Anything 3 code",
+        "license": "Apache-2.0",
+        "platforms": {
+          "windows-x64": {
+            "dest": "DA3/Depth-Anything-3-3d835ec1a580",
+            "extract": {
+              "strip_components": 1
+            },
+            "sha256": "a19b31f64ed11d5c38438ea0f3e0864eecc299044967026749304c3a03dcf053",
+            "size": 23769784,
+            "url": "https://github.com/ByteDance-Seed/Depth-Anything-3/archive/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4.zip"
+          }
+        },
+        "scope": "shared",
+        "summary": "The model's Python code, at the reviewed version. ~23 MB."
       },
       {
         "id": "dexined-edge-detection",
@@ -99,31 +134,31 @@
       }
     ]
   },
-  "commit_date": "2026-11-03T15:55:53-05:00",
+  "commit_date": "2026-11-05T19:25:32-05:00",
   "platforms": {
     "linux-x64": {
-      "sha256": "1bd6ce152d13819d600b1e090599725067239cb28035d1d99084ced279557796",
-      "size": 33650911,
-      "source_asset": "unrealcanvas-server-v0.20.0-linux-x64.zip",
+      "sha256": "8355df03b9b6e0b342f5c57a21dc58d971c40d73803c9a706d24a0e438eacbb0",
+      "size": 34573875,
+      "source_asset": "unrealcanvas-server-v0.21.0-linux-x64.zip",
       "zip": "unrealcanvas-server-linux-x64.zip"
     },
     "macos-arm64": {
-      "sha256": "a7fd2928ca7c48137fcf169c7187af120f50576011aaaac85f32e0e67d31f37f",
-      "size": 36042503,
-      "source_asset": "unrealcanvas-server-v0.20.0-macos-arm64.zip",
+      "sha256": "f1459439540e192989d0613a95991568f8d863dce18e63a41c11ceff43422820",
+      "size": 36827214,
+      "source_asset": "unrealcanvas-server-v0.21.0-macos-arm64.zip",
       "zip": "unrealcanvas-server-macos-arm64.zip"
     },
     "windows-x64": {
-      "sha256": "085f4d6e3fbaf8d2b97fc65e00241fd0969b508f4a8cc1a17c7e95f4ea37b709",
-      "size": 36465345,
-      "source_asset": "unrealcanvas-server-v0.20.0-windows-x64.zip",
+      "sha256": "f83f0a02db6dc6a26053d548daa1091441c5dd9793ef3554dd1d64a08e286aac",
+      "size": 37145899,
+      "source_asset": "unrealcanvas-server-v0.21.0-windows-x64.zip",
       "zip": "unrealcanvas-server-windows-x64.zip"
     }
   },
   "release_url": "",
-  "released_at": "2026-11-04T02:30:28Z",
+  "released_at": "2026-11-06T00:49:17Z",
   "schema": 1,
-  "server_version": "0.20.0",
-  "tag": "v0.20.0",
-  "version": "v0.20.0"
+  "server_version": "0.21.0",
+  "tag": "v0.21.0",
+  "version": "v0.21.0"
 }
