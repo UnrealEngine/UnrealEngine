@@ -10,7 +10,6 @@
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
-#include "Misc/Parse.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -40,6 +39,67 @@ namespace UE::ConsoleToolset::Private
 
 		TSet<FName> Seen;
 	};
+
+	// Whether Command mentions Word as a whole word, anywhere (case-insensitive). Only letters and digits continue a
+	// word, matching FParse::Command (which accepts "py_x" and "py.x" as the PY command), so py__import__(...) and
+	// script.py match too.
+	bool ContainsWord(const FString& Command, const TCHAR* Word)
+	{
+		const auto IsWordChar = [](TCHAR Char)
+		{
+			return FChar::IsAlnum(Char);
+		};
+
+		const int32 WordLen = FCString::Strlen(Word);
+		int32 SearchFrom = 0;
+		while (true)
+		{
+			const int32 Found = Command.Find(Word, ESearchCase::IgnoreCase, ESearchDir::FromStart, SearchFrom);
+			if (Found == INDEX_NONE)
+			{
+				return false;
+			}
+			const int32 End = Found + WordLen;
+			const bool bWordStart = Found == 0 || !IsWordChar(Command[Found - 1]);
+			const bool bWordEnd = End >= Command.Len() || !IsWordChar(Command[End]);
+			if (bWordStart && bWordEnd)
+			{
+				return true;
+			}
+			SearchFrom = Found + 1;
+		}
+	}
+
+	// Whether Command mentions Python: "py" as a whole word, anywhere. This is deliberately broader than matching
+	// the PY command at the start of each command. Commands that wrap or queue other commands (DEFER,
+	// REDIRECTTOFILE, KE, ...) would otherwise let Python run outside the Python scripting tool, which returns the
+	// script's result and errors. A false positive only costs the caller an error pointing at that tool.
+	bool RunsPython(const FString& Command)
+	{
+		return ContainsWord(Command, TEXT("py"));
+	}
+
+	// Whether Command mentions EXEC as a whole word, anywhere. EXEC runs every line of a file as a console command,
+	// which would let a command (including Python) reach the console without passing through the checks here.
+	bool RunsExec(const FString& Command)
+	{
+		return ContainsWord(Command, TEXT("exec"));
+	}
+
+	// The plain console command executor (UnrealEd's FConsoleCommandExecutor), never a Python one,
+	// whichever registered first. Null without the editor.
+	IConsoleCommandExecutor* FindConsoleCommandExecutor()
+	{
+		static const FName CmdExecutorName(TEXT("Cmd"));
+		for (IConsoleCommandExecutor* Executor : IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName()))
+		{
+			if (Executor && Executor->GetName() == CmdExecutorName)
+			{
+				return Executor;
+			}
+		}
+		return nullptr;
+	}
 }
 
 FString UConsoleToolset::SearchCVars(const FString& Name)
@@ -200,13 +260,23 @@ TArray<FString> UConsoleToolset::RunConsoleCommand(const FString& Command)
 		return {};
 	}
 
+	if (UE::ConsoleToolset::Private::RunsPython(Command))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RunConsoleCommand: running Python through the console isn't supported. Run Python with the Python scripting tool instead, which returns the script's result and its errors."));
+		return {};
+	}
+
+	if (UE::ConsoleToolset::Private::RunsExec(Command))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RunConsoleCommand: EXEC isn't supported, because it runs a file of console commands that bypass this tool's checks. Run the commands individually instead."));
+		return {};
+	}
+
 	UE::ConsoleToolset::Private::FCategoryProbe Probe;
 	GLog->AddOutputDevice(&Probe);
-	IModularFeatures& Features = IModularFeatures::Get();
-	const FName ExecFeatureName = IConsoleCommandExecutor::ModularFeatureName();
-	if (Features.IsModularFeatureAvailable(ExecFeatureName))
+	if (IConsoleCommandExecutor* Executor = UE::ConsoleToolset::Private::FindConsoleCommandExecutor())
 	{
-		Features.GetModularFeature<IConsoleCommandExecutor>(ExecFeatureName).Exec(*Command);
+		Executor->Exec(*Command);
 	}
 	else
 	{
