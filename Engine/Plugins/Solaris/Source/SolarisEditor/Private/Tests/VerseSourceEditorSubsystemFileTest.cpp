@@ -1147,8 +1147,8 @@ void FVerseSourceEditorSubsystemFileToolsSpec::Define()
 	{
 		It(TEXT("renders a package's .verse files as a tree with counts, omitting directories without Verse"), [this]
 		{
-			WriteFixtureFile(TEXT("Materials/M_Platform.uasset"), TEXT("asset\n"));
-			WriteFixtureFile(TEXT("Maps/Island/MainIsland.umap"), TEXT("map\n"));
+			WriteFixtureFile(TEXT("Materials/M_Platform.txt"), TEXT("asset\n"));
+			WriteFixtureFile(TEXT("Maps/Island/MainIsland.txt"), TEXT("map\n"));
 
 			FString Tree;
 			ExceptionHandler->CallWithinScriptContext([&Tree]
@@ -1173,7 +1173,7 @@ void FVerseSourceEditorSubsystemFileToolsSpec::Define()
 
 		It(TEXT("stops at MaxDepth levels below the path, keeping a directory whose Verse lies below the limit"), [this]
 		{
-			WriteFixtureFile(TEXT("Maps/Island/MainIsland.umap"), TEXT("map\n"));
+			WriteFixtureFile(TEXT("Maps/Island/MainIsland.txt"), TEXT("map\n"));
 
 			FString Tree;
 			ExceptionHandler->CallWithinScriptContext([&Tree]
