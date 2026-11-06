@@ -3,14 +3,20 @@
 // The Emscripten SDK for Wasm. The installed version comes from
 // <emsdk>/upstream/emscripten/emscripten-version.txt; the valid range is Engine/Platforms/Wasm/Config/Wasm_SDK.json.
 // No machine path. The emsdk root is WASM_EMSDK_ROOT, else EMSDK, else the AutoSDK folder
-// $(UE_SDKS_ROOT)/Host<OS>/Wasm/<MainVersion>; when none holds an emsdk, the SDK is invalid and UBT says how to get one.
+// $(UE_SDKS_ROOT)/Host<OS>/Wasm/<MainVersion> (UEBuildPlatformSDK's AutoSDK naming); when none holds an emsdk, the SDK is invalid
+// and UBT says how to get one.
 // Two AutoSDK layouts are accepted: the emsdk is the version folder itself, or the emsdk is its Emscripten subfolder.
 // When the version folder has a setup hook (setup.bat/setup.sh) and no emsdk is named by WASM_EMSDK_ROOT or EMSDK, the
 // standard AutoSDK flow runs the hook and loads the OutputEnvVars.txt it writes (WASM_EMSDK_ROOT or EMSDK); without a hook
 // the folder is probed directly, the version folder first, then the Emscripten subfolder.
+// Off Windows, a process that builds or stages Wasm also gets the emsdk variables the toolchain sets (EMSDK, EM_CONFIG,
+// EMCC_SKIP_SANITY_CHECK, EMSDK_NODE, EMSDK_PYTHON; not PATH) once the SDK is validated, before BuildMode creates the UBA executor:
+// UBA's POSIX session copies the environment when it is created, so variables set later never reach the actions it runs.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -46,24 +52,27 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		/// <summary>The emscripten version Wasm_SDK.json names as MainVersion (the AutoSDK folder name)</summary>
-		const string AutoSdkVersion = "6.0.10";
-
 		/// <summary>The subfolder that holds the emsdk in the AutoSDK layout with a setup hook beside the emsdk</summary>
 		const string AutoSdkEmsdkSubfolder = "Emscripten";
 
+		/// <summary>The registered Wasm SDK, whose Wasm_SDK.json and AutoSDK naming the static helpers here use</summary>
+		static WasmPlatformSDK Current => GetSDKForPlatformOrMakeTemp<WasmPlatformSDK>(UnrealTargetPlatform.Wasm.ToString())!;
+
+		/// <summary>Wasm_SDK.json's MainVersion, or null when the config is not loaded (Wasm not enabled on this host)</summary>
+		static string? GetMainVersionOrNull() => Current.bIsSdkAllowedOnHost ? Current.GetMainVersion() : null;
+
 		/// <summary>
-		/// $(UE_SDKS_ROOT)/HostWin64/Wasm/(version) (or HostLinux/HostMac), or null when UE_SDKS_ROOT is not set
+		/// $(UE_SDKS_ROOT)/Host(host)/(AutoSDK platform name)/(AutoSDK folder of MainVersion), as UEBuildPlatformSDK names it, or null
+		/// when UE_SDKS_ROOT is not set or Wasm is not enabled on this host
 		/// </summary>
 		static string? GetAutoSdkVersionDir()
 		{
-			string? SdksRoot = Environment.GetEnvironmentVariable(SDKRootEnvVar);
-			if (String.IsNullOrWhiteSpace(SdksRoot))
+			WasmPlatformSDK SDK = Current;
+			if (!SDK.bIsSdkAllowedOnHost || !TryGetHostPlatformAutoSDKDir(out DirectoryReference? HostDir))
 			{
 				return null;
 			}
-			string Host = OperatingSystem.IsWindows() ? "HostWin64" : (OperatingSystem.IsMacOS() ? "HostMac" : "HostLinux");
-			return Path.Combine(SdksRoot.Trim(), Host, "Wasm", AutoSdkVersion);
+			return Path.Combine(HostDir.FullName, SDK.GetAutoSDKPlatformName(), SDK.GetAutoSDKDirectoryForMainVersion());
 		}
 
 		/// <summary>
@@ -86,12 +95,13 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// True when the AutoSDK version folder has the setup hook the AutoSDK system runs (setup.bat on Windows, setup.sh elsewhere)
+		/// True when the AutoSDK version folder has the setup hook the AutoSDK system runs (GetHookExecutableName: setup.bat on Windows,
+		/// setup.sh elsewhere)
 		/// </summary>
 		static bool AutoSdkHasSetupHook()
 		{
 			string? VersionDir = GetAutoSdkVersionDir();
-			return VersionDir != null && File.Exists(Path.Combine(VersionDir, OperatingSystem.IsWindows() ? "setup.bat" : "setup.sh"));
+			return VersionDir != null && File.Exists(Path.Combine(VersionDir, Current.GetHookExecutableName(SDKHookType.Install)));
 		}
 
 		/// <summary>
@@ -149,9 +159,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static string GetInstallHint()
 		{
-			return $"Wasm needs emscripten {AutoSdkVersion} (emsdk). Set WASM_EMSDK_ROOT (or EMSDK) to an emsdk folder with "
-				+ $"'emsdk install {AutoSdkVersion}' and 'emsdk activate {AutoSdkVersion}' done, or place it at "
-				+ $"$(UE_SDKS_ROOT)/HostWin64/Wasm/{AutoSdkVersion} (or its {AutoSdkEmsdkSubfolder} subfolder). Looked at: {GetEmsdkRoot()}";
+			string Version = GetMainVersionOrNull() ?? "(Wasm_SDK.json MainVersion)";
+			string AutoSdkDir = GetAutoSdkVersionDir()
+				?? $"$(UE_SDKS_ROOT)/Host{BuildHostPlatform.Current.Platform}/{UnrealTargetPlatform.Wasm}/{(Current.bIsSdkAllowedOnHost ? Current.GetAutoSDKDirectoryForMainVersion() : Version)}";
+			return $"Wasm needs emscripten {Version} (emsdk). Set WASM_EMSDK_ROOT (or EMSDK) to an emsdk folder with "
+				+ $"'emsdk install {Version}' and 'emsdk activate {Version}' done, or place it at "
+				+ $"{AutoSdkDir} (or its {AutoSdkEmsdkSubfolder} subfolder). Looked at: {GetEmsdkRoot()}";
 		}
 
 		public static DirectoryReference GetEmscriptenDir() => DirectoryReference.Combine(GetEmsdkRoot(), "upstream", "emscripten");
@@ -175,11 +188,24 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// The Python for em++ and embuilder: the emsdk's own, else the engine's unless EMSDK_PYTHON is set (emscripten needs Python
-		/// 3.10 or later, which python3 from PATH may not be). Null leaves EMSDK_PYTHON as it is.
+		/// True on hosts where em++ can otherwise end up with python3 from PATH, which may be older than the 3.10 emscripten needs:
+		/// the Linux AutoSDK emsdk has no python/ and its setup.sh exports no EMSDK_PYTHON, and a Mac emsdk named only by
+		/// WASM_EMSDK_ROOT may have none either (Xcode's python3 is 3.9). A Windows emsdk brings its own Python, and Windows UBA
+		/// reads the environment once, when it starts its first process (after the toolchains have set it), so Windows needs neither
+		/// the engine-Python fallback nor the early environment.
+		/// </summary>
+		static bool HostNeedsEmsdkEnvironment => !OperatingSystem.IsWindows();
+
+		/// <summary>
+		/// The Python for em++ and embuilder: the emsdk's own, else (off Windows) the engine's. Off Windows an EMSDK_PYTHON already set
+		/// is kept (null), so the setup hook, the early environment and the toolchain all leave it as it is.
 		/// </summary>
 		public static FileReference? GetPythonExe()
 		{
+			if (HostNeedsEmsdkEnvironment && !String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EMSDK_PYTHON")))
+			{
+				return null;
+			}
 			DirectoryReference? Bundled = GetBundledToolDir("python");
 			if (Bundled != null)
 			{
@@ -187,13 +213,165 @@ namespace UnrealBuildTool
 				FileReference BundledExe = FileReference.Combine(Bundled, "bin", "python3");
 				return FileReference.Exists(BundledExe) ? BundledExe : FileReference.Combine(Bundled, OperatingSystem.IsWindows() ? "python.exe" : "python");
 			}
-			if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EMSDK_PYTHON")))
+			if (!HostNeedsEmsdkEnvironment)
 			{
 				return null;
 			}
-			DirectoryReference EnginePython = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", OperatingSystem.IsWindows() ? "Win64" : (OperatingSystem.IsMacOS() ? "Mac" : "Linux"));
-			FileReference EngineExe = OperatingSystem.IsWindows() ? FileReference.Combine(EnginePython, "python.exe") : FileReference.Combine(EnginePython, "bin", "python3");
+			FileReference EngineExe = Modes.PipEnv.GetHostEnginePythonInterpreter();
 			return FileReference.Exists(EngineExe) ? EngineExe : null;
+		}
+
+		/// <summary>
+		/// The environment em++ needs, the same values WasmToolChain.SetEnvironmentVariables sets: the variables, and the folders
+		/// that go first on PATH (emscripten, LLVM, then the Node and Python folders when those are set)
+		/// </summary>
+		internal static (List<KeyValuePair<string, string>> Variables, List<string> PathAdds) GetEmsdkEnvironment(DirectoryReference Root)
+		{
+			List<KeyValuePair<string, string>> Variables =
+			[
+				new("EMSDK", Root.FullName.Replace('\\', '/')),
+				new("EM_CONFIG", FileReference.Combine(Root, ".emscripten").FullName),
+				// A fresh emsdk's first run prints "shared:INFO: (Emscripten: Running sanity checks)" on stdout, which the toolchain's
+				// --cflags query would read as compiler inputs: the checks run once at install instead
+				new("EMCC_SKIP_SANITY_CHECK", "1"),
+			];
+			List<string> PathAdds = [GetEmscriptenDir().FullName, GetLlvmBinDir().FullName];
+			DirectoryReference? Node = GetBundledToolDir("node");
+			if (Node != null)
+			{
+				string ExeSuffix = OperatingSystem.IsWindows() ? ".exe" : "";
+				FileReference NodeExe = FileReference.Combine(Node, "bin", "node" + ExeSuffix);
+				if (!FileReference.Exists(NodeExe))
+				{
+					NodeExe = FileReference.Combine(Node, "node" + ExeSuffix);
+				}
+				Variables.Add(new("EMSDK_NODE", NodeExe.FullName));
+				PathAdds.Add(NodeExe.Directory.FullName);
+			}
+			FileReference? PythonExe = GetPythonExe();
+			if (PythonExe != null)
+			{
+				Variables.Add(new("EMSDK_PYTHON", PythonExe.FullName));
+				PathAdds.Add(PythonExe.Directory.FullName);
+			}
+			return (Variables, PathAdds);
+		}
+
+		/// <summary>
+		/// True when this process builds or stages Wasm: its arguments name the platform (UBT "LyraGame Wasm Development",
+		/// -Platform=Wasm, -Target="... Wasm ..."; UAT -platform=Wasm, -targetplatform=Win64+Wasm). The arguments are the command
+		/// line plus UBT_EXTRA_ARGS, as UBT reads them, and the lines of any -TargetList=(file), nested lists included.
+		/// </summary>
+		static bool IsWasmProcess()
+		{
+			char[] Separators = [' ', '=', '+', ',', ';', '"', '\'', '\t'];
+			// a path names a file, not a platform (-Project="Wasm Project.uproject", E:/Wasm/Game.uproject): only a -Target= or
+			// -TargetList= value is searched further, below
+			bool NamesWasm(string Text)
+			{
+				int ValueStart = Text.StartsWith('-') ? Text.IndexOf('=') + 1 : 0;
+				string Value = Text.Substring(ValueStart).Trim().Trim('"', '\'');
+				if (Value.IndexOfAny(['/', '\\']) >= 0 || Value.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+				{
+					return false;
+				}
+				return Value.Split(Separators, StringSplitOptions.RemoveEmptyEntries)
+					.Any(Word => Word.Equals(UnrealTargetPlatform.Wasm.ToString(), StringComparison.OrdinalIgnoreCase));
+			}
+			// list files are told apart by case except on Windows (a Mac or Linux volume may be case-sensitive; reading a list
+			// twice costs nothing, skipping a distinct one would miss its targets)
+			HashSet<string> ListsRead = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+			bool Check(IEnumerable<string> Args)
+			{
+				foreach (string Arg in Args)
+				{
+					if (NamesWasm(Arg))
+					{
+						return true;
+					}
+					// -Target="<arguments>" holds a target's own arguments (-Target="-TargetList=<file> -NoUnity"), split as UBT splits
+					// them; any other argument is one argument already (a -TargetList path may contain spaces)
+					if (Arg.StartsWith("-Target=", StringComparison.OrdinalIgnoreCase))
+					{
+						if (Check(CommandLineArguments.Split(Arg.Substring("-Target=".Length).Trim())))
+						{
+							return true;
+						}
+						continue;
+					}
+					// UBT -TargetList=<file>: one target (or further arguments, such as another -TargetList) per line; like UBT, blank lines
+					// and lines starting with ';' are skipped
+					if (Arg.StartsWith("-TargetList=", StringComparison.OrdinalIgnoreCase))
+					{
+						string ListFile = Arg.Substring("-TargetList=".Length).Trim().Trim('"');
+						try
+						{
+							if (ListsRead.Add(Path.GetFullPath(ListFile)) && File.Exists(ListFile)
+								&& Check(File.ReadLines(ListFile).Select(Line => Line.Trim()).Where(Line => Line.Length > 0 && Line[0] != ';')
+								.SelectMany(Line => CommandLineArguments.Split(Line))))
+							{
+								return true;
+							}
+						}
+						catch (Exception Ex) when (Ex is IOException || Ex is UnauthorizedAccessException || Ex is ArgumentException || Ex is NotSupportedException)
+						{
+							// unreadable here: the build reports it; the toolchain still sets the environment for plain actions
+						}
+					}
+				}
+				return false;
+			}
+			string? ExtraArgs = Environment.GetEnvironmentVariable("UBT_EXTRA_ARGS");
+			return Check(Environment.GetCommandLineArgs().Skip(1)) || (!String.IsNullOrEmpty(ExtraArgs) && Check(CommandLineArguments.Split(ExtraArgs)));
+		}
+
+		static bool bSetEmsdkEnvironment = false;
+
+		/// <summary>
+		/// Off Windows, sets the emsdk environment on this process once the SDK is validated (the end of ManageAndValidateSDK, which
+		/// UEBuildPlatform's constructor runs before BuildMode creates the UBA executor), so actions UBA runs get the environment
+		/// WasmToolChain.SetEnvironmentVariables gives the others later. Only in a process that builds or stages Wasm; a user-set
+		/// EMSDK_PYTHON is kept, and PATH is not changed here.
+		/// </summary>
+		void SetEmsdkEnvironment()
+		{
+			if (bSetEmsdkEnvironment || !HostNeedsEmsdkEnvironment || !IsWasmProcess())
+			{
+				return;
+			}
+			DirectoryReference Root = GetEmsdkRoot();
+			// No emsdk yet: the toolchain reports it with the install hint, and a later validation in this process (after an SDK
+			// install) tries again
+			if (!FileReference.Exists(FileReference.Combine(Root, ".emscripten")))
+			{
+				return;
+			}
+			bSetEmsdkEnvironment = true;
+			(List<KeyValuePair<string, string>> Variables, List<string> PathAdds) = GetEmsdkEnvironment(Root);
+			// The variables that describe the emsdk follow the root UBT selected (WASM_EMSDK_ROOT, else EMSDK, else the AutoSDK
+			// folder), as the toolchain sets them, so UBA's actions and the others use one emsdk. Only a Python the user chose
+			// (EMSDK_PYTHON, which GetPythonExe leaves out off Windows when it is set) is kept
+			foreach ((string Name, string Value) in Variables)
+			{
+				string? Existing = Environment.GetEnvironmentVariable(Name);
+				if (!String.IsNullOrEmpty(Existing) && Existing != Value)
+				{
+					Logger.LogDebug("Wasm: {Name} was {Existing}; set to {Value} for the selected emsdk", Name, Existing, Value);
+				}
+				Environment.SetEnvironmentVariable(Name, Value);
+			}
+			// PATH is not changed here: em++ finds Python, Node and LLVM through EMSDK_PYTHON, EMSDK_NODE and EM_CONFIG, and UBT runs em++, clang and llvm-ar by full path
+			Logger.LogDebug("Wasm: emsdk environment set before the build executor: {Variables} (PATH unchanged; the toolchain adds {PathAdds})",
+				String.Join(", ", Variables.Select(x => $"{x.Key}={Environment.GetEnvironmentVariable(x.Key)}")), String.Join(Path.PathSeparator, PathAdds));
+		}
+
+		/// <summary>The last step of ManageAndValidateSDK, after any AutoSDK hook has exported the emsdk location</summary>
+		public override SDKStatus PrintSDKInfoAndReturnValidity(LogEventType Verbosity = LogEventType.Console, LogFormatOptions Options = LogFormatOptions.None,
+			LogEventType ErrorVerbosity = LogEventType.Error, LogFormatOptions ErrorOptions = LogFormatOptions.None, bool bBriefInvalidSDKWarnings = false)
+		{
+			SDKStatus Status = base.PrintSDKInfoAndReturnValidity(Verbosity, Options, ErrorVerbosity, ErrorOptions, bBriefInvalidSDKWarnings);
+			SetEmsdkEnvironment();
+			return Status;
 		}
 
 		protected override string? GetInstalledSDKVersion()
@@ -267,11 +445,12 @@ namespace UnrealBuildTool
 		protected override bool DoesHookRequireAdmin(SDKHookType Hook) => false;
 
 		/// <summary>
-		/// The setup hook runs embuilder, which takes its Python from the EMSDK_PYTHON the hook inherits from this process
+		/// The setup hook runs embuilder, which takes its Python from the EMSDK_PYTHON the hook inherits from this process. Off Windows
+		/// only, and never over an EMSDK_PYTHON already set (GetPythonExe is then null).
 		/// </summary>
 		protected override bool RunAutoSDKHooks(string PlatformSDKRoot, string SdkVersionString, string AutoSDKLevel, SDKHookType Hook, bool bHookCanBeNonExistent = true)
 		{
-			FileReference? PythonExe = Hook == SDKHookType.Install ? GetPythonExe() : null;
+			FileReference? PythonExe = Hook == SDKHookType.Install && HostNeedsEmsdkEnvironment ? GetPythonExe() : null;
 			if (PythonExe == null)
 			{
 				return base.RunAutoSDKHooks(PlatformSDKRoot, SdkVersionString, AutoSDKLevel, Hook, bHookCanBeNonExistent);
