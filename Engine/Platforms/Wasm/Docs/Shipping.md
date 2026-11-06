@@ -15,7 +15,8 @@ Package a public build with `-clientconfig=Shipping`. Development stages are blo
 `BuildCookRun -platform=Wasm ... -stage -package` (or Package Project) writes:
 
 - `index.html` and the page scripts (`wasm-loader.js`, `wasm-play.js`, `wasm-compat.js`, `wasm-strings.js`,
-  `wasm-debug.js`, `wasm-harness.js`), `sw.js`, `_headers`, `favicon.png`; the project's own
+  `wasm-debug.js`, `wasm-harness.js`), `sw.js`, `_headers`, `favicon.png`, the web app manifest `manifest.webmanifest` and
+  its icons (`app-icon-192.png`, `app-icon-512.png`, `apple-touch-icon.png`; only with `bInstallable`, opt-in); the project's own
   `<Project>/Build/Wasm/Template/` overrides any of them file by file;
 - `<Project>/Binaries/Wasm/<Game>.js` and `.wasm`;
 - the containers (`.utoc`/`.ucas`, `.pak`) under `<Project>/Content/Paks`, Oodle Kraken by default (the web decodes Oodle;
@@ -36,7 +37,8 @@ lists are written. `check_stage.py <stage>\Wasm` checks the result.
 
 Project Settings > Platforms > Wasm (section `/Script/WasmTargetPlatform.WasmTargetSettings`): title, start mode
 (`auto` or `click`, the gesture browsers need for sound and pointer lock), key hint, end link, branding (theme and cover
-colours, splash image, favicon), compatibility rules (minimum CPUs and memory, texture formats, phones: warn, block or allow,
+colours, splash image, favicon), installing the game (`bInstallable`, short name, icon, display mode, orientation:
+[PageContract.md](PageContract.md#installing-the-game-progressive-web-app)), compatibility rules (minimum CPUs and memory, texture formats, phones: warn, block or allow,
 the native-build link), persistent storage, the renderer tiers, Brotli quality, container compression. Each set key becomes a
 `<meta>` in the staged `index.html`; [PageContract.md](PageContract.md) lists them all.
 

@@ -42,6 +42,32 @@ enum class EWasmPersistentStorage : uint8
 	Never,
 };
 
+/** How an installed game opens (the web app manifest's display; a browser without a mode falls back to the next one down) */
+UENUM(BlueprintType)
+enum class EWasmAppDisplayMode : uint8
+{
+	/** The whole screen, without the system's status and navigation bars (Android); iPhone, iPad and desktop browsers open it as
+	 *  Standalone */
+	Fullscreen,
+	/** A window of its own without the browser's bars (iPhone and iPad keep the status bar over the game) */
+	Standalone,
+	/** As Standalone, with a few browser controls (back, reload) */
+	MinimalUi,
+};
+
+/** The orientation an installed game opens in (the web app manifest's orientation: Android holds it, Safari on iPhone and iPad
+ *  ignores it) */
+UENUM(BlueprintType)
+enum class EWasmAppOrientation : uint8
+{
+	/** As the device is held */
+	Any,
+	/** Landscape only */
+	Landscape,
+	/** Portrait only */
+	Portrait,
+};
+
 /** How the engine runs on one class of device (the page passes -nothreading for SingleThreaded) */
 UENUM(BlueprintType)
 enum class EWasmThreadingMode : uint8
@@ -142,6 +168,38 @@ public:
 	/** The page icon (png or ico), staged as favicon.<ext>. Empty: none (no favicon request either) */
 	UPROPERTY(EditAnywhere, config, Category = "Branding", meta = (FilePathFilter = "Icons (*.png;*.ico)|*.png;*.ico", RelativeToGameDir))
 	FFilePath FaviconFile;
+
+	// ---- Install ------------------------------------------------------------------------------------------------------
+	// A progressive web app, opt-in: with bInstallable UAT stages the web app manifest (manifest.webmanifest, from the template)
+	// and the icons, and links them from the page (Engine/Platforms/Wasm/Docs/PageContract.md, "Installing the game"). The theme
+	// and cover colours above are the manifest's theme and background colours
+
+	/** Players can install the game (Add to Home Screen on iPhone and iPad, Install in Chrome and Edge), which then opens from its
+	 *  own icon without the browser's bars. Off by default: no manifest, and browsers do not offer to install it */
+	UPROPERTY(EditAnywhere, config, Category = "Install")
+	bool bInstallable = false;
+
+	/** The name under the home-screen icon (about 12 characters show in full). Empty: the page title */
+	UPROPERTY(EditAnywhere, config, Category = "Install", meta = (EditCondition = "bInstallable"))
+	FString AppShortName;
+
+	/** The installed game's icon: a square png, 512x512 or larger (browsers scale it to each size), staged as app-icon.png. Empty:
+	 *  the template's Unreal Engine icon */
+	UPROPERTY(EditAnywhere, config, Category = "Install", meta = (FilePathFilter = "PNG files (*.png)|*.png", RelativeToGameDir, EditCondition = "bInstallable"))
+	FFilePath AppIcon;
+
+	/** Android's adaptive icon: a square png, 512x512 or larger, whose art fits in the middle 80% (the launcher cuts the rest to
+	 *  its own shape), staged as app-icon-maskable.png. Empty: Android shrinks the icon onto a plain background */
+	UPROPERTY(EditAnywhere, config, Category = "Install", meta = (FilePathFilter = "PNG files (*.png)|*.png", RelativeToGameDir, EditCondition = "bInstallable"))
+	FFilePath AppMaskableIcon;
+
+	/** How the installed game opens */
+	UPROPERTY(EditAnywhere, config, Category = "Install", meta = (EditCondition = "bInstallable"))
+	EWasmAppDisplayMode AppDisplayMode = EWasmAppDisplayMode::Fullscreen;
+
+	/** The orientation the installed game opens in (Android; Safari on iPhone and iPad ignores it) */
+	UPROPERTY(EditAnywhere, config, Category = "Install", meta = (EditCondition = "bInstallable"))
+	EWasmAppOrientation AppOrientation = EWasmAppOrientation::Any;
 
 	// ---- Compatibility ------------------------------------------------------------------------------------------------
 

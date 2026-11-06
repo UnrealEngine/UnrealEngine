@@ -283,7 +283,7 @@ Then open `http://127.0.0.1:8900/index.html`.
 | `--bind <address>` | Address to listen on (default `127.0.0.1`). |
 | `--open <page>` | Open this page in the default browser once listening. |
 | `--net none\|300mbit\|50mbit\|10mbit\|<Mbit>/<ms>` | Shape bandwidth and round-trip time to test slow connections. |
-| `--tls-cert <pem> --tls-key <pem>` | Serve HTTPS with your certificate, needed when a phone or another PC opens the page. Plain `http://<LAN address>` is not a secure context. |
+| `--tls-cert <pem> --tls-key <pem>` | Serve HTTPS with your certificate, needed when a phone or another PC opens the page. Plain `http://<LAN address>` is not a secure context. The device must trust the certificate: with a self-signed one the page loads after the warning, but the service worker does not register and the game cannot be installed ([PageContract.md](PageContract.md#installing-the-game-progressive-web-app)). |
 | `--immutable` | Send long-lived cache headers (not recommended, see section 5). |
 | `--log-json <file>` | One JSON line per response, for download reports. |
 

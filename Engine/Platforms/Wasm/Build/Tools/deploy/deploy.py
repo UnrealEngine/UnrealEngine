@@ -32,6 +32,7 @@ import release_scan  # noqa: E402
 
 PAGE_FILES = ('index.html', 'sw.js', 'wasm-manifest.json', 'wasm-cache.json')
 TYPES = {'.wasm': 'application/wasm', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
+         '.webmanifest': 'application/manifest+json',
          '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg',
          '.webp': 'image/webp', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.ini': 'text/plain; charset=utf-8'}
 # Versioning is sw.js's job (Cache Storage keyed by each file's sha1 in wasm-cache.json), so every URL revalidates
