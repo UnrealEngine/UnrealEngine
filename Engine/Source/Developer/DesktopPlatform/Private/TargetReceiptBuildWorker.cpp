@@ -707,7 +707,6 @@ TOptional<UE::DerivedData::FBuildWorker> CreateBuildWorkerFromTargetReceipt(
 	return Builder.Build(Registry);
 }
 
-#if WITH_EDITOR
 class FTargetReceiptBuildWorkerFactory final : public UE::DerivedData::IBuildWorkerFactory
 {
 public:
@@ -745,13 +744,10 @@ private:
 	UE::Tasks::FTask CreateWorkerTask;
 	std::atomic<bool> bAborted = false;
 };
-#endif // WITH_EDITOR
 
 FTargetReceiptBuildWorker::FTargetReceiptBuildWorker(FStringView TargetReceiptFilePath)
+	: Factory(MakePimpl<FTargetReceiptBuildWorkerFactory>(TargetReceiptFilePath))
 {
-#if WITH_EDITOR
-	Factory = MakePimpl<FTargetReceiptBuildWorkerFactory>(TargetReceiptFilePath);
-#endif
 }
 
 FTargetReceiptBuildWorker::~FTargetReceiptBuildWorker() = default;
