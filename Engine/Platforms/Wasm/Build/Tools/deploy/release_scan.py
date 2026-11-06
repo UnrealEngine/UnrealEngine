@@ -81,7 +81,10 @@ PATHS = [
     # any drive path under a usual top folder (C:/Users/..., D:/Projects/...), a home folder
     (_DRIVE + rb'(?:Users|Projects|Tools|UEVFS|Builds|Work|src|git|p4|Perforce)[\\/][^\x00-\x1f"\'<>|]{1,120}', 'build-machine path',
      rb':[\\/]'),
-    (rb'/(?:home|Users)/[a-z][a-z0-9._\-]{1,31}/[^\x00-\x1f"\'<>| ]{1,120}', 'home-folder path', None),
+    # a capitalized user name (../../Users/Jane.Doe) counts unless a folder-name character comes right before it, so
+    # /Game/UI/Users/Card and /Game/C++/Users/Card are not one; anything else (a slash, a quote, binary) may be a root
+    (rb'(?:(?<![\w\-+~#$%&@!^])/(?:home|Users)/[A-Za-z][A-Za-z0-9._\-]{1,31}|/(?:home|Users)/[a-z][a-z0-9._\-]{1,31})'
+     rb'/[^\x00-\x1f"\'<>| ]{1,120}', 'home-folder path', rb'/(?:home|Users)/'),
     # Perforce depot paths (//UE5/Release-5.8/..., //depot/...; "//Engine/..." is a soft object path, not a depot)
     (rb'(?<![\w:/\\])//(?:depot|UE[3-9]|Fortnite|FortniteGame|Restricted|Partners|Internal)/[\w.\-/]{2,160}', 'Perforce depot path',
      rb'//'),
@@ -339,7 +342,8 @@ def self_test():
                     # seen in the b8 stage: a UHT include path, a soft object path, a TPS record
                     b'\x00/Engine\\Source\\Runtime\\CoreUObject\\Public\\UObject\\Class.h\x00'
                     b'\xcf\x00//Engine/EngineMaterials/DefaultCalibrationColor\x00'
-                    b'<LicenseFolder>/Engine/Source/ThirdParty/Licenses/Noto_License.txt</LicenseFolder>')
+                    b'<LicenseFolder>/Engine/Source/ThirdParty/Licenses/Noto_License.txt</LicenseFolder>'
+                    b'\x00/Game/UI/Users/PlayerCard/T_Icon.T_Icon\x00/Game/C++/Users/PlayerCard/T_Icon.T_Icon\x00')
         r = scan(clean, deny_hosts=['BUILDHOST01'], deny_users=['jane.doe'], deny_roots=['E:\\Work\\Tree'])
         expect(not r['findings'] and not r['warnings'],
                'a clean stage (virtual and relative paths in UTF-8 and UTF-16, URLs, a scrubbed stub line) has no findings'
@@ -370,6 +374,10 @@ def self_test():
         cases = [
             ('C:\\Users\\jane\\AppData\\Local\\Temp\\x.txt', 'build-machine path (UTF-16LE)', {}),
             ('/home/jane/build/game.cpp', 'home-folder path (UTF-16LE)', {}),
+            ('../../../../Users/Jane.Doe/Downloads/Font.ttf', 'home-folder path (UTF-16LE)', {}),
+            ('HOME=/Users/Jane.Doe/Library/x.plist', 'home-folder path (UTF-16LE)', {}),
+            ('/Users/Jane.Doe/Library/x.plist', 'home-folder path (UTF-16LE)', {}),
+            ('file:///Users/Jane.Doe/Library/x.plist', 'home-folder path (UTF-16LE)', {}),
             ('D:/Projects/MyEngine/trees/x/Engine/Source/Runtime/Core/Public/Misc/AssertionMacros.h',
              'absolute engine source path (UTF-16LE)', {}),
             ('built by jane.doe', 'user name jane.doe (UTF-16LE)', {}),
