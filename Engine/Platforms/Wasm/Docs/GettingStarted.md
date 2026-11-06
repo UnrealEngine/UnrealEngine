@@ -501,6 +501,9 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 - Editor AI toolset plugins (`AIAssistant`, `AllToolsets`, `ToolsetRegistry`) crash the Wasm cook. Disable them in projects
   you package for the web: untick them in **Edit > Plugins** and restart the editor, or add
   `{ "Name": "AIAssistant", "Enabled": false }` (and the same for the other two) to the `Plugins` list in the `.uproject`.
+- No virtual shadow maps on either web tier: they need Nanite, which the web platform does not support, so shadows render
+  with cascaded shadow maps even in a project that sets `r.Shadow.Virtual.Enable=1` (the Third Person and First Person
+  templates do).
 
 ## 10. Troubleshooting
 
