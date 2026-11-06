@@ -1780,7 +1780,12 @@ private:
 		template <typename Type>
 		struct TField
 		{
-			void	operator = (auto In)	{ ::memcpy(Value, &In, sizeof(Value)); }
+			void operator = (auto In)
+			{
+				static_assert(sizeof(In) == sizeof(Value));
+				::memcpy(Value, &In, sizeof(Value));
+			}
+
 					operator Type () const	{ Type Ret; ::memcpy(&Ret, Value, sizeof(Ret)); return Ret; }
 			uint16	Value[sizeof(Type) / sizeof(uint16)];
 		};
@@ -1943,7 +1948,7 @@ void FServiceThread::UpdateMagicValue(FCache* Cache, uint32 MagicValue)
 
 	Work[0].Cache = Cache;
 	Work[0].What = FWork::Work_UpdateMagicValue;
-	Work[0].Key = MagicValue;
+	Work[0].Key = uint64(MagicValue);
 
 	SubmitWork(Work, 1);
 }
