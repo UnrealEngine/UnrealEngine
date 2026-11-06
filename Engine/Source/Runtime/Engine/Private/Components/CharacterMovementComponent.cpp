@@ -1640,20 +1640,22 @@ void UCharacterMovementComponent::AddReferencedObjects(UObject* InThis, FReferen
 
 	UCharacterMovementComponent* This = CastChecked<UCharacterMovementComponent>(InThis);
 
-	if (This->HasPredictionData_Client())
+	// Both can exist (listen server), and they outlive HasValidData(), so don't use HasPredictionData_*() here.
+	if (const FNetworkPredictionData_Client* ClientData = This->ClientPredictionData)
 	{
-		if (const FNetworkPredictionData_Client* ClientData = This->GetPredictionData_Client())
-		{
-			ClientData->AddStructReferencedObjects(Collector);
-		}
+		ClientData->AddStructReferencedObjects(Collector);
 	}
-	else if (This->HasPredictionData_Server())
+
+	if (const FNetworkPredictionData_Server* ServerData = This->ServerPredictionData)
 	{
-		if (const FNetworkPredictionData_Server* ServerData = This->GetPredictionData_Server())
-		{
-			ServerData->AddStructReferencedObjects(Collector);
-		}
+		ServerData->AddStructReferencedObjects(Collector);
 	}
+
+	This->DefaultNetworkMoveDataContainer.AddStructReferencedObjects(Collector);
+	This->NetworkMoveDataContainerPtr->AddStructReferencedObjects(Collector);
+
+	This->DefaultMoveResponseDataContainer.AddStructReferencedObjects(Collector);
+	This->MoveResponseDataContainerPtr->AddStructReferencedObjects(Collector);
 }
 
 void UCharacterMovementComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction)
@@ -9817,6 +9819,28 @@ bool FCharacterNetworkMoveDataContainer::Serialize(UCharacterMovementComponent& 
 }
 
 
+void FCharacterNetworkMoveDataContainer::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+	for (FCharacterNetworkMoveData* MoveData : { NewMoveData, PendingMoveData, OldMoveData })
+	{
+		if (MoveData)
+		{
+			MoveData->AddStructReferencedObjects(Collector);
+		}
+	}
+}
+
+
+void FCharacterNetworkMoveData::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TObjectPtr<UPrimitiveComponent>& DeprecatedMovementBase = MovementBase;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Collector.AddReferencedObject(DeprecatedMovementBase);
+	Collector.AddReferencedObject(MovementBasePhysicsObjectOwner);
+}
+
+
 void FCharacterNetworkMoveData::ClientFillNetworkMoveData(const FSavedMove_Character& ClientMove, FCharacterNetworkMoveData::ENetworkMoveType MoveType)
 {
 	NetworkMoveType = MoveType;
@@ -10923,6 +10947,20 @@ void FCharacterMoveResponseDataContainer::ServerFillResponseData(const UCharacte
 			}
 		}
 	}
+}
+
+void FClientAdjustment::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TObjectPtr<UPrimitiveComponent>& DeprecatedNewBase = NewBase;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Collector.AddReferencedObject(DeprecatedNewBase);
+	Collector.AddReferencedObject(NewMovementBasePhysicsObjectOwner);
+}
+
+void FCharacterMoveResponseDataContainer::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+	ClientAdjustment.AddStructReferencedObjects(Collector);
 }
 
 bool FCharacterMoveResponseDataContainer::Serialize(UCharacterMovementComponent& CharacterMovement, FArchive& Ar, UPackageMap* PackageMap)
@@ -12658,6 +12696,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS // For deprecated members of FNetworkPredicti
 
 FNetworkPredictionData_Server_Character::~FNetworkPredictionData_Server_Character()
 {
+}
+
+void FNetworkPredictionData_Server_Character::AddStructReferencedObjects(FReferenceCollector& Collector) const
+{
+	Super::AddStructReferencedObjects(Collector);
+
+	// The collector may null references to garbage, hence the const_cast.
+	const_cast<FClientAdjustment&>(PendingAdjustment).AddStructReferencedObjects(Collector);
 }
 
 
