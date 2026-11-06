@@ -623,7 +623,15 @@ RENDERCORE_API bool IsWebMobileReducedGlobalShaderPlatform(const FStaticShaderPl
 
 RENDERCORE_API bool UsesWebDistanceFieldFallback(const FStaticShaderPlatform Platform)
 {
-	return IsWebGPUShaderPlatform(Platform) && !FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform);
+#if WITH_EDITOR
+	// The editor's preview of a web tier (Preview Platform) is a shader platform of its own, made from the tier's settings: ask
+	// whether the platform it previews is a web tier, so the preview takes that tier's fallback. Distance-field support stays the
+	// preview's own (the tier's value), which is what the translators' errors test
+	const EShaderPlatform WebPlatform = GetSimulatedPlatform(Platform);
+#else
+	const EShaderPlatform WebPlatform = Platform;
+#endif
+	return IsWebGPUShaderPlatform(WebPlatform) && !FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform);
 }
 
 RENDERCORE_API bool IsMobileDistanceFieldEnabled(const FStaticShaderPlatform Platform)

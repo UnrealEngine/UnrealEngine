@@ -577,24 +577,26 @@ void FHLSLMaterialTranslator::AppendVersion(FShaderKeyGenerator& KeyGen, EShader
 		KeyGen.AppendDebugText(TEXTVIEW("_WebMatTransl_"));
 		KeyGen.Append(WebMaterialTranslationVersion);
 		KeyGen.AppendSeparator();
+	}
 
-		// The web platforms without distance fields: the distance-field nodes take the web fallback there
-		// (UsesWebDistanceFieldFallback) in all three nodes, so their material keys change and the desktop web tier's do not
-		if (UsesWebDistanceFieldFallback(Platform))
+	// The platforms where the distance-field nodes take the web fallback (UsesWebDistanceFieldFallback: the web platforms
+	// without distance fields and the editor's previews of them), so their material keys change and the desktop web tier's do
+	// not. Keyed on that predicate alone and appended right after the term above, as before, so the cooked tiers' keys are
+	// unchanged
+	if (UsesWebDistanceFieldFallback(Platform))
+	{
+		static const FGuid WebDistanceFieldFallbackVersion(0x5B7E2D91, 0xC4A84F06, 0x9E31B7D2, 0x0F6A85C3);
+		KeyGen.AppendDebugText(TEXTVIEW("_WebDFFallback_"));
+		KeyGen.Append(WebDistanceFieldFallbackVersion);
+		// and the fallback values themselves (RenderUtils.h WebDistanceFieldFallback), so a change of one re-keys by itself
+		for (const float Value : { WebDistanceFieldFallback::DistanceToNearestSurface, WebDistanceFieldFallback::GradientX,
+			WebDistanceFieldFallback::GradientY, WebDistanceFieldFallback::GradientZ, WebDistanceFieldFallback::ApproxAO })
 		{
-			static const FGuid WebDistanceFieldFallbackVersion(0x5B7E2D91, 0xC4A84F06, 0x9E31B7D2, 0x0F6A85C3);
-			KeyGen.AppendDebugText(TEXTVIEW("_WebDFFallback_"));
-			KeyGen.Append(WebDistanceFieldFallbackVersion);
-			// and the fallback values themselves (RenderUtils.h WebDistanceFieldFallback), so a change of one re-keys by itself
-			for (const float Value : { WebDistanceFieldFallback::DistanceToNearestSurface, WebDistanceFieldFallback::GradientX,
-				WebDistanceFieldFallback::GradientY, WebDistanceFieldFallback::GradientZ, WebDistanceFieldFallback::ApproxAO })
-			{
-				uint32 Bits = 0;
-				FMemory::Memcpy(&Bits, &Value, sizeof(Bits));
-				KeyGen.AppendHex(Bits);
-			}
-			KeyGen.AppendSeparator();
+			uint32 Bits = 0;
+			FMemory::Memcpy(&Bits, &Value, sizeof(Bits));
+			KeyGen.AppendHex(Bits);
 		}
+		KeyGen.AppendSeparator();
 	}
 }
 
