@@ -33,6 +33,13 @@ FTransactionBufferOverride::FTransactionBufferOverride(UTransactor* InOverrideBu
 			"Transaction buffer override: a buffer was supplied but there is no editor to redirect; nothing was installed");
 		return;
 	}
+	if (InstalledOverride && InstalledOverride->InstalledBuffer.Get() == InOverrideBuffer)
+	{
+		// A sub-tool inheriting its parent's buffer: the installed span already captures it.
+		UE_LOGF(LogAsyncFunctionResultEditor, Verbose,
+			"Transaction buffer override: this buffer is already installed by an enclosing span, which captures this work");
+		return;
+	}
 	if (InstalledOverride)
 	{
 		// Installing would displace a redirect and transaction still in use, leaving them

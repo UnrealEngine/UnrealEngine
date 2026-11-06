@@ -467,7 +467,7 @@ namespace UE::ToolsetRegistry
 				});
 
 			const Internal::FStringSimilaritySummarizer Summarizer(ToolsetName);
-			const FString Closest = Summarizer.Summarize(Containing.IsEmpty() ? Names : Containing, TEXT("call list_toolsets for all of them"), 3, 3);
+			const FString Closest = Summarizer.Summarize(Containing.IsEmpty() ? Names : Containing, TEXT("list the registered toolsets to see them all"), 3, 3);
 
 			return FString::Printf(TEXT("Toolset '%s' not found. Closest registered toolsets: %s"), *ToolsetName, *Closest);
 		}

@@ -30,9 +30,10 @@ class FTransactionBufferOverride : public ICaptureStep
 public:
 	/**
 	 * Point GEditor->Trans at InOverrideBuffer, saving what was there, and begin a transaction
-	 * on it. Installs nothing when an override is already installed, the editor's buffer has
-	 * a transaction open, an undo or redo is in progress, or the buffer refuses to begin;
-	 * IsActive() reports whether it took.
+	 * on it. Installs nothing, and logs an error, when a different override is already
+	 * installed, the editor's buffer has a transaction open, or the buffer refuses to begin.
+	 * Given the buffer an installed override already holds, it installs nothing and logs
+	 * nothing, since that span captures the work. IsActive() reports whether it took.
 	 *
 	 * @param InOverrideBuffer Buffer to install. Null leaves the editor's buffer alone.
 	 */
