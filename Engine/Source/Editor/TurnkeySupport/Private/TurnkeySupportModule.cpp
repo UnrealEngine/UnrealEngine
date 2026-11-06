@@ -34,6 +34,8 @@ IMPLEMENT_MODULE(FTurnkeySupportModuleEmpty, TurnkeySupport)
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/IProjectManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "Interfaces/ITurnkeyPlatformAvailability.h"
+#include "Features/IModularFeatures.h"
 #include "SourceControlHelpers.h"
 #include "ISourceControlModule.h"
 #include "ITargetDeviceProxy.h"
@@ -109,6 +111,37 @@ static FString GetProjectPathForTurnkey()
 		}
 	}
 	return FString();
+}
+
+// False when a platform's ITurnkeyPlatformAvailability says the open project cannot use the platform: its menu entries are
+// then greyed out, with OutReason as their tooltip
+static bool IsPlatformAvailableForProject(FName IniPlatformName, FText* OutReason = nullptr)
+{
+	for (ITurnkeyPlatformAvailability* Availability : IModularFeatures::Get().GetModularFeatureImplementations<ITurnkeyPlatformAvailability>(ITurnkeyPlatformAvailability::GetModularFeatureName()))
+	{
+		FText Reason;
+		if (!Availability->IsPlatformAvailableForProject(IniPlatformName, Reason))
+		{
+			if (OutReason != nullptr)
+			{
+				*OutReason = Reason;
+			}
+			return false;
+		}
+	}
+	return true;
+}
+
+static FCanExecuteAction MakePlatformAvailableCanExecute(FName IniPlatformName)
+{
+	return FCanExecuteAction::CreateLambda([IniPlatformName]() { return IsPlatformAvailableForProject(IniPlatformName); });
+}
+
+// The entry's tooltip, or why the project cannot use the platform
+static FText GetPlatformEntryToolTip(FName IniPlatformName, const FText& ToolTip)
+{
+	FText Reason;
+	return IsPlatformAvailableForProject(IniPlatformName, &Reason) ? ToolTip : Reason;
 }
 
 enum class EPrepareContentMode : uint8
@@ -254,7 +287,7 @@ public:
 			return false;
 		}
 
-		return true;
+		return IsPlatformAvailableForProject(IniPlatformName);
 	}
 
 	static UProjectPackagingSettings* GetPackagingSettingsForPlatform(FName IniPlatformName)
@@ -710,6 +743,8 @@ public:
 
 		FName IniPlatformName = MenuSettings->GetPlatformForCustomBuild(Type, BuildName);
 
+		// (no IsPlatformAvailableForProject here: the device menu reads a false as "pick another device" and saves it over this
+		// build's platform and device; the platform's own entries grey out, and its build stops with the reason)
 		if (GetTargetPlatformManager()->FindTargetPlatform(IniPlatformName.ToString()) == nullptr)
 		{
 			return false;
@@ -1611,11 +1646,11 @@ static void MakeCookContentMenuItems(UToolMenu* Menu)
 					FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 						NAME_None,
 						MakeSdkStatusAttribute(IniPlatformName, nullptr),
-						FText::FromString(IniPlatformName.ToString()),
+						GetPlatformEntryToolTip(IniPlatformName, FText::FromString(IniPlatformName.ToString())),
 						FNewToolMenuDelegate::CreateStatic(&MakeTurnkeyPerPlatformMenu, IniPlatformName, ValidFlavors, Architectures),
 						FUIAction(
 							FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetCookPlatform, IniPlatformName),
-							FCanExecuteAction(),
+							MakePlatformAvailableCanExecute(IniPlatformName),
 							FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::CookPlatformIsChecked, IniPlatformName)
 						),
 						EUserInterfaceActionType::RadioButton,
@@ -1630,11 +1665,11 @@ static void MakeCookContentMenuItems(UToolMenu* Menu)
 					FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
 						NAME_None,
 						MakeSdkStatusAttribute(IniPlatformName, nullptr),
-						FText::FromString(IniPlatformName.ToString()),
+						GetPlatformEntryToolTip(IniPlatformName, FText::FromString(IniPlatformName.ToString())),
 						MakePlatformSdkIconAttribute(IniPlatformName, nullptr),
 						FUIAction(
 							FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetCookPlatform, IniPlatformName),
-							FCanExecuteAction(),
+							MakePlatformAvailableCanExecute(IniPlatformName),
 							FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::CookPlatformIsChecked, IniPlatformName)
 						),
 						EUserInterfaceActionType::RadioButton
@@ -1805,11 +1840,11 @@ static void MakePackageProjectMenuItems(UToolMenu* Menu)
 					FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 						NAME_None,
 						MakeSdkStatusAttribute(IniPlatformName, nullptr),
-						FText::FromString(IniPlatformName.ToString()),
+						GetPlatformEntryToolTip(IniPlatformName, FText::FromString(IniPlatformName.ToString())),
 						FNewToolMenuDelegate::CreateStatic(&MakeTurnkeyPerPlatformMenu, IniPlatformName, ValidFlavors, Architectures),
 						FUIAction(
 							FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetPackagePlatform, IniPlatformName),
-							FCanExecuteAction(),
+							MakePlatformAvailableCanExecute(IniPlatformName),
 							FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::PackagePlatformIsChecked, IniPlatformName)
 						),
 						EUserInterfaceActionType::RadioButton,
@@ -1824,11 +1859,11 @@ static void MakePackageProjectMenuItems(UToolMenu* Menu)
 					FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
 						NAME_None,
 						MakeSdkStatusAttribute(IniPlatformName, nullptr),
-						FText::FromString(IniPlatformName.ToString()),
+						GetPlatformEntryToolTip(IniPlatformName, FText::FromString(IniPlatformName.ToString())),
 						MakePlatformSdkIconAttribute(IniPlatformName, nullptr),
 						FUIAction(
 							FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetPackagePlatform, IniPlatformName),
-							FCanExecuteAction(),
+							MakePlatformAvailableCanExecute(IniPlatformName),
 							FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::PackagePlatformIsChecked, IniPlatformName)
 						),
 						EUserInterfaceActionType::RadioButton
@@ -2232,11 +2267,11 @@ static void MakePerCustomBuildMenu(UToolMenu* ToolMenu, ECustomBuildType Type, F
 						FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 							NAME_None,
 							MakeSdkStatusAttribute(IniPlatformName, nullptr),
-							FText::FromString(IniPlatformName.ToString()),
+							GetPlatformEntryToolTip(IniPlatformName, FText::FromString(IniPlatformName.ToString())),
 							FNewToolMenuDelegate::CreateStatic(&MakeTurnkeyPerPlatformMenu, IniPlatformName, ValidFlavors, Architectures),
 							FUIAction(
 								FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetPlatformForCustomBuild, Type, CustomBuild.Name, IniPlatformName),
-								FCanExecuteAction(),
+								MakePlatformAvailableCanExecute(IniPlatformName),
 								FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::PlatformForCustomBuildIsChecked, Type, CustomBuild.Name, IniPlatformName)
 							),
 							EUserInterfaceActionType::RadioButton,
@@ -2251,11 +2286,11 @@ static void MakePerCustomBuildMenu(UToolMenu* ToolMenu, ECustomBuildType Type, F
 						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
 							NAME_None,
 							MakeSdkStatusAttribute(IniPlatformName, nullptr),
-							FText::FromString(IniPlatformName.ToString()),
+							GetPlatformEntryToolTip(IniPlatformName, FText::FromString(IniPlatformName.ToString())),
 							MakePlatformSdkIconAttribute(IniPlatformName, nullptr),
 							FUIAction(
 								FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetPlatformForCustomBuild, Type, CustomBuild.Name, IniPlatformName),
-								FCanExecuteAction(),
+								MakePlatformAvailableCanExecute(IniPlatformName),
 								FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::PlatformForCustomBuildIsChecked, Type, CustomBuild.Name, IniPlatformName)
 							),
 							EUserInterfaceActionType::RadioButton
@@ -2887,6 +2922,7 @@ static void GenerateDeviceProxyMenuParams(TSharedPtr<ITargetDeviceProxy> DeviceP
 			}
 	//		, FCanExecuteAction::CreateStatic(&HandleLaunchOnDeviceActionCanExecute, DeviceProxy->GetName())
 	));
+	OutAction.CanExecuteAction = MakePlatformAvailableCanExecute(PlatformName);
 
 	// ... generate tooltip text
 	FFormatNamedArguments TooltipArguments;
@@ -2916,6 +2952,8 @@ static void GenerateDeviceProxyMenuParams(TSharedPtr<ITargetDeviceProxy> DeviceP
 		FText TooltipLine2 = FText::Format(LOCTEXT("LaunchDevicePlatformWarning", "{DisplayName} is not listed as a target platform for this project, so may not run as expected."), TooltipArguments);
 		OutTooltip = FText::Format(FText::FromString(TEXT("{0}\n\n{1}")), OutTooltip, TooltipLine2);
 	}
+
+	OutTooltip = GetPlatformEntryToolTip(PlatformName, OutTooltip);
 }
 
 
@@ -2997,7 +3035,7 @@ void FTurnkeySupportModule::MakeQuickLaunchItems(class UToolMenu* Menu, FOnQuick
 					DynamicSection.AddSubMenu(
 						NAME_None,
 						MakeSdkStatusAttribute(PlatformName, nullptr),
-						FText::FromString(PlatformName.ToString()),
+						GetPlatformEntryToolTip(PlatformName, FText::FromString(PlatformName.ToString())),
 						FNewToolMenuDelegate::CreateLambda(
 							[TargetDeviceServicesModule, PlatformName, LastChosen, ExternalOnClickDelegate](UToolMenu* SubToolMenu)
 							{
@@ -3043,7 +3081,7 @@ void FTurnkeySupportModule::MakeQuickLaunchItems(class UToolMenu* Menu, FOnQuick
 									);
 								}
 							}),
-						{},
+						FUIAction(FExecuteAction(), MakePlatformAvailableCanExecute(PlatformName)),
 						EUserInterfaceActionType::Check,
 						false,
 						MakePlatformSdkIconAttribute(PlatformName, nullptr),
