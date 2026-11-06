@@ -78,8 +78,9 @@ static const FGuid UE_SHADER_WGSL_ES31_VER = FGuid("D3A57B19-6E2C-4F80-9B14-7C0E
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
 // ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C; ...0A: as ES3_1's ...0D
 static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A0A");
-// Change to recompile every SF_WEBGPU_ES3_1_DEFERRED shader (and only those); added to SF_WEBGPU_ES3_1's version
-static const FGuid UE_SHADER_WGSL_ES31_DEFERRED_VER = FGuid("6B2D9E44-1A7C-4E35-8C61-3F9B0D000001");
+// Change to recompile every SF_WEBGPU_ES3_1_DEFERRED shader (and only those); added to SF_WEBGPU_ES3_1's version;
+// ...02: the CSM-receiving distance field shadow lightmap permutation of translucent surface-lit materials (LightMapRendering.cpp)
+static const FGuid UE_SHADER_WGSL_ES31_DEFERRED_VER = FGuid("6B2D9E44-1A7C-4E35-8C61-3F9B0D000002");
 
 namespace WGSL
 {
