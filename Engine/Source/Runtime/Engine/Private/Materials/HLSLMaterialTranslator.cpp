@@ -577,6 +577,18 @@ void FHLSLMaterialTranslator::AppendVersion(FShaderKeyGenerator& KeyGen, EShader
 		KeyGen.AppendDebugText(TEXTVIEW("_WebMatTransl_"));
 		KeyGen.Append(WebMaterialTranslationVersion);
 		KeyGen.AppendSeparator();
+
+		// The web's mobile deferred tier alone: the distance-field nodes take the web fallback there (DistanceToNearestSurface,
+		// DistanceFieldGradient), where they were a compile error, so its material keys change and the other tiers' do not
+		static const FName MobileDeferredName(TEXT("SP_WEBGPU_ES3_1_DEFERRED")), MobileDeferredNameBare(TEXT("WEBGPU_ES3_1_DEFERRED"));
+		const FName PlatformName = FDataDrivenShaderPlatformInfo::GetName(Platform);
+		if (PlatformName == MobileDeferredName || PlatformName == MobileDeferredNameBare)
+		{
+			static const FGuid WebMobileDeferredTranslationVersion(0x8C21F5A7, 0x4E6B4D93, 0xB07A2E15, 0x6D93C4A8);
+			KeyGen.AppendDebugText(TEXTVIEW("_WebMobileDeferredMatTransl_"));
+			KeyGen.Append(WebMobileDeferredTranslationVersion);
+			KeyGen.AppendSeparator();
+		}
 	}
 }
 
@@ -12203,9 +12215,9 @@ int32 FHLSLMaterialTranslator::GetHairColorFromMelanin(int32 Melanin, int32 Redn
 
 int32 FHLSLMaterialTranslator::DistanceToNearestSurface(int32 PositionArg, EPositionOrigin PositionOrigin)
 {
-	// WebGPU has no distance fields; the node reads as far from every
-	// surface (no gradient) there, so materials that use it for contact effects still compile
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && LegacyShaderPlatformToShaderFormat(Platform) == FName(TEXT("SF_WEBGPU_ES3_1")))
+	// The web's mobile tiers have no distance fields (the desktop web tier has them and takes the real lookup): there the node
+	// reads as far from every surface (no gradient), so materials that use it for contact effects still compile
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && IsWebGPUShaderPlatform(Platform))
 	{
 		return Constant(1.0e6f);
 	}
@@ -12226,9 +12238,9 @@ int32 FHLSLMaterialTranslator::DistanceToNearestSurface(int32 PositionArg, EPosi
 
 int32 FHLSLMaterialTranslator::DistanceFieldGradient(int32 PositionArg, EPositionOrigin PositionOrigin)
 {
-	// WebGPU has no distance fields; the node reads as far from every
-	// surface (no gradient) there, so materials that use it for contact effects still compile
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && LegacyShaderPlatformToShaderFormat(Platform) == FName(TEXT("SF_WEBGPU_ES3_1")))
+	// The web's mobile tiers have no distance fields (the desktop web tier has them and takes the real lookup): there the node
+	// reads as far from every surface (no gradient), so materials that use it for contact effects still compile
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && IsWebGPUShaderPlatform(Platform))
 	{
 		return Constant3(0.0f, 0.0f, 0.0f);
 	}
