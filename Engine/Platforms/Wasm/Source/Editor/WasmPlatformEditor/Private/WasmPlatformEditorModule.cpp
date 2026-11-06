@@ -10,6 +10,12 @@
 // does. -ServeSeconds and -NoBrowser reach UAT's RunClient as UE59_WASM_SERVE_SECONDS / UE59_WASM_NO_BROWSER (UAT inherits
 // the editor's environment; the launcher has no field for platform switches). The end is logged as
 // "Wasm LAUNCH DONE <ok|failed|canceled> code=<n> seconds=<s>"; -Exit then closes the editor with that code.
+//
+// For a content-only project the Platforms menu greys out Wasm (Cook Content, Package Project, custom builds and the Quick
+// Launch devices), with UE::Wasm::ContentOnlyProjectMessage as tooltip: the module registers an ITurnkeyPlatformAvailability.
+// Wasm.PlatformsMenu [-Out=<file>] [-Delay=<s>] [-Exit] logs the menu's entries as the editor builds them, each with whether
+// it is enabled and its tooltip, so scripts can check what a project is offered (-Delay waits for the device proxies, which
+// the message bus finds a few seconds after start-up).
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
@@ -30,11 +36,65 @@
 #include "ITargetDeviceServicesModule.h"
 #include "Misc/Optional.h"
 #include "Async/Async.h"
+#include "Features/IModularFeatures.h"
+#include "Interfaces/ITurnkeyPlatformAvailability.h"
+#include "Interfaces/ITurnkeySupportModule.h"
+#include "GameProjectGenerationModule.h"
+#include "WasmProjectRequirements.h"
+#include "ToolMenus.h"
+#include "Misc/FileHelper.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Framework/MultiBox/MultiBox.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWasmLaunch, Log, All);
 
 namespace UE::WasmPlatformEditor
 {
+	/** Whether the open project can use Wasm: a content-only project cannot (as the Wasm target platform's CheckRequirements,
+	 *  which is not loaded when the SDK is missing, while the menu still lists Wasm). Code: C++ files below Source, as
+	 *  TurnkeySupport's test, or a module in the .uproject, as UAT's */
+	static bool IsProjectSupported(FText& OutReason)
+	{
+		FProjectStatus Status;
+		if (FGameProjectGenerationModule::Get().ProjectHasCodeFiles() || (IProjectManager::Get().QueryStatusForCurrentProject(Status) && Status.bCodeBasedProject))
+		{
+			return true;
+		}
+		OutReason = UE::Wasm::ContentOnlyProjectMessage();
+		return false;
+	}
+
+	/** Tells the Platforms menu (TurnkeySupport) to grey out Wasm for a project that cannot use it */
+	class FPlatformAvailability : public ITurnkeyPlatformAvailability
+	{
+	public:
+		virtual bool IsPlatformAvailableForProject(FName IniPlatformName, FText& OutReason) const override
+		{
+			if (IniPlatformName != TEXT("Wasm"))
+			{
+				return true;
+			}
+			// the open menu asks for each entry on every frame, and ProjectHasCodeFiles walks the project's Source folder: the
+			// answer is kept for 2 s (a C++ class added from the editor shows within that)
+			const double Now = FPlatformTime::Seconds();
+			if (Now - CheckedAt > 2.0)
+			{
+				CheckedAt = Now;
+				Reason = FText::GetEmpty();
+				bAvailable = IsProjectSupported(Reason);
+			}
+			OutReason = Reason;
+			return bAvailable;
+		}
+
+	private:
+		mutable double CheckedAt = -1.0e9;
+		mutable bool bAvailable = true;
+		mutable FText Reason;
+	};
+
+	static FPlatformAvailability GPlatformAvailability;
+
 	/** Logs the Platforms menu's verdict for Wasm (TurnkeySupportModule.cpp's platform list tests) and the launch devices */
 	static bool LogMenuAndDevices()
 	{
@@ -49,6 +109,11 @@ namespace UE::WasmPlatformEditor
 		const bool bShown = bEnabled && !bHidden && bCompiled && bProject;
 		UE_LOGF(LogWasmLaunch, Display, "Wasm MENU: %ls (ddpi=%d enabled=%d hidden=%d compiled=%d project=%d)", bShown ? TEXT("shown") : TEXT("not shown"),
 			bKnown, bEnabled, bHidden, bCompiled, bProject);
+		FText Reason;
+		if (bShown && !IsProjectSupported(Reason))
+		{
+			UE_LOGF(LogWasmLaunch, Display, "Wasm MENU: greyed out: %ls", *Reason.ToString());
+		}
 		if (ITargetPlatform* Platform = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Wasm")))
 		{
 			TArray<ITargetDevicePtr> Devices;
@@ -202,6 +267,9 @@ namespace UE::WasmPlatformEditor
 
 	static FLaunch GLaunch;
 
+	/** A Wasm.PlatformsMenu dump waiting for its -Delay= */
+	static FTSTicker::FDelegateHandle GMenuDumpTicker;
+
 	static void LaunchOn(const TArray<FString>& Args)
 	{
 		// a second call starts clean: bDone/bBound/bExit from an earlier launch would end it at once
@@ -262,6 +330,14 @@ namespace UE::WasmPlatformEditor
 			GLaunch.Finish(TEXT("failed"), 1);
 			return;
 		}
+		FText Reason;
+		if (!IsProjectSupported(Reason))
+		{
+			// the menu's Launch On is greyed out for this project
+			UE_LOGF(LogWasmLaunch, Error, "Wasm.LaunchOn: %ls", *Reason.ToString());
+			GLaunch.Finish(TEXT("failed"), 1);
+			return;
+		}
 		// set or cleared on every call, so one scripted launch's switches do not stick to later ones (
 		// RunClient reads an empty value as absent)
 		FPlatformMisc::SetEnvironmentVar(TEXT("UE59_WASM_SERVE_SECONDS"), *Serve);
@@ -280,11 +356,160 @@ namespace UE::WasmPlatformEditor
 		GLaunch.PendingDeviceId = DeviceId;
 		GLaunch.Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(&GLaunch, &FLaunch::Tick), 0.5f);
 	}
+
+	/** The first text of a widget's tree (a menu entry's label) */
+	static FString FirstText(const TSharedRef<SWidget>& Widget)
+	{
+		if (Widget->GetType() == TEXT("STextBlock"))
+		{
+			return StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString();
+		}
+		FChildren* Children = Widget->GetChildren();
+		for (int32 Index = 0; Children != nullptr && Index < Children->Num(); ++Index)
+		{
+			const FString Text = FirstText(Children->GetChildAt(Index));
+			if (!Text.IsEmpty())
+			{
+				return Text;
+			}
+		}
+		return FString();
+	}
+
+	/** Whether each entry of a menu's widget is enabled (its action can execute), by label */
+	static void CollectEnabled(const TSharedRef<SWidget>& Widget, TMap<FString, bool>& OutEnabled)
+	{
+		if (Widget->GetType() == TEXT("SMenuEntryBlock"))
+		{
+			// as SMenuEntryBlock::IsEnabled, which its enabled attribute calls only when the widget is painted
+			const TSharedPtr<const FMultiBlock> Block = StaticCastSharedRef<SMultiBlockBaseWidget>(Widget)->GetBlock();
+			const TSharedPtr<const FUICommandList> ActionList = Block->GetActionList();
+			const TSharedPtr<const FUICommandInfo> Action = Block->GetAction();
+			OutEnabled.Add(FirstText(Widget), ActionList.IsValid() && Action.IsValid() ? ActionList->CanExecuteAction(Action.ToSharedRef()) : Block->GetDirectActions().CanExecute());
+			return;
+		}
+		FChildren* Children = Widget->GetChildren();
+		for (int32 Index = 0; Children != nullptr && Index < Children->Num(); ++Index)
+		{
+			CollectEnabled(Children->GetChildAt(Index), OutEnabled);
+		}
+	}
+
+	/** One line per entry: its path, whether it is enabled (greyed out when not) and its tooltip; then its submenu. The
+	 *  enabled state is the menu widget's, as the user sees it */
+	static void DumpMenu(UToolMenu* Menu, const FString& Path, int32 Depth, TArray<FString>& OutLines)
+	{
+		TMap<FString, bool> Enabled;
+		CollectEnabled(UToolMenus::Get()->GenerateWidget(Menu), Enabled);
+		for (const FToolMenuSection& Section : Menu->Sections)
+		{
+			for (const FToolMenuEntry& Entry : Section.Blocks)
+			{
+				const FString Label = Entry.Label.Get().ToString();
+				if (Label.IsEmpty())
+				{
+					continue;
+				}
+				const bool* bEnabled = Enabled.Find(Label);
+				const FString EntryPath = Path + TEXT(" > ") + Label;
+				OutLines.Add(FString::Printf(TEXT("%ls\tenabled=%ls\ttooltip=%ls"), *EntryPath, bEnabled ? (*bEnabled ? TEXT("1") : TEXT("0")) : TEXT("?"),
+					*Entry.ToolTip.Get().ToString().ReplaceCharWithEscapedChar()));
+				if (!Entry.IsSubMenu() || Depth >= 3)
+				{
+					continue;
+				}
+				UToolMenu* SubMenu = nullptr;
+				if (Entry.Name != NAME_None)
+				{
+					SubMenu = UToolMenus::Get()->GenerateSubMenu(Menu, Entry.Name);
+				}
+				else if (Entry.SubMenuData.ConstructMenu.NewToolMenu.IsBound())
+				{
+					// an unnamed submenu (a platform's flavors, a platform's devices): built from its delegate, as the menu does
+					SubMenu = NewObject<UToolMenu>();
+					SubMenu->Context = Menu->Context;
+					Entry.SubMenuData.ConstructMenu.NewToolMenu.Execute(SubMenu);
+				}
+				if (SubMenu != nullptr)
+				{
+					DumpMenu(SubMenu, EntryPath, Depth + 1, OutLines);
+				}
+			}
+		}
+	}
+
+	static void DumpPlatformsMenuNow(const FString& OutFile, bool bExit);
+
+	/** Wasm.PlatformsMenu [-Out=<file>] [-Delay=<s>] [-Exit]: the Platforms menu as the editor builds it when opened */
+	static void DumpPlatformsMenu(const TArray<FString>& Args)
+	{
+		FString OutFile;
+		float Delay = 0.0f;
+		bool bExit = false;
+		for (const FString& Arg : Args)
+		{
+			if (!FParse::Value(*Arg, TEXT("-Out="), OutFile) && !FParse::Value(*Arg, TEXT("-Delay="), Delay) && Arg.Equals(TEXT("-Exit"), ESearchCase::IgnoreCase))
+			{
+				bExit = true;
+			}
+		}
+		// the handle is kept so ShutdownModule removes a dump still waiting (the module can unload before -Delay= passes)
+		if (GMenuDumpTicker.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(GMenuDumpTicker);
+		}
+		GMenuDumpTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([OutFile, bExit](float)
+		{
+			GMenuDumpTicker.Reset();
+			DumpPlatformsMenuNow(OutFile, bExit);
+			return false;
+		}), Delay);
+	}
+
+	static void DumpPlatformsMenuNow(const FString& OutFile, bool bExit)
+	{
+		LogMenuAndDevices();
+		static const FName MenuName(TEXT("LevelEditor.MainMenu.Platforms"));
+		if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
+		{
+			// the Platforms entry registers its menu when it is opened (TurnkeySupportModule.cpp MakeTurnkeyMenuWidget)
+			UToolMenu* Owner = NewObject<UToolMenu>();
+			FToolMenuSection& Section = Owner->AddSection(TEXT("Platforms"));
+			ITurnkeySupportModule::Get().MakeTurnkeyMenu(Section, FToolMenuInsert());
+			for (const FToolMenuEntry& Entry : Section.Blocks)
+			{
+				if (Entry.SubMenuData.ConstructMenu.OnGetContent.IsBound())
+				{
+					Entry.SubMenuData.ConstructMenu.OnGetContent.Execute();
+				}
+			}
+		}
+		TArray<FString> Lines;
+		if (UToolMenu* Menu = UToolMenus::Get()->GenerateMenu(MenuName, FToolMenuContext()))
+		{
+			DumpMenu(Menu, TEXT("Platforms"), 0, Lines);
+		}
+		for (const FString& Line : Lines)
+		{
+			UE_LOGF(LogWasmLaunch, Display, "Wasm PLATFORMSMENU %ls", *Line);
+		}
+		UE_LOGF(LogWasmLaunch, Display, "Wasm PLATFORMSMENU DONE entries=%d", Lines.Num());
+		if (!OutFile.IsEmpty())
+		{
+			FFileHelper::SaveStringArrayToFile(Lines, *OutFile);
+		}
+		if (bExit)
+		{
+			GLog->Flush();
+			FPlatformMisc::RequestExitWithStatus(true, Lines.Num() > 0 ? 0 : 1, TEXT("Wasm.PlatformsMenu"));
+		}
+	}
 }
 
 class FWasmPlatformEditorModule : public IModuleInterface
 {
 	IConsoleObject* Command = nullptr;
+	IConsoleObject* MenuCommand = nullptr;
 
 public:
 	virtual void StartupModule() override
@@ -292,14 +517,27 @@ public:
 		Command = IConsoleManager::Get().RegisterConsoleCommand(TEXT("Wasm.LaunchOn"),
 			TEXT("The editor's Launch On for Wasm, scriptable: Wasm.LaunchOn [Wasm@<device>] [-ServeSeconds=N] [-NoBrowser] [-Exit]"),
 			FConsoleCommandWithArgsDelegate::CreateStatic(&UE::WasmPlatformEditor::LaunchOn), ECVF_Default);
+		MenuCommand = IConsoleManager::Get().RegisterConsoleCommand(TEXT("Wasm.PlatformsMenu"),
+			TEXT("Logs the Platforms menu's entries, whether each is enabled and its tooltip: Wasm.PlatformsMenu [-Out=<file>] [-Delay=<s>] [-Exit]"),
+			FConsoleCommandWithArgsDelegate::CreateStatic(&UE::WasmPlatformEditor::DumpPlatformsMenu), ECVF_Default);
+		IModularFeatures::Get().RegisterModularFeature(ITurnkeyPlatformAvailability::GetModularFeatureName(), &UE::WasmPlatformEditor::GPlatformAvailability);
 	}
 
 	virtual void ShutdownModule() override
 	{
-		if (Command)
+		IModularFeatures::Get().UnregisterModularFeature(ITurnkeyPlatformAvailability::GetModularFeatureName(), &UE::WasmPlatformEditor::GPlatformAvailability);
+		if (UE::WasmPlatformEditor::GMenuDumpTicker.IsValid())
 		{
-			IConsoleManager::Get().UnregisterConsoleObject(Command);
-			Command = nullptr;
+			FTSTicker::GetCoreTicker().RemoveTicker(UE::WasmPlatformEditor::GMenuDumpTicker);
+			UE::WasmPlatformEditor::GMenuDumpTicker.Reset();
+		}
+		for (IConsoleObject** Object : { &Command, &MenuCommand })
+		{
+			if (*Object)
+			{
+				IConsoleManager::Get().UnregisterConsoleObject(*Object);
+				*Object = nullptr;
+			}
 		}
 	}
 };

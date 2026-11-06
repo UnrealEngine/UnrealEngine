@@ -53,9 +53,33 @@ public class WasmPlatform : Platform
 	/// on the main path). That held while the web had only Zlib; since Oodle Data was built for the web the packaging settings' Oodle format is the
 	/// default (below), and [/Script/WasmTargetPlatform.WasmTargetSettings] bCompressContainers=False stages them
 	/// uncompressed (as -ForceUncompressed)</summary>
+	/// <summary>A content-only project stops with the reason, instead of failing later in the build or the cook</summary>
+	static void RejectContentOnlyProject(ProjectParams ProjParams)
+	{
+		if (ProjParams.RawProjectPath != null && !ProjectHasCode(ProjParams.RawProjectPath))
+		{
+			throw new AutomationException(UnrealBuildBase.ExitCode.Error_CodeUnsupported, "Wasm: {0} is a content-only project. {1}", ProjParams.RawProjectPath.GetFileNameWithoutExtension(), ContentOnlyProjectMessage)
+				{ OutputFormat = AutomationExceptionOutputFormat.MinimalError };
+		}
+	}
+
+	/// <summary>BuildProjectCommand calls this for each platform in its client and server lists, a Wasm client included when -server
+	/// picks another platform's dedicated server (PlatformSetupParams then runs for the server's platform only). Only an agenda that
+	/// builds a Wasm target is checked: a -noclient build keeps Wasm in the list without building it</summary>
+	public override void PreBuildAgenda(UnrealBuild Build, UnrealBuild.BuildAgenda Agenda, ProjectParams Params)
+	{
+		base.PreBuildAgenda(Build, Agenda, Params);
+		if (Agenda != null && Agenda.Targets.Any(x => x.Platform == TargetPlatformType))
+		{
+			RejectContentOnlyProject(Params);
+		}
+	}
+
 	public override void PlatformSetupParams(ref ProjectParams ProjParams)
 	{
 		base.PlatformSetupParams(ref ProjParams);
+		// BuildCookRun calls this before it builds or cooks
+		RejectContentOnlyProject(ProjParams);
 		// ProjectParams declares ForceCompressed but nothing parses -ForceCompressed (the stage
 		// stayed uncompressed): read it here, so the switch the log and BaseWasmGame.ini name works
 		if (!ProjParams.ForceCompressed && Environment.GetCommandLineArgs().Any(x => x.Equals("-ForceCompressed", StringComparison.OrdinalIgnoreCase)))
@@ -82,6 +106,27 @@ public class WasmPlatform : Platform
 			ProjParams.ForceUncompressed = true;
 			Logger.LogInformation("Wasm: containers staged uncompressed (bCompressContainers=False; the default is Oodle)");
 		}
+	}
+
+	/// <summary>Why a content-only (Blueprint-only) project cannot be built for the web; the editor's Platforms menu shows the
+	/// same text on its greyed-out Wasm entries (WasmProjectRequirements.h UE::Wasm::ContentOnlyProjectMessage)</summary>
+	const string ContentOnlyProjectMessage = "Web (Wasm) in UE 5.9 Preview 1 needs a C++ project and an engine built with the web libraries. Add a C++ class to the project (Tools > New C++ Class) to use it.";
+
+	/// <summary>Whether the project has code of its own: a module in the .uproject, or a C++ file below Source, the same test as the
+	/// editor's Platforms menu (WasmPlatformEditorModule.cpp IsProjectSupported: GameProjectUtils::ProjectHasCodeFiles or a module). Not ProjectParams.IsCodeBasedProject: that is also true for a
+	/// content-only project UAT gives a temporary target (for its plugins or build settings), which still has no code</summary>
+	static bool ProjectHasCode(FileReference ProjectFile)
+	{
+		ProjectDescriptor Project = ProjectDescriptor.FromFile(ProjectFile);
+		if (Project.Modules != null && Project.Modules.Length > 0)
+		{
+			return true;
+		}
+		DirectoryReference SourceDir = DirectoryReference.Combine(ProjectFile.Directory, "Source");
+		// folders whose name starts with '.' (.history, .vs) are skipped, as the editor's scan skips them
+		return DirectoryReference.Exists(SourceDir) && DirectoryReference.EnumerateFiles(SourceDir, "*", SearchOption.AllDirectories)
+			.Where(x => !x.MakeRelativeTo(SourceDir).Split('/', Path.DirectorySeparatorChar).Any(Part => Part.StartsWith(".")))
+			.Any(x => x.HasExtension(".cpp") || x.HasExtension(".h"));
 	}
 
 	static bool bWarnedHtml5Settings = false;

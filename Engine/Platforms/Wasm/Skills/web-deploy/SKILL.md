@@ -23,6 +23,11 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    ```bat
    python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out <dir>\<Name> --web-ready [--desktop-tier]
    ```
+
+   UE 5.9 Preview 1 builds web games from C++ projects only, with an engine built with the web libraries. A content-only
+   (Blueprint-only) project, such as one from a Blueprint template, needs one C++ class first (Tools > New C++ Class in the
+   editor). Until then UAT stops `BuildCookRun -platform=Wasm` at the start (exit code 19, `Wasm: <Name> is a content-only
+   project. ...`), and the editor's Platforms menu greys out Wasm, giving the same reason as the tooltip.
 3. Plugins the web cannot run: editor AI toolsets (`AIAssistant`, `AllToolsets`, `ToolsetRegistry`) crash an Wasm cook;
    `OnlineSubsystemUtils` (enabled by default) and `OnlineSubsystemNull` no longer miss libOpus (it ships prebuilt for wasm32
    and wasm64), but online subsystems do not run in the browser: give those plugin entries `"PlatformDenyList": ["Wasm"]` in
@@ -63,7 +68,9 @@ else: manifests, sha1s, `.br` siblings, no debug files in the public folder, the
 
 From the editor instead: the console command `Wasm.LaunchOn [Wasm@LocalBrowser] [-ServeSeconds=N] [-NoBrowser] [-Exit]`
 runs the editor's own Launch On (build, cook, stage, serve, open the browser) and logs
-`Wasm LAUNCH DONE <ok|failed> code=<n>`; it also logs whether the Platforms menu offers Wasm (`Wasm MENU: shown`).
+`Wasm LAUNCH DONE <ok|failed> code=<n>`; it also logs whether the Platforms menu offers Wasm (`Wasm MENU: shown`, and
+`Wasm MENU: greyed out: <reason>` for a content-only project). `Wasm.PlatformsMenu [-Out=<file>] [-Exit]` logs every entry of
+the Platforms menu as the editor builds it, with whether it can execute and its tooltip.
 
 ## 4. Run and measure
 
