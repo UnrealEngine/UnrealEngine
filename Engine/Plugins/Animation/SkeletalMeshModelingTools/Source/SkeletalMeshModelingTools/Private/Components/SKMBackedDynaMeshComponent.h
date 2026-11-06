@@ -102,7 +102,6 @@ public:
 	void DiscardChanges();
 
 	void MarkDirty();
-	void MarkBaseGeometryDirty();
 	void HandleSkeletonChange(USkeletonModifier* InModifier);
 	void ForwardVisibilityChangeRequest(bool bInVisible);
 
@@ -184,7 +183,6 @@ protected:
 
 	TSharedPtr<FDynamicMesh3> GetMeshCopy();
 	void MarkDirtyDirect();
-	void MarkBaseGeometryDirtyDirect();
 
 	struct FWeightedBonesTracker
 	{
@@ -204,8 +202,6 @@ protected:
 		TSharedPtr<FDynamicMesh3> InitialAssetMesh;
 		
 		int32 ChangeCount = 0;
-		// Base Geometry determines if symmetry tracking needs to be updated
-		int32 BaseGeometryChangeCount = 0;	
 		
 		FReferenceSkeleton RefSkeleton;
 		TArray<FTransform> ComponentSpaceBoneTransformsRefPose;
@@ -297,14 +293,17 @@ protected:
 	friend class FMorphTargetChangeScope;
 	friend class FTrackerChange;
 
+	// Symmetry and group topology are dropped here rather than tracked with counters: every way the mesh changes,
+	// including tool commits that reallocate it and undo/redo, ends in a UDynamicMesh change broadcast.
+	void HandleMeshObjectChanged(UDynamicMesh* ChangedMeshObject, FDynamicMeshChangeInfo ChangeInfo);
+	FDelegateHandle MeshObjectChangedHandleForCaches;
+
 	// Query only symmetry, not allow to modify mesh
 	TPimplPtr<UE::Geometry::FMeshPlanarSymmetry> ReadOnlySymmetry;
-	int32 BaseGeometryVersionForCurrentSymmetry = -1;
 	void UpdateSymmetryIfNeeded();
 
-	// Cached group topology, lazily built and invalidated when base geometry changes
+	// Cached group topology, lazily built and dropped when base geometry may have changed
 	TPimplPtr<UE::Geometry::FGroupTopology> CachedGroupTopology;
-	int32 BaseGeometryVersionForCurrentGroupTopology = -1;
 	void UpdateGroupTopologyIfNeeded();
 
 	// Rebuilds the weighted-bones tracker when the change count has moved since the last build.

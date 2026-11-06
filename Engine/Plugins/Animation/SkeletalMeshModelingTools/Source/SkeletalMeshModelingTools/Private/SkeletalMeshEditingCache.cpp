@@ -301,7 +301,15 @@ void USkeletalMeshEditingCache::DiscardChanges()
 
 void USkeletalMeshEditingCache::HandleComponentChanged(USkeletalMeshBackedDynamicMeshComponent::EChangeFlags ChangeFlags)
 {
-	if (ChangeFlags == USkeletalMeshBackedDynamicMeshComponent::EChangeFlags::MorphTargetDeltas)
+	const bool bMorphTargetDeltasOnly = ChangeFlags == USkeletalMeshBackedDynamicMeshComponent::EChangeFlags::MorphTargetDeltas;
+
+	// Morph delta edits modify the editing mesh in place and posing reads the deltas from it, so the submesh stays valid
+	if (!bMorphTargetDeltasOnly)
+	{
+		RebuildIsolationSubmesh();
+	}
+
+	if (bMorphTargetDeltasOnly)
 	{
 		// Posing reads morph deltas from the editing mesh, so the preview only needs a re-pose.
 		RequestDeformPreviewMesh();
@@ -1227,14 +1235,7 @@ void USkeletalMeshEditingCache::SetTriangleIsolation(TArray<int32> InFullMeshTri
 
 	// Build new submesh from the incoming triangles
 	IsolatedTrianglesFromFullMesh = MoveTemp(InFullMeshTriangles);
-	IsolationSubmesh.Reset();
-	if (!IsolatedTrianglesFromFullMesh.IsEmpty())
-	{
-		GetEditingMeshComponent()->ProcessMesh([this](const FDynamicMesh3& FullMesh)
-		{
-			IsolationSubmesh = FDynamicSubmesh3(&FullMesh, IsolatedTrianglesFromFullMesh);
-		});
-	}
+	RebuildIsolationSubmesh();
 
 	RebuildPreviewMesh();
 	OnIsolationChanged.Broadcast();
@@ -1265,6 +1266,20 @@ void USkeletalMeshEditingCache::RebuildPreviewMesh()
 	});
 
 	RequestDeformPreviewMesh();
+}
+
+void USkeletalMeshEditingCache::RebuildIsolationSubmesh()
+{
+	using namespace UE::Geometry;
+
+	IsolationSubmesh.Reset();
+	if (!IsolatedTrianglesFromFullMesh.IsEmpty())
+	{
+		GetEditingMeshComponent()->ProcessMesh([this](const FDynamicMesh3& FullMesh)
+		{
+			IsolationSubmesh = FDynamicSubmesh3(&FullMesh, IsolatedTrianglesFromFullMesh);
+		});
+	}
 }
 
 
