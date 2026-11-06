@@ -182,7 +182,8 @@ After changing this setting, cook again. The forward tier is always cooked. `bTa
 experimental desktop tier (not part of Preview 1, section 1).
 
 A project can have `bTargetMobileDeferredTier=False` written in its `Config/DefaultEngine.ini`: `new_template_project.py`
-writes it unless `--mobile-deferred` is given, and saving the Wasm settings from Project Settings wrote it while the
+writes it with `--forward-only` and for a template with mobile HDR off (TP_VirtualRealityBP), and saving the Wasm
+settings from Project Settings wrote it while the
 default was off. Delete that line, or set it to `True`, to cook both tiers. The deferred tier needs mobile HDR and has no
 MSAA: a project that sets `r.MobileHDR=False` runs the forward tier (the engine refuses the deferred tier at start), and
 one that relies on mobile MSAA gets it on the forward tier only, so such projects set `bTargetMobileDeferredTier=False`.

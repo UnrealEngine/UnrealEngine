@@ -16,15 +16,16 @@ the web by scripts and agents:
      AddPostProcessingConfigValues, AddUserInterfaceGameConfigValues, the template's ActiveGameNameRedirects, a new
      ProjectID): Substrate and Lumen on, as the dialog
   4. write <name>.uproject with the template's plugin list
-  The project cooks the web's forward tier only, as the engine does by default ([/Script/WasmTargetPlatform.WasmTargetSettings]
-  bTargetMobileDeferredTier=False, written out); --mobile-deferred writes True, so the mobile deferred tier is cooked too.
-  Options: --desktop-tier also sets bTargetDesktopTier=True (the web's SM5 tier, experimental, is cooked beside the forward
-  tier, and beside the deferred tier too with --mobile-deferred); --web-setting KEY=VALUE adds more keys to that section
+  The project cooks both web mobile tiers ([/Script/WasmTargetPlatform.WasmTargetSettings] bTargetMobileDeferredTier=True,
+  written out), and the page picks one per device. --forward-only writes False, so only the forward tier is cooked
+  (--mobile-deferred, the default now, is kept for scripts).
+  Options: --desktop-tier also sets bTargetDesktopTier=True (the web's SM5 tier, experimental, is cooked beside the mobile
+  tiers, or beside the forward tier alone with --forward-only); --web-setting KEY=VALUE adds more keys to that section
   (the summary reports the tiers the file ends up with); --web-ready keeps plugins the
   web cannot run off for Wasm only (PlatformDenyList in the .uproject: OnlineSubsystemUtils and OnlineSubsystemNull, since
   online subsystems do not run in the browser; libOpus, which Voice links, ships prebuilt for the web).
 
-    python new_template_project.py --template TP_ThirdPersonBP --out <folder>/<Name> [--engine-root <root>] [--mobile-deferred]
+    python new_template_project.py --template TP_ThirdPersonBP --out <folder>/<Name> [--engine-root <root>] [--forward-only]
                                    [--desktop-tier] [--variant <Name>] [--detail High|Standard] [--web-setting Key=Value ...] [--web-ready]
                                    [--force]
     python new_template_project.py --template TP_ThirdPersonBP --list-variants
@@ -313,13 +314,43 @@ def reserved_name(root, name):
         return 'a build configuration'
     if low in WINDOWS_DEVICES:
         return 'a Windows device name'
-    platforms = {'win64', 'linux', 'linuxarm64', 'mac', 'ios', 'tvos', 'android', 'visionos'}
-    for base in [os.path.join(root, 'Engine', 'Platforms')]:
-        if os.path.isdir(base):
-            platforms |= {d.lower() for d in os.listdir(base)}
+    platforms = platform_names(root)
     if low in platforms or (low.endswith('targetplatform') and low[:-len('targetplatform')] in platforms):
-        return 'a platform name'
+        return 'a platform or platform group name'
     return 'an engine module' if low in engine_modules(root) else None
+
+
+# UBT's target platforms and platform groups (UnrealTargetPlatform, UnrealPlatformGroup) that no DataDrivenPlatformInfo.ini
+# names: the engine's own lists below add the rest (folder names, PlatformName, PlatformGroupName, IniParent)
+UBT_PLATFORMS = {'win64', 'linux', 'linuxarm64', 'mac', 'ios', 'tvos', 'visionos', 'android', 'windows', 'microsoft',
+                 'apple', 'unix', 'desktop', 'mobile', 'console', 'allplatforms'}
+
+
+def platform_names(root):
+    """Lower-case platform and platform-group names: UBT_PLATFORMS, every Engine/Platforms/<X> folder, every
+    Engine/Config/<X> folder that holds a DataDrivenPlatformInfo.ini, and the PlatformName, PlatformGroupName and IniParent
+    values those files give (Windows, Desktop, Mobile, Console, Unix, ...)."""
+    names = set(UBT_PLATFORMS)
+    files = []
+    platforms = os.path.join(root, 'Engine', 'Platforms')
+    for d in (os.listdir(platforms) if os.path.isdir(platforms) else []):
+        names.add(d.lower())
+        files.append(os.path.join(platforms, d, 'Config', 'DataDrivenPlatformInfo.ini'))
+    config = os.path.join(root, 'Engine', 'Config')
+    for d in (os.listdir(config) if os.path.isdir(config) else []):
+        ddpi = os.path.join(config, d, 'DataDrivenPlatformInfo.ini')
+        if os.path.isfile(ddpi):
+            names.add(d.lower())
+            files.append(ddpi)
+    for ddpi in files:
+        if os.path.isfile(ddpi):
+            for line in read_text(ddpi)[0].splitlines():
+                key, eq, value = line.partition('=')
+                if eq and key.strip() in ('PlatformName', 'PlatformGroupName', 'IniParent'):
+                    value = value.split(';', 1)[0].strip().strip('"')
+                    if re.fullmatch(r'[A-Za-z0-9_]+', value):
+                        names.add(value.lower())
+    return names
 
 
 def engine_modules(root):
@@ -335,8 +366,34 @@ def engine_modules(root):
     return names
 
 
+def write_tiers(engine, mobile_deferred_tier, desktop_tier, web_settings):
+    """Write the project's web tiers into its DefaultEngine.ini (engine: an Ini) and return (tiers, note) as the file ends up.
+    Both mobile tiers unless --forward-only, written either way so the project keeps its tiers whatever the engine's default
+    is. The engine does not run the deferred tier with r.MobileHDR off (TP_VirtualRealityBP), so such a template gets the
+    forward tier only, and the note says why. --web-setting comes
+    last and wins; the tiers and the note are read back from the file, so they always say what it holds."""
+    off = lambda value: (value or '').lower() in ('false', '0', 'no', 'off')
+    hdr_off = off(engine.get('/Script/Engine.RendererSettings', 'r.MobileHDR'))
+    engine.set(WEB_SECTION, 'bTargetMobileDeferredTier', 'True' if mobile_deferred_tier and not hdr_off else 'False', True)
+    if desktop_tier:
+        engine.set(WEB_SECTION, 'bTargetDesktopTier', 'True', True)
+    for kv in web_settings:
+        k, _, v = kv.partition('=')
+        engine.set(WEB_SECTION, k.strip(), v.strip(), True)
+    on = lambda key: (engine.get(WEB_SECTION, key) or '').lower() in ('true', '1', 'yes', 'on')
+    deferred_on = on('bTargetMobileDeferredTier')
+    tiers = ['forward'] + (['mobile deferred'] if deferred_on else []) + (['desktop (experimental)'] if on('bTargetDesktopTier') else [])
+    if hdr_off and deferred_on:
+        note = ' (mobile HDR is off, and the engine does not run the deferred tier without it)'
+    elif hdr_off and mobile_deferred_tier:
+        note = ' (mobile HDR is off in this template: no deferred tier)'
+    else:
+        note = ''
+    return tiers, note
+
+
 def create(root, template, out, detail=None, desktop_tier=False, web_settings=(), force=False, web_ready=False, variant=None,
-           mobile_deferred_tier=False):
+           mobile_deferred_tier=True):
     src = os.path.join(root, 'Templates', template)
     # the dialog takes the folder's .uproject whatever its name (TP_UEIntro_BP holds UEIntro.uproject); %TEMPLATENAME% is
     # that file's base name
@@ -466,18 +523,7 @@ def _fill(root, template, src, source_uproject, out, final, name, tname, code, d
         '/Script/EngineSettings.GeneralProjectSettings', 'ProjectID', pid, True)
     for old, new in class_renames:
         engine.add('/Script/Engine.Engine', '+ActiveClassRedirects', f'(OldClassName="{old}",NewClassName="{new}")')
-    # the forward tier only unless --mobile-deferred; written either way, so the project keeps its tiers whatever the engine's
-    # default (BaseWasmEngine.ini) becomes
-    engine.set(WEB_SECTION, 'bTargetMobileDeferredTier', 'True' if mobile_deferred_tier else 'False', True)
-    if desktop_tier:
-        engine.set(WEB_SECTION, 'bTargetDesktopTier', 'True', True)
-    for kv in web_settings:
-        k, _, v = kv.partition('=')
-        engine.set(WEB_SECTION, k.strip(), v.strip(), True)
-    # the tiers the project's file ends up with (a --web-setting may have changed what the flags wrote)
-    on = lambda key: (engine.get(WEB_SECTION, key) or '').lower() in ('true', '1', 'yes', 'on')
-    tiers = ['forward'] + (['mobile deferred'] if on('bTargetMobileDeferredTier') else []) + (
-        ['desktop (experimental)'] if on('bTargetDesktopTier') else [])
+    tiers, tier_note = write_tiers(engine, mobile_deferred_tier, desktop_tier, web_settings)
     for ini in inis.values():
         ini.save()
     descriptor = json.loads(read_text(os.path.join(src, source_uproject))[0])
@@ -524,7 +570,7 @@ def _fill(root, template, src, source_uproject, out, final, name, tname, code, d
     print(f'new_template_project: {uproject} from {template}{" (C++)" if code else ""}: {copied} files'
           f'{f", {len(class_renames)} class redirects" if class_renames else ""}; shared packs {", ".join(packs) or "none"}; '
           f'Substrate, Lumen and the new-project values set{f"; variant {variant}" if variant else ""}'
-          f'; tiers: {", ".join(tiers)}'
+          f'; tiers: {", ".join(tiers)}{tier_note}'
           f'{"; web-ready plugin rules" if web_ready else ""}')
     return uproject
 
@@ -603,11 +649,35 @@ def self_test():
             assert got and why in got, (bad, got)
         assert reserved_name(fake, 'WebCpp') is None and reserved_name(fake, 'TP_ThirdPersonWeb') is None
         assert reserved_name(fake, 'Public') is None  # a folder name, not a module
+        # platform and platform-group names, from the engine's own platform info files and UBT's groups
+        os.makedirs(os.path.join(fake, 'Engine', 'Config', 'Windows'))
+        write_text(os.path.join(fake, 'Engine', 'Config', 'Windows', 'DataDrivenPlatformInfo.ini'),
+                   '[DataDrivenPlatformInfo]\nPlatformGroupName=Desktop\nIniParent=WindowsBase\n')
+        for bad in ('Windows', 'windows', 'Desktop', 'WindowsBase', 'Microsoft', 'Unix', 'Mobile', 'Console', 'AllPlatforms'):
+            got = reserved_name(fake, bad)
+            assert got and 'platform' in got, (bad, got)
         try:
             create(fake, 'TP_None', os.path.join(fake, 'Engine', 'Mine'))
             raise AssertionError('a template that does not exist was not refused')
         except SystemExit:
             pass
+        # the tier logic on a project config: default, --forward-only, mobile HDR off, and a --web-setting over it
+        def tiers_for(hdr, deferred, settings=()):
+            path = os.path.join(tmp, 'tiers', 'DefaultEngine.ini')
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            write_text(path, '[/Script/Engine.RendererSettings]\n' + ('r.MobileHDR=False\n' if not hdr else '') + 'r.X=1\n')
+            project = Ini(path)
+            got = write_tiers(project, deferred, False, settings)
+            return got, project.get(WEB_SECTION, 'bTargetMobileDeferredTier')
+        assert tiers_for(True, True) == ((['forward', 'mobile deferred'], ''), 'True')
+        assert tiers_for(True, False) == ((['forward'], ''), 'False')
+        assert tiers_for(False, True) == ((['forward'], ' (mobile HDR is off in this template: no deferred tier)'), 'False')
+        assert tiers_for(False, False) == ((['forward'], ''), 'False')
+        (tiers, note), value = tiers_for(False, True, ['bTargetMobileDeferredTier=True'])
+        assert tiers == ['forward', 'mobile deferred'] and 'does not run the deferred tier' in note and value == 'True', (
+            tiers, note, value)
+        (tiers, note), value = tiers_for(True, True, ['bTargetMobileDeferredTier=False'])
+        assert tiers == ['forward'] and note == '' and value == 'False', (tiers, note, value)
         print('new_template_project: self-test passed')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -620,9 +690,9 @@ def main(argv=None):
     ap.add_argument('--engine-root', default=DEFAULT_ROOT, help='the folder holding Engine/ and Templates/')
     ap.add_argument('--detail', choices=['High', 'Standard'])
     tiers = ap.add_mutually_exclusive_group()
-    tiers.add_argument('--mobile-deferred', action='store_true', help='also cook the mobile deferred tier (the default is '
-                       'the forward tier only)')
-    tiers.add_argument('--forward-only', action='store_true', help='the default now (the forward tier only); kept for scripts')
+    tiers.add_argument('--forward-only', action='store_true', help='cook the forward tier only (the default cooks both mobile '
+                       'tiers)')
+    tiers.add_argument('--mobile-deferred', action='store_true', help='the default now (both mobile tiers); kept for scripts')
     ap.add_argument('--desktop-tier', action='store_true', help='also cook the experimental desktop (SM5) tier')
     ap.add_argument('--variant', help="a TemplateDefs variant (the dialog's variant picker), e.g. Combat or All")
     ap.add_argument('--list-variants', action='store_true', help="print the template's variants and their packs")
@@ -644,7 +714,7 @@ def main(argv=None):
     if not args.template or not args.out:
         ap.error('--template and --out are required')
     create(args.engine_root, args.template, os.path.abspath(args.out), args.detail, args.desktop_tier, args.web_setting,
-           args.force, args.web_ready, args.variant, args.mobile_deferred)
+           args.force, args.web_ready, args.variant, not args.forward_only)
     return 0
 
 

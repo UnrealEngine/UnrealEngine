@@ -12,10 +12,15 @@ works) except the browser harness, which needs Playwright.
 **Preview 1 scope.** This skill is how a project ships on the web in Preview 1: an agent runs it. The web needs a C++
 project and an engine with the web libraries: the installed (Launcher) build from this preview on, or a source build. A
 content-only (Blueprint-only) project is not supported for the web in this preview and needs one C++ class added: say so
-first, then add it with the user's OK. The tiers are mobile forward (`SP_WEBGPU_ES3_1`; phones and low-end GPUs) and
-mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`; desktop-class GPUs). The forward tier is cooked by default;
-`bTargetMobileDeferredTier=True` cooks the deferred tier too. The desktop tier (`SP_WEBGPU_SM5`, Lumen) is experimental and not
-part of Preview 1: do not turn it on unless the user asks for it by name.
+first, then add it with the user's OK. The tiers are mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`) and mobile forward
+(`SP_WEBGPU_ES3_1`), and both are cooked by default. The page starts deferred on desktop-class GPUs that pass its GPU
+check (the desktop tier instead, only on a stage cooked with it). It starts forward on phones and tablets, on GPUs below
+the check's class or without a timing, after a GPU failure in that tab, with `?tier=forward` (or the game menu's
+choice), with `<meta name="ue-default-tier" content="forward">`, and on a stage cooked without the deferred tier
+(`bTargetMobileDeferredTier=False`); the engine also falls back to forward on device limits or `r.MobileHDR=False`. A
+pending page change makes deferred the start on every device that can run it (phones, tablets and untimed GPUs included)
+and keeps Firefox on forward until deferred is validated there. The desktop tier (`SP_WEBGPU_SM5`, Lumen) is
+experimental and not part of Preview 1: do not turn it on unless the user asks for it by name.
 
 **Rules.** Never upload or publish anything: the tools only plan, and a person publishes with their own credentials after
 reading the plan. Never handle credentials. Run editor and commandlet steps headless (`-unattended -nopause -nosplash`, plus
@@ -34,8 +39,8 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out <dir>\<Name> --web-ready
    ```
 
-   The new project cooks the forward tier only (the default); `--mobile-deferred` sets `bTargetMobileDeferredTier=True`
-   and adds the deferred tier.
+   The new project cooks both mobile tiers (the default; the page picks one per device, as above); `--forward-only` sets
+   `bTargetMobileDeferredTier=False` and cooks the forward tier alone.
    `--desktop-tier` (the experimental desktop tier) only when the user asks for it.
    UE 5.9 Preview 1 builds web games from C++ projects only, with an engine built with the web libraries. A content-only
    (Blueprint-only) project, such as one from a Blueprint template (TP_ThirdPersonBP), needs one C++ class first (Tools > New
@@ -61,7 +66,7 @@ Project Settings > Platforms > Wasm, or `Config/DefaultEngine.ini`:
 [/Script/WasmTargetPlatform.WasmTargetSettings]
 PageTitle=My Game
 StartMode=Click            ; the click is the gesture browsers need for sound and pointer lock
-; the forward tier is cooked by default; bTargetMobileDeferredTier=True cooks the mobile deferred tier too
+; both mobile tiers are cooked by default; bTargetMobileDeferredTier=False cooks forward only
 MobileDevices=Warn
 ```
 
@@ -100,8 +105,11 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --stage <out>\Wasm --
 Pass when `result.json` says `pass: true` (READY reached) and the console has no `UE_RUN ERROR`. The numbers to report, from
 each load's `result.json`: READY = `markers_s.ready` (seconds since navigation start; `ready_s` is the harness's own clock and
 includes the browser start), download before READY = `bytes.before_ready` (bytes; a cold load unless `--profile warm`; not
-measured with `--url`), errors = `counters.webgpu_errors`. The tier that ran is in the console, not in `result.json`:
-`shader platform SP_WEBGPU_SM5` (desktop) or `SP_WEBGPU_ES3_1` (mobile).
+measured with `--url`), errors = `counters.webgpu_errors`. The tier that ran is `result.json` `tier.ran` (`forward`, `deferred` or `desktop`, from
+the RHI's `WebGPU tier:` line). A Shipping or Test page without logging prints no tier line, so `tier.ran` is null and
+`--expect-tier` fails every load there: confirm tiers on a Development stage of the same project (step 3 with
+`-clientconfig=Development`) and report its `tier.ran`. `--expect-tier <tier>`
+with `--query tier=<tier>` fails a load on which another tier ran.
 A Shipping or Test page drops UE arguments from the link (console: `PAGE ARGS dropped ...`): `boot` still measures READY and
 bytes, but frame numbers (`idle`, `perf`) need a Development stage (or the `QueryArgs=all` setting). A project fixture adds input steps
 (`"page": ["--input-anchor", "READY", "--input", "1:click=960,540;2.5:down=KeyW;5:up=KeyW;5.6:key=Space;6:shot=jump"]`).
@@ -137,5 +145,5 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --url https://<host>/
 
 ## Report
 
-Give the user: the stage folder, `check_stage.py`'s verdict, the boot result per tier (READY = `markers_s.ready` and the tier
-the console shows), the download before READY (`bytes.before_ready`), the deploy plan's folder and anything it blocked on, and the next step that needs them.
+Give the user: the stage folder, `check_stage.py`'s verdict, the boot result (READY = `markers_s.ready` from the stage you built) and the tier
+that ran per load (`result.json` `tier.ran`, from a Development stage of the same project), the download before READY (`bytes.before_ready`), the deploy plan's folder and anything it blocked on, and the next step that needs them.
