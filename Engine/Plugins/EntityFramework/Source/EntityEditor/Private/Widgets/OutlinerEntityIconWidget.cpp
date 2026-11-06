@@ -4,8 +4,10 @@
 
 #include "Columns/EntityIdentificationColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Entity.h"
 #include "EntityNameHelpers.h"
@@ -18,6 +20,7 @@
 #include "Templates/Casts.h"
 #include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/OutlinerIconWidget.h"
+#include "Widgets/Views/STreeView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerEntityIconWidget)
 
@@ -139,6 +142,8 @@ namespace UE::EntityEditor::OutlinerIconTooltip
 	bool IsExpandedWithChildren(UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow)
 	{
+		using namespace UE::Editor::DataStorage;
+
 		// Only the scene outliner publishes expansion this way; other hierarchy viewers keep the badge up.
 		const FSceneOutlinerColumn* OutlinerColumn = Storage->GetColumn<FSceneOutlinerColumn>(WidgetRow);
 		const TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn ? OutlinerColumn->Outliner.Pin() : nullptr;
@@ -146,8 +151,28 @@ namespace UE::EntityEditor::OutlinerIconTooltip
 		{
 			return false;
 		}
+		// The tree view's own state, not the item's cached flag: the outliner stops updating that flag while a search forces parents open.
 		const FSceneOutlinerTreeItemPtr Item = UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(Storage, Outliner.ToSharedRef(), TargetRow);
-		return Item && Item->Flags.bIsExpanded && !Item->GetChildren().IsEmpty();
+		if (!Item || Item->GetChildren().IsEmpty() || !Outliner->GetTree().IsItemExpanded(Item))
+		{
+			return false;
+		}
+		// A filter can hide the very child that carries the override, so the badge stays up until every child entity has a row in the tree.
+		const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(TargetRow);
+		const verse::entity* Entity = ObjectColumn ? Cast<verse::entity>(ObjectColumn->Object.Get()) : nullptr;
+		if (!Compatibility || !Entity)
+		{
+			return true;
+		}
+		bool bEveryChildShown = true;
+		FForEachEntityHelper::ForEachEntity(Entity, [Storage, Compatibility, &Outliner, &bEveryChildShown](TNotNull<const verse::entity*> Child)
+			{
+				const RowHandle ChildRow = Compatibility->FindRowWithCompatibleObject(static_cast<const UObject*>(Child));
+				bEveryChildShown = UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(Storage, Outliner.ToSharedRef(), ChildRow).IsValid();
+				return bEveryChildShown;
+			});
+		return bEveryChildShown;
 	}
 
 	// The descendant badge stands in for rows you cannot see; once expanded, the children show their own, except a removed one.
