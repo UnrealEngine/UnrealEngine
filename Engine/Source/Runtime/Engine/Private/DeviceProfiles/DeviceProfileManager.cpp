@@ -292,18 +292,39 @@ static bool IsUntrackedChainCVar(FName CVarName)
 	return UE::CVarApplyMode::UntrackedChainCVars.Contains(CVarName) || IsCVarPlaceholder(CVarName);
 }
 
+// Higher-priority overrides can prevent the requested value from taking effect.
+static void LogChainEntryCVarSet(FName Tag, const FString& CVarKey, const IConsoleVariable* CVar, const FString& OldValue, const FString& RequestedValue)
+{
+	if (CVar != nullptr)
+	{
+		UE_LOGF(LogDeviceProfileManager, Log, "Setting Device Profile CVar: [[%ls:%ls -> %ls]] from %ls", *CVarKey, *OldValue, *CVar->GetString(), *Tag.ToString());
+	}
+	else
+	{
+		UE_LOGF(LogDeviceProfileManager, Log, "Creating unregistered Device Profile CVar: [[%ls:%ls]] from %ls", *CVarKey, *RequestedValue, *Tag.ToString());
+	}
+}
+
 static void SetChainEntryCVar(FName Tag, FName CVarName, const FString& Value, uint32 SetFlags = 0)
 {
 	// an unregistered cvar's placeholder would keep set flags as its own flags
 	const FString CVarKey = CVarName.ToString();
-	const uint32 RegisteredSetFlags = IConsoleManager::Get().FindConsoleVariable(*CVarKey, false) != nullptr ? SetFlags : 0;
+	const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarKey, false);
+	const bool bLogChange = UE_LOG_ACTIVE(LogDeviceProfileManager, Log);
+	const FString OldValue = bLogChange && CVar != nullptr ? CVar->GetString() : FString();
+	const uint32 RegisteredSetFlags = CVar != nullptr ? SetFlags : 0;
 	UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *Value, GetDeviceProfileCVarPriority(CVarName) | RegisteredSetFlags, false, true, Tag);
+	if (bLogChange)
+	{
+		LogChainEntryCVarSet(Tag, CVarKey, CVar, OldValue, Value);
+	}
 	RecordIfPlaceholder(CVarName);
 }
 
 static void InsertChainEntryCVar(FName Tag, FName CVarName, const FString& Value, IConsoleVariable::FSetContext::ETagMode TagMode, FName AnchorTag, uint32 SetFlags)
 {
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName.ToString(), false);
+	const FString CVarKey = CVarName.ToString();
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarKey, false);
 	if (CVar == nullptr || CVar->TestFlags(ECVF_Cheat))
 	{
 		// unregistered and cheat cvars get the regular ini handling
@@ -311,26 +332,71 @@ static void InsertChainEntryCVar(FName Tag, FName CVarName, const FString& Value
 		return;
 	}
 
+	const bool bLogChange = UE_LOG_ACTIVE(LogDeviceProfileManager, Log);
+	const FString OldValue = bLogChange ? CVar->GetString() : FString();
 	IConsoleVariable::FSetContext Context((EConsoleVariableFlags)(GetDeviceProfileCVarPriority(CVarName) | SetFlags), Tag);
 	Context.TagMode = TagMode;
 	Context.AnchorTag = AnchorTag;
 	CVar->Set(UE::ConfigUtilities::ConvertValueFromHumanFriendlyValue(*Value), Context);
+	if (bLogChange)
+	{
+		LogChainEntryCVarSet(Tag, CVarKey, CVar, OldValue, Value);
+	}
 }
 
 static void UnsetChainEntryCVar(FName Tag, FName CVarName)
 {
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName.ToString(), false))
+	const FString CVarKey = CVarName.ToString();
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarKey, false))
 	{
+		const bool bLogChange = UE_LOG_ACTIVE(LogDeviceProfileManager, Log);
+		const FString OldValue = bLogChange ? CVar->GetString() : FString();
 		CVar->Unset((EConsoleVariableFlags)GetDeviceProfileCVarPriority(CVarName), Tag);
+		if (bLogChange)
+		{
+			UE_LOGF(LogDeviceProfileManager, Log, "Unsetting Device Profile CVar: [[%ls:%ls -> %ls]] from %ls", *CVarKey, *OldValue, *CVar->GetString(), *Tag.ToString());
+		}
 	}
 }
 
 static void UnsetActiveDeviceProfileChainTags()
 {
 	IConsoleManager& ConsoleManager = IConsoleManager::Get();
+
+	TMap<FName, FString> OldValues;
+	if (UE_LOG_ACTIVE(LogDeviceProfileManager, Log))
+	{
+		for (const TMap<FName, FString>& EntryCVars : UE::CVarApplyMode::ActiveChainCVars)
+		{
+			for (const TPair<FName, FString>& Pair : EntryCVars)
+			{
+				if (!OldValues.Contains(Pair.Key))
+				{
+					if (const IConsoleVariable* CVar = ConsoleManager.FindConsoleVariable(*Pair.Key.ToString(), false))
+					{
+						OldValues.Add(Pair.Key, CVar->GetString());
+					}
+				}
+			}
+		}
+	}
+
 	for (const TTuple<FName, FString>& DP : UDeviceProfileManager::GetActiveDeviceProfileChain())
 	{
 		ConsoleManager.UnsetAllConsoleVariablesWithTag(DP.Get<0>());
+	}
+
+	for (const TPair<FName, FString>& OldValue : OldValues)
+	{
+		const FString CVarKey = OldValue.Key.ToString();
+		if (const IConsoleVariable* CVar = ConsoleManager.FindConsoleVariable(*CVarKey, false))
+		{
+			const FString NewValue = CVar->GetString();
+			if (NewValue != OldValue.Value)
+			{
+				UE_LOGF(LogDeviceProfileManager, Log, "Unsetting Device Profile CVar: [[%ls:%ls -> %ls]]", *CVarKey, *OldValue.Value, *NewValue);
+			}
+		}
 	}
 
 	// Unset does not run scalability callbacks. The next apply applies the revealed levels it does not replace.
@@ -837,11 +903,12 @@ TArray<TTuple<FName, FString>> UDeviceProfileManager::GetDPChain(const FString& 
 		}
 	}
 
-	for (int Index = Fragments.Num() - 1; Index >= 0; Index--)
+	// Match mode 0: the last selected fragment wins.
+	for (const FSelectedFragmentProperties& Fragment : Fragments)
 	{
-		if (Fragments[Index].bEnabled)
+		if (Fragment.bEnabled)
 		{
-			DPChain.Emplace(*Fragments[Index].Fragment, Fragments[Index].Fragment + FragmentSectionSuffix);
+			DPChain.Emplace(*Fragment.Fragment, Fragment.Fragment + FragmentSectionSuffix);
 		}
 	}
 
@@ -1402,6 +1469,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 		}
 
 		// now that we have the ordered chain, walk it and set cvars
+		const bool bLogChanges = UE_LOG_ACTIVE(LogDeviceProfileManager, Log);
 		for (int32 ChainIndex = 0; ChainIndex < DPChain.Num(); ChainIndex++)
 		{
 			const FName DPName = DPChain[ChainIndex].Get<0>();
@@ -1421,7 +1489,9 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 				uint32 CVarPriority = bIsScalabilityBucket ? ECVF_SetByScalability : ECVF_SetByDeviceProfile;
 
 				// a placeholder for a cvar not registered yet keeps set flags as its own flags, so it gets none
-				const bool bIsRegistered = IConsoleManager::Get().FindConsoleVariable(*CVarKey, false) != nullptr;
+				const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarKey, false);
+				const bool bIsRegistered = CVar != nullptr;
+				const FString OldValue = bLogChanges && bIsRegistered ? CVar->GetString() : FString();
 
 				// Record the levels without applying their scalability sections; the final level is applied once at the end,
 				// after the overrides below.
@@ -1431,6 +1501,10 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 				}
 
 				UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *CVarValue, CVarPriority, false, true, DPName);
+				if (bLogChanges)
+				{
+					LogChainEntryCVarSet(DPName, CVarKey, CVar, OldValue, CVarValue);
+				}
 				if (!bIsRegistered)
 				{
 					RecordIfPlaceholder(Pair.Key);

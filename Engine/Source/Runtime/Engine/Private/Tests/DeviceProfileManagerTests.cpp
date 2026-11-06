@@ -2242,6 +2242,48 @@ bool FDeviceProfileCVarApplyModeMatchingRulesChangeTest::RunTest(const FString& 
 	return true;
 }
 
+/** When matched fragments set the same cvar, the later fragment in the rule's list wins. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeMatchedFragmentOrderTest, "System.Engine.DeviceProfiles.CVarApplyMode.MatchedFragmentOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeMatchedFragmentOrderTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestFragmentSelectionConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+
+		GConfig->Find(GDeviceProfilesIni)->SetArray(*TestFragmentASection, TEXT("CVars"), { TEXT("r.DPTest.Shared=10") });
+		GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_FragA,DPTest_FragB\")") });
+		ApplyTestProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] later matched fragment wins"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("30")));
+
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[](FConfigModificationTracker* ChangeTracker)
+			{
+				GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_FragB,DPTest_FragA\")") });
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestProfileSection);
+			});
+		TestEqual(*FString::Printf(TEXT("[Mode%d] rules reordered: later matched fragment wins"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("10")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: matched fragments' value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+	}
+
+	return true;
+}
+
 /** A dynamic change deferred during ReapplyDeviceProfile is applied as its scope ends, inside the one Will/On pair the reapply sends. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeNestedReapplyDelegatesTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyDelegatesCoverDeferredDynamicConfig",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
