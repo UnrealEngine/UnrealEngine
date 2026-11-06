@@ -2,7 +2,6 @@
 
 #include "ControlRigAssetUserData.h"
 #include "Misc/PackageName.h"
-#include "UObject/ObjectSaveContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigAssetUserData)
 
@@ -112,17 +111,6 @@ void UControlRigShapeLibraryLink::Serialize(FArchive& Ar)
 	{
 		ShapeLibraryCached = SavedShapeLibrary;
 	}
-
-	// A cooked link arrives with its library resident. Naming the shapes while the link still belongs to the loader keeps
-	// the refill in UpdateShapeLibraryCache off the threads that read user data later.
-	if (Ar.IsLoading() && ShapeLibraryCached && !ShapeLibraryCached->HasAnyFlags(RF_NeedLoad))
-	{
-		ShapeNames.Reset();
-		for (const FControlRigShapeDefinition& Shape : ShapeLibraryCached->Shapes)
-		{
-			ShapeNames.Add(Shape.ShapeName);
-		}
-	}
 }
 
 #if WITH_EDITOR
@@ -134,28 +122,6 @@ void UControlRigShapeLibraryLink::PostLoad()
 	ShapeLibraryCached = ShapeLibrary.Get();
 	UpdateShapeLibraryCache();
 	SetShapeLibrary(ShapeLibrary);
-}
-
-void UControlRigShapeLibraryLink::PreSave(FObjectPreSaveContext SaveContext)
-{
-	Super::PreSave(SaveContext);
-
-	// A cook keeps the cached library as a hard reference. PostLoad tries to load it, but a load issued from inside the
-	// cook's own load of this package can come back empty, so the cooked link carried the reference in some load orders
-	// and not others. Loading it here, outside any package load, makes every cook agree.
-	if (SaveContext.IsCooking() && ShapeLibraryCached == nullptr && !ShapeLibrary.IsNull())
-	{
-		ShapeLibraryCached = LoadObject<UControlRigShapeLibrary>(nullptr, *ShapeLibrary.ToString(), nullptr, LOAD_Quiet | LOAD_NoWarn);
-	}
-}
-
-void UControlRigShapeLibraryLink::AppendToClassSchema(FAppendToClassSchemaContext& Context)
-{
-	Super::AppendToClassSchema(Context);
-
-	// Changed when what a cooked link saves changes, so packages cooked before take the new form on the next incremental cook.
-	constexpr FGuid CookedLinkGuid(0x5D1E7A93, 0x4C2B4F68, 0x8E0D71A4, 0xB63F29C5);
-	Context.Update(&CookedLinkGuid, sizeof(CookedLinkGuid));
 }
 
 void UControlRigShapeLibraryLink::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

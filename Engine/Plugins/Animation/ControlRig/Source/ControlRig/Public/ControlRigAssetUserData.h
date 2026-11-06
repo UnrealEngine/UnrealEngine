@@ -35,8 +35,6 @@ public:
 #if WITH_EDITOR
 	virtual bool IsPostLoadThreadSafe() const override { return false; }
 	UE_API virtual void PostLoad() override;
-	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
-	static UE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	UE_API virtual void UpdateShapeLibraryCache() const;
