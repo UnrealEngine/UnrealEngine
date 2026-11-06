@@ -358,7 +358,7 @@ TEST_CLASS(FUAFCompileTests, "Animation.UAF.Coverage.Compile")
 
 		{
 			FCompileCounter Counter;
-			UUAFTestBlueprintLibrary::RecompileVM(SystemA);
+			UUAFRigVMAssetLibrary::RecompileVM(SystemA);
 			const FString Counts = FString::Printf(TEXT("SV=%d SystemA=%d SystemB=%d"), Counter.Get(SV), Counter.Get(SystemA), Counter.Get(SystemB));
 			ASSERT_THAT(AreEqual(1, Counter.Get(SystemA), *(TEXT("Compiling a System broadcasts once for it: ") + Counts)));
 			ASSERT_THAT(AreEqual(0, Counter.Get(SystemB), *(TEXT("An unrelated importer is not compiled: ") + Counts)));
@@ -375,7 +375,7 @@ TEST_CLASS(FUAFCompileTests, "Animation.UAF.Coverage.Compile")
 		{
 			// A bare recompile request on the SV (no edit) compiles only the SV
 			FCompileCounter Counter;
-			UUAFTestBlueprintLibrary::RecompileVM(SV);
+			UUAFRigVMAssetLibrary::RecompileVM(SV);
 			const FString Counts = FString::Printf(TEXT("SV=%d SystemA=%d SystemB=%d"), Counter.Get(SV), Counter.Get(SystemA), Counter.Get(SystemB));
 			ASSERT_THAT(AreEqual(1, Counter.Get(SV), *Counts));
 			ASSERT_THAT(AreEqual(0, Counter.Get(SystemA) + Counter.Get(SystemB), *Counts));

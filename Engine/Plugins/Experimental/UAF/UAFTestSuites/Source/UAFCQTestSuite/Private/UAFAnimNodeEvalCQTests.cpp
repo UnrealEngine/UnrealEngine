@@ -142,7 +142,7 @@ namespace UE::UAF::Tests::AnimNodeEval
 		{
 			return TEXT("Graph link creation failed");
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		OutSystem = System;
 		return FString();

@@ -187,7 +187,7 @@ namespace UE::UAF::Coverage::StateTree
 	// Recompiles the UAF State Tree asset (RigVM + inner State Tree), returns whether the inner tree is ready to run.
 	inline bool CompileStateTree(const FCoverageStateTree& InTree)
 	{
-		UUAFTestBlueprintLibrary::RecompileVM(InTree.Asset);
+		UUAFRigVMAssetLibrary::RecompileVM(InTree.Asset);
 		return InTree.Asset->StateTree && InTree.Asset->StateTree->IsReadyToRun();
 	}
 
@@ -357,7 +357,7 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 				return nullptr;
 			}
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 		return SV;
 	}
 
@@ -440,7 +440,7 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 		UUAFSharedVariables* SV = Track(CreateSharedVariables(TEXT("SV_CovST_RequireBinding")));
 		ASSERT_THAT(IsNotNull(SV));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("Speed"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 		FCoverageStateTree Tree = CreateStateTree(SV, TEXT("ST_CovRequireBinding"));
 		Track(Tree.Asset);
@@ -475,7 +475,7 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 		ASSERT_THAT(IsNotNull(SV));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("InputAmount"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("StateId"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 		FCoverageStateTree Tree = CreateStateTree(SV, TEXT("ST_CovOnTick"));
 		Track(Tree.Asset);
@@ -662,7 +662,7 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("Input"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("StateId"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("Gait"), GaitType(), TEXT("Walk"))));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 		FCoverageStateTree Tree = CreateStateTree(SV);
 		Track(Tree.Asset);
@@ -1113,7 +1113,7 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 			{
 				return -1.0f;
 			}
-			UUAFTestBlueprintLibrary::RecompileVM(SV);
+			UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 			UUAFAnimChooserTable* Chooser = NewChooserTable();
 			AddAssetRow(Chooser, WalkSeq);
@@ -1652,7 +1652,7 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 				Tree->Root->AddChildState(TEXT("B"));
 				ASSERT_THAT(IsTrue(Tree->Asset->FindVariableDescByName(TEXT("PIEVar")) == nullptr));
 				ASSERT_THAT(IsTrue(AddVar(Tree->Asset, TEXT("PIEVar"), FAnimNextParamType::GetType<float>(), TEXT("4.0"))));
-				UUAFTestBlueprintLibrary::RecompileVM(Tree->Asset);
+				UUAFRigVMAssetLibrary::RecompileVM(Tree->Asset);
 				ASSERT_THAT(IsTrue(Tree->Asset->FindVariableDescByName(TEXT("PIEVar")) != nullptr, TEXT("Variable edit compiled live during PIE")));
 				ASSERT_THAT(AreEqual(*StatesBefore, CountStateNodes(Tree->Asset->StateTree), TEXT("Compiled tree unchanged during PIE")));
 				ASSERT_THAT(IsTrue(UStateTreeEditingSubsystem::NeedsRecompile(Tree->Asset->StateTree), TEXT("Edit still pending")));
@@ -1728,7 +1728,7 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 		ASSERT_THAT(IsNotNull(SV));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("Speed"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("StateId"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 		UPackage* STPackage = CreatePackage(*STPackageName);
 		FCoverageStateTree Tree;

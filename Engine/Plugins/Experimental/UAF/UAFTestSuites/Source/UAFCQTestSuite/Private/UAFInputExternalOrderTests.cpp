@@ -189,7 +189,7 @@ TEST_CLASS(FUAFInputExternalOrderTests, "Animation.UAF.System")
 				AddScopedVariable(System, TEXT("SharedName"), EUAFVariableScope::Internal);
 				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System, ProviderOne)));
 				RecompileAsset(System);
-				ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+				ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 			})
 			.Then(TEXT("The name appears once in the compiled externals"), [&]()
 			{

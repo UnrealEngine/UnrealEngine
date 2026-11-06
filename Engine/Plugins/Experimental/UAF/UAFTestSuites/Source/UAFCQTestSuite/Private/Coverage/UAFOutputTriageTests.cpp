@@ -50,7 +50,7 @@ namespace UE::UAF::Coverage::OutputTriage
 		UUAFSystem* System = Cast<UUAFSystem>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(GetTransientPackage()), UUAFSystem::StaticClass()));
 		if (System)
 		{
-			UUAFTestBlueprintLibrary::RecompileVM(System);
+			UUAFRigVMAssetLibrary::RecompileVM(System);
 		}
 		return System;
 	}

@@ -81,7 +81,7 @@ namespace UE::UAF::Coverage::VariablesSystems
 
 	inline EAnimNextRigVMAssetState CompileState(UUAFRigVMAsset* InAsset)
 	{
-		return UUAFTestBlueprintLibrary::GetCompilationState(InAsset);
+		return UUAFRigVMAssetLibrary::GetCompilationState(InAsset);
 	}
 
 	// Creates an asset through a factory class, which may live in a module whose headers are private

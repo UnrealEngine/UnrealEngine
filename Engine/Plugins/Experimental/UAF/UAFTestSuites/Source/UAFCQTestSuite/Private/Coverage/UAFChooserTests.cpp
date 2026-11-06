@@ -298,7 +298,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		{
 			return nullptr;
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 		return SV;
 	}
 
@@ -496,7 +496,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		UUAFSharedVariables* SV = Track(CreateSharedVariables(TEXT("SV_CovChooser_Randomize")));
 		ASSERT_THAT(IsNotNull(SV));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("RandomContext"), FAnimNextParamType::GetType<FChooserRandomizationContext>(), TEXT(""))));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 		FCoverageVariables Vars;
 		Vars.Init(SV);
 
@@ -557,7 +557,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		ASSERT_THAT(IsNotNull(SV));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("Speed"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("OutValue"), FAnimNextParamType::GetType<float>(), TEXT("-1.0"))));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 		FCoverageVariables Vars;
 		Vars.Init(SV);
 
@@ -828,7 +828,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_BlendOutputs"));
 		ASSERT_THAT(IsNotNull(SV));
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("BlendSeen"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 
 		UUAFAnimChooserTable* Table = MakeSpeedTable(SV, Low, High);
 		{
@@ -1016,7 +1016,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		{
 			return nullptr;
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 		return SV;
 	}
 
@@ -1235,7 +1235,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		ASSERT_THAT(IsNotNull(SV));
 		const FAnimNextParamType EnumType(EPropertyBagPropertyType::Enum, EPropertyBagContainerType::None, Enum);
 		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("Mode"), EnumType, TEXT(""))));
-		UUAFTestBlueprintLibrary::RecompileVM(SV);
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
 		FCoverageVariables Vars;
 		Vars.Init(SV);
 		auto SetMode = [&](int64 InValue)

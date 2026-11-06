@@ -939,7 +939,7 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 				ASSERT_THAT(IsFalse(HierarchyContains(Editor, Shared->Get()), TEXT("SV listed before it was imported")));
 				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System->Get(), Shared->Get())));
 				// The editor's auto-compile after an edit updates the asset registry tags the outliner refreshes from
-				UUAFTestBlueprintLibrary::RecompileVM(System->Get());
+				UUAFRigVMAssetLibrary::RecompileVM(System->Get());
 			})
 			.Until(TEXT("Outliner lists the imported SV"), [this, System, Shared, HierarchyContains]()
 			{
@@ -969,7 +969,7 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 				}
 				ASSERT_THAT(IsNotNull(SharedEntry));
 				ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::RemoveEntry(System->Get(), SharedEntry)));
-				UUAFTestBlueprintLibrary::RecompileVM(System->Get());
+				UUAFRigVMAssetLibrary::RecompileVM(System->Get());
 			})
 			.Until(TEXT("Outliner drops the SV"), [this, System, Shared, HierarchyContains]()
 			{
@@ -1289,30 +1289,30 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 			FScopedTransaction Transaction(NSLOCTEXT("UAFCovEditorTests", "AddA", "Add A"));
 			ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariable(System, FAnimNextParamType::GetType<float>(), TEXT("CovStepA"), TEXT("1.0"))));
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(IsTrue(UUAFTestBlueprintLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after step A")));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after step A")));
 		{
 			FScopedTransaction Transaction(NSLOCTEXT("UAFCovEditorTests", "AddB", "Add B"));
 			ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariable(System, FAnimNextParamType::GetType<int32>(), TEXT("CovStepB"), TEXT("2"))));
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(IsTrue(UUAFTestBlueprintLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after step B")));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after step B")));
 
 		ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
 		ASSERT_THAT(IsNull(UUAFRigVMAssetLibrary::FindEntry(System, TEXT("CovStepB")), TEXT("First undo should remove step B")));
 		ASSERT_THAT(IsNotNull(UUAFRigVMAssetLibrary::FindEntry(System, TEXT("CovStepA")), TEXT("First undo must keep step A")));
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(IsTrue(UUAFTestBlueprintLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after first undo")));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after first undo")));
 
 		ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
 		ASSERT_THAT(IsNull(UUAFRigVMAssetLibrary::FindEntry(System, TEXT("CovStepA")), TEXT("Second undo should remove step A")));
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(IsTrue(UUAFTestBlueprintLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after second undo")));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after second undo")));
 
 		ASSERT_THAT(IsTrue(GEditor->RedoTransaction()));
 		ASSERT_THAT(IsNotNull(UUAFRigVMAssetLibrary::FindEntry(System, TEXT("CovStepA")), TEXT("Redo should restore step A")));
-		UUAFTestBlueprintLibrary::RecompileVM(System);
-		ASSERT_THAT(IsTrue(UUAFTestBlueprintLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after redo")));
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(System) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Compile after redo")));
 	}
 
 	// Copies the variable getter nodes of InSource (names starting with InPrefix) and pastes them into InTarget the way the
@@ -1389,8 +1389,8 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 		ASSERT_THAT(IsTrue(Pasted == 2, FString::Printf(TEXT("Pasted %d nodes, expected 2"), Pasted)));
 		ASSERT_THAT(IsTrue(CountVariableNodes(Target, TEXT("CovPasted")) == 1, TEXT("Shared variable node not pasted with its binding")));
 		ASSERT_THAT(IsTrue(CountVariableNodes(Target, TEXT("CovLocal")) == 1, TEXT("Local variable node not pasted with its binding")));
-		UUAFTestBlueprintLibrary::RecompileVM(Target);
-		ASSERT_THAT(IsTrue(UUAFTestBlueprintLibrary::GetCompilationState(Target) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Target should compile after the paste")));
+		UUAFRigVMAssetLibrary::RecompileVM(Target);
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(Target) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Target should compile after the paste")));
 	}
 
 #if UAF_COVERAGE_KNOWN_BUGS
@@ -1410,8 +1410,8 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 		ASSERT_THAT(IsTrue(Pasted == 2, FString::Printf(TEXT("Pasted %d nodes into a System without the variables, expected 2"), Pasted)));
 		const bool bLocalCreated = UUAFRigVMAssetLibrary::FindEntry(Target, TEXT("CovLocal")) != nullptr;
 		const bool bSharedImported = UUAFTestBlueprintLibrary::GetSharedVariablesEntryPaths(Target).Contains(Shared->GetPathName());
-		UUAFTestBlueprintLibrary::RecompileVM(Target);
-		ASSERT_THAT(IsTrue((bLocalCreated && bSharedImported) || UUAFTestBlueprintLibrary::GetCompilationState(Target) != EAnimNextRigVMAssetState::CompiledWithSuccess,
+		UUAFRigVMAssetLibrary::RecompileVM(Target);
+		ASSERT_THAT(IsTrue((bLocalCreated && bSharedImported) || UUAFRigVMAssetLibrary::GetCompilationState(Target) != EAnimNextRigVMAssetState::CompiledWithSuccess,
 			TEXT("Missing variable references were neither created nor flagged")));
 	}
 #endif

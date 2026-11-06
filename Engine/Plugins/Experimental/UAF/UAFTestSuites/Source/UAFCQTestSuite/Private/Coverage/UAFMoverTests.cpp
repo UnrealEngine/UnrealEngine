@@ -86,7 +86,7 @@ namespace UE::UAF::Coverage::Mover
 
 		void Compile()
 		{
-			UUAFTestBlueprintLibrary::RecompileVM(System);
+			UUAFRigVMAssetLibrary::RecompileVM(System);
 		}
 	};
 

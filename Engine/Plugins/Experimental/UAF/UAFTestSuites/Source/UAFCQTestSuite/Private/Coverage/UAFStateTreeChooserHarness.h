@@ -268,7 +268,7 @@ namespace UE::UAF::Coverage::StateTreeChooserHarness
 		{
 			return TEXT("Graph link creation failed");
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		OutSystem = System;
 		return FString();

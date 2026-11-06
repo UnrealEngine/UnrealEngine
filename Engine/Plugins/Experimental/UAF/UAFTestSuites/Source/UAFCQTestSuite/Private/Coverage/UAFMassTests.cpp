@@ -54,7 +54,7 @@ namespace UE::UAF::Coverage::Mass
 		{
 			return nullptr;
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 		return System;
 	}
 
@@ -249,7 +249,7 @@ TEST_CLASS(FUAFMassTests, "Animation.UAF.Coverage.Mass")
 		{
 			*Phase = EMassProcessingPhase::PrePhysics;
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		// The UAF component's own world provides the Mass simulation; it is normally started on world BeginPlay,
 		// which registers the phase tick functions the dependency attaches to
@@ -313,12 +313,12 @@ TEST_CLASS(FUAFMassTests, "Animation.UAF.Coverage.Mass")
 		ASSERT_THAT(IsTrue(AddInput(FAnimNextParamType::GetType<FQuat>(), TEXT("TargetOrientation"))));
 		ASSERT_THAT(IsTrue(AddInput(FAnimNextParamType::GetType<FTransform>(), TEXT("MeshWorldTransform"))));
 		ASSERT_THAT(IsTrue(AddInput(FAnimNextParamType::GetType<FTransform>(), TEXT("DeltaTransform"))));
-		UUAFTestBlueprintLibrary::RecompileVM(Variables);
+		UUAFRigVMAssetLibrary::RecompileVM(Variables);
 
 		UUAFSystem* System = TrackFactoryAsset(Cast<UUAFSystem>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(GetTransientPackage()), UUAFSystem::StaticClass())));
 		ASSERT_THAT(IsNotNull(System));
 		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System, Variables)));
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		FSystemRunner Runner;
 		ASSERT_THAT(AreEqual(FString(), Runner.Start(System)));

@@ -258,7 +258,7 @@ namespace UE::UAF::Coverage::PoseSearchHarness
 		{
 			return TEXT("Graph link creation failed");
 		}
-		UUAFTestBlueprintLibrary::RecompileVM(System);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
 
 		OutSystem = System;
 		return FString();

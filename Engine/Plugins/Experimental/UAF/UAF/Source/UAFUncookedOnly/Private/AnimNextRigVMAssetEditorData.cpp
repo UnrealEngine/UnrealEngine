@@ -3669,6 +3669,117 @@ bool UUAFRigVMAssetLibrary::RenameVariable(UUAFRigVMAsset* InAsset, FName InVari
 	return false;
 }
 
+namespace
+{
+// Reports an error and returns null when the asset is null, so script callers get a script error instead of the check in FUtils::GetEditorData.
+UUAFRigVMAssetEditorData* GetEditorDataForScript(UUAFRigVMAsset* InAsset, const TCHAR* InFunctionName)
+{
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("UUAFRigVMAssetLibrary::%s: Invalid asset supplied."), InFunctionName));
+		return nullptr;
+	}
+
+	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset);
+}
+}
+
+URigVMGraph* UUAFRigVMAssetLibrary::GetDefaultModel(UUAFRigVMAsset* InAsset)
+{
+	UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetDefaultModel"));
+	return EditorData != nullptr ? EditorData->GetDefaultModel() : nullptr;
+}
+
+TArray<URigVMGraph*> UUAFRigVMAssetLibrary::GetAllModels(UUAFRigVMAsset* InAsset)
+{
+	UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetAllModels"));
+	return EditorData != nullptr ? EditorData->GetAllModels() : TArray<URigVMGraph*>();
+}
+
+URigVMFunctionLibrary* UUAFRigVMAssetLibrary::GetLocalFunctionLibrary(UUAFRigVMAsset* InAsset)
+{
+	UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetLocalFunctionLibrary"));
+	return EditorData != nullptr ? EditorData->GetLocalFunctionLibrary() : nullptr;
+}
+
+URigVMFunctionLibrary* UUAFRigVMAssetLibrary::GetOrCreateLocalFunctionLibrary(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo)
+{
+	UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetOrCreateLocalFunctionLibrary"));
+	return EditorData != nullptr ? EditorData->GetOrCreateLocalFunctionLibrary(bSetupUndoRedo) : nullptr;
+}
+
+URigVMController* UUAFRigVMAssetLibrary::GetController(UUAFRigVMAsset* InAsset, const URigVMGraph* InGraph)
+{
+	UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetController"));
+	return EditorData != nullptr ? EditorData->GetController(InGraph) : nullptr;
+}
+
+URigVMController* UUAFRigVMAssetLibrary::GetControllerByName(UUAFRigVMAsset* InAsset, const FString InGraphName)
+{
+	UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetControllerByName"));
+	return EditorData != nullptr ? EditorData->GetControllerByName(InGraphName) : nullptr;
+}
+
+URigVMController* UUAFRigVMAssetLibrary::GetControllerByEntryName(UUAFRigVMAsset* InAsset, const FName InEntryName)
+{
+	UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetControllerByEntryName"));
+	if (EditorData == nullptr)
+	{
+		return nullptr;
+	}
+
+	const IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(EditorData->FindEntry(InEntryName));
+	if (GraphInterface == nullptr)
+	{
+		return nullptr;
+	}
+
+	const URigVMGraph* Graph = GraphInterface->GetRigVMGraph();
+	if (Graph == nullptr)
+	{
+		return nullptr;
+	}
+
+	return EditorData->GetController(Graph);
+}
+
+URigVMController* UUAFRigVMAssetLibrary::GetOrCreateController(UUAFRigVMAsset* InAsset, URigVMGraph* InGraph)
+{
+	UUAFRigVMAssetEditorData* EditorData = GetEditorDataForScript(InAsset, TEXT("GetOrCreateController"));
+	if (EditorData == nullptr)
+	{
+		return nullptr;
+	}
+
+	// The RigVM client creates a controller for any graph, so a graph from another asset would be edited through this asset's undo and recompile.
+	if (InGraph != nullptr && !InGraph->IsIn(EditorData))
+	{
+		UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("UUAFRigVMAssetLibrary::GetOrCreateController: Graph '%s' does not belong to asset '%s'."), *InGraph->GetPathName(), *InAsset->GetPathName()));
+		return nullptr;
+	}
+
+	return EditorData->GetOrCreateController(InGraph);
+}
+
+void UUAFRigVMAssetLibrary::RecompileVM(UUAFRigVMAsset* InAsset)
+{
+	if (GetEditorDataForScript(InAsset, TEXT("RecompileVM")) != nullptr)
+	{
+		UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(InAsset);
+	}
+}
+
+EAnimNextRigVMAssetState UUAFRigVMAssetLibrary::GetCompilationState(const UUAFRigVMAsset* InAsset)
+{
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::GetCompilationState: Invalid asset supplied."));
+		return EAnimNextRigVMAssetState::Invalid;
+	}
+
+	return InAsset->CompilationState;
+}
+
 URigVMLibraryNode* UUAFRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());
