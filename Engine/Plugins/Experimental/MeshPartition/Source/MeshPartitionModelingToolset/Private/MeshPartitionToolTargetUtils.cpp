@@ -3,6 +3,7 @@
 #include "MeshPartitionToolTargetUtils.h"
 
 #include "Async/ParallelFor.h"
+#include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -223,15 +224,19 @@ void WeldBuiltMeshSeams(UE::Geometry::FDynamicMesh3& InOutMesh)
 
 	TJunctionResolver.DistanceTolerance = WeldTolerance;
 
-	if (!ensure(TJunctionResolver.Apply()) || (TJunctionResolver.NumSplitEdges == 0))
+	if (ensure(TJunctionResolver.Apply()) && (TJunctionResolver.NumSplitEdges > 0))
 	{
-		return;
+		UE_LOGF(LogMegaMeshModelingToolset, Verbose, "Split %d edges to close T-junctions in the edit mesh.", TJunctionResolver.NumSplitEdges);
+
+		// The resolver only splits; weld the new vertices onto the ones they were split to meet.
+		MergeCoincidentEdges();
 	}
 
-	UE_LOGF(LogMegaMeshModelingToolset, Verbose, "Split %d edges to close T-junctions in the edit mesh.", TJunctionResolver.NumSplitEdges);
-
-	// The resolver only splits; weld the new vertices onto the ones they were split to meet.
-	MergeCoincidentEdges();
+	// Compute per-vertex normals, matching the build
+	if (InOutMesh.HasAttributes() && InOutMesh.Attributes()->PrimaryNormals())
+	{
+		FMeshNormals::InitializeOverlayToPerVertexNormals(InOutMesh.Attributes()->PrimaryNormals(), /*bUseMeshVertexNormalsIfAvailable*/ false);
+	}
 }
 
 void DestroyPreviewActors(FPreviewCutoutActorMap& InOutPreviewActors)

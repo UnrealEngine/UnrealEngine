@@ -54,6 +54,7 @@ TArray<int32> AssignMeshTrisToClosestBounds(
  * Welds the builder's output into one connected mesh for editing, keeping its split UV islands (attributes are not
  *  welded). Also closes the T-junctions where sections tessellated differently meet: left open, they are boundaries the
  *  sculpt tools' boundary lock pins while the stroke moves the rest.
+ *  Replaces the normals with one smooth normal per vertex.
  *  Call on the mesh in builder space, before any transform: its single-precision positions set the weld tolerance.
  */
 void WeldBuiltMeshSeams(UE::Geometry::FDynamicMesh3& InOutMesh);
