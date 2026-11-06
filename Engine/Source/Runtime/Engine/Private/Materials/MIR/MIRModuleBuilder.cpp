@@ -1135,7 +1135,7 @@ struct MIR::Internal::FModuleBuilder
 			// Only evaluate expressions for properties that are active for the current blend mode.
 			// Inactive properties will skip expression evaluation and leave PropertyValue as nullptr. Then we fall through to the default value path below.
 			// SetMaterialOutput is still emitted so the shader variable is always initialized.
-			bool bIsPropertyActive = (Property == MP_ShadingModel) || Emitter.MaterialInterface->IsPropertyActive(Property);
+			bool bIsPropertyActive = (Property == MP_ShadingModel) || IsPropertyActiveForPlatform(Property);
 			if (PreviewInput.IsConnected())
 			{
 				// The node preview flows through the emissive channel and neutralizes the rest of the material.
@@ -1634,7 +1634,7 @@ struct MIR::Internal::FModuleBuilder
 		{
 			return Property == MP_EmissiveColor;
 		}
-		if (!Emitter.MaterialInterface->IsPropertyActive(Property))
+		if (!IsPropertyActiveForPlatform(Property))
 		{
 			return false;
 		}
@@ -1643,6 +1643,16 @@ struct MIR::Internal::FModuleBuilder
 			return false;
 		}
 		return true;
+	}
+
+	// Adds per shader platform details to IsPropertyActive() which is platform agnostic. 
+	bool IsPropertyActiveForPlatform(const EMaterialProperty Property) const
+	{
+		if (Property == MP_Displacement && !DoesPlatformSupportNanite(Module->GetShaderPlatform()))
+		{
+			return false;
+		}
+		return Emitter.MaterialInterface->IsPropertyActive(Property);
 	}
 
 	// The value an expression produced, used as the precision fallback for the wires feeding into it: an operand that
