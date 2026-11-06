@@ -195,7 +195,12 @@ void FMobileDistanceFieldShadowsAndLQLightMapPolicy::ModifyCompilationEnvironmen
 
 bool FMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	if (IsMobileDeferredShadingEnabled(Parameters.Platform))
+	// Mobile deferred draws translucent surface-lit materials in its forward translucency pass, which selects this policy for
+	// a lightmapped mesh with distance field shadows that receives CSM (MobileBasePass::SelectMeshLightmapPolicy), so receive
+	// CSM when translucent surface lighting, as the other CSM policies above do. Web shader platforms only: native mobile
+	// deferred has the same missing permutation, left to the mobile renderer's owners.
+	const bool bWebTranslucentSurfaceLighting = IsWebGPUShaderPlatform(Parameters.Platform) && Parameters.MaterialParameters.bIsTranslucentSurfaceLighting;
+	if (IsMobileDeferredShadingEnabled(Parameters.Platform) && !bWebTranslucentSurfaceLighting)
 	{
 		return false;
 	}
