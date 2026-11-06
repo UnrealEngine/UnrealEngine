@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -156,10 +157,14 @@ namespace UnrealBuildTool
 							logger.LogError("UbaCloud setup: no UbaAgent.exe in this engine to bake a helper image from (build UnrealBuildAccelerator first), or pass -ImageId=");
 							return 2;
 						}
+						if (IsBakeOverBudget(new UbaCloudBudget(config), logger))
+						{
+							return 2;
+						}
 						using UbaCloudAwsBake bake = new(config, credentials, logger) { PollSeconds = Math.Max(1, BakePollSeconds) };
 						string agentDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator", "x64").FullName;
 						string imagesDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Extras", "UBACloud", "Images").FullName;
-						ImageId = await bake.BakeAsync(agentDir, imagesDir, version, cts.Token);
+						ImageId = await RecordBakeAsync(new UbaCloudBudget(config), "Aws", () => bake.BakeAsync(agentDir, imagesDir, version, cts.Token), logger);
 					}
 				}
 				string egress = EgressIp ?? await DetectEgressIpAsync(cts.Token) ?? String.Empty;
@@ -302,10 +307,14 @@ namespace UnrealBuildTool
 						logger.LogError("UbaCloud setup: no UbaAgent.exe in this engine to bake a helper image from (build UnrealBuildAccelerator first), or pass -ImageId=");
 						return 2;
 					}
+					if (IsBakeOverBudget(new UbaCloudBudget(config), logger))
+					{
+						return 2;
+					}
 					using UbaCloudGcpBake bake = new(config, token, logger) { PollSeconds = Math.Max(1, BakePollSeconds) };
 					string agentDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator", "x64").FullName;
 					string imagesDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Extras", "UBACloud", "Images").FullName;
-					image = await bake.BakeAsync(agentDir, imagesDir, version, cts.Token);
+					image = await RecordBakeAsync(new UbaCloudBudget(config), "Gcp", () => bake.BakeAsync(agentDir, imagesDir, version, cts.Token), logger);
 				}
 				else
 				{
@@ -498,6 +507,11 @@ namespace UnrealBuildTool
 					logger.LogError("UbaCloud setup: could not tell this workstation's public IP; pass -EgressIp=");
 					return 2;
 				}
+				// a bake may follow: check the budget before setup creates anything (pass -ImageId= to skip the bake)
+				if (ImageId == null && IsBakeOverBudget(new UbaCloudBudget(config), logger))
+				{
+					return 2;
+				}
 				await admin.SetupAsync(egress, cts.Token);
 				string? image = ImageId ?? (bBake ? null : await admin.FindImageAsync(version, cts.Token));
 				if (image == null)
@@ -507,10 +521,14 @@ namespace UnrealBuildTool
 						logger.LogError("UbaCloud setup: no UbaAgent.exe in this engine to bake a helper image from (build UnrealBuildAccelerator first), or pass -ImageId=");
 						return 2;
 					}
+					if (IsBakeOverBudget(new UbaCloudBudget(config), logger))
+					{
+						return 2;
+					}
 					using UbaCloudAzureBake bake = new(config, token, subscriptionId, logger) { PollSeconds = Math.Max(1, BakePollSeconds) };
 					string agentDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator", "x64").FullName;
 					string imagesDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Extras", "UBACloud", "Images").FullName;
-					image = await bake.BakeAsync(agentDir, imagesDir, version, cts.Token);
+					image = await RecordBakeAsync(new UbaCloudBudget(config), "Azure", () => bake.BakeAsync(agentDir, imagesDir, version, cts.Token), logger);
 				}
 				else
 				{
@@ -581,6 +599,58 @@ namespace UnrealBuildTool
 			}
 			logger.LogError("UbaCloud: -StoreKey keeps keys in the OS keychain, which UBT supports only on Windows so far; on this host use the cloud's CLI sign-in or its environment variables");
 			return true;
+		}
+
+		/// <summary>vCPUs of the default image builders (AWS c6i.large, GCP e2-standard-2, Azure Standard_D2s_v5).</summary>
+		const int BakeBuilderCores = 2;
+
+		/// <summary>
+		/// Whether the month's estimated spend in the ledger has reached MonthlyBudgetUsd, so no image builder may start.
+		/// </summary>
+		/// <param name="budget">The install's budget and ledger</param>
+		/// <param name="logger">Logger for the refusal</param>
+		/// <returns>True when the bake is refused</returns>
+		internal static bool IsBakeOverBudget(UbaCloudBudget budget, ILogger logger)
+		{
+			string? refusal = budget.BudgetRefusal(DateTime.UtcNow);
+			if (refusal != null)
+			{
+				logger.LogError("UbaCloud setup: no helper image baked: {Reason}", refusal);
+				return true;
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Runs an image bake and adds its builder's time to the ledger, whether the bake succeeds or not. The whole bake
+		/// is counted, an upper bound of the builder's own lifetime.
+		/// </summary>
+		/// <param name="budget">The install's budget and ledger</param>
+		/// <param name="provider">Provider name written to the ledger, such as "Aws"</param>
+		/// <param name="bakeAsync">The bake</param>
+		/// <param name="logger">Logger for a failed ledger write</param>
+		/// <returns>The bake's image id</returns>
+		internal static async Task<string> RecordBakeAsync(UbaCloudBudget budget, string provider, Func<Task<string>> bakeAsync, ILogger logger)
+		{
+			UbaCloudHelper builder = new() { Id = "image-builder", Cores = BakeBuilderCores, Kind = "image builder", LaunchedUtc = DateTime.UtcNow };
+			try
+			{
+				return await bakeAsync();
+			}
+			finally
+			{
+				DateTime endedUtc = DateTime.UtcNow;
+				builder.EndedUtc = endedUtc;
+				builder.State = UbaCloudHelperState.Terminated;
+				try
+				{
+					budget.Record([builder], endedUtc, provider);
+				}
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+				{
+					logger.LogWarning("UbaCloud setup: could not add the image bake to the cost ledger: {Message}", ex.Message);
+				}
+			}
 		}
 
 		static string ConfigSection(UbaCloudConfig config, string template)
