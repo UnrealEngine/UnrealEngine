@@ -67,8 +67,8 @@ python3 ../Tools/acceptance.py --usb --kill memory --idevicefs ../../ThirdPartyN
 `iproxy` works too (`iproxy 7790 7790 &`, then connect to `127.0.0.1:7790`), as long as it has the partial-send fix in
 `libusbmuxd/tools/iproxy.c` (`send_all`). Without it, iproxy drops the rest of a buffer whenever the device accepts only
 part of a write (it logs `only sent 82076 from 114324 bytes`), so requests over about 32 KB arrive corrupted and get no
-reply. `Mac/iproxy` in `ThirdPartyNotUE/libimobiledevice` has the fix. **`x64/iproxy.exe` does not yet**, so on Windows
-use `--usb` until it is rebuilt.
+reply. Both `Mac/iproxy` and `x64/iproxy.exe` (and `itcpconnect`) in `ThirdPartyNotUE/libimobiledevice` have the fix:
+sync that folder.
 
 **Simulator.** The simulator shares the Mac's network, so port 7790 can be reached directly with no `iproxy`:
 
