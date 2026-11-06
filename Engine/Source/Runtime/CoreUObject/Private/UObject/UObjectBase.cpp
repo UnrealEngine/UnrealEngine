@@ -31,6 +31,9 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/Reload.h"
 #include "Misc/CommandLine.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/ScopeLock.h"
+#include <atomic>
 #include "Misc/PackageName.h"
 #include "Interfaces/IPluginManager.h"
 #include "Serialization/LoadTimeTrace.h"
@@ -592,6 +595,104 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 		}))
 	{
 		Object->DeferredRegister(StaticClass, PackageName, Name);
+	}
+}
+
+namespace UE::CoreUObject::Private
+{
+	/** The denied types used at run time (ReportDeniedTypeUsed); function-local, so a report during static initialization is safe */
+	struct FDeniedTypesUsed
+	{
+		FCriticalSection Lock;
+		TArray<FString> Names;
+		TSet<UObjectBase*> Objects;
+		/** Whether Objects has an entry, read without the lock by ReportDeniedTypeInstantiated, which every default object calls */
+		std::atomic<bool> bAnyObjects = false;
+		bool bStartupChecked = false;
+	};
+
+	static FDeniedTypesUsed& GetDeniedTypesUsed()
+	{
+		static FDeniedTypesUsed DeniedTypesUsed;
+		return DeniedTypesUsed;
+	}
+
+	static void FatalDeniedTypesUsed(const FDeniedTypesUsed& DeniedTypesUsed)
+	{
+		UE_LOG(LogUObjectBase, Fatal, TEXT("UHT type deny list: %d denied type(s) are used at run time: %s. Remove them from the target's UHTTypeDenyListFile."),
+			DeniedTypesUsed.Names.Num(), *FString::Join(DeniedTypesUsed.Names, TEXT(" ")));
+	}
+
+	/** The start-up check: stop if a denied type was used before it, naming all of them. Runs once; later reports stop at once. */
+	static void RunDeniedTypesUsedCheck()
+	{
+		FDeniedTypesUsed& DeniedTypesUsed = GetDeniedTypesUsed();
+		FScopeLock Lock(&DeniedTypesUsed.Lock);
+		if (DeniedTypesUsed.bStartupChecked)
+		{
+			return;
+		}
+		DeniedTypesUsed.bStartupChecked = true;
+		if (DeniedTypesUsed.Names.Num() > 0)
+		{
+			FatalDeniedTypesUsed(DeniedTypesUsed);
+		}
+	}
+
+	// Registered during static initialization; ReportDeniedTypeUsed never touches a delegate. FEngineLoop runs EndOfEngineInit; a
+	// host that skips it and runs PostEngineInit instead (the Unreal Console host) checks there. Both sides read and write
+	// bStartupChecked under the lock, so a report that races the check is caught by one of them.
+	static FDelayedAutoRegisterHelper GDeniedTypesUsedCheck(EDelayedRegisterRunPhase::EndOfEngineInit, []() { RunDeniedTypesUsedCheck(); });
+	static FDelayedAutoRegisterHelper GDeniedTypesUsedPostInitCheck(EDelayedRegisterRunPhase::PostEngineInit, []() { RunDeniedTypesUsedCheck(); });
+
+	// A commandlet never reaches the end of engine initialization: it checks once its object system is up, which also catches a
+	// type used during static initialization, before the commandlet switch was known
+	static FDelayedAutoRegisterHelper GDeniedTypesUsedCommandletCheck(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		if (IsRunningCommandlet())
+		{
+			RunDeniedTypesUsedCheck();
+		}
+	});
+}
+
+void ReportDeniedTypeUsed(UObjectBase* Object, const TCHAR* TypeName)
+{
+	using namespace UE::CoreUObject::Private;
+	UE_LOG(LogUObjectBase, Error, TEXT("UHT type deny list: %s is used at run time but has no compiled-in registration; remove it from the target's UHTTypeDenyListFile"), TypeName);
+#if NO_LOGGING
+	// The targets that use a deny list are usually Shipping ones without logging: say it on the debug output instead
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("UHT type deny list: %s is used at run time but has no compiled-in registration\n"), TypeName);
+#endif
+	{
+		FDeniedTypesUsed& DeniedTypesUsed = GetDeniedTypesUsed();
+		FScopeLock Lock(&DeniedTypesUsed.Lock);
+		DeniedTypesUsed.Names.AddUnique(TypeName);
+		DeniedTypesUsed.Objects.Add(Object);
+		DeniedTypesUsed.bAnyObjects = true;
+		// After the start-up check (or a commandlet's check) has run, nothing later would report this type: stop now
+		if (DeniedTypesUsed.bStartupChecked)
+		{
+			FatalDeniedTypesUsed(DeniedTypesUsed);
+		}
+	}
+	// Nothing is registered here: StaticClass(), Cast and IsA may run inside a UObject hash iteration. A use that creates an object
+	// of the class stops at once (ReportDeniedTypeInstantiated, from UClass::CreateDefaultObject)
+}
+
+void ReportDeniedTypeInstantiated(UObjectBase* Object)
+{
+	using namespace UE::CoreUObject::Private;
+	FDeniedTypesUsed& DeniedTypesUsed = GetDeniedTypesUsed();
+	if (!DeniedTypesUsed.bAnyObjects)
+	{
+		return;
+	}
+	FScopeLock Lock(&DeniedTypesUsed.Lock);
+	// A denied class has no properties and no garbage collection schema, so an object of it cannot live until the start-up check
+	if (DeniedTypesUsed.Objects.Contains(Object))
+	{
+		FatalDeniedTypesUsed(DeniedTypesUsed);
 	}
 }
 

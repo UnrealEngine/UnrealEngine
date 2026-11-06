@@ -521,6 +521,24 @@ COREUOBJECT_API bool UObjectInitialized();
  */
 COREUOBJECT_API void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease = true);
 
+/**
+ * Called by the generated StaticClass() of a class that the target's UHT type deny list (TargetRules.UHTTypeDenyListFile)
+ * leaves without compiled-in registration, when the class is used after all. Logs and records the class (it registers nothing,
+ * since StaticClass() may run inside a UObject hash iteration), and stops with one fatal error naming every recorded class at
+ * the end of engine initialization (in a commandlet, once its object system is ready), at once for a class first used after
+ * that check, or at once when an object of a recorded class is about to be created (ReportDeniedTypeInstantiated). A host that
+ * runs neither the engine loop nor a commandlet (a program) never reaches the start-up check: there a use that creates no
+ * object is only logged, as an error.
+ */
+COREUOBJECT_API void ReportDeniedTypeUsed(UObjectBase* Object, const TCHAR* TypeName);
+
+/**
+ * Called by UClass::CreateDefaultObject before every default object. Stops with the fatal error of ReportDeniedTypeUsed when
+ * the class is one it recorded: a denied class has no properties and no garbage collection schema, so no object of it may
+ * exist. Does nothing for any other class (one atomic read while nothing was recorded).
+ */
+COREUOBJECT_API void ReportDeniedTypeInstantiated(UObjectBase* Object);
+
 #if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Structure that represents the registration information for a given class, structure, or enumeration

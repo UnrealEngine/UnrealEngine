@@ -5102,6 +5102,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #endif // UE_WITH_CONSTINIT_UOBJECT
 		ensureMsgf(!bLayoutChanging, TEXT("Class named %s creating its CDO while changing its layout"), *GetName());
 
+#if !UE_WITH_CONSTINIT_UOBJECT
+		// UE 5.9: a class that a UHT type deny list left unregistered (which ReportDeniedTypeUsed recorded) stops the run here,
+		// before an object of it exists
+		ReportDeniedTypeInstantiated(this);
+#endif
+
 		UClass* ParentClass = GetSuperClass();
 		UObject* ParentDefaultObject = NULL;
 		if ( ParentClass != NULL )
