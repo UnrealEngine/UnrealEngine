@@ -6,9 +6,9 @@ two tiers, and a page that loads, caches and starts it. This folder is the user 
 **What Preview 1 supports.**
 
 - **Two renderer tiers, both on the mobile renderer, each its own shader platform:** mobile forward (`SP_WEBGPU_ES3_1`,
-  for phones and low-end GPUs) and mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`, for desktop-class GPUs). The forward
-  tier is cooked by default; a project sets `bTargetMobileDeferredTier=True` to cook the deferred tier too, and the page
-  then picks deferred on desktop-class GPUs and forward elsewhere (phones). See GettingStarted.md section 9 first.
+  for phones and low-end GPUs) and mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`, for desktop-class GPUs). Both are cooked
+  by default; the page picks deferred on desktop-class GPUs and forward elsewhere (phones). A project sets
+  `bTargetMobileDeferredTier=False` to cook the forward tier only.
 - **The desktop tier is experimental and not part of Preview 1:** `SP_WEBGPU_SM5` (the deferred renderer, and with it
   Lumen on the web) stays in the engine behind `bTargetDesktopTier`, off by default.
 - **A C++ project, an engine with the web libraries, and an agent:** shipping a game on the web in Preview 1 takes an
@@ -65,18 +65,17 @@ gives a content-only project, which needs one C++ class first:
 python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out D:\Work\MyWebGame --web-ready
 ```
 
-The project it makes cooks the forward tier only (the script's default, as the engine's); `--mobile-deferred` sets
-`bTargetMobileDeferredTier=True` to cook the deferred tier too (see GettingStarted.md section 9 for the current Niagara
-issue with that),
+The project it makes cooks the forward tier only (the script's default); `--mobile-deferred` sets
+`bTargetMobileDeferredTier=True` to cook the deferred tier too,
 and `--desktop-tier` adds the experimental desktop tier. `--web-ready` denies `OnlineSubsystemUtils` and
 `OnlineSubsystemNull` on Wasm: online subsystems do not run in the browser ([Networking.md](Networking.md)). libOpus
 ships prebuilt for wasm32 and wasm64, and the Opus audio decoder is on.
 
-**Renderer tiers.** Every Wasm build cooks forward (`SP_WEBGPU_ES3_1`, "WebGPU Mobile Forward":
-the mobile renderer, forward shading, works on every WebGPU GPU; phones and low-end GPUs run it). A project that sets
-`bTargetMobileDeferredTier=True` (off by default for now; see GettingStarted.md section 9) also cooks deferred
+**Renderer tiers.** Every Wasm build cooks two tiers by default: forward (`SP_WEBGPU_ES3_1`, "WebGPU Mobile Forward":
+the mobile renderer, forward shading, works on every WebGPU GPU; phones and low-end GPUs run it) and deferred
 (`SP_WEBGPU_ES3_1_DEFERRED`, "WebGPU Mobile Deferred": the same mobile renderer with deferred shading, multi-pass
-because WebGPU has no framebuffer fetch) for desktop-class GPUs. One cook serves both, and a player downloads only the tier they run. The page picks per
+because WebGPU has no framebuffer fetch) for desktop-class GPUs. A project sets `bTargetMobileDeferredTier=False` to
+cook the forward tier only. One cook serves both, and a player downloads only the tier they run. The page picks per
 device (desktop-class GPUs get deferred, phones and low-end GPUs get forward); `?tier=forward` (or `?tier=mobile`) and
 `?tier=deferred` override it ([Performance.md](Performance.md)), and `?tier=deferred` still gets forward on a stage
 cooked without the deferred tier or on a device that cannot run it.

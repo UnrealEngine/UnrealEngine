@@ -187,10 +187,10 @@ public:
 	// ---- Renderer -----------------------------------------------------------------------------------------------------
 
 	/** Cook the mobile renderer's deferred shading path (SP_WEBGPU_ES3_1_DEFERRED) beside the mobile forward tier
-	 *  (SP_WEBGPU_ES3_1, always cooked); the page picks deferred on a desktop-class GPU and forward elsewhere. Off by default
-	 *  (as in BaseWasmEngine.ini): the forward tier only */
+	 *  (SP_WEBGPU_ES3_1, always cooked); the page picks deferred on a desktop-class GPU and forward elsewhere. On by default
+	 *  (as in BaseWasmEngine.ini); False cooks the forward tier only */
 	UPROPERTY(EditAnywhere, config, Category = "Renderer")
-	bool bTargetMobileDeferredTier = false;
+	bool bTargetMobileDeferredTier = true;
 
 	/** Cook the desktop renderer tier (SP_WEBGPU_SM5) beside the mobile tier; the page picks one per GPU */
 	UPROPERTY(EditAnywhere, config, Category = "Renderer")

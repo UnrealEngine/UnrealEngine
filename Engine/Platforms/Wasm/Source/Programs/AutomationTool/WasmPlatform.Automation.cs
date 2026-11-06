@@ -1467,8 +1467,8 @@ public class WasmPlatform : Platform
 
 	/// <summary>wasm-tiers.json at the stage root says which renderer tiers this stage was
 	/// cooked for: a tier is listed when the project targets it, [/Script/WasmTargetPlatform.WasmTargetSettings]
-	/// bTargetMobileDeferredTier (the mobile deferred tier, SP_WEBGPU_ES3_1_DEFERRED) or bTargetDesktopTier (the desktop tier's
-	/// opt-in, SP_WEBGPU_SM5), both false by default (forward only), and the stage has its shaders. A cook that skipped a tier
+	/// bTargetMobileDeferredTier (the mobile deferred tier, SP_WEBGPU_ES3_1_DEFERRED; on by default, BaseWasmEngine.ini) or
+	/// bTargetDesktopTier (the desktop tier's opt-in, SP_WEBGPU_SM5; off by default), and the stage has its shaders. A cook that skipped a tier
 	/// (a cook with the tier's off option, -WebGPUNoMobileDeferred or -WebGPUNoSM5, or from before the setting was turned on)
 	/// stages none of its shader files, so the page must not pick it:
 	/// the setting alone would claim "sm5": true for a stage the desktop renderer cannot run on. The page's compat check
