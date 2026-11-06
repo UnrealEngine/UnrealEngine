@@ -19368,6 +19368,13 @@ void UMaterialExpressionDistanceToNearestSurface::PostEditChangeProperty(FProper
 
 int32 UMaterialExpressionDistanceToNearestSurface::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	// The web fallback (UsesWebDistanceFieldFallback), before the inputs it ignores are compiled: an input error there must not
+	// fail the material
+	if (UsesWebDistanceFieldFallback(Compiler->GetShaderPlatform()))
+	{
+		return Compiler->Constant(WebDistanceFieldFallback::DistanceToNearestSurface);
+	}
+
 	int32 PositionArg = INDEX_NONE;
 
 	if (Position.GetTracedInput().Expression)
@@ -19418,6 +19425,13 @@ void UMaterialExpressionDistanceFieldGradient::PostEditChangeProperty(FPropertyC
 
 int32 UMaterialExpressionDistanceFieldGradient::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	// The web fallback (UsesWebDistanceFieldFallback), before the inputs it ignores are compiled: an input error there must not
+	// fail the material
+	if (UsesWebDistanceFieldFallback(Compiler->GetShaderPlatform()))
+	{
+		return Compiler->Constant3(WebDistanceFieldFallback::GradientX, WebDistanceFieldFallback::GradientY, WebDistanceFieldFallback::GradientZ);
+	}
+
 	int32 PositionArg = INDEX_NONE;
 
 	if (Position.GetTracedInput().Expression)
@@ -19467,6 +19481,13 @@ void UMaterialExpressionDistanceFieldApproxAO::PostEditChangeProperty(FPropertyC
 
 int32 UMaterialExpressionDistanceFieldApproxAO::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	// The web fallback (UsesWebDistanceFieldFallback), before the inputs it ignores are compiled: an input error there must not
+	// fail the material
+	if (UsesWebDistanceFieldFallback(Compiler->GetShaderPlatform()))
+	{
+		return Compiler->Constant(WebDistanceFieldFallback::ApproxAO);
+	}
+
 	int32 PositionArg = INDEX_NONE;
 
 	if (Position.GetTracedInput().Expression)

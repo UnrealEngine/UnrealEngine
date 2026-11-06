@@ -59,7 +59,8 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
 
 // Appends the material IR translation version to the shader key generation so that changing the MIR version triggerrs
-// shader recompilation. Platform adds the versions of platform-specific translation (the web shader platforms' mip bias).
+// shader recompilation. Platform adds the versions of platform-specific translation (the web shader platforms' mip bias, and the
+// distance-field fallback of the web platforms without distance fields, UsesWebDistanceFieldFallback).
 void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen, EShaderPlatform Platform);
 
 #endif // WITH_EDITOR
