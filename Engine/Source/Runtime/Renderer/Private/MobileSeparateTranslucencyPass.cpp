@@ -13,6 +13,7 @@ MobileSeparateTranslucencyPass.cpp - Mobile specific separate translucency pass
 BEGIN_SHADER_PARAMETER_STRUCT(FMobileSeparateTranslucencyPassParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV) // Static slot binding for translucent materials tinting their sky light. Not an emulated uniform buffer on OpenGL ES3.1 so that it can have a large size with static slot so it must be bound as a glboal uniform buffer.
 	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -42,6 +43,7 @@ void AddMobileSeparateTranslucencyPass(FRDGBuilder& GraphBuilder, FScene* Scene,
 	PassParameters->View = View.ViewUniformBuffer;
 	ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::CustomDepth;
 	PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Translucent, SetupMode);
+	PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, View);
 
 	auto* Pass = const_cast<FViewInfo&>(View).ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAfterDOF];
 	if (Pass)

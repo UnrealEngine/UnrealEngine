@@ -164,6 +164,15 @@
 #endif
 #endif // MOBILE_USE_TRANSLUCENT_PIXEL_FOG
 
+// Ambient lighting volumes tint the sky light diffuse and specular of translucent materials. Opaque materials are tinted by the mobile deferred lighting passes instead.
+// The per view "ALV" uniform buffer is bound through its static slot by every pass drawing mobile base pass materials (see FMobileRenderPassParameters). It is a real uniform buffer object on GLES, never emulated.
+// Not with mobile multi-view: the opaque lighting passes skip ALVs there, so translucency stays consistent with them.
+#define MOBILE_BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME (PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MATERIALBLENDING_ANY_TRANSLUCENT && MOBILE_DEFERRED_SHADING && !MOBILE_MULTI_VIEW)
+
+#if MOBILE_BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME
+#include "AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
+#endif
+
 half3 FrameBufferBlendOp(half4 Source)
 {
 	half4 Dest = half4 (0,0,0,0);
@@ -241,7 +250,7 @@ void GetSkyLighting(half3 SkyLightColor, half3 WorldNormal, bool bEvaluateBackfa
 
 /**
  * Mobile version of the function of the same name in BasePassPixelShader.usf, with the same signature so that the Substrate forward lighting shared with the desktop base pass can call it.
- * MaterialParameters, BasePassInterpolants, VolumetricLightmapBrickTextureUVs and ALVDiffuseTint are unused on mobile.
+ * MaterialParameters, BasePassInterpolants and VolumetricLightmapBrickTextureUVs are unused on mobile.
  */
 void GetPrecomputedIndirectLightingAndSkyLight(
 	FMaterialPixelParameters MaterialParameters,
@@ -318,7 +327,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 
 	half3 SkyDiffuseLighting;
 	half3 SkySubsurfaceLighting;
-	GetSkyLighting(View.SkyLightColor.rgb, DiffuseDir, bEvaluateBackface, SkyDiffuseLighting, SkySubsurfaceLighting, OutWaterDiffuseIndirectLuminance);
+	GetSkyLighting(View.SkyLightColor.rgb * ALVDiffuseTint, DiffuseDir, bEvaluateBackface, SkyDiffuseLighting, SkySubsurfaceLighting, OutWaterDiffuseIndirectLuminance);
 
 	OutDiffuseLighting += SkyDiffuseLighting;
 	OutSubsurfaceLighting += SkySubsurfaceLighting;
@@ -682,6 +691,19 @@ void Main(
 	StoreVirtualTextureFeedback(MaterialParameters.VirtualTextureFeedback, LightmapVTPageTableResult.PackedRequest, LightmapVTPageTableResult.PendingMips);
 #endif
 
+	// Ambient lighting volumes tint, sampled once per pixel and applied to the sky diffuse and the reflection environment specular of translucent materials below (legacy and Substrate paths).
+	half3 ALVDiffuseTint = 1.0f;
+	half3 ALVSpecularTint = 1.0f;
+#if MOBILE_BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME
+	BRANCH
+	if (ALVInstcount > 0)
+	{
+		const FALVSample ALVSample = SampleAmbientLightingVolumesFromWorld(MaterialParameters.WorldPosition_CamRelative);
+		ALVDiffuseTint = ALVSample.DiffuseTint;
+		ALVSpecularTint = ALVSample.SpecularTint;
+	}
+#endif
+
 #if TEMPLATE_USES_SUBSTRATE && !SUBSTRATE_INLINE_SINGLELAYERWATER
 	
 	float3 Color = 0;
@@ -973,7 +995,9 @@ void Main(
 			SubstratePixelHeader,
 			SubstrateData,
 			DualBlendSurfaceTransmittancePreCoverage,
-			DualBlendSurfaceCoverage);
+			DualBlendSurfaceCoverage,
+			ALVDiffuseTint,
+			ALVSpecularTint);
 
 	#if SUBSTRATE_TRANSLUCENT_MATERIAL
 		DualBlendSurfaceLuminancePostCoverage = Color;
@@ -1110,7 +1134,7 @@ void Main(
 
 	const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
 
-	GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, /*VolumetricLightmapBrickTextureUVs*/ 0.0f.xxx, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
+	GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, /*VolumetricLightmapBrickTextureUVs*/ 0.0f.xxx, ALVDiffuseTint, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
 
 	// Apply MaterialAO since we don't have the DiffuseIndirectComposite pass on mobile deferred.
 	IndirectIrradiance *= GBuffer.GBufferAO;
@@ -1152,8 +1176,6 @@ void Main(
 	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), SvPosition.w, EyeIndex);
 
 #if MATERIALBLENDING_MASKED || MATERIALBLENDING_SOLID || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING || TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME || MATERIAL_SHADINGMODEL_SINGLELAYERWATER
-	const half3 SpecularTint = half3(1.0, 1.0, 1.0);
-	const half3 DiffuseTint = half3(1.0, 1.0, 1.0);
 	// Reflection IBL
 	AccumulateReflection(GBuffer
 		, SvPosition
@@ -1162,8 +1184,8 @@ void Main(
 		, MaterialParameters.ReflectionVector
 		, IndirectIrradiance
 		, GridIndex
-		, SpecularTint
-		, DiffuseTint
+		, ALVSpecularTint
+		, ALVDiffuseTint
 		, GBuffer.GBufferAO
 		, half3(0.0, 0.0, 0.0)
 		, DirectLighting);

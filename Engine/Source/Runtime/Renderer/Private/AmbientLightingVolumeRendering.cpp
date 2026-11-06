@@ -183,7 +183,9 @@ static bool ShouldAddALVsWorldCullingPass(FViewInfo& View)
 DECLARE_GPU_STAT(AmbientLightingVolumes);
 
 // Not emulated on OpenGL because the instance array is larger than the plain uniform storage GLES guarantees.
-IMPLEMENT_UNIFORM_BUFFER_STRUCT_EX(FAmbientLightingVolumeUniformParameters, "ALV", FShaderParametersMetadata::EUsageFlags::NoEmulatedUniformBuffer);
+// Bound through a static slot so that mobile translucent base pass material shaders get it from the pass parameters like ReflectionCaptureES31 and bound as a regular shader parameter by the global shaders of the other passes.
+IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(AmbientLightingVolume);
+IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT_EX(FAmbientLightingVolumeUniformParameters, "ALV", AmbientLightingVolume, FShaderParametersMetadata::EUsageFlags::NoEmulatedUniformBuffer);
 
 // The instance constant buffer array must be able to hold exactly ALV_MAX_INSTANCE_COUNT packed instances.
 static_assert(sizeof(FAmbientLightingVolumeUniformParameters::AmbientLightingVolumeInstances) == ALV_MAX_INSTANCE_COUNT * sizeof(FAmbientLightingVolumeGPUInstanceData),
@@ -226,6 +228,22 @@ void SetDummyAmbientLightingVolumeUniformParameters(FRDGBuilder& GraphBuilder, F
 {
 	FRDGTextureSRVRef WorldCullingDataTextureSRV = GraphBuilder.CreateSRV(GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder));
 	SetDummyAmbientLightingVolumeUniformParameters(UniformParameters, WorldCullingDataTextureSRV);
+}
+
+TRDGUniformBufferRef<FAmbientLightingVolumeUniformParameters> CreateDummyAmbientLightingVolumeUniformBuffer(FRDGBuilder& GraphBuilder)
+{
+	FAmbientLightingVolumeUniformParameters* UniformParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeUniformParameters>();
+	SetDummyAmbientLightingVolumeUniformParameters(GraphBuilder, *UniformParameters);
+	return GraphBuilder.CreateUniformBuffer(UniformParameters);
+}
+
+TRDGUniformBufferRef<FAmbientLightingVolumeUniformParameters> GetAmbientLightingVolumeUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+{
+	if (View.AmbientLightingVolumeViewData.UniformBuffer)
+	{
+		return View.AmbientLightingVolumeViewData.UniformBuffer;
+	}
+	return CreateDummyAmbientLightingVolumeUniformBuffer(GraphBuilder);
 }
 
 void SetDummyAmbientLightingVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& View)

@@ -123,6 +123,12 @@ bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFami
 // Fills UniformParameters with no instance and dummy culling resources, for passes embedding the struct in their own uniform buffer when the view has no ambient lighting volume data.
 void SetDummyAmbientLightingVolumeUniformParameters(FRDGBuilder& GraphBuilder, FAmbientLightingVolumeUniformParameters& UniformParameters);
 
+// "ALV" uniform buffer with no instance, for passes that must bind it (static slot) for a view without ambient lighting volume data, e.g. real time sky captures where local effects do not apply.
+TRDGUniformBufferRef<FAmbientLightingVolumeUniformParameters> CreateDummyAmbientLightingVolumeUniformBuffer(FRDGBuilder& GraphBuilder);
+
+// The per view "ALV" uniform buffer, or a dummy one for views not initialized by the scene renderer (e.g. DrawTileMesh, editor primitives).
+TRDGUniformBufferRef<FAmbientLightingVolumeUniformParameters> GetAmbientLightingVolumeUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View);
+
 void SetDummyAmbientLightingVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& View);
 void SetDummyAmbientLightingVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views);
 void SetDummyAmbientLightingVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FViewInfo*>& Views);

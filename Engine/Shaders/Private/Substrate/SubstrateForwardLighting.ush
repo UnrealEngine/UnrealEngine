@@ -75,7 +75,9 @@ float3 SubstrateForwardLighting(
 	FSubstratePixelHeader SubstratePixelHeader,
 	FSubstrateData SubstrateData,
 	inout float3 OutTransmittancePreCoverage,
-	inout float OutCoverage
+	inout float OutCoverage,
+	float3 ALVDiffuseTint,	// Ambient lighting volume tints of the sky light diffuse and specular
+	float3 ALVSpecularTint
 	)
 {
 	const uint PrimitiveId = MaterialParameters.PrimitiveId;
@@ -183,18 +185,6 @@ float3 SubstrateForwardLighting(
 #elif FEATURE_LEVEL >= FEATURE_LEVEL_SM5
 	GridIndex = ComputeLightGridCellIndex((uint2)((MaterialParameters.SvPosition.xy - ResolvedView.ViewRectMin.xy) * View.LightProbeSizeRatioAndInvSizeRatio.zw), MaterialParameters.SvPosition.w, EyeIndex);
 #endif
-
-	// Ambient lighting volumes tint of the sky light, sampled once per pixel and applied to the sky diffuse and specular of every BSDF below.
-	float3 ALVDiffuseTint = 1.0f;
-	float3 ALVSpecularTint = 1.0f;
-#if BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME
-	{
-		const FALVSample ALVSample = SampleAmbientLightingVolumesFromWorld(MaterialParameters.WorldPosition_CamRelative);
-		ALVDiffuseTint = ALVSample.DiffuseTint;
-		ALVSpecularTint = ALVSample.SpecularTint;
-	}
-#endif
-
 
 	if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
 	{
@@ -337,7 +327,7 @@ float3 SubstrateForwardLighting(
 					if (any(SubstrateEnvLight.SpecularWeight > 0.0f))
 					{
 					#if SHADING_PATH_MOBILE
-						const float3 SpecularEnvLighting = GetImageBasedReflectionSpecular(SubstrateEnvLight.SpecularDirection, SubstrateEnvLight.SpecularSafeRoughness, MaterialParameters.WorldPosition_CamRelative, SubstrateBSDFContext.N, ShadingOcclusion.SpecOcclusion, IndirectIrradiance, GridIndex);
+						const float3 SpecularEnvLighting = GetImageBasedReflectionSpecular(SubstrateEnvLight.SpecularDirection, SubstrateEnvLight.SpecularSafeRoughness, MaterialParameters.WorldPosition_CamRelative, SubstrateBSDFContext.N, ShadingOcclusion.SpecOcclusion, IndirectIrradiance, GridIndex, ALVSpecularTint);
 					#else
 						int SingleCaptureIndex = GetPrimitiveData(MaterialParameters).SingleCaptureIndex;
 						const float3 SpecularEnvLighting = GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularDirection, SubstrateEnvLight.SpecularSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint);
@@ -349,7 +339,7 @@ float3 SubstrateForwardLighting(
 					if (any(SubstrateEnvLight.SpecularHazeWeight > 0.0f))
 					{
 					#if SHADING_PATH_MOBILE
-						const float3 SpecularHazeEnvLighting = GetImageBasedReflectionSpecular(SubstrateEnvLight.SpecularHazeDirection, SubstrateEnvLight.SpecularHazeSafeRoughness, MaterialParameters.WorldPosition_CamRelative, SubstrateBSDFContext.N, ShadingOcclusion.SpecOcclusion, IndirectIrradiance, GridIndex);
+						const float3 SpecularHazeEnvLighting = GetImageBasedReflectionSpecular(SubstrateEnvLight.SpecularHazeDirection, SubstrateEnvLight.SpecularHazeSafeRoughness, MaterialParameters.WorldPosition_CamRelative, SubstrateBSDFContext.N, ShadingOcclusion.SpecOcclusion, IndirectIrradiance, GridIndex, ALVSpecularTint);
 					#else
 						int SingleCaptureIndex = GetPrimitiveData(MaterialParameters).SingleCaptureIndex;
 						const float3 SpecularHazeEnvLighting = GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularHazeDirection, SubstrateEnvLight.SpecularHazeSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint);

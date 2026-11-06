@@ -2232,6 +2232,17 @@ void FPixelShaderInOut_MainPS(
 
 		FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(bForceFullyRough, SubstrateStruct.bRoughDiffuse, SubstrateStruct.PeelLayersAboveDepth, SubstrateStruct.bRoughnessTracking);
 
+		// Ambient lighting volumes tint of the sky light, sampled once per pixel and applied to the sky diffuse and specular of every BSDF below.
+		float3 ALVDiffuseTint = 1.0f;
+		float3 ALVSpecularTint = 1.0f;
+#if BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME
+		{
+			const FALVSample ALVSample = SampleAmbientLightingVolumesFromWorld(MaterialParameters.WorldPosition_CamRelative);
+			ALVDiffuseTint = ALVSample.DiffuseTint;
+			ALVSpecularTint = ALVSample.SpecularTint;
+		}
+#endif
+
 		float3 Throughput = 1.0f;
 		Color = SubstrateForwardLighting(
 			EyeIndex,
@@ -2247,7 +2258,9 @@ void FPixelShaderInOut_MainPS(
 			SubstratePixelHeader,
 			SubstrateData,
 			DualBlendSurfaceTransmittancePreCoverage,
-			DualBlendSurfaceCoverage);
+			DualBlendSurfaceCoverage,
+			ALVDiffuseTint,
+			ALVSpecularTint);
 
 	#if SUBSTRATE_TRANSLUCENT_MATERIAL
 		DualBlendSurfaceLuminancePostCoverage = Color;

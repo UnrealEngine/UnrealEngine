@@ -493,7 +493,8 @@ float3 GetImageBasedReflectionSpecular(
 	  half3 WorldNormal, 
 	  half SpecularOcclusion,
 	  half IndirectIrradiance, 
-	  uint GridIndex)
+	  uint GridIndex,
+	  float3 ALVSpecularTint)
 {
 	half3 Out = 0;
 
@@ -516,6 +517,8 @@ float3 GetImageBasedReflectionSpecular(
 
 	// Planar reflection
 	Out = GetPlanarReflectionbasedReflectionLighting_Mobile(TranslatedWorldPosition, WorldNormal, Roughness, Out);
+
+	Out *= ALVSpecularTint;
 
 	return Out;
 }
@@ -756,7 +759,7 @@ half3 ForwardDecalLighting(
 	half3 SkyDiffuse = GetSkySHDiffuseSimple(WorldNormal) * ResolvedView.SkyLightColor.rgb;
 	OutColor += DiffuseColor * SkyDiffuse;
 
-	half3 SpecularIBL = GetImageBasedReflectionSpecular(ReflectionVector, Roughness, TranslatedWorldPosition, WorldNormal, 1.0, Luminance(SkyDiffuse), 0);
+	half3 SpecularIBL = GetImageBasedReflectionSpecular(ReflectionVector, Roughness, TranslatedWorldPosition, WorldNormal, 1.0, Luminance(SkyDiffuse), 0, /*ALVSpecularTint*/ 1.0f.xxx);
 	half NoV = saturate(abs(dot(WorldNormal, -CameraVector)) + 1e-5);
 	OutColor += SpecularIBL * EnvBRDFApprox(SpecularColor, Roughness, NoV);
 

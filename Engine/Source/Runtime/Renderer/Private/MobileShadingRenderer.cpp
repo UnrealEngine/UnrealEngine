@@ -324,6 +324,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredBasePassParameters,)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OcclusionFeedback)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -1222,6 +1223,7 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 		auto PassParameters = &ParameterCollection->PassParameters;
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, SetupMode, BasePassTextures);
+		PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, View);
 		PassParameters->RenderTargets = BasePassRenderTargets;
 
 		FMobileRenderPassParameters* TranslucencyPassParameters = nullptr;
@@ -1229,6 +1231,7 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 		{
 			TranslucencyPassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 			TranslucencyPassParameters->View = View.GetShaderParameters();
+			TranslucencyPassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, View);
 			TranslucencyPassParameters->RenderTargets[0] = BasePassRenderTargets[0];
 			TranslucencyPassParameters->RenderTargets[0].SetLoadAction(ERenderTargetLoadAction::ELoad);
 			TranslucencyPassParameters->RenderTargets.DepthStencil = BasePassRenderTargets.DepthStencil;
@@ -3001,6 +3004,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuild
 			TextureReadAccess |= ESceneTextureSetupMode::GBufferA;
 		}
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, TextureReadAccess);
+		PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, View);
 		PassParameters->RenderTargets = RenderTargets;
 
 		BuildMeshRenderingCommands(GraphBuilder, MeshDecalsPass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
@@ -3160,6 +3164,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPassBasePass(
 
 	PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
 	PassParameters->OcclusionFeedback = CreateMobileOcclusionFeedbackUAV(GraphBuilder, View, Inputs.ViewOcclusionQueries);
+	PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, View);
 
 	if (!bIsFullDepthPrepassEnabled)
 	{
