@@ -410,15 +410,17 @@ namespace verse
 		}
 
 		// * Positions are computed on the render thread directly into the mapped buffer.
-		// * Hold a FBufferRHIRef ref to keep the buffer alive if this component is destroyed before the command runs. 
-		FBufferRHIRef PositionBufferRHI = PositionBuffer.VertexBufferRHI;
+		// * VertexBufferRHI is read on the render thread: right after GenerateCapsuleMesh its init is only queued, so it is null here.
+		// * PositionBuffer outlives the command: releasing GeneratedMesh's render data (destroy or rebuild) waits on a fence queued after it.
+		FPositionVertexBuffer* PositionBufferPtr = &PositionBuffer;
 		const uint32 Stride = PositionBuffer.GetStride();
 		const uint32 BufferSize = PositionBuffer.GetNumVertices() * Stride;
 
 		ENQUEUE_RENDER_COMMAND(FUpdateCapsulePositionBuffer)(
-		[PositionBufferRHI, BufferSize, Stride, Bases = VertexBases, Radius, HalfHeight, OffsetFloat](FRHICommandListImmediate& RHICmdList)
+		[PositionBufferPtr, BufferSize, Stride, Bases = VertexBases, Radius, HalfHeight, OffsetFloat](FRHICommandListImmediate& RHICmdList)
 		{
-			if (PositionBufferRHI)
+			FBufferRHIRef PositionBufferRHI = PositionBufferPtr->VertexBufferRHI;
+			if (ensureMsgf(PositionBufferRHI, TEXT("Capsule position buffer has no RHI resource; capsule keeps its previous size.")))
 			{
 				uint8* DestData = static_cast<uint8*>(RHICmdList.LockBuffer(PositionBufferRHI, 0, BufferSize, RLM_WriteOnly));
 				for (int32 VertexIndex = 0; VertexIndex < Bases->Num(); ++VertexIndex)
