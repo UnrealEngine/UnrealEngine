@@ -1614,7 +1614,43 @@ bool UMVVMView::AreSourcesValidForBinding(int32 InBindingKey) const
 #if WITH_EDITOR
 void UMVVMView::HandleBlueprintPreCompile(UBlueprint* Blueprint)
 {
-	if (Blueprint && GeneratedViewClass->GetOuter() == Blueprint->GeneratedClass)
+	if (!Blueprint)
+	{
+		return;
+	}
+
+	auto IsClassGeneratedByBlueprint = [Blueprint](const UClass* Class)
+	{
+		for (const UClass* CurrentClass = Class; CurrentClass; CurrentClass = CurrentClass->GetSuperClass())
+		{
+			if (CurrentClass->ClassGeneratedBy == Blueprint)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	bool bBlueprintAffectsView = IsClassGeneratedByBlueprint(Cast<UClass>(GeneratedViewClass->GetOuter()));
+	if (!bBlueprintAffectsView)
+	{
+		const TArrayView<const FMVVMViewClass_Source> ClassSources = GeneratedViewClass->GetSources();
+		ensureMsgf(
+			Sources.Num() == ClassSources.Num(),
+			TEXT("ConstructView must keep runtime sources aligned with class sources."));
+		for (int32 SourceIndex = 0; SourceIndex < ClassSources.Num(); ++SourceIndex)
+		{
+			const UClass* ExpectedSourceClass = ClassSources[SourceIndex].GetSourceClass();
+			const UObject* Source = Sources.IsValidIndex(SourceIndex) ? Sources[SourceIndex].Source.Get() : nullptr;
+			if (IsClassGeneratedByBlueprint(ExpectedSourceClass) || (Source && IsClassGeneratedByBlueprint(Source->GetClass())))
+			{
+				bBlueprintAffectsView = true;
+				break;
+			}
+		}
+	}
+
+	if (bBlueprintAffectsView)
 	{
 		Destruct();
 	}

@@ -2,8 +2,11 @@
 
 #include "Preview/SWidgetPreview.h"
 
+#include "Preview/WidgetPreviewLifecycle.h"
+
 #include "Blueprint/UserWidget.h"
 #include "Engine/World.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "Preview/PreviewMode.h"
 #include "Editor.h"
@@ -13,6 +16,18 @@
 
 namespace UE::UMG::Editor
 {
+
+namespace Private
+{
+
+FName MakeWidgetPreviewInstanceName(UObject* Outer, const UClass* WidgetClass)
+{
+	check(Outer);
+	check(WidgetClass);
+	return MakeUniqueObjectName(Outer, WidgetClass, WidgetClass->GetFName());
+}
+
+} // namespace Private
 
 void SWidgetPreview::Construct(const FArguments& Args, TSharedPtr<FWidgetBlueprintEditor> InWidgetBlueprintEditor)
 {
@@ -26,7 +41,7 @@ void SWidgetPreview::Construct(const FArguments& Args, TSharedPtr<FWidgetBluepri
 	{
 		if (UWidgetBlueprintGeneratedClass* WidgetClass = Cast<UWidgetBlueprintGeneratedClass>(WidgetBlueprint->GeneratedClass))
 		{
-			CreatedWidget.Reset(CreateWidget(World, WidgetClass, WidgetClass->GetFName()));
+			CreatedWidget.Reset(CreateWidget(World, WidgetClass, Private::MakeWidgetPreviewInstanceName(World, WidgetClass)));
 			if (CreatedWidget.Get())
 			{
 				CreatedWidget->SetDesignerFlags(EWidgetDesignFlags::Previewing);

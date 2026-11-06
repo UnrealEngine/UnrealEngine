@@ -103,6 +103,33 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 						UE::MVVM::FMessageLog Log(InUserWidget);
 						Log.Error(FText::Format(LOCTEXT("CreateInstanceInvalidStaticInstance", "The source '{0}' was not found for the static view model at initialization."), FText::FromName(PropertyName)));
 					}
+#if WITH_EDITOR
+					// Only a Blueprint reinstance in the editor can leave the exposed instance on a stale class.
+					else if (Result && !Result->IsA(ExpectedSourceType.Get()))
+					{
+						UObject* PreviousInstance = Result;
+						EObjectFlags ReplacementFlags = RF_Transient;
+						if (PreviousInstance->HasAnyFlags(RF_Transactional))
+						{
+							ReplacementFlags |= RF_Transactional;
+						}
+
+						Result = NewObject<UObject>(InUserWidget, ExpectedSourceType.Get(), NAME_None, ReplacementFlags);
+						UEngine::FCopyPropertiesForUnrelatedObjectsParams CopyParams;
+						// The stale instance may match its old CDO, but those values still need to be copied
+						// to the replacement class.
+						CopyParams.bDoDelta = false;
+						UEngine::CopyPropertiesForUnrelatedObjects(PreviousInstance, Result, CopyParams);
+
+						// The user widget property is updated to Result by InitializeSourceInternal. Move the stale
+						// instance out of the widget's ownership hierarchy while existing references remain GC-safe.
+						const bool bRenamed = PreviousInstance->Rename(
+							nullptr,
+							GetTransientPackage(),
+							REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+						ensure(bRenamed);
+					}
+#endif
 				}
 			}
 			else
@@ -1128,4 +1155,3 @@ FString UMVVMViewClass::ToString(FToStringArgs Args) const
 #endif
 
 #undef LOCTEXT_NAMESPACE
-

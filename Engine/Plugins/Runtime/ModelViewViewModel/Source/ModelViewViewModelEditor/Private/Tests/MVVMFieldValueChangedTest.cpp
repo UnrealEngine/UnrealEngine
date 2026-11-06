@@ -2,9 +2,14 @@
 
 #include "Tests/MVVMFieldValueChangedTest.h"
 #include "Tests/MVVMFieldPathHelperTest.h"
+#include "EdGraphSchema_K2.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Preview/PreviewFieldNotification.h"
 
 #include "UObject/GCObjectScopeGuard.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMFieldValueChangedTest)
 
@@ -14,6 +19,80 @@
 #define LOCTEXT_NAMESPACE "MVVMBindingExecuteTest"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMVVMFieldValueChangedTest, "System.Plugins.MVVM.FieldValueChanged", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMVVMPreviewDependentFieldValueChangedTest, "System.Plugins.MVVM.Preview.DependentFieldValueChanged", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+
+bool FMVVMPreviewDependentFieldValueChangedTest::RunTest(const FString& Parameters)
+{
+	UMVVMFieldValueChangedTest* SourceObject = NewObject<UMVVMFieldValueChangedTest>();
+	TGCObjectScopeGuard<UObject> ScopeObject(SourceObject);
+
+	FProperty* ChangedProperty = FindFProperty<FProperty>(
+		UMVVMFieldValueChangedTest::StaticClass(),
+		GET_MEMBER_NAME_CHECKED(UMVVMFieldValueChangedTest, PropertyInt));
+	if (!TestNotNull(TEXT("The previewed property exists"), ChangedProperty))
+	{
+		return false;
+	}
+
+	const bool bHadFieldNotifyMetadata = ChangedProperty->HasMetaData(FBlueprintMetadata::MD_FieldNotify);
+	const FString PreviousFieldNotifyMetadata = ChangedProperty->GetMetaData(FBlueprintMetadata::MD_FieldNotify);
+	ON_SCOPE_EXIT
+	{
+		if (bHadFieldNotifyMetadata)
+		{
+			ChangedProperty->SetMetaData(FBlueprintMetadata::MD_FieldNotify, *PreviousFieldNotifyMetadata);
+		}
+		else
+		{
+			ChangedProperty->RemoveMetaData(FBlueprintMetadata::MD_FieldNotify);
+		}
+	};
+	// Blueprint compilation stores the dependent FieldNotify fields in this metadata value.
+	ChangedProperty->SetMetaData(
+		FBlueprintMetadata::MD_FieldNotify,
+		GET_FUNCTION_NAME_STRING_CHECKED(UMVVMFieldValueChangedTest, FunctionInt));
+
+	int32 PropertyNotificationCount = 0;
+	int32 DependentFunctionNotificationCount = 0;
+	int32 UnrelatedFunctionNotificationCount = 0;
+	SourceObject->AddFieldValueChangedDelegate(
+		UMVVMFieldValueChangedTest::FFieldNotificationClassDescriptor::PropertyInt,
+		UMVVMFieldValueChangedTest::FFieldValueChangedDelegate::CreateLambda(
+			[&PropertyNotificationCount](UObject*, UE::FieldNotification::FFieldId)
+			{
+				++PropertyNotificationCount;
+			}));
+	SourceObject->AddFieldValueChangedDelegate(
+		UMVVMFieldValueChangedTest::FFieldNotificationClassDescriptor::FunctionInt,
+		UMVVMFieldValueChangedTest::FFieldValueChangedDelegate::CreateLambda(
+			[&DependentFunctionNotificationCount](UObject*, UE::FieldNotification::FFieldId)
+			{
+				++DependentFunctionNotificationCount;
+			}));
+	SourceObject->AddFieldValueChangedDelegate(
+		UMVVMFieldValueChangedTest::FFieldNotificationClassDescriptor::FunctionFloat,
+		UMVVMFieldValueChangedTest::FFieldValueChangedDelegate::CreateLambda(
+			[&UnrelatedFunctionNotificationCount](UObject*, UE::FieldNotification::FFieldId)
+			{
+				++UnrelatedFunctionNotificationCount;
+			}));
+
+	FEditPropertyChain PropertyChain;
+	PropertyChain.AddHead(ChangedProperty);
+	PropertyChain.SetActivePropertyNode(ChangedProperty);
+	PropertyChain.SetActiveMemberPropertyNode(ChangedProperty);
+
+	const TArray<const UObject*> ChangedObjects{SourceObject};
+	const FPropertyChangedEvent PropertyChangedEvent(ChangedProperty, EPropertyChangeType::ValueSet, ChangedObjects);
+	UE::UMG::Editor::BroadcastPreviewFieldValueChanged(PropertyChangedEvent, &PropertyChain);
+
+	TestEqual(TEXT("The changed property was broadcast"), PropertyNotificationCount, 1);
+	TestEqual(TEXT("The dependent FieldNotify function was broadcast"), DependentFunctionNotificationCount, 1);
+	TestEqual(TEXT("An unrelated FieldNotify function was not broadcast"), UnrelatedFunctionNotificationCount, 0);
+
+	return true;
+}
 
 
 bool FMVVMFieldValueChangedTest::RunTest(const FString& Parameters)

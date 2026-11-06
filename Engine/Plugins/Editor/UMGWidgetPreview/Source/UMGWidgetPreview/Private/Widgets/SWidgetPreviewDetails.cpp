@@ -2,9 +2,9 @@
 
 #include "SWidgetPreviewDetails.h"
 
-#include "Blueprint/UserWidget.h"
 #include "IDetailsView.h"
 #include "Modules/ModuleManager.h"
+#include "Preview/PreviewFieldNotification.h"
 #include "PropertyEditorModule.h"
 #include "WidgetPreview.h"
 #include "WidgetPreviewToolkit.h"
@@ -85,24 +85,6 @@ namespace UE::UMGWidgetPreview::Private
 		const FPropertyChangedEvent& PropertyChangedEvent,
 		FEditPropertyChain* PropertyThatChanged)
 	{
-		for (int32 ObjectIdx = 0; ObjectIdx < PropertyChangedEvent.GetNumObjectsBeingEdited(); ++ObjectIdx)
-		{
-			if (const UObject* Object = PropertyChangedEvent.GetObjectBeingEdited(ObjectIdx))
-			{
-				if (PropertyThatChanged->GetActiveMemberNode())
-				{
-					const FProperty* Property = PropertyThatChanged->GetActiveMemberNode()->GetValue();
-					if (Property && Object->GetClass()->ImplementsInterface(UNotifyFieldValueChanged::StaticClass()))
-					{
-						TScriptInterface<INotifyFieldValueChanged> Interface = const_cast<UObject*>(Object);
-						UE::FieldNotification::FFieldId FieldId = Interface->GetFieldNotificationDescriptor().GetField(Object->GetClass(), Property->GetFName());
-						if (FieldId.IsValid())
-						{
-							Interface->BroadcastFieldValueChanged(FieldId);
-						}
-					}
-				}
-			}
-		}
+		UE::UMG::Editor::BroadcastPreviewFieldValueChanged(PropertyChangedEvent, PropertyThatChanged);
 	}
 }
