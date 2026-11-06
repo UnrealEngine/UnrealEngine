@@ -335,6 +335,65 @@ FWasmApplication::FWasmApplication()
 	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: keyboard, mouse and wheel callbacks on the game thread (canvas scale %.2f)"), GCanvasScale);
 }
 
+/** Main thread: the canvas's CSS cursor */
+EM_JS(void, WasmApplication_SetCanvasCursor, (const char* Css), {
+	var Canvas = (typeof Module !== "undefined" && Module["canvas"]) || document.getElementById("canvas");
+	// wasm64: the pointer can arrive as a BigInt (UTF8ToString asserts on one)
+	if (Canvas) { Canvas.style.cursor = UTF8ToString(Number(Css)); }
+});
+
+/** Main thread: whether the device has a fine pointer (a mouse or trackpad); 1 where matchMedia is missing */
+EM_JS(int, WasmApplication_HasFinePointer, (), {
+	try { return (typeof matchMedia !== "function" || matchMedia("(any-pointer: fine)").matches) ? 1 : 0; } catch (e) { return 1; }
+});
+
+static const char* CssCursor(EMouseCursor::Type Type)
+{
+	switch (Type)
+	{
+	case EMouseCursor::None: return "none";
+	// Slate sets Custom while it draws a software cursor widget (FSlateUser::ProcessCursorReply); with no custom shape the OS
+	// cursor must not show beneath it
+	case EMouseCursor::Custom: return "none";
+	case EMouseCursor::TextEditBeam: return "text";
+	case EMouseCursor::ResizeLeftRight: return "ew-resize";
+	case EMouseCursor::ResizeUpDown: return "ns-resize";
+	case EMouseCursor::ResizeSouthEast: return "nwse-resize";
+	case EMouseCursor::ResizeSouthWest: return "nesw-resize";
+	case EMouseCursor::CardinalCross: return "move";
+	case EMouseCursor::Crosshairs:
+	case EMouseCursor::EyeDropper: return "crosshair";
+	case EMouseCursor::Hand: return "pointer";
+	case EMouseCursor::GrabHand: return "grab";
+	case EMouseCursor::GrabHandClosed: return "grabbing";
+	case EMouseCursor::SlashedCircle: return "not-allowed";
+	default: return "default";
+	}
+}
+
+void FWasmCursor::Apply()
+{
+	const char* Css = bShown ? CssCursor(Type) : "none";
+	if (Css == AppliedCss)
+	{
+		return;
+	}
+	AppliedCss = Css;
+	// the literals live for the program's life, so the main thread can read the pointer whenever it runs the call
+	emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+		[](void* Arg) { WasmApplication_SetCanvasCursor(static_cast<const char*>(Arg)); }, const_cast<char*>(Css));
+}
+
+bool FWasmApplication::IsMouseAttached() const
+{
+	// read once: a synchronous call to the main thread (the device's pointers don't change while the page runs, and a
+	// mouse plugged in later shows up as bMouseSeen)
+	static const bool bFinePointer = emscripten_is_main_runtime_thread()
+		? WasmApplication_HasFinePointer() != 0
+		: emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_I, WasmApplication_HasFinePointer) != 0;
+	return bFinePointer || bMouseSeen;
+}
+
 void FWasmApplication::SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow)
 {
 	if (Enable == bHighPrecisionMouse)
@@ -408,14 +467,17 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 			MessageHandler->OnKeyChar(TCHAR(Event.Character), Event.bRepeat);
 			break;
 		case FEvent::EType::MouseDown:
+			bMouseSeen = true;
 			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
 			MessageHandler->OnMouseDown(Window, MouseButton(Event.Code), FVector2D(Event.X, Event.Y));
 			break;
 		case FEvent::EType::MouseUp:
+			bMouseSeen = true;
 			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
 			MessageHandler->OnMouseUp(MouseButton(Event.Code), FVector2D(Event.X, Event.Y));
 			break;
 		case FEvent::EType::MouseMove:
+			bMouseSeen = true;
 			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
 			if (Event.DX != 0.0f || Event.DY != 0.0f)
 			{
@@ -424,6 +486,7 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 			MessageHandler->OnMouseMove();
 			break;
 		case FEvent::EType::Wheel:
+			bMouseSeen = true;
 			MessageHandler->OnMouseWheel(Event.DY, FVector2D(Event.X, Event.Y));
 			break;
 		case FEvent::EType::TouchStart:
