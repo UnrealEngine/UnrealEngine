@@ -9,6 +9,8 @@
 
 class FMeshPartValidator;
 class FMeshPartValidatorCumulative;
+class UBodySetup;
+struct FKAggregateGeom;
 
 USTRUCT(MinimalAPI)
 struct FMeshPartAssetBodyAssociation
@@ -162,6 +164,30 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 
 	virtual void PostLoad() override;
+
+#if WITH_EDITOR
+	// Re-resolves every physics association's indices against the outer static mesh's body setup on every save and
+	// cook, so indices left wrong by a collision edit made without the Mesh Part Manager open are corrected.
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+#endif
+
+	/**
+	 * Re-derives every physics association's BodyIndex and ShapeIndex from its names. The names are the associations'
+	 * identity; the indices only cache where those names sit in BodySetups (body index = position in BodySetups). A
+	 * claim whose body or shape is gone keeps its entry, with INDEX_NONE, and claims nothing.
+	 * @param BodySetups The outer mesh's bodies, in body index order.
+	 * @param bModify Call Modify() before the first change, so the fix joins an open transaction.
+	 * @return Whether any index changed.
+	 */
+	UE_API bool ResolvePhysicsAssociationIndices(TConstArrayView<const UBodySetup*> BodySetups, bool bModify);
+
+	/**
+	 * The FKAggregateGeom::GetElement index of the shape named ShapeName, or INDEX_NONE when no shape has that name. While
+	 * several shapes share the name, a claim is ambiguous by name: PreferredIndex (the index stored with it) is kept if it
+	 * is one of them, otherwise the first is used. Does not use FKAggregateGeom::GetElementIndexByName, which gives wrong
+	 * indices for the shapes stored after the skinned level sets.
+	 */
+	UE_API static int32 FindShapeIndexByName(const FKAggregateGeom& AggGeom, FName ShapeName, int32 PreferredIndex = INDEX_NONE);
 };
 
 #undef UE_API

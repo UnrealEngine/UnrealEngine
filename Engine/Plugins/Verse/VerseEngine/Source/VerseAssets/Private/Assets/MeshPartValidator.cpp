@@ -33,14 +33,22 @@ void FMeshPartValidatorPhysics::AddPart(const FMeshPartAssetAssociation& Part)
 {
 	FStoredPart& StoredPart = StoredParts.FindOrAdd(Part.Name);
 
+	// An association whose body or shape is no longer on the mesh is stored with INDEX_NONE. It is kept (the user
+	// releases it explicitly) but claims nothing, so two such stale associations never overlap.
 	for (const FMeshPartAssetPhysicsBodyAssociation& BodyAssoc : Part.PhysicsBodyAssociations)
 	{
-		StoredPart.BodyClaims.Add(BodyAssoc.BodyIndex);
+		if (BodyAssoc.BodyIndex != INDEX_NONE)
+		{
+			StoredPart.BodyClaims.Add(BodyAssoc.BodyIndex);
+		}
 	}
 
 	for (const FMeshPartAssetPhysicsShapeAssociation& ShapeAssoc : Part.PhysicsShapeAssociations)
 	{
-		StoredPart.ShapeClaims.FindOrAdd(ShapeAssoc.BodyIndex).Add(ShapeAssoc.ShapeIndex);
+		if (ShapeAssoc.BodyIndex != INDEX_NONE && ShapeAssoc.ShapeIndex != INDEX_NONE)
+		{
+			StoredPart.ShapeClaims.FindOrAdd(ShapeAssoc.BodyIndex).Add(ShapeAssoc.ShapeIndex);
+		}
 	}
 }
 

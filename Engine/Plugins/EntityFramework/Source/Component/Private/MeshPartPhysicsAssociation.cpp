@@ -31,14 +31,26 @@ namespace verse
 		// This was why the deprecated FMeshPartAssetBodyAssociation was split into FMeshPartAssetPhysicsBodyAssociation + FMeshPartAssetPhysicsShapeAssociation
 		// While this still works, it should better match the serialized data in future
 
+		// An association whose body or shape is no longer on the mesh is stored with INDEX_NONE. The editor keeps it
+		// for the user to release, but it claims nothing, matching FMeshPartValidatorPhysics::AddPart.
 		PerBodyData.Reserve(BodyAssociations.Num());
 		for (const FMeshPartAssetPhysicsBodyAssociation& BodyAssoc : BodyAssociations)
 		{
+			if (BodyAssoc.BodyIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
 			PerBodyData.Add({ BodyAssoc.BodyIndex, true, TArray<int32>{} });
 		}
 
 		for (const FMeshPartAssetPhysicsShapeAssociation& ShapeAssoc : ShapeAssociations)
 		{
+			if (ShapeAssoc.BodyIndex == INDEX_NONE || ShapeAssoc.ShapeIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
 			FPerBody* Existing = Algo::FindBy(PerBodyData, ShapeAssoc.BodyIndex, &FPerBody::BodyIndex);
 			if (Existing)
 			{

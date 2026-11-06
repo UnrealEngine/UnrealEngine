@@ -4,6 +4,7 @@
 #include "Assets/MeshPartValidator.h"
 #include "Engine/StaticMesh.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 #define LOCTEXT_NAMESPACE "MeshPartAssetUserData"
@@ -51,7 +52,7 @@ static FName GetUniqueShapeNameForMigration(const UBodySetup* BodySetup)
 	FName Name(BaseName);
 	int32 Number = 0;
 
-	while (BodySetup->AggGeom.GetElementIndexByName(Name) != INDEX_NONE)
+	while (UMeshPartAssetUserData::FindShapeIndexByName(BodySetup->AggGeom, Name) != INDEX_NONE)
 	{
 		++Number;
 		Name.SetNumber(Number);
@@ -173,6 +174,87 @@ void UMeshPartAssetUserData::PostLoad()
 			// Intentionally no asset dirtying
 		}
 	}
+}
+
+#if WITH_EDITOR
+void UMeshPartAssetUserData::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+	// Skeletal meshes (and any other outer) keep their indices: only a static mesh has a single body setup to resolve against.
+	const UStaticMesh* StaticMesh = Cast<UStaticMesh>(GetOuter());
+	const UBodySetup* BodySetup = StaticMesh ? StaticMesh->GetBodySetup() : nullptr;
+	if (!BodySetup)
+	{
+		return;
+	}
+
+	// Saving is not an edit: no transaction, no Modify().
+	ResolvePhysicsAssociationIndices(MakeArrayView(&BodySetup, 1), /*bModify*/ false);
+}
+#endif
+
+int32 UMeshPartAssetUserData::FindShapeIndexByName(const FKAggregateGeom& AggGeom, const FName ShapeName, const int32 PreferredIndex)
+{
+	// Walk GetElement's own order rather than GetElementIndexByName, whose running offset skips the skinned level sets.
+	int32 FirstMatch = INDEX_NONE;
+	const int32 ElementCount = AggGeom.GetElementCount();
+	for (int32 ElementIndex = 0; ElementIndex < ElementCount; ++ElementIndex)
+	{
+		const FKShapeElem* Elem = AggGeom.GetElement(ElementIndex);
+		if (!Elem || Elem->GetName() != ShapeName)
+		{
+			continue;
+		}
+		if (ElementIndex == PreferredIndex)
+		{
+			return ElementIndex;
+		}
+		if (FirstMatch == INDEX_NONE)
+		{
+			FirstMatch = ElementIndex;
+		}
+	}
+	return FirstMatch;
+}
+
+bool UMeshPartAssetUserData::ResolvePhysicsAssociationIndices(TConstArrayView<const UBodySetup*> BodySetups, const bool bModify)
+{
+	const auto FindBodyIndex = [BodySetups](const FName BodyName) -> int32
+		{
+			return BodySetups.IndexOfByPredicate([BodyName](const UBodySetup* BodySetup) { return BodySetup && FName(BodySetup->GetName()) == BodyName; });
+		};
+
+	bool bChanged = false;
+	const auto SetIndex = [this, bModify, &bChanged](int32& StoredIndex, const int32 ResolvedIndex)
+		{
+			if (StoredIndex == ResolvedIndex)
+			{
+				return;
+			}
+			if (bModify && !bChanged)
+			{
+				Modify();
+			}
+			bChanged = true;
+			StoredIndex = ResolvedIndex;
+		};
+
+	// Only the indices change: the names are the associations' identity (operator==, GetTypeHash). Entries are never dropped.
+	for (FMeshPartAssetAssociation& MeshPart : MeshPartAssetAssociations)
+	{
+		for (FMeshPartAssetPhysicsBodyAssociation& BodyAssoc : MeshPart.PhysicsBodyAssociations)
+		{
+			SetIndex(BodyAssoc.BodyIndex, FindBodyIndex(BodyAssoc.BodyName));
+		}
+		for (FMeshPartAssetPhysicsShapeAssociation& ShapeAssoc : MeshPart.PhysicsShapeAssociations)
+		{
+			const int32 BodyIndex = FindBodyIndex(ShapeAssoc.BodyName);
+			SetIndex(ShapeAssoc.BodyIndex, BodyIndex);
+			SetIndex(ShapeAssoc.ShapeIndex, BodyIndex != INDEX_NONE ? FindShapeIndexByName(BodySetups[BodyIndex]->AggGeom, ShapeAssoc.ShapeName, ShapeAssoc.ShapeIndex) : INDEX_NONE);
+		}
+	}
+	return bChanged;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
