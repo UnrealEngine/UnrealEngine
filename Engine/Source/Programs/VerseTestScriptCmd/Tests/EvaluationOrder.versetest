@@ -162,3 +162,60 @@ assert:
     Pair := MakeIncreasingIntPair[State.NextCount(), State.NextCount()]
     Pair.First = 1
     Pair.Second = 2
+
+
+# Test that a method's receiver is read before a later argument replaces it.
+initial_receiver := class(capturer):
+    Capture<override>(State:mutable_state, First:int, Second:int)<transacts>:[]int =
+        array{100, First, Second}
+
+receiver_holder := class:
+    var Receiver:capturer = initial_receiver{}
+
+    ReplaceReceiver()<transacts>:int =
+        set Receiver = capturer{}
+        0
+
+assert:
+    State := mutable_state{}
+    Holder := receiver_holder{}
+    Result := Holder.Receiver.Capture(State, State.NextCount(), Holder.ReplaceReceiver())
+    Result = array{100, 1, 0}
+    Holder.Receiver.Capture(State, 2, 3) = array{2, 3}
+
+
+# Test that a callee expression is evaluated before the arguments.
+GetCallee(State:mutable_state)<transacts>:type{_(:int, :int)<computes>:[]int} =
+    State.NextCount()
+    CaptureArguments
+
+assert:
+    State := mutable_state{}
+    Result := GetCallee(State)(State.NextCount(), State.NextCount())
+    Result = array{2, 3}
+
+
+# Test that order of evaluation is correct for coroutine method arguments.
+coroutine_receiver := class:
+    Store(State:mutable_state, First:int, Second:int)<suspends>:void =
+        set State.Received = array{First, Second}
+
+TestCoroutineMethodArguments()<suspends>:void =
+    State := mutable_state{}
+    Receiver := coroutine_receiver{}
+    Receiver.Store(State, State.NextCount(), State.NextCount())
+    State.Received = array{1, 2} or Err("expected the arguments in call order")
+
+assert:
+    spawn{TestCoroutineMethodArguments()}
+
+
+# Test that a constructor can be called without arguments.
+MakeDefaultIntPair<constructor>()<transacts> := int_pair:
+    First := 7
+    Second := 11
+
+assert:
+    Pair := MakeDefaultIntPair()
+    Pair.First = 7
+    Pair.Second = 11

@@ -3750,30 +3750,15 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitAssignment(const uLang::CExprAss
 FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationArguments(const uLang::CExprInvocation* Expr)
 {
 	const uLang::CExpressionBase* Argument = Expr->GetArgument().Get();
-	const uLang::CExpressionBase* Callee = Expr->GetCallee().Get();
-	if (Argument->GetNodeType() != uLang::EAstNodeType::Invoke_MakeTuple ||
-		Callee->GetNodeType() != uLang::EAstNodeType::Identifier_Function)
+	if (Argument->GetNodeType() != uLang::EAstNodeType::Invoke_MakeTuple)
 	{
 		return EmitExpression_Internal(Argument, (FProperty*)EResultDestination::Stack);
 	}
 
 	const uLang::CExprMakeTuple& ArgumentTuple = static_cast<const uLang::CExprMakeTuple&>(*Argument);
-	const uLang::CFunction& CalleeFunction = static_cast<const uLang::CExprIdentifierFunction&>(*Callee)._Function;
-	const bool bIsModuleFunction = CalleeFunction._EnclosingScope.GetLogicalScope().GetKind() == uLang::CScope::EKind::Module;
-	if (ArgumentTuple.SubExprNum() < 2 || (!bIsModuleFunction && !GetExplicitSelfFunction(Expr->GetCallee())))
+	if (ArgumentTuple.SubExprNum() == 1)
 	{
 		return EmitExpression_Internal(Argument, (FProperty*)EResultDestination::Stack);
-	}
-
-	// UHT-generated code unpacks the tuple for UHT-imported natives; only VNI natives are known to read it by value.
-	if (CalleeFunction.IsNative())
-	{
-		const FSolarisScopeBindingData* OwnerBinding = ClassDatabase.FindBindingDataForScope(CalleeFunction.GetParentScope());
-		ULANG_ASSERTF(OwnerBinding, "Attempted to emit function call without associated binding data.");
-		if (OwnerBinding->ImportType == ESolarisImportType::UHT)
-		{
-			return EmitExpression_Internal(Argument, (FProperty*)EResultDestination::Stack);
-		}
 	}
 
 	const uLang::CTupleType& TupleType = ArgumentTuple.GetResultType(*Program)->GetNormalType().AsChecked<uLang::CTupleType>();
@@ -3784,6 +3769,14 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationArguments(const uLang:
 	ScriptWriter << EX_StructConst;
 	ScriptWriter << static_cast<UObject*>(ArgumentStruct);
 	ScriptWriter << ArgumentStruct->GetStructureSize();
+	if (ArgumentTuple.SubExprNum() == 0)
+	{
+		// The empty tuple's reflected struct includes a padding byte.
+		ULANG_ASSERTF(ArgumentStruct->ChildProperties && ArgumentStruct->ChildProperties->IsA<FByteProperty>() && !ArgumentStruct->ChildProperties->Next,
+			"Empty tuple struct must contain only the padding byte.");
+		ScriptWriter << EX_ByteConst;
+		ScriptWriter << uint8(0);
+	}
 	for (uLang::CExpressionBase* ElementExpr : ArgumentTuple.GetSubExprs())
 	{
 		if (EmitExpression_Internal(ElementExpr, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
