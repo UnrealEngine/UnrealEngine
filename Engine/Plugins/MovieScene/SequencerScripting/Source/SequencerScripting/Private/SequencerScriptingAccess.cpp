@@ -14,6 +14,9 @@
 #include "Containers/Map.h"
 #include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
 #include "IAssetTools.h"
 #include "Misc/NamePermissionList.h"
 #include "Templates/SharedPointer.h"
@@ -135,6 +138,56 @@ namespace
 		default:
 			return true;
 		}
+	}
+
+	/** Checks each referenced object's access and the asset reference filter for ReferencingObject's asset, with ReferenceProperties on that referencer. */
+	bool IsReferenceAllowed(const UObject* ReferencingObject, TConstArrayView<const UObject*> ReferencedObjects, EAssetReferenceFilterProperties ReferenceProperties, FString& OutError)
+	{
+		const UObject* ReferencingAsset = AssetScriptingUtils::GetOwningAsset(ReferencingObject);
+		TSharedPtr<IAssetReferenceFilter> Filter;
+		bool bMadeFilter = false;
+		for (const UObject* ReferencedObject : ReferencedObjects)
+		{
+			const UObject* ReferencedAsset = AssetScriptingUtils::GetOwningAsset(ReferencedObject);
+			if (!ReferencedAsset)
+			{
+				continue;
+			}
+
+			switch (AssetScriptingUtils::GetAssetAccess(*ReferencedAsset, /* bRequireWritable */ false))
+			{
+			case AssetScriptingUtils::EAssetAccess::PathNotAllowed:
+				OutError = FString::Printf(TEXT("The path of %s is not allowed in this editor"), *ReferencedAsset->GetName());
+				return false;
+			case AssetScriptingUtils::EAssetAccess::NotVisible:
+				OutError = FString::Printf(TEXT("%s is not visible in this editor"), *ReferencedAsset->GetName());
+				return false;
+			default:
+				break;
+			}
+
+			if (ReferencingAsset && ReferencingAsset->GetPackage() == ReferencedAsset->GetPackage())
+			{
+				continue;
+			}
+			// Made as AssetScriptingUtils::PassesAssetReferenceFilter makes it, once for all the referenced objects.
+			if (!bMadeFilter && GEditor)
+			{
+				FAssetReferenceFilterContext FilterContext;
+				FilterContext.AddReferencingAsset(ReferencingAsset, FAssetData::ECreationFlags::None, ReferenceProperties);
+				Filter = GEditor->MakeAssetReferenceFilter(FilterContext);
+			}
+			bMadeFilter = true;
+			FText FailureReason;
+			if (Filter && !Filter->PassesFilter(FAssetData(ReferencedAsset), &FailureReason))
+			{
+				OutError = FailureReason.IsEmpty()
+					? FString::Printf(TEXT("A reference to %s is not allowed"), *ReferencedAsset->GetName())
+					: FString::Printf(TEXT("A reference to %s is not allowed: %s"), *ReferencedAsset->GetName(), *FailureReason.ToString());
+				return false;
+			}
+		}
+		return true;
 	}
 }
 #endif
@@ -297,41 +350,52 @@ namespace UE::SequencerScripting
 		return true;
 	}
 
+	bool IsAssetReferenceAllowedForScripting(const UObject* ReferencingObject, const UObject* ReferencedObject, FString& OutError)
+	{
+		return IsAssetReferenceAllowedForScripting(ReferencingObject, MakeArrayView(&ReferencedObject, 1), OutError);
+	}
+
+	bool IsAssetReferenceAllowedForScripting(const UObject* ReferencingObject, TConstArrayView<const UObject*> ReferencedObjects, FString& OutError)
+	{
+		OutError.Reset();
+#if WITH_EDITOR
+		return IsReferenceAllowed(ReferencingObject, ReferencedObjects, EAssetReferenceFilterProperties::None, OutError);
+#else
+		return true;
+#endif
+	}
+
 	bool CheckAssetReferenceForScripting(const UObject* ReferencingObject, const UObject* ReferencedObject)
 	{
+		FString Error;
+		if (!IsAssetReferenceAllowedForScripting(ReferencingObject, ReferencedObject, Error))
+		{
+			RaiseScriptingChannelError(Error);
+			return false;
+		}
+		return true;
+	}
+
+	bool IsAnimSequenceLinkAllowedForScripting(const UObject* LevelSequence, const UObject* AnimSequence, FString& OutError)
+	{
+		OutError.Reset();
 #if WITH_EDITOR
-		const UObject* ReferencedAsset = AssetScriptingUtils::GetOwningAsset(ReferencedObject);
-		if (!ReferencedAsset)
-		{
-			return true;
-		}
-
-		switch (AssetScriptingUtils::GetAssetAccess(*ReferencedAsset, /* bRequireWritable */ false))
-		{
-		case AssetScriptingUtils::EAssetAccess::PathNotAllowed:
-			RaiseScriptingChannelError(FString::Printf(TEXT("The path of %s is not allowed in this editor"), *ReferencedAsset->GetName()));
-			return false;
-		case AssetScriptingUtils::EAssetAccess::NotVisible:
-			RaiseScriptingChannelError(FString::Printf(TEXT("%s is not visible in this editor"), *ReferencedAsset->GetName()));
-			return false;
-		default:
-			break;
-		}
-
-		const UObject* ReferencingAsset = AssetScriptingUtils::GetOwningAsset(ReferencingObject);
-		if (ReferencingAsset && ReferencingAsset->GetPackage() == ReferencedAsset->GetPackage())
-		{
-			return true;
-		}
-		FText FailureReason;
-		if (!AssetScriptingUtils::PassesAssetReferenceFilter(ReferencingAsset, FAssetData(ReferencedAsset), &FailureReason))
-		{
-			RaiseScriptingChannelError(FailureReason.IsEmpty()
-				? FString::Printf(TEXT("A reference to %s is not allowed"), *ReferencedAsset->GetName())
-				: FailureReason.ToString());
-			return false;
-		}
+		const EAssetReferenceFilterProperties LinkProperties = EAssetReferenceFilterProperties::EditorOnly | EAssetReferenceFilterProperties::Soft;
+		return IsReferenceAllowed(LevelSequence, MakeArrayView(&AnimSequence, 1), LinkProperties, OutError)
+			&& IsReferenceAllowed(AnimSequence, MakeArrayView(&LevelSequence, 1), LinkProperties, OutError);
+#else
+		return true;
 #endif
+	}
+
+	bool CheckAnimSequenceLinkForScripting(const UObject* LevelSequence, const UObject* AnimSequence)
+	{
+		FString Error;
+		if (!IsAnimSequenceLinkAllowedForScripting(LevelSequence, AnimSequence, Error))
+		{
+			RaiseScriptingChannelError(Error);
+			return false;
+		}
 		return true;
 	}
 }

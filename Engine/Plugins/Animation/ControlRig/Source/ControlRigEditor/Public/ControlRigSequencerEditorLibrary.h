@@ -120,7 +120,7 @@ struct FArrayOfRigControlValues
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
 	TArray<FRigControlValue> Values;
 
-	//cached value, may be empty but will be set after UControlRigSequencerEditorLibrary::GetControlValues
+	//cached element used while UControlRigSequencerEditorLibrary::GetControlValues runs; null when it returns
 	FRigControlElement* CachedElement = nullptr;
 };
 
@@ -144,7 +144,7 @@ struct FArrayOfRigControlTransforms
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
 	TArray<FTransform> Transforms;
 
-	//cached value, may be empty but will be set after UControlRigSequencerEditorLibrary::BatchGetControlTransforms or BatchSetControlTransforms
+	//cached element used while UControlRigSequencerEditorLibrary::BatchGetControlTransforms or BatchSetControlTransforms runs; null when BatchGetControlTransforms returns
 	FRigControlElement* CachedElement = nullptr;
 };
 
@@ -621,6 +621,8 @@ public:
 	* and runtime-asset-based branches of FControlRigAssetStrongReference. Track lookup matches by exact
 	* class for the class branch, and by URigVMHost::GeneratedBy identity for the asset branch.
 	* Creating a track activates Animation Mode in the level editor.
+	* Raises instead of creating a track when the editor's asset reference filter refuses a reference from the level sequence to
+	* the rig (as in UEFN).
 	* @param World Unused
 	* @param LevelSequence The LevelSequence to find or create the track in; the binding must belong to it
 	* @param InRef Strong reference identifying the Control Rig (class or runtime asset)
@@ -726,8 +728,9 @@ public:
 	 * @param InTrackCreationCallback  How to create the underlying parameter track. Receives the
 	 *                                 binding GUID and returns the new track. Pass nullptr to use
 	 *                                 the default binding-owned track creation.
-	 * @return  The newly created CR parameter track, or nullptr on failure. Several
-	 *          rejection paths return silently, so don't rely on a log line to diagnose it.
+	 * @return  The newly created CR parameter track, or nullptr on failure. A rig the asset reference
+	 *          filter refuses raises when called from a script and logs an error otherwise; several
+	 *          other rejection paths return silently, so don't rely on a log line to diagnose them.
 	 */
 	static UE_API UMovieSceneControlRigParameterTrack* AddControlRigToBinding(
 		ULevelSequence* LevelSequence,
@@ -738,7 +741,14 @@ public:
 		TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback);
 
 	/**
+	 * Whether LevelSequence may reference the rig InRef identifies, the check AddControlRigToBinding makes before adding it.
+	 * Sets OutError when it may not; raises nothing.
+	 */
+	static UE_API bool IsControlRigReferenceAllowed(const ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, FString& OutError);
+
+	/**
 	* Find or create a Control Rig track for each Control Rig component on the bound actor
+	* Raises, adding no track, when the editor's asset reference filter refuses a rig that needs a new track (as in UEFN).
 	* @param World The world used to spawn into temporarily if binding is a spawnable
 	* @param LevelSequence The LevelSequence to find or create the tracks in; the binding must belong to it
 	* @param InBinding The binding (actor binding) whose Control Rig components get tracks
@@ -752,6 +762,8 @@ public:
 	 * USequencerToolsFunctionLibrary::ExportAnimSequence when you may be exporting an anim sequence from a Spawnable that can't be created dynamically
 	 * in a closed system.
 	 *
+	 * With bCreateLink, raises, changing nothing, when the level sequence is read-only or the editor's asset reference filter
+	 * refuses a link between the level sequence and the AnimSequence (as in UEFN).
 	 * @param AnimSequence The existing AnimSequence asset to write into
 	 * @param ExportOption The export options for the sequence, or null for defaults
 	 * @param Binding Binding to export; must belong to the focused sequence and have a skeletal mesh component
@@ -784,8 +796,9 @@ public:
 	* Set a linked Anim Sequence's export settings, as Edit in Sequencer's Modify Level Sequence Link Settings does; the link's binding
 	* and Anim Sequence path are kept. Turning bAutoBake on adds the linked animation track that bakes when the level sequence is saved,
 	* as Add Auto Bake does; turning it off removes it.
-	* Raises a script error if the binding has no level sequence, the Anim Sequence is null or not linked to the binding, or bAutoBake
-	* changes while the level sequence is not open in Sequencer.
+	* Raises a script error if the binding has no level sequence, the Anim Sequence is null or not linked to the binding, bAutoBake
+	* changes while the level sequence is not open in Sequencer, or bAutoBake turns on and the editor's asset reference filter refuses
+	* a reference from the level sequence to the Anim Sequence (as in UEFN).
 	* @param Binding The binding
 	* @param AnimSequence The linked Anim Sequence
 	* @param Settings The export settings
@@ -849,8 +862,8 @@ public:
 	/**
 	 * Same as AddAutoBake, but links pre-created anim sequences instead of prompting for new ones.
 	 * No asset creation or export options dialogs are shown. Everything is validated first: if anything is invalid an error is
-	 * raised and nothing is changed. That includes a binding that already has a linked anim sequence, or a null, incompatible,
-	 * repeated or already linked anim sequence.
+	 * raised and nothing is changed. That includes a binding that already has a linked anim sequence, a null, incompatible,
+	 * repeated or already linked anim sequence, or an anim sequence the editor's asset reference filter refuses to link (as in UEFN).
 	 * The anim sequences are only linked, not baked here: like AddAutoBake the level sequence is dirtied and the auto-bake runs when
 	 * the linked track is toggled to, overwriting each anim sequence. The current export options are recorded on the link.
 	 * To undo this for a binding, call DeleteLinkedAnimTrack, which removes the recorder, the link and the linked track.
@@ -944,6 +957,8 @@ public:
 	* and disabling its skeletal animation track. Handles both the class-based and runtime-asset-based branches of FControlRigAssetStrongReference.
 	* The rig needs a backwards solve event unless it is an FK rig. For the bake dialog's Smart Reduce or Bake reduce types, pass
 	* bReduceKeys false, then call SmartReduceSection or BakeKeys on the new section (FindControlRigTracks finds its track).
+	* Raises, changing nothing, when the editor's asset reference filter refuses a reference from the level sequence to the rig
+	* (as in UEFN).
 	* @param World The active world
 	* @param LevelSequence The LevelSequence we are baking; the binding must belong to it
 	* @param InRef Strong reference identifying the Control Rig (class or runtime asset)
@@ -1359,7 +1374,7 @@ public:
 	* Set from Control transforms for different controls in the specified space at different frames
 	* @param LevelSequence Level sequence to key; it must be open and focused in Sequencer. If null the focused sequence is used
 	* @param ControlRig The ControlRig
-	* @param Controls The set of Controls with their transforms, the CachedElements may get set on this if not set
+	* @param Controls The set of Controls with their transforms
 	* @param Frames Times to set the transforms; each control must have one transform per frame
 	* @param Space Local sets each control's value (relative to its parent and offset); Global sets Control Rig (component) space, not world space
 	* @param OptionalSectionToSet The section that should get the keys, if not set, it will use the current section to key setup on the track.
@@ -2207,8 +2222,8 @@ public:
 	* When the track's sequence is focused in Sequencer, a rig with no bound object is bound to the track's skeletal mesh and initialized,
 	* and the new rig replaces the old one in Sequencer and Animation Mode, so setting its values keys it. The new rig is constructed with the
 	* track's settings and rotation order overrides, and the controls selected on the old rig are selected on it. One undoable step.
-	* Raises a script error if the track is not a writable Control Rig track, the rig is already on it or on another track, or one is layered
-	* and the other is not.
+	* Raises a script error if the track is not a writable Control Rig track, the rig is already on it or on another track, one is layered
+	* and the other is not, or the editor's asset reference filter refuses a reference from the track's sequence to the rig's asset (as in UEFN).
 	* ReplaceControlRigFromReference creates the new rig from a Control Rig class or asset.
 	* @param InControlRigTrack ControlRigTrack to replace
 	* @param NewControlRig ControlRig to put on track
@@ -2225,7 +2240,8 @@ public:
 	* When the track's sequence is focused in Sequencer, the new rig is bound to the track's skeletal mesh and replaces the old one in
 	* Sequencer and Animation Mode, so it can be read and keyed at once. One undoable step.
 	* Raises a script error if the track is not a writable Control Rig track, the reference is not a Control Rig class or asset,
-	* or the track is layered and the new rig is not an FK rig and has no backwards solve event.
+	* the track is layered and the new rig is not an FK rig and has no backwards solve event, or the editor's asset reference filter
+	* refuses a reference from the track's sequence to the rig (as in UEFN).
 	* @param InTrack The Control Rig track
 	* @param InRef The Control Rig class or asset to create the new rig from
 	* @return The new Control Rig
@@ -2817,7 +2833,8 @@ public:
 
 	/**
 	* Create a pose asset from a Control Rig's controls, as the Pose Library's Create Pose does; a unique name is used if the asset exists.
-	* Raises a script error if the Control Rig is null, the path is not a valid long package path, or bUseAllControls is false and no control is selected.
+	* Raises a script error if the Control Rig is null, the path is not a valid long package path, the folder is not visible or not
+	* writable in this editor (as in UEFN), or bUseAllControls is false and no control is selected.
 	* @param ControlRig The Control Rig to read
 	* @param PackagePath The folder, for example /Game/Poses
 	* @param AssetName The asset name
@@ -2943,7 +2960,9 @@ public:
 	* ShapeName, ShapeColor or ShapeTransform; Anim Details' names DisplayName, Shape->bVisible, Shape->Name, Shape->Color and
 	* Shape->Transform are accepted too.
 	* Raises a script error if overrides are disabled (ControlRig.Overrides), the Control Rig is null, the control does not exist,
-	* the path is not a setting of the control, or Value cannot be read as that setting.
+	* the path is not a setting of the control, Value cannot be read as that setting, the override asset to edit is read-only, or an
+	* override asset must be created and the rig has no asset or the developer folder is not visible or not writable in this editor
+	* (as in UEFN).
 	* @param ControlRig The Control Rig
 	* @param ControlName The control
 	* @param PropertyPath The control setting
@@ -2955,7 +2974,8 @@ public:
 	/**
 	* Remove a control setting override from the Control Rig's override assets, as Anim Details' Clear Override does, and reconstruct
 	* the rig so the setting returns to the rig's value.
-	* Raises a script error if the Control Rig is null.
+	* Raises a script error, removing nothing, if the Control Rig is null or an override asset holding the override is read-only
+	* in this editor (as in UEFN).
 	* @param ControlRig The Control Rig
 	* @param ControlName The control
 	* @param PropertyPath The control setting, in the forms SetControlRigOverride takes
