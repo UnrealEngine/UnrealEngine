@@ -11,7 +11,7 @@ change the other settings in its own copy of the template.
 | Meta | Default | Meaning |
 |---|---|---|
 | `ue-project` | `%UE_PROJECT%` | the project name; a page without one shows an error card |
-| `ue-args` | `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1` | UE switches every load gets (Chrome stops at about 76 Workers) |
+| `ue-args` | `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25 -NoLogThread` | UE switches every load gets (Chrome stops at about 76 Workers; 1.25 keeps a standby worker per task queue inside the pthread pool) |
 | `ue-max-dpr` | `1` | device pixels per CSS pixel for the render target |
 | `ue-start` | `auto` | `auto`: the cover lifts when the game is ready; `click`: it waits for a click (the gesture for sound and pointer lock) |
 | `ue-hint` | empty | key hint shown while playing, `Esc=Menu;Tab=Controls`; none by default |
