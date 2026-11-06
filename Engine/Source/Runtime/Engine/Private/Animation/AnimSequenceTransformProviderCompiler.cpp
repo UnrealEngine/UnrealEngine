@@ -914,11 +914,18 @@ FIoHash UAnimSequenceTransformProviderData::BeginCacheDerivedData(const ITargetP
 		return KeyHash;
 	}
 
-	CachedData = {};
-
 	FAnimSequenceTransformProviderCachedData* TargetData = nullptr;
 	if (TargetPlatform->IsRunningPlatform())
 	{
+		// Every running platform task writes into CachedData, so a task still building a previous key has to finish first.
+		TPimplPtr<FAnimSequenceTransformProviderBuildAsyncCacheTask> PreviousTask;
+		if (CacheTasksByKeyHash.RemoveAndCopyValue(DataKeyHash, PreviousTask))
+		{
+			PreviousTask->Cancel();
+			PreviousTask->Wait();
+		}
+
+		CachedData = {};
 		DataKeyHash = KeyHash;
 		TargetData = &CachedData;
 	}
