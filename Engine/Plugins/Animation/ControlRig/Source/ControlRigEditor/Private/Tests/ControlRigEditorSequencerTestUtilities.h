@@ -19,6 +19,7 @@
 #include "EditorModeManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "ISequencer.h"
 #include "KeyParams.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -96,6 +97,31 @@ namespace UE::ControlRigEditor::Tests
 	{
 		return Errors.ContainsByPredicate([Text](const FString& Error) { return Error.Contains(Text); });
 	}
+
+	/** Sets the ControlRig.Overrides console variable while alive and restores it after. */
+	struct FScopedOverridesEnabled
+	{
+		explicit FScopedOverridesEnabled(bool bInEnabled)
+			: Variable(IConsoleManager::Get().FindConsoleVariable(TEXT("ControlRig.Overrides")))
+		{
+			if (Variable)
+			{
+				bWasEnabled = Variable->GetBool();
+				Variable->Set(bInEnabled, ECVF_SetByCode);
+			}
+		}
+
+		~FScopedOverridesEnabled()
+		{
+			if (Variable)
+			{
+				Variable->Set(bWasEnabled, ECVF_SetByCode);
+			}
+		}
+
+		IConsoleVariable* Variable = nullptr;
+		bool bWasEnabled = false;
+	};
 
 	/** Restores the level sequence open in Sequencer, and whether Animation Mode was active, as they were when this was constructed. */
 	struct FRestoreOpenSequence

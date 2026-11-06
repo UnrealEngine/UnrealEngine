@@ -2,6 +2,8 @@
 
 #include "Sequencer/Scripting/ControlRigScriptingAccess.h"
 
+#include "AssetScriptingUtils.h"
+#include "ControlRigAssetReference.h"
 #include "CoreGlobals.h"
 #include "Misc/AssertionMacros.h"
 #include "MovieScene.h"
@@ -93,6 +95,60 @@ namespace UE::ControlRigEditor::Scripting
 			return false;
 		}
 		return true;
+	}
+
+	bool CheckAssetReference(const UObject* Referencing, const UObject* Referenced, const TCHAR* FunctionName)
+	{
+		return CheckAssetReferences(Referencing, MakeArrayView(&Referenced, 1), FunctionName);
+	}
+
+	bool CheckAssetReferences(const UObject* Referencing, TConstArrayView<const UObject*> Referenced, const TCHAR* FunctionName)
+	{
+		FString Error;
+		if (!UE::SequencerScripting::IsAssetReferenceAllowedForScripting(Referencing, Referenced, Error))
+		{
+			RaiseError(FString::Printf(TEXT("%s: %s"), FunctionName, *Error));
+			return false;
+		}
+		return true;
+	}
+
+	bool CheckLinkReferences(const UObject* LevelSequence, const UObject* AnimSequence, const TCHAR* FunctionName)
+	{
+		FString Error;
+		if (!UE::SequencerScripting::IsAnimSequenceLinkAllowedForScripting(LevelSequence, AnimSequence, Error))
+		{
+			RaiseError(FString::Printf(TEXT("%s: %s"), FunctionName, *Error));
+			return false;
+		}
+		return true;
+	}
+
+	const UObject* GetRigReferenceAsset(const FControlRigAssetStrongReference& Reference)
+	{
+		if (const UObject* EditorAsset = Reference.GetEditorAsset())
+		{
+			return EditorAsset;
+		}
+		return Reference.Get();
+	}
+
+	bool CheckNewAsset(const FString& ObjectPath, const TCHAR* FunctionName)
+	{
+		switch (AssetScriptingUtils::GetNewAssetAccess(ObjectPath))
+		{
+		case AssetScriptingUtils::EAssetAccess::PathNotAllowed:
+			RaiseError(FString::Printf(TEXT("%s: The asset path '%s' is not allowed in this editor"), FunctionName, *ObjectPath));
+			return false;
+		case AssetScriptingUtils::EAssetAccess::NotVisible:
+			RaiseError(FString::Printf(TEXT("%s: The folder of '%s' is not visible in this editor"), FunctionName, *ObjectPath));
+			return false;
+		case AssetScriptingUtils::EAssetAccess::ReadOnly:
+			RaiseError(FString::Printf(TEXT("%s: The folder of '%s' is not writable in this editor"), FunctionName, *ObjectPath));
+			return false;
+		default:
+			return true;
+		}
 	}
 
 	UMovieScene* CheckMovieScene(const UMovieSceneSequence* Sequence, bool bRequireWritable, const TCHAR* FunctionName)
