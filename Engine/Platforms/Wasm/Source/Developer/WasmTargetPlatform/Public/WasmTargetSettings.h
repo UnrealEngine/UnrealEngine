@@ -42,6 +42,16 @@ enum class EWasmPersistentStorage : uint8
 	Never,
 };
 
+/** How the engine runs on one class of device (the page passes -nothreading for SingleThreaded) */
+UENUM(BlueprintType)
+enum class EWasmThreadingMode : uint8
+{
+	/** One thread: no task-graph workers, render or audio threads (the fewest Workers and the least memory) */
+	SingleThreaded,
+	/** The engine's threads, each a Web Worker with its own instance of the module */
+	Threaded,
+};
+
 /** What a link's ?args= may pass to the engine (the arguments go first on the command line) */
 UENUM(BlueprintType)
 enum class EWasmQueryArgs : uint8
@@ -179,6 +189,53 @@ public:
 	/** Cook the desktop renderer tier (SP_WEBGPU_SM5) beside the mobile tier; the page picks one per GPU */
 	UPROPERTY(EditAnywhere, config, Category = "Renderer")
 	bool bTargetDesktopTier = false;
+
+	// ---- Threading and sound ------------------------------------------------------------------------------------------
+	// Per device class, read by the page (wasm-compat.js threading()) from the metas UAT writes: ue-threads-ios|android|desktop
+	// (single, threaded), ue-sound-* (1, 0) and ue-pool-* (0: automatic). A link's ?threads=1|0 and ?sound=1|0 override them
+
+	/** iPhone and iPad (iPadOS's desktop-class Safari too). SingleThreaded by default: WebKit copies the module's data and table
+	 *  into every pthread's Worker and the tab's memory limit allows few. A link's ?threads=1 or ?threads=0 overrides it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Threading"))
+	EWasmThreadingMode IOSThreadingMode = EWasmThreadingMode::SingleThreaded;
+
+	/** Sound on iPhone and iPad (off by default for Preview 1). SingleThreaded, the engine's single-threaded mixer runs on the
+	 *  game thread, so sound can stutter on shader compiles and long frames. A link's ?sound=1 or ?sound=0 overrides it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Enable Sound"))
+	bool bIOSEnableSound = false;
+
+	/** The pthread pool (Workers made before the engine starts) on iPhone and iPad. 0: automatic (1 single-threaded: the engine's
+	 *  thread; 3 threaded, more starting on demand). A device profile's pool=N (ue-profile-ios) wins over it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|iOS", meta = (DisplayName = "Pthread Pool Size (0 = automatic)", ClampMin = "0", ClampMax = "128"))
+	int32 IOSPthreadPoolSize = 0;
+
+	/** Android phones and tablets. A link's ?threads=1 or ?threads=0 overrides it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|Android", meta = (DisplayName = "Threading"))
+	EWasmThreadingMode AndroidThreadingMode = EWasmThreadingMode::Threaded;
+
+	/** Sound on Android. SingleThreaded, the engine's single-threaded mixer runs on the game thread, so sound can stutter on
+	 *  shader compiles and long frames. A link's ?sound=1 or ?sound=0 overrides it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|Android", meta = (DisplayName = "Enable Sound"))
+	bool bAndroidEnableSound = true;
+
+	/** The pthread pool on Android. 0: automatic (1 single-threaded; threaded, the build's PthreadPoolSize expression:
+	 *  26). A device profile's pool=N (ue-profile-android) wins over it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|Android", meta = (DisplayName = "Pthread Pool Size (0 = automatic)", ClampMin = "0", ClampMax = "128"))
+	int32 AndroidPthreadPoolSize = 0;
+
+	/** Desktop browsers (Windows, macOS, Linux, ChromeOS). A link's ?threads=1 or ?threads=0 overrides it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|Desktop", meta = (DisplayName = "Threading"))
+	EWasmThreadingMode DesktopThreadingMode = EWasmThreadingMode::Threaded;
+
+	/** Sound on desktop browsers. SingleThreaded, the engine's single-threaded mixer runs on the game thread, so sound can
+	 *  stutter on shader compiles and long frames. A link's ?sound=1 or ?sound=0 overrides it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|Desktop", meta = (DisplayName = "Enable Sound"))
+	bool bDesktopEnableSound = true;
+
+	/** The pthread pool on desktop browsers. 0: automatic (1 single-threaded; threaded, the build's PthreadPoolSize
+	 *  expression: min(cores - 4, 12) + 27, at least 29). A device profile's pool=N (ue-profile-desktop) wins over it */
+	UPROPERTY(EditAnywhere, config, Category = "Threading and sound|Desktop", meta = (DisplayName = "Pthread Pool Size (0 = automatic)", ClampMin = "0", ClampMax = "128"))
+	int32 DesktopPthreadPoolSize = 0;
 
 	// ---- Data cache and packaging -------------------------------------------------------------------------------------
 
