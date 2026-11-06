@@ -32,6 +32,9 @@ private:
 	/** Called when an Actor has been added to a level. */
 	void OnLevelActorAdded(AActor* InActor);
 
+	/** Keep plate assignments in sync with editor actor deletion. */
+	void OnLevelActorDeleted(AActor* InActor);
+
 	/** Callback to trigger warnings when an holdout composite component is created with a composite actor. */
 	void TriggerHoldoutCompositeWarning(const class UHoldoutCompositeComponent* InComponent);
 
