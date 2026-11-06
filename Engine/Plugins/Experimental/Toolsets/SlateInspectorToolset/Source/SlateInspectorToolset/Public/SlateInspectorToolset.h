@@ -188,16 +188,17 @@ public:
 
 	/** Click a Slate widget identified by its ref.
 	 * Returns false without clicking when the target point would not receive the event --
-	 * something is on top of it, the widget has no arranged size, or MouseDown still holds the
-	 * button. The log and LastRefusal() name the reason. True means the event was delivered to
-	 * the widget's branch, not that the widget handled it.
+	 * something is on top of it, it or an ancestor is Hidden or Collapsed, the widget has no
+	 * arranged size, or MouseDown still holds the button. The log and LastRefusal() name the
+	 * reason. True means the event was delivered to the widget's branch, not that the widget
+	 * handled it.
 	 * @param Ref     Slate widget ref.
 	 * @param Params  Button, double-click, modifiers and position; omitted fields keep their defaults. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API bool Click(const FString& Ref, const FSlateInspectorToolsetClickParams& Params = FSlateInspectorToolsetClickParams());
 
 	/** Hover over a Slate widget, triggering any hover state or tooltip.
-	 * Returns false without hovering when the target point is covered or the widget is unarranged.
+	 * Returns false without hovering when the target point is covered, or the widget is hidden or unarranged.
 	 * Unlike the other action tools, Hover moves the OS cursor, since hover state only lasts while
 	 * the pointer stays over the widget. On Mac, Click, Drag and Scroll move it too and leave it
 	 * on the target, because Mac only routes pointer input to the window under the real cursor.
@@ -209,7 +210,7 @@ public:
 
 	/** Report whether a widget is reachable by pointer input, without changing anything.
 	 * Returns JSON {reached, samples, reachedSamples, x, y, reason}, using the same hit test Click,
-	 * Hover, Drag and Scroll refuse on; `reason` names the obstruction.
+	 * Hover, Drag and Scroll refuse on; `reason` names the obstruction or the hidden widget.
 	 * Grid > 1 samples a Grid x Grid lattice inset inside the widget instead of a single point.
 	 * `reachedSamples` counts the samples that hit, and x/y locate the first sample that missed.
 	 * @param Ref     Slate widget ref.
@@ -218,7 +219,7 @@ public:
 	static SLATEINSPECTORTOOLSET_API FString HitTest(const FString& Ref, const FSlateInspectorToolsetHitTestParams& Params = FSlateInspectorToolsetHitTestParams());
 
 	/** Scroll the mouse wheel over a Slate widget.
-	 * Hit-tested like Click; returns false without scrolling if the point is covered or unarranged.
+	 * Hit-tested like Click; returns false without scrolling if the point is covered, hidden or unarranged.
 	 * @param Ref     Slate widget ref to scroll over. The event routes to whatever is under that
 	 *                point handles scrolling, which is usually an ancestor of the ref.
 	 * @param Params  Ticks, gesture deltas, modifiers and position; omitted fields keep their defaults. */
@@ -354,8 +355,8 @@ public:
 	static SLATEINSPECTORTOOLSET_API bool SelectOption(const FString& Ref, const FString& Value);
 
 	/** Drag from one Slate widget to another (mouse down, stepped move, release).
-	 * Both ends are hit-tested first; returns false without dragging if either is covered
-	 * or unarranged.
+	 * Both ends are hit-tested first; returns false without dragging if either is covered,
+	 * hidden or unarranged.
 	 * The pointer is stepped along the path, so drag detection fires partway and the target
 	 * receives OnDragOver, including once at the drop point. Waypoints bend that path, for
 	 * gestures a straight line would not produce.
