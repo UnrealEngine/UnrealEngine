@@ -156,14 +156,14 @@ namespace PerfReportTool
 			string summaryTableXmlAppendStr,
 			string summaryTableXmlRowSortAppendStr )
 		{
-			string location = System.Reflection.Assembly.GetEntryAssembly().Location.ToLower();
+			string location = System.Reflection.Assembly.GetEntryAssembly().Location;
 			string baseDirectory = Path.GetDirectoryName(location);
 
 			// Check if this is a debug build, and redirect base dir to binaries if so
-			if (baseDirectory.Contains("\\engine\\source\\programs\\") && baseDirectory.Contains("\\csvtools\\") && baseDirectory.Contains("\\bin\\debug"))
+			if (baseDirectory.Contains("\\engine\\source\\programs\\", StringComparison.OrdinalIgnoreCase) && baseDirectory.Contains("\\csvtools\\", StringComparison.OrdinalIgnoreCase) && baseDirectory.Contains("\\bin\\debug", StringComparison.OrdinalIgnoreCase))
 			{
-				baseDirectory = baseDirectory.Replace("\\engine\\source\\programs\\", "\\engine\\binaries\\dotnet\\");
-				int csvToolsIndex = baseDirectory.LastIndexOf("\\csvtools\\");
+				baseDirectory = baseDirectory.Replace("\\engine\\source\\programs\\", "\\engine\\binaries\\dotnet\\", StringComparison.OrdinalIgnoreCase);
+				int csvToolsIndex = baseDirectory.LastIndexOf("\\csvtools\\", StringComparison.OrdinalIgnoreCase);
 				baseDirectory = baseDirectory.Substring(0, csvToolsIndex + "\\csvtools\\".Length);
 			}
 

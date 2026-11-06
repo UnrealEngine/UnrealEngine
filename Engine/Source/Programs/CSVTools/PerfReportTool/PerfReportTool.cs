@@ -23,7 +23,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.289.0";
+		private static string VersionString = "4.289.1";
 
 		public static string Get() { return VersionString; }
 	};
@@ -261,7 +261,7 @@ namespace PerfReportTool
 
 		string GetBaseDirectory()
 		{
-			string location = System.Reflection.Assembly.GetEntryAssembly().Location.ToLower();
+			string location = System.Reflection.Assembly.GetEntryAssembly().Location;
 			return Path.GetDirectoryName(location);
 		}
 
