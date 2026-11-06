@@ -7,7 +7,7 @@ files; they do not fork them.
 | File | What |
 |---|---|
 | `webrun.py` | one measurement: serve the stage, drive Chrome, read OPFS back, write `result.json` v1 (`run`, `stamp`, `verify`, `upgrade`, `fixtures`) |
-| `run_page.py` | drives one page with Playwright: markers, input steps, screenshots, memory samples, traces, OPFS reads, a hard watchdog |
+| `run_page.py` | drives one page with Playwright: markers, input steps, screenshots, memory samples, traces, OPFS reads, a hard watchdog; `--disable-cache` turns the browser's cache off through CDP (as HAR recordings do); a renderer crash ends the run as an abort (exit code 3) |
 | `serve.py` | the stage server: COOP/COEP/CORP, single byte ranges, `.br` with Content-Encoding, `--net` shaping, a byte log; HTTPS with a certificate you supply (`--tls-cert <pem> --tls-key <pem>`, for LAN and phone tests: a page opened from another device needs a secure context) |
 | `load_report.py` | bytes sent before READY and in total, per file, from the server's byte log |
 | `prewarm_pack.py` | the page's WebGPU prewarm pack (`WebGPUPrewarm-<shader format>.json`) from captures of a staged build (`?prewarm=capture`, `webrun.py run --pull logs/webgpu-capture.json <dest>`): the shader modules, layouts and pipelines the engine made before ready, those the RHI cannot wait for first; copy it to `<Project>/Build/Wasm/PipelinePrewarm/` and UAT stages it (`pack`, `stamp`, `selftest`) |
