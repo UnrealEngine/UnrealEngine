@@ -5,11 +5,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Gauntlet.Utils;
+using Logging = Microsoft.Extensions.Logging;
 
 namespace Gauntlet
 {
@@ -305,7 +307,7 @@ namespace Gauntlet
 								}
 								else
 								{
-									Log.Error(KnownLogEvents.Horde_BuildHealth_Ignore, "Test {Name} threw an exception during ready check. Ex: {Exception}", Node, ex);
+									Log.Error(GetReadyCheckEventId(ex), "Test {Name} threw an exception during ready check. Ex: {Exception}", Node, ex);
 									Node.AddTestEvent(new UnrealTestEvent(EventSeverity.Error, "Test Failed to Start", new List<string> { ex.Message }));
 									PendingTests[i] = null;
 									NodeInfo.TimeSetupBegan = NodeInfo.TimeSetupEnded = NodeInfo.TimeTestEnded = DateTime.Now;
@@ -655,6 +657,22 @@ namespace Gauntlet
 			Globals.PostAbortHandlers.Remove(PostCancelHandler);
 			
 			return InterruptTestCount == 0 && FailedTestCount == 0 && !IsCancelled;
+		}
+
+		/// <summary>
+		/// Device and network failures are infrastructure, so build health ignores them. Anything else is reported.
+		/// </summary>
+		internal static Logging.EventId GetReadyCheckEventId(Exception Ex)
+		{
+			for (Exception Current = Ex; Current != null; Current = Current.InnerException)
+			{
+				if (Current is DeviceException || Current is WebException || Current is HttpRequestException)
+				{
+					return KnownLogEvents.Horde_BuildHealth_Ignore;
+				}
+			}
+
+			return KnownLogEvents.Gauntlet;
 		}
 
 		/// <summary>

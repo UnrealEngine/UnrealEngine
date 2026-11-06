@@ -32,6 +32,7 @@ using System.Runtime.InteropServices;
 //   * internal RpcExecutor(IPEndPoint) test constructor,
 //   * internal GetListenEndpoint() / BoundEndpoint members.
 [assembly: InternalsVisibleTo("AutomationTool.Tests")]
+[assembly: InternalsVisibleTo("Gauntlet.Tests")]
 
 // Version information for an assembly consists of the following four values:
 //

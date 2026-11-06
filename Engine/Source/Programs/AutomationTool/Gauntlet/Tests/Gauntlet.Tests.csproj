@@ -22,6 +22,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Gauntlet.Automation.csproj" />
     <ProjectReference Include="..\..\AutomationUtils\AutomationUtils.Automation.csproj" />
+    <!-- The references above mark EpicGames.Core PrivateAssets="All", so it does not reach this project. -->
+    <ProjectReference Include="..\..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
   </ItemGroup>
 
   <!-- Mirrors Gauntlet.Automation.csproj's Restricted glob (see that file) so internal-only Gauntlet
