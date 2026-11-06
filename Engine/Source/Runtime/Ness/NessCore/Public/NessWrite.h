@@ -17,7 +17,6 @@ struct FBuiltSchemas;
 struct FBuiltStruct;
 class FIdIndexerBase;
 class FNestedScopeIndexer;
-class FParametricTypeIndexer;
 struct FWriteIds;
 struct IDeclarations;
 
