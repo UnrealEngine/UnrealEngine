@@ -6,6 +6,7 @@
 #include "Entity.h"
 #include "EntityCommonFragments.h"
 #include "EntityMassTransformQueue.h"
+#include "SceneGraphMassLog.h"
 #include "SceneGraphMassSubsystem.h"
 #include "Mass/CommandBuffer.h"
 #include "MassCommonFragments.h"
@@ -28,7 +29,7 @@
 #define UE_SCENE_GRAPH_CREATE_MASS_ENTITY 1
 #endif
 
-DEFINE_LOG_CATEGORY_STATIC(LogSceneGraphMass, Warning, All);
+DEFINE_LOG_CATEGORY(LogSceneGraphMass);
 
 namespace UE::SceneGraph::Private
 {

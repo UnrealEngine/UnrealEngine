@@ -2,10 +2,15 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "EntityMassTransformQueue.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Templates/SharedPointer.h"
 
 #include "SceneGraphMassSubsystem.generated.h"
+
+struct FMassArchetypeHandle;
+struct FMassEntityManager;
 
 /**
  * World-scoped home for SceneGraph -> Mass integration state that must live and die with its world.
@@ -14,6 +19,11 @@
  * Deinitialization order between world subsystems is not guaranteed and not needed:
  * Release() unregisters at the execution manager, which stays valid after the phase itself was destroyed.
  * The publication logic lives in EntityMassHelper.cpp.
+ *
+ * Also warns once per game world when SceneGraph entities have built Mass entities but mass.SimulationTickingEnabled is off:
+ * Mass is not ticking such a world, so the presentation of those entities that goes through Mass stays empty with no other symptom.
+ * The cvar is sampled once, when those entities exist and the world has begun play.
+ * Turning it off later is not reported.
  */
 UCLASS(MinimalAPI)
 class USceneGraphMassSubsystem : public UWorldSubsystem
@@ -23,6 +33,7 @@ class USceneGraphMassSubsystem : public UWorldSubsystem
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
 	FSceneGraphMassTransformQueue& GetTransformQueue()
 	{
@@ -30,5 +41,20 @@ public:
 	}
 
 protected:
+	/** Flags the first archetype carrying FVerseEntityFragment, which only SceneGraph entities contribute. */
+	void OnNewMassArchetype(const FMassArchetypeHandle& ArchetypeHandle);
+
+	/**
+	 * Logs the disabled-ticking warning when both conditions are in (SceneGraph entities exist in Mass, the world has begun play).
+	 * Waiting for begin play keeps a Game Feature Plugin that enables the cvar while activating before begin play from tripping it.
+	 */
+	void ReportDisabledSimulationTickingOnce();
+
 	FSceneGraphMassTransformQueue TransformQueue;
+
+	TWeakPtr<FMassEntityManager> ObservedEntityManager;
+	FDelegateHandle OnNewArchetypeHandle;
+
+	bool bSceneGraphEntitiesInMass = false;
+	bool bReportedDisabledSimulationTicking = false;
 };

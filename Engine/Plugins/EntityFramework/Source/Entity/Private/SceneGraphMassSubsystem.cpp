@@ -3,10 +3,29 @@
 #include "SceneGraphMassSubsystem.h"
 
 #include "Engine/World.h"
+#include "EntityCommonFragments.h"
 #include "EntityMassHelper.h"
 #include "ExecutionEngine.h"
+#include "HAL/IConsoleManager.h"
+#include "Mass/ArchetypeCompositionTypes.h"
+#include "Mass/EntityManager.h"
+#include "MassEntitySubsystem.h"
+#include "SceneGraphMassLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneGraphMassSubsystem)
+
+namespace UE::SceneGraph::Private
+{
+// Owned by the MassSimulation module, which EntityFramework.uplugin always enables through MassGameplay.
+static constexpr const TCHAR* MassSimulationTickingEnabledCVarName = TEXT("mass.SimulationTickingEnabled");
+
+static bool IsMassSimulationTickingEnabled()
+{
+	// The plugin dependency keeps the cvar registered, so a missing one is unexpected and is not reported as a disabled simulation.
+	const IConsoleVariable* SimulationTickingEnabledCVar = IConsoleManager::Get().FindConsoleVariable(MassSimulationTickingEnabledCVarName);
+	return SimulationTickingEnabledCVar == nullptr || SimulationTickingEnabledCVar->GetBool();
+}
+} // UE::SceneGraph::Private
 
 void USceneGraphMassSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -26,11 +45,76 @@ void USceneGraphMassSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 				}
 			});
 	}
+
+	// Archetype creation is the one event every SceneGraph entity build goes through, deferred or batched.
+	// It fires per world only for compositions not seen before, so the check costs one bit test per new archetype and nothing per entity.
+	if (UMassEntitySubsystem* EntitySubsystem = Collection.InitializeDependency<UMassEntitySubsystem>())
+	{
+		FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+		ObservedEntityManager = EntityManager.AsShared();
+		OnNewArchetypeHandle = EntityManager.GetOnNewArchetypeEvent().AddUObject(this, &USceneGraphMassSubsystem::OnNewMassArchetype);
+	}
 }
 
 void USceneGraphMassSubsystem::Deinitialize()
 {
 	TransformQueue.Release();
 
+	if (const TSharedPtr<FMassEntityManager> EntityManager = ObservedEntityManager.Pin())
+	{
+		EntityManager->GetOnNewArchetypeEvent().Remove(OnNewArchetypeHandle);
+	}
+	ObservedEntityManager.Reset();
+	OnNewArchetypeHandle.Reset();
+
 	Super::Deinitialize();
+}
+
+void USceneGraphMassSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+
+	ReportDisabledSimulationTickingOnce();
+}
+
+void USceneGraphMassSubsystem::OnNewMassArchetype(const FMassArchetypeHandle& ArchetypeHandle)
+{
+	if (bSceneGraphEntitiesInMass)
+	{
+		return;
+	}
+
+	const FMassArchetypeCompositionDescriptor Composition(ArchetypeHandle);
+	if (!Composition.GetElementsBitSet().Contains<FVerseEntityFragment>())
+	{
+		return;
+	}
+
+	bSceneGraphEntitiesInMass = true;
+	ReportDisabledSimulationTickingOnce();
+}
+
+void USceneGraphMassSubsystem::ReportDisabledSimulationTickingOnce()
+{
+	// UWorld::HasBegunPlay is still false while the subsystems are dispatched, so the subsystem's own begin-play flag is the one to test.
+	if (bReportedDisabledSimulationTicking || !bSceneGraphEntitiesInMass || !HasCalledBeginPlay())
+	{
+		return;
+	}
+
+	// Editor worlds tick Mass regardless of the cvar (see UMassSimulationSubsystem::StartSimulation).
+	const UWorld* World = GetWorld();
+	if (World == nullptr || !World->IsGameWorld() || UE::SceneGraph::Private::IsMassSimulationTickingEnabled())
+	{
+		return;
+	}
+
+	bReportedDisabledSimulationTicking = true;
+	UE_LOGF(LogSceneGraphMass, Warning
+		, "%hs: SceneGraph entities built Mass entities in game world '%ls' while %ls is false, so Mass is not ticking this world"
+		" and whatever presentation of theirs goes through Mass (per the SceneGraph.Mass.* cvars) stays empty."
+		" Enable the cvar for this game mode, for example from its Game Feature Plugin's [PluginCVars_HighPriority] ini section,"
+		" or keep SceneGraph out of Mass in it with SceneGraph.CreateMassEntity=0 and SceneGraph.Mass.Rendering.Enabled=0 without -UseSceneGraphMassRendering"
+		" (Mass rendering forces the entities on)."
+		, __FUNCTION__, *World->GetName(), UE::SceneGraph::Private::MassSimulationTickingEnabledCVarName);
 }
