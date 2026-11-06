@@ -417,10 +417,11 @@ UObject* UWorkspace::GetRootAsset() const
 		return nullptr;
 	}
 
-	check(!AssetEntries.IsEmpty());
-	UWorkspaceAssetEntry* RootAssetEntry = AssetEntries[0];
-	UObject* RootAsset = RootAssetEntry->Asset.LoadSynchronous();
-	check(RootAsset);
-	
-	return RootAsset;
+	if (AssetEntries.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	// Null while the editor is torn down after a package reload whose file no longer loads
+	return AssetEntries[0]->Asset.LoadSynchronous();
 }
