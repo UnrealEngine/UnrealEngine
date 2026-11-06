@@ -1536,6 +1536,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 			{
 				return;
 			}
+			check(Entry);
 			GetDefault<UEdGraphSchema_K2>()->SplitPin(Hit, /*bNotify*/ false);
 			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, TEXT(
 				"(fn `DslSplit`\n"
