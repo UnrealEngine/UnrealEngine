@@ -2708,6 +2708,10 @@ void FExecutionResultTestFixture::Define()
 			});
 #if WITH_VERSE_BPVM && UE_WITH_GC_BARRIER
 			It("keeps an object it references alive when copied by CopyScriptStruct during incremental reachability analysis", [this] {
+				// The per-test content scope guard counts its whole lifetime against the script hang threshold. This test runs
+				// no Verse, and its deliberately slow reachability analysis must not be mistaken for a hung script.
+				TransientContentScopeGuard.Reset();
+
 				const bool bWasIncrementalReachabilityEnabled = GetIncrementalReachabilityAnalysisEnabled();
 				const float PreviousTimeLimit = GetReachabilityAnalysisTimeLimit();
 				SetIncrementalReachabilityAnalysisEnabled(true);
