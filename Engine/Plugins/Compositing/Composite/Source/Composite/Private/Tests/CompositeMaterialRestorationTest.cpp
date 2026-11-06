@@ -4,10 +4,12 @@
 
 #include "CQTest.h"
 #include "Components/ActorTestSpawner.h"
+#include "Components/CompositeMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "CompositeActor.h"
 #include "CompositeMaterialOverrideAssetUserData.h"
+#include "CompositeMeshActor.h"
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -84,6 +86,31 @@ TEST_CLASS_WITH_FLAGS(FCompositeMaterialRestorationTests, "Composite.UnitTests.M
 		ASSERT_THAT(IsNull(Mesh->OverrideMaterials[0].Get()));
 		ASSERT_THAT(AreEqual(static_cast<UMaterialInterface*>(OriginalMID), Mesh->GetMaterial(1)));
 		ASSERT_THAT(AreEqual(static_cast<UTexture*>(OriginalTexture), OriginalMID->K2_GetTextureParameterValue(TEXT("CompositeTexture"))));
+	}
+
+	TEST_METHOD(CompositeMeshMaterialTypeUpdatesBeforeRenderStateRefresh)
+	{
+		ACompositeMeshActor& Card = Spawner->SpawnActor<ACompositeMeshActor>();
+		UCompositeMeshComponent* CardMesh = Card.FindComponentByClass<UCompositeMeshComponent>();
+		ASSERT_THAT(IsNotNull(CardMesh));
+		CardMesh->SetMaterialType(ECompositeMeshMaterialType::DefaultLitMasked);
+		Plate->SetCompositeMeshes({ &Card });
+		UMaterialInterface* UnlitMaterial = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Composite/Materials/M_CompositeMesh_Unlit_AlphaComposite.M_CompositeMesh_Unlit_AlphaComposite"));
+		ASSERT_THAT(IsNotNull(UnlitMaterial));
+
+		// These reads must be correct before the deferred render-state task can run.
+		UCompositeMaterialOverrideAssetUserData::ApplyMaterial(*CardMesh, UnlitMaterial);
+		ASSERT_THAT(AreEqual(ECompositeMeshMaterialType::DefaultUnlitAlphaComposite, CardMesh->GetMaterialType()));
+		UMaterialInstanceDynamic* MID = UCompositeMaterialOverrideAssetUserData::GetOrCreateMaterialInstance(*CardMesh, 0);
+		ASSERT_THAT(IsNotNull(MID));
+		ASSERT_THAT(AreEqual(static_cast<UMaterialInterface*>(MID), CardMesh->GetMaterial(0)));
+		ASSERT_THAT(AreEqual(ECompositeMeshMaterialType::DefaultUnlitAlphaComposite, CardMesh->GetMaterialType()));
+
+		UCompositeMaterialOverrideAssetUserData::ApplyMaterial(*CardMesh, UserMaterial);
+		ASSERT_THAT(AreEqual(ECompositeMeshMaterialType::Custom, CardMesh->GetMaterialType()));
+		Plate->SetCompositeMeshes({});
+		ASSERT_THAT(AreEqual(ECompositeMeshMaterialType::DefaultLitMasked, CardMesh->GetMaterialType()));
 	}
 
 	TEST_METHOD(NonMeshPrimitiveRestoresOriginalAssignment)
