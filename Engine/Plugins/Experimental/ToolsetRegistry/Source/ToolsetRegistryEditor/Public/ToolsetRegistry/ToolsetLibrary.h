@@ -168,9 +168,7 @@ public:
 	 * CancelTransaction, which cover starting and finalizing transactions but
 	 * stop short of actually reverting them: CancelTransaction only discards
 	 * the undo-stack entry without applying the inverse, so any modifications
-	 * a partial transaction made to UObjects survive. Used by
-	 * programmatic.execute_tool_script to roll back scripts that error out
-	 * partway through.
+	 * a partial transaction made to UObjects survive.
 	 *
 	 * @param bCanRedo If true, the undone transaction stays on the redo stack.
 	 *        If false (default), it is removed entirely so a rolled-back

@@ -483,6 +483,49 @@ void FTransactionBufferOverrideSpec::Define()
 			TestTrue(TEXT("And its buffer is the installed one"),
 				GEditor->Trans == static_cast<UTransactor*>(SecondBuffer.Get()));
 		});
+
+		It(TEXT("quietly defers to it when given the same buffer"), [this]()
+		{
+			// A sub-tool inheriting its parent's buffer must not error or end the parent's span.
+			if (!TestNotNull(TEXT("The editor is available"), GEditor))
+			{
+				return;
+			}
+
+			TStrongObjectPtr<UTransBuffer> Buffer = MakeCaptureBuffer();
+			TStrongObjectPtr<UTransactionBufferOverrideTestObject> EditedObject = MakeEditableObject();
+			UTransactor* const OriginalBuffer = GEditor->Trans;
+
+			bool bInnerReportedActive = true;
+			bool bRecordedDuringInner = false;
+			bool bOuterStillRecording = false;
+			{
+				const FTransactionBufferOverride OuterOverride(Buffer.Get());
+				if (!TestTrue(TEXT("The outer override installed"), OuterOverride.IsActive()))
+				{
+					return;
+				}
+
+				{
+					const FTransactionBufferOverride InnerOverride(Buffer.Get());
+					bInnerReportedActive = InnerOverride.IsActive();
+					bRecordedDuringInner = EditedObject->Modify();
+					EditedObject->Value = 1.0f;
+				}
+
+				bOuterStillRecording = Buffer->IsActive()
+					&& GEditor->Trans == static_cast<UTransactor*>(Buffer.Get());
+			}
+
+			TestFalse(TEXT("The inner override installs nothing of its own"), bInnerReportedActive);
+			TestTrue(TEXT("The inner work is recorded by the outer span"), bRecordedDuringInner);
+			TestTrue(TEXT("The outer span is still open after the inner override is gone"),
+				bOuterStillRecording);
+			TestEqual(TEXT("The buffer holds the outer span's one transaction"),
+				Buffer->GetQueueLength(), 1);
+			TestTrue(TEXT("And the editor's own buffer is back at the end"),
+				GEditor->Trans == OriginalBuffer);
+		});
 	});
 }
 
