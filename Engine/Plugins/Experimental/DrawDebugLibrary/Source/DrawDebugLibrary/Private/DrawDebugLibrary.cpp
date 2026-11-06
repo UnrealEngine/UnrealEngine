@@ -1170,7 +1170,7 @@ void UDrawDebugLibrary::DrawDebugCanvasName(const FDebugDrawer& Drawer, const FV
 
 void UDrawDebugLibrary::MakeLinearlySpacedFloatArray(TArray<float>& OutValues, const float Start, const float Stop, const int32 Num)
 {
-	OutValues.SetNumUninitialized(Num);
+	OutValues.SetNumUninitialized(FMath::Max(Num, 0));
 	MakeLinearlySpacedFloatArrayView(OutValues, Start, Stop);
 }
 
@@ -1624,13 +1624,15 @@ void UDrawDebugLibrary::DrawDebugConeLookAt(const FDebugDrawer& Drawer, const FV
 
 void UDrawDebugLibrary::DrawDebugArc(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const int32 Segments)
 {
-	TArray<TPair<FVector, FVector>, TInlineAllocator<17>> LineSegments;
-	LineSegments.Reserve(Segments);
+	const int32 Num = FMath::Max(Segments, 1);
 
-	for (int32 SegmentIdx = 0; SegmentIdx < Segments; SegmentIdx++)
+	TArray<TPair<FVector, FVector>, TInlineAllocator<17>> LineSegments;
+	LineSegments.Reserve(Num);
+
+	for (int32 SegmentIdx = 0; SegmentIdx < Num; SegmentIdx++)
 	{
-		const float Angle0 = (((float)SegmentIdx + 0) / Segments) * FMath::DegreesToRadians(Angle);
-		const float Angle1 = (((float)SegmentIdx + 1) / Segments) * FMath::DegreesToRadians(Angle);
+		const float Angle0 = (((float)SegmentIdx + 0) / Num) * FMath::DegreesToRadians(Angle);
+		const float Angle1 = (((float)SegmentIdx + 1) / Num) * FMath::DegreesToRadians(Angle);
 		const FVector Location0 = Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(Angle0), FMath::Sin(Angle0), 0.0f));
 		const FVector Location1 = Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(Angle1), FMath::Sin(Angle1), 0.0f));
 		LineSegments.Add({ Location0, Location1 });
@@ -2042,13 +2044,15 @@ void UDrawDebugLibrary::DrawDebugSphere(
 
 void UDrawDebugLibrary::DrawDebugSimpleSphere(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const int32 Segments)
 {
-	TArray<TPair<FVector, FVector>, TInlineAllocator<39>> LineSegments;
-	LineSegments.Reserve(Segments*3);
+	const int32 SegmentNum = FMath::Max(Segments, 3);
 
-	for (int32 SegmentIdx = 0; SegmentIdx < Segments; SegmentIdx++)
+	TArray<TPair<FVector, FVector>, TInlineAllocator<39>> LineSegments;
+	LineSegments.Reserve(SegmentNum * 3);
+
+	for (int32 SegmentIdx = 0; SegmentIdx < SegmentNum; SegmentIdx++)
 	{
-		const float Angle0 = (((float)SegmentIdx + 0) / Segments) * UE_TWO_PI;
-		const float Angle1 = (((float)SegmentIdx + 1) / Segments) * UE_TWO_PI;
+		const float Angle0 = (((float)SegmentIdx + 0) / SegmentNum) * UE_TWO_PI;
+		const float Angle1 = (((float)SegmentIdx + 1) / SegmentNum) * UE_TWO_PI;
 		const FVector X0 = Location + Rotation.RotateVector(Radius * FVector(0.0f, FMath::Cos(Angle0), FMath::Sin(Angle0)));
 		const FVector X1 = Location + Rotation.RotateVector(Radius * FVector(0.0f, FMath::Cos(Angle1), FMath::Sin(Angle1)));
 		const FVector Y0 = Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(Angle0), 0.0f, FMath::Sin(Angle0)));
@@ -2401,10 +2405,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineStart(const FDebugDrawer& Drawe
 
 	if (bMonotonic)
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicMonoStart(V0, V1, V2, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicMonoStart(V0, V1, V2, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2412,10 +2416,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineStart(const FDebugDrawer& Drawe
 	}
 	else
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicStart(V0, V1, V2, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicStart(V0, V1, V2, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2434,10 +2438,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineEnd(const FDebugDrawer& Drawer,
 
 	if (bMonotonic)
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicMonoEnd(V0, V1, V2, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicMonoEnd(V0, V1, V2, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2445,10 +2449,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineEnd(const FDebugDrawer& Drawer,
 	}
 	else
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicEnd(V0, V1, V2, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicEnd(V0, V1, V2, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2467,10 +2471,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineSection(const FDebugDrawer& Dra
 
 	if (bMonotonic)
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicMono(V0, V1, V2, V3, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicMono(V0, V1, V2, V3, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2478,10 +2482,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineSection(const FDebugDrawer& Dra
 	}
 	else
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubic(V0, V1, V2, V3, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubic(V0, V1, V2, V3, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -3906,7 +3910,7 @@ void UDrawDebugLibrary::DrawDebugGraphLineArrayView(
 	const int32 PointNum = FMath::Min(Xvalues.Num(), Yvalues.Num());
 
 	TArray<TPair<FVector, FVector>> LineSegments;
-	LineSegments.Reserve(PointNum - 1);
+	LineSegments.Reserve(FMath::Max(PointNum - 1, 0));
 
 	const float XScale = FMath::Max(Xmax - Xmin, UE_SMALL_NUMBER);
 	const float YScale = FMath::Max(Ymax - Ymin, UE_SMALL_NUMBER);
