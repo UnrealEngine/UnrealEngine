@@ -2200,4 +2200,115 @@ public class WasmPlatformASTC : WasmPlatform
 	{
 		return Configured.Replace("texture-compression-bc", "texture-compression-astc");
 	}
+
+	/// <summary>
+	/// The flavor's ASTC block sizes. The web GPU API takes a compressed texture only in whole blocks, so the engine's default
+	/// size (CookerSettings DefaultASTCQualityBySize 3, 6x6) never fits a power-of-two texture: every DXT1, DXT5 and BC4 texture
+	/// fell through to the HQ size (4x4, 8 bits a texel, twice DXT1's bytes), which made the ASTC cook about 1.6 times the BC
+	/// one. The flavor cooks those at 8x8 (value 2) where every size the texture can start at is whole 8x8 blocks, and keeps 4x4
+	/// (value 4) for its HQ set (BC7 and normal maps). The values reach the cooker as -ini overrides of the CookerSettings keys
+	/// that TextureFormatASTC and the flavor read, so a change is part of the cook's config. Precedence: the cooker's own options
+	/// (the -astcqualitybysize/-astcqualitybysizehq switches or those keys in this command's cooker options or -ini overrides),
+	/// then a CookerSettings value the project sets away from the engine's default, then the project's ASTCQualityBySize and
+	/// ASTCQualityBySizeHQ in [Wasm.ASTC] of the web engine config (0 12x12 .. 4 4x4; only 2 and 4 fit whole
+	/// blocks), then the flavor's 2 and 4
+	/// </summary>
+	public override string GetCookExtraCommandLine(ProjectParams Params)
+	{
+		// The values apply to every platform the cook process writes ASTC textures for, so they are only passed when the cook's
+		// client platforms are all Wasm (the BC set ignores them; server-only cooks write no textures); an Android or iOS cook in
+		// the same run keeps its own block sizes
+		if (Params.ClientTargetPlatforms.Any(x => x.Type != UnrealTargetPlatform.Wasm))
+		{
+			Logger.LogWarning("Wasm_ASTC: the cook has other client platforms too, so its ASTC block sizes are the engine's (CookerSettings DefaultASTCQualityBySize and HQ)");
+			return base.GetCookExtraCommandLine(Params);
+		}
+		return base.GetCookExtraCommandLine(Params)
+			+ ASTCQualityArgument(Params, "astcqualitybysize", "ASTCQualityBySize", 2, 3)
+			+ ASTCQualityArgument(Params, "astcqualitybysizehq", "ASTCQualityBySizeHQ", 4, 4);
+	}
+
+	/// <summary>
+	/// The custom config layer the cook reads, from a -CustomConfig= in the cooker options, so block sizes a project sets in
+	/// that layer are found here too
+	/// </summary>
+	/// <param name="Params">The command's project parameters</param>
+	/// <returns>The layer's name, such as "Mobile", or an empty string when the cook uses none</returns>
+	static string CookCustomConfig(ProjectParams Params)
+	{
+		// The cooker reads its options as a command line: a quoted value may hold spaces and the quote may open the option
+		foreach (System.Text.RegularExpressions.Match Option in System.Text.RegularExpressions.Regex.Matches(Params.AdditionalCookerOptions ?? String.Empty, "\"-CustomConfig=([^\"]*)\"|-CustomConfig=(\"[^\"]*\"|[^ \"]*)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		{
+			return (Option.Groups[1].Success ? Option.Groups[1].Value : Option.Groups[2].Value).Trim('"');
+		}
+		return String.Empty;
+	}
+
+	/// <summary>
+	/// One ASTC block size for the cook, as an -ini override of its CookerSettings key, read with the cooker's own arguments
+	/// (this command's -ini overrides and cooker options, and the cook's custom config layer), not UAT's
+	/// </summary>
+	/// <param name="Params">The command's project parameters</param>
+	/// <param name="Switch">The cooker switch, such as "astcqualitybysize"</param>
+	/// <param name="Key">The [Wasm.ASTC] key, such as "ASTCQualityBySize" (the CookerSettings key is Default + Key)</param>
+	/// <param name="Default">The flavor's value when the project sets none</param>
+	/// <param name="EngineDefault">BaseEngine.ini's CookerSettings value</param>
+	/// <returns>The override with a leading space, or an empty string when the cooker's own setting applies</returns>
+	static string ASTCQualityArgument(ProjectParams Params, string Switch, string Key, int Default, int EngineDefault)
+	{
+		string Options = Params.AdditionalCookerOptions ?? String.Empty;
+		string CookerKey = $"Default{Key}";
+		if (Options.Contains($"-{Switch}=", StringComparison.OrdinalIgnoreCase) || Options.Contains($"{CookerKey}=", StringComparison.OrdinalIgnoreCase)
+			|| Params.ConfigOverrideParams.Any(x => x.Contains($"{CookerKey}=", StringComparison.OrdinalIgnoreCase)))
+		{
+			return String.Empty;
+		}
+		// A cooker that reads its config from its own files (-iniFile=) decides for itself: UAT cannot read what it reads
+		if (Options.Contains("-iniFile=", StringComparison.OrdinalIgnoreCase))
+		{
+			Logger.LogWarning("Wasm_ASTC: the cooker reads its config from -iniFile=, which UAT cannot read, so {Key} is the cooker's own", CookerKey);
+			return String.Empty;
+		}
+		int Value = Default;
+		if (Params.RawProjectPath != null)
+		{
+			// Only the -ini overrides of the two sections read here go to the config reader (this command's, and those in the
+			// cooker options, unquoted): other overrides cannot change these keys, and the reader is not given them to parse
+			string[] IniOverrides = Params.ConfigOverrideParams.Select(x => x.StartsWith('-') ? x : "-" + x)
+				.Concat(Options.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim('"')).Where(x => x.StartsWith("-ini:", StringComparison.OrdinalIgnoreCase)))
+				.Where(x => x.Contains("[/Script/UnrealEd.CookerSettings]", StringComparison.OrdinalIgnoreCase) || x.Contains("[Wasm.ASTC]", StringComparison.OrdinalIgnoreCase))
+				.ToArray();
+			DirectoryReference ProjectDir = DirectoryReference.FromFile(Params.RawProjectPath);
+			try
+			{
+				ConfigHierarchy CookerConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectDir, BuildHostPlatform.Current.Platform, CookCustomConfig(Params), new CommandLineArguments(IniOverrides));
+				ConfigHierarchy WebConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectDir, UnrealTargetPlatform.Wasm, CookCustomConfig(Params), new CommandLineArguments(IniOverrides));
+				bool bWebSet = WebConfig.GetInt32("Wasm.ASTC", Key, out int WebValue);
+				if (CookerConfig.GetInt32("/Script/UnrealEd.CookerSettings", CookerKey, out int CookerValue) && CookerValue != EngineDefault)
+				{
+					if (bWebSet)
+					{
+						Logger.LogWarning("Wasm_ASTC: the project's CookerSettings {CookerKey}={CookerValue} wins over its [Wasm.ASTC] {Key}={WebValue}", CookerKey, CookerValue, Key, WebValue);
+					}
+					else
+					{
+						Logger.LogInformation("Wasm_ASTC: {Key}={Value} from the project's CookerSettings", CookerKey, CookerValue);
+					}
+					return String.Empty;
+				}
+				if (bWebSet)
+				{
+					Value = WebValue;
+				}
+			}
+			catch (Exception Ex)
+			{
+				// An override the reader cannot parse: leave the block size to the cooker's own config rather than fail the cook
+				Logger.LogWarning("Wasm_ASTC: could not read the project's config with the cook's overrides ({Message}); {Key} is the cooker's", Ex.Message, CookerKey);
+				return String.Empty;
+			}
+		}
+		Logger.LogInformation("Wasm_ASTC: {Key}={Value}", CookerKey, Value);
+		return $" -ini:Engine:[/Script/UnrealEd.CookerSettings]:{CookerKey}={Value}";
+	}
 }
