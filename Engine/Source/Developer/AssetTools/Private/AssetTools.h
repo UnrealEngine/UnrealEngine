@@ -163,6 +163,7 @@ public:
 	virtual TSet<EBlueprintType>& GetAllowedBlueprintTypes() override;
 	virtual TSharedRef<FPathPermissionList>& GetFolderPermissionList() override;
 	virtual TSharedRef<FPathPermissionList>& GetWritableFolderPermissionList() override;
+	virtual TSharedRef<FNamePermissionList>& GetAssetPermissionList() override;
 	virtual bool IsAssetVisible(const FAssetData& AssetData, bool bCheckAliases = true) const override;
 	virtual bool IsAssetReadOnly(const FAssetData& AssetData) const override;
 	virtual FAssetData FindAssetByVersePath(const UE::Core::FVersePath& VersePath, bool bIncludeOnlyOnDiskAssets = false, bool bSkipARFilteredAssets = true) const override;
@@ -354,6 +355,9 @@ private:
 
 	/** Permission list of folder paths to write to */
 	TSharedRef<FPathPermissionList> WritableFolderPermissionList;
+
+	/** Permission list of asset package names (primarily for hotfix to hide assets) */
+	TSharedRef<FNamePermissionList> AssetPermissionList;
 
 	/** List of sub content paths denied for every mount. */
 	TArray<FString> SubContentDenyListPaths;

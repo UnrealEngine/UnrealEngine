@@ -383,6 +383,12 @@ bool UContentBrowserAliasDataSource::DoesItemPassFilter(const FContentBrowserIte
 
 bool UContentBrowserAliasDataSource::DoesAliasPassFilter(const FAliasData& AliasData, const FContentBrowserCompiledAssetDataFilter& Filter) const
 {
+	// The source asset's package decides, so hiding an asset also hides every alias pointing at it
+	if (AssetTools && !AssetTools->GetAssetPermissionList()->PassesFilter(AliasData.AssetData.PackageName))
+	{
+		return false;
+	}
+
 	// Create a fake asset data using the alias path instead of the asset's original path
 	// AssetRegistry->IsAssetIncludedByFilter is effectively a static function and does not actually use AssetRegistry data
 	FAssetData AliasAssetData(AliasData.PackageName, AliasData.PackagePath, AliasData.AssetData.AssetName, AliasData.AssetData.AssetClassPath, AliasData.AssetData.TagsAndValues.CopyMap());

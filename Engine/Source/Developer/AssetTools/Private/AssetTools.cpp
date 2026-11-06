@@ -1538,6 +1538,7 @@ UAssetToolsImpl::UAssetToolsImpl(const FObjectInitializer& ObjectInitializer)
 	, ImportExtensionPermissionList(MakeShared<FNamePermissionList>())
 	, FolderPermissionList(MakeShared<FPathPermissionList>())
 	, WritableFolderPermissionList(MakeShared<FPathPermissionList>())
+	, AssetPermissionList(MakeShared<FNamePermissionList>())
 	, CreateAssetsAsExternallyReferenceable(true)
 {
 	TArray<FString> SupportedTypesArray;
@@ -7002,6 +7003,11 @@ TSharedRef<FPathPermissionList>& UAssetToolsImpl::GetWritableFolderPermissionLis
 	return WritableFolderPermissionList;
 }
 
+TSharedRef<FNamePermissionList>& UAssetToolsImpl::GetAssetPermissionList()
+{
+	return AssetPermissionList;
+}
+
 bool UAssetToolsImpl::IsAssetVisible(const FAssetData& AssetData, bool bCheckAliases) const
 {
 	// If the class is not visible, the asset is never visible regardless of the path
@@ -7009,7 +7015,13 @@ bool UAssetToolsImpl::IsAssetVisible(const FAssetData& AssetData, bool bCheckAli
 	{
 		return false;
 	}
-	
+
+	// A package denied by name stays hidden even through aliases
+	if (!AssetPermissionList->PassesFilter(AssetData.PackageName))
+	{
+		return false;
+	}
+
 	// If this asset's package is in a visible folder, then it is visible
 	if (FolderPermissionList->PassesStartsWithFilter(AssetData.PackagePath))
 	{

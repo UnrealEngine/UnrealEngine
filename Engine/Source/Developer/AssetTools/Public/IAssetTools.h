@@ -876,7 +876,13 @@ public:
 	/** Get writable folder permission list for content browser and other systems */
 	virtual TSharedRef<FPathPermissionList>& GetWritableFolderPermissionList() = 0;
 
-	/** Determines whether an asset has a viewable asset class and its folder is allowed. If not, it can also check if it's aliased to an allowed location. */
+	/**
+	 * Get the permission list of asset package names for the content browser and other systems.
+	 * Typically used as a deny list, to hide individual assets that live in otherwise visible folders. Matching is by package name, so one entry covers every asset in the package.
+	 */
+	virtual TSharedRef<FNamePermissionList>& GetAssetPermissionList() = 0;
+
+	/** Determines whether an asset has a viewable asset class, its package is allowed and its folder is allowed. If the folder is not allowed, it can also check if it's aliased to an allowed location. */
 	virtual bool IsAssetVisible(const FAssetData& AssetData, bool bCheckAliases = true) const = 0;
 
 	/**

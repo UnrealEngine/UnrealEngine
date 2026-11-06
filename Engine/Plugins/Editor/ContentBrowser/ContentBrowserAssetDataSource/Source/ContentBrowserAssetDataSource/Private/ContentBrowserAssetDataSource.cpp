@@ -68,6 +68,12 @@ namespace AssetDataSource
 		TEXT("1: Explicitly fetch fresh asset data for only new/dirty assets. 0: Fetch fresh asset data for all loaded assets."),
 		ECVF_Default
 	);
+
+	/** Returns true if IAssetTools::GetAssetPermissionList() filters out the asset's package */
+	bool IsHiddenByAssetPermissionList(IAssetTools* InAssetTools, const FAssetData& InAssetData)
+	{
+		return InAssetTools && !InAssetTools->GetAssetPermissionList()->PassesFilter(InAssetData.PackageName);
+	}
 }
 
 enum class EContentBrowserFolderAttributes : uint8
@@ -2130,7 +2136,8 @@ void UContentBrowserAssetDataSource::EnumerateItemsMatchingFilter(const FContent
 					if (bPassesExclusiveFilter)
 					{
 						// Skip assets the user does not have access to.
-						if (!IContentBrowserSingleton::Get().IsAssetAccessible(FIsAssetAccessibleParams(AssetData)))
+						if (!IContentBrowserSingleton::Get().IsAssetAccessible(FIsAssetAccessibleParams(AssetData))
+							|| AssetDataSource::IsHiddenByAssetPermissionList(AssetTools, AssetData))
 						{
 							return true;
 						}
@@ -2168,6 +2175,17 @@ void UContentBrowserAssetDataSource::EnumerateItemsMatchingFilter(const FContent
 				if (IgnorePackageNames.Contains(AssetData.PackageName))
 				{
 					AssetData = FAssetData{};
+				}
+			}
+
+			if (AssetTools && AssetTools->GetAssetPermissionList()->HasFiltering())
+			{
+				for (FAssetData& AssetData : Assets)
+				{
+					if (AssetDataSource::IsHiddenByAssetPermissionList(AssetTools, AssetData))
+					{
+						AssetData = FAssetData{};
+					}
 				}
 			}
 
@@ -2688,6 +2706,11 @@ bool UContentBrowserAssetDataSource::DoesItemPassFilter(const FContentBrowserIte
 		{
 			auto FilterWithAssetData = [this, AssetDataFilter](const FAssetData& InAssetData, const FARCompiledFilter& InclusiveFilter, const FARCompiledFilter& ExclusiveFilter) -> bool
 				{
+				if (AssetDataSource::IsHiddenByAssetPermissionList(AssetTools, InAssetData))
+				{
+					return false;
+				}
+
 				// Must pass Inclusive AND !Exclusive, or be a CustomAsset
 				return (AssetRegistry->IsAssetIncludedByFilter(InAssetData, InclusiveFilter) // InclusiveFilter
 					&& (ExclusiveFilter.IsEmpty() || !AssetRegistry->IsAssetIncludedByFilter(InAssetData, ExclusiveFilter))) // ExclusiveFilter
