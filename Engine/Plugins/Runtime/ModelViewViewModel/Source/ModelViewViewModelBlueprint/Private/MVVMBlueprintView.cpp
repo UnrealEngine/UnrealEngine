@@ -1114,10 +1114,18 @@ void UMVVMBlueprintView::OnFieldRenamed(UClass* FieldOwnerClass, FName OldObject
 
 	UWidgetBlueprint* WidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 
-	auto UpdatePaths = [WidgetBlueprint, FieldOwnerClass, &bRenamed, OldObjectName, NewObjectName](FMVVMBlueprintPropertyPath& PropertyPath) -> bool
+	// Rename a copy so Modify() can record the original paths before they change. Only call Modify() when a path
+	// contains the renamed field, since this is also invoked on every widget blueprint that references the renamed class.
+	auto UpdatePaths = [this, WidgetBlueprint, FieldOwnerClass, &bRenamed, OldObjectName, NewObjectName](FMVVMBlueprintPropertyPath& PropertyPath) -> bool
 	{
-		const bool bDidPathContainField = PropertyPath.OnFieldRenamed(WidgetBlueprint, FieldOwnerClass, OldObjectName, NewObjectName);
+		FMVVMBlueprintPropertyPath RenamedPath = PropertyPath;
+		const bool bDidPathContainField = RenamedPath.OnFieldRenamed(WidgetBlueprint, FieldOwnerClass, OldObjectName, NewObjectName);
+		if (bDidPathContainField && !bRenamed)
+		{
+			Modify();
+		}
 		bRenamed |= bDidPathContainField;
+		PropertyPath = MoveTemp(RenamedPath);
 		return bDidPathContainField;
 	};
 
@@ -1125,7 +1133,6 @@ void UMVVMBlueprintView::OnFieldRenamed(UClass* FieldOwnerClass, FName OldObject
 
 	if (bRenamed)
 	{
-		Modify();
 		OnBindingsUpdated.Broadcast();
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
 	}
