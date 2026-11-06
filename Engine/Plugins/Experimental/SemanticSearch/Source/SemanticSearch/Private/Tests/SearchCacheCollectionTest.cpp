@@ -161,9 +161,9 @@ bool FSearchCacheReopenFailedSaveTest::RunTest(const FString& Parameters)
 	Record.ID = 2;
 	Record.AssetPath = TEXT("/Game/ReopenPending.Asset");
 	TestTrue(TEXT("Stage unsaved base record"), Collection.Put(Record));
-	AddExpectedError(TEXT("Could not save search cache"), EAutomationExpectedErrorFlags::Contains, 1);
+	// A canceled save is not an error, so this also fails if cancellation is reported as a save failure again.
 	Collection.SaveAllAsync([]() { return true; });
-	TestFalse(TEXT("Canceled reopen retains a failed queued save"), Collection.OpenSplit(Path, {TEXT("/Game")}, []() { return true; }));
+	TestFalse(TEXT("Canceled reopen retains a canceled queued save"), Collection.OpenSplit(Path, {TEXT("/Game")}, []() { return true; }));
 	TestTrue(TEXT("Failed reopen leaves pending changes dirty"), Collection.IsDirty());
 	TestTrue(TEXT("Reopen retries the dirty base before replacing it"), Collection.OpenSplit(Path, {TEXT("/Game")}, NeverCancel));
 

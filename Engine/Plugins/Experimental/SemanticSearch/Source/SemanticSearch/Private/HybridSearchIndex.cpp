@@ -2351,6 +2351,11 @@ void FHybridSearchIndex::ProcessCommandBatch()
 						++CacheGeneration;
 						bVisibilityDirty = true;
 					}
+					else if (AssetCache && QueueData->bShutdownRequested.load(std::memory_order_acquire))
+					{
+						// Shutdown interrupted the open; the file was not found unreadable.
+						UE_LOGF(LogSemanticSearch, Log, "Opening the base search cache was canceled by shutdown: %ls", *Open->BasePath);
+					}
 					else
 					{
 						UE_LOGF(LogSemanticSearch, Error, "Could not open the base search cache: %ls", *Open->BasePath);
@@ -2455,6 +2460,11 @@ void FHybridSearchIndex::ProcessCommandBatch()
 						if (AssetCache->PruneMissingAssets(ShouldCancel))
 						{
 							AssetCache->SaveAllAsync([]() { return false; }, OnCacheSaveCompleted);
+						}
+						else if (ShouldCancel())
+						{
+							// Pending records are retained either way; only a prune that failed on its own is an error.
+							UE_LOGF(LogSemanticSearch, Log, "Search cache save was canceled by shutdown; retaining pending records for the next save");
 						}
 						else
 						{
@@ -2618,6 +2628,10 @@ void FHybridSearchIndex::ProcessCommandBatch()
 					if (AssetCache->PruneMissingAssets(ShouldCancel))
 					{
 						AssetCache->SaveAsync(SaveCmd.FilePath, ShouldCancel, OnCacheSaveCompleted);
+					}
+					else if (ShouldCancel())
+					{
+						UE_LOGF(LogSemanticSearch, Log, "Asset search cache save was canceled; retaining pending records for the next save: %ls", *SaveCmd.FilePath);
 					}
 					else
 					{

@@ -609,7 +609,7 @@ void FSearchCacheCollection::QueueSave(
 		{
 			const bool bPendingRead = Cache->NeedsReadRetry();
 			const bool bSaved = Cache->Save(Path, ShouldCancel);
-			return FSaveResult{bSaved, bPendingRead && !Cache->NeedsReadRetry()};
+			return FSaveResult{bSaved, bPendingRead && !Cache->NeedsReadRetry(), !bSaved && ShouldCancel()};
 		}, UE::Tasks::ETaskPriority::BackgroundNormal);
 	PendingSaves.Add(MoveTemp(Pending));
 	if (OnCompleted)
@@ -658,7 +658,14 @@ void FSearchCacheCollection::ProcessCompletedSaves(bool bWait)
 		++CompletedCount;
 		if (!CompleteSave(Pending.File, Result.bSaved, Result.bRecovered, []() { return false; }))
 		{
-			UE_LOGF(LogSemanticSearch, Error, "Could not save search cache %ls; retaining pending records for retry", *Pending.Destination);
+			if (Result.bCanceled)
+			{
+				UE_LOGF(LogSemanticSearch, Log, "Saving search cache %ls was canceled; retaining pending records for the next save", *Pending.Destination);
+			}
+			else
+			{
+				UE_LOGF(LogSemanticSearch, Error, "Could not save search cache %ls; retaining pending records for retry", *Pending.Destination);
+			}
 			continue;
 		}
 		if (Pending.File.Session && !Pending.File.Session->bActive.load(std::memory_order_acquire)

@@ -112,6 +112,8 @@ private:
 	{
 		bool bSaved;
 		bool bRecovered;
+		/** The caller's cancellation stopped the save, which retains pending records and is not a failure. */
+		bool bCanceled = false;
 	};
 
 	struct FPendingSave
