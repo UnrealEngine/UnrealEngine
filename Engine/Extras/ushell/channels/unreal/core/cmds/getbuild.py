@@ -575,20 +575,23 @@ class GetBuild(unrealcmd.Cmd):
                 return False
 
             build_dest = os.path.join(dest, build_platform)
-            args = (
+            args = [
                 "builds",
                 "download",
                 "--host=" + str(host) if host != None else "--override-host=" + str(override_host),
                 "--namespace=" + str(namespace),
                 "--bucket=" + bucket,
                 "--oidctoken-exe-path=" + self.get_oidc_token_path(),
-                "--clean" if self.args.clean else "",
-                "--verbose" if self.args.verbose else "",
                 "--local-path=" + build_dest,
                 "--build-id=" + build_id,
-                f"--wildcard={self.args.wildcard}" if self.args.wildcard else "",
-                "--exclude-wildcard=" + self.args.excludes
-            )
+                "--exclude-wildcard=" + self.args.excludes,
+            ]
+            if self.args.clean:
+                args.append("--clean")
+            if self.args.verbose:
+                args.append("--verbose")
+            if self.args.wildcard:
+                args.append(f"--wildcard={self.args.wildcard}")
 
             result |= self.run_zen(args)
 
