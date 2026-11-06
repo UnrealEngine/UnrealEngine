@@ -99,8 +99,7 @@ void HandleScriptException(const UObject* ActiveObject, const FFrame& StackFrame
 	}
 
 	const FText& Description = Info.GetDescription();
-	Scope->Message = Description.IsEmpty() ? FString(TypeName) : Description.ToString();
-	Scope->bCaught = true;
+	Scope->RecordError(Description.IsEmpty() ? FString(TypeName) : Description.ToString());
 }
 
 FScriptExceptionScope::FScriptExceptionScope(EMode InMode)
@@ -120,8 +119,66 @@ FScriptExceptionScope::FScriptExceptionScope(EMode InMode)
 	if (Mode == EMode::Capture)
 	{
 		ClaimDepthAtInstall = FBlueprintCoreDelegates::GetScriptExceptionClaimDepth();
+		ScriptExceptionHandler.Emplace([this](ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage)
+		{
+			if (Verbosity == ELogVerbosity::Error)
+			{
+				RecordError(ExceptionMessage);
+			}
+			else if (Verbosity == ELogVerbosity::Warning)
+			{
+				Warnings.Add(ExceptionMessage);
+			}
+			else
+			{
+#if !NO_LOGGING
+				UE::Logging::DynamicLog(__FILE__, __LINE__, LogPython, Verbosity, /*ProgramCounter*/ nullptr, "%ls", ExceptionMessage);
+#endif
+			}
+		});
 	}
 	GActiveScriptExceptionScope = this;
+}
+
+void FScriptExceptionScope::RecordError(const FString& InMessage)
+{
+	if (!bCaught)
+	{
+		Message = InMessage;
+		bCaught = true;
+	}
+}
+
+bool FScriptExceptionScope::RaiseCaptured(const TCHAR* InErrorCtxt)
+{
+	if (!bCaught && Warnings.IsEmpty())
+	{
+		return true;
+	}
+
+	FPyScopedGIL GIL;
+	bool bWarningRaised = false;
+
+	// Take the warnings out of the member first: a Python warning hook can re-enter and append to it while we iterate
+	const TArray<FString> PendingWarnings = MoveTemp(Warnings);
+	Warnings.Reset();
+	for (const FString& Warning : PendingWarnings)
+	{
+		if (PyUtil::SetPythonWarning(PyExc_RuntimeWarning, InErrorCtxt, *Warning) == -1)
+		{
+			// -1 means the warning became an exception, which is now set
+			bWarningRaised = true;
+			break;
+		}
+	}
+	if (bCaught)
+	{
+		// The recorded error is the call's cause, so it wins over a warning that was escalated to an exception.
+		// SetPythonError folds any exception already set (that warning) into the new error's message.
+		PyUtil::SetPythonError(PyExc_RuntimeError, InErrorCtxt, *Message);
+		return false;
+	}
+	return !bWarningRaised;
 }
 
 FScriptExceptionScope::~FScriptExceptionScope()
@@ -1197,37 +1254,9 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 		return false;
 	}
 
-	bool bThrewException = false;
-	FScopedScriptExceptionHandler ExceptionHandler([InErrorCtxt, &bThrewException](ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage)
-	{
-		if (Verbosity == ELogVerbosity::Error)
-		{
-			FPyScopedGIL GIL;
-			SetPythonError(PyExc_RuntimeError, InErrorCtxt, ExceptionMessage);
-			bThrewException = true;
-		}
-		else if (Verbosity == ELogVerbosity::Warning)
-		{
-			FPyScopedGIL GIL;
-			if (SetPythonWarning(PyExc_RuntimeWarning, InErrorCtxt, ExceptionMessage) == -1)
-			{
-				// -1 from SetPythonWarning means the warning should be an exception
-				bThrewException = true;
-			}
-		}
-		else
-		{
-#if !NO_LOGGING
-			UE::Logging::DynamicLog(__FILE__, __LINE__, LogPython, Verbosity, /*ProgramCounter*/ nullptr, "%ls", ExceptionMessage);
-#endif
-		}
-	});
-
-	// Separate from FScriptExceptionHandler above: this is what RaiseScriptError and native VM
-	// exceptions broadcast on. Recorded here, raised only after ProcessEvent returns, since
-	// raising immediately can corrupt a nested, excluded RaiseScriptError call still in flight.
-	// A call to RaiseScriptError itself gets no scope, so any outer capture stays active. Binds
-	// the handler for just this call when no coarser scope (tick, exec) is already live.
+	// Script errors are recorded during the call and raised only once it returns, so Python that the
+	// call re-enters doesn't see a pending error. A call to RaiseScriptError itself gets no scope, so
+	// any outer capture stays active.
 	TOptional<UE::Python::Private::FScriptExceptionScope> ScriptExceptionScope;
 	if (InFunc != UE::Python::Private::GetRaiseScriptErrorFunction())
 	{
@@ -1239,16 +1268,7 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 	InObj->ProcessEvent((UFunction*)InFunc, InBaseParamsAddr);
 	Py_END_ALLOW_THREADS
 
-	// bThrewException may already be set by the FScopedScriptExceptionHandler lambda above (a
-	// different, non-overlapping exception channel); don't clobber whichever fired first.
-	if (ScriptExceptionScope.IsSet() && ScriptExceptionScope->bCaught && !bThrewException)
-	{
-		FPyScopedGIL GIL;
-		SetPythonError(PyExc_RuntimeError, InErrorCtxt, *ScriptExceptionScope->Message);
-		bThrewException = true;
-	}
-
-	return !bThrewException;
+	return !ScriptExceptionScope.IsSet() || ScriptExceptionScope->RaiseCaptured(InErrorCtxt);
 }
 
 bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<FPyObjectPtr>* OutArgDefaults)
