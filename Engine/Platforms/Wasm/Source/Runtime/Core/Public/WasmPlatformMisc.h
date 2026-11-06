@@ -40,6 +40,12 @@ struct FWasmPlatformMisc : public FGenericPlatformMisc
 		return false;
 	}
 
+	/** A page can't bind fixed UDP/TCP ports, join multicast or accept connections, so no message bus transport can start */
+	FORCEINLINE static bool SupportsMessaging()
+	{
+		return false;
+	}
+
 	UE_FORCEINLINE_HINT static void MemoryBarrier()
 	{
 		__atomic_thread_fence(__ATOMIC_SEQ_CST);
