@@ -53,6 +53,13 @@ namespace UnrealBuildTool
 		readonly SemaphoreSlim _tickGate = new(1, 1);
 		Task? _closeTask;
 		bool _budgetStopped;
+		// Helpers given up in a row since the last one that connected (under _lock); at MaxHelpers no more are launched
+		// this session. _givenUpIds keeps a helper whose termination failed from being counted again on the next tick.
+		int _givenUpInARow;
+		readonly HashSet<string> _givenUpIds = new(StringComparer.Ordinal);
+		// Set under _lock as soon as the count reaches the stop rule, so a later connection cannot undo the stop
+		bool _unreachableLatched;
+		bool _unreachableStopped;
 
 		/// <summary>
 		/// Coordinators for every enabled `Uba.Provider.Cloud*` provider (usually zero or one). Never throws: a config error
@@ -125,6 +132,7 @@ namespace UnrealBuildTool
 					if (!helper.Connected)
 					{
 						helper.Connected = true;
+						_givenUpInARow = 0;
 						_logger.LogInformation("UbaCloud: helper {Helper} connected (host)", helper);
 					}
 				}
@@ -298,6 +306,20 @@ namespace UnrealBuildTool
 					return;
 				}
 				// R5: the month's budget with this session's running estimate, every tick (no new helpers past it)
+				bool unreachableLatched;
+				lock (_lock)
+				{
+					unreachableLatched = _unreachableLatched;
+				}
+				if (unreachableLatched)
+				{
+					if (!_unreachableStopped)
+					{
+						_unreachableStopped = true;
+						_logger.LogWarning("UbaCloud: no more helpers this session: {Count} helper(s) in a row never answered. If this workstation's public IP changed since setup, run -Mode=UbaCloud -Setup again to allow the new one", Math.Max(1, _config.MaxHelpers));
+					}
+					return;
+				}
 				string? overBudget = String.Equals(_config.Provider, "Loopback", StringComparison.OrdinalIgnoreCase) ? null
 					: _budget.BudgetRefusal(DateTime.UtcNow, _budget.EstimateUsd(snapshot, DateTime.UtcNow));
 				if (overBudget != null)
@@ -359,6 +381,18 @@ namespace UnrealBuildTool
 			{
 				return;
 			}
+			lock (_lock)
+			{
+				// checked again under the lock that HostAdded takes, and counted now, before the await, so a helper that
+				// connects meanwhile resets the count after these failures; each helper is counted once
+				stale = [.. stale.Where(h => !h.Connected)];
+				_givenUpInARow += stale.Count(h => _givenUpIds.Add(h.Id));
+				_unreachableLatched |= IsUnreachableStop(_givenUpInARow, _config.MaxHelpers);
+			}
+			if (stale.Count == 0)
+			{
+				return;
+			}
 			_logger.LogWarning("UbaCloud: giving up {Count} helper(s) whose agent never answered: {Helpers}", stale.Count, String.Join(", ", stale.Select(h => h.Id)));
 			try
 			{
@@ -375,6 +409,15 @@ namespace UnrealBuildTool
 				helper.EndedUtc ??= now;
 			}
 		}
+
+		/// <summary>
+		/// Whether launching stops for the rest of the session: as many helpers as MaxHelpers were given up in a row without
+		/// one connecting, for example because the workstation's public IP is no longer the one the firewall allows.
+		/// </summary>
+		/// <param name="givenUpInARow">Helpers given up since the last one that connected</param>
+		/// <param name="maxHelpers">The session's MaxHelpers</param>
+		/// <returns>True when no more helpers are launched</returns>
+		internal static bool IsUnreachableStop(int givenUpInARow, int maxHelpers) => givenUpInARow >= Math.Max(1, maxHelpers);
 
 		int CoresEach() => String.Equals(_config.Provider, "Loopback", StringComparison.OrdinalIgnoreCase) ? _config.LoopbackCores : _config.CoresPerHelper;
 
@@ -395,6 +438,10 @@ namespace UnrealBuildTool
 				if (scheduler.AddClient(helper.Address, helper.Port, _sessionCrypto.Reveal()))
 				{
 					helper.Connected = true;
+					lock (_lock)
+					{
+						_givenUpInARow = 0;
+					}
 					_logger.LogInformation("UbaCloud: helper {Helper} connected", helper);
 				}
 			}
