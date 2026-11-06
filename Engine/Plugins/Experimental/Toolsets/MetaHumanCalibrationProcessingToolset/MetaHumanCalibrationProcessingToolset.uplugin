@@ -33,7 +33,8 @@
 		},
 		{
 			"Name": "MetaHumanCalibrationProcessing",
-			"Enabled": true
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
 		},
 		{
 			"Name": "CaptureData",
