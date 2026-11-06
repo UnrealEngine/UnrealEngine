@@ -15,6 +15,18 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 
+#if WITH_EDITORONLY_DATA
+namespace UE::ExternalObjectsOverride::Private
+{
+	// The asset registry tags of an external override package: written by GetAssetRegistryTags, read by MakeExternalObjectOverrides. Saved
+	// assets carry these strings: never change them.
+	static const FName ExternalOverridePropertyTag(TEXT("ExternalOverrideProperty"));
+	static const FName OverrideAddedTag(TEXT("OverrideAdded"));
+	static const FName OverrideReplacedTag(TEXT("OverrideReplaced"));
+	static const FName OverrideRemovedTag(TEXT("OverrideRemoved"));
+}
+#endif //#if WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR
 
 DEFINE_LOG_CATEGORY_STATIC(LogExternalOverrides, Log, All);
@@ -41,7 +53,7 @@ void FExternalObjectsOverrideHelper::GetOverridesFromExternalObjects()
 }
 
 
-void FExternalObjectsOverrideHelper::GetOverridesFromExternalObjects(TArray<FExternalAsset>& InExternalAssets, bool bOnlyDiskAssets /*= true */) const
+void FExternalObjectsOverrideHelper::GetOverridesFromExternalObjects(TArray<FExternalAsset>& InOutExternalAssets, bool bOnlyDiskAssets /*= true */) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExternalObjectsOverrideHelper::GetOverridesFromExternalObjects);
 
@@ -72,67 +84,100 @@ void FExternalObjectsOverrideHelper::GetOverridesFromExternalObjects(TArray<FExt
 		Path = OuterObjectPackageNameInMemory;
 	}
 		
-	const bool bIsTempPackage = FPackageName::IsTempPackage(Path.ToString());
-
 	FLinkerLoad* OuterLinker = Outer->GetLinker();
 	const FLinkerInstancingContext* OuterInstancingContext = &OuterLinker->GetInstancingContext();
 
-	EAssetsWithOuterForPathsFlags OuterForPathsFlags = (EAssetsWithOuterForPathsFlags::RecursivePaths | ((bOnlyDiskAssets) ? EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset : EAssetsWithOuterForPathsFlags::None) | EAssetsWithOuterForPathsFlags::ExactOuter | ((!bIsTempPackage) ? EAssetsWithOuterForPathsFlags::ScanPaths : EAssetsWithOuterForPathsFlags::None ));
-	if (TArray<FAssetData> Assets = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({Path}, *OuterPath, OuterForPathsFlags); !Assets.IsEmpty())
+	const int32 FirstFoundIndex = InOutExternalAssets.Num();
+	GetExternalObjectOverrides(Path, OuterPath, ExternalsPropertyName, bConsiderExternalsWithoutPropertyTagsAsAdded, bOnlyDiskAssets, InOutExternalAssets);
+	for (int32 Index = FirstFoundIndex; Index < InOutExternalAssets.Num(); ++Index)
 	{
-		Assets.SetNum(Algo::RemoveIf(Assets, [](const FAssetData& InAssetData) { return InAssetData.IsRedirector(); }));
-		
+		FExternalAsset& ExternalAsset = InOutExternalAssets[Index];
+		if (ExternalAsset.OverrideOperation == EOverriddenPropertyOperation::Remove)
+		{
+			ExternalAsset.AssetObject = FSoftObjectPtr(FSoftObjectPath(ExternalAsset.RemovedObjectDefaultValue.ToString())).Get();
+		}
+
+		if (bIsInstanced)
+		{
+			// remap asset path to instanced path
+			OuterInstancingContext->FixupSoftObjectPath(ExternalAsset.AssetPath);
+		}
+
+		if (!ExternalAsset.AssetObject.IsValid())
+		{
+			ExternalAsset.AssetObject = TSoftObjectPtr<UObject>(ExternalAsset.AssetPath).Get();
+		}
+	}
+}
+
+void FExternalObjectsOverrideHelper::GetExternalObjectOverrides(FName PackagePath, const FString& OuterPath, FName InExternalsPropertyName, bool bInConsiderExternalsWithoutPropertyTagsAsAdded, bool bOnlyDiskAssets, TArray<FExternalAsset>& OutExternalAssets)
+{
+	// Without an outer, the exact outer query would return the top-level assets of the folder
+	if (OuterPath.IsEmpty())
+	{
+		return;
+	}
+	const bool bIsTempPackage = FPackageName::IsTempPackage(PackagePath.ToString());
+
+	EAssetsWithOuterForPathsFlags OuterForPathsFlags = (EAssetsWithOuterForPathsFlags::RecursivePaths | ((bOnlyDiskAssets) ? EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset : EAssetsWithOuterForPathsFlags::None) | EAssetsWithOuterForPathsFlags::ExactOuter | ((!bIsTempPackage) ? EAssetsWithOuterForPathsFlags::ScanPaths : EAssetsWithOuterForPathsFlags::None ));
+	if (TArray<FAssetData> Assets = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({PackagePath}, *OuterPath, OuterForPathsFlags); !Assets.IsEmpty())
+	{
+		TArray<const FAssetData*> AssetPointers;
+		AssetPointers.Reserve(Assets.Num());
 		for (const FAssetData& Asset : Assets)
 		{
-			FExternalAsset ExternalAsset;
-				
-			ExternalAsset.ObjectPackageName = Asset.PackageName;
-			ExternalAsset.AssetName = Asset.AssetName;
-			ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::None;
-
-			FString	ExternalOverridePropertyValue;
-			if (Asset.GetTagValue(FName(TEXT("ExternalOverrideProperty")), ExternalOverridePropertyValue))
-			{
-				if (ExternalOverridePropertyValue != ExternalsPropertyName)
-				{
-					// disregard this external since it doesn't match the property we're loading externals for right now
-					continue;
-				}
-			}
-			else if (bConsiderExternalsWithoutPropertyTagsAsAdded)
-			{
-				// external packages objects that do not have this property set and are considered adds
-				ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::Add;
-			}
-				
-			if (Asset.FindTag(FName(TEXT("OverrideAdded"))))
-			{	
-				ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::Add;
-			}				
-			else if (Asset.FindTag(FName(TEXT("OverrideReplaced"))))
-			{
-				ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::Replace;
-			}
-			else if (Asset.GetTagValue(FName(TEXT("OverrideRemoved")), ExternalAsset.RemovedObjectDefaultValue))
-			{
-				ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::Remove;
-				ExternalAsset.AssetObject = FSoftObjectPtr(FSoftObjectPath(ExternalAsset.RemovedObjectDefaultValue.ToString())).Get();
-			}
-			
-			ExternalAsset.AssetPath = Asset.ToSoftObjectPath();
-
-			if (bIsInstanced)
-			{
-				// remap asset path to instanced path
-				OuterInstancingContext->FixupSoftObjectPath(ExternalAsset.AssetPath);
-			}
-
-			if (!ExternalAsset.AssetObject.IsValid())
-			{
-				ExternalAsset.AssetObject = TSoftObjectPtr<UObject>(ExternalAsset.AssetPath).Get();
-			}
-			InExternalAssets.Add(ExternalAsset);
+			AssetPointers.Add(&Asset);
 		}
+		MakeExternalObjectOverrides(AssetPointers, InExternalsPropertyName, bInConsiderExternalsWithoutPropertyTagsAsAdded, OutExternalAssets);
+	}
+}
+
+void FExternalObjectsOverrideHelper::MakeExternalObjectOverrides(TConstArrayView<const FAssetData*> Assets, FName InExternalsPropertyName, bool bInConsiderExternalsWithoutPropertyTagsAsAdded, TArray<FExternalAsset>& OutExternalAssets)
+{
+	for (const FAssetData* Asset : Assets)
+	{
+		check(Asset != nullptr);
+		if (Asset->IsRedirector())
+		{
+			continue;
+		}
+
+		FExternalAsset ExternalAsset;
+
+		ExternalAsset.ObjectPackageName = Asset->PackageName;
+		ExternalAsset.AssetName = Asset->AssetName;
+		ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::None;
+
+		FString	ExternalOverridePropertyValue;
+		if (Asset->GetTagValue(UE::ExternalObjectsOverride::Private::ExternalOverridePropertyTag, ExternalOverridePropertyValue))
+		{
+			if (ExternalOverridePropertyValue != InExternalsPropertyName)
+			{
+				// disregard this external since it doesn't match the property we're loading externals for right now
+				continue;
+			}
+		}
+		else if (bInConsiderExternalsWithoutPropertyTagsAsAdded)
+		{
+			// external packages objects that do not have this property set and are considered adds
+			ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::Add;
+		}
+
+		if (Asset->FindTag(UE::ExternalObjectsOverride::Private::OverrideAddedTag))
+		{
+			ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::Add;
+		}
+		else if (Asset->FindTag(UE::ExternalObjectsOverride::Private::OverrideReplacedTag))
+		{
+			ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::Replace;
+		}
+		else if (Asset->GetTagValue(UE::ExternalObjectsOverride::Private::OverrideRemovedTag, ExternalAsset.RemovedObjectDefaultValue))
+		{
+			ExternalAsset.OverrideOperation = EOverriddenPropertyOperation::Remove;
+		}
+
+		ExternalAsset.AssetPath = Asset->ToSoftObjectPath();
+		OutExternalAssets.Add(MoveTemp(ExternalAsset));
 	}
 }
 
@@ -788,7 +833,7 @@ void FExternalObjectsOverrideHelper::GetAssetRegistryTags(const UObject* ObjectI
 	
 		if (Outer->GetArchetype() != ObjectInOuter->GetArchetype()->GetOuter())
 		{
-			Context.AddTag(UObject::FAssetRegistryTag(TEXT("OverrideAdded"), TEXT("Added"), UObject::FAssetRegistryTag::TT_Alphabetical));
+			Context.AddTag(UObject::FAssetRegistryTag(UE::ExternalObjectsOverride::Private::OverrideAddedTag, TEXT("Added"), UObject::FAssetRegistryTag::TT_Alphabetical));
 		}
 		else if (Outer->IsA(DesiredClass))
 		{
@@ -803,14 +848,14 @@ void FExternalObjectsOverrideHelper::GetAssetRegistryTags(const UObject* ObjectI
 					{
 						if (Node->GetOperation() ==  EOverriddenPropertyOperation::Replace)
 						{
-							Context.AddTag(UObject::FAssetRegistryTag(TEXT("OverrideReplaced"), TEXT("Replaced"), UObject::FAssetRegistryTag::TT_Alphabetical));
+							Context.AddTag(UObject::FAssetRegistryTag(UE::ExternalObjectsOverride::Private::OverrideReplacedTag, TEXT("Replaced"), UObject::FAssetRegistryTag::TT_Alphabetical));
 						}
 					}
 				}
 			}
 		}
 
-		Context.AddTag(UObject::FAssetRegistryTag(TEXT("ExternalOverrideProperty"), *ExternalsPropertyName.ToString(), UObject::FAssetRegistryTag::TT_Alphabetical));
+		Context.AddTag(UObject::FAssetRegistryTag(UE::ExternalObjectsOverride::Private::ExternalOverridePropertyTag, *ExternalsPropertyName.ToString(), UObject::FAssetRegistryTag::TT_Alphabetical));
 	}
 }
 
@@ -970,8 +1015,8 @@ void UOverrideRemovePlaceholder::GetAssetRegistryTags(FAssetRegistryTagsContext 
 	//@todo_ow: Get owner entity and check if we're in it's overridden properties instead?
 	if (!HasAllFlags(RF_ClassDefaultObject))
 	{
-		Context.AddTag(UObject::FAssetRegistryTag(TEXT("OverrideRemoved"), OverrideRemoved.ToString(), UObject::FAssetRegistryTag::TT_Alphabetical));
-		Context.AddTag(UObject::FAssetRegistryTag(TEXT("ExternalOverrideProperty"), *OverrideProperty, UObject::FAssetRegistryTag::TT_Alphabetical));
+		Context.AddTag(UObject::FAssetRegistryTag(UE::ExternalObjectsOverride::Private::OverrideRemovedTag, OverrideRemoved.ToString(), UObject::FAssetRegistryTag::TT_Alphabetical));
+		Context.AddTag(UObject::FAssetRegistryTag(UE::ExternalObjectsOverride::Private::ExternalOverridePropertyTag, *OverrideProperty, UObject::FAssetRegistryTag::TT_Alphabetical));
 	}
 }
 #endif //#if WITH_EDITORONLY_DATA

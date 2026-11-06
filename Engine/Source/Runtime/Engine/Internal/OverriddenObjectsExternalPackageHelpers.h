@@ -10,6 +10,7 @@
 
 #if WITH_EDITOR
 
+struct FAssetData;
 struct FObjectExport;
 class FLinkerLoad;
 
@@ -31,7 +32,32 @@ class FExternalObjectsOverrideHelper
 	};
 
 	ENGINE_API void GetOverridesFromExternalObjects();
-	ENGINE_API void GetOverridesFromExternalObjects(TArray<FExternalAsset>& InExternalAssets, bool bOnlyDiskAssets = true ) const;
+	ENGINE_API void GetOverridesFromExternalObjects(TArray<FExternalAsset>& InOutExternalAssets, bool bOnlyDiskAssets = true ) const;
+
+	/**
+	 * The external objects of an outer and their override operations, from the asset registry: no object is loaded or resolved
+	 * (AssetObject stays unset) and no instancing remapping is done. Fills OverrideOperation, ObjectPackageName, AssetName,
+	 * RemovedObjectDefaultValue and AssetPath. Unless PackagePath is a temp package, the asset registry first synchronously scans PackagePath
+	 * as a folder, recursively (for /Game/Maps/MyLevel: /Game/Maps/MyLevel/...), which blocks the caller until that scan completes.
+	 * Not restricted to the game thread when bOnlyDiskAssets is true (the asset registry query is lock-protected); it blocks the calling
+	 * thread while scanning. With bOnlyDiskAssets false it also enumerates in-memory assets: game thread or loader only.
+	 * @param PackagePath The long package name of the outer: as on disk when bOnlyDiskAssets, as in memory otherwise; external objects are
+	 * searched recursively under PackagePath used as a folder.
+	 * @param OuterPath The path name of the outer, on disk or in memory as PackagePath; only objects directly outered to it are returned.
+	 * Nothing is returned when it is empty.
+	 * @param InExternalsPropertyName The property the external objects belong to; objects tagged for another property are skipped.
+	 * @param bInConsiderExternalsWithoutPropertyTagsAsAdded Objects without a property tag are Adds (otherwise None).
+	 * @param bOnlyDiskAssets When true, only external objects saved on disk are returned, not ones that exist in memory only.
+	 */
+	ENGINE_API static void GetExternalObjectOverrides(FName PackagePath, const FString& OuterPath, FName InExternalsPropertyName, bool bInConsiderExternalsWithoutPropertyTagsAsAdded, bool bOnlyDiskAssets, TArray<FExternalAsset>& OutExternalAssets);
+
+	/**
+	 * The override operations of external objects given as their asset data, by the tags GetExternalObjectOverrides reads: from the
+	 * asset registry, or from the asset registry data stored in each package file (a reader that opens package headers itself).
+	 * Redirectors and objects tagged for another property are skipped; no object is loaded or resolved. Every element of Assets must be
+	 * non-null.
+	 */
+	ENGINE_API static void MakeExternalObjectOverrides(TConstArrayView<const FAssetData*> Assets, FName InExternalsPropertyName, bool bInConsiderExternalsWithoutPropertyTagsAsAdded, TArray<FExternalAsset>& OutExternalAssets);
 	ENGINE_API void LoadExternalObjects(bool bFlush);
 	ENGINE_API void Flush();
 
