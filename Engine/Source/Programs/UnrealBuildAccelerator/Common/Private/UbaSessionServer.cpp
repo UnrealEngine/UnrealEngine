@@ -3490,6 +3490,18 @@ namespace uba
 		m_trace.PublishIfQuiet();
 	}
 
+	// Credentials (bearer tokens, cloud keys, passwords) in the host environment stay local. The environment is replicated
+	// to every remote helper, and remote helpers authenticate through the session connection, never through these.
+	static bool IsSecretEnvironmentVariable(const StringBufferBase& varName)
+	{
+		return varName.EndsWith(TCV("_TOKEN"))
+			|| varName.EndsWith(TCV("_SECRET"))
+			|| varName.EndsWith(TCV("_SECRET_ACCESS_KEY"))
+			|| varName.EndsWith(TCV("_PASSWORD"))
+			|| varName.EndsWith(TCV("_APIKEY"))
+			|| varName.EndsWith(TCV("_API_KEY"));
+	}
+
 	void SessionServer::WriteRemoteEnvironmentVariables(BinaryWriter& writer)
 	{
 		if (!m_remoteEnvironmentVariables.empty())
@@ -3506,7 +3518,7 @@ namespace uba
 		{
 			StringBuffer<> varName;
 			varName.Append(it, TStrchr(it, '=') - it);
-			if (!varName.IsEmpty() && !varName.Equals(TCV("CL")) && !varName.Equals(TCV("_CL_")))
+			if (!varName.IsEmpty() && !varName.Equals(TCV("CL")) && !varName.Equals(TCV("_CL_")) && !IsSecretEnvironmentVariable(varName))
 				if (m_localEnvironmentVariables.find(varName.data) == m_localEnvironmentVariables.end())
 					writer.WriteString(it);
 		}

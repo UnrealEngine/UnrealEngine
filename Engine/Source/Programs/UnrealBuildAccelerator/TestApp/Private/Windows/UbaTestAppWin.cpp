@@ -323,6 +323,8 @@ static int VRunVerb(const wchar_t* arg)
 		if (!GetCurrentDirectoryW(1024, after) || _wcsicmp(before, after) != 0) return VErr(L"longnames cwd changed to %s", after);
 		return 0;
 	}
+	if (VEq(arg,nL,L"envset"))   { wchar_t b[256]; return GetEnvironmentVariableW(v, b, 256) ? 0 : VErr(L"envset %s", v); }
+	if (VEq(arg,nL,L"envunset")) { wchar_t b[256]; return !GetEnvironmentVariableW(v, b, 256) ? 0 : VErr(L"envunset %s is set", v); }
 	if (VEq(arg,nL,L"mustfail")) return VRunVerb(v) != 0 ? 0 : VErr(L"mustfail succeeded: %s", v); // Inverts inner result; inner's failure print is expected.
 	return VErr(L"unknown verb %s", arg);
 }

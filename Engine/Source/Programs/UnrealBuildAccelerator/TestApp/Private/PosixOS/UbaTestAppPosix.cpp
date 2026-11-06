@@ -1706,6 +1706,8 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 #endif
+	if (VEq(arg,nL,"envset"))   return getenv(v) ? 0 : VErr("envset %s", v);
+	if (VEq(arg,nL,"envunset")) return !getenv(v) ? 0 : VErr("envunset %s is set", v);
 	if (VEq(arg,nL,"mustfail")) return VRunVerb(v) != 0 ? 0 : VErr("mustfail succeeded: %s", v); // Inverts inner result; inner's failure print is expected.
 	return VErr("unknown verb %s", arg);
 }

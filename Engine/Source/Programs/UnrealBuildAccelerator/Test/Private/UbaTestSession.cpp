@@ -1640,4 +1640,52 @@ namespace uba
 		return true;
 	}
 	#endif
+
+	// Credentials in the host environment stay local: remote helpers must not see them, local processes still do.
+	// The variables are set before the session starts because the environment is captured at the first process.
+	struct TestEnvironmentSecrets
+	{
+		static constexpr const tchar* Names[] = { TC("UBA_TEST_ENV_KEEP"), TC("UBA_TEST_ENV_TOKEN"), TC("UBA_TEST_ENV_SECRET"), TC("UBA_TEST_ENV_SECRET_ACCESS_KEY"), TC("Uba_Test_Env_Password"), TC("UBA_TEST_ENV_APIKEY"), TC("UBA_TEST_ENV_API_KEY") };
+
+		TestEnvironmentSecrets()
+		{
+			for (const tchar* name : Names)
+				SetEnvironmentVariableW(name, TC("1"));
+		}
+
+		~TestEnvironmentSecrets()
+		{
+			for (const tchar* name : Names)
+			{
+				#if PLATFORM_WINDOWS
+				SetEnvironmentVariableW(name, nullptr);
+				#else
+				unsetenv(name);
+				#endif
+			}
+		}
+	};
+
+	bool RunEnvironmentSecrets(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+	{
+		bool isRemote = extraData != 0;
+		StringBuffer<1024> args;
+		args.Append(TCV("envset=UBA_TEST_ENV_KEEP"));
+		for (int i = 1; i != sizeof_array(TestEnvironmentSecrets::Names); ++i)
+			args.Append(isRemote ? TCV(" envunset=") : TCV(" envset=")).Append(TestEnvironmentSecrets::Names[i]);
+		return RunTestApp(logger, workingDir, runProcess, args.data);
+	}
+
+	UBA_TEST(Session, EnvironmentSecrets)
+	{
+		TestEnvironmentSecrets secrets;
+		return RunLocal(logger, testRootDir, RunEnvironmentSecrets, 0);
+	}
+
+	UBA_TEST(Session, EnvironmentSecretsRemote)
+	{
+		TestEnvironmentSecrets secrets;
+		Config config;
+		return RunRemote(logger, testRootDir, config, RunEnvironmentSecrets, 1);
+	}
 }
