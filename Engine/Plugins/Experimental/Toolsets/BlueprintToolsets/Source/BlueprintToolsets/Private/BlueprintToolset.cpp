@@ -2002,9 +2002,14 @@ UEdGraphNode* UBlueprintToolset::AddComponentBoundEvent(UActorComponent* Compone
 
 FString UBlueprintToolset::GenericNodeCreationMessage(const FString& TypeId)
 {
-	return FString::Printf(TEXT(
-		"Could not create a node of type \"%s\"; it may not be a valid type in this graph. Use find_node_types or find_node_categories to discover valid type_ids for this graph."),
+	FString Message = FString::Printf(TEXT(
+		"Could not create a node of type \"%s\"; it may not be a valid type in this graph. Use FindNodeTypes or FindNodeCategories to discover valid type ids for this graph."),
 		*TypeId);
+	if (!TypeId.Contains(TEXT("|")) && TypeId.Contains(TEXT(".")))
+	{
+		Message += TEXT(" This looks like a Graph DSL reference; BlueprintToolset node tools take palette type ids (Category|Name) from FindNodeTypes.");
+	}
+	return Message;
 }
 
 FString UBlueprintToolset::VariableTypeIdClassPath(const FString& TypeId)

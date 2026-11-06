@@ -42,6 +42,28 @@ namespace UE::GraphDsl::BlueprintDsl
 		Diags.SetContextIfEmpty(FString::Printf(TEXT("%s %s"), *Head, *Name));
 	}
 
+	namespace
+	{
+		// A palette type id is Category|Name; the dialect's own pipe forms have no category or name a family.
+		bool LooksLikePaletteTypeId(const FString& Head)
+		{
+			int32 PipeIndex = INDEX_NONE;
+			if (!Head.FindChar(TEXT('|'), PipeIndex) || PipeIndex <= 0)
+			{
+				return false;
+			}
+			const FString Category = Head.Left(PipeIndex);
+			for (const TCHAR* Family : { TEXT("Timeline"), TEXT("AddComponent"), TEXT("Key"), TEXT("Custom"), TEXT("EnhancedInput") })
+			{
+				if (Category.Equals(Family, ESearchCase::IgnoreCase))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	}
+
 	void FBlueprintDslLower::AppendRefusalHint()
 	{
 		if (RefusedHead.IsEmpty() || FirstError.Items.IsEmpty())
@@ -51,8 +73,17 @@ namespace UE::GraphDsl::BlueprintDsl
 		/** Listing the palette can load assets, and the write's transaction is still open until the caller aborts it, so
 		 *  nothing the listing touches may be recorded for that undo. */
 		TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
-		const FString Hint = Setup.Ops->SimilarReferencesHint(Setup.Graph, RefusedHead);
+		FString Hint = Setup.Ops->SimilarReferencesHint(Setup.Graph, RefusedHead);
+		if (bRefusedHeadWasWritten && LooksLikePaletteTypeId(RefusedHead))
+		{
+			Hint += TEXT(" This looks like a palette type id from BlueprintToolset; Graph DSL call heads are references such as `KismetSystemLibrary.PrintString`. Use FindNodeReferences to look one up.");
+		}
+		else if (Hint.IsEmpty() && bRefusedHeadWasWritten)
+		{
+			Hint = TEXT(" Use FindNodeReferences to look up a node's reference.");
+		}
 		RefusedHead.Reset();
+		bRefusedHeadWasWritten = false;
 		// The hint follows the refusal itself, ahead of the form context the diagnostics appended.
 		FString& Message = FirstError.Items[0].Message;
 		const int32 FormContext = Message.Find(TEXT("\n  in: "), ESearchCase::CaseSensitive);
@@ -79,6 +110,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				return nullptr;
 			}
 			RefusedHead = TypeId;
+			bRefusedHeadWasWritten = bCreatingWrittenHead;
 			Fail(ErrorCodes::NodeCreateFailed, EGraphDslErrorKind::ApplyFailed, Result.Error);
 			return nullptr;
 		}

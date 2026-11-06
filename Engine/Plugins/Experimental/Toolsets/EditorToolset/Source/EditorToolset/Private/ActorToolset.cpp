@@ -635,7 +635,7 @@ FString UActorToolset::GetCanonicalActorState(AActor* Actor)
 		return FString();
 	}
 	return UE::ToolsetRegistry::ToCanonicalJsonString(
-		MakeShared<FJsonValueObject>(UE::EditorToolset::CanonicalActorStateJson(Actor)));
+		MakeShared<FJsonValueObject>(UE::ToolsetRegistry::CanonicalActorStateJson(Actor)));
 }
 
 USubobjectDataSubsystem* UActorToolset::Sds()

@@ -99,7 +99,7 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		mutable TGraphDslChangeTracker<UBlueprint, FBpChangeHandles> ChangeTracker;
 
-		// True while GetNodeSchema's net-zero pin probe runs; its events must not stale sessions.
+		// True while a net-zero pin probe runs (GetNodeSchema, Raise); its events must not stale sessions.
 		mutable bool bSuppressChangeTracking = false;
 
 		void OnBlueprintEvent(UBlueprint* Blueprint) const;

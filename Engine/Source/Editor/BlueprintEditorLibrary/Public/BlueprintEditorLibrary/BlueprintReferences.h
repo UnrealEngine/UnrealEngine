@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "Math/Vector2D.h"
@@ -17,6 +18,7 @@ class UActorComponent;
 class UBlueprint;
 class UEdGraph;
 class UEdGraphNode;
+class UEdGraphPin;
 class UClass;
 struct FEdGraphPinType;
 
@@ -96,6 +98,18 @@ namespace UE::BlueprintReferences
 	UE_API FString GetNodeReference(const UEdGraphNode& Node);
 	UE_API FString GetNodeAnchorName(const UEdGraphNode& Node);
 	UE_API TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph& Graph, const FString& Query);
+
+	/**
+	 * FindNodeReferences restricted to nodes that can connect to ContextPins. Macros are not restricted by pins. A null pin, or a pin
+	 * from another graph, is logged and yields no matches. An empty ContextPins behaves as the two-argument form.
+	 */
+	UE_API TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph& Graph, const FString& Query, TConstArrayView<UEdGraphPin*> ContextPins);
+
+	/**
+	 * Every node reference whose palette entry equals MenuText: a menu name, optionally preceded by its category path and '|'.
+	 * Equality ignores case and spaces, and matches are in palette order.
+	 */
+	UE_API TArray<FBlueprintNodeReferenceMatch> FindReferencesForPaletteEntry(UEdGraph& Graph, const FString& MenuText);
 	UE_API TArray<FBlueprintNodeReferenceMatch> GetPaletteEntriesForReference(UEdGraph& Graph, const FString& Reference);
 
 	/**

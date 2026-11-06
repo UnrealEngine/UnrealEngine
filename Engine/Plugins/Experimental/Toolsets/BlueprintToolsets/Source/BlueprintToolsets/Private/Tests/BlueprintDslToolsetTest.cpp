@@ -5,6 +5,7 @@
 #include "BlueprintDslTestFixture.h"
 #include "BlueprintDslToolset.h"
 
+#include "K2Node_IfThenElse.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
@@ -161,6 +162,8 @@ BEGIN_DEFINE_SPEC(FBlueprintDslToolsetSpec, "GraphDsl.Blueprint.Toolset", Bluepr
 		TestEqual(FString::Printf(TEXT("the edit anchor is unique in:\n%s"), *WriteA.Dsl), Count, 1);
 		BeforeEdit();
 		const FGraphDslWriteResult Edited = Edit(A, Old, New, WriteA.Revision);
+		// Without a session, B's write is the whole-document rebuild the edit must match.
+		UE::GraphDsl::FGraphDslService::Get().GetSessionManager().InvalidateAsset(B->GetPathName());
 		const FGraphDslWriteResult WriteB2 = Write(B, WriteA.Dsl.Replace(*Old, *New));
 		TestEqualSensitive(TEXT("the edit matches the full write"), Edited.Dsl, WriteB2.Dsl);
 		return Edited;
@@ -507,6 +510,117 @@ void FBlueprintDslToolsetSpec::Define()
 			TestEqual(TEXT("rebuilt entry anchor"), PosOf(EventOf(*A, TEXT("Second"))), SecondBefore);
 			const FString After = Read(A).Dsl;
 			TestTrue(TEXT("entry order"), After.Find(TEXT("First")) < After.Find(TEXT("Second")));
+		});
+	});
+
+	Describe(TEXT("Writes"), [this]()
+	{
+		/** Writing back the text just read changes nothing: nested impure calls, a bound getter, and a
+		 *  default stored in a spelling the read normalizes all keep their nodes, places and strings. */
+		for (const TCHAR* Scope : { TEXT(""), TEXT("EventGraph/Nested") })
+		{
+			It(FString::Printf(TEXT("keeps every node for a write of the text just read at scope '%s'"), Scope), [this, Scope]()
+			{
+				UBlueprint* Blueprint = Make(TEXT("NoOp"));
+				Write(Blueprint, TEXT(
+					"(event Nested\n"
+					"\t(bind loc (self.K2_GetActorLocation))\n"
+					"\t(self.SetActorHiddenInGame (self.K2_TeleportTo loc))\n"
+					"\t(self.K2_SetActorLocation loc true)\n"
+					"\t(self.SetActorTickInterval 10.0))\n"
+					"\n"
+					"(event Other\n"
+					"\t(KismetSystemLibrary.PrintString \"other\"))\n"));
+				for (UEdGraphNode* Node : Nodes(*Blueprint))
+				{
+					if (UEdGraphPin* Interval = Node->FindPin(TEXT("TickInterval")))
+					{
+						Interval->DefaultValue = TEXT("10.000000");
+					}
+				}
+
+				const FGraphDslReadResult Before = Read(Blueprint, Scope);
+				TMap<UEdGraphNode*, FIntPoint> Places;
+				TMap<FString, FString> Defaults;
+				for (UEdGraphNode* Node : Nodes(*Blueprint))
+				{
+					Places.Add(Node, PosOf(Node));
+					for (const UEdGraphPin* Pin : Node->Pins)
+					{
+						Defaults.Add(Node->GetName() + TEXT(".") + Pin->PinName.ToString(), Pin->DefaultValue);
+					}
+				}
+				TestTrue(TEXT("the stored default is in its long spelling"), Defaults.FindKey(TEXT("10.000000")) != nullptr);
+
+				const FGraphDslWriteResult Written = Write(Blueprint, Before.Dsl, Scope);
+				TestTrue(TEXT("the text is canonical"), Written.bDslOmitted);
+				TestEqual(TEXT("no warnings"), Written.Warnings.Num(), 0);
+
+				const TArray<UEdGraphNode*> After = Nodes(*Blueprint);
+				TestEqual(TEXT("node count"), After.Num(), Places.Num());
+				for (UEdGraphNode* Node : After)
+				{
+					const FIntPoint* Place = Places.Find(Node);
+					if (!TestNotNull(FString::Printf(TEXT("%s is a node the graph held"), *Node->GetName()), Place))
+					{
+						continue;
+					}
+					check(Place);
+					TestEqual(FString::Printf(TEXT("%s keeps its place"), *Node->GetName()), PosOf(Node), *Place);
+					for (const UEdGraphPin* Pin : Node->Pins)
+					{
+						const FString Key = Node->GetName() + TEXT(".") + Pin->PinName.ToString();
+						const FString* Default = Defaults.Find(Key);
+						TestEqual(FString::Printf(TEXT("%s keeps its default string"), *Key), Pin->DefaultValue, Default ? *Default : FString());
+					}
+				}
+			});
+		}
+
+		for (const TCHAR* Scope : { TEXT(""), TEXT("EventGraph/NoopSelf") })
+		{
+			It(FString::Printf(TEXT("keeps a member call on self for a write of the text just read at scope '%s'"), Scope), [this, Scope]()
+			{
+				UBlueprint* Blueprint = Make(TEXT("NoopSelf"));
+				Write(Blueprint, TEXT("(event NoopSelf\n\t(Actor.SetActorHiddenInGame self true))\n"), Scope);
+				const FGraphDslReadResult Baseline = Read(Blueprint, Scope);
+				const TArray<FString> Before = NodePaths(*Blueprint);
+				Write(Blueprint, Baseline.Dsl, Scope);
+				TestEqual(TEXT("node set after one write"), NodePaths(*Blueprint), Before);
+				Write(Blueprint, Baseline.Dsl, Scope);
+				TestEqual(TEXT("node set after another write"), NodePaths(*Blueprint), Before);
+			});
+		}
+
+		It(TEXT("keeps a hand-set Branch comment for an entry write of the text just read"), [this]()
+		{
+			const TCHAR* const Scope = TEXT("EventGraph/NoopBranch");
+			UBlueprint* Blueprint = Make(TEXT("NoopBranch"));
+			Write(Blueprint, TEXT(
+				"(event NoopBranch\n"
+				"\t(if (KismetMathLibrary.RandomBool)\n"
+				"\t\t(KismetSystemLibrary.PrintString \"yes\")\n"
+				"\t\t(else\n"
+				"\t\t\t(KismetSystemLibrary.PrintString \"no\"))))\n"), Scope);
+			UK2Node_IfThenElse* Branch = nullptr;
+			for (UEdGraphNode* Node : Nodes(*Blueprint))
+			{
+				Branch = Branch ? Branch : Cast<UK2Node_IfThenElse>(Node);
+			}
+			if (!TestNotNull(TEXT("the Branch"), Branch))
+			{
+				return;
+			}
+			check(Branch);
+			Branch->NodeComment = TEXT("hand note");
+			Branch->bCommentBubbleVisible = true;
+			const FGraphDslReadResult Baseline = Read(Blueprint, Scope);
+			const TArray<FString> Before = NodePaths(*Blueprint);
+			Write(Blueprint, Baseline.Dsl, Scope);
+			TestEqual(TEXT("node set"), NodePaths(*Blueprint), Before);
+			TestTrue(TEXT("same Branch"), Nodes(*Blueprint).Contains(Branch));
+			TestEqual(TEXT("comment kept"), Branch->NodeComment, FString(TEXT("hand note")));
+			TestTrue(TEXT("bubble kept"), Branch->bCommentBubbleVisible);
 		});
 	});
 }

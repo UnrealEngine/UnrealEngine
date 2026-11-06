@@ -1027,6 +1027,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
 	static UE_API TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph* Graph, const FString& Query);
 
+	/** Like FindNodeReferences, restricted to nodes that can connect to the given pins. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API TArray<FBlueprintNodeReferenceMatch> FindNodeReferencesFromPins(UEdGraph* Graph, const FString& Query, const TArray<FBlueprintGraphPin>& ContextPins);
+
+	/** Returns every node reference whose palette entry matches the menu text: a menu name, optionally preceded by its category path and '|'. Matching ignores case and spaces. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API TArray<FBlueprintNodeReferenceMatch> FindReferencesForPaletteEntry(UEdGraph* Graph, const FString& MenuText);
+
 	/**
 	 * Every function and event visible on Blueprint, one entry each: locally defined functions and custom events, overridable inherited
 	 * functions and events, and interface functions and events. Each carries the reference that calls it (CallReference, for
