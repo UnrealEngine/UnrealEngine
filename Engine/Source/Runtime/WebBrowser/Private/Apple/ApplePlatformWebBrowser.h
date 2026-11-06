@@ -216,7 +216,7 @@ public:
 	virtual void CloseBrowser(bool bForce, bool bBlockTillClosed) override;
 	virtual void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
 	virtual void UnbindUObject(const FString& Name, UObject* Object = nullptr, bool bIsPermanent = true) override;
-	virtual void GetSource(TFunction<void (const FString&)> Callback) const;
+	virtual void GetSource(TFunction<void (const FString&)> Callback) const override;
 	virtual int GetLoadError() override;
 	virtual void SetIsDisabled(bool bValue) override;
 	virtual TSharedPtr<SWindow> GetParentWindow() const override;

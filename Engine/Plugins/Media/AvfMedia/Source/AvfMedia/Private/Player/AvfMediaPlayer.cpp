@@ -274,7 +274,7 @@ public:
 		return bResult;
 	}
 
-	virtual bool FetchVideo(TRange<FTimespan> TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample)
+	virtual bool FetchVideo(TRange<FTimespan> TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample) override
 	{
 		bool bResult = FMediaSamples::FetchVideo(TimeRange, OutSample);
 

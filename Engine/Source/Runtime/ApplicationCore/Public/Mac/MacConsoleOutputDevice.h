@@ -84,16 +84,16 @@ public:
 	 *
 	 * @param ShowWindow	Whether to show (true) or hide (false) the console window.
 	 */
-	virtual void Show( bool ShowWindow );
+	virtual void Show( bool ShowWindow ) override;
 
 	/** 
 	 * Returns whether console is currently shown or not
 	 *
 	 * @return true if console is shown, false otherwise
 	 */
-	virtual bool IsShown();
+	virtual bool IsShown() override;
 
-	virtual bool IsAttached() { return false; }
+	virtual bool IsAttached() override { return false; }
 
 	/**
 	 * Displays text on the console and scrolls if necessary.
@@ -101,5 +101,5 @@ public:
 	 * @param Data	Text to display
 	 * @param Event	Event type, used for filtering/ suppression
 	 */
-	void Serialize( const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category );
+	void Serialize( const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category ) override;
 };

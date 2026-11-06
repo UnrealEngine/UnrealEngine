@@ -132,12 +132,12 @@ public:
 
 	//~ IMediaCaptureSupport interface
 
-	virtual void EnumerateAudioCaptureDevices(TArray<FMediaCaptureDeviceInfo>& OutDeviceInfos)
+	virtual void EnumerateAudioCaptureDevices(TArray<FMediaCaptureDeviceInfo>& OutDeviceInfos) override
 	{
 		EnumerateCaptureDevices(OutDeviceInfos, EMediaCaptureDeviceType::Audio);
 	}
 
-	virtual void EnumerateVideoCaptureDevices(TArray<FMediaCaptureDeviceInfo>& OutDeviceInfos)
+	virtual void EnumerateVideoCaptureDevices(TArray<FMediaCaptureDeviceInfo>& OutDeviceInfos) override
 	{
 		EnumerateCaptureDevices(OutDeviceInfos, EMediaCaptureDeviceType::Video);
 	}

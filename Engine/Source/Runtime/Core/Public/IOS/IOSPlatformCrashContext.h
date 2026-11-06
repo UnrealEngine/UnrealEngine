@@ -102,7 +102,7 @@ struct FIOSCrashContext : public FApplePlatformCrashContext
 
 private:
 	/** Serializes platform specific properties to the buffer. */
-	virtual void AddPlatformSpecificProperties() const;
+	virtual void AddPlatformSpecificProperties() const override;
 
     static TFunction<void(char const* const InfoFolder)> GenerateScreenshotFunc;
 

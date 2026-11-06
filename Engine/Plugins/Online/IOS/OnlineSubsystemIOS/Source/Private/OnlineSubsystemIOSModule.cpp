@@ -35,7 +35,7 @@ public:
 		DestroySubsystem();
 	}
 
-	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName)
+	virtual IOnlineSubsystemPtr CreateSubsystem(FName InstanceName) override
 	{
 		if (!IOSSingleton.IsValid())
 		{

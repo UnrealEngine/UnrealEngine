@@ -139,7 +139,7 @@ public:
 	FString ReadableName;
 	virtual FString GetReadableName() const override { return ReadableName; }
 #else
-	virtual FString GetReadableName() const { return PrimitiveSceneProxy->GetResourceName().ToString(); }
+	virtual FString GetReadableName() const override { return PrimitiveSceneProxy->GetResourceName().ToString(); }
 #endif // ACTOR_HAS_LABELS
 };
 

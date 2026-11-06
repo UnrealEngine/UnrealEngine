@@ -36,7 +36,7 @@ PACKAGE_SCOPE:
 	/**
 	 * Allows a subsystem subclass to create a FSocketBSD sub class 
 	 */
-	virtual class FSocketBSD* InternalBSDSocketFactory(SOCKET Socket, ESocketType SocketType, const FString& SocketDescription, const FName& SocketProtocol);
+	virtual class FSocketBSD* InternalBSDSocketFactory(SOCKET Socket, ESocketType SocketType, const FString& SocketDescription, const FName& SocketProtocol) override;
 
 public:
 

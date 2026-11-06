@@ -350,7 +350,7 @@ public:
 		}
 	}
 
-	virtual bool ChangeDevice(const FString& DeviceName, int32 SampleRate, int32 NumChannels)
+	virtual bool ChangeDevice(const FString& DeviceName, int32 SampleRate, int32 NumChannels) override
 	{
 		/** NYI */
 		return false;
@@ -442,13 +442,13 @@ public:
 		return State;
 	}
 
-	virtual int32 GetBufferSize() const
+	virtual int32 GetBufferSize() const override
 	{
 		/** NYI */
 		return 0;
 	}
 
-	virtual void DumpState() const
+	virtual void DumpState() const override
 	{
 		/** NYI */
 		UE_LOGF(LogVoiceCapture, Display, "NYI");

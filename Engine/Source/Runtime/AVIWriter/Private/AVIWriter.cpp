@@ -522,7 +522,7 @@ public:
 		}
 	}
 	
-	void Finalize()
+	void Finalize() override
 	{
 		if (bCapturing)
 		{

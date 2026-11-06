@@ -108,7 +108,7 @@ protected:
 	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
 	bool ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
+	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 #endif
 
 protected:

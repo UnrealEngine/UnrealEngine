@@ -99,7 +99,7 @@ public:
 		ActiveProfileName = PerfettoExternalProfiler::StartProfileInternal( ProfilerArgs );
 	}
 
-	virtual void Register()
+	virtual void Register() override
 	{
 		FString CmdLineProfileArgsOverride;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-androidprofilerargs="), CmdLineProfileArgsOverride))

@@ -82,7 +82,7 @@ public:
 
 	UE_API virtual float GetDPIScaleFactor() const override;
 
-	UE_API virtual void SetNativeWindowButtonsVisibility(bool bVisible);
+	UE_API virtual void SetNativeWindowButtonsVisibility(bool bVisible) override;
 
 	UE_API bool IsRegularWindow() const;
 

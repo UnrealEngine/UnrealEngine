@@ -46,7 +46,7 @@ public:
     ~FMetalSuballocatedUniformBuffer();
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	virtual FRHIDescriptorHandle GetBindlessHandle() const;
+	virtual FRHIDescriptorHandle GetBindlessHandle() const override;
 #endif
 
 	void Update(FRHICommandListBase& RHICmdList, const void* Contents);

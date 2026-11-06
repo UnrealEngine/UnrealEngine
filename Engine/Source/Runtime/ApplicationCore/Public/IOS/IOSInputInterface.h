@@ -124,7 +124,7 @@ public:
 	 */
 	void SendControllerEvents();
 	
-	virtual void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
+	virtual void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler ) override;
 	
 	/**
 	 * IInputInterface implementation

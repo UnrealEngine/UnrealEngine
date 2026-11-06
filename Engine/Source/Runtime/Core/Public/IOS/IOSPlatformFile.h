@@ -15,8 +15,8 @@ class FApplePlatformFile;
 class FIOSPlatformFile : public FApplePlatformFile
 {
 protected:
-	CORE_API virtual FString NormalizeFilename(const TCHAR* Filename);
-	CORE_API virtual FString NormalizeDirectory(const TCHAR* Directory);
+	CORE_API virtual FString NormalizeFilename(const TCHAR* Filename) override;
+	CORE_API virtual FString NormalizeDirectory(const TCHAR* Directory) override;
 
 public:
 	CORE_API FIOSPlatformFile();

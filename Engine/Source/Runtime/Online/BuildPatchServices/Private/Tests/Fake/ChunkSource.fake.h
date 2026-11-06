@@ -24,7 +24,7 @@ namespace BuildPatchServices
 			return MoveTemp(NewRequirements);
 		}
 
-		bool AddRepeatRequirement(const FGuid& RepeatRequirement)
+		bool AddRepeatRequirement(const FGuid& RepeatRequirement) override
 		{
 			return false;
 		}

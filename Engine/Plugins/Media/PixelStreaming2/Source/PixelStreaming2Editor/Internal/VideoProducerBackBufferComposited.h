@@ -27,7 +27,7 @@ namespace UE::EditorPixelStreaming2
 		UE_API virtual FString ToString() override;
 
 #if PLATFORM_APPLE
-		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::Default; }
+		virtual EVideoProducerCapabilities GetCapabilities() override { return EVideoProducerCapabilities::Default; }
 #else
 		virtual EVideoProducerCapabilities GetCapabilities() override { return EVideoProducerCapabilities::ProducesPreprocessedFrames; }
 #endif

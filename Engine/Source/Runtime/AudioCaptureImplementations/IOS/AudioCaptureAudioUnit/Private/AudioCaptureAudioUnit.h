@@ -24,7 +24,7 @@ namespace Audio
 		virtual bool IsCapturing() const override;
 		virtual void OnAudioCapture(void* InBuffer, uint32 InBufferFrames, double StreamTime, bool bOverflow) override;
 		virtual bool GetInputDevicesAvailable(TArray<FCaptureDeviceInfo>& OutDevices) override;
-		virtual void SetHardwareFeatureEnabled(EHardwareInputFeature FeatureType, bool bEnabled);
+		virtual void SetHardwareFeatureEnabled(EHardwareInputFeature FeatureType, bool bEnabled) override;
 
 		OSStatus OnCaptureCallback( AudioUnitRenderActionFlags* ioActionFlags, const AudioTimeStamp* inTimeStamp, UInt32 inBusNumber, UInt32 inNumberFrames, AudioBufferList* ioData );
 

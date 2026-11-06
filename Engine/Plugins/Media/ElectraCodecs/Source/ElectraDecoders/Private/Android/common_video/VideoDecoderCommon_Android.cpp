@@ -66,7 +66,7 @@ public:
 	uint64 GetUserValue() const override
 	{ return UserValue; }
 
-	EOutputType GetOutputType() const
+	EOutputType GetOutputType() const override
 	{ return EOutputType::Output; }
 	int32 GetWidth() const override
 	{ return Width - Crop.Left - Crop.Right; }
@@ -196,7 +196,7 @@ private:
 			return Sfc;
 		}
 	private:
-		void OnNewSurface(ESurfaceType InSurfaceType, jobject InSurface)
+		void OnNewSurface(ESurfaceType InSurfaceType, jobject InSurface) override
 		{
 			SurfaceType = InSurfaceType;
 			Surface = InSurface;

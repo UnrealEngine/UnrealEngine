@@ -20,14 +20,14 @@ class FIOSLocalNotificationService : public ILocalNotificationService
 public:
 	FIOSLocalNotificationService();
 	virtual ~FIOSLocalNotificationService() {}
-	virtual void ClearAllLocalNotifications();
-	virtual int32 ScheduleLocalNotificationAtTime(const FDateTime& FireDateTime, bool LocalTime, const FText& Title, const FText& Body, const FText& Action, const FString& ActivationEvent);
-	virtual int32 ScheduleLocalNotificationAtTimeOverrideId(const FDateTime& FireDateTime, bool LocalTime, const FText& Title, const FText& Body, const FText& Action, const FString& ActivationEvent, int32 IdOverride);
-	virtual int32 ScheduleLocalNotificationBadgeAtTime(const FDateTime& FireDateTime, bool LocalTime, const FString& ActivationEvent);
-	virtual void GetLaunchNotification(bool& NotificationLaunchedApp, FString& ActivationEvent, int32& FireDate);
-	virtual void SetLaunchNotification(FString const& ActivationEvent, int32 FireDate);
-	virtual void CancelLocalNotification(const FString& ActivationEvent);
-	virtual void CancelLocalNotification(int NotificationId);
+	virtual void ClearAllLocalNotifications() override;
+	virtual int32 ScheduleLocalNotificationAtTime(const FDateTime& FireDateTime, bool LocalTime, const FText& Title, const FText& Body, const FText& Action, const FString& ActivationEvent) override;
+	virtual int32 ScheduleLocalNotificationAtTimeOverrideId(const FDateTime& FireDateTime, bool LocalTime, const FText& Title, const FText& Body, const FText& Action, const FString& ActivationEvent, int32 IdOverride) override;
+	virtual int32 ScheduleLocalNotificationBadgeAtTime(const FDateTime& FireDateTime, bool LocalTime, const FString& ActivationEvent) override;
+	virtual void GetLaunchNotification(bool& NotificationLaunchedApp, FString& ActivationEvent, int32& FireDate) override;
+	virtual void SetLaunchNotification(FString const& ActivationEvent, int32 FireDate) override;
+	virtual void CancelLocalNotification(const FString& ActivationEvent) override;
+	virtual void CancelLocalNotification(int NotificationId) override;
 
 	// Check if notifications are allowed if min iOS version is > 10
 	DECLARE_DELEGATE_OneParam(FAllowedNotifications, bool);

@@ -62,7 +62,7 @@ public:
 	void SetGKMatch(GKTurnBasedMatch* GKMatch);
 
 	// Ends the match
-	virtual void EndMatch(FEndMatchSignature QuitMatchCallback, EMPMatchOutcome::Outcome LocalPlayerOutcome, EMPMatchOutcome::Outcome OtherPlayersOutcome);
+	virtual void EndMatch(FEndMatchSignature QuitMatchCallback, EMPMatchOutcome::Outcome LocalPlayerOutcome, EMPMatchOutcome::Outcome OtherPlayersOutcome) override;
 
 private:
 
@@ -118,10 +118,10 @@ public:
 	virtual void OnMatchEnded(FString MatchID) override;
 	virtual void OnMatchReceivedTurnEvent(FString MatchID, bool BecameActive, void* Match) override;
 
-	virtual void RegisterTurnBasedMatchInterfaceObject(UObject* Object);
-	UObject* GetTurnBasedMatchInterfaceObject() { return TurnBasedMatchInterfaceObject; }
+	virtual void RegisterTurnBasedMatchInterfaceObject(UObject* Object) override;
+	UObject* GetTurnBasedMatchInterfaceObject() override { return TurnBasedMatchInterfaceObject; }
 
-	virtual int32 GetMatchDataSize() { return MATCH_DATA_SIZE; }
+	virtual int32 GetMatchDataSize() override { return MATCH_DATA_SIZE; }
 
 private:
 	FTurnBasedMatchmakerIOS Matchmaker;

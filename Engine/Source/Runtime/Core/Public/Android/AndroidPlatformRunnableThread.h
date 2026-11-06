@@ -36,7 +36,7 @@ private:
 	/**
 	 * Allows a platform subclass to setup anything needed on the thread before running the Run function
 	 */
-	virtual void PreRun()
+	virtual void PreRun() override
 	{
 		FString SizeLimitedThreadName = ThreadName;
 
@@ -70,7 +70,7 @@ private:
 	/**
 	 * Allows platforms to adjust stack size
 	 */
-	virtual uint32 AdjustStackSize(uint32 InStackSize)
+	virtual uint32 AdjustStackSize(uint32 InStackSize) override
 	{
 		InStackSize = FRunnableThreadPThread::AdjustStackSize(InStackSize);
 

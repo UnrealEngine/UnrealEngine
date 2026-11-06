@@ -23,7 +23,7 @@ public:
 	 * Error handling function that is being called from within the system wide global
 	 * error handler, e.g. using structured exception handling on the PC.
 	 */
-	CORE_API void HandleError();
+	CORE_API void HandleError() override;
 
 private:
 	int32		ErrorPos;
