@@ -686,6 +686,10 @@ $ bAllowKillOnMem : Let UBA kill running processes when close to out of memory
 
 $ bWriteToDisk : Skip writing intermediate and output files to disk. Useful for validation builds where we don't need the output
 
+$ bPredictMemoryUsage : Give each action a predicted memory use (the previous build's peak, or an estimate for links) and each link its own memory group, so UBA waits for free memory before it spawns them locally. Off by default: actions are queued with no prediction and links share no memory group.
+
+$ bRerunIncompleteCacheHits : Run an action again without the cache when a cache hit did not write all of the action's outputs. Off by default.
+
 $ bDisableCustomAlloc : Set to true to disable mimalloc and detouring of memory allocations.
 
 $ Zone : The zone to use for UBA.
