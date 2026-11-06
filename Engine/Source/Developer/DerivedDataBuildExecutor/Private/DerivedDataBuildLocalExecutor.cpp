@@ -170,6 +170,7 @@ public:
 	~FLocalBuildWorkerExecutor() final
 	{
 		IModularFeatures::Get().UnregisterModularFeature(IBuildWorkerExecutor::FeatureName, this);
+		FunctionWorkers.ShutDown();
 	}
 
 	void AddWorker(TNotNull<const FBuildWorker*> Worker) final
@@ -188,6 +189,11 @@ public:
 		}
 	}
 
+	void SetWorkersPending(bool bPending) final
+	{
+		FunctionWorkers.SetWorkersPending(bPending);
+	}
+
 	void Build(
 		const FBuildAction& Action,
 		const FOptionalBuildInputs& Inputs,
@@ -196,13 +202,25 @@ public:
 		IRequestOwner& Owner,
 		FOnBuildWorkerActionComplete&& OnComplete) final
 	{
-		const FBuildWorker* WorkerPtr = FunctionWorkers.FindWorker(Action);
-		if (!WorkerPtr)
-		{
-			return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
-		}
-		const FBuildWorker& Worker = *WorkerPtr;
+		FunctionWorkers.FindWorker(Action, Owner,
+			[this, Action, Inputs, Policy, &BuildSystem, OnComplete = MoveTemp(OnComplete)](const FBuildWorker* Worker, EStatus Status) mutable
+			{
+				if (!Worker)
+				{
+					return OnComplete({Action.GetKey(), {}, {}, Status});
+				}
+				BuildWithWorker(*Worker, Action, Inputs, Policy, BuildSystem, MoveTemp(OnComplete));
+			});
+	}
 
+	void BuildWithWorker(
+		const FBuildWorker& Worker,
+		const FBuildAction& Action,
+		const FOptionalBuildInputs& Inputs,
+		const FBuildPolicy& Policy,
+		IBuild& BuildSystem,
+		FOnBuildWorkerActionComplete&& OnComplete)
+	{
 		// Review build action inputs to determine if they need to be materialized/propagated
 		// (right now, they always will be)
 

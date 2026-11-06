@@ -22,6 +22,12 @@ class IBuildWorkerRegistry
 public:
 	virtual ~IBuildWorkerRegistry() = default;
 
+	/** Begins asynchronous registration of build workers by the factory. */
+	virtual void BeginAsyncRegister(TNotNull<IBuildWorkerFactory*> Factory) = 0;
+
+	/** Ends asynchronous registration of build workers that began with BeginAsyncRegister. */
+	virtual void EndAsyncRegister(TNotNull<IBuildWorkerFactory*> Factory) = 0;
+
 	/** Registers a build worker and takes ownership of it. */
 	virtual void RegisterWorker(FBuildWorker&& Worker, TNotNull<IBuildWorkerFactory*> Factory) = 0;
 

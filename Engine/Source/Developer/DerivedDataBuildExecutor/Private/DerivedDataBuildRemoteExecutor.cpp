@@ -573,6 +573,7 @@ public:
 		if (bEnabled)
 		{
 			IModularFeatures::Get().UnregisterModularFeature(IBuildWorkerExecutor::FeatureName, this);
+			FunctionWorkers.ShutDown();
 			bProcessingThreadRunning = false;
 			ProcessingThreadEvent->Trigger();
 			ProcessingThread->WaitForCompletion();
@@ -622,6 +623,11 @@ public:
 		}
 	}
 
+	void SetWorkersPending(bool bPending) final
+	{
+		FunctionWorkers.SetWorkersPending(bPending);
+	}
+
 	void Build(
 		const FBuildAction& Action,
 		const FOptionalBuildInputs& Inputs,
@@ -630,13 +636,27 @@ public:
 		IRequestOwner& Owner,
 		FOnBuildWorkerActionComplete&& OnComplete) final
 	{
-		const FBuildWorker* Worker = FunctionWorkers.FindWorker(Action);
-		if (!Worker)
-		{
-			OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
-			return;
-		}
+		FunctionWorkers.FindWorker(Action, Owner,
+			[this, Action, Inputs, Policy, &BuildSystem, &Owner, OnComplete = MoveTemp(OnComplete)](const FBuildWorker* Worker, EStatus Status) mutable
+			{
+				if (!Worker)
+				{
+					OnComplete({Action.GetKey(), {}, {}, Status});
+					return;
+				}
+				BuildWithWorker(*Worker, Action, Inputs, Policy, BuildSystem, Owner, MoveTemp(OnComplete));
+			});
+	}
 
+	void BuildWithWorker(
+		const FBuildWorker& Worker,
+		const FBuildAction& Action,
+		const FOptionalBuildInputs& Inputs,
+		const FBuildPolicy& Policy,
+		IBuild& BuildSystem,
+		IRequestOwner& Owner,
+		FOnBuildWorkerActionComplete&& OnComplete)
+	{
 		// Allocate a request id up front so HeuristicRejected events can correlate with
 		// any later RequestEnd (in the rare case Build is called more than once for the
 		// same logical action). Successful builds pass this id into the request ctor.
@@ -673,7 +693,7 @@ public:
 			}
 		}
 
-		new FRemoteBuildExecutionRequest(*this, NewRequestId, Action, Inputs, Policy, *Worker, BuildSystem, Owner, MoveTemp(OnComplete));
+		new FRemoteBuildExecutionRequest(*this, NewRequestId, Action, Inputs, Policy, Worker, BuildSystem, Owner, MoveTemp(OnComplete));
 	}
 
 	TConstArrayView<FUtf8StringView> GetHostPlatforms() const final

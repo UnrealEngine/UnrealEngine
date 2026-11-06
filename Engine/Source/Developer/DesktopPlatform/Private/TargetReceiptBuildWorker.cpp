@@ -723,6 +723,7 @@ public:
 
 	void CreateWorkers(UE::DerivedData::IBuildWorkerRegistry& Registry) final
 	{
+		Registry.BeginAsyncRegister(this);
 		CreateWorkerTask = UE::Tasks::Launch(TEXT("TargetReceiptBuildWorkerFactory"), [this, &Registry]
 		{
 			const auto ShouldAbort = [this] { return bAborted.load(std::memory_order_relaxed); };
@@ -730,6 +731,7 @@ public:
 			{
 				Registry.RegisterWorker(MoveTemp(*Worker), this);
 			}
+			Registry.EndAsyncRegister(this);
 		});
 	}
 

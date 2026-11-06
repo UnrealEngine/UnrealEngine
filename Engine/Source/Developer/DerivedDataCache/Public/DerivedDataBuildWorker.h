@@ -258,6 +258,7 @@ public:
 	 * Called by the build system when it is created, or when the factory is registered later.
 	 *
 	 * Async worker creation is allowed and must be finished before AbortCreateWorkers() returns.
+	 * Async worker creation must be bracketed by BeginAsyncRegister and EndAsyncRegister on the registry.
 	 */
 	virtual void CreateWorkers(IBuildWorkerRegistry& WorkerRegistry) = 0;
 
@@ -280,6 +281,7 @@ public:
 	// Called with the registry locked and must not call back into the registry.
 	virtual void AddWorker(TNotNull<const FBuildWorker*> Worker) {}
 	virtual void RemoveWorker(TNotNull<const FBuildWorker*> Worker) {}
+	virtual void SetWorkersPending(bool bPending) {}
 
 	virtual void Build(
 		const FBuildAction& Action,

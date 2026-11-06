@@ -10,6 +10,7 @@
 #include "DerivedDataBuildPrivate.h"
 #include "DerivedDataBuildWorker.h"
 #include "Features/IModularFeatures.h"
+#include "Misc/AssertionMacros.h"
 #include "Templates/UniquePtr.h"
 
 #include <atomic>
@@ -22,6 +23,9 @@ class FBuildWorkerRegistry final : public IBuildWorkerRegistry
 public:
 	explicit FBuildWorkerRegistry(std::atomic<IBuildWorkerExecutor*>& OutExecutor);
 	~FBuildWorkerRegistry();
+
+	void BeginAsyncRegister(TNotNull<IBuildWorkerFactory*> Factory) final;
+	void EndAsyncRegister(TNotNull<IBuildWorkerFactory*> Factory) final;
 
 	void RegisterWorker(FBuildWorker&& Worker, TNotNull<IBuildWorkerFactory*> Factory) final;
 
@@ -41,6 +45,7 @@ private:
 private:
 	std::atomic<IBuildWorkerExecutor*>& Executor;
 	TMap<IBuildWorkerFactory*, TArray<TUniquePtr<FBuildWorker>>> Workers;
+	int32 AsyncRegisterCount = 0;
 	FMutex Mutex;
 };
 
@@ -108,6 +113,10 @@ void FBuildWorkerRegistry::SetExecutor(IBuildWorkerExecutor* NewExecutor)
 	// Add workers before publishing the new executor so that it never builds without its workers.
 	if (NewExecutor)
 	{
+		if (AsyncRegisterCount > 0)
+		{
+			NewExecutor->SetWorkersPending(true);
+		}
 		for (const TPair<IBuildWorkerFactory*, TArray<TUniquePtr<FBuildWorker>>>& Pair : Workers)
 		{
 			for (const TUniquePtr<FBuildWorker>& Worker : Pair.Value)
@@ -125,6 +134,35 @@ void FBuildWorkerRegistry::SetExecutor(IBuildWorkerExecutor* NewExecutor)
 			{
 				OldExecutor->RemoveWorker(Worker.Get());
 			}
+		}
+		if (AsyncRegisterCount > 0)
+		{
+			OldExecutor->SetWorkersPending(false);
+		}
+	}
+}
+
+void FBuildWorkerRegistry::BeginAsyncRegister(TNotNull<IBuildWorkerFactory*> Factory)
+{
+	TUniqueLock Lock(Mutex);
+	if (AsyncRegisterCount++ == 0)
+	{
+		if (IBuildWorkerExecutor* CurrentExecutor = Executor.load(std::memory_order_acquire))
+		{
+			CurrentExecutor->SetWorkersPending(true);
+		}
+	}
+}
+
+void FBuildWorkerRegistry::EndAsyncRegister(TNotNull<IBuildWorkerFactory*> Factory)
+{
+	TUniqueLock Lock(Mutex);
+	checkf(AsyncRegisterCount > 0, TEXT("EndAsyncRegister was called without a matching call to BeginAsyncRegister."));
+	if (--AsyncRegisterCount == 0)
+	{
+		if (IBuildWorkerExecutor* CurrentExecutor = Executor.load(std::memory_order_acquire))
+		{
+			CurrentExecutor->SetWorkersPending(false);
 		}
 	}
 }
