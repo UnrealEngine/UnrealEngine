@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"ApplicationCore",
+					"AssetDefinition",
 					"AssetRegistry",
 					"AssetTools",
 					"AutomationDriver",
@@ -41,6 +42,8 @@ namespace UnrealBuildTool.Rules
 					"LevelEditor",
 					"MassCore",
 					"MassEntity",
+					"PackedMesh",
+					"PackedMeshEditor",
 					"PlacementMode",
 					"Projects",
 					"EntityPrefabEditor",
@@ -57,9 +60,11 @@ namespace UnrealBuildTool.Rules
 					"TedsTypeInfo",
 					"TypedElementFramework",
 					"TypedElementRuntime",
+					"uLangCore",
 					"UnrealEd",
 					"BlueprintGraph",
 					"Verse",
+					"VerseAssets",
 					"VerseColors",
 					"VerseNative",
 					"VerseSpatialMath",

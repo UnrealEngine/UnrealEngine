@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Math/BoxSphereBounds.h"
 #include "Math/Transform.h"
 #include "MeshDrawCommandStatsDefines.h"
@@ -96,9 +97,6 @@ struct FMeshEntityComponentBaseImpl
 	virtual bool IsReadyForOwnerFinishDestroy() const { return true; }
 	virtual void OnOwnerFinishDestroy() {}
 
-	/** Called after Collidable, Queryable or CanAffectNavigation changed on the owning component. */
-	virtual void OnCollisionSettingsChanged() {}
-
 	/** Called when r.DetailMode or the owning component's detail mode may have changed and the implementation stays in the world. */
 	virtual void OnDetailModeChanged() {}
 
@@ -130,8 +128,18 @@ struct FMeshEntityComponentBaseImpl
 	virtual void SetMaterialSlotHidden(FName InMaterialSlotName, bool bHidden) {}
 
 protected:
-	// The owning verse mesh_component. Stays valid for the whole lifetime of the impl because the
-	// component owns the impl through a TUniquePtr and outlives it.
+#if WITH_EDITOR
+	/**
+	 * Call after this implementation reordered its material slots while staying attached, so the owner's slot-aligned
+	 * material cache follows each slot by name. OldMaterialSlotNames lists the slot names in their previous order.
+	 */
+	UE_API void RemapOwnerMaterialCache(TConstArrayView<FName> OldMaterialSlotNames);
+#endif // WITH_EDITOR
+
+	// The owning verse mesh_component. Stays valid for the whole lifetime of an impl the component owns through its
+	// TUniquePtr, since the component outlives it. An impl owned by another impl instead can outlive the component (a
+	// retired packed mesh batch render state does), so it has to make sure the component is still alive before going
+	// through Owner.
 	verse::mesh_component* Owner = nullptr;
 };
 
