@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Guid.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
 #include "Math/UnrealMathUtility.h"
 #include "Containers/StringConv.h"
@@ -58,6 +59,10 @@ void FWasmPlatformMisc::PlatformInit()
 {
 	GWasmLogChannel.store(FCommandLine::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("WasmLogChannel")), std::memory_order_relaxed);
 	UE_LOGF(LogInit, Log, "Wasm: %d logical cores reported by the browser, %d worker threads", NumberOfCoresIncludingHyperthreads(), NumberOfWorkerThreadsToSpawn());
+	if (FCommandLine::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("Messaging")))
+	{
+		UE_LOGF(LogInit, Warning, "Wasm: -messaging is not supported in a browser, so Session Frontend can't see this session. Use Unreal Insights through ws_relay.py instead (Debugging.md).");
+	}
 	// The mobile tier's start-up settings, the [WebGPU.ES3_1.Startup] section of the engine ini, at device-profile priority (a
 	// project overrides them in its own Config/Wasm/WasmEngine.ini section of that name). FEngineLoop calls PlatformInit after
 	// the ini's console variables and before the IoDispatcher, the RHI and the device profiles start, so settings those read
