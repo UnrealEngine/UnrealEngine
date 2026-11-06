@@ -259,9 +259,16 @@ bool FInputDebugKeysExactChordTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("J fires the plain binding"), PlainCounter->DebugKeyCount, 1);
 	TestEqual(TEXT("J does not fire the Ctrl+J binding"), CtrlCounter->DebugKeyCount, 0);
 
+	// FInputChord::bCtrl is satisfied by the Command key on Mac (see UPlayerInput::IsCtrlPressed).
+#if PLATFORM_MAC
+	const FKey CtrlChordKey = EKeys::LeftCommand;
+#else
+	const FKey CtrlChordKey = EKeys::LeftControl;
+#endif
+
 	WHEN(AKeyIsReleased(Data, EKeys::J));
 	AND(InputIsTicked(Data));
-	AND(AKeyIsActuated(Data, EKeys::LeftControl));
+	AND(AKeyIsActuated(Data, CtrlChordKey));
 	AND(InputIsTicked(Data));
 	AND(AKeyIsActuated(Data, EKeys::J));
 	AND(InputIsTicked(Data));
