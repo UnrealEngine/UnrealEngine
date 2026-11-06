@@ -118,7 +118,8 @@ public:
 protected:
 	TOptional<TWeakObjectPtr<UWorld>> OwningWorld;
 
-	UPROPERTY();
+	// Untracked: a back-pointer to the target world, not a dependency (keeps on-demand installs of the plugin from pulling in the world)
+	UPROPERTY(meta=(Untracked));
 	TSoftObjectPtr<UWorld> OuterWorld;
 
 	UPROPERTY();
