@@ -75,23 +75,36 @@ async function claimUnlessBypassed(source) {
   await self.clients.claim();
 }
 // (each loose library fetched twice, about 6.3 MB more on a first visit):
-// the desktop tier's files are staged loose, outside Content/Paks (WasmPlatform StageDesktopTierLoose), so prefetch() never
-// loads them and the engine's first range reads went to the network before a whole-file copy existed. When the page picks
-// the desktop tier it names it here, and those files start their whole-file loads before the engine reads them. A mobile
-// pick posts nothing, so mobile players still fetch none of them
-const isDesktopTierFile = (url) => /[-_.]S[FP]_WEBGPU_SM5(?:[-_.]|$)/i.test(url.split('/').pop()) && !/\/Content\/Paks\//.test(url);
+// the desktop and deferred tiers' files are staged loose, outside Content/Paks (WasmPlatform StageTierLoose), so prefetch()
+// never loads them and the engine's first range reads went to the network before a whole-file copy existed. When the page
+// picks one of those tiers it names it here ('desktop' or 'deferred'), and that tier's files start their whole-file loads
+// before the engine reads them. A forward pick posts 'mobile': only its pipeline list loads early, no deferred or desktop file.
+// SF_WEBGPU_ES3_1_DEFERRED begins with SF_WEBGPU_ES3_1: the forward tier's names never match the deferred pattern (its
+// _DEFERRED is required), and a forward pattern would need its own end anchor (ES3_1 followed by - . or the end)
+const TIER_FILE = {
+  desktop: /[-_.]S[FP]_WEBGPU_SM5(?:[-_.]|$)/i,
+  deferred: /[-_.]S[FP]_WEBGPU_ES3_1_DEFERRED(?:[-_.]|$)/i,
+};
+const isTierFile = (url, tier) => !!TIER_FILE[tier] && TIER_FILE[tier].test(url.split('/').pop()) && !/\/Content\/Paks\//.test(url);
 // Only the files the engine reads during its start are prefetched: the global shader map, the global shader library and the
 // pipeline prewarm list (Lyra: 3 of 14 loose files, 44 of 55 MB). The project's chunk libraries and the cook's shader type
 // and asset info files are not read on the way to the first frame; a read of one still loads it whole (fill) when it comes.
 // The other 11 files loading alongside the start-up containers made the desktop tier's ready line 0.4 s later unshaped; the
 // start files are still prefetched as early as before, since the global library is on the engine's critical path (waiting
 // for the start-up containers before loading them put the ready line 1.3 s later at 300 Mbit/s)
-const isDesktopTierBootFile = (url) => /^(?:GlobalShaderCache-|ShaderArchive-Global-|PipelinePrewarm-)/i.test(url.split('/').pop());
-// The mobile tier's start file is its pipeline prewarm list (WasmPipelinePrewarm.cpp reads the running tier's list at the end of
-// engine init); without this it loaded only when the engine read it. The same bytes, read on every start, only sooner
-const isMobileTierBootFile = (url) => /^PipelinePrewarm-/i.test(url.split('/').pop()) && !isDesktopTierFile(url);
+// The deferred tier has the same three (GlobalShaderCache-SP_WEBGPU_ES3_1_DEFERRED.bin, ShaderArchive-Global-SF_WEBGPU_ES3_1_DEFERRED-*,
+// PipelinePrewarm-SF_WEBGPU_ES3_1_DEFERRED.jsonl)
+const isTierBootFile = (url) => /^(?:GlobalShaderCache-|ShaderArchive-Global-|PipelinePrewarm-)/i.test(url.split('/').pop());
+// The forward ('mobile') tier's start file is its pipeline prewarm list (WasmPipelinePrewarm.cpp reads the running tier's list at
+// the end of engine init); without this it loaded only when the engine read it. The same bytes, read on every start, only sooner.
+// A prewarm list of the deferred or desktop tier is never the forward tier's (their patterns end at the tier's name)
+const isMobileTierBootFile = (url) => {
+  const name = url.split('/').pop();
+  return /^PipelinePrewarm-/i.test(name) && !TIER_FILE.desktop.test(name) && !TIER_FILE.deferred.test(name);
+};
 async function prefetchTier(clientId, tier) {
-  if (tier !== 'desktop' && tier !== 'mobile') return;
+  if (tier === 'forward') tier = 'mobile';
+  if (tier !== 'mobile' && !TIER_FILE[tier]) return;
   const map = await manifestFor(clientId);
   // the game's script and wasm loads end first (Chrome failed the wasm read with net::ERR_BLOB_OUT_OF_MEMORY when these files
   // loaded alongside it); the page posts after the wasm compiled, so this only holds a page that posts earlier
@@ -108,9 +121,9 @@ async function prefetchTier(clientId, tier) {
     await Promise.all(lists.map(([url, entry]) => fillIfRoom(url, entry)));
     return;
   }
-  const tierFiles = [...map.entries()].filter(([url]) => isDesktopTierFile(url));
-  const files = tierFiles.filter(([url, entry]) => isDesktopTierBootFile(url) && cacheable(url, entry));
-  post({ type: 'log', text: `SW TIER desktop: ${files.length} loose files (${files.map(([url]) => url.split('/').pop()).join(', ')}); ` +
+  const tierFiles = [...map.entries()].filter(([url]) => isTierFile(url, tier));
+  const files = tierFiles.filter(([url, entry]) => isTierBootFile(url) && cacheable(url, entry));
+  post({ type: 'log', text: `SW TIER ${tier}: ${files.length} loose files (${files.map(([url]) => url.split('/').pop()).join(', ')}); ` +
     `${tierFiles.length - files.length} more load when read` });
   await Promise.all(files.map(([url, entry]) => fillIfRoom(url, entry)));
 }
@@ -1466,8 +1479,12 @@ const holdFor = (event, job) => { try { event.waitUntil(job); } catch (e) { /* t
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' && request.method !== 'HEAD') return;
-  // the page asks the HTTP cache itself (only-if-cached: its copy of the game's module, for the browser's compiled-code cache)
-  if (request.cache === 'only-if-cached') return;
+  // the page asks the HTTP cache itself (only-if-cached: its copy of the game's module, for the browser's compiled-code cache).
+  // Told apart without reading request.cache: only-if-cached needs mode 'same-origin', and that probe is the page's only
+  // fetch() in that mode (a Worker's script loads in it too, with destination 'worker'). Reading request.cache of that
+  // request crashed Chrome's renderer (exit code 133) when the page's cache was disabled through CDP
+  // (Network.setCacheDisabled: Playwright, HAR recording) (UE-410982)
+  if (request.mode === 'same-origin' && request.destination === '') return;
   // the page's session stream (serve.py --exit-after-session) goes straight to the network: it never ends, so it must not be
   // read or wrapped here
   if (request.url.split('?')[0].endsWith('/__ue/session')) return;
