@@ -35,6 +35,14 @@ FAutoConsoleVariableRef CVarRenderEveryTick(
 	TEXT("n: Number of frames to render."),
 	ECVF_Default);
 
+static bool bAllowRenderOnRequestOnly = true;
+static FAutoConsoleVariableRef CVarAllowRenderOnRequestOnly(
+	TEXT("au.nrt.AllowRenderOnRequestOnly"),
+	bAllowRenderOnRequestOnly,
+	TEXT("When true, a non-realtime device whose owner set it to render on request only renders nothing on Update, only when its owner calls RenderAudio.\n")
+	TEXT("When false, such a device also renders on every Update while au.nrt.RenderEveryTick is 1, like any other. Read on every Update."),
+	ECVF_Default);
+
 namespace Audio
 {
 	FMixerPlatformNonRealtime::FMixerPlatformNonRealtime(float InSampleRate /*= 48000*/, float InNumChannels /*= 2*/)
@@ -303,7 +311,8 @@ namespace Audio
 
 	void FMixerPlatformNonRealtime::OnHardwareUpdate()
 	{
-		if (RenderEveryTickCvar)
+		const bool bOwnerRendersIt = bAllowRenderOnRequestOnly && IsRenderOnRequestOnly();
+		if (RenderEveryTickCvar && !bOwnerRendersIt)
 		{
 			RenderAudio(TickDelta);
 		}
