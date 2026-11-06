@@ -787,18 +787,28 @@ window.ueCompat = (() => {
     const linkSound = query.get('sound');
     const threads = linkThreads === '1' ? 'threaded' : linkThreads === '0' ? 'single' : setThreads;
     const liftedSound = linkThreads === '1' && setThreads === 'single';
-    const sound = linkSound === '1' ? true : linkSound === '0' ? false : liftedSound ? true : setSound;
+    // Single-threaded, the device profile's audio thread (wasm-profile.js audioThread: ?audiothread=1, <meta name="ue-audio-thread">
+    // from bSingleThreadedAudioThread, or the profile's audio=thread; iOS only) renders and plays the sound on one pthread of its
+    // own (-WebAudioThread, AudioMixerWebAudio.cpp) instead of the game thread, so it plays on through long frames. It applies only
+    // where there is sound (the project's sound setting, ?sound=1, or an explicit ?audiothread=1, which turns the sound on);
+    // ?sound=0 still turns it off. Sound without it on a single-threaded engine is the game thread's mixer, and the page always
+    // says so (-NoWebAudioThread), since the engine's own setting (bSingleThreadedAudioThread) is on by default
+    const soundAsked = linkSound === '1' ? true : linkSound === '0' ? false : liftedSound ? true : setSound;
+    const audioThread = threads === 'single' && !!(window.ueProfile && window.ueProfile.audioThread) && linkSound !== '0'
+      && (soundAsked || query.get('audiothread') === '1');
+    const sound = audioThread || soundAsked;
     const override = Math.min(128, Math.max(0, Math.floor(Number(setting('ue-pool-' + cls, '0')) || 0)));
     // what the expression picks without the page: an iOS user agent gets 1, or 3 with ?threads=1 (its own test of the link)
     const exprIos = appleTouchUa();
     const exprThreads1 = /[?&]threads=1(?![^&])/.test(location.search);
     const pool = override > 0 ? override
-      : threads === 'single' ? (exprIos ? null : 1)
+      : threads === 'single' ? (exprIos ? null : 1 + (audioThread ? 1 : 0))   // (the expression adds the audio thread's itself)
       : exprIos && !exprThreads1 ? 3 : null;
-    const args = (threads === 'single' ? ['-nothreading'] : []).concat(sound ? [] : ['-nosound']);
+    const args = (threads === 'single' ? ['-nothreading'] : []).concat(!sound ? ['-nosound'] : audioThread ? ['-WebAudioThread']
+      : threads === 'single' ? ['-NoWebAudioThread'] : []);
     const from = (link, name) => (link === '1' || link === '0' ? '?' + name + '=' + link : 'setting');
-    return { class: cls, threads, sound, pool, args,
-      why: { threads: from(linkThreads, 'threads'), sound: linkSound === '1' || linkSound === '0' ? '?sound=' + linkSound : liftedSound ? '?threads=1' : 'setting',
+    return { class: cls, threads, sound, audioThread, pool, args,
+      why: { threads: from(linkThreads, 'threads'), sound: linkSound === '1' || linkSound === '0' ? '?sound=' + linkSound : liftedSound ? '?threads=1' : audioThread && !soundAsked ? '?audiothread=1' : 'setting',
         pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded' } };
   }
 

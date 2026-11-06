@@ -227,13 +227,17 @@ async function swKilled() {
   // ueProfile.poolSize itself, keeps it when it is a whole number from 1 to 128 (the expression's own test, WasmTargetRules.cs
   // PthreadPoolSize); any other value is dropped, so the threading settings' pool applies (a PAGE THREADS line names the refused
   // value). The choice is made once, here; no template script that runs later writes the pool, and a value a project's later
-  // script writes is checked only by the expression, which falls back to the link's own rule
+  // script writes is checked only by the expression, which falls back to the link's own rule. Single-threaded, the profile's
+  // audio thread (wasm-profile.js: ?audiothread=1, <meta name="ue-audio-thread">) gives sound one pthread of its own
+  // (-WebAudioThread) instead of the game thread's mixer, which crackles and stops in long frames; ueProfile.audioThread then
+  // holds whether it runs, and the link's iOS pool expression adds one for it
   const threading = window.ueCompat && window.ueCompat.threading ? window.ueCompat.threading() : null;
   if (threading) {
     defaults.push(...threading.args);
     // (the page's object is read and written inside try: a value that cannot be read or converted counts as none)
     try {
       window.ueProfile = window.ueProfile || {};
+      window.ueProfile.audioThread = threading.audioThread;
       const pagePool = window.ueProfile.poolSize;
       let n = NaN;
       try { n = Number(pagePool); } catch (e) { n = NaN; }   // (Number throws on a Symbol)

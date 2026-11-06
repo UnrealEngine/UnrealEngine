@@ -50,6 +50,7 @@ namespace UnrealBuildTool
 		/// iOS gets 1 (the engine's pthread): the pool loads before main, every Worker holds its own instance of the module there
 		/// (WebKit: a copy of its function table each), the page runs the engine with -nothreading (wasm-loader.js), and its file
 		/// reads run on the page's IO worker, a plain Worker with no instance. With ?threads=1 iOS gets 3 and starts more on demand.
+		/// The page's audio thread (wasm-profile.js audioThread: -WebAudioThread, one pthread rendering sound) adds one to iOS's 1.
 		/// Android gets 26: the page runs the mobile tier there with 2 task-graph workers (wasm-compat.js: -WebWorkerThreads=2),
 		/// which peak at 23 pthreads with sound (20 without), plus the standby workers, while W+33 made 37 at 8 cores and 45 at 16.
 		/// An Android device on the desktop tier starts its threads past the pool one Worker load at a time. The page's choice comes
@@ -60,7 +61,7 @@ namespace UnrealBuildTool
 		/// counting it down, so a negative or fractional size would make Workers until the tab dies), and a value that cannot be
 		/// read or converted counts as none; otherwise the rules apply</summary>
 		[CommandLine("-WasmPthreadPoolSize=")]
-		public string PthreadPoolSize = "((()=>{try{return((n)=>Number.isInteger(n)&&n>=1&&n<=128?n:0)(Number((globalThis['ueProfile']||{})['poolSize']))}catch(e){return 0}})()||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?(/[?&]threads=1(?![^&])/.test(location.search)?3:1):/Android/.test(navigator.userAgent)?26:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+27))";
+		public string PthreadPoolSize = "((()=>{try{return((n)=>Number.isInteger(n)&&n>=1&&n<=128?n:0)(Number((globalThis['ueProfile']||{})['poolSize']))}catch(e){return 0}})()||((/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?(/[?&]threads=1(?![^&])/.test(location.search)?3:1+((globalThis['ueProfile']||{})['audioThread']?1:0)):/Android/.test(navigator.userAgent)?26:Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+27))";
 
 		/// <summary>Emscripten's allocator (-sMALLOC=): mimalloc, or dlmalloc (mimalloc grew wasm memory from
 		/// 1.07 to 2.89 GB during the load and kept it, dlmalloc stayed at 1 GiB at equal speed; emmalloc by default
