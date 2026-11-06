@@ -378,11 +378,6 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FApplyPerPoseBoundsCS, "/Engine/Private/Skinning/AnimSequenceTransformProvider.usf", "ApplyPerPoseBoundsCS", SF_Compute);
 
-BEGIN_SHADER_PARAMETER_STRUCT(FEvaluateAndApplyPerSequenceBoundsParameters, )
-	SHADER_PARAMETER_STRUCT_INCLUDE(FEvaluateConcatenateScatterCS::FParameters, Evaluate)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FApplyPerSequenceBoundsCS::FParameters, Apply)
-END_SHADER_PARAMETER_STRUCT()
-
 class FEvaluateBoundsCS : public FGlobalShader
 {
 public:
@@ -1376,24 +1371,6 @@ FRDGBuffer* CreateByteAddressBuffer(FRDGBuilder& GraphBuilder, uint32 MaxNumElem
 	return nullptr;
 }
 
-template <typename T>
-TArrayView<T> Lock(FRHICommandList& RHICmdList, FRDGBuffer* Buffer)
-{
-	if (Buffer)
-	{
-		return TArrayView<T>(reinterpret_cast<T*>(RHICmdList.LockBuffer(Buffer->GetRHIUnchecked(), 0, Buffer->Desc.GetSize(), RLM_WriteOnly)), Buffer->Desc.GetSize() / sizeof(T));
-	}
-	return {};
-}
-
-void Unlock(FRHICommandList& RHICmdList, FRDGBuffer* Buffer)
-{
-	if (Buffer)
-	{
-		RHICmdList.UnlockBuffer(Buffer->GetRHIUnchecked());
-	}
-}
-
 struct FAnimSequenceTransformProvider::FTrackUpdateRequest
 {
 	uint8 bNeedsCurrent : 1;
@@ -1654,7 +1631,7 @@ void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& Scatte
 }
 
 void FAnimSequenceTransformProvider::UploadBlockHeaders(
-	FRHICommandList& RHICmdList,
+	FRHICommandListBase& RHICmdList,
 	TConstArrayView<FSkinningTransformProvider::FProviderIndirection> Indirections,
 	TConstArrayView<FSkinningSceneExtensionProxy*> Proxies,
 	uint32& NumTotalFramesRequested,
@@ -2664,7 +2641,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 			, BoundsSequenceReferenceCount
 			, NumPerPoseBounds
 			, &DispatchGroups
-		] (FRHICommandList& RHICmdList) mutable
+		] (FRHICommandListBase& RHICmdList) mutable
 	{
 		UploadBlockHeaders(RHICmdList, Indirections, Proxies, NumTotalFramesRequested, NumTotalSequenceTransforms, TrackUpdateRequests, LayerHeaderBuffer, SamplePoseBuffer, BoundsHeaderUploadBuffer, BoundsSequenceReferenceBuffer, NumTotalEntries, NumTotalSamples, BoundsSequenceReferenceCount, NumPerPoseBounds, DispatchGroups);
 	});
@@ -3014,47 +2991,60 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	// Separate from the evaluation, which only writes resources the skinning work reads, so the evaluation can run with that work.
+	if (!PerSequenceDispatches.IsEmpty())
 	{
-		FEvaluateAndApplyPerSequenceBoundsParameters* PassParameters = GraphBuilder.AllocParameters<FEvaluateAndApplyPerSequenceBoundsParameters>();
-		PassParameters->Evaluate.RetargetingDataBuffer = RetargetingDataBuffer ? GraphBuilder.CreateSRV(RetargetingDataBuffer) : nullptr;
-		PassParameters->Evaluate.SequenceTransformBuffer = SequenceTransformBuffer ? GraphBuilder.CreateSRV(SequenceTransformBuffer) : nullptr;
-		PassParameters->Evaluate.LayerHeaderBuffer = GraphBuilder.CreateSRV(LayerHeaderBuffer);
-		PassParameters->Evaluate.SamplePoseBuffer = GraphBuilder.CreateSRV(SamplePoseBuffer);
-		PassParameters->Evaluate.BoneMapBuffer = GraphBuilder.CreateSRV(BoneHierarchyBuffer);
-		PassParameters->Evaluate.BoneMaskBuffer = GraphBuilder.CreateSRV(BoneMaskBuffer);
-		PassParameters->Evaluate.BoundsShapeBuffer = GraphBuilder.CreateSRV(BoundsShapeBuffer);
-		PassParameters->Evaluate.BoundsShapeRangeBuffer = GraphBuilder.CreateSRV(BoundsShapeRangeBuffer);
-		PassParameters->Evaluate.BoundsHeaderDataBuffer = GraphBuilder.CreateSRV(BoundsHeaderDataBuffer);
-		PassParameters->Evaluate.BoundsTrackResultUAV = BoundsTrackResultUAV;
-		PassParameters->Evaluate.SkinningTransformBufferUAV = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
-		if (!PerSequenceDispatches.IsEmpty())
+		FApplyPerSequenceBoundsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FApplyPerSequenceBoundsCS::FParameters>();
+		PassParameters->BoundsSequenceReferenceBuffer = GraphBuilder.CreateSRV(BoundsSequenceReferenceBuffer);
+		PassParameters->BoundsSequenceBuffer = GraphBuilder.CreateSRV(BoundsSequenceBuffer);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PassParameters->GPUSceneWriterParameters = GPUSceneWriteParams.GPUWriteParams;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("ApplyPerSequenceBounds"),
+			PassParameters,
+			ERDGPassFlags::Compute,
+			[ShaderMap, PassParameters, PerSequenceDispatches = MoveTemp(PerSequenceDispatches)](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
-			PassParameters->Apply.BoundsSequenceReferenceBuffer = GraphBuilder.CreateSRV(BoundsSequenceReferenceBuffer);
-			PassParameters->Apply.BoundsSequenceBuffer = GraphBuilder.CreateSRV(BoundsSequenceBuffer);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			PassParameters->Apply.GPUSceneWriterParameters = GPUSceneWriteParams.GPUWriteParams;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
+			TShaderMapRef<FApplyPerSequenceBoundsCS> ApplyShader(ShaderMap);
+
+			for (const FApplyBoundsDispatch& Dispatch : PerSequenceDispatches)
+			{
+				PassParameters->InstanceSceneDataOffset = Dispatch.InstanceSceneDataOffset;
+				PassParameters->NumInstances = Dispatch.NumInstances;
+				PassParameters->NumTrackEntries = Dispatch.NumTrackEntries;
+				PassParameters->ResultBaseOffset = Dispatch.BaseOffset;
+				FComputeShaderUtils::Dispatch(RHICmdList, ApplyShader, *PassParameters, FComputeShaderUtils::GetGroupCount(Dispatch.NumInstances, 64));
+			}
+		});
+	}
+
+	{
+		FEvaluateConcatenateScatterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FEvaluateConcatenateScatterCS::FParameters>();
+		PassParameters->RetargetingDataBuffer = RetargetingDataBuffer ? GraphBuilder.CreateSRV(RetargetingDataBuffer) : nullptr;
+		PassParameters->SequenceTransformBuffer = SequenceTransformBuffer ? GraphBuilder.CreateSRV(SequenceTransformBuffer) : nullptr;
+		PassParameters->LayerHeaderBuffer = GraphBuilder.CreateSRV(LayerHeaderBuffer);
+		PassParameters->SamplePoseBuffer = GraphBuilder.CreateSRV(SamplePoseBuffer);
+		PassParameters->BoneMapBuffer = GraphBuilder.CreateSRV(BoneHierarchyBuffer);
+		PassParameters->BoneMaskBuffer = GraphBuilder.CreateSRV(BoneMaskBuffer);
+		PassParameters->BoundsShapeBuffer = GraphBuilder.CreateSRV(BoundsShapeBuffer);
+		PassParameters->BoundsShapeRangeBuffer = GraphBuilder.CreateSRV(BoundsShapeRangeBuffer);
+		PassParameters->BoundsHeaderDataBuffer = GraphBuilder.CreateSRV(BoundsHeaderDataBuffer);
+		PassParameters->BoundsTrackResultUAV = BoundsTrackResultUAV;
+		PassParameters->SkinningTransformBufferUAV = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
+
+		// Graphics reads the per-pose bounds, so async compute only pays off when the evaluation overlaps the previous frame.
+		const ERDGPassFlags EvaluatePassFlags = GraphBuilder.IsEarlyAsyncComputeEnabled()
+			? ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers
+			: ERDGPassFlags::Compute;
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("EvaluateConcatenateScatter"),
 			PassParameters,
-			ERDGPassFlags::Compute,
-			[ShaderMap, PassParameters, PerSequenceDispatches = MoveTemp(PerSequenceDispatches), &DispatchGroups](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+			EvaluatePassFlags,
+			[ShaderMap, PassParameters, &DispatchGroups](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
-			if (!PerSequenceDispatches.IsEmpty())
-			{
-				TShaderMapRef<FApplyPerSequenceBoundsCS> ApplyShader(ShaderMap);
-				for (const FApplyBoundsDispatch& Dispatch : PerSequenceDispatches)
-				{
-					PassParameters->Apply.InstanceSceneDataOffset = Dispatch.InstanceSceneDataOffset;
-					PassParameters->Apply.NumInstances = Dispatch.NumInstances;
-					PassParameters->Apply.NumTrackEntries = Dispatch.NumTrackEntries;
-					PassParameters->Apply.ResultBaseOffset = Dispatch.BaseOffset;
-					FComputeShaderUtils::Dispatch(RHICmdList, ApplyShader, PassParameters->Apply, FComputeShaderUtils::GetGroupCount(Dispatch.NumInstances, 64));
-				}
-			}
-
 			for (const auto& [Key, Group] : DispatchGroups)
 			{
 				FEvaluateConcatenateScatterCS::FPermutationDomain Permutation;
@@ -3065,16 +3055,16 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 				Permutation.Set<FEvaluateConcatenateScatterCS::FPoseMirroring>(Group.bHasPoseMirroring);
 				TShaderMapRef<FEvaluateConcatenateScatterCS> ComputeShader(ShaderMap, Permutation);
 
-				PassParameters->Evaluate.NumTotalHeaders = Group.NumHeaders;
-				PassParameters->Evaluate.HeaderBaseOffset = Group.HeaderBaseOffset;
-				PassParameters->Evaluate.SlotsPerInstance = Group.SlotsPerInstance;
-				PassParameters->Evaluate.NumCompactBones = Group.NumCompactBones;
-				PassParameters->Evaluate.NumLayers = Group.NumLayers;
-				PassParameters->Evaluate.MeshSpaceMask = Group.MeshSpaceMask;
-				PassParameters->Evaluate.LayerModeMask = Group.LayerModeMask;
+				PassParameters->NumTotalHeaders = Group.NumHeaders;
+				PassParameters->HeaderBaseOffset = Group.HeaderBaseOffset;
+				PassParameters->SlotsPerInstance = Group.SlotsPerInstance;
+				PassParameters->NumCompactBones = Group.NumCompactBones;
+				PassParameters->NumLayers = Group.NumLayers;
+				PassParameters->MeshSpaceMask = Group.MeshSpaceMask;
+				PassParameters->LayerModeMask = Group.LayerModeMask;
 
 				const uint32 NumGroups = FMath::DivideAndRoundUp(Group.NumHeaders, Group.InstancesPerGroup);
-				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, PassParameters->Evaluate, FIntVector(NumGroups, 1, 1));
+				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *PassParameters, FIntVector(NumGroups, 1, 1));
 			}
 		});
 	}
@@ -3337,9 +3327,11 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 		FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FBoundsRequest), TotalRequestCount),
 		TEXT("AnimSequenceTransformProvider.BoundsRequests"));
 
-	FRDGBufferRef AllResultBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FBoundsResult), TotalRequestCount),
-		TEXT("AnimSequenceTransformProvider.BoundsResults"));
+	// A later graph copies the results into the readback, so the pooled buffer can't infer the copy usage.
+	FRDGBufferDesc ResultDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FBoundsResult), TotalRequestCount);
+	ResultDesc.Usage |= EBufferUsageFlags::SourceCopy;
+
+	FRDGBufferRef AllResultBuffer = GraphBuilder.CreateBuffer(ResultDesc, TEXT("AnimSequenceTransformProvider.BoundsResults"));
 
 	FRDGBufferUAVRef AllResultUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(AllResultBuffer), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGBufferSRVRef AllRequestSRV = GraphBuilder.CreateSRV(AllRequestBuffer);

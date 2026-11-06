@@ -106,8 +106,8 @@ void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SkinningRasterCache, "SkinningCache");
 
-	const bool bUsesAsyncCompute = (GSkinningRasterCacheAsyncCompute != 0) && GSupportsEfficientAsyncCompute;
-	const ERDGPassFlags PassFlags = bUsesAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
+	const bool bUsesAsyncCompute = ((GSkinningRasterCacheAsyncCompute != 0) && GSupportsEfficientAsyncCompute) || GraphBuilder.IsEarlyAsyncComputeEnabled();
+	const ERDGPassFlags PassFlags = bUsesAsyncCompute ? ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers : ERDGPassFlags::Compute;
 
 	// The plan may still be filling the slot write dispatches and slot writes, and queuing bounds clears: the passes read them when they execute.
 	FRDGBufferRef DynamicMeshBoundsBuffer = DynamicMeshBounds->Update(GraphBuilder, PassFlags, Packet.PlanTask);

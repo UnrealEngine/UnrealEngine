@@ -1304,8 +1304,20 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 	}
 #endif
 
-	GraphBuilder.UseExternalAccessMode(StorageBuffer, ERHIAccess::SRVMask, ERHIPipeline::All);
 	return bViewChanged;
+}
+
+void FSkinningDeformationInputs::UseExternalAccessMode(FRDGBuilder& GraphBuilder) const
+{
+	if (!GraphBuilder.Blackboard.Get<FDeformationInputsUpdate>())
+	{
+		return;
+	}
+
+	if (FRDGBufferRef StorageBuffer = Storage.Register(GraphBuilder))
+	{
+		GraphBuilder.UseExternalAccessMode(StorageBuffer, ERHIAccess::SRVMask, ERHIPipeline::All);
+	}
 }
 
 #if !UE_BUILD_SHIPPING

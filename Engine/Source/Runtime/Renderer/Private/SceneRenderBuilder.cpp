@@ -864,7 +864,9 @@ void FSceneRenderProcessor::Execute()
 
 				const FSceneRenderFunctionInputs FunctionInputs(&Renderer, SceneUpdateInputs ? &SceneUpdateInputs.GetValue() : nullptr, *RenderNode.Name, *RenderState.FullPath);
 
-				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("%s", FunctionInputs.FullPath), ERDGBuilderFlags::Parallel, Scene->GetShaderPlatform());
+				const ERDGBuilderFlags GraphBuilderFlags = SceneUpdateInputs ? ERDGBuilderFlags::Parallel | ERDGBuilderFlags::EarlyAsyncCompute : ERDGBuilderFlags::Parallel;
+
+				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("%s", FunctionInputs.FullPath), GraphBuilderFlags, Scene->GetShaderPlatform());
 				FSceneRendererBase::SetActiveInstance(GraphBuilder, &Renderer);
 
 			#if WITH_MGPU

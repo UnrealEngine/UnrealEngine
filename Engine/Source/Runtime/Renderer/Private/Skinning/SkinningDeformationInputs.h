@@ -99,10 +99,13 @@ public:
 	static UE::Tasks::FTask GetGatherTask(FRDGBuilder& GraphBuilder);
 
 	/**
-	 * Grows the storage and adds the passes producing this graph's gathered ranges; afterwards the views stay readable outside the graph.
+	 * Grows the storage and adds the passes producing this graph's gathered ranges.
 	 * Returns whether the views changed (every vertex factory reading them needs an update).
 	 */
 	bool AddPasses(FRDGBuilder& GraphBuilder);
+
+	/** Makes the views readable outside the graph; call after the graph's last pass reading the storage. */
+	void UseExternalAccessMode(FRDGBuilder& GraphBuilder) const;
 
 	/** The morph deltas of the primitive's latest gathered LOD, without a view when it has none (once the gather task completed). */
 	FGPUSkinSceneMorphDeltas GetMorphDeltas(int32 PrimitiveIndex) const;

@@ -1796,7 +1796,9 @@ FRDGBufferRef GetInternalDefaultBuffer(
 
 	Index = DefaultBuffers.Add(Entry);
 	HashDefaultBuffers.Add(Hash, Index);
-	return GraphBuilder.RegisterExternalBuffer(Entry.Buffer, ERDGBufferFlags::SkipTracking);
+
+	// Tracked in the graph that writes it, so passes of the graph that may run ahead of its graphics work wait for the write.
+	return GraphBuilder.RegisterExternalBuffer(Entry.Buffer);
 }
 
 FVector4f GetClearBindingValue(EPixelFormat Format, FClearValueBinding Value)

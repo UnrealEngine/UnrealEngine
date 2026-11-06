@@ -142,8 +142,8 @@ class FScatterUploadDistanceFieldAtlasCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<UNORM float>, RWDistanceFieldBrickAtlas)
-		SHADER_PARAMETER_SRV(Buffer<uint3>, BrickUploadCoordinates)
-		SHADER_PARAMETER_SRV(Buffer<float>, BrickUploadData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint3>, BrickUploadCoordinates)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, BrickUploadData)
 		SHADER_PARAMETER(uint32, StartBrickIndex)
 		SHADER_PARAMETER(uint32, NumBrickUploads)
 		SHADER_PARAMETER(uint32, BrickSize)
@@ -177,8 +177,8 @@ class FScatterUploadDistanceFieldIndirectionAtlasCS : public FGlobalShader
 		
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, RWIndirectionAtlas)
-		SHADER_PARAMETER_SRV(Buffer<uint>, IndirectionUploadIndices)
-		SHADER_PARAMETER_SRV(Buffer<float4>, IndirectionUploadData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, IndirectionUploadIndices)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, IndirectionUploadData)
 		SHADER_PARAMETER(FIntVector, IndirectionAtlasSize)
 		SHADER_PARAMETER(uint32, NumIndirectionUploads)
 	END_SHADER_PARAMETER_STRUCT()
@@ -327,8 +327,8 @@ FIntVector GetBrickCoordinate(int32 BrickIndex, FIntVector BrickAtlasSize)
 class FDistanceFieldAtlasUpload
 {
 public:
-	FReadBuffer& BrickUploadCoordinatesBuffer;
-	FReadBuffer& BrickUploadDataBuffer;
+	TRefCountPtr<FRDGPooledBuffer> BrickUploadCoordinatesBuffer;
+	TRefCountPtr<FRDGPooledBuffer> BrickUploadDataBuffer;
 
 	FIntVector4* BrickUploadCoordinatesPtr = nullptr;
 	uint8* BrickUploadDataPtr = nullptr;
@@ -336,46 +336,32 @@ public:
 	uint32 NumBrickUploadCoordinatesBytes = 0;
 	uint32 NumBrickUploadDataBytes = 0;
 
-	FDistanceFieldAtlasUpload(
-		FReadBuffer& InBrickUploadCoordinatesBuffer,
-		FReadBuffer& InBrickUploadDataBuffer) :
-		BrickUploadCoordinatesBuffer(InBrickUploadCoordinatesBuffer),
-		BrickUploadDataBuffer(InBrickUploadDataBuffer)
-	{}
-
-	void Allocate(FRHICommandListBase& RHICmdList, uint32 NumBrickUploads, uint32 BrickSize)
+	// Allocated through the graph, which fences the buffers against earlier graphs; they're filled in a setup task.
+	void Allocate(FRDGBuilder& GraphBuilder, uint32 NumBrickUploads, uint32 BrickSize)
 	{
 		const uint32 NumCoordElements = FMath::RoundUpToPowerOfTwo(NumBrickUploads);
 		const uint32 CoordNumBytesPerElement = GPixelFormats[PF_R32G32B32A32_UINT].BlockBytes;
 
 		NumBrickUploadCoordinatesBytes = NumCoordElements * CoordNumBytesPerElement;
+		BrickUploadCoordinatesBuffer = AllocatePooledBuffer(GraphBuilder, FRDGBufferDesc::CreateUploadDesc(CoordNumBytesPerElement, NumCoordElements), TEXT("DistanceFields.BrickUploadCoordinatesBuffer"));
 
-		if (BrickUploadCoordinatesBuffer.NumBytes < NumBrickUploadCoordinatesBytes)
-		{
-			BrickUploadCoordinatesBuffer.Initialize(RHICmdList, TEXT("DistanceFields.BrickUploadCoordinatesBuffer"), CoordNumBytesPerElement, NumCoordElements, PF_R32G32B32A32_UINT, BUF_Volatile);
-		}
-
-		const uint32 NumBrickDataElements = FMath::RoundUpToPowerOfTwo(NumBrickUploads) * BrickSize * BrickSize * BrickSize;
+		const uint32 NumBrickDataElements = NumCoordElements * BrickSize * BrickSize * BrickSize;
 		const uint32 BrickDataNumBytesPerElement = GPixelFormats[DistanceField::DistanceFieldFormat].BlockBytes;
 
 		NumBrickUploadDataBytes = NumBrickDataElements * BrickDataNumBytesPerElement;
-
-		if (BrickUploadDataBuffer.NumBytes < NumBrickUploadDataBytes || BrickUploadDataBuffer.NumBytes > 2 * NumBrickUploadDataBytes)
-		{
-			BrickUploadDataBuffer.Initialize(RHICmdList, TEXT("DistanceFields.BrickUploadDataBuffer"), BrickDataNumBytesPerElement, NumBrickDataElements, DistanceField::DistanceFieldFormat, BUF_Volatile);
-		}
+		BrickUploadDataBuffer = AllocatePooledBuffer(GraphBuilder, FRDGBufferDesc::CreateUploadDesc(BrickDataNumBytesPerElement, NumBrickDataElements), TEXT("DistanceFields.BrickUploadDataBuffer"));
 	}
 
 	void Lock(FRHICommandListBase& RHICmdList)
 	{
 		if (NumBrickUploadCoordinatesBytes != 0)
 		{
-			BrickUploadCoordinatesPtr = (FIntVector4*)RHICmdList.LockBuffer(BrickUploadCoordinatesBuffer.Buffer, 0, NumBrickUploadCoordinatesBytes, RLM_WriteOnly);
+			BrickUploadCoordinatesPtr = (FIntVector4*)RHICmdList.LockBuffer(BrickUploadCoordinatesBuffer->GetRHI(), 0, NumBrickUploadCoordinatesBytes, RLM_WriteOnly);
 		}
 
 		if (NumBrickUploadDataBytes != 0)
 		{
-			BrickUploadDataPtr = (uint8*)RHICmdList.LockBuffer(BrickUploadDataBuffer.Buffer, 0, NumBrickUploadDataBytes, RLM_WriteOnly);
+			BrickUploadDataPtr = (uint8*)RHICmdList.LockBuffer(BrickUploadDataBuffer->GetRHI(), 0, NumBrickUploadDataBytes, RLM_WriteOnly);
 		}
 	}
 
@@ -383,12 +369,12 @@ public:
 	{
 		if (BrickUploadCoordinatesPtr)
 		{
-			RHICmdList.UnlockBuffer(BrickUploadCoordinatesBuffer.Buffer);
+			RHICmdList.UnlockBuffer(BrickUploadCoordinatesBuffer->GetRHI());
 		}
 
 		if (BrickUploadDataPtr)
 		{
-			RHICmdList.UnlockBuffer(BrickUploadDataBuffer.Buffer);
+			RHICmdList.UnlockBuffer(BrickUploadDataBuffer->GetRHI());
 		}
 	}
 };
@@ -396,8 +382,8 @@ public:
 class FDistanceFieldIndirectionAtlasUpload
 {
 public:
-	FReadBuffer& IndirectionUploadIndicesBuffer;
-	FReadBuffer& IndirectionUploadDataBuffer;
+	TRefCountPtr<FRDGPooledBuffer> IndirectionUploadIndicesBuffer;
+	TRefCountPtr<FRDGPooledBuffer> IndirectionUploadDataBuffer;
 
 	uint32* IndirectionUploadIndicesPtr = nullptr;
 	FVector4f* IndirectionUploadDataPtr = nullptr;
@@ -405,42 +391,27 @@ public:
 	uint32 NumIndirectionUploadIndicesBytes = 0;
 	uint32 NumIndirectionUploadDataBytes = 0;
 
-	FDistanceFieldIndirectionAtlasUpload(
-		FReadBuffer& InIndirectionUploadIndicesBuffer,
-		FReadBuffer& InIndirectionUploadDataBuffer) :
-		IndirectionUploadIndicesBuffer(InIndirectionUploadIndicesBuffer),
-		IndirectionUploadDataBuffer(InIndirectionUploadDataBuffer)
-	{}
-
-	void Allocate(FRHICommandListBase& RHICmdList, uint32 NumIndirectionUploads)
+	void Allocate(FRDGBuilder& GraphBuilder, uint32 NumIndirectionUploads)
 	{
 		const uint32 NumElements = FMath::RoundUpToPowerOfTwo(NumIndirectionUploads);
 
 		NumIndirectionUploadIndicesBytes = NumElements * sizeof(uint32);
-
-		if (IndirectionUploadIndicesBuffer.NumBytes < NumIndirectionUploadIndicesBytes)
-		{
-			IndirectionUploadIndicesBuffer.Initialize(RHICmdList, TEXT("DistanceFields.IndirectionUploadIndicesBuffer"), sizeof(uint32), NumElements, PF_R32_UINT, BUF_Volatile);
-		}
+		IndirectionUploadIndicesBuffer = AllocatePooledBuffer(GraphBuilder, FRDGBufferDesc::CreateUploadDesc(sizeof(uint32), NumElements), TEXT("DistanceFields.IndirectionUploadIndicesBuffer"));
 
 		NumIndirectionUploadDataBytes = NumElements * sizeof(FVector4f);
-
-		if (IndirectionUploadDataBuffer.NumBytes < NumIndirectionUploadDataBytes)
-		{
-			IndirectionUploadDataBuffer.Initialize(RHICmdList, TEXT("DistanceFields.IndirectionUploadDataBuffer"), sizeof(FVector4f), NumElements, PF_A32B32G32R32F, BUF_Volatile);
-		}
+		IndirectionUploadDataBuffer = AllocatePooledBuffer(GraphBuilder, FRDGBufferDesc::CreateUploadDesc(sizeof(FVector4f), NumElements), TEXT("DistanceFields.IndirectionUploadDataBuffer"));
 	}
 
 	void Lock(FRHICommandListBase& RHICmdList)
 	{
 		if (NumIndirectionUploadIndicesBytes != 0)
 		{
-			IndirectionUploadIndicesPtr = (uint32*)RHICmdList.LockBuffer(IndirectionUploadIndicesBuffer.Buffer, 0, NumIndirectionUploadIndicesBytes, RLM_WriteOnly);
+			IndirectionUploadIndicesPtr = (uint32*)RHICmdList.LockBuffer(IndirectionUploadIndicesBuffer->GetRHI(), 0, NumIndirectionUploadIndicesBytes, RLM_WriteOnly);
 		}
 
 		if (NumIndirectionUploadDataBytes != 0)
 		{
-			IndirectionUploadDataPtr = (FVector4f*)RHICmdList.LockBuffer(IndirectionUploadDataBuffer.Buffer, 0, NumIndirectionUploadDataBytes, RLM_WriteOnly);
+			IndirectionUploadDataPtr = (FVector4f*)RHICmdList.LockBuffer(IndirectionUploadDataBuffer->GetRHI(), 0, NumIndirectionUploadDataBytes, RLM_WriteOnly);
 		}
 	}
 
@@ -448,12 +419,12 @@ public:
 	{
 		if (IndirectionUploadIndicesPtr)
 		{
-			RHICmdList.UnlockBuffer(IndirectionUploadIndicesBuffer.Buffer);
+			RHICmdList.UnlockBuffer(IndirectionUploadIndicesBuffer->GetRHI());
 		}
 
 		if (IndirectionUploadDataPtr)
 		{
-			RHICmdList.UnlockBuffer(IndirectionUploadDataBuffer.Buffer);
+			RHICmdList.UnlockBuffer(IndirectionUploadDataBuffer->GetRHI());
 		}
 	}
 };
@@ -491,15 +462,6 @@ void FDistanceFieldBlockAllocator::Free(const TArray<int32, TInlineAllocator<4>>
 
 struct FDistanceFieldAsyncUpdateParameters
 {
-	FDistanceFieldAsyncUpdateParameters(
-		FReadBuffer& InBrickUploadCoordinatesBuffer,
-		FReadBuffer& InBrickUploadDataBuffer,
-		FReadBuffer& InIndirectionUploadIndicesBuffer,
-		FReadBuffer& InIndirectionUploadDataBuffer)
-		: AtlasUpload(InBrickUploadCoordinatesBuffer, InBrickUploadDataBuffer)
-		, IndirectionAtlasUpload(InIndirectionUploadIndicesBuffer, InIndirectionUploadDataBuffer)
-	{}
-
 	void Lock(FRHICommandListBase& RHICmdList)
 	{
 		AtlasUpload.Lock(RHICmdList);
@@ -1176,12 +1138,17 @@ void FDistanceFieldSceneExtension::GenerateStreamingRequests(FRDGBuilder& GraphB
 		FRDGBufferDesc WantedNumMipsDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::RoundUpToPowerOfTwo(NumAssets));
 		FRDGBufferRef WantedNumMips = GraphBuilder.CreateBuffer(WantedNumMipsDesc, TEXT("DistanceFields.DistanceFieldAssetWantedNumMips"));
 
-		// Every asset wants at least 1 mipmap
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FRDGBufferUAVDesc(WantedNumMips)), 1);
+		// The streaming shaders only read mesh distance field objects.
+		FDistanceFieldObjectBufferParameters ObjectBufferParameters = SetupObjectBufferParameters(GraphBuilder);
+		ObjectBufferParameters.SceneHeightfieldObjectBounds = nullptr;
+		ObjectBufferParameters.SceneHeightfieldObjectData = nullptr;
 
 		FRDGBufferDesc StreamingRequestsDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxStreamingRequests * 2 + 1);
 		StreamingRequestsDesc.Usage = EBufferUsageFlags(StreamingRequestsDesc.Usage | BUF_SourceCopy);
 		FRDGBufferRef StreamingRequestsBuffer = GraphBuilder.CreateBuffer(StreamingRequestsDesc, TEXT("DistanceFields.DistanceFieldStreamingRequests"));
+
+		// Every asset wants at least 1 mipmap
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FRDGBufferUAVDesc(WantedNumMips)), 1);
 
 		SceneUpdateInputs.ForEachView([&] (const FSceneRenderer* Renderer, const FViewInfo& View)
 		{
@@ -1193,7 +1160,7 @@ void FDistanceFieldSceneExtension::GenerateStreamingRequests(FRDGBuilder& GraphB
 			checkf(DistanceField::NumMips == 3, TEXT("Shader needs to be updated"));
 			PassParameters->RWDistanceFieldAssetWantedNumMips = GraphBuilder.CreateUAV(WantedNumMips);
 			PassParameters->RWDistanceFieldAssetStreamingRequests = GraphBuilder.CreateUAV(StreamingRequestsBuffer);
-			PassParameters->DistanceFieldObjectBuffers = SetupObjectBufferParameters(GraphBuilder);
+			PassParameters->DistanceFieldObjectBuffers = ObjectBufferParameters;
 			PassParameters->DebugForceNumMips = FMath::Clamp(CVarDebugForceNumMips.GetValueOnRenderThread(), 0, DistanceField::NumMips);
 			extern int32 GAOGlobalDistanceFieldNumClipmaps;
 			// Request Mesh SDF mips based off of the Global SDF clipmaps
@@ -1220,7 +1187,7 @@ void FDistanceFieldSceneExtension::GenerateStreamingRequests(FRDGBuilder& GraphB
 			FGenerateDistanceFieldAssetStreamingRequestsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGenerateDistanceFieldAssetStreamingRequestsCS::FParameters>();
 			PassParameters->RWDistanceFieldAssetStreamingRequests = GraphBuilder.CreateUAV(StreamingRequestsBuffer);
 			PassParameters->DistanceFieldAssetWantedNumMips = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(WantedNumMips));
-			PassParameters->DistanceFieldObjectBuffers = SetupObjectBufferParameters(GraphBuilder);
+			PassParameters->DistanceFieldObjectBuffers = ObjectBufferParameters;
 			PassParameters->DistanceFieldAtlasParameters = SetupAtlasParameters(GraphBuilder);
 			PassParameters->NumDistanceFieldAssets = NumAssets;
 			PassParameters->MaxNumStreamingRequests = MaxStreamingRequests;
@@ -1237,8 +1204,17 @@ void FDistanceFieldSceneExtension::GenerateStreamingRequests(FRDGBuilder& GraphB
 
 		FRHIGPUBufferReadback* ReadbackBuffer = StreamingRequestReadbackBuffers[ReadbackBuffersWriteIndex];
 
-		AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("DistanceFieldAssetReadback"), StreamingRequestsBuffer,
-			[ReadbackBuffer, StreamingRequestsBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		FReadbackBufferParameters* ReadbackParameters = GraphBuilder.AllocParameters<FReadbackBufferParameters>();
+		ReadbackParameters->Buffer = StreamingRequestsBuffer;
+
+		// The readback and the streaming passes producing its input only pay off on async compute when they overlap the previous frame.
+		const ERDGPassFlags ReadbackAsyncFlags = GraphBuilder.IsEarlyAsyncComputeEnabled() ? ERDGPassFlags::AsyncComputeWithProducers : ERDGPassFlags::None;
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("DistanceFieldAssetReadback"),
+			ReadbackParameters,
+			ERDGPassFlags::Readback | ReadbackAsyncFlags,
+			[ReadbackBuffer, StreamingRequestsBuffer](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			ReadbackBuffer->EnqueueCopy(RHICmdList, StreamingRequestsBuffer->GetRHI(), 0u);
 		});
@@ -1309,12 +1285,16 @@ void FDistanceFieldSceneExtension::UploadAssetData(FRDGBuilder& GraphBuilder, co
 	// Mask should be set in FSceneRenderer::PrepareDistanceFieldScene before calling this
 	check(GraphBuilder.RHICmdList.GetGPUMask() == FRHIGPUMask::All());
 
-	AssetDataUploadBuffer.Init(GraphBuilder, AssetDataUploads.Num(), AssetDataMipStrideFloat4s * sizeof(FVector4f), true, TEXT("DistanceFields.DFAssetDataAssetDataUploadBuffer"));
+	const uint32 NumUploads = AssetDataUploads.Num();
+	const TArrayView<uint32> ScatterOffsets = GraphBuilder.AllocPODArrayView<uint32>(NumUploads);
+	const TArrayView<FVector4f> UploadData = GraphBuilder.AllocPODArrayView<FVector4f>(NumUploads * AssetDataMipStrideFloat4s);
 
-	for (FDistanceFieldAssetMipId AssetMipUpload : AssetDataUploads)
+	for (uint32 UploadIndex = 0; UploadIndex < NumUploads; ++UploadIndex)
 	{
+		const FDistanceFieldAssetMipId AssetMipUpload = AssetDataUploads[UploadIndex];
 		const int32 ReversedMipIndex = AssetMipUpload.ReversedMipIndex;
-		FVector4f* UploadAssetData = (FVector4f*)AssetDataUploadBuffer.Add_GetRef(AssetMipUpload.AssetId.AsInteger() * DistanceField::NumMips + ReversedMipIndex);
+		ScatterOffsets[UploadIndex] = AssetMipUpload.AssetId.AsInteger() * DistanceField::NumMips + ReversedMipIndex;
+		FVector4f* UploadAssetData = &UploadData[UploadIndex * AssetDataMipStrideFloat4s];
 
 		if (AssetStateArray.IsValidId(AssetMipUpload.AssetId))
 		{
@@ -1330,47 +1310,28 @@ void FDistanceFieldSceneExtension::UploadAssetData(FRDGBuilder& GraphBuilder, co
 		}
 	}
 
-	AssetDataUploadBuffer.ResourceUploadTo(GraphBuilder, AssetDataBufferRDG);
+	FRDGScatterUploadBuilder::Process(GraphBuilder, AssetDataUploadBuffer, AssetDataBufferRDG, NumUploads, AssetDataMipStrideFloat4s * sizeof(FVector4f), TEXT("DistanceFields.DFAssetDataUploadBuffer"),
+		[ScatterOffsets, UploadData](FRDGScatterUploader& Uploader)
+	{
+		Uploader.Add(ScatterOffsets);
+		FMemory::Memcpy(Uploader.GetRef(0), UploadData.GetData(), UploadData.NumBytes());
+	});
 }
 
 void FDistanceFieldSceneExtension::UploadAllAssetData(FRDGBuilder& GraphBuilder, FRDGBuffer* AssetDataBufferRDG)
 {
-	uint32 NumUploads = AssetStateArray.Num() * DistanceField::NumMips;
-	if (NumUploads == 0)
-	{
-		return;
-	}
-
-	// Mask should be set in FSceneRenderer::PrepareDistanceFieldScene before calling this
-	check(GraphBuilder.RHICmdList.GetGPUMask() == FRHIGPUMask::All());
-
-	AssetDataUploadBuffer.Init(GraphBuilder, NumUploads, AssetDataMipStrideFloat4s * sizeof(FVector4f), true, TEXT("DistanceFields.DFAssetDataUploadBuffer"));
+	TArray<FDistanceFieldAssetMipId> AssetDataUploads;
+	AssetDataUploads.Reserve(AssetStateArray.Num() * DistanceField::NumMips);
 
 	for (TSparseSet<FDistanceFieldAssetState, TFDistanceFieldAssetStateFuncs>::TConstIterator It(AssetStateArray); It; ++It)
 	{
-		const FDistanceFieldAssetState& AssetState = *It;
-		const FSetElementId AssetId = It.GetId();
-
-		if (AssetStateArray.IsValidId(AssetId))
+		for (int32 ReversedMipIndex = 0; ReversedMipIndex < It->ReversedMips.Num(); ++ReversedMipIndex)
 		{
-			for (int32 ReversedMipIndex = 0; ReversedMipIndex < AssetState.ReversedMips.Num(); ReversedMipIndex++)
-			{
-				//const FDistanceFieldAssetMipState& MipState = AssetState.ReversedMips[ReversedMipIndex];
-				FVector4f* UploadAssetData = (FVector4f*)AssetDataUploadBuffer.Add_GetRef(AssetId.AsInteger() * DistanceField::NumMips + ReversedMipIndex);
-				EncodeAssetData(AssetStateArray[AssetId], ReversedMipIndex, UploadAssetData);
-			}
-		}
-		else
-		{
-			FVector4f* UploadAssetData = (FVector4f*)AssetDataUploadBuffer.Add_GetRef(AssetId.AsInteger() * DistanceField::NumMips);
-			// Clear invalid entries to zero
-			UploadAssetData[0] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-			UploadAssetData[1] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-			UploadAssetData[2] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+			AssetDataUploads.Emplace(It.GetId(), ReversedMipIndex);
 		}
 	}
 
-	AssetDataUploadBuffer.ResourceUploadTo(GraphBuilder, AssetDataBufferRDG);
+	UploadAssetData(GraphBuilder, AssetDataUploads, AssetDataBufferRDG);
 }
 
 void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
@@ -1512,7 +1473,7 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 	}
 
 	{
-		FDistanceFieldAsyncUpdateParameters& UpdateParameters = *GraphBuilder.AllocObject<FDistanceFieldAsyncUpdateParameters>(BrickUploadCoordinatesBuffer, BrickUploadDataBuffer, IndirectionUploadIndicesBuffer, IndirectionUploadDataBuffer);
+		FDistanceFieldAsyncUpdateParameters& UpdateParameters = *GraphBuilder.AllocObject<FDistanceFieldAsyncUpdateParameters>();
 		UpdateParameters.DistanceFieldSceneData = this;
 
 		FDistanceFieldIndirectionAtlasUpload& IndirectionAtlasUpload = UpdateParameters.IndirectionAtlasUpload;
@@ -1534,14 +1495,14 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 			else
 			{
 				// Allocate staging buffer space for the indirection atlas compute scatter
-				IndirectionAtlasUpload.Allocate(GraphBuilder.RHICmdList, NumIndirectionTableAdds);
+				IndirectionAtlasUpload.Allocate(GraphBuilder, NumIndirectionTableAdds);
 			}
 		}
 
 		if (NumBrickUploads > 0)
 		{
 			// Allocate staging buffer space for the brick atlas compute scatter
-			AtlasUpload.Allocate(GraphBuilder.RHICmdList, NumBrickUploads, DistanceField::BrickSize);
+			AtlasUpload.Allocate(GraphBuilder, NumBrickUploads, DistanceField::BrickSize);
 		}
 
 		// Refresh the snapshot used by HasPendingStreaming() before the AsyncUpdate task below appends NewReadRequests into ReadRequests on a worker thread.
@@ -1554,11 +1515,16 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 			UpdateParameters.ReadRequestsToUpload = MoveTemp(ReadRequestsToUpload);
 			UpdateParameters.ReadRequestsToCleanUp = MoveTemp(ReadRequestsToCleanUp);
 
-			GraphBuilder.AddCommandListSetupTask([this, &UpdateParameters] (FRHICommandListBase& RHICmdList)
+			GraphBuilder.AddCommandListSetupTask([this, &UpdateParameters] (FRHIComputeCommandList& RHICmdList)
 			{
 				AsyncUpdate(RHICmdList, UpdateParameters);
 			});
 		}
+
+		// The atlas uploads and the passes producing their inputs only pay off on async compute when they overlap the previous frame.
+		const ERDGPassFlags UploadPassFlags = GraphBuilder.IsEarlyAsyncComputeEnabled()
+			? ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers
+			: ERDGPassFlags::Compute;
 
 		if (NumBrickUploads > 0 || NumIndirectionTableAdds > 0)
 		{
@@ -1569,7 +1535,7 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 			{
 				if (GDistanceFieldOffsetDataStructure == 0 || GDistanceFieldOffsetDataStructure == 1)
 				{
-					IndirectionTableUploadBuffer.End(GraphBuilder, UpdateParameters.IndirectionTableUploader);
+					IndirectionTableUploadBuffer.End(GraphBuilder, UpdateParameters.IndirectionTableUploader, UploadPassFlags);
 				}
 				else
 				{
@@ -1577,14 +1543,15 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 
 					auto* PassParameters = GraphBuilder.AllocParameters<FScatterUploadDistanceFieldIndirectionAtlasCS::FParameters>();
 					PassParameters->RWIndirectionAtlas = GraphBuilder.CreateUAV(IndirectionAtlasRDG);
-					PassParameters->IndirectionUploadIndices = IndirectionAtlasUpload.IndirectionUploadIndicesBuffer.SRV;
-					PassParameters->IndirectionUploadData = IndirectionAtlasUpload.IndirectionUploadDataBuffer.SRV;
+					PassParameters->IndirectionUploadIndices = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(IndirectionAtlasUpload.IndirectionUploadIndicesBuffer), PF_R32_UINT);
+					PassParameters->IndirectionUploadData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(IndirectionAtlasUpload.IndirectionUploadDataBuffer), PF_A32B32G32R32F);
 					PassParameters->IndirectionAtlasSize = IndirectionAtlasRDG->Desc.GetSize();
 					PassParameters->NumIndirectionUploads = NumIndirectionTableAdds;
 
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("ScatterUploadDistanceFieldIndirectionAtlas"),
+						UploadPassFlags,
 						ComputeShader,
 						PassParameters,
 						FComputeShaderUtils::GetGroupCount(NumIndirectionTableAdds, FScatterUploadDistanceFieldIndirectionAtlasCS::GetGroupSize()));
@@ -1597,14 +1564,17 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 			// GRHIMaxDispatchThreadGroupsPerDimension can be MAX_int32 so we need to do this math in 64-bit.
 			const int32 MaxBrickUploadsPerPass = (int32)FMath::Min<int64>((int64)GRHIMaxDispatchThreadGroupsPerDimension.Z * FScatterUploadDistanceFieldAtlasCS::GetGroupSize() / DistanceField::BrickSize, MAX_int32);
 
+			FRDGBufferSRV* BrickUploadCoordinatesSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(AtlasUpload.BrickUploadCoordinatesBuffer), PF_R32G32B32A32_UINT);
+			FRDGBufferSRV* BrickUploadDataSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(AtlasUpload.BrickUploadDataBuffer), DistanceField::DistanceFieldFormat);
+
 			for (int32 StartBrickIndex = 0; StartBrickIndex < NumBrickUploads; StartBrickIndex += MaxBrickUploadsPerPass)
 			{
 				const int32 NumBrickUploadsThisPass = FMath::Min(MaxBrickUploadsPerPass, NumBrickUploads - StartBrickIndex);
 				FScatterUploadDistanceFieldAtlasCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScatterUploadDistanceFieldAtlasCS::FParameters>();
 
 				PassParameters->RWDistanceFieldBrickAtlas = GraphBuilder.CreateUAV(DistanceFieldBrickVolumeTextureRDG);
-				PassParameters->BrickUploadCoordinates = AtlasUpload.BrickUploadCoordinatesBuffer.SRV;
-				PassParameters->BrickUploadData = AtlasUpload.BrickUploadDataBuffer.SRV;
+				PassParameters->BrickUploadCoordinates = BrickUploadCoordinatesSRV;
+				PassParameters->BrickUploadData = BrickUploadDataSRV;
 				PassParameters->StartBrickIndex = StartBrickIndex;
 				PassParameters->NumBrickUploads = NumBrickUploadsThisPass;
 				PassParameters->BrickSize = DistanceField::BrickSize;
@@ -1614,6 +1584,7 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("ScatterUploadDistanceFieldAtlas"),
+					UploadPassFlags,
 					ComputeShader,
 					PassParameters,
 					FComputeShaderUtils::GetGroupCount(FIntVector(DistanceField::BrickSize, DistanceField::BrickSize, NumBrickUploadsThisPass * DistanceField::BrickSize), FScatterUploadDistanceFieldAtlasCS::GetGroupSize()));

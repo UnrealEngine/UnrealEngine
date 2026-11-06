@@ -421,6 +421,10 @@ static void ProcessPrimitiveUpdate(
 				}
 			}
 
+			// Instances keep their asset's id, so object uploads never look up AssetStateArray while the atlas update changes it.
+			const FSetElementId InstanceAssetSetId = DistanceFieldSceneData.AssetStateArray.FindId(DistanceFieldData->GetId());
+			check(InstanceAssetSetId.IsValidId());
+
 			for (int32 TransformIndex = 0; TransformIndex < InstanceLocalToWorldTransforms.Num(); TransformIndex++)
 			{
 				const int32 bNewInstance = bIsAddOperation || (Registration.InstanceIndices[TransformIndex] == -1);
@@ -473,7 +477,7 @@ static void ProcessPrimitiveUpdate(
 
 				if (bNewInstance)
 				{
-					const int32 MappingIndex = DistanceFieldSceneData.PrimitiveInstanceMapping.Add(FPrimitiveAndInstance(LocalToWorld, WorldBounds, ScenePrimitiveId, TransformIndex));
+					const int32 MappingIndex = DistanceFieldSceneData.PrimitiveInstanceMapping.Add(FPrimitiveAndInstance(LocalToWorld, WorldBounds, ScenePrimitiveId, TransformIndex, InstanceAssetSetId));
 					check(MappingIndex == (int32)UploadIndex);
 					Registration.InstanceIndices[TransformIndex] = UploadIndex;
 
@@ -486,6 +490,7 @@ static void ProcessPrimitiveUpdate(
 					check(InstanceIndex >= 0);
 
 					FPrimitiveAndInstance& Mapping = DistanceFieldSceneData.PrimitiveInstanceMapping[InstanceIndex];
+					Mapping.AssetSetId = InstanceAssetSetId;
 
 					const FMatrix PrevLocalToWorld = Mapping.GetLocalToWorld();
 					const FBox PrevWorldBounds = Mapping.GetWorldBounds();
@@ -721,166 +726,206 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldObjectBuffers(
 
 			if (NumDFObjectUploads > 0)
 			{
-				UploadDistanceFieldDataBuffer.Init(GraphBuilder, NumDFObjectUploads, GDistanceFieldObjectDataStride * sizeof(FVector4f), true, TEXT("DistanceFields.DFObjectDataUploadBuffer"));
-				UploadDistanceFieldBoundsBuffer.Init(GraphBuilder, NumDFObjectUploads, GDistanceFieldObjectBoundsStride * sizeof(FVector4f), true, TEXT("DistanceFields.DFObjectBoundsUploadBuffer"));
+				FRDGScatterUploader* DataUploader = UploadDistanceFieldDataBuffer.Begin(GraphBuilder, DFObjectDataBuffer, NumDFObjectUploads, GDistanceFieldObjectDataStride * sizeof(FVector4f), TEXT("DistanceFields.DFObjectDataUploadBuffer"));
+				FRDGScatterUploader* BoundsUploader = UploadDistanceFieldBoundsBuffer.Begin(GraphBuilder, DFObjectBoundsBuffer, NumDFObjectUploads, GDistanceFieldObjectBoundsStride * sizeof(FVector4f), TEXT("DistanceFields.DFObjectBoundsUploadBuffer"));
 
-				auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
-				auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
-				auto PrimitiveSceneProxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
-
-				FParallelUpdateRangesDFO ParallelRanges;
-
-				int32 RangeCount = PartitionUpdateRangesDFO(ParallelRanges, NumDFObjectUploads, bExecuteInParallel);
-
-
-				ParallelFor(RangeCount,
-					[this, &ParallelRanges, &PrimitiveBounds, &InstanceDataAllocations, &PrimitiveSceneProxies, RangeCount](int32 RangeIndex)
-					{
-						for (int32 ItemIndex = ParallelRanges.Range[RangeIndex].ItemStart; ItemIndex < ParallelRanges.Range[RangeIndex].ItemStart + ParallelRanges.Range[RangeIndex].ItemCount; ++ItemIndex)
-						{
-							const int32 Index = IndicesToUpdateInObjectBuffers[ItemIndex];
-							checkf(Index >= 0, TEXT("Invalid instances should've been skipped in ProcessPrimitiveUpdate(...)"));
-
-							if (Index < PrimitiveInstanceMapping.Num())
-							{
-								const FPrimitiveAndInstance& PrimAndInst = PrimitiveInstanceMapping[Index];
-								const FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneProxies[PrimAndInst.ScenePrimitiveId];
-
-								if (RangeCount > 1)
-								{
-									DFUpdateCS.Lock();
-								}
-
-								FVector4f* UploadObjectData = (FVector4f*)UploadDistanceFieldDataBuffer.Add_GetRef(Index);
-								FVector4f* UploadObjectBounds = (FVector4f*)UploadDistanceFieldBoundsBuffer.Add_GetRef(Index);
-
-								if (RangeCount > 1)
-								{
-									DFUpdateCS.Unlock();
-								}
-
-								const FDistanceFieldVolumeData* DistanceFieldData = nullptr;
-								float SelfShadowBias;
-								PrimitiveSceneProxy->GetDistanceFieldAtlasData(DistanceFieldData, SelfShadowBias);
-
-								const FBox3f LocalSpaceMeshBounds = DistanceFieldData->LocalSpaceMeshBounds;
-
-								// Uniformly scale our Volume space to lie within [-1, 1] at the max extent
-								// This is mirrored in the SDF encoding
-								const FBox3f::FReal LocalToVolumeScale = 1.0f / LocalSpaceMeshBounds.GetExtent().GetMax();
-
-								const FDFVector3 WorldPosition(PrimAndInst.Origin + FVector(PrimAndInst.WorldBoundsRelativeToOrigin.GetCenter()));
-
-								FMatrix44f LocalToRelativeWorld = FDFMatrix::MakeToRelativeWorldMatrix(WorldPosition.High, PrimAndInst.GetLocalToWorld()).M;
-								FMatrix44f RelativeWorldToLocal = FMatrix44f(LocalToRelativeWorld.InverseFast());
-
-								{
-									const FVector3f BoundsExtent = PrimAndInst.WorldBoundsRelativeToOrigin.GetExtent();
-									const FVector4f ObjectBoundingSphere(WorldPosition.Low, BoundsExtent.Size());
-
-									UploadObjectBounds[0] = WorldPosition.High;
-									UploadObjectBounds[1] = ObjectBoundingSphere;
-
-									const FGlobalDFCacheType CacheType = PrimitiveSceneProxy->IsOftenMoving() ? GDF_Full : GDF_MostlyStatic;
-									const bool bOftenMoving = CacheType == GDF_Full;
-									const bool bCastShadow = PrimitiveSceneProxy->CastsDynamicShadow();
-									const bool bIsNaniteMesh = PrimitiveSceneProxy->IsNaniteMesh();
-									const bool bEmissiveLightSource = PrimitiveSceneProxy->IsEmissiveLightSource();
-									const bool bVisible = PrimitiveSceneProxy->IsDrawnInGame(); // Distance field object can be invisible in main view, but cast shadows
-									const bool bAffectIndirectLightingWhileHidden = PrimitiveSceneProxy->AffectsIndirectLightingWhileHidden();
-
-									uint32 Flags = 0;
-									Flags |= bOftenMoving ? 1u : 0;
-									Flags |= bCastShadow ? 2u : 0;
-									Flags |= bIsNaniteMesh ? 4u : 0;
-									Flags |= bEmissiveLightSource ? 8u : 0;
-									Flags |= bVisible ? 16u : 0;
-									Flags |= bAffectIndirectLightingWhileHidden ? 32u : 0;
-
-									FVector4f ObjectWorldExtentAndFlags(BoundsExtent, 0.0f);
-									ObjectWorldExtentAndFlags.W = *(const float*)&Flags;
-									UploadObjectBounds[2] = ObjectWorldExtentAndFlags;
-								}
-
-								const FMatrix44f VolumeToRelativeWorld = FScaleMatrix44f(1.0f / LocalToVolumeScale) * FTranslationMatrix44f(LocalSpaceMeshBounds.GetCenter()) * LocalToRelativeWorld;
-								const FMatrix44f RelativeWorldToVolume = RelativeWorldToLocal * FTranslationMatrix44f(-LocalSpaceMeshBounds.GetCenter()) * FScaleMatrix44f(LocalToVolumeScale);
-
-								UploadObjectData[0] = WorldPosition.High;
-								const FMatrix44f WorldToVolumeT = RelativeWorldToVolume.GetTransposed();
-								// WorldToVolumeT
-								UploadObjectData[1] = (*(FVector4f*)&WorldToVolumeT.M[0]);
-								UploadObjectData[2] = (*(FVector4f*)&WorldToVolumeT.M[1]);
-								UploadObjectData[3] = (*(FVector4f*)&WorldToVolumeT.M[2]);
-
-								const FVector3f VolumePositionExtent = LocalSpaceMeshBounds.GetExtent() * LocalToVolumeScale;
-
-								// Minimal surface bias which increases chance that ray hit will a surface located between two texels
-								float ExpandSurfaceDistance = (GMeshSDFSurfaceBiasExpand * VolumePositionExtent / FVector3f(DistanceFieldData->Mips[0].IndirectionDimensions * DistanceField::UniqueDataBrickSize)).Size();
-
-								const float WSign = DistanceFieldData->bMostlyTwoSided ? -1 : 1;
-								UploadObjectData[4] = FVector4f(VolumePositionExtent, WSign * ExpandSurfaceDistance);
-
-								const SceneData::FPrimitiveId ScenePrimitiveId = PrimAndInst.ScenePrimitiveId;
-								const FPrimitiveBounds& PrimBounds = PrimitiveBounds[ScenePrimitiveId];
-								float MinDrawDist2 = FMath::Square(PrimBounds.MinDrawDistance);
-								// For IEEE compatible machines, float operations goes to inf if overflow
-								// In this case, it will effectively disable max draw distance culling
-								float MaxDrawDist = FMath::Max(PrimBounds.MaxCullDistance, 0.f) * GetCachedScalabilityCVars().ViewDistanceScale;
-
-								const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
-								check(PrimAndInst.InstanceIndex < InstanceDataAllocation.NumInstanceSceneDataEntries);
-								const uint32 GPUSceneInstanceIndex = InstanceDataAllocation.InstanceSceneDataOffset + PrimAndInst.InstanceIndex;
-
-								// Bypass NaN checks in FVector4f ctor
-								FVector4f Vector4;
-								Vector4.X = MinDrawDist2;
-								Vector4.Y = MaxDrawDist * MaxDrawDist;
-								Vector4.Z = SelfShadowBias;
-								Vector4.W = *(const float*)&GPUSceneInstanceIndex;
-								UploadObjectData[5] = Vector4;
-
-								const FMatrix44f VolumeToWorldT = VolumeToRelativeWorld.GetTransposed();
-								UploadObjectData[6] = *(FVector4f*)&VolumeToWorldT.M[0];
-								UploadObjectData[7] = *(FVector4f*)&VolumeToWorldT.M[1];
-								UploadObjectData[8] = *(FVector4f*)&VolumeToWorldT.M[2];
-
-								FVector4f FloatVector8(FVector3f(VolumeToRelativeWorld.GetScaleVector()), 0.0f);
-
-								// Bypass NaN checks in FVector4f ctor
-								FSetElementId AssetStateSetId = AssetStateArray.FindId(DistanceFieldData->GetId());
-								check(AssetStateSetId.IsValidId());
-								const int32 AssetStateInt = AssetStateSetId.AsInteger();
-								FloatVector8.W = *(const float*)&AssetStateInt;
-
-								UploadObjectData[9] = FloatVector8;
-							}
-						}
-					},
-					RangeCount == 1
-				);
-
-				UploadDistanceFieldDataBuffer.ResourceUploadTo(GraphBuilder, DFObjectDataBuffer);
-				UploadDistanceFieldBoundsBuffer.ResourceUploadTo(GraphBuilder, DFObjectBoundsBuffer);
-
+				TArray<int32> PendingIndices = MoveTemp(IndicesToUpdateInObjectBuffers);
 				IndicesToUpdateInObjectBuffersSet.Reset();
 
-				if (IndicesToUpdateInObjectBuffers.Num() > NumDFObjectUploads)
+				// Uploads over the limit stay queued for the next update.
+				if (PendingIndices.Num() > NumDFObjectUploads)
 				{
-					// this is not expected to happen frequently since we can perform up to MAX_NUM_DISTANCE_FIELD_OBJECT_UPLOADS per frame
-					// RemoveAtSwap would be more efficient but could potentially result in starvation
-					IndicesToUpdateInObjectBuffers.RemoveAt(0, NumDFObjectUploads, EAllowShrinking::Yes); // allow array to shrink since getting into this code path means array is very large
+					IndicesToUpdateInObjectBuffers.Append(MakeArrayView(PendingIndices).RightChop(NumDFObjectUploads));
 
 					for (int32 Index : IndicesToUpdateInObjectBuffers)
 					{
 						IndicesToUpdateInObjectBuffersSet.Add(Index);
 					}
+				}
 
-					check(IndicesToUpdateInObjectBuffers.Num() == IndicesToUpdateInObjectBuffersSet.Num());
-				}
-				else
+				// The upload task reads copies of the instance mappings, so later scene updates can change the mappings while it runs.
+				TArray<int32> UploadIndices;
+				TArray<FPrimitiveAndInstance> UploadMappings;
+				UploadIndices.Reserve(NumDFObjectUploads);
+				UploadMappings.Reserve(NumDFObjectUploads);
+
+				for (int32 Index : MakeArrayView(PendingIndices).Left(NumDFObjectUploads))
 				{
-					IndicesToUpdateInObjectBuffers.Reset();
+					checkf(Index >= 0, TEXT("Invalid instances should've been skipped in ProcessPrimitiveUpdate(...)"));
+
+					if (Index >= PrimitiveInstanceMapping.Num())
+					{
+						continue;
+					}
+
+					UploadIndices.Add(Index);
+					UploadMappings.Add(PrimitiveInstanceMapping[Index]);
 				}
+
+				FParallelUpdateRangesDFO ParallelRanges;
+
+				int32 RangeCount = PartitionUpdateRangesDFO(ParallelRanges, UploadIndices.Num(), bExecuteInParallel);
+
+				auto WriteUploads =
+					[ParallelRanges, UploadIndices = MoveTemp(UploadIndices), UploadMappings = MoveTemp(UploadMappings), DataUploader, BoundsUploader, RangeCount](int32 RangeIndex, const auto& PrimitiveBounds, const auto& InstanceDataAllocations, const auto& PrimitiveSceneProxies)
+					{
+						for (int32 ItemIndex = ParallelRanges.Range[RangeIndex].ItemStart; ItemIndex < ParallelRanges.Range[RangeIndex].ItemStart + ParallelRanges.Range[RangeIndex].ItemCount; ++ItemIndex)
+						{
+							const int32 Index = UploadIndices[ItemIndex];
+
+							const FPrimitiveAndInstance& PrimAndInst = UploadMappings[ItemIndex];
+							const FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneProxies[PrimAndInst.ScenePrimitiveId];
+
+							if (RangeCount > 1)
+							{
+								DFUpdateCS.Lock();
+							}
+
+							FVector4f* UploadObjectData = (FVector4f*)DataUploader->Add_GetRef(Index);
+							FVector4f* UploadObjectBounds = (FVector4f*)BoundsUploader->Add_GetRef(Index);
+
+							if (RangeCount > 1)
+							{
+								DFUpdateCS.Unlock();
+							}
+
+							const FDistanceFieldVolumeData* DistanceFieldData = nullptr;
+							float SelfShadowBias;
+							PrimitiveSceneProxy->GetDistanceFieldAtlasData(DistanceFieldData, SelfShadowBias);
+
+							const FBox3f LocalSpaceMeshBounds = DistanceFieldData->LocalSpaceMeshBounds;
+
+							// Uniformly scale our Volume space to lie within [-1, 1] at the max extent
+							// This is mirrored in the SDF encoding
+							const FBox3f::FReal LocalToVolumeScale = 1.0f / LocalSpaceMeshBounds.GetExtent().GetMax();
+
+							const FDFVector3 WorldPosition(PrimAndInst.Origin + FVector(PrimAndInst.WorldBoundsRelativeToOrigin.GetCenter()));
+
+							FMatrix44f LocalToRelativeWorld = FDFMatrix::MakeToRelativeWorldMatrix(WorldPosition.High, PrimAndInst.GetLocalToWorld()).M;
+							FMatrix44f RelativeWorldToLocal = FMatrix44f(LocalToRelativeWorld.InverseFast());
+
+							{
+								const FVector3f BoundsExtent = PrimAndInst.WorldBoundsRelativeToOrigin.GetExtent();
+								const FVector4f ObjectBoundingSphere(WorldPosition.Low, BoundsExtent.Size());
+
+								UploadObjectBounds[0] = WorldPosition.High;
+								UploadObjectBounds[1] = ObjectBoundingSphere;
+
+								const FGlobalDFCacheType CacheType = PrimitiveSceneProxy->IsOftenMoving() ? GDF_Full : GDF_MostlyStatic;
+								const bool bOftenMoving = CacheType == GDF_Full;
+								const bool bCastShadow = PrimitiveSceneProxy->CastsDynamicShadow();
+								const bool bIsNaniteMesh = PrimitiveSceneProxy->IsNaniteMesh();
+								const bool bEmissiveLightSource = PrimitiveSceneProxy->IsEmissiveLightSource();
+								const bool bVisible = PrimitiveSceneProxy->IsDrawnInGame(); // Distance field object can be invisible in main view, but cast shadows
+								const bool bAffectIndirectLightingWhileHidden = PrimitiveSceneProxy->AffectsIndirectLightingWhileHidden();
+
+								uint32 Flags = 0;
+								Flags |= bOftenMoving ? 1u : 0;
+								Flags |= bCastShadow ? 2u : 0;
+								Flags |= bIsNaniteMesh ? 4u : 0;
+								Flags |= bEmissiveLightSource ? 8u : 0;
+								Flags |= bVisible ? 16u : 0;
+								Flags |= bAffectIndirectLightingWhileHidden ? 32u : 0;
+
+								FVector4f ObjectWorldExtentAndFlags(BoundsExtent, 0.0f);
+								ObjectWorldExtentAndFlags.W = *(const float*)&Flags;
+								UploadObjectBounds[2] = ObjectWorldExtentAndFlags;
+							}
+
+							const FMatrix44f VolumeToRelativeWorld = FScaleMatrix44f(1.0f / LocalToVolumeScale) * FTranslationMatrix44f(LocalSpaceMeshBounds.GetCenter()) * LocalToRelativeWorld;
+							const FMatrix44f RelativeWorldToVolume = RelativeWorldToLocal * FTranslationMatrix44f(-LocalSpaceMeshBounds.GetCenter()) * FScaleMatrix44f(LocalToVolumeScale);
+
+							UploadObjectData[0] = WorldPosition.High;
+							const FMatrix44f WorldToVolumeT = RelativeWorldToVolume.GetTransposed();
+							// WorldToVolumeT
+							UploadObjectData[1] = (*(FVector4f*)&WorldToVolumeT.M[0]);
+							UploadObjectData[2] = (*(FVector4f*)&WorldToVolumeT.M[1]);
+							UploadObjectData[3] = (*(FVector4f*)&WorldToVolumeT.M[2]);
+
+							const FVector3f VolumePositionExtent = LocalSpaceMeshBounds.GetExtent() * LocalToVolumeScale;
+
+							// Minimal surface bias which increases chance that ray hit will a surface located between two texels
+							float ExpandSurfaceDistance = (GMeshSDFSurfaceBiasExpand * VolumePositionExtent / FVector3f(DistanceFieldData->Mips[0].IndirectionDimensions * DistanceField::UniqueDataBrickSize)).Size();
+
+							const float WSign = DistanceFieldData->bMostlyTwoSided ? -1 : 1;
+							UploadObjectData[4] = FVector4f(VolumePositionExtent, WSign * ExpandSurfaceDistance);
+
+							const SceneData::FPrimitiveId ScenePrimitiveId = PrimAndInst.ScenePrimitiveId;
+							const FPrimitiveBounds& PrimBounds = PrimitiveBounds[ScenePrimitiveId];
+							float MinDrawDist2 = FMath::Square(PrimBounds.MinDrawDistance);
+							// For IEEE compatible machines, float operations goes to inf if overflow
+							// In this case, it will effectively disable max draw distance culling
+							float MaxDrawDist = FMath::Max(PrimBounds.MaxCullDistance, 0.f) * GetCachedScalabilityCVars().ViewDistanceScale;
+
+							const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
+							check(PrimAndInst.InstanceIndex < InstanceDataAllocation.NumInstanceSceneDataEntries);
+							const uint32 GPUSceneInstanceIndex = InstanceDataAllocation.InstanceSceneDataOffset + PrimAndInst.InstanceIndex;
+
+							// Bypass NaN checks in FVector4f ctor
+							FVector4f Vector4;
+							Vector4.X = MinDrawDist2;
+							Vector4.Y = MaxDrawDist * MaxDrawDist;
+							Vector4.Z = SelfShadowBias;
+							Vector4.W = *(const float*)&GPUSceneInstanceIndex;
+							UploadObjectData[5] = Vector4;
+
+							const FMatrix44f VolumeToWorldT = VolumeToRelativeWorld.GetTransposed();
+							UploadObjectData[6] = *(FVector4f*)&VolumeToWorldT.M[0];
+							UploadObjectData[7] = *(FVector4f*)&VolumeToWorldT.M[1];
+							UploadObjectData[8] = *(FVector4f*)&VolumeToWorldT.M[2];
+
+							FVector4f FloatVector8(FVector3f(VolumeToRelativeWorld.GetScaleVector()), 0.0f);
+
+							// Bypass NaN checks in FVector4f ctor
+							const int32 AssetStateInt = PrimAndInst.AssetSetId.AsInteger();
+							FloatVector8.W = *(const float*)&AssetStateInt;
+
+							UploadObjectData[9] = FloatVector8;
+						}
+					};
+
+				auto SceneDataParams = Scene.PrimitiveData.MakeParameters()
+					.Read(Scene.PrimitiveData.PrimitiveBounds)
+					.Read(Scene.PrimitiveData.InstanceDataAllocations)
+					.Read(Scene.PrimitiveData.PrimitiveSceneProxies);
+
+				UE::Tasks::FTaskEvent SceneDataReadsCompleteEvent{ UE_SOURCE_LOCATION };
+				TArray<UE::Tasks::FTask> UploadPrerequisites;
+				const bool bIsRunningAsync = true;
+				const SceneData::FTaskAccessHandle SceneDataAccessHandle = SceneData::DeclareExternalTaskAccess(SceneDataParams, bIsRunningAsync, UploadPrerequisites, SceneDataReadsCompleteEvent, TEXT("DistanceFieldObjectUploads"));
+
+				const UE::Tasks::FTask UploadTask = GraphBuilder.AddCommandListSetupTask(
+					[this, WriteUploads = MoveTemp(WriteUploads), DataUploader, BoundsUploader, RangeCount, AccessHandle = SceneDataAccessHandle](FRHIComputeCommandList& RHICmdList)
+				{
+					SceneData::FTaskAccessScope AccessScope(AccessHandle);
+
+					auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+					auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+					auto PrimitiveSceneProxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
+
+					DataUploader->Lock(RHICmdList);
+					BoundsUploader->Lock(RHICmdList);
+
+					const bool bForceSingleThread = RangeCount == 1;
+
+					ParallelFor(RangeCount, [&](int32 RangeIndex)
+					{
+						WriteUploads(RangeIndex, PrimitiveBounds, InstanceDataAllocations, PrimitiveSceneProxies);
+					}, bForceSingleThread);
+
+					DataUploader->Unlock(RHICmdList);
+					BoundsUploader->Unlock(RHICmdList);
+				}, UploadPrerequisites);
+
+				if (UploadTask.IsValid())
+				{
+					SceneDataReadsCompleteEvent.AddPrerequisites(UploadTask);
+				}
+
+				SceneDataReadsCompleteEvent.Trigger();
+
+				UploadDistanceFieldDataBuffer.End(GraphBuilder, DataUploader);
+				UploadDistanceFieldBoundsBuffer.End(GraphBuilder, BoundsUploader);
 			}
 		}
 

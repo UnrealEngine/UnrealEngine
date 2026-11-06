@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "ScenePrimitiveId.h"
 #include "RenderTransform.h"      // FRenderBounds
-#include "RenderResource.h"       // FReadBuffer
+#include "RenderResource.h"
 #include "RenderGraphResources.h"
 #include "UnifiedBuffer.h"
 #include "TextureLayout3d.h"
@@ -36,9 +36,15 @@ class IAsyncReadRequest;
 class FPrimitiveAndInstance
 {
 public:
-	FPrimitiveAndInstance(const FMatrix& InLocalToWorld, const FBox& InWorldBounds, SceneData::FPrimitiveId InScenePrimitiveId, int32 InInstanceIndex)
+	FPrimitiveAndInstance(
+		const FMatrix& InLocalToWorld,
+		const FBox& InWorldBounds,
+		SceneData::FPrimitiveId InScenePrimitiveId,
+		int32 InInstanceIndex,
+		FSetElementId InAssetSetId)
 	: ScenePrimitiveId(InScenePrimitiveId)
 	, InstanceIndex(InInstanceIndex)
+	, AssetSetId(InAssetSetId)
 	{
 		SetTransformAndBounds(InLocalToWorld, InWorldBounds);
 	}
@@ -50,6 +56,7 @@ public:
 
 	SceneData::FPrimitiveId ScenePrimitiveId;
 	int32 InstanceIndex;
+	FSetElementId AssetSetId;
 
 
 	FORCEINLINE void SetTransformAndBounds(const FMatrix& InLocalToWorld, const FBox& InWorldBounds)
@@ -321,8 +328,8 @@ public:
 
 	FRDGScatterUploadBuffer UploadHeightFieldDataBuffer;
 	FRDGScatterUploadBuffer UploadHeightFieldBoundsBuffer;
-	FRDGScatterUploadBuffer UploadDistanceFieldDataBuffer;
-	FRDGScatterUploadBuffer UploadDistanceFieldBoundsBuffer;
+	FRDGAsyncScatterUploadBuffer UploadDistanceFieldDataBuffer;
+	FRDGAsyncScatterUploadBuffer UploadDistanceFieldBoundsBuffer;
 
 	// track indices that need to be updated using both an array and a set
 	// array is used for fast iteration and support ParallelFor
@@ -332,7 +339,7 @@ public:
 
 	TSparseSet<FDistanceFieldAssetState, TFDistanceFieldAssetStateFuncs> AssetStateArray;
 	TRefCountPtr<FRDGPooledBuffer> AssetDataBuffer;
-	FRDGScatterUploadBuffer AssetDataUploadBuffer;
+	FRDGAsyncScatterUploadBuffer AssetDataUploadBuffer;
 
 	TArray<FRHIGPUBufferReadback*> StreamingRequestReadbackBuffers;
 	uint32 MaxStreamingReadbackBuffers = 4;
@@ -345,14 +352,10 @@ public:
 
 	TRefCountPtr<IPooledRenderTarget> IndirectionAtlas;
 	FTextureLayout3d IndirectionAtlasLayout;
-	FReadBuffer IndirectionUploadIndicesBuffer;
-	FReadBuffer IndirectionUploadDataBuffer;
 
 	FDistanceFieldBlockAllocator DistanceFieldAtlasBlockAllocator;
 	TRefCountPtr<IPooledRenderTarget> DistanceFieldBrickVolumeTexture;
 	FIntVector BrickTextureDimensionsInBricks;
-	FReadBuffer BrickUploadCoordinatesBuffer;
-	FReadBuffer BrickUploadDataBuffer;
 
 	TArray<FDistanceFieldReadRequest> ReadRequests;
 	bool bHasPendingStreaming = false;

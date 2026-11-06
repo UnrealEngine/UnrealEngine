@@ -2608,17 +2608,18 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 		SceneData->PerformSkinning(Parameters, GraphBuilder, ResolvedTime, nullptr, ESkinningProviderPhase::SceneUpdate, bHasRenderViews, SkeletalMeshUploadTask);
 	}
 
-	if (!bHasRenderViews)
-	{
-		return;
-	}
-
 	// The frame's first scene update commits and dispatches the skinning cache's plan, so every renderer of the frame reads its entries.
 	FSkinningCacheScheduler& Scheduler = *SceneData->SkinningCacheScheduler;
-	if (Scheduler.CommitPlan(GraphBuilder))
+	if (bHasRenderViews && Scheduler.CommitPlan(GraphBuilder))
 	{
 		SceneData->ValidateDrawsFromCache();
 		Scheduler.Dispatch(GraphBuilder, { .Headers = Parameters.Headers, .BoneTransforms = Parameters.BoneTransforms });
+	}
+
+	// After the skinning cache's reads, so they don't wait on graphics for the access mode change.
+	if (SceneData->DeformationInputs)
+	{
+		SceneData->DeformationInputs->UseExternalAccessMode(GraphBuilder);
 	}
 }
 

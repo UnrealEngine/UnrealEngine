@@ -340,7 +340,7 @@ private:
 	void ReleaseBoundsShapeSpans(FBoundsShapeSet& ShapeSet, const FBoundsShapeRegistryKey& RegistryKey);
 
 	static void UploadBlockHeaders(
-		FRHICommandList& RHICmdList,
+		FRHICommandListBase& RHICmdList,
 		TConstArrayView<FSkinningTransformProvider::FProviderIndirection> Indirections,
 		TConstArrayView<FSkinningSceneExtensionProxy*> Proxies,
 		uint32& NumTotalFramesRequested,
