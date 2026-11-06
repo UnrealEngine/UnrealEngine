@@ -96,7 +96,9 @@ void FCompiledPackageRegistry::Register(FName VersePackageName, FCompiledPackage
 				{
 					Nodes.Add(FULangConversionUtils::FStringToULangStr(PreloadSet.VersePath), FAssetUsageNode(PreloadSet.PreloadAssets.Array()));
 				}
-				CompiledPackage.AssetUsage = FAssetUsageGraph(FSoftObjectPaths{}, MoveTemp(Nodes));
+				// `@preload` classes are defined at module scope, where nothing can be private.
+				TBitArray<> PackagePrivateNodes(false, Nodes.GetMaxIndex());
+				CompiledPackage.AssetUsage = FAssetUsageGraph(FSoftObjectPaths{}, MoveTemp(Nodes), MoveTemp(PackagePrivateNodes));
 				OnPackageAssetUsageChanged(VersePackageName);
 			}
 			else
@@ -1138,6 +1140,26 @@ bool FCompiledPackageRegistry::GetVerseClassesReferencingAsset(FName AssetPackag
 		}
 	}
 	return !OutVerseClasses.IsEmpty();
+}
+
+bool FCompiledPackageRegistry::IsDefinitionPackagePrivate(FName VersePackageName, const uLang::CUTF8String& VersePath, bool& bOutIsPackagePrivate) const
+{
+	using namespace UE::VersePackage;
+
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		return false;
+	}
+
+	const FAssetUsageGraph& AssetUsage = CompiledPackage->AssetUsage;
+	const FSetElementId NodeId = AssetUsage.GetNodes().FindId(VersePath);
+	if (!NodeId.IsValidId())
+	{
+		return false;
+	}
+	bOutIsPackagePrivate = AssetUsage.GetPackagePrivateNodes()[NodeId.AsInteger()];
+	return true;
 }
 
 void FCompiledPackageRegistry::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) const

@@ -481,6 +481,12 @@ bool FSolarisRuntime::GetVerseClassesReferencingAsset(const FName AssetPackageNa
 	return CompiledPackageRegistry->GetVerseClassesReferencingAsset(AssetPackageName, OutVerseClasses);
 }
 
+bool FSolarisRuntime::IsUsageNodePackagePrivate(const FName VersePackageName, const uLang::CUTF8String& VersePath, bool& bOutIsPackagePrivate)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->IsDefinitionPackagePrivate(VersePackageName, VersePath, bOutIsPackagePrivate);
+}
+
 void FSolarisRuntime::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames)
 {
 	AutoRTFM::UnreachableIfClosed();

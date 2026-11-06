@@ -6,6 +6,7 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "ISolarisIde.h"
 #include "ISolarisModule.h"
+#include "ISolarisRuntime.h"
 #include "IVerseModule.h"
 #include "Injections.h"
 #include "Misc/FileHelper.h" // for FFileHelper
@@ -3976,6 +3977,54 @@ AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& S
     }
 }
 
+// Confirms whether the asset usage graph records the package's definition at the verse path ("domain.scope.path") as
+// unlinkable from other packages. A package absent from that build, or a path with no usage node, is a test-authoring
+// error. Reports on mismatch.
+AUTORTFM_DISABLE void CheckPackagePrivate(const FIncrementalScope& Scope,
+                                          const FString& PackageName,
+                                          const FString& VersePath,
+                                          bool bExpectPackagePrivate,
+                                          const uLang::SBuildContext& BuildContext,
+                                          const Verse::Vst::Node& ErrorLocus)
+{
+    auto Report = [&BuildContext, &ErrorLocus](CUTF8String&& Message) {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(SGlitchResult(EDiagnostic::ErrToolchain_Injection, MoveTemp(Message)),
+                                                SGlitchLocus(&ErrorLocus));
+    };
+
+    // TCHAR isn't wchar_t on every platform, so messages format UTF-8 with %s rather than TCHAR with %ls.
+    const CUTF8String PackageNameUtf8 = FULangConversionUtils::FStringToULangStr(PackageName);
+    const CUTF8String VersePathUtf8 = FULangConversionUtils::FStringToULangStr(VersePath);
+
+    const bool bInProject = Scope.LastProject.Packages.ContainsByPredicate(
+        [&PackageName](const FVersePackageContainer& Pkg) { return Pkg.Name == PackageName; });
+    if (!bInProject)
+    {
+        Report(CUTF8String("`assert_package_private`: package `%s` was not built in this scope.",
+                           PackageNameUtf8.AsCString()));
+        return;
+    }
+
+    bool bIsPackagePrivate = false;
+    if (!ISolarisModule::Get().GetRuntime()->IsUsageNodePackagePrivate(
+            FName(*PackageName), VersePathUtf8, bIsPackagePrivate))
+    {
+        Report(CUTF8String("`assert_package_private`: package `%s` has no usage node for `%s` after build %d.",
+                           PackageNameUtf8.AsCString(),
+                           VersePathUtf8.AsCString(),
+                           Scope.BuildCount));
+        return;
+    }
+    if (bIsPackagePrivate != bExpectPackagePrivate)
+    {
+        Report(CUTF8String("`assert_package_private`: `%s` is %spackage-private after build %d, expected otherwise.",
+                           VersePathUtf8.AsCString(),
+                           bIsPackagePrivate ? "" : "not ",
+                           Scope.BuildCount));
+    }
+}
+
 // Confirms the union of the used-asset dependencies of the named package(s) against the expected asset-path set.
 // A named package absent from that build is a test-authoring error. Reports on mismatch.
 AUTORTFM_DISABLE void CheckExpectedUsedAssets(const FIncrementalScope& Scope,
@@ -6199,6 +6248,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 //       build_packages{}                                  # compile the cumulative source (a phase)
                 //       expected_rebuild_set := array{ "P0" }             # assert the just-built rebuild set
                 //       expected_used_assets(array{"P0"}): array{ ... }   # assert P0's used-asset set
+                //       assert_package_private{"P0", "A.c.F", true}       # assert P0's A.c.F is unlinkable
                 //       expected_diagnostics := array{ "2009" }           # assert the phase's diagnostic codes
                 //       expected_statistics := array{ "classes=1" }       # assert the phase's build statistics
                 //       test_package(T, ?Dependencies:=("P0")): assert: ... # run asserts against each build
@@ -6227,6 +6277,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ", `expected_path_handles := array{\"/Pkg/Mod/Class\", ...}`"
                     ", `assert_access_specifier{\"/path\", <public|private|protected|internal|epic_internal|scoped>, "
                     "?array{\"/scope\", ...}}`"
+                    ", `assert_package_private{\"P0\", \"Mod.class.Member\", <true|false>}`"
                     ", or a `test_package(Name, ?Dependencies:=(...)): <asserts>` declaration"
                     ". Each assertion runs "
                     "against the most recent `build_packages{}`.";
@@ -6257,7 +6308,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         ExpectStatistics,
                         ExpectPersistentWeakMaps,
                         ExpectPathHandles,
-                        AssertAccessSpecifier
+                        AssertAccessSpecifier,
+                        AssertPackagePrivate
                     };
                     EKind Kind;
                     ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>
@@ -6271,8 +6323,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ::TArray<FPendingTestPackage> TestPackages; // Build: test_package declarations this phase
                     // ExpectPathHandles: the Verse paths to validate. AssertAccessSpecifier: the scope paths (when scoped)
                     ::TArray<FString> StringArgs;
-                    FString Path0;  // AssertAccessSpecifier: subject path
-                    FString Token;  // AssertAccessSpecifier: access level
+                    FString Path0;          // AssertAccessSpecifier, AssertPackagePrivate: subject path
+                    FString Token;          // AssertAccessSpecifier: access level; AssertPackagePrivate: package
+                    bool bExpected = false; // AssertPackagePrivate: whether the subject should be package-private
                     const Verse::Vst::Node* ErrorLocus = nullptr;
                 };
                 ::TArray<FIncrementalStep> Steps;
@@ -6749,6 +6802,48 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         continue;
                     }
 
+                    if (IsMacroIdentifier(*Child, "assert_package_private"))
+                    {
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`assert_package_private` must follow a `build_packages{}`.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        // assert_package_private("P0", "domain.scope.path", true|false)
+                        const Verse::Vst::Macro& PackagePrivateMacro = Child->As<Verse::Vst::Macro>();
+                        if (PackagePrivateMacro.GetChildCount() < 2 ||
+                            PackagePrivateMacro.GetClause(0)->GetChildCount() != 3)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgsClause = PackagePrivateMacro.GetClause(0);
+                        const Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> PackageLit =
+                            ArgsClause->GetChildren()[0].As<Verse::Vst::StringLiteral>();
+                        const Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> PathLit =
+                            ArgsClause->GetChildren()[1].As<Verse::Vst::StringLiteral>();
+                        const Verse::Vst::Identifier* ExpectedId =
+                            ArgsClause->GetChildren()[2]->AsNullable<Verse::Vst::Identifier>();
+                        FIncrementalStep Step;
+                        if (!PackageLit || !PathLit || !ExpectedId ||
+                            !ParseBoolLiteral(ExpectedId->GetSourceText(), Step.bExpected))
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        Step.Kind = FIncrementalStep::EKind::AssertPackagePrivate;
+                        Step.ErrorLocus = &*Child;
+                        Step.Token = FULangConversionUtils::ULangStrToFString(PackageLit->GetSourceText());
+                        Step.Path0 = FULangConversionUtils::ULangStrToFString(PathLit->GetSourceText());
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
                     ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
                     bParseError = true;
                     break;
@@ -6834,6 +6929,10 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         break;
                     case FIncrementalStep::EKind::AssertAccessSpecifier:
                         CheckAccessSpecifier(Step.Path0, Step.Token, Step.StringArgs, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::AssertPackagePrivate:
+                        CheckPackagePrivate(
+                            Scope, Step.Token, Step.Path0, Step.bExpected, BuildContext, *Step.ErrorLocus);
                         break;
                     }
                     if (bAbortScope)

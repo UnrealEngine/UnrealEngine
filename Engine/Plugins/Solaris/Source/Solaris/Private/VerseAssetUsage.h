@@ -337,10 +337,12 @@ class FAssetUsageGraph
 {
 public:
 	FAssetUsageGraph() = default;
-	FAssetUsageGraph(FSoftObjectPaths&& InSoftObjectPaths, FAssetUsageNodeMap&& InNodes)
+	FAssetUsageGraph(FSoftObjectPaths&& InSoftObjectPaths, FAssetUsageNodeMap&& InNodes, TBitArray<>&& InPackagePrivateNodes)
 		: SoftObjectPaths(MoveTemp(InSoftObjectPaths))
 		, Nodes(MoveTemp(InNodes))
+		, PackagePrivateNodes(MoveTemp(InPackagePrivateNodes))
 	{
+		check(PackagePrivateNodes.Num() == Nodes.GetMaxIndex());
 	}
 
 	const FSoftObjectPaths& GetSoftObjectPaths() const
@@ -353,9 +355,19 @@ public:
 		return Nodes;
 	}
 
+	/**
+	 * A bit per node, indexed by its GetNodes() slot (FindId): whether no other package can link to it, because its
+	 * definition is `<private>` or nested in a `<private>` scope.
+	 */
+	const TBitArray<>& GetPackagePrivateNodes() const
+	{
+		return PackagePrivateNodes;
+	}
+
 private:
 	FSoftObjectPaths SoftObjectPaths;
 	FAssetUsageNodeMap Nodes;
+	TBitArray<> PackagePrivateNodes;
 };
 
 } // namespace UE::VersePackage

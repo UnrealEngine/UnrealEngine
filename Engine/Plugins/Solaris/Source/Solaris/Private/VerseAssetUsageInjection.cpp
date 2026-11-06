@@ -19,6 +19,7 @@
 #include "VerseAssetReflection.h"
 #include "VerseAssetUsage.h"
 #include "VerseVM/VVMPackageName.h"
+#include "uLang/Semantics/AccessLevel.h"
 #include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticClass.h"
@@ -83,6 +84,20 @@ AUTORTFM_DISABLE bool IsPathable(const CDefinition& Definition)
 		}
 	}
 	return true;
+}
+
+// `<private>` is only allowed inside classes and interfaces, and grants access only from within that same class or
+// interface; each is defined by a single package, so no other package can reference the definition.
+AUTORTFM_DISABLE bool IsPackagePrivate(const CDefinition& Definition)
+{
+	for (const CDefinition* Enclosing = &Definition; Enclosing; Enclosing = Enclosing->GetEnclosingDefinition())
+	{
+		if (Enclosing->DerivedAccessLevel()._Kind == SAccessLevel::EKind::Private)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // The verse path a definition's node is keyed by.  The reference viewer's class lookup
@@ -186,6 +201,9 @@ private:
 		// Indices into Paths (the visit-order list)
 		::TArray<int32> Assets;
 		::TArray<int32> PreloadAssets;
+
+		// Overloads share a node, so it is only private if every one of them is (each one clears this if it isn't).
+		bool bIsPackagePrivate = true;
 	};
 
 	struct FStackEntry
@@ -336,13 +354,17 @@ FAssetUsageGraph FAssetUsageVisitor::Run()
 		return Result;
 	};
 
+	// Result starts empty and paths are unique, so each node's slot is its insertion index: the index of its bit.
+	::TBitArray<> PackagePrivateNodes;
+	PackagePrivateNodes.Reserve(Nodes.Num());
 	for (FNodeBuilder& Node : Nodes)
 	{
 		Result.Add(MoveTemp(Node.Path),
 			FAssetUsageNode(ShuffleFromVisitToSortedOrder(Node.Assets), Node.Calls.Array(),
 				Node.Imports.Array(), MoveTemp(Node.ParentClass), ShuffleFromVisitToSortedOrder(Node.PreloadAssets)));
+		PackagePrivateNodes.Add(Node.bIsPackagePrivate);
 	}
-	return FAssetUsageGraph(MoveTemp(SortedPaths), MoveTemp(Result));
+	return FAssetUsageGraph(MoveTemp(SortedPaths), MoveTemp(Result), MoveTemp(PackagePrivateNodes));
 }
 
 void FAssetUsageVisitor::VisitElement(CAstNode& AstNode)
@@ -527,6 +549,7 @@ bool FAssetUsageVisitor::TryPushUsageNode(const CDefinition& Definition, bool bI
 
 	const int32 Index = FindOrAddNode(Path);
 	Nodes[Index].ParentClass = MoveTemp(ParentClass);
+	Nodes[Index].bIsPackagePrivate &= IsPackagePrivate(Definition);
 	Stack.Add({ Index, bIsClass });
 	return true;
 }

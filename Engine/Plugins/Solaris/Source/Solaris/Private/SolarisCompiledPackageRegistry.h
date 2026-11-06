@@ -98,6 +98,9 @@ struct FCompiledPackageRegistry : FGCObject
 	 */
 	AUTORTFM_DISABLE bool GetVerseClassesReferencingAsset(FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) const;
 
+	/** See ISolarisRuntime::IsUsageNodePackagePrivate. */
+	bool IsDefinitionPackagePrivate(FName VersePackageName, const uLang::CUTF8String& VersePath, bool& bOutIsPackagePrivate) const;
+
 	// All compiled package names currently in the registry (diagnostics / enumeration).
 	void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) const;
 

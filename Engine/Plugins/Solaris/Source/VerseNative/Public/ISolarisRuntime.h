@@ -146,6 +146,14 @@ public:
 	 */
 	virtual bool GetVerseClassesReferencingAsset(const FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) = 0;
 
+	/**
+	 * Whether no other package can link to the definition at the given verse path ("domain.scope.path", as
+	 * GetVerseClassesReferencingAsset reports them), because it is `<private>` or nested in a `<private>` scope.
+	 * Overloads share a path, which is package-private only if all of them are.  Returns `false` if the package's last
+	 * compile recorded no usage node for that path.
+	 */
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual bool IsUsageNodePackagePrivate(const FName VersePackageName, const uLang::CUTF8String& VersePath, bool& bOutIsPackagePrivate) = 0;
+
 	virtual void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) = 0;
 	virtual bool GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies) = 0;
 	virtual bool SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies) = 0;
