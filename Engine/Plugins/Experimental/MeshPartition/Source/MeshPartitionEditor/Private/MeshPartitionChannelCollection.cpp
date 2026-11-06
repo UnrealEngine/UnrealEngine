@@ -19,6 +19,7 @@
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionMaterialExpressionChannelSwitch.h"
 #include "MeshPartitionEditorModule.h"
+#include "JOULE/Core/JouleConfig.h"
 
 #include "Engine/Texture2D.h"
 #include "Engine/Texture2DArray.h"
@@ -78,8 +79,8 @@ void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChanne
 	}
 }
 
-// Shared on-change callback for the channel/preview CVars below: force every MeshPartition in the editor world to rebuild its sections.
-static void RebuildAllSectionsOnCVarChange(IConsoleVariable*)
+// Force every MeshPartition in the editor world to rebuild its sections.
+static void RebuildAllMeshPartitionSections()
 {
 	if (!GEditor)
 	{
@@ -94,6 +95,18 @@ static void RebuildAllSectionsOnCVarChange(IConsoleVariable*)
 		}
 	}
 }
+
+// Shared on-change callback for the channel/preview CVars below
+static void RebuildAllSectionsOnCVarChange(IConsoleVariable*)
+{
+	RebuildAllMeshPartitionSections();
+}
+
+static FAutoConsoleCommand CmdMeshPartitionRebuildAllSections(
+	TEXT("MeshPartition.RebuildAllSections"),
+	TEXT("Rebuild the sections of every MeshPartition in the editor world"),
+	FConsoleCommandDelegate::CreateStatic(&RebuildAllMeshPartitionSections)
+);
 
 static TAutoConsoleVariable<int32> CVarMeshPartition_UnwrapUVsMethod(
 	TEXT("MeshPartition.Channels.UnwrapUVsMethod"),
@@ -172,6 +185,7 @@ void AppendHash(FBlake3& Hasher, const FVolumetricUVLayoutSettings& InSettings)
 	AppendHashPODType(Hasher, InSettings.VEUVVoxelCount);
 	AppendHashPODType(Hasher, InSettings.JOULEMaxCuts);
 	AppendHashPODType(Hasher, InSettings.bJOULEHoist);
+	AppendHashPODType(Hasher, InSettings.bJOULECutHolesToBoundary);
 }
 
 void AppendHash(FBlake3& Hasher, const FPlaneProjectionLayoutOptions& InOptions)
@@ -199,6 +213,14 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	AppendHashPODType(Hasher, InOptions.VEUVMaxOverlap);
 	AppendHashPODType(Hasher, InOptions.bJOULEAcceptOutputOnFailure);
 	AppendHash(Hasher, InOptions.PlaneProjection);
+
+	// The JOULE settings are an input of its layout: a changed setting must miss every cached build and lattice
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (InOptions.UVLayoutMethod == EChannelCollectionUVLayoutMethod::VolumeEncoded && InOptions.Volumetric.bJointOptimizedLattice)
+	{
+		AppendHash(Hasher, JOULE::ConfigToText(FJOULEConfig::Default));
+	}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }
 
 FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults()

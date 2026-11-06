@@ -1509,37 +1509,43 @@ namespace MegaMeshChannelCollectionLocals
 			}
 		}
 
-		// Accumulate signed UV area
-		double PositiveUVArea = 0.0;
-		double NegativeUVArea = 0.0;
+		// Weigh each face by its surface area, so a chart the packer scales up does not dominate
+		double PositiveArea = 0.0;
+		double NegativeArea = 0.0;
 		for (int32 FaceIdx = 0; FaceIdx < FaceCount; ++FaceIdx)
 		{
-			const FVector2f& A = InResult.Transfer.VertexUVs[InResult.Transfer.Indices[3 * FaceIdx]];
-			const FVector2f& B = InResult.Transfer.VertexUVs[InResult.Transfer.Indices[3 * FaceIdx + 1]];
-			const FVector2f& C = InResult.Transfer.VertexUVs[InResult.Transfer.Indices[3 * FaceIdx + 2]];
+			const int32 IndexA = InResult.Transfer.Indices[3 * FaceIdx];
+			const int32 IndexB = InResult.Transfer.Indices[3 * FaceIdx + 1];
+			const int32 IndexC = InResult.Transfer.Indices[3 * FaceIdx + 2];
+			const FVector2f& A = InResult.Transfer.VertexUVs[IndexA];
+			const FVector2f& B = InResult.Transfer.VertexUVs[IndexB];
+			const FVector2f& C = InResult.Transfer.VertexUVs[IndexC];
 
 			const double SignedArea = 0.5 * (((double)B.X - (double)A.X) * ((double)C.Y - (double)A.Y)
 				- ((double)C.X - (double)A.X) * ((double)B.Y - (double)A.Y));
 
+			const FVector3d& PA = InResult.Transfer.Positions[IndexA];
+			const double RestArea = 0.5 * FVector3d::CrossProduct(InResult.Transfer.Positions[IndexB] - PA, InResult.Transfer.Positions[IndexC] - PA).Size();
+
 			if (SignedArea >= 0.0)
 			{
-				PositiveUVArea += SignedArea;
+				PositiveArea += RestArea;
 			}
 			else
 			{
-				NegativeUVArea -= SignedArea;
+				NegativeArea += RestArea;
 			}
 		}
 
-		const double TotalUVArea = PositiveUVArea + NegativeUVArea;
-		const double InvertedUVArea = FMath::Min(PositiveUVArea, NegativeUVArea);
+		const double TotalArea = PositiveArea + NegativeArea;
+		const double InvertedArea = FMath::Min(PositiveArea, NegativeArea);
 
 		// Too much folded?
-		if (InvertedUVArea > TotalUVArea * InvertedAreaToleranceFrac)
+		if (InvertedArea > TotalArea * InvertedAreaToleranceFrac)
 		{
-			const double InvertedAreaPct = TotalUVArea > 0.0 ? 100.0 * InvertedUVArea / TotalUVArea : 0.0;
+			const double InvertedAreaPct = TotalArea > 0.0 ? 100.0 * InvertedArea / TotalArea : 0.0;
 			UE_LOGF(LogMegaMeshEditor, Warning,
-				"JOULE result rejected: %.3f%% of UV area inverted (threshold %.3f%%, pre-transfer injective=%d, post-transfer injective=%d)",
+				"JOULE result rejected: %.3f%% of surface area inverted in uv (threshold %.3f%%, pre-transfer injective=%d, post-transfer injective=%d)",
 				InvertedAreaPct, 100.0 * InvertedAreaToleranceFrac,
 				InResult.Validation.bPreInjective ? 1 : 0, InResult.Validation.bPostInjective ? 1 : 0);
 			return false;
@@ -1673,6 +1679,9 @@ namespace MegaMeshChannelCollectionLocals
 		{
 			Config.Hoist.bEnabled = false;
 		}
+
+		// Holes cut out to the boundary, or kept and scaffold-filled
+		Config.Partition.bSeamHolesToBoundary = Volumetric.bJOULECutHolesToBoundary;
 
 		// Interactive quality
 		if (Quality == EChannelUVUnwrapQuality::Preview)

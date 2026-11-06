@@ -119,6 +119,7 @@ void UMeshPartitionDefinition::GatherDependencies(MeshPartition::IDependencyInte
 	InDependencies += ChannelVolumetric.VEUVVoxelCount;
 	InDependencies += ChannelVolumetric.JOULEMaxCuts;
 	InDependencies += ChannelVolumetric.bJOULEHoist;
+	InDependencies += ChannelVolumetric.bJOULECutHolesToBoundary;
 	InDependencies += static_cast<uint8>(ChannelPlaneProjectionNormalSource);
 	InDependencies += ChannelPlaneProjectionFixedNormal;
 

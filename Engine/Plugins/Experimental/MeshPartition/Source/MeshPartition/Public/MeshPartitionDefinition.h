@@ -152,6 +152,10 @@ struct FVolumetricUVLayoutSettings
 	/** Lets the solver lift strongly distorted regions, such as spikes or deep pockets, into their own UV charts instead of stretching them. Enable when small features show stretched channel detail; adds charts and build time */
 	UPROPERTY(EditAnywhere, Category = "Volumetric", meta=(EditCondition="bJointOptimizedLattice", EditConditionHides, DisplayName="JOULE Hoist"))
 	bool bJOULEHoist = false;
+
+	/** Cuts every hole in the surface out to its outer boundary, so each UV chart has a single boundary. Off keeps holes and fills them while solving; on suits meshes whose holes should open into the chart edge */
+	UPROPERTY(EditAnywhere, Category = "Volumetric", meta=(EditCondition="bJointOptimizedLattice", EditConditionHides, DisplayName="JOULE Cut Holes To Boundary"))
+	bool bJOULECutHolesToBoundary = false;
 };
 
 /**
