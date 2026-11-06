@@ -47,10 +47,10 @@ has its own shaders, its own pipelines and its own prewarm list.
 | Tier | Page id | Shader platform | Renderer | Runs on |
 |---|---|---|---|---|
 | Mobile forward | `forward` (alias `mobile`) | `SP_WEBGPU_ES3_1` ("WebGPU Mobile Forward") | The mobile renderer, forward shading | Any WebGPU adapter; phones and low-end GPUs. Cooked by default. |
-| Mobile deferred | `deferred` | `SP_WEBGPU_ES3_1_DEFERRED` ("WebGPU Mobile Deferred") | The mobile renderer, deferred shading (multi-pass: WebGPU has no framebuffer fetch) | Desktop-class GPUs. Cooked when the project sets `bTargetMobileDeferredTier=True`. |
+| Mobile deferred | `deferred` | `SP_WEBGPU_ES3_1_DEFERRED` ("WebGPU Mobile Deferred") | The mobile renderer, deferred shading (multi-pass: WebGPU has no framebuffer fetch) | Desktop-class GPUs. Cooked by default. |
 
-The forward tier is cooked by default. A project sets `bTargetMobileDeferredTier=True` to cook the deferred tier too (see
-section 3, and section 9 for its current known issue). One cook serves both tiers, and a player downloads only the files of the tier they run. A stage cooked
+Both tiers are cooked by default. A project sets `bTargetMobileDeferredTier=False` to cook the forward tier only (see
+section 3). One cook serves both tiers, and a player downloads only the files of the tier they run. A stage cooked
 without the deferred tier runs forward everywhere.
 
 **How the page picks a tier**, in order:
@@ -171,15 +171,21 @@ Every web option is under **Project Settings > Platforms > Wasm**. The settings 
 `Config/DefaultEngine.ini`, in the section `[/Script/WasmTargetPlatform.WasmTargetSettings]`. They include the page
 title, start mode, branding, compatibility rules, the renderer tiers, Brotli quality and container compression. Each key,
 with its default and what it does, is in `Engine/Platforms/Wasm/Source/Developer/WasmTargetPlatform/Public/WasmTargetSettings.h`.
-The forward tier is cooked by default; to cook the mobile deferred tier too:
+Both mobile tiers are cooked by default; to cook the forward tier only:
 
 ```ini
 [/Script/WasmTargetPlatform.WasmTargetSettings]
-bTargetMobileDeferredTier=True
+bTargetMobileDeferredTier=False
 ```
 
 After changing this setting, cook again. The forward tier is always cooked. `bTargetDesktopTier=True` cooks the
 experimental desktop tier (not part of Preview 1, section 1).
+
+A project can have `bTargetMobileDeferredTier=False` written in its `Config/DefaultEngine.ini`: `new_template_project.py`
+writes it unless `--mobile-deferred` is given, and saving the Wasm settings from Project Settings wrote it while the
+default was off. Delete that line, or set it to `True`, to cook both tiers. The deferred tier needs mobile HDR and has no
+MSAA: a project that sets `r.MobileHDR=False` runs the forward tier (the engine refuses the deferred tier at start), and
+one that relies on mobile MSAA gets it on the forward tier only, so such projects set `bTargetMobileDeferredTier=False`.
 
 ### From the editor
 
@@ -504,10 +510,6 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 - No virtual shadow maps on either web tier: they need Nanite, which the web platform does not support, so shadows render
   with cascaded shadow maps even in a project that sets `r.Shadow.Virtual.Enable=1` (the Third Person and First Person
   templates do).
-- Mobile deferred is off by default for now: in a stage cooked with both mobile tiers (`bTargetMobileDeferredTier=True`),
-  Niagara GPU-simulated effects (for example explosions) do not draw on the forward tier, which phones and low-end GPUs
-  run; the deferred tier draws them. A project that turns the deferred tier on should check its effects on the forward
-  tier (`?tier=forward`).
 - iOS: use a Test or Shipping build for gameplay. With a Development build, compiling the game's code alone holds about
   913 MiB and Safari closes the tab about 12 s in. A Test build runs a large map but peaks at about 1.8 GiB.
 - Safari, under investigation: Safari 26.6 on macOS does not load a large project's Test build (Lyra), because the
@@ -534,7 +536,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 | The wasm compiles slowly (not streaming) | The host sends `.wasm` with a MIME type other than `application/wasm`. |
 | Stuck at a loader error after uploading a new build | The host cached an old `index.html` or page script. Send `Cache-Control: no-cache` on every URL. |
 | Pauses or a hang early in start-up | Chrome's Worker limit. Keep `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25` in **Page Args**. |
-| Never gets the deferred tier | Check that the project sets `bTargetMobileDeferredTier=True` (`wasm-tiers.json` must list the deferred tier), and that the device is desktop-class. Try `?tier=deferred` and look for the engine's tier lines in the console. |
+| Never gets the deferred tier | Check that the project does not set `bTargetMobileDeferredTier=False` (`wasm-tiers.json` must list the deferred tier), and that the device is desktop-class. Try `?tier=deferred` and look for the engine's tier lines in the console. |
 | Never gets the desktop tier | Expected: it is experimental and runs only with `?tier=desktop` on a stage cooked with `bTargetDesktopTier=True` (`wasm-tiers.json` lists `SM5`) and a GPU with the features in section 1. Look for the `-WebGPUSM5:` lines in the console. |
 | An old build keeps loading after a restage | Load with `?sw=0` or clear site data (section 5). Make sure the stage was packaged (`-package`). |
 | `SW CACHE_PUT_FAILED` / `SW STORE_BROKEN` in the console | The browser's storage quota for the site is full. The game still loads from the network. Free space or allow persistent storage. |
