@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -27,6 +28,7 @@ namespace Jupiter.Implementation
 		private readonly Tracer _tracer;
 		private readonly ILogger<FileSystemStore> _logger;
 		private readonly string _rootDir;
+		private readonly string _usageMetadataPrefix;
 		private readonly object[] _mutationGates = new object[256];
 		private readonly ConcurrentDictionary<NamespaceId, Lazy<FileStorageBackend>> _backends = new ConcurrentDictionary<NamespaceId, Lazy<FileStorageBackend>>();
 
@@ -34,6 +36,7 @@ namespace Jupiter.Implementation
 		{
 			_settings = settings;
 			_rootDir = Path.GetFullPath(PathUtil.ResolvePath(settings.CurrentValue.RootDir));
+			_usageMetadataPrefix = Path.Combine(_rootDir, UsageDirectoryName) + Path.DirectorySeparatorChar;
 			for (int index = 0; index < _mutationGates.Length; index++)
 			{
 				_mutationGates[index] = new object();
@@ -393,7 +396,7 @@ namespace Jupiter.Implementation
 			{
 				return Array.Empty<FileInfo>();
 			}
-			return di.EnumerateFiles("*", SearchOption.AllDirectories).Where(x => x.LastWriteTime < cutoff);
+			return EnumerateCacheFiles(di).Where(x => x.LastWriteTime < cutoff);
 		}
 
 		/// <summary>
@@ -414,7 +417,7 @@ namespace Jupiter.Implementation
 				return Array.Empty<FileInfo>();
 			}
 
-			return di.EnumerateFiles("*", SearchOption.AllDirectories).Take(maxCountOfObjectsScanned).OrderBy(x => x.LastWriteTime).Take(maxResults);
+			return EnumerateCacheFiles(di).Take(maxCountOfObjectsScanned).OrderBy(x => x.LastWriteTime).Take(maxResults);
 		}
 
 		/// <summary>
@@ -434,7 +437,7 @@ namespace Jupiter.Implementation
 				return 0;
 			}
 
-			return await Task.Run(() => di.EnumerateFiles("*", SearchOption.AllDirectories).Sum(x =>
+			return await Task.Run(() => EnumerateCacheFiles(di).Sum(x =>
 			{
 				try
 				{
@@ -456,7 +459,7 @@ namespace Jupiter.Implementation
 				return AsyncEnumerable.Empty<NamespaceId>();
 			}
 
-			return di.GetDirectories().Select(x => new NamespaceId(x.Name)).ToAsyncEnumerable();
+			return di.GetDirectories().Where(x => StringId.TryParse(x.Name, out _)).Select(x => new NamespaceId(x.Name)).ToAsyncEnumerable();
 		}
 
 		internal static bool IsCommittedBlob(FileInfo file)
@@ -475,6 +478,281 @@ namespace Jupiter.Implementation
 			string path = GetFilesystemPath(blobId);
 			await GetBackend(ns).MoveBufferedPayloadAsync(path, bufferedPayload, cancellationToken);
 		}
+
+		internal const string UsageIdentityFilename = ".filesystem-usage-id";
+		internal const string UsageDirectoryName = ".filesystem-usage";
+		private Guid? _usageIdentity;
+		private bool _usageInitialized;
+		internal string UsageCheckpointDirectory => Path.Combine(_rootDir, UsageDirectoryName);
+
+		private bool IsUsageIdentity(FileInfo file) => file.Name == UsageIdentityFilename && file.DirectoryName == Path.TrimEndingDirectorySeparator(_rootDir);
+
+		private IEnumerable<FileInfo> EnumerateCacheFiles(DirectoryInfo directory)
+		{
+			StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+			return directory.EnumerateFiles("*", SearchOption.AllDirectories).Where(file => !IsUsageIdentity(file) && !file.FullName.StartsWith(_usageMetadataPrefix, comparison));
+		}
+
+		internal async Task InitializeUsageTrackingAsync(CancellationToken cancellationToken)
+		{
+			if (!_usageTracker.Enabled || _usageInitialized)
+			{
+				return;
+			}
+			try
+			{
+				await PrepareUsageStorageAsync(cancellationToken);
+				foreach (string file in Directory.EnumerateFiles(UsageCheckpointDirectory, "*.bin"))
+				{
+					try
+					{
+						(NamespaceId ns, FilesystemUsageSnapshot snapshot, long timestamp) = await FilesystemUsageCheckpoint.ReadAsync(file, _usageIdentity!.Value, cancellationToken);
+						using (snapshot)
+						{
+							_usageTracker.RestoreNamespace(ns, snapshot, timestamp);
+						}
+					}
+					catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or OverflowException or FormatException)
+					{
+						_logger.LogWarning(ex, "Ignoring invalid filesystem usage checkpoint {Path}; background measurement will recover usage", file);
+					}
+				}
+			}
+			catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+			{
+				_logger.LogWarning(ex, "Unable to restore filesystem usage checkpoints; background measurement remains enabled");
+			}
+			_usageInitialized = true;
+		}
+
+		private async Task PrepareUsageStorageAsync(CancellationToken cancellationToken)
+		{
+			Directory.CreateDirectory(UsageCheckpointDirectory);
+			CleanupUsageTemporaryFiles(cancellationToken);
+			if (_usageIdentity.HasValue)
+			{
+				return;
+			}
+			string path = Path.Combine(_rootDir, UsageIdentityFilename);
+			bool replaceInvalidIdentity = File.Exists(path) && new FileInfo(path).Length != 16;
+			if (!File.Exists(path) || replaceInvalidIdentity)
+			{
+				string temporary = Path.Combine(UsageCheckpointDirectory, Guid.NewGuid().ToString("N") + ".identity.tmp");
+				try
+				{
+					await using (FileStream stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous | FileOptions.WriteThrough))
+					{
+						await stream.WriteAsync(Guid.NewGuid().ToByteArray(), cancellationToken);
+						await stream.FlushAsync(cancellationToken);
+					}
+					try
+					{
+						File.Move(temporary, path, overwrite: replaceInvalidIdentity);
+					}
+					catch (IOException) when (!replaceInvalidIdentity && File.Exists(path))
+					{
+						// Another process created the identity during a rolling deployment.
+					}
+				}
+				finally
+				{
+					FilesystemUsageCheckpoint.TryDeleteTemporaryFile(temporary);
+				}
+			}
+			await using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous))
+			{
+				if (stream.Length != 16)
+				{
+					throw new InvalidDataException("Invalid filesystem cache identity marker.");
+				}
+				byte[] identity = new byte[16];
+				await stream.ReadExactlyAsync(identity, cancellationToken);
+				_usageIdentity = new Guid(identity);
+			}
+		}
+
+		private void CleanupUsageTemporaryFiles(CancellationToken cancellationToken)
+		{
+			// Allow an overlapping process ample time to finish its current metadata write.
+			DateTime cutoff = DateTime.UtcNow.AddHours(-1);
+			try
+			{
+				foreach (FileInfo file in new DirectoryInfo(UsageCheckpointDirectory).EnumerateFiles("*.tmp"))
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					if (file.LastWriteTimeUtc < cutoff)
+					{
+						FilesystemUsageCheckpoint.TryDeleteTemporaryFile(file.FullName);
+					}
+				}
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				_logger.LogWarning(ex, "Unable to clean abandoned filesystem usage temporary files; retrying on the next checkpoint interval");
+			}
+		}
+
+		internal async Task SaveUsageCheckpointsAsync(CancellationToken cancellationToken)
+		{
+			if (!_usageTracker.Enabled)
+			{
+				return;
+			}
+			try
+			{
+				await InitializeUsageTrackingAsync(cancellationToken);
+				await PrepareUsageStorageAsync(cancellationToken);
+				foreach ((NamespaceId ns, FilesystemUsageTracker.NamespaceAccountingState usage) in _usageTracker.Namespaces)
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					if (!Directory.Exists(GetFilesystemPath(ns).FullName))
+					{
+						continue;
+					}
+					try
+					{
+						using FilesystemUsageSnapshot snapshot = usage.CreateSnapshot();
+						long timestamp = DateTime.UtcNow.Ticks;
+						await FilesystemUsageCheckpoint.WriteAsync(Path.Combine(UsageCheckpointDirectory, FilesystemUsageCheckpoint.Filename(ns)), _usageIdentity!.Value, ns, snapshot, timestamp, cancellationToken);
+						usage.CheckpointSaved(timestamp);
+					}
+					catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+					{
+						_logger.LogWarning(ex, "Unable to save filesystem usage checkpoint for {Namespace}; retrying on the next checkpoint interval", ns);
+					}
+				}
+			}
+			catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+			{
+				_logger.LogWarning(ex, "Unable to prepare filesystem usage checkpoint storage; live accounting remains active");
+			}
+		}
+
+		public async Task RunMaintenanceAsync(CancellationToken cancellationToken)
+		{
+			if (!_usageTracker.Enabled)
+			{
+				return;
+			}
+			List<NamespaceId> namespaces = new List<NamespaceId>();
+			long lastMaintenance = 0;
+			long lastCheckpoint = Stopwatch.GetTimestamp();
+			async Task MaintainAsync(CancellationToken token)
+			{
+				if (lastMaintenance != 0 && Stopwatch.GetElapsedTime(lastMaintenance) < TimeSpan.FromSeconds(30))
+				{
+					return;
+				}
+				lastMaintenance = Stopwatch.GetTimestamp();
+				try
+				{
+					HashSet<NamespaceId> discovered = new HashSet<NamespaceId>();
+					await foreach (NamespaceId ns in ListNamespaces().WithCancellation(token))
+					{
+						discovered.Add(ns);
+					}
+					ReconcileDiscoveredNamespaces(discovered);
+					namespaces = discovered.OrderBy(ns => ns.ToString(), StringComparer.Ordinal).ToList();
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					_logger.LogWarning(ex, "Unable to discover filesystem namespaces; retrying background usage measurement");
+				}
+				if (Stopwatch.GetElapsedTime(lastCheckpoint) >= TimeSpan.FromMinutes(5))
+				{
+					await SaveUsageCheckpointsAsync(token);
+					lastCheckpoint = Stopwatch.GetTimestamp();
+				}
+			}
+			UsageScanBudget budget = new UsageScanBudget(MaintainAsync);
+			try
+			{
+				await InitializeUsageTrackingAsync(cancellationToken);
+				while (!cancellationToken.IsCancellationRequested)
+				{
+					await MaintainAsync(cancellationToken);
+					if (namespaces.Count == 0)
+					{
+						await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+						continue;
+					}
+					// Maintenance replaces the list rather than modifying the active iteration.
+					foreach (NamespaceId ns in namespaces)
+					{
+						FileStorageBackend backend = GetBackend(ns);
+						int leaf = backend.Usage.NextLeaf;
+						await backend.ReconcileLeafAsync(leaf, budget.YieldAsync, cancellationToken);
+						backend.Usage.AdvanceCursor(leaf);
+						if (backend.Usage.NextLeaf == 0)
+						{
+							_logger.LogInformation("Filesystem usage reconciliation completed for {Namespace}: {EstimatedBytes} estimated bytes, {Coverage} coverage, {ScanChurnBytes} scan churn bytes", ns, backend.Usage.EstimatedBytes, backend.Usage.Coverage, backend.Usage.ScanChurnBytes);
+						}
+						await budget.YieldAsync(cancellationToken);
+					}
+				}
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				// Preserve completed leaves and resume the interrupted leaf after restart.
+			}
+			finally
+			{
+				using CancellationTokenSource finalSave = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+				try
+				{
+					if (_usageInitialized)
+					{
+						await SaveUsageCheckpointsAsync(finalSave.Token);
+					}
+				}
+				catch (OperationCanceledException) when (finalSave.IsCancellationRequested)
+				{
+					_logger.LogWarning("Filesystem usage shutdown checkpoint exceeded its time budget");
+				}
+			}
+		}
+
+		internal void ReconcileDiscoveredNamespaces(HashSet<NamespaceId> discovered)
+		{
+			foreach ((NamespaceId ns, FilesystemUsageTracker.NamespaceAccountingState usage) in _usageTracker.Namespaces)
+			{
+				if (discovered.Contains(ns))
+				{
+					continue;
+				}
+				if (Directory.Exists(GetFilesystemPath(ns).FullName))
+				{
+					discovered.Add(ns);
+					continue;
+				}
+				usage.Reset(knownEmpty: true);
+				File.Delete(Path.Combine(UsageCheckpointDirectory, FilesystemUsageCheckpoint.Filename(ns)));
+			}
+		}
+
+		private sealed class UsageScanBudget
+		{
+			private readonly Func<CancellationToken, Task> _maintenance;
+			private readonly Stopwatch _work = Stopwatch.StartNew();
+			private int _entries;
+
+			internal UsageScanBudget(Func<CancellationToken, Task> maintenance) => _maintenance = maintenance;
+
+			internal async ValueTask YieldAsync(CancellationToken cancellationToken)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				if (++_entries < 1000 && _work.Elapsed < TimeSpan.FromMilliseconds(50))
+				{
+					return;
+				}
+				// Cooperative 10% duty budget. A single filesystem syscall is not interruptible.
+				TimeSpan pause = TimeSpan.FromMilliseconds(Math.Min(1000, _work.Elapsed.TotalMilliseconds * 9));
+				await Task.Delay(pause, cancellationToken);
+				await _maintenance(cancellationToken);
+				_entries = 0;
+				_work.Restart();
+			}
+		}
 	}
 
 	public class FileStorageBackend : IStorageBackend, IDisposable
@@ -487,6 +765,8 @@ namespace Jupiter.Implementation
 		private readonly object[] _mutationGates;
 
 		private const int DefaultBufferSize = 4096;
+		// Match BlobId's formatter, including its persisted directory casing.
+		private static readonly string[] s_hashDirectories = Enumerable.Range(0, 256).Select(value => StringUtils.FormatAsHexString(new[] { (byte)value })).ToArray();
 
 		public FileStorageBackend(DirectoryReference baseDir, NamespaceId ns, ILogger<FileStorageBackend> logger, FilesystemUsageTracker usageTracker, object[] mutationGates)
 		{
@@ -566,7 +846,7 @@ namespace Jupiter.Implementation
 				_leaf = leaf;
 			}
 
-			internal void Record(long delta) => _usage.Record(delta);
+			internal void Record(long delta) => _usage.Record(_leaf, delta);
 			internal void MarkUncertain() => _usage.MarkUncertain(_leaf);
 		}
 
@@ -880,6 +1160,70 @@ namespace Jupiter.Implementation
 				finally
 				{
 					s_activeTemporaryFiles.TryRemove(temporaryPath, out _);
+				}
+			}
+		}
+
+		internal FilesystemUsageTracker.NamespaceAccountingState Usage => _usage.Value;
+
+		internal async Task ReconcileLeafAsync(int leaf, Func<CancellationToken, ValueTask> yieldAsync, CancellationToken cancellationToken)
+		{
+			if ((uint)leaf >= FilesystemUsageTracker.LeafCount)
+			{
+				throw new ArgumentOutOfRangeException(nameof(leaf));
+			}
+			cancellationToken.ThrowIfCancellationRequested();
+			FilesystemUsageTracker.NamespaceAccountingState usage = Usage;
+			usage.BeginScan(leaf);
+			long? measured = null;
+			bool cancelled = false;
+			try
+			{
+				DirectoryInfo directory = new DirectoryInfo(Path.Combine(_baseDir.FullName, s_hashDirectories[leaf >> 8], s_hashDirectories[leaf & 255]));
+				if (!directory.Exists)
+				{
+					measured = 0;
+					return;
+				}
+				long bytes = 0;
+				// Keep the enumerator alive across yields; do not restart a busy directory.
+				foreach (FileInfo file in directory.EnumerateFiles())
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					if (FileSystemStore.IsCommittedBlob(file))
+					{
+						bytes = checked(bytes + file.Length);
+					}
+					await yieldAsync(cancellationToken);
+				}
+				measured = bytes;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				cancelled = true;
+				throw;
+			}
+			catch (DirectoryNotFoundException)
+			{
+				measured = 0;
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
+			{
+				_logger.LogWarning(ex, "Unable to measure filesystem leaf {Leaf} in {Namespace}; retaining its previous estimate", leaf, _namespaceId);
+			}
+			finally
+			{
+				// Coordinate only the short accounting update, never directory enumeration.
+				lock (_mutationGates[HashCode.Combine(_namespaceId, leaf) & (_mutationGates.Length - 1)])
+				{
+					if (cancelled)
+					{
+						usage.CancelScan(leaf);
+					}
+					else
+					{
+						usage.CompleteScan(leaf, measured);
+					}
 				}
 			}
 		}

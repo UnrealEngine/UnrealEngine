@@ -120,26 +120,75 @@ deletions to a later invocation. The estimate is
 logical file length, not allocated device space; an unlinked file held by a reader
 can still consume physical space.
 
-Accounting keeps namespace totals and allocates a compact coverage bitmap only
-when a measured leaf becomes uncertain. Per-leaf byte totals and version counters
-are deferred until reconciliation needs them.
+Accounting keeps namespace totals and allocates compact pages only for hash
+directories with nonzero accounting. A background worker discovers existing
+namespaces and measures one hash directory per namespace turn, including empty
+or removed hash directories. Deleted namespaces are reset to zero and removed
+from the scan and checkpoint schedule until they are recreated. Non-namespace
+directories such as `lost+found` are ignored during discovery.
+It runs in Observe mode whenever filesystem storage is
+configured. The existing blob-cleanup service starts this maintenance independently
+of eviction polling, GC enablement and leadership. Readiness does not
+wait for a blob inventory.
 
-This first implementation does not inventory or restore existing contents. A
-namespace created by this process begins at known zero; an existing namespace has
-zero coverage and its estimate reflects only subsequent mutation deltas. Internally,
-those deltas can be negative after deleting pre-existing files; the bytes gauge is
-clamped to zero. A zero reading with incomplete coverage does **not** mean empty.
-Metrics appear once a namespace is read or mutated. Estimates assume a single mutating
-process per cache root; external changes are not observed.
+The worker yields after about 1,000 entries or 50 ms of filesystem work and uses
+an approximate 10% duty budget. Directory enumeration continues across yields.
+Completed measurements replace the corresponding leaf estimates even when writes
+occur during enumeration: reconciliation does not require a quiet directory.
+This deliberately accepts temporary scan-time drift, corrected by subsequent
+passes. A mutation with an unknown outcome during a scan keeps that directory's
+coverage incomplete until a later measurement; ordinary concurrent writes do
+not prevent completion. Coverage is the fraction of directories with a measured baseline; it is
+not a statistical confidence level or a guarantee of an exact current total.
 
-Namespace deletion is best effort with concurrent uploads: an upload may still
-publish if its temporary file survives deletion. Partial deletion invalidates
-coverage and can leave the estimate inaccurate.
+Two additional OpenTelemetry gauges describe recovery and scan uncertainty:
 
-Checkpoint persistence, background reconciliation and `Tracked` eviction are later
-milestones. Observe mode currently resets on restart and does not repair drift or
-accelerate cleanup. Quotas remain asynchronous rather than hard admission limits;
-existing quota overrides, global/per-namespace selection and GC enable flags apply.
+| Metric | Unit | Meaning |
+|---|---|---|
+| `filesystem.usage.scan_churn_bytes` | `By` | Sum of absolute byte deltas during the most recent scan of each measured directory, labelled by `namespace`. Adds and deletes both contribute even when their net change is zero. |
+| `filesystem.usage.checkpoint_age` | `s` | Age of the last successfully saved checkpoint, labelled by `namespace`; absent before the first successful save or restore. |
+
+Scan churn indicates possible error from overlapping mutations. It does not
+include external writers, changes since a crashed process's checkpoint, or every
+possible source of drift. The metric decreases as later quiet scans replace
+previously busy measurements. A zero reading with incomplete coverage does not
+mean the cache is empty.
+
+Every approximately five minutes, independently of 30-second namespace discovery,
+the worker saves totals, leaf coverage, scan churn and the next leaf cursor for
+every existing namespace, including unchanged ones. Checkpoints encode only
+nonzero leaf values with variable-length integers and compact coverage flags;
+snapshot pages and I/O buffers are pooled. The compact format is version 1.
+Checkpoints are CRC32-checksummed and replaced atomically in `<RootDir>/.filesystem-usage`, so
+preserving the cache root also preserves its accounting metadata. This directory
+is excluded from namespace discovery, size scans and eviction. A small
+`.filesystem-usage-id` file in the cache root binds checkpoints to that cache and
+is also excluded from size scans and eviction. Initialization and subsequent
+checkpoint saves remove metadata temporary files older than one hour, recovering
+space left by interrupted writes while allowing overlapping writes to finish.
+
+The first maintenance iteration restores bounded metadata asynchronously; store
+construction performs no checkpoint I/O and readiness does not wait for restoration.
+Writes reported while restoration is pending are retained and merged into the
+saved baseline. A namespace already reset or measured is not overwritten.
+Missing, corrupt or mismatched checkpoints fall back to background inventory;
+failed metadata writes are retried on the next save. Shutdown attempts a final
+save for up to five seconds, but recovery does not depend on graceful shutdown. Checkpoint lag remains approximate and is
+repaired by reconciliation. Checkpoints copy accounting a page at a time, so
+concurrent mutations can leave them with values from slightly different times.
+Partial inventories resume at the saved leaf cursor. Unexpected maintenance
+failures are logged and retried after 30 seconds.
+Cancelling an in-progress scan retains its previous estimate and coverage;
+actual measurement failures still mark that directory uncertain.
+
+Namespace deletion remains best effort with concurrent uploads. Partial deletion
+invalidates coverage, and subsequent scans repair the estimate. Accounting assumes
+a single mutating process per cache root; brief rolling-deployment overlap and
+external changes can introduce drift which later scans repair.
+
+Tracked eviction is not enabled by this change. Observe mode continues to use
+legacy full scans for quota decisions, with the same namespace overrides,
+global/per-namespace selection and GC enable flags.
 
 ## Last-Access Tracking
 

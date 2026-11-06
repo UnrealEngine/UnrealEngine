@@ -25,6 +25,14 @@ namespace Jupiter.FunctionalTests.Storage
 			return base.GetSettings().Append(new KeyValuePair<string, string?>("Filesystem:UsageTracking:Mode", "Observe"));
 		}
 
+		protected override async Task Teardown(IServiceProvider provider)
+		{
+			using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+			BlobCleanupService service = provider.GetRequiredService<BlobCleanupService>();
+			await service.StopAsync(timeout.Token);
+			await base.Teardown(provider);
+		}
+
 		[TestMethod]
 		[DataRow(false)]
 		[DataRow(true)]
@@ -32,6 +40,9 @@ namespace Jupiter.FunctionalTests.Storage
 		{
 			IServiceProvider services = Server!.Services;
 			FileSystemStore filesystem = services.GetRequiredService<FileSystemStore>();
+			await services.GetRequiredService<BlobCleanupService>().StopAsync(CancellationToken.None);
+			FilesystemUsageTracker tracker = services.GetRequiredService<FilesystemUsageTracker>();
+			long bytesBeforePublication = tracker.GetUsage(TestNamespaceName).EstimatedBytes;
 			BlobService blobService = (BlobService)services.GetRequiredService<IBlobService>();
 			services.GetRequiredService<IOptionsMonitor<NginxSettings>>().CurrentValue.UseNginxRedirect = nginxRedirect;
 			byte[] bytes = new byte[37];
@@ -66,7 +77,7 @@ namespace Jupiter.FunctionalTests.Storage
 				{
 					CollectionAssert.AreEqual(bytes, await response.Content.ReadAsByteArrayAsync());
 				}
-				Assert.AreEqual(bytes.LongLength, services.GetRequiredService<FilesystemUsageTracker>().GetUsage(TestNamespaceName).EstimatedBytes);
+				Assert.AreEqual(bytesBeforePublication + bytes.LongLength, tracker.GetUsage(TestNamespaceName).EstimatedBytes);
 				Assert.IsFalse(File.Exists(payload.TempFile.FullName));
 				backingStore.Verify(store => store.GetObjectAsync(TestNamespaceName, blob, It.IsAny<LastAccessTrackingFlags>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
 			}

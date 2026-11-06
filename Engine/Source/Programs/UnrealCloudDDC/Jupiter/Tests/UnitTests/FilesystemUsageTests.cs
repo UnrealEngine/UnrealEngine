@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
@@ -36,13 +38,13 @@ namespace Jupiter.Tests.Unit
 			FilesystemUsageTracker tracker = CreateTracker(FilesystemUsageTrackingMode.Observe, meter);
 			Assert.IsFalse(tracker.GetUsage(s_namespace).HasCompleteBaseline);
 			FilesystemUsageTracker.NamespaceAccountingState usage = tracker.RegisterNamespace(s_namespace, knownEmpty: false);
-			usage.Record(-17);
+			usage.Record(0, -17);
 			// Repeated registration must not overwrite reports with a later baseline assumption.
 			Assert.AreSame(usage, tracker.RegisterNamespace(s_namespace, knownEmpty: true));
 			Assert.AreEqual(-17L, tracker.GetUsage(s_namespace).EstimatedBytes);
 			Assert.IsFalse(tracker.GetUsage(s_namespace).HasCompleteBaseline);
 			usage.Reset(knownEmpty: true);
-			usage.Record(29);
+			usage.Record(0, 29);
 			Assert.AreEqual(29L, tracker.GetUsage(s_namespace).EstimatedBytes);
 			Assert.IsTrue(tracker.GetUsage(s_namespace).HasCompleteBaseline);
 		}
@@ -82,7 +84,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task StoreOwnsRootSelectionAcrossSettingsReloadAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			string replacementRoot = fixture.Root + "-replacement";
 			fixture.Settings.RootDir = replacementRoot;
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
@@ -95,7 +97,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task CountsOnlyCommittedBytesAndSuccessfulDeletesAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
 			Assert.AreEqual(17L, fixture.Usage.EstimatedBytes);
 			Assert.IsTrue(fixture.Usage.HasCompleteBaseline);
@@ -113,7 +115,7 @@ namespace Jupiter.Tests.Unit
 		[Timeout(60000)]
 		public async Task ReadsProceedDuringNamespaceCleanupAsync(LastAccessTrackingFlags flags)
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
 			string path = FileSystemStore.GetFilesystemPath(s_blob);
 			TaskCompletionSource deletionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -152,7 +154,7 @@ namespace Jupiter.Tests.Unit
 		[Timeout(60000)]
 		public async Task ConcurrentDuplicatePublicationCountsOnceAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await using PausedStream first = new PausedStream(new byte[17]);
 			await using PausedStream second = new PausedStream(new byte[23]);
 			Task firstWrite = fixture.Store.PutObjectAsync(s_namespace, first, s_blob);
@@ -167,7 +169,7 @@ namespace Jupiter.Tests.Unit
 				await secondWrite.WaitAsync(s_testTimeout);
 				Assert.AreEqual(17L, fixture.Usage.EstimatedBytes);
 				Assert.AreEqual(17L, await fixture.Store.CalculateDiskSpaceUsedAsync());
-				Assert.AreEqual(1, Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories).Length);
+				Assert.AreEqual(1, Directory.EnumerateFiles(fixture.Root, "*", SearchOption.AllDirectories).Count(path => path != Path.Combine(fixture.Root, FileSystemStore.UsageIdentityFilename)));
 			}
 			finally
 			{
@@ -181,7 +183,7 @@ namespace Jupiter.Tests.Unit
 		[Timeout(60000)]
 		public async Task ConcurrentPublicationAndDeletionMatchCommittedFilesAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			TaskCompletionSource start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			Task[] operations = Enumerable.Range(0, 128).Select(index => Task.Run(async () =>
 			{
@@ -202,7 +204,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task BufferedReplacementAccountsActualLengthAndOpensReaderAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
 			using FilesystemBufferedPayload payload = await fixture.CreatePayloadAsync(new byte[29]);
 			Assert.AreEqual(17L, fixture.Usage.EstimatedBytes, "Staging outside the blob cache must not count.");
@@ -222,7 +224,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task BufferedReplacementWhileReadingAccountsThePublishedFileAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
 			await using BlobContents original = await fixture.Store.GetObjectAsync(s_namespace, s_blob, LastAccessTrackingFlags.DoTracking);
 			using FilesystemBufferedPayload payload = await fixture.CreatePayloadAsync(new byte[29]);
@@ -242,7 +244,7 @@ namespace Jupiter.Tests.Unit
 			{
 				Assert.Inconclusive("Requires the Linux shared-memory filesystem for a separate staging volume.");
 			}
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			string staging = Path.Combine("/dev/shm", "FilesystemUsageTests-" + Guid.NewGuid().ToString("N"));
 			Directory.CreateDirectory(staging);
 			try
@@ -280,7 +282,7 @@ namespace Jupiter.Tests.Unit
 				CollectionAssert.AreEqual(bytes, received.ToArray());
 				Assert.AreEqual(bytes.LongLength, fixture.Usage.EstimatedBytes);
 				Assert.IsFalse(File.Exists(payload.TempFile.FullName));
-				Assert.AreEqual(1, Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories).Length);
+				Assert.AreEqual(1, Directory.EnumerateFiles(fixture.Root, "*", SearchOption.AllDirectories).Count(path => path != Path.Combine(fixture.Root, FileSystemStore.UsageIdentityFilename)));
 			}
 			finally
 			{
@@ -291,7 +293,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task OpenReaderSurvivesEvictionOrPreventsUnlinkAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			using FilesystemBufferedPayload payload = await fixture.CreatePayloadAsync(new byte[29]);
 			await using (BlobContents contents = await fixture.Store.MoveBufferedPayloadAndOpenAsync(s_namespace, s_blob, payload, CancellationToken.None))
 			{
@@ -316,7 +318,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task BufferedMoveCancellationLeavesCallerOwnedStagingUnchangedAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			using FilesystemBufferedPayload payload = await fixture.CreatePayloadAsync(new byte[29]);
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 			await cancellation.CancelAsync();
@@ -328,7 +330,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task CancellationRemovesOwnedUploadTemporaryFileAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 			await using PausedStream source = new PausedStream(new byte[31]);
 			Task upload = fixture.Store.PutObjectAsync(s_namespace, source, s_blob, cancellation.Token);
@@ -338,7 +340,7 @@ namespace Jupiter.Tests.Unit
 				await cancellation.CancelAsync();
 				await Assert.ThrowsAsync<OperationCanceledException>(() => upload.WaitAsync(s_testTimeout));
 				Assert.AreEqual(0L, fixture.Usage.EstimatedBytes);
-				Assert.AreEqual(0, Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories).Length);
+				Assert.AreEqual(0, Directory.EnumerateFiles(fixture.Root, "*", SearchOption.AllDirectories).Count(path => path != Path.Combine(fixture.Root, FileSystemStore.UsageIdentityFilename)));
 			}
 			finally
 			{
@@ -350,18 +352,18 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task FailedStreamRemovesTemporaryFileWithoutChangingUsageAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await using FailingStream source = new FailingStream(new byte[31]);
 			await Assert.ThrowsExactlyAsync<IOException>(() => fixture.Store.PutObjectAsync(s_namespace, source, s_blob));
 			Assert.AreEqual(0L, fixture.Usage.EstimatedBytes);
-			Assert.AreEqual(0, Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories).Length);
+			Assert.AreEqual(0, Directory.EnumerateFiles(fixture.Root, "*", SearchOption.AllDirectories).Count(path => path != Path.Combine(fixture.Root, FileSystemStore.UsageIdentityFilename)));
 		}
 
 		[TestMethod]
 		[Timeout(60000)]
 		public async Task NamespaceDeletionDuringUploadUsesFilesystemOutcomeAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await using PausedStream source = new PausedStream(new byte[31]);
 			Task upload = fixture.Store.PutObjectAsync(s_namespace, source, s_blob);
 			try
@@ -404,7 +406,7 @@ namespace Jupiter.Tests.Unit
 		[Timeout(60000)]
 		public async Task PartialNamespaceDeletionAllowsInflightPublicationAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			BlobId existing = new BlobId("abcd456789012345678901234567890123456789");
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], existing);
 			await using PausedStream source = new PausedStream(new byte[31]);
@@ -434,7 +436,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task PartialNamespaceDeletionRetainsEstimateAndInvalidatesCoverageAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
 			Assert.ThrowsExactly<IOException>(() => fixture.Backend.DeleteNamespace(() =>
 			{
@@ -452,7 +454,7 @@ namespace Jupiter.Tests.Unit
 		[Timeout(60000)]
 		public async Task DeleteBeforePublicationDoesNotSubtractUncommittedBytesAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await using PausedStream source = new PausedStream(new byte[31]);
 			Task upload = fixture.Store.PutObjectAsync(s_namespace, source, s_blob);
 			try
@@ -476,7 +478,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task ExistingNamespaceRetainsSignedDeltasWithoutClaimingCompleteBaselineAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			FileInfo file = FileSystemStore.GetFilesystemPath(fixture.Root, s_namespace, s_blob);
 			file.Directory!.Create();
 			await File.WriteAllBytesAsync(file.FullName, new byte[43]);
@@ -493,7 +495,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task FailedBufferedStagingKeepsCommittedUsageAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
 			using FilesystemBufferedPayload payload = await fixture.CreatePayloadAsync(new byte[29]);
 			File.Delete(payload.TempFile.FullName);
@@ -510,7 +512,7 @@ namespace Jupiter.Tests.Unit
 		[DataRow(FilesystemUsageTrackingMode.Observe, true)]
 		public async Task CleanupReclaimsAbandonedUploadsWithoutChangingCommittedUsageAsync(FilesystemUsageTrackingMode mode, bool perNamespace)
 		{
-			await using Fixture fixture = new Fixture(mode);
+			await using Fixture fixture = await Fixture.CreateAsync(mode);
 			fixture.Settings.PerNamespaceGC = perNamespace;
 			fixture.Settings.MaxSizeBytes = 80;
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
@@ -538,7 +540,7 @@ namespace Jupiter.Tests.Unit
 		public async Task CleanupPreservesActiveUploadsAndStopsWithoutProgressAsync(FilesystemUsageTrackingMode mode, bool perNamespace)
 		{
 			Mock<ILogger<FileSystemStore>> logger = new Mock<ILogger<FileSystemStore>>();
-			await using Fixture fixture = new Fixture(mode, logger.Object);
+			await using Fixture fixture = await Fixture.CreateAsync(mode, logger.Object);
 			fixture.Settings.PerNamespaceGC = perNamespace;
 			fixture.Settings.MaxSizeBytes = 20;
 			await using PausedStream source = new PausedStream(new byte[31]);
@@ -546,7 +548,7 @@ namespace Jupiter.Tests.Unit
 			try
 			{
 				await source.Copied.Task.WaitAsync(s_testTimeout);
-				string temporary = Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories).Single();
+				string temporary = Directory.EnumerateFiles(fixture.Root, "*", SearchOption.AllDirectories).Single(path => path != Path.Combine(fixture.Root, FileSystemStore.UsageIdentityFilename));
 				File.SetLastWriteTimeUtc(temporary, DateTime.UnixEpoch);
 				Assert.AreEqual(31L, await fixture.Store.CalculateDiskSpaceUsedAsync());
 				Assert.AreEqual(0UL, await fixture.Store.CleanupAsync().WaitAsync(s_testTimeout));
@@ -569,7 +571,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task MultiNamespaceDeletesUpdateEachNamespaceAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			NamespaceId second = new NamespaceId("second");
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
 			await fixture.Store.PutObjectAsync(second, new byte[29], s_blob);
@@ -581,7 +583,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task PublishesNamespaceEstimatedUsageAndCoverageAsOtelGaugesAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			Dictionary<string, double> measurements = new Dictionary<string, double>();
 			using MeterListener listener = new MeterListener();
 			listener.InstrumentPublished = (instrument, current) =>
@@ -614,7 +616,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task PartialOtelEstimateDoesNotReportNegativeUsageOrCompleteCoverageAsync()
 		{
-			await using Fixture fixture = new Fixture();
+			await using Fixture fixture = await Fixture.CreateAsync();
 			FileInfo file = FileSystemStore.GetFilesystemPath(fixture.Root, s_namespace, s_blob);
 			file.Directory!.Create();
 			await File.WriteAllBytesAsync(file.FullName, new byte[43]);
@@ -628,8 +630,20 @@ namespace Jupiter.Tests.Unit
 					current.EnableMeasurementEvents(instrument);
 				}
 			};
-			listener.SetMeasurementEventCallback<long>((_, value, _, _) => bytes = value);
-			listener.SetMeasurementEventCallback<double>((_, value, _, _) => coverage = value);
+			listener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
+			{
+				if (instrument.Name == "filesystem.usage.estimated_bytes")
+				{
+					bytes = value;
+				}
+			});
+			listener.SetMeasurementEventCallback<double>((instrument, value, _, _) =>
+			{
+				if (instrument.Name == "filesystem.usage.coverage")
+				{
+					coverage = value;
+				}
+			});
 			listener.Start();
 			await fixture.Store.DeleteObjectAsync(s_namespace, s_blob);
 			listener.RecordObservableInstruments();
@@ -641,12 +655,568 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task LegacyModeDoesNotClaimUsageAndModeIsRestartScopedAsync()
 		{
-			await using Fixture fixture = new Fixture(FilesystemUsageTrackingMode.Legacy);
+			await using Fixture fixture = await Fixture.CreateAsync(FilesystemUsageTrackingMode.Legacy);
 			fixture.Settings.UsageTracking.Mode = FilesystemUsageTrackingMode.Observe;
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
 			Assert.AreEqual(0L, fixture.Usage.EstimatedBytes);
 			Assert.IsFalse(fixture.Usage.HasCompleteBaseline);
 			Assert.AreEqual(17L, await fixture.Store.CalculateDiskSpaceUsedAsync());
+		}
+
+		private static ValueTask ContinueScanAsync(CancellationToken token)
+		{
+			token.ThrowIfCancellationRequested();
+			return ValueTask.CompletedTask;
+		}
+
+		[TestMethod]
+		[Timeout(60000)]
+		[DoNotParallelize]
+		public async Task PopulatedCacheReachesCompleteCoverageAndRepairsExternalChangesAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			FileInfo file = FileSystemStore.GetFilesystemPath(fixture.Root, s_namespace, s_blob);
+			file.Directory!.Create();
+			await File.WriteAllBytesAsync(file.FullName, new byte[17]);
+			await File.WriteAllBytesAsync(file.FullName + ".abandoned-upload", new byte[100]);
+			Assert.AreEqual(0L, fixture.Usage.EstimatedBytes);
+			int missingDirectoryExceptions = 0;
+			EventHandler<FirstChanceExceptionEventArgs> onException = (_, args) =>
+			{
+				if (args.Exception is DirectoryNotFoundException)
+				{
+					Interlocked.Increment(ref missingDirectoryExceptions);
+				}
+			};
+			AppDomain.CurrentDomain.FirstChanceException += onException;
+			try
+			{
+				for (int leaf = 0; leaf < FilesystemUsageTracker.LeafCount; leaf++)
+				{
+					await fixture.Backend.ReconcileLeafAsync(leaf, ContinueScanAsync, CancellationToken.None);
+				}
+			}
+			finally
+			{
+				AppDomain.CurrentDomain.FirstChanceException -= onException;
+			}
+			Assert.AreEqual(0, missingDirectoryExceptions);
+			Assert.AreEqual(17L, fixture.Usage.EstimatedBytes);
+			Assert.IsTrue(fixture.Usage.HasCompleteBaseline);
+			await File.WriteAllBytesAsync(file.FullName, new byte[29]);
+			await fixture.Backend.ReconcileLeafAsync(0x0123, ContinueScanAsync, CancellationToken.None);
+			Assert.AreEqual(29L, fixture.Usage.EstimatedBytes);
+			File.Delete(file.FullName);
+			await fixture.Backend.ReconcileLeafAsync(0x0123, ContinueScanAsync, CancellationToken.None);
+			Assert.AreEqual(0L, fixture.Usage.EstimatedBytes);
+			Assert.IsTrue(fixture.Usage.HasCompleteBaseline);
+		}
+
+		[TestMethod]
+		[Timeout(60000)]
+		public async Task ReconciliationCompletesDuringWritesAndReportsGrossChurnAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			BlobId added = new BlobId("0123000000000000000000000000000000000000");
+			TaskCompletionSource paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int calls = 0;
+			Task scan = fixture.Backend.ReconcileLeafAsync(0x0123, async token =>
+			{
+				if (Interlocked.Increment(ref calls) == 1)
+				{
+					paused.TrySetResult();
+					await resume.Task.WaitAsync(token);
+				}
+			}, CancellationToken.None);
+			try
+			{
+				await paused.Task.WaitAsync(s_testTimeout);
+				await fixture.Store.PutObjectAsync(s_namespace, new byte[17], added);
+				await fixture.Store.DeleteObjectAsync(s_namespace, s_blob);
+			}
+			finally
+			{
+				resume.TrySetResult();
+				await scan.WaitAsync(s_testTimeout);
+			}
+			// Net change is zero, but both operations can overlap enumeration.
+			Assert.AreEqual(34L, fixture.Backend.Usage.ScanChurnBytes);
+			long? exportedChurn = null;
+			using MeterListener listener = new MeterListener();
+			listener.InstrumentPublished = (instrument, current) =>
+			{
+				if (instrument.Meter == fixture.Meter && instrument.Name == "filesystem.usage.scan_churn_bytes")
+				{
+					current.EnableMeasurementEvents(instrument);
+				}
+			};
+			listener.SetMeasurementEventCallback<long>((_, value, _, _) => exportedChurn = value);
+			listener.Start();
+			listener.RecordObservableInstruments();
+			Assert.AreEqual(34L, exportedChurn);
+			Assert.IsTrue(fixture.Usage.HasCompleteBaseline);
+			Assert.IsTrue(Math.Abs(fixture.Usage.EstimatedBytes - 17L) <= fixture.Backend.Usage.ScanChurnBytes);
+			await fixture.Backend.ReconcileLeafAsync(0x0123, ContinueScanAsync, CancellationToken.None);
+			Assert.AreEqual(17L, fixture.Usage.EstimatedBytes);
+			Assert.AreEqual(0L, fixture.Backend.Usage.ScanChurnBytes);
+		}
+
+		[TestMethod]
+		public async Task CancellationPreservesThePreviousEstimateAndCursorAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			try
+			{
+				await fixture.Backend.ReconcileLeafAsync(0x0123, async token =>
+				{
+					await cancellation.CancelAsync();
+					token.ThrowIfCancellationRequested();
+				}, cancellation.Token);
+				Assert.Fail("The scan must honor cancellation.");
+			}
+			catch (OperationCanceledException)
+			{
+			}
+			Assert.AreEqual(17L, fixture.Usage.EstimatedBytes);
+			Assert.AreEqual(0, fixture.Backend.Usage.NextLeaf);
+			Assert.IsTrue(fixture.Usage.HasCompleteBaseline);
+			await fixture.Backend.ReconcileLeafAsync(0x0123, ContinueScanAsync, CancellationToken.None);
+			Assert.IsTrue(fixture.Usage.HasCompleteBaseline);
+		}
+
+		[TestMethod]
+		public async Task CheckpointRestoresBaselineAndCursorBeforeNewMutationsAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Backend.ReconcileLeafAsync(0x0123, ContinueScanAsync, CancellationToken.None);
+			fixture.Backend.Usage.AdvanceCursor(0x0123);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			BlobId external = new BlobId("4567000000000000000000000000000000000000");
+			FileInfo file = FileSystemStore.GetFilesystemPath(fixture.Root, s_namespace, external);
+			file.Directory!.Create();
+			await File.WriteAllBytesAsync(file.FullName, new byte[11]);
+			await using Fixture restarted = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(17L, restarted.Usage.EstimatedBytes, "Startup must restore metadata without inventorying blobs.");
+			Assert.IsTrue(restarted.Usage.HasCompleteBaseline);
+			Assert.AreEqual(0x0124, restarted.Backend.Usage.NextLeaf);
+			await restarted.Store.PutObjectAsync(s_namespace, new byte[19], new BlobId("0123000000000000000000000000000000000000"));
+			Assert.AreEqual(36L, restarted.Usage.EstimatedBytes);
+			await restarted.Backend.ReconcileLeafAsync(0x4567, ContinueScanAsync, CancellationToken.None);
+			Assert.AreEqual(47L, restarted.Usage.EstimatedBytes);
+			await restarted.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			Assert.AreEqual(47L, await restarted.Store.CalculateDiskSpaceUsedAsync());
+			Assert.IsFalse(restarted.Store.GetObjectsOlderThen(DateTime.MaxValue).Any(f => f.Name == FileSystemStore.UsageIdentityFilename));
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task CheckpointsSurvivePreservingOnlyTheCacheRootAsync(bool trailingRootSeparator)
+		{
+			await using Fixture fixture = await Fixture.CreateAsync(trailingRootSeparator: trailingRootSeparator);
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			await File.WriteAllBytesAsync(Path.Combine(fixture.Store.UsageCheckpointDirectory, "unfinished.tmp"), new byte[100]);
+			Assert.AreEqual(17L, await fixture.Store.CalculateDiskSpaceUsedAsync());
+			Assert.AreEqual(1, fixture.Store.GetObjectsOlderThen(DateTime.MaxValue).Count());
+			Assert.AreEqual(1, fixture.Store.GetLeastRecentlyAccessedObjects().Count());
+			CollectionAssert.AreEqual(new[] { s_namespace }, await fixture.Store.ListNamespaces().ToArrayAsync());
+			string remountedRoot = Path.Combine(Path.GetDirectoryName(fixture.Root)!, "remounted");
+			Directory.Move(fixture.Root, remountedRoot);
+			await using Fixture restarted = await Fixture.CreateAsync(root: remountedRoot, cleanup: false);
+			Assert.AreEqual(17L, restarted.Usage.EstimatedBytes);
+			Assert.IsTrue(restarted.Usage.HasCompleteBaseline);
+		}
+
+		[TestMethod]
+		[Timeout(60000)]
+		public async Task DeletedNamespacesStopScanningAndCheckpointingUntilRecreatedAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			Directory.Delete(Path.Combine(fixture.Root, s_namespace.ToString()), true);
+			await using Fixture restarted = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(17L, restarted.Usage.EstimatedBytes);
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			Task worker = Task.Run(() => restarted.Store.RunMaintenanceAsync(cancellation.Token));
+			try
+			{
+				Stopwatch deadline = Stopwatch.StartNew();
+				while ((restarted.Usage.EstimatedBytes != 0 || Directory.GetFiles(restarted.Store.UsageCheckpointDirectory, "*.bin").Length != 0) && deadline.Elapsed < s_testTimeout)
+				{
+					await Task.Delay(10);
+				}
+				Assert.AreEqual(0L, restarted.Usage.EstimatedBytes);
+				Assert.AreEqual(0, restarted.Backend.Usage.NextLeaf);
+			}
+			finally
+			{
+				await cancellation.CancelAsync();
+				await worker.WaitAsync(s_testTimeout);
+			}
+			await restarted.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			Assert.AreEqual(0, Directory.GetFiles(restarted.Store.UsageCheckpointDirectory, "*.bin").Length);
+			await restarted.Store.PutObjectAsync(s_namespace, new byte[11], s_blob);
+			await restarted.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			await using Fixture restored = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(11L, restored.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task InvalidCheckpointFallsBackToMeasurementAsync(bool replaceIdentity)
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			if (replaceIdentity)
+			{
+				File.Delete(Path.Combine(fixture.Root, FileSystemStore.UsageIdentityFilename));
+			}
+			else
+			{
+				string checkpoint = Directory.GetFiles(fixture.Store.UsageCheckpointDirectory, "*.bin").Single();
+				await File.WriteAllBytesAsync(checkpoint, new byte[100]);
+			}
+			await using Fixture restarted = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(0L, restarted.Usage.EstimatedBytes);
+			Assert.IsFalse(restarted.Usage.HasCompleteBaseline);
+			await restarted.Backend.ReconcileLeafAsync(0x0123, ContinueScanAsync, CancellationToken.None);
+			Assert.AreEqual(17L, restarted.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		public async Task CorruptIdentityIsReplacedAndCheckpointsRecoverAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			await File.WriteAllBytesAsync(Path.Combine(fixture.Root, FileSystemStore.UsageIdentityFilename), new byte[3]);
+			await using Fixture restarted = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(0L, restarted.Usage.EstimatedBytes);
+			Assert.IsFalse(restarted.Usage.HasCompleteBaseline);
+			await restarted.Backend.ReconcileLeafAsync(0x0123, ContinueScanAsync, CancellationToken.None);
+			await restarted.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			await using Fixture restored = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(17L, restored.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		public async Task CancelledCheckpointPreservesPreviousSavedBaselineAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[11], new BlobId("0123000000000000000000000000000000000000"));
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			await cancellation.CancelAsync();
+			await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.Store.SaveUsageCheckpointsAsync(cancellation.Token));
+			await using Fixture restarted = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(17L, restarted.Usage.EstimatedBytes);
+			await restarted.Backend.ReconcileLeafAsync(0x0123, ContinueScanAsync, CancellationToken.None);
+			Assert.AreEqual(28L, restarted.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		public async Task FailedCheckpointWritePreservesAgeAndCanRetryAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			Directory.Delete(fixture.Store.UsageCheckpointDirectory);
+			await File.WriteAllTextAsync(fixture.Store.UsageCheckpointDirectory, "blocks directory creation");
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			Assert.AreEqual(0L, fixture.Backend.Usage.LastCheckpointTicks);
+			File.Delete(fixture.Store.UsageCheckpointDirectory);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			Assert.IsTrue(fixture.Backend.Usage.LastCheckpointTicks > 0);
+			await using Fixture restored = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(17L, restored.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		[Timeout(60000)]
+		public async Task BackgroundWorkerDiscoversUntouchedNamespacesAndSavesProgressAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			Directory.CreateDirectory(Path.Combine(fixture.Root, "lost+found"));
+			BlobId first = new BlobId("0000000000000000000000000000000000000001");
+			FileInfo file = FileSystemStore.GetFilesystemPath(fixture.Root, s_namespace, first);
+			file.Directory!.Create();
+			await File.WriteAllBytesAsync(file.FullName, new byte[23]);
+			CollectionAssert.AreEqual(new[] { s_namespace }, await fixture.Store.ListNamespaces().ToArrayAsync());
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			Task worker = Task.Run(() => fixture.Store.RunMaintenanceAsync(cancellation.Token));
+			try
+			{
+				Stopwatch deadline = Stopwatch.StartNew();
+				while (fixture.Usage.EstimatedBytes != 23 && deadline.Elapsed < s_testTimeout)
+				{
+					await Task.Delay(10);
+				}
+				Assert.AreEqual(23L, fixture.Usage.EstimatedBytes);
+			}
+			finally
+			{
+				await cancellation.CancelAsync();
+				await worker.WaitAsync(s_testTimeout);
+			}
+			Assert.IsTrue(fixture.Backend.Usage.NextLeaf > 0);
+			await using Fixture restarted = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(23L, restarted.Usage.EstimatedBytes);
+			Assert.AreEqual(fixture.Backend.Usage.NextLeaf, restarted.Backend.Usage.NextLeaf);
+		}
+
+		[TestMethod]
+		public void UncertainMutationDuringScanKeepsCoverageUncertain()
+		{
+			using Meter meter = new Meter("FilesystemUncertainScanTest");
+			FilesystemUsageTracker tracker = CreateTracker(FilesystemUsageTrackingMode.Observe, meter);
+			FilesystemUsageTracker.NamespaceAccountingState usage = tracker.RegisterNamespace(s_namespace, knownEmpty: true);
+			usage.Record(0x0123, 17);
+			usage.BeginScan(0x0123);
+			usage.MarkUncertain(0x0123);
+			usage.CompleteScan(0x0123, 13);
+			Assert.AreEqual(13L, usage.EstimatedBytes);
+			Assert.IsFalse(tracker.GetUsage(s_namespace).HasCompleteBaseline);
+			usage.BeginScan(0x0123);
+			usage.Record(0x0123, 11);
+			usage.CompleteScan(0x0123, 24);
+			Assert.IsTrue(tracker.GetUsage(s_namespace).HasCompleteBaseline);
+			Assert.AreEqual(11L, usage.ScanChurnBytes);
+		}
+
+		[TestMethod]
+		public void SnapshotDoesNotClearMutationsRecordedAfterCapture()
+		{
+			using Meter meter = new Meter("FilesystemSnapshotTest");
+			FilesystemUsageTracker tracker = CreateTracker(FilesystemUsageTrackingMode.Observe, meter);
+			FilesystemUsageTracker.NamespaceAccountingState usage = tracker.RegisterNamespace(s_namespace, knownEmpty: false);
+			usage.Record(0x0123, -17);
+			usage.BeginScan(0x0123);
+			usage.Record(0x0123, 29);
+			usage.CompleteScan(0x0123, 41);
+			using FilesystemUsageSnapshot snapshot = usage.CreateSnapshot();
+			usage.Record(0x0123, 11);
+			usage.CheckpointSaved(DateTime.UtcNow.Ticks);
+			Assert.AreEqual(52L, usage.EstimatedBytes);
+			Assert.AreEqual(29L, usage.ScanChurnBytes);
+			tracker.RestoreNamespace(s_namespace, snapshot, DateTime.UtcNow.Ticks);
+			Assert.AreEqual(52L, tracker.GetUsage(s_namespace).EstimatedBytes);
+		}
+
+		[TestMethod]
+		public async Task ConstructorDoesNotAccessCheckpointStorageAsync()
+		{
+			await using Fixture fixture = new Fixture();
+			Assert.IsFalse(Directory.Exists(fixture.Root));
+			Assert.IsFalse(Directory.Exists(fixture.Store.UsageCheckpointDirectory));
+			await fixture.Store.InitializeUsageTrackingAsync(CancellationToken.None);
+			Assert.IsTrue(Directory.Exists(fixture.Store.UsageCheckpointDirectory));
+		}
+
+		[TestMethod]
+		public async Task RestorePreservesWritesReportedBeforeInitializationAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			await using Fixture restarted = new Fixture(root: fixture.Root, cleanup: false);
+			await restarted.Store.PutObjectAsync(s_namespace, new byte[11], new BlobId("0123000000000000000000000000000000000000"));
+			Assert.AreEqual(11L, restarted.Usage.EstimatedBytes);
+			await restarted.Store.InitializeUsageTrackingAsync(CancellationToken.None);
+			Assert.AreEqual(28L, restarted.Usage.EstimatedBytes);
+			await restarted.Store.InitializeUsageTrackingAsync(CancellationToken.None);
+			Assert.AreEqual(28L, restarted.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		public async Task MissingDiscoveryEntryDoesNotClearExistingNamespaceAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			HashSet<NamespaceId> incomplete = new HashSet<NamespaceId>();
+			fixture.Store.ReconcileDiscoveredNamespaces(incomplete);
+			Assert.IsTrue(incomplete.Contains(s_namespace));
+			Assert.AreEqual(17L, fixture.Usage.EstimatedBytes);
+			Assert.AreEqual(1, Directory.GetFiles(fixture.Store.UsageCheckpointDirectory, "*.bin").Length);
+		}
+
+		[TestMethod]
+		public async Task RecursiveCacheEnumerationToleratesNamespaceDisappearanceAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			NamespaceId removed = new NamespaceId("removed");
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Store.PutObjectAsync(removed, new byte[11], s_blob);
+			using IEnumerator<FileInfo> files = fixture.Store.GetObjectsOlderThen(DateTime.MaxValue).GetEnumerator();
+			Assert.IsTrue(files.MoveNext());
+			NamespaceId other = files.Current.FullName.Contains(Path.DirectorySeparatorChar + s_namespace.ToString() + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? removed : s_namespace;
+			Directory.Delete(Path.Combine(fixture.Root, other.ToString()), true);
+			while (files.MoveNext())
+			{
+				Assert.IsTrue(FileSystemStore.IsCommittedBlob(files.Current));
+			}
+		}
+
+		[TestMethod]
+		public async Task ReconciliationUsesBlobHashDirectoryCasingAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			BlobId blob = new BlobId("abcd000000000000000000000000000000000000");
+			FileInfo file = FileSystemStore.GetFilesystemPath(fixture.Root, s_namespace, blob);
+			file.Directory!.Create();
+			await File.WriteAllBytesAsync(file.FullName, new byte[17]);
+			await fixture.Backend.ReconcileLeafAsync(0xabcd, ContinueScanAsync, CancellationToken.None);
+			Assert.AreEqual(17L, fixture.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		[DataRow(long.MinValue)]
+		[DataRow(long.MaxValue)]
+		[DataRow(-17L)]
+		[DataRow(0L)]
+		public async Task CompactCheckpointRoundTripsSignedBytesAsync(long bytes)
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			using FilesystemUsageSnapshot snapshot = new FilesystemUsageSnapshot();
+			snapshot.RentPage(0xab)[0xcd] = new FilesystemLeafUsage { Bytes = bytes, ScanChurn = 9 };
+			Array.Fill(snapshot.MeasuredLeaves, -1L);
+			Guid identity = Guid.NewGuid();
+			string path = Path.Combine(fixture.Store.UsageCheckpointDirectory, FilesystemUsageCheckpoint.Filename(s_namespace));
+			await FilesystemUsageCheckpoint.WriteAsync(path, identity, s_namespace, snapshot, DateTime.UtcNow.Ticks, CancellationToken.None);
+			Assert.IsTrue(new FileInfo(path).Length < 512);
+			byte[] checkpoint = await File.ReadAllBytesAsync(path);
+			Assert.AreEqual(1, BinaryPrimitives.ReadInt32LittleEndian(checkpoint));
+			(NamespaceId ns, FilesystemUsageSnapshot restored, long _) = await FilesystemUsageCheckpoint.ReadAsync(path, identity, CancellationToken.None);
+			using (restored)
+			{
+				Assert.AreEqual(s_namespace, ns);
+				Assert.AreEqual((bytes, 9L), restored.CalculateTotals());
+				CollectionAssert.AreEqual(snapshot.MeasuredLeaves, restored.MeasuredLeaves);
+			}
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		public async Task DenseCheckpointAvoidsDenseEncodingAndLargeSnapshotAllocationsAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			FilesystemUsageTracker.NamespaceAccountingState usage = fixture.Backend.Usage;
+			for (int leaf = 0; leaf < FilesystemUsageTracker.LeafCount; leaf++)
+			{
+				usage.Record(leaf, 64 * 1024 * 1024);
+			}
+			using (FilesystemUsageSnapshot warmup = usage.CreateSnapshot())
+			{
+				Assert.AreEqual(usage.EstimatedBytes, warmup.CalculateTotals().Bytes);
+			}
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			using FilesystemUsageSnapshot snapshot = usage.CreateSnapshot();
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			Assert.IsTrue(allocated < 32 * 1024, $"Warm snapshot allocated {allocated} bytes");
+			Guid identity = Guid.NewGuid();
+			string path = Path.Combine(fixture.Store.UsageCheckpointDirectory, FilesystemUsageCheckpoint.Filename(s_namespace));
+			await FilesystemUsageCheckpoint.WriteAsync(path, identity, s_namespace, snapshot, DateTime.UtcNow.Ticks, CancellationToken.None);
+			long checkpointBytes = new FileInfo(path).Length;
+			Assert.IsTrue(checkpointBytes < 400 * 1024, $"Dense checkpoint uses {checkpointBytes} bytes");
+			Console.WriteLine($"Dense checkpoint: {checkpointBytes} bytes; warm snapshot allocation: {allocated} bytes.");
+		}
+
+		[TestMethod]
+		public void RestoredAccountingDoesNotAliasSnapshotBuffers()
+		{
+			using Meter meter = new Meter("FilesystemSnapshotOwnershipTest");
+			FilesystemUsageTracker tracker = CreateTracker(FilesystemUsageTrackingMode.Observe, meter);
+			using FilesystemUsageSnapshot snapshot = new FilesystemUsageSnapshot();
+			snapshot.RentPage(0)[0].Bytes = 17;
+			snapshot.MeasuredLeaves[0] = 1;
+			tracker.RestoreNamespace(s_namespace, snapshot, DateTime.UtcNow.Ticks);
+			snapshot.Pages[0]![0].Bytes = 999;
+			snapshot.MeasuredLeaves[0] = 0;
+			FilesystemUsageTracker.NamespaceAccountingState usage = tracker.RegisterNamespace(s_namespace, knownEmpty: false);
+			Assert.AreEqual(17L, usage.EstimatedBytes);
+			Assert.AreEqual(1.0 / FilesystemUsageTracker.LeafCount, usage.Coverage);
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task UsageStorageReclaimsOnlyStaleMetadataTemporaryFilesAsync(bool restart)
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
+			await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			string checkpoint = Directory.GetFiles(fixture.Store.UsageCheckpointDirectory, "*.bin").Single();
+			string retained = Path.Combine(fixture.Store.UsageCheckpointDirectory, "retained.bin");
+			byte[] saved = new byte[100];
+			await File.WriteAllBytesAsync(retained, saved);
+			DateTime stale = DateTime.UtcNow.AddHours(-2);
+			File.SetLastWriteTimeUtc(checkpoint, stale);
+			File.SetLastWriteTimeUtc(retained, stale);
+			string[] abandoned =
+			{
+				checkpoint + "." + Guid.NewGuid().ToString("N") + ".tmp",
+				Path.Combine(fixture.Store.UsageCheckpointDirectory, Guid.NewGuid().ToString("N") + ".identity.tmp")
+			};
+			foreach (string path in abandoned)
+			{
+				await File.WriteAllBytesAsync(path, new byte[100]);
+				File.SetLastWriteTimeUtc(path, stale);
+			}
+			string fresh = Path.Combine(fixture.Store.UsageCheckpointDirectory, "fresh.tmp");
+			await File.WriteAllBytesAsync(fresh, new byte[100]);
+			string outside = Path.Combine(fixture.Root, "outside.tmp");
+			await File.WriteAllBytesAsync(outside, new byte[100]);
+			File.SetLastWriteTimeUtc(outside, stale);
+			string active = Path.Combine(fixture.Store.UsageCheckpointDirectory, "active.tmp");
+			await using FileStream activeWrite = new FileStream(active, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
+			await activeWrite.WriteAsync(new byte[100]);
+			await activeWrite.FlushAsync();
+			if (restart)
+			{
+				await using Fixture restarted = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+				Assert.AreEqual(17L, restarted.Usage.EstimatedBytes);
+			}
+			else
+			{
+				await fixture.Store.SaveUsageCheckpointsAsync(CancellationToken.None);
+			}
+			foreach (string path in abandoned)
+			{
+				Assert.IsFalse(File.Exists(path));
+			}
+			Assert.IsTrue(File.Exists(fresh));
+			Assert.IsTrue(File.Exists(active));
+			Assert.IsTrue(File.Exists(outside));
+			CollectionAssert.AreEqual(saved, await File.ReadAllBytesAsync(retained));
+			await using Fixture restored = await Fixture.CreateAsync(root: fixture.Root, cleanup: false);
+			Assert.AreEqual(17L, restored.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		public async Task TemporaryCleanupDoesNotMaskOriginalFailureAsync()
+		{
+			await using Fixture fixture = await Fixture.CreateAsync();
+			IOException error = Assert.ThrowsExactly<IOException>(() =>
+			{
+				try
+				{
+					throw new IOException("original failure");
+				}
+				finally
+				{
+					FilesystemUsageCheckpoint.TryDeleteTemporaryFile(fixture.Store.UsageCheckpointDirectory);
+				}
+			});
+			Assert.AreEqual("original failure", error.Message);
 		}
 
 		private static FilesystemUsageTracker CreateTracker(FilesystemUsageTrackingMode mode, Meter meter)
@@ -683,6 +1253,7 @@ namespace Jupiter.Tests.Unit
 		private sealed class Fixture : IAsyncDisposable
 		{
 			private readonly ServiceProvider _provider;
+			private readonly bool _cleanup;
 			internal string Root { get; } = Path.Combine(Path.GetTempPath(), "FilesystemUsageTests", Guid.NewGuid().ToString("N"), "blobs");
 			internal string Staging => Path.Combine(Path.GetDirectoryName(Root)!, "staging");
 			internal FilesystemSettings Settings { get; }
@@ -692,9 +1263,11 @@ namespace Jupiter.Tests.Unit
 			internal Meter Meter { get; } = new Meter("FilesystemUsageTests", Guid.NewGuid().ToString("N"));
 			internal (long EstimatedBytes, bool HasCompleteBaseline) Usage => Tracker.GetUsage(s_namespace);
 
-			internal Fixture(FilesystemUsageTrackingMode mode = FilesystemUsageTrackingMode.Observe, ILogger<FileSystemStore>? logger = null)
+			internal Fixture(FilesystemUsageTrackingMode mode = FilesystemUsageTrackingMode.Observe, ILogger<FileSystemStore>? logger = null, string? root = null, bool cleanup = true, bool trailingRootSeparator = false)
 			{
-				Settings = new FilesystemSettings { RootDir = Root, UsageTracking = new FilesystemUsageTrackingSettings { Mode = mode } };
+				Root = root ?? Root;
+				_cleanup = cleanup;
+				Settings = new FilesystemSettings { RootDir = trailingRootSeparator ? Root + Path.DirectorySeparatorChar : Root, UsageTracking = new FilesystemUsageTrackingSettings { Mode = mode } };
 				Mock<IOptionsMonitor<FilesystemSettings>> options = new Mock<IOptionsMonitor<FilesystemSettings>>();
 				options.SetupGet(x => x.CurrentValue).Returns(Settings);
 				ServiceCollection services = new ServiceCollection();
@@ -708,6 +1281,21 @@ namespace Jupiter.Tests.Unit
 				policies.Setup(x => x.GetPoliciesForNs(It.IsAny<NamespaceId>())).Returns(new NamespacePolicy());
 				Store = new FileSystemStore(options.Object, TracerProvider.Default.GetTracer("FilesystemUsageTests"), logger ?? NullLogger<FileSystemStore>.Instance, _provider, policies.Object, Tracker);
 				Directory.CreateDirectory(Staging);
+			}
+
+			internal static async Task<Fixture> CreateAsync(FilesystemUsageTrackingMode mode = FilesystemUsageTrackingMode.Observe, ILogger<FileSystemStore>? logger = null, string? root = null, bool cleanup = true, bool trailingRootSeparator = false)
+			{
+				Fixture fixture = new Fixture(mode, logger, root, cleanup, trailingRootSeparator);
+				try
+				{
+					await fixture.Store.InitializeUsageTrackingAsync(CancellationToken.None);
+					return fixture;
+				}
+				catch
+				{
+					await fixture.DisposeAsync();
+					throw;
+				}
 			}
 
 			internal async Task<FilesystemBufferedPayload> CreatePayloadAsync(byte[] bytes)
@@ -725,7 +1313,10 @@ namespace Jupiter.Tests.Unit
 				Store.Dispose();
 				await _provider.DisposeAsync();
 				Meter.Dispose();
-				Directory.Delete(Path.GetDirectoryName(Root)!, true);
+				if (_cleanup)
+				{
+					Directory.Delete(Path.GetDirectoryName(Root)!, true);
+				}
 			}
 		}
 	}

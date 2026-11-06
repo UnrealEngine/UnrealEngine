@@ -56,6 +56,8 @@ namespace Jupiter
 
 		public T State => _state;
 
+		protected CancellationToken StoppingToken => _stopPolling.Token;
+
 		protected virtual bool ShouldStartPolling()
 		{
 			return true;

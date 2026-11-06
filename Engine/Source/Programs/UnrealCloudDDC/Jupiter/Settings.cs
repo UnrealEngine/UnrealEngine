@@ -235,7 +235,7 @@ namespace Jupiter
 
 	public class FilesystemUsageTrackingSettings
 	{
-		/// <summary>Observe records process-local mutation estimates; cleanup still uses legacy scans.</summary>
+		/// <summary>Observe measures committed usage in the background and restores checkpoints; cleanup still uses legacy scans.</summary>
 		public FilesystemUsageTrackingMode Mode { get; set; } = FilesystemUsageTrackingMode.Legacy;
 	}
 

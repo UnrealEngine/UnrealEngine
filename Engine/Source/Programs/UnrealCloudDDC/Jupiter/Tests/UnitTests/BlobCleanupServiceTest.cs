@@ -1,9 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Implementation;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -14,6 +16,94 @@ namespace Jupiter.UnitTests
 	[TestClass]
 	public class BlobCleanupServiceTest
 	{
+		[TestMethod]
+		public async Task MemoryOnlyStartupDoesNotValidateFilesystemSettingsAsync()
+		{
+			ServiceCollection services = new ServiceCollection();
+			services.AddOptions<FilesystemSettings>().ValidateDataAnnotations();
+			services.AddOptions<UnrealCloudDDCSettings>().Configure(settings => settings.StorageImplementations = new[] { "Memory" });
+			services.AddOptions<GCSettings>().Configure(settings =>
+			{
+				settings.CleanOldBlobs = false;
+				settings.BlobCleanupServiceEnabled = false;
+			});
+			await using ServiceProvider provider = services.BuildServiceProvider();
+			Assert.ThrowsExactly<OptionsValidationException>(() => _ = provider.GetRequiredService<IOptionsMonitor<FilesystemSettings>>().CurrentValue);
+			await using BlobCleanupService service = new BlobCleanupService(provider, provider.GetRequiredService<IOptionsMonitor<GCSettings>>(), NullLogger<BlobCleanupService>.Instance);
+			await service.StartAsync(CancellationToken.None);
+			Assert.AreEqual(0, service.State.BlobMaintainers.Count);
+		}
+
+		[TestMethod]
+		[Timeout(60000)]
+		public async Task MaintenanceRetriesAfterFailureAndStopsAsync()
+		{
+			GCSettings settings = new GCSettings { CleanOldBlobs = false, BlobCleanupServiceEnabled = false };
+			IOptionsMonitor<GCSettings> options = Mock.Of<IOptionsMonitor<GCSettings>>(monitor => monitor.CurrentValue == settings);
+			await using BlobCleanupService service = new BlobCleanupService(Mock.Of<IServiceProvider>(), options, NullLogger<BlobCleanupService>.Instance);
+			TaskCompletionSource restarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int attempts = 0;
+			Mock<IBlobCleanup> cleanup = new Mock<IBlobCleanup>();
+			cleanup.Setup(store => store.RunMaintenanceAsync(It.IsAny<CancellationToken>())).Returns(async (CancellationToken token) =>
+			{
+				if (Interlocked.Increment(ref attempts) == 1)
+				{
+					throw new IOException("Injected maintenance failure");
+				}
+				restarted.TrySetResult();
+				await Task.Delay(Timeout.InfiniteTimeSpan, token);
+			});
+			service.RegisterCleanup(cleanup.Object, runCleanup: false);
+			await service.StartAsync(CancellationToken.None);
+			try
+			{
+				await restarted.Task.WaitAsync(TimeSpan.FromSeconds(45));
+				Assert.AreEqual(2, attempts);
+			}
+			finally
+			{
+				await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			}
+		}
+
+		[TestMethod]
+		[Timeout(60000)]
+		public async Task MaintenanceRunsWithoutEvictionAndJoinsOnStopAsync()
+		{
+			GCSettings settings = new GCSettings { CleanOldBlobs = false, BlobCleanupServiceEnabled = false };
+			IOptionsMonitor<GCSettings> options = Mock.Of<IOptionsMonitor<GCSettings>>(monitor => monitor.CurrentValue == settings);
+			await using BlobCleanupService service = new BlobCleanupService(Mock.Of<IServiceProvider>(), options, NullLogger<BlobCleanupService>.Instance);
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Mock<IBlobCleanup> cleanup = new Mock<IBlobCleanup>();
+			cleanup.Setup(store => store.RunMaintenanceAsync(It.IsAny<CancellationToken>())).Returns(async (CancellationToken token) =>
+			{
+				started.TrySetResult();
+				try
+				{
+					await Task.Delay(Timeout.InfiniteTimeSpan, token);
+				}
+				finally
+				{
+					finished.TrySetResult();
+				}
+			});
+			service.RegisterCleanup(cleanup.Object, runCleanup: false);
+			await service.StartAsync(CancellationToken.None);
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.IsFalse(finished.Task.IsCompleted);
+				Assert.AreEqual(0, service.State.BlobCleanups.Count);
+			}
+			finally
+			{
+				await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			}
+			Assert.IsTrue(finished.Task.IsCompletedSuccessfully);
+			cleanup.Verify(store => store.CleanupAsync(It.IsAny<CancellationToken>()), Times.Never);
+		}
+
 		[TestMethod]
 		public async Task CleanupOnPollAsync()
 		{
