@@ -212,6 +212,7 @@ namespace UE::SkinningCache::RayTracing
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::CreateGeometries);
 
+		// A replacement stays recorded until a render's requests rebind the built geometries: slots made unbuilt before then recreate too.
 		bHasReplacedStorageBuffer |= bIsStorageReplaced;
 
 		// A geometry keeps its buffer alive until it is built. A primitive's slots are contiguous.
@@ -221,7 +222,7 @@ namespace UE::SkinningCache::RayTracing
 		for (const FSlotRef& Ref : UnbuiltSlots)
 		{
 			FRayTracingSlot& Slot = *FindSlot(Ref);
-			if (Slot.Geometry && !bIsStorageReplaced)
+			if (Slot.Geometry && !bHasReplacedStorageBuffer)
 			{
 				continue;
 			}
