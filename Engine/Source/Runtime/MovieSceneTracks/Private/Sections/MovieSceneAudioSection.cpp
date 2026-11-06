@@ -819,7 +819,14 @@ TOptional<TRange<FFrameNumber> > UMovieSceneAudioSection::GetAutoSizeRange() con
 		return TRange<FFrameNumber>();
 	}
 
-	const FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
+	// A section that isn't in a movie scene yet (for example one a script created on its own) has no tick resolution to size against
+	const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return TOptional<TRange<FFrameNumber>>();
+	}
+
+	const FFrameRate FrameRate = MovieScene->GetTickResolution();
 
 	// determine initial duration
 	// @todo Once we have infinite sections, we can remove this
