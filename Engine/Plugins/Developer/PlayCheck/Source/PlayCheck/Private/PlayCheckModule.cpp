@@ -9,9 +9,12 @@
 #include "PlayCheckOverlayRegistry.h"
 #include "PlayCheckRenderModes.h"
 #include "PlayCheckSessionControl.h"
+#include "PlayCheckStagedView.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "RenderingThread.h"
 
 DEFINE_LOG_CATEGORY(LogPlayCheck);
 
@@ -146,6 +149,15 @@ void FPlayCheckModule::ShutdownModule()
 	// arbiter ensures that, and puts the baseline back if one has not.
 	NearClipArbiter->ReleaseAll();
 	NearClipArbiter.Reset();
+	// Every director has unstaged with its world; the engine drops its weak reference when this one goes. A frame still in
+	// flight holds the extension too, so it finishes first and the extension is released here, on the game thread. Never
+	// created when nothing was ever staged.
+	if (StagedView.IsValid())
+	{
+		StagedView->Shutdown();
+		FlushRenderingCommands();
+		StagedView.Reset();
+	}
 	// Fails a pending StartSession or StopSession and puts back any window fields PlayCheck changed.
 	SessionControl.Reset();
 	// Hands every client and the managed cvars back before the module goes.
@@ -193,6 +205,19 @@ FPlayCheckNearClipArbiter& FPlayCheckModule::GetNearClipArbiter()
 	check(Instance);
 	check(Instance->NearClipArbiter.IsValid());
 	return *Instance->NearClipArbiter;
+}
+
+FPlayCheckStagedView& FPlayCheckModule::GetStagedView()
+{
+	check(IsInGameThread());
+	check(Instance);
+	if (!Instance->StagedView.IsValid())
+	{
+		check(GEngine);
+		Instance->StagedView = FSceneViewExtensions::NewExtension<FPlayCheckStagedView>();
+		UE_LOGF(LogPlayCheck, Log, "PlayCheck: staged view extension registered");
+	}
+	return *Instance->StagedView;
 }
 
 FPlayCheckSessionControl& FPlayCheckModule::GetSessionControl()

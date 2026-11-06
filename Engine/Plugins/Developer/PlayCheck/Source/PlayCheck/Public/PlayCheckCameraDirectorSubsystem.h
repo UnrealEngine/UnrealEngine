@@ -8,6 +8,7 @@
 #include "Stats/Stats.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Templates/SubclassOf.h"
+#include "WorldPartition/WorldPartitionStreamingSource.h"
 
 #include "PlayCheckCameraDirectorSubsystem.generated.h"
 
@@ -18,6 +19,8 @@ class ACameraActor;
 class APlayerController;
 class UCameraComponent;
 class USceneComponent;
+class UWorldPartitionSubsystem;
+struct FMinimalViewInfo;
 
 // What a shot frames itself around. The anchor is resolved once per tick and is the
 // point every offset, radius and orbit is measured from.
@@ -359,13 +362,11 @@ struct FPlayCheckShotState
 	// The design intent is "helpful to debug without bothering the user" -- an agent that has
 	// already noticed something looks wrong reads these; nothing else consults them.
 	//
-	// The lens half of every measurement comes from APlayerCameraManager::GetCameraCacheView, and
-	// WHEN it is read is load-bearing. They used to be taken inside the director's own tick, where
-	// that cache still held the view resolved from the PREVIOUS tick's transform (TickObjects runs at
-	// LevelTick.cpp:1821, UpdateCamera at :1847) while the subject had already moved this tick -- so a
-	// subject running at 600 uu/s read 20 uu out of a +/-9 uu band on a lens that held 450.000 uu on
-	// every captured frame. Read after the camera update (:1906), the lens and the subject describe
-	// the same tick, which is also the state the frame drawn after it shows.
+	// The lens half of every measurement is the staged camera's view, the one the staged view draws, and
+	// WHEN it is read is load-bearing: after the world's actors have ticked (LevelTick.cpp:1906), so the
+	// lens and the subject describe the same tick, which is also the state the frame drawn after it shows.
+	// Read inside the director's own tick, a subject running at 600 uu/s read 20 uu out of a +/-9 uu
+	// band on a lens that held 450.000 uu on every captured frame.
 
 	// Measurement 1: does the subject project inside the frame, through the ACTUAL view
 	// matrix. bInFrameMeasurable is false when ULocalPlayer::GetProjectionData declined -- no
@@ -468,7 +469,8 @@ struct FPlayCheckShotProgress
 struct FPlayCheckShotEnd
 {
 	// What ended it, as RestoreRecordedBaselines was told: "budget spent", "stop requested", "restaged", "subject lost",
-	// "view target taken", "staged camera destroyed" (or "... before <verb>"), "play world replaced" or "world deinitialized".
+	// "staged camera destroyed" (or "... before <verb>"), "viewing controller replaced", "play world replaced" or
+	// "world deinitialized".
 	FString Reason;
 
 	// The shot as it stood when it ended.
@@ -504,7 +506,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPlayCheckShotEnded, const UPlayCheckCame
 	const FPlayCheckShotEnd& /*ShotEnd*/);
 
 // What moving the view off a view target does to the primitives it and the actors it owns carry, each named
-// "Actor.Component". A staged camera taking the view from a first-person pawn changes all three.
+// "Actor.Component". A staged camera filming a first-person pawn as an observer changes all three.
 struct FPlayCheckViewTargetPrimitives
 {
 	// bOnlyOwnerSee: the engine draws them only for a view whose view target is in their owner chain, so the new view
@@ -546,19 +548,19 @@ struct FPlayCheckViewTargetPrimitives
 	}
 };
 
-// Spawns a capture-owned camera into the live play world, takes the view target off the project,
-// drives the camera's transform every frame, and hands everything back on stop.
+// Spawns a capture-owned camera into the live play world, draws the player's viewport from it
+// without taking the player's view target (FPlayCheckStagedView), drives the camera's transform
+// every frame, and hands everything back on stop.
 //
 // A UTickableWorldSubsystem rather than an actor tick or an FTSTicker, and that is load-bearing:
-// APlayerCameraManager::UpdateCamera is reached from LevelTick.cpp:1847, which sits BETWEEN
-// TG_PostPhysics (:1778) and TG_PostUpdateWork (:1877). FTickableGameObject::TickObjects runs at
-// :1821 -- later than the physics group and still in time to be consumed by the same frame's
-// camera update. A driver in TG_PostUpdateWork, or on the capture module's own FTSTicker (which
-// runs at LaunchEngineLoop.cpp:6125, after GEngine->Tick at :5881), is a full frame late on every
-// shot. ACameraActor itself never ticks (CameraActor.cpp:16 leaves PrimaryActorTick alone), so
-// the driver has to be a separate object regardless.
+// FTickableGameObject::TickObjects runs inside the world tick (LevelTick.cpp:1821), after the physics
+// group, so the transform it writes is the one the same frame's viewport draws. The capture module's
+// own FTSTicker runs at LaunchEngineLoop.cpp:6125, after GEngine->Tick at :5881 has drawn the frame,
+// so a driver there is a full frame late on every shot. ACameraActor itself never ticks
+// (CameraActor.cpp:16 leaves PrimaryActorTick alone), so the driver has to be a separate object
+// regardless.
 UCLASS(MinimalAPI)
-class UPlayCheckCameraDirectorSubsystem : public UTickableWorldSubsystem
+class UPlayCheckCameraDirectorSubsystem : public UTickableWorldSubsystem, public IWorldPartitionStreamingSourceProvider
 {
 	GENERATED_BODY()
 
@@ -567,9 +569,19 @@ public:
 	// belongs to the capture". It is load-bearing rather than cosmetic: this plugin ships no
 	// UCameraComponent subclass, so the staged actor carries the engine's stock
 	// component and a component-class test can no longer tell a staged camera from any other.
-	// The PlayCheckToolset module reads it (DescribeViewTarget's bViewTargetIsStagedCamera), so a
-	// rename here changes what that tool reports.
 	static UE_API const TCHAR* const StagedCameraNamePrefix;
+
+	// The whole view the staged player's viewport draws while a shot is staged, read the way FPlayCheckStagedView reads it.
+	// False when nothing is staged.
+	UE_API bool TryReadStagedView(FMinimalViewInfo& OutView) const;
+
+	// The staged camera Controller's viewport draws from, or null when this world stages nothing for it.
+	UE_API const ACameraActor* GetStagedCameraFor(const APlayerController& Controller) const;
+
+	//~ IWorldPartitionStreamingSourceProvider: the staged camera streams the cells around it, as a view target would, while
+	// the player's own streaming source keeps the cells around the player.
+	virtual bool GetStreamingSources(TArray<FWorldPartitionStreamingSource>& OutStreamingSources) const override;
+	virtual const UObject* GetStreamingSourceOwner() const override { return this; }
 
 	// Budget ceilings, mirroring the drive loop's measured pair. A shot that outlives the session
 	// that armed it is a leak, not a long shot.
@@ -617,8 +629,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PlayCheck", meta = (WorldContext = "WorldContextObject"))
 	static UPlayCheckCameraDirectorSubsystem* GetCameraDirector(UObject* WorldContextObject);
 
-	// Spawn a capture-owned camera into this world, take the view target, and hold Offset /
-	// OffsetRotation rigidly to SubjectComponent's SocketName until a budget expires.
+	// Spawn a capture-owned camera into this world, draw the viewing player's viewport from it (its view
+	// target stays its own), and hold Offset / OffsetRotation rigidly to SubjectComponent's SocketName
+	// until a budget expires.
 	//
 	// SubjectComponent null stages against the world origin. Whichever of Frames / Seconds is
 	// reached first ends the shot; at least one must be positive. Values are Unreal units
@@ -653,7 +666,8 @@ public:
 	// the reason logged, when no shot is armed, a value is out of range or not finite, or (unless an
 	// orbit is armed) a FramingRadius would be left with a zero offset to scale -- the shot is kept as
 	// it was. Also false when the staged camera
-	// has been destroyed, and that one ENDS the shot: it is torn down and the view target handed back.
+	// has been destroyed, and that one ENDS the shot: it is torn down and the viewport draws the player's
+	// own camera again.
 	//
 	// TrackSubject above is this same call with the companions derived from each field's neutrality,
 	// because a positional caller supplies every parameter and has no way to leave one out. The
@@ -764,7 +778,7 @@ public:
 	UE_API FString GetShotDiagnostics() const;
 
 	// Whether a shot is armed right now. Goes false when the shot's budget expires, when StopShot
-	// runs, when its subject is lost under the End policy, or when something else takes the view.
+	// runs, when its subject is lost under the End policy, or when its controller stops viewing its player.
 	UFUNCTION(BlueprintPure, Category = "PlayCheck")
 	bool IsShotArmed() const { return bShotArmed; }
 
@@ -828,7 +842,7 @@ public:
 	// primitive are not followed. Static and public so a test can hold it to those rules.
 	static UE_API FPlayCheckViewTargetPrimitives CollectViewTargetPrimitives(const AActor& PriorViewTarget, const AActor& NewViewTarget);
 
-	// CollectViewTargetPrimitives from the view target the last StageCamera took the view from to its staged camera.
+	// CollectViewTargetPrimitives from the player's view target to the staged camera the last StageCamera filmed it with.
 	const FPlayCheckViewTargetPrimitives& GetPriorViewTargetPrimitives() const { return PriorViewTargetPrimitives; }
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -862,12 +876,10 @@ private:
 	// third recorded baseline (the process-wide engine near-clipping-plane global). Do not let a
 	// second restore path grow beside it.
 	//
-	// bOwningWorldStillLive decides whether a missing controller or prior view target is worth a
-	// warning; it changes nothing else. On the Deinitialize and world-replacement paths both belong to
-	// a world being torn down, where either weak pointer may or may not still resolve; pass false from
-	// those two callers. With the default, a missing one is warned about, never ensured: gameplay
-	// destroys and respawns pawns and controllers under a shot as a matter of course.
-	void RestoreRecordedBaselines(const TCHAR* const Reason, const bool bOwningWorldStillLive = true);
+	// Gameplay destroys and respawns pawns and controllers under a shot as a matter of course, and on
+	// the Deinitialize and world-replacement paths everything belongs to a world being torn down, so
+	// nothing here asserts that the controller or the staged camera still resolves.
+	void RestoreRecordedBaselines(const TCHAR* const Reason);
 
 	// The armed shot's subject and progress as they stand now.
 	FPlayCheckShotProgress MakeShotProgress() const;
@@ -928,9 +940,8 @@ private:
 	// place the diagnostics and GetActiveSubjectTelemetry agree on what "the subject" means.
 	bool TryResolveAnchorLocation(FVector& OutAnchorLocation) const;
 
-	// The lens position, rotation and field of view the camera manager currently reports, taken
-	// from ONE GetCameraCacheView call so the three cannot disagree by having sampled different
-	// frames. False when no camera manager is reachable.
+	// The lens position, rotation and field of view the staged view draws, taken from ONE view read
+	// so the three cannot disagree by having sampled different frames. False when nothing is staged.
 	bool TryReadReportedLens(FVector& OutLensLocation, FRotator& OutLensRotation,
 		double& OutFieldOfViewDegrees) const;
 
@@ -970,9 +981,13 @@ private:
 	TWeakObjectPtr<AActor> PriorViewTarget;
 	// What the staged camera changes about PriorViewTarget's own primitives, taken when StageCamera recorded it.
 	FPlayCheckViewTargetPrimitives PriorViewTargetPrimitives;
-	bool bPriorAutoManageActiveCameraTarget = true;
-	bool bPriorClientSimulatingViewTarget = false;
-	bool bViewTargetTaken = false;
+	// True while FPlayCheckStagedView draws OwningController's viewport from StagedCamera.
+	bool bViewStaged = false;
+	// Whether OwningController had a local player when staged; one that loses it ends the shot. A bare controller (an
+	// automation test's) never had one.
+	bool bStagedForLocalPlayer = false;
+	// The world partition this director is registered with as a streaming source while a view is staged.
+	TWeakObjectPtr<UWorldPartitionSubsystem> StreamingSourceSubsystem;
 	TWeakObjectPtr<ACameraActor> StagedCamera;
 	TWeakObjectPtr<APlayerController> OwningController;
 

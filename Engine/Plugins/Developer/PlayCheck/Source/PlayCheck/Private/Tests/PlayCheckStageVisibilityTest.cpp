@@ -187,10 +187,11 @@ bool FPlayCheckStageRecordsViewTargetPrimitivesTest::RunTest(const FString& Para
 	{
 		return false;
 	}
-	AddExpectedMessagePlain(TEXT("StageCamera: the staged camera takes the view from 'PlayCheckStageVisibility_Pawn'"), ELogVerbosity::Warning,
+	AddExpectedMessagePlain(TEXT("StageCamera: the staged camera films 'PlayCheckStageVisibility_Pawn' as an observer"), ELogVerbosity::Warning,
 		EAutomationExpectedMessageFlags::Contains, 1);
 	TestTrue(TEXT("the shot stages"), Director->StageCamera(Rig.Pawn->GetRootComponent(), NAME_None, FVector(-300.0, 0.0, 100.0),
 		FRotator::ZeroRotator, /*Frames=*/0, /*Seconds=*/1.0f));
+	TestTrue(TEXT("staging leaves the pawn the view target, so the player aims through its own camera"), Controller->GetViewTarget() == Rig.Pawn);
 	const FPlayCheckViewTargetPrimitives& Recorded = Director->GetPriorViewTargetPrimitives();
 	TestEqual(TEXT("the weapon's owner-only mesh is recorded as hidden"), Sorted(Recorded.OwnerOnly),
 		FString(TEXT("PlayCheckStageVisibility_Weapon.FP_Weapon")));
@@ -199,7 +200,7 @@ bool FPlayCheckStageRecordsViewTargetPrimitivesTest::RunTest(const FString& Para
 	TestEqual(TEXT("the world-space body and weapon are recorded as shown instead"), Sorted(Recorded.OwnerNoSee),
 		FString(TEXT("PlayCheckStageVisibility_Pawn.Body, PlayCheckStageVisibility_Weapon.TP_Weapon")));
 	TestTrue(TEXT("the shot stops"), Director->StopShot());
-	TestTrue(TEXT("stopping hands the view back to the pawn"), Controller->GetViewTarget() == Rig.Pawn);
+	TestTrue(TEXT("the pawn is still the view target after the shot"), Controller->GetViewTarget() == Rig.Pawn);
 
 	// A plain prop has nothing a staged camera changes: the record is empty and no warning is logged.
 	AActor* const Prop = SpawnActorWithRoot(World, TEXT("PlayCheckStageVisibility_Prop"));

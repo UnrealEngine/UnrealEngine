@@ -313,13 +313,13 @@ struct FPlayCheckViewTarget
 	UPROPERTY()
 	double PawnCameraOffsetFromActor = -1.0;
 
-	/** The view target's name when it is PlayCheck's staged camera, else empty. */
+	/** The PlayCheck staged camera the player's viewport draws from, else empty. */
 	UPROPERTY()
 	FString StagedCamera;
 
-	/** Whether the view is on PlayCheck's staged camera. */
+	/** Whether the player's viewport draws from a PlayCheck staged camera. The view target, and the aim, stay the player's own. */
 	UPROPERTY()
-	bool bViewTargetIsStagedCamera = false;
+	bool bViewIsStaged = false;
 
 	/** The horizontal heading a forward move input walks (the control rotation's yaw), as a unit X/Y vector: pass it to MeasureClearRun. */
 	UPROPERTY()
@@ -547,9 +547,10 @@ public:
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
-	 * Blends the player view onto an actor already in the play world. Nothing restores the previous view
-	 * target. Framing the possessed pawn gives the view FROM its camera, not a view OF it; to film the
-	 * pawn from outside, stage PlayCheck's camera instead.
+	 * Blends the player view onto an actor already in the play world by making it the view target, so the
+	 * player's aim follows it too. A staged shot on the player ends first. Nothing restores the previous view target. Framing the possessed pawn
+	 * gives the view FROM its camera, not a view OF it; to film the pawn from outside without moving its
+	 * aim, stage PlayCheck's camera instead.
 	 * @param ActorName The actor's object name, matched case-insensitively in each player's own world: not its editor label (for a SceneQueryToolset result, the last segment of its Actor reference, not its Name).
 	 * @param BlendTime Seconds to blend over, 0 for a cut, at most 10.
 	 * @param Players Player numbers as ListPlayers reports them; empty frames on the first client.

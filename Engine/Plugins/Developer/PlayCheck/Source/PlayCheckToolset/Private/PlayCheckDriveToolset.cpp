@@ -7,6 +7,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "AsyncFunctionResult/AsyncFunctionResultFloat.h"
+#include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
@@ -1005,6 +1006,13 @@ bool UPlayCheckDriveToolset::FrameActor(const FString& ActorName, const float Bl
 			UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("No actor named %s exists in player %d's world."), *ActorName, Player.Number));
 			return false;
 		}
+		// Framing ends a staged shot, which destroys its camera.
+		if (TargetActor->GetName().StartsWith(UPlayCheckCameraDirectorSubsystem::StagedCameraNamePrefix))
+		{
+			UE::PlayCheckToolset::RaiseToolError(FString::Printf(
+				TEXT("%s is PlayCheck's staged camera, which the staged shot already films from; frame another actor, or end the shot with StopShot."), *ActorName));
+			return false;
+		}
 		if (TargetActor == Controller->GetPawn())
 		{
 			UE_LOGF(LogPlayCheckToolset, Warning,
@@ -1023,6 +1031,19 @@ bool UPlayCheckDriveToolset::FrameActor(const FString& ActorName, const float Bl
 	}
 	for (const TPair<APlayerController*, AActor*>& Framing : Framings)
 	{
+		// A staged shot draws the viewport from its camera whatever the view target is, so it ends first and the framed actor shows.
+		UPlayCheckCameraDirectorSubsystem* const CameraDirector = Framing.Key->GetWorld()->GetSubsystem<UPlayCheckCameraDirectorSubsystem>();
+		if (CameraDirector != nullptr && CameraDirector->GetStagedCameraFor(*Framing.Key) != nullptr)
+		{
+			UE_LOGF(LogPlayCheckToolset, Log, "FrameActor: ending %ls's staged shot so the framed actor shows", *Framing.Key->GetName());
+			// The camera manager never left the view target, so there is no transition to blend from the staged view.
+			if (BlendTime > 0.0f && Framing.Key->GetViewTarget() == Framing.Value)
+			{
+				UE_LOGF(LogPlayCheckToolset, Warning, "FrameActor: %ls is already %ls's view target, so the view cuts to it from the staged shot rather than blending",
+					*Framing.Value->GetName(), *Framing.Key->GetName());
+			}
+			CameraDirector->StopShot();
+		}
 		Framing.Key->SetViewTargetWithBlend(Framing.Value, BlendTime);
 	}
 	return true;
@@ -1064,8 +1085,11 @@ FPlayCheckViewTarget UPlayCheckDriveToolset::DescribeViewTarget(const TOptional<
 	Facts.bViewTargetIsPawn = Pawn != nullptr && ViewTarget == Pawn;
 	Facts.bPawnOwnsCamera = PawnCamera != nullptr;
 	Facts.PawnCameraOffsetFromActor = PawnCamera != nullptr ? FVector::Distance(PawnCamera->GetComponentLocation(), Pawn->GetActorLocation()) : -1.0;
-	Facts.bViewTargetIsStagedCamera = ViewTarget != nullptr && ViewTarget->GetName().StartsWith(UPlayCheckCameraDirectorSubsystem::StagedCameraNamePrefix);
-	Facts.StagedCamera = Facts.bViewTargetIsStagedCamera ? Facts.ViewTarget : FString();
+	// A staged shot draws the viewport from its camera and leaves the view target alone.
+	const UPlayCheckCameraDirectorSubsystem* const CameraDirector = Controller->GetWorld()->GetSubsystem<UPlayCheckCameraDirectorSubsystem>();
+	const ACameraActor* const StagedCamera = CameraDirector != nullptr ? CameraDirector->GetStagedCameraFor(*Controller) : nullptr;
+	Facts.bViewIsStaged = StagedCamera != nullptr;
+	Facts.StagedCamera = StagedCamera != nullptr ? StagedCamera->GetName() : FString();
 	const double ControlYawRadians = FMath::DegreesToRadians(Controller->GetControlRotation().Yaw);
 	Facts.ControlForward = FVector2D(FMath::Cos(ControlYawRadians), FMath::Sin(ControlYawRadians));
 	return Facts;

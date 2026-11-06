@@ -582,9 +582,8 @@ static FPlayCheckFrameReadings ReadFrameReadings(UWorld* const World, APlayerCon
 		return Readings;
 	}
 
-	// The staged camera's own state. The camera manager's cache is what CalcSceneView resolved this frame's
-	// view from, so it is the lens the pixels were rendered through -- not the lens of the tick that asked for
-	// them. ABSOLUTE values only: the per-captured-frame step is derived in the manifest writer's sorted loop.
+	// The lens the pixels were rendered through -- not the lens of the tick that asked for them. ABSOLUTE values
+	// only: the per-captured-frame step is derived in the manifest writer's sorted loop.
 	//
 	// The controller is resolved now, not taken from Begin: a player repossessed or given a new controller
 	// mid-run is filmed through the new one, and the manifest names the controller and pawn of the last frame
@@ -594,20 +593,24 @@ static FPlayCheckFrameReadings ReadFrameReadings(UWorld* const World, APlayerCon
 	{
 		return Readings;
 	}
-	// The camera manager's own cache view, never the rig component: a project camera component writes its
-	// mode-stack result back onto its own transform every frame, so a component read returns last frame's
-	// output. The qualified call reads the engine cache directly; a project override may restrict who can
-	// call it.
-	const FMinimalViewInfo& CachedView =
-		OutViewingController->PlayerCameraManager->APlayerCameraManager::GetCameraCacheView();
+	// A staged shot draws the viewport from its camera while the camera manager stays on the player's, so the staged view
+	// is the lens. Otherwise the camera manager's own cache view, never the rig component: a project camera component
+	// writes its mode-stack result back onto its own transform every frame, so a component read returns last frame's
+	// output. The qualified call reads the engine cache directly; a project override may restrict who can call it.
+	const UPlayCheckCameraDirectorSubsystem* const CameraDirector = World->GetSubsystem<UPlayCheckCameraDirectorSubsystem>();
+	FMinimalViewInfo DrawnView;
+	if (CameraDirector == nullptr || CameraDirector->GetStagedCameraFor(*OutViewingController) == nullptr || !CameraDirector->TryReadStagedView(DrawnView))
+	{
+		DrawnView = OutViewingController->PlayerCameraManager->APlayerCameraManager::GetCameraCacheView();
+	}
 	FPlayCheckFrameCameraSample& CameraSample = Readings.Camera.Emplace();
-	CameraSample.Location = CachedView.Location;
-	CameraSample.Rotation = CachedView.Rotation;
-	CameraSample.FieldOfViewDegrees = CachedView.FOV;
+	CameraSample.Location = DrawnView.Location;
+	CameraSample.Rotation = DrawnView.Rotation;
+	CameraSample.FieldOfViewDegrees = DrawnView.FOV;
 	// The subject half comes from the director's public accessors, recomputed fresh against this same lens.
 	// Its absence is not an error: a capture with no staged shot has a lens but no subject, and the sentinels
 	// say exactly that.
-	if (const UPlayCheckCameraDirectorSubsystem* const CameraDirector = World->GetSubsystem<UPlayCheckCameraDirectorSubsystem>())
+	if (CameraDirector != nullptr)
 	{
 		CameraDirector->GetActiveSubjectTelemetry(CameraSample.SubjectId, CameraSample.SubjectDistanceUu, CameraSample.SubjectBearingDegrees);
 	}

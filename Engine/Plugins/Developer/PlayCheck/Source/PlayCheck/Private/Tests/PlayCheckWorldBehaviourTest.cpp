@@ -550,8 +550,8 @@ bool FPlayCheckShotEndDuringCaptureTest::RunTest(const FString& Parameters)
 	RunWorldTick(NoEnd, NoEnd);
 	RunWorldTick(NoEnd, NoEnd);
 	TestFalse(TEXT("the shot during the run ended"), Stage.Director->IsShotArmed());
-	// Inside one world tick, a shot stopped before the camera update, whose stamp is still the last tick's, and one stopped
-	// after it.
+	// Inside one world tick, a shot stopped before the camera update and one stopped after it: the staged view is read when
+	// the viewport draws, after the world tick, so both come before the frame that shows the end.
 	auto StageAndStop = [this, &Stage, SubjectRoot, &Offset]()
 	{
 		TestTrue(TEXT("a shot to stop is staged"), Stage.Director->StageCamera(SubjectRoot, NAME_None, Offset, FRotator::ZeroRotator, 0, 10.0f));
@@ -559,7 +559,9 @@ bool FPlayCheckShotEndDuringCaptureTest::RunTest(const FString& Parameters)
 	};
 	RunWorldTick(StageAndStop, StageAndStop);
 	// Shots a script stages and stops outside the world tick, after it in this engine frame and more of them than any
-	// history would hold, are each taken up as they end.
+	// history would hold, are each taken up as they end. The stage's controller has no viewport, so the world's tick stands
+	// in for the draw: a stop after it is where a tool call lands, after the frame is drawn. A player with a viewport is
+	// judged by the draw itself.
 	constexpr int32 StoppedShotCount = 12;
 	for (int32 StoppedShotIndex = 0; StoppedShotIndex < StoppedShotCount; ++StoppedShotIndex)
 	{
@@ -587,7 +589,8 @@ bool FPlayCheckShotEndDuringCaptureTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("result: a budget spends in the director's tick, before the camera update"), BudgetSpent.End.bEndedBeforeCameraUpdate);
 		TestTrue(TEXT("result: no first frame after"), BudgetSpent.FirstFrameAfter.IsEmpty());
 		TestTrue(TEXT("result: a stop before the camera update in the world tick"), ShotsEndedInResult[1].End.bEndedBeforeCameraUpdate);
-		TestFalse(TEXT("result: a stop after the camera update in the world tick"), ShotsEndedInResult[2].End.bEndedBeforeCameraUpdate);
+		TestTrue(TEXT("result: a stop after the camera update in the world tick, before the viewport draws"),
+			ShotsEndedInResult[2].End.bEndedBeforeCameraUpdate);
 		const FPlayCheckBurstShotEnd& StoppedAfterWorldTick = ShotsEndedInResult[EndedShotCount - 2];
 		TestEqual(TEXT("result: the last shot stopped after the world tick"), StoppedAfterWorldTick.End.Reason, FString(TEXT("stop requested")));
 		TestFalse(TEXT("result: a stop outside the world tick, after it this engine frame, comes after the camera update"),
@@ -595,8 +598,8 @@ bool FPlayCheckShotEndDuringCaptureTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("result: a stop in the next engine frame, before its world tick, comes before the camera update"),
 			ShotsEndedInResult.Last().End.bEndedBeforeCameraUpdate);
 
-		// Against frames drawn in those ends' engine frame and the next, on both paths, the stop before the camera update
-		// lands on the first and the one after it on the second.
+		// Against frames drawn in those ends' engine frame and the next, on both paths, the stop inside the world tick lands
+		// on the first and the one after the world tick on the second.
 		const int64 EndEngineFrame = ShotsEndedInResult[1].End.EngineFrame;
 		FPlayCheckFilmedClient Filmed;
 		for (int32 FrameIndex = 0; FrameIndex < 2; ++FrameIndex)
@@ -609,15 +612,15 @@ bool FPlayCheckShotEndDuringCaptureTest::RunTest(const FString& Parameters)
 			Filmed.RealtimeStillEngineFrameByFilename.Add(Filename, EndEngineFrame + FrameIndex);
 		}
 		Filmed.RealtimeLastMp4EngineFrame = EndEngineFrame + 1;
-		Filmed.ShotsEnded = { ShotsEndedInResult[1], ShotsEndedInResult[2] };
+		Filmed.ShotsEnded = { ShotsEndedInResult[1], StoppedAfterWorldTick };
 		for (const bool bRealtime : { false, true })
 		{
 			const TArray<FPlayCheckBurstShotEnd> Placed = FPlayCheckBurstManager::PlaceShotsEnded(Filmed, bRealtime);
 			if (TestEqual(FString::Printf(TEXT("placed (realtime=%d): both stops"), bRealtime ? 1 : 0), Placed.Num(), 2))
 			{
-				TestEqual(FString::Printf(TEXT("placed (realtime=%d): the stop before the camera update, on its own frame"), bRealtime ? 1 : 0),
+				TestEqual(FString::Printf(TEXT("placed (realtime=%d): the stop inside the world tick, on its own frame"), bRealtime ? 1 : 0),
 					Placed[0].FirstFrameAfter, FString(TEXT("frame_0000.png")));
-				TestEqual(FString::Printf(TEXT("placed (realtime=%d): the stop after it, on the next"), bRealtime ? 1 : 0),
+				TestEqual(FString::Printf(TEXT("placed (realtime=%d): the stop after the world tick, on the next"), bRealtime ? 1 : 0),
 					Placed[1].FirstFrameAfter, FString(TEXT("frame_0001.png")));
 			}
 		}
@@ -645,7 +648,8 @@ bool FPlayCheckShotEndDuringCaptureTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("shots_ended: first_mp4_frame_after is null on a screenshot run"),
 			ShotEndObject->HasTypedField<EJson::Null>(TEXT("first_mp4_frame_after")));
 		TestTrue(TEXT("shots_ended: the stop before the camera update"), (*ShotsEnded)[1]->AsObject()->GetBoolField(TEXT("ended_before_camera_update")));
-		TestFalse(TEXT("shots_ended: the stop after the camera update"), (*ShotsEnded)[2]->AsObject()->GetBoolField(TEXT("ended_before_camera_update")));
+		TestTrue(TEXT("shots_ended: the stop after the camera update, before the viewport draws"),
+			(*ShotsEnded)[2]->AsObject()->GetBoolField(TEXT("ended_before_camera_update")));
 		TestEqual(TEXT("shots_ended: the last stopped shot"), ShotsEnded->Last()->AsObject()->GetStringField(TEXT("reason")), FString(TEXT("stop requested")));
 	}
 

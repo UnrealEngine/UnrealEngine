@@ -230,8 +230,8 @@ struct FPlayCheckCaptureShotEnd
 {
 	GENERATED_BODY()
 
-	// What ended it: "budget spent", "stop requested", "restaged", "subject lost", "view target taken", "staged camera
-	// destroyed", "play world replaced" or "world deinitialized".
+	// What ended it: "budget spent", "stop requested", "restaged", "subject lost", "staged camera destroyed", "viewing
+	// controller replaced", "play world replaced" or "world deinitialized".
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Reason;
 

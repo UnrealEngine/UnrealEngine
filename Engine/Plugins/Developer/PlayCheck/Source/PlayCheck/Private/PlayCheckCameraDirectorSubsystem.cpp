@@ -25,11 +25,13 @@
 #include "PlayCheckModule.h"
 #include "PlayCheckNearClipArbiter.h"
 #include "PlayCheckPlayers.h"
+#include "PlayCheckStagedView.h"
 #include "Math/RotationMatrix.h"
 #include "RenderCore.h"
 #include "SceneView.h"
 #include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
+#include "WorldPartition/WorldPartitionSubsystem.h"
 
 // UFXSystemComponent (the base of Cascade and Niagara components) moved out of the Cascade header into
 // its own in UE6, when Cascade became a plugin.
@@ -97,9 +99,9 @@ void UPlayCheckCameraDirectorSubsystem::Deinitialize()
 	WorldPostActorTickHandle.Reset();
 
 	// The owning world is being cleaned up underneath this call. Its actors are not collected yet, so
-	// the controller and prior view target usually still resolve and are handed back as on StopShot,
-	// but either may be gone and must not be asserted on.
-	RestoreRecordedBaselines(TEXT("world deinitialized"), /*bOwningWorldStillLive=*/false);
+	// the controller and the staged camera usually still resolve, but either may be gone and must not
+	// be asserted on.
+	RestoreRecordedBaselines(TEXT("world deinitialized"));
 	Super::Deinitialize();
 }
 
@@ -392,7 +394,7 @@ bool UPlayCheckCameraDirectorSubsystem::StageCamera(USceneComponent* SubjectComp
 
 	// A second stage ends the first through the one teardown funnel, rather than growing a second
 	// staged camera that teardown would not know about.
-	if (bShotArmed || bViewTargetTaken)
+	if (bShotArmed || bViewStaged)
 	{
 		UE_LOGF(LogPlayCheck, Log,
 			"StageCamera: a shot was already armed -- ending it before staging the new one");
@@ -422,39 +424,35 @@ bool UPlayCheckCameraDirectorSubsystem::StageCamera(USceneComponent* SubjectComp
 	check(StagedCameraComponent);
 	ConfigureStagedCameraComponent(*StagedCameraComponent);
 
-	bPriorAutoManageActiveCameraTarget = PlayerController->bAutoManageActiveCameraTarget;
 	AActor* const ViewTargetBeforeShot = PlayerController->GetViewTarget();
 	PriorViewTarget = ViewTargetBeforeShot;
 
-	// The view target is the actor the renderer tests every owner-only primitive against, so a staged camera hides the old
-	// one's and draws its first-person ones without the first-person lens. Said once per stage, by name.
+	// The staged view is an observer's, so the player's owner-only primitives are hidden from it and its first-person ones lose
+	// the first-person lens. Said once per stage, by name.
 	PriorViewTargetPrimitives = CollectViewTargetPrimitives(*ViewTargetBeforeShot, *SpawnedCamera);
 	if (PriorViewTargetPrimitives.LosesFirstPersonView())
 	{
 		UE_LOGF(LogPlayCheck, Warning,
-			"StageCamera: the staged camera takes the view from '%ls', so this shot is not its first-person view: %ls. Film the player's own camera, without StageCamera, for the first-person view",
+			"StageCamera: the staged camera films '%ls' as an observer, so this shot is not its first-person view: %ls. Film the player's own camera, without StageCamera, for the first-person view",
 			*ViewTargetBeforeShot->GetName(), *PriorViewTargetPrimitives.Describe());
 	}
 
-	// Order matters and is proven. The flag goes false FIRST, or a respawn steals the camera back
-	// through one of the seven AutoManageActiveCameraTarget call sites (PlayerController.cpp:865,
-	// 923, 3612, 3616, 4986, 5828, 5838, 5842) between the two writes.
-	PlayerController->bAutoManageActiveCameraTarget = false;
-	// A server-side possess or unpossess (a death, a respawn) reaches a Play-As-Client player through
-	// ClientSetViewTarget, which ignores the flag above and honours only this one
-	// (PlayerController.cpp ClientSetViewTarget_Implementation).
-	check(PlayerController->PlayerCameraManager);
-	bPriorClientSimulatingViewTarget = PlayerController->PlayerCameraManager->bClientSimulatingViewTarget;
-	PlayerController->PlayerCameraManager->bClientSimulatingViewTarget = true;
-	// Plain SetViewTarget, never the blending variant: that one assigns BlendParams
-	// unconditionally (PlayerCameraManager.cpp:200, even on its no-op path), and :362 and
-	// :898-899 then read that member to decide whether to update the view target at all. This
-	// call never touches the transition params.
-	PlayerController->SetViewTarget(SpawnedCamera);
+	// Only the player's viewport draws from the staged camera. Its view target, its camera manager and everything that aims
+	// through them stay the player's, so the shot neither turns the player's aim nor is taken back by a respawn.
+	FPlayCheckModule::GetStagedView().Stage(*this, *PlayerController, *SpawnedCamera);
 
 	OwningController = PlayerController;
 	StagedCamera = SpawnedCamera;
-	bViewTargetTaken = true;
+	bViewStaged = true;
+	bStagedForLocalPlayer = PlayerController->GetLocalPlayer() != nullptr;
+
+	// A view target is a partitioned world's streaming source and the staged camera is not one, so it adds its own: the cells
+	// around a far subject load for the shot, and the player's own source keeps the cells around the player.
+	if (UWorldPartitionSubsystem* const WorldPartitionSubsystem = World->GetSubsystem<UWorldPartitionSubsystem>())
+	{
+		WorldPartitionSubsystem->RegisterStreamingSourceProvider(this);
+		StreamingSourceSubsystem = WorldPartitionSubsystem;
+	}
 
 	Subject = FPlayCheckCameraSubject();
 	Subject.SocketName = SocketName;
@@ -515,11 +513,10 @@ bool UPlayCheckCameraDirectorSubsystem::StageCamera(USceneComponent* SubjectComp
 	UpdateStagedCameraTransform();
 
 	UE_LOGF(LogPlayCheck, Log,
-		"StageCamera: armed -- camera='%ls' subject='%ls' socket='%ls' offset=%ls rotation=%ls frames=%d world_seconds=%.3f prior_view_target='%ls' prior_auto_manage=%d world='%ls'",
+		"StageCamera: armed -- camera='%ls' subject='%ls' socket='%ls' offset=%ls rotation=%ls frames=%d world_seconds=%.3f view_target='%ls' world='%ls'",
 		*SpawnedCamera->GetName(), *Subject.SubjectId, *SocketName.ToString(), *Offset.ToString(),
 		*OffsetRotation.ToString(), ClampedFrames, ClampedSeconds,
-		PriorViewTarget.IsValid() ? *PriorViewTarget->GetName() : TEXT("none"),
-		bPriorAutoManageActiveCameraTarget ? 1 : 0, *World->GetName());
+		PriorViewTarget.IsValid() ? *PriorViewTarget->GetName() : TEXT("none"), *World->GetName());
 	return true;
 }
 
@@ -946,24 +943,47 @@ bool UPlayCheckCameraDirectorSubsystem::TryReadReportedLens(FVector& OutLensLoca
 	OutLensRotation = FRotator::ZeroRotator;
 	OutFieldOfViewDegrees = -1.0;
 
-	const APlayerController* const PlayerController = OwningController.Get();
-	const bool bCameraManagerReachable =
-		PlayerController != nullptr && PlayerController->PlayerCameraManager != nullptr;
-	if (bCameraManagerReachable)
+	// ONE view read, and all three values come out of it together, so the position, the orientation and the field of view
+	// cannot disagree by having sampled different frames.
+	FMinimalViewInfo StagedView;
+	const bool bStagedViewRead = TryReadStagedView(StagedView);
+	if (bStagedViewRead)
 	{
-		// ONE cache-view read, and all three values come out of it together, so the position, the
-		// orientation and the field of view cannot disagree by having sampled different frames.
-		// Never the rig component: a project camera component writes its mode-stack result back
-		// onto its own transform every frame, so a component read returns last frame's output --
-		// and no static property has ever predicted a camera defect in this pipeline. The qualified
-		// call reads the engine cache directly; a project override may restrict who can call it.
-		const FMinimalViewInfo& CachedView =
-			PlayerController->PlayerCameraManager->APlayerCameraManager::GetCameraCacheView();
-		OutLensLocation = CachedView.Location;
-		OutLensRotation = CachedView.Rotation;
-		OutFieldOfViewDegrees = CachedView.FOV;
+		OutLensLocation = StagedView.Location;
+		OutLensRotation = StagedView.Rotation;
+		OutFieldOfViewDegrees = StagedView.FOV;
 	}
-	return bCameraManagerReachable;
+	return bStagedViewRead;
+}
+
+const ACameraActor* UPlayCheckCameraDirectorSubsystem::GetStagedCameraFor(const APlayerController& Controller) const
+{
+	return bViewStaged && OwningController.Get() == &Controller ? StagedCamera.Get() : nullptr;
+}
+
+bool UPlayCheckCameraDirectorSubsystem::GetStreamingSources(TArray<FWorldPartitionStreamingSource>& OutStreamingSources) const
+{
+	const ACameraActor* const Camera = StagedCamera.Get();
+	if (!bViewStaged || Camera == nullptr)
+	{
+		return false;
+	}
+	OutStreamingSources.Emplace(Camera->GetFName(), Camera->GetActorLocation(), Camera->GetActorRotation(), EStreamingSourceTargetState::Activated,
+		/*bInBlockOnSlowLoading=*/false, EStreamingSourcePriority::Default, /*bRemote=*/false);
+	return true;
+}
+
+bool UPlayCheckCameraDirectorSubsystem::TryReadStagedView(FMinimalViewInfo& OutView) const
+{
+	// The view FPlayCheckStagedView gives the player's viewport, taken from the staged camera the same way. The camera is
+	// PlayCheck's own and only the director moves it, so it already holds the pose this frame draws.
+	const ACameraActor* const Camera = StagedCamera.Get();
+	if (!bViewStaged || Camera == nullptr)
+	{
+		return false;
+	}
+	Camera->GetCameraComponent()->GetCameraView(0.0f, OutView);
+	return true;
 }
 
 double UPlayCheckCameraDirectorSubsystem::ResolveRequestedDistanceUu() const
@@ -1033,15 +1053,19 @@ TOptional<FPlayCheckShotProgress> UPlayCheckCameraDirectorSubsystem::GetArmedSho
 
 bool UPlayCheckCameraDirectorSubsystem::IsCameraUpdateStillToCome() const
 {
-	const UWorld& World = GetWorldRef();
-	const APlayerController* const ViewingController = OwningController.Get();
-	const APlayerCameraManager* const CameraManager = ViewingController != nullptr ? ViewingController->PlayerCameraManager.Get() : nullptr;
-	// UWorld::Tick advances TimeSeconds before its tick groups (LevelTick.cpp), and APlayerCameraManager::FillCameraCache
-	// stamps the cache with it, as a float, when UpdateCameraManager runs after the tickables. A paused world's time holds,
-	// so its stamp matches whether or not the camera has updated.
-	if (World.bInTick && !World.IsPaused() && CameraManager != nullptr)
+	// The staged view is read when the viewport draws, so an end before this frame's draw is shown by it.
+	if (bViewStaged)
 	{
-		return CameraManager->GetCameraCacheTime() != static_cast<float>(World.GetTimeSeconds());
+		const TOptional<bool> bDrawnThisFrame = FPlayCheckModule::GetStagedView().HasDrawnThisFrame(*this);
+		if (bDrawnThisFrame.IsSet())
+		{
+			return !bDrawnThisFrame.GetValue();
+		}
+	}
+	// Nothing draws the shot (no viewport): the world's tick, which comes before the draw, stands in for it.
+	if (GetWorldRef().bInTick)
+	{
+		return true;
 	}
 	return LastTickEngineFrame != GFrameCounter;
 }
@@ -1278,9 +1302,14 @@ void UPlayCheckCameraDirectorSubsystem::RecordFramingDiagnostics()
 	// ONE coherent snapshot for the whole measurement, so the view rect, the projection matrix and
 	// the pixel box cannot disagree by having sampled different sources. GetProjectionData returns
 	// false with no viewport or a zero-sized one (LocalPlayer.cpp:1150), which is a headless or
-	// nullrhi run -- "not measurable this frame", recorded and carried past, never asserted.
-	const bool bProjectionAvailable = bAnchorResolved && LocalPlayer != nullptr && Viewport != nullptr
-		&& LocalPlayer->GetProjectionData(Viewport, ProjectionData);
+	// nullrhi run -- "not measurable this frame", recorded and carried past, never asserted. It reads
+	// the staged view only inside the scoped read: everywhere else a projection is the player's.
+	bool bProjectionAvailable = false;
+	if (bAnchorResolved && LocalPlayer != nullptr && Viewport != nullptr)
+	{
+		const FPlayCheckStagedView::FScopedProjectionRead StagedProjectionRead(FPlayCheckModule::GetStagedView());
+		bProjectionAvailable = LocalPlayer->GetProjectionData(Viewport, ProjectionData);
+	}
 	if (bProjectionAvailable)
 	{
 		Shot.bInFrameMeasurable = true;
@@ -2227,7 +2256,7 @@ void UPlayCheckCameraDirectorSubsystem::Tick(float DeltaTime)
 			"UPlayCheckCameraDirectorSubsystem: the play world the shot was armed in was replaced after %d frames -- ending the shot",
 			Shot.FramesElapsed);
 		// The world the shot was armed in is gone, so everything it owned went with it.
-		RestoreRecordedBaselines(TEXT("play world replaced"), /*bOwningWorldStillLive=*/false);
+		RestoreRecordedBaselines(TEXT("play world replaced"));
 		return;
 	}
 
@@ -2250,28 +2279,16 @@ void UPlayCheckCameraDirectorSubsystem::Tick(float DeltaTime)
 		RestoreRecordedBaselines(TEXT("staged camera destroyed"));
 		return;
 	}
-	// Code that calls SetViewTarget directly passes both flags StageCamera set. The shot is then not
-	// what the player sees, and reporting it armed would pass off the project camera's footage as its.
+	// The staged view is drawn for the controller that viewed when the shot was staged. Once that controller is gone or has
+	// handed its player to another (a debug camera, a replaced controller), nothing draws the shot, so it ends rather than be
+	// reported armed while the footage shows the new controller's camera.
 	const APlayerController* const Controller = OwningController.Get();
-	if (Controller != nullptr && Controller->GetViewTarget() != StagedCamera.Get())
+	if (bStagedForLocalPlayer && (Controller == nullptr || Controller->GetLocalPlayer() == nullptr))
 	{
 		UE_LOGF(LogPlayCheck, Warning,
-			"UPlayCheckCameraDirectorSubsystem: the view target was taken by '%ls' after %d frames -- ending the shot and leaving the view there",
-			*GetNameSafe(Controller->GetViewTarget()), Shot.FramesElapsed);
-		// A blend away from the staged camera (SetViewTargetWithBlend, FrameActor) still reads it as the
-		// outgoing view, and the teardown below destroys it; unlocked, the camera manager would then swap
-		// the pawn in and start the blend from the gameplay camera. Locked, it blends from the staged
-		// camera's last view.
-		APlayerCameraManager* const CameraManager = Controller->PlayerCameraManager;
-		if (ensure(CameraManager != nullptr) && CameraManager->PendingViewTarget.Target != nullptr
-			&& CameraManager->ViewTarget.Target == StagedCamera.Get())
-		{
-			CameraManager->BlendParams.bLockOutgoing = true;
-			UE_LOGF(LogPlayCheck, Log,
-				"UPlayCheckCameraDirectorSubsystem: '%ls' is blending in from the staged camera, so the blend keeps the staged camera's last view as it goes",
-				*GetNameSafe(CameraManager->PendingViewTarget.Target));
-		}
-		RestoreRecordedBaselines(TEXT("view target taken"));
+			"UPlayCheckCameraDirectorSubsystem: the controller the shot was staged for no longer views its player after %d frames -- ending the shot",
+			Shot.FramesElapsed);
+		RestoreRecordedBaselines(TEXT("viewing controller replaced"));
 		return;
 	}
 	// Two clocks. The frame budget counts ticks; the seconds budget advances on the WORLD clock,
@@ -2331,23 +2348,21 @@ void UPlayCheckCameraDirectorSubsystem::Tick(float DeltaTime)
 	ApplyLensToStagedCamera();
 	LastDirectorTickFrame = GFrameCounter;
 
-	// The framing diagnostics are NOT recorded here: the camera manager has not consumed this
-	// transform yet, so its cache still describes the previous tick while the subject has already
-	// moved. OnWorldPostActorTick records them after the camera update, on every tick of an armed
-	// shot. Nothing reads them, so a tripped measurement cannot shorten, fail or alter this shot.
+	// The framing diagnostics are NOT recorded here: actors in later tick groups may still move the
+	// subject this tick. OnWorldPostActorTick records them once every actor has ticked, on every tick
+	// of an armed shot. Nothing reads them, so a tripped measurement cannot shorten, fail or alter this shot.
 }
 
 bool UPlayCheckCameraDirectorSubsystem::StopShot()
 {
-	const bool bHadSomethingToStop = bShotArmed || bViewTargetTaken;
+	const bool bHadSomethingToStop = bShotArmed || bViewStaged;
 	RestoreRecordedBaselines(TEXT("stop requested"));
 	return bHadSomethingToStop;
 }
 
-void UPlayCheckCameraDirectorSubsystem::RestoreRecordedBaselines(const TCHAR* const Reason,
-	const bool bOwningWorldStillLive)
+void UPlayCheckCameraDirectorSubsystem::RestoreRecordedBaselines(const TCHAR* const Reason)
 {
-	if (!bShotArmed && !bViewTargetTaken)
+	if (!bShotArmed && !bViewStaged)
 	{
 		return;
 	}
@@ -2355,77 +2370,28 @@ void UPlayCheckCameraDirectorSubsystem::RestoreRecordedBaselines(const TCHAR* co
 	const int32 FramesHeld = Shot.FramesElapsed;
 	const double WorldSecondsHeld = Shot.ElapsedWorldSeconds;
 
-	// Where the end falls against the camera, read while the shot still holds its controller.
+	// Where the end falls against the camera. A paused world's viewport still draws, so the end shows on its next frame
+	// whether or not the world is paused.
 	const UWorld& World = GetWorldRef();
-	const APlayerController* const ViewingController = OwningController.Get();
 	const bool bCameraUpdateStillToCome = IsCameraUpdateStillToCome();
-	const bool bCameraHeldByPause = World.IsPaused()
-		&& (ViewingController == nullptr || !ViewingController->ShouldPerformFullTickWhenPaused());
+	const bool bCameraHeldByPause = false;
 
 	// The measurement gate belongs to the shot that set it. Left set, a shot staged later in the same
 	// frame would be measured before its own director tick had placed its camera.
 	LastDirectorTickFrame = MAX_uint64;
 	LastMeasuredFrame = MAX_uint64;
 
-	if (bViewTargetTaken)
+	if (bViewStaged)
 	{
-		APlayerController* const PlayerController = OwningController.Get();
-		// Warned only where the world is still live. When it is not, the controller died WITH the
-		// world and its absence is the expected outcome. Never an ensure: gameplay and scripts
-		// destroy, respawn and re-possess pawns and controllers under a shot as a matter of course.
-		const bool bControllerReachable = PlayerController != nullptr;
-		if (!bControllerReachable && bOwningWorldStillLive)
-		{
-			UE_LOGF(LogPlayCheck, Warning,
-				"RestoreRecordedBaselines: the controller that owned the shot is gone while its world lives, so its auto-manage flag and view target cannot be handed back (reason=%ls)",
-				Reason);
-		}
-		if (bControllerReachable)
-		{
-			// The flag goes back FIRST, so the view-target restore below cannot itself be
-			// re-stolen. It is restored to the value RECORDED at acquire time:
-			// PlayerController.cpp:231 defaults it true, but a project may have set it false for
-			// its own reasons, and clobbering that is the same class of defect as restoring a
-			// time dilation to a hardcoded 1.0.
-			PlayerController->bAutoManageActiveCameraTarget = bPriorAutoManageActiveCameraTarget;
-			if (ensure(PlayerController->PlayerCameraManager))
-			{
-				PlayerController->PlayerCameraManager->bClientSimulatingViewTarget = bPriorClientSimulatingViewTarget;
-			}
-
-			// Same rule as the controller above: the prior view target belonged to the world that
-			// went away, so on that path its absence is expected rather than assertable.
-			AActor* const RestoredViewTarget = PriorViewTarget.Get();
-			const bool bViewTargetReachable = RestoredViewTarget != nullptr;
-			if (!bViewTargetReachable && bOwningWorldStillLive)
-			{
-				UE_LOGF(LogPlayCheck, Warning,
-					"RestoreRecordedBaselines: the pre-stage view target no longer exists (a pawn that died or respawned under the shot), so the project's camera cannot be handed back (reason=%ls)",
-					Reason);
-			}
-			// Not when another live actor took the view since: it chose where the player looks, and
-			// handing back the pre-stage target would take that away again. A destroyed staged camera
-			// leaves GetViewTarget on the dead camera or on the controller itself, which still hands back.
-			const AActor* const LiveViewTarget = PlayerController->GetViewTarget();
-			const bool bAnotherActorHoldsView = IsValid(LiveViewTarget) && LiveViewTarget != StagedCamera.Get()
-				&& LiveViewTarget != PlayerController;
-			if (bViewTargetReachable && !bAnotherActorHoldsView)
-			{
-				PlayerController->SetViewTarget(RestoredViewTarget);
-			}
-
-			UE_LOGF(LogPlayCheck, Log,
-				"RestoreRecordedBaselines: handed back auto_manage=%d view_target='%ls'",
-				bPriorAutoManageActiveCameraTarget ? 1 : 0,
-				RestoredViewTarget != nullptr ? *RestoredViewTarget->GetName() : TEXT("none"));
-		}
-		else
-		{
-			UE_LOGF(LogPlayCheck, Log,
-				"RestoreRecordedBaselines: the controller that owned the shot is gone (reason=%ls owning_world_still_live=%d), so its auto-manage flag and view target die with it -- there is nothing left to hand back to",
-				Reason, bOwningWorldStillLive ? 1 : 0);
-		}
+		// The player's view target was never taken, so there is nothing to hand back: its viewport draws from its own camera
+		// again from the next frame.
+		FPlayCheckModule::GetStagedView().Unstage(*this);
 	}
+	if (UWorldPartitionSubsystem* const WorldPartitionSubsystem = StreamingSourceSubsystem.Get())
+	{
+		WorldPartitionSubsystem->UnregisterStreamingSourceProvider(this);
+	}
+	StreamingSourceSubsystem.Reset();
 
 	ACameraActor* const Camera = StagedCamera.Get();
 	if (Camera != nullptr)
@@ -2461,7 +2427,8 @@ void UPlayCheckCameraDirectorSubsystem::RestoreRecordedBaselines(const TCHAR* co
 	ShotEnd.bCameraHeldByPause = bCameraHeldByPause;
 
 	bShotArmed = false;
-	bViewTargetTaken = false;
+	bViewStaged = false;
+	bStagedForLocalPlayer = false;
 	StagedCamera.Reset();
 	PriorViewTarget.Reset();
 	OwningController.Reset();
@@ -2533,12 +2500,7 @@ FString UPlayCheckCameraDirectorSubsystem::GetShotStatus() const
 
 	FVector ReportedLensLocation = FVector::ZeroVector;
 
-	// The lens readback is taken from the camera manager's CACHED VIEW, never off the rig
-	// component: a project camera component writes its mode-stack result back onto itself every
-	// frame, so a component read returns last frame's output. It is computed here in C++ because
-	// APlayerCameraManager::GetCameraCacheView is NOT a UFUNCTION (PlayerCameraManager.h:331) and
-	// no probe can reach it from Python -- GetFOVAngle, GetCameraLocation and GetCameraRotation
-	// are the only reflected accessors, and one of them serves as an independent cross-check.
+	// The lens readback is the view the staged view draws, read the way it reads it.
 	double ReportedFieldOfViewDegrees = 0.0;
 	double ReportedAspectRatio = 0.0;
 	bool bReportedConstrainAspectRatio = false;
@@ -2546,27 +2508,24 @@ FString UPlayCheckCameraDirectorSubsystem::GetShotStatus() const
 	double ReportedOrthoWidthUu = 0.0;
 	double ReportedOrthoNearUu = 0.0;
 	double ReportedNearClipEffectiveUu = 0.0;
-	if (PlayerController != nullptr && PlayerController->PlayerCameraManager != nullptr)
+	FMinimalViewInfo StagedView;
+	if (TryReadStagedView(StagedView))
 	{
-		ReportedLensLocation = PlayerController->PlayerCameraManager->GetCameraLocation();
-
-		// Qualified for the same reason as in TryReadReportedLens.
-		const FMinimalViewInfo& CachedView =
-			PlayerController->PlayerCameraManager->APlayerCameraManager::GetCameraCacheView();
-		ReportedFieldOfViewDegrees = CachedView.FOV;
+		ReportedLensLocation = StagedView.Location;
+		ReportedFieldOfViewDegrees = StagedView.FOV;
 		// AspectRatio describes the frame only while the constraint is in force. Unconstrained, it
 		// stays at the 16:9 class default and the renderer ignores it; the shape actually drawn is
 		// framing_diagnostics.in_frame.view_rect. So the flag is published beside the ratio, read
 		// from the same view.
-		ReportedAspectRatio = CachedView.AspectRatio;
-		bReportedConstrainAspectRatio = CachedView.bConstrainAspectRatio;
-		bReportedProjectionIsOrthographic = CachedView.ProjectionMode == ECameraProjectionMode::Orthographic;
-		ReportedOrthoWidthUu = CachedView.OrthoWidth;
-		ReportedOrthoNearUu = CachedView.OrthoNearClipPlane;
+		ReportedAspectRatio = StagedView.AspectRatio;
+		bReportedConstrainAspectRatio = StagedView.bConstrainAspectRatio;
+		bReportedProjectionIsOrthographic = StagedView.ProjectionMode == ECameraProjectionMode::Orthographic;
+		ReportedOrthoWidthUu = StagedView.OrthoWidth;
+		ReportedOrthoNearUu = StagedView.OrthoNearClipPlane;
 		// The engine's OWN resolution rule applied to the ACTUAL view. Reading the global back
 		// would prove only that the harness can read its own variable; this number is what
 		// proves the near plane reached the renderer.
-		ReportedNearClipEffectiveUu = CachedView.GetFinalPerspectiveNearClipPlane();
+		ReportedNearClipEffectiveUu = StagedView.GetFinalPerspectiveNearClipPlane();
 	}
 
 	// The anchor is recomputed here rather than cached from the last tick, so the number a probe
@@ -2589,7 +2548,7 @@ FString UPlayCheckCameraDirectorSubsystem::GetShotStatus() const
 
 	// Facts only, no verdict. The caller judges.
 	return FString::Printf(
-		TEXT("{\"armed\":%s,\"world\":\"%s\",\"staged_camera\":\"%s\",\"staged_camera_location_uu\":[%.3f,%.3f,%.3f],\"staged_camera_rotation_deg\":[%.3f,%.3f,%.3f],\"reported_lens_location_uu\":[%.3f,%.3f,%.3f],\"subject_id\":\"%s\",\"subject_component\":\"%s\",\"socket\":\"%s\",\"use_world_transform\":%s,\"offset_uu\":[%.3f,%.3f,%.3f],\"offset_rotation_deg\":[%.3f,%.3f,%.3f],\"frames_elapsed\":%d,\"frames_budget\":%d,\"world_seconds_elapsed\":%.3f,\"seconds_budget\":%.3f,\"anchor\":\"%s\",\"anchor_location_uu\":[%.3f,%.3f,%.3f],\"anchor_offset_uu\":[%.3f,%.3f,%.3f],\"anchor_offset_is_world_space\":%s,\"framing_radius_uu\":%.4f,\"orbit_radius_uu\":%.4f,\"orbit_arc_requested_deg\":%.4f,\"orbit_arc_travelled_deg\":%.4f,\"orbit_elevation_deg\":%.4f,\"orbit_bearing_deg\":%.4f,\"orbit_aim_offset_deg\":[%.4f,%.4f,%.4f],\"fov_deg\":%.4f,\"aspect_ratio\":%.4f,\"constrain_aspect\":%s,\"projection_is_orthographic\":%s,\"ortho_width_uu\":%.4f,\"ortho_near_uu\":%.4f,\"near_clip_effective_uu\":%.4f,\"near_clip_global_uu\":%.4f,\"near_clip_baseline_recorded\":%s,\"near_clip_prior_uu\":%.4f,\"near_clip_applied_uu\":%.4f,\"subject_lost_policy\":\"%s\",\"subject_loss_log_count\":%d,\"subject_identity_changed\":%s,\"subject_identity_changed_at_frame\":%d,\"anchor_frozen\":%s,\"last_shot\":{\"present\":%s,\"subject_id\":\"%s\",\"frames_elapsed\":%d,\"world_seconds_elapsed\":%.3f,\"orbit_radius_uu\":%.4f,\"orbit_arc_requested_deg\":%.4f,\"orbit_arc_travelled_deg\":%.4f,\"subject_loss_log_count\":%d,\"end_reason\":\"%s\"},\"framing_diagnostics\":%s,\"view_target_taken\":%s,\"prior_auto_manage\":%s,\"prior_view_target\":\"%s\"}"),
+		TEXT("{\"armed\":%s,\"world\":\"%s\",\"staged_camera\":\"%s\",\"staged_camera_location_uu\":[%.3f,%.3f,%.3f],\"staged_camera_rotation_deg\":[%.3f,%.3f,%.3f],\"reported_lens_location_uu\":[%.3f,%.3f,%.3f],\"subject_id\":\"%s\",\"subject_component\":\"%s\",\"socket\":\"%s\",\"use_world_transform\":%s,\"offset_uu\":[%.3f,%.3f,%.3f],\"offset_rotation_deg\":[%.3f,%.3f,%.3f],\"frames_elapsed\":%d,\"frames_budget\":%d,\"world_seconds_elapsed\":%.3f,\"seconds_budget\":%.3f,\"anchor\":\"%s\",\"anchor_location_uu\":[%.3f,%.3f,%.3f],\"anchor_offset_uu\":[%.3f,%.3f,%.3f],\"anchor_offset_is_world_space\":%s,\"framing_radius_uu\":%.4f,\"orbit_radius_uu\":%.4f,\"orbit_arc_requested_deg\":%.4f,\"orbit_arc_travelled_deg\":%.4f,\"orbit_elevation_deg\":%.4f,\"orbit_bearing_deg\":%.4f,\"orbit_aim_offset_deg\":[%.4f,%.4f,%.4f],\"fov_deg\":%.4f,\"aspect_ratio\":%.4f,\"constrain_aspect\":%s,\"projection_is_orthographic\":%s,\"ortho_width_uu\":%.4f,\"ortho_near_uu\":%.4f,\"near_clip_effective_uu\":%.4f,\"near_clip_global_uu\":%.4f,\"near_clip_baseline_recorded\":%s,\"near_clip_prior_uu\":%.4f,\"near_clip_applied_uu\":%.4f,\"subject_lost_policy\":\"%s\",\"subject_loss_log_count\":%d,\"subject_identity_changed\":%s,\"subject_identity_changed_at_frame\":%d,\"anchor_frozen\":%s,\"last_shot\":{\"present\":%s,\"subject_id\":\"%s\",\"frames_elapsed\":%d,\"world_seconds_elapsed\":%.3f,\"orbit_radius_uu\":%.4f,\"orbit_arc_requested_deg\":%.4f,\"orbit_arc_travelled_deg\":%.4f,\"subject_loss_log_count\":%d,\"end_reason\":\"%s\"},\"framing_diagnostics\":%s,\"view_staged\":%s,\"prior_view_target\":\"%s\"}"),
 		bShotArmed ? TEXT("true") : TEXT("false"),
 		World != nullptr ? *World->GetName() : TEXT(""),
 		Camera != nullptr ? *Camera->GetName() : TEXT(""),
@@ -2636,7 +2595,6 @@ FString UPlayCheckCameraDirectorSubsystem::GetShotStatus() const
 		LastCompletedShot.OrbitRadius, LastCompletedShot.OrbitTotalArcDegrees,
 		LastCompletedShot.OrbitArcTravelledDegrees, LastCompletedShot.SubjectLossLogCount, *LastEnd.Reason,
 		*FramingDiagnostics,
-		bViewTargetTaken ? TEXT("true") : TEXT("false"),
-		bPriorAutoManageActiveCameraTarget ? TEXT("true") : TEXT("false"),
+		bViewStaged ? TEXT("true") : TEXT("false"),
 		PriorTarget != nullptr ? *PriorTarget->GetName() : TEXT(""));
 }

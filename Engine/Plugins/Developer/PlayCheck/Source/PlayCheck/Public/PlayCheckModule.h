@@ -16,6 +16,7 @@ class FPlayCheckNearClipArbiter;
 class FPlayCheckOverlayRegistry;
 class FPlayCheckRenderModes;
 class FPlayCheckSessionControl;
+class FPlayCheckStagedView;
 
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogPlayCheck, Log, All);
 
@@ -82,6 +83,10 @@ public:
 	// (PlayCheckNearClipArbiter.h, private to this module). Asserts like Get().
 	static FPlayCheckNearClipArbiter& GetNearClipArbiter();
 
+	// Draws staged shots in their players' viewports (PlayCheckStagedView.h, private to this module). Registered with the
+	// engine on first use, since the module starts before the engine does. Asserts like Get().
+	static FPlayCheckStagedView& GetStagedView();
+
 	// The per-client render modes of the play session (PlayCheckRenderModes.h, private to this module; callers
 	// outside it go through UE::PlayCheck::SetRenderMode). Asserts like Get().
 	static FPlayCheckRenderModes& GetRenderModes();
@@ -133,6 +138,8 @@ private:
 	TUniquePtr<FPlayCheckOverlayRegistry> OverlayRegistry;
 	TUniquePtr<FPlayCheckInputDisplay> InputDisplay;
 	TUniquePtr<FPlayCheckNearClipArbiter> NearClipArbiter;
+	// Shared because the engine's extension list holds it weakly.
+	TSharedPtr<FPlayCheckStagedView, ESPMode::ThreadSafe> StagedView;
 	TUniquePtr<FPlayCheckRenderModes> RenderModes;
 	TUniquePtr<FPlayCheckSessionControl> SessionControl;
 	TArray<uint64> WatchedTokens;

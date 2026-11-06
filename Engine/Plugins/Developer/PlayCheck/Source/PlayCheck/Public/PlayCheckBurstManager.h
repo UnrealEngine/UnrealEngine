@@ -78,9 +78,10 @@ struct FPlayCheckTimeDilationRecord;
 // a verdict is read as a verdict on the shot within one session.
 struct FPlayCheckFrameCameraSample
 {
-	// Straight off APlayerCameraManager::GetCameraCacheView, in Unreal units and degrees. Never
-	// off the rig component: a project camera component writes its mode-stack result back onto
-	// its own transform every frame, so a component read returns last frame's output.
+	// The view the frame was drawn through, in Unreal units and degrees: a staged shot's camera, else
+	// straight off APlayerCameraManager::GetCameraCacheView. Never off a project's rig component: it
+	// writes its mode-stack result back onto its own transform every frame, so a component read
+	// returns last frame's output.
 	FVector Location = FVector::ZeroVector;
 	FRotator Rotation = FRotator::ZeroRotator;
 	float FieldOfViewDegrees = -1.0f;

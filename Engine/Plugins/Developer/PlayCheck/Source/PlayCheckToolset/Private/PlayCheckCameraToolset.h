@@ -74,7 +74,7 @@ struct FPlayCheckStagedShot
 	UPROPERTY()
 	FPlayCheckPlayerRef Player;
 
-	/** The staged camera's actor name, the view target DescribeViewTarget reports. */
+	/** The staged camera's actor name, which DescribeViewTarget reports as the camera the player's view draws from. */
 	UPROPERTY()
 	FString StagedCamera;
 
@@ -90,15 +90,15 @@ struct FPlayCheckStagedShot
 	UPROPERTY()
 	int64 StartFrame = 0;
 
-	/** Primitives the replaced view target owns that the engine draws only for their owner's view, as Actor.Component: hidden from this shot. A first-person weapon is the usual one; film the player's own camera, without StageCamera, to see it. */
+	/** Primitives the player's view target owns that the engine draws only for their owner's view, as Actor.Component: hidden from this shot, which films as an observer. A first-person weapon is the usual one; film the player's own camera, without StageCamera, to see it. */
 	UPROPERTY()
 	TArray<FString> HiddenOwnerOnly;
 
-	/** First-person primitives the replaced view target owns that are not owner-only, as Actor.Component: drawn in this shot at their true place and size, without the first-person field of view and scale. */
+	/** First-person primitives the player's view target owns that are not owner-only, as Actor.Component: drawn in this shot at their true place and size, without the first-person field of view and scale. */
 	UPROPERTY()
 	TArray<FString> FirstPersonUnscaled;
 
-	/** Primitives the replaced view target owns that its own view never draws (a first-person character's world-space body), as Actor.Component: drawn in this shot. */
+	/** Primitives the player's view target owns that its own view never draws (a first-person character's world-space body), as Actor.Component: drawn in this shot. */
 	UPROPERTY()
 	TArray<FString> OwnerNoSeeShown;
 };
@@ -152,12 +152,13 @@ public:
 		int32 SubjectPlayer = -1, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
-	 * Spawns a capture-owned camera holding a rigid offset to a subject, and takes the view target. The lens
+	 * Spawns a capture-owned camera holding a rigid offset to a subject, and draws the player's view from it. The player
+	 * keeps its own view target, so its aim, shots and throws still follow its own camera. The lens
 	 * inherits the subject's orientation, turned by Rotation: it looks the way the subject faces, not at the subject, so an
 	 * offset alone can film open sky. To aim it at the subject from that bearing, follow with OrbitSubject with a zero arc.
 	 * When the budget runs out mid-capture the footage cuts back to the game's camera,
-	 * so budget past the capture's end. Calling it while a shot is armed restages. Taking the view target stops the
-	 * engine drawing the pawn's owner-only meshes (a first-person weapon), and each shot's HiddenOwnerOnly names them;
+	 * so budget past the capture's end. Calling it while a shot is armed restages. The shot films as an observer: the
+	 * engine hides the pawn's owner-only meshes (a first-person weapon), and each shot's HiddenOwnerOnly names them;
 	 * to film a first-person view, use the player's own camera without StageCamera.
 	 * @param ActorClass The subject's actor class.
 	 * @param Offset Offset from the subject in its own frame, in cm: with SocketName empty the actor's (x forward, y right, z up), e.g. {x:-400, y:0, z:80} for behind and above. With SocketName, the socket's or bone's own frame, which rarely matches the actor's (a character's mesh is usually turned 90 degrees, and each bone has its own); place the lens with OrbitSubject instead.
@@ -239,8 +240,8 @@ public:
 	static bool SetAspectConstraint(bool bConstrain, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
-	 * Ends the shot and restores everything it took: the view target, the project's camera management,
-	 * and the near clip plane. The staged camera is destroyed.
+	 * Ends the shot: the player's view draws from its own camera again, the near clip plane is restored,
+	 * and the staged camera is destroyed.
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client.
 	 * @return True when at least one targeted player had a shot armed, false when none had.
 	 */
