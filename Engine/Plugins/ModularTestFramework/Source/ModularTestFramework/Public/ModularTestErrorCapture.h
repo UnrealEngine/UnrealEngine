@@ -54,15 +54,13 @@ public:
 
 	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
-		if (Verbosity == ELogVerbosity::Warning && !bCaptureWarningLogs)
-		{
-			return;
-		}
-
 		if (Verbosity != ELogVerbosity::Error && Verbosity != ELogVerbosity::Warning)
 		{
 			return;
 		}
+
+		// With warning capture off, a warning still reaches the test that declared it expected, so the tally advances.
+		const bool bWarningOutsideCapture = Verbosity == ELogVerbosity::Warning && !bCaptureWarningLogs;
 
 		// Recording allocates and can itself log; re-entering would recurse through the shim and double-record.
 		bool& bInsideCapture = InsideCaptureFlag();
@@ -73,10 +71,17 @@ public:
 
 		TGuardValue<bool> ReentrancyGuard(bInsideCapture, true);
 
-		UModularTest* Test = CurrentTest.load(std::memory_order_acquire);
+		// Pins the test for this call: a detach that lands after the load below waits for in-flight writers, so the test outlives them.
+		FInFlightWriter InFlight(InFlightWriters);
+
+		UModularTest* Test = CurrentTest.load(std::memory_order_seq_cst);
 		if (!Test)
 		{
-			TryDeferredCapture(Message, Verbosity, Category);
+			if (!bWarningOutsideCapture)
+			{
+				TryDeferredCapture(Message, Verbosity, Category);
+			}
+
 			return;
 		}
 
@@ -86,9 +91,12 @@ public:
 			return;
 		}
 
+		const FString TaggedMessage = FString::Printf(TEXT("[%ls] %ls"), *Category.ToString(), Message);
+
+		// Both suspend scopes outrank an expectation: a muted warning neither records nor advances a tally, whatever the capture setting.
 		if (FrameworkSuspendCount.load(std::memory_order_relaxed) > 0)
 		{
-			if (!bFrameworkDropMarkerLogged.exchange(true, std::memory_order_relaxed))
+			if (!bWarningOutsideCapture && !bFrameworkDropMarkerLogged.exchange(true, std::memory_order_relaxed))
 			{
 				LogUnattributed(FString::Printf(TEXT("[muted:framework] first record this test: [%ls] %ls"), *Category.ToString(), Message));
 			}
@@ -96,11 +104,24 @@ public:
 			return;
 		}
 
-		const FString TaggedMessage = FString::Printf(TEXT("[%ls] %ls"), *Category.ToString(), Message);
-
 		if (TestSuspendCount.load(std::memory_order_relaxed) > 0)
 		{
-			RecordCaptured(Test, SuppressedCount, MaxCapturedSuppressed, TaggedMessage, FString::Printf(TEXT("%ls %ls"), SuspendedPrefix, *TaggedMessage), SuppressedCapMarker, SuppressedBehavior);
+			if (!bWarningOutsideCapture)
+			{
+				RecordCaptured(Test, SuppressedCount, MaxCapturedSuppressed, TaggedMessage, FString::Printf(TEXT("%ls %ls"), SuspendedPrefix, *TaggedMessage), SuppressedCapMarker, SuppressedBehavior);
+			}
+
+			return;
+		}
+
+		if (bWarningOutsideCapture)
+		{
+			// Same precedence as the capture path below: an ignored category never tallies, declared or not.
+			if (!WarningIgnoredCategories.Contains(Category) && !IgnoredCategories.Contains(Category) && Test->IsExpectedErrorMessage(TaggedMessage))
+			{
+				Test->AddWarning(TaggedMessage);
+			}
+
 			return;
 		}
 
@@ -108,6 +129,13 @@ public:
 		{
 			if (WarningIgnoredCategories.Contains(Category) || IgnoredCategories.Contains(Category))
 			{
+				return;
+			}
+
+			// A declared expectation tallies through AddWarning and records nothing; the ambient path below would drop it without the tally.
+			if (Test->IsExpectedErrorMessage(TaggedMessage))
+			{
+				Test->AddWarning(TaggedMessage);
 				return;
 			}
 
@@ -153,7 +181,18 @@ public:
 		if (Test == nullptr)
 		{
 			// Reset on attach, not detach: an in-flight writer holding the old test must keep its tolerance or a droppable error records as a hard failure.
-			CurrentTest.store(nullptr, std::memory_order_release);
+			CurrentTest.store(nullptr, std::memory_order_seq_cst);
+
+			// A writer that loaded the old test before that store finishes within its one call; the test it holds must not be
+			// torn down before then. This thread cannot be waiting on itself, so a detach from inside the capture skips the wait.
+			if (!InsideCaptureFlag())
+			{
+				while (InFlightWriters.load(std::memory_order_seq_cst) > 0)
+				{
+					FPlatformProcess::YieldThread();
+				}
+			}
+
 			return;
 		}
 
@@ -199,6 +238,7 @@ public:
 		}
 
 		TGuardValue<bool> ReentrancyGuard(bInsideCapture, true);
+		FInFlightWriter InFlight(InFlightWriters);
 
 		// Re-raised ensures (AutoRTFM replay, crash-report echoes) pass pre-formatted multi-line text in the raw-arg slots; records stay single-line.
 		FString EnsureMessage = FString::Printf(TEXT("Ensure failed: %hs [%hs:%d] %s"), Expr, File, Line, Msg ? Msg : TEXT(""));
@@ -206,7 +246,7 @@ public:
 		EnsureMessage.ReplaceInline(TEXT("\n"), TEXT(" "));
 		EnsureMessage.ReplaceInline(TEXT("\t"), TEXT(" "));
 
-		UModularTest* Test = CurrentTest.load(std::memory_order_acquire);
+		UModularTest* Test = CurrentTest.load(std::memory_order_seq_cst);
 		if (!Test)
 		{
 			// Buffered for a failing suite phase AND logged: the gap marker must survive even if the window is discarded.
@@ -250,6 +290,23 @@ public:
 	static MODULARTESTFRAMEWORK_API void ResumeActive(EMTFSuppressionOwner Owner);
 
 private:
+	// Counts the writers between their load of CurrentTest and their last use of it; a detach waits for zero.
+	struct FInFlightWriter
+	{
+		explicit FInFlightWriter(std::atomic<int32>& InCount)
+			: Count(InCount)
+		{
+			Count.fetch_add(1, std::memory_order_seq_cst);
+		}
+
+		~FInFlightWriter()
+		{
+			Count.fetch_sub(1, std::memory_order_seq_cst);
+		}
+
+		std::atomic<int32>& Count;
+	};
+
 	std::atomic<int32>& SuspendCountFor(EMTFSuppressionOwner Owner)
 	{
 		return Owner == EMTFSuppressionOwner::Framework ? FrameworkSuspendCount : TestSuspendCount;
@@ -294,6 +351,7 @@ private:
 	static constexpr const TCHAR* SuppressedCapMarker = TEXT("[muted:cap] (additional muted entries suppressed)");
 	static constexpr const TCHAR* AmbientCapMarker = TEXT("(additional warning-level log entries suppressed)");
 	std::atomic<UModularTest*> CurrentTest{nullptr};
+	std::atomic<int32> InFlightWriters{0};
 	std::atomic<int32> CapturedCount{0};
 	std::atomic<int32> SuppressedCount{0};
 	std::atomic<int32> AmbientWarningCount{0};

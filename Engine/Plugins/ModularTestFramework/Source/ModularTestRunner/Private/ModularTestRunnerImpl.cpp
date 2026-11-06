@@ -1813,12 +1813,21 @@ FModularTestUnmountPlan FModularTestRunner::ComputeUnmountPlan(const TArray<FMod
 
 	// Collect violating companions, then refuse every matched target that lists one.
 	TMap<FModularTestUnresolvedPluginRef, FString> ViolationsByCompanion;
+	TSet<FModularTestUnresolvedPluginRef> SelfListedCompanions;
 	for (const FModularTestUnresolvedPluginRef& Companion : TentativeDroppable)
 	{
 		const FModularTestUnmountPluginFacts Facts = GetCompanionFacts(Companion);
 
 		if (!Facts.bKnown)
 		{
+			continue;
+		}
+
+		// The runner never mounted a production plugin that lists itself, so it is neither droppable nor a reason to refuse.
+		// An ExplicitlyLoaded plugin that names itself was mounted like any other companion and drops like one.
+		if (Facts.bSelfListed && !Facts.bExplicitlyLoaded)
+		{
+			SelfListedCompanions.Add(Companion);
 			continue;
 		}
 
@@ -1865,6 +1874,17 @@ FModularTestUnmountPlan FModularTestRunner::ComputeUnmountPlan(const TArray<FMod
 
 	// Recompute with accepted targets only; shrinking drops cannot introduce new violations.
 	Plan.DroppableCompanions = ComputeDroppable(AcceptedRecords);
+
+	// A self-listed plugin stays loaded, but no remaining parent needs its tests, so its registrations go the way an unload's would.
+	for (const FModularTestUnresolvedPluginRef& Companion : Plan.DroppableCompanions)
+	{
+		if (SelfListedCompanions.Contains(Companion))
+		{
+			Plan.SelfListedCompanionsToForget.Add(Companion);
+		}
+	}
+
+	Plan.DroppableCompanions.RemoveAll([&SelfListedCompanions](const FModularTestUnresolvedPluginRef& Companion) { return SelfListedCompanions.Contains(Companion); });
 
 	for (const FModularTestRegisteredParentRecord& Record : RegisteredParents)
 	{
@@ -2140,6 +2160,10 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 
 		Facts.bKnown = true;
 		Facts.bExplicitlyLoaded = Plugin->GetDescriptor().bExplicitlyLoaded;
+		if (const FModularTestConfig* OwnConfig = FModularTestConfigRegistry::Get().FindByParentPlugin(Plugin->GetName()))
+		{
+			Facts.bSelfListed = UE::MTF::IsSelfListedTestPlugin(*Plugin, *OwnConfig);
+		}
 		Facts.bCanContainVerse = Plugin->CanContainVerse();
 		{
 			FString UnusedPluginUrl;
@@ -2177,6 +2201,16 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 		if (const TSharedRef<IModularTestResolvedPluginHandle>* Handle = ActiveHandles.Find(Companion))
 		{
 			RetainedHandles.Add(Companion, *Handle);
+		}
+	}
+
+	// Nothing to unload for these, and the rediscovery below early-outs on an empty config set without reaching the registry
+	// Clear(), so their entries would outlive the parent unless dropped here.
+	for (const FModularTestUnresolvedPluginRef& Companion : Plan.SelfListedCompanionsToForget)
+	{
+		if (const TSharedRef<IModularTestResolvedPluginHandle>* Handle = ActiveHandles.Find(Companion))
+		{
+			FModularTestRegistry::Get().RemoveCompanion((*Handle)->GetResolvedName());
 		}
 	}
 

@@ -602,6 +602,15 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// The shim's expectation mirror must answer like the engine's set, which keeps one entry per pattern string.
+UCLASS()
+class USelfTest_ExpectedMirrorReplacesSamePattern : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // The escalation knob: Drop attaches nothing to the test (ensures fall back to the log marker), Error fails it.
 UCLASS()
 class USelfTest_SuppressedBehaviorKnob : public UModularTest

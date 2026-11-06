@@ -4,11 +4,23 @@
 
 #include "E2E/MTFEnv.h"
 #include "E2E/ModularTestE2ESuite.h"
+#include "ModularSpecInternal.h"
 #include "ModularTestLog.h"
 #include "ModularTestSuite.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularSpec)
+
+namespace UE::MTF::Private
+{
+	bool HasRemainingMember(const TArray<FString>& MemberPaths, const TArray<FString>& RemainingEnabledPaths)
+	{
+		return MemberPaths.ContainsByPredicate([&RemainingEnabledPaths](const FString& MemberPath)
+		{
+			return RemainingEnabledPaths.Contains(MemberPath);
+		});
+	}
+}
 
 void UModularSpec::PostInitProperties()
 {
@@ -36,7 +48,11 @@ void UModularSpec::PostInitProperties()
 
 void UModularSpec::Describe(const FString& Desc, TFunction<void()> InnerFn)
 {
+	ScopeStack.Last().bDeclaredContent = true;
+
 	PushDescription(Desc);
+	ScopeStack.Add(FScopeHooks{ NextScopeOrdinal++, GetDescription() });
+
 	const int32 OriginalBeforeEachCount = BeforeEachStack.Num();
 	const int32 OriginalAfterEachCount = AfterEachStack.Num();
 
@@ -48,17 +64,45 @@ void UModularSpec::Describe(const FString& Desc, TFunction<void()> InnerFn)
 	ensureMsgf(OriginalAfterEachCount <= AfterEachStack.Num(), TEXT("UModularSpec::Describe: AfterEachStack underflow inside '%ls'"), *Desc);
 	AfterEachStack.SetNum(OriginalAfterEachCount, EAllowShrinking::No);
 
+	FScopeHooks ClosedScope = ScopeStack.Pop();
+
+	if (!ClosedScope.AfterAll.IsEmpty())
+	{
+		ScopesWithAfterAll.Add(MoveTemp(ClosedScope));
+	}
+
 	PopDescription();
 }
 
 bool UModularSpec::IsTestComplete_Implementation()
 {
-	return bLatentTestComplete;
+	if (!PumpLatentCommands())
+	{
+		return false;
+	}
+
+	// Done may have fired on another thread; the It completes here, on the game thread, after the queue has drained.
+	if (LatentDone.IsValid() && LatentDone->bDone.load(std::memory_order_acquire))
+	{
+		bLatentTestComplete = true;
+	}
+
+	if (!bLatentTestComplete)
+	{
+		return false;
+	}
+
+	// The It parked its AfterEach stack so the hooks observe the state its latent commands left behind.
+	RunDeferredAfterEach();
+
+	// AfterEach may itself queue commands; the phase stays open until they have run.
+	return !HasQueuedLatentCommands();
 }
 
 void UModularSpec::It(const FString& Name, TFunction<void()> Body)
 {
 	PushDescription(Name);
+	RegisterItInOpenScopes();
 
 	if (bIsDiscoveryMode)
 	{
@@ -68,25 +112,19 @@ void UModularSpec::It(const FString& Name, TFunction<void()> Body)
 	{
 		ensureAlwaysMsgf(bLatentTestComplete, TEXT("bLatentTestComplete was false when test '%s' started!"), *Name);
 
-		bool bSetupOk = true;
-		for (int32 Index = 0; Index < BeforeEachStack.Num(); ++Index)
-		{
-			BeforeEachStack[Index]();
-			if (HasFatalFailure())
-			{
-				bSetupOk = false;
-				break;
-			}
-		}
-
-		if (bSetupOk)
+		if (RunBeforeHooksForCurrentIt())
 		{
 			Body();
 		}
 
-		for (int32 Index = AfterEachStack.Num() - 1; Index >= 0; --Index)
+		// A fatal failure in the body ends the It here, so only a live queue defers AfterEach behind the commands.
+		if (HasQueuedLatentCommands() && !HasFatalFailure())
 		{
-			AfterEachStack[Index]();
+			ParkAfterEach();
+		}
+		else
+		{
+			RunAfterEachStack(AfterEachStack);
 		}
 	}
 
@@ -96,6 +134,7 @@ void UModularSpec::It(const FString& Name, TFunction<void()> Body)
 void UModularSpec::LatentIt(const FString& Name, TFunction<void(TFunction<void()>)> Body)
 {
 	PushDescription(Name);
+	RegisterItInOpenScopes();
 
 	if (bIsDiscoveryMode)
 	{
@@ -105,46 +144,35 @@ void UModularSpec::LatentIt(const FString& Name, TFunction<void(TFunction<void()
 	{
 		ensureAlwaysMsgf(bLatentTestComplete, TEXT("bLatentTestComplete was false when test '%s' started!"), *Name);
 
-		bool bSetupOk = true;
-		for (int32 Index = 0; Index < BeforeEachStack.Num(); ++Index)
-		{
-			BeforeEachStack[Index]();
-			if (HasFatalFailure())
-			{
-				bSetupOk = false;
-				break;
-			}
-		}
-
-		if (bSetupOk)
+		if (RunBeforeHooksForCurrentIt())
 		{
 			bLatentTestComplete = false;
-			Body([WeakThis = TWeakObjectPtr<UModularSpec>(this), bDoneFired = MakeShared<bool>(false), LatentAfterEachStack = AfterEachStack]()
+			ParkAfterEach();
+
+			LatentDone = MakeShared<FLatentDoneState>();
+			LatentDone->ItPath = TestIdToExecute;
+
+			Body([DoneState = LatentDone]()
 			{
-				if (*bDoneFired)
+				if (DoneState->CallCount.fetch_add(1, std::memory_order_acq_rel) > 0)
 				{
 					ensureAlwaysMsgf(false, TEXT("LatentIt Done() called more than once -- ignoring duplicate call."));
 					return;
 				}
-				*bDoneFired = true;
 
-				if (UModularSpec* Spec = WeakThis.Get();
-					ensureAlways(Spec))
+				// The It already ended (phase timeout, or the flow moved on); nothing is left for this Done to complete.
+				if (DoneState->bAbandoned.load(std::memory_order_acquire))
 				{
-					for (int32 Index = LatentAfterEachStack.Num() - 1; Index >= 0; --Index)
-					{
-						LatentAfterEachStack[Index]();
-					}
-					Spec->bLatentTestComplete = true;
+					UE_LOGF(LogModularTest, Display, "LatentIt Done() for '%ls' arrived after its It ended; ignored.", *DoneState->ItPath);
+					return;
 				}
+
+				DoneState->bDone.store(true, std::memory_order_release);
 			});
 		}
 		else
 		{
-			for (int32 Index = AfterEachStack.Num() - 1; Index >= 0; --Index)
-			{
-				AfterEachStack[Index]();
-			}
+			RunAfterEachStack(AfterEachStack);
 		}
 	}
 
@@ -159,6 +187,25 @@ void UModularSpec::BeforeEach(TFunction<void()> Body)
 void UModularSpec::AfterEach(TFunction<void()> Body)
 {
 	AfterEachStack.Push(Body);
+}
+
+void UModularSpec::BeforeAll(TFunction<void()> Body)
+{
+	FScopeHooks& Scope = ScopeStack.Last();
+
+	// The covered It runs while Define is still being read, so a hook declared after it could never have covered it.
+	if (Scope.bDeclaredContent && !bIsDiscoveryMode)
+	{
+		const FString ScopeLabel = Scope.Path.IsEmpty() ? GetClass()->GetName() : Scope.Path;
+		RequireTrue(FString::Printf(TEXT("BeforeAll of '%ls' is declared before the scope's first It or nested Describe"), *ScopeLabel), false);
+	}
+
+	Scope.BeforeAll.Push(MoveTemp(Body));
+}
+
+void UModularSpec::AfterAll(TFunction<void()> Body)
+{
+	ScopeStack.Last().AfterAll.Push(MoveTemp(Body));
 }
 
 void UModularSpec::xDescribe(const FString&, TFunction<void()>)
@@ -180,11 +227,8 @@ void UModularSpec::EnumerateTestPaths(TArray<FString>& OutPaths)
 {
 	bIsDiscoveryMode = true;
 	DiscoveredPathsOut = &OutPaths;
-	Description.Reset();
-	BeforeEachStack.Reset();
-	AfterEachStack.Reset();
 
-	Define();
+	RunDefinition();
 
 	bIsDiscoveryMode = false;
 	DiscoveredPathsOut = nullptr;
@@ -192,15 +236,152 @@ void UModularSpec::EnumerateTestPaths(TArray<FString>& OutPaths)
 
 void UModularSpec::RunPath(const FString& Path)
 {
+	AbandonLatentDone();
 	TestIdToExecute = Path;
+	bLatentTestComplete = true;
+	bAfterEachDeferred = false;
+	DeferredAfterEachStack.Reset();
+
+	RunDefinition();
+
+	TestIdToExecute.Reset();
+}
+
+void UModularSpec::RunAfterAllForFinishedScopes(const TArray<FString>& RemainingEnabledPaths)
+{
+	for (const FScopeHooks& Scope : ScopesWithAfterAll)
+	{
+		// A BeforeAll that failed stopped partway, so its AfterAll has no known state to undo.
+		const bool bOwed = TouchedScopes.Contains(Scope.Ordinal) && !LeftScopes.Contains(Scope.Ordinal) && !FailedScopes.Contains(Scope.Ordinal);
+		if (!bOwed || UE::MTF::Private::HasRemainingMember(Scope.MemberPaths, RemainingEnabledPaths))
+		{
+			continue;
+		}
+
+		LeftScopes.Add(Scope.Ordinal);
+
+		for (int32 Index = Scope.AfterAll.Num() - 1; Index >= 0; --Index)
+		{
+			Scope.AfterAll[Index]();
+		}
+	}
+}
+
+void UModularSpec::RunDefinition()
+{
 	Description.Reset();
 	BeforeEachStack.Reset();
 	AfterEachStack.Reset();
-	bLatentTestComplete = true;
+	ScopeStack.Reset();
+	ScopesWithAfterAll.Reset();
+	NextScopeOrdinal = 0;
+	ScopeStack.Add(FScopeHooks{ NextScopeOrdinal++ });
 
 	Define();
 
-	TestIdToExecute.Reset();
+	FScopeHooks RootScope = ScopeStack.Pop();
+
+	if (!RootScope.AfterAll.IsEmpty())
+	{
+		ScopesWithAfterAll.Add(MoveTemp(RootScope));
+	}
+}
+
+void UModularSpec::RegisterItInOpenScopes()
+{
+	const FString Path = GetDescription();
+
+	for (FScopeHooks& Scope : ScopeStack)
+	{
+		Scope.MemberPaths.Add(Path);
+	}
+
+	ScopeStack.Last().bDeclaredContent = true;
+}
+
+bool UModularSpec::RunBeforeHooksForCurrentIt()
+{
+	for (const FScopeHooks& Scope : ScopeStack)
+	{
+		TouchedScopes.Add(Scope.Ordinal);
+
+		// Its BeforeAll failed for an earlier It; running this It would exercise broken setup and report an unrelated failure.
+		if (FailedScopes.Contains(Scope.Ordinal))
+		{
+			const FString ScopeLabel = Scope.Path.IsEmpty() ? GetClass()->GetName() : Scope.Path;
+			RequireTrue(FString::Printf(TEXT("BeforeAll of '%ls' passed earlier in this run, so '%ls' can run"), *ScopeLabel, *TestIdToExecute), false);
+			return false;
+		}
+
+		if (Scope.BeforeAll.IsEmpty() || EnteredScopes.Contains(Scope.Ordinal))
+		{
+			continue;
+		}
+
+		EnteredScopes.Add(Scope.Ordinal);
+
+		for (const TFunction<void()>& Hook : Scope.BeforeAll)
+		{
+			Hook();
+
+			if (HasFatalFailure())
+			{
+				FailedScopes.Add(Scope.Ordinal);
+				return false;
+			}
+		}
+	}
+
+	for (int32 Index = 0; Index < BeforeEachStack.Num(); ++Index)
+	{
+		BeforeEachStack[Index]();
+
+		if (HasFatalFailure())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void UModularSpec::RunAfterEachStack(const TArray<TFunction<void()>>& Stack)
+{
+	for (int32 Index = Stack.Num() - 1; Index >= 0; --Index)
+	{
+		Stack[Index]();
+	}
+}
+
+void UModularSpec::ParkAfterEach()
+{
+	bAfterEachDeferred = true;
+	DeferredAfterEachStack = AfterEachStack;
+}
+
+void UModularSpec::RunDeferredAfterEach()
+{
+	if (!bAfterEachDeferred)
+	{
+		return;
+	}
+
+	bAfterEachDeferred = false;
+	AbandonLatentDone();
+
+	const TArray<TFunction<void()>> Deferred = MoveTemp(DeferredAfterEachStack);
+	DeferredAfterEachStack.Reset();
+
+	RunAfterEachStack(Deferred);
+}
+
+void UModularSpec::AbandonLatentDone()
+{
+	if (LatentDone.IsValid())
+	{
+		LatentDone->bAbandoned.store(true, std::memory_order_release);
+		LatentDone.Reset();
+	}
 }
 
 void UModularSpec::PushDescription(const FString& Desc)

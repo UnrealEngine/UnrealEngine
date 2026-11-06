@@ -787,6 +787,34 @@ int32 FModularTestExecutor::CountApplicableTests() const
 	return ApplicableCount;
 }
 
+TArray<FString> FModularTestExecutor::CollectUndispatchedInnerSpecPaths(const UModularTest* Spec) const
+{
+	TArray<FString> Remaining;
+
+	for (const TPair<FString, FString>& PathPair : FullPathToInnerSpecPath)
+	{
+		if (TestPathToTest.FindRef(PathPair.Key).Get() == Spec && !DispatchedPathsThisPass.Contains(PathPair.Key))
+		{
+			Remaining.Add(PathPair.Value);
+		}
+	}
+
+	return Remaining;
+}
+
+void FModularTestExecutor::DropLeftoverLatentCommands(const UModularTest* Test)
+{
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+
+	if (Framework.IsLatentCommandQueueEmpty())
+	{
+		return;
+	}
+
+	UE_LOGF(LogModularTest, Display, "[Executor] Dropping latent command(s) still queued after '%ls'.", Test ? *Test->GetDisplayName().ToString() : TEXT("<unknown>"));
+	Framework.DequeueAllCommands();
+}
+
 void FModularTestExecutor::GetTests(TArray<FAutomationTestInfo>& OutTests) const
 {
 	const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
@@ -868,15 +896,19 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		UE_LOGF(LogModularTest, Warning, "[Executor] Prior flow still active when ExecuteTest called; cancelling.");
 		EmitCancelledEnd();
 		CurrentFlow->CancelFlow();
+		DropLeftoverLatentCommands(CurrentTest.Get());
 	}
 
 	ClearLivePhase();
 	LiveCurrentTestPath = FullTestPath;
 
-	// IAutomationControllerManager::CurrentTestPass is private with no public accessor; duplicate dispatch is the only signal available to the worker.
-	if (DispatchedPathsThisPass.Contains(FullTestPath))
+	// IAutomationControllerManager::CurrentTestPass is private with no public accessor; duplicate dispatch is the only signal available
+	// to the worker. A completed run is a boundary too: the Session Frontend reuses this executor for its next run, and the cached
+	// objects carry per-pass state (a spec's scope hooks) that the new run must not inherit.
+	if (bPassBoundaryPending || DispatchedPathsThisPass.Contains(FullTestPath))
 	{
-		UE_LOGF(LogModularTest, Display, "[Executor] Pass boundary: re-dispatch of '%ls' - rebuilding cached Test/Suite UObjects.", *FullTestPath);
+		UE_LOGF(LogModularTest, Display, "[Executor] Pass boundary (%ls '%ls') - rebuilding cached Test/Suite UObjects.", bPassBoundaryPending ? TEXT("new run starting at") : TEXT("re-dispatch of"), *FullTestPath);
+		bPassBoundaryPending = false;
 
 		CurrentTestScope.Reset();
 		CurrentTest.Reset();
@@ -1186,12 +1218,16 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	Flow->QueueFunction(TEXT("OnBeforeTest"))
 		.BindLambda([this, StrongTest, WeakNewSuite]()
 		{
+			UModularTest* Test = StrongTest.Get();
+
+			// Attached for every dispatch: a skipped It still runs AfterAll, and an error logged there belongs to this row.
+			ErrorCapture->SetCurrentTest(Test);
+
 			if (bSkipped)
 			{
 				return;
 			}
-			UModularTest* Test = StrongTest.Get();
-			ErrorCapture->SetCurrentTest(Test);
+
 			if (UModularTestSuite* Suite = WeakNewSuite.Get())
 			{
 				Suite->OnBeforeTest(Test);
@@ -1238,7 +1274,17 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 					FlowHandle,
 					[StrongTest, IsComplete]() { UModularTest* Test = StrongTest.Get(); return !Test || Test->HasFatalFailure() || IsComplete(Test); },
 					PhaseTimeout,
-					[StrongTest, Name]() { if (UModularTest* Test = StrongTest.Get()) { Test->AddError(FString::Printf(TEXT("%ls phase timed out"), *Name)); } });
+					[this, StrongTest, Name]()
+					{
+						UModularTest* Test = StrongTest.Get();
+						if (Test)
+						{
+							Test->AddError(FString::Printf(TEXT("%ls phase timed out"), *Name));
+						}
+
+						// Every later phase pumps the same queue, so a phase that ran out of time must not hand its commands on.
+						DropLeftoverLatentCommands(Test);
+					});
 			});
 	};
 
@@ -1278,6 +1324,21 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		},
 		[](UModularTest* Test) { return Test->IsTestComplete(); });
 
+	// Whatever ended RunTest, the It is over here. A fatal failure raised between polls and the hard timeout never reach
+	// IsTestComplete, so the spec's parked AfterEach runs from this step instead, after the It's leftover commands are dropped.
+	Flow->QueueFunction(TEXT("CloseIt"))
+		.BindLambda([this, StrongTest]()
+		{
+			UModularSpec* Spec = Cast<UModularSpec>(StrongTest.Get());
+			if (bSkipped || Spec == nullptr || !Spec->bAfterEachDeferred)
+			{
+				return;
+			}
+
+			DropLeftoverLatentCommands(Spec);
+			Spec->RunDeferredAfterEach();
+		});
+
 	// Framework-owned per-test reset; skipping it after a fatal failure leaks the failed test's state (pending join-in-progress, extra clients) into the next test.
 	QueuePhase(TEXT("EndTest"),
 		[](UModularTest* Test, UModularTestSuite* Suite)
@@ -1305,10 +1366,17 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 					Suite->OnAfterTest(StrongTest.Get());
 				}
 			}
+
 			if (UModularSpec* Spec = Cast<UModularSpec>(StrongTest.Get()))
 			{
+				// A skipped It left OnBeforeTest before the suite was bound, yet it can still close a scope whose AfterAll needs the suite.
+				Spec->BoundSuite = WeakNewSuite;
+				Spec->RunAfterAllForFinishedScopes(CollectUndispatchedInnerSpecPaths(Spec));
 				Spec->BoundSuite.Reset();
 			}
+
+			// After AfterAll, so a command queued by a hook is dropped with the rest instead of running under the next test.
+			DropLeftoverLatentCommands(StrongTest.Get());
 			ErrorCapture->SetCurrentTest(nullptr);
 		});
 
@@ -1331,6 +1399,7 @@ void FModularTestExecutor::Cleanup()
 		EmitCancelledEnd();
 		CurrentFlow->CancelFlow();
 		CurrentFlow.Reset();
+		DropLeftoverLatentCommands(CurrentTest.Get());
 	}
 
 	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
@@ -1872,6 +1941,22 @@ void FModularTestExecutor::FinishAndReport()
 			return;
 		}
 
+		// AfterAll can run for a skipped It that closes its scope. What it recorded is judged like a dispatched test's record, so
+		// an error it logged or raised, or an expectation it left unmet, fails this row with the usual bookkeeping instead of
+		// vanishing behind the skip; a clean AfterAll leaves the row skipped.
+		if (SkipTest && SkipTest->Shim)
+		{
+			SkipTest->Shim->DrainPendingCapturedRecords();
+
+			// Query form: the shared report appends the unmet-expectation entries itself, once.
+			const bool bMetExpected = SkipTest->Shim->HasMetExpectedMessages(ELogVerbosity::Warning, /*bQueryOnly*/ true);
+			if (SkipTest->HasUnexpectedErrors() || !bMetExpected)
+			{
+				ReportTestOutcome(SkipTest, MoveTemp(Info));
+				return;
+			}
+		}
+
 		++NumSkipped;
 		Info.bSuccessful = true;
 		const FString SkipMessage = CurrentSkipReason.IsEmpty() ? FString(TEXT("Skipped")) : FString::Printf(TEXT("Skipped: %ls"), *CurrentSkipReason);
@@ -1884,6 +1969,11 @@ void FModularTestExecutor::FinishAndReport()
 	UModularTest* Test = CurrentTest.Get();
 	check(Test); // OnFlowComplete only fires on natural completion; CurrentTest is still live.
 
+	ReportTestOutcome(Test, MoveTemp(Info));
+}
+
+void FModularTestExecutor::ReportTestOutcome(UModularTest* Test, FAutomationTestExecutionInfo&& Info)
+{
 	Test->Shim->DrainPendingCapturedRecords();
 
 	const FString TestName = Test->GetDisplayName().ToString();
@@ -2268,6 +2358,7 @@ void FModularTestExecutor::HandleOnTestsComplete()
 	// A run that completes with zero dispatches never reaches the run-start block that normally clears this.
 	bRunDispatchQueued = false;
 	DispatchedPathsThisPass.Reset();
+	bPassBoundaryPending = true;
 	LastExclusionSignature.Reset();
 
 	// Emit summary inline so external shutdown (e.g. -ExecCmds Quit) cannot preempt OnEndFrame and lose it. Inline [MTF-SuiteLifecycle-FAIL] log already surfaces each teardown failure.

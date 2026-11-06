@@ -10,9 +10,14 @@
 	"EnabledByDefault": false,
 	"TestPlugin": true,
 	"TestConfig":
-	{
-		"TestPlugin": "ModularTestFrameworkTests"
-	},
+	[
+		{
+			"TestPlugin": "ModularTestFrameworkTests"
+		},
+		{
+			"TestPlugin": "ModularTestFramework"
+		}
+	],
 	"Modules": [
 		{
 			"Name": "ModularTestFramework",

@@ -204,6 +204,9 @@ struct FModularTestUnmountPluginFacts
 {
 	bool bKnown = false;
 	bool bExplicitlyLoaded = false;
+
+	// Its own TestConfig names it. The plan spares it only when it is also not ExplicitlyLoaded, because the runner never mounted such a plugin.
+	bool bSelfListed = false;
 	bool bCanContainVerse = false;
 	bool bIsGameFeature = false;
 	FString NonReloadableModule;
@@ -215,6 +218,9 @@ struct FModularTestUnmountPlan
 	TArray<FModularTestUnresolvedPluginRef> RemainingUnion;
 	TArray<FModularTestUnresolvedPluginRef> DroppableCompanions;
 	TMap<FModularTestUnresolvedPluginRef, TArray<int32>> ParentResultIndicesByCompanion;
+
+	// Self-listed companions the runner never mounted: their plugins stay loaded, but their test registrations go with their parents.
+	TArray<FModularTestUnresolvedPluginRef> SelfListedCompanionsToForget;
 };
 
 struct FModularTestUnmountResult

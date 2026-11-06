@@ -2209,6 +2209,45 @@ private:
 	bool bHadValue = false;
 	bool bEngineConfigWasDirty = false;
 };
+
+// Scoped bCaptureWarningLogs override for stack-local captures; the capture reads the bool once in its constructor.
+class FScopedWarningCaptureConfig
+{
+public:
+	explicit FScopedWarningCaptureConfig(bool bCaptureWarnings)
+	{
+		FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni);
+		bEngineConfigWasDirty = EngineConfig && EngineConfig->Dirty;
+		bHadValue = GConfig->GetBool(Section, Key, bSavedValue, GEngineIni);
+
+		GConfig->SetBool(Section, Key, bCaptureWarnings, GEngineIni);
+	}
+
+	~FScopedWarningCaptureConfig()
+	{
+		if (bHadValue)
+		{
+			GConfig->SetBool(Section, Key, bSavedValue, GEngineIni);
+		}
+		else
+		{
+			GConfig->RemoveKey(Section, Key, GEngineIni);
+		}
+
+		FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni);
+		if (EngineConfig)
+		{
+			EngineConfig->Dirty = bEngineConfigWasDirty;
+		}
+	}
+
+private:
+	static constexpr const TCHAR* Section = TEXT("/Script/Engine.AutomationTestSettings");
+	static constexpr const TCHAR* Key = TEXT("bCaptureWarningLogs");
+	bool bHadValue = false;
+	bool bSavedValue = false;
+	bool bEngineConfigWasDirty = false;
+};
 #endif // WITH_MODULAR_TEST_RUNNER
 
 void USelfTest_ConfigCategoryDowngradedOnlyWhenTolerant::RunTest_Implementation(UModularTestSuite* Suite)
@@ -2543,6 +2582,31 @@ void USelfTest_SuppressedWarningCap::RunTest_Implementation(UModularTestSuite* S
 	Capture.SetCurrentTest(nullptr);
 #else
 	AddError(TEXT("Suppressed-cap test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_ExpectedMirrorReplacesSamePattern::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	// With warning capture off, the mirror alone decides whether a warning reaches the test.
+	FScopedWarningCaptureConfig CaptureOff(false);
+	FErrorLogCapture DarkCapture;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	DarkCapture.SetCurrentTest(Inner);
+
+	// Same pattern string, different matching: the engine keeps only the second registration.
+	Inner->AddExpectedError(TEXT("mirror probe"), EAutomationExpectedErrorFlags::Contains, 1, /*bIsRegex*/ true);
+	Inner->AddExpectedError(TEXT("mirror probe"), EAutomationExpectedErrorFlags::Exact, 1, /*bIsRegex*/ false);
+
+	AssertTrue(TEXT("The replaced Contains pattern is gone from the mirror"), !Inner->IsExpectedErrorMessage(TEXT("[LogMTFSelfTestWarning] mirror probe happened")));
+
+	DarkCapture.Serialize(TEXT("mirror probe happened"), ELogVerbosity::Warning, FName(TEXT("LogMTFSelfTestWarning")));
+	AssertEqual_Int(TEXT("A warning the engine would not expect records nothing"), Inner->GetExecutionInfo().GetWarningTotal(), 0);
+
+	DarkCapture.SetCurrentTest(nullptr);
+#else
+	AddError(TEXT("Expected-mirror test requires WITH_MODULAR_TEST_RUNNER"));
 #endif
 }
 
@@ -5360,11 +5424,12 @@ void USelfTest_TestConfig_Spec::Define()
 					const FModularTestConfig* DepConfig = State->Configs.Find(TEXT("ModularTestFramework"));
 					if (DepConfig)
 					{
-						TEST_ASSERT_TRUE(TEXT("Dep config has entries"), DepConfig->Entries.Num() > 0);
-						if (DepConfig->Entries.Num() > 0)
+						// The framework also lists itself, and the merge does not promise entry order, so find the companion by name.
+						const FModularTestConfigEntry* CompanionEntry = DepConfig->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests")));
+						TEST_ASSERT_TRUE(TEXT("Dep config names the companion"), CompanionEntry != nullptr);
+						if (CompanionEntry)
 						{
-							TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin matches"), DepConfig->Entries[0].TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
-							TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin resolves"), State->ResolvedNameCache.ResolvePluginName(DepConfig->Entries[0].TestPlugin), TEXT("ModularTestFrameworkTests"));
+							TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin resolves"), State->ResolvedNameCache.ResolvePluginName(CompanionEntry->TestPlugin), TEXT("ModularTestFrameworkTests"));
 						}
 					}
 
@@ -5372,11 +5437,8 @@ void USelfTest_TestConfig_Spec::Define()
 
 					TArray<FString> FrameworkCompanions;
 					State->PluginToTestCompanion.MultiFind(TEXT("ModularTestFramework"), FrameworkCompanions);
-					TEST_ASSERT_TRUE(TEXT("PluginToTestCompanion gained ModularTestFramework entry"), FrameworkCompanions.Num() > 0);
-					if (FrameworkCompanions.Num() > 0)
-					{
-						TEST_ASSERT_EQUAL_STRING(TEXT("PluginToTestCompanion maps ModularTestFramework to ModularTestFrameworkTests"), FrameworkCompanions[0], TEXT("ModularTestFrameworkTests"));
-					}
+					TEST_ASSERT_TRUE(TEXT("PluginToTestCompanion maps ModularTestFramework to ModularTestFrameworkTests"), FrameworkCompanions.Contains(TEXT("ModularTestFrameworkTests")));
+					TEST_ASSERT_TRUE(TEXT("PluginToTestCompanion also carries the framework's self entry"), FrameworkCompanions.Contains(TEXT("ModularTestFramework")));
 
 					TArray<FString> SeedCompanions;
 					State->PluginToTestCompanion.MultiFind(TEXT("ModularTestRunnerEditor"), SeedCompanions);

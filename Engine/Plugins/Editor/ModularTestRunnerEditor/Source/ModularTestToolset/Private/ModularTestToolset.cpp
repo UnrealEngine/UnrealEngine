@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "E2E/MTFE2ETest.h"
 #include "ModularTest.h"
+#include "ModularTestConfigRegistry.h"
 #include "ModularTestDiscovery.h"
 #include "ModularTestLiveStatus.h"
 #include "ModularTestRunner.h"
@@ -241,9 +242,35 @@ namespace
 		}
 
 		const TSharedPtr<IPlugin> CompanionPlugin = IPluginManager::Get().FindPlugin(TestCompanionPluginName);
-		if (!CompanionPlugin.IsValid() || !FModularTestRunner::IsTestCompanionPlugin(*CompanionPlugin))
+		if (!CompanionPlugin.IsValid())
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a test companion plugin."), *TestCompanionPluginName));
+			return false;
+		}
+
+		FModularTestConfigRegistry::Get().EnsureBuilt();
+		const FModularTestConfig* OwnConfig = FModularTestConfigRegistry::Get().FindByParentPlugin(TestCompanionPluginName);
+		const bool bSelfListed = OwnConfig && UE::MTF::IsSelfListedTestPlugin(*CompanionPlugin, *OwnConfig);
+
+		// Fixtures may be generated into a production plugin that carries its own tests, not only into a companion.
+		if (!FModularTestRunner::IsTestCompanionPlugin(*CompanionPlugin) && !bSelfListed)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is neither a test companion plugin nor a plugin that lists itself as its test plugin."), *TestCompanionPluginName));
+			return false;
+		}
+
+		// The resolver's admission rule, applied before anything is written: a self-listed plugin this process does not run is skipped at discovery.
+		const UE::MTF::EMTFCompanionAdmission Admission = UE::MTF::ClassifyCompanionAdmission(CompanionPlugin->GetDescriptor().bExplicitlyLoaded, bSelfListed, CompanionPlugin->IsEnabled() && CompanionPlugin->IsMounted());
+		if (Admission == UE::MTF::EMTFCompanionAdmission::SelfListedNotEnabled)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' lists itself as its test plugin but is not enabled in this editor, so a fixture written into it could not be discovered."), *TestCompanionPluginName));
+			return false;
+		}
+
+		// Python discovery derives a test's package from the plugin's content mount; a fixture in a plugin without one runs but never registers.
+		if (!CompanionPlugin->CanContainContent())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' cannot contain content, so a Python fixture written into it could not be discovered."), *TestCompanionPluginName));
 			return false;
 		}
 

@@ -3,12 +3,14 @@
 #include "MTFPluginMount.h"
 
 #include "Algo/TopologicalSort.h"
+#include "Containers/VersePath.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "IModularTestContentPreparer.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
+#include "ModularTestConfig.h"
 #include "ModularTestLog.h"
 #include "ModuleDescriptor.h"
 #include "Modules/ModuleManager.h"
@@ -37,6 +39,55 @@ namespace UE::MTF
 		}
 
 		return false;
+	}
+
+	EMTFCompanionAdmission ClassifyCompanionAdmission(bool bExplicitlyLoaded, bool bNamesItselfAsTestPlugin, bool bEnabledAndMounted)
+	{
+		if (bExplicitlyLoaded)
+		{
+			return EMTFCompanionAdmission::Companion;
+		}
+
+		if (!bNamesItselfAsTestPlugin)
+		{
+			return EMTFCompanionAdmission::MissingExplicitlyLoaded;
+		}
+
+		return bEnabledAndMounted ? EMTFCompanionAdmission::SelfListed : EMTFCompanionAdmission::SelfListedNotEnabled;
+	}
+
+	bool DoesConfigNameParentAsTestPlugin(const FModularTestConfig& Config, const FString& ParentName, TFunctionRef<FString(const FModularTestUnresolvedPluginRef&)> ResolvePluginName)
+	{
+		for (const FModularTestConfigEntry& Entry : Config.Entries)
+		{
+			if (ResolvePluginName(Entry.TestPlugin) == ParentName)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	bool IsSelfListedTestPlugin(const IPlugin& Plugin, const FModularTestConfig& OwnConfig)
+	{
+		const FString PluginName = Plugin.GetName();
+
+		UE::Core::FVersePath PluginVersePath;
+		const bool bHasVersePath = UE::Core::FVersePath::TryMake(PluginVersePath, Plugin.GetDescriptor().VersePath);
+
+		// An entry spelled as the plugin's own Verse path resolves to the plugin; anything else compares as written.
+		return DoesConfigNameParentAsTestPlugin(OwnConfig, PluginName, [&PluginName, &PluginVersePath, bHasVersePath](const FModularTestUnresolvedPluginRef& Ref)
+		{
+			UE::Core::FVersePath RefPath;
+
+			if (bHasVersePath && UE::Core::FVersePath::TryMake(RefPath, Ref.ToString()) && RefPath == PluginVersePath)
+			{
+				return PluginName;
+			}
+
+			return Ref.ToString();
+		});
 	}
 
 	bool PrepareTestCompanionContent(const IPlugin& Plugin, FString& OutError)

@@ -214,7 +214,7 @@ void UModularTest::Setup_Implementation(UModularTestSuite* Suite)
 
 bool UModularTest::IsSetupComplete_Implementation()
 {
-	return true;
+	return PumpLatentCommands();
 }
 
 void UModularTest::RunTest_Implementation(UModularTestSuite* Suite)
@@ -223,7 +223,7 @@ void UModularTest::RunTest_Implementation(UModularTestSuite* Suite)
 
 bool UModularTest::IsTestComplete_Implementation()
 {
-	return true;
+	return PumpLatentCommands();
 }
 
 void UModularTest::Teardown_Implementation(UModularTestSuite* Suite)
@@ -232,7 +232,7 @@ void UModularTest::Teardown_Implementation(UModularTestSuite* Suite)
 
 bool UModularTest::IsTeardownComplete_Implementation()
 {
-	return true;
+	return PumpLatentCommands();
 }
 
 float UModularTest::GetPhaseTimeout_Implementation() const
@@ -344,6 +344,11 @@ void UModularTest::AddMessage(const FString& Message)
 #endif
 }
 
+void UModularTest::AddInfo(const FString& Message)
+{
+	AddMessage(Message);
+}
+
 void UModularTest::AddCapturedRecord(const FString& MatchText, const FString& RecordText, bool bAsError)
 {
 #if WITH_MODULAR_TEST_RUNNER
@@ -359,6 +364,33 @@ void UModularTest::AddExpectedError(const FString& Pattern, int32 Occurrences)
 	Shim->AddExpectedError(Pattern, EAutomationExpectedErrorFlags::Contains, Occurrences);
 	Shim->MirrorExpectedError(Pattern, EAutomationExpectedErrorFlags::Contains, Occurrences);
 #endif
+}
+
+void UModularTest::AddExpectedError(const FString& Pattern, EAutomationExpectedErrorFlags::MatchType MatchType, int32 Occurrences, bool bIsRegex)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	Shim->AddExpectedError(Pattern, MatchType, Occurrences, bIsRegex);
+	Shim->MirrorExpectedError(Pattern, MatchType, Occurrences, bIsRegex);
+#endif
+}
+
+void UModularTest::AddExpectedMessage(const FString& Pattern, ELogVerbosity::Type Verbosity, EAutomationExpectedMessageFlags::MatchType MatchType, int32 Occurrences, bool bIsRegex)
+{
+	if (Verbosity != ELogVerbosity::Error && Verbosity != ELogVerbosity::Warning && Verbosity != ELogVerbosity::All)
+	{
+		AddError(FString::Printf(TEXT("AddExpectedMessage('%s'): the log capture only sees Warning and Error records, so a %s expectation can never be met"), *Pattern, ToString(Verbosity)));
+		return;
+	}
+
+#if WITH_MODULAR_TEST_RUNNER
+	Shim->AddExpectedMessage(Pattern, Verbosity, MatchType, Occurrences, bIsRegex);
+	Shim->MirrorExpectedMessage(Pattern, Verbosity, MatchType, Occurrences, bIsRegex);
+#endif
+}
+
+void UModularTest::AddExpectedMessage(const FString& Pattern, EAutomationExpectedMessageFlags::MatchType MatchType, int32 Occurrences, bool bIsRegex)
+{
+	AddExpectedMessage(Pattern, ELogVerbosity::All, MatchType, Occurrences, bIsRegex);
 }
 
 bool UModularTest::IsExpectedErrorMessage(const FString& Message) const
@@ -551,6 +583,83 @@ void UModularTest::RequireEqual_Float(const FString& What, float Actual, float E
 	{
 		bFatalFailure = true;
 	}
+#endif
+}
+
+bool UModularTest::TestTrue(const FString& What, bool Value)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	return Shim->TestTrue(What, Value);
+#else
+	return Value;
+#endif
+}
+
+bool UModularTest::TestFalse(const FString& What, bool Value)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	return Shim->TestFalse(What, Value);
+#else
+	return !Value;
+#endif
+}
+
+FAutomationTestBase* UModularTest::GetAutomationBase() const
+{
+#if WITH_MODULAR_TEST_RUNNER
+	return Shim.Get();
+#else
+	return nullptr;
+#endif
+}
+
+#if WITH_MODULAR_TEST_RUNNER
+UModularTest::operator FAutomationTestBase&()
+{
+	return *Shim;
+}
+#endif
+
+void UModularTest::AddCommand(IAutomationLatentCommand* Command)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	Shim->AddCommand(Command);
+#else
+	delete Command;
+#endif
+}
+
+bool UModularTest::HasQueuedLatentCommands() const
+{
+#if WITH_MODULAR_TEST_RUNNER
+	return !FAutomationTestFramework::Get().IsLatentCommandQueueEmpty();
+#else
+	return false;
+#endif
+}
+
+bool UModularTest::PumpLatentCommands()
+{
+#if WITH_MODULAR_TEST_RUNNER
+	// The engine queue is shared, but AutomationWorker stands down while an executor runs a test, so this is its only pump.
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+
+	if (Framework.IsLatentCommandQueueEmpty())
+	{
+		return true;
+	}
+
+	Framework.ExecuteLatentCommands();
+
+	// A fatal failure inside a command drops whatever is still queued once this step returns.
+	if (HasFatalFailure())
+	{
+		Framework.DequeueAllCommands();
+	}
+
+	return Framework.IsLatentCommandQueueEmpty();
+#else
+	return true;
 #endif
 }
 

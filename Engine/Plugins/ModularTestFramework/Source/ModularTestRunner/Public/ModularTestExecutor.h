@@ -119,6 +119,11 @@ private:
 	void QueueSuiteTeardown(FControlFlow& Flow, const FString& OldBucketKey);
 	void QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UModularTestSuite> WeakSuite, const FString& BucketKey);
 	void FinishAndReport();
+
+	/** Judges a dispatch from its shim and emits the row: expectations, XFAIL, mid-run skip, counters and the companion and
+	 *  plugin failure bookkeeping. Shared by the natural path and by a skipped It whose AfterAll recorded something. */
+	void ReportTestOutcome(UModularTest* Test, FAutomationTestExecutionInfo&& Info);
+
 	void FireAndReset(FAutomationTestExecutionInfo&& Info);
 	void EmitEndAndReport(FAutomationTestExecutionInfo&& Info);
 	void EmitCancelledEnd();
@@ -152,6 +157,12 @@ private:
 	/** Counts entries whose suite can run in this process - suite setups and teardowns are tests here, mirroring
 	 *  GetTests' per-entry filter. Drives the run's progress totals. */
 	int32 CountApplicableTests() const;
+
+	/** Inner paths of Spec's Its registered this run and not yet dispatched this pass; empty means its last enabled It has run. */
+	TArray<FString> CollectUndispatchedInnerSpecPaths(const UModularTest* Spec) const;
+
+	/** Engine latent commands a test left queued (timeout, fatal failure, cancelled flow) must not run under the next test. */
+	void DropLeftoverLatentCommands(const UModularTest* Test);
 
 	/** Builds and runs the dedicated FControlFlow for a SuiteSetup/SuiteTeardown dispatch. */
 	void ExecuteSuiteLifecycle(const FString& FullTestPath, class UModularSuiteLifecycleTest* LifecycleTest);
@@ -248,6 +259,9 @@ private:
 	/** First repeat marks the pass boundary - AutomationControllerManager increments CurrentTestPass
 	 *  internally with no broadcast event, so duplicate dispatch is the only signal MTF has. */
 	TSet<FString> DispatchedPathsThisPass;
+
+	// Set when a run completes, so the next dispatch rebuilds the cached objects as a re-dispatch within a run would.
+	bool bPassBoundaryPending = false;
 
 	int32 NumPassed = 0;
 	int32 NumWarn = 0;

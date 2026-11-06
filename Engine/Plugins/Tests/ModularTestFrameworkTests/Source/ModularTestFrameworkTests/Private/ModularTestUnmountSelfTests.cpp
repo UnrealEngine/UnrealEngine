@@ -283,6 +283,97 @@ void USelfTest_UnmountPlanContract_Spec::Define()
 			TEST_REQUIRE_EQUAL_INT(TEXT("Only P2 remains"), Plan.RemainingUnion.Num(), 1);
 			TEST_ASSERT_TRUE(TEXT("Remaining is P2"), Plan.RemainingUnion.Contains(FModularTestUnresolvedPluginRef(TEXT("P2"))));
 		});
+
+		// P3 is a production plugin whose own TestConfig names it; the runner never mounted it, so it must never drop it either.
+		auto MakeSelfListingConfigs = [](bool bWithCompanion)
+		{
+			FModularTestConfigEntry EntrySelf;
+			EntrySelf.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("P3"));
+
+			FModularTestConfig ConfigP3;
+			ConfigP3.Entries.Add(EntrySelf);
+
+			if (bWithCompanion)
+			{
+				FModularTestConfigEntry EntryC3;
+				EntryC3.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("C3"));
+				ConfigP3.Entries.Add(EntryC3);
+			}
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("P3"), ConfigP3);
+			return Configs;
+		};
+
+		auto SelfListingFacts = [](const FModularTestUnresolvedPluginRef& CompanionRef)
+		{
+			FModularTestUnmountPluginFacts Facts;
+			Facts.bKnown = true;
+			Facts.bSelfListed = CompanionRef == FModularTestUnresolvedPluginRef(TEXT("P3"));
+			Facts.bExplicitlyLoaded = !Facts.bSelfListed;
+			return Facts;
+		};
+
+		It(TEXT("unmounts a self-listing parent without dropping or refusing its own plugin"), [this, MakeSelfListingConfigs, SelfListingFacts]()
+		{
+			TArray<FModularTestRegisteredParentRecord> Records;
+			Records.Add({ FModularTestUnresolvedPluginRef(TEXT("P3")), TEXT("P3") });
+
+			const TArray<FModularTestUnresolvedPluginRef> Targets = { FModularTestUnresolvedPluginRef(TEXT("P3")) };
+			const TArray<FModularTestUnresolvedPluginRef> ActiveCompanions = { FModularTestUnresolvedPluginRef(TEXT("P3")) };
+
+			const FModularTestUnmountPlan Plan = FModularTestRunner::ComputeUnmountPlan(Targets, Records, MakeSelfListingConfigs(false), ActiveCompanions, SelfListingFacts);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("One parent result"), Plan.ParentResults.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("P3 accepted"), Plan.ParentResults[0].Outcome == EModularTestUnmountOutcome::Unmounted);
+			TEST_ASSERT_TRUE(TEXT("Its own plugin is never droppable"), Plan.DroppableCompanions.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("Its registrations go with the parent"), Plan.SelfListedCompanionsToForget.Contains(FModularTestUnresolvedPluginRef(TEXT("P3"))));
+			TEST_ASSERT_TRUE(TEXT("Nothing attributed"), Plan.ParentResultIndicesByCompanion.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("Remaining union empty"), Plan.RemainingUnion.IsEmpty());
+		});
+
+		It(TEXT("keeps a self-listing parent's real companion droppable while sparing the parent"), [this, MakeSelfListingConfigs, SelfListingFacts]()
+		{
+			TArray<FModularTestRegisteredParentRecord> Records;
+			Records.Add({ FModularTestUnresolvedPluginRef(TEXT("P3")), TEXT("P3") });
+
+			const TArray<FModularTestUnresolvedPluginRef> Targets = { FModularTestUnresolvedPluginRef(TEXT("P3")) };
+			const TArray<FModularTestUnresolvedPluginRef> ActiveCompanions = { FModularTestUnresolvedPluginRef(TEXT("P3")), FModularTestUnresolvedPluginRef(TEXT("C3")) };
+
+			const FModularTestUnmountPlan Plan = FModularTestRunner::ComputeUnmountPlan(Targets, Records, MakeSelfListingConfigs(true), ActiveCompanions, SelfListingFacts);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("One parent result"), Plan.ParentResults.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("P3 accepted"), Plan.ParentResults[0].Outcome == EModularTestUnmountOutcome::Unmounted);
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the real companion drops"), Plan.DroppableCompanions.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("C3 dropped"), Plan.DroppableCompanions.Contains(FModularTestUnresolvedPluginRef(TEXT("C3"))));
+			TEST_ASSERT_FALSE(TEXT("P3 spared"), Plan.DroppableCompanions.Contains(FModularTestUnresolvedPluginRef(TEXT("P3"))));
+			TEST_ASSERT_TRUE(TEXT("P3's registrations are still forgotten"), Plan.SelfListedCompanionsToForget.Contains(FModularTestUnresolvedPluginRef(TEXT("P3"))));
+			TEST_ASSERT_TRUE(TEXT("Only C3 attributed"), Plan.ParentResultIndicesByCompanion.Num() == 1 && Plan.ParentResultIndicesByCompanion.Contains(FModularTestUnresolvedPluginRef(TEXT("C3"))));
+		});
+
+		It(TEXT("drops an ExplicitlyLoaded companion that also names itself, since the runner did mount that one"), [this, MakeSelfListingConfigs]()
+		{
+			TArray<FModularTestRegisteredParentRecord> Records;
+			Records.Add({ FModularTestUnresolvedPluginRef(TEXT("P3")), TEXT("P3") });
+
+			const TArray<FModularTestUnresolvedPluginRef> Targets = { FModularTestUnresolvedPluginRef(TEXT("P3")) };
+			const TArray<FModularTestUnresolvedPluginRef> ActiveCompanions = { FModularTestUnresolvedPluginRef(TEXT("P3")) };
+
+			const FModularTestUnmountPlan Plan = FModularTestRunner::ComputeUnmountPlan(Targets, Records, MakeSelfListingConfigs(false), ActiveCompanions,
+				[](const FModularTestUnresolvedPluginRef&)
+				{
+					FModularTestUnmountPluginFacts Facts;
+					Facts.bKnown = true;
+					Facts.bExplicitlyLoaded = true;
+					Facts.bSelfListed = true;
+					return Facts;
+				});
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("One parent result"), Plan.ParentResults.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("P3 accepted"), Plan.ParentResults[0].Outcome == EModularTestUnmountOutcome::Unmounted);
+			TEST_ASSERT_TRUE(TEXT("P3 drops like any mounted companion"), Plan.DroppableCompanions.Contains(FModularTestUnresolvedPluginRef(TEXT("P3"))));
+			TEST_ASSERT_TRUE(TEXT("A mounted self-namer is unloaded, not merely forgotten"), Plan.SelfListedCompanionsToForget.IsEmpty());
+		});
 	});
 
 	Describe(TEXT("Registry companion removal"), [this]()

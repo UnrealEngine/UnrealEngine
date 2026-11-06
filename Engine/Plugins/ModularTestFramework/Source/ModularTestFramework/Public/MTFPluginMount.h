@@ -16,6 +16,7 @@
 #endif
 
 class IPlugin;
+struct FModularTestConfig;
 
 namespace UE::MTF
 {
@@ -66,6 +67,30 @@ namespace UE::MTF
 	// True when Plugin is ExplicitlyLoaded and declares an enabled dependency on ModularTestFramework - the
 	// framework's own definition of "this is a test companion", independent of any specific runner or resolver.
 	MODULARTESTFRAMEWORK_API bool IsTestCompanionPlugin(const IPlugin& Plugin);
+
+	// How a resolver admits a plugin named as a test companion, decided from descriptor facts before any mount.
+	enum class EMTFCompanionAdmission : uint8
+	{
+		// ExplicitlyLoaded; the runner mounts and unmounts it.
+		Companion,
+
+		// A production plugin whose own TestConfig names it and that this process already runs; never mounted or unmounted by the runner.
+		SelfListed,
+
+		// Names itself but this process does not run it, and a plugin that is not ExplicitlyLoaded cannot be mounted on demand.
+		SelfListedNotEnabled,
+
+		// Neither ExplicitlyLoaded nor self-listed: a companion descriptor that forgot ExplicitlyLoaded.
+		MissingExplicitlyLoaded,
+	};
+
+	MODULARTESTFRAMEWORK_API EMTFCompanionAdmission ClassifyCompanionAdmission(bool bExplicitlyLoaded, bool bNamesItselfAsTestPlugin, bool bEnabledAndMounted);
+
+	// True when an entry of the parent's own TestConfig resolves to the parent itself.
+	MODULARTESTFRAMEWORK_API bool DoesConfigNameParentAsTestPlugin(const FModularTestConfig& Config, const FString& ParentName, TFunctionRef<FString(const FModularTestUnresolvedPluginRef&)> ResolvePluginName);
+
+	// True when OwnConfig, Plugin's own TestConfig, names Plugin by name or by its Verse path.
+	MODULARTESTFRAMEWORK_API bool IsSelfListedTestPlugin(const IPlugin& Plugin, const FModularTestConfig& OwnConfig);
 
 	// What a host can do with a plugin, computed from descriptor facts before any mount attempt.
 	enum class EMTFLoadabilityTier : uint8

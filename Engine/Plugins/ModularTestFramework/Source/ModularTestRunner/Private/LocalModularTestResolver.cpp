@@ -215,6 +215,9 @@ void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnres
 	TMap<UE::Core::FVersePath, FString> PluginVersePathToNameMap = LocalModularTestResolver::BuildPluginVersePathToNameMap();
 	const TWeakPtr<IModularTestResolver> WeakSelf = AsShared();
 
+	FModularTestConfigRegistry& Registry = FModularTestConfigRegistry::Get();
+	Registry.EnsureBuilt();
+
 	TArray<FModularTestResolvedPluginResult> Results;
 	Results.Reserve(PluginsToResolve.Num());
 
@@ -234,7 +237,19 @@ void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnres
 			continue;
 		}
 
-		ensureMsgf(Plugin->GetDescriptor().bExplicitlyLoaded,
+		// A production plugin that lists itself is admitted as it stands: a plugin that is not ExplicitlyLoaded cannot be mounted on demand, and the runner never unmounts one.
+		const FModularTestConfig* OwnConfig = Registry.FindByParentPlugin(ResolvedPluginName);
+		const bool bNamesItself = OwnConfig && UE::MTF::IsSelfListedTestPlugin(*Plugin, *OwnConfig);
+		const UE::MTF::EMTFCompanionAdmission Admission = UE::MTF::ClassifyCompanionAdmission(Plugin->GetDescriptor().bExplicitlyLoaded, bNamesItself, Plugin->IsEnabled() && Plugin->IsMounted());
+
+		if (Admission == UE::MTF::EMTFCompanionAdmission::SelfListedNotEnabled)
+		{
+			UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Skipping TestCompanion '%ls' (as '%ls'): it names itself as its test plugin but is not enabled in this process.", *PluginToResolve.ToString(), *ResolvedPluginName);
+			UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), TEXT("names itself as its test plugin but is not enabled in this process"));
+			continue;
+		}
+
+		ensureMsgf(Admission != UE::MTF::EMTFCompanionAdmission::MissingExplicitlyLoaded,
 			TEXT("TestCompanion '%s' is missing ExplicitlyLoaded=true in its .uplugin. ")
 			TEXT("Test companions MUST be ExplicitlyLoaded so they are only loaded when the test runner mounts them."),
 			*ResolvedPluginName);
@@ -314,11 +329,18 @@ void FLocalModularTestResolver::UnloadPlugins(TConstArrayView<TSharedRef<IModula
 
 		const FString& ResolvedName = PluginToUnload->GetResolvedName();
 
-		if (TSharedPtr<IPlugin> Plugin = PM.FindPlugin(ResolvedName);
-			!Plugin || !Plugin->IsMounted())
+		TSharedPtr<IPlugin> Plugin = PM.FindPlugin(ResolvedName);
+		if (!Plugin || !Plugin->IsMounted())
 		{
 			// If we get here then the plugin was already unloaded or removed, so just mark the unload as a success
 			Results.Add({ PluginToUnload, MakeValue(PluginToUnload->GetResolvedName()) });
+			continue;
+		}
+
+		// The runner never mounted a plugin that is not ExplicitlyLoaded, so there is nothing to unmount.
+		if (!Plugin->GetDescriptor().bExplicitlyLoaded)
+		{
+			Results.Add({ PluginToUnload, MakeValue(ResolvedName) });
 			continue;
 		}
 

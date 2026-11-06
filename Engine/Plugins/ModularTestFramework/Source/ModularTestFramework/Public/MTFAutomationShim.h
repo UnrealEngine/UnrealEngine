@@ -133,15 +133,28 @@ public:
 		PendingCapturedRecords.Reset();
 	}
 
+	void MirrorExpectedError(const FString& Pattern, EAutomationExpectedErrorFlags::MatchType CompareType, int32 Occurrences, bool bIsRegex = true)
+	{
+		MirrorExpectedMessage(Pattern, ELogVerbosity::Warning, CompareType, Occurrences, bIsRegex);
+	}
+
 	// The engine's public accessor GetExpectedMessages reads ExpectedMessages unlocked, so the capture cannot
 	// consult it off the game thread; MTF mirrors the patterns here under a lock of its own instead.
-	void MirrorExpectedError(const FString& Pattern, EAutomationExpectedErrorFlags::MatchType CompareType, int32 Occurrences)
+	void MirrorExpectedMessage(const FString& Pattern, ELogVerbosity::Type Verbosity, EAutomationExpectedMessageFlags::MatchType CompareType, int32 Occurrences, bool bIsRegex)
 	{
+		// The engine constructor takes the pattern by mutable reference.
 		FString PatternCopy = Pattern;
+		FAutomationExpectedMessage Mirrored(PatternCopy, Verbosity, CompareType, Occurrences, bIsRegex);
 
 		UE::TScopeLock Lock(ExpectedMirrorLock);
 
-		MirroredExpected.Emplace(PatternCopy, ELogVerbosity::Warning, CompareType, Occurrences);
+		// The engine keeps one entry per pattern string, so a re-registration replaces the mirror's copy too or the two disagree.
+		MirroredExpected.RemoveAll([&Mirrored](const FAutomationExpectedMessage& Existing)
+		{
+			return Existing == Mirrored;
+		});
+
+		MirroredExpected.Add(MoveTemp(Mirrored));
 		MirroredExpectedNum.store(MirroredExpected.Num(), std::memory_order_relaxed);
 	}
 

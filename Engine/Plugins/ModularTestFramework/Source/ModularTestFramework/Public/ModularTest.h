@@ -9,6 +9,7 @@
 #include "Templates/UniquePtr.h"
 #include "Misc/AutomationEvent.h"
 #include "Misc/AutomationTest.h"
+#include "Logging/LogVerbosity.h"
 #include "ModularTestConfig.h"
 #include "ModularTestSuite.h"
 #include "MTFReport.h"
@@ -129,6 +130,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
 	MODULARTESTFRAMEWORK_API void AddMessage(const FString& Message);
 
+	/** FAutomation-compatible alias of AddMessage. */
+	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
+	MODULARTESTFRAMEWORK_API void AddInfo(const FString& Message);
+
 	/** Mark this test as expected to fail. If it fails, reports as [XFAIL] (not a suite failure). */
 	UFUNCTION(BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API void MarkExpectedFailure(const FString& Reason);
@@ -147,6 +152,18 @@ public:
 	 *                       <0 = suppress matching errors, no count requirement. */
 	UFUNCTION(BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API void AddExpectedError(const FString& Pattern, int32 Occurrences = 0);
+
+	/** FAutomation-shaped overload: Exact or Contains, regex or plain text. Occurrences follows FAutomation, so 1 means exactly once.
+	 *  A log-captured record matches as "[Category] message", so an Exact pattern for one must include that prefix. */
+	MODULARTESTFRAMEWORK_API void AddExpectedError(const FString& Pattern, EAutomationExpectedErrorFlags::MatchType MatchType, int32 Occurrences = 1, bool bIsRegex = true);
+
+	/** Expect a log record. As in FAutomation, Error and Warning expectations are interchangeable: a record at either verbosity
+	 *  satisfies either, so a test that must see an error asserts on it directly. The capture only sees Warning and Error
+	 *  records, so any other verbosity fails the test when registered. */
+	MODULARTESTFRAMEWORK_API void AddExpectedMessage(const FString& Pattern, ELogVerbosity::Type Verbosity, EAutomationExpectedMessageFlags::MatchType MatchType = EAutomationExpectedMessageFlags::Contains, int32 Occurrences = 1, bool bIsRegex = true);
+
+	/** Same, at any verbosity: a captured Warning or Error satisfies it, and so does an AddInfo with matching text, as in FAutomation. */
+	MODULARTESTFRAMEWORK_API void AddExpectedMessage(const FString& Pattern, EAutomationExpectedMessageFlags::MatchType MatchType = EAutomationExpectedMessageFlags::Contains, int32 Occurrences = 1, bool bIsRegex = true);
 
 	/** True when an AddExpectedError pattern covers this message. Thread-safe: reads MTF's mirror of the patterns. */
 	MODULARTESTFRAMEWORK_API bool IsExpectedErrorMessage(const FString& Message) const;
@@ -221,6 +238,93 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
 	MODULARTESTFRAMEWORK_API void RequireEqual_String(const FString& What, const FString& Actual, const FString& Expected);
 
+	/** FAutomation-named assertions with FAutomationTestBase's overload sets, so ported bodies compile unchanged. Non-fatal; return the outcome. */
+	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
+	MODULARTESTFRAMEWORK_API bool TestTrue(const FString& What, bool Value);
+
+	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
+	MODULARTESTFRAMEWORK_API bool TestFalse(const FString& What, bool Value);
+
+	template <typename... ArgTypes>
+	bool TestEqual(const TCHAR* What, ArgTypes&&... Args)
+	{
+		FAutomationTestBase* Base = GetAutomationBase();
+		return Base ? Base->TestEqual(What, Forward<ArgTypes>(Args)...) : true;
+	}
+
+	template <typename... ArgTypes>
+	bool TestEqual(const FString& What, ArgTypes&&... Args)
+	{
+		return TestEqual(*What, Forward<ArgTypes>(Args)...);
+	}
+
+	template <typename... ArgTypes>
+	bool TestNotEqual(const TCHAR* What, ArgTypes&&... Args)
+	{
+		FAutomationTestBase* Base = GetAutomationBase();
+		return Base ? Base->TestNotEqual(What, Forward<ArgTypes>(Args)...) : true;
+	}
+
+	template <typename... ArgTypes>
+	bool TestNotEqual(const FString& What, ArgTypes&&... Args)
+	{
+		return TestNotEqual(*What, Forward<ArgTypes>(Args)...);
+	}
+
+	template <typename... ArgTypes>
+	bool TestNearlyEqual(const TCHAR* What, ArgTypes&&... Args)
+	{
+		FAutomationTestBase* Base = GetAutomationBase();
+		return Base ? Base->TestNearlyEqual(What, Forward<ArgTypes>(Args)...) : true;
+	}
+
+	template <typename... ArgTypes>
+	bool TestNearlyEqual(const FString& What, ArgTypes&&... Args)
+	{
+		return TestNearlyEqual(*What, Forward<ArgTypes>(Args)...);
+	}
+
+	template <typename... ArgTypes>
+	bool TestNull(const TCHAR* What, ArgTypes&&... Args)
+	{
+		FAutomationTestBase* Base = GetAutomationBase();
+		return Base ? Base->TestNull(What, Forward<ArgTypes>(Args)...) : true;
+	}
+
+	template <typename... ArgTypes>
+	bool TestNull(const FString& What, ArgTypes&&... Args)
+	{
+		return TestNull(*What, Forward<ArgTypes>(Args)...);
+	}
+
+	template <typename... ArgTypes>
+	bool TestNotNull(const TCHAR* What, ArgTypes&&... Args)
+	{
+		FAutomationTestBase* Base = GetAutomationBase();
+		return Base ? Base->TestNotNull(What, Forward<ArgTypes>(Args)...) : true;
+	}
+
+	template <typename... ArgTypes>
+	bool TestNotNull(const FString& What, ArgTypes&&... Args)
+	{
+		return TestNotNull(*What, Forward<ArgTypes>(Args)...);
+	}
+
+	/** Queues an engine latent command. The Setup, RunTest and Teardown completion checks pump the queue, so a command runs
+	 *  inside the phase that queued it and AfterEach waits for it; an IsTestComplete override must call Super to keep that.
+	 *  A phase timeout, or a hook that runs after the last phase (AfterAll), drops what is still queued, with a log line. A fatal
+	 *  failure drops what is still queued when the current pump step ends; as in FAutomationTestFramework, a command that
+	 *  completes in the same step as the failure has already run.
+	 *  FAutomationTestFramework has no current test here, so a command reports through the test that queued it; engine
+	 *  commands that reach for GetCurrentTest, IAutomationLatentCommandWithRetriesAndDelays among them, cannot be used. */
+	MODULARTESTFRAMEWORK_API void AddCommand(IAutomationLatentCommand* Command);
+
+#if WITH_MODULAR_TEST_RUNNER
+	/** Lets helpers written against FAutomationTestBase& take a modular test; they report into the same shim. Register
+	 *  expectations through this test's own AddExpectedError / AddExpectedMessage: only those reach the capture's mirror. */
+	MODULARTESTFRAMEWORK_API operator FAutomationTestBase&();
+#endif
+
 	UFUNCTION(BlueprintCallable, Category = "Modular Test|Telemetry")
 	MODULARTESTFRAMEWORK_API void AddTelemetryData(const FString& DataPoint, double Measurement, const FString& Context = TEXT(""));
 
@@ -233,8 +337,16 @@ public:
 
 	MODULARTESTFRAMEWORK_API virtual void PostInitProperties() override;
 
+protected:
+	/** Runs the engine latent queue one step; true once it is empty. A fatal failure drops whatever is left. */
+	MODULARTESTFRAMEWORK_API bool PumpLatentCommands();
+
+	MODULARTESTFRAMEWORK_API bool HasQueuedLatentCommands() const;
+
 private:
 	friend class FModularTestExecutor;
+
+	MODULARTESTFRAMEWORK_API FAutomationTestBase* GetAutomationBase() const;
 
 	FString PluginName;
 	FName ParameterName;
