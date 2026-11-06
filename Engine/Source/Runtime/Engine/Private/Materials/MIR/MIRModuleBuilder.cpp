@@ -1242,7 +1242,16 @@ struct MIR::Internal::FModuleBuilder
 				// If the input is marked to use a constant, assign this output to the specified constant value.
 				// Exception: a world-space Normal (bTangentSpaceNormal == false) ignores the inline constant and
 				// falls through to its default value (the vertex normal).
-				PropertyValue = Emitter.ConstantFromShaderValue(InputDesc.ConstantValue);
+
+				// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK : mirror FColorMaterialInput::CompileWithDefault, where TwoSidedFoliage swaps the generic SubsurfaceColor default for black
+				bool bIsGenericSubsurfaceColorDefault = false;
+				if (Property == MP_SubsurfaceColor)
+				{
+					const FLinearColor ConstantColor = InputDesc.ConstantValue.AsLinearColor();
+					bIsGenericSubsurfaceColorDefault = (FLinearColor(ConstantColor.R, ConstantColor.G, ConstantColor.B, 0.f) == FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SubsurfaceColor)));
+				}
+
+				PropertyValue = bIsGenericSubsurfaceColorDefault ? Emitter.SubsurfaceColorDefault() : Emitter.ConstantFromShaderValue(InputDesc.ConstantValue);
 			}
 			else
 			{
