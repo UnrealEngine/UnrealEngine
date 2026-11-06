@@ -22,8 +22,11 @@ is a legitimate result.
 1. **A Development stage** of the game (`web-deploy` skill, step 3, `-clientconfig=Development`). Test and Shipping pages drop
    UE arguments from the link (`PAGE ARGS dropped`, `Docs/PageContract.md`), so arms that pass cvars or switches need
    Development (or `QueryArgs=all`). Cook the desktop tier too (`bTargetDesktopTier=True`) if players will get it.
-2. **One tier per job.** Mobile tier: page query `tier=mobile`; desktop tier: `tier=desktop`. The query is a request: confirm
-   on the first load of every arm in the console (`shader platform SP_WEBGPU_SM5` or `SP_WEBGPU_ES3_1`).
+2. **One tier per job.** Mobile forward: page query `tier=forward` (alias `mobile`); mobile deferred: `tier=deferred`;
+   desktop: `tier=desktop`. The query is a request: confirm on every load from `result.json` `tier.ran` (`forward`,
+   `deferred` or `desktop`, read from the RHI's `WebGPU tier:` line; not from a shader platform name, as
+   `SP_WEBGPU_ES3_1` is a prefix of `SP_WEBGPU_ES3_1_DEFERRED`), or run hillclimb.py with
+   `--webrun-args="--expect-tier <tier>"` (one tier per job) so a load that ran another tier fails.
 3. **The preset players get.** The page picks a quality preset from its GPU check, but harness runs skip that check, so the
    engine runs at its default (Epic) unless you pass one. Pass `-WebQualityPreset=<Low|Medium|High|Epic>` in every arm (the
    desktop tier's validated level is Medium; fast GPUs get High on the mobile tier) and confirm `UE_RUN CONFIG ...
