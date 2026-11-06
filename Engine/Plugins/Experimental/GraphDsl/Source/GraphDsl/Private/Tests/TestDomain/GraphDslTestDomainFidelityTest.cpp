@@ -242,7 +242,8 @@ void FGraphDslTestDomainFidelitySpec::Define()
 				Asset.Asset->Nodes.Num() == 1 && Asset.Asset->Nodes[0].Id != UGraphDslTestAsset::MakeInternalNodeId(TEXT("A")));
 			const FString FirstId = Asset.Asset->Nodes.Num() == 1 ? Asset.Asset->Nodes[0].Id : FString();
 
-			// A second full rebuild must assign a new ID before the follow-up incremental edit.
+			// A second full rebuild must assign a new ID before the follow-up incremental edit. A write with a session plans incrementally.
+			Service.GetSessionManager().InvalidateAsset(Asset.Asset->GetPathName());
 			TValueOrError<FGraphDslResult, FGraphDslError> W2 = Service.Write(Domain, Asset.Path, TEXT("(bind A (Source :value 1))\n"), FString());
 			TestTrue(TEXT("second write succeeds"), W2.HasValue());
 			TestTrue(TEXT("id churned"),

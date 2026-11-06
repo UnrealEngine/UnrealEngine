@@ -10,35 +10,14 @@
 
 namespace UE::BlueprintToolsets::Private
 {
-	bool bDslToolsetEnabled = false;
-	bool bDslVocabularyValid = false;
-	// A value set from ini can arrive before StartupModule, when the registry is not loaded yet.
-	bool bModuleStarted = false;
-
-	void SyncDslToolsetRegistration()
-	{
-		if (!bModuleStarted)
-		{
-			return;
-		}
-		const bool bWanted = bDslToolsetEnabled && bDslVocabularyValid;
-		const bool bRegistered = UToolsetRegistry::IsToolsetClassRegistered(UBlueprintDslToolset::StaticClass());
-		if (bWanted && !bRegistered)
-		{
-			UToolsetRegistry::RegisterToolsetClass(UBlueprintDslToolset::StaticClass());
-		}
-		else if (!bWanted && bRegistered)
-		{
-			UToolsetRegistry::UnregisterToolsetClass(UBlueprintDslToolset::StaticClass());
-		}
-	}
+	// Read at startup only: the Python DSL decides at its own startup whether to register.
+	bool bDslToolsetEnabled = true;
 
 	FAutoConsoleVariableRef CVarEnableDslToolset(
 		TEXT("BlueprintToolsets.EnableDslToolset"),
 		bDslToolsetEnabled,
-		TEXT("Registers the Blueprint Graph DSL tools (Read, Write, Edit, Docs, Schema). Off by default while the Python Blueprint DSL remains the preferred one."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { SyncDslToolsetRegistration(); }),
-		ECVF_Default);
+		TEXT("Registers the C++ Graph DSL toolset (default). Set to 0 in ini to use the Python DSL instead; read at startup."),
+		ECVF_ReadOnly);
 }
 
 /** Registers the Blueprint toolset, and the Blueprint DSL toolset when it is enabled and its vocabulary
@@ -49,8 +28,6 @@ class FBlueprintToolsetsModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
-		using namespace UE::BlueprintToolsets::Private;
-
 		// Load dependencies explicitly because plugin discovery does not guarantee startup order.
 		FModuleManager::Get().LoadModuleChecked(TEXT("GraphDsl"));
 		FModuleManager::Get().LoadModuleChecked(TEXT("ToolsetRegistry"));
@@ -62,23 +39,23 @@ public:
 		{
 			return;
 		}
+		if (!UE::BlueprintToolsets::Private::bDslToolsetEnabled)
+		{
+			return;
+		}
 		FString Error;
-		bDslVocabularyValid = UE::GraphDsl::ValidateDomainVocabulary(
-			UE::GraphDsl::BlueprintDsl::FBlueprintDslDomain::Get().GetInfo(), Error);
-		if (!bDslVocabularyValid)
+		if (!UE::GraphDsl::ValidateDomainVocabulary(
+				UE::GraphDsl::BlueprintDsl::FBlueprintDslDomain::Get().GetInfo(), Error))
 		{
 			// Do not publish a toolset whose dialect cannot be parsed unambiguously.
 			UE_LOGF(LogTemp, Warning, "BlueprintDsl: vocabulary validation failed: %ls", *Error);
+			return;
 		}
-		bModuleStarted = true;
-		SyncDslToolsetRegistration();
+		UToolsetRegistry::RegisterToolsetClass(UBlueprintDslToolset::StaticClass());
 	}
 
 	virtual void ShutdownModule() override
 	{
-		using namespace UE::BlueprintToolsets::Private;
-
-		bModuleStarted = false;
 		UToolsetRegistry::UnregisterToolsetClass(UBlueprintDslToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UBlueprintToolset::StaticClass());
 

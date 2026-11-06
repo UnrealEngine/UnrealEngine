@@ -48,6 +48,7 @@ public class BlueprintToolsets : ModuleRules
 				"InputCore",
 				"Json",
 				"SubobjectDataInterface",
+				"ToolsetCore",
 				"ToolsetRegistryEditor",
 				"UnrealEd",
 			}

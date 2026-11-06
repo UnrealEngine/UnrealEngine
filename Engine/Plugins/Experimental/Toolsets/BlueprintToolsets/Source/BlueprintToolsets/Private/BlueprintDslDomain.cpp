@@ -216,6 +216,8 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	bool FBlueprintDslDomain::Raise(UObject* Asset, const FString& Scope, TArray<FDslForm>& OutForms, FGraphDslError& OutError)
 	{
+		// Raising probes pin sets with a net-zero mutation; a read must not stale other sessions on the asset.
+		TGuardValue<bool> SuppressTracking(bSuppressChangeTracking, true);
 		return RaiseBlueprintForms(Asset, Scope, OutForms, OutError);
 	}
 

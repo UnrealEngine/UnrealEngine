@@ -59,7 +59,8 @@ namespace UE::GraphDsl
 		// Reads one scope as canonical DSL and records an edit session. Positions are optional.
 		GRAPHDSL_API TValueOrError<FGraphDslResult, FGraphDslError> Read(IGraphDslDomain& Domain, const FString& AssetPath, const FString& Scope, bool bIncludePositions);
 
-		// Parses, validates, lays out, and applies DSL in a transaction that rolls back on failure.
+		/** Parses, validates, lays out, and applies DSL in a transaction that rolls back on failure. With a
+		 *  current session for the scope, the document is planned against it like an Edit. */
 		GRAPHDSL_API TValueOrError<FGraphDslResult, FGraphDslError> Write(IGraphDslDomain& Domain, const FString& AssetPath, const FString& Dsl, const FString& Scope);
 
 		// Applies staged edits to the matching session revision, using granular operations when safe.
@@ -84,6 +85,12 @@ namespace UE::GraphDsl
 		TValueOrError<FGraphDslResult, FGraphDslError> ApplyFastPath(
 			UObject* Asset, const FString& AssetPath, const FString& Scope, IGraphDslDomain& Domain,
 			const FGraphDslEditPlan& EditPlan, TArray<FDslForm> NewForms);
+
+		/** Plans NewForms against a current session and applies the plan, rebuilding the whole document
+		 *  when the planner cannot. bWarnOnRebuild reports that rebuild as an edit fallback. */
+		TValueOrError<FGraphDslResult, FGraphDslError> ApplyAgainstSession(
+			UObject* Asset, const FString& AssetPath, const FString& Scope, IGraphDslDomain& Domain,
+			const FGraphDslSession& Session, TArray<FDslForm> NewForms, bool bWarnOnRebuild);
 
 		// Reads back canonical post-mutation text and records its session before commit.
 		bool FinishBuild(

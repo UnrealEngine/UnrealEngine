@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ToolsetRegistry/ToolsetPermissionProvider.h"
+#include "UObject/Object.h"
+
+#include "BlueprintDslFlipTestProvider.generated.h"
+
+// Settable permission provider for the toolset visibility specs.
+//
+// Not inside #if WITH_DEV_AUTOMATION_TESTS: UHT does not evaluate that condition, so the reflected
+// type would still be generated and then fail to compile where the define is off.
+UCLASS(Hidden)
+class UBlueprintDslFlipTestPermissionProvider : public UObject, public IToolsetPermissionProvider
+{
+	GENERATED_BODY()
+
+public:
+	bool bRestricted = false;
+
+	//~ Begin IToolsetPermissionProvider
+	virtual TArray<FString> GetGrantedRoles() const override { return {}; }
+	virtual bool IsRestricted() const override { return bRestricted; }
+	//~ End IToolsetPermissionProvider
+};

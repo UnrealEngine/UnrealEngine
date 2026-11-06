@@ -40,6 +40,7 @@ public class ToolsetRegistryEditor : ModuleRules
 				// UE59 compat (mcp-6): built and loadable without AIAssistant, so BeginCaptureStep finds the
 				// capture-step provider in an MCP-only editor (UE6 gets it from AIAssistantEditor only).
 				"AsyncFunctionResultEditor",
+				"BlueprintEditorLibrary",
 				"ClassViewer",
 				"ContentBrowserData",
 				"CoreUObject",
@@ -60,6 +61,7 @@ public class ToolsetRegistryEditor : ModuleRules
 				"PropertyEditor",
 				"PythonScriptPlugin",
 				"SourceControl",
+				"SubobjectDataInterface",
 				"ToolsetCore",
 				"ToolsetRegistryEngine",
 				"UnrealEd",

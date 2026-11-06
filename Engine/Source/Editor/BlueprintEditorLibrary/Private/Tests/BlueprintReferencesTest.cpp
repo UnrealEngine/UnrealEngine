@@ -791,6 +791,135 @@ void FBlueprintReferencesSpec::Define()
 			TestTrue(TEXT("displayed name"), Entries.Num() >= 1 && Entries[0].PaletteName.ToString().Contains(TEXT("Print")));
 		});
 
+		It(TEXT("finds the references for exact palette text, with or without the category path"), [this]()
+		{
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefPaletteEntry"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			auto HasPrintString = [](const TArray<FBlueprintNodeReferenceMatch>& Matches)
+			{
+				return Matches.ContainsByPredicate([](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference == TEXT("KismetSystemLibrary.PrintString"); });
+			};
+			for (const TCHAR* MenuText : { TEXT("Development|PrintString"), TEXT("print string"), TEXT("DEVELOPMENT | print string") })
+			{
+				const TArray<FBlueprintNodeReferenceMatch> Matches = UBlueprintEditorLibrary::FindReferencesForPaletteEntry(Graph, MenuText);
+				TestTrue(FString::Printf(TEXT("'%s' finds PrintString"), MenuText), HasPrintString(Matches));
+				for (const FBlueprintNodeReferenceMatch& Match : Matches)
+				{
+					TestFalse(FString::Printf(TEXT("'%s' names %s"), MenuText, *Match.Reference), Match.PaletteName.IsEmpty());
+					TestFalse(FString::Printf(TEXT("'%s' categorizes %s"), MenuText, *Match.Reference), Match.Category.IsEmpty());
+				}
+			}
+			TestEqual(TEXT("a partial name matches nothing"), UBlueprintEditorLibrary::FindReferencesForPaletteEntry(Graph, TEXT("Print")).Num(), 0);
+			for (const TCHAR* ToolsetOnlyId : { TEXT("AddEvent|Custom|Foo"), TEXT("Default|EventDispatcherFoo"), TEXT("|CallParentFunction"), TEXT("Variables|/Script/Engine.Actor|GetFoo") })
+			{
+				const TArray<FBlueprintNodeReferenceMatch> ToolsetOnlyMatches = UBlueprintEditorLibrary::FindReferencesForPaletteEntry(Graph, ToolsetOnlyId);
+				TestEqual(FString::Printf(TEXT("the toolset-only id %s matches nothing (matched: %s)"), ToolsetOnlyId,
+					*FString::JoinBy(ToolsetOnlyMatches, TEXT(", "), [](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference; })), ToolsetOnlyMatches.Num(), 0);
+			}
+			TestTrue(TEXT("a category path keeps its own separators"),
+				UBlueprintEditorLibrary::FindReferencesForPaletteEntry(Graph, TEXT("Utilities|String|Append")).Num() >= 1);
+
+			const TArray<FBlueprintNodeReferenceMatch> Matches = UBlueprintEditorLibrary::FindReferencesForPaletteEntry(Graph, TEXT("Development|PrintString"));
+			if (TestTrue(TEXT("has a match to create"), Matches.Num() >= 1))
+			{
+				UEdGraphNode* Node = UBlueprintEditorLibrary::CreateNodeFromReference(Graph, Matches[0].Reference, FVector2D::ZeroVector);
+				if (TestNotNull(TEXT("creates the first match"), Node))
+				{
+					check(Node);
+					TestEqual(TEXT("reads back as the match"), UBlueprintEditorLibrary::GetNodeReference(Node), Matches[0].Reference);
+				}
+			}
+		});
+
+		It(TEXT("finds no palette entry for a null graph"), [this]()
+		{
+			AddExpectedMessage(TEXT("FindReferencesForPaletteEntry"), EAutomationExpectedMessageFlags::Contains, 1);
+			TestEqual(TEXT("empty"), UBlueprintEditorLibrary::FindReferencesForPaletteEntry(nullptr, TEXT("print string")).Num(), 0);
+		});
+
+		It(TEXT("restricts references to nodes that can connect to the context pins"), [this]()
+		{
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefContextPins"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			auto HasActorLocation = [](const TArray<FBlueprintNodeReferenceMatch>& Matches)
+			{
+				// A Blueprint deriving from Actor spells its inherited members against self.
+				return Matches.ContainsByPredicate([](const FBlueprintNodeReferenceMatch& Match) { return Match.Reference == TEXT("self.K2_GetActorLocation"); });
+			};
+			FGraphNodeCreator<UK2Node_Self> SelfCreator(*Graph);
+			UK2Node_Self* SelfNode = SelfCreator.CreateNode();
+			SelfCreator.Finalize();
+			UEdGraphPin* SelfPin = SelfNode->FindPin(UEdGraphSchema_K2::PN_Self, EGPD_Output);
+			UEdGraphNode* SqrtNode = UBlueprintEditorLibrary::CreateNodeFromReference(Graph, TEXT("KismetMathLibrary.Sqrt"), FVector2D::ZeroVector);
+			if (!TestNotNull(TEXT("self pin"), SelfPin) || !TestNotNull(TEXT("sqrt node"), SqrtNode))
+			{
+				return;
+			}
+			check(SelfPin);
+			check(SqrtNode);
+			UEdGraphPin* FloatPin = SqrtNode->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output);
+			if (!TestNotNull(TEXT("float pin"), FloatPin))
+			{
+				return;
+			}
+			check(FloatPin);
+
+			const int32 UnpinnedCount = UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location")).Num();
+			TestTrue(TEXT("unpinned finds the call"), HasActorLocation(UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location"))));
+
+			TArray<UEdGraphPin*> ActorPins = { SelfPin };
+			TestTrue(TEXT("an actor pin finds the call"), HasActorLocation(UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location"), ActorPins)));
+			TArray<UEdGraphPin*> FloatPins = { FloatPin };
+			TestFalse(TEXT("a float pin does not"), HasActorLocation(UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location"), FloatPins)));
+			TestEqual(TEXT("an unpinned query after pinned ones returns the full set"),
+				UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location")).Num(), UnpinnedCount);
+			TestEqual(TEXT("no pins behaves as the two-argument form"),
+				UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location"), TConstArrayView<UEdGraphPin*>()).Num(), UnpinnedCount);
+
+			const TArray<FBlueprintGraphPin> ScriptPins = UBlueprintEditorLibrary::ListAllPins(SelfNode, EGPD_Output);
+			TestTrue(TEXT("the script form finds the call from an actor pin"),
+				HasActorLocation(UBlueprintEditorLibrary::FindNodeReferencesFromPins(Graph, TEXT("get actor location"), ScriptPins)));
+		});
+
+		It(TEXT("returns the full unpinned set after a pinned query on a cold cache"), [this]()
+		{
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefContextPinsCold"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			UEdGraphNode* SqrtNode = UBlueprintEditorLibrary::CreateNodeFromReference(Graph, TEXT("KismetMathLibrary.Sqrt"), FVector2D::ZeroVector);
+			UEdGraphPin* FloatPin = SqrtNode ? SqrtNode->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output) : nullptr;
+			if (!TestNotNull(TEXT("float pin"), FloatPin))
+			{
+				return;
+			}
+			check(FloatPin);
+			TArray<UEdGraphPin*> FloatPins = { FloatPin };
+			const int32 PinnedCount = UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location"), FloatPins).Num();
+			const int32 UnpinnedCount = UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location")).Num();
+			TestTrue(TEXT("the pins narrow the result"), PinnedCount < UnpinnedCount);
+			UBlueprint* Reference = NewBlueprint(TEXT("BP_RefContextPinsColdRef"));
+			TestEqual(TEXT("the unpinned query matches a never-pinned graph's"),
+				UE::BlueprintReferences::FindNodeReferences(*UBlueprintEditorLibrary::FindEventGraph(Reference), TEXT("get actor location")).Num(), UnpinnedCount);
+		});
+
+		It(TEXT("refuses context pins from another graph or a null pin"), [this]()
+		{
+			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefContextPinsHome"));
+			UBlueprint* Other = NewBlueprint(TEXT("BP_RefContextPinsOther"));
+			UEdGraph* Graph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
+			UEdGraph* OtherGraph = UBlueprintEditorLibrary::FindEventGraph(Other);
+			FGraphNodeCreator<UK2Node_Self> SelfCreator(*OtherGraph);
+			UK2Node_Self* SelfNode = SelfCreator.CreateNode();
+			SelfCreator.Finalize();
+			TArray<UEdGraphPin*> ForeignPins = { SelfNode->FindPin(UEdGraphSchema_K2::PN_Self, EGPD_Output) };
+			TArray<UEdGraphPin*> NullPins = { nullptr };
+			AddExpectedMessage(TEXT("FindNodeReferences"), EAutomationExpectedMessageFlags::Contains, 4);
+			TestEqual(TEXT("a pin from another graph"), UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location"), ForeignPins).Num(), 0);
+			TestEqual(TEXT("a null pin"), UE::BlueprintReferences::FindNodeReferences(*Graph, TEXT("get actor location"), NullPins).Num(), 0);
+			TestEqual(TEXT("a script pin that does not resolve"),
+				UBlueprintEditorLibrary::FindNodeReferencesFromPins(Graph, TEXT("get actor location"), { FBlueprintGraphPin() }).Num(), 0);
+			TestEqual(TEXT("a bad pin is reported even for an empty query"), UE::BlueprintReferences::FindNodeReferences(*Graph, FString(), NullPins).Num(), 0);
+		});
+
 		It(TEXT("lists no bound-event or timeline stub function"), [this]()
 		{
 			UBlueprint* Blueprint = NewBlueprint(TEXT("BP_RefStubListing"));
