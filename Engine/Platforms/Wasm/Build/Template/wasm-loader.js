@@ -172,15 +172,21 @@ async function swKilled() {
   const startArgs = window.ueCompat && window.ueCompat.startArgs ? window.ueCompat.startArgs() : Promise.resolve([]);
   // The page's GPU device (wasm-prewarm.js) is requested once the check has picked the tier, while the files download
   if (window.uePrewarm) window.uePrewarm.start(startArgs);
-  startArgs.then(() => {
+  startArgs.then(async () => {
     const p = window.ueCompat && window.ueCompat.pick ? window.ueCompat.pick() : { source: 'none' };
-    const renderer = (p.tier === 'desktop' ? 'desktop renderer' : 'mobile renderer') + (p.preset ? ', ' + p.preset : '');
+    const renderer = (p.tier === 'desktop' ? 'desktop renderer' : p.tier === 'deferred' ? 'deferred renderer' : 'forward renderer') + (p.preset ? ', ' + p.preset : '');
     const sp = p.screen_percentage ? ', ' + p.screen_percentage + ' % resolution' : '';
+    // The textures' format: the chosen texture set's features (UAT -WasmAddTextureSet; startArgs waited for the choice, so it is
+    // in already, and a page that never chose one does not wait), else the stage's ue-texture-formats
+    const set = window.ueCompat && window.ueCompat.hasTextureSets && window.ueCompat.hasTextureSets()
+      ? await Promise.race([window.ueCompat.textureSet(), new Promise((resolve) => setTimeout(() => resolve(null), 0))]) : null;
+    const formats = set ? set.features : pageMeta('ue-texture-formats', 'texture-compression-bc').split(',').map((s) => s.trim());
+    const textures = formats.includes('texture-compression-astc') ? ', ASTC textures' : formats.includes('texture-compression-bc') ? ', BC textures' : '';
     const detail = p.source === 'measured' && p.bench && p.bench.ms
       ? `took ${p.bench.total_ms < 1000 ? p.bench.total_ms + ' ms' : (p.bench.total_ms / 1000).toFixed(1) + ' s'}, ${p.bench.ms} ms per test draw: ${renderer}${sp}`
       : p.source === 'stored' ? `from this browser's last check: ${renderer}${sp}`
         : p.source === 'forced' ? `set by the link${sp}` : p.tier ? renderer : 'the defaults';
-    ueSteps.set('settings', 'done', detail);
+    ueSteps.set('settings', 'done', detail + textures);
   }, () => ueSteps.set('settings', 'warn', 'the defaults'));
   // The later pak chunks' containers (sw.js isLate) load whole once the game is ready; sw.js releases them itself 20 s after
   // the boot containers are in when the page has not
@@ -355,17 +361,21 @@ async function swKilled() {
           navigator.serviceWorker.controller.postMessage({ type: 'prefetch' });
           // a priming load's pre-baked file loads with the start-up files (above: ue-prime-file)
           if (primeWhy && primeFile) navigator.serviceWorker.controller.postMessage({ type: 'prefetch-file', url: primeFile });
-          // the desktop tier's loose files that the engine reads at start (global shaders and the pipeline list, about 44 MB on
-          // Lyra) load once the page has picked that tier and the game's wasm is compiled (sw.js prefetchTier); the rest load
-          // when the engine reads them. Loaded alongside the wasm download, Chrome failed the wasm read
+          // the desktop or deferred tier's loose files that the engine reads at start (global shaders and the pipeline list, about
+          // 44 MB on Lyra's desktop tier) load once the page has picked that tier and the game's wasm is compiled (sw.js
+          // prefetchTier); the forward tier's files are in the containers, so a forward pick posts 'mobile', which loads only its
+          // pipeline list; the rest load when the engine reads them. Loaded alongside the wasm download, Chrome failed the wasm read
           // (253 MB, Development) with net::ERR_BLOB_OUT_OF_MEMORY on most desktop loads; the wasm is the critical path, and
           // the engine reads none of these files before its runtime is up
           const controller = navigator.serviceWorker.controller;
           const codeIn = Promise.race([marked('wasm_compiled'), marked('runtime')]);
           // (the mobile tier's own start file, its pipeline list, loads the same way)
           Promise.all([startArgs, codeIn]).then(([args]) => {
-            const tier = (args || []).includes('-WebGPUSM5') ? 'desktop' : 'mobile';
-            if (tier === 'desktop') console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
+            // a start without tier switches (?compat=1, a harness run without ?tier=) runs the project's tier (ueCompat.runningTier)
+            const running = window.ueCompat && typeof window.ueCompat.runningTier === 'function' ? window.ueCompat.runningTier(args)
+              : (args || []).includes('-WebGPUSM5') ? 'desktop' : (args || []).includes('-WebGPUMobileDeferred') ? 'deferred' : 'forward';
+            const tier = running === 'forward' ? 'mobile' : running;
+            if (tier !== 'mobile') console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
             controller.postMessage({ type: 'prefetch-tier', tier });
           }, () => {});
         } else {
@@ -382,7 +392,7 @@ async function swKilled() {
   // the module's 254 MB read and compile (or the load of its compiled code, which Chrome keeps for a cached response) waited
   // for all of it (EMA ttff-wasm-cache). Module.instantiateWasm instantiates the compiled module; ?wasmearly=0 leaves
   // Emscripten's own instantiateStreaming at the script's start. The compile goes through wasm-harness.js's wrapper, so
-  // wasm_compiled marks this compile (the instantiate of the compiled module is not counted), and the desktop tier's
+  // wasm_compiled marks this compile (the instantiate of the compiled module is not counted), and the desktop or deferred tier's
   // prefetch (held above until wasm_compiled) follows it, still after the module's download. The page's GPU device
   // (wasm-prewarm.js) is untouched: it is handed over in Module.preinitializedWebGPUDevice when the script has loaded
   const earlyGame = pageMeta('ue-game');

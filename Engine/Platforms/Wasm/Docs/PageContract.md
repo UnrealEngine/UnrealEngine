@@ -58,7 +58,7 @@ filtered by `ue-query-args`; split as a shell splits: double quotes group words 
 `UECommandLine.txt`),
 `?harness=1` (no cover, no hint), `?sw=0` (no service worker; removes a registered one), `?swranges=wait|net` (how the
 worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?poolfirst=N` (overrides `ue-pool-first`; `0` turns the staged pool load off), `?threads=1|0` (threaded or single-threaded over `ue-threads-*`; `?threads=1` on a single-threaded class turns sound on too unless `?sound=0`), `?sound=1|0` (over `ue-sound-*`), `?gpucheck=1`, `?compat=1` (a
-compatibility report instead of the game), `?tier=desktop|mobile`, `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
+compatibility report instead of the game), `?tier=forward|mobile|deferred|desktop` (mobile is forward's old name), `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
 `?bench=<kind>` (loads a project-staged `wasm-bench.js`), `?prewarm=0` (the page makes no GPU device of its own: see
 the `ue-webgpu-device` event), `?prewarm=device` (the device without the prewarm pack), `?prewarm_return=full|urgent|none` (how much of the pack a return visit
 replays; default all of it, with the in-flight cap kept after the engine takes the device), `?prewarm=capture` (records the
@@ -142,10 +142,29 @@ Old name read by the page for one release: `LOADING_READY`.
 
 ## Start settings from the page
 
-The page's GPU check (only with `ue-gpucheck` 1, or the tier pick of a two-tier stage) passes `-WebScreenPercentage=NN` and
+The page's GPU check (only with `ue-gpucheck` 1, or the tier pick of a stage with more than one tier on a device that is no
+phone or tablet) passes `-WebScreenPercentage=NN` and
 `-WebQualityPreset=Low|Medium|High|Epic|Cinematic`. WasmPage applies them once at engine init as game settings
 (`r.ScreenPercentage`, the `sg.*` groups), and only while the player has no saved scalability settings; it prints
 `UE_RUN CONFIG {"web_screen_percentage":..,"web_quality_preset":..,"applied":..,"reason":..}`.
+
+## Renderer tiers
+
+`wasm-tiers.json` at the stage root (UAT WriteTiers): `{"version": 1, "sm5": bool, "deferred": bool, "shaderPlatforms": [...]}`
+with `ES3_1` (mobile forward, always), `ES3_1_DEFERRED` (mobile deferred, `bTargetMobileDeferredTier`) and `SM5` (desktop,
+the `bTargetDesktopTier` opt-in). The page (wasm-compat.js) picks forward on phones and tablets and on GPUs below the GPU
+check's class, deferred on desktop-class GPUs, and desktop only where the stage lists SM5, and passes:
+
+| Tier | Switches |
+| --- | --- |
+| forward | `-WebGPUNoMobileDeferred -WebGPUNoSM5` |
+| deferred | `-WebGPUMobileDeferred -WebGPUNoSM5` |
+| desktop | `-WebGPUSM5` (plus `-WebGPUNoMobileDeferred` on a stage with the deferred tier) |
+
+The deferred and desktop tiers' shader libraries, global shader maps and pipeline lists are staged loose, outside the
+containers; after the pick the page asks the data cache for that tier's start-up files (`prefetch-tier`, `deferred` or
+`desktop`), so a forward player downloads neither. `ueOnWebGPUPipelineFailed(kind, entry, message, fallback)`: `fallback` is
+true on the deferred and desktop renderers, where a compute or frame-critical failure reloads the page once on forward.
 
 ## Page hooks a game may use
 
