@@ -713,8 +713,40 @@ namespace UnrealBuildTool.Modes
 				return EnginePython;
 			}
 
+			return GetEnginePythonInterpreter(TargetPlatform.ToString(), TargetPlatform, Logger);
+		}
+
+		/// <summary>
+		/// The engine's Python for the machine this process runs on (Python3/Win64, WinArm64, Mac, Linux or LinuxArm64), for tools
+		/// outside PipInstall that need a known Python. May not exist: the engine ships no Linux arm64 Python.
+		/// </summary>
+		internal static FileReference GetHostEnginePythonInterpreter()
+		{
+			UnrealTargetPlatform HostPlatform = BuildHostPlatform.Current.Platform;
+			string PlatformDir = HostPlatform.ToString();
+			// the machine's architecture, not UnrealArch.Host (on Linux that is the default target architecture, x64)
+			bool bArm64Host = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
+			if (bArm64Host && (HostPlatform == UnrealTargetPlatform.Win64 || HostPlatform == UnrealTargetPlatform.Linux))
+			{
+				PlatformDir = HostPlatform == UnrealTargetPlatform.Win64 ? "WinArm64" : "LinuxArm64";
+			}
+			FileReference Configured = GetEnginePythonInterpreter(PlatformDir, HostPlatform, null);
+			if (FileReference.Exists(Configured))
+			{
+				return Configured;
+			}
+			// PythonSDKRoot.txt can name an SDK with headers and libraries but no interpreter: the engine's own Python then
+			return GetBaseInterpreter(DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", PlatformDir), HostPlatform);
+		}
+
+		/// <summary>
+		/// The Python the engine was built with: Binaries/ThirdParty/Python3/(PlatformDir), or the folder its PythonSDKRoot.txt names
+		/// (an engine built with UE_PYTHON_DIR)
+		/// </summary>
+		static FileReference GetEnginePythonInterpreter(string PlatformDir, UnrealTargetPlatform Platform, ILogger? Logger)
+		{
 			DirectoryReference EngineDir = Unreal.EngineDirectory;
-			DirectoryReference PythonSDKRoot = DirectoryReference.Combine(EngineDir, "Binaries", "ThirdParty", "Python3", TargetPlatform.ToString());
+			DirectoryReference PythonSDKRoot = DirectoryReference.Combine(EngineDir, "Binaries", "ThirdParty", "Python3", PlatformDir);
 
 			FileReference PythonSDKFile = FileReference.Combine(PythonSDKRoot, "PythonSDKRoot.txt");
 			if (FileReference.Exists(PythonSDKFile))
@@ -724,10 +756,10 @@ namespace UnrealBuildTool.Modes
 			}
 			else
 			{
-				Logger.LogWarning("PipInstall: PythonSDKRoot.txt does not exist, assming engine was built using internal python.");
+				Logger?.LogWarning("PipInstall: PythonSDKRoot.txt does not exist, assming engine was built using internal python.");
 			}
 
-			return GetBaseInterpreter(PythonSDKRoot, TargetPlatform);
+			return GetBaseInterpreter(PythonSDKRoot, Platform);
 		}
 
 		private static FileReference? GetPythonScriptPlugin()
