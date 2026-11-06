@@ -7,6 +7,11 @@
 #include "TedsVersePathRegistryFactory.h"
 #include "Verse/VersePathRegistry.h"
 
+namespace UE::Editor::DataStorage
+{
+	class IVersePathRegistryView;
+}
+
 // Pimpl that owns the VPR -> TEDS sync (initial walk plus OnRegistryUpdated). Holds no
 // ICoreProvider reference; every TEDS-manipulating method takes one as the first
 // parameter so the caller controls storage lifetime and threading.
@@ -35,6 +40,8 @@ public:
 		RelationTypeHandle VersePathGrantsReadAccessRelation = UE::Editor::DataStorage::InvalidRelationTypeHandle;
 		RelationTypeHandle VersePathGrantsWriteAccessRelation = UE::Editor::DataStorage::InvalidRelationTypeHandle;
 		RelationTypeHandle VersePathGrantsConstructionAccessRelation = UE::Editor::DataStorage::InvalidRelationTypeHandle;
+		// Required, not owned, and must outlive the writer. Every registry read the writer makes goes through it.
+		const UE::Editor::DataStorage::IVersePathRegistryView* Registry = nullptr;
 	};
 
 	explicit FWriterImpl(const FInit& Init);
@@ -93,6 +100,8 @@ private:
 	const RelationTypeHandle VersePathGrantsReadAccessRelation;
 	const RelationTypeHandle VersePathGrantsWriteAccessRelation;
 	const RelationTypeHandle VersePathGrantsConstructionAccessRelation;
+
+	const UE::Editor::DataStorage::IVersePathRegistryView* const Registry;
 
 	int32 OnVprAppendedCallCount = 0;
 	int32 EnsureCreatedCount = 0;

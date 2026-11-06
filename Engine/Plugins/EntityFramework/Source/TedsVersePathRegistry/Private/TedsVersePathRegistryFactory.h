@@ -51,9 +51,11 @@ public:
 
 	FOnVersePathRowsSynced& OnVersePathRowsSynced() { return VersePathRowsSyncedEvent; }
 
+	// Public so the sync specs can build their own writer over a fake registry. The factory still owns the only production one.
+	class FWriterImpl;
+
 private:
 	class FAccessProviderImpl;
-	class FWriterImpl;
 
 	TPimplPtr<FAccessProviderImpl> AccessProvider;
 	TPimplPtr<FWriterImpl> Writer;

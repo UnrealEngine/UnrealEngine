@@ -14,6 +14,7 @@
 #include "TedsVerseAccessProviderImpl.h"
 #include "TedsVersePathSyncImpl.h"
 #include "Verse/VersePathRegistry.h"
+#include "VersePathRegistryView.h"
 #include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
@@ -158,6 +159,7 @@ void UTedsVersePathRegistryFactory::PostRegister(ICoreProvider& InDataStorage)
 		.VersePathGrantsReadAccessRelation = VersePathGrantsReadAccessRelation,
 		.VersePathGrantsWriteAccessRelation = VersePathGrantsWriteAccessRelation,
 		.VersePathGrantsConstructionAccessRelation = VersePathGrantsConstructionAccessRelation,
+		.Registry = &GetGlobalVersePathRegistryView(),
 	});
 
 	AccessProvider = MakePimpl<FAccessProviderImpl>(FAccessProviderImpl::FInit{
@@ -178,7 +180,7 @@ void UTedsVersePathRegistryFactory::PostRegister(ICoreProvider& InDataStorage)
 				{
 					Writer->PerformInitialSync(*DataStorage);
 					VersePathRowsSyncedEvent.Broadcast();
-					VprUpdatedHandle = FVersePathRegistry::Get().OnRegistryUpdated().AddLambda(
+					VprUpdatedHandle = GetGlobalVersePathRegistryView().OnRegistryUpdated().AddLambda(
 						[this](const FRegistryEvents& Events)
 						{
 							if (Writer && DataStorage)
@@ -210,7 +212,7 @@ void UTedsVersePathRegistryFactory::PreShutdown(ICoreProvider& /*InDataStorage*/
 	}
 	if (VprUpdatedHandle.IsValid())
 	{
-		FVersePathRegistry::Get().OnRegistryUpdated().Remove(VprUpdatedHandle);
+		GetGlobalVersePathRegistryView().OnRegistryUpdated().Remove(VprUpdatedHandle);
 		VprUpdatedHandle.Reset();
 	}
 	if (AccessProvider)

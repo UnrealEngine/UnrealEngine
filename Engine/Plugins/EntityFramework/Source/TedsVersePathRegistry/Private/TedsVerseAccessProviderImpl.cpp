@@ -21,6 +21,7 @@
 #include "UObject/Object.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
+#include "VersePathRegistryView.h"
 #include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
@@ -60,7 +61,7 @@ namespace
 		{
 			const UE::VersePathRegistry::FPathHandle Handle{HandleCol->Index, HandleCol->Generation};
 			UE::VersePathRegistry::FPathData PathData;
-			if (UE::VersePathRegistry::FVersePathRegistry::Get().TryGetPathData(Handle, PathData))
+			if (GetGlobalVersePathRegistryView().TryGetPathData(Handle, PathData))
 			{
 				return FString(PathData.Path.ToString());
 			}

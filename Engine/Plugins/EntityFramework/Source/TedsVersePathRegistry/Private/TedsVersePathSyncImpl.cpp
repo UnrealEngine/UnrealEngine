@@ -10,6 +10,7 @@
 #include "IVerseAccessSpecifierProvider.h"
 #include "Misc/VersePath.h"
 #include "Verse/VersePathRegistry.h"
+#include "VersePathRegistryView.h"
 #include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
@@ -100,7 +101,9 @@ UTedsVersePathRegistryFactory::FWriterImpl::FWriterImpl(const FInit& Init)
 	, VersePathGrantsReadAccessRelation(Init.VersePathGrantsReadAccessRelation)
 	, VersePathGrantsWriteAccessRelation(Init.VersePathGrantsWriteAccessRelation)
 	, VersePathGrantsConstructionAccessRelation(Init.VersePathGrantsConstructionAccessRelation)
+	, Registry(Init.Registry)
 {
+	check(Registry);
 }
 
 FString UTedsVersePathRegistryFactory::FWriterImpl::GetVersePathForRow(ICoreProvider& Storage, RowHandle Row) const
@@ -264,7 +267,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 		&& !PathData.ClassSuper.IsNull())
 	{
 		FPathData ParentData;
-		if (FVersePathRegistry::Get().TryGetPathData(PathData.ClassSuper, ParentData))
+		if (Registry->TryGetPathData(PathData.ClassSuper, ParentData))
 		{
 			const RowHandle ParentRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(ParentData.Path.ToString())));
 			if (ParentRow != InvalidRowHandle)
@@ -292,7 +295,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	{
 		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsReadAccessRelation, Row);
 
-		FVersePathRegistry& VPR = FVersePathRegistry::Get();
+		const IVersePathRegistryView& VPR = *Registry;
 		for (const FPathHandle GranteeHandle : PathData.ReadScopeAccessPaths)
 		{
 			FPathData GranteeData;
@@ -315,7 +318,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	{
 		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsWriteAccessRelation, Row);
 
-		FVersePathRegistry& VPR = FVersePathRegistry::Get();
+		const IVersePathRegistryView& VPR = *Registry;
 		for (const FPathHandle GranteeHandle : PathData.WriteScopeAccessPaths)
 		{
 			FPathData GranteeData;
@@ -340,7 +343,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	{
 		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsConstructionAccessRelation, Row);
 
-		FVersePathRegistry& VPR = FVersePathRegistry::Get();
+		const IVersePathRegistryView& VPR = *Registry;
 		for (const FPathHandle GranteeHandle : PathData.ConstructorScopeAccessPaths)
 		{
 			FPathData GranteeData;
@@ -390,7 +393,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::VersePathRegistry;
 
-	FVersePathRegistry& VPR = FVersePathRegistry::Get();
+	const IVersePathRegistryView& VPR = *Registry;
 
 	TArray<RowHandle> IsVarRows;
 	TArray<RowHandle> IsAbstractRows;
@@ -494,7 +497,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended);
 
-	FVersePathRegistry& VPR = FVersePathRegistry::Get();
+	const IVersePathRegistryView& VPR = *Registry;
 	++OnVprAppendedCallCount;
 
 	if (GTedsVprLogPathInterning != 0)
