@@ -2392,6 +2392,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 						|| InIsViewModeSupported.Execute(VMI_ShaderComplexity)
 						|| InIsViewModeSupported.Execute(VMI_ShaderComplexityWithQuadOverdraw)
 						|| InIsViewModeSupported.Execute(VMI_QuadOverdraw)
+						|| InIsViewModeSupported.Execute(VMI_LWCComplexity)
 						|| InIsViewModeSupported.Execute(VMI_PrimitiveDistanceAccuracy)
 						|| InIsViewModeSupported.Execute(VMI_MeshUVDensityAccuracy)
 						|| InIsViewModeSupported.Execute(VMI_MaterialTextureScaleAccuracy)
@@ -2410,6 +2411,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 					BaseViewportActions.ShaderComplexityMode,
 					BaseViewportActions.ShaderComplexityWithQuadOverdrawMode,
 					BaseViewportActions.QuadOverdrawMode,
+					BaseViewportActions.VisualizeLWCComplexity,
 					BaseViewportActions.TexStreamAccPrimitiveDistanceMode,
 					BaseViewportActions.TexStreamAccMeshUVDensityMode,
 					BaseViewportActions.TexStreamAccMaterialTextureScaleMode,
