@@ -35,10 +35,12 @@ EXPORTS
 	SocketPoll2
 	SocketCreateWakeupSocket
 	SocketWakeup
+	SocketGetTcpInfo
 	FileMapping_Create
 	FileMapping_CreateFromFile
 	FileMapping_Map
 	FileMapping_Commit
+	FileMapping_Commit2
 	FileMapping_Unmap
 	FileMapping_Close
 	FileMapping_ReservePlaceholder
@@ -48,3 +50,20 @@ EXPORTS
 	FileMapping_MapFromHost
 	FileMapping_MapFromHost2
 	FileMapping_ResolveBacking
+	FileSystem_Init
+	FileSystem_Stat
+	FileSystem_OpenDir
+	FileSystem_ReadDir
+	FileSystem_CloseDir
+	FileSystem_CreateFile
+	FileSystem_Read
+	FileSystem_Write
+	FileSystem_Seek
+	FileSystem_SetEndOfFile
+	FileSystem_FStat
+	FileSystem_SetLastWriteTime
+	FileSystem_Close
+	FileSystem_MoveFile
+	FileSystem_DeleteFile
+	FileSystem_LinkUnnamed
+	FileSystem_GetFallbackReason

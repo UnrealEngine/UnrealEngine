@@ -93,6 +93,7 @@ namespace uba
 		bool IsEmpty();
 
 		bool IsEmptyNoLock();
+		u32 SizeNoLock();
 
 		Futex lock;
 		Work* first[3] = { 0 };

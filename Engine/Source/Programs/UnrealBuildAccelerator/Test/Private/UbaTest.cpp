@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaOrphanReaperPosix.h"
 #include "UbaTest.h"
 #include "UbaEnvironment.h"
 #include "UbaEvent.h"
@@ -176,7 +177,7 @@ namespace uba
 		AddExceptionHandler();
 
 		#if !PLATFORM_WINDOWS
-		SetupOrphanReaper();
+		SetupOrphanReaper(true);
 		#endif
 
 		return RunTests(argc, argv);

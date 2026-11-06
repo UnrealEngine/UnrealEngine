@@ -6,17 +6,17 @@
 #include <netinet/in.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 bool CatFile(char* outBuffer, int bufferCapacity, const char* path)
 {
 	FILE *f = fopen(path, "r");
 	if (!f)
 		return false;
-	char buffer[256];
-	if (!fgets(outBuffer, bufferCapacity, f))
-		return false;
+	bool res = fgets(outBuffer, bufferCapacity, f) != nullptr;
 	fclose(f);
-	return true;
+	return res;
 }
 
 bool UnixGetTcpAutoTuning(int* outReadMin, int* outReadDefault, int* outReadMax, int* outWriteMin, int* outWriteDefault, int* outWriteMax)
@@ -32,13 +32,15 @@ bool UnixGetTcpAutoTuning(int* outReadMin, int* outReadDefault, int* outReadMax,
 
 	if (!CatFile(buffer, sizeof(buffer), "/proc/sys/net/ipv4/tcp_rmem"))
 		return false;
-	sscanf(buffer, "%i %i %i", outReadMin, outReadDefault, outReadMax);
+	if (sscanf(buffer, "%i %i %i", outReadMin, outReadDefault, outReadMax) != 3)
+		return false;
 	if (readMax < *outReadMax)
 		*outReadMax = readMax;
 
 	if (!CatFile(buffer, sizeof(buffer), "/proc/sys/net/ipv4/tcp_wmem"))
 		return false;
-	sscanf(buffer, "%i %i %i", outWriteMin, outWriteDefault, outWriteMax);
+	if (sscanf(buffer, "%i %i %i", outWriteMin, outWriteDefault, outWriteMax) != 3)
+		return false;
 	if (writeMax < *outWriteMax)
 		*outWriteMax = writeMax;
 

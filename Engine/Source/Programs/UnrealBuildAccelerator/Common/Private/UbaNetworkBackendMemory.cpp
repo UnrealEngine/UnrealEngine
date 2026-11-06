@@ -188,6 +188,10 @@ namespace uba
 	{
 	}
 
+	void NetworkBackendMemory::StopListen(u16 port)
+	{
+	}
+
 	bool NetworkBackendMemory::Connect(Logger& logger, const tchar* ip, const ConnectedFunc& connectedFunc, u16 port, bool* timedOut)
 	{
 		u64 start = GetTime();
@@ -201,8 +205,13 @@ namespace uba
 			l.Enter();
 		}
 
-		if (m_connection) // Ignore multiple connects
-			return true;
+		if (m_connection)
+		{
+			if (m_connection->connected)
+				return true; // Ignore multiple connects
+			delete m_connection; // Previous connection is dead and both sides gone; allow a fresh one
+			m_connection = nullptr;
+		}
 
 		m_connection = new Connection();
 		m_connection->connected = true;

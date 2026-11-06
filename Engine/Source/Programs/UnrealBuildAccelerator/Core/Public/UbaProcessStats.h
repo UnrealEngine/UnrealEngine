@@ -160,6 +160,7 @@ namespace uba
 			UBA_KERNEL_STAT(ExtendedTimer, virtualAlloc2, 50) \
 			UBA_KERNEL_STAT(TimeAndBytes, mapViewOfFile3, 50) \
 			UBA_KERNEL_STAT(ExtendedTimer, unmapViewOfFile2, 50) \
+			UBA_KERNEL_STAT(ExtendedTimer, prefetchVirtualMem, 55) \
 
 		#define UBA_KERNEL_STAT(type, var, ver) type var;
 		UBA_KERNEL_STATS

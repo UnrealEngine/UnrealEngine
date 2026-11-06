@@ -236,6 +236,23 @@ namespace uba
 			}
 		}
 
+		// Set both size and capacity to n without preserving contents when reallocation is needed.
+		// Intended for buffers whose complete contents are about to be overwritten.
+		void resize_discard(size_type n)
+		{
+			if (n == m_capacity)
+			{
+				resize(n);
+				return;
+			}
+			clear();
+			if (m_data) m_alloc.Deallocate(m_data, sizeof(T)*m_capacity, alignof(T));
+			m_data = nullptr;
+			m_capacity = 0;
+			reserve(n);
+			resize(n);
+		}
+
 		void shrink_to_fit() { /* no-op: minimal impl */ }
 
 		void push_back(const T& v)

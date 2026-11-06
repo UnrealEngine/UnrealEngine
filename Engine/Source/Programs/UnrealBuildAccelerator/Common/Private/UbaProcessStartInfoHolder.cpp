@@ -434,11 +434,14 @@ namespace uba
 			breadcrumbs = breadcrumbsStr.c_str();
 		if (table.GetValueAsString(overlayFilesStr, TC("OverlayFiles")))
 			overlayFiles = overlayFilesStr.c_str();
+		if (table.GetValueAsString(overlayDirsStr, TC("OverlayDirs")))
+			overlayDirs = overlayDirsStr.c_str();
 
 		table.GetValueAsU32(priorityClass, TC("PriorityClass"));
 		table.GetValueAsBool(trackInputs, TC("TrackInputs"));
 		table.GetValueAsBool(useCustomAllocator, TC("UseCustomAllocator"));
 		table.GetValueAsBool(writeOutputFilesOnFail, TC("WriteOutputFilesOnFail"));
+		table.GetValueAsU64(processReuseKey, TC("ProcessReuseKey"));
 		table.GetValueAsBool(startSuspended, TC("StartSuspended"));
 		table.GetValueAsU64(rootsHandle, TC("RootsHandle"));
 	}

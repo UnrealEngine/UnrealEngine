@@ -9,5 +9,6 @@ public class UbaCacheServiceTarget : TargetRules
 	{
 		LaunchModuleName = "UbaCacheService";
 		UbaAgentTarget.CommonUbaSettings(this, Target);
+		GlobalDefinitions.Add("UBA_FIND_MEM_LEAK=1");
 	}
 }

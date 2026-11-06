@@ -84,6 +84,8 @@ public class UbaAgentTarget : TargetRules
 			string BinaryExt = Rules.bShouldCompileAsDLL ? ".so" : string.Empty;
 			BinaryName = $"{BinaryPrefix}{Rules.LaunchModuleName}{BinaryExt}";
 			Rules.OutputFile = Path.Combine(BinariesFolder, BinaryName);
+			// Keep the bundled GCC runtime from interposing on a tool's runtime.
+			Rules.AdditionalLinkerArguments += " -Wl,--exclude-libs,libgcc.a:libgcc_eh.a";
 
 			Rules.GlobalDefinitions.AddRange(new string[] {
 				"UBA_DETOURS_LIBRARY=\"libUbaDetours.so\"",

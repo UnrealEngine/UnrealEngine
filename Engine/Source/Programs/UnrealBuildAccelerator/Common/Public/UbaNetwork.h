@@ -18,7 +18,7 @@ namespace uba
 	static constexpr u32 SystemNetworkVersionMin = 1339;
 	static constexpr u32 SystemNetworkVersionRoute = 1340;
 	static constexpr u32 StorageNetworkVersion = 4;
-	static constexpr u32 SessionNetworkVersion = 55;
+	static constexpr u32 SessionNetworkVersion = 69;
 	static constexpr u32 CacheNetworkVersion = 5;
 	static constexpr u32 CacheBucketVersion = 3;
 
@@ -45,6 +45,7 @@ namespace uba
 		UBA_STORAGE_MESSAGE(ProxyFetchEnd) \
 		UBA_STORAGE_MESSAGE(ReportBadProxy) \
 		UBA_STORAGE_MESSAGE(ReportBadCas) \
+		UBA_STORAGE_MESSAGE(FetchSegments) \
 
 	#define UBA_SESSION_MESSAGES \
 		UBA_SESSION_MESSAGE(Connect) \
@@ -98,6 +99,11 @@ namespace uba
 		UBA_CACHE_MESSAGE(ReportUsedEntry) \
 		UBA_CACHE_MESSAGE(FetchPathTable2) \
 		UBA_CACHE_MESSAGE(FetchCasTable2) \
+		UBA_CACHE_MESSAGE(HttpRequest) \
+		UBA_CACHE_MESSAGE(AddBucketMetadata) \
+		UBA_CACHE_MESSAGE(FetchBucketMetadata) \
+		UBA_CACHE_MESSAGE(AddMetadata) \
+		UBA_CACHE_MESSAGE(FetchMetadata) \
 
 	enum SystemMessageType : u8
 	{
