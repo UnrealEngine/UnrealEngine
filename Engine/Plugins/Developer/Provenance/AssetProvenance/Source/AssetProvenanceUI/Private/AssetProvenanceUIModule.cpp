@@ -18,6 +18,7 @@ namespace UE::AssetProvenanceUI
 void FAssetProvenanceUIModule::StartupModule()
 {
 	App = MakeUnique<FUnrealAssetProvenanceApp>(AssetProvenance::IAssetProvenanceModule::Get().GetProvenanceAccess());
+	ProvenanceViewerMenu = MakeUnique<FProvenanceViewerMenuManager>();
 	ProvenanceTestContextMenu = MakeUnique<FProvenanceTestContextMenuManager>();
 	GenerativeAIBadge = MakeUnique<FGenerativeAIBadge>();
 
@@ -38,6 +39,7 @@ void FAssetProvenanceUIModule::ShutdownModule()
 
 	GenerativeAIBadge.Reset();
 	ProvenanceTestContextMenu.Reset();
+	ProvenanceViewerMenu.Reset();
 	App.Reset();
 }
 
