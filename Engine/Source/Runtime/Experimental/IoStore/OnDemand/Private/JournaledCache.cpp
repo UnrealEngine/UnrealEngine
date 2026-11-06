@@ -1769,7 +1769,7 @@ private:
 		template <typename Type>
 		struct TField
 		{
-			void	operator = (auto In)	{ ::memcpy(Value, &In, sizeof(Value)); }
+			void	operator = (auto In)	{ const Type V = Type(In); ::memcpy(Value, &V, sizeof(Value)); }
 					operator Type () const	{ Type Ret; ::memcpy(&Ret, Value, sizeof(Ret)); return Ret; }
 			uint16	Value[sizeof(Type) / sizeof(uint16)];
 		};
