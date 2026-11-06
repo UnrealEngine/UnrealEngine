@@ -97,8 +97,8 @@ public:
 	/**
 	 * Whether the project targets the mobile deferred tier (SP_WEBGPU_ES3_1_DEFERRED, the mobile renderer's deferred shading
 	 * path, cooked beside SP_WEBGPU_ES3_1): [/Script/WasmTargetPlatform.WasmTargetSettings] bTargetMobileDeferredTier in the
-	 * project's Engine ini for Wasm (off by default from BaseWasmEngine.ini: the forward tier only, as before this tier
-	 * existed). -WebGPUMobileDeferred forces it on,
+	 * project's Engine ini for Wasm (on by default from BaseWasmEngine.ini; False cooks the forward tier only, as before this
+	 * tier existed). -WebGPUMobileDeferred forces it on,
 	 * -WebGPUNoMobileDeferred off. Read once per process. The tier is the mobile renderer, so every other cook choice (no
 	 * distance fields, low-quality lightmaps, mobile landscape data, encoded HDR captures) is the forward tier's.
 	 */

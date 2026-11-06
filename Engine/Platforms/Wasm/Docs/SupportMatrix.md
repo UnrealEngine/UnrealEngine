@@ -18,7 +18,7 @@ fails gets a message, not a broken page.
 
 | GPU class | Tier the page picks |
 |---|---|
-| Desktop-class GPUs that pass the GPU check, on a stage cooked with `bTargetMobileDeferredTier=True` | mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`) |
+| Desktop-class GPUs that pass the GPU check (both tiers are cooked by default) | mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`) |
 | Phones, low-end GPUs, and any GPU on a stage cooked without the deferred tier | mobile forward (`SP_WEBGPU_ES3_1`) |
 
 `?tier=forward|deferred` (`mobile` is an alias of `forward`) overrides the pick for a test; the deferred tier still needs

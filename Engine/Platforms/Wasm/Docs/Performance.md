@@ -7,7 +7,7 @@ Preview 1 has two tiers, both on the mobile renderer, each its own shader platfo
 | Tier | Page id | Shader platform | Renderer | Picked for |
 |---|---|---|---|---|
 | Mobile forward | `forward` (alias `mobile`) | `SP_WEBGPU_ES3_1` | the mobile renderer, forward shading | phones and low-end GPUs; Firefox; any stage cooked without the deferred tier. Cooked by default. |
-| Mobile deferred | `deferred` | `SP_WEBGPU_ES3_1_DEFERRED` | the mobile renderer, deferred shading (multi-pass: WebGPU has no framebuffer fetch) | desktop-class GPUs that pass the page's GPU check. Cooked when the project sets `bTargetMobileDeferredTier=True` (off by default for now; see GettingStarted.md section 9) |
+| Mobile deferred | `deferred` | `SP_WEBGPU_ES3_1_DEFERRED` | the mobile renderer, deferred shading (multi-pass: WebGPU has no framebuffer fetch) | desktop-class GPUs that pass the page's GPU check. Cooked by default (`bTargetMobileDeferredTier=False` cooks forward only) |
 
 One cook serves both, and `wasm-tiers.json` tells the page which tiers were cooked. The pick: `?tier=forward|deferred`
 in the link (`mobile` is an alias of `forward`), then a game's own saved choice (`localStorage ue.<project>.renderer`),
