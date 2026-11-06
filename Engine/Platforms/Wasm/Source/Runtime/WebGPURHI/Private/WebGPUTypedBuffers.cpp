@@ -1003,7 +1003,8 @@ uint32 WebGPUShaderElementComponents(FWebGPUShaderData* Shader, uint32 Group, ui
 		// one member is the runtime array (`struct Type {\n  member : array<vec4<f32>>,\n}`) or the array itself. Read by the
 		// declaration's group and binding, never by a symbol name (minified modules rename them)
 		Shader->ElementCompsState = 1;
-		const FAnsiString Source(Shader->View.Code);
+		TArray<ANSICHAR> Scratch;
+		const FAnsiString Source(Shader->Wgsl(Scratch, TEXT("element types")));
 		const ANSICHAR* Code = *Source;
 		auto IsIdent = [](ANSICHAR C) { return FCharAnsi::IsAlnum(C) || C == '_'; };
 		auto SkipSpace = [](const ANSICHAR* P) { while (*P == ' ' || *P == '\t' || *P == '\n' || *P == '\r') { ++P; } return P; };
