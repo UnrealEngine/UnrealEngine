@@ -312,13 +312,15 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <remarks>
 		/// Clang leaves this warning off by default, so <see cref="WarningLevel.Off"/> emits no arguments and leaves existing compile command lines unchanged.
-		/// Enable per target or module, e.g. CppCompileWarningSettings.SuggestOverrideWarningLevel = WarningLevel.Warning;
+		/// Defaults to <see cref="WarningLevel.Warning"/> for <see cref="BuildSettingsVersion.V9"/> and later, <see cref="WarningLevel.Off"/> for earlier versions.
+		/// Override per target or module, e.g. CppCompileWarningSettings.SuggestOverrideWarningLevel = WarningLevel.Off;
 		/// </remarks>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine]
 		[WarningsClangToolChain(null, ["-Wsuggest-override", "-Wno-error=suggest-override"], ["-Wsuggest-override"])]
 		[WarningsVCClang(null, ["-Wsuggest-override", "-Wno-error=suggest-override"], ["-Wsuggest-override"])]
-		[BasicWarningLevelDefault(WarningLevel.Off)]
+		[VersionWarningLevelDefault(WarningLevel.Off, BuildSettingsVersion.V1, BuildSettingsVersion.V8, InitializationContext.Any)]
+		[VersionWarningLevelDefault(WarningLevel.Warning, BuildSettingsVersion.V9, BuildSettingsVersion.Latest, InitializationContext.Any)]
 		public WarningLevel SuggestOverrideWarningLevel
 		{
 			get => ResolveWarning(ParentCppCompileWarnings?.SuggestOverrideWarningLevel, _suggestOverrideWarningLevel);

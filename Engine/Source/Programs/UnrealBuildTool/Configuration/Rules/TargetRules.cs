@@ -186,6 +186,7 @@ namespace UnrealBuildTool
 		/// New defaults for 5.9+:
 		/// * TargetRules.WindowsPlatform.StructMemberAlignment = null
 		/// * TargetRules.CppStandard = CppStandardVersion.Default has changed from Cpp20 to Cpp23
+		/// * ModuleRules.CppCompileWarningSettings.SuggestOverrideWarningLevel = WarningLevel.Warning
 		/// </summary>
 		V9,
 
@@ -4014,6 +4015,7 @@ namespace UnrealBuildTool
 				{
 					modifiedSettings.Add(Tuple.Create($"{nameof(WindowsPlatform)}.{nameof(WindowsPlatform.StructMemberAlignment)} = null", "Updates MSVC struct member alignment default to null, which is effectively 16 for x64/ARM64EC and 8 for ARM64 (Previously: 8)."));
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppStandard)} = CppStandardVersion.Default", "Updates C++ Standard to C++23 (Previously: C++20)."));
+					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.SuggestOverrideWarningLevel)} = WarningLevel.Warning", "Enables clang warnings for virtual functions that override a base class function but are not marked override. (Previously: Off)."));
 				}
 
 				if (modifiedSettings.Count > 0)
