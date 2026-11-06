@@ -137,7 +137,7 @@ namespace
 	float GCadenceRenderSmoothingMinErrorDeg = 0.5f;
 	FAutoConsoleVariableRef CVarCadenceRenderSmoothingMinErrorDeg(
 		TEXT("cadence.RenderSmoothing.MinErrorDeg"), GCadenceRenderSmoothingMinErrorDeg, TEXT("Rotation counterpart of MinErrorCm, in degrees."), ECVF_Default);
-	float GCadenceRenderSmoothingMaxErrorCm = 2000.0f;
+	float GCadenceRenderSmoothingMaxErrorCm = -1.0f;
 	FAutoConsoleVariableRef CVarCadenceRenderSmoothingMaxErrorCm(
 		TEXT("cadence.RenderSmoothing.MaxErrorCm"), GCadenceRenderSmoothingMaxErrorCm, TEXT("A correction larger than this snaps: fading it would show the object gliding across the map. 0 or less never snaps."), ECVF_Default);
 	int32 GCadenceRenderSmoothingDebugLog = 0;
