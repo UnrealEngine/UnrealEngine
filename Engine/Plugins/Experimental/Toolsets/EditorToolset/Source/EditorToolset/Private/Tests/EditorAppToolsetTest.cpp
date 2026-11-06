@@ -1305,6 +1305,17 @@ void FEditorAppToolsetSpec::Define()
 		});
 	});
 
+	It(TEXT("StartPIE takes its options as a TOptional, so the tool can be called with no arguments"), [this]()
+	{
+		const UFunction* Function = UEditorAppToolset::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StartPIE));
+		if (!TestNotNull(TEXT("StartPIE is reflected"), Function))
+		{
+			return;
+		}
+		const FProperty* Options = Function->FindPropertyByName(TEXT("Options"));
+		TestTrue(TEXT("Options is an optional parameter"), Options != nullptr && Options->IsA<FOptionalProperty>());
+	});
+
 	It(TEXT("StartPIE returns the player spawn failure through its async result"), [this]()
 	{
 		if (!FApp::CanEverRender() || GIsBuildMachine || GEditor->IsPlaySessionInProgress())
