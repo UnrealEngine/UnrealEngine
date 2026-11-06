@@ -194,6 +194,10 @@ namespace NiagaraCompilationTasksImpl
 		KeyString.Append(ScriptPath);
 		KeyString.AppendChar(TCHAR('_'));
 		KeyString.Append(NIAGARASHADERMAP_DERIVEDDATA_VER);
+		// Entries put before FNiagaraShaderMapCompiler::GetShaderMap matched the shader platform can hold another shader platform's
+		// map (same feature level, equal ids); this term leaves them unread
+		KeyString.AppendChar(TCHAR('_'));
+		KeyString.Append(GetNiagaraGpuScriptPlatformMatchVersion().ToString(EGuidFormats::Digits));
 
 		return { NiagaraDDCBucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyString))) };
 	}
@@ -1203,7 +1207,7 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::ProcessCompilation(FNiagar
 		for (int32 ComputeShaderTaskIndex : ComputeShaderTaskIndices)
 		{
 			FCompileComputeShaderTaskInfo& ShaderTaskInfo = SystemCompileTask->CompileComputeShaderTasks[ComputeShaderTaskIndex];
-			ShaderMapCompiler->GetShaderMap(ShaderTaskInfo.ShaderMapId, ShaderTaskInfo.ShaderMap, ShaderTaskInfo.CompilationErrors);
+			ShaderMapCompiler->GetShaderMap(ShaderTaskInfo.ShaderMapId, ShaderTaskInfo.ShaderPlatform, ShaderTaskInfo.ShaderMap, ShaderTaskInfo.CompilationErrors);
 		}
 	}
 }
