@@ -221,8 +221,8 @@ void DeduplicateVertIndexes( uint3 VertIndexes, uint GroupThreadIndex, bool bTri
 	BRANCH
 	if( LaneCount < 32 )
 	{
-		WaveInterlockedOr(GroupUsedVertMask.x, UsedVertMask.x);
-		WaveInterlockedOr(GroupUsedVertMask.y, UsedVertMask.y);
+		WaveInterlockedOr(GroupUsedVertMask.x, TriangleVertMask.x);
+		WaveInterlockedOr(GroupUsedVertMask.y, TriangleVertMask.y);
 		GroupMemoryBarrierWithGroupSync();
 		UsedVertMask = GroupUsedVertMask;
 	}
