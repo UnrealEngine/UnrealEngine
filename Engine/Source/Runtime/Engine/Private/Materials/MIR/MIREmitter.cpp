@@ -3980,6 +3980,7 @@ static TOptional<FValueRef> TryLiftOperatorOverAggregate(FEmitter& Emitter, EOpe
 	return Emitter.Aggregate(LiftedAggregate, {}, AttributeValues);
 }
 
+// Returns null after patching the arguments in place, a poison value on error, or the operator result when legacy short-circuits it.
 static FValueRef PatchOperatorArgumentsForCompatibilityProfile(FEmitter& Emitter, EOperator Op, FValueRef& A, FValueRef& B, FValueRef& C)
 {
 	// Leave non-primitive arguments to the normal validator.
@@ -4027,6 +4028,25 @@ static FValueRef PatchOperatorArgumentsForCompatibilityProfile(FEmitter& Emitter
 
 		case TO_Lerp:
 		{
+			// Legacy returns the selected endpoint before casting it to the common type, so e.g. lerp(float3, float, 1) stays a scalar.
+			if (C->Type.IsFloat() && C->IsConstant())
+			{
+				const FType CommonType = Emitter.TryGetCommonType(A->Type, B->Type);
+				if (!CommonType.IsPoison())
+				{
+					const FType AlphaType = CommonType.IsDouble() ? CommonType.GetPrimitive().ToScalarKind(EScalarKind::Float) : CommonType;
+					const FValueRef Alpha = (C->Type == AlphaType) ? C : Emitter.CastToScalar(C);
+					if (Alpha->AreAllExactlyZero())
+					{
+						return A.AsPassthrough();
+					}
+					if (Alpha->AreAllExactlyOne())
+					{
+						return B.AsPassthrough();
+					}
+				}
+			}
+
 			if (!A->Type.IsAnyFloat())
 			{
 				A = Emitter.CastToFloatKind(A);
@@ -4129,9 +4149,9 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 			return *Lifted;
 		}
 
-		if (FValueRef ErrorValue = PatchOperatorArgumentsForCompatibilityProfile(*this, Op, A, B, C))
+		if (FValueRef PatchedValue = PatchOperatorArgumentsForCompatibilityProfile(*this, Op, A, B, C))
 		{
-			return Check(ErrorValue, A, B, C);
+			return PatchedValue.IsPoison() ? Check(PatchedValue, A, B, C) : PatchedValue;
 		}
 	}
 
