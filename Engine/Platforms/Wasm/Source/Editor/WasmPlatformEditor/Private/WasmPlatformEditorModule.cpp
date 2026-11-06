@@ -233,6 +233,29 @@ namespace UE::WasmPlatformEditor
 		}
 		GLaunch.Start = FPlatformTime::Seconds();
 		const bool bShown = LogMenuAndDevices();
+		// Refuse before any play session when the target platform is not loaded (no SDK found) or lacks the device: the
+		// launcher would otherwise cook in the editor for a platform it cannot launch on
+		const ITargetPlatform* Platform = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Wasm"));
+		if (!Platform)
+		{
+			UE_LOGF(LogWasmLaunch, Error, "Wasm.LaunchOn: the Wasm target platform is not loaded: install emscripten 6.0.10 and set WASM_EMSDK_ROOT");
+			GLaunch.Finish(TEXT("failed"), 1);
+			return;
+		}
+		{
+			TArray<ITargetDevicePtr> Devices;
+			Platform->GetAllDevices(Devices);
+			const bool bHasDevice = Devices.ContainsByPredicate([&DeviceId](const ITargetDevicePtr& Device)
+			{
+				return Device.IsValid() && Device->GetId().ToString().Equals(DeviceId, ESearchCase::IgnoreCase);
+			});
+			if (!bHasDevice)
+			{
+				UE_LOGF(LogWasmLaunch, Error, "Wasm.LaunchOn: the Wasm target platform has no device %ls", *DeviceId);
+				GLaunch.Finish(TEXT("failed"), 1);
+				return;
+			}
+		}
 		if (!GEditor || !bShown)
 		{
 			UE_LOGF(LogWasmLaunch, Error, "Wasm.LaunchOn: %ls", !GEditor ? TEXT("needs the editor (not a commandlet)") : TEXT("the Platforms menu would not offer Wasm"));
