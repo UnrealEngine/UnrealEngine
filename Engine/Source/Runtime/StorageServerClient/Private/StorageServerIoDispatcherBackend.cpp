@@ -141,7 +141,8 @@ uint32 FStorageServerIoDispatcherBackend::Run()
 bool FStorageServerIoDispatcherBackend::Resolve(FIoRequestImpl* Request)
 {
 	check(Request);
-	if (BackendContext->bIsMultiThreaded)
+	// The dispatcher of a -nothreading parent can be multithreaded before the fork, but this backend has no thread there
+	if (Thread)
 	{
 		RequestQueue.Push(*Request);
 		NewRequestEvent->Trigger();

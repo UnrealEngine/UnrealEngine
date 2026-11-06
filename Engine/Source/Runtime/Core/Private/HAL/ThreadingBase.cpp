@@ -10,6 +10,7 @@
 #include "Misc/LazySingleton.h"
 #include "Misc/Fork.h"
 #include "Misc/Optional.h"
+#include "Misc/PreForkThreads.h"
 #include "Templates/Atomic.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "HAL/IConsoleManager.h"
@@ -789,6 +790,9 @@ TArray<FRunnableThread*> FThreadManager::GetForkableThreads()
 
 void FThreadManager::HandleOnParentPreFork()
 {
+	// Also for fork paths that do not call it themselves, such as fake forking
+	UE::Fork::StopPreForkThreads();
+
 	// Use a local list of forkable threads so we don't keep a lock on the global list during thread creation
 	TArray<FRunnableThread*> ForkableThreads = GetForkableThreads();
 	for (FRunnableThread* ForkableThread : ForkableThreads)
@@ -1851,6 +1855,10 @@ public:
 		checkf(FForkProcessHelper::SupportsMultithreadingPostFork(), TEXT("ForkableThreads should only be created when -PostForkThreading is enabled"));
 		checkf(FForkProcessHelper::IsForkedMultithreadInstance() == false, TEXT("Once forked we create a real runnable thread instead of a ForkableThread"));
 
+		// Cache the target values until we create the real thread. A pre-fork real thread is created right away, so set them first.
+		CachedStackSize = InStackSize;
+		CachedPriority = InThreadPri;
+
 		bool bCreated = false;
 		if (bAllowPreForkRealThread)
 		{
@@ -1865,10 +1873,6 @@ public:
 			// Call the fake thread creator
 			bCreated = Super::CreateInternal(InRunnable, InThreadName, InStackSize, InThreadPri, InThreadAffinityMask, InCreateFlags);
 		}
-
-		// Cache the target values until we create the real thread
-		CachedStackSize = InStackSize;
-		CachedPriority = InThreadPri;
 
 		return bCreated;
 	}

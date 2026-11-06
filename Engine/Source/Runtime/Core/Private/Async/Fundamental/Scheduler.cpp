@@ -13,6 +13,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Fork.h"
+#include "Misc/PreForkThreadsPrivate.h"
 #include "CoreGlobals.h"
 
 extern CORE_API bool GTaskGraphUseDynamicPrioritization;
@@ -262,7 +263,7 @@ namespace LowLevelTasks
 
 		WorkerStackSize = InWorkersStackSize;
 
-		const bool bSupportsMultithreading = FPlatformProcess::SupportsMultithreading() || FForkProcessHelper::IsForkedMultithreadInstance();
+		const bool bSupportsMultithreading = FPlatformProcess::SupportsMultithreading() || FForkProcessHelper::IsForkedMultithreadInstance() || UE::Fork::Private::GCreatePreForkThreads;
 
 		uint32 OldActiveWorkers = ActiveWorkers.load(std::memory_order_relaxed);
 		if (OldActiveWorkers == 0 && bSupportsMultithreading && ActiveWorkers.compare_exchange_strong(OldActiveWorkers, NumForegroundWorkers + NumBackgroundWorkers, std::memory_order_relaxed))
@@ -546,6 +547,12 @@ namespace LowLevelTasks
 	void FScheduler::RestartWorkers(uint32 NumForegroundWorkers, uint32 NumBackgroundWorkers, FThread::EForkable IsForkable, EThreadPriority InWorkerPriority, EThreadPriority InBackgroundPriority, uint64 InWorkerAffinity, uint64 InBackgroundAffinity, uint32 InWorkersStackSize)
 	{
 		UE::TUniqueLock Lock(WorkerThreadsCS);
+
+		// Pre-fork workers come back as pre-fork workers, all created here as in their first start
+		const bool bPreForkWorkers = UE::Fork::Private::GPreForkTaskWorkersRunning.load(std::memory_order_relaxed);
+		TGuardValue<bool> CreatePreForkThreads(UE::Fork::Private::GCreatePreForkThreads, UE::Fork::Private::GCreatePreForkThreads || bPreForkWorkers);
+		TGuardValue<bool> NoDynamicThreadCreation(GTaskGraphUseDynamicThreadCreation, GTaskGraphUseDynamicThreadCreation && !bPreForkWorkers);
+
 		TemporaryShutdown.store(true, std::memory_order_release);
 		while (HasPendingWakeUp())
 		{
@@ -559,7 +566,12 @@ namespace LowLevelTasks
 
 	void FScheduler::LaunchInternal(FTask& Task, EQueuePreference QueuePreference, bool bWakeUpWorker)
 	{
-		if (ActiveWorkers.load(std::memory_order_relaxed) || TemporaryShutdown.load(std::memory_order_acquire))
+		// See UE::Fork::FPreForkTaskScope
+		const bool bRunOnLaunchingThread = UE::Fork::Private::GPreForkTaskWorkersRunning.load(std::memory_order_relaxed)
+			&& !UE::Fork::Private::IsInPreForkTaskScope()
+			&& GetTlsValuesRef().WorkerType == EWorkerType::None;
+
+		if ((ActiveWorkers.load(std::memory_order_relaxed) || TemporaryShutdown.load(std::memory_order_acquire)) && !bRunOnLaunchingThread)
 		{
 			FTlsValues& LocalTlsValues = GetTlsValuesRef();
 

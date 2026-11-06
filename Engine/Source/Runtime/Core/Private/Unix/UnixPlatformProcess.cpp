@@ -33,6 +33,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/App.h"
 #include "Misc/Fork.h"
+#include "Misc/PreForkThreads.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/DateTime.h"
 
@@ -1868,6 +1869,7 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 		UE_LOGF(LogFork, Log, "WaitAndFork setting WaitAndForkResponseTimeout to %0.2f seconds.", WaitAndForkResponseTimeout);
 	}
 
+	UE::Fork::StopPreForkThreads();
 	FCoreDelegates::OnParentBeginFork.Broadcast();
 
 	// Set up a signal handler for the signal to fork()

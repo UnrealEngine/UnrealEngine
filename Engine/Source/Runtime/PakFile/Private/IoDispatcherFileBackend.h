@@ -182,6 +182,7 @@ private:
 	void CompleteDispatcherRequest(FFileIoStoreResolvedRequest* ResolvedRequest);
 	void FinalizeCompressedBlock(FFileIoStoreCompressedBlock* CompressedBlock);
 	void StopThread();
+	void StopPreForkThread();
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 	virtual void GatherMountInfo(UE::IoDispatcherDebug::FMountInfoBuilder& Builder) const override;
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO
@@ -198,6 +199,9 @@ private:
 	FFileIoStoreReadersToUnload IoStoreReadersToUnload;
 	FRunnableThread* Thread = nullptr;
 	bool bIsMultithreaded;
+	/** Runs the IoService thread as a pre-fork thread, see -PreForkThreadedIo in IoDispatcher.cpp */
+	bool bUsePreForkThread = false;
+	FDelegateHandle StopPreForkThreadsHandle;
 	TAtomic<bool> bStopRequested{ false };
 	mutable FRWLock IoStoreReadersLock;
 	TArray<TUniquePtr<FFileIoStoreReader>> IoStoreReaders;

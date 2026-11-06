@@ -10,6 +10,7 @@
 #include "Algo/Partition.h"
 #include "AutoRTFM.h"
 #include "IO/IoDispatcher.h"
+#include "IO/IoDispatcherConfig.h"
 #include "IO/IoDispatcherInternal.h"
 #include "Serialization/AsyncPackageImportObserver.h"
 #include "Serialization/AsyncPackageLoader.h"
@@ -31,13 +32,16 @@
 #include "Misc/PackageAccessTrackingOps.h"
 #include "UObject/ObjectHandleTracking.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "Async/Fundamental/Scheduler.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Fork.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "Misc/AssetReadLoggerConfig.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
+#include "Misc/PreForkThreads.h"
 #include "Misc/ReverseIterate.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/ObjectResource.h"
@@ -5127,6 +5131,54 @@ public:
 	/** Start the async loading thread */
 	virtual void StartThread() override;
 
+	/**
+	 * -PreForkAsyncLoadingThread: the parent of a forking server (-nothreading) runs the async loading thread with its pre-fork
+	 * task workers, and loads on the game thread again once it begins to fork. It stays off without the task workers
+	 * (-PreForkTaskWorkers) and the IO threads (-PreForkThreadedIo), because the single-threaded IO dispatcher cannot take
+	 * requests from two threads.
+	 */
+	static bool IsPreForkAsyncLoadingThreadRequested()
+	{
+		return !FPlatformProcess::SupportsMultithreading()
+			&& FForkProcessHelper::IsForkRequested()
+			&& !FForkProcessHelper::IsForkedChildProcess()
+			&& LowLevelTasks::FScheduler::Get().GetNumWorkers() > 0
+			&& FParse::Param(FCommandLine::Get(), TEXT("PreForkAsyncLoadingThread"))
+			&& FParse::Param(FCommandLine::Get(), TEXT("PreForkThreadedIo"))
+			&& !IsPlatformIoDispatcherEnabled();
+	}
+
+	/**
+	 * The pre-fork task workers also run parallel loading work. A sync load from that work needs the async loading thread, so
+	 * this is on while the pre-fork async loading thread runs. -PreForkMultithreadedLoading turns it on already before that
+	 * thread starts, which fails if parallel loading work sync loads before then.
+	 */
+	void AllowPreForkMultithreadedLoading()
+	{
+		if (!AllowMultithreadedLoadingChangedHandle.IsValid())
+		{
+			// From now on a config or hotfix change of s.AllowMultithreadedLoading wins over this override. StopPreForkThread() and
+			// the destructor remove this handler, so this is still valid when it runs.
+			AllowMultithreadedLoadingChangedHandle = CVarGAllowMultithreadedLoading->OnChangedDelegate().AddLambda([this](IConsoleVariable*)
+			{
+				bAllowMultithreadedLoadingSetSincePreFork = true;
+			});
+		}
+		if (!bAllowMultithreadedLoadingSetSincePreFork && !AllowMultithreadedLoadingBeforePreFork.IsSet())
+		{
+			AllowMultithreadedLoadingBeforePreFork = GAllowMultithreadedLoading;
+			GAllowMultithreadedLoading = true;
+		}
+	}
+
+	/** Stops the pre-fork async loading thread and continues on the game thread, see -PreForkAsyncLoadingThread */
+	void StopPreForkThread();
+	FDelegateHandle StopPreForkThreadsHandle;
+	bool bIsPreForkThread = false;
+	TOptional<bool> AllowMultithreadedLoadingBeforePreFork;
+	FDelegateHandle AllowMultithreadedLoadingChangedHandle;
+	bool bAllowMultithreadedLoadingSetSincePreFork = false;
+
 	/** [EDL] Event queue */
 	FZenaphore AltZenaphore;
 	FAsyncLoadEventGraphAllocator GraphAllocator;
@@ -6820,6 +6872,8 @@ void FEventLoadNode2::Fire(FAsyncLoadingThreadState2* ThreadState)
 
 		if (FGCCSyncObject::Get().TryLockAsync(bShouldLock))
 		{
+			// The pre-fork task workers run this work also when the game thread launches it, see -PreForkMultithreadedLoading
+			const UE::Fork::FPreForkTaskScope PreForkTaskScope;
 			UE::Tasks::Launch(
 				TEXT("ParallelLoadingWork"),
 				[this, ParentState = ThreadState]()
@@ -11744,6 +11798,11 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 	}
 #endif
 
+	if (IsPreForkAsyncLoadingThreadRequested() && FParse::Param(FCommandLine::Get(), TEXT("PreForkMultithreadedLoading")))
+	{
+		AllowPreForkMultithreadedLoading();
+	}
+
 	UE_LOGF(LogStreaming, Display, "AsyncLoading2 - Created: Async Loading Thread: %ls, Async Post Load: %ls, Multithreaded: %ls",
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled ? TEXT("true") : TEXT("false"),
 		FAsyncLoadingThreadSettings::Get().bAsyncPostLoadEnabled ? TEXT("true") : TEXT("false"),
@@ -11755,6 +11814,15 @@ FAsyncLoadingThread2::~FAsyncLoadingThread2()
 	AutoRTFM::UnreachableIfClosed();
 
 	NotifyCompiledVersePackageDelegate.Unbind();
+
+	if (StopPreForkThreadsHandle.IsValid())
+	{
+		UE::Fork::OnStopPreForkThreads(UE::Fork::EPreForkThreadStopPhase::AsyncLoading).Remove(StopPreForkThreadsHandle);
+	}
+	if (AllowMultithreadedLoadingChangedHandle.IsValid())
+	{
+		CVarGAllowMultithreadedLoading->OnChangedDelegate().Remove(AllowMultithreadedLoadingChangedHandle);
+	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	AsyncLoadingVerseRoot->SetAsyncLoadingThread(nullptr);
@@ -11793,7 +11861,9 @@ void FAsyncLoadingThread2::StartThread()
 	check(PendingCDOsRecursiveStack.Num() == 0);
 	PendingCDOsRecursiveStack.Empty();
 
-	if (FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled && !Thread)
+	const bool bPreForkThread = IsPreForkAsyncLoadingThreadRequested();
+
+	if ((FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled || bPreForkThread) && !Thread)
 	{
 		AsyncLoadingThreadState = MakeUnique<FAsyncLoadingThreadState2>();
 		EventQueue.SetOwnerThread(AsyncLoadingThreadState.Get());
@@ -11809,13 +11879,57 @@ void FAsyncLoadingThread2::StartThread()
 		bThreadStarted.store(true, std::memory_order_release);
 		FPlatformMisc::MemoryBarrier();
 		UE::Trace::ThreadGroupBegin(TEXT("AsyncLoading"));
-		Thread = FRunnableThread::Create(this, TEXT("FAsyncLoadingThread"), 0, TPri_Normal);
+		if (bPreForkThread)
+		{
+			bIsPreForkThread = true;
+			AllowPreForkMultithreadedLoading();
+			Thread = UE::Fork::CreatePreForkThread(this, TEXT("FAsyncLoadingThread"), 0, TPri_Normal, FPlatformAffinity::GetNoAffinityMask());
+			StopPreForkThreadsHandle = UE::Fork::OnStopPreForkThreads(UE::Fork::EPreForkThreadStopPhase::AsyncLoading).AddRaw(this, &FAsyncLoadingThread2::StopPreForkThread);
+		}
+		else
+		{
+			Thread = FRunnableThread::Create(this, TEXT("FAsyncLoadingThread"), 0, TPri_Normal);
+		}
 		UE::Trace::ThreadGroupEnd();
 	}
 
 	UE_LOGF(LogStreaming, Log, "AsyncLoading2 - Thread Started: %ls, IsInitialLoad: %ls",
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled ? TEXT("true") : TEXT("false"),
 		GIsInitialLoad ? TEXT("true") : TEXT("false"));
+}
+
+void FAsyncLoadingThread2::StopPreForkThread()
+{
+	UE::Fork::OnStopPreForkThreads(UE::Fork::EPreForkThreadStopPhase::AsyncLoading).Remove(StopPreForkThreadsHandle);
+	StopPreForkThreadsHandle.Reset();
+
+	FlushLoading({});
+
+	// Deleting the thread calls Stop() and waits for Run() to return
+	delete Thread;
+	Thread = nullptr;
+	if (AllowMultithreadedLoadingChangedHandle.IsValid())
+	{
+		CVarGAllowMultithreadedLoading->OnChangedDelegate().Remove(AllowMultithreadedLoadingChangedHandle);
+		AllowMultithreadedLoadingChangedHandle.Reset();
+	}
+	if (AllowMultithreadedLoadingBeforePreFork.IsSet() && !bAllowMultithreadedLoadingSetSincePreFork)
+	{
+		GAllowMultithreadedLoading = AllowMultithreadedLoadingBeforePreFork.GetValue();
+	}
+	AllowMultithreadedLoadingBeforePreFork.Reset();
+	bStopRequested.store(false);
+	SuspendRequestedCount.fetch_sub(1);
+
+	bThreadStarted.store(false, std::memory_order_release);
+	EventQueue.SetOwnerThread(GameThreadState.Get());
+	MainThreadEventQueue.SetWakeEvent(nullptr);
+	PackagesWithRemainingWorkCounter.SetWakeEvent(nullptr);
+	GameThreadState->bCanAccessAsyncLoadingThreadData = true;
+	AsyncLoadingThreadState.Reset();
+	AsyncLoadingThreadID = 0;
+	bIsPreForkThread = false;
+	UE_LOGF(LogStreaming, Display, "Stopped the pre-fork async loading thread");
 }
 
 bool FAsyncLoadingThread2::Init()
@@ -11828,6 +11942,8 @@ uint32 FAsyncLoadingThread2::Run()
 	AutoRTFM::UnreachableIfClosed();
 
 	const FTaskTagScope AsyncLoadingScope(ETaskTag::EAsyncLoadingThread);
+	// The pre-fork task workers run the parallel loading work that this thread launches, see -PreForkAsyncLoadingThread
+	const UE::Fork::FPreForkTaskScope PreForkTaskScope;
 
 	LLM_SCOPE(ELLMTag::AsyncLoading);
 
@@ -12035,6 +12151,11 @@ uint32 FAsyncLoadingThread2::Run()
 	Context.ReleaseForManualStackScanning();
 #endif
 
+	if (bIsPreForkThread)
+	{
+		// The fork checks that no other thread holds a thread-local allocator cache
+		FMemory::ClearAndDisableTLSCachesOnCurrentThread();
+	}
 	return 0;
 }
 
@@ -13424,6 +13545,9 @@ void FAsyncLoadingThread2::FlushLoadingFromParallelLoadingThread(FAsyncLoadingTh
 	{
 		return;
 	}
+
+	// Only the async loading thread processes the sync load contexts of other threads
+	UE_CLOGF(!AsyncLoadingThreadState, LogStreaming, Fatal, "Parallel loading work cannot sync load without the async loading thread");
 
 	FAsyncLoadingSyncLoadContext* SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs, FAsyncPackage2::GetCurrentlyExecutingPackage(ThreadState));
 

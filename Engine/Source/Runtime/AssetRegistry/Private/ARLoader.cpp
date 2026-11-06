@@ -7,6 +7,7 @@
 #include "AssetRegistryPrivate.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Async/Fundamental/Scheduler.h"
 #include "CoreGlobals.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -23,6 +24,8 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "Misc/Fork.h"
+#include "Misc/PreForkThreads.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -169,6 +172,13 @@ ELoadResult FPreloader::TryLoad()
 	FAssetRegistryLoadOptions Options = UE::AssetRegistry::Premade::GetLoadOptions();
 	const int32 ThreadReduction = 2; // This thread + main thread already has work to do 
 	int32 MaxWorkers = CanLoadAsync() ? FPlatformMisc::NumberOfCoresIncludingHyperthreads() - ThreadReduction : 0;
+	if (!CanLoadAsync() && !FForkProcessHelper::IsForkedChildProcess())
+	{
+		// Without multithreading this loads on the game thread, which reads the file. The parent of a forking server can
+		// still have pre-fork task workers (see -PreForkTaskWorkers in TaskGraph.cpp) that parse names and tag values in
+		// parallel, in the FPreForkTaskScope below. Otherwise there are no workers, and this stays 0.
+		MaxWorkers = LowLevelTasks::FScheduler::Get().GetNumWorkers();
+	}
 	Options.ParallelWorkers = FMath::Clamp(MaxWorkers, 0, 16);
 
 	TUniquePtr<FArchive> FileArchive = UE::AssetRegistry::Impl::OpenReadStateFileArchive(ARPath);
@@ -179,6 +189,7 @@ ELoadResult FPreloader::TryLoad()
 		return LoadResult;
 	}
 	FAssetRegistryLoadResults LoadResults;
+	const UE::Fork::FPreForkTaskScope PreForkTaskScope;
 	if (!Payload.ARState.Load(*FileArchive, Options, LoadResults))
 	{
 		UE_LOGF(LogAssetRegistry, Warning, "Premade AssetRegistry path %ls existed but failed to load.", *ARPath);

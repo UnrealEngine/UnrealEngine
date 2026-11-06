@@ -9,6 +9,7 @@
 #include "Engine/NetConnection.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/WorldSettings.h"
+#include "Misc/Fork.h"
 #include "Net/Core/Misc/NetContext.h"
 #include "Net/Core/PropertyConditions/PropertyConditions.h"
 #include "TimerManager.h"
@@ -194,6 +195,19 @@ namespace ActorUtils
 			, ECVF_Cheat
 		);
 #endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
+	}
+
+	/**
+	 * The network actor lists are game thread only, and an actor that the async loading thread still loads is not in them
+	 * yet: ULevel::SortActorList adds it when its level is added to the world. Only for the pre-fork threads of a -nothreading
+	 * parent, so multithreaded processes keep their behavior.
+	 */
+	static bool IsAsyncLoadingOffGameThread(const AActor* Actor)
+	{
+		return !FPlatformProcess::SupportsMultithreading()
+			&& !FForkProcessHelper::IsForkedChildProcess()
+			&& !IsInGameThread()
+			&& Actor->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading);
 	}
 
 #if CSV_RECORD_DETAILED_ACTOR_NET_STATS
@@ -3096,8 +3110,14 @@ bool AActor::IsRelevancyOwnerFor(const AActor* ReplicatedActor, const AActor* Ac
 
 void AActor::ForceNetUpdate()
 {
+	// Off the game thread only the dormancy of the actor itself changes, in FlushNetDormancy
+	const bool bAsyncLoadingOffGameThread = ActorUtils::IsAsyncLoadingOffGameThread(this);
+
 #if CSV_RECORD_DETAILED_ACTOR_NET_STATS
-	ActorUtils::CsvRecordClassName(GetClass(), CSV_CATEGORY_INDEX(Actor_ForceNetUpdate));
+	if (!bAsyncLoadingOffGameThread)
+	{
+		ActorUtils::CsvRecordClassName(GetClass(), CSV_CATEGORY_INDEX(Actor_ForceNetUpdate));
+	}
 #endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
 
 	UNetDriver* NetDriver = GetNetDriver();
@@ -3107,13 +3127,21 @@ void AActor::ForceNetUpdate()
 		// ForceNetUpdate on the game net driver only if we are the authority...
 		if (NetDriver && NetDriver->GetNetMode() < ENetMode::NM_Client) // ... and not a client
 		{
-			NetDriver->ForceNetUpdate(this);
+			if (!bAsyncLoadingOffGameThread)
+			{
+				NetDriver->ForceNetUpdate(this);
+			}
 
 			if (NetDormancy > DORM_Awake)
 			{
 				FlushNetDormancy();
 			}
 		}
+	}
+
+	if (bAsyncLoadingOffGameThread)
+	{
+		return;
 	}
 
 	// Even if not authority, other drivers (like the demo net driver) may need to ForceNetUpdate
@@ -3192,10 +3220,6 @@ void AActor::FlushNetDormancy()
 
 	QUICK_SCOPE_CYCLE_COUNTER(NET_AActor_FlushNetDormancy);
 
-#if CSV_RECORD_DETAILED_ACTOR_NET_STATS
-	ActorUtils::CsvRecordClassName(GetClass(), CSV_CATEGORY_INDEX(Actor_FlushNetDormancy));
-#endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
-
 	bool bWasDormInitial = false;
 	if (NetDormancy == DORM_Initial)
 	{
@@ -3203,6 +3227,15 @@ void AActor::FlushNetDormancy()
 		NetDormancy = DORM_DormantAll;
 		bWasDormInitial = true;
 	}
+
+	if (ActorUtils::IsAsyncLoadingOffGameThread(this))
+	{
+		return;
+	}
+
+#if CSV_RECORD_DETAILED_ACTOR_NET_STATS
+	ActorUtils::CsvRecordClassName(GetClass(), CSV_CATEGORY_INDEX(Actor_FlushNetDormancy));
+#endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
 
 	// Don't proceed with network operations if not actually set to replicate
 	if (!bReplicates)

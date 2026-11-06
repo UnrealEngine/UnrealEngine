@@ -3,7 +3,9 @@
 #include "IoDispatcherFileBackend.h"
 #include "Misc/AESCTR.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Fork.h"
 #include "Misc/Parse.h"
+#include "Misc/PreForkThreads.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
@@ -1598,7 +1600,16 @@ void FFileIoStore::Initialize(TSharedRef<const FIoDispatcherBackendContext> InCo
 		FirstFreeCompressionContext = CompressionContext.Get();
 	}
 
-	Thread = FRunnableThread::Create(this, TEXT("IoService"), 0, TPri_AboveNormal);
+	bUsePreForkThread = bIsMultithreaded && !FGenericPlatformProcess::SupportsMultithreading();
+	if (bUsePreForkThread)
+	{
+		Thread = UE::Fork::CreatePreForkThread(this, TEXT("IoService"), 0, TPri_AboveNormal, FPlatformAffinity::GetNoAffinityMask());
+		StopPreForkThreadsHandle = UE::Fork::OnStopPreForkThreads(UE::Fork::EPreForkThreadStopPhase::IoBackend).AddRaw(this, &FFileIoStore::StopPreForkThread);
+	}
+	else
+	{
+		Thread = FRunnableThread::Create(this, TEXT("IoService"), 0, TPri_AboveNormal);
+	}
 
 	using namespace LowLevelTasks;
 	OversubscriptionLimitReached = 
@@ -1612,11 +1623,25 @@ void FFileIoStore::Initialize(TSharedRef<const FIoDispatcherBackendContext> InCo
 
 void FFileIoStore::StopThread()
 {
+	if (StopPreForkThreadsHandle.IsValid())
+	{
+		UE::Fork::OnStopPreForkThreads(UE::Fork::EPreForkThreadStopPhase::IoBackend).Remove(StopPreForkThreadsHandle);
+		StopPreForkThreadsHandle.Reset();
+	}
+
 	if (Thread)
 	{
 		delete Thread;
 		Thread = nullptr;
 	}
+}
+
+void FFileIoStore::StopPreForkThread()
+{
+	StopThread();
+	bIsMultithreaded = false;
+	bUsePreForkThread = false;
+	UE_LOGF(LogIoDispatcher, Display, "Stopped the pre-fork IoService thread");
 }
 
 void FFileIoStore::Shutdown()
@@ -2380,7 +2405,9 @@ FIoRequestImpl* FFileIoStore::GetCompletedIoRequests()
 				UE::Tasks::ETaskPriority::Normal;
 
 		// Scatter block asynchronous when the block is compressed, encrypted or signed
-		const bool bScatterAsync = bIsMultithreaded && GIoDispatcherForceSynchronousScatter == 0 &&
+		// Without task workers, the pre-fork threads scatter on the dispatcher thread. See -PreForkTaskWorkers in TaskGraph.cpp.
+		const bool bHasTaskWorkers = !bUsePreForkThread || LowLevelTasks::FScheduler::Get().GetNumWorkers() > 0;
+		const bool bScatterAsync = bIsMultithreaded && bHasTaskWorkers && GIoDispatcherForceSynchronousScatter == 0 &&
 			(!BlockToDecompress->CompressionMethod.IsNone() ||
 			 BlockToDecompress->EncryptionKey.IsValid() ||
 			 BlockToDecompress->SignatureHash) && 

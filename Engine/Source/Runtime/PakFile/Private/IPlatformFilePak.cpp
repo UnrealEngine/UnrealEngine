@@ -7,6 +7,11 @@
 #include "Math/GuardedInt.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Fork.h"
+#include "Misc/PreForkThreads.h"
+#include "Misc/Parse.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 #include "Async/AsyncWork.h"
 #include "Serialization/MemoryReader.h"
 #include "HAL/IConsoleManager.h"
@@ -114,8 +119,54 @@ bool ShouldCheckPak()
 	return bShouldCheckPak;
 }
 
+namespace UE::PakFile::Private
+{
+	/**
+	 * -CheckPakThreads=N: -checkpak hashes every compression block of each IoStore container, which takes seconds for a large
+	 * container. With this switch N threads hash the blocks. A -nothreading parent of a forking server uses threads that
+	 * exist only during the check, so none is alive at the fork.
+	 */
+	static int32 GetCheckPakThreadCount()
+	{
+		int32 NumThreads = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("-CheckPakThreads="), NumThreads);
+		const bool bCanCreateThreads = FPlatformProcess::SupportsMultithreading()
+			|| FForkProcessHelper::IsForkedMultithreadInstance()
+			|| (FForkProcessHelper::SupportsMultithreadingPostFork() && !FForkProcessHelper::IsForkedChildProcess());
+		return bCanCreateThreads ? FMath::Clamp(NumThreads, 1, 64) : 1;
+	}
+
+	/** The blocks of a range whose hash does not match the signature */
+	struct FBlockSignatureCheckResult
+	{
+		TArray<TPair<int32, FSHAHash>> Mismatches;
+		/** Set if a container file failed to open, which stops the check */
+		FString FailedPartitionPath;
+	};
+
+	class FBlockSignatureCheckRunnable final : public FRunnable
+	{
+	public:
+		explicit FBlockSignatureCheckRunnable(TFunction<void()> InCheckRange)
+			: CheckRange(MoveTemp(InCheckRange))
+		{
+		}
+
+		virtual uint32 Run() override
+		{
+			CheckRange();
+			return 0;
+		}
+
+	private:
+		TFunction<void()> CheckRange;
+	};
+}
+
 static bool CheckIoStoreContainerBlockSignatures(const TCHAR* InContainerPath)
 {
+	using namespace UE::PakFile::Private;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(CheckIoStoreContainerBlockSignatures);
 	UE_LOGF(LogPakFile, Display, "Checking container file \"%ls\"...", InContainerPath);
 	double StartTime = FPlatformTime::Seconds();
@@ -135,49 +186,97 @@ static bool CheckIoStoreContainerBlockSignatures(const TCHAR* InContainerPath)
 		return false;
 	}
 
-	TUniquePtr<FArchive> ContainerFileReader;
-	int32 LastPartitionIndex = -1;
-	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-	TArray<uint8> BlockBuffer;
-	BlockBuffer.SetNum(static_cast<int32>(TocResource.Header.CompressionBlockSize));
-	const int32 BlockCount = TocResource.CompressionBlocks.Num();
-	int32 ErrorCount = 0;
-	FString ContainerBasePath = FPaths::ChangeExtension(InContainerPath, TEXT(""));
-	TStringBuilder<256> UcasFilePath;
-	for (int32 BlockIndex = 0; BlockIndex < BlockCount; ++BlockIndex)
+	const FString ContainerBasePath = FPaths::ChangeExtension(InContainerPath, TEXT(""));
+	auto GetPartitionPath = [&ContainerBasePath](int32 PartitionIndex) -> FString
 	{
-		const FIoStoreTocCompressedBlockEntry& CompressionBlockEntry = TocResource.CompressionBlocks[BlockIndex];
-		uint64 BlockRawSize = Align(CompressionBlockEntry.GetCompressedSize(), FAES::AESBlockSize);
-		check(BlockRawSize <= TocResource.Header.CompressionBlockSize);
-		const int32 PartitionIndex = int32(CompressionBlockEntry.GetOffset() / TocResource.Header.PartitionSize);
-		const uint64 PartitionRawOffset = CompressionBlockEntry.GetOffset() % TocResource.Header.PartitionSize;
-		if (PartitionIndex != LastPartitionIndex)
+		return PartitionIndex > 0 ? FString::Printf(TEXT("%s_s%d.ucas"), *ContainerBasePath, PartitionIndex) : ContainerBasePath + TEXT(".ucas");
+	};
+
+	auto CheckBlocks = [&TocResource, &GetPartitionPath](int32 BeginBlock, int32 EndBlock, FBlockSignatureCheckResult& OutResult)
+	{
+		TUniquePtr<FArchive> ContainerFileReader;
+		int32 LastPartitionIndex = -1;
+		TArray<uint8> BlockBuffer;
+		BlockBuffer.SetNum(static_cast<int32>(TocResource.Header.CompressionBlockSize));
+		for (int32 BlockIndex = BeginBlock; BlockIndex < EndBlock; ++BlockIndex)
 		{
-			UcasFilePath.Reset();
-			UcasFilePath.Append(ContainerBasePath);
-			if (PartitionIndex > 0)
+			const FIoStoreTocCompressedBlockEntry& CompressionBlockEntry = TocResource.CompressionBlocks[BlockIndex];
+			uint64 BlockRawSize = Align(CompressionBlockEntry.GetCompressedSize(), FAES::AESBlockSize);
+			check(BlockRawSize <= TocResource.Header.CompressionBlockSize);
+			const int32 PartitionIndex = int32(CompressionBlockEntry.GetOffset() / TocResource.Header.PartitionSize);
+			const uint64 PartitionRawOffset = CompressionBlockEntry.GetOffset() % TocResource.Header.PartitionSize;
+			if (PartitionIndex != LastPartitionIndex)
 			{
-				UcasFilePath.Append(FString::Printf(TEXT("_s%d"), PartitionIndex));
+				const FString UcasFilePath = GetPartitionPath(PartitionIndex);
+				IFileHandle* ContainerFileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*UcasFilePath, /* allowwrite */ false);
+				if (!ContainerFileHandle)
+				{
+					OutResult.FailedPartitionPath = UcasFilePath;
+					return;
+				}
+				ContainerFileReader.Reset(new FArchiveFileReaderGeneric(ContainerFileHandle, *UcasFilePath, ContainerFileHandle->Size(), 256 << 10));
+				LastPartitionIndex = PartitionIndex;
 			}
-			UcasFilePath.Append(TEXT(".ucas"));
-			IFileHandle* ContainerFileHandle = Ipf.OpenRead(*UcasFilePath, /* allowwrite */ false);
-			if (!ContainerFileHandle)
+			ContainerFileReader->Seek(PartitionRawOffset);
+			ContainerFileReader->Precache(PartitionRawOffset, 0); // Without this buffering won't work due to the first read after a seek always being uncached
+			ContainerFileReader->Serialize(BlockBuffer.GetData(), BlockRawSize);
+			FSHAHash BlockHash;
+			FSHA1::HashBuffer(BlockBuffer.GetData(), BlockRawSize, BlockHash.Hash);
+			if (TocResource.ChunkBlockSignatures[BlockIndex] != BlockHash)
 			{
-				UE_LOGF(LogPakFile, Error, "Failed opening container file \"%ls\".", *UcasFilePath);
-				return false;
+				OutResult.Mismatches.Emplace(BlockIndex, BlockHash);
 			}
-			ContainerFileReader.Reset(new FArchiveFileReaderGeneric(ContainerFileHandle, *UcasFilePath, ContainerFileHandle->Size(), 256 << 10));
-			LastPartitionIndex = PartitionIndex;
 		}
-		ContainerFileReader->Seek(PartitionRawOffset);
-		ContainerFileReader->Precache(PartitionRawOffset, 0); // Without this buffering won't work due to the first read after a seek always being uncached
-		ContainerFileReader->Serialize(BlockBuffer.GetData(), BlockRawSize);
-		FSHAHash BlockHash;
-		FSHA1::HashBuffer(BlockBuffer.GetData(), BlockRawSize, BlockHash.Hash);
-		if (TocResource.ChunkBlockSignatures[BlockIndex] != BlockHash)
+	};
+
+	const int32 BlockCount = TocResource.CompressionBlocks.Num();
+	const int32 BlocksPerRange = FMath::Max(1, FMath::DivideAndRoundUp(BlockCount, GetCheckPakThreadCount()));
+	const int32 NumRanges = FMath::DivideAndRoundUp(BlockCount, BlocksPerRange);
+	TArray<FBlockSignatureCheckResult> Results;
+	Results.SetNum(NumRanges);
+	auto CheckRange = [&CheckBlocks, &Results, BlocksPerRange, BlockCount](int32 RangeIndex)
+	{
+		const int32 BeginBlock = RangeIndex * BlocksPerRange;
+		CheckBlocks(BeginBlock, FMath::Min(BeginBlock + BlocksPerRange, BlockCount), Results[RangeIndex]);
+	};
+
+	// The other threads check a range each, and the calling thread checks the first one. All threads finish before this
+	// function returns, so they can use its locals.
+	TArray<TUniquePtr<FBlockSignatureCheckRunnable>> Runnables;
+	TArray<FRunnableThread*> Threads;
+	for (int32 RangeIndex = 1; RangeIndex < NumRanges; ++RangeIndex)
+	{
+		FBlockSignatureCheckRunnable& Runnable = *Runnables.Emplace_GetRef(MakeUnique<FBlockSignatureCheckRunnable>([&CheckRange, RangeIndex]() { CheckRange(RangeIndex); }));
+		const FString ThreadName = FString::Printf(TEXT("CheckPak%d"), RangeIndex);
+		if (FRunnableThread* Thread = UE::Fork::CreatePreForkThread(&Runnable, *ThreadName, 0, TPri_Normal, FPlatformAffinity::GetNoAffinityMask()))
 		{
+			Threads.Add(Thread);
+		}
+		else
+		{
+			CheckRange(RangeIndex);
+		}
+	}
+	if (NumRanges > 0)
+	{
+		CheckRange(0);
+	}
+	for (FRunnableThread* Thread : Threads)
+	{
+		Thread->WaitForCompletion();
+		delete Thread;
+	}
+
+	int32 ErrorCount = 0;
+	for (const FBlockSignatureCheckResult& Result : Results)
+	{
+		for (const TPair<int32, FSHAHash>& Mismatch : Result.Mismatches)
+		{
+			const int32 BlockIndex = Mismatch.Key;
+			const FSHAHash& BlockHash = Mismatch.Value;
 			UE_LOGF(LogPakFile, Warning, "Hash mismatch for block [%i/%i]! Expected %ls, Received %ls", BlockIndex, BlockCount, *TocResource.ChunkBlockSignatures[BlockIndex].ToString(), *BlockHash.ToString());
 
+			const FString UcasFilePath = GetPartitionPath(int32(TocResource.CompressionBlocks[BlockIndex].GetOffset() / TocResource.Header.PartitionSize));
 			FPakChunkSignatureCheckFailedData Data(*UcasFilePath, TPakChunkHash(), TPakChunkHash(), BlockIndex);
 #if PAKHASH_USE_CRC
 			Data.ExpectedHash = GetTypeHash(TocResource.ChunkBlockSignatures[BlockIndex]);
@@ -188,6 +287,12 @@ static bool CheckIoStoreContainerBlockSignatures(const TCHAR* InContainerPath)
 #endif
 			FPakPlatformFile::BroadcastPakChunkSignatureCheckFailure(Data);
 			++ErrorCount;
+		}
+
+		if (!Result.FailedPartitionPath.IsEmpty())
+		{
+			UE_LOGF(LogPakFile, Error, "Failed opening container file \"%ls\".", *Result.FailedPartitionPath);
+			return false;
 		}
 	}
 

@@ -20,6 +20,9 @@
 #include "IO/PlatformIoDispatcher.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Fork.h"
+#include "Misc/PreForkThreads.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -43,6 +46,26 @@ DEFINE_LOG_CATEGORY(LogIoDispatcher);
 const FIoChunkId FIoChunkId::InvalidChunkId = FIoChunkId::CreateEmptyId();
 
 TUniquePtr<FIoDispatcher> GIoDispatcher;
+
+namespace UE::IoDispatcher::Private
+{
+	/**
+	 * -PreForkThreadedIo: the parent of a forking server runs with -nothreading, so it reads and decompresses all IoStore data on
+	 * the game thread while it loads. With this switch the dispatcher and the file backend use real threads until the parent
+	 * begins to fork, so IO overlaps with serialization. The threads stop at UE::Fork::OnStopPreForkThreads, because no
+	 * thread may be alive at fork, and the dispatcher then runs single-threaded as before.
+	 */
+	static bool ShouldUsePreForkIoThreads()
+	{
+		return !FGenericPlatformProcess::SupportsMultithreading()
+			&& FForkProcessHelper::IsForkRequested()
+			&& !FForkProcessHelper::IsForkedChildProcess()
+			&& FForkProcessHelper::SupportsMultithreadingPostFork()
+			// The platform dispatcher would stay single-threaded with nothing to tick it until the fork
+			&& !IsPlatformIoDispatcherEnabled()
+			&& FParse::Param(FCommandLine::Get(), TEXT("PreForkThreadedIo"));
+	}
+}
 
 #if UE_BUILD_DEVELOPMENT || UE_BUILD_DEBUG
 //PRAGMA_DISABLE_OPTIMIZATION
@@ -515,10 +538,20 @@ public:
 #endif
 			UE::FPlatformIoDispatcher::Create(MoveTemp(CreateParams));
 		}
+
+		if (bInIsMultithreaded && !FGenericPlatformProcess::SupportsMultithreading())
+		{
+			bUsePreForkThread = true;
+			StopPreForkThreadsHandle = UE::Fork::OnStopPreForkThreads(UE::Fork::EPreForkThreadStopPhase::IoDispatcher).AddRaw(this, &FIoDispatcherImpl::StopPreForkThread);
+		}
 	}
 
 	~FIoDispatcherImpl()
 	{
+		if (StopPreForkThreadsHandle.IsValid())
+		{
+			UE::Fork::OnStopPreForkThreads(UE::Fork::EPreForkThreadStopPhase::IoDispatcher).Remove(StopPreForkThreadsHandle);
+		}
 		LowLevelTasks::FScheduler::Get().GetOversubscriptionLimitReachedEvent().Remove(OversubscriptionLimitReached);
 		delete Thread;
 		for (const FBackendAndPriority& Backend : Backends)
@@ -825,12 +858,15 @@ public:
 		}
 #endif // UE_WITH_IODISPATCHER_REQUEST_OBSERVER
 
+		bool bIsMultiThreaded;
 		{
 			UE::TUniqueLock Lock(WaitingMutex);
 			WaitingRequests.AddTail(Batch.HeadRequest, Batch.TailRequest);
+			// Read under the lock, so StopPreForkThread() either sees this request or this thread sees the switch
+			bIsMultiThreaded = BackendContext->bIsMultiThreaded;
 		}
 		Batch.HeadRequest = Batch.TailRequest = nullptr;
-		if (BackendContext->bIsMultiThreaded)
+		if (bIsMultiThreaded)
 		{
 			DispatcherEvent->Trigger();
 		}
@@ -899,7 +935,42 @@ private:
 	void StartThread()
 	{
 		check(!Thread);
-		Thread = FRunnableThread::Create(this, TEXT("IoDispatcher"), 0, TPri_AboveNormal, FPlatformAffinity::GetIoDispatcherThreadMask());
+		Thread = bUsePreForkThread
+			? UE::Fork::CreatePreForkThread(this, TEXT("IoDispatcher"), 0, TPri_AboveNormal, FPlatformAffinity::GetIoDispatcherThreadMask())
+			: FRunnableThread::Create(this, TEXT("IoDispatcher"), 0, TPri_AboveNormal, FPlatformAffinity::GetIoDispatcherThreadMask());
+	}
+
+	void StopPreForkThread()
+	{
+		UE::Fork::OnStopPreForkThreads(UE::Fork::EPreForkThreadStopPhase::IoDispatcher).Remove(StopPreForkThreadsHandle);
+		StopPreForkThreadsHandle.Reset();
+
+		// Deleting the thread stops it, and Run() completes the requests it already took. The file backend stops its own thread
+		// in the next phase.
+		delete Thread;
+		Thread = nullptr;
+
+		// A completion callback can issue a request after Run() took its last one. Process what is left here while the
+		// dispatcher still counts as multithreaded: then Issue() only queues such a request, where the single-threaded Issue()
+		// would wait inside the callback for pending requests that include the one being completed. The switch happens under
+		// the lock that Issue() queues under, so a request queued later is processed by the single-threaded Issue() of its
+		// thread. From now on only this thread may issue requests, as in any single-threaded process.
+		for (;;)
+		{
+			ProcessIncomingRequests();
+			ProcessCompletedRequests();
+			if (PendingIoRequestsCount == 0)
+			{
+				UE::TUniqueLock Lock(WaitingMutex);
+				if (WaitingRequests.IsEmpty())
+				{
+					BackendContext->bIsMultiThreaded = false;
+					break;
+				}
+			}
+		}
+		bUsePreForkThread = false;
+		UE_LOGF(LogIoDispatcher, Display, "Stopped the pre-fork IoDispatcher thread");
 	}
 
 	void ProcessCompletedRequests()
@@ -1108,6 +1179,8 @@ private:
 	virtual uint32 Run() override
 	{
 		FMemory::SetupTLSCachesOnCurrentThread();
+		// The pre-fork task workers decode and scatter the blocks that this thread completes, see -PreForkThreadedIo
+		const UE::Fork::FPreForkTaskScope PreForkTaskScope;
 
 		LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
 		while (!bStopRequested)
@@ -1130,6 +1203,12 @@ private:
 		while (PendingIoRequestsCount > 0)
 		{
 			ProcessCompletedRequests();
+		}
+
+		if (bUsePreForkThread)
+		{
+			// The fork checks that no other thread holds a thread-local allocator cache
+			FMemory::ClearAndDisableTLSCachesOnCurrentThread();
 		}
 		return 0;
 	}
@@ -1164,10 +1243,12 @@ private:
 	UE::FMutex WaitingMutex;
 	UE::FMutex UpdateMutex;
 	FDelegateHandle OversubscriptionLimitReached;
+	FDelegateHandle StopPreForkThreadsHandle;
+	bool bUsePreForkThread = false;
 };
 
 FIoDispatcher::FIoDispatcher()
-	: Impl(new FIoDispatcherImpl(FGenericPlatformProcess::SupportsMultithreading()))
+	: Impl(new FIoDispatcherImpl(FGenericPlatformProcess::SupportsMultithreading() || UE::IoDispatcher::Private::ShouldUsePreForkIoThreads()))
 {
 }
 

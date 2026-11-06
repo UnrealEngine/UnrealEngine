@@ -10,7 +10,27 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UniquePtr.h"
 #include "Misc/Fork.h"
+#include "Misc/PreForkThreads.h"
+#include "Misc/PreForkThreadsPrivate.h"
 #include "Misc/SingleThreadRunnable.h"
+
+thread_local bool UE::Fork::Private::GCreatePreForkThreads = false;
+
+namespace UE::Thread::Private
+{
+	static FRunnableThread* CreateRunnableThread(FRunnable* Runnable, TCHAR const* ThreadName, uint32 StackSize, EThreadPriority ThreadPriority, FThreadAffinity ThreadAffinity, FThread::EForkable IsForkable)
+	{
+		if (IsForkable == FThread::Forkable)
+		{
+			return FForkProcessHelper::CreateForkableThread(Runnable, ThreadName, StackSize, ThreadPriority, ThreadAffinity.ThreadAffinityMask);
+		}
+		if (UE::Fork::Private::GCreatePreForkThreads)
+		{
+			return UE::Fork::CreatePreForkThread(Runnable, ThreadName, StackSize, ThreadPriority, ThreadAffinity.ThreadAffinityMask);
+		}
+		return FRunnableThread::Create(Runnable, ThreadName, StackSize, ThreadPriority, ThreadAffinity.ThreadAffinityMask);
+	}
+}
 
 class FThreadImpl final : public FRunnable, public FSingleThreadRunnable
 {
@@ -26,8 +46,7 @@ public:
 	)
 		: ThreadFunction(MoveTemp(InThreadFunction))
 		, SingleThreadTickFunction(MoveTemp(InSingleThreadTickFunction))
-		, RunnableThread(IsForkable == FThread::Forkable ? FForkProcessHelper::CreateForkableThread(this, ThreadName, StackSize, ThreadPriority, ThreadAffinity.ThreadAffinityMask)
-			: FRunnableThread::Create(this, ThreadName, StackSize, ThreadPriority, ThreadAffinity.ThreadAffinityMask))
+		, RunnableThread(UE::Thread::Private::CreateRunnableThread(this, ThreadName, StackSize, ThreadPriority, ThreadAffinity, IsForkable))
 	{
 		checkf(IsJoinable(), TEXT("Failed to create a thread. Check if it ran out of memory or a similar \"out of system resources\" issue"));
 		RunnableThread->SetThreadAffinity(ThreadAffinity);

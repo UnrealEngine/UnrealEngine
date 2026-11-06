@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/Fork.h"
+#include "Misc/PreForkThreads.h"
+#include "Misc/PreForkThreadsPrivate.h"
 #include "HAL/ThreadManager.h"
 #include "HAL/RunnableThread.h"
 
@@ -58,6 +60,57 @@ namespace ForkInternal
 #endif
 
 #endif //#if !UE_SERVER
+	}
+}
+
+namespace UE::Fork::Private
+{
+	std::atomic<bool> GPreForkTaskWorkersRunning = false;
+	static thread_local int32 GPreForkTaskScopeDepth = 0;
+
+	bool IsInPreForkTaskScope()
+	{
+		return GPreForkTaskScopeDepth > 0;
+	}
+}
+
+namespace UE::Fork
+{
+	FSimpleMulticastDelegate& OnStopPreForkThreads(EPreForkThreadStopPhase Phase)
+	{
+		// Never destroyed, because handlers can unregister from destructors of other statics
+		static FSimpleMulticastDelegate* Delegates = new FSimpleMulticastDelegate[static_cast<int32>(EPreForkThreadStopPhase::Count)];
+		check(Phase < EPreForkThreadStopPhase::Count);
+		return Delegates[static_cast<int32>(Phase)];
+	}
+
+	FPreForkTaskScope::FPreForkTaskScope()
+	{
+		++Private::GPreForkTaskScopeDepth;
+	}
+
+	FPreForkTaskScope::~FPreForkTaskScope()
+	{
+		--Private::GPreForkTaskScopeDepth;
+	}
+
+	FRunnableThread* CreatePreForkThread(FRunnable* Runnable, const TCHAR* ThreadName, uint32 StackSize, EThreadPriority Priority, uint64 AffinityMask)
+	{
+		constexpr bool bAllowPreFork = true;
+		return FForkProcessHelper::CreateForkableThread(Runnable, ThreadName, StackSize, Priority, AffinityMask, EThreadCreateFlags::None, bAllowPreFork);
+	}
+
+	void StopPreForkThreads()
+	{
+		static bool bStopped = false;
+		if (!bStopped)
+		{
+			bStopped = true;
+			for (int32 Phase = 0; Phase < static_cast<int32>(EPreForkThreadStopPhase::Count); ++Phase)
+			{
+				OnStopPreForkThreads(static_cast<EPreForkThreadStopPhase>(Phase)).Broadcast();
+			}
+		}
 	}
 }
 

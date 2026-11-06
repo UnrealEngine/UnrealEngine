@@ -8,6 +8,8 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
+#include <atomic>
+
 // TODO: Internal headers should not be included
 #include "Runtime/Core/Internal/IO/IoContainers.h"
 #include "Runtime/Core/Internal/IO/IoOffsetLength.h"
@@ -177,8 +179,8 @@ struct FIoDispatcherBackendContext
 	FWakeUpIoDispatcherThreadDelegate WakeUpDispatcherThreadDelegate;
 	/** Callback for signalling corrupted chunks. */
 	FIoSignatureErrorDelegate SignatureErrorDelegate;
-	/** Whether the I/O dispatcher is running in a separate thread. */
-	bool bIsMultiThreaded;
+	/** Whether the I/O dispatcher is running in a separate thread. Atomic, because the dispatcher of a forking parent stops its thread while other threads read this. */
+	std::atomic<bool> bIsMultiThreaded = false;
 };
 
 /**

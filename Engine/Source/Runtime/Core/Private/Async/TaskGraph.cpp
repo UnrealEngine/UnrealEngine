@@ -25,6 +25,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/Fork.h"
+#include "Misc/PreForkThreads.h"
+#include "Misc/PreForkThreadsPrivate.h"
 #include "Misc/Timeout.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -36,10 +38,24 @@
 #include "Misc/CoreDelegates.h"
 
 #include "Async/Fundamental/Scheduler.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Tasks/Pipe.h"
 #include "Tasks/TimedTaskEvent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTaskGraph, Log, All);
+
+namespace UE::TaskGraph::Private
+{
+	/**
+	 * Waits for tasks must really wait while the pre-fork task workers run, because a task can complete on a worker. A
+	 * single-threaded process returns from a wait right away, since its tasks ran on the launching thread.
+	 */
+	static bool IsMultithreadOrPreForkWorkers()
+	{
+		return FTaskGraphInterface::IsMultithread() || UE::Fork::Private::GPreForkTaskWorkersRunning.load(std::memory_order_relaxed);
+	}
+}
 
 DEFINE_STAT(STAT_FReturnGraphTask);
 DEFINE_STAT(STAT_FTriggerEventGraphTask);
@@ -713,7 +729,7 @@ public:
 
 		Queue(QueueIndex).QuitForReturn = false;
 		verify(++Queue(QueueIndex).RecursionGuard == 1);
-		const bool bIsMultiThread = FTaskGraphInterface::IsMultithread();
+		const bool bIsMultiThread = UE::TaskGraph::Private::IsMultithreadOrPreForkWorkers();
 		do
 		{
 			const bool bAllowStall = bIsMultiThread;
@@ -1264,6 +1280,66 @@ struct FWorkerThread
 	}
 };
 
+namespace UE::TaskGraph::Private
+{
+	/**
+	 * -PreForkTaskWorkers[=N]: the parent of a forking server runs with -nothreading, so it has no task workers and loads all
+	 * assets on one thread. With this switch it runs N LowLevelTasks workers (default: all cores but one) until it begins to
+	 * fork, so multithreaded loading and decompression run in parallel. The workers only take the tasks of a
+	 * UE::Fork::FPreForkTaskScope, and FTaskGraphInterface still reports single-threaded, so other code runs as before. The
+	 * workers stop at UE::Fork::OnStopPreForkThreads, because no thread may be alive at fork.
+	 */
+	static void StartPreForkWorkersIfRequested()
+	{
+		int32 NumWorkers = FPlatformMisc::NumberOfCoresIncludingHyperthreads() - 1;
+		const bool bRequested = FParse::Value(FCommandLine::Get(), TEXT("-PreForkTaskWorkers="), NumWorkers) || FParse::Param(FCommandLine::Get(), TEXT("PreForkTaskWorkers"));
+		if (!bRequested
+			|| NumWorkers <= 0
+			|| !FForkProcessHelper::IsForkRequested()
+			|| FForkProcessHelper::IsForkedChildProcess()
+			|| !FForkProcessHelper::SupportsMultithreadingPostFork())
+		{
+			return;
+		}
+
+		// StartWorkers would apply this switch over the guard below and create workers later from other threads
+		int32 DynamicThreadCreation = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("TaskGraphUseDynamicThreadCreation="), DynamicThreadCreation) && DynamicThreadCreation != 0)
+		{
+			UE_LOGF(LogTaskGraph, Warning, "-PreForkTaskWorkers is ignored with dynamic thread creation (-TaskGraphUseDynamicThreadCreation=%d)", DynamicThreadCreation);
+			return;
+		}
+
+		NumWorkers = FMath::Max(2, NumWorkers);
+		const int32 NumForegroundWorkers = FMath::Clamp(GNumForegroundWorkers, 1, NumWorkers - 1);
+		const int32 NumBackgroundWorkers = NumWorkers - NumForegroundWorkers;
+
+		// -PreForkLowPriorityWorkers: on a host that already runs game servers, the workers use only CPU time that the game
+		// servers leave. The game thread keeps its priority, so the forked children do too.
+		const bool bLowPriority = FParse::Param(FCommandLine::Get(), TEXT("PreForkLowPriorityWorkers"));
+		const EThreadPriority WorkerPriority = bLowPriority ? TPri_Lowest : FPlatformAffinity::GetTaskThreadPriority();
+		const EThreadPriority BackgroundWorkerPriority = bLowPriority ? TPri_Lowest : FPlatformAffinity::GetTaskBPThreadPriority();
+
+		{
+			// Create all workers now on this thread, so no worker is created later from another thread, and only these
+			// threads become pre-fork threads
+			TGuardValue<bool> CreatePreForkThreads(UE::Fork::Private::GCreatePreForkThreads, true);
+			TGuardValue<bool> NoDynamicThreadCreation(GTaskGraphUseDynamicThreadCreation, false);
+			LowLevelTasks::FScheduler::Get().StartWorkers(NumForegroundWorkers, NumBackgroundWorkers, FThread::NonForkable, WorkerPriority, BackgroundWorkerPriority);
+		}
+		UE::Fork::Private::GPreForkTaskWorkersRunning = true;
+		UE_LOGF(LogTaskGraph, Display, "Started %d pre-fork task workers (%d foreground)%ls", NumWorkers, NumForegroundWorkers, bLowPriority ? TEXT(" at low priority") : TEXT(""));
+
+		UE::Fork::OnStopPreForkThreads(UE::Fork::EPreForkThreadStopPhase::TaskWorkers).AddLambda([]()
+		{
+			constexpr bool bDrainGlobalQueue = true;
+			LowLevelTasks::FScheduler::Get().StopWorkers(bDrainGlobalQueue);
+			UE::Fork::Private::GPreForkTaskWorkersRunning = false;
+			UE_LOGF(LogTaskGraph, Display, "Stopped the pre-fork task workers");
+		});
+	}
+}
+
 /**
 *	FTaskGraphCompatibilityImplementation
 *	Implementation of the centralized part of the task graph system using the ne low level Backend.
@@ -1321,6 +1397,7 @@ public:
 			NumNamedThreads = ENamedThreads::ActualRenderingThread;
 			ENamedThreads::bHasBackgroundThreads = 0;
 			ENamedThreads::bHasHighPriorityThreads = 0;
+			UE::TaskGraph::Private::StartPreForkWorkersIfRequested();
 		}	
 		NamedThreads.AddDefaulted(NumNamedThreads);
 
@@ -1573,7 +1650,7 @@ private:
 			return;
 		}
 
-		if (!FTaskGraphInterface::IsMultithread())
+		if (!UE::TaskGraph::Private::IsMultithreadOrPreForkWorkers())
 		{
 			bool bAnyPending = false;
 			for (int32 Index = 0; Index < Tasks.Num(); Index++)
