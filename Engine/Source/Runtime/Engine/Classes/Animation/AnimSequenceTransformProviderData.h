@@ -96,6 +96,19 @@ namespace UE::AnimSequenceTransformProvider
 		bool bIsNaniteMesh,
 		int32& OutMinLODIndex,
 		int32& OutEndLODIndex);
+
+	/**
+	 * Returns the most bones one evaluation group holds on a shader platform: the largest BONES_PER_GROUP permutation it
+	 * compiles. The WebGPU shader platforms stop at 512.
+	 */
+	ENGINE_API int32 GetMaxBonesPerGroup(EShaderPlatform ShaderPlatform, bool bMeshSpaceLayers);
+
+	/**
+	 * GetMaxBonesPerGroup for the running shader platform, also bounded by the device's workgroup invocation limit on
+	 * the WebGPU shader platforms. IsValidFor rejects a LOD that evaluates more bones (an error is logged and the mesh
+	 * falls back to the reference pose provider, as for any skeleton over the limit) instead of evaluating only some bones.
+	 */
+	ENGINE_API int32 GetRuntimeMaxBonesPerGroup(bool bMeshSpaceLayers);
 }
 
 class FDataValidationContext;
