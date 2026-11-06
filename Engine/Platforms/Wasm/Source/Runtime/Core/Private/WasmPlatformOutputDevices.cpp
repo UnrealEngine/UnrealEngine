@@ -1,17 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // A fatal error prints the message and the call stack, then the harness marker
-// `HARNESS ABORT <message>` (plan Appendix F), then aborts.
+// `HARNESS ABORT <message>` (plan Appendix F), then aborts. The log file's name: one no other instance of the page holds.
 
 #include "WasmPlatformOutputDevices.h"
+#include "WasmStartup.h"
 #include "Containers/StringConv.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformStackWalk.h"
+#include "HAL/PlatformTime.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/OutputDeviceError.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Paths.h"
 #include <emscripten/emscripten.h>
 #include <emscripten/console.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string>
+#include <unistd.h>
 
 namespace
 {
@@ -21,7 +30,7 @@ namespace
 		virtual void Serialize(const TCHAR* Msg, ELogVerbosity::Type Verbosity, const FName& Category) override
 		{
 			FCString::Strncpy(GErrorHist, Msg, UE_ARRAY_COUNT(GErrorHist) - 5);
-			FCString::Strncat(GErrorHist, TEXT("\r\n\r\n"), UE_ARRAY_COUNT(GErrorHist) - 1);
+			FCString::StrncatTruncateDest(GErrorHist, UE_ARRAY_COUNT(GErrorHist), TEXT("\r\n\r\n"));
 
 			ANSICHAR StackTrace[16384] = {};
 			FPlatformStackWalk::StackWalkAndDump(StackTrace, sizeof(StackTrace), 1);
@@ -46,6 +55,94 @@ namespace
 			GLogConsole = nullptr;
 		}
 	};
+
+	/** 0 when Path opens for writing (closed again at once), else the errno: EACCES when another instance holds it on OPFS */
+	int TryOpenForWrite(const FString& Path)
+	{
+		const int Fd = open(TCHAR_TO_UTF8(*Path), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+		if (Fd < 0)
+		{
+			return errno;
+		}
+		close(Fd);
+		return 0;
+	}
+
+	/** The log's file name (no folder) for the page's "Download the log" (Build/Template/wasm-play.js reads globalThis.ueLogFile) */
+	void TellPageLogFile(const FString& Path)
+	{
+		static std::string Name;
+		Name = TCHAR_TO_UTF8(*FPaths::GetCleanFilename(Path));
+		MAIN_THREAD_ASYNC_EM_ASM({ globalThis["ueLogFile"] = UTF8ToString($0); }, Name.c_str());
+	}
+
+	/**
+	 * Saved on OPFS is shared by every instance of the page on this site, and OPFS gives one sync access handle (one writer)
+	 * per file: WasmFS's OPFS backend opens one for each file opened for writing, and createSyncAccessHandle fails
+	 * (NoModificationAllowedError, EACCES here) while another instance has it. A reload's old instance lets go of the log when
+	 * its workers end, which can be after the new instance starts (UE-410752); a second tab holds it as long as it runs.
+	 * So: wait for the file until the old page's workers are gone (HeldWaitSeconds), then take <Base>_2.log (_3, ...), as
+	 * FOutputDeviceFile::CreateWriter would, but without its open warnings, also in Shipping (which has no _2 fallback) and
+	 * without touching the other instance's file (no backup copy of it either). Prints one Display line when it was held.
+	 */
+	FString ChooseLogFilename(const FString& Base)
+	{
+		if (!FWasmStartup::IsSavedOnOpfs())
+		{
+			return Base;
+		}
+		int Error = TryOpenForWrite(Base);
+		if (Error != EACCES)
+		{
+			// Free, or a failure that is not a held file: the engine's open reports that itself
+			return Base;
+		}
+		// When a worker of the old page is busy (a pthread in a call or in Atomics.wait) at the navigation, Chrome ends it, and
+		// frees its handles, about 2 s after the navigation (measured: 1.95 s). Wait until 2.5 s after this page's navigation
+		// (performance.now() on the page), at least 0.25 s: a second tab's instance pays that once, a reload's waits it out
+		const double PageSeconds = MAIN_THREAD_EM_ASM_DOUBLE({ return performance.now(); }) / 1000.0;
+		const double HeldWaitSeconds = FMath::Max(0.25, 2.5 - PageSeconds);
+		const double Start = FPlatformTime::Seconds();
+		for (uint32 WaitMs = 10; Error == EACCES && FPlatformTime::Seconds() - Start < HeldWaitSeconds; WaitMs = FMath::Min(WaitMs * 2, 100u))
+		{
+			usleep(WaitMs * 1000);
+			Error = TryOpenForWrite(Base);
+		}
+		const int32 WaitedMs = int32((FPlatformTime::Seconds() - Start) * 1000.0);
+		if (Error != EACCES)
+		{
+			printf("LogWasm: Display: log file %s was open in another instance of this page (a reload's old instance); free after %d ms\n", TCHAR_TO_UTF8(*Base), WaitedMs);
+			return Base;
+		}
+		const FString Stem = FPaths::GetPath(Base) / FPaths::GetBaseFilename(Base);
+		for (int32 Index = 2; Index < 10; ++Index)
+		{
+			const FString Candidate = FString::Printf(TEXT("%s_%d.log"), *Stem, Index);
+			if (TryOpenForWrite(Candidate) == 0)
+			{
+				printf("LogWasm: Display: log file %s is open in another instance of this page (another tab; OPFS allows one writer per file, waited %d ms): this instance logs to %s\n",
+					TCHAR_TO_UTF8(*Base), WaitedMs, TCHAR_TO_UTF8(*Candidate));
+				return Candidate;
+			}
+		}
+		printf("LogWasm: Warning: log file %s and %s_2.log to _9.log are open in other instances of this page: this instance writes no log file\n", TCHAR_TO_UTF8(*Base), TCHAR_TO_UTF8(*Stem));
+		return Base;
+	}
+}
+
+FString FWasmOutputDevices::GetAbsoluteLogFilename()
+{
+	// Chosen once (the log device, the crash context and others ask again): the first call decides
+	static const FString Chosen = []()
+	{
+		const FString Result = ChooseLogFilename(FPaths::ConvertRelativePathToFull(FGenericPlatformOutputDevices::GetAbsoluteLogFilename()));
+		if (!FWasmStartup::IsNode())
+		{
+			TellPageLogFile(Result);
+		}
+		return Result;
+	}();
+	return Chosen;
 }
 
 FOutputDeviceError* FWasmOutputDevices::GetError()

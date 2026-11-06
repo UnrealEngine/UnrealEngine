@@ -318,7 +318,12 @@ FEvent* FWasmPlatformProcess::CreateSynchEvent(bool bIsManualReset)
 {
 	// Real events even with -nothreading: the engine runs on a pthread and waits on the browser main thread (WebGPU, page calls)
 	FEvent* Event = new FPThreadEvent();
-	if (!Event->Create(bIsManualReset))
+	// the platform's event factory (as FWindowsPlatformProcess::CreateSynchEvent): FEvent::Create is deprecated only for callers
+	// outside the event pool
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bCreated = Event->Create(bIsManualReset);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!bCreated)
 	{
 		delete Event;
 		Event = nullptr;

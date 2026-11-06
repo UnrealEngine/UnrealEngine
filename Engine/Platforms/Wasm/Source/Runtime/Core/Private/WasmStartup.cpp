@@ -70,6 +70,9 @@ EM_JS(int, WasmStartup_SavedMode, (), {
 
 namespace
 {
+	/** Set once by MountFileSystems, before the engine starts */
+	bool GSavedOnOpfs = false;
+
 	char* WasmStartup_GetManifest()
 	{
 		return reinterpret_cast<char*>(static_cast<UPTRINT>(WasmStartup_GetManifestAddress()));
@@ -178,6 +181,11 @@ namespace
 bool FWasmStartup::IsNode()
 {
 	return WasmStartup_IsNode() != 0;
+}
+
+bool FWasmStartup::IsSavedOnOpfs()
+{
+	return GSavedOnOpfs;
 }
 
 bool FWasmStartup::GetFetchUrl(const TCHAR* Path, FString& OutUrl)
@@ -365,6 +373,7 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 			mkdir(Saved.c_str(), 0777);
 			bOk = false;
 		}
+		GSavedOnOpfs = Result == 0;
 	}
 
 	int Mounted = 0;
