@@ -289,18 +289,24 @@ async function prefetch(clientId) {
   }
   await Promise.all(code.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
   // Ahead of the containers themselves, and only for one not in the cache yet (measured: every repeat visit fetched the
-  // tails again, about 0.94 MB, though the whole container was already stored)
+  // tails again, about 0.94 MB, though the whole container was already stored); a container's staged head too
   const cache = await caches.open(CACHE);
-  const tailLoads = [];
   for (const [url, entry] of data) {
-    if (entry.tail && !(await cachedResponse(cache, url + '?v=' + entry.sha1))) tailLoads.push(loadTail(url, entry));
+    const key = url + '?v=' + entry.sha1;
+    // (only for a container this worker loads whole, with a usable layout, and has not loaded or given up on yet: its pieces
+    // answer reads only while that load runs)
+    if (piecedLayoutProblem(entry) === null && cacheable(url, entry) && !blobs.has(key) && !failed.has(key) && !(await cachedResponse(cache, key))) {
+      for (const which of ['head', 'tail']) if (entry[which]) loadPiece(url, entry, which);
+    }
   }
   const fills = data.filter(([url, entry]) => cacheable(url, entry));
   if (WAVES) {
     const waveOf = ([, entry]) => (typeof entry.wave === 'number' ? entry.wave : entry.size <= SMALL_FILE_BYTES ? 0 : 1);
     const waves = [...new Set(fills.map(waveOf))].sort((a, b) => a - b);
     post({ type: 'log', text: 'SW WAVES ' + waves.map((w) => w + ': ' + fills.filter((f) => waveOf(f) === w).length).join(', ') + ' files' });
-    await Promise.all(tailLoads.concat(fills.filter((f) => waveOf(f) === waves[0]).map(([url, entry]) => fill(url, entry))));
+    // the waves wait for their files' loads only: a container's pieces belong to its load (fill -> fetchPieces), which gives up on a
+    // stalled head or tail after PIECE_STALL_MS, so no piece request can hold a wave
+    await Promise.all(fills.filter((f) => waveOf(f) === waves[0]).map(([url, entry]) => fill(url, entry)));
     for (const wave of waves.slice(1)) await Promise.all(fills.filter((f) => waveOf(f) === wave).map(([url, entry]) => fill(url, entry)));
   } else {
     await Promise.all(fills.map(([url, entry]) => fill(url, entry)));
@@ -316,8 +322,10 @@ async function prefetch(clientId) {
 }
 
 // (the mount's read of the container's end waited 918 ms for the sequential download): a container's last
-// MiBs, staged as "<file>.tail" (the stage tool, wasm-cache.json "tail": {url, offset, sha1}), answer reads there before the
-// whole file is in
+// MiBs, staged as "<file>.tail" (UAT's -WasmContainerPieces or a stage tool, wasm-cache.json "tail": {url, offset, size, sha1}),
+// answer reads there before the whole file is in; so does a container's first MiBs, "<file>.head" ("head", offset 0). A
+// container that also has a "body" (the bytes between) is loaded as head, body and tail, the head and tail being the ones
+// loaded ahead of it, so no byte crosses the link twice
 // Range reads go to the network until their bytes (at 50 Mbit/s on one large game: interactive 53.7 -> 40.6 s)
 // arrive in the whole-file load; sw.js?ranges=wait (the page's ?swranges=wait) waits for them instead, as before
 const RANGES_TO_NETWORK = new URL(self.location.href).searchParams.get('ranges') !== 'wait';
@@ -338,6 +346,9 @@ const lowPriority = new Set();   // url?v=sha1 of the late containers whose load
 // (a stage tool's own order; a loose file with one joins the prefetch) overrides the size rule. Off by default: all at once
 const WAVES = new URL(self.location.href).searchParams.get('waves') === '1';
 const SMALL_FILE_BYTES = 2 * 1024 * 1024;
+// A staged head or tail is small and asked for first: one still out PIECE_STALL_MS after the rest of its container's load is in has
+// stalled, and the load goes on without it (the whole file, or the network range a resumed load asks for anyway)
+const PIECE_STALL_MS = 5000;
 // Only what isolation needs: the game page's own navigation (the scope's index) and same-origin Worker scripts;
 // other pages in scope (a stage at a site's root), cross-origin and CORS responses are passed on as they are
 function isGamePage(url) {
@@ -358,29 +369,72 @@ function isolated(response, request) {
   h.set('Cross-Origin-Resource-Policy', 'same-origin');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: h });
 }
-const tails = new Map();  // url?v=sha1 -> promise of {offset, bytes} (null when the tail could not be loaded)
-function loadTail(url, entry) {
-  const key = url + '?v=' + entry.sha1;
+// A piece is keyed by its container's sha1 and its own place and sha1, so a stage that lays the same file out again never
+// answers from an earlier layout's piece
+const tails = new Map();  // url?v=sha1#head|tail@offset+size:sha1 -> promise of {offset, bytes} (null when the piece is unusable)
+// url?v=sha1 -> the end of a container's pieced load: its whole-file fallback starting, or the load done (fetchPieces, fill). It
+// ends the waits of reads on the container's head or tail, which then take their bytes from the file's load
+const loadEnds = new Map();
+function loadEnded(key) {
+  if (!loadEnds.has(key)) { let end = null; const promise = new Promise((resolve) => { end = resolve; }); loadEnds.set(key, { promise, end, ended: false }); }
+  return loadEnds.get(key);
+}
+function endLoad(key) { const e = loadEnded(key); e.ended = true; e.end(); }
+// The one layout check for a container staged as pieces (wasm-cache.json "head", "body", "tail"), which the prefetch, the read
+// path (tailRead) and the pieced load (fetchPieces) all use: a head at offset 0, a body right after it whose listed size (when
+// given) fits, a tail that ends where the container ends, and a valid 40-hex sha1 on every piece listed. A container that fails it
+// is not pieced at all: its file loads whole and none of its pieces is loaded or answers a read. null when usable, else why not
+function piecedLayoutProblem(entry) {
+  if (!(entry.head || entry.body || entry.tail) || !(entry.size > 0)) return 'no pieces';
+  const hex = (piece) => /^[0-9a-f]{40}$/i.test((piece && piece.sha1) || '');
+  const headSize = entry.head ? entry.head.size : 0;
+  if (entry.head && ((entry.head.offset || 0) !== 0 || !(headSize > 0) || !hex(entry.head))) return 'the head';
+  if (entry.tail && (!(entry.tail.size > 0) || entry.tail.offset + entry.tail.size !== entry.size || entry.tail.offset < headSize || !hex(entry.tail))) return 'the tail';
+  if (entry.body) {
+    const bodySize = (entry.tail ? entry.tail.offset : entry.size) - headSize;
+    if ((entry.body.offset || 0) !== headSize || !(bodySize >= 0) || (typeof entry.body.size === 'number' && entry.body.size !== bodySize) || !hex(entry.body)) return 'the body';
+  }
+  return null;
+}
+function loadPiece(url, entry, which) {
+  const piece = entry[which];
+  const key = `${url}?v=${entry.sha1}#${which}@${piece.offset || 0}+${piece.size ?? ''}:${piece.sha1}`;
   if (!tails.has(key)) {
-    const tailUrl = new URL(entry.tail.url, self.registration.scope).href + '?v=' + entry.tail.sha1;
-    tails.set(key, fetch(tailUrl, { cache: 'no-store' })
+    const pieceUrl = new URL(piece.url, self.registration.scope).href + '?v=' + piece.sha1;
+    tails.set(key, fetch(pieceUrl, { cache: 'no-store' })
       .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then((buffer) => (buffer ? { offset: entry.tail.offset, bytes: new Uint8Array(buffer) } : null))
+      .then(async (buffer) => {
+        if (!buffer) return null;
+        // only the listed piece answers reads or joins the file: its size and its sha1 (sha1Matches) must match the list
+        if ((typeof piece.size === 'number' && buffer.byteLength !== piece.size) || !(await sha1Matches([new Blob([buffer])], piece.sha1))) {
+          post({ type: 'log', text: `SW PIECE ${which} of ${url.split('/').pop()} does not match the list: not used` });
+          return null;
+        }
+        return { offset: piece.offset || 0, bytes: new Uint8Array(buffer) };
+      })
       .catch(() => null));
   }
   return tails.get(key);
 }
 async function tailRead(entry, range, url) {
-  if (!entry.tail || !entry.size) return null;
+  if (!(entry.head || entry.tail) || piecedLayoutProblem(entry) !== null) return null;   // only a usable layout's pieces answer reads
   const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
   if (!match) return null;
   const first = Number(match[1]);
   const last = match[2] === '' ? entry.size - 1 : Math.min(Number(match[2]), entry.size - 1);
-  if (first < entry.tail.offset || first > last) return null;
-  const tail = await loadTail(url, entry);
-  if (!tail || tail.offset + tail.bytes.byteLength < last + 1) return null;
+  if (first > last) return null;
+  const which = entry.tail && first >= entry.tail.offset ? 'tail' : entry.head && last < entry.head.size ? 'head' : null;
+  if (!which) return null;
+  // the read waits for the piece only while the file's load runs and has not ended (fallen back to the whole file, or done)
+  const key = url + '?v=' + entry.sha1;
+  const job = pending.get(key);
+  if (!job) return null;
+  const ends = loadEnded(key);
+  // (the wait also ends with the file's own load, whichever way it ends)
+  const tail = ends.ended ? null : await Promise.race([loadPiece(url, entry, which), ends.promise.then(() => null), job.then(() => null, () => null)]);
+  if (!tail || tail.offset > first || tail.offset + tail.bytes.byteLength < last + 1) return null;
   const bytes = tail.bytes.slice(first - tail.offset, last + 1 - tail.offset);
-  post({ type: 'log', text: `SW TAIL ${url.split('/').pop()} ${first}-${last}` });
+  post({ type: 'log', text: `SW ${which.toUpperCase()} ${url.split('/').pop()} ${first}-${last}` });
   return new Response(bytes, { status: 206, headers: headers(typeOf(url), {
     'Content-Range': `bytes ${first}-${last}/${entry.size}`, 'Content-Length': String(last - first + 1) }) });
 }
@@ -558,7 +612,8 @@ class Sha1 {
 
 // a file over a host's per-file limit (Cloudflare Pages: 25 MiB) is listed with its parts (by the stage tool);
 // fetch them in order as one body. Such a file needs this worker: without it (?sw=0) the fetch backend asks for the whole URL
-async function fetchWhole(key, entry) {
+async function fetchWhole(key, entry, url) {
+  if (!entry.parts && entry.body) return fetchPieces(key, entry, url);
   if (!entry.parts) return fetch(key, lowPriority.has(key) ? { cache: 'no-store', priority: 'low' } : { cache: 'no-store' });
   const scope = self.registration.scope;
   const bodies = [];
@@ -582,6 +637,127 @@ async function fetchWhole(key, entry) {
     },
   });
   return new Response(stream, { status: 200 });
+}
+
+
+// A container staged as pieces (wasm-cache.json "head", "body", "tail") is its head, body and tail in a row; the head and tail
+// are the ones the prefetch loaded ahead of the data. Like them, the body answers no read until its size and sha1 match the list:
+// its chunks are kept as they arrive and hashed as they arrive (Sha1; no copy into one buffer, as a start-up container can
+// be hundreds of MB on a phone), and handed on after the head only once the whole body checks out. The load's response is
+// returned at once and its stream waits for the pieces, so a read of a range not yet in goes to the network meanwhile (as for
+// any byte not yet in). One rule for failures: the first piece failure ends every wait on the other pieces (the head, tail and
+// body requests run side by side and none is waited for once one has failed; the body request is stopped) and loads the whole
+// file instead, from its first byte (the stage keeps it); it also ends the waits of reads on a head or tail (loadEnded), which
+// then take their bytes from that whole-file load. A failure is: a layout that does not add up, a head or tail that is not
+// usable, a body request that fails or has no body, a body stream that breaks after its headers, a size or sha1 that differs
+async function fetchPieces(key, entry, url) {
+  const init = lowPriority.has(key) ? { cache: 'no-store', priority: 'low' } : { cache: 'no-store' };
+  const headSize = entry.head ? entry.head.size : 0;
+  const bodySize = (entry.tail ? entry.tail.offset : entry.size) - headSize;
+  const whole = (why) => {
+    endLoad(key);   // reads waiting on a head or tail take the whole file's bytes from here on
+    post({ type: 'log', text: `SW PIECES ${url.split('/').pop()}: a piece failed (${why}), loading the whole file` });
+    return fetch(key, init);
+  };
+  const layout = piecedLayoutProblem(entry);   // the same check as the prefetch's and the read path's
+  if (layout !== null) return whole(`the list's layout: ${layout}`);
+  const bodyUrl = new URL(entry.body.url, self.registration.scope).href + '?v=' + entry.body.sha1;
+  const abort = typeof AbortController === 'function' ? new AbortController() : null;
+  const body = fetch(bodyUrl, abort ? { ...init, signal: abort.signal } : init).catch(() => null);
+  let reader = null;        // the body's stream
+  let wholeReader = null;   // the whole file's stream, once a piece failure has fallen back to it
+  let cancelled = false;
+  const dropBody = () => {   // the body is not needed: stop its request, or its stream once the response is in
+    if (abort) abort.abort();
+    if (reader) reader.cancel().catch(() => {});
+    body.then((r) => { if (r && r.body && !r.body.locked) r.body.cancel().catch(() => {}); });
+  };
+  // The first failure (any piece) settles `failed`, which every wait below races
+  let failure = null;
+  let settle = null;
+  const failed = new Promise((resolve) => { settle = resolve; });
+  const fail = (why) => { if (!failure) { failure = why; settle(); } };
+  const usable = (which, piece) => !!piece && (which === 'head' ? piece.bytes.byteLength === headSize : piece.offset + piece.bytes.byteLength === entry.size);
+  const pieces = Promise.all(['head', 'tail'].map((which) => (entry[which]
+    ? loadPiece(url, entry, which).then((piece) => { if (!usable(which, piece)) fail('the ' + which); return piece; })
+    : null)));
+  // The body, read and hashed from the start, side by side with the head and tail
+  const chunks = [];
+  const bodyRead = (async () => {
+    const response = await body;
+    if (failure) return;
+    if (!response || !response.ok) { fail(response ? 'body HTTP ' + response.status : 'body request'); return; }
+    if (!response.body) { fail('the body response has no body'); return; }
+    reader = response.body.getReader();
+    const listed = entry.body.sha1.toLowerCase();   // a valid sha1 (the layout check above)
+    const hash = listed ? new Sha1() : null;
+    let got = 0;
+    let reported = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (failure) return;
+        if (done) break;
+        if (got + value.byteLength > bodySize) { fail(`the body is longer than the list's ${bodySize} bytes`); return; }
+        chunks.push(value);
+        if (hash) hash.update(value);
+        got += value.byteLength;
+        if (got - reported >= (1 << 20)) { reported = got; report(url, headSize + got, false); }   // the page's progress bar
+      }
+      if (got !== bodySize) fail(`the body has ${got} bytes, the list says ${bodySize}`);
+      else if (hash && hash.hex() !== listed) fail('the body does not match its sha1');
+    } catch (e) {
+      fail(`the body broke off after ${got} bytes: ${e}`);
+    }
+  })();
+  // The head, the body's chunks once they check out, then the tail; nothing is handed on before the check
+  const checked = async (controller) => {
+    // once the body is in, a head or tail still out gets PIECE_STALL_MS more; then it counts as failed and the file loads whole
+    bodyRead.then(() => {
+      if (failure) return;
+      const timer = setTimeout(() => fail('a piece did not arrive in time'), PIECE_STALL_MS);
+      pieces.then(() => clearTimeout(timer));
+      failed.then(() => clearTimeout(timer));
+    });
+    const both = await Promise.race([Promise.all([pieces, bodyRead]), failed.then(() => null)]);
+    if (cancelled) return;
+    if (!failure && both) {
+      const [head, tail] = both[0];
+      if (head) controller.enqueue(head.bytes.slice());
+      for (const chunk of chunks) controller.enqueue(chunk);
+      chunks.length = 0;
+      if (tail) controller.enqueue(tail.bytes.slice());
+      controller.close();
+      endLoad(key);
+      return;
+    }
+    chunks.length = 0;
+    dropBody();
+    const fallback = await whole(failure).catch(() => null);
+    if (!fallback || !fallback.ok || !fallback.body) {
+      controller.error(new Error(`${failure}; the whole file failed too (${fallback ? 'HTTP ' + fallback.status : 'no response'})`));
+      return;
+    }
+    wholeReader = fallback.body.getReader();
+  };
+  return new Response(new ReadableStream({
+    async pull(controller) {
+      if (!wholeReader) {
+        await checked(controller);
+        if (!wholeReader) return;
+      }
+      const { done, value } = await wholeReader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel(reason) {
+      cancelled = true;
+      fail('the load was cancelled');
+      if (wholeReader) return wholeReader.cancel(reason);
+      dropBody();
+      return undefined;
+    },
+  }), { status: 200 });
 }
 
 function headers(type, extra) {
@@ -940,6 +1116,29 @@ function moduleRetire(module) {
   if (moduleReads.get(module.key) === module) moduleReads.delete(module.key);
 }
 
+// A load an earlier visit cut off resumes with a Range request from resumeAt. When the container has a usable staged tail that
+// this worker holds (loaded ahead, or arriving within PIECE_STALL_MS), the request stops before the tail and the tail's bytes
+// follow it, so the tail does not cross the link twice; else the range runs to the end of the file, as before
+async function resumeFetch(url, entry, resumeAt) {
+  const range = (to) => fetch(url, { cache: 'no-store', headers: { Range: 'bytes=' + resumeAt + '-' + to } });
+  if (!entry.tail || piecedLayoutProblem(entry) !== null || resumeAt >= entry.tail.offset) return range('');
+  const tail = await Promise.race([loadPiece(url, entry, 'tail'), new Promise((resolve) => setTimeout(() => resolve(null), PIECE_STALL_MS))]);
+  if (!tail || tail.offset !== entry.tail.offset || tail.offset + tail.bytes.byteLength !== entry.size) return range('');
+  const response = await range(String(tail.offset - 1));
+  if (response.status !== 206 || !response.body) return response;   // fill() treats anything but a 206 as a failed resume
+  const reader = response.body.getReader();
+  let tailSent = false;
+  return new Response(new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (!done) { controller.enqueue(value); return; }
+      if (!tailSent) { tailSent = true; controller.enqueue(tail.bytes.slice()); }
+      controller.close();
+    },
+    cancel(reason) { return reader.cancel(reason); },
+  }), { status: 206, headers: response.headers });
+}
+
 // Fetch the whole file once into the cache; resolves to the cached Response (or null on failure)
 function fill(url, entry) {
   const key = url + '?v=' + entry.sha1;
@@ -969,7 +1168,7 @@ function fill(url, entry) {
     const kept = entry.parts || !entry.size || !lookup ? [] : await storedPieces(cache, key);
     const resumeAt = kept.length * CACHE_PART_BYTES;
     const resuming = resumeAt > 0 && resumeAt < entry.size;
-    const response = resuming ? await fetch(url, { cache: 'no-store', headers: { Range: 'bytes=' + resumeAt + '-' } }) : await fetchWhole(key, entry);
+    const response = resuming ? await resumeFetch(url, entry, resumeAt) : await fetchWhole(key, entry, url);
     if (!response.ok || (resuming && response.status !== 206)) { problem(key, 'HTTP ' + response.status); return null; }
     if (resuming) post({ type: 'log', text: 'SW RESUME ' + url.split('/').pop() + ' at ' + resumeAt + ' (' + kept.length + ' pieces kept)' });
     // the body is read once, in pieces (the page's progress bar), into chunks that answer reads as soon as the download
@@ -1131,6 +1330,9 @@ function fill(url, entry) {
     });
     return stored;
   })().catch((e) => { problem(key, String(e)); return null; }).finally(() => {
+    if (loadEnds.has(key)) { endLoad(key); loadEnds.delete(key); }   // no read waits on a piece of a load that has ended
+    // the container's staged pieces served this load only: their buffers go with it (reads now take the loaded or stored file)
+    for (const piece of [...tails.keys()]) if (piece.startsWith(key + '#')) tails.delete(piece);
     pending.delete(key); starting.delete(key); started(null);
     // the module's state lives while its download is held or read (moduleCompiled may still come); a failed load keeps it
     // only for its reads (this build's: another build's state is its own)
@@ -1274,7 +1476,7 @@ self.addEventListener('fetch', (event) => {
       let storage = null;
       try { storage = await self.navigator.storage.estimate(); } catch (e) { storage = null; }
       return new Response(JSON.stringify({ version: SW_VERSION, cache: CACHE, killed, storageLow, lateReleased, storage, errors,
-        failed: [...failed], files: m.size, keys: [...m.keys()].slice(0, 30) }), { headers: { 'Content-Type': 'application/json' } });
+        failed: [...failed], pieces: tails.size, files: m.size, keys: [...m.keys()].slice(0, 30) }), { headers: { 'Content-Type': 'application/json' } });
     }));
     return;
   }
