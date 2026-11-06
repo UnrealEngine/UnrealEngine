@@ -2,20 +2,30 @@
 
 ## The two renderer tiers
 
-| Tier | Shader platform | Renderer | Picked for |
-|---|---|---|---|
-| Mobile | `SP_WEBGPU_ES3_1` | the mobile renderer (forward) | every WebGPU GPU; Firefox (no subgroups); slower GPUs |
-| Desktop | `SP_WEBGPU_SM5` | the deferred renderer: GPU Scene, software Lumen (Medium is the validated level), distance fields, TSR | GPUs with `subgroups`, `clip-distances`, `texture-formats-tier2` that pass the page's GPU check (0.42 ms per draw or faster: an NVIDIA L4 and up) |
+Preview 1 has two tiers, both on the mobile renderer, each its own shader platform:
 
-Cook the desktop tier with **Target desktop tier** (`bTargetDesktopTier=True`); one cook serves both, and `wasm-tiers.json`
-tells the page. The pick: `?tier=desktop|mobile` in the link, then a game's own saved choice
-(`localStorage ue.<project>.renderer`), then the GPU check. Neither forces the desktop tier: the page keeps the mobile tier on a stage cooked without the desktop tier or a GPU without `subgroups`, `clip-distances` and `texture-formats-tier2`. The mobile tier's first start is Low on slow GPUs and High on fast
-ones; a game menu's choice stands afterwards.
+| Tier | Page id | Shader platform | Renderer | Picked for |
+|---|---|---|---|---|
+| Mobile forward | `forward` (alias `mobile`) | `SP_WEBGPU_ES3_1` | the mobile renderer, forward shading | phones and low-end GPUs; Firefox; any stage cooked without the deferred tier. Cooked by default. |
+| Mobile deferred | `deferred` | `SP_WEBGPU_ES3_1_DEFERRED` | the mobile renderer, deferred shading (multi-pass: WebGPU has no framebuffer fetch) | desktop-class GPUs that pass the page's GPU check. Cooked by default (`bTargetMobileDeferredTier=False` cooks forward only) |
+
+One cook serves both, and `wasm-tiers.json` tells the page which tiers were cooked. The pick: `?tier=forward|deferred`
+in the link (`mobile` is an alias of `forward`), then a game's own saved choice (`localStorage ue.<project>.renderer`),
+then the GPU check. Neither forces the deferred tier: the page keeps forward on a stage cooked without the deferred tier
+or a device that cannot run it, and the engine falls back to forward at start-up if the device falls short. Deferred
+costs more GPU time per frame than forward on the same GPU (it is multi-pass), so phones stay on forward. A game menu's
+choice stands afterwards.
+
+**The desktop tier** (`SP_WEBGPU_SM5`: the deferred renderer with GPU Scene, software Lumen, distance fields, TAA) is
+experimental and not supported in this preview. It is cooked only with **Target desktop tier**
+(`bTargetDesktopTier=True`, off by default), the page never picks it by itself, and it runs only with `?tier=desktop` on
+a GPU with `subgroups`, `clip-distances` and `texture-formats-tier2`. The measurements on this page that name the desktop
+tier were made on it before Preview 1's scope was set.
 
 ## Frame pacing
 
 The RHI keeps the CPU at most a few frames ahead of the GPU (`-WebGPUGpuPacingSlack=<n>`, default 4). On cloud NVIDIA L4 hosts pacing
-roughly doubled frame rate on both tiers against no slack (measured 2026-11-01). Measure with `t.MaxFPS=0` and `r.VSync=0`
+roughly doubled frame rate on the forward and desktop tiers against no slack (measured 2026-11-01). Measure with `t.MaxFPS=0` and `r.VSync=0`
 (`-dpcvars=`), and only compare runs made in one session on one machine: browsers and hosts drift.
 
 ## Threads
@@ -61,8 +71,8 @@ and Android) and compiled by the GPU driver.
   2. Merge the runs' console logs:
      `python -I Engine/Platforms/Wasm/Build/Tools/web/pipeline_list.py --out <Project>/Build/Wasm/PipelinePrewarm <console.log>... [--replace]`.
      It writes `PipelinePrewarm-<shader format>.jsonl` per tier, first used first.
-  3. Stage as usual: UAT copies the lists loose into the project's `Content` folder, and a desktop-tier list is fetched only
-     by desktop-tier players.
+  3. Stage as usual: UAT copies the lists loose into the project's `Content` folder, and each tier's list is fetched only
+     by players on that tier (the forward and deferred tiers have separate shader formats, so separate lists).
   Re-record after changes that alter shaders: the replay counts and skips lines whose shaders are not in the build.
 - **What the browser keeps.** Chrome caches compiled results per site, but the cache is small (6 MiB for all sites in a
   profile, 2 MiB on Android) and starts empty after each Chrome update, so a large game compiles on most visits. The GPU

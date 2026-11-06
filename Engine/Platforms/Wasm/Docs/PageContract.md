@@ -58,7 +58,8 @@ filtered by `ue-query-args`; split as a shell splits: double quotes group words 
 `UECommandLine.txt`),
 `?harness=1` (no cover, no hint), `?sw=0` (no service worker; removes a registered one), `?swranges=wait|net` (how the
 worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?poolfirst=N` (overrides `ue-pool-first`; `0` turns the staged pool load off), `?threads=1|0` (threaded or single-threaded over `ue-threads-*`; `?threads=1` on a single-threaded class turns sound on too unless `?sound=0`), `?sound=1|0` (over `ue-sound-*`), `?gpucheck=1`, `?compat=1` (a
-compatibility report instead of the game), `?tier=forward|mobile|deferred|desktop` (mobile is forward's old name), `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
+compatibility report instead of the game), `?tier=forward|deferred` (`mobile` is an alias of `forward`; `desktop` asks for the experimental desktop tier, not part
+of Preview 1), `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
 `?bench=<kind>` (loads a project-staged `wasm-bench.js`), `?prewarm=0` (the page makes no GPU device of its own: see
 the `ue-webgpu-device` event), `?prewarm=device` (the device without the prewarm pack), `?prewarm_return=full|urgent|none` (how much of the pack a return visit
 replays; default all of it, with the in-flight cap kept after the engine takes the device), `?prewarm=capture` (records the
@@ -99,16 +100,16 @@ or sets `web.ReadyRule 0` and calls `FWasmPageBridge::MarkReady()` itself.
 
 **The pipeline hold** (`web.ReadyHoldPipelines`, on by default; 0 turns it off): the web RHI skips a draw while its pipeline compiles, so the
 first frames after ready can miss whole passes (the startup sky light recapture and Lumen card capture compile ~30-50
-pipelines on the desktop tier). With the ready signal the engine prints `UE_RUN HOLD <ms>` and sends `ue-hold` {capMs}; the
+pipelines on the experimental desktop tier). With the ready signal the engine prints `UE_RUN HOLD <ms>` and sends `ue-hold` {capMs}; the
 page keeps its cover up ("Ready: preparing shaders...") until `UE_RUN SETTLED <ms> settled|cap` / `ue-settled`
 {heldMs, reason}: `web.ReadyFrames` frames in a row with no skipped draw, no draw waiting for a pipeline, and the sky light
-recapture done (`Wasm.SkyRecaptureAfterLoad`), or `web.ReadyHoldMaxSeconds` (default: 5 s desktop tier, 2.5 s mobile tier).
+recapture done (`Wasm.SkyRecaptureAfterLoad`), or `web.ReadyHoldMaxSeconds` (default: 5 s on the experimental desktop tier, 2.5 s on the forward and deferred tiers).
 The page waits at most that cap plus 1 s, and only when the engine announced a hold and the start-up download is in: every
 start-up byte has arrived by ready (`window.ueBootDownload`, the loader's own counts) or the rest would arrive within 0.5 s at
 the rate measured so far; otherwise it lifts at ready (`PAGE HOLD skipped:`). A load without the service worker has no counts
 and follows the engine. `<meta name="ue-pipeline-hold" content="off">` or `?hold=off` lifts the cover at ready; `always`
 follows the engine whatever the download. `UE_RUN READY` stays where it was, so time to ready is unchanged;
-`UE_RUN BOOT settled <ms>` marks the lift. Measured on Lyra (L4 host, the real cover, both tiers): on links where the start-up download is in by ready (unshaped,
+`UE_RUN BOOT settled <ms>` marks the lift. Measured on Lyra (L4 host, the real cover, the forward and desktop tiers): on links where the start-up download is in by ready (unshaped,
 300 and 200 Mbit/s) it shows START 0.9-1.4 s earlier; at 100, 50 and 25 Mbit/s the page skips it and START is unchanged.
 Holding whatever the download (`always`) made START 1.4-4.3 s later at 50-100 Mbit/s. While the cover is up the canvas under it is hidden (index.html), which brought ready
 0.3-0.85 s earlier with or without the hold.

@@ -22,7 +22,8 @@ Package a public build with `-clientconfig=Shipping`. Development stages are blo
   the default); `bCompressContainers=False` stages them raw, with Brotli carrying them on the wire;
 - `<file>.br` Brotli siblings of the big files (quality from `BrotliQualityRelease` / `BrotliQualityDevelopment`);
 - `wasm-manifest.json` (every file with size and sha1) and `wasm-cache.json` (what the service worker caches);
-- `UECommandLine.txt`, `wasm-tiers.json` when the desktop tier is cooked.
+- `UECommandLine.txt`, `wasm-tiers.json` when a tier beyond forward (the deferred tier, or the experimental desktop
+  tier) is cooked.
 
 Files that never go public move to `<stage>-Debug` beside the stage (same relative paths): the symbol map, UAT's file
 manifests, build stamps. Keep that folder with the build: it symbolizes crash stacks (`Build/Tools/deploy/symbolize.py`).
@@ -35,7 +36,7 @@ lists are written. `check_stage.py <stage>\Wasm` checks the result.
 Project Settings > Platforms > Wasm (section `/Script/WasmTargetPlatform.WasmTargetSettings`): title, start mode
 (`auto` or `click`, the gesture browsers need for sound and pointer lock), key hint, end link, branding (theme and cover
 colours, splash image, favicon), compatibility rules (minimum CPUs and memory, texture formats, phones: warn, block or allow,
-the native-build link), persistent storage, the desktop tier, Brotli quality, container compression. Each set key becomes a
+the native-build link), persistent storage, the renderer tiers, Brotli quality, container compression. Each set key becomes a
 `<meta>` in the staged `index.html`; [PageContract.md](PageContract.md) lists them all.
 
 ## Size

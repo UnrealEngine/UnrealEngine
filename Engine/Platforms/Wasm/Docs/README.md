@@ -3,6 +3,20 @@
 The Wasm platform builds a project into a web page: a `.wasm` game (emscripten, wasm64 with threads), a WebGPU renderer with
 two tiers, and a page that loads, caches and starts it. This folder is the user guide; the pages below go deeper.
 
+**What Preview 1 supports.**
+
+- **Two renderer tiers, both on the mobile renderer, each its own shader platform:** mobile forward (`SP_WEBGPU_ES3_1`,
+  for phones and low-end GPUs) and mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`, for desktop-class GPUs). Both are cooked
+  by default; the page picks deferred on desktop-class GPUs and forward elsewhere (phones). A project sets
+  `bTargetMobileDeferredTier=False` to cook the forward tier only.
+- **The desktop tier is experimental and not part of Preview 1:** `SP_WEBGPU_SM5` (the deferred renderer, and with it
+  Lumen on the web) stays in the engine behind `bTargetDesktopTier`, off by default.
+- **A C++ project, an engine with the web libraries, and an agent:** shipping a game on the web in Preview 1 takes an
+  agent (an LLM coding assistant) doing the work with the skills this platform ships (`Skills/web-deploy`, the trim
+  skill). Preview 1's web needs a C++ project and an engine that has the web libraries: the installed (Launcher) build
+  from this preview on (it ships the Wasm prebuilt libraries and headers), or a source build. A content-only
+  (Blueprint-only) project is not supported for the web in this preview and needs one C++ class added.
+
 | Page | What it covers |
 |---|---|
 | [GettingStarted.md](GettingStarted.md) | start here: the tiers, setup, building, running locally, fast iteration, hosting, multiplayer and troubleshooting, step by step |
@@ -22,7 +36,10 @@ Download size has its own skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SK
 
 ## 1. Install
 
-- **Engine:** a UE 5.9 source build with `Engine/Platforms/Wasm` (Windows host).
+- **Engine:** UE 5.9 with the web libraries (Windows host): the installed (Launcher) build from this preview on, or a
+  source build with `Engine/Platforms/Wasm`.
+- **An agent:** an LLM coding assistant that reads this guide and follows the `web-deploy` skill. Preview 1's web path
+  is written for an agent doing the work, with a person reviewing.
 - **emscripten 6.0.10** (`Config/Wasm_SDK.json`; no other version is accepted). UBT and the editor look in this order:
   `WASM_EMSDK_ROOT`, `EMSDK`, then `$(UE_SDKS_ROOT)/HostWin64/Wasm/6.0.10`. To install: clone emsdk, `emsdk install 6.0.10`,
   `emsdk activate 6.0.10`, set `WASM_EMSDK_ROOT` to that folder, restart the editor (it reads the variable at start).
@@ -32,27 +49,37 @@ Download size has its own skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SK
 
 ## 2. Make a project that runs on the web
 
-Any project can target Wasm; Blueprint-only projects build the engine's `UnrealGame` for it. In the editor:
-**Project Settings > Platforms > Wasm** holds every web option (section `/Script/WasmTargetPlatform.WasmTargetSettings` in
-`Config/DefaultEngine.ini`): page title, start mode, key hint, branding, compatibility rules, the desktop renderer tier,
-Brotli quality, container compression. UAT writes them into the staged page.
+Any C++ project can target Wasm, from the installed build or a source build. A content-only (Blueprint-only) project is
+not supported for the web in this preview and needs one C++ class added first. In the editor: **Project Settings >
+Platforms > Wasm** holds every web option (section `/Script/WasmTargetPlatform.WasmTargetSettings` in
+`Config/DefaultEngine.ini`): page title, start mode, key hint, branding, compatibility rules, the renderer tiers, Brotli
+quality, container compression. UAT writes them into the staged page.
 
 Headless (scripts, agents), a new project from a stock Blueprint template, made the way the New Project dialog does it
 (template files, its shared content packs, the new-project settings: Substrate and Lumen on):
 
 ```bat
-python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out D:\Work\MyWebGame --web-ready [--desktop-tier]
+python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out D:\Work\MyWebGame --web-ready
 ```
 
-`--web-ready` denies `OnlineSubsystemUtils` and `OnlineSubsystemNull` on Wasm: online subsystems do not run in the browser
-([Networking.md](Networking.md)). libOpus ships prebuilt for wasm32 and wasm64, and the Opus audio decoder is on.
+The project it makes cooks both Preview 1 tiers (the default); `--forward-only` sets `bTargetMobileDeferredTier=False`,
+and `--desktop-tier` adds the experimental desktop tier. `--web-ready` denies `OnlineSubsystemUtils` and
+`OnlineSubsystemNull` on Wasm: online subsystems do not run in the browser ([Networking.md](Networking.md)). libOpus
+ships prebuilt for wasm32 and wasm64, and the Opus audio decoder is on.
 
-**Renderer tiers.** Every Wasm build has the mobile tier (`SP_WEBGPU_ES3_1`: the mobile renderer, works on every WebGPU GPU).
-Set **Target desktop tier** (`bTargetDesktopTier=True`) to also cook the desktop tier (`SP_WEBGPU_SM5`: the deferred renderer
-with GPU Scene, software Lumen, distance fields and TSR; no Nanite, no ray tracing, no 64-bit image atomics). One cook serves both; the page
-picks per GPU (fast GPUs with subgroups, clip distances and texture-formats-tier2 get the desktop tier) and
-`?tier=desktop` or `?tier=mobile` overrides it ([Performance.md](Performance.md)); `?tier=desktop` still gets the mobile tier
-on a GPU without those features.
+**Renderer tiers.** Every Wasm build cooks two tiers by default: forward (`SP_WEBGPU_ES3_1`, "WebGPU Mobile Forward":
+the mobile renderer, forward shading, works on every WebGPU GPU; phones and low-end GPUs run it) and deferred
+(`SP_WEBGPU_ES3_1_DEFERRED`, "WebGPU Mobile Deferred": the same mobile renderer with deferred shading, multi-pass
+because WebGPU has no framebuffer fetch) for desktop-class GPUs. A project sets `bTargetMobileDeferredTier=False` to
+cook the forward tier only. One cook serves both, and a player downloads only the tier they run. The page picks per
+device (desktop-class GPUs get deferred, phones and low-end GPUs get forward); `?tier=forward` (or `?tier=mobile`) and
+`?tier=deferred` override it ([Performance.md](Performance.md)), and `?tier=deferred` still gets forward on a stage
+cooked without the deferred tier or on a device that cannot run it.
+
+The desktop tier (`SP_WEBGPU_SM5`, "WebGPU SM5 (experimental)": the deferred renderer with GPU Scene, software Lumen,
+distance fields and TAA; no Nanite, no ray tracing, no 64-bit image atomics) is **experimental and not part of Preview 1**.
+It is cooked only with **Target desktop tier** (`bTargetDesktopTier=True`, off by default) and runs only when asked for
+(`?tier=desktop`).
 
 **Target defaults (no Target.cs edits needed).** The platform turns off, for every Wasm target, what a browser tab cannot use:
 ICU, CEF, ISPC, Live Coding, AutoRTFM, perf counters, the rewind debugger, trace's secure connection, the Chaos
@@ -62,7 +89,7 @@ other platforms: `WITH_SERVER_CODE` also gates standalone authority code (game m
 game that runs none of it can set `bWithServerCode = false` for Wasm to save code size. These stay the game's choice: navmesh
 (`bCompileRecast`; Top Down uses it), the gameplay debugger, `bUseLoggingInShipping` (the web harness reads the log of a
 Shipping run only with it) and `UE_ALLOW_MAP_OVERRIDE_IN_SHIPPING=1` (lets the page's `?args=` pick the map in Shipping).
-A cook keeps the stationary lights' shadow maps on both tiers, and mesh distance fields for a desktop-tier project only.
+A cook keeps the stationary lights' shadow maps on every tier, and mesh distance fields for a desktop-tier project only.
 Without ICU nothing reads the ICU data, so the `[WasmICUData]` rule in `Config/BaseWasmPakFileRules.ini` keeps
 `Engine/Content/Internationalization` out of the paks (about 8 MB of Brotli download with the `All` preset); a project that
 builds ICU for Wasm sets `bDisabled=true` in that section of its `Config/DefaultPakFileRules.ini`.
