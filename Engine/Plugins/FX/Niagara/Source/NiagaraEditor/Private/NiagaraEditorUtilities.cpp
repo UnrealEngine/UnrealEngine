@@ -1832,6 +1832,51 @@ const FNiagaraEmitterHandle* FNiagaraEditorUtilities::GetEmitterHandleForEmitter
 		[&Emitter](const FNiagaraEmitterHandle& EmitterHandle) { return EmitterHandle.GetInstance() == Emitter; });
 }
 
+FText FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(const FText& InAction, const UObject* InOwnerObject, const FText& InItemName)
+{
+	TArray<FText> PathSegments;
+	if (InOwnerObject != nullptr)
+	{
+		const UNiagaraStatelessEmitter* StatelessEmitter = Cast<const UNiagaraStatelessEmitter>(InOwnerObject);
+		if (StatelessEmitter == nullptr)
+		{
+			StatelessEmitter = InOwnerObject->GetTypedOuter<UNiagaraStatelessEmitter>();
+		}
+		const UNiagaraEmitter* Emitter = Cast<const UNiagaraEmitter>(InOwnerObject);
+		if (Emitter == nullptr)
+		{
+			Emitter = InOwnerObject->GetTypedOuter<UNiagaraEmitter>();
+		}
+
+		if (const UNiagaraSystem* System = InOwnerObject->GetTypedOuter<UNiagaraSystem>())
+		{
+			for (const FNiagaraEmitterHandle& EmitterHandle : System->GetEmitterHandles())
+			{
+				if ((StatelessEmitter != nullptr && EmitterHandle.GetStatelessEmitter() == StatelessEmitter) || (Emitter != nullptr && EmitterHandle.GetInstance().Emitter == Emitter))
+				{
+					PathSegments.Add(FText::FromName(EmitterHandle.GetName()));
+					break;
+				}
+			}
+		}
+
+		if (InOwnerObject != StatelessEmitter && InOwnerObject != Emitter)
+		{
+			PathSegments.Add(InOwnerObject->GetClass()->GetDisplayNameText());
+		}
+	}
+	if (!InItemName.IsEmpty())
+	{
+		PathSegments.Add(InItemName);
+	}
+
+	if (PathSegments.IsEmpty())
+	{
+		return InAction;
+	}
+	return FText::Format(LOCTEXT("EmitterObjectTransactionFormat", "{0}: {1}"), InAction, FText::Join(LOCTEXT("EmitterObjectTransactionSeparator", " / "), PathSegments));
+}
+
 ENiagaraScriptLibraryVisibility FNiagaraEditorUtilities::GetScriptAssetVisibility(const FAssetData& ScriptAssetData)
 {
 	FString Value;

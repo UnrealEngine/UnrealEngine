@@ -253,6 +253,12 @@ namespace FNiagaraEditorUtilities
 	 */
 	const FNiagaraEmitterHandle* GetEmitterHandleForEmitter(UNiagaraSystem& System, const FVersionedNiagaraEmitter& Emitter);
 
+	/**
+	 * Appends "Emitter / Owner / Item" to a transaction title so the undo history identifies what an edit touched.
+	 * The owner segment is the owner's class display name and is left out when the owner is the emitter itself; an empty item is left out.
+	 */
+	FText MakeEmitterObjectTransactionText(const FText& InAction, const UObject* InOwnerObject, const FText& InItemName);
+
 	NIAGARAEDITOR_API ENiagaraScriptLibraryVisibility GetScriptAssetVisibility(const FAssetData& ScriptAssetData);
 
 	NIAGARAEDITOR_API bool GetIsInheritableFromAssetRegistryTags(const FAssetData& AssetData, bool& bUseInheritance);

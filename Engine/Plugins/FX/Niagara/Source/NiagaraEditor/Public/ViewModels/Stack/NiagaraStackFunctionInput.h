@@ -504,6 +504,9 @@ private:
 
 	void ReportScriptVersionChange() const;
 
+	/** Appends this input's owner / module / input path to a transaction title so the undo history identifies the edited input. */
+	FText MakeTransactionText(const FText& InAction) const;
+
 private:
 	/** The module function call which owns this input entry. NOTE: This input might not be an input to the module function
 		call, it may be an input to a dynamic input function call which is owned by the module. */

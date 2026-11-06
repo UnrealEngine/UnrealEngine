@@ -47,6 +47,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
+#include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraPlaceholderDataInterfaceManager.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
@@ -869,7 +870,7 @@ UNiagaraStackEntry::FStackIssueFixDelegate UNiagaraStackFunctionInput::GetUpgrad
 	}
 	return FStackIssueFixDelegate::CreateLambda([this]()
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("UpgradeVersionFix", "Change dynamic input version"));
+		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpgradeVersionFix", "Change dynamic input version")));
 		FNiagaraScriptVersionUpgradeContext UpgradeContext;
 		UpgradeContext.CreateClipboardCallback = [this](UNiagaraClipboardContent* ClipboardContent)
 		{
@@ -1668,6 +1669,37 @@ FText UNiagaraStackFunctionInput::GetDisplayName() const
 	return SummaryViewDisplayNameOverride.IsSet() && !SummaryViewDisplayNameOverride->Get().IsEmptyOrWhitespace() ? SummaryViewDisplayNameOverride->Get() : DisplayNameOverride.IsSet() ? DisplayNameOverride.GetValue() : DisplayName;
 }
 
+FText UNiagaraStackFunctionInput::MakeTransactionText(const FText& InAction) const
+{
+	TArray<FText> PathSegments;
+	TSharedPtr<FNiagaraEmitterViewModel> OwningEmitterViewModel = GetEmitterViewModel();
+	if (OwningEmitterViewModel.IsValid())
+	{
+		TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = GetSystemViewModel()->GetEmitterHandleViewModelForEmitter(OwningEmitterViewModel->GetEmitter());
+		if (EmitterHandleViewModel.IsValid())
+		{
+			PathSegments.Add(EmitterHandleViewModel->GetNameText());
+		}
+	}
+	else
+	{
+		PathSegments.Add(LOCTEXT("TransactionPathSystem", "System"));
+	}
+
+	if (const UNiagaraNodeFunctionCall* ModuleNode = OwningModuleNode.Get())
+	{
+		PathSegments.Add(ModuleNode->GetNodeTitle(ENodeTitleType::ListView));
+	}
+	// The handle path lists parent inputs nearest-first, then this input.
+	for (int32 HandleIndex = InputParameterHandlePath.Num() - 2; HandleIndex >= 0; --HandleIndex)
+	{
+		PathSegments.Add(FText::FromName(InputParameterHandlePath[HandleIndex].GetName()));
+	}
+	PathSegments.Add(GetDisplayName());
+
+	return FText::Format(LOCTEXT("InputTransactionFormat", "{0}: {1}"), InAction, FText::Join(LOCTEXT("TransactionPathSeparator", " / "), PathSegments));
+}
+
 const TArray<FNiagaraParameterHandle>& UNiagaraStackFunctionInput::GetInputParameterHandlePath() const
 {
 	return InputParameterHandlePath;
@@ -1691,7 +1723,7 @@ void UNiagaraStackFunctionInput::SetLinkedParameterValue(const FNiagaraVariableB
 	}
 
 	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
-	FScopedTransaction ScopedTransaction(LOCTEXT("UpdateLinkedInputValue", "Update linked input value"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateLinkedInputValue", "Update linked input value")));
 	RemoveOverridePin();
 
 	if (IsRapidIterationCandidate())
@@ -1790,7 +1822,7 @@ void UNiagaraStackFunctionInput::SetLinkedParameterValue(const FNiagaraVariableB
 
 void UNiagaraStackFunctionInput::SetLinkedParameterValueViaConversionScript(const FNiagaraVariableBase& InParameter, UNiagaraScript& ConversionScript)
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("SetConversionInput", "Make auto-convert dynamic input"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("SetConversionInput", "Make auto-convert dynamic input")));
 	SetDynamicInput(&ConversionScript);
 	for (UNiagaraStackFunctionInput* ChildInput : GetChildInputs())
 	{
@@ -2183,7 +2215,7 @@ void UNiagaraStackFunctionInput::GetAvailableDynamicInputs(TArray<UNiagaraScript
 
 void UNiagaraStackFunctionInput::SetDynamicInput(UNiagaraScript* DynamicInput, FString SuggestedName, const FGuid& InScriptVersion)
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("SetDynamicInput", "Make dynamic input"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("SetDynamicInput", "Make dynamic input")));
 
 	UEdGraphPin& OverridePin = GetOrCreateOverridePin();
 	FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(OverridePin);
@@ -2211,7 +2243,7 @@ FText UNiagaraStackFunctionInput::GetCustomExpressionText() const
 
 void UNiagaraStackFunctionInput::SetCustomExpression(const FString& InCustomExpression)
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("SetCustomExpressionInput", "Make custom expression input"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("SetCustomExpressionInput", "Make custom expression input")));
 
 	UEdGraphPin& OverridePin = GetOrCreateOverridePin();
 	FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(OverridePin);
@@ -2232,7 +2264,7 @@ void UNiagaraStackFunctionInput::SetCustomExpression(const FString& InCustomExpr
 
 void UNiagaraStackFunctionInput::SetScratch()
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("SetScratch", "Make new scratch dynamic input"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("SetScratch", "Make new scratch dynamic input")));
 	TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchScriptViewModel = GetSystemViewModel()->GetScriptScratchPadViewModel()->CreateNewScript(ENiagaraScriptUsage::DynamicInput, SourceScript->GetUsage(), InputType);
 	if (ScratchScriptViewModel.IsValid())
 	{
@@ -2270,7 +2302,7 @@ void UNiagaraStackFunctionInput::SetObjectAssetValue(UObject* NewValue)
 {
 	if (UNiagaraNodeInput* InputNode = InputValues.ObjectAssetInputNode.Get())
 	{
-		const FScopedTransaction Transaction(NSLOCTEXT("Niagara", "SetObject", "Set Object"));
+		const FScopedTransaction Transaction(MakeTransactionText(NSLOCTEXT("Niagara", "SetObject", "Set Object")));
 		InputNode->Modify();
 		InputNode->SetObjectAsset(NewValue);
 
@@ -2280,7 +2312,7 @@ void UNiagaraStackFunctionInput::SetObjectAssetValue(UObject* NewValue)
 
 void UNiagaraStackFunctionInput::NotifyBeginLocalValueChange()
 {
-	GEditor->BeginTransaction(LOCTEXT("BeginEditModuleInputLocalValue", "Edit input local value."));
+	GEditor->BeginTransaction(MakeTransactionText(LOCTEXT("BeginEditModuleInputLocalValue", "Edit input local value")));
 }
 
 void UNiagaraStackFunctionInput::NotifyEndLocalValueChange()
@@ -2310,7 +2342,7 @@ void UNiagaraStackFunctionInput::SetLocalValue(FConstStructView InLocalValue)
 	}
 
 	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
-	FScopedTransaction ScopedTransaction(LOCTEXT("UpdateInputLocalValue", "Update input local value"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateInputLocalValue", "Update input local value")));
 	bool bGraphWillNeedRelayout = false;
 	UEdGraphPin* OverridePin = GetOverridePin();
 
@@ -2406,7 +2438,7 @@ void UNiagaraStackFunctionInput::SetDataInterfaceValueExternal(TSubclassOf<UNiag
 	}
 
 	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
-	FScopedTransaction ScopedTransaction(LOCTEXT("UpdateInputLocalDataValue", "Update input local data interface value"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateInputLocalDataValue", "Update input local data interface value")));
 
 	// Edit the placeholder, not the override; the manager's OnChanged handler syncs to the override.
 	// PostEditChangeProperty does not broadcast OnChanged, so we do it explicitly. Modify() captures
@@ -2449,7 +2481,7 @@ void UNiagaraStackFunctionInput::SetDataInterfaceValue(TSubclassOf<UNiagaraDataI
 	}
 
 	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
-	FScopedTransaction ScopedTransaction(LOCTEXT("UpdateInputLocalDataValue", "Update input local data interface value"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateInputLocalDataValue", "Update input local data interface value")));
 	bool bGraphWillNeedRelayout = false;
 	UEdGraphPin* OverridePin = GetOverridePin();
 
@@ -2569,32 +2601,32 @@ void UNiagaraStackFunctionInput::Reset()
 		bool bBroadcastUObjectChanged = false;
 		if (DefaultInputValues.Mode == EValueMode::Data)
 		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("ResetInputObjectTransaction", "Reset the inputs data interface object to default."));
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputObjectTransaction", "Reset the inputs data interface object to default")));
 			RemoveOverridePin();
 			PlaceholderDataInterfaceHandle.Reset();
 			bBroadcastDataObjectChanged = true;
 		}
 		else if (DefaultInputValues.Mode == EValueMode::ObjectAsset)
 		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("ResetInputObjectAssetTransaction", "Reset the inputs object to default."));
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputObjectAssetTransaction", "Reset the inputs object to default")));
 			RemoveOverridePin();
 			bBroadcastUObjectChanged = true;
 		}
 		else if (DefaultInputValues.Mode == EValueMode::Linked)
 		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("ResetInputLinkedValueTransaction", "Reset the input to its default linked value."));
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputLinkedValueTransaction", "Reset the input to its default linked value")));
 			SetLinkedParameterValue(DefaultInputValues.LinkedParameter);
 		}
 		else if (DefaultInputValues.Mode == EValueMode::Local)
 		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("ResetInputLocalValueTransaction", "Reset the input to its default local value."));
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputLocalValueTransaction", "Reset the input to its default local value")));
 			const FConstSharedStruct DefaultValue = DefaultInputValues.LocalStruct;
 			SetLocalValue(FConstStructView(DefaultValue));
 		}
 		else if (DefaultInputValues.Mode == EValueMode::DefaultFunction ||
 			DefaultInputValues.Mode == EValueMode::UnsupportedDefault)
 		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("ResetInputValueTransaction", "Reset the input to its default value."));
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputValueTransaction", "Reset the input to its default value")));
 			RemoveOverridePin();
 		}
 		else
@@ -2708,7 +2740,7 @@ void UNiagaraStackFunctionInput::ResetToBase()
 		TArray<FNiagaraVariable> OriginalRapidIterationParameters;
 		OwningScript->RapidIterationParameters.GetParameters(OriginalRapidIterationParameters);
 
-		FScopedTransaction ScopedTransaction(LOCTEXT("ResetInputToBaseTransaction", "Reset this input to match the parent emitter."));
+		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputToBaseTransaction", "Reset this input to match the parent emitter")));
 		FNiagaraScriptMergeManager::FApplyDiffResults Results = MergeManager->ResetModuleInputToBase(
 			GetEmitterViewModel()->GetEmitter(),
 			BaseEmitter,
@@ -2837,7 +2869,7 @@ void UNiagaraStackFunctionInput::OnRenamed(FText NewNameText)
 		UNiagaraSystem& System = GetSystemViewModel()->GetSystem();
 		FVersionedNiagaraEmitter Emitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter() : FVersionedNiagaraEmitter();
 
-		FScopedTransaction ScopedTransaction(LOCTEXT("RenameInput", "Rename this function's input."));
+		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("RenameInput", "Rename this function's input")));
 		FNiagaraStackGraphUtilities::RenameAssignmentTarget(
 			System,
 			Emitter,
@@ -2865,7 +2897,7 @@ void UNiagaraStackFunctionInput::DeleteInput()
 {
 	if (UNiagaraNodeAssignment* NodeAssignment = Cast<UNiagaraNodeAssignment>(OwningFunctionCallNode.Get()))
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("RemoveInputTransaction", "Remove Input"));
+		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("RemoveInputTransaction", "Remove Input")));
 		TSharedRef<FNiagaraSystemViewModel> CachedSysViewModel = GetSystemViewModel();
 		FVersionedNiagaraEmitter VersionedEmitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter() : FVersionedNiagaraEmitter();
 
@@ -3033,7 +3065,7 @@ void UNiagaraStackFunctionInput::ReassignDynamicInputScript(UNiagaraScript* Dyna
 	if (ensureMsgf(InputValues.Mode == EValueMode::Dynamic && InputValues.DynamicNode != nullptr && InputValues.DynamicNode->GetClass() == UNiagaraNodeFunctionCall::StaticClass(),
 		TEXT("Can not reassign the dynamic input script when tne input doesn't have a valid dynamic input.")))
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("ReassignDynamicInputTransaction", "Reassign dynamic input script"));
+		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ReassignDynamicInputTransaction", "Reassign dynamic input script")));
 
 		const FString OldName = InputValues.DynamicNode->GetFunctionName();
 
@@ -3211,7 +3243,7 @@ void UNiagaraStackFunctionInput::SetClipboardContentViaConversionScript(const UN
 		}
 		FNiagaraEditorUtilities::WarnWithToastAndLog(FText::Format(TooManyConversionScripts, FText::FromString(ScriptNames)));
 	}
-	FScopedTransaction ScopedTransaction(LOCTEXT("SetConversionInput", "Make auto-convert dynamic input"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("SetConversionInput", "Make auto-convert dynamic input")));
 	SetDynamicInput(NiagaraScripts[0]);
 	for (UNiagaraStackFunctionInput* ChildInput : GetChildInputs())
 	{
@@ -3225,7 +3257,7 @@ void UNiagaraStackFunctionInput::SetClipboardContentViaConversionScript(const UN
 
 void UNiagaraStackFunctionInput::ChangeScriptVersion(FGuid NewScriptVersion)
 {
-	FScopedTransaction ScopedTransaction(LOCTEXT("NiagaraChangeVersion_Transaction", "Changing dynamic input version"));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("NiagaraChangeVersion_Transaction", "Changing dynamic input version")));
 	FNiagaraScriptVersionUpgradeContext UpgradeContext;
 	UpgradeContext.CreateClipboardCallback = [this](UNiagaraClipboardContent* ClipboardContent) { Copy(ClipboardContent); };
 	UpgradeContext.ApplyClipboardCallback = [this](UNiagaraClipboardContent* ClipboardContent, FText& OutWarning) { Paste(ClipboardContent, OutWarning); };
@@ -4281,7 +4313,7 @@ void UNiagaraStackFunctionInput::MoveValueToLinkedSharedParameter(TOptional<ENia
 	Copy(ClipboardContent);
 
 	// Add the linked shared input to an existing or new assignment node.
-	FScopedTransaction ScopedTransaction(LOCTEXT("MoveToSharedTransaction", "Move input value to shared parameter."));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("MoveToSharedTransaction", "Move input value to shared parameter")));
 	UNiagaraNodeAssignment* TargetAssignmentNode;
 	if (TargetAssignmentNodes.Num() > 0)
 	{
@@ -4320,7 +4352,7 @@ void UNiagaraStackFunctionInput::UnlinkFromSharedParameter()
 		UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
 		SharedLinkedValueInput->Copy(ClipboardContent);
 
-		FScopedTransaction ScopedTransaction(LOCTEXT("UnlinkFromSharedParameter", "Unlink from shared parameter."));
+		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UnlinkFromSharedParameter", "Unlink from shared parameter")));
 		Reset();
 		FText UnusedMessage;
 		Paste(ClipboardContent, UnusedMessage);

@@ -9,6 +9,7 @@
 #include "Widgets/SNiagaraParameterName.h"
 #include "INiagaraEditorTypeUtilities.h"
 #include "NiagaraEditorModule.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraNodeParameterMapBase.h"
 #include "NiagaraParameterMapHistory.h"
@@ -451,10 +452,10 @@ void FNiagaraParameterBindingAdapterCustomization::OnConstantValueChanged() cons
 		return;
 	}
 	
-	FScopedTransaction Transaction(LOCTEXT("ChangeParameterValue", " Change Parameter Value"));
-	
 	TArray<UObject*> Objects;
 	PropertyHandle->GetOuterObjects(Objects);
+	FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("ChangeParameterValue", "Change Parameter Value"), Objects.IsEmpty() ? nullptr : Objects[0], PropertyHandle->GetPropertyDisplayName()));
+
 	for (UObject* Obj : Objects)
 	{
 		Obj->Modify();

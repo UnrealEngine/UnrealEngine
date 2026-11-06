@@ -56,9 +56,21 @@ namespace NiagaraStackStatelessEmitterSimulateGroupPrivate
 		return false;
 	}
 
-	FText GetPasteModulesTransactionText(const UNiagaraClipboardContent* ClipboardContent)
+	FText GetPasteModulesTransactionText(const UNiagaraStatelessEmitter* StatelessEmitter, const UNiagaraClipboardContent* ClipboardContent)
 	{
-		return LOCTEXT("PasteStatelessModulesTransaction", "Paste modules(s).");
+		TArray<FText> ModuleNames;
+		if (StatelessEmitter != nullptr && ClipboardContent != nullptr)
+		{
+			for (const UObject* ClipboardModuleObject : ClipboardContent->StatelessModules)
+			{
+				const UNiagaraStatelessModule* ClipboardModule = Cast<const UNiagaraStatelessModule>(ClipboardModuleObject);
+				if (ClipboardModule != nullptr && StatelessEmitter->GetModule(ClipboardModule->GetClass()) != nullptr)
+				{
+					ModuleNames.Add(ClipboardModule->GetClass()->GetDisplayNameText());
+				}
+			}
+		}
+		return FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("PasteStatelessModulesTransaction", "Paste modules(s)"), StatelessEmitter, FText::Join(LOCTEXT("PasteModuleNamesSeparator", ", "), ModuleNames));
 	}
 
 	TArray<UObject*> PasteModules(UNiagaraStatelessEmitter* StatelessEmitter, const UNiagaraClipboardContent* ClipboardContent)
@@ -161,7 +173,7 @@ public:
 		UNiagaraStackEditorData* StackEditorData = StackEditorDataWeak.Get();
 		if (StatelessModule != nullptr && StackEditorData != nullptr)
 		{
-			FScopedTransaction ScopedTransaction(LOCTEXT("AddStatelessModuleTransaction", "Add module."));
+			FScopedTransaction ScopedTransaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("AddStatelessModuleTransaction", "Add module"), StatelessModule, FText()));
 			StatelessModule->Modify();
 			StatelessModule->SetIsModuleEnabled(true);
 			StatelessModule->PostEditChange();
@@ -204,7 +216,7 @@ bool UNiagaraStackStatelessEmitterSimulateGroup::TestCanPasteWithMessage(const U
 
 FText UNiagaraStackStatelessEmitterSimulateGroup::GetPasteTransactionText(const UNiagaraClipboardContent* ClipboardContent) const
 {
-	return NiagaraStackStatelessEmitterSimulateGroupPrivate::GetPasteModulesTransactionText(ClipboardContent);
+	return NiagaraStackStatelessEmitterSimulateGroupPrivate::GetPasteModulesTransactionText(GetStatelessEmitter(), ClipboardContent);
 }
 
 void UNiagaraStackStatelessEmitterSimulateGroup::Paste(const UNiagaraClipboardContent* ClipboardContent, FText& OutPasteWarning)
@@ -326,7 +338,7 @@ bool UNiagaraStackStatelessModuleItem::TestCanPasteWithMessage(const UNiagaraCli
 
 FText UNiagaraStackStatelessModuleItem::GetPasteTransactionText(const UNiagaraClipboardContent* ClipboardContent) const
 {
-	return NiagaraStackStatelessEmitterSimulateGroupPrivate::GetPasteModulesTransactionText(ClipboardContent);
+	return NiagaraStackStatelessEmitterSimulateGroupPrivate::GetPasteModulesTransactionText(GetStatelessEmitter(), ClipboardContent);
 }
 
 void UNiagaraStackStatelessModuleItem::Paste(const UNiagaraClipboardContent* ClipboardContent, FText& OutPasteWarning)
@@ -357,7 +369,7 @@ bool UNiagaraStackStatelessModuleItem::TestCanDeleteWithMessage(FText& OutCanDel
 
 FText UNiagaraStackStatelessModuleItem::GetDeleteTransactionText() const
 {
-	return LOCTEXT("DeleteStatelessModuleTransaction", "Delete module from lightweight emitter.");
+	return FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("DeleteStatelessModuleTransaction", "Delete module"), StatelessModuleWeak.Get(), FText());
 }
 
 void UNiagaraStackStatelessModuleItem::Delete()
@@ -473,7 +485,7 @@ void UNiagaraStackStatelessModuleItem::SetIsEnabledInternal(bool bInIsEnabled)
 	UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
 	if (StatelessModule != nullptr && StatelessModule->CanDisableModule() && StatelessModule->IsModuleEnabled() != bInIsEnabled)
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("ChangeStatelessModuleEnabledTransaction", "Change module enabled"));
+		FScopedTransaction ScopedTransaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("ChangeStatelessModuleEnabledTransaction", "Change module enabled"), StatelessModule, FText()));
 		StatelessModule->Modify();
 		StatelessModule->SetIsModuleEnabled(bInIsEnabled);
 		StatelessModule->PostEditChange();
@@ -521,7 +533,7 @@ void UNiagaraStackStatelessModuleItem::SetDebugDrawEnabled(bool bInEnabled)
 	FBoolProperty* DebugDrawProperty = GetDebugDrawProperty();
 	if (StatelessModule && DebugDrawProperty)
 	{
-		FScopedTransaction ScopedTransaction(FText::Format(LOCTEXT("SetDebugDrawEnabled", "Change {0}"), DebugDrawProperty->GetDisplayNameText()));
+		FScopedTransaction ScopedTransaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(FText::Format(LOCTEXT("SetDebugDrawEnabled", "Change {0}"), DebugDrawProperty->GetDisplayNameText()), StatelessModule, FText()));
 		StatelessModule->Modify();
 
 		DebugDrawProperty->SetPropertyValue(DebugDrawProperty->ContainerPtrToValuePtr<void>(StatelessModule), bInEnabled);

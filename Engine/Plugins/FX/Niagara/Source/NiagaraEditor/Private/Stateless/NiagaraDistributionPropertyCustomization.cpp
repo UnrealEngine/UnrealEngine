@@ -407,7 +407,7 @@ public:
 
 		if (SourceDistribution->Mode != NewSourceMode)
 		{
-			const FScopedTransaction Transaction(LOCTEXT("SetDistributionModeTransaction", "Set distribution mode"));
+			const FScopedTransaction Transaction(MakeTransactionText(LOCTEXT("SetDistributionModeTransaction", "Set distribution mode")));
 			OwnerObject->Modify();
 			PropertyHandle->NotifyPreChange();
 
@@ -465,6 +465,7 @@ public:
 				: LOCTEXT("SetRangeMaxValueTransaction", "Set range max value");
 			RequiredValueCount = EditorNumChannels * 2;
 		}
+		TransactionText = MakeTransactionText(TransactionText);
 
 		if (bContinuousTransactionPending)
 		{
@@ -528,6 +529,7 @@ public:
 				: LOCTEXT("SetRangeMaxValueTransaction", "Set range max value");
 			RequiredValueCount = EditorNumChannels * 2;
 		}
+		TransactionText = MakeTransactionText(TransactionText);
 
 		if (bContinuousTransactionPending)
 		{
@@ -590,6 +592,7 @@ public:
 	{
 		if (UObject* OwnerObject = OwnerObjectWeak.Get())
 		{
+			TransactionText = MakeTransactionText(TransactionText);
 			if (bContinuousTransactionPending)
 			{
 				bContinuousTransactionPending = false;
@@ -710,7 +713,7 @@ public:
 			(CurrentValue == nullptr || *CurrentValue != InValue) &&
 			ChannelIndex < EditorNumChannels)
 		{
-			FText TransactionText = LOCTEXT("SetCurveValueTransaction", "Set curve value");
+			FText TransactionText = MakeTransactionText(LOCTEXT("SetCurveValueTransaction", "Set curve value"));
 
 			if (bContinuousTransactionPending)
 			{
@@ -1111,8 +1114,12 @@ private:
 		return true;
 	}
 
-
 private:
+	FText MakeTransactionText(const FText& InAction) const
+	{
+		return FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(InAction, OwnerObjectWeak.Get(), PropertyHandle.IsValid() ? PropertyHandle->GetPropertyDisplayName() : FText());
+	}
+
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	TWeakObjectPtr<UObject> OwnerObjectWeak;
 	FNiagaraDistributionBase* SourceDistribution = nullptr;
