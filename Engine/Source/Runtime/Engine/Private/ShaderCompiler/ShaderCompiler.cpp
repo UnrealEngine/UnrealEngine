@@ -3729,6 +3729,13 @@ void GlobalBeginCompileShader(
 		SET_SHADER_DEFINE(Input.Environment, RECT_LIGHT_AS_SPOTLIGHT, 1);
 	}
 
+	// Shading model fields are 16 bits, keeping the value small also avoids overflow in shader #if expressions
+	const uint32 PlatformShadingModelsMask = GetPlatformShadingModelsMask(ShaderPlatform) & 0xFFFF;
+	if (PlatformShadingModelsMask != 0xFFFF)
+	{
+		SET_SHADER_DEFINE(Input.Environment, PLATFORM_SHADINGMODELS_MASK, PlatformShadingModelsMask);
+	}
+
 	static FShaderPlatformCachedIniValue<bool> ForceSpirvDebugInfoCVar(TEXT("r.ShaderCompiler.ForceSpirvDebugInfo"));
 	if (ForceSpirvDebugInfoCVar.Get((EShaderPlatform)Target.GetPlatform()))
 	{

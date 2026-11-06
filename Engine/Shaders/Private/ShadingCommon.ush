@@ -12,6 +12,17 @@
 #define SHADING_PATH_DEFERRED 0
 #endif
 
+// For use in #if with a shading model name (e.g. CLEAR_COAT), on code handling the pixel this shader shades or writes.
+// Legacy surface materials only output their compiled shading models. Other shaders (e.g. light function materials lighting the GBuffer)
+// and Substrate materials (IDs derived per pixel) may see any shading model the platform mask allows.
+#if IS_MATERIAL_SHADER && MATERIAL_DOMAIN_SURFACE && !MATERIAL_IS_SUBSTRATE
+#define SHADINGMODEL_MAY_BE_PRESENT(Name) (MATERIAL_SHADINGMODEL_##Name)
+#elif defined(PLATFORM_SHADINGMODELS_MASK)
+#define SHADINGMODEL_MAY_BE_PRESENT(Name) ((PLATFORM_SHADINGMODELS_MASK >> SHADINGMODELID_##Name) & 1)
+#else
+#define SHADINGMODEL_MAY_BE_PRESENT(Name) 1
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////
 // Shading models
 

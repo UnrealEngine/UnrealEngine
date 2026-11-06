@@ -114,31 +114,39 @@ half3 SkyLightDiffuseMobile(FGBufferData GBuffer, half3 DiffuseColor, half3 V, i
 	half3 Lighting = 0;
 	half3 SkyDiffuseLookUpNormal = GBuffer.WorldNormal;
 
+#if SHADINGMODEL_MAY_BE_PRESENT(TWOSIDED_FOLIAGE)
 	if (GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
 	{
 		half3 SubsurfaceLookup = GetSkySHDiffuseSimple(-GBuffer.WorldNormal) * View.SkyLightColor.rgb;
 		half3 SubsurfaceColor = ExtractSubsurfaceColor(GBuffer);
 		Lighting += SubsurfaceLookup * SubsurfaceColor;
 	}
+#endif
 
+#if SHADINGMODEL_MAY_BE_PRESENT(SUBSURFACE) || SHADINGMODEL_MAY_BE_PRESENT(PREINTEGRATED_SKIN)
 	if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE || GBuffer.ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN)
 	{
 		half3 SubsurfaceColor = ExtractSubsurfaceColor(GBuffer);
 		// Add subsurface energy to diffuse
 		DiffuseColor += SubsurfaceColor;
 	}
+#endif
 
+#if SHADINGMODEL_MAY_BE_PRESENT(HAIR)
 	if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
 	{
 		const half3 N = GBuffer.WorldNormal;
 		DiffuseColor = EvaluateEnvHair(GBuffer, V, N, SkyDiffuseLookUpNormal);
 	}
+#endif
 
+#if SHADINGMODEL_MAY_BE_PRESENT(CLOTH)
 	if (GBuffer.ShadingModelID == SHADINGMODELID_CLOTH)
 	{
 		half3 ClothFuzz = ExtractSubsurfaceColor(GBuffer);
 		DiffuseColor += ClothFuzz * GBuffer.CustomData.a;
 	}
+#endif
 
 	// Compute the preconvolved incoming lighting with the bent normal direction
 	half3 DiffuseLookup = GetSkySHDiffuseSimple(SkyDiffuseLookUpNormal) * View.SkyLightColor.rgb;

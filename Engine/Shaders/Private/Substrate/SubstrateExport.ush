@@ -1310,6 +1310,19 @@ FExportResult SubstrateMaterialExportOut(
 #endif
 			// In case of an else, we need to provide a code block.
 			{}
+
+		#ifdef PLATFORM_SHADINGMODELS_MASK
+			// Lighting shaders compile out shading models the platform does not allow, also restore the fields those models repurpose
+			const uint AllowedShadingModels = PLATFORM_SHADINGMODELS_MASK | (1u << SHADINGMODELID_UNLIT) | (1u << SHADINGMODELID_SUBSTRATE_TOON);
+			if (((AllowedShadingModels >> uint(Out.ShadingModelID)) & 1u) == 0)
+			{
+				Out.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
+				Out.Metallic = SubstrateGetBSDFMetallic(CurrentBSDF);
+				Out.Specular = SubstrateGetBSDFSpecular(CurrentBSDF);
+				Out.CustomData = 0;
+				Out.IndirectIrradianceScale = 1.0;
+			}
+		#endif
 		}
 		#undef CurrentBSDF
 	}

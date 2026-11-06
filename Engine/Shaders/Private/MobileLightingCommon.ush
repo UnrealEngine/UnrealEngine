@@ -582,7 +582,11 @@ half AccumulateReflection(
 	half3 DiffuseColor = GBuffer.DiffuseColor;
 	half3 SpecularColor = GBuffer.SpecularColor;
 
-	if (GBuffer.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
+	if (false)
+	{
+	}
+	#if SHADINGMODEL_MAY_BE_PRESENT(CLEAR_COAT)
+	else if (GBuffer.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
 	{
 		const half ClearCoat = GBuffer.CustomData.x;
 		const half ClearCoatRoughness = GBuffer.CustomData.y;
@@ -618,10 +622,13 @@ half AccumulateReflection(
 		);
 		SpecularIBLLighting += SpecularIBL;
 	}
+	#endif
+	#if SHADINGMODEL_MAY_BE_PRESENT(HAIR)
 	else if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
 	{
 		//Skip IBL for Hair
 	}
+	#endif
 	else
 	{
 		SpecularIBLLighting += SpecularIBL * GetEnvBRDF(SpecularColor, GBuffer.Roughness, NoV);

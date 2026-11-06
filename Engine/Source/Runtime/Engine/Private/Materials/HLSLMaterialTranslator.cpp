@@ -1543,6 +1543,15 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 		// Make sure to compile this property before using ShadingModelsFromCompilation
 		Chunk[MP_ShadingModel]	= Material->CompilePropertyAndSetMaterialProperty(MP_ShadingModel,	this);
+
+		// Without per-pixel shading models the compiled set collapses to one model, but IDs emitted before the collapse remain in the chunk
+		if (Chunk[MP_ShadingModel] != INDEX_NONE 
+			&& !AllowPerPixelShadingModels(Platform) 
+			&& Material->IsShadingModelFromMaterialExpression() 
+			&& ShadingModelsFromCompilation.CountShadingModels() == 1)
+		{
+			Chunk[MP_ShadingModel] = ShadingModel(ShadingModelsFromCompilation.GetFirstShadingModel());
+		}
 	}
 
 	// This needs to be evaluated here for substrate hidden conversion just to check if we need anisotropy through attribute, code chunk of constant.
