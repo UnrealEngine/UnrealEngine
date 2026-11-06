@@ -490,6 +490,12 @@ void UAnimGenControllerTrainer::StartTraining()
 			UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(TrainingDatabase, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(TrainingDatabase), Controller->TrainingSettings->FrameRanges) :
 			UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(TrainingDatabase);
 
+		if (!TrainingFrameRanges.IsValid())
+		{
+			ErrorMessage = LOCTEXT("TrainingFrameInvalidError", "Error: Training Frame Ranges are invalid");
+			return;
+		}
+
 		const int32 TrainingRangesTotalRangeNum = TrainingFrameRanges.FrameRangeSet->GetTotalRangeNum();
 
 		if (TrainingRangesTotalRangeNum == 0)
@@ -643,7 +649,13 @@ void UAnimGenControllerTrainer::StartTraining()
 				return;
 			}
 		}
-		
+
+		if (!UE::AnimDatabase::Math::BoneIndicesAreSortedAndUnique(DatabaseRequiredBones))
+		{
+			ErrorMessage = LOCTEXT("BoneOrderError", "Error: Bones from AutoEncoder are ordered differently in the database skeleton.");
+			return;
+		}
+
 		// Done Checking for Errors
 
 		Controller->AutoEncoder = TrainingAutoEncoder;
@@ -1260,6 +1272,10 @@ void UAnimGenControllerTrainer::StopTraining()
 
 	while (TrainProcess.Update())
 	{
+		// The training process waits for any pending network update to be acknowledged before it exits. These are not loaded, as stopping can
+		// be in response to the asset being undone or reset and loading them would overwrite that.
+		UpdateNetworks(nullptr);
+
 		if (Timer > Timeout)
 		{
 			TrainProcess.Terminate();
@@ -1385,6 +1401,35 @@ bool UAnimGenControllerTrainer::GetEstimatedTimeRemaining(FTimespan& OutTimeRema
 	return false;
 }
 
+void UAnimGenControllerTrainer::UpdateNetworks(UAnimGenController* Owner)
+{
+	// Updates are acknowledged even when they cannot be loaded, as the training process waits for this before writing its next snapshot
+	if (TrainProcessControls.View[TrainControlControlEncoderNetworkUpdate])
+	{
+		if (Owner && Owner->ControlEncoderNetwork && ControlEncoderNetworkData.View.GetData())
+		{
+			Owner->Modify();
+			Owner->ControlEncoderNetwork->LoadFromSnapshot(ControlEncoderNetworkData.View);
+		}
+
+		TrainProcessControls.View[TrainControlControlEncoderNetworkUpdate] = 0;
+	}
+
+	if (TrainProcessControls.View[TrainControlLODNetworkUpdate])
+	{
+		if (Owner && Owner->LOD0Network && Owner->LOD1Network && Owner->LOD2Network &&
+			LOD0NetworkData.View.GetData() && LOD1NetworkData.View.GetData() && LOD2NetworkData.View.GetData())
+		{
+			Owner->Modify();
+			Owner->LOD0Network->LoadFromSnapshot(LOD0NetworkData.View);
+			Owner->LOD1Network->LoadFromSnapshot(LOD1NetworkData.View);
+			Owner->LOD2Network->LoadFromSnapshot(LOD2NetworkData.View);
+		}
+
+		TrainProcessControls.View[TrainControlLODNetworkUpdate] = 0;
+	}
+}
+
 void UAnimGenControllerTrainer::UpdateTraining()
 {
 	// Stop training as soon as the asset is deleted rather than waiting for it to be garbage collected
@@ -1398,7 +1443,9 @@ void UAnimGenControllerTrainer::UpdateTraining()
 	{
 		if (!bTrainingRunning) { return; }
 
-		if (TrainProcess.Update())
+		const bool bProcessRunning = TrainProcess.Update();
+
+		if (bProcessRunning)
 		{
 			TrainingIteration = TrainProcessControls.View[TrainControlTrainingIteration];
 			DistillIteration = TrainProcessControls.View[TrainControlDistillIteration];
@@ -1428,30 +1475,12 @@ void UAnimGenControllerTrainer::UpdateTraining()
 			{
 				FSlateNotificationManager::Get().UpdateProgressNotification(DistillProgressNotification, DistillIteration + 1);
 			}
-
-			// Update Networks
-
-			if (Controller->ControlEncoderNetwork &&
-				ControlEncoderNetworkData.View.GetData() &&
-				TrainProcessControls.View[TrainControlControlEncoderNetworkUpdate])
-			{
-				Controller->Modify();
-				Controller->ControlEncoderNetwork->LoadFromSnapshot(ControlEncoderNetworkData.View);
-				TrainProcessControls.View[TrainControlControlEncoderNetworkUpdate] = 0;
-			}
-
-			if (Controller->LOD0Network && Controller->LOD1Network && Controller->LOD2Network &&
-				LOD0NetworkData.View.GetData() && LOD1NetworkData.View.GetData() && LOD2NetworkData.View.GetData() &&
-				TrainProcessControls.View[TrainControlLODNetworkUpdate])
-			{
-				Controller->Modify();
-				Controller->LOD0Network->LoadFromSnapshot(LOD0NetworkData.View);
-				Controller->LOD1Network->LoadFromSnapshot(LOD1NetworkData.View);
-				Controller->LOD2Network->LoadFromSnapshot(LOD2NetworkData.View);
-				TrainProcessControls.View[TrainControlLODNetworkUpdate] = 0;
-			}
 		}
-		else
+
+		// The training process writes its final snapshots just before it exits, so these must still be loaded once it has stopped running
+		UpdateNetworks(Controller);
+
+		if (!bProcessRunning)
 		{
 			DoneTraining();
 		}

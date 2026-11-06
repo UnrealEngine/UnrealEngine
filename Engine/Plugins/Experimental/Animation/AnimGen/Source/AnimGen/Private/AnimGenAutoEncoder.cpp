@@ -1025,6 +1025,12 @@ void UAnimGenAutoEncoderTrainer::StartTraining()
 			UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(TrainingDatabase, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(TrainingDatabase), AutoEncoder->TrainingSettings->FrameRanges) :
 			UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(TrainingDatabase);
 
+		if (!TrainingFrameRanges.IsValid())
+		{
+			ErrorMessage = LOCTEXT("TrainingFrameInvalidError", "Error: Training Frame Ranges are invalid");
+			return;
+		}
+
 		const int32 TotalRangeNum = TrainingFrameRanges.FrameRangeSet->GetTotalRangeNum();
 
 		if (TotalRangeNum == 0)
@@ -1532,6 +1538,10 @@ void UAnimGenAutoEncoderTrainer::StopTraining()
 
 	while (TrainProcess.Update())
 	{
+		// The training process waits for any pending network update to be acknowledged before it exits. These are not loaded, as stopping can
+		// be in response to the asset being undone or reset and loading them would overwrite that.
+		UpdateNetworks(nullptr);
+
 		if (Timer > Timeout)
 		{
 			TrainProcess.Terminate();
@@ -1637,6 +1647,32 @@ bool UAnimGenAutoEncoderTrainer::GetEstimatedTimeRemaining(FTimespan& OutTimeRem
 	return false;
 }
 
+void UAnimGenAutoEncoderTrainer::UpdateNetworks(UAnimGenAutoEncoder* Owner)
+{
+	// Updates are acknowledged even when they cannot be loaded, as the training process waits for this before writing its next snapshot
+	if (TrainProcessControls.View[TrainControlEncoderNetworkUpdate])
+	{
+		if (Owner && Owner->EncoderNetwork && EncoderNetworkData.View.GetData())
+		{
+			Owner->EncoderNetwork->LoadFromSnapshot(EncoderNetworkData.View);
+			Owner->Modify();
+		}
+
+		TrainProcessControls.View[TrainControlEncoderNetworkUpdate] = 0;
+	}
+
+	if (TrainProcessControls.View[TrainControlDecoderNetworkUpdate])
+	{
+		if (Owner && Owner->DecoderNetwork && DecoderNetworkData.View.GetData())
+		{
+			Owner->DecoderNetwork->LoadFromSnapshot(DecoderNetworkData.View);
+			Owner->Modify();
+		}
+
+		TrainProcessControls.View[TrainControlDecoderNetworkUpdate] = 0;
+	}
+}
+
 void UAnimGenAutoEncoderTrainer::UpdateTraining()
 {
 	// Stop training as soon as the asset is deleted rather than waiting for it to be garbage collected
@@ -1650,7 +1686,9 @@ void UAnimGenAutoEncoderTrainer::UpdateTraining()
 	{
 		if (!bTrainingRunning) { return; }
 
-		if (TrainProcess.Update())
+		const bool bProcessRunning = TrainProcess.Update();
+
+		if (bProcessRunning)
 		{
 			Iteration = TrainProcessControls.View[TrainControlIteration];
 
@@ -1668,28 +1706,12 @@ void UAnimGenAutoEncoderTrainer::UpdateTraining()
 			{
 				FSlateNotificationManager::Get().UpdateProgressNotification(ProgressNotification, Iteration + 1);
 			}
-
-			// Update Networks
-
-			if (AutoEncoder->EncoderNetwork &&
-				EncoderNetworkData.View.GetData() &&
-				TrainProcessControls.View[TrainControlEncoderNetworkUpdate])
-			{
-				AutoEncoder->EncoderNetwork->LoadFromSnapshot(EncoderNetworkData.View);
-				AutoEncoder->Modify();
-				TrainProcessControls.View[TrainControlEncoderNetworkUpdate] = 0;
-			}
-
-			if (AutoEncoder->DecoderNetwork &&
-				DecoderNetworkData.View.GetData() &&
-				TrainProcessControls.View[TrainControlDecoderNetworkUpdate])
-			{
-				AutoEncoder->DecoderNetwork->LoadFromSnapshot(DecoderNetworkData.View);
-				AutoEncoder->Modify();
-				TrainProcessControls.View[TrainControlDecoderNetworkUpdate] = 0;
-			}
 		}
-		else
+
+		// The training process writes its final snapshots just before it exits, so these must still be loaded once it has stopped running
+		UpdateNetworks(AutoEncoder);
+
+		if (!bProcessRunning)
 		{
 			DoneTraining();
 		}

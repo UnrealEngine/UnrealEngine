@@ -548,6 +548,9 @@ private:
 	/** Polls the training process, copying any updated network weights into the asset. Called on tick while training is running. */
 	void UpdateTraining();
 
+	/** Copies any network snapshots written by the training process into the given asset, or only acknowledges them when the asset is null */
+	void UpdateNetworks(UAnimGenAutoEncoder* Owner);
+
 private:
 
 	static constexpr int32 TrainControlExit = 0;

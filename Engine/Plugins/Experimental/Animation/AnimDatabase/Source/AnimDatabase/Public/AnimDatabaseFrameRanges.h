@@ -846,8 +846,7 @@ public:
 	 * and given in the same order as BoneNames, so all three arrays must be the same size.
 	 *
 	 * For each bone the root-local location and linear velocity are extracted from the database and compared to the provided target pose using an
-	 * inertialization-based matching distance. The per-bone distances are summed and a frame is considered a match when this total is less than
-	 * Threshold.
+	 * inertialization-based matching distance. A frame is considered a match when the average of the per-bone distances is less than Threshold.
 	 */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 7, AutoCreateRefTerm = "BoneNames, BoneLocations, BoneLinearVelocities"))
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesMatchingPose(
@@ -2135,7 +2134,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TArray<FName> BoneNames;
 
-	/** The maximum total matching distance for a frame to be considered a match. */
+	/** The maximum per-bone matching distance, averaged over the bones, for a frame to be considered a match. */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float Threshold = 1.0f;
 
