@@ -2694,12 +2694,11 @@ static FD3D12BarrierValues ChooseIntermediateBarrierValues(
 
 	if (LayoutIsCompatibleWithQueue(InLayoutBefore, InPipeAfter))
 	{
-		check(!AccessIsCompatibleWithQueue(InAccessBefore, InPipeAfter)
-			|| !LayoutIsCompatibleWithQueue(InLayoutAfter, InPipeBefore));
-
 		// In this case we only need to shed some access *or* we need to keep the
 		// current layout during the intermediate barrier for the transfer to the 
-		// new pipe and perform the layout change on the destination pipe
+		// new pipe and perform the layout change on the destination pipe.
+		// A before state valid on both pipes (e.g. a read widened to pixel shader
+		// reads on the graphics pipe) is kept as is.
 		return {
 			.Sync = FilterToQueueCompatibleSync(InSyncBefore, InPipeAfter),
 			.Access = FilterToQueueCompatibleAccess(InAccessBefore, InPipeAfter),
