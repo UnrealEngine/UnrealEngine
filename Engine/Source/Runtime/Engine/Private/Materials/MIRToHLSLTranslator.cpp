@@ -3144,9 +3144,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 	OutEnvironment.SetDefineAndCompileArgument(TEXT("SHADER_SUPPORTS_MATERIAL_VS_UB"), !CompilationOutput.bUsesDisplacement);
 	OutEnvironment.SetDefine(TEXT("USES_EMISSIVE_COLOR"), false);
 	OutEnvironment.SetDefine(TEXT("USES_DISTORTION"), Material->IsDistorted());
-	// The web's mobile shader platform (SP_WEBGPU_ES3_1: a WebGPU platform that is not the SM5 one) also follows the material's Apply Fogging (Web Mobile) switch
-	const bool bIsWebMobilePlatform = IsWebGPUShaderPlatform(ShaderPlatform) && !IsWebGPUSM5ShaderPlatform(ShaderPlatform);
-	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENCY_FOGGING"), Material->ShouldApplyFogging() && (!bIsWebMobilePlatform || Material->ShouldApplyFoggingOnWebMobile()));
+	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENCY_FOGGING"), Material->ShouldApplyFogging());
 	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENCY_CLOUD_FOGGING"), Material->ShouldApplyCloudFogging());
 	OutEnvironment.SetDefine(TEXT("MATERIAL_IS_SKY"), Material->IsSky());
 	OutEnvironment.SetDefine(TEXT("MATERIAL_COMPUTE_FOG_PER_PIXEL"), Material->ComputeFogPerPixel());
