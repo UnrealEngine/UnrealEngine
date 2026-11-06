@@ -267,7 +267,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					// Collect the functions to be exported (with the target's keep list, only those that keep their reflection data)
 					UhtUsedDefineScopes<UhtFunction> functions = CodeGenerator.FunctionKeepList == null
 						? new UhtUsedDefineScopes<UhtFunction>(classObj.Functions)
-						: new UhtUsedDefineScopes<UhtFunction>(classObj.Functions.Where(KeepsReflectionData));
+						: new UhtUsedDefineScopes<UhtFunction>(classObj.Functions.Where(CodeGenerator.KeepsReflectionData));
 					functions.Instances.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
 
 					// Output any functions
@@ -296,31 +296,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		/// <summary>
-		/// Whether the target's deny list (UHTTargetSettings.TypeDenyListFile) names a type: its code is generated but it is not
-		/// registered, so unless other code names it the linker drops it
+		/// Whether the resolved deny list (UhtCodeGenerator.TypeDenyList) names a type: its code is generated but it is not
+		/// registered, so unless other code names it the linker drops it, and its generated StaticClass() reports a native use
 		/// </summary>
 		private bool IsDeniedType(UhtType type)
 		{
 			return CodeGenerator.TypeDenyList != null && CodeGenerator.TypeDenyList.Contains(type.SourceName);
-		}
-
-		/// <summary>
-		/// Whether a class function keeps its reflection data (its UFunction, parameter properties and native function table
-		/// entry). With the target's keep list (UHTTargetSettings.FunctionKeepListFile), a native function that is not an event,
-		/// RPC, exec, delegate or Verse function and is not in the list has none, because nothing can call it through reflection
-		/// in that target.
-		/// </summary>
-		private bool KeepsReflectionData(UhtFunction function)
-		{
-			if (CodeGenerator.FunctionKeepList == null || !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
-			{
-				return true;
-			}
-			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Event | EFunctionFlags.BlueprintEvent | EFunctionFlags.Net | EFunctionFlags.NetResponse | EFunctionFlags.Exec | EFunctionFlags.Delegate) || function.IsVerseField)
-			{
-				return true;
-			}
-			return CodeGenerator.FunctionKeepList.Contains(function.EngineName);
 		}
 
 		private void AppendPackageRegistration(StringBuilder builder, UhtPackage package, Dictionary<UhtPackage, UhtRegistrations> packageRegistrations, string fileId)
@@ -3254,6 +3235,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\t\t\t\t&TClass::Super::StaticClass,\r\n");
 				builder.Append("\t\t\t\t&TClass::WithinClass::StaticClass\r\n");
 				builder.Append("\t\t\t);\r\n");
+				if (IsDeniedType(classObj))
+				{
+					// The target's deny list leaves this class unregistered, so nothing but native code reaches this: report it
+					builder.Append("\t\t\tReportDeniedTypeUsed(").Append(registrationName).Append(".InnerSingleton, TEXT(\"").Append(classObj.SourceName).Append("\"));\r\n");
+				}
 				builder.Append("\t\t}\r\n");
 				builder.Append("\t\treturn ").Append(registrationName).Append(".InnerSingleton;\r\n");
 				builder.Append("\t}\r\n");

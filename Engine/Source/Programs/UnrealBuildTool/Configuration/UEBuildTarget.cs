@@ -3123,6 +3123,10 @@ namespace UnrealBuildTool
 			}
 			Makefile.UHTTargetSettings.TypeDenyListFile = GetUHTListFile(Rules.UHTTypeDenyListFile, nameof(Rules.UHTTypeDenyListFile));
 			Makefile.UHTTargetSettings.FunctionKeepListFile = GetUHTListFile(Rules.UHTFunctionKeepListFile, nameof(Rules.UHTFunctionKeepListFile));
+			// UHT resolves the type deny list against every parsed module, and the configurations of a target share one
+			// generated-code folder: the module set is part of the settings, so another set runs UHT again
+			Makefile.UHTTargetSettings.TypeDenyListModules = Makefile.UHTTargetSettings.TypeDenyListFile == null ? null
+				: String.Join(';', Makefile.UObjectModules.Select(x => x.ModuleName).Order(StringComparer.Ordinal));
 			if (Rules.bEnableConstInitUObject && (Makefile.UHTTargetSettings.TypeDenyListFile != null || Makefile.UHTTargetSettings.FunctionKeepListFile != null))
 			{
 				throw new BuildException("UHTTypeDenyListFile and UHTFunctionKeepListFile are not supported with bEnableConstInitUObject");

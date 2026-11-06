@@ -126,9 +126,16 @@ namespace UnrealBuildTool
 		/// UE 5.9: a text file of UCLASS, USTRUCT and UENUM source names (AExampleActor, FExampleStruct, EExampleEnum) that UHT
 		/// leaves out of compiled-in registration in this target: one name per line, '#' starts a comment. The type's generated
 		/// code is still compiled, but nothing registers it, so unless other code names it the linker drops its code and data.
-		/// A denied type has no UClass, UScriptStruct or UEnum at run time, so list only types the target never loads, spawns,
-		/// finds or serializes. The file is absolute or relative to the project directory (the engine directory for a target
-		/// without a project); UHT runs again when it changes. Not supported with <see cref="bEnableConstInitUObject"/>. Null
+		/// A listed type that registered reflection data still reaches (a property, parameter, delegate, base or Verse interface,
+		/// within class, sparse class data or partial owner) stays registered, and UHT logs each one with the field that keeps it.
+		/// A denied type has no UClass, UScriptStruct or UEnum at run time. When native code uses a denied class anyway
+		/// (StaticClass(), and so Cast, IsA or NewObject), the run logs it and stops with one fatal error naming every such class
+		/// at the end of engine initialization (in a commandlet, once its object system is ready), at once when a class is first used after that check, or at once when an object of it is about to be created (a program target only logs a use that creates no object). Denied structs and enums are not detected. So list only types the target never loads, spawns,
+		/// finds, casts to or serializes. The file is absolute or relative to the project directory (the engine directory for a target
+		/// without a project); UHT runs again when it changes or when the target's set of UObject modules changes. The configurations of a target share
+		/// one generated-code folder, so when they build different UObject modules, build each configuration of a deny-list target in
+		/// its own call (the resolution of the last UHT run is the one every configuration compiles). Not supported
+		/// with <see cref="bEnableConstInitUObject"/>. Null
 		/// (the default): every type is registered.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
