@@ -178,11 +178,15 @@ def counters(console: str, raw: dict, found: list[dict]) -> dict:
 
     stubs = M.stub_hits(found)
     smokes = SMOKE.findall(console)
+    # page_args: what run_page put in the page's ?args= (its raw result); absent for native runs and older results
+    excused = M.excused_errors(found, raw.get("page_args"))
     return {
         "webgpu_errors": raw.get("webgpu_errors") if raw.get("webgpu_errors") is not None else console.count("WEBGPU ERROR"),
         "device_lost": bool(DEVICE_LOST.search(console)),
         "aborts": [name for name, needle in ABORTS.items() if needle in console] + ([raw["abort"]] if raw.get("abort") else []),
-        "errors_reported": M.errors(found),
+        # an ignored -ini: that only the web page's frame cap explains is a note (markers.excused_errors)
+        "errors_reported": [e for e, note in zip(M.errors(found), excused) if not note],
+        "page_switches_ignored": sum(excused),
         "ensures_logged": len(re.findall(r"Ensure condition failed", console)),
         "pipelines_created": max(created) if created else None,
         "draws": last_int(r"WEB_COUNTERS .*draws=(\d+)"),
@@ -387,9 +391,13 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
     offset = M.console_origin(console)
     found = M.parse(console, offset)
     if marker_log is not None and not any(m["kind"] in ("BOOT", "READY") for m in found):
-        # Shipping on the web may lose the console; the marker file has every marker with its t= field
-        found = M.parse(last_run_markers(marker_log.read_text(encoding="utf-8", errors="replace")), None) + [
-            m for m in found if m["kind"] not in ("BOOT", "READY")]
+        # Shipping on the web may lose the console; the marker file has every marker with its t= field. The console's
+        # other markers are kept (the page's own), less the engine's ERROR and CONFIG lines the file already holds, so
+        # an error is counted once and judged by its own boot's CONFIG (markers.excused_errors)
+        logged = M.parse(last_run_markers(marker_log.read_text(encoding="utf-8", errors="replace")), None)
+        held = [(m["kind"], json.dumps(m["fields"], sort_keys=True)) for m in logged if m["kind"] in ("ERROR", "CONFIG")]
+        found = logged + [m for m in found if m["kind"] not in ("BOOT", "READY")
+                          and (m["kind"], json.dumps(m["fields"], sort_keys=True)) not in held]
 
     config = M.last_config(found)
     world = {"map": (config or {}).get("map"), "source": "config" if config and config.get("map") else None}
@@ -520,6 +528,9 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
                         "package loads (Missing Dependency warnings): the map is not loading whole")
     if count["ensures_logged"]:
         warnings.append(f"{count['ensures_logged']} ensures logged")
+    if count["page_switches_ignored"]:
+        warnings.append("the build reported the web page's own frame cap (-ini:Engine:[ConsoleVariables]:t.MaxFPS) as an "
+                        "ignored switch: Shipping drops -ini: (no cap from it); Test applies it but still reports it")
     process_result = None
     for candidate in sorted(run.glob("*.result.json")):  # the engine's in-process result file, when the runner points it here
         process_result = _load(candidate)

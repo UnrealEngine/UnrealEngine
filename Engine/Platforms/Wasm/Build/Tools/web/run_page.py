@@ -46,6 +46,34 @@ import markers as M  # noqa: E402
 # PROBE_CHROME names Chrome for a run off Windows (cloud runners set it)
 CHROME = os.environ.get("PROBE_CHROME") or (r"C:\Program Files\Google\Chrome\Application\chrome.exe" if os.name == "nt"
                                             else "/usr/bin/google-chrome")
+STATUS_MAX_BYTES = 4096  # serve.py's /__ue/inflight answer is about 80 bytes
+
+
+def read_status(url: str, limit_s: float) -> dict | None:
+    """serve.py's in-flight counts ({"in_flight", "started", "ended", "peak"}), or None when no whole answer came within
+    limit_s seconds in all (serve.http_get: one deadline over resolution, connect, send and every read; no proxy, no
+    redirect), the status was not 200, or the body is not the counts."""
+    try:
+        import serve
+        answer = serve.http_get(url, limit_s, STATUS_MAX_BYTES)
+        if answer is None or answer[0] != 200:
+            return None
+        status = json.loads(answer[1])
+    except Exception:  # never an error for the settle wait: no counts this time
+        return None
+    if not isinstance(status, dict) or not all(type(status.get(key)) is int for key in ("in_flight", "started", "ended")):
+        return None
+    return status
+
+
+def settle_poll(status: dict | None, log_stamp, sw_lines: int) -> tuple[bool, tuple]:
+    """One poll of the settle wait: (busy, activity). busy: responses are in flight, or the counts could not be read, so
+    the wait goes on (--settle-max bounds it). activity: what must stay the same for --settle-s: the byte log's size and
+    time, the service worker's message count and the server's begun and ended counts."""
+    busy = status["in_flight"] > 0 if status is not None else True
+    return busy, (log_stamp, sw_lines, (status["started"], status["ended"]) if status is not None else None)
+
+
 # One page-side memory sample. performance.memory is the main thread's JS heap; the wasm memory is the
 # module's buffer when the build exports HEAP8, else the memory WASM_MEMORY_JS saw the page create (no export or link flag
 # needed), else the game's HEAP_PEAK line; measureUserAgentSpecificMemory (cross-origin isolated pages only; Chrome measures it at the next GC unless
@@ -392,7 +420,11 @@ def main(argv=None) -> int:
     parser.add_argument("--video", action="store_true", help="record the page from navigation into <out>/video/*.webm "
                         "(Playwright record_video_dir, 1920x1080; it costs frame time, so no timing from such runs)")
     parser.add_argument("--settle-log", default="", help="after the run, keep the browser open until this server log "
-                        "(serve.py --log-json) is quiet, so the service worker finishes caching (cold load of a pair)")
+                        "(serve.py --log-json), its status page (--settle-status) and the service worker are quiet, so the "
+                        "service worker finishes caching (cold load of a pair)")
+    parser.add_argument("--settle-status", default="", help="with --settle-log (required with it): the server's status page "
+                        "(serve.py's http://<host>:<port>/__ue/inflight); the wait needs no response in flight there, and an "
+                        "unread count counts as busy")
     parser.add_argument("--settle-s", type=float, default=5.0)
     parser.add_argument("--settle-max", type=float, default=180.0)
     parser.add_argument("--stop-on", default="", help="end the run (as stopped, not failed) --stop-delay s after the first "
@@ -426,6 +458,10 @@ def main(argv=None) -> int:
     parser.add_argument("--touch", action="store_true", help="emulate a touch screen (a phone or tablet: maxTouchPoints, "
                         "a coarse pointer, touch events) and log what the page sees; drive it with --input touch= steps")
     args = parser.parse_args(argv)
+    if bool(args.settle_log) != bool(args.settle_status) or (
+            args.settle_status and urllib.parse.urlsplit(args.settle_status).scheme not in ("http", "https")):
+        # the byte log alone cannot see a response before its last byte (the cut cold downloads): both, or neither
+        parser.error("--settle-log and --settle-status go together; --settle-status is an http(s) URL")
 
     from playwright.sync_api import sync_playwright
 
@@ -436,7 +472,7 @@ def main(argv=None) -> int:
         shutil.rmtree(profile, ignore_errors=True)
     console_lines: list[str] = []
     markers: list[dict] = []
-    state = {"exit": None, "abort": None, "webgpu_errors": 0}
+    state = {"exit": None, "abort": None, "webgpu_errors": 0, "sw_lines": 0, "ini_held": None}
     shots: list[str] = []
     started = time.monotonic()
     browser_info = {}
@@ -448,7 +484,7 @@ def main(argv=None) -> int:
         """A raw result.json the caller can build v1 from even if this process dies next (the watchdog's exit
         lost the result, and webrun reported 1 instead of 124)."""
         try:
-            raw = {"url": url, "exit": state["exit"], "abort": state["abort"], "timed_out": timed_out_now,
+            raw = {"url": url, "page_args": page_args, "exit": state["exit"], "abort": state["abort"], "timed_out": timed_out_now,
                    "stopped": bool(state.get("stopped")), "webgpu_errors": state["webgpu_errors"], "markers": markers,
                    "timings": {"wall_s": round(time.monotonic() - started, 3)}, "note": why}
             (out / "result.json").write_text(json.dumps(raw, indent=1), encoding="utf-8")
@@ -470,6 +506,9 @@ def main(argv=None) -> int:
     guard.daemon = True
     guard.start()
     url = build_url(args.url, args.ue_args, not args.no_harness)
+    # every ?args= the page gets: --args and any already in --url (markers.excused_errors: the run's own arguments)
+    page_args = " ".join(v for k, v in urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query, keep_blank_values=True)
+                         if k == "args")
 
     with sync_playwright() as pw:
         context_launched = {"done": False}
@@ -559,6 +598,16 @@ def main(argv=None) -> int:
             if args.input_anchor and args.input_anchor != "READY" and anchor["t"] is None and args.input_anchor in text:
                 anchor["t"] = time.monotonic()
             console_lines.append(f"[{stamp:9.3f}] {message.type}: {text}")
+            if text.startswith("SW "):
+                state["sw_lines"] += 1  # the page prints each service worker line as a whole message (the settle wait)
+            if state["ini_held"] is not None and ("UE_RUN CONFIG" in text or "UE_RUN BOOT" in text):
+                hit = M.parse(text, None)
+                if hit and (M.is_engine_config(hit[0]) or (hit[0]["kind"] == "BOOT" and hit[0]["fields"][:1] == ["page"])):
+                    # the engine's CONFIG (or a new page load) after the held error decides, as result.json decides it
+                    excused = M.excused_errors(M.parse(state["ini_held"][2] + "\n" + text, None), page_args)
+                    if not (excused and excused[0]) and state["abort"] is None:
+                        state["abort"] = state["ini_held"][0]
+                    state["ini_held"] = None
             for line in text.splitlines():
                 match = MARKER.search(line)
                 if not match:
@@ -578,6 +627,10 @@ def main(argv=None) -> int:
                         state["exit"] = 1
                 elif kind == "HARNESS ABORT":
                     state["abort"] = rest
+                elif kind == "UE_RUN ERROR" and M.ignored_ini(M.split_t(rest)[0]) and state["ini_held"] is None:
+                    # the build prints its command line (UE_RUN CONFIG) right after: if only the page's frame cap explains
+                    # it, this is a note (markers.excused_errors, as result.json decides), else the run aborts then
+                    state["ini_held"] = (rest, time.monotonic(), line)
                 elif kind == "UE_RUN ERROR" and state["abort"] is None:
                     # markers.py: a run-ending or run-failing error (e.g. the page could not load the game), so the
                     # run ends now as an abort instead of waiting for the timeout
@@ -667,6 +720,8 @@ def main(argv=None) -> int:
 
             ready_sampled = False
             while state["exit"] is None and state["abort"] is None:
+                if state["ini_held"] is not None and time.monotonic() - state["ini_held"][1] > 10:
+                    state["abort"] = state["ini_held"][0]  # no command line came to excuse the ignored -ini:
                 origin = anchor["t"] if args.input_anchor else loaded
                 try:
                     while steps and origin is not None and time.monotonic() - origin >= steps[0][0]:
@@ -811,24 +866,56 @@ def main(argv=None) -> int:
                 guard = threading.Timer(args.settle_max + grace, watchdog)
                 guard.daemon = True
                 guard.start()
-                # size and mtime: serve.py touches the log while a body is in flight (a whole container at 50 Mbit/s
-                # outlasts --settle-s with no line written, and the warm visit then fetched 40 MB again)
-                stamp = lambda: (log_path.stat().st_size, log_path.stat().st_mtime_ns) if log_path.is_file() else (0, 0)
-                last_size = stamp()
-                while time.monotonic() - settle_start < args.settle_max:
-                    try:
-                        page.wait_for_timeout(500)
-                    except Exception:
-                        if not state.get("crashed"):
-                            raise
-                        break  # the page crashed while settling: the crash is the run's result, as in the run loop above
-                    size = stamp()
-                    if size != last_size:
-                        last_size, quiet_since = size, time.monotonic()
-                    elif time.monotonic() - quiet_since >= args.settle_s:
-                        break
-                console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] settled: no server traffic for "
-                                     f"{args.settle_s:g} s (waited {time.monotonic() - settle_start:.1f} s)")
+                # Quiet means, for --settle-s: no response in flight on the server (--settle-status, serve.py's
+                # /__ue/inflight: the log gets a response's line only after its last byte, and a whole container at
+                # 50 Mbit/s outlasts --settle-s), no response begun or ended, no new log line and no new service worker
+                # message (it stores a file after checking it). Each poll takes at most 2 s and no more than what is
+                # left of --settle-max (0.1 s at the least). Nothing here ends the run: a failure is logged and the run's
+                # result is written as usual
+                try:
+                    stamp = lambda: (log_path.stat().st_size, log_path.stat().st_mtime_ns) if log_path.is_file() else (0, 0)
+
+                    def poll():
+                        limit = min(2.0, max(0.1, args.settle_max - (time.monotonic() - settle_start)))
+                        status = read_status(args.settle_status, limit)
+                        return (*settle_poll(status, stamp(), state["sw_lines"]), status)
+
+                    busy, last, status = poll()
+                    seen, ended, quiet_since = status, "max", time.monotonic()  # quiet counts from the first observation
+                    while time.monotonic() - settle_start < args.settle_max:
+                        try:
+                            page.wait_for_timeout(500)
+                        except Exception:
+                            if not state.get("crashed"):
+                                raise
+                            ended = "crash"
+                            break  # the page crashed while settling: the crash is the run's result, as in the run loop above
+                        busy, now, status = poll()
+                        seen = status or seen
+                        if busy or now != last:
+                            last, quiet_since = now, time.monotonic()
+                        elif time.monotonic() - quiet_since >= args.settle_s:
+                            # a console message queued during the last (blocking) poll is delivered by the next wait:
+                            # quiet only if a full poll after it still finds nothing in flight and nothing changed
+                            page.wait_for_timeout(100)
+                            busy, now, status = poll()
+                            seen = status or seen
+                            page.wait_for_timeout(50)  # and what that poll's blocking read held back
+                            if busy or now != last or state["sw_lines"] != now[1]:
+                                last, quiet_since = now, time.monotonic()
+                                continue
+                            ended = "quiet"
+                            break
+                    verdict = {"quiet": f"settled: no server traffic for {args.settle_s:g} s",
+                               "crash": "the page crashed while settling",
+                               "max": f"not settled within --settle-max {args.settle_max:g} s"}[ended]
+                    flight = ("never read" if seen is None else f"{seen['in_flight'] if status else 'unknown'} at the end, "
+                              f"{seen.get('peak', '?')} at most at once (the server's count)")
+                    console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] {verdict} (waited "
+                                         f"{time.monotonic() - settle_start:.1f} s; responses in flight: {flight})")
+                except Exception as error:
+                    console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] settle failed after "
+                                         f"{time.monotonic() - settle_start:.1f} s: {str(error).splitlines()[0][:200] if str(error) else type(error).__name__}")
             try:
                 # a page the harness stopped is usually still busy and cannot be captured: do not wait long
                 page.screenshot(path=str(out / "final.png"), timeout=5000 if state.get("stopped") else 20000)
@@ -858,6 +945,12 @@ def main(argv=None) -> int:
                         response = page.goto(urllib.parse.urljoin(url, "wasm-manifest.json"), timeout=30000)
                     except Exception:  # a 404 can fail the navigation itself (ERR_HTTP_RESPONSE_CODE_FAILURE)
                         response = None
+                    if response is None or response.status >= 400:
+                        # a test program's stage (stage-program) has its record, a document that runs nothing
+                        try:
+                            response = page.goto(urllib.parse.urljoin(url, "program-stage.json"), timeout=30000)
+                        except Exception:
+                            response = None
                     if response is None or response.status >= 400:
                         # No manifest (a page that is not a game stage, e.g. the bus shell): an error page has no WebGPU, so
                         # the adapter would read as missing; reopen the page itself (it is not a game that would block)
@@ -937,6 +1030,7 @@ def main(argv=None) -> int:
     (out / "console.log").write_text("\n".join(console_lines) + "\n", encoding="utf-8")
     result = {
         "url": url,
+        "page_args": page_args,  # what ?args= carried (result_v1: an ignored -ini: the page's cap explains)
         "exit": state["exit"],
         "abort": state["abort"],
         "timed_out": timed_out,
