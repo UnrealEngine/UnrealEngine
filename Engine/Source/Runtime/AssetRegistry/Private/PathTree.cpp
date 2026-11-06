@@ -190,7 +190,11 @@ bool FPathTree::GetSubPaths(FName BasePath, TSet<FName>& OutPaths, bool bRecurse
 	}, bRecurse) && OutPaths.Num() > OutPathsOriginalNum;
 }
 
-FName FPathTree::NormalizePackagePath(FName In)
+/**
+ * FORCENOINLINE because when EnumerateSubPaths is run as recursive the FNameBuilder in this method can add up very quickly
+ * on the stack when inlined.
+ */
+FORCENOINLINE FName FPathTree::NormalizePackagePath(FName In)
 {
 	FNameBuilder InStr(In);
 	if (InStr.Len() == 0 || InStr.LastChar() != TEXT('/'))
@@ -230,7 +234,7 @@ bool FPathTree::EnumerateSubPaths(FName BasePath, TFunctionRef<bool(FName)> Call
 
 	for (const FName& ChildPath : *ChildPathsPtr)
 	{
-		checkf(ParentPathToChildPaths.Find(ChildPath) != nullptr, TEXT("PathTree integrity failure, expected to contain %s"), *WriteToString<FName::StringBufferSize>(ChildPath)); // This failing is an integrity violation as this entry lists a child that we don't know about
+		checkf(ParentPathToChildPaths.Find(ChildPath) != nullptr, TEXT("PathTree integrity failure, expected to contain %s"), *ChildPath.ToString()); // This failing is an integrity violation as this entry lists a child that we don't know about
 
 		if (!Callback(ChildPath))
 		{
