@@ -3,67 +3,104 @@
 This guide takes you from a UE 5.9 project to a game running in a browser, then to a web server. Paths are relative to the
 engine root (the folder that holds `Engine/`). The other pages in this folder go deeper on each topic.
 
+No project yet? Make one in the editor: **File > New Project > Games > Third Person** (Blueprint or C++), with the name
+and folder you want. The editor renames a C++ template's classes for you; renaming a copied template folder by hand
+does not, and its Blueprints then lose their C++ parents. With an installed (launcher) engine, Preview 1 packages only
+C++ projects for the web; an engine built from source packages both.
+
 ## 1. What the web platform is
 
 The **Wasm** platform (formerly HTML5) builds your project into a static web site: the game compiled to 64-bit
 WebAssembly with threads, rendered with WebGPU, plus a page that checks the browser, downloads and caches the game, and
 starts it. No server code runs; any web server that sends the right headers can host it.
 
+**Preview 1 in short.** Two renderer tiers, both on the mobile renderer and each its own shader platform: mobile forward
+for phones and low-end GPUs, and mobile deferred for desktop-class GPUs. The desktop tier (the deferred renderer, and so
+Lumen on the web) is experimental and not supported in this preview. Shipping on the web in Preview 1 takes an agent (an
+LLM coding assistant) doing the work with the shipped skills (`Engine/Platforms/Wasm/Skills/web-deploy`). Preview 1's
+web needs a C++ project and an engine that has the web libraries: the installed (Launcher) build from this preview on
+(it ships the Wasm prebuilt libraries and headers), or a source build. A content-only (Blueprint-only) project is not
+supported for the web in this preview and needs one C++ class added.
+
 ### Browsers
 
 | Browser | Status |
 |---|---|
-| Chrome on Windows | Supported, the reference browser. Both renderer tiers. |
+| Chrome on Windows | Supported, the reference browser. Both Preview 1 tiers (forward and deferred). |
 | Edge on Windows | Supported (same engine as Chrome). |
 | Chrome on Linux | Works only when Chrome is started with `--enable-features=Vulkan --use-angle=vulkan`. |
-| Chrome on macOS | Not verified. Apple GPUs lack BC texture compression, so a default cook stops with a message. |
-| Firefox on Windows (141 and later) | Runs, mobile tier only, with a slower first start. The page suggests Chrome. |
-| Safari (macOS, iOS) | Not supported (no 64-bit WebAssembly memory). |
-| Phones and tablets | The page warns by default (the **Mobile Devices** setting can block or allow them). |
+| Chrome on macOS | Supported and tested. |
+| Firefox on Windows (141 and later) | Runs the forward tier, with a slower first start. The page suggests Chrome. |
+| Safari on macOS | Supported and tested. |
+| Safari on iOS | A phone browser: see Phones and tablets. |
+| Phones and tablets | The forward tier. The page warns by default (the **Mobile Devices** setting can block or allow them). |
 
 Before downloading anything, the page checks for WebGPU, a cross-origin isolated page, 64-bit WebAssembly memory, the
 texture formats the cook needs (`texture-compression-bc` by default) and the project's minimum CPU count and memory. A
 browser that fails gets a message instead of a broken page.
 
-### The two renderer tiers
+### The renderer tiers
 
-| Tier | Shader platform | Renderer | Needs from the GPU |
-|---|---|---|---|
-| Mobile | `SP_WEBGPU_ES3_1` | The mobile (forward) renderer | Any WebGPU adapter. Always cooked. |
-| Desktop | `SP_WEBGPU_SM5` | The deferred renderer with GPU Scene, software Lumen GI, distance fields. No Nanite, no ray tracing, no 64-bit image atomics. | `subgroups`, `clip-distances`, `texture-formats-tier2` and `rg11b10ufloat-renderable`, at least 16 storage buffers and 8 storage textures per shader stage, and a GPU fast enough to pass the page's GPU check. Opt-in per project. |
+Preview 1 has two tiers. Both use the mobile renderer (feature level ES3_1), and each is its own shader platform, so each
+has its own shaders, its own pipelines and its own prewarm list.
 
-To cook the desktop tier as well, turn on **Target desktop tier** (`bTargetDesktopTier=True`, see section 3). One cook
-serves both tiers. The desktop tier's files sit outside the main containers, so a player on the mobile tier never
-downloads them.
+| Tier | Page id | Shader platform | Renderer | Runs on |
+|---|---|---|---|---|
+| Mobile forward | `forward` (alias `mobile`) | `SP_WEBGPU_ES3_1` ("WebGPU Mobile Forward") | The mobile renderer, forward shading | Any WebGPU adapter; phones and low-end GPUs. Cooked by default. |
+| Mobile deferred | `deferred` | `SP_WEBGPU_ES3_1_DEFERRED` ("WebGPU Mobile Deferred") | The mobile renderer, deferred shading (multi-pass: WebGPU has no framebuffer fetch) | Desktop-class GPUs. Cooked by default. |
+
+Both tiers are cooked by default. A project sets `bTargetMobileDeferredTier=False` to cook the forward tier only (see
+section 3). One cook serves both tiers, and a player downloads only the files of the tier they run. A stage cooked
+without the deferred tier runs forward everywhere.
 
 **How the page picks a tier**, in order:
 
-1. If the build was not cooked with the desktop tier, it uses mobile.
-2. It takes `?tier=desktop` or `?tier=mobile` from the URL, or else a choice the game saved earlier (browser local storage
-   key `ue.<project>.renderer`).
-3. If the choice is mobile, it uses mobile.
-4. If the GPU lacks `subgroups`, `clip-distances` or `texture-formats-tier2`, it uses mobile, even with `?tier=desktop`.
-5. If the choice is desktop, it uses desktop at the Medium quality preset.
-6. Otherwise a short GPU timing check runs on the first visit: 0.42 ms per draw or faster gets desktop at Medium. Slower
-   GPUs get mobile. The result is remembered for later visits.
+1. If the build was not cooked with the deferred tier, it uses forward.
+2. It takes `?tier=forward` (or `?tier=mobile`) or `?tier=deferred` from the URL, or else a choice the game saved earlier
+   (browser local storage key `ue.<project>.renderer`).
+3. If the choice is forward, it uses forward.
+4. If the device cannot run the deferred tier, it uses forward, even with `?tier=deferred`.
+5. If the choice is deferred, it uses deferred.
+6. Otherwise the page's GPU check decides on the first visit: desktop-class GPUs get deferred, phones and low-end GPUs get
+   forward. The result is remembered for later visits.
 
-On the mobile tier, a GPU that times at 0.2 ms per draw or faster starts at the High preset. Slower GPUs keep the
-project's own defaults. A choice the player makes in a game menu wins over both afterwards. Medium is the only desktop
-level validated so far.
+A choice the player makes in a game menu wins over the page's starting quality afterwards.
 
-The engine checks the device again at start-up. If the device lacks something the desktop tier needs, it logs
-`-WebGPUSM5: the device lacks ... so the mobile tier (SP_WEBGPU_ES3_1) runs` and uses the mobile tier.
+The engine checks the device again at start-up. If the device cannot run the deferred tier, it logs why and runs the
+forward tier (`SP_WEBGPU_ES3_1`).
 
-**To force a tier:** add `?tier=desktop` or `?tier=mobile` to the page URL (this works in every build configuration).
-In Development builds you can also pass `-WebGPUSM5` or `-WebGPUNoSM5` in `?args=`.
+**To force a tier:** add `?tier=forward` or `?tier=deferred` to the page URL (this works in every build configuration;
+`?tier=mobile` is the same as `?tier=forward`). In Development builds you can also pass `-WebGPUMobileDeferred` or
+`-WebGPUNoMobileDeferred` in `?args=`.
+
+### The desktop tier (experimental, not part of Preview 1)
+
+The desktop tier, `SP_WEBGPU_SM5` ("WebGPU SM5 (experimental)", page id `desktop`), is the deferred renderer with GPU
+Scene, software Lumen GI and distance fields (no Nanite, no ray tracing, no 64-bit image atomics). It is experimental and
+not supported in this preview: Lumen on the web comes with it, so Lumen on the web is not supported either. It
+stays in the engine for testing:
+
+- It is cooked only when a project turns on **Target desktop tier** (`bTargetDesktopTier=True`, off by default).
+- The page never picks it by itself: it runs only when asked for with `?tier=desktop` (or `-WebGPUSM5` in a Development
+  `?args=`) on a stage cooked for it.
+- It needs `subgroups`, `clip-distances`, `texture-formats-tier2` and `rg11b10ufloat-renderable`, at least 16 storage
+  buffers and 8 storage textures per shader stage. On a device without them the engine logs
+  `-WebGPUSM5: the device lacks ...` and runs a Preview 1 tier. Medium is the only quality level tried on it.
 
 ## 2. Prerequisites
 
-- A UE 5.9 source build that includes `Engine/Platforms/Wasm`. Windows is the documented host.
+- UE 5.9 with the web libraries: the installed (Launcher) build from this preview on, or a source build that includes
+  `Engine/Platforms/Wasm`. Windows is the documented host.
+- A C++ project. A content-only (Blueprint-only) project needs one C++ class added (section 1).
+- An agent (an LLM coding assistant) to do the work with the `web-deploy` skill
+  (`Engine/Platforms/Wasm/Skills/web-deploy/SKILL.md`). The web path in Preview 1 is written for an agent, with a person
+  reviewing what it does.
 - **emscripten 6.0.10**, exactly. `Engine/Platforms/Wasm/Config/Wasm_SDK.json` sets the minimum, the main version and
   the maximum all to `6.0.10`, so no other version is accepted.
 - Python 3 for the tools in `Engine/Platforms/Wasm/Build/Tools`. The engine's own
-  `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` works. The browser harness (`webrun.py`, `run_page.py`) also needs
+  `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` works, and the commands in this guide use it, so no Python on
+  `PATH` is needed. On Mac and Linux, use `Engine/Binaries/ThirdParty/Python3/Mac/bin/python3` or
+  `Engine/Binaries/ThirdParty/Python3/Linux/bin/python3` in place of that path. The browser harness (`webrun.py`, `run_page.py`) also needs
   Playwright (`Build/Tools/web/requirements.txt`).
 - Chrome or Edge with WebGPU.
 
@@ -132,15 +169,17 @@ exists, so it can look fine while the build fails.
 
 Every web option is under **Project Settings > Platforms > Wasm**. The settings are saved in the project's
 `Config/DefaultEngine.ini`, in the section `[/Script/WasmTargetPlatform.WasmTargetSettings]`. They include the page
-title, start mode, branding, compatibility rules, the desktop tier, Brotli quality and container compression. To turn on
-the desktop tier:
+title, start mode, branding, compatibility rules, the renderer tiers, Brotli quality and container compression. Each key,
+with its default and what it does, is in `Engine/Platforms/Wasm/Source/Developer/WasmTargetPlatform/Public/WasmTargetSettings.h`.
+Both mobile tiers are cooked by default; to cook the forward tier only:
 
 ```ini
 [/Script/WasmTargetPlatform.WasmTargetSettings]
-bTargetDesktopTier=True
+bTargetMobileDeferredTier=False
 ```
 
-After changing this setting, cook again so the desktop tier's shaders are built.
+After changing this setting, cook again. The forward tier is always cooked. `bTargetDesktopTier=True` cooks the
+experimental desktop tier (not part of Preview 1, section 1).
 
 ### From the editor
 
@@ -162,11 +201,14 @@ Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<Path>\<Project>.uproje
   -archive -archivedirectory=<OutputFolder> -unattended -utf8output
 ```
 
+- On a fresh source sync, the first BuildCookRun also builds the editor, ShaderCompileWorker and UnrealPak (several
+  thousand compile actions; 15 minutes or more), so the host's C++ toolchain must be installed (Visual Studio on
+  Windows). Later runs reuse them.
 - Use `-clientconfig=Shipping` for anything public. Development builds are blocked by the deploy tools on purpose,
   because they contain source paths.
-- A C++ project builds `<Project> Wasm <Config>` with UnrealBuildTool first. So does a Blueprint-only project that changes
-  which plugins are enabled (Third Person does, with `GameplayStateTree`). Other Blueprint-only projects use the engine's
-  `UnrealGame`. Expect a link to take a few minutes and a lot of memory.
+- A C++ project builds `<Project> Wasm <Config>` with UnrealBuildTool first. Preview 1 needs a C++ project for the web:
+  a content-only (Blueprint-only) project needs one C++ class added. Expect a link to take a few minutes and a lot of
+  memory.
 - Add `-run` to serve the result and open it in a browser. Related switches: `-WasmPort=<n>` (default 8900),
   `-WasmBrowser=Chrome|Edge|Firefox|LocalBrowser`, `-WasmNoBrowser`, `-WasmServeSeconds=<n>`, `-WasmKeepServing` and
   `-WasmNet=none|300mbit|50mbit|10mbit` (network shaping).
@@ -182,11 +224,13 @@ web site:
   stage them uncompressed).
 - `.br` Brotli copies of large files: quality 11 for Test and Shipping, 5 for Development (settings
   `BrotliQualityRelease`, `BrotliQualityDevelopment`).
-- `wasm-manifest.json`, `wasm-cache.json`, `UECommandLine.txt`, and `wasm-tiers.json` (which says whether the desktop
-  tier was cooked).
+- `wasm-manifest.json`, `wasm-cache.json`, `UECommandLine.txt`, and `wasm-tiers.json` (which lists the tiers beyond
+  forward that were cooked).
 
 Files that must never go public (the symbol map, UAT's manifests) are moved to a sibling folder, `Wasm-Debug`. Keep it with
-the build: you need it to read crash call stacks.
+the build: you need it to read crash call stacks. Only Shipping writes the symbol map. For named call stacks in a
+Development build, build it with `-WasmKeepNames` (BuildCookRun: `-ubtargs=-WasmKeepNames`), which keeps the function
+names in the wasm.
 
 With `-archive`, the output folder also gets `serve.py`, `Play_<Project>.bat` and `play-<project>.sh` next to the `Wasm`
 folder (section 4).
@@ -207,8 +251,9 @@ requests and serves the `.br` files.
 ### The packaged launcher
 
 In an archived package, double-click `Play_<Project>.bat` (on Mac or Linux, run `sh play-<project>.sh`). It needs Python
-3.8 or newer on `PATH` (`py`, `python` or `python3`). It serves the `Wasm` folder and opens the page in your default
-browser. It stops about 10 seconds after you close the tab.
+3.8 or newer: py, python or python3 on PATH, else the Python of an Unreal Engine registered on the computer it runs on (a
+source build or a launcher install); packaging again into the same folder replaces the launchers and serve.py. It serves
+the `Wasm` folder and opens the page in your default browser. It stops about 10 seconds after you close the tab.
 
 The launcher always uses the same local port for a given game. The port is picked from the game's name, in the range
 8910-8989, and the launcher tries the next 9 ports if that one is busy. The browser keeps cached files per address,
@@ -219,7 +264,7 @@ including the port, so a fixed port means later launches don't download the game
 To serve any staged folder:
 
 ```bat
-python Engine\Platforms\Wasm\Build\Tools\web\serve.py --root <OutputFolder>\Wasm --port 8900
+Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\web\serve.py --root <OutputFolder>\Wasm --port 8900
 ```
 
 Then open `http://127.0.0.1:8900/index.html`.
@@ -240,7 +285,7 @@ Then open `http://127.0.0.1:8900/index.html`.
 | Parameter | Effect |
 |---|---|
 | `?args=<UE command line>` | Engine arguments, URL-encoded (`%20` for spaces). A first token without `-` is a map to open. Development and Debug pages accept everything. Test and Shipping accept only a `/Game/...` map, `-culture=`, `-WebQualityPreset=` and `-WebScreenPercentage=`; other arguments are dropped with a `PAGE ARGS` console line. The **Query Args** setting changes this. |
-| `?tier=desktop` / `?tier=mobile` | Force a renderer tier (section 1). |
+| `?tier=forward` / `?tier=deferred` | Force a renderer tier (section 1). `?tier=mobile` is the same as `forward`; `?tier=desktop` asks for the experimental desktop tier. |
 | `?sw=0` | No service worker: nothing is cached, and an already-registered worker is removed. |
 | `?debug=1` | Overlay with frame rate, load steps, memory, the last engine lines and cache state. Ctrl+Alt+D toggles it. |
 | `?compat=1` | Show a compatibility report instead of starting the game. |
@@ -248,7 +293,7 @@ Then open `http://127.0.0.1:8900/index.html`.
 | `?sp=NN` | Force the starting screen percentage (50-200). |
 | `?tab=browser` | Leave the Tab key to the browser (focus moves as usual). |
 
-Example: `http://127.0.0.1:8900/index.html?tier=mobile&args=-WebGPUStats=60`
+Example: `http://127.0.0.1:8900/index.html?tier=forward&args=-WebGPUStats=60`
 
 ### Opening the console
 
@@ -264,7 +309,7 @@ The fastest loop: build the game for the web, then put only the new module into 
 
 ```bat
 Engine\Build\BatchFiles\Build.bat <Game> Wasm Development -Project=<Path>\<Project>.uproject
-python -I Engine\Platforms\Wasm\Build\Tools\web\update_stage_binaries.py --project <Path>\<Project>.uproject --stage <StageFolder>\Wasm
+Engine\Binaries\ThirdParty\Python3\Win64\python.exe -I Engine\Platforms\Wasm\Build\Tools\web\update_stage_binaries.py --project <Path>\<Project>.uproject --stage <StageFolder>\Wasm
 ```
 
 `update_stage_binaries.py` copies the `.wasm` and `.js` files that changed into the stage, removes their stale `.br`
@@ -288,7 +333,8 @@ binaries. Development stages use Brotli quality 5 to keep this step fast.
 
 Config files are packed into the containers, so a config change needs a restage but no rebuild or recook. Use the
 command above without `-build`. Changes to the Wasm project settings (the page's `<meta>` settings) are applied to
-`index.html` at the same time. Changing `bTargetDesktopTier` is the exception: it needs a cook (section 3).
+`index.html` at the same time. Changing `bTargetMobileDeferredTier` (or `bTargetDesktopTier`) is the exception: it needs
+a cook (section 3).
 
 ### Changes without restaging
 
@@ -338,9 +384,9 @@ the first visit. MIME types and range requests must still be right.
 
 ```bat
 :: before upload: manifests, SHA-1s, .br files, no debug files, release scan
-python Engine\Platforms\Wasm\Build\Tools\deploy\check_stage.py <OutputFolder>\Wasm
+Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\check_stage.py <OutputFolder>\Wasm
 :: after upload: headers, types, ranges, .br, isolation (read-only)
-python Engine\Platforms\Wasm\Build\Tools\deploy\webdoctor.py https://game.example.com/<folder>/
+Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\webdoctor.py https://game.example.com/<folder>/
 ```
 
 **Updates:** upload each build to a new folder and switch the site to it in one step (symlink, CDN origin path). Keep the
@@ -369,7 +415,7 @@ so hosting checks return false. TCP stream sockets are not supported either.
 2. On the machine with the browser, start the relay:
 
    ```bat
-   python -I Engine\Platforms\Wasm\Build\Tools\web\ws_relay.py
+   Engine\Binaries\ThirdParty\Python3\Win64\python.exe -I Engine\Platforms\Wasm\Build\Tools\web\ws_relay.py
    ```
 
    By default it listens on `127.0.0.1:8889` and relays only to loopback and private addresses (`127.0.0.0/8`,
@@ -416,7 +462,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   3. Merge the logs into the project's lists:
 
      ```bat
-     python -I Engine\Platforms\Wasm\Build\Tools\web\pipeline_list.py --out <Project>\Build\Wasm\PipelinePrewarm <console.log> [<more logs>]
+     Engine\Binaries\ThirdParty\Python3\Win64\python.exe -I Engine\Platforms\Wasm\Build\Tools\web\pipeline_list.py --out <Project>\Build\Wasm\PipelinePrewarm <console.log> [<more logs>]
      ```
 
      This writes one `PipelinePrewarm-<shader format>.jsonl` per tier. Several runs add up. `--replace` starts fresh.
@@ -431,25 +477,30 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 
 ## 9. Known limitations
 
-- Safari is not supported. Firefox runs only the mobile tier. Chrome on Linux needs the Vulkan switches. macOS is not
-  verified, and Apple GPUs and most phones lack the BC textures a default cook needs.
+- Preview 1 needs an agent doing the work and a C++ project; a content-only project is not supported for the web in this
+  preview and needs one C++ class added.
+- Firefox runs the forward tier. Chrome on Linux needs the Vulkan switches. Most phones lack the BC textures a default
+  cook needs.
 - Memory is 64-bit WebAssembly with a 1 GB initial and a 4 GB maximum heap.
 - Chrome stops creating Web Workers at about 76. The page's default arguments make the task graph create threads on
   demand and keep its standby workers few (`-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25`). Keep
   them if you change **Page Args**; a ratio of 1 leaves no standby worker, and a worker task that waits on another task
   can then deadlock.
-- Desktop tier: no Nanite, no ray tracing, no 64-bit image atomics. Lumen reflections are off
-  (`r.Lumen.Reflections.Allow=0`). It uses TAA rather than TSR by default (`r.AntiAliasingMethod=2` in `[WebGPU.SM5]`).
-  Medium is the only validated quality level, and the GPU-check thresholds are placeholders until more hardware is
-  measured.
+- The deferred tier is multi-pass (WebGPU has no framebuffer fetch), so it costs more GPU time than forward on the same
+  device. The GPU check's thresholds are placeholders until more hardware is measured.
+- Desktop tier (experimental, not part of Preview 1; with it, Lumen on the web): no Nanite, no ray tracing, no 64-bit
+  image atomics. Lumen reflections are off (`r.Lumen.Reflections.Allow=0`). It uses TAA rather than TSR by default
+  (`r.AntiAliasingMethod=2` in `[WebGPU.SM5]`). Medium is the only quality level tried.
 - Missing fog or shadows, or geometry hidden by fog, can happen where a pass reads a depth texture that may also be
   written. A renderer fix is in progress. `ShowFlag.Fog 0` hides the fog symptom.
 - Engine HTTP is off. There are no raw sockets: UDP works only through the relay, there is no TCP, and the browser can't
   host. Online subsystems that need native sockets don't run.
-- Audio is decoded from Bink Audio, ADPCM or PCM only (no Opus, Vorbis or Rad decoders). Sound starts only after the
-  player clicks or presses a key (browser rule). The **Start Mode** `Click` setting makes that click part of the start.
+- Audio is decoded from RAD Audio (the default web format), Bink Audio, Opus, ADPCM or PCM; there is no Vorbis
+  decoder. Sound starts only after the player clicks or presses a key (browser rule). The **Start Mode** `Click`
+  setting makes that click part of the start.
 - Editor AI toolset plugins (`AIAssistant`, `AllToolsets`, `ToolsetRegistry`) crash the Wasm cook. Disable them in projects
-  you package for the web.
+  you package for the web: untick them in **Edit > Plugins** and restart the editor, or add
+  `{ "Name": "AIAssistant", "Enabled": false }` (and the same for the other two) to the `Plugins` list in the `.uproject`.
 
 ## 10. Troubleshooting
 
@@ -459,20 +510,21 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 | Blank page or `SharedArrayBuffer is not defined` | You opened the file from disk, or the server lacks COOP/COEP. Use `serve.py`, the `Play_` launcher, or Launch On. |
 | `crossOriginIsolated` is `false` on your host | Add the headers from section 6, or turn on `bInjectIsolationHeaders`. |
 | "This browser has no WebGPU" on Linux Chrome | Start Chrome with `--enable-features=Vulkan --use-angle=vulkan`. |
-| The page says the browser can't run the game | Safari, or no 64-bit WebAssembly memory. Use desktop Chrome or Edge. Open `?compat=1` for the reason. |
+| The page says the browser can't run the game | A check failed (WebGPU, cross-origin isolation, texture formats, memory). Open `?compat=1` for the reason, and use a current Chrome, Edge or Safari. |
 | A message about texture formats | The GPU lacks `texture-compression-bc` (Apple GPUs, phones). **Required Texture Features** must match what the cook produces. |
 | IoStore read errors, "bad header", corrupt data | The host compressed a range response, or answered a range with `200`. Turn off on-the-fly compression, serve `.br` only for whole files, and check with `webdoctor.py`. |
 | The wasm compiles slowly (not streaming) | The host sends `.wasm` with a MIME type other than `application/wasm`. |
 | Stuck at a loader error after uploading a new build | The host cached an old `index.html` or page script. Send `Cache-Control: no-cache` on every URL. |
 | Pauses or a hang early in start-up | Chrome's Worker limit. Keep `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25` in **Page Args**. |
-| Never gets the desktop tier | Check that `bTargetDesktopTier=True` was set before the cook (`wasm-tiers.json` must list `SM5`), and that the GPU has the features in section 1. Try `?tier=desktop` and look for the `-WebGPUSM5:` lines in the console. |
+| Never gets the deferred tier | Check that the project does not set `bTargetMobileDeferredTier=False` (`wasm-tiers.json` must list the deferred tier), and that the device is desktop-class. Try `?tier=deferred` and look for the engine's tier lines in the console. |
+| Never gets the desktop tier | Expected: it is experimental and runs only with `?tier=desktop` on a stage cooked with `bTargetDesktopTier=True` (`wasm-tiers.json` lists `SM5`) and a GPU with the features in section 1. Look for the `-WebGPUSM5:` lines in the console. |
 | An old build keeps loading after a restage | Load with `?sw=0` or clear site data (section 5). Make sure the stage was packaged (`-package`). |
 | `SW CACHE_PUT_FAILED` / `SW STORE_BROKEN` in the console | The browser's storage quota for the site is full. The game still loads from the network. Free space or allow persistent storage. |
 | Elements missing or flickering the first time they appear | Pipelines compiling on first use. Add a prewarm list (section 8). |
-| Call stacks show `wasm-function[123]` | Symbolize with the map from `Wasm-Debug`: `python Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <OutputFolder>\Wasm-Debug\<Project>\Binaries\Wasm\<Game>.js.symbols stack.txt` |
+| Call stacks show `wasm-function[123]` | Development: rebuild with `-WasmKeepNames` (section 3). Shipping: symbolize with the map from `Wasm-Debug`: `Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <OutputFolder>\Wasm-Debug\<Project>\Binaries\Wasm\<Game>.js.symbols stack.txt` |
 | Multiplayer: `WEB SOCKETS relay error` / `relay closed` | Make sure the relay is running and reachable at the page's host on port 8889, or set `-WebRelay=`. If the relay logs `refused`, the server address is outside `--allow`. If it logs `refused_origin`, add the page's site with `--origin`. An `https` page needs a `wss` relay (`--tls-cert`/`--tls-key`). |
 | Link fails on undefined `opus_*` | Voice links the libOpus the platform ships. If your engine lacks it, add `"PlatformDenyList": ["Wasm"]` to the `OnlineSubsystemUtils` and `OnlineSubsystemNull` plugin entries in the `.uproject`. |
-| The cook crashes in `ToolsetRegistry` | Disable the editor AI toolset plugins in the project. |
+| The cook crashes in `ToolsetRegistry` | Disable the editor AI toolset plugins in the project (section 9 says how). |
 | The link runs out of memory | Link one target at a time, and cut unused plugins and modules. |
 | The deploy plan is blocked by the release scan | Package with `-clientconfig=Shipping`, and keep debug files in `Wasm-Debug`. |
 
