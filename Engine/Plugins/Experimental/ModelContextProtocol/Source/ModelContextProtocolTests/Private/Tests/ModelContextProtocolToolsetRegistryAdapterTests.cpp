@@ -496,7 +496,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			const TSharedPtr<FJsonObject> Answer = ParseObject(Text);
 			const TSharedPtr<FJsonObject>* Described = nullptr;
 			const TSharedPtr<FJsonObject>* Errors = nullptr;
-			if (!TestTrue(TEXT("the response has toolsets and errors"), Answer.IsValid() && Answer->TryGetObjectField(TEXT("toolsets"), Described) && Described && Answer->TryGetObjectField(TEXT("errors"), Errors) && Errors))
+			if (!TestTrue(TEXT("the response has toolsets and errors"), Answer.IsValid() && Answer->TryGetObjectField(TEXT("toolsets"), Described) && Described && Answer->TryGetObjectField(TEXT("errors"), Errors) && Errors) || !Described || !Errors)
 			{
 				return;
 			}
