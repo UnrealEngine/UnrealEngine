@@ -1016,6 +1016,92 @@ void ResolveChunksToInstall(
 		AuditCounts.MissingEntries, AuditCounts.ChunksUnresolved, OutMissing.Num(), bIncludeSoftReferences ? TEXT("1") : TEXT("0"));
 }
 
+/** Logs the result of resolving the chunks for an install request. */
+static void LogInstallRequestResolved(
+	const FOnDemandInstallArgs& Args,
+	const FOnDemandResolvedChunkEntries& ResolvedChunks,
+	int32 NumContainers,
+	int32 NumPackages,
+	int32 NumMissing,
+	bool bIncludeSoftReferences)
+{
+	/** Per-container resolved counts: a container present but resolving 0 chunks is the interesting case. */
+	TStringBuilder<512> ResolvedPerContainer;
+	for (const FOnDemandChunkInfoList& ContainerChunks : ResolvedChunks)
+	{
+		ResolvedPerContainer << TEXT(" [") << ContainerChunks.SharedContainer->UniqueName() << TEXT(":") << ContainerChunks.Num() << TEXT("]");
+	}
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Install request resolved. Handle='%ls', MountId='%ls', TagSets=%d, Containers=%d, Packages=%d, Chunks=%d, Missing=%d, SoftReferences=%d, Resolved:%ls",
+		*LexToString(Args.ContentHandle),
+		*Args.MountId,
+		Args.TagSets.Num(),
+		NumContainers,
+		NumPackages,
+		ResolvedChunks.ChunkCount(),
+		NumMissing,
+		bIncludeSoftReferences ? 1 : 0,
+		*ResolvedPerContainer);
+}
+
+/**
+ * Checks the other I/O backends for chunks that could not be resolved for an install and logs every chunk that none
+ * of them has. Returns the chunks that are missing from every backend..
+ */
+static TArray<FIoChunkId> FindAndLogMissingChunks(const TSet<FIoChunkId>& Missing, const FOnDemandContentHandle& ContentHandle)
+{
+	FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
+	TArray<FIoChunkId> MissingChunkIds;
+	TUtf8StringBuilder<128> Filename;
+	TStringBuilder<128> Sb;
+
+	// A transient package is never cooked (FCookLoadScope::GetCookerStartupPackages skips it), so a
+	// request for one can only come from a caller handing a runtime object to an asset load.
+	static const FPackageId TransientPackageId = FPackageId::FromName(FName("/Engine/Transient"));
+
+	for (const FIoChunkId& ChunkId : Missing)
+	{
+		if (IoDispatcher.DoesChunkExist(ChunkId))
+		{
+			// We don't expect any missing package chunks to be found by the IoDispatcher because we search all package store backends
+			// Other chunk types, such as shaders, may be flagged missing if they are not found any ondemand container. This is expected behavior.
+			UE_CLOGF(ChunkId.GetChunkType() == EIoChunkType::ExportBundleData, LogIoStoreOnDemand, Error,
+				"ChunkId='%ls' (%ls) Not found in package store but found by IoDispatcher. Content handle %ls",
+				*LexToString(ChunkId), *LexToString(ChunkId.GetChunkType()), *LexToString(ContentHandle));
+			continue;
+		}
+
+		UE_CLOGF(MissingChunkIds.Num() == 0, LogIoStoreOnDemand, Warning, "Failed to resolve the following chunk(s) for content handle '%ls':",
+			*LexToString(ContentHandle));
+
+		Sb.Reset();
+		Filename.Reset();
+
+		TryConvertChunkIdToPackageName(ChunkId, Filename, Sb); // Will reset Sb when adding the package name
+		Sb.Prepend(TEXT("PackageName='"));
+
+		Sb << TEXT("' Filename='") << Filename << TEXT("'");
+		Sb << TEXT(" ChunkId='") << ChunkId << TEXT("' (") << LexToString(ChunkId.GetChunkType()) << TEXT(")");
+
+		// A name is only recoverable for chunks that are present, so a missing chunk always logs an
+		// empty one. Emit the FPackageId instead: it is the only value that can be matched against a
+		// streamable request, and the chunk id above prints it byte-reversed.
+		FPackageId PackageId;
+		FMemory::Memcpy(&PackageId, &ChunkId, sizeof(FPackageId));
+		Sb.Appendf(TEXT(" PackageId=0x%016llX"), PackageId.Value());
+
+		if (PackageId == TransientPackageId)
+		{
+			Sb << TEXT(" ('/Engine/Transient' - a runtime object was passed to an asset load, this is a requester bug rather than absent content)");
+		}
+
+		UE_LOGFMT(LogIoStoreOnDemand, Warning, "\t{Msg}", Sb);
+		MissingChunkIds.Add(ChunkId);
+	}
+
+	return MissingChunkIds;
+}
+
 } // namespace Private
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2021,82 +2107,19 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	if (UE::IoStore::CVars::bLogInstallRequests)
 	{
-		/** Per-container resolved counts: a container present but resolving 0 chunks is the interesting case. */
-		TStringBuilder<512> ResolvedPerContainer;
-		for (const FOnDemandChunkInfoList& ContainerChunks : InstallRequest.ResolvedChunks)
-		{
-			int32 ResolvedCount = 0;
-			for (auto It = ContainerChunks.begin(); It != ContainerChunks.end(); ++It)
-			{
-				++ResolvedCount;
-			}
-			ResolvedPerContainer << TEXT(" [") << ContainerChunks.SharedContainer->UniqueName() << TEXT(":") << ResolvedCount << TEXT("]");
-		}
-
-		UE_LOGF(LogIoStoreOnDemand, Log, "Install request resolved. Handle='%ls', MountId='%ls', TagSets=%d, Containers=%d, Packages=%d, Chunks=%d, Missing=%d, SoftReferences=%d, Resolved:%ls",
-			*LexToString(InstallRequest.Args.ContentHandle),
-			*InstallRequest.Args.MountId,
-			InstallRequest.Args.TagSets.Num(),
+		Private::LogInstallRequestResolved(
+			InstallRequest.Args,
+			InstallRequest.ResolvedChunks,
 			ContainersForInstallation.Num(),
 			PackageIdsToInstall.Num(),
-			InstallRequest.ResolvedChunks.ChunkCount(),
 			Missing.Num(),
-			bIncludeSoftReferences ? 1 : 0,
-			*ResolvedPerContainer);
+			bIncludeSoftReferences);
 	}
 
 	// Check the other I/O backends for missing package chunks
 	if (Missing.IsEmpty() == false)
 	{
-		FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
-		TArray<FIoChunkId> MissingChunkIds;
-		TUtf8StringBuilder<128> Filename;
-		TStringBuilder<128> Sb;
-
-		// A transient package is never cooked (FCookLoadScope::GetCookerStartupPackages skips it), so a
-		// request for one can only come from a caller handing a runtime object to an asset load.
-		static const FPackageId TransientPackageId = FPackageId::FromName(FName("/Engine/Transient"));
-
-		for (const FIoChunkId& ChunkId : Missing)
-		{
-			if (IoDispatcher.DoesChunkExist(ChunkId))
-			{
-				// We don't expect any missing package chunks to be found by the IoDispatcher because we search all package store backends
-				// Other chunk types, such as shaders, may be flagged missing if they are not found any ondemand container. This is expected behavior.
-				UE_CLOGF(ChunkId.GetChunkType() == EIoChunkType::ExportBundleData, LogIoStoreOnDemand, Error, 
-					"ChunkId='%ls' (%ls) Not found in package store but found by IoDispatcher. Content handle %ls",
-					*LexToString(ChunkId), *LexToString(ChunkId.GetChunkType()), *LexToString(InstallRequest.Args.ContentHandle));
-				continue;
-			}
-			
-			UE_CLOGF(MissingChunkIds.Num() == 0, LogIoStoreOnDemand, Warning, "Failed to resolve the following chunk(s) for content handle '%ls':",
-				*LexToString(InstallRequest.Args.ContentHandle));
-			
-			Sb.Reset();
-			Filename.Reset();
-
-			TryConvertChunkIdToPackageName(ChunkId, Filename, Sb); // Will reset Sb when adding the package name
-			Sb.Prepend(TEXT("PackageName='"));
-			
-			Sb << TEXT("' Filename='") << Filename << TEXT("'");
-			Sb << TEXT(" ChunkId='") << ChunkId << TEXT("' (") << LexToString(ChunkId.GetChunkType()) << TEXT(")");
-
-			// A name is only recoverable for chunks that are present, so a missing chunk always logs an
-			// empty one. Emit the FPackageId instead: it is the only value that can be matched against a
-			// streamable request, and the chunk id above prints it byte-reversed.
-			FPackageId PackageId;
-			FMemory::Memcpy(&PackageId, &ChunkId, sizeof(FPackageId));
-			Sb.Appendf(TEXT(" PackageId=0x%016llX"), PackageId.Value());
-
-			if (PackageId == TransientPackageId)
-			{
-				Sb << TEXT(" ('/Engine/Transient' - a runtime object was passed to an asset load, this is a requester bug rather than absent content)");
-			}
-
-			UE_LOGFMT(LogIoStoreOnDemand, Warning, "\t{Msg}", Sb);
-			MissingChunkIds.Add(ChunkId);
-		}
-
+		TArray<FIoChunkId> MissingChunkIds = Private::FindAndLogMissingChunks(Missing, InstallRequest.Args.ContentHandle);
 		if (MissingChunkIds.IsEmpty() == false && !EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::AllowMissingDependencies) && !IoStore::CVars::bAllowAllMissingDependencies)
 		{
 			Request.Result = MakeError(UE::IoStore::OnDemand::ChunkMissingError(
