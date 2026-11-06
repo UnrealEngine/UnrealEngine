@@ -560,7 +560,15 @@ public class WasmPlatform : Platform
 			return;
 		}
 		DirectoryReference.CreateDirectory(ArchiveRoot);
-		FileReference.Copy(Serve, FileReference.Combine(ArchiveRoot, "serve.py"), true);
+		// The engine's serve.py is read-only in a Perforce workspace and the copy keeps that, so make it writeable both before
+		// the copy (an earlier package's copy) and after, or the next package into this folder cannot replace it
+		FileReference ServeCopy = FileReference.Combine(ArchiveRoot, "serve.py");
+		if (FileReference.Exists(ServeCopy))
+		{
+			FileReference.MakeWriteable(ServeCopy);
+		}
+		FileReference.Copy(Serve, ServeCopy, true);
+		FileReference.MakeWriteable(ServeCopy);
 		// The launchers' names carry the page folder when it isn't the platform's own (sibling archives such as Wasm/Release and
 		// Wasm/Shipping share a parent and would otherwise overwrite each other's launchers)
 		string LauncherSuffix = String.Equals(PageFolder, SC.FinalCookPlatform, StringComparison.OrdinalIgnoreCase) ? "" : "_" + PageFolder;
@@ -576,40 +584,60 @@ public class WasmPlatform : Platform
 		int LauncherPort = 8910 + (int)(Hash % 80);
 		string ServeArgs = $"--root \"{PageFolder}\" --port {LauncherPort} --port-tries 10 --open \"index.html?ue-session=1\" --exit-after-session 10";
 
+		// Without Python on PATH, the launchers fall back to the Python of an Unreal Engine registered on the computer they run on
+		// (source builds and launcher installs). Looked up at run time, so the archive carries no path from the packaging machine
+		const string PyCheck = "%PY% -c \"import sys; sys.exit(sys.version_info < (3, 8))\" >nul 2>nul";
 		string Bat = String.Join("\r\n", new[]
 		{
 			"@echo off",
 			$"rem Plays {Game} in the default browser: serves the {PageFolder} folder next to this file on local port {LauncherPort} and opens",
-			"rem the page. The server stops about 10 seconds after the game's tab is closed. Needs Python 3 (py or python on PATH).",
+			"rem the page. The server stops about 10 seconds after the game's tab is closed. Needs Python 3 (py or python on PATH,",
+			"rem else the Python of an Unreal Engine installed on this computer).",
 			"setlocal",
 			"cd /d \"%~dp0\"",
-			"rem each candidate must actually run: without Python installed, Windows' python.exe is a store stub that does not",
-			"set \"PY=py -3\"",
-			"%PY% -c \"import sys; sys.exit(sys.version_info < (3, 8))\" >nul 2>nul",
-			"if not errorlevel 1 goto run",
-			"set \"PY=python\"",
-			"%PY% -c \"import sys; sys.exit(sys.version_info < (3, 8))\" >nul 2>nul",
-			"if not errorlevel 1 goto run",
-			"set \"PY=python3\"",
-			"%PY% -c \"import sys; sys.exit(sys.version_info < (3, 8))\" >nul 2>nul",
-			"if not errorlevel 1 goto run",
+			"rem each candidate must actually run: without Python installed, Windows' python.exe is a store stub that does not run Python",
+			"set \"PY=py -3\"", PyCheck, "if not errorlevel 1 goto run",
+			"set \"PY=python\"", PyCheck, "if not errorlevel 1 goto run",
+			"set \"PY=python3\"", PyCheck, "if not errorlevel 1 goto run",
+			"set \"ENGPY=\"",
+			"for /f \"tokens=2,*\" %%a in ('reg query \"HKCU\\SOFTWARE\\Epic Games\\Unreal Engine\\Builds\" 2^>nul ^| findstr /c:\"REG_SZ\"') do call :engine \"%%b\"",
+			"for /f \"tokens=2,*\" %%a in ('reg query \"HKLM\\SOFTWARE\\EpicGames\\Unreal Engine\" /s /v InstalledDirectory 2^>nul ^| findstr /c:\"REG_SZ\"') do call :engine \"%%b\"",
+			"if not defined ENGPY goto nopython",
+			"set PY=%ENGPY%", PyCheck, "if not errorlevel 1 goto run",
+			":nopython",
 			"echo Python 3.8 or newer is needed to serve the game on this computer: https://www.python.org/downloads/",
 			"pause",
 			"exit /b 1",
 			":run",
 			$"%PY% -I -B serve.py {ServeArgs}",
 			"if errorlevel 1 pause",
+			"exit /b",
+			":engine",
+			"if defined ENGPY exit /b 0",
+			"set \"E=%~1\"",
+			"set \"E=%E:/=\\%\"",
+			"if exist \"%E%\\Engine\\Binaries\\ThirdParty\\Python3\\Win64\\python.exe\" set ENGPY=\"%E%\\Engine\\Binaries\\ThirdParty\\Python3\\Win64\\python.exe\"",
+			"exit /b 0",
 			"",
 		});
 		string Sh = String.Join("\n", new[]
 		{
 			"#!/bin/sh",
 			$"# Plays {Game} in the default browser: serves the {PageFolder} folder next to this file on local port {LauncherPort} and opens",
-			"# the page. The server stops about 10 seconds after the game's tab is closed. Needs Python 3. Run it with",
-			$"# 'sh play-{Game.ToLowerInvariant()}{LauncherSuffix}.sh' (an archive made on Windows cannot mark it executable).",
-			"cd \"$(dirname \"$0\")\" || exit 1",
-			"PY=$(command -v python3 || command -v python)",
-			"if [ -z \"$PY\" ]; then echo \"Python 3 is needed to serve the game on this computer: https://www.python.org/downloads/\"; exit 1; fi",
+			"# the page. The server stops about 10 seconds after the game's tab is closed. Needs Python 3.8 or newer (on PATH, else the Python",
+			$"# of an Unreal Engine installed on this computer). Run it with 'sh play-{Game.ToLowerInvariant()}{LauncherSuffix}.sh' (an archive",
+			"# made on Windows cannot mark it executable).",
+			"case \"$0\" in */*) cd \"${0%/*}\" || exit 1;; esac",
+			"# each candidate must actually run Python 3.8 or newer, like the .bat launcher's check",
+			"ok() { \"$1\" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1; }",
+			"PY=",
+			"for N in python3 python; do P=$(command -v \"$N\") && ok \"$P\" && { PY=$P; break; }; done",
+			"if [ -z \"$PY\" ]; then",
+			"  case \"$(uname -s)\" in Darwin) H=Mac; C=\"$HOME/Library/Application Support/Epic\";; *) H=Linux; C=\"${XDG_CONFIG_HOME:-$HOME/.config}/Epic\";; esac",
+			"  PY=$( { sed -n 's/^[^=;[]*=//p' \"$C/UnrealEngine/Install.ini\" 2>/dev/null; sed -n 's/.*\"InstallLocation\"[^\"]*\"\\([^\"]*\\)\".*/\\1/p' \"$C/UnrealEngineLauncher/LauncherInstalled.dat\" 2>/dev/null; } |",
+			"    while IFS= read -r E; do P=\"${E%/}/Engine/Binaries/ThirdParty/Python3/$H/bin/python3\"; if [ -x \"$P\" ] && ok \"$P\"; then echo \"$P\"; break; fi; done )",
+			"fi",
+			"if [ -z \"$PY\" ]; then echo \"Python 3.8 or newer is needed to serve the game on this computer: https://www.python.org/downloads/\"; exit 1; fi",
 			$"exec \"$PY\" -I -B serve.py {ServeArgs}",
 			"",
 		});
