@@ -334,7 +334,7 @@ binaries. Development stages use Brotli quality 5 to keep this step fast.
 Config files are packed into the containers, so a config change needs a restage but no rebuild or recook. Use the
 command above without `-build`. Changes to the Wasm project settings (the page's `<meta>` settings) are applied to
 `index.html` at the same time. Changing `bTargetMobileDeferredTier` (or `bTargetDesktopTier`) is the exception: it needs
-a full cook (section 3; an incremental cook does not notice the change yet, section 9).
+a recook (section 3); an incremental cook notices the change and cooks everything again.
 
 ### Changes without restaging
 
@@ -508,10 +508,6 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   Niagara GPU-simulated effects (for example explosions) do not draw on the forward tier, which phones and low-end GPUs
   run; the deferred tier draws them. A project that turns the deferred tier on should check its effects on the forward
   tier (`?tier=forward`).
-- Changing which tiers are cooked (`bTargetMobileDeferredTier`, `bTargetDesktopTier`) needs a full cook: an incremental
-  cook (`-cookincremental` or `-iterate`) does not notice the change yet and keeps the packages it cooked for the old
-  tiers, so Niagara effects can stay missing on the forward tier. This includes the first cook after updating to a build
-  where the mobile deferred tier is off by default. A fix is in progress.
 - iOS: use a Test or Shipping build for gameplay. With a Development build, compiling the game's code alone holds about
   913 MiB and Safari closes the tab about 12 s in. A Test build runs a large map but peaks at about 1.8 GiB.
 - Safari, under investigation: Safari 26.6 on macOS does not load a large project's Test build (Lyra), because the
