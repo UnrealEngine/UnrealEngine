@@ -441,6 +441,31 @@ namespace HordeServer.Agents
 		}
 
 		/// <summary>
+		/// Gets the tool ID for the software the given agent should be running, or null if it cannot be resolved
+		/// </summary>
+		/// <param name="agent">Agent to check</param>
+		/// <param name="computeConfig">Current compute config</param>
+		/// <returns>Identifier for the tool that the agent should be using, or null for a self-contained agent which reports no known OS family, an agent which reports an invalid tool id, or a software condition which cannot be evaluated (including an invalid regular expression)</returns>
+		public static ToolId? TryGetSoftwareToolId(this IAgent agent, ComputeConfig computeConfig)
+		{
+			try
+			{
+				return agent.GetSoftwareToolId(computeConfig);
+			}
+			catch (ArgumentException)
+			{
+				// ArgumentOutOfRangeException for an unknown OS family, ArgumentException for an invalid tool id, and RegexParseException for an
+				// invalid ~= pattern in a software condition
+				return null;
+			}
+			catch (InvalidOperationException)
+			{
+				// A condition which parses but cannot be evaluated, such as a bare property name
+				return null;
+			}
+		}
+
+		/// <summary>
 		/// Determines whether this agent is online
 		/// </summary>
 		/// <returns></returns>

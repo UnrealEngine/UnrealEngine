@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -11,8 +13,10 @@ using Google.Protobuf.Reflection;
 using Google.Protobuf.WellKnownTypes;
 using HordeServer.Agents;
 using HordeServer.Agents.Leases;
+using HordeServer.Utilities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace HordeServer.Tasks
 {
@@ -271,15 +275,19 @@ namespace HordeServer.Tasks
 		readonly IAgentCollection _agentCollection;
 		readonly LeaseCollection _leaseCollection;
 		readonly ITaskSource[] _taskSources;
+		readonly IOptionsMonitor<ComputeConfig> _computeConfig;
 		readonly AsyncQueue _asyncQueue;
+		readonly Counter<long> _leaseCompleteCounter;
 		readonly ILogger _logger;
 
-		public TaskSourceNotificationService(IAgentCollection agentCollection, LeaseCollection leaseCollection, IEnumerable<ITaskSource> taskSources, ILogger<TaskSourceNotificationService> logger)
+		public TaskSourceNotificationService(IAgentCollection agentCollection, LeaseCollection leaseCollection, IEnumerable<ITaskSource> taskSources, IOptionsMonitor<ComputeConfig> computeConfig, Meter meter, ILogger<TaskSourceNotificationService> logger)
 		{
 			_agentCollection = agentCollection;
 			_leaseCollection = leaseCollection;
 			_taskSources = taskSources.ToArray();
+			_computeConfig = computeConfig;
 			_asyncQueue = new AsyncQueue(1);
+			_leaseCompleteCounter = meter.CreateCounter<long>(OpenTelemetryMetricNames.LeaseComplete, description: "Number of completed leases by pool, type, outcome, outcome reason, and the agent's tool and version. Each lease is counted once, by the server process which records its outcome; sum across processes.");
 			_logger = logger;
 		}
 
@@ -320,11 +328,50 @@ namespace HordeServer.Tasks
 		async Task HandleCompleteLeaseAsync(ITaskSource taskSource, ILease lease, Any payload, CancellationToken cancellationToken)
 		{
 			IAgent? agent = await _agentCollection.GetAsync(lease.AgentId, cancellationToken);
+			try
+			{
+				RecordLeaseComplete(taskSource, lease, agent);
+			}
+			catch (Exception ex)
+			{
+				// The metric must not stop the task source from hearing about the lease
+				_logger.LogWarning(ex, "Unable to record completion metric for lease {LeaseId}", lease.Id);
+			}
 			if (agent != null)
 			{
 				_logger.LogInformation("Removing lease {LeaseId} ({LeaseType})", lease.Id, payload.TypeUrl);
 				await taskSource.OnLeaseFinishedAsync(agent, lease.Id, payload, lease.Outcome, lease.Output, _agentCollection.GetLogger(agent.Id), cancellationToken);
 			}
+		}
+
+		/// <summary>
+		/// Counts a completed lease on the horde.lease.complete counter
+		/// </summary>
+		/// <remarks>
+		/// Tags:
+		/// <list type="bullet">
+		/// <item><c>pool</c>: the lease's pool, or <c>none</c> for a lease outside a pool.</item>
+		/// <item><c>type</c>: the task source, e.g. Job or Upgrade.</item>
+		/// <item><c>outcome</c>: the lease outcome. A job lease succeeds when the agent runs the batch to the end, even if some of its steps fail.</item>
+		/// <item><c>reason</c>: the outcome reasons recorded with the outcome. Reasons added to the lease later, such as the agent's own report after the server
+		/// cancelled the lease, are not counted.</item>
+		/// <item><c>tool</c> and <c>version</c>: the agent's software tool and version when the server handles the completion, or <c>unknown</c> if the agent no
+		/// longer exists, its tool cannot be resolved or it reported no version.</item>
+		/// </list>
+		/// </remarks>
+		void RecordLeaseComplete(ITaskSource taskSource, ILease lease, IAgent? agent)
+		{
+			string? version = agent?.Version;
+			TagList tags = new TagList
+			{
+				{ "pool", lease.PoolId?.ToString() ?? "none" },
+				{ "type", taskSource.Type },
+				{ "outcome", lease.Outcome.ToString() },
+				{ "reason", lease.OutcomeReason.ToString() },
+				{ "tool", agent?.TryGetSoftwareToolId(_computeConfig.CurrentValue)?.ToString() ?? "unknown" },
+				{ "version", String.IsNullOrEmpty(version) ? "unknown" : version },
+			};
+			_leaseCompleteCounter.Add(1, tags);
 		}
 	}
 }

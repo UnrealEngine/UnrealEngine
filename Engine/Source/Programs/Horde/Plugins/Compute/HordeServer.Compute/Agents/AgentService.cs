@@ -87,6 +87,9 @@ namespace HordeServer.Agents
 		/// <summary>OpenTelemetry measurements (gauges)</summary>
 		IEnumerable<Measurement<int>> _measurements = new List<Measurement<int>>();
 
+		/// <summary>OpenTelemetry measurements for the agent software gauge</summary>
+		IEnumerable<Measurement<int>> _softwareMeasurements = new List<Measurement<int>>();
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -120,6 +123,7 @@ namespace HordeServer.Agents
 			_logger = logger;
 
 			meter.CreateObservableGauge("horde.agent.count", () => _measurements);
+			meter.CreateObservableGauge("horde.agent.software", () => _softwareMeasurements, description: "Number of agents by agent tool, version and whether their session is valid. Each server process reports the full count; do not sum across processes.");
 		}
 
 		/// <inheritdoc/>
@@ -863,6 +867,48 @@ namespace HordeServer.Agents
 			];
 
 			_measurements = newMeasurements;
+
+			CollectSoftwareMetrics(agentList);
+		}
+
+		/// <summary>
+		/// Counts agents by the agent tool Horde uses to upgrade them, the version they reported when their session started, and whether they are online
+		/// </summary>
+		/// <remarks>
+		/// The agent cache does not include deleted agents. Tags of the horde.agent.software gauge:
+		/// <list type="bullet">
+		/// <item><c>tool</c>: the tool the agent reports, replaced by the first compute software condition it matches, so canary agents and other agents have different tools.
+		/// A self-contained agent which reports no tool gets the tool for its OS, and the conditions do not apply to it. <c>unknown</c> when it cannot be resolved
+		/// (see <see cref="AgentExtensions.TryGetSoftwareToolId"/>).</item>
+		/// <item><c>version</c>: the version the agent reported when its session started, or <c>unknown</c> if it never started one or reported no version.</item>
+		/// <item><c>online</c>: <c>true</c> if the agent's session is valid, otherwise <c>false</c>.</item>
+		/// </list>
+		/// </remarks>
+		private void CollectSoftwareMetrics(IReadOnlyList<IAgent> agentList)
+		{
+			ComputeConfig computeConfig = _computeConfig.CurrentValue;
+			DateTime utcNow = _clock.UtcNow;
+
+			// Keyed by the exported tag values, so a tool which cannot be resolved and a tool named "unknown" share one measurement
+			Dictionary<(string Tool, string Version, bool Online), int> agentCounts = new Dictionary<(string, string, bool), int>();
+			foreach (IAgent agent in agentList)
+			{
+				string tool = agent.TryGetSoftwareToolId(computeConfig)?.ToString() ?? "unknown";
+				string version = String.IsNullOrEmpty(agent.Version) ? "unknown" : agent.Version;
+				(string, string, bool) key = (tool, version, agent.IsSessionValid(utcNow));
+				agentCounts[key] = agentCounts.GetValueOrDefault(key) + 1;
+			}
+
+			List<Measurement<int>> softwareMeasurements = new List<Measurement<int>>(agentCounts.Count);
+			foreach (((string tool, string version, bool online), int count) in agentCounts)
+			{
+				softwareMeasurements.Add(new Measurement<int>(count,
+					new KeyValuePair<string, object?>("tool", tool),
+					new KeyValuePair<string, object?>("version", version),
+					new KeyValuePair<string, object?>("online", online ? "true" : "false")));
+			}
+
+			_softwareMeasurements = softwareMeasurements;
 		}
 
 		/// <summary>

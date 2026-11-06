@@ -195,16 +195,34 @@ public static class OpenTelemetryHelper
 	internal static readonly double[] SecondsHistogramBuckets = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0, 7200.0, 21600.0];
 
 	/// <summary>
+	/// Maximum number of tag sets kept for <see cref="OpenTelemetryMetricNames.LeaseComplete"/> in each process. A counter keeps
+	/// every tag set it has seen until the process restarts, and the SDK default of 2000 is too low for job leases: in prod,
+	/// about 330 pools run jobs each day, and each has several outcomes and agent versions, more of them during an agent
+	/// rollout. Tag sets past the limit are added to one series tagged otel.metric.overflow, without their tags.
+	/// </summary>
+	internal const int LeaseCompleteCardinalityLimit = 10000;
+
+	/// <summary>
 	/// Selects the metric stream configuration for an instrument: histograms on the Horde meter with a unit of seconds
-	/// use <see cref="SecondsHistogramBuckets"/>. Other instruments (including the built-in ASP.NET Core and HttpClient
-	/// histograms, which specify their own buckets) keep their default configuration.
+	/// use <see cref="SecondsHistogramBuckets"/>, and the completed lease counter keeps up to
+	/// <see cref="LeaseCompleteCardinalityLimit"/> tag sets. Other instruments (including the built-in ASP.NET Core and
+	/// HttpClient histograms, which specify their own buckets) keep their default configuration.
 	/// </summary>
 	internal static MetricStreamConfiguration? GetMetricStreamConfiguration(Instrument instrument)
 	{
+		if (instrument.Meter.Name != OpenTelemetryMeters.HordeName)
+		{
+			return null;
+		}
+
 		bool isHistogram = instrument.GetType().IsGenericType && instrument.GetType().GetGenericTypeDefinition() == typeof(Histogram<>);
-		if (isHistogram && instrument.Meter.Name == OpenTelemetryMeters.HordeName && instrument.Unit == "s")
+		if (isHistogram && instrument.Unit == "s")
 		{
 			return new ExplicitBucketHistogramConfiguration { Boundaries = SecondsHistogramBuckets };
+		}
+		if (instrument.Name == OpenTelemetryMetricNames.LeaseComplete)
+		{
+			return new MetricStreamConfiguration { CardinalityLimit = LeaseCompleteCardinalityLimit };
 		}
 		return null;
 	}
