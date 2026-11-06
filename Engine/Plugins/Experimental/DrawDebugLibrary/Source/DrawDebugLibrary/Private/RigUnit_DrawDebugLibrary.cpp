@@ -396,7 +396,7 @@ FRigUnit_DrawDebugTrajectory_Execute()
 
 FRigUnit_DrawDebugTransformTrajectory_Execute()
 {
-	UDrawDebugLibrary::DrawDebugTransformTrajectory(Drawer, TransformTrajectory, LineStyle, bDepthTest, Radius, VerticalOffset);
+	UDrawDebugLibrary::DrawDebugTransformTrajectory(Drawer, TransformTrajectory, LineStyle, bDepthTest, Radius, VerticalOffset, bDrawTimes);
 }
 
 FRigUnit_DrawDebugMoverOrientation_Execute()
@@ -422,6 +422,16 @@ FRigUnit_DrawDebugBone_Execute()
 FRigUnit_DrawDebugBoneLink_Execute()
 {
 	UDrawDebugLibrary::DrawDebugBoneLink(Drawer, ChildLocation, ParentLocation, ParentRotation, Color, bDepthTest, Radius);
+}
+
+FRigUnit_DrawDebugSwingLimit_Execute()
+{
+	UDrawDebugLibrary::DrawDebugSwingLimit(Drawer, Location, Rotation, AngleLimit0, AngleLimit1, OffsetAngle0, OffsetAngle1, LimitOrientation, LineStyle, bDepthTest, Length, Segments, SpokeNum);
+}
+
+FRigUnit_DrawDebugTwistLimit_Execute()
+{
+	UDrawDebugLibrary::DrawDebugTwistLimit(Drawer, Location, Rotation, MinAngle, MaxAngle, LineStyle, bDepthTest, Radius, Segments, Settings);
 }
 
 FRigUnit_DrawDebugSkeletonFromSkinnedMeshComponent_Execute()

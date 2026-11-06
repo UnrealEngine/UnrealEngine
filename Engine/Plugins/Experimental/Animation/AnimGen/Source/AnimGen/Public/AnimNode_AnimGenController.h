@@ -224,6 +224,24 @@ public:
 
 public:
 
+	/** If to debug draw the pose being output along with the rest of the block of poses the network predicted. */
+	UPROPERTY(EditAnywhere, Category = "Debug")
+	bool bDebugDrawPredictionBlock = false;
+
+	/** Color to draw the pose being output this frame in */
+	UPROPERTY(EditAnywhere, Category = "Debug", meta = (PinHiddenByDefault, EditCondition = "bDebugDrawPredictionBlock", HideEditConditionToggle))
+	FLinearColor DebugDrawCurrentPoseColor = FLinearColor(0.2f, 0.8f, 1.0f, 1.0f);
+
+	/** Color to draw the futuremost pose of the block in. Poses in between are drawn in a color blended toward it by how far ahead they lie. */
+	UPROPERTY(EditAnywhere, Category = "Debug", meta = (PinHiddenByDefault, EditCondition = "bDebugDrawPredictionBlock", HideEditConditionToggle))
+	FLinearColor DebugDrawFuturePoseColor = FLinearColor(1.0f, 0.2f, 0.6f, 1.0f);
+
+	/** Thickness of the lines the drawn skeletons are made of */
+	UPROPERTY(EditAnywhere, Category = "Debug", meta = (PinHiddenByDefault, EditCondition = "bDebugDrawPredictionBlock", HideEditConditionToggle, ClampMin = "0.0", UIMin = "0.0"))
+	float DebugDrawThickness = 0.5f;
+
+public:
+
 	// FAnimNode_Base interface
 	virtual UE_API void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
 	virtual UE_API void Update_AnyThread(const FAnimationUpdateContext& Context) override;
@@ -259,6 +277,14 @@ private:
 	int32 ControlDistributionVectorSize = 0;
 	TLearningArray<2, float> ControlVector;
 	TLearningArray<2, float> EncodedControlVector;
+
+	// Debug Draw Variables
+
+	TLearningArray<1, FVector> DebugDrawReferenceRootLocations;
+	TLearningArray<1, FQuat4f> DebugDrawReferenceRootRotations;
+	UE::AnimDatabase::FPoseGlobalBoneData DebugDrawGlobalBoneData;
+	TArray<int32> DebugDrawBoneIndices;
+	TArray<int32> DebugDrawBoneParents;
 
 	// Pose Variables
 

@@ -18,6 +18,7 @@
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "PropertyEditorModule.h"
+#include "PropertyCustomizationHelpers.h"
 #include "IContentBrowserSingleton.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "ContentBrowserDataSource.h"
@@ -155,7 +156,8 @@ namespace UE::AnimDatabase::Editor
 					SNew(SHeaderRow)
 					+ SHeaderRow::Column("Icon")
 					.DefaultLabel(FText::GetEmpty())
-					.FillWidth(0.05f)
+					.FixedWidth(42.0f)
+					.HAlignCell(EHorizontalAlignment::HAlign_Center)
 					+ SHeaderRow::Column("Sequence")
 					.DefaultLabel(LOCTEXT("ColumnLabelAnimSequence", "Anim Sequence"))
 					.FillWidth(0.7f)
@@ -254,18 +256,34 @@ namespace UE::AnimDatabase::Editor
 			{
 				if (ColumnName == "Icon")
 				{
-					// Draw colored circle icon a.k.a "Range Identifier"
-					return SNew(SBox)
+					// Draw colored circle icon a.k.a "Range Identifier" followed by a button to browse to the sequence in the content browser
+					return SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
 						.HAlign(EHorizontalAlignment::HAlign_Center)
 						.VAlign(EVerticalAlignment::VAlign_Center)
-						.MaxDesiredWidth(10.0f)
-						.MaxDesiredHeight(10.0f)
-						.MaxAspectRatio(1.0f)
-						.MinAspectRatio(1.0f)
 						[
-							SNew(SImage)
-								.ColorAndOpacity(Item->Color)
-								.Image(FCoreStyle::Get().GetBrush("GraphEditor.PinIcon"))
+							SNew(SBox)
+								.MaxDesiredWidth(10.0f)
+								.MaxDesiredHeight(10.0f)
+								.MaxAspectRatio(1.0f)
+								.MinAspectRatio(1.0f)
+								[
+									SNew(SImage)
+										.ColorAndOpacity(Item->Color)
+										.Image(FCoreStyle::Get().GetBrush("GraphEditor.PinIcon"))
+								]
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(EHorizontalAlignment::HAlign_Center)
+						.VAlign(EVerticalAlignment::VAlign_Center)
+						.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+						[
+							PropertyCustomizationHelpers::MakeBrowseButton(
+								FSimpleDelegate::CreateSP(this, &SFilterMultiColumnRow::OnBrowseToSequence),
+								LOCTEXT("BrowseToSequenceToolTip", "Browse to Anim Sequence in Content Browser"),
+								Item->Sequence != nullptr)
 						];
 				}
 				else if (ColumnName == "Sequence")
@@ -335,6 +353,16 @@ namespace UE::AnimDatabase::Editor
 			}
 
 		private:
+			void OnBrowseToSequence()
+			{
+				if (Item->Sequence)
+				{
+					TArray<FAssetData> Assets;
+					Assets.Add(FAssetData(Item->Sequence));
+					GEditor->SyncBrowserToObjects(Assets);
+				}
+			}
+
 			TSharedPtr<FQueryEntry> Item;
 		};
 

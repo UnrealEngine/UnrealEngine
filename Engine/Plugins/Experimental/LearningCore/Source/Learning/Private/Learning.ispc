@@ -313,7 +313,7 @@ export void LearningRandomDistributionIndependantNormal(
 	{
 		foreach(DimIdx = 0 ... DimNum)
 		{
-			Output[DimIdx] = LearningRandomGaussian(State ^ 0x7db0e4e9 ^ LearningRandomInt(DimIdx ^ 0xf4976a00), Mean[DimIdx], Scale * exp(min(LogStd[DimIdx], 10.0f)));
+			Output[DimIdx] = LearningRandomGaussian(State ^ 0x7db0e4e9 ^ LearningRandomInt(DimIdx ^ 0xf4976a00), Mean[DimIdx], Scale * exp(clamp(LogStd[DimIdx], -10.0f, 10.0f)));
 		}
 	}
 }
@@ -339,7 +339,7 @@ export void LearningRandomDistributionIndependantNormalMasked(
 	{
 		foreach(DimIdx = 0 ... DimNum)
 		{
-			Output[DimIdx] = select(Masked[DimIdx], MaskedValues[DimIdx], LearningRandomGaussian(State ^ 0x0a006c6b ^ LearningRandomInt(DimIdx ^ 0x6fe1d121), Mean[DimIdx], Scale * exp(min(LogStd[DimIdx], 10.0f))));
+			Output[DimIdx] = select(Masked[DimIdx], MaskedValues[DimIdx], LearningRandomGaussian(State ^ 0x0a006c6b ^ LearningRandomInt(DimIdx ^ 0x6fe1d121), Mean[DimIdx], Scale * exp(clamp(LogStd[DimIdx], -10.0f, 10.0f))));
 		}
 	}
 }
