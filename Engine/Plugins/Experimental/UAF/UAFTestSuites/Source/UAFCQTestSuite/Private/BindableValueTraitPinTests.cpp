@@ -51,8 +51,13 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 	const FString TestTraitName = TEXT("FTestBindableTrait");
 	const FString BoolPinName = GET_MEMBER_NAME_STRING_CHECKED(FUAFTestBindableTraitSharedData, bTestBool);
 
+	// These tests create trait-based content.
+	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
+	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
+
 	BEFORE_EACH()
 	{
+		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
 	}
@@ -74,6 +79,7 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 			SavedPackageName.Reset();
 			SavedPackageFileName.Reset();
 		}
+		AllowTraitNodes.Reset();
 	}
 
 	// Verifies that setting and clearing a binding through the FBindableBool public API

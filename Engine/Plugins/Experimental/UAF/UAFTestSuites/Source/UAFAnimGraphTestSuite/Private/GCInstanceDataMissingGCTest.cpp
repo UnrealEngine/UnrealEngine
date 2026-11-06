@@ -72,6 +72,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationUAFRuntimeTest_InstanceDataGCMissing,
  */
 bool FAnimationUAFRuntimeTest_InstanceDataGCMissing::RunTest(const FString& InParameters)
 {
+	const UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride AllowTraitNodes(false);
+
 	using namespace UE::UAF;
 
 	{
