@@ -8,6 +8,7 @@
      gesture for sound and pointer lock).
      Query: ?args=<UE command line> (before the defaults: UE reads a map from the first token and a flag's first occurrence),
      ?harness=1 (no cover, no hint: Build/Tools/web), ?sw=0 (no data cache), ?swranges=wait|net, ?blob=0, ?gpucheck=1, ?compat=1, ?debug=1 (the debug overlay, wasm-debug.js),
+     ?threads=1|0 and ?sound=1|0 (threading and sound, over the ue-threads-* and ue-sound-* settings),
      ?memory=1 (the memory recorder, wasm-memory.js; Development stages only).
      Page settings (meta, filled by the template or a project's copy of it): ue-args (UE switches every load gets), ue-max-dpr
      (device pixels per CSS pixel, default 1), ue-start (auto|click), ue-hint ("Esc=Menu;Tab=Controls": the key hint shown while
@@ -37,6 +38,19 @@
 <meta name="ue-pipeline-fallback" content="mobile">
 <meta name="ue-device-lost" content="stop">
 
+<!-- Threading and sound by device class (wasm-compat.js threading(), settings IOSThreadingMode, bIOSEnableSound,
+     IOSPthreadPoolSize and the Android and Desktop ones): single or threaded; sound 1 or 0 (single-threaded, the mixer runs on
+     the game thread and can stutter on shader compiles and long frames); the pthread pool size, 0 automatic. ?threads=1|0
+     and ?sound=1|0 override them -->
+<meta name="ue-threads-ios" content="single">
+<meta name="ue-threads-android" content="threaded">
+<meta name="ue-threads-desktop" content="threaded">
+<meta name="ue-sound-ios" content="0">
+<meta name="ue-sound-android" content="1">
+<meta name="ue-sound-desktop" content="1">
+<meta name="ue-pool-ios" content="0">
+<meta name="ue-pool-android" content="0">
+<meta name="ue-pool-desktop" content="0">
 <meta name="ue-hint" content="">
 <meta name="ue-gpucheck" content="0">
 <!-- The renderer and preset pick (wasm-compat.js): the default tier, auto (the GPU check's class) or mobile (the desktop tier only
