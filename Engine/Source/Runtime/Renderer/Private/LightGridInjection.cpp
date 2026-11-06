@@ -771,9 +771,11 @@ public:
 		SHADER_PARAMETER(uint32, WorldLightGridMaxCount)
 		SHADER_PARAMETER(uint32, WorldLightGridNumClipmaps)
 		SHADER_PARAMETER(float, MinSampleWeightEstimate)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ForwardLightBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int>, LightIndices)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float2>, LightWeightEstimates)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightTranslatedWorldPositionAndRadius)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightTranslatedWorldDirAndPreprocAngle)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightTranslatedWorldRectPlanes)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightTranslatedWorldWeightEstimate)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLightGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLightGridData)
 	END_SHADER_PARAMETER_STRUCT()
@@ -797,6 +799,22 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FWorldLightGridInjectionCS, "/Engine/Private/WorldLightGridInjection.usf", "WorldLightGridInjectionCS", SF_Compute);
+
+// Compacted light culling data used by LightGridCulling.ush
+struct FLightGridCullingData
+{
+	TArray<FVector4f, SceneRenderingAllocator> PositionAndRadius;
+	TArray<FVector4f, SceneRenderingAllocator> DirAndPreprocAngle;
+	TArray<FVector4f, SceneRenderingAllocator> RectPlanes;
+	TArray<FVector4f, SceneRenderingAllocator> WeightEstimates;
+
+	int32 Num() const { return PositionAndRadius.Num(); }
+	void Reserve(int32 NumLights);
+	void AddZeroed(int32 NumLights);
+	void AddLight(const FLightSceneProxy& LightProxy, const FLightRenderParameters& LightParameters, uint32 LightType, bool bIsRectLight, FVector2f LightWeightEstimate, const FMatrix& WorldToCullingSpace);
+	void AddSimpleLight(const FVector& WorldPosition, float Radius, FVector2f LightWeightEstimate, const FMatrix& WorldToCullingSpace);
+	void SetSimpleLight(int32 Index, const FVector& WorldPosition, float Radius, FVector2f LightWeightEstimate, const FMatrix& WorldToCullingSpace);
+};
 
 struct FWorldLightGridResources
 {
@@ -874,11 +892,11 @@ void AddWorldLightGridPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	TConstArrayView<int32> LightIndices,
-	TConstArrayView<FVector2f> LightWeightEstimates,
+	const FLightGridCullingData& CullingData,
 	uint32 NumIndexableLights,
 	FForwardLightUniformParameters& ForwardLightUniformParameters)
 {
-	check(LightWeightEstimates.Num() == LightIndices.Num());
+	check(CullingData.Num() == LightIndices.Num());
 
 	// The injection shader culls whole thread group sized blocks of cells at once, keep the resolution a multiple of the group size
 	const uint32 Resolution = Align(FMath::Clamp(CVarWorldLightGridResolution.GetValueOnRenderThread(), 1, 64), FWorldLightGridInjectionCS::ThreadGroupSize);
@@ -892,7 +910,6 @@ void AddWorldLightGridPass(
 	const uint32 NumLights = LightIndices.Num();
 
 	const FWorldLightGridResources Resources = CreateWorldLightGridResources(GraphBuilder, LightIndices, NumIndexableLights, Resolution, NumSlices, MaxCount);
-	FRDGBufferRef LightWeightEstimatesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("WorldLightGridLightWeightEstimates"), LightWeightEstimates);
 
 	FWorldLightGridInjectionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FWorldLightGridInjectionCS::FParameters>();
 	PassParameters->NumLights = NumLights;
@@ -901,9 +918,11 @@ void AddWorldLightGridPass(
 	PassParameters->WorldLightGridMaxCount = MaxCount;
 	PassParameters->WorldLightGridNumClipmaps = NumClipmaps;
 	PassParameters->MinSampleWeightEstimate = LightCulling::GetMinSampleWeightEstimate(View.PreExposure);
-	PassParameters->ForwardLightBuffer = ForwardLightUniformParameters.ForwardLightBuffer;
 	PassParameters->LightIndices = Resources.LightIndicesSRV;
-	PassParameters->LightWeightEstimates = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightWeightEstimatesBuffer));
+	PassParameters->LightTranslatedWorldPositionAndRadius = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("WorldLightGridCullingPositionAndRadius"), TConstArrayView<FVector4f>(CullingData.PositionAndRadius)));
+	PassParameters->LightTranslatedWorldDirAndPreprocAngle = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("WorldLightGridCullingDirAndPreprocAngle"), TConstArrayView<FVector4f>(CullingData.DirAndPreprocAngle)));
+	PassParameters->LightTranslatedWorldRectPlanes = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("WorldLightGridCullingRectPlanes"), TConstArrayView<FVector4f>(CullingData.RectPlanes)));
+	PassParameters->LightTranslatedWorldWeightEstimate = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("WorldLightGridCullingWeightEstimate"), TConstArrayView<FVector4f>(CullingData.WeightEstimates)));
 	PassParameters->RWLightGrid = GraphBuilder.CreateUAV(Resources.LightGridTexture);
 	PassParameters->RWLightGridData = GraphBuilder.CreateUAV(Resources.LightGridData, Resources.LightGridDataFormat);
 
@@ -1148,6 +1167,78 @@ static void CalculateRectLightCullingPlanes(const FRectLightSceneProxy* RectProx
 	}
 
 	check(OutPlanes.Num() == NUM_PLANES_PER_RECT_LIGHT);
+}
+
+void FLightGridCullingData::Reserve(int32 NumLights)
+{
+	PositionAndRadius.Reserve(NumLights);
+	DirAndPreprocAngle.Reserve(NumLights);
+	RectPlanes.Reserve(NumLights * NUM_PLANES_PER_RECT_LIGHT);
+	WeightEstimates.Reserve(NumLights);
+}
+
+void FLightGridCullingData::AddZeroed(int32 NumLights)
+{
+	PositionAndRadius.AddZeroed(NumLights);
+	DirAndPreprocAngle.AddZeroed(NumLights);
+	RectPlanes.AddZeroed(NumLights * NUM_PLANES_PER_RECT_LIGHT);
+	WeightEstimates.AddZeroed(NumLights);
+}
+
+void FLightGridCullingData::AddLight(const FLightSceneProxy& LightProxy, const FLightRenderParameters& LightParameters, uint32 LightType, bool bIsRectLight, FVector2f LightWeightEstimate, const FMatrix& WorldToCullingSpace)
+{
+	const FVector3f LightPosition = FVector4f(WorldToCullingSpace.TransformPosition(LightParameters.WorldPosition)); // LWC_TODO: precision loss
+	const FVector3f LightDirection = FVector4f(WorldToCullingSpace.TransformVector((FVector)LightParameters.Direction)); // LWC_TODO: precision loss
+
+	// Note: inverting radius twice seems stupid (but done in shader anyway otherwise)
+	PositionAndRadius.Add(FVector4f(LightPosition, 1.0f / LightParameters.InvRadius));
+
+	const bool bUseTightRectLightCulling = bIsRectLight && LightParameters.RectLightBarnLength > 0.5f && LightParameters.RectLightBarnCosAngle > FMath::Cos(FMath::DegreesToRadians(GetRectLightBarnDoorMaxAngle()));
+
+	// Pack flags in the LSB of PreProcAngle
+	const float PreProcAngle = LightType == LightType_Spot ? GetTanRadAngleOrZero(LightProxy.GetOuterConeAngle()) : 0.0f;
+	const uint32 PackedPreProcAngleAndFlags = (FMath::AsUInt(PreProcAngle) & 0xFFFFFFF8) | (LightProxy.HasSourceTexture() ? 0x4 : 0) | (bUseTightRectLightCulling ? 0x2 : 0) | (bIsRectLight ? 0x1 : 0);
+	DirAndPreprocAngle.Add(FVector4f(LightDirection, FMath::AsFloat(PackedPreProcAngleAndFlags))); // LWC_TODO: precision loss
+
+	if (bUseTightRectLightCulling)
+	{
+		const FRectLightSceneProxy& RectProxy = static_cast<const FRectLightSceneProxy&>(LightProxy);
+
+		TArray<FPlane, TInlineAllocator<NUM_PLANES_PER_RECT_LIGHT>> Planes;
+		CalculateRectLightCullingPlanes(&RectProxy, Planes);
+
+		const FMatrix LightToCullingSpace = LightProxy.GetLightToWorld() * WorldToCullingSpace;
+		for (const FPlane& Plane : Planes)
+		{
+			const FPlane4f CullingSpacePlane(Plane.TransformBy(LightToCullingSpace));
+			RectPlanes.Add(FVector4f(FVector3f(CullingSpacePlane), -CullingSpacePlane.W));
+		}
+	}
+	else
+	{
+		RectPlanes.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
+	}
+
+	WeightEstimates.Add(FVector4f(LightWeightEstimate.X, LightWeightEstimate.Y, 0.0f, 0.0f));
+}
+
+void FLightGridCullingData::AddSimpleLight(const FVector& WorldPosition, float Radius, FVector2f LightWeightEstimate, const FMatrix& WorldToCullingSpace)
+{
+	PositionAndRadius.Add(FVector4f(FVector4f(WorldToCullingSpace.TransformPosition(WorldPosition)), Radius));
+	DirAndPreprocAngle.AddZeroed();
+	RectPlanes.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
+	WeightEstimates.Add(FVector4f(LightWeightEstimate.X, LightWeightEstimate.Y, 0.0f, 0.0f));
+}
+
+void FLightGridCullingData::SetSimpleLight(int32 Index, const FVector& WorldPosition, float Radius, FVector2f LightWeightEstimate, const FMatrix& WorldToCullingSpace)
+{
+	PositionAndRadius[Index] = FVector4f(FVector4f(WorldToCullingSpace.TransformPosition(WorldPosition)), Radius);
+	DirAndPreprocAngle[Index] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	for (uint32 PlaneIndex = 0; PlaneIndex < NUM_PLANES_PER_RECT_LIGHT; ++PlaneIndex)
+	{
+		RectPlanes[Index * NUM_PLANES_PER_RECT_LIGHT + PlaneIndex] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+	WeightEstimates[Index] = FVector4f(LightWeightEstimate.X, LightWeightEstimate.Y, 0.0f, 0.0f);
 }
 
 struct FLightGrid
@@ -1530,14 +1621,14 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		TArray<FForwardLightData, SceneRenderingAllocator> ForwardLightData;
 		TArray<int32, SceneRenderingAllocator>  DirectionalLightIndices;
 
-		TArray<FVector4f, SceneRenderingAllocator> ViewSpacePosAndRadiusData;
-		TArray<FVector4f, SceneRenderingAllocator> ViewSpaceDirAndPreprocAngleData;
-		TArray<FVector4f, SceneRenderingAllocator> ViewSpaceRectPlanesData;
-		TArray<FVector4f, SceneRenderingAllocator> ViewSpaceWeightEstimateData;
-
 		TArray<int32, SceneRenderingAllocator> IndirectionIndices;
 		TArray<int32, SceneRenderingAllocator> WorldLightGridLightIndices;
-		TArray<FVector2f, SceneRenderingAllocator> WorldLightGridLightWeightEstimates;
+
+		// Froxel light grid culling data in view space
+		FLightGridCullingData ViewSpaceCullingData;
+
+		// World light grid culling data in translated world space
+		FLightGridCullingData WorldLightGridCullingData;
 
 		TArray<uint8, SceneRenderingAllocator> LightNames;
 		const bool bNeedsLightNames = MegaLights::IsUsingLightNames(View);
@@ -1562,6 +1653,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		uint8 LightGridLightingChannelAndMask = 0xFF;
 
 		const bool bBuildWorldLightGrid = ShouldBuildWorldLightGrid(View);
+		const FMatrix WorldToTranslatedWorld = FTranslationMatrix(View.ViewMatrices.GetPreViewTranslation());
 
 		const float Exposure = View.GetLastEyeAdaptationExposure();
 
@@ -1588,10 +1680,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			{
 				IndirectionIndices.AddUninitialized(SimpleLightsEnd);
 
-				ViewSpacePosAndRadiusData.AddUninitialized(SimpleLightsEnd);
-				ViewSpaceDirAndPreprocAngleData.AddZeroed(SimpleLightsEnd);
-				ViewSpaceRectPlanesData.AddZeroed(SimpleLightsEnd * NUM_PLANES_PER_RECT_LIGHT);
-				ViewSpaceWeightEstimateData.AddZeroed(SimpleLightsEnd);
+				ViewSpaceCullingData.AddZeroed(SimpleLightsEnd);
 
 				if (bVisualizeLightShape)
 				{
@@ -1625,10 +1714,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					{
 						const int32 NumMegaSimpleLights = SortedLightSet.WorldMegaLightsSimpleLightsEnd - SortedLightSet.WorldMegaLightsLightStart;
 						ForwardLightData.Reserve(ForwardLightData.Num() + NumMegaSimpleLights);
-						ViewSpacePosAndRadiusData.Reserve(ViewSpacePosAndRadiusData.Num() + NumMegaSimpleLights);
-						ViewSpaceDirAndPreprocAngleData.Reserve(ViewSpaceDirAndPreprocAngleData.Num() + NumMegaSimpleLights);
-						ViewSpaceRectPlanesData.Reserve(ViewSpaceRectPlanesData.Num() + NumMegaSimpleLights * NUM_PLANES_PER_RECT_LIGHT);
-						ViewSpaceWeightEstimateData.Reserve(ViewSpaceWeightEstimateData.Num() + NumMegaSimpleLights);
+						ViewSpaceCullingData.Reserve(ViewSpaceCullingData.Num() + NumMegaSimpleLights);
 						IndirectionIndices.Reserve(IndirectionIndices.Num() + NumMegaSimpleLights);
 
 						if (bVisualizeLightShape)
@@ -1644,7 +1730,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 					if (StochasticLightingSupportedStart == MAX_int32)
 					{
-						StochasticLightingSupportedStart = ViewSpacePosAndRadiusData.Num();
+						StochasticLightingSupportedStart = ViewSpaceCullingData.Num();
 					}
 
 					const int32 SimpleLightIndex = SortedLightInfo.SimpleLightIndex;
@@ -1666,18 +1752,13 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					const FLinearColor SimpleLightColor = GetSimpleLightColor(View, SimpleLight);
 					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, PrevForwardLightIndex, true /*bStochasticLighting*/, GlobalRayEndBias);
 
-					const FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
-					ViewSpacePosAndRadiusData.Add(ViewSpacePosAndRadius);
-					ViewSpaceDirAndPreprocAngleData.AddZeroed();
-					ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
-
 					const FVector2f WeightEstimate = GetLightWeightEstimate(SimpleLight, SimpleLightColor);
-					ViewSpaceWeightEstimateData.Add(FVector4f(WeightEstimate.X, WeightEstimate.Y, 0.0f, 0.0f));
+					ViewSpaceCullingData.AddSimpleLight(SimpleLightPerViewData.Position, SimpleLight.Radius, WeightEstimate, View.ViewMatrices.GetWorldToView());
 
 					if (bBuildWorldLightGrid)
 					{
 						WorldLightGridLightIndices.Add(IndexInBuffer);
-						WorldLightGridLightWeightEstimates.Add(WeightEstimate);
+						WorldLightGridCullingData.AddSimpleLight(SimpleLightPerViewData.Position, SimpleLight.Radius, WeightEstimate, WorldToTranslatedWorld);
 					}
 
 					IndirectionIndices.Add(IndexInBuffer);
@@ -1687,7 +1768,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						VisualizeLightShape::FSortKey& SortKey = VisualizeLightShapeSortKeys[VisualizeLightShapeSortKeys.AddUninitialized()];
 						SortKey.LightData.ForwardLightIndex = IndexInBuffer;
 						SortKey.LightData.LightType = LightType_Point;
-						SortKey.Distance = FVector3f(ViewSpacePosAndRadius).SizeSquared();
+						SortKey.Distance = FVector3f(ViewSpaceCullingData.PositionAndRadius.Last()).SizeSquared();
 					}
 
 					if (bNeedsLightNames)
@@ -1836,8 +1917,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 						if (bBuildWorldLightGrid && SortedLightInfo.SortKey.Fields.LightType != LightType_Directional)
 						{
+							const FVector2f WeightEstimate = GetLightWeightEstimate(LightParameters, bIsRectLight, IndirectLightingScale);
 							WorldLightGridLightIndices.Add(IndexInBuffer);
-							WorldLightGridLightWeightEstimates.Add(GetLightWeightEstimate(LightParameters, bIsRectLight, IndirectLightingScale));
+							WorldLightGridCullingData.AddLight(*LightProxy, LightParameters, SortedLightInfo.SortKey.Fields.LightType, bIsRectLight, WeightEstimate, WorldToTranslatedWorld);
 						}
 					}
 
@@ -1846,7 +1928,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily.EngineShowFlags.SpotLights)
 							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily.EngineShowFlags.RectLights)))
 					{
-						const int32 LocalLightIndex = ViewSpacePosAndRadiusData.Num();
+						const int32 LocalLightIndex = ViewSpaceCullingData.Num();
 
 						if (SortedLightInfo.SortKey.Fields.bStochasticLighting && StochasticLightingSupportedStart == MAX_int32)
 						{
@@ -1858,42 +1940,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						const float Distance = ViewSpaceBoundingSphereCenter.Z + BoundingSphere.W;
 						FurthestLight = FMath::Max(FurthestLight, Distance);
 
-						const FVector3f LightViewPosition = FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(LightParameters.WorldPosition)); // LWC_TODO: precision loss
-						const FVector3f LightViewDirection = FVector4f(View.ViewMatrices.GetWorldToView().TransformVector((FVector)LightParameters.Direction)); // LWC_TODO: precision loss
-
-						// Note: inverting radius twice seems stupid (but done in shader anyway otherwise)
-						FVector4f ViewSpacePosAndRadius(LightViewPosition, 1.0f / LightParameters.InvRadius);
-						ViewSpacePosAndRadiusData.Add(ViewSpacePosAndRadius);
-
-						const bool bUseTightRectLightCulling = bIsRectLight && LightParameters.RectLightBarnLength > 0.5f && LightParameters.RectLightBarnCosAngle > FMath::Cos(FMath::DegreesToRadians(GetRectLightBarnDoorMaxAngle()));
-
-						// Pack flags in the LSB of PreProcAngle
-						const float PreProcAngle = SortedLightInfo.SortKey.Fields.LightType == LightType_Spot ? GetTanRadAngleOrZero(LightProxy->GetOuterConeAngle()) : 0.0f;
-						const uint32 PackedPreProcAngleAndFlags = (FMath::AsUInt(PreProcAngle) & 0xFFFFFFF8) | (LightProxy->HasSourceTexture() ? 0x4 : 0) | (bUseTightRectLightCulling ? 0x2 : 0) | (bIsRectLight ? 0x1 : 0);
-						FVector4f ViewSpaceDirAndPreprocAngleAndFlags(LightViewDirection, FMath::AsFloat(PackedPreProcAngleAndFlags)); // LWC_TODO: precision loss
-						ViewSpaceDirAndPreprocAngleData.Add(ViewSpaceDirAndPreprocAngleAndFlags);
-
-						if (bUseTightRectLightCulling)
-						{
-							const FRectLightSceneProxy* RectProxy = (const FRectLightSceneProxy*)LightProxy;
-
-							TArray<FPlane, TInlineAllocator<NUM_PLANES_PER_RECT_LIGHT>> Planes;
-
-							CalculateRectLightCullingPlanes(RectProxy, Planes);
-
-							for (FPlane& Plane : Planes)
-							{
-								const FPlane4f ViewPlane(Plane.TransformBy(LightProxy->GetLightToWorld() * View.ViewMatrices.GetWorldToView()));
-								ViewSpaceRectPlanesData.Add(FVector4f(FVector3f(ViewPlane), -ViewPlane.W));
-							}
-						}
-						else
-						{
-							ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
-						}
-
 						const FVector2f WeightEstimate = GetLightWeightEstimate(LightParameters, bIsRectLight, /*IndirectLightingScale*/ 1.0f);
-						ViewSpaceWeightEstimateData.Add(FVector4f(WeightEstimate.X, WeightEstimate.Y, 0.0f, 0.0f));
+						ViewSpaceCullingData.AddLight(*LightProxy, LightParameters, SortedLightInfo.SortKey.Fields.LightType, bIsRectLight, WeightEstimate, View.ViewMatrices.GetWorldToView());
 
 						if (bVisualizeLightShape)
 						{
@@ -2081,7 +2129,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				LightGridViewData->SimpleLightIdToForwardLightIndex = MoveTemp(NewSimpleLightIdToForwardLightIndex);
 			}
 
-			// 3. add simple lights into ForwardLightData and fill uninitialized ViewSpacePosAndRadiusData/IndirectionIndices
+			// 3. add simple lights into ForwardLightData and fill reserved ViewSpaceCullingData/IndirectionIndices entries
 			if (SimpleLightsEnd > 0)
 			{
 				ForwardLightData.Reserve(ForwardLightData.Num() + SimpleLightsEnd);
@@ -2103,15 +2151,15 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					const FLinearColor SimpleLightColor = GetSimpleLightColor(View, SimpleLight);
 					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, INDEX_NONE /*PrevLocalLightIndex*/, false /*bStochasticLighting*/, GlobalRayEndBias);
 					
-					FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
-					ViewSpacePosAndRadiusData[SortedIndex] = ViewSpacePosAndRadius;
+					const FVector2f WeightEstimate = GetLightWeightEstimate(SimpleLight, SimpleLightColor);
+					ViewSpaceCullingData.SetSimpleLight(SortedIndex, SimpleLightPerViewData.Position, SimpleLight.Radius, WeightEstimate, View.ViewMatrices.GetWorldToView());
 
 					IndirectionIndices[SortedIndex] = IndexInBuffer;
 
 					if (bBuildWorldLightGrid)
 					{
 						WorldLightGridLightIndices.Add(IndexInBuffer);
-						WorldLightGridLightWeightEstimates.Add(GetLightWeightEstimate(SimpleLight, SimpleLightColor));
+						WorldLightGridCullingData.AddSimpleLight(SimpleLightPerViewData.Position, SimpleLight.Radius, WeightEstimate, WorldToTranslatedWorld);
 					}
 
 					if (bVisualizeLightShape)
@@ -2119,7 +2167,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						VisualizeLightShape::FSortKey& SortKey = VisualizeLightShapeSortKeys[SortedIndex];
 						SortKey.LightData.ForwardLightIndex = IndexInBuffer;
 						SortKey.LightData.LightType = LightType_Point;
-						SortKey.Distance = FVector3f(ViewSpacePosAndRadius).SizeSquared();
+						SortKey.Distance = FVector3f(ViewSpaceCullingData.PositionAndRadius[SortedIndex]).SizeSquared();
 					}
 				}
 			}
@@ -2131,7 +2179,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 #endif
 
 		const int32 NumLightsFinal = ForwardLightData.Num();
-		const int32 NumVisibleLocalLights = ViewSpacePosAndRadiusData.Num();
+		const int32 NumVisibleLocalLights = ViewSpaceCullingData.Num();
 
 		StochasticLightingSupportedStart = FMath::Min<int32>(StochasticLightingSupportedStart, NumVisibleLocalLights);
 
@@ -2214,10 +2262,10 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			}
 		}
 
-		check(ViewSpacePosAndRadiusData.Num() == NumVisibleLocalLights);
-		check(ViewSpaceDirAndPreprocAngleData.Num() == NumVisibleLocalLights);
-		check(ViewSpaceRectPlanesData.Num() == NumVisibleLocalLights * NUM_PLANES_PER_RECT_LIGHT);
-		check(ViewSpaceWeightEstimateData.Num() == NumVisibleLocalLights);
+		check(ViewSpaceCullingData.PositionAndRadius.Num() == NumVisibleLocalLights);
+		check(ViewSpaceCullingData.DirAndPreprocAngle.Num() == NumVisibleLocalLights);
+		check(ViewSpaceCullingData.RectPlanes.Num() == NumVisibleLocalLights * NUM_PLANES_PER_RECT_LIGHT);
+		check(ViewSpaceCullingData.WeightEstimates.Num() == NumVisibleLocalLights);
 		check(IndirectionIndices.Num() == NumVisibleLocalLights);
 
 		if (bVisualizeLightShape && VisualizeLightShapeSortKeys.Num() > 0)
@@ -2240,10 +2288,10 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			View.ForwardLightingResources.VisualizeLightShapeLightInfoBuffer = CreateUploadBuffer(GraphBuilder, TEXT("VisualizeLightShape.LightInfos"), VisualizeLightShapeLightInfo);
 		}
 
-		FRDGBufferRef LightViewSpacePositionAndRadius = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpacePosAndRadiusData"), TConstArrayView<FVector4f>(ViewSpacePosAndRadiusData));
-		FRDGBufferRef LightViewSpaceDirAndPreprocAngle = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceDirAndPreprocAngleData"), TConstArrayView<FVector4f>(ViewSpaceDirAndPreprocAngleData));
-		FRDGBufferRef LightViewSpaceRectPlanes = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceRectPlanesData"), TConstArrayView<FVector4f>(ViewSpaceRectPlanesData));
-		FRDGBufferRef LightViewSpaceWeightEstimate = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceWeightEstimateData"), TConstArrayView<FVector4f>(ViewSpaceWeightEstimateData));
+		FRDGBufferRef LightViewSpacePositionAndRadius = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpacePosAndRadiusData"), TConstArrayView<FVector4f>(ViewSpaceCullingData.PositionAndRadius));
+		FRDGBufferRef LightViewSpaceDirAndPreprocAngle = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceDirAndPreprocAngleData"), TConstArrayView<FVector4f>(ViewSpaceCullingData.DirAndPreprocAngle));
+		FRDGBufferRef LightViewSpaceRectPlanes = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceRectPlanesData"), TConstArrayView<FVector4f>(ViewSpaceCullingData.RectPlanes));
+		FRDGBufferRef LightViewSpaceWeightEstimate = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceWeightEstimateData"), TConstArrayView<FVector4f>(ViewSpaceCullingData.WeightEstimates));
 
 		FRDGBufferSRVRef LightViewSpacePositionAndRadiusSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightViewSpacePositionAndRadius));
 		FRDGBufferSRVRef LightViewSpaceDirAndPreprocAngleSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightViewSpaceDirAndPreprocAngle));
@@ -2270,7 +2318,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			}
 			else
 			{
-				AddWorldLightGridPass(GraphBuilder, View, WorldLightGridLightIndices, WorldLightGridLightWeightEstimates, NumLightsFinal, *ForwardLightUniformParameters);
+				AddWorldLightGridPass(GraphBuilder, View, WorldLightGridLightIndices, WorldLightGridCullingData, NumLightsFinal, *ForwardLightUniformParameters);
 			}
 		}
 

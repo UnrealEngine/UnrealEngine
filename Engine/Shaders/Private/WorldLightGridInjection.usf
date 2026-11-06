@@ -1,17 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Common.ush"
-#include "/Engine/Shared/LightDefinitions.h"
-#include "LightData.ush"
 #include "IntersectionUtils.ush"
-#include "LightCulling.ush"
-
-#define RECT_TEST 2 // 0: half-space only
-                    // 1: barndoors (planes only)
-					// 2: barndoors+aabb culling
-
-#define CONE_TEST 1 // 0: test against cone AABB
-					// 1: accurate cone/aabb test
+#include "LightGridCulling.ush"
 
 #ifdef WorldLightGridInjectionCS
 
@@ -19,23 +10,12 @@ uint NumLights;
 float WorldLightGridFirstClipmapExtent;
 uint WorldLightGridNumClipmaps;
 float MinSampleWeightEstimate;
-StructuredBuffer<float4> ForwardLightBuffer;
 StructuredBuffer<int> LightIndices;
-StructuredBuffer<float2> LightWeightEstimates;
 
-FForwardLightData LoadForwardLightData(uint LightIndex)
-{
-	const uint LightBaseIndex = LightIndex * FORWARD_LIGHT_DATA_STRIDE;
-
-	FForwardLightData Out = (FForwardLightData)0;
-	Out.LightPositionAndInvRadius                      = ForwardLightBuffer[LightBaseIndex + 0];
-	Out.LightColorAndIdAndFalloffExponentAndRayEndBias = ForwardLightBuffer[LightBaseIndex + 1];
-	Out.LightDirectionAndSceneInfoExtraDataPacked      = ForwardLightBuffer[LightBaseIndex + 2];
-	Out.SpotAnglesAndSourceRadiusPacked                = ForwardLightBuffer[LightBaseIndex + 3];
-	Out.LightTangentAndIESDataAndSpecularScale         = ForwardLightBuffer[LightBaseIndex + 4];
-	Out.RectData                                       = ForwardLightBuffer[LightBaseIndex + 5].xyz;
-	return Out;
-}
+StructuredBuffer<float4> LightTranslatedWorldPositionAndRadius;
+StructuredBuffer<float4> LightTranslatedWorldDirAndPreprocAngle;
+StructuredBuffer<float4> LightTranslatedWorldRectPlanes;
+StructuredBuffer<float4> LightTranslatedWorldWeightEstimate;
 
 float GetClipmapExtent(uint ClipmapIndex)
 {
@@ -51,67 +31,26 @@ RWBuffer<uint> RWLightGridData;
 #define THREADGROUP_NUM_THREADS (THREADGROUPSIZE_X * THREADGROUPSIZE_Y * THREADGROUPSIZE_Z)
 
 /**
- * Precise test of a single light against the bounds of a cell: sphere of influence, estimated energy contribution, then half-space, barndoors and cone depending on the light type.
+ * Tests a light list entry against the bounds of a cell, using the same tests as the froxel light grid
  */
-bool DoesLightAffectCell(FForwardLightData LightData, float2 WeightEstimate, float3 Lo, float3 Hi)
+bool DoesLightOverlapCell(uint ListIndex, float3 CellLo, float3 CellHi)
 {
-	const uint LightType = UnpackLightType(UnpackLightSceneInfoExtraDataPacked(LightData));
-	const float3 Center = UnpackLightTranslatedWorldPosition(LightData);
-	const float InvRadius = UnpackLightInvRadius(LightData);
-	const float Radius = 1.0f / InvRadius;
-	const float3 Normal = -UnpackLightDirection(LightData);
-
-	if (!AABBOverlapsSphere(Lo, Hi, Center, Radius))
-	{
-		// bounds don't overlap the sphere of influence
-		return false;
-	}
-
-	const float BoxDistanceSq = ComputeSquaredDistanceFromBoxToPoint(0.5f * (Lo + Hi), 0.5f * (Hi - Lo), Center);
-	if (EstimateLocalLight(BoxDistanceSq, WeightEstimate.x, InvRadius, WeightEstimate.y) < MinSampleWeightEstimate)
-	{
-		return false;
-	}
-
-	// reject against normal
-	if (LightType != LIGHT_TYPE_POINT)
-	{
-		if (IsBoxBehindPlane(Lo, Hi, Normal, Center))
-		{
-			return false;
-		}
-	}
-#if RECT_TEST > 0
-	if (LightType == LIGHT_TYPE_RECT)
-	{
-		// check barndoors
-		const FRectLightData RectLightData = UnpackRectLightData(
-			asuint(LightData.RectData.x),
-			asuint(LightData.RectData.y),
-			asuint(LightData.RectData.z));
-		if (RectLightData.BarnCosAngle > 0.035f)
-		{
-			const float HalfWidth = UnpackLightSourceRadius(LightData);
-			const float HalfHeight = UnpackLightSourceLength(LightData);
-			const float3 Tangent = LightData.LightTangentAndIESDataAndSpecularScale.xyz;
-
-			if (!AABBOverlapsRectLightFrustum(Lo, Hi, Center, Normal, Tangent, HalfWidth, HalfHeight, Radius, RectLightData.BarnCosAngle, RectLightData.BarnLength, RECT_TEST == 2))
-			{
-				return false;
-			}
-		}
-	}
-#endif
-	if (LightType == LIGHT_TYPE_SPOT)
-	{
-		const float CosOuter = GetLightSpotAngles(LightData).x;
-		if (!AABBOverlapsCurvedCone(Lo, Hi, Center, Normal, CosOuter, Radius, CONE_TEST == 0))
-		{
-			return false;
-		}
-	}
-
-	return true;
+	bool bIsRectLight = false;
+	bool bIsTexturedLight = false;
+	return DoesLightOverlapAabb(
+		LightTranslatedWorldPositionAndRadius,
+		LightTranslatedWorldDirAndPreprocAngle,
+		LightTranslatedWorldRectPlanes,
+		LightTranslatedWorldWeightEstimate,
+		ListIndex,
+		0.5f * (CellLo + CellHi),
+		0.5f * (CellHi - CellLo),
+		/*bTestWeightEstimate*/ true,
+		MinSampleWeightEstimate,
+		/*bRefineSpotLightBounds*/ true,
+		/*bRefineRectLightBounds*/ true,
+		bIsRectLight,
+		bIsTexturedLight);
 }
 
 #if TWO_PASS_CULLING
@@ -181,9 +120,9 @@ void WorldLightGridInjectionCS(uint3 DispatchThreadId : SV_DispatchThreadID, uin
 			const uint ListIndex = CoarseListStart + Bit;
 			if (ListIndex < NumLights)
 			{
-				const FForwardLightData LightData = LoadForwardLightData(LightIndices[ListIndex]);
-				const float3 Center = UnpackLightTranslatedWorldPosition(LightData);
-				const float Radius = 1.0f / UnpackLightInvRadius(LightData);
+				const float4 PositionAndRadius = LightTranslatedWorldPositionAndRadius[ListIndex];
+				const float3 Center = PositionAndRadius.xyz;
+				const float Radius = PositionAndRadius.w;
 
 				// Skip lights which are already fully included in the previous more detailed clipmap
 				if (all(abs(Center) + Radius <= PreviousClipmapExtent))
@@ -225,11 +164,9 @@ void WorldLightGridInjectionCS(uint3 DispatchThreadId : SV_DispatchThreadID, uin
 				Mask ^= 1u << Bit;
 
 				const uint ListIndex = BatchStart + WordIndex * 32 + Bit;
-				const uint LightIndex = LightIndices[ListIndex];
-				const FForwardLightData LightData = LoadForwardLightData(LightIndex);
-				if (DoesLightAffectCell(LightData, LightWeightEstimates[ListIndex], CellLo, CellHi))
+				if (DoesLightOverlapCell(ListIndex, CellLo, CellHi))
 				{
-					RWLightGridData[Offset + NumVisible] = LightIndex;
+					RWLightGridData[Offset + NumVisible] = LightIndices[ListIndex];
 					++NumVisible;
 				}
 			}
@@ -240,12 +177,9 @@ void WorldLightGridInjectionCS(uint3 DispatchThreadId : SV_DispatchThreadID, uin
 #else // !TWO_PASS_CULLING
 	for (uint ListIndex = 0; ListIndex < NumLights && NumVisible < WorldLightGridMaxCount; ListIndex++)
 	{
-		const uint LightIndex = LightIndices[ListIndex];
-		const FForwardLightData LightData = LoadForwardLightData(LightIndex);
-
-		if (DoesLightAffectCell(LightData, LightWeightEstimates[ListIndex], CellLo, CellHi))
+		if (DoesLightOverlapCell(ListIndex, CellLo, CellHi))
 		{
-			RWLightGridData[Offset + NumVisible] = LightIndex;
+			RWLightGridData[Offset + NumVisible] = LightIndices[ListIndex];
 			++NumVisible;
 		}
 	}

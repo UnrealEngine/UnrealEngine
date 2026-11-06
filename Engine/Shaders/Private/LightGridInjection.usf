@@ -17,7 +17,7 @@
 
 
 #include "/Engine/Shared/LightGridDefinitions.h"
-#include "LightCulling.ush"
+#include "LightGridCulling.ush"
 
 RWStructuredBuffer<uint> RWNumCulledLightsGrid;
 
@@ -75,8 +75,6 @@ uint3 ParentGridSize;
 uint NumParentGridCells;
 uint ParentGridSizeFactor;
 
-
-#define NUM_PLANES_PER_RECT_LIGHT 4
 
 #define REFINE_SPOTLIGHT_BOUNDS 1
 
@@ -191,117 +189,24 @@ bool IntersectConeWithSphere(float3 ConeVertex, float3 ConeAxis, float ConeRadiu
 	return !(bSphereTooFarFromCone || bSpherePastConeEnd || bSphereBehindVertex);
 }
 
-/**
- * Returns true if the aabb defined by Center and Extents is fully in front of the plane.
- */
-bool IsAabbInFrontOfPlane(float3 Center, float3 Extents, float4 Plane)
-{
-	float Dist = dot(float4(Center, 1.0), Plane);
-	float Radius = dot(Extents, abs(Plane.xyz));
-	return Dist > Radius;
-}
-
-/**
- * Approximate cone / aabb test that creates a single separating plane that lies in the cone on the side facing the centre of the Aabb
- * Returns false if the Aabb is outside (entirely on the positive side) of this plane.
- * Returns true otherwise, only works for 'acute angled' cones, where the angle is < 90 degrees.
- * Is approximate, in that it can yield false negatives, i.e., that an Aabb may be actually outside, but the test still returns false.
- * Since the intended use is to cull light cones, this is acceptable whereas false positives would cause glitches.
- */
-bool IsAabbOutsideInfiniteAcuteConeApprox(float3 ConeVertex, float3 ConeAxis, float TanConeAngle, float3 AabbCentre, float3 AabbExt)
-{
-	// 1. find plane (well, base) in which normal lies, and which is perpendicular to axis and centre of aabb.
-	float3 D = AabbCentre - ConeVertex;
-
-	// perpendicular to cone axis in plane of cone axis and aabb centre.
-	float3 M = -normalize(cross(cross(D, ConeAxis), ConeAxis));
-	float3 N = -TanConeAngle * ConeAxis + M;
-	float4 Plane = float4(N, 0.0);
-
-	return IsAabbInFrontOfPlane(D, AabbExt, Plane);
-}
-
-bool OverlapsLight(uint LocalLightIndex, FCellBounds CellBounds, out bool bIsRectLight, out bool bIsTexturedLight)
+bool DoesLightOverlapCell(uint LocalLightIndex, FCellBounds CellBounds, inout bool bIsRectLight, inout bool bIsTexturedLight)
 {
 	checkSlow(LocalLightIndex < NumLocalLights);
 
-	float4 LightPositionAndRadius = LightViewSpacePositionAndRadius[LocalLightIndex];
-	float3 ViewSpaceLightPosition = LightPositionAndRadius.xyz;
-	float LightRadius = LightPositionAndRadius.w;
-	float BoxDistanceSq = ComputeSquaredDistanceFromBoxToPoint(CellBounds.ViewCenter, CellBounds.ViewExtent, ViewSpaceLightPosition);
-	if (BoxDistanceSq < LightRadius * LightRadius)
-	{
-		float4 ViewSpaceDirAndPreprocAngle = LightViewSpaceDirAndPreprocAngle[LocalLightIndex];
-		bIsRectLight = asuint(ViewSpaceDirAndPreprocAngle.w) & 0x1;
-		bool bUseTightRectLightCulling = asuint(ViewSpaceDirAndPreprocAngle.w) & 0x2;
-		bIsTexturedLight = asuint(ViewSpaceDirAndPreprocAngle.w) & 0x4;
-
-		bool bPassEstimatedWeightTest = true;
-
-		if (LocalLightIndex >= StochasticLightingSupportedStartIndex)
-		{
-			const float4 LightWeightEstimate = LightViewSpaceWeightEstimate[LocalLightIndex];
-			const float LightPower = LightWeightEstimate.x;
-			const float LightFalloffExponent = LightWeightEstimate.y;
-
-			float EstimatedWeight = EstimateLocalLight(
-				BoxDistanceSq,
-				LightPower,
-				1.0f / LightRadius,	
-				LightFalloffExponent);
-
-			bPassEstimatedWeightTest = EstimatedWeight >= MinSampleWeightEstimate;
-		}
-
-		bool bPassSpotLightTest = true;
-		bool bPassRectLightTest = true;
-
-		if (bPassEstimatedWeightTest)
-		{
-			#if REFINE_SPOTLIGHT_BOUNDS
-			{
-				float TanConeAngle = asfloat(asuint(ViewSpaceDirAndPreprocAngle.w) & 0xFFFFFFF8);
-
-				// Set to 0 for non-acute cones, or non-spot lights.
-				if (TanConeAngle > 0.0f)
-				{
-					float3 ViewSpaceLightDirection = -ViewSpaceDirAndPreprocAngle.xyz;
-					bPassSpotLightTest = !IsAabbOutsideInfiniteAcuteConeApprox(ViewSpaceLightPosition, ViewSpaceLightDirection, TanConeAngle, CellBounds.ViewCenter, CellBounds.ViewExtent);
-				}
-			}
-			#endif // REFINE_SPOTLIGHT_BOUNDS
-
-			if(REFINE_RECTLIGHT_BOUNDS)
-			{
-				if (bIsRectLight)
-				{
-					float3 D = CellBounds.ViewCenter - ViewSpaceLightPosition;
-					float4 Plane = float4(ViewSpaceDirAndPreprocAngle.xyz, 0.0);
-
-					bPassRectLightTest = !IsAabbInFrontOfPlane(D, CellBounds.ViewExtent, Plane);
-
-					if(bPassRectLightTest && bUseTightRectLightCulling)
-					{
-						for (uint PlaneIndex = 0; PlaneIndex < NUM_PLANES_PER_RECT_LIGHT; PlaneIndex++)
-						{
-							if (IsAabbInFrontOfPlane(CellBounds.ViewCenter, CellBounds.ViewExtent, LightViewSpaceRectPlanes[LocalLightIndex * NUM_PLANES_PER_RECT_LIGHT + PlaneIndex]))
-							{
-								bPassRectLightTest = false;
-							}
-						}
-					}
-				}
-			}
-		}
-
-		return bPassEstimatedWeightTest && bPassSpotLightTest && bPassRectLightTest;
-	}
-
-
-	bIsRectLight = false;
-	bIsTexturedLight = false;
-
-	return false;
+	return DoesLightOverlapAabb(
+		LightViewSpacePositionAndRadius,
+		LightViewSpaceDirAndPreprocAngle,
+		LightViewSpaceRectPlanes,
+		LightViewSpaceWeightEstimate,
+		LocalLightIndex,
+		CellBounds.ViewCenter,
+		CellBounds.ViewExtent,
+		/*bTestWeightEstimate*/ LocalLightIndex >= StochasticLightingSupportedStartIndex,
+		MinSampleWeightEstimate,
+		REFINE_SPOTLIGHT_BOUNDS,
+		REFINE_RECTLIGHT_BOUNDS,
+		bIsRectLight,
+		bIsTexturedLight);
 }
 
 bool OverlapsReflectionCapture(uint ReflectionCaptureIndex, FCellBounds CellBounds)
@@ -433,9 +338,9 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 	{
 		uint LocalLightIndex = GetPrimitiveIndex(LocalLightArrayView, Index);
 
-		bool bIsRectLight;
-		bool bIsTexturedLight;
-		bool bOverlapsLight = OverlapsLight(LocalLightIndex, CellBounds, bIsRectLight, bIsTexturedLight);
+		bool bIsRectLight = false;
+		bool bIsTexturedLight = false;
+		bool bOverlapsLight = DoesLightOverlapCell(LocalLightIndex, CellBounds, bIsRectLight, bIsTexturedLight);
 
 		if (bOverlapsLight)
 		{
@@ -730,12 +635,12 @@ void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBo
 		const uint Index = GroupBaseIndex + ThreadIndex;
 		const uint LocalLightIndex = Index < LocalLightArrayView.Num ? GetPrimitiveIndex(LocalLightArrayView, Index) : 0xFFFFFFFF;
 
-		bool bIsRectLight;
-		bool bIsTexturedLight;
+		bool bIsRectLight = false;
+		bool bIsTexturedLight = false;
 		bool bOverlapsLight = LocalLightIndex < NumLocalLights;
 		if (bOverlapsLight)
 		{
-			bOverlapsLight = OverlapsLight(LocalLightIndex, CellBounds, bIsRectLight, bIsTexturedLight);
+			bOverlapsLight = DoesLightOverlapCell(LocalLightIndex, CellBounds, bIsRectLight, bIsTexturedLight);
 		}
 		
 		// NOTE: Cannot be under any divergent branching!
