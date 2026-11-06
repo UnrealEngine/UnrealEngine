@@ -2,6 +2,7 @@
 
 #include "Cooker/GlobalCookArtifact.h"
 
+#include "Algo/Sort.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -12,6 +13,8 @@
 #include "Cooker/CookArtifactReader.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "RHIStrings.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
@@ -44,6 +47,7 @@ static const TCHAR* TEXT_CookSettings(TEXT("CookSettings"));
 static const TCHAR* TEXT_CookInProgress(TEXT("CookInProgress"));
 static FName ExecutableHashName(TEXT("ExecutableHash"));
 static FName ExecutableHashInvalidModuleName(TEXT("ExecutableHashInvalidModule"));
+static FName NAME_TargetedShaderFormats(TEXT("TargetedShaderFormats"));
 
 // TODO: Move into GlobalCookArtifact.cpp after review
 FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, const ITargetPlatform* TargetPlatform)
@@ -124,6 +128,34 @@ FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, c
 		CookSettingStrings.Add(NAME_CookMode, TEXT("CookOnTheFly"));
 	}
 
+	// Packages record the shader formats they were cooked for, not the formats the platform targets now, so adding or
+	// removing a targeted format (a web tier) changes no package key. Store the targeted formats so that a change
+	// requests a full recook. Web shader platforms only for now; other platforms keep their settings unchanged.
+	if (TargetPlatform)
+	{
+		TArray<FName> TargetedShaderFormats;
+		TargetPlatform->GetAllTargetedShaderFormats(TargetedShaderFormats);
+		const bool bTargetsWebShaderPlatform = TargetedShaderFormats.ContainsByPredicate([](FName Format)
+			{
+				const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(Format);
+				return ShaderPlatform != SP_NumPlatforms && IsWebGPUShaderPlatform(ShaderPlatform);
+			});
+		if (bTargetsWebShaderPlatform)
+		{
+			Algo::Sort(TargetedShaderFormats, FNameLexicalLess());
+			TStringBuilder<256> FormatsString;
+			for (FName Format : TargetedShaderFormats)
+			{
+				if (FormatsString.Len() > 0)
+				{
+					FormatsString << TEXT(",");
+				}
+				FormatsString << Format;
+			}
+			CookSettingStrings.Add(NAME_TargetedShaderFormats, FString(FormatsString.ToView()));
+		}
+	}
+
 	CookSettingStrings.Add(FName(TEXT_CookInProgress), TEXT("true"));
 
 	FConfigSection ConfigSection;
@@ -170,6 +202,19 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 				*TargetPlatform->PlatformName(), *CurrentSetting.Key.ToString(),
 				PreviousSetting ? *PreviousSetting->GetValue() : TEXT(""),
 				*CurrentSetting.Value.GetValue());
+			Context.RequestFullRecook(true);
+			return;
+		}
+	}
+
+	// TargetedShaderFormats is written only for targets with a web shader platform, so a target that stops targeting
+	// one drops the key; the loop above compares only current keys, so check that removal here.
+	if (!CurrentSettings->Contains(NAME_TargetedShaderFormats))
+	{
+		if (const FConfigValue* PreviousFormats = PreviousSettings->Find(NAME_TargetedShaderFormats))
+		{
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because %ls has changed. Old: %ls, New: %ls. Clearing previously cooked packages.",
+				*TargetPlatform->PlatformName(), *NAME_TargetedShaderFormats.ToString(), *PreviousFormats->GetValue(), TEXT(""));
 			Context.RequestFullRecook(true);
 			return;
 		}
