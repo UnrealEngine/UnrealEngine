@@ -2,17 +2,27 @@
 
 #include "AIAssistantHostServices.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "IModelContextProtocolModule.h"
+#include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Base64.h"
+#include "Misc/ObjectThumbnail.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
+#include "ObjectTools.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantTestFlags.h"
@@ -270,6 +280,106 @@ void FAIAssistantHostServicesTest::Define()
 			AddExpectedMessagePlain(TEXT("File not found"), ELogVerbosity::Warning);
 			const FString SavedDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
 			CreateEditorWebApplicationHostServices().RevealFile(SavedDir / TEXT("AIAssistantTests/Missing.txt"));
+		});
+	});
+
+	Describe(TEXT("GetAssetInfo"), [this]
+	{
+		It(TEXT("reports nothing for a path that names no asset"), [this]
+		{
+			FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+			TestFalse(TEXT("MissingAssetInfo"), HostServices.GetAssetInfo(TEXT("/Game/AIAssistantTests/MissingAsset")).IsSet());
+		});
+
+		It(TEXT("reports nothing for a path that is not an asset path"), [this]
+		{
+			FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+			TestFalse(TEXT("InvalidPathAssetInfo"), HostServices.GetAssetInfo(TEXT("not a path")).IsSet());
+		});
+
+		It(TEXT("reports an asset's type and its package thumbnail as an opaque PNG"), [this]
+		{
+			UObject* Asset = FSoftObjectPath(TEXT("/Engine/EngineMaterials/DefaultMaterial.DefaultMaterial")).TryLoad();
+			if (!TestNotNull(TEXT("Asset"), Asset))
+			{
+				return;
+			}
+			UPackage* Package = Asset->GetPackage();
+			const FString FullName = Asset->GetFullName();
+			TOptional<FObjectThumbnail> PreviousThumbnail;
+			if (const FObjectThumbnail* CachedThumbnail = ThumbnailTools::GetThumbnailForObject(Asset))
+			{
+				PreviousThumbnail = *CachedThumbnail;
+			}
+			ON_SCOPE_EXIT
+			{
+				if (PreviousThumbnail.IsSet())
+				{
+					ThumbnailTools::CacheThumbnail(FullName, &PreviousThumbnail.GetValue(), Package);
+				}
+				else
+				{
+					Package->AccessThumbnailMap().Remove(FName(*UClass::ConvertFullNameToShortTypeFullName(FullName)));
+				}
+			};
+
+			// Two BGRA pixels with alpha left at zero, as some thumbnail renderers leave it.
+			FObjectThumbnail Thumbnail;
+			Thumbnail.SetImageSize(2, 1);
+			Thumbnail.AccessImageData() = { 10, 20, 30, 0, 40, 50, 60, 0 };
+			ThumbnailTools::CacheThumbnail(FullName, &Thumbnail, Package);
+
+			const TOptional<FAssistantAssetInfo> Info = CreateEditorWebApplicationHostServices().GetAssetInfo(TEXT("/Engine/EngineMaterials/DefaultMaterial"));
+			if (!TestTrue(TEXT("AssetInfo"), Info.IsSet()))
+			{
+				return;
+			}
+			TestEqual(TEXT("FullPath"), Info->FullPath, FString(TEXT("/Engine/EngineMaterials/DefaultMaterial")));
+			TestEqual(TEXT("AssetType"), Info->AssetType, FString(TEXT("Material")));
+			const FString DataUrlPrefix = TEXT("data:image/png;base64,");
+			if (!TestTrue(TEXT("PngDataUrl"), Info->Thumbnail.StartsWith(DataUrlPrefix)))
+			{
+				return;
+			}
+			TArray<uint8> Png;
+			FImage Image;
+			if (!TestTrue(TEXT("Base64"), FBase64::Decode(Info->Thumbnail.RightChop(DataUrlPrefix.Len()), Png))
+				|| !TestTrue(TEXT("Png"), FImageUtils::DecompressImage(Png.GetData(), Png.Num(), Image))
+				|| !TestEqual(TEXT("Width"), Image.SizeX, 2)
+				|| !TestEqual(TEXT("Height"), Image.SizeY, 1)
+				|| !TestTrue(TEXT("BGRA8"), Image.Format == ERawImageFormat::BGRA8))
+			{
+				return;
+			}
+			const TArrayView64<FColor> Pixels = Image.AsBGRA8();
+			TestEqual(TEXT("FirstPixel"), Pixels[0], FColor(30, 20, 10, 255));
+			TestEqual(TEXT("SecondPixel"), Pixels[1], FColor(60, 50, 40, 255));
+		});
+
+		It(TEXT("reports the in-memory thumbnail of an asset that has never been saved"), [this]
+		{
+			UPackage* Package = CreatePackage(TEXT("/Game/AIAssistantTests/UnsavedThumbnailMaterial"));
+			UMaterial* Asset = NewObject<UMaterial>(Package, TEXT("UnsavedThumbnailMaterial"), RF_Public | RF_Standalone | RF_Transient);
+			FAssetRegistryModule::AssetCreated(Asset);
+			ON_SCOPE_EXIT
+			{
+				FAssetRegistryModule::AssetDeleted(Asset);
+				Asset->ClearFlags(RF_Public | RF_Standalone);
+				Asset->MarkAsGarbage();
+				Package->MarkAsGarbage();
+			};
+
+			FObjectThumbnail Thumbnail;
+			Thumbnail.SetImageSize(1, 1);
+			Thumbnail.AccessImageData() = { 10, 20, 30, 255 };
+			ThumbnailTools::CacheThumbnail(Asset->GetFullName(), &Thumbnail, Package);
+
+			const TOptional<FAssistantAssetInfo> Info = CreateEditorWebApplicationHostServices().GetAssetInfo(TEXT("/Game/AIAssistantTests/UnsavedThumbnailMaterial"));
+			if (!TestTrue(TEXT("AssetInfo"), Info.IsSet()))
+			{
+				return;
+			}
+			TestTrue(TEXT("PngDataUrl"), Info->Thumbnail.StartsWith(TEXT("data:image/png;base64,")));
 		});
 	});
 }

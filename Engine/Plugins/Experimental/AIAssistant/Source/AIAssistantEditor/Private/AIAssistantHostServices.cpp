@@ -16,12 +16,16 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IContentBrowserSingleton.h"
+#include "ImageUtils.h"
 #include "IModelContextProtocolModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/Base64.h"
+#include "Misc/ObjectThumbnail.h"
 #include "Misc/Paths.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
+#include "ObjectTools.h"
 #include "PlatformHttp.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
@@ -33,6 +37,7 @@
 
 #include "AIAssistantAgentUndoStagingBackend.h"
 #include "AIAssistantEditorHostSignIn.h"
+#include "AIAssistantExternalAgent.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantSandboxManager.h"
 #include "AIAssistantToolset.h"
@@ -168,6 +173,68 @@ namespace UE::AIAssistant
 			FPaths::MakePlatformFilename(Path);
 			FPlatformProcess::ExploreFolder(*Path);
 		}
+
+		// The asset's thumbnail as a PNG data URL, or empty when it has none. A loaded asset uses its in-memory thumbnail, as
+		// the Content Browser shows, which can be newer than the saved one and is the only one an unsaved asset has; otherwise
+		// it is read from the package file. Neither loads the asset.
+		FString GetThumbnailDataUrl(const FAssetData& Data)
+		{
+			const FObjectThumbnail* Thumbnail = nullptr;
+			if (UObject* LoadedAsset = Data.FastGetAsset(false))
+			{
+				Thumbnail = ThumbnailTools::GetThumbnailForObject(LoadedAsset);
+			}
+			const FName FullName(*Data.GetFullName());
+			FThumbnailMap Thumbnails;
+			if ((!Thumbnail || Thumbnail->IsEmpty()) && ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ FullName }, Thumbnails))
+			{
+				Thumbnail = Thumbnails.Find(FullName);
+			}
+			if (!Thumbnail || Thumbnail->IsEmpty())
+			{
+				return FString();
+			}
+			// The image data is BGRA, which is FColor's layout. Some thumbnails leave alpha at zero, which a PNG would
+			// show as fully transparent.
+			const TArray<uint8>& ImageData = Thumbnail->GetUncompressedImageData();
+			TArray<FColor> Pixels;
+			Pixels.SetNumUninitialized(ImageData.Num() / sizeof(FColor));
+			FMemory::Memcpy(Pixels.GetData(), ImageData.GetData(), Pixels.Num() * sizeof(FColor));
+			for (FColor& Pixel : Pixels)
+			{
+				Pixel.A = 255;
+			}
+			TArray64<uint8> Png;
+			FImageUtils::PNGCompressImageArray(Thumbnail->GetImageWidth(), Thumbnail->GetImageHeight(), Pixels, Png);
+			if (Png.IsEmpty())
+			{
+				return FString();
+			}
+			return TEXT("data:image/png;base64,") + FBase64::Encode(Png.GetData(), static_cast<uint32>(Png.Num()));
+		}
+
+		TOptional<FAssistantAssetInfo> GetAssetInfo(const FString& AssetPath)
+		{
+			// Accepts the same paths as RevealAsset. A subobject reports its asset's details.
+			FString FailureReason;
+			const FSoftObjectPath ObjectPath(EditorScriptingHelpers::ConvertAnyPathToSubObjectPath(AssetPath, FailureReason));
+			if (ObjectPath.IsNull())
+			{
+				return {};
+			}
+			IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+			const FAssetData Data = AssetRegistry.GetAssetByObjectPath(
+				AssetRegistry.GetRedirectedObjectPath(ObjectPath).GetWithoutSubPath());
+			if (!Data.IsValid())
+			{
+				return {};
+			}
+			FAssistantAssetInfo Info;
+			Info.FullPath = AssetPath;
+			Info.AssetType = Data.AssetClassPath.GetAssetName().ToString();
+			Info.Thumbnail = GetThumbnailDataUrl(Data);
+			return Info;
+		}
 	}
 
 	FWebHostServices CreateEditorWebApplicationHostServices()
@@ -214,6 +281,17 @@ namespace UE::AIAssistant
 		HostServices.FindEditorMcpServers = FindEditorMcpServersRawJson;
 		HostServices.RevealFolder = RevealFolder;
 		HostServices.RevealFile = RevealFile;
+		HostServices.GetAssetInfo = GetAssetInfo;
+
+		HostServices.GetAvailableAgents = [](const TOptional<FExternalAgentLaunch>& RunningAgent) -> FAvailableAgents
+		{
+			return GetAvailableAgents(RunningAgent);
+		};
+		// The page can only ask: an external agent starts once the user confirms it in the editor.
+		HostServices.SelectAgent = [](const FString& AgentId)
+		{
+			RequestAgentSelection(AgentId);
+		};
 		return HostServices;
 	}
 

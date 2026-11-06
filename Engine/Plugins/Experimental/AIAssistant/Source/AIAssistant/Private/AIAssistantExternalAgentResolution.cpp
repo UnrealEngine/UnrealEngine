@@ -10,22 +10,20 @@ namespace UE::AIAssistant
 {
 	FConfig ResolveExternalAgent(FConfig Config, const TOptional<FExternalAgentLaunch>& SettingsAgent)
 	{
-		if (Config.Agent.IsSet())
-		{
-			return Config;
-		}
-		if (SettingsAgent.IsSet())
+		if (!Config.Agent.IsSet() && SettingsAgent.IsSet())
 		{
 			FAgentConfig Agent;
 			Agent.Command = SettingsAgent->Command;
 			Agent.Arguments = SettingsAgent->Arguments;
 			Config.Agent = MoveTemp(Agent);
 		}
-		Config.MainUrl = SetExternalAgentModeUrlParameter(Config.MainUrl, SettingsAgent.IsSet());
+		// Pages boot from the editor's agent report, so main_url carries no mode parameter, not even
+		// one written into the configuration by hand.
+		Config.MainUrl = RemoveExternalAgentModeUrlParameter(Config.MainUrl);
 		return Config;
 	}
 
-	FString SetExternalAgentModeUrlParameter(const FString& Url, bool bEnabled)
+	FString RemoveExternalAgentModeUrlParameter(const FString& Url)
 	{
 		FString BeforeFragment = Url;
 		FString Fragment;
@@ -48,13 +46,9 @@ namespace UE::AIAssistant
 			(void)Part.Split(TEXT("="), &Name, nullptr);
 			return IsExternalAgentModeRequested(TEXT("?") + Name + TEXT("=1"));
 		});
-		if (Removed == 0 && !bEnabled)
+		if (Removed == 0)
 		{
 			return Url;
-		}
-		if (bEnabled)
-		{
-			Parts.Add(ExternalAgentModeUrlParameter + TEXT("=1"));
 		}
 		return Parts.IsEmpty()
 			? Path + Fragment

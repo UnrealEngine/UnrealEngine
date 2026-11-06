@@ -9,11 +9,10 @@
 
 namespace UE::AIAssistant
 {
-	// Preserves Config, including its URL, when it names an agent. Otherwise, SettingsAgent
-	// supplies the command and determines whether the URL enables external-agent mode.
+	// Preserves the agent Config names, and otherwise takes the command from SettingsAgent. Removes
+	// any external-agent mode parameter from the URL: pages boot from the editor's agent report.
 	FConfig ResolveExternalAgent(FConfig Config, const TOptional<FExternalAgentLaunch>& SettingsAgent);
 
-	// Removes every external-agent mode parameter from the query, then appends one set to "1"
-	// when enabled. The fragment stays at the end.
-	FString SetExternalAgentModeUrlParameter(const FString& Url, bool bEnabled);
+	// Removes every external-agent mode parameter from the query. The fragment stays at the end.
+	FString RemoveExternalAgentModeUrlParameter(const FString& Url);
 }

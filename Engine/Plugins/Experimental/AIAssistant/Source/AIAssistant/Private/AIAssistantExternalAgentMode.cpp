@@ -87,6 +87,18 @@ namespace UE::AIAssistant
 			return Url.Left(End);
 		}
 
+		// The path of a file URL after its authority, with a Windows drive letter capitalized as
+		// the browser reports it.
+		FString GetFilePath(const FString& Url, const FString& UrlBase)
+		{
+			FString Path = WithoutQueryOrFragment(Url).Mid(UrlBase.Len());
+			if (Path.Len() >= 3 && Path[0] == TEXT('/') && FChar::IsAlpha(Path[1]) && Path[2] == TEXT(':'))
+			{
+				Path[1] = FChar::ToUpper(Path[1]);
+			}
+			return Path;
+		}
+
 		// The page router can omit the directory's trailing slash.
 		bool IsInsideMainPageDirectory(const FString& MainUrl, const FString& Url)
 		{
@@ -123,7 +135,70 @@ namespace UE::AIAssistant
 
 	bool IsAgentProcessHostEnabled(const FConfig& Config)
 	{
-		return IsExternalAgentModeRequested(Config.MainUrl) && Config.Agent.IsSet();
+		return Config.Agent.IsSet() && CanMainUrlUseAgents(Config.MainUrl);
+	}
+
+	bool CanMainUrlUseAgents(const FString& MainUrl)
+	{
+		// IsSecureProtocol compares the scheme ignoring case.
+		const TOptional<bool> bIsSecure = FPlatformHttp::IsSecureProtocol(MainUrl);
+		if (bIsSecure.IsSet())
+		{
+			if (bIsSecure.GetValue())
+			{
+				return true;
+			}
+			// Plain HTTP is safe only from this machine, where nothing on the network can change
+			// the page on its way to the panel. GetUrlDomain keeps user information such as
+			// localhost:pw@ in http://localhost:pw@example.com/, which the browser would send to
+			// example.com, so read the authority here and refuse any with user information.
+			const int32 AuthorityStart = MainUrl.Find(TEXT("://")) + 3;
+			int32 AuthorityEnd = AuthorityStart;
+			while (AuthorityEnd < MainUrl.Len() && MainUrl[AuthorityEnd] != TEXT('/')
+				&& MainUrl[AuthorityEnd] != TEXT('?') && MainUrl[AuthorityEnd] != TEXT('#'))
+			{
+				++AuthorityEnd;
+			}
+			const FString Authority = MainUrl.Mid(AuthorityStart, AuthorityEnd - AuthorityStart);
+			if (Authority.Contains(TEXT("@")))
+			{
+				return false;
+			}
+			FString Host = Authority;
+			Authority.Split(TEXT(":"), &Host, nullptr);
+			return Host.Equals(TEXT("localhost"), ESearchCase::IgnoreCase) || Host == TEXT("127.0.0.1");
+		}
+		// Not file URLs: a path can name a network drive or share whose pages others can change.
+		return false;
+	}
+
+	bool IsMainPageUrl(const FString& MainUrl, const FString& Url)
+	{
+		// Compare scheme and authority as written, ignoring case. Equivalent spellings such as
+		// an explicit default port can differ, causing the link to open in the system browser.
+		const FString MainUrlBase = FPlatformHttp::GetUrlBase(MainUrl);
+		if (!FPlatformHttp::GetUrlBase(Url).Equals(MainUrlBase, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+		// A site can serve pages that other people write, so allow only the main page's directory.
+		// Outside the web, a URL's authority such as file://localhost spans a whole file system,
+		// so allow only the main page itself.
+		// IsSecureProtocol compares the scheme with TStringView's operator==, which ignores case, so
+		// a main_url such as HTTPS://... also gets the directory rule.
+		if (FPlatformHttp::IsSecureProtocol(MainUrl).IsSet())
+		{
+			return IsInsideMainPageDirectory(MainUrl, Url);
+		}
+		// The scheme and authority matched above. A volume can tell paths apart by case alone, so
+		// compare the rest exactly. The browser capitalizes only a drive letter.
+		return GetFilePath(Url, FPlatformHttp::GetUrlBase(Url)).Equals(
+			GetFilePath(MainUrl, MainUrlBase), ESearchCase::CaseSensitive);
+	}
+
+	bool IsAgentSelectionAllowed(const FConfig* Config, const FString& PageUrl)
+	{
+		return Config != nullptr && IsMainPageUrl(Config->MainUrl, PageUrl);
 	}
 
 	EMainFrameNavigation GetMainFrameNavigation(const FConfig& Config, const FString& Url)
@@ -132,24 +207,7 @@ namespace UE::AIAssistant
 		{
 			return EMainFrameNavigation::Allow;
 		}
-		// Compare scheme and authority as written, ignoring case. Equivalent spellings such as
-		// an explicit default port can differ, causing the link to open in the system browser.
-		const FString MainUrlBase = FPlatformHttp::GetUrlBase(Config.MainUrl);
-		bool bSameSite =
-			FPlatformHttp::GetUrlBase(Url).Equals(MainUrlBase, ESearchCase::IgnoreCase);
-		// A site can serve pages that other people write, so allow only the main page's directory.
-		// Outside the web, a URL's authority such as file://localhost spans a whole file system,
-		// so allow only the main page itself.
-		if (bSameSite && FPlatformHttp::IsSecureProtocol(Config.MainUrl).IsSet())
-		{
-			bSameSite = IsInsideMainPageDirectory(Config.MainUrl, Url);
-		}
-		else if (bSameSite)
-		{
-			bSameSite = WithoutQueryOrFragment(Url).Equals(
-				WithoutQueryOrFragment(Config.MainUrl), ESearchCase::IgnoreCase);
-		}
-		if (bSameSite || Url == TEXT("about:blank"))
+		if (IsMainPageUrl(Config.MainUrl, Url) || Url == TEXT("about:blank"))
 		{
 			return EMainFrameNavigation::Allow;
 		}

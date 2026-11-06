@@ -870,6 +870,120 @@ void FAIAssistantWebApiTest::Define()
 		});
 	}
 
+	Describe(TEXT("RegisterOnAssetInfoRequest"), [this]
+	{
+		It(TEXT("registers the callback without invoking it"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Future = WebApi->RegisterOnAssetInfoRequest(
+				[&CallCount](TArray<FString> AssetPaths)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetInfoRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("RegisterOnAssetInfoRequest_NoCalls"), CallCount, 0);
+		});
+
+		It(TEXT("delivers the requested paths when the callback is invoked"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			TArray<FString> ActualPaths;
+			auto Result = WebApi->RegisterOnAssetInfoRequest(
+				[&ActualPaths](TArray<FString> AssetPaths)
+				{
+					ActualPaths = MoveTemp(AssetPaths);
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetInfoRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"fullPaths":["/Game/A.A","/Game/B"]})js"), false);
+			TestEqual(
+				TEXT("RegisterOnAssetInfoRequest_Paths"),
+				ActualPaths,
+				TArray<FString>{ TEXT("/Game/A.A"), TEXT("/Game/B") });
+		});
+
+		It(TEXT("stops delivering after UnregisterOnAssetInfoRequest"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnAssetInfoRequest(
+				[&CallCount](TArray<FString> AssetPaths)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetInfoRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"fullPaths":["/Game/A.A"]})js"), false);
+
+			WebApi->UnregisterOnAssetInfoRequest(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnAssetInfoRequest"),
+				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"fullPaths":["/Game/B.B"]})js"), false);
+			TestEqual(TEXT("UnregisterOnAssetInfoRequest_CallCount"), CallCount, 1);
+		});
+	});
+
+	Describe(TEXT("SetAssetInfo"), [this]
+	{
+		// The expected JSON is spelled out, as for ConsumeDragAndDropPayload, so this pins the key
+		// names the frontend reads (AssetInfo in interfaces/eda_api.ts).
+		It(TEXT("calls setAssetInfo with each asset's path, type, and thumbnail"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FAssetInfoPayload Payload;
+			FAssistantAssetInfo& Info = Payload.Assets.AddDefaulted_GetRef();
+			Info.FullPath = TEXT("/Game/Materials/MyMaterial");
+			Info.AssetType = TEXT("Material");
+			Info.Thumbnail = TEXT("data:image/png;base64,AAAA");
+
+			WebApi->SetAssetInfo(Payload);
+			TestTrue(TEXT("Expected setAssetInfo call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("setAssetInfo"),
+					TEXT(R"json({"assets":[{"fullPath":"/Game/Materials/MyMaterial",)json")
+					TEXT(R"json("assetType":"Material",)json")
+					TEXT(R"json("thumbnail":"data:image/png;base64,AAAA"}]})json")).IsValid());
+		});
+	});
 	Describe(TEXT("SetHostSignInState"), [this]
 	{
 		// The expected JSON is spelled out so this pins the key names the frontend reads.
@@ -1038,6 +1152,143 @@ void FAIAssistantWebApiTest::Define()
 
 			WebApi->InvokeCallback(HandlerId, TEXT("{}"), false);
 			TestEqual(TEXT("UnregisterOnHostSignInRequest_CallCount"), CallCount, 1);
+		});
+	});
+
+	Describe(TEXT("SetAvailableAgents"), [this]
+	{
+		// The expected JSON is spelled out so this pins the key names the frontend reads.
+		It(TEXT("calls setAvailableAgents with the agents, the selection and the lock"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FAvailableAgents Agents;
+			FAvailableAgent& Service = Agents.Agents.AddDefaulted_GetRef();
+			Service.Id = TEXT("eda");
+			Service.Label = TEXT("Epic Developer Assistant");
+			Service.Kind = TEXT("eda");
+			Service.bSelectable = true;
+			FAvailableAgent& Codex = Agents.Agents.AddDefaulted_GetRef();
+			Codex.Id = TEXT("codex");
+			Codex.Label = TEXT("Codex");
+			Codex.Kind = TEXT("acp");
+			Codex.bSelectable = false;
+			Codex.StatusText = TEXT("Install it");
+			Agents.SelectedId = TEXT("codex");
+			Agents.RequestedAgentId = TEXT("claude-code");
+			Agents.LockedReason = TEXT("Locked");
+
+			WebApi->SetAvailableAgents(Agents);
+			TestTrue(TEXT("Expected setAvailableAgents call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("setAvailableAgents"),
+					TEXT(R"json({"agents":[)json")
+					TEXT(R"json({"id":"eda","label":"Epic Developer Assistant","kind":"eda","selectable":true},)json")
+					TEXT(R"json({"id":"codex","label":"Codex","kind":"acp","selectable":false,"statusText":"Install it"}],)json")
+					TEXT(R"json("selectedId":"codex","requestedAgentId":"claude-code","lockedReason":"Locked"})json")).IsValid());
+		});
+
+		It(TEXT("omits the lock when the selector is not locked"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FAvailableAgents Agents;
+			Agents.SelectedId = TEXT("eda");
+			Agents.RequestedAgentId = TEXT("eda");
+
+			WebApi->SetAvailableAgents(Agents);
+			TestTrue(TEXT("Expected setAvailableAgents call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("setAvailableAgents"),
+					TEXT(R"json({"agents":[],"selectedId":"eda","requestedAgentId":"eda"})json")).IsValid());
+		});
+	});
+
+	Describe(TEXT("RegisterOnAgentSelect"), [this]
+	{
+		It(TEXT("registers the callback without invoking it"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnAgentSelect(
+				[&CallCount](FString AgentId)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAgentSelect"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("CallCount"), CallCount, 0);
+		});
+
+		It(TEXT("delivers the agent the user picks"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			TArray<FString> AgentIds;
+			auto Result = WebApi->RegisterOnAgentSelect(
+				[&AgentIds](FString AgentId)
+				{
+					AgentIds.Add(MoveTemp(AgentId));
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAgentSelect"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(HandlerId, TEXT(R"js({"id":"codex"})js"), false);
+			WebApi->InvokeCallback(HandlerId, TEXT(R"js({"id":"eda"})js"), false);
+			if (TestEqual(TEXT("NumAgentIds"), AgentIds.Num(), 2))
+			{
+				TestEqual(TEXT("AgentIds[0]"), AgentIds[0], FString(TEXT("codex")));
+				TestEqual(TEXT("AgentIds[1]"), AgentIds[1], FString(TEXT("eda")));
+			}
+		});
+
+		It(TEXT("stops delivering after UnregisterOnAgentSelect"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnAgentSelect(
+				[&CallCount](FString AgentId)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAgentSelect"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(HandlerId, TEXT(R"js({"id":"codex"})js"), false);
+
+			WebApi->UnregisterOnAgentSelect(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnAgentSelect"), *CallbackHandle).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(HandlerId, TEXT(R"js({"id":"eda"})js"), false);
+			TestEqual(TEXT("CallCount"), CallCount, 1);
 		});
 	});
 
