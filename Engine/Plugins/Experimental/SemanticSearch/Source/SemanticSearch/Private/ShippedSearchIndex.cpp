@@ -9,6 +9,9 @@
 
 #include "Containers/Map.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/ScopeRWLock.h"
+#include "Templates/SharedPointer.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -40,6 +43,22 @@ static void SerializeRecord(FArchive& Ar, FShippedIndexRecord& Record)
 	Ar << Record.Keywords;
 }
 
+/** Where the records the last load added are in the file, by asset index ID. */
+struct FShippedCaptionLookup
+{
+	FString Path;
+	TMap<int64, FShippedIndexRecordRange> RecordRanges;
+};
+
+static FRWLock GShippedCaptionLookupLock;
+static TSharedPtr<const FShippedCaptionLookup, ESPMode::ThreadSafe> GShippedCaptionLookup;
+
+static void SetShippedCaptionLookup(TSharedPtr<const FShippedCaptionLookup, ESPMode::ThreadSafe> Lookup)
+{
+	FWriteScopeLock Lock(GShippedCaptionLookupLock);
+	GShippedCaptionLookup = MoveTemp(Lookup);
+}
+
 FString GetShippedIndexPath()
 {
 	return FPaths::ProjectConfigDir() / TEXT("SemanticSearch") / TEXT("ShippedSearchIndex.bin");
@@ -69,7 +88,8 @@ bool WriteShippedIndex(const FString& Path, const FShippedIndexHeader& Header, T
 	return FFileHelper::SaveArrayToFile(Bytes, *Path, &IFileManager::Get(), FILEWRITE_EvenIfReadOnly);
 }
 
-bool ReadShippedIndex(const FString& Path, FShippedIndexHeader& OutHeader, TArray<FShippedIndexRecord>& OutRecords)
+bool ReadShippedIndex(const FString& Path, FShippedIndexHeader& OutHeader, TArray<FShippedIndexRecord>& OutRecords,
+	TArray<FShippedIndexRecordRange>* OutRecordRanges)
 {
 	TArray<uint8> Bytes;
 	if (!FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent))
@@ -102,14 +122,27 @@ bool ReadShippedIndex(const FString& Path, FShippedIndexHeader& OutHeader, TArra
 	}
 
 	OutRecords.SetNum(RecordCount);
-	for (FShippedIndexRecord& Record : OutRecords)
+	if (OutRecordRanges)
 	{
-		SerializeRecord(Reader, Record);
+		OutRecordRanges->SetNum(RecordCount);
+	}
+	for (int32 RecordIndex = 0; RecordIndex < RecordCount; ++RecordIndex)
+	{
+		const int64 RecordStart = Reader.Tell();
+		SerializeRecord(Reader, OutRecords[RecordIndex]);
 		if (Reader.IsError())
 		{
 			UE_LOGF(LogSemanticSearch, Warning, "Shipped index %ls is truncated or corrupt", *Path);
 			OutRecords.Reset();
+			if (OutRecordRanges)
+			{
+				OutRecordRanges->Reset();
+			}
 			return false;
+		}
+		if (OutRecordRanges)
+		{
+			(*OutRecordRanges)[RecordIndex] = { RecordStart, static_cast<int32>(Reader.Tell() - RecordStart) };
 		}
 	}
 	return true;
@@ -144,6 +177,9 @@ static void AddShippedIndex(int32 ExpectedDimension)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddShippedIndex);
 
+	// Captions come only from records this load adds
+	SetShippedCaptionLookup(nullptr);
+
 	const FString Path = GetShippedIndexPath();
 	if (!FPaths::FileExists(Path))
 	{
@@ -153,7 +189,8 @@ static void AddShippedIndex(int32 ExpectedDimension)
 
 	FShippedIndexHeader Header;
 	TArray<FShippedIndexRecord> Records;
-	if (!ReadShippedIndex(Path, Header, Records))
+	TArray<FShippedIndexRecordRange> RecordRanges;
+	if (!ReadShippedIndex(Path, Header, Records, &RecordRanges))
 	{
 		return;
 	}
@@ -173,6 +210,10 @@ static void AddShippedIndex(int32 ExpectedDimension)
 		return;
 	}
 
+	TSharedRef<FShippedCaptionLookup, ESPMode::ThreadSafe> CaptionLookup = MakeShared<FShippedCaptionLookup, ESPMode::ThreadSafe>();
+	CaptionLookup->Path = Path;
+	CaptionLookup->RecordRanges.Reserve(Records.Num());
+
 	// Records for an index that replaces this one (e.g. after a provider change) are dropped by the index
 	const uint32 IndexId = Index.GetIndexId();
 
@@ -182,8 +223,9 @@ static void AddShippedIndex(int32 ExpectedDimension)
 	int32 NumMalformed = 0;
 	TSet<int64> AddedIDs;
 	AddedIDs.Reserve(Records.Num());
-	for (FShippedIndexRecord& Record : Records)
+	for (int32 RecordIndex = 0; RecordIndex < Records.Num(); ++RecordIndex)
 	{
+		FShippedIndexRecord& Record = Records[RecordIndex];
 		if (IsEngineExitRequested() || !ISemanticSearchModule::IsEnabled())
 		{
 			return;
@@ -202,12 +244,15 @@ static void AddShippedIndex(int32 ExpectedDimension)
 			continue;
 		}
 
-		AddedIDs.Add(GetAssetIndexID(Asset));
+		const int64 AssetID = GetAssetIndexID(Asset);
+		AddedIDs.Add(AssetID);
+		CaptionLookup->RecordRanges.Add(AssetID, RecordRanges[RecordIndex]);
 		// Shipped records always target the live index. AddQuantized replaces the cached entry for the same asset, and
 		// the index keeps only visible entries resident, so hidden records are added too and appear when visibility changes.
 		Index.AddQuantized(MoveTemp(Asset), MoveTemp(Record.Codes), MoveTemp(Record.Caption), MoveTemp(Record.Keywords), IndexId);
 	}
 
+	SetShippedCaptionLookup(MoveTemp(CaptionLookup));
 	UE_LOGF(LogSemanticSearch, Log, "Added %d assets from shipped index %ls (%d not in the asset registry, %d malformed)",
 		AddedIDs.Num(), *Path, NumMissing, NumMalformed);
 
@@ -250,6 +295,46 @@ UE::Tasks::FTask LaunchAddShippedIndex(int32 ExpectedDimension, const UE::Tasks:
 			AddShippedIndex(ExpectedDimension);
 		},
 		Prerequisite, UE::Tasks::ETaskPriority::BackgroundNormal);
+}
+
+bool TryGetShippedCaption(const FAssetData& Asset, FString& OutCaption, TArray<FString>& OutKeywords)
+{
+	TSharedPtr<const FShippedCaptionLookup, ESPMode::ThreadSafe> Lookup;
+	{
+		FReadScopeLock Lock(GShippedCaptionLookupLock);
+		Lookup = GShippedCaptionLookup;
+	}
+	if (!Lookup)
+	{
+		return false;
+	}
+	const FShippedIndexRecordRange* Range = Lookup->RecordRanges.Find(GetAssetIndexID(Asset));
+	if (!Range)
+	{
+		return false;
+	}
+
+	TArray<uint8> Bytes;
+	Bytes.SetNumUninitialized(Range->Size);
+	{
+		TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Lookup->Path));
+		if (!File || !File->Seek(Range->Offset) || !File->Read(Bytes.GetData(), Bytes.Num()))
+		{
+			return false;
+		}
+	}
+
+	FMemoryReader Reader(Bytes, /*bIsPersistent=*/true);
+	FShippedIndexRecord Record;
+	SerializeRecord(Reader, Record);
+	// The file can be replaced after it was loaded, so the record must still be this asset's
+	if (Reader.IsError() || Record.ObjectPath != Asset.GetObjectPathString())
+	{
+		return false;
+	}
+	OutCaption = MoveTemp(Record.Caption);
+	OutKeywords = MoveTemp(Record.Keywords);
+	return true;
 }
 
 }

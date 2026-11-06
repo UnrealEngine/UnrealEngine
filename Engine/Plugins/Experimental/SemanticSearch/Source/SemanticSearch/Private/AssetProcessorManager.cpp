@@ -12,6 +12,7 @@
 #include "SemanticSearchDerivedDataBuilder.h"
 #include "DerivedDataRequestTypes.h"
 #include "SemanticSearchModule.h"
+#include "ShippedSearchIndex.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
@@ -320,6 +321,16 @@ namespace UE::SemanticSearch
 		const FAssetIndexingContext& Context,
 		TUniqueFunction<void(FAssetCaptionResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable)
 	{
+		// A shipped asset shows the caption its shipped record was built from. Cooked assets can't be captioned locally.
+		// A request GetOrCreateTask would reject skips this, so it is still rejected without a callback.
+		FAssetCaptionResult ShippedResult;
+		if (ISemanticSearchModule::IsEnabled() && IsIndexingContextCurrent(Context)
+			&& Private::TryGetShippedCaption(InAssetData, ShippedResult.Caption, ShippedResult.Keywords))
+		{
+			InOnDataAvailable(MoveTemp(ShippedResult), FString(), EAssetIndexFailureReason::None);
+			return true;
+		}
+
 		return GetOrCreateTask(InAssetData, Context, [&InOnDataAvailable](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 		{
 			Task->GetCaptionData([OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable

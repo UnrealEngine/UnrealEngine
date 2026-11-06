@@ -8,6 +8,8 @@
 #include "IO/IoHash.h"
 #include "Tasks/Task.h"
 
+struct FAssetData;
+
 namespace UE::SemanticSearch::Private
 {
 
@@ -41,8 +43,17 @@ struct FShippedIndexRecord
 /** <ProjectConfigDir>/SemanticSearch/ShippedSearchIndex.bin */
 FString GetShippedIndexPath();
 
+/** Byte range of one record in the file. */
+struct FShippedIndexRecordRange
+{
+	int64 Offset = 0;
+	int32 Size = 0;
+};
+
 bool WriteShippedIndex(const FString& Path, const FShippedIndexHeader& Header, TConstArrayView<FShippedIndexRecord> Records);
-bool ReadShippedIndex(const FString& Path, FShippedIndexHeader& OutHeader, TArray<FShippedIndexRecord>& OutRecords);
+/** @param OutRecordRanges Optional. Receives the byte range of each record, in the order of OutRecords. */
+bool ReadShippedIndex(const FString& Path, FShippedIndexHeader& OutHeader, TArray<FShippedIndexRecord>& OutRecords,
+	TArray<FShippedIndexRecordRange>* OutRecordRanges = nullptr);
 
 /**
  * Orders records so the file keeps the byte layout of the previous export: records already in Previous
@@ -57,5 +68,12 @@ void OrderLikePreviousIndex(TConstArrayView<FShippedIndexRecord> Previous, TArra
  * in the cache. Call it on the game thread.
  */
 UE::Tasks::FTask LaunchAddShippedIndex(int32 ExpectedDimension, const UE::Tasks::FTask& Prerequisite);
+
+/**
+ * Reads the caption and keywords of the asset's record in the shipped index, if the last load added one for it.
+ * The index doesn't keep caption text, and cooked assets can't be captioned locally, so this is where shipped assets
+ * get theirs. Reads the record from the file. Any thread.
+ */
+bool TryGetShippedCaption(const FAssetData& Asset, FString& OutCaption, TArray<FString>& OutKeywords);
 
 }
