@@ -63,7 +63,7 @@ namespace Gauntlet
 
 		public static int RunPerfReportTool(string Args, string ReportXmlBaseDir)
 		{
-			string PerfReportToolPath = GetCsvToolPath("PerfReportTool");
+			string PerfReportToolPath = GetPerfReportToolPath();
 			string AllArgs = Args + " -reportxmlbasedir " + Quotify(ReportXmlBaseDir);
 			return ReportGenUtils.RunCommandlineTool(PerfReportToolPath, AllArgs);
 		}
@@ -95,6 +95,12 @@ namespace Gauntlet
 		{
 			string Extension = BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) ? ".exe" : ".dll";
 			return Path.Combine(CommandUtils.CmdEnv.LocalRoot, "Engine", "Binaries", "DotNET", "CsvTools", ToolName) + Extension;
+		}
+
+		public static string GetPerfReportToolPath()
+		{
+			// The binary is named after PerfreportTool.csproj (lowercase 'r'), which matters on case-sensitive filesystems
+			return GetCsvToolPath("PerfreportTool");
 		}
 
 		public static int RunPythonScript(string ScriptPath, string Args)
@@ -148,7 +154,7 @@ namespace Gauntlet
 					throw new AutomationException("Could not locate a dotnet executable in your PATH. Ensure it has been added to your environment variables.");
 				}
 				ToolProcess.StartInfo.FileName = DotnetPathLocation;
-				ToolProcess.StartInfo.Arguments = ToolPath + ' ' + Args;
+				ToolProcess.StartInfo.Arguments = Quotify(ToolPath) + ' ' + Args;
 			}
 			else
 			{
@@ -386,6 +392,13 @@ namespace Gauntlet
 			return "\"" + inStr + "\"";
 		}
 
+		// Quotes a path for a process command line. Trailing backslashes (e.g. a drive root) would escape the closing quote, so double them.
+		public static string QuotifyPath(string InPath)
+		{
+			int TrailingBackslashes = InPath.Length - InPath.TrimEnd('\\').Length;
+			return Quotify(InPath + new string('\\', TrailingBackslashes));
+		}
+
 		public static bool BuildVersionValidationCheck(string InBuildVersion, string CsvDirectory, string SearchPattern = null)
 		{
 			Dictionary<string, string> Metadata = ReadCsvMetadataFromDirectory(CsvDirectory, false, SearchPattern);
@@ -474,8 +487,8 @@ namespace Gauntlet
 			}
 
 			// Run PRT on the results
-			string ReportToolCmdLine = string.Format("-csvdir {0} -o {1} -summaryTableToJson {2}", CsvFiles[0].Directory.FullName, PrtResultDirectory, SummaryTableJson);
-			int PrtExitCode = RunCommandlineTool(GetCsvToolPath("PerfReportTool"), ReportToolCmdLine);
+			string ReportToolCmdLine = string.Format("-csvdir {0} -o {1} -summaryTableToJson {2}", QuotifyPath(CsvFiles[0].Directory.FullName), QuotifyPath(PrtResultDirectory), QuotifyPath(SummaryTableJson));
+			int PrtExitCode = RunCommandlineTool(GetPerfReportToolPath(), ReportToolCmdLine);
 			if (PrtExitCode != 0)
 			{
 				Error = "PerfReportTool exited with code {PrtExitCode}. See above for details";
