@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// Settings of the Wasm target platform: cooked data only, one shader format
-// (SF_WEBGPU_ES3_1, from ShaderFormatWGSL), no ray tracing or distance fields, encoded HDR reflection captures for the
-// mobile renderer.
+// Settings of the Wasm target platform: cooked data only, the mobile forward shader format (SF_WEBGPU_ES3_1, from
+// ShaderFormatWGSL) plus the formats of the tiers the project targets (mobile deferred, desktop), no ray tracing, encoded
+// HDR reflection captures for the mobile renderer.
 
 #pragma once
 
@@ -94,9 +94,44 @@ public:
 		return bDesktop;
 	}
 
+	/**
+	 * Whether the project targets the mobile deferred tier (SP_WEBGPU_ES3_1_DEFERRED, the mobile renderer's deferred shading
+	 * path, cooked beside SP_WEBGPU_ES3_1): [/Script/WasmTargetPlatform.WasmTargetSettings] bTargetMobileDeferredTier in the
+	 * project's Engine ini for Wasm (on by default from BaseWasmEngine.ini; False cooks the forward tier only, as before this
+	 * tier existed). -WebGPUMobileDeferred forces it on,
+	 * -WebGPUNoMobileDeferred off. Read once per process. The tier is the mobile renderer, so every other cook choice (no
+	 * distance fields, low-quality lightmaps, mobile landscape data, encoded HDR captures) is the forward tier's.
+	 */
+	static bool TargetsMobileDeferredTier()
+	{
+		static const bool bDeferred = []()
+		{
+			if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUMobileDeferred")))
+			{
+				return true;
+			}
+			if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoMobileDeferred")))
+			{
+				return false;
+			}
+			bool bValue = false;
+			if (FConfigCacheIni* Config = FConfigCacheIni::ForPlatform(FName(TEXT("Wasm"))))
+			{
+				Config->GetBool(TEXT("/Script/WasmTargetPlatform.WasmTargetSettings"), TEXT("bTargetMobileDeferredTier"), bValue, GEngineIni);
+			}
+			return bValue;
+		}();
+		return bDeferred;
+	}
+
 	virtual void GetAllPossibleShaderFormats(TArray<FName>& OutFormats) const override
 	{
 		OutFormats.AddUnique(FName(TEXT("SF_WEBGPU_ES3_1")));
+		// The mobile deferred tier likewise, when the project targets it (TargetsMobileDeferredTier)
+		if (TargetsMobileDeferredTier())
+		{
+			OutFormats.AddUnique(FName(TEXT("SF_WEBGPU_ES3_1_DEFERRED")));
+		}
 		// The desktop tier is cooked beside the mobile tier when the project targets it (TargetsDesktopTier), so a
 		// project without the setting targets exactly what it did before
 		if (TargetsDesktopTier())
