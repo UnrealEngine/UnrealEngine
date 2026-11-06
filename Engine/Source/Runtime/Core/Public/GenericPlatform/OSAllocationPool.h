@@ -19,6 +19,8 @@ extern CORE_API std::atomic<int64> GMemoryPoolResidentFreeBytes;
  * Pools that are kept only for their resident blocks also keep their committed headers, which the limit does not count.
  */
 extern CORE_API int64 GMemoryPoolResidentFreeLimit;
+/** Keeps every freed pool block committed, regardless of GMemoryPoolResidentFreeLimit, until FMallocBinned2::OnPreFork clears it (see -novmapoolevictprefork) */
+extern CORE_API bool GMemoryPoolKeepAllFreeBlocksUntilFork;
 
 /**
 * Class for managing allocations of the size no larger than BlockSize.
@@ -181,7 +183,7 @@ public:
 		}
 		{
 			const SIZE_T BitIndex = (reinterpret_cast<SIZE_T>(Ptr) - AlignedPoolStart) / BlockSize;
-			checkf((Bitmask[BitIndex / 8] & (1 << (BitIndex & 0x7))) == 0, TEXT("Free() - double freeing the pointer %p"), Ptr);
+			checkf(!IsMarkedFree(BitIndex), TEXT("Free() - double freeing the pointer %p"), Ptr);
 		}
 #endif // UE4_TMEMORY_POOL_DO_SANITY_CHECKS
 		NumFreeBlocks++;
@@ -251,6 +253,14 @@ public:
 	static SIZE_T BitmaskMemorySize(SIZE_T NumBlocks)
 	{
 		return (NumBlocks / 8) + ((NumBlocks & 7) ? 1 : 0); 
+	}
+
+private:
+
+	/** Whether Bitmask marks the block as free. A resident free block is still marked as used. */
+	bool IsMarkedFree(SIZE_T BlockIndex) const
+	{
+		return (Bitmask[BlockIndex / 8] & (1 << (BlockIndex & 7))) != 0;
 	}
 
 	void MarkFree(void *Ptr)
@@ -377,6 +387,8 @@ public:
 		return NumFree;
 	}
 
+public:
+
 	/** Returns true if we can allocate this much memory from this pool. */
 	bool CanAllocateFromThisPool(SIZE_T Size)
 	{
@@ -421,7 +433,8 @@ protected:
 	 */
 	bool TryKeepResident(void* Ptr, SIZE_T Size)
 	{
-		if (GMemoryPoolResidentFreeLimit <= 0 || NumResidentFreeBlocks == MaxResidentFreeBlocks)
+		const int64 Limit = GMemoryPoolKeepAllFreeBlocksUntilFork ? MAX_int64 : GMemoryPoolResidentFreeLimit;
+		if (Limit <= 0 || NumResidentFreeBlocks == MaxResidentFreeBlocks)
 		{
 			return false;
 		}
@@ -429,7 +442,7 @@ protected:
 		const uint32 BlockIndex = static_cast<uint32>((reinterpret_cast<SIZE_T>(Ptr) - AlignedPoolStart) / BlockSize);
 
 		const int64 BlockBytes = static_cast<int64>(BlockSize);
-		if (GMemoryPoolResidentFreeBytes.fetch_add(BlockBytes, std::memory_order_relaxed) + BlockBytes > GMemoryPoolResidentFreeLimit)
+		if (GMemoryPoolResidentFreeBytes.fetch_add(BlockBytes, std::memory_order_relaxed) + BlockBytes > Limit)
 		{
 			GMemoryPoolResidentFreeBytes.fetch_sub(BlockBytes, std::memory_order_relaxed);
 			return false;

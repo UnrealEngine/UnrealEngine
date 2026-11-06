@@ -15,6 +15,10 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "HAL/MallocBinnedCommonUtils.h"
 
+#if BINNED2_FORK_SUPPORT && PLATFORM_UNIX
+	#include "GenericPlatform/OSAllocationPool.h"
+#endif
+
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, FMemory);
 
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
@@ -510,6 +514,12 @@ void FMallocBinned2::OnMallocInitialized()
 void FMallocBinned2::OnPreFork()
 {
 #if BINNED2_FORK_SUPPORT
+
+#if PLATFORM_UNIX
+	// First, so the frees below and the children use the configured limit. FreeAll() below decommits the blocks that were kept.
+	GMemoryPoolKeepAllFreeBlocksUntilFork = false;
+#endif
+
 	// Trim caches so we don't use them in the child process and cause pages to be copied
 	if (GMallocBinnedPerThreadCaches)
 	{
@@ -1105,9 +1115,15 @@ void FMallocBinned2::DumpAllocatorStats(class FOutputDevice& Ar)
 
 void FMallocBinned2::UpdateStats()
 {
-	//Report total cached free memory in the COSPA and separately report memory that can be immediately freed back the kernel at any time
-	CSV_CUSTOM_STAT(FMemory, AllocatorCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedFreeTotal() / (1024 * 1024)), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(FMemory, AllocatorImmediatelyFreeableCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedImmediatelyFreeable() / (1024 * 1024)), ECsvCustomStatOp::Set);
+#if CSV_PROFILER_STATS
+	// On Unix the totals walk every pool of the cache, so only compute them while the CSV profiler captures
+	if (IsInGameThread() && FCsvProfiler::Get()->IsCapturing())
+	{
+		//Report total cached free memory in the COSPA and separately report memory that can be immediately freed back the kernel at any time
+		CSV_CUSTOM_STAT(FMemory, AllocatorCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedFreeTotal() / (1024 * 1024)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(FMemory, AllocatorImmediatelyFreeableCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedImmediatelyFreeable() / (1024 * 1024)), ECsvCustomStatOp::Set);
+	}
+#endif
 
 	FMallocBinnedCommonUtils::UpdateStatsCommon(*this);
 	CachedOSPageAllocator.UpdateStats();

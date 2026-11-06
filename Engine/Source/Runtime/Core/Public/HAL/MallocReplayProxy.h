@@ -126,6 +126,16 @@ public:
 
 	virtual void ClearAndDisableTLSCachesOnCurrentThread() override;
 
+	virtual void OnPreFork() override
+	{
+		UsedMalloc->OnPreFork();
+	}
+
+	virtual void OnPostFork() override
+	{
+		UsedMalloc->OnPostFork();
+	}
+
 	// FMalloc interface end
 
 	// called by destructor or otherwise, idempotent

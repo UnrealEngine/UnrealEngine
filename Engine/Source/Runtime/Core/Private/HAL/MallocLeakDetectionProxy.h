@@ -108,6 +108,14 @@ public:
 	{
 		return UsedMalloc->Trim(bTrimThreadCaches);
 	}
+	virtual void OnPreFork() override
+	{
+		UsedMalloc->OnPreFork();
+	}
+	virtual void OnPostFork() override
+	{
+		UsedMalloc->OnPostFork();
+	}
 	virtual void SetupTLSCachesOnCurrentThread() override
 	{
 		return UsedMalloc->SetupTLSCachesOnCurrentThread();

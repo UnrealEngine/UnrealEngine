@@ -276,6 +276,7 @@ void FUnixPlatformMemory::Init()
 	UE_LOGF(LogInit, Log, " - MemoryRangeDecommit() will %ls", 
 		GMemoryRangeDecommitIsNoOp ? TEXT("be a no-op (re-run with -vmapoolevict to change)") : TEXT("will evict the memory from RAM (re-run with -novmapoolevict to change)"));
 	UE_LOGF(LogInit, Log, " - VirtualMemoryAllocator pools keep up to %lld MB of freed blocks committed (-vmapoolcachemb=)", (long long)(GMemoryPoolResidentFreeLimit / (1024 * 1024)));
+	UE_CLOGF(GMemoryPoolKeepAllFreeBlocksUntilFork, LogInit, Log, " - VirtualMemoryAllocator pools keep all freed blocks committed until the first fork (-novmapoolevictprefork)");
 	if (UE::UnixPlatformMemory::Private::bHugeTextApplied)
 	{
 		UE_LOGF(LogInit, Log, " - -hugetext advised %llu MB of text for 2 MB pages, collapsed %llu MB, dropped %d binaries from the page cache, in %.3f s",
@@ -333,6 +334,12 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 	// heavy editor workloads. See CL 15887498 description for benchmarks.
 #if (WITH_EDITORONLY_DATA || IS_PROGRAM) && MIMALLOC_ENABLED
 	AllocatorToUse = EMemoryAllocatorToUse::Mimalloc;
+#endif
+
+#if BINNED2_FORK_SUPPORT
+	bool bNoVMAPoolEvictPreFork = false;
+	bool bWaitAndFork = false;
+	bool bNoThreading = false;
 #endif
 
 	// Allow overriding on the command line.
@@ -470,6 +477,11 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 			{
 				GEnableProtectForkedPages = true;
 			}
+#if BINNED2_FORK_SUPPORT
+			bNoVMAPoolEvictPreFork |= FCStringAnsi::Stricmp(Arg, "-novmapoolevictprefork") == 0;
+			bWaitAndFork |= FCStringAnsi::Stricmp(Arg, "-WaitAndFork") == 0;
+			bNoThreading |= FCStringAnsi::Stricmp(Arg, "-nothreading") == 0;
+#endif
 		}
 		free(Arg);
 		fclose(CmdLineFile);
@@ -488,6 +500,16 @@ class FMalloc* FUnixPlatformMemory::BaseAllocator()
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Ansi;
 	}
+
+#if BINNED2_FORK_SUPPORT
+	// A forking parent loads all assets first, and with eviction the page faults of freed and reused memory take a large part of
+	// its boot. Only FMallocBinned2::OnPreFork clears the flag, so without a fork and that allocator freed blocks would keep their
+	// RAM. WaitAndFork only forks a -nothreading process. Without decommits (-novmapoolevict) there is nothing to defer.
+	if (bNoVMAPoolEvictPreFork && bWaitAndFork && bNoThreading && !GMemoryRangeDecommitIsNoOp && AllocatorToUse == EMemoryAllocatorToUse::Binned2)
+	{
+		GMemoryPoolKeepAllFreeBlocksUntilFork = true;
+	}
+#endif
 
 	switch (AllocatorToUse)
 	{

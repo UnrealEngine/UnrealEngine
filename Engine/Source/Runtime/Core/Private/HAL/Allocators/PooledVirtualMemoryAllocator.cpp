@@ -29,6 +29,7 @@ float GVMAPoolScale = UE_VMA_POOL_SCALE;
 
 std::atomic<int64> GMemoryPoolResidentFreeBytes = 0;
 int64 GMemoryPoolResidentFreeLimit = 0;
+bool GMemoryPoolKeepAllFreeBlocksUntilFork = false;
 
 struct FPoolDescriptor : public FPooledVirtualMemoryAllocator::FPoolDescriptorBase
 {
@@ -303,7 +304,8 @@ void FPooledVirtualMemoryAllocator::FreeAll()
 	// Binned2 calls this before a fork and on Trim(), so that a forked child does not inherit cached blocks, which would copy the pages
 	// it shares with the parent on reuse. Blocks that the child frees later are cached as usual.
 	// Pools that Free() kept only for their resident blocks are destroyed here if they are still empty.
-	if (GMemoryPoolResidentFreeLimit > 0)
+	// -novmapoolevictprefork keeps blocks also when the limit is 0, so check the blocks
+	if (GMemoryPoolResidentFreeBytes.load(std::memory_order_relaxed) > 0)
 	{
 		for (int32 IdxSizeClass = 0; IdxSizeClass < Limits::NumAllocationSizeClasses; ++IdxSizeClass)
 		{
