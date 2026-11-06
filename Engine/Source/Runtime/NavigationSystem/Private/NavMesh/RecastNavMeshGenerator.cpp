@@ -5946,6 +5946,43 @@ void FRecastNavMeshGenerator::ConfigureBuildProperties(FRecastBuildConfig& OutCo
 	OutConfig.TileCachePartitionType = DestNavMesh->RegionPartitioning;
 }
 
+namespace UE::NavMesh::Private
+{
+	// The most tiles a navmesh's pool can be built with: its tile hard limit, as the power of two its tile bits hold.
+	// CalcNavMeshProperties clamps every requested count to it.
+	static int32 GetTileLimit(ARecastNavMesh& NavMesh)
+	{
+		int32 MaxTileBits = 0;
+		int32 MaxPolyBits = 0;
+		FRecastNavMeshGenerator::CalcPolyRefBits(&NavMesh, MaxTileBits, MaxPolyBits);
+		return 1 << MaxTileBits;
+	}
+
+	// Whether a navmesh's tile pool only grows with its registered bounds: a World Partition navmesh with a resizable pool,
+	// for a count that came from the bounds and a pool that are both within the tile hard limit (a count over the limit is
+	// passed clamped to it, as CalcNavMeshProperties builds the pool). World Partition registers its NavMeshBoundsVolumes
+	// while the level streams in, so the bounds registered at any point can be only part of the level's, and its tiles come
+	// from the streamed navigation data chunks: a pool sized from partial bounds cannot hold them. Such a pool is recreated
+	// only when the bounds need more tiles than it holds; a smaller request fits it, and a pool at the limit is kept. A full
+	// rebuild (RebuildAll, the editor's Build Paths) still sizes the pool from the bounds registered then. Only a pool laid
+	// out from the generator's own origin (RcOrigin) is kept this way: one from another origin is decided by the rules from
+	// before (Init recreates it when the count needs a different number of tile bits, a bounds update when the count differs).
+	static bool IsGrowOnlyTilePool(ARecastNavMesh& NavMesh, const int32 RequestedTiles, const dtNavMeshParams& Pool, const FVector& RcOrigin)
+	{
+		if (!NavMesh.bIsWorldPartitioned || !NavMesh.IsResizable())
+		{
+			return false;
+		}
+		if (!(FVector(Pool.orig[0], Pool.orig[1], Pool.orig[2]) - RcOrigin).IsNearlyZero())
+		{
+			return false;
+		}
+		const int32 TileLimit = GetTileLimit(NavMesh);
+		// (a request of 0, bounds not registered yet for this agent, fits the pool too: it is kept, not freed)
+		return RequestedTiles >= 0 && RequestedTiles <= TileLimit && Pool.maxTiles > 0 && Pool.maxTiles <= TileLimit;
+	}
+}
+
 void FRecastNavMeshGenerator::Init()
 {
 	check(DestNavMesh);
@@ -6071,15 +6108,37 @@ void FRecastNavMeshGenerator::Init()
 
 					// Only check for a tile count mismatch if there is somewhere to build navigation.
 					// With no bounds (and bWholeWorldNavigable false), MaxTiles == 0 is expected and correct.
-					if (NavSys && NavSys->IsThereAnywhereToBuildNavigation() &&
-						FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))) != FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles))))
+					// A grow-only pool (IsGrowOnlyTilePool) is recreated only for more tiles, as this check intends; any other is
+					// recreated when the count needs a different number of bits. A grow-only pool with no tiles in it is recreated
+					// when the bounds need more tiles than it holds (MaxTiles is clamped to the tile hard limit by
+					// CalcNavMeshProperties): a World Partition navmesh saves its pool without tiles, and the streamed navigation
+					// data chunks attach theirs only after the navmesh has registered and run this, so recreating it drops nothing.
+					// One that already holds tiles (the generator constructed again on a live navmesh, which chunks may have
+					// attached tiles to) is recreated only when the bounds need more tile bits than it holds, as before this rule.
+					// (the bit widths are compared in integers, so a count of 0 gives 0 bits on every platform)
+					const bool bGrowOnly = UE::NavMesh::Private::IsGrowOnlyTilePool(*DestNavMesh, MaxTiles, *SavedNavParams, RcNavMeshOrigin);
+					const int32 GrowOnlyPoolTiles = bGrowOnly ? GetTilesCountHelper(DestNavMesh->GetRecastNavMeshImpl()->DetourNavMesh) : 0;
+					const bool bGrowOnlyPoolTooSmall = bGrowOnly && (GrowOnlyPoolTiles == 0
+						? MaxTiles > SavedNavParams->maxTiles
+						: FMath::CeilLogTwo(static_cast<uint32>(MaxTiles)) > FMath::CeilLogTwo(static_cast<uint32>(SavedNavParams->maxTiles)));
+					if (NavSys && NavSys->IsThereAnywhereToBuildNavigation() && (bGrowOnly
+						? bGrowOnlyPoolTooSmall
+						: FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))) != FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)))))
 					{
 						bRecreateNavmesh = true;
-						UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls) due mismatch in number of bytes required to store serialized maxTiles "
-							"(serialized: %d, %d bits) vs calculated required (%d, %d bits)"
-							, *DestNavMesh->GetName()
-							, SavedNavParams->maxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)))
-							, MaxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))));
+						if (bGrowOnly)
+						{
+							UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls): the registered bounds need %d tiles, the tile pool holds %d (with %d tiles in it)"
+								, *DestNavMesh->GetName(), MaxTiles, SavedNavParams->maxTiles, GrowOnlyPoolTiles);
+						}
+						else
+						{
+							UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls) due mismatch in number of bytes required to store serialized maxTiles "
+								"(serialized: %d, %d bits) vs calculated required (%d, %d bits)"
+								, *DestNavMesh->GetName()
+								, SavedNavParams->maxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)))
+								, MaxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))));
+						}
 					}
 
 					UE::NavMesh::Private::CheckTileIndicesInValidRange(InclusionBounds, *DestNavMesh);
@@ -6819,7 +6878,16 @@ void FRecastNavMeshGenerator::OnNavigationBoundsChanged()
 				const int32 MaxRequestedTiles = UE::NavMesh::Private::CalculateMaxTilesCount(
 					InclusionBounds, Config.GetTileSizeUU(), Config.AverageLayersPerTile, DestNavMesh->NavMeshVersion);
 
-				if (DetourMesh->getMaxTiles() != MaxRequestedTiles)
+				// (a grow-only pool, as in Init: a bounds update while the level streams in never shrinks it. Its request is clamped
+				// to the tile hard limit, as CalcNavMeshProperties clamps the count a pool is built with, so a pool at the limit is
+				// kept for bounds that need more instead of being freed and rebuilt at the same size on every bounds update; any
+				// other navmesh compares the unclamped count, as before this rule)
+				const int32 TileLimit = UE::NavMesh::Private::GetTileLimit(*DestNavMesh);
+				const int32 ClampedRequestedTiles = (MaxRequestedTiles < 0 || MaxRequestedTiles > TileLimit) ? TileLimit : MaxRequestedTiles;
+				const bool bNeedsNewPool = UE::NavMesh::Private::IsGrowOnlyTilePool(*DestNavMesh, ClampedRequestedTiles, *DetourMesh->getParams(), RcNavMeshOrigin)
+					? ClampedRequestedTiles > DetourMesh->getMaxTiles()
+					: DetourMesh->getMaxTiles() != MaxRequestedTiles;
+				if (bNeedsNewPool)
 				{
 					UE_LOGF(LogNavigation, Log, "%ls> Navigation bounds changed, rebuilding navmesh", *DestNavMesh->GetName());
 
