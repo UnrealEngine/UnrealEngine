@@ -622,7 +622,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 						// Calculate penetration at CPA
 						FVector AvoidRelPos = HitAgentPos - HitObPos;
 						AvoidRelPos.Z = 0.;	// @todo AT: ignore the z component for now until we clamp the height of obstacles
-						const FVector::FReal AvoidDist = AvoidRelPos.Size();
+						const FVector::FReal AvoidDist = AvoidRelPos.Size2D();
 						const FVector AvoidNormal = AvoidDist > UE_KINDA_SMALL_NUMBER ? (AvoidRelPos / AvoidDist) : Edge.LeftDir;
 
 						const FVector::FReal AvoidPen = (EnvironmentPredictiveAvoidanceAgentRadius + MovingAvoidanceParams.EnvironmentPredictiveAvoidanceDistance) - AvoidDist;
@@ -944,7 +944,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 				FVector RelPos = AgentLocation - Collider.Location;
 				RelPos.Z = 0.; // we assume we work on a flat plane for now
 				const FVector RelVel = DesVel - Collider.Velocity;
-				const FVector::FReal ConDist = RelPos.Size();
+				const FVector::FReal ConDist = RelPos.Size2D();
 				const FVector ConNorm = ConDist > 0. ? RelPos / ConDist : FVector::ForwardVector;
 
 				FVector SeparationNormal = ConNorm;
@@ -1223,7 +1223,7 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 			FVector SteerDirection = FVector::ZeroVector;
 			FVector Delta = MoveTarget.Center - Ghost.Location;
 			Delta.Z = 0.;
-			const FVector::FReal Distance = Delta.Size();
+			const FVector::FReal Distance = Delta.Size2D();
 			FVector::FReal SpeedFade = 0.;
 			if (Distance > SteeringMinDistance)
 			{
@@ -1326,7 +1326,7 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 					// Ghost separation
 					FVector RelPos = Ghost.Location - OtherGhost->Location;
 					RelPos.Z = 0.; // we assume we work on a flat plane for now
-					const FVector::FReal ConDist = RelPos.Size();
+					const FVector::FReal ConDist = RelPos.Size2D();
 					const FVector ConNorm = ConDist > 0. ? RelPos / ConDist : FVector::ForwardVector;
 
 					// Separation force (stay away from obstacles if possible)
@@ -1358,7 +1358,7 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 
 					FVector RelPos = Ghost.Location - OtherLocation;
 					RelPos.Z = 0.;
-					const FVector::FReal ConDist = RelPos.Size();
+					const FVector::FReal ConDist = RelPos.Size2D();
 					const FVector ConNorm = ConDist > 0. ? RelPos / ConDist : FVector::ForwardVector;
 
 					// Separation force (stay away from obstacles if possible)
