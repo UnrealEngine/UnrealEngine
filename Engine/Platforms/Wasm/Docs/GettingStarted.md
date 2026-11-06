@@ -492,8 +492,12 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   demand and keep its standby workers few (`-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25`). Keep
   them if you change **Page Args**; a ratio of 1 leaves no standby worker, and a worker task that waits on another task
   can then deadlock.
-- The deferred tier is multi-pass (WebGPU has no framebuffer fetch), so it costs more GPU time than forward on the same
-  device. The GPU check's thresholds are placeholders until more hardware is measured.
+- The deferred tier is multi-pass (WebGPU has no framebuffer fetch). On a desktop-class GPU it still costs less GPU time
+  than forward, which draws a depth prepass and a separate shadow pass; on phones it is still being measured. The GPU
+  check's thresholds are placeholders until more hardware is measured.
+- The mobile forward tier, now the fallback, renders reflections wrong: metal lit by a Reflection Capture draws black,
+  and some scenes get an orange cast. The mobile deferred tier and native mobile forward are not affected. A fix is in
+  progress.
 - Desktop tier (experimental, not part of Preview 1; with it, Lumen on the web): no Nanite, no ray tracing, no 64-bit
   image atomics. Lumen reflections are off (`r.Lumen.Reflections.Allow=0`). It uses TAA rather than TSR by default
   (`r.AntiAliasingMethod=2` in `[WebGPU.SM5]`). Medium is the only quality level tried.
