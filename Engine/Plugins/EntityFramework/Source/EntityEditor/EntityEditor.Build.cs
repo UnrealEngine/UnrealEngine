@@ -94,6 +94,8 @@ namespace UnrealBuildTool.Rules
 				"SourceControl",
 				"TedsCore",
 				"TedsTableViewer",
+				"TedsEverythingPicker",
+				"TedsSpreadsheet",
 				"TedsQueryStack",
 				"TedsTypeInfo",
 				"SubobjectDataInterface",

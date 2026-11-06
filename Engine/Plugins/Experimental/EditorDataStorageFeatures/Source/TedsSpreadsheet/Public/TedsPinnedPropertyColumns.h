@@ -9,6 +9,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -93,12 +94,15 @@ namespace UE::Editor::DataStorage
 	DECLARE_DELEGATE_RetVal_FiveParams(bool, FTedsResolveCellOwnerAndProperty,
 		const ICoreProvider& /*DataStorage*/, RowHandle /*Row*/,
 		FName /*SourceToken*/, const TArray<FName>& /*PropertyPath*/, FTedsCellOwnerAndProperty& /*OutResult*/);
+
+	// Per-struct-field write filter, unset means no filtering
+	using FTedsIsStructFieldWritable = TFunction<bool(const UObject* Object, const FProperty& Field, TConstArrayView<const FProperty*> ParentChain)>;
 }
 
 /**
  * The property columns currently pinned into a spreadsheet and how to resolve the rows they read from
  */
-class FTedsPinnedPropertyColumns
+class FTedsPinnedPropertyColumns : public TSharedFromThis<FTedsPinnedPropertyColumns>
 {
 public:
 	DECLARE_MULTICAST_DELEGATE(FOnPinnedColumnsChanged);
@@ -159,9 +163,14 @@ public:
 	UE_API void SetPropertyCellPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo InPurpose);
 	const UE::Editor::DataStorage::IUiProvider::FPurposeInfo& GetPropertyCellPurpose() const { return PropertyCellPurpose; }
 
+	// Per-struct-field write filter a pinned cell's own widget consults when committing a struct edit
+	const UE::Editor::DataStorage::FTedsIsStructFieldWritable& GetIsStructFieldWritableDelegate() const { return IsStructFieldWritableDelegate; }
+	void SetIsStructFieldWritableDelegate(UE::Editor::DataStorage::FTedsIsStructFieldWritable InDelegate) { IsStructFieldWritableDelegate = MoveTemp(InDelegate); }
+
 private:
 	FTedsGetPropertySources PropertySourcesDelegate;
 	FTedsIsPropertyVisible IsPropertyVisibleDelegate;
+	UE::Editor::DataStorage::FTedsIsStructFieldWritable IsStructFieldWritableDelegate;
 	FOnPinnedColumnsChanged PinnedColumnsChangedEvent;
 	FSimpleDelegate RequestRefreshDelegate;
 	UE::Editor::DataStorage::IUiProvider::FPurposeInfo PropertyCellPurpose = 

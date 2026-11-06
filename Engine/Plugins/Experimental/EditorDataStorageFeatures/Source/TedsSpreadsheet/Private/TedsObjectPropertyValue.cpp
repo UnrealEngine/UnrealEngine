@@ -4,6 +4,7 @@
 
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Math/NumericLimits.h"
+#include "Misc/Char.h"
 #include "Misc/CString.h"
 #include "Misc/ScopeExit.h"
 #include "PropertyHandle.h"
@@ -12,6 +13,7 @@
 #include "UObject/Class.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/UnrealType.h"
+#include "VerseVM/VVMNames.h"
 
 #define LOCTEXT_NAMESPACE "TedsObjectPropertyValue"
 
@@ -136,6 +138,154 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 		}
 	}
 	
+	// Reverses the authored-name export and rewrites each struct-member key from
+	// its authored Verse name back to its raw/reflected FName.
+	FString RemangleAuthoredKeys(const FString& ExportedText, const UStruct* Struct)
+	{
+		FString Result;
+		Result.Reserve(ExportedText.Len());
+
+		TArray<const UStruct*> ScopeStack;
+		const UStruct* PendingNestedStruct = Struct;
+
+		bool bInQuotes = false;
+		bool bEscaped = false;
+
+		int32 Index = 0;
+		while (Index < ExportedText.Len())
+		{
+			const TCHAR Ch = ExportedText[Index];
+
+			if (bInQuotes)
+			{
+				Result.AppendChar(Ch);
+				if (bEscaped)
+				{
+					bEscaped = false;
+				}
+				else if (Ch == TEXT('\\'))
+				{
+					bEscaped = true;
+				}
+				else if (Ch == TEXT('"'))
+				{
+					bInQuotes = false;
+				}
+				++Index;
+				continue;
+			}
+			if (Ch == TEXT('"'))
+			{
+				bInQuotes = true;
+				Result.AppendChar(Ch);
+				++Index;
+				continue;
+			}
+			if (Ch == TEXT(')'))
+			{
+				if (!ScopeStack.IsEmpty())
+				{
+					ScopeStack.Pop();
+				}
+				Result.AppendChar(Ch);
+				++Index;
+				continue;
+			}
+			if (Ch == TEXT('(') || Ch == TEXT(','))
+			{
+				if (Ch == TEXT('('))
+				{
+					ScopeStack.Push(PendingNestedStruct);
+					PendingNestedStruct = nullptr;
+				}
+				Result.AppendChar(Ch);
+
+				int32 KeyStart = Index + 1;
+				while (KeyStart < ExportedText.Len() && FChar::IsWhitespace(ExportedText[KeyStart]))
+				{
+					Result.AppendChar(ExportedText[KeyStart]);
+					++KeyStart;
+				}
+
+				int32 KeyEnd = KeyStart;
+				int32 KeyLastNonSpace = KeyStart - 1;
+				while (KeyEnd < ExportedText.Len() &&
+					(FChar::IsAlnum(ExportedText[KeyEnd]) || ExportedText[KeyEnd] == TEXT('_') || ExportedText[KeyEnd] == TEXT(' ') ||
+						ExportedText[KeyEnd] == TEXT('-')))
+				{
+					if (ExportedText[KeyEnd] != TEXT(' '))
+					{
+						KeyLastNonSpace = KeyEnd;
+					}
+					++KeyEnd;
+				}
+				KeyEnd = KeyLastNonSpace + 1;
+				int32 ValueStart = KeyEnd;
+				// include '[Index]=' as a part of the property name
+				if (KeyEnd > KeyStart && ValueStart < ExportedText.Len() && ExportedText[ValueStart] == TEXT('['))
+				{
+					int32 BracketEnd = ValueStart + 1;
+					while (BracketEnd < ExportedText.Len() && FChar::IsDigit(ExportedText[BracketEnd]))
+					{
+						++BracketEnd;
+					}
+					if (BracketEnd > ValueStart + 1 && BracketEnd < ExportedText.Len() && ExportedText[BracketEnd] == TEXT(']'))
+					{
+						ValueStart = BracketEnd + 1;
+					}
+				}
+				// allow whitespace between the key (or its '[Index]') and '='
+				int32 EqualsPos = ValueStart;
+				while (EqualsPos < ExportedText.Len() && FChar::IsWhitespace(ExportedText[EqualsPos]))
+				{
+					++EqualsPos;
+				}
+				if (KeyEnd > KeyStart && EqualsPos < ExportedText.Len() && ExportedText[EqualsPos] == TEXT('='))
+				{
+					const FString Key = ExportedText.Mid(KeyStart, KeyEnd - KeyStart);
+					const FName RawName = Verse::Names::VersePropToUEFName(Key);
+					const UStruct* CurrentStruct = ScopeStack.IsEmpty() ? nullptr : ScopeStack.Top();
+					const FProperty* Field = CurrentStruct ? FindFProperty<FProperty>(CurrentStruct, RawName) : nullptr;
+					if (!Field && CurrentStruct)
+					{
+						// GetAuthoredName() can return DisplayName metadata rather than the mangled Verse name
+						for (TFieldIterator<FProperty> FieldIt(CurrentStruct); FieldIt; ++FieldIt)
+						{
+							if (CurrentStruct->GetAuthoredNameForField(*FieldIt) == Key)
+							{
+								Field = *FieldIt;
+								break;
+							}
+						}
+					}
+					Result.Append(Field ? Field->GetName() : Key);
+					Result.Append(ExportedText.Mid(KeyEnd, EqualsPos - KeyEnd));
+					Index = EqualsPos;
+
+					// If this field's value is itself a nested struct, its '(' is next (whitespace allowed) and remember which struct it is
+					int32 NestedValueStart = EqualsPos + 1;
+					while (NestedValueStart < ExportedText.Len() && FChar::IsWhitespace(ExportedText[NestedValueStart]))
+					{
+						++NestedValueStart;
+					}
+					const bool bFieldEditable = Field && Field->HasAnyPropertyFlags(CPF_Edit) && !Field->HasAnyPropertyFlags(CPF_EditConst);
+					if (const FStructProperty* FieldAsStruct = bFieldEditable ? CastField<FStructProperty>(Field) : nullptr;
+						FieldAsStruct && NestedValueStart < ExportedText.Len() && ExportedText[NestedValueStart] == TEXT('('))
+					{
+						PendingNestedStruct = FieldAsStruct->Struct;
+					}
+					continue;
+				}
+				Index = KeyStart;
+				continue;
+			}
+
+			Result.AppendChar(Ch);
+			++Index;
+		}
+		return Result;
+	}
+	
 	// Whether the property's own edit flags or CanEditChange forbid editing, 
 	// independent of whether the value is editable as plain text
 	bool IsEditingBlockedByFlags(const UObject* Object, TConstArrayView<FResolvedPathStep> Steps)
@@ -177,6 +327,86 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 	{
 		return Steps.IsEmpty() || IsEditingBlockedByFlags(Object, Steps) || !IsTextEditable(Steps.Last().Property);
 	}
+
+	void ExportStructForcingEditableFields(FString& Out, const UScriptStruct* Struct, const void* ValuePtr, UObject* Object, int32 PortFlags)
+	{
+		// Structs with their own native exporter can't be split into per-field editable/non-editable treatment
+		if (Struct->StructFlags & STRUCT_ExportTextItemNative)
+		{
+			Struct->ExportText(Out, ValuePtr, ValuePtr, Object, PortFlags, nullptr, true);
+			return;
+		}
+
+		int32 Count = 0;
+		FString FieldText;
+		for (TFieldIterator<FProperty> It(Struct); It; ++It)
+		{
+			FProperty* Field = *It;
+			if (!Field->ShouldPort(PortFlags))
+			{
+				continue;
+			}
+			const bool bEditable = Field->HasAnyPropertyFlags(CPF_Edit) && !Field->HasAnyPropertyFlags(CPF_EditConst);
+			for (int32 Index = 0; Index < Field->ArrayDim; ++Index)
+			{
+				FieldText.Reset();
+				bool bExported = true;
+				const FStructProperty* NestedStructProperty = Field->ArrayDim == 1 ? CastField<FStructProperty>(Field) : nullptr;
+				if (bEditable && NestedStructProperty)
+				{
+					ExportStructForcingEditableFields(FieldText, NestedStructProperty->Struct, Field->ContainerPtrToValuePtr<void>(ValuePtr), Object, PortFlags | PPF_Delimited);
+				}
+				else
+				{
+					bExported = Field->ExportText_InContainer(Index, FieldText, ValuePtr, bEditable ? ValuePtr : nullptr, Object,
+						(PortFlags & ~PPF_ExternalEditor) | PPF_Delimited, nullptr);
+				}
+
+				if (bExported)
+				{
+					Out += Count == 0 ? TEXT("(") : TEXT(",");
+					++Count;
+					Out += (PortFlags & PPF_ExternalEditor) != 0 ? Field->GetAuthoredName() : Field->GetName();
+					if (Field->ArrayDim > 1)
+					{
+						Out += FString::Printf(TEXT("[%i]"), Index);
+					}
+					Out += TEXT('=');
+					Out += FieldText;
+				}
+			}
+		}
+		Out += Count == 0 ? TEXT("()") : TEXT(")");
+	}
+
+	void RevertDisallowedStructFields(const UObject* Object, const UStruct* Struct, void* EditedStructPtr, const void* OriginalStructPtr,
+		TArray<const FProperty*>& ParentChain, const FTedsIsStructFieldWritable& IsFieldWritable)
+	{
+		if (!Struct)
+		{
+			return;
+		}
+		for (TFieldIterator<FProperty> It(Struct); It; ++It)
+		{
+			FProperty* Field = *It;
+			for (int32 Index = 0; Index < Field->ArrayDim; ++Index)
+			{
+				void* EditedFieldPtr = Field->ContainerPtrToValuePtr<void>(EditedStructPtr, Index);
+				const void* OriginalFieldPtr = Field->ContainerPtrToValuePtr<void>(OriginalStructPtr, Index);
+				if (Field->HasAnyPropertyFlags(CPF_EditConst) || !IsFieldWritable(Object, *Field, ParentChain))
+				{
+					Field->CopySingleValue(EditedFieldPtr, OriginalFieldPtr);
+					continue;
+				}
+				if (const FStructProperty* NestedStructProperty = CastField<FStructProperty>(Field))
+				{
+					ParentChain.Add(Field);
+					RevertDisallowedStructFields(Object, NestedStructProperty->Struct, EditedFieldPtr, OriginalFieldPtr, ParentChain, IsFieldWritable);
+					ParentChain.Pop();
+				}
+			}
+		}
+	}
 }
 
 namespace UE::Editor::DataStorage
@@ -208,6 +438,14 @@ namespace UE::Editor::DataStorage
 			const FResolvedPathStep& Leaf = Steps.Last();
 			void* ValuePtr = Leaf.Property->ContainerPtrToValuePtr<void>(Leaf.ContainerPtr);
 			
+			// For a struct, PPF_ExternalEditor exports member keys by their authored (un-mangled) name
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Leaf.Property))
+			{
+				FString Out;
+				ExportStructForcingEditableFields(Out, StructProperty->Struct, ValuePtr, Object, PPF_ExternalEditor);
+				return Out;
+			}
+			
 			FString Out;
 			Leaf.Property->ExportTextItem_Direct(Out, ValuePtr, nullptr, Object, PPF_None);
 			return Out;
@@ -225,6 +463,13 @@ namespace UE::Editor::DataStorage
 		{
 			const FResolvedPathStep& Leaf = Steps.Last();
 			void* ValuePtr = Leaf.Property->ContainerPtrToValuePtr<void>(Leaf.ContainerPtr);
+			
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Leaf.Property))
+			{
+				FString Out;
+				ExportStructForcingEditableFields(Out, StructProperty->Struct, ValuePtr, Object, PPF_ExternalEditor);
+				return Out;
+			}
 
 			FString Out;
 			Leaf.Property->ExportTextItem_Direct(Out, ValuePtr, nullptr, Object, PPF_ExternalEditor);
@@ -279,7 +524,8 @@ namespace UE::Editor::DataStorage
 		return IsEditingBlockedByFlags(Object, Steps);
 	}
 	
-	bool FTedsObjectPropertyValue::SetText(UObject* Object, const TArray<FName>& PropertyPath, const FString& NewValue)
+	bool FTedsObjectPropertyValue::SetText(UObject* Object, const TArray<FName>& PropertyPath, const FString& NewValue,
+		const FTedsIsStructFieldWritable& IsFieldWritable)
 	{
 		using namespace ObjectPropertyValue::Private;
 		
@@ -296,12 +542,29 @@ namespace UE::Editor::DataStorage
 			{
 				LeafProperty->DestroyAndFreeValue(Scratch);
 			};
-			
+
 			LeafProperty->CopyCompleteValue(Scratch, ValuePtr);
 
-			const TCHAR* ImportTextEnd = LeafProperty->ImportText_Direct(*NewValue, Scratch, Object, PPF_None);
+			const FStructProperty* StructProperty = CastField<FStructProperty>(LeafProperty);
+			FString ValueToImport = NewValue;
+			if (StructProperty)
+			{
+				ValueToImport = RemangleAuthoredKeys(NewValue, StructProperty->Struct);
+			}
+
+			const TCHAR* ImportTextEnd = LeafProperty->ImportText_Direct(*ValueToImport, Scratch, Object, PPF_None);
 			if (ImportTextEnd && FString(ImportTextEnd).TrimStartAndEnd().IsEmpty())
 			{
+				if (StructProperty && IsFieldWritable)
+				{
+					TArray<const FProperty*> ParentChain;
+					for (const FResolvedPathStep& Step : Steps)
+					{
+						ParentChain.Add(Step.Property);
+					}
+					RevertDisallowedStructFields(Object, StructProperty->Struct, Scratch, ValuePtr, ParentChain, IsFieldWritable);
+				}
+
 				ClampToMetaData(LeafProperty, Steps.Num() > 1 ? Steps[0].Property : nullptr, Scratch);
 				
 				if (LeafProperty->Identical(ValuePtr, Scratch))
@@ -357,9 +620,10 @@ namespace UE::Editor::DataStorage
 	}
 	
 	bool FTedsObjectPropertyValue::SetTextForRow(const FTedsGetPropertySources& GetPropertySources, ICoreProvider& DataStorage,
-		const RowHandle Row, const FName SourceToken, const TArray<FName>& PropertyPath, const FString& NewValue)
+		const RowHandle Row, const FName SourceToken, const TArray<FName>& PropertyPath, const FString& NewValue,
+		const FTedsIsStructFieldWritable& IsFieldWritable)
 	{
-		return SetText(ResolveSourceObject(GetPropertySources, DataStorage, Row, SourceToken), PropertyPath, NewValue);
+		return SetText(ResolveSourceObject(GetPropertySources, DataStorage, Row, SourceToken), PropertyPath, NewValue, IsFieldWritable);
 	}
 }
 

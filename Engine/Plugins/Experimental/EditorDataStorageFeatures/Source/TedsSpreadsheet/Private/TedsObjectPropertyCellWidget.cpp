@@ -120,6 +120,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyCell::Private
 			SLATE_ARGUMENT(FName, SourceToken)
 			SLATE_ARGUMENT(TArray<FName>, PropertyPath)
 			SLATE_ARGUMENT(FTedsGetPropertySources, GetPropertySources)
+			SLATE_ARGUMENT(FTedsIsStructFieldWritable, IsFieldWritable)
 			
 		SLATE_END_ARGS()
 		
@@ -131,6 +132,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyCell::Private
 			SourceToken = InArgs._SourceToken;
 			PropertyPath = InArgs._PropertyPath;
 			GetPropertySources = InArgs._GetPropertySources;
+			IsFieldWritable = InArgs._IsFieldWritable;
 			
 			FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 			
@@ -186,7 +188,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyCell::Private
 		{
 			if (CommitType != ETextCommit::OnCleared)
 			{
-				FTedsObjectPropertyValue::SetText(ResolveSourceObject(), PropertyPath, NewText.ToString());
+				FTedsObjectPropertyValue::SetText(ResolveSourceObject(), PropertyPath, NewText.ToString(), IsFieldWritable);
 			}
 		}
 		
@@ -196,6 +198,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyCell::Private
 		FName SourceToken;
 		TArray<FName> PropertyPath;
 		FTedsGetPropertySources GetPropertySources;
+		FTedsIsStructFieldWritable IsFieldWritable;
 	};
 }
 
@@ -212,7 +215,8 @@ FTedsObjectPropertyCellWidgetConstructor::FTedsObjectPropertyCellWidgetConstruct
 
 FTedsObjectPropertyCellWidgetConstructor::FTedsObjectPropertyCellWidgetConstructor(FName InSourceToken,
 	const TArray<FName>& InPropertyPath, const FText& InDisplayName, const FTedsGetPropertySources& InGetPropertySources,
-	const FSimpleDelegate& InOnRequestRefresh, const UE::Editor::DataStorage::IUiProvider::FPurposeInfo& InPropertyCellPurpose)
+	const FSimpleDelegate& InOnRequestRefresh, const UE::Editor::DataStorage::IUiProvider::FPurposeInfo& InPropertyCellPurpose,
+	const UE::Editor::DataStorage::FTedsIsStructFieldWritable& InIsFieldWritable)
 	: FSimpleWidgetConstructor(StaticStruct())
 	, SourceToken(InSourceToken)
 	, PropertyPath(InPropertyPath)
@@ -220,6 +224,7 @@ FTedsObjectPropertyCellWidgetConstructor::FTedsObjectPropertyCellWidgetConstruct
 	, GetPropertySources(InGetPropertySources)
 	, OnRequestRefresh(InOnRequestRefresh)
 	, PropertyCellPurpose(InPropertyCellPurpose)
+	, IsFieldWritable(InIsFieldWritable)
 {
 }
 
@@ -327,7 +332,8 @@ TSharedPtr<SWidget> FTedsObjectPropertyCellWidgetConstructor::CreateWidget(
 		.WidgetRow(WidgetRow)
 		.SourceToken(SourceToken)
 		.PropertyPath(PropertyPath)
-		.GetPropertySources(GetPropertySources);
+		.GetPropertySources(GetPropertySources)
+		.IsFieldWritable(IsFieldWritable);
 	
 	return ValueWidget;
 }

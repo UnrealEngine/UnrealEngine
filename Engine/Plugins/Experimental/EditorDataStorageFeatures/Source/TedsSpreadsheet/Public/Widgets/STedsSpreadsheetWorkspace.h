@@ -113,6 +113,12 @@ namespace UE::Editor::DataStorage
 		 */
 		UE_API void RequestSelectionRefresh();
 
+		/**
+		 * Same as RequestSelectionRefresh(), but also rebuilds the details stack's card slots rather than
+		 * just refreshing their contents.
+		 */
+		UE_API void RequestForceRefresh();
+
 	private:
 		/** Construct the search box above the grid, and the grid below it */
 		TSharedRef<SWidget> ConstructGridPanel();
@@ -153,8 +159,9 @@ namespace UE::Editor::DataStorage
 		void FillWindowMenu(FMenuBuilder& MenuBuilder);
 		
 		/** Repopulate the column panel from the selected rows */
-		void RefreshColumnPanel();
+		void RefreshColumnPanel(bool bForceRefresh = false);
 		bool IsDetailsPropertyVisible(const FPropertyAndParent& PropertyAndParent, FName Token) const;
+		bool IsDetailsPropertyReadOnly(const FPropertyAndParent& PropertyAndParent, FName Token) const;
 		
 		/** Rebuild the details stack from the property sources of the selected rows */
 		void RefreshDetails(bool bForceRefresh = false);
@@ -168,6 +175,9 @@ namespace UE::Editor::DataStorage
 		EActiveTimerReturnType HandleSelectionRefreshTimer(double CurrentTime, float DeltaTime);
 
 		TSharedPtr<FTedsPinnedPropertyColumns> PinnedColumns;
+
+		/** Same delegate handed to the grid, kept here too so the details views can gate edits by it as well */
+		FTedsIsRowPropertyAccessible CellAccessibilityDelegate;
 
 		bool bSelectionRefreshPending = false;
 		bool bForceDetailsRefreshPending = false;

@@ -61,6 +61,8 @@ namespace UE::Editor::DataStorage
 		void NotifyRowsChanged();
 		// How to read and write each property column
 		void ApplyCellValueAccessors();
+		// Rebuilds the property column widgets and accessors without touching the base TEDS columns
+		void RebuildPropertyColumns();
 		
 		// The owning row, leaf property, and parent property chain behind a cell
 		bool GetCellOwnerRowAndProperty(const FCellKey& Cell, RowHandle& OutOwnerRow, const FProperty*& OutProperty,

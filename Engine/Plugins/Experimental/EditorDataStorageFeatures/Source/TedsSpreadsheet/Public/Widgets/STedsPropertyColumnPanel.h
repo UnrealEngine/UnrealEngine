@@ -3,6 +3,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "TedsPinnedPropertyColumns.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
@@ -41,7 +42,7 @@ namespace UE::Editor::DataStorage
 		UE_API void Construct(const FArguments& InArgs);
 		
 		/** Set the rows being viewed and rebuild the properties shown */
-		UE_API void SetRows(TConstArrayView<RowHandle> InRows);
+		UE_API void SetRows(TConstArrayView<RowHandle> InRows, bool bForceRefresh = false);
 		
 	private:
 		/** One property source, and the tree showing it */
@@ -68,6 +69,9 @@ namespace UE::Editor::DataStorage
 		
 		/** Push the panel's search text into every tree, so one top search box filters all the sources */
 		void HandleSearchTextChanged(const FText& InSearchText);
+
+		/** Remembers which sections the user collapsed, so a forced rebuild doesn't reopen them */
+		void HandleSectionExpansionChanged(bool bExpanded, FName Token);
 		
 		/** The pin checkbox for one tree row */
 		TSharedRef<SWidget> ConstructPinColumnCell(const FName& ColumnName, const TSharedRef<IPropertyTreeRow>& Row, int32 SourceIndex);
@@ -86,6 +90,9 @@ namespace UE::Editor::DataStorage
 		TArray<TSharedRef<FSourceTree>> SourceTrees;
 		
 		FText SearchText;
+
+		/** Tokens of sections the user has collapsed, kept across a forced rebuild */
+		TSet<FName> CollapsedSectionTokens;
 	};
 }
 

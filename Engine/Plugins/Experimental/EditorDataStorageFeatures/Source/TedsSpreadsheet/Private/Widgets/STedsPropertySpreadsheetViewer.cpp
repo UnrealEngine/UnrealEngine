@@ -2,6 +2,8 @@
 
 #include "Widgets/STedsPropertySpreadsheetViewer.h"
 
+#include "DataStorage/Features.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "TedsObjectPropertyValue.h"
 #include "TedsSpreadsheetCellWidget.h"
@@ -48,13 +50,17 @@ namespace UE::Editor::DataStorage
 	void STedsPropertySpreadsheetViewer::ApplyColumns()
 	{
 		STedsSpreadsheetViewer::ApplyColumns();
+		RebuildPropertyColumns();
+	}
 
+	void STedsPropertySpreadsheetViewer::RebuildPropertyColumns()
+	{
 		PropertyColumnsByColumnId.Reset();
 		for (const FTedsPropertyColumnInfo& Column : PropertyColumns->GetColumns())
 		{
 			PropertyColumnsByColumnId.Add(Column.GetColumnId(), FPinnedColumnInfo{ .SourceToken = Column.SourceToken, .PropertyPath = Column.PropertyPath });
 		}
-		
+
 		// Append property columns to the viewer
 		if (Model)
 		{
@@ -63,7 +69,7 @@ namespace UE::Editor::DataStorage
 				Model->AddCustomRowWidget(Column, /*bPrepend*/ false);
 			}
 		}
-		
+
 		RefreshColumnWidgets();
 		if (Model && GetListView())
 		{
@@ -92,9 +98,10 @@ namespace UE::Editor::DataStorage
 					{
 						return FTedsObjectPropertyValue::GetTextForRow(GetPropertySources, DataStorage, Row, SourceToken, PropertyPath);
 					},
-				.SetText = [GetPropertySources, SourceToken, PropertyPath](ICoreProvider& DataStorage, RowHandle Row, const FString& NewValue)
+				.SetText = [GetPropertySources, SourceToken, PropertyPath, IsFieldWritable = PropertyColumns->GetIsStructFieldWritableDelegate()](
+					ICoreProvider& DataStorage, RowHandle Row, const FString& NewValue)
 					{
-						return FTedsObjectPropertyValue::SetTextForRow(GetPropertySources, DataStorage, Row, SourceToken, PropertyPath, NewValue);
+						return FTedsObjectPropertyValue::SetTextForRow(GetPropertySources, DataStorage, Row, SourceToken, PropertyPath, NewValue, IsFieldWritable);
 					}
 				});
 			RegisteredAccessorColumnIds.Add(ColumnId);
@@ -127,9 +134,33 @@ namespace UE::Editor::DataStorage
 		const bool bWasBound = CellAccessibilityDelegate.IsBound();
 		CellAccessibilityDelegate = MoveTemp(InDelegate);
 
-		// Already built cells baked in the old policy
+		if (PropertyColumns)
+		{
+			if (CellAccessibilityDelegate.IsBound())
+			{
+				FTedsIsRowPropertyAccessible BoundDelegate = CellAccessibilityDelegate;
+				PropertyColumns->SetIsStructFieldWritableDelegate(
+					[BoundDelegate](const UObject* Object, const FProperty& Field, TConstArrayView<const FProperty*> ParentChain)
+					{
+						const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+						if (Compatibility && Object)
+						{
+							return BoundDelegate.Execute(Compatibility->FindRowWithCompatibleObject(Object), Field, ParentChain, ECellAccess::Write);
+						}
+						return BoundDelegate.Execute(InvalidRowHandle, Field, ParentChain, ECellAccess::Write);
+					});
+			}
+			else
+			{
+				PropertyColumns->SetIsStructFieldWritableDelegate({});
+			}
+		}
+
+		// The paste accessor still captures the write filter by value; the cell widget constructor looks it up live
+		// via PropertyColumns, so only the former needs rebuilding here
 		if (Model && (bWasBound || CellAccessibilityDelegate.IsBound()))
 		{
+			ApplyCellValueAccessors();
 			RefreshColumnWidgets();
 			if (GetListView())
 			{

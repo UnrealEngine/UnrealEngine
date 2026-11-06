@@ -37,6 +37,11 @@ namespace UE::Toolset
 	class FToolsetRegistration;
 }
 
+namespace UE::EntityEditor
+{
+	class FEntitySpreadsheetMenu;
+}
+
 /**
 * The public interface to this module
 */
@@ -152,6 +157,7 @@ private:
 
 	TUniquePtr<FEntityContextMenu> EntityContextMenu;
 	TUniquePtr<FEntitySubobjectContextMenu> EntitySubobjectContextMenu;
+	TUniquePtr<UE::EntityEditor::FEntitySpreadsheetMenu> EntitySpreadsheetMenu;
 	TUniquePtr<FPropertyStateChangeMonitor> PropertyStateChangeWatcher;
 	TUniquePtr<UE::Toolset::FToolsetRegistration> SceneGraphToolsetRegistration;
 	TSharedPtr<FAssetComponentHelpers> AssetComponentHelpers;

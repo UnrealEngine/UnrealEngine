@@ -31,6 +31,7 @@ struct FOutlinerEntityTextWidgetConstructor : public FOutlinerTextWidgetConstruc
 
 public:
 	FOutlinerEntityTextWidgetConstructor();
+	FOutlinerEntityTextWidgetConstructor(const UScriptStruct* InTypeInfo);
 	virtual ~FOutlinerEntityTextWidgetConstructor() override = default;
 
 protected:

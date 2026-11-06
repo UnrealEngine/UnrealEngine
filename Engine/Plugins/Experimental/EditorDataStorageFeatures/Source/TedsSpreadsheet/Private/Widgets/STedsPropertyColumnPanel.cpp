@@ -128,7 +128,7 @@ namespace UE::Editor::DataStorage
 		];
 	}
 	
-	void STedsPropertyColumnPanel::SetRows(TConstArrayView<RowHandle> InRows)
+	void STedsPropertyColumnPanel::SetRows(TConstArrayView<RowHandle> InRows, bool bForceRefresh)
 	{
 		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		if (Storage && SourceContainer.IsValid() && PinnedColumns)
@@ -159,8 +159,16 @@ namespace UE::Editor::DataStorage
 				bUnchanged = Current.Token == Groups[Index].Token && Current.Objects == Groups[Index].Objects;
 			}
 
-			if (!bUnchanged)
+			if (!bUnchanged || bForceRefresh)
 			{
+				for (const TSharedRef<FSourceTree>& SourceTree : SourceTrees)
+				{
+					if (SourceTree->Tree.IsValid())
+					{
+						SourceTree->Tree->SaveExpandedItems();
+					}
+				}
+
 				SourceTrees.Reset();
 				SourceContainer->ClearChildren();
 
@@ -219,7 +227,8 @@ namespace UE::Editor::DataStorage
 						.Padding(0.0f, 0.0f, 0.0f, 1.0f)
 						[
 							SNew(SExpandableArea)
-							.InitiallyCollapsed(false)
+							.InitiallyCollapsed(CollapsedSectionTokens.Contains(SourceTree->Token))
+							.OnAreaExpansionChanged(this, &STedsPropertyColumnPanel::HandleSectionExpansionChanged, SourceTree->Token)
 							.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 							.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
 							.HeaderPadding(FMargin(4.0f, 2.0f))
@@ -290,6 +299,18 @@ namespace UE::Editor::DataStorage
 			PropertyAndParent.Property, PropertyAndParent.ParentProperties);
 	}
 	
+	void STedsPropertyColumnPanel::HandleSectionExpansionChanged(bool bExpanded, FName Token)
+	{
+		if (bExpanded)
+		{
+			CollapsedSectionTokens.Remove(Token);
+		}
+		else
+		{
+			CollapsedSectionTokens.Add(Token);
+		}
+	}
+
 	void STedsPropertyColumnPanel::HandleSearchTextChanged(const FText& InSearchText)
 	{
 		SearchText = InSearchText;

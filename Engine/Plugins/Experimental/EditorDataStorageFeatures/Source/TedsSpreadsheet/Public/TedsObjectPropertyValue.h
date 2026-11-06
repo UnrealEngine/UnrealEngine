@@ -15,7 +15,7 @@ class UObject;
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
-	
+
 	struct FTedsObjectPropertyValue
 	{
 		static UE_API UObject* ResolveSourceObject(const FTedsGetPropertySources& GetPropertySources,
@@ -43,12 +43,14 @@ namespace UE::Editor::DataStorage
 		// Whether the property's own edit flags or CanEditChange forbid editing
 		static UE_API bool IsEditingBlocked(UObject* Object, const TArray<FName>& PropertyPath);
 		
-		static UE_API bool SetText(UObject* Object, const TArray<FName>& PropertyPath, const FString& NewValue);
-		
+		static UE_API bool SetText(UObject* Object, const TArray<FName>& PropertyPath, const FString& NewValue,
+			const FTedsIsStructFieldWritable& IsFieldWritable = {});
+
 		static UE_API FString GetTextForRow(const FTedsGetPropertySources& GetPropertySources,
 			const ICoreProvider& DataStorage, RowHandle Row, FName SourceToken, const TArray<FName>& PropertyPath);
 		static UE_API bool SetTextForRow(const FTedsGetPropertySources& GetPropertySources, ICoreProvider& DataStorage,
-			RowHandle Row, FName SourceToken, const TArray<FName>& PropertyPath, const FString& NewValue);
+			RowHandle Row, FName SourceToken, const TArray<FName>& PropertyPath, const FString& NewValue,
+			const FTedsIsStructFieldWritable& IsFieldWritable = {});
 	};
 }
 

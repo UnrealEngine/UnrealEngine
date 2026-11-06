@@ -6,6 +6,7 @@
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "FileHelpers.h"
 #include "Framework/Docking/LayoutService.h"
@@ -115,6 +116,7 @@ namespace UE::Editor::DataStorage
 			.ListSelectionMode(InArgs._ListSelectionMode)
 			.EmptyRowsMessage(InArgs._EmptyRowsMessage)
 			.OnSelectionChanged(this, &STedsSpreadsheetWorkspace::HandleGridSelectionChanged);
+		CellAccessibilityDelegate = InArgs._CellAccessibilityDelegate;
 		Grid->SetCellAccessibilityDelegate(InArgs._CellAccessibilityDelegate);
 		Grid->SetResolveCellOwnerAndPropertyDelegate(InArgs._ResolveCellOwnerAndProperty);
 		Grid->SetOnRowsChangedDelegate(FSimpleDelegate::CreateSP(this, &STedsSpreadsheetWorkspace::RequestSelectionRefresh));
@@ -465,18 +467,18 @@ namespace UE::Editor::DataStorage
 		return SelectedRows;
 	}
 	
-	void STedsSpreadsheetWorkspace::RefreshColumnPanel()
+	void STedsSpreadsheetWorkspace::RefreshColumnPanel(bool bForceRefresh)
 	{
 		if (ColumnPanel.IsValid() && Grid.IsValid())
 		{
 			TArray<RowHandle> SelectedRows = GetSelectedRows();
 			if (!SelectedRows.IsEmpty())
 			{
-				ColumnPanel->SetRows(SelectedRows);
+				ColumnPanel->SetRows(SelectedRows, bForceRefresh);
 				return;
 			}
-		
-			ColumnPanel->SetRows(GetUnfilteredRows());
+			
+			ColumnPanel->SetRows(GetUnfilteredRows(), bForceRefresh);
 		}
 	}
 	
@@ -490,13 +492,23 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
+	void STedsSpreadsheetWorkspace::RequestForceRefresh()
+	{
+		bForceDetailsRefreshPending = true;
+		RequestSelectionRefresh();
+	}
+
 	EActiveTimerReturnType STedsSpreadsheetWorkspace::HandleSelectionRefreshTimer(double, float)
 	{
 		bSelectionRefreshPending = false;
 
 		RefreshDetails(bForceDetailsRefreshPending);
+		RefreshColumnPanel(bForceDetailsRefreshPending);
+		if (bForceDetailsRefreshPending && Grid.IsValid())
+		{
+			Grid->RefreshPinnedColumnWidgets();
+		}
 		bForceDetailsRefreshPending = false;
-		RefreshColumnPanel();
 		RefreshEditedPackages();
 
 		return EActiveTimerReturnType::Stop;
@@ -508,21 +520,45 @@ namespace UE::Editor::DataStorage
 		{
 			return true;
 		}
-		
-		UObject* SourceObject = nullptr;
+
+		// A grouped selection shows one details row for every object sharing this property, so it's only visible if all of them allow it
 		for (const TWeakObjectPtr<UObject>& Object : PropertyAndParent.Objects)
 		{
-			if (Object.IsValid())
+			if (UObject* SourceObject = Object.Get())
 			{
-				SourceObject = Object.Get();
-				break;
+				const FTedsPropertySource Source{ .Token = Token, .Label = FText::GetEmpty(), .Object = SourceObject };
+				if (!PinnedColumns->IsPropertyVisible(Source, PropertyAndParent.Property, PropertyAndParent.ParentProperties))
+				{
+					return false;
+				}
 			}
 		}
-		
-		const FTedsPropertySource Source{ .Token = Token, .Label = FText::GetEmpty(), .Object = SourceObject };
-		return PinnedColumns->IsPropertyVisible(Source, PropertyAndParent.Property, PropertyAndParent.ParentProperties);
+		return true;
 	}
 	
+	bool STedsSpreadsheetWorkspace::IsDetailsPropertyReadOnly(const FPropertyAndParent& PropertyAndParent, FName Token) const
+	{
+		if (CellAccessibilityDelegate.IsBound())
+		{
+			const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+
+			// A bulk edit applies to every selected object sharing this property, so it's only writable if all of them are
+			for (const TWeakObjectPtr<UObject>& Object : PropertyAndParent.Objects)
+			{
+				if (UObject* SourceObject = Object.Get())
+				{
+					const RowHandle OwnerRow = Compatibility ? Compatibility->FindRowWithCompatibleObject(SourceObject) : InvalidRowHandle;
+					if (OwnerRow == InvalidRowHandle ||
+						!CellAccessibilityDelegate.Execute(OwnerRow, PropertyAndParent.Property, PropertyAndParent.ParentProperties, ECellAccess::Write))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
 	void STedsSpreadsheetWorkspace::RefreshDetails(bool bForceRefresh)
 	{
 		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
@@ -602,6 +638,8 @@ namespace UE::Editor::DataStorage
 
 					View->SetIsPropertyVisibleDelegate(
 						FIsPropertyVisible::CreateSP(this, &STedsSpreadsheetWorkspace::IsDetailsPropertyVisible, Group.Token));
+					View->SetIsPropertyReadOnlyDelegate(
+						FIsPropertyReadOnly::CreateSP(this, &STedsSpreadsheetWorkspace::IsDetailsPropertyReadOnly, Group.Token));
 				}
 
 				View->SetObjects(Group.Objects, bForceRefresh);

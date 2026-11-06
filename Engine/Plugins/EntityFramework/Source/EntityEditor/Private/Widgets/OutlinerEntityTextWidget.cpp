@@ -129,6 +129,11 @@ FOutlinerEntityTextWidgetConstructor::FOutlinerEntityTextWidgetConstructor()
 {
 }
 
+FOutlinerEntityTextWidgetConstructor::FOutlinerEntityTextWidgetConstructor(const UScriptStruct* InTypeInfo)
+	: Super(InTypeInfo)
+{
+}
+
 void FOutlinerEntityTextWidgetConstructor::OnCommitEntityText(
 	const FText& NewText,
 	ETextCommit::Type Type,

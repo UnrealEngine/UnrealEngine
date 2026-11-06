@@ -232,11 +232,20 @@ TArray<TSharedRef<UE::Editor::DataStorage::FTedsTableViewerColumn>> FTedsPinnedP
 	
 	TArray<TSharedRef<FTedsTableViewerColumn>> Result;
 	Result.Reserve(Columns.Num());
-	
+
+	TWeakPtr<const FTedsPinnedPropertyColumns> WeakSelf = SharedThis(this);
+	FTedsIsStructFieldWritable IsFieldWritable =
+		[WeakSelf](const UObject* Object, const FProperty& Field, TConstArrayView<const FProperty*> ParentChain)
+		{
+			const TSharedPtr<const FTedsPinnedPropertyColumns> Self = WeakSelf.Pin();
+			return (Self && Self->IsStructFieldWritableDelegate) ? Self->IsStructFieldWritableDelegate(Object, Field, ParentChain) : true;
+		};
+
 	for (const FTedsPropertyColumnInfo& Column : Columns)
 	{
 		IUiProvider::FWidgetConstructorPtr CellConstructor = MakeShared<FTedsObjectPropertyCellWidgetConstructor>(
-			Column.SourceToken, Column.PropertyPath, Column.DisplayName, PropertySourcesDelegate, RequestRefreshDelegate, PropertyCellPurpose);
+			Column.SourceToken, Column.PropertyPath, Column.DisplayName, PropertySourcesDelegate, RequestRefreshDelegate,
+			PropertyCellPurpose, IsFieldWritable);
 		IUiProvider::FWidgetConstructorPtr HeaderConstructor = MakeShared<FTedsPinnedPropertyHeaderWidgetConstructor>(
 			Column.DisplayName, Column.ToolTipText);
 		

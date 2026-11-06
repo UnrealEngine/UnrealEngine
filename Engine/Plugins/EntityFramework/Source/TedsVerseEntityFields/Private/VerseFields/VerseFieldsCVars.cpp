@@ -18,6 +18,6 @@ namespace UE::EntityEditor::VerseFields
 
 	bool IsEnabled()
 	{
-		return Private::CVarEnable.GetValueOnGameThread() != 0;
+		return Private::CVarEnable.GetValueOnAnyThread() != 0;
 	}
 }

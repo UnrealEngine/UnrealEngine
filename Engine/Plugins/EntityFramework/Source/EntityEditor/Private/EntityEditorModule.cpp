@@ -39,6 +39,7 @@
 #include "EntityPrefab.h"
 #include "EntityReferenceCustomization.h"
 #include "OptionalEntityCustomization.h"
+#include "EntitySpreadsheetMenu.h"
 #include "EntitySubobjectContextMenu.h"
 #include "EntityTypedElementInterfaces.h"
 #include "EntityTypedElementSupport.h"
@@ -575,6 +576,9 @@ void FEntityEditorModule::StartupModule()
 
 	EntitySubobjectContextMenu = MakeUnique<FEntitySubobjectContextMenu>();
 	EntitySubobjectContextMenu->RegisterContextMenu();
+
+	EntitySpreadsheetMenu = MakeUnique<UE::EntityEditor::FEntitySpreadsheetMenu>();
+	EntitySpreadsheetMenu->RegisterContextMenu();
 
 	FEntityComponentCommands::Register();
 
@@ -1395,6 +1399,9 @@ void FEntityEditorModule::ShutdownModule()
 
 	EntityContextMenu->UnregisterContextMenu();
 	EntityContextMenu.Reset();
+
+	EntitySpreadsheetMenu->UnregisterContextMenu();
+	EntitySpreadsheetMenu.Reset();
 
 	UToolMenus::UnregisterOwner(this);
 }

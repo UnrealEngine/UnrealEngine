@@ -830,10 +830,12 @@ namespace UE::Editor::DataStorage
 
 		if (const TSharedPtr<FTedsTableViewerColumn> Column = Model->GetColumn(ColumnName))
 		{
-			const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Matched = Column->GetMatchedColumns();
-			if (Matched.Num() == 1 && Matched[0].IsValid())
+			for (const TWeakObjectPtr<const UScriptStruct>& Matched : Column->GetMatchedColumns())
 			{
-				return Matched[0].Get();
+				if (const UScriptStruct* MatchedType = Matched.Get(); MatchedType && FSpreadsheetCellValue::GetSingleProperty(MatchedType))
+				{
+					return MatchedType;
+				}
 			}
 		}
 
