@@ -20,6 +20,7 @@
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "RenderThreadTimeoutControl.h"
 
 #if PLATFORM_WASM
 #include <emscripten/proxying.h>
@@ -201,6 +202,23 @@ void FWebGPUExecutor::Start()
 #if PLATFORM_WASM
 	// The browser main thread is the executor: work reaches it through Emscripten's proxying queue
 	ExecutorThreadId = 0;
+	// The page's visibility, followed on the main thread (registered there, so the callback runs there): a page hidden from
+	// load is hidden already
+	emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+		[](void*)
+		{
+			emscripten_set_visibilitychange_callback(nullptr, false,
+				[](int, const EmscriptenVisibilityChangeEvent* Event, void*) -> bool
+				{
+					GWebGPUExecutor.SetPageHidden(Event->hidden);
+					return false;
+				});
+			EmscriptenVisibilityChangeEvent Status;
+			if (emscripten_get_visibility_status(&Status) == EMSCRIPTEN_RESULT_SUCCESS)
+			{
+				GWebGPUExecutor.SetPageHidden(Status.hidden);
+			}
+		}, nullptr);
 #else
 	Runnable = new FWebGPUExecutorRunnable();
 	Thread = FRunnableThread::Create(Runnable, TEXT("WebGPUExecutor"), 512 * 1024, TPri_AboveNormal);
@@ -489,24 +507,32 @@ void FWebGPUExecutor::Drain()
 			bAwaitingFrame = FrameGate > 0;
 			bDrainScheduled.store(true);
 			YieldRequestedAt = FPlatformTime::Seconds();
-			emscripten_request_animation_frame([](double, void*) -> bool
+			bFrameWaitPending = true;
+			void* const WaitSerial = reinterpret_cast<void*>(uintptr_t(++FrameWaitSerial));
+			if (bPageHidden)
+			{
+				// A hidden page gets no animation frames (the executor stopped, the render thread waited on it and the game
+				// thread's render fence timed out): the next drain runs from a timer, as often as the browser runs a hidden page's
+				// timers. The first present after the page is shown waits for the animation frame again
+				++PresentsWhileHidden;
+				emscripten_set_timeout([](void* Serial)
+				{
+					GWebGPUWaitStats.ExecutorYieldMicros.fetch_add(uint64((FPlatformTime::Seconds() - YieldRequestedAt) * 1.0e6));
+					GWebGPUExecutor.EndFrameWait(uint32(uintptr_t(Serial)));
+				}, 0.0, WaitSerial);
+				return;
+			}
+			emscripten_request_animation_frame([](double, void* Serial) -> bool
 			{
 				GWebGPUWaitStats.ExecutorYieldMicros.fetch_add(uint64((FPlatformTime::Seconds() - YieldRequestedAt) * 1.0e6));
 				if (FrameGate >= 2)
 				{
-					emscripten_set_timeout([](void*)
-					{
-						GWebGPUExecutor.bAwaitingFrame = false;
-						GWebGPUExecutor.bDrainScheduled.store(false);
-						GWebGPUExecutor.Drain();
-					}, 0.0, nullptr);
+					emscripten_set_timeout([](void* TimerSerial) { GWebGPUExecutor.EndFrameWait(uint32(uintptr_t(TimerSerial))); }, 0.0, Serial);
 					return false;
 				}
-				GWebGPUExecutor.bAwaitingFrame = false;
-				GWebGPUExecutor.bDrainScheduled.store(false);
-				GWebGPUExecutor.Drain();
+				GWebGPUExecutor.EndFrameWait(uint32(uintptr_t(Serial)));
 				return false;
-			}, nullptr);
+			}, WaitSerial);
 			return;
 		}
 #else
@@ -527,6 +553,68 @@ void FWebGPUExecutor::DrainFromEventLoop()
 	}
 	bDrainScheduled.store(false);
 	Drain();
+}
+
+void FWebGPUExecutor::EndFrameWait(uint32 Serial)
+{
+	if (!bFrameWaitPending || Serial != FrameWaitSerial)
+	{
+		return;   // ended already: by the timer of a hide during the wait, or by the frame callback once the page was shown
+	}
+	bFrameWaitPending = false;
+	bAwaitingFrame = false;
+	bDrainScheduled.store(false);
+	Drain();
+}
+
+void FWebGPUExecutor::SetPageHidden(bool bHidden)
+{
+	// The render-fence timeout (g.TimeoutForBlockOnRenderFence) is suspended once per hide and resumed once per show, that
+	// long after the show: a game-thread wait that started while the page was hidden counts from its start, so resumed at the
+	// show it would time out at once although its frame is moments away. A hide before then keeps the suspension
+	static bool bTimeoutSuspended = false;
+	static uint32 ResumeSerial = 0;
+	if (bHidden == bPageHidden)
+	{
+		return;
+	}
+	bPageHidden = bHidden;
+	++ResumeSerial;
+	if (bHidden)
+	{
+		PageHiddenAt = FPlatformTime::Seconds();
+		PresentsWhileHidden = 0;
+		if (!bTimeoutSuspended)
+		{
+			bTimeoutSuspended = true;
+			SuspendRenderThreadTimeout();
+		}
+		UE_LOG(LogWebGPU, Display, TEXT("WebGPU: page hidden: frame gate on timer, render-fence timeout suspended"));
+		if (bFrameWaitPending)
+		{
+			// the last present waits for an animation frame that does not come while the page is hidden
+			emscripten_set_timeout([](void* Serial) { GWebGPUExecutor.EndFrameWait(uint32(uintptr_t(Serial))); }, 0.0,
+				reinterpret_cast<void*>(uintptr_t(FrameWaitSerial)));
+		}
+		return;
+	}
+	int32 DelayMs = 120000;
+	if (IConsoleVariable* Timeout = IConsoleManager::Get().FindConsoleVariable(TEXT("g.TimeoutForBlockOnRenderFence")))
+	{
+		DelayMs = Timeout->GetInt();
+	}
+	FParse::Value(FCommandLine::Get(), TEXT("WebGPUHiddenResumeDelay="), DelayMs);
+	UE_LOG(LogWebGPU, Display, TEXT("WebGPU: page visible: frame gate on animation frame, render-fence timeout resumed in %.1f s (hidden %.1f s, %u frames presented while hidden)"),
+		DelayMs / 1000.0, FPlatformTime::Seconds() - PageHiddenAt, PresentsWhileHidden);
+	emscripten_set_timeout([](void* Serial)
+	{
+		if (uint32(uintptr_t(Serial)) == ResumeSerial && bTimeoutSuspended)
+		{
+			bTimeoutSuspended = false;
+			ResumeRenderThreadTimeout();
+			UE_LOG(LogWebGPU, Display, TEXT("WebGPU: render-fence timeout resumed"));
+		}
+	}, double(FMath::Max(DelayMs, 0)), reinterpret_cast<void*>(uintptr_t(ResumeSerial)));
 }
 #endif
 

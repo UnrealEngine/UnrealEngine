@@ -153,6 +153,9 @@ public:
 	/** Wasm: a drain from the event loop (a producer's wake-up or the time budget); held while a present waits for its frame */
 	void DrainFromEventLoop();
 
+	/** Wasm, main thread: the page was hidden or shown (document visibilitychange, and the state when the executor starts) */
+	void SetPageHidden(bool bHidden);
+
 	WGPUInstance Instance = nullptr;
 
 private:
@@ -160,6 +163,8 @@ private:
 
 	static bool UseClosureLog();
 	bool RunNext();
+	/** Wasm, main thread: the frame callback (or a hidden page's timer) of the present's frame wait Serial drains */
+	void EndFrameWait(uint32 Serial);
 
 	TQueue<TUniqueFunction<void()>, EQueueMode::Mpsc> Queue;
 	FWebGPUClosureLog Closures;
@@ -170,6 +175,15 @@ private:
 	/** Wasm, main thread: set by a present's yield until the drain after the next browser frame. The browser shows one canvas
 	 *  texture per frame, so a present that ran before that frame's rendering update replaced the previous one unseen */
 	bool bAwaitingFrame = false;
+	/** Wasm, main thread: the frame wait a present's yield started, ended by the first of its callbacks (a page hidden while it
+	 *  waits adds a timer, and the animation frame may come too once the page is shown) */
+	uint32 FrameWaitSerial = 0;
+	bool bFrameWaitPending = false;
+	/** Wasm, main thread: the document is hidden. A hidden page gets no animation frames, so the frame wait is a timer, and the
+	 *  render-fence timeout is suspended (the browser runs a hidden page's timers about once a second, or once a minute) */
+	bool bPageHidden = false;
+	double PageHiddenAt = 0.0;
+	uint32 PresentsWhileHidden = 0;
 	FEvent* WorkEvent = nullptr;
 	class FRunnableThread* Thread = nullptr;
 	class FRunnable* Runnable = nullptr;
