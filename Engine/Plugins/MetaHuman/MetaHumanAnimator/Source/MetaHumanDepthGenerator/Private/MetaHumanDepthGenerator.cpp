@@ -5,6 +5,7 @@
 #include "MetaHumanDepthGenerationUtils.h"
 #include "MetaHumanDepthGeneratorAsyncResult.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Async/Async.h"
 #include "ImgMediaSource.h"
 #include "Misc/ScopeExit.h"
@@ -139,11 +140,10 @@ UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGenerator::GenerateFootageDep
 	bool bReplaceExistingDepth,
 	FMetaHumanDepthGenerationOptions Options)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::MetaHuman::DepthGeneration;
 
 	check(IsInGameThread());
-
-	UMetaHumanGenerateDepthAsyncResult* Result = NewObject<UMetaHumanGenerateDepthAsyncResult>();
 
 	// Cheap checks first; a rejection settles the result before it is returned, without a toast.
 	TOptional<FString> ArgumentError = ValidateDistanceRange(Options);
@@ -158,8 +158,7 @@ UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGenerator::GenerateFootageDep
 
 	if (ArgumentError)
 	{
-		Result->SetError(ArgumentError.GetValue());
-		return Result;
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(ArgumentError.GetValue());
 	}
 
 	// ValidateCapture rejects a null capture.
@@ -168,42 +167,38 @@ UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGenerator::GenerateFootageDep
 	TValueOrError<UCameraCalibration*, FString> Calibration = ResolveCalibration(CaptureData, CameraCalibration);
 	if (Calibration.HasError())
 	{
-		Result->SetError(Calibration.GetError());
-		return Result;
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(Calibration.GetError());
 	}
 
 	if (TOptional<FString> ReplaceError = ValidateReplaceExistingDepth(CaptureData, bReplaceExistingDepth))
 	{
-		Result->SetError(ReplaceError.GetValue());
-		return Result;
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(ReplaceError.GetValue());
 	}
 
 	TValueOrError<FDepthGenerationParameters, FString> ParametersOrError = DeriveParameters(CaptureData, Calibration.GetValue(), Options);
 	if (ParametersOrError.HasError())
 	{
-		Result->SetError(ParametersOrError.GetError());
-		return Result;
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(ParametersOrError.GetError());
 	}
 
 	if (TOptional<FString> FolderError = ValidateAssetFolder(ParametersOrError.GetValue().PackagePath))
 	{
-		Result->SetError(FolderError.GetValue());
-		return Result;
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(FolderError.GetValue());
 	}
 
 	const FSoftObjectPath CapturePath(CaptureData);
 	if (!TryBeginGeneration(CapturePath))
 	{
-		Result->SetError(MakeGenerationInProgressError(CaptureData->GetName()));
-		return Result;
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(MakeGenerationInProgressError(CaptureData->GetName()));
 	}
 
 	if (TOptional<FString> ServiceError = ValidateAgainstService(CaptureData, ParametersOrError.GetValue()))
 	{
 		EndGeneration(CapturePath);
-		Result->SetError(ServiceError.GetValue());
-		return Result;
+		return MakeErrorResult<UMetaHumanGenerateDepthAsyncResult>(ServiceError.GetValue());
 	}
+
+	UMetaHumanGenerateDepthAsyncResult* Result = NewObject<UMetaHumanGenerateDepthAsyncResult>();
 
 	// Read on the game thread: the capture's references change once generation succeeds.
 	const FSoftObjectPath PreviousCalibrationPath = CaptureData->CameraCalibrations.IsEmpty() || !IsValid(CaptureData->CameraCalibrations[0])

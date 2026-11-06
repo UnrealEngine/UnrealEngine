@@ -8,6 +8,7 @@
 #include "Utils/MetaHumanPerformanceNotifier.h"
 
 #include "Animation/Skeleton.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CameraCalibration.h"
 #include "CaptureData.h"
@@ -36,10 +37,6 @@ namespace UE::MetaHumanAnimatorScripting::Private
 {
 
 /**
- * Fails InResult with InvalidInput when the user could not see, or edit if bInForWrite, InAsset, as the permission lists
- * of a project such as UEFN allow. A null InAsset is left to the caller's own checks. Returns whether it failed.
- */
-/**
  * The camera name that selects view InViewIndex of InFootage's image sequences, as the Performance resolves its Camera
  * with UFootageCaptureData::GetViewIndexByCameraName; empty when no name does. PopulateCameraNames lists the names in
  * calibration order, which is not necessarily the order of the image sequences: GetViewIndexByCameraName matches a
@@ -66,14 +63,24 @@ static FString FindCameraNameForView(UFootageCaptureData* InFootage, int32 InVie
     return FString();
 }
 
-static bool FailIfAssetInaccessible(UMetaHumanPerformanceProcessingAsyncResult* InResult, const UObject* InAsset, const TCHAR* InArgument, bool bInForWrite)
+/** A call that failed before starting any work, with the classified error MakePerformanceError composes. */
+static UMetaHumanPerformanceProcessingAsyncResult* MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode InErrorCode, const FString& InDetail, const FString& InNextAction, const FString& InFieldName = FString())
+{
+    return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanPerformanceProcessingAsyncResult>(MakePerformanceError(InErrorCode, InDetail, InNextAction, InFieldName));
+}
+
+/**
+ * Sets OutError to an InvalidInput error when the user could not see, or edit if bInForWrite, InAsset, as the permission
+ * lists of a project such as UEFN allow. A null InAsset is left to the caller's own checks. Returns whether it did.
+ */
+static bool IsAssetInaccessible(const UObject* InAsset, const TCHAR* InArgument, bool bInForWrite, FString& OutError)
 {
     const FString AccessError = GetAssetAccessError(InAsset, bInForWrite);
     if (AccessError.IsEmpty())
     {
         return false;
     }
-    InResult->Fail(EMetaHumanPerformanceErrorCode::InvalidInput, FString::Printf(TEXT("%s: %s"), InArgument, *AccessError),
+    OutError = MakePerformanceError(EMetaHumanPerformanceErrorCode::InvalidInput, FString::Printf(TEXT("%s: %s"), InArgument, *AccessError),
         TEXT("Use an asset the user can access, or ask the user which asset to use."));
     return true;
 }
@@ -193,10 +200,10 @@ static bool ValidateExcludedFrameRanges(
     return true;
 }
 
-static bool ValidateDepthOverrides(
+/** The InvalidParams error for a Tracker or Solver override a depth solve cannot use; empty when there is none. */
+static FString ValidateDepthOverrides(
     const FMetaHumanPerformanceParams& Params,
-    EDataInputType ResolvedType,
-    UMetaHumanPerformanceProcessingAsyncResult* Result)
+    EDataInputType ResolvedType)
 {
     if (ResolvedType == EDataInputType::DepthFootage)
     {
@@ -204,33 +211,30 @@ static bool ValidateDepthOverrides(
         {
             if (Params.Tracker->IsLoadingTrackers())
             {
-                Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+                return MakePerformanceError(EMetaHumanPerformanceErrorCode::InvalidParams,
                     TEXT("The supplied Tracker override is currently loading its neural network models."),
                     TEXT("Wait for the tracker asset to finish loading, then retry."),
                     TEXT("Tracker"));
-                return false;
             }
             if (!Params.Tracker->CanProcess())
             {
-                Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+                return MakePerformanceError(EMetaHumanPerformanceErrorCode::InvalidParams,
                     TEXT("The supplied Tracker override is misconfigured or has missing model data."),
                     TEXT("Ensure all required models in the Tracker asset are assigned and valid."),
                     TEXT("Tracker"));
-                return false;
             }
         }
 
         if (IsValid(Params.Solver) && !Params.Solver->CanProcess())
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+            return MakePerformanceError(EMetaHumanPerformanceErrorCode::InvalidParams,
                 TEXT("The supplied Solver override is misconfigured (DeviceConfig override enabled with no valid config)."),
                 TEXT("Ensure DeviceConfig is assigned on the Solver asset, or disable the config override."),
                 TEXT("Solver"));
-            return false;
         }
     }
 
-    return true;
+    return FString();
 }
 
 static bool DoesPerformanceAssetExist(const FString& InPackagePath, const FString& InAssetName)
@@ -450,27 +454,22 @@ FMetaHumanPerformanceFootageInspection UMetaHumanAnimatorScriptingSubsystem::Ins
 
 UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem::GenerateAnimationFromFootage(UFootageCaptureData* Footage, FMetaHumanPerformanceParams Params, FMetaHumanAnimatorOutputLocation OutputLocation)
 {
-    UMetaHumanPerformanceProcessingAsyncResult* Result = NewObject<UMetaHumanPerformanceProcessingAsyncResult>();
-    Result->AddToRoot();
-    Result->Footage = Footage;
-
     if (!IsValid(Footage))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidInput, TEXT("Footage is null or invalid."), TEXT("Pass a valid UFootageCaptureData asset."));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidInput, TEXT("Footage is null or invalid."), TEXT("Pass a valid UFootageCaptureData asset."));
     }
-    if (UE::MetaHumanAnimatorScripting::Private::FailIfAssetInaccessible(Result, Footage, TEXT("Footage"), false)
-        || UE::MetaHumanAnimatorScripting::Private::FailIfAssetInaccessible(Result, Params.Identity, TEXT("Params.Identity"), false)
-        || UE::MetaHumanAnimatorScripting::Private::FailIfAssetInaccessible(Result, Params.Tracker, TEXT("Params.Tracker"), false)
-        || UE::MetaHumanAnimatorScripting::Private::FailIfAssetInaccessible(Result, Params.Solver, TEXT("Params.Solver"), false))
+    FString AccessError;
+    if (UE::MetaHumanAnimatorScripting::Private::IsAssetInaccessible(Footage, TEXT("Footage"), false, AccessError)
+        || UE::MetaHumanAnimatorScripting::Private::IsAssetInaccessible(Params.Identity, TEXT("Params.Identity"), false, AccessError)
+        || UE::MetaHumanAnimatorScripting::Private::IsAssetInaccessible(Params.Tracker, TEXT("Params.Tracker"), false, AccessError)
+        || UE::MetaHumanAnimatorScripting::Private::IsAssetInaccessible(Params.Solver, TEXT("Params.Solver"), false, AccessError))
     {
-        return Result;
+        return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanPerformanceProcessingAsyncResult>(AccessError);
     }
 
     if (UE::MetaHumanAnimatorScripting::Private::HasConflictingOptions(Params))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams, TEXT("The same solve option appears in both EnableOptions and DisableOptions."), TEXT("Remove the option from one of the two lists."), TEXT("SolveOptions"));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams, TEXT("The same solve option appears in both EnableOptions and DisableOptions."), TEXT("Remove the option from one of the two lists."), TEXT("SolveOptions"));
     }
 
     const bool bDepthSolveAvailable = UE::MetaHumanAnimatorScripting::Private::IsDepthSolveAvailable();
@@ -486,27 +485,23 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         ResolvedType = EDataInputType::DepthFootage;
         if (!bDepthSolveAvailable)
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::DepthSolveUnavailable, TEXT("Depth solving capability is unavailable."), TEXT("Enable the depth capability or select MonoFootage or Audio."));
-            return Result;
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::DepthSolveUnavailable, TEXT("Depth solving capability is unavailable."), TEXT("Enable the depth capability or select MonoFootage or Audio."));
         }
 
         if (Footage->DepthSequences.IsEmpty())
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least one depth sequence (such as an iPhone TrueDepth or stereo depth stream)."), TEXT("Provide footage with at least one depth sequence, or select MonoFootage or Audio."));
-            return Result;
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least one depth sequence (such as an iPhone TrueDepth or stereo depth stream)."), TEXT("Provide footage with at least one depth sequence, or select MonoFootage or Audio."));
         }
 
     }
     else if (Params.InputType == EMetaHumanPerformanceInputType::Unknown)
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams, TEXT("Model failed to determine the input type."), TEXT("Select a concrete InputType from InspectFootageForPerformance before calling."), TEXT("InputType"));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams, TEXT("Model failed to determine the input type."), TEXT("Select a concrete InputType from InspectFootageForPerformance before calling."), TEXT("InputType"));
     }
 
     if (ResolvedType == EDataInputType::DepthFootage && !IsValid(Params.Identity))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::MissingIdentity, TEXT("DepthFootage requires a valid MetaHuman Identity."), TEXT("Provide Identity or choose MonoFootage or Audio."));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::MissingIdentity, TEXT("DepthFootage requires a valid MetaHuman Identity."), TEXT("Provide Identity or choose MonoFootage or Audio."));
     }
     const bool bUsesFootageView = ResolvedType == EDataInputType::MonoFootage || ResolvedType == EDataInputType::DepthFootage;
     if (bUsesFootageView
@@ -518,21 +513,19 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     if (bUsesFootageView
         && !Footage->ImageSequences.IsValidIndex(Params.CameraIndex))
     {
-        Result->Fail(
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(
             EMetaHumanPerformanceErrorCode::InvalidCameraIndex,
             TEXT("CameraIndex must select one of the supplied footage views; it may be omitted only when exactly one view is supplied."),
             TEXT("Use the index from the Views array returned by InspectFootageForPerformance, or omit CameraIndex for single-view footage."));
-        return Result;
     }
     // An Audio solve is driven entirely by a sound wave rather than by the image sequences, so it needs the
     // footage's embedded track. Without one there is nothing to wire into Performance->Audio below, and
     // UMetaHumanPerformance::CanProcess would later refuse the asset after it had already been created.
     if (ResolvedType == EDataInputType::Audio && !UE::MetaHumanAnimatorScripting::Private::HasUsableAudioTrack(Footage))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InputUnavailable,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InputUnavailable,
             TEXT("Audio solving is driven by an audio track and the supplied footage has none."),
             TEXT("Choose MonoFootage or DepthFootage, or supply footage whose bHasAudio inspection fact is true."));
-        return Result;
     }
     // The channel bound comes from the footage's first embedded track for every input type this verb supports:
     // an Audio solve is wired to that track below, and a footage solve feeds the same track to the tongue solve
@@ -542,17 +535,15 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         const USoundWave* AudioSource = Footage->AudioTracks.IsValidIndex(0) ? Footage->AudioTracks[0].Get() : nullptr;
         if (AudioSource == nullptr)
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
                 TEXT("AudioChannelIndex was supplied but the footage has no audio track to select a channel from."),
                 TEXT("Omit AudioChannelIndex, or supply footage whose bHasAudio inspection fact is true."));
-            return Result;
         }
         if (Params.AudioChannelIndex < 0 || Params.AudioChannelIndex >= AudioSource->NumChannels)
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
                 FString::Printf(TEXT("AudioChannelIndex %d is outside the source audio's channel range [0, %d]."), Params.AudioChannelIndex, AudioSource->NumChannels - 1),
                 TEXT("Choose a channel index within that range, or omit AudioChannelIndex to use the default channel handling."));
-            return Result;
         }
     }
     // The range is half-open, so EndFrame == StartFrame selects no frames at all. Rejecting it here keeps a
@@ -563,10 +554,9 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         && (Params.ProcessingFrameRange.StartFrame < 0
             || Params.ProcessingFrameRange.EndFrame <= Params.ProcessingFrameRange.StartFrame))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidFrameRange,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidFrameRange,
             TEXT("ProcessingFrameRange bounds are half-open [StartFrame, EndFrame): StartFrame must be non-negative and EndFrame strictly greater than StartFrame. An empty range such as {0,0} processes no frames."),
             TEXT("Omit the range (leave the default {-1,-1}) to process the full source range."));
-        return Result;
     }
     FFrameRange EffectiveProcessingRange;
     if (bHasProcessingFrameRange)
@@ -577,11 +567,10 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     {
         if (!Params.ExcludedFrameRanges.IsEmpty())
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
                 TEXT("The effective processing/source range could not be resolved."),
                 TEXT("Provide a valid source frame range before supplying ExcludedFrameRanges."),
                 TEXT("ExcludedFrameRanges"));
-            return Result;
         }
     }
 
@@ -591,18 +580,16 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
             EffectiveProcessingRange,
             ExcludedFrameRangesError))
     {
-        Result->Fail(
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(
             EMetaHumanPerformanceErrorCode::InvalidParams,
             ExcludedFrameRangesError,
             TEXT("Correct ExcludedFrameRanges so every inclusive range is valid, inside the effective processing/source range, and non-overlapping."),
             TEXT("ExcludedFrameRanges"));
-        return Result;
     }
 
     if (UE::MetaHumanAnimatorScripting::Private::ContainsOption(Params.EnableOptions, EMetaHumanPerformanceSolveOption::BodyTracking) && !bBodySolveAvailable)
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::BodySolveUnavailable, TEXT("Body tracking was requested but the body tracker capability is unavailable."), TEXT("Do not request BodyTracking, or install the body tracker capability."));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::BodySolveUnavailable, TEXT("Body tracking was requested but the body tracker capability is unavailable."), TEXT("Do not request BodyTracking, or install the body tracker capability."));
     }
 
     FString AssetPath = OutputLocation.PackagePath.TrimStartAndEnd();
@@ -615,11 +602,10 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
 
         if (AssetPath.IsEmpty() || !FPackageName::IsValidLongPackageName(AssetPath / TEXT("Probe"), false) || !UToolsetLibrary::ValidateAssetPath(AssetPath))
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
                 TEXT("The source footage has no valid content folder, so no Performance asset can be created beside it."),
                 TEXT("Pass a valid mounted content folder for OutputLocation.PackagePath, or ask the user which folder they want; do not guess one."),
                 TEXT("PackagePath"));
-            return Result;
         }
     }
     else
@@ -637,32 +623,28 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     FText ValidationReason;
     if (!FName::IsValidXName(AssetName, FString(INVALID_OBJECTNAME_CHARACTERS), &ValidationReason))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid Unreal asset name."), TEXT("AssetName"));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid Unreal asset name."), TEXT("AssetName"));
     }
     // Validate the composed package name rather than the bare folder: IsValidLongPackageName is a package-name
     // predicate, so a folder such as /Game or /Game/Footage/ fails it even when the destination is legitimate.
     if (!FPackageName::IsValidLongPackageName(AssetPath / AssetName, false, &ValidationReason))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("PackagePath"));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("PackagePath"));
     }
 
     if (!UToolsetLibrary::ValidateAssetPath(AssetPath))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
             FString::Printf(TEXT("'%s' is outside this project's valid asset roots."), *AssetPath),
             TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("PackagePath"));
-        return Result;
     }
 
     if (UE::MetaHumanAnimatorScripting::Private::DoesPerformanceAssetExist(AssetPath, AssetName))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
             FString::Printf(TEXT("A Performance asset already exists at package path '%s' with asset name '%s'."), *AssetPath, *AssetName),
             TEXT("Existing assets are never overwritten; choose a different AssetName or PackagePath."),
             TEXT("AssetName"));
-        return Result;
     }
 
     FString ResolvedCameraName;
@@ -671,14 +653,14 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         ResolvedCameraName = UE::MetaHumanAnimatorScripting::Private::FindCameraNameForView(Footage, Params.CameraIndex);
         if (ResolvedCameraName.IsEmpty())
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidCameraIndex, TEXT("CameraIndex does not identify a named footage view."), TEXT("Use an index from the Views array returned by InspectFootageForPerformance."));
-            return Result;
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidCameraIndex, TEXT("CameraIndex does not identify a named footage view."), TEXT("Use an index from the Views array returned by InspectFootageForPerformance."));
         }
     }
 
-    if (!UE::MetaHumanAnimatorScripting::Private::ValidateDepthOverrides(Params, ResolvedType, Result))
+    const FString DepthOverridesError = UE::MetaHumanAnimatorScripting::Private::ValidateDepthOverrides(Params, ResolvedType);
+    if (!DepthOverridesError.IsEmpty())
     {
-        return Result;
+        return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanPerformanceProcessingAsyncResult>(DepthOverridesError);
     }
 
     FString PerformanceAssetPath;
@@ -686,12 +668,14 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     const bool bCreatedPerformanceThisCall = IsValid(Performance);
     if (!bCreatedPerformanceThisCall)
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::AssetCreationFailed,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::AssetCreationFailed,
             FString::Printf(TEXT("Could not create the MetaHuman Performance asset at package path '%s' with asset name '%s'."), *AssetPath, *AssetName),
             TEXT("Choose another valid destination or name and retry if no asset was created."));
-        return Result;
     }
 
+    UMetaHumanPerformanceProcessingAsyncResult* Result = NewObject<UMetaHumanPerformanceProcessingAsyncResult>();
+    Result->AddToRoot();
+    Result->Footage = Footage;
     Result->AttachPerformance(Performance);
     Result->Value.PerformanceAssetPath = FSoftObjectPath(PerformanceAssetPath);
     Performance->SetFootageCaptureData(Footage);
@@ -769,28 +753,24 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     FMetaHumanPerformanceAudioParams Params,
     FMetaHumanAnimatorOutputLocation OutputLocation)
 {
-    UMetaHumanPerformanceProcessingAsyncResult* Result = NewObject<UMetaHumanPerformanceProcessingAsyncResult>();
-    Result->AddToRoot();
-
     // Gate G1 (Input Validation)
     if (!IsValid(Audio))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidInput, TEXT("Audio is null or invalid."), TEXT("Pass a valid USoundWave asset."));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidInput, TEXT("Audio is null or invalid."), TEXT("Pass a valid USoundWave asset."));
     }
-    if (UE::MetaHumanAnimatorScripting::Private::FailIfAssetInaccessible(Result, Audio, TEXT("Audio"), false))
+    FString AccessError;
+    if (UE::MetaHumanAnimatorScripting::Private::IsAssetInaccessible(Audio, TEXT("Audio"), false, AccessError))
     {
-        return Result;
+        return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanPerformanceProcessingAsyncResult>(AccessError);
     }
 
     // Gate G2 (Conflicting Options & Channel Range Check)
     if (UE::MetaHumanAnimatorScripting::Private::HasConflictingOptions(Params))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
             TEXT("The same solve option appears in both EnableOptions and DisableOptions."),
             TEXT("Remove the option from one of the two lists."),
             TEXT("SolveOptions"));
-        return Result;
     }
 
     const bool bDownmix = UE::MetaHumanAnimatorScripting::Private::ResolveOption(Params, EMetaHumanPerformanceAudioSolveOption::DownmixChannels, true);
@@ -800,21 +780,19 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     {
         if (Params.AudioChannelIndex < 0 || Params.AudioChannelIndex >= Audio->NumChannels)
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
                 FString::Printf(TEXT("AudioChannelIndex %d is outside the source audio's channel range [0, %d]."), Params.AudioChannelIndex, Audio->NumChannels - 1),
                 TEXT("Choose a channel index within that range, or omit AudioChannelIndex to use the default channel handling."));
-            return Result;
         }
     }
 
     // Gate G3 (Parameter Range Check)
     if (!FMath::IsFinite(Params.MoodIntensity) || Params.MoodIntensity < 0.0f || Params.MoodIntensity > 1.0f)
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
             TEXT("MoodIntensity must be in the range [0.0, 1.0]."),
             TEXT("Specify a MoodIntensity between 0.0 and 1.0."),
             TEXT("MoodIntensity"));
-        return Result;
     }
 
     const bool bHasProcessingFrameRange = Params.ProcessingFrameRange.StartFrame != -1 || Params.ProcessingFrameRange.EndFrame != -1;
@@ -822,10 +800,9 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     {
         if (Params.ProcessingFrameRange.StartFrame < 0 || Params.ProcessingFrameRange.EndFrame <= Params.ProcessingFrameRange.StartFrame)
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidFrameRange,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidFrameRange,
                 TEXT("ProcessingFrameRange bounds are half-open [StartFrame, EndFrame): StartFrame must be non-negative and EndFrame strictly greater than StartFrame. An empty range such as {0,0} processes no frames."),
                 TEXT("Omit the range (leave {-1,-1}) to process the full audio duration, or supply valid half-open bounds."));
-            return Result;
         }
     }
 
@@ -867,12 +844,11 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         && (Params.ProcessingFrameRange.StartFrame < EffectiveAudioRange.StartFrame
             || Params.ProcessingFrameRange.EndFrame > EffectiveAudioRange.EndFrame))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidFrameRange,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidFrameRange,
             FString::Printf(TEXT("ProcessingFrameRange [%d, %d) extends outside the audio's frame range [%d, %d)."),
                 Params.ProcessingFrameRange.StartFrame, Params.ProcessingFrameRange.EndFrame,
                 EffectiveAudioRange.StartFrame, EffectiveAudioRange.EndFrame),
             TEXT("Specify a frame range within the audio duration, or omit it (leave {-1,-1}) to process the full audio duration."));
-        return Result;
     }
 
     const FFrameRange EffectiveRangeForExclusion = bHasProcessingFrameRange ? Params.ProcessingFrameRange : EffectiveAudioRange;
@@ -883,12 +859,11 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
             EffectiveRangeForExclusion,
             ExcludedFrameRangesError))
     {
-        Result->Fail(
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(
             EMetaHumanPerformanceErrorCode::InvalidParams,
             ExcludedFrameRangesError,
             TEXT("Correct ExcludedFrameRanges so every inclusive range is valid, inside the effective processing range, and non-overlapping."),
             TEXT("ExcludedFrameRanges"));
-        return Result;
     }
 
     // Gate G4 (Destination & Collision Gate)
@@ -902,11 +877,10 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
 
         if (AssetPath.IsEmpty() || !FPackageName::IsValidLongPackageName(AssetPath / TEXT("Probe"), false) || !UToolsetLibrary::ValidateAssetPath(AssetPath))
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
                 TEXT("The source audio asset has no valid content folder, so no Performance asset can be created beside it."),
                 TEXT("Pass a valid mounted content folder for OutputLocation.PackagePath, or ask the user which folder they want; do not guess one."),
                 TEXT("PackagePath"));
-            return Result;
         }
     }
     else
@@ -922,31 +896,27 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     FText ValidationReason;
     if (!FName::IsValidXName(AssetName, FString(INVALID_OBJECTNAME_CHARACTERS), &ValidationReason))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid Unreal asset name."), TEXT("AssetName"));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid Unreal asset name."), TEXT("AssetName"));
     }
 
     if (!FPackageName::IsValidLongPackageName(AssetPath / AssetName, false, &ValidationReason))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("PackagePath"));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("PackagePath"));
     }
 
     if (!UToolsetLibrary::ValidateAssetPath(AssetPath))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
             FString::Printf(TEXT("'%s' is outside this project's valid asset roots."), *AssetPath),
             TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("PackagePath"));
-        return Result;
     }
 
     if (UE::MetaHumanAnimatorScripting::Private::DoesPerformanceAssetExist(AssetPath, AssetName))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams,
             FString::Printf(TEXT("A Performance asset already exists at package path '%s' with asset name '%s'."), *AssetPath, *AssetName),
             TEXT("Existing assets are never overwritten; choose a different AssetName or PackagePath."),
             TEXT("AssetName"));
-        return Result;
     }
 
     // Gate G5 (Asset Creation)
@@ -955,12 +925,13 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     const bool bCreatedPerformanceThisCall = IsValid(Performance);
     if (!bCreatedPerformanceThisCall)
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::AssetCreationFailed,
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::AssetCreationFailed,
             FString::Printf(TEXT("Could not create the MetaHuman Performance asset at package path '%s' with asset name '%s'."), *AssetPath, *AssetName),
             TEXT("Check project permissions and disk space, choose another valid destination or name, and retry."));
-        return Result;
     }
 
+    UMetaHumanPerformanceProcessingAsyncResult* Result = NewObject<UMetaHumanPerformanceProcessingAsyncResult>();
+    Result->AddToRoot();
     Result->AttachPerformance(Performance);
     Result->Value.PerformanceAssetPath = FSoftObjectPath(Performance);
 
@@ -1030,26 +1001,22 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
 
 UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem::ProcessPerformance(UMetaHumanPerformance* Performance, FMetaHumanPerformanceParams Params)
 {
-    UMetaHumanPerformanceProcessingAsyncResult* Result = NewObject<UMetaHumanPerformanceProcessingAsyncResult>();
-    Result->AddToRoot();
-
     if (!IsValid(Performance))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidInput, TEXT("Performance is null or invalid."), TEXT("Pass a valid UMetaHumanPerformance asset."));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidInput, TEXT("Performance is null or invalid."), TEXT("Pass a valid UMetaHumanPerformance asset."));
     }
-    if (UE::MetaHumanAnimatorScripting::Private::FailIfAssetInaccessible(Result, Performance, TEXT("Performance"), true)
-        || UE::MetaHumanAnimatorScripting::Private::FailIfAssetInaccessible(Result, Params.Identity, TEXT("Params.Identity"), false)
-        || UE::MetaHumanAnimatorScripting::Private::FailIfAssetInaccessible(Result, Params.Tracker, TEXT("Params.Tracker"), false)
-        || UE::MetaHumanAnimatorScripting::Private::FailIfAssetInaccessible(Result, Params.Solver, TEXT("Params.Solver"), false))
+    FString AccessError;
+    if (UE::MetaHumanAnimatorScripting::Private::IsAssetInaccessible(Performance, TEXT("Performance"), true, AccessError)
+        || UE::MetaHumanAnimatorScripting::Private::IsAssetInaccessible(Params.Identity, TEXT("Params.Identity"), false, AccessError)
+        || UE::MetaHumanAnimatorScripting::Private::IsAssetInaccessible(Params.Tracker, TEXT("Params.Tracker"), false, AccessError)
+        || UE::MetaHumanAnimatorScripting::Private::IsAssetInaccessible(Params.Solver, TEXT("Params.Solver"), false, AccessError))
     {
-        return Result;
+        return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanPerformanceProcessingAsyncResult>(AccessError);
     }
 
     if (UE::MetaHumanAnimatorScripting::Private::HasConflictingOptions(Params))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InvalidParams, TEXT("The same solve option appears in both EnableOptions and DisableOptions."), TEXT("Remove the option from one of the two lists."), TEXT("SolveOptions"));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidParams, TEXT("The same solve option appears in both EnableOptions and DisableOptions."), TEXT("Remove the option from one of the two lists."), TEXT("SolveOptions"));
     }
 
     // Validation only below this line: this function mutates a pre-existing, caller-owned Performance
@@ -1065,42 +1032,36 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
                 : EDataInputType::MonoFootage;
 
     UFootageCaptureData* Footage = Performance->FootageCaptureData;
-    Result->Footage = Footage;
 
     if (ResolvedType == EDataInputType::Audio)
     {
         const bool bHasAudioSource = Performance->GetAudioForProcessing() != nullptr || IsValid(Performance->Audio) || UE::MetaHumanAnimatorScripting::Private::HasUsableAudioTrack(Footage);
         if (!bHasAudioSource)
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InputUnavailable,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InputUnavailable,
                 TEXT("Audio solving is driven by an audio track, and neither the Performance nor its footage supplies one."),
                 TEXT("Set the Performance's Audio asset, choose MonoFootage or DepthFootage, or use footage that contains audio."));
-            return Result;
         }
     }
     else
     {
         if (!IsValid(Footage))
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InputUnavailable, TEXT("Performance has no valid FootageCaptureData."), TEXT("Configure source footage before processing."));
-            return Result;
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InputUnavailable, TEXT("Performance has no valid FootageCaptureData."), TEXT("Configure source footage before processing."));
         }
     }
 
     if (ResolvedType == EDataInputType::DepthFootage && !UE::MetaHumanAnimatorScripting::Private::IsDepthSolveAvailable())
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::DepthSolveUnavailable, TEXT("Depth solving capability is unavailable for this Performance."), TEXT("Do not request DepthFootage, or enable the depth capability."));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::DepthSolveUnavailable, TEXT("Depth solving capability is unavailable for this Performance."), TEXT("Do not request DepthFootage, or enable the depth capability."));
     }
     if (ResolvedType == EDataInputType::DepthFootage && Footage->DepthSequences.IsEmpty())
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least one depth sequence (such as an iPhone TrueDepth or stereo depth stream)."), TEXT("Provide footage with at least one depth sequence, or select MonoFootage or Audio."));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least one depth sequence (such as an iPhone TrueDepth or stereo depth stream)."), TEXT("Provide footage with at least one depth sequence, or select MonoFootage or Audio."));
     }
     if (ResolvedType == EDataInputType::DepthFootage && !IsValid(Params.Identity) && !IsValid(Performance->Identity))
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::MissingIdentity, TEXT("DepthFootage requires a valid MetaHuman Identity."), TEXT("Provide Identity or configure one on the Performance."));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::MissingIdentity, TEXT("DepthFootage requires a valid MetaHuman Identity."), TEXT("Provide Identity or configure one on the Performance."));
     }
 
     FString ResolvedCameraName;
@@ -1108,15 +1069,13 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     {
         if (!IsValid(Footage) || !Footage->ImageSequences.IsValidIndex(Params.CameraIndex))
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidCameraIndex, TEXT("CameraIndex must select a supplied footage view."), TEXT("Use an index from the Views array returned by InspectFootageForPerformance."));
-            return Result;
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidCameraIndex, TEXT("CameraIndex must select a supplied footage view."), TEXT("Use an index from the Views array returned by InspectFootageForPerformance."));
         }
 
         ResolvedCameraName = UE::MetaHumanAnimatorScripting::Private::FindCameraNameForView(Footage, Params.CameraIndex);
         if (ResolvedCameraName.IsEmpty())
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidCameraIndex, TEXT("CameraIndex does not identify a named footage view."), TEXT("Use an index from the Views array returned by InspectFootageForPerformance."));
-            return Result;
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidCameraIndex, TEXT("CameraIndex does not identify a named footage view."), TEXT("Use an index from the Views array returned by InspectFootageForPerformance."));
         }
     }
 
@@ -1145,17 +1104,15 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
 
         if (AudioSource == nullptr)
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
                 TEXT("AudioChannelIndex was supplied but no audio source is available to select a channel from."),
                 TEXT("Omit AudioChannelIndex, or configure audio on the Performance or its footage."));
-            return Result;
         }
         if (Params.AudioChannelIndex < 0 || Params.AudioChannelIndex >= AudioSource->NumChannels)
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidAudioChannelIndex,
                 FString::Printf(TEXT("AudioChannelIndex %d is outside the source audio's channel range [0, %d]."), Params.AudioChannelIndex, AudioSource->NumChannels - 1),
                 TEXT("Choose a channel index within that range, or omit AudioChannelIndex to use the default channel handling."));
-            return Result;
         }
     }
 
@@ -1164,8 +1121,7 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     if (UE::MetaHumanAnimatorScripting::Private::ContainsOption(Params.EnableOptions, EMetaHumanPerformanceSolveOption::BodyTracking)
         && !UE::MetaHumanAnimatorScripting::Private::IsBodySolveAvailable())
     {
-        Result->Fail(EMetaHumanPerformanceErrorCode::BodySolveUnavailable, TEXT("Body tracking was requested but the body tracker capability is unavailable."), TEXT("Do not request BodyTracking, or install the body tracker capability."));
-        return Result;
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::BodySolveUnavailable, TEXT("Body tracking was requested but the body tracker capability is unavailable."), TEXT("Do not request BodyTracking, or install the body tracker capability."));
     }
 
     // The range is half-open, so EndFrame == StartFrame selects no frames at all. Rejecting it here keeps a
@@ -1176,10 +1132,9 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
     {
         if (Params.ProcessingFrameRange.StartFrame < 0 || Params.ProcessingFrameRange.EndFrame <= Params.ProcessingFrameRange.StartFrame)
         {
-            Result->Fail(EMetaHumanPerformanceErrorCode::InvalidFrameRange,
+            return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(EMetaHumanPerformanceErrorCode::InvalidFrameRange,
                 TEXT("ProcessingFrameRange bounds are half-open [StartFrame, EndFrame): StartFrame must be non-negative and EndFrame strictly greater than StartFrame. An empty range such as {0,0} processes no frames."),
                 TEXT("Omit the range (leave the default {-1,-1}) to process the full source range."));
-            return Result;
         }
     }
 
@@ -1195,12 +1150,11 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
         {
             if (!Params.ExcludedFrameRanges.IsEmpty())
             {
-                Result->Fail(
+                return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(
                     EMetaHumanPerformanceErrorCode::InvalidParams,
                     TEXT("The effective processing/source range could not be resolved."),
                     TEXT("Provide a valid source frame range before supplying ExcludedFrameRanges."),
                     TEXT("ExcludedFrameRanges"));
-                return Result;
             }
         }
         else
@@ -1215,21 +1169,24 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
             EffectiveProcessingRange,
             ExcludedFrameRangesError))
     {
-        Result->Fail(
+        return UE::MetaHumanAnimatorScripting::Private::MakePerformanceErrorResult(
             EMetaHumanPerformanceErrorCode::InvalidParams,
             ExcludedFrameRangesError,
             TEXT("Correct ExcludedFrameRanges so every inclusive range is valid, inside the effective processing/source range, and non-overlapping."),
             TEXT("ExcludedFrameRanges"));
-        return Result;
     }
 
-    if (!UE::MetaHumanAnimatorScripting::Private::ValidateDepthOverrides(Params, ResolvedType, Result))
+    const FString DepthOverridesError = UE::MetaHumanAnimatorScripting::Private::ValidateDepthOverrides(Params, ResolvedType);
+    if (!DepthOverridesError.IsEmpty())
     {
-        return Result;
+        return UE::AsyncFunctionResult::MakeErrorResult<UMetaHumanPerformanceProcessingAsyncResult>(DepthOverridesError);
     }
 
     // All gates passed: every following statement mutates Performance, and none of them can fail before
     // StartPipeline, so a rejected call above never leaves the asset partially reconfigured.
+    UMetaHumanPerformanceProcessingAsyncResult* Result = NewObject<UMetaHumanPerformanceProcessingAsyncResult>();
+    Result->AddToRoot();
+    Result->Footage = Footage;
     Result->AttachPerformance(Performance);
 
     if (ResolvedType == EDataInputType::Audio && !IsValid(Performance->Audio) && UE::MetaHumanAnimatorScripting::Private::HasUsableAudioTrack(Footage))
