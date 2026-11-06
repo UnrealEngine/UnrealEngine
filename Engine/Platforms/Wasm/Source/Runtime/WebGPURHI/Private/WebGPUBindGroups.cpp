@@ -663,7 +663,8 @@ namespace UE::WebGPU
 		}
 		// The source is split only for a format set not seen yet (it was split on every dispatch: 125 KB for each of the
 		// proctex bake's GenerateCS)
-		const FString Source(Shader->View.Code);
+		TArray<ANSICHAR> Scratch;
+		const FString Source(Shader->Wgsl(Scratch, TEXT("storage formats")));
 		TArray<FString> Lines;
 		Source.ParseIntoArrayLines(Lines, false);
 		for (FString& Line : Lines)
@@ -811,7 +812,8 @@ namespace UE::WebGPU
 			return Shader->PairsState > 0 ? &Shader->SamplerPairs : nullptr;
 		}
 		Shader->PairsState = -1;
-		const FAnsiString Source(Shader->View.Code);
+		TArray<ANSICHAR> Scratch;
+		const FAnsiString Source(Shader->Wgsl(Scratch, TEXT("sampler pairs")));
 		const ANSICHAR* Code = *Source;
 		auto IsIdent = [](ANSICHAR C) { return FCharAnsi::IsAlnum(C) || C == '_'; };
 		auto SkipSpace = [](const ANSICHAR* P) { while (*P == ' ' || *P == '\t' || *P == '\n' || *P == '\r') { ++P; } return P; };
@@ -967,7 +969,9 @@ namespace UE::WebGPU
 					continue;
 				}
 				// The variable's declaration as the WGSL writer emits it, with or without the integer suffix
-				const FString Code(Shader->View.Code.Len(), Shader->View.Code.GetData());
+				TArray<ANSICHAR> Scratch;
+				const FAnsiStringView Wgsl = Shader->Wgsl(Scratch, TEXT("buffer names"));
+				const FString Code(Wgsl.Len(), Wgsl.GetData());
 				int32 Start = INDEX_NONE;
 				for (const FString& Key : { FString::Printf(TEXT("@group(%u) @binding(%u) var "), uint32(Binding.Group), uint32(Binding.Binding)),
 						FString::Printf(TEXT("@group(%uu) @binding(%uu) var "), uint32(Binding.Group), uint32(Binding.Binding)) })

@@ -20,6 +20,7 @@
 #include "Containers/ResourceArray.h"
 #include "Serialization/MemoryReader.h"
 #include "ShaderParameterStruct.h"
+#include "Compression/OodleDataCompression.h"
 
 using namespace UE::WebGPU;
 
@@ -1036,33 +1037,72 @@ FVertexDeclarationRHIRef FWebGPUDynamicRHI::RHICreateVertexDeclaration(const FVe
 // ----------------------------------------------------------------------------------------------------------------------
 // Shaders
 
+/** -WebGPUPipelineTimes: running totals over every shader and module created since start (released ones are not subtracted),
+ *  in the lines of each shader, module and unpack */
+struct FWebGPUShaderBytes
+{
+	std::atomic<int64> Shaders{0}, Received{0}, Kept{0}, Text{0}, PackedText{0}, Packed{0}, WithSecond{0}, SecondDropped{0}, Modules{0}, ModuleText{0};
+	std::atomic<int64> PackMicros{0}, MaxPackMicros{0}, Unpacks{0}, UnpackMicros{0}, MaxUnpackMicros{0};
+	static void Max(std::atomic<int64>& Into, int64 Value)
+	{
+		for (int64 Old = Into.load(); Value > Old && !Into.compare_exchange_weak(Old, Value);) {}
+	}
+};
+static FWebGPUShaderBytes GWebGPUShaderBytes;
+
+static TAutoConsoleVariable<int32> CVarWebGPUShaderText(
+	TEXT("r.WebGPU.ShaderText"), 2,
+	TEXT("What the RHI keeps of each shader's code, read once when the first shader is created: 2 (default) only the container")
+	TEXT(" this device uses, its WGSL Oodle-packed and unpacked for each read; 1 that container with plain WGSL; 0 all the code")
+	TEXT(" received, plain (the previous behaviour, for A/B runs). Set it in an ini or a device profile; -WebGPUShaderText=N on")
+	TEXT(" the command line wins, also in Shipping, which ignores -ini: and -dpcvars (Test and Shipping pages filter link")
+	TEXT(" arguments: put it in UECommandLine.txt or the ue-args meta)"),
+	ECVF_ReadOnly);
+
+static int32 WebGPUShaderTextMode()
+{
+	int32 Mode = CVarWebGPUShaderText.GetValueOnAnyThread();
+	FParse::Value(FCommandLine::Get(), TEXT("WebGPUShaderText="), Mode);
+	UE_LOGF(LogWebGPU, Display, "WebGPU shader text: mode %d (r.WebGPU.ShaderText / -WebGPUShaderText)", Mode);
+	return Mode;
+}
+
 bool FWebGPUShaderData::Init(TConstArrayView<uint8> InCode, const TCHAR* StageName)
 {
-	// UE wraps the platform code with optional data at the end (UE::ShaderCode); the container's sizes ignore it
-	Code = TArray<uint8>(InCode.GetData(), InCode.Num());
-	if (!View.Parse(Code))
+	// UE wraps the platform code with optional data at the end (UE::ShaderCode); the container's sizes ignore it. InCode is
+	// the library's decoded group, freed when the create returns: what is kept is copied out of it
+	FWebGPUShaderCodeView Own;
+	if (!Own.Parse(InCode))
 	{
-		UE_LOGF(LogWebGPU, Error, "Invalid %ls shader container (%d bytes)", StageName, Code.Num());
+		UE_LOGF(LogWebGPU, Error, "Invalid %ls shader container (%d bytes)", StageName, InCode.Num());
 		return false;
 	}
-	EntryPoint = FAnsiString(View.EntryPoint);
+	EntryPoint = FAnsiString(Own.EntryPoint);
+	const auto ContainerEnd = [](const FWebGPUShaderCodeView& Container, const uint8* Start)
+	{
+		return int32(Container.ResourceTable.GetData() + Container.ResourceTable.Num() - Start);
+	};
+	const int32 OwnSize = ContainerEnd(Own, InCode.GetData());
+	TConstArrayView<uint8> Use(InCode.GetData(), OwnSize);
+	FWebGPUShaderCodeView UseView = Own;
 	// ShaderFormatWGSL's low-limit variant (Pad[2] == 2): a compute shader over the device's per-stage storage buffer limit (10
-	// on Chrome with an Apple GPU) takes the container after this one, which gathers down to Pad[1] storage buffers
+	// on Chrome with an Apple GPU) takes the container after this one, which gathers down to Pad[1] storage buffers. Only the
+	// container this device uses is kept: the limit is the device's and is fixed for its life
 	const uint32 Limit = GWebGPU.Limits.maxStorageBuffersPerShaderStage;
 	uint32 NumStorage = 0;
-	for (const FWebGPUShaderBinding& Binding : View.Bindings)
+	for (const FWebGPUShaderBinding& Binding : Own.Bindings)
 	{
 		NumStorage += Binding.Kind == EWebGPUBindingKind::StorageBuffer || Binding.Kind == EWebGPUBindingKind::StorageBufferRead
 			|| Binding.Kind == EWebGPUBindingKind::StorageBufferGather ? 1 : 0;
 	}
 	if (Limit != 0 && NumStorage > Limit)
 	{
-		const uint32 Budget = View.Header->Stage == EWebGPUShaderStage::Compute && View.Header->Pad[2] == 2 ? View.Header->Pad[1] : 0;
-		const int32 End = int32(View.ResourceTable.GetData() + View.ResourceTable.Num() - Code.GetData());
+		const uint32 Budget = Own.Header->Stage == EWebGPUShaderStage::Compute && Own.Header->Pad[2] == 2 ? Own.Header->Pad[1] : 0;
 		FWebGPUShaderCodeView Low;
-		if (Budget != 0 && Limit >= Budget && Low.Parse(TConstArrayView<uint8>(Code).Mid(End)) && Low.Header->Stage == EWebGPUShaderStage::Compute)
+		if (Budget != 0 && Limit >= Budget && Low.Parse(InCode.Mid(OwnSize)) && Low.Header->Stage == EWebGPUShaderStage::Compute)
 		{
-			View = Low;
+			UseView = Low;
+			Use = InCode.Mid(OwnSize, ContainerEnd(Low, InCode.GetData() + OwnSize));
 			UE_LOGF(LogWebGPU, Display, "%hs: %u storage buffers, the device allows %u: using its variant gathered down to %u", *EntryPoint,
 				NumStorage, Limit, Budget);
 		}
@@ -1073,10 +1113,73 @@ bool FWebGPUShaderData::Init(TConstArrayView<uint8> InCode, const TCHAR* StageNa
 				NumStorage, Limit, Budget != 0 ? *FString::Printf(TEXT(" (its variant needs %u)"), Budget) : TEXT(""));
 		}
 	}
+	// The text is packed once here and unpacked for each reader (Wgsl): a reader can come at any time, a new pipeline of the
+	// shader, a storage-format set or a bind-time read, so it cannot be freed when the module is made
+	static const int32 KeepMode = WebGPUShaderTextMode();
+	const bool bKeepText = KeepMode == 0;
+	const bool bPlainText = KeepMode == 1;
+	const FAnsiStringView Text = UseView.Code;
+	WgslLength = Text.Len();
+	const double PackStartS = FPlatformTime::Seconds();
+	if (!bKeepText && !bPlainText && Text.Len() > 0)
+	{
+		const int64 Bound = FOodleDataCompression::CompressedBufferSizeNeeded(Text.Len());
+		TArray<uint8> Scratch;
+		Scratch.SetNumUninitialized(int32(Bound));
+		const int64 Size = FOodleDataCompression::Compress(Scratch.GetData(), Bound, Text.GetData(), Text.Len(),
+			FOodleDataCompression::ECompressor::Mermaid, FOodleDataCompression::ECompressionLevel::SuperFast);
+		if (Size > 0 && Size < Text.Len())
+		{
+			PackedWgsl = TArray<uint8>(Scratch.GetData(), int32(Size));
+		}
+	}
+	const int64 PackMicros = int64((FPlatformTime::Seconds() - PackStartS) * 1e6);
+	if (PackedWgsl.Num() > 0)
+	{
+		// The container without its text: header, bindings, vertex inputs and entry point, then the resource table
+		const int32 TextAt = int32(reinterpret_cast<const uint8*>(Text.GetData()) - Use.GetData());
+		Code.Reserve(Use.Num() - Text.Len());
+		Code.Append(Use.GetData(), TextAt);
+		Code.Append(Use.GetData() + TextAt + Text.Len(), Use.Num() - TextAt - Text.Len());
+		reinterpret_cast<FWebGPUShaderHeader*>(Code.GetData())->CodeLength = 0;
+	}
+	else
+	{
+		const TConstArrayView<uint8> Keep = bKeepText ? InCode : Use;
+		Code = TArray<uint8>(Keep.GetData(), Keep.Num());
+	}
+	verify(View.Parse(Code));
+	if (bKeepText && UseView.Header != Own.Header)
+	{
+		View.Parse(TConstArrayView<uint8>(Code).Mid(OwnSize));
+	}
+	static const bool bTimes = FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineTimes"));
+	if (bTimes)
+	{
+		FWebGPUShaderBytes& Bytes = GWebGPUShaderBytes;
+		const int64 Kept = Code.Num() + PackedWgsl.Num();
+		const int64 Second = bKeepText ? 0 : InCode.Num() - Use.Num();
+		Bytes.Shaders += 1;
+		Bytes.Received += InCode.Num();
+		Bytes.Kept += Kept;
+		Bytes.Text += Text.Len();
+		Bytes.PackedText += PackedWgsl.Num() > 0 ? Text.Len() : 0;
+		Bytes.Packed += PackedWgsl.Num();
+		Bytes.WithSecond += InCode.Num() > OwnSize ? 1 : 0;
+		Bytes.SecondDropped += Second;
+		Bytes.PackMicros += PackMicros;
+		FWebGPUShaderBytes::Max(Bytes.MaxPackMicros, PackMicros);
+		UE_LOGF(LogWebGPU, Display, "WebGPU shader: %hs (%ls) %d B in, %lld B kept (a copy; text %d B, packed %d B in %.3f ms, other container %lld B dropped);"
+			" totals: %lld shaders, %.1f KB in, %.1f KB kept, %.1f KB text (%.1f KB of it packed to %.1f KB) in %.1f ms (slowest %.3f ms), %lld with a second container (%.1f KB dropped)",
+			*EntryPoint, StageName, InCode.Num(), Kept, Text.Len(), PackedWgsl.Num(), double(PackMicros) / 1000.0, Second, Bytes.Shaders.load(),
+			double(Bytes.Received.load()) / 1024.0, double(Bytes.Kept.load()) / 1024.0, double(Bytes.Text.load()) / 1024.0,
+			double(Bytes.PackedText.load()) / 1024.0, double(Bytes.Packed.load()) / 1024.0,
+			double(Bytes.PackMicros.load()) / 1000.0, double(Bytes.MaxPackMicros.load()) / 1000.0, Bytes.WithSecond.load(), double(Bytes.SecondDropped.load()) / 1024.0);
+	}
 	if (View.Header->Pad[0] == 1)
 	{
 		// ShaderFormatWGSL could not translate this shader and compiled an empty stub (P4.6 sweep)
-		FAnsiString FirstLine(View.Code);
+		FAnsiString FirstLine(Text);
 		int32 End = INDEX_NONE;
 		if (FirstLine.FindChar('\n', End)) { FirstLine.LeftInline(End); }
 		UE_LOGF(LogWebGPU, Warning, "Using a stub %ls shader (entry %hs): its WGSL translation failed at cook time; %hs", StageName, *EntryPoint, *FirstLine);
@@ -1095,9 +1198,40 @@ WGPUShaderModule FWebGPUShaderData::ModuleNow()
 	if (!Module && !bModuleTried)
 	{
 		bModuleTried = true;
-		Module = CreateModule(View.Code, TEXT("own"));
+		TArray<ANSICHAR> Scratch;
+		Module = CreateModule(Wgsl(Scratch, TEXT("own module")), TEXT("own"));
 	}
 	return Module;
+}
+
+FAnsiStringView FWebGPUShaderData::Wgsl(TArray<ANSICHAR>& Scratch, const TCHAR* Reader) const
+{
+	if (PackedWgsl.Num() == 0)
+	{
+		return View.Code;
+	}
+	// Unpacked per call into the caller's temporary: nothing shared between threads, nothing kept
+	const double StartS = FPlatformTime::Seconds();
+	Scratch.SetNumUninitialized(WgslLength);
+	if (!FOodleDataCompression::Decompress(Scratch.GetData(), WgslLength, PackedWgsl.GetData(), PackedWgsl.Num()))
+	{
+		// Bytes this process packed and still owns: only memory corruption makes them fail, and every reader relies on HasCode()
+		UE_LOGF(LogWebGPU, Fatal, "%hs: its packed WGSL (%d bytes, %d unpacked) does not unpack", *EntryPoint, PackedWgsl.Num(), WgslLength);
+		return FAnsiStringView();
+	}
+	static const bool bTimes = FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineTimes"));
+	if (bTimes)
+	{
+		FWebGPUShaderBytes& Bytes = GWebGPUShaderBytes;
+		const int64 Micros = int64((FPlatformTime::Seconds() - StartS) * 1e6);
+		Bytes.Unpacks += 1;
+		Bytes.UnpackMicros += Micros;
+		FWebGPUShaderBytes::Max(Bytes.MaxUnpackMicros, Micros);
+		UE_LOGF(LogWebGPU, Display, "WebGPU unpack: %hs (%ls) %.1f KB in %.3f ms; totals: %lld unpacks, %.1f ms (slowest %.3f ms)", *EntryPoint, Reader,
+			double(WgslLength) / 1024.0, double(Micros) / 1000.0, Bytes.Unpacks.load(), double(Bytes.UnpackMicros.load()) / 1000.0,
+			double(Bytes.MaxUnpackMicros.load()) / 1000.0);
+	}
+	return FAnsiStringView(Scratch.GetData(), WgslLength);
 }
 
 WGPUShaderModule FWebGPUShaderData::CreateModule(FAnsiStringView Wgsl, const TCHAR* Kind)
@@ -1113,8 +1247,12 @@ WGPUShaderModule FWebGPUShaderData::CreateModule(FAnsiStringView Wgsl, const TCH
 	static const bool bTimes = FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineTimes"));
 	if (bTimes)
 	{
-		UE_LOGF(LogWebGPU, Display, "WebGPU module: %hs (%ls) %.1f KB at %.3f s, %.2f ms to queue", *EntryPoint, Kind, double(Source.Len()) / 1024.0,
-			StartS - GStartTime, (FPlatformTime::Seconds() - StartS) * 1000.0);
+		FWebGPUShaderBytes& Bytes = GWebGPUShaderBytes;
+		Bytes.Modules += 1;
+		Bytes.ModuleText += Source.Len();
+		UE_LOGF(LogWebGPU, Display, "WebGPU module: %hs (%ls) %.1f KB at %.3f s, %.2f ms to queue; totals: %lld modules, %.1f KB of WGSL",
+			*EntryPoint, Kind, double(Source.Len()) / 1024.0, StartS - GStartTime, (FPlatformTime::Seconds() - StartS) * 1000.0,
+			Bytes.Modules.load(), double(Bytes.ModuleText.load()) / 1024.0);
 	}
 	return Created;
 }

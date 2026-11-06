@@ -107,7 +107,8 @@ namespace
 		{
 			return Base;
 		}
-		const FString Fragment(PS->View.Code);
+		TArray<ANSICHAR> Scratch;
+		const FString Fragment(PS->Wgsl(Scratch, TEXT("pixel interface")));
 		FString Params, Return;
 		if (!EntrySignature(Fragment, PS->EntryPoint, Params, Return))
 		{
@@ -131,7 +132,7 @@ namespace
 		{
 			return Base;
 		}
-		FString Vertex(VS->View.Code);
+		FString Vertex(VS->Wgsl(Scratch, TEXT("vertex interface")));
 		FString VSParams, VSReturn;
 		if (!EntrySignature(Vertex, VS->EntryPoint, VSParams, VSReturn))
 		{
@@ -187,11 +188,7 @@ namespace
 		}
 		const FString Patched = Vertex.Left(Start) + TEXT("\n") + FString::Join(Lines, TEXT("\n")) + Vertex.Mid(End);
 		const FTCHARToUTF8 Utf8(*Patched);
-		WGPUShaderSourceWGSL Code = WGPU_SHADER_SOURCE_WGSL_INIT;
-		Code.code = WGPUStringView{ Utf8.Get(), size_t(Utf8.Length()) };
-		WGPUShaderModuleDescriptor ModuleDesc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-		ModuleDesc.nextInChain = &Code.chain;
-		WGPUShaderModule Module = wgpuDeviceCreateShaderModule(GWebGPU.Device, &ModuleDesc);
+		WGPUShaderModule Module = VS->CreateModule(FAnsiStringView(Utf8.Get(), Utf8.Length()), TEXT("interpolation variant"));
 		VS->Variants.Add(Key, Module);
 		return Module;
 	}
