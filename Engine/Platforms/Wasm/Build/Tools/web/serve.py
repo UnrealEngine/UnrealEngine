@@ -23,7 +23,9 @@ throttling of a page does not apply to its service worker's fetches, and the pag
 to <page folder>/__ue/session open (wasm-harness.js), which the server holds and writes a comment line to every second; when
 the last such request has been closed for that many seconds (a closed tab, not a reload, which reconnects within it), the
 server exits with 0. UAT's BuildCookRun -run uses it, so the run, and the editor's Launch On task waiting on it, end when the
-player closes the tab. Without the option the path is not served (404).
+player closes the tab. The stream's first event names this server; a page whose stream dropped reconnects naming the server
+it first reached, and another server's name gets 204 and is not counted, so a tab left open from an earlier run on the same
+port does not keep this run alive. Without the option the path is not served (404).
 
 --game-run (UAT's -run, with --exit-after-session) prints the console lines such a page posts to <page folder>/__ue/log on
 stdout, the client output UAT reads (an -unattended run's test-exit line, as in a native client's log), and stops the server
@@ -36,6 +38,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import ssl
 import threading
 import time
@@ -46,6 +49,7 @@ import sys
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 MIME = {
     ".wasm": "application/wasm",
@@ -137,6 +141,9 @@ class Sessions:
 
     def __init__(self):
         self.lock = threading.Lock()
+        # this server's id: the session stream's first event names it, and a page that lost its stream reconnects with it
+        # (?server=<id>), so a tab left open from an earlier run is refused here instead of keeping this run alive
+        self.server_id = secrets.token_hex(8)
         self.live = 0
         self.seen = False
         self.empty_since = time.monotonic()
@@ -303,8 +310,19 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _session(self):
         """Hold the page's session request: an event stream of comment lines, one a second. A write fails once the page is
-        gone, which is how a closed tab is noticed even when its timers are throttled or the browser was killed."""
+        gone, which is how a closed tab is noticed even when its timers are throttled or the browser was killed. The first
+        event names this server. A page that reconnects names the server it first reached (?server=<id>); another server's
+        id (a tab left open from an earlier run, or from another project) gets 204, which ends an EventSource for good, and
+        is not counted as a session."""
         self.close_connection = True
+        known = parse_qs(urlsplit(self.path).query).get("server", [""])[0]
+        if known and known != self.sessions.server_id:
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self._common_headers(Path("session"))
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            return
         self.send_response(HTTPStatus.OK)
         self._common_headers(Path("session"))
         self.send_header("Content-Type", "text/event-stream")
@@ -312,6 +330,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.sessions.enter()
         try:
+            self.wfile.write(f"event: ue-server\ndata: {self.sessions.server_id}\n\n".encode("ascii"))
             while True:
                 self.wfile.write(b": ue-session\n\n")
                 self.wfile.flush()
