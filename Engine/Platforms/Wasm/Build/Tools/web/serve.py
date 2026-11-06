@@ -2,6 +2,7 @@
 
 Usage: python serve.py --root <staged Wasm folder> [--port 8800] [--bind 127.0.0.1] [--immutable] [--log-json <file>]
                        [--net none|300mbit|50mbit|10mbit|<Mbit>/<ms>|<Mbit>:<ms>] [--tls-cert <pem> --tls-key <pem>]
+                       [--allow-host <name> ...] [--serve-any-file]
 
 --tls-cert/--tls-key serve HTTPS with a certificate the user supplies, for LAN and phone tests: a page opened from
 another device needs a secure context (cross-origin isolation, SharedArrayBuffer and WebGPU are secure-context only), and
@@ -31,6 +32,18 @@ port does not keep this run alive. Without the option the path is not served (40
 stdout, the client output UAT reads (an -unattended run's test-exit line, as in a native client's log), and stops the server
 when the game ends, exiting with its code (UE_RUN DONE <code> or HARNESS EXIT <code>; 1 after UE_RUN ERROR or HARNESS ABORT).
 Without the option the path is a 404 and the page stops posting.
+
+What it serves, and to whom (a phone on the LAN reaches it too):
+- Only files under --root after following links; never a dotfile, a dot-folder or a raw .br file, as named or through a link
+  (a .br goes out only as a file's Content-Encoding: br), and never the --log-json file. In a stage (wasm-manifest.json
+  or wasm-cache.json at the root) only the root's files and the files the root's .json lists name are served;
+  --serve-any-file serves every other file under the root too (development).
+- Only requests whose Host is an IP address, localhost, this computer's name or an --allow-host name: a page on another site
+  whose name a DNS rebinding points at this server is refused. __ue/session and __ue/hold also refuse an Origin other than
+  the Host's own, and __ue/hold answers only this computer.
+- A connection that sends nothing for 30 s (an idle keep-alive, half a request head, a TLS handshake that stalls) is closed,
+  and at most 256 connections are served at once.
+- A bad Range (a value no integer can hold) answers 416 and a bad Content-Length 400, never a dropped connection.
 """
 
 from __future__ import annotations
@@ -38,6 +51,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
 import secrets
 import ssl
 import threading
@@ -49,7 +63,7 @@ import sys
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 MIME = {
     ".wasm": "application/wasm",
@@ -119,15 +133,18 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
     first_text, last_text = match.groups()
     if first_text == "" and last_text == "":
         return None
-    if first_text == "":
-        suffix = int(last_text)
-        if suffix == 0 or size == 0:
+    try:
+        if first_text == "":
+            suffix = int(last_text)
+            if suffix == 0 or size == 0:
+                return "unsatisfiable"
+            return max(0, size - suffix), size - 1
+        first = int(first_text)
+        if first >= size:
             return "unsatisfiable"
-        return max(0, size - suffix), size - 1
-    first = int(first_text)
-    if first >= size:
+        last = size - 1 if last_text == "" else min(int(last_text), size - 1)
+    except ValueError:  # more digits than int() takes (4300 by default): a range no file has
         return "unsatisfiable"
-    last = size - 1 if last_text == "" else min(int(last_text), size - 1)
     if last < first:
         return "unsatisfiable"
     return first, last
@@ -210,8 +227,85 @@ class GameRun:
             sys.stdout.flush()
 
 
+def _host_name(host_header: str) -> str:
+    """The name or address in a Host header, without the port and the brackets of an IPv6 address, in lower case"""
+    host = host_header.strip().lower()
+    if host.startswith("["):
+        return host[1:host.find("]")] if "]" in host else host[1:]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+def _is_ip(name: str) -> bool:
+    import ipaddress
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+def _root_json(root: str, skip: str | None = None) -> list:
+    """The root's .json files (os.DirEntry), without skip (the --log-json file: a log, not a list, and it changes per response)"""
+    return [entry for entry in os.scandir(root) if entry.is_file() and entry.name.endswith(".json")
+            and not (skip and os.path.realpath(entry.path) == skip)]
+
+
+def _stage_listed(root: str, skip: str | None = None) -> set[str] | None:
+    """The paths a stage's root .json lists (every string value, as wasm-manifest.json and wasm-cache.json do with "url"),
+    as root-relative paths with forward slashes and no dot segments, or None when the root is not a stage (neither
+    wasm-manifest.json nor wasm-cache.json there). Not only the files there now: a listed file copied in later is served."""
+    try:
+        names = [entry.name for entry in _root_json(root, skip)]
+    except OSError:
+        return None
+    if "wasm-manifest.json" not in names and "wasm-cache.json" not in names:
+        return None
+    listed: set[str] = set()
+
+    def walk(value):
+        if isinstance(value, str):
+            # as translate_path reads a request: no query or fragment, %-decoded, "./" and "a/../" folded
+            relative = posixpath.normpath("/" + unquote(value.split("?", 1)[0].split("#", 1)[0]).replace("\\", "/")).lstrip("/")
+            if relative and relative != ".":
+                listed.add(relative)
+        elif isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    for name in names:
+        try:
+            with open(os.path.join(root, name), encoding="utf-8") as handle:
+                walk(json.load(handle))
+        except (OSError, ValueError):
+            continue
+    return listed
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep-alive: the fetch backend issues many small range requests
+    # a connection that sends nothing for this long (an idle keep-alive, half a request head, a stalled TLS handshake) is
+    # closed: StreamRequestHandler applies it to the socket, and a timed-out read ends the connection
+    timeout = 30
+    allow_hosts: set[str] = set()  # --allow-host names, besides IP addresses, localhost and this computer's names
+    serve_any_file = False  # --serve-any-file: in a stage, also files its .json lists do not name
+    log_json_path: str | None = None  # the --log-json file, never served
+    _listed_cache: tuple = (None, None)  # (the root .json files' names and times, the files they list)
+    _own_names_cache: frozenset | None = None  # this computer's names, looked up once (getfqdn can wait on a resolver)
+
+    @staticmethod
+    def _own_names() -> frozenset:
+        if Handler._own_names_cache is None:
+            names = {socket.gethostname().lower()}
+            try:
+                names.add(socket.getfqdn().lower())
+            except OSError:
+                pass
+            Handler._own_names_cache = frozenset(names)
+        return Handler._own_names_cache
+    _listed_lock = threading.Lock()
     immutable = False
     log_json = None  # an open file: one JSON line per response, for load_report.py
     in_flight = 0  # responses between their request and their last byte (the status page, /__ue/inflight)
@@ -234,6 +328,11 @@ class Handler(SimpleHTTPRequestHandler):
             return  # polled twice a second while a run settles
         sys.stderr.write("serve: " + (fmt % args) + "\n")
 
+    def end_headers(self):
+        # on every response, errors included, as the host templates' "Header always set" does
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
     def _common_headers(self, path: Path):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
@@ -244,20 +343,117 @@ class Handler(SimpleHTTPRequestHandler):
         else:
             self.send_header("Cache-Control", "no-cache")
 
+    def _inside_root(self, path: Path) -> bool:
+        """True when the file a path names, after following every link, is under --root: a link in the stage (or a .br
+        sibling that is one) must not serve a file from outside it"""
+        try:
+            root = os.path.realpath(self.directory)
+            return os.path.commonpath([root, os.path.realpath(path)]) == root
+        except (OSError, ValueError):  # another drive on Windows, or an unresolvable path
+            return False
+
+    def _host_allowed(self) -> bool:
+        """The Host names this server: an IP address (a DNS rebinding needs a name), localhost, this computer's own names or an
+        --allow-host name. A request without Host (HTTP/1.0) is allowed. A rebound name is a page of another site reading
+        this server through the browser"""
+        header = self.headers.get("Host")
+        if not header:
+            return True
+        name = _host_name(header)
+        if _is_ip(name) or name in ("localhost", "localhost.") or name.rstrip(".") in Handler.allow_hosts:
+            return True
+        own = set(Handler._own_names())
+        bind = self.server.server_address[0]
+        if isinstance(bind, str) and bind and not _is_ip(bind):
+            own.add(bind.lower())
+        return name in own or name.rstrip(".") in own
+
+    def _origin_allowed(self) -> bool:
+        """No Origin, or the page's own (scheme and the Host it reached): a control endpoint must not answer another site"""
+        origin, host = self.headers.get("Origin"), self.headers.get("Host")
+        return origin is None or (host is not None and origin.lower() in (f"http://{host}".lower(), f"https://{host}".lower()))
+
+    def _refuse(self, status: HTTPStatus) -> None:
+        self.close_connection = True
+        self.send_response(status)
+        self._common_headers(Path("refused"))
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+    def _listed(self) -> set[str] | None:
+        """_stage_listed for --root, read again when a root .json changes (an updated stage)"""
+        try:
+            stamp = tuple(sorted((entry.name, entry.stat().st_mtime_ns, entry.stat().st_size)
+                                 for entry in _root_json(self.directory, Handler.log_json_path)))
+        except OSError:
+            stamp = ()
+        with Handler._listed_lock:
+            if Handler._listed_cache[0] != stamp:
+                Handler._listed_cache = (stamp, _stage_listed(self.directory, Handler.log_json_path))
+            return Handler._listed_cache[1]
+
+    def _body_allowed(self, path: Path) -> bool:
+        """A file this server may send bytes of (the requested file, or its .br sibling): under --root after links, not the
+        --log-json file, and no dot segment in its path under the root, as named or after links (a link "ok.txt" to ".env")"""
+        if not self._inside_root(path):
+            return False
+        real = os.path.realpath(path)
+        if Handler.log_json_path and real == Handler.log_json_path:
+            return False
+        try:
+            named = os.path.relpath(os.path.abspath(path), os.path.abspath(self.directory))
+            resolved = os.path.relpath(real, os.path.realpath(self.directory))
+        except ValueError:
+            return False
+        return not any(part.startswith(".") for relative in (named, resolved) for part in relative.replace(os.sep, "/").split("/"))
+
+    def _servable(self, local: Path) -> bool:
+        """_body_allowed; no dot segment in the request, and not a raw .br (any case, as named or after links); in a stage,
+        a root file or one its .json lists name (unless --serve-any-file)"""
+        if not self._body_allowed(local):
+            return False
+        # the path as requested (a link inside the root keeps its own name); containment was checked above
+        relative = os.path.relpath(os.path.abspath(local), os.path.abspath(self.directory)).replace(os.sep, "/")
+        request_parts = [part for part in urlsplit(self.path).path.split("/") if part]
+        if any(part.startswith(".") or part.startswith("%2e") for part in (p.lower() for p in request_parts)):
+            return False
+        if local.name.lower().endswith(".br") or os.path.realpath(local).lower().endswith(".br"):
+            return False
+        if Handler.serve_any_file or "/" not in relative:
+            return True
+        listed = self._listed()
+        return listed is None or relative in listed
+
     def _resolve(self) -> Path | None:
         local = Path(self.translate_path(self.path))
         if local.is_dir():
             local = local / "index.html"
-        return local if local.is_file() else None
+        return local if local.is_file() and self._servable(local) else None
 
     def do_HEAD(self):
+        if not self._host_allowed():
+            self._refuse(HTTPStatus.FORBIDDEN)
+            return
         self._serve(head=True)
 
     def do_GET(self):
+        if not self._host_allowed():
+            self._refuse(HTTPStatus.FORBIDDEN)
+            return
         if self.sessions is not None and self.path.split("?")[0].endswith("/__ue/session"):
+            if not self._origin_allowed():
+                self._refuse(HTTPStatus.FORBIDDEN)
+                return
             self._session()
             return
         if self.path.split("?")[0] == "/__ue/hold":
+            # a second launch on this computer asks (serve.py's _hold); nothing else may keep the server up
+            local_client = self.client_address[0] in ("127.0.0.1", "::1", self.server.server_address[0]) \
+                or self.client_address[0].startswith("::ffff:127.")
+            if not self._origin_allowed() or not local_client:
+                self._refuse(HTTPStatus.FORBIDDEN)
+                return
             # Only a server tracking sessions (a launcher's) takes a second launch's page: one without would never stop
             held = self.sessions is not None and self.sessions.hold(HOLD_SECONDS)
             self.send_response(HTTPStatus.NO_CONTENT if held else HTTPStatus.SERVICE_UNAVAILABLE)
@@ -270,7 +466,11 @@ class Handler(SimpleHTTPRequestHandler):
         self._serve(head=False)
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:  # not a number: the body cannot be read or skipped
+            self._refuse(HTTPStatus.BAD_REQUEST)
+            return
         found = self.game is not None and self.path.split("?")[0].endswith("/__ue/log")
         # only the served page in a browser on this computer (UAT's -run serves 127.0.0.1): a loopback client, its own
         # header (another site's page would need a CORS preflight, which is not answered), this server's own address as
@@ -367,7 +567,7 @@ class Handler(SimpleHTTPRequestHandler):
         range_header = self.headers.get("Range")
         brotli = path.with_name(path.name + ".br")
         # a .br older than its file is stale (the file was replaced after compression): serve the file
-        if (not range_header and brotli.is_file() and brotli.stat().st_mtime >= path.stat().st_mtime
+        if (not range_header and brotli.is_file() and self._body_allowed(brotli) and brotli.stat().st_mtime >= path.stat().st_mtime
                 and "br" in (self.headers.get("Accept-Encoding") or "")):
             body_path, encoding = brotli, "br"
         size = body_path.stat().st_size
@@ -425,7 +625,9 @@ class Handler(SimpleHTTPRequestHandler):
                     self.shaper.wait(len(chunk))
                 try:
                     self.wfile.write(chunk)
-                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):  # the client went away (Windows: aborted)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
+                    # the client went away (Windows: aborted), or stopped reading for the handler's timeout
+                    self.close_connection = True
                     break
                 remaining -= len(chunk)
         return length - remaining
@@ -436,6 +638,25 @@ class StageServer(ThreadingHTTPServer):
     keeps answering, so it stays off and SO_EXCLUSIVEADDRUSE is set; on Linux SO_REUSEADDR stays on, so the
     warm load of a pair can bind the cold load's port while its connections sit in TIME_WAIT."""
     allow_reuse_address = os.name != "nt"
+    max_connections = 256  # served at once (one thread each); a connection past that is closed at once
+
+    def process_request(self, request, client_address):
+        if not hasattr(self, "_slots"):
+            self._slots = threading.BoundedSemaphore(self.max_connections)
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
     def server_bind(self):
         if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -544,16 +765,19 @@ def http_get(url: str, limit_s: float, max_bytes: int = 1 << 16, method: str = "
         return None
 
 
-def _serves_same_stage(bind: str, port: int, root: str) -> bool:
+def _serves_same_stage(bind: str, port: int, root: str, skip: str | None = None) -> bool:
     """True when the server on this port answers each of this stage's root files byte for byte (--port-tries).
     wasm-cache.json checks the game's files by sha1 but lists none at the root, so the page's own files (index.html, sw.js,
     the scripts) are compared too: two stages of the same game data with different pages are different stages. At most
-    10 s in all (http_get: one deadline over each whole exchange)."""
+    10 s in all (http_get: one deadline over each whole exchange). skip: this launch's --log-json file (never served)."""
     import urllib.parse
     deadline = time.monotonic() + 10.0
     host = "127.0.0.1" if bind in ("0.0.0.0", "") else bind
     try:
-        names = sorted(entry.name for entry in os.scandir(root) if entry.is_file() and not entry.name.endswith(".br"))
+        # the files a server of this stage answers: not .br files (Content-Encoding only) and not dotfiles (never served)
+        names = sorted(entry.name for entry in os.scandir(root)
+                       if entry.is_file() and not entry.name.lower().endswith(".br") and not entry.name.startswith(".")
+                       and not (skip and os.path.realpath(entry.path) == skip))
     except OSError:
         return False
     if "wasm-cache.json" not in names:
@@ -594,6 +818,12 @@ def main(argv=None) -> int:
     parser.add_argument("--game-run", action="store_true",
                         help="print the ?ue-session=1 page's console lines (UAT's client output) and exit with the game's "
                         "code when it ends (UAT's -run)")
+    parser.add_argument("--allow-host", action="append", default=[], metavar="NAME",
+                        help="also answer requests for this host name (IP addresses, localhost and this computer's names "
+                        "are always answered; any other name is refused, against DNS rebinding)")
+    parser.add_argument("--serve-any-file", action="store_true",
+                        help="in a stage, also serve files its .json lists do not name (dotfiles, raw .br files and the "
+                        "--log-json file stay refused)")
     parser.add_argument("--open", default=None, metavar="PAGE",
                         help="open this page (relative to the root, e.g. 'index.html?ue-session=1') in the default browser "
                         "once the server listens (a packaged build's Play_<Game> launcher)")
@@ -614,8 +844,12 @@ def main(argv=None) -> int:
     if shaping:
         Handler.shaper = Shaper(*shaping)
     Handler.immutable = args.immutable
+    Handler.allow_hosts = {name.strip().lower().rstrip(".") for name in args.allow_host if name.strip()}
+    Handler.serve_any_file = args.serve_any_file
+    Handler._own_names()  # look this computer's names up once, before any request waits on it
     if args.log_json:
         Handler.log_json = open(args.log_json, "a", encoding="utf-8")
+        Handler.log_json_path = os.path.realpath(args.log_json)
 
     def factory(*handler_args, **handler_kwargs):
         return Handler(*handler_args, directory=root, **handler_kwargs)
@@ -635,7 +869,7 @@ def main(argv=None) -> int:
                 raise
             # this game already served there (a second launch while its first tab is open): open the page on that server,
             # if it tracks sessions and agrees to stay up for the page (it may be just about to stop after a closed tab)
-            if args.open and tls is None and _serves_same_stage(args.bind, candidate, root) and _hold(args.bind, candidate):
+            if args.open and tls is None and _serves_same_stage(args.bind, candidate, root, Handler.log_json_path) and _hold(args.bind, candidate):
                 page = f"http://{'127.0.0.1' if args.bind in ('0.0.0.0', '') else args.bind}:{candidate}/{args.open.lstrip('/')}"
                 print(f"serve: this game is already served on port {candidate}: opening {page}", flush=True)
                 webbrowser.open(page)
