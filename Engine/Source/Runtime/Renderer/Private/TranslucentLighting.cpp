@@ -2144,7 +2144,8 @@ void InjectTranslucencyLightingVolume(
 
 				// UE59 web: per-face shadows (no cube shadow) are sampled face by face, in one injection of the light, instead of as a cube
 				const FProjectedShadowInfo* ProjectedShadowInfo = InjectionData.ProjectedShadowInfo;
-				const bool bHasCubeFaceShadows = SetupTranslucencyVolumeCubeFaceShadowParameters(GraphBuilder, View,
+				// (other platforms skip the setup and leave the parameters zero: their shaders never read them)
+				const bool bHasCubeFaceShadows = IsWebGPUShaderPlatform(View.GetShaderPlatform()) && SetupTranslucencyVolumeCubeFaceShadowParameters(GraphBuilder, View,
 					ProjectedShadowInfo && ProjectedShadowInfo->CubeFaceShadowIndex >= 0 && !bDirectionalLight ? &VisibleLightInfo : nullptr,
 					PassParameters->PS.CubeFaceShadowParameters);
 				const bool bCubeFaceShadows = bHasCubeFaceShadows && InjectionData.VirtualShadowMapId == INDEX_NONE;
