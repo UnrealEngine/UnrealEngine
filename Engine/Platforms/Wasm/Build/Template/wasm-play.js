@@ -35,22 +35,53 @@ function coverTo(state) {
 let shown = 0;
 let lifted = false;
 let ready = false;
-function progress(text, fraction) {
+// The start-up download (wasm-loader.js: stage 'download' for each byte count from the data cache, 'downloaded' for the last)
+// runs while the engine script loads and the engine module compiles. Until the engine is up (siteStarted) or the bytes are in,
+// the bar and the line follow the download, and a later stage's report waits: its line shows then, its value is dropped (the
+// level eases on from where the download left the bar; kept when no count came at all). After that a count moves the bar only. The engine's first report
+// (0.76) came 2 s into a cold load, the bar kept that maximum for the whole download, and the line switched between the byte
+// count and the level's seconds (UE-410987)
+let download = 'none';   // 'active' while the counts hold the line, then 'over'
+let counted = false;
+let waiting = null;
+function progress(text, fraction, stage) {
   if (lifted || ready) return;   // the game is ready; later reports (a late file) leave the cover's last line alone
+  if (stage === 'download' || stage === 'downloaded') {
+    if (download === 'over') { progressBar(fraction); return; }
+    download = 'active';
+    counted = counted || stage === 'downloaded' || fraction > 0.05;
+    progressShow(text, fraction);
+    if (stage === 'downloaded') downloadOver();
+    return;
+  }
+  if (download === 'active') { waiting = { text, fraction }; return; }
+  progressShow(text, fraction);
+}
+function progressShow(text, fraction) {
   $('progress-text').textContent = T(text);
+  progressBar(fraction);
+}
+function progressBar(fraction) {
   if (fraction === undefined) return;
   shown = Math.max(shown, Math.min(1, fraction));
   $('bar').style.width = (shown * 100).toFixed(1) + '%';
   const pb = $('progressbar'); if (pb && pb.setAttribute) pb.setAttribute('aria-valuenow', String(Math.round(shown * 100)));
 }
-// A stop that is this browser, GPU or device rather than a fault of the game (stop: 'browser', 'gpu' or 'device'; the compat
+function downloadOver() {
+  if (download === 'active' && waiting) progressShow(waiting.text, counted ? undefined : waiting.fraction);
+  download = 'over';
+  waiting = null;
+}
+// A stop that is this browser, GPU, device or site rather than a fault of the game (stop: 'browser', 'gpu', 'device' or 'site'; the compat
 // check's stops pass one): the card takes the cover's middle under a plain headline with the reason in large type, so a player
-// does not read it as the game breaking. A browser the advice line would send to Chrome (not on iOS, where every browser is
+// does not read it as the game breaking. No cross-origin isolation is the site's stop (the host's setup, in any browser and on
+// any device: UE-411132). A browser the advice line would send to Chrome (not on iOS, where every browser is
 // WebKit, and not when the project turned the advice off) also gets a button that copies the page's link and a link to Chrome
 const unsupportedTitles = {
   browser: "%s can't run in this browser",
   gpu: "%s can't run on this GPU",
   device: "%s can't run on this device",
+  site: "%s can't run on this site",
 };
 function showUnsupported(stop) {
   cover.classList.add('unsupported');
@@ -64,7 +95,7 @@ function showUnsupported(stop) {
   $('error-title').textContent = T(unsupportedTitles[kind]).replace('%s', game);
   console.log('PAGE UNSUPPORTED ' + kind + ' ' + (who.name || '?') + ' ' + (who.version || '') + ' ' + (who.os || ''));
   const policy = (window.ueCompat && window.ueCompat.policy) || {};
-  if (who.name === 'Chrome' || who.os === 'iOS' || policy.browserAdvice) return;
+  if (who.name === 'Chrome' || who.os === 'iOS' || policy.browserAdvice || stop === 'site') return;
   const copy = $('error-copy');
   copy.addEventListener('click', async () => {
     const link = location.href;
@@ -76,6 +107,8 @@ function fail(message, stop) {
   if (failed || recovering) return;
   const kind = classifyLine(String(message));
   if (kind) { failKind(kind, String(message)); return; }
+  // no cross-origin isolation (the compat check's test) is the site's to fix, on every browser and device
+  if (stop === 'browser' && window.ueCompat && window.ueCompat.failed && window.ueCompat.failed() === 'cross_origin_isolated') stop = 'site';
   // on iOS the fix is the device or its system, never another browser: a browser stop there is a device stop in the
   // UE_RUN ERROR line and the report as well as on the card
   if (stop === 'browser' && window.ueCompat && window.ueCompat.browser && window.ueCompat.browser().os === 'iOS') stop = 'device';
@@ -94,6 +127,7 @@ function failQuiet(message) {
   cover.hidden = false;
   cover.classList.remove('lifting', 'click');
   hint.hidden = true;
+  ueSteps.stop();
   $('error').style.display = 'block';
   $('error-text').textContent = message;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -377,7 +411,7 @@ const ueSteps = (() => {
   }
   function set(id, state, detail) {
     const li = rows.get(id);
-    if (!li) return;
+    if (!li || (state === 'active' && failed)) return;   // after a stop no step spins again (a late byte count)
     if (state === 'active' && !started.has(id)) started.set(id, performance.now());
     li.className = state;
     if (detail !== undefined) li.querySelector('.detail').textContent = detail ? '(' + detail + ')' : '';
@@ -387,7 +421,9 @@ const ueSteps = (() => {
   const took = (id) => started.has(id) ? ((performance.now() - started.get(id)) / 1000).toFixed(1) + ' s' : '';
   // A step still active when the game is ready (no byte count reached its total) ends as done
   const finish = (id) => { const li = rows.get(id); if (li && li.className === 'active') set(id, 'done'); };
-  return { set, took, finish };
+  // A stop (fail()): a step still active stops its spinner under the card and goes back to pending
+  const stop = () => { for (const [id, li] of rows) if (li.className === 'active') set(id, 'pending'); };
+  return { set, took, finish, stop };
 })();
 
 // The last stretch: the engine is up and loads the startup level (pipelines, textures). The page counts what the engine
@@ -407,9 +443,19 @@ window.addEventListener('ue-progress', (event) => {
   const d = event.detail || {};
   if (typeof d.fraction === 'number') levelFraction = Math.max(levelFraction || 0, Math.min(1, d.fraction));
 });
+// The level takes the line from the start-up download (progress above) and eases on from where the download left the bar.
+// The engine streams the level's files while the download runs on, so on a slow network the level waits for bytes: the easing's
+// time constant is a quarter of the download's remaining time at its rate so far, at least tau (Lyra, mobile tier: the engine
+// was up at 7 s and ready at 19 s at 50 Mbit with half the start-up bytes in; at 10 Mbit up at 28 s, ready at 89 s, where tau
+// alone left the bar at 98 % for the last 45 s). The level's line counts seconds or percent, whichever it started with: an
+// engine's first 'ue-progress' (0 %) after seconds had been counted read as a step back
 function siteStarted(tau) {
   coverTo('level');
+  downloadOver();
   const from = shown, t0 = performance.now();
+  const boot = window.ueBootDownload;
+  if (boot && boot.at > boot.since && boot.total > boot.bytes) tau = Math.max(tau, (boot.total - boot.bytes) * (boot.at - boot.since) / boot.bytes / 4000);
+  let unit = null;
   ueSteps.set('site', 'active');
   siteTimer = setInterval(() => {
     const t = (performance.now() - t0) / 1000;
@@ -421,10 +467,11 @@ function siteStarted(tau) {
     } else if (warm && warm.textures > 0) {
       progress(`Loading textures (${warm.textures} left)`, eased);
       ueSteps.set('site', 'active', `${warm.textures} textures left`);
-    } else if (levelFraction !== null) {
-      progress(`Loading the level... ${Math.round(levelFraction * 100)} %`, Math.max(eased * 0.5, from + (0.99 - from) * levelFraction));
     } else {
-      progress('Loading the level... ' + t.toFixed(0) + ' s', eased);
+      if (!unit) unit = levelFraction ? 'percent' : 'seconds';
+      const counted = levelFraction !== null ? from + (0.99 - from) * levelFraction : 0;
+      if (unit === 'percent') progress(`Loading the level... ${Math.round(levelFraction * 100)} %`, Math.max(eased * 0.5, counted));
+      else progress('Loading the level... ' + t.toFixed(0) + ' s', Math.max(eased, counted));
     }
   }, 250);
   // A build that never sends the ready signal still gets the page back after two minutes
@@ -558,8 +605,7 @@ function readyNow() {
   ueSteps.finish('download');
   $('progress-text').textContent = T(startOnClick ? 'Ready: click to play' : 'Ready');
   if (cover.setAttribute) cover.setAttribute('aria-busy', 'false');
-  shown = 1;
-  $('bar').style.width = '100%';
+  progressBar(1);
   document.body.dataset.ready = '1';
   pipelineHold.begin(readyProceed);
 }
@@ -689,6 +735,10 @@ const hintKeys = pageMeta('ue-hint').split(';').map((s) => s.trim()).filter(Bool
   }
 })();
 setInterval(() => {
+  // no key hints (ue-hint empty, the template default): the plate shows only the sound prompt, while the game plays
+  const context = audioContext();
+  const suspended = !!(context && context.state === 'suspended');
+  if (!hintKeys.length) hint.hidden = !(suspended && lifted && !failed && !recovering && coverState !== 'ended');
   if (hint.hidden) return;
   const page = window.Module && Module.ueWebPage;
   const inMenu = !!(page && !page.wanted);
@@ -697,8 +747,7 @@ setInterval(() => {
     spans[i].hidden = inMenu && i > 0;
     if (i === 0 && spans[i].lastChild) spans[i].lastChild.textContent = inMenu ? 'Back to the game' : hintKeys[0][1];
   }
-  const context = audioContext();
-  $('hint-sound').hidden = !(context && context.state === 'suspended');
+  $('hint-sound').hidden = !suspended;
 }, 150);   // 150 ms: at 500 ms the text lagged the game's menu by 0.4-0.9 s
 
 // Tab reaches the game: without a fullscreen keyboard lock the browser's default for Tab moves the focus off the canvas. While
