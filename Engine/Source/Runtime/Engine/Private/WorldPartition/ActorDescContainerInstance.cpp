@@ -651,7 +651,7 @@ void UActorDescContainerInstance::OnActorDescUpdating(FWorldPartitionActorDesc* 
 		check(ActorDescInstance->IsValid());
 
 		// Update instance desc pointer
-		ActorDescInstance->Get()->UpdateActorDesc(InActorDesc);
+		ActorDescInstance->Get()->UpdateActorDesc(GetActorDescChecked(InActorDesc->GetGuid()));
 	}
 }
 
