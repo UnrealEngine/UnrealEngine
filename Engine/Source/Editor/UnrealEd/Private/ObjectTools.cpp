@@ -52,6 +52,7 @@
 #include "Engine/StaticMesh.h"
 #include "Factories/Factory.h"
 #include "AssetToolsModule.h"
+#include "Containers/VersePathFwd.h"
 #include "Sound/SoundWave.h"
 #include "GameFramework/Volume.h"
 #include "UObject/MetaData.h"
@@ -4236,6 +4237,14 @@ namespace ObjectTools
 		if ( bUniqueDefaultName )
 		{
 			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+
+			// A copy is a new asset, so it gets a name the project allows even when the source's name predates that rule
+			if (UE::Core::ShouldEnforceVerseIdentifierNames() && !AssetToolsModule.Get().IsNameAllowed(ObjectName))
+			{
+				AssetToolsModule.Get().SanitizeName(ObjectName);
+				PackageName = FPackageName::GetLongPackagePath(PackageName) / ObjectName;
+			}
+
 			AssetToolsModule.Get().CreateUniqueAssetName(*PackageName, TEXT(""), PackageName, ObjectName);
 		}
 

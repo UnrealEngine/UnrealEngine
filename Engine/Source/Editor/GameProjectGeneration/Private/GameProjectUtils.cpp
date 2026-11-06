@@ -1175,6 +1175,7 @@ void GameProjectUtils::OpenAddToProjectDialog(const FAddToProjectConfig& Config,
 		.FeaturedClasses(Config._FeaturedClasses)
 		.InitialPath(Config._InitialPath)
 		.OnAddedToProject( Config._OnAddedToProject )
+		.OnValidateClassName( Config._OnValidateClassName )
 		.OnValidatePath( Config._OnValidatePath )
 		.DefaultClassPrefix( Config._DefaultClassPrefix )
 		.DefaultClassName( Config._DefaultClassName )

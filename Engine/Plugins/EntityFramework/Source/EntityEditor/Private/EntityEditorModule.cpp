@@ -260,7 +260,17 @@ namespace EntityEditorModuleLocals
 				FullNewName += CurrentLabel.RightChop(SplitName.SuffixIndex);
 			}
 
+			// An illegal name is refused inline by VerifyObjectDisplayName before it gets here.
 			return UE::SceneGraphUtil::RenameEntity(Entity, FullNewName);
+		}
+
+		virtual bool VerifyObjectDisplayName(const UObject* Object, const FString& DisplayName, FText& OutErrorMessage) const override
+		{
+			if (Cast<verse::entity>(Object))
+			{
+				return UE::EntityNameHelpers::IsValidEntityName(DisplayName, &OutErrorMessage);
+			}
+			return true;
 		}
 
 		virtual FText GetObjectNameTooltip(UObject* Object) const override

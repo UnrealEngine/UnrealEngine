@@ -72,6 +72,9 @@ private:
 	/** Getter for the OnTextCommitted event of the editable text inside this widget */
 	void OnNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
 
+	/** Handler for the OnVerifyTextChanged event: the generic name checks, then each object's name edit sink */
+	bool OnVerifyNameText(const FText& NewText, FText& OutErrorMessage) const;
+
 	/** Getter for the IsReadOnly attribute of the editable text inside this widget */
 	bool IsReadOnly() const;
 

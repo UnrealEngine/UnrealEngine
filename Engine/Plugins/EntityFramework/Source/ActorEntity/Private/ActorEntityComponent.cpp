@@ -5,6 +5,7 @@
 #include "ActorEntityPrefabComponent.h"
 #include "ActorEntitySubsystem.h"
 #include "Entity.h"
+#include "EntityNameHelpers.h"
 #include "EntityReplicationUtil.h"
 #include "LevelEntity.h"
 #include "Engine/World.h"
@@ -328,7 +329,10 @@ TNotNull<verse::entity*> UActorEntityComponent::CreateInteropEntity(UObject* Out
 	}
 	else
 	{
-		Entity = NewObject<verse::entity>(Outer, MakeUniqueObjectName(Outer, verse::entity::StaticClass(), Name), RF_Transactional);
+		// Name comes from the actor's label or a component name, which can contain spaces and other characters entity
+		// names don't allow, so make it a legal entity name, as entity creation does elsewhere.
+		const FName EntityName = UE::EntityNameHelpers::MakeValidEntityName(Name);
+		Entity = NewObject<verse::entity>(Outer, MakeUniqueObjectName(Outer, verse::entity::StaticClass(), EntityName), RF_Transactional);
 		if (verse::replication_component* ReplicationComponent = Entity->GetOrCreateComponentByType<verse::replication_component>())
 		{
 			ReplicationComponent->SetReplicationEnabled(bEnableEntityReplication);

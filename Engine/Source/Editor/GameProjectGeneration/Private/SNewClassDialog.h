@@ -82,6 +82,8 @@ public:
 	/** Event called when code is successfully added to the project */
 	SLATE_EVENT( FOnAddedToProject, OnAddedToProject )
 
+	/** Optional extra check of the class name, run after the built-in checks pass */
+	SLATE_EVENT( FOnValidateNewClassName, OnValidateClassName )
 	/** Optional event to reject content folders for a blueprint class. Ignored for native classes. */
 	SLATE_EVENT( FOnValidateAddToProjectPath, OnValidatePath )
 
@@ -313,6 +315,8 @@ private:
 	/** Event called when code is succesfully added to the project */
 	FOnAddedToProject OnAddedToProject;
 
+	/** Optional extra check of the (blueprint) class name */
+	FOnValidateNewClassName OnValidateClassName;
 	/** Event to reject content folders for a blueprint class */
 	FOnValidateAddToProjectPath OnValidatePath;
 

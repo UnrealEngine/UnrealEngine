@@ -16,6 +16,7 @@
 #include "ContentBrowserItemPath.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
+#include "Containers/VersePathFwd.h"
 #include "Editor.h"
 #include "Editor/UnrealEdTypes.h"
 #include "Engine/Level.h"
@@ -582,7 +583,17 @@ bool DuplicateAssetFileItem(IAssetTools* InAssetTools, const FContentBrowserAsse
 		// Find a unique default name for the duplicated asset
 		FString DefaultAssetName;
 		FString PackageNameToUse;
-		InAssetTools->CreateUniqueAssetName(Asset->GetOutermost()->GetPathName(), FString(), PackageNameToUse, DefaultAssetName);
+		FString BasePackageName = Asset->GetOutermost()->GetPathName();
+
+		// A copy is a new asset, so propose a name the project allows even when the source's name predates that rule. 
+		FString BaseAssetName = FPackageName::GetLongPackageAssetName(BasePackageName);
+		if (UE::Core::ShouldEnforceVerseIdentifierNames() && !InAssetTools->IsNameAllowed(BaseAssetName))
+		{
+			InAssetTools->SanitizeName(BaseAssetName);
+			BasePackageName = FPackageName::GetLongPackagePath(BasePackageName) / BaseAssetName;
+		}
+
+		InAssetTools->CreateUniqueAssetName(BasePackageName, FString(), PackageNameToUse, DefaultAssetName);
 
 		OutSourceAsset = Asset;
 		OutNewAsset = FAssetData(*PackageNameToUse, *FPackageName::GetLongPackagePath(PackageNameToUse), *DefaultAssetName, Asset->GetClass()->GetClassPathName());

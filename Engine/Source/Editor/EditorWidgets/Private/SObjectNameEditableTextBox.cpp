@@ -54,7 +54,7 @@ void SObjectNameEditableTextBox::Construct( const FArguments& InArgs )
 		.Visibility(this, &SObjectNameEditableTextBox::GetNameVisibility)
 		.OnTextCommitted(this, &SObjectNameEditableTextBox::OnNameTextCommitted)
 		.IsReadOnly(this, &SObjectNameEditableTextBox::IsReadOnly)
-		.OnVerifyTextChanged_Static(&FActorEditorUtils::ValidateActorName);
+		.OnVerifyTextChanged(this, &SObjectNameEditableTextBox::OnVerifyNameText);
 
 	const bool bShouldUseMiddleEllipsis = true; // GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
 
@@ -294,6 +294,39 @@ void SObjectNameEditableTextBox::OnNameTextCommitted(const FText& NewText, EText
 	{
 		ParentWindow->SetWidgetToFocusOnActivate(nullptr);
 	}
+}
+
+bool SObjectNameEditableTextBox::OnVerifyNameText(const FText& NewText, FText& OutErrorMessage) const
+{
+	if (!FActorEditorUtils::ValidateActorName(NewText, OutErrorMessage))
+	{
+		return false;
+	}
+
+	TSharedPtr<UE::EditorWidgets::FObjectNameEditSinkRegistry> RegistryPtr = ObjectNameEditSinkRegistry.Pin();
+	if (!RegistryPtr.IsValid())
+	{
+		return true;
+	}
+
+	// Same trimming as OnNameTextCommitted, so the sinks verify what they would be asked to set.
+	const FString TrimmedName = FText::TrimPrecedingAndTrailing(NewText).ToString();
+	for (const TWeakObjectPtr<UObject>& Object : Objects)
+	{
+		const UObject* ObjectPtr = Object.Get();
+		if (!ObjectPtr)
+		{
+			continue;
+		}
+
+		TSharedPtr<UE::EditorWidgets::IObjectNameEditSink> ObjectNameEditPtr = RegistryPtr->GetObjectNameEditSinkForClass(ObjectPtr->GetClass());
+		if (ObjectNameEditPtr && !ObjectNameEditPtr->VerifyObjectDisplayName(ObjectPtr, TrimmedName, OutErrorMessage))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 bool SObjectNameEditableTextBox::IsReadOnly() const

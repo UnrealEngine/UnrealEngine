@@ -155,6 +155,18 @@ void FOutlinerEntityTextWidgetConstructor::OnCommitEntityText(
 	Super::OnCommitText(NewText, Type, DataStorage, TargetRow);
 }
 
+bool FOutlinerEntityTextWidgetConstructor::OnVerifyEntityText(const FText& NewText, FText& OutErrorMessage)
+{
+	if (!Super::OnVerifyText(NewText, OutErrorMessage))
+	{
+		return false;
+	}
+
+	// The edited text is the name without its universally unique suffix, which OnCommitEntityText re-appends.
+	// Not trimmed, as OnCommitEntityText commits the text as typed.
+	return UE::EntityNameHelpers::IsValidEntityName(NewText.ToString(), &OutErrorMessage);
+}
+
 TSharedPtr<SWidget> FOutlinerEntityTextWidgetConstructor::CreateWidget(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
@@ -202,6 +214,7 @@ TSharedPtr<SWidget> FOutlinerEntityTextWidgetConstructor::CreateEditableWidget(
 	TSharedPtr<SInlineEditableTextBlock> NameTextBlock = Super::CreateEditableTextBlock(DataStorage, TargetRow, WidgetRow);
 	NameTextBlock->SetText(EntityNameAttr);
 	NameTextBlock->SetOnTextCommitted(FOnTextCommitted::CreateStatic(&FOutlinerEntityTextWidgetConstructor::OnCommitEntityText, DataStorage, TargetRow));
+	NameTextBlock->SetOnVerifyTextChanged(FOnVerifyTextChanged::CreateStatic(&FOutlinerEntityTextWidgetConstructor::OnVerifyEntityText));
 	NameTextBlock->SetHighlightText(MakeNameHighlightAttr(EntityNameAttr, EntitySuffixAttr, FullHighlightAttr));
 
 	TSharedPtr<STextBlock> SuffixTextBlock = CreateEntitySuffixWidget(DataStorage, TargetRow, OutlinerWidgetRowHandle,

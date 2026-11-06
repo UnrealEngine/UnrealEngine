@@ -2376,9 +2376,11 @@ void FSolarisEditorModule::SanitizeName(FString& NameToSanitize)
 	static const TCHAR* Fallback = TEXT("Asset");
 	NameToSanitize = UE::Core::MakeValidVerseIdentifier(NameToSanitize, Fallback);
 
-	// A legal identifier that an FName can't hold as a name counts as nothing usable left: "None", or e.g. "_123" (made
-	// from "123"), whose trailing "_<digits>" FName reads as its number, leaving an empty name.
-	if (FName(NameToSanitize).IsNone())
+	// A legal identifier that can't name an asset counts as nothing usable left: a reserved filename (e.g. "CON", made
+	// from "C-ON"), or a name an FName reads as None ("None", or e.g. "_123", made from "123", whose trailing "_<digits>"
+	// FName reads as its number, leaving an empty name).
+	FText Unused;
+	if (!FFileHelper::IsFilenameValidForSaving(NameToSanitize, Unused))
 	{
 		NameToSanitize = Fallback;
 	}

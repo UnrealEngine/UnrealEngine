@@ -69,6 +69,12 @@
 
 namespace UE::SceneGraphEditorUtilLocals
 {
+	// Create New Prefab dialog check: a prefab is an entity class, so its name follows the entity naming rules.
+	static bool IsValidPrefabClassName(const FString& ClassName, FText& OutErrorMessage)
+	{
+		return UE::EntityNameHelpers::IsValidEntityName(ClassName, &OutErrorMessage);
+	}
+
 	// The prefab class an entity opens: its own class for instances, or the superclass for a prefab's CDO
 	const UClass* GetEntityPrefabClass(TNotNull<const verse::entity*> Entity)
 	{
@@ -673,6 +679,12 @@ void UE::SceneGraphEditorUtil::CreatePrefabFromEntities_UIAction(TArrayView<cons
 		}
 	}
 
+	// Entity names that predate name validation may not be legal Verse identifiers; propose a legal default.
+	if (!DefaultClassName.IsEmpty())
+	{
+		DefaultClassName = UE::EntityNameHelpers::MakeValidEntityName(FName(DefaultClassName)).ToString();
+	}
+
 	FString InitialPathToUse = InitialPath ? *InitialPath : Entities[0]->GetWorld()->GetPackage()->GetName();
 	if (FPackageName::IsTempPackage(InitialPathToUse))
 	{
@@ -691,6 +703,7 @@ void UE::SceneGraphEditorUtil::CreatePrefabFromEntities_UIAction(TArrayView<cons
 		.WindowTitle(LOCTEXT("CreateNewPrefab", "Create New Prefab"))
 		.ParentWindow(FGlobalTabmanager::Get()->GetRootWindow())
 		.OnAddedToProject(FOnAddedToProject::CreateLambda(OnPrefabAdded))
+		.OnValidateClassName(FOnValidateNewClassName::CreateStatic(&UE::SceneGraphEditorUtilLocals::IsValidPrefabClassName))
 		.OnValidatePath(UE::SceneGraphEditorUtil::Private::MakePrefabFolderValidationDelegate(PrefabParentClass))
 		.DefaultClassPrefix(DefaultClassPrefix)
 		.DefaultClassName(DefaultClassName)
@@ -721,6 +734,12 @@ void UE::SceneGraphEditorUtil::CreatePrefabSubclass(const UBlueprint* Prefab, co
 		{
 			DefaultClassName.LeftInline(LastUnderscoreIndex);
 		}
+	}
+
+	// Entity names that predate name validation may not be legal Verse identifiers; propose a legal default.
+	if (!DefaultClassName.IsEmpty())
+	{
+		DefaultClassName = UE::EntityNameHelpers::MakeValidEntityName(FName(DefaultClassName)).ToString();
 	}
 
 	FString InitialPathToUse;
@@ -760,6 +779,7 @@ void UE::SceneGraphEditorUtil::CreatePrefabSubclass(const UBlueprint* Prefab, co
 		.WindowTitle(LOCTEXT("CreateNewPrefab", "Create New Prefab"))
 		.ParentWindow(FGlobalTabmanager::Get()->GetRootWindow())
 		.OnAddedToProject(FOnAddedToProject::CreateLambda(OnPrefabAdded))
+		.OnValidateClassName(FOnValidateNewClassName::CreateStatic(&UE::SceneGraphEditorUtilLocals::IsValidPrefabClassName))
 		.OnValidatePath(UE::SceneGraphEditorUtil::Private::MakePrefabFolderValidationDelegate(PrefabDefaultEntity->GetClass()))
 		.DefaultClassPrefix(DefaultClassPrefix)
 		.DefaultClassName(DefaultClassName)

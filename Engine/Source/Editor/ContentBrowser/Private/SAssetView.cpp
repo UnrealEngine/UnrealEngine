@@ -18,6 +18,7 @@
 #include "Async/WordMutex.h"
 #include "Async/UniqueLock.h"
 #include "CollectionManagerModule.h"
+#include "Containers/VersePathFwd.h"
 #include "ContentBrowserCommands.h"
 #include "ContentBrowserConfig.h"
 #include "ContentBrowserDataDragDropOp.h"
@@ -5872,6 +5873,12 @@ bool SAssetView::AssetVerifyRenameCommit(const TSharedPtr<FAssetViewItem>& Item,
 		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 
 		return Item->GetItem().CanRename(&NewItemName, ContentBrowserData ->CreateHideFolderIfEmptyFilter().Get(), &OutErrorMessage);
+	}
+	else if (UE::Core::ShouldEnforceVerseIdentifierNames())
+	{
+		// The name hasn't changed yet, so the rename checks don't apply, but it can still break the project's naming rules
+		// (content from before them). 
+		return IAssetTools::Get().IsNameAllowed(NewItemName, &OutErrorMessage);
 	}
 
 	return true;

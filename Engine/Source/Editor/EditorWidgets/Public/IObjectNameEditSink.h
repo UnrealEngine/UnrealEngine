@@ -35,6 +35,17 @@ public:
 		return false;
 	};
 
+	/**
+	 * Checks a display name while it is being typed, before SetObjectDisplayName is called with it.
+	 * @param DisplayName		The trimmed display name the user entered
+	 * @param OutErrorMessage	Set to a user-facing reason when the name is rejected
+	 * @return Whether the display name is acceptable for that object
+	 */
+	virtual bool VerifyObjectDisplayName(const UObject* Object, const FString& DisplayName, FText& OutErrorMessage) const
+	{
+		return true;
+	}
+
 	/** Returns the tooltip text for that object */
 	virtual FText GetObjectNameTooltip(UObject* Object) const = 0;
 

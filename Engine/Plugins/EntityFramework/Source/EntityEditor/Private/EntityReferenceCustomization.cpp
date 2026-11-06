@@ -3,6 +3,7 @@
 #include "EntityReferenceCustomization.h"
 
 #include "DataStorage/Features.h"
+#include "EntityNameHelpers.h"
 #include "EntityProxyActor.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -447,7 +448,8 @@ verse::entity* FEntityReferenceCustomization::InstantiateEntityFromTypeDataEleme
 	UObject* PropertyOuter = PropertyOuters[0];
 
 	const UClass* EntityClass = EntityType ? EntityType : verse::entity::StaticClass();
-	const FName NewEntityName = MakeUniversallyUniqueObjectName(PropertyOuter, EntityClass->GetFName());
+	// Named after the class, made a legal entity name as entity creation does elsewhere.
+	const FName NewEntityName = MakeUniversallyUniqueObjectName(PropertyOuter, UE::EntityNameHelpers::MakeValidEntityName(EntityClass->GetFName()));
 
 	verse::entity* NewEntity = NewObject<verse::entity>(PropertyOuter, EntityClass, NewEntityName, RF_Transactional);
 	checkf(NewEntity, TEXT("Failed to create new entity during instantiation"));

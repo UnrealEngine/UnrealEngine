@@ -4,6 +4,8 @@
 #include "EntityNameHelpers.h"
 #include "SceneGraphUtil.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogEntityAdvancedRenamer, Log, All);
+
 FEntityAdvancedRenamerProvider::FEntityAdvancedRenamerProvider()
 {
 }
@@ -106,8 +108,17 @@ bool FEntityAdvancedRenamerProvider::ExecuteRename()
 	for (const TTuple<TWeakObjectPtr<verse::entity>, FString>& EntityToNewName : EntityToNewNameList)
 	{
 		verse::entity* Entity = EntityToNewName.Key.Get();
-		if (!IsValid(Entity) || !UE::SceneGraphUtil::CanRenameEntity(Entity))
+		if (!IsValid(Entity))
 		{
+			UE_LOGF(LogEntityAdvancedRenamer, Warning, "Failed to rename an entity to '%ls': the entity no longer exists.", *EntityToNewName.Value);
+			bAllSucceeded = false;
+			continue;
+		}
+
+		if (!UE::SceneGraphUtil::CanRenameEntity(Entity))
+		{
+			UE_LOGF(LogEntityAdvancedRenamer, Warning, "Failed to rename entity '%ls' to '%ls': entities that belong to a prefab can't be renamed.",
+				*UE::EntityNameHelpers::GetEntityNameWithoutGuid(Entity->GetFName()).ToString(), *EntityToNewName.Value);
 			bAllSucceeded = false;
 			continue;
 		}
@@ -121,7 +132,13 @@ bool FEntityAdvancedRenamerProvider::ExecuteRename()
 			FullNewName += CurrentName.ToString().RightChop(Result.SuffixIndex);
 		}
 
-		bAllSucceeded &= UE::SceneGraphUtil::RenameEntity(Entity, FullNewName);
+		FText ErrorMessage;
+		if (!UE::SceneGraphUtil::RenameEntity(Entity, FullNewName, &ErrorMessage))
+		{
+			UE_LOGF(LogEntityAdvancedRenamer, Warning, "Failed to rename entity '%ls' to '%ls': %ls", *UE::EntityNameHelpers::GetEntityNameWithoutGuid(Entity->GetFName()).ToString(), *EntityToNewName.Value,
+				ErrorMessage.IsEmpty() ? TEXT("the name is already in use or isn't a valid object name.") : *ErrorMessage.ToString());
+			bAllSucceeded = false;
+		}
 	}
 	return bAllSucceeded;
 }

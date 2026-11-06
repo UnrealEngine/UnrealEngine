@@ -38,6 +38,9 @@ protected:
 	//! We append the universally unique id suffix here, before committing the text as a new name.
 	static void OnCommitEntityText(const FText& NewText, ETextCommit::Type Type, UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow);
 
+	//! Extends the static OnVerifyText from the OutlinerTextWidget: the edited name part must also be a legal Verse identifier.
+	static bool OnVerifyEntityText(const FText& NewText, FText& OutErrorMessage);
+
 	//! Override of the widget creation. Used to veto in-place editing for entities that cannot be renamed                                                                                                                                             
 	//! (e.g. sub-entities of a nested prefab), falling back to the non-editable widget path.                                                                                                                                             
 	virtual TSharedPtr<SWidget> CreateWidget(                                                                                                                                                                                               

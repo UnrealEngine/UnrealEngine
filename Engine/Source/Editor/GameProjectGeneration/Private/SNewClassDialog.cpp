@@ -102,6 +102,7 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 {
 	ClassDomain = InArgs._ClassDomain;
 	bSyncContentBrowserToNewClass = InArgs._SyncContentBrowserToNewClass;
+	OnValidateClassName = InArgs._OnValidateClassName;
 
 	{
 		TArray<FModuleContextInfo> CurrentModules = GameProjectUtils::GetCurrentProjectModules();
@@ -1461,6 +1462,10 @@ void SNewClassDialog::UpdateInputValidity()
 	{
 		bLastInputValidityCheckSuccessful = GameProjectUtils::IsValidClassNameForCreation(NewClassName, LastInputValidityErrorText);
 		ClassLocation = GameProjectUtils::EClassLocation::UserDefined;
+		if (bLastInputValidityCheckSuccessful && OnValidateClassName.IsBound())
+		{
+			bLastInputValidityCheckSuccessful = OnValidateClassName.Execute(NewClassName, LastInputValidityErrorText);
+		}
 		if (bLastInputValidityCheckSuccessful)
 		{
 			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();

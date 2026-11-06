@@ -20,6 +20,15 @@ struct FSlateBrush;
 DECLARE_DELEGATE_ThreeParams( FOnAddedToProject, const FString& /*ClassName*/, const FString& /*ClassPath*/, const FString& /*ModuleName*/);
 
 /**
+ * Delegate used to add additional checks onto a new class name, on top of the built-in ones
+ *
+ * @param ClassName		The class name being entered
+ * @param OutErrorText	Set to a user-facing reason when the name is rejected
+ * @return Whether the class name is acceptable
+ */
+DECLARE_DELEGATE_RetVal_TwoParams( bool, FOnValidateNewClassName, const FString& /*ClassName*/, FText& /*OutErrorText*/);
+
+/**
  * Decides if a content folder is allowed for the new blueprint class. Return false and fill OutFailureReason to reject it. Only used for blueprint classes
  * (content assets); native classes pick a module source folder instead, so it is ignored for them.
  *
@@ -188,6 +197,9 @@ public:
 		return *this;
 	}
 
+	/** Extra check of the (blueprint) class name, run after the built-in checks pass */
+	FAddToProjectConfig& OnValidateClassName(const FOnValidateNewClassName& InDelegate)	{ _OnValidateClassName = InDelegate; return *this; }
+
 	/** Set the add to project dialog to show component types on the initial 'featured' classes list */
 	FAddToProjectConfig& FeatureAllNativeClasses()									{ _FeaturedClasses = FFeaturedClasses::AllNativeClasses(); return *this; }
 	/** Set the add to project dialog to show component types on the initial 'featured' classes list */
@@ -223,6 +235,8 @@ public:
 	/** Delegate to invoke when the (blueprint) class has been added to the project */
 	FOnAddedToProject _OnAddedToProject;
 
+	/** Delegate to invoke to check the (blueprint) class name after the built-in checks pass */
+	FOnValidateNewClassName _OnValidateClassName;
 	/** Delegate to reject content folders for the (blueprint) class */
 	FOnValidateAddToProjectPath _OnValidatePath;
 

@@ -685,7 +685,8 @@ bool ULevelEditorSubsystem::NewLevel(const FString& AssetPath, bool bIsPartition
 		return false;
 	}
 
-	if (!EditorScriptingHelpers::IsAValidPathForCreateNewAsset(ObjectPath, FailureReason))
+	if (!EditorScriptingHelpers::IsAValidPathForCreateNewAsset(ObjectPath, FailureReason)
+		|| !EditorScriptingHelpers::IsAllowedNewAssetName(ObjectPath, FailureReason))
 	{
 		UE_LOGF(LevelEditorSubsystem, Error, "NewLevel. Failed to validate the destination. %ls", *FailureReason);
 		return false;
@@ -738,7 +739,8 @@ bool ULevelEditorSubsystem::NewLevelFromTemplate(const FString& AssetPath, const
 		return false;
 	}
 
-	if (!EditorScriptingHelpers::IsAValidPathForCreateNewAsset(ObjectPath, FailureReason))
+	if (!EditorScriptingHelpers::IsAValidPathForCreateNewAsset(ObjectPath, FailureReason)
+		|| !EditorScriptingHelpers::IsAllowedNewAssetName(ObjectPath, FailureReason))
 	{
 		UE_LOGF(LevelEditorSubsystem, Error, "NewLevelFromTemplate. Failed to validate the destination. %ls", *FailureReason);
 		return false;

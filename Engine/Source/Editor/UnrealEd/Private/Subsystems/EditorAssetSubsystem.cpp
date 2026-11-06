@@ -992,6 +992,13 @@ namespace UE::EditorAssetUtils
 			return nullptr;
 		}
 
+		// No current name: a copy is a new asset, so it needs an allowed name even if it keeps the source's.
+		if (!EditorScriptingHelpers::IsAllowedNewAssetName(DestinationObjectPath, FailureReason))
+		{
+			UE_LOGF(LogEditorAssetSubsystem, Error, "DuplicateAsset failed: The destination name '%ls' is not allowed. %ls", *DestinationObjectPath, *FailureReason);
+			return nullptr;
+		}
+
 		// when IAssetTools::DuplicateAsset fails, it opens a modal, so check beforehand
 		if (FPackageName::DoesPackageExist(DestinationObjectPath))
 		{
@@ -1117,6 +1124,12 @@ namespace UE::EditorAssetUtils
 		if (!EditorScriptingHelpers::IsAValidPathForCreateNewAsset(DestinationObjectPath, FailureReason))
 		{
 			UE_LOGF(LogEditorAssetSubsystem, Error, "RenameAsset failed: The destination path '%ls' is not valid. %ls", *DestinationObjectPath, *FailureReason);
+			return false;
+		}
+
+		if (!EditorScriptingHelpers::IsAllowedNewAssetName(DestinationObjectPath, FailureReason, SourceObject->GetName()))
+		{
+			UE_LOGF(LogEditorAssetSubsystem, Error, "RenameAsset failed: The destination name '%ls' is not allowed. %ls", *DestinationObjectPath, *FailureReason);
 			return false;
 		}
 
