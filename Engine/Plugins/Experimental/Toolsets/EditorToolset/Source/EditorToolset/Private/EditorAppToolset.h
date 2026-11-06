@@ -499,11 +499,12 @@ public:
 	 * Local single-player worlds usually exist at PostPIEStarted; deferred online
 	 * login delays warmup until a world exists. The whole request has a 30-second timeout.
 	 * Errors if a session is active or queued.
-	 * @param Options Session configuration: PIE vs Simulate, play mode, optional
-	 *   spawn transform override, warmup duration. See FPIESessionOptions.
+	 * @param Options Optional session configuration: PIE vs Simulate, play mode, optional
+	 *   spawn transform override, warmup duration. See FPIESessionOptions. When unset, the
+	 *   defaults apply: PIE in the viewport, no start transform, 2 seconds of warmup.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static UAsyncFunctionResultVoid* StartPIE(const FPIESessionOptions& Options);
+	static UAsyncFunctionResultVoid* StartPIE(TOptional<FPIESessionOptions> Options);
 
 	/*
 	 * Stops PIE or simulation and waits for shutdown. Normally handled on an editor tick;
