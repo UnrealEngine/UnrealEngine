@@ -65,8 +65,8 @@ gives a content-only project, which needs one C++ class first:
 python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out D:\Work\MyWebGame --web-ready
 ```
 
-The project it makes cooks the forward tier only (the script's default); `--mobile-deferred` sets
-`bTargetMobileDeferredTier=True` to cook the deferred tier too,
+The project it makes cooks both mobile tiers (the script's default, as the engine's); `--forward-only` sets
+`bTargetMobileDeferredTier=False` to cook the forward tier alone,
 and `--desktop-tier` adds the experimental desktop tier. `--web-ready` denies `OnlineSubsystemUtils` and
 `OnlineSubsystemNull` on Wasm: online subsystems do not run in the browser ([Networking.md](Networking.md)). libOpus
 ships prebuilt for wasm32 and wasm64, and the Opus audio decoder is on.
