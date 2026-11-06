@@ -7,7 +7,19 @@
 RaytracingAccelerationStructure  TLAS;
 StructuredBuffer<FBasicRayData>  Rays;
 RWStructuredBuffer<uint>         OcclusionOutput;
+RWStructuredBuffer<FIntersectionPayload> IntersectionOutput;
 uint                             NumRays;
+
+// The test rays are already in TLAS space, so a native RayDesc is used rather than FRayDesc, which would translate them with the View uniform buffer.
+RayDesc GetTestRay(FBasicRayData InputRay)
+{
+	RayDesc Ray;
+	Ray.Origin = InputRay.Origin;
+	Ray.Direction = InputRay.Direction;
+	Ray.TMin = 0.0f;
+	Ray.TMax = InputRay.TFar;
+	return Ray;
+}
 
 // Goes through TraceRayInline() rather than declaring its own RayQuery, so that it traverses opacity micromaps exactly like the renderer's inline consumers do.
 [numthreads(INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X, 1, 1)]
@@ -19,21 +31,43 @@ void TestInlineOcclusionMainCS(uint DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	FBasicRayData InputRay = Rays[RayIndex];
-
-	// The test rays are already in TLAS space, so a native RayDesc is used rather than FRayDesc, which would translate them with the View uniform buffer.
-	RayDesc Ray;
-	Ray.Origin = InputRay.Origin;
-	Ray.Direction = InputRay.Direction;
-	Ray.TMin = 0.0f;
-	Ray.TMax = InputRay.TFar;
-
 	const FTraceRayInlineResult Result = TraceRayInline(
 		TLAS,
 		RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH,
 		RAY_TRACING_MASK_ALL,
-		Ray,
+		GetTestRay(Rays[RayIndex]),
 		CreateTraceRayInlineContext());
 
 	OcclusionOutput[RayIndex] = Result.IsHit() ? ~0u : 0u;
+}
+
+// Inline counterpart of IntersectionMainRGS and IntersectionMainCHS: finds the closest hit, TraceRayInline() forces opaque traversal like their RAY_FLAG_FORCE_OPAQUE.
+[numthreads(INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X, 1, 1)]
+void TestInlineIntersectionMainCS(uint DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint RayIndex = DispatchThreadId;
+	if (RayIndex >= NumRays)
+	{
+		return;
+	}
+
+	const FTraceRayInlineResult Result = TraceRayInline(
+		TLAS,
+		RAY_FLAG_NONE,
+		RAY_TRACING_MASK_ALL,
+		GetTestRay(Rays[RayIndex]),
+		CreateTraceRayInlineContext());
+
+	FIntersectionPayload Payload = (FIntersectionPayload)0;
+	Payload.SetMiss();
+
+	if (Result.IsHit())
+	{
+		Payload.HitT = Result.HitT;
+		Payload.PrimitiveIndex = Result.PrimitiveIndex;
+		Payload.InstanceIndex = Result.InstanceIndex;
+		Payload.Barycentrics = Result.Barycentrics;
+	}
+
+	IntersectionOutput[RayIndex] = Payload;
 }

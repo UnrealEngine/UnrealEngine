@@ -10,111 +10,75 @@
 
 #if WITH_DEV_AUTOMATION_TESTS || WITH_EDITOR
 
-class FRayTracingTestbedBase : public FAutomationTestBase
+// What a test needs on top of inline ray tracing, which every test requires.
+// Ray tracing shaders aren't a requirement: tests also trace with ray generation shaders where they are available (see UE::RayTracingTestbed::GetTracePaths).
+enum class ERayTracingTestbedRequirements : uint8
+{
+	None = 0,
+
+	// Skipped on RHIs that don't support (or have disabled) acceleration structure compaction
+	Compaction = 1 << 0,
+
+	OpacityMicromaps = 1 << 1,
+};
+ENUM_CLASS_FLAGS(ERayTracingTestbedRequirements)
+
+template<ERayTracingTestbedRequirements Requirements>
+class TRayTracingTestbedBase : public FAutomationTestBase
 {
 public:
-	FRayTracingTestbedBase(const FString& InName, const bool bInComplexTask)
+	TRayTracingTestbedBase(const FString& InName, const bool bInComplexTask)
 		: FAutomationTestBase(InName, bInComplexTask)
 	{
 	}
 
 	virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
 	{
-		if (!GRHISupportsRayTracing || !CanUseRayTracingShaders(GMaxRHIShaderPlatform))
+		// CanUseInlineRayTracing also checks that ray tracing is enabled for the project, without which the inline test shaders aren't compiled
+		if (!GRHIGlobals.RayTracing.Supported || !CanUseInlineRayTracing(GMaxRHIShaderPlatform))
 		{
-			if (OutReason)
-			{
-				*OutReason = TEXT("RHI does not support Ray Tracing and/or Ray Tracing Shaders.");
-			}
+			return SkipTest(TEXT("RHI does not support Ray Tracing and/or Inline Ray Tracing."), OutReason, OutWarn);
+		}
 
-			if (OutWarn)
-			{
-				*OutWarn = false;
-			}
+		if (EnumHasAnyFlags(Requirements, ERayTracingTestbedRequirements::Compaction) && !GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction)
+		{
+			return SkipTest(TEXT("RHI does not support acceleration structure compaction."), OutReason, OutWarn);
+		}
 
-			return false;
+		if (EnumHasAnyFlags(Requirements, ERayTracingTestbedRequirements::OpacityMicromaps) && !AreOpacityMicromapsEnabled())
+		{
+			return SkipTest(TEXT("Opacity micromaps are not enabled. They require a DXR 1.2 device and r.RayTracing.OpacityMicromaps.ProjectEnabled=1."), OutReason, OutWarn);
 		}
 
 		return true;
 	}
-};
 
-class FRayTracingOpacityMicromapTestbedBase : public FRayTracingTestbedBase
-{
-public:
-	FRayTracingOpacityMicromapTestbedBase(const FString& InName, const bool bInComplexTask)
-		: FRayTracingTestbedBase(InName, bInComplexTask)
+private:
+	static bool SkipTest(const TCHAR* Reason, FString* OutReason, bool* OutWarn)
 	{
-	}
-
-	virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
-	{
-		if (!FRayTracingTestbedBase::CanRunInEnvironment(TestParams, OutReason, OutWarn))
+		if (OutReason)
 		{
-			return false;
+			*OutReason = Reason;
 		}
 
-		if (!AreOpacityMicromapsEnabled())
+		if (OutWarn)
 		{
-			if (OutReason)
-			{
-				*OutReason = TEXT("Opacity micromaps are not enabled. They require a DXR 1.2 device and r.RayTracing.OpacityMicromaps.ProjectEnabled=1.");
-			}
-
-			if (OutWarn)
-			{
-				*OutWarn = false;
-			}
-
-			return false;
+			*OutWarn = false;
 		}
 
-		return true;
+		return false;
 	}
 };
 
-// Compaction tests are skipped on RHIs that don't support (or have disabled) acceleration structure compaction
-class FRayTracingCompactionTestbedBase : public FRayTracingTestbedBase
-{
-public:
-	FRayTracingCompactionTestbedBase(const FString& InName, const bool bInComplexTask)
-		: FRayTracingTestbedBase(InName, bInComplexTask)
-	{
-	}
+using FRayTracingTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::None>;
+using FRayTracingCompactionTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::Compaction>;
+using FRayTracingOpacityMicromapTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::OpacityMicromaps>;
 
-	virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
-	{
-		if (!FRayTracingTestbedBase::CanRunInEnvironment(TestParams, OutReason, OutWarn))
-		{
-			return false;
-		}
-
-#if RHI_RAYTRACING
-		if (!GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction)
-		{
-			if (OutReason)
-			{
-				*OutReason = TEXT("RHI does not support acceleration structure compaction.");
-			}
-
-			if (OutWarn)
-			{
-				*OutWarn = false;
-			}
-
-			return false;
-		}
-#endif // RHI_RAYTRACING
-
-		return true;
-	}
-};
-
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBase, "System.Renderer.RayTracing.BasicRayTracing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Clone", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneAndUpdateTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.CloneAndUpdate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingOpacityMicromapTest, FRayTracingOpacityMicromapTestbedBase, "System.Renderer.RayTracing.OpacityMicromaps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCompactTest, FRayTracingCompactionTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Compact", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBase, "System.Renderer.RayTracing.BasicRayTracing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Clone", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneAndUpdateTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.CloneAndUpdate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingOpacityMicromapTest, FRayTracingOpacityMicromapTestbedBase, "System.Renderer.RayTracing.OpacityMicromaps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCompactTest, FRayTracingCompactionTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Compact", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
 #if RHI_RAYTRACING
 
@@ -144,6 +108,26 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingTestbedBuildTLASPassParams, )
 	RDG_BUFFER_ACCESS(HitGroupContributionsBuffer, ERHIAccess::SRVCompute)
 END_SHADER_PARAMETER_STRUCT()
 
+// Shared by the inline ray tracing test shaders
+namespace UE::RayTracingTestbed
+{
+	// One wave32 per thread group, like the other inline ray tracing shaders that don't use wave64.
+	static constexpr uint32 InlineThreadGroupSizeX = 32;
+
+	static bool ShouldCompileInlineShader(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsRayTracingEnabledForProject(Parameters.Platform);
+	}
+
+	static void ModifyInlineShaderCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment)
+	{
+		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
+
+		OutEnvironment.SetDefine(TEXT("INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X"), InlineThreadGroupSizeX);
+	}
+} // namespace UE::RayTracingTestbed
+
 // Traces the test rays with inline ray tracing, writing the same occlusion results as FBasicOcclusionMainRGS.
 class FRayTracingTestbedInlineOcclusionCS : public FGlobalShader
 {
@@ -160,22 +144,41 @@ class FRayTracingTestbedInlineOcclusionCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
-		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
-
-		OutEnvironment.SetDefine(TEXT("INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X"), ThreadGroupSizeX);
+		UE::RayTracingTestbed::ModifyInlineShaderCompilationEnvironment(OutEnvironment);
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsRayTracingEnabledForProject(Parameters.Platform);
+		return UE::RayTracingTestbed::ShouldCompileInlineShader(Parameters);
 	}
-
-	// Inline ray tracing requires one wave per thread group and only supports wave32.
-	static constexpr uint32 ThreadGroupSizeX = 32;
 };
 IMPLEMENT_GLOBAL_SHADER(FRayTracingTestbedInlineOcclusionCS, "/Engine/Private/RayTracing/RayTracingTestbedInline.usf", "TestInlineOcclusionMainCS", SF_Compute);
+
+// Traces the test rays with inline ray tracing, writing the same intersection results as FBasicIntersectionMainRGS.
+class FRayTracingTestbedInlineIntersectionCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FRayTracingTestbedInlineIntersectionCS)
+	SHADER_USE_PARAMETER_STRUCT(FRayTracingTestbedInlineIntersectionCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_SRV(RaytracingAccelerationStructure, TLAS)
+		SHADER_PARAMETER_SRV(StructuredBuffer<FBasicRayData>, Rays)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer<FIntersectionPayload>, IntersectionOutput)
+		SHADER_PARAMETER(uint32, NumRays)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		UE::RayTracingTestbed::ModifyInlineShaderCompilationEnvironment(OutEnvironment);
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return UE::RayTracingTestbed::ShouldCompileInlineShader(Parameters);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FRayTracingTestbedInlineIntersectionCS, "/Engine/Private/RayTracing/RayTracingTestbedInline.usf", "TestInlineIntersectionMainCS", SF_Compute);
 
 namespace UE::RayTracingTestbed
 {
@@ -496,7 +499,7 @@ namespace UE::RayTracingTestbed
 		FBufferRHIRef SceneBuffer = RHICmdList.CreateBuffer(SceneBufferCreateDesc);
 
 		const FRHIBufferCreateDesc ScratchBufferCreateDesc =
-			FRHIBufferCreateDesc::Create(TEXT("RayTracingTestBedScratchBuffer"), uint32(SceneSizeInfo.BuildScratchSize), GRHIRayTracingScratchBufferAlignment, EBufferUsageFlags::UnorderedAccess)
+			FRHIBufferCreateDesc::Create(TEXT("RayTracingTestBedScratchBuffer"), uint32(SceneSizeInfo.BuildScratchSize), 0, EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::RayTracingScratch)
 			.SetInitialState(ERHIAccess::UAVCompute);
 		FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(ScratchBufferCreateDesc);
 
@@ -578,10 +581,58 @@ namespace UE::RayTracingTestbed
 		return Scene;
 	}
 
-	// Builds a TLAS with a single instance of Geometry, traces the test rays and validates the results.
-	// Shape selects the expected hits, it doesn't need to be the shape Geometry was created with (eg: after an update with different vertices).
-	// Primitive index and barycentrics are only meaningful for the single triangle shape.
-	static bool TraceAndValidate(FRHICommandListImmediate& RHICmdList, const FResources& Resources, FRHIRayTracingGeometry* Geometry, EGeometryShape Shape, TArray<FString>& OutErrors)
+	enum class ETracePath : uint8
+	{
+		RayGen,
+		Inline,
+	};
+
+	static const TCHAR* GetTracePathName(ETracePath TracePath)
+	{
+		return TracePath == ETracePath::RayGen ? TEXT("RayGen") : TEXT("Inline");
+	}
+
+	// Every test requires inline ray tracing, the ray generation shader path is only tested where the RHI and the project support it.
+	static TArray<ETracePath, TInlineAllocator<2>> GetTracePaths()
+	{
+		TArray<ETracePath, TInlineAllocator<2>> TracePaths;
+		if (CanUseRayTracingShaders(GMaxRHIShaderPlatform))
+		{
+			TracePaths.Add(ETracePath::RayGen);
+		}
+		TracePaths.Add(ETracePath::Inline);
+		return TracePaths;
+	}
+
+	// Inline ray tracing counterpart of DispatchBasicOcclusionRays.
+	static void DispatchInlineOcclusionRays(FRHICommandListImmediate& RHICmdList, FRHIShaderResourceView* SceneView, FRHIShaderResourceView* RayBufferView, FRHIUnorderedAccessView* ResultView, uint32 NumTracedRays)
+	{
+		FRayTracingTestbedInlineOcclusionCS::FParameters Parameters;
+		Parameters.TLAS = SceneView;
+		Parameters.Rays = RayBufferView;
+		Parameters.OcclusionOutput = ResultView;
+		Parameters.NumRays = NumTracedRays;
+
+		TShaderMapRef<FRayTracingTestbedInlineOcclusionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		const FIntVector GroupCount(FMath::DivideAndRoundUp(NumTracedRays, InlineThreadGroupSizeX), 1, 1);
+		FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, GroupCount);
+	}
+
+	// Inline ray tracing counterpart of DispatchBasicIntersectionRays.
+	static void DispatchInlineIntersectionRays(FRHICommandListImmediate& RHICmdList, FRHIShaderResourceView* SceneView, FRHIShaderResourceView* RayBufferView, FRHIUnorderedAccessView* ResultView, uint32 NumTracedRays)
+	{
+		FRayTracingTestbedInlineIntersectionCS::FParameters Parameters;
+		Parameters.TLAS = SceneView;
+		Parameters.Rays = RayBufferView;
+		Parameters.IntersectionOutput = ResultView;
+		Parameters.NumRays = NumTracedRays;
+
+		TShaderMapRef<FRayTracingTestbedInlineIntersectionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		const FIntVector GroupCount(FMath::DivideAndRoundUp(NumTracedRays, InlineThreadGroupSizeX), 1, 1);
+		FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, GroupCount);
+	}
+
+	static bool TraceAndValidatePath(FRHICommandListImmediate& RHICmdList, const FResources& Resources, const FTestScene& Scene, FRHIRayTracingGeometry* Geometry, EGeometryShape Shape, ETracePath TracePath, TArray<FString>& OutErrors)
 	{
 		FUnorderedAccessViewRHIRef OcclusionResultBufferView;
 		FBufferRHIRef OcclusionResultBuffer = CreateResultBuffer<uint32>(RHICmdList, TEXT("OcclusionResultBuffer"), NumRays, OcclusionResultBufferView);
@@ -589,21 +640,28 @@ namespace UE::RayTracingTestbed
 		FUnorderedAccessViewRHIRef IntersectionResultBufferView;
 		FBufferRHIRef IntersectionResultBuffer = CreateResultBuffer<FBasicRayTracingIntersectionResult>(RHICmdList, TEXT("IntersectionResultBuffer"), NumRays, IntersectionResultBufferView);
 
-		const FTestScene Scene = CreateAndBuildScene(RHICmdList, Geometry, ERayTracingInstanceFlags::None);
-
-		DispatchBasicOcclusionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, OcclusionResultBufferView, NumRays);
-		DispatchBasicIntersectionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, IntersectionResultBufferView, NumRays);
+		if (TracePath == ETracePath::RayGen)
+		{
+			DispatchBasicOcclusionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, OcclusionResultBufferView, NumRays);
+			DispatchBasicIntersectionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, IntersectionResultBufferView, NumRays);
+		}
+		else
+		{
+			DispatchInlineOcclusionRays(RHICmdList, Scene.SceneView, Resources.RayBufferView, OcclusionResultBufferView, NumRays);
+			DispatchInlineIntersectionRays(RHICmdList, Scene.SceneView, Resources.RayBufferView, IntersectionResultBufferView, NumRays);
+		}
 
 		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		const FString GeometryName = Geometry->GetInitializer().DebugName.ToString();
+		const TCHAR* TracePathName = GetTracePathName(TracePath);
 		const int32 NumErrorsBefore = OutErrors.Num();
 
-		auto ExpectTrue = [&OutErrors, &GeometryName](bool bCondition, const TCHAR* Description)
+		auto ExpectTrue = [&OutErrors, &GeometryName, TracePathName](bool bCondition, const TCHAR* Description)
 		{
 			if (!bCondition)
 			{
-				OutErrors.Add(FString::Printf(TEXT("%s: %s"), *GeometryName, Description));
+				OutErrors.Add(FString::Printf(TEXT("%s [%s]: %s"), *GeometryName, TracePathName, Description));
 			}
 		};
 
@@ -649,18 +707,20 @@ namespace UE::RayTracingTestbed
 		return OutErrors.Num() == NumErrorsBefore;
 	}
 
-	// Inline ray tracing counterpart of DispatchBasicOcclusionRays.
-	static void DispatchInlineOcclusionRays(FRHICommandListImmediate& RHICmdList, FRHIShaderResourceView* SceneView, FRHIShaderResourceView* RayBufferView, FRHIUnorderedAccessView* ResultView, uint32 NumTracedRays)
+	// Builds a TLAS with a single instance of Geometry, traces the test rays through every available path and validates the results.
+	// Shape selects the expected hits, it doesn't need to be the shape Geometry was created with (eg: after an update with different vertices).
+	// Primitive index and barycentrics are only meaningful for the single triangle shape.
+	static bool TraceAndValidate(FRHICommandListImmediate& RHICmdList, const FResources& Resources, FRHIRayTracingGeometry* Geometry, EGeometryShape Shape, TArray<FString>& OutErrors)
 	{
-		FRayTracingTestbedInlineOcclusionCS::FParameters Parameters;
-		Parameters.TLAS = SceneView;
-		Parameters.Rays = RayBufferView;
-		Parameters.OcclusionOutput = ResultView;
-		Parameters.NumRays = NumTracedRays;
+		const FTestScene Scene = CreateAndBuildScene(RHICmdList, Geometry, ERayTracingInstanceFlags::None);
 
-		TShaderMapRef<FRayTracingTestbedInlineOcclusionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
-		const FIntVector GroupCount(FMath::DivideAndRoundUp(NumTracedRays, FRayTracingTestbedInlineOcclusionCS::ThreadGroupSizeX), 1, 1);
-		FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, GroupCount);
+		bool bPassed = true;
+		for (ETracePath TracePath : GetTracePaths())
+		{
+			bPassed &= TraceAndValidatePath(RHICmdList, Resources, Scene, Geometry, Shape, TracePath, OutErrors);
+		}
+
+		return bPassed;
 	}
 
 	static void CloneGeometry(FRHICommandListImmediate& RHICmdList, FRHIRayTracingGeometry* Dst, FRHIRayTracingGeometry* Src)
@@ -1276,18 +1336,12 @@ namespace UE::RayTracingTestbed
 		return Geometry;
 	}
 
-	enum class EOpacityMicromapTracePath : uint8
-	{
-		RayGen,
-		Inline,
-	};
-
 	// Reports one error per triangle with wrong rays rather than per ray, so that a broken layout stays readable.
 	static bool TraceOpacityMicromapTestAndValidate(
 		FRHICommandListImmediate& RHICmdList,
 		const FOpacityMicromapTestResources& Resources,
 		FRHIRayTracingGeometry* Geometry,
-		EOpacityMicromapTracePath TracePath,
+		ETracePath TracePath,
 		ERayTracingInstanceFlags InstanceFlags,
 		const FString& VariantName,
 		TArray<FString>& OutErrors)
@@ -1299,7 +1353,7 @@ namespace UE::RayTracingTestbed
 
 		const FTestScene Scene = CreateAndBuildScene(RHICmdList, Geometry, InstanceFlags);
 
-		if (TracePath == EOpacityMicromapTracePath::RayGen)
+		if (TracePath == ETracePath::RayGen)
 		{
 			DispatchBasicOcclusionRays(RHICmdList, Scene.SceneView, Geometry, Resources.RayBufferView, OcclusionResultBufferView, NumTestRays);
 		}
@@ -1356,23 +1410,14 @@ namespace UE::RayTracingTestbed
 		return bPassed;
 	}
 
-	static bool RunOpacityMicromap_RenderThread(TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+	static bool RunOpacityMicromap_RenderThread(TArray<FString>& OutErrors)
 	{
 		check(IsInRenderingThread());
 
 		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 		const FOpacityMicromapTestResources Resources = CreateOpacityMicromapTestResources(RHICmdList);
-
-		TArray<EOpacityMicromapTracePath, TInlineAllocator<2>> TracePaths = { EOpacityMicromapTracePath::RayGen };
-		if (GRHIGlobals.RayTracing.SupportsInlineRayTracing)
-		{
-			TracePaths.Add(EOpacityMicromapTracePath::Inline);
-		}
-		else
-		{
-			OutInfo.Add(TEXT("The RHI does not support inline ray tracing, only the ray generation shader path is tested."));
-		}
+		const TArray<ETracePath, TInlineAllocator<2>> TracePaths = GetTracePaths();
 
 		bool bPassed = true;
 
@@ -1387,9 +1432,9 @@ namespace UE::RayTracingTestbed
 					? (bForceOpaqueInstance ? TEXT("Segment+Instance") : TEXT("Segment"))
 					: (bForceOpaqueInstance ? TEXT("Instance") : TEXT("None"));
 
-				for (EOpacityMicromapTracePath TracePath : TracePaths)
+				for (ETracePath TracePath : TracePaths)
 				{
-					const FString VariantName = FString::Printf(TEXT("%s, ForceOpaque=%s"), TracePath == EOpacityMicromapTracePath::RayGen ? TEXT("RayGen") : TEXT("Inline"), ForceOpaqueName);
+					const FString VariantName = FString::Printf(TEXT("%s, ForceOpaque=%s"), GetTracePathName(TracePath), ForceOpaqueName);
 					bPassed &= TraceOpacityMicromapTestAndValidate(RHICmdList, Resources, Geometry, TracePath, InstanceFlags, VariantName, OutErrors);
 				}
 			}
@@ -1404,6 +1449,11 @@ namespace UE::RayTracingTestbed
 		bool bTestPassed = false;
 		TArray<FString> Errors;
 		TArray<FString> Info;
+
+		if (!CanUseRayTracingShaders(GMaxRHIShaderPlatform))
+		{
+			Info.Add(TEXT("Ray tracing shaders are not available, only the inline ray tracing path is tested."));
+		}
 
 		FlushRenderingCommands();
 
@@ -1482,13 +1532,6 @@ IMPLEMENT_GLOBAL_SHADER(FTestRaygenShader, "/Engine/Private/RayTracing/RayTracin
 // HINT: Execute this test via console command in editor: Automation RunTest System.Renderer.RayTracing.BasicRayTracing
 bool FRayTracingTestbed::RunTest(const FString& Parameters)
 {
-	// The ray tracing testbed currently requires full ray tracing pipeline support.
-	if (!GRHISupportsRayTracing || !CanUseRayTracingShaders(GMaxRHIShaderPlatform))
-	{
-		// Return true so the test passes in DX11, until the testing framework allows to skip tests depending on defined preconditions
-		return true;
-	}
-
 	return UE::RayTracingTestbed::RunOnRenderThread(*this, [](TArray<FString>& OutErrors, TArray<FString>& OutInfo)
 		{
 			return UE::RayTracingTestbed::RunBasicRayTracing_RenderThread(OutErrors);
@@ -1517,7 +1560,7 @@ bool FRayTracingOpacityMicromapTest::RunTest(const FString& Parameters)
 {
 	return UE::RayTracingTestbed::RunOnRenderThread(*this, [](TArray<FString>& OutErrors, TArray<FString>& OutInfo)
 		{
-			return UE::RayTracingTestbed::RunOpacityMicromap_RenderThread(OutErrors, OutInfo);
+			return UE::RayTracingTestbed::RunOpacityMicromap_RenderThread(OutErrors);
 		});
 }
 
