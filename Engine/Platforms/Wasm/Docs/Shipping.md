@@ -26,7 +26,8 @@ Package a public build with `-clientconfig=Shipping`. Development stages are blo
   tier) is cooked.
 
 Files that never go public move to `<stage>-Debug` beside the stage (same relative paths): the symbol map, UAT's file
-manifests, build stamps. Keep that folder with the build: it symbolizes crash stacks (`Build/Tools/deploy/symbolize.py`).
+manifests, and loose third-party software records (`.tps`) that a folder staged as NonUFS carries. Keep that folder with
+the build: it symbolizes crash stacks (`Build/Tools/deploy/symbolize.py`) and keeps the records.
 
 Loose folders the web never loads (the debug font, the GPU dump viewer, the project's splash images) are removed before the
 lists are written. `check_stage.py <stage>\Wasm` checks the result.

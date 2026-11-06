@@ -1251,12 +1251,15 @@ public class WasmPlatform : Platform
 		return null;
 	}
 
-	/// <summary>Files that never go to a public host: the symbol map and UAT's file manifests. They move to a
-	/// sibling folder "(stage)-Debug" (same relative paths) before wasm-manifest.json and wasm-cache.json are written, so the
-	/// stage folder is the deployable set; the debug folder is emptied first, so a re-package leaves nothing stale</summary>
+	/// <summary>Files that never go to a public host: the symbol map, UAT's file manifests, and loose third-party software
+	/// records (.tps, which a project folder staged as NonUFS carries; they name the depot location a component was recorded
+	/// at, and nothing at run time reads them). They move to a sibling folder "(stage)-Debug" (same relative paths) before
+	/// wasm-manifest.json and wasm-cache.json are written, so the stage folder is the deployable set; the debug folder is
+	/// emptied first, so a re-package leaves nothing stale</summary>
 	static bool IsDebugOnly(string Relative)
 	{
 		return Relative.EndsWith(".js.symbols", StringComparison.OrdinalIgnoreCase)
+			|| Relative.EndsWith(".tps", StringComparison.OrdinalIgnoreCase)
 			|| (!Relative.Contains('/') && Relative.StartsWith("Manifest_", StringComparison.OrdinalIgnoreCase) && Relative.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
 	}
 
@@ -1594,7 +1597,7 @@ public class WasmPlatform : Platform
 		{
 			DirectoryReference.Delete(Old, true);
 		}
-		Func<string, bool> IsData = (Relative) => Relative.Contains('/') && !Relative.Contains("/Binaries/") && !Relative.EndsWith(".br") && !Relative.EndsWith(".tmp");
+		Func<string, bool> IsData = (Relative) => Relative.Contains('/') && !Relative.Contains("/Binaries/") && !Relative.EndsWith(".br") && !Relative.EndsWith(".tmp") && !IsDebugOnly(Relative);
 		HashSet<string> OtherFiles = new HashSet<string>(StringComparer.Ordinal);
 		int Shared = 0, Copied = 0;
 		long SharedBytes = 0, CopiedBytes = 0;
