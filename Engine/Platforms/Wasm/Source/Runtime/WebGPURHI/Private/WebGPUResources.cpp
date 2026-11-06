@@ -13,6 +13,8 @@
 #include "RHICoreShader.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/Crc.h"
+#include "HAL/IConsoleManager.h"
 #include "RHICoreStats.h"
 #include "RHIUtilities.h"
 #include "Containers/ResourceArray.h"
@@ -876,9 +878,43 @@ uint32 FWebGPUDynamicRHI::RHIComputeMemorySize(FRHITexture* TextureRHI)
 // ----------------------------------------------------------------------------------------------------------------------
 // Samplers, states, declarations
 
+namespace
+{
+	/**
+	 * Samplers shared by their WebGPU descriptor (with r.WebGPU.StableUniformSlots, which makes bindings repeat from frame
+	 * to frame). The engine makes a new sampler state whenever an input changes that WebGPU has no field for (the material mip
+	 * bias follows the screen percentage; WebGPU samplers have no LOD bias), so each such state got a new handle, and every
+	 * bind group and render bundle naming it changed every frame. Equal descriptors now share one handle, kept for the
+	 * device's life (descriptors are few); past MaxSharedSamplers a state makes its own handle as before. Executor only.
+	 */
+	struct FSamplerKey
+	{
+		uint32 Words[8] = {};
+		bool operator==(const FSamplerKey& Other) const { return FMemory::Memcmp(Words, Other.Words, sizeof(Words)) == 0; }
+		friend uint32 GetTypeHash(const FSamplerKey& Key) { return FCrc::MemCrc32(Key.Words, sizeof(Key.Words)); }
+	};
+	TMap<FSamplerKey, WGPUSampler> GSharedSamplers;
+	constexpr int32 MaxSharedSamplers = 4096;
+
+}
+
+/** r.WebGPU.StableUniformSlots: bindings that repeat from frame to frame (slots, shared samplers, uniform buffer spares) */
+static bool StableBindings()
+{
+	return StableBindingsEnabled();
+}
+
+namespace
+{
+	bool ShareSamplers()
+	{
+		return StableBindings();
+	}
+}
+
 FWebGPUSamplerState::~FWebGPUSamplerState()
 {
-	WGPUSampler A = Sampler, B = NonFilteringSampler;
+	WGPUSampler A = bSharedSampler ? nullptr : Sampler, B = bSharedNonFilteringSampler ? nullptr : NonFilteringSampler;   // shared handles stay
 	if (A || B)
 	{
 		GWebGPUExecutor.Enqueue([A, B]() { if (A) { ForgetBindGroupsUsing(A); wgpuSamplerRelease(A); } if (B) { ForgetBindGroupsUsing(B); wgpuSamplerRelease(B); } });
@@ -919,7 +955,30 @@ WGPUSampler FWebGPUSamplerState::GetSampler(bool bFiltering)
 			// 0 means r.MaxAnisotropy (the shared World group samplers pass 0), as in the other RHIs
 			Desc.maxAnisotropy = uint16(ComputeAnisotropyRT(Initializer.MaxAnisotropy));
 		}
-		Target = wgpuDeviceCreateSampler(GWebGPU.Device, &Desc);
+		if (ShareSamplers())
+		{
+			FSamplerKey Key;
+			Key.Words[0] = uint32(Desc.addressModeU) | (uint32(Desc.addressModeV) << 8) | (uint32(Desc.addressModeW) << 16);
+			Key.Words[1] = uint32(Desc.magFilter) | (uint32(Desc.minFilter) << 8) | (uint32(Desc.mipmapFilter) << 16);
+			FMemory::Memcpy(&Key.Words[2], &Desc.lodMinClamp, sizeof(float));
+			FMemory::Memcpy(&Key.Words[3], &Desc.lodMaxClamp, sizeof(float));
+			Key.Words[4] = uint32(Desc.compare);
+			Key.Words[5] = uint32(Desc.maxAnisotropy);
+			if (WGPUSampler* Shared = GSharedSamplers.Find(Key))
+			{
+				Target = *Shared;
+			}
+			else if (GSharedSamplers.Num() < MaxSharedSamplers)
+			{
+				Target = wgpuDeviceCreateSampler(GWebGPU.Device, &Desc);
+				GSharedSamplers.Add(Key, Target);
+			}
+			(bFiltering ? bSharedSampler : bSharedNonFilteringSampler) = Target != nullptr;
+		}
+		if (!Target)
+		{
+			Target = wgpuDeviceCreateSampler(GWebGPU.Device, &Desc);
+		}
 	}
 	return Target;
 }
@@ -1133,6 +1192,10 @@ FWebGPUUniformBuffer::~FWebGPUUniformBuffer()
 	{
 		GWebGPUExecutor.Enqueue([Handle]() { ForgetBindGroupsUsing(Handle); WebGPUDeferDestroy(Handle); });
 	}
+	if (WGPUBuffer Handle = Spare)
+	{
+		GWebGPUExecutor.Enqueue([Handle]() { ForgetBindGroupsUsing(Handle); WebGPUDeferDestroy(Handle); });
+	}
 }
 
 void FWebGPUUniformBuffer::Fill(const void* Contents)
@@ -1204,6 +1267,41 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 			Keep->Shadow = Data;
 			return;
 		}
+		if (StableBindings() && !Keep->bSingleFrame && Keep->Buffer && !Keep->bRingBacked && Keep->Shadow.Num() == Data.Num())
+		{
+			// Bound in the submission being recorded, so no write in place: the spare (bound only in earlier submissions, so a
+			// queue write in place is ordered after them) takes the constants and the two swap. The handles alternate instead
+			// of a new one each update, so the bind groups and render bundles naming them are reused (r.WebGPU.StableUniformSlots)
+			WGPUBuffer Previous = Keep->Buffer;
+			const uint64 PreviousSerial = Keep->LastBoundSerial;
+			if (Keep->Spare && Keep->SpareBoundSerial != SubmitSerial())
+			{
+				Keep->Buffer = Keep->Spare;
+				Keep->LastBoundSerial = Keep->SpareBoundSerial;
+				FSubmitStats::Add(EStat::UniformBuffersInPlace);
+			}
+			else
+			{
+				if (Keep->Spare)
+				{
+					ForgetBindGroupsUsing(Keep->Spare);   // two updates bound in one submission: the older spare goes
+					WebGPUDeferDestroy(Keep->Spare);
+				}
+				WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+				Desc.size = Align(uint64(Data.Num()), uint64(16));
+				Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst | (BufferDumpsEnabled() ? WGPUBufferUsage_CopySrc : WGPUBufferUsage_None);
+				Keep->Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+				Keep->LastBoundSerial = ~0ull;
+				FSubmitStats::Add(EStat::UniformBuffersCreated);
+			}
+			Keep->Spare = Previous;
+			Keep->SpareBoundSerial = PreviousSerial;
+			FSubmitStats::NoteUpload([&]() { return TEXT("ubspare:") + Keep->GetLayout().GetDebugName(); }, Data.Num());
+			WriteBufferPadded(Keep->Buffer, 0, Data.GetData(), Data.Num());
+			FSubmitStats::Add(EStat::UniformBufferBytes, Data.Num());
+			Keep->Shadow = Data;
+			return;
+		}
 		if (Keep->Buffer && !Keep->bRingBacked)
 		{
 			ForgetBindGroupsUsing(Keep->Buffer);
@@ -1212,6 +1310,7 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 		Keep->Buffer = nullptr;
 		Keep->Offset = 0;
 		Keep->bRingBacked = false;
+		Keep->bSlotBacked = false;
 		FSubmitStats::Add(EStat::UniformBufferBytes, Data.Num());
 		if (Keep->bSingleFrame && SubmitLevers().bUniformRing)
 		{
@@ -1220,7 +1319,11 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 			{
 				FSubmitStats::NoteUpload([&]() { return TEXT("ubring:") + Keep->GetLayout().GetDebugName(); }, Data.Num());
 			}
-			UniformRingWrite(Data.GetData(), Data.Num(), Keep->Buffer, Keep->Offset);
+			// a stable slot when on (r.WebGPU.StableUniformSlots): the same offset every frame, for render bundles
+			if (!StableUniformSlotWrite(Keep.GetReference(), Data.GetData(), uint32(Data.Num())))
+			{
+				UniformRingWrite(Data.GetData(), Data.Num(), Keep->Buffer, Keep->Offset);
+			}
 			Keep->bRingBacked = true;
 			Keep->Shadow = Data;
 			return;

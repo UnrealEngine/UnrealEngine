@@ -48,6 +48,9 @@ namespace UE::WebGPU
 		BuffersCreated, TexturesCreated, ViewsCreated, SubmitResources, SubmitResourcesMax,
 		SubmitViewSubresources, SubmitTextureSubresources, Scopes, ScopeViewSubresources, StagingCopies,
 		IndirectPasses, IndirectPassArgBuffers,
+		// Render bundles and stable uniform slots (executor; WebGPURenderBundles.h, WebGPUBindGroups.cpp)
+		BundleSegments, BundleDirectDraws, BundleDraws, BundleExecutes, BundlesCreated, BundlesDropped,
+		SlotAllocs, SlotFallbacks, SlotReplaced, SlotWritesSkipped, SlotBytes, SlotWrites,
 		Num
 	};
 

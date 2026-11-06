@@ -8,7 +8,9 @@
 #include "WebGPUStats.h"
 #include "WebGPUDebugDump.h"
 #include "WebGPUDepthAspectCopy.h"
+#include "WebGPURenderBundles.h"
 #include "RHIStaticStates.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Crc.h"
 #include "Hash/CityHash.h"
 #include "Misc/CommandLine.h"
@@ -326,6 +328,142 @@ namespace
 		}
 	}   // bytes written since the context's last submit: past the ring's size, a slot was reused unread
 
+	/**
+	 * Stable uniform slots (r.WebGPU.StableUniformSlots). A single-frame uniform buffer takes the n-th slot of its layout for
+	 * the frame, and the packed globals the n-th slot of their shader stage, in a buffer of their own: the same draw sequence
+	 * then binds the same offsets every frame, which render bundles need (a bundle fixes its dynamic offsets) and which lets
+	 * bind groups with fixed offsets be cached. The ring hands out new offsets every frame instead.
+	 * Slots are written into a CPU copy and go up at the submit in coalesced runs; a slot whose bytes did not change is not
+	 * written. The ordinals restart at the first submit after the frame's end: every slot handed out before went up with that
+	 * submit, and queue writes are ordered with submits, so the next frame may write them again. A buffer filled before that
+	 * restart and bound after it is placed again from its constants (RefreshUniformSlot). When the slots are full, the ring.
+	 */
+	TAutoConsoleVariable<int32> CVarStableUniformSlots(
+		TEXT("r.WebGPU.StableUniformSlots"), -1,
+		TEXT("1: bindings that repeat from frame to frame: single-frame uniform buffers and packed shader globals take per-layout")
+		TEXT(" slots (the uniform ring gives new offsets every frame), samplers are shared by descriptor, and a multi-frame uniform")
+		TEXT(" buffer updated while bound alternates with a spare; render bundles (r.WebGPU.RenderBundles) need it to repeat.")
+		TEXT(" 0: off. -1 (default): on for the mobile feature level (forward and deferred), off on the desktop tier, where it")
+		TEXT(" measured no gain yet"),
+		ECVF_Default);
+	constexpr uint64 SlotBufferSize = 8 * 1024 * 1024;
+	WGPUBuffer GSlotBuffer = nullptr;
+	TArray<uint8> GSlotShadow;
+	uint64 GSlotTop = 0;
+	struct FSlotList
+	{
+		TArray<uint64> Offsets;
+		int32 Next = 0;
+	};
+	TMap<TPair<uint64, uint64>, FSlotList> GSlots;   // by (key, aligned slot size): exact, so slots of another size never mix
+	TArray<TPair<uint64, uint64>> GSlotDirty;   // (offset, size) written since the last flush
+	uint32 GSlotEpoch = 1;
+	bool GSlotRestartPending = false;
+
+	void FlushUniformSlots()
+	{
+		if (GSlotDirty.Num())
+		{
+			GSlotDirty.Sort([](const TPair<uint64, uint64>& A, const TPair<uint64, uint64>& B) { return A.Key < B.Key; });
+			uint64 RunStart = GSlotDirty[0].Key;
+			uint64 RunEnd = RunStart + GSlotDirty[0].Value;
+			auto WriteRun = [](uint64 Start, uint64 End)
+			{
+				wgpuQueueWriteBuffer(GWebGPU.Queue, GSlotBuffer, Start, GSlotShadow.GetData() + Start, size_t(End - Start));
+				FSubmitStats::Add(EStat::BufferWrites);
+				FSubmitStats::Add(EStat::SlotWrites);
+				FSubmitStats::Add(EStat::SlotBytes, End - Start);
+				FSubmitStats::NoteUpload([]() { return FString(TEXT("ubslots:batched")); }, End - Start);
+			};
+			for (int32 Index = 1; Index < GSlotDirty.Num(); ++Index)
+			{
+				const TPair<uint64, uint64>& Dirty = GSlotDirty[Index];
+				if (Dirty.Key <= RunEnd + 1024)   // short gaps go up with the run: fewer queue writes
+				{
+					RunEnd = FMath::Max(RunEnd, Dirty.Key + Dirty.Value);
+					continue;
+				}
+				WriteRun(RunStart, RunEnd);
+				RunStart = Dirty.Key;
+				RunEnd = Dirty.Key + Dirty.Value;
+			}
+			WriteRun(RunStart, RunEnd);
+			GSlotDirty.Reset();
+		}
+		if (GSlotRestartPending)
+		{
+			GSlotRestartPending = false;
+			++GSlotEpoch;
+			for (TPair<TPair<uint64, uint64>, FSlotList>& Pair : GSlots) { Pair.Value.Next = 0; }
+		}
+	}
+
+	bool UniformSlotWrite(uint64 Key, const void* Data, uint32 Size, WGPUBuffer& OutBuffer, uint64& OutOffset)
+	{
+		if (!StableBindingsEnabled())
+		{
+			return false;
+		}
+		if (!GSlotBuffer)
+		{
+			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+			Desc.size = SlotBufferSize;
+			Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst | (BufferDumpsEnabled() ? WGPUBufferUsage_CopySrc : WGPUBufferUsage_None);   // Trace dumps copy from it
+			GSlotBuffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+			GSlotShadow.SetNumZeroed(int32(SlotBufferSize));
+		}
+		const uint64 Aligned = Align(uint64(FMath::Max<uint32>(Size, 16)), uint64(256));
+		FSlotList& List = GSlots.FindOrAdd(TPair<uint64, uint64>(Key, Aligned));
+		if (List.Next >= List.Offsets.Num())
+		{
+			// each slot keeps room for a whole 64 KB block past it, as the ring's do
+			if (GSlotTop + Aligned + 65536 > SlotBufferSize)
+			{
+				FSubmitStats::Add(EStat::SlotFallbacks);
+				return false;
+			}
+			List.Offsets.Add(GSlotTop);
+			GSlotTop += Aligned;
+		}
+		const uint64 Offset = List.Offsets[List.Next++];
+		FSubmitStats::Add(EStat::SlotAllocs);
+		const uint64 Written = Align(uint64(Size), uint64(16));
+		uint8* Slot = GSlotShadow.GetData() + Offset;
+		if (FMemory::Memcmp(Slot, Data, Size) == 0)
+		{
+			FSubmitStats::Add(EStat::SlotWritesSkipped);   // the buffer already holds these bytes
+		}
+		else
+		{
+			FMemory::Memcpy(Slot, Data, Size);
+			FMemory::Memzero(Slot + Size, size_t(Written - Size));
+			GSlotDirty.Add({ Offset, Written });
+		}
+		OutBuffer = GSlotBuffer;
+		OutOffset = Offset;
+		return true;
+	}
+
+	uint64 UniformSlotKey(const FWebGPUUniformBuffer* UniformBuffer)
+	{
+		return uint64(UniformBuffer->GetLayout().GetHash()) | (uint64(UniformBuffer->GetLayout().ConstantBufferSize) << 32);
+	}
+
+	/** The packed globals: a ring slot, or the n-th stable slot of the shader stage */
+	void GlobalsAllocate(const FWebGPUShaderData* Shader, int32 Stage, const void* Data, uint32 Size, WGPUBuffer& OutBuffer, uint64& OutOffset)
+	{
+		const uint64 Key = HashCombineFast(uint64(uintptr_t(Shader)), uint64(Stage) | (1ull << 63));
+		if (!UniformSlotWrite(Key, Data, Size, OutBuffer, OutOffset))
+		{
+			RingAllocate(Data, Size, OutBuffer, OutOffset);
+		}
+	}
+
+	bool IsSlotBuffer(WGPUBuffer Buffer)
+	{
+		return Buffer && Buffer == GSlotBuffer;
+	}
+
 	/** Bind groups kept across draws and frames, keyed by their layout and entries */
 	struct FCachedGroup
 	{
@@ -334,6 +472,7 @@ namespace
 		uint32 LastUsedFrame = 0;
 	};
 	TMap<uint64, FCachedGroup> GGroupCache;
+	TMap<WGPUBindGroup, uint64> GGroupKeys;   // cached group -> its key (render bundles' miss reasons, DescribeGroupChange)
 	TMap<const void*, TSet<uint64>> GGroupUsers;   // handle -> cache keys of the groups that bind it
 	uint32 GLastEviction = 0;
 
@@ -379,6 +518,8 @@ namespace
 				if (Users->IsEmpty()) { GGroupUsers.Remove(Handle); }
 			}
 		});
+		UE::WebGPU::ForgetBundlesUsing(Removed.BindGroup);   // its handle may come back as another group
+		GGroupKeys.Remove(Removed.BindGroup);
 		Exec().FrameBindGroups.Add(Removed.BindGroup);
 	}
 
@@ -1135,8 +1276,8 @@ namespace UE::WebGPU
 					TArray<uint8>& Globals = Bindings.Globals;
 					if (uint32(Globals.Num()) < Size) { Globals.SetNumZeroed(Size); }
 					WGPUBuffer Buffer = nullptr; uint64 Offset = 0;
-					RingAllocate(Globals.GetData(), Size, Buffer, Offset);
-					Bind(Buffer, Offset, Size, true);
+					GlobalsAllocate(Shader, Stage, Globals.GetData(), Size, Buffer, Offset);
+					Bind(Buffer, Offset, Size, !IsSlotBuffer(Buffer));   // a stable slot repeats: a group with it as a fixed offset may be cached
 					if (GRecording)
 					{
 						GRecording->bEligible &= bDynamic;
@@ -1158,6 +1299,10 @@ namespace UE::WebGPU
 					}
 				}
 				FWebGPUUniformBuffer* WebUB = static_cast<FWebGPUUniformBuffer*>(UB);
+				if (WebUB)
+				{
+					RefreshUniformSlot(WebUB);   // a stable slot from an earlier frame may hold another buffer's constants now
+				}
 				if (Tracing())
 				{
 					const TArray<FUniformBufferStaticSlot>& StaticSlots = Shader->RHIShader ? Shader->RHIShader->GetStaticSlots() : TArray<FUniformBufferStaticSlot>();
@@ -1225,7 +1370,7 @@ namespace UE::WebGPU
 					{
 						// A single-frame buffer lives in the uniform ring at its offset; its own buffer otherwise (offset 0)
 						const uint64 BindSize = FMath::Min<uint64>(Align(uint64(WebUB->Size), 16), Align(uint64(Size), 16));
-						Bind(WebUB->Buffer, WebUB->Offset, BindSize ? BindSize : uint64(WGPU_WHOLE_SIZE), WebUB->bRingBacked);
+						Bind(WebUB->Buffer, WebUB->Offset, BindSize ? BindSize : uint64(WGPU_WHOLE_SIZE), WebUB->bRingBacked && !WebUB->bSlotBacked);
 						WebUB->LastBoundSerial = SubmitSerial();
 						if (GRecording)
 						{
@@ -1543,6 +1688,7 @@ namespace UE::WebGPU
 			{
 				return false;
 			}
+			RefreshUniformSlot(WebUB);   // as the build does
 			if (Source.Kind == 1)
 			{
 				// a uniform view: the same buffer (its view is in its table) stepped by the slot's dynamic offset
@@ -1583,7 +1729,7 @@ namespace UE::WebGPU
 				TArray<uint8>& Globals = Bindings.Globals;
 				if (uint32(Globals.Num()) < Source.Size) { Globals.SetNumZeroed(Source.Size); }
 				WGPUBuffer Buffer = nullptr; uint64 Offset = 0;
-				RingAllocate(Globals.GetData(), Source.Size, Buffer, Offset);
+				GlobalsAllocate(Shader, Stage, Globals.GetData(), Source.Size, Buffer, Offset);
 				if (Buffer != Source.Buffer)
 				{
 					return false;   // a new ring chunk: a different bind group (the slot is spent, the build takes another)
@@ -1662,16 +1808,56 @@ namespace UE::WebGPU
 		}
 		FCachedGroup& Cached = GGroupCache.Add(Key);
 		Cached.BindGroup = BindGroup;
+		GGroupKeys.Add(BindGroup, Key);
 		Cached.Words = MoveTemp(Words);
 		Cached.LastUsedFrame = GFrameNumberRenderThread;
 		ForEachGroupHandle(Cached.Words, [Key](const void* Handle) { GGroupUsers.FindOrAdd(Handle).Add(Key); });
 		return BindGroup;
 	}
 
+	bool DescribeGroupChange(WGPUBindGroup Now, WGPUBindGroup Last, uint32& OutBinding, uint32& OutField, FString& OutBufferName)
+	{
+		OutBufferName.Reset();
+		const uint64* NowKey = GGroupKeys.Find(Now);
+		const uint64* LastKey = GGroupKeys.Find(Last);
+		const FCachedGroup* A = NowKey ? GGroupCache.Find(*NowKey) : nullptr;
+		const FCachedGroup* B = LastKey ? GGroupCache.Find(*LastKey) : nullptr;
+		if (!A || !B)
+		{
+			return false;
+		}
+		OutBinding = 0;
+		if (A->Words[0] != B->Words[0])
+		{
+			OutField = 0;
+			return true;
+		}
+		for (int32 Index = 1; Index + 5 < A->Words.Num() && Index + 5 < B->Words.Num(); Index += 6)
+		{
+			for (int32 Field = 0; Field < 6; ++Field)
+			{
+				if (A->Words[Index + Field] != B->Words[Index + Field])
+				{
+					OutBinding = uint32(A->Words[Index]);
+					OutField = Field == 0 ? 6 : uint32(Field);
+					if (OutField == 1 || OutField == 2)
+					{
+						WGPUBuffer Buffer = reinterpret_cast<WGPUBuffer>(uintptr_t(A->Words[Index + 1]));
+						OutBufferName = IsSlotBuffer(Buffer) ? FString(TEXT("uniform-slots")) : TrackedBufferName(Buffer);
+					}
+					return true;
+				}
+			}
+		}
+		OutField = 6;
+		return true;
+	}
+
 	void ForgetBindGroupsUsing(const void* Handle)
 	{
 		BumpBindings();   // A memo's bind group may be one of them
 		ForgetBoundHandle(Handle);
+		ForgetBundlesUsing(Handle);   // render bundles that bind it directly (vertex and index buffers)
 		const TSet<uint64>* Users = Handle ? GGroupUsers.Find(Handle) : nullptr;
 		if (!Users)
 		{
@@ -1834,6 +2020,43 @@ namespace UE::WebGPU
 		FSubmitStats::Add(EStat::BufferWrites);
 	}
 
+	bool StableBindingsEnabled()
+	{
+		const int32 Value = CVarStableUniformSlots.GetValueOnAnyThread();
+		return Value > 0 || (Value < 0 && GMaxRHIFeatureLevel < ERHIFeatureLevel::SM5);
+	}
+
+	bool StableUniformSlotWrite(FWebGPUUniformBuffer* UniformBuffer, const void* Data, uint32 Size)
+	{
+		if (!UniformSlotWrite(UniformSlotKey(UniformBuffer), Data, Size, UniformBuffer->Buffer, UniformBuffer->Offset))
+		{
+			return false;
+		}
+		UniformBuffer->bSlotBacked = true;
+		UniformBuffer->SlotEpoch = GSlotEpoch;
+		return true;
+	}
+
+	void RefreshUniformSlot(FWebGPUUniformBuffer* UniformBuffer)
+	{
+		if (!UniformBuffer->bSlotBacked || UniformBuffer->SlotEpoch == GSlotEpoch)
+		{
+			return;
+		}
+		FSubmitStats::Add(EStat::SlotReplaced);
+		if (UniformBuffer->Shadow.Num() && StableUniformSlotWrite(UniformBuffer, UniformBuffer->Shadow.GetData(), uint32(UniformBuffer->Shadow.Num())))
+		{
+			return;
+		}
+		UniformBuffer->bSlotBacked = false;
+		UniformRingWrite(UniformBuffer->Shadow.GetData(), uint32(UniformBuffer->Shadow.Num()), UniformBuffer->Buffer, UniformBuffer->Offset);
+	}
+
+	void UniformSlotsFrameEnd()
+	{
+		GSlotRestartPending = true;
+	}
+
 	// volatile arena
 	constexpr uint64 VolatileArenaSize = 8 * 1024 * 1024;
 	WGPUBuffer GVolatileArena = nullptr;
@@ -1988,6 +2211,7 @@ namespace UE::WebGPU
 		GVolatileSinceSubmit = 0;
 		FlushVolatileArena();
 		FlushUniformPending();
+		FlushUniformSlots();
 		GBatchedRing.FlushAndReset();
 		Exec().Ring.Reset();
 	}

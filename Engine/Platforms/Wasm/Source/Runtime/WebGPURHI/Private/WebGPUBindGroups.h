@@ -87,6 +87,18 @@ namespace UE::WebGPU
 	void UniformRingWrite(const void* Data, uint32 Size, WGPUBuffer& OutBuffer, uint64& OutOffset);
 
 	/**
+	 * Stable uniform slots (r.WebGPU.StableUniformSlots), executor: places a single-frame uniform buffer's constants in the
+	 * frame's next slot of its layout (Buffer and Offset set, bSlotBacked); false when off or full (the ring then)
+	 */
+	bool StableUniformSlotWrite(FWebGPUUniformBuffer* UniformBuffer, const void* Data, uint32 Size);
+	/** r.WebGPU.StableUniformSlots, with its default (-1) resolved by the feature level */
+	bool StableBindingsEnabled();
+	/** Before a slot-backed buffer is bound: placed again from its constants when its slot's frame has passed */
+	void RefreshUniformSlot(FWebGPUUniformBuffer* UniformBuffer);
+	/** Executor, at each RHI frame end: the slots' ordinals restart after the next submit */
+	void UniformSlotsFrameEnd();
+
+	/**
 	 * Volatile arena, executor: a range of the volatile arena for a small volatile vertex or index buffer, and writes into
 	 * it (kept in a CPU copy; the range written since the last submit goes up in one queue write at the submit)
 	 */
@@ -108,6 +120,12 @@ namespace UE::WebGPU
 
 	/** Before the context's submit: writes the ring's batched uploads, then restarts it */
 	void RingFlushAndReset();
+
+	/**
+	 * -WebGPUStats (render bundles' miss reasons): the first difference between two cached bind groups, as the binding and
+	 * the field (0 layout, 1 buffer, 2 offset, 3 size, 4 sampler, 5 texture view, 6 entry count); false when either is not cached
+	 */
+	bool DescribeGroupChange(WGPUBindGroup Now, WGPUBindGroup Last, uint32& OutBinding, uint32& OutField, FString& OutBufferName);
 
 	/** Executor, before a buffer, texture view or sampler handle is released: drops the cached bind groups using it */
 	void ForgetBindGroupsUsing(const void* Handle);

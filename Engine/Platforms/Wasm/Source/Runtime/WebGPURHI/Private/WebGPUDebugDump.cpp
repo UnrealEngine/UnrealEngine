@@ -337,6 +337,12 @@ void UE::WebGPU::TrackBuffer(WGPUBuffer Buffer, const FAnsiString& Name, uint64 
 	}
 }
 
+FString UE::WebGPU::TrackedBufferName(WGPUBuffer Buffer)
+{
+	const FTracked* Found = BufferDumpsEnabled() && Buffer ? GTracked.Find(Buffer) : nullptr;
+	return Found ? Found->Name : FString();
+}
+
 void UE::WebGPU::UntrackBuffer(WGPUBuffer Buffer)
 {
 	if (BufferDumpsEnabled())

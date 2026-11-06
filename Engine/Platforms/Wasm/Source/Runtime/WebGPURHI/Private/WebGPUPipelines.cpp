@@ -5,6 +5,7 @@
 #include "WebGPUPipelines.h"
 #include "WebGPUPipelinePrewarm.h"
 #include "WebGPUStats.h"
+#include "WebGPURenderBundles.h"
 #include "Misc/Crc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeLock.h"
@@ -682,6 +683,7 @@ namespace
 				{
 					Exec().BoundPipeline = nullptr;
 				}
+				ForgetBundlesUsing(Cached->Render);   // a render bundle that set it goes with it
 				wgpuRenderPipelineRelease(Cached->Render);
 			}
 			Pipelines().Remove(Key);

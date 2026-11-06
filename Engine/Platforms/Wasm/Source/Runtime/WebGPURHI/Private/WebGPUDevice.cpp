@@ -13,6 +13,8 @@
 #include "GPUProfiler.h"
 #include "RHICoreStats.h"
 #include "WebGPUQueries.h"
+#include "WebGPURenderBundles.h"
+#include "WebGPUBindGroups.h"
 #include "Misc/ConfigUtilities.h"
 #include "RenderTimer.h"
 #include "Misc/ConfigCacheIni.h"
@@ -1639,5 +1641,5 @@ void FWebGPUDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(ERHIPipeline::Graphics, Args, FPlatformTime::Cycles64());
 	UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&EventStream, 1));
 	// The executor's frame boundary for webgpu.Stats.ExecutorMs (presents are none offscreen)
-	GWebGPUExecutor.Enqueue([]() { GWebGPUWaitStats.MarkFrame(); });
+	GWebGPUExecutor.Enqueue([]() { GWebGPUWaitStats.MarkFrame(); UE::WebGPU::BundlesFrameEnd(); UE::WebGPU::UniformSlotsFrameEnd(); });
 }

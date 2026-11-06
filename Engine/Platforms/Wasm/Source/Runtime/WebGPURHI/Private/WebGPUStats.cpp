@@ -247,5 +247,12 @@ namespace UE::WebGPU
 			PerFrame(EStat::BuffersCreated), PerFrame(EStat::TexturesCreated), PerFrame(EStat::ViewsCreated), PerFrame(EStat::SubmitResources), (unsigned long long)V[uint8(EStat::SubmitResourcesMax)],
 			PerFrame(EStat::SubmitViewSubresources), PerFrame(EStat::SubmitTextureSubresources), PerFrame(EStat::Scopes), PerFrame(EStat::ScopeViewSubresources), PerFrame(EStat::StagingCopies), PerFrame(EStat::IndirectPasses), PerFrame(EStat::IndirectPassArgBuffers),
 			(unsigned long long)Done, Done ? double(DoneSumUs.exchange(0)) / 1000.0 / Done : 0.0, double(DoneMaxUs.exchange(0)) / 1000.0);
+		// Render bundles (r.WebGPU.RenderBundles) and stable uniform slots (r.WebGPU.StableUniformSlots)
+		UE_LOGF(LogWebGPU, Display,
+			"WEBGPU_BUNDLE frame=%u frames=%u segments=%.1f direct_draws=%.1f bundle_draws=%.1f executes=%.1f created=%.1f dropped=%.1f"
+			" slot_allocs=%.1f slot_fallbacks=%.1f slot_replaced=%.1f slot_same=%.1f slot_kb=%.1f slot_writes=%.1f",
+			Frame, Frames, PerFrame(EStat::BundleSegments), PerFrame(EStat::BundleDirectDraws), PerFrame(EStat::BundleDraws), PerFrame(EStat::BundleExecutes),
+			PerFrame(EStat::BundlesCreated), PerFrame(EStat::BundlesDropped), PerFrame(EStat::SlotAllocs), PerFrame(EStat::SlotFallbacks), PerFrame(EStat::SlotReplaced),
+			PerFrame(EStat::SlotWritesSkipped), PerFrame(EStat::SlotBytes) / 1024.0, PerFrame(EStat::SlotWrites));
 	}
 }
