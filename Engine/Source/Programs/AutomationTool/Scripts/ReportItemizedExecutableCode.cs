@@ -947,14 +947,18 @@ namespace ReportItemizedExecutableCode.Automation
 				{
 					Dop = Math.Max(1, Environment.ProcessorCount / 2);
 				}
-				Console.WriteLine($"Per-DLL reports enabled. Modules={Modules.Count}, MaxDOP={Dop}");
+				List<MergedModuleScanner.Row> UniqueModules = Modules
+					.GroupBy(M => M.Name, StringComparer.OrdinalIgnoreCase)
+					.Select(G => G.OrderBy(M => string.IsNullOrEmpty(M.Package) ? 0 : 1).ThenByDescending(M => M.Bytes).First())
+					.ToList();
+				Console.WriteLine($"Per-DLL reports enabled. Modules={UniqueModules.Count} ({Modules.Count - UniqueModules.Count} duplicate copies skipped), MaxDOP={Dop}");
 
 				var Options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Dop };
 
 
 				// This process is "best-effort". If Bloaty fails for one module (e.g., unsupported format),
 				// it creates placeholder files and continues, ensuring the entire automation job does not fail.
-				System.Threading.Tasks.Parallel.ForEach(Modules, Options, Mod =>
+				System.Threading.Tasks.Parallel.ForEach(UniqueModules, Options, Mod =>
 				{
 					foreach (string Root in DestDirs)
 					{
@@ -980,17 +984,23 @@ namespace ReportItemizedExecutableCode.Automation
 						catch (Exception ex)
 						{
 							// If Bloaty fails, create a marker file with the error message.
-							string Marker = Path.Combine(DllDir, $"{Mod.Name}_BloatySkipped.txt");
-							File.WriteAllText(Marker, ex.Message);
+							try
+							{
+								string Marker = Path.Combine(DllDir, $"{Mod.Name}_BloatySkipped.txt");
+								File.WriteAllText(Marker, ex.Message);
 
-							// Also create header-only CSVs so downstream tools like PRS find a consistent file layout.
-							if (!File.Exists(Itemized))
-							{
-								File.WriteAllText(Itemized, "Module,Megabytes,Bytes\n");
+								if (!File.Exists(Itemized))
+								{
+									File.WriteAllText(Itemized, "Module,Megabytes,Bytes\n");
+								}
+								if (!File.Exists(Sections))
+								{
+									File.WriteAllText(Sections, "Section,Megabytes,Bytes\n");
+								}
 							}
-							if (!File.Exists(Sections))
+							catch (IOException PlaceholderEx)
 							{
-								File.WriteAllText(Sections, "Section,Megabytes,Bytes\n");
+								Console.WriteLine($"Per-DLL placeholder files for {Mod.Name} could not be written: {PlaceholderEx.Message}");
 							}
 							Console.WriteLine($"Per-DLL bloaty skipped for {Mod.Name}: {ex.Message}");
 						}
