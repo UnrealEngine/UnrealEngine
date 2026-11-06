@@ -5,7 +5,11 @@
 #include "UObject/Object.h"
 #include "Engine/DeveloperSettings.h"
 #include "EditorViewportCameraSpeedSettings.h"
+#include "SkeletalDebugRendering.h"
+#include "Templates/SharedPointer.h"
 #include "DataflowEditorOptions.generated.h"
+
+class FDataflowSharedBoneDrawConfig;
 
 UENUM(BlueprintType)
 enum class EDataflowConstructionViewportMousePanButton : uint8
@@ -28,6 +32,41 @@ enum class EDataflowEditorEvaluationMode : uint8
 
 	/** Dataflow graph will not eveluate until the user presses the evaluate button in the editor */
 	Manual = 1,
+};
+
+/** Bones drawing settings of the Dataflow viewports, also edited from their viewport menus (see UE::Dataflow::BoneDrawing) */
+USTRUCT()
+struct FDataflowBoneDrawSettings
+{
+	GENERATED_BODY()
+
+	/** EBoneDrawMode used to draw the skeletons exposed by the selected node outputs, None hides the bones */
+	UPROPERTY()
+	uint32 BoneDrawMode = EBoneDrawMode::All;
+
+	/** Size of the drawn bones */
+	UPROPERTY(EditAnywhere, Category = Bones, meta = (ClampMin = "0"))
+	float BoneDrawSize = 1.f;
+
+	/** Whether the bones are drawn with multiple colors instead of DefaultBoneColor */
+	UPROPERTY(EditAnywhere, Category = Bones)
+	bool bUseMultiColor = true;
+
+	/** Color of the bones that are neither selected nor related to a selected bone */
+	UPROPERTY(EditAnywhere, Category = Bones)
+	FLinearColor DefaultBoneColor = FLinearColor(0.0f, 0.0f, 0.025f, 1.0f);
+
+	/** Color of the selected bones */
+	UPROPERTY(EditAnywhere, Category = Bones)
+	FLinearColor SelectedBoneColor = FLinearColor(0.2f, 1.0f, 0.2f, 1.0f);
+
+	/** Color of the children of the selected bones */
+	UPROPERTY(EditAnywhere, Category = Bones)
+	FLinearColor AffectedBoneColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
+
+	/** Color of the parents of the selected bones */
+	UPROPERTY(EditAnywhere, Category = Bones)
+	FLinearColor ParentOfSelectedBoneColor = FLinearColor(0.85f, 0.45f, 0.12f, 1.0f);
 };
 
 /** A settings class used to store and retreive user settings related to the Dataflow Editor */
@@ -78,11 +117,30 @@ class UDataflowEditorOptions : public UDeveloperSettings
 	UPROPERTY(Config, EditAnywhere, Category = UI)
 	bool bPendingFocusOnHover = true;
 
+	/** How the Dataflow viewports draw the skeletons */
+	UPROPERTY(Config, EditAnywhere, Category = Viewport, meta = (ShowOnlyInnerProperties))
+	FDataflowBoneDrawSettings BoneDrawSettings;
+
+	/** Set the bone draw settings, and apply them to the drawn skeletons and the viewports */
+	void SetBoneDrawSettings(const FDataflowBoneDrawSettings& InBoneDrawSettings, const bool bSaveConfig);
+
+	/** Bone draw settings converted for the drawn skeletons, which read them when rendering so the changes apply without rebuilding them */
+	TSharedRef<const FDataflowSharedBoneDrawConfig> GetBoneDrawConfig() const;
+
 	// UDeveloperSettings overrides
 	virtual FName GetCategoryName() const override;
 
 #if WITH_EDITOR
 	virtual FText GetSectionText() const override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
+
+private:
+	/** Push the bone draw settings to the drawn skeletons, and redraw the viewports which they are shared by */
+	void ApplyBoneDrawSettings() const;
+
+	/** Shared with the drawn skeletons, which read it on the render thread */
+	TSharedPtr<FDataflowSharedBoneDrawConfig> BoneDrawConfig;
 
 };

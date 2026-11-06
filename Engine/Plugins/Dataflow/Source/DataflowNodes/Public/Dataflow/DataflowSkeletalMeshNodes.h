@@ -3,14 +3,14 @@
 #pragma once 
 
 #include "CoreMinimal.h"
+#include "Async/Mutex.h"
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowDebugDrawComponent.h"
 #include "Dataflow/DataflowDebugDrawObject.h"
 #include "Dataflow/DataflowEngine.h"
+#include "SkeletalDebugRendering.h"
 #include "Templates/SharedPointer.h"
-
-#include <atomic>
 
 #include "DataflowSkeletalMeshNodes.generated.h"
 
@@ -24,17 +24,36 @@ class UPhysicsAsset;
 // A delegate for monitoring dataflow skeleton selection changes.
 DECLARE_MULTICAST_DELEGATE_OneParam(FDataflowBoneSelectionChangedNotifyDelegate, const TArray<FName>& /*InBoneNames*/);
 
+/** Bones draw config edited on the game thread and read by the skeleton debug draw objects on the render thread */
+class FDataflowSharedBoneDrawConfig
+{
+public:
+	explicit FDataflowSharedBoneDrawConfig(const FSkelDebugDrawConfig& InDrawConfig) : DrawConfig(InDrawConfig)
+	{}
+
+	UE_API void Set(const FSkelDebugDrawConfig& InDrawConfig);
+
+	[[nodiscard]] UE_API FSkelDebugDrawConfig Get() const;
+
+private:
+	mutable UE::FMutex DrawConfigMutex;
+	FSkelDebugDrawConfig DrawConfig;
+};
+
 /** Debug draw skeleton object to debug skeletal meshes */
 struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 {
-	FDataflowDebugDrawSkeletonObject(IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements, const FReferenceSkeleton& InReferenceSkeleton, const bool bBonesVisible = true) :
-		FDataflowDebugDrawBaseObject(InDataflowElements), ReferenceSkeleton(InReferenceSkeleton), bBonesVisible(bBonesVisible)
-	{}
+	/** Draw with a default bones draw config: the selected bones when bBonesVisible, none otherwise */
+	UE_API FDataflowDebugDrawSkeletonObject(
+		IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements,
+		const FReferenceSkeleton& InReferenceSkeleton,
+		const bool bBonesVisible = true);
 
-	/** The bones visibility is read from InBonesVisible when drawing, so it can change without rebuilding the object */
-	FDataflowDebugDrawSkeletonObject(IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements, const FReferenceSkeleton& InReferenceSkeleton, const TSharedRef<const std::atomic<bool>>& InBonesVisible) :
-		FDataflowDebugDrawBaseObject(InDataflowElements), ReferenceSkeleton(InReferenceSkeleton), SharedBonesVisible(InBonesVisible)
-	{}
+	/** The bones draw config is read from InBoneDrawConfig when drawing, so it can change without rebuilding the object */
+	UE_API FDataflowDebugDrawSkeletonObject(
+		IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements,
+		const FReferenceSkeleton& InReferenceSkeleton,
+		const TSharedRef<const FDataflowSharedBoneDrawConfig>& InBoneDrawConfig);
 
 	/** Populate dataflow elements */
 	UE_API virtual void PopulateDataflowElements() override;
@@ -69,11 +88,8 @@ private :
 	/** Previous element selection */
 	TArray<bool> PreviousSelection;
 
-	/** Boolean to make the bones visible or not */
-	bool bBonesVisible = true;
-
-	/** Bones visibility shared with the editor and read on the render thread, overrides bBonesVisible when set */
-	TSharedPtr<const std::atomic<bool>> SharedBonesVisible;
+	/** Bones draw config, possibly shared with the editor, read on the render thread */
+	TSharedRef<const FDataflowSharedBoneDrawConfig> BoneDrawConfig;
 };
 
 USTRUCT()

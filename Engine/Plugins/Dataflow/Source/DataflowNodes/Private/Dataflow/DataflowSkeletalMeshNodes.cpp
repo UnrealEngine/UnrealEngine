@@ -14,6 +14,7 @@
 #include "Dataflow/DataflowDebugDrawInterface.h"
 #include "Dataflow/DataflowElement.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "Misc/ScopeLock.h"
 
 //#if WITH_EDITOR
 //#include "Dataflow/DataflowRenderingViewMode.h"
@@ -41,6 +42,62 @@ namespace UE::Dataflow
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ///
+
+void FDataflowSharedBoneDrawConfig::Set(const FSkelDebugDrawConfig& InDrawConfig)
+{
+	UE::TScopeLock Lock(DrawConfigMutex);
+	DrawConfig = InDrawConfig;
+}
+
+FSkelDebugDrawConfig FDataflowSharedBoneDrawConfig::Get() const
+{
+	UE::TScopeLock Lock(DrawConfigMutex);
+	return DrawConfig;
+}
+
+namespace UE::Dataflow::Private
+{
+	static FSkelDebugDrawConfig MakeDefaultDebugDrawConfig(const EBoneDrawMode::Type BoneDrawMode)
+	{
+		FSkelDebugDrawConfig DrawConfig {
+			.BoneDrawMode = BoneDrawMode,
+			.BoneDrawSize = 1.f,
+			.bForceDraw = true,
+			.bAddHitProxy = true,
+			.bUseMultiColorAsDefaultColor = true,
+			.DefaultBoneColor = FLinearColor(0.0f, 0.0f, 0.025f, 1.0f),
+			.AffectedBoneColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f),
+			.SelectedBoneColor = FLinearColor(0.2f, 1.0f, 0.2f, 1.0f),
+			.ParentOfSelectedBoneColor = FLinearColor(0.85f, 0.45f, 0.12f, 1.0f)
+		};
+		return DrawConfig;
+	}
+
+	static const TSharedRef<const FDataflowSharedBoneDrawConfig> VisibleBoneDrawConfig =
+		MakeShared<FDataflowSharedBoneDrawConfig>(MakeDefaultDebugDrawConfig(EBoneDrawMode::Selected));
+	
+	static const TSharedRef<const FDataflowSharedBoneDrawConfig> HiddenBoneDrawConfig =
+		MakeShared<FDataflowSharedBoneDrawConfig>(MakeDefaultDebugDrawConfig(EBoneDrawMode::None));
+}
+
+FDataflowDebugDrawSkeletonObject::FDataflowDebugDrawSkeletonObject(
+	IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements,
+	const FReferenceSkeleton& InReferenceSkeleton,
+	const bool bBonesVisible)
+	: FDataflowDebugDrawSkeletonObject(
+		InDataflowElements,
+		InReferenceSkeleton,
+		bBonesVisible ? UE::Dataflow::Private::VisibleBoneDrawConfig : UE::Dataflow::Private::HiddenBoneDrawConfig)
+{}
+
+FDataflowDebugDrawSkeletonObject::FDataflowDebugDrawSkeletonObject(
+	IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements,
+	const FReferenceSkeleton& InReferenceSkeleton,
+	const TSharedRef<const FDataflowSharedBoneDrawConfig>& InBoneDrawConfig)
+	: FDataflowDebugDrawBaseObject(InDataflowElements)
+	, ReferenceSkeleton(InReferenceSkeleton)
+	, BoneDrawConfig(InBoneDrawConfig)
+{}
 
 void FDataflowDebugDrawSkeletonObject::OverrideBoneTransforms(const TArray<FTransform>& InBoneTransforms)
 {
@@ -177,20 +234,9 @@ void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterf
 				This->OnBoneSelectionChanged.Broadcast(BoneNames);
 			});
 	}
-	const bool bDrawBones = SharedBonesVisible ? SharedBonesVisible->load(std::memory_order_relaxed) : bBonesVisible;
-	if(bDrawBones)
+	const FSkelDebugDrawConfig DrawConfig = BoneDrawConfig->Get();
+	if(DrawConfig.BoneDrawMode != EBoneDrawMode::None)
 	{
-		FSkelDebugDrawConfig DrawConfig;
-		DrawConfig.bUseMultiColorAsDefaultColor = true;
-		DrawConfig.BoneDrawMode = EBoneDrawMode::Selected;
-		DrawConfig.BoneDrawSize = 1.f;
-		DrawConfig.bAddHitProxy = true;
-		DrawConfig.bForceDraw = true;
-		DrawConfig.DefaultBoneColor = FLinearColor(0.0f,0.0f,0.025f,1.0f);
-		DrawConfig.AffectedBoneColor = FLinearColor(1.0f,1.0f,1.0f,1.0f);
-		DrawConfig.SelectedBoneColor = FLinearColor(0.2f,1.0f,0.2f,1.0f);
-		DrawConfig.ParentOfSelectedBoneColor = FLinearColor(0.85f,0.45f,0.12f,1.0f);
-	
 		SkeletalDebugRendering::DrawBones(
 			PDI, FVector::Zero(),
 			RequiredBones,

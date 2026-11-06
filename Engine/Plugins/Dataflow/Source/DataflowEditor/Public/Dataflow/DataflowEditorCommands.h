@@ -91,6 +91,13 @@ public:
 	TSharedPtr<FUICommandInfo> ConvertToExternalDataflow;
 	TSharedPtr<FUICommandInfo> ToggleDataflowEditingLock;
 	TSharedPtr<FUICommandInfo> ToggleBonesVisibility;
+	TSharedPtr<FUICommandInfo> ShowBoneDrawAll;
+	TSharedPtr<FUICommandInfo> ShowBoneDrawSelected;
+	TSharedPtr<FUICommandInfo> ShowBoneDrawSelectedAndParents;
+	TSharedPtr<FUICommandInfo> ShowBoneDrawSelectedAndChildren;
+	TSharedPtr<FUICommandInfo> ShowBoneDrawSelectedAndParentsAndChildren;
+	TSharedPtr<FUICommandInfo> ShowBoneDrawNone;
+	TSharedPtr<FUICommandInfo> ShowBoneColors;
 
 	TMap<FName, TSharedPtr<FUICommandInfo>> SetConstructionViewModeCommands;
 	TMap<FName, TSharedPtr<FUICommandInfo>> ToolPaletteCommands;

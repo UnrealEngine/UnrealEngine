@@ -11,7 +11,7 @@
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "Dataflow/DataflowSkeletalMeshNodes.h"
 #include "Dataflow/DataflowTypePolicy.h"
-#include "Dataflow/SkeletonConstructionVisualization.h"
+#include "Dataflow/DataflowEditorOptions.h"
 #include "DataflowRendering/DataflowSkeletonSourceRegistry.h"
 #include "DynamicMesh/DynamicBoneAttribute.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -344,10 +344,8 @@ namespace UE::Dataflow::Private
 
 		void DrawSkeleton(IDataflowDebugDrawInterface& DebugDrawInterface, const FReferenceSkeleton& ReferenceSkeleton)
 		{
-			const TSharedPtr<const std::atomic<bool>> BonesVisibility = FSkeletonConstructionVisualization::GetBonesVisibility();
-			TRefCountPtr<FDataflowDebugDrawSkeletonObject> SkeletonObject = BonesVisibility
-				? MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(DebugDrawInterface.ModifyDataflowElements(), ReferenceSkeleton, BonesVisibility.ToSharedRef())
-				: MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(DebugDrawInterface.ModifyDataflowElements(), ReferenceSkeleton);
+			TRefCountPtr<FDataflowDebugDrawSkeletonObject> SkeletonObject = MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
+				DebugDrawInterface.ModifyDataflowElements(), ReferenceSkeleton, GetDefault<UDataflowEditorOptions>()->GetBoneDrawConfig());
 			DebugDrawInterface.DrawObject(TRefCountPtr<IDataflowDebugDrawObject>(SkeletonObject));
 		}
 
