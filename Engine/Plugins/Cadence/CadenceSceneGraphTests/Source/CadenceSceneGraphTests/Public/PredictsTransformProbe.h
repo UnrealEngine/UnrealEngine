@@ -7,22 +7,25 @@
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/NonNullPointer.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "Tests.predicts_transform_probe.gen.h"
 
 // The entity a probe access went to: a child of the probe's entity, told apart by the Y it was created at
 // and never moves on, the probe's own entity, the late read target a spec exposes to chosen kinds of run only,
-// the origin read target whose global follows an origin entity,
+// the origin read target whose global follows an origin entity, read once a spec exposes it,
 // the one-shot write target written a single time, at one heartbeat count, by the specs that create it,
 // the child created without a transform component, written once a spec exposes it,
-// or the write target again when the probe's C++ native moved it through the Scene Graph API.
-enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite };
+// the write target again when the probe's C++ native moved it through the Scene Graph API,
+// the origin write target, another entity following the origin entity, written once a spec exposes it,
+// or the origin read target read through a C++ native rather than the Verse getter, once a spec exposes that.
+enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite, OriginWrite, OriginNativeRead };
 
 namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 {
 	// The Y each target is created at.
 	// The descendant read target is the first child of the entity at DescendantParentY,
-	// and the entity at OriginReadY has the entity at OriginY as its origin.
+	// and the entities at OriginReadY and OriginWriteY have the entity at OriginY as their origin.
 	constexpr double ReadY = 100.0;
 	constexpr double WriteY = 200.0;
 	constexpr double UnreplicatedWriteY = 300.0;
@@ -31,6 +34,7 @@ namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 	constexpr double OriginY = 600.0;
 	constexpr double OriginReadY = 700.0;
 	constexpr double OneShotWriteY = 800.0;
+	constexpr double OriginWriteY = 900.0;
 
 	// How fast a predicted write moves its target along X, in units per second.
 	// One run moves this times the delta time it ran with.
@@ -40,6 +44,8 @@ namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 	// The X the write to the target without a transform component asks for
 	// (NoTransformWriteX in PredictsTransformProbe.native.verse).
 	constexpr double NoTransformWriteX = 150.0;
+	// The X the origin write asks for (OriginWriteX in PredictsTransformProbe.native.verse).
+	constexpr double OriginWriteX = 250.0;
 	// The heartbeat count of the handler run that makes the one-shot write
 	// (OneShotWriteHeartbeat in PredictsTransformProbe.native.verse).
 	constexpr int32 OneShotWriteHeartbeat = 90;
@@ -84,6 +90,16 @@ public:
 	// The child without a transform component is handed to the handler only once a spec switches this on.
 	bool bNoTransformTargetExposed = false;
 
+	// The origin read target is handed to the handler only once a spec switches this on: a client refuses the read.
+	bool bOriginReadTargetExposed = false;
+
+	// The entity the origin write places, handed to the handler while set: a spec sets it on both probes.
+	// Held by pointer rather than found by its Y, since the write moves it.
+	TWeakObjectPtr<entity> OriginWriteEntity;
+
+	// The origin read target is handed to the native read only once a spec switches this on.
+	bool bOriginNativeReadExposed = false;
+
 	int32 CountAccesses(EPredictedTransformTarget Target, bool bResimulating) const;
 
 	// The last LastAccesses accesses, one line each: "frame target forward|resim X".
@@ -98,6 +114,8 @@ public:
 	TOptional<TNonNullPtr<entity>> OriginReadTarget();
 	TOptional<TNonNullPtr<entity>> OneShotWriteTarget();
 	TOptional<TNonNullPtr<entity>> NoTransformTarget();
+	TOptional<TNonNullPtr<entity>> OriginWriteTarget();
+	TOptional<TNonNullPtr<entity>> OriginNativeReadTarget();
 	void BeginRun(double DeltaTime);
 	void EndRun(double DeltaTime);
 	void RecordAccess(int64 Target, double X, double DeltaTime);
@@ -105,6 +123,8 @@ public:
 	// a write on behalf of <predicts> code that never passes through the Verse extensions.
 	// Returns the X asked for.
 	double MoveNatively(TNonNullPtr<entity> Target, double DeltaTime);
+	// The target's global X through the Scene Graph API: a native read on behalf of <predicts> code.
+	double ReadGlobalX(TNonNullPtr<entity> Target);
 
 private:
 	entity* FindChildAtY(double Y) const;

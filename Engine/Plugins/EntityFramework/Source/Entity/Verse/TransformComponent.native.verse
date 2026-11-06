@@ -163,7 +163,8 @@ transform_component<native><public> := class<final><final_super>(component):
     SetOrigin<private><native>(:accessor, NewOrigin:?origin)<transacts>:void
     OnRep_OriginProxyInternal<private><native>()<transacts>:void
 
-@doc("Returns the global transform of this entity, in the case the entity does not have a transform_component it will return the transform of the first parent that has a transform")
+@doc("Returns the global transform of this entity, in the case the entity does not have a transform_component it will return the transform of the first parent that has a transform. {
+}From <predicts> code on a client, a transform that follows an origin, itself or through an ancestor, refuses the read: a resimulation never rewinds what the origin follows.")
 (InEntity:entity).GetGlobalTransform<native><public>()<predicts><transacts>:transform
 
 @deprecated{Message := "Use GetGlobalTransform, which carries <predicts>."}
@@ -179,7 +180,7 @@ transform_component<native><public> := class<final><final_super>(component):
 @doc("Sets the global transform of this entity, in the case the entity does not have a transform_component it will create one and set its global transform, {
 }except from <predicts> code on a client, which can't add one: give the entity its transform_component outside <predicts>. {
 }From <predicts> code on a client it moves the local copy, which the replicated transform later confirms or corrects, {
-}unless something outside Scene Graph drives that transform, such as a character's movement, where the write is refused.")
+}unless something outside Scene Graph drives that transform, such as a character's movement, or it follows an origin, itself or through an ancestor, where the write is refused.")
 (InEntity:entity).SetGlobalTransform<native><public>(NewGlobalTransform:transform)<predicts><transacts>:void
 
 @deprecated{Message := "Use SetGlobalTransform, which carries <predicts>."}

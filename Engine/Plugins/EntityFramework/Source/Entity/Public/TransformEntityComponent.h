@@ -12,6 +12,11 @@
 
 #include "SceneGraph.transform_component.gen.h"
 
+namespace UE
+{
+	struct FTransformPredictUtils;
+}
+
 namespace verse {
 
 /**
@@ -67,6 +72,17 @@ public:
 	ENTITY_API FTransform GetGlobalFTransform() const;
 	ENTITY_API FVTransform GetGlobalTransform() const;
 	ENTITY_API void GetGlobalTransform(Eaccessor, FVTransform& OutGlobalTransform) const;
+
+	/**
+	 * The global and local transforms healed and returned with no <predicts> gate and no tracking:
+	 * the transform graph's own reads, a dependency resolved while a transform heals, a write's read of what it composes over,
+	 * and the component's own reads ahead of its gates.
+	 * A <predicts> read of the transform itself goes through the getters above.
+	 */
+	ENTITY_API FVTransform GetGlobalTransformUntracked() const;
+	ENTITY_API FTransform GetGlobalFTransformUntracked() const;
+	ENTITY_API FVTransform GetLocalTransformUntracked() const;
+	ENTITY_API FTransform GetLocalFTransformUntracked() const;
 
 	/**
 	 * Method to set the local transform of an entity and notifying listeners
@@ -170,6 +186,8 @@ private:
 	/** Local transform of this entity (i.e., relative) */
 	TPtr<FVTransform> LocalTransformInternal;
 
+	FTransform LastDependentTransform = FTransform::Identity;
+
 	/** Optional Origin of this entity, otherwise it should be relative to its parent */
 	TPtr<TOptional<TInterfaceInstance<origin>>> OriginInternal;
 
@@ -179,7 +197,12 @@ private:
 	/** Optimized connector list type, which usually has exactly 1 entry */
 	using FUpdateConnectorList = TArray<FUpdateConnectorWeak, TInlineAllocator<1>>;
 	
-	void GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, uint32* OutDependentTag = nullptr) const;
+	/**
+	 * The dependency this transform composes over: its transform, the connectors that signal its changes,
+	 * a tag telling one dependency from another, and whether the dependency makes this an origin-based transform.
+	 * Origin-based is true under an origin of any kind, the parent's own answer under a parent, false with no dependency.
+	 */
+	void GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, uint32* OutDependentTag = nullptr, bool* bOutOriginBased = nullptr) const;
 	void InitializeTransformDependency();
 	void UninitializeTransformDependency();
 	void UpdateTransforms(float);
@@ -231,12 +254,6 @@ private:
 	/** Client: let the world's movement handler (if present) claim the received LocalTransform. Hands over the component's local space, which the handler's source for this object also reads. Returns true when the handler consumed it. */
 	bool TryConsumeReplicatedTransform();
 
-	/**
-	 * Whether this is a client <predicts> write to a transform something outside Scene Graph drives,
-	 * the write the SceneGraph.Predicts.DrivenTransformWrite policy decides.
-	 */
-	bool IsPredictedWriteToDrivenTransform() const;
-
 	mutable FUpdateConnector TransformChangedConnector;
 	FUpdateConnector UpdateTransformsConnector;
 
@@ -244,19 +261,28 @@ private:
 	uint32 LastDependentTag;
 	// Signal serial of UpdateTransformsConnector consumed by the last ReevaluateOriginAndUpdateTransform;
 	// the getters and UpdateTransforms reevaluate only when FExecutionManager::NeedsUpdate reports newer.
-	uint64 LastUpdateTransformsSignalSerial = 0;
+	uint64 LastUpdateTransformsSignalSerial:56 = 0;
 
-	bool bLastDependentTagSet:1 = false;
-	bool bReevaluatingTransform:1 = false;
+	uint64 bLastDependentTagSet:1 = false;
+	uint64 bReevaluatingTransform:1 = false;
 	/** When enabled changes to the local transform variable will no longer be replicated. Clients will instead receive the last netupdated value when they discover the component. */
-	bool bDisableTransformReplication:1 = false;
+	uint64 bDisableTransformReplication:1 = false;
 	/** Server: the owning entity's Iris server frame stamp was last set to a frame, so a write after stamping is turned off must clear it. */
-	bool bHasReplicatedServerFrameStamp:1 = false;
+	uint64 bHasReplicatedServerFrameStamp:1 = false;
 
 	/** Whether a client <predicts> write may move this transform, see SetAllowPredictsWrites. */
-	bool bAllowPredictsWrites:1 = true;
+	uint64 bAllowPredictsWrites:1 = true;
 
-	FTransform LastDependentTransform = FTransform::Identity;
+	/**
+	 * Whether this transform follows an origin, itself or through an ancestor,
+	 * what UE::FTransformPredictUtils judges a client <predicts> read or write by under the origin policies.
+	 * Derived by the reevaluation from the dependency it resolves.
+	 * Not replicated: each side derives it from its own dependency.
+	 */
+	uint64 bOriginBasedTransform:1 = false;
+
+	/** The client <predicts> policies on transforms: they heal a transform and read the bits the policies judge by, which no caller sees. */
+	friend struct UE::FTransformPredictUtils;
 };
 
 } // verse

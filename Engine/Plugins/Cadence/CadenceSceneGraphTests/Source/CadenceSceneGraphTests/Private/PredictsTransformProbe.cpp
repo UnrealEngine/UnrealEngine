@@ -26,6 +26,8 @@ namespace UE::CadenceSceneGraphTests::Private
 		case EPredictedTransformTarget::OneShotWrite: return TEXT("OneShotWrite");
 		case EPredictedTransformTarget::NoTransformWrite: return TEXT("NoTransformWrite");
 		case EPredictedTransformTarget::NativeWrite: return TEXT("NativeWrite");
+		case EPredictedTransformTarget::OriginWrite: return TEXT("OriginWrite");
+		case EPredictedTransformTarget::OriginNativeRead: return TEXT("OriginNativeRead");
 		default: return TEXT("SelfWrite");
 		}
 	}
@@ -122,7 +124,7 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::LateReadTarget()
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::OriginReadTarget()
 {
-	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY));
+	return bOriginReadTargetExposed ? AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY)) : TOptional<TNonNullPtr<entity>>();
 }
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::OneShotWriteTarget()
@@ -146,6 +148,16 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::NoTransformTarget()
 		}
 	}
 	return TOptional<TNonNullPtr<entity>>();
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::OriginWriteTarget()
+{
+	return AsTarget(OriginWriteEntity.Get());
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::OriginNativeReadTarget()
+{
+	return bOriginNativeReadExposed ? AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY)) : TOptional<TNonNullPtr<entity>>();
 }
 
 void predicts_transform_probe::FrameAndResimulating(uint64& OutFrame, bool& bOutResimulating) const
@@ -186,9 +198,14 @@ double predicts_transform_probe::MoveNatively(TNonNullPtr<entity> Target, double
 	return Moved.GetLocation().X;
 }
 
+double predicts_transform_probe::ReadGlobalX(TNonNullPtr<entity> Target)
+{
+	return UE::SceneGraphAPI::GetGlobalFTransform(Target.Get()).GetLocation().X;
+}
+
 void predicts_transform_probe::RecordAccess(int64 Target, double X, double DeltaTime)
 {
-	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::NativeWrite))
+	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::OriginNativeRead))
 	{
 		return;
 	}

@@ -308,6 +308,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FTransformTests, FTransformSpecBase, "Cadence.SceneGra
 		// Every rewind here must be a real replay:
 		// aligned-and-skipped resims would leave only the partial step to observe.
 		Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.SkipResimWithinCm"), 0);
+		// The observations read the child through its getter inside the handler, a client <predicts> read:
+		// tracked, it would get the child restored at the rewind, the very thing the untracked spec observes the absence of.
+		Fixture.CVars.SetInt(TEXT("cadence.StateCache.TrackPredictedReads"), 0);
 
 		{
 			// Predicts reads GWorld to tell server from client, and the probes are server objects.
@@ -408,6 +411,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FTransformTests, FTransformSpecBase, "Cadence.SceneGra
 
 	// The child's direct read first: the getters heal a pending parent change,
 	// and the value before the heal is the point.
+	// Inside a handler run the child's getter read is a client <predicts> read, left untracked by the fixture's cvar.
 	FObservation Observe(uint64 Frame) const
 	{
 		FObservation Seen;
@@ -645,6 +649,14 @@ enum class EProbeWorlds : uint8
 	NativeWrites = 1 << 2,
 	// A replicated child without a transform component, for the specs whose write would give it one.
 	NoTransformTarget = 1 << 3,
+	// Another entity following the origin entity, for the spec whose write to it a client refuses.
+	OriginWriteTarget = 1 << 4,
+	// An entity at the probe's own place, an origin that moves what follows it nowhere,
+	// for the specs that give the descendant parent one.
+	IdentityOrigin = 1 << 5,
+	// The replicated child without a transform component under the descendant parent instead of the probe's entity,
+	// for the specs whose write adds it a component under an origin-based parent.
+	NoTransformUnderOrigin = 1 << 6,
 };
 ENUM_CLASS_FLAGS(EProbeWorlds);
 
@@ -653,10 +665,14 @@ ENUM_CLASS_FLAGS(EProbeWorlds);
 // and moves two more at a fixed speed, one of them with its transform replication off.
 // A sixth target is read only once a spec exposes it,
 // in replayed runs first, so its first access happens inside a replay.
-// A seventh has an origin entity, not its parent, as what its global follows.
+// A seventh has an origin entity, not its parent, as what its global follows,
+// read only once a spec exposes it, through the Verse getter or a C++ native, a read a client refuses.
 // An eighth is written a single time once a spec arms the probe.
 // A ninth, created without a transform component, is written once a spec exposes it.
+// A tenth follows the origin entity too and is written, never read, once a spec exposes it, a write a client refuses.
 // The write target also serves the write-policy specs, its predicts-writes bit cleared, moved from Verse or from a C++ native.
+// The descendant read target's parent serves the origin refusal specs,
+// given an origin at its own place so that nothing moves.
 // None of them carries a handler or a possessable, so only the predicted accesses can get them tracked.
 BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "Cadence.SceneGraph.Transform", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -681,8 +697,13 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	// A replicated child created without a transform component, and its client copy, for the spec that writes it.
 	verse::entity* ServerNoTransform = nullptr;
 	verse::entity* ClientNoTransform = nullptr;
+	// The origin write target, another entity following the origin entity, for the spec that writes it.
+	verse::entity* ServerOriginWrite = nullptr;
+	// An entity at the probe's own place, and its client copy: the origin the refusal specs give the descendant parent.
+	verse::entity* ServerIdentityOrigin = nullptr;
+	verse::entity* ClientIdentityOrigin = nullptr;
 
-	// The client transform components of the same nine entities.
+	// The client transform components of the same entities, the origin write target among them.
 	verse::transform_component* ClientRead = nullptr;
 	verse::transform_component* ClientWrite = nullptr;
 	verse::transform_component* ClientUnreplicatedWrite = nullptr;
@@ -692,6 +713,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	verse::transform_component* ClientOriginRead = nullptr;
 	verse::transform_component* ClientOrigin = nullptr;
 	verse::transform_component* ClientOneShotWrite = nullptr;
+	verse::transform_component* ClientOriginWrite = nullptr;
 
 	static constexpr double MaxSetupSeconds = 5.0;
 	// How fast a server-driven target moves along X, in units per second of the server clock.
@@ -774,12 +796,19 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	// The one-shot write target is written once it exists, so only its spec creates it.
 	// With NativeWrites the handler moves the write target through the probe's C++ native, never through the Verse extensions.
 	// With NoTransformTarget a replicated child without a transform component exists for the specs whose write would give it one.
+	// With OriginWriteTarget a second entity follows the origin entity, for the spec whose write to it a client refuses.
+	// With IdentityOrigin an entity sits at the probe's own place,
+	// an origin the refusal specs give the descendant parent without moving it.
+	// With NoTransformUnderOrigin the child without a transform component sits under the descendant parent instead.
 	bool SetUpWorlds(EProbeWorlds Worlds)
 	{
 		const bool bWithWriteTargets = EnumHasAnyFlags(Worlds, EProbeWorlds::WriteTargets);
 		const bool bWithOneShotWriteTarget = EnumHasAnyFlags(Worlds, EProbeWorlds::OneShotWriteTarget);
 		const bool bWritesNatively = EnumHasAnyFlags(Worlds, EProbeWorlds::NativeWrites);
-		const bool bWithNoTransformTarget = EnumHasAnyFlags(Worlds, EProbeWorlds::NoTransformTarget);
+		const bool bWithNoTransformUnderOrigin = EnumHasAnyFlags(Worlds, EProbeWorlds::NoTransformUnderOrigin);
+		const bool bWithNoTransformTarget = EnumHasAnyFlags(Worlds, EProbeWorlds::NoTransformTarget) || bWithNoTransformUnderOrigin;
+		const bool bWithOriginWriteTarget = EnumHasAnyFlags(Worlds, EProbeWorlds::OriginWriteTarget);
+		const bool bWithIdentityOrigin = EnumHasAnyFlags(Worlds, EProbeWorlds::IdentityOrigin);
 		ServerProbeEntity = nullptr;
 		ClientProbe = nullptr;
 		ServerRead = nullptr;
@@ -803,6 +832,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		ClientOneShotWrite = nullptr;
 		ServerNoTransform = nullptr;
 		ClientNoTransform = nullptr;
+		ServerOriginWrite = nullptr;
+		ClientOriginWrite = nullptr;
+		ServerIdentityOrigin = nullptr;
+		ClientIdentityOrigin = nullptr;
 		OneShotHeadCorrectionCm = 0.0;
 		Mover = FServerMover();
 		LocalMover = FLocalMover();
@@ -850,31 +883,50 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 			if (bWithNoTransformTarget)
 			{
 				// A replicated child with no transform component: the write under test is what would give it one.
-				ServerNoTransform = FEntityAutomationAccess::CreateEntity(ServerProbeEntity);
+				// Under the descendant parent when a spec wants that component origin-based from its first write.
+				verse::entity* NoTransformParent = bWithNoTransformUnderOrigin ? ServerDescendantParent : ServerProbeEntity;
+				ServerNoTransform = NoTransformParent != nullptr ? FEntityAutomationAccess::CreateEntity(NoTransformParent) : nullptr;
 				if (ServerNoTransform != nullptr)
 				{
 					UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(ServerNoTransform);
 				}
 			}
-			if (!TestTrue(TEXT("Fixture setup: the target entities"), ServerRead && ServerDescendantParent && ServerDescendant && ServerLateRead && ServerOrigin && ServerOriginRead && (!bWithWriteTargets || (ServerWrite && ServerUnreplicatedWrite)) && (!bWithOneShotWriteTarget || ServerOneShotWrite) && (!bWithNoTransformTarget || ServerNoTransform)))
+			if (bWithOriginWriteTarget)
+			{
+				ServerOriginWrite = CreateTarget(ServerProbeEntity, OriginWriteY);
+			}
+			if (bWithIdentityOrigin)
+			{
+				ServerIdentityOrigin = CreateTarget(ServerProbeEntity, 0.0);
+			}
+			if (!TestTrue(TEXT("Fixture setup: the target entities"), ServerRead && ServerDescendantParent && ServerDescendant && ServerLateRead && ServerOrigin && ServerOriginRead && (!bWithWriteTargets || (ServerWrite && ServerUnreplicatedWrite)) && (!bWithOneShotWriteTarget || ServerOneShotWrite) && (!bWithNoTransformTarget || ServerNoTransform) && (!bWithOriginWriteTarget || ServerOriginWrite) && (!bWithIdentityOrigin || ServerIdentityOrigin)))
 			{
 				return false;
 			}
 		}
-		// The origin read target's global follows the origin entity, a sibling, not its parent.
+		// The origin read target's global, and the origin write target's when it exists,
+		// follow the origin entity, a sibling, not their parent.
 		// Set on the server, the origin proxy replicates it.
 		// Setting an origin keeps the global and re-derives the local against the origin,
 		// and the probe finds the target by its local Y, so the local is set again:
-		// the target then sits OriginReadY from the origin.
+		// the targets then sit OriginReadY and OriginWriteY from the origin.
 		CallOn(Fixture.ServerContext.World, [this, bWritesNatively]()
 		{
 			ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerOriginRead), TNonNullPtr<verse::entity>(ServerOrigin));
+			if (ServerOriginWrite != nullptr)
+			{
+				ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerOriginWrite), TNonNullPtr<verse::entity>(ServerOrigin));
+			}
 			if (bWritesNatively)
 			{
 				ServerProbe->SetWritesNatively(verse::FExecutionContext::GetActiveContext(), true);
 			}
 		});
 		ServerOriginRead->GetComponentByType<verse::transform_component>()->SetLocalFTransform(FTransform(FVector(0.0, UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY, 0.0)));
+		if (ServerOriginWrite != nullptr)
+		{
+			ServerOriginWrite->GetComponentByType<verse::transform_component>()->SetLocalFTransform(FTransform(FVector(0.0, UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginWriteY, 0.0)));
+		}
 
 		const bool bEngaged = TickUntilWithin([this]()
 		{
@@ -886,9 +938,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		}
 
 		// Every entity must replicate, Predicts must deliver the handler (batched every 0.1 s)
-		// and the client must have run it against every target.
+		// and the client must have run it against every target the handler touches before a spec exposes anything.
 		const EPredictedTransformTarget WriteAccess = bWritesNatively ? EPredictedTransformTarget::NativeWrite : EPredictedTransformTarget::Write;
-		const bool bClientReady = TickUntilWithin([this, bWithWriteTargets, bWithOneShotWriteTarget, bWithNoTransformTarget, WriteAccess]()
+		const bool bClientReady = TickUntilWithin([this, bWithWriteTargets, bWithOneShotWriteTarget, bWithNoTransformTarget, bWithOriginWriteTarget, bWithIdentityOrigin, WriteAccess]()
 		{
 			FindClientObjects();
 			if (ClientProbe == nullptr)
@@ -899,9 +951,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 				&& ClientProbe->CountAccesses(WriteAccess, /*bResimulating*/ false) > 0
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::UnreplicatedWrite, /*bResimulating*/ false) > 0);
 			return ClientRead && ClientDescendantParent && ClientDescendant && ClientLateRead && ClientOrigin && ClientOriginRead && (!bWithOneShotWriteTarget || ClientOneShotWrite) && (!bWithNoTransformTarget || ClientNoTransform)
+				&& (!bWithOriginWriteTarget || ClientOriginWrite) && (!bWithIdentityOrigin || ClientIdentityOrigin)
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) > 0
 				&& ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) > 0
-				&& ClientProbe->CountAccesses(EPredictedTransformTarget::OriginRead, /*bResimulating*/ false) > 0
 				&& bWriteTargetsReady;
 		}, MaxSetupSeconds);
 		if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client has the probe and the targets and ran the <predicts> handler against every one within %.0f s.\n%s"),
@@ -996,6 +1048,21 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		{
 			ClientNoTransform = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerNoTransform, Fixture.ClientId);
 		}
+		if (ClientOriginWrite == nullptr)
+		{
+			ClientOriginWrite = ClientTransformOf(ServerOriginWrite);
+		}
+		if (ClientIdentityOrigin == nullptr && ServerIdentityOrigin != nullptr)
+		{
+			ClientIdentityOrigin = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerIdentityOrigin, Fixture.ClientId);
+		}
+	}
+
+	// The origin read target is handed to the handler from here on, on the server and on the client alike.
+	void ExposeOriginRead()
+	{
+		ServerProbe->bOriginReadTargetExposed = true;
+		ClientProbe->bOriginReadTargetExposed = true;
 	}
 
 	bool IsTrackedOnClient(const verse::transform_component* Transform) const
@@ -1018,6 +1085,19 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 			}
 		}
 		return false;
+	}
+
+	// The server gives the descendant parent the identity origin, which moves it nowhere, and the client follows:
+	// the descendant parent and everything under it are origin-based from then on.
+	// False, the error added, when the change did not land on the client.
+	bool GiveDescendantParentTheIdentityOrigin()
+	{
+		CallOn(Fixture.ServerContext.World, [this]()
+		{
+			ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerDescendantParent), TNonNullPtr<verse::entity>(ServerIdentityOrigin));
+		});
+		const bool bOriginLanded = TickUntilWithin([this]() { return verse::transform_component::GetOriginParentEntity(ClientDescendantParent->GetEntity()) == ClientIdentityOrigin; }, MaxSetupSeconds);
+		return TestTrue(FString::Printf(TEXT("the descendant parent's origin landed on the client within %.0f s"), MaxSetupSeconds), bOriginLanded);
 	}
 
 	// From now on ServerEntity moves at ServerSpeedX along X by the server clock; ClientTransform is its client copy.
@@ -1379,6 +1459,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		ClientOneShotWrite = nullptr;
 		ServerNoTransform = nullptr;
 		ClientNoTransform = nullptr;
+		ServerOriginWrite = nullptr;
+		ClientOriginWrite = nullptr;
+		ServerIdentityOrigin = nullptr;
+		ClientIdentityOrigin = nullptr;
 		if (ResimReportHandle.IsValid())
 		{
 			UE::Cadence::Reports::OnResim().Remove(ResimReportHandle);
@@ -1500,6 +1584,92 @@ void FPredictedTransformAccessTests::Define()
 			TestTrue(FString::Printf(TEXT("the client tracks the component its write added within %.1f s\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked);
 		});
 
+		// A child without a transform component under an origin-based parent,
+		// written on the client where the add policy lets the write add one:
+		// the component the write adds composes over that parent, so it is origin-based from its first write,
+		// and the origin-write policy judges it by its parent before the component exists.
+		// Reads are let through here, so only the write gate can refuse.
+		// The client goes first, with no component anywhere yet, so the write it refuses is the one that would add it.
+		// The server, where nothing is refused, then adds the component and replicates it.
+		It("origin write refused where it adds the component", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformUnderOrigin | EProbeWorlds::IdentityOrigin))
+			{
+				return;
+			}
+			// The policies before the origin: the handler's descendant read runs under it from the moment it lands.
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformAdd"), 0);
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			AddExpectedError(TEXT("can't write the transform"), EAutomationExpectedErrorFlags::Contains, 0);
+			if (!GiveDescendantParentTheIdentityOrigin())
+			{
+				return;
+			}
+			// The client first, no component anywhere yet: the write it refuses is the one that would add the component.
+			const int32 ClientRunsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
+			ClientProbe->OriginWriteEntity = ClientNoTransform;
+			const bool bClientRan = TickUntilWithin([this, ClientRunsBefore]() { return ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) > ClientRunsBefore; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's handler ran within %.1f s of exposing the child to it\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bClientRan))
+			{
+				return;
+			}
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientRuns = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientRunsBefore;
+			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the child was exposed, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns <= 1);
+			TestNull(TEXT("the client's prediction added no transform component to the child under the origin-based parent"), ClientNoTransform->GetComponentByType<verse::transform_component>());
+			const int32 ClientWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, /*bResimulating*/ true);
+			TestEqual(FString::Printf(TEXT("the client recorded no write to the child under the origin-based parent, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
+
+			// The server, where nothing is refused, adds the component and replicates it to the client.
+			ServerProbe->OriginWriteEntity = ServerNoTransform;
+			const bool bServerWrote = TickUntilWithin([this]() { return ServerNoTransform->GetComponentByType<verse::transform_component>() != nullptr; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the server's write gave the child a transform component within %.1f s of exposing it\n%s"), RegistrationSeconds, *ServerProbe->Dump()), bServerWrote))
+			{
+				return;
+			}
+			verse::transform_component* ServerTransform = ServerNoTransform->GetComponentByType<verse::transform_component>();
+			const FVector ServerLocation = ServerTransform->GetGlobalFTransform().GetLocation();
+			TestTrue(FString::Printf(TEXT("the server's write landed at the asked global X %.0f; got %s"), OriginWriteX, *ServerLocation.ToString()), ServerLocation.Equals(FVector(OriginWriteX, 0.0, 0.0), 1.0));
+			const bool bReplicated = TickUntilWithin([this, ServerTransform]() { return Fixture.TestWorld->FindReplicatedObjectOnClient(ServerTransform, Fixture.ClientId) != nullptr; }, RegistrationSeconds);
+			verse::transform_component* ReplicatedTransform = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerTransform, Fixture.ClientId);
+			verse::transform_component* ClientTransform = ClientNoTransform->GetComponentByType<verse::transform_component>();
+			TestTrue(FString::Printf(TEXT("the server's transform component replicated to the client within %.1f s"), RegistrationSeconds), bReplicated);
+			TestTrue(TEXT("the client child's transform component is the replicated one, not one its prediction added under the origin-based parent"), ClientTransform != nullptr && ClientTransform == ReplicatedTransform);
+		});
+
+		// The same write with every policy letting it through and reads under an origin answering the identity:
+		// the local of the component the write adds is derived against the parent's global by the graph's own read,
+		// no <predicts> read of the parent, so the child sits where the write asked.
+		// The client alone writes, so no server component replicates in to stand in for the prediction's own.
+		It("global write composes over an origin-based parent", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformUnderOrigin | EProbeWorlds::IdentityOrigin))
+			{
+				return;
+			}
+			// The policies before the origin: the handler's descendant read runs under it from the moment it lands.
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformAdd"), 0);
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformWrite"), 0);
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 2);
+			if (!GiveDescendantParentTheIdentityOrigin())
+			{
+				return;
+			}
+			ClientProbe->OriginWriteEntity = ClientNoTransform;
+			const bool bClientWrote = TickUntilWithin([this]() { return ClientProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, /*bResimulating*/ false) > 0; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client's handler wrote the child within %.1f s of exposing it\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bClientWrote))
+			{
+				return;
+			}
+			const verse::transform_component* ClientTransform = ClientNoTransform->GetComponentByType<verse::transform_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("the client's write gave the child a transform component"), ClientTransform);
+			const FVector Asked(OriginWriteX, 0.0, 0.0);
+			const FVector ClientLocation = ClientTransform->GetGlobalFTransform().GetLocation();
+			TestTrue(FString::Printf(TEXT("the client's write put the child at the asked global %s, its local derived against the origin-based parent at Y %.0f; got %s"), *Asked.ToString(), DescendantParentY, *ClientLocation.ToString()), ClientLocation.Equals(Asked, 1.0));
+		});
+
 		// The handler reads the descendant's global and never touches its parent, whose motion the global depends on.
 		It("descendant read registers the ancestors", [this]()
 		{
@@ -1561,25 +1731,33 @@ void FPredictedTransformAccessTests::Define()
 
 		// The handler reads the origin read target's global,
 		// which follows the origin entity, a sibling the handler never touches.
+		// Under policy 0 a client may read a transform that follows an origin,
+		// the one policy where the origin link still rewinds.
+		// The spec exposes the target once the worlds are up.
 		It("read registers the origin", [this]()
 		{
 			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			ExposeOriginRead();
 			const bool bTracked = TickUntilWithin([this]() { return IsTrackedOnClient(ClientOriginRead) && IsTrackedOnClient(ClientOrigin); }, RegistrationSeconds);
 			TestTrue(FString::Printf(TEXT("the client tracks the origin read target and its origin within %.1f s of the first predicted global read (target %s, origin %s)\n%s"), RegistrationSeconds,
 				IsTrackedOnClient(ClientOriginRead) ? TEXT("tracked") : TEXT("untracked"), IsTrackedOnClient(ClientOrigin) ? TEXT("tracked") : TEXT("untracked"), *ClientProbe->Dump()), bTracked);
 		});
 
 		// The origin entity moves.
-		// The handler reads the origin read target's global, which follows it.
+		// The handler reads the origin read target's global, which follows it,
+		// under policy 0 and once the spec exposes the target.
 		It("replayed read follows a moving origin", [this]()
 		{
 			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			ExposeOriginRead();
 			CheckReplayedReadsStartBehindHead(EPredictedTransformTarget::OriginRead, ServerOrigin, ClientOrigin);
 		});
 
@@ -1587,13 +1765,15 @@ void FPredictedTransformAccessTests::Define()
 		// whose global follows the origin entity.
 		// Nothing refuses that at runtime and the engine survives it in its transform reevaluation.
 		// The client's predicted read must end its walk up the chain as well,
-		// with the handler still running and both entities tracked.
+		// with the handler still running and both entities tracked, under policy 0 and once the spec exposes the target.
 		It("origin loop ends the walk", [this]()
 		{
 			if (!SetUpWorlds(EProbeWorlds::None))
 			{
 				return;
 			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 0);
+			ExposeOriginRead();
 			CallOn(Fixture.ServerContext.World, [this]()
 			{
 				ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerOrigin), TNonNullPtr<verse::entity>(ServerOriginRead));
@@ -1727,6 +1907,151 @@ void FPredictedTransformAccessTests::Define()
 			TestEqual(FString::Printf(TEXT("the client recorded no native write to the driven target after its bit was cleared, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
 			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientReadsBefore;
 			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the bit was cleared, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads <= 1);
+		});
+
+		// A transform that follows an origin: a resimulation never rewinds what the origin follows,
+		// so a client <predicts> read of it is wrong by construction,
+		// and the default policy raises a Verse runtime error at the read.
+		// The server, where nothing is refused, keeps reading it.
+		It("origin read is refused", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::None))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("can't read the transform"), EAutomationExpectedErrorFlags::Contains, 0);
+			const int32 ClientRunsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
+			ExposeOriginRead();
+			const bool bServerReads = TickUntilWithin([this]() { return ServerProbe->CountAccesses(EPredictedTransformTarget::OriginRead, /*bResimulating*/ false) > 0; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the server handler read the origin read target within %.1f s of exposing it\n%s"), RegistrationSeconds, *ServerProbe->Dump()), bServerReads))
+			{
+				return;
+			}
+			const int32 ServerReadsBefore = ServerProbe->CountAccesses(EPredictedTransformTarget::OriginRead, /*bResimulating*/ false);
+			TickForSeconds(ObservationSeconds);
+			const int32 ServerReads = ServerProbe->CountAccesses(EPredictedTransformTarget::OriginRead, /*bResimulating*/ false) - ServerReadsBefore;
+			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::OriginRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::OriginRead, /*bResimulating*/ true);
+			TestTrue(FString::Printf(TEXT("the server kept reading the origin read target over %.1f s: %d reads"), ObservationSeconds, ServerReads), ServerReads > 0);
+			TestEqual(FString::Printf(TEXT("the client recorded no read of the origin read target, its run unwound by the runtime error: %d recorded\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads, 0);
+			const int32 ClientRuns = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientRunsBefore;
+			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the target was exposed, its circuit breaker tripped at the refused read: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns <= 1);
+		});
+
+		// The same refusal for a client <predicts> write to a transform that follows an origin, made without reading it:
+		// the server's write lands, the client's run unwinds at the write,
+		// and a refused write does not get the target tracked.
+		It("origin write is refused", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::OriginWriteTarget))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("can't write the transform"), EAutomationExpectedErrorFlags::Contains, 0);
+			const int32 ClientRunsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
+			ServerProbe->OriginWriteEntity = ServerOriginWrite;
+			ClientProbe->OriginWriteEntity = ClientOriginWrite->GetEntity();
+			const bool bServerWrote = TickUntilWithin([this]() { return ServerProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, /*bResimulating*/ false) > 0; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the server handler wrote the origin write target within %.1f s of exposing it\n%s"), RegistrationSeconds, *ServerProbe->Dump()), bServerWrote))
+			{
+				return;
+			}
+			const double ServerX = ServerOriginWrite->GetComponentByType<verse::transform_component>()->GetGlobalFTransform().GetLocation().X;
+			TestTrue(FString::Printf(TEXT("the server's write landed: the target sits at X %.0f, got %.1f"), OriginWriteX, ServerX), FMath::IsNearlyEqual(ServerX, OriginWriteX, 1.0));
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::OriginWrite, /*bResimulating*/ true);
+			TestEqual(FString::Printf(TEXT("the client recorded no write to the origin write target, its run unwound by the runtime error: %d recorded\n%s"), ClientWrites, *ClientProbe->Dump()), ClientWrites, 0);
+			TestFalse(TEXT("a refused write does not get the origin write target tracked on the client"), IsTrackedOnClient(ClientOriginWrite));
+			const int32 ClientRuns = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientRunsBefore;
+			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the target was exposed, its circuit breaker tripped at the refused write: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns <= 1);
+		});
+
+		// A native read on behalf of <predicts> code, through the Scene Graph API rather than the Verse getter,
+		// meets the same gate in the healing getter: the client's run unwinds at the read, the server keeps reading.
+		It("native origin read is refused", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::None))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("can't read the transform"), EAutomationExpectedErrorFlags::Contains, 0);
+			const int32 ClientRunsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
+			ServerProbe->bOriginNativeReadExposed = true;
+			ClientProbe->bOriginNativeReadExposed = true;
+			const bool bServerReads = TickUntilWithin([this]() { return ServerProbe->CountAccesses(EPredictedTransformTarget::OriginNativeRead, /*bResimulating*/ false) > 0; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the server handler read the origin read target natively within %.1f s of exposing it\n%s"), RegistrationSeconds, *ServerProbe->Dump()), bServerReads))
+			{
+				return;
+			}
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::OriginNativeRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::OriginNativeRead, /*bResimulating*/ true);
+			TestEqual(FString::Printf(TEXT("the client recorded no native read of the origin read target, its run unwound by the runtime error: %d recorded\n%s"), ClientReads, *ClientProbe->Dump()), ClientReads, 0);
+			const int32 ClientRuns = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true) - ClientRunsBefore;
+			TestTrue(FString::Printf(TEXT("the client ran its handler at most once after the target was exposed, its circuit breaker tripped at the refused native read: %d runs\n%s"), ClientRuns, *ClientProbe->Dump()), ClientRuns <= 1);
+		});
+
+		// The refusal reaches the descendants, whose globals compose over the same origin.
+		// The server gives the descendant parent an origin at its own place,
+		// so nothing moves and only the origin change reaches the client,
+		// where the descendant's reads abort the run under policy 3, until the server resets the origin.
+		It("read refusal follows the origin", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::IdentityOrigin))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 3);
+			CallOn(Fixture.ServerContext.World, [this]()
+			{
+				ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerDescendantParent), TNonNullPtr<verse::entity>(ServerIdentityOrigin));
+			});
+			const bool bOriginLanded = TickUntilWithin([this]() { return verse::transform_component::GetOriginParentEntity(ClientDescendantParent->GetEntity()) == ClientIdentityOrigin; }, MaxSetupSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the descendant parent's origin landed on the client within %.0f s"), MaxSetupSeconds), bOriginLanded))
+			{
+				return;
+			}
+			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false);
+			const int32 DescendantReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ true);
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) - ClientReadsBefore;
+			const int32 DescendantReads = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ true) - DescendantReadsBefore;
+			TestTrue(FString::Printf(TEXT("the client kept running its handler over %.1f s, no circuit breaker tripped: %d reads of the read target"), ObservationSeconds, ClientReads), ClientReads > 0);
+			TestEqual(FString::Printf(TEXT("the client recorded no read of the descendant under the origin, each run aborted at the read: %d recorded\n%s"), DescendantReads, *ClientProbe->Dump()), DescendantReads, 0);
+			// Forward reads only, counted right before the reset, so the resume is judged on forward reads alone.
+			const int32 ForwardDescendantReadsBeforeReset = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false);
+			CallOn(Fixture.ServerContext.World, [this]()
+			{
+				UE::SceneGraphAPI::ResetTransformOrigin(ServerDescendantParent);
+			});
+			const bool bReadsResumed = TickUntilWithin([this, ForwardDescendantReadsBeforeReset]() { return ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) > ForwardDescendantReadsBeforeReset; }, MaxSetupSeconds);
+			TestTrue(FString::Printf(TEXT("the client read the descendant again within %.0f s of the server resetting the origin\n%s"), MaxSetupSeconds, *ClientProbe->Dump()), bReadsResumed);
+		});
+
+		// The same origin change made on the client copy alone, as a client's own code makes it:
+		// no rep notify forces the descendant parent's update and nothing moves,
+		// so the change of what may be read must reach the descendant by itself.
+		It("local origin change reaches the descendant", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::IdentityOrigin))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 3);
+			CallOn(Fixture.ClientContext.World, [this]()
+			{
+				ClientProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ClientDescendantParent->GetEntity()), TNonNullPtr<verse::entity>(ClientIdentityOrigin));
+			});
+			if (!TestTrue(TEXT("the descendant parent follows the identity origin on the client"), verse::transform_component::GetOriginParentEntity(ClientDescendantParent->GetEntity()) == ClientIdentityOrigin))
+			{
+				return;
+			}
+			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false);
+			const int32 DescendantReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ true);
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientReads = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) - ClientReadsBefore;
+			const int32 DescendantReads = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ true) - DescendantReadsBefore;
+			TestTrue(FString::Printf(TEXT("the client kept running its handler over %.1f s, no circuit breaker tripped: %d reads of the read target"), ObservationSeconds, ClientReads), ClientReads > 0);
+			TestEqual(FString::Printf(TEXT("the client recorded no read of the descendant under the client-set origin, each run aborted at the read: %d recorded\n%s"), DescendantReads, *ClientProbe->Dump()), DescendantReads, 0);
 		});
 
 		// A write predicted code makes a single time, at one heartbeat count on the server
