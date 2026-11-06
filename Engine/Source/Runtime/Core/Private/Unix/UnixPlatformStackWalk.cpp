@@ -67,6 +67,34 @@ namespace
 	// If we want to load into memory the modules symbol file, it will be allocated to this pointer
 	uint8_t* GModuleSymbolFileMemory = nullptr;
 	size_t   GModuleSymbolFileMemorySize = 0U;
+	/** Size of the region mapped by -mmapmodulesymbols, or 0 if the symbol file was read into allocated memory */
+	size_t   GModuleSymbolFileMappedRegionSize = 0U;
+
+	/**
+	 * -mmapmodulesymbols (with -preloadmodulesymbols): maps the symbol file instead of reading it into allocated memory. This
+	 * skips a large read at startup, and the pages come from the shared page cache. The mapping has the same layout as the
+	 * allocation: one readable page before and after the symbols. The symbol file must not change while the process runs.
+	 */
+	uint8_t* MapModuleSymbolFile(int SymbolFileFD, size_t SymbolFileSize)
+	{
+		const size_t PageSize = FPlatformMemory::GetConstants().PageSize;
+		const size_t RegionSize = Align(SymbolFileSize, PageSize) + 2 * PageSize;
+		void* Region = mmap(nullptr, RegionSize, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (Region == MAP_FAILED)
+		{
+			return nullptr;
+		}
+
+		uint8_t* Symbols = static_cast<uint8_t*>(Region) + PageSize;
+		if (mmap(Symbols, SymbolFileSize, PROT_READ, MAP_PRIVATE | MAP_FIXED, SymbolFileFD, 0) == MAP_FAILED)
+		{
+			munmap(Region, RegionSize);
+			return nullptr;
+		}
+
+		GModuleSymbolFileMappedRegionSize = RegionSize;
+		return Symbols;
+	}
 }
 
 void CORE_API UnixPlatformStackWalk_UnloadPreloadedModuleSymbol()
@@ -74,7 +102,15 @@ void CORE_API UnixPlatformStackWalk_UnloadPreloadedModuleSymbol()
 	if (GModuleSymbolFileMemory)
 	{
 		GModuleSymbolFileMemory -= FPlatformMemory::GetConstants().PageSize;
-		FMemory::Free(GModuleSymbolFileMemory);
+		if (GModuleSymbolFileMappedRegionSize)
+		{
+			munmap(GModuleSymbolFileMemory, GModuleSymbolFileMappedRegionSize);
+			GModuleSymbolFileMappedRegionSize = 0;
+		}
+		else
+		{
+			FMemory::Free(GModuleSymbolFileMemory);
+		}
 		GModuleSymbolFileMemory = nullptr;
 	}
 }
@@ -99,6 +135,18 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 			lseek(SymbolFileFD, 0, SEEK_END);
 			GModuleSymbolFileMemorySize = lseek(SymbolFileFD, 0, SEEK_CUR);
 			lseek(SymbolFileFD, 0, SEEK_SET);
+
+			if (FParse::Param(FCommandLine::Get(), TEXT("mmapmodulesymbols")) && GModuleSymbolFileMemorySize > 0)
+			{
+				GModuleSymbolFileMemory = MapModuleSymbolFile(SymbolFileFD, GModuleSymbolFileMemorySize);
+				if (GModuleSymbolFileMemory)
+				{
+					close(SymbolFileFD);
+					UE_LOGF(LogHAL, Log, "UnixPlatformStackWalk_PreloadModuleSymbolFile: mapped %zu bytes of symbols at 0x%llx", GModuleSymbolFileMemorySize, GModuleSymbolFileMemory);
+					return;
+				}
+				UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadModuleSymbolFile: mmap() failed, errno=%d. Reading the symbol file instead.", errno);
+			}
 
 			// Allocate and jump by an extra page size so we can make sure we read only *our* memory and dont read only someone elses.
 			GModuleSymbolFileMemory = (uint8_t*)FMemory::Malloc(GModuleSymbolFileMemorySize +  2 * (FPlatformMemory::GetConstants().PageSize));
