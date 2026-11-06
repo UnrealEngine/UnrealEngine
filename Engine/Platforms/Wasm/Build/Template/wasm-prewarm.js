@@ -112,10 +112,14 @@
 
   // The optional features the RHI asks for when the adapter has them: on every tier, then those only the desktop tier asks for
   // (the deferred tier is an ES3_1 feature level: it asks for the forward tier's)
-  // (WebGPUDevice.cpp: a device that lacks one the adapter has is declined and the RHI requests its own)
+  // (WebGPUDevice.cpp: a device that lacks one the adapter has is declined and the RHI requests its own). ASTC is asked for on
+  // every adapter that has it: the RHI asks for it where the adapter has no BC or the start arguments carry -WebGPUASTC, which
+  // the loader adds for a stage's ASTC texture set after this device is made; a device with more features than the RHI asks
+  // for is still taken
   const FEATURES = ['float32-filterable', 'float32-blendable', 'texture-formats-tier1', 'unorm16-texture-formats',
-    'texture-compression-bc', 'texture-compression-bc-sliced-3d', 'depth32float-stencil8', 'rg11b10ufloat-renderable',
-    'depth-clip-control', 'indirect-first-instance', 'primitive-index', 'bgra8unorm-storage', 'timestamp-query'];
+    'texture-compression-bc', 'texture-compression-bc-sliced-3d', 'texture-compression-astc', 'depth32float-stencil8',
+    'rg11b10ufloat-renderable', 'depth-clip-control', 'indirect-first-instance', 'primitive-index', 'bgra8unorm-storage',
+    'timestamp-query'];
   const DESKTOP_FEATURES = ['subgroups', 'clip-distances', 'texture-formats-tier2', 'dual-source-blending'];
   // The limits the RHI raises to the adapter's values: on every tier, then the desktop tier's
   const LIMITS = ['maxSampledTexturesPerShaderStage', 'maxStorageBuffersPerShaderStage', 'maxColorAttachments', 'maxBufferSize',
