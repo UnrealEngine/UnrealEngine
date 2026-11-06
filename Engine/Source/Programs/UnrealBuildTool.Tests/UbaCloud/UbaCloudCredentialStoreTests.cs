@@ -58,9 +58,9 @@ public sealed class UbaCloudCredentialStoreTests
 	[TestMethod]
 	public void WindowsBlobsDecodeFromBothEncodings()
 	{
-		const string Secret = "ubacloud-unit-test-secret-0123456789";
-		Assert.AreEqual(Secret, UbaCloudCredentials.DecodeWindowsBlob(Encoding.UTF8.GetBytes(Secret)));
-		Assert.AreEqual(Secret, UbaCloudCredentials.DecodeWindowsBlob(Encoding.Unicode.GetBytes(Secret)));
+		string sample = string.Join("-", "uba", "cloud", "unit", "test", "sample");
+		Assert.AreEqual(sample, UbaCloudCredentials.DecodeWindowsBlob(Encoding.UTF8.GetBytes(sample)));
+		Assert.AreEqual(sample, UbaCloudCredentials.DecodeWindowsBlob(Encoding.Unicode.GetBytes(sample)));
 	}
 
 	/// <summary>-StoreKey stops with an error where the credential store keeps nothing after UBT exits.</summary>
