@@ -25,19 +25,22 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
 
 1. emscripten 6.0.10: `WASM_EMSDK_ROOT` (or `EMSDK`) points at an activated emsdk. Without it, stop and ask the user to
    install it (`emsdk install 6.0.10`, `emsdk activate 6.0.10`).
-2. The project: an existing `.uproject`, or a new one from a stock Blueprint template (the New Project dialog's result, made
-   headless; C++ templates need the editor):
+2. The project: an existing `.uproject`, or a new one from a stock template (the New Project dialog's result, made
+   headless). A C++ template (TP_ThirdPerson, TP_FirstPerson, TP_TopDown, ...) gives a code project, the route for a web
+   game: build its `<Name>Editor Win64 Development` and `<Name> Wasm <Config>` targets (or let `BuildCookRun -build` do it)
+   before cooking:
 
    ```bat
-   python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out <dir>\<Name> --web-ready
+   python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out <dir>\<Name> --web-ready
    ```
 
    The new project cooks both Preview 1 tiers (the default); `--forward-only` sets `bTargetMobileDeferredTier=False`.
    `--desktop-tier` (the experimental desktop tier) only when the user asks for it.
    UE 5.9 Preview 1 builds web games from C++ projects only, with an engine built with the web libraries. A content-only
-   (Blueprint-only) project, such as one from a Blueprint template, needs one C++ class first (Tools > New C++ Class in the
-   editor). Until then UAT stops `BuildCookRun -platform=Wasm` at the start (exit code 19, `Wasm: <Name> is a content-only
-   project. ...`), and the editor's Platforms menu greys out Wasm, giving the same reason as the tooltip.
+   (Blueprint-only) project, such as one from a Blueprint template (TP_ThirdPersonBP), needs one C++ class first (Tools > New
+   C++ Class in the editor). Until then UAT stops `BuildCookRun -platform=Wasm` at the start (exit code 19, `Wasm: <Name> is
+   a content-only project. ...`), and the editor's Platforms menu greys out Wasm, giving the same reason as the tooltip. So
+   prefer a C++ template.
 3. Plugins the web cannot run: editor AI toolsets (`AIAssistant`, `AllToolsets`, `ToolsetRegistry`) crash an Wasm cook;
    `OnlineSubsystemUtils` (enabled by default) and `OnlineSubsystemNull` no longer miss libOpus (it ships prebuilt for wasm32
    and wasm64), but online subsystems do not run in the browser: give those plugin entries `"PlatformDenyList": ["Wasm"]` in
