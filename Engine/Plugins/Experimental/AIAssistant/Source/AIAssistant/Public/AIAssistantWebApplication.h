@@ -31,6 +31,7 @@ class SAIAssistantWebBrowser;
 
 namespace UE::AIAssistant
 {
+	class FAgentProcessDelegateOwner;
 	class FAgentProcessHost;
 	struct FConfig;
 	class FConversationReadyExecutor;
@@ -202,8 +203,10 @@ namespace UE::AIAssistant
 		// Should be called before navigation to a new webpage occurs.
 		AIASSISTANT_API void OnBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
 
-		// Should be called to notify that a page load is complete.
-		AIASSISTANT_API void OnPageLoadComplete();
+		// Should be called to notify that a page load is complete. bAllowAgentProcessBridge says
+		// whether the loaded page may use agents, which decides whether to create the agent host.
+		// Page calls are authorized against the browser's current page as they arrive, not here.
+		AIASSISTANT_API void OnPageLoadComplete(bool bAllowAgentProcessBridge = true);
 
 		// Notify the application that a page load error occurred.
 		AIASSISTANT_API void OnPageLoadError();
@@ -212,6 +215,31 @@ namespace UE::AIAssistant
 		// If the application enters ELoadState::Error a new instance of this object must be
 		// created to use the application.
 		AIASSISTANT_API ELoadState GetLoadState() const;
+
+		// Whether the loaded page has an agent selector, so it can switch between the assistant
+		// service and agents without a reload. Call on the game thread.
+		AIASSISTANT_API bool SupportsAgentSelection() const;
+
+		// Send the page the agents it can switch between, with the one this application runs
+		// selected. Does nothing unless the page has an agent selector. Call on the game thread.
+		AIASSISTANT_API void UpdateAvailableAgents();
+
+		/**
+		 * Switch the loaded page between the assistant service and an agent without reloading it.
+		 * Call on the game thread, before UpdateAvailableAgents tells the page.
+		 *
+		 * @param BridgeConfig The configuration whose agent the page runs, or null for the service.
+		 * @param CreateAgentProcessHost Creates a host for BridgeConfig. Used when no host exists.
+		 *        An existing host closes its channels and runs BridgeConfig's agent instead.
+		 *        Without a configuration, the host is destroyed, which closes its channels and
+		 *        leaves the page object answering nothing.
+		 * @param bBindCurrentPage Whether the loaded page may use agents, which only pages inside
+		 *        main_url may. When false, no host is created until such a page loads.
+		 */
+		AIASSISTANT_API void SwitchAgentProcessHost(
+			TSharedPtr<const FConfig> BridgeConfig,
+			TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHost,
+			bool bBindCurrentPage = true);
 
 		friend class FAIAssistantWebApplicationAccessor;
 
@@ -222,8 +250,9 @@ namespace UE::AIAssistant
 		TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
 		void ScheduleAgentEnvironmentUpdate();
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactory(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, FSimpleMulticastDelegate& UnbindDelegate);
-		// Create a factory for agent process hosts, starting real child processes.
-		static TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHostFactory(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, const FConfig& Config, FSimpleMulticastDelegate& UnbindDelegate, TFunction<TOptional<FString>()> FindEditorMcpServers);
+		// Create a factory for agent process hosts, starting real child processes. Every host attaches to the browser
+		// window's one page object, which AgentProcessDelegateOwner binds when the first host is made.
+		static TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHostFactory(IWebJavaScriptExecutor& JavaScriptExecutor, FAgentProcessDelegateOwner& AgentProcessDelegateOwner, const FConfig& Config, FSimpleMulticastDelegate& UnbindDelegate, TFunction<TOptional<FString>()> FindEditorMcpServers);
 		friend class ::SAIAssistantWebBrowser;
 		friend class FSpyWebApplication;
 
@@ -256,6 +285,13 @@ namespace UE::AIAssistant
 
 		// Handle a sign-in request from the frontend.
 		void OnHostSignInRequest();
+
+		// The agent the host runs, or unset while the page runs the assistant service.
+		TOptional<FExternalAgentLaunch> GetRunningAgent() const;
+
+		// Create the agent host when a page that may use agents has loaded, the application has a
+		// factory and no host exists yet.
+		void UpdateAgentProcessBinding(bool bAllowAgentProcessBridge);
 
 		// Get / create the web API.
 		TSharedPtr<FWebApi> EnsureWebApi();
@@ -326,6 +362,12 @@ namespace UE::AIAssistant
 
 		// Handle a file-open request from the frontend.
 		AIASSISTANT_API void OnFileOpen(const FString& FilePath);
+
+		// Handle a request from the frontend for the details of assets it shows as chips.
+		AIASSISTANT_API void OnAssetInfoRequest(const TArray<FString>& AssetPaths);
+
+		// Handle the user picking an agent in the frontend's selector.
+		AIASSISTANT_API void OnAgentSelect(const FString& AgentId);
 
 		// Handle stop generating notification from the frontend.
 		AIASSISTANT_API void OnStopGenerating(const FConversationId& ConversationId);
@@ -422,6 +464,12 @@ namespace UE::AIAssistant
 		TOptional<TTuple<FString, FString>> OnFolderOpenHandle;
 		// Handle for file-open callback registration.
 		TOptional<TTuple<FString, FString>> OnFileOpenHandle;
+		// Handle for asset-details callback registration.
+		TOptional<TTuple<FString, FString>> OnAssetInfoRequestHandle;
+
+		// Handle for agent-select callback registration. Set only while the page has an agent
+		// selector, which is what lets an agent change switch the page in place.
+		TOptional<TTuple<FString, FString>> OnAgentSelectHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.
@@ -510,10 +558,10 @@ namespace UE::AIAssistant
 		// control) is chosen in EnsureInitialized() from the dev options.
 		TSharedPtr<IAgentStagingBackend> StagingBackend;
 
-		// Retain the host across page loads because its binding is permanent. OnBeforeNavigation()
-		// closes the previous page's channels. Null when no agent host factory was supplied.
-		// The browser calls OnPageLoadComplete() and OnBeforeNavigation() on the game thread, where
-		// the host runs, so neither mutex guards this member.
+		// Retain the host across page loads. OnBeforeNavigation() closes the previous page's
+		// channels. Null while the page runs the assistant service. The browser calls
+		// OnPageLoadComplete(), OnBeforeNavigation() and SwitchAgentProcessHost() on the game
+		// thread, where the host runs, so neither mutex guards this member.
 		TUniquePtr<FAgentProcessHost> AgentProcessHost;
 	};
 }

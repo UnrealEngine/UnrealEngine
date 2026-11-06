@@ -11,6 +11,7 @@
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 
+#include "AIAssistantAgentSelection.h"
 #include "AIAssistantConversationTypes.h"
 #include "AIAssistantCurrentConfig.h"
 
@@ -79,6 +80,117 @@ namespace UE::AIAssistant
 		const TOptional<FExternalAgentLaunch>& LoadedAgent,
 		const TOptional<FExternalAgentLaunch>& BrowserAgent,
 		bool bSelectedAgentApprovalPending);
+
+	// Lists the assistant service and each preset for the page's agent selector. A preset's status
+	// comes from resolving its own command, whether or not the settings select it, and resolving asks
+	// for no approval. The selection is the preset that runs RunningAgent, Custom for an agent no
+	// preset runs, or the service when RunningAgent is unset, so the page follows what the panel runs
+	// rather than a switch that is still waiting. The agent the settings ask for comes alongside. A
+	// non-empty AgentConfigFile locks the selector.
+	FAvailableAgents GetAvailableAgents(
+		const UAIAssistantContextUser& Settings,
+		const FExternalAgentEnvironment& Environment,
+		const FString& AgentConfigFile,
+		const TOptional<FExternalAgentLaunch>& RunningAgent);
+
+	// Uses the current settings, the editor's environment and the configuration file.
+	FAvailableAgents GetAvailableAgents(const TOptional<FExternalAgentLaunch>& RunningAgent);
+
+	// Returns whether the preset AgentId would start RunningAgent, with its command as written or as
+	// found, so its settings have not changed since RunningAgent started.
+	bool DoesPresetRunAgent(
+		const UAIAssistantContextUser& Settings,
+		const FExternalAgentEnvironment& Environment,
+		const FString& AgentId,
+		const TOptional<FExternalAgentLaunch>& RunningAgent);
+
+	// Applies the page's agent selection by its ID from GetAvailableAgents: "eda" turns external-agent
+	// mode off, and a preset turns it on with that preset. Reports the change to the settings'
+	// listeners, which switch the panel and ask for approval. Returns false, changing nothing, for an
+	// unknown ID.
+	bool SelectExternalAgent(UAIAssistantContextUser& Settings, const FString& AgentId);
+
+	// Uses the current settings and saves them.
+	void SelectExternalAgent(const FString& AgentId);
+
+	// Returns whether the page's selection of AgentId waits for the user to confirm it. Every
+	// external agent does, because the page can only ask: a compromised page could otherwise start
+	// driving a local agent the user approved earlier. The service applies at once.
+	bool NeedsAgentSelectionConfirmation(const FString& AgentId);
+
+	// Returns whether the settings select AgentId already: the service while external-agent mode
+	// is off, or that preset while it is on. Selecting it again changes nothing.
+	bool IsSelectedAgent(const UAIAssistantContextUser& Settings, const FString& AgentId);
+
+	// The confirmation's text for the page's selection of an agent.
+	struct FAgentSelectionConfirmationText
+	{
+		FText Title;
+		// Escaped for the notification's rich text.
+		FText Detail;
+	};
+
+	// Returns the confirmation's text for AgentId from the settings alone, so nothing the page sends
+	// reaches it. Returns unset for an unknown ID.
+	TOptional<FAgentSelectionConfirmationText> GetAgentSelectionConfirmationText(
+		const UAIAssistantContextUser& Settings, const FString& AgentId, const FString& ProjectDirectory);
+
+	// Applies the page's selection of the service at once, and shows a confirmation for an external
+	// agent that applies the selection only when the user accepts it. Selecting what already runs
+	// changes nothing, and repeating the selection being confirmed keeps that confirmation.
+	void RequestAgentSelection(const FString& AgentId);
+
+	// Broadcasts after the user declines the page's selection, or the editor ignores it, so the page
+	// can be told again what the panel runs.
+	FSimpleMulticastDelegate& OnExternalAgentSelectionDeclined();
+
+	// Paces the confirmations of the page's agent selections. One shows at a time and a newer
+	// selection replaces it, so a button on a replaced confirmation does nothing. After the user
+	// declines, the page cannot ask again for a while, so repeated requests cannot wear the user down.
+	class FAgentSelectionConfirmations
+	{
+	public:
+		// Seconds before Switch responds, so a click aimed at the page cannot land on it.
+		static constexpr double ConfirmDelaySeconds = 1.0;
+		// Seconds after a decline during which the page's selections are ignored.
+		static constexpr double DeclineCooldownSeconds = 5.0;
+
+		// Returns the serial of a new confirmation to show for AgentId, replacing any shown one, or
+		// unset while the decline cooldown lasts.
+		TOptional<uint32> HandleRequested(const FString& AgentId, double NowSeconds);
+
+		// Returns whether Switch on the confirmation with this serial responds at NowSeconds.
+		bool IsConfirmEnabled(uint32 Serial, double NowSeconds) const;
+
+		// Returns whether the confirmation showing is for AgentId.
+		bool IsPendingFor(const FString& AgentId) const;
+
+		// Whether a confirmation is being shown, for any agent.
+		bool HasPending() const { return Pending.IsSet(); }
+
+		// Returns the selection to apply when the confirmation with this serial is the one showing and
+		// Switch responds.
+		TOptional<FString> HandleConfirmed(uint32 Serial, double NowSeconds);
+
+		// Returns whether the confirmation with this serial was the one showing, and starts the
+		// decline cooldown if it was.
+		bool HandleDeclined(uint32 Serial, double NowSeconds);
+
+		// Forgets the confirmation showing, without a cooldown, because the page moved on: it selected
+		// the service or what already runs.
+		void HandleWithdrawn();
+
+	private:
+		struct FPending
+		{
+			uint32 Serial = 0;
+			FString AgentId;
+			double ShownSeconds = 0.0;
+		};
+		TOptional<FPending> Pending;
+		uint32 LastSerial = 0;
+		TOptional<double> DeclinedSeconds;
+	};
 
 	// Turns external-agent mode off when the settings still resolve to the command line the user
 	// declined, however they spell it, and reports the change to the settings' listeners. Returns

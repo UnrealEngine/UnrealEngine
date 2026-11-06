@@ -54,14 +54,14 @@ static const FName AIAssistantTabName("AIAssistant");
 static TAutoConsoleVariable<bool> CVarAttentionBadgeAlongsideUnreadCount(
 	TEXT("AIAssistant.AttentionBadge.AlongsideUnreadCount"),
 	false,
-	TEXT("When true, the \"Ask AI\" button's needs-attention badge is drawn together with the ")
+	TEXT("When true, the \"Assistant\" button's needs-attention badge is drawn together with the ")
 	TEXT("unread count instead of replacing it. The badge's position is chosen when a status bar ")
 	TEXT("is created, so open a new window to see a change in layout."));
 
 static TAutoConsoleVariable<bool> CVarAttentionButtonGlow(
 	TEXT("AIAssistant.AttentionButtonGlow"),
 	false,
-	TEXT("Experimental. When true, the \"Ask AI\" button pulses orange while a conversation needs ")
+	TEXT("Experimental. When true, the \"Assistant\" button pulses orange while a conversation needs ")
 	TEXT("attention. The unread badge is unaffected."));
 
 namespace
@@ -112,7 +112,7 @@ namespace
 	// Size of the spot both badges occupy, which the unread badge fills.
 	constexpr float BadgeSlotSize = 16.0f;
 
-	// The badges that lead the Ask AI button. Collapses with no badge showing, so the label then
+	// The badges that lead the Assistant button. Collapses with no badge showing, so the label then
 	// sits at the button's leading edge. The unread badge fills the slot and the attention badge
 	// is centered in it, replacing the unread badge unless bAttentionBesideCount is set. One per
 	// status bar, since a widget can live in only one. The attributes hold the notifications
@@ -245,7 +245,7 @@ namespace
 
 
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AIAssistantTabName, FOnSpawnTab::CreateRaw(this, &FAIAssistantModule::OnSpawnPluginTab))
-		.SetDisplayName(LOCTEXT("FAIAssistantTabTitle", "AI Assistant"))
+		.SetDisplayName(LOCTEXT("FAIAssistantTabTitle", "Assistant"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
 		.SetIcon(FSlateIcon("AIAssistantStyle","AIAssistant.OpenPluginWindow"))
 		// Sidebar tabs stil cause some issue with the panel drawer
@@ -255,6 +255,7 @@ namespace
 	SelectedExternalAgent = UE::AIAssistant::GetSelectedExternalAgent(*UserSettings);
 	UserSettings->OnSettingChanged().AddRaw(this, &FAIAssistantModule::HandleExternalAgentSettingChanged);
 	UE::AIAssistant::OnExternalAgentApproved().AddRaw(this, &FAIAssistantModule::HandleExternalAgentApproved);
+	UE::AIAssistant::OnExternalAgentSelectionDeclined().AddRaw(this, &FAIAssistantModule::HandleExternalAgentSelectionDeclined);
 
 
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
@@ -313,6 +314,7 @@ namespace
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(AIAssistantTabName);
 
 	UE::AIAssistant::OnExternalAgentApproved().RemoveAll(this);
+	UE::AIAssistant::OnExternalAgentSelectionDeclined().RemoveAll(this);
 	if (UObjectInitialized())
 	{
 		GetMutableDefault<UAIAssistantContextUser>()->OnSettingChanged().RemoveAll(this);
@@ -511,7 +513,7 @@ void FAIAssistantModule::GenerateStatusBarPanelDrawerSummon(
 {
 	using namespace UE::AIAssistant;
 
-	// Don't offer "Ask AI" on the AI tab's own status bar.
+	// Don't offer the Assistant button on the Assistant tab's own status bar.
 	if (InParentTab->GetLayoutIdentifier().TabType == AIAssistantTabName)
 	{
 		return;
@@ -525,7 +527,7 @@ void FAIAssistantModule::GenerateStatusBarPanelDrawerSummon(
 
 	UStatusBarSubsystem::FPanelDrawerSummonButton& Button = OutSummonButtons.AddDefaulted_GetRef();
 	Button.TabId = AIAssistantTabName;
-	Button.Label = LOCTEXT("StatusBarSummonAI", "Ask AI");
+	Button.Label = LOCTEXT("StatusBarSummonAI", "Assistant");
 	Button.IconWidget = MakeAskAIBadgeWidget(WeakNotifications, bAlongsideUnreadCount);
 	Button.bChevronAfterLabel = true;
 
@@ -630,6 +632,12 @@ void FAIAssistantModule::HandleExternalAgentSettingChanged(UObject* Settings, FP
 		UE::AIAssistant::GetSelectedExternalAgent(*CastChecked<UAIAssistantContextUser>(Settings));
 	if (UE::AIAssistant::IsSameExternalAgent(Selected, SelectedExternalAgent))
 	{
+		// Other settings, such as the command of a Custom agent that is not selected, still change what the page
+		// lists. A scheduled switch tells the page once it applies, so the page never sees a selection run ahead.
+		if (!ExternalAgentRefreshTickerHandle.IsValid() && AIAssistantWebBrowserWidget.IsValid())
+		{
+			AIAssistantWebBrowserWidget->UpdateAvailableAgents();
+		}
 		return;
 	}
 	SelectedExternalAgent = MoveTemp(Selected);
@@ -639,6 +647,15 @@ void FAIAssistantModule::HandleExternalAgentSettingChanged(UObject* Settings, FP
 void FAIAssistantModule::HandleExternalAgentApproved()
 {
 	ScheduleExternalAgentRefresh(/*bOpenPanel*/ true);
+}
+
+void FAIAssistantModule::HandleExternalAgentSelectionDeclined()
+{
+	// Nothing switched, so tell the page again what runs; its selector stops waiting.
+	if (AIAssistantWebBrowserWidget.IsValid())
+	{
+		AIAssistantWebBrowserWidget->UpdateAvailableAgents();
+	}
 }
 
 void FAIAssistantModule::ScheduleExternalAgentRefresh(bool bOpenPanel)
@@ -680,6 +697,18 @@ void FAIAssistantModule::RefreshExternalAgent()
 		AIAssistantWebBrowserBox.IsValid(), LoadedAgent, WebBrowserExternalAgent,
 		UE::AIAssistant::IsExternalAgentApprovalPending(SelectedExternalAgent)))
 	{
+		// The panel keeps its agent, but the statuses can have changed, such as an agent now awaiting approval.
+		if (AIAssistantWebBrowserWidget.IsValid())
+		{
+			AIAssistantWebBrowserWidget->UpdateAvailableAgents();
+		}
+		return;
+	}
+	// A page with an agent selector switches in place and keeps its conversations. The wait for a running turn still
+	// applies, because the switch closes the agent channels. The page goes on reporting turns, so the wait is kept.
+	if (AIAssistantWebBrowserWidget.IsValid() && AIAssistantWebBrowserWidget->SwitchExternalAgentInPlace())
+	{
+		WebBrowserExternalAgent = LoadedAgent;
 		return;
 	}
 	// The engine's browser view queues game thread tasks that use it after a URL change. Game

@@ -36,4 +36,32 @@ namespace UE::AIAssistant
 			JSON_SERIALIZE_ARRAY_SERIALIZABLE("assets", Assets, FAssistantAssetRef);
 		END_JSON_SERIALIZER
 	};
+
+	// Details of an asset the frontend shows as a chip, so the chip can show the asset's type and thumbnail.
+	struct FAssistantAssetInfo : public FJsonSerializable
+	{
+		// The path the frontend asked about, unchanged, so the frontend can match the answer to its chips.
+		FString FullPath;
+		// The asset's class name (e.g. "Material").
+		FString AssetType;
+		// The asset's package thumbnail as a data:image/png;base64 URL, or empty when the asset has none.
+		FString Thumbnail;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("fullPath", FullPath);
+			JSON_SERIALIZE("assetType", AssetType);
+			JSON_SERIALIZE("thumbnail", Thumbnail);
+		END_JSON_SERIALIZER
+	};
+
+	// Asset details handed to the frontend in answer to its request for them.
+	struct FAssetInfoPayload : public FJsonSerializable
+	{
+		// Details of the requested assets that exist. Paths that name no asset are omitted.
+		TArray<FAssistantAssetInfo> Assets;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_ARRAY_SERIALIZABLE("assets", Assets, FAssistantAssetInfo);
+		END_JSON_SERIALIZER
+	};
 }

@@ -12,6 +12,7 @@
 #include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantAgentProcess.h"
+#include "AIAssistantAgentProcessDelegate.h"
 #include "AIAssistantAgentProcessHost.h"
 #include "AIAssistantBackgroundableToolCall.h"
 #include "AIAssistantConfig.h"
@@ -487,9 +488,11 @@ namespace UE::AIAssistant
 		LoadState = ELoadState::NotLoaded;
 	}
 
-	void FWebApplication::OnPageLoadComplete()
+	void FWebApplication::OnPageLoadComplete(bool bAllowAgentProcessBridge)
 	{
 		EnsureInitialized();
+		// The page polls for the bridge, so a host created after ue:ready is still found.
+		UpdateAgentProcessBinding(bAllowAgentProcessBridge);
 		bPageLoaded = true;
 
 		UE_LOGF(LogAIAssistant, Log, "Page load complete, waiting...");
@@ -1214,6 +1217,130 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnAssetInfoRequest(const TArray<FString>& AssetPaths)
+	{
+		if (!HostServices.GetAssetInfo)
+		{
+			return;
+		}
+		FAssetInfoPayload Payload;
+		for (const FString& AssetPath : AssetPaths)
+		{
+			if (TOptional<FAssistantAssetInfo> Info = HostServices.GetAssetInfo(AssetPath))
+			{
+				Payload.Assets.Add(MoveTemp(*Info));
+			}
+		}
+		if (Payload.Assets.IsEmpty())
+		{
+			return;
+		}
+		(void)WithWebApi(
+			[&Payload](FWebApi& WebApi)
+			{
+				WebApi.SetAssetInfo(Payload);
+			});
+	}
+
+	void FWebApplication::OnAgentSelect(const FString& AgentId)
+	{
+		UE_LOGF(LogAIAssistant, Display, "The assistant page selected agent \"%ls\"", *AgentId.Left(64));
+		if (HostServices.SelectAgent)
+		{
+			HostServices.SelectAgent(AgentId);
+		}
+	}
+
+	bool FWebApplication::SupportsAgentSelection() const
+	{
+		return OnAgentSelectHandle.IsSet();
+	}
+
+	TOptional<FExternalAgentLaunch> FWebApplication::GetRunningAgent() const
+	{
+		if (!AgentProcessHost.IsValid() || !AgentProcessHost->GetConfig().Agent.IsSet())
+		{
+			return {};
+		}
+		const FAgentConfig& Agent = *AgentProcessHost->GetConfig().Agent;
+		return FExternalAgentLaunch{Agent.Command, Agent.Arguments};
+	}
+
+	void FWebApplication::UpdateAvailableAgents()
+	{
+		// A page without a selector has no setAvailableAgents either.
+		if (!HostServices.GetAvailableAgents || !OnAgentSelectHandle.IsSet())
+		{
+			return;
+		}
+		const FAvailableAgents Agents = HostServices.GetAvailableAgents(GetRunningAgent());
+		// The host lists no agents for a page that may not see them.
+		if (Agents.Agents.IsEmpty())
+		{
+			return;
+		}
+		WithWebApi(
+			[&Agents](FWebApi& WebApi)
+			{
+				WebApi.SetAvailableAgents(Agents);
+			});
+	}
+
+	void FWebApplication::UpdateAgentProcessBinding(bool bAllowAgentProcessBridge)
+	{
+		// The page object checks the browser's current page on each call, so it refuses this
+		// page's calls. Agents started by an earlier page would still send their output to it,
+		// because a redirect can replace the page without a navigation callback to close them.
+		if (!bAllowAgentProcessBridge)
+		{
+			if (AgentProcessHost.IsValid())
+			{
+				UE_LOGF(LogAIAssistant, Warning, "The assistant panel loaded a page outside main_url, so agents are off until it returns to main_url");
+				AgentProcessHost->CloseAllChannels();
+			}
+			return;
+		}
+		// Create the host only once a page has loaded, because the application can be constructed
+		// during browser destruction. See UAIAssistantAgentProcessDelegate for the page calls made
+		// before then.
+		if (!AgentProcessHost.IsValid() && HostServices.CreateAgentProcessHost)
+		{
+			AgentProcessHost = HostServices.CreateAgentProcessHost();
+		}
+	}
+
+	void FWebApplication::SwitchAgentProcessHost(
+		TSharedPtr<const FConfig> BridgeConfig,
+		TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHost,
+		bool bBindCurrentPage)
+	{
+		check(IsInGameThread());
+		// Later page loads create the host from the same factory.
+		HostServices.CreateAgentProcessHost = BridgeConfig.IsValid()
+			? MoveTemp(CreateAgentProcessHost)
+			: TFunction<TUniquePtr<FAgentProcessHost>()>();
+		if (!BridgeConfig.IsValid())
+		{
+			// The page object stays bound and answers nothing, so the page must learn its channels ended.
+			if (AgentProcessHost.IsValid())
+			{
+				AgentProcessHost->EndAllChannels();
+			}
+			AgentProcessHost.Reset();
+			return;
+		}
+		if (AgentProcessHost.IsValid())
+		{
+			// The page object stays bound, and the host runs the new agent behind it.
+			AgentProcessHost->SetConfig(*BridgeConfig);
+		}
+		// Otherwise the next page load inside main_url creates the host.
+		else if (bPageLoaded && bBindCurrentPage && HostServices.CreateAgentProcessHost)
+		{
+			AgentProcessHost = HostServices.CreateAgentProcessHost();
+		}
+	}
+
 	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
 	{
 		{
@@ -1396,13 +1523,6 @@ namespace UE::AIAssistant
 			}
 		}
 
-		// Defer binding until initialization because construction can occur during browser
-		// destruction. A permanent binding also becomes available to an already-loaded page.
-		if (!AgentProcessHost.IsValid() && HostServices.CreateAgentProcessHost)
-		{
-			AgentProcessHost = HostServices.CreateAgentProcessHost();
-		}
-
 		// Register for toolset changes.
 		if (!OnToolsetRegisteredCallbackHandle.IsValid())
 		{
@@ -1422,7 +1542,9 @@ namespace UE::AIAssistant
 	void FWebApplication::RegisterForConversationUpdates()
 	{
 		if (OnConversationUpdateHandle.IsSet() && OnNotificationCountsHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet())
-			&& (!HostServices.RevealFolder || OnFolderOpenHandle.IsSet()) && (!HostServices.RevealFile || OnFileOpenHandle.IsSet()))
+			&& (!HostServices.RevealFolder || OnFolderOpenHandle.IsSet()) && (!HostServices.RevealFile || OnFileOpenHandle.IsSet())
+			&& (!HostServices.GetAssetInfo || OnAssetInfoRequestHandle.IsSet())
+			&& (!HostServices.SelectAgent || !HostServices.GetAvailableAgents || OnAgentSelectHandle.IsSet()))
 		{
 			return;
 		}
@@ -1643,6 +1765,56 @@ namespace UE::AIAssistant
 							This->OnFileOpenHandle.Emplace(HandleOrError.GetValue());
 						});
 				}
+
+				if (This->HostServices.GetAssetInfo && !This->OnAssetInfoRequestHandle.IsSet())
+				{
+					WebApi.RegisterOnAssetInfoRequest(
+						[WeakThis](TArray<FString> AssetPaths)
+						{
+							auto This = WeakThis.Pin();
+							if (!This) return;
+							This->OnAssetInfoRequest(AssetPaths);
+						}).Next([WeakThis](auto HandleOrError)
+						{
+							auto This = WeakThis.Pin();
+							if (!This) return;
+							// Older frontends have no asset details, so their chips keep the plain icon.
+							if (HandleOrError.HasError())
+							{
+								UE_LOGF(LogAIAssistant, Log, "registerOnAssetInfoRequest unavailable; asset chips show no thumbnails: %ls", *HandleOrError.GetError());
+								return;
+							}
+							This->OnAssetInfoRequestHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
+
+				if (This->HostServices.SelectAgent && This->HostServices.GetAvailableAgents && !This->OnAgentSelectHandle.IsSet())
+				{
+					WebApi.RegisterOnAgentSelect(
+						[WeakThis](FString AgentId)
+						{
+							if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+							{
+								This->OnAgentSelect(AgentId);
+							}
+						}).Next([WeakThis](TValueOrError<FWebApi::FEventCallbackHandle, FString> HandleOrError)
+						{
+							const TSharedPtr<FWebApplication> This = WeakThis.Pin();
+							if (!This)
+							{
+								return;
+							}
+							// A frontend without this callback must keep the assistant usable.
+							if (HandleOrError.HasError())
+							{
+								UE_LOGF(LogAIAssistant, Warning, "registerOnAgentSelect unavailable; an agent change reloads the assistant panel: %ls", *HandleOrError.GetError());
+								return;
+							}
+							This->OnAgentSelectHandle.Emplace(HandleOrError.GetValue());
+							// The page learns its agent from this, so send it once the page can select one.
+							This->UpdateAvailableAgents();
+						});
+				}
 			});
 	}
 
@@ -1820,6 +1992,15 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnFileOpen(*OnFileOpenHandle);
 			}
+			if (OnAssetInfoRequestHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnAssetInfoRequest(*OnAssetInfoRequestHandle);
+			}
+
+			if (OnAgentSelectHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnAgentSelect(*OnAgentSelectHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
 		OnNotificationCountsHandle.Reset();
@@ -1830,6 +2011,8 @@ namespace UE::AIAssistant
 		++HostSignInRequestRegistrationId;
 		OnFolderOpenHandle.Reset();
 		OnFileOpenHandle.Reset();
+		OnAssetInfoRequestHandle.Reset();
+		OnAgentSelectHandle.Reset();
 	}
 
 	void FWebApplication::ResetPageState()
@@ -1902,16 +2085,16 @@ namespace UE::AIAssistant
 
 	TFunction<TUniquePtr<FAgentProcessHost>()> FWebApplication::CreateAgentProcessHostFactory(
 		IWebJavaScriptExecutor& JavaScriptExecutor,
-		IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder,
+		FAgentProcessDelegateOwner& AgentProcessDelegateOwner,
 		const FConfig& Config,
 		FSimpleMulticastDelegate& UnbindDelegate,
 		TFunction<TOptional<FString>()> FindEditorMcpServers)
 	{
-		return [&JavaScriptExecutor, &JavaScriptDelegateBinder, Config, &UnbindDelegate,
+		return [&JavaScriptExecutor, &AgentProcessDelegateOwner, Config, &UnbindDelegate,
 				FindEditorMcpServers = MoveTemp(FindEditorMcpServers)]() -> TUniquePtr<FAgentProcessHost>
 			{
 				return MakeUnique<FAgentProcessHost>(
-					JavaScriptExecutor, JavaScriptDelegateBinder, Config,
+					JavaScriptExecutor, AgentProcessDelegateOwner.Get(), Config,
 					&LaunchAgentProcess, UnbindDelegate, FindEditorMcpServers);
 			};
 	}

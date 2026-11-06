@@ -130,7 +130,7 @@ void FSlateQuerier::GenerateQuery()
 	FText NameToQuery;
 	if (bIsInAssistantPanel)
 	{
-		NameToQuery = LOCTEXT("ItemName_Assistant", "the AI Assistant");
+		NameToQuery = LOCTEXT("ItemName_Assistant", "the Assistant");
 	}
 	else if (FormattedItemName.IsEmpty() && !TextUnderCursor.IsEmpty())
 	{

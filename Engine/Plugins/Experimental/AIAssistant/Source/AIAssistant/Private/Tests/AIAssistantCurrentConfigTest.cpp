@@ -12,6 +12,7 @@
 #include "AIAssistantConfig.h"
 #include "AIAssistantCurrentConfig.h"
 #include "AIAssistantExternalAgentMode.h"
+#include "AIAssistantExternalAgentResolution.h"
 #include "AIAssistantTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -62,7 +63,8 @@ void AIAssistantCurrentConfig::Define()
 		{
 			It(TEXT("Should load the configuration"), [this]
 				{
-					FConfig ExpectedConfig = FConfig::Load();
+					// Load resolves the agent, which can change main_url.
+					const FConfig ExpectedConfig = ResolveExternalAgent(FConfig::Load(), {});
 					FCurrentConfig CurrentConfig;
 					auto LoadedConfig = CurrentConfig.Load();
 					if (!TestTrue(TEXT("Config is loaded"), LoadedConfig.IsValid())) return;
@@ -109,10 +111,8 @@ void AIAssistantCurrentConfig::Define()
 					const FString ExpectedCommand = FileConfig.Agent.IsSet() ? FileConfig.Agent->Command : TEXT("/settings/agent");
 					TestEqual(TEXT("Calls"), Calls, FileConfig.Agent.IsSet() ? 0 : 1);
 					TestEqual(TEXT("Agent"), LoadedConfig->Agent.IsSet() ? LoadedConfig->Agent->Command : FString(), ExpectedCommand);
-					if (!FileConfig.Agent.IsSet())
-					{
-						TestTrue(TEXT("Mode requested"), IsExternalAgentModeRequested(LoadedConfig->MainUrl));
-					}
+					TestTrue(TEXT("Runs an agent"), IsAgentProcessHostEnabled(*LoadedConfig));
+					TestFalse(TEXT("Mode parameter"), IsExternalAgentModeRequested(LoadedConfig->MainUrl));
 				});
 		});
 
@@ -120,7 +120,8 @@ void AIAssistantCurrentConfig::Define()
 		{
 			It(TEXT("Should load the configuration"), [this]
 				{
-					FConfig ExpectedConfig = FConfig::Load();
+					// Load resolves the agent, which can change main_url.
+					const FConfig ExpectedConfig = ResolveExternalAgent(FConfig::Load(), {});
 					FCurrentConfig CurrentConfig;
 					auto LoadedConfig = CurrentConfig.GetOrLoad();
 					if (!TestTrue(TEXT("Config is loaded"), LoadedConfig.IsValid())) return;

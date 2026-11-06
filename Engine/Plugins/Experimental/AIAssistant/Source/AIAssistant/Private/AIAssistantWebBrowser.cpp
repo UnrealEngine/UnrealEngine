@@ -2,6 +2,7 @@
 
 #include "AIAssistantWebBrowser.h"
 
+#include "AIAssistantAgentProcessDelegate.h"
 #include "AIAssistantConversationNotifications.h"
 #include "AIAssistantCurrentConfig.h"
 #include "AIAssistantWebApplication.h"
@@ -32,7 +33,26 @@ using namespace UE::AIAssistant;
 class SAIAssistantWebBrowser::FJavaScriptBridge : public IWebJavaScriptDelegateBinder, public IWebJavaScriptExecutor
 {
 public:
-	explicit FJavaScriptBridge(SAIAssistantWebBrowser& InOwner) : Owner(InOwner)
+	explicit FJavaScriptBridge(SAIAssistantWebBrowser& InOwner) :
+		Owner(InOwner),
+		AgentProcessDelegateOwner(
+			*this,
+			[&InOwner]() -> bool
+			{
+				// Construct creates this bridge before the browser widget, and no page can call
+				// before the widget exists.
+				if (!InOwner.WebBrowserWidget.IsValid())
+				{
+					return false;
+				}
+				// The CEF window's GetUrl() returns the main-frame URL that CEF last reported
+				// through OnAddressChange, which it does when a navigation commits, including one
+				// that ended in a redirect, so it names the page whose scripts are calling. The
+				// commit and the page call reach the editor through different CEF messages. This
+				// relies on Chromium committing a navigation before the new document's scripts run.
+				return InOwner.IsAgentProcessBridgePage(InOwner.WebBrowserWidget->GetUrl());
+			},
+			InOwner.CurrentConfig->OnPreExit())
 	{
 	}
 
@@ -54,8 +74,17 @@ public:
 		Owner.WebBrowserWidget->UnbindUObject(Name, Object, bIsPermanent);
 	}
 
+	FAgentProcessDelegateOwner& GetAgentProcessDelegateOwner()
+	{
+		return AgentProcessDelegateOwner;
+	}
+
 private:
 	SAIAssistantWebBrowser& Owner;
+	// One page object serves every agent host of this browser window. Its binding is permanent and
+	// cannot be taken off a loaded page, so it lives as long as this bridge. The browser widget
+	// outlives the bridge, so the unbind on destruction still reaches it.
+	FAgentProcessDelegateOwner AgentProcessDelegateOwner;
 };
 
 
@@ -148,6 +177,11 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	// With the default, FCEFWebBrowserWindow::NotifyDocumentError loads its own error HTML after a load error.
 	FCreateBrowserWindowSettings WebBrowserWindowSettings;
 	WebBrowserWindowSettings.bShowErrorMessage = false;
+	// Bind objects, which include the agent process bridge, to the main frame only. A cross-origin frame
+	// inside the page, such as embedded third-party content, then cannot reach them. A same-origin frame
+	// still can, through window.parent, so the assistant's pages must not embed same-origin pages from
+	// outside main_url.
+	WebBrowserWindowSettings.bJSBindingsInMainFrameOnly = true;
 	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserModule.GetSingleton()->CreateBrowserWindow(WebBrowserWindowSettings);
 	if (!WebBrowserWindow.IsValid())
 	{
@@ -427,7 +461,10 @@ void SAIAssistantWebBrowser::HandlePageLoadCompleted(EWebBrowserDocumentState Do
 		return;
 	}
 	PageLoadState = EPageLoadState::Loaded;
-	WithWebApplication([](TSharedRef<FWebApplication> WebApplication) { WebApplication->OnPageLoadComplete(); });
+	// Allow the agent bridge only on the assistant's own pages, because a redirect can land elsewhere without a
+	// navigation the policy sees.
+	const bool bAllowAgentProcessBridge = IsAgentProcessBridgePage(WebBrowserWidget.IsValid() ? WebBrowserWidget->GetUrl() : FString());
+	WithWebApplication([bAllowAgentProcessBridge](TSharedRef<FWebApplication> WebApplication) { WebApplication->OnPageLoadComplete(bAllowAgentProcessBridge); });
 	TrySelectDesiredConversation();
 	// Set keyboard focus. This makes sure that a blinking cursor will appear in text
 	// boxes that are clicked on. Without this, this isn't always the case.
@@ -532,13 +569,63 @@ TSharedPtr<FWebApplication> SAIAssistantWebBrowser::CreateWebApplication()
 	FString DevOptionsRawJson = Config.IsValid() ? Config->DevOptionsRawJson : FString();
 	// Use the same configuration snapshot for process creation, navigation restrictions and the page URL.
 	FWebHostServices ApplicationHostServices = HostServices;
+	if (ApplicationHostServices.SelectAgent)
+	{
+		// Only the assistant's own pages may pick an agent. Any other page the panel shows could
+		// otherwise move it to an external agent, whose process bridge the page would then drive.
+		// The application can be created while this widget is being destroyed, and can outlive it.
+		TWeakPtr<SAIAssistantWebBrowser> WeakThis;
+		if (DoesSharedInstanceExist())
+		{
+			WeakThis = StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared());
+		}
+		ApplicationHostServices.SelectAgent =
+			[WeakThis, SelectAgent = MoveTemp(ApplicationHostServices.SelectAgent)](const FString& AgentId)
+			{
+				const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin();
+				if (!This.IsValid())
+				{
+					return;
+				}
+				const FString Url = This->WebBrowserWidget.IsValid() ? This->WebBrowserWidget->GetUrl() : FString();
+				if (!IsAgentSelectionAllowed(This->CurrentConfig->GetOrLoad().Get(), Url))
+				{
+					UE_LOGF(LogAIAssistant, Warning, "Ignored an agent selection from %ls, which is outside main_url", *Url);
+					return;
+				}
+				SelectAgent(AgentId);
+			};
+	}
+	if (ApplicationHostServices.GetAvailableAgents)
+	{
+		// The list names local programs and settings, so only the assistant's own pages get it.
+		TWeakPtr<SAIAssistantWebBrowser> WeakThis;
+		if (DoesSharedInstanceExist())
+		{
+			WeakThis = StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared());
+		}
+		ApplicationHostServices.GetAvailableAgents =
+			[WeakThis, GetAvailableAgents = MoveTemp(ApplicationHostServices.GetAvailableAgents)](
+				const TOptional<FExternalAgentLaunch>& RunningAgent) -> FAvailableAgents
+			{
+				const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin();
+				if (!This.IsValid())
+				{
+					return {};
+				}
+				const FString Url = This->WebBrowserWidget.IsValid() ? This->WebBrowserWidget->GetUrl() : FString();
+				if (!IsAgentSelectionAllowed(This->CurrentConfig->GetOrLoad().Get(), Url))
+				{
+					return {};
+				}
+				return GetAvailableAgents(RunningAgent);
+			};
+	}
 	AgentProcessBridgeConfig.Reset();
 	if (Config.IsValid() && IsAgentProcessHostEnabled(*Config))
 	{
 		AgentProcessBridgeConfig = Config;
-		ApplicationHostServices.CreateAgentProcessHost = FWebApplication::CreateAgentProcessHostFactory(
-			*JavaScriptBridge, *JavaScriptBridge, *Config, CurrentConfig->OnPreExit(),
-			HostServices.FindEditorMcpServers);
+		ApplicationHostServices.CreateAgentProcessHost = MakeAgentProcessHostFactory(*Config);
 	}
 	return FWebApplication::Create(
 		FWebApplication::CreateWebApiFactory(*JavaScriptBridge, *JavaScriptBridge, CurrentConfig->OnPreExit()),
@@ -550,6 +637,62 @@ TSharedPtr<const FConfig> SAIAssistantWebBrowser::GetAgentProcessBridgeConfig() 
 {
 	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
 	return AgentProcessBridgeConfig;
+}
+
+TFunction<TUniquePtr<FAgentProcessHost>()> SAIAssistantWebBrowser::MakeAgentProcessHostFactory(const FConfig& Config)
+{
+	return FWebApplication::CreateAgentProcessHostFactory(
+		*JavaScriptBridge, JavaScriptBridge->GetAgentProcessDelegateOwner(), Config, CurrentConfig->OnPreExit(),
+		HostServices.FindEditorMcpServers);
+}
+
+bool SAIAssistantWebBrowser::IsAgentProcessBridgePage(const FString& Url) const
+{
+	const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
+	return BridgeConfig.IsValid() && IsMainPageUrl(BridgeConfig->MainUrl, Url);
+}
+
+bool SAIAssistantWebBrowser::SwitchExternalAgentInPlace()
+{
+	check(IsInGameThread());
+	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+	if (!MaybeWebApplication.IsValid() || !MaybeWebApplication->SupportsAgentSelection())
+	{
+		return false;
+	}
+	// The caller has just loaded the configuration that resolves the selected agent.
+	const TSharedPtr<const FConfig> Config = CurrentConfig->GetOrLoad();
+	// A page outside the new main_url could never use the agent, so a new browser loads main_url instead.
+	const FString Url = WebBrowserWidget.IsValid() ? WebBrowserWidget->GetUrl() : FString();
+	if (Config.IsValid() && IsAgentProcessHostEnabled(*Config) && !IsMainPageUrl(Config->MainUrl, Url))
+	{
+		return false;
+	}
+	TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHost;
+	AgentProcessBridgeConfig.Reset();
+	if (Config.IsValid() && IsAgentProcessHostEnabled(*Config))
+	{
+		AgentProcessBridgeConfig = Config;
+		CreateAgentProcessHost = MakeAgentProcessHostFactory(*Config);
+	}
+	UE_LOGF(
+		LogAIAssistant, Display, "Switching the assistant panel in place to %ls",
+		AgentProcessBridgeConfig.IsValid() ? *AgentProcessBridgeConfig->Agent->Command : TEXT("the assistant service"));
+	const bool bBindCurrentPage = IsAgentProcessBridgePage(Url);
+	// The page changes mode when it is told, so it must find the editor already switched.
+	MaybeWebApplication->SwitchAgentProcessHost(AgentProcessBridgeConfig, MoveTemp(CreateAgentProcessHost), bBindCurrentPage);
+	MaybeWebApplication->UpdateAvailableAgents();
+	return true;
+}
+
+void SAIAssistantWebBrowser::UpdateAvailableAgents()
+{
+	WithWebApplication(
+		[](TSharedRef<FWebApplication> WebApplication) -> void
+		{
+			WebApplication->UpdateAvailableAgents();
+		},
+		false);
 }
 
 void SAIAssistantWebBrowser::EnsureWebApplication()

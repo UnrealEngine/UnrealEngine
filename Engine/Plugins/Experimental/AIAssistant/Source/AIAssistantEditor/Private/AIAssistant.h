@@ -116,10 +116,13 @@ private:
 	TSharedRef<SDockTab> OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs);
 	TSharedRef<SAIAssistantWebBrowser> CreateWebBrowserWidget();
 
-	// Settings changes and approvals schedule a configuration reload. Browser replacement waits
-	// for the running turn or the inactivity timeout and requires a different resolved agent.
+	// Settings changes and approvals schedule a configuration reload. The switch waits for the
+	// running turn or the inactivity timeout and requires a different resolved agent. A page with an
+	// agent selector switches in place; any other page gets a new browser.
 	void HandleExternalAgentSettingChanged(UObject* Settings, FPropertyChangedEvent& PropertyChangedEvent);
 	void HandleExternalAgentApproved();
+	// The user declined the page's agent selection, or the editor ignored it.
+	void HandleExternalAgentSelectionDeclined();
 	void ScheduleExternalAgentRefresh(bool bOpenPanel);
 	void RefreshExternalAgent();
 
@@ -140,7 +143,8 @@ private:
 	TSharedPtr<SBox> AIAssistantWebBrowserBox;
 	// The agent the settings selected at the last check, so other setting changes leave the panel alone.
 	TOptional<UE::AIAssistant::FExternalAgentLaunch> SelectedExternalAgent;
-	// The agent the current browser runs, so a change that resolves the same agent leaves the page alone.
+	// The agent the current browser runs, so a change that resolves the same agent leaves the page alone. An in-place
+	// switch updates it.
 	TOptional<UE::AIAssistant::FExternalAgentLaunch> WebBrowserExternalAgent;
 	FTSTicker::FDelegateHandle ExternalAgentRefreshTickerHandle;
 	bool bOpenPanelOnExternalAgentRefresh = false;

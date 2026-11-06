@@ -99,14 +99,25 @@ BEGIN_DEFINE_SPEC(FAIAssistantAgentProcessHostTest,
 				};
 			}
 			Host = MakeUnique<FAgentProcessHost>(
-				Executor, Binder, MoveTemp(Config), ProcessFactory.Get(), UnbindDelegate,
-				MoveTemp(FindEditorMcpServers));
+				Executor, AgentProcessDelegateOwner.Get(), MoveTemp(Config), ProcessFactory.Get(),
+				UnbindDelegate, MoveTemp(FindEditorMcpServers));
 
 			if (const FFakeWebJavaScriptDelegateBinder::BoundObject* Bound =
 					Binder.BoundObjects.Find(UAIAssistantAgentProcessDelegate::Name))
 			{
 				PageObject = Cast<UAIAssistantAgentProcessDelegate>(Bound->Object.Get());
 			}
+		}
+
+		// Make another host on the same browser window, as the panel does when it returns to
+		// external agent mode.
+		TUniquePtr<FAgentProcessHost> CreateHost()
+		{
+			FConfig Config;
+			Config.Agent.Emplace().Command = ConfiguredCommand;
+			return MakeUnique<FAgentProcessHost>(
+				Executor, AgentProcessDelegateOwner.Get(), MoveTemp(Config), ProcessFactory.Get(),
+				UnbindDelegate);
 		}
 
 		// Check PageObject before invoking the page's delegate methods.
@@ -174,12 +185,16 @@ BEGIN_DEFINE_SPEC(FAIAssistantAgentProcessHostTest,
 		FFakeWebJavaScriptExecutor Executor;
 		FFakeWebJavaScriptDelegateBinder Binder;
 		FSimpleMulticastDelegate UnbindDelegate;
+		// Stands in for the browser's check of the page it shows now.
+		bool bCurrentPageAllowed = true;
+		FAgentProcessDelegateOwner AgentProcessDelegateOwner{
+			Binder, [this]() -> bool { return bCurrentPageAllowed; }, UnbindDelegate};
 		FFakeAgentProcessFactory ProcessFactory;
 		TOptional<FString> EditorMcpServers;
 		int32 NumFindEditorMcpServersCalls = 0;
 		TUniquePtr<FAgentProcessHost> Host;
 
-		// Null if the host did not bind the delegate.
+		// Null if the delegate was not bound.
 		UAIAssistantAgentProcessDelegate* PageObject = nullptr;
 	};
 END_DEFINE_SPEC(FAIAssistantAgentProcessHostTest)
@@ -189,7 +204,7 @@ void FAIAssistantAgentProcessHostTest::Define()
 {
 	Describe(TEXT("Unbind delegate"), [this]() -> void
 	{
-		It(TEXT("Binds the page object permanently, so it outlives page navigation"), [this]() -> void
+		It(TEXT("Binds the page object permanently, so navigation cannot leak it"), [this]() -> void
 		{
 			FHarness Harness;
 			const FFakeWebJavaScriptDelegateBinder::BoundObject* Bound =
@@ -198,6 +213,7 @@ void FAIAssistantAgentProcessHostTest::Define()
 			{
 				TestTrue(TEXT("IsPermanent"), Bound->bIsPermanent);
 			}
+			TestEqual(TEXT("NumBinds"), Harness.Binder.NumBinds, 1);
 		});
 
 		It(TEXT("Unbinds the page object and ends every agent before the host is destroyed"),
@@ -909,6 +925,287 @@ void FAIAssistantAgentProcessHostTest::Define()
 			TestEqual(
 				TEXT("NumCloseCallsOnNewAgent"),
 				Harness.ProcessFactory.LastLaunched().NumCloseCalls, 0);
+		});
+	});
+
+	Describe(TEXT("Current page"), [this]() -> void
+	{
+		It(TEXT("Ignores page calls while the browser shows a page that may not use agents"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.bCurrentPageAllowed = false;
+			Harness.Open(TEXT("1"));
+			Harness.Environment(TEXT("2"));
+			Harness.Write(TEXT("channel"), TEXT("ignored"));
+			Harness.Close(TEXT("channel"));
+			TestEqual(
+				TEXT("NumRequestedCommands"), Harness.ProcessFactory.RequestedCommands.Num(), 0);
+			TestEqual(TEXT("NumEvents"), Harness.Events().Num(), 0);
+			TestTrue(
+				TEXT("IsBound"),
+				Harness.Binder.BoundObjects.Contains(UAIAssistantAgentProcessDelegate::Name));
+			TestEqual(TEXT("NumUnbinds"), Harness.Binder.NumUnbinds, 0);
+		});
+
+		It(TEXT("Answers the first page calls on an allowed page without waiting for its load"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("has no editor tools"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+			// Nothing tells the host that the page has loaded before the page calls.
+			Harness.Environment(TEXT("1"));
+			Harness.Open(TEXT("2"));
+			TestEqual(
+				TEXT("NumEnvironmentEvents"), Harness.EventsOfKind(TEXT("environment")).Num(), 1);
+			TestEqual(TEXT("NumOpenedEvents"), Harness.EventsOfKind(TEXT("opened")).Num(), 1);
+		});
+
+		It(TEXT("Answers page calls once the browser shows an allowed page"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("has no editor tools"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+			Harness.bCurrentPageAllowed = false;
+			Harness.Environment(TEXT("1"));
+			TestEqual(TEXT("NumEventsWhileNotAllowed"), Harness.Events().Num(), 0);
+
+			Harness.bCurrentPageAllowed = true;
+			Harness.Environment(TEXT("2"));
+			const TArray<FAgentProcessEvent> Replies = Harness.EventsOfKind(TEXT("environment"));
+			if (TestEqual(TEXT("NumEnvironmentEvents"), Replies.Num(), 1))
+			{
+				TestEqual(TEXT("requestId"), OrEmpty(Replies[0].RequestId), TEXT("2"));
+			}
+		});
+
+		It(TEXT("Ends agents instead of sending their output to a page that may not use agents"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("1"));
+			if (!TestEqual(TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), 1))
+			{
+				return;
+			}
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Agent.PushOutput({'o', 'k'});
+
+			// A redirect replaces the page, and its scripts run before its load completes.
+			Harness.bCurrentPageAllowed = false;
+			Harness.Host->FlushOutput();
+			TestEqual(TEXT("NumOutputEvents"), Harness.EventsOfKind(TEXT("output")).Num(), 0);
+			TestEqual(TEXT("NumCloseCalls"), Agent.NumCloseCalls, 1);
+		});
+
+		It(TEXT("Ignores page calls once the page changes without a navigation callback"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("1"));
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.EventsOfKind(TEXT("opened"));
+			if (!TestEqual(TEXT("NumOpenedEvents"), OpenEvents.Num(), 1))
+			{
+				return;
+			}
+			const FString ChannelId = OrEmpty(OpenEvents[0].ChannelId);
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+
+			// A redirect replaces the page, and only the browser's current URL shows it.
+			Harness.bCurrentPageAllowed = false;
+			Harness.Environment(TEXT("2"));
+			Harness.Open(TEXT("3"));
+			Harness.Write(ChannelId, TEXT("ignored"));
+			Harness.Close(ChannelId);
+			TestEqual(
+				TEXT("NumEnvironmentEvents"), Harness.EventsOfKind(TEXT("environment")).Num(), 0);
+			TestEqual(TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), 1);
+			TestTrue(TEXT("WrittenBytes"), Agent.WrittenBytes.IsEmpty());
+			TestEqual(TEXT("NumCloseCalls"), Agent.NumCloseCalls, 0);
+		});
+	});
+
+	Describe(TEXT("Shared page object"), [this]() -> void
+	{
+		It(TEXT("Leaves the page object bound and inert when the host is destroyed"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Host.Reset();
+			TestTrue(
+				TEXT("IsBound"),
+				Harness.Binder.BoundObjects.Contains(UAIAssistantAgentProcessDelegate::Name));
+			TestEqual(TEXT("NumUnbinds"), Harness.Binder.NumUnbinds, 0);
+
+			Harness.Open(TEXT("1"));
+			Harness.Environment(TEXT("2"));
+			Harness.Write(TEXT("channel"), TEXT("ignored"));
+			Harness.Close(TEXT("channel"));
+			TestEqual(
+				TEXT("NumRequestedCommands"), Harness.ProcessFactory.RequestedCommands.Num(), 0);
+			TestEqual(TEXT("NumEvents"), Harness.Events().Num(), 0);
+		});
+
+		It(TEXT("Attaches a new host to the same page object"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Host.Reset();
+			Harness.Host = Harness.CreateHost();
+			const FFakeWebJavaScriptDelegateBinder::BoundObject* Bound =
+				Harness.Binder.BoundObjects.Find(UAIAssistantAgentProcessDelegate::Name);
+			if (!TestNotNull(TEXT("Bound"), Bound))
+			{
+				return;
+			}
+			TestTrue(TEXT("SameObject"), Bound->Object.Get() == Harness.PageObject);
+			TestEqual(TEXT("NumBinds"), Harness.Binder.NumBinds, 1);
+
+			Harness.Open(TEXT("1"));
+			TestEqual(TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), 1);
+		});
+
+		It(TEXT("Keeps the newer host attached when an older host is destroyed"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			TUniquePtr<FAgentProcessHost> NextHost = Harness.CreateHost();
+			Harness.Host.Reset();
+
+			Harness.Open(TEXT("1"));
+			TestEqual(TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), 1);
+			TestEqual(TEXT("NumOpenedEvents"), Harness.EventsOfKind(TEXT("opened")).Num(), 1);
+		});
+
+		It(TEXT("Ends an older host's agents once a newer host attaches"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("1"));
+			if (!TestEqual(TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), 1))
+			{
+				return;
+			}
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Agent.PushOutput({'o', 'k'});
+
+			// The page's writes and closes now reach only the newer host.
+			TUniquePtr<FAgentProcessHost> NextHost = Harness.CreateHost();
+			Harness.Host->FlushOutput();
+			TestEqual(TEXT("NumOutputEvents"), Harness.EventsOfKind(TEXT("output")).Num(), 0);
+			TestEqual(TEXT("NumCloseCalls"), Agent.NumCloseCalls, 1);
+		});
+	});
+
+	Describe(TEXT("SetConfig"), [this]() -> void
+	{
+		It(TEXT("Ends the previous agent's channels and starts and names the new agent"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			// Each agent's first environment request warns once, and the switch starts a new agent.
+			AddExpectedMessage(
+				TEXT("has no editor tools"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/2, /*IsRegex=*/false);
+			const TOptional<FString> PreviousKey = Harness.AgentKey();
+			Harness.Open(TEXT("8"));
+			FFakeAgentProcess& PreviousAgent = Harness.ProcessFactory.LastLaunched();
+
+			FConfig Config;
+			Config.Agent.Emplace().Command = TEXT("run-other-agent");
+			Harness.Host->SetConfig(MoveTemp(Config));
+			TestEqual(TEXT("NumCloseCalls"), PreviousAgent.NumCloseCalls, 1);
+			// The page stays, so it must learn that its channel ended.
+			TestEqual(TEXT("NumExited"), Harness.EventsOfKind(TEXT("exited")).Num(), 1);
+			TestTrue(
+				TEXT("IsBound"),
+				Harness.Binder.BoundObjects.Contains(UAIAssistantAgentProcessDelegate::Name));
+
+			Harness.Executor.ExecutedJavaScriptText.Reset();
+			const TOptional<FString> NextKey = Harness.AgentKey();
+			TestTrue(TEXT("HasAgentKey"), NextKey.IsSet());
+			TestNotEqual(TEXT("AgentKey"), NextKey.Get(FString()), PreviousKey.Get(FString()));
+
+			Harness.Open(TEXT("9"));
+			if (TestEqual(
+					TEXT("NumRequestedCommands"), Harness.ProcessFactory.RequestedCommands.Num(), 2))
+			{
+				TestEqual(
+					TEXT("RequestedCommands[1]"), Harness.ProcessFactory.RequestedCommands[1],
+					FString(TEXT("run-other-agent")));
+			}
+		});
+
+		It(TEXT("Sends all output of an agent that has exited and its exit code"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("8"));
+			FFakeAgentProcess& PreviousAgent = Harness.ProcessFactory.LastLaunched();
+			TArray<uint8> Output;
+			Output.Init('x', FAgentProcessHost::MaxOutputBytesPerFlush + 1);
+			PreviousAgent.PushOutput(Output);
+			PreviousAgent.PushExit(3);
+
+			FConfig Config;
+			Config.Agent.Emplace().Command = TEXT("run-other-agent");
+			Harness.Host->SetConfig(MoveTemp(Config));
+			int32 NumOutputBytes = 0;
+			for (const FAgentProcessEvent& Event : Harness.EventsOfKind(TEXT("output")))
+			{
+				TArray<uint8> Bytes;
+				if (TestTrue(TEXT("Decodes"), FBase64::Decode(Event.Base64.Get(FString()), Bytes)))
+				{
+					TestFalse(TEXT("OnlyAgentOutput"), Bytes.ContainsByPredicate([](uint8 Byte) { return Byte != 'x'; }));
+					NumOutputBytes += Bytes.Num();
+				}
+			}
+			TestEqual(TEXT("NumOutputBytes"), NumOutputBytes, Output.Num());
+			const TArray<FAgentProcessEvent> Exits = Harness.EventsOfKind(TEXT("exited"));
+			if (TestEqual(TEXT("NumExited"), Exits.Num(), 1))
+			{
+				TestEqual(TEXT("ExitCode"), Exits[0].Code.Get(0), 3);
+			}
 		});
 	});
 }

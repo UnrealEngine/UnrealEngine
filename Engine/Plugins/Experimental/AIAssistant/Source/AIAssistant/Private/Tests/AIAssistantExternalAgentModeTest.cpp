@@ -129,12 +129,12 @@ void FAIAssistantExternalAgentModeTest::Define()
 				TEXT("IsAgentProcessHostEnabled"), IsAgentProcessHostEnabled(Config));
 		});
 
-		It(TEXT("Returns false for an agent without the mode"), [this]() -> void
+		It(TEXT("Returns true for an agent without the mode parameter"), [this]() -> void
 		{
 			FConfig Config;
 			Config.MainUrl = TEXT("https://localhost/assistant");
 			SetAgent(Config, TEXT("run-agent"));
-			TestFalse(
+			TestTrue(
 				TEXT("IsAgentProcessHostEnabled"), IsAgentProcessHostEnabled(Config));
 		});
 
@@ -143,6 +143,121 @@ void FAIAssistantExternalAgentModeTest::Define()
 			const FConfig Config = FConfig::Load(FString());
 			TestFalse(
 				TEXT("IsAgentProcessHostEnabled"), IsAgentProcessHostEnabled(Config));
+		});
+
+		It(TEXT("Returns false for an agent on a remote HTTP main_url"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("http://example.com/assistant");
+			SetAgent(Config, TEXT("run-agent"));
+			TestFalse(
+				TEXT("IsAgentProcessHostEnabled"), IsAgentProcessHostEnabled(Config));
+		});
+	});
+
+	Describe(TEXT("CanMainUrlUseAgents"), [this]() -> void
+	{
+		It(TEXT("Allows HTTPS and HTTP from this machine"), [this]() -> void
+		{
+			TestTrue(TEXT("Https"), CanMainUrlUseAgents(TEXT("https://example.com/assistant")));
+			TestTrue(TEXT("UppercaseHttps"), CanMainUrlUseAgents(TEXT("HTTPS://example.com/assistant")));
+			TestFalse(TEXT("File"), CanMainUrlUseAgents(TEXT("file:///C:/assistant/index.html")));
+			TestFalse(TEXT("LocalhostFile"), CanMainUrlUseAgents(TEXT("file://localhost/C:/assistant/index.html")));
+			TestTrue(TEXT("Localhost"), CanMainUrlUseAgents(TEXT("http://localhost:4200/assistant")));
+			TestTrue(TEXT("UppercaseLocalhost"), CanMainUrlUseAgents(TEXT("http://LOCALHOST/assistant")));
+			TestTrue(TEXT("Loopback"), CanMainUrlUseAgents(TEXT("http://127.0.0.1:4200/assistant")));
+		});
+
+		It(TEXT("Refuses HTTP from other hosts, files and other schemes"), [this]() -> void
+		{
+			TestFalse(TEXT("RemoteHttp"), CanMainUrlUseAgents(TEXT("http://example.com/assistant")));
+			TestFalse(TEXT("UppercaseRemoteHttp"), CanMainUrlUseAgents(TEXT("HTTP://example.com/assistant")));
+			TestFalse(TEXT("LocalhostPrefix"), CanMainUrlUseAgents(TEXT("http://localhost.example.com/assistant")));
+			TestFalse(TEXT("LoopbackPrefix"), CanMainUrlUseAgents(TEXT("http://127.0.0.1.example.com/assistant")));
+			TestFalse(TEXT("UserInfo"), CanMainUrlUseAgents(TEXT("http://localhost:pw@example.com/assistant")));
+			TestFalse(TEXT("UserInfoWithoutPassword"), CanMainUrlUseAgents(TEXT("http://localhost@example.com/assistant")));
+			TestFalse(TEXT("NetworkShare"), CanMainUrlUseAgents(TEXT("file://server/share/assistant.html")));
+			TestFalse(TEXT("UncNetworkShare"), CanMainUrlUseAgents(TEXT("file:////server/share/assistant.html")));
+			TestFalse(TEXT("BackslashNetworkShare"), CanMainUrlUseAgents(TEXT("file:///\\\\server\\share\\assistant.html")));
+			TestFalse(TEXT("LocalhostNetworkShare"), CanMainUrlUseAgents(TEXT("file://localhost//server/share/assistant.html")));
+			TestFalse(TEXT("EscapedNetworkShare"), CanMainUrlUseAgents(TEXT("file:///%5C%5Cserver/share/assistant.html")));
+			TestFalse(TEXT("EmptyFilePath"), CanMainUrlUseAgents(TEXT("file:///")));
+			TestFalse(TEXT("Ftp"), CanMainUrlUseAgents(TEXT("ftp://example.com/assistant")));
+			TestFalse(TEXT("Empty"), CanMainUrlUseAgents(FString()));
+		});
+	});
+
+	Describe(TEXT("IsMainPageUrl"), [this]() -> void
+	{
+		const FString MainUrl = TEXT("https://assistant.example/embed-view/assistant/?force_v2=1");
+
+		It(TEXT("Accepts pages inside the main page's directory on its site"), [this, MainUrl]() -> void
+		{
+			for (const TCHAR* Url : {
+					TEXT("https://assistant.example/embed-view/assistant/unreal-engine/conversation/1"),
+					TEXT("https://assistant.example/embed-view/assistant"),
+					TEXT("https://ASSISTANT.example/embed-view/assistant/")})
+			{
+				TestTrue(Url, IsMainPageUrl(MainUrl, Url));
+			}
+		});
+
+		It(TEXT("Rejects other directories, sites and schemes"), [this, MainUrl]() -> void
+		{
+			for (const TCHAR* Url : {
+					TEXT("https://assistant.example/embed-view/documentation/page"),
+					TEXT("https://assistant.example/EMBED-VIEW/assistant/"),
+					TEXT("https://elsewhere.example/embed-view/assistant/"),
+					TEXT("http://assistant.example/embed-view/assistant/"),
+					TEXT("about:blank"),
+					TEXT("")})
+			{
+				TestFalse(Url, IsMainPageUrl(MainUrl, Url));
+			}
+		});
+
+		It(TEXT("Applies the directory rule to a secure scheme written in capitals"), [this]() -> void
+		{
+			const FString CapitalMainUrl = TEXT("HTTPS://assistant.example/embed-view/assistant/");
+			TestTrue(TEXT("Inside"), IsMainPageUrl(CapitalMainUrl, TEXT("https://assistant.example/embed-view/assistant/page")));
+			TestFalse(TEXT("Outside"), IsMainPageUrl(CapitalMainUrl, TEXT("https://assistant.example/community/forums")));
+		});
+
+		It(TEXT("Accepts only the main page itself outside the web"), [this]() -> void
+		{
+			const FString FileMainUrl = TEXT("file:///C:/assistant/embed.html?force_v2=1");
+			TestTrue(TEXT("MainPage"), IsMainPageUrl(FileMainUrl, TEXT("file:///C:/assistant/embed.html#chat")));
+			TestFalse(TEXT("OtherFile"), IsMainPageUrl(FileMainUrl, TEXT("file:///C:/assistant/other.html")));
+			TestFalse(TEXT("OtherCase"), IsMainPageUrl(FileMainUrl, TEXT("file:///C:/assistant/EMBED.html")));
+			TestTrue(TEXT("DriveLetterCase"), IsMainPageUrl(FileMainUrl, TEXT("file:///c:/assistant/embed.html")));
+			TestTrue(TEXT("LowerCaseDriveInMainUrl"),
+				IsMainPageUrl(TEXT("file:///c:/assistant/embed.html"), TEXT("file:///C:/assistant/embed.html")));
+			TestTrue(TEXT("SchemeCase"), IsMainPageUrl(FileMainUrl, TEXT("FILE:///C:/assistant/embed.html")));
+		});
+	});
+
+	Describe(TEXT("IsAgentSelectionAllowed"), [this]() -> void
+	{
+		It(TEXT("Allows only the assistant's own pages to select an agent"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://assistant.example/embed-view/assistant/");
+			TestTrue(
+				TEXT("Inside"),
+				IsAgentSelectionAllowed(&Config, TEXT("https://assistant.example/embed-view/assistant/unreal-engine")));
+			TestFalse(
+				TEXT("OtherSite"), IsAgentSelectionAllowed(&Config, TEXT("https://elsewhere.example/embed-view/assistant/")));
+			TestFalse(
+				TEXT("OtherDirectory"),
+				IsAgentSelectionAllowed(&Config, TEXT("https://assistant.example/community/forums")));
+			TestFalse(TEXT("Blank"), IsAgentSelectionAllowed(&Config, TEXT("about:blank")));
+		});
+
+		It(TEXT("Refuses every page without a configuration"), [this]() -> void
+		{
+			TestFalse(
+				TEXT("NoConfig"),
+				IsAgentSelectionAllowed(nullptr, TEXT("https://assistant.example/embed-view/assistant/")));
 		});
 	});
 
@@ -156,11 +271,10 @@ void FAIAssistantExternalAgentModeTest::Define()
 			return Config;
 		};
 
-		It(TEXT("Allows anything in a panel without the bridge"), [this]() -> void
+		It(TEXT("Allows anything in a panel without the bridge, whatever the URL asks for"), [this]() -> void
 		{
 			FConfig Config;
-			Config.MainUrl = TEXT("https://assistant.example/embed");
-			SetAgent(Config, TEXT("run-agent"));
+			Config.MainUrl = TEXT("https://assistant.example/embed?externalAgent=1");
 			TestEqual(
 				TEXT("OtherSite"),
 				static_cast<int32>(
@@ -270,38 +384,30 @@ void FAIAssistantExternalAgentModeTest::Define()
 				static_cast<int32>(EMainFrameNavigation::OpenInSystemBrowser));
 		});
 
-		It(TEXT("Allows only the main page when it is a local file"), [this]() -> void
+		It(TEXT("Gives a local file no bridge, and matches only its own page"), [this]() -> void
 		{
 			FConfig Config;
 			Config.MainUrl = TEXT("file:///C:/assistant/embed.html?externalAgent=1");
 			SetAgent(Config, TEXT("run-agent"));
-			TestEqual(
+			TestFalse(TEXT("Bridge"), IsAgentProcessHostEnabled(Config));
+			TestTrue(
 				TEXT("MainPage"),
-				static_cast<int32>(
-					GetMainFrameNavigation(Config, TEXT("file:///C:/assistant/embed.html#chat"))),
-				static_cast<int32>(EMainFrameNavigation::Allow));
-			TestEqual(
-				TEXT("OtherFile"),
-				static_cast<int32>(
-					GetMainFrameNavigation(Config, TEXT("file:///C:/Downloads/page.html"))),
-				static_cast<int32>(EMainFrameNavigation::Refuse));
+				IsMainPageUrl(Config.MainUrl, TEXT("file:///C:/assistant/embed.html#chat")));
+			TestFalse(
+				TEXT("OtherFile"), IsMainPageUrl(Config.MainUrl, TEXT("file:///C:/Downloads/page.html")));
 		});
 
-		It(TEXT("Allows only the main page when it is a local file with a host"), [this]() -> void
+		It(TEXT("Gives a local file with a host no bridge, and matches only its own page"), [this]() -> void
 		{
 			FConfig Config;
 			Config.MainUrl = TEXT("file://localhost/C:/assistant/embed.html?externalAgent=1");
 			SetAgent(Config, TEXT("run-agent"));
-			TestEqual(
+			TestFalse(TEXT("Bridge"), IsAgentProcessHostEnabled(Config));
+			TestTrue(
 				TEXT("MainPage"),
-				static_cast<int32>(GetMainFrameNavigation(
-					Config, TEXT("file://localhost/C:/assistant/embed.html#chat"))),
-				static_cast<int32>(EMainFrameNavigation::Allow));
-			TestEqual(
-				TEXT("OtherFile"),
-				static_cast<int32>(GetMainFrameNavigation(
-					Config, TEXT("file://localhost/C:/Downloads/page.html"))),
-				static_cast<int32>(EMainFrameNavigation::Refuse));
+				IsMainPageUrl(Config.MainUrl, TEXT("file://localhost/C:/assistant/embed.html#chat")));
+			TestFalse(
+				TEXT("OtherFile"), IsMainPageUrl(Config.MainUrl, TEXT("file://localhost/C:/Downloads/page.html")));
 		});
 
 		It(TEXT("Refuses any other scheme"), [this, MakeBridgedConfig]() -> void
