@@ -266,7 +266,7 @@ namespace UE::ControlRig::Promises
 		return Element.IsSet() ? TArray<FRigElementKey>({ *Element }) : TArray<FRigElementKey>();
 	}
 
-	const TOptional<FString> FRigPromiseSemanticResolution::FindPromisedElementLabel(
+	TOptional<FString> FRigPromiseSemanticResolution::FindPromisedElementLabel(
 		const FRigElementKey& Element,
 		const bool bConsiderUntenablePromises) const
 	{

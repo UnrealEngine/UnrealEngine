@@ -50,36 +50,6 @@ namespace UE::ControlRig::Promises
 	[[nodiscard]] UE_API FGuid FindStaticElementPromiseID(
 		const URigHierarchy& InHierarchy,
 		const FRigElementKey& InElementKey);
-
-	/**
-	 * Returns a node's path within its asset, without the package or asset name, which is what promise IDs hash so
-	 * that moving, renaming or copying the asset keeps them. The whole path where it carries no sub-path.
-	 *
-	 * The asset name is also cut from the object holding an asset's editor-only data, the asset's direct subobject
-	 * "<Asset>_EditorOnly" (see URigVMRuntimeAsset) that holds every graph. Only that outermost segment: a deeper node
-	 * that happens to carry the name keeps it, or two copies named differently would disagree.
-	 */
-	[[nodiscard]] inline FString GetAssetRelativeNodePath(const FSoftObjectPath& InNodePath)
-	{
-		const FString SubPath(InNodePath.GetSubPathUtf8String());
-		if (SubPath.IsEmpty())
-		{
-			return InNodePath.ToString();
-		}
-
-		const FString EditorOnlyName = InNodePath.GetAssetName() + TEXT("_EditorOnly");
-		FString Outermost;
-		FString Rest;
-		if (!SubPath.Split(TEXT("."), &Outermost, &Rest, ESearchCase::CaseSensitive))
-		{
-			Outermost = SubPath;
-		}
-		if (!Outermost.Equals(EditorOnlyName, ESearchCase::CaseSensitive))
-		{
-			return SubPath;
-		}
-		return Rest.IsEmpty() ? FString(TEXT("_EditorOnly")) : FString(TEXT("_EditorOnly.")) + Rest;
-	}
 }
 
 /**
@@ -277,6 +247,7 @@ struct FRigPromise
 	UPROPERTY()
 	TArray<FRigPromiseSpawnSite> SpawnSites;
 
+#if WITH_EDITORONLY_DATA
 	/** True where an import skeleton node spawns the elements, so the bound mesh supplies how many. */
 	UPROPERTY()
 	bool bWithImportSkeletonNode = false;
@@ -318,64 +289,11 @@ struct FRigPromise
 
 		return bAnySiteConditional && !bSpawnedOnEveryPath;
 	}
-
-	/**
-	 * Returns the label identity hashes over.
-	 *
-	 * DerivedName rather than Label, which qualification moves. Falls back to Label so a store written
-	 * before that field existed keeps its identities.
-	 */
-	FName GetIdentityName() const
-	{
-		return DerivedName.IsNone() ? Label : DerivedName;
-	}
-
-	/**
-	 * Returns the identity every promise ID is built on, before what produced the promise is folded in.
-	 *
-	 * Incomplete on its own: a caller combines the spawn nodes reaching the promise, or the branch node
-	 * its alternatives merged over, so two promises alike in these terms still differ.
-	 *
-	 * Over the same terms the contract matches on, or two promises differing only by control type would
-	 * take one ID and resolution would drop the second.
-	 */
-	FGuid GetIdentityBase() const
-	{
-		const FString IdentityName = GetIdentityName().ToString();
-
-		FGuid IdentityBase = FGuid::NewDeterministicGuid(IdentityName, static_cast<uint64>(ElementType));
-
-		if (ControlType.IsSet())
-		{
-			IdentityBase = FGuid::Combine(
-				IdentityBase,
-				FGuid::NewDeterministicGuid(IdentityName, static_cast<uint64>(ControlType.GetValue())));
-		}
-
-		return IdentityBase;
-	}
-
-	/**
-	 * Returns the ID a merged promise takes on every derivation, or an invalid ID where nothing merged.
-	 *
-	 * A promise that merged is keyed from what the alternatives have in common rather than from the store,
-	 * since none of the spawns it absorbed is the one it stood for before.
-	 */
-	FGuid GetMergedIdentity() const
-	{
-		if (MergedBranchNode.IsNull())
-		{
-			return FGuid();
-		}
-
-		return FGuid::Combine(
-			GetIdentityBase(),
-			FGuid::NewDeterministicGuid(UE::ControlRig::Promises::GetAssetRelativeNodePath(MergedBranchNode)));
-	}
+#endif
 
 	bool operator==(const FRigPromise& InOther) const
 	{
-		return
+		const bool bSameContract =
 			Key == InOther.Key &&
 			Label == InOther.Label &&
 			ElementType == InOther.ElementType &&
@@ -384,10 +302,16 @@ struct FRigPromise
 			MaxCount == InOther.MaxCount &&
 			Description == InOther.Description &&
 			SpawnSites == InOther.SpawnSites &&
+			DerivedName == InOther.DerivedName;
+
+#if WITH_EDITORONLY_DATA
+		return bSameContract &&
 			bWithImportSkeletonNode == InOther.bWithImportSkeletonNode &&
 			bSpawnedOnEveryPath == InOther.bSpawnedOnEveryPath &&
-			MergedBranchNode == InOther.MergedBranchNode &&
-			DerivedName == InOther.DerivedName;
+			MergedBranchNode == InOther.MergedBranchNode;
+#else
+		return bSameContract;
+#endif
 	}
 };
 

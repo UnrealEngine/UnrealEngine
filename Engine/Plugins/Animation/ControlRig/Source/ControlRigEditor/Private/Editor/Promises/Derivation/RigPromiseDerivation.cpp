@@ -6,19 +6,105 @@
 #include "Containers/Set.h"
 #include "ControlRig.h"
 #include "Misc/Char.h"
+#include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "ModularRig.h"
 #include "Promises/Derivation/RigPromiseByteCodeDerivation.h"
-#include "Promises/Derivation/RigPromisePostConstructDerivation.h"
+#include "Editor/Promises/Derivation/RigPromisePostConstructDerivation.h"
 #include "RigVMCore/RigVM.h"
 #include "Rigs/RigHierarchy.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
+#include "UObject/SoftObjectPath.h"
 
 namespace UE::ControlRigEditor::Promises
 {
 	namespace RigPromiseDerivationDetails
 	{
+		/**
+		 * Returns the label identity hashes over.
+		 *
+		 * DerivedName rather than Label, which qualification moves. Falls back to Label so a store written
+		 * before that field existed keeps its identities.
+		 */
+		[[nodiscard]] static FName GetIdentityName(const FRigPromise& InPromise)
+		{
+			return InPromise.DerivedName.IsNone() ? InPromise.Label : InPromise.DerivedName;
+		}
+
+		/**
+		 * Returns the identity every promise ID is built on, before what produced the promise is folded in.
+		 *
+		 * Incomplete on its own: a caller combines the spawn nodes reaching the promise, or the branch node
+		 * its alternatives merged over, so two promises alike in these terms still differ.
+		 *
+		 * Over the same terms the contract matches on, or two promises differing only by control type would
+		 * take one ID and resolution would drop the second.
+		 */
+		[[nodiscard]] static FGuid GetIdentityBase(const FRigPromise& InPromise)
+		{
+			const FString IdentityName = GetIdentityName(InPromise).ToString();
+
+			FGuid IdentityBase = FGuid::NewDeterministicGuid(IdentityName, static_cast<uint64>(InPromise.ElementType));
+
+			if (InPromise.ControlType.IsSet())
+			{
+				IdentityBase = FGuid::Combine(
+					IdentityBase,
+					FGuid::NewDeterministicGuid(IdentityName, static_cast<uint64>(InPromise.ControlType.GetValue())));
+			}
+
+			return IdentityBase;
+		}
+
+		/**
+		 * Returns a node's path within its asset, without the package or asset name, which is what promise IDs hash so
+		 * that moving, renaming or copying the asset keeps them. The whole path where it carries no sub-path.
+		 *
+		 * The asset name is also cut from the object holding an asset's editor-only data, the asset's direct subobject
+		 * "<Asset>_EditorOnly" (see URigVMRuntimeAsset) that holds every graph. Only that outermost segment: a deeper node
+		 * that happens to carry the name keeps it, or two copies named differently would disagree.
+		 */
+		[[nodiscard]] static FString GetAssetRelativeNodePath(const FSoftObjectPath& InNodePath)
+		{
+			const FString SubPath(InNodePath.GetSubPathUtf8String());
+			if (SubPath.IsEmpty())
+			{
+				return InNodePath.ToString();
+			}
+
+			const FString EditorOnlyName = InNodePath.GetAssetName() + TEXT("_EditorOnly");
+			FString Outermost;
+			FString Rest;
+			if (!SubPath.Split(TEXT("."), &Outermost, &Rest, ESearchCase::CaseSensitive))
+			{
+				Outermost = SubPath;
+			}
+			if (!Outermost.Equals(EditorOnlyName, ESearchCase::CaseSensitive))
+			{
+				return SubPath;
+			}
+			return Rest.IsEmpty() ? FString(TEXT("_EditorOnly")) : FString(TEXT("_EditorOnly.")) + Rest;
+		}
+
+		/**
+		 * Returns the ID a merged promise takes on every derivation, or an invalid ID where nothing merged.
+		 *
+		 * A promise that merged is keyed from what the alternatives have in common rather than from the store,
+		 * since none of the spawns it absorbed is the one it stood for before.
+		 */
+		[[nodiscard]] static FGuid GetMergedIdentity(const FRigPromise& InPromise)
+		{
+			if (InPromise.MergedBranchNode.IsNull())
+			{
+				return FGuid();
+			}
+
+			return FGuid::Combine(
+				GetIdentityBase(InPromise),
+				FGuid::NewDeterministicGuid(GetAssetRelativeNodePath(InPromise.MergedBranchNode)));
+		}
+
 		/** Files one promise as tenable or untenable. */
 		static void FileDerivedPromise(
 			const FRigPromise& InPromise,
@@ -200,7 +286,7 @@ namespace UE::ControlRigEditor::Promises
 		{
 			// A merged promise is keyed from the branch instead: none of the spawns it absorbed is the one
 			// it stood for, so folding its first site in would tie it to whichever arm happened to be first.
-			if (const FGuid MergedID = InPromise.GetMergedIdentity(); MergedID.IsValid())
+			if (const FGuid MergedID = GetMergedIdentity(InPromise); MergedID.IsValid())
 			{
 				return MergedID;
 			}
@@ -214,14 +300,14 @@ namespace UE::ControlRigEditor::Promises
 				FGuid SiteID;
 				for (const FSoftObjectPath& SpawnNode : SpawnSite.GetNodePath().GetNodes())
 				{
-					const FGuid SpawnNodeID = FGuid::NewDeterministicGuid(UE::ControlRig::Promises::GetAssetRelativeNodePath(SpawnNode));
+					const FGuid SpawnNodeID = FGuid::NewDeterministicGuid(GetAssetRelativeNodePath(SpawnNode));
 					SiteID = SiteID.IsValid() ? FGuid::Combine(SiteID, SpawnNodeID) : SpawnNodeID;
 				}
 				SiteIDs.Add(SiteID);
 			}
 			SiteIDs.Sort();
 
-			FGuid PromiseID = InPromise.GetIdentityBase();
+			FGuid PromiseID = GetIdentityBase(InPromise);
 			for (const FGuid& SiteID : SiteIDs)
 			{
 				PromiseID = FGuid::Combine(PromiseID, SiteID);
@@ -343,7 +429,7 @@ namespace UE::ControlRigEditor::Promises
 			const FString TypeToken = ElementTypeEnum
 				? ElementTypeEnum->GetNameStringByValue(static_cast<int64>(InPromise.ElementType)).ToLower()
 				: FString();
-			const FString Identity = InPromise.GetIdentityName().ToString();
+			const FString Identity = GetIdentityName(InPromise).ToString();
 
 			// A name several promises share goes to none of them bare: which one it meant would be a guess.
 			TArray<FString> Candidates;
@@ -462,14 +548,14 @@ namespace UE::ControlRigEditor::Promises
 			{
 				if (!IsStatic(Promise))
 				{
-					++IdentityCountsByModule.FindOrAdd(Promise.Key.ModuleName).FindOrAdd(Promise.GetIdentityName());
+					++IdentityCountsByModule.FindOrAdd(Promise.Key.ModuleName).FindOrAdd(GetIdentityName(Promise));
 				}
 			}
 
 			for (FRigPromise* const Promise : Pending)
 			{
 				TSet<FName>& Taken = TakenByModule.FindOrAdd(Promise->Key.ModuleName);
-				const bool bIdentityShared = IdentityCountsByModule.FindChecked(Promise->Key.ModuleName).FindChecked(Promise->GetIdentityName()) > 1;
+				const bool bIdentityShared = IdentityCountsByModule.FindChecked(Promise->Key.ModuleName).FindChecked(GetIdentityName(*Promise)) > 1;
 				const TArray<FString> Candidates = MakeLabelCandidates(*Promise, bIdentityShared);
 
 				FName Chosen = NAME_None;
@@ -523,7 +609,7 @@ namespace UE::ControlRigEditor::Promises
 			if (!InA.MergedBranchNode.IsNull() || !InB.MergedBranchNode.IsNull())
 			{
 				return InA.MergedBranchNode == InB.MergedBranchNode &&
-					InA.GetIdentityBase() == InB.GetIdentityBase();
+					GetIdentityBase(InA) == GetIdentityBase(InB);
 			}
 			return !InA.SpawnSites.IsEmpty() && !InB.SpawnSites.IsEmpty() &&
 				!InA.SpawnSites[0].GetNodePath().IsEmpty() &&
@@ -830,7 +916,7 @@ namespace UE::ControlRigEditor::Promises
 				FGuid AssignedID = FGuid::NewGuid();
 				if (!bStoreEverDerived)
 				{
-					const FGuid IdentityID = StaticPromise.GetIdentityBase();
+					const FGuid IdentityID = RigPromiseDerivationDetails::GetIdentityBase(StaticPromise);
 					AssignedID = IdentityID;
 					for (uint32 Occurrence = 1; TakenPromiseIDs.Contains(AssignedID); ++Occurrence)
 					{

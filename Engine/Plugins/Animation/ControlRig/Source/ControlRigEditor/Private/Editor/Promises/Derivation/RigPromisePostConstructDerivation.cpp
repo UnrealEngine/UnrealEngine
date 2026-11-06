@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Promises/Derivation/RigPromisePostConstructDerivation.h"
+#include "Editor/Promises/Derivation/RigPromisePostConstructDerivation.h"
 
 #include "ControlRig.h"
 #include "ModularRig.h"

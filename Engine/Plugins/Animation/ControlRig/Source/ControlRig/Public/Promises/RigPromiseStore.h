@@ -43,10 +43,12 @@ struct FRigPromiseStore
 
 	[[nodiscard]] UE_API bool ArePromisesEqual(const FRigPromiseStore& InOther) const;
 
+#if WITH_EDITOR
 	/** Sets the stored promises */
 	UE_API void SetPromises(
 		const TArray<FRigPromise>& InTenablePromises,
 		const TArray<FRigPromise>& InUntenablePromises);
+#endif
 
 	/** Returns promises for elements that are guaranteed to be constructed */
 	const TArray<FRigPromise>& GetTenablePromises() const
