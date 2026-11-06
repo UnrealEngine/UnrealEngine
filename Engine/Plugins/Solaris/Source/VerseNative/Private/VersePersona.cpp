@@ -632,17 +632,18 @@ static bool MakeValueValid(FCustomFromJson CustomFromJson, FProperty* Property, 
 	return true;
 }
 
-static void InvokeDefaultFactoryFunctions(const UStruct& Struct, void* Value)
+static bool InvokeDefaultFactoryFunctions(const UStruct& Struct, void* Value)
 {
 	// A struct's default factory only sets its own fields, so the structs inside it run theirs first
 	for (TFieldIterator<FStructProperty> StructPropertyIterator{&Struct}; StructPropertyIterator; ++StructPropertyIterator)
 	{
-		InvokeDefaultFactoryFunctions(*StructPropertyIterator->Struct, StructPropertyIterator->ContainerPtrToValuePtr<void>(Value));
+		if (!InvokeDefaultFactoryFunctions(*StructPropertyIterator->Struct, StructPropertyIterator->ContainerPtrToValuePtr<void>(Value)))
+		{
+			return false;
+		}
 	}
-	if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(&Struct))
-	{
-		VerseStruct->InvokeDefaultFactoryFunction(static_cast<uint8*>(Value));
-	}
+	const UVerseStruct* VerseStruct = Cast<UVerseStruct>(&Struct);
+	return !VerseStruct || VerseStruct->InvokeDefaultFactoryFunction(static_cast<uint8*>(Value));
 }
 
 // Gives a field the default Verse declares for it, or the valid value closest to empty when it has none, and logs it
@@ -657,18 +658,9 @@ static bool SetFallbackValue(
 	if (!DefaultStruct)
 	{
 		DefaultStruct = MakeUnique<FStructOnScope>(&Struct);
-		auto InvokeDefaults = [&Struct, &DefaultStruct] { InvokeDefaultFactoryFunctions(Struct, DefaultStruct->GetStructMemory()); };
-		// The factories run Verse code, which needs an AutoRTFM transaction, so one is opened if there is none yet
-		if (AutoRTFM::IsClosed())
+		if (!InvokeDefaultFactoryFunctions(Struct, DefaultStruct->GetStructMemory()))
 		{
-			InvokeDefaults();
-		}
-		else
-		{
-			UE_AUTORTFM_TRANSACT
-			{
-				InvokeDefaults();
-			};
+			return false;
 		}
 	}
 	Property->CopyCompleteValue(Value, Property->ContainerPtrToValuePtr<void>(DefaultStruct->GetStructMemory()));

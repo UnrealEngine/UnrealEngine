@@ -2,6 +2,7 @@
 
 #include "VerseVM/VVMVerseStruct.h"
 
+#include "AutoRTFM.h"
 #include "Logging/LogMacros.h"
 #include "Templates/TypeHash.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -197,15 +198,26 @@ FString UVerseStruct::GetAuthoredNameForField(const FField* Field) const
 	return Super::GetAuthoredNameForField(Field);
 }
 
-void UVerseStruct::InvokeDefaultFactoryFunction(uint8* InStructData) const
+bool UVerseStruct::InvokeDefaultFactoryFunction(uint8* InStructData) const
 {
+#if WITH_VERSE_BPVM
 	if (!verse::FExecutionContext::IsExecutionBlocked())
 	{
 		if (FactoryFunction && ModuleClass)
 		{
-			ModuleClass->ProcessEvent(FactoryFunction, InStructData);
+			if (AutoRTFM::IsClosed())
+			{
+				ModuleClass->ProcessEvent(FactoryFunction, InStructData);
+			}
+			else
+			{
+				verify(!AutoRTFM::IsTransactional());
+				return AutoRTFM::Transact([&] { ModuleClass->ProcessEvent(FactoryFunction, InStructData); }) == AutoRTFM::ETransactionResult::Committed;
+			}
 		}
 	}
+#endif
+	return true;
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

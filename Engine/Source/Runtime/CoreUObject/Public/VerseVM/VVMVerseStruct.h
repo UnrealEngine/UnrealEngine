@@ -141,7 +141,7 @@ public:
 	COREUOBJECT_API void AssembleReferenceTokenStream(bool bForce = false);
 #endif
 
-	COREUOBJECT_API void InvokeDefaultFactoryFunction(uint8* InStructData) const;
+	COREUOBJECT_API bool InvokeDefaultFactoryFunction(uint8* InStructData) const;
 
 	bool IsNativeBound() const { return (VerseClassFlags & VCLASS_NativeBound) != VCLASS_None; }
 	bool IsUHTNative() const { return (VerseClassFlags & VCLASS_UHTNative) != VCLASS_None; }
