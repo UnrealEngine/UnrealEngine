@@ -717,6 +717,7 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FAudioDevice::OnPreGarbageCollect);
 	FCoreUObjectDelegates::PreGarbageCollectConditionalBeginDestroy.AddRaw(this, &FAudioDevice::OnPreGarbageCollect);
+	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FAudioDevice::OnWorldCleanup);
 
 	UE_LOGF(LogInit, Log, "FAudioDevice initialized with ID %d.", InDeviceID);
 
@@ -754,6 +755,43 @@ void FAudioDevice::OnPreGarbageCollect()
 	{
 		FlushAudioRenderingCommands();
 	}
+}
+
+void FAudioDevice::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	if (World == nullptr)
+	{
+		return;
+	}
+
+	// Not filtered on IsGameInstanceGuestWorld or the world's audio device: both can already be cleared by the time a guest world
+	// is cleaned up during travel or shutdown, and a world without groups of its own just costs the audio thread a short pass.
+
+	DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.ConcurrencyWorldDestroyed"), STAT_AudioConcurrencyWorldDestroyed, STATGROUP_AudioThreadCommands);
+
+	const Audio::FDeviceId AudioDeviceID = DeviceID;
+	const uint32 WorldID = World->GetUniqueID();
+	FAudioThread::RunCommandOnAudioThread([AudioDeviceID, WorldID]()
+	{
+		FAudioDeviceManager* const AudioDeviceManager = GEngine ? GEngine->GetAudioDeviceManager() : nullptr;
+		FAudioDevice* const AudioDevice = AudioDeviceManager != nullptr ? AudioDeviceManager->GetAudioDeviceRaw(AudioDeviceID) : nullptr;
+		if (AudioDevice == nullptr)
+		{
+			return;
+		}
+
+		// Nothing stops a world-less virtual loop once its world is gone; stop them here so none realizes later and
+		// creates a group for a world whose cleanup has already run.
+		for (AudioDeviceUtils::FVirtualLoopPair& Pair : AudioDevice->VirtualLoops)
+		{
+			if (Pair.Key->GetWorldID() == WorldID)
+			{
+				AudioDevice->AddSoundToStop(Pair.Key);
+			}
+		}
+
+		AudioDevice->ConcurrencyManager.OnWorldDestroyed(WorldID);
+	}, GET_STATID(STAT_AudioConcurrencyWorldDestroyed));
 }
 
 float FAudioDevice::GetLowPassFilterResonance() const
@@ -1078,6 +1116,7 @@ void FAudioDevice::Teardown()
 
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
 	FCoreUObjectDelegates::PreGarbageCollectConditionalBeginDestroy.RemoveAll(this);
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 }
 
 void FAudioDevice::Deinitialize()

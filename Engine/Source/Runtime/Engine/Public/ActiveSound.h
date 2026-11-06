@@ -527,6 +527,9 @@ public:
 	/** Whether or not this active sound is a preview sound */
 	uint8 bIsPreviewSound:1;
 
+	/** Whether the sound's world is a guest world of its game instance rather than the host world. Cached in SetWorld so the audio thread never touches the UWorld. */
+	uint8 bIsInGuestWorld:1;
+
 #if WITH_EDITORONLY_DATA
 	/** Whether or not this sound uses submix sends if it is a preview sound */
 	uint8 bIsDryPreviewPlayback : 1;

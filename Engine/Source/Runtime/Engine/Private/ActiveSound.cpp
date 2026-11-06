@@ -120,6 +120,7 @@ FActiveSound::FActiveSound()
 	, bReverb(false)
 	, bCenterChannelOnly(false)
 	, bIsPreviewSound(false)
+	, bIsInGuestWorld(false)
 #if WITH_EDITORONLY_DATA
 	, bIsDryPreviewPlayback(false)
 #endif //WITH_EDITORONLY_DATA
@@ -394,6 +395,7 @@ void FActiveSound::SetWorld(UWorld* InWorld)
 {
 	World = InWorld;
 	WorldID = (InWorld ? InWorld->GetUniqueID() : 0);
+	bIsInGuestWorld = (InWorld != nullptr && InWorld->IsGameInstanceGuestWorld());
 }
 
 void FActiveSound::SetSound(USoundBase* InSound)

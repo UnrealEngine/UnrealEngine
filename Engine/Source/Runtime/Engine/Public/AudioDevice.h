@@ -602,6 +602,9 @@ public:
 
 	ENGINE_API void OnPreGarbageCollect();
 
+	/** Frees the concurrency groups scoped to the cleaned-up world. */
+	ENGINE_API void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+
 	/**
 	 * Stop any playing sounds that are using a particular SoundWave
 	 *

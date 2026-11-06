@@ -25,6 +25,30 @@ using FSoundOwnerObjectID = uint32;
 /** Sound instance (USoundBase) object ID. */
 using FSoundObjectID = uint32;
 
+/** Key for concurrency groups that are shared across owners: the concurrency/sound object plus the world the group is scoped to (0 for the host world and world-less sounds). */
+struct FConcurrencyGroupKey
+{
+	FConcurrencyObjectID ObjectID = INDEX_NONE;
+	uint32 WorldID = 0;
+
+	FConcurrencyGroupKey() = default;
+	FConcurrencyGroupKey(FConcurrencyObjectID InObjectID, uint32 InWorldID)
+		: ObjectID(InObjectID)
+		, WorldID(InWorldID)
+	{
+	}
+
+	bool operator==(const FConcurrencyGroupKey& Other) const
+	{
+		return ObjectID == Other.ObjectID && WorldID == Other.WorldID;
+	}
+
+	friend uint32 GetTypeHash(const FConcurrencyGroupKey& Key)
+	{
+		return HashCombineFast(Key.ObjectID, Key.WorldID);
+	}
+};
+
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogAudioConcurrency, Log, All);
 
 UENUM()
@@ -309,12 +333,18 @@ class FConcurrencyGroup
 	FConcurrencyObjectID ObjectID;
 	FSoundConcurrencySettings Settings;
 
+	/** World this group is scoped to (0 for the host world and world-less sounds). Stored so removal uses the same key as creation. */
+	uint32 WorldID = 0;
+
+	/** Set once the group's world has been torn down, so it is freed as soon as it empties regardless of RetriggerTime. */
+	bool bWorldDestroyed = false;
+
 	/** When a sound last played on this concurrency group. */
 	float LastTimePlayed = 0.0f;
 
 public:
 	/** Constructor for the max concurrency active sound entry. */
-	FConcurrencyGroup(FConcurrencyGroupID GroupID, const FConcurrencyHandle& ConcurrencyHandle);
+	FConcurrencyGroup(FConcurrencyGroupID GroupID, const FConcurrencyHandle& ConcurrencyHandle, uint32 InWorldID);
 
 	static FConcurrencyGroupID GenerateNewID();
 
@@ -332,6 +362,18 @@ public:
 
 	/** Returns the parent object ID */
 	FConcurrencyObjectID GetObjectID() const;
+
+	/** Returns the world this group is scoped to (0 for the host world and world-less sounds). */
+	uint32 GetWorldID() const;
+
+	/** Flags the group's world as torn down. */
+	void MarkWorldDestroyed() { bWorldDestroyed = true; }
+
+	/** Returns whether the group's world has been torn down. */
+	bool IsWorldDestroyed() const { return bWorldDestroyed; }
+
+	/** Returns whether the group can be freed now that it is empty: immediately unless a RetriggerTime keeps it alive, and always once its world is gone. */
+	bool CanFreeWhenEmpty() const;
 
 	/** Determines if the group is full. */
 	bool IsEmpty() const;
@@ -374,6 +416,9 @@ struct FSoundInstanceEntry
 /** Type for mapping an object id to a concurrency entry. */
 typedef TMap<FConcurrencyObjectID, FConcurrencyGroupID> FConcurrencyMap;
 
+/** Type for mapping a (concurrency object, world) key to a concurrency entry shared across owners. */
+using FGlobalConcurrencyMap = TMap<FConcurrencyGroupKey, FConcurrencyGroupID>;
+
 struct FOwnerConcurrencyMapEntry
 {
 	FConcurrencyMap ConcurrencyObjectToConcurrencyGroup;
@@ -390,8 +435,8 @@ typedef TMap<FSoundOwnerObjectID, FOwnerConcurrencyMapEntry> FOwnerConcurrencyMa
 /** Maps owners to sound instances */
 typedef TMap<FSoundOwnerObjectID, FSoundInstanceEntry> FOwnerPerSoundConcurrencyMap;
 
-/** Maps sound object ids to active sound array for global concurrency limiting */
-typedef TMap<FSoundObjectID, FConcurrencyGroupID> FPerSoundToActiveSoundsMap;
+/** Maps (sound object id, world) keys to active sound array for global concurrency limiting */
+using FPerSoundToActiveSoundsMap = TMap<FConcurrencyGroupKey, FConcurrencyGroupID>;
 
 
 class FSoundConcurrencyManager
@@ -415,6 +460,9 @@ public:
 	/** Culls any active sounds due to max concurrency sound resolution rule constraints being met */
 	void UpdateSoundsToCull();
 
+	/** Frees the empty groups scoped to a torn-down guest world and flags the rest to be freed as soon as they empty. */
+	void OnWorldDestroyed(uint32 WorldID);
+
 private: // Methods
 
 	/** Evaluates whether or not the sound can play given the concurrency group's rules. Appends permissible
@@ -422,7 +470,16 @@ private: // Methods
 	FConcurrencyGroup* CanPlaySound(const FActiveSound& NewActiveSound, const FConcurrencyGroupID GroupID, TArray<FActiveSound*>& OutSoundsToEvict, bool bIsRetriggering);
 
 	/** Creates a new concurrency group and returns pointer to said group */
-	FConcurrencyGroup& CreateNewConcurrencyGroup(const FConcurrencyHandle& ConcurrencyHandle);
+	FConcurrencyGroup& CreateNewConcurrencyGroup(const FConcurrencyHandle& ConcurrencyHandle, uint32 WorldID);
+
+	/** Returns the world ID concurrency groups are scoped to for the sound: its world ID for guest-world sounds, otherwise 0. */
+	static uint32 GetConcurrencyWorldID(const FActiveSound& ActiveSound);
+
+	/** Returns whether the group with this ID is empty, scoped to the given world and therefore ready to be freed. */
+	bool IsEmptyGroupOfWorld(FConcurrencyGroupID GroupID, uint32 WorldID) const;
+
+	/** Deletes the group and drops it from the group table. Callers remove it from the mode-specific lookup map. */
+	void DeleteGroup(FConcurrencyGroupID GroupID);
 
 	/** Creates new concurrency groups from handle array */
 	void CreateNewGroupsFromHandles(
@@ -449,7 +506,7 @@ private: // Data
 	FAudioDevice* AudioDevice;
 
 	/** Global concurrency map that maps individual sounds instances to shared USoundConcurrency UObjects. */
-	FConcurrencyMap ConcurrencyMap;
+	FGlobalConcurrencyMap ConcurrencyMap;
 
 	FOwnerConcurrencyMap OwnerConcurrencyMap;
 

@@ -250,10 +250,11 @@ void FConcurrencySoundData::SetTarget(float InTargetVolume, float InLerpTime)
 	Elapsed = 0.0f;
 }
 
-FConcurrencyGroup::FConcurrencyGroup(FConcurrencyGroupID InGroupID, const FConcurrencyHandle& ConcurrencyHandle)
+FConcurrencyGroup::FConcurrencyGroup(FConcurrencyGroupID InGroupID, const FConcurrencyHandle& ConcurrencyHandle, uint32 InWorldID)
 	: GroupID(InGroupID)
 	, ObjectID(ConcurrencyHandle.ObjectID)
 	, Settings(ConcurrencyHandle.Settings)
+	, WorldID(InWorldID)
 	, LastTimePlayed(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64()))
 {
 }
@@ -287,6 +288,17 @@ const FSoundConcurrencySettings& FConcurrencyGroup::GetSettings() const
 FConcurrencyObjectID FConcurrencyGroup::GetObjectID() const
 {
 	return ObjectID;
+}
+
+uint32 FConcurrencyGroup::GetWorldID() const
+{
+	return WorldID;
+}
+
+bool FConcurrencyGroup::CanFreeWhenEmpty() const
+{
+	// A retrigger time keeps the group's rate-limit state alive past its last sound, unless its world is gone.
+	return Settings.RetriggerTime <= 0.0f || bWorldDestroyed;
 }
 
 bool FConcurrencyGroup::IsEmpty() const
@@ -548,16 +560,19 @@ void FSoundConcurrencyManager::CreateNewGroupsFromHandles(
 	TArray<FConcurrencyGroup*>& OutGroupsToApply
 )
 {
+	const uint32 WorldID = GetConcurrencyWorldID(NewActiveSound);
+
 	for (const FConcurrencyHandle& ConcurrencyHandle : ConcurrencyHandles)
 	{
 		switch (ConcurrencyHandle.GetMode(NewActiveSound))
 		{
 			case EConcurrencyMode::Group:
 			{
-				if (!ConcurrencyMap.Contains(ConcurrencyHandle.ObjectID))
+				const FConcurrencyGroupKey GroupKey(ConcurrencyHandle.ObjectID, WorldID);
+				if (!ConcurrencyMap.Contains(GroupKey))
 				{
-					FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle);
-					ConcurrencyMap.Add(ConcurrencyHandle.ObjectID, ConcurrencyGroup.GetGroupID());
+					FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle, WorldID);
+					ConcurrencyMap.Add(GroupKey, ConcurrencyGroup.GetGroupID());
 					OutGroupsToApply.Add(&ConcurrencyGroup);
 				}
 			}
@@ -570,14 +585,14 @@ void FSoundConcurrencyManager::CreateNewGroupsFromHandles(
 				{
 					if (!ConcurrencyEntry->ConcurrencyObjectToConcurrencyGroup.Contains(ConcurrencyHandle.ObjectID))
 					{
-						FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle);
+						FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle, WorldID);
 						ConcurrencyEntry->ConcurrencyObjectToConcurrencyGroup.Add(ConcurrencyHandle.ObjectID, ConcurrencyGroup.GetGroupID());
 						OutGroupsToApply.Add(&ConcurrencyGroup);
 					}
 				}
 				else
 				{
-					FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle);
+					FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle, WorldID);
 					OwnerConcurrencyMap.Emplace(OwnerObjectID, FOwnerConcurrencyMapEntry(ConcurrencyHandle.ObjectID, ConcurrencyGroup.GetGroupID()));
 					OutGroupsToApply.Add(&ConcurrencyGroup);
 				}
@@ -596,14 +611,14 @@ void FSoundConcurrencyManager::CreateNewGroupsFromHandles(
 				{
 					if (!InstanceEntry->SoundInstanceToConcurrencyGroup.Contains(SoundObjectID))
 					{
-						FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle);
+						FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle, WorldID);
 						InstanceEntry->SoundInstanceToConcurrencyGroup.Add(SoundObjectID, ConcurrencyGroup.GetGroupID());
 						OutGroupsToApply.Add(&ConcurrencyGroup);
 					}
 				}
 				else
 				{
-					FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle);
+					FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle, WorldID);
 					OwnerPerSoundConcurrencyMap.Emplace(OwnerObjectID, FSoundInstanceEntry(SoundObjectID, ConcurrencyGroup.GetGroupID()));
 					OutGroupsToApply.Add(&ConcurrencyGroup);
 				}
@@ -612,11 +627,11 @@ void FSoundConcurrencyManager::CreateNewGroupsFromHandles(
 
 			case EConcurrencyMode::Sound:
 			{
-				const FSoundObjectID SoundObjectID = NewActiveSound.GetSound()->GetUniqueID();
-				if (!SoundObjectToConcurrencyGroup.Contains(SoundObjectID))
+				const FConcurrencyGroupKey SoundKey(NewActiveSound.GetSound()->GetUniqueID(), WorldID);
+				if (!SoundObjectToConcurrencyGroup.Contains(SoundKey))
 				{
-					FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle);
-					SoundObjectToConcurrencyGroup.Add(SoundObjectID, ConcurrencyGroup.GetGroupID());
+					FConcurrencyGroup& ConcurrencyGroup = CreateNewConcurrencyGroup(ConcurrencyHandle, WorldID);
+					SoundObjectToConcurrencyGroup.Add(SoundKey, ConcurrencyGroup.GetGroupID());
 					OutGroupsToApply.Add(&ConcurrencyGroup);
 				}
 			}
@@ -653,13 +668,108 @@ FActiveSound* FSoundConcurrencyManager::CreateNewActiveSound(const FActiveSound&
 	return EvaluateConcurrency(NewActiveSound, ConcurrencyHandles, bIsRetriggering);
 }
 
-FConcurrencyGroup& FSoundConcurrencyManager::CreateNewConcurrencyGroup(const FConcurrencyHandle& ConcurrencyHandle)
+FConcurrencyGroup& FSoundConcurrencyManager::CreateNewConcurrencyGroup(const FConcurrencyHandle& ConcurrencyHandle, uint32 WorldID)
 {
 	//Create & add new concurrency group to the map
 	FConcurrencyGroupID GroupID = FConcurrencyGroup::GenerateNewID();
-	ConcurrencyGroups.Emplace(GroupID, new FConcurrencyGroup(GroupID, ConcurrencyHandle));
+	ConcurrencyGroups.Emplace(GroupID, new FConcurrencyGroup(GroupID, ConcurrencyHandle, WorldID));
 
 	return *ConcurrencyGroups.FindRef(GroupID);
+}
+
+uint32 FSoundConcurrencyManager::GetConcurrencyWorldID(const FActiveSound& ActiveSound)
+{
+	// Only guest worlds get their own groups.
+	// The host world and world-less sounds share world ID 0.
+	return ActiveSound.bIsInGuestWorld ? ActiveSound.GetWorldID() : 0;
+}
+
+bool FSoundConcurrencyManager::IsEmptyGroupOfWorld(FConcurrencyGroupID GroupID, uint32 WorldID) const
+{
+	const FConcurrencyGroup* const ConcurrencyGroup = ConcurrencyGroups.FindRef(GroupID);
+	return ConcurrencyGroup != nullptr && ConcurrencyGroup->GetWorldID() == WorldID && ConcurrencyGroup->IsEmpty();
+}
+
+void FSoundConcurrencyManager::DeleteGroup(FConcurrencyGroupID GroupID)
+{
+	FConcurrencyGroup* ConcurrencyGroup = nullptr;
+	if (ConcurrencyGroups.RemoveAndCopyValue(GroupID, ConcurrencyGroup))
+	{
+		delete ConcurrencyGroup;
+	}
+}
+
+void FSoundConcurrencyManager::OnWorldDestroyed(uint32 WorldID)
+{
+	check(IsInAudioThread());
+
+	// World ID 0 is the host world and world-less sounds, which are never torn down this way.
+	if (WorldID == 0)
+	{
+		return;
+	}
+
+	// Groups still holding sounds (stops pending, fade-outs) are freed by RemoveActiveSound once they empty.
+	for (const TPair<FConcurrencyGroupID, FConcurrencyGroup*>& GroupPair : ConcurrencyGroups)
+	{
+		if (GroupPair.Value->GetWorldID() == WorldID)
+		{
+			GroupPair.Value->MarkWorldDestroyed();
+		}
+	}
+
+	// Groups already empty were only kept alive by their RetriggerTime; free them now from whichever lookup map owns them.
+	for (FGlobalConcurrencyMap::TIterator It(ConcurrencyMap); It; ++It)
+	{
+		if (IsEmptyGroupOfWorld(It.Value(), WorldID))
+		{
+			DeleteGroup(It.Value());
+			It.RemoveCurrent();
+		}
+	}
+
+	for (FPerSoundToActiveSoundsMap::TIterator It(SoundObjectToConcurrencyGroup); It; ++It)
+	{
+		if (IsEmptyGroupOfWorld(It.Value(), WorldID))
+		{
+			DeleteGroup(It.Value());
+			It.RemoveCurrent();
+		}
+	}
+
+	for (FOwnerConcurrencyMap::TIterator OwnerIt(OwnerConcurrencyMap); OwnerIt; ++OwnerIt)
+	{
+		for (FConcurrencyMap::TIterator It(OwnerIt.Value().ConcurrencyObjectToConcurrencyGroup); It; ++It)
+		{
+			if (IsEmptyGroupOfWorld(It.Value(), WorldID))
+			{
+				DeleteGroup(It.Value());
+				It.RemoveCurrent();
+			}
+		}
+
+		if (OwnerIt.Value().ConcurrencyObjectToConcurrencyGroup.IsEmpty())
+		{
+			OwnerIt.RemoveCurrent();
+		}
+	}
+
+	for (FOwnerPerSoundConcurrencyMap::TIterator OwnerIt(OwnerPerSoundConcurrencyMap); OwnerIt; ++OwnerIt)
+	{
+		for (TMap<FSoundObjectID, FConcurrencyGroupID>::TIterator It(OwnerIt.Value().SoundInstanceToConcurrencyGroup); It; ++It)
+		{
+			if (IsEmptyGroupOfWorld(It.Value(), WorldID))
+			{
+				DeleteGroup(It.Value());
+				It.RemoveCurrent();
+			}
+		}
+
+		if (OwnerIt.Value().SoundInstanceToConcurrencyGroup.IsEmpty())
+		{
+			OwnerIt.RemoveCurrent();
+		}
+	}
 }
 
 FConcurrencyGroup* FSoundConcurrencyManager::CanPlaySound(const FActiveSound& NewActiveSound, const FConcurrencyGroupID GroupID, TArray<FActiveSound*>& OutSoundsToEvict, bool bIsRetriggering)
@@ -833,13 +943,15 @@ FActiveSound* FSoundConcurrencyManager::EvaluateConcurrency(const FActiveSound& 
 	TArray<FActiveSound*> SoundsToEvict;
 	TArray<FConcurrencyGroup*> GroupsToApply;
 
+	const uint32 WorldID = GetConcurrencyWorldID(NewActiveSound);
+
 	for (const FConcurrencyHandle& ConcurrencyHandle : ConcurrencyHandles)
 	{
 		switch (ConcurrencyHandle.GetMode(NewActiveSound))
 		{
 			case EConcurrencyMode::Group:
 			{
-				if (FConcurrencyGroupID* ConcurrencyGroupID = ConcurrencyMap.Find(ConcurrencyHandle.ObjectID))
+				if (FConcurrencyGroupID* ConcurrencyGroupID = ConcurrencyMap.Find(FConcurrencyGroupKey(ConcurrencyHandle.ObjectID, WorldID)))
 				{
 					FConcurrencyGroup* ConcurrencyGroup = CanPlaySound(NewActiveSound, *ConcurrencyGroupID, SoundsToEvict, bIsRetriggering);
 					if (!ConcurrencyGroup)
@@ -890,8 +1002,7 @@ FActiveSound* FSoundConcurrencyManager::EvaluateConcurrency(const FActiveSound& 
 
 			case EConcurrencyMode::Sound:
 			{
-				const FSoundObjectID SoundObjectID = NewActiveSound.GetSound()->GetUniqueID();
-				if (FConcurrencyGroupID* ConcurrencyGroupID = SoundObjectToConcurrencyGroup.Find(SoundObjectID))
+				if (FConcurrencyGroupID* ConcurrencyGroupID = SoundObjectToConcurrencyGroup.Find(FConcurrencyGroupKey(NewActiveSound.GetSound()->GetUniqueID(), WorldID)))
 				{
 					FConcurrencyGroup* ConcurrencyGroup = CanPlaySound(NewActiveSound, *ConcurrencyGroupID, SoundsToEvict, bIsRetriggering);
 					if (!ConcurrencyGroup)
@@ -1020,23 +1131,23 @@ void FSoundConcurrencyManager::RemoveActiveSound(FActiveSound& ActiveSound)
 
 		// Don't delete the concurrency group state if there is a retrigger time set. This is so that 
 		// state can persist past the last sound playing in the group
-		if (ConcurrencyGroup->IsEmpty() && ConcurrencyGroup->GetSettings().RetriggerTime <= 0.0f)
+		if (ConcurrencyGroup->IsEmpty() && ConcurrencyGroup->CanFreeWhenEmpty())
 		{
-			// Get the object ID prior to removing from groups collection to avoid reading
+			// Get the object and world IDs prior to removing from groups collection to avoid reading
 			// from the object after its destroyed.
 			const FConcurrencyObjectID ConcurrencyObjectID = ConcurrencyGroup->GetObjectID();
+			const uint32 GroupWorldID = ConcurrencyGroup->GetWorldID();
 
 			// Remove the object from the map.
 			ConcurrencyGroups.Remove(ConcurrencyGroupID);
 
 			// Remove from global group map if present.
-			ConcurrencyMap.Remove(ConcurrencyObjectID);
+			ConcurrencyMap.Remove(FConcurrencyGroupKey(ConcurrencyObjectID, GroupWorldID));
 
 			// Remove from sound object map if present.
 			if (USoundBase* Sound = ActiveSound.GetSound())
 			{
-				const FSoundOwnerObjectID ObjectID = Sound->GetUniqueID();
-				SoundObjectToConcurrencyGroup.Remove(ObjectID);
+				SoundObjectToConcurrencyGroup.Remove(FConcurrencyGroupKey(Sound->GetUniqueID(), GroupWorldID));
 			}
 
 			// Remove from owner map if present.
