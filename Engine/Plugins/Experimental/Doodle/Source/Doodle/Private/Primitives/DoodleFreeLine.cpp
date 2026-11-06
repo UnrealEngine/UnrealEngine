@@ -81,20 +81,10 @@ void FDoodleFreeLines::Remove(TConstArrayView<int32> InIndices)
 	EnsureValidStrokeScales();
 	checkSlow(Algo::IsSorted(InIndices));
 
-	constexpr EAllowShrinking AllowShrinking = EAllowShrinking::No;
-
-	for (int32 Index : ReverseIterate(InIndices))
-	{
-		if (!GetPointRanges().IsValidIndex(Index))
-		{
-			continue;
-		}
-
-		RemoveStroke(Index, AllowShrinking);
-		RemoveStyle(Index, AllowShrinking);
-		RemoveDesc(Index, AllowShrinking);
-		RemoveSceneTransform(Index, AllowShrinking);
-	}
+	RemoveStrokes(InIndices);
+	RemoveStyles(InIndices);
+	RemoveDescs(InIndices);
+	RemoveSceneTransforms(InIndices);
 
 	ShrinkStrokes();
 	ShrinkStyles();

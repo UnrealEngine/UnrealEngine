@@ -78,7 +78,7 @@ void FSlateCanvasDrawer::SetEraseMask_RenderThread(TSharedPtr<FSlateEraseMask> I
 
 void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs)
 {
-	if (!InInputs.OutputTexture || DrawParams.CanvasRect.Area() <= 0 || GeometryScene->Vertices.IsEmpty())
+	if (!InInputs.OutputTexture || DrawParams.CanvasRect.Area() <= 0 || GeometryScene->VertexCount <= 0)
 	{
 		SceneCache.SafeRelease();
 		return;
@@ -153,10 +153,10 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 			FGeometryRenderState RenderState;
 			RenderState.BlendState = GetSceneBlendState();
 			RenderState.DepthStencilState = GetPrimitiveDepthStencilState();
-			RenderState.DepthPrimitiveCount = GeometrySceneRef.PrimitiveVertexStarts.Num();
+			RenderState.DepthPrimitiveCount = GeometrySceneRef.PrimitiveCount;
 
 			FGeometryDraw Draw;
-			Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+			Draw.ChunkBuffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
 			Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 			Draw.EraseBuffers = GetGeometryEraseBuffers_RenderThread(InGraphBuilder.RHICmdList);
 			Draw.EraseMask = bSoftEraseMask ? EraseMaskTexture : nullptr;
@@ -257,7 +257,7 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 		RenderState.DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
 
 		FGeometryDraw Draw;
-		Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+		Draw.ChunkBuffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
 		Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 		Draw.EraseBuffers = GetGeometryEraseBuffers_RenderThread(InGraphBuilder.RHICmdList);
 		Draw.EraseMask = InEraseMask;

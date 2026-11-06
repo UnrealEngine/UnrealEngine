@@ -12,6 +12,7 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RHIResources.h"
 #include "RenderGraphUtils.h"
+#include "Templates/SharedPointer.h"
 
 class FBatchedElements;
 class FRDGBuilder;
@@ -29,29 +30,30 @@ namespace UE::Doodle
 
 struct FEraserStyle;
 struct FGeometryScene;
+struct FGeometrySceneChunk;
 struct FGeometrySceneErase;
 struct FSlateEraseMaskPlacement;
 struct FSlateEraseMaskPoint;
 struct FSlateSceneDrawParams;
 
-/** GPU copy of a geometry scene, uploaded once and drawn from until the scene is replaced. */
-struct FGeometrySceneBuffers
+/** GPU copy of a chunk of a geometry scene */
+struct FGeometryChunkBuffers
 {
 	bool IsValid() const
 	{
 		return Positions.IsValid() && Colors.IsValid() && PrimitiveIndices.IsValid() && Indices.IsValid();
 	}
 
-	/** Vertex positions of the scene */
+	/** Vertex positions of the chunk */
 	FBufferRHIRef Positions;
 
-	/** Vertex colors of the scene, parallel to the positions */
+	/** Vertex colors of the chunk, parallel to the positions */
 	FBufferRHIRef Colors;
 
-	/** Index to the primitive of each vertex, parallel to the positions */
+	/** Index of each vertex's primitive in the chunk, parallel to the positions */
 	FBufferRHIRef PrimitiveIndices;
 
-	/** Triangle indices of the scene, addressing the scene's vertices */
+	/** Triangle indices of the chunk, addressing the chunk's vertices */
 	FBufferRHIRef Indices;
 
 	/** Number of vertices in the position and color buffers */
@@ -77,10 +79,16 @@ struct FGeometryEraseBuffers
 	uint32 PrimitiveCount = 0;
 };
 
-/** Consecutive triangles to draw from the scene index buffer. */
+/** Consecutive triangles to draw from the index buffer of a chunk. */
 struct FGeometryIndexRange
 {
-	/** First index into the scene index buffer */
+	/** Index of the chunk whose buffers the range draws from */
+	int32 Chunk = 0;
+
+	/** Index in the scene of the chunk's first primitive */
+	uint32 PrimitiveIndexOffset = 0;
+
+	/** First index into the chunk's index buffer */
 	uint32 StartIndex = 0;
 
 	/** Number of triangles from the first index */
@@ -90,8 +98,8 @@ struct FGeometryIndexRange
 /** Geometry data for a render pass. */
 struct FGeometryDraw
 {
-	/** Buffers of the scene the ranges draw from */
-	FGeometrySceneBuffers Buffers;
+	/** Buffers of each chunk of the scene the ranges draw from */
+	TSharedPtr<const TArray<FGeometryChunkBuffers>> ChunkBuffers;
 
 	/** Transforms placing each primitive of the scene */
 	FShaderResourceViewRHIRef PrimitiveTransforms;
@@ -174,8 +182,8 @@ void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InM
 /** Adds the triangles of the geometry scene as lines (wireframe) into the given batched elements, each primitive placed by its transform */
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, TConstArrayView<FTransform2f> InPrimitiveTransforms, const FSlateSceneDrawParams& InDrawParams);
 
-/** Uploads the geometry scene into buffers for the GPU to draw from. Returns invalid buffers when the scene has nothing to draw. */
-FGeometrySceneBuffers CreateGeometrySceneBuffers(FRHICommandListBase& InRHICmdList, const FGeometryScene& InGeometryScene);
+/** Uploads the given chunks of a geometry scene into buffers for the GPU to draw from, one set of buffers per chunk. A chunk without triangles gets invalid buffers. */
+TArray<FGeometryChunkBuffers> CreateGeometryChunkBuffers(FRHICommandListBase& InRHICmdList, TConstArrayView<const FGeometrySceneChunk*> InChunks);
 
 /** Uploads the erase data of a geometry scene for the GPU to read. Returns invalid buffers when nothing is erased. */
 FGeometryEraseBuffers CreateGeometryEraseBuffers(FRHICommandListBase& InRHICmdList, const FGeometrySceneErase& InGeometryErase);

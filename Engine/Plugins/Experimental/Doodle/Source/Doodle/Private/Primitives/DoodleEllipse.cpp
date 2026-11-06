@@ -2,6 +2,7 @@
 
 #include "Primitives/DoodleEllipse.h"
 #include "Algo/IsSorted.h"
+#include "DoodleUtils.h"
 
 namespace UE::Doodle
 {
@@ -68,22 +69,12 @@ void FDoodleEllipses::Remove(TConstArrayView<int32> InIndices)
 	EnsureValidNum();
 	checkSlow(Algo::IsSorted(InIndices));
 
-	constexpr EAllowShrinking AllowShrinking = EAllowShrinking::No;
-
-	for (int32 Index : ReverseIterate(InIndices))
-	{
-		if (!Centers.IsValidIndex(Index))
-		{
-			continue;
-		}
-
-		Centers.RemoveAtSwap(Index, AllowShrinking);
-		Radii.RemoveAtSwap(Index, AllowShrinking);
-		FillOpacities.RemoveAtSwap(Index, AllowShrinking);
-		RemoveStyleSwap(Index, AllowShrinking);
-		RemoveDescSwap(Index, AllowShrinking);
-		RemoveSceneTransformSwap(Index, AllowShrinking);
-	}
+	RemoveGroupsSafe(Centers, 1, InIndices);
+	RemoveGroupsSafe(Radii, 1, InIndices);
+	RemoveGroupsSafe(FillOpacities, 1, InIndices);
+	RemoveStyles(InIndices);
+	RemoveDescs(InIndices);
+	RemoveSceneTransforms(InIndices);
 
 	Centers.Shrink();
 	Radii.Shrink();

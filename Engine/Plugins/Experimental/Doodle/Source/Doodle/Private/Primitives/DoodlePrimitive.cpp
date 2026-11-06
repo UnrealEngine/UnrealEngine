@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Primitives/DoodlePrimitive.h"
+#include "DoodleUtils.h"
 
 namespace UE::Doodle
 {
@@ -23,16 +24,10 @@ void FDoodlePrimitiveDescs::AppendDescs(FDoodlePrimitiveDescs&& InOther)
 	DrawOrders.Append(MoveTemp(InOther.DrawOrders));
 }
 
-void FDoodlePrimitiveDescs::RemoveDescSwap(int32 InIndex, EAllowShrinking InAllowShrinking)
+void FDoodlePrimitiveDescs::RemoveDescs(TConstArrayView<int32> InSortedIndices)
 {
-	PrimitiveIds.RemoveAtSwap(InIndex, InAllowShrinking);
-	DrawOrders.RemoveAtSwap(InIndex, InAllowShrinking);
-}
-
-void FDoodlePrimitiveDescs::RemoveDesc(int32 InIndex, EAllowShrinking InAllowShrinking)
-{
-	PrimitiveIds.RemoveAt(InIndex, InAllowShrinking);
-	DrawOrders.RemoveAt(InIndex, InAllowShrinking);
+	RemoveGroupsSafe(PrimitiveIds, 1, InSortedIndices);
+	RemoveGroupsSafe(DrawOrders, 1, InSortedIndices);
 }
 
 void FDoodlePrimitiveDescs::ShrinkDescs()

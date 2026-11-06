@@ -158,9 +158,6 @@ constexpr int32 GetInitialCount()
 /** Gets the indices that should be removed for the test. Assumes container to remove the indices from has Num() matching GetInitialCount() */
 TConstArrayView<int32> GetIndicesToRemove();
 
-/** Gets the indices that would remain after the indices in GetIndicesToRemove() above are removed with swap. Assumes container started with a Num() matching GetInitialCount() */
-TConstArrayView<int32> GetRemoveSwapRemainingIndices();
-
 /** Gets the indices that would remain after the indices in GetIndicesToRemove() above are removed with no swap. Assumes container started with a Num() matching GetInitialCount() */
 TConstArrayView<int32> GetRemoveSurvivingIndices();
 

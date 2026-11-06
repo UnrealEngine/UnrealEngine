@@ -961,7 +961,7 @@ TArray<FDoodleScriptPrimitiveInfo> UDoodleScriptSubsystem::MovePrimitives(UDoodl
 	ModifyScene(*Scene, LOCTEXT("MovePrimitives", "Move Doodle Primitives"),
 		[&IdSet, Offset](FDoodleScene& InOutScene)
 		{
-			return OffsetPrimitives(InOutScene, IdSet, FVector2f(Offset));
+			return OffsetPrimitives(InOutScene, FScenePrimitiveIndices::Find(InOutScene, IdSet), FVector2f(Offset));
 		});
 
 	return Private::MakePrimitiveInfos(Scene->GetScene(), IdSet);

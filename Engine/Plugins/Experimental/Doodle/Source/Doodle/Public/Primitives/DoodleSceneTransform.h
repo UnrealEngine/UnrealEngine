@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Math/Box2D.h"
 #include "Math/TransformCalculus2D.h"
 #include "Math/Vector2D.h"
 #include "DoodleSceneTransform.generated.h"
@@ -24,6 +25,10 @@ struct FPrimitiveSceneTransform
 
 	/** Maps a point of built geometry to where this transform places it */
 	UE_API FVector2f TransformPoint(FVector2f InPoint) const;
+
+	/** Maps a box of built geometry to a box holding where this transform places it. An invalid box stays invalid. */
+	UE_API FBox2f TransformBox(const FBox2f& InBox) const;
+
 	UE_API FTransform2f ToTransform2f() const;
 };
 
@@ -60,11 +65,8 @@ private:
 	/** Appends existing scene transforms to this one */
 	UE_API void AppendSceneTransforms(FDoodleSceneTransforms&& InOther);
 
-	/** Removes the scene transform at the given index, swapping in the last element. The index must be valid. Does not preserve order. */
-	UE_API void RemoveSceneTransformSwap(int32 InIndex, EAllowShrinking InAllowShrinking);
-
-	/** Removes the scene transform at the given index, preserving the order of the remaining elements. The index must be valid. */
-	UE_API void RemoveSceneTransform(int32 InIndex, EAllowShrinking InAllowShrinking);
+	/** Removes the scene transforms at the given indices, preserving the order of the remaining elements. The indices must be sorted. Invalid indices are skipped. */
+	UE_API void RemoveSceneTransforms(TConstArrayView<int32> InSortedIndices);
 
 	/** Shrinks the arrays in this structure */
 	UE_API void ShrinkSceneTransforms();
@@ -126,14 +128,9 @@ protected:
 		GetSceneTransformsMutable().AppendSceneTransforms(MoveTemp(InOther));
 	}
 
-	void RemoveSceneTransformSwap(int32 InIndex, EAllowShrinking InAllowShrinking)
+	void RemoveSceneTransforms(TConstArrayView<int32> InSortedIndices)
 	{
-		GetSceneTransformsMutable().RemoveSceneTransformSwap(InIndex, InAllowShrinking);
-	}
-
-	void RemoveSceneTransform(int32 InIndex, EAllowShrinking InAllowShrinking)
-	{
-		GetSceneTransformsMutable().RemoveSceneTransform(InIndex, InAllowShrinking);
+		GetSceneTransformsMutable().RemoveSceneTransforms(InSortedIndices);
 	}
 
 	void ShrinkSceneTransforms()

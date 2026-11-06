@@ -58,7 +58,7 @@ bool DoLineEndsMeet(TConstArrayView<FVector2f> InPoints, float InBrushSize)
 void BuildPrimitiveCoverage(FPrimitiveCoverage& OutCoverage, const FGeometryPrimitives& InPrimitives, int32 InPrimitiveIndex, const FDoodleScene& InScene)
 {
 	const int32 SourceIndex = InPrimitives.Indices[InPrimitiveIndex];
-	const FPrimitiveSceneTransform SceneTransform = Invoke(InPrimitives.GetSceneTransformFunction(InPrimitiveIndex), InScene, SourceIndex);
+	const FPrimitiveSceneTransform SceneTransform = Invoke(InPrimitives.GetSceneTransformsFunction(InPrimitiveIndex), InScene).GetSceneTransform(SourceIndex);
 
 	auto AddVertex = [&OutCoverage, &SceneTransform](FVector2f InPoint)->int32
 		{

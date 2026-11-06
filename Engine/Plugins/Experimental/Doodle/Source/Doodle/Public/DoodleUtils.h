@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::Doodle
 {
@@ -58,6 +61,74 @@ TArrayView<T> GetGroupedViewSafe(TArrayView<T> InTargetArrayView, int32 InGroupS
 		return InTargetArrayView.Slice(Start, InGroupSize);
 	}
 	return {};
+}
+
+/**
+ * Removes the fixed size groups of elements at the given group indices from the array, and keeps the order of the other elements.
+ * The group at index N is in the range [ InGroupSize*N, InGroupSize*N + InGroupSize ).
+ * The indices must be sorted. Indices of groups the array doesn't have are skipped, and so are repeated indices.
+ *
+ * @param InOutArray the array to remove the groups from
+ * @param InGroupSize number of contiguous elements that make up a single group
+ * @param InSortedGroupIndices indices of the groups to remove, in ascending order
+ */
+template<typename T, typename InAllocatorType>
+void RemoveGroupsSafe(TArray<T, InAllocatorType>& InOutArray, int32 InGroupSize, TConstArrayView<int32> InSortedGroupIndices)
+{
+	if (!ensure(InGroupSize > 0))
+	{
+		return;
+	}
+
+	const int32 GroupCount = InOutArray.Num() / InGroupSize;
+	T* const Data = InOutArray.GetData();
+
+	// Moves the groups in the range down to the write group
+	auto MoveGroupsDown = [Data, InGroupSize](int32 InWriteGroup, int32 InReadStart, int32 InReadEnd)
+		{
+			if (InWriteGroup == InReadStart)
+			{
+				return;
+			}
+
+			for (int32 Index = InReadStart * InGroupSize; Index < InReadEnd * InGroupSize; ++Index)
+			{
+				Data[Index - (InReadStart - InWriteGroup) * InGroupSize] = MoveTemp(Data[Index]);
+			}
+		};
+
+	// The groups before the first removed group stay where they are, and each run of kept groups after it moves down at once
+	int32 WriteGroup = INDEX_NONE;
+	int32 ReadGroup = 0;
+	for (const int32 RemovedGroup : InSortedGroupIndices)
+	{
+		// Skips repeated indices and those of groups the array doesn't have
+		if (RemovedGroup < ReadGroup || RemovedGroup >= GroupCount)
+		{
+			continue;
+		}
+
+		if (WriteGroup == INDEX_NONE)
+		{
+			WriteGroup = RemovedGroup;
+		}
+		else
+		{
+			MoveGroupsDown(WriteGroup, ReadGroup, RemovedGroup);
+			WriteGroup += RemovedGroup - ReadGroup;
+		}
+		ReadGroup = RemovedGroup + 1;
+	}
+
+	if (WriteGroup == INDEX_NONE)
+	{
+		return;
+	}
+
+	MoveGroupsDown(WriteGroup, ReadGroup, GroupCount);
+	WriteGroup += GroupCount - ReadGroup;
+
+	InOutArray.RemoveAt(WriteGroup * InGroupSize, (GroupCount - WriteGroup) * InGroupSize, EAllowShrinking::No);
 }
 
 } // UE::Doodle

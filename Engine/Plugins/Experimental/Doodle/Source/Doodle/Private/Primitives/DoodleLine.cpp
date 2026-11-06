@@ -77,29 +77,10 @@ void FDoodleLines::Remove(TConstArrayView<int32> InIndices)
 	EnsureValidNum();
 	checkSlow(Algo::IsSorted(InIndices));
 
-	constexpr EAllowShrinking AllowShrinking = EAllowShrinking::No;
-
-	for (int32 Index : ReverseIterate(InIndices))
-	{
-		const int32 LineNum = Num();
-		if (Index < 0 || Index >= LineNum)
-		{
-			continue;
-		}
-
-		const int32 LineStart = Index * 2;
-		const int32 LastLineStart = (LineNum - 1) * 2;
-		if (LineStart != LastLineStart)
-		{
-			Swap(Points[LineStart + 0], Points[LastLineStart + 0]);
-			Swap(Points[LineStart + 1], Points[LastLineStart + 1]);
-		}
-		Points.RemoveAt(LastLineStart, 2, AllowShrinking);
-
-		RemoveStyleSwap(Index, AllowShrinking);
-		RemoveDescSwap(Index, AllowShrinking);
-		RemoveSceneTransformSwap(Index, AllowShrinking);
-	}
+	RemoveGroupsSafe(Points, 2, InIndices);
+	RemoveStyles(InIndices);
+	RemoveDescs(InIndices);
+	RemoveSceneTransforms(InIndices);
 
 	Points.Shrink();
 	ShrinkStyles();

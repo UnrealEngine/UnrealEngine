@@ -2,8 +2,11 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/Accumulate.h"
+#include "Algo/AllOf.h"
 #include "Algo/Reverse.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Curve/GeneralPolygon2.h"
 #include "DoodlePrimitiveTestUtils.h"
@@ -638,16 +641,16 @@ bool FDoodleSceneGeometrySizeTest::RunTest(const FString& InParameters)
 					case EGeometrySizeBound::UpperBound:
 						{
 							constexpr const TCHAR* Desc  = TEXT("Actual count fits within estimated count");
-							bResult &= TestLessEqual(*Private::FormatString(TEXT("Vertices"), Desc, OptionsStr), GeometryScene.Vertices.Num(), GeometrySize.VertexCount);
-							bResult &= TestLessEqual(*Private::FormatString(TEXT("Triangles"), Desc, OptionsStr), GeometryScene.Triangles.Num(), GeometrySize.TriangleCount);
+							bResult &= TestLessEqual(*Private::FormatString(TEXT("Vertices"), Desc, OptionsStr), GeometryScene.VertexCount, GeometrySize.VertexCount);
+							bResult &= TestLessEqual(*Private::FormatString(TEXT("Triangles"), Desc, OptionsStr), GeometryScene.TriangleCount, GeometrySize.TriangleCount);
 						}
 						break;
 
 					case EGeometrySizeBound::Exact:
 						{
 							constexpr const TCHAR* Desc  = TEXT("Actual count matches estimated count");
-							bResult &= TestEqual(*Private::FormatString(TEXT("Vertices"), Desc, OptionsStr), GeometryScene.Vertices.Num(), GeometrySize.VertexCount);
-							bResult &= TestEqual(*Private::FormatString(TEXT("Triangles"), Desc, OptionsStr), GeometryScene.Triangles.Num(), GeometrySize.TriangleCount);
+							bResult &= TestEqual(*Private::FormatString(TEXT("Vertices"), Desc, OptionsStr), GeometryScene.VertexCount, GeometrySize.VertexCount);
+							bResult &= TestEqual(*Private::FormatString(TEXT("Triangles"), Desc, OptionsStr), GeometryScene.TriangleCount, GeometrySize.TriangleCount);
 						}
 						break;
 
@@ -656,46 +659,73 @@ bool FDoodleSceneGeometrySizeTest::RunTest(const FString& InParameters)
 					}
 
 					constexpr const TCHAR* Desc = TEXT("Actual count matches the expected count");
-					bResult &= TestEqual(Private::FormatString(TEXT("PrimitiveTriangleStarts"), Desc, OptionsStr), GeometryScene.PrimitiveTriangleStarts.Num(), Primitives.Num());
-					bResult &= TestEqual(Private::FormatString(TEXT("VertexColors"), Desc, OptionsStr), GeometryScene.VertexColors.Num(), GeometryScene.Vertices.Num());
+					bResult &= TestEqual(Private::FormatString(TEXT("PrimitiveCount"), Desc, OptionsStr), GeometryScene.PrimitiveCount, Primitives.Num());
 
-					// Test that vertex color groups are together (Stroke first then Fill)
-					for (int32 PrimitiveIndex = 0; PrimitiveIndex < GeometryScene.PrimitiveVertexStarts.Num(); ++PrimitiveIndex)
-					{
-						const int32 VertexStart = GeometryScene.PrimitiveVertexStarts[PrimitiveIndex];
-						const int32 VertexEnd = GeometryScene.PrimitiveVertexStarts.IsValidIndex(PrimitiveIndex + 1)
-							? GeometryScene.PrimitiveVertexStarts[PrimitiveIndex + 1]
-							: GeometryScene.Vertices.Num();
-
-						const FVertexColors VertexColors = Invoke(Primitives.GetVertexColorsFunction(PrimitiveIndex), InScene, Primitives.Indices[PrimitiveIndex]);
-
-						EVertexGroup VertexGroup = EVertexGroup::Stroke;
-						bool bColorsMatch = true;
-
-						const TMap<EVertexGroup, FLinearColor> VertexColorMap =
-							{
-								{ EVertexGroup::Stroke, VertexColors.Stroke },
-								{ EVertexGroup::Fill, VertexColors.Fill },
-							};
-
-						for (int32 VertexIndex = VertexStart; VertexIndex < VertexEnd; ++VertexIndex)
+					const int32 ChunkedPrimitiveCount = Algo::TransformAccumulate(GeometryScene.Chunks,
+						[](const TSharedRef<const FGeometrySceneChunk>& InChunk)
 						{
-							const FLinearColor& Color = GeometryScene.VertexColors[VertexIndex];
+							return InChunk->Num();
+						}, 0);
 
-							if (VertexGroup == EVertexGroup::Stroke && Color != VertexColors.Stroke)
-							{
-								VertexGroup = EVertexGroup::Fill;
-							}
+					// Reading the chunk starts and the gathered primitives by index is only safe once their counts match
+					const bool bChunkStartsMatch = TestEqual(Private::FormatString(TEXT("ChunkPrimitiveStarts"), Desc, OptionsStr), GeometryScene.ChunkPrimitiveStarts.Num(), GeometryScene.Chunks.Num());
+					const bool bChunksHoldEveryPrimitive = TestEqual(*Private::FormatString(TEXT("PrimitiveCount"), TEXT("Chunks hold every primitive"), OptionsStr), ChunkedPrimitiveCount, Primitives.Num());
+					bResult &= bChunkStartsMatch && bChunksHoldEveryPrimitive;
 
-							if (Color != VertexColorMap[VertexGroup])
+					// Each chunk starts right after the chunk before it, and each primitive right after the primitive before it in its chunk
+					int32 PrimitiveStart = 0;
+					int32 VertexCount = 0;
+					int32 TriangleCount = 0;
+					for (int32 ChunkIndex = 0; ChunkIndex < GeometryScene.Chunks.Num(); ++ChunkIndex)
+					{
+						const FGeometrySceneChunk& Chunk = *GeometryScene.Chunks[ChunkIndex];
+						if (bChunkStartsMatch)
+						{
+							bResult &= TestEqual(*Private::FormatString(TEXT("ChunkPrimitiveStarts"), TEXT("Chunk starts after the one before"), OptionsStr), GeometryScene.ChunkPrimitiveStarts[ChunkIndex], PrimitiveStart);
+						}
+
+						int32 ChunkVertexStart = 0;
+						int32 ChunkTriangleStart = 0;
+						for (int32 ChunkPrimitiveIndex = 0; ChunkPrimitiveIndex < Chunk.Num(); ++ChunkPrimitiveIndex)
+						{
+							const int32 VertexStart = Chunk.PrimitiveVertexStarts[ChunkPrimitiveIndex];
+							const int32 PrimitiveVertexCount = Chunk.GetPrimitiveVertices(ChunkPrimitiveIndex).Num();
+
+							bResult &= TestEqual(*Private::FormatString(TEXT("PrimitiveVertexStarts"), TEXT("Primitive's vertices start after the ones before"), OptionsStr), VertexStart, ChunkVertexStart);
+							bResult &= TestEqual(*Private::FormatString(TEXT("PrimitiveTriangleStarts"), TEXT("Primitive's triangles start after the ones before"), OptionsStr), Chunk.PrimitiveTriangleStarts[ChunkPrimitiveIndex], ChunkTriangleStart);
+							bResult &= TestTrue(*Private::FormatString(TEXT("PrimitiveFillVertexStarts"), TEXT("Primitive's fill vertices start within its vertices"), OptionsStr)
+								, FMath::IsWithinInclusive(Chunk.PrimitiveFillVertexStarts[ChunkPrimitiveIndex], VertexStart, VertexStart + PrimitiveVertexCount));
+
+							ChunkVertexStart += PrimitiveVertexCount;
+							ChunkTriangleStart += Chunk.GetPrimitiveTriangles(ChunkPrimitiveIndex).Num();
+
+							const int32 PrimitiveIndex = PrimitiveStart + ChunkPrimitiveIndex;
+							if (bChunksHoldEveryPrimitive)
 							{
-								bColorsMatch = false;
-								break;
+								bResult &= TestTrue(*Private::FormatString(TEXT("PrimitiveIds"), TEXT("Chunk holds the primitives in draw order"), OptionsStr), Chunk.PrimitiveIds[ChunkPrimitiveIndex] == Primitives.Ids[PrimitiveIndex]);
+
+								const FVertexColors VertexColors = Invoke(Primitives.GetVertexColorsFunction(PrimitiveIndex), InScene, Primitives.Indices[PrimitiveIndex]);
+								const FVertexColors& ChunkColors = Chunk.PrimitiveColors[ChunkPrimitiveIndex];
+								bResult &= TestTrue(*Private::FormatString(TEXT("PrimitiveColors"), TEXT("Primitive's colors match its vertex colors"), OptionsStr), ChunkColors.Stroke == VertexColors.Stroke && ChunkColors.Fill == VertexColors.Fill);
 							}
 						}
 
-						bResult &= TestTrue(*Private::FormatString(TEXT("VertexColors"), TEXT("Primitive's colors are grouped by stroke then fill."), OptionsStr), bColorsMatch);
+						const bool bTrianglesInChunk = Algo::AllOf(Chunk.Triangles,
+							[VertexNum = Chunk.Vertices.Num()](const FGeometryPrimitiveMesh::FTriangle& InTriangle)
+							{
+								return FMath::IsWithin(InTriangle.A, 0, VertexNum)
+									&& FMath::IsWithin(InTriangle.B, 0, VertexNum)
+									&& FMath::IsWithin(InTriangle.C, 0, VertexNum);
+							});
+						bResult &= TestTrue(*Private::FormatString(TEXT("Triangles"), TEXT("Chunk's triangles index its own vertices"), OptionsStr), bTrianglesInChunk);
+
+						PrimitiveStart += Chunk.Num();
+						VertexCount += Chunk.Vertices.Num();
+						TriangleCount += Chunk.Triangles.Num();
 					}
+
+					bResult &= TestEqual(*Private::FormatString(TEXT("VertexCount"), Desc, OptionsStr), GeometryScene.VertexCount, VertexCount);
+					bResult &= TestEqual(*Private::FormatString(TEXT("TriangleCount"), Desc, OptionsStr), GeometryScene.TriangleCount, TriangleCount);
 				});
 		};
 
@@ -713,6 +743,149 @@ bool FDoodleSceneGeometrySizeTest::RunTest(const FString& InParameters)
 	// Scene should now be tested as exact when it doesn't have primitives that can't guarantee an exact geometry size
 	Scene.Lassos = FDoodleLassos();
 	TestScene(Scene, TEXT("Exact-shapes-only scene"));
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleSceneGatherDrawOrderTest, "VirtualProduction.Doodle.Primitives.Geometry.GatherDrawOrder", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleSceneGatherDrawOrderTest::RunTest(const FString& InParameters)
+{
+	FDoodleScene Scene;
+
+	for (const uint32 DrawOrder : { 1u, 4u, 6u })
+	{
+		Scene.FreeLines.AddFreeLine({ .Stroke = { .Points = { FVector2f(0.f, 0.f), FVector2f(10.f, 10.f) } }, .Desc = { .DrawOrder = DrawOrder } });
+	}
+
+	// The rectangles are out of draw order, as in a scene saved by an older version
+	for (const uint32 DrawOrder : { 5u, 2u, 7u })
+	{
+		Scene.Rectangles.AddRectangle({ .Size = FVector2f(10.f, 10.f), .Desc = { .DrawOrder = DrawOrder } });
+	}
+
+	// The ellipse has the draw order of a free line. Free lines are gathered before ellipses, so the free line goes first.
+	Scene.Ellipses.AddEllipse({ .Radius = FVector2f(5.f, 5.f), .Desc = { .DrawOrder = 4 } });
+
+	const TConstArrayView<FGuid> FreeLineIds = Scene.FreeLines.GetPrimitiveIds();
+	const TConstArrayView<FGuid> RectangleIds = Scene.Rectangles.GetPrimitiveIds();
+	const TConstArrayView<FGuid> EllipseIds = Scene.Ellipses.GetPrimitiveIds();
+
+	struct FExpectedPrimitive
+	{
+		EGeometryPrimitiveType Type;
+		int32 Index;
+		FGuid Id;
+		uint32 DrawOrder;
+	};
+
+	const FExpectedPrimitive ExpectedPrimitives[] =
+		{
+			{ EGeometryPrimitiveType::FreeLines , 0, FreeLineIds[0] , 1 },
+			{ EGeometryPrimitiveType::Rectangles, 1, RectangleIds[1], 2 },
+			{ EGeometryPrimitiveType::FreeLines , 1, FreeLineIds[1] , 4 },
+			{ EGeometryPrimitiveType::Ellipses  , 0, EllipseIds[0]  , 4 },
+			{ EGeometryPrimitiveType::Rectangles, 0, RectangleIds[0], 5 },
+			{ EGeometryPrimitiveType::FreeLines , 2, FreeLineIds[2] , 6 },
+			{ EGeometryPrimitiveType::Rectangles, 2, RectangleIds[2], 7 },
+		};
+
+	FGeometryPrimitives Primitives;
+	GatherGeometryScenePrimitives(Primitives, Scene);
+
+	const int32 ExpectedCount = UE_ARRAY_COUNT(ExpectedPrimitives);
+	bool bResult = TestEqual(TEXT("Every primitive is gathered"), Primitives.Num(), ExpectedCount);
+	bResult &= TestEqual(TEXT("Every primitive has an id"), Primitives.Ids.Num(), ExpectedCount);
+	bResult &= TestEqual(TEXT("Every primitive has a draw order"), Primitives.DrawOrders.Num(), ExpectedCount);
+	bResult &= TestEqual(TEXT("Every primitive has a type"), Primitives.Types.Num(), ExpectedCount);
+	if (!bResult)
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < ExpectedCount; ++Index)
+	{
+		const FExpectedPrimitive& Expected = ExpectedPrimitives[Index];
+		bResult &= TestEqual(*FString::Printf(TEXT("Type of gathered primitive %d"), Index), static_cast<int32>(Primitives.Types[Index]), static_cast<int32>(Expected.Type));
+		bResult &= TestEqual(*FString::Printf(TEXT("Index of gathered primitive %d"), Index), Primitives.Indices[Index], Expected.Index);
+		bResult &= TestEqual(*FString::Printf(TEXT("Draw order of gathered primitive %d"), Index), Primitives.DrawOrders[Index], Expected.DrawOrder);
+		bResult &= TestTrue(*FString::Printf(TEXT("Id of gathered primitive %d"), Index), Primitives.Ids[Index] == Expected.Id);
+	}
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleSceneChunksTest, "VirtualProduction.Doodle.Primitives.Geometry.Chunks", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleSceneChunksTest::RunTest(const FString& InParameters)
+{
+	FDoodleScene Scene;
+
+	auto AddLine = [&Scene](uint32 InDrawOrder)
+		{
+			const FVector2f Start(static_cast<float>(InDrawOrder % 100) * 10.f, static_cast<float>(InDrawOrder / 100) * 10.f);
+			Scene.FreeLines.AddFreeLine(
+				{
+					.Stroke = { .Points = { Start, Start + FVector2f(5.f, 5.f) } },
+					.BrushStyle = { .Size = 2.f, .Color = FLinearColor::White },
+					.Desc = { .DrawOrder = InDrawOrder },
+				});
+		};
+
+	// The scene needs enough lines for several chunks
+	constexpr int32 LineCount = 20000;
+	for (int32 LineIndex = 0; LineIndex < LineCount; ++LineIndex)
+	{
+		AddLine(static_cast<uint32>(LineIndex));
+	}
+	const FGuid FirstChunkLineId = Scene.FreeLines.GetPrimitiveIds()[10];
+
+	FGeometryPrimitives Primitives;
+	FGeometryCache Cache;
+	FGeometryScene GeometryScene;
+
+	auto Build = [&Primitives, &Cache, &GeometryScene, &Scene]()
+		{
+			GatherGeometryScenePrimitives(Primitives, Scene);
+			BuildGeometryScene(GeometryScene, Cache, Primitives, Scene, FGeometryOptions());
+		};
+
+	// Returns whether the chunks hold every primitive of the scene in draw order
+	auto HoldsPrimitivesInOrder = [&Primitives, &GeometryScene]()
+		{
+			TArray<FGuid> ChunkIds;
+			ChunkIds.Reserve(Primitives.Num());
+			for (const TSharedRef<const FGeometrySceneChunk>& Chunk : GeometryScene.Chunks)
+			{
+				ChunkIds.Append(Chunk->PrimitiveIds);
+			}
+			return ChunkIds == Primitives.Ids;
+		};
+
+	Build();
+	const TArray<TSharedRef<const FGeometrySceneChunk>> FirstChunks = GeometryScene.Chunks;
+
+	bool bResult = TestTrue(TEXT("A large scene is split in several chunks"), FirstChunks.Num() >= 3);
+	bResult &= TestTrue(TEXT("The chunks hold every primitive in draw order"), HoldsPrimitivesInOrder());
+
+	AddLine(static_cast<uint32>(LineCount));
+	Build();
+
+	bResult &= TestTrue(TEXT("The chunks hold every primitive in draw order after adding one"), HoldsPrimitivesInOrder());
+	for (int32 ChunkIndex = 0; ChunkIndex + 1 < FirstChunks.Num(); ++ChunkIndex)
+	{
+		bResult &= TestTrue(*FString::Printf(TEXT("Adding a primitive on top keeps chunk %d"), ChunkIndex)
+			, GeometryScene.Chunks.IsValidIndex(ChunkIndex) && GeometryScene.Chunks[ChunkIndex] == FirstChunks[ChunkIndex]);
+	}
+
+	const TArray<TSharedRef<const FGeometrySceneChunk>> AddedChunks = GeometryScene.Chunks;
+	RemovePrimitives(Scene, { FirstChunkLineId });
+	Build();
+
+	bResult &= TestTrue(TEXT("The chunks hold every primitive in draw order after removing one"), HoldsPrimitivesInOrder());
+	bResult &= TestTrue(TEXT("Removing a primitive builds its chunk again"), GeometryScene.Chunks[0] != AddedChunks[0]);
+	for (int32 ChunkIndex = 1; ChunkIndex < AddedChunks.Num(); ++ChunkIndex)
+	{
+		bResult &= TestTrue(*FString::Printf(TEXT("Removing a primitive of the first chunk keeps chunk %d"), ChunkIndex)
+			, GeometryScene.Chunks.IsValidIndex(ChunkIndex) && GeometryScene.Chunks[ChunkIndex] == AddedChunks[ChunkIndex]);
+	}
 
 	return bResult;
 }
@@ -743,7 +916,7 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 	FGeometryScenePlacement Placement;
 	PlaceGeometryScenePrimitives(Placement, GeometryScene, Primitives, Scene);
 
-	bool bResult = TestGreaterThan(TEXT("Scene built vertices to offset"), GeometryScene.Vertices.Num(), 0);
+	bool bResult = TestGreaterThan(TEXT("Scene built vertices to offset"), GeometryScene.VertexCount, 0);
 	bResult &= TestEqual(TEXT("Every primitive is placed"), Placement.PrimitiveTransforms.Num(), Primitives.Num());
 
 	TArray<uint32> GeometryHashes;
@@ -770,15 +943,12 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 
 	// Offset primitives. The expectation is that this leaves the geometry as is, and only the placement of the primitives is offset by this amount.
 	const FVector2f Offset(13.f, -7.f);
-	bResult &= TestTrue(TEXT("Every primitive was offset"), OffsetPrimitives(Scene, PrimitiveIds, Offset));
+	bResult &= TestTrue(TEXT("Every primitive was offset"), OffsetPrimitives(Scene, FScenePrimitiveIndices::Find(Scene, PrimitiveIds), Offset));
 	bResult &= TestTrue(TEXT("Offsetting changes the change id"), Scene.GetChangeId() != BuiltChangeId);
 	bResult &= TestTrue(TEXT("Offsetting keeps the geometry change id"), Scene.GetGeometryChangeId() == BuiltGeometryChangeId);
 
 	BuildGeometryScene(GeometryScene, Cache, Primitives, Scene, Options);
 	PlaceGeometryScenePrimitives(Placement, GeometryScene, Primitives, Scene);
-
-	bResult &= TestEqual(TEXT("Rebuild keeps the vertex count"), GeometryScene.Vertices.Num(), BuiltScene.Vertices.Num());
-	bResult &= TestEqual(TEXT("Rebuild keeps the triangle count"), GeometryScene.Triangles.Num(), BuiltScene.Triangles.Num());
 
 	if (TestEqual(TEXT("Rebuild keeps the primitive count"), Cache.Entries.Num(), GeometryHashes.Num()))
 	{
@@ -793,12 +963,8 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 		bResult = false;
 	}
 
-	const int32 VertexCount = FMath::Min(GeometryScene.Vertices.Num(), BuiltScene.Vertices.Num());
-	for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
-	{
-		bResult &= TestTrue(*FString::Printf(TEXT("Vertex %d is unchanged by the offset"), VertexIndex)
-			, GeometryScene.Vertices[VertexIndex].Equals(BuiltScene.Vertices[VertexIndex]));
-	}
+	// Chunks never change once built, so the same chunks also mean the same vertices and triangles
+	bResult &= TestTrue(TEXT("Moving primitives keeps the chunks of their geometry"), GeometryScene.Chunks == BuiltScene.Chunks);
 
 	const int32 TransformCount = FMath::Min(Placement.PrimitiveTransforms.Num(), BuiltPlacement.PrimitiveTransforms.Num());
 	for (int32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
@@ -825,6 +991,57 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 		}
 	}
 
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleSceneOffsetByIndicesTest, "VirtualProduction.Doodle.Primitives.Geometry.OffsetByIndices", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleSceneOffsetByIndicesTest::RunTest(const FString& InParameters)
+{
+	FDoodleScene Scene;
+	Scene.FreeLines = MakeFreeLines();
+	Scene.Ellipses  = MakeEllipses();
+	Scene.MarkDirty();
+
+	TSet<FGuid> PrimitiveIds;
+	PrimitiveIds.Add(Scene.FreeLines.GetPrimitiveIds()[1]);
+	PrimitiveIds.Add(Scene.Ellipses.GetPrimitiveIds()[0]);
+	PrimitiveIds.Add(FGuid::NewGuid());
+
+	const FScenePrimitiveIndices Indices = FScenePrimitiveIndices::Find(Scene, PrimitiveIds);
+
+	bool bResult = TestTrue(TEXT("The indices keep the geometry change id of the scene"), Indices.GetGeometryChangeId() == Scene.GetGeometryChangeId());
+	bResult &= TestTrue(TEXT("The selected free line and ellipse are found"), TArray<int32>(Indices.GetIndices()) == TArray<int32>{ 1, 0 });
+	bResult &= TestTrue(TEXT("Each container's indices start where those of the one before it end"), TArray<int32>(Indices.GetRanges()) == TArray<int32>{ 0, 0, 1, 1, 2, 2, 2 });
+
+	const TArray<FVector2f> FreeLineOffsets(Scene.FreeLines.GetOffsets());
+	const TArray<FVector2f> EllipseOffsets(Scene.Ellipses.GetOffsets());
+
+	// A drag uses the same indices for each of its moves
+	const FVector2f Offset(13.f, -7.f);
+	bResult &= TestTrue(TEXT("The first move offsets the primitives"), OffsetPrimitives(Scene, Indices, Offset));
+	bResult &= TestTrue(TEXT("The second move offsets the primitives"), OffsetPrimitives(Scene, Indices, Offset));
+
+	for (int32 Index = 0; Index < FreeLineOffsets.Num(); ++Index)
+	{
+		const FVector2f ExpectedOffset = Index == 1
+			? FreeLineOffsets[Index] + Offset * 2.f
+			: FreeLineOffsets[Index];
+		bResult &= TestTrue(*FString::Printf(TEXT("Free line %d is at the expected offset"), Index), Scene.FreeLines.GetOffsets()[Index].Equals(ExpectedOffset));
+	}
+
+	for (int32 Index = 0; Index < EllipseOffsets.Num(); ++Index)
+	{
+		const FVector2f ExpectedOffset = Index == 0
+			? EllipseOffsets[Index] + Offset * 2.f
+			: EllipseOffsets[Index];
+		bResult &= TestTrue(*FString::Printf(TEXT("Ellipse %d is at the expected offset"), Index), Scene.Ellipses.GetOffsets()[Index].Equals(ExpectedOffset));
+	}
+
+	Scene.MarkDirty();
+	const TArray<FVector2f> FreeLineOffsetsAfterChange(Scene.FreeLines.GetOffsets());
+
+	bResult &= TestFalse(TEXT("Indices found before a geometry change offset nothing"), OffsetPrimitives(Scene, Indices, Offset));
+	bResult &= TestTrue(TEXT("The free lines keep their offsets"), TArray<FVector2f>(Scene.FreeLines.GetOffsets()) == FreeLineOffsetsAfterChange);
 	return bResult;
 }
 

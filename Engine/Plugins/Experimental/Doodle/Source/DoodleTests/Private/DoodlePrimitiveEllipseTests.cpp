@@ -54,9 +54,9 @@ bool FDoodleEllipsesRemoveTest::RunTest(const FString& InParameters)
 
 	Ellipses.Remove(GetIndicesToRemove());
 
-	bResult &= TestArrayCounts(this, Ellipses, GetRemoveSwapRemainingIndices().Num());
+	bResult &= TestArrayCounts(this, Ellipses, GetRemoveSurvivingIndices().Num());
 	bResult &= TestCompareWithKey(this, Ellipses, OriginalIds,
-		[RemainingIndices=GetRemoveSwapRemainingIndices()](int32 Index)
+		[RemainingIndices=GetRemoveSurvivingIndices()](int32 Index)
 		{
 			return RemainingIndices[Index];
 		});

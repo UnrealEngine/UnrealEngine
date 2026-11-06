@@ -15,7 +15,7 @@ namespace UE::Doodle
 
 void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs)
 {
-	if (!InInputs.OutputTexture || DrawParams.CanvasRect.Area() <= 0 || GeometryScene->Vertices.IsEmpty())
+	if (!InInputs.OutputTexture || DrawParams.CanvasRect.Area() <= 0 || GeometryScene->VertexCount <= 0)
 	{
 		return;
 	}
@@ -76,7 +76,7 @@ void FSlatePreviewCanvasDrawer::AddPrimitivesPass_RenderThread(FRDGBuilder& InGr
 	TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 	const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
 
-	const int32 PrimitiveCount = GeometrySceneRef.PrimitiveVertexStarts.Num();
+	const int32 PrimitiveCount = GeometrySceneRef.PrimitiveCount;
 	if (PrimitiveCount <= 0)
 	{
 		return;
@@ -88,7 +88,7 @@ void FSlatePreviewCanvasDrawer::AddPrimitivesPass_RenderThread(FRDGBuilder& InGr
 	RenderState.DepthPrimitiveCount = PrimitiveCount;
 
 	FGeometryDraw Draw;
-	Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+	Draw.ChunkBuffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
 	Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 	Draw.Ranges = MakeSceneIndexRanges(InGraphBuilder, GeometrySceneRef);
 
