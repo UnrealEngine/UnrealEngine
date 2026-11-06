@@ -146,14 +146,22 @@ void level_entity::AddedToScene(TNotNull<UWorld*> InWorld)
 }
 
 #if WITH_EDITOR
+// The level entity's components can only be selected and edited with LevelEntity.ShowLevelEntityInOutliner on. With it on, follow the
+// base entity behaviour so edits to them take effect.
 void level_entity::OnPreEditChange(const FChangeInfo& Info)
 {
-	// Overridden to prevent the baseclass entity to do anything during these calls
+	if (UE::LevelEntityStatics::bShowLevelEntityInOutliner)
+	{
+		Super::OnPreEditChange(Info);
+	}
 }
 
 void level_entity::OnPostEditChange(const FChangeInfo& Info)
 {
-	// Overridden to prevent the baseclass entity to do anything during these calls
+	if (UE::LevelEntityStatics::bShowLevelEntityInOutliner)
+	{
+		Super::OnPostEditChange(Info);
+	}
 }
 #endif // WITH_EDITOR
 
@@ -1397,6 +1405,13 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 									bReadded = true;
 								}
 							}
+						}
+						else if (verse::entity* Parent = LevelEntityPtr->GetParentNative())
+						{
+							// The level entity was not reinstanced, only one of its components was. It is still in its parent, so reboot it in place.
+							RebootEntity(LevelEntityPtr, Parent);
+							bNeedsSyncProxy = true;
+							bReadded = true;
 						}
 
 						ensureMsgf(bReadded, TEXT("Level%s(0x%p) not readded to scene"), *GetNameSafe(LevelEntityPtr), LevelEntityPtr);

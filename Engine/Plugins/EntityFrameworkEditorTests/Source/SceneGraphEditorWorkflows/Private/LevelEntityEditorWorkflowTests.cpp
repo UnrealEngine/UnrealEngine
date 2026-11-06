@@ -5,6 +5,7 @@
 #if WITH_AUTOMATION_WORKER
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -18,13 +19,21 @@
 #include "EntityPrefab.h"
 #include "EntityTestUtils.h"
 #include "EntityTypedElementSupport.h"
+#include "HAL/FileManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "Internationalization/Text.h"
+#include "ISolarisEditorModule.h"
+#include "ISolarisModule.h"
+#include "Kismet2/KismetReinstanceUtilities.h"
 #include "LevelEntity.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/NotNull.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "PrefabTestComponents.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
@@ -32,6 +41,10 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
+#include "UObject/UnrealType.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #define LOCTEXT_NAMESPACE "LevelEntityEditorWorkflowTests"
 
@@ -76,6 +89,113 @@ namespace FLevelEntityEditorWorkflowTests
 				return nullptr;
 			}
 			return UE::SceneGraphEditorUtil::ReplaceLevelEntity(Level, LevelPrefabClass);
+		}
+
+		// The test plugin can contain Verse, so a .verse file written to its content directory is compiled by the next build.
+		static FString GetVerseSourcePath(const FString& ClassName)
+		{
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("EntityFrameworkEditorTests"));
+			return Plugin.IsValid() ? FPaths::Combine(Plugin->GetContentDir(), ClassName + TEXT(".verse")) : FString();
+		}
+
+		bool WriteVerseComponent(const FString& SourcePath, const FString& ClassName, TConstArrayView<const TCHAR*> Fields)
+		{
+			FString Source = TEXT("using { /Verse.org/SceneGraph }\n\n");
+			Source += ClassName + TEXT(" := class<final_super>(component):\n");
+			for (const TCHAR* Field : Fields)
+			{
+				Source += FString::Printf(TEXT("    %s\n"), Field);
+			}
+			return TestTrue(TEXT("Write the Verse source file"), FFileHelper::SaveStringToFile(Source, *SourcePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+		}
+
+		// Builds Verse the way the editor's Build Verse button does.
+		bool BuildVerse()
+		{
+			// The asset registry only sees a .verse file written at runtime after a forced rescan.
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("EntityFrameworkEditorTests"));
+			if (!TestTrue(TEXT("Test plugin"), Plugin.IsValid()))
+			{
+				return false;
+			}
+			FString MountedAssetPath = Plugin->GetMountedAssetPath();
+			MountedAssetPath.RemoveFromEnd(TEXT("/"), ESearchCase::CaseSensitive);
+			IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+			AssetRegistry.ScanPathsSynchronous({ MountedAssetPath }, /*bForceRescan*/true);
+			AddInfo(FString::Printf(TEXT("%s has Verse files: %s"), *MountedAssetPath, AssetRegistry.HasVerseFiles(FName(MountedAssetPath), /*bRecursive*/true) ? TEXT("yes") : TEXT("no")));
+			ISolarisModule::Get().InvalidateCachedAllVersePackages();
+			return TestTrue(TEXT("Verse build succeeded"), ISolarisEditorModule::Get().BuildScripts());
+		}
+
+		// Commits an edit to the component's Value field the way the details panel does.
+		void EditValueAsInDetailsPanel(TNotNull<verse::component*> Component)
+		{
+			FProperty* ValueProperty = nullptr;
+			for (TFieldIterator<FProperty> It(Component->GetClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
+			{
+				if (It->GetName().Contains(TEXT("Value")))
+				{
+					ValueProperty = *It;
+					break;
+				}
+			}
+			if (!TestNotNull(TEXT("Value property"), ValueProperty))
+			{
+				return;
+			}
+
+			FEditPropertyChain Chain;
+			Chain.AddTail(ValueProperty);
+			Component->PreEditChange(Chain);
+			if (FInt64Property* IntProperty = CastField<FInt64Property>(ValueProperty))
+			{
+				IntProperty->SetPropertyValue_InContainer(Component, IntProperty->GetPropertyValue_InContainer(Component) + 1);
+			}
+			FPropertyChangedEvent Event(ValueProperty, EPropertyChangeType::ValueSet);
+			FPropertyChangedChainEvent ChainEvent(Chain, Event);
+			Component->PostEditChangeChainProperty(ChainEvent);
+		}
+
+		// The established entity behaviour: a committed component edit tears the owning entity down and brings it back up.
+		void TestComponentEditReinitializes(TNotNull<verse::entity*> Owner)
+		{
+			verse::component* Component = UE::SceneGraphAPI::CreateComponent(Owner, verse::lifecycle_counting_test_component::StaticClass());
+			if (!TestNotNull(TEXT("Counting component"), Component)
+				|| !TestTrue(TEXT("The component starts out in the scene"), Component->IsInScene().IsSet()))
+			{
+				return;
+			}
+			verse::entity* const OwnerParent = Owner->GetParentNative();
+
+			verse::lifecycle_counting_test_component::ResetCounters();
+			EditValueAsInDetailsPanel(Component);
+
+			TestEqual(TEXT("RemovingFromScene calls"), verse::lifecycle_counting_test_component::RemovingFromSceneCount, 1);
+			TestEqual(TEXT("Uninitializing calls"), verse::lifecycle_counting_test_component::UninitializingCount, 1);
+			TestEqual(TEXT("Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 1);
+			TestEqual(TEXT("AddedToScene calls"), verse::lifecycle_counting_test_component::AddedToSceneCount, 1);
+			TestTrue(TEXT("The component is back in the scene"), Component->IsInScene().IsSet());
+			TestTrue(TEXT("The owner keeps its parent"), Owner->GetParentNative() == OwnerParent);
+			TestTrue(TEXT("The child is still parented to the level entity"), Child->GetParentNative() == Root);
+			TestTrue(TEXT("The level entity is in the scene"), LevelEntityActor->AreEntitiesInScene());
+
+			if (Component->IsInScene().IsSet())
+			{
+				Component->RemoveFromEntity();
+			}
+		}
+
+		// The class from the latest build; the classes it replaced are flagged as having a newer version.
+		static UClass* FindLiveVerseClass(const FString& ClassName)
+		{
+			for (TObjectIterator<UVerseClass> It; It; ++It)
+			{
+				if (It->GetName() == ClassName && !It->HasAnyClassFlags(CLASS_NewerVersionExists))
+				{
+					return *It;
+				}
+			}
+			return nullptr;
 		}
 
 	END_DEFINE_SPEC(FLevelEntityEditorWorkflowTestFixture)
@@ -341,6 +461,120 @@ namespace FLevelEntityEditorWorkflowTests
 
 				Root->SetSaveOwnedEntitiesAsExternalFiles(false);
 				TestTrue(TEXT("CanReplaceLevelEntity(internal files)"), UE::SceneGraphEditorUtil::CanReplaceLevelEntity(Level));
+			});
+
+			It("Simulated reinstancing of a component class on the level entity puts the new component back in the scene", [this]()
+			{
+				verse::component* OldComponent = UE::SceneGraphAPI::CreateComponent(Root, verse::prefab_test_component::StaticClass());
+				if (!TestNotNull(TEXT("Component on the level entity"), OldComponent)
+					|| !TestTrue(TEXT("The component starts out in the scene"), OldComponent->IsInScene().IsSet()))
+				{
+					return;
+				}
+
+				// A Verse rebuild of the component's class goes through the same reinstancer (FSolarisRuntime::ProcessReinstancingQueue).
+				// Only this test's component moves to the new class.
+				TArray<UObject*> OtherInstances;
+				GetObjectsOfClass(verse::prefab_test_component::StaticClass(), OtherInstances, /*bIncludeDerivedClasses*/false);
+				OtherInstances.Remove(OldComponent);
+				const TSet<UObject*> InstancesThatShouldUseOldClass(OtherInstances);
+				FReplaceInstancesOfClassParameters Params;
+				Params.InstancesThatShouldUseOldClass = &InstancesThatShouldUseOldClass;
+				FBlueprintCompileReinstancer::ReplaceInstancesOfClass(verse::prefab_test_component::StaticClass(), verse::hidden_in_editor_prefab_test_component::StaticClass(), Params);
+
+				verse::component* NewComponent = Root->GetComponentByType<verse::hidden_in_editor_prefab_test_component>();
+				if (!TestNotNull(TEXT("The level entity holds the reinstanced component"), NewComponent))
+				{
+					return;
+				}
+				if (TestTrue(TEXT("The reinstanced component is back in the scene"), NewComponent->IsInScene().IsSet()))
+				{
+					NewComponent->RemoveFromEntity();
+				}
+			});
+
+			It("A committed property edit re-initialises a component on a child entity", [this]()
+			{
+				TestComponentEditReinitializes(Child);
+			});
+
+			It("With the level entity shown in the outliner, a committed property edit re-initialises a component on the level entity as on any other entity", [this]()
+			{
+				TGuardValue<bool> ShowLevelEntity(UE::LevelEntityStatics::bShowLevelEntityInOutliner, true);
+				TestComponentEditReinitializes(Root);
+			});
+
+			It("With the level entity hidden from the outliner, a committed property edit leaves the level entity alone", [this]()
+			{
+				TGuardValue<bool> HideLevelEntity(UE::LevelEntityStatics::bShowLevelEntityInOutliner, false);
+				verse::component* Component = UE::SceneGraphAPI::CreateComponent(Root, verse::lifecycle_counting_test_component::StaticClass());
+				if (!TestNotNull(TEXT("Counting component"), Component))
+				{
+					return;
+				}
+
+				verse::lifecycle_counting_test_component::ResetCounters();
+				EditValueAsInDetailsPanel(Component);
+
+				TestEqual(TEXT("Uninitializing calls"), verse::lifecycle_counting_test_component::UninitializingCount, 0);
+				TestEqual(TEXT("Initialized calls"), verse::lifecycle_counting_test_component::InitializedCount, 0);
+				TestTrue(TEXT("The component is still in the scene"), Component->IsInScene().IsSet());
+				Component->RemoveFromEntity();
+			});
+
+			It("Rebuilding the Verse class of a component on the level entity puts the new component back in the scene", [this]()
+			{
+				const FString ClassName = TEXT("level_entity_reinstance_test_component");
+				const FString SourcePath = GetVerseSourcePath(ClassName);
+				if (!TestFalse(TEXT("Test plugin content directory"), SourcePath.IsEmpty()))
+				{
+					return;
+				}
+
+				ON_SCOPE_EXIT
+				{
+					IFileManager::Get().Delete(*SourcePath);
+					BuildVerse();
+				};
+
+				if (!WriteVerseComponent(SourcePath, ClassName, { TEXT("Value : int = 0") }) || !BuildVerse())
+				{
+					return;
+				}
+				UClass* ComponentClass = FindLiveVerseClass(ClassName);
+				if (!TestNotNull(TEXT("Verse component class"), ComponentClass))
+				{
+					return;
+				}
+
+				verse::component* OldComponent = UE::SceneGraphAPI::CreateComponent(Root, ComponentClass);
+				if (!TestNotNull(TEXT("Component on the level entity"), OldComponent)
+					|| !TestTrue(TEXT("The component starts out in the scene"), OldComponent->IsInScene().IsSet()))
+				{
+					return;
+				}
+
+				// Adding a field changes the class layout, so the build reinstances the component.
+				if (!WriteVerseComponent(SourcePath, ClassName, { TEXT("Value : int = 0"), TEXT("AddedValue : int = 0") }) || !BuildVerse())
+				{
+					return;
+				}
+				UClass* RebuiltClass = FindLiveVerseClass(ClassName);
+				if (!TestNotNull(TEXT("Rebuilt Verse component class"), RebuiltClass))
+				{
+					return;
+				}
+
+				verse::component* NewComponent = Root->GetComponentByType(TSubclassOf<verse::component>(RebuiltClass));
+				if (!TestNotNull(TEXT("The level entity holds the rebuilt component"), NewComponent))
+				{
+					return;
+				}
+				AddInfo(FString::Printf(TEXT("The build reinstanced the component %s"), NewComponent == OldComponent ? TEXT("in place") : TEXT("into a new object")));
+				if (TestTrue(TEXT("The rebuilt component is in the scene"), NewComponent->IsInScene().IsSet()))
+				{
+					NewComponent->RemoveFromEntity();
+				}
 			});
 		});
 	}

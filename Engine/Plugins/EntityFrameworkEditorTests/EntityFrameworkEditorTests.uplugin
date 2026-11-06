@@ -3,6 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "EntityFrameworkEditorTests",
+	"VersePath": "/UnrealEngine.com/EntityFrameworkEditorTests",
 	"VerseScope": "InternalAPI",
 	"Description": "Editor workflow tests for EntityFramework",
 	"Category": "Verse",

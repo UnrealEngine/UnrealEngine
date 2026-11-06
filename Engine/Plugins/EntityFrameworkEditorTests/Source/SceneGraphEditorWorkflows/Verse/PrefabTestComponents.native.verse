@@ -21,3 +21,8 @@ tag_paste_test_component<native><epic_internal> := class<final_super>(component)
 
     @editable{EditorIgnoreAccessSpecifiers := true}
     PasteTagInstanceContainer:tag_instance_container = tag_instance_container{}
+
+# Counts its lifecycle calls, for level entity tests.
+lifecycle_counting_test_component<native><epic_internal> := class<final_super>(component):
+    @editable{EditorIgnoreAccessSpecifiers := true}
+    Value:int = 0
