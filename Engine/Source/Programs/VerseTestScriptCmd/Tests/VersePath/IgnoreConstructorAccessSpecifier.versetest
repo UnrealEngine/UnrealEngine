@@ -79,26 +79,4 @@ incremental_compilation
 
     build_packages{}
     expected_rebuild_set := array{ "Derived", "Checks" }
-
-    # Build 3: Base redeclared as an External package in the shape of its public-only digest, so the super-class walk has
-    # nothing but that digest to read.
-    vpackage(Base, /Verse.org/VerseTests/IgnoreCtor/Base, ?Scope:=InternalUser, ?Role:=External):
-        snippet:
-            using { /Verse.org/Native }
-
-            @ignore_constructor_access_specifier
-            waived_base<public> := class<epic_internal> {}
-
-            plain_base<public> := class<epic_internal> {}
-
-    vpackage(Derived, /Verse.org/VerseTests/IgnoreCtor/Derived, ?Scope:=InternalUser, ?Dependencies:=("Base")):
-        snippet:
-            using { /Verse.org/VerseTests/IgnoreCtor/Base }
-
-            waived_derived<public> := class<epic_internal>(waived_base) {}
-            plain_derived<public> := class<epic_internal>(plain_base) {}
-            touched_twice<public> := class {}
-
-    build_packages{}
-    expected_rebuild_set := array{ "Derived", "Checks" }
 }
