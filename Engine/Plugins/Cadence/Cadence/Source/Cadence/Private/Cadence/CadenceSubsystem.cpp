@@ -4586,8 +4586,9 @@ void UCadenceSubsystem::ApplyPendingEngagementChanges()
 		&& GCadenceEnable != 0
 		&& FPlatformTime::Seconds() - ServerConfigWaitStartSeconds > CadenceServerConfigTimeoutSeconds)
 	{
+		/** Log, not Warning: a server that vetoed this world's Cadence announces nothing, and the client cannot tell that from a server without Cadence. */
 		bLoggedServerConfigTimeout = true;
-		UE_CADENCE_LOG(Warning, "cadence.Enable=1 on this client, but no Cadence config arrived from the server within %.0f s: the server is not running Cadence (or runs a build without it). This client stays on the stock tick.",
+		UE_CADENCE_LOG(Log, "cadence.Enable=1 on this client, but no Cadence config arrived from the server within %.0f s: the server is not running Cadence (it vetoed it, or runs a build without it). This client stays on the stock tick.",
 			CadenceServerConfigTimeoutSeconds);
 	}
 }
@@ -4919,11 +4920,56 @@ void UCadenceSubsystem::Disengage()
 	UE_CADENCE_LOG(Log, "Cadence disengaged: solver stepping handed back, solver ownership released.");
 }
 
+FCadenceEngagementVeto& UCadenceSubsystem::OnQueryEngagementVeto()
+{
+	static FCadenceEngagementVeto EngagementVeto;
+	return EngagementVeto;
+}
+
+void UCadenceSubsystem::RequestEngagementReevaluation(const UWorld* World)
+{
+	if (UCadenceSubsystem* Subsystem = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr)
+	{
+		Subsystem->bEngagementReevaluationPending = true;
+	}
+}
+
+bool UCadenceSubsystem::IsEngagementVetoed() const
+{
+	return bEngagementVetoed;
+}
+
+const FString& UCadenceSubsystem::GetEngagementVetoReason() const
+{
+	return EngagementVetoReason;
+}
+
 bool UCadenceSubsystem::TryEngage()
 {
 	LLM_SCOPE_BYTAG(Cadence_Simulation);
 	const UWorld* World = GetWorld();
 	const bool bClientWorld = World != nullptr && World->GetNetMode() == NM_Client;
+
+	/**
+	 * The veto is the server's: a client runs the server's config or none, and a vetoed server announces none, so a client world is never asked.
+	 * It is asked ahead of cadence.Enable so that a binding hears every server world, whatever the cvar says. Once it vetoes, this world stays
+	 * off for its life, whatever the query answers later.
+	 */
+	if (!bEngagementVetoed && World != nullptr && !bClientWorld && OnQueryEngagementVeto().IsBound())
+	{
+		FString Reason;
+		if (OnQueryEngagementVeto().Execute(World, Reason))
+		{
+			bEngagementVetoed = true;
+			EngagementVetoReason = MoveTemp(Reason);
+			UE_CADENCE_LOG(Log, "Cadence stays off in this world: %ls", *EngagementVetoReason);
+		}
+	}
+	if (bEngagementVetoed)
+	{
+		Disengage();
+		return false;
+	}
 
 	if (GCadenceEnable == 0)
 	{

@@ -2595,10 +2595,38 @@ bool IVersePredictsModule::IsRunnable(const UObject* WorldContext) const
 	}
 
 	UWorld* World = WorldContext->GetWorld();
-	return World && World->IsGameWorld();
+	return World && World->IsGameWorld() && !IsBlockedForWorld(World);
 #else
 	return true;
 #endif
+}
+
+bool IVersePredictsModule::DebugIsRunnable(const UObject* WorldContext) const
+{
+	return IsRunnable(WorldContext);
+}
+
+void IVersePredictsModule::SetBlockedForWorld(const UWorld* World, bool bBlocked)
+{
+	check(IsInGameThread());
+	RETURN_UNLESS(World);
+	if (!bBlocked)
+	{
+		_BlockedWorlds.Remove(TWeakObjectPtr<const UWorld>(World));
+		return;
+	}
+
+	bool bAlreadyBlocked = false;
+	_BlockedWorlds.Add(TWeakObjectPtr<const UWorld>(World), &bAlreadyBlocked);
+	if (!bAlreadyBlocked)
+	{
+		PREDICTS_LOG(Log, FVersePredictsNode::Server(), "<predicts> blocked for world %ls", *GetNameSafe(World));
+	}
+}
+
+bool IVersePredictsModule::IsBlockedForWorld(const UWorld* World) const
+{
+	return World != nullptr && _BlockedWorlds.Contains(TWeakObjectPtr<const UWorld>(World));
 }
 
 void IVersePredictsModule::ResetAllDataAndCallbacks()
@@ -2687,6 +2715,15 @@ void IVersePredictsModule::StartupModule()
 		check(IsInGameThread());
 		_DismountedMountPoints.Remove(FName(FPathViews::GetMountPointNameFromPath(AssetPath), FNAME_Find));
 	});
+
+#if WITH_ENGINE
+	/** A block lasts for its world's life: the entry goes as the world is cleaned up. */
+	_WorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddLambda([this](UWorld* World, bool /*bSessionEnded*/, bool /*bCleanupResources*/)
+	{
+		check(IsInGameThread());
+		_BlockedWorlds.Remove(TWeakObjectPtr<const UWorld>(World));
+	});
+#endif
 }
 
 void IVersePredictsModule::ShutdownModule()
@@ -2703,6 +2740,10 @@ void IVersePredictsModule::ShutdownModule()
 	FPackageName::OnContentPathMounted().Remove(_ContentPathMountedHandle);
 	FPackageName::OnContentPathDismounted().Remove(_ContentPathDismountedHandle);
 	_DismountedMountPoints.Reset();
+#if WITH_ENGINE
+	FWorldDelegates::OnWorldCleanup.Remove(_WorldCleanupHandle);
+#endif
+	_BlockedWorlds.Reset();
 }
 
 IVersePredictsModule& IVersePredictsModule::Get()

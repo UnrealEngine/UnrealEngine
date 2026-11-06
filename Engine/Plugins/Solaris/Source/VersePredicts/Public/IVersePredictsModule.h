@@ -100,9 +100,20 @@ public:
 	TOptional<FVersePredictsFunction> DebugClientFindPredictsFunc(FVersePredictsID FuncID);
 	bool DebugServerIsKnownClient(int32 NodeID);
 	void DebugRemoveClientWithID(int32 NodeID);
+	/** IsRunnable, for specs outside this module. */
+	UE_API bool DebugIsRunnable(const UObject* WorldContext = nullptr) const;
 
 	/// reset (unlink from UE, etc.)
 	UE_API void ResetAllDataAndCallbacks();
+
+	/**
+	 * Blocks or unblocks <predicts> in World: while blocked, IsRunnable is false for any context whose world is World, so no player connection or
+	 * object registration in World is given <predicts>. A block lasts until it is lifted or World is cleaned up. A null World is ignored.
+	 */
+	UE_API void SetBlockedForWorld(const UWorld* World, bool bBlocked);
+
+	/** True while SetBlockedForWorld blocks World; false for a null World. */
+	UE_API bool IsBlockedForWorld(const UWorld* World) const;
 
 	UE_API void ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const verse::string& FieldName);
 
@@ -157,6 +168,9 @@ public:
 	// Mount points are process-wide, so every client node releases against the same set
 	TSet<FName> _DismountedMountPoints;
 	TFunction<bool(UWorld*)> _IsVkEditHook;
+	/** Worlds where <predicts> is not runnable (SetBlockedForWorld). A world leaves the set as it is cleaned up. */
+	TSet<TWeakObjectPtr<const UWorld>> _BlockedWorlds;
+	FDelegateHandle _WorldCleanupHandle;
 };
 
 #undef UE_API

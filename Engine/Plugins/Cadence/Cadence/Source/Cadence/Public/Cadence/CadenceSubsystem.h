@@ -60,6 +60,13 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FCadencePredictedStep, float /*DeltaTime*/);
 /** A world's Cadence driver engaged (true) or disengaged (false). */
 DECLARE_MULTICAST_DELEGATE_OneParam(FCadenceEngagementChanged, bool);
 
+/**
+ * The server's veto: true keeps Cadence off World for the rest of its life, OutReason saying why. Asked of every world GetNetMode() does not report as
+ * a client, first from the subsystem's Initialize during UWorld::InitWorld (before the world's actors are initialized), then on every later attempt
+ * until it answers true. A client is never asked: it runs the server's config or none.
+ */
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FCadenceEngagementVeto, const UWorld* /*World*/, FString& /*OutReason*/);
+
 /** How Cadence advances a world's game thread: fixed sub-ticks paired 1:1 with physics steps, or one variable-dt frame per engine frame over the solver's own async fixed step. */
 enum class ECadenceFrameModel : uint8
 {
@@ -267,6 +274,21 @@ public:
 		return HistoryBudgetChanged;
 	}
 
+	/**
+	 * The game's veto (FCadenceEngagementVeto), asked by TryEngage ahead of cadence.Enable so a binding hears every server world; once it vetoes a
+	 * world, that world stays off until it goes away and is not asked again. Client worlds are never asked. Game thread only.
+	 */
+	static CADENCE_API FCadenceEngagementVeto& OnQueryEngagementVeto();
+
+	/** Re-evaluates World's engagement at the top of the next engine frame, so a changed veto answer is heard; no-op for a null world or one without the subsystem. */
+	static CADENCE_API void RequestEngagementReevaluation(const UWorld* World);
+
+	/** Did the veto keep Cadence off this world? */
+	CADENCE_API bool IsEngagementVetoed() const;
+
+	/** The reason the veto gave; empty while not vetoed. */
+	CADENCE_API const FString& GetEngagementVetoReason() const;
+
 	/** The forward frame's tick and the input that closes it are done, so state read for clients here is what the frame ended on; a replayed frame fires OnPredictedStep instead. */
 	FSimpleMulticastDelegate& OnForwardFrameComplete()
 	{
@@ -472,8 +494,14 @@ private:
 	/** Bumped by the CVar hooks; each world re-evaluates when its applied value falls behind. */
 	uint32 AppliedEngagementGeneration = 0;
 
-	/** Set when this world's engagement must be re-evaluated for a reason local to it (the server config). */
+	/** Set when this world's engagement must be re-evaluated for a reason local to it (the server config, a veto request). */
 	bool bEngagementReevaluationPending = false;
+
+	/** Set once the veto keeps this world off, for the world's life, with the reason it gave. */
+	bool bEngagementVetoed = false;
+	FString EngagementVetoReason;
+
+	FDelegateHandle BeginFrameHandle;
 
 	/** Client: the server's config, and whether one has arrived; a client world engages only with it. */
 	bool bServerConfigReceived = false;
