@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "IShrinkableFacade.h"
-#include "VisualizeTexture.h"
 #include "Distributions/Distribution.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
 

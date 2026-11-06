@@ -4,6 +4,7 @@
 #include "RenderGraphBuilder.h"
 #include "SceneRendering.h"
 #include "VirtualShadowMaps/VirtualShadowMapVisualization.h"
+#include "VisualizeTexture.h"
 
 namespace UE::Renderer::ViewModes
 {
@@ -19,11 +20,12 @@ namespace UE::Renderer::ViewModes
 		TUniquePtr<IRenderTargetViewModeCompositor> AllCompositors[] =
 		{
 			VirtualShadowMap::ViewModes::CreateRenderTargetViewModeCompositor(),
+			VisualizeTexture::CreateRenderTargetViewModeCompositor(),
 		};
 
 		for (TUniquePtr<IRenderTargetViewModeCompositor>& Compositor : AllCompositors)
 		{
-			if (Compositor->AddRequests(Renderer))
+			if (Compositor && Compositor->AddRequests(Renderer))
 			{
 				Compositors.Add(MoveTemp(Compositor));
 			}

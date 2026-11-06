@@ -17,23 +17,6 @@ class FSceneViewFamily;
 
 namespace UE::Renderer::Requests
 {
-	/** An endpoint a producer offers for a view for a frame. */
-	struct FEndpointOffer
-	{
-		FName EndpointName;
-
-		/** Type of FRequest::Parameters the endpoint takes, or null if it takes none. */
-		const UScriptStruct* ParametersType = nullptr;
-
-		/** The one that clients who don't know the endpoint's outputs are most likely to want. None means the output returned without a name. */
-		FName PrimaryOutput;
-
-		/**
-		 * What the endpoint provides and what its outputs and data represents. Consider keeping the text in a static rather than rebuilding it per offer.
-		 */
-		FText Description;
-	};
-
 	/** How the broker exports a resource a producer responded with to the client. */
 	enum class EResourceExportFlags : uint8
 	{
@@ -55,8 +38,18 @@ namespace UE::Renderer::Requests
 	{
 		FName Name;
 
-		/** ViewRect is the region covering the view, or with TransformApplied, the drawn output. Empty means the whole texture. */
+		/**
+		 * ViewRect is the region covering the view, or with TransformApplied, the drawn output, in texels of the subresource below.
+		 * Empty means the whole subresource.
+		 */
 		FScreenPassTexture Texture;
+
+		/**
+		 * For mipped, array and cube textures: the 2D subresource that is the output. Slice is the array slice, or for cubes, the face
+		 * (ArraySlice * 6 + Face). The broker always copies a subresource other than mip 0 of a 2D texture. Volume textures aren't supported.
+		 */
+		int32 MipIndex = 0;
+		int32 Slice = 0;
 
 		EResourceExportFlags Flags = EResourceExportFlags::Copy;
 	};
@@ -112,13 +105,22 @@ namespace UE::Renderer::Requests
 		 * Advertises an endpoint for a view this frame and retrieves the requests for it. 
 		 * Each endpoint must be offered no more than once per view.
 		 */
-		RENDERER_API TConstArrayView<const FRequest*> Offer(const FSceneView& View, const FEndpointOffer& EndpointOffer);
+		TConstArrayView<const FRequest*> Offer(const FSceneView& View, const FEndpointOffer& EndpointOffer)
+		{
+			check(IsInRenderingThread());
+			return OfferEndpoint(View, EndpointOffer, /*bOnlyFirst*/ false);
+		}
 
 		/**
 		 * Like Offer, but returns only the first request, or nullptr. Any other requests are answered with result code Limited
 		 * and the first request's outputs, drawn into their own targets.
 		 */
-		RENDERER_API const FRequest* OfferOne(const FSceneView& View, const FEndpointOffer& EndpointOffer);
+		const FRequest* OfferOne(const FSceneView& View, const FEndpointOffer& EndpointOffer)
+		{
+			check(IsInRenderingThread());
+			const TConstArrayView<const FRequest*> Requests = OfferEndpoint(View, EndpointOffer, /*bOnlyFirst*/ true);
+			return Requests.IsEmpty() ? nullptr : Requests[0];
+		}
 
 		/**
 		 * Answers a request returned by Offer. Each received request must be answered once (per frame).
@@ -165,6 +167,8 @@ namespace UE::Renderer::Requests
 		 * in the render's graph, before Finish.
 		 */
 		const FPendingResponse* GetPendingResponse(const FRequest& Request) const;
+
+		bool HasRequestForEndpointStartingWith(FStringView Prefix) const;
 
 		explicit FBroker(const FSceneViewFamily& InViewFamily);
 
@@ -222,8 +226,10 @@ namespace UE::Renderer::Requests
 		};
 
 		/** With bOnlyFirst, the requests after the first get its response with Limited and are not returned. */
-		TConstArrayView<const FRequest*> OfferEndpoint(const FSceneView& View, const FEndpointOffer& EndpointOffer, bool bOnlyFirst);
+		RENDERER_API TConstArrayView<const FRequest*> OfferEndpoint(const FSceneView& View, const FEndpointOffer& EndpointOffer, bool bOnlyFirst);
 		FSlot* FindSlot(const FRequest& Request);
+		/** Adds a slot for the request, unless it has one. */
+		void AddSlot(const TSharedRef<const FRequest>& Request);
 		/** Takes a response from the request's response pool, once. Returns false if the pool is empty. */
 		static bool TakePoolEntry(FSlot& Slot);
 		/** Builds a slot's response from a producer's: applies the request's output transform and writes its targets. */
@@ -250,9 +256,13 @@ namespace UE::Renderer::Requests
 		/** One per request. */
 		TArray<FSlot, SceneRenderingAllocator> Slots;
 
-#if UE_WITH_RENDER_ENDPOINT_DISCOVERY || DO_CHECK
-		/** Each offer, by endpoint and view index: published for discovery, and catches a second offer of an endpoint for the same view. */
-		TMap<TPair<FName, int32>, FEndpointOffer, SceneRenderingSetAllocator> Offers;
+		/** Indices into Slots by requested endpoint, so offering an endpoint nobody requested is a single lookup. */
+		TMap<FName, TArray<int32, TInlineAllocator<1>>, SceneRenderingSetAllocator> SlotsByEndpoint;
+
+#if UE_WITH_RENDER_ENDPOINT_DISCOVERY
+		/** The first offer of each endpoint, for any view, published for discovery. */
+		TArray<FEndpointOffer> Offers;
+		TSet<FName, DefaultKeyFuncs<FName>, SceneRenderingSetAllocator> OfferedEndpoints;
 #endif
 
 		/**

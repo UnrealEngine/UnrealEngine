@@ -162,6 +162,19 @@ public:
 	// Logs out usage information.
 	RENDERCORE_API void DumpMemoryUsage(FOutputDevice& OutputDevice);
 
+	enum class ESortBy : uint8
+	{
+		Index,
+		Name,
+		Size
+	};
+
+	/** Logs a line per pooled render target to LogConsoleResponse, followed by the pool size. Rendering thread. */
+	RENDERCORE_API void LogElements(ESortBy SortBy) const;
+
+	/** A line per pooled render target: "<description> <index + 1> <name> <size in KB>". Flushes rendering commands. Game thread. */
+	RENDERCORE_API void GetElementInfos_GameThread(TArray<FString>& OutInfos) const;
+
 private:
 	void FreeElementAtIndex(int32 Index);
 
@@ -215,8 +228,6 @@ private:
 	void CompactPool();
 
 	friend struct FPooledRenderTarget;
-	friend class FVisualizeTexture;
-	friend class FVisualizeTexturePresent;
 	friend class FRDGBuilder;
 };
 

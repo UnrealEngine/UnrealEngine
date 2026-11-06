@@ -26,14 +26,12 @@
 #include "RendererModule.h"
 #include "GPUBenchmark.h"
 #include "SystemSettings.h"
-#include "VisualizeTexturePresent.h"
 #include "MeshPassProcessor.inl"
 #include "DebugViewModeRendering.h"
 #if UE_ENABLE_DEBUG_DRAWING
 #include "Skinning/AnimSequenceTransformProviderDebugView.h"
 #endif
 #include "EditorPrimitivesRendering.h"
-#include "VisualizeTexturePresent.h"
 #include "ScreenSpaceDenoise.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureSystem.h"
@@ -698,7 +696,9 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 
 void FRendererModule::DebugLogOnCrash()
 {
-	GVisualizeTexture.DebugLogOnCrash();
+#if SUPPORTS_VISUALIZE_TEXTURE
+	GRenderTargetPool.LogElements(FRenderTargetPool::ESortBy::Size);
+#endif
 	
 	GEngine->Exec(NULL, TEXT("rhi.DumpMemory"), *GLog);
 
@@ -770,8 +770,7 @@ void FRendererModule::ResetSceneTextureExtentHistory()
 static void VisualizeTextureExec( const TCHAR* Cmd, FOutputDevice &Ar )
 {
 	check(IsInGameThread());
-	FlushRenderingCommands();
-	GVisualizeTexture.ParseCommands(Cmd, Ar);
+	UE::Renderer::VisualizeTexture::ParseCommands(Cmd, Ar);
 }
 
 extern void NaniteStatsFilterExec(const TCHAR* Cmd, FOutputDevice& Ar);

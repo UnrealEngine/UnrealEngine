@@ -118,6 +118,11 @@ namespace UE::Renderer::ViewModes
 	class FRenderTargetViewModeCompositor;
 }
 
+namespace UE::Renderer::RDGEndpoints
+{
+	class FResourceEndpointProvider;
+}
+
 // Forward declarations.
 class FScene;
 class FSceneViewState;
@@ -1991,6 +1996,11 @@ public:
 	/** Set to true if this is a scene capture sized to scene texture size */
 	bool bIsSceneTextureSizedCapture = false;
 
+#if !UE_BUILD_SHIPPING
+	/** The scene render builder's path of the render, e.g. "ViewFamilies" or "CubeFace[2]" under its group. */
+	FString RenderPath;
+#endif
+
 	/** Get scene textures associated with this view family -- asserts or checks that they have been initialized */
 	inline FSceneTextures& GetSceneTextures()
 	{
@@ -2178,6 +2188,9 @@ public:
 
 	/** Composes the view modes into the view family's render target at the end of the render. Null without view mode requests. */
 	TUniquePtr<UE::Renderer::ViewModes::FRenderTargetViewModeCompositor> ViewModeCompositor;
+
+	/** Offers the RDG resources written by the renderer as private endpoints for debugging. */
+	TUniquePtr<UE::Renderer::RDGEndpoints::FResourceEndpointProvider> RDGResourceEndpoints;
 
 	/** Information of a custom render pass that renders as part of the main renderer. */
 	struct FCustomRenderPassInfo

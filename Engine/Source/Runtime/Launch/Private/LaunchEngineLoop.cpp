@@ -220,8 +220,7 @@
 	#include "EngineModule.h"
 	#include "DumpGPU.h"
 	#include "PSOPrecacheMaterial.h"
-	#include "VisualizeTexture.h"
-
+	
 #if !UE_SERVER
 	#include "AppMediaTimeSource.h"
 	#include "IHeadMountedDisplayModule.h"
@@ -5829,8 +5828,6 @@ static inline void BeginFrameRenderThread(FRHICommandListImmediate& RHICmdList, 
 	FCsvProfiler::BeginExclusiveStat("RenderThreadOther");
 #endif
 
-	GVisualizeTexture.BeginFrameRenderThread();
-
 	// Waits after this point but before BeginRenderingViewFamilies are not on the RT critical path (since we're waiting for the GT)
 	UE::Stats::FThreadIdleStats::EndCriticalPath();
 }
@@ -5857,8 +5854,6 @@ static inline void EndFrameRenderThread(FRHICommandListImmediate& RHICmdList, ui
 		SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnEndFrameRT", CoreDelegatesColor);
 		FCoreDelegates::OnEndFrameRT.Broadcast();
 	}
-
-	GVisualizeTexture.EndFrameRenderThread();
 
 #if WITH_RHI_BREADCRUMBS
 	GRHIFrameBreadcrumb->End(RHICmdList);

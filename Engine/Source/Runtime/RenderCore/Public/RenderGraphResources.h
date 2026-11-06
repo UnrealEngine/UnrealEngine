@@ -715,7 +715,7 @@ private:
 	/** Valid strictly when holding a strong reference; use PooledRenderTarget instead. */
 	TRefCountPtr<IPooledRenderTarget> Allocation;
 
-#if SUPPORTS_VISUALIZE_TEXTURE
+#if UE_RDG_SUPPORTS_OBSERVER
 	FIntPoint VisualizeTextureExtent = { 0, 0 };
 public:
 	inline void EncloseVisualizeExtent(const FIntPoint& Point)

@@ -1,0 +1,17 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Common.ush"
+
+/** The stencil plane of a depth stencil texture, viewed as PF_X24_G8. */
+Texture2D<uint4> DepthStencilTexture;
+RWTexture2D<uint> RWStencilTexture;
+uint2 Extent;
+
+[numthreads(8, 8, 1)]
+void CopyStencilCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (all(DispatchThreadId < Extent))
+	{
+		RWStencilTexture[DispatchThreadId] = DepthStencilTexture.Load(int3(DispatchThreadId, 0)) STENCIL_COMPONENT_SWIZZLE;
+	}
+}

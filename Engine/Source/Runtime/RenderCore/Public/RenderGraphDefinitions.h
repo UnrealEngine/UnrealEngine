@@ -62,7 +62,8 @@
 	#define RDG_EVENTS RDG_EVENTS_NONE
 #endif
 
-#define SUPPORTS_VISUALIZE_TEXTURE (WITH_ENGINE && (!UE_BUILD_SHIPPING || WITH_EDITOR))
+#define UE_RDG_SUPPORTS_OBSERVER (WITH_ENGINE && (!UE_BUILD_SHIPPING || WITH_EDITOR))
+#define SUPPORTS_VISUALIZE_TEXTURE UE_RDG_SUPPORTS_OBSERVER
 
 /** An RDG pass execution lambda MAY be executed in a parallel task IF the lambda references a non-immediate command list AND the builder flags are set to execute in parallel.
  *  By default, if a pass executes in parallel, the task will be awaited at the end of FRDGBuilder::Execute(). This behavior may be overridden by tagging the lambda with FRDGAsyncTask as the

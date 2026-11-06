@@ -5,6 +5,7 @@
 #include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
+#include "PixelShaderUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
@@ -24,11 +25,33 @@ class FRenderResponseResampleCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FRenderResponseResampleCS);
 	SHADER_USE_PARAMETER_STRUCT(FRenderResponseResampleCS, FGlobalShader);
 
-	class FValueType : SHADER_PERMUTATION_INT("VALUE_TYPE", 3);
-	using FPermutationDomain = TShaderPermutationDomain<FValueType>;
+	/** How the texels are read and written, see VALUE_TYPE in RenderResponseResample.usf. */
+	enum class EValueType : uint8
+	{
+		Float,
+		Uint,
+		Int,
+		MAX
+	};
+
+	/** How the source is read, see SOURCE_TYPE in RenderResponseResample.usf. */
+	enum class ESourceType : uint8
+	{
+		Texture2D,
+		Multisampled,
+		/** A slice of an array or cube, viewed as a one-slice Texture2DArray. */
+		ArraySlice,
+		MAX
+	};
+
+	class FValueType : SHADER_PERMUTATION_INT("VALUE_TYPE", int32(EValueType::MAX));
+	class FSourceType : SHADER_PERMUTATION_INT("SOURCE_TYPE", int32(ESourceType::MAX));
+	using FPermutationDomain = TShaderPermutationDomain<FValueType, FSourceType>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS, SourceTextureMS)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray, SourceTextureArray)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutputTexture)
 		SHADER_PARAMETER(FIntPoint, SourceMin)
 		SHADER_PARAMETER(FIntPoint, SourceSize)
@@ -41,12 +64,22 @@ class FRenderResponseResampleCS : public FGlobalShader
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 
-	enum class EValueType : uint8
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		Float,
-		Uint,
-		Int,
-	};
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		SetTypeDefines(OutEnvironment);
+	}
+
+	/** The values VALUE_TYPE and SOURCE_TYPE are compared against in RenderResponseResample.usf. */
+	static void SetTypeDefines(FShaderCompilerEnvironment& OutEnvironment)
+	{
+		OutEnvironment.SetDefine(TEXT("VALUE_TYPE_FLOAT"), int32(EValueType::Float));
+		OutEnvironment.SetDefine(TEXT("VALUE_TYPE_UINT"), int32(EValueType::Uint));
+		OutEnvironment.SetDefine(TEXT("VALUE_TYPE_INT"), int32(EValueType::Int));
+		OutEnvironment.SetDefine(TEXT("SOURCE_TYPE_TEXTURE2D"), int32(ESourceType::Texture2D));
+		OutEnvironment.SetDefine(TEXT("SOURCE_TYPE_MULTISAMPLED"), int32(ESourceType::Multisampled));
+		OutEnvironment.SetDefine(TEXT("SOURCE_TYPE_ARRAY_SLICE"), int32(ESourceType::ArraySlice));
+	}
 
 	/** How shaders read and write the texture: depth reads as float. */
 	static EValueType GetValueType(const FRDGTextureDesc& Desc)
@@ -79,6 +112,32 @@ class FRenderResponseResampleCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FRenderResponseResampleCS, "/Engine/Private/RenderResponseResample.usf", "MainCS", SF_Compute);
 
+/** The raster resample of float array and cube slices, which FCopyRectSrvPS can't read: it only takes a Texture2D. */
+class FRenderResponseResampleArrayPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FRenderResponseResampleArrayPS);
+	SHADER_USE_PARAMETER_STRUCT(FRenderResponseResampleArrayPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray, SourceTextureArray)
+		SHADER_PARAMETER(FIntPoint, SourceMin)
+		SHADER_PARAMETER(FIntPoint, SourceSize)
+		SHADER_PARAMETER(FIntPoint, OutputMin)
+		SHADER_PARAMETER(FIntPoint, OutputSize)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FRenderResponseResampleCS::SetTypeDefines(OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("VALUE_TYPE"), int32(FRenderResponseResampleCS::EValueType::Float));
+		OutEnvironment.SetDefine(TEXT("SOURCE_TYPE"), int32(FRenderResponseResampleCS::ESourceType::ArraySlice));
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FRenderResponseResampleArrayPS, "/Engine/Private/RenderResponseResample.usf", "MainPS", SF_Pixel);
+
 namespace UE::Renderer::Requests
 {
 	FBroker& FBroker::Get(const FSceneView& View)
@@ -90,16 +149,19 @@ namespace UE::Renderer::Requests
 	FBroker::FBroker(const FSceneViewFamily& InViewFamily)
 		: ViewFamily(InViewFamily)
 	{
+#if UE_WITH_RENDER_ENDPOINT_DISCOVERY
+		Offers.Reserve(256);
+		OfferedEndpoints.Reserve(256);
+#endif
+
 		for (const TSharedRef<const FRequest>& Request : ViewFamily.RenderRequests)
 		{
 			// Requests for other render contexts are left to renders of those contexts. The same request may be added twice,
 			// e.g. by two extensions; it is answered once.
-			if (Request->Context != ViewFamily.RenderContext || FindSlot(*Request))
+			if (Request->Context == ViewFamily.RenderContext)
 			{
-				continue;
+				AddSlot(Request);
 			}
-
-			Slots.Emplace(Request);
 		}
 
 		OfferedRequests.Reserve(Slots.Num());
@@ -115,10 +177,16 @@ namespace UE::Renderer::Requests
 			return;
 		}
 
+		AddSlot(Request);
+		OfferedRequests.Reserve(Slots.Num());
+	}
+
+	void FBroker::AddSlot(const TSharedRef<const FRequest>& Request)
+	{
 		if (!FindSlot(*Request))
 		{
+			SlotsByEndpoint.FindOrAdd(Request->Endpoint).Add(Slots.Num());
 			Slots.Emplace(Request);
-			OfferedRequests.Reserve(Slots.Num());
 		}
 	}
 
@@ -167,53 +235,45 @@ namespace UE::Renderer::Requests
 		Slot.State = ESlotState::Answered;
 	}
 
-	TConstArrayView<const FRequest*> FBroker::Offer(const FSceneView& View, const FEndpointOffer& EndpointOffer)
-	{
-		check(IsInRenderingThread());
-		return OfferEndpoint(View, EndpointOffer, /*bOnlyFirst*/ false);
-	}
-
-	const FRequest* FBroker::OfferOne(const FSceneView& View, const FEndpointOffer& EndpointOffer)
-	{
-		check(IsInRenderingThread());
-		const TConstArrayView<const FRequest*> Requests = OfferEndpoint(View, EndpointOffer, /*bOnlyFirst*/ true);
-		return Requests.IsEmpty() ? nullptr : Requests[0];
-	}
-
 	TConstArrayView<const FRequest*> FBroker::OfferEndpoint(const FSceneView& View, const FEndpointOffer& EndpointOffer, bool bOnlyFirst)
 	{
-		if (View.Family != &ViewFamily)
-		{
-			return {};
-		}
-
 		if (!ensureMsgf(!bFinished, TEXT("Render endpoint %s is offered after the render's requests were finished."), *EndpointOffer.EndpointName.ToString()))
 		{
 			return {};
 		}
 
 		const FName Endpoint = EndpointOffer.EndpointName;
-		const UScriptStruct* ParametersType = EndpointOffer.ParametersType;
+		const uint32 EndpointHash = GetTypeHash(Endpoint);
+
+#if UE_WITH_RENDER_ENDPOINT_DISCOVERY
+		bool bAlreadyOffered = false;
+		OfferedEndpoints.AddByHash(EndpointHash, Endpoint, &bAlreadyOffered);
+		if (!bAlreadyOffered)
+		{
+			Offers.Add(EndpointOffer);
+		}
+#endif
+
+		const TArray<int32, TInlineAllocator<1>>* EndpointSlots = SlotsByEndpoint.FindByHash(EndpointHash, Endpoint);
+		if (!EndpointSlots)
+		{
+			return {};
+		}
 
 		const int32 ViewIndex = ViewFamily.Views.IndexOfByKey(&View);
 		check(ViewIndex != INDEX_NONE);
 
-#if UE_WITH_RENDER_ENDPOINT_DISCOVERY || DO_CHECK
-		const TPair<FName, int32> OfferKey(Endpoint, ViewIndex);
-		const uint32 OfferKeyHash = GetTypeHash(OfferKey);
-		if (!ensureMsgf(!Offers.ContainsByHash(OfferKeyHash, OfferKey), TEXT("Render endpoint %s is offered twice for view %d."), *Endpoint.ToString(), ViewIndex))
+		if (View.Family != &ViewFamily)
 		{
 			return {};
 		}
-		Offers.AddByHash(OfferKeyHash, OfferKey, EndpointOffer);
-#endif
 
 		const int32 FirstOffered = OfferedRequests.Num();
 		int32 ServedSlotIndex = INDEX_NONE;
-		for (int32 SlotIndex = 0; SlotIndex < Slots.Num(); SlotIndex++)
+		for (const int32 SlotIndex : *EndpointSlots)
 		{
 			FSlot& Slot = Slots[SlotIndex];
-			if (Slot.State != ESlotState::Pending || Slot.Request->Endpoint != Endpoint || Slot.Request->ViewIndex != ViewIndex)
+			if (Slot.State != ESlotState::Pending || Slot.Request->ViewIndex != ViewIndex)
 			{
 				continue;
 			}
@@ -225,7 +285,19 @@ namespace UE::Renderer::Requests
 				continue;
 			}
 
+			if (EndpointOffer.Access > Slot.Request->AcceptedAccess)
+			{
+				const UEnum* AccessEnum = StaticEnum<ERenderEndpointAccess>();
+				FailSlot(Slot, EResultCode::NotFound, FText::Format(
+					LOCTEXT("EndpointAccess", "{0} is a {1} endpoint, but the request only accepts {2} endpoints. See FRequest::AcceptedAccess."),
+					FText::FromName(Endpoint),
+					AccessEnum->GetDisplayNameTextByValue(int64(EndpointOffer.Access)),
+					AccessEnum->GetDisplayNameTextByValue(int64(Slot.Request->AcceptedAccess))));
+				continue;
+			}
+
 			const UScriptStruct* RequestParametersType = Slot.Request->Parameters.GetScriptStruct();
+			const UScriptStruct* ParametersType = EndpointOffer.ParametersType;
 			if (RequestParametersType && RequestParametersType != ParametersType)
 			{
 				FailSlot(Slot, EResultCode::BadRequest, FText::Format(
@@ -358,25 +430,66 @@ namespace UE::Renderer::Requests
 			/** Supports destinations that are render targets but not UAVs, sRGB formats, formats without typed UAV store support on every platform. */
 			ResampleRaster,
 
-			/** Loads and stores texels of any type, so it covers integer and depth sources. Needs SM5 and a typed UAV. */
+			/** Loads and stores texels of any type, so it covers integer, depth and multisampled sources. Needs SM5 and a typed UAV. */
 			ResampleCompute,
 		};
 
+		/** The 2D subresource of a texture an output is read from. */
+		struct FSourceSubresource
+		{
+			int32 MipIndex = 0;
+			int32 Slice = 0;
+
+			/** A slice of an array or cube, read through a one-slice Texture2DArray view. Slice counts faces for cubes. */
+			bool bArraySlice = false;
+		};
+
+		/**
+		 * Reads the subresource: as a Texture2D, or for array and cube slices, as a one-slice Texture2DArray. A Texture2D view
+		 * can't select a slice: D3D12 ignores the array range of Texture2D views, and RDG rejects them for cubes.
+		 */
+		FRDGTextureSRVRef CreateSourceSRV(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture, const FSourceSubresource& Subresource)
+		{
+			FRDGTextureSRVDesc SRVDesc = FRDGTextureSRVDesc::CreateForMipLevel(Texture, Subresource.MipIndex);
+			if (Subresource.bArraySlice)
+			{
+				SRVDesc.FirstArraySlice = uint16(Subresource.Slice);
+				SRVDesc.NumArraySlices = 1;
+				SRVDesc.DimensionOverride = ETextureDimension::Texture2DArray;
+			}
+			return GraphBuilder.CreateSRV(SRVDesc);
+		}
+
+		/** Whether the compute pass can store into the destination. UAV stores don't encode sRGB. */
+		bool CanStoreCompute(const FRDGTextureDesc& Destination, EShaderPlatform ShaderPlatform)
+		{
+			return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5)
+				&& EnumHasAnyFlags(Destination.Flags, TexCreate_UAV) && !EnumHasAnyFlags(Destination.Flags, TexCreate_SRGB)
+				&& UE::PixelFormat::HasCapabilities(Destination.Format, EPixelFormatCapabilities::TypedUAVStore);
+		}
+
 		/**
 		 * A raster pass, which samples and renders float data, when it can be used. Otherwise a copy, which needs matching formats and
-		 * no resampling, or the compute pass, which loads and stores texels of any type but needs a UAV.
+		 * no resampling, or the compute pass, which loads and stores texels of any type but needs a UAV. Multisampled sources are
+		 * point sampled by their first sample, in the compute pass only.
+		 * Source describes the 2D subresource that is read.
 		 */
 		EOutputPass SelectOutputPass(const FRDGTextureDesc& Source, const FRDGTextureDesc& Destination, bool bNeedsResampling, EShaderPlatform ShaderPlatform)
 		{
-			// Copies need matching sample counts, and neither pass reads or writes multisampled textures.
-			if (Source.NumSamples > 1 || Destination.NumSamples > 1
-				|| Source.Dimension != ETextureDimension::Texture2D || Destination.Dimension != ETextureDimension::Texture2D)
+			if (Destination.NumSamples > 1 || Source.Dimension != ETextureDimension::Texture2D || Destination.Dimension != ETextureDimension::Texture2D)
 			{
 				return EOutputPass::None;
 			}
 
 			const FRenderResponseResampleCS::EValueType ValueType = FRenderResponseResampleCS::GetValueType(Source);
 			const bool bSameValueType = ValueType == FRenderResponseResampleCS::GetValueType(Destination) && !IsDepthTexture(Destination);
+			// The compute pass reads the source through an SRV.
+			const bool bCanLoad = FRenderResponseResampleCS::CanResample(Source) && EnumHasAnyFlags(Source.Flags, TexCreate_ShaderResource);
+
+			if (Source.NumSamples > 1)
+			{
+				return bSameValueType && bCanLoad && CanStoreCompute(Destination, ShaderPlatform) ? EOutputPass::ResampleCompute : EOutputPass::None;
+			}
 
 			// Drawn rather than copied when possible: the source may not be a copy source, without its description saying so.
 			// E.g. Vulkan swapchain images, which the view family texture can be, lack transfer source usage.
@@ -388,7 +501,8 @@ namespace UE::Renderer::Requests
 				return EOutputPass::ResampleRaster;
 			}
 
-			if (!bNeedsResampling && Source.Format == Destination.Format)
+			// Block compressed copies would need block aligned regions.
+			if (!bNeedsResampling && Source.Format == Destination.Format && !IsBlockCompressedFormat(Source.Format))
 			{
 				return EOutputPass::Copy;
 			}
@@ -398,10 +512,7 @@ namespace UE::Renderer::Requests
 				return EOutputPass::None;
 			}
 
-			// UAV stores don't encode sRGB.
-			if (FRenderResponseResampleCS::CanResample(Source) && IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5)
-				&& EnumHasAnyFlags(Destination.Flags, TexCreate_UAV) && !EnumHasAnyFlags(Destination.Flags, TexCreate_SRGB)
-				&& UE::PixelFormat::HasCapabilities(Destination.Format, EPixelFormatCapabilities::TypedUAVStore))
+			if (bCanLoad && CanStoreCompute(Destination, ShaderPlatform))
 			{
 				return EOutputPass::ResampleCompute;
 			}
@@ -409,14 +520,122 @@ namespace UE::Renderer::Requests
 			return EOutputPass::None;
 		}
 
-		/**
-		 * The texture the broker allocates for an output. Depth becomes float, written by the resample shader. sRGB is kept, so
-		 * copied texels read back as they do from the source.
-		 */
-		FRDGTextureDesc GetAllocatedOutputDesc(const FRDGTextureDesc& Source, FIntPoint Extent)
+		/** Why SelectOutputPass found no pass, for error messages. */
+		FText GetOutputPassFailureReason(const FRDGTextureDesc& Source, const FRDGTextureDesc& Destination, EShaderPlatform ShaderPlatform)
 		{
-			const EPixelFormat Format = IsDepthTexture(Source) ? PF_R32_FLOAT : Source.Format;
-			const bool bSRGB = !IsDepthTexture(Source) && EnumHasAnyFlags(Source.Flags, TexCreate_SRGB);
+			const FText SourceFormat = FText::FromString(GPixelFormats[Source.Format].Name);
+			const FText DestinationFormat = FText::FromString(GPixelFormats[Destination.Format].Name);
+
+			if (Destination.NumSamples > 1)
+			{
+				return LOCTEXT("MultisampledDestination", "multisampled destinations aren't supported.");
+			}
+			if (Source.Dimension != ETextureDimension::Texture2D || Destination.Dimension != ETextureDimension::Texture2D)
+			{
+				return LOCTEXT("Not2D", "only 2D textures are supported.");
+			}
+			if (FRenderResponseResampleCS::GetValueType(Source) != FRenderResponseResampleCS::GetValueType(Destination) || IsDepthTexture(Destination))
+			{
+				return FText::Format(LOCTEXT("ValueTypeMismatch", "the source format {0} and destination format {1} hold different kinds of values (float, uint or int; depth reads as float, and can't be written)."),
+					SourceFormat, DestinationFormat);
+			}
+			if (!FRenderResponseResampleCS::CanResample(Source))
+			{
+				return FText::Format(LOCTEXT("CantLoadSource", "shaders can't load format {0}, so it can only be copied: unscaled, into the same format."), SourceFormat);
+			}
+			if (Source.NumSamples > 1)
+			{
+				if (!EnumHasAnyFlags(Source.Flags, TexCreate_ShaderResource))
+				{
+					return LOCTEXT("MultisampledNotShaderResource", "the source is multisampled, and isn't a shader resource to load its samples from.");
+				}
+				if (!CanStoreCompute(Destination, ShaderPlatform))
+				{
+					return FText::Format(LOCTEXT("MultisampledNoUAV", "the source is multisampled, which needs SM5 and a non-sRGB typed UAV destination, and format {0} isn't one."), DestinationFormat);
+				}
+			}
+			return FText::Format(LOCTEXT("DestinationNotWritable", "format {0} is neither render targetable for float data nor a non-sRGB typed UAV."), DestinationFormat);
+		}
+
+		/** Whether the compute pass, which can't encode sRGB, writes the source's output, which then needs more than 8 bits to keep the source's precision. */
+		bool IsMultisampledSRGB(const FRDGTextureDesc& Source)
+		{
+			return Source.NumSamples > 1 && EnumHasAnyFlags(Source.Flags, TexCreate_SRGB) && !IsDepthTexture(Source);
+		}
+
+		/**
+		 * The format the broker allocates an output in: the source's, so copied texels read back as they do from the source. Depth
+		 * becomes float, written by the resample shader. Never holds fewer bits per channel than the source.
+		 */
+		EPixelFormat GetAllocatedOutputFormat(const FRDGTextureDesc& Source)
+		{
+			if (IsDepthTexture(Source))
+			{
+				return PF_R32_FLOAT;
+			}
+			return IsMultisampledSRGB(Source) ? PF_FloatRGBA : Source.Format;
+		}
+
+		/**
+		 * For float sources whose own format no pass can write, e.g. block compressed formats, or B8G8R8A8 on platforms that can't
+		 * store it in a UAV for a multisampled source: a format that can be written and holds the same values, with no fewer bits
+		 * per channel. PF_Unknown if there is none.
+		 */
+		EPixelFormat GetFallbackOutputFormat(const FRDGTextureDesc& Source)
+		{
+			if (IsDepthTexture(Source) || IsMultisampledSRGB(Source) || FRenderResponseResampleCS::GetValueType(Source) != FRenderResponseResampleCS::EValueType::Float)
+			{
+				return PF_Unknown;
+			}
+
+			EPixelFormat Format = PF_A32B32G32R32F;
+			switch (Source.Format)
+			{
+			// Unsigned normalized with at most 8 bits per channel. BC7 decodes to 8 bits, BC1-3 from at most 8-bit endpoints.
+			case PF_B8G8R8A8:
+			case PF_R8G8B8A8:
+			case PF_A8R8G8B8:
+			case PF_G8:
+			case PF_A8:
+			case PF_R8:
+			case PF_R8G8:
+			case PF_R5G6B5_UNORM:
+			case PF_B5G5R5A1_UNORM:
+			case PF_DXT1:
+			case PF_DXT3:
+			case PF_DXT5:
+			case PF_BC7:
+				Format = PF_R8G8B8A8;
+				break;
+
+			// Floats with at most half precision.
+			case PF_FloatRGBA:
+			case PF_FloatRGB:
+			case PF_FloatR11G11B10:
+			case PF_R9G9B9EXP5:
+			case PF_R16F:
+			case PF_R16F_FILTER:
+			case PF_G16R16F:
+			case PF_G16R16F_FILTER:
+			case PF_BC6H:
+				Format = PF_FloatRGBA;
+				break;
+
+			// Everything else, e.g. 10 and 16-bit normalized formats, snorm, or BC4 and BC5, which decode with more than 8 bits, fits into 32-bit float.
+			default:
+				break;
+			}
+			return Format != Source.Format ? Format : PF_Unknown;
+		}
+
+		/**
+		 * The texture the broker allocates for an output in Format. sRGB is kept for 8-bit formats, except for multisampled sources:
+		 * only the compute pass reads those, and UAV stores can't encode sRGB.
+		 */
+		FRDGTextureDesc GetAllocatedOutputDesc(const FRDGTextureDesc& Source, EPixelFormat Format, FIntPoint Extent)
+		{
+			const bool bSRGB = !IsDepthTexture(Source) && EnumHasAnyFlags(Source.Flags, TexCreate_SRGB) && Source.NumSamples == 1
+				&& (Format == Source.Format || Format == PF_R8G8B8A8);
 
 			ETextureCreateFlags Flags = TexCreate_ShaderResource;
 			if (bSRGB)
@@ -436,14 +655,31 @@ namespace UE::Renderer::Requests
 			return FRDGTextureDesc::Create2D(Extent, Format, FClearValueBinding::None, Flags);
 		}
 
-		void AddOutputPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, EShaderPlatform ShaderPlatform, EOutputPass Pass, FRDGTextureRef Source, FRDGTextureRef Destination, const FOutputMapping& Mapping)
+		void AddOutputPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, EShaderPlatform ShaderPlatform, EOutputPass Pass, FRDGTextureRef Source,
+			const FSourceSubresource& SourceSubresource, FRDGTextureRef Destination, const FOutputMapping& Mapping)
 		{
 			const FScreenPassViewInfo ViewInfo(FeatureLevel);
 
 			if (Pass == EOutputPass::ResampleCompute)
 			{
 				FRenderResponseResampleCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderResponseResampleCS::FParameters>();
-				PassParameters->SourceTexture = Source;
+				using ESourceType = FRenderResponseResampleCS::ESourceType;
+				const ESourceType SourceType = Source->Desc.NumSamples > 1 ? ESourceType::Multisampled
+					: SourceSubresource.bArraySlice ? ESourceType::ArraySlice
+					: ESourceType::Texture2D;
+				if (SourceType == ESourceType::Multisampled)
+				{
+					// Bound whole: AnswerSlot rejects multisampled arrays, so this is a single 2D subresource.
+					PassParameters->SourceTextureMS = Source;
+				}
+				else if (SourceType == ESourceType::ArraySlice)
+				{
+					PassParameters->SourceTextureArray = CreateSourceSRV(GraphBuilder, Source, SourceSubresource);
+				}
+				else
+				{
+					PassParameters->SourceTexture = CreateSourceSRV(GraphBuilder, Source, SourceSubresource);
+				}
 				PassParameters->OutputTexture = GraphBuilder.CreateUAV(Destination);
 				PassParameters->SourceMin = Mapping.SourceRect.Min;
 				PassParameters->SourceSize = Mapping.SourceRect.Size();
@@ -452,6 +688,7 @@ namespace UE::Renderer::Requests
 
 				FRenderResponseResampleCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FRenderResponseResampleCS::FValueType>(int32(FRenderResponseResampleCS::GetValueType(Source->Desc)));
+				PermutationVector.Set<FRenderResponseResampleCS::FSourceType>(int32(SourceType));
 				TShaderMapRef<FRenderResponseResampleCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform), PermutationVector);
 
 				FComputeShaderUtils::AddPass(
@@ -467,25 +704,54 @@ namespace UE::Renderer::Requests
 				const bool bCoversDestination = Mapping.DrawnRect == FIntRect(FIntPoint::ZeroValue, Destination->Desc.Extent);
 				const ERenderTargetLoadAction LoadAction = bCoversDestination ? ERenderTargetLoadAction::ENoAction : ERenderTargetLoadAction::ELoad;
 
+				if (SourceSubresource.bArraySlice)
+				{
+					FRenderResponseResampleArrayPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderResponseResampleArrayPS::FParameters>();
+					PassParameters->SourceTextureArray = CreateSourceSRV(GraphBuilder, Source, SourceSubresource);
+					PassParameters->SourceMin = Mapping.SourceRect.Min;
+					PassParameters->SourceSize = Mapping.SourceRect.Size();
+					PassParameters->OutputMin = Mapping.DrawnRect.Min;
+					PassParameters->OutputSize = Mapping.DrawnRect.Size();
+					PassParameters->RenderTargets[0] = FRenderTargetBinding(Destination, LoadAction);
+
+					TShaderMapRef<FRenderResponseResampleArrayPS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
+					FPixelShaderUtils::AddFullscreenPass(
+						GraphBuilder,
+						GetGlobalShaderMap(ShaderPlatform),
+						RDG_EVENT_NAME("RenderResponseResample %dx%d -> %dx%d", Mapping.SourceRect.Width(), Mapping.SourceRect.Height(), Mapping.DrawnRect.Width(), Mapping.DrawnRect.Height()),
+						PixelShader,
+						PassParameters,
+						Mapping.DrawnRect);
+					return;
+				}
+
 				// Not AddDrawTexturePass: it copies when formats and sizes match, which SelectOutputPass avoids.
-				FCopyRectPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-				PassParameters->InputTexture = Source;
+				FCopyRectSrvPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyRectSrvPS::FParameters>();
+				PassParameters->InputTexture = CreateSourceSRV(GraphBuilder, Source, SourceSubresource);
 				PassParameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(Destination, LoadAction);
 
-				TShaderMapRef<FCopyRectPS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
+				const FIntPoint SourceExtent(FMath::Max(Source->Desc.Extent.X >> SourceSubresource.MipIndex, 1), FMath::Max(Source->Desc.Extent.Y >> SourceSubresource.MipIndex, 1));
+
+				TShaderMapRef<FCopyRectSrvPS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
 				AddDrawScreenPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("RenderResponseResample %dx%d -> %dx%d", Mapping.SourceRect.Width(), Mapping.SourceRect.Height(), Mapping.DrawnRect.Width(), Mapping.DrawnRect.Height()),
 					ViewInfo,
 					FScreenPassTextureViewport(Destination->Desc.Extent, Mapping.DrawnRect),
-					FScreenPassTextureViewport(Source->Desc.Extent, Mapping.SourceRect),
+					FScreenPassTextureViewport(SourceExtent, Mapping.SourceRect),
 					PixelShader,
 					PassParameters);
 			}
 			else if (ensure(Pass == EOutputPass::Copy))
 			{
-				AddCopyTexturePass(GraphBuilder, Source, Destination, Mapping.SourceRect.Min, Mapping.DrawnRect.Min, Mapping.DrawnRect.Size());
+				FRHICopyTextureInfo CopyInfo;
+				CopyInfo.SourcePosition = FIntVector(Mapping.SourceRect.Min.X, Mapping.SourceRect.Min.Y, 0);
+				CopyInfo.DestPosition = FIntVector(Mapping.DrawnRect.Min.X, Mapping.DrawnRect.Min.Y, 0);
+				CopyInfo.Size = FIntVector(Mapping.DrawnRect.Width(), Mapping.DrawnRect.Height(), 1);
+				CopyInfo.SourceMipIndex = SourceSubresource.MipIndex;
+				CopyInfo.SourceSliceIndex = SourceSubresource.Slice;
+				AddCopyTexturePass(GraphBuilder, Source, Destination, CopyInfo);
 			}
 		}
 
@@ -725,7 +991,50 @@ namespace UE::Renderer::Requests
 				return;
 			}
 
-			const FIntRect SourceViewRect = Produced.Texture.ViewRect.IsEmpty() ? FIntRect(FIntPoint::ZeroValue, Texture->Desc.Extent) : Produced.Texture.ViewRect;
+			// Everything below reads the output's 2D subresource, described by SourceDesc.
+			const FRDGTextureDesc& TextureDesc = Texture->Desc;
+			const FSourceSubresource SourceSubresource{ Produced.MipIndex, Produced.Slice, TextureDesc.Dimension != ETextureDimension::Texture2D };
+			const bool bSubresource = TextureDesc.Dimension != ETextureDimension::Texture2D || Produced.MipIndex != 0 || Produced.Slice != 0;
+			FRDGTextureDesc SourceDesc = TextureDesc;
+			if (bSubresource)
+			{
+				if (TextureDesc.IsTexture3D())
+				{
+					FailSlot(Slot, EResultCode::NotImplemented, FText::Format(
+						LOCTEXT("VolumeOutput", "{0} of the {1} request is a volume texture, which isn't supported yet."),
+						FText::FromName(Output),
+						FText::FromName(Request.Endpoint)));
+					return;
+				}
+
+				const int32 SliceCount = TextureDesc.ArraySize * (TextureDesc.IsTextureCube() ? 6 : 1);
+				if (Produced.MipIndex < 0 || Produced.MipIndex >= TextureDesc.NumMips || Produced.Slice < 0 || Produced.Slice >= SliceCount)
+				{
+					FailSlot(Slot, EResultCode::BadRequest, FText::Format(
+						LOCTEXT("SubresourceOutOfRange", "{0} of the {1} request has {2} mips and {3} slices, mip {4} slice {5} doesn't exist."),
+						FText::FromName(Output),
+						FText::FromName(Request.Endpoint),
+						TextureDesc.NumMips, SliceCount, Produced.MipIndex, Produced.Slice));
+					return;
+				}
+
+				// The resample shader reads multisampled sources as a whole Texture2DMS, which has no slices to select from.
+				if (TextureDesc.NumSamples > 1 && SliceCount > 1)
+				{
+					FailSlot(Slot, EResultCode::NotImplemented, FText::Format(
+						LOCTEXT("MultisampledArrayOutput", "{0} of the {1} request is a multisampled array texture, which isn't supported yet."),
+						FText::FromName(Output),
+						FText::FromName(Request.Endpoint)));
+					return;
+				}
+
+				SourceDesc.Dimension = ETextureDimension::Texture2D;
+				SourceDesc.Extent = FIntPoint(FMath::Max(TextureDesc.Extent.X >> Produced.MipIndex, 1), FMath::Max(TextureDesc.Extent.Y >> Produced.MipIndex, 1));
+				SourceDesc.ArraySize = 1;
+				SourceDesc.NumMips = 1;
+			}
+
+			const FIntRect SourceViewRect = Produced.Texture.ViewRect.IsEmpty() ? FIntRect(FIntPoint::ZeroValue, SourceDesc.Extent) : Produced.Texture.ViewRect;
 
 			FName TransformKey;
 			const FOutputTransform* RequestedTransform = FindOutputTransform(Request, Slot.PrimaryOutput, Output, TransformKey);
@@ -793,7 +1102,7 @@ namespace UE::Renderer::Requests
 				TEXT("%s rendered %s into the request's texture without the TransformApplied flag."),
 				*Request.Endpoint.ToString(), *Output.ToString());
 
-			const bool bCanScale = FRenderResponseResampleCS::CanResample(Texture->Desc);
+			const bool bCanScale = FRenderResponseResampleCS::CanResample(SourceDesc);
 
 			FOutputMapping Mapping;
 			if (!MapTransform(Transform, SourceViewRect, Viewport, bCanScale, Mapping))
@@ -802,7 +1111,7 @@ namespace UE::Renderer::Requests
 					LOCTEXT("InvalidTransform", "The output transform for {0} of the {1} request can't be applied: the crop must select pixels, MinScale must not exceed MaxScale, and since format {2} can't be resampled, the scale range must include 1."),
 					FText::FromName(Output),
 					FText::FromName(Request.Endpoint),
-					FText::FromString(GPixelFormats[Texture->Desc.Format].Name)));
+					FText::FromString(GPixelFormats[SourceDesc.Format].Name)));
 				return;
 			}
 
@@ -810,7 +1119,8 @@ namespace UE::Renderer::Requests
 			// the producer is done with, which the response then holds exclusively, or the request's own target. Other external textures,
 			// like the view family target or history buffers, are written again by later renders while the response is still queued.
 			const bool bResponseOwnsTexture = bTransformApplied || !EnumHasAnyFlags(Produced.Flags, EResourceExportFlags::Copy);
-			const bool bCanReferenceTexture = (!Texture->IsExternal() && bResponseOwnsTexture) || bRenderedIntoTarget;
+			// A subresource is always copied out into a 2D texture of its own.
+			const bool bCanReferenceTexture = ((!Texture->IsExternal() && bResponseOwnsTexture) || bRenderedIntoTarget) && !bSubresource;
 
 			if (!TargetTexture)
 			{
@@ -825,20 +1135,25 @@ namespace UE::Renderer::Requests
 				}
 
 				const FIntPoint Extent = Viewport.IsEmpty() ? Mapping.DrawnRect.Size() : Viewport.Size();
-				const FRDGTextureDesc OutputDesc = GetAllocatedOutputDesc(Texture->Desc, Extent);
-				const EOutputPass Pass = SelectOutputPass(Texture->Desc, OutputDesc, Mapping.NeedsResampling(), ShaderPlatform);
+				FRDGTextureDesc OutputDesc = GetAllocatedOutputDesc(SourceDesc, GetAllocatedOutputFormat(SourceDesc), Extent);
+				EOutputPass Pass = SelectOutputPass(SourceDesc, OutputDesc, Mapping.NeedsResampling(), ShaderPlatform);
+				if (const EPixelFormat FallbackFormat = GetFallbackOutputFormat(SourceDesc); Pass == EOutputPass::None && FallbackFormat != PF_Unknown)
+				{
+					OutputDesc = GetAllocatedOutputDesc(SourceDesc, FallbackFormat, Extent);
+					Pass = SelectOutputPass(SourceDesc, OutputDesc, Mapping.NeedsResampling(), ShaderPlatform);
+				}
 				if (Pass == EOutputPass::None)
 				{
 					FailSlot(Slot, EResultCode::Unavailable, FText::Format(
-						LOCTEXT("CantAllocateOutput", "{0} of the {1} request has format {2}, which can't be resampled on this platform."),
+						LOCTEXT("CantAllocateOutput", "{0} of the {1} request can't be written into a texture on this platform: {2}"),
 						FText::FromName(Output),
 						FText::FromName(Request.Endpoint),
-						FText::FromString(GPixelFormats[Texture->Desc.Format].Name)));
+						GetOutputPassFailureReason(SourceDesc, OutputDesc, ShaderPlatform)));
 					return;
 				}
 
 				FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("RenderResponse.Output"));
-				AddOutputPass(GraphBuilder, FeatureLevel, ShaderPlatform, Pass, Texture, OutputTexture, Mapping);
+				AddOutputPass(GraphBuilder, FeatureLevel, ShaderPlatform, Pass, Texture, SourceSubresource, OutputTexture, Mapping);
 				Answer.Textures.Add({ Output, OutputTexture, MakeResponseTransform(Mapping), /*bRendererOwned*/ true });
 				continue;
 			}
@@ -859,18 +1174,18 @@ namespace UE::Renderer::Requests
 				continue;
 			}
 
-			const EOutputPass Pass = SelectOutputPass(Texture->Desc, TargetTexture->Desc, Mapping.NeedsResampling(), ShaderPlatform);
+			const EOutputPass Pass = SelectOutputPass(SourceDesc, TargetTexture->Desc, Mapping.NeedsResampling(), ShaderPlatform);
 			if (Pass == EOutputPass::None)
 			{
 				FailSlot(Slot, EResultCode::BadRequest, FText::Format(
-					LOCTEXT("TargetNotWritable", "The texture for {0} of the {1} request can't be written: unless it matches the output's {2} format and nothing is resampled, it must hold the same kind of values (float, uint or int; depth reads as float) and be render targetable (float only) or a typed UAV."),
+					LOCTEXT("TargetNotWritable", "The texture for {0} of the {1} request can't be written: {2}"),
 					FText::FromName(Output),
 					FText::FromName(Request.Endpoint),
-					FText::FromString(GPixelFormats[Texture->Desc.Format].Name)));
+					GetOutputPassFailureReason(SourceDesc, TargetTexture->Desc, ShaderPlatform)));
 				return;
 			}
 
-			AddOutputPass(GraphBuilder, FeatureLevel, ShaderPlatform, Pass, Texture, TargetTexture, Mapping);
+			AddOutputPass(GraphBuilder, FeatureLevel, ShaderPlatform, Pass, Texture, SourceSubresource, TargetTexture, Mapping);
 			Answer.Textures.Add({ Output, TargetTexture, MakeResponseTransform(Mapping) });
 		}
 
@@ -957,6 +1272,24 @@ namespace UE::Renderer::Requests
 
 		const FSlot* Slot = Slots.FindByPredicate([&Request](const FSlot& Slot) { return &Slot.Request.Get() == &Request; });
 		return Slot && Slot->State == ESlotState::Answered ? &Slot->Response : nullptr;
+	}
+
+	bool FBroker::HasRequestForEndpointStartingWith(FStringView Prefix) const
+	{
+		check(IsInRenderingThread());
+
+		for (const FSlot& Slot : Slots)
+		{
+			if (Slot.State == ESlotState::Pending)
+			{
+				const FNameBuilder EndpointName(Slot.Request->Endpoint);
+				if (FStringView(EndpointName).StartsWith(Prefix, ESearchCase::IgnoreCase))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	void FBroker::Finish(FRDGBuilder& GraphBuilder)
@@ -1055,20 +1388,7 @@ namespace UE::Renderer::Requests
 		}
 
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		// An endpoint offered for several views is listed once per view; PublishOffers keeps one per endpoint.
-		TArray<FEndpointAdvertisement, SceneRenderingAllocator> Advertisements;
-		Advertisements.Reserve(Offers.Num());
-		for (const TPair<TPair<FName, int32>, FEndpointOffer>& Offer : Offers)
-		{
-			FEndpointAdvertisement& Advertisement = Advertisements.AddDefaulted_GetRef();
-			Advertisement.Endpoint = Offer.Value.EndpointName;
-			Advertisement.Context = ViewFamily.RenderContext;
-			Advertisement.ParametersType = Offer.Value.ParametersType;
-			Advertisement.PrimaryOutput = Offer.Value.PrimaryOutput;
-			Advertisement.Description = Offer.Value.Description;
-			Advertisement.FrameNumber = ViewFamily.FrameCounter;
-		}
-		UE::Renderer::Requests::Private::PublishOffers(Advertisements);
+		UE::Renderer::Requests::Private::PublishOffers(ViewFamily.RenderContext, MoveTemp(Offers));
 #endif
 	}
 }

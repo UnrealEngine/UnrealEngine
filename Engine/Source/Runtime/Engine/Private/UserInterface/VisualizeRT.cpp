@@ -8,7 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Views/SListView.h"
-#include "VisualizeTexture.h"
+#include "RenderTargetPool.h"
 
 #define ENABLE_IMAGES	0
 
@@ -205,7 +205,7 @@ public:
 
 		// Get List from Renderer
 		TArray<FString> VisTextureEntries;
-		GVisualizeTexture.GetTextureInfos_GameThread(VisTextureEntries);
+		GRenderTargetPool.GetElementInfos_GameThread(VisTextureEntries);
 
 		uint32 TotalSize = 0;
 		for (int32 Index = 0; Index < VisTextureEntries.Num(); ++Index)

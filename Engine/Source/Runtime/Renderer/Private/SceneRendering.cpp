@@ -7,6 +7,7 @@
 #include "SceneRendering.h"
 #include "RenderBroker.h"
 #include "RenderTargetViewModeCompositor.h"
+#include "RDGEndpointProvider.h"
 #include "CoreMinimal.h"
 #include "AmbientLightingVolumeRendering.h"
 #include "Annotations/AnnotationSceneExtension.h"
@@ -231,7 +232,6 @@
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "VirtualTextureEnum.h"
 #include "VirtualTexturing.h"
-#include "VisualizeTexturePresent.h"
 #include "VolumetricCloudProxy.h"
 #include "VolumetricCloudRendering.h"
 #include "VolumetricFog.h"
@@ -4136,6 +4136,12 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 		ViewModeCompositor.Reset();
 	}
 
+	RDGResourceEndpoints = UE::Renderer::RDGEndpoints::FResourceEndpointProvider::Create(*this);
+	if (RDGResourceEndpoints)
+	{
+		RDGResourceEndpoints->Begin(GraphBuilder);
+	}
+
 	// This is called prior to scene update to avoid a race condition with the MDC caching task.
 	FVirtualTextureSystem::Get().CallPendingCallbacks();
 	FMaterialCacheTagProvider::Get().CallPendingCallbacks();
@@ -4387,25 +4393,6 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "RenderFinish");
 
-#if SUPPORTS_VISUALIZE_TEXTURE
-	if(ViewFamily.EngineShowFlags.OnScreenDebug && ViewFamilyTexture)
-	{
-		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
-		{
-			const FViewInfo& View = Views[ViewIndex];
-
-			if(!View.IsPerspectiveProjection())
-			{
-				continue;
-			}
-
-			const FScreenPassRenderTarget Output(ViewFamilyTexture, View.UnconstrainedViewRect, ERenderTargetLoadAction::ELoad);
-
-			FVisualizeTexturePresent::PresentContent(GraphBuilder, View, Output);
-		}
-	}
-#endif //SUPPORTS_VISUALIZE_TEXTURE
-
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (ViewFamilyTexture && GAreScreenMessagesEnabled && !GEngine->bSuppressMapWarnings)
 	{
@@ -4438,6 +4425,11 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 				ViewExtension.PostRenderView_RenderThread(GraphBuilder, Views[ViewIndex]);
 			}
 		}
+	}
+
+	if (RDGResourceEndpoints)
+	{
+		RDGResourceEndpoints->Finish(GraphBuilder);
 	}
 
 	// After the visualizations above, which full-screen view modes replace, and before the on-screen messages, which stay readable on top.
@@ -4983,7 +4975,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 	{
 		static const FText FinalColorDescription = NSLOCTEXT("Renderer", "FinalColorDescription", "The view's final image as written to the view family output, after post processing and upscaling");
 		
-		if (const UE::Renderer::Requests::FRequest* Request = RenderBroker->OfferOne(View, { .EndpointName = TEXT("FinalColor"), .PrimaryOutput = TEXT("Color"), .Description = FinalColorDescription }))
+		if (const UE::Renderer::Requests::FRequest* Request = RenderBroker->OfferOne(View, { .EndpointName = TEXT("FinalColor"), .PrimaryOutput = TEXT("Color"), .Description = FinalColorDescription, .Access = ERenderEndpointAccess::Public }))
 		{
 			if (!ViewFamilyTexture)
 			{

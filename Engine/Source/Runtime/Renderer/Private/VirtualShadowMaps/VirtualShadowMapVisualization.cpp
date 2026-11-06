@@ -147,6 +147,7 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 			Request->Endpoint = Endpoint;
 			Request->Context = Renderer.ViewFamily.RenderContext;
 			Request->ViewIndex = ViewIndex;
+			Request->AcceptedAccess = ERenderEndpointAccess::Internal;
 			if (Scale != 1.0f)
 			{
 				Request->OutputTransforms.Add(NAME_None, Requests::FOutputTransform{ .MaxScale = Scale });

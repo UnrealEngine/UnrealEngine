@@ -1768,7 +1768,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 
 			// Always finish the capture currently being timesliced, or honor debug visualization.
 			if (Capture == ReflectionSceneData.RuntimeCaptureTimesliceComponent
-				|| GVisualizeTexture.IsNamedView(*Capture->GetOwner()->GetActorNameOrLabel()))
+				|| UE::Renderer::VisualizeTexture::IsNamedView(*Capture->GetOwner()->GetActorNameOrLabel()))
 			{
 				ForcedCapture = Capture;
 			}

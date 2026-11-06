@@ -4309,7 +4309,7 @@ static void AddUserSceneTextureDebugPass(FRDGBuilder& GraphBuilder, const FViewI
 	else if (UserSceneTextureDebug == 3)
 	{
 		// Enable conditionally for view with texture being visualized
-		if (GVisualizeTexture.IsRequestedView())
+		if (UE::Renderer::VisualizeTexture::IsVisualizedViewFamily(*View.Family))
 		{
 			bEnableUserSceneTextureDebug = true;
 		}

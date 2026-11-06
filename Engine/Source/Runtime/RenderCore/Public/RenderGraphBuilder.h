@@ -19,6 +19,7 @@
 #include "RenderGraphBlackboard.h"
 #include "RenderGraphDefinitions.h"
 #include "RenderGraphEvent.h"
+#include "RenderGraphObserver.h"
 #include "RenderGraphPass.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphTrace.h"
@@ -476,6 +477,15 @@ public:
 	static RENDERCORE_API bool IsDumpingFrame();
 #else
 	static bool IsDumpingFrame() { return false; }
+#endif
+
+#if UE_RDG_SUPPORTS_OBSERVER
+	void SetObserver(IRDGObserver* InObserver)
+	{
+		Observer = InObserver;
+	}
+
+	IRDGObserver* GetObserver() const { return Observer; }
 #endif
 
 #if WITH_MGPU
@@ -1385,8 +1395,8 @@ private:
 	void DumpResourcePassOutputs(const FRDGPass* Pass);
 #endif
 
-#if SUPPORTS_VISUALIZE_TEXTURE
-	RENDERCORE_API void VisualizePassOutputs(const FRDGPass* Pass);
+#if UE_RDG_SUPPORTS_OBSERVER
+	IRDGObserver* Observer = nullptr;
 #endif
 #if RDG_ENABLE_DEBUG
 	RENDERCORE_API void ClobberPassOutputs(const FRDGPass* Pass);

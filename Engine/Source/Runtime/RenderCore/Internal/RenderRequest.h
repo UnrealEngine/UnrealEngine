@@ -25,7 +25,7 @@
  * the renderer answer them.
  *
  * 1. The client creates an FRequest and adds it to FSceneViewFamily::RenderRequests of every render that should answer it.
- *    In editor builds, FindEndpoints lists the endpoints renders offered recently, with their context and parameter schema.
+ *    In non-shipping builds, FindEndpoints lists the endpoints the last render of each context offered, with their parameter schema.
  *    The request's response pool bounds the responses in flight; clients that want the outputs drawn into their own
  *    textures fill it with responses holding those textures with SetResponsePool.
  * 2. The scene renderer's FBroker takes the family's requests whose context matches the family's RenderContext.
@@ -41,8 +41,28 @@
  */
 
 #ifndef UE_WITH_RENDER_ENDPOINT_DISCOVERY
-#define UE_WITH_RENDER_ENDPOINT_DISCOVERY (WITH_EDITOR && !UE_BUILD_SHIPPING)
+#define UE_WITH_RENDER_ENDPOINT_DISCOVERY (!UE_BUILD_SHIPPING)
 #endif
+
+/**
+ * Who an endpoint is for, from least to most private. Requests only get the endpoints up to the access they accept, see
+ * FRequest::AcceptedAccess, so code can't come to depend on an endpoint that isn't meant for it by accident.
+ */
+UENUM()
+enum class ERenderEndpointAccess : uint8
+{
+	/** A supported contract: clients may rely on it. */
+	Public,
+
+	/** For engine code. */
+	Internal,
+
+	/**
+	 * Private to the renderer. Intended only for debugging tools.
+	 * Code outside the renderer must not depend on it.
+	 */
+	Private,
+};
 
 
 /** Result of a render request, reported in its response. */
@@ -274,8 +294,14 @@ namespace UE::Renderer::Requests
 		FInstancedStruct Parameters;
 
 		/**
+		 * The most private endpoint access the requester accepts; requests for more private endpoints fail with NotFound.
+		 * Engine code sets Internal, debugging tools can set Private.
+		 */
+		ERenderEndpointAccess AcceptedAccess = ERenderEndpointAccess::Public;
+
+		/**
 		 * Optional: how texture outputs are returned, by output name as in the response. The None key maps to the endpoint's
-		 * primary output (FEndpointAdvertisement::PrimaryOutput). Outputs without a transform are returned unchanged. A
+		 * primary output (FEndpointOffer::PrimaryOutput). Outputs without a transform are returned unchanged. A
 		 * transform for an output the producer doesn't produce makes the response Partial.
 		 */
 		TMap<FName, FOutputTransform> OutputTransforms;
@@ -324,41 +350,46 @@ namespace UE::Renderer::Requests
 		bool bHasResponsePool = true;
 	};
 
-	/** An endpoint a producer offered, for discovery. */
-	struct FEndpointAdvertisement
+	/** An endpoint a producer offers for a view for a frame, see FBroker::Offer. */
+	struct FEndpointOffer
 	{
-		FName Endpoint;
+		FName EndpointName;
 
-		/** The render context it was offered in; see FRequest::Context. */
-		FName Context;
+		/** Type of FRequest::Parameters the endpoint takes, or null if it takes none. */
+		const UScriptStruct* ParametersType = nullptr;
 
-		/** Schema of the request parameters, or null if the endpoint takes none. */
-		TWeakObjectPtr<const UScriptStruct> ParametersType;
-
-		/** 
-		 * The default texture output. If no name is provided, e.g. for OutputTransforms or for output textures, this one is used. 
+		/**
+		 * The default texture output. If no name is provided, e.g. for OutputTransforms or for output textures, this one is used.
 		 * None means the output returned without a name.
 		 */
 		FName PrimaryOutput;
 
-		/** What the endpoint provides and what its outputs and data represent. */
+		/** What the endpoint provides and what its outputs and data represent. Consider keeping the text in a static rather than rebuilding it per offer. */
 		FText Description;
 
-		/** Most recent endpoint offering. */
-		uint64 FrameNumber = 0;
+		/** Requests for the endpoint must accept this access, see FRequest::AcceptedAccess. */
+		ERenderEndpointAccess Access = ERenderEndpointAccess::Internal;
+	};
+
+	/** An endpoint a producer offered, for discovery. */
+	struct FEndpointAdvertisement : FEndpointOffer
+	{
+		/** The render context it was offered in; see FRequest::Context. */
+		FName Context;
 	};
 
 	/**
-	 * The endpoints offered in the last few seconds.
+	 * The endpoints the last render of each render context offered.
 	 * This list is no guarantee on availability. The list of endpoints, and their specification may change over frames.
 	 * Replaces the contents of OutEndpoints. Returns the number of endpoints.
+	 * MostPrivate is the most private access listed, as for FRequest::AcceptedAccess.
 	 */
-	RENDERCORE_API int32 FindEndpoints(TArray<FEndpointAdvertisement>& OutEndpoints);
+	RENDERCORE_API int32 FindEndpoints(TArray<FEndpointAdvertisement>& OutEndpoints, ERenderEndpointAccess MostPrivate = ERenderEndpointAccess::Public);
 }
 
 namespace UE::Renderer::Requests::Private
 {
-	/** Records the endpoints a render offered. Called by the renderer at the end of each render. */
-	RENDERCORE_API void PublishOffers(TConstArrayView<FEndpointAdvertisement> Offers);
+	/** Replaces the endpoints listed for the context with the ones a render offered. Called by the renderer at the end of each render. */
+	RENDERCORE_API void PublishOffers(FName Context, TArray<FEndpointOffer>&& Offers);
 }
 

@@ -5,64 +5,46 @@
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Map.h"
-#include "HAL/PlatformTime.h"
 #include "RenderingThread.h"
 
 namespace UE::Renderer::Requests::Private
 {
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-	struct FRecentEndpoint
-	{
-		FEndpointAdvertisement Advertisement;
-		double PublishTime = 0.0;
-	};
-
-	/** Endpoints no render offered for this long are forgotten. */
-	static constexpr double RecentEndpointLifetimeSeconds = 10.0;
-
 	static UE::FMutex RecentEndpointsMutex;
-	/** By context and endpoint name. */
-	static TMap<TPair<FName, FName>, FRecentEndpoint> RecentEndpoints;
+	/** The endpoints the last render of each context offered, by context. */
+	static TMap<FName, TArray<FEndpointOffer>> RecentEndpoints;
 #endif // UE_WITH_RENDER_ENDPOINT_DISCOVERY
 
-	void PublishOffers(TConstArrayView<FEndpointAdvertisement> Offers)
+	void PublishOffers(FName Context, TArray<FEndpointOffer>&& Offers)
 	{
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		const double Now = FPlatformTime::Seconds();
-
+		TArray<FEndpointOffer> PreviousOffers;
 		UE::TUniqueLock Lock(RecentEndpointsMutex);
-
-		for (auto It = RecentEndpoints.CreateIterator(); It; ++It)
-		{
-			if (Now - It.Value().PublishTime > RecentEndpointLifetimeSeconds)
-			{
-				It.RemoveCurrent();
-			}
-		}
-
-		for (const FEndpointAdvertisement& Offer : Offers)
-		{
-			FRecentEndpoint& Recent = RecentEndpoints.FindOrAdd({ Offer.Context, Offer.Endpoint });
-			Recent.Advertisement = Offer;
-			Recent.PublishTime = Now;
-		}
+		TArray<FEndpointOffer>& ContextOffers = RecentEndpoints.FindOrAdd(Context);
+		PreviousOffers = MoveTemp(ContextOffers);
+		ContextOffers = MoveTemp(Offers);
 #endif // UE_WITH_RENDER_ENDPOINT_DISCOVERY
 	}
 } // UE::Renderer::Requests::Private
 
 namespace UE::Renderer::Requests
 {
-	int32 FindEndpoints(TArray<FEndpointAdvertisement>& OutEndpoints)
+	int32 FindEndpoints(TArray<FEndpointAdvertisement>& OutEndpoints, ERenderEndpointAccess MostPrivate)
 	{
 		OutEndpoints.Reset();
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY
-		{
-			UE::TUniqueLock Lock(Private::RecentEndpointsMutex);
+		UE::TUniqueLock Lock(Private::RecentEndpointsMutex);
 
-			OutEndpoints.Reserve(Private::RecentEndpoints.Num());
-			for (const TPair<TPair<FName, FName>, Private::FRecentEndpoint>& Recent : Private::RecentEndpoints)
+		for (const TPair<FName, TArray<FEndpointOffer>>& ContextOffers : Private::RecentEndpoints)
+		{
+			for (const FEndpointOffer& Offer : ContextOffers.Value)
 			{
-				OutEndpoints.Add(Recent.Value.Advertisement);
+				if (Offer.Access <= MostPrivate)
+				{
+					FEndpointAdvertisement& Advertisement = OutEndpoints.AddDefaulted_GetRef();
+					static_cast<FEndpointOffer&>(Advertisement) = Offer;
+					Advertisement.Context = ContextOffers.Key;
+				}
 			}
 		}
 #endif // UE_WITH_RENDER_ENDPOINT_DISCOVERY

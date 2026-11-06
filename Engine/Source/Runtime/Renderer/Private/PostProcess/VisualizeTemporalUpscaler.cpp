@@ -71,7 +71,7 @@ FScreenPassTexture AddVisualizeTemporalUpscalerPass(FRDGBuilder& GraphBuilder, c
 		// Depth buffer
 		{
 			FVisualizeBufferTile& Tile = Tiles[4 * 0 + 0];
-			Tile.Input.Texture = FVisualizeTexture::AddVisualizeTexturePass(GraphBuilder, View.ShaderMap, Inputs.Inputs.SceneDepth.Texture);
+			Tile.Input.Texture = UE::Renderer::VisualizeTexture::AddVisualizeTexturePass(GraphBuilder, View.ShaderMap, Inputs.Inputs.SceneDepth.Texture);
 			Tile.Input.ViewRect = CropViewRectToCenter(View.ViewRect);
 			Tile.Label = VisualizeTextureLabel(Inputs.Inputs.SceneDepth.Texture);
 		}
@@ -88,7 +88,7 @@ FScreenPassTexture AddVisualizeTemporalUpscalerPass(FRDGBuilder& GraphBuilder, c
 		{
 			FVisualizeBufferTile& Tile = Tiles[4 * 3 + 1];
 			//Tile.Input = FScreenPassTexture(Inputs.Inputs.SceneColorTexture, CropViewRectToCenter(View.ViewRect));
-			Tile.Input.Texture = FVisualizeTexture::AddVisualizeTextureAlphaPass(GraphBuilder, View.ShaderMap, Inputs.Inputs.SceneColor.Texture);
+			Tile.Input.Texture = UE::Renderer::VisualizeTexture::AddVisualizeTextureAlphaPass(GraphBuilder, View.ShaderMap, Inputs.Inputs.SceneColor.Texture);
 			Tile.Input.ViewRect = CropViewRectToCenter(View.ViewRect);
 			Tile.Label = VisualizeTextureLabel(Inputs.Inputs.SceneColor.Texture, TEXT(" A"));
 		}
@@ -116,7 +116,7 @@ FScreenPassTexture AddVisualizeTemporalUpscalerPass(FRDGBuilder& GraphBuilder, c
 			FVisualizeBufferTile& Tile = Tiles[4 * 0 + 3];
 			if (Inputs.Inputs.PostDOFTranslucencyResources.IsValid())
 			{
-				Tile.Input.Texture = FVisualizeTexture::AddVisualizeTextureAlphaPass(GraphBuilder, View.ShaderMap, Inputs.Inputs.PostDOFTranslucencyResources.ColorTexture.Resolve);
+				Tile.Input.Texture = UE::Renderer::VisualizeTexture::AddVisualizeTextureAlphaPass(GraphBuilder, View.ShaderMap, Inputs.Inputs.PostDOFTranslucencyResources.ColorTexture.Resolve);
 				Tile.Input.ViewRect = CropViewRectToCenter(Inputs.Inputs.PostDOFTranslucencyResources.ViewRect);
 				Tile.Label = VisualizeTextureLabel(Inputs.Inputs.PostDOFTranslucencyResources.ColorTexture.Resolve, TEXT(" A"));
 			}
@@ -198,7 +198,7 @@ FScreenPassTexture AddVisualizeTemporalUpscalerPass(FRDGBuilder& GraphBuilder, c
 		if (bSupportsAlpha)
 		{
 			FVisualizeBufferTile& Tile = Tiles[4 * 3 + 2];
-			Tile.Input.Texture = FVisualizeTexture::AddVisualizeTextureAlphaPass(GraphBuilder, View.ShaderMap, OutputTexture.Texture);
+			Tile.Input.Texture = UE::Renderer::VisualizeTexture::AddVisualizeTextureAlphaPass(GraphBuilder, View.ShaderMap, OutputTexture.Texture);
 			Tile.Input.ViewRect = CropViewRectToCenter(OutputTexture.ViewRect);
 			Tile.Label = VisualizeTextureLabel(OutputTexture.Texture, TEXT(" A"));
 		}

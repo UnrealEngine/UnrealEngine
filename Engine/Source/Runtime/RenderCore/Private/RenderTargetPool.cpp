@@ -8,6 +8,7 @@
 #include "RHI.h"
 #include "RenderCore.h"
 #include "RHICommandList.h"
+#include "RenderingThread.h"
 #include "RenderGraphResourcePool.h"
 
 /** The global render targets pool. */
@@ -608,6 +609,110 @@ struct FRenderTargetWithSize
 		return RenderTarget < Other.RenderTarget;
 	}
 };
+
+void FRenderTargetPool::LogElements(ESortBy SortBy) const
+{
+	struct FSortedLine
+	{
+		FString Line;
+		int32 SortIndex = 0;
+		uint32 PoolIndex = 0;
+
+		bool operator<(const FSortedLine& B) const
+		{
+			return SortIndex != B.SortIndex ? SortIndex < B.SortIndex : Line < B.Line;
+		}
+	};
+
+	TArray<FSortedLine> SortedLines;
+	for (uint32 Index = 0, Num = GetElementCount(); Index < Num; ++Index)
+	{
+		const FPooledRenderTarget* RenderTarget = GetElementById(Index);
+		if (!RenderTarget)
+		{
+			continue;
+		}
+
+		const FPooledRenderTargetDesc Desc = RenderTarget->GetDesc();
+		const uint32 SizeInKB = (RenderTarget->ComputeMemorySize() + 1023) / 1024;
+
+		FString UnusedStr;
+		if (RenderTarget->GetUnusedForNFrames() > 0)
+		{
+			UnusedStr = FString::Printf(TEXT(" unused(%d)"), RenderTarget->GetUnusedForNFrames());
+		}
+
+		FSortedLine& Element = SortedLines.AddDefaulted_GetRef();
+		Element.PoolIndex = Index;
+		Element.SortIndex = Index;
+
+		FString InfoString = Desc.GenerateInfoString();
+
+		switch (SortBy)
+		{
+		case ESortBy::Index:
+		{
+			// Constant works well with the average name length
+			const int32 TotalSpacerSize = 36;
+			InfoString.Appendf(TEXT("%*s"), FMath::Max(0, TotalSpacerSize - InfoString.Len()), TEXT(""));
+			Element.Line = FString::Printf(TEXT("%s %s %d KB%s"), *InfoString, Desc.DebugName, SizeInKB, *UnusedStr);
+			break;
+		}
+
+		case ESortBy::Name:
+			Element.Line = FString::Printf(TEXT("%s %s %d KB%s"), Desc.DebugName, *InfoString, SizeInKB, *UnusedStr);
+			Element.SortIndex = 0;
+			break;
+
+		case ESortBy::Size:
+			Element.Line = FString::Printf(TEXT("%d KB %s %s%s"), SizeInKB, *InfoString, Desc.DebugName, *UnusedStr);
+			Element.SortIndex = -(int32)SizeInKB;
+			break;
+
+		default:
+			checkNoEntry();
+		}
+	}
+
+	SortedLines.Sort();
+
+	for (const FSortedLine& Entry : SortedLines)
+	{
+		UE_LOGF(LogConsoleResponse, Log, "   %3d = %ls", Entry.PoolIndex + 1, *Entry.Line);
+	}
+	UE_LOGF(LogConsoleResponse, Log, "");
+
+	uint32 WholeCount;
+	uint32 WholePoolInKB;
+	uint32 UsedInKB;
+	GetStats(WholeCount, WholePoolInKB, UsedInKB);
+
+	UE_LOGF(LogConsoleResponse, Log, "Pool: %d/%d MB (referenced/allocated)", (UsedInKB + 1023) / 1024, (WholePoolInKB + 1023) / 1024);
+	UE_LOGF(LogConsoleResponse, Log, "");
+}
+
+void FRenderTargetPool::GetElementInfos_GameThread(TArray<FString>& OutInfos) const
+{
+	check(IsInGameThread());
+	FlushRenderingCommands();
+
+	for (uint32 Index = 0, Num = GetElementCount(); Index < Num; ++Index)
+	{
+		const FPooledRenderTarget* RenderTarget = GetElementById(Index);
+		if (!RenderTarget)
+		{
+			continue;
+		}
+
+		const FPooledRenderTargetDesc Desc = RenderTarget->GetDesc();
+		const uint32 SizeInKB = (RenderTarget->ComputeMemorySize() + 1023) / 1024;
+		OutInfos.Add(FString::Printf(TEXT("%s %d %s %d"),
+			*Desc.GenerateInfoString(),
+			Index + 1,
+			Desc.DebugName ? Desc.DebugName : TEXT("<Unnamed>"),
+			SizeInKB));
+	}
+}
 
 void FRenderTargetPool::DumpMemoryUsage(FOutputDevice& OutputDevice)
 {

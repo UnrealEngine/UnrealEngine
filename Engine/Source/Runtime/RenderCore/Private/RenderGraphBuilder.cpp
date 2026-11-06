@@ -6,7 +6,6 @@
 #include "RenderGraphUtils.h"
 #include "RenderTargetPool.h"
 #include "RenderGraphResourcePool.h"
-#include "VisualizeTexture.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Partition.h"
@@ -3872,8 +3871,13 @@ void FRDGBuilder::SetupAuxiliaryPasses(FRDGPass* Pass)
 		ExecuteSerialPass(RHICmdList, Pass);
 	}
 
-#if SUPPORTS_VISUALIZE_TEXTURE
-	VisualizePassOutputs(Pass);
+#if UE_RDG_SUPPORTS_OBSERVER
+	if (Observer && AuxiliaryPasses.IsVisualizeAllowed())
+	{
+		// The observer's own passes aren't observed.
+		RDG_RECURSION_COUNTER_SCOPE(AuxiliaryPasses.Visualize);
+		Observer->OnPassAdded(*this, *Pass);
+	}
 #endif
 
 #if RDG_DUMP_RESOURCES
@@ -6537,98 +6541,6 @@ void FRDGBuilder::InitViewRHI(FRHICommandListBase& InRHICmdList, FRDGView* View)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-#if SUPPORTS_VISUALIZE_TEXTURE
-
-void FRDGBuilder::VisualizePassOutputs(const FRDGPass* Pass)
-{
-	if (!GVisualizeTexture.IsRequestedView() || !AuxiliaryPasses.IsVisualizeAllowed())
-	{
-		return;
-	}
-
-	RDG_RECURSION_COUNTER_SCOPE(AuxiliaryPasses.Visualize);
-
-	Pass->GetParameters().EnumerateTextures([&](FRDGParameter Parameter)
-	{
-		switch (Parameter.GetType())
-		{
-		case UBMT_RDG_TEXTURE_ACCESS:
-		{
-			if (FRDGTextureAccess TextureAccess = Parameter.GetAsTextureAccess())
-			{
-				if (IsWritableAccess(TextureAccess.GetAccess()))
-				{
-					if (TOptional<uint32> CaptureId = GVisualizeTexture.ShouldCapture(TextureAccess->Name, TextureAccess.GetSubresourceRange().MipIndex))
-					{
-						GVisualizeTexture.CreateContentCapturePass(*this, TextureAccess.GetTexture(), *CaptureId);
-					}
-				}
-			}
-		}
-		break;
-		case UBMT_RDG_TEXTURE_ACCESS_ARRAY:
-		{
-			const FRDGTextureAccessArray& TextureAccessArray = Parameter.GetAsTextureAccessArray();
-
-			for (FRDGTextureAccess TextureAccess : TextureAccessArray)
-			{
-				if (IsWritableAccess(TextureAccess.GetAccess()))
-				{
-					if (TOptional<uint32> CaptureId = GVisualizeTexture.ShouldCapture(TextureAccess->Name, TextureAccess.GetSubresourceRange().MipIndex))
-					{
-						GVisualizeTexture.CreateContentCapturePass(*this, TextureAccess.GetTexture(), *CaptureId);
-					}
-				}
-			}
-		}
-		break;
-		case UBMT_RDG_TEXTURE_UAV:
-		{
-			if (FRDGTextureUAVRef UAV = Parameter.GetAsTextureUAV())
-			{
-				FRDGTextureRef Texture = UAV->Desc.Texture;
-				if (TOptional<uint32> CaptureId = GVisualizeTexture.ShouldCapture(Texture->Name, UAV->Desc.MipLevel))
-				{
-					GVisualizeTexture.CreateContentCapturePass(*this, Texture, *CaptureId);
-				}
-			}
-		}
-		break;
-		case UBMT_RENDER_TARGET_BINDING_SLOTS:
-		{
-			const FRenderTargetBindingSlots& RenderTargets = Parameter.GetAsRenderTargetBindingSlots();
-
-			RenderTargets.Enumerate([&](FRenderTargetBinding RenderTarget)
-			{
-				FRDGTextureRef Texture = RenderTarget.GetTexture();
-				if (TOptional<uint32> CaptureId = GVisualizeTexture.ShouldCapture(Texture->Name, RenderTarget.GetMipIndex()))
-				{
-					GVisualizeTexture.CreateContentCapturePass(*this, Texture, *CaptureId);
-				}
-			});
-
-			const FDepthStencilBinding& DepthStencil = RenderTargets.DepthStencil;
-
-			if (FRDGTextureRef Texture = DepthStencil.GetTexture())
-			{
-				const bool bHasStoreAction = DepthStencil.GetDepthStencilAccess().IsAnyWrite();
-
-				if (bHasStoreAction)
-				{
-					const uint32 MipIndex = 0;
-					if (TOptional<uint32> CaptureId = GVisualizeTexture.ShouldCapture(Texture->Name, MipIndex))
-					{
-						GVisualizeTexture.CreateContentCapturePass(*this, Texture, *CaptureId);
-					}
-				}
-			}
-		}
-		break;
-		}
-	});
-}
-
-#endif // SUPPORTS_VISUALIZE_TEXTURE
 
 #if RDG_ENABLE_DEBUG
 

@@ -1,25 +1,53 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Point resamples a region of a texture into a region of another by loading texels, so it works for formats that can't
-// be sampled or rendered to: integer and depth textures. Used by the render request broker to apply output transforms.
+// Point resamples a region of a texture into a region of another
 
 #include "Common.ush"
 
-#if VALUE_TYPE == 0
+#if VALUE_TYPE == VALUE_TYPE_FLOAT
 	#define FValue float4
-#elif VALUE_TYPE == 1
+#elif VALUE_TYPE == VALUE_TYPE_UINT
 	#define FValue uint4
-#else
+#elif VALUE_TYPE == VALUE_TYPE_INT
 	#define FValue int4
+#else
+	#error Unknown VALUE_TYPE
 #endif
 
-Texture2D<FValue> SourceTexture;
-RWTexture2D<FValue> OutputTexture;
+#if SOURCE_TYPE == SOURCE_TYPE_MULTISAMPLED
+	Texture2DMS<FValue> SourceTextureMS;
+#elif SOURCE_TYPE == SOURCE_TYPE_ARRAY_SLICE
+	// A slice of an array or cube, viewed as a one-slice Texture2DArray.
+	Texture2DArray<FValue> SourceTextureArray;
+#elif SOURCE_TYPE == SOURCE_TYPE_TEXTURE2D
+	Texture2D<FValue> SourceTexture;
+#else
+	#error Unknown SOURCE_TYPE
+#endif
 
 int2 SourceMin;
 int2 SourceSize;
 int2 OutputMin;
 int2 OutputSize;
+
+// The source texel under the center of an output pixel, relative to OutputMin.
+FValue LoadSource(int2 OutputPixel)
+{
+	const float2 UV = (float2(OutputPixel) + 0.5f) / float2(OutputSize);
+	const int2 SourcePixel = SourceMin + min(int2(UV * float2(SourceSize)), SourceSize - 1);
+
+#if SOURCE_TYPE == SOURCE_TYPE_MULTISAMPLED
+	return SourceTextureMS.Load(SourcePixel, 0);
+#elif SOURCE_TYPE == SOURCE_TYPE_ARRAY_SLICE
+	return SourceTextureArray.Load(int4(SourcePixel, 0, 0));
+#else
+	return SourceTexture.Load(int3(SourcePixel, 0));
+#endif
+}
+
+#if COMPUTESHADER
+
+RWTexture2D<FValue> OutputTexture;
 
 [numthreads(8, 8, 1)]
 void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
@@ -30,9 +58,17 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	// The source texel under the output pixel's center.
-	const float2 UV = (float2(OutputPixel) + 0.5f) / float2(OutputSize);
-	const int2 SourcePixel = SourceMin + min(int2(UV * float2(SourceSize)), SourceSize - 1);
-
-	OutputTexture[OutputMin + OutputPixel] = SourceTexture.Load(int3(SourcePixel, 0));
+	OutputTexture[OutputMin + OutputPixel] = LoadSource(OutputPixel);
 }
+
+#endif // COMPUTESHADER
+
+#if PIXELSHADER
+
+// Drawn over the output region only, for float sources the raster pass can't read as a Texture2D.
+void MainPS(float4 SvPosition : SV_POSITION, out FValue OutColor : SV_Target0)
+{
+	OutColor = LoadSource(int2(SvPosition.xy) - OutputMin);
+}
+
+#endif // PIXELSHADER

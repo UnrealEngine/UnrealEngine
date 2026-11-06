@@ -2,7 +2,6 @@
 
 #include "SceneRenderBuilder.h"
 #include "RenderCaptureInterface.h"
-#include "VisualizeTexture.h"
 #include "SceneRendering.h"
 #include "GPUDebugCrashUtils.h"
 #include "ScenePrivate.h"
@@ -869,6 +868,10 @@ void FSceneRenderProcessor::Execute()
 				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("%s", FunctionInputs.FullPath), GraphBuilderFlags, Scene->GetShaderPlatform());
 				FSceneRendererBase::SetActiveInstance(GraphBuilder, &Renderer);
 
+			#if !UE_BUILD_SHIPPING
+				Renderer.ViewFamily.RenderPath = FunctionInputs.FullPath;
+			#endif
+
 			#if WITH_MGPU
 				if (Renderer.ViewFamily.bForceCopyCrossGPU)
 				{
@@ -876,11 +879,6 @@ void FSceneRenderProcessor::Execute()
 				}
 			#endif
 
-				if (!Renderer.ViewFamily.EngineShowFlags.HitProxies)
-				{
-					VISUALIZE_TEXTURE_BEGIN_VIEW(Scene->GetFeatureLevel(), Renderer.Views[0].GetViewKey(), FunctionInputs.FullPath, Renderer.Views[0].bIsSceneCapture, Renderer.Views[0].bIsReflectionCapture);
-				}
-	
 				bool bRenderCalled = false;
 
 				if (Renderer.ViewFamily.EngineShowFlags.Rendering)
@@ -891,11 +889,6 @@ void FSceneRenderProcessor::Execute()
 				if (SceneUpdateInputs)
 				{
 					RenderState.bSceneUpdateConsumed |= bRenderCalled;
-				}
-
-				if (!Renderer.ViewFamily.EngineShowFlags.HitProxies)
-				{
-					VISUALIZE_TEXTURE_END_VIEW();
 				}
 
 				if (!RenderNode.Name.IsEmpty())

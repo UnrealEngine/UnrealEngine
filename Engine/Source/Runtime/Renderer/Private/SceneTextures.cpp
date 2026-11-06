@@ -884,16 +884,13 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 #if SUPPORTS_VISUALIZE_TEXTURE
 	// This function can be called for a Custom Render Pass view family.  Skip those, by checking if this is the
 	// main view family (the first view is the same as the first one in "AllViews").
-	if (GVisualizeTexture.IsRequestedView() && ViewFamily.Views[0] == ViewFamily.AllViews[0])
+	// Scene textures are shared by renders and padded: VisualizeTexture shows the region this render covers.
+	if (ViewFamily.Views[0] == ViewFamily.AllViews[0])
 	{
-		TArray<FIntRect> FamilyViewRects;
-		FamilyViewRects.SetNumUninitialized(ViewFamily.Views.Num());
-		for (int32 ViewIndex = 0; ViewIndex < ViewFamily.Views.Num(); ViewIndex++)
+		for (FRDGTextureRef Texture : SceneTextures.EnumerateSceneTextures())
 		{
-			FamilyViewRects[ViewIndex] = ViewFamily.Views[ViewIndex]->UnconstrainedViewRect;
+			Texture->EncloseVisualizeExtent(FamilySize);
 		}
-
-		GVisualizeTexture.SetSceneTextures(SceneTextures.EnumerateSceneTextures(), FamilySize, FamilyViewRects);
 	}
 #endif
 }

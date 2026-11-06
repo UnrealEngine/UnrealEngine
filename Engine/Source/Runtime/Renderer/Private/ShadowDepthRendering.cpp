@@ -95,7 +95,6 @@
 #include "Tasks/Task.h"
 #include "UnrealEngine.h"
 #include "VertexFactory.h"
-#include "VisualizeTexture.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
 static float GShadowLODDistanceFactor = 1;
@@ -2024,16 +2023,6 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 			const FViewInfo& SceneView = Views[0];
 			RenderShadowDepthAtlasNanite(GraphBuilder, FeatureLevel, *Scene, ViewFamily, SceneView, GetSceneUniforms(), ShadowMapAtlas, AtlasIndex);
 		}
-
-		#if SUPPORTS_VISUALIZE_TEXTURE
-		/*
-		 *	Visualizer check point: when CSM reuse is enabled, no pass writes to the atlas on
-		 *	frozen frames, so RDG's pass-tracker never spawns a
-		 *	content-capture pass. Anchor a checkpoint here so `Vis WholeSceneShadowmap` keeps working
-		 *	regardless of freeze state. Cheap when no Vis is active (ShouldCapture returns nullopt).
-		 */
-		GVisualizeTexture.SetCheckPoint(GraphBuilder, ShadowMapAtlas.RenderTargets.DepthTarget.GetReference());
-		#endif // SUPPORTS_VISUALIZE_TEXTURE
 
 		// Make readable because AtlasDepthTexture is not tracked via RDG yet
 		ShadowMapAtlas.RenderTargets.DepthTarget = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, AtlasDepthTexture, AtlasDepthTextureAccessFinal);
