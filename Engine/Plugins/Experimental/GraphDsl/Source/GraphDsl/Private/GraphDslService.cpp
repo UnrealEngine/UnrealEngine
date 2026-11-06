@@ -143,6 +143,25 @@ namespace UE::GraphDsl
 			Sessions.Record(MoveTemp(Session));
 		}
 
+		// Without a change counter, compares a fresh raise against the exact displayed baseline.
+		bool HasAssetChangedSince(IGraphDslDomain& Domain, UObject* Asset, const FString& Scope, const FGraphDslSession& Session,
+			bool& bOutChanged, FGraphDslError& OutError)
+		{
+			const uint64 CurrentCounter = Domain.GetChangeCounter(Asset);
+			if (CurrentCounter != 0 || Session.DomainChangeCounter != 0)
+			{
+				bOutChanged = CurrentCounter != Session.DomainChangeCounter;
+				return true;
+			}
+			FRaisedDocument Current;
+			if (!RaiseCanonical(Domain, Asset, Scope, Session.bPositionsInText, Current, OutError))
+			{
+				return false;
+			}
+			bOutChanged = Current.Revision != Session.RevisionToken;
+			return true;
+		}
+
 		// Full rebuilds and incremental fallback must validate and lay out identical form trees.
 		bool PrepareFormsForLower(const FGraphDslDomainInfo& Info, TArray<FDslForm>& Forms, FGraphDslError& OutError)
 		{
@@ -360,8 +379,16 @@ namespace UE::GraphDsl
 			return MakeError(MoveTemp(TombstoneError));
 		}
 
-		TValueOrError<FGraphDslResult, FGraphDslError> Result = BuildFromForms(
-			Asset, Asset->GetPathName(), Scope, Domain, MoveTemp(Forms), MoveTemp(Tombstones));
+		// Diff against the caller's current session so entries whose text is unchanged keep their nodes and layout.
+		const FString SessionPath = Asset->GetPathName();
+		const FGraphDslSession* Session = Tombstones.IsEmpty() ? Sessions.Find(SessionPath, Scope) : nullptr;
+		bool bAssetChanged = true;
+		FGraphDslError DiscardedError;
+		const bool bSessionCurrent = Session != nullptr
+			&& HasAssetChangedSince(Domain, Asset, Scope, *Session, bAssetChanged, DiscardedError) && !bAssetChanged;
+		TValueOrError<FGraphDslResult, FGraphDslError> Result = bSessionCurrent
+			? ApplyAgainstSession(Asset, SessionPath, Scope, Domain, *Session, MoveTemp(Forms), /*bWarnOnRebuild*/ false)
+			: BuildFromForms(Asset, SessionPath, Scope, Domain, MoveTemp(Forms), MoveTemp(Tombstones));
 		if (Result.HasValue())
 		{
 			AppendDanglingCommentWarnings(DanglingComments, Result.GetValue().Warnings);
@@ -394,24 +421,11 @@ namespace UE::GraphDsl
 				TEXT("Read this asset before editing so edits anchor to its current contents.")));
 		}
 
-		// Without a change counter, compare a fresh raise against the exact displayed baseline.
-		const uint64 CurrentCounter = Domain.GetChangeCounter(Asset);
-		const bool bDomainHasCounter = (CurrentCounter != 0) || (Session->DomainChangeCounter != 0);
-
-		bool bAssetChanged;
-		if (bDomainHasCounter)
+		bool bAssetChanged = false;
+		FGraphDslError RaiseError;
+		if (!HasAssetChangedSince(Domain, Asset, Scope, *Session, bAssetChanged, RaiseError))
 		{
-			bAssetChanged = CurrentCounter != Session->DomainChangeCounter;
-		}
-		else
-		{
-			FRaisedDocument Current;
-			FGraphDslError RaiseError;
-			if (!RaiseCanonical(Domain, Asset, Scope, Session->bPositionsInText, Current, RaiseError))
-			{
-				return MakeError(MoveTemp(RaiseError));
-			}
-			bAssetChanged = Current.Revision != Session->RevisionToken;
+			return MakeError(MoveTemp(RaiseError));
 		}
 		if (bAssetChanged)
 		{
@@ -459,6 +473,20 @@ namespace UE::GraphDsl
 			return Result;
 		}
 
+		TValueOrError<FGraphDslResult, FGraphDslError> Result = ApplyAgainstSession(
+			Asset, SessionPath, Scope, Domain, *Session, MoveTemp(NewForms), /*bWarnOnRebuild*/ true);
+		if (Result.HasValue())
+		{
+			AppendDanglingCommentWarnings(DanglingComments, Result.GetValue().Warnings);
+			Result.GetValue().bDslMatchesInput = Result.GetValue().Dsl.Equals(Patched.GetValue(), ESearchCase::CaseSensitive);
+		}
+		return Result;
+	}
+
+	TValueOrError<FGraphDslResult, FGraphDslError> FGraphDslService::ApplyAgainstSession(
+		UObject* Asset, const FString& AssetPath, const FString& Scope, IGraphDslDomain& Domain,
+		const FGraphDslSession& Session, TArray<FDslForm> NewForms, bool bWarnOnRebuild)
+	{
 		// Cache schema lookups per node type while planning this edit.
 		TMap<FString, TArray<FString>> SchemaCache;
 		auto IsDeterminingKey = [&Domain, &SchemaCache, Asset](const FString& NodeType, const FString& Key) -> bool
@@ -484,32 +512,22 @@ namespace UE::GraphDsl
 			return false;
 		};
 
+		// The session dies with the mutation below, so nothing reads it past this plan.
 		const FGraphDslEditPlan EditPlan = Plan(
-			Session->AnnotatedForms, NewForms, Domain.GetInfo(), IsDeterminingKey, Session->bPositionsInText);
+			Session.AnnotatedForms, NewForms, Domain.GetInfo(), IsDeterminingKey, Session.bPositionsInText);
 
 		if (EditPlan.bFullReLower)
 		{
-			TValueOrError<FGraphDslResult, FGraphDslError> Result = BuildFromForms(Asset, SessionPath, Scope, Domain, MoveTemp(NewForms));
-			if (Result.HasValue() && !EditPlan.FallbackReason.IsEmpty())
+			TValueOrError<FGraphDslResult, FGraphDslError> Result = BuildFromForms(Asset, AssetPath, Scope, Domain, MoveTemp(NewForms));
+			if (bWarnOnRebuild && Result.HasValue() && !EditPlan.FallbackReason.IsEmpty())
 			{
 				// Surface an otherwise invisible fallback with the shape that caused it.
 				Result.GetValue().Warnings.Insert(FString::Printf(
 					TEXT("edit took the full-rebuild path: %s"), *EditPlan.FallbackReason), 0);
 			}
-			if (Result.HasValue())
-			{
-				AppendDanglingCommentWarnings(DanglingComments, Result.GetValue().Warnings);
-				Result.GetValue().bDslMatchesInput = Result.GetValue().Dsl.Equals(Patched.GetValue(), ESearchCase::CaseSensitive);
-			}
 			return Result;
 		}
-		TValueOrError<FGraphDslResult, FGraphDslError> Result = ApplyFastPath(Asset, SessionPath, Scope, Domain, EditPlan, MoveTemp(NewForms));
-		if (Result.HasValue())
-		{
-			AppendDanglingCommentWarnings(DanglingComments, Result.GetValue().Warnings);
-			Result.GetValue().bDslMatchesInput = Result.GetValue().Dsl.Equals(Patched.GetValue(), ESearchCase::CaseSensitive);
-		}
-		return Result;
+		return ApplyFastPath(Asset, AssetPath, Scope, Domain, EditPlan, MoveTemp(NewForms));
 	}
 
 	TValueOrError<FGraphDslResult, FGraphDslError> FGraphDslService::RunMutation(

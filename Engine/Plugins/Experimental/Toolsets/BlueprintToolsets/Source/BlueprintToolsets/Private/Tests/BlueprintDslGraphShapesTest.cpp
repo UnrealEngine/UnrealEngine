@@ -1231,7 +1231,9 @@ void FBlueprintDslGraphShapesSpec::Define()
 				"(event `DslBoxed`\n"
 				"  (`KismetSystemLibrary.PrintString` \"late\"))\n");
 			TestEqualSensitive(TEXT("full text"), ReadOk(), Expected);
-			// The write keeps the event, moved out of the dissolving collapsed graph under its own name.
+			/** The write keeps the event, moved out of the dissolving collapsed graph under its own name.
+			 *  Without a session the unchanged text still rebuilds, which is what dissolves the graph. */
+			FGraphDslService::Get().GetSessionManager().InvalidateAsset(G.Blueprint.GetPathName());
 			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(G.Blueprint, Expected, GraphScope());
 			TestFalse(FString::Printf(TEXT("the read text writes back (%s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError());
 			TestTrue(TEXT("the event now lives in the event graph"), Boxed->GetGraph() == G.Graph);

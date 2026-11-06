@@ -26,7 +26,7 @@ public:
 	 *
 	 * @param AssetPath        Content-browser path to the Blueprint, e.g. "/Game/BP/MyActor.MyActor".
 	 * @param Scope            Sub-document selector; empty selects the whole asset.
-	 * @param bIncludePositions Include :!pos metadata for every node in the output.
+	 * @param bIncludePositions Include :!pos metadata on each named bind's node.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "GraphDsl")
 	static FGraphDslReadResult Read(

@@ -317,8 +317,8 @@ forms cannot carry notes.
 			TEXT(R"BPDSL(
 COLLAPSED GRAPHS
 
-If Read expands a collapsed graph, writing that DSL permanently replaces the collapsed node with
-flat nodes.
+If Read expands a collapsed graph, a write that changes its entry permanently replaces the
+collapsed node with flat nodes.
 
 GOTO AND LABELS
 
