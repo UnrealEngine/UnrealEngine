@@ -640,6 +640,8 @@ private:
 	/** The players a resim re-fires, one entry each: drivers of ReplayObjects, owners of a rewound pawn, and every player when physics was rewound; empty when cadence.Input is off. */
 	void GatherReplayPlayers(UWorld* World, UCadenceStateCacheSubsystem* StateCache, const TArray<UObject*>& ReplayObjects, bool bPhysicsRewound, TArray<FCadenceReplayPlayer>& OutPlayers) const;
 
+	/** Whether the bodies an input dispatch dirties are worth noting: only the fixed tick's game-thread-driven physics resim, re-firing input into them, reads the observed frames. */
+	bool WantsObservedInputBodies() const;
 	/** Snapshot which bodies already carry a pending force before an input dispatch, so EndInputDispatchCapture sees only what the dispatch added. */
 	void BeginInputDispatchCapture();
 

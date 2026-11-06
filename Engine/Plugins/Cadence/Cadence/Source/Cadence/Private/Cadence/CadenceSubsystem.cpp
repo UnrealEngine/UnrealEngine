@@ -3226,11 +3226,24 @@ UCadenceSubsystem::FInputDispatchCaptureScope::~FInputDispatchCaptureScope()
 	}
 }
 
+bool UCadenceSubsystem::WantsObservedInputBodies() const
+{
+	return EngagedFrameModel != ECadenceFrameModel::VariableFrame
+		&& GCadencePhysicsResimDriveFromGameThread != 0
+		&& GCadenceResimMarshalGameThreadWrites != 0;
+}
+
 void UCadenceSubsystem::BeginInputDispatchCapture()
 {
 	check(IsInGameThread());
 
 	if (InputDispatchCaptureDepth++ > 0)
+	{
+		return;
+	}
+
+	/** Nothing reads the observed frames but the fixed tick's physics resim. */
+	if (!WantsObservedInputBodies())
 	{
 		return;
 	}
