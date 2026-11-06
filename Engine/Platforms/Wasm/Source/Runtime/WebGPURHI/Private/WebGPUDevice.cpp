@@ -1434,7 +1434,27 @@ void FWebGPUDynamicRHI::Init()
 			TierReason = bAskedDesktop ? TEXT("-WebGPUSM5") : TEXT("project setting bTargetDesktopTier");
 		}
 		const TCHAR* Tier = GWebGPU.bSM5 ? TEXT("desktop") : GWebGPU.bMobileDeferred ? TEXT("deferred") : TEXT("forward");
-		UE_LOGF(LogWebGPU, Display, "WebGPU tier: %ls (shader platform %ls; asked %ls; %ls)", Tier, *LexToString(GMaxRHIShaderPlatform), Asked, *TierReason);
+		// The mobile shading path the renderer runs on GMaxRHIShaderPlatform, which the tier does not always name: the forward
+		// shader platform runs deferred with r.Mobile.ShadingPath=1. Decided as IsMobileDeferredShadingEnabled decides it (the
+		// shader platform's DataDrivenPlatformInfo MobileShadingPath, else r.Mobile.ShadingPath; deferred only with r.MobileHDR=1),
+		// from those inputs, as the read-only cvar cache it reads is filled after the RHI starts. The desktop tier has none
+		const TCHAR* ShadingPath = TEXT("n/a");
+		if (!GWebGPU.bSM5)
+		{
+			const EShaderPlatformMobileShadingPath FixedPath = FDataDrivenShaderPlatformInfo::IsValid(GMaxRHIShaderPlatform)
+				? FDataDrivenShaderPlatformInfo::GetMobileShadingPath(GMaxRHIShaderPlatform)
+				: EShaderPlatformMobileShadingPath::ProjectSetting;
+			bool bDeferredPath = FixedPath == EShaderPlatformMobileShadingPath::Deferred;
+			if (FixedPath == EShaderPlatformMobileShadingPath::ProjectSetting)
+			{
+				const IConsoleVariable* MobileShadingPath = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.ShadingPath"));
+				bDeferredPath = MobileShadingPath && MobileShadingPath->GetInt() != 0;
+			}
+			const IConsoleVariable* MobileHDR = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MobileHDR"));
+			bDeferredPath = bDeferredPath && MobileHDR && MobileHDR->GetInt() == 1;
+			ShadingPath = bDeferredPath ? TEXT("deferred") : TEXT("forward");
+		}
+		UE_LOGF(LogWebGPU, Display, "WebGPU tier: %ls (shader platform %ls; asked %ls; %ls; mobile shading path %ls)", Tier, *LexToString(GMaxRHIShaderPlatform), Asked, *TierReason, ShadingPath);
 	}
 	ShaderPlatform = GMaxRHIShaderPlatform;
 	UE_LOGF(LogWebGPU, Display, "WebGPU RHI on %ls (vendor 0x%04x, backend %d); shader platform %ls (%ls), mobile %d; float32-filterable %d, unorm16 %d",
