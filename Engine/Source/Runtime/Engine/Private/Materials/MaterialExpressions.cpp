@@ -23245,11 +23245,43 @@ int32 UMaterialExpressionIfThenElse::Compile(class FMaterialCompiler* Compiler, 
 		return Compiler->Errorf(TEXT("Missing IfThenElse False input"));
 	}
 
-	const int32 ConditionCode = Condition.Compile(Compiler);
-	const int32 TrueCode = True.Compile(Compiler);
-	const int32 FalseCode = False.Compile(Compiler);
+	const bool bIsMaterialAttributes = IsResultMaterialAttributes(OutputIndex, {});
+	if (bIsMaterialAttributes != False.Expression->IsResultMaterialAttributes(False.OutputIndex, {}))
+	{
+		return Compiler->Errorf(TEXT("IfThenElse True and False inputs must both be MaterialAttributes, or neither"));
+	}
 
-	if (ConditionCode == INDEX_NONE || TrueCode == INDEX_NONE || FalseCode == INDEX_NONE)
+	const int32 ConditionCode = Condition.Compile(Compiler);
+	if (ConditionCode == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	// Like MIR, a static condition forwards the selected arm untouched, so an unset attribute stays unset and keeps its constant.
+	if (Compiler->GetType(ConditionCode) == MCT_StaticBool)
+	{
+		bool bSucceeded = false;
+		const bool bCondition = Compiler->GetStaticBoolValue(ConditionCode, bSucceeded);
+		if (!bSucceeded)
+		{
+			return INDEX_NONE;
+		}
+		return bCondition ? True.Compile(Compiler) : False.Compile(Compiler);
+	}
+
+	int32 TrueCode = True.Compile(Compiler);
+	int32 FalseCode = False.Compile(Compiler);
+
+	// A MaterialAttributes arm returns INDEX_NONE for an attribute it leaves unset, which means that attribute's default.
+	// Matches MIR's aggregate default and BlendMaterialAttributes, including the -1 Displacement sentinel.
+	if ((TrueCode == INDEX_NONE) != (FalseCode == INDEX_NONE) && bIsMaterialAttributes)
+	{
+		const int32 DefaultCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
+		TrueCode = (TrueCode == INDEX_NONE) ? DefaultCode : TrueCode;
+		FalseCode = (FalseCode == INDEX_NONE) ? DefaultCode : FalseCode;
+	}
+
+	if (TrueCode == INDEX_NONE || FalseCode == INDEX_NONE)
 	{
 		return INDEX_NONE;
 	}
@@ -23276,6 +23308,19 @@ EMaterialValueType UMaterialExpressionIfThenElse::GetInputValueType(int32 InputI
 EMaterialValueType UMaterialExpressionIfThenElse::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Unknown;
+}
+
+// Without this, legacy CallExpression drops the attribute from the cache key and reuses one attribute's result for all of them.
+// Only the True arm decides, so shared IfThenElse subgraphs are walked along one path. Compile rejects a mismatched False arm.
+bool UMaterialExpressionIfThenElse::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
+{
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
+	return True.GetTracedInput().Expression && True.Expression->IsResultMaterialAttributes(True.OutputIndex, RecursionGuard);
 }
 
 #endif
