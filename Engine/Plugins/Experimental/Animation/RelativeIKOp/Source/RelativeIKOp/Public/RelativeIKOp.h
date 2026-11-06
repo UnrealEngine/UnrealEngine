@@ -519,6 +519,10 @@ private:
 	static const double* GetSettingsWeight(const FIKRetargetRelativeIKOpSettings& Settings, EWeightSettings SettingsGroup, int32 SettingsIdx);
 	const double* GetNodeSettingsWeight(int32 NodeIdx);
 
+	// Per-node body-body intersect push-out weight (Tracking/Effector only, used by IntersectPushOut)
+	static const double* GetSettingsPushOutWeight(const FIKRetargetRelativeIKOpSettings& Settings, EWeightSettings SettingsGroup, int32 SettingsIdx);
+	const double* GetNodePushOutWeight(int32 NodeIdx);
+
 	// Update IK goal targets from pose overlay
 	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay, const TArray<FVector>& TargetOriginLocs);
 	

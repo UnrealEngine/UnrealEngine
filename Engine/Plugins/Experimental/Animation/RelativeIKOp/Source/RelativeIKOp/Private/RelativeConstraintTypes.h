@@ -257,6 +257,9 @@ struct FNodeTargetFrameData
 	// Weight (always 1 for bake, can change for runtime)
 	double Weight = 1.0;
 
+	// Body-body intersect push-out weight modifier (remapped from settings by bone name, same as Weight)
+	double PushOutWeight = 1.0;
+
 	// Node is fixed (if solve frame will treat node as fixed)
 	uint8 bIsFixed : 1 = true;
 	// Whether to maintain AccumDeltaPos for this node

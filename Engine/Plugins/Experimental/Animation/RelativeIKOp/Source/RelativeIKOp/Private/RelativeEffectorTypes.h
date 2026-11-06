@@ -46,6 +46,10 @@ struct FRelativeNodeSettingEntry
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
 	double Weight = 1.0;
 	
+	// Intersection weight modifier
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
+	double PushOutWeight = 1.0;
+	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (TitleProperty=" > {NodeB}"))
 	TArray<FRelativeNodeEdgeSettingEntry> NodeEdges = {};
 };

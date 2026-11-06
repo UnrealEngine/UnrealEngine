@@ -1206,6 +1206,31 @@ const double* FIKRetargetRelativeIKOp::GetNodeSettingsWeight(int32 NodeIdx)
 	return (NodeIdx != INDEX_NONE) ? RuntimeWeightMapping.GetSettingsEntry(Settings, NodeIdx) : nullptr;
 }
 
+const double* FIKRetargetRelativeIKOp::GetSettingsPushOutWeight(const FIKRetargetRelativeIKOpSettings& InSettings, EWeightSettings SettingsGroup, int32 SettingsIdx)
+{
+	switch (SettingsGroup)
+	{
+	case EWeightSettings::SettingsTracking:
+		return (InSettings.TrackingVolumes.IsValidIndex(SettingsIdx)) ? &InSettings.TrackingVolumes[SettingsIdx].PushOutWeight : nullptr;
+	case EWeightSettings::SettingsEffector:
+		return (InSettings.EffectorVolumes.IsValidIndex(SettingsIdx)) ? &InSettings.EffectorVolumes[SettingsIdx].PushOutWeight : nullptr;
+	case EWeightSettings::SettingsPin:
+		return nullptr;
+	}
+	return nullptr;
+}
+
+const double* FIKRetargetRelativeIKOp::GetNodePushOutWeight(int32 NodeIdx)
+{
+	if (NodeIdx == INDEX_NONE || !RuntimeWeightMapping.NodeSettingsEntries.IsValidIndex(NodeIdx))
+	{
+		return nullptr;
+	}
+
+	const auto& Entry = RuntimeWeightMapping.NodeSettingsEntries[NodeIdx];
+	return (Entry.Value == INDEX_NONE) ? nullptr : GetSettingsPushOutWeight(Settings, Entry.Key, Entry.Value);
+}
+
 void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay)
 {
 	const FRetargetSkeleton& SourceSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
@@ -1309,10 +1334,14 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			
 			// Try to match runtime node entry to weight settings entry
 			const double* WeightPtr = GetNodeSettingsWeight(RuntimeNodeIdx);
-			
+
 			// Weight default is 1 for baked (regardless of whether we find a volume)
 			const double Weight = (WeightPtr != nullptr) ? *WeightPtr : 1.0;
-			
+
+			// Intersect push-out weight modifier, remapped the same way as Weight (defaults to 1 if node/group has none)
+			const double* PushOutWeightPtr = GetNodePushOutWeight(RuntimeNodeIdx);
+			NodeFrameData[NodeIdx].PushOutWeight = (PushOutWeightPtr != nullptr) ? *PushOutWeightPtr : 1.0;
+
 			if (bUseBakedData)
 			{
 				// Set weight if we are using baked or have valid volume
@@ -1906,7 +1935,8 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 				}
 				else if (TargetShapes.Num() > 0)
 				{
-					if (FMath::IsNearlyZero(BodyOffsetBlend))
+					const double EffectorPushOutBlend = BodyOffsetBlend * NodeFrameData[TargetNodeIdx].PushOutWeight;
+					if (FMath::IsNearlyZero(EffectorPushOutBlend))
 					{
 						continue;
 					}
@@ -1974,7 +2004,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 									}
 								}
 								
-								UpdateDelta += BodyOffsetBlend * Dist * DeltaDir;
+								UpdateDelta += EffectorPushOutBlend * Dist * DeltaDir;
 							}
 						}
 					}
