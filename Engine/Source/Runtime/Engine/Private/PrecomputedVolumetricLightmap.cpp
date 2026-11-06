@@ -364,6 +364,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(FR
 				Parameters.StartPosInNewVolume = BrickDataBaseOffsetInAtlas;
 				Parameters.OldIndirectionTexture = SceneData->IndirectionTexture.Texture;
 				Parameters.IndirectionTexture = NewIndirectionTexture.UAV;
+				Parameters.IndirectionTextureDimensions = FUintVector3(IndirectionTextureDimensions);
 
 				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters,
 					FIntVector(
@@ -478,6 +479,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FRHICommandLi
 			Parameters.StartPosInNewVolume = BrickDataBaseOffsetInAtlas;
 			Parameters.OldIndirectionTexture = IndirectionTexture.Texture;
 			Parameters.IndirectionTexture = NewIndirectionTexture.UAV;
+			Parameters.IndirectionTextureDimensions = FUintVector3(IndirectionTextureDimensions);
 
 			FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters,
 				FIntVector(
