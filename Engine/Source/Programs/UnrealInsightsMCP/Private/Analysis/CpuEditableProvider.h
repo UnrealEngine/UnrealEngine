@@ -147,7 +147,8 @@ private:
 	virtual uint32 AddMetadata(uint32 MainTimerId, TArray<uint8>&& Metadata) override;
 	// The analyzer calls these when a CpuProfiler.Metadata event arrives after a scope already
 	// referenced its id: the scope got a placeholder attached to the "<unknown>" timer, which the
-	// three-argument overload repoints to the real timer.
+	// three-argument overload repoints to the real timer. A CSV frame waiting for that metadata
+	// (PendingCsvFrames) is decoded then.
 	virtual void SetMetadata(uint32 MetadataTimerId, TArray<uint8>&& Metadata) override;
 	virtual void SetMetadata(uint32 MetadataTimerId, TArray<uint8>&& Metadata, uint32 NewTimerId) override;
 	virtual TArrayView<uint8> GetEditableMetadata(uint32 TimerId) override;
@@ -166,10 +167,19 @@ private:
 
 	// The single CSV frame-number CBOR decode, called from BOTH pop paths -- a second copy is a
 	// defect. When Entry is a "Frame" scope carrying breadcrumb metadata, decodes its CSV frame
-	// number and appends {StartTime, CsvFrameNum} to CsvFrameNumbers. No-op when no destination is
-	// wired. Never touches scope retention: the CsvFrames-mode suppression is the stream pop path's
-	// own return, deliberately not inherited by the retain path.
+	// number and inserts {StartTime, CsvFrameNum} into CsvFrameNumbers, in time order. A scope can
+	// end before its CpuProfiler.Metadata event is analyzed: its metadata is then still the
+	// analyzer's placeholder (no payload, the "<unknown>" timer), and the scope waits in
+	// PendingCsvFrames until SetMetadata replaces it. No-op when no destination is wired. Never
+	// touches scope retention: the CsvFrames-mode suppression is the stream pop path's own return,
+	// deliberately not inherited by the retain path.
 	void TryAppendCsvFrameNumber(const FScopeEntry& Entry);
+
+	// The decode and insert of TryAppendCsvFrameNumber, for a metadata entry with its payload.
+	void AppendCsvFrameNumber(uint32 MetadataIndex, double StartTime);
+
+	// Decodes the CSV frames that waited for this metadata entry, now that SetMetadata gave it.
+	void ResolvePendingCsvFrames(uint32 MetadataIndex);
 
 	const ERetentionPolicy Policy;
 
@@ -177,6 +187,10 @@ private:
 	TArray<TOptional<FString>> TimerNames;
 	TMap<uint32, TUniquePtr<FThread>> Threads;
 	TArray<FMetadata> Metadatas;
+
+	// The start times of the scopes that ended while their metadata was the analyzer's placeholder,
+	// by metadata index. Only with a CsvFrameNumbers destination.
+	TMap<uint32, TArray<double>> PendingCsvFrames;
 
 	// StreamAndEmit only.
 	TMap<uint32, FString> ThreadNames;

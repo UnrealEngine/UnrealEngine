@@ -36,15 +36,17 @@ namespace TraceAnalysisCore
 	};
 
 	// Read a 7-bit-per-byte little-endian varint at BufferPtr and advance past it. Returns false when
-	// the varint runs off BufferEnd -- untrusted payloads must not read past the attachment.
+	// the varint runs off BufferEnd or is longer than the 10 bytes a uint64 takes -- untrusted payloads
+	// must not read past the attachment, nor shift by 64 bits or more.
 	inline bool Decode7bit(const uint8*& BufferPtr, const uint8* BufferEnd, uint64& OutValue)
 	{
+		constexpr uint32 MaxBytes = 10;
 		uint64 Value = 0;
-		uint64 ByteIndex = 0;
+		uint32 ByteIndex = 0;
 		bool bHasMoreBytes;
 		do
 		{
-			if (BufferPtr >= BufferEnd)
+			if (BufferPtr >= BufferEnd || ByteIndex == MaxBytes)
 			{
 				return false;
 			}
@@ -99,10 +101,11 @@ namespace TraceAnalysisCore
 	// Walk one Stats.EventBatch payload, decoding each op in payload order and invoking OnOp once per
 	// op with the decoded FDecodedStatOp. bV2 selects the EventBatch2 cycle-reset semantics.
 	// InOutLastCycle carries the per-thread cycle accumulator across batches and is updated in place.
-	// Returns the count of trailing bytes (BufferEnd - BufferPtr) after the walk: 0 for a well-formed
-	// payload, positive when a truncated op aborted the walk early. The caller decides whether a
-	// non-zero remainder is worth a diagnostic (the two frontends differ: the export CLI warns, MCP
-	// does not). A truncated op never reaches OnOp.
+	// Returns the count of bytes not decoded: 0 for a well-formed payload, positive when the walk ended
+	// at an op it could not read (truncated, with a varint longer than 10 bytes, or of an unknown type),
+	// counted from that op's start. The caller decides whether a non-zero remainder is worth a
+	// diagnostic (the two frontends differ: the export CLI warns, MCP does not). An op that cannot be
+	// read never reaches OnOp, nor does any op after it.
 	template <typename FOnOp>
 	int64 WalkStatsEventBatch(
 		const UE::Trace::IAnalyzer::FOnEventContext& Context,
@@ -119,15 +122,19 @@ namespace TraceAnalysisCore
 
 		while (BufferPtr < BufferEnd)
 		{
+			const uint8* const OpStart = BufferPtr;
+
 			uint64 DecodedIdAndOp = 0;
 			if (!Decode7bit(BufferPtr, BufferEnd, DecodedIdAndOp))
 			{
+				BufferPtr = OpStart;
 				break;
 			}
 
 			uint64 CycleDiff = 0;
 			if (!Decode7bit(BufferPtr, BufferEnd, CycleDiff))
 			{
+				BufferPtr = OpStart;
 				break;
 			}
 
@@ -169,14 +176,16 @@ namespace TraceAnalysisCore
 				}
 				break;
 			default:
-				// The op field is 3 bits but StatsTrace only defines 0-5. An unmapped op (6/7)
-				// carries no payload to consume, so it reaches OnOp with a zero value and the
-				// rest of the batch may be misaligned. Untrusted input: do not assert.
+				// The op field is 3 bits but StatsTrace only defines 0-5. The payload of an unmapped
+				// op (6/7) is unknown, so neither it nor the rest of the batch can be read: the walk
+				// ends there, as for a truncated op. Untrusted input: do not assert.
+				bDecodedValue = false;
 				break;
 			}
 
 			if (!bDecodedValue)
 			{
+				BufferPtr = OpStart;
 				break;
 			}
 

@@ -2,6 +2,7 @@
 
 #include "CpuEditableProvider.h"
 
+#include "Algo/BinarySearch.h"
 #include "TraceExport.h"
 
 namespace TraceAnalysisCore
@@ -87,6 +88,7 @@ void FCpuEditableProvider::SetMetadata(uint32 MetadataTimerId, TArray<uint8>&& M
 		if (MetadataIndex < uint32(Metadatas.Num()))
 		{
 			Metadatas[MetadataIndex].Payload = MoveTemp(Metadata);
+			ResolvePendingCsvFrames(MetadataIndex);
 		}
 	}
 }
@@ -99,6 +101,7 @@ void FCpuEditableProvider::SetMetadata(uint32 MetadataTimerId, TArray<uint8>&& M
 		if (MetadataIndex < uint32(Metadatas.Num()))
 		{
 			Metadatas[MetadataIndex] = { MoveTemp(Metadata), NewTimerId };
+			ResolvePendingCsvFrames(MetadataIndex);
 		}
 	}
 }
@@ -233,14 +236,27 @@ void FCpuEditableProvider::TryAppendCsvFrameNumber(const FScopeEntry& Entry)
 		return;
 	}
 
-	const FString* TimerName = LookupTimerName(Entry.TimerId);
-	if (!TimerName || *TimerName != TEXT("Frame"))
+	const uint32 MetadataIndex = ~Entry.TimerId;
+	if (MetadataIndex >= uint32(Metadatas.Num()))
 	{
 		return;
 	}
 
-	const uint32 MetadataIndex = ~Entry.TimerId;
-	if (MetadataIndex >= uint32(Metadatas.Num()))
+	// The analyzer's placeholder for metadata not analyzed yet has no payload (and the "<unknown>"
+	// timer): the frame waits for SetMetadata to replace it.
+	if (Metadatas[MetadataIndex].Payload.IsEmpty())
+	{
+		PendingCsvFrames.FindOrAdd(MetadataIndex).Add(Entry.StartTime);
+		return;
+	}
+
+	AppendCsvFrameNumber(MetadataIndex, Entry.StartTime);
+}
+
+void FCpuEditableProvider::AppendCsvFrameNumber(uint32 MetadataIndex, double StartTime)
+{
+	const FString* TimerName = LookupTimerName(~MetadataIndex);
+	if (!TimerName || *TimerName != TEXT("Frame"))
 	{
 		return;
 	}
@@ -255,7 +271,22 @@ void FCpuEditableProvider::TryAppendCsvFrameNumber(const FScopeEntry& Entry)
 	if (SkipCborPrimitive(Payload.GetData(), Payload.Num(), ReadOffset) &&
 		DecodeCborUint(Payload.GetData(), Payload.Num(), ReadOffset, CsvFrameNum))
 	{
-		CsvFrameNumbers->Add({ Entry.StartTime, static_cast<int64>(CsvFrameNum) });
+		// In time order: a frame whose metadata came late goes before the frames that ended since.
+		const int32 Index = Algo::UpperBoundBy(*CsvFrameNumbers, StartTime,
+			[](const TPair<double, int64>& Frame) { return Frame.Key; });
+		CsvFrameNumbers->Insert({ StartTime, static_cast<int64>(CsvFrameNum) }, Index);
+	}
+}
+
+void FCpuEditableProvider::ResolvePendingCsvFrames(uint32 MetadataIndex)
+{
+	TArray<double> StartTimes;
+	if (PendingCsvFrames.RemoveAndCopyValue(MetadataIndex, StartTimes))
+	{
+		for (const double StartTime : StartTimes)
+		{
+			AppendCsvFrameNumber(MetadataIndex, StartTime);
+		}
 	}
 }
 

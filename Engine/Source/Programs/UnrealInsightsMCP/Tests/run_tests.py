@@ -43,6 +43,7 @@ TESTS = [
     ("test_stalled_client.py", "quick", ""),
     ("test_log_rotation.py", "quick", ""),
     ("test_performance.py", "quick", ""),
+    ("test_synthetic_traces.py", "quick", ""),
     ("test_orphan.py", "quick", "Windows"),
     ("test_state_dir_privacy.py", "quick", "Linux or Mac"),
     ("test_state_dir_existing.py", "quick", "Linux or Mac"),

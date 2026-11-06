@@ -14,13 +14,18 @@ struct FFrameData;
 struct FCounterInfo;
 struct FCounterSample;
 
+namespace TraceAnalysisCore
+{
+	class FCounterProvider;
+}
+
 /**
  * Custom IAnalyzer for session metadata (Diagnostics::Session2), frame events
  * (BeginFrame), and Stats-channel counters (StatsSpec, StatsEventBatch,
  * StatsEventBatch2).
  *
- * Stats-channel counter ids are offset by +10000 to avoid collision with the
- * Counters-channel ids produced by the Counters factory analyzer.
+ * Stats-channel counters take their ids from the Counters-channel provider
+ * (FCounterProvider::AllocateCounterId), since both write into the session's counter maps.
  */
 class FInsightsAnalyzer : public UE::Trace::IAnalyzer
 {
@@ -30,10 +35,12 @@ public:
 	 * @param InFrameData      Session-owned frame data populated from BeginFrame events.
 	 * @param InCounterInfoMap Session-owned counter info map; Stats-channel counters are added here.
 	 * @param InCounterSamples Session-owned counter samples map; Stats-channel samples are written here.
+	 * @param InCounterProvider The Counters-channel provider, whose counter ids the Stats-channel counters share.
 	 */
 	FInsightsAnalyzer(FSessionMetadata& InMetadata, FFrameData& InFrameData,
-		TMap<uint16, FCounterInfo>& InCounterInfoMap,
-		TMap<uint16, TArray<FCounterSample>>& InCounterSamples);
+		TMap<uint32, FCounterInfo>& InCounterInfoMap,
+		TMap<uint32, TArray<FCounterSample>>& InCounterSamples,
+		TraceAnalysisCore::FCounterProvider& InCounterProvider);
 
 	// UE::Trace::IAnalyzer -- base interface documents semantics.
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
@@ -53,15 +60,18 @@ private:
 
 	FSessionMetadata& Metadata;
 	FFrameData& FrameData;
-	TMap<uint16, FCounterInfo>& CounterInfoMapRef;
-	TMap<uint16, TArray<FCounterSample>>& CounterSamplesRef;
+	TMap<uint32, FCounterInfo>& CounterInfoMapRef;
+	TMap<uint32, TArray<FCounterSample>>& CounterSamplesRef;
+	TraceAnalysisCore::FCounterProvider& CounterProvider;
+
+	static constexpr uint32 InvalidCounterId = ~0u;
 
 	struct FStatSpec
 	{
 		FString Name;
 		FString Group;
 		bool bIsFloat = false;
-		uint16 MappedCounterId = 0; // our counter ID
+		uint32 CounterId = InvalidCounterId;
 	};
 
 	struct FThreadState
@@ -71,7 +81,8 @@ private:
 
 	TMap<uint32, FStatSpec> StatSpecs;          // keyed by StatId
 	TMap<uint32, TSharedPtr<FThreadState>> ThreadStates;
-	uint16 NextStatsCounterId = 10000; // offset to avoid collision with Counters-channel IDs
 
+	/** Gives Spec a counter id and registers the counter in the session; returns its session counter info. */
+	FCounterInfo& RegisterCounter(FStatSpec& Spec);
 	FThreadState& GetThreadState(uint32 ThreadId);
 };

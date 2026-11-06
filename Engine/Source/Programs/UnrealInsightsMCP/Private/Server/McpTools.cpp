@@ -137,7 +137,7 @@ static void SetUnanalyzedVerseHint(FJsonDomBuilder::FObject& Json, const FInsigh
 static int32 CountCountersWithSamples(const FInsightsTraceSession& Session)
 {
 	int32 Count = 0;
-	for (const TPair<uint16, TArray<FCounterSample>>& Pair : Session.GetCounterSamples())
+	for (const TPair<uint32, TArray<FCounterSample>>& Pair : Session.GetCounterSamples())
 	{
 		if (Pair.Value.Num() > 0)
 		{
@@ -992,8 +992,8 @@ FString TraceCounterValues(
 		return FJsonDomBuilder::FObject().Set(TEXT("error"), TEXT("No trace loaded. Use trace_open first.")).ToString<TCondensedJsonPrintPolicy>();
 	}
 
-	const TMap<uint16, FCounterInfo>& CounterInfoMap = Session.GetCounterInfoMap();
-	const TMap<uint16, TArray<FCounterSample>>& CounterSamplesMap = Session.GetCounterSamples();
+	const TMap<uint32, FCounterInfo>& CounterInfoMap = Session.GetCounterInfoMap();
+	const TMap<uint32, TArray<FCounterSample>>& CounterSamplesMap = Session.GetCounterSamples();
 
 	const int32 CountersWithSamples = CountCountersWithSamples(Session);
 
@@ -1011,13 +1011,16 @@ FString TraceCounterValues(
 			.ToString<TCondensedJsonPrintPolicy>();
 	}
 
-	uint16 FoundId = 0;
+	uint32 FoundId = 0;
 	FString FoundName;
 	bool bFound = false;
-	uint16 FallbackId = 0;
+	// The first match without samples, answered when no match has samples. 0 is a counter id like any other, so a flag
+	// tells whether there is one.
+	bool bHasFallback = false;
+	uint32 FallbackId = 0;
 	FString FallbackName;
 
-	for (const TPair<uint16, FCounterInfo>& Pair : CounterInfoMap)
+	for (const TPair<uint32, FCounterInfo>& Pair : CounterInfoMap)
 	{
 		if (Pair.Value.Name.Contains(CounterName))
 		{
@@ -1029,15 +1032,16 @@ FString TraceCounterValues(
 				bFound = true;
 				break;
 			}
-			else if (FallbackId == 0)
+			else if (!bHasFallback)
 			{
+				bHasFallback = true;
 				FallbackId = Pair.Key;
 				FallbackName = Pair.Value.Name;
 			}
 		}
 	}
 
-	if (!bFound && FallbackId != 0)
+	if (!bFound && bHasFallback)
 	{
 		FoundId = FallbackId;
 		FoundName = FallbackName;
@@ -1050,7 +1054,7 @@ FString TraceCounterValues(
 		// can correct its query without a separate listing call.
 		FJsonDomBuilder::FArray Names;
 		int32 Count = 0;
-		for (const TPair<uint16, FCounterInfo>& Pair : CounterInfoMap)
+		for (const TPair<uint32, FCounterInfo>& Pair : CounterInfoMap)
 		{
 			if (Count++ >= 30)
 			{
@@ -1675,7 +1679,7 @@ FString TraceGpuOverview(const FInsightsTraceSession& Session, double BudgetMs, 
 
 	// A TMap has no order: sort by counter id, the order in which the analyzer creates the counters.
 	TArray<const FCounterInfo*> GpuCounters;
-	for (const TPair<uint16, FCounterInfo>& Pair : Session.GetCounterInfoMap())
+	for (const TPair<uint32, FCounterInfo>& Pair : Session.GetCounterInfoMap())
 	{
 		const FString& Name = Pair.Value.Name;
 		if (Name.StartsWith(TEXT("NumDraws_GPU"), ESearchCase::CaseSensitive) || Name.StartsWith(TEXT("NumPrimitives_GPU"), ESearchCase::CaseSensitive))
@@ -2036,8 +2040,9 @@ FString TraceObjectMetrics(const FInsightsTraceSession& Session, TOptional<uint3
 			.ToString<TCondensedJsonPrintPolicy>();
 	}
 
+	// Not bHasObjectData, which needs objects: a snapshot without objects still has its metrics.
 	const FObjectSnapshotOverview& Overview = Session.GetObjectSnapshotOverview();
-	if (!Overview.bHasObjectData)
+	if (Overview.SnapshotCount == 0)
 	{
 		bOutIsError = true;
 		return FJsonDomBuilder::FObject()

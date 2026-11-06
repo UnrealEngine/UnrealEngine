@@ -35,7 +35,7 @@ struct FCounterInfo
 	FString Name;
 	FString Group;
 	bool bIsFloat = false;
-	uint16 CounterId = 0;
+	uint32 CounterId = 0;
 };
 
 // Counter sample

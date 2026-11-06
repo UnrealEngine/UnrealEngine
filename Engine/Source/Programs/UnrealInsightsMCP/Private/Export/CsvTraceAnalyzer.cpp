@@ -110,7 +110,7 @@ void FCsvTraceAnalyzer::OnAnalysisEnd()
 
 
 		// Step 1 - setup totals
-		for (TTuple<FScopeGroupKey, TArray<FScopeDataPoint>> ScopePair : ScopeGroups)
+		for (const TPair<FScopeGroupKey, TArray<FScopeDataPoint>>& ScopePair : ScopeGroups)
 		{
 			const FScopeGroupKey& Key = ScopePair.Key;
 			const uint32 SpecId = Key.SpecId;
@@ -122,14 +122,14 @@ void FCsvTraceAnalyzer::OnAnalysisEnd()
 
 		// Step 2 - gather each SpecId's inclusive/exclusive duration lists (seconds), clamped. Min/max/
 		// total/median are derived from these lists by the shared core in step 3.
-		for (TTuple<FScopeGroupKey, TArray<FScopeDataPoint>> ScopePair : ScopeGroups)
+		for (const TPair<FScopeGroupKey, TArray<FScopeDataPoint>>& ScopePair : ScopeGroups)
 		{
 			const FScopeGroupKey& Key = ScopePair.Key;
 			const uint32 SpecId = Key.SpecId;
 
 			FScopeDataStatCounter& Counter = StatCounterMap.FindOrAdd(SpecId);
 
-			for (FScopeDataPoint& DataPoint : ScopePair.Value)
+			for (const FScopeDataPoint& DataPoint : ScopePair.Value)
 			{
 				Counter.InclusiveTimeList.Add(FMath::Max(0.0, DataPoint.Duration));
 				Counter.ExclusiveTimeList.Add(FMath::Max(0.0, DataPoint.Duration - DataPoint.ChildInclusiveTime));
@@ -140,10 +140,10 @@ void FCsvTraceAnalyzer::OnAnalysisEnd()
 		// frontend-specific axes are passed as parameters: per-frame averaging (total / NumFrames) and the
 		// CLI's first-positive min seeding. C.Avg intentionally equals Count (mimics ExportTimerStatistics,
 		// TimelineStatistics.cpp 216) -- kept here, not in the shared core.
-		for(TTuple<uint32, FScopeDataStatCounter> StatEntry : StatCounterMap)
+		for (const TPair<uint32, FScopeDataStatCounter>& StatEntry : StatCounterMap)
 		{
 			const uint32 SpecId = StatEntry.Key;
-			FScopeDataStatCounter& StatCounter = StatEntry.Value;
+			const FScopeDataStatCounter& StatCounter = StatEntry.Value;
 			const double CountAvg = static_cast<double>(StatCounter.StatCountTotal);
 
 			const TraceAnalysisCore::FDurationAggregate Incl = TraceAnalysisCore::AggregateDurations(

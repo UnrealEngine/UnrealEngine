@@ -117,8 +117,7 @@ void FCounterEditable::EmitStreamValue(double Time, ETraceCounterValueType Value
 
 TraceServices::IEditableCounter* FCounterProvider::CreateEditableCounter()
 {
-	const uint16 NewCounterId = NextCounterId++;
-	TUniquePtr<FCounterEditable> Counter = MakeUnique<FCounterEditable>(NewCounterId, Policy);
+	TUniquePtr<FCounterEditable> Counter = MakeUnique<FCounterEditable>(AllocateCounterId(), Policy);
 
 	if (Policy == ERetentionPolicy::RetainInSession)
 	{

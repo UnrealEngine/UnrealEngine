@@ -306,12 +306,12 @@ void FJsonTraceAnalyzer::OnTraceCounterValue(const FTraceCounterValue& CounterVa
 	case ETraceCounterValueType::Type_Double:
 		Line = FString::Printf(
 			TEXT("{\"type\":\"counter\",\"time\":%.6f,\"counterId\":%u,\"name\":\"%s\",\"value\":%.9g}"),
-			CounterValue.Time, (uint32)CounterValue.CounterId, *JsonEscape(CounterValue.Name), CounterValue.DoubleValue);
+			CounterValue.Time, CounterValue.CounterId, *JsonEscape(CounterValue.Name), CounterValue.DoubleValue);
 		break;
 	case ETraceCounterValueType::Type_Int64:
 		Line = FString::Printf(
 			TEXT("{\"type\":\"counter\",\"time\":%.6f,\"counterId\":%u,\"name\":\"%s\",\"value\":%lld}"),
-			CounterValue.Time, (uint32)CounterValue.CounterId, *JsonEscape(CounterValue.Name), CounterValue.Int64Value);
+			CounterValue.Time, CounterValue.CounterId, *JsonEscape(CounterValue.Name), CounterValue.Int64Value);
 		break;
 	}
 

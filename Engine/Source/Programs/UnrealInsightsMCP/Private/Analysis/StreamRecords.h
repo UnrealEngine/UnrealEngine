@@ -54,7 +54,7 @@ enum class ETraceCounterValueType : int32
 struct FTraceCounterValue
 {
 	double Time;
-	uint16 CounterId;
+	uint32 CounterId;
 	FString Name;
 
 	ETraceCounterValueType ValueType;

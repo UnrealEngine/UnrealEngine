@@ -28,8 +28,10 @@ bool FRegionAnalyzer::OnEvent(uint16 RouteId, EStyle /*Style*/, const FOnEventCo
 	case RouteId_RegionBegin:
 	{
 		const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
-		FString Name; check(EventData.GetString("RegionName", Name));
-		FString Category; EventData.GetString("Category", Category);
+		FString Name;
+		EventData.GetString("RegionName", Name);
+		FString Category;
+		EventData.GetString("Category", Category);
 		DispatchEvent(Context, Cycle, [&](double Time)
 		{
 			RegionProvider.AppendRegionBegin(*Name, Time, Category.IsEmpty() ? nullptr : *Category);
@@ -39,8 +41,10 @@ bool FRegionAnalyzer::OnEvent(uint16 RouteId, EStyle /*Style*/, const FOnEventCo
 	case RouteId_RegionBeginWithId:
 	{
 		const uint64 CycleAndId = EventData.GetValue<uint64>("CycleAndId");
-		FString Name; check(EventData.GetString("RegionName", Name));
-		FString Category; EventData.GetString("Category", Category);
+		FString Name;
+		EventData.GetString("RegionName", Name);
+		FString Category;
+		EventData.GetString("Category", Category);
 		DispatchEvent(Context, CycleAndId, [&](double Time)
 		{
 			RegionProvider.AppendRegionBeginWithId(*Name, CycleAndId, Time, Category.IsEmpty() ? nullptr : *Category);
@@ -50,7 +54,8 @@ bool FRegionAnalyzer::OnEvent(uint16 RouteId, EStyle /*Style*/, const FOnEventCo
 	case RouteId_RegionEnd:
 	{
 		const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
-		FString Name; EventData.GetString("RegionName", Name);
+		FString Name;
+		EventData.GetString("RegionName", Name);
 		DispatchEvent(Context, Cycle, [&](double Time)
 		{
 			RegionProvider.AppendRegionEnd(*Name, Time);
@@ -59,7 +64,7 @@ bool FRegionAnalyzer::OnEvent(uint16 RouteId, EStyle /*Style*/, const FOnEventCo
 	}
 	case RouteId_RegionEndWithId:
 	{
-		const uint64 Cycle    = EventData.GetValue<uint64>("Cycle");
+		const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 		const uint64 RegionId = EventData.GetValue<uint64>("RegionId", 0);
 		DispatchEvent(Context, Cycle, [&](double Time)
 		{

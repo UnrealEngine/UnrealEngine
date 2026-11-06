@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InsightsAnalyzer.h"
+#include "CounterProvider.h"
 #include "StatsDecoders.h"
 #include "TraceSession.h"
 
@@ -9,12 +10,14 @@
 FInsightsAnalyzer::FInsightsAnalyzer(
 	FSessionMetadata& InMetadata,
 	FFrameData& InFrameData,
-	TMap<uint16, FCounterInfo>& InCounterInfoMap,
-	TMap<uint16, TArray<FCounterSample>>& InCounterSamples)
+	TMap<uint32, FCounterInfo>& InCounterInfoMap,
+	TMap<uint32, TArray<FCounterSample>>& InCounterSamples,
+	TraceAnalysisCore::FCounterProvider& InCounterProvider)
 	: Metadata(InMetadata)
 	, FrameData(InFrameData)
 	, CounterInfoMapRef(InCounterInfoMap)
 	, CounterSamplesRef(InCounterSamples)
+	, CounterProvider(InCounterProvider)
 {
 }
 
@@ -98,17 +101,10 @@ void FInsightsAnalyzer::OnStatsSpec(const FOnEventContext& Context)
 	Spec.bIsFloat = EventData.GetValue<bool>("IsFloatingPoint", false);
 
 	// Assign a counter ID and register in session (may already exist from early batch)
-	if (Spec.MappedCounterId == 0)
-	{
-		Spec.MappedCounterId = NextStatsCounterId++;
-		CounterInfoMapRef.Add(Spec.MappedCounterId, FCounterInfo());
-	}
-
-	FCounterInfo& Info = CounterInfoMapRef.FindChecked(Spec.MappedCounterId);
+	FCounterInfo& Info = (Spec.CounterId != InvalidCounterId) ? CounterInfoMapRef.FindChecked(Spec.CounterId) : RegisterCounter(Spec);
 	Info.Name = Spec.Name;
 	Info.Group = Spec.Group;
 	Info.bIsFloat = Spec.bIsFloat;
-	Info.CounterId = Spec.MappedCounterId;
 }
 
 void FInsightsAnalyzer::OnStatsEventBatch(const FOnEventContext& Context, bool bV2)
@@ -126,22 +122,27 @@ void FInsightsAnalyzer::OnStatsEventBatch(const FOnEventContext& Context, bool b
 			const double Value = Op.bIsFloat ? Op.DoubleValue : static_cast<double>(Op.IntValue);
 
 			FStatSpec& Spec = StatSpecs.FindOrAdd(Op.StatId);
-			if (Spec.MappedCounterId == 0)
+			if (Spec.CounterId == InvalidCounterId)
 			{
-				Spec.MappedCounterId = NextStatsCounterId++;
 				Spec.Name = FString::Printf(TEXT("Stat_%u"), Op.StatId);
 
-				FCounterInfo Info;
+				FCounterInfo& Info = RegisterCounter(Spec);
 				Info.Name = Spec.Name;
-				Info.CounterId = Spec.MappedCounterId;
-				CounterInfoMapRef.Add(Spec.MappedCounterId, MoveTemp(Info));
 			}
 
 			FCounterSample Sample;
 			Sample.Time = Op.Time;
 			Sample.Value = Value;
-			CounterSamplesRef.FindOrAdd(Spec.MappedCounterId).Add(Sample);
+			CounterSamplesRef.FindOrAdd(Spec.CounterId).Add(Sample);
 		});
+}
+
+FCounterInfo& FInsightsAnalyzer::RegisterCounter(FStatSpec& Spec)
+{
+	Spec.CounterId = CounterProvider.AllocateCounterId();
+	FCounterInfo& Info = CounterInfoMapRef.Add(Spec.CounterId);
+	Info.CounterId = Spec.CounterId;
+	return Info;
 }
 
 FInsightsAnalyzer::FThreadState& FInsightsAnalyzer::GetThreadState(uint32 ThreadId)

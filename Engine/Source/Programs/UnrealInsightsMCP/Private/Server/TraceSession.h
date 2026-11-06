@@ -28,6 +28,7 @@ namespace UE::InsightsMCP::NetDefaults
 	inline constexpr double TimelineBinSeconds = 5.0;  // timeline window size
 	inline constexpr int32 TopPeakWindows = 3;         // peak bandwidth windows per connection
 	inline constexpr int32 SampleNetIds = 5;           // sample NetIds retained per huge object
+	inline constexpr int32 MadDepth = 1000;            // maximum descendant depth
 }
 
 // Default result caps / thresholds for the CPU-timing tools, used when the caller omits the argument, and mirrored
@@ -1046,7 +1047,7 @@ public:
 	 * @param TopComponentsN   Max components per type, sorted by bits (<= 0 means 15).
 	 * @param Depth            Descendant depth to aggregate relative to the object event:
 	 *                         1 = direct-child components (default), 2 = properties inside those
-	 *                         components (the property-level drill), etc. Clamped to >= 1.
+	 *                         components (the property-level drill), etc. Clamped to [1 .. 1000].
 	 * @return Populated FNetHugeBreakdownResult; bSuccess false with ErrorMessage when net data
 	 *         is unavailable. Enumerates all packet content events (can be slow).
 	 */
@@ -1350,13 +1351,13 @@ public:
 	}
 
 	/** Counter info (id -> name/group/type) from Counters and Stats channels. */
-	const TMap<uint16, FCounterInfo>& GetCounterInfoMap() const
+	const TMap<uint32, FCounterInfo>& GetCounterInfoMap() const
 	{
 		return CounterInfoMap;
 	}
 
 	/** Counter samples grouped by counter id, in trace order. */
-	const TMap<uint16, TArray<FCounterSample>>& GetCounterSamples() const
+	const TMap<uint32, TArray<FCounterSample>>& GetCounterSamples() const
 	{
 		return CounterSamples;
 	}
@@ -1480,8 +1481,8 @@ private:
 	TMap<uint32, FTimerInfo> TimerInfoMap;
 	TMap<uint32, TArray<FScopeEvent>> ScopeEvents;
 	FGpuData GpuData;
-	TMap<uint16, FCounterInfo> CounterInfoMap;
-	TMap<uint16, TArray<FCounterSample>> CounterSamples;
+	TMap<uint32, FCounterInfo> CounterInfoMap;
+	TMap<uint32, TArray<FCounterSample>> CounterSamples;
 	TArray<FLogEntry> LogMessages;
 	TArray<FRegionRecord> Regions;
 	TArray<TPair<double, int64>> CsvFrameNumbers;

@@ -39,7 +39,7 @@ namespace TraceAnalysisCore
 class FCounterEditable : public TraceServices::IEditableCounter
 {
 public:
-	FCounterEditable(uint16 InCounterId, ERetentionPolicy InPolicy)
+	FCounterEditable(uint32 InCounterId, ERetentionPolicy InPolicy)
 		: Policy(InPolicy)
 		, CounterId(InCounterId)
 	{
@@ -47,8 +47,8 @@ public:
 
 	// RetainInSession destination (server); wired by the provider on creation.
 	// Session-owned maps; this counter holds pointers, so the session must outlive it.
-	TMap<uint16, FCounterInfo>* CounterInfoMap = nullptr;
-	TMap<uint16, TArray<FCounterSample>>* CounterSamples = nullptr;
+	TMap<uint32, FCounterInfo>* CounterInfoMap = nullptr;
+	TMap<uint32, TArray<FCounterSample>>* CounterSamples = nullptr;
 
 	// StreamAndEmit destination (CLI); wired by the provider on creation.
 	const FTraceExportOptions* Options = nullptr;
@@ -86,7 +86,7 @@ private:
 	void EmitStreamValue(double Time, ETraceCounterValueType ValueType, int64 IntValue, double DoubleValue);
 
 	const ERetentionPolicy Policy;
-	uint16 CounterId = 0;
+	uint32 CounterId = 0;
 	FString Name;
 	bool bIsFloat = false;
 };
@@ -101,8 +101,8 @@ public:
 
 	// RetainInSession destination (server); wired by the session before analysis. Session-owned maps
 	// -- the session must outlive this provider.
-	TMap<uint16, FCounterInfo>* CounterInfoMap = nullptr;
-	TMap<uint16, TArray<FCounterSample>>* CounterSamples = nullptr;
+	TMap<uint32, FCounterInfo>* CounterInfoMap = nullptr;
+	TMap<uint32, TArray<FCounterSample>>* CounterSamples = nullptr;
 
 	// StreamAndEmit destination (CLI); wired by TraceExport.cpp before analysis.
 	const FTraceExportOptions* Options = nullptr;
@@ -110,6 +110,15 @@ public:
 	TFunction<bool(double)> TimeFilterCallback;
 	uint64* NumCounterSpecs = nullptr;
 	uint64* NumCounterValues = nullptr;
+
+	/**
+	 * The next counter id of the analysis, from 0 up. On the server, the Stats-channel counters
+	 * (FInsightsAnalyzer) share the session's counter maps, so they take their ids here too.
+	 */
+	uint32 AllocateCounterId()
+	{
+		return NextCounterId++;
+	}
 
 	// IEditableCounterProvider -- base interface documents semantics.
 	virtual const TraceServices::ICounter* GetCounter(TraceServices::IEditableCounter* EditableCounter) override
@@ -121,7 +130,7 @@ public:
 
 private:
 	const ERetentionPolicy Policy;
-	uint16 NextCounterId = 0;
+	uint32 NextCounterId = 0;
 	TArray<TUniquePtr<FCounterEditable>> Counters;
 };
 

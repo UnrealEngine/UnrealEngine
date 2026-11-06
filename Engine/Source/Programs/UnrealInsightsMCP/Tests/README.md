@@ -87,7 +87,7 @@ once the clients reconnect with `/mcp`.
 
 | Tier | Needs | Time (Windows) | Scripts |
 |---|---|---|---|
-| quick | the executable | about 2 min | `test_cli_usage`, `test_auth`, `test_connection_limits`, `test_daemon_handover`, `test_stalled_client`, `test_log_rotation`, `test_performance`, `test_orphan` (Windows), `test_state_dir_privacy`, `test_state_dir_existing` and `test_posix_signals` (Linux, Mac) |
+| quick | the executable | about 2 min | `test_cli_usage`, `test_auth`, `test_connection_limits`, `test_daemon_handover`, `test_stalled_client`, `test_log_rotation`, `test_performance`, `test_synthetic_traces`, `test_orphan` (Windows), `test_state_dir_privacy`, `test_state_dir_existing` and `test_posix_signals` (Linux, Mac) |
 | standard | `UIMCP_TEST_TRACE` (`UIMCP_TEST_MEMORY_TRACE` for one section, `UIMCP_TEST_LOADTIME_TRACE` for one script, `UIMCP_TEST_GPU_TRACE` for the GPU sections, `UIMCP_TEST_OBJECTS_TRACE` for the snapshot sections; `UIMCP_TEST_TRACE` with no GPU events for the no-GPU-data section, and with no UObject snapshot for the no-snapshot section) | about 3.5 min more | `test_requests`, `test_proxy_daemon`, `test_session_tools`, `test_session_registry`, `test_tool_fixes`, `test_asset_load_requests`, `test_export_stream`, `test_live_tools`, `test_gpu_data`, `test_gpu_tools`, `test_object_metrics` |
 | full | `UIMCP_TEST_MEMORY_TRACE` (`UIMCP_TEST_ASSET_MEMORY_TRACE` and `UIMCP_TEST_LIVE_TARGET` for one script each), about 1.5 GB of free memory | about 6 min more, 2.5 min for `test_memory_by_package`, and the target's start-up for `test_live_target` | `test_unread_cap`, `test_cancel`, `test_cancel --single-process`, `test_memory_by_package`, `test_live_target` |
 
@@ -120,6 +120,7 @@ change to the server, the proxy, the daemon or the protocol code.
 | `test_unread_cap.py` | all | A client that never reads is dropped once its unread responses pass 1 GB (the daemon holds 900 to 1600 MB, where measurable), the daemon survives that, and still exits on its grace |
 | `test_log_rotation.py` | all | A daemon that lost the start race leaves the log alone; a daemon of another build that rotates it keeps the running daemon writing to `daemon.log` |
 | `test_performance.py` | all (CPU times on Windows, Linux) | Round trips through the proxy (median under 5 ms) and idle CPU of the proxy and the daemon (under 0.2 s in 10 s) |
+| `test_synthetic_traces.py` | all | The analysis of data no capture has, from traces the script writes with `trace_writer.py`: a region keeps the name and times of its events, also in a build without checks (Test, Shipping); `trace_counter_values` finds the first counter of a trace (id 0) when it has no samples; past 10,000 Counters counters, Stats counters still have ids of their own; a trace with more than 65,536 counters keeps them all; a Stats batch ends at a varint longer than 10 bytes or at an op the decoder does not know, without a sample; `trace_object_metrics` answers for a snapshot without objects; a Frame scope that ends before its metadata event keeps its CSV frame, in `trace_csv_frames` and in the CLI's `-logger=CsvFrames` records, in time order; `trace_net_huge_object_breakdown` reports the depth asked for, and nothing for a depth past the deepest level (255) instead of a shallower one |
 | `test_orphan.py` | Windows | A proxy whose parent exited before it started exits |
 | `test_state_dir_privacy.py` | Linux, Mac | A state directory that another user owns is refused, by the proxy and by the daemon (skipped as root); a state file others could write is ignored |
 | `test_state_dir_existing.py` | Linux, Mac | A missing state directory is created private (0700); an existing one that others can open is refused, by the proxy and by the daemon, and keeps its mode; a new one that the umask leaves without the user's own access is refused too |
@@ -169,6 +170,10 @@ wsl.exe -d Ubuntu -- bash -c 'cd /mnt/<drive>/<workspace>/Engine/Source/Programs
 
 - **Builds:** Win64 and Linux Development, also with `-DisableAdaptiveUnity` once, which compiles the module as one
   unity file and catches name collisions between anonymous namespaces of different files.
+- **A build without checks:** `test_synthetic_traces.py` with `UIMCP_TEST_EXE` set to a Test build
+  (`Engine\Build\BatchFiles\Build.bat UnrealInsightsMCP Win64 Test`, `Engine/Binaries/Win64/UnrealInsightsMCP-Win64-Test.exe`),
+  where `check()` does not evaluate its expression. Not the other scripts: some read the server log, and a Test build
+  has no logging.
 - **ue-utrace-tools plugin tests** (a separate repository, pytest): `test_mcp_integration.py`,
   `test_registration_modes.py` and `test_tracequery_integration.py` start the executable with no arguments and check
   the tool inventory and the CLI. From the plugin folder:
@@ -211,6 +216,9 @@ wsl.exe -d Ubuntu -- bash -c 'cd /mnt/<drive>/<workspace>/Engine/Source/Programs
   `skipped:` (`info("skipped: ...")`), which `run_tests.py` shows; a script none of whose main checks could run calls
   `skip`. Where a measurement (memory, threads, CPU times) is read only on some platforms, a missing value fails on
   those and prints a `skipped:` line on the others.
+- For data no capture has (malformed events, more of something than a capture holds), write a trace with
+  `trace_writer.py` into the test's state directory: `TraceWriter` declares events and writes them (`varint` and
+  `zigzag` encode Stats batches). It writes what `UE::Trace::FTraceWriter` writes, without compression.
 - Measure durations and deadlines with `time.monotonic()`: the wall clock can be stepped (WSL resyncs it after the
   host sleeps).
 - A test of a fix should fail on a build without the fix. Say in its docstring or section title what it checks. Check

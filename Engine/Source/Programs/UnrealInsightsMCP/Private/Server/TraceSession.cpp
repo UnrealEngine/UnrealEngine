@@ -45,6 +45,8 @@
 #include "TraceServices/Model/ObjectProvider.h"
 #include "TraceServices/Model/Metrics.h"
 
+#include <limits>
+
 // HasAllocationEvents() asserts when called outside a read scope of the provider.
 static bool HasAllocationEvents(const TraceServices::IAllocationsProvider& Provider)
 {
@@ -101,7 +103,12 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 
 		UE::Trace::FAnalysisContext AnalysisContext;
 
-		FInsightsAnalyzer InsightsAnalyzer(SessionMetadata, FrameData, CounterInfoMap, CounterSamples);
+		// The Stats-channel counters (InsightsAnalyzer) and the Counters-channel ones (CounterProvider) share the counter
+		// maps, so they take their ids from the provider.
+		TraceAnalysisCore::FCounterProvider CounterProvider(TraceAnalysisCore::ERetentionPolicy::RetainInSession);
+		CounterProvider.CounterInfoMap = &CounterInfoMap;
+		CounterProvider.CounterSamples = &CounterSamples;
+		FInsightsAnalyzer InsightsAnalyzer(SessionMetadata, FrameData, CounterInfoMap, CounterSamples, CounterProvider);
 		AnalysisContext.AddAnalyzer(InsightsAnalyzer);
 
 		TSharedPtr<TraceServices::IAnalysisSession> LocalAnalysisSession =
@@ -124,9 +131,6 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 			TraceServices::CreateCsvProfilerMinTraceAnalyzer(*LocalAnalysisSession, CpuProvider, CpuProvider);
 		AnalysisContext.AddAnalyzer(*CsvAnalyzer);
 
-		TraceAnalysisCore::FCounterProvider CounterProvider(TraceAnalysisCore::ERetentionPolicy::RetainInSession);
-		CounterProvider.CounterInfoMap = &CounterInfoMap;
-		CounterProvider.CounterSamples = &CounterSamples;
 		TSharedPtr<UE::Trace::IAnalyzer> CounterAnalyzer =
 			TraceServices::CreateCountersAnalyzer(*LocalAnalysisSession, CounterProvider);
 		AnalysisContext.AddAnalyzer(*CounterAnalyzer);
@@ -176,26 +180,27 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 		{
 			RegionProvider.BeginRead();
 			const TraceServices::IRegionTimeline& Timeline = RegionProvider.GetDefaultTimeline();
-			Timeline.EnumerateLanes([this](const TraceServices::FRegionLane& Lane, const int32 /*Depth*/)
-			{
-				Lane.EnumerateRegions(0.0, TNumericLimits<double>::Max(),
-					[this](const TraceServices::FTimeRegion& Region) -> bool
+			Timeline.EnumerateLanes(
+				[this](const TraceServices::FRegionLane& Lane, const int32 /*Depth*/)
 				{
-					const TCHAR* Name = Region.Timer ? Region.Timer->Name : nullptr;
-					if (!Name || !*Name)
-					{
-						return true;
-					}
+					Lane.EnumerateRegions(0.0, std::numeric_limits<double>::max(),
+						[this](const TraceServices::FTimeRegion& Region) -> bool
+						{
+							const TCHAR* Name = Region.Timer ? Region.Timer->Name : nullptr;
+							if (!Name || !*Name)
+							{
+								return true;
+							}
 
-					const bool bOpen = !FMath::IsFinite(Region.EndTime) || Region.EndTime >= 1e29;
+							const bool bOpen = !FMath::IsFinite(Region.EndTime) || Region.EndTime >= 1e29;
 
-					FRegionRecord& Record = Regions.AddDefaulted_GetRef();
-					Record.Name = Name;
-					Record.BeginTime = Region.BeginTime;
-					Record.EndTime = bOpen ? -1.0 : Region.EndTime;
-					return true;
+							FRegionRecord& Record = Regions.AddDefaulted_GetRef();
+							Record.Name = Name;
+							Record.BeginTime = Region.BeginTime;
+							Record.EndTime = bOpen ? -1.0 : Region.EndTime;
+							return true;
+						});
 				});
-			});
 			RegionProvider.EndRead();
 		}
 	}
@@ -282,77 +287,80 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 				TMap<FString, FObjectClassAggregate> ClassAggregates;
 
 				ObjectOverview.SnapshotCount = ObjectProvider->GetNumSnapshots();
-				ObjectProvider->EnumerateSnapshots([this, ObjectProvider, MetricsProvider, &ClassAggregates](const TraceServices::IObjectSnapshot& Snapshot)
-				{
-					ObjectSnapshotMetrics.Add(UE::InsightsMCP::CaptureSnapshotMetrics(Snapshot, MetricsProvider));
-
-					ObjectOverview.ObjectCount += Snapshot.GetObjectCount();
-					ObjectOverview.ReferenceCount += Snapshot.GetNumReferences();
-					ObjectOverview.TracedObjectArrayNum = Snapshot.GetTracedObjectArrayNum();
-					ObjectOverview.bHasTotalMemorySizes |= Snapshot.HasTotalMemorySizes();
-					ObjectOverview.SnapshotTime = Snapshot.GetStartTime();
-
-					TMap<uint32, FString> ClassNames;
-					for (const TraceServices::FObjectInfo& Object : Snapshot.GetObjectsArray())
+				ObjectProvider->EnumerateSnapshots(
+					[this, ObjectProvider, MetricsProvider, &ClassAggregates]
+					(const TraceServices::IObjectSnapshot& Snapshot)
 					{
-						if (Object.Id == uint32(-1))
+						ObjectSnapshotMetrics.Add(UE::InsightsMCP::CaptureSnapshotMetrics(Snapshot, MetricsProvider));
+
+						ObjectOverview.ObjectCount += Snapshot.GetObjectCount();
+						ObjectOverview.ReferenceCount += Snapshot.GetNumReferences();
+						ObjectOverview.TracedObjectArrayNum = Snapshot.GetTracedObjectArrayNum();
+						ObjectOverview.bHasTotalMemorySizes |= Snapshot.HasTotalMemorySizes();
+						ObjectOverview.SnapshotTime = Snapshot.GetStartTime();
+
+						TMap<uint32, FString> ClassNames;
+						for (const TraceServices::FObjectInfo& Object : Snapshot.GetObjectsArray())
 						{
-							continue;
-						}
-
-						ObjectOverview.TotalSystemMemoryBytes += Object.SystemMemoryBytes;
-						ObjectOverview.TotalVideoMemoryBytes += Object.VideoMemoryBytes;
-
-						FString* ClassName = ClassNames.Find(Object.ClassId);
-						if (!ClassName)
-						{
-							const TraceServices::FObjectInfo* ClassInfo = (Object.ClassId != uint32(-1))
-								? ObjectProvider->GetObject(Snapshot.GetId(), Object.ClassId)
-								: nullptr;
-
-							if (ClassInfo && ClassInfo->Name)
+							if (Object.Id == uint32(-1))
 							{
-								ClassName = &ClassNames.Add(Object.ClassId, ClassInfo->Name);
+								continue;
 							}
-							else if (Object.ClassId == uint32(-1))
+
+							ObjectOverview.TotalSystemMemoryBytes += Object.SystemMemoryBytes;
+							ObjectOverview.TotalVideoMemoryBytes += Object.VideoMemoryBytes;
+
+							FString* ClassName = ClassNames.Find(Object.ClassId);
+							if (!ClassName)
 							{
-								ClassName = &ClassNames.Add(Object.ClassId, TEXT("<no class recorded>"));
+								const TraceServices::FObjectInfo* ClassInfo = (Object.ClassId != uint32(-1))
+									? ObjectProvider->GetObject(Snapshot.GetId(), Object.ClassId)
+									: nullptr;
+
+								if (ClassInfo && ClassInfo->Name)
+								{
+									ClassName = &ClassNames.Add(Object.ClassId, ClassInfo->Name);
+								}
+								else if (Object.ClassId == uint32(-1))
+								{
+									ClassName = &ClassNames.Add(Object.ClassId, TEXT("<no class recorded>"));
+								}
+								else
+								{
+									ClassName = &ClassNames.Add(Object.ClassId, TEXT("<class not in snapshot>"));
+								}
 							}
-							else
+
+							FObjectClassAggregate& Aggregate = ClassAggregates.FindOrAdd(*ClassName);
+							if (Aggregate.ClassName.IsEmpty())
 							{
-								ClassName = &ClassNames.Add(Object.ClassId, TEXT("<class not in snapshot>"));
+								Aggregate.ClassName = *ClassName;
+							}
+							++Aggregate.InstanceCount;
+							Aggregate.SystemMemoryBytes += Object.SystemMemoryBytes;
+							Aggregate.VideoMemoryBytes += Object.VideoMemoryBytes;
+
+							if (Object.SystemMemoryBytes > 0 || Object.VideoMemoryBytes > 0)
+							{
+								FObjectInstance& Instance = ObjectInstances.AddDefaulted_GetRef();
+								Instance.Name = Object.Name ? Object.Name : TEXT("");
+								Instance.ClassName = Aggregate.ClassName;
+								Instance.PackagePath = Object.PackagePath ? Object.PackagePath
+									: (Object.SourcePackageName ? Object.SourcePackageName : TEXT(""));
+								Instance.SystemMemoryBytes = Object.SystemMemoryBytes;
+								Instance.VideoMemoryBytes = Object.VideoMemoryBytes;
 							}
 						}
 
-						FObjectClassAggregate& Aggregate = ClassAggregates.FindOrAdd(*ClassName);
-						if (Aggregate.ClassName.IsEmpty())
-						{
-							Aggregate.ClassName = *ClassName;
-						}
-						++Aggregate.InstanceCount;
-						Aggregate.SystemMemoryBytes += Object.SystemMemoryBytes;
-						Aggregate.VideoMemoryBytes += Object.VideoMemoryBytes;
-
-						if (Object.SystemMemoryBytes > 0 || Object.VideoMemoryBytes > 0)
-						{
-							FObjectInstance& Instance = ObjectInstances.AddDefaulted_GetRef();
-							Instance.Name = Object.Name ? Object.Name : TEXT("");
-							Instance.ClassName = Aggregate.ClassName;
-							Instance.PackagePath = Object.PackagePath ? Object.PackagePath
-								: (Object.SourcePackageName ? Object.SourcePackageName : TEXT(""));
-							Instance.SystemMemoryBytes = Object.SystemMemoryBytes;
-							Instance.VideoMemoryBytes = Object.VideoMemoryBytes;
-						}
-					}
-
-					return true;
-				});
+						return true;
+					});
 
 				ClassAggregates.GenerateValueArray(ObjectClassAggregates);
-				ObjectClassAggregates.Sort([](const FObjectClassAggregate& A, const FObjectClassAggregate& B)
-				{
-					return A.InstanceCount > B.InstanceCount;
-				});
+				ObjectClassAggregates.Sort(
+					[](const FObjectClassAggregate& A, const FObjectClassAggregate& B)
+					{
+						return A.InstanceCount > B.InstanceCount;
+					});
 
 				ObjectOverview.ClassCount = ObjectClassAggregates.Num();
 				ObjectOverview.bHasObjectData = ObjectOverview.ObjectCount > 0;
@@ -394,7 +402,7 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 
 	// Derive the frame range from the frame data populated by pass 1 (first and last frame start times,
 	// across frame types).
-	double MinTime = TNumericLimits<double>::Max();
+	double MinTime = std::numeric_limits<double>::max();
 	double MaxTime = 0.0;
 	for (const TPair<uint8, TArray<double>>& Pair : FrameData.FrameStartTimes)
 	{
@@ -437,17 +445,19 @@ TArray<FObjectClassAggregate> FInsightsTraceSession::GetObjectClassAggregates(
 
 	if (SortBy == TEXT("system_bytes"))
 	{
-		Results.Sort([](const FObjectClassAggregate& A, const FObjectClassAggregate& B)
-		{
-			return A.SystemMemoryBytes > B.SystemMemoryBytes;
-		});
+		Results.Sort(
+			[](const FObjectClassAggregate& A, const FObjectClassAggregate& B)
+			{
+				return A.SystemMemoryBytes > B.SystemMemoryBytes;
+			});
 	}
 	else if (SortBy == TEXT("video_bytes"))
 	{
-		Results.Sort([](const FObjectClassAggregate& A, const FObjectClassAggregate& B)
-		{
-			return A.VideoMemoryBytes > B.VideoMemoryBytes;
-		});
+		Results.Sort(
+			[](const FObjectClassAggregate& A, const FObjectClassAggregate& B)
+			{
+				return A.VideoMemoryBytes > B.VideoMemoryBytes;
+			});
 	}
 
 	if (TopN > 0 && Results.Num() > TopN)
@@ -472,10 +482,11 @@ bool FInsightsTraceSession::GetObjectSnapshotMetrics(TOptional<uint32> SnapshotI
 		FObjectSnapshotMetrics& Result = OutSnapshots.Add_GetRef(Snapshot);
 		if (!NameFilter.IsEmpty())
 		{
-			Result.Metrics.RemoveAll([&NameFilter](const FSnapshotMetric& Metric)
-			{
-				return !Metric.Name.Contains(NameFilter, ESearchCase::IgnoreCase);
-			});
+			Result.Metrics.RemoveAll(
+				[&NameFilter](const FSnapshotMetric& Metric)
+				{
+					return !Metric.Name.Contains(NameFilter, ESearchCase::IgnoreCase);
+				});
 		}
 	}
 
@@ -519,17 +530,19 @@ TArray<FObjectInstance> FInsightsTraceSession::GetObjectInstances(
 
 	if (SortBy == TEXT("video_bytes"))
 	{
-		Results.Sort([](const FObjectInstance& A, const FObjectInstance& B)
-		{
-			return A.VideoMemoryBytes > B.VideoMemoryBytes;
-		});
+		Results.Sort(
+			[](const FObjectInstance& A, const FObjectInstance& B)
+			{
+				return A.VideoMemoryBytes > B.VideoMemoryBytes;
+			});
 	}
 	else
 	{
-		Results.Sort([](const FObjectInstance& A, const FObjectInstance& B)
-		{
-			return A.SystemMemoryBytes > B.SystemMemoryBytes;
-		});
+		Results.Sort(
+			[](const FObjectInstance& A, const FObjectInstance& B)
+			{
+				return A.SystemMemoryBytes > B.SystemMemoryBytes;
+			});
 	}
 
 	if (TopN > 0 && Results.Num() > TopN)
@@ -570,38 +583,43 @@ TArray<FTimerAggregation> FInsightsTraceSession::GetTimerAggregations(
 
 	if (SortBy == TEXT("total_exclusive"))
 	{
-		Results.Sort([](const FTimerAggregation& A, const FTimerAggregation& B)
-		{
-			return A.TotalExclusiveTime > B.TotalExclusiveTime;
-		});
+		Results.Sort(
+			[](const FTimerAggregation& A, const FTimerAggregation& B)
+			{
+				return A.TotalExclusiveTime > B.TotalExclusiveTime;
+			});
 	}
 	else if (SortBy == TEXT("max_inclusive"))
 	{
-		Results.Sort([](const FTimerAggregation& A, const FTimerAggregation& B)
-		{
-			return A.MaxInclusiveTime > B.MaxInclusiveTime;
-		});
+		Results.Sort(
+			[](const FTimerAggregation& A, const FTimerAggregation& B)
+			{
+				return A.MaxInclusiveTime > B.MaxInclusiveTime;
+			});
 	}
 	else if (SortBy == TEXT("avg_inclusive"))
 	{
-		Results.Sort([](const FTimerAggregation& A, const FTimerAggregation& B)
-		{
-			return A.AvgInclusiveTime > B.AvgInclusiveTime;
-		});
+		Results.Sort(
+			[](const FTimerAggregation& A, const FTimerAggregation& B)
+			{
+				return A.AvgInclusiveTime > B.AvgInclusiveTime;
+			});
 	}
 	else if (SortBy == TEXT("count"))
 	{
-		Results.Sort([](const FTimerAggregation& A, const FTimerAggregation& B)
-		{
-			return A.Count > B.Count;
-		});
+		Results.Sort(
+			[](const FTimerAggregation& A, const FTimerAggregation& B)
+			{
+				return A.Count > B.Count;
+			});
 	}
 	else // default: total_inclusive
 	{
-		Results.Sort([](const FTimerAggregation& A, const FTimerAggregation& B)
-		{
-			return A.TotalInclusiveTime > B.TotalInclusiveTime;
-		});
+		Results.Sort(
+			[](const FTimerAggregation& A, const FTimerAggregation& B)
+			{
+				return A.TotalInclusiveTime > B.TotalInclusiveTime;
+			});
 	}
 
 	if (TopN > 0 && Results.Num() > TopN)
@@ -675,10 +693,11 @@ TArray<FTimerAggregation> FInsightsTraceSession::GetTimerAggregationsInWindow(
 		}
 	}
 
-	Results.Sort([](const FTimerAggregation& A, const FTimerAggregation& B)
-	{
-		return A.TotalInclusiveTime > B.TotalInclusiveTime;
-	});
+	Results.Sort(
+		[](const FTimerAggregation& A, const FTimerAggregation& B)
+		{
+			return A.TotalInclusiveTime > B.TotalInclusiveTime;
+		});
 
 	if (TopN > 0 && Results.Num() > TopN)
 	{
@@ -721,17 +740,23 @@ FMemoryOverview FInsightsTraceSession::GetMemoryOverview() const
 	Provider->BeginRead();
 
 	int32 StartIndex = 0, EndIndex = 0;
-	Provider->GetTimelineIndexRange(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), StartIndex, EndIndex);
+	Provider->GetTimelineIndexRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max(), StartIndex, EndIndex);
 
 	uint64 AllocSum = 0, FreeSum = 0, MaxBytes = 0;
 	uint32 MaxLive = 0;
 	double MaxBytesTime = 0.0;
 
 	Provider->EnumerateTimeline(TraceServices::IAllocationsProvider::ETimelineU32::AllocEvents, StartIndex, EndIndex,
-		[&](double, double, uint32 Value) { AllocSum += Value; });
+		[&](double, double, uint32 Value)
+		{
+			AllocSum += Value;
+		});
 
 	Provider->EnumerateTimeline(TraceServices::IAllocationsProvider::ETimelineU32::FreeEvents, StartIndex, EndIndex,
-		[&](double, double, uint32 Value) { FreeSum += Value; });
+		[&](double, double, uint32 Value)
+		{
+			FreeSum += Value;
+		});
 
 	Provider->EnumerateTimeline(TraceServices::IAllocationsProvider::ETimelineU64::MaxTotalAllocatedMemory, StartIndex, EndIndex,
 		[&](double Time, double, uint64 Value)
@@ -761,20 +786,22 @@ FMemoryOverview FInsightsTraceSession::GetMemoryOverview() const
 	// Tag count + the set of distinct tag full paths (stored verbatim).
 	TSet<FString> TagPathSet;
 	int32 TagCount = 0;
-	Provider->EnumerateTags([&](const TCHAR* /*ShortName*/, const TCHAR* FullPath, TraceServices::TagIdType /*Id*/, TraceServices::TagIdType /*ParentId*/)
-	{
-		++TagCount;
-		FString FullPathString(FullPath ? FullPath : TEXT(""));
-		TagPathSet.Add(MoveTemp(FullPathString));
-	});
+	Provider->EnumerateTags(
+		[&](const TCHAR* /*ShortName*/, const TCHAR* FullPath, TraceServices::TagIdType /*Id*/, TraceServices::TagIdType /*ParentId*/)
+		{
+			++TagCount;
+			FString FullPathString(FullPath ? FullPath : TEXT(""));
+			TagPathSet.Add(MoveTemp(FullPathString));
+		});
 	Out.TagCount = TagCount;
 	Out.TagPaths = TagPathSet.Array();
 	Out.TagPaths.Sort();
 
-	Provider->EnumerateRootHeaps([&](HeapId /*Id*/, const TraceServices::IAllocationsProvider::FHeapSpec& Spec)
-	{
-		Out.RootHeaps.Add(Spec.Name ? FString(Spec.Name) : FString(TEXT("")));
-	});
+	Provider->EnumerateRootHeaps(
+		[&](HeapId /*Id*/, const TraceServices::IAllocationsProvider::FHeapSpec& Spec)
+		{
+			Out.RootHeaps.Add(Spec.Name ? FString(Spec.Name) : FString(TEXT("")));
+		});
 
 	Provider->EndRead();
 	return Out;
@@ -802,7 +829,7 @@ bool FInsightsTraceSession::GetMemoryTimeline(EMemoryTimelineMetric Metric,
 
 	int32 StartIndex = 0;
 	int32 EndIndex = 0;
-	Provider->GetTimelineIndexRange(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), StartIndex, EndIndex);
+	Provider->GetTimelineIndexRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max(), StartIndex, EndIndex);
 
 	if (Metric == EMemoryTimelineMetric::MaxTotalBytes)
 	{
@@ -951,11 +978,14 @@ bool FInsightsTraceSession::GetMemoryTimelineForTag(EMemoryTimelineMetric Metric
 	// are kept; the aggregate values are heap-wide and cannot be tag-scoped.
 	int32 StartIndex = 0;
 	int32 EndIndex = 0;
-	Provider->GetTimelineIndexRange(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), StartIndex, EndIndex);
+	Provider->GetTimelineIndexRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max(), StartIndex, EndIndex);
 
 	TArray<double> BucketTimes;
 	Provider->EnumerateTimeline(TraceServices::IAllocationsProvider::ETimelineU64::MaxTotalAllocatedMemory, StartIndex, EndIndex,
-		[&BucketTimes](double Time, double, uint64) { BucketTimes.Add(Time); });
+		[&BucketTimes](double Time, double, uint64)
+		{
+			BucketTimes.Add(Time);
+		});
 
 	if (BucketTimes.Num() == 0)
 	{
@@ -1188,19 +1218,20 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 	}
 	const double Duration = SessionMetadata.TraceDurationSeconds;
 	bool bClamped = false;
-	auto ClampToBounds = [&](double& InOutTime)
-	{
-		if (InOutTime < 0.0)
+	auto ClampToBounds =
+		[&](double& InOutTime)
 		{
-			InOutTime = 0.0;
-			bClamped = true;
-		}
-		if (Duration > 0.0 && InOutTime > Duration)
-		{
-			InOutTime = Duration;
-			bClamped = true;
-		}
-	};
+			if (InOutTime < 0.0)
+			{
+				InOutTime = 0.0;
+				bClamped = true;
+			}
+			if (Duration > 0.0 && InOutTime > Duration)
+			{
+				InOutTime = Duration;
+				bClamped = true;
+			}
+		};
 	ClampToBounds(TimeA);
 	ClampToBounds(TimeB);
 	ClampToBounds(TimeC);
@@ -1369,10 +1400,11 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 		Growth.Bytes = TagEntry.Value.Bytes;
 		Growth.AllocCount = TagEntry.Value.Count;
 
-		TagEntry.Value.TopAllocs.Sort([](const FAllocationDetail& A, const FAllocationDetail& B)
-		{
-			return A.Size > B.Size;
-		});
+		TagEntry.Value.TopAllocs.Sort(
+			[](const FAllocationDetail& A, const FAllocationDetail& B)
+			{
+				return A.Size > B.Size;
+			});
 		Growth.TopAllocations = MoveTemp(TagEntry.Value.TopAllocs);
 
 		TagOut.Add(MoveTemp(Growth));
@@ -1380,6 +1412,7 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 	Provider->EndRead();
 
 	TagOut.Sort([](const FTagGrowth& A, const FTagGrowth& B) { return A.Bytes > B.Bytes; });
+
 	if (TopTagsN > 0 && TagOut.Num() > TopTagsN)
 	{
 		TagOut.SetNum(TopTagsN);
@@ -1707,7 +1740,8 @@ namespace
 		{
 			FString Package;
 			MetaProvider.EnumerateMetadata(AllocThreadId, MetadataId,
-				[this, &Package](uint32 /*StackDepth*/, uint16 Type, const void* Data, uint32 /*Size*/) -> bool
+				[this, &Package]
+				(uint32 /*StackDepth*/, uint16 Type, const void* Data, uint32 /*Size*/) -> bool
 				{
 					if (Type != AssetMetadataType)
 					{
@@ -1850,13 +1884,14 @@ bool FInsightsTraceSession::GetMemoryTimeRange(double& OutStart, double& OutEnd)
 
 	int32 StartIndex = 0;
 	int32 EndIndex = 0;
-	Provider->GetTimelineIndexRange(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), StartIndex, EndIndex);
+	Provider->GetTimelineIndexRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max(), StartIndex, EndIndex);
 
 	bool bAny = false;
 	double First = 0.0;
 	double Last = 0.0;
 	Provider->EnumerateTimeline(TraceServices::IAllocationsProvider::ETimelineU64::MaxTotalAllocatedMemory, StartIndex, EndIndex,
-		[&bAny, &First, &Last](double Time, double, uint64)
+		[&bAny, &First, &Last]
+		(double Time, double, uint64)
 		{
 			if (!bAny)
 			{
@@ -1946,37 +1981,39 @@ FPackageMemorySeriesResult FInsightsTraceSession::RunPackageMemorySeriesQuery(co
 	// Deltas at one sample index sum, so folding into a recent entry at that index is exact. An
 	// interval appends a +size then a -size, so the match is usually the entry before last; the
 	// two-deep look-back is what keeps a group's array sized by change points, not allocations.
-	auto AddGroupDelta = [&GroupDeltas](int32 GroupIndex, int32 SampleIndex, int64 Bytes, int32 AllocCount)
-	{
-		if (GroupIndex >= GroupDeltas.Num())
+	auto AddGroupDelta =
+		[&GroupDeltas](int32 GroupIndex, int32 SampleIndex, int64 Bytes, int32 AllocCount)
 		{
-			GroupDeltas.SetNum(GroupIndex + 1);
-		}
-		TArray<FGroupDelta>& Deltas = GroupDeltas[GroupIndex];
-		const int32 LookBackStart = FMath::Max(0, Deltas.Num() - 2);
-		for (int32 Index = Deltas.Num() - 1; Index >= LookBackStart; --Index)
-		{
-			if (Deltas[Index].SampleIndex == SampleIndex)
+			if (GroupIndex >= GroupDeltas.Num())
 			{
-				Deltas[Index].Bytes += Bytes;
-				Deltas[Index].AllocCount += AllocCount;
-				return;
+				GroupDeltas.SetNum(GroupIndex + 1);
 			}
-		}
-		Deltas.Add(FGroupDelta{ Bytes, SampleIndex, AllocCount });
-	};
+			TArray<FGroupDelta>& Deltas = GroupDeltas[GroupIndex];
+			const int32 LookBackStart = FMath::Max(0, Deltas.Num() - 2);
+			for (int32 Index = Deltas.Num() - 1; Index >= LookBackStart; --Index)
+			{
+				if (Deltas[Index].SampleIndex == SampleIndex)
+				{
+					Deltas[Index].Bytes += Bytes;
+					Deltas[Index].AllocCount += AllocCount;
+					return;
+				}
+			}
+			Deltas.Add(FGroupDelta{ Bytes, SampleIndex, AllocCount });
+		};
 
-	auto AddInterval = [&TotalByteDeltas, &TotalCountDeltas, &AddGroupDelta]
+	auto AddInterval =
+		[&TotalByteDeltas, &TotalCountDeltas, &AddGroupDelta]
 		(int32 GroupIndex, int32 FirstIndex, int32 LastIndex, uint64 Size)
-	{
-		const int64 SignedSize = static_cast<int64>(Size);
-		AddGroupDelta(GroupIndex, FirstIndex, SignedSize, 1);
-		AddGroupDelta(GroupIndex, LastIndex + 1, -SignedSize, -1);
-		TotalByteDeltas[FirstIndex] += SignedSize;
-		TotalByteDeltas[LastIndex + 1] -= SignedSize;
-		TotalCountDeltas[FirstIndex] += 1;
-		TotalCountDeltas[LastIndex + 1] -= 1;
-	};
+		{
+			const int64 SignedSize = static_cast<int64>(Size);
+			AddGroupDelta(GroupIndex, FirstIndex, SignedSize, 1);
+			AddGroupDelta(GroupIndex, LastIndex + 1, -SignedSize, -1);
+			TotalByteDeltas[FirstIndex] += SignedSize;
+			TotalByteDeltas[LastIndex + 1] -= SignedSize;
+			TotalCountDeltas[FirstIndex] += 1;
+			TotalCountDeltas[LastIndex + 1] -= 1;
+		};
 
 	const double FirstTime = Params.Times[0];
 	const double LastTime = Params.Times.Last();
@@ -1995,10 +2032,16 @@ FPackageMemorySeriesResult FInsightsTraceSession::RunPackageMemorySeriesQuery(co
 		uint32 PeakLiveAllocs = 0;
 		Provider->EnumerateTimeline(TraceServices::IAllocationsProvider::ETimelineU32::AllocEvents,
 			RangeStartIndex, RangeEndIndex,
-			[&AllocEvents](double, double, uint32 Value) { AllocEvents += Value; });
+			[&AllocEvents](double, double, uint32 Value)
+			{
+				AllocEvents += Value;
+			});
 		Provider->EnumerateTimeline(TraceServices::IAllocationsProvider::ETimelineU32::MaxLiveAllocations,
 			RangeStartIndex, RangeEndIndex,
-			[&PeakLiveAllocs](double, double, uint32 Value) { PeakLiveAllocs = FMath::Max(PeakLiveAllocs, Value); });
+			[&PeakLiveAllocs](double, double, uint32 Value)
+			{
+				PeakLiveAllocs = FMath::Max(PeakLiveAllocs, Value);
+			});
 
 		const uint64 LifetimeWork = AllocEvents * UE::InsightsMCP::MemoryDefaults::SeriesHistoricalScanWeight + PeakLiveAllocs;
 		const uint64 SampledWork = static_cast<uint64>(NumSamples) * PeakLiveAllocs;
@@ -2021,36 +2064,37 @@ FPackageMemorySeriesResult FInsightsTraceSession::RunPackageMemorySeriesQuery(co
 		// starting exactly at Times[0], which the AaB pass drops to keep the sets disjoint.
 		// Intervals map onto the grid with the comparison aAf uses, so every sample matches
 		// RunPackageMemoryQuery at that time.
-		auto Bucket = [&Resolver, &Params, NumSamples, &Out, &AddInterval]
+		auto Bucket =
+			[&Resolver, &Params, NumSamples, &Out, &AddInterval]
 			(const TraceServices::IAllocationsProvider::FAllocation& Alloc)
-		{
-			const uint32 MetadataId = Alloc.GetMetadataId();
-			if (MetadataId == TraceServices::IMetadataProvider::InvalidMetadataId)
 			{
-				return;
-			}
-			const int32 GroupIndex = Resolver.Resolve(Alloc.GetAllocThreadId(), MetadataId);
-			if (GroupIndex == INDEX_NONE)
-			{
-				return;
-			}
+				const uint32 MetadataId = Alloc.GetMetadataId();
+				if (MetadataId == TraceServices::IMetadataProvider::InvalidMetadataId)
+				{
+					return;
+				}
+				const int32 GroupIndex = Resolver.Resolve(Alloc.GetAllocThreadId(), MetadataId);
+				if (GroupIndex == INDEX_NONE)
+				{
+					return;
+				}
 
-			// First sample at or after the allocation, last sample at or before the free.
-			// A never-freed allocation carries EndTime = +infinity and runs to the end.
-			const int32 FirstIndex = Algo::LowerBound(Params.Times, Alloc.GetStartTime());
-			if (FirstIndex >= NumSamples)
-			{
-				return;
-			}
-			const int32 LastIndex = Algo::UpperBound(Params.Times, Alloc.GetEndTime()) - 1;
-			if (LastIndex < FirstIndex)
-			{
-				return;
-			}
+				// First sample at or after the allocation, last sample at or before the free.
+				// A never-freed allocation carries EndTime = +infinity and runs to the end.
+				const int32 FirstIndex = Algo::LowerBound(Params.Times, Alloc.GetStartTime());
+				if (FirstIndex >= NumSamples)
+				{
+					return;
+				}
+				const int32 LastIndex = Algo::UpperBound(Params.Times, Alloc.GetEndTime()) - 1;
+				if (LastIndex < FirstIndex)
+				{
+					return;
+				}
 
-			Out.MatchedAllocCount += 1;
-			AddInterval(GroupIndex, FirstIndex, LastIndex, Alloc.GetSize());
-		};
+				Out.MatchedAllocCount += 1;
+				AddInterval(GroupIndex, FirstIndex, LastIndex, Alloc.GetSize());
+			};
 
 		TraceServices::IAllocationsProvider::FQueryParams ResidentParams;
 		ResidentParams.Rule = TraceServices::IAllocationsProvider::EQueryRule::aAf;
@@ -2073,7 +2117,8 @@ FPackageMemorySeriesResult FInsightsTraceSession::RunPackageMemorySeriesQuery(co
 			BornParams.TimeD = 0.0;
 			bCompleted = VisitQueryAllocations(*Provider, *MetaProvider, BornParams, DeadlineSeconds,
 				Out.ScannedAllocCount,
-				[&Bucket, FirstTime](const TraceServices::IAllocationsProvider::FAllocation& Alloc)
+				[&Bucket, FirstTime]
+				(const TraceServices::IAllocationsProvider::FAllocation& Alloc)
 				{
 					if (Alloc.GetStartTime() <= FirstTime)
 					{
@@ -2103,7 +2148,8 @@ FPackageMemorySeriesResult FInsightsTraceSession::RunPackageMemorySeriesQuery(co
 
 			bCompleted = VisitQueryAllocations(*Provider, *MetaProvider, SampleParams, DeadlineSeconds,
 				Out.ScannedAllocCount,
-				[&Resolver, &Current, &Out](const TraceServices::IAllocationsProvider::FAllocation& Alloc)
+				[&Resolver, &Current, &Out]
+				(const TraceServices::IAllocationsProvider::FAllocation& Alloc)
 				{
 					const uint32 MetadataId = Alloc.GetMetadataId();
 					if (MetadataId == TraceServices::IMetadataProvider::InvalidMetadataId)
@@ -2201,6 +2247,7 @@ FPackageMemorySeriesResult FInsightsTraceSession::RunPackageMemorySeriesQuery(co
 		{
 			continue;
 		}
+
 		// Lifetime mode appends out of order (one allocation touches two sample indices);
 		// Sampled mode is already ascending.
 		Deltas.Sort([](const FGroupDelta& A, const FGroupDelta& B) { return A.SampleIndex < B.SampleIndex; });
@@ -2335,7 +2382,7 @@ FAssetLoadRequestResult FInsightsTraceSession::GetAssetLoadRequests(
 	// CreateRequestsTable takes an inclusive [IntervalStart, IntervalEnd] range.
 	const double Duration = SessionMetadata.TraceDurationSeconds;
 	double Start = (StartTime < 0.0) ? 0.0 : StartTime;
-	double End = (EndTime < 0.0) ? (Duration > 0.0 ? Duration : TNumericLimits<double>::Max()) : EndTime;
+	double End = (EndTime < 0.0) ? (Duration > 0.0 ? Duration : std::numeric_limits<double>::max()) : EndTime;
 	if (End < Start)
 	{
 		Swap(Start, End);
@@ -2441,35 +2488,39 @@ FAssetLoadRequestResult FInsightsTraceSession::GetAssetLoadRequests(
 	// keeps the largest/longest rows.
 	if (SortBy == TEXT("serialized_size"))
 	{
-		Out.Requests.Sort([](const FAssetLoadRequest& A, const FAssetLoadRequest& B)
-		{
-			return A.SerializedSize > B.SerializedSize;
-		});
+		Out.Requests.Sort(
+			[](const FAssetLoadRequest& A, const FAssetLoadRequest& B)
+			{
+				return A.SerializedSize > B.SerializedSize;
+			});
 	}
 	else if (SortBy == TEXT("duration"))
 	{
-		Out.Requests.Sort([](const FAssetLoadRequest& A, const FAssetLoadRequest& B)
-		{
-			if (A.bUnterminated != B.bUnterminated)
+		Out.Requests.Sort(
+			[](const FAssetLoadRequest& A, const FAssetLoadRequest& B)
 			{
-				return !A.bUnterminated;
-			}
-			return A.Duration > B.Duration;
-		});
+				if (A.bUnterminated != B.bUnterminated)
+				{
+					return !A.bUnterminated;
+				}
+				return A.Duration > B.Duration;
+			});
 	}
 	else if (SortBy == TEXT("package_count"))
 	{
-		Out.Requests.Sort([](const FAssetLoadRequest& A, const FAssetLoadRequest& B)
-		{
-			return A.PackageCount > B.PackageCount;
-		});
+		Out.Requests.Sort(
+			[](const FAssetLoadRequest& A, const FAssetLoadRequest& B)
+			{
+				return A.PackageCount > B.PackageCount;
+			});
 	}
 	else // default: start_time ascending
 	{
-		Out.Requests.Sort([](const FAssetLoadRequest& A, const FAssetLoadRequest& B)
-		{
-			return A.StartTime < B.StartTime;
-		});
+		Out.Requests.Sort(
+			[](const FAssetLoadRequest& A, const FAssetLoadRequest& B)
+			{
+				return A.StartTime < B.StartTime;
+			});
 	}
 
 	if (TopN > 0 && Out.Requests.Num() > TopN)
@@ -2515,44 +2566,49 @@ FNetStatsResult FInsightsTraceSession::GetNetStats(int32 ConnectionIndex, const 
 
 	// Build EventTypeIndex -> resolved display name so aggregation rows can be labeled.
 	TArray<FString> EventTypeNames;
-	Provider->ReadEventTypes([&EventTypeNames, Provider](const TraceServices::FNetProfilerEventType* Types, uint64 Count)
-	{
-		EventTypeNames.SetNum(static_cast<int32>(Count));
-		for (uint64 Index = 0; Index < Count; ++Index)
+	Provider->ReadEventTypes(
+		[&EventTypeNames, Provider]
+		(const TraceServices::FNetProfilerEventType* Types, uint64 Count)
 		{
-			const TraceServices::FNetProfilerEventType& EventType = Types[Index];
-			FString Name;
-			Provider->ReadName(EventType.NameIndex, [&Name](const TraceServices::FNetProfilerName& InName)
+			EventTypeNames.SetNum(static_cast<int32>(Count));
+			for (uint64 Index = 0; Index < Count; ++Index)
 			{
-				Name = InName.Name ? FString(InName.Name) : FString();
-			});
-			const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
-			if (EventTypeNames.IsValidIndex(EventTypeIndex))
-			{
-				EventTypeNames[EventTypeIndex] = MoveTemp(Name);
+				const TraceServices::FNetProfilerEventType& EventType = Types[Index];
+				FString Name;
+				Provider->ReadName(EventType.NameIndex,
+					[&Name](const TraceServices::FNetProfilerName& InName)
+					{
+						Name = InName.Name ? FString(InName.Name) : FString();
+					});
+				const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
+				if (EventTypeNames.IsValidIndex(EventTypeIndex))
+				{
+					EventTypeNames[EventTypeIndex] = MoveTemp(Name);
+				}
 			}
-		}
-	});
+		});
 
-	auto ResolveEventName = [&EventTypeNames](uint32 EventTypeIndex) -> FString
-	{
-		const int32 Index = static_cast<int32>(EventTypeIndex);
-		if (EventTypeNames.IsValidIndex(Index) && !EventTypeNames[Index].IsEmpty())
+	auto ResolveEventName =
+		[&EventTypeNames](uint32 EventTypeIndex) -> FString
 		{
-			return EventTypeNames[Index];
-		}
-		return FString::Printf(TEXT("EventType_%u"), EventTypeIndex);
-	};
+			const int32 Index = static_cast<int32>(EventTypeIndex);
+			if (EventTypeNames.IsValidIndex(Index) && !EventTypeNames[Index].IsEmpty())
+			{
+				return EventTypeNames[Index];
+			}
+			return FString::Printf(TEXT("EventType_%u"), EventTypeIndex);
+		};
 
-	Provider->ReadGameInstances([&Out](const TraceServices::FNetProfilerGameInstance& GameInstance)
-	{
-		FNetGameInstanceInfo Info;
-		Info.Index = GameInstance.GameInstanceIndex;
-		Info.Name = GameInstance.InstanceName ? FString(GameInstance.InstanceName) : FString();
-		Info.bIsServer = GameInstance.bIsServer;
-		Info.bIsIrisReplication = GameInstance.bIsUsingIrisReplication;
-		Out.GameInstances.Add(MoveTemp(Info));
-	});
+	Provider->ReadGameInstances(
+		[&Out](const TraceServices::FNetProfilerGameInstance& GameInstance)
+		{
+			FNetGameInstanceInfo Info;
+			Info.Index = GameInstance.GameInstanceIndex;
+			Info.Name = GameInstance.InstanceName ? FString(GameInstance.InstanceName) : FString();
+			Info.bIsServer = GameInstance.bIsServer;
+			Info.bIsIrisReplication = GameInstance.bIsUsingIrisReplication;
+			Out.GameInstances.Add(MoveTemp(Info));
+		});
 
 	// Connections are enumerated per game instance. Track the busiest connection in the
 	// requested mode so a negative ConnectionIndex can auto-select it.
@@ -2560,27 +2616,28 @@ FNetStatsResult FInsightsTraceSession::GetNetStats(int32 ConnectionIndex, const 
 	uint32 BestConnectionPackets = 0;
 	for (const FNetGameInstanceInfo& GameInstance : Out.GameInstances)
 	{
-		Provider->ReadConnections(GameInstance.Index, [&](const TraceServices::FNetProfilerConnection& Connection)
-		{
-			FNetConnectionInfo Info;
-			Info.Index = Connection.ConnectionIndex;
-			Info.GameInstanceIndex = Connection.GameInstanceIndex;
-			Info.Name = Connection.Name ? FString(Connection.Name) : FString();
-			Info.Address = Connection.AddressString ? FString(Connection.AddressString) : FString();
-			Info.bHasIncoming = Connection.bHasIncomingData != 0;
-			Info.bHasOutgoing = Connection.bHasOutgoingData != 0;
-			Info.IncomingPacketCount = Provider->GetPacketCount(Connection.ConnectionIndex, TraceServices::Incoming);
-			Info.OutgoingPacketCount = Provider->GetPacketCount(Connection.ConnectionIndex, TraceServices::Outgoing);
-
-			const uint32 PacketsForMode = bIncoming ? Info.IncomingPacketCount : Info.OutgoingPacketCount;
-			if (PacketsForMode > BestConnectionPackets)
+		Provider->ReadConnections(GameInstance.Index,
+			[&](const TraceServices::FNetProfilerConnection& Connection)
 			{
-				BestConnectionPackets = PacketsForMode;
-				BestConnection = static_cast<int32>(Connection.ConnectionIndex);
-			}
+				FNetConnectionInfo Info;
+				Info.Index = Connection.ConnectionIndex;
+				Info.GameInstanceIndex = Connection.GameInstanceIndex;
+				Info.Name = Connection.Name ? FString(Connection.Name) : FString();
+				Info.Address = Connection.AddressString ? FString(Connection.AddressString) : FString();
+				Info.bHasIncoming = Connection.bHasIncomingData != 0;
+				Info.bHasOutgoing = Connection.bHasOutgoingData != 0;
+				Info.IncomingPacketCount = Provider->GetPacketCount(Connection.ConnectionIndex, TraceServices::Incoming);
+				Info.OutgoingPacketCount = Provider->GetPacketCount(Connection.ConnectionIndex, TraceServices::Outgoing);
 
-			Out.Connections.Add(MoveTemp(Info));
-		});
+				const uint32 PacketsForMode = bIncoming ? Info.IncomingPacketCount : Info.OutgoingPacketCount;
+				if (PacketsForMode > BestConnectionPackets)
+				{
+					BestConnectionPackets = PacketsForMode;
+					BestConnection = static_cast<int32>(Connection.ConnectionIndex);
+				}
+
+				Out.Connections.Add(MoveTemp(Info));
+			});
 	}
 
 	int32 TargetConnection = (ConnectionIndex < 0) ? BestConnection : ConnectionIndex;
@@ -2635,10 +2692,12 @@ FNetStatsResult FInsightsTraceSession::GetNetStats(int32 ConnectionIndex, const 
 		}
 	}
 
-	Out.TopEventTypes.Sort([](const FNetEventTypeStat& A, const FNetEventTypeStat& B)
-	{
-		return A.TotalBits > B.TotalBits;
-	});
+	Out.TopEventTypes.Sort(
+		[](const FNetEventTypeStat& A, const FNetEventTypeStat& B)
+		{
+			return A.TotalBits > B.TotalBits;
+		});
+
 	if (Out.TopEventTypes.Num() > TopN)
 	{
 		Out.TopEventTypes.SetNum(TopN);
@@ -2699,52 +2758,66 @@ FNetHitchesResult FInsightsTraceSession::GetNetHitches(const FString& Mode, doub
 
 	// EventTypeIndex -> name, for labeling the biggest-write events.
 	TArray<FString> EventTypeNames;
-	Provider->ReadEventTypes([&EventTypeNames, Provider](const TraceServices::FNetProfilerEventType* Types, uint64 Count)
-	{
-		EventTypeNames.SetNum(static_cast<int32>(Count));
-		for (uint64 Index = 0; Index < Count; ++Index)
+	Provider->ReadEventTypes(
+		[&EventTypeNames, Provider]
+		(const TraceServices::FNetProfilerEventType* Types, uint64 Count)
 		{
-			const TraceServices::FNetProfilerEventType& EventType = Types[Index];
-			FString Name;
-			Provider->ReadName(EventType.NameIndex, [&Name](const TraceServices::FNetProfilerName& InName)
+			EventTypeNames.SetNum(static_cast<int32>(Count));
+			for (uint64 Index = 0; Index < Count; ++Index)
 			{
-				Name = InName.Name ? FString(InName.Name) : FString();
-			});
-			const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
-			if (EventTypeNames.IsValidIndex(EventTypeIndex))
-			{
-				EventTypeNames[EventTypeIndex] = MoveTemp(Name);
+				const TraceServices::FNetProfilerEventType& EventType = Types[Index];
+				FString Name;
+				Provider->ReadName(EventType.NameIndex,
+					[&Name](const TraceServices::FNetProfilerName& InName)
+					{
+						Name = InName.Name ? FString(InName.Name) : FString();
+					});
+				const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
+				if (EventTypeNames.IsValidIndex(EventTypeIndex))
+				{
+					EventTypeNames[EventTypeIndex] = MoveTemp(Name);
+				}
 			}
-		}
-	});
-	auto ResolveEventName = [&EventTypeNames](uint32 EventTypeIndex) -> FString
-	{
-		const int32 Index = static_cast<int32>(EventTypeIndex);
-		if (EventTypeNames.IsValidIndex(Index) && !EventTypeNames[Index].IsEmpty())
-		{
-			return EventTypeNames[Index];
-		}
-		return FString::Printf(TEXT("EventType_%u"), EventTypeIndex);
-	};
+		});
 
-	struct FConnectionRef { uint32 Index = 0; uint32 GameInstance = 0; FString Name; FString Address; };
+	auto ResolveEventName =
+		[&EventTypeNames](uint32 EventTypeIndex) -> FString
+		{
+			const int32 Index = static_cast<int32>(EventTypeIndex);
+			if (EventTypeNames.IsValidIndex(Index) && !EventTypeNames[Index].IsEmpty())
+			{
+				return EventTypeNames[Index];
+			}
+			return FString::Printf(TEXT("EventType_%u"), EventTypeIndex);
+		};
+
+	struct FConnectionRef
+	{
+		uint32 Index = 0;
+		uint32 GameInstance = 0;
+		FString Name;
+		FString Address;
+	};
 	TArray<FConnectionRef> ConnRefs;
 	TArray<uint32> GameInstanceIndices;
-	Provider->ReadGameInstances([&GameInstanceIndices](const TraceServices::FNetProfilerGameInstance& GameInstance)
-	{
-		GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
-	});
+	Provider->ReadGameInstances(
+		[&GameInstanceIndices]
+		(const TraceServices::FNetProfilerGameInstance& GameInstance)
+		{
+			GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
+		});
 	for (uint32 GameInstanceIndex : GameInstanceIndices)
 	{
-		Provider->ReadConnections(GameInstanceIndex, [&ConnRefs](const TraceServices::FNetProfilerConnection& Connection)
-		{
-			FConnectionRef Ref;
-			Ref.Index = Connection.ConnectionIndex;
-			Ref.GameInstance = Connection.GameInstanceIndex;
-			Ref.Name = Connection.Name ? FString(Connection.Name) : FString();
-			Ref.Address = Connection.AddressString ? FString(Connection.AddressString) : FString();
-			ConnRefs.Add(MoveTemp(Ref));
-		});
+		Provider->ReadConnections(GameInstanceIndex,
+			[&ConnRefs](const TraceServices::FNetProfilerConnection& Connection)
+			{
+				FConnectionRef Ref;
+				Ref.Index = Connection.ConnectionIndex;
+				Ref.GameInstance = Connection.GameInstanceIndex;
+				Ref.Name = Connection.Name ? FString(Connection.Name) : FString();
+				Ref.Address = Connection.AddressString ? FString(Connection.AddressString) : FString();
+				ConnRefs.Add(MoveTemp(Ref));
+			});
 	}
 
 	for (const FConnectionRef& ConnRef : ConnRefs)
@@ -2776,7 +2849,7 @@ FNetHitchesResult FInsightsTraceSession::GetNetHitches(const FString& Mode, doub
 		uint64 WireSum = 0;
 		uint32 Dropped = 0;
 		uint32 Unknown = 0;
-		double MinTime = TNumericLimits<double>::Max();
+		double MinTime = std::numeric_limits<double>::max();
 
 		Provider->EnumeratePackets(ConnRef.Index, ConnMode, 0, PacketCount - 1,
 			[&](const TraceServices::FNetProfilerPacket& Packet)
@@ -2812,15 +2885,16 @@ FNetHitchesResult FInsightsTraceSession::GetNetHitches(const FString& Mode, doub
 			Sizes.Add(PacketSample.Bytes);
 		}
 		Sizes.Sort();
-		auto Percentile = [&Sizes](double Percent) -> uint32
-		{
-			if (Sizes.Num() == 0)
+		auto Percentile =
+			[&Sizes](double Percent) -> uint32
 			{
-				return 0;
-			}
-			const int32 Idx = FMath::Clamp(static_cast<int32>(FMath::FloorToInt(Percent / 100.0 * (Sizes.Num() - 1))), 0, Sizes.Num() - 1);
-			return Sizes[Idx];
-		};
+				if (Sizes.Num() == 0)
+				{
+					return 0;
+				}
+				const int32 Idx = FMath::Clamp(static_cast<int32>(FMath::FloorToInt(Percent / 100.0 * (Sizes.Num() - 1))), 0, Sizes.Num() - 1);
+				return Sizes[Idx];
+			};
 		ConnectionHitches.P50Bytes = Percentile(50.0);
 		ConnectionHitches.P95Bytes = Percentile(95.0);
 		ConnectionHitches.P99Bytes = Percentile(99.0);
@@ -2841,7 +2915,7 @@ FNetHitchesResult FInsightsTraceSession::GetNetHitches(const FString& Mode, doub
 			ConnectionHitches.TopPackets.Add(MoveTemp(Spike));
 		}
 
-		if (Packets.Num() > 0 && MinTime < TNumericLimits<double>::Max())
+		if (Packets.Num() > 0 && MinTime < std::numeric_limits<double>::max())
 		{
 			TMap<int64, FNetBandwidthWindow> Bins;
 			for (const FPacketSample& PacketSample : Packets)
@@ -2941,21 +3015,24 @@ FNetObjectCostsResult FInsightsTraceSession::GetNetObjectCosts(int32 ConnectionI
 		int32 BestConnection = INDEX_NONE;
 		uint32 BestPackets = 0;
 		TArray<uint32> GameInstanceIndices;
-		Provider->ReadGameInstances([&GameInstanceIndices](const TraceServices::FNetProfilerGameInstance& GameInstance)
-		{
-			GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
-		});
+		Provider->ReadGameInstances(
+			[&GameInstanceIndices]
+			(const TraceServices::FNetProfilerGameInstance& GameInstance)
+			{
+				GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
+			});
 		for (uint32 GameInstanceIndex : GameInstanceIndices)
 		{
-			Provider->ReadConnections(GameInstanceIndex, [&](const TraceServices::FNetProfilerConnection& Connection)
-			{
-				const uint32 Packets = Provider->GetPacketCount(Connection.ConnectionIndex, ConnMode);
-				if (Packets > BestPackets)
+			Provider->ReadConnections(GameInstanceIndex,
+				[&](const TraceServices::FNetProfilerConnection& Connection)
 				{
-					BestPackets = Packets;
-					BestConnection = static_cast<int32>(Connection.ConnectionIndex);
-				}
-			});
+					const uint32 Packets = Provider->GetPacketCount(Connection.ConnectionIndex, ConnMode);
+					if (Packets > BestPackets)
+					{
+						BestPackets = Packets;
+						BestConnection = static_cast<int32>(Connection.ConnectionIndex);
+					}
+				});
 		}
 		TargetConnection = BestConnection;
 	}
@@ -2990,10 +3067,11 @@ FNetObjectCostsResult FInsightsTraceSession::GetNetObjectCosts(int32 ConnectionI
 				continue;
 			}
 			FNetTypeStat Stat;
-			Provider->ReadName(Row->TypeNameIndex, [&Stat](const TraceServices::FNetProfilerName& InName)
-			{
-				Stat.Name = InName.Name ? FString(InName.Name) : FString();
-			});
+			Provider->ReadName(Row->TypeNameIndex,
+				[&Stat](const TraceServices::FNetProfilerName& InName)
+				{
+					Stat.Name = InName.Name ? FString(InName.Name) : FString();
+				});
 			Stat.PollCount = Row->PollCount;
 			Stat.WriteCount = Row->WriteCount;
 			Stat.WriteBits = Row->WriteBits;
@@ -3043,28 +3121,31 @@ FNetHugeObjectsResult FInsightsTraceSession::GetNetHugeObjects(int32 ConnectionI
 	// EventTypeIndex -> name, and the set of event-type indices named "HugeObjectState".
 	TArray<FString> EventTypeNames;
 	TSet<uint32> HugeTypeIndices;
-	Provider->ReadEventTypes([&EventTypeNames, &HugeTypeIndices, Provider](const TraceServices::FNetProfilerEventType* Types, uint64 Count)
-	{
-		EventTypeNames.SetNum(static_cast<int32>(Count));
-		for (uint64 Index = 0; Index < Count; ++Index)
+	Provider->ReadEventTypes(
+		[&EventTypeNames, &HugeTypeIndices, Provider]
+		(const TraceServices::FNetProfilerEventType* Types, uint64 Count)
 		{
-			const TraceServices::FNetProfilerEventType& EventType = Types[Index];
-			FString Name;
-			Provider->ReadName(EventType.NameIndex, [&Name](const TraceServices::FNetProfilerName& InName)
+			EventTypeNames.SetNum(static_cast<int32>(Count));
+			for (uint64 Index = 0; Index < Count; ++Index)
 			{
-				Name = InName.Name ? FString(InName.Name) : FString();
-			});
-			const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
-			if (EventTypeNames.IsValidIndex(EventTypeIndex))
-			{
-				if (Name == TEXT("HugeObjectState"))
+				const TraceServices::FNetProfilerEventType& EventType = Types[Index];
+				FString Name;
+				Provider->ReadName(EventType.NameIndex,
+					[&Name](const TraceServices::FNetProfilerName& InName)
+					{
+						Name = InName.Name ? FString(InName.Name) : FString();
+					});
+				const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
+				if (EventTypeNames.IsValidIndex(EventTypeIndex))
 				{
-					HugeTypeIndices.Add(EventType.EventTypeIndex);
+					if (Name == TEXT("HugeObjectState"))
+					{
+						HugeTypeIndices.Add(EventType.EventTypeIndex);
+					}
+					EventTypeNames[EventTypeIndex] = MoveTemp(Name);
 				}
-				EventTypeNames[EventTypeIndex] = MoveTemp(Name);
 			}
-		}
-	});
+		});
 
 	// Resolve the target connection and its game instance (busiest in mode when negative).
 	int32 TargetConnection = ConnectionIndex;
@@ -3074,34 +3155,37 @@ FNetHugeObjectsResult FInsightsTraceSession::GetNetHugeObjects(int32 ConnectionI
 		int32 BestConnection = INDEX_NONE;
 		uint32 BestPackets = 0;
 		TArray<uint32> GameInstanceIndices;
-		Provider->ReadGameInstances([&GameInstanceIndices](const TraceServices::FNetProfilerGameInstance& GameInstance)
-		{
-			GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
-		});
+		Provider->ReadGameInstances(
+			[&GameInstanceIndices]
+			(const TraceServices::FNetProfilerGameInstance& GameInstance)
+			{
+				GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
+			});
 		for (uint32 GameInstanceIndex : GameInstanceIndices)
 		{
-			Provider->ReadConnections(GameInstanceIndex, [&](const TraceServices::FNetProfilerConnection& Connection)
-			{
-				if (ConnectionIndex >= 0)
+			Provider->ReadConnections(GameInstanceIndex,
+				[&](const TraceServices::FNetProfilerConnection& Connection)
 				{
-					if (static_cast<int32>(Connection.ConnectionIndex) == ConnectionIndex)
+					if (ConnectionIndex >= 0)
 					{
-						TargetGameInstance = Connection.GameInstanceIndex;
-						bFoundConnection = true;
+						if (static_cast<int32>(Connection.ConnectionIndex) == ConnectionIndex)
+						{
+							TargetGameInstance = Connection.GameInstanceIndex;
+							bFoundConnection = true;
+						}
 					}
-				}
-				else
-				{
-					const uint32 Packets = Provider->GetPacketCount(Connection.ConnectionIndex, ConnMode);
-					if (Packets > BestPackets)
+					else
 					{
-						BestPackets = Packets;
-						BestConnection = static_cast<int32>(Connection.ConnectionIndex);
-						TargetGameInstance = Connection.GameInstanceIndex;
-						bFoundConnection = true;
+						const uint32 Packets = Provider->GetPacketCount(Connection.ConnectionIndex, ConnMode);
+						if (Packets > BestPackets)
+						{
+							BestPackets = Packets;
+							BestConnection = static_cast<int32>(Connection.ConnectionIndex);
+							TargetGameInstance = Connection.GameInstanceIndex;
+							bFoundConnection = true;
+						}
 					}
-				}
-			});
+				});
 		}
 		if (ConnectionIndex < 0)
 		{
@@ -3125,35 +3209,55 @@ FNetHugeObjectsResult FInsightsTraceSession::GetNetHugeObjects(int32 ConnectionI
 	}
 
 	// Cache: ObjectInstanceIndex -> resolved {name, NetObjectId}.
-	struct FObjectInfo { FString Name; uint64 NetId = 0; };
-	TMap<uint32, FObjectInfo> ObjectCache;
-	auto ResolveObject = [&](uint32 ObjectInstanceIndex) -> const FObjectInfo&
+	struct FObjectInfo
 	{
-		if (const FObjectInfo* Cached = ObjectCache.Find(ObjectInstanceIndex))
-		{
-			return *Cached;
-		}
-		FObjectInfo Info;
-		Provider->ReadObject(TargetGameInstance, ObjectInstanceIndex, [&Info, Provider](const TraceServices::FNetProfilerObjectInstance& Object)
-		{
-			Info.NetId = Object.NetObjectId;
-			Provider->ReadName(Object.NameIndex, [&Info](const TraceServices::FNetProfilerName& InName)
-			{
-				Info.Name = InName.Name ? FString(InName.Name) : FString();
-			});
-		});
-		if (Info.Name.IsEmpty())
-		{
-			Info.Name = FString::Printf(TEXT("Object_%u"), ObjectInstanceIndex);
-		}
-		return ObjectCache.Add(ObjectInstanceIndex, MoveTemp(Info));
+		FString Name;
+		uint64 NetId = 0;
 	};
+	TMap<uint32, FObjectInfo> ObjectCache;
+	auto ResolveObject =
+		[&](uint32 ObjectInstanceIndex) -> const FObjectInfo&
+		{
+			if (const FObjectInfo* Cached = ObjectCache.Find(ObjectInstanceIndex))
+			{
+				return *Cached;
+			}
+			FObjectInfo Info;
+			Provider->ReadObject(TargetGameInstance, ObjectInstanceIndex,
+				[&Info, Provider]
+				(const TraceServices::FNetProfilerObjectInstance& Object)
+				{
+					Info.NetId = Object.NetObjectId;
+					Provider->ReadName(Object.NameIndex,
+						[&Info](const TraceServices::FNetProfilerName& InName)
+						{
+							Info.Name = InName.Name ? FString(InName.Name) : FString();
+						});
+				});
+			if (Info.Name.IsEmpty())
+			{
+				Info.Name = FString::Printf(TEXT("Object_%u"), ObjectInstanceIndex);
+			}
+			return ObjectCache.Add(ObjectInstanceIndex, MoveTemp(Info));
+		};
 
 	// Aggregation keyed by object class name.
-	struct FObjectAggregate { uint64 Count = 0; uint64 Bits = 0; uint32 MaxBits = 0; TSet<uint64> NetIds; };
+	struct FObjectAggregate
+	{
+		uint64 Count = 0;
+		uint64 Bits = 0;
+		uint32 MaxBits = 0;
+		TSet<uint64> NetIds;
+	};
 	TMap<FString, FObjectAggregate> ByObject;
 
-	struct FContentEvent { uint32 StartPos = 0; uint32 EndPos = 0; uint32 TypeIndex = 0; uint32 ObjectIndex = 0; };
+	struct FContentEvent
+	{
+		uint32 StartPos = 0;
+		uint32 EndPos = 0;
+		uint32 TypeIndex = 0;
+		uint32 ObjectIndex = 0;
+	};
 	TArray<FContentEvent> Events;
 
 	for (uint32 PacketIndex = 0; PacketIndex < PacketCount; ++PacketIndex)
@@ -3266,6 +3370,10 @@ FNetHugeBreakdownResult FInsightsTraceSession::GetNetHugeObjectBreakdown(int32 C
 	{
 		Depth = 1;
 	}
+	if (Depth > UE::InsightsMCP::NetDefaults::MadDepth)
+	{
+		Depth = UE::InsightsMCP::NetDefaults::MadDepth;
+	}
 
 	const bool bIncoming = Mode.Equals(TEXT("incoming"), ESearchCase::IgnoreCase);
 	const TraceServices::ENetProfilerConnectionMode ConnMode = bIncoming ? TraceServices::Incoming : TraceServices::Outgoing;
@@ -3284,37 +3392,42 @@ FNetHugeBreakdownResult FInsightsTraceSession::GetNetHugeObjectBreakdown(int32 C
 	// EventTypeIndex -> name, plus the set of "HugeObjectState" type indices.
 	TArray<FString> EventTypeNames;
 	TSet<uint32> HugeTypeIndices;
-	Provider->ReadEventTypes([&EventTypeNames, &HugeTypeIndices, Provider](const TraceServices::FNetProfilerEventType* Types, uint64 Count)
-	{
-		EventTypeNames.SetNum(static_cast<int32>(Count));
-		for (uint64 Index = 0; Index < Count; ++Index)
+	Provider->ReadEventTypes(
+		[&EventTypeNames, &HugeTypeIndices, Provider]
+		(const TraceServices::FNetProfilerEventType* Types, uint64 Count)
 		{
-			const TraceServices::FNetProfilerEventType& EventType = Types[Index];
-			FString Name;
-			Provider->ReadName(EventType.NameIndex, [&Name](const TraceServices::FNetProfilerName& InName)
+			EventTypeNames.SetNum(static_cast<int32>(Count));
+			for (uint64 Index = 0; Index < Count; ++Index)
 			{
-				Name = InName.Name ? FString(InName.Name) : FString();
-			});
-			const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
-			if (EventTypeNames.IsValidIndex(EventTypeIndex))
-			{
-				if (Name == TEXT("HugeObjectState"))
+				const TraceServices::FNetProfilerEventType& EventType = Types[Index];
+				FString Name;
+				Provider->ReadName(EventType.NameIndex,
+					[&Name](const TraceServices::FNetProfilerName& InName)
+					{
+						Name = InName.Name ? FString(InName.Name) : FString();
+					});
+				const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
+				if (EventTypeNames.IsValidIndex(EventTypeIndex))
 				{
-					HugeTypeIndices.Add(EventType.EventTypeIndex);
+					if (Name == TEXT("HugeObjectState"))
+					{
+						HugeTypeIndices.Add(EventType.EventTypeIndex);
+					}
+					EventTypeNames[EventTypeIndex] = MoveTemp(Name);
 				}
-				EventTypeNames[EventTypeIndex] = MoveTemp(Name);
 			}
-		}
-	});
-	auto ResolveTypeName = [&EventTypeNames](uint32 TypeIndex) -> FString
-	{
-		const int32 Index = static_cast<int32>(TypeIndex);
-		if (EventTypeNames.IsValidIndex(Index) && !EventTypeNames[Index].IsEmpty())
+		});
+
+	auto ResolveTypeName =
+		[&EventTypeNames](uint32 TypeIndex) -> FString
 		{
-			return EventTypeNames[Index];
-		}
-		return FString::Printf(TEXT("EventType_%u"), TypeIndex);
-	};
+			const int32 Index = static_cast<int32>(TypeIndex);
+			if (EventTypeNames.IsValidIndex(Index) && !EventTypeNames[Index].IsEmpty())
+			{
+				return EventTypeNames[Index];
+			}
+			return FString::Printf(TEXT("EventType_%u"), TypeIndex);
+		};
 
 	int32 TargetConnection = ConnectionIndex;
 	uint32 TargetGameInstance = 0;
@@ -3323,34 +3436,37 @@ FNetHugeBreakdownResult FInsightsTraceSession::GetNetHugeObjectBreakdown(int32 C
 		int32 BestConnection = INDEX_NONE;
 		uint32 BestPackets = 0;
 		TArray<uint32> GameInstanceIndices;
-		Provider->ReadGameInstances([&GameInstanceIndices](const TraceServices::FNetProfilerGameInstance& GameInstance)
-		{
-			GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
-		});
+		Provider->ReadGameInstances(
+			[&GameInstanceIndices]
+			(const TraceServices::FNetProfilerGameInstance& GameInstance)
+			{
+				GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
+			});
 		for (uint32 GameInstanceIndex : GameInstanceIndices)
 		{
-			Provider->ReadConnections(GameInstanceIndex, [&](const TraceServices::FNetProfilerConnection& Connection)
-			{
-				if (ConnectionIndex >= 0)
+			Provider->ReadConnections(GameInstanceIndex,
+				[&](const TraceServices::FNetProfilerConnection& Connection)
 				{
-					if (static_cast<int32>(Connection.ConnectionIndex) == ConnectionIndex)
+					if (ConnectionIndex >= 0)
 					{
-						TargetGameInstance = Connection.GameInstanceIndex;
-						bFoundConnection = true;
+						if (static_cast<int32>(Connection.ConnectionIndex) == ConnectionIndex)
+						{
+							TargetGameInstance = Connection.GameInstanceIndex;
+							bFoundConnection = true;
+						}
 					}
-				}
-				else
-				{
-					const uint32 Packets = Provider->GetPacketCount(Connection.ConnectionIndex, ConnMode);
-					if (Packets > BestPackets)
+					else
 					{
-						BestPackets = Packets;
-						BestConnection = static_cast<int32>(Connection.ConnectionIndex);
-						TargetGameInstance = Connection.GameInstanceIndex;
-						bFoundConnection = true;
+						const uint32 Packets = Provider->GetPacketCount(Connection.ConnectionIndex, ConnMode);
+						if (Packets > BestPackets)
+						{
+							BestPackets = Packets;
+							BestConnection = static_cast<int32>(Connection.ConnectionIndex);
+							TargetGameInstance = Connection.GameInstanceIndex;
+							bFoundConnection = true;
+						}
 					}
-				}
-			});
+				});
 		}
 		if (ConnectionIndex < 0)
 		{
@@ -3375,32 +3491,52 @@ FNetHugeBreakdownResult FInsightsTraceSession::GetNetHugeObjectBreakdown(int32 C
 
 	// ObjectInstanceIndex -> object class name.
 	TMap<uint32, FString> ObjectNameCache;
-	auto ResolveObjectName = [&](uint32 ObjectInstanceIndex) -> const FString&
-	{
-		if (const FString* Cached = ObjectNameCache.Find(ObjectInstanceIndex))
+	auto ResolveObjectName =
+		[&](uint32 ObjectInstanceIndex) -> const FString&
 		{
-			return *Cached;
-		}
-		FString Name;
-		Provider->ReadObject(TargetGameInstance, ObjectInstanceIndex, [&Name, Provider](const TraceServices::FNetProfilerObjectInstance& Object)
-		{
-			Provider->ReadName(Object.NameIndex, [&Name](const TraceServices::FNetProfilerName& InName)
+			if (const FString* Cached = ObjectNameCache.Find(ObjectInstanceIndex))
 			{
-				Name = InName.Name ? FString(InName.Name) : FString();
-			});
-		});
-		if (Name.IsEmpty())
-		{
-			Name = FString::Printf(TEXT("Object_%u"), ObjectInstanceIndex);
-		}
-		return ObjectNameCache.Add(ObjectInstanceIndex, MoveTemp(Name));
-	};
+				return *Cached;
+			}
+			FString Name;
+			Provider->ReadObject(TargetGameInstance, ObjectInstanceIndex,
+				[&Name, Provider]
+				(const TraceServices::FNetProfilerObjectInstance& Object)
+				{
+					Provider->ReadName(Object.NameIndex,
+						[&Name](const TraceServices::FNetProfilerName& InName)
+						{
+							Name = InName.Name ? FString(InName.Name) : FString();
+						});
+				});
+			if (Name.IsEmpty())
+			{
+				Name = FString::Printf(TEXT("Object_%u"), ObjectInstanceIndex);
+			}
+			return ObjectNameCache.Add(ObjectInstanceIndex, MoveTemp(Name));
+		};
 
-	struct FComponentAggregate { uint64 Bits = 0; uint64 Count = 0; };
-	struct FTypeAggregate { uint64 InstanceCount = 0; uint64 TotalBits = 0; TMap<FString, FComponentAggregate> Components; };
+	struct FComponentAggregate
+	{
+		uint64 Bits = 0;
+		uint64 Count = 0;
+	};
+	struct FTypeAggregate
+	{
+		uint64 InstanceCount = 0;
+		uint64 TotalBits = 0;
+		TMap<FString, FComponentAggregate> Components;
+	};
 	TMap<FString, FTypeAggregate> ByType;
 
-	struct FContentEvent { uint32 Start = 0; uint32 End = 0; uint32 TypeIndex = 0; uint32 ObjectIndex = 0; uint8 Level = 0; };
+	struct FContentEvent
+	{
+		uint32 Start = 0;
+		uint32 End = 0;
+		uint32 TypeIndex = 0;
+		uint32 ObjectIndex = 0;
+		int32 Level = 0;
+	};
 	TArray<FContentEvent> Events;
 
 	for (uint32 PacketIndex = 0; PacketIndex < PacketCount; ++PacketIndex)
@@ -3434,7 +3570,9 @@ FNetHugeBreakdownResult FInsightsTraceSession::GetNetHugeObjectBreakdown(int32 C
 				{
 					continue;
 				}
-				if (ContentEvent.Start >= HugeEvent.Start && ContentEvent.End <= HugeEvent.End && &ContentEvent != &HugeEvent)
+				if (ContentEvent.Start >= HugeEvent.Start &&
+					ContentEvent.End <= HugeEvent.End &&
+					&ContentEvent != &HugeEvent)
 				{
 					if (!Object || ContentEvent.Level < Object->Level)
 					{
@@ -3454,14 +3592,16 @@ FNetHugeBreakdownResult FInsightsTraceSession::GetNetHugeObjectBreakdown(int32 C
 			TypeAgg.TotalBits += (Object->End > Object->Start) ? (Object->End - Object->Start) : 0;
 
 			// Aggregate descendants at object.Level + Depth (Depth 1 = components, 2 = properties).
-			const uint8 ChildLevel = static_cast<uint8>(Object->Level + Depth);
+			const int32 ChildLevel = Object->Level + Depth;
 			for (const FContentEvent& ChildEvent : Events)
 			{
 				if (ChildEvent.Level != ChildLevel)
 				{
 					continue;
 				}
-				if (ChildEvent.Start >= Object->Start && ChildEvent.End <= Object->End && &ChildEvent != Object)
+				if (ChildEvent.Start >= Object->Start &&
+					ChildEvent.End <= Object->End &&
+					&ChildEvent != Object)
 				{
 					FComponentAggregate& Comp = TypeAgg.Components.FindOrAdd(ResolveTypeName(ChildEvent.TypeIndex));
 					Comp.Bits += (ChildEvent.End > ChildEvent.Start) ? (ChildEvent.End - ChildEvent.Start) : 0;
@@ -3542,28 +3682,30 @@ FNetEventTimelineResult FInsightsTraceSession::GetNetEventTimeline(int32 Connect
 	TArray<FString> EventTypeNames;
 	TSet<uint32> MatchTypes;
 	TMap<uint32, FNetEventTypeStat> TypeStats;
-	Provider->ReadEventTypes([&](const TraceServices::FNetProfilerEventType* Types, uint64 Count)
-	{
-		EventTypeNames.SetNum(static_cast<int32>(Count));
-		for (uint64 Index = 0; Index < Count; ++Index)
+	Provider->ReadEventTypes(
+		[&](const TraceServices::FNetProfilerEventType* Types, uint64 Count)
 		{
-			const TraceServices::FNetProfilerEventType& EventType = Types[Index];
-			FString Name;
-			Provider->ReadName(EventType.NameIndex, [&Name](const TraceServices::FNetProfilerName& InName)
+			EventTypeNames.SetNum(static_cast<int32>(Count));
+			for (uint64 Index = 0; Index < Count; ++Index)
 			{
-				Name = InName.Name ? FString(InName.Name) : FString();
-			});
-			const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
-			if (EventTypeNames.IsValidIndex(EventTypeIndex))
-			{
-				if (Filter.IsEmpty() || Name.Contains(Filter))
+				const TraceServices::FNetProfilerEventType& EventType = Types[Index];
+				FString Name;
+				Provider->ReadName(EventType.NameIndex,
+					[&Name](const TraceServices::FNetProfilerName& InName)
+					{
+						Name = InName.Name ? FString(InName.Name) : FString();
+					});
+				const int32 EventTypeIndex = static_cast<int32>(EventType.EventTypeIndex);
+				if (EventTypeNames.IsValidIndex(EventTypeIndex))
 				{
-					MatchTypes.Add(EventType.EventTypeIndex);
+					if (Filter.IsEmpty() || Name.Contains(Filter))
+					{
+						MatchTypes.Add(EventType.EventTypeIndex);
+					}
+					EventTypeNames[EventTypeIndex] = MoveTemp(Name);
 				}
-				EventTypeNames[EventTypeIndex] = MoveTemp(Name);
 			}
-		}
-	});
+		});
 
 	// Resolve the target connection (busiest in mode when negative).
 	int32 TargetConnection = ConnectionIndex;
@@ -3572,21 +3714,24 @@ FNetEventTimelineResult FInsightsTraceSession::GetNetEventTimeline(int32 Connect
 		int32 BestConnection = INDEX_NONE;
 		uint32 BestPackets = 0;
 		TArray<uint32> GameInstanceIndices;
-		Provider->ReadGameInstances([&GameInstanceIndices](const TraceServices::FNetProfilerGameInstance& GameInstance)
-		{
-			GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
-		});
+		Provider->ReadGameInstances(
+			[&GameInstanceIndices]
+			(const TraceServices::FNetProfilerGameInstance& GameInstance)
+			{
+				GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
+			});
 		for (uint32 GameInstanceIndex : GameInstanceIndices)
 		{
-			Provider->ReadConnections(GameInstanceIndex, [&](const TraceServices::FNetProfilerConnection& Connection)
-			{
-				const uint32 Packets = Provider->GetPacketCount(Connection.ConnectionIndex, ConnMode);
-				if (Packets > BestPackets)
+			Provider->ReadConnections(GameInstanceIndex,
+				[&](const TraceServices::FNetProfilerConnection& Connection)
 				{
-					BestPackets = Packets;
-					BestConnection = static_cast<int32>(Connection.ConnectionIndex);
-				}
-			});
+					const uint32 Packets = Provider->GetPacketCount(Connection.ConnectionIndex, ConnMode);
+					if (Packets > BestPackets)
+					{
+						BestPackets = Packets;
+						BestConnection = static_cast<int32>(Connection.ConnectionIndex);
+					}
+				});
 		}
 		TargetConnection = BestConnection;
 	}
@@ -3610,17 +3755,18 @@ FNetEventTimelineResult FInsightsTraceSession::GetNetEventTimeline(int32 Connect
 	// the containing packet's timestamp).
 	TArray<double> PacketTimes;
 	PacketTimes.Reserve(PacketCount);
-	double MinTime = TNumericLimits<double>::Max();
-	double MaxTime = TNumericLimits<double>::Lowest();
+	double MinTime = std::numeric_limits<double>::max();
+	double MaxTime = std::numeric_limits<double>::lowest();
 	Provider->EnumeratePackets(TargetConnectionU, ConnMode, 0, PacketCount - 1,
-		[&PacketTimes, &MinTime, &MaxTime](const TraceServices::FNetProfilerPacket& Packet)
+		[&PacketTimes, &MinTime, &MaxTime]
+		(const TraceServices::FNetProfilerPacket& Packet)
 		{
 			PacketTimes.Add(Packet.TimeStamp);
 			MinTime = FMath::Min(MinTime, Packet.TimeStamp);
 			MaxTime = FMath::Max(MaxTime, Packet.TimeStamp);
 		});
-	Out.StartTime = (MinTime == TNumericLimits<double>::Max()) ? 0.0 : MinTime;
-	Out.EndTime = (MaxTime == TNumericLimits<double>::Lowest()) ? 0.0 : MaxTime;
+	Out.StartTime = (MinTime == std::numeric_limits<double>::max()) ? 0.0 : MinTime;
+	Out.EndTime = (MaxTime == std::numeric_limits<double>::lowest()) ? 0.0 : MaxTime;
 
 	// Pass 2: per packet, sum matching content events into the packet's time bin + per-type totals.
 	TMap<int64, FNetEventTimelineBin> Bins;
@@ -3761,34 +3907,37 @@ namespace
 	{
 		const TraceServices::ITimingProfilerTimerReader& TimerReader = Provider.GetTimerReader();
 		TArray<uint32> Stack; // timer index per depth of the event being enumerated
-		Provider.ReadTimeline(TimelineIndex, [&Provider, &TimerReader, &Stack, &OutSelfTimes, StartTime, EndTime](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-		{
-			Timeline.EnumerateEvents(StartTime, EndTime,
-				[&Provider, &TimerReader, &Stack, &OutSelfTimes, StartTime, EndTime](double EventStart, double EventEnd, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event)
+		Provider.ReadTimeline(TimelineIndex,
+			[&Provider, &TimerReader, &Stack, &OutSelfTimes, StartTime, EndTime]
+			(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 			{
-				Stack.SetNum(static_cast<int32>(Depth), EAllowShrinking::No);
-				Stack.Add(Event.TimerIndex);
-				if (Depth == 0)
-				{
-					return TraceServices::EEventEnumerate::Continue;
-				}
-				// Bytecode markers are metadata timers (bit-inverted ids). Resolve them through the provider:
-				// the timer reader's metadata accessors are no-op defaults.
-				const TraceServices::FTimingProfilerTimer* Marker = TimerReader.GetTimer(Provider.GetOriginalTimerIdFromMetadata(Event.TimerIndex));
-				if (!IsVerseMarkerTimer(Marker))
-				{
-					return TraceServices::EEventEnumerate::Continue;
-				}
-				const uint32 FunctionId = Stack[static_cast<int32>(Depth) - 1];
-				if (!IsVerseFunctionTimer(TimerReader.GetTimer(FunctionId)))
-				{
-					return TraceServices::EEventEnumerate::Continue;
-				}
-				const double Seconds = FMath::Max(0.0, FMath::Min(EventEnd, EndTime) - FMath::Max(EventStart, StartTime));
-				AddVerseMarkerSamples(OutSelfTimes.FindOrAdd(FunctionId), *Marker, Seconds, 1);
-				return TraceServices::EEventEnumerate::Continue;
+				Timeline.EnumerateEvents(StartTime, EndTime,
+					[&Provider, &TimerReader, &Stack, &OutSelfTimes, StartTime, EndTime]
+					(double EventStart, double EventEnd, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event)
+					{
+						Stack.SetNum(static_cast<int32>(Depth), EAllowShrinking::No);
+						Stack.Add(Event.TimerIndex);
+						if (Depth == 0)
+						{
+							return TraceServices::EEventEnumerate::Continue;
+						}
+						// Bytecode markers are metadata timers (bit-inverted ids). Resolve them through the provider:
+						// the timer reader's metadata accessors are no-op defaults.
+						const TraceServices::FTimingProfilerTimer* Marker = TimerReader.GetTimer(Provider.GetOriginalTimerIdFromMetadata(Event.TimerIndex));
+						if (!IsVerseMarkerTimer(Marker))
+						{
+							return TraceServices::EEventEnumerate::Continue;
+						}
+						const uint32 FunctionId = Stack[static_cast<int32>(Depth) - 1];
+						if (!IsVerseFunctionTimer(TimerReader.GetTimer(FunctionId)))
+						{
+							return TraceServices::EEventEnumerate::Continue;
+						}
+						const double Seconds = FMath::Max(0.0, FMath::Min(EventEnd, EndTime) - FMath::Max(EventStart, StartTime));
+						AddVerseMarkerSamples(OutSelfTimes.FindOrAdd(FunctionId), *Marker, Seconds, 1);
+						return TraceServices::EEventEnumerate::Continue;
+					});
 			});
-		});
 	}
 
 	// Emits Root's children as call-tree entries, top TopN by inclusive time. Marker children are folded
@@ -3907,19 +4056,20 @@ FVerseSummaryResult FInsightsTraceSession::GetVerseSummary(double StartTime, dou
 	Out.StartTime = StartTime;
 	Out.EndTime = EndTime;
 
-	Provider->EnumerateVerseSamplePoints(StartTime, EndTime, [&Out](const TraceServices::FVerseSamplePoint& Sample)
-	{
-		++Out.SampleCount;
-		if (Sample.Type == TraceServices::EVerseSampleType::Bytecode)
+	Provider->EnumerateVerseSamplePoints(StartTime, EndTime,
+		[&Out](const TraceServices::FVerseSamplePoint& Sample)
 		{
-			++Out.BytecodeSampleCount;
-		}
-		else
-		{
-			++Out.NativeSampleCount;
-		}
-		return TraceServices::EEnumerateResult::Continue;
-	});
+			++Out.SampleCount;
+			if (Sample.Type == TraceServices::EVerseSampleType::Bytecode)
+			{
+				++Out.BytecodeSampleCount;
+			}
+			else
+			{
+				++Out.NativeSampleCount;
+			}
+			return TraceServices::EEnumerateResult::Continue;
+		});
 
 	TMap<uint32, FVerseSelfTime> SelfTimes;
 	CollectVerseSelfTimes(*Provider, TimelineIndex, StartTime, EndTime, SelfTimes);
@@ -4105,12 +4255,12 @@ FVerseTimelineResult FInsightsTraceSession::GetVerseTimeline(double StartTime, d
 		Swap(StartTime, EndTime);
 	}
 	TArray<TraceServices::FVerseSamplePoint> Samples;
-	Provider->EnumerateVerseSamplePoints(StartTime < 0.0 ? 0.0 : StartTime, EndTime < 0.0 ? TNumericLimits<double>::Max() : EndTime,
+	Provider->EnumerateVerseSamplePoints(StartTime < 0.0 ? 0.0 : StartTime, EndTime < 0.0 ? std::numeric_limits<double>::max() : EndTime,
 		[&Samples](const TraceServices::FVerseSamplePoint& Sample)
-	{
-		Samples.Add(Sample);
-		return TraceServices::EEnumerateResult::Continue;
-	});
+		{
+			Samples.Add(Sample);
+			return TraceServices::EEnumerateResult::Continue;
+		});
 	if (Samples.Num() == 0)
 	{
 		Out.ErrorMessage = TEXT("No Verse samples in the requested window.");
@@ -4187,48 +4337,51 @@ FVerseLinesResult FInsightsTraceSession::GetVerseLines(double StartTime, double 
 	TMap<TPair<uint32, int32>, FLineAccum> Accum;
 	TArray<uint32> Stack; // timer index per depth of the event being enumerated
 
-	Provider->ReadTimeline(TimelineIndex, [Provider, &TimerReader, &Stack, &Accum, &Out, &FunctionName, StartTime, EndTime](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-	{
-		Timeline.EnumerateEvents(StartTime, EndTime,
-			[Provider, &TimerReader, &Stack, &Accum, &Out, &FunctionName, StartTime, EndTime](double EventStart, double EventEnd, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event)
+	Provider->ReadTimeline(TimelineIndex,
+		[Provider, &TimerReader, &Stack, &Accum, &Out, &FunctionName, StartTime, EndTime]
+		(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 		{
-			Stack.SetNum(static_cast<int32>(Depth), EAllowShrinking::No);
-			Stack.Add(Event.TimerIndex);
-			if (Depth == 0)
-			{
-				return TraceServices::EEventEnumerate::Continue;
-			}
-			// Bytecode markers are metadata timers (bit-inverted ids). Resolve them through the provider:
-			// the timer reader's metadata accessors are no-op defaults.
-			const TraceServices::FTimingProfilerTimer* Marker = TimerReader.GetTimer(Provider->GetOriginalTimerIdFromMetadata(Event.TimerIndex));
-			if (!IsVerseTimer(Marker) || !IsVerseBytecodeMarker(*Marker))
-			{
-				return TraceServices::EEventEnumerate::Continue;
-			}
-			int32 Line = 0;
-			if (!DecodeVerseSampleLine(Provider->GetMetadata(Event.TimerIndex), Line))
-			{
-				return TraceServices::EEventEnumerate::Continue;
-			}
+			Timeline.EnumerateEvents(StartTime, EndTime,
+				[Provider, &TimerReader, &Stack, &Accum, &Out, &FunctionName, StartTime, EndTime]
+				(double EventStart, double EventEnd, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event)
+				{
+					Stack.SetNum(static_cast<int32>(Depth), EAllowShrinking::No);
+					Stack.Add(Event.TimerIndex);
+					if (Depth == 0)
+					{
+						return TraceServices::EEventEnumerate::Continue;
+					}
+					// Bytecode markers are metadata timers (bit-inverted ids). Resolve them through the provider:
+					// the timer reader's metadata accessors are no-op defaults.
+					const TraceServices::FTimingProfilerTimer* Marker = TimerReader.GetTimer(Provider->GetOriginalTimerIdFromMetadata(Event.TimerIndex));
+					if (!IsVerseTimer(Marker) || !IsVerseBytecodeMarker(*Marker))
+					{
+						return TraceServices::EEventEnumerate::Continue;
+					}
+					int32 Line = 0;
+					if (!DecodeVerseSampleLine(Provider->GetMetadata(Event.TimerIndex), Line))
+					{
+						return TraceServices::EEventEnumerate::Continue;
+					}
 
-			const uint32 FunctionId = Stack[static_cast<int32>(Depth) - 1];
-			const TraceServices::FTimingProfilerTimer* FunctionTimer = TimerReader.GetTimer(FunctionId);
-			if (!IsVerseFunctionTimer(FunctionTimer))
-			{
-				return TraceServices::EEventEnumerate::Continue;
-			}
-			if (!FunctionName.IsEmpty() && !FString(FunctionTimer->Name).Contains(FunctionName, ESearchCase::IgnoreCase))
-			{
-				return TraceServices::EEventEnumerate::Continue;
-			}
+					const uint32 FunctionId = Stack[static_cast<int32>(Depth) - 1];
+					const TraceServices::FTimingProfilerTimer* FunctionTimer = TimerReader.GetTimer(FunctionId);
+					if (!IsVerseFunctionTimer(FunctionTimer))
+					{
+						return TraceServices::EEventEnumerate::Continue;
+					}
+					if (!FunctionName.IsEmpty() && !FString(FunctionTimer->Name).Contains(FunctionName, ESearchCase::IgnoreCase))
+					{
+						return TraceServices::EEventEnumerate::Continue;
+					}
 
-			FLineAccum& LineStats = Accum.FindOrAdd(TPair<uint32, int32>(FunctionId, Line));
-			++LineStats.SampleCount;
-			LineStats.Seconds += FMath::Max(0.0, FMath::Min(EventEnd, EndTime) - FMath::Max(EventStart, StartTime));
-			++Out.BytecodeSampleCount;
-			return TraceServices::EEventEnumerate::Continue;
+					FLineAccum& LineStats = Accum.FindOrAdd(TPair<uint32, int32>(FunctionId, Line));
+					++LineStats.SampleCount;
+					LineStats.Seconds += FMath::Max(0.0, FMath::Min(EventEnd, EndTime) - FMath::Max(EventStart, StartTime));
+					++Out.BytecodeSampleCount;
+					return TraceServices::EEventEnumerate::Continue;
+				});
 		});
-	});
 
 	for (const TPair<TPair<uint32, int32>, FLineAccum>& Pair : Accum)
 	{
