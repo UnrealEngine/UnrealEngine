@@ -559,7 +559,8 @@ bool UMetaHumanPerformance::ShouldFilterVisualizationObject(const FAssetData& In
 										 UE::AssetRegistry::FDependencyQuery { UE::AssetRegistry::EDependencyQuery::Hard });
 
 				const bool bDependsOnMHRuntime =
-					HardPackageDeps.Contains(FName(TEXT("/Script/MetaHumanSDKRuntime")));
+					HardPackageDeps.Contains(FName(TEXT("/Script/MetaHumanSDKRuntime"))) ||
+					HardPackageDeps.Contains(FName(TEXT("/Script/MetaHumanUEFNRuntime")));
 
 				return !bDependsOnMHRuntime;
 			}
