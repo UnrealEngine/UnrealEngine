@@ -324,6 +324,76 @@ void FConsoleToolsetSpec::Define()
 		// Underlying value is unchanged.
 		TestEqual("Value", Fixture.CVar->AsVariable()->GetFloat(), 1.5f);
 	});
+
+	It(TEXT("RunConsoleCommand runs a console command"), [this]()
+	{
+		FCVarTestFixture<int> Fixture(1);
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([&Fixture]
+		{
+			UConsoleToolset::RunConsoleCommand(FString::Printf(TEXT("%s 7"), *Fixture.CVarName));
+		});
+		TestTrue("No script error", Handler.GetException().IsEmpty());
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 7);
+	});
+
+	It(TEXT("RunConsoleCommand refuses Python, in any command of the line"), [this]()
+	{
+		FCVarTestFixture<int> Fixture(1);
+		const FString SetCVar = FString::Printf(TEXT("%s 7"), *Fixture.CVarName);
+		const FString Commands[] = {
+			TEXT("py print('x')"),
+			TEXT("PY print('x')"),
+			TEXT("  py print('x')"),
+			TEXT("py \"C:/script.py\""),
+			SetCVar + TEXT(" | py print('x')"),
+			SetCVar + TEXT("\npy print('x')"),
+			// Commands that wrap another command must not smuggle Python past the check.
+			TEXT("py"),
+			SetCVar + TEXT(" script.py"),
+			SetCVar + TEXT("|py print('x')"),
+			TEXT("ke * py print('x')"),
+			SetCVar + TEXT(" \"quoted py here\""),
+			TEXT("defer py print('x')"),
+			TEXT("DEFER   PY print('x')"),
+			TEXT("defer defer py print('x')"),
+			SetCVar + TEXT(" | defer py print('x')"),
+			TEXT("redirecttofile out.txt py print('x')"),
+			TEXT("RedirectToFile \"out dir/out.txt\" py print('x')"),
+			TEXT("redirecttofile out.txt defer py print('x')"),
+		};
+		for (const FString& Command : Commands)
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&Command]
+			{
+				UConsoleToolset::RunConsoleCommand(Command);
+			});
+			TestTrue(*FString::Printf(TEXT("Refused: %s"), *Command), Handler.GetException().Contains(TEXT("Python scripting tool")));
+		}
+		// A refused line runs none of its commands.
+		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 1);
+	});
+
+	It(TEXT("RunConsoleCommand doesn't refuse a command that only contains py as part of another word"), [this]()
+	{
+		FCVarTestFixture<FString> Fixture(TEXT(""));
+		const FString Values[] = {
+			TEXT("copy"),
+			TEXT("happy_py"),
+			TEXT("py2"),
+		};
+		for (const FString& Value : Values)
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&Fixture, &Value]
+			{
+				UConsoleToolset::RunConsoleCommand(FString::Printf(TEXT("%s %s"), *Fixture.CVarName, *Value));
+			});
+			TestTrue(*FString::Printf(TEXT("No script error: %s"), *Value), Handler.GetException().IsEmpty());
+			TestEqual(*FString::Printf(TEXT("Value set: %s"), *Value), Fixture.CVar->AsVariable()->GetString(), Value);
+		}
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
