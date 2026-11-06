@@ -13,6 +13,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 using UnrealBuildBase;
 using UnrealBuildTool;
 
@@ -204,6 +205,13 @@ namespace EpicGame
 		{
 			base.ApplyToConfig(AppConfig, ConfigRole, OtherRoles);
 
+			// HTTP bound to the LAN IP can't reach a loopback DevAuthTool, and dev_tool login needs the Epic portal.
+			bool bLoopbackDevAuth = UsesLoopbackDevAuth(ConfigRole.CommandLine);
+			if (bLoopbackDevAuth)
+			{
+				Log.Info("{0} logs in through a loopback DevAuthTool; omitting -multihomehttp, and on Win64 clients using -EpicPortal instead of -noepicportal.", ConfigRole.RoleType);
+			}
+
 			if (!SkipMcpSetup && (ConfigRole.RoleType.IsClient() || ConfigRole.RoleType.IsServer() || RequiresLogin))
 			{
 				string McpString = "";
@@ -311,7 +319,7 @@ namespace EpicGame
 				// Do we need to add the -multihome argument to bind to specific IP?
 				if (ConfigRole.RoleType.IsServer() && !RemoteServer && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedServerIP)))
 				{
-					AppConfig.CommandLine += OmitMultihomeHttp
+					AppConfig.CommandLine += (SplitTunnel || bLoopbackDevAuth)
 						? string.Format(" -multihome={0}", ServerIP)
 						: string.Format(" -multihome={0} -multihomehttp={0}", ServerIP);
 				}
@@ -321,7 +329,7 @@ namespace EpicGame
 				{
 					if (ConfigRole.Platform == UnrealTargetPlatform.Win64 || ConfigRole.Platform == UnrealTargetPlatform.Mac)
 					{
-						AppConfig.CommandLine += OmitMultihomeHttp
+						AppConfig.CommandLine += (SplitTunnel || bLoopbackDevAuth)
 							? string.Format(" -multihome={0}", ClientIP)
 							: string.Format(" -multihome={0} -multihomehttp={0}", ClientIP);
 					}
@@ -407,7 +415,8 @@ namespace EpicGame
                 if (ConfigRole.Platform == UnrealTargetPlatform.Win64)
 				{
 					// turn off skill-based matchmaking, turn off porta;
-					AppConfig.CommandLine += " -noepicportal";
+					// LauncherCheck relaunches through the launcher unless one of the two is present
+					AppConfig.CommandLine += bLoopbackDevAuth ? " -EpicPortal" : " -noepicportal";
 				}
 
 				// turn off crashlytics so we get symbolicated tombstone crashes on Android
@@ -463,6 +472,23 @@ namespace EpicGame
 				}
 			}
 			return GeneratedTraceFile;
+		}
+
+		/// <summary>
+		/// True if the command line logs in with -Auth_Type=dev_tool against a DevAuthTool on this machine.
+		/// </summary>
+		public static bool UsesLoopbackDevAuth(string CommandLine)
+		{
+			if (string.IsNullOrEmpty(CommandLine)
+				|| !Regex.IsMatch(CommandLine, @"-Auth_Type=""?dev_tool\b", RegexOptions.IgnoreCase))
+			{
+				return false;
+			}
+
+			Match LoginMatch = Regex.Match(CommandLine, @"-Auth_Login=""?([^\s""]+)", RegexOptions.IgnoreCase);
+			return LoginMatch.Success
+				&& Uri.TryCreate("http://" + LoginMatch.Groups[1].Value, UriKind.Absolute, out Uri LoginUri)
+				&& LoginUri.IsLoopback;
 		}
 
 		/// <summary>
