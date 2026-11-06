@@ -192,8 +192,11 @@ namespace UE::Editor::DataStorage
 		// The number of frames to wait to start the cleanup. This delay is added as several operations in the editor do a delete spread out of over
 		// a few frames.
 		static constexpr int8 DefaultCleanUpFrameDelay = 5;
-		std::atomic<int8> CleanUpFrameDelay = 0;
-		std::atomic<bool> DirtyDueToRemoval = false;
+
+		// Must only be accesed while `EGlobalLockScope::Public` is held.
+		int8 CleanUpFrameDelay = 0;
+		// Must only be accesed while `EGlobalLockScope::Public` is held.
+		bool bDirtyDueToRemoval = false;
 		
 		UEditorDataStorage& DataStorage;
 		

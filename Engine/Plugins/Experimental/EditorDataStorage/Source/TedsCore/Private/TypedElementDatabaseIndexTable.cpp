@@ -127,7 +127,8 @@ namespace UE::Editor::DataStorage
 
 	void FMappingTable::MarkDirty()
 	{
-		DirtyDueToRemoval = true;
+		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
+		bDirtyDueToRemoval = true;
 		CleanUpFrameDelay = DefaultCleanUpFrameDelay;
 	}
 
@@ -204,9 +205,9 @@ namespace UE::Editor::DataStorage
 		// If there's no work from a previous pass, then start a new pass if needed.
 		if (RemainingUnverifiedDomains == 0)
 		{
-			if (DirtyDueToRemoval.load() && CleanUpFrameDelay-- == 0)
+			if (bDirtyDueToRemoval && CleanUpFrameDelay-- == 0)
 			{
-				DirtyDueToRemoval = false;
+				bDirtyDueToRemoval = false;
 				RemainingUnverifiedDomains = Domains.Num();
 
 				// Setup all domains for cleanup.
@@ -242,7 +243,8 @@ namespace UE::Editor::DataStorage
 
 	bool FMappingTable::IsDirty() const
 	{
-		return RemainingUnverifiedDomains > 0 || DirtyDueToRemoval;
+		// The caller already holds the global lock in shared or exclusive mode.
+		return RemainingUnverifiedDomains > 0 || bDirtyDueToRemoval;
 	}
 
 
