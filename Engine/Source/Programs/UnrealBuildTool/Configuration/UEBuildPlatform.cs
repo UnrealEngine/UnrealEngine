@@ -834,16 +834,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// If this platform's object files can be stored compressed by UBA (bStoreObjFilesCompressed). Compressed objects can only be
-		/// read by a process UBA runs, so a platform whose link must run outside UBA returns false, and a UBA session building one of
-		/// its targets stores objects uncompressed (ExecutorFactory.GetUBAExecutor)
-		/// </summary>
-		public virtual bool SupportsUbaObjectFileCompression()
-		{
-			return true;
-		}
-
-		/// <summary>
 		/// If this platform can be compiled with FASTBuild
 		/// </summary>
 		public virtual bool CanUseFASTBuild()
