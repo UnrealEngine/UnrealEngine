@@ -48,6 +48,10 @@ namespace UnrealGameSyncCmd.Commands
 		[CommandLine("-NoFastSync", Value = "false")]
 		public bool? FastSync { get; set; }
 
+		// Overrides Perforce.LimitMap and the deployment default for this one sync: Off, Conservative or Aggressive.
+		[CommandLine("-LimitMap")]
+		public string? LimitMap { get; set; }
+
 		[CommandLine("-ArchiveSources", ListSeparator = ';')]
 		public List<string> ArchiveSources { get; set; } = new List<string>();
 	}
@@ -158,6 +162,17 @@ namespace UnrealGameSyncCmd.Commands
 
 			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(context.ServiceProvider, globalSettings, settings, projectSettings, change, options, BuildConfig.Development, syncFilter, projectSettings.BuildSteps, null);
 			updateContext.PerforceSyncOptions = userSettings.Global.Perforce;
+			if (syncOptions.LimitMap != null)
+			{
+				if (!Enum.TryParse(syncOptions.LimitMap, true, out LimitMapMode limitMapMode) || !Enum.IsDefined(limitMapMode))
+				{
+					throw new UserErrorException($"Invalid value '{syncOptions.LimitMap}' for -LimitMap. Use Off, Conservative or Aggressive.");
+				}
+
+				// A copy, so the override is not written back to the user's settings
+				updateContext.PerforceSyncOptions = userSettings.Global.Perforce.Clone();
+				updateContext.PerforceSyncOptions.LimitMap = limitMapMode;
+			}
 
 			if (syncOptions.Binaries)
 			{

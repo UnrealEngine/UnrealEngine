@@ -90,6 +90,11 @@ namespace UnrealGameSync
 
 		public bool? UseFastSync { get; set; }
 
+		/// <summary>
+		/// Whether the sync preview asks the server to leave out the files the sync filter would discard. Null follows <see cref="DeploymentSettings.LimitMap"/>.
+		/// </summary>
+		public LimitMapMode? LimitMap { get; set; }
+
 		public bool? UseNativeClient { get; set; }
 
 		/// <summary>
@@ -558,6 +563,9 @@ namespace UnrealGameSync
 
 			/// <summary>Time from each preview's first record to its last: the list arriving and being handled on this machine</summary>
 			public TimeSpan Receiving;
+
+			/// <summary>The limit map prepared for the preview, whether or not it was used</summary>
+			public LimitMapPlan? LimitMap;
 		}
 
 		/// <summary>
@@ -612,8 +620,10 @@ namespace UnrealGameSync
 		/// Passes records through unchanged while adding up the time spent waiting for each next record to arrive, separating
 		/// that from the time the caller spends handling them.
 		/// </summary>
-		static async IAsyncEnumerable<T> TimeWaitsAsync<T>(IAsyncEnumerable<T> source, Stopwatch waitTimer, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+		static async IAsyncEnumerable<T> TimeWaitsAsync<T>(IAsyncEnumerable<T> source, Stopwatch waitTimer, Func<IDisposable?>? scopeFactory, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
 		{
+			// Held for as long as the source is being read, which is when the command is sent and its results arrive
+			using IDisposable? scope = scopeFactory?.Invoke();
 			await using IAsyncEnumerator<T> enumerator = source.GetAsyncEnumerator(cancellationToken);
 			for (; ; )
 			{
@@ -858,7 +868,8 @@ namespace UnrealGameSync
 					}
 					foreach (KeyValuePair<string, SyncTree> pair in NameToSubTree)
 					{
-						pair.Value.GetOptimizedSyncCommandsWithExcludedFiles($"{prefix}/{PerforceUtils.EscapePath(pair.Key)}", changeNumber, builder);
+						// Names are escaped when files are added, so they aren't escaped again here
+						pair.Value.GetOptimizedSyncCommandsWithExcludedFiles($"{prefix}/{pair.Key}", changeNumber, builder);
 					}
 				}
 			}
@@ -871,7 +882,7 @@ namespace UnrealGameSync
 				}
 				foreach (KeyValuePair<string, SyncTree> pair in NameToSubTree)
 				{
-					pair.Value.GetOptimizedSyncCommandsWithoutExcludedFiles($"{prefix}/{PerforceUtils.EscapePath(pair.Key)}", changeNumber, builder);
+					pair.Value.GetOptimizedSyncCommandsWithoutExcludedFiles($"{prefix}/{pair.Key}", changeNumber, builder);
 				}
 			}
 		}
@@ -1329,7 +1340,8 @@ namespace UnrealGameSync
 									string[] fragments = relativeSyncPath.Split('/');
 									for (int idx = 1; idx < fragments.Length - 1; idx++)
 									{
-										leaf = leaf.FindOrAddSubTree(fragments[idx]);
+										// Escaped like the paths of the files added later, so both land in the same subtree
+										leaf = leaf.FindOrAddSubTree(PerforceUtils.EscapePath(fragments[idx]));
 									}
 
 									leaf.CanUseWildcard = true;
@@ -1409,6 +1421,24 @@ namespace UnrealGameSync
 									}
 								}
 
+								// An optional optimization: ask the server to leave out files the filters would discard. It is only used once small
+								// queries have shown that this server applies the map, and the sync carries on without it if anything looks wrong.
+								LimitMapMode limitMapMode = Context.PerforceSyncOptions?.LimitMap ?? DeploymentSettings.Instance.LimitMap;
+								LimitMapPlan limitMapPlan = await LimitMapSupport.PrepareAsync(perforce, limitMapMode, Context.SyncFilter, project.BranchPath, logger, cancellationToken);
+								previewStats.LimitMap = limitMapPlan;
+								if (limitMapPlan.IsActive)
+								{
+									// The preview no longer lists the files the map leaves out, so the tree can't tell which directories are fully
+									// included. Without this, a directory wildcard ('dir/...@CL') would sync the files the map hid. Per-file commands
+									// are slower but correct; sending the map with the transfer commands too would allow wildcards again.
+									syncTree.CanContainExcludedFiles = false;
+									logger.LogDebug("Using a limit map of {NumEntries} entries ({Mode}); {NumSkipped} filter rules are left to the local filter. Setting it up took {Time}.", limitMapPlan.Variables.Count, limitMapPlan.Mode, limitMapPlan.Translation?.Skipped.Count ?? 0, limitMapPlan.SetupTime.ToString(@"m\:ss\.fff"));
+								}
+								else if (limitMapMode != LimitMapMode.Off)
+								{
+									logger.LogDebug("Not using a limit map: {Reason}.", limitMapPlan.NotUsedReason);
+								}
+
 								foreach (string syncPath in syncPaths)
 								{
 									async Task<(WorkspaceUpdateResult, string)> inlineGetSyncRecords(bool firstTry, RecordCounter counter)
@@ -1422,10 +1452,22 @@ namespace UnrealGameSync
 											// Perforce works out the whole list before it sends any of it, so the wait for the first record is its preparation time
 											TimeSpan timeToFirstRecord = TimeSpan.Zero;
 											counter.SetMessage("Waiting for Perforce to work out what changed...", false);
-											await foreach (PerforceResponse<SyncRecord> response in TimeWaitsAsync(perforce.TrySyncAsync(SyncOptions.PreviewOnly, -1, 0, -1, -1, -1, -1, $"{syncPath}@{syncFilter}", cancellationToken), waitTimer, cancellationToken))
+											bool retryWithoutLimitMap = false;
+											await foreach (PerforceResponse<SyncRecord> response in TimeWaitsAsync(perforce.TrySyncAsync(SyncOptions.PreviewOnly, -1, 0, -1, -1, -1, -1, $"{syncPath}@{syncFilter}", cancellationToken), waitTimer, limitMapPlan.Apply, cancellationToken))
 										{
 											if (!response.Succeeded)
 											{
+												// The map is only an optimization, so a failure with it is retried without before anything else is blamed. The tree
+												// stays in per-file mode: paths already previewed with the map recorded no excluded files.
+												if (limitMapPlan.IsActive)
+												{
+													limitMapPlan.Disable($"the server returned an error for the preview ({response.Error})");
+													logger.LogWarning("Preview with a limit map failed ({Error}); retrying without it.", response.Error);
+													// Retried after the loop, once the scope that sends the map has been closed
+													retryWithoutLimitMap = true;
+													break;
+												}
+
 												// if a ranged (Fast Sync) preview fails, retry without fast sync
 												if (firstTry && useFastSync)
 												{
@@ -1476,6 +1518,10 @@ namespace UnrealGameSync
 											attemptRecords++;
 											attemptRecordBytes += syncSize;
 											counter.Increment();
+										}
+										if (retryWithoutLimitMap)
+										{
+											return await inlineGetSyncRecords(firstTry, counter);
 										}
 										previewTimer.Stop();
 										if (attemptRecords == 0)
@@ -3472,6 +3518,13 @@ namespace UnrealGameSync
 				Row(d.Preview.ServerPreparing, "server listing", Files(d.Preview.Records));
 				Row(d.Preview.Receiving, "receiving", (previewBytes > 0) ? $"{Size(previewBytes)}{Rate(previewBytes, d.Preview.Receiving)}" : "file list");
 				Row(d.Preview.LocalFiltering, "filtering", $"{d.Preview.ExcludedFiles:N0} excluded -> {Files(d.Preview.IncludedFiles)} to sync ({Size(d.Preview.IncludedBytes)})");
+				LimitMapPlan? limitMap = d.Preview.LimitMap;
+				if (limitMap != null && limitMap.Mode != LimitMapMode.Off)
+				{
+					// Whether the server left out the excluded files before sending, and if not, why
+					int leftLocal = limitMap.Translation?.Skipped.Count ?? 0;
+					Row(null, "server filter", (limitMap.NotUsedReason == null) ? $"{limitMap.Variables.Count:N0} entries sent ({leftLocal:N0} rules left to local filtering)" : $"not used: {limitMap.NotUsedReason}");
+				}
 			}
 			
 			if (d.NumFilesSynced > 0)

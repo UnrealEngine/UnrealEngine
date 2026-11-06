@@ -48,6 +48,12 @@ namespace UnrealGameSync
 		public bool LoginAllHosts { get; set; } = false;
 
 		/// <summary>
+		/// Whether syncs ask the Perforce server to leave out the files that the sync filter would discard (a 'limit map'). Off unless a
+		/// deployment turns it on; a user's own setting (<c>Perforce.LimitMap</c>) takes precedence. Servers that do not support it are detected and the sync continues without.
+		/// </summary>
+		public LimitMapMode LimitMap { get; set; } = LimitMapMode.Off;
+
+		/// <summary>
 		/// Servers to connect to for issue details by default
 		/// </summary>
 #pragma warning disable CA2227 // Collection properties should be read only

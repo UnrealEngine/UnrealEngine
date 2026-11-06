@@ -93,6 +93,21 @@ namespace UnrealGameSync.Tests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void FolderNamesWithSpecialCharactersAreEscapedOnce(bool canContainExcludedFiles)
+		{
+			// Paths are escaped when they are added; escaping the folder names again would turn Foo%23Bar into Foo%2523Bar
+			WorkspaceUpdate.SyncTree tree = new WorkspaceUpdate.SyncTree(false, canContainExcludedFiles);
+			tree.IncludeFile(PerforceUtils.EscapePath("Docs/Foo#Bar/100%/a@b.txt"), 10, NullLogger.Instance);
+
+			WorkspaceUpdate.SyncBatchBuilder builder = new WorkspaceUpdate.SyncBatchBuilder(MaxCommands, MaxSize, keepDirectoriesTogether: true);
+			tree.GetOptimizedSyncCommands("//ws", 1, builder);
+
+			Assert.Equal(["//ws/Docs/Foo%23Bar/100%25/a%40b.txt@1"], builder.Batches.SelectMany(x => x));
+		}
+
 		[Fact]
 		public void OrderLargestFirstPutsDeletesFirstThenTheLargestBatches()
 		{

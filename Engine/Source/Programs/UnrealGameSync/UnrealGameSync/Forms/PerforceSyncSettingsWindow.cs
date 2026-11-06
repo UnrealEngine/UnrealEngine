@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.Logging;
 
@@ -8,6 +9,14 @@ namespace UnrealGameSync
 {
 	partial class PerforceSyncSettingsWindow : ThemedForm
 	{
+		/// <summary>
+		/// An entry in the server-side sync filter list. A null mode follows Deployment.json.
+		/// </summary>
+		sealed record LimitMapChoice(LimitMapMode? Mode, string Text)
+		{
+			public override string ToString() => Text;
+		}
+
 		readonly UserSettings _settings;
 		readonly ILogger _logger;
 
@@ -31,6 +40,22 @@ namespace UnrealGameSync
 			FastSyncCheckBox.Checked = syncOptions.UseFastSync ?? false;
 			UseNativeLibraryCheckBox.Checked = syncOptions.UseNativeClient ?? PerforceSyncOptions.DefaultUseNativeLibrary;
 
+			// Default follows Deployment.json, so a change there reaches everyone who hasn't chosen otherwise; the mode it resolves to isn't
+			// offered again, so nobody can pin it by accident. Aggressive sends rules that cost the server more, so it is only listed when it
+			// was already chosen elsewhere (Global.json).
+			LimitMapMode deploymentMode = DeploymentSettings.Instance.LimitMap;
+			LimitMapComboBox.Items.Add(new LimitMapChoice(null, $"Default ({deploymentMode})"));
+			foreach (LimitMapMode mode in new[] { LimitMapMode.Off, LimitMapMode.Conservative }.Where(x => x != deploymentMode))
+			{
+				LimitMapComboBox.Items.Add(new LimitMapChoice(mode, mode.ToString()));
+			}
+			if (syncOptions.LimitMap == LimitMapMode.Aggressive && deploymentMode != LimitMapMode.Aggressive)
+			{
+				LimitMapComboBox.Items.Add(new LimitMapChoice(LimitMapMode.Aggressive, "Aggressive"));
+			}
+			LimitMapComboBox.SelectedItem = LimitMapComboBox.Items.Cast<LimitMapChoice>().FirstOrDefault(x => x.Mode == syncOptions.LimitMap) ?? LimitMapComboBox.Items[0];
+			UpdateLimitMapStatus();
+
 			CrossBranchCacheEnabledCheckBox.Checked = _settings.CrossBranchCacheEnabled;
 			// Round (not truncating integer division) and clamp: a saved value from outside the
 			// control's 1..1,048,576 KB range (e.g. hand-edited ini, or a value from a future version
@@ -52,6 +77,7 @@ namespace UnrealGameSync
 			_settings.SyncOptions.SyncErrorRetryDelay = GetValueIfNotDefault((int)numericUpDownSyncErrorRetryDelay.Value, PerforceSyncOptions.DefaultSyncErrorRetryDelay);
 			_settings.SyncOptions.UseFastSync = FastSyncCheckBox.Checked;
 			_settings.SyncOptions.UseNativeClient = UseNativeLibraryCheckBox.Checked;
+			_settings.SyncOptions.LimitMap = ((LimitMapChoice)LimitMapComboBox.SelectedItem!).Mode;
 
 			_settings.CrossBranchCacheEnabled = CrossBranchCacheEnabledCheckBox.Checked;
 			_settings.CrossBranchCacheMinFileSize = (int)numericUpDownCrossBranchCacheMinFileSizeKB.Value * 1024;
@@ -62,6 +88,27 @@ namespace UnrealGameSync
 
 			DialogResult = System.Windows.Forms.DialogResult.OK;
 			Close();
+		}
+
+		/// <summary>
+		/// Shows on one line what the latest server check in this session found; every server checked, with reasons, is in the tooltip
+		/// </summary>
+		void UpdateLimitMapStatus()
+		{
+			IReadOnlyList<LimitMapServerStatus> statuses = LimitMapSupport.GetServerStatuses();
+			if (statuses.Count == 0)
+			{
+				labelLimitMapStatus.Text = "No server checked yet in this session; UGS checks before each sync.";
+				LimitMapToolTip.SetToolTip(labelLimitMapStatus, null);
+				return;
+			}
+
+			// A failed check doesn't prove the server lacks support, so anything but a pass reads "not used"
+			static string Describe(LimitMapServerStatus status) => $"{status.ServerAndPort}: {(status.Supported ? "supported" : "not used")} (checked {status.CheckedUtc.ToLocalTime():HH:mm})";
+
+			LimitMapServerStatus latest = statuses.MaxBy(x => x.CheckedUtc)!;
+			labelLimitMapStatus.Text = (statuses.Count == 1) ? Describe(latest) : $"{Describe(latest)}; {statuses.Count - 1} more in the tooltip";
+			LimitMapToolTip.SetToolTip(labelLimitMapStatus, String.Join(Environment.NewLine, statuses.Select(x => (x.Reason == null) ? Describe(x) : $"{Describe(x)}: {x.Reason}")));
 		}
 
 		private static int? GetValueIfNotDefault(int value, int defaultValue)
@@ -83,6 +130,7 @@ namespace UnrealGameSync
 			numericUpDownSyncErrorRetryDelay.Value = PerforceSyncOptions.DefaultSyncErrorRetryDelay;
 			FastSyncCheckBox.Checked = PerforceSyncOptions.DefaultUseFastSync;
 			UseNativeLibraryCheckBox.Checked = PerforceSyncOptions.DefaultUseNativeLibrary;
+			LimitMapComboBox.SelectedIndex = 0;
 
 			CrossBranchCacheEnabledCheckBox.Checked = false;
 			numericUpDownCrossBranchCacheMinFileSizeKB.Value = UserSettings.DefaultCrossBranchCacheMinFileSize / 1024;

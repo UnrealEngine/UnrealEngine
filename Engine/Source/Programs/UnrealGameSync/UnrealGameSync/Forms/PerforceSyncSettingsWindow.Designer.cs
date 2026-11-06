@@ -40,6 +40,10 @@ namespace UnrealGameSync
 			groupBoxSyncing = new System.Windows.Forms.GroupBox();
 			UseNativeLibraryCheckBox = new System.Windows.Forms.CheckBox();
 			labelUseNativeLibrary = new System.Windows.Forms.Label();
+			labelLimitMap = new System.Windows.Forms.Label();
+			LimitMapComboBox = new System.Windows.Forms.ComboBox();
+			labelLimitMapStatus = new System.Windows.Forms.Label();
+			LimitMapToolTip = new System.Windows.Forms.ToolTip(components);
 			FastSyncCheckBox = new System.Windows.Forms.CheckBox();
 			label1 = new System.Windows.Forms.Label();
 			numericUpDownRetriesOnSyncError = new System.Windows.Forms.NumericUpDown();
@@ -64,7 +68,7 @@ namespace UnrealGameSync
 			// OkButton
 			// 
 			OkButton.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
-			OkButton.Location = new System.Drawing.Point(418, 540);
+			OkButton.Location = new System.Drawing.Point(418, 620);
 			OkButton.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
 			OkButton.Name = "OkButton";
 			OkButton.Size = new System.Drawing.Size(130, 38);
@@ -77,7 +81,7 @@ namespace UnrealGameSync
 			// 
 			CancButton.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
 			CancButton.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			CancButton.Location = new System.Drawing.Point(556, 540);
+			CancButton.Location = new System.Drawing.Point(556, 620);
 			CancButton.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
 			CancButton.Name = "CancButton";
 			CancButton.Size = new System.Drawing.Size(130, 38);
@@ -89,7 +93,7 @@ namespace UnrealGameSync
 			// ResetButton
 			// 
 			ResetButton.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-			ResetButton.Location = new System.Drawing.Point(18, 540);
+			ResetButton.Location = new System.Drawing.Point(18, 620);
 			ResetButton.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
 			ResetButton.Name = "ResetButton";
 			ResetButton.Size = new System.Drawing.Size(178, 38);
@@ -147,6 +151,9 @@ namespace UnrealGameSync
 			groupBoxSyncing.Controls.Add(labelCrossBranchCacheMinFileSize);
 			groupBoxSyncing.Controls.Add(CrossBranchCacheEnabledCheckBox);
 			groupBoxSyncing.Controls.Add(labelCrossBranchCacheEnabled);
+			groupBoxSyncing.Controls.Add(labelLimitMapStatus);
+			groupBoxSyncing.Controls.Add(LimitMapComboBox);
+			groupBoxSyncing.Controls.Add(labelLimitMap);
 			groupBoxSyncing.Controls.Add(UseNativeLibraryCheckBox);
 			groupBoxSyncing.Controls.Add(labelUseNativeLibrary);
 			groupBoxSyncing.Controls.Add(FastSyncCheckBox);
@@ -163,7 +170,7 @@ namespace UnrealGameSync
 			groupBoxSyncing.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
 			groupBoxSyncing.Name = "groupBoxSyncing";
 			groupBoxSyncing.Padding = new System.Windows.Forms.Padding(4, 4, 4, 4);
-			groupBoxSyncing.Size = new System.Drawing.Size(670, 516);
+			groupBoxSyncing.Size = new System.Drawing.Size(670, 596);
 			groupBoxSyncing.TabIndex = 0;
 			groupBoxSyncing.TabStop = false;
 			groupBoxSyncing.Text = "Syncing";
@@ -208,24 +215,60 @@ namespace UnrealGameSync
 			label1.TabIndex = 17;
 			label1.Text = "Use Fast Sync (experimental)";
 			//
+			// labelLimitMap
+			//
+			labelLimitMap.AutoSize = true;
+			labelLimitMap.Location = new System.Drawing.Point(10, 290);
+			labelLimitMap.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
+			labelLimitMap.Name = "labelLimitMap";
+			labelLimitMap.Size = new System.Drawing.Size(204, 25);
+			labelLimitMap.TabIndex = 21;
+			labelLimitMap.Text = "Optimize filtering:";
+			LimitMapToolTip.SetToolTip(labelLimitMap, "Speeds up filtering by sharing sync filters with Perforce. Set to Off when troubleshooting sync issues.");
+			//
+			// LimitMapComboBox
+			//
+			LimitMapComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+			LimitMapComboBox.Location = new System.Drawing.Point(390, 286);
+			LimitMapComboBox.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
+			LimitMapComboBox.Name = "LimitMapComboBox";
+			LimitMapComboBox.Size = new System.Drawing.Size(270, 33);
+			LimitMapComboBox.TabIndex = 22;
+			LimitMapToolTip.SetToolTip(LimitMapComboBox, "Speeds up filtering by sharing sync filters with Perforce. Set to Off when troubleshooting sync issues.");
+			//
+			// labelLimitMapStatus
+			//
+			labelLimitMapStatus.AutoEllipsis = true;
+			labelLimitMapStatus.Location = new System.Drawing.Point(10, 326);
+			labelLimitMapStatus.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
+			labelLimitMapStatus.Name = "labelLimitMapStatus";
+			labelLimitMapStatus.Size = new System.Drawing.Size(650, 25);
+			labelLimitMapStatus.TabIndex = 23;
+			//
+			// LimitMapToolTip
+			//
+			LimitMapToolTip.AutoPopDelay = 30000;
+			LimitMapToolTip.InitialDelay = 500;
+			LimitMapToolTip.ReshowDelay = 100;
+			//
 			// CrossBranchCacheEnabledCheckBox
 			//
 			CrossBranchCacheEnabledCheckBox.AutoSize = true;
-			CrossBranchCacheEnabledCheckBox.Location = new System.Drawing.Point(390, 290);
+			CrossBranchCacheEnabledCheckBox.Location = new System.Drawing.Point(390, 370);
 			CrossBranchCacheEnabledCheckBox.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
 			CrossBranchCacheEnabledCheckBox.Name = "CrossBranchCacheEnabledCheckBox";
 			CrossBranchCacheEnabledCheckBox.Size = new System.Drawing.Size(22, 21);
-			CrossBranchCacheEnabledCheckBox.TabIndex = 22;
+			CrossBranchCacheEnabledCheckBox.TabIndex = 25;
 			CrossBranchCacheEnabledCheckBox.UseVisualStyleBackColor = true;
 			//
 			// labelCrossBranchCacheEnabled
 			//
 			labelCrossBranchCacheEnabled.AutoSize = true;
-			labelCrossBranchCacheEnabled.Location = new System.Drawing.Point(10, 290);
+			labelCrossBranchCacheEnabled.Location = new System.Drawing.Point(10, 370);
 			labelCrossBranchCacheEnabled.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
 			labelCrossBranchCacheEnabled.Name = "labelCrossBranchCacheEnabled";
 			labelCrossBranchCacheEnabled.Size = new System.Drawing.Size(204, 25);
-			labelCrossBranchCacheEnabled.TabIndex = 21;
+			labelCrossBranchCacheEnabled.TabIndex = 24;
 			labelCrossBranchCacheEnabled.Text = "Reuse files from other branches";
 			CrossBranchCacheToolTip.SetToolTip(labelCrossBranchCacheEnabled, "When syncing, checks whether a needed file is already present, byte-for-byte identical, in another UGS enlistment on this machine (e.g. a different branch), and copies it locally instead of downloading it from Perforce again. Uses extra local disk I/O and space in exchange for less network traffic.");
 			CrossBranchCacheToolTip.SetToolTip(CrossBranchCacheEnabledCheckBox, "When syncing, checks whether a needed file is already present, byte-for-byte identical, in another UGS enlistment on this machine (e.g. a different branch), and copies it locally instead of downloading it from Perforce again. Uses extra local disk I/O and space in exchange for less network traffic.");
@@ -233,22 +276,22 @@ namespace UnrealGameSync
 			// numericUpDownCrossBranchCacheMinFileSizeKB
 			//
 			numericUpDownCrossBranchCacheMinFileSizeKB.Increment = new decimal(new int[] { 64, 0, 0, 0 });
-			numericUpDownCrossBranchCacheMinFileSizeKB.Location = new System.Drawing.Point(390, 330);
+			numericUpDownCrossBranchCacheMinFileSizeKB.Location = new System.Drawing.Point(390, 410);
 			numericUpDownCrossBranchCacheMinFileSizeKB.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
 			numericUpDownCrossBranchCacheMinFileSizeKB.Maximum = new decimal(new int[] { 1048576, 0, 0, 0 });
 			numericUpDownCrossBranchCacheMinFileSizeKB.Minimum = new decimal(new int[] { 1, 0, 0, 0 });
 			numericUpDownCrossBranchCacheMinFileSizeKB.Name = "numericUpDownCrossBranchCacheMinFileSizeKB";
 			numericUpDownCrossBranchCacheMinFileSizeKB.Size = new System.Drawing.Size(270, 31);
-			numericUpDownCrossBranchCacheMinFileSizeKB.TabIndex = 24;
+			numericUpDownCrossBranchCacheMinFileSizeKB.TabIndex = 27;
 			//
 			// labelCrossBranchCacheMinFileSize
 			//
 			labelCrossBranchCacheMinFileSize.AutoSize = true;
-			labelCrossBranchCacheMinFileSize.Location = new System.Drawing.Point(10, 334);
+			labelCrossBranchCacheMinFileSize.Location = new System.Drawing.Point(10, 414);
 			labelCrossBranchCacheMinFileSize.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
 			labelCrossBranchCacheMinFileSize.Name = "labelCrossBranchCacheMinFileSize";
 			labelCrossBranchCacheMinFileSize.Size = new System.Drawing.Size(260, 25);
-			labelCrossBranchCacheMinFileSize.TabIndex = 23;
+			labelCrossBranchCacheMinFileSize.TabIndex = 26;
 			labelCrossBranchCacheMinFileSize.Text = "Min File Size for Reuse (KB):";
 			CrossBranchCacheToolTip.SetToolTip(labelCrossBranchCacheMinFileSize, "Files smaller than this are always synced normally from Perforce and never checked against other local branches. Checking a file costs roughly the same regardless of its size, so raising this reduces how many files get checked (faster) at the cost of catching less of the total bytes that could have been reused; lowering it does the opposite. 64 KB is a reasonable default for most projects.");
 			CrossBranchCacheToolTip.SetToolTip(numericUpDownCrossBranchCacheMinFileSizeKB, "Files smaller than this are always synced normally from Perforce and never checked against other local branches. Checking a file costs roughly the same regardless of its size, so raising this reduces how many files get checked (faster) at the cost of catching less of the total bytes that could have been reused; lowering it does the opposite. 64 KB is a reasonable default for most projects.");
@@ -256,24 +299,24 @@ namespace UnrealGameSync
 			// labelCrossBranchCacheExtraRoots
 			//
 			labelCrossBranchCacheExtraRoots.AutoSize = true;
-			labelCrossBranchCacheExtraRoots.Location = new System.Drawing.Point(10, 374);
+			labelCrossBranchCacheExtraRoots.Location = new System.Drawing.Point(10, 454);
 			labelCrossBranchCacheExtraRoots.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
 			labelCrossBranchCacheExtraRoots.Name = "labelCrossBranchCacheExtraRoots";
 			labelCrossBranchCacheExtraRoots.Size = new System.Drawing.Size(260, 25);
-			labelCrossBranchCacheExtraRoots.TabIndex = 25;
+			labelCrossBranchCacheExtraRoots.TabIndex = 28;
 			labelCrossBranchCacheExtraRoots.Text = "Extra Branch Roots (one per line):";
 			CrossBranchCacheToolTip.SetToolTip(labelCrossBranchCacheExtraRoots, "Other local branch enlistment root directories to check for reusable files, in addition to the ones UGS already discovers automatically from your recently opened projects. Only needed for a branch you haven't opened in UGS on this machine before. One path per line, e.g. E:\\p4\\SomeOtherBranch.");
 			//
 			// textBoxCrossBranchCacheExtraRoots
 			//
 			textBoxCrossBranchCacheExtraRoots.AcceptsReturn = true;
-			textBoxCrossBranchCacheExtraRoots.Location = new System.Drawing.Point(390, 374);
+			textBoxCrossBranchCacheExtraRoots.Location = new System.Drawing.Point(390, 454);
 			textBoxCrossBranchCacheExtraRoots.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
 			textBoxCrossBranchCacheExtraRoots.Multiline = true;
 			textBoxCrossBranchCacheExtraRoots.Name = "textBoxCrossBranchCacheExtraRoots";
 			textBoxCrossBranchCacheExtraRoots.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
 			textBoxCrossBranchCacheExtraRoots.Size = new System.Drawing.Size(270, 90);
-			textBoxCrossBranchCacheExtraRoots.TabIndex = 26;
+			textBoxCrossBranchCacheExtraRoots.TabIndex = 29;
 			CrossBranchCacheToolTip.SetToolTip(textBoxCrossBranchCacheExtraRoots, "Other local branch enlistment root directories to check for reusable files, in addition to the ones UGS already discovers automatically from your recently opened projects. Only needed for a branch you haven't opened in UGS on this machine before. One path per line, e.g. E:\\p4\\SomeOtherBranch.");
 			//
 			// numericUpDownRetriesOnSyncError
@@ -322,7 +365,7 @@ namespace UnrealGameSync
 			AutoScaleDimensions = new System.Drawing.SizeF(144F, 144F);
 			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			CancelButton = CancButton;
-			ClientSize = new System.Drawing.Size(706, 596);
+			ClientSize = new System.Drawing.Size(706, 676);
 			ControlBox = false;
 			Controls.Add(ResetButton);
 			Controls.Add(CancButton);
@@ -369,5 +412,9 @@ namespace UnrealGameSync
 		private System.Windows.Forms.Label labelCrossBranchCacheExtraRoots;
 		private System.Windows.Forms.TextBox textBoxCrossBranchCacheExtraRoots;
 		private System.Windows.Forms.ToolTip CrossBranchCacheToolTip;
+		private System.Windows.Forms.Label labelLimitMap;
+		private System.Windows.Forms.ComboBox LimitMapComboBox;
+		private System.Windows.Forms.Label labelLimitMapStatus;
+		private System.Windows.Forms.ToolTip LimitMapToolTip;
 	}
 }
