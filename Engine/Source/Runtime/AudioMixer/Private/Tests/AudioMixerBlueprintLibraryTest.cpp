@@ -75,6 +75,21 @@ BEGIN_DEFINE_SPEC(
 		TestEqual(What, CaptureErrors(MoveTemp(Call)), FString());
 	}
 
+	// Without a separate audio thread the call checks at once and raises; with one, the device logs once the queued call runs.
+	void ExpectNotRunning(const TCHAR* FunctionName, const TCHAR* DeviceFunctionName, TFunction<void()>&& Call)
+	{
+		const FString NotRunning = Submix->GetPathName() + TEXT("' isn't running on this audio device");
+		if (IsInAudioThread())
+		{
+			ExpectRaise(FString::Printf(TEXT("%s: '"), FunctionName) + NotRunning, MoveTemp(Call));
+			return;
+		}
+		AddExpectedMessagePlain(FString::Printf(TEXT("%s: '"), DeviceFunctionName) + NotRunning, ELogVerbosity::Warning,
+			EAutomationExpectedMessageFlags::Contains, 1);
+		ExpectNoRaise(FString::Printf(TEXT("%s raised"), FunctionName), MoveTemp(Call));
+		FlushAudioThread();
+	}
+
 	bool IsSubmixRunning() const
 	{
 		return MixerDevice && MixerDevice->GetSubmixInstance(Submix.Get()).IsValid();
@@ -287,7 +302,7 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 				return;
 			}
 			const FString NotRunning = TEXT("' isn't running on this audio device");
-			ExpectRaise(TEXT("StartAnalyzingOutput: '") + Submix->GetPathName() + NotRunning, [this]()
+			ExpectNotRunning(TEXT("StartAnalyzingOutput"), TEXT("StartSpectrumAnalysis"), [this]()
 			{
 				UAudioMixerBlueprintLibrary::StartAnalyzingOutput(WorldContext, Submix.Get());
 			});
@@ -338,20 +353,19 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 				AddInfo(TEXT("No audio device, so nothing is running to check against."));
 				return;
 			}
-			const FString NotRunning = TEXT("' isn't running on this audio device");
-			ExpectRaise(TEXT("StartEnvelopeFollowing: '") + Submix->GetPathName() + NotRunning, [this]()
+			ExpectNotRunning(TEXT("StartEnvelopeFollowing"), TEXT("StartEnvelopeFollowing"), [this]()
 			{
 				Submix->StartEnvelopeFollowing(WorldContext);
 			});
-			ExpectRaise(TEXT("AddEnvelopeFollowerDelegate: '") + Submix->GetPathName() + NotRunning, [this]()
+			ExpectNotRunning(TEXT("AddEnvelopeFollowerDelegate"), TEXT("AddEnvelopeFollowerDelegate"), [this]()
 			{
 				Submix->AddEnvelopeFollowerDelegate(WorldContext, FOnSubmixEnvelopeBP());
 			});
-			ExpectRaise(TEXT("StartSpectralAnalysis: '") + Submix->GetPathName() + NotRunning, [this]()
+			ExpectNotRunning(TEXT("StartSpectralAnalysis"), TEXT("StartSpectrumAnalysis"), [this]()
 			{
 				Submix->StartSpectralAnalysis(WorldContext);
 			});
-			ExpectRaise(TEXT("AddSpectralAnalysisDelegate: '") + Submix->GetPathName() + NotRunning, [this]()
+			ExpectNotRunning(TEXT("AddSpectralAnalysisDelegate"), TEXT("AddSpectralAnalysisDelegate"), [this]()
 			{
 				Submix->AddSpectralAnalysisDelegate(WorldContext, {}, FOnSubmixSpectralAnalysisBP());
 			});
@@ -396,6 +410,38 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 			Submix->StopSpectralAnalysis(WorldContext);
 			FlushAudioThread();
 			TestEqual(TEXT("Main Submix magnitudes after the submix's own stop"), ReadMagnitudes(nullptr), 2);
+		});
+
+		It(TEXT("warn rather than fall back to the Main Submix when the device starts on a submix that isn't running"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+			const Audio::FMixerSubmixPtr MainSubmix = MixerDevice->GetMasterSubmix().Pin();
+			if (!TestTrue(TEXT("Main Submix"), MainSubmix.IsValid()))
+			{
+				return;
+			}
+			const bool bMainWasAnalyzing = MainSubmix->IsSpectrumAnalyzing();
+			const bool bMainWasFollowing = MainSubmix->IsEnvelopeFollowing();
+			const FString NotRunning = Submix->GetPathName() + TEXT("' isn't running on this audio device");
+			for (const TCHAR* FunctionName : { TEXT("StartEnvelopeFollowing"), TEXT("AddEnvelopeFollowerDelegate"), TEXT("StartSpectrumAnalysis"), TEXT("AddSpectralAnalysisDelegate") })
+			{
+				AddExpectedMessagePlain(FString::Printf(TEXT("%s: '"), FunctionName) + NotRunning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			}
+
+			MixerDevice->StartEnvelopeFollowing(Submix.Get());
+			MixerDevice->AddEnvelopeFollowerDelegate(Submix.Get(), FOnSubmixEnvelopeBP());
+			MixerDevice->StartSpectrumAnalysis(Submix.Get(), FSoundSpectrumAnalyzerSettings());
+			MixerDevice->AddSpectralAnalysisDelegate(Submix.Get(), FSoundSpectrumAnalyzerDelegateSettings(), FOnSubmixSpectralAnalysisBP());
+			MixerDevice->RemoveEnvelopeFollowerDelegate(Submix.Get(), FOnSubmixEnvelopeBP());
+			MixerDevice->RemoveSpectralAnalysisDelegate(Submix.Get(), FOnSubmixSpectralAnalysisBP());
+			FlushAudioThread();
+
+			TestEqual(TEXT("Main Submix analysing"), MainSubmix->IsSpectrumAnalyzing(), bMainWasAnalyzing);
+			TestEqual(TEXT("Main Submix envelope following"), MainSubmix->IsEnvelopeFollowing(), bMainWasFollowing);
 		});
 
 		It(TEXT("stay silent when no audio device can be resolved"), [this]()

@@ -74,7 +74,7 @@ namespace UE::Audio::MixerBlueprintLibraryPrivate
 		return true;
 	}
 
-	// The device analyses the Main Submix in place of one it doesn't have, which would pass off Main's results as that
+	// The device reads the Main Submix's analysis in place of one it doesn't have, which would pass off Main's results as that
 	// Submix's, so only None means Main here.
 	static bool ValidateAnalyzedSubmix(const ANSICHAR* FunctionName, const ::Audio::FMixerDevice& MixerDevice, const USoundSubmix* SoundSubmix)
 	{
@@ -684,7 +684,8 @@ void UAudioMixerBlueprintLibrary::StartAnalyzingOutput(const UObject* WorldConte
 
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
-		if (!ValidateAnalyzedSubmix("StartAnalyzingOutput", *MixerDevice, SubmixToAnalyze))
+		// A separate audio thread runs the start behind any queued registration, so the device checks it then and logs.
+		if (IsInAudioThread() && !ValidateAnalyzedSubmix("StartAnalyzingOutput", *MixerDevice, SubmixToAnalyze))
 		{
 			return;
 		}

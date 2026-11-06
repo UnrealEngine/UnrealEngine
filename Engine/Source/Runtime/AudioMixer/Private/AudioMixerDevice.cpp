@@ -3322,6 +3322,24 @@ namespace Audio
 		}
 	}
 
+	// None means Main; Main never stands in for a submix that isn't running, as its results would pass for that submix's.
+	static FMixerSubmixPtr FindSubmixOrMain(FMixerDevice& MixerDevice, const USoundSubmix* InSubmix, const ANSICHAR* FunctionNameToWarn = nullptr)
+	{
+		if (FMixerSubmixPtr FoundSubmix = MixerDevice.GetSubmixInstance(InSubmix).Pin())
+		{
+			return FoundSubmix;
+		}
+		if (!InSubmix)
+		{
+			return MixerDevice.GetMasterSubmix().Pin();
+		}
+		if (FunctionNameToWarn)
+		{
+			UE_LOGF(LogAudioMixer, Warning, "%hs: '%ls' isn't running on this audio device", FunctionNameToWarn, *InSubmix->GetPathName());
+		}
+		return nullptr;
+	}
+
 	void FMixerDevice::StartEnvelopeFollowing(USoundSubmix* InSubmix)
 	{
 		if (!IsInAudioThread())
@@ -3336,21 +3354,13 @@ namespace Audio
 			return;
 		}
 
-		// if we can find the submix here, record that submix. Otherwise, just record the master submix.
-		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
-		if (FoundSubmix.IsValid())
+		FMixerSubmixPtr FoundSubmix = FindSubmixOrMain(*this, InSubmix, "StartEnvelopeFollowing");
+		if (!FoundSubmix.IsValid())
 		{
-			FoundSubmix->StartEnvelopeFollowing(InSubmix->EnvelopeFollowerAttackTime, InSubmix->EnvelopeFollowerReleaseTime);
-		}
-		else
-		{
-			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
-			FMixerSubmixPtr MainSubmixPtr = MainSubmix.Pin();
-			check(MainSubmixPtr.IsValid());
-
-			MainSubmixPtr->StartEnvelopeFollowing(InSubmix->EnvelopeFollowerAttackTime, InSubmix->EnvelopeFollowerReleaseTime);
+			return;
 		}
 
+		FoundSubmix->StartEnvelopeFollowing(InSubmix->EnvelopeFollowerAttackTime, InSubmix->EnvelopeFollowerReleaseTime);
 		DelegateBoundSubmixes.AddUnique(InSubmix);
 	}
 
@@ -3368,20 +3378,9 @@ namespace Audio
 			return;
 		}
 
-		// Only None means the Main Submix. A submix that isn't running has nothing to stop, and falling back would stop Main's
-		// envelope following instead.
-		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
-		if (FoundSubmix.IsValid())
+		if (FMixerSubmixPtr FoundSubmix = FindSubmixOrMain(*this, InSubmix))
 		{
 			FoundSubmix->StopEnvelopeFollowing();
-		}
-		else if (!InSubmix)
-		{
-			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
-			FMixerSubmixPtr MainSubmixPtr = MainSubmix.Pin();
-			check(MainSubmixPtr.IsValid());
-
-			MainSubmixPtr->StopEnvelopeFollowing();
 		}
 
 		DelegateBoundSubmixes.RemoveSingleSwap(InSubmix);
@@ -3401,19 +3400,9 @@ namespace Audio
 			return;
 		}
 
-		// if we can find the submix here, record that submix. Otherwise, just record the master submix.
-		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
-		if (FoundSubmix.IsValid())
+		if (FMixerSubmixPtr FoundSubmix = FindSubmixOrMain(*this, InSubmix, "AddEnvelopeFollowerDelegate"))
 		{
 			FoundSubmix->AddEnvelopeFollowerDelegate(OnSubmixEnvelopeBP);
-		}
-		else
-		{
-			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
-			FMixerSubmixPtr MainSubmixPtr = MainSubmix.Pin();
-			check(MainSubmixPtr.IsValid());
-
-			MainSubmixPtr->AddEnvelopeFollowerDelegate(OnSubmixEnvelopeBP);
 		}
 	}
 
@@ -3431,19 +3420,9 @@ namespace Audio
 			return;
 		}
 
-		// Fallback to the master submix if the provided submix isn't found to match behavior from ::AddEnvelopeFollowerDelegate
-		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
-		if (FoundSubmix.IsValid())
+		if (FMixerSubmixPtr FoundSubmix = FindSubmixOrMain(*this, InSubmix))
 		{
 			FoundSubmix->RemoveEnvelopeFollowerDelegate(OnSubmixEnvelopeBP);
-		}
-		else
-		{
-			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
-			FMixerSubmixPtr MainSubmixPtr = MainSubmix.Pin();
-			check(MainSubmixPtr.IsValid());
-
-			MainSubmixPtr->RemoveEnvelopeFollowerDelegate(OnSubmixEnvelopeBP);
 		}
 	}
 
@@ -3461,20 +3440,13 @@ namespace Audio
 			return;
 		}
 
-		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
-		if (FoundSubmix.IsValid())
+		FMixerSubmixPtr FoundSubmix = FindSubmixOrMain(*this, InSubmix, "StartSpectrumAnalysis");
+		if (!FoundSubmix.IsValid())
 		{
-			FoundSubmix->StartSpectrumAnalysis(InSettings);
-		}
-		else
-		{
-			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
-			FMixerSubmixPtr MainSubmixPtr = MainSubmix.Pin();
-			check(MainSubmixPtr.IsValid());
-
-			MainSubmixPtr->StartSpectrumAnalysis(InSettings);
+			return;
 		}
 
+		FoundSubmix->StartSpectrumAnalysis(InSettings);
 		DelegateBoundSubmixes.AddUnique(InSubmix);
 	}
 
@@ -3492,24 +3464,12 @@ namespace Audio
 			return;
 		}
 
-		// Only None means the Main Submix. A submix that isn't running has nothing to stop, and falling back would stop Main's
-		// analysis instead.
-		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
-		if (FoundSubmix.IsValid())
+		if (FMixerSubmixPtr FoundSubmix = FindSubmixOrMain(*this, InSubmix))
 		{
 			FoundSubmix->StopSpectrumAnalysis();
 		}
-		else if (!InSubmix)
-		{
-			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
-			FMixerSubmixPtr MainSubmixPtr = MainSubmix.Pin();
-			check(MainSubmixPtr.IsValid());
-
-			MainSubmixPtr->StopSpectrumAnalysis();
-		}
 
 		DelegateBoundSubmixes.RemoveSingleSwap(InSubmix);
-
 	}
 
 	void FMixerDevice::GetMagnitudesForFrequencies(USoundSubmix* InSubmix, const TArray<float>& InFrequencies, TArray<float>& OutMagnitudes)
@@ -3561,17 +3521,7 @@ namespace Audio
 			return;
 		}
 
-		// get submix if it is available.
-		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
-
-		if (!FoundSubmix.IsValid())
-		{
-			// If can't find the submix isntance, use master submix.
-			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
-			FoundSubmix = MainSubmix.Pin();
-		}
-
-		if (ensure(FoundSubmix.IsValid()))
+		if (FMixerSubmixPtr FoundSubmix = FindSubmixOrMain(*this, InSubmix, "AddSpectralAnalysisDelegate"))
 		{
 			FoundSubmix->AddSpectralAnalysisDelegate(InDelegateSettings, OnSubmixSpectralAnalysisBP);
 		}
@@ -3591,17 +3541,7 @@ namespace Audio
 			return;
 		}
 
-		// get submix if it is available.
-		FMixerSubmixPtr FoundSubmix = GetSubmixInstance(InSubmix).Pin();
-
-		if (!FoundSubmix.IsValid())
-		{
-			// If can't find the submix isntance, use master submix.
-			FMixerSubmixWeakPtr MainSubmix = GetMasterSubmix();
-			FoundSubmix = MainSubmix.Pin();
-		}
-
-		if (ensure(FoundSubmix.IsValid()))
+		if (FMixerSubmixPtr FoundSubmix = FindSubmixOrMain(*this, InSubmix))
 		{
 			FoundSubmix->RemoveSpectralAnalysisDelegate(InDelegate);
 		}

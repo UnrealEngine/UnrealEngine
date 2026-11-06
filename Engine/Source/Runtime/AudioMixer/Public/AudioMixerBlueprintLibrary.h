@@ -334,7 +334,7 @@ public:
 	UFUNCTION(meta = (PythonCallable, WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API EAudioDeviceRenderMode GetAudioDeviceRenderMode(const UObject* WorldContextObject);
 
-	/** Start spectrum analysis of the audio output. By leaving the Submix To Analyze blank, you can analyze the master output of the game. Raises if Submix To Analyze isn't running on the audio device, as one registered this frame may not be yet. */
+	/** Start spectrum analysis of the audio output. By leaving the Submix To Analyze blank, you can analyze the master output of the game. Raises if Submix To Analyze isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	static AUDIOMIXER_API void StartAnalyzingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToAnalyze = nullptr, EFFTSize FFTSize = EFFTSize::DefaultSize, EFFTPeakInterpolationMethod InterpolationMethod = EFFTPeakInterpolationMethod::Linear, EFFTWindowType WindowType = EFFTWindowType::Hann, float HopSize = 0, EAudioSpectrumType SpectrumType = EAudioSpectrumType::MagnitudeSpectrum);
 

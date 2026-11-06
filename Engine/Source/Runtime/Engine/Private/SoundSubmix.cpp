@@ -66,11 +66,10 @@ namespace SoundSubmixPrivate
 	}
 #endif // WITH_EDITOR
 
-	// The device uses the Main Submix in place of one it doesn't have, which would pass off Main's results as this submix's.
-	// Stopping goes through, since the device only stops Main for None; removing a delegate is skipped (see below).
+	// A separate audio thread runs the call behind any queued registration, so the device checks it then and logs.
 	static bool ValidateIsRunning(const ANSICHAR* FunctionName, const FAudioDevice& AudioDevice, const USoundSubmix& SoundSubmix)
 	{
-		if (AudioDevice.IsSubmixRunning(&SoundSubmix))
+		if (!IsInAudioThread() || AudioDevice.IsSubmixRunning(&SoundSubmix))
 		{
 			return true;
 		}
@@ -293,9 +292,7 @@ void USoundSubmix::AddEnvelopeFollowerDelegate(const UObject* WorldContextObject
 
 void USoundSubmix::RemoveEnvelopeFollowerDelegate(const UObject* WorldContextObject, const FOnSubmixEnvelopeBP& OnSubmixEnvelopeBP)
 {
-	// A submix that isn't running has no delegates to remove, and the device would remove the delegate from the Main Submix.
-	FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject);
-	if (AudioDevice && AudioDevice->IsSubmixRunning(this))
+	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
 		AudioDevice->RemoveEnvelopeFollowerDelegate(this, OnSubmixEnvelopeBP);
 	}
@@ -315,9 +312,7 @@ void USoundSubmix::AddSpectralAnalysisDelegate(const UObject* WorldContextObject
 
 void USoundSubmix::RemoveSpectralAnalysisDelegate(const UObject* WorldContextObject, const FOnSubmixSpectralAnalysisBP& OnSubmixSpectralAnalysisBP)
 {
-	// A submix that isn't running has no delegates to remove, and the device would remove the delegate from the Main Submix.
-	FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject);
-	if (AudioDevice && AudioDevice->IsSubmixRunning(this))
+	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
 		AudioDevice->RemoveSpectralAnalysisDelegate(this, OnSubmixSpectralAnalysisBP);
 	}

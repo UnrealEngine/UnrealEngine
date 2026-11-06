@@ -423,7 +423,7 @@ public:
 	ENGINE_API void StopRecordingOutput(FAudioDevice* InDevice, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
 	// Start envelope following the submix output. Register with OnSubmixEnvelope to receive envelope follower data in BP.
-	// Raises if the submix isn't running on the audio device, as one registered this frame may not be yet.
+	// Raises if the submix isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead.
 	UFUNCTION(BlueprintCallable, Category = "Audio|EnvelopeFollowing", meta = (WorldContext = "WorldContextObject"))
 	ENGINE_API void StartEnvelopeFollowing(const UObject* WorldContextObject);
 
@@ -437,7 +437,7 @@ public:
 
 	/**
 	 *	Adds an envelope follower delegate to the submix when envelope following is enabled on this submix. Raises if the
-	 *	submix isn't running on the audio device.
+	 *	submix isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead.
 	 *	@param	OnSubmixEnvelopeBP	Event to fire when new envelope data is available.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|EnvelopeFollowing", meta = (WorldContext = "WorldContextObject"))
@@ -452,7 +452,7 @@ public:
 
 	/**
 	 *	Adds a spectral analysis delegate to receive notifications when this submix has spectrum analysis enabled. Raises if
-	 *	the submix isn't running on the audio device.
+	 *	the submix isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead.
 	 *	@param	InBandsettings					The frequency bands to analyze and their envelope-following settings.
 	 *  @param  OnSubmixSpectralAnalysisBP		Event to fire when new spectral data is available.
 	 *	@param	UpdateRate						How often to retrieve the data from the spectral analyzer and broadcast the event. Max is 30 times per second.
@@ -474,7 +474,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Spectrum", meta = (WorldContext = "WorldContextObject"))
 	ENGINE_API void RemoveSpectralAnalysisDelegate(const UObject* WorldContextObject, const FOnSubmixSpectralAnalysisBP& OnSubmixSpectralAnalysisBP);
 
-	/** Start spectrum analysis of the audio output. Raises if the submix isn't running on the audio device, as one registered this frame may not be yet. */
+	/** Start spectrum analysis of the audio output. Raises if the submix isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	ENGINE_API void StartSpectralAnalysis(const UObject* WorldContextObject, EFFTSize FFTSize = EFFTSize::DefaultSize, EFFTPeakInterpolationMethod InterpolationMethod = EFFTPeakInterpolationMethod::Linear, EFFTWindowType WindowType = EFFTWindowType::Hann, float HopSize = 0, EAudioSpectrumType SpectrumType = EAudioSpectrumType::MagnitudeSpectrum);
 
