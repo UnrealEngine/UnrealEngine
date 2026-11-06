@@ -13,6 +13,16 @@ static TAutoConsoleVariable<int32> CVarWebGPUMobileStorageFormats(
 	TEXT("tier as on the desktop tier. 0: report them on the desktop tier only. Read at RHI start."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+// Storing 16-bit formats as 32-bit floats doubles their memory, and an iOS tab is killed by the browser at about 2 GB
+// (iPhone 15 Pro Max, Lyra's L_Expanse), so the iOS device profile turns those promotions off.
+static TAutoConsoleVariable<int32> CVarWebGPUUnorm16AsFloat32(
+	TEXT("r.WebGPU.Unorm16AsFloat32"), 1,
+	TEXT("Without 16-bit normalized texture formats: 1: store PF_R16G16B16A16_UNORM and PF_R16G16B16A16_SNORM as 32-bit ")
+	TEXT("floats on the mobile tier where the device can filter and blend them, so 16-bit data reads back exactly. 0: keep ")
+	TEXT("them half floats on the mobile tier (half the memory). The desktop tier is unchanged (iOS never runs it). ")
+	TEXT("Read at RHI start."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 const FWebGPUFormatInfo& WebGPUGetFormat(EPixelFormat Format)
 {
 	return GWebGPUFormats[FMath::Clamp<int32>(Format, 0, PF_MAX - 1)];
@@ -115,7 +125,9 @@ void WebGPUSetupPixelFormats()
 			// uploaded to these formats read back changed. They can be blended into, so only where the device can also blend
 			// into 32-bit float targets; elsewhere they stay half floats. PF_G16 stays a half float everywhere: runtime virtual
 			// texture pools (WorldHeight) are budgeted from its 2-byte block size, and a 4-byte texel overruns that budget.
-			if (GWebGPU.bFloat32Blendable)
+			// r.WebGPU.Unorm16AsFloat32=0 keeps them half floats on the mobile tier (iOS tab memory limit)
+			const bool bUnorm16AsFloat32 = GWebGPU.bSM5 || CVarWebGPUUnorm16AsFloat32.GetValueOnAnyThread() != 0;
+			if (GWebGPU.bFloat32Blendable && bUnorm16AsFloat32)
 			{
 				Set(PF_R16G16B16A16_UNORM, WGPUTextureFormat_RGBA32Float, WGPUTextureFormat_Undefined, S::Float, true);
 				GWebGPUFormats[PF_R16G16B16A16_UNORM].bUnorm16AsHalf = false;
