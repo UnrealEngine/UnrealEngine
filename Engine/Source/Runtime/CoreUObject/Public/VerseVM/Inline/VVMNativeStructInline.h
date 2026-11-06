@@ -66,7 +66,7 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	// If the constructor below is rolled back, the struct must remain legible to the GC.
 	FMemory::Memzero(Data, sizeof(StructType));
 
-	bool const bConstructInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
+	bool const bConstructInClosed = AutoRTFM::IsTransactional() && !GUObjectLeniency;
 	FOpResult Result = Context.CloseIf(bConstructInClosed, [&] {
 		new (Data) StructType(Forward<CppStructType>(InStruct));
 	});
@@ -84,7 +84,7 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	// If the constructor below is rolled back, the struct must remain legible to the GC.
 	FMemory::Memzero(Data, ScriptStruct->GetStructureSize());
 
-	bool const bInitializeInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
+	bool const bInitializeInClosed = AutoRTFM::IsTransactional() && !GUObjectLeniency;
 	FOpResult Result = Context.CloseIf(bInitializeInClosed, [&] {
 		ScriptStruct->InitializeStruct(Data);
 	});

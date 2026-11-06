@@ -1279,7 +1279,7 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 			// TODO: Consider wrapping the constructor/blocks procedure below with a stub that runs UnifyNativeObject?
 			Wrapper.SelfPlaceholder.Set(Context, InObj);
 
-			if (Verse::CVarUObjectLeniency.GetValueOnAnyThread())
+			if (Verse::GUObjectLeniency)
 			{
 				Verse::VValue CreateFieldToken = Verse::VValue::CreateFieldMarker();
 				Verse::VValue SkipBlocks = Verse::VValue();

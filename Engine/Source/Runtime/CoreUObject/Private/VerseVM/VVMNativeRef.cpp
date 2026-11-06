@@ -492,7 +492,7 @@ VValue VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, UScr
 	{
 		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
 		VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
-		bool const bCopyInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
+		bool const bCopyInClosed = AutoRTFM::IsTransactional() && !GUObjectLeniency;
 		FOpResult Result = Context.CloseIf(bCopyInClosed, [&] {
 			Struct->CopyScriptStruct(NativeStruct.GetStruct(), Data);
 		});

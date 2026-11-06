@@ -33,6 +33,10 @@ extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarBytecodeRegisterAllocatio
 extern COREUOBJECT_API TAutoConsoleVariable<float> CVarUObjectProbability;
 extern COREUOBJECT_API FRandomStream RandomUObjectProbability;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUObjectLeniency;
+// The value of `CVarUObjectLeniency`, kept in sync by its change delegate. Read this on hot paths instead of the CVar,
+// whose `GetValueOnAnyThread` does a thread check on every read.  Only written by the CVar's change delegate (and once
+// at startup); set the CVar rather than assigning this.
+extern COREUOBJECT_API bool GUObjectLeniency;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableFastArrayAppend;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableVerseUnions;
 #endif // WITH_VERSE_VM

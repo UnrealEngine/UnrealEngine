@@ -138,7 +138,7 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 
 inline void VNativeConstructorWrapper::InitializeProperty(FAllocationContext Context, const VShape::VEntry& Field, void* Data)
 {
-	if (CVarUObjectLeniency.GetValueOnAnyThread())
+	if (GUObjectLeniency)
 	{
 		Field.UProperty->InitializeValue_InContainer(Data);
 		if (Field.Type == EFieldType::FVerseProperty)

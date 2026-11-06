@@ -14,6 +14,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMNativeRef.h"
 #include "VerseVM/VVMOpResult.h"
@@ -159,6 +160,17 @@ void FVerseVMUObjectTestFixture::Define()
 {
 	constexpr uint32 ChildObjectCount = 100;
 	constexpr uint32 GCCount = 20;
+
+	Describe("verse.UObjectLeniency", [this]() {
+		It("is mirrored into GUObjectLeniency when set", [this]() {
+			const bool bOriginal = Verse::CVarUObjectLeniency.GetValueOnAnyThread();
+			TestEqual(TEXT("The mirror starts out equal to the CVar"), Verse::GUObjectLeniency, bOriginal);
+			Verse::CVarUObjectLeniency->Set(!bOriginal, ECVF_SetByCode);
+			TestEqual(TEXT("Setting the CVar updates the mirror"), Verse::GUObjectLeniency, !bOriginal);
+			Verse::CVarUObjectLeniency->Set(bOriginal, ECVF_SetByCode);
+			TestEqual(TEXT("Restoring the CVar restores the mirror"), Verse::GUObjectLeniency, bOriginal);
+		});
+	});
 
 	Describe("Franken GC/UObject Test", [this]() {
 		It("Enable Franken GC", []() {

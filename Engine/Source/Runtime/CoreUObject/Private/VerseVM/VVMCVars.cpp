@@ -32,7 +32,21 @@ TAutoConsoleVariable<int32> CVarBytecodeRegisterAllocation(
 	ECVF_Default);
 TAutoConsoleVariable<float> CVarUObjectProbability(TEXT("verse.UObjectProbablity"), 0.0f, TEXT("Probability (0.0..1.0) that we substitute VObjects with UObjects upon creation (for testing only)."), ECVF_Default);
 FRandomStream RandomUObjectProbability{42}; // Constant seed so sequence is deterministic
-TAutoConsoleVariable<bool> CVarUObjectLeniency(TEXT("verse.UObjectLeniency"), false, TEXT("When true, UObject allocation is done without the effect token in the open (see SOL-8757)."), ECVF_Default);
+bool GUObjectLeniency = false;
+TAutoConsoleVariable<bool> CVarUObjectLeniency(
+	TEXT("verse.UObjectLeniency"),
+	GUObjectLeniency,
+	TEXT("When true, UObject allocation is done without the effect token in the open (see SOL-8757)."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable) {
+		GUObjectLeniency = Variable->GetBool();
+	}),
+	ECVF_Default);
+// The delegate is attached after the CVar registers, so a value applied during registration (one read from an ini or
+// the command line before this module's static initialization) doesn't reach it.  Sync once here.
+static const bool bUObjectLeniencyMirrorInitialized = [] {
+	GUObjectLeniency = CVarUObjectLeniency.GetValueOnAnyThread();
+	return true;
+}();
 TAutoConsoleVariable<bool> CVarEnableFastArrayAppend(TEXT("verse.EnableFastArrayAppend"), true, TEXT("When true, we enable an optimization to make appending to a mutable array faster."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarEnableVerseUnions(TEXT("verse.EnableUnions"), false, TEXT("When true, the union macro is available to every Verse program compiled in this process, bypassing the epic-internal access check. VerseVM only."), ECVF_Default);
 

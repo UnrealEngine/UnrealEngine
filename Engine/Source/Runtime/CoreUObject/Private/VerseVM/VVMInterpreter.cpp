@@ -3155,7 +3155,7 @@ class AUTORTFM_DISABLE FInterpreter
 		DEF(Op.ScopeDest, *NewClass.GetConstructor().ParentScope);
 		DEF(Op.ArchetypeDest, NewClass.GetArchetype());
 		DEF(Op.ConstructorDest, NewClass.GetConstructor());
-		if (!CVarUObjectLeniency.GetValueOnAnyThread())
+		if (!GUObjectLeniency)
 		{
 			if (Op.ClassKind == VClass::EKind::Class)
 			{
@@ -3807,7 +3807,7 @@ class AUTORTFM_DISABLE FInterpreter
 		const VValue& IncomingEffectToken,
 		EExecutionLoopKind ExecutionLoopKind)
 	{
-		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !GUObjectLeniency)
 		{
 			BumpEffectEpoch();
 			REQUIRE_CONCRETE(IncomingEffectToken);
@@ -3842,7 +3842,7 @@ class AUTORTFM_DISABLE FInterpreter
 				{
 					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
 					void* ObjectData = Object->GetData(*EmergentType->CppClassInfo);
-					FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
+					FOpResult Result = GUObjectLeniency
 										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand)
 										 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
@@ -3857,7 +3857,7 @@ class AUTORTFM_DISABLE FInterpreter
 				{
 					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
 					VRestValue& Slot = *Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo));
-					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					if (GUObjectLeniency)
 					{
 						DEF(Slot, ValueOperand);
 					}
@@ -3889,7 +3889,7 @@ class AUTORTFM_DISABLE FInterpreter
 				// NOTE: VNativeRef::Set only makes sense here because UnifyField is only used for initialization.
 				case EFieldType::FProperty:
 				{
-					FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
+					FOpResult Result = GUObjectLeniency
 										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
 										 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
@@ -3908,7 +3908,7 @@ class AUTORTFM_DISABLE FInterpreter
 						ValueOperand.AsCell().AddRef(Context);
 					}
 
-					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					if (GUObjectLeniency)
 					{
 						DEF(Slot, ValueOperand);
 					}
@@ -3937,7 +3937,7 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE("Unsupported object operand to UnifyField");
 		}
 
-		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !GUObjectLeniency)
 		{
 			DEF(EffectToken, IncomingEffectToken);
 		}
@@ -3952,7 +3952,7 @@ class AUTORTFM_DISABLE FInterpreter
 		VBatchedRefs* CurrentBatchedRefs,
 		EExecutionLoopKind ExecutionLoopKind)
 	{
-		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !GUObjectLeniency)
 		{
 			BumpEffectEpoch();
 			REQUIRE_CONCRETE(IncomingEffectToken);
@@ -4011,7 +4011,7 @@ class AUTORTFM_DISABLE FInterpreter
 					Var.SetNonTransactionally(Context, ValueOperand);
 
 					VRestValue& Slot = *Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo));
-					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					if (GUObjectLeniency)
 					{
 						DEF(Slot, Var);
 					}
@@ -4031,7 +4031,7 @@ class AUTORTFM_DISABLE FInterpreter
 				{
 					VAccessor& Accessor = Field.Value.Get().StaticCast<VAccessor>();
 					VAccessorRef& Ref = VAccessorRef::New(Context, Self, Accessor);
-					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					if (GUObjectLeniency)
 					{
 						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 						OP_RESULT_HELPER(Result);
@@ -4074,7 +4074,7 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				case EFieldType::FPropertyVar:
 				{
-					FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
+					FOpResult Result = GUObjectLeniency
 										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
 										 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
@@ -4094,7 +4094,7 @@ class AUTORTFM_DISABLE FInterpreter
 					{
 						Var.AddRef(Context);
 
-						if (CVarUObjectLeniency.GetValueOnAnyThread())
+						if (GUObjectLeniency)
 						{
 							Slot.Set(Context, Var);
 						}
@@ -4105,7 +4105,7 @@ class AUTORTFM_DISABLE FInterpreter
 					}
 					else
 					{
-						if (CVarUObjectLeniency.GetValueOnAnyThread())
+						if (GUObjectLeniency)
 						{
 							DEF(Slot, Var);
 						}
@@ -4126,7 +4126,7 @@ class AUTORTFM_DISABLE FInterpreter
 				{
 					VAccessor& Accessor = Field.Value.Get().StaticCast<VAccessor>();
 					VAccessorRef& Ref = VAccessorRef::New(Context, Self, Accessor);
-					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					if (GUObjectLeniency)
 					{
 						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 						OP_RESULT_HELPER(Result);
@@ -4262,7 +4262,7 @@ class AUTORTFM_DISABLE FInterpreter
 		const VValue& IncomingEffectToken,
 		EExecutionLoopKind ExecutionLoopKind)
 	{
-		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !GUObjectLeniency)
 		{
 			BumpEffectEpoch();
 			if (UNLIKELY(IncomingEffectToken.IsPlaceholder()))
@@ -4414,7 +4414,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		FOpResult Result = DoImpl();
 
-		if (Result.IsReturn() && ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		if (Result.IsReturn() && ExecutionLoopKind == EExecutionLoopKind::Main && !GUObjectLeniency)
 		{
 			DEF(EffectToken, IncomingEffectToken);
 		}
@@ -4447,7 +4447,7 @@ class AUTORTFM_DISABLE FInterpreter
 			DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
 		}
 
-		if (!CVarUObjectLeniency.GetValueOnAnyThread())
+		if (!GUObjectLeniency)
 		{
 			// Pass nullptr for NextPC so these always use nested interpreter instances.
 			FOp* NullNextPC = nullptr;
@@ -5456,7 +5456,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 		}
 		UObject* ModuleCDO = nullptr;
-		if (CVarUObjectLeniency.GetValueOnAnyThread())
+		if (GUObjectLeniency)
 		{
 			ModuleCDO = Module->GetDefaultObject();
 		}

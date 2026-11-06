@@ -291,7 +291,7 @@ VClass::VClass(
 	// When they are eventually invoked, they will be further augmented with a `Self` value.
 	VScope& ClassScope = VScope::New(Context, *Archetype);
 	Constructor.Set(Context, VFunction::NewUnbound(Context, InConstructor, ClassScope));
-	if (!CVarUObjectLeniency.GetValueOnAnyThread())
+	if (!GUObjectLeniency)
 	{
 		if (Kind == EKind::Class)
 		{
@@ -480,7 +480,7 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 		}
 	};
 
-	if (CVarUObjectLeniency.GetValueOnAnyThread())
+	if (GUObjectLeniency)
 	{
 		NewUObject();
 	}
@@ -1349,7 +1349,7 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 
 	// TODO(SOL-8757): Don't require the effect token to allocate a UObject.
 	UObject* CDO = nullptr;
-	if (CVarUObjectLeniency.GetValueOnAnyThread())
+	if (GUObjectLeniency)
 	{
 		CDO = VerseClass->GetDefaultObject();
 	}
@@ -1654,7 +1654,7 @@ AUTORTFM_DISABLE static bool Construct(
 	{
 		return false;
 	}
-	if (!CVarUObjectLeniency.GetValueOnAnyThread())
+	if (!GUObjectLeniency)
 	{
 		if (Class.GetKind() == VClass::EKind::Class && !bSkipBlocks)
 		{
@@ -1757,7 +1757,7 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 		}
 		else
 		{
-			Result = CVarUObjectLeniency.GetValueOnAnyThread()
+			Result = GUObjectLeniency
 					   ? Object.SetField<EWriteMode::NonTransactional>(Context, *FieldName, FieldValue.Get())
 					   : Object.SetField<EWriteMode::Transactional>(Context, *FieldName, FieldValue.Get());
 		}
@@ -1794,7 +1794,7 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 			case EFieldType::FProperty:
 			case EFieldType::FPropertyVar:
 			{
-				FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
+				FOpResult Result = GUObjectLeniency
 									 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Object, Field->UProperty, FieldValue.Get())
 									 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, Object, Field->UProperty, FieldValue.Get());
 				if (!Result.IsReturn())
@@ -1813,7 +1813,7 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 				else
 				{
 					Verse::VRestValue* DstValue = Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object);
-					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					if (GUObjectLeniency)
 					{
 						DstValue->Set(Context, FieldValue.Get());
 					}
