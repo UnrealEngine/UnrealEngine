@@ -40,7 +40,8 @@ python Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <stage>-D
 | `-WebGPUTraceFrame=<frame>` / `-WebGPUTraceDump=` | one frame's command trace |
 | `-WebGPUPipelineLog`, `-WebGPUPipelineTimes`, `-WebGPUSyncPipelines` | pipeline creation (first-use hitches) |
 | `-WebGPUGPUTime`, `-WebGPUTimestamps=` | GPU timings (timestamp queries where the browser allows) |
-| `-WebGPUSM5` / `-WebGPUNoSM5` | ask for the desktop or the mobile tier (the page's `?tier=desktop|mobile` does the same before load). The desktop tier is not forced: the page keeps the mobile tier on a stage cooked without the desktop tier or a GPU without `subgroups`, `clip-distances` and `texture-formats-tier2`, and the RHI stays on the mobile tier if the device's limits fall short |
+| `-WebGPUMobileDeferred` / `-WebGPUNoMobileDeferred` | ask for the deferred tier (`SP_WEBGPU_ES3_1_DEFERRED`) or force the forward tier (`SP_WEBGPU_ES3_1`); the page's `?tier=deferred|forward` (or `mobile`) does the same before load. The deferred tier is not forced: the page keeps forward on a stage cooked without the deferred tier, and the RHI logs why and runs forward if the device falls short |
+| `-WebGPUSM5` / `-WebGPUNoSM5` | ask for or refuse the experimental desktop tier (`SP_WEBGPU_SM5`, not part of Preview 1; the page's `?tier=desktop`). It runs only on a stage cooked with `bTargetDesktopTier=True` and a GPU with `subgroups`, `clip-distances` and `texture-formats-tier2`; otherwise the RHI logs `-WebGPUSM5: the device lacks ...` and runs a Preview 1 tier |
 | `-WebGPUNoGpuPacing`, `-WebGPUGpuPacingSlack=<n>` | frame pacing (default slack 4) |
 | `-WebGPUDumpTexture=`, `-WebGPUDumpBuffer=` | read a resource back |
 

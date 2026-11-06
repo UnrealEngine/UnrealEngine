@@ -7,19 +7,29 @@ fails gets a message, not a broken page.
 
 | Browser | Status | Notes |
 |---|---|---|
-| Chrome (Windows, desktop) | supported; the reference | both renderer tiers |
+| Chrome (Windows, desktop) | supported; the reference | both Preview 1 tiers (forward and deferred) |
 | Edge (Windows) | supported | Chromium; same as Chrome |
 | Chrome (Linux) | works with Vulkan WebGPU | stock Chrome on Linux gives no WebGPU adapter unless started with `--enable-features=Vulkan --use-angle=vulkan` (Linux cloud test hosts run it that way, NVIDIA L4/L40S) |
-| Chrome (macOS) | not verified by 5.9 runs | BC textures are not on Apple GPUs: such a cook stops with a message |
-| Firefox (Windows, 141 and later) | runs, slower start | WebGPU on Windows only; no subgroups, so the mobile tier only; shaders compile one at a time, so the first start takes longer; the page advises Chrome |
-| Safari (macOS, iOS) | not supported | no Memory64 |
-| Phones and tablets | `warn` by default | the setting `MobileDevices` (`ue-mobile`) can `block` before the download or `allow` |
+| Chrome (macOS) | supported and tested | |
+| Firefox (Windows, 141 and later) | runs, slower start | WebGPU on Windows only; the forward tier; shaders compile one at a time, so the first start takes longer; the page advises Chrome |
+| Safari (macOS) | supported and tested | |
+| Safari (iOS) | a phone browser | see Phones and tablets |
+| Phones and tablets | `warn` by default | the forward tier; the setting `MobileDevices` (`ue-mobile`) can `block` before the download or `allow` |
 
 | GPU class | Tier the page picks |
 |---|---|
-| Fast discrete GPUs with subgroups, clip distances, texture-formats-tier2 (for example RTX 5080, L40S, L4) | desktop (Medium) |
-| Slower GPUs (for example L4) and GPUs without those features | mobile (Low on first start; High on fast GPUs) |
+| Desktop-class GPUs that pass the GPU check (both tiers are cooked by default) | mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`) |
+| Phones, low-end GPUs, and any GPU on a stage cooked without the deferred tier | mobile forward (`SP_WEBGPU_ES3_1`) |
 
-`?tier=desktop|mobile` overrides the pick for a test (the desktop tier still needs a stage cooked for it and a GPU with
-those features). Thresholds come from the GPU check's milliseconds per draw and are
+`?tier=forward|deferred` (`mobile` is an alias of `forward`) overrides the pick for a test; the deferred tier still needs
+a stage cooked for it and a device that can run it. Thresholds come from the GPU check's milliseconds per draw and are
 placeholders until more hardware is measured.
+
+The desktop tier (`SP_WEBGPU_SM5`, with Lumen) is experimental and not part of Preview 1: the page never picks it, and
+`?tier=desktop` runs it only on a stage cooked with `bTargetDesktopTier=True` and a GPU with subgroups, clip distances
+and texture-formats-tier2.
+
+Preview 1's web needs a C++ project and an engine that has the web libraries: the installed (Launcher) build from this
+preview on (it ships the Wasm prebuilt libraries and headers), or a source build. A content-only (Blueprint-only)
+project is not supported for the web in this preview and needs one C++ class added. An agent does the work through the
+shipped skills.
