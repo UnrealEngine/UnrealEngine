@@ -431,7 +431,8 @@ public:
 	Adds a ViewModel to the WidgetBlueprint
 
 	@param WidgetBlueprint - Blueprint to use
-	@param ViewModelClass - View model class to use.
+	@param ViewModelClass - View model class to use, e.g. from ListViewModels. Must implement INotifyFieldValueChanged and must not be
+		a widget or UI Component; widget classes such as Image or Widget Blueprint classes are rejected.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClass* ViewModelClass);

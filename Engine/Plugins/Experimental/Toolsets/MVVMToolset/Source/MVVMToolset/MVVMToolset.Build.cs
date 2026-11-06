@@ -17,6 +17,7 @@ public class MVVMToolset : ModuleRules
 			"BlueprintGraph",
 			"CoreUObject",
 			"Engine",
+			"FieldNotification",
 			"Json",
 			"Kismet",
 			"ModelViewViewModel",

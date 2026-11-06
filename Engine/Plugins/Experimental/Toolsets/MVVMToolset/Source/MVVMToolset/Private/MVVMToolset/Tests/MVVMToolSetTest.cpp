@@ -290,6 +290,59 @@ void FMVVMTest_WorkingPath::Define()
 		TestTrue(TEXT("Native ViewModel on fresh widget"), ViewModels.Contains(UMVVMTestBaseViewModel::StaticClass()));
 	});
 
+	It("AddViewModelToWidget rejects a widget class and adds no ViewModel", [this]()
+	{
+		AddExpectedError(TEXT("is a widget or UI Component, not a ViewModel"), EAutomationExpectedErrorFlags::Contains, -1);
+		UWidgetBlueprint* FreshWidget = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FString::Printf(TEXT("WWidgetBlueprint_ImageVM_%d"), TestCounter));
+		if (!TestNotNull(TEXT("Fresh widget created"), FreshWidget))
+		{
+			return;
+		}
+
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::AddViewModelToWidget(FreshWidget, UImage::StaticClass());
+		});
+		TestTrue(TEXT("Error says it is a widget"), Handler->GetException().Contains(TEXT("is a widget or UI Component, not a ViewModel")));
+		TestEqual(TEXT("No ViewModel added"), UMVVMToolset::ListWidgetViewModels(FreshWidget).Num(), 0);
+	});
+
+	It("AddViewModelToWidget rejects a Widget Blueprint class and adds no ViewModel", [this]()
+	{
+		AddExpectedError(TEXT("is a widget or UI Component, not a ViewModel"), EAutomationExpectedErrorFlags::Contains, -1);
+		UWidgetBlueprint* FreshWidget = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FString::Printf(TEXT("WWidgetBlueprint_WBPVM_%d"), TestCounter));
+		UWidgetBlueprint* OtherWidget = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FString::Printf(TEXT("WWidgetBlueprint_WBPVMOther_%d"), TestCounter));
+		if (!TestNotNull(TEXT("Fresh widget created"), FreshWidget) || !TestNotNull(TEXT("Other widget created"), OtherWidget)
+			|| !TestNotNull(TEXT("Other widget has a generated class"), OtherWidget->GeneratedClass.Get()))
+		{
+			return;
+		}
+
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::AddViewModelToWidget(FreshWidget, OtherWidget->GeneratedClass);
+		});
+		TestTrue(TEXT("Error says it is a widget"), Handler->GetException().Contains(TEXT("is a widget or UI Component, not a ViewModel")));
+		TestEqual(TEXT("No ViewModel added"), UMVVMToolset::ListWidgetViewModels(FreshWidget).Num(), 0);
+	});
+
+	It("AddViewModelToWidget rejects a class without INotifyFieldValueChanged and adds no ViewModel", [this]()
+	{
+		AddExpectedError(TEXT("does not implement INotifyFieldValueChanged"), EAutomationExpectedErrorFlags::Contains, -1);
+		UWidgetBlueprint* FreshWidget = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FString::Printf(TEXT("WWidgetBlueprint_ActorVM_%d"), TestCounter));
+		if (!TestNotNull(TEXT("Fresh widget created"), FreshWidget))
+		{
+			return;
+		}
+
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::AddViewModelToWidget(FreshWidget, AActor::StaticClass());
+		});
+		TestTrue(TEXT("Error says it is not a ViewModel"), Handler->GetException().Contains(TEXT("does not implement INotifyFieldValueChanged")));
+		TestEqual(TEXT("No ViewModel added"), UMVVMToolset::ListWidgetViewModels(FreshWidget).Num(), 0);
+	});
+
 
 	// ---- ListWidgetViewModels ----
 

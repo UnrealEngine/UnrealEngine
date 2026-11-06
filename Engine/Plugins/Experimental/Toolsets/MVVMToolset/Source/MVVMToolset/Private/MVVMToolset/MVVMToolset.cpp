@@ -13,12 +13,15 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Widget.h"
 #include "Editor/EditorEngine.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
+#include "Extensions/UIComponent.h"
 #include "Extensions/WidgetBlueprintGeneratedClassExtension.h"
 #include "Factories/BlueprintFactory.h"
+#include "INotifyFieldValueChanged.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetNameValidators.h"
@@ -693,6 +696,21 @@ void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClas
 	}
 	ViewModelClass = CastChecked<UClass>(ViewModelContext);
 
+	// Same rule as the editor's ViewModel picker (SMVVMSelectViewModel). Widgets and UI Components implement
+	// INotifyFieldValueChanged too, but they are not ViewModels.
+	if (ViewModelClass->IsChildOf(UWidget::StaticClass()) || ViewModelClass->IsChildOf(UUIComponent::StaticClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddViewModelToWidget: '%s' is a widget or UI Component, not a ViewModel. Use a ViewModel class, see ListViewModels."), *ViewModelClass->GetName()));
+		return;
+	}
+	if (!ViewModelClass->ImplementsInterface(UNotifyFieldValueChanged::StaticClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddViewModelToWidget: '%s' is not a ViewModel: it does not implement INotifyFieldValueChanged. Use a ViewModel class, see ListViewModels."), *ViewModelClass->GetName()));
+		return;
+	}
+
 	if (!UToolsetLibrary::IsClassAllowed(ViewModelClass))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -725,7 +743,10 @@ void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClas
 		return;
 	}
 
-	MVVMEditorSubsystem->AddViewModel(WidgetBlueprint, ViewModelClass);
+	if (!MVVMEditorSubsystem->AddViewModel(WidgetBlueprint, ViewModelClass).IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add ViewModel '%s' to widget '%s'."), *ViewModelClass->GetName(), *WidgetBlueprint->GetPathName()));
+	}
 }
 
 namespace
