@@ -162,7 +162,7 @@ void FISMPoolISM::InitISM(const FISMPoolStaticMeshInstance& InMeshInstance, bool
 
 #if WITH_EDITOR
 	const FName MeshName = StaticMesh != nullptr ? StaticMesh->GetFName() : NAME_None;
-	const FName ISMName = MakeUniqueObjectName(ISMComponent->GetOwner(), UInstancedStaticMeshComponent::StaticClass(), MeshName);
+	const FName ISMName = MakeUniqueObjectName(ISMComponent->GetOuter(), UInstancedStaticMeshComponent::StaticClass(), MeshName);
 	const FString ISMNameString = ISMName.ToString();
 	ISMComponent->Rename(*ISMNameString);
 #endif
