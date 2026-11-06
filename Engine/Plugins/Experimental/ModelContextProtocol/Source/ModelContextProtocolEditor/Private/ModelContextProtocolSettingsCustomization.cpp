@@ -136,7 +136,7 @@ void FModelContextProtocolSettingsCustomization::CustomizeDetails(IDetailLayoutB
 	ServerCategory.AddProperty(
 		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UModelContextProtocolSettings, AdditionalAllowedOrigins)));
 
-	ServerCategory.AddCustomRow(LOCTEXT("ServerStatusSearch", "Status Start Server Stop Server Running Stopped"))
+	ServerCategory.AddCustomRow(LOCTEXT("ServerStatusSearch", "Status Start Server Stop Server Running Stopped MCP Model Context Protocol"))
 	.NameContent()
 	[
 		MakeRowLabel(LOCTEXT("ServerStatus", "Status"))
