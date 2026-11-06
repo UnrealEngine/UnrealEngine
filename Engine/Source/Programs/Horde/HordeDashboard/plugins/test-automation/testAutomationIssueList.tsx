@@ -20,6 +20,7 @@ import { getHordeStyling } from "horde/styles/Styles";
 import { msecToElapsed } from "horde/base/utilities/timeUtils";
 import { TestIssueContext, issueStyles, getCustomClasses, issueListHeaderHeight, maxDays, testIssueRefreshTime, issueFilterDefs, IssueFilterDef } from "./testAutomationIssueContext";
 import { settlePending } from "./issuePins";
+import { planIssueRowClick } from "./issueRowClick";
 
 const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
     if (!props || !defaultRender) {
@@ -47,7 +48,11 @@ const findScrollableAncestor = (from: HTMLElement, boundary: HTMLElement): HTMLE
     return null;
 };
 
-const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIssueType) => void, registerRow?: (key: string, el: HTMLElement | null) => void) => {
+const onRenderRowFactory = (
+    isSelected: (item: TestIssueType) => boolean,
+    onClick?: (item?: TestIssueType) => void,
+    registerRow?: (key: string, el: HTMLElement | null) => void
+) => {
     const onRenderRow: IRenderFunction<IDetailsRowProps> = (props, defaultRender) => {
         if (!props || !defaultRender) {
             return null;
@@ -60,9 +65,14 @@ const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIss
             <div ref={(el) => { registerRow?.(item.key, el); }}>
                 <Stack onClick={(ev: React.MouseEvent) => {
                     const el = ev.target as HTMLElement;
-                    const isCheckbox = !!el.closest('[data-selection-toggle="true"]');
-                    if (isCheckbox) return;
-                    onClick?.(item);
+                    const plan = planIssueRowClick({
+                        onCheckbox: !!el.closest('[data-selection-toggle="true"]'),
+                        selected: isSelected(item),
+                        modifier: ev.shiftKey || ev.ctrlKey || ev.metaKey
+                    });
+                    // SelectionZone would collapse the selection to this row
+                    if (plan.keepSelection) ev.stopPropagation();
+                    if (plan.openDetails) onClick?.(item);
                 }} styles={{
                     root: {
                         marginBottom: 6,
@@ -722,10 +732,12 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
 
     const columns = useMemo(() => getColumns(statusContext, navigateToIssue), [statusContext, navigateToIssue]);
 
-    const onRenderRow = useMemo(() => onRenderRowFactory(statusContext, (item?: TestIssueType) => {
-        onSelect?.(item, statusContext);
-        item && scrollToIssue(item);
-    }, registerRow), [statusContext, selection, scrollToIssue, onSelect, registerRow]);
+    const onRenderRow = useMemo(() => onRenderRowFactory(
+        (item: TestIssueType) => selection.isKeySelected(item.key),
+        (item?: TestIssueType) => {
+            onSelect?.(item, statusContext);
+            item && scrollToIssue(item);
+        }, registerRow), [statusContext, selection, scrollToIssue, onSelect, registerRow]);
 
     const customClasses = getCustomClasses();
 
