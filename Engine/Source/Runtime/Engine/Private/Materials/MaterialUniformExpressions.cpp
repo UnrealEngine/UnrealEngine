@@ -2615,7 +2615,10 @@ bool FMaterialUniformExpressionExternalTextureParameter::IsIdentical(const FMate
 
 void FMaterialTextureParameterInfo::GetGameThreadTextureValue(const UMaterialInterface* MaterialInterface, const FMaterial& Material, UTexture*& OutValue) const
 {
-	if (ParameterInfo.Name.IsNone() || !MaterialInterface->GetTextureParameterValue(ParameterInfo, OutValue))
+	// By name, look only for instance overrides. Defaults come from this parameter's own ReferencedDefaultTextures, matching
+	// how rendering resolves them (FMaterialRenderContext::GetTextureParameterValue). The name-based default can be a
+	// different, cook-stripped texture when same-named parameters have different defaults, which would sync load.
+	if (ParameterInfo.Name.IsNone() || !MaterialInterface->GetTextureParameterValue(ParameterInfo, OutValue, /*bOveriddenOnly*/ true))
 	{
 		OutValue = GetIndexedTexture<UTexture>(Material, TextureIndex);
 	}
@@ -2623,7 +2626,7 @@ void FMaterialTextureParameterInfo::GetGameThreadTextureValue(const UMaterialInt
 
 void FMaterialTextureParameterInfo::GetGameThreadTextureValue(const UMaterialInterface* MaterialInterface, const FMaterial& Material, USparseVolumeTexture*& OutValue) const
 {
-	if (ParameterInfo.Name.IsNone() || !MaterialInterface->GetSparseVolumeTextureParameterValue(ParameterInfo, OutValue))
+	if (ParameterInfo.Name.IsNone() || !MaterialInterface->GetSparseVolumeTextureParameterValue(ParameterInfo, OutValue, /*bOveriddenOnly*/ true))
 	{
 		OutValue = GetIndexedTexture<USparseVolumeTexture>(Material, TextureIndex);
 	}
