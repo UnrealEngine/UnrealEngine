@@ -264,6 +264,9 @@ struct FWebGPUDeviceState
 	// the implementation tracks texture usage per aspect (Dawn: Chrome, Edge, native), so a pass that writes only
 	// stencil may sample its depth aspect; false for Firefox's wgpu, which keeps the whole-texture rule
 	bool bPerAspectUsage = true;
+	// WebKit (iOS 26.2): a render bundle that draws with a pipeline without a fragment stage breaks the passes after it, so
+	// pipelines without a pixel shader get an empty fragment stage there (WebGPUPipelines.cpp)
+	bool bFragmentStageAlways = false;
 	bool bSubgroups = false;
 	bool bClipDistances = false;
 	bool bTier2Formats = false;   // texture-formats-tier2: read-write storage in the tier-1 formats and rgba16float/rgba8...
