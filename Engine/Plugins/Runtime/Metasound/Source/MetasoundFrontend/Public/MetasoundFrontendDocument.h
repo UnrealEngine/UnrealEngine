@@ -476,10 +476,10 @@ struct FMetasoundFrontendVertexHandle
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	FGuid NodeID;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	FGuid VertexID;
 
 	// Returns whether or not the vertex handle is set (may or may not be

@@ -68,7 +68,7 @@ struct FMetaSoundNodeHandle
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	FGuid NodeID;
 
 public:
