@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // RHI resources. Created on the calling thread, their WebGPU objects on the
-// executor; uploads copy into memory the queued work owns.
+// executor; uploads copy into memory the queued work owns (one exception on Wasm:
+// RHIAsyncCreateTexture2D from a background worker uploads from the caller's memory
+// in a main-thread task before it returns, see WebGPUUploadInitialMipsNow).
 
 #include "WebGPUCopies.h"
 #include "WebGPUBindGroups.h"
@@ -14,6 +16,11 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Crc.h"
+#if PLATFORM_WASM
+#include <emscripten/eventloop.h>
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+#endif
 #include "HAL/IConsoleManager.h"
 #include "RHICoreStats.h"
 #include "RHIUtilities.h"
@@ -825,6 +832,107 @@ FRHITextureInitializer FWebGPUDynamicRHI::RHICreateTextureInitializer(FRHIComman
 		});
 }
 
+#if PLATFORM_WASM
+// 1 restores the copy path of RHIAsyncCreateTexture2D on Wasm (a copy of the caller's mips and a queued upload), for A/B runs.
+// Native builds always take that path: their heap gives the copy back once the executor ran the upload.
+static TAutoConsoleVariable<int32> CVarWebGPUAsyncCreateCopy(
+	TEXT("r.WebGPU.AsyncCreateCopy"), 0,
+	TEXT("Wasm: 0: async texture creation (texture streaming) uploads the initial mips from the caller's memory before it ")
+	TEXT("returns, so a stream-in holds its mip data once. 1: copy the mips and queue their upload on the executor, which holds ")
+	TEXT("them twice until the executor runs it. Read at each async creation; logged when it changes."),
+	ECVF_RenderThreadSafe);
+
+static bool WebGPUAsyncCreateCopies()
+{
+	const int32 Value = CVarWebGPUAsyncCreateCopy.GetValueOnAnyThread();
+	static std::atomic<int32> LastLogged = -1;
+	if (LastLogged.exchange(Value) != Value)
+	{
+		UE_LOGF(LogWebGPU, Display, "WebGPU: async texture creation uploads from the caller's mip data (no copy): %d (r.WebGPU.AsyncCreateCopy=%d)", Value == 0 ? 1 : 0, Value);
+	}
+	return Value != 0;
+}
+#endif
+
+/** Executor: makes an async-created texture's object and uploads its first NumMips mips (MipData(Mip): tightly packed rows) */
+static void WebGPUUploadInitialMips(FWebGPUTexture* Texture, uint32 NumMips, TFunctionRef<const uint8*(uint32)> MipData)
+{
+	CreateTextureObject(Texture);
+	const FRHITextureDesc& Desc = Texture->GetDesc();
+	const FPixelFormatInfo& Format = GPixelFormats[Desc.Format];
+	for (uint32 Mip = 0; Mip < NumMips; ++Mip)
+	{
+		const int32 Width = FMath::Max(Desc.Extent.X >> Mip, 1), Height = FMath::Max(Desc.Extent.Y >> Mip, 1);
+		const uint32 RowPitch = uint32(FMath::DivideAndRoundUp<int32>(Width, Format.BlockSizeX) * Format.BlockBytes);
+		UploadSubresource(Texture, Mip, 0, FIntVector::ZeroValue, FIntVector(Width, Height, 1), MipData(Mip), RowPitch, uint32(FMath::DivideAndRoundUp<int32>(Height, Format.BlockSizeY)));
+	}
+}
+
+#if PLATFORM_WASM
+/**
+ * Wasm: makes the texture's object and uploads InitialMipData before RHIAsyncCreateTexture2D returns. Its callers free the mip
+ * data right after the call, in the same streaming step, so the copy that a queued upload needed was allocated while their
+ * data was still live and outlived it until the executor ran the upload (a tier's whole stream-in, 33-45 MB in one burst),
+ * and the wasm heap keeps such a peak for good. The upload is a main-thread task of its own, not a closure in the executor's
+ * queue: once a present waits for the browser's frame, queued work runs after that frame (the frame gate), so waiting for a
+ * queued upload would hold the calling worker for one or two frames per stream-in, and the mobile tier has a single
+ * background worker. Only background workers wait here: a call on the game thread (under -nothreading the streaming steps
+ * run there) keeps the queued copy, so the game thread never waits for the main thread's next task.
+ * Running out of the queue's order cannot reorder any work on this texture: it was created by this call and is not returned
+ * until the upload is done, so no closure in the queue (and no other thread) can name it yet, and every later use (the
+ * render thread's copy of the shared mips, sampling, a stream-out of it, its release) is queued only after this returns.
+ * Creation and upload happen in this one task, in that order, as in the queued closure. The task runs on the executor's
+ * thread between tasks, never inside a closure (only the fallback, when the task cannot be proxied, is a closure, queued in
+ * order and waited for); it can run between two drain chunks, while a render or compute pass is held
+ * open, which is safe only because creating the texture and UploadSubresource (queue writeTexture) record nothing into a
+ * command encoder: an upload that encodes a copy would have to go through the queue. Calls without initial mips (a
+ * stream-out's smaller texture) keep the queued path: they have nothing to upload, and their creation is ordered with the
+ * queued copy into them.
+ */
+static void WebGPUUploadInitialMipsNow(FWebGPUTexture* Texture, void** InitialMipData, uint32 NumInitialMips)
+{
+	auto Upload = [Texture, InitialMipData, NumInitialMips]()
+	{
+		WebGPUUploadInitialMips(Texture, NumInitialMips, [InitialMipData](uint32 Mip) { return static_cast<const uint8*>(InitialMipData[Mip]); });
+	};
+	if (GWebGPUExecutor.IsExecutorThread())
+	{
+		Upload();
+		return;
+	}
+	struct FTask
+	{
+		FWebGPUTexture* Texture;
+		void** MipData;
+		uint32 NumMips;
+		FEvent* Done;
+	};
+	FTask Task{ Texture, InitialMipData, NumInitialMips, FPlatformProcess::GetSynchEventFromPool(true) };
+	// The proxied call only schedules the task (Emscripten also runs the system queue inside the main thread's lock waits,
+	// which can be inside a drain). An immediate (a posted message), not a zero-delay timeout: browsers throttle timers on a
+	// hidden page to about one a second, which would hold the caller that long per stream-in
+	const bool bProxied = emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), [](void* Arg)
+		{
+			emscripten_set_immediate([](void* TaskArg)
+			{
+				const FTask& Run = *static_cast<const FTask*>(TaskArg);
+				WebGPUUploadInitialMips(Run.Texture, Run.NumMips, [&Run](uint32 Mip) { return static_cast<const uint8*>(Run.MipData[Mip]); });
+				Run.Done->Trigger();
+			}, Arg);
+		}, &Task);
+	if (bProxied)
+	{
+		FWebGPUScopedWait Timed(EWebGPUWait::AndWait);
+		Task.Done->Wait();
+	}
+	FPlatformProcess::ReturnSynchEventToPool(Task.Done);
+	if (!bProxied)
+	{
+		GWebGPUExecutor.EnqueueAndWait(MoveTemp(Upload));
+	}
+}
+#endif
+
 FTextureRHIRef FWebGPUDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent)
 {
 	const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(DebugName, SizeX, SizeY, (EPixelFormat)Format)
@@ -839,6 +947,17 @@ FTextureRHIRef FWebGPUDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 S
 		GLiveTextures.Add(Raw);
 	}
 #endif
+	OutCompletionEvent = nullptr;
+	check(InitialMipData || NumInitialMips == 0);
+#if PLATFORM_WASM
+	if (NumInitialMips > 0 && !IsInGameThread() && !WebGPUAsyncCreateCopies())
+	{
+		// Uploaded before returning, from the caller's memory: the caller frees it on return, and a copy for the executor's
+		// queue doubled the wasm heap peak of every stream-in (WebGPUUploadInitialMipsNow; background workers only)
+		WebGPUUploadInitialMipsNow(Raw, InitialMipData, NumInitialMips);
+		return TRefCountPtr<FRHITexture>(Texture.GetReference());
+	}
+#endif
 	TArray<TArray<uint8>> Mips;
 	const FPixelFormatInfo& Info = GPixelFormats[Format];
 	for (uint32 Mip = 0; Mip < NumInitialMips; ++Mip)
@@ -850,16 +969,8 @@ FTextureRHIRef FWebGPUDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 S
 	GWebGPUExecutor.Enqueue([Raw, Keep = Texture, Mips = MoveTemp(Mips)]() mutable
 	{
 		ON_SCOPE_EXIT { DeferRelease(Keep); };
-		CreateTextureObject(Raw);
-		const FPixelFormatInfo& Format = GPixelFormats[Raw->GetDesc().Format];
-		for (int32 Mip = 0; Mip < Mips.Num(); ++Mip)
-		{
-			const int32 Width = FMath::Max(Raw->GetDesc().Extent.X >> Mip, 1), Height = FMath::Max(Raw->GetDesc().Extent.Y >> Mip, 1);
-			const uint32 RowPitch = uint32(FMath::DivideAndRoundUp<int32>(Width, Format.BlockSizeX) * Format.BlockBytes);
-			UploadSubresource(Raw, Mip, 0, FIntVector::ZeroValue, FIntVector(Width, Height, 1), Mips[Mip].GetData(), RowPitch, uint32(FMath::DivideAndRoundUp<int32>(Height, Format.BlockSizeY)));
-		}
+		WebGPUUploadInitialMips(Raw, uint32(Mips.Num()), [&Mips](uint32 Mip) { return Mips[Mip].GetData(); });
 	});
-	OutCompletionEvent = nullptr;
 	return TRefCountPtr<FRHITexture>(Texture.GetReference());
 }
 
