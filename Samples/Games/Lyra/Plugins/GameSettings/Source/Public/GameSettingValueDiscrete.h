@@ -32,7 +32,7 @@ public:
 	UFUNCTION(BlueprintCallable)
 	virtual TArray<FText> GetDiscreteOptions() const PURE_VIRTUAL(,return TArray<FText>(););
 
-	UE_API virtual FString GetAnalyticsValue() const;
+	UE_API virtual FString GetAnalyticsValue() const override;
 };
 
 #undef UE_API

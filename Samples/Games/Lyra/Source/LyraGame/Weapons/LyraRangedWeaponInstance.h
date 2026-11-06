@@ -218,8 +218,8 @@ public:
 	void Tick(float DeltaSeconds);
 
 	//~ULyraEquipmentInstance interface
-	virtual void OnEquipped();
-	virtual void OnUnequipped();
+	virtual void OnEquipped() override;
+	virtual void OnUnequipped() override;
 	//~End of ULyraEquipmentInstance interface
 
 	void AddSpread();

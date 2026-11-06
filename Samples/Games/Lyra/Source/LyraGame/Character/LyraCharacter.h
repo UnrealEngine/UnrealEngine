@@ -187,7 +187,7 @@ protected:
 	UE_API virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 	UE_API virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 
-	UE_API virtual bool CanJumpInternal_Implementation() const;
+	UE_API virtual bool CanJumpInternal_Implementation() const override;
 
 private:
 

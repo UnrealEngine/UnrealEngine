@@ -47,7 +47,7 @@ public:
 	UE_API virtual void SynchronizeProperties() override;
 	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 #if WITH_EDITOR
-	UE_API virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const;
+	UE_API virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
 #endif
 	// End UWidget Public Interface
 

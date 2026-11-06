@@ -28,7 +28,7 @@ public:
 
 protected:
 	//~ Begin APlayerState interface
-	UE_API virtual void CopyProperties(APlayerState* PlayerState);
+	UE_API virtual void CopyProperties(APlayerState* PlayerState) override;
 	//~ End APlayerState interface
 };
 
