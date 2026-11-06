@@ -174,7 +174,7 @@ public:
 
 		if (!FileOpenAsWrite)
 		{
-			FileOffset = NewPosition >= FileSize ? FileSize - 1 : NewPosition;
+			FileOffset = NewPosition > FileSize ? FileSize : NewPosition;
 			return true;
 		}
 		else
@@ -197,7 +197,7 @@ public:
 
 		if (!FileOpenAsWrite)
 		{
-			FileOffset = (NewPositionRelativeToEnd >= FileSize) ? 0 : (FileSize + NewPositionRelativeToEnd - 1);
+			FileOffset = (NewPositionRelativeToEnd >= FileSize) ? 0 : (FileSize + NewPositionRelativeToEnd);
 			return true;
 		}
 		else
